@@ -63,7 +63,12 @@ pub fn start(
   )
 }
 
-fn loop(inbox, seen, answer: fn(String) -> Answer, sandbox: Sandbox) -> Nil {
+fn loop(
+  inbox: Subject(Message),
+  seen: Subject(String),
+  answer: fn(String) -> Answer,
+  sandbox: Sandbox,
+) -> Nil {
   let next = case process.receive_forever(inbox) {
     Start(reply) -> {
       process.send(seen, "start")
@@ -99,7 +104,10 @@ fn loop(inbox, seen, answer: fn(String) -> Answer, sandbox: Sandbox) -> Nil {
       process.send(reply, sandbox.state)
       case sandbox.state {
         launcher.Changing -> Sandbox(..sandbox, state: launcher.Stopped)
-        _ -> sandbox
+        launcher.Absent
+        | launcher.Running
+        | launcher.Stopped
+        | launcher.Broken -> sandbox
       }
     }
     Count(reply) -> {

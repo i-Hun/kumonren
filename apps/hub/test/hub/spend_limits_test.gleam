@@ -5,7 +5,7 @@ import gleam/erlang/process.{type Subject}
 import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
-import hub/company_people.{someone, team_of, with_administrator}
+import hub/company_people
 import hub/config.{Config}
 import hub/context.{type Context, Context}
 import hub/support
@@ -108,22 +108,22 @@ fn three_of_ten(
   assert statuses == [200, 200, 200]
 }
 
-pub fn a_person_limit_lets_exactly_its_money_through_test() {
+pub fn a_person_limit_lets_exactly_its_money_through_test() -> Nil {
   use db <- support.with_database
-  let person = someone(db, "Pat").id
+  let person = company_people.someone(db, "Pat").id
   three_of_ten(db, "person/" <> person, person, #(
     409,
     "{\"error\":\"person_limit_reached\"}",
   ))
 }
 
-pub fn a_team_limit_lets_exactly_its_money_through_test() {
+pub fn a_team_limit_lets_exactly_its_money_through_test() -> Nil {
   use db <- support.with_database
-  let person = someone(db, "Tim").id
-  use admin <- with_administrator(db)
+  let person = company_people.someone(db, "Tim").id
+  use admin <- company_people.with_administrator(db)
   // In two teams, a request counts in both and either limit refuses it.
-  let roomy = team_of(db, admin, person)
-  let tight = team_of(db, admin, person)
+  let roomy = company_people.team_of(db, admin, person)
+  let tight = company_people.team_of(db, admin, person)
   limit(db, "team/" <> roomy, 100 * maximum_micro)
   three_of_ten(db, "team/" <> tight, person, #(
     409,
@@ -145,7 +145,7 @@ fn unowned(context: Context) -> support.Turn {
   support.claimed(context, session)
 }
 
-pub fn a_conversation_without_an_owner_is_the_local_users_test() {
+pub fn a_conversation_without_an_owner_is_the_local_users_test() -> Nil {
   use db <- support.with_database
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
@@ -167,7 +167,7 @@ pub fn a_conversation_without_an_owner_is_the_local_users_test() {
 
 /// The API token stands for the local user also next to a company, and that
 /// user's conversations have no owner row.
-pub fn with_a_company_the_api_conversation_is_still_the_local_users_test() {
+pub fn with_a_company_the_api_conversation_is_still_the_local_users_test() -> Nil {
   use db <- support.with_database
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })

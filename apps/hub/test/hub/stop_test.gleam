@@ -13,7 +13,7 @@ import history
 import hub/context.{type Context, Context}
 import hub/pages
 import hub/session_api
-import hub/support.{type Turn, call}
+import hub/support.{type Turn}
 import models
 import sessions
 import usage
@@ -42,7 +42,7 @@ fn stop(context: Context, session: String, turn_id: String) -> #(Int, String) {
 }
 
 fn confirm(context: Context, turn: Turn) -> #(Int, String) {
-  call(context, turn, turn.token, "stopped", "stopped", [])
+  support.call(context, turn, turn.token, "stopped", "stopped", [])
 }
 
 fn turn_id(context: Context, session: String) -> String {
@@ -51,7 +51,7 @@ fn turn_id(context: Context, session: String) -> String {
   turn.turn_id
 }
 
-pub fn a_waiting_turn_stops_at_once_test() {
+pub fn a_waiting_turn_stops_at_once_test() -> Nil {
   use database <- support.with_database
   let context = support.hub(database, None)
   let session = support.fresh("s")
@@ -62,7 +62,7 @@ pub fn a_waiting_turn_stops_at_once_test() {
   assert support.states(context, session) == [sessions.Stopped]
 }
 
-pub fn only_the_owner_of_the_session_stops_its_turn_test() {
+pub fn only_the_owner_of_the_session_stops_its_turn_test() -> Nil {
   use database <- support.with_database
   let context = support.hub(database, None)
   let session = support.fresh("s")
@@ -79,7 +79,7 @@ pub fn only_the_owner_of_the_session_stops_its_turn_test() {
   assert support.states(context, session) == [sessions.Running]
 }
 
-pub fn after_stop_the_engine_gets_nothing_test() {
+pub fn after_stop_the_engine_gets_nothing_test() -> Nil {
   use db <- support.with_database
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
@@ -89,7 +89,7 @@ pub fn after_stop_the_engine_gets_nothing_test() {
   let turn = support.claimed(context, session)
   let tool = support.tool_body("atlas.read", name)
   let assert #(200, _) =
-    call(context, turn, turn.token, "tool-calls", "t", tool)
+    support.call(context, turn, turn.token, "tool-calls", "t", tool)
   // An engine cannot end a turn as stopped on its own.
   assert confirm(context, turn) == #(409, "{\"error\":\"stop_not_requested\"}")
 
@@ -105,7 +105,7 @@ pub fn after_stop_the_engine_gets_nothing_test() {
       #("finish", support.finish_body(name, support.first_sessions(source))),
       #("fail", [#("code", json.string("engine_stopped"))]),
     ])
-    assert call(context, turn, turn.token, action, "k", body) == refused
+    assert support.call(context, turn, turn.token, action, "k", body) == refused
   }
   everything_is_refused()
 
@@ -128,14 +128,14 @@ pub fn after_stop_the_engine_gets_nothing_test() {
     ]
 }
 
-pub fn an_answered_turn_does_not_stop_test() {
+pub fn an_answered_turn_does_not_stop_test() -> Nil {
   use database <- support.with_database
   let context = support.hub(database, None)
   let #(name, source) = support.document(context)
   let session = support.fresh("s")
   let turn = support.claimed(context, session)
   let assert #(200, _) =
-    call(
+    support.call(
       context,
       turn,
       turn.token,
@@ -144,7 +144,8 @@ pub fn an_answered_turn_does_not_stop_test() {
       support.tool_body("atlas.read", name),
     )
   let body = support.finish_body(name, support.first_sessions(source))
-  let assert #(200, _) = call(context, turn, turn.token, "finish", "f", body)
+  let assert #(200, _) =
+    support.call(context, turn, turn.token, "finish", "f", body)
   assert stop(context, session, turn.id)
     == #(409, "{\"error\":\"turn_finished\"}")
   let assert [sessions.Done(..)] = support.states(context, session)
@@ -153,7 +154,7 @@ pub fn an_answered_turn_does_not_stop_test() {
 
 /// The steps of the turn stay as they were, whoever writes the next one: the
 /// engine, or the one that took the turn over before the stop.
-pub fn after_stop_the_history_takes_and_gives_nothing_test() {
+pub fn after_stop_the_history_takes_and_gives_nothing_test() -> Nil {
   use taken_over <- list.each([False, True])
   use db <- support.with_database
   let context = support.hub(db, None)
@@ -169,7 +170,7 @@ pub fn after_stop_the_history_takes_and_gives_nothing_test() {
     [#("events", json.array([event], json.object))]
   }
   let assert #(200, _) =
-    call(first, turn, turn.token, "events", "before", events("task"))
+    support.call(first, turn, turn.token, "events", "before", events("task"))
   let turn = case taken_over {
     False -> turn
     True -> {
@@ -195,11 +196,19 @@ pub fn after_stop_the_history_takes_and_gives_nothing_test() {
         #("action", json.string("remove")),
       ]),
     ])
-    assert call(context, turn, turn.token, action, "late", body) == refused
+    assert support.call(context, turn, turn.token, action, "late", body)
+      == refused
   }
   everything_is_refused()
   // The lost reply of a stored record is no way around the stop.
-  assert call(context, turn, turn.token, "events", "before", events("task"))
+  assert support.call(
+      context,
+      turn,
+      turn.token,
+      "events",
+      "before",
+      events("task"),
+    )
     == refused
   let assert #(200, _) = confirm(context, turn)
   everything_is_refused()
@@ -208,7 +217,7 @@ pub fn after_stop_the_history_takes_and_gives_nothing_test() {
 
 /// The hub has already sent the request, so it is paid at its true price, also
 /// when the interrupted engine ends the turn before the provider answers.
-pub fn a_model_call_that_was_sent_is_settled_after_stop_test() {
+pub fn a_model_call_that_was_sent_is_settled_after_stop_test() -> Nil {
   use confirmed_during <- list.each([False, True])
   use db <- support.with_database
   let sends = process.new_subject()
@@ -217,7 +226,7 @@ pub fn a_model_call_that_was_sent_is_settled_after_stop_test() {
   let session = support.fresh("s")
   let turn = support.claimed(context, session)
   let assert #(200, _) =
-    call(
+    support.call(
       context,
       turn,
       turn.token,
@@ -238,7 +247,7 @@ pub fn a_model_call_that_was_sent_is_settled_after_stop_test() {
   let provider = support.provider(sends, support.model, during)
   let asking = Context(..context, provider: Some(provider))
   let assert #(200, _) =
-    call(
+    support.call(
       asking,
       turn,
       turn.token,
@@ -248,7 +257,8 @@ pub fn a_model_call_that_was_sent_is_settled_after_stop_test() {
     )
   assert support.count(sends) == 1
   let finish = support.finish_body(name, support.first_sessions(source))
-  assert call(context, turn, turn.token, "finish", "f", finish) == refused
+  assert support.call(context, turn, turn.token, "finish", "f", finish)
+    == refused
   let assert #(200, _) = confirm(context, turn)
   assert support.states(context, session) == [sessions.Stopped]
   let #(_, body) = support.read(context, session)
@@ -259,7 +269,7 @@ pub fn a_model_call_that_was_sent_is_settled_after_stop_test() {
   assert list.all(late, fn(event) { !dict.is_empty(event.event.facts) })
 }
 
-pub fn a_call_with_an_unknown_outcome_stays_held_after_stop_test() {
+pub fn a_call_with_an_unknown_outcome_stays_held_after_stop_test() -> Nil {
   use database <- support.with_database
   let context = support.hub(database, None)
   let session = support.fresh("s")
@@ -270,7 +280,7 @@ pub fn a_call_with_an_unknown_outcome_stays_held_after_stop_test() {
       Error(models.Interrupted(failure: models.Lost("timeout")))
     })
   let assert #(502, _) =
-    call(
+    support.call(
       Context(..context, provider: Some(interrupted)),
       turn,
       turn.token,
@@ -286,7 +296,7 @@ pub fn a_call_with_an_unknown_outcome_stays_held_after_stop_test() {
 
 /// The hub repeats a refused request without the engine, so it must notice the
 /// stop itself. The pause of one millisecond keeps the test short.
-pub fn a_refused_request_is_not_repeated_after_stop_test() {
+pub fn a_refused_request_is_not_repeated_after_stop_test() -> Nil {
   let assert Ok(retry) =
     models.retry_policy(
       max_attempts: 3,
@@ -310,7 +320,7 @@ pub fn a_refused_request_is_not_repeated_after_stop_test() {
         )),
       )
     })
-  assert call(
+  assert support.call(
       Context(..context, provider: Some(refusing)),
       turn,
       turn.token,
@@ -326,7 +336,7 @@ pub fn a_refused_request_is_not_repeated_after_stop_test() {
   assert string.contains(body, "\"settled_micro\":0,\"held_micro\":3039")
 }
 
-pub fn the_page_shows_a_stop_test() {
+pub fn the_page_shows_a_stop_test() -> Nil {
   let page = fn(state) {
     pages.session(support.visit, "session", "key", support.nothing_shown(), [
       session_api.Priced(

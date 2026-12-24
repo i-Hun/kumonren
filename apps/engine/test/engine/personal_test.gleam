@@ -3,12 +3,10 @@
 
 import agent_loop
 import engine/fake_hub
-import engine/fake_sandbox.{Hang, Now, printed}
+import engine/fake_sandbox.{Hang, Now}
 import engine/hub_client.{type Call}
 import engine/launcher
-import engine/personal_script.{
-  asks, bash, claimed, hub, received, renewed, run, says, says_half,
-}
+import engine/personal_script
 import engine/turn
 import gleam/dynamic/decode
 import gleam/erlang/process
@@ -18,7 +16,7 @@ import gleam/option.{None}
 import gleam/string
 
 fn always_renewed() -> fake_hub.Reply {
-  renewed
+  personal_script.renewed
 }
 
 /// The names of the tools in a model request.
@@ -31,26 +29,30 @@ fn tools(call: Call) -> List(String) {
   names
 }
 
-pub fn the_agent_works_with_a_file_and_answers_test() {
+pub fn the_agent_works_with_a_file_and_answers_test() -> Nil {
   let seen = process.new_subject()
   let requests = process.new_subject()
   let finished = process.new_subject()
   let fake =
     fake_sandbox.start(in: launcher.Running, seen:, answer: fn(command) {
       case string.contains(command, "printf %s") {
-        True -> printed("")
-        False -> printed("proof\n")
+        True -> fake_sandbox.printed("")
+        False -> fake_sandbox.printed("proof\n")
       }
     })
   let send =
-    hub(
+    personal_script.hub(
       seen,
       model: fn(call) {
         process.send(requests, call)
         case call.key {
-          "model-1" -> asks("write", [#("path", "a"), #("content", "proof")])
-          "model-2" -> asks("read", [#("path", "a")])
-          _ -> says("It is \"proof\".")
+          "model-1" ->
+            personal_script.asks("write", [
+              #("path", "a"),
+              #("content", "proof"),
+            ])
+          "model-2" -> personal_script.asks("read", [#("path", "a")])
+          _ -> personal_script.says("It is \"proof\".")
         }
       },
       renew: always_renewed,
@@ -62,7 +64,7 @@ pub fn the_agent_works_with_a_file_and_answers_test() {
     }
     send(call)
   }
-  assert run(send, fake.launcher) == turn.Answered
+  assert personal_script.run(send, fake.launcher) == turn.Answered
 
   // The journal knows of every call before its command.
   let assert [
@@ -74,11 +76,11 @@ pub fn the_agent_works_with_a_file_and_answers_test() {
     read,
     "model-3",
     "finish",
-  ] = received(seen)
+  ] = personal_script.received(seen)
   assert string.contains(write, "printf %s") && string.contains(write, "proof")
   assert string.contains(read, "tail -n")
 
-  let assert [first, _, last] = received(requests)
+  let assert [first, _, last] = personal_script.received(requests)
   assert string.contains(first.body, "Prove it")
   assert string.contains(last.body, "1|proof")
   assert tools(first)
@@ -86,33 +88,44 @@ pub fn the_agent_works_with_a_file_and_answers_test() {
       "read", "search", "write", "edit", "bash", "tasks", "skills",
       "read_result",
     ]
-  let assert [body] = received(finished)
+  let assert [body] = personal_script.received(finished)
   assert json.parse(body, decode.at(["answer"], decode.string))
     == Ok("{\"text\":\"It is \\\"proof\\\".\"}")
   assert json.parse(body, decode.at(["private_draft"], decode.string)) == Ok("")
 }
 
-pub fn an_answer_without_text_fails_the_turn_test() {
-  let seen = process.new_subject()
-  let fake =
-    fake_sandbox.start(in: launcher.Stopped, seen:, answer: fn(_) { Hang })
-  let send = hub(seen, model: fn(_) { says(" \n") }, renew: always_renewed)
-  assert run(send, fake.launcher) == turn.Failed("empty_answer")
-  // Without a command nobody starts the sandbox.
-  assert received(seen) == ["model-1", "fail"]
-}
-
-pub fn replies_cut_by_the_output_limit_fail_the_turn_test() {
+pub fn an_answer_without_text_fails_the_turn_test() -> Nil {
   let seen = process.new_subject()
   let fake =
     fake_sandbox.start(in: launcher.Stopped, seen:, answer: fn(_) { Hang })
   let send =
-    hub(seen, model: fn(_) { says_half("half") }, renew: always_renewed)
-  assert run(send, fake.launcher) == turn.Failed("output_limit_reached")
-  assert received(seen) == ["model-1", "model-2", "model-3", "model-4", "fail"]
+    personal_script.hub(
+      seen,
+      model: fn(_) { personal_script.says(" \n") },
+      renew: always_renewed,
+    )
+  assert personal_script.run(send, fake.launcher) == turn.Failed("empty_answer")
+  // Without a command nobody starts the sandbox.
+  assert personal_script.received(seen) == ["model-1", "fail"]
 }
 
-pub fn two_reports_are_compared_without_a_sandbox_test() {
+pub fn replies_cut_by_the_output_limit_fail_the_turn_test() -> Nil {
+  let seen = process.new_subject()
+  let fake =
+    fake_sandbox.start(in: launcher.Stopped, seen:, answer: fn(_) { Hang })
+  let send =
+    personal_script.hub(
+      seen,
+      model: fn(_) { personal_script.says_half("half") },
+      renew: always_renewed,
+    )
+  assert personal_script.run(send, fake.launcher)
+    == turn.Failed("output_limit_reached")
+  assert personal_script.received(seen)
+    == ["model-1", "model-2", "model-3", "model-4", "fail"]
+}
+
+pub fn two_reports_are_compared_without_a_sandbox_test() -> Nil {
   let ask = fn(sandbox) {
     let seen = process.new_subject()
     let requests = process.new_subject()
@@ -120,11 +133,11 @@ pub fn two_reports_are_compared_without_a_sandbox_test() {
     let fake =
       fake_sandbox.start(in: launcher.Running, seen:, answer: fn(_) { Hang })
     let send =
-      hub(
+      personal_script.hub(
         seen,
         model: fn(call) {
           process.send(requests, call)
-          says("no answer")
+          personal_script.says("no answer")
         },
         renew: always_renewed,
       )
@@ -135,34 +148,46 @@ pub fn two_reports_are_compared_without_a_sandbox_test() {
           process.send(connected, Nil)
           fake.launcher
         },
-        hub_client.Turn(..claimed, reports: ["a", "b"], sandbox:),
+        hub_client.Turn(
+          ..personal_script.claimed,
+          reports: ["a", "b"],
+          sandbox:,
+        ),
         model_pause_ms: 0,
         stop_limit_ms: 0,
         finish_batches: False,
         draining: fn() { False },
       )
-    assert received(connected) == []
-    assert received(seen) == ["model-1", "fail"]
-    let assert [request] = received(requests)
+    assert personal_script.received(connected) == []
+    assert personal_script.received(seen) == ["model-1", "fail"]
+    let assert [request] = personal_script.received(requests)
     #(end, request)
   }
-  let #(end, request) = ask(claimed.sandbox)
+  let #(end, request) = ask(personal_script.claimed.sandbox)
   assert end == turn.Failed("reports_not_read")
   assert tools(request)
     == ["atlas.read", "list_results", "read_result", "edit_result"]
   assert #(end, request) == ask(None)
 }
 
-pub fn without_reports_and_a_sandbox_nothing_is_asked_test() {
+pub fn without_reports_and_a_sandbox_nothing_is_asked_test() -> Nil {
   let seen = process.new_subject()
-  let send = hub(seen, model: fn(_) { says("text") }, renew: always_renewed)
-  assert fake_hub.run(send, hub_client.Turn(..claimed, sandbox: None))
+  let send =
+    personal_script.hub(
+      seen,
+      model: fn(_) { personal_script.says("text") },
+      renew: always_renewed,
+    )
+  assert fake_hub.run(
+      send,
+      hub_client.Turn(..personal_script.claimed, sandbox: None),
+    )
     == turn.Failed("no_reports")
-  assert received(seen) == ["fail"]
+  assert personal_script.received(seen) == ["fail"]
 }
 
 /// The model may write any name: the requests go where the hub said.
-pub fn the_model_cannot_name_another_sandbox_test() {
+pub fn the_model_cannot_name_another_sandbox_test() -> Nil {
   let seen = process.new_subject()
   let calls = process.new_subject()
   // The first command finds the sandbox stopped.
@@ -171,8 +196,9 @@ pub fn the_model_cannot_name_another_sandbox_test() {
     process.send(calls, #(call.url, call.key))
     case call.method, number() {
       launcher.Put, _ -> Ok(#(204, ""))
-      _, 1 -> Ok(#(409, "{\"error\":\"not_running\"}"))
-      _, _ ->
+      launcher.Get, 1 | launcher.Post, 1 ->
+        Ok(#(409, "{\"error\":\"not_running\"}"))
+      launcher.Get, _ | launcher.Post, _ ->
         Ok(#(
           200,
           "{\"exit_code\":0,\"timed_out\":false,\"cut\":false,\"output\":\"\"}",
@@ -180,7 +206,7 @@ pub fn the_model_cannot_name_another_sandbox_test() {
     }
   }
   let send =
-    hub(
+    personal_script.hub(
       seen,
       model: fn(call) {
         let names = [
@@ -189,9 +215,11 @@ pub fn the_model_cannot_name_another_sandbox_test() {
           #("url", "http://other"),
         ]
         case call.key {
-          "model-1" -> asks("bash", [#("command", "ls"), ..names])
-          "model-2" -> asks("read", [#("path", "../other/a"), ..names])
-          _ -> says("text")
+          "model-1" ->
+            personal_script.asks("bash", [#("command", "ls"), ..names])
+          "model-2" ->
+            personal_script.asks("read", [#("path", "../other/a"), ..names])
+          _ -> personal_script.says("text")
         }
       },
       renew: always_renewed,
@@ -200,7 +228,7 @@ pub fn the_model_cannot_name_another_sandbox_test() {
     turn.run_with(
       send,
       launcher.over(over_http, _),
-      claimed,
+      personal_script.claimed,
       model_pause_ms: 0,
       stop_limit_ms: 0,
       finish_batches: False,
@@ -208,7 +236,7 @@ pub fn the_model_cannot_name_another_sandbox_test() {
     )
   assert end == turn.Answered
   let sandbox = "http://launcher/v1/sandboxes/local"
-  assert received(calls)
+  assert personal_script.received(calls)
     == [
       #(sandbox <> "/commands", "key"),
       #(sandbox, "key"),
@@ -217,15 +245,16 @@ pub fn the_model_cannot_name_another_sandbox_test() {
     ]
 }
 
-pub fn a_stopped_sandbox_starts_for_the_first_command_test() {
+pub fn a_stopped_sandbox_starts_for_the_first_command_test() -> Nil {
   let seen = process.new_subject()
   let fake =
     fake_sandbox.start(in: launcher.Stopped, seen:, answer: fn(_) {
-      printed("a\n")
+      fake_sandbox.printed("a\n")
     })
-  let send = hub(seen, model: once("ls", _), renew: always_renewed)
-  assert run(send, fake.launcher) == turn.Answered
-  assert received(seen)
+  let send =
+    personal_script.hub(seen, model: once("ls", _), renew: always_renewed)
+  assert personal_script.run(send, fake.launcher) == turn.Answered
+  assert personal_script.received(seen)
     == [
       "model-1", "started", "not running: ls", "start", "ls", "model-2",
       "finish",
@@ -235,12 +264,12 @@ pub fn a_stopped_sandbox_starts_for_the_first_command_test() {
 /// Runs one command and then answers.
 fn once(command: String, call: Call) -> fake_hub.Reply {
   case call.key {
-    "model-1" -> bash(command)
-    _ -> says("text")
+    "model-1" -> personal_script.bash(command)
+    _ -> personal_script.says("text")
   }
 }
 
-pub fn a_sandbox_that_does_not_run_is_started_once_test() {
+pub fn a_sandbox_that_does_not_run_is_started_once_test() -> Nil {
   use #(start, tried) <- list.each([
     #(Ok(Nil), ["ls", "start", "ls"]),
     #(Error(Nil), ["ls", "start"]),
@@ -261,7 +290,7 @@ pub fn a_sandbox_that_does_not_run_is_started_once_test() {
       state: fn() { Ok(launcher.Stopped) },
     )
   let send =
-    hub(
+    personal_script.hub(
       seen,
       model: fn(call) {
         process.send(requests, call.body)
@@ -269,14 +298,14 @@ pub fn a_sandbox_that_does_not_run_is_started_once_test() {
       },
       renew: always_renewed,
     )
-  assert run(send, launcher) == turn.Answered
-  assert received(seen)
+  assert personal_script.run(send, launcher) == turn.Answered
+  assert personal_script.received(seen)
     == list.flatten([["model-1", "started"], tried, ["model-2", "finish"]])
-  let assert [_, second] = received(requests)
+  let assert [_, second] = personal_script.received(requests)
   assert string.contains(second, "the call did not run")
 }
 
-pub fn a_command_with_an_unknown_outcome_is_not_sent_again_test() {
+pub fn a_command_with_an_unknown_outcome_is_not_sent_again_test() -> Nil {
   let seen = process.new_subject()
   let requests = process.new_subject()
   let fake =
@@ -284,7 +313,7 @@ pub fn a_command_with_an_unknown_outcome_is_not_sent_again_test() {
       Now(Error(agent_loop.sandbox_unavailable()))
     })
   let send =
-    hub(
+    personal_script.hub(
       seen,
       model: fn(call) {
         process.send(requests, call.body)
@@ -292,21 +321,22 @@ pub fn a_command_with_an_unknown_outcome_is_not_sent_again_test() {
       },
       renew: always_renewed,
     )
-  assert run(send, fake.launcher) == turn.Answered
-  assert received(seen) == ["model-1", "started", "ls", "model-2", "finish"]
-  let assert [_, second] = received(requests)
+  assert personal_script.run(send, fake.launcher) == turn.Answered
+  assert personal_script.received(seen)
+    == ["model-1", "started", "ls", "model-2", "finish"]
+  let assert [_, second] = personal_script.received(requests)
   assert string.contains(second, "the call may have run")
 }
 
 /// The next engine does not run the command again, though nobody knows whether
 /// it has ended.
-pub fn an_engine_that_dies_during_a_command_test() {
+pub fn an_engine_that_dies_during_a_command_test() -> Nil {
   let seen = process.new_subject()
   let requests = process.new_subject()
   let fake =
     fake_sandbox.start(in: launcher.Running, seen:, answer: fn(_) { Hang })
   let send =
-    hub(
+    personal_script.hub(
       seen,
       model: fn(call) {
         process.send(requests, call.body)
@@ -314,12 +344,14 @@ pub fn an_engine_that_dies_during_a_command_test() {
       },
       renew: always_renewed,
     )
-  let killed = process.spawn_unlinked(fn() { run(send, fake.launcher) })
+  let killed =
+    process.spawn_unlinked(fn() { personal_script.run(send, fake.launcher) })
   personal_script.wait_for(fake, 1)
   process.kill(killed)
 
-  assert run(send, fake.launcher) == turn.Answered
-  assert received(seen) == ["model-1", "started", "work", "model-2", "finish"]
-  let assert [_, second] = received(requests)
+  assert personal_script.run(send, fake.launcher) == turn.Answered
+  assert personal_script.received(seen)
+    == ["model-1", "started", "work", "model-2", "finish"]
+  let assert [_, second] = personal_script.received(requests)
   assert string.contains(second, "исход неизвестен")
 }

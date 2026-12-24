@@ -15,7 +15,7 @@ import gleam/string
 import gleam/uri
 import hub/context.{type Context, Context}
 import hub/router
-import hub/support.{type Turn, call}
+import hub/support.{type Turn}
 import models
 import people
 import sessions
@@ -78,7 +78,8 @@ fn login(ctx: Context) -> String {
 fn record(ctx: Context, turn: Turn, events: List(Json)) -> Nil {
   let body = [#("events", json.preprocessed_array(events))]
   let key = support.fresh("e")
-  let assert #(200, _) = call(ctx, turn, turn.token, "events", key, body)
+  let assert #(200, _) =
+    support.call(ctx, turn, turn.token, "events", key, body)
   Nil
 }
 
@@ -111,7 +112,7 @@ fn result(id: String, content: String) -> Json {
 
 fn model_call(ctx: Context, turn: Turn, key: String) -> Int {
   let body = support.model_body(support.model)
-  call(ctx, turn, turn.token, "model-calls", key, body).0
+  support.call(ctx, turn, turn.token, "model-calls", key, body).0
 }
 
 /// The parts appear on the page in this order.
@@ -126,7 +127,7 @@ fn in_order(html: String, parts: List(String)) -> Nil {
   }
 }
 
-pub fn steps_model_and_cost_of_a_turn_test() {
+pub fn steps_model_and_cost_of_a_turn_test() -> Nil {
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
   use database <- support.with_database
@@ -195,7 +196,8 @@ pub fn steps_model_and_cost_of_a_turn_test() {
 
   let assert Ok(_) =
     sessions.stop_turn(ctx.turns, session_id: session, turn_id: turn.id)
-  let assert #(200, _) = call(ctx, turn, turn.token, "stopped", "stopped", [])
+  let assert #(200, _) =
+    support.call(ctx, turn, turn.token, "stopped", "stopped", [])
   let ended = page(ctx, path, user)
   in_order(ended, [
     "Tool call: second_tool",
@@ -208,7 +210,7 @@ pub fn steps_model_and_cost_of_a_turn_test() {
 }
 
 /// The settings may change later: the turn keeps the model that answered.
-pub fn a_turn_names_the_model_that_answered_test() {
+pub fn a_turn_names_the_model_that_answered_test() -> Nil {
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
   use database <- support.with_database
@@ -227,7 +229,7 @@ pub fn a_turn_names_the_model_that_answered_test() {
   Nil
 }
 
-pub fn a_model_call_without_an_answer_is_held_test() {
+pub fn a_model_call_without_an_answer_is_held_test() -> Nil {
   let lost =
     models.provider(fn(_) {
       Error(models.Interrupted(failure: models.Lost("timeout")))
@@ -247,14 +249,15 @@ pub fn a_model_call_without_an_answer_is_held_test() {
   assert string.contains(html, "Cost: settled $0.000000, held $0.003")
   let assert Ok(_) =
     sessions.stop_turn(ctx.turns, session_id: session, turn_id: turn.id)
-  let assert #(200, _) = call(ctx, turn, turn.token, "stopped", "stopped", [])
+  let assert #(200, _) =
+    support.call(ctx, turn, turn.token, "stopped", "stopped", [])
   assert string.contains(
     page(ctx, path, user),
     "Model call to synthetic-model: the outcome is unknown.",
   )
 }
 
-pub fn documents_and_approval_decisions_are_steps_test() {
+pub fn documents_and_approval_decisions_are_steps_test() -> Nil {
   use db <- support.with_database
   let ctx = support.hub(db, None)
   let user = login(ctx)
@@ -262,7 +265,8 @@ pub fn documents_and_approval_decisions_are_steps_test() {
   let session = support.fresh("s")
   let turn = support.claimed(ctx, session)
   let tool = support.tool_body("atlas.read", name)
-  let assert #(200, _) = call(ctx, turn, turn.token, "tool-calls", "t", tool)
+  let assert #(200, _) =
+    support.call(ctx, turn, turn.token, "tool-calls", "t", tool)
   let decided = fn(kind, person) {
     let facts =
       dict.from_list([
@@ -287,7 +291,7 @@ pub fn documents_and_approval_decisions_are_steps_test() {
   Nil
 }
 
-pub fn the_stop_button_stops_the_turn_of_its_owner_test() {
+pub fn the_stop_button_stops_the_turn_of_its_owner_test() -> Nil {
   use database <- support.with_database
   let ctx = support.hub(database, None)
   let user = login(ctx)
@@ -320,7 +324,8 @@ pub fn the_stop_button_stops_the_turn_of_its_owner_test() {
   let stopping = page(ctx, path, user)
   assert !string.contains(stopping, "/stop\"")
   assert string.contains(stopping, ">Refresh</a>")
-  let assert #(200, _) = call(ctx, turn, turn.token, "stopped", "stopped", [])
+  let assert #(200, _) =
+    support.call(ctx, turn, turn.token, "stopped", "stopped", [])
   assert !string.contains(page(ctx, path, user), "/stop\"")
 }
 
@@ -354,7 +359,7 @@ fn company_user(ctx: Context) -> #(Context, String) {
   #(ctx, cookie(back, "__Host-kumoren="))
 }
 
-pub fn another_person_does_not_stop_the_turn_test() {
+pub fn another_person_does_not_stop_the_turn_test() -> Nil {
   use database <- support.with_database
   let base = support.hub(database, None)
   let #(ctx, ann) = company_user(base)
@@ -383,7 +388,7 @@ pub fn another_person_does_not_stop_the_turn_test() {
   assert string.contains(page(ctx, path, ann), "Stopped.")
 }
 
-pub fn the_stylesheet_is_the_hubs_own_test() {
+pub fn the_stylesheet_is_the_hubs_own_test() -> Nil {
   use database <- support.with_database
   let ctx = support.hub(database, None)
   let style = get(ctx, "/style.css", "")

@@ -10,14 +10,12 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import hub/access
-import hub/action_log_support.{
-  after, local_login, mark, named, sign_in_and_out, targeting, who,
-} as log
-import hub/company_people.{someone, with_administrator}
+import hub/action_log_support as log
+import hub/company_people
 import hub/context.{Context}
 import hub/operator
 import hub/router
-import hub/send_support.{answer, asked, content, resume, send}
+import hub/send_support
 import hub/support
 import people
 import storage
@@ -26,14 +24,14 @@ import wisp/simulate
 
 const local = "local"
 
-pub fn signing_in_and_out_is_recorded_test() {
+pub fn signing_in_and_out_is_recorded_test() -> Nil {
   use db <- support.with_database
   let context = support.hub(db, None)
-  let start = mark(db)
-  let _ = sign_in_and_out(context)
-  assert local_login(context, "wrong").status == 401
-  let entries = after(db, start)
-  let mine = who(targeting(entries, "person/local"))
+  let start = log.mark(db)
+  let _ = log.sign_in_and_out(context)
+  assert log.local_login(context, "wrong").status == 401
+  let entries = log.after(db, start)
+  let mine = log.who(log.targeting(entries, "person/local"))
   assert list.contains(mine, #(
     "sign_in",
     audit.Person(local),
@@ -46,7 +44,7 @@ pub fn signing_in_and_out_is_recorded_test() {
     None,
     audit.Done,
   ))
-  assert list.contains(who(targeting(entries, "sign_in/local")), #(
+  assert list.contains(log.who(log.targeting(entries, "sign_in/local")), #(
     "sign_in",
     audit.Anonymous,
     None,
@@ -54,7 +52,7 @@ pub fn signing_in_and_out_is_recorded_test() {
   ))
 }
 
-pub fn a_refused_company_sign_in_is_recorded_test() {
+pub fn a_refused_company_sign_in_is_recorded_test() -> Nil {
   use db <- support.with_database
   let provider =
     people.custom_provider(
@@ -64,7 +62,7 @@ pub fn a_refused_company_sign_in_is_recorded_test() {
       refresh: fn(_, _) { Error(people.ProviderRefused("invalid_grant")) },
     )
   let context = Context(..support.hub(db, None), company: Some(provider))
-  let start = mark(db)
+  let start = log.mark(db)
   let begun =
     router.handle(simulate.request(http.Get, "/login/company"), context)
   let attempt = log.cookie(begun)
@@ -73,21 +71,19 @@ pub fn a_refused_company_sign_in_is_recorded_test() {
     |> simulate.header("cookie", attempt)
     |> router.handle(context)
   assert response.status != 303
-  assert list.contains(who(targeting(after(db, start), "sign_in/company")), #(
-    "sign_in",
-    audit.Anonymous,
-    None,
-    audit.Denied,
-  ))
+  assert list.contains(
+    log.who(log.targeting(log.after(db, start), "sign_in/company")),
+    #("sign_in", audit.Anonymous, None, audit.Denied),
+  )
 }
 
-pub fn access_decisions_are_recorded_test() {
+pub fn access_decisions_are_recorded_test() -> Nil {
   use db <- support.with_database
   let context = support.hub(db, None)
-  let owner = someone(db, "Ada")
-  let other = someone(db, "Bob")
+  let owner = company_people.someone(db, "Ada")
+  let other = company_people.someone(db, "Bob")
   let name = support.fresh("conversation")
-  let start = mark(db)
+  let start = log.mark(db)
   let opened = process.new_subject()
   let _ =
     access.open_conversation(context, owner, name, fn(id) {
@@ -103,20 +99,20 @@ pub fn access_decisions_are_recorded_test() {
   let assert Ok(Nil) = people.disable(people.postgres(db), person_id: owner.id)
   assert access.may_work(context, session) == Error(access.NotActive)
 
-  let entries = after(db, start)
-  assert who(targeting(entries, "session/" <> session))
+  let entries = log.after(db, start)
+  assert log.who(log.targeting(entries, "session/" <> session))
     == [
       #("conversation.access", audit.Person(owner.id), None, audit.Allowed),
       #("engine.work", audit.Engine, Some(owner.id), audit.Allowed),
       #("engine.work", audit.Engine, Some(owner.id), audit.Denied),
     ]
-  assert list.contains(who(targeting(entries, "conversation")), #(
+  assert list.contains(log.who(log.targeting(entries, "conversation")), #(
     "conversation.access",
     audit.Person(other.id),
     None,
     audit.Denied,
   ))
-  assert list.contains(who(targeting(entries, "turn")), #(
+  assert list.contains(log.who(log.targeting(entries, "turn")), #(
     "turn.read",
     audit.Person(owner.id),
     None,
@@ -124,10 +120,10 @@ pub fn access_decisions_are_recorded_test() {
   ))
 }
 
-pub fn wrong_tokens_and_form_keys_are_recorded_without_them_test() {
+pub fn wrong_tokens_and_form_keys_are_recorded_without_them_test() -> Nil {
   use db <- support.with_database
   let context = support.hub(db, None)
-  let start = mark(db)
+  let start = log.mark(db)
   let assert #(401, _) =
     support.send(
       context,
@@ -148,16 +144,16 @@ pub fn wrong_tokens_and_form_keys_are_recorded_without_them_test() {
     |> simulate.form_body([#("csrf", "wrong")])
     |> router.handle(context)
   assert form.status == 403
-  let entries = after(db, start)
+  let entries = log.after(db, start)
   list.each(["engine/claim", "api", "engine/turn"], fn(target) {
-    assert list.contains(who(targeting(entries, target)), #(
+    assert list.contains(log.who(log.targeting(entries, target)), #(
       "token.refused",
       audit.Anonymous,
       None,
       audit.Denied,
     ))
   })
-  assert list.contains(who(targeting(entries, "form")), #(
+  assert list.contains(log.who(log.targeting(entries, "form")), #(
     "form.refused",
     audit.Anonymous,
     None,
@@ -165,40 +161,46 @@ pub fn wrong_tokens_and_form_keys_are_recorded_without_them_test() {
   ))
 }
 
-pub fn changes_of_roles_and_limits_are_recorded_test() {
+pub fn changes_of_roles_and_limits_are_recorded_test() -> Nil {
   use db <- support.with_database
-  use admin <- with_administrator(db)
-  let member = someone(db, "Ada").id
-  let stranger = someone(db, "Bob").id
+  use admin <- company_people.with_administrator(db)
+  let member = company_people.someone(db, "Ada").id
+  let stranger = company_people.someone(db, "Bob").id
   let name = support.fresh("team")
-  let start = mark(db)
+  let start = log.mark(db)
   let assert Ok(_) = operator.run(db, operator.AddToTeam(admin, name, member))
   let assert Error(_) =
     operator.run(db, operator.AddToTeam(stranger, name <> "x", member))
   let assert Ok(_) = operator.run(db, operator.LimitPerson(member, Some(5)))
-  let entries = after(db, start)
-  assert who(targeting(entries, "team/" <> name))
+  let entries = log.after(db, start)
+  assert log.who(log.targeting(entries, "team/" <> name))
     == [
       #("team.created", audit.Person(admin), None, audit.Done),
       #("role.changed", audit.Person(admin), None, audit.Done),
     ]
-  assert who(targeting(entries, "team/" <> name <> "x"))
+  assert log.who(log.targeting(entries, "team/" <> name <> "x"))
     == [#("team.created", audit.Person(stranger), None, audit.Denied)]
-  assert who(targeting(entries, "person/" <> member))
+  assert log.who(log.targeting(entries, "person/" <> member))
     == [#("limit.set", audit.Installation, None, audit.Done)]
 }
 
-pub fn an_approval_and_the_send_it_permits_are_recorded_test() {
+pub fn an_approval_and_the_send_it_permits_are_recorded_test() -> Nil {
   use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
-  let start = mark(hub.db)
-  let #(session, turn, card) = asked(context)
-  let assert #(200, _) = answer(context, session, turn.id, card, "approve")
-  let turn = resume(context, session)
-  assert content(send(context, turn, "c1", send_support.arguments))
+  let start = log.mark(hub.db)
+  let #(session, turn, card) = send_support.asked(context)
+  let assert #(200, _) =
+    send_support.answer(context, session, turn.id, card, "approve")
+  let turn = send_support.resume(context, session)
+  assert send_support.content(send_support.send(
+      context,
+      turn,
+      "c1",
+      send_support.arguments,
+    ))
     == "delivered"
-  let entries = after(hub.db, start)
-  assert who(targeting(entries, card.id))
+  let entries = log.after(hub.db, start)
+  assert log.who(log.targeting(entries, card.id))
     == [
       #("approval.requested", audit.Engine, Some(local), audit.Done),
       #("approval.approved", audit.Person(local), Some(local), audit.Allowed),
@@ -208,23 +210,25 @@ pub fn an_approval_and_the_send_it_permits_are_recorded_test() {
     ]
 }
 
-pub fn a_send_without_an_answer_is_recorded_as_unconfirmed_test() {
+pub fn a_send_without_an_answer_is_recorded_as_unconfirmed_test() -> Nil {
   use hub <- send_support.hub(Error(Nil))
   let context = hub.context
-  let #(session, turn, card) = asked(context)
-  let assert #(200, _) = answer(context, session, turn.id, card, "approve")
-  let turn = resume(context, session)
-  let _ = send(context, turn, "c1", send_support.arguments)
-  let finished = named(targeting(after(hub.db, 0), card.id), "send.finished")
-  assert who(finished)
+  let #(session, turn, card) = send_support.asked(context)
+  let assert #(200, _) =
+    send_support.answer(context, session, turn.id, card, "approve")
+  let turn = send_support.resume(context, session)
+  let _ = send_support.send(context, turn, "c1", send_support.arguments)
+  let finished =
+    log.named(log.targeting(log.after(hub.db, 0), card.id), "send.finished")
+  assert log.who(finished)
     == [#("send.finished", audit.Engine, Some(local), audit.Unconfirmed)]
 }
 
-pub fn an_answer_of_a_stranger_and_a_refused_tool_are_recorded_test() {
+pub fn an_answer_of_a_stranger_and_a_refused_tool_are_recorded_test() -> Nil {
   use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
   let #(session, turn) = send_support.claimed(context)
-  let start = mark(hub.db)
+  let start = log.mark(hub.db)
   let id = support.fresh("question")
   let assert Ok(approvals.Waiting(action_digest:)) =
     approvals.request(
@@ -239,18 +243,22 @@ pub fn an_answer_of_a_stranger_and_a_refused_tool_are_recorded_test() {
     )
   let assert #(200, _) = send_support.wait(context, turn)
   let card = send_support.Card(id, "{}", action_digest, "", False)
-  let assert #(403, _) = answer(context, session, turn.id, card, "approve")
-  assert who(named(targeting(after(hub.db, start), id), "approval.answer"))
+  let assert #(403, _) =
+    send_support.answer(context, session, turn.id, card, "approve")
+  assert log.who(log.named(
+      log.targeting(log.after(hub.db, start), id),
+      "approval.answer",
+    ))
     == [#("approval.answer", audit.Person(local), None, audit.Denied)]
 }
 
-pub fn a_model_request_and_a_refused_tool_are_recorded_test() {
+pub fn a_model_request_and_a_refused_tool_are_recorded_test() -> Nil {
   use db <- support.with_database
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
   let context = support.hub(db, Some(provider))
   let turn = support.claimed(context, support.fresh("model"))
-  let start = mark(db)
+  let start = log.mark(db)
   let call = fn() {
     support.call(
       context,
@@ -274,16 +282,25 @@ pub fn a_model_request_and_a_refused_tool_are_recorded_test() {
       support.tool_body("canary-tool-name", "x"),
     )
   assert access.may_open_stream(context, people.local_user, turn.id) == Ok(True)
-  let entries = after(db, start)
-  assert who(named(targeting(entries, "turn/" <> turn.id), "turn.read"))
+  let entries = log.after(db, start)
+  assert log.who(log.named(
+      log.targeting(entries, "turn/" <> turn.id),
+      "turn.read",
+    ))
     == [#("turn.read", audit.Person(local), None, audit.Allowed)]
-  assert who(named(targeting(entries, "turn/" <> turn.id), "model.request"))
+  assert log.who(log.named(
+      log.targeting(entries, "turn/" <> turn.id),
+      "model.request",
+    ))
     == [#("model.request", audit.Engine, Some(local), audit.Allowed)]
-  assert who(named(targeting(entries, "turn/" <> turn.id), "tool.refused"))
+  assert log.who(log.named(
+      log.targeting(entries, "turn/" <> turn.id),
+      "tool.refused",
+    ))
     == [#("tool.refused", audit.Engine, Some(local), audit.Denied)]
 }
 
-pub fn an_allow_that_cannot_be_recorded_is_not_given_test() {
+pub fn an_allow_that_cannot_be_recorded_is_not_given_test() -> Nil {
   use db <- support.with_database
   let context = support.hub(db, None)
   let broken = Context(..context, record: fn(_) { Error(storage.Unavailable) })
@@ -299,19 +316,32 @@ pub fn an_allow_that_cannot_be_recorded_is_not_given_test() {
   Nil
 }
 
-pub fn a_refused_send_is_recorded_with_its_reason_test() {
+pub fn a_refused_send_is_recorded_with_its_reason_test() -> Nil {
   use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
   let #(_, turn) = send_support.claimed(context)
-  let start = mark(hub.db)
-  let _ = content(send(context, turn, "c1", "{\"text\":\"a\u{202E}b\"}"))
-  let #(session, turn, card) = asked(context)
-  let assert #(200, _) = answer(context, session, turn.id, card, "approve")
-  let turn = resume(context, session)
+  let start = log.mark(hub.db)
+  let _ =
+    send_support.content(send_support.send(
+      context,
+      turn,
+      "c1",
+      "{\"text\":\"a\u{202E}b\"}",
+    ))
+  let #(session, turn, card) = send_support.asked(context)
+  let assert #(200, _) =
+    send_support.answer(context, session, turn.id, card, "approve")
+  let turn = send_support.resume(context, session)
   // A budget that does not exist has nothing left.
   let poor = Context(..context, account: support.fresh("empty"))
-  let _ = content(send(poor, turn, "c1", send_support.arguments))
-  let refused = named(after(hub.db, start), "send.refused")
+  let _ =
+    send_support.content(send_support.send(
+      poor,
+      turn,
+      "c1",
+      send_support.arguments,
+    ))
+  let refused = log.named(log.after(hub.db, start), "send.refused")
   assert list.map(refused, fn(entry) {
       #(entry.action.actor, entry.action.on_behalf_of, entry.action.outcome)
     })
@@ -329,13 +359,13 @@ pub fn a_refused_send_is_recorded_with_its_reason_test() {
   })
 }
 
-pub fn a_model_request_over_its_cap_is_recorded_test() {
+pub fn a_model_request_over_its_cap_is_recorded_test() -> Nil {
   use db <- support.with_database
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
   let context = support.hub(db, Some(provider))
   let turn = support.claimed(context, support.fresh("model"))
-  let start = mark(db)
+  let start = log.mark(db)
   let #(status, _) =
     support.call(
       Context(..context, turn_limit_micro: 1),
@@ -346,30 +376,30 @@ pub fn a_model_request_over_its_cap_is_recorded_test() {
       support.model_body(support.model),
     )
   assert status == 409
-  let entries = targeting(after(db, start), "turn/" <> turn.id)
-  let refused = named(entries, "model.request")
-  assert who(refused)
+  let entries = log.targeting(log.after(db, start), "turn/" <> turn.id)
+  let refused = log.named(entries, "model.request")
+  assert log.who(refused)
     == [#("model.request", audit.Engine, Some(local), audit.Denied)]
   let assert [entry] = refused
   assert dict.get(entry.action.facts, "reason")
     == Ok(audit.Code("turn_limit_reached"))
 }
 
-pub fn the_operator_sees_the_facts_of_a_change_test() {
+pub fn the_operator_sees_the_facts_of_a_change_test() -> Nil {
   use db <- support.with_database
-  use admin <- with_administrator(db)
-  let member = someone(db, "Ada").id
-  let start = mark(db)
+  use admin <- company_people.with_administrator(db)
+  let member = company_people.someone(db, "Ada").id
+  let start = log.mark(db)
   let assert Ok(_) =
     operator.run(db, operator.AddToTeam(admin, support.fresh("team"), member))
   let assert Ok(text) = operator.run(db, operator.ListActions(start))
   assert string.contains(text, "member=" <> member <> " role=member")
 }
 
-pub fn the_operator_reads_the_log_test() {
+pub fn the_operator_reads_the_log_test() -> Nil {
   use db <- support.with_database
   let context = support.hub(db, None)
-  let start = mark(db)
+  let start = log.mark(db)
   let assert #(401, _) =
     support.send(
       context,

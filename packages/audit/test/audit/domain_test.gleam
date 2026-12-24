@@ -46,14 +46,14 @@ fn fact_code(name: String, code: String) -> domain.Invalid {
   refused(domain.event("turn", "kind", facts_with_code(name, code)))
 }
 
-pub fn valid_event_keeps_its_fields_test() {
+pub fn valid_event_keeps_its_fields_test() -> Nil {
   let assert Ok(event) = domain.event("turn-1", "user.message", facts())
   assert domain.turn_id(event) == "turn-1"
   assert domain.kind(event) == "user.message"
   assert domain.facts(event) == facts()
 }
 
-pub fn invalid_turn_id_is_named_test() {
+pub fn invalid_turn_id_is_named_test() -> Nil {
   let too_long = string.repeat("a", limit + 1)
   assert turn("") == domain.InvalidTurnId
   assert turn("a b") == domain.InvalidTurnId
@@ -62,7 +62,7 @@ pub fn invalid_turn_id_is_named_test() {
   assert turn(too_long) == domain.InvalidTurnId
 }
 
-pub fn invalid_kind_is_named_test() {
+pub fn invalid_kind_is_named_test() -> Nil {
   let too_long = string.repeat("a", limit + 1)
   assert kind("") == domain.InvalidKind
   assert kind("a b") == domain.InvalidKind
@@ -71,7 +71,7 @@ pub fn invalid_kind_is_named_test() {
   assert kind(too_long) == domain.InvalidKind
 }
 
-pub fn invalid_fact_name_is_named_test() {
+pub fn invalid_fact_name_is_named_test() -> Nil {
   let too_long = string.repeat("a", limit + 1)
   assert fact_name("") == domain.InvalidFactName
   assert fact_name("a b") == domain.InvalidFactName
@@ -80,7 +80,7 @@ pub fn invalid_fact_name_is_named_test() {
   assert fact_name(too_long) == domain.InvalidFactName
 }
 
-pub fn invalid_code_is_named_test() {
+pub fn invalid_code_is_named_test() -> Nil {
   let too_long = string.repeat("a", limit + 1)
   assert fact_code("digest", "") == domain.InvalidCode("digest")
   assert fact_code("digest", "a b") == domain.InvalidCode("digest")
@@ -89,7 +89,7 @@ pub fn invalid_code_is_named_test() {
   assert fact_code("digest", too_long) == domain.InvalidCode("digest")
 }
 
-pub fn limit_characters_pass_test() {
+pub fn limit_characters_pass_test() -> Nil {
   let allowed = string.repeat("a", limit)
   let assert Ok(event) =
     domain.event(allowed, allowed, facts_with_code(allowed, allowed))
@@ -98,7 +98,7 @@ pub fn limit_characters_pass_test() {
   assert domain.facts(event) == facts_with_code(allowed, allowed)
 }
 
-pub fn describe_hides_the_refused_value_test() {
+pub fn describe_hides_the_refused_value_test() -> Nil {
   let prose = "the report says the user asked"
   let code_detail = fact_code("digest", prose) |> domain.describe
   assert !string.contains(code_detail, prose)
@@ -110,7 +110,7 @@ pub fn describe_hides_the_refused_value_test() {
   assert !string.contains(domain.describe(turn(bad_turn)), bad_turn)
 }
 
-pub fn facts_survive_json_test() {
+pub fn facts_survive_json_test() -> Nil {
   let samples =
     dict.from_list([
       #("zero", domain.Number(0)),
@@ -122,14 +122,14 @@ pub fn facts_survive_json_test() {
   assert domain.facts_from_json(text) == Ok(samples)
 }
 
-pub fn from_json_refuses_a_float_test() {
+pub fn from_json_refuses_a_float_test() -> Nil {
   assert domain.facts_from_json("{\"count\": 1.5}") == Error(Nil)
 }
 
-pub fn from_json_refuses_a_bool_test() {
+pub fn from_json_refuses_a_bool_test() -> Nil {
   assert domain.facts_from_json("{\"count\": true}") == Error(Nil)
 }
 
-pub fn from_json_refuses_a_nested_object_test() {
+pub fn from_json_refuses_a_nested_object_test() -> Nil {
   assert domain.facts_from_json("{\"count\": {\"n\": 1}}") == Error(Nil)
 }

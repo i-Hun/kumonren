@@ -75,7 +75,7 @@ fn hash(script: String) -> String {
   <> "'"
 }
 
-pub fn the_page_and_its_deep_links_are_the_index_test() {
+pub fn the_page_and_its_deep_links_are_the_index_test() -> Nil {
   let ctx = hub(built())
   use path <- list.each([
     "/app", "/app/", "/app/index.html", "/app/skills", "/app/boards/a%20b",
@@ -87,7 +87,7 @@ pub fn the_page_and_its_deep_links_are_the_index_test() {
   assert header(page, "cache-control") == "no-store"
 }
 
-pub fn the_policy_allows_the_inline_scripts_of_the_index_by_hash_test() {
+pub fn the_policy_allows_the_inline_scripts_of_the_index_by_hash_test() -> Nil {
   let page = get(hub(built()), "/app/")
   assert header(page, "content-security-policy")
     == "default-src 'none'; script-src 'self' "
@@ -99,7 +99,7 @@ pub fn the_policy_allows_the_inline_scripts_of_the_index_by_hash_test() {
     <> "frame-ancestors 'none'"
 }
 
-pub fn assets_are_served_with_their_types_test() {
+pub fn assets_are_served_with_their_types_test() -> Nil {
   let ctx = hub(built())
   let script = get(ctx, "/app/_nuxt/entry.js")
   assert script.status == 200
@@ -114,7 +114,7 @@ pub fn assets_are_served_with_their_types_test() {
   assert header(other, "cache-control") == "no-cache"
 }
 
-pub fn a_missing_asset_is_not_the_index_test() {
+pub fn a_missing_asset_is_not_the_index_test() -> Nil {
   let ctx = hub(built())
   use path <- list.each([
     "/app/_nuxt/gone.js", "/app/_nuxt/gone", "/app/_nuxt", "/app/favicon.ico",
@@ -124,7 +124,7 @@ pub fn a_missing_asset_is_not_the_index_test() {
   assert header(missing, "cache-control") == "no-store"
 }
 
-pub fn no_address_reaches_outside_the_directory_test() {
+pub fn no_address_reaches_outside_the_directory_test() -> Nil {
   let directory = built()
   let ctx = hub(directory)
   use path <- list.each([
@@ -145,7 +145,7 @@ pub fn no_address_reaches_outside_the_directory_test() {
   assert simulate.read_body(answer) != "secret"
 }
 
-pub fn a_hidden_file_of_the_directory_is_not_served_test() {
+pub fn a_hidden_file_of_the_directory_is_not_served_test() -> Nil {
   let ctx = hub(built())
   use path <- list.each(["/app/.env", "/app/_nuxt/.env"])
   let answer = get(ctx, path)
@@ -153,7 +153,7 @@ pub fn a_hidden_file_of_the_directory_is_not_served_test() {
   assert simulate.read_body(answer) != "hidden"
 }
 
-pub fn every_answer_carries_the_security_headers_test() {
+pub fn every_answer_carries_the_security_headers_test() -> Nil {
   let ctx = hub(built())
   let post = router.handle(simulate.request(Post, "/app/"), ctx)
   assert post.status == 405
@@ -171,7 +171,7 @@ pub fn every_answer_carries_the_security_headers_test() {
   assert !string.contains(policy, "unsafe-")
 }
 
-pub fn without_the_setting_there_is_no_interface_test() {
+pub fn without_the_setting_there_is_no_interface_test() -> Nil {
   let ctx =
     Context(
       ..support.without_database(support.access_token, fn(_, _, _, _) {
@@ -183,7 +183,7 @@ pub fn without_the_setting_there_is_no_interface_test() {
   assert get(ctx, "/app/").status == 404
 }
 
-pub fn the_setting_needs_a_built_interface_test() {
+pub fn the_setting_needs_a_built_interface_test() -> Nil {
   let read = fn(value) {
     let values =
       dict.from_list([#("KUMOREN_UI_DIR", value), ..support.settings()])

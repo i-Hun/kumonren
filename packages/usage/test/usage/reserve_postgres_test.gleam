@@ -5,80 +5,85 @@ import audit
 import gleam/list
 import gleam/option.{None, Some}
 import usage
-import usage/db.{
-  at_once, budget, drift_for, fresh, mark_sent, numbers, release, reserve,
-  settle, with_db,
-}
+import usage/db
 
-pub fn reserve_counter_accounting_test() {
-  use db <- with_db
+pub fn reserve_counter_accounting_test() -> Nil {
+  use db <- db.with_db
   let store = usage.postgres(db)
-  let account = fresh("a")
+  let account = db.fresh("a")
   let period = "2026-12"
-  let turn = fresh("t")
-  let id = fresh("r")
-  assert budget(db, fresh("a"), period) == None
+  let turn = db.fresh("t")
+  let id = db.fresh("r")
+  assert db.budget(db, db.fresh("a"), period) == None
   assert usage.set_budget(store, account:, period:, limit_micro: 1000)
     == Ok(Nil)
-  assert reserve(store, id, turn, account, period, 300, 10_000)
+  assert db.reserve(store, id, turn, account, period, 300, 10_000)
     == Ok(usage.Done)
-  assert budget(db, account, period)
+  assert db.budget(db, account, period)
     == Some(usage.Budget(
       limit_micro: 1000,
       reserved_micro: 300,
       settled_micro: 0,
     ))
-  assert mark_sent(store, id) == Ok(Nil)
-  assert budget(db, account, period)
+  assert db.mark_sent(store, id) == Ok(Nil)
+  assert db.budget(db, account, period)
     == Some(usage.Budget(
       limit_micro: 1000,
       reserved_micro: 300,
       settled_micro: 0,
     ))
-  assert settle(store, id, 120) == Ok(usage.Done)
-  assert budget(db, account, period)
+  assert db.settle(store, id, 120) == Ok(usage.Done)
+  assert db.budget(db, account, period)
     == Some(usage.Budget(
       limit_micro: 1000,
       reserved_micro: 0,
       settled_micro: 120,
     ))
   // The rest of the hold is free: 880 more still fits under the limit.
-  assert reserve(store, fresh("r"), turn, account, period, 880, 10_000)
+  assert db.reserve(store, db.fresh("r"), turn, account, period, 880, 10_000)
     == Ok(usage.Done)
-  assert drift_for(db, account) == []
+  assert db.drift_for(db, account) == []
 }
 
-pub fn ten_of_twenty_reservations_fit_the_budget_test() {
-  use db <- with_db
+pub fn ten_of_twenty_reservations_fit_the_budget_test() -> Nil {
+  use db <- db.with_db
   let store = usage.postgres(db)
-  let account = fresh("a")
+  let account = db.fresh("a")
   let period = "2026-12"
   assert usage.set_budget(store, account:, period:, limit_micro: 1000)
     == Ok(Nil)
   let jobs =
-    numbers(20)
+    db.numbers(20)
     |> list.map(fn(_) {
       fn() {
-        reserve(store, fresh("r"), fresh("t"), account, period, 100, 100_000)
+        db.reserve(
+          store,
+          db.fresh("r"),
+          db.fresh("t"),
+          account,
+          period,
+          100,
+          100_000,
+        )
       }
     })
-  let results = at_once(jobs)
+  let results = db.at_once(jobs)
   assert list.count(results, fn(result) { result == Ok(usage.Done) }) == 10
   assert list.count(results, fn(result) {
       result == Error(usage.BudgetExhausted)
     })
     == 10
-  let assert Some(counted) = budget(db, account, period)
+  let assert Some(counted) = db.budget(db, account, period)
   assert counted.reserved_micro == 1000
 }
 
-pub fn the_turn_limit_holds_across_two_periods_test() {
-  use db <- with_db
+pub fn the_turn_limit_holds_across_two_periods_test() -> Nil {
+  use db <- db.with_db
   let store = usage.postgres(db)
-  let account = fresh("a")
+  let account = db.fresh("a")
   let first = "2026-12"
   let second = "2027-01"
-  let turn = fresh("t")
+  let turn = db.fresh("t")
   assert usage.set_budget(
       store,
       account:,
@@ -94,40 +99,42 @@ pub fn the_turn_limit_holds_across_two_periods_test() {
     )
     == Ok(Nil)
   let jobs =
-    numbers(20)
+    db.numbers(20)
     |> list.map(fn(number) {
       let period = case number % 2 {
         0 -> second
         _ -> first
       }
-      fn() { reserve(store, fresh("r"), turn, account, period, 100, 1000) }
+      fn() {
+        db.reserve(store, db.fresh("r"), turn, account, period, 100, 1000)
+      }
     })
-  let results = at_once(jobs)
+  let results = db.at_once(jobs)
   assert list.count(results, fn(result) { result == Ok(usage.Done) }) == 10
   assert list.count(results, fn(result) {
       result == Error(usage.TurnLimitReached)
     })
     == 10
-  let assert Some(first_budget) = budget(db, account, first)
-  let assert Some(second_budget) = budget(db, account, second)
+  let assert Some(first_budget) = db.budget(db, account, first)
+  let assert Some(second_budget) = db.budget(db, account, second)
   // Which period won the turn does not matter; the turn holds 1 000 in total.
   assert first_budget.reserved_micro + second_budget.reserved_micro == 1000
 }
 
-pub fn one_request_id_is_reserved_once_test() {
-  use db <- with_db
+pub fn one_request_id_is_reserved_once_test() -> Nil {
+  use db <- db.with_db
   let store = usage.postgres(db)
-  let account = fresh("a")
+  let account = db.fresh("a")
   let period = "2026-12"
-  let turn = fresh("t")
-  let id = fresh("r")
+  let turn = db.fresh("t")
+  let id = db.fresh("r")
   assert usage.set_budget(store, account:, period:, limit_micro: 1000)
     == Ok(Nil)
-  let job = fn() { reserve(store, id, turn, account, period, 100, 10_000) }
-  let results = at_once(list.repeat(job, 20))
+  let job = fn() { db.reserve(store, id, turn, account, period, 100, 10_000) }
+  let results = db.at_once(list.repeat(job, 20))
   assert list.count(results, fn(result) { result == Ok(usage.Done) }) == 1
   assert list.count(results, fn(result) { result == Ok(usage.Repeated) }) == 19
-  let assert Some(counted) = budget(db, account, period)
+  let assert Some(counted) = db.budget(db, account, period)
   assert counted.reserved_micro == 100
   let assert Ok(events) = audit.events(db, turn)
   assert list.length(
@@ -136,40 +143,40 @@ pub fn one_request_id_is_reserved_once_test() {
     == 1
 }
 
-pub fn one_reservation_is_sent_once_test() {
-  use db <- with_db
+pub fn one_reservation_is_sent_once_test() -> Nil {
+  use db <- db.with_db
   let store = usage.postgres(db)
-  let account = fresh("a")
+  let account = db.fresh("a")
   let period = "2026-12"
-  let turn = fresh("t")
-  let id = fresh("r")
+  let turn = db.fresh("t")
+  let id = db.fresh("r")
   assert usage.set_budget(store, account:, period:, limit_micro: 1000)
     == Ok(Nil)
-  assert reserve(store, id, turn, account, period, 100, 10_000)
+  assert db.reserve(store, id, turn, account, period, 100, 10_000)
     == Ok(usage.Done)
-  let results = at_once(list.repeat(fn() { mark_sent(store, id) }, 20))
+  let results = db.at_once(list.repeat(fn() { db.mark_sent(store, id) }, 20))
   assert list.count(results, fn(result) { result == Ok(Nil) }) == 1
   assert list.count(results, fn(result) { result == Error(usage.AlreadySent) })
     == 19
-  let assert Some(counted) = budget(db, account, period)
+  let assert Some(counted) = db.budget(db, account, period)
   assert counted.reserved_micro == 100
 }
 
-pub fn a_replay_works_on_an_exhausted_budget_test() {
-  use db <- with_db
+pub fn a_replay_works_on_an_exhausted_budget_test() -> Nil {
+  use db <- db.with_db
   let store = usage.postgres(db)
-  let account = fresh("a")
+  let account = db.fresh("a")
   let period = "2026-12"
-  let turn = fresh("t")
-  let id = fresh("r")
+  let turn = db.fresh("t")
+  let id = db.fresh("r")
   assert usage.set_budget(store, account:, period:, limit_micro: 100) == Ok(Nil)
-  assert reserve(store, id, turn, account, period, 100, 10_000)
+  assert db.reserve(store, id, turn, account, period, 100, 10_000)
     == Ok(usage.Done)
   // The budget is full, but the same request is still explained by its row.
-  assert reserve(store, id, turn, account, period, 100, 10_000)
+  assert db.reserve(store, id, turn, account, period, 100, 10_000)
     == Ok(usage.Repeated)
   // A new id does not fit.
-  assert reserve(store, fresh("r"), turn, account, period, 1, 10_000)
+  assert db.reserve(store, db.fresh("r"), turn, account, period, 1, 10_000)
     == Error(usage.BudgetExhausted)
   // The same id with another digest is another request.
   assert usage.reserve(
@@ -188,7 +195,7 @@ pub fn a_replay_works_on_an_exhausted_budget_test() {
     )
     == Error(usage.RequestIdReused)
   // The same id through another budget is still the same row.
-  let other = fresh("a")
+  let other = db.fresh("a")
   assert usage.set_budget(store, account: other, period:, limit_micro: 1000)
     == Ok(Nil)
   assert usage.reserve(
@@ -208,39 +215,39 @@ pub fn a_replay_works_on_an_exhausted_budget_test() {
     == Error(usage.RequestIdReused)
 }
 
-pub fn a_cost_above_the_maximum_is_recorded_in_full_test() {
-  use db <- with_db
+pub fn a_cost_above_the_maximum_is_recorded_in_full_test() -> Nil {
+  use db <- db.with_db
   let store = usage.postgres(db)
-  let account = fresh("a")
+  let account = db.fresh("a")
   let period = "2026-12"
-  let turn = fresh("t")
-  let id = fresh("r")
+  let turn = db.fresh("t")
+  let id = db.fresh("r")
   assert usage.set_budget(store, account:, period:, limit_micro: 200) == Ok(Nil)
-  assert reserve(store, id, turn, account, period, 100, 10_000)
+  assert db.reserve(store, id, turn, account, period, 100, 10_000)
     == Ok(usage.Done)
-  assert mark_sent(store, id) == Ok(Nil)
-  assert settle(store, id, 150) == Ok(usage.Done)
-  assert budget(db, account, period)
+  assert db.mark_sent(store, id) == Ok(Nil)
+  assert db.settle(store, id, 150) == Ok(usage.Done)
+  assert db.budget(db, account, period)
     == Some(usage.Budget(
       limit_micro: 200,
       reserved_micro: 0,
       settled_micro: 150,
     ))
   // 150 settled plus 51 does not fit under 200.
-  assert reserve(store, fresh("r"), turn, account, period, 51, 10_000)
+  assert db.reserve(store, db.fresh("r"), turn, account, period, 51, 10_000)
     == Error(usage.BudgetExhausted)
 }
 
-pub fn one_request_id_through_two_budgets_at_once_test() {
-  use db <- with_db
+pub fn one_request_id_through_two_budgets_at_once_test() -> Nil {
+  use db <- db.with_db
   let store = usage.postgres(db)
   let period = "2026-12"
-  list.each(numbers(20), fn(_) {
-    let id = fresh("r")
-    let first_account = fresh("a")
-    let second_account = fresh("a")
-    let first_turn = fresh("t")
-    let second_turn = fresh("t")
+  list.each(db.numbers(20), fn(_) {
+    let id = db.fresh("r")
+    let first_account = db.fresh("a")
+    let second_account = db.fresh("a")
+    let first_turn = db.fresh("t")
+    let second_turn = db.fresh("t")
     assert usage.set_budget(
         store,
         account: first_account,
@@ -256,7 +263,7 @@ pub fn one_request_id_through_two_budgets_at_once_test() {
       )
       == Ok(Nil)
     let results =
-      at_once([
+      db.at_once([
         fn() {
           usage.reserve(
             store,
@@ -295,22 +302,22 @@ pub fn one_request_id_through_two_budgets_at_once_test() {
         result == Error(usage.RequestIdReused)
       })
       == 1
-    let assert Some(first_budget) = budget(db, first_account, period)
-    let assert Some(second_budget) = budget(db, second_account, period)
+    let assert Some(first_budget) = db.budget(db, first_account, period)
+    let assert Some(second_budget) = db.budget(db, second_account, period)
     // One budget holds the money; the other holds nothing.
     assert first_budget.reserved_micro + second_budget.reserved_micro == 100
   })
 }
 
-pub fn unknown_budget_and_request_are_typed_test() {
-  use db <- with_db
+pub fn unknown_budget_and_request_are_typed_test() -> Nil {
+  use db <- db.with_db
   let store = usage.postgres(db)
-  let account = fresh("a")
+  let account = db.fresh("a")
   let period = "2026-12"
-  let id = fresh("r")
-  assert reserve(store, id, fresh("t"), account, period, 100, 10_000)
+  let id = db.fresh("r")
+  assert db.reserve(store, id, db.fresh("t"), account, period, 100, 10_000)
     == Error(usage.UnknownBudget)
-  assert mark_sent(store, id) == Error(usage.UnknownRequest)
-  assert settle(store, id, 50) == Error(usage.UnknownRequest)
-  assert release(store, id) == Error(usage.UnknownRequest)
+  assert db.mark_sent(store, id) == Error(usage.UnknownRequest)
+  assert db.settle(store, id, 50) == Error(usage.UnknownRequest)
+  assert db.release(store, id) == Error(usage.UnknownRequest)
 }

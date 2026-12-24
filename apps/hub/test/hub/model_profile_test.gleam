@@ -11,7 +11,7 @@ import gleam/string
 import history
 import hub/context.{type Context, Context}
 import hub/model_profile.{type ModelProfile, Free, Guided}
-import hub/support.{type Turn, call}
+import hub/support.{type Turn}
 import identity
 import pog
 
@@ -39,18 +39,21 @@ fn received(asked: process.Subject(Int)) -> List(Int) {
   }
 }
 
-pub fn a_guided_model_gets_shorter_results_test() {
+pub fn a_guided_model_gets_shorter_results_test() -> Nil {
   assert model_profile.result_bytes(Free, 8192) == 2048
   assert model_profile.result_bytes(Guided, 8192) == 1024
 }
 
-pub fn a_free_model_is_planned_against_the_whole_input_test() {
+pub fn a_free_model_is_planned_against_the_whole_input_test() -> Nil {
   let ready = fn(limit) { history.Ready([], limit) }
   assert planned(Free, 8000, ready) == #(history.Ready([], 8000), [8000])
 }
 
 /// A summary of `bytes` below half of the input, and what a quarter of it gets.
-fn summary_at_half(bytes: Int, quarter: history.Context) {
+fn summary_at_half(
+  bytes: Int,
+  quarter: history.Context,
+) -> fn(Int) -> history.Context {
   fn(limit) {
     case limit {
       4000 -> history.Summarize(2, [], 1, bytes)
@@ -60,25 +63,25 @@ fn summary_at_half(bytes: Int, quarter: history.Context) {
   }
 }
 
-pub fn a_guided_model_is_summarised_at_half_of_the_input_test() {
+pub fn a_guided_model_is_summarised_at_half_of_the_input_test() -> Nil {
   let answer = summary_at_half(500, history.Ready([], 1500))
   assert planned(Guided, 8000, answer)
     == #(history.Summarize(2, [], 1, 500), [4000, 2000])
 }
 
-pub fn a_summary_below_its_full_share_is_not_made_early_test() {
+pub fn a_summary_below_its_full_share_is_not_made_early_test() -> Nil {
   let answer = summary_at_half(499, history.Ready([], 1500))
   assert planned(Guided, 8000, answer)
     == #(history.Ready([], 5000), [4000, 8000])
 }
 
-pub fn no_early_summary_where_what_stays_is_over_a_quarter_test() {
+pub fn no_early_summary_where_what_stays_is_over_a_quarter_test() -> Nil {
   let answer = summary_at_half(500, history.TooLarge(2500, 2000))
   assert planned(Guided, 8000, answer)
     == #(history.Ready([], 5000), [4000, 2000, 8000])
 }
 
-pub fn a_copy_that_stays_over_half_is_planned_against_the_whole_input_test() {
+pub fn a_copy_that_stays_over_half_is_planned_against_the_whole_input_test() -> Nil {
   let answer = fn(limit) {
     case limit < 8000 {
       True -> history.TooLarge(5000, limit)
@@ -90,7 +93,7 @@ pub fn a_copy_that_stays_over_half_is_planned_against_the_whole_input_test() {
 }
 
 /// Below 32 tokens a quarter of the input has no room for any plan.
-pub fn a_tiny_input_is_not_halved_test() {
+pub fn a_tiny_input_is_not_halved_test() -> Nil {
   let ready = fn(limit) { history.Ready([], limit) }
   assert planned(Guided, 31, ready) == #(history.Ready([], 31), [31])
 }
@@ -139,7 +142,7 @@ fn copies(db: pog.Connection, events: List(Json)) -> #(String, String) {
   let turn = support.claimed(context, support.fresh("s"))
   let ask = fn(context, action, body) {
     let assert #(200, reply) =
-      call(context, turn, turn.token, action, "k", body)
+      support.call(context, turn, turn.token, action, "k", body)
     reply
   }
   ask(context, "events", [#("events", json.array(events, fn(e) { e }))])
@@ -150,7 +153,7 @@ fn copies(db: pog.Connection, events: List(Json)) -> #(String, String) {
   #(copy(Free), copy(Guided))
 }
 
-pub fn a_guided_copy_shortens_a_result_earlier_test() {
+pub fn a_guided_copy_shortens_a_result_earlier_test() -> Nil {
   use db <- support.with_database
   let #(free, guided) = copies(db, [user("task"), ..step(1)])
   assert string.contains(free, string.repeat("y", 1500))
@@ -158,7 +161,7 @@ pub fn a_guided_copy_shortens_a_result_earlier_test() {
   assert support.text_of(guided, "state") == "ready"
 }
 
-pub fn a_guided_copy_is_summarised_earlier_test() {
+pub fn a_guided_copy_is_summarised_earlier_test() -> Nil {
   use db <- support.with_database
   let steps = list.flat_map([1, 2, 3, 4], step)
   let #(free, guided) = copies(db, [user("task"), ..steps])
@@ -166,7 +169,7 @@ pub fn a_guided_copy_is_summarised_earlier_test() {
   assert support.text_of(guided, "state") == "summarize"
 }
 
-pub fn a_guided_copy_that_cannot_reach_half_but_fits_is_sent_test() {
+pub fn a_guided_copy_that_cannot_reach_half_but_fits_is_sent_test() -> Nil {
   use db <- support.with_database
   let #(free, guided) = copies(db, [user(string.repeat("x", 5000))])
   assert support.text_of(free, "state") == "ready"
@@ -175,7 +178,7 @@ pub fn a_guided_copy_that_cannot_reach_half_but_fits_is_sent_test() {
 
 /// Half of the input has room for only a few bytes beside this question, or
 /// for a summary but with over a quarter left to stay.
-pub fn a_guided_copy_is_not_summarised_for_little_gain_test() {
+pub fn a_guided_copy_is_not_summarised_for_little_gain_test() -> Nil {
   use db <- support.with_database
   use question <- list.each([2000, 3000])
   let steps = list.flat_map([1, 2, 3, 4], call_with_result(_, 600))
@@ -212,7 +215,7 @@ fn without_token(body: String) -> String {
   string.replace(body, support.text_of(body, "token"), "")
 }
 
-pub fn the_claim_names_the_profile_and_grants_the_same_in_both_test() {
+pub fn the_claim_names_the_profile_and_grants_the_same_in_both_test() -> Nil {
   use db <- support.with_database
   let local = hub(db, Free)
   let sandboxed = support.in_sandbox(local, support.fresh("box"))
@@ -230,13 +233,13 @@ fn tool_reads(context: Context, turn: Turn) -> Int {
   list.count(events, fn(event) { event.event.kind == "tool.read" })
 }
 
-pub fn a_tool_outside_the_grant_is_refused_in_both_profiles_test() {
+pub fn a_tool_outside_the_grant_is_refused_in_both_profiles_test() -> Nil {
   use db <- support.with_database
   use profile <- list.each(profiles)
   let context = hub(db, profile)
   let turn = support.claimed(context, support.fresh("s"))
   let #(name, _) = support.document(context)
-  assert call(
+  assert support.call(
       context,
       turn,
       turn.token,

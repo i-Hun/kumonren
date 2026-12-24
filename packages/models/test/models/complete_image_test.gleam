@@ -56,6 +56,11 @@ fn run(
   input: String,
   reserve: Result(Nil, ports.MeterError),
   saved: option.Option(ports.SavedAnswer),
+) -> #(
+  Result(handler.Completion, handler.Refusal),
+  List(String),
+  List(Int),
+  List(ports.Request),
 ) {
   let seen: Subject(String) = process.new_subject()
   let maxima: Subject(Int) = process.new_subject()
@@ -125,7 +130,7 @@ fn received(subject: Subject(a)) -> List(a) {
   }
 }
 
-pub fn every_image_adds_its_tokens_to_the_maximum_test() {
+pub fn every_image_adds_its_tokens_to_the_maximum_test() -> Nil {
   let route = seeing_route()
   let asked = input([name("a"), name("b")])
   let #(outcome, seen, maxima, sent) = run(route, asked, Ok(Nil), None)
@@ -140,14 +145,14 @@ pub fn every_image_adds_its_tokens_to_the_maximum_test() {
     == dict.from_list([#(name("a"), png), #(name("b"), png)])
 }
 
-pub fn a_budget_too_small_for_the_image_sends_nothing_test() {
+pub fn a_budget_too_small_for_the_image_sends_nothing_test() -> Nil {
   let #(outcome, _, _, sent) =
     run(seeing_route(), input([name("a")]), Error(ports.BudgetExhausted), None)
   assert outcome == Error(handler.BudgetExhausted)
   assert sent == []
 }
 
-pub fn an_image_that_cannot_be_sent_reserves_nothing_test() {
+pub fn an_image_that_cannot_be_sent_reserves_nothing_test() -> Nil {
   use #(route, images, refusal, asked) <- list.each([
     #(blind_route(), [name("a")], handler.ImagesNotAllowed, []),
     #(seeing_route(), [name("c")], handler.UnknownImage, ["image"]),
@@ -165,7 +170,7 @@ pub fn an_image_that_cannot_be_sent_reserves_nothing_test() {
 
 /// The saved answer is found by the input, which holds only the name. It is
 /// given even when the model has lost its images since.
-pub fn a_replay_reads_no_image_test() {
+pub fn a_replay_reads_no_image_test() -> Nil {
   let asked = input([name("a")])
   let saved =
     ports.SavedAnswer(
@@ -182,7 +187,7 @@ pub fn a_replay_reads_no_image_test() {
   assert sent == []
 }
 
-pub fn an_image_needs_a_bound_test() {
+pub fn an_image_needs_a_bound_test() -> Nil {
   assert domain.image_tokens(blind_route()) == 0
   assert domain.image_tokens(seeing_route()) == 1500
   assert domain.seeing(blind_route(), 0)

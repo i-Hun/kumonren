@@ -6,7 +6,7 @@ import history/ports
 import history/read_history/handler
 import history/support
 
-pub fn every_event_is_returned_as_it_was_test() {
+pub fn every_event_is_returned_as_it_was_test() -> Nil {
   let events =
     support.numbered([
       Said(User("task")),
@@ -17,7 +17,7 @@ pub fn every_event_is_returned_as_it_was_test() {
   assert handler.handle(support.holding(events), "turn") == Ok(events)
 }
 
-pub fn refusals_are_typed_test() {
+pub fn refusals_are_typed_test() -> Nil {
   let handle = fn(error) { handler.handle(support.failing(error), "turn") }
   assert handle(ports.StoreUnavailable) == Error(handler.TryAgain)
   assert handle(ports.StoreDefect("x")) == Error(handler.Failed("x"))

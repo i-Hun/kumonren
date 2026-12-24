@@ -48,7 +48,7 @@ pub fn world(state: State) -> World {
             let _ = process.receive(states, 0)
             process.send(states, domain.Running)
           }
-          _ -> Nil
+          domain.Absent | domain.Running | domain.Stopped | domain.Broken -> Nil
         }
       },
     )

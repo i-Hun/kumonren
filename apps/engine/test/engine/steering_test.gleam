@@ -15,7 +15,10 @@ import gleam/string
 
 const correction = "Keep the original file instead"
 
-fn inbox(queue: Subject(#(Call, Subject(fake_hub.Reply))), pending: String) {
+fn inbox(
+  queue: Subject(#(Call, Subject(fake_hub.Reply))),
+  pending: String,
+) -> Nil {
   let #(call, reply) = process.receive_forever(queue)
   case call.path {
     "/api/v1/sessions/session/messages" -> {
@@ -39,7 +42,7 @@ fn inbox(queue: Subject(#(Call, Subject(fake_hub.Reply))), pending: String) {
   }
 }
 
-fn tools() {
+fn tools() -> fake_hub.Reply {
   let call = fn(id, name, arguments) {
     json.object([
       #("id", json.string(id)),
@@ -71,7 +74,7 @@ fn tools() {
   ))
 }
 
-pub fn correction_during_a_tool_reaches_the_very_next_model_request_test() {
+pub fn correction_during_a_tool_reaches_the_very_next_model_request_test() -> Nil {
   let ready = process.new_subject()
   let pid =
     process.spawn_unlinked(fn() {
@@ -151,4 +154,5 @@ pub fn correction_during_a_tool_reaches_the_very_next_model_request_test() {
   assert string.contains(read, "original")
   assert skipped == also_skipped && string.contains(skipped, "Skipped")
   let assert [_] = fake_sandbox.received(commands)
+  Nil
 }

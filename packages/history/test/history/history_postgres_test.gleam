@@ -13,7 +13,7 @@ import history.{
   Said, Summarize, Summarized, System, TextPart, ToolCall, ToolResult, User,
 }
 import history/sql
-import history/support.{fresh_turn, with_store}
+import history/support
 import pog
 import storage
 
@@ -49,9 +49,9 @@ fn call(id: String) -> history.Event {
   )
 }
 
-pub fn every_kind_of_event_is_read_back_unchanged_test() {
-  use store, _ <- with_store
-  let turn_id = fresh_turn()
+pub fn every_kind_of_event_is_read_back_unchanged_test() -> Nil {
+  use store, _ <- support.with_store
+  let turn_id = support.fresh_turn()
   let events = [
     Said(System("rules")),
     Said(User("задача 😀")),
@@ -74,9 +74,9 @@ pub fn every_kind_of_event_is_read_back_unchanged_test() {
     )
 }
 
-pub fn a_repeat_writes_nothing_test() {
-  use store, _ <- with_store
-  let turn_id = fresh_turn()
+pub fn a_repeat_writes_nothing_test() -> Nil {
+  use store, _ <- support.with_store
+  let turn_id = support.fresh_turn()
   let record = fn(request_key, event) {
     history.record_event(store, turn_id:, request_key:, event:)
   }
@@ -92,9 +92,9 @@ pub fn a_repeat_writes_nothing_test() {
   assert list.length(events) == 3
 }
 
-pub fn a_refused_event_leaves_no_trace_test() {
-  use store, _ <- with_store
-  let turn_id = fresh_turn()
+pub fn a_refused_event_leaves_no_trace_test() -> Nil {
+  use store, _ <- support.with_store
+  let turn_id = support.fresh_turn()
   let record = fn(request_key, event) {
     history.record_event(store, turn_id:, request_key:, event:)
   }
@@ -109,9 +109,9 @@ pub fn a_refused_event_leaves_no_trace_test() {
   assert record("e", Said(ToolResult("x", "", None))) == Ok(Added(3))
 }
 
-pub fn equal_requests_at_once_store_one_event_test() {
-  use store, _ <- with_store
-  let turn_id = fresh_turn()
+pub fn equal_requests_at_once_store_one_event_test() -> Nil {
+  use store, _ <- support.with_store
+  let turn_id = support.fresh_turn()
   let job = fn() {
     history.record_event(
       store,
@@ -125,9 +125,9 @@ pub fn equal_requests_at_once_store_one_event_test() {
   assert list.count(results, fn(result) { result == Ok(AlreadyThere(1)) }) == 19
 }
 
-pub fn different_results_at_once_give_the_call_one_result_test() {
-  use store, _ <- with_store
-  let turn_id = fresh_turn()
+pub fn different_results_at_once_give_the_call_one_result_test() -> Nil {
+  use store, _ <- support.with_store
+  let turn_id = support.fresh_turn()
   record_all(store, turn_id, [Said(User("task")), call("x")])
   let jobs =
     list.repeat(Nil, 10)
@@ -149,9 +149,9 @@ pub fn different_results_at_once_give_the_call_one_result_test() {
 
 /// The whole cycle: too long, summarised, restored by a store that knows
 /// nothing but the database, and the full history as it was.
-pub fn the_copy_shrinks_and_the_history_stays_test() {
-  use store, db <- with_store
-  let turn_id = fresh_turn()
+pub fn the_copy_shrinks_and_the_history_stays_test() -> Nil {
+  use store, db <- support.with_store
+  let turn_id = support.fresh_turn()
   let content = string.repeat("0123456789", 60)
   let step = [call("a"), Said(ToolResult("a", content, None))]
   let events = [Said(User("task")), ..list.flatten(list.repeat(step, 5))]
@@ -216,9 +216,9 @@ fn summarize_rounds(
   }
 }
 
-pub fn a_turn_does_not_see_another_test() {
-  use store, _ <- with_store
-  let turn_id = fresh_turn()
+pub fn a_turn_does_not_see_another_test() -> Nil {
+  use store, _ <- support.with_store
+  let turn_id = support.fresh_turn()
   record_all(store, turn_id, [
     Said(User("task")),
     call("a"),
@@ -228,12 +228,12 @@ pub fn a_turn_does_not_see_another_test() {
     history.read_result(store, turn_id:, result: 3, offset: 0, bytes: 100)
   }
   let assert Ok(_) = read(turn_id)
-  assert read(fresh_turn()) == Error(history.UnknownResult)
+  assert read(support.fresh_turn()) == Error(history.UnknownResult)
 }
 
-pub fn the_database_refuses_a_change_test() {
-  use store, db <- with_store
-  let turn_id = fresh_turn()
+pub fn the_database_refuses_a_change_test() -> Nil {
+  use store, db <- support.with_store
+  let turn_id = support.fresh_turn()
   record_all(store, turn_id, [Said(User("task"))])
   let assert Error(pog.PostgresqlError(message: changed, ..)) =
     sql.change_event(db, turn_id)
@@ -259,9 +259,9 @@ fn add_part(
   )
 }
 
-pub fn parts_of_a_text_are_numbered_within_their_turn_test() {
-  use store, db <- with_store
-  let #(turn_id, other) = #(fresh_turn(), fresh_turn())
+pub fn parts_of_a_text_are_numbered_within_their_turn_test() -> Nil {
+  use store, db <- support.with_store
+  let #(turn_id, other) = #(support.fresh_turn(), support.fresh_turn())
   assert history.text_parts(store, turn_id:, from: 1, to: 9) == Ok([])
   assert add_part(db, turn_id, "При") == Ok(1)
   assert add_part(db, turn_id, "вет 😀\n") == Ok(2)
@@ -277,9 +277,9 @@ pub fn parts_of_a_text_are_numbered_within_their_turn_test() {
     == Error(history.InvalidNumber)
 }
 
-pub fn a_part_is_rolled_back_with_its_transaction_test() {
-  use store, db <- with_store
-  let turn_id = fresh_turn()
+pub fn a_part_is_rolled_back_with_its_transaction_test() -> Nil {
+  use store, db <- support.with_store
+  let turn_id = support.fresh_turn()
   let assert Error("later step") =
     storage.transaction(db, on_failure: string.inspect, run: fn(tx) {
       assert history.add_text_part(tx, turn_id:, text: "a") == Ok(1)
@@ -288,9 +288,9 @@ pub fn a_part_is_rolled_back_with_its_transaction_test() {
   assert history.text_parts(store, turn_id:, from: 1, to: 1) == Ok([])
 }
 
-pub fn a_part_never_changes_but_may_be_deleted_test() {
-  use store, db <- with_store
-  let turn_id = fresh_turn()
+pub fn a_part_never_changes_but_may_be_deleted_test() -> Nil {
+  use store, db <- support.with_store
+  let turn_id = support.fresh_turn()
   assert add_part(db, turn_id, "a") == Ok(1)
   assert add_part(db, turn_id, "b") == Ok(2)
   let assert Error(pog.PostgresqlError(message:, ..)) =
@@ -312,9 +312,9 @@ fn record_list(
   })
 }
 
-pub fn a_list_is_stored_whole_or_not_at_all_test() {
-  use store, db <- with_store
-  let turn_id = fresh_turn()
+pub fn a_list_is_stored_whole_or_not_at_all_test() -> Nil {
+  use store, db <- support.with_store
+  let turn_id = support.fresh_turn()
   let step = [
     Said(User("task")),
     call("a"),
@@ -341,9 +341,9 @@ pub fn a_list_is_stored_whole_or_not_at_all_test() {
     == Ok(list.index_map(step, fn(event, index) { Recorded(index + 1, event) }))
 }
 
-pub fn the_list_belongs_to_the_transaction_of_the_caller_test() {
-  use store, db <- with_store
-  let turn_id = fresh_turn()
+pub fn the_list_belongs_to_the_transaction_of_the_caller_test() -> Nil {
+  use store, db <- support.with_store
+  let turn_id = support.fresh_turn()
   assert storage.transaction(
       db,
       on_failure: fn(_) { history.TryAgain },

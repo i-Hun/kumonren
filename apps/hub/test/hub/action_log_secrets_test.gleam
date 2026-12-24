@@ -8,14 +8,14 @@ import gleam/list
 import gleam/option.{None}
 import gleam/string
 import hub/access
-import hub/action_log_support.{after, local_login, sign_in_and_out}
-import hub/send_support.{answer, content, resume, send}
+import hub/action_log_support
+import hub/send_support
 import hub/support
 import people
 import wisp
 
 /// Every distinct text below must stay out of every column of the log.
-pub fn no_secret_and_no_text_of_a_person_gets_into_the_log_test() {
+pub fn no_secret_and_no_text_of_a_person_gets_into_the_log_test() -> Nil {
   let canary = fn(what) { "canary-" <> what <> "-" <> random() }
   let message = canary("message")
   let name = canary("conversation")
@@ -57,25 +57,27 @@ pub fn no_secret_and_no_text_of_a_person_gets_into_the_log_test() {
     people.sign_out(people.postgres(hub.db), cookie: signed_in.cookie)
   let assert #(202, _) = support.message(context, name, message)
   let assert #(200, _) = support.read(context, name)
-  let _ = local_login(context, token)
+  let _ = action_log_support.local_login(context, token)
   let assert #(401, _) =
     support.send(
       context,
       support.post("/api/v1/sessions/" <> name <> "/messages", token, "k", []),
     )
-  let cookie = sign_in_and_out(context)
+  let cookie = action_log_support.sign_in_and_out(context)
 
   let session = canary("send-session")
   let turn = support.claimed(context, session)
   let arguments = json.object([#("text", json.string(text))]) |> json.to_string
-  let assert #(200, _) = send(context, turn, "c1", arguments)
+  let assert #(200, _) = send_support.send(context, turn, "c1", arguments)
   let assert #(200, _) = send_support.wait(context, turn)
   let assert [card] = send_support.cards(context, session)
-  let assert #(200, _) = answer(context, session, turn.id, card, "approve")
-  let turn = resume(context, session)
-  assert content(send(context, turn, "c1", arguments)) == result
+  let assert #(200, _) =
+    send_support.answer(context, session, turn.id, card, "approve")
+  let turn = send_support.resume(context, session)
+  assert send_support.content(send_support.send(context, turn, "c1", arguments))
+    == result
 
-  let log = string.inspect(after(hub.db, 0))
+  let log = string.inspect(action_log_support.after(hub.db, 0))
   // The log was written during all of this.
   assert string.contains(log, card.id)
   assert string.contains(log, signed_in.person.id)

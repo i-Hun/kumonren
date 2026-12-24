@@ -45,7 +45,14 @@ pub fn with_administrator(db: pog.Connection, run: fn(String) -> Nil) -> Nil {
       Nil
     }
     Error(rights.AdministratorExists) -> run(people.local_user.id)
-    Error(_) -> panic as "no administrator"
+    Error(rights.Invalid(_))
+    | Error(rights.NotFound)
+    | Error(rights.Denied)
+    | Error(rights.TeamExists)
+    | Error(rights.RoleChanged)
+    | Error(rights.LastAdministrator)
+    | Error(rights.TryAgain)
+    | Error(rights.Failed(_)) -> panic as "no administrator"
   }
 }
 

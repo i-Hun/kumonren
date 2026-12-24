@@ -3,7 +3,7 @@ import tasks/domain
 import tasks/fake
 import tasks/ports
 
-pub fn bad_identifiers_never_reach_the_store_test() {
+pub fn bad_identifiers_never_reach_the_store_test() -> Nil {
   let store = fake.unreachable()
   assert handler.handle(store, "", "t")
     == Error(ports.Refused(domain.Invalid("board_id")))

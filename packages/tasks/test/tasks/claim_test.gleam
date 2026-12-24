@@ -4,7 +4,7 @@ import tasks/domain.{ClaimRequest}
 import tasks/fake
 import tasks/ports
 
-pub fn a_bad_claim_never_reaches_the_store_test() {
+pub fn a_bad_claim_never_reaches_the_store_test() -> Nil {
   let store = fake.unreachable()
   let good = ClaimRequest("b", "t", "w", "k", 60)
   use #(given, field) <- list.each([
