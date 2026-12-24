@@ -170,7 +170,7 @@ fn refresh(
   channel: Channel,
   settings: Settings,
   name: Name,
-) -> Result(Bool, DriverError) {
+) -> Result(ports.Hosts, DriverError) {
   let message = [
     about(10),
     wire.text(1, listing.called(name)),
@@ -178,14 +178,17 @@ fn refresh(
   ]
   case send(channel, "UpdateConfig", message) {
     // Another caller changed it at the same time.
-    Error(failure) -> expected(failure, status: 10, means: False)
+    Error(failure) -> expected(failure, status: 10, means: ports.HostsPending)
     Ok(answer) -> {
       let message = [about(2), wire.text(1, listing.called(name))]
       use fields <- result.try(ask(channel, "GetSandbox", message))
       use sandbox <- result.try(inner(fields, 1))
       use status <- result.map(inner(sandbox, 3))
       // SandboxStatus.current_policy_version
-      wire.get_number(status, 7) >= wire.get_number(answer, 1)
+      case wire.get_number(status, 7) >= wire.get_number(answer, 1) {
+        True -> ports.HostsInForce
+        False -> ports.HostsPending
+      }
     }
   }
 }

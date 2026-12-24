@@ -38,7 +38,7 @@ pub fn world(state: State) -> World {
       run: fn(_, command) {
         Ok(domain.Output(domain.text(command), 0, domain.Exited, domain.Whole))
       },
-      refresh: fn(_) { Ok(True) },
+      refresh: fn(_) { Ok(ports.HostsInForce) },
       recorded: fn() { Ok([]) },
       denials: fn(_, _) { Ok([]) },
       wait: fn() {

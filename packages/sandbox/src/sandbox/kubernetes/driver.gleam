@@ -53,7 +53,7 @@ pub fn driver(api: Api, settings: Settings, proxy: Proxy) -> Driver {
     },
     run: fn(name, command) { run(api, proxy, name, command) },
     // The proxy has the hosts and writes down what it refuses.
-    refresh: fn(_) { Ok(True) },
+    refresh: fn(_) { Ok(ports.HostsInForce) },
     recorded: fn() { Ok([]) },
     denials: fn(_, _) { Ok([]) },
     wait: fn() { process.sleep(250) },

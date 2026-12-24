@@ -16,6 +16,13 @@ pub type DriverError {
   Refused(detail: String)
 }
 
+/// Whether a running sandbox may reach exactly the hosts of today.
+pub type Hosts {
+  HostsInForce
+  /// The sandbox still has older ones.
+  HostsPending
+}
+
 /// What runs sandboxes. Its names and commands are checked already.
 pub type Driver {
   Driver(
@@ -32,9 +39,9 @@ pub type Driver {
     /// Removes the disk too. Fine if the sandbox is not there.
     remove: fn(Name) -> Result(Nil, DriverError),
     run: fn(Name, Command) -> Result(Output, DriverError),
-    /// Gives a running sandbox the hosts of today and tells whether they hold
-    /// already. An old sandbox may still have the list of its first start.
-    refresh: fn(Name) -> Result(Bool, DriverError),
+    /// Gives a running sandbox the hosts of today and tells whether they are
+    /// in force already. An old sandbox may still have the list of its first start.
+    refresh: fn(Name) -> Result(Hosts, DriverError),
     /// The sandboxes whose refused connections `denials` tells. None if a proxy
     /// of its own writes them to its log.
     recorded: fn() -> Result(List(Name), DriverError),
