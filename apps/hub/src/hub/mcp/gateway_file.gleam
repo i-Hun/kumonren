@@ -18,6 +18,22 @@ import wisp
 /// So long a call to a server that has just moved gets a no.
 const every_ms = 2000
 
+/// Why a pass left the last file in place.
+pub type PassError {
+  CatalogNotRead(mcp_hub.CatalogRefusal)
+  ServerNotAllowed(name: String)
+  NotWritten(path: String, reason: simplifile.FileError)
+}
+
+fn pass_error_to_string(error: PassError) -> String {
+  case error {
+    CatalogNotRead(refusal) -> "catalog: " <> string.inspect(refusal)
+    ServerNotAllowed(name:) -> "server " <> name <> " is not allowed"
+    NotWritten(path:, reason:) ->
+      path <> ": " <> simplifile.describe_error(reason)
+  }
+}
+
 pub fn supervised(
   settings: Settings,
   key: identity.SigningKey,
@@ -32,7 +48,7 @@ pub fn supervised(
 
 /// The first pass is over when this returns.
 pub fn start(
-  pass: fn(fn(String) -> Nil) -> Result(Nil, String),
+  pass: fn(fn(String) -> Nil) -> Result(Nil, PassError),
   period_ms period_ms: Int,
 ) -> actor.StartResult(Nil) {
   actor.new_with_initialiser(10_000, fn(tick: Subject(Nil)) {
@@ -51,14 +67,14 @@ pub fn start(
 
 /// Logs what is wrong once, not on every pass. Returns it for the next one.
 fn step(
-  pass: fn(fn(String) -> Nil) -> Result(Nil, String),
+  pass: fn(fn(String) -> Nil) -> Result(Nil, PassError),
   known: List(String),
 ) -> List(String) {
   let found = process.new_subject()
   guard.run("the gateway configuration was not checked", fn() {
     case pass(process.send(found, _)) {
       Ok(Nil) -> Nil
-      Error(problem) -> process.send(found, problem)
+      Error(error) -> process.send(found, pass_error_to_string(error))
     }
   })
   let problems = received(found, []) |> list.unique
@@ -81,10 +97,9 @@ pub fn pass(
   key: identity.SigningKey,
   catalog: mcp_hub.Catalog,
   report: fn(String) -> Nil,
-) -> Result(Nil, String) {
+) -> Result(Nil, PassError) {
   use servers <- result.try(
-    mcp_hub.routes(catalog, report)
-    |> result.map_error(fn(refusal) { "catalog: " <> string.inspect(refusal) }),
+    mcp_hub.routes(catalog, report) |> result.map_error(CatalogNotRead),
   )
   let file = fn(name) { settings.certificates <> "/" <> name }
   use content <- result.try(
@@ -100,7 +115,7 @@ pub fn pass(
       audience: identity.audience,
       servers:,
     )
-    |> result.map_error(fn(name) { "server " <> name <> " is not allowed" }),
+    |> result.map_error(ServerNotAllowed),
   )
   case simplifile.read(settings.gateway_config) {
     Ok(present) if present == content -> Ok(Nil)
@@ -109,13 +124,11 @@ pub fn pass(
 }
 
 /// The gateway sees the old file or the new one, never a half.
-fn replace(path: String, content: String) -> Result(Nil, String) {
+fn replace(path: String, content: String) -> Result(Nil, PassError) {
   let next = path <> ".next"
   {
     use _ <- result.try(simplifile.write(to: next, contents: content))
     simplifile.rename(at: next, to: path)
   }
-  |> result.map_error(fn(error) {
-    path <> ": " <> simplifile.describe_error(error)
-  })
+  |> result.map_error(NotWritten(path, _))
 }

@@ -1,13 +1,14 @@
 //// Whether the end of a replayed run fits the end that the hub saved.
 
 import agent_loop.{type TurnEntry}
+import hub/replay/divergence
 import hub/replay/final_answer
 import sessions
 
 pub type Verdict {
   SameAnswer
   SameStop
-  Differs(expected: String, actual: String)
+  Differs(divergence.Cause)
 }
 
 /// The two ends after which a run goes on when it took a correction.
@@ -45,7 +46,7 @@ pub fn judge(
             == Ok(#(answer, private_draft))
           {
             True -> SameAnswer
-            False -> Differs("saved answer", "different final result")
+            False -> Differs(divergence.OtherResult)
           }
         agent_loop.TurnFinished(_)
         | agent_loop.TurnStopped
@@ -57,12 +58,12 @@ pub fn judge(
         | agent_loop.TurnOutputLimitReached
         | agent_loop.TurnModelUnavailable
         | agent_loop.TurnModelDenied(_)
-        | agent_loop.TurnJournalLost(_) -> Differs("finished", "other result")
+        | agent_loop.TurnJournalLost(_) -> Differs(divergence.NotFinished)
       }
     sessions.Running
     | sessions.Waiting
     | sessions.Stopping
-    | sessions.Failed(_) -> Differs("finished", "other result")
+    | sessions.Failed(_) -> Differs(divergence.NotFinished)
   }
 }
 
@@ -72,7 +73,7 @@ fn stop(end: agent_loop.TurnEnd, stopped: Bool) -> Verdict {
     agent_loop.TurnJournalLost(error) if stopped ->
       case agent_loop.denied_code(error) {
         Ok("turn_stopped") -> SameStop
-        _ -> Differs("stop", "journal failure")
+        _ -> Differs(divergence.StopNotJournaled)
       }
     // A stop can reach the hub after the last journal write but before finish.
     agent_loop.TurnFinished(_) if !stopped -> SameStop
@@ -86,6 +87,6 @@ fn stop(end: agent_loop.TurnEnd, stopped: Bool) -> Verdict {
     | agent_loop.TurnOutputLimitReached
     | agent_loop.TurnModelUnavailable
     | agent_loop.TurnModelDenied(_)
-    | agent_loop.TurnJournalLost(_) -> Differs("stop", "other result")
+    | agent_loop.TurnJournalLost(_) -> Differs(divergence.NotStopped)
   }
 }

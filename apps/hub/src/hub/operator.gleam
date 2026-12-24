@@ -50,7 +50,29 @@ pub type Command {
   Restored(rights_file: Option(String))
 }
 
-pub fn parse(arguments: List(String)) -> Result(Command, Nil) {
+pub type ParseError {
+  UnknownCommand(arguments: List(String))
+  NotANumber(text: String)
+}
+
+/// Why nothing has changed.
+pub type Failure {
+  NotStored(storage.Failure)
+  PersonRefused(people.Refusal)
+  /// The person is unknown, disabled or has to sign in first.
+  PersonNotActive
+  RightsRefused(rights.Refusal)
+  AdministratorNotNamed(rights.Refusal)
+  /// Whoever is named as the administrator may not do this.
+  NotAllowed
+  /// Not allowed, and the refusal is not in the action log.
+  RefusalNotRecorded(storage.Failure)
+  SpendingFailed(spending.Failure)
+  LogNotRead(storage.Failure)
+  RestoreFailed(restore.Failure)
+}
+
+pub fn parse(arguments: List(String)) -> Result(Command, ParseError) {
   case arguments {
     ["people"] -> Ok(ListPeople)
     ["administrator", person_id] -> Ok(NameAdministrator(person_id:))
@@ -64,40 +86,44 @@ pub fn parse(arguments: List(String)) -> Result(Command, Nil) {
     ["limit", "team", name, micro] ->
       amount(micro) |> result.map(LimitTeam(name, _))
     ["settle", request_id, model, input, output, cost] -> {
-      use input <- result.try(int.parse(input))
-      use output <- result.try(int.parse(output))
-      use cost <- result.map(int.parse(cost))
+      use input <- result.try(number(input))
+      use output <- result.try(number(output))
+      use cost <- result.map(number(cost))
       Settle(request_id, model, input, output, cost)
     }
     ["team", admin_id, name, person_id] ->
       Ok(AddToTeam(admin_id:, name:, person_id:))
     ["audit"] -> Ok(ListActions(0))
-    ["audit", after] -> int.parse(after) |> result.map(ListActions)
+    ["audit", after] -> number(after) |> result.map(ListActions)
     ["rights-now"] -> Ok(RightsNow)
     ["restored", "--without-rights"] -> Ok(Restored(None))
     // A mistyped option is not the name of a file.
-    ["restored", "-" <> _] -> Error(Nil)
+    ["restored", "-" <> _] -> Error(UnknownCommand(arguments))
     ["restored", file] -> Ok(Restored(Some(file)))
-    _ -> Error(Nil)
+    _ -> Error(UnknownCommand(arguments))
   }
 }
 
-fn amount(text: String) -> Result(Option(Int), Nil) {
+fn amount(text: String) -> Result(Option(Int), ParseError) {
   case text {
     "none" -> Ok(None)
-    _ -> int.parse(text) |> result.map(Some)
+    _ -> number(text) |> result.map(Some)
   }
+}
+
+fn number(text: String) -> Result(Int, ParseError) {
+  int.parse(text) |> result.replace_error(NotANumber(text))
 }
 
 /// The text to print. After an `Error` nothing has changed.
-pub fn run(db: pog.Connection, command: Command) -> Result(String, String) {
+pub fn run(db: pog.Connection, command: Command) -> Result(String, Failure) {
   case command {
     ListPeople ->
       people.everybody(people.postgres(db))
       |> result.map(fn(everybody) {
         list.map(everybody, line) |> string.join("\n")
       })
-      |> result.map_error(person_refusal)
+      |> result.map_error(PersonRefused)
     NameAdministrator(person_id:) -> name_administrator(db, person_id)
     Disable(person_id:) -> disable(db, person_id)
     Enable(person_id:) ->
@@ -105,13 +131,18 @@ pub fn run(db: pog.Connection, command: Command) -> Result(String, String) {
       |> result.replace(
         person_id <> " may sign in again. Their roles do not come back.",
       )
-      |> result.map_error(person_refusal)
-    Spend(by_turn: False) -> spending.report(db)
-    Spend(by_turn: True) -> spending.turns(db)
-    Limits -> spending.limits(db)
+      |> result.map_error(PersonRefused)
+    Spend(by_turn: False) ->
+      spending.report(db) |> result.map_error(SpendingFailed)
+    Spend(by_turn: True) ->
+      spending.turns(db) |> result.map_error(SpendingFailed)
+    Limits -> spending.limits(db) |> result.map_error(SpendingFailed)
     LimitPerson(person_id:, limit_micro:) ->
       spending.limit_person(db, person_id, limit_micro)
-    LimitTeam(name:, limit_micro:) -> spending.limit_team(db, name, limit_micro)
+      |> result.map_error(SpendingFailed)
+    LimitTeam(name:, limit_micro:) ->
+      spending.limit_team(db, name, limit_micro)
+      |> result.map_error(SpendingFailed)
     Settle(request_id:, model:, input_tokens:, output_tokens:, cost_micro:) ->
       spending.settle(
         db,
@@ -121,11 +152,14 @@ pub fn run(db: pog.Connection, command: Command) -> Result(String, String) {
         output_tokens,
         cost_micro,
       )
+      |> result.map_error(SpendingFailed)
     AddToTeam(admin_id:, name:, person_id:) ->
       add_to_team(db, admin_id, name, person_id)
-    ListActions(after:) -> action_log.list(db, after)
-    RightsNow -> restore.rights_now(db)
-    Restored(rights_file:) -> restore.restored(db, rights_file)
+    ListActions(after:) ->
+      action_log.list(db, after) |> result.map_error(LogNotRead)
+    RightsNow -> restore.rights_now(db) |> result.map_error(RestoreFailed)
+    Restored(rights_file:) ->
+      restore.restored(db, rights_file) |> result.map_error(RestoreFailed)
   }
 }
 
@@ -136,15 +170,15 @@ fn add_to_team(
   admin_id: String,
   name: String,
   person_id: String,
-) -> Result(String, String) {
+) -> Result(String, Failure) {
   let added =
     storage.transaction(db, on_failure: Broken, run: fn(tx) {
       join_team(tx, admin_id, name, person_id)
     })
   case added {
     Ok(text) -> Ok(text)
-    Error(Broken(failure)) -> Error(string.inspect(failure))
-    Error(Told(text)) -> Error(text)
+    Error(Broken(failure)) -> Error(NotStored(failure))
+    Error(Told(failure)) -> Error(failure)
     // The transaction is gone, and the refusal stays in the log.
     Error(Denied(change)) -> {
       let entry =
@@ -157,16 +191,15 @@ fn add_to_team(
           facts: dict.new(),
         )
       case audit.record_action(db, entry) {
-        Ok(Nil) -> Error("Denied")
-        Error(failure) ->
-          Error("Denied, and not recorded: " <> string.inspect(failure))
+        Ok(Nil) -> Error(NotAllowed)
+        Error(failure) -> Error(RefusalNotRecorded(failure))
       }
     }
   }
 }
 
 type Stopped {
-  Told(String)
+  Told(Failure)
   Denied(change: String)
   Broken(storage.Failure)
 }
@@ -183,7 +216,7 @@ fn refused(change: String) -> fn(rights.Refusal) -> Stopped {
       | rights.LastAdministrator
       | rights.AdministratorExists
       | rights.TryAgain
-      | rights.Failed(_) -> Told(string.inspect(refusal))
+      | rights.Failed(_) -> Told(RightsRefused(refusal))
     }
   }
 }
@@ -196,12 +229,9 @@ fn join_team(
 ) -> Result(String, Stopped) {
   use active <- result.try(
     people.is_active(people.in_transaction(tx), person_id:)
-    |> result.map_error(fn(refusal) { Told(person_refusal(refusal)) }),
+    |> result.map_error(fn(refusal) { Told(PersonRefused(refusal)) }),
   )
-  use <- bool.guard(
-    !active,
-    Error(Told("this person is unknown, disabled or has to sign in first")),
-  )
+  use <- bool.guard(!active, Error(Told(PersonNotActive)))
   let store = rights.in_transaction(tx)
   let scope = "team/" <> name
   use exists <- result.try(
@@ -266,47 +296,31 @@ fn line(listed: people.Listed) -> String {
 fn name_administrator(
   db: pog.Connection,
   person_id: String,
-) -> Result(String, String) {
-  use tx <- storage.transaction(db, on_failure: string.inspect)
+) -> Result(String, Failure) {
+  use tx <- storage.transaction(db, on_failure: NotStored)
   use active <- result.try(
     people.is_active(people.in_transaction(tx), person_id:)
-    |> result.map_error(person_refusal),
+    |> result.map_error(PersonRefused),
   )
-  use <- bool.guard(
-    !active,
-    Error("this person is unknown, disabled or has to sign in first"),
-  )
+  use <- bool.guard(!active, Error(PersonNotActive))
   // The local user was the administrator before people of a company signed in,
   // and nobody can be the local user now.
   let store = rights.in_transaction(tx)
   use _ <- result.try(
     rights.remove_person(store, member: people.local_user.id, by: installation)
-    |> result.map_error(string.inspect),
+    |> result.map_error(RightsRefused),
   )
   rights.first_administrator(store, person: person_id)
   |> result.replace(person_id <> " is the administrator.")
-  |> result.map_error(fn(refusal) {
-    case refusal {
-      rights.AdministratorExists ->
-        "there is an administrator already, and only they appoint others"
-      rights.Invalid(_)
-      | rights.NotFound
-      | rights.Denied
-      | rights.TeamExists
-      | rights.RoleChanged
-      | rights.LastAdministrator
-      | rights.TryAgain
-      | rights.Failed(_) -> string.inspect(refusal)
-    }
-  })
+  |> result.map_error(AdministratorNotNamed)
 }
 
 /// Access and roles go in one step or in none.
-fn disable(db: pog.Connection, person_id: String) -> Result(String, String) {
-  use tx <- storage.transaction(db, on_failure: string.inspect)
+fn disable(db: pog.Connection, person_id: String) -> Result(String, Failure) {
+  use tx <- storage.transaction(db, on_failure: NotStored)
   use _ <- result.try(
     people.disable(people.in_transaction(tx), person_id:)
-    |> result.map_error(person_refusal),
+    |> result.map_error(PersonRefused),
   )
   rights.remove_person(
     rights.in_transaction(tx),
@@ -314,7 +328,38 @@ fn disable(db: pog.Connection, person_id: String) -> Result(String, String) {
     by: installation,
   )
   |> result.replace(person_id <> " is shut out and has no role any more.")
-  |> result.map_error(string.inspect)
+  |> result.map_error(RightsRefused)
+}
+
+pub fn failure_to_string(failure: Failure) -> String {
+  case failure {
+    NotStored(failure) | LogNotRead(failure) -> string.inspect(failure)
+    PersonRefused(refusal) -> person_refusal(refusal)
+    PersonNotActive ->
+      "this person is unknown, disabled or has to sign in first"
+    RightsRefused(refusal) -> string.inspect(refusal)
+    AdministratorNotNamed(refusal) -> not_named(refusal)
+    NotAllowed -> "Denied"
+    RefusalNotRecorded(failure) ->
+      "Denied, and not recorded: " <> string.inspect(failure)
+    SpendingFailed(failure) -> spending.failure_to_string(failure)
+    RestoreFailed(failure) -> restore.failure_to_string(failure)
+  }
+}
+
+fn not_named(refusal: rights.Refusal) -> String {
+  case refusal {
+    rights.AdministratorExists ->
+      "there is an administrator already, and only they appoint others"
+    rights.Invalid(_)
+    | rights.NotFound
+    | rights.Denied
+    | rights.TeamExists
+    | rights.RoleChanged
+    | rights.LastAdministrator
+    | rights.TryAgain
+    | rights.Failed(_) -> string.inspect(refusal)
+  }
 }
 
 fn person_refusal(refusal: people.Refusal) -> String {

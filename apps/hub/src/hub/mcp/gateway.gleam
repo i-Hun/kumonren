@@ -12,15 +12,26 @@ import hub/mcp/settings.{type Settings} as mcp_settings
 import mcp_hub
 import wisp
 
+pub type GatewayError {
+  /// The secret of the keys of the servers.
+  SecretTooShort
+}
+
+pub fn gateway_error_to_string(error: GatewayError) -> String {
+  case error {
+    SecretTooShort -> "the secret of the MCP keys is too short"
+  }
+}
+
 pub fn supervised(
   context: Context,
   settings: Settings,
   bind: String,
-) -> Result(List(ChildSpecification(Nil)), String) {
+) -> Result(List(ChildSpecification(Nil)), GatewayError) {
   let catalog = mcp_hub.catalog(context.db)
   use keys <- result.map(
     mcp_hub.keys(context.db, settings.secret)
-    |> result.replace_error("the secret of the MCP keys is too short"),
+    |> result.replace_error(SecretTooShort),
   )
   let file = fn(name) { settings.certificates <> "/" <> name }
   let decisions =

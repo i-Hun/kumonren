@@ -10,15 +10,13 @@ import gleam/string
 import gleam/time/calendar
 import gleam/time/timestamp
 import pog
+import storage
 
 /// Lines of one call. The next one starts after the last id it printed.
 const page = 1000
 
-pub fn list(db: pog.Connection, after: Int) -> Result(String, String) {
-  use entries <- result.map(
-    audit.actions(db, after:, limit: page)
-    |> result.map_error(string.inspect),
-  )
+pub fn list(db: pog.Connection, after: Int) -> Result(String, storage.Failure) {
+  use entries <- result.map(audit.actions(db, after:, limit: page))
   [
     "id  time  actor  on_behalf_of  name  target  outcome  facts",
     ..list.map(entries, line)
