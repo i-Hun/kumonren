@@ -141,3 +141,24 @@ pub fn the_key_is_not_the_secret_of_grants_test() -> Nil {
     ])
   assert memory_setting.read(dict.get(values, _)) == Error(company.Invalid(key))
 }
+
+/// What the command has to clear besides the chosen engine.
+pub fn the_engine_that_was_left_is_named_while_it_is_set_test() -> Nil {
+  let others = fn(values, chosen) {
+    memory_setting.others(dict.get(dict.from_list(values), _), chosen)
+  }
+  let postgres = Postgres(embeddings, reranker)
+  let hindsight = Hindsight(address, secret)
+  let both = [#(url, address), #(key, secret)]
+  assert others(both, postgres) == [Ok(hindsight)]
+  assert others([], postgres) == []
+  assert others([#(url, ""), #(key, "")], postgres) == []
+  // The vectors are emptied by the build itself.
+  assert others(both, hindsight) == []
+  assert others([#(url, address)], postgres) == [Error(key <> " is not set")]
+  assert others([#(key, secret)], postgres) == [Error(url <> " is not set")]
+  assert others([#(url, "hindsight:8888"), #(key, secret)], postgres)
+    == [Error(url <> " has an invalid value")]
+  assert others([#(url, address), #(key, "short")], postgres)
+    == [Error(key <> " has an invalid value")]
+}

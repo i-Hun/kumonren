@@ -125,11 +125,11 @@ pub fn the_command_waits_for_a_hub_that_works_test() -> Nil {
   process.spawn(fn() { memory.update_index(db, hub) })
   let assert Ok(_) = process.receive(asked, within: 5000)
   let engine = hindsight_stub.finding([], process.new_subject())
-  assert memory_indexer.rebuild(db, engine, patience: 0)
+  assert memory_indexer.rebuild(db, engine, [], patience: 0)
     == Error(
       "a hub is working on the memory index, run the command again later",
     )
-  let assert Ok(_) = memory_indexer.rebuild(db, engine, patience: 60)
+  let assert Ok(_) = memory_indexer.rebuild(db, engine, [], patience: 60)
   Nil
 }
 
@@ -138,7 +138,12 @@ pub fn the_command_tells_what_was_refused_test() -> Nil {
   let text = support.fresh("remembered")
   let id = remember(db, text)
   let assert Ok(told) =
-    memory_indexer.rebuild(db, hindsight_stub.refusing_text(text), patience: 0)
+    memory_indexer.rebuild(
+      db,
+      hindsight_stub.refusing_text(text),
+      [],
+      patience: 0,
+    )
   assert string.ends_with(told, ", 1 of them refused by the engine: " <> id)
   assert !string.contains(told, text)
 }
@@ -149,7 +154,12 @@ pub fn the_command_builds_the_index_test() -> Nil {
   let _ = remember(db, text)
   let seen = process.new_subject()
   let assert Ok(told) =
-    memory_indexer.rebuild(db, hindsight_stub.finding([], seen), patience: 0)
+    memory_indexer.rebuild(
+      db,
+      hindsight_stub.finding([], seen),
+      [],
+      patience: 0,
+    )
   assert string.starts_with(told, "memory index: hindsight, ")
   assert string.ends_with(told, " records")
   assert told != "memory index: hindsight, 0 records"
@@ -159,9 +169,79 @@ pub fn the_command_builds_the_index_test() -> Nil {
 pub fn a_command_that_failed_says_why_test() -> Nil {
   use db <- support.with_database
   let assert Error(told) =
-    memory_indexer.rebuild(db, hindsight_stub.refusing(401), patience: 0)
+    memory_indexer.rebuild(db, hindsight_stub.refusing(401), [], patience: 0)
   assert string.contains(told, "clear: status 401")
   let assert Error(told) =
-    memory_indexer.rebuild(db, hindsight_stub.refusing(503), patience: 0)
+    memory_indexer.rebuild(db, hindsight_stub.refusing(503), [], patience: 0)
   assert string.contains(told, "clear: status 503")
+}
+
+fn rebuilt(
+  db: pog.Connection,
+  others: List(Result(memory.Engine, String)),
+) -> String {
+  let engine = hindsight_stub.finding([], process.new_subject())
+  let assert Ok(told) = memory_indexer.rebuild(db, engine, others, patience: 60)
+  // The new index works, whatever became of the others.
+  assert memory.search(
+      db,
+      engine,
+      person: people.local_user.id,
+      where: memory.Everywhere,
+      query: "tea",
+      limit: 5,
+    )
+    == Ok([])
+  told
+}
+
+/// Never two indexes: what was left behind keeps no text.
+pub fn the_command_clears_the_engine_that_was_left_test() -> Nil {
+  use db <- support.with_database
+  let seen = process.new_subject()
+  let left = hindsight_stub.finding([], seen)
+  let told = rebuilt(db, [Ok(left)])
+  assert string.ends_with(
+    told,
+    "\nmemory index: hindsight holds no records now",
+  )
+  // The bank is deleted and made anew, empty.
+  assert process.receive(seen, within: 0) == Ok("")
+  assert process.receive(seen, within: 0) == Ok("{}")
+  assert !string.contains(rebuilt(db, []), "\n")
+}
+
+pub fn an_engine_that_cannot_be_cleared_is_told_test() -> Nil {
+  use db <- support.with_database
+  let dead =
+    memory.hindsight(
+      url: "http://127.0.0.1:1",
+      key: string.repeat("h", 32),
+      timeout_ms: 2000,
+    )
+  let told = rebuilt(db, [Ok(dead)])
+  assert string.contains(told, "WARNING")
+  assert string.contains(told, "still holds texts of records")
+  assert string.contains(told, "clear: no connection")
+  assert string.contains(told, "run rebuild-memory-index again")
+  assert string.contains(told, "memory-index")
+
+  let told = rebuilt(db, [Error("KUMOREN_HINDSIGHT_KEY is not set")])
+  assert string.contains(told, "WARNING")
+  assert string.contains(told, "KUMOREN_HINDSIGHT_KEY is not set")
+}
+
+/// Until the new index is ready, the old one is the only one.
+pub fn a_build_that_failed_leaves_the_other_engine_alone_test() -> Nil {
+  use db <- support.with_database
+  let seen = process.new_subject()
+  let left = hindsight_stub.finding([], seen)
+  let assert Error(_) =
+    memory_indexer.rebuild(
+      db,
+      hindsight_stub.refusing(503),
+      [Ok(left)],
+      patience: 0,
+    )
+  assert process.receive(seen, within: 0) == Error(Nil)
 }

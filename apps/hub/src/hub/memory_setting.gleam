@@ -65,16 +65,38 @@ pub fn read(
         embeddings, reranker -> Ok(Some(Postgres(embeddings, reranker)))
       }
     "", "" if key == "" -> Ok(None)
-    "", "" | "hindsight", "" -> Error(Missing(url_name))
-    "", url | "hindsight", url -> {
-      use _ <- result.try(base_url.check(url, or: Invalid(url_name)))
-      use <- bool.guard(when: key == "", return: Error(Missing(key_name)))
-      case is_key(key) && !list.contains(list.map(other_secrets, value), key) {
-        True -> Ok(Some(Hindsight(url:, key:)))
-        False -> Error(Invalid(key_name))
-      }
-    }
+    "", _ | "hindsight", _ -> hindsight(value) |> result.map(Some)
     _, _ -> Error(Invalid(engine_name))
+  }
+}
+
+/// The engines that the settings still reach besides the chosen one, for the
+/// command to clear: one holds texts until it is. `Error`: set, but wrong. The
+/// vectors of `postgres` are not named, every build empties them.
+pub fn others(
+  get: fn(String) -> Result(String, Nil),
+  chosen: Setting,
+) -> List(Result(Setting, String)) {
+  let value = fn(name) { get(name) |> result.unwrap("") }
+  case chosen {
+    Hindsight(..) -> []
+    Postgres(..) ->
+      case value(url_name), value(key_name) {
+        "", "" -> []
+        _, _ -> [hindsight(value) |> result.map_error(said)]
+      }
+  }
+}
+
+fn hindsight(value: fn(String) -> String) -> Result(Setting, Problem) {
+  let url = value(url_name)
+  let key = value(key_name)
+  use <- bool.guard(when: url == "", return: Error(Missing(url_name)))
+  use _ <- result.try(base_url.check(url, or: Invalid(url_name)))
+  use <- bool.guard(when: key == "", return: Error(Missing(key_name)))
+  case is_key(key) && !list.contains(list.map(other_secrets, value), key) {
+    True -> Ok(Hindsight(url:, key:))
+    False -> Error(Invalid(key_name))
   }
 }
 
@@ -86,9 +108,14 @@ pub fn required(
     Ok(Some(setting)) -> Ok(setting)
     Ok(None) ->
       Error("there is no search engine: " <> url_name <> " is not set")
-    Error(Missing(name:)) -> Error(name <> " is not set")
-    Error(Invalid(name:)) | Error(company.Served(name:)) ->
-      Error(name <> " has an invalid value")
+    Error(problem) -> Error(said(problem))
+  }
+}
+
+fn said(problem: Problem) -> String {
+  case problem {
+    Missing(name:) -> name <> " is not set"
+    Invalid(name:) | company.Served(name:) -> name <> " has an invalid value"
   }
 }
 

@@ -5,6 +5,7 @@
 import ffi
 import gleam/bit_array
 import gleam/dynamic/decode.{type Decoder}
+import gleam/int
 import gleam/json.{type Json}
 import gleam/result
 
@@ -42,14 +43,14 @@ pub fn http(embeddings_url: String, reranker_url: String) -> Models {
           #("normalize", json.bool(True)),
           #("truncate", json.bool(True)),
         ]),
-        decode.list(decode.list(decode.float)),
+        decode.list(decode.list(number())),
         timeout_ms,
       )
     },
     rerank: fn(query, texts, timeout_ms) {
       let score = {
         use index <- decode.field("index", decode.int)
-        use score <- decode.field("score", decode.float)
+        use score <- decode.field("score", number())
         decode.success(Score(index:, score:))
       }
       post(
@@ -65,6 +66,11 @@ pub fn http(embeddings_url: String, reranker_url: String) -> Models {
       )
     },
   )
+}
+
+/// JSON has one kind of number: a server may leave the fraction out.
+fn number() -> Decoder(Float) {
+  decode.one_of(decode.float, [decode.map(decode.int, int.to_float)])
 }
 
 fn post(

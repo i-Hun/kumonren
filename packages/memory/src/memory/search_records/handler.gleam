@@ -1,7 +1,6 @@
 //// Slice: find records by a question. The engine only proposes ids: which of
 //// them the person may see, and what they say, is read afterwards.
 
-import gleam/bool
 import gleam/list
 import gleam/option.{Some}
 import gleam/result
@@ -23,20 +22,30 @@ pub fn handle(
     domain.check_search(text, limit) |> result.map_error(ports.Refused),
   )
   use scopes <- result.try(store.scopes(person, where))
-  use state <- result.try(store.state())
-  use <- bool.guard(
-    when: state
-      != ports.IndexState(engine: Some(engine.name), stage: domain.Ready),
-    return: Error(ports.Refused(domain.IndexNotReady)),
-  )
+  use _ <- result.try(ready(store, engine))
   use ids <- result.try(
     engine.search(ports.Query(text:, scopes:, limit: candidates))
     |> result.map_error(ports.engine_failed(engine, _)),
   )
+  // A build that began meanwhile emptied the index under the engine.
+  use _ <- result.try(ready(store, engine))
   use records <- result.map(store.read(person, where, ids))
   list.unique(ids)
   |> list.filter_map(fn(id) {
     list.find(records, fn(record) { record.record_id == id })
   })
   |> list.take(limit)
+}
+
+fn ready(
+  store: ports.SearchStore,
+  engine: ports.Engine,
+) -> Result(Nil, ports.StoreError) {
+  use state <- result.try(store.state())
+  case
+    state == ports.IndexState(engine: Some(engine.name), stage: domain.Ready)
+  {
+    True -> Ok(Nil)
+    False -> Error(ports.Refused(domain.IndexNotReady))
+  }
 }

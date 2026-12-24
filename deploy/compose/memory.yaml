@@ -11,8 +11,13 @@
 # KUMOREN_MEMORY_ENGINE=postgres (or hindsight again) in .env, then
 #   docker compose up -d hub
 #   docker compose exec hub /app/entrypoint.sh run rebuild-memory-index
-# Until that has ended nobody searches. The index of Hindsight stays in its
-# server, which you may then stop.
+# Until that has ended nobody searches. After a switch to postgres the command
+# also empties the index of Hindsight: keep this file, the key and that server
+# until it has said so. If it warns instead, do as it says. This file still asks
+# for the key then, and `up` and ./up.sh start the server again. After the
+# command you may remove it and its index:
+#   docker compose rm --stop --force hindsight
+#   docker volume rm kumoren_memory-index
 #
 # The two model servers have no authentication. They publish no port, so only
 # the containers in their networks reach them. Keep it so.
@@ -100,6 +105,9 @@ services:
       - 953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e
       - --max-client-batch-size
       - "512"
+      # The hub sends 300 records at once with the engine postgres, up to 7.3 MB.
+      - --payload-limit
+      - "10000000"
       - --auto-truncate
     networks: [default, memory]
     volumes:

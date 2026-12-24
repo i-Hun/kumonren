@@ -97,6 +97,29 @@ pub fn an_index_that_is_not_ready_is_not_asked_test() -> Nil {
   assert search(asked) == Error(memory.IndexNotReady)
 }
 
+/// What the engine then answered may be empty or half of it.
+pub fn a_rebuild_that_starts_during_a_search_is_not_ready_test() -> Nil {
+  use conn <- db.with_db
+  let ann = db.someone(conn)
+  let _ = db.added(conn, ann, "tea")
+  let words = word_engine.start("words")
+  let assert Ok(Some(_)) = memory.rebuild_index(conn, words)
+  let overtaken =
+    ports.Engine(..words, search: fn(query) {
+      assert memory.forget_index(conn) == Ok(Nil)
+      words.search(query)
+    })
+  assert memory.search(
+      conn,
+      overtaken,
+      person: ann,
+      where: memory.Everywhere,
+      query: "tea",
+      limit: 5,
+    )
+    == Error(memory.IndexNotReady)
+}
+
 /// What the slice asks for, and the answers it gets.
 fn store(state: ports.IndexState) -> ports.SearchStore {
   ports.SearchStore(
