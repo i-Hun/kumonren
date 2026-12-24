@@ -6,6 +6,7 @@ import gleam/http.{Delete, Get, Post}
 import gleam/list
 import gleam/option.{None}
 import gleam/string
+import hub/api_session_support
 import hub/context.{type Context, Context}
 import hub/openapi.{type Operation}
 import hub/openapi_broken as broken
@@ -52,9 +53,11 @@ fn upload(of: Operation, place: Place) -> Nil {
   let request = sending(conversation, "a.csv", <<"a,b\n":utf8>>)
   let kept = try(context, of, 200, request)
   assert try(context, of, 200, request) == kept
+  let without_key = api_session_support.without_form_key(context, request)
   let over = <<0:size({ { files.byte_limit + 1 } * 8 })>>
   let refused = [
     try(context, of, 401, openapi_calls.without_token(request)),
+    try(context, of, 403, without_key),
     try(context, of, 404, sending(foreign, "a.csv", <<"a":utf8>>)),
     try(Context(..context, sandbox: None), of, 409, request),
     try(context, of, 413, sending(conversation, "a.csv", over)),
@@ -115,13 +118,21 @@ fn one_file(of: Operation, place: Place, status: Int, body: String) -> Nil {
   let #(conversation, id) = with_file(place)
   let file = "/files/" <> id
   let request = asking(of, conversation <> file)
+  // Reading needs no form key.
+  let without_key = case of.method == Get {
+    True -> []
+    False -> {
+      let request = api_session_support.without_form_key(context, request)
+      [try(context, of, 403, request)]
+    }
+  }
   // The one call that a removal would change comes last.
   let refused = [
     try(context, of, 401, openapi_calls.without_token(request)),
     try(context, of, 404, asking(of, place.foreign <> file)),
     try(context, of, 404, asking(of, with_file(place).0 <> "/files/other")),
     try(context, of, 422, asking(of, place.root <> "a.b" <> file)),
-    ..failures(context, of, request)
+    ..list.append(without_key, failures(context, of, request))
   ]
   let done = try(context, of, status, request)
   assert done.1 == body

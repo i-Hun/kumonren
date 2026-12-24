@@ -9,6 +9,7 @@ import hub/history_api
 import hub/image_api
 import hub/public_api
 import hub/record
+import hub/routes
 import hub/sandbox_operations
 import hub/send
 import hub/skill_turn_api
@@ -32,35 +33,22 @@ pub fn handle(request: Request, context: Context) -> Response {
   use <- wisp.log_request(request)
   use <- wisp.rescue_crashes
   let request = wisp.set_max_body_size(request, body_limit)
-  case wisp.path_segments(request) {
-    // First, so that no other clause can serve a public route.
-    ["api", "v1", ..path] -> public_api.handle(request, context, path)
-    ["app", ..path] -> web_ui.handle(request, context.web_ui, path)
-    []
-    | ["login"]
-    | ["login", "company"]
-    | ["auth", "callback"]
-    | ["logout"]
-    | ["ask"]
-    | ["style.css"]
-    | ["mattermost"]
-    | ["teams"]
-    | ["teams", _]
-    | ["session", _]
-    | ["session", _, "turns", _, "stop"]
-    | ["session", _, "turns", _, "approvals", _] -> ui.handle(request, context)
-    ["healthz"] -> wisp.ok()
+  let path = wisp.path_segments(request)
+  case routes.find(path) {
+    Ok(routes.PublicApi(path:)) -> public_api.handle(request, context, path)
+    Ok(routes.WebUi(path:)) -> web_ui.handle(request, context.web_ui, path)
+    Ok(routes.Page) -> ui.handle(request, context)
+    Ok(routes.Health) -> wisp.ok()
     // Public keys are no secret: a gateway checks turn tokens with them. It
     // asks again every minute, or a new key would stay unknown for longer.
-    [".well-known", "jwks.json"] -> {
+    Ok(routes.PublicKeys) -> {
       use <- wisp.require_method(request, http.Get)
       wisp.json_response(identity.public_keys(context.turn_key), 200)
       |> response.set_header("cache-control", "max-age=60")
     }
-    ["internal", "v1", "sandbox-operations", path]
-      if path == "admit" || path == "finish"
-    -> sandbox_operations.handle(request, context, path)
-    ["internal", "v1", "turns", "claim"] -> {
+    Ok(routes.SandboxOperation(step:)) ->
+      sandbox_operations.handle(request, context, step)
+    Ok(routes.ClaimTurn) -> {
       use <- record.require_token(
         context,
         request,
@@ -70,7 +58,7 @@ pub fn handle(request: Request, context: Context) -> Response {
       use <- wisp.require_method(request, http.Post)
       engine_api.claim(request, context)
     }
-    ["internal", "v1", "turns", turn_id, action] -> {
+    Ok(routes.Turn(id: turn_id, action:)) -> {
       use <- wisp.require_method(request, http.Post)
       let limit = case action {
         "events" -> events_body_limit
@@ -103,6 +91,8 @@ pub fn handle(request: Request, context: Context) -> Response {
         _ -> wisp.not_found()
       }
     }
-    _ -> wisp.not_found()
+    // The settings choose this path, and `hub/company` lets none of the above.
+    Error(Nil) if path == context.callback_path -> ui.handle(request, context)
+    Error(Nil) -> wisp.not_found()
   }
 }
