@@ -6,10 +6,17 @@
 import gleam/dynamic/decode
 import gleam/json
 import gleam/list
+import gleam/option.{None, Some}
 import gleam/string
 import mcp_hub
+import mcp_hub/gateway_config.{Server}
 
 fn config(servers: List(#(String, String))) -> Result(String, String) {
+  list.map(servers, fn(server) { Server(server.0, server.1, key_header: None) })
+  |> config_of
+}
+
+fn config_of(servers: List(mcp_hub.Route)) -> Result(String, String) {
   mcp_hub.gateway_config(
     port: 3000,
     hub: "hub:4443",
@@ -26,9 +33,9 @@ fn config(servers: List(#(String, String))) -> Result(String, String) {
 
 pub fn the_guards_are_as_decided_test() -> Nil {
   let assert Ok(config) =
-    config([
-      #("crm", "https://crm.example/mcp"),
-      #("mail", "http://mail:8080/mcp"),
+    config_of([
+      Server("crm", "https://crm.example/mcp", key_header: None),
+      Server("mail", "http://mail:8080/mcp", key_header: Some("x-key")),
     ])
   let assert Ok(expected) = json.parse(decided, decode.dynamic)
   assert json.parse(config, decode.dynamic) == Ok(expected)
@@ -36,15 +43,29 @@ pub fn the_guards_are_as_decided_test() -> Nil {
 
 const decided =
   "{
+  \"config\": {\"sensitiveHeaders\": [\"x-kumoren-key\"]},
   \"backends\": [
     {
       \"name\": \"crm-e8ad9f978387f8f4\",
       \"host\": \"crm.example:443\",
-      \"policies\": {\"backendTLS\": {}}
+      \"policies\": {
+        \"backendTLS\": {},
+        \"transformations\": {\"request\": {\"remove\": [\"x-kumoren-key\"]}}
+      }
     },
     {
       \"name\": \"mail-6981a4d3052ca9d1\",
-      \"host\": \"mail:8080\"
+      \"host\": \"mail:8080\",
+      \"policies\": {
+        \"transformations\": {
+          \"request\": {
+            \"remove\": [\"x-kumoren-key\"],
+            \"set\": {
+              \"x-key\": \"request.headers[\\\"x-kumoren-key\\\"].startsWith(\\\"6981a4d3052ca9d1 \\\") ? request.headers[\\\"x-kumoren-key\\\"].stripPrefix(\\\"6981a4d3052ca9d1 \\\") : null\"
+            }
+          }
+        }
+      }
     }
   ],
   \"mcp\": {

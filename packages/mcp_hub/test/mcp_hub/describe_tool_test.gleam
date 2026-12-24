@@ -43,6 +43,7 @@ pub fn a_description_has_the_whole_schema_test() -> Nil {
       output:,
       asks: False,
       protocol: "2026-07-28",
+      url: "https://crm.example/mcp",
       opens: None,
       turn_limit: None,
     )

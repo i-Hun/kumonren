@@ -63,6 +63,7 @@ pub fn read_params(params: String) -> Result(#(String, String), Nil) {
 
 /// Sends one call through the gateway, once. `token` is that of the turn.
 /// `arguments` come from `read_call`, `protocol` and `output` from the catalog.
+/// `key` is a header for the gateway, if it wants the key of the server already.
 pub fn call_tool(
   gateway: Gateway,
   token token: String,
@@ -70,6 +71,7 @@ pub fn call_tool(
   server server: String,
   tool tool: String,
   protocol protocol: String,
+  key key: Option(#(String, String)),
   arguments arguments: String,
   output output: OutputSchema,
 ) -> Outcome {
@@ -79,6 +81,7 @@ pub fn call_tool(
     server:,
     tool:,
     protocol:,
+    key:,
     arguments:,
     output:,
   )

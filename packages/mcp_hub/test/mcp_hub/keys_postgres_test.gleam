@@ -13,7 +13,8 @@ import mcp_hub/vault
 pub fn a_new_key_takes_the_place_of_the_last_test() -> Nil {
   use _, db <- support.with_store
   let catalog = mcp_hub.catalog(db)
-  let assert Ok(keys) = mcp_hub.keys(db, string.repeat("s", 32))
+  let assert Ok(secret) = mcp_hub.vault(string.repeat("s", 32))
+  let keys = mcp_hub.keys(db, secret)
   let server = support.fresh_name()
   let keep = fn(header, value) {
     mcp_hub.keep_server_key(

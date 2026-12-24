@@ -21,6 +21,8 @@ pub type Description {
     asks: Bool,
     /// The version of MCP that the server speaks.
     protocol: String,
+    /// Its address, for its key.
+    url: String,
     /// The argument that is an address, and the calls that a turn may make: both
     /// for a call without a person's yes.
     opens: Option(String),
@@ -50,6 +52,7 @@ pub fn handle(
     output: tool.output,
     asks: tool.mode == catalog.Ask,
     protocol: catalog.protocol_text(about.protocol),
+    url: about.url,
     opens: tool.opens,
     turn_limit: tool.turn_limit,
   )

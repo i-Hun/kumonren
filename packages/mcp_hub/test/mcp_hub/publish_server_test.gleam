@@ -34,7 +34,6 @@ pub fn a_text_is_checked_before_it_is_published_test() -> Nil {
       | Error(mcp_hub.NoSuchServer)
       | Error(mcp_hub.BadHeader)
       | Error(mcp_hub.BadKey)
-      | Error(mcp_hub.NoKeyWithSession)
       | Error(mcp_hub.CatalogUnavailable)
       | Error(mcp_hub.CatalogBroken(_)) ->
         "not refused: " <> string.inspect(outcome)
