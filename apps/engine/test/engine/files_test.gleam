@@ -203,9 +203,7 @@ pub fn an_attached_image_reaches_the_model_test() -> Nil {
 /// The turn counts a command without an answer as one that may still run, and
 /// it knows it by this text.
 pub fn a_lost_answer_of_the_sandbox_stays_unknown_test() -> Nil {
-  let lost = fn(_) {
-    fake_sandbox.Now(Error(agent_loop.sandbox_unavailable()))
-  }
+  let lost = fn(_) { fake_sandbox.Now(Error(agent_loop.sandbox_unavailable())) }
   use #(name, argument) <- list.each([
     #("get_file", #("file", id)),
     #("send_file", #("path", "a.csv")),
