@@ -11,19 +11,20 @@
 
 import audit
 import gleam/bit_array
+import gleam/bool
 import gleam/crypto
 import gleam/dict
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import hub/access_record
 import hub/context.{type Context, type Sandbox}
 import hub/record
 import hub/reply
 import people.{type Person}
 import rights
 import sessions
-import storage
 import wisp.{type Response}
 
 /// The sandboxes of the personal agent. Turns that compare reports use none.
@@ -86,7 +87,7 @@ pub fn may_open_stream(
     True ->
       context.record(entry("turn/" <> turn_id, audit.Allowed))
       |> result.replace(True)
-      |> result.map_error(not_recorded)
+      |> result.map_error(access_record.not_recorded)
     False -> {
       // The id in the address may be any text, so it is not kept.
       record.keep(context, entry("turn", audit.Denied))
@@ -95,7 +96,51 @@ pub fn may_open_stream(
   }
 }
 
-/// Their own turn, and they have not left. A plain answer, because the event
+/// Only a member of the team now. Anybody else, an administrator too, learns
+/// nothing: not even whether the team exists.
+pub fn require_member(
+  context: Context,
+  person: Person,
+  team: String,
+  next: fn() -> Response,
+) -> Response {
+  case context.conversations.may_use(person.id, "team/" <> team) {
+    Ok(Nil) -> next()
+    Error(rights.NotFound) | Error(rights.Denied) | Error(rights.Invalid(_)) -> {
+      let _ =
+        access_record.conversation(context, person.id, Error(rights.NotFound))
+      reply.refuse(sessions.UnknownSession)
+    }
+    Error(refusal) -> answer(Error(refusal), context, person, fn(_) { next() })
+  }
+}
+
+/// For a message to the agent of a team. The local user has a row too.
+pub fn open_team_conversation(
+  context: Context,
+  person: Person,
+  team: String,
+  name: String,
+  next: fn(String) -> Response,
+) -> Response {
+  use <- require_member(context, person, team)
+  context.conversations.open_team(person.id, team, name, new_id())
+  |> answer(context, person, next)
+}
+
+pub fn require_team_conversation(
+  context: Context,
+  person: Person,
+  team: String,
+  name: String,
+  next: fn(String) -> Response,
+) -> Response {
+  use <- require_member(context, person, team)
+  context.conversations.find_team(person.id, team, name)
+  |> answer(context, person, next)
+}
+
+/// Their own turn, they have not left and, for a team, are still a member. A plain answer, because the event
 /// stream has a response type of its own. An `Error` says that nobody knows now.
 pub fn may_read_turn(
   context: Context,
@@ -110,7 +155,12 @@ pub fn may_read_turn(
             owner(context, session_id) |> result.map_error(log),
           )
           case owner == person.id {
-            True -> is_active(context, owner)
+            True ->
+              case may_go_on(context, session_id, owner) {
+                Ok(Nil) -> Ok(True)
+                Error(NotActive) -> Ok(False)
+                Error(Unknown) -> Error(Nil)
+              }
             False -> Ok(False)
           }
         }
@@ -146,8 +196,9 @@ pub type Obstacle {
   Unknown
 }
 
-/// Asked at every step of a turn. The person may be gone since they asked. A
-/// refusal is recorded here; a permission is recorded once, by `may_start_work`.
+/// Asked at every step of a turn. The person may be gone since they asked, or
+/// may have left the team of the session. A refusal is recorded here; a
+/// permission is recorded once, by `may_start_work`.
 pub fn may_work(context: Context, session_id: String) -> Result(Nil, Obstacle) {
   work(context, session_id) |> result.replace(Nil)
 }
@@ -159,9 +210,9 @@ pub fn may_start_work(
   session_id: String,
 ) -> Result(Nil, Obstacle) {
   use owner <- result.try(work(context, session_id))
-  context.record(work_entry(owner, session_id, audit.Allowed))
+  context.record(access_record.work(owner, session_id, audit.Allowed))
   |> result.map_error(fn(failure) {
-    not_recorded(failure)
+    access_record.not_recorded(failure)
     Unknown
   })
 }
@@ -175,28 +226,56 @@ fn work(context: Context, session_id: String) -> Result(String, Obstacle) {
       Unknown
     }),
   )
-  case is_active(context, owner) {
-    Ok(True) -> Ok(owner)
-    Ok(False) -> {
-      record.keep(context, work_entry(owner, session_id, audit.Denied))
+  case may_go_on(context, session_id, owner) {
+    Ok(Nil) -> Ok(owner)
+    Error(NotActive) -> {
+      let entry = access_record.work(owner, session_id, audit.Denied)
+      record.keep(context, entry)
       Error(NotActive)
     }
+    Error(Unknown) -> Error(Unknown)
+  }
+}
+
+fn may_go_on(
+  context: Context,
+  session_id: String,
+  owner: String,
+) -> Result(Nil, Obstacle) {
+  case is_active(context, owner) {
+    Ok(True) -> {
+      use team <- result.try(team(context, session_id))
+      case team {
+        None -> Ok(Nil)
+        Some(scope) ->
+          case context.conversations.may_use(owner, scope) {
+            Ok(Nil) -> Ok(Nil)
+            Error(rights.NotFound) | Error(rights.Denied) -> Error(NotActive)
+            Error(refusal) -> {
+              log(refusal)
+              Error(Unknown)
+            }
+          }
+      }
+    }
+    Ok(False) -> Error(NotActive)
     Error(Nil) -> Error(Unknown)
   }
 }
 
-fn work_entry(
-  owner: String,
+/// The scope of the team of a session. A session without a row is personal.
+fn team(
+  context: Context,
   session_id: String,
-  outcome: audit.Outcome,
-) -> audit.Action {
-  record.action(
-    audit.Engine,
-    Some(owner),
-    "engine.work",
-    record.session_target(owner, session_id),
-    outcome,
-  )
+) -> Result(Option(String), Obstacle) {
+  case context.conversations.team(session_id) {
+    Ok(team) -> Ok(team)
+    Error(rights.NotFound) -> Ok(None)
+    Error(refusal) -> {
+      log(refusal)
+      Error(Unknown)
+    }
+  }
 }
 
 fn is_active(context: Context, person_id: String) -> Result(Bool, Nil) {
@@ -209,20 +288,45 @@ fn is_active(context: Context, person_id: String) -> Result(Bool, Nil) {
 }
 
 /// A key opens all files of a sandbox, so a turn gets one only for the sandbox
-/// of the owner of its session. The stored name may be another one: an old hub
-/// or an installation without sandboxes wrote the one of the local user.
+/// of the owner of its session, and a turn of a team only for its own. The
+/// stored name may be another one: an old hub or an installation without
+/// sandboxes wrote the one of the local user.
 pub fn is_own_sandbox(
   context: Context,
   sandbox: Sandbox,
   session_id: String,
+  turn_id: String,
   name: String,
 ) -> Result(Bool, Obstacle) {
-  owner(context, session_id)
-  |> result.map(fn(owner) { sandbox.name_of(owner) == name })
-  |> result.map_error(fn(refusal) {
-    log(refusal)
-    Unknown
-  })
+  use team <- result.try(team(context, session_id))
+  case team {
+    Some(_) -> Ok(name == sessions.sandbox_operations.turn_name(turn_id))
+    None ->
+      owner(context, session_id)
+      |> result.map(fn(owner) { sandbox.name_of(owner) == name })
+      |> result.map_error(fn(refusal) {
+        log(refusal)
+        Unknown
+      })
+  }
+}
+
+/// For what belongs to the person's own agent, as their board: a turn of a team
+/// agent may neither read nor change it. `next` gets the owner.
+pub fn require_own_agent(
+  context: Context,
+  session_id: String,
+  refused: fn() -> Nil,
+  next: fn(String) -> Response,
+) -> Response {
+  case team(context, session_id), owner_of(context, session_id) {
+    Ok(Some(_)), _ -> {
+      refused()
+      reply.problem("tool_denied", 403)
+    }
+    Ok(None), Ok(owner) -> next(owner)
+    _, _ -> reply.problem("try_again", 503)
+  }
 }
 
 /// The person who owns a session, and answers its questions.
@@ -237,47 +341,14 @@ pub fn owner(
 }
 
 /// The local user names a session by its id, also one from before the people. An
-/// id that belongs to somebody else is absent.
+/// id that belongs to somebody else, or to a team conversation, is absent.
 fn local_id(context: Context, name: String) -> Result(String, rights.Refusal) {
   use owner <- result.try(owner(context, name))
-  case is_local(owner) {
-    True -> Ok(name)
-    False -> Error(rights.NotFound)
-  }
-}
-
-/// Records what was decided about opening a conversation, the same entry for
-/// the web and for Mattermost. A permission that could not be recorded is an
-/// error and must not be given; a refusal stands either way.
-pub fn record_conversation(
-  context: Context,
-  person_id: String,
-  found: Result(String, rights.Refusal),
-) -> Result(Nil, storage.Failure) {
-  let entry = fn(target, outcome) {
-    record.action(
-      audit.Person(person_id),
-      None,
-      "conversation.access",
-      target,
-      outcome,
-    )
-  }
-  case found {
-    Ok(session_id) -> {
-      let target = record.session_target(person_id, session_id)
-      context.record(entry(target, audit.Allowed))
-      |> result.map_error(fn(failure) {
-        not_recorded(failure)
-        failure
-      })
-    }
-    // The name that was asked for is the text of the caller and is not kept.
-    Error(rights.NotFound) | Error(rights.Invalid(_)) -> {
-      record.keep(context, entry("conversation", audit.Denied))
-      Ok(Nil)
-    }
-    Error(_) -> Ok(Nil)
+  use <- bool.guard(!is_local(owner), Error(rights.NotFound))
+  case context.conversations.team(name) {
+    Ok(None) | Error(rights.NotFound) -> Ok(name)
+    Ok(Some(_)) -> Error(rights.NotFound)
+    Error(refusal) -> Error(refusal)
   }
 }
 
@@ -288,7 +359,7 @@ fn answer(
   person: Person,
   next: fn(String) -> Response,
 ) -> Response {
-  let recorded = record_conversation(context, person.id, found)
+  let recorded = access_record.conversation(context, person.id, found)
   case found, recorded {
     Ok(session_id), Ok(Nil) -> next(session_id)
     Ok(_), Error(_) -> reply.problem("try_again", 503)
@@ -297,10 +368,6 @@ fn answer(
     Error(rights.TryAgain), _ -> reply.problem("try_again", 503)
     Error(refusal), _ -> reply.defect("rights: " <> string.inspect(refusal))
   }
-}
-
-fn not_recorded(failure: storage.Failure) -> Nil {
-  wisp.log_error("access not recorded: " <> string.inspect(failure))
 }
 
 fn log(refusal: rights.Refusal) -> Nil {

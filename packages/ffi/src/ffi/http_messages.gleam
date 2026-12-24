@@ -190,3 +190,12 @@ pub fn pid_to_dynamic(pid: Pid) -> Dynamic
 
 @external(erlang, "httpc", "cancel_request")
 pub fn cancel(request_id: Dynamic) -> Nil
+
+/// The request of the Erlang client; its reply is read by `reply`.
+@external(erlang, "httpc", "request")
+pub fn httpc_request(
+  method: Atom,
+  request: request,
+  http_options: List(#(Atom, Dynamic)),
+  options: List(#(Atom, Dynamic)),
+) -> Dynamic

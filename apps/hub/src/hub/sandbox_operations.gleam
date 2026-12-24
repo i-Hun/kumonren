@@ -112,7 +112,7 @@ fn store(
           }
         }
       }
-      respond(sessions.admit_sandbox_operation(
+      respond(sessions.sandbox_operations.admit(
         ctx.db,
         id,
         name,
@@ -129,7 +129,7 @@ fn store(
 /// A finish says nothing about the outcome of the work, so only a refused one
 /// is recorded.
 fn finish(ctx: Context, id: String) -> Response {
-  let outcome = sessions.finish_sandbox_operation(ctx.db, id)
+  let outcome = sessions.sandbox_operations.finish(ctx.db, id)
   case outcome {
     Ok(False) -> record.keep(ctx, sandbox_record.refused_finish(id))
     _ -> Nil

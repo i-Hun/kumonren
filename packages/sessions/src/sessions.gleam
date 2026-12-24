@@ -130,9 +130,10 @@ pub const postgres_turns = adapters.turns
 
 pub const in_transaction = adapters.inbox
 
-pub const admit_sandbox_operation = operations.admit
+/// Operations of sandboxes, and the sandboxes of one turn left to remove.
+pub const sandbox_operations = operations.operations
 
-pub const finish_sandbox_operation = operations.finish
+pub const per_turn_sandbox = domain.per_turn_sandbox
 
 pub fn accept_message(
   store: MessageStore,
@@ -209,16 +210,16 @@ pub fn lock_claim(tx: pog.Connection, id: String, number: Int) {
 }
 
 fn claim_result(res: Result(Nil, renew.Refusal)) -> Result(Nil, Refusal) {
-  case res {
-    Ok(Nil) -> Ok(Nil)
-    Error(renew.Rejected(invalid)) -> Error(rejected(invalid))
-    Error(renew.NotClaimed) -> Error(NotClaimed)
-    Error(renew.ClaimLost) -> Error(ClaimLost)
-    Error(renew.TurnFinished) -> Error(TurnFinished)
-    Error(renew.TurnStopped) -> Error(TurnStopped)
-    Error(renew.UnknownTurn) -> Error(UnknownTurn)
-    Error(renew.TryAgain) -> Error(TryAgain)
-    Error(renew.StoreDefect(detail:)) -> Error(StoreDefect(detail))
+  use refusal <- result.map_error(res)
+  case refusal {
+    renew.Rejected(invalid) -> rejected(invalid)
+    renew.NotClaimed -> NotClaimed
+    renew.ClaimLost -> ClaimLost
+    renew.TurnFinished -> TurnFinished
+    renew.TurnStopped -> TurnStopped
+    renew.UnknownTurn -> UnknownTurn
+    renew.TryAgain -> TryAgain
+    renew.StoreDefect(detail:) -> StoreDefect(detail)
   }
 }
 
@@ -313,10 +314,10 @@ pub fn confirm_stop(store, turn_id turn_id, claim_number claim_number) {
 
 /// Close one stopped turn with a silent engine. Repeat until none remain.
 pub fn close_stopped(store: TurnStore) -> Result(Option(String), Refusal) {
-  case close_handler.handle(store) {
-    Ok(closed) -> Ok(closed)
-    Error(close_handler.TryAgain) -> Error(TryAgain)
-    Error(close_handler.StoreDefect(detail:)) -> Error(StoreDefect(detail))
+  use refusal <- result.map_error(close_handler.handle(store))
+  case refusal {
+    close_handler.TryAgain -> TryAgain
+    close_handler.StoreDefect(detail:) -> StoreDefect(detail)
   }
 }
 

@@ -168,6 +168,7 @@ idle() { # [SECONDS]: starts a new launcher with this limit or the default one
     [ -z "$(kube get "$old" --ignore-not-found -o name)" ]
   tunnel kumoren-launcher 4101 4100 /readyz
 }
+hub_operator() { kube exec deployment/kumoren-hub -- /app/entrypoint.sh run "$@"; }
 revive_engine() { kube rollout status deployment/kumoren-engine --timeout 60s; }
 kube exec deployment/kumoren-engine -- sh -ec 'test -n "$KUMOREN_HUB_URL" && test -z "${LAUNCHER_TOKEN+x}"'
 echo "ok: the engine has no launcher token"

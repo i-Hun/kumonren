@@ -96,7 +96,8 @@ returning turn_id;
 
 /// The caller holds the turn lock. The time is RFC 3339. A turn that waits
 /// gives up its sandbox, so the other conversations of the person go on; the
-/// next claim binds it again. The empty name stays: that turn uses none.
+/// next claim binds it again. The empty name stays: that turn uses none. A
+/// sandbox of this turn alone stays too, with its files.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -110,10 +111,14 @@ pub fn set_waiting(
 
   "-- The caller holds the turn lock. The time is RFC 3339. A turn that waits
 -- gives up its sandbox, so the other conversations of the person go on; the
--- next claim binds it again. The empty name stays: that turn uses none.
+-- next claim binds it again. The empty name stays: that turn uses none. A
+-- sandbox of this turn alone stays too, with its files.
 update sessions.turn
 set waiting_until = $2::text::timestamptz,
-  sandbox_name = case when sandbox_name = '' then sandbox_name end
+  sandbox_name = case
+    when sandbox_name = '' or sandbox_name = sessions.turn_sandbox(turn_id)
+    then sandbox_name
+  end
 where turn_id = $1;
 "
   |> pog.query

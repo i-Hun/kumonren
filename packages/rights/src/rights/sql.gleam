@@ -59,7 +59,7 @@ pub type FindSessionRow {
   FindSessionRow(session_id: String)
 }
 
-/// The conversation that this person calls so.
+/// The personal conversation that this person calls so.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -74,15 +74,55 @@ pub fn find_session(
     decode.success(FindSessionRow(session_id:))
   }
 
-  "-- The conversation that this person calls so.
+  "-- The personal conversation that this person calls so.
 select session_id
 from rights.session
-where person = $1 and name = $2
+where person = $1 and name = $2 and team is null
 limit 1;
 "
   |> pog.query
   |> pog.parameter(pog.text(person))
   |> pog.parameter(pog.text(name))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `find_team_session` query
+/// defined in `./src/rights/sql/find_team_session.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type FindTeamSessionRow {
+  FindTeamSessionRow(session_id: String)
+}
+
+/// The conversation with the agent of this team that this person calls so.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn find_team_session(
+  db: pog.Connection,
+  person: String,
+  name: String,
+  team: String,
+) -> Result(pog.Returned(FindTeamSessionRow), pog.QueryError) {
+  let decoder = {
+    use session_id <- decode.field(0, decode.string)
+    decode.success(FindTeamSessionRow(session_id:))
+  }
+
+  "-- The conversation with the agent of this team that this person calls so.
+select session_id
+from rights.session
+where person = $1 and name = $2 and team = $3
+limit 1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(person))
+  |> pog.parameter(pog.text(name))
+  |> pog.parameter(pog.text(team))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

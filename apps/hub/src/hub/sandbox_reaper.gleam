@@ -1,0 +1,145 @@
+//// Removes the sandbox of every ended turn of a team agent. It is the job of
+//// the hub: the key of a turn may not delete. A turn with an open sandbox
+//// operation is removed but not marked, so that what a late driver call brings
+//// back is removed again.
+
+import audit
+import ffi
+import gleam/erlang/process.{type Subject}
+import gleam/int
+import gleam/list
+import gleam/option.{None, Some}
+import gleam/otp/actor
+import gleam/otp/supervision
+import gleam/result
+import gleam/string
+import hub/record
+import people
+import pog
+import rights
+import sessions
+import storage
+import wisp
+
+const every_ms = 2000
+
+/// The launcher stops the sandbox and then deletes it.
+const answer_ms = 60_000
+
+/// Removes the sandbox of this name. Removing an absent one succeeds.
+pub type Remove =
+  fn(String) -> Result(Nil, String)
+
+/// The launcher, asked with its own token.
+pub fn launcher(url: String, token: String) -> Remove {
+  fn(name) {
+    let reply =
+      ffi.http_request(
+        ffi.HttpDelete,
+        url: url <> "/v1/sandboxes/" <> name,
+        headers: [#("authorization", "Bearer " <> token)],
+        timeout_ms: answer_ms,
+      )
+    case reply {
+      Ok(#(204, _, _)) -> Ok(Nil)
+      Ok(#(status, _, _)) -> Error("status " <> int.to_string(status))
+      Error(failure) -> Error(string.inspect(failure))
+    }
+  }
+}
+
+pub fn supervised(
+  db: pog.Connection,
+  remove: Remove,
+) -> supervision.ChildSpecification(Nil) {
+  supervision.worker(fn() { start(db, remove, period_ms: every_ms) })
+}
+
+pub fn start(
+  db: pog.Connection,
+  remove: Remove,
+  period_ms period_ms: Int,
+) -> actor.StartResult(Nil) {
+  actor.new_with_initialiser(1000, fn(tick: Subject(Nil)) {
+    process.send_after(tick, period_ms, Nil)
+    actor.initialised(tick) |> Ok
+  })
+  |> actor.on_message(fn(tick, _) {
+    guarded(fn() { report(pass(db, remove)) })
+    process.send_after(tick, period_ms, Nil)
+    actor.continue(tick)
+  })
+  |> actor.start
+}
+
+/// Asks once for every sandbox that is due. A failure is logged and tried
+/// again on the next pass. No transaction is open during the call.
+pub fn pass(
+  db: pog.Connection,
+  remove: Remove,
+) -> Result(Nil, storage.Failure) {
+  use ended <- result.try(sessions.sandbox_operations.ended(db))
+  list.try_each(ended, fn(sandbox) {
+    case remove(sandbox.name), sandbox.mark_removed {
+      Ok(Nil), Some(mark) ->
+        mark(record_removal(_, sandbox.session_id, sandbox.turn_id))
+      Ok(Nil), None -> Ok(Nil)
+      Error(reason), _ -> {
+        wisp.log_warning(
+          "sandbox " <> sandbox.name <> " not removed: " <> reason,
+        )
+        Ok(Nil)
+      }
+    }
+  })
+}
+
+/// The hub removed it itself, for the owner of the session.
+fn record_removal(
+  tx: pog.Connection,
+  session_id: String,
+  turn_id: String,
+) -> Result(Nil, storage.Failure) {
+  use owner <- result.try(
+    case rights.session_owner(rights.in_transaction(tx), session_id:) {
+      Ok(owner) -> Ok(owner)
+      Error(rights.NotFound) -> Ok(people.local_user.id)
+      Error(rights.TryAgain) -> Error(storage.Unavailable)
+      Error(refusal) -> Error(storage.Defect(string.inspect(refusal)))
+    },
+  )
+  audit.record_action(
+    tx,
+    record.action(
+      audit.Installation,
+      Some(owner),
+      "sandbox.remove",
+      "turn/" <> turn_id,
+      audit.Done,
+    ),
+  )
+}
+
+fn report(outcome: Result(Nil, storage.Failure)) -> Nil {
+  case outcome {
+    Ok(Nil) -> Nil
+    Error(storage.Unavailable) ->
+      wisp.log_warning("sandboxes not removed: the database is unavailable")
+    Error(failure) ->
+      wisp.log_error("sandboxes not removed: " <> string.inspect(failure))
+  }
+}
+
+/// As in `hub/stop_closer`: a crash of a driver costs one pass, not a restart.
+fn guarded(run: fn() -> Nil) -> Nil {
+  let monitor = process.spawn_unlinked(run) |> process.monitor
+  let down =
+    process.new_selector()
+    |> process.select_specific_monitor(monitor, fn(down) { down })
+    |> process.selector_receive_forever
+  case down.reason {
+    process.Normal -> Nil
+    reason ->
+      wisp.log_error("sandboxes not removed: " <> string.inspect(reason))
+  }
+}

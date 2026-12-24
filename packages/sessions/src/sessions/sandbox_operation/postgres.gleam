@@ -2,8 +2,11 @@
 //// tied to the lifetime of a database connection, a claim or an engine.
 
 import gleam/bool
+import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import pog
+import sessions/domain
 import sessions/sandbox_operation/handler
 import sessions/sandbox_operation/sql
 import sessions/sql as turns
@@ -65,3 +68,71 @@ pub fn finish(
   )
   changed.rows != []
 }
+
+/// The sandbox of one ended turn, to be removed. `mark_removed` is there only
+/// when no operation is open: otherwise a late call may bring the sandbox back.
+pub type Ended {
+  Ended(
+    turn_id: String,
+    session_id: String,
+    name: String,
+    mark_removed: Option(Mark),
+  )
+}
+
+/// Marks the sandbox as removed. `note` runs in the same transaction, only when
+/// the mark is new: both are stored or neither.
+pub type Mark =
+  fn(fn(pog.Connection) -> Result(Nil, storage.Failure)) ->
+    Result(Nil, storage.Failure)
+
+/// The sandboxes of one turn whose turn ended and that are not marked removed.
+pub fn ended(db: pog.Connection) -> Result(List(Ended), storage.Failure) {
+  sql.ended_sandboxes(db)
+  |> result.map(fn(found) {
+    use row <- list.map(found.rows)
+    let mark = case row.settled {
+      True -> Some(fn(note) { removed(db, row.turn_id, note) })
+      False -> None
+    }
+    Ended(row.turn_id, row.session_id, row.name, mark)
+  })
+  |> result.map_error(storage.failure)
+}
+
+fn removed(
+  db: pog.Connection,
+  turn_id: String,
+  note: fn(pog.Connection) -> Result(Nil, storage.Failure),
+) -> Result(Nil, storage.Failure) {
+  use tx <- storage.transaction(db, fn(error) { error })
+  use marked <- result.try(
+    sql.mark_removed(tx, turn_id) |> result.map_error(storage.failure),
+  )
+  case marked.rows {
+    [] -> Ok(Nil)
+    _ -> note(tx)
+  }
+}
+
+pub type Operations {
+  Operations(
+    admit: fn(
+      pog.Connection,
+      String,
+      String,
+      String,
+      String,
+      String,
+      Int,
+      fn(pog.Connection, Bool) -> Result(Nil, storage.Failure),
+    ) -> Result(Bool, storage.Failure),
+    finish: fn(pog.Connection, String) -> Result(Bool, storage.Failure),
+    ended: fn(pog.Connection) -> Result(List(Ended), storage.Failure),
+    /// The name of the sandbox of one turn, by its id.
+    turn_name: fn(String) -> String,
+  )
+}
+
+pub const operations =
+  Operations(admit:, finish:, ended:, turn_name: domain.turn_sandbox_name)

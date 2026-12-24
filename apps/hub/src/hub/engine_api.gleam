@@ -59,7 +59,13 @@ pub fn claim(request: Request, context: Context) -> Response {
           grant(context, turn_id, session_id, claim_number, question, None)
         Ok(Nil), Some(launcher) ->
           case
-            access.is_own_sandbox(context, launcher, session_id, sandbox_name)
+            access.is_own_sandbox(
+              context,
+              launcher,
+              session_id,
+              turn_id,
+              sandbox_name,
+            )
           {
             Ok(True) ->
               grant(

@@ -60,14 +60,13 @@ pub fn call(request: Request, context: Context, turn_id: String) -> Response {
   use grant <- require_running(request, context, turn_id)
   case decode.run(body, decoder()) {
     Error(_) -> reply.problem("invalid_body", 422)
-    Ok(wanted) ->
-      case access.owner_of(context, grant.session_id) {
-        Error(Nil) -> reply.problem("try_again", 503)
-        Ok(owner) ->
-          Call(context:, grant:, key:, board_id: board_of(owner))
-          |> act(wanted)
-          |> respond
-      }
+    Ok(wanted) -> {
+      let refused = fn() { turn_access.tool_refused(context, grant) }
+      use owner <- access.require_own_agent(context, grant.session_id, refused)
+      Call(context:, grant:, key:, board_id: board_of(owner))
+      |> act(wanted)
+      |> respond
+    }
   }
 }
 

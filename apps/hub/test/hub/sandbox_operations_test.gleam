@@ -293,7 +293,7 @@ pub fn an_admission_that_cannot_be_recorded_is_not_given_test() {
   let turn = support.claimed(ctx, support.fresh("session"))
   let id = operation()
   let refused =
-    sessions.admit_sandbox_operation(
+    sessions.sandbox_operations.admit(
       ctx.db,
       id,
       name,

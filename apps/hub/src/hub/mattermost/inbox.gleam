@@ -8,6 +8,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import hub/access
+import hub/access_record
 import hub/context.{type Context, type Mattermost}
 import hub/mattermost/confirm
 import hub/mattermost/log
@@ -224,7 +225,7 @@ fn message(
   let found = access.conversation(context, person, conversation)
   // A permission that cannot be recorded is not given: the post is retried.
   use _ <- result.try(
-    access.record_conversation(context, person, found)
+    access_record.conversation(context, person, found)
     |> log.failed("the access to the conversation"),
   )
   use session_id <- result.try(found |> log.failed("the conversation"))
