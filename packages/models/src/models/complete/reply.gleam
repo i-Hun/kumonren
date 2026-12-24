@@ -166,28 +166,26 @@ pub fn usage_decoder() -> Decoder(Usage) {
   use output_tokens <- decode.field("completion_tokens", decode.int)
   use read <- decode.optional_field(
     "prompt_tokens_details",
-    None,
-    decode.optional(cached_decoder()),
+    0,
+    decode.one_of(cached_decoder(), [decode.success(0)]),
   )
   use written <- decode.optional_field(
     "cache_creation_input_tokens",
-    None,
-    decode.optional(decode.int),
+    0,
+    count_or_zero(),
   )
   let cache =
-    domain.cache(
-      input_tokens,
-      read_tokens: option.unwrap(read, 0),
-      write_tokens: option.unwrap(written, 0),
-    )
+    domain.cache(input_tokens, read_tokens: read, write_tokens: written)
   decode.success(Usage(input_tokens:, output_tokens:, cache:))
 }
 
 fn cached_decoder() -> Decoder(Int) {
-  use cached <- decode.optional_field(
-    "cached_tokens",
-    None,
-    decode.optional(decode.int),
-  )
-  decode.success(option.unwrap(cached, 0))
+  use cached <- decode.optional_field("cached_tokens", 0, count_or_zero())
+  decode.success(cached)
+}
+
+/// The reply is paid for, so a count of the cache that cannot be read is no
+/// reason to refuse it.
+fn count_or_zero() -> Decoder(Int) {
+  decode.one_of(decode.int, [decode.success(0)])
 }

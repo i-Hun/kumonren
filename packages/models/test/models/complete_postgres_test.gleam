@@ -297,6 +297,56 @@ pub fn answer_with_usage_is_charged_test() -> Nil {
   assert drift_of(db, account) == []
 }
 
+/// The replay reads the cached tokens from the saved answer and compares them
+/// with the stored charge, so one that lost them would be refused.
+pub fn a_replay_of_a_cached_call_settles_the_same_charge_test() -> Nil {
+  use db <- with_db
+  let store = usage.postgres(db)
+  let meter = models.meter(store)
+  let answers = models.postgres(db)
+  let assert Ok(route) =
+    models.caching(
+      allowed_route(),
+      cached_input_price: 1,
+      cache_write_price: 900_000,
+      hints: False,
+    )
+  let account = fresh("a")
+  assert usage.set_budget(
+      store,
+      account: account,
+      period: period,
+      limit_micro: 10 * maximum(route),
+    )
+    == Ok(Nil)
+  let inbox: Subject(String) = process.new_subject()
+  let cached =
+    models.Answer(
+      model: "model-a",
+      output: "hi",
+      input_tokens: 500,
+      output_tokens: 7,
+      cached_input_tokens: 300,
+      cache_write_tokens: 100,
+    )
+  let provider = scripted(inbox, Ok(cached))
+  let cost =
+    domain.cost_micro(
+      route,
+      500,
+      7,
+      domain.Cache(read_tokens: 300, write_tokens: 100),
+    )
+  let id = fresh("r")
+  let turn = fresh("t")
+  let first = complete(meter, answers, provider, route, id, account, turn)
+  let assert Ok(models.Completion(billing: models.Charged(charged), ..)) = first
+  assert charged == cost
+  assert complete(meter, answers, provider, route, id, account, turn) == first
+  assert calls(inbox) == ["send"]
+  assert drift_of(db, account) == []
+}
+
 pub fn a_saved_answer_is_replayed_without_another_send_test() -> Nil {
   use db <- with_db
   let store = usage.postgres(db)

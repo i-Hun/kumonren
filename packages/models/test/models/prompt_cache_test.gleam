@@ -101,6 +101,9 @@ pub fn a_reply_reports_the_cache_test() -> Nil {
     ",\"prompt_tokens_details\":null",
     ",\"prompt_tokens_details\":{}",
     ",\"prompt_tokens_details\":{\"cached_tokens\":null},\"cache_creation_input_tokens\":null",
+    // What cannot be read does not refuse a paid reply.
+    ",\"prompt_tokens_details\":{\"cached_tokens\":1.5},\"cache_creation_input_tokens\":\"3\"",
+    ",\"prompt_tokens_details\":7",
     // More cached tokens than input is no price.
     ",\"prompt_tokens_details\":{\"cached_tokens\":11}",
   ])
