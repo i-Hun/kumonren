@@ -294,6 +294,14 @@ pub fn rebuild_index(
   )
 }
 
+/// Removes all that an engine holds. Only for one that does not have the index,
+/// as after a switch: a search of the engine that has it would find nothing.
+pub fn clear_index(engine: Engine) -> Result(Nil, Refusal) {
+  engine.clear()
+  |> result.map_error(ports.engine_failed(engine, _))
+  |> answered(fn(done) { done })
+}
+
 /// The index does not fit the records any more, as after a restore: the next
 /// `update_index` builds it again. `db` may be an open transaction.
 pub fn forget_index(db: pog.Connection) -> Result(Nil, Refusal) {

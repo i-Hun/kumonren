@@ -143,17 +143,22 @@ fn reason(refusal: memory.Refusal) -> String {
   }
 }
 
-/// The command `rebuild-memory-index`: gives the index to this engine. While
-/// someone else works on the index it tries again, `patience` times.
+/// The command `rebuild-memory-index`: gives the index to this engine, and then
+/// clears the `others`, so that there is never a second index. `Error` is an
+/// engine whose settings are wrong. While someone else works on the index it
+/// tries again, `patience` times.
 pub fn rebuild(
   db: pog.Connection,
   engine: memory.Engine,
+  others: List(Result(memory.Engine, String)),
   patience patience: Int,
 ) -> Result(String, String) {
   use built <- result.try(
     memory.rebuild_index(db, engine)
     |> result.map_error(fn(refusal) {
-      "the memory index is not complete: " <> reason(refusal)
+      "the memory index is not complete, run the command again, also when search"
+      <> " works by then: another engine may still hold texts of records: "
+      <> reason(refusal)
     }),
   )
   case built {
@@ -171,13 +176,35 @@ pub fn rebuild(
             <> int.to_string(list.length(refused))
             <> " of them refused by the engine: "
             <> string.join(refused, ", ")
-        },
+        }
+        <> string.concat(list.map(others, fn(other) { "\n" <> cleared(other) })),
       )
     None if patience > 0 -> {
       process.sleep(pause_ms)
-      rebuild(db, engine, patience: patience - 1)
+      rebuild(db, engine, others, patience: patience - 1)
     }
     None ->
       Error("a hub is working on the memory index, run the command again later")
+  }
+}
+
+/// The new index works whatever happens here, so a failure is no `Error`, but it
+/// is never silent: that engine keeps the texts, also of records deleted later.
+fn cleared(other: Result(memory.Engine, String)) -> String {
+  let kept = fn(engine, why) {
+    "WARNING: "
+    <> engine
+    <> " may still hold texts of records, it was not cleared: "
+    <> why
+    <> ". Start it, or correct its settings, and run rebuild-memory-index again,"
+    <> " or delete its data (in Compose the volume memory-index)."
+  }
+  case other {
+    Error(why) -> kept("the other engine", why)
+    Ok(engine) ->
+      case memory.clear_index(engine) {
+        Ok(Nil) -> "memory index: " <> engine.name <> " holds no records now"
+        Error(refusal) -> kept("the engine " <> engine.name, reason(refusal))
+      }
   }
 }

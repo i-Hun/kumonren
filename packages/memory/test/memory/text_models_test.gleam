@@ -6,6 +6,8 @@ import gleam/erlang/process.{type Subject}
 import gleam/http/request.{type Request}
 import gleam/http/response
 import gleam/int
+import gleam/list
+import gleam/string
 import memory/text_models.{NoAnswer, Score, Status, Unreadable}
 import mist
 
@@ -18,7 +20,7 @@ fn stub(status: Int, body: String) -> #(text_models.Models, Subject(Seen)) {
   let port = process.new_subject()
   let assert Ok(_) =
     mist.new(fn(received: Request(mist.Connection)) {
-      let assert Ok(read) = mist.read_body(received, 1_000_000)
+      let assert Ok(read) = mist.read_body(received, 20_000_000)
       let assert Ok(text) = bit_array.to_string(read.body)
       process.send(seen, Seen(read.path, text))
       response.new(status)
@@ -54,6 +56,40 @@ pub fn a_reranker_scores_every_text_by_its_index_test() -> Nil {
       "/r/rerank",
       "{\"query\":\"tea?\",\"texts\":[\"a\",\"b\"],\"raw_scores\":true,\"truncate\":true}",
     ))
+}
+
+pub fn a_number_without_a_fraction_is_a_number_test() -> Nil {
+  let #(models, _) = stub(200, "[[1,0.5,0]]")
+  assert models.embed(["a"], 2000) == Ok([[1.0, 0.5, 0.0]])
+  let #(models, _) = stub(200, "[{\"index\":0,\"score\":-3}]")
+  assert models.rerank("a", ["b"], 2000) == Ok([Score(0, -3.0)])
+}
+
+/// The `--payload-limit` of the reranker in deploy/compose/memory.yaml, and the
+/// one that Text Embeddings Inference has by itself, for the embeddings.
+const reranker_limit = 10_000_000
+
+const default_limit = 2_000_000
+
+/// The largest requests of the engine: 300 and 32 of the longest records. A
+/// character takes at most six bytes, a control character as `\u0001`.
+pub fn the_largest_requests_stay_under_the_limits_test() -> Nil {
+  let #(models, seen) = stub(200, "[]")
+  use character <- list.each(["\u{1D11E}", "\u{0001}", "\""])
+  let text = string.repeat(character, 4000)
+  let size = fn() {
+    let assert Ok(request) = process.receive(seen, 0)
+    bit_array.byte_size(bit_array.from_string(request.body))
+  }
+  let _ =
+    models.rerank(
+      string.repeat(character, 1000),
+      list.repeat(text, 300),
+      20_000,
+    )
+  assert size() < reranker_limit
+  let _ = models.embed(list.repeat("passage: " <> text, 32), 20_000)
+  assert size() < default_limit
 }
 
 pub fn a_refusal_keeps_only_its_status_test() -> Nil {

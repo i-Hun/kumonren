@@ -417,8 +417,15 @@ pub fn check_switch(db: pog.Connection, first: Engine, second: Engine) -> Nil {
   assert search(second, ann, memory.Everywhere) == Error(memory.IndexNotReady)
   assert memory.update_index(db, second) == Ok(memory.NeedsRebuild)
 
+  let held = fn() {
+    let scopes = ["person/" <> ann, "person/" <> ben, "team/" <> team.0]
+    first.search(Query("green tea and coffee", scopes, 50))
+  }
   let assert Ok(Some(built)) = memory.rebuild_index(db, second)
   assert built.refused == []
+  // As the command `rebuild-memory-index` does: nothing is left behind.
+  assert memory.clear_index(first) == Ok(Nil)
+  assert held() == Ok([])
   assert answers(second) == expected
   assert search(first, ann, memory.Everywhere) == Error(memory.IndexNotReady)
   assert memory.update_index(db, first) == Ok(memory.NeedsRebuild)
