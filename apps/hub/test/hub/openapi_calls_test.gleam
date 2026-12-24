@@ -1,8 +1,8 @@
 //// Every operation of `docs/openapi.json` through the server: success and each
 //// error. An operation must show every status that the document lists for it.
-//// One test walks the document, so an operation without calls fails it.
+//// Each test walks one area of the document, because a test has 50 seconds.
+//// `area` puts every operation into one, so an operation without calls fails.
 
-import gleam/bool
 import gleam/http.{Delete, Get, Post, Put}
 import gleam/json
 import gleam/list
@@ -18,6 +18,7 @@ import hub/openapi_calls
 import hub/openapi_card_calls
 import hub/openapi_conversation_calls
 import hub/openapi_event_calls
+import hub/openapi_memory_calls
 import hub/openapi_skill_calls
 import hub/openapi_skill_sharing_calls
 import hub/openapi_team_calls
@@ -29,42 +30,76 @@ import storage
 import wisp.{type Request}
 import wisp/simulate
 
-pub fn every_documented_operation_answers_as_described_test() -> Nil {
-  use of <- list.each(openapi.documented_operations(openapi.document()))
-  use <- bool.guard(list.contains(of_the_list, of), Nil)
+type Area {
+  Memories
+  Teams
+  Sharing
+  Skills
+  /// Whatever no other area takes, so also an operation that nobody calls.
+  Rest
+}
+
+fn area(path: String) -> Area {
+  case path {
+    "/api/v1/memories" <> _ | "/api/v1/teams/{team}/memories" <> _ -> Memories
+    "/api/v1/teams/" <> _ -> Teams
+    "/api/v1/skills/{name}/access" | "/api/v1/skill-proposals" <> _ -> Sharing
+    "/api/v1/skills" <> _ -> Skills
+    _ -> Rest
+  }
+}
+
+pub fn every_operation_on_memories_answers_as_described_test() -> Nil {
+  walk(Memories)
+}
+
+pub fn every_operation_on_teams_answers_as_described_test() -> Nil {
+  walk(Teams)
+}
+
+pub fn every_operation_on_skill_sharing_answers_as_described_test() -> Nil {
+  walk(Sharing)
+}
+
+pub fn every_operation_on_skills_answers_as_described_test() -> Nil {
+  walk(Skills)
+}
+
+pub fn every_other_operation_answers_as_described_test() -> Nil {
+  walk(Rest)
+}
+
+fn walk(wanted: Area) -> Nil {
+  let operations =
+    openapi.documented_operations(openapi.document())
+    |> list.filter(fn(of) { area(of.path) == wanted })
+  assert operations != []
+  use of <- list.each(operations)
+  case wanted {
+    Memories -> openapi_memory_calls.memory_operation(of)
+    Teams -> openapi_team_calls.team_operation(of)
+    Sharing -> openapi_skill_sharing_calls.sharing_operation(of)
+    Skills -> openapi_skill_calls.skill_operation(of)
+    Rest -> other_operation(of)
+  }
+}
+
+fn other_operation(of: Operation) -> Nil {
   case of.method, of.path {
     _, "/api/v1/sign-in" | _, "/api/v1/browser-session" | _, "/api/v1/me" ->
       openapi_browser_session_calls.session_operation(of)
+    Get, "/api/v1/sessions"
+    | Delete, "/api/v1/sessions/{name}"
+    | Put, "/api/v1/sessions/{name}/title"
+    -> openapi_conversation_calls.personal(of, foreign)
     Post, "/api/v1/sessions/{name}/messages" -> send_message(of)
     Get, "/api/v1/sessions/{name}" -> read_session(of)
     Post, "/api/v1/sessions/{name}/turns/{turn_id}/stop" -> stop_turn(of)
     Post, "/api/v1/sessions/{name}/turns/{turn_id}/approvals/{id}" ->
       openapi_card_calls.answer_card(of)
-    _, "/api/v1/teams/" <> _ -> openapi_team_calls.team_operation(of)
     Get, "/api/v1/board" -> read_board(of)
-    _, "/api/v1/skills/{name}/access" | _, "/api/v1/skill-proposals" <> _ ->
-      openapi_skill_sharing_calls.sharing_operation(of)
-    _, "/api/v1/skills" <> _ -> openapi_skill_calls.skill_operation(of)
     Get, "/api/v1/turns/{turn_id}/events" -> openapi_event_calls.read_events(of)
     _, path -> panic as { "no calls test for " <> path }
-  }
-}
-
-/// The operations on the list of conversations. They have a test of their own,
-/// because a test that runs too long is cut.
-const of_the_list = [
-  Operation(Get, "/api/v1/sessions"),
-  Operation(Delete, "/api/v1/sessions/{name}"),
-  Operation(Put, "/api/v1/sessions/{name}/title"),
-  Operation(Delete, "/api/v1/teams/{team}/sessions/{name}"),
-  Operation(Put, "/api/v1/teams/{team}/sessions/{name}/title"),
-]
-
-pub fn the_list_of_conversations_answers_as_described_test() -> Nil {
-  use of <- list.each(of_the_list)
-  case of.path {
-    "/api/v1/teams/" <> _ -> openapi_team_calls.team_operation(of)
-    _ -> openapi_conversation_calls.personal(of, foreign)
   }
 }
 
