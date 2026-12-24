@@ -7,6 +7,7 @@ import gleam/option.{Some}
 import gleam/string
 import hub/context.{type Context, Context}
 import hub/support
+import models
 import sessions
 
 const messages = "{\"messages\":[]}"
@@ -142,8 +143,27 @@ fn working_copy(context: Context, turn: Turn, tools_bytes: Int) -> String {
 }
 
 pub fn the_model_reads_what_is_left_of_its_turn_test() {
-  let sends = process.new_subject()
-  let provider = support.provider(sends, support.model, fn() { Nil })
+  // The first attempt of the second request is refused, and the hub sends it
+  // again under the next id.
+  let provider =
+    models.provider(fn(request) {
+      case string.ends_with(request.request_id, "/model-2") {
+        True ->
+          Error(
+            models.Interrupted(models.Refused(
+              status: 429,
+              wait: models.NotAsked,
+            )),
+          )
+        False ->
+          Ok(models.Answer(
+            model: support.model,
+            output: "synthetic output",
+            input_tokens: 100,
+            output_tokens: 10,
+          ))
+      }
+    })
   let context =
     Context(
       ..support.hub(support.database(), Some(provider)),
