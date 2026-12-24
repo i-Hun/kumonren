@@ -3,16 +3,10 @@
 import gleam/result
 import sessions/domain
 import sessions/ports.{type StoreError, type TurnStore}
+import sessions/refusal.{type Refusal}
 
 pub type Command {
   Command(claim_key: String, lease_seconds: Int, per_session: Bool)
-}
-
-pub type Refusal {
-  Rejected(domain.Invalid)
-  ClaimFinished
-  TryAgain
-  StoreDefect(detail: String)
 }
 
 pub fn handle(
@@ -21,7 +15,7 @@ pub fn handle(
 ) -> Result(domain.Claimed, Refusal) {
   use request <- result.try(
     domain.claim(command.claim_key, command.lease_seconds, command.per_session)
-    |> result.map_error(Rejected),
+    |> result.map_error(refusal.Rejected),
   )
   store.claim(request) |> result.try_recover(store_refusal)
 }
@@ -30,9 +24,10 @@ pub fn handle(
 fn store_refusal(error: StoreError) -> Result(domain.Claimed, Refusal) {
   case error {
     ports.StoreRefused(domain.SandboxBusy) -> Ok(domain.NothingToClaim)
-    ports.StoreUnavailable | ports.StoreRefused(domain.Retry) -> Error(TryAgain)
-    ports.StoreDefect(detail:) -> Error(StoreDefect(detail))
-    ports.StoreRefused(domain.ClaimFinished) -> Error(ClaimFinished)
+    ports.StoreUnavailable | ports.StoreRefused(domain.Retry) ->
+      Error(refusal.TryAgain)
+    ports.StoreDefect(detail:) -> Error(refusal.StoreDefect(detail))
+    ports.StoreRefused(domain.ClaimFinished) -> Error(refusal.ClaimFinished)
     ports.StoreRefused(domain.UnknownMessage)
     | ports.StoreRefused(domain.TurnIdReused)
     | ports.StoreRefused(domain.UnknownTurn)
@@ -42,6 +37,6 @@ fn store_refusal(error: StoreError) -> Result(domain.Claimed, Refusal) {
     | ports.StoreRefused(domain.TurnFinished)
     | ports.StoreRefused(domain.TurnStopped)
     | ports.StoreRefused(domain.StopNotRequested) ->
-      Error(StoreDefect("unexpected refusal"))
+      Error(refusal.StoreDefect("unexpected refusal"))
   }
 }

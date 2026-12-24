@@ -6,7 +6,7 @@ import gleam/result
 import sessions
 import sessions/support
 
-pub fn a_silent_engine_loses_the_turn_only_after_its_lease_test() {
+pub fn a_silent_engine_loses_the_turn_only_after_its_lease_test() -> Nil {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
   support.close_all(turns)
@@ -43,7 +43,7 @@ pub fn a_silent_engine_loses_the_turn_only_after_its_lease_test() {
 }
 
 /// An engine, a person and the hub end the same turns at the same moment.
-pub fn a_stopped_turn_ends_once_test() {
+pub fn a_stopped_turn_ends_once_test() -> Nil {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
   support.close_all(turns)

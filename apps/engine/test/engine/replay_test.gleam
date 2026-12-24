@@ -7,7 +7,7 @@ import engine/fake_sandbox
 import engine/hub_client.{type Call}
 import engine/launcher
 import engine/model_profile
-import engine/personal_script.{asks, claimed, says}
+import engine/personal_script
 import engine/tools
 import engine/turn
 import gleam/dynamic/decode
@@ -30,7 +30,7 @@ fn fake_launcher() -> launcher.Launcher {
   fake.launcher
 }
 
-pub fn opening_saves_only_the_model_profile_limits_and_tools_test() {
+pub fn opening_saves_only_the_model_profile_limits_and_tools_test() -> Nil {
   let task = agent_loop.task(report_a: "a", report_b: "b")
   let read_result =
     list.filter(tools.results(), fn(tool) { tool.name == "read_result" })
@@ -40,20 +40,24 @@ pub fn opening_saves_only_the_model_profile_limits_and_tools_test() {
     #([], "personal", personal),
     #(["a", "b"], "compare_reports", tools.all(task)),
   ])
-  let hub = fake_hub.start(fn(_, _) { says("done") })
+  let hub = fake_hub.start(fn(_, _) { personal_script.says("done") })
   let sandbox = hub_client.Sandbox("http://launcher", "local", "sandbox-secret")
   let _ =
     turn.run_with(
       hub.send,
       fn(_) { fake_launcher() },
-      hub_client.Turn(..claimed, reports:, sandbox: Some(sandbox)),
+      hub_client.Turn(
+        ..personal_script.claimed,
+        reports:,
+        sandbox: Some(sandbox),
+      ),
       model_pause_ms: 0,
       stop_limit_ms: 0,
       finish_batches: False,
       draining: fn() { False },
     )
   let assert [opening, ..] = records(hub)
-  assert !string.contains(opening.body, claimed.token)
+  assert !string.contains(opening.body, personal_script.claimed.token)
   assert !string.contains(opening.body, sandbox.key)
   assert !string.contains(opening.body, sandbox.url)
   let tool = {
@@ -93,19 +97,28 @@ pub fn opening_saves_only_the_model_profile_limits_and_tools_test() {
       )
     })
   assert json.parse(opening.body, decode.at(["replay"], snapshot))
-    == Ok(#("opening", claimed.model, profile, reports, 100, 0, 0, expected))
+    == Ok(#(
+      "opening",
+      personal_script.claimed.model,
+      profile,
+      reports,
+      100,
+      0,
+      0,
+      expected,
+    ))
 }
 
 /// Only executed calls have reports. The loop refuses the unknown tool itself
 /// and makes repeated ids unique before dispatch.
-pub fn completions_and_reports_belong_to_their_own_journal_batches_test() {
+pub fn completions_and_reports_belong_to_their_own_journal_batches_test() -> Nil {
   let hub =
     fake_hub.start(fn(action, call) {
       case action, call.key {
-        "model-calls", "model-1" -> asks("missing", [])
-        "model-calls", "model-2" -> asks("read_result", [])
-        "model-calls", "model-3" -> asks("list_results", [])
-        "model-calls", _ -> says("the answer")
+        "model-calls", "model-1" -> personal_script.asks("missing", [])
+        "model-calls", "model-2" -> personal_script.asks("read_result", [])
+        "model-calls", "model-3" -> personal_script.asks("list_results", [])
+        "model-calls", _ -> personal_script.says("the answer")
         "list-results", _ -> Ok(#(200, "{\"results\":[]}"))
         _, _ -> Ok(#(200, "{}"))
       }
@@ -115,7 +128,7 @@ pub fn completions_and_reports_belong_to_their_own_journal_batches_test() {
     turn.run_with(
       hub.send,
       fn(_) { fake_launcher() },
-      hub_client.Turn(..claimed, profile: model_profile.Free),
+      hub_client.Turn(..personal_script.claimed, profile: model_profile.Free),
       model_pause_ms: 0,
       stop_limit_ms: 5000,
       finish_batches: False,

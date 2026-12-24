@@ -13,7 +13,7 @@ import gleam/erlang/process
 import gleam/list
 import gleam/string
 
-pub fn fresh_turn_test() {
+pub fn fresh_turn_test() -> Nil {
   let #(result, logs) =
     support.run(
       support.Script(
@@ -32,7 +32,7 @@ pub fn fresh_turn_test() {
   assert request.max_output_tokens == 1024
 }
 
-pub fn denied_model_has_no_tools_and_no_retry_test() {
+pub fn denied_model_has_no_tools_and_no_retry_test() -> Nil {
   let #(result, logs) =
     support.run(
       support.Script(
@@ -49,7 +49,7 @@ pub fn denied_model_has_no_tools_and_no_retry_test() {
   assert list.length(support.requested(logs)) == 1
 }
 
-pub fn spent_turn_money_is_an_exhausted_budget_test() {
+pub fn spent_turn_money_is_an_exhausted_budget_test() -> Nil {
   let #(result, logs) =
     support.run(
       support.Script(
@@ -61,7 +61,7 @@ pub fn spent_turn_money_is_an_exhausted_budget_test() {
   assert list.length(support.requested(logs)) == 1
 }
 
-pub fn a_spent_limit_of_a_person_or_team_is_an_exhausted_budget_test() {
+pub fn a_spent_limit_of_a_person_or_team_is_an_exhausted_budget_test() -> Nil {
   use code <- list.each(["person_limit_reached", "team_limit_reached"])
   let #(result, logs) =
     support.run(
@@ -74,7 +74,7 @@ pub fn a_spent_limit_of_a_person_or_team_is_an_exhausted_budget_test() {
   assert list.length(support.requested(logs)) == 1
 }
 
-pub fn a_context_over_the_limit_is_an_end_of_its_own_test() {
+pub fn a_context_over_the_limit_is_an_end_of_its_own_test() -> Nil {
   let #(result, _) =
     support.run(
       support.Script(
@@ -85,7 +85,7 @@ pub fn a_context_over_the_limit_is_an_end_of_its_own_test() {
   assert result.outcome == domain.Failed(domain.ContextTooLarge)
 }
 
-pub fn steering_between_batches_skips_the_rest_test() {
+pub fn steering_between_batches_skips_the_rest_test() -> Nil {
   let inbox = process.new_subject()
   let first = support.read_call("r1")
   let written = support.write_call("w1")
@@ -127,7 +127,7 @@ pub fn steering_between_batches_skips_the_rest_test() {
   assert list.last(next.messages) == Ok(ports.User("new"))
 }
 
-pub fn duplicate_ids_are_renamed_before_the_journal_test() {
+pub fn duplicate_ids_are_renamed_before_the_journal_test() -> Nil {
   let saved =
     list.append(support.start("go"), [
       support.assistant("old", [support.read_call("x")]),
@@ -159,7 +159,7 @@ pub fn duplicate_ids_are_renamed_before_the_journal_test() {
   assert support.contents_for(entries, second.id) == ["result:read"]
 }
 
-pub fn every_call_gets_one_result_test() {
+pub fn every_call_gets_one_result_test() -> Nil {
   let valid = support.read_call("a")
   let unknown = support.call("b", "nope", "{}")
   let invalid = support.call("c", support.read_tool, "[]")
@@ -190,7 +190,7 @@ pub fn every_call_gets_one_result_test() {
   assert list.length(support.results(entries)) == 4
 }
 
-pub fn stop_between_batches_aborts_the_rest_test() {
+pub fn stop_between_batches_aborts_the_rest_test() -> Nil {
   let control = support.cell(0)
   let stop_before_write = fn() {
     let seen = control.get()
@@ -222,7 +222,7 @@ pub fn stop_between_batches_aborts_the_rest_test() {
   assert list.length(support.requested(logs)) == 1
 }
 
-pub fn aborted_report_does_not_fail_the_turn_test() {
+pub fn aborted_report_does_not_fail_the_turn_test() -> Nil {
   let call = support.read_call("r1")
   let #(result, logs) =
     support.run(
@@ -243,7 +243,7 @@ pub fn aborted_report_does_not_fail_the_turn_test() {
   assert list.length(support.requested(logs)) == 2
 }
 
-pub fn steering_after_a_saved_answer_continues_the_turn_test() {
+pub fn steering_after_a_saved_answer_continues_the_turn_test() -> Nil {
   let saved = list.append(support.start("go"), [support.assistant("done", [])])
   let inbox = process.new_subject()
   process.send(inbox, #(2, "more"))
@@ -268,7 +268,7 @@ pub fn steering_after_a_saved_answer_continues_the_turn_test() {
   assert request.number == 2
 }
 
-pub fn steering_before_the_first_request_is_recorded_test() {
+pub fn steering_before_the_first_request_is_recorded_test() -> Nil {
   let inbox = process.new_subject()
   process.send(inbox, #(2, "hello"))
   let #(result, logs) =
@@ -292,7 +292,7 @@ pub fn steering_before_the_first_request_is_recorded_test() {
   assert list.last(request.messages) == Ok(ports.User("hello"))
 }
 
-pub fn request_limit_keeps_the_last_results_test() {
+pub fn request_limit_keeps_the_last_results_test() -> Nil {
   let call = support.read_call("r1")
   let #(result, logs) =
     support.run(
@@ -313,7 +313,7 @@ pub fn request_limit_keeps_the_last_results_test() {
   assert list.length(support.requested(logs)) == 1
 }
 
-pub fn small_context_falls_back_to_the_floor_test() {
+pub fn small_context_falls_back_to_the_floor_test() -> Nil {
   let tight =
     domain.Config(
       tools: support.tools(),
@@ -334,7 +334,7 @@ pub fn small_context_falls_back_to_the_floor_test() {
   assert request.max_output_tokens == 1024
 }
 
-pub fn the_floor_never_exceeds_the_configured_output_test() {
+pub fn the_floor_never_exceeds_the_configured_output_test() -> Nil {
   let tight =
     domain.Config(
       tools: support.tools(),

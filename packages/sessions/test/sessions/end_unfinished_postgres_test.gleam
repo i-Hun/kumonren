@@ -6,7 +6,10 @@ import gleam/string
 import sessions
 import sessions/support
 
-fn states(turns, session_id) {
+fn states(
+  turns: sessions.TurnStore,
+  session_id: String,
+) -> List(sessions.State) {
   let assert Ok(entries) = sessions.read_session(turns, session_id:)
   list.map(entries, fn(entry: sessions.Entry) {
     let assert option.Some(turn) = entry.turn
@@ -14,7 +17,7 @@ fn states(turns, session_id) {
   })
 }
 
-pub fn no_turn_and_no_queued_message_survives_test() {
+pub fn no_turn_and_no_queued_message_survives_test() -> Nil {
   use turns, messages, _db <- support.with_turns
   let assert Ok(_) = turns.end_unfinished()
   let #(busy, stopping) = #(support.fresh("s"), support.fresh("s"))
@@ -45,7 +48,7 @@ pub fn no_turn_and_no_queued_message_survives_test() {
   assert turns.end_unfinished() == Ok(0)
 }
 
-pub fn every_operation_of_a_sandbox_is_finished_test() {
+pub fn every_operation_of_a_sandbox_is_finished_test() -> Nil {
   use turns, messages, db <- support.with_turns
   let assert Ok(_) = turns.end_unfinished()
   let assert Ok(_) = sessions.sandbox_operations.finish_all(db)

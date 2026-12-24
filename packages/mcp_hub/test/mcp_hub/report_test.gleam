@@ -40,7 +40,7 @@ fn parsed(body: String) -> report.Report {
   parsed
 }
 
-pub fn leak_scanner_negative_test() {
+pub fn leak_scanner_negative_test() -> Nil {
   let tokens = support.forbidden_tokens(support.frozen("atlas-a.json"))
   assert tokens != []
   let planted = "PLANTED-LEAK-TOKEN"
@@ -66,7 +66,7 @@ pub fn leak_scanner_negative_test() {
   assert support.scan(report.to_json(parsed_b), tokens_b) == []
 }
 
-pub fn planted_forbidden_fields_are_dropped_test() {
+pub fn planted_forbidden_fields_are_dropped_test() -> Nil {
   let body =
     "{\"secret_top\":\"TOP-SECRET\","
     <> "\"report_id\":\"R-1\","
@@ -97,7 +97,7 @@ pub fn planted_forbidden_fields_are_dropped_test() {
     == dict.from_list([#("/rows/0/sessions", 7)])
 }
 
-pub fn white_listed_fields_with_a_wrong_type_are_refused_test() {
+pub fn white_listed_fields_with_a_wrong_type_are_refused_test() -> Nil {
   let sessions = fn(value: String) { refused(one_row([store("S-1"), value])) }
   assert sessions(field("sessions", "\"7\""))
   assert sessions(field("sessions", "{\"n\":7}"))
@@ -124,7 +124,7 @@ fn period_override(value: String) -> String {
   body([]) |> replace(period, "\"period\":" <> value)
 }
 
-pub fn the_period_and_the_top_level_are_checked_test() {
+pub fn the_period_and_the_top_level_are_checked_test() -> Nil {
   assert refused(period_override("\"x\""))
   assert refused(period_override("null"))
   assert refused(period_override("{\"from\":7,\"to\":\"2026-01-02\"}"))
@@ -151,7 +151,7 @@ pub fn the_period_and_the_top_level_are_checked_test() {
   assert refused("{\"report_id\":\"R-1\",\"rows\":{},\"unit\":\"store\"}")
 }
 
-pub fn integers_stay_within_the_limit_test() {
+pub fn integers_stay_within_the_limit_test() -> Nil {
   let limit = "1000000000000000"
   let over = "1000000000000001"
   let assert Ok(parsed) =
@@ -166,12 +166,12 @@ pub fn integers_stay_within_the_limit_test() {
   assert refused(one_row([store("S-1"), field("sessions", "-" <> over)]))
 }
 
-pub fn pointers_match_the_source_test() {
+pub fn pointers_match_the_source_test() -> Nil {
   assert_pointers("atlas-a.json")
   assert_pointers("atlas-b.json")
 }
 
-fn assert_pointers(name: String) {
+fn assert_pointers(name: String) -> Nil {
   let source = support.frozen(name)
   let values = report.parse(source) |> result_values
   assert values == dict.from_list(support.source_pointers(source))
@@ -183,7 +183,7 @@ fn result_values(result: Result(report.Report, Nil)) -> dict.Dict(String, Int) {
   report.values(parsed)
 }
 
-pub fn absent_optionals_keep_rows_in_place_test() {
+pub fn absent_optionals_keep_rows_in_place_test() -> Nil {
   let body =
     body([
       row([store("S-01"), field("sessions", "11")]),

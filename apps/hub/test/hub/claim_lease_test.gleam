@@ -7,7 +7,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import hub/context.{type Context, Context}
-import hub/support.{type Turn, Turn, call}
+import hub/support.{type Turn, Turn}
 import sessions
 
 const claim_lost = #(409, "{\"error\":\"claim_lost\"}")
@@ -35,7 +35,7 @@ fn waiting(context: Context) -> String {
   session
 }
 
-pub fn the_reply_names_the_length_of_the_lease_test() {
+pub fn the_reply_names_the_length_of_the_lease_test() -> Nil {
   use database <- support.with_database
   let context = support.hub(database, None)
   let _ = waiting(context)
@@ -44,7 +44,7 @@ pub fn the_reply_names_the_length_of_the_lease_test() {
   assert string.contains(body, "\"claim_seconds\":45")
 }
 
-pub fn the_engine_that_lost_the_claim_changes_nothing_test() {
+pub fn the_engine_that_lost_the_claim_changes_nothing_test() -> Nil {
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
   use database <- support.with_database
@@ -57,7 +57,8 @@ pub fn the_engine_that_lost_the_claim_changes_nothing_test() {
   let b = claim(context, 900)
   assert b.id == a.id
   let tool = support.tool_body("atlas.read", name)
-  let assert #(200, _) = call(context, b, b.token, "tool-calls", "t", tool)
+  let assert #(200, _) =
+    support.call(context, b, b.token, "tool-calls", "t", tool)
   let finish = support.finish_body(name, support.first_sessions(source))
   list.each(
     [
@@ -68,22 +69,23 @@ pub fn the_engine_that_lost_the_claim_changes_nothing_test() {
       #("fail", [#("code", json.string("engine_stopped"))]),
     ],
     fn(request) {
-      assert call(context, a, a.token, request.0, "k", request.1) == claim_lost
+      assert support.call(context, a, a.token, request.0, "k", request.1)
+        == claim_lost
     },
   )
   assert support.count(sends) == 0
   let assert #(200, body) = support.read(context, session)
   assert string.contains(body, "\"settled_micro\":0,\"held_micro\":0")
 
-  assert call(context, b, b.token, "finish", "f", finish)
+  assert support.call(context, b, b.token, "finish", "f", finish)
     == #(200, "{\"state\":\"done\",\"replayed\":false}")
   // The same answer from the old claim is no repeat of it.
-  assert call(context, a, a.token, "finish", "f", finish) == claim_lost
+  assert support.call(context, a, a.token, "finish", "f", finish) == claim_lost
   let assert [sessions.Done(..)] = support.states(context, session)
   Nil
 }
 
-pub fn another_engine_replays_the_saved_answer_and_pays_once_test() {
+pub fn another_engine_replays_the_saved_answer_and_pays_once_test() -> Nil {
   use db <- support.with_database
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
@@ -94,14 +96,14 @@ pub fn another_engine_replays_the_saved_answer_and_pays_once_test() {
   let short = Context(..context, claim_seconds: 1)
   let a = claim(short, 1)
   let assert #(200, answered) =
-    call(short, a, a.token, "model-calls", "m-1", body)
+    support.call(short, a, a.token, "model-calls", "m-1", body)
   assert support.text_of(answered, "output") == "synthetic output"
   assert support.count(sends) == 1
 
   wait_for_the_end_of_a_short_lease()
   let b = claim(context, 900)
   assert b.id == a.id
-  assert call(context, b, b.token, "model-calls", "m-1", body)
+  assert support.call(context, b, b.token, "model-calls", "m-1", body)
     == #(200, answered)
   assert support.count(sends) == 0
 
@@ -110,12 +112,12 @@ pub fn another_engine_replays_the_saved_answer_and_pays_once_test() {
       support.model,
       "{\"messages\":[{\"role\":\"user\",\"content\":\"other\"}]}",
     )
-  assert call(context, b, b.token, "model-calls", "m-1", other)
+  assert support.call(context, b, b.token, "model-calls", "m-1", other)
     == #(409, "{\"error\":\"idempotency_key_reused\"}")
   assert support.count(sends) == 0
 
   let assert #(200, _) =
-    call(
+    support.call(
       context,
       b,
       b.token,
@@ -124,7 +126,7 @@ pub fn another_engine_replays_the_saved_answer_and_pays_once_test() {
       support.tool_body("atlas.read", name),
     )
   let finish = support.finish_body(name, support.first_sessions(source))
-  assert call(context, b, b.token, "finish", "f", finish)
+  assert support.call(context, b, b.token, "finish", "f", finish)
     == #(200, "{\"state\":\"done\",\"replayed\":false}")
   let assert #(200, session_body) = support.read(context, session)
   assert string.contains(session_body, "\"settled_micro\":120,\"held_micro\":0")
@@ -134,7 +136,7 @@ pub fn another_engine_replays_the_saved_answer_and_pays_once_test() {
   Nil
 }
 
-pub fn an_accepted_request_extends_the_lease_test() {
+pub fn an_accepted_request_extends_the_lease_test() -> Nil {
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
   use database <- support.with_database
@@ -146,21 +148,22 @@ pub fn an_accepted_request_extends_the_lease_test() {
   ])
   let _ = waiting(context)
   let turn = claim(context, 1)
-  let assert #(200, _) = call(context, turn, turn.token, action, "k", body)
+  let assert #(200, _) =
+    support.call(context, turn, turn.token, action, "k", body)
   wait_for_the_end_of_a_short_lease()
   assert support.claim(context, support.fresh("claim")) == #(204, "")
 }
 
-pub fn renew_keeps_the_turn_test() {
+pub fn renew_keeps_the_turn_test() -> Nil {
   use database <- support.with_database
   let context = support.hub(database, None)
   let session = waiting(context)
   let turn = claim(context, 1)
-  assert call(context, turn, turn.token, "renew", "renew", [])
+  assert support.call(context, turn, turn.token, "renew", "renew", [])
     == #(200, "{\"state\":\"running\"}")
   wait_for_the_end_of_a_short_lease()
   assert support.claim(context, support.fresh("claim")) == #(204, "")
-  assert call(context, turn, turn.token, "fail", "x", [
+  assert support.call(context, turn, turn.token, "fail", "x", [
       #("code", json.string("engine_stopped")),
     ])
     == #(200, "{\"state\":\"failed\",\"replayed\":false}")
@@ -169,7 +172,7 @@ pub fn renew_keeps_the_turn_test() {
 
 /// The model took longer than the lease, and another engine has the turn: the
 /// late answer of a wrong model must not fail that turn.
-pub fn a_late_model_mismatch_does_not_fail_the_turn_of_another_test() {
+pub fn a_late_model_mismatch_does_not_fail_the_turn_of_another_test() -> Nil {
   use db <- support.with_database
   let sends = process.new_subject()
   let context = support.hub(db, None)
@@ -187,7 +190,8 @@ pub fn a_late_model_mismatch_does_not_fail_the_turn_of_another_test() {
       provider: Some(support.provider(sends, "swapped-model", during)),
     )
   let body = support.model_body(support.model)
-  assert call(slow, turn, turn.token, "model-calls", "m", body) == claim_lost
+  assert support.call(slow, turn, turn.token, "model-calls", "m", body)
+    == claim_lost
   assert support.count(sends) == 1
   assert support.states(context, session) == [sessions.Running]
 }

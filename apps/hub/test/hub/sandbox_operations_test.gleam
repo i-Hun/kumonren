@@ -9,7 +9,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
-import hub/action_log_support.{after, mark, named, targeting, who}
+import hub/action_log_support
 import hub/config
 import hub/context.{type Context, Context}
 import hub/support.{type Turn}
@@ -21,7 +21,7 @@ import wisp/simulate
 
 const launcher = "launcher-0123456789abcdef0123456789abcdef"
 
-fn personal(run: fn(Context, String) -> Nil) {
+fn personal(run: fn(Context, String) -> Nil) -> Nil {
   use db <- support.with_database
   let config =
     config.Config(
@@ -34,18 +34,28 @@ fn personal(run: fn(Context, String) -> Nil) {
   run(support.in_sandbox(ctx, name), name)
 }
 
-fn operation() {
+fn operation() -> String {
   crypto.strong_random_bytes(16) |> bit_array.base16_encode
 }
 
-fn post(ctx: Context, bearer: String, path: String, fields) {
+fn post(
+  ctx: Context,
+  bearer: String,
+  path: String,
+  fields: List(#(String, json.Json)),
+) -> #(Int, String) {
   simulate.request(http.Post, "/internal/v1/sandbox-operations/" <> path)
   |> simulate.header("authorization", "Bearer " <> bearer)
   |> simulate.json_body(json.object(fields))
   |> support.send(ctx, _)
 }
 
-fn proof(turn: Turn, name: String, action: String, id: String) {
+fn proof(
+  turn: Turn,
+  name: String,
+  action: String,
+  id: String,
+) -> List(#(String, json.Json)) {
   [
     #("operation_id", json.string(id)),
     #("turn_id", json.string(turn.id)),
@@ -55,11 +65,11 @@ fn proof(turn: Turn, name: String, action: String, id: String) {
   ]
 }
 
-fn finish(ctx: Context, bearer: String, id: String) {
+fn finish(ctx: Context, bearer: String, id: String) -> #(Int, String) {
   post(ctx, bearer, "finish", [#("operation_id", json.string(id))])
 }
 
-pub fn a_completed_turn_keeps_the_sandbox_until_each_command_finishes_test() {
+pub fn a_completed_turn_keeps_the_sandbox_until_each_command_finishes_test() -> Nil {
   use ctx, name <- personal
   let turn = support.claimed(ctx, support.fresh("session"))
   let first = operation()
@@ -83,7 +93,7 @@ pub fn a_completed_turn_keeps_the_sandbox_until_each_command_finishes_test() {
   assert support.text_of(body, "question") == "waiting"
 }
 
-pub fn only_the_launcher_can_admit_and_finish_a_proven_personal_operation_test() {
+pub fn only_the_launcher_can_admit_and_finish_a_proven_personal_operation_test() -> Nil {
   use ctx, name <- personal
   let turn = support.claimed(ctx, support.fresh("session"))
   let id = operation()
@@ -115,7 +125,7 @@ pub fn only_the_launcher_can_admit_and_finish_a_proven_personal_operation_test()
   assert post(ctx, launcher, "admit", request).0 == 409
 }
 
-pub fn late_stop_carries_no_authority_across_personal_sessions_test() {
+pub fn late_stop_carries_no_authority_across_personal_sessions_test() -> Nil {
   use ctx, name <- personal
   let session = support.fresh("old")
   let old = support.claimed(ctx, session)
@@ -141,7 +151,7 @@ pub fn late_stop_carries_no_authority_across_personal_sessions_test() {
   assert finish(ctx, launcher, id) == #(204, "")
 }
 
-pub fn a_signed_nonpersonal_grant_cannot_open_the_personal_sandbox_test() {
+pub fn a_signed_nonpersonal_grant_cannot_open_the_personal_sandbox_test() -> Nil {
   use ctx, name <- personal
   let turn = support.claimed(ctx, support.fresh("session"))
   let assert Ok(grant) =
@@ -158,7 +168,7 @@ pub fn a_signed_nonpersonal_grant_cannot_open_the_personal_sandbox_test() {
   assert post(ctx, launcher, "admit", request).0 == 403
 }
 
-pub fn a_misdirected_admission_never_finishes_an_operation_test() {
+pub fn a_misdirected_admission_never_finishes_an_operation_test() -> Nil {
   use ctx, name <- personal
   let turn = support.claimed(ctx, support.fresh("session"))
   let id = operation()
@@ -170,7 +180,7 @@ pub fn a_misdirected_admission_never_finishes_an_operation_test() {
   assert finish(ctx, launcher, id) == #(204, "")
 }
 
-pub fn an_operation_in_the_sandbox_of_another_person_is_refused_test() {
+pub fn an_operation_in_the_sandbox_of_another_person_is_refused_test() -> Nil {
   use ctx, name <- personal
   let other = support.fresh("other")
   let mine = support.claimed(ctx, support.fresh("session"))
@@ -183,7 +193,7 @@ pub fn an_operation_in_the_sandbox_of_another_person_is_refused_test() {
   assert admit(theirs, name) == 409
 }
 
-pub fn a_person_who_left_gets_no_operation_admitted_test() {
+pub fn a_person_who_left_gets_no_operation_admitted_test() -> Nil {
   use ctx, name <- personal
   let turn = support.claimed(ctx, support.fresh("session"))
   let id = operation()
@@ -206,14 +216,14 @@ pub fn a_person_who_left_gets_no_operation_admitted_test() {
 
 const local = "local"
 
-fn facts(entry: audit.RecordedAction, name: String) {
+fn facts(entry: audit.RecordedAction, name: String) -> Result(audit.Fact, Nil) {
   dict.get(entry.action.facts, name)
 }
 
-pub fn an_admission_is_recorded_once_with_codes_only_test() {
+pub fn an_admission_is_recorded_once_with_codes_only_test() -> Nil {
   use ctx, name <- personal
   let turn = support.claimed(ctx, support.fresh("session"))
-  let start = mark(ctx.db)
+  let start = action_log_support.mark(ctx.db)
   let id = operation()
   let request = proof(turn, name, "command", id)
   assert post(ctx, launcher, "admit", request) == #(204, "")
@@ -221,23 +231,27 @@ pub fn an_admission_is_recorded_once_with_codes_only_test() {
   assert finish(ctx, launcher, id) == #(204, "")
   assert finish(ctx, launcher, id).0 == 409
   assert post(ctx, launcher, "admit", request).0 == 409
-  let entries = after(ctx.db, start)
-  let admitted = named(targeting(entries, "turn/" <> turn.id), "sandbox.admit")
-  assert who(admitted)
+  let entries = action_log_support.after(ctx.db, start)
+  let admitted =
+    action_log_support.named(
+      action_log_support.targeting(entries, "turn/" <> turn.id),
+      "sandbox.admit",
+    )
+  assert action_log_support.who(admitted)
     == [#("sandbox.admit", audit.Engine, Some(local), audit.Allowed)]
   let assert [entry] = admitted
   assert facts(entry, "operation") == Ok(audit.Code("command"))
   assert facts(entry, "turn_id") == Ok(audit.Code(turn.id))
-  assert named(entries, "sandbox.finish")
+  assert action_log_support.named(entries, "sandbox.finish")
     |> list.filter(fn(entry) { entry.action.target == "turn/" <> turn.id })
     == []
   assert !string.contains(string.inspect(entries), id)
 }
 
-pub fn a_refused_operation_is_recorded_with_its_reason_test() {
+pub fn a_refused_operation_is_recorded_with_its_reason_test() -> Nil {
   use ctx, name <- personal
   let turn = support.claimed(ctx, support.fresh("session"))
-  let start = mark(ctx.db)
+  let start = action_log_support.mark(ctx.db)
   let gone = Context(..ctx, is_active: fn(_) { Ok(False) })
   assert post(
       gone,
@@ -256,7 +270,13 @@ pub fn a_refused_operation_is_recorded_with_its_reason_test() {
   assert post(ctx, launcher, "admit", proof(turn, name, "rm-rf", operation())).0
     == 409
   let entries =
-    named(targeting(after(ctx.db, start), "turn/" <> turn.id), "sandbox.admit")
+    action_log_support.named(
+      action_log_support.targeting(
+        action_log_support.after(ctx.db, start),
+        "turn/" <> turn.id,
+      ),
+      "sandbox.admit",
+    )
   assert list.map(entries, fn(entry) {
       #(entry.action.outcome, facts(entry, "reason"), facts(entry, "operation"))
     })
@@ -279,16 +299,20 @@ pub fn a_refused_operation_is_recorded_with_its_reason_test() {
     ]
 }
 
-pub fn a_refused_finish_is_recorded_test() {
+pub fn a_refused_finish_is_recorded_test() -> Nil {
   use ctx, _ <- personal
-  let start = mark(ctx.db)
+  let start = action_log_support.mark(ctx.db)
   assert finish(ctx, launcher, operation()).0 == 409
-  assert list.any(named(after(ctx.db, start), "sandbox.finish"), fn(entry) {
-    entry.action.outcome == audit.Denied
-  })
+  assert list.any(
+    action_log_support.named(
+      action_log_support.after(ctx.db, start),
+      "sandbox.finish",
+    ),
+    fn(entry) { entry.action.outcome == audit.Denied },
+  )
 }
 
-pub fn an_admission_that_cannot_be_recorded_is_not_given_test() {
+pub fn an_admission_that_cannot_be_recorded_is_not_given_test() -> Nil {
   use ctx, name <- personal
   let turn = support.claimed(ctx, support.fresh("session"))
   let id = operation()

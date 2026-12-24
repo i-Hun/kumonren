@@ -7,7 +7,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
-import hub/company_people.{someone, team_of, with_administrator}
+import hub/company_people
 import hub/mattermost_support
 import hub/operator.{Restored, RightsNow}
 import hub/support
@@ -43,7 +43,11 @@ fn ended(lines: List(String), extra: List(String)) -> String {
   string.join(list.append(all, [end]), "\n")
 }
 
-fn use_it(store: approvals.Store, id: String, turn: String) {
+fn use_it(
+  store: approvals.Store,
+  id: String,
+  turn: String,
+) -> Result(Nil, approvals.Refusal) {
   approvals.use_once(
     store,
     request_id: id,
@@ -68,9 +72,9 @@ fn ask(store: approvals.Store, id: String, turn: String) -> String {
   action_digest
 }
 
-pub fn a_restored_database_is_safe_to_run_test() {
+pub fn a_restored_database_is_safe_to_run_test() -> Nil {
   use db <- support.with_database
-  use admin <- with_administrator(db)
+  use admin <- company_people.with_administrator(db)
   let context = support.hub(db, None)
   support.drain(context)
   let store = rights.postgres(db)
@@ -78,10 +82,10 @@ pub fn a_restored_database_is_safe_to_run_test() {
 
   // A signed-in browser, a team role and somebody who was shut out later.
   let assert Ok(people.SignedIn(cookie:, ..)) = people.sign_in_local(persons)
-  let ann = someone(db, "Ann").id
-  let bob = someone(db, "Bob").id
-  let team = "team/" <> team_of(db, admin, ann)
-  let other = "team/" <> team_of(db, admin, bob)
+  let ann = company_people.someone(db, "Ann").id
+  let bob = company_people.someone(db, "Bob").id
+  let team = "team/" <> company_people.team_of(db, admin, ann)
+  let other = "team/" <> company_people.team_of(db, admin, bob)
 
   // A claimed turn with a queued message, and one that waits for a person.
   let waiting = support.fresh("s")
@@ -189,11 +193,11 @@ pub fn a_restored_database_is_safe_to_run_test() {
   Nil
 }
 
-pub fn a_broken_rights_file_changes_nothing_test() {
+pub fn a_broken_rights_file_changes_nothing_test() -> Nil {
   use db <- support.with_database
-  use admin <- with_administrator(db)
-  let ann = someone(db, "Ann").id
-  let team = "team/" <> team_of(db, admin, ann)
+  use admin <- company_people.with_administrator(db)
+  let ann = company_people.someone(db, "Ann").id
+  let team = "team/" <> company_people.team_of(db, admin, ann)
   let assert Ok(people.SignedIn(cookie:, ..)) =
     people.sign_in_local(people.postgres(db))
   let before = now(db)
@@ -222,11 +226,11 @@ pub fn a_broken_rights_file_changes_nothing_test() {
   Nil
 }
 
-pub fn the_rights_of_now_withdraw_nothing_test() {
+pub fn the_rights_of_now_withdraw_nothing_test() -> Nil {
   use db <- support.with_database
-  use admin <- with_administrator(db)
-  let ann = someone(db, "Ann").id
-  let _ = team_of(db, admin, ann)
+  use admin <- company_people.with_administrator(db)
+  let ann = company_people.someone(db, "Ann").id
+  let _ = company_people.team_of(db, admin, ann)
   let before = now(db)
   let file = rights_file(before)
   let assert Ok(report) = operator.run(db, Restored(Some(file)))
@@ -241,7 +245,7 @@ pub fn the_rights_of_now_withdraw_nothing_test() {
 
 // Mattermost lists a post again when it was edited, so the cursor alone does
 // not keep an old one away.
-pub fn a_post_from_before_the_restore_is_never_read_test() {
+pub fn a_post_from_before_the_restore_is_never_read_test() -> Nil {
   use hub <- mattermost_support.hub
   let assert Ok(_) = operator.run(hub.db, Restored(None))
   let person = mattermost_support.linked(hub)
@@ -256,7 +260,7 @@ pub fn a_post_from_before_the_restore_is_never_read_test() {
   assert mattermost.is_handled(hub.store, new.id) == Ok(True)
 }
 
-pub fn the_command_is_read_whole_test() {
+pub fn the_command_is_read_whole_test() -> Nil {
   assert operator.parse(["rights-now"]) == Ok(RightsNow)
   assert operator.parse(["restored", "a.tsv"]) == Ok(Restored(Some("a.tsv")))
   assert operator.parse(["restored", "--without-rights"]) == Ok(Restored(None))

@@ -9,7 +9,7 @@ import agent_loop/run_turn_support as support
 import agent_loop/tools
 import gleam/erlang/process
 
-pub fn calls_of_a_batch_run_at_the_same_time_test() {
+pub fn calls_of_a_batch_run_at_the_same_time_test() -> Nil {
   let arrivals = process.new_subject()
   let meeting = process.new_name("batch-meeting")
   let ready = process.new_subject()
@@ -43,7 +43,7 @@ pub fn calls_of_a_batch_run_at_the_same_time_test() {
     == [tools.Returned("a", "met"), tools.Returned("b", "met")]
 }
 
-pub fn stop_kills_the_unfinished_call_before_its_effect_test() {
+pub fn stop_kills_the_unfinished_call_before_its_effect_test() -> Nil {
   let effects = process.new_subject()
   let started = process.new_subject()
   let finished = support.cell(False)
@@ -80,7 +80,7 @@ pub fn stop_kills_the_unfinished_call_before_its_effect_test() {
   assert !finished.get()
 }
 
-pub fn crashed_call_is_an_error_and_leaves_no_message_test() {
+pub fn crashed_call_is_an_error_and_leaves_no_message_test() -> Nil {
   let execute =
     processes.execute(
       fn(_) {
@@ -101,7 +101,7 @@ pub fn crashed_call_is_an_error_and_leaves_no_message_test() {
   assert process.selector_receive(process.new_selector(), 0) == Error(Nil)
 }
 
-pub fn death_of_the_caller_kills_the_call_before_its_effect_test() {
+pub fn death_of_the_caller_kills_the_call_before_its_effect_test() -> Nil {
   let started = process.new_subject()
   let effects = process.new_subject()
   let execute =
@@ -122,7 +122,7 @@ pub fn death_of_the_caller_kills_the_call_before_its_effect_test() {
   assert process.receive(effects, 500) == Error(Nil)
 }
 
-pub fn stop_before_launch_starts_no_call_test() {
+pub fn stop_before_launch_starts_no_call_test() -> Nil {
   let started = process.new_subject()
   let execute =
     processes.execute(

@@ -20,7 +20,7 @@ fn sample() -> payload.Payload {
   )
 }
 
-pub fn payload_survives_json_test() {
+pub fn payload_survives_json_test() -> Nil {
   let original = sample()
   let text = payload.encode(original)
   let assert Ok(decoded) = payload.decode(text)
@@ -28,7 +28,7 @@ pub fn payload_survives_json_test() {
   assert decoded.expires_at == original.expires_at
 }
 
-pub fn another_issuer_or_audience_is_refused_test() {
+pub fn another_issuer_or_audience_is_refused_test() -> Nil {
   let text = payload.encode(sample())
   use #(claim, other) <- list.each([
     #("\"iss\":\"kumoren\"", "\"iss\":\"other\""),
@@ -39,7 +39,7 @@ pub fn another_issuer_or_audience_is_refused_test() {
   assert payload.decode(changed) == Error(Nil)
 }
 
-pub fn missing_issuer_and_audience_are_refused_test() {
+pub fn missing_issuer_and_audience_are_refused_test() -> Nil {
   let grant = sample().grant
   let text =
     json.object([
@@ -55,7 +55,7 @@ pub fn missing_issuer_and_audience_are_refused_test() {
   assert payload.decode(text) == Error(Nil)
 }
 
-pub fn wrong_shape_is_refused_test() {
+pub fn wrong_shape_is_refused_test() -> Nil {
   assert payload.decode("{\"iss\": \"kumoren\", \"aud\": \"kumoren.turn\"}")
     == Error(Nil)
   assert payload.decode("null") == Error(Nil)

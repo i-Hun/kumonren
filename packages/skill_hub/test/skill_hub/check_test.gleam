@@ -40,18 +40,18 @@ fn fields(text: String) -> List(Problem) {
 
 const good = "name: month-report\ndescription: Makes a report."
 
-pub fn a_good_skill_gets_a_card_test() {
+pub fn a_good_skill_gets_a_card_test() -> Nil {
   assert check.text("month-report", bundle.encode(fake.files()))
     == Ok(fake.card)
 }
 
-pub fn equal_files_in_another_order_are_an_equal_text_test() {
+pub fn equal_files_in_another_order_are_an_equal_text_test() -> Nil {
   let files = fake.files()
   assert bundle.encode(list.reverse(files)) == bundle.encode(files)
   assert check.files(bundle.encode(files)) == files
 }
 
-pub fn a_text_of_another_kind_is_not_a_skill_test() {
+pub fn a_text_of_another_kind_is_not_a_skill_test() -> Nil {
   use text <- list.each([
     "", "a", "{}", "[]", "{\"format\":2,\"files\":[]}",
     "{\"format\":1,\"files\":[{\"path\":\"SKILL.md\"}]}",
@@ -60,7 +60,7 @@ pub fn a_text_of_another_kind_is_not_a_skill_test() {
   assert check.files(text) == []
 }
 
-pub fn instructions_are_at_the_top_test() {
+pub fn instructions_are_at_the_top_test() -> Nil {
   assert check([]) == [Finding("SKILL.md", NoInstructions)]
   assert check([File("docs/SKILL.md", fake.instructions)])
     == [Finding("SKILL.md", NoInstructions)]
@@ -68,7 +68,7 @@ pub fn instructions_are_at_the_top_test() {
     == [Finding("SKILL.md", NoInstructions)]
 }
 
-pub fn only_text_formats_are_allowed_test() {
+pub fn only_text_formats_are_allowed_test() -> Nil {
   use path <- list.each([
     "run.sh", "run.py", "run.js", "logo.png", "logo.svg", "page.html",
     "a.md.exe", "Makefile", "bin/tool", "md",
@@ -76,7 +76,7 @@ pub fn only_text_formats_are_allowed_test() {
   assert beside(path, "a") == [FormatNotAllowed]
 }
 
-pub fn every_listed_format_is_allowed_test() {
+pub fn every_listed_format_is_allowed_test() -> Nil {
   use path <- list.each([
     "a.md", "a.txt", "a.csv", "a.tsv", "a.json", "a.yaml", "a.yml", "a.toml",
     "a.xml", "A.MD", "docs/more/a-b_c.1.md",
@@ -84,7 +84,7 @@ pub fn every_listed_format_is_allowed_test() {
   assert beside(path, "a") == []
 }
 
-pub fn a_path_stays_inside_the_skill_test() {
+pub fn a_path_stays_inside_the_skill_test() -> Nil {
   use path <- list.each([
     "../a.md",
     "docs/../../a.md",
@@ -103,7 +103,7 @@ pub fn a_path_stays_inside_the_skill_test() {
   assert beside(path, "a") == [BadPath]
 }
 
-pub fn two_files_never_share_a_place_test() {
+pub fn two_files_never_share_a_place_test() -> Nil {
   assert check([
       File("SKILL.md", fake.instructions),
       File("docs/a.md", "a"),
@@ -118,16 +118,16 @@ pub fn two_files_never_share_a_place_test() {
     == [Finding("SKILL.md", PathTaken)]
 }
 
-pub fn a_file_that_asks_for_an_interpreter_is_a_script_test() {
+pub fn a_file_that_asks_for_an_interpreter_is_a_script_test() -> Nil {
   assert beside("run.txt", "#!/bin/sh\nrm -r /\n") == [Script]
 }
 
-pub fn an_empty_file_is_refused_test() {
+pub fn an_empty_file_is_refused_test() -> Nil {
   assert beside("a.md", "") == [EmptyFile]
   assert beside("a.md", " \n") == [EmptyFile]
 }
 
-pub fn a_person_sees_every_character_test() {
+pub fn a_person_sees_every_character_test() -> Nil {
   let with = fn(code) {
     let assert Ok(codepoint) = string.utf_codepoint(code)
     beside("a.md", "a" <> string.from_utf_codepoints([codepoint]) <> "b")
@@ -146,7 +146,7 @@ pub fn a_person_sees_every_character_test() {
   })
 }
 
-pub fn a_heap_of_files_is_refused_at_once_test() {
+pub fn a_heap_of_files_is_refused_at_once_test() -> Nil {
   let files = fn(count) {
     int.range(from: 1, to: count + 1, with: [], run: fn(files, number) {
       [File("a" <> int.to_string(number) <> ".md", "a"), ..files]
@@ -157,7 +157,7 @@ pub fn a_heap_of_files_is_refused_at_once_test() {
     == [Finding("", TooManyFiles(100))]
 }
 
-pub fn every_problem_is_named_at_once_test() {
+pub fn every_problem_is_named_at_once_test() -> Nil {
   assert check([
       File("SKILL.md", "---\nname: other\ndescription: a\n---\n"),
       File("run.sh", "#!/bin/sh"),
@@ -169,7 +169,7 @@ pub fn every_problem_is_named_at_once_test() {
     ]
 }
 
-pub fn front_matter_is_needed_test() {
+pub fn front_matter_is_needed_test() -> Nil {
   use text <- list.each([
     "# Steps",
     "---\n" <> good,
@@ -179,12 +179,12 @@ pub fn front_matter_is_needed_test() {
   assert check([File("SKILL.md", text)]) == [Finding("SKILL.md", NoFrontMatter)]
 }
 
-pub fn front_matter_with_windows_lines_is_read_test() {
+pub fn front_matter_with_windows_lines_is_read_test() -> Nil {
   let text = string.replace(fake.instructions, "\n", "\r\n")
   assert check([File("SKILL.md", text)]) == []
 }
 
-pub fn all_known_fields_are_accepted_test() {
+pub fn all_known_fields_are_accepted_test() -> Nil {
   assert fields(
       good
       <> "\nlicense: MIT\ncompatibility: \"needs tables\"\nmetadata:\n  author: ann\n  version: 1.2",
@@ -194,18 +194,18 @@ pub fn all_known_fields_are_accepted_test() {
     == []
 }
 
-pub fn a_field_never_gives_a_right_test() {
+pub fn a_field_never_gives_a_right_test() -> Nil {
   assert fields(good <> "\nallowed-tools: Bash")
     == [FieldUnknown("allowed-tools")]
   assert fields(good <> "\nhooks:\n  start: run.sh") == [FieldUnknown("hooks")]
 }
 
-pub fn name_and_description_are_needed_test() {
+pub fn name_and_description_are_needed_test() -> Nil {
   assert fields("license: MIT")
     == [FieldMissing("name"), FieldMissing("description")]
 }
 
-pub fn wrong_values_are_named_test() {
+pub fn wrong_values_are_named_test() -> Nil {
   let name = fn(name) { fields("name: " <> name <> "\ndescription: a") }
   list.each(
     ["2024", "Month", "-a", "a-", "a--b", "a_b", "[a]", string.repeat("a", 65)],
@@ -228,7 +228,7 @@ pub fn wrong_values_are_named_test() {
   assert fields(good <> "\nmetadata:\n  a: [b]") == [FieldInvalid("metadata")]
 }
 
-pub fn unclear_yaml_is_refused_test() {
+pub fn unclear_yaml_is_refused_test() -> Nil {
   use text <- list.each([
     "- a",
     "just words",
@@ -239,12 +239,12 @@ pub fn unclear_yaml_is_refused_test() {
   assert fields(text) == [FrontMatterUnreadable]
 }
 
-pub fn long_front_matter_is_not_parsed_test() {
+pub fn long_front_matter_is_not_parsed_test() -> Nil {
   assert fields(good <> "\n#" <> string.repeat("a", 16_000))
     == [FrontMatterTooLong(16_000)]
 }
 
-pub fn the_skill_has_the_name_of_its_record_test() {
+pub fn the_skill_has_the_name_of_its_record_test() -> Nil {
   assert fields("name: year-report\ndescription: a")
     == [OtherName("year-report")]
 }

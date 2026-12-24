@@ -8,6 +8,7 @@ import pog
 import sessions/decisions
 import sessions/domain
 import sessions/ports.{type StoreError, StoreRefused}
+import sessions/refusal.{type Refusal}
 import sessions/renew_claim/handler
 import sessions/renew_claim/sql
 import sessions/store
@@ -18,13 +19,13 @@ pub fn check(
   tx: pog.Connection,
   id: String,
   number: Int,
-) -> Result(Nil, handler.Refusal) {
+) -> Result(Nil, Refusal) {
   use content <- result.try(
     store.locked_turn(tx, id) |> result.map_error(handler.store_refusal),
   )
   case decisions.standing(content, number) {
     Ok(decisions.Holding) -> Ok(Nil)
-    Ok(decisions.Ended(_)) -> Error(handler.TurnFinished)
+    Ok(decisions.Ended(_)) -> Error(refusal.TurnFinished)
     Error(reason) -> Error(handler.store_refusal(StoreRefused(reason)))
   }
 }
@@ -34,7 +35,7 @@ pub fn release(
   db: pog.Connection,
   id: String,
   number: Int,
-) -> Result(Nil, handler.Refusal) {
+) -> Result(Nil, Refusal) {
   use tx <- storage.transaction(db, fn(failure) {
     handler.store_refusal(store.store_error(failure))
   })
@@ -46,14 +47,14 @@ pub fn release_within(
   tx: pog.Connection,
   id: String,
   number: Int,
-) -> Result(Nil, handler.Refusal) {
+) -> Result(Nil, Refusal) {
   use _ <- result.try(check(tx, id, number))
   use expired <- result.try(
     store.query(sql.release_lease(tx, id))
     |> result.map_error(handler.store_refusal),
   )
   case expired.rows {
-    [] -> Error(handler.ClaimLost)
+    [] -> Error(refusal.ClaimLost)
     _ ->
       store.record(tx, id, "turn.released", [
         #("claim_number", audit.Number(number)),
@@ -69,7 +70,7 @@ pub fn wait(
   turn_id: String,
   number: Int,
   until: Option(String),
-) -> Result(Nil, handler.Refusal) {
+) -> Result(Nil, Refusal) {
   use _ <- result.try(check(tx, turn_id, number))
   use _ <- result.try(case until {
     Some(until) ->
@@ -85,7 +86,7 @@ pub fn wake(
   tx: pog.Connection,
   session_id: String,
   turn_id: String,
-) -> Result(Nil, handler.Refusal) {
+) -> Result(Nil, Refusal) {
   use content <- result.try(
     store.locked_turn(tx, turn_id) |> result.map_error(handler.store_refusal),
   )
@@ -99,8 +100,8 @@ pub fn wake(
           store.query(sql.clear_waiting(tx, turn_id))
           |> result.replace(Nil)
           |> result.map_error(handler.store_refusal)
-        domain.Stopping | domain.Stopped -> Error(handler.TurnFinished)
-        domain.Done(..) | domain.Failed(..) -> Error(handler.TurnFinished)
+        domain.Stopping | domain.Stopped -> Error(refusal.TurnFinished)
+        domain.Done(..) | domain.Failed(..) -> Error(refusal.TurnFinished)
       }
     _ -> refused(domain.UnknownTurn)
   }

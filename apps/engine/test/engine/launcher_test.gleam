@@ -41,7 +41,7 @@ fn received(calls: process.Subject(a)) -> List(a) {
   }
 }
 
-pub fn a_command_has_its_time_and_a_minute_test() {
+pub fn a_command_has_its_time_and_a_minute_test() -> Nil {
   let body =
     "{\"exit_code\":1,\"timed_out\":false,\"cut\":true,\"output\":\"text\"}"
   let #(launcher, calls) = replying([Ok(#(200, body))])
@@ -65,7 +65,7 @@ pub fn a_command_has_its_time_and_a_minute_test() {
 }
 
 /// A command is sent once, whatever the launcher says.
-pub fn only_a_clear_refusal_means_that_a_command_did_not_run_test() {
+pub fn only_a_clear_refusal_means_that_a_command_did_not_run_test() -> Nil {
   let unknown = agent_loop.sandbox_unavailable()
   use #(reply, failure) <- list.each([
     #(Error(Nil), unknown),
@@ -96,7 +96,7 @@ pub fn only_a_clear_refusal_means_that_a_command_did_not_run_test() {
   assert list.length(received(calls)) == 1
 }
 
-pub fn a_start_is_repeated_while_the_outcome_is_unknown_test() {
+pub fn a_start_is_repeated_while_the_outcome_is_unknown_test() -> Nil {
   let busy = Ok(#(503, "{\"error\":\"not_ready\"}"))
   use #(replies, outcome) <- list.each([
     #([Ok(#(204, ""))], Ok(Nil)),
@@ -118,7 +118,7 @@ pub fn a_start_is_repeated_while_the_outcome_is_unknown_test() {
   assert received(calls) == list.map(replies, fn(_) { start })
 }
 
-pub fn a_stop_and_the_state_after_it_test() {
+pub fn a_stop_and_the_state_after_it_test() -> Nil {
   let #(launcher, calls) =
     replying([
       Ok(#(204, "")),
@@ -142,7 +142,7 @@ pub fn a_stop_and_the_state_after_it_test() {
 }
 
 /// The real requests, against a server on this computer.
-pub fn every_operation_goes_over_http_test() {
+pub fn every_operation_goes_over_http_test() -> Nil {
   let seen = process.new_subject()
   let port = process.new_subject()
   let handler = fn(received: request.Request(mist.Connection)) {

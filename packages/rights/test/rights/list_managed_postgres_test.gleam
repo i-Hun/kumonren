@@ -1,11 +1,11 @@
 import gleam/list
 import rights
-import rights/db.{team_of_ann, with_db}
+import rights/db
 
-pub fn teams_come_from_the_database_test() {
-  use db <- with_db
+pub fn teams_come_from_the_database_test() -> Nil {
+  use db <- db.with_db
   let store = rights.postgres(db)
-  let assert "team/" <> name = team_of_ann(store)
+  let assert "team/" <> name = db.team_of_ann(store)
   let assert Ok(rights.Management(False, own)) =
     rights.management(store, person: "ann")
   assert list.contains(own, name)

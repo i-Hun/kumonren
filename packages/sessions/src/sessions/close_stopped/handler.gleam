@@ -3,11 +3,7 @@
 import gleam/option.{type Option}
 import gleam/result
 import sessions/ports.{type StoreError, type TurnStore}
-
-pub type Refusal {
-  TryAgain
-  StoreDefect(detail: String)
-}
+import sessions/refusal.{type Refusal}
 
 /// The id of the ended turn, or nothing if there is none.
 pub fn handle(store: TurnStore) -> Result(Option(String), Refusal) {
@@ -16,8 +12,8 @@ pub fn handle(store: TurnStore) -> Result(Option(String), Refusal) {
 
 fn store_refusal(error: StoreError) -> Refusal {
   case error {
-    ports.StoreUnavailable -> TryAgain
-    ports.StoreDefect(detail:) -> StoreDefect(detail)
-    ports.StoreRefused(_) -> StoreDefect("unexpected refusal")
+    ports.StoreUnavailable -> refusal.TryAgain
+    ports.StoreDefect(detail:) -> refusal.StoreDefect(detail)
+    ports.StoreRefused(_) -> refusal.StoreDefect("unexpected refusal")
   }
 }

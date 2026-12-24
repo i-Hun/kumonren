@@ -23,16 +23,3 @@ max_elixir_lines = 300
 "docs/REFERENCES.md" = 900
 "docs/adr/*.md" = 750
 "docs/acceptance/**/*" = 1200 # evidence of finished milestones
-
-# Gleam conventions of https://gleam.run/documentation/conventions-patterns-and-anti-patterns/
-# that the compiler does not enforce. A number is how many places a file still
-# had when the rule came. A file not listed has none, and the check fails both
-# when a file has more and when it has fewer, so that a number only goes down.
-
-# Functions whose argument or result has no type. `sessions.gleam` is at the
-# line limit, so its functions cannot be annotated without splitting it.
-[unannotated]
-"packages/sessions/src/sessions.gleam" = 9
-# `of_turn` returns types that `models`, at the line limit, does not export.
-"apps/hub/src/hub/image_api.gleam" = 1
-
