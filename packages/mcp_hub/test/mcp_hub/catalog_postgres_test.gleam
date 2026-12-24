@@ -2,6 +2,7 @@
 
 import gleam/int
 import gleam/list
+import gleam/option.{None}
 import gleam/string
 import mcp_hub
 import mcp_hub/support
@@ -60,6 +61,47 @@ pub fn the_last_published_text_is_in_use_test() {
   assert publish(catalog, name, "two") == Ok(mcp_hub.Published(3))
 }
 
+pub fn other_work_in_the_registry_is_respected_test() {
+  use _, db <- support.with_store
+  let catalog = mcp_hub.catalog(db)
+  let name = support.fresh_name()
+  let assert Ok(_) = publish(catalog, name, "one")
+  let record = registry.Record(scope:, kind: registry.McpServer, name:)
+  let versions = registry.postgres(db)
+  assert publish(catalog, name, "two") == Ok(mcp_hub.Published(2))
+  // The moves of another label say nothing about the version in use.
+  list.each([#(1, 0), #(2, 1), #(1, 2)], fn(move) {
+    let assert Ok(_) =
+      registry.move_label(
+        versions,
+        scopes: [scope],
+        record:,
+        label: "tested",
+        version: move.0,
+        seen: move.1,
+        person: "bob",
+      )
+  })
+  assert publish(catalog, name, "three") == Ok(mcp_hub.Published(3))
+  let assert Ok(history) = registry.read_history(versions, [scope], record)
+  assert list.all(history.versions, fn(version) { version.author == "ada" })
+  let assert Ok(_) =
+    registry.save_draft(
+      versions,
+      scopes: [scope],
+      record:,
+      version: 4,
+      body: "a draft",
+      seen: None,
+      person: "bob",
+    )
+  assert publish(catalog, name, "four")
+    == Error(mcp_hub.BadServer(
+      "version 4 in the registry waits to be published or rejected",
+    ))
+  assert has(catalog, name, "three")
+}
+
 pub fn a_name_belongs_to_one_scope_test() {
   use _, db <- support.with_store
   let catalog = mcp_hub.catalog(db)
@@ -80,17 +122,20 @@ pub fn a_server_that_is_off_is_absent_test() {
     let assert Ok(routes) = mcp_hub.routes(catalog, fn(_) { Nil })
     list.contains(routes, #(name, "http://server/mcp"))
   }
-  assert mcp_hub.switch_server(catalog, name, False)
+  assert mcp_hub.switch_server(catalog, scope, name, False)
     == Error(mcp_hub.NoSuchServer)
   let assert Ok(_) = publish(catalog, name, "one")
   assert routed()
-  assert mcp_hub.switch_server(catalog, name, False) == Ok(Nil)
+  assert mcp_hub.switch_server(catalog, scope, name, False) == Ok(Nil)
   assert !routed()
   assert !has(catalog, name, "one")
   // A new version does not switch it on.
   let assert Ok(_) = publish(catalog, name, "two")
   assert !has(catalog, name, "two")
-  assert mcp_hub.switch_server(catalog, name, True) == Ok(Nil)
+  assert mcp_hub.switch_server(catalog, "team/other", name, True)
+    == Error(mcp_hub.NoSuchServer)
+  assert !has(catalog, name, "two")
+  assert mcp_hub.switch_server(catalog, scope, name, True) == Ok(Nil)
   assert has(catalog, name, "two")
 }
 

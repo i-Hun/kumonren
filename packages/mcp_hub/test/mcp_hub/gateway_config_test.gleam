@@ -138,6 +138,12 @@ pub fn an_address_that_the_gateway_reads_differently_is_refused_test() {
   assert config([#("crm", "http://crm/' + '")]) == Error("crm")
 }
 
+pub fn an_address_keeps_its_port_and_path_test() {
+  let assert Ok(config) = config([#("crm", "http://crm/v1/tools")])
+  assert string.contains(config, "\"host\":\"crm:80\"")
+  assert string.contains(config, "\"path\":\"/v1/tools\"")
+}
+
 /// A mixed look at two configurations finds the same address under a name, or
 /// nothing.
 pub fn the_name_of_an_address_comes_from_the_address_test() {

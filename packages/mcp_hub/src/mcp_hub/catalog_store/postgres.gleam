@@ -24,8 +24,10 @@ pub fn catalog(db: pog.Connection) -> ports.Catalog {
     entries: fn() { entries(db) },
     body: fn(entry) { body(registry.postgres(db), entry) },
     publish: fn(entry, body, person) { publish(db, entry, body, person) },
-    switch: fn(name, enabled) {
-      use returned <- result.map(query(sql.switch_server(db, name, enabled)))
+    switch: fn(entry, enabled) {
+      use returned <- result.map(
+        query(sql.switch_server(db, entry.name, entry.scope, enabled)),
+      )
       returned.rows != []
     },
   )
@@ -181,7 +183,12 @@ fn record(entry: Entry) -> registry.Record {
 
 fn registry_error(refusal: registry.Refusal) -> ports.StoreError {
   case refusal {
-    registry.TryAgain -> ports.StoreUnavailable
+    // Somebody changed the record in the registry at the same moment.
+    registry.TryAgain
+    | registry.VersionNotNext(_)
+    | registry.WrongState(_)
+    | registry.TextChanged
+    | registry.LabelMoved -> ports.StoreUnavailable
     registry.Failed(detail:) -> ports.StoreDefect(detail)
     other -> ports.StoreDefect("registry: " <> string.inspect(other))
   }

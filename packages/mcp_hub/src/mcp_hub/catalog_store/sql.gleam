@@ -112,7 +112,7 @@ pub type SwitchServerRow {
   SwitchServerRow(name: String)
 }
 
-/// One row when there is such a server.
+/// One row when this scope has such a server.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -120,6 +120,7 @@ pub type SwitchServerRow {
 pub fn switch_server(
   db: pog.Connection,
   name: String,
+  scope: String,
   enabled: Bool,
 ) -> Result(pog.Returned(SwitchServerRow), pog.QueryError) {
   let decoder = {
@@ -127,14 +128,15 @@ pub fn switch_server(
     decode.success(SwitchServerRow(name:))
   }
 
-  "-- One row when there is such a server.
+  "-- One row when this scope has such a server.
 update mcp_hub.server
-set enabled = $2
-where name = $1
+set enabled = $3
+where name = $1 and scope = $2
 returning name;
 "
   |> pog.query
   |> pog.parameter(pog.text(name))
+  |> pog.parameter(pog.text(scope))
   |> pog.parameter(pog.bool(enabled))
   |> pog.returning(decoder)
   |> pog.execute(db)

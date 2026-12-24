@@ -6,6 +6,7 @@ import gleam/bit_array
 import gleam/bool
 import gleam/dict
 import gleam/dynamic/decode.{type Decoder}
+import gleam/int
 import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{None, Some}
@@ -51,8 +52,8 @@ pub type Server {
   )
 }
 
-/// The gateway takes no other name. It also ends the name with an underscore
-/// before the name of a tool.
+/// Stricter than the gateway: it takes dots too. It ends the name with an
+/// underscore before the name of a tool.
 const name_limit = 63
 
 const name_characters = "abcdefghijklmnopqrstuvwxyz0123456789-"
@@ -131,8 +132,8 @@ pub fn valid_url(url: String) -> Bool {
 
 /// Only an address that the gateway reads as it stands, or an empty host. The
 /// gateway fills in `$NAME` from its environment, drops a query and takes
-/// another port for a wrong one; and one address that it refuses stops it for all
-/// servers. A password has its own place.
+/// another port for a wrong one, and one bad address can stop the calls to all
+/// servers. It reads `unix` as a socket. A password has its own place.
 pub fn address(url: String) -> Address {
   let nowhere = Address(encrypted: False, host: "", port: 0, path: "/")
   case uri.parse(url) {
@@ -158,6 +159,7 @@ pub fn address(url: String) -> Address {
       let valid =
         { encrypted || scheme == "http" }
         && made_of(host, host_characters, host_limit)
+        && host != "unix"
         && made_of(path, path_characters, path_limit)
         && port > 0
         && port <= 65_535
@@ -252,7 +254,7 @@ pub fn read_reference(reference: String) -> Result(#(String, String), Nil) {
 }
 
 /// How well a tool answers each word, 0 for not at all. A word in the name of
-/// the tool counts most.
+/// the tool counts most, and the word itself twice as much as one like it.
 pub fn scores(
   words: List(String),
   server: Entry,
@@ -260,16 +262,21 @@ pub fn scores(
   tool: Tool,
 ) -> List(Int) {
   let texts = [
-    #(4, split(tool.name)),
+    #(6, split(tool.name)),
     #(2, split(tool.description)),
     #(1, split(server.name <> " " <> about.description)),
   ]
-  use word <- list.map(words)
+  use asked <- list.map(words)
   use best, #(value, text) <- list.fold(texts, 0)
-  case best < value && list.any(text, answers(_, word)) {
-    True -> value
-    False -> best
+  let score = case list.contains(text, asked) {
+    True -> 2 * value
+    False ->
+      case list.any(text, is_like(_, asked)) {
+        True -> value
+        False -> 0
+      }
   }
+  int.max(best, score)
 }
 
 /// The first words of a question.
@@ -284,44 +291,70 @@ const question_limit = 1000
 
 const words_limit = 12
 
-/// Languages change the end of a word, so a long one may differ in its last two
-/// letters and a short one may go on. A very short one stands as it is.
-fn answers(word: String, asked: String) -> Bool {
+/// Languages change the end of a word, the more letters the longer it is.
+fn is_like(word: String, asked: String) -> Bool {
+  let begins = fn(cut) { string.starts_with(word, string.drop_end(asked, cut)) }
   case string.length(asked) {
-    length if length > 5 -> string.starts_with(word, string.drop_end(asked, 2))
-    length if length > 3 ->
-      string.starts_with(word, asked) || word <> "s" == asked
-    _ -> word == asked
+    length if length > 5 -> begins(2)
+    5 -> begins(1)
+    4 -> begins(0) || word <> "s" == asked
+    _ -> word == asked <> "s"
   }
 }
 
 fn split(text: String) -> List(String) {
   string.to_utf_codepoints(text)
   |> list.map(string.utf_codepoint_to_int)
-  |> spaced(False, [])
+  |> spaced(Other, [])
   |> list.reverse
   |> list.filter_map(string.utf_codepoint)
   |> string.from_utf_codepoints
   |> string.lowercase
+  |> string.replace("ё", "е")
   |> string.split(" ")
   |> list.filter(fn(word) { word != "" && !list.contains(small_words, word) })
 }
 
-/// Puts a space in the place of a mark, and before a capital letter after a
-/// small one: `findCustomer` is two words. The result is in reverse.
-fn spaced(codes: List(Int), after_small: Bool, seen: List(Int)) -> List(Int) {
+/// What stands before a letter.
+type Before {
+  /// A small letter or a digit.
+  Small
+  /// So many capital letters in a row.
+  Capitals(Int)
+  Other
+}
+
+/// Puts a space in the place of a mark and between the words of a name:
+/// `findCustomer` and `PRStatus` have two. The result is in reverse.
+fn spaced(codes: List(Int), before: Before, seen: List(Int)) -> List(Int) {
   case codes {
     [] -> seen
     [code, ..rest] -> {
-      let small = code >= 97 && code <= 122
-      let capital = code >= 65 && code <= 90
-      let seen = case is_letter(code), after_small && capital {
+      let this = kind(code)
+      let starts = case this, before, list.first(rest) |> result.map(kind) {
+        Capitals(_), Small, _ -> True
+        Capitals(_), Capitals(count), Ok(Small) -> count > 1
+        _, _, _ -> False
+      }
+      let seen = case is_letter(code), starts {
         False, _ -> [32, ..seen]
         True, True -> [code, 32, ..seen]
         True, False -> [code, ..seen]
       }
-      spaced(rest, small, seen)
+      let before = case this, before {
+        Capitals(_), Capitals(count) -> Capitals(count + 1)
+        _, _ -> this
+      }
+      spaced(rest, before, seen)
     }
+  }
+}
+
+fn kind(code: Int) -> Before {
+  case is_digit(code) || code >= 97 && code <= 122, code >= 65 && code <= 90 {
+    True, _ -> Small
+    _, True -> Capitals(1)
+    _, _ -> Other
   }
 }
 
@@ -333,11 +366,15 @@ const small_words = [
   "не", "это", "мне", "мой", "все",
 ]
 
+fn is_digit(code: Int) -> Bool {
+  code >= 48 && code <= 57
+}
+
 /// Digits and letters of any language. What is left out are spaces and marks:
 /// ASCII, Latin-1, general punctuation up to the arrows and boxes, and those of
 /// East Asia, also in full width.
 fn is_letter(code: Int) -> Bool {
-  { code >= 48 && code <= 57 }
+  is_digit(code)
   || { code >= 65 && code <= 90 }
   || { code >= 97 && code <= 122 }
   || { code >= 0xC0 && code < 0x2000 && code != 0xD7 && code != 0xF7 }

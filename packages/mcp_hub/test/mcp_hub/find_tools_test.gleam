@@ -129,6 +129,47 @@ pub fn words_are_found_in_names_and_other_scripts_test() {
   assert found_in(weather, "查询天气？") == ["git/weather"]
 }
 
+/// More tools are like the word than the list has room for.
+pub fn the_word_itself_comes_before_words_like_it_test() {
+  let repositories =
+    list.map(
+      ["add", "copy", "drop", "find", "get", "list", "move", "new"],
+      fn(verb) { #(verb <> "_repository", "Works with repositories") },
+    )
+  let tools = [
+    #("report", "d"),
+    #("wipe", "Deletes the report"),
+    ..repositories
+  ]
+  assert found_in(tools, "report") |> list.take(1) == ["git/report"]
+  assert found_in(tools, "git/report") |> list.take(1) == ["git/report"]
+  let tools = [#("delegate_task", "d"), #("delete_task", "d")]
+  assert found_in(tools, "delete task")
+    == ["git/delete_task", "git/delegate_task"]
+  // A word like it in a name is worth more than the word in a description.
+  assert found_in([#("a1", "A customer"), #("customers", "d")], "customer")
+    == ["git/customers", "git/a1"]
+}
+
+pub fn an_ending_does_not_hide_a_word_test() {
+  let one = fn(name, text) { found_in([#(name, "d")], text) }
+  assert one("list_bugs", "bug") == ["git/list_bugs"]
+  assert one("get_log", "logs") == ["git/get_log"]
+  assert one("getPRStatus", "status") == ["git/getPRStatus"]
+  assert one("OAuth2Token", "oauth token") == ["git/OAuth2Token"]
+  let described = fn(text, asked) { found_in([#("x", text)], asked) }
+  assert described("Почта компании", "почту") == ["git/x"]
+  assert described("Файл на диске", "файлы") == ["git/x"]
+  assert described("Делает отчёт", "отчет") == ["git/x"]
+}
+
+pub fn a_found_tool_says_whether_a_person_is_asked_test() {
+  let assert Ok(found) =
+    mcp_hub.find_tools(store(), everything, "customer", fn(_) { Nil })
+  assert list.map(found, fn(tool) { #(tool.reference, tool.asks) })
+    == [#("crm/delete_customer", True), #("crm/find_customer", False)]
+}
+
 pub fn a_long_question_is_cut_test() {
   let noise = list.repeat("noise", 50_000) |> string.join(" ")
   assert find(everything, "customer " <> noise)

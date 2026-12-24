@@ -25,9 +25,9 @@ agentgateway asks the hub through its gRPC service `ExtMcp` (`mcpGuardrails`, pr
 - `failureMode: failClosed`, `methods: {"*": full}`, and a time limit longer than the hub's own. Without one it is 10 seconds.
 - An `authorization` rule that lists the allowed `mcp-method` values. `completion/complete` and resource subscriptions are never asked about, so without the rule they pass.
 - A rule for the path `/mcp`: `/sse` keeps sessions and does not compare that header with the body.
-- Servers under `backends`, named by their addresses: during a reload an inline one can take the place of another.
-- No `retry`. A condition that matched an answer sent one call three times.
-- The token as `metadata` from `jwt.rawToken.unredacted()`: the receiver never gets it.
+- `backends` named by address: a reload can swap inline ones.
+- No `retry`. Failed calls were not repeated even with it, but a condition that matched an answer sent one call three times.
+- The token as `metadata` from `jwt.rawToken.unredacted()`: the gateway removes it from the request, so the receiver never gets it.
 
 The hub returns the receiver's key as a header with its yes. A question to a person is a no with a reason, not a slow answer.
 

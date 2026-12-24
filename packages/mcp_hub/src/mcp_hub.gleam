@@ -12,6 +12,7 @@ import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
 import mcp_hub/add_document/handler as add
 import mcp_hub/add_document/postgres as add_postgres
+import mcp_hub/catalog
 import mcp_hub/catalog_store/postgres as catalog_postgres
 import mcp_hub/decide_call/ext_mcp
 import mcp_hub/describe_tool/handler as describe
@@ -292,13 +293,14 @@ pub fn publish_server(
 }
 
 /// A server that is switched off disappears for everybody at once. The caller
-/// checks who may do that.
+/// checks who may do that in `scope`.
 pub fn switch_server(
   store: Catalog,
+  scope scope: String,
   name name: String,
   enabled enabled: Bool,
 ) -> Result(Nil, CatalogRefusal) {
-  case store.switch(name, enabled) {
+  case store.switch(catalog.Entry(name:, scope:), enabled) {
     Ok(True) -> Ok(Nil)
     Ok(False) -> Error(NoSuchServer)
     Error(error) -> Error(catalog_error(error))

@@ -30,7 +30,8 @@ pub fn a_text_is_checked_before_it_is_published_test() {
   // The gateway puts its own environment in the place of a name after `$`.
   assert address("https://crm.example/$SECRET") == not_plain
   assert address("https://${HOST}/mcp") == not_plain
-  // It refuses these, and with them the whole file.
+  // With these it refuses every call to every server, or is told another way.
+  assert address("http://unix:8080/mcp") == not_plain
   assert address("https://h%2ex/mcp") == not_plain
   assert address("https://crm.example/" <> string.repeat("a", 1024))
     == not_plain
@@ -81,4 +82,6 @@ pub fn a_server_name_is_one_that_the_gateway_takes_test() {
   assert publish("Crm", crm) == Error(mcp_hub.BadServerName)
   assert publish("crm_eu", crm) == Error(mcp_hub.BadServerName)
   assert publish("crm-2", crm) == Ok(mcp_hub.Published(1))
+  assert mcp_hub.publish_server(store(), "", "crm", crm, person: "ada")
+    == Error(mcp_hub.BadServer("scope is empty"))
 }
