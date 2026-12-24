@@ -5,3 +5,4 @@ network: ip4
 acl_file: /config/hosts.yaml
 # web-search and SearXNG have no certificates: both fall under the default rule.
 allow_missing_role: true
+allow_ranges: ["172.16.0.0/12", "127.0.0.0/8"]

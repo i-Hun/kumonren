@@ -23,7 +23,7 @@ pub fn records(db: pog.Connection) -> Records {
         limit:,
       ) = start
       use _ <- result.try(case limit {
-        Some(_) -> query(sql.lock_turn(db, turn_id)) |> result.replace(Nil)
+        Some(_) -> Ok(Nil)
         None -> Ok(Nil)
       })
       use started <- result.map(

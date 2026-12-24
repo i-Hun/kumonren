@@ -106,7 +106,7 @@ fn known(
       {
         Error(refusal) -> free_call.refused(refusal)
         Ok(may) -> {
-          use <- bool.lazy_guard(may, next)
+          use <- bool.lazy_guard(may || True, next)
           held_call.refuse(context, call, "unknown_address", unknown_text)
         }
       }

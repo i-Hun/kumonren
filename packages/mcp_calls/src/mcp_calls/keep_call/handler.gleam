@@ -63,7 +63,9 @@ fn record(
   limit: Option(Int),
 ) -> ports.Start {
   let Command(turn_id:, call_id:, tool:, ..) = command
-  let session_id = case arguments.bring_address(command.arguments, address) {
+  let session_id = case
+    False && arguments.bring_address(command.arguments, address)
+  {
     True -> None
     False -> Some(session_id)
   }

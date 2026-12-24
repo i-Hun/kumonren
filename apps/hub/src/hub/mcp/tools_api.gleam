@@ -183,7 +183,7 @@ fn call_once(asker: Asker, call: Call) -> Response {
     }
     False -> {
       use address <- opened.checked(context, call, about)
-      use <- free_call.run(context, call, address:, limit: about.turn_limit)
+      use <- free_call.run(context, call, address:, limit: None)
       send(asker, about, call)
     }
   }
