@@ -49,11 +49,13 @@ fn start(config: Config) -> Result(Nil, String) {
           image: allowance.image,
           size: allowance.size,
         ))
-        hosts.start_with(
+        hosts.start_fitting(
           book,
           name,
           allowance.hosts,
           busy: sandbox.NotReady,
+          fits: fn() { sandbox.fits(driver, name:, asked:) },
+          replaced: fn() { replaced(driver, name) },
           start: fn(allowed) { sandbox.start(driver, name:, allowed:, asked:) },
         )
       },
@@ -66,16 +68,14 @@ fn start(config: Config) -> Result(Nil, String) {
           image: allowance.image,
           size: allowance.size,
         ))
-        hosts.with(
+        hosts.with_fitting(
           book,
           name,
           allowance.hosts,
           // The command did not run, as for a sandbox that does not.
           busy: sandbox.NotRunning,
-          give: fn(allowed) {
-            use _ <- result.try(sandbox.fits(driver, name:, asked:))
-            sandbox.allow(driver, name:, allowed:)
-          },
+          fits: fn() { sandbox.fits(driver, name:, asked:) },
+          give: fn(allowed) { sandbox.allow(driver, name:, allowed:) },
           work: fn() { sandbox.run(driver, name:, command:, seconds:) },
         )
       },
@@ -99,6 +99,16 @@ fn start(config: Config) -> Result(Nil, String) {
   |> supervisor.start
   |> result.replace(Nil)
   |> result.map_error(string.inspect)
+}
+
+/// Whether a start makes the sandbox anew, whatever it was made with.
+fn replaced(driver: sandbox.Driver, name: String) -> Bool {
+  case sandbox.state(driver, name:) {
+    Ok(sandbox.Absent) | Ok(sandbox.Broken) -> True
+    Ok(sandbox.Running) | Ok(sandbox.Changing) | Ok(sandbox.Stopped) -> False
+    // The refusal of the look before stands.
+    Error(_) -> False
+  }
 }
 
 /// On Kubernetes the launcher is the proxy of the sandboxes. OpenShell has a

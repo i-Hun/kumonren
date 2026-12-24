@@ -1,3 +1,4 @@
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import sandbox/catalog
 import sandbox/domain
@@ -176,14 +177,29 @@ pub fn listed_pods_are_awake_until_they_are_deleted_test() -> Nil {
 }
 
 pub fn a_pod_tells_what_it_was_made_with_test() -> Nil {
-  assert status.read_made(
-      "{\"metadata\":{\"labels\":{\"kumoren.dev/image\":\"data\"}}}",
-    )
+  let security = ",\"securityContext\":{\"readOnlyRootFilesystem\":true}"
+  let read = fn(metadata) {
+    status.read_made(answer(metadata, security, "\"phase\":\"Pending\""))
+  }
+  assert read("\"labels\":{\"kumoren.dev/image\":\"data\"}")
     == Ok(Some(catalog.Made(Some("data"), None)))
-  assert status.read_made("{\"metadata\":{}}")
-    == Ok(Some(catalog.Made(None, None)))
-  assert status.read_made(
-      "{\"metadata\":{\"deletionTimestamp\":\"2026-01-01T00:00:00Z\"}}",
-    )
-    == Ok(None)
+  assert read("") == Ok(Some(catalog.Made(None, None)))
+  assert read("\"deletionTimestamp\":\"2026-01-01T00:00:00Z\"") == Ok(None)
+  assert status.read_made("{}") == Error(Nil)
+}
+
+/// The next start replaces it, so it must not refuse another image.
+pub fn a_dead_pod_was_made_with_nothing_test() -> Nil {
+  let read_only = ",\"securityContext\":{\"readOnlyRootFilesystem\":true}"
+  let labels = "\"labels\":{\"kumoren.dev/image\":\"data\"}"
+  let terminated =
+    "\"phase\":\"Running\",\"containerStatuses\":[{\"ready\":false,"
+    <> "\"state\":{\"terminated\":{}}}]"
+  use #(security, phase) <- list.each([
+    #(read_only, "\"phase\":\"Succeeded\""),
+    #(read_only, "\"phase\":\"Failed\""),
+    #(read_only, terminated),
+    #("", "\"phase\":\"Running\""),
+  ])
+  assert status.read_made(answer(labels, security, phase)) == Ok(None)
 }

@@ -9,7 +9,10 @@
 # agent of another one: `works` or `refused`.
 : "${OTHER_DISK:?}"
 
-images="data=$(pinned data),ops=$(pinned ops)"
+# Each on its own line: the status of a substitution inside a longer word is lost.
+data_image="$(pinned data)"
+ops_image="$(pinned ops)"
+images="data=$data_image,ops=$ops_image"
 offer "$images" large=1:1536
 
 skills_api() { # METHOD PATH [BODY]: in the scope of the team

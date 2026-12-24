@@ -8,6 +8,7 @@ import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import sandbox/catalog.{type Made}
 import sandbox/domain.{type Command, type Name, type Output, type State}
 import sandbox/kubernetes/api.{type Answer, type Api, type Failure}
 import sandbox/kubernetes/manifest.{type Settings}
@@ -58,10 +59,7 @@ pub fn driver(api: Api, settings: Settings, proxy: Proxy) -> Driver {
     at: at(api, _),
     recorded: fn() { Ok([]) },
     denials: fn(_, _) { Ok([]) },
-    // Without a pod the next start makes one, on the disk that there is.
-    made: fn(name) {
-      find(api, pods, name, status.read_made) |> result.map(option.flatten)
-    },
+    made: made(api, _),
     wait: fn() { process.sleep(250) },
   )
 }
@@ -72,6 +70,22 @@ fn state(api: Api, name: Name) -> Result(State, DriverError) {
   use pod <- result.try(find(api, pods, name, status.read_pod))
   use claim <- result.map(find(api, claims, name, status.read_claim))
   status.state(pod, claim)
+}
+
+/// Without a pod the next start makes one, on the disk that there is. A pod
+/// without its disk is replaced too.
+fn made(api: Api, name: Name) -> Result(Option(Made), DriverError) {
+  use pod <- result.try(find(api, pods, name, status.read_made))
+  case option.flatten(pod) {
+    None -> Ok(None)
+    Some(made) -> {
+      use claim <- result.map(find(api, claims, name, status.read_claim))
+      case claim {
+        None | Some(Claim(deleting: True)) -> None
+        Some(Claim(deleting: False)) -> Some(made)
+      }
+    }
+  }
 }
 
 /// The sandbox whose pod has this address.

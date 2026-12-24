@@ -181,19 +181,23 @@ idle() { # [SECONDS]: starts a new launcher with this limit or the default one
 hub_operator() { kube exec deployment/kumoren-hub -- /app/entrypoint.sh run "$@"; }
 revive_engine() { kube rollout status deployment/kumoren-engine --timeout 60s; }
 # `kind load` keeps no digest under a name, so give each image one on the node.
+# It runs inside `$(...)`, where `set -e` is off, so each step returns its error.
 pinned() { # NAME
-  local tag="docker.io/library/kumoren-choice-$1:smoke" node digest=
+  local tag="docker.io/library/kumoren-choice-$1:smoke" nodes node digest=
   printf 'FROM %s\nUSER root\nRUN echo made-of-%s > /etc/kumoren-image\nUSER 10001:10001\n' "$image" "$1" |
-    docker build --quiet --tag "$tag" - >/dev/null
-  kind load docker-image --name kumoren "$tag" >/dev/null 2>&1
-  for node in $(kind get nodes --name kumoren); do
-    digest=$(docker exec "$node" ctr -n k8s.io images ls "name==$tag" | awk 'NR == 2 {print $3}')
-    docker exec "$node" ctr -n k8s.io images tag --force "$tag" "${tag%:*}@$digest" >/dev/null
+    docker build --quiet --tag "$tag" - >/dev/null || return 1
+  kind load docker-image --name kumoren "$tag" >/dev/null 2>&1 || return 1
+  nodes="$(kind get nodes --name kumoren)" || return 1
+  for node in $nodes; do
+    digest=$(docker exec "$node" ctr -n k8s.io images ls "name==$tag" | awk 'NR == 2 {print $3}') || return 1
+    [[ -n "$digest" ]] || return 1
+    docker exec "$node" ctr -n k8s.io images tag --force "$tag" "${tag%:*}@$digest" >/dev/null || return 1
   done
+  [[ -n "$digest" ]] || return 1
   echo "${tag%:*}@$digest"
 }
 offer() { # IMAGES SIZES, as the launcher reads them
-  local images sizes version
+  local images sizes version old
   images=$(jq -nc --arg list "$1" '$list | if . == "" then null else
     split(",") | map(split("=") | {key:.[0], value:.[1]}) | from_entries end')
   sizes=$(jq -nc --arg list "$2" '$list | if . == "" then null else
@@ -205,8 +209,14 @@ offer() { # IMAGES SIZES, as the launcher reads them
     jq --argjson i "$images" --argjson s "$sizes" '.launcher.sandbox.images = $i | .launcher.sandbox.sizes = $s' |
     helm template kumoren ../admission --namespace kumoren --kube-version "${version#v}" \
       -f ../helm/kumoren/values.yaml -f - | kube apply -f - >/dev/null
+  old="$(kube get pods -l app.kubernetes.io/component=hub -o name)"
   set_launcher_value --set-json "launcher.sandbox.images=$images" --set-json "launcher.sandbox.sizes=$sizes"
   kube rollout status deployment/kumoren-hub --timeout 120s >/dev/null
+  # The old pod may still terminate, and a tunnel would lead to it. The names are
+  # separate arguments.
+  # shellcheck disable=SC2086
+  kube wait --for=delete $old --timeout 60s >/dev/null 2>&1 ||
+    [ -z "$(kube get $old --ignore-not-found -o name)" ]
   xargs -r kill <"$tunnels" 2>/dev/null || true
   : >"$tunnels"
   sleep 3

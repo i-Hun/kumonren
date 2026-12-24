@@ -29,4 +29,4 @@ A conversation of a team gets a new disk for every turn, so each agent works the
 
 ## Consequences
 
-The operator builds and publishes the images; the platform builds none and has no catalogue of them. The size of a disk stays one for the installation.
+The operator builds and publishes the images; the platform builds none and has no catalogue of them. The size of a disk stays one for the installation. Upgrade the launcher before the hub, and roll it back after the hub: an older launcher ignores the names and runs the defaults.

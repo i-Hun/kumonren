@@ -114,13 +114,12 @@ fn container() -> Decoder(Container) {
 }
 
 /// What a pod was made with, from its labels. Nothing for one that is on its
-/// way out: the next one is made anew.
+/// way out or dead: the next start makes it anew.
 pub fn read_made(body: String) -> Result(Option(Made), Nil) {
   let label = fn(name, next) {
     decode.optional_field(name, None, decode.optional(decode.string), next)
   }
   let decoder = {
-    use deleting <- decode.field("metadata", deleting())
     use made <- decode.field("metadata", {
       use made <- decode.optional_field("labels", Made(None, None), {
         use image <- label(catalog.image_label)
@@ -129,12 +128,14 @@ pub fn read_made(body: String) -> Result(Option(Made), Nil) {
       })
       decode.success(made)
     })
-    decode.success(case deleting {
-      True -> None
-      False -> Some(made)
-    })
+    decode.success(made)
   }
-  json.parse(body, decoder) |> result.replace_error(Nil)
+  use pod <- result.try(read_pod(body))
+  use made <- result.map(json.parse(body, decoder) |> result.replace_error(Nil))
+  case pod.deleting || pod_state(pod) == domain.Broken {
+    True -> None
+    False -> Some(made)
+  }
 }
 
 /// The agents of the listed pods, without those that are on their way out.
