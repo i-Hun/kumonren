@@ -8,12 +8,14 @@ import gleam/option.{None, Some}
 import hub/answer
 import hub/approval_api
 import hub/session_api.{type Priced}
+import hub/steps_view.{type Shown}
 import lustre/attribute as a
 import lustre/element.{type Element}
 import lustre/element/html as h
 import mcp_hub
 import people.{type Visit}
 import sessions
+import usage
 import wisp.{type Response}
 
 pub fn page(title: String, body: List(Element(Nil)), status: Int) -> Response {
@@ -24,6 +26,7 @@ pub fn page(title: String, body: List(Element(Nil)), status: Int) -> Response {
         a.attribute("content", "width=device-width, initial-scale=1"),
       ]),
       h.title([], title),
+      h.link([a.rel("stylesheet"), a.href("/style.css")]),
     ]),
     h.body([], [h.main([], [h.h1([], [h.text(title)]), ..body])]),
   ])
@@ -111,11 +114,23 @@ fn form(csrf: String, id: String, key: String, action: String) -> Element(Nil) {
   ])
 }
 
-pub fn question(visit: Visit, id: String, key: String) -> Response {
+pub fn question(
+  visit: Visit,
+  id: String,
+  key: String,
+  configured: String,
+  mattermost: Bool,
+) -> Response {
+  let link = case mattermost {
+    True -> h.p([], [h.a([a.href("/mattermost")], [h.text("Mattermost")])])
+    False -> element.none()
+  }
   page(
     "Ask a question",
     [
+      h.p([], [h.text(configured)]),
       form(visit.form_key, id, key, "Ask"),
+      link,
       h.p([], [h.a([a.href("/teams")], [h.text("Teams")])]),
       sign_out(visit),
     ],
@@ -127,11 +142,21 @@ pub fn session(
   visit: Visit,
   id: String,
   key: String,
+  shown: Shown,
   entries: List(Priced),
 ) -> Response {
+  let total =
+    list.fold(entries, usage.TurnCost(0, 0), fn(total, priced) {
+      usage.TurnCost(
+        total.settled_micro + priced.cost.settled_micro,
+        total.held_micro + priced.cost.held_micro,
+      )
+    })
   page(
     "Conversation",
-    list.append(list.map(entries, entry(_, visit, id)), [
+    list.append(list.map(entries, entry(_, visit, id, shown)), [
+      h.p([], [h.text(shown.configured)]),
+      steps_view.cost("Conversation total", total),
       form(visit.form_key, id, key, "Continue"),
       h.a([a.href("/")], [h.text("New conversation")]),
       sign_out(visit),
@@ -140,8 +165,12 @@ pub fn session(
   )
 }
 
-fn entry(priced: Priced, visit: Visit, name: String) -> Element(Nil) {
-  let cost = priced.cost
+fn entry(
+  priced: Priced,
+  visit: Visit,
+  name: String,
+  shown: Shown,
+) -> Element(Nil) {
   let body = case priced.entry.turn {
     None -> {
       let status = case priced.entry.correction_read {
@@ -151,21 +180,23 @@ fn entry(priced: Priced, visit: Visit, name: String) -> Element(Nil) {
       }
       [h.p([], [h.text(status)])]
     }
-    Some(turn) ->
-      case turn.state {
+    Some(turn) -> {
+      let state = case turn.state {
         sessions.Running -> [
-          h.p([], [h.text("Running — reload to check progress.")]),
+          h.p([], [h.text("Running.")]),
+          refresh(name),
+          stop_button(visit, name, turn.turn_id),
         ]
         sessions.Waiting -> [
           h.p([], [h.text("Waiting for your answer.")]),
           case priced.card {
             Some(card) -> question_card(card, visit, name, turn.turn_id)
-            None -> h.p([], [h.text("Reload to check progress.")])
+            None -> element.none()
           },
+          refresh(name),
+          stop_button(visit, name, turn.turn_id),
         ]
-        sessions.Stopping -> [
-          h.p([], [h.text("Stopping — reload to check progress.")]),
-        ]
+        sessions.Stopping -> [h.p([], [h.text("Stopping.")]), refresh(name)]
         sessions.Stopped -> [h.p([], [h.text("Stopped.")])]
         sessions.Failed(code) -> [h.p([], [h.text("Failed: " <> code)])]
         sessions.Done(answer, draft) -> [
@@ -178,18 +209,25 @@ fn entry(priced: Priced, visit: Visit, name: String) -> Element(Nil) {
           h.p([], [h.text(draft)]),
         ]
       }
+      [
+        steps_view.cost("Cost", priced.cost),
+        steps_view.turn(shown, turn.turn_id, visit.person.id),
+        ..state
+      ]
+    }
   }
-  h.article([], [
-    h.h2([], [h.text(priced.entry.text)]),
-    h.p([], [
-      h.text(
-        "Cost (microdollars): settled "
-        <> int.to_string(cost.settled_micro)
-        <> ", held "
-        <> int.to_string(cost.held_micro),
-      ),
-    ]),
-    ..body
+  h.article([], [h.h2([], [h.text(priced.entry.text)]), ..body])
+}
+
+fn refresh(name: String) -> Element(Nil) {
+  h.p([], [h.a([a.href("/session/" <> name)], [h.text("Refresh")])])
+}
+
+fn stop_button(visit: Visit, name: String, turn_id: String) -> Element(Nil) {
+  let path = "/session/" <> name <> "/turns/" <> turn_id <> "/stop"
+  h.form([a.method("post"), a.action(path)], [
+    hidden("csrf", visit.form_key),
+    h.button([], [h.text("Stop")]),
   ])
 }
 

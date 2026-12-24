@@ -41,11 +41,20 @@ pub fn open_conversation(
   name: String,
   next: fn(String) -> Response,
 ) -> Response {
-  case is_local(person.id) {
+  conversation(context, person.id, name) |> answer(context, person, next)
+}
+
+/// The session behind the conversation `name` of a person, a new one if they
+/// had none.
+pub fn conversation(
+  context: Context,
+  person_id: String,
+  name: String,
+) -> Result(String, rights.Refusal) {
+  case is_local(person_id) {
     True -> local_id(context, name)
-    False -> context.conversations.open(person.id, name, new_id())
+    False -> context.conversations.open(person_id, name, new_id())
   }
-  |> answer(context, person, next)
 }
 
 /// For everything else: the conversation is there already.
@@ -237,6 +246,41 @@ fn local_id(context: Context, name: String) -> Result(String, rights.Refusal) {
   }
 }
 
+/// Records what was decided about opening a conversation, the same entry for
+/// the web and for Mattermost. A permission that could not be recorded is an
+/// error and must not be given; a refusal stands either way.
+pub fn record_conversation(
+  context: Context,
+  person_id: String,
+  found: Result(String, rights.Refusal),
+) -> Result(Nil, storage.Failure) {
+  let entry = fn(target, outcome) {
+    record.action(
+      audit.Person(person_id),
+      None,
+      "conversation.access",
+      target,
+      outcome,
+    )
+  }
+  case found {
+    Ok(session_id) -> {
+      let target = record.session_target(person_id, session_id)
+      context.record(entry(target, audit.Allowed))
+      |> result.map_error(fn(failure) {
+        not_recorded(failure)
+        failure
+      })
+    }
+    // The name that was asked for is the text of the caller and is not kept.
+    Error(rights.NotFound) | Error(rights.Invalid(_)) -> {
+      record.keep(context, entry("conversation", audit.Denied))
+      Ok(Nil)
+    }
+    Error(_) -> Ok(Nil)
+  }
+}
+
 /// An allowed conversation is given only when the entry is written.
 fn answer(
   found: Result(String, rights.Refusal),
@@ -244,38 +288,14 @@ fn answer(
   person: Person,
   next: fn(String) -> Response,
 ) -> Response {
-  let entry = fn(target, outcome) {
-    record.action(
-      audit.Person(person.id),
-      None,
-      "conversation.access",
-      target,
-      outcome,
-    )
-  }
-  // The name that was asked for is the text of the caller and is not kept.
-  let deny = fn() { record.keep(context, entry("conversation", audit.Denied)) }
-  case found {
-    Ok(session_id) -> {
-      let target = record.session_target(person.id, session_id)
-      case context.record(entry(target, audit.Allowed)) {
-        Ok(Nil) -> next(session_id)
-        Error(failure) -> {
-          not_recorded(failure)
-          reply.problem("try_again", 503)
-        }
-      }
-    }
-    Error(rights.NotFound) -> {
-      deny()
-      reply.refuse(sessions.UnknownSession)
-    }
-    Error(rights.Invalid(_)) -> {
-      deny()
-      reply.refuse(sessions.InvalidSessionId)
-    }
-    Error(rights.TryAgain) -> reply.problem("try_again", 503)
-    Error(refusal) -> reply.defect("rights: " <> string.inspect(refusal))
+  let recorded = record_conversation(context, person.id, found)
+  case found, recorded {
+    Ok(session_id), Ok(Nil) -> next(session_id)
+    Ok(_), Error(_) -> reply.problem("try_again", 503)
+    Error(rights.NotFound), _ -> reply.refuse(sessions.UnknownSession)
+    Error(rights.Invalid(_)), _ -> reply.refuse(sessions.InvalidSessionId)
+    Error(rights.TryAgain), _ -> reply.problem("try_again", 503)
+    Error(refusal), _ -> reply.defect("rights: " <> string.inspect(refusal))
   }
 }
 

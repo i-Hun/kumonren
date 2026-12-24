@@ -13,6 +13,7 @@ import gleam/string
 import hub/access
 import hub/context.{type Context} as hub
 import hub/model_profile
+import hub/model_record
 import hub/refused_call
 import hub/reply
 import hub/reply_text
@@ -187,6 +188,7 @@ pub fn model_call(
     Error(_) -> reply.problem("invalid_body", 422)
     Ok(#(model, call)) -> {
       use <- bool.lazy_guard(!identity.allows_model(grant, model), fn() {
+        model_record.refused(context.db, grant, "model_not_allowed")
         reply.problem("model_not_allowed", 403)
       })
       let id = turn_id <> "/" <> key

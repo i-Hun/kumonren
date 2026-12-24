@@ -298,7 +298,7 @@ pub fn the_pages_need_a_session_and_keep_the_headers_test() {
   assert response.get_header(page, "cache-control") == Ok("no-store")
   assert response.get_header(page, "content-security-policy")
     == Ok(
-      "default-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+      "default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
     )
   let assert #(200, home) = get(ctx, who, "/")
   assert string.contains(home, "href=\"/teams\"")

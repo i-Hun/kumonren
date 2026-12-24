@@ -151,7 +151,8 @@ pub fn a_started_call_is_not_started_again_test() {
 /// The check of the claim and the write are one transaction: the engine that
 /// lost the turn adds nothing to the history that the new one continues.
 pub fn a_lost_claim_writes_no_event_test() {
-  let context = support.hub(support.database(), None)
+  use database <- support.with_database
+  let context = support.hub(database, None)
   support.drain(context)
   let session = support.fresh("s")
   let assert #(202, _) = support.message(context, session, "Compare")
@@ -194,7 +195,8 @@ pub fn a_lost_claim_writes_no_event_test() {
 /// with its engine until the write is done, so no other engine continues a
 /// history that still changes.
 pub fn a_turn_is_not_taken_while_its_event_is_written_test() {
-  let context = support.hub(support.database(), None)
+  use database <- support.with_database
+  let context = support.hub(database, None)
   support.drain(context)
   let session = support.fresh("s")
   let assert #(202, _) = support.message(context, session, "Compare")

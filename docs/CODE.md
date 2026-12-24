@@ -24,6 +24,7 @@ packages/tasks/      task boards
 packages/registry/   versions and labels of skills, MCP servers and agent profiles
 packages/skill_hub/  the check of skills, their sharing and proposed changes
 packages/rights/     roles of people and their conversations
+packages/mattermost/ Mattermost bot
 migrations/          SQL, one owner per file
 deploy/compose/      one computer with Docker
 deploy/helm/         the chart for Kubernetes
@@ -32,7 +33,7 @@ test/scenarios/      end-to-end scenarios in Compose
 scripts/             migrations and code checks
 ```
 
-Later modules get their own package when their first slice is written: `memory`. No empty packages in advance.
+A later module gets its package with its first slice: `memory`. None in advance.
 
 ## A module
 

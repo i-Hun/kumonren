@@ -82,14 +82,13 @@ pub fn answer(request: Request, context: Context, to: Answer) -> Response {
   }
 }
 
-type Failure {
+/// Why an answer was not stored.
+pub type Failure {
   Turn(sessions.Refusal)
   Question(approvals.Refusal)
-  Replayed
 }
 
-/// The answer and the end of the wait are stored together. A repeat of an
-/// answer changes nothing.
+/// The route and the page end here.
 pub fn decide(
   context: Context,
   to: Answer,
@@ -97,69 +96,92 @@ pub fn decide(
   digest: String,
   done: fn(String, Bool) -> Response,
 ) -> Response {
-  case decision {
-    "approve" ->
-      store(context, to, approvals.Approve, digest, done("approved", _))
-    "deny" -> store(context, to, approvals.Deny, digest, done("denied", _))
-    _ -> reply.problem("invalid_body", 422)
+  let chosen = case decision {
+    "approve" -> Ok(#(approvals.Approve, "approved"))
+    "deny" -> Ok(#(approvals.Deny, "denied"))
+    _ -> Error(Nil)
+  }
+  case chosen {
+    Error(Nil) -> reply.problem("invalid_body", 422)
+    Ok(#(decision, state)) ->
+      case settle(context, to, decision, digest) {
+        Ok(replayed) -> done(state, replayed)
+        Error(Turn(refusal)) -> reply.refuse(refusal)
+        Error(Question(refusal)) -> refused(refusal)
+      }
   }
 }
 
-fn store(
+/// The answer of a person, from the web or from Mattermost. The answer and the
+/// end of the wait are stored together. A repeat of an answer changes nothing
+/// and gives `Ok(True)`.
+pub fn settle(
   context: Context,
   to: Answer,
   decision: approvals.Decision,
   digest: String,
-  done: fn(Bool) -> Response,
-) -> Response {
+) -> Result(Bool, Failure) {
   let stored = {
     use tx <- storage.transaction(context.db, fn(failure) {
-      case failure {
-        storage.Unavailable -> Question(approvals.TryAgain)
-        storage.Constraint(name:) -> Question(approvals.Failed(name))
-        storage.Defect(detail:) -> Question(approvals.Failed(detail))
-      }
+      NotStored(Question(unavailable(failure)))
     })
     use _ <- result.try(
       sessions.wake_turn(tx, to.session_id, to.turn_id)
-      |> result.map_error(Turn),
+      |> result.map_error(fn(refusal) { NotStored(Turn(refusal)) }),
     )
     use found <- result.try(
       approvals.find_question(tx, to.approval_id)
-      |> result.map_error(Question),
+      |> result.map_error(fn(refusal) { NotStored(Question(refusal)) }),
     )
     use _ <- result.try(case found {
       Some(question) if question.turn_id == to.turn_id -> Ok(Nil)
-      _ -> Error(Question(approvals.UnknownRequest))
+      _ -> Error(NotStored(Question(approvals.UnknownRequest)))
     })
     case approvals.decide_in(tx, to.approval_id, to.person, digest, decision) {
       Ok(approvals.Done) -> Ok(Nil)
       // The turn may wait for another question by now: keep its wait.
       Ok(approvals.Repeated) -> Error(Replayed)
-      Error(refusal) -> Error(Question(refusal))
+      Error(refusal) -> Error(NotStored(Question(refusal)))
     }
   }
   case stored {
-    Ok(Nil) -> done(False)
-    Error(Replayed) -> done(True)
-    Error(Turn(refusal)) -> reply.refuse(refusal)
-    Error(Question(refusal)) -> {
-      case refusal {
-        approvals.NotAnApprover ->
-          record.keep(
-            context,
-            record.action(
-              audit.Person(to.person),
-              None,
-              "approval.answer",
-              to.approval_id,
-              audit.Denied,
-            ),
-          )
-        _ -> Nil
-      }
-      refused(refusal)
+    Ok(Nil) -> Ok(False)
+    Error(Replayed) -> Ok(True)
+    Error(NotStored(failure)) -> {
+      record_refusal(context, to, failure)
+      Error(failure)
     }
+  }
+}
+
+fn record_refusal(context: Context, to: Answer, failure: Failure) -> Nil {
+  case failure {
+    Question(approvals.NotAnApprover) ->
+      record.keep(
+        context,
+        record.action(
+          audit.Person(to.person),
+          None,
+          "approval.answer",
+          to.approval_id,
+          audit.Denied,
+        ),
+      )
+    _ -> Nil
+  }
+}
+
+/// Why the transaction of an answer was rolled back.
+type Rollback {
+  NotStored(Failure)
+  Replayed
+}
+
+fn unavailable(failure: storage.Failure) -> approvals.Refusal {
+  case failure {
+    storage.Unavailable -> approvals.TryAgain
+    storage.Constraint(name:) -> approvals.Failed(name)
+    storage.Defect(detail:) -> approvals.Failed(detail)
   }
 }
 

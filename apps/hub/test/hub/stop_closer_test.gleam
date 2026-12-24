@@ -60,6 +60,8 @@ pub fn a_pass_without_a_database_is_a_refusal_test() {
   let assert Ok(started) = pog.start(pool)
   assert stop_closer.pass(sessions.postgres_turns(started.data))
     == Error(sessions.TryAgain)
+  // A pool that keeps retrying stalls the driver for the tests after this one.
+  process.send_exit(started.pid)
 }
 
 /// Without a pool even the call of the database crashes. The closer goes on and

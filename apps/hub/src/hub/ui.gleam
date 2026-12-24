@@ -5,22 +5,28 @@ import gleam/crypto
 import gleam/http.{Get}
 import gleam/http/response
 import gleam/list
+import gleam/option.{None, Some}
 import hub/access
 import hub/approval_api
 import hub/context.{type Context}
+import hub/mattermost/page as account_page
+import hub/model_profile
 import hub/pages
 import hub/reply
 import hub/session_api
 import hub/sign_in
+import hub/steps
+import hub/steps_view
+import hub/style
 import hub/teams_ui
-import people.{type Person}
+import people.{type Person, type Visit}
 import wisp.{type Request, type Response}
 
 pub fn handle(request: Request, ctx: Context) -> Response {
   route(request, ctx)
   |> response.set_header(
     "content-security-policy",
-    "default-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+    "default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
   )
   |> response.set_header("cache-control", "no-store")
   |> response.set_header("referrer-policy", "no-referrer")
@@ -36,18 +42,42 @@ fn route(request: Request, ctx: Context) -> Response {
     [] -> {
       use <- wisp.require_method(request, Get)
       use visit <- sign_in.greet(request, ctx)
-      pages.question(visit, nonce(), nonce())
+      let linkable = option.is_some(ctx.mattermost)
+      pages.question(visit, nonce(), nonce(), configured(ctx), linkable)
     }
     ["ask"] -> {
       use visit <- sign_in.require_visit(request, ctx)
       use fields <- sign_in.form(request, ctx, visit.form_key)
       ask(ctx, visit.person, fields)
     }
+    ["mattermost"] ->
+      case ctx.mattermost {
+        Some(mattermost) -> {
+          use visit <- sign_in.require_visit(request, ctx)
+          account_page.handle(request, ctx, mattermost.store, visit)
+        }
+        None -> wisp.not_found()
+      }
     ["session", name] -> {
       use visit <- sign_in.require_visit(request, ctx)
       use <- wisp.require_method(request, Get)
       use id <- access.require_conversation(ctx, visit.person, name)
-      session_api.with_session(ctx, id, pages.session(visit, name, nonce(), _))
+      conversation(ctx, visit, id, name)
+    }
+    ["style.css"] -> {
+      use <- wisp.require_method(request, Get)
+      style.sheet()
+    }
+    ["session", name, "turns", turn_id, "stop"] -> {
+      use visit <- sign_in.require_visit(request, ctx)
+      use _ <- sign_in.form(request, ctx, visit.form_key)
+      use session_id <- access.require_conversation(ctx, visit.person, name)
+      let stopped = session_api.stop_turn(ctx, session_id, turn_id)
+      case stopped.status {
+        // A turn that ended meanwhile is shown, not reported as a failure.
+        200 | 409 -> wisp.redirect("/session/" <> name)
+        _ -> stopped
+      }
     }
     ["session", name, "turns", turn_id, "approvals", id] -> {
       use visit <- sign_in.require_visit(request, ctx)
@@ -67,6 +97,34 @@ fn route(request: Request, ctx: Context) -> Response {
     }
     ["teams", ..path] -> teams_ui.handle(request, ctx, path)
     _ -> sign_in.handle(request, ctx)
+  }
+}
+
+fn configured(ctx: Context) -> String {
+  "Configured model: "
+  <> ctx.model
+  <> " (profile "
+  <> model_profile.name(ctx.model_profile)
+  <> ")"
+}
+
+fn conversation(
+  ctx: Context,
+  visit: Visit,
+  id: String,
+  name: String,
+) -> Response {
+  use entries <- session_api.with_session(ctx, id)
+  let turns =
+    list.filter_map(entries, fn(priced) {
+      option.to_result(priced.entry.turn, Nil)
+    })
+  case steps.read(ctx, turns) {
+    Ok(traces) -> {
+      let shown = steps_view.Shown(configured(ctx), traces)
+      pages.session(visit, name, nonce(), shown, entries)
+    }
+    Error(response) -> response
   }
 }
 

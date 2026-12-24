@@ -14,13 +14,14 @@ import gleam/result
 import gleam/string
 import hub/config.{type Config}
 import hub/context
+import hub/mattermost/poller
 import hub/operator
+import hub/public_api
 import hub/replay
 import hub/replay/run
 import hub/reports
 import hub/router
 import hub/stop_closer
-import hub/turn_events
 import mist
 import people
 import pog
@@ -113,7 +114,7 @@ fn start(config: Config) -> Result(Nil, String) {
       let wisp =
         wisp_mist.handler(router.handle(_, context), cookie_key(config))
       let http =
-        turn_events.handler(wisp, context)
+        public_api.mist_handler(wisp, context)
         |> mist.new
         |> mist.bind(config.bind)
         |> mist.port(config.port)
@@ -123,11 +124,18 @@ fn start(config: Config) -> Result(Nil, String) {
           None -> tree
         }
       }
+      let second_surface = fn(tree) {
+        case context.mattermost {
+          Some(_) -> supervisor.add(tree, poller.supervised(context))
+          None -> tree
+        }
+      }
       let tree =
         supervisor.new(supervisor.RestForOne)
         |> supervisor.add(pog.supervised(pool))
         |> supervisor.add(stop_closer.supervised(context.turns))
         |> supervisor.add(mist.supervised(http))
+        |> second_surface
         // The last one: the pages of the hub do not restart with it.
         |> company
         |> supervisor.start
