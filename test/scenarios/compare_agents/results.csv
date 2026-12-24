@@ -136,9 +136,9 @@ profile-free,1,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,rename_api,True,
 profile-free,1,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,log_report,True,,done,,20,0,0,20,530485,493056,16556,7339,0.017027118,85.5,0.017027118,0,0
 profile-free,1,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,reconcile_csv,True,,done,,17,0,0,19,308454,281344,10303,3941,0.011092332,50.3,0.011092332,0,0
 profile-free,1,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,find_regression,True,,done,,9,0,0,8,49685,43776,5044,2920,0.004044078,26.1,0.004044078,0,0
-profile-free,1,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,expression_language,False,"123 of 123 cases are wrong, first '1 + 2 * 3': found ""'NotImplementedError'"", expected '7'",failed,model_unavailable,2,0,0,2,9052,512,16499,0,0.011181936,202.0,0.011181936,0,0
+profile-free,1,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,expression_language,False,"123 of 123 cases are wrong, first '1 + 2 * 3': found ""'NotImplementedError'"", expected '7'",failed,model_unavailable,2,0,0,2,9052,512,16499,0,0.011181936,202.0,0.011181936,1,0
 profile-free,1,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,backup_rotation,True,,done,,38,0,0,39,1056652,991488,53841,41188,0.045053664,265.4,0.045053664,0,0
-profile-free,1,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,migrate_schema,False,there is no migrate.py,failed,model_unavailable,3,0,0,2,56096,1408,16623,6,0.018181224,203.1,0.018181224,0,0
+profile-free,1,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,migrate_schema,False,there is no migrate.py,failed,model_unavailable,3,0,0,2,56096,1408,16623,6,0.018181224,203.1,0.018181224,1,0
 profile-free,1,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,job_queue_race,True,,timeout,,13,0,0,14,159640,155392,19136,12577,0.012584976,958.8,0.012584976,0,0
 profile-free,1,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,big_config,True,,done,,20,0,0,20,217136,209280,16069,7299,0.011447640,95.5,0.011447640,0,0
 profile-free,1,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,docs_drift,True,,done,,21,0,0,31,124872,117504,9889,6065,0.007391112,53.2,0.007391112,0,0
@@ -149,7 +149,7 @@ profile-guided,1,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,log_report,Tru
 profile-guided,1,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,reconcile_csv,True,,done,,13,0,0,13,93595,87296,7775,2510,0.005871738,39.2,0.005871738,0,0
 profile-guided,1,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,find_regression,True,,done,,20,0,0,26,156879,150144,6822,3732,0.005553882,45.2,0.005553882,0,0
 profile-guided,1,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,expression_language,True,,done,,21,0,0,21,311104,279680,36948,29026,0.027721440,150.7,0.027721440,0,1
-profile-guided,1,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,backup_rotation,False,"files that are no backups: names printed by -n: too many [], missing ['shop_2026-06-26.tar.gz', 'shop_2026-07-02.tar.gz', 'shop_2026-07-05.tar.gz']",failed,model_unavailable,11,0,0,14,197370,123136,34429,15263,0.032161908,279.4,0.032161908,0,0
+profile-guided,1,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,backup_rotation,False,"files that are no backups: names printed by -n: too many [], missing ['shop_2026-06-26.tar.gz', 'shop_2026-07-02.tar.gz', 'shop_2026-07-05.tar.gz']",failed,model_unavailable,11,0,0,14,197370,123136,34429,15263,0.032161908,279.4,0.032161908,1,0
 profile-guided,1,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,migrate_schema,True,,done,,12,0,0,10,204963,161536,15687,8377,0.016410858,70.4,0.016410858,0,0
 profile-guided,1,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,job_queue_race,True,,done,,12,0,0,12,192908,187264,22576,15367,0.014953992,300.6,0.014953992,0,0
 profile-guided,1,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,big_config,True,,done,,9,0,0,8,87829,84736,13895,5697,0.009055158,63.3,0.009055158,0,0
@@ -160,10 +160,10 @@ profile-free,2,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,rename_api,True,
 profile-free,2,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,log_report,True,,done,,22,0,0,21,424499,404352,17479,6502,0.014722506,104.7,0.014722506,0,0
 profile-free,2,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,reconcile_csv,True,,done,,16,0,0,15,140587,132096,10112,3293,0.007737138,50.3,0.007737138,0,0
 profile-free,2,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,find_regression,True,,done,,16,0,0,19,129783,121728,6915,3618,0.005722434,42.2,0.005722434,0,0
-profile-free,2,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,expression_language,False,"123 of 123 cases are wrong, first '1 + 2 * 3': found ""'NotImplementedError'"", expected '7'",failed,model_unavailable,3,0,0,3,11200,1536,16568,34,0.011395008,203.1,0.011395008,0,0
+profile-free,2,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,expression_language,False,"123 of 123 cases are wrong, first '1 + 2 * 3': found ""'NotImplementedError'"", expected '7'",failed,model_unavailable,3,0,0,3,11200,1536,16568,34,0.011395008,203.1,0.011395008,1,0
 profile-free,2,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,backup_rotation,True,,timeout,,40,0,0,44,964801,953728,41237,29109,0.029264334,958.3,0.029264334,0,0
 profile-free,2,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,migrate_schema,True,,done,,42,0,0,41,1362920,1258240,45542,22707,0.046801920,202.2,0.046801920,0,0
-profile-free,2,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,job_queue_race,False,"18 of 18 cases are wrong, first 'close_right_after 0.0': found [False, 8], expected [True, 200]",failed,model_unavailable,3,0,0,3,9741,1536,16562,26,0.011172558,203.2,0.011172558,0,0
+profile-free,2,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,job_queue_race,False,"18 of 18 cases are wrong, first 'close_right_after 0.0': found [False, 8], expected [True, 200]",failed,model_unavailable,3,0,0,3,9741,1536,16562,26,0.011172558,203.2,0.011172558,1,0
 profile-free,2,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,big_config,True,,done,,19,0,0,18,226742,218112,18187,6151,0.012861036,93.7,0.012861036,0,0
 profile-free,2,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,docs_drift,True,,done,,10,0,0,9,89785,83840,9210,7170,0.006669270,39.2,0.006669270,0,0
 profile-free,2,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,merge_conflict,True,,done,,13,0,0,14,72556,66816,4632,2027,0.003840648,27.2,0.003840648,0,0
@@ -172,7 +172,7 @@ profile-guided,2,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,rename_api,Tru
 profile-guided,2,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,log_report,True,,done,,10,0,0,9,54575,49408,5096,1550,0.003980874,27.2,0.003980874,0,0
 profile-guided,2,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,reconcile_csv,True,,done,,18,0,0,20,141461,134528,9076,2879,0.006889134,44.3,0.006889134,0,0
 profile-guided,2,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,find_regression,True,,done,,11,0,0,11,81946,74240,2949,1210,0.003148020,19.1,0.003148020,0,0
-profile-guided,2,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,expression_language,True,,failed,model_unavailable,13,0,0,12,466416,290432,52993,24121,0.059064696,345.0,0.059064696,0,0
+profile-guided,2,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,expression_language,True,,failed,model_unavailable,13,0,0,12,466416,290432,52993,24121,0.059064696,345.0,0.059064696,1,0
 profile-guided,2,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,backup_rotation,True,,done,,22,0,0,21,321540,285184,25634,17264,0.021689352,217.6,0.021689352,0,0
 profile-guided,2,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,migrate_schema,True,,done,,17,0,0,16,265567,217600,20318,11501,0.020038650,84.5,0.020038650,0,0
 profile-guided,2,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,job_queue_race,True,,done,,26,0,0,27,558889,547712,24062,14789,0.017756886,159.9,0.017756886,0,0
@@ -184,7 +184,7 @@ profile-free,3,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,rename_api,True,
 profile-free,3,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,log_report,True,,done,,14,0,0,15,131788,120064,8270,2471,0.007080792,41.2,0.007080792,0,0
 profile-free,3,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,reconcile_csv,True,,done,,16,0,0,17,124717,117760,9821,4162,0.007289430,44.2,0.007289430,0,0
 profile-free,3,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,find_regression,True,,done,,11,0,0,12,48773,43136,2397,708,0.002413158,17.1,0.002413158,0,0
-profile-free,3,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,expression_language,False,"123 of 123 cases are wrong, first '1 + 2 * 3': found ""'NotImplementedError'"", expected '7'",failed,model_unavailable,2,0,0,1,8467,640,16468,0,0.011056770,202.0,0.011056770,0,0
+profile-free,3,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,expression_language,False,"123 of 123 cases are wrong, first '1 + 2 * 3': found ""'NotImplementedError'"", expected '7'",failed,model_unavailable,2,0,0,1,8467,640,16468,0,0.011056770,202.0,0.011056770,1,0
 profile-free,3,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,backup_rotation,True,,done,,35,0,0,34,757731,747648,32199,20062,0.023074794,271.5,0.023074794,0,0
 profile-free,3,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,migrate_schema,True,,done,,17,0,0,16,534479,504192,15128,7656,0.015132426,58.3,0.015132426,0,0
 profile-free,3,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,job_queue_race,True,,done,,38,0,0,36,825048,766592,55746,35743,0.044515776,849.0,0.044515776,0,0
@@ -197,7 +197,7 @@ profile-guided,3,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,log_report,Tru
 profile-guided,3,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,reconcile_csv,True,,done,,13,0,0,14,96515,89216,6987,2334,0.005554698,31.2,0.005554698,0,0
 profile-guided,3,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,find_regression,True,,done,,17,0,0,18,144665,135936,5658,2860,0.005111958,32.2,0.005111958,0,0
 profile-guided,3,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,expression_language,True,,done,,7,0,0,5,85714,82176,35241,28534,0.021921828,125.8,0.021921828,0,1
-profile-guided,3,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,backup_rotation,True,,failed,model_unavailable,17,0,0,15,272748,218112,40831,17603,0.033348336,310.1,0.033348336,0,0
+profile-guided,3,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,backup_rotation,True,,failed,model_unavailable,17,0,0,15,272748,218112,40831,17603,0.033348336,310.1,0.033348336,1,0
 profile-guided,3,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,migrate_schema,True,,done,,20,0,0,20,274466,225536,19637,9020,0.019798308,85.9,0.019798308,0,0
 profile-guided,3,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,job_queue_race,True,,done,,24,0,0,24,543839,534528,31247,20543,0.021748434,523.3,0.021748434,0,0
 profile-guided,3,kumoren,13c45a1730363e3c72dc4a44d1463a6370c569b2,big_config,True,,done,,11,0,0,10,93956,89728,11177,5894,0.007609584,50.6,0.007609584,0,0
