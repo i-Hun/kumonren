@@ -30,6 +30,8 @@ pub type Proxy {
   Proxy(host: String, port: Int)
 }
 
+/// Nothing is sent before the first operation. The proxy, not the driver, knows
+/// the allowed hosts.
 pub fn driver(api: Api, settings: Settings, proxy: Proxy) -> Driver {
   let start = fn(name) { create(api, pods, manifest.pod(settings, name)) }
   let stop = fn(name) { delete(api, pods, name) }

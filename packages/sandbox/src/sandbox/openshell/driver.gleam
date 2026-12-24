@@ -17,6 +17,7 @@ import sandbox/openshell/listing
 import sandbox/openshell/policy
 import sandbox/ports.{type Driver, type DriverError, Driver}
 
+/// What all sandboxes have in common. They may reach `hosts` and nothing else.
 pub type Settings {
   Settings(image: String, memory_mb: Int, cpus: Int, hosts: List(Host))
 }
@@ -30,6 +31,7 @@ const answer_ms = 30_000
 /// Added to the time of a command, for the way there and back.
 const spare_ms = 20_000
 
+/// Nothing is sent before the first operation.
 pub fn driver(channel: Channel, settings: Settings) -> Driver {
   let change = fn(method, name, fields) {
     ask(channel, method, [

@@ -12,6 +12,7 @@ import gleam/uri
 import sandbox/domain.{type Command}
 import sandbox/kubernetes/manifest
 
+/// The name to ask for when the connection becomes a WebSocket.
 pub const protocol = "v4.channel.k8s.io"
 
 /// Takes the text of the command from standard input. Kubernetes writes a URL
@@ -82,6 +83,7 @@ pub fn input(command: Command) -> BitArray {
   <<0, domain.text(command):utf8>>
 }
 
+/// What is known after a frame.
 pub type Progress {
   More(printed: BitArray)
   /// The command ended, and this is all of its standard output.

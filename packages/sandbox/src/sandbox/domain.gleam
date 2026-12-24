@@ -29,6 +29,7 @@ pub opaque type Command {
   Command(text: String, seconds: Int)
 }
 
+/// Why a text cannot name a sandbox.
 pub type InvalidName {
   EmptyName
   NameTooLong(characters: Int)
@@ -38,6 +39,7 @@ pub type InvalidName {
   OuterHyphen(name: String)
 }
 
+/// Why a command was not sent.
 pub type InvalidCommand {
   EmptyCommand
   CommandTooLong
@@ -45,10 +47,13 @@ pub type InvalidCommand {
   InvalidTimeout
 }
 
+/// What the command left behind. `cut` says that the end of the text is
+/// missing.
 pub type Output {
   Output(text: String, exit_code: Int, timed_out: Bool, cut: Bool)
 }
 
+/// What a sandbox is now, whatever runs it.
 pub type State {
   Absent
   /// Ready for commands.
@@ -62,6 +67,7 @@ pub type State {
   Broken
 }
 
+/// 1 to 40 lower-case letters, digits and hyphens, with none at the ends.
 pub fn name(value: String) -> Result(Name, InvalidName) {
   let characters = string.to_graphemes(value)
   let allowed = list.all(characters, string.contains(name_characters, _))
@@ -75,10 +81,12 @@ pub fn name(value: String) -> Result(Name, InvalidName) {
   }
 }
 
+/// The checked text.
 pub fn value(name: Name) -> String {
   name.value
 }
 
+/// The text may take 100,000 bytes, the run up to `seconds_limit`.
 pub fn command(
   text text: String,
   seconds seconds: Int,
@@ -101,6 +109,7 @@ pub opaque type Host {
   Host(name: String)
 }
 
+/// Why a name is no host of the list.
 pub type InvalidHost {
   /// A name without a dot belongs to no host of the internet.
   NoDomain(host: String)
@@ -139,6 +148,7 @@ fn host(name: String) -> Result(Host, InvalidHost) {
   Ok(Host(name))
 }
 
+/// The checked name.
 pub fn host_name(host: Host) -> String {
   host.name
 }
@@ -149,14 +159,17 @@ pub type Denial {
   Denial(at: Int, text: String)
 }
 
+/// The command as the model wrote it.
 pub fn text(command: Command) -> String {
   command.text
 }
 
+/// How long the command may run.
 pub fn seconds(command: Command) -> Int {
   command.seconds
 }
 
+/// The script did not come to its end, so nobody knows what the command did.
 pub type UnreadableOutput {
   /// The last line is not the three numbers of the script.
   NoResultLine(last: String)

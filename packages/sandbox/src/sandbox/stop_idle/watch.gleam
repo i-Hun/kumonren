@@ -16,6 +16,7 @@ import sandbox/ports.{type Driver, type DriverError, Driver}
 import sandbox/stop_idle/handler.{Door}
 import sandbox/stop_idle/ledger.{type Ledger, type NoEntry, BeingStopped}
 
+/// The name of the process that keeps the ledger.
 pub opaque type Watch {
   Watch(name: process.Name(Message))
 }
@@ -30,6 +31,8 @@ type Message {
   Release
 }
 
+/// What one look did: each sandbox that it tried to stop, or why it could not
+/// look.
 pub type Report =
   Result(List(#(Name, Result(Nil, DriverError))), DriverError)
 
@@ -42,6 +45,7 @@ const spare_ms = 60_000
 /// How long a start may take. Until then nobody expects a command.
 const start_ms = 90_000
 
+/// Makes an atom, so call it once for a driver and never in a loop.
 pub fn new() -> Watch {
   Watch(process.new_name("sandbox_watch"))
 }
@@ -86,6 +90,7 @@ pub fn counted(watch: Watch, driver: Driver) -> Driver {
   )
 }
 
+/// Give it the plain driver, not the one from `counted`.
 pub fn supervised(
   watch: Watch,
   driver: Driver,
@@ -97,6 +102,8 @@ pub fn supervised(
   start(watch, driver, idle_ms:, every_ms:, report:)
 }
 
+/// Linked to the caller, together with the process that looks for idle
+/// sandboxes.
 pub fn start(
   watch: Watch,
   driver: Driver,
