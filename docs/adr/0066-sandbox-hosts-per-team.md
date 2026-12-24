@@ -1,6 +1,6 @@
 # ADR-0066: Hosts of sandboxes per team and agent, changed without a restart
 
-Status: accepted 2026-12-24. Changes [ADR-0050](0050-sandbox-egress.md). Needed by [#288](https://github.com/i-Hun/kumoren/issues/288).
+Status: proposed 2026-12-24, together with its code. Changes [ADR-0050](0050-sandbox-egress.md). Needed by [#288](https://github.com/i-Hun/kumoren/issues/288).
 
 ## Context
 One list for the installation is too wide for most teams and too narrow for one. A team needs its own mirror or interface, and a change must not wait for the operator or stop what runs.
