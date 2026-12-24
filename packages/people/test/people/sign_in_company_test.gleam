@@ -64,7 +64,7 @@ pub fn a_repeated_return_does_not_reach_the_provider_test() -> Nil {
   let store =
     ports.Store(..fake.store(calls), use_attempt: fn(id) {
       assert id == attempt.id(attempt)
-      Ok(False)
+      Ok(ports.RepeatedReturn)
     })
   assert handler.handle(
       store,

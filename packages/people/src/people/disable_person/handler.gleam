@@ -21,11 +21,11 @@ pub fn handle(
   account: domain.Account,
 ) -> Result(Nil, Refusal) {
   use <- bool.guard(person_id == domain.local_issuer, Error(LocalUser))
-  use found <- result.try(
+  use change <- result.try(
     store.set_account(person_id, account) |> result.map_error(Store),
   )
-  case found {
-    True -> Ok(Nil)
-    False -> Error(UnknownPerson)
+  case change {
+    ports.AccountChanged -> Ok(Nil)
+    ports.NoSuchPerson -> Error(UnknownPerson)
   }
 }

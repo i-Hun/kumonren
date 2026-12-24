@@ -50,8 +50,10 @@ pub fn a_sign_in_comes_back_once_test() -> Nil {
   let store = people.postgres(db)
   let id = secret.digest(secret.new())
   let answers = db.at_once(list.repeat(fn() { store.use_attempt(id) }, 5))
-  assert list.count(answers, fn(answer) { answer == Ok(True) }) == 1
-  assert list.count(answers, fn(answer) { answer == Ok(False) }) == 4
+  assert list.count(answers, fn(answer) { answer == Ok(ports.FirstReturn) })
+    == 1
+  assert list.count(answers, fn(answer) { answer == Ok(ports.RepeatedReturn) })
+    == 4
 }
 
 pub fn a_copy_of_the_table_opens_nothing_test() -> Nil {

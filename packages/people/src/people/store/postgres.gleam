@@ -59,13 +59,13 @@ fn store(scope: Scope, db: pog.Connection) -> ports.Store {
         seconds(asking_limit),
         seconds(domain.confirm_limit),
       )
-      |> found
+      |> changed(yes: ports.ThisRequest, no: ports.AnotherRequest)
     },
     stop_asking: fn(id) { sql.stop_asking(db, id) |> done },
     confirm: fn(session, name) {
       let ports.NewSession(id:, refresh_token:) = session
       sql.confirm_session(db, id, option.unwrap(refresh_token, <<>>), name)
-      |> found
+      |> changed(yes: ports.Kept, no: ports.SessionGone)
     },
     refuse: fn(id) {
       use tx <- together(scope)
@@ -82,32 +82,37 @@ fn store(scope: Scope, db: pog.Connection) -> ports.Store {
     },
     set_account: fn(person_id, account) {
       use tx <- together(scope)
-      use known <- result.try(
-        sql.set_disabled(tx, person_id, account == domain.Disabled) |> found,
+      use change <- result.try(
+        sql.set_disabled(tx, person_id, account == domain.Disabled)
+        |> changed(yes: ports.AccountChanged, no: ports.NoSuchPerson),
       )
       use _ <- result.try(sql.end_sessions_of(tx, person_id) |> done)
-      use _ <- result.map(case known {
-        True -> {
+      use _ <- result.map(case change {
+        ports.AccountChanged -> {
           let name = case account {
             domain.Disabled -> "person.disabled"
             domain.Enabled -> "person.enabled"
           }
           record(tx, audit.Installation, name, person_id, audit.Done)
         }
-        False -> Ok(Nil)
+        ports.NoSuchPerson -> Ok(Nil)
       })
-      known
+      change
     },
     read_person: read_person(db, _),
     list_people: fn() { list_people(db) },
   )
 }
 
-fn use_attempt(db: pog.Connection, id: String) -> Result(Bool, StoreError) {
+fn use_attempt(
+  db: pog.Connection,
+  id: String,
+) -> Result(ports.Return, StoreError) {
   // Twice the life of its cookie, so a row outlives every copy of the cookie.
   let old = seconds(2 * domain.attempt_limit)
   use _ <- result.try(sql.forget_attempts(db, old) |> done)
-  sql.use_attempt(db, id) |> found
+  sql.use_attempt(db, id)
+  |> changed(yes: ports.FirstReturn, no: ports.RepeatedReturn)
 }
 
 /// Sessions that are over and that no request will end any more.
@@ -330,10 +335,17 @@ fn done(
   query(returned) |> result.replace(Nil)
 }
 
-fn found(
+/// `yes` when the statement changed a row.
+fn changed(
   returned: Result(pog.Returned(row), pog.QueryError),
-) -> Result(Bool, StoreError) {
-  query(returned) |> result.map(fn(returned) { returned.count > 0 })
+  yes yes: outcome,
+  no no: outcome,
+) -> Result(outcome, StoreError) {
+  use returned <- result.map(query(returned))
+  case returned.count > 0 {
+    True -> yes
+    False -> no
+  }
 }
 
 fn store_error(failure: storage.Failure) -> StoreError {

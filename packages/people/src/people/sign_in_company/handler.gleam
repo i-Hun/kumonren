@@ -35,10 +35,10 @@ pub fn handle(
     !secret.same(state, attempt.state(attempt)),
     Error(NotYours),
   )
-  use first <- result.try(
+  use return <- result.try(
     store.use_attempt(attempt.id(attempt)) |> result.map_error(Store),
   )
-  use <- bool.guard(!first, Error(NotYours))
+  use <- bool.guard(return == ports.RepeatedReturn, Error(NotYours))
   use confirmed <- result.try(
     provider.exchange(code, attempt) |> result.map_error(Provider),
   )

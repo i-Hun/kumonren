@@ -10,7 +10,10 @@ pub fn a_person_is_disabled_and_let_in_again_test() -> Nil {
   let store =
     ports.Store(..fake.store(calls), set_account: fn(id, account) {
       process.send(asked, #(id, account))
-      Ok(id == "known")
+      case id {
+        "known" -> Ok(ports.AccountChanged)
+        _ -> Ok(ports.NoSuchPerson)
+      }
     })
   assert handler.handle(store, "known", domain.Disabled) == Ok(Nil)
   assert handler.handle(store, "known", domain.Enabled) == Ok(Nil)

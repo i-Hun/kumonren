@@ -111,7 +111,7 @@ pub fn the_provider_confirms_every_quarter_of_an_hour_test() -> Nil {
     resume_with(secret, Some(stale), answer, fn(store) {
       ports.Store(..store, confirm: fn(session, name) {
         process.send(kept, #(session, name))
-        Ok(True)
+        Ok(ports.Kept)
       })
     })
   assert outcome == Ok(Person(..fake.person, name: "Ada L."))
@@ -129,7 +129,7 @@ pub fn a_provider_without_a_new_token_keeps_the_old_one_test() -> Nil {
       ports.Store(..store, confirm: fn(session: ports.NewSession, _) {
         let assert Some(sealed) = session.refresh_token
         assert secret.unseal(secret, sealed) == Ok("refresh-1")
-        Ok(True)
+        Ok(ports.Kept)
       })
     })
   assert outcome == Ok(fake.person)
@@ -161,7 +161,7 @@ pub fn one_request_asks_and_the_others_wait_test() -> Nil {
   let secret = secret.new()
   let stale = Session(..session(secret), unconfirmed: domain.confirm_limit)
   let busy = fn(store) {
-    ports.Store(..store, ask_provider: fn(_) { Ok(False) })
+    ports.Store(..store, ask_provider: fn(_) { Ok(ports.AnotherRequest) })
   }
   assert resume_with(secret, Some(stale), unused, busy)
     == #(Error(handler.TryAgain("another request asks the provider")), [
@@ -172,7 +172,9 @@ pub fn one_request_asks_and_the_others_wait_test() -> Nil {
 pub fn a_session_that_ended_meanwhile_stays_ended_test() -> Nil {
   let secret = secret.new()
   let stale = Session(..session(secret), unconfirmed: domain.confirm_limit)
-  let gone = fn(store) { ports.Store(..store, confirm: fn(_, _) { Ok(False) }) }
+  let gone = fn(store) {
+    ports.Store(..store, confirm: fn(_, _) { Ok(ports.SessionGone) })
+  }
   let #(outcome, _) =
     resume_with(secret, Some(stale), Ok(fake.confirmed(None)), gone)
   assert outcome == Error(handler.NotSignedIn)

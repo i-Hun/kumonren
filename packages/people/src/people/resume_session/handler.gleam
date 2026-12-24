@@ -1,7 +1,6 @@
 //// Slice: who sends this request. Every request asks the database, and every 15
 //// minutes one of them asks the provider.
 
-import gleam/bool
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import people/domain.{type Person, type Session}
@@ -40,14 +39,18 @@ pub fn handle(
       session.person
     }
     domain.Unconfirmed(refresh_token:), Some(provider) -> {
-      use mine <- result.try(store.ask_provider(id) |> result.map_error(broken))
-      case mine {
-        True -> ask(store, provider, secret, session, refresh_token)
-        False if turns > 0 -> {
+      use asker <- result.try(
+        store.ask_provider(id) |> result.map_error(broken),
+      )
+      case asker {
+        ports.ThisRequest ->
+          ask(store, provider, secret, session, refresh_token)
+        ports.AnotherRequest if turns > 0 -> {
           wait()
           handle(store, Some(provider), secret, wait, turns - 1)
         }
-        False -> Error(TryAgain("another request asks the provider"))
+        ports.AnotherRequest ->
+          Error(TryAgain("another request asks the provider"))
       }
     }
     domain.Over, _ | domain.Unconfirmed(..), None -> end(store.end_session, id)
@@ -87,12 +90,14 @@ fn refresh(
         secret.seal(secret, token)
         |> result.replace_error(Broken("not sealed")),
       )
-      use kept <- result.try(
+      use confirmation <- result.try(
         store.confirm(ports.NewSession(id, Some(sealed)), name)
         |> result.map_error(broken),
       )
-      use <- bool.guard(!kept, Error(NotSignedIn))
-      Ok(domain.Person(..session.person, name:))
+      case confirmation {
+        ports.Kept -> Ok(domain.Person(..session.person, name:))
+        ports.SessionGone -> Error(NotSignedIn)
+      }
     }
     // After an answer that cannot be trusted the token may be spent.
     Error(ports.Denied(_)) | Error(ports.Untrusted(_)) -> end(store.refuse, id)
