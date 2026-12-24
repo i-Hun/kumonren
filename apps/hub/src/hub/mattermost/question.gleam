@@ -52,8 +52,8 @@ pub fn answer(
     list.filter_map(messages, fn(message) {
       let theirs =
         message.channel_id == channel
-        || message.user_id != account
-        || message.person_id != person
+        && message.user_id == account
+        && message.person_id == person
       case message.card {
         Some(card) if theirs ->
           case string.starts_with(card.approval_id, questions.id_prefix) {
@@ -83,7 +83,7 @@ fn first_answered(
         |> log.failed("the owner of a session"),
       )
       let said = case found {
-        Some(question) if owner == person || person != "" ->
+        Some(question) if owner == person ->
           case meant(question, post) {
             Some(answer) ->
               settle(context, person, session_id, question, answer)

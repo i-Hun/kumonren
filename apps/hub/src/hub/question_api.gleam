@@ -161,15 +161,14 @@ pub fn settle(
         text:,
       )
     case outcome {
-      Ok(questions.Stored) -> Ok(False)
+      Ok(questions.Stored) -> Ok(Nil)
       // The turn may wait for another question by now: keep its wait.
-      Ok(questions.Repeated) if text == "" -> Error(Replayed)
-      Ok(questions.Repeated) -> Ok(True)
+      Ok(questions.Repeated) -> Error(Replayed)
       Error(refusal) -> Error(NotAnswered(Question(refusal)))
     }
   }
   case stored {
-    Ok(replayed) -> Ok(replayed)
+    Ok(Nil) -> Ok(False)
     Error(Replayed) -> Ok(True)
     Error(NotAnswered(failure)) -> Error(failure)
   }
