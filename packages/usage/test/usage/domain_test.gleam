@@ -210,58 +210,52 @@ pub fn check_limit_covers_zero_test() -> Nil {
   assert domain.check_limit(-1) == Error(domain.Invalid(field: "limit_micro"))
 }
 
-pub fn admit_fits_under_the_limit_test() -> Nil {
-  let request = valid_request()
-  assert domain.admit(
-      budget(100, 0, 0),
-      [],
-      domain.Turn(used_micro: 0, requests: 0),
-      request,
+pub fn a_full_budget_is_named_before_another_refusal_test() -> Nil {
+  let first = fn(budget, found) {
+    domain.first_refusal(budget, valid_request(), found)
+  }
+  // The request asks for 100.
+  let #(room, full) = #(
+    Some(budget(350, 100, 150)),
+    Some(budget(349, 100, 150)),
+  )
+  assert first(room, domain.TurnLimitReached) == domain.TurnLimitReached
+  assert first(full, domain.TurnLimitReached) == domain.BudgetExhausted
+  assert first(full, domain.RequestIdReused) == domain.RequestIdReused
+  assert first(None, domain.RequestIdReused) == domain.UnknownBudget
+}
+
+/// The caps already count the request.
+pub fn admit_fits_under_every_cap_test() -> Nil {
+  let admit = fn(caps) {
+    domain.admit(
+      caps,
+      domain.Turn(used_micro: 901, requests: 0),
+      valid_request(),
     )
-    == Ok(Nil)
-  assert domain.admit(
-      budget(350, 100, 150),
-      [],
-      domain.Turn(used_micro: 0, requests: 0),
-      request,
-    )
-    == Ok(Nil)
-  assert domain.admit(
-      budget(349, 100, 150),
-      [],
-      domain.Turn(used_micro: 0, requests: 0),
-      request,
-    )
-    == Error(domain.BudgetExhausted)
+  }
+  assert admit([domain.Cap("person/p", 100, 100)])
+    == Error(domain.TurnLimitReached)
+  assert admit([
+      domain.Cap("person/p", 100, 100),
+      domain.Cap("team/a", 100, 101),
+      domain.Cap("team/b", 100, 101),
+    ])
+    == Error(domain.LimitReached("team/a"))
 }
 
 pub fn admit_checks_the_turn_test() -> Nil {
   let request = valid_request()
-  assert domain.admit(
-      budget(1000, 0, 0),
-      [],
-      domain.Turn(used_micro: 900, requests: 0),
-      request,
-    )
+  assert domain.admit([], domain.Turn(used_micro: 900, requests: 0), request)
     == Ok(Nil)
-  assert domain.admit(
-      budget(1000, 0, 0),
-      [],
-      domain.Turn(used_micro: 901, requests: 0),
-      request,
-    )
+  assert domain.admit([], domain.Turn(used_micro: 901, requests: 0), request)
     == Error(domain.TurnLimitReached)
 }
 
 pub fn admit_counts_the_requests_of_the_turn_test() -> Nil {
   let request = valid_request()
   let admit = fn(requests) {
-    domain.admit(
-      budget(1000, 0, 0),
-      [],
-      domain.Turn(used_micro: 0, requests:),
-      request,
-    )
+    domain.admit([], domain.Turn(used_micro: 0, requests:), request)
   }
   assert admit(2) == Ok(Nil)
   assert admit(3) == Error(domain.TurnRequestsExhausted)
@@ -271,16 +265,8 @@ pub fn admit_counts_the_requests_of_the_turn_test() -> Nil {
 pub fn admit_names_the_first_limit_that_is_reached_test() -> Nil {
   let request = valid_request()
   let exhausted = domain.Turn(used_micro: 901, requests: 3)
-  assert domain.admit(budget(99, 0, 0), [], exhausted, request)
-    == Error(domain.BudgetExhausted)
-  assert domain.admit(budget(1000, 0, 0), [], exhausted, request)
-    == Error(domain.TurnLimitReached)
-  assert domain.admit(
-      budget(1000, 0, 0),
-      [],
-      domain.Turn(..exhausted, used_micro: 900),
-      request,
-    )
+  assert domain.admit([], exhausted, request) == Error(domain.TurnLimitReached)
+  assert domain.admit([], domain.Turn(..exhausted, used_micro: 900), request)
     == Error(domain.TurnRequestsExhausted)
 }
 

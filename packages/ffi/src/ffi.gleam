@@ -1,15 +1,16 @@
 //// Bridges to packages without types. No logic of ours lives here.
-////
 //// HTTP through `httpc`, gRPC through `grpcbox`, jobs through `Oban`.
 
 import ffi/address
 import ffi/aes
 import ffi/application
 import ffi/clock
+import ffi/database
 import ffi/ed25519
 import ffi/grpc
 import ffi/grpc_server
 import ffi/http_messages
+import ffi/memory
 import ffi/oidc
 import ffi/signal
 import gleam/dynamic.{type Dynamic}
@@ -45,9 +46,7 @@ pub const aes_seal = aes.seal
 
 pub const aes_open = aes.open
 
-/// Convert only lost sockets that pog 4.1 cannot represent as a QueryError.
-@external(erlang, "Elixir.Ffi.Pog", "connected")
-pub fn connected(work: fn(c) -> r, run: fn(fn(c) -> r) -> a) -> Result(a, Nil)
+pub const connected = database.connected
 
 pub opaque type Channel {
   Channel(name: String)
@@ -88,8 +87,7 @@ pub fn open_grpc(
 /// Answers unary gRPC calls over mutual TLS.
 pub const serve_grpc = grpc_server.start
 
-/// Sends one message and folds over the messages of the answer. `Ok` means
-/// that the server itself said that the call succeeded.
+/// Sends one message and folds over the answers. `Ok` is the word of the server.
 pub fn call_grpc(
   channel: Channel,
   path path: String,
@@ -159,13 +157,20 @@ pub type HttpFailure {
 
 pub const monotonic_ms = clock.monotonic_ms
 
+pub const set_receive_buffer = application.set_receive_buffer
+
+pub const share = memory.share
+
+pub const collect_garbage = memory.collect_garbage
+
+pub const memory_of = memory.memory_of
+
 pub type HttpReply =
   http_messages.Reply
 
-/// One POST request with `httpc`, the client of Erlang. `gleam_httpc` wraps it
-/// too, but cannot switch off its repeat after a `Retry-After` reply. The
-/// request is sent once and no redirect is followed. TLS is
-/// verified against the certificates of the system.
+/// One POST request with `httpc`. `gleam_httpc` wraps it too, but cannot switch
+/// off its repeat after a `Retry-After` reply. The request is sent once and no
+/// redirect is followed. TLS is verified against the certificates of the system.
 pub fn http_post(
   url url: String,
   headers headers: List(#(String, String)),
@@ -217,8 +222,7 @@ fn http_send(
   |> result.map_error(http_failure)
 }
 
-/// What came back: a whole reply, or a reply with status 200 whose body went
-/// through the fold as it arrived.
+/// A whole reply, or what the fold made of the body of one with status 200.
 pub type HttpAnswer(state) {
   HttpWhole(HttpReply)
   HttpStreamed(state)
@@ -391,7 +395,6 @@ fn start_oban(
   queues: List(Queue),
 ) -> Result(process.Pid, Dynamic)
 
-@external(erlang, "Elixir.Oban.Migrations.Postgres", "current_version")
-pub fn queue_schema_version() -> Int
+pub const queue_schema_version = database.queue_schema_version
 
 pub const ipv4 = address.ipv4

@@ -73,7 +73,18 @@ where request_id = $1;
   |> pog.execute(db)
 }
 
-/// Adds the maximum of a new reservation to what the budget holds.
+/// A row you get from running the `hold_budget` query
+/// defined in `./src/usage/reserve/sql/hold_budget.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type HoldBudgetRow {
+  HoldBudgetRow(account: String)
+}
+
+/// Adds the maximum of a new reservation to what the budget holds, if it fits
+/// under the limit. After a wait for the row the condition sees its new values.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -81,19 +92,25 @@ where request_id = $1;
 pub fn hold_budget(
   db: pog.Connection,
   account: String,
-  arg_2: String,
+  period: String,
   arg_3: Int,
-) -> Result(pog.Returned(Nil), pog.QueryError) {
-  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+) -> Result(pog.Returned(HoldBudgetRow), pog.QueryError) {
+  let decoder = {
+    use account <- decode.field(0, decode.string)
+    decode.success(HoldBudgetRow(account:))
+  }
 
-  "-- Adds the maximum of a new reservation to what the budget holds.
+  "-- Adds the maximum of a new reservation to what the budget holds, if it fits
+-- under the limit. After a wait for the row the condition sees its new values.
 update usage.budget
 set reserved_micro = reserved_micro + $3
-where account = $1 and period = $2;
+where account = $1 and period = $2
+  and reserved_micro + settled_micro + $3 <= limit_micro
+returning account;
 "
   |> pog.query
   |> pog.parameter(pog.text(account))
-  |> pog.parameter(pog.text(arg_2))
+  |> pog.parameter(pog.text(period))
   |> pog.parameter(pog.int(arg_3))
   |> pog.returning(decoder)
   |> pog.execute(db)
@@ -169,86 +186,6 @@ select $1, unnest($2::text[]);
   |> pog.execute(db)
 }
 
-/// A row you get from running the `lock_budget` query
-/// defined in `./src/usage/reserve/sql/lock_budget.sql`.
-///
-/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
-/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
-///
-pub type LockBudgetRow {
-  LockBudgetRow(limit_micro: Int, reserved_micro: Int, settled_micro: Int)
-}
-
-/// The row lock orders the reservations of one account and period.
-///
-/// > 🐿️ This function was generated automatically using v4.7.0 of
-/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
-///
-pub fn lock_budget(
-  db: pog.Connection,
-  account: String,
-  period: String,
-) -> Result(pog.Returned(LockBudgetRow), pog.QueryError) {
-  let decoder = {
-    use limit_micro <- decode.field(0, decode.int)
-    use reserved_micro <- decode.field(1, decode.int)
-    use settled_micro <- decode.field(2, decode.int)
-    decode.success(LockBudgetRow(limit_micro:, reserved_micro:, settled_micro:))
-  }
-
-  "-- The row lock orders the reservations of one account and period.
-select limit_micro, reserved_micro, settled_micro
-from usage.budget
-where account = $1 and period = $2
-for update;
-"
-  |> pog.query
-  |> pog.parameter(pog.text(account))
-  |> pog.parameter(pog.text(period))
-  |> pog.returning(decoder)
-  |> pog.execute(db)
-}
-
-/// A row you get from running the `lock_caps` query
-/// defined in `./src/usage/reserve/sql/lock_caps.sql`.
-///
-/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
-/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
-///
-pub type LockCapsRow {
-  LockCapsRow(account: String, limit_micro: Int)
-}
-
-/// The row locks order the reservations of one cap; locks are taken by account.
-///
-/// > 🐿️ This function was generated automatically using v4.7.0 of
-/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
-///
-pub fn lock_caps(
-  db: pog.Connection,
-  arg_1: List(String),
-  period: String,
-) -> Result(pog.Returned(LockCapsRow), pog.QueryError) {
-  let decoder = {
-    use account <- decode.field(0, decode.string)
-    use limit_micro <- decode.field(1, decode.int)
-    decode.success(LockCapsRow(account:, limit_micro:))
-  }
-
-  "-- The row locks order the reservations of one cap; locks are taken by account.
-select account, limit_micro
-from usage.cap
-where account = any($1::text[]) and period = $2
-order by account
-for update;
-"
-  |> pog.query
-  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
-  |> pog.parameter(pog.text(period))
-  |> pog.returning(decoder)
-  |> pog.execute(db)
-}
-
 /// Creates the turn row on its first reservation and locks it until commit.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
@@ -271,44 +208,88 @@ on conflict (turn_id) do update set turn_id = excluded.turn_id;
   |> pog.execute(db)
 }
 
-/// A row you get from running the `share_used` query
-/// defined in `./src/usage/reserve/sql/share_used.sql`.
+/// A row you get from running the `read_budget` query
+/// defined in `./src/usage/reserve/sql/read_budget.sql`.
 ///
 /// > 🐿️ This type definition was generated automatically using v4.7.0 of the
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
-pub type ShareUsedRow {
-  ShareUsedRow(account: String, used_micro: Int)
+pub type ReadBudgetRow {
+  ReadBudgetRow(limit_micro: Int, reserved_micro: Int, settled_micro: Int)
 }
 
-/// What the reservations of each share already hold in a period, counted as in
-/// turn_used. The triggers of usage.share_total keep it, so this does not read
-/// the history.
+/// Explains a refusal, so it takes no lock.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
-pub fn share_used(
+pub fn read_budget(
   db: pog.Connection,
-  arg_1: List(String),
+  account: String,
   arg_2: String,
-) -> Result(pog.Returned(ShareUsedRow), pog.QueryError) {
+) -> Result(pog.Returned(ReadBudgetRow), pog.QueryError) {
   let decoder = {
-    use account <- decode.field(0, decode.string)
-    use used_micro <- decode.field(1, decode.int)
-    decode.success(ShareUsedRow(account:, used_micro:))
+    use limit_micro <- decode.field(0, decode.int)
+    use reserved_micro <- decode.field(1, decode.int)
+    use settled_micro <- decode.field(2, decode.int)
+    decode.success(ReadBudgetRow(limit_micro:, reserved_micro:, settled_micro:))
   }
 
-  "-- What the reservations of each share already hold in a period, counted as in
--- turn_used. The triggers of usage.share_total keep it, so this does not read
--- the history.
-select account, used_micro
-from usage.share_total
-where account = any($1::text[]) and period = $2;
+  "-- Explains a refusal, so it takes no lock.
+select limit_micro, reserved_micro, settled_micro
+from usage.budget
+where account = $1 and period = $2;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(account))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `read_caps` query
+/// defined in `./src/usage/reserve/sql/read_caps.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type ReadCapsRow {
+  ReadCapsRow(account: String, limit_micro: Int, used_micro: Int)
+}
+
+/// The limits of the shares with what their reservations hold, this one too. The
+/// totals are locked since the shares were written. The limits are not: a change
+/// of a limit reads no total, so whatever the timing, it is the same as if it
+/// came before or after the whole reservation.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn read_caps(
+  db: pog.Connection,
+  arg_1: List(String),
+  c_period: String,
+) -> Result(pog.Returned(ReadCapsRow), pog.QueryError) {
+  let decoder = {
+    use account <- decode.field(0, decode.string)
+    use limit_micro <- decode.field(1, decode.int)
+    use used_micro <- decode.field(2, decode.int)
+    decode.success(ReadCapsRow(account:, limit_micro:, used_micro:))
+  }
+
+  "-- The limits of the shares with what their reservations hold, this one too. The
+-- totals are locked since the shares were written. The limits are not: a change
+-- of a limit reads no total, so whatever the timing, it is the same as if it
+-- came before or after the whole reservation.
+select c.account, c.limit_micro, t.used_micro
+from usage.cap c
+join usage.share_total t on t.account = c.account and t.period = c.period
+where c.account = any($1::text[]) and c.period = $2
+order by c.account;
 "
   |> pog.query
   |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
-  |> pog.parameter(pog.text(arg_2))
+  |> pog.parameter(pog.text(c_period))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

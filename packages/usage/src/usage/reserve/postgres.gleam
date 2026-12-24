@@ -4,6 +4,7 @@
 import audit
 import gleam/dict
 import gleam/list
+import gleam/option.{None, Some}
 import gleam/result
 import pog
 import storage
@@ -12,12 +13,17 @@ import usage/ports
 import usage/postgres as shared
 import usage/reserve/sql
 
-/// Lock order: the budget row, then the cap rows of the shares by account, then
-/// the turn row, then the reservation id at the insert, then the totals of the
-/// shares, which a trigger moves when the shares are written. The budget lock is
-/// what makes two reservations of one budget countable; the turn row orders the
-/// reservations of one turn across two periods; the unique id refuses a second
-/// reservation.
+/// Lock order of reserve, settle and release: the row of the turn or of the
+/// reservation, then the audit counter of the turn, then the totals of the
+/// shares by account, which a trigger moves, and at last the budget. All requests
+/// of an installation change the budget, so its row is locked by the last
+/// statement and held for one round trip and the commit.
+///
+/// Money is never promised twice, because each check reads under its lock: the
+/// turn row orders the reservations of one turn across two periods, the row of a
+/// total those of one share, and the budget is checked by the statement that
+/// changes it. The unique id refuses a second reservation. A refusal rolls back
+/// everything that was written before it.
 pub fn reserve(
   db: pog.Connection,
   request: domain.Request,
@@ -42,36 +48,10 @@ pub fn reserve_in(
   tx: pog.Connection,
   request: domain.Request,
 ) -> Result(domain.Step, ports.StoreError) {
-  use returned <- result.try(
-    shared.query(sql.lock_budget(
-      tx,
-      domain.account(request),
-      domain.period(request),
-    )),
-  )
-  case returned.rows {
-    [] -> Error(ports.Refused(domain.UnknownBudget))
-    [row] ->
-      reserve_with(
-        tx,
-        request,
-        domain.Budget(
-          limit_micro: row.limit_micro,
-          reserved_micro: row.reserved_micro,
-          settled_micro: row.settled_micro,
-        ),
-      )
-    _ -> Error(ports.StoreDefect(detail: "expected at most one budget"))
-  }
-}
-
-fn reserve_with(
-  tx: pog.Connection,
-  request: domain.Request,
-  budget: domain.Budget,
-) -> Result(domain.Step, ports.StoreError) {
-  // Its own statement after the budget lock: a statement after a wait sees
-  // what the previous holder committed.
+  let turn_id = domain.turn_id(request)
+  use _ <- result.try(shared.query(sql.lock_turn(tx, turn_id)))
+  // Its own statement after the lock: a statement after a wait sees what the
+  // previous holder committed.
   use found <- result.try(
     shared.query(sql.find_reservation(tx, domain.request_id(request))),
   )
@@ -92,9 +72,9 @@ fn reserve_with(
         )
       {
         True -> Ok(domain.AlreadyDone)
-        False -> Error(ports.Refused(domain.RequestIdReused))
+        False -> refuse(tx, request, domain.RequestIdReused)
       }
-    [] -> create(tx, request, budget)
+    [] -> create(tx, request)
     _ -> Error(ports.StoreDefect(detail: "expected at most one reservation"))
   }
 }
@@ -102,29 +82,14 @@ fn reserve_with(
 fn create(
   tx: pog.Connection,
   request: domain.Request,
-  budget: domain.Budget,
 ) -> Result(domain.Step, ports.StoreError) {
   let turn_id = domain.turn_id(request)
-  use caps <- result.try(locked_caps(tx, request))
-  use _ <- result.try(shared.query(sql.lock_turn(tx, turn_id)))
   use turn <- result.try(
     shared.one(sql.turn_used(tx, turn_id), fn(row) {
       domain.Turn(used_micro: row.used_micro, requests: row.requests)
     }),
   )
-  use _ <- result.try(
-    domain.admit(budget, caps, turn, request)
-    |> result.map_error(fn(refusal) { ports.Refused(refusal) }),
-  )
   let maximum = domain.maximum_micro(request)
-  use _ <- result.try(
-    shared.query(sql.hold_budget(
-      tx,
-      domain.account(request),
-      domain.period(request),
-      maximum,
-    )),
-  )
   use _ <- result.try(
     sql.insert_reservation(
       tx,
@@ -138,13 +103,6 @@ fn create(
       maximum,
     )
     |> result.map_error(insert_error),
-  )
-  use _ <- result.try(
-    shared.query(sql.insert_shares(
-      tx,
-      domain.request_id(request),
-      domain.shares(request),
-    )),
   )
   use _ <- result.try(shared.record_audit(
     tx,
@@ -160,42 +118,98 @@ fn create(
       #("maximum_micro", audit.Number(maximum)),
     ]),
   ))
-  Ok(domain.Apply)
+  use _ <- result.try(
+    shared.query(sql.insert_shares(
+      tx,
+      domain.request_id(request),
+      domain.shares(request),
+    )),
+  )
+  use caps <- result.try(caps(tx, request))
+  case domain.admit(caps, turn, request) {
+    Ok(Nil) -> hold(tx, request)
+    Error(refusal) -> refuse(tx, request, refusal)
+  }
 }
 
-/// The totals are read after the locks, in their own statement, so it
-/// sees what the previous holder committed.
-fn locked_caps(
+/// The last statement of a reservation that everything else admits.
+fn hold(
+  tx: pog.Connection,
+  request: domain.Request,
+) -> Result(domain.Step, ports.StoreError) {
+  use held <- result.try(
+    shared.query(sql.hold_budget(
+      tx,
+      domain.account(request),
+      domain.period(request),
+      domain.maximum_micro(request),
+    )),
+  )
+  case held.rows {
+    // The reservation refers to the budget, so it exists.
+    [] -> Error(ports.Refused(domain.BudgetExhausted))
+    [_] -> Ok(domain.Apply)
+    _ -> Error(ports.StoreDefect(detail: "expected at most one budget"))
+  }
+}
+
+/// A budget that refuses too is named first. Nothing is held here, so the budget
+/// is only read.
+fn refuse(
+  tx: pog.Connection,
+  request: domain.Request,
+  refusal: domain.Refusal,
+) -> Result(domain.Step, ports.StoreError) {
+  use returned <- result.try(
+    shared.query(sql.read_budget(
+      tx,
+      domain.account(request),
+      domain.period(request),
+    )),
+  )
+  let budget = case returned.rows {
+    [] -> Ok(None)
+    [row] ->
+      Ok(
+        Some(domain.Budget(
+          limit_micro: row.limit_micro,
+          reserved_micro: row.reserved_micro,
+          settled_micro: row.settled_micro,
+        )),
+      )
+    _ -> Error(ports.StoreDefect(detail: "expected at most one budget"))
+  }
+  use budget <- result.try(budget)
+  Error(ports.Refused(domain.first_refusal(budget, request, refusal)))
+}
+
+fn caps(
   tx: pog.Connection,
   request: domain.Request,
 ) -> Result(List(domain.Cap), ports.StoreError) {
-  let shares = domain.shares(request)
-  let period = domain.period(request)
-  use caps <- result.try(shared.query(sql.lock_caps(tx, shares, period)))
-  use used <- result.map(shared.query(sql.share_used(tx, shares, period)))
-  let used =
-    used.rows
-    |> list.map(fn(row) { #(row.account, row.used_micro) })
-    |> dict.from_list
-  list.map(caps.rows, fn(cap) {
-    domain.Cap(
-      account: cap.account,
-      limit_micro: cap.limit_micro,
-      // A share without a reservation has no total.
-      used_micro: case dict.get(used, cap.account) {
-        Ok(used_micro) -> used_micro
-        Error(Nil) -> 0
-      },
-    )
-  })
+  use caps <- result.map(
+    shared.query(sql.read_caps(
+      tx,
+      domain.shares(request),
+      domain.period(request),
+    )),
+  )
+  use cap <- list.map(caps.rows)
+  domain.Cap(
+    account: cap.account,
+    limit_micro: cap.limit_micro,
+    used_micro: cap.used_micro,
+  )
 }
 
-/// The id may have been taken at the same moment through another budget.
 fn insert_error(error: pog.QueryError) -> ports.StoreError {
   let failure = storage.failure(error)
   case failure {
+    // The id was taken at the same moment by another turn.
     storage.Constraint(name: "reservation_pkey") ->
       ports.Refused(domain.RequestIdReused)
+    storage.Constraint(name: "reservation_account_period_fkey") ->
+      ports.Refused(domain.UnknownBudget)
     storage.Constraint(..) | storage.Unavailable | storage.Defect(..) ->
       shared.store_error(failure)
   }

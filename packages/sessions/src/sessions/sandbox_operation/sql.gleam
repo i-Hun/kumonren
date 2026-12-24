@@ -254,3 +254,96 @@ returning turn_id;
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
+
+/// A row you get from running the `personal_sandboxes` query
+/// defined in `./src/sessions/sandbox_operation/sql/personal_sandboxes.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type PersonalSandboxesRow {
+  PersonalSandboxesRow(sandbox_name: String)
+}
+
+/// The sandboxes that keep a disk: every one that a session names. ':turn' says
+/// that each turn gets a sandbox of its own, which is removed with its files.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn personal_sandboxes(
+  db: pog.Connection,
+) -> Result(pog.Returned(PersonalSandboxesRow), pog.QueryError) {
+  let decoder = {
+    use sandbox_name <- decode.field(0, decode.string)
+    decode.success(PersonalSandboxesRow(sandbox_name:))
+  }
+
+  "-- The sandboxes that keep a disk: every one that a session names. ':turn' says
+-- that each turn gets a sandbox of its own, which is removed with its files.
+select distinct sandbox_name
+from sessions.session
+where sandbox_name <> ':turn'
+order by sandbox_name;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `withdraw` query
+/// defined in `./src/sessions/sandbox_operation/sql/withdraw.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type WithdrawRow {
+  WithdrawRow(operation_id: String)
+}
+
+/// Closes an admission that the launcher did not hear about, or stores it closed,
+/// so that one that is still on its way finds its id spent. The lease, the claim
+/// and the state of the turn do not matter: nothing runs by this.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn withdraw(
+  db: pog.Connection,
+  arg_1: String,
+  arg_2: String,
+  t_urn_id: String,
+  t_session_id: String,
+  arg_5: Int,
+  arg_6: String,
+) -> Result(pog.Returned(WithdrawRow), pog.QueryError) {
+  let decoder = {
+    use operation_id <- decode.field(0, decode.string)
+    decode.success(WithdrawRow(operation_id:))
+  }
+
+  "-- Closes an admission that the launcher did not hear about, or stores it closed,
+-- so that one that is still on its way finds its id spent. The lease, the claim
+-- and the state of the turn do not matter: nothing runs by this.
+insert into sessions.sandbox_operation as stored
+  (operation_id, sandbox_name, turn_id, claim_number, action, finished_at)
+select $1, $6::text, t.turn_id, $5, $2::text, clock_timestamp()
+from sessions.turn t
+where t.turn_id = $3 and t.session_id = $4 and $6 <> ''
+  and $2 in ('command', 'start', 'stop', 'state')
+on conflict (operation_id) do update set finished_at = excluded.finished_at
+where stored.finished_at is null and stored.sandbox_name = excluded.sandbox_name
+  and stored.turn_id = excluded.turn_id and stored.action = excluded.action
+  and stored.claim_number = excluded.claim_number
+returning operation_id;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.parameter(pog.text(t_urn_id))
+  |> pog.parameter(pog.text(t_session_id))
+  |> pog.parameter(pog.int(arg_5))
+  |> pog.parameter(pog.text(arg_6))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

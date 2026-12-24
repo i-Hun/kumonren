@@ -1,6 +1,7 @@
 //// An open event stream over real HTTP and its watcher.
 
 import audit
+import ffi
 import gleam/dict
 import gleam/erlang/process.{type Subject}
 import gleam/int
@@ -100,6 +101,21 @@ pub fn a_stream_with_a_silent_watcher_reads_by_itself_test() -> Nil {
   record(ctx, turn)
   let assert Ok(live.Read(events: [event], ..)) = process.receive(read, 12_000)
   assert event.id == after + 1
+  let assert Ok(_) = process.unregister(ctx.watcher)
+  Nil
+}
+
+/// More than a thousand people may wait for their turns at once.
+pub fn a_waiting_stream_holds_little_memory_test() -> Nil {
+  use ctx, turn <- with_turn
+  let messages = watching(ctx)
+  // From the first event: the stream has read and sent a page.
+  let read = read(live.serve(ctx), turn, 0, 3)
+  let reader = registered(messages, 5000)
+  let assert Ok(bytes) = ffi.memory_of(reader.stream)
+  assert bytes < 30_000
+  let _ = confirm(messages, reader, 0)
+  let assert Ok(live.Read(timed_out: True, ..)) = process.receive(read, 10_000)
   let assert Ok(_) = process.unregister(ctx.watcher)
   Nil
 }

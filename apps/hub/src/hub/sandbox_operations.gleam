@@ -14,6 +14,7 @@ import hub/reply
 import hub/sandbox_record
 import hub/turn_access
 import identity
+import pog
 import sessions
 import storage
 import wisp.{type Request, type Response}
@@ -30,6 +31,7 @@ pub fn handle(request: Request, ctx: Context, path: String) -> Response {
         Ok(fields) ->
           case path, dict.size(fields), dict.get(fields, "operation_id") {
             "admit", 5, Ok(id) -> admit(ctx, fields, id)
+            "withdraw", 5, Ok(id) -> withdraw(ctx, fields, id)
             "finish", 1, Ok(id) -> finish(ctx, id)
             _, _, _ -> reply.problem("invalid_body", 422)
           }
@@ -38,10 +40,14 @@ pub fn handle(request: Request, ctx: Context, path: String) -> Response {
   }
 }
 
-fn admit(
-  ctx: Context,
+/// What an admission and its withdrawal name besides the operation.
+type Asked {
+  Asked(sandbox: String, action: String, turn_id: String, token: String)
+}
+
+fn asked(
   fields: dict.Dict(String, String),
-  id: String,
+  next: fn(Asked) -> Response,
 ) -> Response {
   case
     dict.get(fields, "sandbox"),
@@ -49,27 +55,74 @@ fn admit(
     dict.get(fields, "turn_id"),
     dict.get(fields, "token")
   {
-    Ok(name), Ok(action), Ok(turn_id), Ok(token) -> {
-      use grant <- turn_access.require_proof(ctx, token, turn_id)
-      let not_allowed = fn() {
-        let owner = option.from_result(access.owner(ctx, grant.session_id))
-        let reason = sandbox_record.not_allowed
-        record.keep(
-          ctx,
-          sandbox_record.refused_admission(grant, owner, action, id, reason),
-        )
-        reply.problem("sandbox_not_allowed", 403)
-      }
-      case ctx.sandbox {
-        // The store admits only the sandbox of the turn itself.
-        Some(_) if grant.agent == "personal" -> {
-          use <- require_person(ctx, grant.session_id, action, not_allowed)
-          store(ctx, grant, name, action, id)
-        }
-        _ -> not_allowed()
-      }
-    }
+    Ok(sandbox), Ok(action), Ok(turn_id), Ok(token) ->
+      next(Asked(sandbox:, action:, turn_id:, token:))
     _, _, _, _ -> reply.problem("invalid_body", 422)
+  }
+}
+
+fn admit(
+  ctx: Context,
+  fields: dict.Dict(String, String),
+  id: String,
+) -> Response {
+  use Asked(sandbox: name, action:, turn_id:, token:) <- asked(fields)
+  use grant <- turn_access.require_proof(ctx, token, turn_id)
+  let not_allowed = fn() {
+    let owner = option.from_result(access.owner(ctx, grant.session_id))
+    let reason = sandbox_record.not_allowed
+    record.keep(
+      ctx,
+      sandbox_record.refused_admission(grant, owner, action, id, reason),
+    )
+    reply.problem("sandbox_not_allowed", 403)
+  }
+  case ctx.sandbox {
+    // The store admits only the sandbox of the turn itself.
+    Some(_) if grant.agent == "personal" -> {
+      use <- require_person(ctx, grant.session_id, action, not_allowed)
+      store(ctx, grant, name, action, id)
+    }
+    _ -> not_allowed()
+  }
+}
+
+/// The launcher did not hear the answer to `admit`, so it did not call the
+/// driver. It may say so after the time of the token and without the right of
+/// the person: this only closes.
+fn withdraw(
+  ctx: Context,
+  fields: dict.Dict(String, String),
+  id: String,
+) -> Response {
+  use Asked(sandbox: name, action:, turn_id:, token:) <- asked(fields)
+  use grant <- turn_access.require_past_proof(ctx, token, turn_id)
+  let owner = option.from_result(access.owner(ctx, grant.session_id))
+  let note = fn(tx, closed) {
+    let entry = sandbox_record.withdrawn(grant, owner, action, id, closed)
+    case closed {
+      True -> audit.record_action(tx, entry)
+      False -> Ok(keep_refusal(tx, entry))
+    }
+  }
+  respond(sessions.sandbox_operations.withdraw(
+    ctx.db,
+    id,
+    name,
+    action,
+    grant.turn_id,
+    grant.session_id,
+    grant.claim_number,
+    note,
+  ))
+}
+
+/// The refusal stands also when its entry cannot be written.
+fn keep_refusal(tx: pog.Connection, entry: audit.Action) -> Nil {
+  case audit.record_action(tx, entry) {
+    Ok(Nil) -> Nil
+    Error(failure) ->
+      wisp.log_error("action not recorded: " <> string.inspect(failure))
   }
 }
 
@@ -91,25 +144,16 @@ fn store(
               tx,
               sandbox_record.admitted(grant.turn_id, owner, action, id),
             )
-          // The refusal stands also when its entry cannot be written.
-          False -> {
-            let entry =
-              sandbox_record.refused_admission(
-                grant,
-                Some(owner),
-                action,
-                id,
-                sandbox_record.operation_refused,
-              )
-            case audit.record_action(tx, entry) {
-              Ok(Nil) -> Nil
-              Error(failure) ->
-                wisp.log_error(
-                  "action not recorded: " <> string.inspect(failure),
-                )
-            }
-            Ok(Nil)
-          }
+          False ->
+            sandbox_record.refused_admission(
+              grant,
+              Some(owner),
+              action,
+              id,
+              sandbox_record.operation_refused,
+            )
+            |> keep_refusal(tx, _)
+            |> Ok
         }
       }
       respond(sessions.sandbox_operations.admit(

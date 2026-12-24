@@ -148,7 +148,7 @@ pub fn a_turn_keeps_the_sandbox_of_its_first_claim_test() -> Nil {
 }
 
 /// An engine from before the sandbox names could only have held the local one.
-pub fn a_claim_without_a_name_holds_the_local_sandbox_test() {
+pub fn a_claim_without_a_name_holds_the_local_sandbox_test() -> Nil {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
   let old = support.fresh("session")

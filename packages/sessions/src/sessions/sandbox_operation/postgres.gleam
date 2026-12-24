@@ -28,17 +28,7 @@ pub fn admit(
   let refused = fn(connection) {
     note(connection, False) |> result.replace(False)
   }
-  use <- bool.lazy_guard(!handler.valid(operation_id), fn() { refused(db) })
-  use id <- handler.handle(operation_id)
-  use tx <- storage.transaction(db, fn(error) { error })
-  use parent <- result.try(
-    turns.lock_parent(tx, turn_id) |> result.map_error(storage.failure),
-  )
-  use <- bool.lazy_guard(parent.rows == [], fn() { refused(tx) })
-  use locked <- result.try(
-    turns.lock_turn(tx, turn_id) |> result.map_error(storage.failure),
-  )
-  use <- bool.lazy_guard(locked.rows == [], fn() { refused(tx) })
+  use tx, id <- locked(db, operation_id, turn_id, refused)
   use saved <- result.try(
     sql.admit(tx, id, action, turn_id, session_id, claim_number, sandbox)
     |> result.map_error(storage.failure),
@@ -56,6 +46,67 @@ pub fn admit(
     }
     _ -> note(tx, True) |> result.replace(True)
   }
+}
+
+/// The launcher did not hear whether it was admitted, so it did not call the
+/// driver. `True` says that the operation is closed now and that no admission
+/// under its id can follow. `note` works as in `admit`, and a repeat of a
+/// withdrawal calls nothing.
+pub fn withdraw(
+  db: pog.Connection,
+  operation_id: String,
+  sandbox: String,
+  action: String,
+  turn_id: String,
+  session_id: String,
+  claim_number: Int,
+  note: fn(pog.Connection, Bool) -> Result(Nil, storage.Failure),
+) -> Result(Bool, storage.Failure) {
+  let refused = fn(connection) {
+    note(connection, False) |> result.replace(False)
+  }
+  use tx, id <- locked(db, operation_id, turn_id, refused)
+  use closed <- result.try(
+    sql.withdraw(tx, id, action, turn_id, session_id, claim_number, sandbox)
+    |> result.map_error(storage.failure),
+  )
+  case closed.rows {
+    [] -> {
+      // This one was closed before. An open one would have been closed now.
+      use found <- result.try(
+        sql.find_admission(tx, id, sandbox, action, turn_id, claim_number)
+        |> result.map_error(storage.failure),
+      )
+      case found.rows {
+        [] -> refused(tx)
+        _ -> Ok(True)
+      }
+    }
+    _ -> note(tx, True) |> result.replace(True)
+  }
+}
+
+/// Runs a decision about an operation under the locks of its turn, so that an
+/// admission and its withdrawal come one after the other.
+fn locked(
+  db: pog.Connection,
+  operation_id: String,
+  turn_id: String,
+  refused: fn(pog.Connection) -> Result(Bool, storage.Failure),
+  decide: fn(pog.Connection, String) -> Result(Bool, storage.Failure),
+) -> Result(Bool, storage.Failure) {
+  use <- bool.lazy_guard(!handler.valid(operation_id), fn() { refused(db) })
+  use id <- handler.handle(operation_id)
+  use tx <- storage.transaction(db, fn(error) { error })
+  use parent <- result.try(
+    turns.lock_parent(tx, turn_id) |> result.map_error(storage.failure),
+  )
+  use <- bool.lazy_guard(parent.rows == [], fn() { refused(tx) })
+  use turn <- result.try(
+    turns.lock_turn(tx, turn_id) |> result.map_error(storage.failure),
+  )
+  use <- bool.lazy_guard(turn.rows == [], fn() { refused(tx) })
+  decide(tx, id)
 }
 
 pub fn finish(
@@ -109,6 +160,13 @@ pub fn ended(db: pog.Connection) -> Result(List(Ended), storage.Failure) {
   |> result.map_error(storage.failure)
 }
 
+/// The names of the sandboxes with a personal disk, each once.
+pub fn personal(db: pog.Connection) -> Result(List(String), storage.Failure) {
+  sql.personal_sandboxes(db)
+  |> result.map(fn(found) { list.map(found.rows, fn(row) { row.sandbox_name }) })
+  |> result.map_error(storage.failure)
+}
+
 fn removed(
   db: pog.Connection,
   turn_id: String,
@@ -136,8 +194,20 @@ pub type Operations {
       Int,
       fn(pog.Connection, Bool) -> Result(Nil, storage.Failure),
     ) -> Result(Bool, storage.Failure),
+    withdraw: fn(
+      pog.Connection,
+      String,
+      String,
+      String,
+      String,
+      String,
+      Int,
+      fn(pog.Connection, Bool) -> Result(Nil, storage.Failure),
+    ) -> Result(Bool, storage.Failure),
     finish: fn(pog.Connection, String) -> Result(Bool, storage.Failure),
     ended: fn(pog.Connection) -> Result(List(Ended), storage.Failure),
+    /// The sandboxes whose files outlive a turn, for a backup.
+    personal: fn(pog.Connection) -> Result(List(String), storage.Failure),
     /// For a restored database: finishes every open operation.
     finish_all: fn(pog.Connection) -> Result(Int, storage.Failure),
     /// The name of the sandbox of one turn, by its id.
@@ -148,8 +218,10 @@ pub type Operations {
 pub const operations =
   Operations(
     admit:,
+    withdraw:,
     finish:,
     finish_all:,
     ended:,
+    personal:,
     turn_name: domain.turn_sandbox_name,
   )

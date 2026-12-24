@@ -74,6 +74,23 @@ fn admit(
   )
 }
 
+fn withdraw(
+  lease: Lease,
+  action: String,
+  id: String,
+) -> Result(Bool, storage.Failure) {
+  sessions.sandbox_operations.withdraw(
+    lease.db,
+    id,
+    lease.name,
+    action,
+    lease.turn,
+    lease.session_id,
+    lease.number,
+    fn(_, _) { Ok(Nil) },
+  )
+}
+
 fn ask_stop(lease: Lease) -> Nil {
   assert sessions.stop_turn(lease.turns, lease.session_id, lease.turn)
     == Ok(sessions.StopAsked)
@@ -262,4 +279,57 @@ pub fn winning_the_running_index_rechecks_operations_hidden_from_the_candidate_s
   assert process.receive(reply, within: 5000) == Ok(Ok(sessions.NothingToClaim))
   assert sessions.sandbox_operations.finish(db, pending) == Ok(True)
   assert candidate() == Ok(sessions.Claimed(next, other, "task", 1, name))
+}
+
+pub fn a_withdrawn_admission_blocks_nobody_test() -> Nil {
+  use old, messages <- personal
+  let #(id, next) = open(old.turns, messages, old.name)
+  let command = operation()
+  assert admit(old, "command", command) == Ok(True)
+  // The launcher asks late: the turn has ended and another one waits.
+  assert sessions.fail_turn(old.turns, old.turn, old.number, "failed")
+    == Ok(sessions.TurnFailed)
+  assert claim(old.turns) == Ok(sessions.NothingToClaim)
+  assert withdraw(Lease(..old, name: "other"), "command", command) == Ok(False)
+  assert withdraw(old, "start", command) == Ok(False)
+  assert withdraw(old, "command", command) == Ok(True)
+  assert withdraw(old, "command", command) == Ok(True)
+  assert sessions.sandbox_operations.finish(old.db, command) == Ok(False)
+  assert claim(old.turns) == Ok(sessions.Claimed(next, id, "task", 1, old.name))
+}
+
+pub fn an_admission_after_its_withdrawal_is_refused_test() -> Nil {
+  use old, _ <- personal
+  let command = operation()
+  assert withdraw(old, "command", command) == Ok(True)
+  assert admit(old, "command", command) == Ok(False)
+  assert withdraw(old, "command", command) == Ok(True)
+  assert sessions.sandbox_operations.finish(old.db, command) == Ok(False)
+  // Only this operation is spent.
+  let other = operation()
+  assert admit(old, "command", other) == Ok(True)
+  assert sessions.sandbox_operations.finish(old.db, other) == Ok(True)
+}
+
+pub fn a_withdrawal_for_no_operation_of_a_turn_is_refused_test() -> Nil {
+  use old, _ <- personal
+  assert withdraw(old, "command", "ab") == Ok(False)
+  assert withdraw(old, "remove", operation()) == Ok(False)
+  assert withdraw(Lease(..old, turn: "nobody"), "command", operation())
+    == Ok(False)
+  assert withdraw(Lease(..old, session_id: "other"), "command", operation())
+    == Ok(False)
+}
+
+pub fn a_withdrawal_and_its_admission_at_once_leave_nothing_open_test() -> Nil {
+  use old, _ <- personal
+  use _ <- list.each(list.repeat(Nil, 20))
+  let id = operation()
+  let results =
+    support.at_once([
+      fn() { #("admit", admit(old, "command", id)) },
+      fn() { #("withdraw", withdraw(old, "command", id)) },
+    ])
+  assert list.contains(results, #("withdraw", Ok(True)))
+  assert sessions.sandbox_operations.finish(old.db, id) == Ok(False)
 }

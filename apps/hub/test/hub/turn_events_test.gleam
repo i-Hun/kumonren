@@ -7,7 +7,7 @@ import gleam/json
 import gleam/option.{None, Some}
 import gleam/time/timestamp
 import hub/turn_events
-import hub/turn_events/stream
+import hub/turn_events/frame
 
 fn recorded(sequence: Int) -> audit.Recorded {
   audit.Recorded(
@@ -31,13 +31,6 @@ pub fn last_event_id_means_a_position_test() -> Nil {
   assert turn_events.cursor(Ok("-1")) == turn_events.Invalid
   assert turn_events.cursor(Ok("abc")) == turn_events.Invalid
   assert turn_events.cursor(Ok("")) == turn_events.Invalid
-}
-
-pub fn only_our_bearer_token_is_accepted_test() -> Nil {
-  assert turn_events.bearer_matches(Ok("Bearer secret"), "secret")
-  assert !turn_events.bearer_matches(Ok("Bearer other"), "secret")
-  assert !turn_events.bearer_matches(Ok("secret"), "secret")
-  assert !turn_events.bearer_matches(Error(Nil), "secret")
 }
 
 pub fn an_ended_turn_with_nothing_new_has_no_stream_test() -> Nil {
@@ -75,7 +68,7 @@ fn read(
 }
 
 pub fn an_event_carries_its_number_kind_facts_and_time_test() -> Nil {
-  let source = stream.payload(recorded(5), dict.from_list([#(5, "text")]))
+  let source = frame.payload(recorded(5), dict.from_list([#(5, "text")]))
   let assert Ok(5) = read(source, ["sequence"], decode.int)
   let assert Ok("t-1") = read(source, ["turn_id"], decode.string)
   let assert Ok("usage.reserved") = read(source, ["kind"], decode.string)
@@ -91,7 +84,7 @@ pub fn a_part_of_a_reply_carries_its_text_test() -> Nil {
   let part = fn(facts) {
     let event = audit.Event("t-1", "reply.text", dict.from_list(facts))
     let source =
-      stream.payload(
+      frame.payload(
         audit.Recorded(..recorded(5), event:),
         dict.from_list([#(2, "при\n")]),
       )

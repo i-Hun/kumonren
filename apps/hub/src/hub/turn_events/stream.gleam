@@ -7,46 +7,48 @@
 //// A stream that has every stored event asks nothing more: the watcher of this
 //// hub asks for all of them and wakes it. If the watcher is silent, the stream
 //// reads by itself.
+////
+//// More than a thousand streams may wait at once, so one that waits keeps only
+//// what it needs to go on.
 
 import audit
+import ffi
 import gleam/bool
-import gleam/dict.{type Dict}
+import gleam/dict
 import gleam/erlang/atom
 import gleam/erlang/process.{type Subject}
 import gleam/http/request.{type Request}
 import gleam/http/response.{type Response}
 import gleam/int
-import gleam/json
 import gleam/list
-import gleam/option
 import gleam/otp/actor
 import gleam/result
 import gleam/string
-import gleam/string_tree
-import gleam/time/calendar
-import gleam/time/timestamp
 import glisten/socket/options
 import glisten/transport
 import history
 import hub/access
+import hub/api_caller.{type Caller}
 import hub/context.{type Context}
-import hub/reply_text
+import hub/turn_events/frame
 import hub/turn_events/watcher
 import mist
-import people.{type Person}
 import wisp
-
-/// How soon a dropped client is asked to reconnect.
-pub const reconnect_milliseconds = 2000
 
 /// How often a waiting stream looks whether its watcher and its client are
 /// still there. This costs no database.
 const check_milliseconds = 2000
 
+/// How often a waiting stream asks whether the session of its reader still
+/// holds. Every page asks again before it goes out, so this only ends streams
+/// that have nothing to say.
+const session_milliseconds = 10_000
+
 type Message {
   Open
   Read
   Check
+  CheckSession
   Heard(watcher.Signal)
   /// The client sent something, which has no meaning here.
   Received
@@ -62,10 +64,6 @@ type State {
   )
 }
 
-/// Texts of the parts of a page by their number.
-pub type Texts =
-  Dict(Int, String)
-
 type Sending {
   Sent
   Gone
@@ -76,18 +74,22 @@ type Sending {
 pub fn open(
   request: Request(mist.Connection),
   context: Context,
-  reader: Person,
+  reader: Caller,
   turn_id: String,
   after: Int,
 ) -> Response(mist.ResponseData) {
   mist.server_sent_events(
     request,
-    response.new(200) |> response.set_header("x-accel-buffering", "no"),
+    response.new(200)
+      |> response.set_header("x-accel-buffering", "no")
+      // Mist replaces the first of the two with its own `no-cache`.
+      |> response.prepend_header("cache-control", "no-store")
+      |> response.prepend_header("cache-control", "no-cache"),
     fn(subject) {
       process.send(subject, Open)
       State(subject:, after:, watched: False)
     },
-    loop_with(context, reader, turn_id, client_is_there(request)),
+    loop_with(context, reader, turn_id, client_is_there(request.body)),
   )
 }
 
@@ -97,8 +99,7 @@ pub fn open(
 ///
 /// Not before the first check: Mist gives the socket to the stream only after
 /// the start of the stream, and fails if it closes in that moment.
-fn client_is_there(request: Request(mist.Connection)) -> fn() -> Bool {
-  let connection = request.body
+fn client_is_there(connection: mist.Connection) -> fn() -> Bool {
   fn() {
     transport.set_opts(connection.transport, connection.socket, [
       options.ActiveMode(options.Once),
@@ -118,7 +119,7 @@ fn listening(subject: Subject(Message)) -> process.Selector(Message) {
 
 fn loop_with(
   context: Context,
-  reader: Person,
+  reader: Caller,
   turn_id: String,
   client_is_there: fn() -> Bool,
 ) -> fn(State, Message, mist.SSEConnection) -> actor.Next(State, Message) {
@@ -129,7 +130,7 @@ fn loop_with(
           send_page(context, turn_id, state, conn, page, texts)
         // Nothing of the page was sent. The watcher compares positions, so its
         // next question wakes this stream again.
-        Retry -> wait(context, turn_id, state)
+        Retry -> rest(context, turn_id, state)
         Stop -> actor.stop()
       }
     }
@@ -137,6 +138,7 @@ fn loop_with(
       Open -> {
         process.send(state.subject, Read)
         process.send_after(state.subject, check_milliseconds, Check)
+        process.send_after(state.subject, session_milliseconds, CheckSession)
         actor.continue(state)
         |> actor.with_selector(listening(state.subject))
       }
@@ -151,10 +153,33 @@ fn loop_with(
           False -> read()
         }
       }
+      CheckSession ->
+        case api_caller.still_admitted(context, reader) {
+          Ok(False) -> actor.stop()
+          Ok(True) | Error(Nil) -> {
+            process.send_after(
+              state.subject,
+              session_milliseconds,
+              CheckSession,
+            )
+            actor.continue(state)
+          }
+        }
       Received -> actor.continue(state)
       ClientLeft -> actor.stop()
     }
   }
+}
+
+/// Waits after a reading. The page and its texts are garbage now, and a process
+/// that waits would keep them.
+fn rest(
+  context: Context,
+  turn_id: String,
+  state: State,
+) -> actor.Next(State, Message) {
+  ffi.collect_garbage()
+  wait(context, turn_id, state)
 }
 
 /// Registers the position. Until the watcher confirms, the stream counts as not
@@ -178,17 +203,17 @@ fn wait(
 
 /// What one reading of a stream gives.
 pub type Next {
-  Send(page: audit.Page, texts: Texts)
+  Send(page: audit.Page, texts: frame.Texts)
   /// Nobody knows now. Nothing goes out.
   Retry
   Stop
 }
 
-/// The page after a position, as far as this reader may have it. The right is
-/// asked after the reading, so nothing is sent on an older answer.
+/// The page after a position, as far as this reader may have it. The session and
+/// the right are asked after the reading, so nothing is sent on an older answer.
 pub fn next(
   context: Context,
-  reader: Person,
+  reader: Caller,
   turn_id: String,
   after: Int,
 ) -> Next {
@@ -236,18 +261,25 @@ pub fn next(
   }
 }
 
-/// A stream outlives the right that opened it. A page without events gives
-/// nothing away and needs no question.
+/// A stream outlives the session and the right that opened it. It ends with the
+/// session also while the turn is quiet. A page without events gives nothing
+/// away, so it needs no question about the right.
 fn allowed(
   context: Context,
-  reader: Person,
+  reader: Caller,
   turn_id: String,
   page: audit.Page,
-  texts: Texts,
+  texts: frame.Texts,
 ) -> Next {
-  use <- bool.guard(page.events == [], Send(page, texts))
-  case access.may_read_turn(context, reader, turn_id) {
-    Ok(True) -> Send(page, texts)
+  case api_caller.still_admitted(context, reader) {
+    Ok(True) -> {
+      use <- bool.guard(page.events == [], Send(page, texts))
+      case access.may_read_turn(context, api_caller.person(reader), turn_id) {
+        Ok(True) -> Send(page, texts)
+        Ok(False) -> Stop
+        Error(Nil) -> Retry
+      }
+    }
     Ok(False) -> Stop
     Error(Nil) -> Retry
   }
@@ -259,7 +291,7 @@ fn send_page(
   state: State,
   conn: mist.SSEConnection,
   page: audit.Page,
-  texts: Texts,
+  texts: frame.Texts,
 ) -> actor.Next(State, Message) {
   let audit.Page(events:, next:) = page
   case send_all(conn, events, texts) {
@@ -274,7 +306,7 @@ fn send_page(
           process.send(state.subject, Read)
           actor.continue(State(..state, after: reached))
         }
-        audit.Wait(_) -> wait(context, turn_id, State(..state, after: reached))
+        audit.Wait(_) -> rest(context, turn_id, State(..state, after: reached))
         audit.Ended -> actor.stop()
       }
     }
@@ -286,8 +318,8 @@ fn texts(
   store: history.HistoryStore,
   turn_id: String,
   events: List(audit.Recorded),
-) -> Result(Texts, history.Refusal) {
-  let numbers = list.filter_map(events, part_number)
+) -> Result(frame.Texts, history.Refusal) {
+  let numbers = list.filter_map(events, frame.part_number)
   case numbers {
     [] -> Ok(dict.new())
     [first, ..rest] -> {
@@ -300,77 +332,17 @@ fn texts(
   }
 }
 
-fn part_number(recorded: audit.Recorded) -> Result(Int, Nil) {
-  let audit.Event(kind:, facts:, ..) = recorded.event
-  use <- bool.guard(kind != reply_text.kind, Error(Nil))
-  case dict.get(facts, reply_text.part_fact) {
-    Ok(audit.Number(number)) -> Ok(number)
-    Ok(audit.Code(_)) | Error(Nil) -> Error(Nil)
-  }
-}
-
 fn send_all(
   conn: mist.SSEConnection,
   events: List(audit.Recorded),
-  texts: Texts,
+  texts: frame.Texts,
 ) -> Sending {
   case events {
     [] -> Sent
     [recorded, ..rest] ->
-      case mist.send_event(conn, frame(recorded, texts)) {
+      case mist.send_event(conn, frame.event(recorded, texts)) {
         Ok(_) -> send_all(conn, rest, texts)
         Error(_) -> Gone
       }
-  }
-}
-
-/// One event as SSE: its number for `Last-Event-ID`, the event as JSON.
-pub fn frame(recorded: audit.Recorded, texts: Texts) -> mist.SSEEvent {
-  mist.event(string_tree.from_string(payload(recorded, texts)))
-  |> mist.event_id(int.to_string(recorded.sequence))
-  |> mist.event_retry(reconnect_milliseconds)
-}
-
-/// The data of one event: the number, its kind, its facts and the time. A part
-/// of a reply also has its `text`, null when the text was deleted.
-pub fn payload(recorded: audit.Recorded, texts: Texts) -> String {
-  let audit.Recorded(
-    sequence:,
-    event: audit.Event(turn_id:, kind:, facts:),
-    created_at:,
-  ) = recorded
-  let text = case kind == reply_text.kind {
-    False -> []
-    True -> {
-      let text = part_number(recorded) |> result.try(dict.get(texts, _))
-      [#("text", json.nullable(option.from_result(text), json.string))]
-    }
-  }
-  json.object([
-    #("sequence", json.int(sequence)),
-    #("turn_id", json.string(turn_id)),
-    #("kind", json.string(kind)),
-    #("facts", facts_json(facts)),
-    #(
-      "created_at",
-      json.string(timestamp.to_rfc3339(created_at, calendar.utc_offset)),
-    ),
-    ..text
-  ])
-  |> json.to_string
-}
-
-fn facts_json(facts: Dict(String, audit.Fact)) -> json.Json {
-  facts
-  |> dict.to_list
-  |> list.sort(fn(left, right) { string.compare(left.0, right.0) })
-  |> list.map(fn(pair) { #(pair.0, fact_json(pair.1)) })
-  |> json.object
-}
-
-fn fact_json(fact: audit.Fact) -> json.Json {
-  case fact {
-    audit.Number(value) -> json.int(value)
-    audit.Code(value) -> json.string(value)
   }
 }

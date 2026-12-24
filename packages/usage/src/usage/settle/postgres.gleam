@@ -19,44 +19,41 @@ pub fn settle_by_operator(
   measured: domain.Measured,
 ) -> Result(domain.Step, ports.StoreError) {
   storage.transaction(db, on_failure: shared.store_error, run: fn(tx) {
-    use step <- result.try(settle_in(tx, request_id, measured))
-    case step {
-      domain.AlreadyDone -> Ok(step)
-      domain.Apply ->
-        shared.record_action(
-          tx,
-          "request.settled",
-          request_id,
-          dict.from_list([
-            #("cost_micro", audit.Number(domain.cost_micro(measured))),
-          ]),
-        )
-        |> result.replace(step)
-    }
+    settle_in(tx, request_id, measured, fn() {
+      shared.record_action(
+        tx,
+        "request.settled",
+        request_id,
+        dict.from_list([
+          #("cost_micro", audit.Number(domain.cost_micro(measured))),
+        ]),
+      )
+    })
   })
 }
 
-/// Lock order: the reservation row, then its budget, then its charge, then the
-/// totals of its shares, which a trigger moves when the charge is written.
+/// The lock order is described at `reserve`.
 pub fn settle(
   db: pog.Connection,
   request_id: String,
   measured: domain.Measured,
 ) -> Result(domain.Step, ports.StoreError) {
   storage.transaction(db, on_failure: shared.store_error, run: fn(tx) {
-    settle_in(tx, request_id, measured)
+    settle_in(tx, request_id, measured, fn() { Ok(Nil) })
   })
 }
 
+/// `note` runs only for a new settlement, before the budget is locked.
 fn settle_in(
   tx: pog.Connection,
   request_id: String,
   measured: domain.Measured,
+  note: fn() -> Result(Nil, ports.StoreError),
 ) -> Result(domain.Step, ports.StoreError) {
   use returned <- result.try(shared.query(sql.lock_reservation(tx, request_id)))
   case returned.rows {
     [] -> Error(ports.Refused(domain.UnknownRequest))
-    [row] -> decide(tx, request_id, measured, row)
+    [row] -> decide(tx, request_id, measured, row, note)
     _ -> Error(ports.StoreDefect(detail: "expected at most one reservation"))
   }
 }
@@ -66,6 +63,7 @@ fn decide(
   request_id: String,
   measured: domain.Measured,
   row: sql.LockReservationRow,
+  note: fn() -> Result(Nil, ports.StoreError),
 ) -> Result(domain.Step, ports.StoreError) {
   use state <- result.try(shared.state(row.state))
   use earlier <- result.try(find_earlier(tx, request_id, state))
@@ -75,7 +73,7 @@ fn decide(
   )
   case step {
     domain.AlreadyDone -> Ok(domain.AlreadyDone)
-    domain.Apply -> apply(tx, request_id, measured, row)
+    domain.Apply -> apply(tx, request_id, measured, row, note)
   }
 }
 
@@ -114,28 +112,10 @@ fn apply(
   request_id: String,
   measured: domain.Measured,
   row: sql.LockReservationRow,
+  note: fn() -> Result(Nil, ports.StoreError),
 ) -> Result(domain.Step, ports.StoreError) {
   let cost = domain.cost_micro(measured)
   use _ <- result.try(shared.query(sql.settle_reservation(tx, request_id)))
-  use _ <- result.try(
-    shared.query(sql.move_budget(
-      tx,
-      row.account,
-      row.period,
-      row.maximum_micro,
-      cost,
-    )),
-  )
-  use _ <- result.try(
-    shared.query(sql.charge_reservation(
-      tx,
-      request_id,
-      domain.model_actual(measured),
-      domain.input_tokens(measured),
-      domain.output_tokens(measured),
-      cost,
-    )),
-  )
   use _ <- result.try(shared.record_late_audit(
     tx,
     row.turn_id,
@@ -149,5 +129,23 @@ fn apply(
       #("maximum_micro", audit.Number(row.maximum_micro)),
     ]),
   ))
-  Ok(domain.Apply)
+  use _ <- result.try(
+    shared.query(sql.charge_reservation(
+      tx,
+      request_id,
+      domain.model_actual(measured),
+      domain.input_tokens(measured),
+      domain.output_tokens(measured),
+      cost,
+    )),
+  )
+  use _ <- result.try(note())
+  shared.query(sql.move_budget(
+    tx,
+    row.account,
+    row.period,
+    row.maximum_micro,
+    cost,
+  ))
+  |> result.replace(domain.Apply)
 }

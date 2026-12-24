@@ -11,9 +11,7 @@ import usage/ports
 import usage/postgres as shared
 import usage/release/sql
 
-/// Lock order: the reservation row, then its budget, then the totals of its
-/// shares. A trigger moves the totals when the state is written, so the budget is
-/// changed first: a new reservation takes them in this order too.
+/// The lock order is described at `reserve`.
 pub fn release(
   db: pog.Connection,
   request_id: String,
@@ -56,10 +54,6 @@ fn apply(
   request_id: String,
   row: sql.LockReservationRow,
 ) -> Result(domain.Step, ports.StoreError) {
-  use _ <- result.try(
-    shared.query(sql.drop_hold(tx, row.account, row.period, row.maximum_micro)),
-  )
-  use _ <- result.try(shared.query(sql.release_reservation(tx, request_id)))
   use _ <- result.try(shared.record_late_audit(
     tx,
     row.turn_id,
@@ -69,5 +63,7 @@ fn apply(
       #("maximum_micro", audit.Number(row.maximum_micro)),
     ]),
   ))
-  Ok(domain.Apply)
+  use _ <- result.try(shared.query(sql.release_reservation(tx, request_id)))
+  shared.query(sql.drop_hold(tx, row.account, row.period, row.maximum_micro))
+  |> result.replace(domain.Apply)
 }

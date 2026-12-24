@@ -2,6 +2,7 @@
 //// as the reader and the engine: a dropped connection is a real one.
 
 import audit
+import ffi
 import gleam/bytes_tree
 import gleam/dict
 import gleam/dynamic/decode
@@ -158,6 +159,7 @@ pub fn watch(context: Context) -> Nil {
 /// The hub as `hub.gleam` puts it together. Returns its URL.
 pub fn serve(context: Context) -> String {
   watch(context)
+  let context = ffi.share(context)
   wisp_mist.handler(router.handle(_, context), wisp.random_string(64))
   |> public_api.mist_handler(context)
   |> start

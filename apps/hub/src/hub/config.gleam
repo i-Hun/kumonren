@@ -78,6 +78,7 @@ pub type Config {
 pub type ConfigError {
   Missing(name: String)
   Invalid(name: String)
+  Served(name: String)
 }
 
 const token_minimum = 32
@@ -119,6 +120,7 @@ fn problem(problem: company.Problem) -> ConfigError {
   case problem {
     company.Missing(name:) -> Missing(name:)
     company.Invalid(name:) -> Invalid(name:)
+    company.Served(name:) -> Served(name:)
   }
 }
 
@@ -389,5 +391,6 @@ pub fn describe(error: ConfigError) -> String {
   case error {
     Missing(name:) -> name <> " is not set"
     Invalid(name:) -> name <> " has an invalid value"
+    Served(name:) -> name <> " is a path that the hub already serves"
   }
 }

@@ -7,7 +7,7 @@ import gleam/option
 import gleam/result
 import gleam/string
 import hub/access
-import hub/context.{type Context}
+import hub/context.{type Context, Context}
 import hub/record
 import hub/reply
 import identity
@@ -52,6 +52,18 @@ pub fn require_proof(
     Error(identity.Forged) | Error(identity.Expired) ->
       refuse("unauthorized", 401)
   }
+}
+
+/// Which turn and claim a token was given for, also after its time. It proves no
+/// right, so the caller must prove itself in another way.
+pub fn require_past_proof(
+  context: Context,
+  token: String,
+  turn_id: String,
+  next: fn(identity.Grant) -> Response,
+) -> Response {
+  let context = Context(..context, clock: identity.clock(fn() { 0 }))
+  require_proof(context, token, turn_id, next)
 }
 
 /// The token proves a signed right; whether the engine still holds the turn is

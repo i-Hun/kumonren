@@ -34,6 +34,9 @@ $$;
 -- Every transaction locks the totals of its shares in the order of the bytes of
 -- their accounts, so two of them cannot wait for each other. The order must not
 -- come from the collation of the database: the hub sorts by bytes.
+-- The hub changes the budget after the totals. An old hub locks the budget first,
+-- so during an upgrade the two may meet in a deadlock: PostgreSQL ends one of
+-- them, and its caller may try again.
 create function usage.move_share_totals(
   moved_request text, moved_period text, delta_micro bigint
 ) returns void language sql as $$

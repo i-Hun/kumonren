@@ -2,6 +2,7 @@
 //// modules and starts the supervision tree.
 
 import argv
+import ffi
 import gleam/bit_array
 import gleam/bool
 import gleam/crypto
@@ -58,7 +59,7 @@ pub fn main() -> Nil {
             <> " | limit person ID MICRO|none | limit team NAME MICRO|none"
             <> " | server ..."
             <> " | settle REQUEST_ID MODEL INPUT_TOKENS OUTPUT_TOKENS COST_MICRO | audit [AFTER_ID]"
-            <> " | rights-now | restored RIGHTS_FILE | restored --without-rights",
+            <> " | sandboxes | rights-now | restored RIGHTS_FILE | restored --without-rights",
           )
       }
   }
@@ -118,13 +119,20 @@ fn cookie_key(config: Config) -> String {
   |> bit_array.base16_encode
 }
 
+/// Of every connection to this hub. By default Linux gives 128 kB, and a browser
+/// or an event stream that is silent keeps them. Linux doubles this number. A long
+/// body comes in more pieces, which costs a hub in the same network little.
+const receive_buffer_bytes = 8192
+
 fn start(config: Config) -> Result(Nil, String) {
   let name = process.new_name("hub_database")
   case storage.pool(name, config.database_url, config.database_connections) {
     Error(storage.InvalidDatabaseUrl) -> Error("DATABASE_URL is not valid")
     Ok(pool) -> {
       let db = pog.named_connection(name)
-      let context = context.build(db, config, Some(config.provider))
+      ffi.set_receive_buffer(receive_buffer_bytes)
+      // Every connection holds the context.
+      let context = ffi.share(context.build(db, config, Some(config.provider)))
       use gateway <- result.try(case config.mcp {
         Some(settings) -> mcp_gateway.supervised(context, settings, config.bind)
         None -> Ok([])

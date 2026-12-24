@@ -5,6 +5,7 @@ import ffi
 import gleam/bit_array
 import gleam/crypto
 import gleam/erlang/process.{type Subject}
+import gleam/int
 import gleam/json.{type Json}
 import gleam/result
 import gleam/string
@@ -36,7 +37,15 @@ pub type Failure {
 }
 
 type Operation {
-  Operation(url: String, secret: String, name: String, id: String)
+  Operation(
+    url: String,
+    secret: String,
+    name: String,
+    id: String,
+    action: Action,
+    turn_id: String,
+    token: String,
+  )
 }
 
 type Completion {
@@ -45,8 +54,29 @@ type Completion {
   Unknown
 }
 
-/// Two short callbacks fit inside the engine's five-second state request.
-const callback_ms = 2000
+/// How long the hub may take to answer. A busy one refuses only after two to
+/// four seconds, and an answer that comes after that is lost, so whoever has the
+/// time waits longer. The engine gives a state request five seconds, and it has
+/// two callbacks; a stop answers after one. A start has more than a minute, and
+/// so has a command.
+fn callback_ms(action: Action) -> Int {
+  case action {
+    State -> 2000
+    Stop -> 4000
+    Command | Start -> 10_000
+  }
+}
+
+/// The first pause between two withdrawals. Each next one is twice as long.
+const first_pause_ms = 1000
+
+const longest_pause_ms = 30_000
+
+/// A hub that is silent for longer is not just busy.
+const withdraw_ms = 300_000
+
+/// Nobody waits for the answer to a withdrawal.
+const withdraw_callback_ms = 10_000
 
 /// Stop usually takes a moment. This bounds polling, never the admission.
 const observe_ms = 60_000
@@ -68,10 +98,18 @@ pub fn run(
           id: crypto.strong_random_bytes(16)
             |> bit_array.base16_encode
             |> string.lowercase,
+          action:,
+          turn_id:,
+          token:,
         )
       use reply <- independent
-      case admit(operation, action, turn_id, token) {
-        Error(failure) -> process.send(reply, Error(failure))
+      case admit(operation) {
+        Error(NotAdmitted) -> process.send(reply, Error(Denied))
+        Error(NotKnown) -> {
+          // The engine does not wait for the withdrawal.
+          process.send(reply, Error(Unavailable))
+          withdraw(operation, first_pause_ms, ffi.monotonic_ms() + withdraw_ms)
+        }
         Ok(Nil) -> {
           let outcome = driver()
           let answer = result.map_error(outcome, Driver)
@@ -179,38 +217,58 @@ fn held(operation: Operation) -> Nil {
   wisp.log_error("sandbox operation not confirmed finished: " <> operation.id)
 }
 
-fn admit(
-  operation: Operation,
-  action: Action,
-  turn_id: String,
-  token: String,
-) -> Result(Nil, Failure) {
-  let action = case action {
+type NoAdmission {
+  NotAdmitted
+  /// The hub may have admitted the operation, or may still do so.
+  NotKnown
+}
+
+fn admit(operation: Operation) -> Result(Nil, NoAdmission) {
+  let answer =
+    post(operation, "admit", proof(operation), callback_ms(operation.action))
+  case answer {
+    Ok(204) -> Ok(Nil)
+    Ok(401) | Ok(403) | Ok(409) | Ok(422) -> Error(NotAdmitted)
+    Ok(_) | Error(_) -> Error(NotKnown)
+  }
+}
+
+/// The driver was not called and never will be, so an open admission would only
+/// hold the sandbox for nothing. Asking twice is safe: after the first
+/// withdrawal the hub refuses a late admission.
+fn withdraw(operation: Operation, pause: Int, deadline: Int) -> Nil {
+  case post(operation, "withdraw", proof(operation), withdraw_callback_ms) {
+    Ok(204) -> Nil
+    // Another answer will not come, also not from a hub without this route.
+    Ok(401) | Ok(403) | Ok(404) | Ok(409) | Ok(422) -> held(operation)
+    Ok(_) | Error(_) ->
+      case ffi.monotonic_ms() + pause < deadline {
+        False -> held(operation)
+        True -> {
+          process.sleep(pause)
+          withdraw(operation, int.min(pause * 2, longest_pause_ms), deadline)
+        }
+      }
+  }
+}
+
+fn proof(operation: Operation) -> List(#(String, Json)) {
+  let action = case operation.action {
     Command -> "command"
     Start -> "start"
     Stop -> "stop"
     State -> "state"
   }
-  case
-    post(operation, "admit", [
-      #("sandbox", json.string(operation.name)),
-      #("action", json.string(action)),
-      #("turn_id", json.string(turn_id)),
-      #("token", json.string(token)),
-    ])
-  {
-    Ok(204) -> Ok(Nil)
-    Ok(401) | Ok(403) | Ok(409) | Ok(422) -> Error(Denied)
-    Ok(_) | Error(_) -> {
-      // The hub may have committed. Neither retry nor claim it finished.
-      held(operation)
-      Error(Unavailable)
-    }
-  }
+  [
+    #("sandbox", json.string(operation.name)),
+    #("action", json.string(action)),
+    #("turn_id", json.string(operation.turn_id)),
+    #("token", json.string(operation.token)),
+  ]
 }
 
 fn finish(operation: Operation) -> Result(Nil, Failure) {
-  case post(operation, "finish", []) {
+  case post(operation, "finish", [], callback_ms(operation.action)) {
     Ok(204) -> Ok(Nil)
     Ok(_) | Error(_) -> {
       held(operation)
@@ -223,6 +281,7 @@ fn post(
   operation: Operation,
   path: String,
   fields: List(#(String, Json)),
+  timeout_ms: Int,
 ) -> Result(Int, ffi.HttpFailure) {
   let body =
     json.object([#("operation_id", json.string(operation.id)), ..fields])
@@ -234,7 +293,7 @@ fn post(
     ],
     content_type: "application/json",
     body: body |> json.to_string |> bit_array.from_string,
-    timeout_ms: callback_ms,
+    timeout_ms:,
   )
   |> result.map(fn(reply) { reply.0 })
 }

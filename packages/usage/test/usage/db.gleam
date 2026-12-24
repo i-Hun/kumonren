@@ -39,6 +39,15 @@ pub fn at_once(jobs: List(fn() -> a)) -> List(a) {
   })
 }
 
+/// Runs every job, at most `callers` of them at the same time, and collects
+/// every answer. With one caller for each connection nobody waits for the pool.
+pub fn in_turns(jobs: List(fn() -> a), callers: Int) -> List(a) {
+  list.sized_chunk(jobs, { list.length(jobs) + callers - 1 } / callers)
+  |> list.map(fn(chunk) { fn() { list.map(chunk, fn(job) { job() }) } })
+  |> at_once
+  |> list.flatten
+}
+
 /// A reservation that the number of requests never refuses.
 pub fn reserve(
   store: usage.Store,
