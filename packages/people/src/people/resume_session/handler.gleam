@@ -67,7 +67,8 @@ fn ask(
   case secret.unseal(secret, sealed) {
     Ok(token) -> refresh(store, provider, secret, session, token)
     // Written for another cookie: nothing can ask the provider with it.
-    Error(Nil) -> end(store.end_session, id)
+    Error(secret.NotOpened) | Error(secret.NotText) ->
+      end(store.end_session, id)
   }
 }
 

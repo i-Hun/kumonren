@@ -7,11 +7,10 @@
 //// each one (ADR-0006).
 
 import gleam/list
-import gleam/otp/actor
 import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
+import mcp_hub/adapters
 import mcp_hub/add_document/handler as add
-import mcp_hub/add_document/postgres as add_postgres
 import mcp_hub/catalog
 import mcp_hub/catalog_store/postgres as catalog_postgres
 import mcp_hub/decide_call/ext_mcp
@@ -26,10 +25,8 @@ import mcp_hub/offered
 import mcp_hub/ports
 import mcp_hub/publish_server/handler as publish
 import mcp_hub/read_document/handler as read
-import mcp_hub/read_document/postgres as read_postgres
 import mcp_hub/vault
 import mcp_hub/verify_citations/handler as verify
-import mcp_hub/verify_citations/postgres as verify_postgres
 import pog
 
 pub type DocumentStore =
@@ -67,13 +64,7 @@ pub type Refusal {
 pub const read_tool = domain.read_tool
 
 pub fn postgres(db: pog.Connection) -> DocumentStore {
-  ports.DocumentStore(
-    add: fn(name, sha256, body) { add_postgres.add(db, name, sha256, body) },
-    read: fn(name, turn_id) { read_postgres.read(db, name, turn_id) },
-    documents_read_by: fn(turn_id) {
-      verify_postgres.documents_read_by(db, turn_id)
-    },
-  )
+  adapters.documents(db)
 }
 
 /// Stores an immutable document under a name. Called by the operator's
@@ -181,8 +172,6 @@ pub fn decision_channel(
     ports.Calls(scopes:, catalog: store, keys:, approve:),
     report,
   )
-  |> result.map(fn(pid) { actor.Started(pid:, data: Nil) })
-  |> result.map_error(actor.InitFailed)
 }
 
 fn call_error(refusal: CallerRefusal) -> ports.CallError {
@@ -194,9 +183,14 @@ fn call_error(refusal: CallerRefusal) -> ports.CallError {
   }
 }
 
-/// The configuration file of agentgateway, or the name of a server that is not
-/// allowed. `servers` are names and addresses. `hub` is the `host:port` of the
-/// decision channel and `hub_name` the name in its certificate. The three files
+pub type GatewayConfigRefusal =
+  gateway_config.Refusal
+
+pub const gateway_config_refusal_to_string = gateway_config.refusal_to_string
+
+/// The configuration file of agentgateway, or the server that is not allowed.
+/// `servers` are names and addresses. `hub` is the `host:port` of the decision
+/// channel and `hub_name` the name in its certificate. The three files
 /// are those of the gateway. `public_keys` is the key set of turn tokens.
 pub fn gateway_config(
   port port: Int,
@@ -209,7 +203,7 @@ pub fn gateway_config(
   issuer issuer: String,
   audience audience: String,
   servers servers: List(#(String, String)),
-) -> Result(String, String) {
+) -> Result(String, GatewayConfigRefusal) {
   gateway_config.render(gateway_config.Settings(
     port:,
     hub:,
@@ -355,9 +349,15 @@ fn catalog_error(error: ports.StoreError) -> CatalogRefusal {
 pub type Keys =
   ports.Keys
 
+pub type KeysRefusal {
+  SecretTooShort
+}
+
 /// Only the hub has the `secret` that opens the keys, of 32 bytes or more.
-pub fn keys(db: pog.Connection, secret: String) -> Result(Keys, Nil) {
-  vault.vault(secret) |> result.map(key_postgres.keys(db, _))
+pub fn keys(db: pog.Connection, secret: String) -> Result(Keys, KeysRefusal) {
+  vault.vault(secret)
+  |> result.map(key_postgres.keys(db, _))
+  |> result.replace_error(SecretTooShort)
 }
 
 /// Keeps the key that a server wants in this header, in place of the last one,

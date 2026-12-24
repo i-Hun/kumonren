@@ -3,18 +3,26 @@
 import gleam/bit_array
 import gleam/erlang/process
 import gleam/list
+import gleam/result
 import gleam/string
 import mcp_hub
 import mcp_hub/catalog_support
 import mcp_hub/ports
 import mcp_hub/vault.{type Sealed, Sealed}
 
+type NothingKept {
+  NothingKept
+}
+
 /// Keeps what comes, and gives it to the test.
 fn keep(
   server: String,
   header: String,
   value: String,
-) -> #(Result(String, mcp_hub.CatalogRefusal), Result(#(Sealed, String), Nil)) {
+) -> #(
+  Result(String, mcp_hub.CatalogRefusal),
+  Result(#(Sealed, String), NothingKept),
+) {
   let scope = case server {
     "crm" -> "team/sales"
     _ -> "installation"
@@ -27,7 +35,10 @@ fn keep_in(
   server: String,
   header: String,
   value: String,
-) -> #(Result(String, mcp_hub.CatalogRefusal), Result(#(Sealed, String), Nil)) {
+) -> #(
+  Result(String, mcp_hub.CatalogRefusal),
+  Result(#(Sealed, String), NothingKept),
+) {
   let kept = process.new_subject()
   let keys =
     ports.Keys(
@@ -49,7 +60,7 @@ fn keep_in(
       value:,
       person: "ada",
     )
-  #(outcome, process.receive(kept, 0))
+  #(outcome, process.receive(kept, 0) |> result.replace_error(NothingKept))
 }
 
 pub fn a_key_is_encrypted_for_its_server_and_address_test() -> Nil {
@@ -63,21 +74,22 @@ pub fn a_key_is_encrypted_for_its_server_and_address_test() -> Nil {
   assert vault.open(catalog_support.vault(), sealed) == Ok("Bearer s3cret")
   // Whoever can write to the table cannot send the key elsewhere.
   let open = vault.open(catalog_support.vault(), _)
-  assert open(Sealed(..sealed, url: "https://evil.example/mcp")) == Error(Nil)
-  assert open(Sealed(..sealed, server: "mail")) == Error(Nil)
-  assert open(Sealed(..sealed, header: "x-key")) == Error(Nil)
+  assert open(Sealed(..sealed, url: "https://evil.example/mcp"))
+    == Error(vault.NotOpened)
+  assert open(Sealed(..sealed, server: "mail")) == Error(vault.NotOpened)
+  assert open(Sealed(..sealed, header: "x-key")) == Error(vault.NotOpened)
 }
 
 pub fn what_could_change_the_request_is_no_key_test() -> Nil {
   let refused = fn(header, value) { keep("crm", header, value) }
-  let bad_header = #(Error(mcp_hub.BadHeader), Error(Nil))
+  let bad_header = #(Error(mcp_hub.BadHeader), Error(NothingKept))
   assert refused("", "k") == bad_header
   assert refused("x key", "k") == bad_header
   assert refused("host", "k") == bad_header
   assert refused(string.repeat("x", 65), "k") == bad_header
   assert refused("content-length", "k") == bad_header
   assert refused("Mcp-Method", "k") == bad_header
-  let bad_key = #(Error(mcp_hub.BadKey), Error(Nil))
+  let bad_key = #(Error(mcp_hub.BadKey), Error(NothingKept))
   assert refused("x-key", "") == bad_key
   assert refused("x-key", "a\r\nhost: evil") == bad_key
   assert refused("x-key", "key\n") == bad_key
@@ -94,11 +106,11 @@ pub fn a_header_of_the_transport_carries_no_key_test() -> Nil {
     "traceparent", "tracestate", "baggage",
   ])
   assert #(header, keep("crm", header, "k"))
-    == #(header, #(Error(mcp_hub.BadHeader), Error(Nil)))
+    == #(header, #(Error(mcp_hub.BadHeader), Error(NothingKept)))
 }
 
 pub fn only_a_server_with_a_text_gets_a_key_test() -> Nil {
-  let absent = #(Error(mcp_hub.NoSuchServer), Error(Nil))
+  let absent = #(Error(mcp_hub.NoSuchServer), Error(NothingKept))
   assert keep("nobody", "x-key", "k") == absent
   assert keep("empty", "x-key", "k") == absent
   // A team cannot change the key of another one.
@@ -108,7 +120,7 @@ pub fn only_a_server_with_a_text_gets_a_key_test() -> Nil {
 
 pub fn a_server_with_sessions_gets_no_key_yet_test() -> Nil {
   assert keep("mail", "x-key", "k")
-    == #(Error(mcp_hub.NoKeyWithSession), Error(Nil))
+    == #(Error(mcp_hub.NoKeyWithSession), Error(NothingKept))
 }
 
 pub fn nothing_prints_the_vault_test() -> Nil {
@@ -118,5 +130,5 @@ pub fn nothing_prints_the_vault_test() -> Nil {
 }
 
 pub fn a_short_secret_opens_no_vault_test() -> Nil {
-  assert vault.vault("short") == Error(Nil)
+  assert vault.vault("short") == Error(vault.SecretTooShort)
 }

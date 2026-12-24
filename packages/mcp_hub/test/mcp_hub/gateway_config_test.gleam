@@ -8,8 +8,11 @@ import gleam/json
 import gleam/list
 import gleam/string
 import mcp_hub
+import mcp_hub/gateway_config.{AddressNotAllowed, NameNotAllowed, NameTwice}
 
-fn config(servers: List(#(String, String))) -> Result(String, String) {
+fn config(
+  servers: List(#(String, String)),
+) -> Result(String, mcp_hub.GatewayConfigRefusal) {
   mcp_hub.gateway_config(
     port: 3000,
     hub: "hub:4443",
@@ -101,7 +104,7 @@ pub fn a_name_that_would_stop_the_gateway_is_refused_test() -> Nil {
     list.map(names, fn(name) { #(name, "http://server/mcp") }) |> config
   }
   let assert Ok(_) = with(["a", "crm-2", string.repeat("a", 63)])
-  assert with(["crm", "mail", "crm"]) == Error("crm")
+  assert with(["crm", "mail", "crm"]) == Error(NameTwice("crm"))
   let bad = [
     "",
     "crm_eu",
@@ -112,7 +115,7 @@ pub fn a_name_that_would_stop_the_gateway_is_refused_test() -> Nil {
     string.repeat("a", 64),
   ]
   use name <- list.each(bad)
-  assert with(["crm", name]) == Error(name)
+  assert with(["crm", name]) == Error(NameNotAllowed(name))
 }
 
 /// The gateway reads `$$` as `$` and `$NAME` as a variable of its environment.
@@ -134,8 +137,10 @@ pub fn nothing_is_filled_in_from_the_environment_test() -> Nil {
 }
 
 pub fn an_address_that_the_gateway_reads_differently_is_refused_test() -> Nil {
-  assert config([#("crm", "http://crm/$HOME")]) == Error("crm")
-  assert config([#("crm", "http://crm/' + '")]) == Error("crm")
+  assert config([#("crm", "http://crm/$HOME")])
+    == Error(AddressNotAllowed("crm"))
+  assert config([#("crm", "http://crm/' + '")])
+    == Error(AddressNotAllowed("crm"))
 }
 
 pub fn an_address_keeps_its_port_and_path_test() -> Nil {

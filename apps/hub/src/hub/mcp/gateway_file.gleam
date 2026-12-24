@@ -100,7 +100,7 @@ pub fn pass(
       audience: identity.audience,
       servers:,
     )
-    |> result.map_error(fn(name) { "server " <> name <> " is not allowed" }),
+    |> result.map_error(mcp_hub.gateway_config_refusal_to_string),
   )
   case simplifile.read(settings.gateway_config) {
     Ok(present) if present == content -> Ok(Nil)

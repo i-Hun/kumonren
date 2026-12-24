@@ -25,7 +25,12 @@ pub fn handle(
   let Command(scope:, name:, body:, person:) = command
   use <- bool.guard(!catalog.valid_name(name), Error(InvalidServerName))
   use <- bool.guard(scope == "", Error(InvalidServer("scope is empty")))
-  use _ <- result.try(catalog.read(body) |> result.map_error(InvalidServer))
+  use _ <- result.try(
+    catalog.read(body)
+    |> result.map_error(fn(problem) {
+      InvalidServer(catalog.problem_to_string(problem))
+    }),
+  )
   store.publish(catalog.Entry(name:, scope:), body, person)
   |> result.map_error(fn(error) {
     case error {

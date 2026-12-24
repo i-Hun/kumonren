@@ -39,7 +39,7 @@ pub fn a_person_signs_in_test() -> Nil {
   let assert Some(sealed) = session.refresh_token
   assert sealed != <<"refresh-1":utf8>>
   assert secret.unseal(secret, sealed) == Ok("refresh-1")
-  assert secret.unseal(secret.new(), sealed) == Error(Nil)
+  assert secret.unseal(secret.new(), sealed) == Error(secret.NotOpened)
 }
 
 pub fn a_foreign_state_goes_nowhere_test() -> Nil {

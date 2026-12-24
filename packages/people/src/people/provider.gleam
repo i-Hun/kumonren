@@ -2,8 +2,8 @@
 
 import ffi
 import gleam/dict.{type Dict}
-import gleam/erlang/process.{type Pid}
 import gleam/list
+import gleam/otp/actor
 import gleam/result
 import people/attempt
 import people/ports
@@ -30,8 +30,10 @@ const clock_skew_seconds = 10
 /// atom, so the name is fixed: one provider for an installation.
 const worker = "kumoren_people_provider"
 
-pub fn start(settings: Settings) -> Result(Pid, String) {
+pub fn start(settings: Settings) -> actor.StartResult(Nil) {
   ffi.oidc_start(worker, settings.issuer, request_ms, clock_skew_seconds)
+  |> result.map(fn(pid) { actor.Started(pid:, data: Nil) })
+  |> result.map_error(actor.InitFailed)
 }
 
 pub fn provider(settings: Settings) -> ports.Provider {

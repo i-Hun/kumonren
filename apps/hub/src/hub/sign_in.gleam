@@ -173,6 +173,7 @@ fn finish(
   let attempt =
     cookie(request, ctx, attempt_cookie, wisp.Signed)
     |> result.try(unstamp)
+    |> result.replace_error(people.InvalidAttempt)
     |> result.try(people.attempt_from_text)
   let outcome = case
     attempt,
