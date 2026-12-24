@@ -145,7 +145,8 @@ def publish(stack, person):
     hub = ("exec", "-T", "hub", "/app/entrypoint.sh", "run")
     stack.compose(*hub, "administrator", person.id)
     stack.compose("up", "--detach", "--wait", "mcp-servers")
-    stack.compose("up", "--detach", "mcp-gateway")
+    # Without the services before it, or the hub gets a new container with an empty log.
+    stack.compose("up", "--detach", "--no-deps", "mcp-gateway")
     same(ask(SERVERS_PORT, "POST", "/__admin/mappings/import",
              {"mappings": servers.stubs()})[0], 200, "the servers")
     loads = lambda: stack.compose("logs", "--no-log-prefix", "mcp-gateway").count(
