@@ -296,8 +296,7 @@ fn positive(get: Get, name: String) -> Result(Int, ConfigError) {
 /// A lower limit would refuse the first model request of every turn.
 fn limit(get: Get, name: String, needed: Int) -> Result(Int, ConfigError) {
   use value <- result.try(positive(get, name))
-  use <- bool.guard(value < needed, Error(TooLow(name:, needed:)))
-  Ok(value)
+  bool.guard(value < needed, Error(TooLow(name:, needed:)), fn() { Ok(value) })
 }
 
 fn seconds(
