@@ -14,13 +14,17 @@ import wisp
 
 const every_ms = 5000
 
+/// `sandbox.denials` over the driver of the launcher. Tests pass a fake.
 pub type Read =
   fn(Seen) -> Result(#(List(Denial), Seen), Refusal)
 
+/// Looks every five seconds and writes warnings to the log.
 pub fn supervised(read: Read) -> supervision.ChildSpecification(Nil) {
   supervision.worker(fn() { start(read, wisp.log_warning, period_ms: every_ms) })
 }
 
+/// The first look comes at once, every next one `period_ms` after the last has
+/// ended.
 pub fn start(
   read: Read,
   write: fn(String) -> Nil,
