@@ -248,3 +248,20 @@ pub fn the_settings_of_mcp_servers_come_together_test() -> Nil {
   use url <- list.each(["mcp-gateway:3000", "http://mcp-gateway:3000/"])
   assert with(list.append(settings, [#(name, url)])) == Error(Invalid(name))
 }
+
+pub fn a_wrong_callback_path_is_named_at_the_start_test() -> Nil {
+  let name = "KUMOREN_OIDC_CALLBACK_PATH"
+  use #(path, message) <- list.each([
+    #("callback", name <> " has an invalid value"),
+    #("/login/company", name <> " is a path that the hub already serves"),
+  ])
+  let company = [
+    #("KUMOREN_OIDC_ISSUER", "https://login.example"),
+    #("KUMOREN_OIDC_CLIENT_ID", "kumoren"),
+    #("KUMOREN_OIDC_CLIENT_SECRET", "client-secret"),
+    #("KUMOREN_PUBLIC_URL", "https://hub.example"),
+    #(name, path),
+  ]
+  let assert Error(error) = read(list.append(support.settings(), company))
+  assert config.describe(error) == message
+}
