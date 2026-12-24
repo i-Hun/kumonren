@@ -12,6 +12,7 @@ import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import gleam/uri
+import mcp_calls
 
 /// A server that is switched on: `name` is unique in the installation.
 pub type Entry {
@@ -32,12 +33,17 @@ pub type Mode {
   Ask
 }
 
+pub type Output =
+  mcp_calls.OutputSchema
+
 pub type Tool {
   Tool(
     name: String,
     description: String,
     /// JSON.
     input_schema: String,
+    /// What of an answer the model may see.
+    output: Output,
     mode: Mode,
   )
 }
@@ -210,12 +216,13 @@ fn tool_decoder() -> Decoder(Tool) {
     "input_schema",
     decode.dict(decode.string, value_decoder()),
   )
+  use output <- decode.field("output_schema", mcp_calls.output_schema_decoder())
   use mode <- decode.field(
     "mode",
     one_of("allow or ask", #("allow", Allow), #("ask", Ask)),
   )
   let input_schema = json.object(dict.to_list(input_schema)) |> json.to_string
-  decode.success(Tool(name:, description:, input_schema:, mode:))
+  decode.success(Tool(name:, description:, input_schema:, output:, mode:))
 }
 
 fn one_of(
