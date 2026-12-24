@@ -8,6 +8,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/order
 import gleam/result
+import gleam/string
 import gleam/time/timestamp.{type Timestamp}
 import history
 import hub/reply_text
@@ -322,8 +323,7 @@ fn tool_calls(
     Finished(start: Some(start), at:, content:) -> {
       use start <- result.try(time(start))
       use at <- result.map(time(at))
-      // The engine writes such a result for a call that it cannot tell about.
-      case agent_loop.sandbox_outcome_unknown(content) {
+      case tells_nothing(content) {
         True -> #(OutcomeUnknown, start, at)
         False -> #(Returned(content), start, at)
       }
@@ -338,6 +338,13 @@ fn tool_calls(
     started:,
     ended: not_before(ended, started),
   )
+}
+
+/// The hub and the engine write such results for calls that they cannot tell
+/// about. Those of `send` and of MCP tools begin alike.
+fn tells_nothing(content: String) -> Bool {
+  agent_loop.sandbox_outcome_unknown(content)
+  || string.starts_with(content, "outcome unknown: ")
 }
 
 fn mark(after: List(history.Recorded), id: String) -> Mark {

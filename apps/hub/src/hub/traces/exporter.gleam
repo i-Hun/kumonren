@@ -62,6 +62,8 @@ pub type Fate {
   WaitsForPrice
   /// The records do not make a trace, and they never change.
   Broken
+  /// It comes back after its lease: the query for its records is broken.
+  Unreadable
 }
 
 pub type End {
@@ -147,7 +149,7 @@ fn send_next(
           let done = [#(turn_id, fate), ..done]
           case fate {
             NotTaken(_) -> #(done, ReceiverAway)
-            Sent | GivenUp(_) | WaitsForPrice | Broken ->
+            Sent | GivenUp(_) | WaitsForPrice | Broken | Unreadable ->
               send_next(exporter, done)
           }
         }
@@ -162,7 +164,12 @@ fn export(exporter: Exporter, turn_id: String) -> Result(Fate, Nil) {
   case read(exporter.db, turn_id) {
     Error(Away) -> Error(Nil)
     Error(Defect(what:)) -> {
-      wisp.log_error("trace of turn " <> turn_id <> " not built: " <> what)
+      wisp.log_error("trace of turn " <> turn_id <> " not read: " <> what)
+      Ok(Unreadable)
+    }
+    Error(NoTrace(problem:)) -> {
+      let problem = string.inspect(problem)
+      wisp.log_error("trace of turn " <> turn_id <> " not built: " <> problem)
       mark(exporter.db, turn_id, Broken)
     }
     Ok(trace) ->
@@ -221,6 +228,7 @@ fn mark(db: pog.Connection, turn_id: String, fate: Fate) -> Result(Fate, Nil) {
 type NotBuilt {
   Away
   Defect(what: String)
+  NoTrace(problem: trace.Problem)
 }
 
 fn read(db: pog.Connection, turn_id: String) -> Result(Trace, NotBuilt) {
@@ -252,7 +260,7 @@ fn read(db: pog.Connection, turn_id: String) -> Result(Trace, NotBuilt) {
     }),
   )
   trace.build(turn_id, journal, late, recorded, times)
-  |> result.map_error(fn(problem) { Defect(string.inspect(problem)) })
+  |> result.map_error(NoTrace)
 }
 
 fn stored(
@@ -288,6 +296,7 @@ fn reason(turns: List(#(String, Fate))) -> String {
     | Ok(#(_, GivenUp(_)))
     | Ok(#(_, WaitsForPrice))
     | Ok(#(_, Broken))
+    | Ok(#(_, Unreadable))
     | Error(Nil) -> "the receiver does not answer"
   }
 }

@@ -6,6 +6,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/time/timestamp.{type Timestamp}
 import history
+import hub/send_reply
 import hub/traces/synthetic
 import hub/traces/trace.{
   Answered, Done, Failed, ModelCall, NotRun, OutcomeUnknown, Released, Returned,
@@ -198,7 +199,9 @@ pub fn the_outcome_of_a_tool_call_test() -> Nil {
   // Another engine took the turn over and cannot tell about the call.
   let lost =
     "исход неизвестен: движок прервался во время вызова, повторно не выполнялся"
-  assert tool([started, synthetic.result("a", lost)])
+  // The hub sent the call and got no answer.
+  use content <- list.each([lost, send_reply.unknown_text])
+  assert tool([started, synthetic.result("a", content)])
     == #(OutcomeUnknown, synthetic.at(102), synthetic.at(103))
 }
 
