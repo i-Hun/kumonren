@@ -18,6 +18,7 @@ import history/show_text/handler as show_text
 import history/show_text/postgres as show_postgres
 import pog
 
+/// Its functions are for this module; other packages only pass it on.
 pub type HistoryStore =
   ports.HistoryStore
 
@@ -26,6 +27,7 @@ pub type ToolCall {
   ToolCall(id: String, name: String, arguments: String)
 }
 
+/// One message of the turn, in full.
 pub type Message {
   System(text: String)
   User(text: String)
@@ -45,6 +47,7 @@ pub type Checkpoint {
   ResultRetold(result: Int, text: String)
 }
 
+/// One line of the history.
 pub type Event {
   Said(Message)
   Compacted(Checkpoint)
@@ -59,10 +62,13 @@ pub type Recorded {
   Recorded(sequence: Int, event: Event)
 }
 
+/// The events of one `record_batch`. `replay` is the text that was recorded
+/// with them.
 pub type Batch {
   Batch(replay: String, events: List(Event))
 }
 
+/// The number of the event within its turn.
 pub type Receipt {
   Added(sequence: Int)
   /// The same request came again. Nothing was written.
@@ -84,11 +90,14 @@ pub type Context {
   TooLarge(tokens: Int, limit: Int)
 }
 
+/// A part of a tool result, in whole characters, so it may be a few bytes
+/// shorter than asked.
 pub type Part {
   /// `next` is the offset of the part after this one.
   Part(content: String, next: Option(Int), total_bytes: Int)
 }
 
+/// A piece of the text of a reply, numbered within its turn from 1.
 pub type TextPart {
   TextPart(number: Int, text: String)
 }
@@ -119,6 +128,7 @@ pub type Refusal {
   Failed(detail: String)
 }
 
+/// Each `record_event` is a transaction of its own.
 pub fn postgres(db: pog.Connection) -> HistoryStore {
   ports.HistoryStore(
     record: record_postgres.record(db, _),
@@ -149,6 +159,7 @@ pub fn record_event(
 /// A committed batch always has a first event, including a one-result edit.
 pub const has_batch = record_postgres.has_batch
 
+/// Whether `record_batch` wrote its events. An empty list is `Replayed` too.
 pub type WriteResult {
   Written
   Replayed
@@ -223,6 +234,7 @@ fn not_read(refusal: read.Refusal) -> Refusal {
   }
 }
 
+/// The most bytes that a summary may take, whatever the context has room for.
 pub const summary_bytes_limit = planner.summary_bytes_limit
 
 /// JSON bytes without quotes, also used for `summary_bytes`.
@@ -260,6 +272,9 @@ pub fn prepare_context(
   }
 }
 
+/// One part of a tool result in full, also when the working copy holds only an
+/// excerpt. `result` is the number of its event, `offset` 0 or the `next` of an
+/// earlier part, and `bytes` 4 or more.
 pub fn read_result(
   store: HistoryStore,
   turn_id turn_id: String,

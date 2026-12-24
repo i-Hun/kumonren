@@ -126,9 +126,11 @@ pub type Refusal {
   Failed(detail: String)
 }
 
+/// Its functions are for this module; other packages only pass it on.
 pub type Store =
   ports.Store
 
+/// Every write is a transaction of its own.
 pub fn postgres(db: pog.Connection) -> Store {
   adapters.postgres(db)
 }

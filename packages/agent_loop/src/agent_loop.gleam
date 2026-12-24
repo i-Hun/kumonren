@@ -19,28 +19,37 @@ import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 
+/// The names of the two reports to compare. A change counts from A to B.
 pub type Task =
   domain.Task
 
+/// One message of the transcript. Read it with `read_message`.
 pub type Message =
   ports.Message
 
+/// A call that the model wrote.
 pub type ToolCall =
   ports.ToolCall
 
+/// Why a port gave no result: `unavailable` or `denied`.
 pub type PortError =
   ports.PortError
 
+/// A checked answer. `answer_json` gives its public part; `draft` is private
+/// text for a person.
 pub type Answer =
   domain.Answer
 
+/// Why the final text of the turn is no answer. It holds no text of the model.
 pub type Refusal =
   domain.Refusal
 
+/// The reports are named, not read: the model reads them with `report_tool`.
 pub fn task(report_a report_a: String, report_b report_b: String) -> Task {
   domain.Task(report_a:, report_b:)
 }
 
+/// `arguments` is JSON text as the model wrote it, so it may be invalid.
 pub fn tool_call(
   id id: String,
   name name: String,
@@ -49,10 +58,14 @@ pub fn tool_call(
   ports.ToolCall(id:, name:, arguments:)
 }
 
+/// The outcome may be unknown. Repeat only with the same request key.
 pub fn unavailable() -> PortError {
   ports.Unavailable
 }
 
+/// A clear no. From `complete` the loop knows the codes of used-up limits and
+/// of a context that is too large; any other ends the turn with
+/// `TurnModelDenied`.
 pub fn denied(code code: String) -> PortError {
   ports.Denied(code)
 }
@@ -65,8 +78,11 @@ pub fn denied_code(error: PortError) -> Option(String) {
   }
 }
 
+/// The messages as the hub takes them. An image is only its name.
 pub const messages_json = wire.messages_json
 
+/// The definitions in the function format of OpenAI. The mode of a tool is not
+/// in it.
 pub fn tools_json(tools: List(TurnTool)) -> String {
   list.map(tools, fn(tool) {
     ports.Tool(tool.name, tool.description, tool.parameters)
@@ -77,11 +93,13 @@ pub fn tools_json(tools: List(TurnTool)) -> String {
 /// The first messages of the turn.
 pub const report_messages = prompt.messages
 
+/// The tool that reads a report. Its schema allows only the two of the task.
 pub fn report_tool(task: Task) -> TurnTool {
   let ports.Tool(name:, description:, parameters:) = prompt.tool(task)
   shared_tool(name, description, parameters)
 }
 
+/// Why a call of `report_tool` asks for no report of the task.
 pub type InvalidReportRequest =
   compare_reports.InvalidRequest
 
@@ -100,15 +118,23 @@ pub fn report_answer(
   compare_reports.handle(task, calls.messages(entries), text)
 }
 
+/// A stable code for logs and the hub.
 pub const refusal_code = domain.refusal_code
 
+/// The public part of an answer. The private draft is not in it: send
+/// `answer.draft` separately.
 pub const answer_json = wire.answer_json
 
+/// What the hub planned for the next request: `ready`, or `summarize` first.
 pub type Prepared =
   prepare_request.Prepared
 
+/// Takes the messages, which fit.
 pub const ready = prepare_request.Ready
 
+/// `source` has to be retold within `tokens`; at most `bytes` of the text in a
+/// JSON message are kept. `through` names the part of the history that it
+/// replaces.
 pub fn summarize(
   through through: Int,
   source source: List(Message),
@@ -128,37 +154,52 @@ pub fn prepare_request(
   prepare_request.handle(prepare_request.Ports(prepare:, summarize:, record:))
 }
 
+/// One line of the journal of a turn. Read it with `read_entry`.
 pub type TurnEntry =
   turn.Entry
 
+/// What the model is told about a tool, and how its calls run.
 pub type TurnTool =
   tools.Tool
 
+/// One reply of the model.
 pub type Completion =
   turn.Completion
 
+/// Why the model stopped writing: `stopped`, `tool_use` or `length_limit`.
 pub type Finish =
   turn.Finish
 
+/// What `complete` has to send. `number` counts the replies of the turn from 1,
+/// so it is the same after a restart.
 pub type ModelRequest =
   turn.ModelRequest
 
+/// What people want from a running turn. The loop asks before each request and
+/// each batch of calls.
 pub type Control =
   turn.Control
 
+/// What became of one call. The loop finds the call by its id.
 pub type ToolReport =
   tools.ToolReport
 
+/// All that a turn needs from outside. The loop has no clock and no network.
 pub type TurnPorts =
   turn.Ports
 
+/// What happens to the calls that did not start yet when a person sends a
+/// correction.
 pub type SteerPolicy =
   turn.SteerPolicy
 
+/// They are skipped, and the model reads the correction at once.
 pub const skip_batches = turn.SkipBatches
 
+/// The correction waits until all calls of the reply are done.
 pub const finish_batches = turn.FinishBatches
 
+/// The tools and the limits of one turn.
 pub type TurnConfig =
   turn.Config
 
@@ -177,6 +218,7 @@ pub type TurnEnd {
   TurnJournalLost(PortError)
 }
 
+/// `entries` is the whole journal as far as it was recorded.
 pub type TurnResult {
   TurnResult(end: TurnEnd, entries: List(TurnEntry))
 }
@@ -218,6 +260,9 @@ pub fn turn_ports(
   turn.Ports(complete:, record:, execute:, control:, steering:, steer_policy:)
 }
 
+/// `request_limit` counts all replies in the journal, also those from before a
+/// restart. A request asks for less than `max_output_tokens` when
+/// `context_window` has no room for so many.
 pub fn turn_config(
   tools tools: List(TurnTool),
   request_limit request_limit: Int,
@@ -257,44 +302,63 @@ pub fn recorded_tool(
 /// Each call in its own process; `stop` kills the unfinished ones.
 pub const execute_in_processes = processes.execute
 
+/// The mode of a `shared_tool`.
 pub const shared = tools.Shared
 
+/// The name of a finish in the events that the hub gets.
 pub const finish_reason = wire.finish_reason
 
+/// The name of an outcome in the events that the hub gets. An image counts as
+/// "returned", a call that waits for a person as "held".
 pub const report_outcome = wire.report_outcome
 
 /// Takes the text, the reasoning, the calls and the finish.
 pub const completion = turn.Completion
 
+/// The model ended its reply by itself.
 pub const stopped = turn.Stop
 
+/// The model wants its calls run. The loop goes by the calls of the reply, not
+/// by this word.
 pub const tool_use = turn.ToolUse
 
+/// The output limit cut the reply. None of its calls run.
 pub const length_limit = turn.Length
 
+/// Nobody asked for anything.
 pub fn continue_turn() -> Control {
   turn.Continue
 }
 
+/// Ends the turn. The calls that did not start get a result that says so.
 pub fn stop_turn() -> Control {
   turn.StopRequested
 }
 
+/// Leaves the open calls without a result, so that the same journal can go on.
 pub fn pause_turn() -> Control {
   turn.PauseRequested
 }
 
+/// Takes the id of the call and the content.
 pub const returned = tools.Returned
 
 /// Takes the id of the call, the content and the name of the image.
 pub const showed = tools.Showed
 
+/// Takes the id of the call and a text for the model. After an error of an
+/// exclusive tool the later calls of the reply do not run.
 pub const errored = tools.Errored
 
+/// Takes the id of a call that a stop ended or kept from starting. It may have
+/// had an effect.
 pub const aborted = tools.Aborted
 
+/// Takes the id of a call that did nothing: it waits for a person, and the turn
+/// ends with `TurnWaitingForHuman`.
 pub const needs_human = tools.NeedsHuman
 
+/// Takes the text. So does `user_message`.
 pub const system_message = ports.System
 
 pub const user_message = ports.User
@@ -305,6 +369,8 @@ pub const assistant_message = ports.Assistant
 /// Takes the id of the call, the content and the name of the image it shows.
 pub const tool_result_message = ports.ToolResult
 
+/// Calls the function for the kind of the message, with the values that its
+/// constructor takes.
 pub fn read_message(
   message: Message,
   system system: fn(String) -> a,
@@ -321,10 +387,15 @@ pub fn read_message(
   }
 }
 
+/// Takes a message of the transcript.
 pub const said = turn.Said
 
+/// Takes the id of a call that is about to run. Without a result later its
+/// outcome is unknown.
 pub const dispatched = turn.Dispatched
 
+/// Takes the id of a started call that did nothing yet, because a person has to
+/// answer first.
 pub const held = turn.Held
 
 /// How an adapter stores a journal entry.
@@ -343,14 +414,21 @@ pub fn read_entry(
 
 // The base tools.
 
+/// What a command left behind when it ended or was stopped.
 pub type SandboxOutput =
   sandbox.Output
 
+/// Why there is no output of a command.
 pub type SandboxFailure =
   sandbox.Failure
 
+/// Whether the text of a tool result says that the call may have had an effect.
+/// It knows the texts of this package, also those of a crashed tool and of a
+/// restart.
 pub const sandbox_outcome_unknown = turn.uncertain
 
+/// The tools that read, search, write, edit and run commands.
+/// `run_sandbox_tool` runs their calls.
 pub const sandbox_tools = sandbox_handler.tools
 
 /// `run` runs the text of a command in the sandbox for so many seconds.
@@ -375,6 +453,7 @@ pub fn run_view_image(
   view_image.run(sandbox.Sandbox(run:), keep, refusal_to_string, call)
 }
 
+/// `text` holds standard output and errors together.
 pub fn sandbox_output(
   text text: String,
   exit_code exit_code: Int,
@@ -384,10 +463,12 @@ pub fn sandbox_output(
   sandbox.Output(text:, exit_code:, ending:, extent:)
 }
 
+/// How a command ended: by itself, or because its time was over.
 pub const exited = sandbox.Exited
 
 pub const timed_out = sandbox.TimedOut
 
+/// Whether the sandbox kept all of the output or dropped the end of it.
 pub const whole = sandbox.Whole
 
 pub const cut = sandbox.Cut
@@ -395,6 +476,8 @@ pub const cut = sandbox.Cut
 /// The command may have run.
 pub const sandbox_unavailable = sandbox.Unavailable
 
+/// The command did not run, because no sandbox does.
 pub const sandbox_not_running = sandbox.NotRunning
 
+/// Takes the reason, which the model reads.
 pub const sandbox_refused = sandbox.Refused

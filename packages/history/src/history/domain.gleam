@@ -128,10 +128,12 @@ pub fn marked_entry(
   Entry(turn_id:, request_key:, event:, member:)
 }
 
+/// The place of the event in its batch, `None` when it was recorded alone.
 pub fn member(entry: Entry) -> Option(Member) {
   entry.member
 }
 
+/// Checked: see `check_turn_id`.
 pub fn turn_id(entry: Entry) -> String {
   entry.turn_id
 }
@@ -141,6 +143,7 @@ pub fn request_key(entry: Entry) -> String {
   entry.request_key
 }
 
+/// Checked by itself only. Whether it fits the turn, `decide` says.
 pub fn event(entry: Entry) -> Event {
   entry.event
 }

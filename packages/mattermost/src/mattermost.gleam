@@ -32,6 +32,8 @@ pub type Failure =
 pub type Message =
   ports.Message
 
+/// The question that the person saw last for a post, and the digest of the
+/// action it asks for.
 pub type Card =
   ports.Card
 
@@ -41,6 +43,7 @@ pub const code_seconds = 600
 /// The longest message that Mattermost takes, in characters.
 pub const message_limit = markdown.message_limit
 
+/// Of a link code the tables hold only the digest.
 pub fn postgres(db: pog.Connection) -> Store {
   ports.Store(
     add_code: fn(person, digest, ttl) {
@@ -73,6 +76,7 @@ pub fn issue_code(store: Store, person_id: String) -> Result(String, Failure) {
   accounts.issue(store, person_id, code_seconds)
 }
 
+/// `issue_code` with a life of its own, for tests of an expired code.
 pub fn issue_code_for(
   store: Store,
   person_id: String,
@@ -258,11 +262,14 @@ pub const limit = markdown.limit
 /// work.
 pub const code_block = markdown.code_block
 
+/// A channel that the bot is in. `last_post_at` is in milliseconds.
 pub type Channel {
   /// `kind` "D" is a direct channel of two accounts.
   Channel(id: String, kind: String, name: String, last_post_at: Int)
 }
 
+/// A post as Mattermost holds it now. Times are in milliseconds; `delete_at` is
+/// 0 unless it was deleted.
 pub type Post {
   /// `kind` is empty for a post of a person.
   Post(

@@ -3,7 +3,8 @@
 //// Documents are the files of a report product. A document never changes, and
 //// only the white-listed fields of a report can leave this module.
 ////
-//// MCP calls go through agentgateway, which asks this module first (ADR-0006).
+//// Calls of MCP servers go through agentgateway, which asks this module about
+//// each one (ADR-0006).
 
 import gleam/list
 import gleam/otp/supervision.{type ChildSpecification}
@@ -28,24 +29,31 @@ import mcp_hub/vault
 import mcp_hub/verify_citations/handler as verify
 import pog
 
+/// Its functions are for this module; other packages only pass it on.
 pub type DocumentStore =
   ports.DocumentStore
 
+/// The digest of the document. `AlreadyThere` means that the same body came
+/// before and nothing was written.
 pub type Added {
   Added(sha256: String)
   AlreadyThere(sha256: String)
 }
 
+/// What a turn may see of a document: `content` holds only the white-listed
+/// fields. `sha256` is the digest of the whole body.
 pub type Document {
   Document(name: String, sha256: String, content: String)
 }
 
+/// A number that an answer quotes, and where it says it is from.
 pub type Citation =
   verify.Citation
 
 /// Takes the document, the pointer into it and the value there.
 pub const citation = verify.Citation
 
+/// Why a document was not stored or read, or citations were not accepted.
 pub type Refusal {
   InvalidName
   InvalidReport
@@ -62,8 +70,10 @@ pub type Refusal {
   Failed(detail: String)
 }
 
+/// The name of the tool that reads a document. A turn has to be granted it.
 pub const read_tool = domain.read_tool
 
+/// The documents in the database of the hub.
 pub const postgres = adapters.documents
 
 /// Stores an immutable document under a name. Called by the operator's
@@ -136,16 +146,20 @@ pub type CallerRefusal {
 pub type Approval =
   ports.Approval
 
+/// The two values of `Approval`.
 pub const approved = ports.Approved
 
 pub const not_approved = ports.NotApproved
 
-/// Answers the gateway about each call of a tool, with the key of its server.
-/// Without this channel the gateway sends nothing. `scopes` gives those whose
-/// records the holder of a token may use now. `approve` gets the token, the
-/// `server/tool`, the `params` and the mode of the tool now, and uses up the yes.
-/// `report` gets details that a client must not see. `authority` signs only
-/// certificates of gateways; our own pair follows. All three are PEM files.
+/// Answers the gateway about each call of a tool in the catalog, with the key of
+/// its server. Without this channel the gateway sends nothing.
+///
+/// - `scopes` gives those whose records the holder of a token may use now.
+/// - `approve` gets the token, the `server/tool`, the `params` and the mode of
+///   the tool now, and uses up the yes.
+/// - `report` gets details that a client must not see.
+/// - `authority` signs certificates of gateways and of nobody else; our own pair
+///   follows. All three are PEM files.
 pub fn decision_channel(
   store: Catalog,
   keys: Keys,
@@ -178,9 +192,12 @@ fn call_error(refusal: CallerRefusal) -> ports.CallError {
   }
 }
 
+/// The server that is not allowed: its name or address is not valid, or its
+/// name is there twice.
 pub type GatewayConfigRefusal =
   gateway_config.Refusal
 
+/// Names the server and never its address, which may hold a password.
 pub const gateway_config_refusal_to_string = gateway_config.refusal_to_string
 
 /// The configuration file of agentgateway, or the server that is not allowed.
@@ -213,9 +230,11 @@ pub fn gateway_config(
   ))
 }
 
+/// Whether a person is asked about each call of a tool.
 pub type Mode =
   catalog.Mode
 
+/// The two values of `Mode`.
 pub const allow = catalog.Allow
 
 pub const ask = catalog.Ask
@@ -241,6 +260,8 @@ pub type Published {
   Unchanged(version: Int)
 }
 
+/// Why the catalog or a key was not read or changed. After `CatalogUnavailable`
+/// the outcome may be unknown: the same call may be sent again.
 pub type CatalogRefusal {
   /// Up to 63 lowercase letters, digits and inner hyphens.
   BadServerName
@@ -259,6 +280,8 @@ pub type CatalogRefusal {
   CatalogBroken(detail: String)
 }
 
+/// The catalog in the database of the hub. A new version is in use at once or
+/// not stored at all.
 pub const catalog = catalog_postgres.catalog
 
 /// Puts a server into use, or its next version. `body` is JSON: `description`,
@@ -266,8 +289,9 @@ pub const catalog = catalog_postgres.catalog
 /// and `tools`. Leave out a tool to hide it. Each has `name`, `description`,
 /// `input_schema`, `mode` (`ask` for a person's yes to each call, or `allow`), and
 /// `output_schema`: of an answer the model sees only the fields that it names, and
-/// `{"type": "string"}` shows every text, errors too (`mcp_calls`). The caller
-/// checks that `person` may publish in `scope`.
+/// `{"type": "string"}` shows every text, errors too (`mcp_calls`).
+///
+/// The caller checks that `person` may publish in `scope`.
 pub fn publish_server(
   store: Catalog,
   scope scope: String,
@@ -285,9 +309,11 @@ pub fn publish_server(
   }
 }
 
+/// Whether people may use a server.
 pub type Switch =
   catalog.Switch
 
+/// The two values of `Switch`.
 pub const on = catalog.On
 
 pub const off = catalog.Off
@@ -348,9 +374,11 @@ fn catalog_error(error: ports.StoreError) -> CatalogRefusal {
   }
 }
 
+/// The encrypted keys of servers, one for a server.
 pub type Keys =
   ports.Keys
 
+/// The secret is shorter than 32 bytes.
 pub type KeysRefusal =
   vault.VaultError
 
@@ -360,9 +388,10 @@ pub fn keys(db: pog.Connection, secret: String) -> Result(Keys, KeysRefusal) {
 }
 
 /// Keeps the key that a server wants in this header, in place of the last one,
-/// and gives the address it is for: the one that the server has now. When that
-/// changes, calls stop until the key is given again. To an `http` address it goes
-/// in clear text. The caller checks who may do that in `scope`.
+/// and gives the address it is for: the one that the server has now. When a
+/// version has another address, calls stop until the key is given again. To an
+/// `http` address the key travels in clear text. The caller checks who may do
+/// that in `scope`.
 pub fn keep_server_key(
   store: Catalog,
   keys: Keys,

@@ -208,22 +208,29 @@ pub fn shares(request: Request) -> List(String) {
   request.shares
 }
 
+/// The key of the reservation: a repeat with the same content holds nothing
+/// twice.
 pub fn request_id(request: Request) -> String {
   request.request_id
 }
 
+/// The turn whose limits the request counts against.
 pub fn turn_id(request: Request) -> String {
   request.turn_id
 }
 
+/// The account whose budget pays. The limits of people and teams are in
+/// `shares`.
 pub fn account(request: Request) -> String {
   request.account
 }
 
+/// The budget and the limits of `shares` are those of this period.
 pub fn period(request: Request) -> String {
   request.period
 }
 
+/// Names the model that was asked for.
 pub fn route(request: Request) -> String {
   request.route
 }
@@ -273,14 +280,18 @@ pub fn model_actual(measured: Measured) -> String {
   measured.model_actual
 }
 
+/// At least 1.
 pub fn input_tokens(measured: Measured) -> Int {
   measured.input_tokens
 }
 
+/// May be 0.
 pub fn output_tokens(measured: Measured) -> Int {
   measured.output_tokens
 }
 
+/// The price in microdollars, at least 1. It may be above the maximum that was
+/// held.
 pub fn cost_micro(measured: Measured) -> Int {
   measured.cost_micro
 }

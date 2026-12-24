@@ -21,57 +21,88 @@ import gleam/int
 import gleam/result
 import gleam/string
 
+/// Runs a function when the VM is asked to stop. The VM waits until it returns.
 pub const on_sigterm = signal.on_sigterm
 
+/// Why the signal is not trapped.
 pub type SignalFailure =
   signal.Failure
 
+/// The reason as Elixir gave it.
 pub const signal_failure_to_string = signal.failure_to_string
 
 /// Ends the whole VM at once, with this exit code.
 pub const halt = signal.halt
 
+/// Why there is no public key or signature: the private key is not 32 bytes
+/// long.
 pub type SigningFailure =
   ed25519.Failure
 
+/// The public key of a private one, which is any 32 bytes.
 pub const ed25519_public_key = ed25519.public_key
 
+/// Takes the message and the private key. The signature has 64 bytes.
 pub const ed25519_sign = ed25519.sign
 
+/// Takes the message, the signature and the public key. A key of another length
+/// than 32 bytes verifies nothing.
 pub const ed25519_verify = ed25519.verify
 
 /// Sign-in at an OpenID Connect provider through `oidcc`.
 pub const oidc_start = oidc.start
 
+/// Why nothing keeps the settings of the provider. A provider that does not
+/// answer is no such failure: `oidc_start` tries again until it does.
 pub type OidcStartFailure =
   oidc.StartFailure
 
+/// The reason as Erlang wrote it, for the log.
 pub const oidc_start_failure_to_string = oidc.start_failure_to_string
 
+/// One client of the provider that `oidc_start` got under this `name`. The last
+/// three arguments make the caller's own errors: the provider said no, its
+/// answer did not pass a check, or it gave no clear answer.
 pub const oidc_client = oidc.client
 
+/// Where the person signs in. Takes the scopes, the `state` that comes back,
+/// the `nonce` that the token must hold and the verifier for PKCE.
 pub const oidc_sign_in_url = oidc.sign_in_url
 
+/// Exchanges the code of a finished sign-in. Takes the nonce and the verifier
+/// of `oidc_sign_in_url`.
 pub const oidc_exchange = oidc.exchange
 
+/// Asks the provider whether it still knows this person. Takes the refresh
+/// token and the subject that it must belong to.
 pub const oidc_refresh = oidc.refresh
 
+/// Why bytes were not sealed or not opened.
 pub type SealFailure =
   aes.Failure
 
+/// Encrypts with AES-256-GCM. Takes the bytes, a key of 32 bytes and what they
+/// are about, which is bound to them but not kept. Equal bytes give another
+/// result each time.
 pub const aes_seal = aes.seal
 
+/// The bytes that `aes_seal` got. Fails with another key, about another thing,
+/// or when somebody changed the sealed bytes.
 pub const aes_open = aes.open
 
 /// Convert only lost sockets that pog 4.1 cannot represent as a QueryError.
 pub const connected = database.connected
 
+/// The connections to one gRPC server.
 pub type Channel =
   grpc.Channel
 
+/// Why no channel was opened. A server that does not answer is no such failure:
+/// the first call finds it out.
 pub type GrpcOpenFailure =
   grpc.OpenFailure
 
+/// The reason alone, without the name of the channel.
 pub const grpc_open_failure_to_string = grpc.open_failure_to_string
 
 /// PEM files. Both sides prove who they are.
@@ -89,6 +120,7 @@ pub type Failure {
   Unreachable(detail: String)
 }
 
+/// Names a server for `call_grpc`. It does not wait for the server.
 pub fn open_grpc(
   name name: String,
   host host: String,
@@ -105,9 +137,11 @@ pub fn open_grpc(
   )
 }
 
+/// Why the server does not listen.
 pub type GrpcServeFailure =
   grpc_server.StartFailure
 
+/// The reason alone, without the address.
 pub const grpc_serve_failure_to_string = grpc_server.start_failure_to_string
 
 /// Answers unary gRPC calls over mutual TLS.
@@ -172,6 +206,8 @@ fn collect(
   }
 }
 
+/// Why there is no reply. After `HttpTimeout` or `HttpBroken` the server may
+/// still have done the work.
 pub type HttpFailure {
   HttpTimeout
   /// The certificate or the handshake was refused.
@@ -182,8 +218,12 @@ pub type HttpFailure {
   HttpBroken
 }
 
+/// Milliseconds of a clock that never goes back. Only the difference of two
+/// readings means anything.
 pub const monotonic_ms = clock.monotonic_ms
 
+/// Status, headers with lower-case names, and body. Any status is a reply, not
+/// a failure.
 pub type HttpReply =
   http_messages.Reply
 
@@ -203,6 +243,7 @@ pub fn http_post(
   |> http_send("post", _, timeout_ms)
 }
 
+/// The methods of `http_request`; `HttpPut` sends an empty body.
 pub type HttpMethod {
   HttpGet
   HttpPut
@@ -332,6 +373,8 @@ fn http_failure(failure: http_messages.Failure) -> HttpFailure {
 /// The worker that Oban calls for every job of ours.
 pub const queue_worker = "Ffi.Queue.Worker"
 
+/// Where Oban connects. It has a pool of its own, apart from the one of
+/// `storage`.
 pub type QueueDatabase {
   QueueDatabase(
     host: String,
@@ -343,6 +386,8 @@ pub type QueueDatabase {
   )
 }
 
+/// How far the connection is protected. `TlsUnverified` encrypts and does not
+/// check who answers.
 pub type QueueTls {
   TlsVerified
   TlsUnverified
@@ -360,6 +405,9 @@ pub type QueuePlan {
   )
 }
 
+/// One kind of job, one at a time on each node. `remaining_ms` gets the
+/// milliseconds since the attempt began and gives what is left; at 0 the job
+/// does not run and the attempt fails.
 pub type Queue {
   Queue(
     name: String,
@@ -368,19 +416,24 @@ pub type Queue {
   )
 }
 
+/// One attempt at a job. `attempt` counts from 1 up to `attempts`.
 pub type QueueJob {
   QueueJob(key: String, payload: String, attempt: Int, attempts: Int)
 }
 
+/// What to do with the job. `Repeat` runs it again after a pause while attempts
+/// are left, `Stop` never.
 pub type QueueAnswer {
   Completed
   Repeat(reason: String)
   Stop(reason: String)
 }
 
+/// Why Oban did not start.
 pub type QueueStartFailure =
   queue.StartFailure
 
+/// The reason alone, without the name of the instance.
 pub const queue_start_failure_to_string = queue.start_failure_to_string
 
 /// Starts one instance of Oban on the schema `jobs`, linked to the caller. All
@@ -395,6 +448,8 @@ pub fn start_queues(
   queue.start(instance, database, plan, queues)
 }
 
+/// The version of its tables that this Oban expects, whatever the database has.
 pub const queue_schema_version = queue.schema_version
 
+/// The first IPv4 address of a host, as this computer resolves its name.
 pub const ipv4 = address.ipv4

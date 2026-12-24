@@ -41,6 +41,7 @@ import tasks/ports
 import tasks/postgres as shared
 import tasks/waiting_for/handler as waiting_for_handler
 
+/// What a task is now. The head of this file says what each status means.
 pub type Status {
   Todo
   Ready
@@ -51,16 +52,20 @@ pub type Status {
   Cancelled
 }
 
+/// Why a worker cannot go on: a person has to say something, a right or a
+/// credential is missing, or something outside failed and may work later.
 pub type BlockReason {
   NeedsInput
   NoAccess
   Transient
 }
 
+/// What the worker said when it blocked the task.
 pub type Block {
   Block(reason: BlockReason, note: String)
 }
 
+/// One task with all that a board shows of it.
 pub type Task {
   Task(
     task_id: String,
@@ -89,6 +94,7 @@ pub type Outcome {
   Repeated
 }
 
+/// Why nothing was done. After `TryAgain` the outcome may be unknown.
 pub type Refusal {
   /// A value refused before it reached a table. The field is named.
   Invalid(field: String)
@@ -108,6 +114,7 @@ pub type Refusal {
   Failed(detail: String)
 }
 
+/// Its functions are for this module; other packages only pass it on.
 pub type Store =
   ports.Store
 
@@ -153,6 +160,7 @@ pub fn create(
   |> answered(outcome)
 }
 
+/// A task of another board is `UnknownTask`.
 pub fn get(
   store: Store,
   board_id board_id: String,
@@ -227,6 +235,9 @@ pub fn claim(
   |> answered(lease)
 }
 
+/// Sets the end of the lease to `ttl_seconds` from now, at most a day, also
+/// when that is earlier. After `StaleClaim` the worker has to stop: the task
+/// may be with another one.
 pub fn heartbeat(
   store: Store,
   board_id board_id: String,
@@ -251,6 +262,8 @@ pub fn finish(
   |> answered(outcome)
 }
 
+/// The attempt ends, and the task waits for `unblock`. `note` must not be
+/// empty. The same reason and note again are `Repeated`.
 pub fn block(
   store: Store,
   board_id board_id: String,
@@ -265,6 +278,8 @@ pub fn block(
   |> answered(outcome)
 }
 
+/// Gives the task back as `ready` without a result, so that it can be claimed
+/// again.
 pub fn release(
   store: Store,
   board_id board_id: String,
@@ -276,6 +291,8 @@ pub fn release(
   |> answered(outcome)
 }
 
+/// The owner lets a blocked task go on: it needs a new claim, and waits as
+/// `todo` while a parent is not done.
 pub fn unblock(
   store: Store,
   board_id board_id: String,
@@ -286,6 +303,8 @@ pub fn unblock(
   answer.handle(store, attempt, domain.Unblocked, None) |> answered(outcome)
 }
 
+/// The owner takes the result of a task in `review`, which is then `done`.
+/// Tasks that waited only for it become `ready`.
 pub fn accept(
   store: Store,
   board_id board_id: String,
@@ -317,6 +336,7 @@ pub fn cancel(
   cancel_handler.handle(store, board_id, task_id) |> answered(outcome)
 }
 
+/// Turns the answer of a slice into the public one, for the two public files.
 @internal
 pub fn answered(
   result: Result(a, ports.StoreError),
