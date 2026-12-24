@@ -4,6 +4,7 @@
       <UIcon name="i-lucide-cloud" class="size-6 text-primary" />
       <span class="font-semibold text-highlighted">Kumoren</span>
       <nav class="ml-6 flex gap-4">
+        <ULink to="/teams">Teams</ULink>
         <ULink to="/skills">Skills</ULink>
         <ULink to="/proposals">Proposed changes</ULink>
       </nav>
