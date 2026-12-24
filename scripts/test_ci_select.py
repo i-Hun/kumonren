@@ -137,6 +137,12 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n", text)
 
 
+    def test_the_final_job_runs_after_a_failure_and_not_in_a_cancelled_run(self):
+        text = (ROOT / ".github/workflows/ci.yml").read_text()
+        final = re.split(r"^  ci:$", text, flags=re.M)[1]
+        self.assertIn("\n    if: ${{ !cancelled() }}\n", final)
+
+
 class VerdictTest(unittest.TestCase):
     def offenders(self, selected=("ui",), **results):
         needs = {"rules": "success", "ui": "success", "kind": "skipped"} | results

@@ -308,7 +308,9 @@ jobs:
 
   ci:
     needs: [rules, gleam, ui, ui-e2e, compose, scenario, sign-in, mcp-hub, queue-nodes, kind]
-    if: always()
+    # Not always(): that job would still wait for a runner in a cancelled run, and the run of the
+    # newer push waits behind it.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
