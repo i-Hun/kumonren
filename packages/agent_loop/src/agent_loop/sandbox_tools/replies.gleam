@@ -26,7 +26,9 @@ pub fn reply(
   limit: Int,
 ) -> Result(String, String) {
   case request, output.timed_out, output.exit_code {
-    domain.Bash(..), _, _ -> Ok(bash(output, seconds, limit))
+    // A command stopped by its time limit is a failure, unlike any exit code.
+    domain.Bash(..), True, _ -> Error(bash(output, seconds, limit))
+    domain.Bash(..), False, _ -> Ok(bash(output, seconds, limit))
     domain.Read(..), True, _
     | domain.Search(..), True, _
     | domain.Write(..), True, _

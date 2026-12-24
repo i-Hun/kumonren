@@ -105,7 +105,7 @@ pub fn control_during_a_correction_write_preserves_only_the_commit_test() {
   )
 }
 
-pub fn recovery_preserves_unknown_results_and_skips_unstarted_calls_test() {
+pub fn recovery_preserves_unknown_results_and_stops_the_queue_test() {
   let script = pending([support.read_call("r"), support.write_call("w")])
   let saved = list.append(script.entries, [domain.Dispatched("r")])
   let inbox = process.new_subject()
@@ -122,7 +122,7 @@ pub fn recovery_preserves_unknown_results_and_skips_unstarted_calls_test() {
   assert list.drop(request.messages, 3)
     == [
       ports.ToolResult("r", domain.unknown_outcome_text, None),
-      ports.ToolResult("w", domain.skipped_text, None),
+      ports.ToolResult("w", domain.not_run_text, None),
       ports.User("do not write"),
     ]
 }
@@ -156,7 +156,7 @@ pub fn a_lost_correction_record_leaves_the_call_pending_test() {
   assert support.requested(logs) == []
 }
 
-pub fn finish_waits_for_all_batches_but_permits_only_one_effect_test() {
+pub fn finish_waits_for_all_batches_of_a_reply_test() {
   let first = support.read_call("first")
   let write = support.write_call("write")
   let extra = support.write_call("extra")
@@ -185,13 +185,13 @@ pub fn finish_waits_for_all_batches_but_permits_only_one_effect_test() {
       ),
     )
   assert result.outcome == domain.Finished("done")
-  assert support.executed(logs) == [[first], [write], [last]]
+  assert support.executed(logs) == [[first], [write], [extra], [last]]
   let assert [_, request] = support.requested(logs)
   assert list.drop(request.messages, 3)
     == [
       ports.ToolResult("first", "result:read", None),
       ports.ToolResult("write", "result:write", None),
-      ports.ToolResult("extra", domain.effect_limit_text, None),
+      ports.ToolResult("extra", "result:write", None),
       ports.ToolResult("last", "result:read", None),
       ports.User("new"),
     ]

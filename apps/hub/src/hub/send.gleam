@@ -18,6 +18,7 @@ import hub/gateway.{type Gateway}
 import hub/reply
 import hub/send_delivery
 import hub/send_record
+import hub/send_reply
 import hub/turn_access
 import identity
 import sessions
@@ -48,9 +49,6 @@ const call_id_limit = 256
 
 const arguments_text =
   "not sent: the arguments must be an object with the string \"text\" alone"
-
-const unknown_text =
-  "outcome unknown: it may or may not have been sent, and it will not be sent again. To try again make a new call: the person is asked again"
 
 type Call {
   Call(grant: identity.Grant, id: String, arguments: String)
@@ -158,10 +156,7 @@ fn holding(
 }
 
 fn content(text: String) -> Response {
-  reply.ok(
-    [#("state", json.string("done")), #("content", json.string(text))],
-    200,
-  )
+  send_reply.done(text)
 }
 
 fn refuse(
@@ -197,7 +192,7 @@ fn recorded(
   ))
   case record {
     Some(approvals.Send(result: Some(result))) -> content(result)
-    Some(approvals.Send(result: None)) -> content(unknown_text)
+    Some(approvals.Send(result: None)) -> send_reply.unknown()
     None -> otherwise()
   }
 }
@@ -358,20 +353,23 @@ fn send_once(
   }
   case used {
     Ok(Nil) ->
-      send_delivery.deliver(
-        context,
-        gateway,
-        send_delivery.Delivery(
-          turn_id:,
-          call_id: call.id,
-          send_id: id,
-          owner:,
-          tool:,
-          text:,
-        ),
-      )
-      |> result.unwrap(unknown_text)
-      |> content
+      case
+        send_delivery.deliver(
+          context,
+          gateway,
+          send_delivery.Delivery(
+            turn_id:,
+            call_id: call.id,
+            send_id: id,
+            owner:,
+            tool:,
+            text:,
+          ),
+        )
+      {
+        Ok(result) -> content(result)
+        Error(Nil) -> send_reply.unknown()
+      }
     Error(Claim(refusal)) -> reply.refuse(refusal)
     Error(Stored(refusal)) ->
       case refusal {
