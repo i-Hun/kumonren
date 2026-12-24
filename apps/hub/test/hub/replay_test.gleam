@@ -338,6 +338,7 @@ pub fn replay_stops_the_queue_of_changes_at_the_failed_one_test() -> Nil {
       final,
     ])
   let assert Error(_) = replay.check("test", went_on, answers, examples.done)
+  Nil
 }
 
 /// The loop gives the name of an image to the next request, so a replay has to

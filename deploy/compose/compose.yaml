@@ -69,12 +69,19 @@ services:
       # Without both there is no Mattermost bot.
       KUMOREN_MATTERMOST_URL: ${KUMOREN_MATTERMOST_URL:-}
       KUMOREN_MATTERMOST_TOKEN: ${KUMOREN_MATTERMOST_TOKEN:-}
+      # The gateway to MCP servers. The hub takes all of these or none.
+      KUMOREN_MCP_CERTIFICATES: /certificates
+      KUMOREN_MCP_SECRET: ${KUMOREN_MCP_SECRET:?run up.sh}
+      KUMOREN_MCP_GATEWAY_CONFIG: /gateway/config.json
+      KUMOREN_MCP_HOST: hub
       LAUNCHER_TOKEN: ${LAUNCHER_TOKEN:?run up.sh}
       KUMOREN_REPORT_A: /reports/smoke-a.json
       KUMOREN_REPORT_B: /reports/smoke-b.json
     volumes:
       - ./reports:/reports:ro
-    networks: [default, database, engine]
+      - mcp-hub-certificates:/certificates:ro
+      - mcp-gateway-config:/gateway
+    networks: [default, database, engine, mcp]
     ports:
       - "127.0.0.1:4000:4000"
     read_only: true
@@ -82,6 +89,8 @@ services:
     security_opt: ["no-new-privileges:true"]
     depends_on:
       migrate:
+        condition: service_completed_successfully
+      mcp-certificates:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4000/healthz"]
@@ -162,11 +171,69 @@ services:
       timeout: 5s
       retries: 90
 
+  # Sends the calls of MCP tools to their servers, only after a yes of the hub.
+  # Someone else's service, Apache-2.0: github.com/agentgateway/agentgateway.
+  # Nothing but the hub shares a network with it.
+  mcp-gateway:
+    image: ghcr.io/agentgateway/agentgateway:v1.8.1@sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695
+    command: ["-f", "/gateway/config.json"]
+    user: "10001"
+    environment:
+      # Without one the gateway makes a key and writes it into its configuration.
+      SESSION_KEY: ${KUMOREN_MCP_SESSION_KEY:?run up.sh}
+      IPV6_ENABLED: "false"
+    networks: [mcp]
+    volumes:
+      - mcp-gateway-certificates:/certificates:ro
+      - mcp-gateway-config:/gateway:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: on-failure
+    depends_on:
+      hub:
+        condition: service_healthy
+
+  # An authority for the hub and the gateway alone. The image is the one of
+  # OpenShell, because it can make certificates and is here already.
+  mcp-keys:
+    image: &openshell quay.io/ai-openshell/gateway:0.1.11
+    user: "0"
+    command: ["generate-certs", "--output-dir", "/keys", "--server-san", "hub"]
+    environment:
+      HOME: /tmp
+      OPENSHELL_TELEMETRY_ENABLED: "false"
+    network_mode: none
+    volumes:
+      - mcp-keys:/keys
+
+  # Each of the two sees its own key and no other.
+  mcp-certificates:
+    image: postgres:18-alpine
+    entrypoint:
+      - sh
+      - -c
+      - |
+        set -e
+        cd /keys
+        install -o 10001 -m 0400 ca.crt server/tls.crt server/tls.key /hub/
+        install -o 10001 -m 0400 ca.crt client/tls.crt client/tls.key /gateway/
+        chown 10001 /config
+    network_mode: none
+    volumes:
+      - mcp-keys:/keys:ro
+      - mcp-hub-certificates:/hub
+      - mcp-gateway-certificates:/gateway
+      - mcp-gateway-config:/config
+    depends_on:
+      mcp-keys:
+        condition: service_completed_successfully
+
   # Someone else's service, Apache-2.0: github.com/ai-openshell/openshell.
   # It owns the Docker socket and with it this computer, so nothing of ours but
   # the launcher shares a network with it.
   openshell:
-    image: &openshell quay.io/ai-openshell/gateway:0.1.11
+    image: *openshell
     user: "0"
     command: []
     environment:
@@ -222,6 +289,7 @@ networks:
     internal: true
   engine:
     internal: true
+  mcp:
 
 # Optional, only for the download of packages in a build.
 secrets:
@@ -231,3 +299,7 @@ secrets:
 volumes:
   postgres:
   launcher-certificates:
+  mcp-keys:
+  mcp-hub-certificates:
+  mcp-gateway-certificates:
+  mcp-gateway-config:

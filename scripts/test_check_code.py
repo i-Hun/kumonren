@@ -223,6 +223,34 @@ class CheckerTest(unittest.TestCase):
                 else:
                     (self.root / name).unlink()
 
+    def test_the_web_interface_may_hold_typescript_and_vue(self):
+        for name in ("app/pages/index.vue", "nuxt.config.ts", "eslint.config.mjs"):
+            self.write(f"kumoren-ui/{name}", "export default {}\n")
+        for directory in ("node_modules", ".nuxt", ".output", ".data", "test-results", "playwright-report"):
+            self.write(f"kumoren-ui/{directory}/x/dependency.js", "")
+            self.write(f"kumoren-ui/{directory}/x/README.md", "not ours")
+        self.assertEqual(Checker(self.root).run(), [])
+
+    def test_the_web_interface_holds_no_other_code(self):
+        for name, expected in (
+            ("kumoren-ui/a.gleam", "Gleam code lives in"),
+            ("kumoren-ui/a/sql/find.sql", "SQL lives in"),
+            ("kumoren-ui/a.ex", "our code is Gleam"),
+            ("kumoren-ui/a.js", "our code is Gleam"),
+            ("kumoren-ui/app/other.mjs", "our code is Gleam"),
+            ("kumoren-ui.ts", "our code is Gleam"),
+            ("web/a.ts", "our code is Gleam"),
+            ("web/a.vue", "our code is Gleam"),
+            ("web/kumoren-ui/a.ts", "our code is Gleam"),
+            ("packages/a/src/a/a.ts", "our code is Gleam"),
+            ("web/node_modules/x.js", "our code is Gleam"),
+        ):
+            with self.subTest(name):
+                self.write(name, "")
+                found = Checker(self.root).run()
+                self.assertTrue(any(line.startswith(name) and expected in line for line in found), found)
+                (self.root / name).unlink()
+
     def test_allowed_sql_is_green(self):
         for sql in GOOD_SQL:
             with self.subTest(sql):

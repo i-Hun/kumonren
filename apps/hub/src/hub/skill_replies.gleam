@@ -1,0 +1,140 @@
+//// What the requests about skills share: how one is read and how it is
+//// answered. A skill is named by the path, its owner by the query `scope`. One
+//// that the person may not use looks to them as if it did not exist.
+
+import gleam/dynamic/decode.{type Decoder, type Dynamic}
+import gleam/json.{type Json}
+import gleam/list
+import gleam/result
+import hub/reply
+import hub/skills.{type Address, type Stop, Address, Rights, Skill}
+import registry
+import rights
+import skill_hub
+import wisp.{type Request, type Response}
+
+pub fn query(request: Request, name: String) -> Result(String, Nil) {
+  wisp.get_query(request) |> list.key_find(name)
+}
+
+/// The values of the path start with the name of the skill.
+pub fn addressed(
+  request: Request,
+  values: List(String),
+  next: fn(Address, List(String)) -> Response,
+) -> Response {
+  case values, query(request, "scope") {
+    [name, ..rest], Ok(scope) -> next(Address(scope, name), rest)
+    [_, ..], Error(Nil) -> reply.problem("missing_scope", 422)
+    [], _ -> wisp.not_found()
+  }
+}
+
+pub fn body(
+  request: Request,
+  decoder: Decoder(a),
+  next: fn(a) -> Response,
+) -> Response {
+  use data: Dynamic <- wisp.require_json(request)
+  case decode.run(data, decoder) {
+    Ok(wanted) -> next(wanted)
+    Error(_) -> invalid("body")
+  }
+}
+
+pub fn file() -> Decoder(skill_hub.File) {
+  use path <- decode.field("path", decode.string)
+  use text <- decode.field("text", decode.string)
+  decode.success(skill_hub.File(path:, text:))
+}
+
+pub fn file_json(file: skill_hub.File) -> Json {
+  json.object([
+    #("path", json.string(file.path)),
+    #("text", json.string(file.text)),
+  ])
+}
+
+pub fn finding_json(finding: skill_hub.Finding) -> Json {
+  json.object([
+    #("file", json.string(finding.file)),
+    #("code", json.string(finding.code)),
+    #("detail", json.string(finding.detail)),
+  ])
+}
+
+pub fn answer(result: Result(List(#(String, Json)), Stop)) -> Response {
+  answer_about("unknown_skill", result)
+}
+
+/// `unknown` is the word for something that is not there or not for this
+/// person.
+pub fn answer_about(
+  unknown: String,
+  result: Result(List(#(String, Json)), Stop),
+) -> Response {
+  case result {
+    Ok(fields) -> reply.ok(fields, 200)
+    Error(stop) -> refuse(stop, unknown)
+  }
+}
+
+pub fn written(result: Result(registry.Outcome, Stop)) -> Response {
+  answer(result.map(result, outcome_fields))
+}
+
+pub fn outcome_fields(outcome: registry.Outcome) -> List(#(String, Json)) {
+  [#("replayed", json.bool(outcome == registry.Repeated))]
+}
+
+pub fn invalid(field: String) -> Response {
+  reply.ok(
+    [#("error", json.string("invalid")), #("field", json.string(field))],
+    422,
+  )
+}
+
+fn refuse(stop: Stop, unknown: String) -> Response {
+  case stop {
+    Rights(rights.NotFound) | Rights(rights.Invalid(_)) ->
+      reply.problem(unknown, 404)
+    Rights(rights.Denied) -> reply.problem("forbidden", 403)
+    Rights(rights.TryAgain) -> reply.problem("try_again", 503)
+    Rights(rights.Failed(detail:)) -> reply.defect("rights: " <> detail)
+    Rights(rights.TeamExists)
+    | Rights(rights.RoleChanged)
+    | Rights(rights.LastAdministrator)
+    | Rights(rights.AdministratorExists) ->
+      reply.defect("skills: unexpected refusal of rights")
+    Skill(skill_hub.CheckFailed(findings:)) ->
+      reply.ok(
+        [
+          #("error", json.string("check_failed")),
+          #("findings", json.array(findings, finding_json)),
+        ],
+        422,
+      )
+    Skill(skill_hub.NeverChecked) -> reply.problem("never_checked", 409)
+    Skill(skill_hub.AccessChanged) -> reply.problem("access_changed", 409)
+    Skill(skill_hub.ProposalIdReused) -> reply.problem("id_reused", 409)
+    Skill(skill_hub.AlreadyDecided) -> reply.problem("already_decided", 409)
+    Skill(skill_hub.Refused(refusal)) -> refused(refusal, unknown)
+  }
+}
+
+fn refused(refusal: registry.Refusal, unknown: String) -> Response {
+  case refusal {
+    registry.NotFound -> reply.problem(unknown, 404)
+    // The registry's word for the stored text is the files of the request.
+    registry.Invalid(field: "body") -> invalid("files")
+    registry.Invalid(field:) -> invalid(field)
+    registry.DraftExists(_) -> reply.problem("draft_exists", 409)
+    registry.VersionNotNext(_) -> reply.problem("version_not_next", 409)
+    registry.ReviewBusy(_) -> reply.problem("review_busy", 409)
+    registry.WrongState(_) -> reply.problem("wrong_state", 409)
+    registry.TextChanged -> reply.problem("text_changed", 409)
+    registry.LabelMoved -> reply.problem("label_moved", 409)
+    registry.TryAgain -> reply.problem("try_again", 503)
+    registry.Failed(detail:) -> reply.defect("skills: " <> detail)
+  }
+}

@@ -29,7 +29,7 @@ pub fn skill_operation(of: Operation) -> Nil {
 }
 
 /// The two statuses of a database that fails.
-fn failures(
+pub fn failures(
   of: Operation,
   skills: Skills,
   request: Request,

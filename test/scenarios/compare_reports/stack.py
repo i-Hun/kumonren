@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 COMPOSE = HERE.parents[2] / "deploy/compose/compose.yaml"
 SECRETS = (
     "POSTGRES_PASSWORD", "KUMOREN_TOKEN", "LAUNCHER_TOKEN", "KUMOREN_ENGINE_TOKEN",
-    "KUMOREN_TURN_KEY", "KUMOREN_MODEL_KEY",
+    "KUMOREN_TURN_KEY", "KUMOREN_MODEL_KEY", "KUMOREN_MCP_SECRET", "KUMOREN_MCP_SESSION_KEY",
 )
 # A proxy of this computer must not get requests for 127.0.0.1.
 HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))

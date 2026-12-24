@@ -229,6 +229,101 @@
         }
       }
     },
+    "/api/v1/skills/{name}/access": {
+      "get": {
+        "summary": "Which other scopes may use a skill: every change, for whoever writes it.",
+        "parameters": [{"$ref": "#/components/parameters/SkillName"}, {"$ref": "#/components/parameters/Scope"}],
+        "responses": {
+          "200": {"description": "The changes, by scope and number.", "content": {"application/json": {"schema": {"type": "object", "required": ["changes"], "properties": {"changes": {"type": "array", "items": {"$ref": "#/components/schemas/SkillAccessChange"}}}, "additionalProperties": false}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"description": "forbidden", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["forbidden"]}}, "additionalProperties": false}}}},
+          "404": {"description": "unknown_skill", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_skill"]}}, "additionalProperties": false}}}},
+          "422": {"description": "invalid, missing_scope", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid", "missing_scope"]}, "field": {"type": "string"}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "put": {
+        "summary": "Let another scope use a skill, or take that back.",
+        "parameters": [{"$ref": "#/components/parameters/SkillName"}, {"$ref": "#/components/parameters/Scope"}],
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["with", "given", "seen"], "properties": {"with": {"type": "string", "description": "The other scope."}, "given": {"type": "boolean"}, "seen": {"type": "integer", "description": "Number of the last change for that scope in the list, 0 when there is none."}}}}}},
+        "responses": {
+          "200": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["replayed"], "properties": {"replayed": {"type": "boolean", "description": "It was stored before."}}, "additionalProperties": false}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"description": "forbidden", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["forbidden"]}}, "additionalProperties": false}}}},
+          "404": {"description": "unknown_skill", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_skill"]}}, "additionalProperties": false}}}},
+          "409": {"description": "access_changed", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["access_changed"]}}, "additionalProperties": false}}}},
+          "413": {"$ref": "#/components/responses/TooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedType"},
+          "422": {"description": "invalid, missing_scope", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid", "missing_scope"]}, "field": {"type": "string"}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/skill-proposals": {
+      "get": {
+        "summary": "Proposed changes to the skills that the person writes, and those that their scopes sent, the oldest first.",
+        "responses": {
+          "200": {"description": "The proposals, without their files.", "content": {"application/json": {"schema": {"type": "object", "required": ["proposals"], "properties": {"proposals": {"type": "array", "items": {"$ref": "#/components/schemas/SkillProposal"}}}, "additionalProperties": false}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/skill-proposals/{id}": {
+      "get": {
+        "summary": "One proposed change with its files.",
+        "parameters": [{"$ref": "#/components/parameters/ProposalId"}],
+        "responses": {
+          "200": {"description": "The proposal.", "content": {"application/json": {"schema": {"type": "object", "required": ["id", "scope", "name", "from", "base", "sha256", "note", "proposed_by", "proposed_at", "state", "version", "answer", "decided_by", "files"], "properties": {"id": {"type": "string"}, "scope": {"type": "string"}, "name": {"type": "string"}, "from": {"type": "string"}, "base": {"type": "integer"}, "sha256": {"type": "string"}, "note": {"type": "string"}, "proposed_by": {"type": "string"}, "proposed_at": {"type": "string"}, "state": {"type": "string", "enum": ["waiting", "taken", "declined"]}, "version": {"type": ["integer", "null"], "description": "The draft that a taken proposal became."}, "answer": {"type": ["string", "null"], "description": "Why it was declined."}, "decided_by": {"type": ["string", "null"]}, "files": {"type": "array", "items": {"$ref": "#/components/schemas/SkillFile"}}}, "additionalProperties": false}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "unknown_proposal", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_proposal"]}}, "additionalProperties": false}}}},
+          "422": {"description": "invalid", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid"]}, "field": {"type": "string"}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "put": {
+        "summary": "Propose a change to a skill that the person may use, from a scope where they write. A repeat with the same id stores nothing twice.",
+        "parameters": [{"$ref": "#/components/parameters/ProposalId"}],
+        "requestBody": {"required": true, "x-max-body-bytes": 3500000, "content": {"application/json": {"schema": {"type": "object", "required": ["scope", "name", "from", "base", "files", "note"], "properties": {"scope": {"type": "string", "description": "Owner of the skill."}, "name": {"type": "string"}, "from": {"type": "string", "description": "The scope that proposes."}, "base": {"type": "integer", "description": "The version that was changed: one that was in use."}, "files": {"type": "array", "items": {"$ref": "#/components/schemas/SkillFile"}}, "note": {"type": "string", "description": "Why, for the owner."}}}}}},
+        "responses": {
+          "200": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["replayed"], "properties": {"replayed": {"type": "boolean", "description": "It was stored before."}}, "additionalProperties": false}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "unknown_skill", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_skill"]}}, "additionalProperties": false}}}},
+          "409": {"description": "id_reused", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["id_reused"]}}, "additionalProperties": false}}}},
+          "413": {"$ref": "#/components/responses/TooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedType"},
+          "422": {"description": "invalid, check_failed", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid", "check_failed"]}, "field": {"type": "string"}, "findings": {"type": "array", "items": {"$ref": "#/components/schemas/SkillFinding"}}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/skill-proposals/{id}/decision": {
+      "post": {
+        "summary": "Take a proposed change as the next draft or decline it, for whoever publishes the skill.",
+        "parameters": [{"$ref": "#/components/parameters/ProposalId"}],
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["decision"], "properties": {"decision": {"type": "string", "enum": ["take", "decline"]}, "version": {"type": "integer", "description": "For take: the number of the new draft."}, "answer": {"type": "string", "description": "For decline: why."}}}}}},
+        "responses": {
+          "200": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["replayed"], "properties": {"replayed": {"type": "boolean", "description": "It was stored before."}}, "additionalProperties": false}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"description": "forbidden", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["forbidden"]}}, "additionalProperties": false}}}},
+          "404": {"description": "unknown_proposal", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_proposal"]}}, "additionalProperties": false}}}},
+          "409": {"description": "already_decided, draft_exists, version_not_next, wrong_state", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["already_decided", "draft_exists", "version_not_next", "wrong_state"]}}, "additionalProperties": false}}}},
+          "413": {"$ref": "#/components/responses/TooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedType"},
+          "422": {"description": "invalid", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid"]}, "field": {"type": "string"}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/v1/skills/{name}/versions/{version}": {
       "get": {
         "summary": "The files of one version in any state and what the check finds in them.",
@@ -294,6 +389,7 @@
       "LastEventId": {"name": "last-event-id", "in": "header", "required": false, "schema": {"type": "string", "pattern": "^ *[0-9]+ *$"}, "description": "The number of the last event that the reader has. Without it the stream starts at the first."},
       "SkillName": {"name": "name", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-z0-9-]{1,64}$"}, "description": "Name of the skill."},
       "Version": {"name": "version", "in": "path", "required": true, "schema": {"type": "integer"}},
+      "ProposalId": {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 128}, "description": "Chosen by the one who proposes."},
       "Scope": {"name": "scope", "in": "query", "required": true, "schema": {"type": "string"}, "description": "Owner of the skill: personal/<person>, team/<name> or company. One that the person may not use is answered 404 like an unknown skill."}
     },
     "responses": {
@@ -313,7 +409,9 @@
       "Task": {"type": "object", "required": ["id", "title", "status", "parts"], "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "body": {"type": "string", "description": "Left out of a done or cancelled task in a list."}, "status": {"type": "string", "enum": ["todo", "ready", "running", "blocked", "review", "done", "cancelled"]}, "parts": {"type": "array", "items": {"type": "string"}}}, "additionalProperties": false},
       "SkillFile": {"type": "object", "required": ["path", "text"], "properties": {"path": {"type": "string", "description": "Relative to the skill."}, "text": {"type": "string"}}, "additionalProperties": false},
       "SkillFinding": {"type": "object", "required": ["file", "code", "detail"], "properties": {"file": {"type": "string"}, "code": {"type": "string"}, "detail": {"type": "string"}}, "additionalProperties": false},
-      "SkillInUse": {"type": "object", "required": ["scope", "name", "description", "version", "sha256"], "properties": {"scope": {"type": "string"}, "name": {"type": "string"}, "description": {"type": "string"}, "version": {"type": "integer"}, "sha256": {"type": "string"}}, "additionalProperties": false}
+      "SkillInUse": {"type": "object", "required": ["scope", "name", "description", "version", "sha256"], "properties": {"scope": {"type": "string"}, "name": {"type": "string"}, "description": {"type": "string"}, "version": {"type": "integer"}, "sha256": {"type": "string"}}, "additionalProperties": false},
+      "SkillAccessChange": {"type": "object", "required": ["with", "number", "given", "changed_by", "changed_at"], "properties": {"with": {"type": "string"}, "number": {"type": "integer"}, "given": {"type": "boolean"}, "changed_by": {"type": "string"}, "changed_at": {"type": "string"}}, "additionalProperties": false},
+      "SkillProposal": {"type": "object", "required": ["id", "scope", "name", "from", "base", "sha256", "note", "proposed_by", "proposed_at", "state", "version", "answer", "decided_by"], "properties": {"id": {"type": "string"}, "scope": {"type": "string"}, "name": {"type": "string"}, "from": {"type": "string"}, "base": {"type": "integer"}, "sha256": {"type": "string"}, "note": {"type": "string"}, "proposed_by": {"type": "string"}, "proposed_at": {"type": "string"}, "state": {"type": "string", "enum": ["waiting", "taken", "declined"]}, "version": {"type": ["integer", "null"], "description": "The draft that a taken proposal became."}, "answer": {"type": ["string", "null"], "description": "Why it was declined."}, "decided_by": {"type": ["string", "null"]}}, "additionalProperties": false}
     }
   }
 }
