@@ -325,4 +325,16 @@ if docker compose exec -T engine nslookup mcp-gateway >/dev/null 2>&1; then
   fail "the engine reaches the gateway"
 fi
 echo "ok: the gateway reads the servers of the catalog and takes no call without a token"
+# The scheduled tasks run inside the hub, with its role in the database.
+maintained=0
+for _ in $(seq 30); do
+  tasks="$(docker compose exec -T hub /app/entrypoint.sh run maintenance)"
+  if [ "$(echo "$tasks" | grep -c '^maintenance_.*: completed,')" -eq 2 ]; then
+    maintained=1
+    break
+  fi
+  sleep 2
+done
+[ "$maintained" -eq 1 ] || fail "maintenance did not run: $tasks"
+echo "ok: the scheduled tasks ran"
 echo "compose smoke: ok"

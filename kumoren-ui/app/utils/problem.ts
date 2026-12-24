@@ -19,6 +19,16 @@ const messages: Record<string, string> = {
   unknown_server: 'There is no such service, or it is not for you.',
   no_public_address: 'The hub does not know its own address. Tell whoever runs Kumoren.',
   try_again: 'The hub is busy. Try again.',
+  unknown_task: 'There is no such task on this board.',
+  not_allowed: 'The task does not allow this as it is now.',
+  stale_claim: 'Somebody else moved the task on meanwhile.',
+  cycle: 'A task cannot wait for itself, also not through other tasks.',
+  no_sandbox: 'This hub has no sandbox, so the agent cannot run here.',
+  task_conversation_used:
+    'You wrote into the conversation of this attempt before. Start again for a new one.',
+  idempotency_key_reused: 'An earlier try with other words arrived.',
+  turn_refused: 'The turn of the agent was refused.',
+  not_assignee: 'The task is not yours.',
 }
 
 /** What to tell the person about an answer that is not a success. */
@@ -28,7 +38,11 @@ export function problemText(error: unknown, status: number): string {
     field?: string
   }
   if (body.error === 'invalid' && body.field) return `The field "${body.field}" is not valid.`
-  return (body.error && messages[body.error]) || `The hub refused the request (${status}).`
+  const known = body.error && messages[body.error]
+  if (known) return known
+  const field = body.error?.match(/^invalid_(\w+)$/)?.[1]
+  if (field) return `The field "${field}" is not valid.`
+  return `The hub refused the request (${status}).`
 }
 
 /** The findings of the check, if the answer holds some. */
