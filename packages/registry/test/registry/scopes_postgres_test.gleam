@@ -4,7 +4,7 @@
 import gleam/list
 import gleam/option.{None, Some}
 import registry
-import registry/db.{digest, fresh, history, move, publish, start, text, with_db}
+import registry/db
 
 /// Every call that a stranger can make, as the text of its answer.
 fn answers(
@@ -29,7 +29,7 @@ fn answers(
       scopes:,
       record:,
       version:,
-      sha256: digest(body),
+      sha256: db.digest(body),
       step:,
       person: "eve",
     )
@@ -49,7 +49,7 @@ fn answers(
   let writes = [
     save(1, "a", None),
     save(2, "b", None),
-    save(2, "c", Some(digest("b"))),
+    save(2, "c", Some(db.digest("b"))),
     save(3, "c", None),
     change(1, "a", registry.Publish),
     change(2, "b", registry.Submit),
@@ -75,26 +75,26 @@ fn forget(result: Result(a, e)) -> Result(Nil, e) {
   }
 }
 
-pub fn a_hidden_record_looks_like_an_absent_one_test() {
-  use db <- with_db
+pub fn a_hidden_record_looks_like_an_absent_one_test() -> Nil {
+  use db <- db.with_db
   let store = registry.postgres(db)
-  let record = fresh()
-  publish(store, record, 1, "a")
-  let assert Ok(_) = start(store, record, 2, "b")
-  let assert Ok(_) = move(store, record, 1, 0, "ann")
-  let before = history(store, record)
+  let record = db.fresh()
+  db.publish(store, record, 1, "a")
+  let assert Ok(_) = db.start(store, record, 2, "b")
+  let assert Ok(_) = db.move(store, record, 1, 0, "ann")
+  let before = db.history(store, record)
   use scopes <- list.each([[], ["team/other"], ["team"]])
   let hidden = answers(store, scopes, record)
   assert list.unique(hidden) == [Error(registry.NotFound)]
-  assert hidden == answers(store, scopes, fresh())
-  assert history(store, record) == before
+  assert hidden == answers(store, scopes, db.fresh())
+  assert db.history(store, record) == before
 }
 
-pub fn one_of_several_scopes_is_enough_test() {
-  use db <- with_db
+pub fn one_of_several_scopes_is_enough_test() -> Nil {
+  use db <- db.with_db
   let store = registry.postgres(db)
-  let record = fresh()
-  let assert Ok(_) = start(store, record, 1, "a")
+  let record = db.fresh()
+  let assert Ok(_) = db.start(store, record, 1, "a")
   let assert Ok(#(version, "a")) =
     registry.read_version(
       store,
@@ -105,24 +105,24 @@ pub fn one_of_several_scopes_is_enough_test() {
   assert version.state == registry.Draft
 }
 
-pub fn scope_kind_and_name_together_are_the_key_test() {
-  use db <- with_db
+pub fn scope_kind_and_name_together_are_the_key_test() -> Nil {
+  use db <- db.with_db
   let store = registry.postgres(db)
-  let record = fresh()
+  let record = db.fresh()
   let others = [
     registry.Record(..record, kind: registry.McpServer),
     registry.Record(..record, kind: registry.AgentProfile),
     registry.Record(..record, name: "year-report"),
-    registry.Record(..record, scope: fresh().scope),
+    registry.Record(..record, scope: db.fresh().scope),
   ]
-  publish(store, record, 1, "a")
-  let assert Ok(_) = move(store, record, 1, 0, "ann")
+  db.publish(store, record, 1, "a")
+  let assert Ok(_) = db.move(store, record, 1, 0, "ann")
   use other <- list.each(others)
-  assert text(store, other, registry.Numbered(1)) == Error(registry.NotFound)
-  publish(store, other, 1, "b")
-  assert text(store, other, registry.Labelled("production"))
+  assert db.text(store, other, registry.Numbered(1)) == Error(registry.NotFound)
+  db.publish(store, other, 1, "b")
+  assert db.text(store, other, registry.Labelled("production"))
     == Error(registry.NotFound)
-  assert move(store, other, 1, 0, "ann") == Ok(registry.Done)
-  assert text(store, other, registry.Labelled("production")) == Ok("b")
-  assert text(store, record, registry.Labelled("production")) == Ok("a")
+  assert db.move(store, other, 1, 0, "ann") == Ok(registry.Done)
+  assert db.text(store, other, registry.Labelled("production")) == Ok("b")
+  assert db.text(store, record, registry.Labelled("production")) == Ok("a")
 }

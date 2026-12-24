@@ -18,7 +18,7 @@ fn events(content: String) -> List(Recorded) {
 
 const command = Command(turn_id: "turn", result: 3, offset: 0, bytes: 4)
 
-pub fn a_result_is_read_in_parts_test() {
+pub fn a_result_is_read_in_parts_test() -> Nil {
   let store = support.holding(events("abcdef"))
   assert handler.handle(store, command) == Ok(Part("abcd", Some(4), 6))
   assert handler.handle(store, Command(..command, offset: 4))
@@ -27,7 +27,7 @@ pub fn a_result_is_read_in_parts_test() {
     == Ok(Part("", None, 6))
 }
 
-pub fn a_wrong_position_is_refused_test() {
+pub fn a_wrong_position_is_refused_test() -> Nil {
   let store = support.holding(events("Жук"))
   let refused = Error(handler.Rejected(domain.InvalidNumber))
   assert handler.handle(store, Command(..command, offset: 1)) == refused
@@ -36,7 +36,7 @@ pub fn a_wrong_position_is_refused_test() {
   assert handler.handle(store, Command(..command, bytes: 3)) == refused
 }
 
-pub fn only_a_result_is_read_test() {
+pub fn only_a_result_is_read_test() -> Nil {
   let store = support.holding(events("abc"))
   assert handler.handle(store, Command(..command, result: 2))
     == Error(handler.UnknownResult)
@@ -44,7 +44,7 @@ pub fn only_a_result_is_read_test() {
     == Error(handler.UnknownResult)
 }
 
-pub fn refusals_are_typed_test() {
+pub fn refusals_are_typed_test() -> Nil {
   let handle = fn(error) { handler.handle(support.failing(error), command) }
   assert handle(ports.StoreUnavailable) == Error(handler.TryAgain)
   assert handle(ports.StoreDefect("x")) == Error(handler.Failed("x"))
@@ -52,7 +52,7 @@ pub fn refusals_are_typed_test() {
     == Error(handler.Rejected(domain.InvalidTurnId))
 }
 
-pub fn the_parts_give_the_full_result_test() {
+pub fn the_parts_give_the_full_result_test() -> Nil {
   use #(content, bytes) <- qcheck.given(qcheck.tuple2(
     support.text(),
     qcheck.bounded_int(4, 300),

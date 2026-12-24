@@ -40,12 +40,12 @@ fn stepping(store: skill_hub.Store, step: domain.Step) -> skill_hub.Store {
   })
 }
 
-pub fn a_good_text_goes_to_review_without_a_card_test() {
+pub fn a_good_text_goes_to_review_without_a_card_test() -> Nil {
   let store = holding(fake.stored(fake.files())) |> stepping(domain.Submit)
   assert change(store, registry.Submit) == Ok(registry.Done)
 }
 
-pub fn a_card_is_kept_before_the_text_is_published_test() {
+pub fn a_card_is_kept_before_the_text_is_published_test() -> Nil {
   let store =
     ports.Store(
       ..holding(fake.stored(fake.files())),
@@ -63,7 +63,7 @@ pub fn a_card_is_kept_before_the_text_is_published_test() {
     == Error(skill_hub.Refused(fake.unused))
 }
 
-pub fn a_bad_text_gets_neither_in_nor_out_test() {
+pub fn a_bad_text_gets_neither_in_nor_out_test() -> Nil {
   let bad = [domain.File("run.sh", "a"), ..fake.files()]
   use step <- list.each([registry.Submit, registry.Publish])
   assert change(holding(fake.stored(bad)), step)
@@ -74,19 +74,19 @@ pub fn a_bad_text_gets_neither_in_nor_out_test() {
     )
 }
 
-pub fn the_check_is_about_the_text_that_was_seen_test() {
+pub fn the_check_is_about_the_text_that_was_seen_test() -> Nil {
   let stored = domain.Stored(..fake.stored(fake.files()), sha256: "other")
   use step <- list.each([registry.Submit, registry.Publish])
   assert change(holding(stored), step)
     == Error(skill_hub.Refused(registry.TextChanged))
 }
 
-pub fn a_bad_text_can_be_rejected_test() {
+pub fn a_bad_text_can_be_rejected_test() -> Nil {
   assert change(stepping(fake.unreachable(), domain.Reject), registry.Reject)
     == Ok(registry.Done)
 }
 
-pub fn a_refusal_of_the_registry_is_passed_on_test() {
+pub fn a_refusal_of_the_registry_is_passed_on_test() -> Nil {
   use step <- list.each([registry.Submit, registry.Publish, registry.Reject])
   assert change(fake.unreachable(), step)
     == Error(skill_hub.Refused(fake.unused))

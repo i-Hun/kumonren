@@ -3,15 +3,15 @@
 import gleam/erlang/process
 import gleam/option.{None, Some}
 import people
-import people/db.{fresh, provider, sign_in, with_db, word}
+import people/db
 
-pub fn every_session_and_word_of_the_provider_ends_test() {
-  use db <- with_db
+pub fn every_session_and_word_of_the_provider_ends_test() -> Nil {
+  use db <- db.with_db
   let store = people.postgres(db)
-  let subject = fresh()
+  let subject = db.fresh()
   let asked = process.new_subject()
-  let provider = provider(asked, subject, fn() { Ok(word(subject)) })
-  let assert Ok(people.SignedIn(person:, cookie:)) = sign_in(store, provider)
+  let provider = db.provider(asked, subject, fn() { Ok(db.word(subject)) })
+  let assert Ok(people.SignedIn(person:, cookie:)) = db.sign_in(store, provider)
   let assert Ok(people.SignedIn(cookie: local, ..)) =
     people.sign_in_local(store)
   assert people.is_active(store, person_id: person.id) == Ok(True)

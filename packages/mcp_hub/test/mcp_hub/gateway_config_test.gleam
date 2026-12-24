@@ -9,7 +9,7 @@ import gleam/list
 import gleam/string
 import mcp_hub
 
-fn config(servers) {
+fn config(servers: List(#(String, String))) -> Result(String, String) {
   mcp_hub.gateway_config(
     port: 3000,
     hub: "hub:4443",
@@ -24,7 +24,7 @@ fn config(servers) {
   )
 }
 
-pub fn the_guards_are_as_decided_test() {
+pub fn the_guards_are_as_decided_test() -> Nil {
   let assert Ok(config) =
     config([
       #("crm", "https://crm.example/mcp"),
@@ -96,7 +96,7 @@ const decided =
 }
 "
 
-pub fn a_name_that_would_stop_the_gateway_is_refused_test() {
+pub fn a_name_that_would_stop_the_gateway_is_refused_test() -> Nil {
   let with = fn(names) {
     list.map(names, fn(name) { #(name, "http://server/mcp") }) |> config
   }
@@ -116,7 +116,7 @@ pub fn a_name_that_would_stop_the_gateway_is_refused_test() {
 }
 
 /// The gateway reads `$$` as `$` and `$NAME` as a variable of its environment.
-pub fn nothing_is_filled_in_from_the_environment_test() {
+pub fn nothing_is_filled_in_from_the_environment_test() -> Nil {
   let assert Ok(config) =
     mcp_hub.gateway_config(
       port: 1,
@@ -133,12 +133,12 @@ pub fn nothing_is_filled_in_from_the_environment_test() {
   assert string.contains(config, "\"$$HOME\"")
 }
 
-pub fn an_address_that_the_gateway_reads_differently_is_refused_test() {
+pub fn an_address_that_the_gateway_reads_differently_is_refused_test() -> Nil {
   assert config([#("crm", "http://crm/$HOME")]) == Error("crm")
   assert config([#("crm", "http://crm/' + '")]) == Error("crm")
 }
 
-pub fn an_address_keeps_its_port_and_path_test() {
+pub fn an_address_keeps_its_port_and_path_test() -> Nil {
   let assert Ok(config) = config([#("crm", "http://crm/v1/tools")])
   assert string.contains(config, "\"host\":\"crm:80\"")
   assert string.contains(config, "\"path\":\"/v1/tools\"")
@@ -146,7 +146,7 @@ pub fn an_address_keeps_its_port_and_path_test() {
 
 /// A mixed look at two configurations finds the same address under a name, or
 /// nothing.
-pub fn the_name_of_an_address_comes_from_the_address_test() {
+pub fn the_name_of_an_address_comes_from_the_address_test() -> Nil {
   let names = fn(url) {
     let assert Ok(config) = config([#("crm", url)])
     let assert Ok([name]) =

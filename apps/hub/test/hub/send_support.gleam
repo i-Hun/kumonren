@@ -10,7 +10,7 @@ import gleam/option.{None, Some}
 import gleam/string
 import hub/context.{type Context, Context}
 import hub/router
-import hub/support.{type Turn, call}
+import hub/support.{type Turn}
 import pog
 import wisp
 import wisp/simulate
@@ -58,7 +58,7 @@ pub fn send(
   call_id: String,
   text: String,
 ) -> #(Int, String) {
-  call(context, turn, turn.token, "send", "send", [
+  support.call(context, turn, turn.token, "send", "send", [
     #("call_id", json.string(call_id)),
     #("tool", json.string("send")),
     #("arguments", json.string(text)),
@@ -74,7 +74,7 @@ pub fn content(reply: #(Int, String)) -> String {
 }
 
 pub fn wait(context: Context, turn: Turn) -> #(Int, String) {
-  call(context, turn, turn.token, "wait", "wait", [])
+  support.call(context, turn, turn.token, "wait", "wait", [])
 }
 
 /// The next engine: it claims the turn of this session again.

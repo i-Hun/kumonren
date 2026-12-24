@@ -24,7 +24,7 @@ fn save(
   )
 }
 
-pub fn a_checked_draft_reaches_the_store_test() {
+pub fn a_checked_draft_reaches_the_store_test() -> Nil {
   let store = fn(outcome) {
     ports.Store(..fake.unreachable(), save_draft: fn(target, draft) {
       assert fake.is_record(target)
@@ -39,7 +39,7 @@ pub fn a_checked_draft_reaches_the_store_test() {
     == Ok(registry.Repeated)
 }
 
-pub fn invalid_input_never_reaches_the_store_test() {
+pub fn invalid_input_never_reaches_the_store_test() -> Nil {
   let store = fake.unreachable()
   assert save(store, "", None) == Error(registry.Invalid("body"))
   assert save(store, "a\u{0000}b", None) == Error(registry.Invalid("body"))
@@ -69,7 +69,7 @@ pub fn invalid_input_never_reaches_the_store_test() {
   assert call([], record, 1, "") == Error(registry.Invalid("person"))
 }
 
-pub fn store_errors_stay_typed_test() {
+pub fn store_errors_stay_typed_test() -> Nil {
   use #(error, refusal) <- list.each(fake.errors())
   let store =
     ports.Store(..fake.unreachable(), save_draft: fn(_, _) { Error(error) })

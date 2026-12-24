@@ -17,6 +17,6 @@ pub fn turns() -> ports.TurnStore {
   )
 }
 
-fn unused(_) -> Result(a, ports.StoreError) {
+fn unused(_: request) -> Result(answer, ports.StoreError) {
   Error(ports.StoreDefect("unused"))
 }

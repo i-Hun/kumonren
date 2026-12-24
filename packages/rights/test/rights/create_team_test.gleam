@@ -7,7 +7,7 @@ import rights/domain
 import rights/fake
 import rights/ports
 
-pub fn a_checked_team_reaches_the_store_test() {
+pub fn a_checked_team_reaches_the_store_test() -> Nil {
   let store =
     ports.Store(..fake.unreachable(), create_team: fn(team, person) {
       assert #(team, person) == #(domain.Team("finance"), "eve")
@@ -17,7 +17,7 @@ pub fn a_checked_team_reaches_the_store_test() {
     == Ok(rights.Done)
 }
 
-pub fn invalid_input_never_reaches_the_store_test() {
+pub fn invalid_input_never_reaches_the_store_test() -> Nil {
   let store = fake.unreachable()
   assert rights.create_team(store, team: "finance", person: "")
     == Error(rights.Invalid("person"))
@@ -26,7 +26,7 @@ pub fn invalid_input_never_reaches_the_store_test() {
     == Error(rights.Invalid("team"))
 }
 
-pub fn store_errors_stay_typed_test() {
+pub fn store_errors_stay_typed_test() -> Nil {
   use #(error, refusal) <- list.each(fake.errors())
   let store =
     ports.Store(..fake.unreachable(), create_team: fn(_, _) { Error(error) })

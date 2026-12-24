@@ -4,7 +4,7 @@ import engine/fake_sandbox
 import engine/hub_client.{type Call, type Send}
 import engine/journal
 import engine/launcher
-import engine/personal_script.{claimed, says}
+import engine/personal_script
 import engine/turn
 import gleam/dynamic/decode
 import gleam/erlang/process
@@ -20,7 +20,7 @@ fn corrections_after(hub: Hub, key: String) -> Send {
     case fake_hub.action(call) {
       "steering" -> {
         assert call.path == "/internal/v1/turns/t1/steering"
-        assert call.token == claimed.token
+        assert call.token == personal_script.claimed.token
         assert call.key == "steering" && call.body == "{}"
         let calls = hub.calls()
         let arrived = list.any(calls, fn(c) { c.key == key })
@@ -43,7 +43,7 @@ fn corrections_after(hub: Hub, key: String) -> Send {
   }
 }
 
-fn events(hub: Hub, key: String) {
+fn events(hub: Hub, key: String) -> List(#(String, Int, String, String)) {
   let assert Ok(call) = list.find(hub.calls(), fn(c) { c.key == key })
   let event = {
     use kind <- decode.field("kind", decode.string)
@@ -62,13 +62,13 @@ const corrections = [
   #("user", 4, "In French", ""),
 ]
 
-pub fn a_correction_racing_finish_continues_the_same_turn_test() {
+pub fn a_correction_racing_finish_continues_the_same_turn_test() -> Nil {
   let attempt = fake_hub.counter()
   let hub =
     fake_hub.start(fn(action, call) {
       case action, call.key {
-        "model-calls", "model-1" -> says("Old answer")
-        "model-calls", "model-2" -> says("Bonjour")
+        "model-calls", "model-1" -> personal_script.says("Old answer")
+        "model-calls", "model-2" -> personal_script.says("Bonjour")
         "finish", _ ->
           case attempt() {
             1 -> Ok(#(409, "{\"error\":\"steering_pending\"}"))
@@ -78,7 +78,7 @@ pub fn a_correction_racing_finish_continues_the_same_turn_test() {
       }
     })
   let send = corrections_after(hub, "finish")
-  assert fake_hub.run(send, claimed) == turn.Answered
+  assert fake_hub.run(send, personal_script.claimed) == turn.Answered
   let calls =
     list.filter(hub.calls(), fn(c) {
       !list.contains(["steering", "context", "renew"], c.key)
@@ -97,12 +97,12 @@ pub fn a_correction_racing_finish_continues_the_same_turn_test() {
 }
 
 /// Resume after the first tool result, with a command not yet started.
-pub fn the_policy_decides_whether_the_remaining_command_runs_test() {
+pub fn the_policy_decides_whether_the_remaining_command_runs_test() -> Nil {
   use finish_batches <- list.each([False, True])
   let hub =
     fake_hub.start(fn(action, _) {
       case action {
-        "model-calls" -> says("Bonjour")
+        "model-calls" -> personal_script.says("Bonjour")
         _ -> Ok(#(200, "{}"))
       }
     })
@@ -118,11 +118,32 @@ pub fn the_policy_decides_whether_the_remaining_command_runs_test() {
   let results = [
     agent_loop.said(agent_loop.tool_result_message("a", "original", None)),
   ]
-  assert journal.record(hub.send, claimed, 0, previous, journal.Record, [])
+  assert journal.record(
+      hub.send,
+      personal_script.claimed,
+      0,
+      previous,
+      journal.Record,
+      [],
+    )
     == Ok(Nil)
-  assert journal.record(hub.send, claimed, 2, started, journal.Record, [])
+  assert journal.record(
+      hub.send,
+      personal_script.claimed,
+      2,
+      started,
+      journal.Record,
+      [],
+    )
     == Ok(Nil)
-  assert journal.record(hub.send, claimed, 3, results, journal.Record, [])
+  assert journal.record(
+      hub.send,
+      personal_script.claimed,
+      3,
+      results,
+      journal.Record,
+      [],
+    )
     == Ok(Nil)
   let commands = process.new_subject()
   let fake =
@@ -133,7 +154,7 @@ pub fn the_policy_decides_whether_the_remaining_command_runs_test() {
     turn.run_with(
       corrections_after(hub, "journal-3"),
       fn(_) { fake.launcher },
-      claimed,
+      personal_script.claimed,
       model_pause_ms: 0,
       stop_limit_ms: 0,
       finish_batches:,

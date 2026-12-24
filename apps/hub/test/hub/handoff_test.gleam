@@ -8,7 +8,7 @@ import gleam/string
 import hub/context.{type Context, Context}
 import hub/live
 import hub/stop_closer
-import hub/support.{type Turn, call}
+import hub/support.{type Turn}
 import identity
 import sessions
 
@@ -18,8 +18,8 @@ const retired = #(409, "{\"error\":\"turn_finished\"}")
 
 const released = #(200, "{\"state\":\"released\"}")
 
-fn release(ctx: Context, turn: Turn) {
-  call(ctx, turn, turn.token, "release", "release", [])
+fn release(ctx: Context, turn: Turn) -> #(Int, String) {
+  support.call(ctx, turn, turn.token, "release", "release", [])
 }
 
 fn take(ctx: Context) -> Turn {
@@ -32,14 +32,14 @@ fn take(ctx: Context) -> Turn {
   )
 }
 
-pub fn only_the_live_signed_owner_can_hand_off_the_turn_test() {
+pub fn only_the_live_signed_owner_can_hand_off_the_turn_test() -> Nil {
   use db <- support.with_database
   let ctx = support.hub(db, None)
   support.drain(ctx)
   let id = support.fresh("session")
   let turn = support.claimed(ctx, id)
-  assert call(ctx, turn, turn.token, "release", "renew", []).0 == 422
-  assert call(ctx, turn, turn.token, "release", "release", [
+  assert support.call(ctx, turn, turn.token, "release", "renew", []).0 == 422
+  assert support.call(ctx, turn, turn.token, "release", "release", [
       #("claim_number", json.int(2)),
     ]).0
     == 422
@@ -50,7 +50,7 @@ pub fn only_the_live_signed_owner_can_hand_off_the_turn_test() {
   let url = live.serve(ctx) <> "/internal/v1/turns/" <> turn.id <> "/release"
   assert live.post(url, turn.token, "release", "{}") == released
   assert release(ctx, turn) == lost
-  assert call(ctx, turn, turn.token, "renew", "renew", []) == lost
+  assert support.call(ctx, turn, turn.token, "renew", "renew", []) == lost
   assert support.claim(ctx, turn.claim_key) == retired
   let next = take(ctx)
   assert next.id == turn.id
@@ -58,7 +58,8 @@ pub fn only_the_live_signed_owner_can_hand_off_the_turn_test() {
     identity.verify_turn_token(ctx.turn_key, ctx.clock, next.token, next.id)
   assert grant.claim_number == 2
   assert release(ctx, turn) == lost
-  let assert #(200, body) = call(ctx, next, next.token, "steering", "read", [])
+  let assert #(200, body) =
+    support.call(ctx, next, next.token, "steering", "read", [])
   assert body == "{\"messages\":[{\"sequence\":2,\"text\":\"prefer B\"}]}"
   // The previous claim key must not start an unrelated waiting turn either.
   let assert #(202, _) = support.message(ctx, support.fresh("queued"), "next")
@@ -66,14 +67,14 @@ pub fn only_the_live_signed_owner_can_hand_off_the_turn_test() {
   assert support.claim(ctx, support.fresh("fresh")).0 == 200
 }
 
-pub fn handoff_replays_the_paid_answer_without_restoring_the_request_budget_test() {
+pub fn handoff_replays_the_paid_answer_without_restoring_the_request_budget_test() -> Nil {
   use db <- support.with_database
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
   let ctx = Context(..support.hub(db, Some(provider)), turn_request_limit: 1)
   support.drain(ctx)
   let ask = fn(turn: Turn, key) {
-    call(
+    support.call(
       ctx,
       turn,
       turn.token,
@@ -94,7 +95,7 @@ pub fn handoff_replays_the_paid_answer_without_restoring_the_request_budget_test
   assert support.count(sends) == 1
 }
 
-pub fn personal_claims_serialize_across_hubs_until_stop_is_confirmed_test() {
+pub fn personal_claims_serialize_across_hubs_until_stop_is_confirmed_test() -> Nil {
   use db <- support.with_database
   let ctx = support.hub(db, None)
   support.drain(ctx)
@@ -144,11 +145,12 @@ pub fn personal_claims_serialize_across_hubs_until_stop_is_confirmed_test() {
   let assert #(202, _) = support.message(other, support.fresh("s"), "elsewhere")
   assert take(other).id != turn.id
   assert take(reports).id != turn.id
-  let assert #(200, _) = call(a, turn, turn.token, "stopped", "stopped", [])
+  let assert #(200, _) =
+    support.call(a, turn, turn.token, "stopped", "stopped", [])
   assert take(b).id != turn.id
 }
 
-pub fn a_silent_engine_cannot_release_or_replay_after_expiry_test() {
+pub fn a_silent_engine_cannot_release_or_replay_after_expiry_test() -> Nil {
   use db <- support.with_database
   let ctx = support.hub(db, None)
   support.drain(ctx)
@@ -162,10 +164,10 @@ pub fn a_silent_engine_cannot_release_or_replay_after_expiry_test() {
   let next = take(a)
   assert next.id == turn.id
   assert release(a, turn) == lost
-  assert call(a, next, next.token, "renew", "renew", []).0 == 200
+  assert support.call(a, next, next.token, "renew", "renew", []).0 == 200
 }
 
-pub fn a_short_lease_keeps_the_sandbox_during_stop_but_not_the_right_to_interrupt_test() {
+pub fn a_short_lease_keeps_the_sandbox_during_stop_but_not_the_right_to_interrupt_test() -> Nil {
   use db <- support.with_database
   let ctx = support.hub(db, None)
   support.drain(ctx)
@@ -179,13 +181,14 @@ pub fn a_short_lease_keeps_the_sandbox_during_stop_but_not_the_right_to_interrup
   assert support.states(a, id) == [sessions.Stopping]
   assert support.claim(a, support.fresh("wait")) == #(204, "")
   assert release(a, turn) == lost
-  assert call(a, turn, turn.token, "renew", "renew", []) == lost
-  let assert #(200, _) = call(a, turn, turn.token, "stopped", "stopped", [])
+  assert support.call(a, turn, turn.token, "renew", "renew", []) == lost
+  let assert #(200, _) =
+    support.call(a, turn, turn.token, "stopped", "stopped", [])
   assert take(a).id != turn.id
   assert release(a, turn) == lost
 }
 
-pub fn a_stale_release_after_stop_cannot_interrupt_the_next_personal_session_test() {
+pub fn a_stale_release_after_stop_cannot_interrupt_the_next_personal_session_test() -> Nil {
   use db <- support.with_database
   let ctx = support.hub(db, None)
   support.drain(ctx)
@@ -196,11 +199,11 @@ pub fn a_stale_release_after_stop_cannot_interrupt_the_next_personal_session_tes
   assert sessions.stop_turn(a.turns, id, turn.id) == Ok(sessions.StoppedNow)
   let next = support.claimed(a, support.fresh("session"))
   assert release(a, turn) == lost
-  assert call(a, turn, turn.token, "renew", "renew", []) == lost
-  assert call(a, next, next.token, "renew", "renew", []).0 == 200
+  assert support.call(a, turn, turn.token, "renew", "renew", []) == lost
+  assert support.call(a, next, next.token, "renew", "renew", []).0 == 200
 }
 
-pub fn a_handoff_does_not_change_the_sandbox_of_the_turn_test() {
+pub fn a_handoff_does_not_change_the_sandbox_of_the_turn_test() -> Nil {
   use db <- support.with_database
   let ctx = support.hub(db, None)
   support.drain(ctx)

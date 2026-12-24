@@ -3,22 +3,24 @@
 import gleam/dict
 import gleam/http
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/config
 import hub/mattermost/settings
 import hub/mattermost_support
 import hub/router
-import hub/send_support.{hidden, login}
+import hub/send_support
 import hub/support
 import mattermost
 import wisp/simulate
 
-fn read(values: List(#(String, String))) {
+fn read(
+  values: List(#(String, String)),
+) -> Result(Option(settings.Settings), String) {
   settings.read(dict.get(dict.from_list(values), _))
 }
 
-pub fn the_two_settings_come_together_or_not_at_all_test() {
+pub fn the_two_settings_come_together_or_not_at_all_test() -> Nil {
   let url = #("KUMOREN_MATTERMOST_URL", "https://chat.example/")
   let token = #("KUMOREN_MATTERMOST_TOKEN", "bot-token")
   assert read([]) == Ok(None)
@@ -41,25 +43,25 @@ pub fn the_two_settings_come_together_or_not_at_all_test() {
     == Error(config.Invalid("KUMOREN_MATTERMOST_URL"))
 }
 
-pub fn without_mattermost_there_is_no_page_test() {
+pub fn without_mattermost_there_is_no_page_test() -> Nil {
   use hub <- mattermost_support.hub
   let request =
     simulate.request(http.Get, "/mattermost")
-    |> simulate.header("cookie", login(hub.context))
+    |> simulate.header("cookie", send_support.login(hub.context))
   assert router.handle(request, hub.context).status == 404
   let front =
     simulate.request(http.Get, "/")
-    |> simulate.header("cookie", login(hub.context))
+    |> simulate.header("cookie", send_support.login(hub.context))
     |> router.handle(hub.context)
     |> simulate.read_body
   assert !string.contains(front, "/mattermost")
 }
 
-pub fn the_page_gives_a_code_and_removes_the_link_test() {
+pub fn the_page_gives_a_code_and_removes_the_link_test() -> Nil {
   use hub <- mattermost_support.hub
   let context =
     mattermost_support.with_mattermost(hub, [], [], fn(_, _) { Ok(Nil) })
-  let cookie = login(context)
+  let cookie = send_support.login(context)
   let get = fn(path) {
     simulate.request(http.Get, path)
     |> simulate.header("cookie", cookie)
@@ -68,7 +70,7 @@ pub fn the_page_gives_a_code_and_removes_the_link_test() {
   assert string.contains(simulate.read_body(get("/")), "href=\"/mattermost\"")
   let shown = get("/mattermost")
   assert shown.status == 200
-  let csrf = hidden(simulate.read_body(shown), "csrf")
+  let csrf = send_support.hidden(simulate.read_body(shown), "csrf")
   let submit = fn(csrf, action) {
     simulate.request(http.Post, "/mattermost")
     |> simulate.header("cookie", cookie)

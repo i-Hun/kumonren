@@ -23,7 +23,7 @@ fn names(count: Int) -> List(String) {
   |> list.index_map(fn(_, index) { domain.sha256(<<index:32>>) })
 }
 
-pub fn the_first_bytes_name_the_type_test() {
+pub fn the_first_bytes_name_the_type_test() -> Nil {
   use #(content, media_type) <- list.each([
     #(png, "image/png"),
     #(<<0xFF, 0xD8, 0xFF, 0xE0>>, "image/jpeg"),
@@ -37,7 +37,7 @@ pub fn the_first_bytes_name_the_type_test() {
   assert image.sha256 == domain.sha256(content)
 }
 
-pub fn what_is_no_image_is_refused_before_the_store_test() {
+pub fn what_is_no_image_is_refused_before_the_store_test() -> Nil {
   use content <- list.each([
     <<>>,
     <<"chart.png":utf8>>,
@@ -50,7 +50,7 @@ pub fn what_is_no_image_is_refused_before_the_store_test() {
     == Error(handler.NotAnImage)
 }
 
-pub fn the_size_has_a_limit_test() {
+pub fn the_size_has_a_limit_test() -> Nil {
   let room = domain.byte_limit - bit_array.byte_size(png)
   let largest = <<png:bits, 0:size({ room * 8 })>>
   let assert Ok(_) = handler.handle(holding([]), turn_id: "t", content: largest)
@@ -58,7 +58,7 @@ pub fn the_size_has_a_limit_test() {
     == Error(handler.TooLarge)
 }
 
-pub fn a_full_turn_takes_only_what_it_has_test() {
+pub fn a_full_turn_takes_only_what_it_has_test() -> Nil {
   let almost = names(domain.turn_limit - 1)
   let assert Ok(image) =
     handler.handle(holding(almost), turn_id: "t", content: png)
@@ -72,7 +72,7 @@ pub fn a_full_turn_takes_only_what_it_has_test() {
   assert handler.handle(full, turn_id: "t", content: png) == Ok(image)
 }
 
-pub fn a_failure_of_the_store_is_named_test() {
+pub fn a_failure_of_the_store_is_named_test() -> Nil {
   use error <- list.each([
     ports.StoreUnavailable,
     ports.StoreDefect("no table"),
@@ -84,7 +84,7 @@ pub fn a_failure_of_the_store_is_named_test() {
   assert handler.handle(writing, turn_id: "t", content: png) == refused
 }
 
-pub fn a_name_is_a_digest_test() {
+pub fn a_name_is_a_digest_test() -> Nil {
   let name = domain.sha256(png)
   assert domain.is_name(name)
   use text <- list.each([

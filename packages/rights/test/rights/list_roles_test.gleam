@@ -8,7 +8,10 @@ import rights/domain
 import rights/fake
 import rights/ports
 
-fn listed(person: String, scope: String) {
+fn listed(
+  person: String,
+  scope: String,
+) -> Result(List(rights.RoleChange), rights.Refusal) {
   let store =
     ports.Store(..fake.people(), list_roles: fn(_) {
       Ok([
@@ -24,7 +27,7 @@ fn listed(person: String, scope: String) {
   rights.list_roles(store, scope:, person:)
 }
 
-pub fn those_who_change_roles_see_them_test() {
+pub fn those_who_change_roles_see_them_test() -> Nil {
   let roles =
     Ok([
       rights.RoleChange(
@@ -40,7 +43,7 @@ pub fn those_who_change_roles_see_them_test() {
   assert listed("eve", "company") == roles
 }
 
-pub fn others_do_not_test() {
+pub fn others_do_not_test() -> Nil {
   assert listed("bob", "team/finance") == Error(rights.Denied)
   assert listed("bob", "company") == Error(rights.Denied)
   assert listed("dan", "team/finance") == Error(rights.NotFound)
@@ -48,7 +51,7 @@ pub fn others_do_not_test() {
   assert listed("eve", "personal/bob") == Error(rights.NotFound)
 }
 
-pub fn store_errors_stay_typed_test() {
+pub fn store_errors_stay_typed_test() -> Nil {
   use #(error, refusal) <- list.each(fake.errors())
   let store = ports.Store(..fake.people(), held: fn(_) { Error(error) })
   assert rights.list_roles(store, scope: "company", person: "eve")

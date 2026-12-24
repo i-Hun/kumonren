@@ -31,7 +31,7 @@ fn gif(number: Int) -> BitArray {
   <<"GIF89a":utf8, number:32, bytes:bits>>
 }
 
-pub fn an_image_comes_back_byte_for_byte_and_is_kept_once_test() {
+pub fn an_image_comes_back_byte_for_byte_and_is_kept_once_test() -> Nil {
   use db <- with_db
   let turn_id = fresh_turn()
   let content = gif(1)
@@ -42,14 +42,14 @@ pub fn an_image_comes_back_byte_for_byte_and_is_kept_once_test() {
     == Ok(Some(Image("image/gif", content)))
 }
 
-pub fn an_image_of_another_turn_is_unknown_test() {
+pub fn an_image_of_another_turn_is_unknown_test() -> Nil {
   use db <- with_db
   let assert Ok(Kept(sha256:, ..)) =
     images.keep(db, turn_id: fresh_turn(), content: gif(1))
   assert images.find(db, turn_id: fresh_turn(), sha256:) == Ok(None)
 }
 
-pub fn a_turn_keeps_a_limited_number_test() {
+pub fn a_turn_keeps_a_limited_number_test() -> Nil {
   use db <- with_db
   let turn_id = fresh_turn()
   list.repeat(Nil, images.turn_limit)
@@ -62,7 +62,7 @@ pub fn a_turn_keeps_a_limited_number_test() {
   Nil
 }
 
-pub fn a_kept_image_never_changes_test() {
+pub fn a_kept_image_never_changes_test() -> Nil {
   use db <- with_db
   let turn_id = fresh_turn()
   let assert Ok(_) = images.keep(db, turn_id:, content: gif(1))

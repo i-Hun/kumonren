@@ -4,26 +4,37 @@ import sessions
 import sessions/forced_end/sql as forced
 import sessions/support
 
-fn open(turns, messages) {
+fn open(
+  turns: sessions.TurnStore,
+  messages: sessions.MessageStore,
+) -> #(String, String, String) {
   let id = support.fresh("session")
   let name = support.fresh("sandbox")
   #(id, open_in(turns, messages, id, name), name)
 }
 
-fn open_in(turns, messages, id, name) {
+fn open_in(
+  turns: sessions.TurnStore,
+  messages: sessions.MessageStore,
+  id: String,
+  name: String,
+) -> String {
   let sequence = support.message_in(messages, id, name, "task")
   support.open_turn(turns, id, sequence)
 }
 
-fn claim(turns, key) {
+fn claim(
+  turns: sessions.TurnStore,
+  key: String,
+) -> Result(sessions.Claim, sessions.Refusal) {
   sessions.claim_turn(turns, key, 60, True)
 }
 
-fn next(turns) {
+fn next(turns: sessions.TurnStore) -> Result(sessions.Claim, sessions.Refusal) {
   claim(turns, support.fresh("claim"))
 }
 
-pub fn two_sandboxes_run_turns_at_the_same_time_test() {
+pub fn two_sandboxes_run_turns_at_the_same_time_test() -> Nil {
   use turns, messages, _ <- support.with_turns
   support.drain(turns, 1)
   let #(a, first, one) = open(turns, messages)
@@ -34,7 +45,7 @@ pub fn two_sandboxes_run_turns_at_the_same_time_test() {
   assert support.state(turns, b) == sessions.Running
 }
 
-pub fn a_busy_sandbox_holds_back_only_its_own_turns_test() {
+pub fn a_busy_sandbox_holds_back_only_its_own_turns_test() -> Nil {
   use turns, messages, _ <- support.with_turns
   support.drain(turns, 1)
   let #(a, first, one) = open(turns, messages)
@@ -49,7 +60,7 @@ pub fn a_busy_sandbox_holds_back_only_its_own_turns_test() {
   assert next(turns) == Ok(sessions.Claimed(held, c, "task", 1, one))
 }
 
-pub fn an_open_operation_blocks_only_its_sandbox_test() {
+pub fn an_open_operation_blocks_only_its_sandbox_test() -> Nil {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
   let #(a, first, one) = open(turns, messages)
@@ -76,7 +87,7 @@ pub fn an_open_operation_blocks_only_its_sandbox_test() {
   assert next(turns) == Ok(sessions.Claimed(held, c, "task", 1, one))
 }
 
-pub fn a_replay_returns_the_same_turn_and_name_test() {
+pub fn a_replay_returns_the_same_turn_and_name_test() -> Nil {
   use turns, messages, _ <- support.with_turns
   support.drain(turns, 1)
   let #(a, first, one) = open(turns, messages)
@@ -88,7 +99,7 @@ pub fn a_replay_returns_the_same_turn_and_name_test() {
     == Error(sessions.ClaimFinished)
 }
 
-pub fn a_claim_without_a_sandbox_is_not_replayed_with_one_test() {
+pub fn a_claim_without_a_sandbox_is_not_replayed_with_one_test() -> Nil {
   use turns, messages, _ <- support.with_turns
   support.drain(turns, 1)
   let #(a, first, _) = open(turns, messages)
@@ -98,7 +109,7 @@ pub fn a_claim_without_a_sandbox_is_not_replayed_with_one_test() {
   assert claim(turns, key) == Error(sessions.ClaimFinished)
 }
 
-pub fn a_turn_taken_over_keeps_its_name_test() {
+pub fn a_turn_taken_over_keeps_its_name_test() -> Nil {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
   let #(a, first, one) = open(turns, messages)
@@ -107,7 +118,7 @@ pub fn a_turn_taken_over_keeps_its_name_test() {
   assert next(turns) == Ok(sessions.Claimed(first, a, "task", 2, one))
 }
 
-pub fn a_session_keeps_its_first_name_test() {
+pub fn a_session_keeps_its_first_name_test() -> Nil {
   use turns, messages, _ <- support.with_turns
   support.drain(turns, 1)
   let #(a, first, one) = open(turns, messages)
@@ -118,7 +129,7 @@ pub fn a_session_keeps_its_first_name_test() {
   assert #(session_id, sandbox_name) == #(a, one)
 }
 
-pub fn an_invalid_sandbox_name_is_not_stored_test() {
+pub fn an_invalid_sandbox_name_is_not_stored_test() -> Nil {
   use turns, messages, _ <- support.with_turns
   let id = support.fresh("session")
   assert sessions.accept_message(messages, id, "r-1", "task", "")
@@ -126,7 +137,7 @@ pub fn an_invalid_sandbox_name_is_not_stored_test() {
   assert sessions.read_session(turns, id) == Error(sessions.UnknownSession)
 }
 
-pub fn a_turn_keeps_the_sandbox_of_its_first_claim_test() {
+pub fn a_turn_keeps_the_sandbox_of_its_first_claim_test() -> Nil {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
   let #(a, first, one) = open(turns, messages)

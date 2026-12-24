@@ -134,7 +134,7 @@ fn received(calls: process.Subject(a)) -> List(a) {
   }
 }
 
-pub fn a_stop_is_seen_at_every_step_test() {
+pub fn a_stop_is_seen_at_every_step_test() -> Nil {
   let whole = start()
   assert fake_hub.run(whole.send, claimed) == turn.Answered
   assert keys(whole.calls()) == steps
@@ -159,7 +159,7 @@ pub fn a_stop_is_seen_at_every_step_test() {
 
 /// The next engine continues the journal of a killed one, and then the person
 /// stops the turn: before its first record, or in its model request.
-pub fn a_reclaimed_turn_is_stopped_too_test() {
+pub fn a_reclaimed_turn_is_stopped_too_test() -> Nil {
   use hangs <- list.each([False, True])
   let hub = start()
   let reached = process.new_subject()
@@ -214,7 +214,7 @@ fn hanging(hub: Hub, key: String) -> hub_client.Send {
   }
 }
 
-pub fn a_stop_interrupts_a_summary_request_test() {
+pub fn a_stop_interrupts_a_summary_request_test() -> Nil {
   let hub = start()
   let ends = process.new_subject()
   process.spawn(fn() {
@@ -229,7 +229,7 @@ pub fn a_stop_interrupts_a_summary_request_test() {
 
 /// The record is stored but its reply is lost, and then comes the stop: the
 /// repeat of the same record is refused, and the end is still `Stopped`.
-pub fn a_stop_after_a_lost_reply_of_the_journal_test() {
+pub fn a_stop_after_a_lost_reply_of_the_journal_test() -> Nil {
   use lost <- list.each(["journal-0", "journal-3", "journal-5"])
   let hub = start()
   let number = fake_hub.counter()

@@ -22,7 +22,7 @@ fn listed(sandboxes: List(#(String, Int))) -> wire.Fields {
   fields
 }
 
-pub fn only_stopped_sandboxes_are_not_awake_test() {
+pub fn only_stopped_sandboxes_are_not_awake_test() -> Nil {
   let assert Ok(ready) = domain.name("ready")
   let assert Ok(stopped) = domain.name("stopped")
   let assert Ok(failed) = domain.name("failed")
@@ -57,12 +57,12 @@ fn called(value: String) -> String {
   driver.called(name)
 }
 
-pub fn a_name_that_openshell_takes_is_unchanged_test() {
+pub fn a_name_that_openshell_takes_is_unchanged_test() -> Nil {
   assert called("local") == "local"
   assert called("t-0123456789abcdefg") == "t-0123456789abcdefg"
 }
 
-pub fn a_longer_name_is_shortened_with_its_hash_test() {
+pub fn a_longer_name_is_shortened_with_its_hash_test() -> Nil {
   // `printf %s NAME | sha256sum`, as the smoke of Compose does it.
   assert called(long) == "h-3eb1bd439947eb762"
   assert called("t-0123456789abcdefgh") != "t-0123456789abcdefgh"
@@ -73,30 +73,31 @@ pub fn a_longer_name_is_shortened_with_its_hash_test() {
 /// The personal sandbox of somebody who signed in with a company is named after
 /// the person, with more characters than OpenShell takes. The gateway keeps the
 /// name in a label, and idle stops and denials must hear it back.
-pub fn a_long_name_comes_back_from_its_label_test() {
+pub fn a_long_name_comes_back_from_its_label_test() -> Nil {
   let assert Ok(name) = domain.name(long)
   assert driver.read_names(labelled(called(long), long), driver.is_awake)
     == Ok([name])
 }
 
 /// Or a foreign label would make us act on another sandbox.
-pub fn a_label_that_does_not_fit_the_name_is_ignored_test() {
+pub fn a_label_that_does_not_fit_the_name_is_ignored_test() -> Nil {
   let assert Ok(name) = domain.name("other")
   assert driver.read_names(labelled("other", long), driver.is_awake)
     == Ok([name])
 }
 
-pub fn unreadable_sandbox_is_not_skipped_test() {
+pub fn unreadable_sandbox_is_not_skipped_test() -> Nil {
   let fields = [#(1, wire.Bytes(<<0x12, 0x07>>))]
   assert driver.read_names(fields, driver.is_awake) == Error(Nil)
 }
 
 /// gRPC status 5 is NOT_FOUND: what is not there is removed.
-pub fn removing_an_absent_sandbox_succeeds_test() {
+pub fn removing_an_absent_sandbox_succeeds_test() -> Nil {
   assert driver.removal(Ok(Nil)) == Ok(Nil)
   assert driver.removal(Error(ffi.Refused(status: 5, message: "not found")))
     == Ok(Nil)
   assert driver.removal(Error(ffi.Refused(status: 9, message: "not ready")))
     == Error(ports.NotRunning)
   let assert Error(ports.Unavailable(_)) = driver.removal(Error(ffi.Timeout))
+  Nil
 }

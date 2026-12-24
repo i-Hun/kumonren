@@ -58,7 +58,7 @@ fn ask(
   ])
 }
 
-pub fn a_turn_without_requests_left_calls_no_provider_test() {
+pub fn a_turn_without_requests_left_calls_no_provider_test() -> Nil {
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
   let context =
@@ -87,7 +87,7 @@ pub fn a_turn_without_requests_left_calls_no_provider_test() {
     == [sessions.Failed("turn_request_limit_reached")]
 }
 
-pub fn a_turn_without_money_left_calls_no_provider_test() {
+pub fn a_turn_without_money_left_calls_no_provider_test() -> Nil {
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
   let context =
@@ -102,7 +102,7 @@ pub fn a_turn_without_money_left_calls_no_provider_test() {
   assert support.count(sends) == 0
 }
 
-pub fn the_engine_cannot_raise_a_limit_test() {
+pub fn the_engine_cannot_raise_a_limit_test() -> Nil {
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
   use database <- support.with_database
@@ -129,7 +129,12 @@ pub fn the_engine_cannot_raise_a_limit_test() {
   assert support.count(sends) == 0
 }
 
-fn record(context: Context, turn: Turn, kind: String, extra) -> Nil {
+fn record(
+  context: Context,
+  turn: Turn,
+  kind: String,
+  extra: List(#(String, Json)),
+) -> Nil {
   let event = json.object([#("kind", json.string(kind)), ..extra])
   let events = json.preprocessed_array([event])
   let assert #(200, _) = call(context, turn, "events", [#("events", events)])
@@ -142,7 +147,7 @@ fn working_copy(context: Context, turn: Turn, tools_bytes: Int) -> String {
   copy
 }
 
-pub fn the_model_reads_what_is_left_of_its_turn_test() {
+pub fn the_model_reads_what_is_left_of_its_turn_test() -> Nil {
   // The first attempt of the second request is refused, and the hub sends it
   // again under the next id.
   let provider =

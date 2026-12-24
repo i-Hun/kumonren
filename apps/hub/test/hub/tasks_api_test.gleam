@@ -7,7 +7,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{None}
 import gleam/string
-import hub/company_people.{someone}
+import hub/company_people
 import hub/context.{type Context, Context}
 import hub/support.{type Turn}
 import people.{type Person}
@@ -23,7 +23,7 @@ type Board {
 /// A new person with an empty board and a turn of theirs.
 fn board(db: pog.Connection) -> Board {
   let context = support.hub(db, None)
-  let person = someone(db, "Planner")
+  let person = company_people.someone(db, "Planner")
   let assert Ok(session) =
     context.conversations.open(person.id, "plan", support.fresh("s"))
   Board(context:, person:, session:, turn: next_turn(context, person, session))
@@ -120,7 +120,7 @@ fn outlive_the_lease() -> Nil {
   process.sleep(1100)
 }
 
-pub fn a_task_is_added_started_and_done_once_test() {
+pub fn a_task_is_added_started_and_done_once_test() -> Nil {
   use db <- support.with_database
   let board = board(db)
   let request = [#("action", "add"), #("title", "Send"), #("body", "To all")]
@@ -149,7 +149,7 @@ pub fn a_task_is_added_started_and_done_once_test() {
   assert all(board) == [Seen(..task, status: "done", body: "-")]
 }
 
-pub fn the_same_key_with_other_content_is_refused_test() {
+pub fn the_same_key_with_other_content_is_refused_test() -> Nil {
   use db <- support.with_database
   let board = board(db)
   let assert #(200, _) =
@@ -159,7 +159,7 @@ pub fn the_same_key_with_other_content_is_refused_test() {
   assert list.length(all(board)) == 1
 }
 
-pub fn a_task_is_split_into_parts_that_come_first_test() {
+pub fn a_task_is_split_into_parts_that_come_first_test() -> Nil {
   use db <- support.with_database
   let board = board(db)
   let whole = add(board, "Whole")
@@ -184,7 +184,7 @@ pub fn a_task_is_split_into_parts_that_come_first_test() {
   assert list.length(all(board)) == 2
 }
 
-pub fn a_running_task_is_released_to_be_split_test() {
+pub fn a_running_task_is_released_to_be_split_test() -> Nil {
   use db <- support.with_database
   let board = board(db)
   let whole = add(board, "Whole")
@@ -194,7 +194,7 @@ pub fn a_running_task_is_released_to_be_split_test() {
   assert part(board, "part-1", whole) == added
 }
 
-pub fn a_task_of_an_expired_lease_is_split_and_done_test() {
+pub fn a_task_of_an_expired_lease_is_split_and_done_test() -> Nil {
   use db <- support.with_database
   let board = board(db)
   let split = add(board, "Split")
@@ -209,7 +209,7 @@ pub fn a_task_of_an_expired_lease_is_split_and_done_test() {
 }
 
 /// The hub may stop between the steps of a split.
-pub fn a_split_is_finished_by_its_repeat_test() {
+pub fn a_split_is_finished_by_its_repeat_test() -> Nil {
   use db <- support.with_database
   let board = board(db)
   let whole = add(board, "Whole")
@@ -231,7 +231,7 @@ pub fn a_split_is_finished_by_its_repeat_test() {
   assert list.length(all(board)) == 2
 }
 
-pub fn a_dropped_part_no_longer_holds_its_whole_test() {
+pub fn a_dropped_part_no_longer_holds_its_whole_test() -> Nil {
   use db <- support.with_database
   let board = board(db)
   let whole = add(board, "Whole")
@@ -253,7 +253,7 @@ pub fn a_dropped_part_no_longer_holds_its_whole_test() {
 }
 
 /// A list holds only the first hundred open tasks.
-pub fn a_dropped_part_of_a_full_board_is_unlinked_test() {
+pub fn a_dropped_part_of_a_full_board_is_unlinked_test() -> Nil {
   use db <- support.with_database
   let board = board(db)
   list.each(list.repeat(Nil, 100), fn(_) {
@@ -266,6 +266,7 @@ pub fn a_dropped_part_of_a_full_board_is_unlinked_test() {
         body: "",
         review_required: False,
         parents: [],
+        assignee: option.None,
       )
   })
   let whole = add(board, "Whole")
@@ -277,7 +278,7 @@ pub fn a_dropped_part_of_a_full_board_is_unlinked_test() {
   assert found.status == tasks.Ready
 }
 
-pub fn a_repeat_with_another_whole_does_not_share_the_part_test() {
+pub fn a_repeat_with_another_whole_does_not_share_the_part_test() -> Nil {
   use db <- support.with_database
   let board = board(db)
   let first = add(board, "First")
@@ -290,7 +291,7 @@ pub fn a_repeat_with_another_whole_does_not_share_the_part_test() {
   assert part(board, "part-1", first) == added
 }
 
-pub fn a_done_task_is_not_dropped_test() {
+pub fn a_done_task_is_not_dropped_test() -> Nil {
   use db <- support.with_database
   let board = board(db)
   let whole = add(board, "Whole")
@@ -300,7 +301,7 @@ pub fn a_done_task_is_not_dropped_test() {
   assert found(board, whole).parts == [id]
 }
 
-pub fn a_refused_call_changes_nothing_test() {
+pub fn a_refused_call_changes_nothing_test() -> Nil {
   use db <- support.with_database
   let board = board(db)
   let closed = add(board, "Closed")
@@ -321,7 +322,7 @@ pub fn a_refused_call_changes_nothing_test() {
   assert all(board) == before
 }
 
-pub fn another_person_sees_nothing_of_a_board_test() {
+pub fn another_person_sees_nothing_of_a_board_test() -> Nil {
   use db <- support.with_database
   let first = board(db)
   let second = board(db)
@@ -351,7 +352,7 @@ pub fn another_person_sees_nothing_of_a_board_test() {
     == refused("unauthorized", 401)
 }
 
-pub fn an_unknown_owner_is_asked_for_again_test() {
+pub fn an_unknown_owner_is_asked_for_again_test() -> Nil {
   use db <- support.with_database
   let board = board(db)
   let conversations =
@@ -364,7 +365,7 @@ pub fn an_unknown_owner_is_asked_for_again_test() {
   assert all(board) == []
 }
 
-pub fn a_later_turn_continues_from_the_board_test() {
+pub fn a_later_turn_continues_from_the_board_test() -> Nil {
   use db <- support.with_database
   let board = board(db)
   let left = add(board, "Left running")

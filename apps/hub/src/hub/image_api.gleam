@@ -63,7 +63,7 @@ fn answer(kept: Result(images.Kept, images.Refusal)) -> Response {
 }
 
 /// Gives the images of one turn to a model request of that turn.
-pub fn of_turn(context: Context, turn_id: String) {
+pub fn of_turn(context: Context, turn_id: String) -> models.ImageSource {
   fn(name: String) {
     case images.find(context.db, turn_id:, sha256: name) {
       Ok(Some(images.Image(media_type:, content:))) ->

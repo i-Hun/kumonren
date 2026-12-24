@@ -125,7 +125,7 @@ fn call(context: Context, method: Method, path: String) -> Int {
   router.handle(request, context).status
 }
 
-pub fn a_delayed_stop_with_a_retired_claim_cannot_reach_the_driver_test() {
+pub fn a_delayed_stop_with_a_retired_claim_cannot_reach_the_driver_test() -> Nil {
   let events = process.new_subject()
   let context = context(events, 409, 204)
   let retry = fn() {
@@ -138,7 +138,7 @@ pub fn a_delayed_stop_with_a_retired_claim_cannot_reach_the_driver_test() {
   assert process.receive(events, within: 0) == Error(Nil)
 }
 
-pub fn only_a_204_admits_and_an_ambiguous_admission_is_never_retried_test() {
+pub fn only_a_204_admits_and_an_ambiguous_admission_is_never_retried_test() -> Nil {
   use status <- list.each([200, 503])
   let events = process.new_subject()
   let context = context(events, status, 204)
@@ -147,7 +147,7 @@ pub fn only_a_204_admits_and_an_ambiguous_admission_is_never_retried_test() {
   assert process.receive(events, within: 0) == Error(Nil)
 }
 
-pub fn the_command_is_parsed_before_admission_test() {
+pub fn the_command_is_parsed_before_admission_test() -> Nil {
   let events = process.new_subject()
   let context = context(events, 204, 204)
   let request =
@@ -156,7 +156,7 @@ pub fn the_command_is_parsed_before_admission_test() {
   assert process.receive(events, within: 0) == Error(Nil)
 }
 
-pub fn a_finished_operation_releases_its_own_id_test() {
+pub fn a_finished_operation_releases_its_own_id_test() -> Nil {
   let events = process.new_subject()
   let context = context(events, 204, 204)
   use #(method, path, action, status) <- list.each([
@@ -171,7 +171,7 @@ pub fn a_finished_operation_releases_its_own_id_test() {
   assert take(events) == Finish(id)
 }
 
-pub fn a_lost_finish_is_not_success_or_a_reason_to_repeat_the_command_test() {
+pub fn a_lost_finish_is_not_success_or_a_reason_to_repeat_the_command_test() -> Nil {
   let events = process.new_subject()
   let context = context(events, 204, 503)
   assert call(context, Post, "/commands") == 503
@@ -181,7 +181,7 @@ pub fn a_lost_finish_is_not_success_or_a_reason_to_repeat_the_command_test() {
   assert process.receive(events, within: 0) == Error(Nil)
 }
 
-pub fn a_slow_start_then_success_leaves_no_hold_for_the_next_session_test() {
+pub fn a_slow_start_then_success_leaves_no_hold_for_the_next_session_test() -> Nil {
   let events = process.new_subject()
   let ready = context(events, 204, 204)
   let changing = Context(..ready, start: fn(_) { Error(sandbox.NotReady) })
@@ -205,7 +205,7 @@ pub fn a_slow_start_then_success_leaves_no_hold_for_the_next_session_test() {
   assert take(events) == Finish(next)
 }
 
-pub fn an_uncertain_start_or_stop_stays_held_even_after_another_state_read_test() {
+pub fn an_uncertain_start_or_stop_stays_held_even_after_another_state_read_test() -> Nil {
   let events = process.new_subject()
   let lost = fn(_) { Error(sandbox.Unavailable("lost")) }
   let context =
@@ -222,7 +222,10 @@ pub fn an_uncertain_start_or_stop_stays_held_even_after_another_state_read_test(
   assert process.receive(events, within: 0) == Error(Nil)
 }
 
-fn blocked(context: Context, started) -> Context {
+fn blocked(
+  context: Context,
+  started: Subject(Subject(Result(sandbox.Output, sandbox.Refusal))),
+) -> Context {
   Context(..context, run: fn(_, _, _) {
     let reply = process.new_subject()
     process.send(started, reply)
@@ -230,7 +233,7 @@ fn blocked(context: Context, started) -> Context {
   })
 }
 
-pub fn losing_the_engine_connection_does_not_lose_a_live_command_test() {
+pub fn losing_the_engine_connection_does_not_lose_a_live_command_test() -> Nil {
   let events = process.new_subject()
   let started = process.new_subject()
   let context = blocked(context(events, 204, 204), started)
@@ -244,7 +247,7 @@ pub fn losing_the_engine_connection_does_not_lose_a_live_command_test() {
   assert take(events) == Finish(id)
 }
 
-pub fn a_dead_driver_leaves_its_admission_held_and_admin_access_independent_test() {
+pub fn a_dead_driver_leaves_its_admission_held_and_admin_access_independent_test() -> Nil {
   let events = process.new_subject()
   let started = process.new_subject()
   let answered = process.new_subject()
@@ -268,7 +271,7 @@ pub fn a_dead_driver_leaves_its_admission_held_and_admin_access_independent_test
   assert process.receive(events, within: 0) == Error(Nil)
 }
 
-pub fn a_command_that_did_not_run_can_be_followed_by_a_start_test() {
+pub fn a_command_that_did_not_run_can_be_followed_by_a_start_test() -> Nil {
   let events = process.new_subject()
   let context =
     Context(..context(events, 204, 204), run: fn(_, _, _) {
@@ -283,7 +286,7 @@ pub fn a_command_that_did_not_run_can_be_followed_by_a_start_test() {
   assert take(events) == Finish(start)
 }
 
-pub fn parallel_commands_and_stop_wait_for_their_own_quiescence_test() {
+pub fn parallel_commands_and_stop_wait_for_their_own_quiescence_test() -> Nil {
   let events = process.new_subject()
   let started = process.new_subject()
   let observed = process.new_subject()

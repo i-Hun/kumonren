@@ -8,9 +8,7 @@ import gleam/string
 import pog
 import registry
 import skill_hub.{Decline, Take}
-import skill_hub/db.{
-  at_once, fresh, in_use, inspect, record, save, skill, with_db,
-}
+import skill_hub/db
 import skill_hub/db/sql
 
 fn share(
@@ -36,7 +34,7 @@ fn share(
 
 /// The files of the owner with one more note, in the order of their paths.
 fn changed(owner: String, note: String) -> List(skill_hub.File) {
-  [skill_hub.File("docs/note.md", note), ..skill(owner)]
+  [skill_hub.File("docs/note.md", note), ..db.skill(owner)]
   |> list.sort(fn(a, b) { string.compare(a.path, b.path) })
 }
 
@@ -89,7 +87,7 @@ fn states(db: pog.Connection, scope: String) -> List(registry.State) {
     registry.read_history(
       registry.postgres(db),
       scopes: [scope],
-      record: record(scope),
+      record: db.record(scope),
     )
   list.map(history.versions, fn(version) { version.state })
 }
@@ -101,15 +99,15 @@ fn absent() -> Result(a, skill_hub.Refusal) {
 /// A skill in use, shared with another team.
 fn shared(db: pog.Connection) -> #(skill_hub.Store, String, String) {
   let store = skill_hub.postgres(db)
-  let owner = fresh()
-  let other = fresh()
-  in_use(db, owner)
+  let owner = db.fresh()
+  let other = db.fresh()
+  db.in_use(db, owner)
   share(store, owner, other, True, 0)
   #(store, owner, other)
 }
 
-pub fn a_proposal_becomes_the_draft_of_the_owner_test() {
-  use db <- with_db
+pub fn a_proposal_becomes_the_draft_of_the_owner_test() -> Nil {
+  use db <- db.with_db
   let #(store, owner, other) = shared(db)
   let id = other <> "/1"
   assert propose(store, owner, other, id, "a") == Ok(registry.Done)
@@ -132,12 +130,12 @@ pub fn a_proposal_becomes_the_draft_of_the_owner_test() {
   assert decide(store, owner, id, Decline("No."), "ann")
     == Error(skill_hub.AlreadyDecided)
   assert states(db, owner) == [registry.Published, registry.Draft]
-  assert inspect(store, owner, 2).files == files
+  assert db.inspect(store, owner, 2).files == files
   assert seen(store, other) == [#(id, Some(Ok(2)))]
 }
 
-pub fn a_declined_proposal_leaves_the_skill_as_it_is_test() {
-  use db <- with_db
+pub fn a_declined_proposal_leaves_the_skill_as_it_is_test() -> Nil {
+  use db <- db.with_db
   let #(store, owner, other) = shared(db)
   let id = other <> "/1"
   let assert Ok(_) = propose(store, owner, other, id, "a")
@@ -149,24 +147,24 @@ pub fn a_declined_proposal_leaves_the_skill_as_it_is_test() {
   assert seen(store, other) == [#(id, Some(Error("Not now.")))]
 }
 
-pub fn a_draft_that_stands_keeps_the_proposal_open_test() {
-  use db <- with_db
+pub fn a_draft_that_stands_keeps_the_proposal_open_test() -> Nil {
+  use db <- db.with_db
   let #(store, owner, other) = shared(db)
   let id = other <> "/1"
   let assert Ok(_) = propose(store, owner, other, id, "a")
-  let assert Ok(_) = save(store, owner, 2, changed(owner, "own work"))
+  let assert Ok(_) = db.save(store, owner, 2, changed(owner, "own work"))
   assert decide(store, owner, id, Take(2), "ann")
     == Error(skill_hub.Refused(registry.DraftExists(2)))
   assert decide(store, owner, id, Take(7), "ann")
     == Error(skill_hub.Refused(registry.DraftExists(2)))
   assert seen(store, owner) == [#(id, None)]
-  assert inspect(store, owner, 2).files == changed(owner, "own work")
+  assert db.inspect(store, owner, 2).files == changed(owner, "own work")
 }
 
-pub fn strangers_see_and_decide_nothing_test() {
-  use db <- with_db
+pub fn strangers_see_and_decide_nothing_test() -> Nil {
+  use db <- db.with_db
   let #(store, owner, other) = shared(db)
-  let third = fresh()
+  let third = db.fresh()
   let id = other <> "/1"
   assert propose(store, owner, third, id, "a") == absent()
   let assert Ok(_) = propose(store, owner, other, id, "a")
@@ -183,13 +181,13 @@ pub fn strangers_see_and_decide_nothing_test() {
 
 /// Everyone may use a skill that `everyone` owns or got, as with `company`, and
 /// proposes from a scope of their own.
-pub fn a_colleague_proposes_without_a_share_of_their_own_test() {
-  use db <- with_db
+pub fn a_colleague_proposes_without_a_share_of_their_own_test() -> Nil {
+  use db <- db.with_db
   let store = skill_hub.postgres(db)
-  let #(everyone, eve, bob) = #(fresh(), fresh(), fresh())
-  let team = fresh()
-  in_use(db, everyone)
-  in_use(db, team)
+  let #(everyone, eve, bob) = #(db.fresh(), db.fresh(), db.fresh())
+  let team = db.fresh()
+  db.in_use(db, everyone)
+  db.in_use(db, team)
   share(store, team, everyone, True, 0)
   let visible = fn(who) {
     let assert Ok(found) =
@@ -237,8 +235,8 @@ pub fn a_colleague_proposes_without_a_share_of_their_own_test() {
   assert visible(eve) == [everyone]
 }
 
-pub fn without_access_a_team_loses_its_proposals_from_sight_test() {
-  use db <- with_db
+pub fn without_access_a_team_loses_its_proposals_from_sight_test() -> Nil {
+  use db <- db.with_db
   let #(store, owner, other) = shared(db)
   let id = other <> "/1"
   let assert Ok(_) = propose(store, owner, other, id, "a")
@@ -252,13 +250,13 @@ pub fn without_access_a_team_loses_its_proposals_from_sight_test() {
   assert decide(store, owner, id, Take(2), "ann") == Ok(registry.Done)
 }
 
-pub fn of_two_decisions_at_once_one_counts_test() {
-  use db <- with_db
+pub fn of_two_decisions_at_once_one_counts_test() -> Nil {
+  use db <- db.with_db
   let #(store, owner, other) = shared(db)
   let id = other <> "/1"
   let assert Ok(_) = propose(store, owner, other, id, "a")
   let answers =
-    at_once([
+    db.at_once([
       fn() { decide(store, owner, id, Take(2), "ann") },
       fn() { decide(store, owner, id, Decline("No."), "bob") },
     ])
@@ -271,15 +269,15 @@ pub fn of_two_decisions_at_once_one_counts_test() {
   assert list.length(states(db, owner)) == expected.1
 }
 
-pub fn of_two_proposals_at_once_one_becomes_the_draft_test() {
-  use db <- with_db
+pub fn of_two_proposals_at_once_one_becomes_the_draft_test() -> Nil {
+  use db <- db.with_db
   let #(store, owner, other) = shared(db)
   let first = other <> "/1"
   let second = other <> "/2"
   let assert Ok(_) = propose(store, owner, other, first, "a")
   let assert Ok(_) = propose(store, owner, other, second, "b")
   let answers =
-    at_once([
+    db.at_once([
       fn() { decide(store, owner, first, Take(2), "ann") },
       fn() { decide(store, owner, second, Take(2), "bob") },
     ])
@@ -293,8 +291,8 @@ pub fn of_two_proposals_at_once_one_becomes_the_draft_test() {
 }
 
 /// The draft is written, the mark on the proposal waits, and the caller dies.
-pub fn a_crash_while_taking_leaves_nothing_test() {
-  use db <- with_db
+pub fn a_crash_while_taking_leaves_nothing_test() -> Nil {
+  use db <- db.with_db
   let #(store, owner, other) = shared(db)
   let id = other <> "/1"
   let assert Ok(_) = propose(store, owner, other, id, "a")
@@ -323,8 +321,8 @@ pub fn a_crash_while_taking_leaves_nothing_test() {
   assert decide(store, owner, id, Take(2), "ann") == Ok(registry.Done)
 }
 
-pub fn the_table_keeps_texts_and_decisions_test() {
-  use db <- with_db
+pub fn the_table_keeps_texts_and_decisions_test() -> Nil {
+  use db <- db.with_db
   let #(store, owner, other) = shared(db)
   let id = other <> "/1"
   let assert Ok(_) = propose(store, owner, other, id, "a")

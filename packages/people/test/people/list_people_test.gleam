@@ -7,7 +7,7 @@ import people/fake
 import people/list_people/handler
 import people/ports.{Known}
 
-pub fn no_answer_is_not_an_empty_list_test() {
+pub fn no_answer_is_not_an_empty_list_test() -> Nil {
   use error <- list.each([ports.StoreUnavailable, ports.StoreDefect("broken")])
   let store =
     ports.Store(..fake.store(process.new_subject()), list_people: fn() {
@@ -17,7 +17,7 @@ pub fn no_answer_is_not_an_empty_list_test() {
 }
 
 /// Whoever is shut out by mistake must be found again.
-pub fn a_disabled_person_stays_on_the_list_test() {
+pub fn a_disabled_person_stays_on_the_list_test() -> Nil {
   use db <- db.with_db
   let store = people.postgres(db)
   let subject = db.fresh()
@@ -39,7 +39,7 @@ fn listed(
   list.find(everybody, fn(listed) { listed.person.id == person.id })
 }
 
-pub fn an_old_word_of_the_provider_is_not_active_test() {
+pub fn an_old_word_of_the_provider_is_not_active_test() -> Nil {
   let store =
     ports.Store(..fake.store(process.new_subject()), list_people: fn() {
       Ok([Known(fake.person, disabled: False, vouched: Some(1_000_000))])

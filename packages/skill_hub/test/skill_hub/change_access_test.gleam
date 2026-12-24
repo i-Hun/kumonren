@@ -53,7 +53,7 @@ fn writing(
   })
 }
 
-pub fn a_change_gets_the_next_number_test() {
+pub fn a_change_gets_the_next_number_test() -> Nil {
   assert change(holding(None) |> writing(1, True), True, 0) == Ok(registry.Done)
   let given = holding(Some(Access(1, True, "bob")))
   assert change(given |> writing(2, False), False, 1) == Ok(registry.Done)
@@ -61,7 +61,7 @@ pub fn a_change_gets_the_next_number_test() {
   assert change(taken |> writing(3, True), True, 2) == Ok(registry.Done)
 }
 
-pub fn a_repeat_writes_nothing_test() {
+pub fn a_repeat_writes_nothing_test() -> Nil {
   // The store of these cases has no place to write.
   assert change(holding(Some(Access(1, True, "ann"))), True, 0)
     == Ok(registry.Repeated)
@@ -70,7 +70,7 @@ pub fn a_repeat_writes_nothing_test() {
   assert change(holding(None), False, 0) == Ok(registry.Repeated)
 }
 
-pub fn a_late_change_is_refused_test() {
+pub fn a_late_change_is_refused_test() -> Nil {
   use #(last, given, seen) <- list.each([
     // Taken back since: the old yes must not come again.
     #(Access(2, False, "ann"), True, 0),
@@ -85,12 +85,12 @@ pub fn a_late_change_is_refused_test() {
     == Error(skill_hub.AccessChanged)
 }
 
-pub fn a_lost_race_is_never_a_success_test() {
+pub fn a_lost_race_is_never_a_success_test() -> Nil {
   let store = ports.Store(..holding(None), add_access: fn(_, _) { Ok(False) })
   assert change(store, True, 0) == Error(skill_hub.AccessChanged)
 }
 
-pub fn invalid_input_never_reaches_the_store_test() {
+pub fn invalid_input_never_reaches_the_store_test() -> Nil {
   let call = fn(with, seen, person) {
     skill_hub.change_access(
       fake.unreachable(),
@@ -111,7 +111,7 @@ pub fn invalid_input_never_reaches_the_store_test() {
   assert call("team/sales", 0, "") == invalid("person")
 }
 
-pub fn only_the_owner_changes_the_access_test() {
+pub fn only_the_owner_changes_the_access_test() -> Nil {
   let store =
     ports.Store(..holding(None) |> writing(1, True), owned: fn(_) {
       Error(registry.NotFound)

@@ -25,7 +25,7 @@ fn field_of(result: Result(a, domain.Invalid)) -> String {
   field
 }
 
-pub fn route_refuses_bad_configuration_test() {
+pub fn route_refuses_bad_configuration_test() -> Nil {
   assert field_of(domain.route(
       name: "",
       price_version: "v1",
@@ -68,7 +68,7 @@ pub fn route_refuses_bad_configuration_test() {
     == "max_output_tokens"
 }
 
-pub fn route_names_follow_the_identifier_rule_test() {
+pub fn route_names_follow_the_identifier_rule_test() -> Nil {
   let route = fn(name: String, price_version: String) {
     domain.route(
       name: name,
@@ -86,13 +86,13 @@ pub fn route_names_follow_the_identifier_rule_test() {
   assert domain.name(accepted) == "vendor/model-1.5:free"
 }
 
-pub fn rounding_charges_at_least_one_test() {
+pub fn rounding_charges_at_least_one_test() -> Nil {
   let cheap = valid_route(1, 1, 100)
   assert domain.cost_micro(cheap, 1, 0) == 1
   assert domain.cost_micro(cheap, 0, 1) == 1
 }
 
-pub fn prototype_prices_round_once_test() {
+pub fn prototype_prices_round_once_test() -> Nil {
   let chat = valid_route(500_000, 2_000_000, 100)
   list.each([#(1, 1), #(2, 0), #(3, 2), #(100, 100)], fn(pair) {
     let input_tokens = pair.0
@@ -102,7 +102,7 @@ pub fn prototype_prices_round_once_test() {
   })
 }
 
-pub fn maximum_covers_any_usage_within_bounds_test() {
+pub fn maximum_covers_any_usage_within_bounds_test() -> Nil {
   let chat = valid_route(500_000, 2_000_000, 100)
   let input = "hello"
   let maximum = domain.maximum_micro(chat, input, images: 0)
@@ -113,14 +113,14 @@ pub fn maximum_covers_any_usage_within_bounds_test() {
   assert maximum >= domain.cost_micro(chat, 0, 100)
 }
 
-pub fn multibyte_input_counts_bytes_test() {
+pub fn multibyte_input_counts_bytes_test() -> Nil {
   let chat = valid_route(1_000_000, 1_000_000, 1)
   let one_byte = domain.maximum_micro(chat, "a", images: 0)
   let two_bytes = domain.maximum_micro(chat, "ж", images: 0)
   assert two_bytes - one_byte == 1
 }
 
-pub fn digest_is_lower_hex_sha256_test() {
+pub fn digest_is_lower_hex_sha256_test() -> Nil {
   assert domain.digest("abc")
     == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 }
