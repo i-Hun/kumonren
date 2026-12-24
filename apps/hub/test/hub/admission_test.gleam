@@ -2,6 +2,7 @@
 
 import audit
 import gleam/erlang/process
+import gleam/http/response
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
@@ -10,11 +11,12 @@ import hub/access
 import hub/action_log_support as log
 import hub/api_session_support
 import hub/company_people
-import hub/context.{type Context, Context}
+import hub/context.{type Context, Context, Mattermost}
 import hub/first_administrator
 import hub/openapi_broken
 import hub/operator
 import hub/support
+import mattermost
 import people.{type Person}
 import pog
 import rights
@@ -278,5 +280,37 @@ pub fn no_model_answers_for_a_person_who_waits_test() -> Nil {
   assert support.states(ctx, id) == [sessions.Stopping]
   let assert #(200, _) =
     support.call(ctx, turn, turn.token, "stopped", "stopped", [])
+  Nil
+}
+
+/// Work without a browser asks for a grant only after the door and the
+/// appointment: without a session there is nothing to ask for.
+pub fn the_grant_is_asked_for_only_after_the_appointment_test() -> Nil {
+  use db <- support.with_database
+  let api = fn(ctx: Context) {
+    let store = mattermost.postgres(db)
+    let http = mattermost.http("https://chat.example", "token")
+    Context(..ctx, mattermost: Some(Mattermost(store, http)))
+  }
+  let subject = api_session_support.fresh_subject()
+  let door = people.Everybody(first_administrator: Some(subject))
+  use broken <- openapi_broken.database_away(
+    Context(..support.hub(db, None), door:),
+  )
+  let refused =
+    sign_in(api(Context(..broken, people: people.postgres(db))), subject)
+  assert refused.status == 503
+  assert !has_session(refused)
+  assert response.get_header(refused, "location") == Error(Nil)
+  let entered = sign_in(api(Context(..support.hub(db, None), door:)), subject)
+  assert enters(entered)
+  let assert Ok(address) = response.get_header(entered, "location")
+  assert string.starts_with(address, company_people.silent_page)
+  let assert Ok(Nil) =
+    rights.remove_person(
+      rights.postgres(db),
+      member: found(db, subject).person.id,
+      by: "test",
+    )
   Nil
 }

@@ -39,11 +39,21 @@ pub const period = "all"
 /// The longest that a model waits for a tool of an MCP server.
 const mcp_timeout_ms = 120_000
 
-/// The use case behind the message route: session id, request key, text and the
-/// name of the sandbox of the person.
+/// The message route: session id, request key, text, name of person's sandbox.
 pub type AcceptMessage =
   fn(String, String, String, String) ->
     Result(sessions.Receipt, sessions.Refusal)
+
+/// The same for a message that names its agent. The last function writes that
+/// down in the transaction of the message, before its turn opens.
+pub type AcceptForAgent =
+  fn(
+    String,
+    String,
+    String,
+    String,
+    fn(pog.Connection) -> Result(Nil, sessions.Refusal),
+  ) -> Result(sessions.Receipt, sessions.Refusal)
 
 /// The launcher of the sandboxes, one for each person.
 pub type Sandbox {
@@ -99,22 +109,26 @@ pub type Context {
     conversations: Conversations,
     /// Adds an entry to the action log that describes no change of its own.
     record: fn(audit.Action) -> Result(Nil, storage.Failure),
-    /// May work go on for a person who is not here.
+    /// May work go on for a person who is not here. This and `may_start` can ask
+    /// the provider: never inside a transaction.
     is_active: fn(String) -> Result(Bool, people.Refusal),
+    /// May new work start for a person who is not here.
+    may_start: fn(String) -> Result(people.Start, people.Refusal),
     engine_token: String,
     /// Authority for launcher callbacks only, never included in engine grants.
     launcher_token: Option(String),
     accept_message: AcceptMessage,
+    accept_for_agent: AcceptForAgent,
     turns: sessions.TurnStore,
     /// For a write of two modules in one transaction.
     db: pog.Connection,
     history: history.HistoryStore,
     /// What a model request may hold: its messages and its tools.
     input_tokens: Int,
-    /// The journal of a turn, read by number.
     journal: audit.Journal,
-    /// The boards of tasks.
     tasks: tasks.Store,
+    /// The same boards for changes that go into the action log, as whose.
+    board_store: fn(audit.Actor) -> tasks.Store,
     documents: mcp_hub.DocumentStore,
     meter: fn(identity.Grant) -> models.Meter,
     answers: models.Answers,
@@ -142,7 +156,6 @@ pub type Context {
     turn_cost: fn(String) -> Result(usage.TurnCost, storage.Failure),
     /// The receiver of `send`; without it the tool is not offered.
     send: Option(Gateway),
-    /// Without MCP servers their tools are not offered.
     mcp: Option(McpTools),
     /// How long a question to a person stays open.
     approval_seconds: Int,
@@ -161,21 +174,26 @@ pub fn build(
 ) -> Context {
   let turns = sessions.postgres_turns(db)
   let person_store = people.postgres(db)
+  let provider_of_company = company.provider(config.company)
+  let background = people.background(person_store, provider_of_company)
   Context(
     access_token: config.access_token,
     people: person_store,
-    company: option.map(config.company, fn(company) {
-      people.provider(company.settings)
-    }),
+    company: provider_of_company,
     door: company.door(config.company),
     callback_path: company.callback_path(config.company),
     conversations: conversations(db),
     record: audit.record_action(db, _),
-    is_active: fn(person_id) { people.is_active(person_store, person_id:) },
+    is_active: background.may_go_on,
+    may_start: background.may_start,
     engine_token: config.engine_token,
     launcher_token: option.map(config.launcher, fn(launcher) { launcher.token }),
     accept_message: fn(session_id, request_key, text, sandbox_name) {
-      accept_and_open(db, session_id, request_key, text, sandbox_name)
+      use _ <- accept_and_open(db, session_id, request_key, text, sandbox_name)
+      Ok(Nil)
+    },
+    accept_for_agent: fn(session_id, request_key, text, sandbox_name, choose) {
+      accept_and_open(db, session_id, request_key, text, sandbox_name, choose)
     },
     turns:,
     db:,
@@ -183,6 +201,7 @@ pub fn build(
     input_tokens: config.input_tokens,
     journal: audit.postgres(db),
     tasks: tasks.postgres(db),
+    board_store: tasks.postgres_recorded(db, _),
     documents: mcp_hub.postgres(db),
     meter: claimed_meter(db, _),
     answers: models.postgres(db),
@@ -331,12 +350,14 @@ pub fn set_budget(
 }
 
 /// Commit receipt and scheduling together. A correction already has a target.
+/// `choose` runs only for a new message.
 fn accept_and_open(
   db: pog.Connection,
   session_id: String,
   request_key: String,
   text: String,
   sandbox_name: String,
+  choose: fn(pog.Connection) -> Result(Nil, sessions.Refusal),
 ) -> Result(sessions.Receipt, sessions.Refusal) {
   use tx <- storage.transaction(db, fn(failure) {
     case failure {
@@ -353,6 +374,10 @@ fn accept_and_open(
     text:,
     sandbox_name:,
   ))
+  use _ <- result.try(case receipt {
+    sessions.Accepted(..) -> choose(tx)
+    sessions.Replayed(..) -> Ok(Nil)
+  })
   sessions.open_turn(
     turns,
     turn_id: new_turn_id(),

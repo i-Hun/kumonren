@@ -14,9 +14,9 @@ import gleam/string
 import skill_hub/agent
 import skill_hub/bundle
 import skill_hub/domain.{
-  type Card, type File, type Finding, type Problem, BadPath, BesideAgent,
-  EmptyFile, Finding, FormatNotAllowed, HiddenCharacter, NoInstructions,
-  NotASkill, OtherName, PathTaken, Script, TooManyFiles,
+  type Agent, type Card, type File, type Finding, type Problem, BadPath,
+  BesideAgent, EmptyFile, Finding, FormatNotAllowed, HiddenCharacter,
+  NoInstructions, NotASkill, OtherName, PathTaken, Script, TooManyFiles,
 }
 import skill_hub/front_matter
 
@@ -38,6 +38,17 @@ const formats = ["md", "txt", "csv", "tsv", "json", "yaml", "yml", "toml", "xml"
 /// The files of a stored version. A text that is not a skill has no files.
 pub fn files(text: String) -> List(File) {
   bundle.decode(text) |> result.unwrap([])
+}
+
+/// The agent in the files of a version that passed the check.
+pub fn agent_of(files: List(File)) -> Result(Agent, Nil) {
+  case files {
+    [file] if file.path == agent_file ->
+      agent.read(file.text)
+      |> result.map(fn(found) { found.1 })
+      |> result.replace_error(Nil)
+    _ -> Error(Nil)
+  }
 }
 
 /// `name` is the name of the record.

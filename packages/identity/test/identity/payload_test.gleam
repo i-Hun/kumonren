@@ -2,6 +2,7 @@
 
 import gleam/json
 import gleam/list
+import gleam/option.{None, Some}
 import gleam/string
 import identity/domain
 import identity/payload
@@ -15,6 +16,7 @@ fn sample() -> payload.Payload {
       agent: "agent-1",
       model: "model-1",
       tools: ["atlas.read"],
+      written_agent: Some("team/ops/on-call:3"),
     ),
     expires_at: 1065,
   )
@@ -26,6 +28,14 @@ pub fn payload_survives_json_test() -> Nil {
   let assert Ok(decoded) = payload.decode(text)
   assert decoded.grant == original.grant
   assert decoded.expires_at == original.expires_at
+}
+
+pub fn a_token_without_a_written_agent_has_none_test() -> Nil {
+  let text =
+    payload.encode(sample())
+    |> string.replace(",\"written_agent\":\"team/ops/on-call:3\"", "")
+  let assert Ok(decoded) = payload.decode(text)
+  assert decoded.grant.written_agent == None
 }
 
 pub fn another_issuer_or_audience_is_refused_test() -> Nil {

@@ -151,3 +151,20 @@ pub fn no_door_opens_for_who_is_shut_out_test() -> Nil {
   let assert Ok(_) = db.sign_in_at(store, provider, approval)
   Nil
 }
+
+/// Background work: whoever waits counts like somebody shut out, also below the
+/// rules, where the database is asked.
+pub fn whoever_waits_gets_no_grant_and_starts_nothing_test() -> Nil {
+  use _, store <- with_store
+  let subject = db.fresh()
+  let provider = provider(subject)
+  assert db.sign_in_at(store, provider, approval)
+    == Error(people.AwaitingApproval)
+  let id = only(store, subject).person.id
+  let background = people.background(store, Some(provider))
+  assert background.may_start(id) == Error(people.PersonDisabled)
+  assert background.may_go_on(id) == Ok(False)
+  assert db.give(store, provider, id) == Error(people.PersonDisabled)
+  assert store.grants.give(id, <<"sealed":utf8>>) == Ok(False)
+  assert background.grant(id) == Ok(people.Absent)
+}

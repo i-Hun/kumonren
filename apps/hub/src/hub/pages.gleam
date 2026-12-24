@@ -7,6 +7,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import hub/answer
 import hub/approval_api
+import hub/question_page
 import hub/session_api.{type Priced}
 import hub/steps_view.{type Shown}
 import lustre/attribute as a
@@ -124,19 +125,23 @@ pub fn question(
   id: String,
   key: String,
   configured: String,
-  mattermost: Bool,
+  mattermost mattermost: Bool,
+  company company: Bool,
 ) -> Response {
-  let link = case mattermost {
-    True -> h.p([], [h.a([a.href("/mattermost")], [h.text("Mattermost")])])
-    False -> element.none()
+  let link = fn(shown, address, text) {
+    case shown {
+      True -> h.p([], [h.a([a.href(address)], [h.text(text)])])
+      False -> element.none()
+    }
   }
   page(
     "Ask a question",
     [
       h.p([], [h.text(configured)]),
       form(visit.form_key, id, key, "Ask"),
-      link,
-      h.p([], [h.a([a.href("/teams")], [h.text("Teams")])]),
+      link(mattermost, "/mattermost", "Mattermost"),
+      link(company, "/background", "Work while you are away"),
+      link(True, "/teams", "Teams"),
       sign_out(visit),
     ],
     200,
@@ -196,6 +201,10 @@ fn entry(
           h.p([], [h.text("Waiting for your answer.")]),
           case priced.card {
             Some(card) -> question_card(card, visit, name, turn.turn_id)
+            None -> element.none()
+          },
+          case priced.question {
+            Some(question) -> question_page.choice(question, visit, name)
             None -> element.none()
           },
           refresh(name),
@@ -299,9 +308,12 @@ fn comparison(value: String) -> Element(Nil) {
 }
 
 fn comparison_decoder() -> decode.Decoder(Element(Nil)) {
+  use note <- decode.optional_field("note", "", decode.string)
   use changes <- decode.field("deltas", decode.list(change_decoder()))
   use totals <- decode.field("aggregates", decode.list(total_decoder()))
-  decode.success(h.section([], [h.ul([], totals), h.ol([], changes)]))
+  decode.success(
+    h.section([], [h.p([], [h.text(note)]), h.ul([], totals), h.ol([], changes)]),
+  )
 }
 
 fn total_decoder() -> decode.Decoder(Element(Nil)) {

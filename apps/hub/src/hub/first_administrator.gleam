@@ -2,12 +2,15 @@
 //// or by a setting when they sign in (ADR-0054). One transaction, so a refusal
 //// changes nothing.
 
+import gleam/bool
+import gleam/option.{Some}
 import gleam/result
 import gleam/string
 import people
 import pog
 import rights
 import storage
+import wisp
 
 /// Who is written in the record of the rights.
 const installation = "installation"
@@ -47,6 +50,46 @@ pub fn appoint(db: pog.Connection, person_id: String) -> Result(Nil, Refusal) {
     True -> Ok(Nil)
     False -> Error(NotActive)
   }
+}
+
+/// Appoints the person whom the installation names, at their sign-in: before it
+/// nobody knows their id. Without a clear answer they get no session, so the next
+/// sign-in tries again.
+pub fn at_sign_in(
+  db: pog.Connection,
+  store: people.Store,
+  door: people.Door,
+  signed_in: people.SignedIn,
+) -> Result(people.SignedIn, people.Refusal) {
+  let person = signed_in.person
+  use <- bool.guard(
+    door.first_administrator != Some(person.subject),
+    Ok(signed_in),
+  )
+  case appoint(db, person.id) {
+    Ok(Nil) | Error(AdministratorExists) -> Ok(signed_in)
+    Error(NotActive) ->
+      without_session(store, signed_in, people.TryAgain, "not active")
+    Error(NoAnswer(detail:)) ->
+      without_session(store, signed_in, people.TryAgain, detail)
+    Error(Defect(detail:)) ->
+      without_session(store, signed_in, people.Failed, detail)
+  }
+}
+
+fn without_session(
+  store: people.Store,
+  signed_in: people.SignedIn,
+  refusal: fn(String) -> people.Refusal,
+  detail: String,
+) -> Result(people.SignedIn, people.Refusal) {
+  case people.sign_out(store, cookie: signed_in.cookie) {
+    Ok(Nil) -> Nil
+    // Nobody gets its cookie, so it ends by itself.
+    Error(refusal) ->
+      wisp.log_error("session not ended: " <> string.inspect(refusal))
+  }
+  Error(refusal("first administrator: " <> detail))
 }
 
 fn from_database(failure: storage.Failure) -> Refusal {

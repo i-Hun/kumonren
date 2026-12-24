@@ -4,11 +4,14 @@ import gleam/result
 import hub/company.{type Company, Company, Invalid, Missing, Served}
 import people
 
+const grant_secret = "grant-0123456789abcdef0123456789abcdef"
+
 const settings = [
   #("KUMOREN_OIDC_ISSUER", "https://login.example/realms/acme"),
   #("KUMOREN_OIDC_CLIENT_ID", "kumoren"),
   #("KUMOREN_OIDC_CLIENT_SECRET", "client-secret"),
   #("KUMOREN_PUBLIC_URL", "https://kumoren.acme.example"),
+  #("KUMOREN_GRANT_SECRET", grant_secret),
 ]
 
 const callback = "KUMOREN_OIDC_CALLBACK_PATH"
@@ -42,6 +45,7 @@ pub fn a_company_has_its_provider_test() -> Nil {
       client_secret: "client-secret",
       redirect_uri: "https://kumoren.acme.example/auth/callback",
       scopes: ["offline_access", "email"],
+      grant_secret:,
     )
 }
 
@@ -118,6 +122,14 @@ pub fn the_hub_has_a_host_of_its_own_test() -> Nil {
     == Error(Invalid("KUMOREN_PUBLIC_URL"))
 }
 
+pub fn the_grant_secret_is_long_and_not_the_one_of_the_client_test() -> Nil {
+  let name = "KUMOREN_GRANT_SECRET"
+  assert read(list.key_set(settings, name, "short")) == Error(Invalid(name))
+  let shared =
+    list.key_set(settings, "KUMOREN_OIDC_CLIENT_SECRET", grant_secret)
+  assert read(shared) == Error(Invalid(name))
+}
+
 /// The address where the provider sends the browser back.
 fn redirect_uri(
   settings: List(#(String, String)),
@@ -171,9 +183,10 @@ pub fn a_callback_path_that_is_not_plain_is_refused_test() -> Nil {
 
 pub fn a_callback_path_that_the_hub_serves_is_refused_test() -> Nil {
   use path <- list.each([
-    "/login", "/login/", "/login/company", "/logout", "/session/callback",
-    "/teams/x", "/app/callback", "/api/v1/callback", "/healthz",
-    "/.well-known/jwks.json", "/internal/v1/turns/claim",
+    "/login", "/login/", "/login/company", "/login/background", "/background",
+    "/logout", "/session/callback", "/teams/x", "/app/callback",
+    "/api/v1/callback", "/healthz", "/.well-known/jwks.json",
+    "/internal/v1/turns/claim",
   ])
   assert read([#(callback, path), ..settings]) == Error(Served(callback))
 }

@@ -1,0 +1,202 @@
+//// The route that gives an engine its next turn: which agent answers in it, and
+//// the token with what it may use.
+////
+//// No transaction is open here: each call of a module ends its own before it
+//// returns.
+
+import gleam/json
+import gleam/option.{type Option, None, Some}
+import gleam/string
+import hub/access
+import hub/context.{type Context}
+import hub/mcp/tools_api
+import hub/model_profile
+import hub/opening
+import hub/reply
+import hub/send
+import hub/turn_access
+import hub/written_agent.{type Answering}
+import identity
+import mcp_hub
+import models
+import sessions
+import wisp.{type Request, type Response}
+
+/// Only a live retry may get a new signed token. A turn that began without a
+/// sandbox gets none later, also when the installation has them by now.
+pub fn claim(request: Request, context: Context) -> Response {
+  use key <- turn_access.require_key(request)
+  let claim =
+    sessions.claim_turn(
+      context.turns,
+      claim_key: key,
+      lease_seconds: context.claim_seconds,
+      sandboxed: option.is_some(access.sandbox(context)),
+    )
+  case claim {
+    Error(refusal) -> reply.refuse(refusal)
+    Ok(sessions.NothingToClaim) -> wisp.response(204)
+    Ok(sessions.Claimed(
+      turn_id:,
+      session_id:,
+      question:,
+      claim_number:,
+      sandbox_name:,
+    )) -> {
+      let give_up = give_up(context, turn_id, claim_number, _)
+      let grant = fn(sandbox_name, written) {
+        grant(
+          context,
+          turn_id,
+          session_id,
+          claim_number,
+          question,
+          sandbox_name,
+          written,
+        )
+      }
+      case access.may_start_work(context, session_id) {
+        Error(access.Unknown) -> reply.problem("try_again", 503)
+        Error(access.NotActive) -> give_up("person_not_active")
+        Ok(Nil) -> {
+          use <- with_its_reports(context, turn_id, claim_number)
+          // Without sandboxes, as with reports, the name is empty.
+          let own = case context.reports {
+            [_, ..] -> Ok(True)
+            [] ->
+              access.is_own_sandbox(context, session_id, turn_id, sandbox_name)
+          }
+          case own {
+            Error(_) -> reply.problem("try_again", 503)
+            Ok(False) -> give_up("no_own_sandbox")
+            Ok(True) ->
+              case
+                written_agent.at_claim(
+                  context,
+                  session_id,
+                  turn_id,
+                  claim_number,
+                )
+              {
+                Ok(written) -> grant(sandbox_name, written)
+                Error(written_agent.NotThere) -> give_up("agent_not_available")
+                Error(written_agent.Unknown) -> reply.problem("try_again", 503)
+              }
+          }
+        }
+      }
+    }
+  }
+}
+
+/// Another agent must not continue the journal of a turn.
+fn with_its_reports(
+  context: Context,
+  turn_id: String,
+  claim_number: Int,
+  next: fn() -> Response,
+) -> Response {
+  case opening.has_reports_of_now(context, turn_id, claim_number) {
+    Ok(True) -> next()
+    Ok(False) -> give_up(context, turn_id, claim_number, "reports_changed")
+    Error(Nil) -> reply.problem("try_again", 503)
+  }
+}
+
+/// The person may not have this turn any more, so no engine gets it. The engine
+/// hears that there is nothing to do and asks for the next one.
+fn give_up(
+  context: Context,
+  turn_id: String,
+  claim_number: Int,
+  code: String,
+) -> Response {
+  case sessions.fail_turn(context.turns, turn_id:, claim_number:, code:) {
+    Ok(_) -> wisp.response(204)
+    Error(refusal) -> reply.refuse(refusal)
+  }
+}
+
+/// An empty `sandbox_name` grants no sandbox.
+fn grant(
+  context: Context,
+  turn_id: String,
+  session_id: String,
+  claim_number: Int,
+  question: String,
+  sandbox_name: String,
+  written: Option(Answering),
+) -> Response {
+  let #(agent, tools) = case context.reports {
+    [] -> #("personal", [])
+    [_, ..] -> #("compare_reports", [mcp_hub.read_tool])
+  }
+  let tools =
+    written_agent.granted(
+      option.map(written, fn(written) { written.agent }),
+      send.granted(context, tools),
+      for_servers: tools_api.is_ours,
+    )
+  let grant =
+    identity.Grant(
+      turn_id:,
+      session_id:,
+      claim_number:,
+      agent:,
+      model: context.model,
+      tools:,
+      written_agent: option.map(written, fn(written) { written.version }),
+    )
+  let sandbox_name = case written_agent.has_sandbox(grant) {
+    True -> sandbox_name
+    False -> ""
+  }
+  let sandbox = case access.sandbox(context), sandbox_name {
+    None, _ | Some(_), "" -> json.null()
+    Some(launcher), name ->
+      json.object([
+        #("url", json.string(launcher.url)),
+        #("name", json.string(name)),
+        #("key", json.string(launcher.key(name))),
+      ])
+  }
+  case
+    identity.issue_turn_token(
+      context.turn_key,
+      context.clock,
+      grant:,
+      lifetime_seconds: context.turn_seconds,
+    )
+  {
+    Error(refusal) -> reply.defect("turn token: " <> string.inspect(refusal))
+    Ok(token) ->
+      reply.ok(
+        [
+          #("turn_id", json.string(turn_id)),
+          #("question", json.string(question)),
+          #("model", json.string(context.model)),
+          #(
+            "model_profile",
+            json.string(model_profile.name(context.model_profile)),
+          ),
+          #("sees_images", json.bool(models.image_tokens(context.route) > 0)),
+          #("tools", json.array(tools, json.string)),
+          #("reports", json.array(context.reports, json.string)),
+          #("sandbox", sandbox),
+          #("agent", json.nullable(written, written_json)),
+          #("token", json.string(token)),
+          #("claim_seconds", json.int(context.claim_seconds)),
+        ],
+        200,
+      )
+  }
+}
+
+/// The engine puts the instructions below its own rules.
+fn written_json(written: Answering) -> json.Json {
+  json.object([
+    #("name", json.string(written.name)),
+    #("instructions", json.string(written.agent.instructions)),
+    #("skills", json.bool(written.agent.skills != [])),
+  ])
+}

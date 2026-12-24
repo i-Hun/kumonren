@@ -139,14 +139,17 @@ pub fn tool_refused(context: Context, grant: identity.Grant) -> Nil {
 
 pub fn require_key(request: Request, next: fn(String) -> Response) -> Response {
   let key = request.get_header(request, "idempotency-key") |> result.unwrap("")
-  let characters = string.to_graphemes(key)
-  let length = list.length(characters)
-  let valid =
-    length > 0
-    && length <= key_limit
-    && list.all(characters, string.contains(key_characters, _))
-  case valid {
+  case is_key(key) {
     True -> next(key)
     False -> reply.problem("invalid_idempotency_key", 422)
   }
+}
+
+/// The rule of `sessions` for the ids that a caller chooses.
+pub fn is_key(text: String) -> Bool {
+  let characters = string.to_graphemes(text)
+  let length = list.length(characters)
+  length > 0
+  && length <= key_limit
+  && list.all(characters, string.contains(key_characters, _))
 }

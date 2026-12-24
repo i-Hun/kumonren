@@ -16,13 +16,15 @@ import audit
 import gleam/erlang/process
 import gleam/list
 import gleam/option.{type Option}
-import gleam/otp/actor
 import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
 import gleam/string
 import gleam/time/timestamp.{type Timestamp}
 import people/actor as person_actor
+import people/adapters
+import people/ask_provider/handler as ask_provider
 import people/attempt
+import people/background
 import people/check_person/handler as check_person
 import people/check_session/handler as check_session
 import people/disable_person/handler as disable_person
@@ -30,13 +32,13 @@ import people/domain
 import people/list_people/handler as list_people
 import people/ports
 import people/provider
+import people/refusal
 import people/resume_session/handler as resume_session
 import people/secret
 import people/sign_everyone_out/postgres as sign_everyone_out_postgres
 import people/sign_in_company/handler as sign_in_company
 import people/sign_in_local/handler as sign_in_local
 import people/sign_out/handler as sign_out
-import people/store/postgres
 import pog
 
 /// Seconds after which a browser may forget its cookies.
@@ -109,31 +111,32 @@ pub type Settings {
     client_secret: String,
     redirect_uri: String,
     scopes: List(String),
+    /// Seals the background grants. With another one they are lost.
+    grant_secret: String,
   )
 }
 
-pub fn postgres(db: pog.Connection) -> Store {
-  postgres.postgres(db)
-}
+pub const postgres = adapters.postgres
 
 /// The same store inside the open transaction of the caller, so that a person is
 /// disabled and loses their rights at the same moment.
-pub fn in_transaction(tx: pog.Connection) -> Store {
-  postgres.in_transaction(tx)
-}
+pub const in_transaction = adapters.in_transaction
 
 /// Loads the settings and keys of the provider in the background. The hub starts
 /// without them; until they come every sign-in gives `TryAgain`.
 pub fn supervised(settings: Settings) -> ChildSpecification(Nil) {
-  use <- supervision.worker
-  case provider.start(settings_to_provider(settings)) {
-    Ok(pid) -> Ok(actor.Started(pid:, data: Nil))
-    Error(reason) -> Error(actor.InitFailed(reason))
-  }
+  provider.supervised(settings.issuer)
 }
 
 pub fn provider(settings: Settings) -> Provider {
-  provider.provider(settings_to_provider(settings))
+  provider.provider(
+    issuer: settings.issuer,
+    client_id: settings.client_id,
+    client_secret: settings.client_secret,
+    redirect_uri: settings.redirect_uri,
+    scopes: settings.scopes,
+    grant_secret: settings.grant_secret,
+  )
 }
 
 /// What a provider says about a person.
@@ -141,71 +144,69 @@ pub type Confirmed {
   Confirmed(subject: String, name: String, refresh_token: Option(String))
 }
 
-/// A provider of another kind, and a stand-in for tests. `exchange` gets the code
-/// and the attempt, `refresh` the refresh token and the subject that it must
-/// belong to. `ProviderRefused` ends a session; any other refusal says nothing
-/// about the person.
+/// A provider of another kind, and a stand-in for tests. `grant_url` gets `True`
+/// when the person must be asked nothing, `exchange` the code and the attempt,
+/// `refresh` the refresh token and the subject that it must belong to. Only
+/// `ProviderRefused` says something about the person, and ends a session. After
+/// `fresh_seconds` the hub asks before it starts work.
 pub fn custom_provider(
   issuer issuer: String,
+  fresh_seconds fresh_seconds: Int,
+  grant_secret grant_secret: String,
   sign_in_url sign_in_url: fn(Attempt) -> Result(String, Refusal),
+  grant_url grant_url: fn(Attempt, Bool) -> Result(String, Refusal),
   exchange exchange: fn(String, Attempt) -> Result(Confirmed, Refusal),
   refresh refresh: fn(String, String) -> Result(Confirmed, Refusal),
 ) -> Provider {
-  let error = fn(refusal) {
-    case refusal {
-      ProviderRefused(detail:) -> ports.Denied(detail:)
-      NotSignedIn
-      | AttemptRefused
-      | PersonDisabled
-      | AwaitingApproval
-      | UnknownPerson
-      | LocalUser
-      | TryAgain(..)
-      | Failed(..) -> ports.Unanswered(string.inspect(refusal))
-    }
-  }
-  let confirmed = fn(confirmed) {
-    let Confirmed(subject:, name:, refresh_token:) = confirmed
-    ports.Confirmed(subject:, name:, refresh_token:)
-  }
-  let answer = fn(got) { result.map(got, confirmed) |> result.map_error(error) }
-  ports.Provider(
+  provider.custom(
     issuer:,
-    sign_in_url: fn(attempt) { sign_in_url(attempt) |> result.map_error(error) },
-    exchange: fn(code, attempt) { exchange(code, attempt) |> answer },
-    refresh: fn(token, subject) { refresh(token, subject) |> answer },
+    fresh_seconds:,
+    grant_secret:,
+    sign_in_url:,
+    grant_url:,
+    exchange:,
+    refresh:,
+    said: fn(confirmed) {
+      let Confirmed(subject:, name:, refresh_token:) = confirmed
+      ports.Confirmed(subject:, name:, refresh_token:)
+    },
+    failed: fn(refusal) {
+      case refusal {
+        ProviderRefused(detail:) -> ports.Denied(detail:)
+        NotSignedIn
+        | AttemptRefused
+        | PersonDisabled
+        | AwaitingApproval
+        | UnknownPerson
+        | LocalUser
+        | TryAgain(..)
+        | Failed(..) -> ports.Unanswered(string.inspect(refusal))
+      }
+    },
   )
 }
 
 /// The value that the provider sends back with the browser.
-pub fn attempt_state(attempt: Attempt) -> String {
-  attempt.state(attempt)
-}
+pub const attempt_state = attempt.state
 
-pub fn new_attempt() -> Attempt {
-  attempt.new()
-}
+pub const new_attempt = attempt.new
 
 /// For the cookie of the browser that signs in.
-pub fn attempt_to_text(attempt: Attempt) -> String {
-  attempt.to_text(attempt)
-}
+pub const attempt_to_text = attempt.to_text
 
-pub fn attempt_from_text(text: String) -> Result(Attempt, Nil) {
-  attempt.from_text(text)
-}
+pub const attempt_from_text = attempt.from_text
 
 /// The page of the provider where this attempt goes on.
 pub fn sign_in_url(
   provider: Provider,
   attempt: Attempt,
 ) -> Result(String, Refusal) {
-  provider.sign_in_url(attempt) |> result.map_error(provider_refusal)
+  provider.sign_in_url(attempt) |> result.map_error(provider_refused)
 }
 
 /// What the `error` means that a provider sends back instead of a code.
 pub fn returned_error(error: String) -> Refusal {
-  provider.returned(error) |> provider_refusal
+  provider.returned(error) |> provider_refused
 }
 
 /// Who enters without the approval of an administrator: everybody whom the
@@ -239,15 +240,7 @@ pub fn sign_in_company(
     ),
   )
   |> result.map(signed_in(_, secret))
-  |> result.map_error(fn(refusal) {
-    case refusal {
-      sign_in_company.NotYours -> AttemptRefused
-      sign_in_company.Disabled -> PersonDisabled
-      sign_in_company.AwaitingApproval -> AwaitingApproval
-      sign_in_company.Provider(error) -> provider_refusal(error)
-      sign_in_company.Store(error) -> store_refusal(error)
-    }
-  })
+  |> result.map_error(fn(error) { refused(refusal.sign_in(error)) })
 }
 
 /// The caller has checked the token of the local user.
@@ -255,12 +248,8 @@ pub fn sign_in_local(store: Store) -> Result(SignedIn, Refusal) {
   let secret = secret.new()
   sign_in_local.handle(store, secret)
   |> result.map(signed_in(_, secret))
-  |> result.map_error(store_refusal)
+  |> result.map_error(store_refused)
 }
-
-const wait_ms = 500
-
-const waits = 20
 
 /// Who sends a request with this cookie. `provider` is the one that people of
 /// this installation use now, `None` for the local user.
@@ -272,18 +261,12 @@ pub fn resume_session(
   use secret <- result.try(
     secret.from_text(cookie) |> result.replace_error(NotSignedIn),
   )
-  let wait = fn() { process.sleep(wait_ms) }
-  resume_session.handle(store, provider, secret, wait, waits)
+  let wait = fn() { process.sleep(domain.wait_ms) }
+  resume_session.handle(store, provider, secret, wait, domain.waits)
   |> result.map(fn(person) {
     Visit(domain_person_to_public(person), form_key: form_key(cookie))
   })
-  |> result.map_error(fn(refusal) {
-    case refusal {
-      resume_session.NotSignedIn -> NotSignedIn
-      resume_session.TryAgain(detail:) -> TryAgain(detail:)
-      resume_session.Broken(detail:) -> Failed(detail:)
-    }
-  })
+  |> result.map_error(fn(error) { refused(refusal.session(error)) })
 }
 
 /// Does the session hold: for an open answer. Asking keeps no session alive.
@@ -295,34 +278,70 @@ pub fn session_holds(
   secret.from_text(cookie)
   |> result.map(check_session.handle(store, provider, _))
   |> result.unwrap(Ok(False))
-  |> result.map_error(store_refusal)
+  |> result.map_error(store_refused)
 }
 
-/// The `form_key` of the session with this cookie. It says nothing about whether
-/// the session lives.
-pub fn form_key(cookie: String) -> String {
-  secret.form_key(cookie)
-}
+/// The `form_key` for a cookie. It does not say whether the session lives.
+pub const form_key = secret.form_key
 
 /// Ends the session of this browser. The person stays signed in at the provider.
 pub fn sign_out(store: Store, cookie cookie: String) -> Result(Nil, Refusal) {
   case secret.from_text(cookie) {
     Ok(secret) ->
-      sign_out.handle(store, secret) |> result.map_error(store_refusal)
+      sign_out.handle(store, secret) |> result.map_error(store_refused)
     Error(Nil) -> Ok(Nil)
   }
 }
 
-/// May work without a browser go on for this person: a turn, an approval, a tool
-/// call. An unknown, waiting or disabled person is a no. A person of a company
-/// needs the word of the provider from the last ten hours, and a refusal of the
-/// provider takes it away. An error is not a yes: ask again, and do nothing until
-/// then.
+/// Work for people whose browser is away. Its functions take the id of a person.
+pub fn background(store: Store, provider: Option(Provider)) -> Background {
+  use grant <- background.background(store, provider, refused, started)
+  case grant {
+    ports.Given -> Given
+    ports.Withdrawn -> Withdrawn
+    ports.Absent -> Absent
+  }
+}
+
+/// `background` tells what each function does.
+pub type Background =
+  background.Background(Start, Grant, Refusal)
+
+/// Whether new work may start. Only `MayStart` is a yes.
+pub type Start {
+  MayStart
+  /// Somebody else asks the provider at this moment: ask again soon.
+  AskAgain
+  /// The provider is silent.
+  NoAnswer(detail: String)
+}
+
+fn started(start: ask_provider.Start) -> Start {
+  case start {
+    ask_provider.MayStart -> MayStart
+    ask_provider.AskAgain -> AskAgain
+    ask_provider.NoAnswer(detail:) -> NoAnswer(detail:)
+  }
+}
+
+/// Whether the hub may ask the provider about a person who is away.
+pub type Grant {
+  Given
+  /// The person took it back, and a sign-in must not bring it again.
+  Withdrawn
+  /// Never given, or lost at the provider.
+  Absent
+}
+
+/// `may_go_on` without a question to the provider, for a transaction. An unknown,
+/// waiting or disabled person is a no. A person of a company needs the word of the
+/// provider from the last ten hours, and a refusal of the provider takes it away.
+/// An error is not a yes: ask again, and do nothing until then.
 pub fn is_active(
   store: Store,
   person_id person_id: String,
 ) -> Result(Bool, Refusal) {
-  check_person.handle(store, person_id) |> result.map_error(store_refusal)
+  check_person.handle(store, person_id) |> result.map_error(store_refused)
 }
 
 /// Somebody who signed in or asked to. `created_at` is their first sign-in, so
@@ -351,7 +370,7 @@ pub fn everybody(store: Store) -> Result(List(Listed), Refusal) {
       Listed(person: domain_person_to_public(person), status:, created_at:)
     }),
   )
-  |> result.map_error(store_refusal)
+  |> result.map_error(store_refused)
 }
 
 /// Shuts a person out: their sessions end now, and the provider cannot sign them
@@ -361,7 +380,8 @@ pub fn disable(
   person_id person_id: String,
   by by: audit.Actor,
 ) -> Result(Nil, Refusal) {
-  change(store, person_id, True, by)
+  disable_person.handle(store, person_id, True, person_actor.from_audit(by))
+  |> result.map_error(fn(error) { refused(refusal.disable(error)) })
 }
 
 /// Lets a person sign in, for the first time or again. It brings back no session,
@@ -371,23 +391,8 @@ pub fn enable(
   person_id person_id: String,
   by by: audit.Actor,
 ) -> Result(Nil, Refusal) {
-  change(store, person_id, False, by)
-}
-
-fn change(
-  store: Store,
-  person_id: String,
-  disabled: Bool,
-  by: audit.Actor,
-) -> Result(Nil, Refusal) {
-  disable_person.handle(store, person_id, disabled, person_actor.from_audit(by))
-  |> result.map_error(fn(refusal) {
-    case refusal {
-      disable_person.UnknownPerson -> UnknownPerson
-      disable_person.LocalUser -> LocalUser
-      disable_person.Store(error) -> store_refusal(error)
-    }
-  })
+  disable_person.handle(store, person_id, False, person_actor.from_audit(by))
+  |> result.map_error(fn(error) { refused(refusal.disable(error)) })
 }
 
 /// What `sign_everyone_out` ended.
@@ -399,7 +404,7 @@ pub type SignedOut {
 pub fn sign_everyone_out(db: pog.Connection) -> Result(SignedOut, Refusal) {
   sign_everyone_out_postgres.sign_out(db)
   |> result.map(fn(counts) { SignedOut(sessions: counts.0, people: counts.1) })
-  |> result.map_error(store_refusal)
+  |> result.map_error(store_refused)
 }
 
 fn signed_in(person: domain.Person, secret: secret.Secret) -> SignedIn {
@@ -431,22 +436,24 @@ fn handler_status_to_public(status: list_people.Status) -> Status {
   }
 }
 
-fn settings_to_provider(settings: Settings) -> provider.Settings {
-  let Settings(issuer:, client_id:, client_secret:, redirect_uri:, scopes:) =
-    settings
-  provider.Settings(issuer:, client_id:, client_secret:, redirect_uri:, scopes:)
+fn provider_refused(error: ports.ProviderError) -> Refusal {
+  refused(refusal.provider(error))
 }
 
-fn provider_refusal(error: ports.ProviderError) -> Refusal {
-  case error {
-    ports.Denied(detail:) | ports.Untrusted(detail:) -> ProviderRefused(detail:)
-    ports.Unanswered(detail:) -> TryAgain("provider: " <> detail)
-  }
+fn store_refused(error: ports.StoreError) -> Refusal {
+  refused(refusal.store(error))
 }
 
-fn store_refusal(error: ports.StoreError) -> Refusal {
-  case error {
-    ports.StoreUnavailable -> TryAgain("database")
-    ports.StoreDefect(detail:) -> Failed(detail:)
+fn refused(refusal: refusal.Refusal) -> Refusal {
+  case refusal {
+    refusal.NotSignedIn -> NotSignedIn
+    refusal.AttemptRefused -> AttemptRefused
+    refusal.ProviderRefused(detail:) -> ProviderRefused(detail:)
+    refusal.PersonDisabled -> PersonDisabled
+    refusal.AwaitingApproval -> AwaitingApproval
+    refusal.UnknownPerson -> UnknownPerson
+    refusal.LocalUser -> LocalUser
+    refusal.TryAgain(detail:) -> TryAgain(detail:)
+    refusal.Failed(detail:) -> Failed(detail:)
   }
 }

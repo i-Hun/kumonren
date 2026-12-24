@@ -1,5 +1,6 @@
 //// Slice: one tool as the model needs it for a call.
 
+import gleam/option.{type Option}
 import gleam/result
 import mcp_hub/catalog
 import mcp_hub/offered
@@ -22,6 +23,10 @@ pub type Description {
     protocol: String,
     /// Its address, for its key.
     url: String,
+    /// The argument that is an address, and the calls that a turn may make: both
+    /// for a call without a person's yes.
+    opens: Option(String),
+    turn_limit: Option(Int),
   )
 }
 
@@ -48,5 +53,7 @@ pub fn handle(
     asks: tool.mode == catalog.Ask,
     protocol: catalog.protocol_text(about.protocol),
     url: about.url,
+    opens: tool.opens,
+    turn_limit: tool.turn_limit,
   )
 }

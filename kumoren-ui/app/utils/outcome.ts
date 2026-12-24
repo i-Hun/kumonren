@@ -76,6 +76,14 @@ const texts: Record<string, string> = {
   last_administrator: 'You are the only administrator. Appoint another one first.',
   local_user: 'The local user cannot be shut out.',
   unknown_person: 'There is no such person any more. Reload the page.',
+  unknown_task: 'There is no such task on this board.',
+  not_allowed: 'The task does not allow this as it is now.',
+  stale_claim: 'Somebody else moved the task on meanwhile.',
+  cycle: 'A task cannot wait for itself, also not through other tasks.',
+  task_conversation_used:
+    'You wrote into the conversation of this attempt before. Start again for a new one.',
+  turn_refused: 'The turn of the agent was refused.',
+  not_assignee: 'The task is not yours.',
   approval_stale: 'The question has changed. Read it again before you answer.',
 }
 
@@ -83,5 +91,7 @@ export function problemText(failure: Omit<Failure, 'ok'>): string {
   if (failure.code === 'invalid' && failure.field) {
     return `The field "${failure.field}" is not valid.`
   }
+  const field = /^invalid_(\w+)$/.exec(failure.code)?.[1]
+  if (field && !texts[failure.code]) return `The field "${field}" is not valid.`
   return texts[failure.code] ?? `The hub refused: ${failure.code} (${failure.status}).`
 }

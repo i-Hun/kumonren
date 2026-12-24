@@ -10,8 +10,8 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
-import gleam/uri
 import hub/action_log_support as log
+import hub/company_people
 import hub/context.{type Context, Context}
 import hub/router
 import hub/support
@@ -72,8 +72,6 @@ pub fn answer(
   router.handle(request, context)
 }
 
-const page = "https://login.example/authorize?state="
-
 pub fn fresh_subject() -> String {
   crypto.strong_random_bytes(8) |> bit_array.base16_encode
 }
@@ -81,14 +79,7 @@ pub fn fresh_subject() -> String {
 /// It knows one person.
 pub fn provider(subject: String, name: String) -> people.Provider {
   let word = people.Confirmed(subject:, name:, refresh_token: Some("r"))
-  people.custom_provider(
-    issuer: "https://login.example",
-    sign_in_url: fn(attempt) {
-      Ok(page <> uri.percent_encode(people.attempt_state(attempt)))
-    },
-    exchange: fn(_, _) { Ok(word) },
-    refresh: fn(_, _) { Ok(word) },
-  )
+  company_people.provider(300, fn(_) { Ok(word) }, fn(_) { Ok(word) })
 }
 
 /// The whole way of a browser through the provider of the company.
@@ -100,7 +91,8 @@ pub fn through_provider(
   let context = Context(..context, company: Some(provider(subject, name)))
   let begun = router.handle(simulate.request(Get, "/login/company"), context)
   let assert Ok(address) = response.get_header(begun, "location")
-  let assert Ok(#("", state)) = string.split_once(address, page)
+  let assert Ok(#("", state)) =
+    string.split_once(address, company_people.sign_in_page)
   simulate.request(Get, "/auth/callback?code=good&state=" <> state)
   |> simulate.header("cookie", log.cookie(begun))
   |> router.handle(context)

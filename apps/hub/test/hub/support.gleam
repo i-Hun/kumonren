@@ -138,6 +138,8 @@ pub fn provider(
       output: "synthetic output",
       input_tokens: 100,
       output_tokens: 10,
+      cached_input_tokens: 0,
+      cache_write_tokens: 0,
     ))
   })
 }
@@ -207,10 +209,16 @@ pub fn claim_until(
 ) -> #(String, String) {
   let assert True = left > 0
   let key = fresh("claim")
-  let assert #(200, body) = claim(context, key)
-  case text_of(body, "question") == question {
-    True -> #(key, body)
-    False -> claim_until(context, question, left - 1)
+  case claim(context, key) {
+    // A turn of another sandbox than ours was given up.
+    #(204, _) -> claim_until(context, question, left - 1)
+    #(status, body) -> {
+      assert status == 200
+      case text_of(body, "question") == question {
+        True -> #(key, body)
+        False -> claim_until(context, question, left - 1)
+      }
+    }
   }
 }
 
@@ -313,6 +321,7 @@ pub fn with_sandboxes(context: Context) -> Context {
 /// sandbox of this name, so that they do not wait for those of other tests.
 pub fn in_sandbox(context: Context, name: String) -> Context {
   let accept = context.accept_message
+  let accept_for_agent = context.accept_for_agent
   let name_of = fn(person_id) {
     case person_id == people.local_user.id {
       True -> name
@@ -325,6 +334,10 @@ pub fn in_sandbox(context: Context, name: String) -> Context {
     sandbox: Some(context.Sandbox(url: launcher_url, name_of:, key:)),
     accept_message: fn(session_id, request_key, text, person_id) {
       accept(session_id, request_key, text, name_of(person_id))
+    },
+    accept_for_agent: fn(session_id, request_key, text, person_id, choose) {
+      let name = name_of(person_id)
+      accept_for_agent(session_id, request_key, text, name, choose)
     },
   )
 }

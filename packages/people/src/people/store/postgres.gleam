@@ -3,54 +3,32 @@
 
 import audit
 import gleam/bool
-import gleam/dict
-import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import people/actor
+import people/database
 import people/domain
 import people/ports.{type StoreError}
 import people/store/sql
 import pog
-import storage
 
 /// Longer than a call to the provider with all its requests may last.
 const asking_limit = 30
 
-type Scope {
-  Own(db: pog.Connection)
-  Joined(tx: pog.Connection)
-}
-
-/// Every write is a transaction of its own.
-pub fn postgres(db: pog.Connection) -> ports.Store {
-  store(Own(db:), db)
-}
-
-/// Every write belongs to the open transaction of the caller.
-pub fn in_transaction(tx: pog.Connection) -> ports.Store {
-  store(Joined(tx:), tx)
-}
-
-fn together(
-  scope: Scope,
-  work: fn(pog.Connection) -> Result(value, StoreError),
-) -> Result(value, StoreError) {
-  case scope {
-    Own(db:) -> storage.transaction(db, on_failure: store_error, run: work)
-    Joined(tx:) -> work(tx)
-  }
-}
-
-fn store(scope: Scope, db: pog.Connection) -> ports.Store {
+/// Every write is a transaction, its own or the open one of the caller.
+pub fn store(
+  scope: database.Scope,
+  db: pog.Connection,
+  grants: ports.Grants,
+) -> ports.Store {
   ports.Store(
     use_attempt: use_attempt(db, _),
     start_session: fn(person, session) {
       // Not in the transaction below: everybody else locks a person first and
       // the sessions after that.
-      use _ <- result.try(together(scope, forget_sessions))
-      use tx <- together(scope)
+      use _ <- result.try(database.together(scope, forget_sessions))
+      use tx <- database.together(scope)
       start_session(tx, person, session)
     },
     read_session: read_session(db, _),
@@ -58,44 +36,45 @@ fn store(scope: Scope, db: pog.Connection) -> ports.Store {
       sql.ask_provider(
         db,
         id,
-        seconds(asking_limit),
-        seconds(domain.confirm_limit),
+        database.seconds(asking_limit),
+        database.seconds(domain.confirm_limit),
       )
-      |> found
+      |> database.found
     },
-    stop_asking: fn(id) { sql.stop_asking(db, id) |> done },
+    stop_asking: fn(id) { sql.stop_asking(db, id) |> database.done },
     confirm: fn(session, name) {
       let ports.NewSession(id:, refresh_token:) = session
       sql.confirm_session(db, id, option.unwrap(refresh_token, <<>>), name)
-      |> found
+      |> database.found
     },
     refuse: fn(id) {
-      use tx <- together(scope)
+      use tx <- database.together(scope)
       refuse(tx, id)
     },
-    seen: fn(id) { sql.touch_session(db, id) |> done },
+    seen: fn(id) { sql.touch_session(db, id) |> database.done },
     end_session: fn(id) {
-      use tx <- together(scope)
+      use tx <- database.together(scope)
       end_session(tx, id)
     },
     sign_out: fn(id) {
-      use tx <- together(scope)
+      use tx <- database.together(scope)
       sign_out(tx, id)
     },
     set_disabled: fn(person_id, disabled, by) {
-      use tx <- together(scope)
+      use tx <- database.together(scope)
       set_disabled(tx, person_id, disabled, by)
     },
     read_person: read_person(db, _),
     list_people: fn() { list_people(db) },
+    grants:,
   )
 }
 
 fn use_attempt(db: pog.Connection, id: String) -> Result(Bool, StoreError) {
   // Twice the life of its cookie, so a row outlives every copy of the cookie.
-  let old = seconds(2 * domain.attempt_limit)
-  use _ <- result.try(sql.forget_attempts(db, old) |> done)
-  sql.use_attempt(db, id) |> found
+  let old = database.seconds(2 * domain.attempt_limit)
+  use _ <- result.try(sql.forget_attempts(db, old) |> database.done)
+  sql.use_attempt(db, id) |> database.found
 }
 
 /// Sessions that are over and that no request will end any more.
@@ -103,10 +82,10 @@ fn forget_sessions(tx: pog.Connection) -> Result(Nil, StoreError) {
   use ended <- result.try(
     sql.forget_sessions(
       tx,
-      seconds(domain.age_limit),
-      seconds(domain.idle_limit),
+      database.seconds(domain.age_limit),
+      database.seconds(domain.idle_limit),
     )
-    |> query,
+    |> database.query,
   )
   list.try_each(ended.rows, fn(row) { ended_by_hub(tx, row.person_id) })
   |> result.replace(Nil)
@@ -119,13 +98,13 @@ fn start_session(
 ) -> Result(ports.Start, StoreError) {
   let ports.NewPerson(id:, issuer:, subject:, name:, admitted:) = person
   use saved <- result.try(
-    sql.save_person(tx, id, issuer, subject, name, admitted) |> query,
+    sql.save_person(tx, id, issuer, subject, name, admitted) |> database.query,
   )
   case saved.rows {
     [row, ..] if row.admitted -> {
       let token = option.unwrap(session.refresh_token, <<>>)
       use _ <- result.try(
-        sql.add_session(tx, session.id, row.id, token) |> done,
+        sql.add_session(tx, session.id, row.id, token) |> database.done,
       )
       use _ <- result.map(signs_in(tx, row.id, audit.Allowed))
       ports.Started(domain.Person(id: row.id, issuer:, subject:, name: row.name))
@@ -133,7 +112,9 @@ fn start_session(
     [row, ..] ->
       signs_in(tx, row.id, audit.Denied) |> result.replace(ports.Waiting)
     [] -> {
-      use found <- result.try(sql.find_person_id(tx, issuer, subject) |> query)
+      use found <- result.try(
+        sql.find_person_id(tx, issuer, subject) |> database.query,
+      )
       use _ <- result.map(
         list.try_each(found.rows, fn(row) { signs_in(tx, row.id, audit.Denied) }),
       )
@@ -147,7 +128,7 @@ fn signs_in(
   person_id: String,
   outcome: audit.Outcome,
 ) -> Result(Nil, StoreError) {
-  record(tx, audit.Person(person_id), "sign_in", person_id, outcome)
+  database.record(tx, audit.Person(person_id), "sign_in", person_id, outcome)
 }
 
 fn standing(
@@ -165,7 +146,7 @@ fn read_session(
   db: pog.Connection,
   id: String,
 ) -> Result(Option(domain.Session), StoreError) {
-  use returned <- result.map(sql.read_session(db, id) |> query)
+  use returned <- result.map(sql.read_session(db, id) |> database.query)
   case returned.rows {
     [row, ..] ->
       Some(domain.Session(
@@ -186,20 +167,20 @@ fn read_session(
 }
 
 fn refuse(tx: pog.Connection, id: String) -> Result(Nil, StoreError) {
-  use locked <- result.try(sql.lock_person_of(tx, id) |> query)
+  use locked <- result.try(sql.lock_person_of(tx, id) |> database.query)
   case locked.rows {
     [person, ..] -> {
-      use _ <- result.try(sql.end_session(tx, id) |> done)
+      use _ <- result.try(sql.end_session(tx, id) |> database.done)
       use _ <- result.try(
         sql.withdraw_word(
           tx,
           person.id,
-          seconds(domain.age_limit),
-          seconds(domain.idle_limit),
+          database.seconds(domain.age_limit),
+          database.seconds(domain.idle_limit),
         )
-        |> done,
+        |> database.done,
       )
-      record(
+      database.record(
         tx,
         audit.Person(person.id),
         "session.refused",
@@ -214,7 +195,7 @@ fn refuse(tx: pog.Connection, id: String) -> Result(Nil, StoreError) {
 
 /// The hub ends it: the person did not ask.
 fn end_session(tx: pog.Connection, id: String) -> Result(Nil, StoreError) {
-  use ended <- result.try(sql.end_session(tx, id) |> query)
+  use ended <- result.try(sql.end_session(tx, id) |> database.query)
   list.try_each(ended.rows, fn(row) { ended_by_hub(tx, row.person_id) })
   |> result.replace(Nil)
 }
@@ -223,13 +204,19 @@ fn ended_by_hub(
   tx: pog.Connection,
   person_id: String,
 ) -> Result(Nil, StoreError) {
-  record(tx, audit.Installation, "session.ended", person_id, audit.Done)
+  database.record(
+    tx,
+    audit.Installation,
+    "session.ended",
+    person_id,
+    audit.Done,
+  )
 }
 
 fn sign_out(tx: pog.Connection, id: String) -> Result(Nil, StoreError) {
-  use ended <- result.try(sql.end_session(tx, id) |> query)
+  use ended <- result.try(sql.end_session(tx, id) |> database.query)
   list.try_each(ended.rows, fn(row) {
-    record(
+    database.record(
       tx,
       audit.Person(row.person_id),
       "sign_out",
@@ -240,44 +227,25 @@ fn sign_out(tx: pog.Connection, id: String) -> Result(Nil, StoreError) {
   |> result.replace(Nil)
 }
 
-/// An entry of the action log about a person, in the transaction of the change.
-fn record(
-  tx: pog.Connection,
-  actor: audit.Actor,
-  name: String,
-  person_id: String,
-  outcome: audit.Outcome,
-) -> Result(Nil, StoreError) {
-  audit.record_action(
-    tx,
-    audit.Action(
-      actor:,
-      on_behalf_of: None,
-      name:,
-      target: "person/" <> person_id,
-      outcome:,
-      facts: dict.new(),
-    ),
-  )
-  |> result.map_error(store_error)
-}
-
 fn set_disabled(
   tx: pog.Connection,
   person_id: String,
   disabled: Bool,
   by: domain.Actor,
 ) -> Result(Bool, StoreError) {
-  use changed <- result.try(sql.set_disabled(tx, person_id, disabled) |> found)
+  use changed <- result.try(
+    sql.set_disabled(tx, person_id, disabled) |> database.found,
+  )
   use <- bool.lazy_guard(!changed, fn() {
     read_person(tx, person_id) |> result.map(option.is_some)
   })
-  use _ <- result.try(sql.end_sessions_of(tx, person_id) |> done)
+  use _ <- result.try(sql.end_sessions_of(tx, person_id) |> database.done)
+  use _ <- result.try(sql.forget_grant_of(tx, person_id) |> database.done)
   let name = case disabled {
     True -> "person.disabled"
     False -> "person.enabled"
   }
-  record(tx, actor.to_audit(by), name, person_id, audit.Done)
+  database.record(tx, actor.to_audit(by), name, person_id, audit.Done)
   |> result.replace(True)
 }
 
@@ -285,7 +253,7 @@ fn read_person(
   db: pog.Connection,
   id: String,
 ) -> Result(Option(ports.Known), StoreError) {
-  use returned <- result.map(sql.read_person(db, id) |> query)
+  use returned <- result.map(sql.read_person(db, id) |> database.query)
   case returned.rows {
     [row, ..] ->
       Some(ports.Known(
@@ -307,7 +275,7 @@ fn read_person(
 }
 
 fn list_people(db: pog.Connection) -> Result(List(ports.Known), StoreError) {
-  use returned <- result.map(sql.list_people(db) |> query)
+  use returned <- result.map(sql.list_people(db) |> database.query)
   list.map(returned.rows, fn(row) {
     ports.Known(
       person: domain.Person(
@@ -324,35 +292,4 @@ fn list_people(db: pog.Connection) -> Result(List(ports.Known), StoreError) {
       created_at: row.created_at,
     )
   })
-}
-
-fn seconds(count: Int) -> Float {
-  int.to_float(count)
-}
-
-fn query(
-  returned: Result(pog.Returned(row), pog.QueryError),
-) -> Result(pog.Returned(row), StoreError) {
-  result.map_error(returned, fn(error) { store_error(storage.failure(error)) })
-}
-
-fn done(
-  returned: Result(pog.Returned(row), pog.QueryError),
-) -> Result(Nil, StoreError) {
-  query(returned) |> result.replace(Nil)
-}
-
-fn found(
-  returned: Result(pog.Returned(row), pog.QueryError),
-) -> Result(Bool, StoreError) {
-  query(returned) |> result.map(fn(returned) { returned.count > 0 })
-}
-
-fn store_error(failure: storage.Failure) -> StoreError {
-  case failure {
-    storage.Unavailable -> ports.StoreUnavailable
-    storage.Constraint(name:) ->
-      ports.StoreDefect(detail: "constraint " <> name)
-    storage.Defect(detail:) -> ports.StoreDefect(detail:)
-  }
 }

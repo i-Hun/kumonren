@@ -5,6 +5,8 @@ import gleam/crypto
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
+import gleam/uri
+import hub/context.{type Context, Context}
 import hub/first_administrator
 import people.{type Person}
 import pog
@@ -37,13 +39,7 @@ fn sign_in(
 ) -> #(String, Result(people.SignedIn, people.Refusal)) {
   let subject = crypto.strong_random_bytes(8) |> bit_array.base16_encode
   let word = people.Confirmed(subject:, name:, refresh_token: None)
-  let provider =
-    people.custom_provider(
-      issuer: "https://login.example",
-      sign_in_url: fn(_) { Ok("https://login.example") },
-      exchange: fn(_, _) { Ok(word) },
-      refresh: fn(_, _) { Ok(word) },
-    )
+  let provider = provider(300, fn(_) { Ok(word) }, fn(_) { Ok(word) })
   let attempt = people.new_attempt()
   let state = people.attempt_state(attempt)
   let answer =
@@ -112,4 +108,51 @@ pub fn team_of(db: pog.Connection, admin: String, member: String) -> String {
       person: admin,
     )
   name
+}
+
+/// The address of the stand-in where a browser signs in, up to its state.
+pub const sign_in_page = "https://login.example/authorize?state="
+
+/// Where it goes for the background grant without a word to the person.
+pub const silent_page = "https://login.example/silent?state="
+
+/// And where the person chose to give the grant.
+pub const grant_page = "https://login.example/consent?state="
+
+/// A stand-in for the provider of the company: what it says about a code and
+/// about the subject of a refresh token. The hub takes that word for `fresh_seconds`.
+pub fn provider(
+  fresh_seconds: Int,
+  exchange: fn(String) -> Result(people.Confirmed, people.Refusal),
+  refresh: fn(String) -> Result(people.Confirmed, people.Refusal),
+) -> people.Provider {
+  let page = fn(address, attempt) {
+    Ok(address <> uri.percent_encode(people.attempt_state(attempt)))
+  }
+  people.custom_provider(
+    issuer: "https://login.example",
+    fresh_seconds:,
+    grant_secret: "a secret of the tests",
+    sign_in_url: page(sign_in_page, _),
+    grant_url: fn(attempt, silent) {
+      case silent {
+        True -> page(silent_page, attempt)
+        False -> page(grant_page, attempt)
+      }
+    },
+    exchange: fn(code, _) { exchange(code) },
+    refresh: fn(_, subject) { refresh(subject) },
+  )
+}
+
+/// The hub of this company, as `context.build` connects one.
+pub fn hub_of(ctx: Context, provider: people.Provider) -> Context {
+  let company = Some(provider)
+  let background = people.background(ctx.people, company)
+  Context(
+    ..ctx,
+    company:,
+    is_active: background.may_go_on,
+    may_start: background.may_start,
+  )
 }

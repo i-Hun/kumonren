@@ -72,6 +72,8 @@ fn gated(arrived: Subject(Subject(Nil))) -> models.Provider {
       output: "synthetic output",
       input_tokens: 100,
       output_tokens: 10,
+      cached_input_tokens: 0,
+      cache_write_tokens: 0,
     ))
   })
 }
@@ -179,6 +181,7 @@ pub fn with_a_company_the_api_conversation_is_still_the_local_users_test() -> Ni
       client_secret: "secret",
       redirect_uri: "https://hub.example/auth/callback",
       scopes: [],
+      grant_secret: "grant",
     )
   let config =
     Config(

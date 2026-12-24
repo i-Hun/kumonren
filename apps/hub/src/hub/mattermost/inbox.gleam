@@ -11,8 +11,11 @@ import gleam/result
 import hub/access
 import hub/access_record
 import hub/context.{type Context, type Mattermost}
+import hub/mattermost/attachments
 import hub/mattermost/confirm
+import hub/mattermost/hold
 import hub/mattermost/log
+import hub/mattermost/question
 import hub/record
 import mattermost.{type Channel, type Post}
 import sessions
@@ -54,6 +57,11 @@ fn read_channel(
   case channel.last_post_at > cursor {
     False -> Ok(Nil)
     True -> {
+      use held <- result.try(hold.read(bot, channel.id))
+      use <- bool.guard(
+        hold.is_quiet(context, bot, channel, account, held),
+        Ok(Nil),
+      )
       use posts <- result.try(
         bot.api.posts(channel.id, int.max(0, cursor - overlap_ms))
         |> log.failed("the posts"),
@@ -68,23 +76,43 @@ fn read_channel(
           && post.create_at >= oldest
         })
         |> list.sort(fn(a, b) { int.compare(a.create_at, b.create_at) })
+      let ordered = case held {
+        Some(_) -> links_first(posts)
+        None -> posts
+      }
       use _ <- result.try(
-        list.try_each(posts, handle(context, bot, channel.id, _)),
+        list.try_each(ordered, handle(context, bot, channel, _)),
       )
       let read =
         list.fold(posts, channel.last_post_at, fn(latest, post) {
           int.max(latest, post.create_at)
         })
-      mattermost.move_cursor(bot.store, channel.id, read)
-      |> log.failed("the cursor")
+      use _ <- result.map(
+        mattermost.move_cursor(bot.store, channel.id, read)
+        |> log.failed("the cursor"),
+      )
+      bool.guard(held == None, Nil, fn() { hold.release(bot, channel.id) })
     }
   }
+}
+
+/// Whose account is linked to a person who can never sign in must be able to
+/// link it anew, so a link does not wait behind the posts that wait for that.
+fn links_first(posts: List(Post)) -> List(Post) {
+  let #(links, others) =
+    list.partition(posts, fn(post) {
+      case mattermost.command(post.message) {
+        mattermost.Link(_) -> True
+        mattermost.Approve(_) | mattermost.Deny(_) | mattermost.Message -> False
+      }
+    })
+  list.append(links, others)
 }
 
 fn handle(
   context: Context,
   bot: Mattermost,
-  channel: String,
+  channel: Channel,
   post: Post,
 ) -> Result(Nil, Nil) {
   use before <- result.try(
@@ -93,7 +121,7 @@ fn handle(
   use <- bool.guard(before, Ok(Nil))
   let command = mattermost.command(post.message)
   case command {
-    mattermost.Link(code) -> link(context, bot, channel, post, code)
+    mattermost.Link(code) -> link(context, bot, channel.id, post, code)
     mattermost.Approve(_) | mattermost.Deny(_) | mattermost.Message -> {
       use person <- result.try(
         mattermost.person_of(bot.store, post.user_id)
@@ -104,7 +132,7 @@ fn handle(
           turn_away(
             context,
             bot,
-            channel,
+            channel.id,
             post,
             audit.Anonymous,
             "This account is not linked to Kumoren. Open the Mattermost page"
@@ -132,6 +160,8 @@ fn link(
     Some(person) -> {
       // Before the post is stored: the link exists even if that fails.
       keep(context, audit.Person(person), "mattermost.link", audit.Done)
+      // What the bot said was for the person of the old link.
+      hold.release(bot, channel)
       settle(
         bot,
         channel,
@@ -176,31 +206,57 @@ fn keep(
 fn from_person(
   context: Context,
   bot: Mattermost,
-  channel: String,
+  channel: Channel,
   post: Post,
   person: String,
   command: mattermost.Command,
 ) -> Result(Nil, Nil) {
-  use active <- result.try(
-    context.is_active(person) |> log.failed("whether a person is active"),
-  )
-  use <- bool.lazy_guard(!active, fn() {
-    turn_away(
-      context,
-      bot,
-      channel,
-      post,
-      audit.Person(person),
-      "Your access to Kumoren is closed.",
-    )
-  })
-  case command {
-    mattermost.Approve(code) ->
-      confirmation(context, bot, channel, post, person, confirm.Approve, code)
-    mattermost.Deny(code) ->
-      confirmation(context, bot, channel, post, person, confirm.Deny, code)
-    mattermost.Link(_) | mattermost.Message ->
-      message(context, bot, channel, post, person)
+  use decision <- result.try(hold.decide(
+    context,
+    bot,
+    channel,
+    post,
+    person,
+    limit: hold.limit_seconds,
+  ))
+  case decision {
+    hold.TurnAway(reply:) ->
+      turn_away(context, bot, channel.id, post, audit.Person(person), reply)
+    hold.Start -> start(context, bot, channel, post, person, command)
+  }
+}
+
+/// A post of a person who may start.
+fn start(
+  context: Context,
+  bot: Mattermost,
+  channel: Channel,
+  post: Post,
+  person: String,
+  command: mattermost.Command,
+) -> Result(Nil, Nil) {
+  // First, because an option may look like a command.
+  use said <- result.try(question.answer(context, bot, channel.id, person, post))
+  let channel = channel.id
+  case said {
+    Some(said) -> settle(bot, channel, post, said)
+    None ->
+      case command {
+        mattermost.Approve(code) ->
+          confirmation(
+            context,
+            bot,
+            channel,
+            post,
+            person,
+            confirm.Approve,
+            code,
+          )
+        mattermost.Deny(code) ->
+          confirmation(context, bot, channel, post, person, confirm.Deny, code)
+        mattermost.Link(_) | mattermost.Message ->
+          message(context, bot, channel, post, person)
+      }
   }
 }
 
@@ -241,8 +297,32 @@ fn message(
     |> log.failed("the access to the conversation"),
   )
   use session_id <- result.try(found |> log.failed("the conversation"))
+  use received <- result.try(attachments.receive(
+    context,
+    bot,
+    post,
+    session_id,
+    person,
+  ))
+  case received {
+    attachments.Received(text:) ->
+      accept(context, bot, channel, post, person, session_id, text)
+    attachments.Refused(reason:) ->
+      settle(bot, channel, post, "Not accepted: " <> reason)
+  }
+}
+
+fn accept(
+  context: Context,
+  bot: Mattermost,
+  channel: String,
+  post: Post,
+  person: String,
+  session_id: String,
+  text: String,
+) -> Result(Nil, Nil) {
   let accepted =
-    context.accept_message(session_id, "mm-" <> post.id, post.message, person)
+    context.accept_message(session_id, "mm-" <> post.id, text, person)
   case accepted {
     Ok(receipt) ->
       mattermost.accepted(
@@ -303,6 +383,6 @@ fn settle(
     mattermost.handled(bot.store, post.id, channel, post.user_id)
     |> log.failed("a post"),
   )
-  let _ = bot.api.send(channel, reply) |> log.failed("a reply")
+  let _ = bot.api.send(channel, reply, []) |> log.failed("a reply")
   Nil
 }

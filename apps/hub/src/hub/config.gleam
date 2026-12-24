@@ -11,12 +11,12 @@ import gleam/result
 import gleam/string
 import hub/company
 import hub/gateway
-import hub/image_setting
 import hub/mattermost/settings as mattermost_settings
 import hub/mcp/settings as mcp_settings
 import hub/model_profile.{type ModelProfile}
 import hub/model_retry
 import hub/reports
+import hub/route_setting
 import hub/turn_key_setting
 import hub/web_ui
 import identity
@@ -84,7 +84,7 @@ const token_minimum = 32
 /// The longest lifetime that `identity` issues.
 const turn_seconds_maximum = 900
 
-const claim_seconds_default = 60
+const claim_seconds_default = 20
 
 /// A renewal comes every third of it, and that takes at least a second.
 const claim_seconds_minimum = 3
@@ -140,6 +140,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     turn_key_setting.read(get, [access_token, engine_token])
     |> result.map_error(problem),
   )
+  use secrets <- result.try(
+    company.secrets(company, secrets) |> result.map_error(problem),
+  )
   use turn_seconds <- result.try(seconds(
     get,
     "KUMOREN_TURN_SECONDS",
@@ -170,15 +173,11 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use route <- result.try(route(get, model))
   use input_tokens <- result.try(input_tokens(get))
   use route <- result.try(
-    image_setting.read(get("KUMOREN_MODEL_IMAGE_TOKENS"), route, input_tokens)
-    |> result.replace_error(Invalid("KUMOREN_MODEL_IMAGE_TOKENS")),
+    route_setting.read(get, route, input_tokens:)
+    |> result.map_error(Invalid),
   )
   use timeout_seconds <- result.try(model_timeout_seconds(get))
-  use launcher <- result.try(launcher(get, secrets))
-  let secrets = case launcher {
-    Some(launcher) -> [launcher.token, ..secrets]
-    None -> secrets
-  }
+  use #(launcher, secrets) <- result.try(launcher(get, secrets))
   use provider <- result.try(provider(get, secrets, timeout_seconds))
   use retry <- result.try(
     model_retry.policy(timeout_seconds)
@@ -244,13 +243,14 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   )
 }
 
+/// Returns its secret too, before the `others`: no later one may repeat it.
 fn launcher(
   get: Get,
-  other_secrets: List(String),
-) -> Result(Option(Launcher), ConfigError) {
+  others: List(String),
+) -> Result(#(Option(Launcher), List(String)), ConfigError) {
   let name = "KUMOREN_LAUNCHER_URL"
   case get(name) {
-    Error(Nil) -> Ok(None)
+    Error(Nil) -> Ok(#(None, others))
     Ok(url) -> {
       use base <- result.try(
         request.to(url) |> result.replace_error(Invalid(name)),
@@ -263,9 +263,9 @@ fn launcher(
         return: Error(Invalid(name)),
       )
       use secret <- result.try(token(get, "LAUNCHER_TOKEN"))
-      case list.contains(other_secrets, secret) {
+      case list.contains(others, secret) {
         True -> Error(Invalid("LAUNCHER_TOKEN"))
-        False -> Ok(Some(Launcher(url, secret)))
+        False -> Ok(#(Some(Launcher(url, secret)), [secret, ..others]))
       }
     }
   }

@@ -66,7 +66,12 @@ def ask(port, method, path, body=None, headers=None, timeout=60):
 
 
 class Stack:
-    def __init__(self):
+    """`over` is the file that is laid over the one of deploy/compose. It finds
+    `texts`, names and contents, in the directory SCENARIO_FILES."""
+
+    def __init__(self, over="compose.yaml", services=("hub", "mcp-servers", "provider"),
+                 texts=()):
+        self.over, self.services, self.texts = over, services, texts
         self.settings = {name: secrets.token_hex(32) for name in SECRETS} | MODEL
         self.settings |= {name: str(port) for name, port in PORTS.items()}
 
@@ -76,10 +81,13 @@ class Stack:
         self.files.chmod(0o755)
         # Without its own file Compose would read deploy/compose/.env.
         (self.files / "empty.env").touch()
+        for name, text in self.texts:
+            (self.files / name).write_text(text)
+            (self.files / name).chmod(0o644)
+        self.settings["SCENARIO_FILES"] = str(self.files)
         try:
             self.remove()
-            self.compose("up", "--build", "--detach", "--wait", "hub", "mcp-servers",
-                         "provider")
+            self.compose("up", "--build", "--detach", "--wait", *self.services)
             self.compose("up", "--detach", "mcp-gateway")
             until(self.gateway_answers, "gateway")
         except BaseException:
@@ -103,7 +111,7 @@ class Stack:
         command = [
             "docker", "compose", "--project-name", "kumoren-mcp-hub",
             "--env-file", str(self.files / "empty.env"),
-            "--file", str(COMPOSE), "--file", str(HERE / "compose.yaml"), *arguments,
+            "--file", str(COMPOSE), "--file", str(HERE / self.over), *arguments,
         ]
         done = subprocess.run(command, env=os.environ | self.settings, input=text, text=True,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)

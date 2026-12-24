@@ -28,7 +28,7 @@ pub fn hub_listens_only_locally_by_default_test() -> Nil {
   assert config.bind == "127.0.0.1"
   assert config.port == 4000
   assert config.turn_seconds == 900
-  assert config.claim_seconds == 60
+  assert config.claim_seconds == 20
   assert config.turn_request_limit == 12
   assert config.input_tokens == 99_000
 }
@@ -234,6 +234,18 @@ pub fn images_are_off_until_their_tokens_are_set_test() -> Nil {
   assert with(name, value) == Error(Invalid(name))
 }
 
+pub fn marks_for_the_prompt_cache_need_both_of_its_prices_test() -> Nil {
+  let mode = "KUMOREN_PROMPT_CACHE"
+  let cached = "KUMOREN_CACHED_INPUT_PRICE"
+  let written = "KUMOREN_CACHE_WRITE_PRICE"
+  let assert Ok(_) = with(mode, "")
+  let assert Ok(_) = with(cached, "1")
+  assert with(mode, "always") == Error(Invalid(mode))
+  assert with(cached, "0") == Error(Invalid(cached))
+  assert with(written, "cheap") == Error(Invalid(written))
+  assert with(mode, "cache_control") == Error(Invalid(cached))
+}
+
 /// A part of them would leave the hub without servers in silence.
 pub fn the_settings_of_mcp_servers_come_together_test() -> Nil {
   let settings = [
@@ -278,8 +290,53 @@ pub fn a_wrong_callback_path_is_named_at_the_start_test() -> Nil {
     #("KUMOREN_OIDC_CLIENT_ID", "kumoren"),
     #("KUMOREN_OIDC_CLIENT_SECRET", "client-secret"),
     #("KUMOREN_PUBLIC_URL", "https://hub.example"),
+    #("KUMOREN_GRANT_SECRET", string.repeat("g", 32)),
     #(name, path),
   ]
   let assert Error(error) = read(list.append(support.settings(), company))
   assert config.describe(error) == message
+}
+
+/// Whoever holds one of the other secrets must not open the background grants.
+pub fn the_grant_secret_is_a_secret_of_its_own_test() -> Nil {
+  let name = "KUMOREN_GRANT_SECRET"
+  let grant = string.repeat("g", 32)
+  let company = [
+    #("KUMOREN_OIDC_ISSUER", "https://login.example"),
+    #("KUMOREN_OIDC_CLIENT_ID", "kumoren"),
+    #("KUMOREN_OIDC_CLIENT_SECRET", "client-secret"),
+    #("KUMOREN_PUBLIC_URL", "https://kumoren.example"),
+    #(name, grant),
+  ]
+  let with = fn(more) {
+    read(list.flatten([support.settings(), company, more]))
+  }
+  let assert Ok(config) = with([])
+  let assert Some(found) = config.company
+  assert found.settings.grant_secret == grant
+  list.each(
+    [
+      support.access_token,
+      support.engine_token,
+      string.repeat("k", 32),
+    ],
+    fn(other) {
+      assert with([#(name, other)]) == Error(Invalid(name))
+    },
+  )
+  let other = "KUMOREN_TURN_KEY_OTHER"
+  assert with([#(other, grant)]) == Error(Invalid(name))
+  let launcher = [#("KUMOREN_LAUNCHER_URL", "http://launcher:4001")]
+  assert with([#("LAUNCHER_TOKEN", grant), ..launcher])
+    == Error(Invalid("LAUNCHER_TOKEN"))
+  assert with([#("KUMOREN_MODEL_KEY", grant)])
+    == Error(Invalid("KUMOREN_MODEL_KEY"))
+  assert with([
+      #("KUMOREN_MCP_CERTIFICATES", "/certificates"),
+      #("KUMOREN_MCP_SECRET", grant),
+      #("KUMOREN_MCP_GATEWAY_CONFIG", "/gateway/config.json"),
+      #("KUMOREN_MCP_HOST", "hub"),
+      #("KUMOREN_MCP_GATEWAY_URL", "http://mcp-gateway:3000"),
+    ])
+    == Error(Invalid("KUMOREN_MCP_SECRET"))
 }
