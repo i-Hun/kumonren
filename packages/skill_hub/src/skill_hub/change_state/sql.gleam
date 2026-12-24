@@ -17,18 +17,20 @@ pub fn insert_card(
   arg_1: String,
   arg_2: String,
   arg_3: String,
+  arg_4: Bool,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- The same text may pass the check many times, also in another scope.
-insert into skill_hub.card (sha256, name, description)
-values ($1, $2, $3)
+insert into skill_hub.card (sha256, name, description, agent)
+values ($1, $2, $3, $4)
 on conflict (sha256) do nothing;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
   |> pog.parameter(pog.text(arg_2))
   |> pog.parameter(pog.text(arg_3))
+  |> pog.parameter(pog.bool(arg_4))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

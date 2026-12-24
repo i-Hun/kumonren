@@ -14,6 +14,7 @@ import hub/reply
 import hub/send_support
 import hub/support
 import mattermost
+import people
 import pog
 import wisp/simulate
 
@@ -42,7 +43,11 @@ pub fn hub(run: fn(Hub) -> Nil) -> Nil {
   use sent <- send_support.hub(Ok("delivered"))
   let store = mattermost.postgres(sent.db)
   run(Hub(
-    context: Context(..sent.context, is_active: fn(_) { Ok(True) }),
+    context: Context(
+      ..sent.context,
+      is_active: fn(_) { Ok(True) },
+      may_start: fn(_) { Ok(people.MayStart) },
+    ),
     store:,
     db: sent.db,
     sent: process.new_subject(),
@@ -65,7 +70,11 @@ pub fn person() -> Person {
 
 /// The same person, already linked.
 pub fn linked(hub: Hub) -> Person {
-  let person = person()
+  linked_to(hub, support.fresh("person"))
+}
+
+pub fn linked_to(hub: Hub, person_id: String) -> Person {
+  let person = Person(..person(), id: person_id)
   link(hub, person.account, person.id)
   person
 }
