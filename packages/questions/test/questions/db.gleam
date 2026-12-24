@@ -11,12 +11,14 @@ import questions
 import questions/db/sql
 import storage
 
-pub const draft = questions.Draft(
-  text: "Which month?",
-  options: ["November", "December"],
-  fallback: "November",
-  wait_seconds: 600,
-)
+pub fn draft() -> questions.Draft {
+  questions.Draft(
+    text: "Which month?",
+    options: ["November", "December"],
+    fallback: "November",
+    wait_seconds: 600,
+  )
+}
 
 pub fn with_db(run: fn(pog.Connection) -> Nil) -> Nil {
   let assert Ok(url) = envoy.get("DATABASE_URL")
@@ -33,7 +35,8 @@ pub fn fresh(prefix: String) -> String {
 
 /// The question of the call `c1` of this turn.
 pub fn asked(db: pog.Connection, turn_id: String) -> questions.Question {
-  let assert Ok(question) = questions.ask(db, turn_id:, call_id: "c1", draft:)
+  let assert Ok(question) =
+    questions.ask(db, turn_id:, call_id: "c1", draft: draft())
   question
 }
 

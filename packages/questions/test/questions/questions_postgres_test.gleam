@@ -13,7 +13,7 @@ pub fn a_call_asks_once_and_keeps_its_deadline_test() -> Nil {
   let first = db.asked(conn, turn)
   assert first.state == questions.Open
   assert questions.open(conn, turn) == Ok(Some(first))
-  let later = questions.Draft(..db.draft, wait_seconds: 6000)
+  let later = questions.Draft(..db.draft(), wait_seconds: 6000)
   assert questions.ask(conn, turn_id: turn, call_id: "c1", draft: later)
     == Ok(first)
   assert db.kinds(conn, turn) == ["question.asked"]
@@ -23,7 +23,7 @@ pub fn a_call_cannot_ask_something_else_test() -> Nil {
   use conn <- db.with_db
   let turn = db.fresh("turn")
   let first = db.asked(conn, turn)
-  let other = questions.Draft(..db.draft, fallback: "December")
+  let other = questions.Draft(..db.draft(), fallback: "December")
   assert questions.ask(conn, turn_id: turn, call_id: "c1", draft: other)
     == Error(questions.CallReused)
   assert questions.open(conn, turn) == Ok(Some(first))
@@ -32,7 +32,7 @@ pub fn a_call_cannot_ask_something_else_test() -> Nil {
 pub fn a_question_without_a_choice_is_not_stored_test() -> Nil {
   use conn <- db.with_db
   let turn = db.fresh("turn")
-  let draft = questions.Draft(..db.draft, options: ["November"])
+  let draft = questions.Draft(..db.draft(), options: ["November"])
   let assert Error(questions.Invalid(_)) =
     questions.ask(conn, turn_id: turn, call_id: "c1", draft:)
   assert questions.open(conn, turn) == Ok(None)
