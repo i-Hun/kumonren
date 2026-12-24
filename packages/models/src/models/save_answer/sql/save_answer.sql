@@ -5,6 +5,8 @@ insert into models.answer (
   model,
   output,
   input_tokens,
-  output_tokens
+  output_tokens,
+  cached_input_tokens,
+  cache_write_tokens
 )
-values ($1, $2, $3, $4, $5, $6);
+values ($1, $2, $3, $4, $5, $6, $7, $8);
