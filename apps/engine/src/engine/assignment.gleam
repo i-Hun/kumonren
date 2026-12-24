@@ -6,6 +6,7 @@ import agent_loop.{
 }
 import engine/hub_client.{type Answer}
 
+/// What the turn loop needs to know about an agent.
 pub type Assignment {
   Assignment(
     /// The first messages of a new turn.

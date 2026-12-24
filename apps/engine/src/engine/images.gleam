@@ -14,6 +14,7 @@ import gleam/json
 import gleam/option.{None, Some}
 import gleam/result
 
+/// The model calls the tool by this name.
 pub const name = "view_image"
 
 const advice =

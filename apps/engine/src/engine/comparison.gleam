@@ -8,6 +8,7 @@ import engine/tools
 import gleam/list
 import gleam/result
 
+/// Its answer is checked against the reports that the turn has read.
 pub fn assignment(send: Send, turn: Turn, task: Task) -> Assignment {
   Assignment(
     opening: agent_loop.report_messages(task),

@@ -18,6 +18,7 @@ const read_result = "read_result"
 
 const edit_result = "edit_result"
 
+/// The tools of the agent that compares reports.
 pub fn all(task: Task) -> List(agent_loop.TurnTool) {
   [agent_loop.report_tool(task), ..results()]
 }

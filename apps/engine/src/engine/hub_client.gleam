@@ -26,13 +26,18 @@ const report_attempts = 3
 
 const report_pause_ms = 1000
 
+/// One POST to the hub. `path` starts with a slash; `token` is that of the
+/// engine or of a turn.
 pub type Call {
   Call(path: String, token: String, key: String, body: String, timeout_ms: Int)
 }
 
+/// Sends a call once. Tests pass a fake.
 pub type Send =
   fn(Call) -> Reply
 
+/// What the hub gave with a claim: the work, the right to do it and how long it
+/// holds.
 pub type Turn {
   Turn(
     id: String,
@@ -58,6 +63,7 @@ pub type Sandbox {
   Sandbox(url: String, name: String, key: String)
 }
 
+/// What came of asking for work. After `Unknown` ask again with the same key.
 pub type Claim {
   Claimed(Turn)
   NothingToClaim
@@ -66,6 +72,7 @@ pub type Claim {
   ClaimRefused(code: String)
 }
 
+/// Whether the engine may go on with its turn.
 pub type Renewal {
   Renewed
   /// The hub refused: the turn belongs to another engine or has ended.
@@ -76,6 +83,7 @@ pub type Renewal {
   RenewalUnknown
 }
 
+/// Sends every call on a connection of its own and never repeats it.
 pub fn http(base_url: String) -> Send {
   fn(call: Call) {
     ffi.http_post(
@@ -93,6 +101,8 @@ pub fn http(base_url: String) -> Send {
   }
 }
 
+/// Asks for a turn. The same `key` gives the same turn again while its lease
+/// lives.
 pub fn claim(send: Send, engine_token: String, key: String) -> Claim {
   let call =
     Call("/internal/v1/turns/claim", engine_token, key, "{}", timeout_ms:)
@@ -175,6 +185,7 @@ pub fn renew(send: Send, turn: Turn) -> Renewal {
   }
 }
 
+/// The route of the hub for an action of this turn.
 pub fn path(turn: Turn, action: String) -> String {
   "/internal/v1/turns/" <> turn.id <> "/" <> action
 }
@@ -185,6 +196,8 @@ pub type Answer {
   Answer(text: String, private_draft: String)
 }
 
+/// Repeated with the same key when no clear reply came. An error says that the
+/// hub did not confirm the end.
 pub fn finish(
   send: Send,
   turn: Turn,
@@ -196,6 +209,7 @@ pub fn finish(
   ])
 }
 
+/// Like `finish`, with a code in place of an answer.
 pub fn fail(send: Send, turn: Turn, code: String) -> Result(Nil, PortError) {
   report(send, turn, "fail", [#("code", json.string(code))])
 }
@@ -251,6 +265,8 @@ pub fn post(
   )
 }
 
+/// A lost reply, 502 and 503 are an unknown outcome. Any other status is a
+/// refusal with its code.
 pub fn decode_reply(
   outcome: Reply,
   decoder: Decoder(a),

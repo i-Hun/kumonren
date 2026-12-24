@@ -16,6 +16,7 @@ const name = "tasks"
 const description =
   "Your own board of tasks. It is kept between turns and restarts. Plan longer work here: add a task with a title; add parts of a task with part_of set to its id, and the whole waits for them. Start a task before you work on it. A running task is continued without start. Call done right after you verified the result. A task left running may have been half done: check what already happened before you repeat an action with an effect outside. Never redo a done task. drop gives a task up. list shows the board."
 
+/// Exclusive, because its actions change the board in the order of the calls.
 pub fn tool() -> agent_loop.TurnTool {
   let actions = ["list", "add", "start", "done", "drop"]
   agent_loop.exclusive_tool(

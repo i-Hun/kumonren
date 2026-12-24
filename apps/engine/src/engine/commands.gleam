@@ -43,6 +43,7 @@ pub fn close(commands: Commands) -> Int {
   process.call_forever(commands.inbox, Close)
 }
 
+/// Kills the counting process. Ask nothing of `commands` after it.
 pub fn end(commands: Commands) -> Nil {
   renewal.stop(commands.counting)
 }

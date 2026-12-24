@@ -7,6 +7,8 @@ import ffi
 import gleam/erlang/process.{type Pid, type Subject}
 import gleam/option.{Some}
 
+/// How the work ended. After `Interrupted` and `ClaimLost` it was killed
+/// wherever it was.
 pub type Outcome(a) {
   Finished(a)
   /// A person stopped the turn before the work ended.

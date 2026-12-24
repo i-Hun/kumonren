@@ -14,6 +14,7 @@ pub type NoReply {
 pub type Reply =
   Result(#(Int, String), NoReply)
 
+/// Any status is a reply. Only a body that is no text is not.
 pub fn read(received: Result(ffi.HttpReply, ffi.HttpFailure)) -> Reply {
   use #(status, _, body) <- result.try(received |> result.map_error(Unanswered))
   bit_array.to_string(body)
