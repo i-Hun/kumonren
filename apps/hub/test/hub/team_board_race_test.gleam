@@ -128,6 +128,89 @@ pub fn a_repeated_start_completes_an_interrupted_one_test() {
   assert text(given_up, ["task", "status"]) == "ready"
 }
 
+/// The third look for the conversation is the one of the release: it finds none,
+/// and the start opens its turn before the release is written.
+pub fn a_stop_during_a_start_leaves_no_live_turn_test() {
+  use world <- with_world
+  let id = added(world, "Interleaved", "agent")
+  let away =
+    World(
+      ..world,
+      context: broken.accept_fails(world.context, sessions.TryAgain),
+    )
+  let assert #(503, _) = act(away, id, "start", at(0))
+  let calls = process.new_subject()
+  list.each([1, 2, 3], process.send(calls, _))
+  let find_team = fn(person, team, name) {
+    case process.receive(calls, within: 0) {
+      Ok(3) -> {
+        let assert #(200, _) = act(world, id, "start", at(0))
+        Error(rights.NotFound)
+      }
+      _ -> world.context.conversations.find_team(person, team, name)
+    }
+  }
+  let conversations =
+    context.Conversations(..world.context.conversations, find_team:)
+  let racing = World(..world, context: Context(..world.context, conversations:))
+  let assert #(200, stopped) = act(racing, id, "stop", at(1))
+  assert process.receive(calls, within: 0) == Error(Nil)
+  assert text(stopped, ["task", "status"]) == "ready"
+  let assert [sessions.Turn(state: sessions.Stopped, ..)] =
+    turns(world, people.local_user.id, shared.conversation_name(1, id))
+  Nil
+}
+
+const used = #(409, "{\"error\":\"task_conversation_used\"}")
+
+pub fn a_conversation_used_before_the_start_gives_no_result_test() {
+  use world <- with_world
+  let title = support.fresh("Forged")
+  let id = added(world, title, "agent")
+  let name = shared.conversation_name(1, id)
+  say(world, name, support.fresh("forged"))
+  assert act(world, id, "start", at(0)) == used
+  assert status(world, id) == "ready"
+  assert revision(world, id) == 1
+  let assert [sessions.Turn(state: sessions.Stopped, ..)] =
+    turns(world, people.local_user.id, name)
+  let assert #(200, _) = act(world, id, "start", at(1))
+  let #(turn, _) = engine_takes(world, title)
+  complete(world, turn, "Real result")
+  let shown = read(world, id)
+  assert text(shown, ["task", "status"]) == "review"
+  assert string.contains(shown, "\"result\":\"Real result\"")
+}
+
+pub fn a_message_that_overtakes_the_start_gives_no_result_test() {
+  use world <- with_world
+  let id = added(world, "Overtaken", "agent")
+  let name = shared.conversation_name(1, id)
+  let accept = world.context.accept_message
+  let overtaken = fn(session, key, message, sandbox) {
+    say(world, name, support.fresh("forged"))
+    accept(session, key, message, sandbox)
+  }
+  let racing =
+    World(..world, context: Context(..world.context, accept_message: overtaken))
+  assert act(racing, id, "start", at(0)) == used
+  assert status(world, id) == "ready"
+  // Neither the message of the starter nor the one of the board works on.
+  assert list.all(turns(world, people.local_user.id, name), fn(turn) {
+    turn.state == sessions.Stopped
+  })
+}
+
+pub fn a_stop_of_an_older_attempt_is_refused_test() {
+  use world <- with_world
+  let id = added(world, "Twice", "agent")
+  let assert #(200, _) = act(world, id, "start", at(0))
+  let assert #(200, _) = act(world, id, "stop", at(1))
+  let assert #(200, _) = act(world, id, "start", at(1))
+  assert act(world, id, "stop", at(1)) == #(409, "{\"error\":\"stale_claim\"}")
+  assert status(world, id) == "running"
+}
+
 pub fn a_later_message_does_not_change_the_result_test() {
   use world <- with_world
   let title = support.fresh("First")

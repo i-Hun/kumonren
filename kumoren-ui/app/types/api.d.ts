@@ -984,7 +984,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Act on a task. start, finish, release, accept, send_back, unblock and stop name the revision that the caller saw, and assign the assignment, so a repeat changes nothing. */
+        /**
+         * Act on a task. start, finish, release, accept, send_back, unblock and stop name the revision that the caller saw, and assign the assignment, so a repeat changes nothing.
+         * @description Any current member may release a task, also one that a person does. task_conversation_used: the caller wrote into the conversation of this attempt before the start, so the attempt is released and the next start uses the next revision.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -1052,7 +1055,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description not_allowed, stale_claim, cycle, no_sandbox, idempotency_key_reused, turn_refused */
+                /** @description not_allowed, stale_claim, cycle, no_sandbox, task_conversation_used, idempotency_key_reused, turn_refused */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -1060,7 +1063,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "not_allowed" | "stale_claim" | "cycle" | "no_sandbox" | "idempotency_key_reused" | "turn_refused";
+                            error: "not_allowed" | "stale_claim" | "cycle" | "no_sandbox" | "task_conversation_used" | "idempotency_key_reused" | "turn_refused";
                         };
                     };
                 };

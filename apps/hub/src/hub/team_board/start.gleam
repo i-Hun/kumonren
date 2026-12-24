@@ -119,21 +119,73 @@ fn open(
     conversation(board, person_id, name)
     |> result.map_error(shared.Members),
   )
-  use _ <- result.try(
+  let text = message(task, revision, attempts)
+  let refuse = fn() { abandon(board, person_id, task.task_id, revision) }
+  // Looked at first, so that nothing is sent into a conversation that is used.
+  use before <- result.try(shared.entries(board.context, session_id))
+  let used = case before {
+    [first, ..] -> first.text != text
+    [] -> False
+  }
+  use <- bool.lazy_guard(used, refuse)
+  use receipt <- result.try(
     board.context.accept_message(
       session_id,
       name,
-      message(task, revision, attempts),
+      text,
       sessions.per_turn_sandbox,
     )
     |> result.map_error(shared.Turn),
   )
+  use after <- result.try(shared.entries(board.context, session_id))
+  let overtaken = case after {
+    [first, ..] -> first.sequence != receipt.sequence
+    [] -> False
+  }
+  use <- bool.lazy_guard(overtaken, fn() {
+    let refused = refuse()
+    use _ <- result.try(stop_message(board, session_id, receipt.sequence))
+    refused
+  })
   use now <- result.try(shared.get(board, task.task_id))
   let ours = now.claim_no == revision
   case ours && now.status != tasks.Cancelled && now.status != tasks.Ready {
     True -> Ok(Nil)
     False -> shared.stop(board, person_id, revision, task.task_id)
   }
+}
+
+/// Ends an attempt in whose conversation the starter wrote first: the answer to
+/// that is no result of the task. The next start has another conversation.
+fn abandon(
+  board: Board,
+  person_id: String,
+  task_id: String,
+  revision: Int,
+) -> Result(Nil, Problem) {
+  use _ <- result.try(
+    tasks.release(
+      board.store,
+      board_id: shared.id(board),
+      task_id:,
+      claim_no: revision,
+    )
+    |> shared.refusable,
+  )
+  use _ <- result.try(shared.stop(board, person_id, revision, task_id))
+  Error(shared.ConversationUsed)
+}
+
+/// Stops the turn that a message of this conversation opened, if it has one.
+fn stop_message(
+  board: Board,
+  session_id: String,
+  sequence: Int,
+) -> Result(Nil, Problem) {
+  use entries <- result.try(shared.entries(board.context, session_id))
+  list.filter(entries, fn(entry) { entry.sequence == sequence })
+  |> list.filter_map(fn(entry) { option.to_result(entry.turn, Nil) })
+  |> list.try_each(shared.stop_turn(board.context, session_id, _))
 }
 
 /// The caller's conversation of this name with the agent, a new one if they

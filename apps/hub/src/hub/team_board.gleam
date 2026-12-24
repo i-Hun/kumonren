@@ -5,6 +5,7 @@
 //// and `team_board/settle` only brings a task to review.
 
 import audit
+import gleam/bool
 import gleam/dynamic/decode
 import gleam/json
 import gleam/list
@@ -93,6 +94,10 @@ pub fn create(
 /// A repeat finds its task also when the assignee has left the team or was
 /// changed since.
 fn add(board: Board, task_id: String, wanted: New) -> Result(Bool, Problem) {
+  use <- bool.guard(
+    string.trim(wanted.title) == "",
+    Error(shared.Refused(tasks.Invalid("title"))),
+  )
   use _ <- result.try(case shared.get(board, task_id) {
     Ok(_) -> Ok(Nil)
     Error(problem) ->
@@ -225,6 +230,7 @@ fn refused(problem: Problem) -> Response {
   case problem {
     shared.NotAssignee -> reply.problem("not_assignee", 403)
     shared.NoSandbox -> reply.problem("no_sandbox", 409)
+    shared.ConversationUsed -> reply.problem("task_conversation_used", 409)
     shared.Turn(refusal) -> reply.refuse(refusal)
     shared.Members(refusal) ->
       case refusal == rights.TryAgain {

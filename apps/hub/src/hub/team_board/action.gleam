@@ -67,7 +67,10 @@ pub fn run(
     }
     "stop" -> seen(stop(board, person_id, task, _))
     "cancel" -> cancel(board, task)
-    "link" -> links(board, task_id, wanted.waits_for, tasks.link)
+    "link" -> {
+      use _ <- result.try(list.try_each(wanted.waits_for, exists(board, _)))
+      links(board, task_id, wanted.waits_for, tasks.link)
+    }
     "unlink" -> links(board, task_id, wanted.waits_for, tasks.unlink)
     _ -> Error(shared.Refused(tasks.Invalid("action")))
   }
@@ -114,7 +117,8 @@ fn not_a_member(problem: Problem) -> Problem {
     shared.Refused(..)
     | shared.Turn(..)
     | shared.NotAssignee
-    | shared.NoSandbox -> problem
+    | shared.NoSandbox
+    | shared.ConversationUsed -> problem
   }
 }
 
@@ -138,6 +142,18 @@ fn assign(
     review_required: assignee == Some(shared.agent),
   )
   |> repeated
+}
+
+/// Looked at before the first link, so that an unknown task leaves none.
+fn exists(board: Board, parent_id: String) -> Result(Nil, Problem) {
+  case shared.get(board, parent_id) {
+    Ok(_) -> Ok(Nil)
+    Error(problem) ->
+      case problem == shared.Refused(tasks.Invalid("task_id")) {
+        True -> Error(shared.Refused(tasks.Invalid("parent_id")))
+        False -> Error(problem)
+      }
+  }
 }
 
 fn links(
@@ -202,7 +218,9 @@ fn finish(
   }
 }
 
-/// A turn that works is not abandoned: `stop` ends it first.
+/// A turn that works is not abandoned: `stop` ends it first. One that a start
+/// opened since that look is stopped after the release: a start that comes later
+/// sees the release and stops its turn itself.
 fn release(
   board: Board,
   task: tasks.Task,
@@ -223,9 +241,15 @@ fn release(
     )
   }
   case list.find(attempts, fn(attempt) { attempt.claim_no == revision }) {
-    Ok(attempt) ->
-      settle.end_attempt(board, task, attempt, end)
-      |> result.map(fn(outcome) { outcome == tasks.Repeated })
+    Ok(attempt) -> {
+      use outcome <- result.try(settle.end_attempt(board, task, attempt, end))
+      use _ <- result.map(case shared.worker(attempt) {
+        shared.Agent(person:, origin:) ->
+          shared.stop(board, person, origin, task.task_id)
+        shared.Person(..) -> Ok(Nil)
+      })
+      outcome == tasks.Repeated
+    }
     Error(Nil) -> Error(shared.Refused(tasks.StaleClaim))
   }
 }

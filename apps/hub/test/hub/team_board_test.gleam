@@ -14,9 +14,9 @@ import hub/send_support
 import hub/support
 import hub/team_board
 import hub/team_board_support.{
-  World, act, act_as, added, answer, assign, at, board_path, complete, create,
-  engine_takes, get, leave, post, read, revision, status, text, turns,
-  with_world,
+  type World, World, act, act_as, added, answer, assign, at, board_path,
+  complete, create, engine_takes, get, leave, post, read, revision, status, text,
+  turns, with_world,
 }
 import people
 import sessions
@@ -62,6 +62,59 @@ pub fn a_late_assignment_never_undoes_a_newer_one_test() {
   assert text(read(world, id), ["task", "assignee"]) == "agent"
   assert act(world, id, "assign", [#("assignee", json.string(world.bo.id))])
     == #(422, "{\"error\":\"invalid_assignment\"}")
+}
+
+pub fn a_blank_title_is_refused_test() {
+  use world <- with_world
+  let refused = #(422, "{\"error\":\"invalid_title\"}")
+  assert create(world, " \n\t ", "agent") == refused
+  assert create(world, "", "agent") == refused
+}
+
+pub fn a_task_given_to_the_agent_needs_acceptance_test() {
+  use world <- with_world
+  let title = support.fresh("Handed over")
+  let id = added(world, title, world.bo.id)
+  let assert #(200, _) = assign(world, id, "agent", 0)
+  let assert #(200, _) = act(world, id, "start", at(0))
+  let #(turn, _) = engine_takes(world, title)
+  complete(world, turn, "The answer")
+  assert status(world, id) == "review"
+}
+
+pub fn a_done_task_is_not_cancelled_test() {
+  use world <- with_world
+  let parent = added(world, "Done", world.bo.id)
+  let child = added(world, "Next", "agent")
+  let waits = [#("waits_for", json.array([parent], json.string))]
+  let assert #(200, _) = act(world, child, "link", waits)
+  let assert #(200, _) = act_as(world, world.bo, parent, "start", at(0))
+  let assert #(200, _) = act_as(world, world.bo, parent, "finish", at(1))
+  assert act(world, parent, "cancel", [])
+    == #(409, "{\"error\":\"not_allowed\"}")
+  assert waits_for(world, child) == [parent]
+}
+
+pub fn a_link_to_an_unknown_task_links_nothing_test() {
+  use world <- with_world
+  let known = added(world, "Known", "agent")
+  let child = added(world, "Child", "agent")
+  let both = [#("waits_for", json.array([known, "none"], json.string))]
+  assert act(world, child, "link", both)
+    == #(404, "{\"error\":\"unknown_task\"}")
+  assert waits_for(world, child) == []
+  let bad = [#("waits_for", json.array([known, "a b"], json.string))]
+  assert act(world, child, "link", bad)
+    == #(422, "{\"error\":\"invalid_parent_id\"}")
+}
+
+fn waits_for(world: World, task: String) -> List(String) {
+  let assert Ok(ids) =
+    json.parse(
+      read(world, task),
+      decode.at(["task", "waits_for"], decode.list(decode.string)),
+    )
+  ids
 }
 
 pub fn only_a_person_closes_the_task_of_the_agent_test() {

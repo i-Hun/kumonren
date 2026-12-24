@@ -32,6 +32,8 @@ pub type Problem {
   Members(rights.Refusal)
   NotAssignee
   NoSandbox
+  /// The starter wrote into the conversation of an attempt before the board did.
+  ConversationUsed
 }
 
 pub fn new(context: Context, team: String, actor: audit.Actor) -> Board {
@@ -123,25 +125,27 @@ pub fn turn(
         True -> Ok(None)
         False -> Error(Members(refusal))
       }
-    Ok(session_id) -> first(board.context, session_id)
-  }
-}
-
-fn first(
-  context: Context,
-  session_id: String,
-) -> Result(Option(#(String, sessions.Turn)), Problem) {
-  case sessions.read_session(context.turns, session_id:) {
-    Error(refusal) ->
-      case refusal == sessions.UnknownSession {
-        True -> Ok(None)
-        False -> Error(Turn(refusal))
-      }
-    Ok(entries) ->
+    Ok(session_id) -> {
+      use entries <- result.map(entries(board.context, session_id))
       list.find_map(entries, fn(entry) { option.to_result(entry.turn, Nil) })
       |> option.from_result
       |> option.map(fn(turn) { #(session_id, turn) })
-      |> Ok
+    }
+  }
+}
+
+/// The messages of a conversation, none when nobody has written yet.
+pub fn entries(
+  context: Context,
+  session_id: String,
+) -> Result(List(sessions.Entry), Problem) {
+  case sessions.read_session(context.turns, session_id:) {
+    Ok(entries) -> Ok(entries)
+    Error(refusal) ->
+      case refusal == sessions.UnknownSession {
+        True -> Ok([])
+        False -> Error(Turn(refusal))
+      }
   }
 }
 
@@ -181,21 +185,31 @@ pub fn stop(
   use found <- result.try(turn(board, person, origin, task_id))
   case found {
     None -> Ok(Nil)
-    Some(#(session_id, sessions.Turn(turn_id:, state:))) ->
-      case state {
-        sessions.Running | sessions.Waiting ->
-          case sessions.stop_turn(board.context.turns, session_id:, turn_id:) {
-            Ok(_) -> Ok(Nil)
-            Error(refusal) ->
-              case refusal == sessions.TurnFinished {
-                True -> Ok(Nil)
-                False -> Error(Turn(refusal))
-              }
+    Some(#(session_id, turn)) -> stop_turn(board.context, session_id, turn)
+  }
+}
+
+/// A turn that has ended stays as it is.
+pub fn stop_turn(
+  context: Context,
+  session_id: String,
+  turn: sessions.Turn,
+) -> Result(Nil, Problem) {
+  case turn.state {
+    sessions.Running | sessions.Waiting ->
+      case
+        sessions.stop_turn(context.turns, session_id:, turn_id: turn.turn_id)
+      {
+        Ok(_) -> Ok(Nil)
+        Error(refusal) ->
+          case refusal == sessions.TurnFinished {
+            True -> Ok(Nil)
+            False -> Error(Turn(refusal))
           }
-        sessions.Stopping
-        | sessions.Stopped
-        | sessions.Done(..)
-        | sessions.Failed(..) -> Ok(Nil)
       }
+    sessions.Stopping
+    | sessions.Stopped
+    | sessions.Done(..)
+    | sessions.Failed(..) -> Ok(Nil)
   }
 }
