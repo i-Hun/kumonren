@@ -1,3 +1,5 @@
+//// The end of a turn, as its engine reports it: an answer, a failure or a stop.
+
 import gleam/dynamic/decode
 import gleam/json
 import gleam/result
