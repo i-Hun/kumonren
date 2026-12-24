@@ -14,6 +14,7 @@ import gleam/result
 import gleam/string
 import hub/access
 import hub/context.{type Context}
+import hub/key_principal
 import hub/reply
 import hub/task_answer
 import hub/team_board/action
@@ -212,6 +213,7 @@ pub fn act(
     Error(_) -> reply.problem("invalid_body", 422)
     Ok(wanted) -> {
       let board = shared.new(context, team, audit.Person(person.id))
+      let board = shared.Board(..board, key: key_principal.sender(person))
       let done = {
         use before <- result.try(shared.get(board, task_id))
         settle.task(context, team, before)

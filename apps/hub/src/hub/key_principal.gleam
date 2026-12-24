@@ -3,9 +3,21 @@
 //// began stops with it. Everybody else is asked about as before.
 
 import api_keys
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import people
+
+/// The issuer of the person behind a request with a key; the subject is the key.
+pub const issuer = "api_key"
+
+/// The key that sends for this person, `None` when a person sends.
+pub fn sender(person: people.Person) -> Option(String) {
+  case person.issuer == issuer {
+    True -> Some(person.subject)
+    False -> None
+  }
+}
 
 pub fn active(
   keys: api_keys.Store,

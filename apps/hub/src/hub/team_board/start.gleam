@@ -134,6 +134,7 @@ fn open(
       name,
       text,
       sessions.per_turn_sandbox,
+      board.key,
     )
     |> result.map_error(shared.Turn),
   )

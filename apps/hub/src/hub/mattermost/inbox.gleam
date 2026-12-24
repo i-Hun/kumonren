@@ -279,7 +279,13 @@ fn message(
   )
   use session_id <- result.try(found |> log.failed("the conversation"))
   let accepted =
-    context.accept_message(session_id, "mm-" <> post.id, post.message, person)
+    context.accept_message(
+      session_id,
+      "mm-" <> post.id,
+      post.message,
+      person,
+      None,
+    )
   case accepted {
     Ok(receipt) ->
       mattermost.accepted(

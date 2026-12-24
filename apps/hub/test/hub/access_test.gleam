@@ -47,7 +47,7 @@ fn ask(
   let response = {
     use id <- access.open_conversation(ctx, person, name)
     let assert Ok(_) =
-      ctx.accept_message(id, support.fresh("r"), text, person.id)
+      ctx.accept_message(id, support.fresh("r"), text, person.id, option.None)
     wisp.ok()
   }
   #(response.status, simulate.read_body(response))
@@ -169,7 +169,8 @@ pub fn the_local_user_keeps_the_old_conversations_test() -> Nil {
   use ctx <- with_hub
   let name = support.fresh("s")
   // A session without an owner, as every one from before the people.
-  let assert Ok(_) = ctx.accept_message(name, "r-1", "old question", "local")
+  let assert Ok(_) =
+    ctx.accept_message(name, "r-1", "old question", "local", option.None)
   assert support.read(ctx, name).0 == 200
   assert access.may_read_turn(ctx, people.local_user, turn_of(ctx, name))
     == Ok(True)
@@ -218,7 +219,13 @@ fn stored_in_the_local_sandbox(ctx: Context) -> #(Context, String) {
   let response = {
     use id <- access.open_conversation(ctx, bob, name)
     let assert Ok(_) =
-      ctx.accept_message(id, support.fresh("r"), "show me", "local")
+      ctx.accept_message(
+        id,
+        support.fresh("r"),
+        "show me",
+        "local",
+        option.None,
+      )
     wisp.ok()
   }
   assert response.status == 200

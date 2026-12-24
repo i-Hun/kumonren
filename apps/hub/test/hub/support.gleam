@@ -324,12 +324,12 @@ pub fn in_sandbox(context: Context, name: String) -> Context {
   context.Context(
     ..context,
     sandbox: Some(context.Sandbox(url: launcher_url, name_of:, key:)),
-    accept_message: fn(session_id, request_key, text, person_id) {
-      accept(session_id, request_key, text, name_of(person_id))
+    accept_message: fn(session_id, request_key, text, person_id, key) {
+      accept(session_id, request_key, text, name_of(person_id), key)
     },
-    accept_for_agent: fn(session_id, request_key, text, person_id, choose) {
+    accept_for_agent: fn(session_id, request_key, text, person_id, sent, choose) {
       let name = name_of(person_id)
-      accept_for_agent(session_id, request_key, text, name, choose)
+      accept_for_agent(session_id, request_key, text, name, sent, choose)
     },
   )
 }

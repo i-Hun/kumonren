@@ -37,7 +37,7 @@ pub fn member_check_fails(
 }
 
 pub fn accept_fails(context: Context, refusal: sessions.Refusal) -> Context {
-  Context(..context, accept_message: fn(_, _, _, _) { Error(refusal) })
+  Context(..context, accept_message: fn(_, _, _, _, _) { Error(refusal) })
 }
 
 pub fn cost_fails(context: Context, failure: storage.Failure) -> Context {

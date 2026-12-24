@@ -43,7 +43,7 @@ pub fn only_the_live_signed_owner_can_hand_off_the_turn_test() -> Nil {
       #("claim_number", json.int(2)),
     ]).0
     == 422
-  assert ctx.accept_message(id, "edit", "prefer B", "local")
+  assert ctx.accept_message(id, "edit", "prefer B", "local", option.None)
     == Ok(sessions.Accepted(2))
   assert support.claim(ctx, support.fresh("early")) == #(204, "")
 

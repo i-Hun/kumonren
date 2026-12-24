@@ -21,9 +21,10 @@ pub const agent = "agent"
 /// One day, the longest lease of a task.
 pub const lease_seconds = 86_400
 
-/// The board of one team, and the store that names who changes it.
+/// The board of one team, and the store that names who changes it. `key` is the
+/// API key that asks: a message that the board sends for it remembers it.
 pub type Board {
-  Board(context: Context, team: String, store: tasks.Store)
+  Board(context: Context, team: String, store: tasks.Store, key: Option(String))
 }
 
 pub type Problem {
@@ -37,7 +38,7 @@ pub type Problem {
 }
 
 pub fn new(context: Context, team: String, actor: audit.Actor) -> Board {
-  Board(context:, team:, store: context.board_store(actor))
+  Board(context:, team:, store: context.board_store(actor), key: None)
 }
 
 pub fn id(board: Board) -> String {

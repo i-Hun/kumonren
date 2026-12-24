@@ -32,7 +32,13 @@ fn own_turn(context: Context, person: Person) -> Turn {
     context.conversations.open(person.id, "work", support.fresh("s"))
   let question = "Work " <> session
   let assert Ok(_) =
-    context.accept_message(session, support.fresh("r"), question, person.id)
+    context.accept_message(
+      session,
+      support.fresh("r"),
+      question,
+      person.id,
+      option.None,
+    )
   claimed(context, question)
 }
 
@@ -52,6 +58,7 @@ fn team_turn(context: Context, person: Person, team: String) -> Turn {
             support.fresh("r"),
             question,
             sessions.per_turn_sandbox,
+            option.None,
           )
         wisp.ok()
       },

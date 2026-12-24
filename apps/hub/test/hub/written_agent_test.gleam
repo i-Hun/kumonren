@@ -265,16 +265,19 @@ pub fn the_faster_of_two_choices_stays_test() -> Nil {
   let session = support.fresh("s")
   let accept = context.accept_for_agent
   let slow =
-    Context(..context, accept_for_agent: fn(id, key, text, sandbox, choose) {
-      let assert Ok(True) =
-        skill_hub.choose_agent(
-          db,
-          conversation: id,
-          scope: "company",
-          name: "faster",
-        )
-      accept(id, key, text, sandbox, choose)
-    })
+    Context(
+      ..context,
+      accept_for_agent: fn(id, key, text, sandbox, sent, choose) {
+        let assert Ok(True) =
+          skill_hub.choose_agent(
+            db,
+            conversation: id,
+            scope: "company",
+            name: "faster",
+          )
+        accept(id, key, text, sandbox, sent, choose)
+      },
+    )
   let agent = "company/" <> name
   assert agent_support.say(slow, session, "hello", agent).0 == 503
   // The message is not stored either.

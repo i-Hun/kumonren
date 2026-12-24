@@ -15,6 +15,7 @@ import gleam/string
 import hub/context.{type Context}
 import hub/cookies
 import hub/key_caller.{type Refused, Limited, Refused}
+import hub/key_principal
 import hub/record
 import hub/reply
 import people.{type Person, type Visit}
@@ -47,7 +48,7 @@ pub fn person(caller: Caller) -> Person {
     Automation(key:) ->
       people.Person(
         id: api_keys.principal(key),
-        issuer: "api_key",
+        issuer: key_principal.issuer,
         subject: key.id,
         name: key.name,
       )

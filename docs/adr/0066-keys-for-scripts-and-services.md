@@ -13,6 +13,7 @@ Scripts and services need `/api/v1` without a browser. The token of the local us
 5. **Limits of an owner.** All keys of an owner share the requests of a fixed minute, counted in PostgreSQL for all copies of the hub (`KUMOREN_KEY_REQUESTS_PER_MINUTE`, 120). A request with a key may announce at most `KUMOREN_KEY_BODY_BYTES` (200000); a chunked one is refused.
 6. **Money.** A key has no budget of its own. The installation, person and team limits act as for any conversation; a conversation of a team key counts for its principal and its team.
 7. **Ending.** A user ends their own key, an administrator any key. Revoking a team key through the API also removes its principal from the team. `disable` of a person revokes their keys, and `restored` revokes every key, since one ended after the backup would work again.
+8. **A waiting message ends with its key.** `sessions.message` keeps the id of the key that sent it; a repeat keeps the first sender. Such a message is never a correction of a running turn, it waits as the next one. A claim of its turn asks whether the key still works, until the journal has work of that turn: a reserved model request or a read document. If the key has ended, the turn fails with `key_not_active` and the next message goes on. Without an answer the claim gets 503.
 
 ## Alternatives
 - **Tokens of the identity provider** (client credentials). One secret less, but an installation without a company has no provider, and each script would need a client registered there.
@@ -23,7 +24,8 @@ Scripts and services need `/api/v1` without a browser. The token of the local us
 
 ## Consequences
 - A leaked key works until it ends or somebody revokes it.
-- Revoking a personal key does not stop turns that it began: they are the person's. Conversations of a dead team key get no new claim, held call or sandbox operation.
+- Revoking a personal key does not stop turns that have begun: they are the person's. Conversations of a dead team key get no new claim, held call or sandbox operation.
+- A script cannot correct a turn that runs.
 - A team key that expired, or was ended by `restored`, stays listed as a member of its team.
 - Every request with a working key writes to the database to be counted, also one that is then refused.
 - Fixed minutes allow up to twice the limit around the turn of a minute.

@@ -45,7 +45,7 @@ fn ask(ctx: Context, session: String, question: String) -> Turn {
 }
 
 fn correct(ctx: Context, session: String, turn: Turn, text: String) -> Nil {
-  assert ctx.accept_message(session, "edit", text, "local")
+  assert ctx.accept_message(session, "edit", text, "local", option.None)
     == Ok(sessions.Accepted(2))
   let event =
     json.object([

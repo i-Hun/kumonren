@@ -54,7 +54,7 @@ fn built() -> String {
 fn hub(directory: String) -> Context {
   let assert Ok(ui) = web_ui.load(directory)
   let ctx =
-    support.without_database(support.access_token, fn(_, _, _, _) {
+    support.without_database(support.access_token, fn(_, _, _, _, _) {
       panic as "no message is sent here"
     })
   Context(..ctx, web_ui: Some(ui))
@@ -174,7 +174,7 @@ pub fn every_answer_carries_the_security_headers_test() -> Nil {
 pub fn without_the_setting_there_is_no_interface_test() -> Nil {
   let ctx =
     Context(
-      ..support.without_database(support.access_token, fn(_, _, _, _) {
+      ..support.without_database(support.access_token, fn(_, _, _, _, _) {
         panic as "no message is sent here"
       }),
       web_ui: None,

@@ -45,6 +45,43 @@ where r.claim_key = $1;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `find_sender_key` query
+/// defined in `./src/sessions/claim_turn/sql/find_sender_key.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type FindSenderKeyRow {
+  FindSenderKeyRow(api_key_id: Option(String))
+}
+
+/// The API key that sent the message of this turn, NULL for a person.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn find_sender_key(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(FindSenderKeyRow), pog.QueryError) {
+  let decoder = {
+    use api_key_id <- decode.field(0, decode.optional(decode.string))
+    decode.success(FindSenderKeyRow(api_key_id:))
+  }
+
+  "-- The API key that sent the message of this turn, NULL for a person.
+select m.api_key_id
+from sessions.turn t
+join sessions.message m
+  on m.session_id = t.session_id and m.sequence = t.message_sequence
+where t.turn_id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `lock_waiting_turn` query
 /// defined in `./src/sessions/claim_turn/sql/lock_waiting_turn.sql`.
 ///

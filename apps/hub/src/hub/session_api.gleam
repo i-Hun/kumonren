@@ -21,6 +21,7 @@ pub fn accept_message(
   context: Context,
   session_id: String,
   sandbox_name: String,
+  key: Option(String),
 ) -> Response {
   let request_key =
     request.get_header(request, "idempotency-key") |> result.unwrap("")
@@ -40,13 +41,20 @@ pub fn accept_message(
       use choose <- written_agent.choose(context, session_id, agent)
       let accepted = case choose {
         None ->
-          context.accept_message(session_id, request_key, text, sandbox_name)
+          context.accept_message(
+            session_id,
+            request_key,
+            text,
+            sandbox_name,
+            key,
+          )
         Some(choose) ->
           context.accept_for_agent(
             session_id,
             request_key,
             text,
             sandbox_name,
+            key,
             choose,
           )
       }

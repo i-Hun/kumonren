@@ -29,7 +29,8 @@ fn turn_of(
   let assert Ok(session) =
     rights.open_session(rights.postgres(db), person:, name: new_id, new_id:)
   let question = "Compare " <> session
-  let assert Ok(_) = context.accept_message(session, "r-1", question, person)
+  let assert Ok(_) =
+    context.accept_message(session, "r-1", question, person, option.None)
   let #(claim_key, body) = support.claim_until(context, question, 1000)
   support.Turn(
     id: support.text_of(body, "turn_id"),

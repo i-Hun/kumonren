@@ -8,6 +8,7 @@ import sessions/accept_message/handler
 import sessions/accept_message/postgres as message_postgres
 import sessions/adapters
 import sessions/claim_turn/handler as claim_handler
+import sessions/claim_turn/postgres as claim_postgres
 import sessions/close_stopped/handler as close_handler
 import sessions/complete_turn/handler as complete
 import sessions/confirm_stop/handler as confirm
@@ -131,7 +132,34 @@ pub const postgres = message_postgres.store
 
 pub const postgres_turns = adapters.turns
 
-pub const in_transaction = adapters.inbox
+/// Messages and turns of one transaction, for a message of a person.
+pub fn in_transaction(tx: pog.Connection) -> #(MessageStore, TurnStore) {
+  adapters.inbox(tx, option.None)
+}
+
+/// The same for a message of an API key: it remembers the key and is never a
+/// correction of a running turn.
+pub fn in_transaction_of_key(
+  tx: pog.Connection,
+  api_key_id: String,
+) -> #(MessageStore, TurnStore) {
+  adapters.inbox(tx, option.Some(api_key_id))
+}
+
+/// The API key that sent the message of a turn, `None` for a person.
+pub fn sender_key(
+  db: pog.Connection,
+  turn_id turn_id: String,
+) -> Result(Option(String), Refusal) {
+  claim_postgres.sender_key(db, turn_id)
+  |> result.map_error(fn(error) {
+    case error {
+      ports.StoreUnavailable -> TryAgain
+      ports.StoreDefect(detail:) -> StoreDefect(detail)
+      ports.StoreRefused(_) -> UnknownTurn
+    }
+  })
+}
 
 /// Operations of sandboxes, and the sandboxes of one turn left to remove.
 pub const sandbox_operations = operations.operations

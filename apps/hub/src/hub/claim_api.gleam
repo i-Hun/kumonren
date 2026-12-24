@@ -14,6 +14,7 @@ import hub/model_profile
 import hub/opening
 import hub/reply
 import hub/send
+import hub/sender_key
 import hub/turn_access
 import hub/written_agent.{type Answering}
 import identity
@@ -55,35 +56,47 @@ pub fn claim(request: Request, context: Context) -> Response {
           written,
         )
       }
-      case access.may_start_work(context, session_id) {
-        Error(access.Unknown) -> reply.problem("try_again", 503)
-        Error(access.NotActive) -> give_up("person_not_active")
-        Ok(Nil) -> {
-          use <- with_its_reports(context, turn_id, claim_number)
-          // Without sandboxes, as with reports, the name is empty.
-          let own = case context.reports {
-            [_, ..] -> Ok(True)
-            [] ->
-              access.is_own_sandbox(context, session_id, turn_id, sandbox_name)
-          }
-          case own {
-            Error(_) -> reply.problem("try_again", 503)
-            Ok(False) -> give_up("no_own_sandbox")
-            Ok(True) ->
-              case
-                written_agent.at_claim(
-                  context,
-                  session_id,
-                  turn_id,
-                  claim_number,
-                )
-              {
-                Ok(written) -> grant(sandbox_name, written)
-                Error(written_agent.NotThere) -> give_up("agent_not_available")
-                Error(written_agent.Unknown) -> reply.problem("try_again", 503)
+      case sender_key.may_begin(context, turn_id) {
+        Error(Nil) -> reply.problem("try_again", 503)
+        Ok(False) -> give_up("key_not_active")
+        Ok(True) ->
+          case access.may_start_work(context, session_id) {
+            Error(access.Unknown) -> reply.problem("try_again", 503)
+            Error(access.NotActive) -> give_up("person_not_active")
+            Ok(Nil) -> {
+              use <- with_its_reports(context, turn_id, claim_number)
+              // Without sandboxes, as with reports, the name is empty.
+              let own = case context.reports {
+                [_, ..] -> Ok(True)
+                [] ->
+                  access.is_own_sandbox(
+                    context,
+                    session_id,
+                    turn_id,
+                    sandbox_name,
+                  )
               }
+              case own {
+                Error(_) -> reply.problem("try_again", 503)
+                Ok(False) -> give_up("no_own_sandbox")
+                Ok(True) ->
+                  case
+                    written_agent.at_claim(
+                      context,
+                      session_id,
+                      turn_id,
+                      claim_number,
+                    )
+                  {
+                    Ok(written) -> grant(sandbox_name, written)
+                    Error(written_agent.NotThere) ->
+                      give_up("agent_not_available")
+                    Error(written_agent.Unknown) ->
+                      reply.problem("try_again", 503)
+                  }
+              }
+            }
           }
-        }
       }
     }
   }

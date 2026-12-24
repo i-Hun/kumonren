@@ -5,7 +5,7 @@ import audit
 import gleam/bit_array
 import gleam/crypto
 import gleam/list
-import gleam/option.{type Option}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleam/time/timestamp
@@ -41,10 +41,10 @@ pub const period = "all"
 /// The longest that a model waits for a tool of an MCP server.
 const mcp_timeout_ms = 120_000
 
-/// The use case behind the message route: session id, request key, text and the
-/// name of the sandbox of the person.
+/// The use case behind the message route: session id, request key, text, the
+/// name of the sandbox of the person and the API key that sends, if one does.
 pub type AcceptMessage =
-  fn(String, String, String, String) ->
+  fn(String, String, String, String, Option(String)) ->
     Result(sessions.Receipt, sessions.Refusal)
 
 /// The same for a message that names its agent. The last function writes that
@@ -55,6 +55,7 @@ pub type AcceptForAgent =
     String,
     String,
     String,
+    Option(String),
     fn(pog.Connection) -> Result(Nil, sessions.Refusal),
   ) -> Result(sessions.Receipt, sessions.Refusal)
 
@@ -197,12 +198,34 @@ pub fn build(
     may_start: key_principal.start(keys, background.may_start),
     engine_token: config.engine_token,
     launcher_token: option.map(config.launcher, fn(launcher) { launcher.token }),
-    accept_message: fn(session_id, request_key, text, sandbox_name) {
-      use _ <- accept_and_open(db, session_id, request_key, text, sandbox_name)
+    accept_message: fn(session_id, request_key, text, sandbox_name, key) {
+      use _ <- accept_and_open(
+        db,
+        session_id,
+        request_key,
+        text,
+        sandbox_name,
+        key,
+      )
       Ok(Nil)
     },
-    accept_for_agent: fn(session_id, request_key, text, sandbox_name, choose) {
-      accept_and_open(db, session_id, request_key, text, sandbox_name, choose)
+    accept_for_agent: fn(
+      session_id,
+      request_key,
+      text,
+      sandbox_name,
+      key,
+      choose,
+    ) {
+      accept_and_open(
+        db,
+        session_id,
+        request_key,
+        text,
+        sandbox_name,
+        key,
+        choose,
+      )
     },
     turns:,
     db:,
@@ -299,6 +322,7 @@ fn accept_and_open(
   request_key: String,
   text: String,
   sandbox_name: String,
+  key: Option(String),
   choose: fn(pog.Connection) -> Result(Nil, sessions.Refusal),
 ) -> Result(sessions.Receipt, sessions.Refusal) {
   use tx <- storage.transaction(db, fn(failure) {
@@ -308,7 +332,10 @@ fn accept_and_open(
       storage.Defect(detail) -> sessions.StoreDefect(detail)
     }
   })
-  let #(messages, turns) = sessions.in_transaction(tx)
+  let #(messages, turns) = case key {
+    None -> sessions.in_transaction(tx)
+    Some(key) -> sessions.in_transaction_of_key(tx, key)
+  }
   use receipt <- result.try(sessions.accept_message(
     messages,
     session_id:,

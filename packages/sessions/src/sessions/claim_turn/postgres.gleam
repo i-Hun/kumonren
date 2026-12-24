@@ -19,6 +19,17 @@ pub fn adapter(
   claim(db, _)
 }
 
+pub fn sender_key(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(Option(String), StoreError) {
+  use found <- result.try(store.query(sql.find_sender_key(db, turn_id)))
+  case found.rows {
+    [row] -> Ok(row.api_key_id)
+    _ -> Error(StoreRefused(domain.UnknownTurn))
+  }
+}
+
 /// Lock the session before the turn, including replay and takeover.
 fn claim(
   db: pog.Connection,

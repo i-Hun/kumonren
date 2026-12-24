@@ -1,5 +1,6 @@
 //// The PostgreSQL adapters of all slices of a turn, as one store.
 
+import gleam/option.{type Option}
 import pog
 import sessions/accept_message/postgres as message
 import sessions/claim_turn/postgres as claim
@@ -30,9 +31,12 @@ pub fn turns(db: pog.Connection) -> ports.TurnStore {
 }
 
 /// Acceptance and opening share one commit, including a replay after a lost response.
-pub fn inbox(tx: pog.Connection) -> #(ports.MessageStore, ports.TurnStore) {
+pub fn inbox(
+  tx: pog.Connection,
+  api_key_id: Option(String),
+) -> #(ports.MessageStore, ports.TurnStore) {
   #(
-    ports.MessageStore(append: message.append(tx, _)),
+    ports.MessageStore(append: message.append(tx, api_key_id, _)),
     ports.TurnStore(..turns(tx), open: open.within(tx, _)),
   )
 }

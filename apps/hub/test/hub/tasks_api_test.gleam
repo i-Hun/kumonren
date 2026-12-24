@@ -32,7 +32,13 @@ fn board(db: pog.Connection) -> Board {
 fn next_turn(context: Context, person: Person, session: String) -> Turn {
   let question = "Plan " <> support.fresh(session)
   let assert Ok(_) =
-    context.accept_message(session, support.fresh("r"), question, person.id)
+    context.accept_message(
+      session,
+      support.fresh("r"),
+      question,
+      person.id,
+      option.None,
+    )
   let #(claim_key, body) = support.claim_until(context, question, 1000)
   support.Turn(
     id: support.text_of(body, "turn_id"),

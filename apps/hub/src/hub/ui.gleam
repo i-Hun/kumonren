@@ -162,7 +162,7 @@ fn ask(
       case bit_array.base16_decode(key) {
         Ok(<<_:bytes-size(32)>>) -> {
           use id <- access.open_conversation(ctx, person, name)
-          case ctx.accept_message(id, key, text, person.id) {
+          case ctx.accept_message(id, key, text, person.id, None) {
             Ok(_) -> wisp.redirect("/session/" <> name)
             Error(reason) -> reply.refuse(reason)
           }

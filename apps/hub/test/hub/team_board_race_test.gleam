@@ -53,14 +53,14 @@ pub fn a_cancel_during_the_start_stops_the_turn_test() -> Nil {
   use world <- board.with_world
   let id = board.added(world, "Race", "agent")
   let accept = world.context.accept_message
-  let cancelled_first = fn(session, key, message, sandbox) {
+  let cancelled_first = fn(session, key, message, sandbox, sent) {
     let assert Ok(_) =
       tasks.cancel(
         world.context.tasks,
         board_id: "team/" <> world.team,
         task_id: id,
       )
-    accept(session, key, message, sandbox)
+    accept(session, key, message, sandbox, sent)
   }
   let racing =
     World(
@@ -186,9 +186,9 @@ pub fn a_message_that_overtakes_the_start_gives_no_result_test() -> Nil {
   let id = board.added(world, "Overtaken", "agent")
   let name = shared.conversation_name(1, id)
   let accept = world.context.accept_message
-  let overtaken = fn(session, key, message, sandbox) {
+  let overtaken = fn(session, key, message, sandbox, sent) {
     board.say(world, name, support.fresh("forged"))
-    accept(session, key, message, sandbox)
+    accept(session, key, message, sandbox, sent)
   }
   let racing =
     World(..world, context: Context(..world.context, accept_message: overtaken))
@@ -282,7 +282,7 @@ fn short_attempt(world: World, id: String, message: String) -> Nil {
       new_id: support.fresh("s"),
     )
   let assert Ok(_) =
-    world.context.accept_message(session, "r", message, ":turn")
+    world.context.accept_message(session, "r", message, ":turn", option.None)
   process.sleep(1100)
 }
 

@@ -5,6 +5,7 @@ import gleam/option.{None, Some}
 import hub/access
 import hub/approval_api
 import hub/context.{type Context}
+import hub/key_principal
 import hub/reply
 import hub/session_api
 import people.{type Person}
@@ -51,7 +52,13 @@ pub fn send_message(
   values: List(String),
 ) -> Response {
   let accept = fn(sandbox_name) {
-    session_api.accept_message(request, context, _, sandbox_name)
+    session_api.accept_message(
+      request,
+      context,
+      _,
+      sandbox_name,
+      key_principal.sender(person),
+    )
   }
   use name <- only(values)
   case agent {

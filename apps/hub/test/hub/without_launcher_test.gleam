@@ -65,7 +65,7 @@ fn asked(ctx: Context, person: Person, name: String) -> #(String, String) {
   let question = support.fresh("question")
   let assert Ok(id) = access.conversation(ctx, person.id, name)
   let assert Ok(_) =
-    ctx.accept_message(id, support.fresh("r"), question, person.id)
+    ctx.accept_message(id, support.fresh("r"), question, person.id, option.None)
   #(id, support.claim_until(ctx, question, 1000).1)
 }
 
@@ -144,7 +144,7 @@ pub fn a_team_turn_without_a_sandbox_fails_test() -> Nil {
       name: support.fresh("plan"),
       new_id: support.fresh("session"),
     )
-  let assert Ok(_) = ctx.accept_message(id, "r", "hello", person)
+  let assert Ok(_) = ctx.accept_message(id, "r", "hello", person, option.None)
   assert support.claim(ctx, support.fresh("claim")) == #(204, "")
   assert support.states(ctx, id) == [sessions.Failed("no_own_sandbox")]
 }

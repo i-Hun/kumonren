@@ -47,7 +47,13 @@ fn asked(
   let response =
     access.open_team_conversation(ctx, person, team, name, fn(id) {
       let assert Ok(_) =
-        ctx.accept_message(id, "r", question, sessions.per_turn_sandbox)
+        ctx.accept_message(
+          id,
+          "r",
+          question,
+          sessions.per_turn_sandbox,
+          option.None,
+        )
       wisp.ok()
     })
   assert response.status == 200
