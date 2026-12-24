@@ -8,6 +8,7 @@ import agent_loop.{
 }
 import engine/assignment.{type Assignment, Assignment}
 import engine/board
+import engine/call_files
 import engine/commands.{type Commands}
 import engine/hub_client.{type Answer, type Send, type Turn}
 import engine/images
@@ -138,8 +139,9 @@ pub fn assignment(
     send,
     turn,
     prompt,
-    offered,
+    list.append(offered, call_files.offered(turn)),
     execute: fn(call) {
+      use <- call_files.run_or(send, turn, run, call)
       use <- images.run_or(send, turn, run, call)
       agent_loop.run_sandbox_tool(run, call)
     },
@@ -312,6 +314,7 @@ fn answer(text: String) -> Result(Answer, String) {
 fn unfinished(entries: List(TurnEntry)) -> List(String) {
   let names = [
     images.name,
+    call_files.name,
     ..list.map(agent_loop.sandbox_tools(), fn(tool) { tool.name })
   ]
   let #(_, open) = {
