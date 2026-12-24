@@ -12,6 +12,7 @@ import gleam/string
 
 fn claimed(reports: List(String)) -> hub_client.Turn {
   hub_client.Turn(
+    check: None,
     sees_images: False,
     agent: None,
     profile: model_profile.Guided,

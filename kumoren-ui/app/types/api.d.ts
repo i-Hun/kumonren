@@ -1818,6 +1818,7 @@ export interface paths {
                         /** @description "agent" or the id of a current member. A person accepts what the agent did. */
                         assignee?: string | null;
                         waits_for?: string[];
+                        plan?: components["schemas"]["PlanRequest"] | null;
                     };
                 };
             };
@@ -1863,7 +1864,7 @@ export interface paths {
                 };
                 413: components["responses"]["TooLarge"];
                 415: components["responses"]["UnsupportedType"];
-                /** @description invalid_body, invalid_idempotency_key, invalid_title, invalid_assignee, invalid_parents */
+                /** @description invalid_body, invalid_idempotency_key, invalid_title, invalid_assignee, invalid_parents, invalid_plan, invalid_criterion, invalid_check_command, invalid_max_cycles, invalid_budget_micro, invalid_deadline */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -1871,7 +1872,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "invalid_body" | "invalid_idempotency_key" | "invalid_title" | "invalid_assignee" | "invalid_parents";
+                            error: "invalid_body" | "invalid_idempotency_key" | "invalid_title" | "invalid_assignee" | "invalid_parents" | "invalid_plan" | "invalid_criterion" | "invalid_check_command" | "invalid_max_cycles" | "invalid_budget_micro" | "invalid_deadline";
                         };
                     };
                 };
@@ -1892,7 +1893,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A task with its attempts and the latest run of the agent. */
+        /** A task with its attempts, the latest run of the agent, its plan and the cycles of its goal. */
         get: {
             parameters: {
                 query?: never;
@@ -1913,6 +1914,12 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            plan: components["schemas"]["Plan"];
+                            cycles: components["schemas"]["Cycle"][];
+                            /** @description Microdollars of the turns and judges of all cycles, settled and held. */
+                            cost_micro: number;
+                            /** @description Why the hub stopped a goal; starts with "goal:". */
+                            stop_reason: string | null;
                             task: components["schemas"]["BoardTaskWithBody"];
                             attempts: components["schemas"]["Attempt"][];
                             run: {
@@ -1972,7 +1979,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Act on a task. start, finish, release, accept, send_back, unblock and stop name the revision that the caller saw, and assign the assignment, so a repeat changes nothing.
+         * Act on a task. start, finish, release, accept, send_back, unblock and stop name the revision that the caller saw, and assign the assignment, so a repeat changes nothing. plan sets how a card of the agent runs before it starts; schedule lets the hub start it at start_at (unix seconds) as the caller. stop and cancel remove a schedule.
          * @description Any current member may release a task, also one that a person does. task_conversation_used: the caller wrote into the conversation of this attempt before the start, so the attempt is released and the next start uses the next revision.
          */
         post: {
@@ -1995,7 +2002,9 @@ export interface paths {
                 content: {
                     "application/json": {
                         /** @enum {string} */
-                        action: "assign" | "start" | "finish" | "release" | "accept" | "send_back" | "unblock" | "stop" | "cancel" | "link" | "unlink";
+                        action: "assign" | "start" | "finish" | "release" | "accept" | "send_back" | "unblock" | "stop" | "cancel" | "link" | "unlink" | "plan" | "schedule";
+                        plan?: components["schemas"]["PlanRequest"] | null;
+                        start_at?: number | null;
                         revision?: number;
                         assignee?: string | null;
                         assignment?: number;
@@ -2058,7 +2067,7 @@ export interface paths {
                 };
                 413: components["responses"]["TooLarge"];
                 415: components["responses"]["UnsupportedType"];
-                /** @description invalid_body, invalid_idempotency_key, invalid_action, invalid_revision, invalid_assignee, invalid_assignment, invalid_result, invalid_note, invalid_waits_for, invalid_task_id, invalid_parent_id */
+                /** @description invalid_body, invalid_idempotency_key, invalid_action, invalid_revision, invalid_assignee, invalid_assignment, invalid_result, invalid_note, invalid_waits_for, invalid_task_id, invalid_parent_id, invalid_plan, invalid_criterion, invalid_check_command, invalid_max_cycles, invalid_budget_micro, invalid_deadline, invalid_start_at */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -2066,7 +2075,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "invalid_body" | "invalid_idempotency_key" | "invalid_action" | "invalid_revision" | "invalid_assignee" | "invalid_assignment" | "invalid_result" | "invalid_note" | "invalid_waits_for" | "invalid_task_id" | "invalid_parent_id";
+                            error: "invalid_body" | "invalid_idempotency_key" | "invalid_action" | "invalid_revision" | "invalid_assignee" | "invalid_assignment" | "invalid_result" | "invalid_note" | "invalid_waits_for" | "invalid_task_id" | "invalid_parent_id" | "invalid_plan" | "invalid_criterion" | "invalid_check_command" | "invalid_max_cycles" | "invalid_budget_micro" | "invalid_deadline" | "invalid_start_at";
                         };
                     };
                 };
@@ -3973,6 +3982,41 @@ export interface components {
                 note: string;
             } | null;
             body: string;
+        };
+        /** @description A classic card has none of the fields of a goal. */
+        PlanRequest: {
+            /** @enum {string} */
+            mode: "classic" | "goal";
+            criterion?: string | null;
+            /** @description Present: exit code 0 passes. Absent: a model judges. */
+            check_command?: string | null;
+            max_cycles?: number | null;
+            budget_micro?: number | null;
+            /** @description Unix seconds. */
+            deadline?: number | null;
+        };
+        Plan: {
+            /** @enum {string} */
+            mode: "classic" | "goal";
+            criterion: string | null;
+            check_command: string | null;
+            max_cycles: number | null;
+            budget_micro: number | null;
+            deadline: number | null;
+            start_at: number | null;
+            /** @description Why a deferred start was refused. */
+            start_note: string | null;
+        };
+        Cycle: {
+            revision: number;
+            cycle: number;
+            turn_id: string | null;
+            /** @enum {string|null} */
+            verdict: "passed" | "failed" | "unreadable" | "judge_failed" | "check_missing" | null;
+            gaps: string | null;
+            exit_code: number | null;
+            output: string | null;
+            cost_micro: number;
         };
         Attempt: {
             revision: number;

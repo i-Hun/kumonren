@@ -7,11 +7,13 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/record
+import hub/team_board/planning
 import hub/team_board/settle
 import hub/team_board/shared.{type Board, type Problem}
 import hub/team_board/start
 import rights
 import task_assignments
+import task_goals
 import tasks
 
 pub type Wanted {
@@ -23,6 +25,9 @@ pub type Wanted {
     result: Option(String),
     note: Option(String),
     waits_for: List(String),
+    /// `Some(None)` asks for a classic card.
+    plan: Option(Option(task_goals.Goal)),
+    start_at: Option(Int),
   )
 }
 
@@ -42,8 +47,26 @@ pub fn run(
     }
   }
   case wanted.action {
-    "assign" -> assign(board, task_id, wanted.assignee, wanted.assignment)
-    "start" -> seen(start.run(board, person_id, task, _))
+    "assign" -> {
+      use repeat <- result.try(assign(
+        board,
+        task_id,
+        wanted.assignee,
+        wanted.assignment,
+      ))
+      case repeat {
+        True -> Ok(True)
+        False -> planning.unschedule(board, task_id) |> result.replace(False)
+      }
+    }
+    "start" ->
+      seen(fn(revision) {
+        use repeat <- result.try(start.run(board, person_id, task, revision))
+        planning.unschedule(board, task_id) |> result.replace(repeat)
+      })
+    "plan" -> seen(planning.plan(board, task, _, wanted.plan))
+    "schedule" ->
+      seen(planning.schedule(board, person_id, task, _, wanted.start_at))
     "finish" -> seen(finish(board, person_id, task, _, wanted.result))
     "release" -> seen(release(board, task, _))
     "accept" -> {
@@ -65,8 +88,15 @@ pub fn run(
       use claim_no <- seen
       tasks.unblock(board.store, board_id:, task_id:, claim_no:) |> repeated
     }
-    "stop" -> seen(stop(board, person_id, task, _))
-    "cancel" -> cancel(board, task)
+    "stop" ->
+      seen(fn(revision) {
+        use repeat <- result.try(stop(board, person_id, task, revision))
+        planning.unschedule(board, task_id) |> result.replace(repeat)
+      })
+    "cancel" -> {
+      use repeat <- result.try(cancel(board, task))
+      planning.unschedule(board, task_id) |> result.replace(repeat)
+    }
     "link" -> {
       use _ <- result.try(list.try_each(wanted.waits_for, exists(board, _)))
       links(board, task_id, wanted.waits_for, tasks.link)
@@ -278,8 +308,14 @@ fn stop(
             origin,
             task.task_id,
           ))
+          // Between two cycles of a goal nothing works: the card is released.
+          use goal <- result.try(shared.is_goal(board, task.task_id))
+          let found =
+            option.map(found, fn(found) {
+              !goal || shared.is_active({ found.1 }.state)
+            })
           case found {
-            Some(_) -> {
+            Some(True) -> {
               use _ <- result.map(shared.stop(
                 board,
                 person,
@@ -301,7 +337,7 @@ fn stop(
               settle.task(board.context, board.team, task)
               False
             }
-            None -> release(board, task, revision)
+            Some(False) | None -> release(board, task, revision)
           }
         }
         None -> Error(shared.Refused(tasks.NotAllowed))

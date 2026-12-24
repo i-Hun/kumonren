@@ -28,6 +28,7 @@ Every task has its own queue. Its key is the number of the period since 1970, UT
 | Turns that must stop while their engine is silent | The hub closes them every two seconds (`hub/stop_closer`): a person waits for it |
 | Sandboxes of ended turns | `hub/sandbox_reaper` |
 | Cards of a team board after their turn | `hub/team_board/settle` |
+| Goals and deferred starts of cards | `hub/team_board/goal_loop` ([ADR-0069](0069-classic-and-goal-cards.md)) |
 | Locks of dead workers | A lease of a turn expires by itself, and Oban frees orphaned jobs |
 | Expired approval requests | The clock of the database decides when they are read. Nothing to run |
 | Sent requests without a saved answer | The money was possibly spent, so an operator decides: `spend`, then `settle` |

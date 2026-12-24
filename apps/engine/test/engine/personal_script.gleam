@@ -16,6 +16,7 @@ import gleam/string
 /// Its renewals come every second.
 pub const claimed =
   hub_client.Turn(
+    check: None,
     sees_images: False,
     agent: None,
     profile: model_profile.Guided,

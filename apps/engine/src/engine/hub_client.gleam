@@ -9,7 +9,8 @@ import gleam/dynamic/decode.{type Decoder}
 import gleam/erlang/process
 import gleam/int
 import gleam/json.{type Json}
-import gleam/option.{type Option, None}
+import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
 
 /// Longer than the longest model call that the hub allows.
@@ -51,7 +52,18 @@ pub type Turn {
     sees_images: Bool,
     /// The agent that people wrote, when one answers.
     agent: Option(WrittenAgent),
+    /// The command of a goal that checks the result of this turn.
+    check: Option(Check),
   )
+}
+
+pub type Check {
+  Check(command: String, timeout_seconds: Int)
+}
+
+/// What the check command gave, outside the model.
+pub type Checked {
+  Checked(exit_code: Int, output: String)
 }
 
 /// `skills` says whether it names some; the hub gives it no others.
@@ -140,6 +152,12 @@ fn turn_decoder() -> Decoder(Turn) {
     None,
     decode.optional(written_agent_decoder()),
   )
+  // Only the turn of a goal has one.
+  use check <- decode.optional_field(
+    "check",
+    None,
+    decode.optional(check_decoder()),
+  )
   decode.success(Turn(
     id:,
     token:,
@@ -152,7 +170,14 @@ fn turn_decoder() -> Decoder(Turn) {
     profile:,
     sees_images:,
     agent:,
+    check:,
   ))
+}
+
+fn check_decoder() -> Decoder(Check) {
+  use command <- decode.field("command", decode.string)
+  use timeout_seconds <- decode.field("timeout_seconds", decode.int)
+  decode.success(Check(command:, timeout_seconds:))
 }
 
 fn written_agent_decoder() -> Decoder(WrittenAgent) {
@@ -214,11 +239,25 @@ pub fn finish(
   send: Send,
   turn: Turn,
   answer: Answer,
+  checked: Option(Checked),
 ) -> Result(Nil, PortError) {
-  report(send, turn, "finish", [
+  let body = [
     #("answer", json.string(answer.text)),
     #("private_draft", json.string(answer.private_draft)),
-  ])
+  ]
+  let check = case checked {
+    None -> []
+    Some(Checked(exit_code:, output:)) -> [
+      #(
+        "check",
+        json.object([
+          #("exit_code", json.int(exit_code)),
+          #("output", json.string(output)),
+        ]),
+      ),
+    ]
+  }
+  report(send, turn, "finish", list.append(body, check))
 }
 
 pub fn fail(send: Send, turn: Turn, code: String) -> Result(Nil, PortError) {

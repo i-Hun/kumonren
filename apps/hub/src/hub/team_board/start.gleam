@@ -16,6 +16,7 @@ import hub/team_board/shared.{type Board, type Problem}
 import rights
 import sessions
 import task_assignments
+import task_goals
 import tasks
 
 /// The characters that a message may have.
@@ -119,7 +120,12 @@ fn open(
     conversation(board, person_id, name)
     |> result.map_error(shared.Members),
   )
-  let text = message(task, revision, attempts)
+  use plan <- result.try(
+    task_goals.plan(shared.goals(board.context), task.task_id)
+    |> shared.refusable,
+  )
+  let text = message(task, plan, revision, attempts)
+  let cycle = task_goals.Key(task.task_id, claim_no: revision, cycle_no: 1)
   let refuse = fn() { abandon(board, person_id, task.task_id, revision) }
   // Looked at first, so that nothing is sent into a conversation that is used.
   use before <- result.try(shared.entries(board.context, session_id))
@@ -128,6 +134,13 @@ fn open(
     [] -> False
   }
   use <- bool.lazy_guard(used, refuse)
+  // Before the message: the engine may claim its turn at once.
+  use _ <- result.try(case plan.goal {
+    Some(_) ->
+      task_goals.open_cycle(shared.goals(board.context), cycle, session_id)
+      |> shared.refusable
+    None -> Ok(Nil)
+  })
   use receipt <- result.try(
     board.context.accept_message(
       session_id,
@@ -137,6 +150,12 @@ fn open(
     )
     |> result.map_error(shared.Turn),
   )
+  use _ <- result.try(case plan.goal {
+    Some(_) ->
+      task_goals.sent(shared.goals(board.context), cycle, receipt.sequence)
+      |> shared.refusable
+    None -> Ok(Nil)
+  })
   use after <- result.try(shared.entries(board.context, session_id))
   let overtaken = case after {
     [first, ..] -> first.sequence != receipt.sequence
@@ -212,6 +231,7 @@ fn conversation(
 /// The same for every repeat of one attempt: it reads only what was before it.
 fn message(
   task: tasks.Task,
+  plan: task_goals.Plan,
   revision: Int,
   attempts: List(task_assignments.Attempted),
 ) -> String {
@@ -228,7 +248,12 @@ fn message(
         False -> found
       }
     })
-  { task.title <> "\n\n" <> clip(task.body, body_limit) <> sent_back }
+  let goal = case plan.goal {
+    Some(goal) ->
+      "\n\nThe result is checked against this criterion:\n" <> goal.criterion
+    None -> ""
+  }
+  { task.title <> "\n\n" <> clip(task.body, body_limit) <> goal <> sent_back }
   |> clip(message_limit)
 }
 

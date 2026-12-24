@@ -64,15 +64,22 @@ fn follow(
   }
   case state {
     sessions.Done(answer:, ..) -> {
-      let answer = clip(answer, result_limit)
-      use claim_no <- end
-      tasks.finish(
-        board.store,
-        board_id:,
-        task_id:,
-        claim_no:,
-        result: Some(answer),
-      )
+      // The result of a goal is checked first, by `team_board/goal_loop`.
+      use goal <- result.try(shared.is_goal(board, task_id))
+      case goal {
+        True -> keep_lease(board, task_id, attempt.claim_no)
+        False -> {
+          let answer = clip(answer, result_limit)
+          use claim_no <- end
+          tasks.finish(
+            board.store,
+            board_id:,
+            task_id:,
+            claim_no:,
+            result: Some(answer),
+          )
+        }
+      }
     }
     sessions.Failed(code:) -> {
       use claim_no <- end
@@ -90,28 +97,36 @@ fn follow(
       tasks.release(board.store, board_id:, task_id:, claim_no:)
     }
     sessions.Running | sessions.Waiting | sessions.Stopping ->
-      case
-        tasks.heartbeat(
-          board.store,
-          board_id:,
-          task_id:,
-          claim_no: attempt.claim_no,
-          ttl_seconds: shared.lease_seconds,
-        )
-      {
-        Ok(_) -> Ok(Nil)
-        // An expired lease is claimed again when the turn has ended.
-        Error(refusal) ->
-          case refusal == tasks.StaleClaim {
-            True -> Ok(Nil)
-            False -> Error(shared.Refused(refusal))
-          }
+      keep_lease(board, task_id, attempt.claim_no)
+  }
+}
+
+fn keep_lease(
+  board: Board,
+  task_id: String,
+  claim_no: Int,
+) -> Result(Nil, Problem) {
+  case
+    tasks.heartbeat(
+      board.store,
+      board_id: shared.id(board),
+      task_id:,
+      claim_no:,
+      ttl_seconds: shared.lease_seconds,
+    )
+  {
+    Ok(_) -> Ok(Nil)
+    // An expired lease is claimed again when the turn has ended.
+    Error(refusal) ->
+      case refusal == tasks.StaleClaim {
+        True -> Ok(Nil)
+        False -> Error(shared.Refused(refusal))
       }
   }
 }
 
 /// PostgreSQL counts code points.
-fn clip(text: String, limit: Int) -> String {
+pub fn clip(text: String, limit: Int) -> String {
   text
   |> string.to_utf_codepoints
   |> list.take(limit)

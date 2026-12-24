@@ -13,6 +13,7 @@ import gleam/string
 
 const claimed =
   hub_client.Turn(
+    check: None,
     sees_images: False,
     agent: None,
     id: "t1",
