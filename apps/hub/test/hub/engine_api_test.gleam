@@ -202,6 +202,18 @@ pub fn another_model_and_another_tool_are_refused_test() {
       #("turn_id", audit.Code(turn.id)),
       #("reason", audit.Code("model_not_allowed")),
     ])
+
+  // The hub was restarted with another model while the turn kept its token.
+  let assert Ok(route) = models.route("other", "v1", 1, 1, 100)
+  let restarted = Context(..context, route:)
+  let body = model_body(support.model)
+  assert call(restarted, turn, turn.token, "model-calls", "n", body).0 == 403
+  assert support.count(sends) == 0
+  let assert [_, second] =
+    action_log_support.after(db, 0)
+    |> action_log_support.targeting("turn/" <> turn.id)
+    |> action_log_support.named("model.request")
+  assert second.action.outcome == audit.Denied
 }
 
 pub fn a_saved_answer_that_cannot_be_saved_still_answers_and_charges_once_test() {

@@ -249,7 +249,15 @@ fn ask(
       go_on: fn() { still_holds(context, grant) },
     )
   case completion {
-    Error(refusal) -> refused_call.response(refusal)
+    Error(refusal) -> {
+      // The hub's route changed while the turn kept its token.
+      case refusal {
+        models.RouteNotAllowed ->
+          model_record.refused(context.db, grant, "model_not_allowed")
+        _ -> Nil
+      }
+      refused_call.response(refusal)
+    }
     // Another model than the allowed one answered: the turn fails (ADR-0030).
     Ok(models.Completion(model:, ..)) if model != grant.model ->
       case
