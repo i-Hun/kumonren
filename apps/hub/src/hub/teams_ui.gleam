@@ -221,21 +221,38 @@ fn change(
   }
 }
 
-/// The field `member` is `SEEN:ID`: the number of the last change of this person
-/// that the page showed, and who it is.
-fn target(fields: List(#(String, String))) -> Result(#(Int, String), Nil) {
-  use value <- result.try(list.key_find(fields, "member"))
-  use #(seen, member) <- result.try(string.split_once(value, ":"))
-  use seen <- result.map(int.parse(seen))
-  #(seen, member)
+type FieldError {
+  NoField(name: String)
+  BadField(name: String, value: String)
 }
 
-fn role(fields: List(#(String, String))) -> Result(Option(rights.Role), Nil) {
-  case list.key_find(fields, "role") {
+/// The field `member` is `SEEN:ID`: the number of the last change of this person
+/// that the page showed, and who it is.
+fn target(
+  fields: List(#(String, String)),
+) -> Result(#(Int, String), FieldError) {
+  let name = "member"
+  use value <- result.try(
+    list.key_find(fields, name) |> result.replace_error(NoField(name)),
+  )
+  {
+    use #(seen, member) <- result.try(string.split_once(value, ":"))
+    use seen <- result.map(int.parse(seen))
+    #(seen, member)
+  }
+  |> result.replace_error(BadField(name:, value:))
+}
+
+fn role(
+  fields: List(#(String, String)),
+) -> Result(Option(rights.Role), FieldError) {
+  let name = "role"
+  case list.key_find(fields, name) {
     Ok("member") -> Ok(Some(rights.Member))
     Ok("lead") -> Ok(Some(rights.Lead))
     Ok("none") -> Ok(None)
-    _ -> Error(Nil)
+    Ok(value) -> Error(BadField(name:, value:))
+    Error(Nil) -> Error(NoField(name))
   }
 }
 

@@ -13,6 +13,7 @@ import hub/access
 import hub/action_log_support as log
 import hub/company_people
 import hub/context.{Context}
+import hub/gateway
 import hub/operator
 import hub/router
 import hub/send_support
@@ -211,7 +212,7 @@ pub fn an_approval_and_the_send_it_permits_are_recorded_test() -> Nil {
 }
 
 pub fn a_send_without_an_answer_is_recorded_as_unconfirmed_test() -> Nil {
-  use hub <- send_support.hub(Error(Nil))
+  use hub <- send_support.hub(Error(gateway.OtherStatus(500)))
   let context = hub.context
   let #(session, turn, card) = send_support.asked(context)
   let assert #(200, _) =

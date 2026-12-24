@@ -94,7 +94,7 @@ pub fn the_first_pass_is_over_when_the_hub_has_started_test() -> Nil {
     gateway_file.start(
       fn(_) {
         process.send(passes, Nil)
-        Error("the disk is full")
+        Error(gateway_file.NotWritten("config.json", simplifile.Enospc))
       },
       period_ms: 10,
     )

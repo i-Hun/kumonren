@@ -13,7 +13,7 @@ import gleam/http/response.{type Response}
 import gleam/int
 import gleam/json
 import gleam/list
-import gleam/option
+import gleam/option.{type Option, None, Some}
 import gleam/otp/actor
 import gleam/result
 import gleam/string
@@ -171,7 +171,7 @@ fn allowed(
       }
     }
     Ok(False) -> Stop
-    Error(Nil) -> Retry
+    Error(_) -> Retry
   }
 }
 
@@ -204,7 +204,7 @@ fn texts(
   turn_id: String,
   events: List(audit.Recorded),
 ) -> Result(Texts, history.Refusal) {
-  let numbers = list.filter_map(events, part_number)
+  let numbers = list.map(events, part_number) |> option.values
   case numbers {
     [] -> Ok(dict.new())
     [first, ..rest] -> {
@@ -217,12 +217,12 @@ fn texts(
   }
 }
 
-fn part_number(recorded: audit.Recorded) -> Result(Int, Nil) {
+fn part_number(recorded: audit.Recorded) -> Option(Int) {
   let audit.Event(kind:, facts:, ..) = recorded.event
-  use <- bool.guard(kind != reply_text.kind, Error(Nil))
+  use <- bool.guard(kind != reply_text.kind, None)
   case dict.get(facts, reply_text.part_fact) {
-    Ok(audit.Number(number)) -> Ok(number)
-    Ok(audit.Code(_)) | Error(Nil) -> Error(Nil)
+    Ok(audit.Number(number)) -> Some(number)
+    Ok(audit.Code(_)) | Error(Nil) -> None
   }
 }
 
@@ -268,8 +268,11 @@ pub fn payload(recorded: audit.Recorded, texts: Texts) -> String {
   let text = case kind == reply_text.kind {
     False -> []
     True -> {
-      let text = part_number(recorded) |> result.try(dict.get(texts, _))
-      [#("text", json.nullable(option.from_result(text), json.string))]
+      let text = {
+        use number <- option.then(part_number(recorded))
+        dict.get(texts, number) |> option.from_result
+      }
+      [#("text", json.nullable(text, json.string))]
     }
   }
   json.object([

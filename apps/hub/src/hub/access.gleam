@@ -26,7 +26,16 @@ import hub/reply
 import people.{type Person}
 import rights
 import sessions
+import storage
 import wisp.{type Response}
+
+/// Why nobody can say now whether a person may read a turn.
+pub type Undecided {
+  JournalNotRead(audit.Refusal)
+  OwnerNotRead(rights.Refusal)
+  PersonNotChecked
+  NotRecorded(storage.Failure)
+}
 
 /// The sandboxes of the personal agent. Turns that compare reports use none.
 pub fn sandbox(context: Context) -> Option(Sandbox) {
@@ -79,7 +88,7 @@ pub fn may_open_stream(
   context: Context,
   person: Person,
   turn_id: String,
-) -> Result(Bool, Nil) {
+) -> Result(Bool, Undecided) {
   use may <- result.try(may_read_turn(context, person, turn_id))
   let entry = fn(target, outcome) {
     record.action(audit.Person(person.id), None, "turn.read", target, outcome)
@@ -87,8 +96,9 @@ pub fn may_open_stream(
   case may {
     True ->
       context.record(entry("turn/" <> turn_id, audit.Allowed))
+      |> access_record.logged
       |> result.replace(True)
-      |> result.map_error(access_record.not_recorded)
+      |> result.map_error(NotRecorded)
     False -> {
       // The id in the address may be any text, so it is not kept.
       record.keep(context, entry("turn", audit.Denied))
@@ -154,54 +164,56 @@ pub fn require_team_conversation(
   |> answer(context, person, next)
 }
 
-/// Their own turn, they have not left and, for a team, are still a member. A plain answer, because the event
-/// stream has a response type of its own. An `Error` says that nobody knows now.
+/// Their own turn, they have not left and, for a team, are still a member. A
+/// plain answer, because the event stream has a response type of its own.
 pub fn may_read_turn(
   context: Context,
   person: Person,
   turn_id: String,
-) -> Result(Bool, Nil) {
+) -> Result(Bool, Undecided) {
   case audit.events_after(context.journal, turn_id:, after: 0) {
     Ok(page) ->
       case session_of(page.events) {
-        Ok(session_id) -> {
+        Some(session_id) -> {
           use owner <- result.try(
-            owner(context, session_id)
-            |> result.map_error(person_answers.log_rights),
+            owner_of(context, session_id) |> result.map_error(OwnerNotRead),
           )
           case owner == person.id {
             True ->
               case may_go_on(context, session_id, owner) {
                 Ok(Nil) -> Ok(True)
                 Error(NotActive) -> Ok(False)
-                Error(Unknown) -> Error(Nil)
+                Error(Unknown) -> Error(PersonNotChecked)
               }
             False -> Ok(False)
           }
         }
         // Every turn begins with the event that names its session.
-        Error(Nil) -> Ok(False)
+        None -> Ok(False)
       }
     Error(audit.UnknownTurn) | Error(audit.UnknownSequence) -> Ok(False)
-    Error(audit.TryAgain) -> Error(Nil)
-    Error(audit.Failed(detail:)) -> {
+    Error(audit.TryAgain as refusal) -> Error(JournalNotRead(refusal))
+    Error(audit.Failed(detail:) as refusal) -> {
       wisp.log_error("audit: " <> detail)
-      Error(Nil)
+      Error(JournalNotRead(refusal))
     }
   }
 }
 
-fn session_of(events: List(audit.Recorded)) -> Result(String, Nil) {
-  use first <- result.try(list.first(events))
+fn session_of(events: List(audit.Recorded)) -> Option(String) {
+  use first <- option.then(list.first(events) |> option.from_result)
   case dict.get(first.event.facts, "session_id") {
-    Ok(audit.Code(session_id)) -> Ok(session_id)
-    Ok(audit.Number(_)) | Error(Nil) -> Error(Nil)
+    Ok(audit.Code(session_id)) -> Some(session_id)
+    Ok(audit.Number(_)) | Error(Nil) -> None
   }
 }
 
-/// The person of a session, or nobody knows now.
-pub fn owner_of(context: Context, session_id: String) -> Result(String, Nil) {
-  owner(context, session_id) |> result.map_error(person_answers.log_rights)
+/// `owner`, with a refusal in the log.
+pub fn owner_of(
+  context: Context,
+  session_id: String,
+) -> Result(String, rights.Refusal) {
+  owner(context, session_id) |> person_answers.logged_rights
 }
 
 /// Why no engine may work for the person of a session.
@@ -226,20 +238,14 @@ pub fn may_start_work(
 ) -> Result(Nil, Obstacle) {
   use owner <- result.try(work(context, session_id))
   context.record(access_record.work(owner, session_id, audit.Allowed))
-  |> result.map_error(fn(failure) {
-    access_record.not_recorded(failure)
-    Unknown
-  })
+  |> access_record.logged
+  |> result.replace_error(Unknown)
 }
 
 /// The owner of the session, when an engine may work for them.
 fn work(context: Context, session_id: String) -> Result(String, Obstacle) {
   use owner <- result.try(
-    owner(context, session_id)
-    |> result.map_error(fn(refusal) {
-      person_answers.log_rights(refusal)
-      Unknown
-    }),
+    owner_of(context, session_id) |> result.replace_error(Unknown),
   )
   case may_go_on(context, session_id, owner) {
     Ok(Nil) -> Ok(owner)
@@ -257,7 +263,7 @@ fn may_go_on(
   session_id: String,
   owner: String,
 ) -> Result(Nil, Obstacle) {
-  case is_active(context, owner) {
+  case context.is_active(owner) |> person_answers.logged_people {
     Ok(True) -> {
       use team <- result.try(team(context, session_id))
       case team {
@@ -283,7 +289,7 @@ fn may_go_on(
       }
     }
     Ok(False) -> Error(NotActive)
-    Error(Nil) -> Error(Unknown)
+    Error(_) -> Error(Unknown)
   }
 }
 
@@ -292,16 +298,10 @@ pub fn team(
   context: Context,
   session_id: String,
 ) -> Result(Option(String), Obstacle) {
-  use refusal <- result.map_error(
-    context.conversations.team(session_id) |> person_answers.or_personal,
-  )
-  person_answers.log_rights(refusal)
-  Unknown
-}
-
-fn is_active(context: Context, person_id: String) -> Result(Bool, Nil) {
-  use refusal <- result.map_error(context.is_active(person_id))
-  person_answers.log_people(refusal)
+  context.conversations.team(session_id)
+  |> person_answers.or_personal
+  |> person_answers.logged_rights
+  |> result.replace_error(Unknown)
 }
 
 /// A key opens all files of a sandbox, so a turn gets one only for the sandbox
@@ -319,12 +319,9 @@ pub fn is_own_sandbox(
   case team {
     Some(_) -> Ok(name == sessions.sandbox_operations.turn_name(turn_id))
     None ->
-      owner(context, session_id)
+      owner_of(context, session_id)
       |> result.map(fn(owner) { sandbox.name_of(owner) == name })
-      |> result.map_error(fn(refusal) {
-        person_answers.log_rights(refusal)
-        Unknown
-      })
+      |> result.replace_error(Unknown)
   }
 }
 

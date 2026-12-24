@@ -9,6 +9,7 @@ import gleam/http/request.{type Request}
 import gleam/http/response.{type Response}
 import gleam/int
 import gleam/json
+import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/access
 import hub/api_caller.{type Caller}
@@ -32,10 +33,10 @@ pub type Plan {
   Fail(status: Int, code: String)
 }
 
-pub fn cursor(header: Result(String, Nil)) -> Cursor {
+pub fn cursor(header: Option(String)) -> Cursor {
   case header {
-    Error(Nil) -> Start
-    Ok(raw) ->
+    None -> Start
+    Some(raw) ->
       case int.parse(string.trim(raw)) {
         Ok(after) if after >= 0 -> From(after)
         _ -> Invalid
@@ -83,15 +84,19 @@ fn read(
   turn_id: String,
 ) -> Response(mist.ResponseData) {
   case access.may_open_stream(context, api_caller.person(caller), turn_id) {
-    Error(Nil) -> fail(503, "try_again")
+    Error(_) -> fail(503, "try_again")
     Ok(False) -> fail(404, "unknown_turn")
     Ok(True) ->
-      case cursor(request.get_header(request, "last-event-id")) {
+      case cursor(header(request, "last-event-id")) {
         Invalid -> fail(422, "invalid_last_event_id")
         Start -> serve(request, context, caller, turn_id, 0)
         From(after) -> serve(request, context, caller, turn_id, after)
       }
   }
+}
+
+fn header(request: Request(mist.Connection), name: String) -> Option(String) {
+  request.get_header(request, name) |> option.from_result
 }
 
 fn serve(

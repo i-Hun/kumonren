@@ -216,14 +216,14 @@ fn settle(
     }
   }
   case outcome {
-    mcp_calls.Answered(text:) -> finish(Ok(text))
+    mcp_calls.Answered(text:) -> finish(Some(text))
     mcp_calls.Failed -> {
       use <- unsent("not sent: the gateway failed")
-      finish(Error(Nil))
+      finish(None)
     }
     mcp_calls.NoAnswer -> {
       use <- unsent("not sent: the gateway gave no clear answer")
-      finish(Error(Nil))
+      finish(None)
     }
     // The same call was sent twice to us, and the other one got the yes.
     mcp_calls.Refused(code:) -> {

@@ -26,7 +26,7 @@ pub fn finish(request: Request, context: Context, turn_id: String) -> Response {
     Error(_) -> reply.problem("invalid_body", 422)
     Ok(#(sent, private_draft)) if grant.agent == "personal" ->
       case answer.personal(sent) {
-        Error(Nil) -> reply.problem("invalid_answer", 422)
+        Error(_) -> reply.problem("invalid_answer", 422)
         Ok(text) -> {
           let stored =
             json.object([#("text", json.string(text))]) |> json.to_string
@@ -35,7 +35,7 @@ pub fn finish(request: Request, context: Context, turn_id: String) -> Response {
       }
     Ok(#(sent, private_draft)) ->
       case checked(sent) {
-        Error(Nil) -> reply.problem("invalid_answer", 422)
+        Error(_) -> reply.problem("invalid_answer", 422)
         Ok(#(text, citations)) ->
           case
             mcp_hub.verify_citations(context.documents, turn_id:, citations:)
@@ -48,7 +48,9 @@ pub fn finish(request: Request, context: Context, turn_id: String) -> Response {
 }
 
 /// The text to store and the citations of exactly that text.
-fn checked(sent: String) -> Result(#(String, List(mcp_hub.Citation)), Nil) {
+fn checked(
+  sent: String,
+) -> Result(#(String, List(mcp_hub.Citation)), answer.AnswerError) {
   use text <- result.try(answer.normalize(sent))
   use citations <- result.map(answer.citations(text))
   #(text, citations)

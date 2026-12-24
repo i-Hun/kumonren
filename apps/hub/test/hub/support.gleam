@@ -2,7 +2,7 @@
 //// requests of the user and of the engine.
 
 import envoy
-import gleam/dict
+import gleam/dict.{type Dict}
 import gleam/dynamic/decode
 import gleam/erlang/process.{type Subject}
 import gleam/http
@@ -67,7 +67,7 @@ pub fn settings() -> List(#(String, String)) {
 
 pub fn configuration() -> Config {
   let values = dict.from_list(settings())
-  let assert Ok(config) = config.read(dict.get(values, _))
+  let assert Ok(config) = config.read(reader(values))
   config
 }
 
@@ -111,6 +111,11 @@ pub fn database() -> pog.Connection {
 }
 
 /// Give the connection back when a test starts its own replicas.
+/// Reads the settings as the hub reads its environment.
+pub fn reader(settings: Dict(String, String)) -> fn(String) -> Option(String) {
+  fn(name) { dict.get(settings, name) |> option.from_result }
+}
+
 pub fn with_database(run: fn(pog.Connection) -> Nil) -> Nil {
   let started = start_database()
   run(started.data)

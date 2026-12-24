@@ -2,6 +2,7 @@
 //// immutable documents at start; a turn names them to the engine.
 
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import mcp_hub
@@ -21,17 +22,23 @@ pub type PairProblem {
   SameName(setting: String)
 }
 
+/// Why the report at this path is not stored.
+pub type LoadError {
+  NotRead(path: String, reason: simplifile.FileError)
+  NotAdded(path: String, refusal: mcp_hub.Refusal)
+}
+
 /// Both or none: a comparison takes two reports. `get` reads a setting.
 pub fn pair(
-  get: fn(String) -> Result(String, Nil),
+  get: fn(String) -> Option(String),
   first: String,
   second: String,
 ) -> Result(List(String), PairProblem) {
   case get(first), get(second) {
-    Error(Nil), Error(Nil) -> Ok([])
-    Ok(_), Error(Nil) -> Error(NotSet(second))
-    Error(Nil), Ok(_) -> Error(NotSet(first))
-    Ok(a), Ok(b) ->
+    None, None -> Ok([])
+    Some(_), None -> Error(NotSet(second))
+    None, Some(_) -> Error(NotSet(first))
+    Some(a), Some(b) ->
       case name(a) == name(b) {
         True -> Error(SameName(second))
         False -> Ok([a, b])
@@ -42,18 +49,22 @@ pub fn pair(
 pub fn load(
   documents: mcp_hub.DocumentStore,
   paths: List(String),
-) -> Result(Nil, String) {
+) -> Result(Nil, LoadError) {
   list.try_each(paths, fn(path) {
     use body <- result.try(
-      simplifile.read(path)
-      |> result.map_error(fn(error) {
-        "report " <> path <> ": " <> simplifile.describe_error(error)
-      }),
+      simplifile.read(path) |> result.map_error(NotRead(path, _)),
     )
     mcp_hub.add_document(documents, name: name(path), body:)
     |> result.map(fn(_) { Nil })
-    |> result.map_error(fn(refusal) {
-      "report " <> path <> ": " <> string.inspect(refusal)
-    })
+    |> result.map_error(NotAdded(path, _))
   })
+}
+
+pub fn load_error_to_string(error: LoadError) -> String {
+  case error {
+    NotRead(path:, reason:) ->
+      "report " <> path <> ": " <> simplifile.describe_error(reason)
+    NotAdded(path:, refusal:) ->
+      "report " <> path <> ": " <> string.inspect(refusal)
+  }
 }

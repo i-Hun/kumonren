@@ -11,7 +11,7 @@ fn read(
   values: List(#(String, String)),
 ) -> Result(config.Config, config.ConfigError) {
   let values = dict.from_list(values)
-  config.read(dict.get(values, _))
+  config.read(support.reader(values))
 }
 
 /// The settings with one of them changed.
@@ -178,7 +178,7 @@ pub fn launcher_requires_a_base_url_and_a_secret_test() -> Nil {
 pub fn the_receiver_and_the_approval_time_are_checked_test() -> Nil {
   let read = fn(extra) {
     let values = dict.from_list(list.append(support.settings(), extra))
-    config.read(dict.get(values, _))
+    config.read(support.reader(values))
   }
   let assert Ok(config) = read([])
   assert config.send_url == None

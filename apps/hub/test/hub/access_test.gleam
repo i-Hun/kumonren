@@ -329,7 +329,8 @@ pub fn without_an_answer_the_turn_goes_on_later_test() -> Nil {
   assert support.call(broken, turn, turn.token, "renew", "k", []) == again
   assert read(broken, bob, name) == again
   assert support.read(broken, name) == again
-  assert access.may_read_turn(broken, bob, turn.id) == Error(Nil)
+  assert access.may_read_turn(broken, bob, turn.id)
+    == Error(access.OwnerNotRead(rights.TryAgain))
   let id = stored_id(ctx, bob, name)
   assert support.states(ctx, id) == [sessions.Running]
   end(ctx, id)

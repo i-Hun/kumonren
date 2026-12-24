@@ -113,23 +113,25 @@ fn read_turn(
   let journal = list.map(journal, fn(item) { item.event })
   let money = list.append(journal, list.map(late, fn(item) { item.event }))
   let answered =
-    list.filter_map(money, fn(event) {
+    list.map(money, fn(event) {
       case event.kind {
         "usage.settled" -> {
-          use id <- result.try(code(event, "request_id"))
-          use model <- result.map(code(event, "model_actual"))
+          use id <- option.then(code(event, "request_id"))
+          use model <- option.map(code(event, "model_actual"))
           #(id, model)
         }
-        _ -> Error(Nil)
+        _ -> None
       }
     })
+    |> option.values
   let released =
-    list.filter_map(money, fn(event) {
+    list.map(money, fn(event) {
       case event.kind {
         "usage.released" -> code(event, "request_id")
-        _ -> Error(Nil)
+        _ -> None
       }
     })
+    |> option.values
   let outcome = fn(id, asked) {
     case list.key_find(answered, id), list.contains(released, id), live {
       Ok(model), _, _ -> Answered(model)
@@ -152,10 +154,10 @@ fn not_read(failure: storage.Failure) -> Response {
   }
 }
 
-fn code(event: audit.Event, name: String) -> Result(String, Nil) {
+fn code(event: audit.Event, name: String) -> Option(String) {
   case dict.get(event.facts, name) {
-    Ok(audit.Code(value)) -> Ok(value)
-    Ok(audit.Number(_)) | Error(Nil) -> Error(Nil)
+    Ok(audit.Code(value)) -> Some(value)
+    Ok(audit.Number(_)) | Error(Nil) -> None
   }
 }
 
@@ -240,8 +242,8 @@ fn merge(
     [event, ..rest] ->
       case event.kind {
         "usage.reserved" -> {
-          let id = result.unwrap(code(event, "request_id"), "")
-          let asked = result.unwrap(code(event, "route"), "unknown model")
+          let id = option.unwrap(code(event, "request_id"), "")
+          let asked = option.unwrap(code(event, "route"), "unknown model")
           let call = ModelCall(outcome(id, asked))
           let #(before, own, later) = case reply_number(id) {
             None -> #([], [], replies)
@@ -270,18 +272,18 @@ fn merge(
 fn asked_again(journal: List(audit.Event), number: Int) -> Bool {
   list.any(journal, fn(event) {
     event.kind == "usage.reserved"
-    && result.map(code(event, "request_id"), reply_number) == Ok(Some(number))
+    && option.then(code(event, "request_id"), reply_number) == Some(number)
   })
 }
 
 fn other_step(event: audit.Event) -> List(Step) {
   let approval = fn(kind) {
-    let tool = result.unwrap(code(event, "tool"), "unknown tool")
-    [Approval(kind, tool, option.from_result(code(event, "person")))]
+    let tool = option.unwrap(code(event, "tool"), "unknown tool")
+    [Approval(kind, tool, code(event, "person"))]
   }
   case event.kind {
     "tool.read" -> [
-      DocumentRead(result.unwrap(code(event, "document"), "unknown document")),
+      DocumentRead(option.unwrap(code(event, "document"), "unknown document")),
     ]
     "approval.requested" -> approval(Asked)
     "approval.approved" -> approval(Approved)

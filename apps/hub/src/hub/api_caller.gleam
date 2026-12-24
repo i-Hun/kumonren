@@ -6,6 +6,7 @@ import gleam/bool
 import gleam/crypto
 import gleam/http.{Get, Head}
 import gleam/http/request.{type Request as HttpRequest}
+import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import hub/context.{type Context}
@@ -96,9 +97,10 @@ pub fn shown(
         False -> Error(unauthorized(context, target))
       }
     Error(Nil) ->
-      cookies.session(request, context)
-      |> result.map(Cookie)
-      |> result.map_error(fn(_) { unauthorized(context, target) })
+      case cookies.session(request, context) {
+        Some(secret) -> Ok(Cookie(secret))
+        None -> Error(unauthorized(context, target))
+      }
   }
 }
 

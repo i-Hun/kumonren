@@ -28,7 +28,12 @@ const answer_ms = 60_000
 
 /// Removes the sandbox of this name. Removing an absent one succeeds.
 pub type Remove =
-  fn(String) -> Result(Nil, String)
+  fn(String) -> Result(Nil, RemoveError)
+
+pub type RemoveError {
+  OtherStatus(status: Int)
+  NoReply(ffi.HttpFailure)
+}
 
 /// The launcher, asked with its own token.
 pub fn launcher(url: String, token: String) -> Remove {
@@ -42,9 +47,16 @@ pub fn launcher(url: String, token: String) -> Remove {
       )
     case reply {
       Ok(#(204, _, _)) -> Ok(Nil)
-      Ok(#(status, _, _)) -> Error("status " <> int.to_string(status))
-      Error(failure) -> Error(string.inspect(failure))
+      Ok(#(status, _, _)) -> Error(OtherStatus(status))
+      Error(failure) -> Error(NoReply(failure))
     }
+  }
+}
+
+fn remove_error_to_string(error: RemoveError) -> String {
+  case error {
+    OtherStatus(status:) -> "status " <> int.to_string(status)
+    NoReply(failure) -> string.inspect(failure)
   }
 }
 
@@ -84,9 +96,12 @@ pub fn pass(
       Ok(Nil), Some(mark) ->
         mark(record_removal(_, sandbox.session_id, sandbox.turn_id))
       Ok(Nil), None -> Ok(Nil)
-      Error(reason), _ -> {
+      Error(error), _ -> {
         wisp.log_warning(
-          "sandbox " <> sandbox.name <> " not removed: " <> reason,
+          "sandbox "
+          <> sandbox.name
+          <> " not removed: "
+          <> remove_error_to_string(error),
         )
         Ok(Nil)
       }

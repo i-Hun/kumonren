@@ -5,6 +5,7 @@ import gleam/option.{None, Some}
 import gleam/string
 import history
 import hub/replay
+import hub/replay/divergence.{Divergence}
 import hub/replay/run
 import hub/replay_examples as examples
 import sessions
@@ -104,7 +105,10 @@ pub fn replay_resumes_between_corrections_or_stops_before_asking_test() -> Nil {
   let extra = [first, last, replay.Reply(..last, key: "test/model-3")]
   let over = list.append(at_limit, [third])
   assert replay.check("test", over, extra, sessions.Stopped)
-    == Error("step 10: expected model request; actual end")
+    == Error(Divergence(
+      10,
+      divergence.OtherAction(divergence.ModelRequest, divergence.End),
+    ))
   let assert Error(_) = replay.check("test", prefix, [first], examples.done)
   let assert Error(_) = replay.check("test", prefix, replies, sessions.Stopped)
   let wrong_limit =
@@ -114,9 +118,7 @@ pub fn replay_resumes_between_corrections_or_stops_before_asking_test() -> Nil {
     )
   let invalid = [opening, a, b, wrong_limit, marks, results, final]
   assert replay.check("test", invalid, replies, examples.done)
-    == Error(
-      "step 3: expected saved request output limit; actual different output limit",
-    )
+    == Error(Divergence(3, divergence.OtherField(divergence.OutputLimit)))
 }
 
 pub fn replay_resumes_after_skipped_calls_but_cannot_skip_them_twice_test() -> Nil {
@@ -180,8 +182,9 @@ pub fn changed_raw_call_is_the_first_difference_and_is_private_test() -> Nil {
       ..first,
       output: string.replace(first.output, "read", "private"),
     )
-  let assert Error(detail) =
+  let assert Error(found) =
     replay.check("test", journal, [altered, ..rest], examples.done)
+  let detail = divergence.to_string(found)
   assert string.contains(detail, "step 2")
   assert string.contains(detail, "expected")
   assert string.contains(detail, "actual")
@@ -258,15 +261,29 @@ pub fn a_different_request_prefix_is_not_the_same_turn_test() -> Nil {
     run.Ask(2, 0, agent_loop.completion("done", "", [], agent_loop.stopped())),
   ]
   assert run.verify(opening, config, [], steps, examples.done)
-    == Error(
-      "step 6: expected saved request messages; actual different messages",
-    )
+    == Error(Divergence(6, divergence.OtherField(divergence.Messages)))
   let other =
     agent_loop.tool_call(id: "id", name: "read", arguments: "{\"x\":1}")
   let wrong = list.append(list.take(steps, 3), [run.Execute([other], [])])
-  let assert Error(divergence) =
+  let assert Error(found) =
     run.verify(opening, config, [], wrong, sessions.Stopped)
-  assert string.contains(divergence, "step 4: expected saved dispatch batch")
+  assert string.contains(
+    divergence.to_string(found),
+    "step 4: expected saved dispatch batch",
+  )
+}
+
+pub fn a_divergence_says_what_was_expected_and_what_came_test() -> Nil {
+  let text = fn(step, cause) { divergence.to_string(Divergence(step, cause)) }
+  assert text(
+      10,
+      divergence.OtherAction(divergence.ModelRequest, divergence.End),
+    )
+    == "step 10: expected model request; actual end"
+  assert text(3, divergence.OtherField(divergence.OutputLimit))
+    == "step 3: expected saved request output limit; actual different output limit"
+  assert text(6, divergence.OtherField(divergence.Messages))
+    == "step 6: expected saved request messages; actual different messages"
 }
 
 pub fn replay_stops_the_queue_of_changes_at_the_failed_one_test() -> Nil {

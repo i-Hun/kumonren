@@ -11,6 +11,7 @@ import gleam/option.{None, Some}
 import gleam/string
 import hub/action_log_support
 import hub/context.{Context} as hub_context
+import hub/gateway
 import hub/send_support
 import hub/support
 import people
@@ -255,7 +256,7 @@ pub fn a_hub_that_died_after_the_record_sends_nothing_test() -> Nil {
 }
 
 pub fn a_lost_reply_is_unknown_and_the_next_card_says_so_test() -> Nil {
-  use hub <- send_support.hub(Error(Nil))
+  use hub <- send_support.hub(Error(gateway.OtherStatus(500)))
   let context = hub.context
   let #(session, turn, card) = send_support.asked(context)
   assert send_support.answer(context, session, turn.id, card, "approve")

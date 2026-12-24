@@ -47,10 +47,16 @@ fn encoded() -> Decoder(Option(String)) {
   Some("v1:" <> json.to_string(tree))
 }
 
-pub fn read(text: String) -> Result(Input, Nil) {
+pub type InputError {
+  /// Another version wrote it, or none.
+  OtherVersion
+  NotDecoded(json.DecodeError)
+}
+
+pub fn read(text: String) -> Result(Input, InputError) {
   case text {
-    "v1:" <> body -> json.parse(body, decoder()) |> result.replace_error(Nil)
-    _ -> Error(Nil)
+    "v1:" <> body -> json.parse(body, decoder()) |> result.map_error(NotDecoded)
+    _ -> Error(OtherVersion)
   }
 }
 

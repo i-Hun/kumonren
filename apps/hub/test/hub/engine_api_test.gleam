@@ -596,7 +596,7 @@ pub fn configured_reports_are_stored_and_named_to_the_engine_test() -> Nil {
       #("KUMOREN_REPORT_B", "/reports/smoke-b.json"),
       ..support.settings()
     ])
-  let assert Ok(config) = config.read(dict.get(settings, _))
+  let assert Ok(config) = config.read(support.reader(settings))
   let context = context.build(db, config, None)
   // A restart of the hub loads the same files again.
   assert reports.load(context.documents, files) == Ok(Nil)
@@ -611,6 +611,6 @@ pub fn one_report_alone_is_refused_test() -> Nil {
       #("KUMOREN_REPORT_A", "/reports/smoke-a.json"),
       ..support.settings()
     ])
-  assert config.read(dict.get(settings, _))
+  assert config.read(support.reader(settings))
     == Error(config.Missing("KUMOREN_REPORT_B"))
 }

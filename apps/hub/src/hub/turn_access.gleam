@@ -25,7 +25,7 @@ pub fn require_turn(
   turn_id: String,
   next: fn(identity.Grant) -> Response,
 ) -> Response {
-  let token = reply.bearer(request) |> result.unwrap("")
+  let token = reply.bearer(request) |> option.unwrap("")
   require_proof(context, token, turn_id, next)
 }
 

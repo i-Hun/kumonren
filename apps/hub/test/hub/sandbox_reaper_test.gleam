@@ -63,7 +63,7 @@ fn operation() -> String {
 /// The names that one pass asked to remove.
 fn pass(
   db: pog.Connection,
-  outcome: fn(String) -> Result(Nil, String),
+  outcome: fn(String) -> Result(Nil, sandbox_reaper.RemoveError),
 ) -> List(String) {
   let asked: Subject(String) = process.new_subject()
   let assert Ok(Nil) =
@@ -179,7 +179,7 @@ pub fn a_failed_removal_is_tried_again_and_holds_up_no_other_test() -> Nil {
   let asked =
     pass(db, fn(name) {
       case name == first.name {
-        True -> Error("launcher away")
+        True -> Error(sandbox_reaper.OtherStatus(503))
         False -> Ok(Nil)
       }
     })

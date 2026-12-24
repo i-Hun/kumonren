@@ -203,7 +203,7 @@ fn entry(
           h.h3([], [h.text("Done — answer")]),
           case answer.personal(answer) {
             Ok(text) -> h.pre([], [h.text(text)])
-            Error(Nil) -> comparison(answer)
+            Error(_) -> comparison(answer)
           },
           h.h3([], [h.text("Private draft")]),
           h.p([], [h.text(draft)]),

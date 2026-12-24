@@ -10,12 +10,14 @@ import gleam/list
 import gleam/option.{None}
 import gleam/result
 import gleam/string
+import hub/mcp/settings
 import hub/record
 import mcp_hub
 import people
 import pog
 import rights
 import simplifile
+import storage
 
 pub type Command {
   ListServers
@@ -31,11 +33,29 @@ pub type Change {
   ForgetKey
 }
 
+pub type ParseError {
+  UnknownCommand(arguments: List(String))
+}
+
+/// Why nothing has changed.
+pub type Failure {
+  PersonNotRead(people.Refusal)
+  PersonNotActive
+  RightNotRead(rights.Refusal)
+  NotAllowed(person: String, scope: String)
+  /// Not allowed, and the refusal is not in the action log.
+  RefusalNotRecorded(person: String, scope: String, failure: storage.Failure)
+  NoSecret(settings.SecretError)
+  SecretTooShort
+  FileNotRead(path: String, reason: simplifile.FileError)
+  Refused(mcp_hub.CatalogRefusal)
+}
+
 pub const usage =
   "server list | server publish PERSON_ID SCOPE NAME FILE | server on|off PERSON_ID SCOPE NAME | server key PERSON_ID SCOPE NAME HEADER FILE | server forget-key PERSON_ID SCOPE NAME"
 
 /// The arguments after `server`.
-pub fn parse(arguments: List(String)) -> Result(Command, Nil) {
+pub fn parse(arguments: List(String)) -> Result(Command, ParseError) {
   case arguments {
     ["list"] -> Ok(ListServers)
     ["publish", person, scope, server, file] ->
@@ -48,7 +68,7 @@ pub fn parse(arguments: List(String)) -> Result(Command, Nil) {
       Ok(Change(person, scope, server, KeepKey(header:, file:)))
     ["forget-key", person, scope, server] ->
       Ok(Change(person, scope, server, ForgetKey))
-    _ -> Error(Nil)
+    _ -> Error(UnknownCommand(arguments))
   }
 }
 
@@ -56,9 +76,9 @@ pub fn parse(arguments: List(String)) -> Result(Command, Nil) {
 /// keys of servers.
 pub fn run(
   db: pog.Connection,
-  secret: fn() -> Result(String, String),
+  secret: fn() -> Result(String, settings.SecretError),
   command: Command,
-) -> Result(String, String) {
+) -> Result(String, Failure) {
   let catalog = mcp_hub.catalog(db)
   case command {
     ListServers -> servers(catalog)
@@ -79,7 +99,7 @@ pub fn run(
                 <> "."
             }
           })
-          |> result.map_error(refusal)
+          |> result.map_error(Refused)
         }
         SwitchServer(on:) ->
           mcp_hub.switch_server(
@@ -93,7 +113,7 @@ pub fn run(
             True -> server <> " is on."
             False -> server <> " is off."
           })
-          |> result.map_error(refusal)
+          |> result.map_error(Refused)
         KeepKey(header:, file:) -> {
           use keys <- result.try(keys(db, secret))
           use value <- result.try(read(file))
@@ -110,7 +130,7 @@ pub fn run(
           |> result.map(fn(url) {
             "The key of " <> server <> " is kept for " <> url
           })
-          |> result.map_error(refusal)
+          |> result.map_error(Refused)
         }
         ForgetKey -> {
           use keys <- result.try(keys(db, secret))
@@ -121,14 +141,14 @@ pub fn run(
               False -> server <> " had no key."
             }
           })
-          |> result.map_error(refusal)
+          |> result.map_error(Refused)
         }
       }
     }
   }
 }
 
-fn servers(catalog: mcp_hub.Catalog) -> Result(String, String) {
+fn servers(catalog: mcp_hub.Catalog) -> Result(String, Failure) {
   let problems = process.new_subject()
   mcp_hub.routes(catalog, report: process.send(problems, _))
   |> result.map(fn(servers) {
@@ -136,7 +156,7 @@ fn servers(catalog: mcp_hub.Catalog) -> Result(String, String) {
     |> list.append(received(problems))
     |> string.join("\n")
   })
-  |> result.map_error(refusal)
+  |> result.map_error(Refused)
 }
 
 fn received(problems: Subject(String)) -> List(String) {
@@ -151,26 +171,22 @@ fn allowed(
   db: pog.Connection,
   person: String,
   scope: String,
-) -> Result(Nil, String) {
+) -> Result(Nil, Failure) {
   use active <- result.try(
     people.is_active(people.postgres(db), person_id: person)
-    |> result.map_error(string.inspect),
+    |> result.map_error(PersonNotRead),
   )
-  use <- bool.guard(
-    !active,
-    Error("this person is unknown, disabled or has to sign in first"),
-  )
+  use <- bool.guard(!active, Error(PersonNotActive))
   rights.check(rights.postgres(db), person:, action: rights.Publish, scope:)
   |> result.map_error(fn(refusal) {
     case list.contains([rights.NotFound, rights.Denied], refusal) {
       True -> denied(db, person, scope)
-      False -> string.inspect(refusal)
+      False -> RightNotRead(refusal)
     }
   })
 }
 
-fn denied(db: pog.Connection, person: String, scope: String) -> String {
-  let text = person <> " may not publish in " <> scope
+fn denied(db: pog.Connection, person: String, scope: String) -> Failure {
   let entry =
     record.action(
       audit.Person(person),
@@ -180,28 +196,47 @@ fn denied(db: pog.Connection, person: String, scope: String) -> String {
       audit.Denied,
     )
   case audit.record_action(db, entry) {
-    Ok(Nil) -> text
-    Error(failure) ->
-      text <> ", and this was not recorded: " <> string.inspect(failure)
+    Ok(Nil) -> NotAllowed(person:, scope:)
+    Error(failure) -> RefusalNotRecorded(person:, scope:, failure:)
   }
 }
 
 fn keys(
   db: pog.Connection,
-  secret: fn() -> Result(String, String),
-) -> Result(mcp_hub.Keys, String) {
-  use secret <- result.try(secret())
-  mcp_hub.keys(db, secret) |> result.replace_error("the secret is too short")
+  secret: fn() -> Result(String, settings.SecretError),
+) -> Result(mcp_hub.Keys, Failure) {
+  use secret <- result.try(secret() |> result.map_error(NoSecret))
+  mcp_hub.keys(db, secret) |> result.replace_error(SecretTooShort)
 }
 
-fn read(file: String) -> Result(String, String) {
-  simplifile.read(file)
-  |> result.map_error(fn(error) {
-    file <> ": " <> simplifile.describe_error(error)
-  })
+fn read(file: String) -> Result(String, Failure) {
+  simplifile.read(file) |> result.map_error(FileNotRead(file, _))
 }
 
-fn refusal(refusal: mcp_hub.CatalogRefusal) -> String {
+pub fn failure_to_string(failure: Failure) -> String {
+  case failure {
+    PersonNotRead(refusal) -> string.inspect(refusal)
+    PersonNotActive ->
+      "this person is unknown, disabled or has to sign in first"
+    RightNotRead(refusal) -> string.inspect(refusal)
+    NotAllowed(person:, scope:) -> not_allowed(person, scope)
+    RefusalNotRecorded(person:, scope:, failure:) ->
+      not_allowed(person, scope)
+      <> ", and this was not recorded: "
+      <> string.inspect(failure)
+    NoSecret(error) -> settings.secret_error_to_string(error)
+    SecretTooShort -> "the secret is too short"
+    FileNotRead(path:, reason:) ->
+      path <> ": " <> simplifile.describe_error(reason)
+    Refused(refusal) -> refusal_to_string(refusal)
+  }
+}
+
+fn not_allowed(person: String, scope: String) -> String {
+  person <> " may not publish in " <> scope
+}
+
+fn refusal_to_string(refusal: mcp_hub.CatalogRefusal) -> String {
   case refusal {
     mcp_hub.BadServerName ->
       "a name has up to 63 lowercase letters, digits and inner hyphens"

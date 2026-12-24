@@ -9,6 +9,7 @@ import hub/company_people
 import hub/mcp/operator.{
   Change, ForgetKey, KeepKey, ListServers, PublishServer, SwitchServer,
 }
+import hub/mcp/settings
 import hub/support
 import mcp_hub
 import simplifile
@@ -16,7 +17,7 @@ import simplifile
 const body =
   "{\"url\":\"http://crm/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"Customers\",\"tools\":[{\"name\":\"find\",\"description\":\"d\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"}]}"
 
-fn secret() -> Result(String, String) {
+fn secret() -> Result(String, settings.SecretError) {
   Ok(string.repeat("s", 32))
 }
 
@@ -43,10 +44,11 @@ pub fn a_server_is_published_keyed_and_switched_off_test() -> Nil {
   let assert Error(problem) =
     operator.run(
       db,
-      fn() { Error("KUMOREN_MCP_SECRET is not set") },
+      fn() { Error(settings.NoGoodSecret("KUMOREN_MCP_SECRET")) },
       Change(admin, "company", name, KeepKey("authorization", file)),
     )
-  assert problem == "KUMOREN_MCP_SECRET is not set"
+  assert operator.failure_to_string(problem)
+    == "KUMOREN_MCP_SECRET is not set or too short"
   assert change(ForgetKey) == Ok(name <> " gets no key any more.")
   assert change(ForgetKey) == Ok(name <> " had no key.")
 
@@ -69,7 +71,9 @@ pub fn only_who_may_publish_changes_a_server_test() -> Nil {
     operator.run(db, secret, Change(person, scope, name, change))
   }
   let before = action_log_support.mark(db)
-  let refused = Error(member <> " may not publish in " <> team)
+  let refused = Error(operator.NotAllowed(member, team))
+  assert operator.failure_to_string(operator.NotAllowed(member, team))
+    == member <> " may not publish in " <> team
   assert run(member, team, PublishServer(file)) == refused
   assert run(member, team, SwitchServer(on: False)) == refused
   assert run(member, team, KeepKey("x-key", file)) == refused
@@ -107,7 +111,18 @@ pub fn a_command_is_read_whole_test() -> Nil {
     == Ok(Change("ada", "company", "crm", KeepKey("x-key", "f")))
   // A key as an argument is no way to give it.
   assert operator.parse(["key", "ada", "company", "crm", "x-key", "f", "k"])
-    == Error(Nil)
-  assert operator.parse(["on", "ada", "company"]) == Error(Nil)
-  assert operator.parse([]) == Error(Nil)
+    == Error(
+      operator.UnknownCommand([
+        "key",
+        "ada",
+        "company",
+        "crm",
+        "x-key",
+        "f",
+        "k",
+      ]),
+    )
+  assert operator.parse(["on", "ada", "company"])
+    == Error(operator.UnknownCommand(["on", "ada", "company"]))
+  assert operator.parse([]) == Error(operator.UnknownCommand([]))
 }

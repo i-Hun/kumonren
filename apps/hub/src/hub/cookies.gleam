@@ -4,7 +4,7 @@ import gleam/bit_array
 import gleam/http
 import gleam/http/request.{type Request as HttpRequest, Request}
 import gleam/list
-import gleam/option
+import gleam/option.{type Option}
 import gleam/result
 import hub/context.{type Context}
 import people
@@ -14,16 +14,15 @@ const session_cookie = "kumoren"
 
 /// The secret of the session of this browser. The request may come from Wisp or
 /// from Mist.
-pub fn session(
-  request: HttpRequest(body),
-  ctx: Context,
-) -> Result(String, Nil) {
-  use value <- result.try(
+pub fn session(request: HttpRequest(body), ctx: Context) -> Option(String) {
+  let found =
     request.get_cookies(request)
-    |> list.key_find(name(session_cookie, option.is_some(ctx.company))),
-  )
+    |> list.key_find(name(session_cookie, option.is_some(ctx.company)))
   // As `wisp.set_cookie` writes a plain value.
-  bit_array.base64_decode(value) |> result.try(bit_array.to_string)
+  found
+  |> result.try(bit_array.base64_decode)
+  |> result.try(bit_array.to_string)
+  |> option.from_result
 }
 
 pub fn keep_session(
@@ -79,9 +78,9 @@ pub fn signed(
   request: Request,
   ctx: Context,
   cookie: String,
-) -> Result(String, Nil) {
+) -> Option(String) {
   let name = name(cookie, option.is_some(ctx.company))
-  wisp.get_cookie(request, name, wisp.Signed)
+  wisp.get_cookie(request, name, wisp.Signed) |> option.from_result
 }
 
 /// With a company the hub is behind HTTPS, and `__Host-` makes the browser refuse

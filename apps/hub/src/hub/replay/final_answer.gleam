@@ -7,16 +7,25 @@ import gleam/result
 import gleam/string
 import hub/answer
 
+/// Why the turn cannot end with this text.
+pub type Unfit {
+  BlankText
+  ReportRefused(agent_loop.Refusal)
+  NotNormalized(answer.AnswerError)
+  /// A turn compares two reports or has none.
+  OtherReportCount(reports: List(String))
+}
+
 pub fn check(
   reports: List(String),
   entries: List(TurnEntry),
   text: String,
-) -> Result(#(String, String), Nil) {
+) -> Result(#(String, String), Unfit) {
   case reports {
     [] -> {
       let body = json.object([#("text", json.string(text))]) |> json.to_string
       case string.trim(text) {
-        "" -> Error(Nil)
+        "" -> Error(BlankText)
         _ -> Ok(#(body, ""))
       }
     }
@@ -24,13 +33,14 @@ pub fn check(
       let task = agent_loop.task(report_a: a, report_b: b)
       use checked <- result.try(
         agent_loop.report_answer(task, entries:, text:)
-        |> result.replace_error(Nil),
+        |> result.map_error(ReportRefused),
       )
       use normalized <- result.map(
-        answer.normalize(agent_loop.answer_json(checked)),
+        answer.normalize(agent_loop.answer_json(checked))
+        |> result.map_error(NotNormalized),
       )
       #(normalized, checked.draft)
     }
-    _ -> Error(Nil)
+    _ -> Error(OtherReportCount(reports:))
   }
 }
