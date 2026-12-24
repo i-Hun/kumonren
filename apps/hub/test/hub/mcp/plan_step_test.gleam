@@ -14,6 +14,7 @@ import hub/send_record
 import hub/send_support
 import hub/support.{type Turn}
 import mcp_hub
+import pog
 import sessions
 
 const ready = #(200, "{\"state\":\"ready\",\"content\":\"in_order\"}")
@@ -321,4 +322,95 @@ pub fn a_plan_that_only_reads_needs_nobody_test() -> Nil {
   assert string.contains(step(hub, turn, lines, 1), "\"answer\"")
   assert string.contains(step(hub, turn, lines, 2), "\"answer\"")
   assert tools_support.sends(hub) == 2
+}
+
+/// The minute until the next look is over, or, with `give_up_at` too, all of them.
+fn hurry(hub: Hub, turn: Turn, columns: List(String)) -> Nil {
+  use column <- list.each(columns)
+  let assert Ok(_) =
+    pog.query(
+      "update mcp_calls.step set "
+      <> column
+      <> " = clock_timestamp() where turn_id = $1 and look_at is not null",
+    )
+    |> pog.parameter(pog.text(turn.id))
+    |> pog.execute(hub.db)
+  let assert Ok(_) =
+    pog.query(
+      "update sessions.turn set waiting_until = clock_timestamp() where turn_id = $1",
+    )
+    |> pog.parameter(pog.text(turn.id))
+    |> pog.execute(hub.db)
+  Nil
+}
+
+/// A change, tests that take a while and a message.
+fn slow_plan(hub: Hub) -> List(String) {
+  let assert [save, _, tell] = plan(hub)
+  let while =
+    ",\"while\":{\"/status\":[\"running\"]},\"minutes\":5,\"expect\":{\"/status\":\"good\"}"
+  [save, line(hub, "find", "tests", while), tell]
+}
+
+/// No engine holds the turn between two looks, and nobody is asked again.
+pub fn a_plan_waits_for_slow_tests_test() -> Nil {
+  use slow <- tools_support.hub(says("running"))
+  let lines = slow_plan(slow)
+  let #(session, turn, _) = decided(slow, lines, "approve")
+  assert allow(slow, turn, lines) == ready
+  assert string.contains(step(slow, turn, lines, 1), "\"answer\"")
+  assert step_waits(slow, turn, lines, 2)
+  // The engine may ask again too early, and the server hears nothing.
+  assert step_waits(slow, turn, lines, 2)
+  assert tools_support.sends(slow) == 2
+  let assert #(200, _) = send_support.wait(slow.context, turn)
+  let #(_, shown) = support.read(slow.context, session)
+  assert string.contains(shown, "\"state\":\"waiting\"")
+  assert string.contains(shown, "\"looks_again_at\":\"")
+  assert send_support.cards(slow.context, session) == []
+
+  hurry(slow, turn, ["look_at"])
+  let quiet = tools_support.answering(slow, Breaks)
+  let turn = send_support.resume(quiet.context, session)
+  assert allow(quiet, turn, lines) == ready
+  assert string.contains(step(quiet, turn, lines, 1), "\"answer\"")
+  assert step_waits(quiet, turn, lines, 2)
+  let assert #(200, _) = send_support.wait(quiet.context, turn)
+
+  hurry(slow, turn, ["look_at"])
+  let good = tools_support.answering(slow, says("good"))
+  let turn = send_support.resume(good.context, session)
+  assert allow(good, turn, lines) == ready
+  assert string.contains(step(good, turn, lines, 2), "good")
+  assert string.contains(step(good, turn, lines, 3), "\"answer\"")
+  assert tools_support.sends(slow) == 3
+}
+
+pub fn a_wait_that_is_over_stops_the_plan_test() -> Nil {
+  use hub <- tools_support.hub(says("running"))
+  let lines = slow_plan(hub)
+  let #(_, turn, _) = decided(hub, lines, "approve")
+  assert allow(hub, turn, lines) == ready
+  let _ = step(hub, turn, lines, 1)
+  assert step_waits(hub, turn, lines, 2)
+  hurry(hub, turn, ["look_at", "give_up_at"])
+  assert string.contains(
+    step(hub, turn, lines, 2),
+    "/status was still \\\"running\\\" after 5 minutes",
+  )
+  assert step(hub, turn, lines, 3) == too_early
+}
+
+/// A tool that says no will say it again.
+pub fn an_error_of_a_tool_ends_the_wait_test() -> Nil {
+  use whole <- tools_support.hub(says("running"))
+  let lines = slow_plan(whole)
+  let #(_, turn, _) = decided(whole, lines, "approve")
+  assert allow(whole, turn, lines) == ready
+  let _ = step(whole, turn, lines, 1)
+  let no =
+    "\"result\":{\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"no\"}]}"
+  let hub = tools_support.answering(whole, Says(no))
+  assert string.contains(step(hub, turn, lines, 2), "\"error\"")
+  assert step(hub, turn, lines, 3) == too_early
 }

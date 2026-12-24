@@ -15,7 +15,13 @@ import pog
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type FindStepRow {
-  FindStepRow(digest: String, wanted: List(String), may_go: Bool)
+  FindStepRow(
+    digest: String,
+    wanted: List(String),
+    may_go: Bool,
+    looks: Int,
+    waits: Bool,
+  )
 }
 
 /// One line, and whether the one before it is done. The first has none before.
@@ -33,14 +39,18 @@ pub fn find_step(
     use digest <- decode.field(0, decode.string)
     use wanted <- decode.field(1, decode.list(decode.string))
     use may_go <- decode.field(2, decode.bool)
-    decode.success(FindStepRow(digest:, wanted:, may_go:))
+    use looks <- decode.field(3, decode.int)
+    use waits <- decode.field(4, decode.bool)
+    decode.success(FindStepRow(digest:, wanted:, may_go:, looks:, waits:))
   }
 
   "-- One line, and whether the one before it is done. The first has none before.
 select
   step.digest,
   step.wanted,
-  coalesce(step.number = 1 or before.done_at is not null, false) as may_go
+  coalesce(step.number = 1 or before.done_at is not null, false) as may_go,
+  step.looks,
+  coalesce(step.look_at > clock_timestamp(), false) as waits
 from mcp_calls.step
 left join mcp_calls.step before
   on before.turn_id = step.turn_id
@@ -154,6 +164,80 @@ from unnest($3::integer[], $4::text[], $5::text[])
   |> pog.parameter(pog.array(fn(value) { pog.int(value) }, arg_3))
   |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_4))
   |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_5))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Ends one look ($4) of a line that waits. The time for all looks, $5 minutes,
+/// runs from the end of the first.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn look_again(
+  db: pog.Connection,
+  turn_id: String,
+  list_id: String,
+  number: Int,
+  looks: Int,
+  arg_5: Int,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Ends one look ($4) of a line that waits. The time for all looks, $5 minutes,
+-- runs from the end of the first.
+update mcp_calls.step
+set looks = looks + 1,
+  look_at = clock_timestamp() + interval '1 minute',
+  give_up_at = coalesce(give_up_at, clock_timestamp() + make_interval(mins => $5))
+where turn_id = $1 and list_id = $2 and number = $3 and looks = $4
+  and (give_up_at is null or give_up_at > clock_timestamp());
+"
+  |> pog.query
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.parameter(pog.text(list_id))
+  |> pog.parameter(pog.int(number))
+  |> pog.parameter(pog.int(looks))
+  |> pog.parameter(pog.int(arg_5))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `next_look` query
+/// defined in `./src/mcp_calls/keep_plan/sql/next_look.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type NextLookRow {
+  NextLookRow(look_at: String)
+}
+
+/// When a plan of this turn wants to look again, if that is still to come.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn next_look(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(pog.Returned(NextLookRow), pog.QueryError) {
+  let decoder = {
+    use look_at <- decode.field(0, decode.string)
+    decode.success(NextLookRow(look_at:))
+  }
+
+  "-- When a plan of this turn wants to look again, if that is still to come.
+select
+  to_char(look_at at time zone 'utc', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')
+    as look_at
+from mcp_calls.step
+where turn_id = $1 and look_at > clock_timestamp()
+order by look_at
+limit 1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(turn_id))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

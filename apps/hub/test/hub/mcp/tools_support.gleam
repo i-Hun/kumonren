@@ -107,6 +107,14 @@ pub fn hub_that(
   Nil
 }
 
+/// The same hub, whose server answers like this from now on.
+pub fn answering(hub: Hub, answers: Answers) -> Hub {
+  let assert option.Some(tools) = hub.context.mcp
+  let gateway = gateway(hub, answers, fn(_) { Nil })
+  let tools = McpTools(..tools, gateway:)
+  Hub(..hub, context: Context(..hub.context, mcp: option.Some(tools)))
+}
+
 fn gateway(
   hub: Hub,
   answers: Answers,

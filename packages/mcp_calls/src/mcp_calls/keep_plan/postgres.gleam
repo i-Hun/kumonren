@@ -5,7 +5,7 @@ import gleam/dict
 import gleam/dynamic/decode
 import gleam/json
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import mcp_calls/keep_plan/sql
 import mcp_calls/ports.{type Steps, type StoreError}
@@ -34,8 +34,8 @@ pub fn steps(db: pog.Connection) -> Steps {
         query(sql.find_step(db, turn_id, list_id, number)),
       )
       case found.rows {
-        [sql.FindStepRow(digest:, wanted:, may_go:), ..] ->
-          Some(ports.Step(digest:, wanted:, may_go:))
+        [sql.FindStepRow(digest:, wanted:, may_go:, looks:, waits:), ..] ->
+          Some(ports.Step(digest:, wanted:, may_go:, looks:, waits:))
         [] -> None
       }
     },
@@ -60,7 +60,22 @@ pub fn steps(db: pog.Connection) -> Steps {
       query(sql.finish_step(db, turn_id, list_id, number, text))
       |> result.replace(Nil)
     },
+    look_again: fn(turn_id, list_id, number, look, minutes) {
+      query(sql.look_again(db, turn_id, list_id, number, look, minutes))
+      |> result.replace(Nil)
+    },
   )
+}
+
+/// When a plan of the turn looks again, in RFC 3339.
+pub fn next_look(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(Option(String), StoreError) {
+  use found <- result.map(query(sql.next_look(db, turn_id)))
+  list.first(found.rows)
+  |> result.map(fn(row) { row.look_at })
+  |> option.from_result
 }
 
 fn query(result: Result(value, pog.QueryError)) -> Result(value, StoreError) {

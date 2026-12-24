@@ -48,12 +48,19 @@ pub fn run(
         Error(refusal), _ -> free_call.refused(refusal)
         Ok(mcp_calls.Free), _ -> otherwise()
         Ok(mcp_calls.Stopped(why:)), _ -> send_reply.done("not made: " <> why)
-        Ok(mcp_calls.Go(_)), Error(Nil) -> reply.defect("a line without a call")
-        Ok(mcp_calls.Go(arguments:)), Ok(#(tool, _)) -> {
-          let made = Call(..call, tool:, arguments:)
+        Ok(mcp_calls.Later), _ -> send_reply.waiting()
+        Ok(mcp_calls.Go(..)), Error(Nil) ->
+          reply.defect("a line without a call")
+        Ok(mcp_calls.Go(arguments:, look:)), Ok(#(tool, _)) -> {
+          // Every look is a call of its own.
+          let id = case look {
+            None | Some(0) -> call.id
+            Some(look) -> call.id <> "/" <> int.to_string(look)
+          }
+          let made = Call(..call, id:, tool:, arguments:)
           use <- allowed(context, made, list_id, known)
           let response = call_once(made)
-          use answer <- answered(context, made, response)
+          use answer <- answered(context, made, response, look != None)
           let finished =
             mcp_calls.finish_line(
               context.db,
@@ -61,11 +68,13 @@ pub fn run(
               list_id:,
               number:,
               text:,
+              look:,
               answer:,
             )
           case finished {
-            Ok(Ok(Nil)) -> response
-            Ok(Error(why)) ->
+            Ok(mcp_calls.Done) -> response
+            Ok(mcp_calls.Again) -> send_reply.waiting()
+            Ok(mcp_calls.NotAsExpected(why:)) ->
               json.object([
                 #("error", json.string("the check of the plan failed: " <> why)),
               ])
@@ -104,7 +113,7 @@ fn allowed(
   use before <- question(context, id)
   // What became of a call counts also when its tool is gone.
   use <- bool.lazy_guard(before, next)
-  use <- bool.lazy_guard(result_of(context, call) != Ok(None), next)
+  use <- bool.lazy_guard(result_of(context, call) != Ok(NoRecord), next)
   use tool <- known(call.tool)
   use <- bool.lazy_guard(!tool.asks || tool.alone, next)
   let plan_id = send_record.request_id(turn_id, list_id)
@@ -134,33 +143,47 @@ fn question(
 }
 
 /// `next` gets what the tool answered. Anything else ends the plan with the
-/// response that is there: an error, a refusal, an unknown outcome or a wait.
+/// response that is there: an error, a refusal, an unknown outcome or a wait. When
+/// the line looks again and again, one look that no answer came to ends nothing.
 fn answered(
   context: Context,
   call: Call,
   response: Response,
-  next: fn(String) -> Response,
+  looks: Bool,
+  next: fn(Result(String, Nil)) -> Response,
 ) -> Response {
+  let part = fn(text, name) {
+    json.parse(text, decode.at([name], decode.string))
+  }
   case result_of(context, call) {
     Error(problem) -> problem
-    Ok(None) -> response
-    Ok(Some(text)) ->
-      case json.parse(text, decode.at(["answer"], decode.string)) {
-        Ok(answer) -> next(answer)
-        Error(_) -> response
+    Ok(NoResult) if looks -> next(Error(Nil))
+    Ok(NoRecord) | Ok(NoResult) -> response
+    Ok(Known(text)) ->
+      case part(text, "answer"), part(text, "error") {
+        Ok(answer), _ -> next(Ok(answer))
+        _, Error(_) if looks -> next(Error(Nil))
+        _, _ -> response
       }
   }
 }
 
+type Record {
+  NoRecord
+  /// It may have been made.
+  NoResult
+  Known(text: String)
+}
+
 /// The record of the call, which the engine cannot change.
-fn result_of(
-  context: Context,
-  call: Call,
-) -> Result(option.Option(String), Response) {
+fn result_of(context: Context, call: Call) -> Result(Record, Response) {
+  let known = fn(result) {
+    option.map(result, Known) |> option.unwrap(NoResult) |> Ok
+  }
   let turn_id = call.grant.turn_id
   case approvals.find_send(context.db, turn_id, call.id) {
     Error(refusal) -> Error(held_call.failed(held_call.Stored(refusal)))
-    Ok(Some(approvals.Send(result:))) -> Ok(result)
+    Ok(Some(approvals.Send(result:))) -> known(result)
     Ok(None) -> {
       let found =
         mcp_calls.find_call(
@@ -171,11 +194,10 @@ fn result_of(
           arguments: call.arguments,
         )
       case found {
-        Ok(mcp_calls.Finished(result:)) -> Ok(Some(result))
-        Ok(mcp_calls.New)
-        | Ok(mcp_calls.Unfinished)
-        | Ok(mcp_calls.Reused)
-        | Ok(mcp_calls.TooMany) -> Ok(None)
+        Ok(mcp_calls.Finished(result:)) -> known(Some(result))
+        Ok(mcp_calls.Unfinished) -> known(None)
+        Ok(mcp_calls.New) | Ok(mcp_calls.Reused) | Ok(mcp_calls.TooMany) ->
+          Ok(NoRecord)
         Error(refusal) -> Error(free_call.refused(refusal))
       }
     }

@@ -119,6 +119,8 @@ describe('a turn', () => {
     expect(await text({ state: 'stopped' })).toContain('Stopped.')
     expect(await text({ state: 'stopping' })).toContain('Stopping…')
     expect(await text({ state: 'waiting' })).toContain('no longer takes an answer')
+    const looks = { state: 'waiting', looks_again_at: '2026-12-24T13:30:00Z' }
+    expect(await text(looks)).toContain('the plan looks again at')
     expect(await text({ state: 'done', answer: '{}', private_draft: 'My draft' })).toContain(
       'My draft',
     )
@@ -164,6 +166,8 @@ describe('the status line', () => {
     expect(await text({})).toContain('$0.00001 + $0.000005 held')
     expect(await text({ turn: turn() })).toContain('Working')
     expect(await text({ turn: turn({ state: 'waiting' }) })).toContain('Waiting for your answer')
+    const looks = turn({ state: 'waiting', looks_again_at: '2026-12-24T13:30:00Z' })
+    expect(await text({ turn: looks })).toContain('Waiting for its next look')
     expect(await text({ turn: turn(), connected: false })).toContain('Connection lost')
   })
 })

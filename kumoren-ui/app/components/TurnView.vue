@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Turn } from '~/types/chat'
+import { clock } from '~/utils/turnState'
 
 defineProps<{
   turn: Turn
@@ -13,6 +14,10 @@ defineProps<{
   <p v-if="liveText" class="text-base wrap-anywhere whitespace-pre-wrap">{{ liveText }}</p>
   <template v-if="turn.state === 'waiting'">
     <ApprovalCard v-if="turn.approval" :approval="turn.approval" :turn-id="turn.turn_id" />
+    <p v-else-if="turn.looks_again_at" class="text-muted">
+      Nothing to do for you: the plan looks again at
+      <time :datetime="turn.looks_again_at">{{ clock(turn.looks_again_at) }}</time>.
+    </p>
     <p v-else class="text-muted">The question no longer takes an answer.</p>
   </template>
   <template v-else-if="turn.state === 'done'">

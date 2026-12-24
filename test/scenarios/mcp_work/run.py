@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """An agent repairs a project that is behind an MCP server: it reads the files,
 changes and tests them in its sandbox, and after one yes of the person it opens a
-merge request, looks at its tests and writes under it (ADR-0070). Everything of Kumoren is real. deploy/compose/up.sh has to
-run first; sandbox-smoke.sh starts this after its own checks."""
+merge request, waits for its tests and writes under it (ADR-0070). Everything of
+Kumoren is real. deploy/compose/up.sh has to run first; sandbox-smoke.sh starts this
+after its own checks."""
 
 import json
 import subprocess
@@ -116,23 +117,31 @@ def work():
     lines = card["arguments"].split("\n")
     check([line.split(" {")[0] for line in lines] == [
         "1. code/add_commit", "2. code/save_merge_request", "3. code/get_pipeline",
+        '   looks again each minute, for up to 5 minutes, while /status of the answer is "running"',
         '   goes on only if /status of the answer is "success"', "4. code/create_note",
         "   IID is /iid of the answer to 2", "   URL is /web_url of the answer to 2"],
           f"the card: {lines}")
     check(json.dumps(server.FIXED)[1:-1] in lines[0], f"the person sees no content: {lines[0]}")
     session.ask("POST", f"/turns/{turn['turn_id']}/approvals/{card['id']}",
                 {"decision": "approve", "action_digest": card["action_digest"]})
+    check("approval" not in session.turn("waiting"), "the person is asked twice")
+    # A minute is too long for a check.
+    compose("exec", "-T", "postgres", "psql", "--username=kumoren", "--dbname=kumoren",
+            "--set=ON_ERROR_STOP=1", "--command", f"""
+        update mcp_calls.step set look_at = now()
+            where turn_id = '{turn['turn_id']}' and look_at is not null;
+        update sessions.turn set waiting_until = now() where turn_id = '{turn['turn_id']}'""")
     turn = session.turn("done")
     check("The fix is in !7." in turn["answer"], f"the answer: {turn}")
-    commit, request, tests, note = calls()[3:]
+    commit, request, first, tests, note = calls()[3:]
     check(commit[0] == "add_commit" and commit[1]["actions"] == [
         {"action": "update", "file_path": "price.py", "content": server.FIXED}], commit)
     check(request[0] == "save_merge_request" and request[1]["source_branch"] == "fix-total",
           request)
-    check(tests[0] == "get_pipeline", tests)
+    check(first == tests and tests[0] == "get_pipeline", (first, tests))
     check(note == ("create_note", {"project_id": model.PROJECT, "merge_request_iid": 7,
                                    "body": "Ready: http://code/7"}), note)
-    print("ok: one yes sent a commit, its merge request and, after good tests, a note there")
+    print("ok: one yes sent a commit, its merge request and, after its slow tests, a note there")
 
 
 def main():

@@ -85,6 +85,10 @@ pub type Step {
     wanted: List(String),
     /// The line before it is done, or there is none.
     may_go: Bool,
+    /// How many looks of a line that waits are over.
+    looks: Int,
+    /// The next look comes later.
+    waits: Bool,
   )
 }
 
@@ -99,5 +103,8 @@ pub type Steps {
     /// Ends a line. Whatever ended it first stays.
     finish: fn(String, String, Int, List(#(String, Value))) ->
       Result(Nil, StoreError),
+    /// Ends a look, the second number, and lets the line wait for the next. When
+    /// its time in minutes, the last number, is over, nothing changes.
+    look_again: fn(String, String, Int, Int, Int) -> Result(Nil, StoreError),
   )
 }

@@ -73,7 +73,8 @@ pub fn run(context: Context, call: Call, known: Known) -> Response {
       }
       let plan = mcp_calls.is_plan(lines)
       let alone = list.find(tools, fn(tool) { { tool.1 }.alone })
-      case alone, mcp_calls.check_plan(lines, asks:) {
+      let minutes = context.approval_seconds / 60
+      case alone, mcp_calls.check_plan(lines, asks:, minutes:) {
         Ok(#(reference, _)), _ if plan || references != [reference] ->
           no(
             reference

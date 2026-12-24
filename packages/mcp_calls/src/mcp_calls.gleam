@@ -81,12 +81,14 @@ pub fn is_plan(lines: List(Line)) -> Bool {
   plan.is_plan(lines)
 }
 
-/// Says why a plan cannot be made. `asks` tells which tools ask a person.
+/// Says why a plan cannot be made. `asks` tells which tools ask a person, and
+/// `minutes` how long a yes lasts.
 pub fn check_plan(
   lines: List(Line),
   asks asks: fn(String) -> Bool,
+  minutes minutes: Int,
 ) -> Result(Nil, String) {
-  plan.check(lines, asks)
+  plan.check(lines, asks, minutes)
 }
 
 /// What a person reads of a line: the call, where its values come from and what
@@ -109,8 +111,10 @@ pub fn keep_plan(
 pub type NextLine {
   /// It belongs to no plan.
   Free
-  /// It may go with these arguments, every value in its place.
-  Go(arguments: String)
+  /// It may go with these arguments. One that waits has a `look`: how often it went.
+  Go(arguments: String, look: Option(Int))
+  /// It waits, and its next look comes later.
+  Later
   /// It may not go any more.
   Stopped(why: String)
 }
@@ -127,26 +131,53 @@ pub fn next_line(
   |> result.map(fn(next) {
     case next {
       keep_plan.Free -> Free
-      keep_plan.Go(arguments:) -> Go(arguments:)
+      keep_plan.Go(arguments:, look:) -> Go(arguments:, look:)
+      keep_plan.Later -> Later
       keep_plan.Stopped(why:) -> Stopped(why:)
     }
   })
   |> result.map_error(refusal)
 }
 
-/// Ends a line with the answer of its tool, so that the next one may go. The inner
-/// error says what the answer does not hold, and then none may.
+/// What became of a line whose call was made.
+pub type EndOfLine {
+  /// The next one may go.
+  Done
+  /// It has to look again, later.
+  Again
+  /// The answer is not what it expects, and no later line may go.
+  NotAsExpected(why: String)
+}
+
+/// Ends a line with the answer of its tool, or one `look` of a line that waits.
+/// For such a line it may also be an error: there was no answer.
 pub fn finish_line(
   db: pog.Connection,
   turn_id turn_id: String,
   list_id list_id: String,
   number number: Int,
   text text: String,
-  answer answer: String,
-) -> Result(Result(Nil, String), Refusal) {
+  look look: Option(Int),
+  answer answer: Result(String, Nil),
+) -> Result(EndOfLine, Refusal) {
   keep_plan.Place(turn_id:, list_id:, number:)
-  |> keep_plan.finish(steps.steps(db), _, text, answer)
+  |> keep_plan.finish(steps.steps(db), _, text, look, answer)
+  |> result.map(fn(end) {
+    case end {
+      keep_plan.Done -> Done
+      keep_plan.Again -> Again
+      keep_plan.Failed(why:) -> NotAsExpected(why:)
+    }
+  })
   |> result.map_error(refusal)
+}
+
+/// When a plan of the turn looks again, in RFC 3339.
+pub fn next_look(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(Option(String), Refusal) {
+  steps.next_look(db, turn_id) |> result.map_error(refusal)
 }
 
 /// The id of a call that `call_tool` made and its arguments, as `read_call`

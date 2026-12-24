@@ -5,7 +5,6 @@ import approvals
 import audit
 import gleam/bit_array
 import gleam/bool
-import gleam/json
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
@@ -311,7 +310,7 @@ fn answered(
 ) -> Response {
   use question <- read(approvals.find_question(context.db, allowed.request_id))
   case option.map(question, fn(question) { question.state }) {
-    Some(approvals.Open) -> reply.ok([#("state", json.string("waiting"))], 200)
+    Some(approvals.Open) -> send_reply.waiting()
     Some(approvals.Approved) -> {
       use <- within_budget(context, call)
       send(allowed)
