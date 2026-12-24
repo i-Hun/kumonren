@@ -21,12 +21,15 @@ import tasks/domain
 import tasks/ports
 import tasks/sql
 
+/// The error of the driver as one of this module.
 pub fn query(
   result: Result(value, pog.QueryError),
 ) -> Result(value, ports.StoreError) {
   result.map_error(result, fn(error) { store_error(storage.failure(error)) })
 }
 
+/// A constraint is a defect here: the rules are checked under the lock before
+/// the write.
 pub fn store_error(failure: storage.Failure) -> ports.StoreError {
   case failure {
     storage.Unavailable -> ports.StoreUnavailable
@@ -36,6 +39,7 @@ pub fn store_error(failure: storage.Failure) -> ports.StoreError {
   }
 }
 
+/// The answer of a rule as an answer of the store.
 pub fn rule(
   result: Result(value, domain.Refusal),
 ) -> Result(value, ports.StoreError) {
@@ -53,6 +57,7 @@ pub fn changed(
   }
 }
 
+/// An `Error` rolls everything back, a refusal too.
 pub fn transaction(
   db: pog.Connection,
   run: fn(pog.Connection) -> Result(value, ports.StoreError),
@@ -79,6 +84,7 @@ pub fn lock(
   read(tx, board_id, task_id)
 }
 
+/// Without a lock: take it first when a decision follows.
 pub fn read(
   db: pog.Connection,
   board_id: String,

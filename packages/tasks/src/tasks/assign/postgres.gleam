@@ -12,6 +12,8 @@ import tasks/domain
 import tasks/ports
 import tasks/postgres as shared
 
+/// Decides under the lock of the task. The action log gets the assignee as a
+/// code or a hash.
 pub fn assign(
   db: pog.Connection,
   journal: shared.Journal,
