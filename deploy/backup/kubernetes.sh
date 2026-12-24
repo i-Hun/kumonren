@@ -40,7 +40,8 @@ waiting_pod() { # NAME WORKLOAD: a Deployment or a Job, as JSON
   pods+=("$1")
   kube create -f - <<<"$manifest" >/dev/null
   for _ in {1..600}; do
-    phase="$(kube get pod "$1" -o 'jsonpath={.status.phase}')"
+    # One failed request must not end a restore.
+    phase="$(kube get pod "$1" -o 'jsonpath={.status.phase}')" || phase=unknown
     case "$phase" in
       Running) return ;;
       Failed) break ;;
