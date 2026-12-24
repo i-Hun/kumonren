@@ -248,11 +248,11 @@ pub const catalog = catalog_postgres.catalog
 pub const only = offered.only
 
 /// Puts a server into use, or its next version. `body` is JSON: `description`,
-/// `protocol` (`2026-07-28` or `2025-11-25`), `url`, which the gateway will reach,
-/// `key` (`"shared"`, or how each person signs in, see `catalog.SignIn`) and `tools`.
-/// Each has `name`, `description`, `input_schema`, `mode` (`ask` a person about each
-/// call, or `allow`) and `output_schema`: the model sees only the fields that it names;
-/// `{"type": "string"}` shows all, errors too. The caller checks who may publish.
+/// `protocol` (`2026-07-28` or `2025-11-25`), `url`, `key` (`"shared"`, or how each
+/// person signs in, see `catalog.SignIn`) and `tools`. Each has `name`, `description`,
+/// `input_schema`, `mode` (`ask` or `allow`), `output_schema`, the fields that the
+/// model sees (`{"type": "string"}` shows all) and maybe `opens`, the argument that is
+/// an address, and `turn_limit`, calls in a turn. The caller checks who may publish.
 pub fn publish_server(
   store: Catalog,
   scope scope: String,
