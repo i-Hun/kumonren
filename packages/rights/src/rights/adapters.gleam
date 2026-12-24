@@ -50,7 +50,10 @@ fn store(
     },
     list_roles: list_roles.list(db, _),
     open_session: open_session.open(db, _),
-    find_session: fn(person, name) { shared.find_session(db, person, name) },
+    find_session: fn(person, name, team) {
+      shared.find_session(db, person, name, team)
+    },
     find_owner: find_owner.find(db, _),
+    find_team: find_owner.find_team(db, _),
   )
 }

@@ -41,7 +41,14 @@ pub fn driver(channel: Channel, settings: Settings) -> Driver {
     create: create(channel, settings, _),
     start: change("StartSandbox", _, []),
     stop: change("StopSandbox", _, []),
-    remove: change("DeleteSandbox", _, [wire.flag(3, True)]),
+    remove: fn(name) {
+      let message = [
+        about(2),
+        wire.text(1, domain.value(name)),
+        wire.flag(3, True),
+      ]
+      removal(send(channel, "DeleteSandbox", message))
+    },
     run: fn(name, command) { run(channel, name, command) },
     refresh: refresh(channel, settings, _),
     // A stopped one too: its last denials may be new.
@@ -49,6 +56,15 @@ pub fn driver(channel: Channel, settings: Settings) -> Driver {
     denials: fn(name, since) { denials(channel, name, since) },
     wait: fn() { process.sleep(250) },
   )
+}
+
+/// What `DeleteSandbox` answered. A sandbox that is not there (status 5) is
+/// removed, as for Kubernetes.
+pub fn removal(answer: Result(a, ffi.Failure)) -> Result(Nil, DriverError) {
+  case answer {
+    Ok(_) | Error(ffi.Refused(status: 5, ..)) -> Ok(Nil)
+    Error(failure) -> Error(driver_error(failure))
+  }
 }
 
 /// `WorkspaceSelector`: we use the one workspace that always exists.

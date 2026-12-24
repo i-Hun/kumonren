@@ -181,6 +181,7 @@ pub fn http_post(
 pub type HttpMethod {
   HttpGet
   HttpPut
+  HttpDelete
 }
 
 /// Like `http_post`, without a body.
@@ -194,6 +195,7 @@ pub fn http_request(
   let headers = http_messages.request_headers(headers)
   case method {
     HttpGet -> http_send("get", #(text(url), headers), timeout_ms)
+    HttpDelete -> http_send("delete", #(text(url), headers), timeout_ms)
     HttpPut ->
       http_send("put", #(text(url), headers, text(""), <<>>), timeout_ms)
   }

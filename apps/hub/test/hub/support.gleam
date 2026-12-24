@@ -90,6 +90,10 @@ fn nobody_owns() -> context.Conversations {
     open: fn(_, _, _) { Error(rights.TryAgain) },
     find: fn(_, _) { Error(rights.TryAgain) },
     owner: fn(_) { Error(rights.NotFound) },
+    open_team: fn(_, _, _, _) { Error(rights.TryAgain) },
+    find_team: fn(_, _, _) { Error(rights.TryAgain) },
+    team: fn(_) { Error(rights.NotFound) },
+    may_use: fn(_, _) { Error(rights.TryAgain) },
   )
 }
 

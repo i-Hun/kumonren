@@ -1,6 +1,7 @@
 //// Behaviour of the slice that opens a conversation with a fake store.
 
 import gleam/list
+import gleam/option.{None}
 import rights
 import rights/fake
 import rights/ports
@@ -12,7 +13,8 @@ fn open(store: rights.Store, person: String, name: String, new_id: String) {
 pub fn a_checked_name_reaches_the_store_test() {
   let store =
     ports.Store(..fake.unreachable(), open_session: fn(new) {
-      assert new == ports.NewSession(person: "ann", name: "plan", id: "s1")
+      assert new
+        == ports.NewSession(person: "ann", name: "plan", id: "s1", team: None)
       Ok("s1")
     })
   assert open(store, "ann", "plan", "s1") == Ok("s1")

@@ -11,6 +11,7 @@ import gleam/result
 import gleam/string
 import history
 import hub/context.{type Context, Context}
+import hub/context_plan
 import hub/history_api.{type NotRecorded, ClaimRefused, EventRefused}
 import hub/reply
 import identity
@@ -83,7 +84,7 @@ fn prepare(
     None -> {
       let locked = Context(..context, db: tx, history: history.postgres(tx))
       use plan <- result.try(
-        history_api.plan(locked, turn_id, tools_bytes)
+        context_plan.plan(locked, turn_id, tools_bytes)
         |> result.map_error(EventRefused),
       )
       case plan {

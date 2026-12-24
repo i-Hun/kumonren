@@ -193,6 +193,8 @@ fn check(
     ))
   assert usage.turn_cost(db, turn_id: turn)
     == Ok(usage.TurnCost(settled_micro:, held_micro:))
+  assert usage.turn_used(db, turn, "")
+    == Ok(#(settled_micro + held_micro, live(model)))
   assert live(model) <= limits.requests
   // Only a cost above its maximum can take the turn over its limit.
   let within_maximum =

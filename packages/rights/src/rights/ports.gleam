@@ -25,7 +25,8 @@ pub type NewRole {
 }
 
 pub type NewSession {
-  NewSession(person: String, name: String, id: String)
+  /// `team` is the scope `team/<name>`, none for a personal conversation.
+  NewSession(person: String, name: String, id: String, team: Option(String))
 }
 
 pub type RoleChange {
@@ -55,8 +56,10 @@ pub type Store {
     list_roles: fn(domain.Scope) -> Result(List(RoleChange), StoreError),
     /// The session that the person has under this name, a new one if none.
     open_session: fn(NewSession) -> Result(String, StoreError),
-    /// Person and name.
-    find_session: fn(String, String) -> Result(String, StoreError),
+    /// Person, name and the scope of the team.
+    find_session: fn(String, String, Option(String)) ->
+      Result(String, StoreError),
     find_owner: fn(String) -> Result(String, StoreError),
+    find_team: fn(String) -> Result(Option(String), StoreError),
   )
 }

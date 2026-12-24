@@ -5,6 +5,7 @@
 ////
 
 import gleam/dynamic/decode
+import gleam/option.{type Option}
 import pog
 
 /// A row you get from running the `find_owner` query
@@ -33,6 +34,42 @@ pub fn find_owner(
 
   "-- Whose conversation this session is.
 select person
+from rights.session
+where session_id = $1
+limit 1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(session_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `find_team` query
+/// defined in `./src/rights/find_owner/sql/find_team.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type FindTeamRow {
+  FindTeamRow(team: Option(String))
+}
+
+/// The team of a session; none for a personal conversation.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn find_team(
+  db: pog.Connection,
+  session_id: String,
+) -> Result(pog.Returned(FindTeamRow), pog.QueryError) {
+  let decoder = {
+    use team <- decode.field(0, decode.optional(decode.string))
+    decode.success(FindTeamRow(team:))
+  }
+
+  "-- The team of a session; none for a personal conversation.
+select team
 from rights.session
 where session_id = $1
 limit 1;

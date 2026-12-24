@@ -205,3 +205,10 @@ pub fn add_event(
     audit.record(tx, audit.Event(turn_id:, kind: "step", facts: dict.new()))
   })
 }
+
+/// An id of a sandbox operation: 32 hexadecimal characters.
+pub fn operation_id() -> String {
+  crypto.strong_random_bytes(16)
+  |> bit_array.base16_encode
+  |> string.lowercase
+}

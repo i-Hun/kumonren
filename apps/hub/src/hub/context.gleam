@@ -57,6 +57,15 @@ pub type Conversations {
     /// Person and name.
     find: fn(String, String) -> Result(String, rights.Refusal),
     owner: fn(String) -> Result(String, rights.Refusal),
+    /// Person, team, name and the id of a new session.
+    open_team: fn(String, String, String, String) ->
+      Result(String, rights.Refusal),
+    /// Person, team and name.
+    find_team: fn(String, String, String) -> Result(String, rights.Refusal),
+    /// The scope of the team of a session, none for a personal one.
+    team: fn(String) -> Result(Option(String), rights.Refusal),
+    /// Person and scope: may they work there now.
+    may_use: fn(String, String) -> Result(Nil, rights.Refusal),
   )
 }
 
@@ -186,6 +195,16 @@ fn conversations(db: pog.Connection) -> Conversations {
     },
     find: fn(person, name) { rights.find_session(store, person:, name:) },
     owner: fn(session_id) { rights.session_owner(store, session_id:) },
+    open_team: fn(person, team, name, new_id) {
+      rights.open_team_session(store, person:, team:, name:, new_id:)
+    },
+    find_team: fn(person, team, name) {
+      rights.find_team_session(store, person:, team:, name:)
+    },
+    team: fn(session_id) { rights.session_team(store, session_id:) },
+    may_use: fn(person, scope) {
+      rights.check(store, person:, action: rights.Use, scope:)
+    },
   )
 }
 

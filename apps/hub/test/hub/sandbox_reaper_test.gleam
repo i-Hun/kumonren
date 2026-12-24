@@ -1,0 +1,223 @@
+//// The hub removes the sandbox of every ended turn of a team agent.
+
+import gleam/bytes_tree
+import gleam/erlang/process.{type Subject}
+import gleam/http.{Delete}
+import gleam/http/request
+import gleam/http/response
+import gleam/int
+import gleam/list
+import gleam/option.{None, Some}
+import hub/sandbox_reaper
+import hub/support
+import mist
+import pog
+import sessions
+
+type Ended {
+  Turn(id: String, session: String, number: Int, name: String)
+}
+
+/// A claimed turn of a team session.
+fn claimed(db: pog.Connection) -> Ended {
+  let #(session, turn) = opened(db)
+  claim(db, session, turn)
+}
+
+fn opened(db: pog.Connection) -> #(String, String) {
+  let turns = sessions.postgres_turns(db)
+  let session = support.fresh("reap")
+  let assert Ok(sessions.Accepted(sequence:)) =
+    sessions.accept_message(
+      sessions.postgres(db),
+      session_id: session,
+      request_key: "r",
+      text: "go",
+      sandbox_name: sessions.per_turn_sandbox,
+    )
+  let turn = support.fresh("turn")
+  let assert Ok(sessions.Opened(_)) =
+    sessions.open_turn(turns, turn, session, sequence)
+  #(session, turn)
+}
+
+fn claim(db: pog.Connection, session: String, turn: String) -> Ended {
+  let turns = sessions.postgres_turns(db)
+  let assert Ok(sessions.Claimed(turn_id:, claim_number:, sandbox_name:, ..)) =
+    sessions.claim_turn(turns, support.fresh("claim"), 900, True)
+  case turn_id == turn {
+    True -> Turn(turn, session, claim_number, sandbox_name)
+    False -> {
+      let assert Ok(_) =
+        sessions.fail_turn(turns, turn_id:, claim_number:, code: "drained")
+      claim(db, session, turn)
+    }
+  }
+}
+
+fn operation() -> String {
+  let digits = int.to_string(int.random(1_000_000_000) + 1_000_000_000)
+  digits <> digits <> digits <> "ab"
+}
+
+/// The names that one pass asked to remove.
+fn pass(db: pog.Connection, outcome: fn(String) -> Result(Nil, String)) {
+  let asked: Subject(String) = process.new_subject()
+  let assert Ok(Nil) =
+    sandbox_reaper.pass(db, fn(name) {
+      process.send(asked, name)
+      outcome(name)
+    })
+  received(asked)
+}
+
+fn received(asked: Subject(String)) -> List(String) {
+  case process.receive(asked, 0) {
+    Ok(name) -> [name, ..received(asked)]
+    Error(Nil) -> []
+  }
+}
+
+fn removes(db: pog.Connection, turn: String) -> Bool {
+  list.contains(
+    pass(db, fn(_) { Ok(Nil) }),
+    sessions.sandbox_operations.turn_name(turn),
+  )
+}
+
+fn database(run: fn(pog.Connection, sessions.TurnStore) -> Nil) -> Nil {
+  use db <- support.with_database
+  support.drain(support.with_sandboxes(support.hub(db, None)))
+  run(db, sessions.postgres_turns(db))
+}
+
+pub fn a_finished_turn_loses_its_sandbox_once_test() {
+  use db, turns <- database
+  let turn = claimed(db)
+  assert !removes(db, turn.id)
+  let assert Ok(_) =
+    sessions.complete_turn(turns, turn.id, turn.number, "done", "")
+  assert removes(db, turn.id)
+  assert !removes(db, turn.id)
+}
+
+pub fn a_failed_turn_loses_its_sandbox_test() {
+  use db, turns <- database
+  let turn = claimed(db)
+  let assert Ok(_) = sessions.fail_turn(turns, turn.id, turn.number, "broke")
+  assert removes(db, turn.id)
+}
+
+pub fn a_stop_before_any_claim_removes_the_sandbox_test() {
+  use db, turns <- database
+  let #(session, turn) = opened(db)
+  let assert Ok(sessions.StoppedNow) = sessions.stop_turn(turns, session, turn)
+  assert removes(db, turn)
+}
+
+pub fn a_stopped_claimed_turn_loses_its_sandbox_after_the_stop_test() {
+  use db, turns <- database
+  let turn = claimed(db)
+  let assert Ok(sessions.StopAsked) =
+    sessions.stop_turn(turns, turn.session, turn.id)
+  assert !removes(db, turn.id)
+  let assert Ok(_) = sessions.confirm_stop(turns, turn.id, turn.number)
+  assert removes(db, turn.id)
+}
+
+pub fn a_waiting_turn_keeps_its_sandbox_test() {
+  use db, _ <- database
+  let turn = claimed(db)
+  let assert Ok(_) =
+    pog.transaction(db, fn(tx) {
+      sessions.wait_claim(
+        tx,
+        turn.id,
+        turn.number,
+        Some("2999-01-01T00:00:00Z"),
+      )
+    })
+  assert !removes(db, turn.id)
+  let assert Ok(_) =
+    sessions.stop_turn(sessions.postgres_turns(db), turn.session, turn.id)
+  assert removes(db, turn.id)
+}
+
+pub fn an_open_operation_leaves_the_sandbox_to_be_removed_again_test() {
+  use db, turns <- database
+  let turn = claimed(db)
+  let id = operation()
+  let assert Ok(True) =
+    sessions.sandbox_operations.admit(
+      db,
+      id,
+      turn.name,
+      "command",
+      turn.id,
+      turn.session,
+      turn.number,
+    )
+  let assert Ok(_) = sessions.fail_turn(turns, turn.id, turn.number, "broke")
+  assert removes(db, turn.id)
+  assert removes(db, turn.id)
+  let assert Ok(True) = sessions.sandbox_operations.finish(db, id)
+  assert removes(db, turn.id)
+  assert !removes(db, turn.id)
+}
+
+pub fn a_failed_removal_is_tried_again_and_holds_up_no_other_test() {
+  use db, turns <- database
+  let first = claimed(db)
+  let assert Ok(_) = sessions.fail_turn(turns, first.id, first.number, "broke")
+  let second = claimed(db)
+  let assert Ok(_) =
+    sessions.fail_turn(turns, second.id, second.number, "broke")
+  let asked =
+    pass(db, fn(name) {
+      case name == first.name {
+        True -> Error("launcher away")
+        False -> Ok(Nil)
+      }
+    })
+  assert list.contains(asked, first.name)
+  assert list.contains(asked, second.name)
+  assert removes(db, first.id)
+  assert !removes(db, second.id)
+}
+
+pub fn the_launcher_is_asked_with_its_token_test() {
+  let seen = process.new_subject()
+  let ports = process.new_subject()
+  let assert Ok(server) =
+    mist.new(fn(request) {
+      process.send(seen, #(
+        request.method,
+        request.path,
+        request.get_header(request, "authorization"),
+      ))
+      let status = case request.path {
+        "/v1/sandboxes/turn-ok" -> 204
+        _ -> 503
+      }
+      response.new(status)
+      |> response.set_body(mist.Bytes(bytes_tree.new()))
+    })
+    |> mist.bind("127.0.0.1")
+    |> mist.port(0)
+    |> mist.after_start(fn(port, _, _) { process.send(ports, port) })
+    |> mist.start
+  let assert Ok(port) = process.receive(ports, 2000)
+  let remove =
+    sandbox_reaper.launcher(
+      "http://127.0.0.1:" <> int.to_string(port),
+      "launcher-token",
+    )
+  assert remove("turn-ok") == Ok(Nil)
+  let assert Error(_) = remove("turn-no")
+  let assert Ok(#(method, path, token)) = process.receive(seen, 0)
+  assert method == Delete
+  assert path == "/v1/sandboxes/turn-ok"
+  assert token == Ok("Bearer launcher-token")
+  process.unlink(server.pid)
+  process.send_exit(server.pid)
+}
