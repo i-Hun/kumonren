@@ -66,7 +66,7 @@ pub type Task {
     task_id: String,
     title: String,
     body: String,
-    review_required: Bool,
+    acceptance: domain.Acceptance,
     status: Status,
     /// The number of the newest attempt, 0 before the first claim.
     claim_no: Int,
@@ -134,7 +134,7 @@ pub fn create(
   task_id task_id: String,
   title title: String,
   body body: String,
-  review_required review_required: Bool,
+  acceptance acceptance: domain.Acceptance,
   parents parents: List(String),
   assignee assignee: Option(String),
 ) -> Result(Outcome, Refusal) {
@@ -145,7 +145,7 @@ pub fn create(
       task_id:,
       title:,
       body:,
-      review_required:,
+      acceptance:,
       parents:,
       assignee:,
     ),
@@ -359,7 +359,7 @@ fn task(task: domain.Task) -> Task {
     task_id: task.task_id,
     title: task.title,
     body: task.body,
-    review_required: task.review_required,
+    acceptance: task.acceptance,
     status: status(task.status),
     claim_no: task.claim_no,
     block: option.map(task.block, fn(block) {

@@ -4,16 +4,24 @@ import gleam/json.{type Json}
 import gleam/list
 import tasks
 
+pub type Detail {
+  WithBody
+  WithoutBody
+}
+
 /// A closed task in a list is only a line.
 pub fn listed(task: tasks.Task) -> Json {
   let closed = task.status == tasks.Done || task.status == tasks.Cancelled
-  view(task, with_body: !closed)
+  view(task, case closed {
+    True -> WithoutBody
+    False -> WithBody
+  })
 }
 
-pub fn view(task: tasks.Task, with_body with_body: Bool) -> Json {
-  let body = case with_body {
-    True -> [#("body", json.string(task.body))]
-    False -> []
+pub fn view(task: tasks.Task, detail: Detail) -> Json {
+  let body = case detail {
+    WithBody -> [#("body", json.string(task.body))]
+    WithoutBody -> []
   }
   json.object(
     list.flatten([

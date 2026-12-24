@@ -26,7 +26,7 @@ pub fn create(
       task.board_id,
       task.title,
       task.body,
-      task.review_required,
+      task.acceptance == domain.NeedsReview,
       task.parents,
       option.unwrap(task.assignee, ""),
     )),
@@ -85,7 +85,7 @@ fn replay(
       case
         row.title == task.title
         && row.body == task.body
-        && row.created_review_required == task.review_required
+        && shared.acceptance(row.created_review_required) == task.acceptance
         && row.created_parents == task.parents
         && row.created_assignee == task.assignee
       {

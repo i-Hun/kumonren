@@ -47,7 +47,7 @@ pub fn refusable(result: Result(a, tasks.Refusal)) -> Result(a, Problem) {
 pub fn respond(answer: Result(Answer, Problem)) -> Response {
   case answer {
     Ok(One(task)) ->
-      reply.ok([#("task", task_json.view(task, with_body: True))], 200)
+      reply.ok([#("task", task_json.view(task, task_json.WithBody))], 200)
     Ok(All(found)) ->
       reply.ok([#("tasks", json.array(found, task_json.listed))], 200)
     Error(UnfinishedParts) -> reply.problem("unfinished_parts", 409)

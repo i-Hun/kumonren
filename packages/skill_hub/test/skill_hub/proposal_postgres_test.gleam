@@ -16,7 +16,7 @@ fn share(
   store: skill_hub.Store,
   owner: String,
   with: String,
-  given: Bool,
+  grant: skill_hub.Grant,
   seen: Int,
 ) -> Nil {
   let assert Ok(registry.Done) =
@@ -26,7 +26,7 @@ fn share(
       scope: owner,
       name: "month-report",
       with:,
-      given:,
+      grant:,
       seen:,
       person: "ann",
     )
@@ -103,7 +103,7 @@ fn shared(db: pog.Connection) -> #(skill_hub.Store, String, String) {
   let owner = db.fresh()
   let other = db.fresh()
   db.in_use(db, owner)
-  share(store, owner, other, True, 0)
+  share(store, owner, other, skill_hub.given, 0)
   #(store, owner, other)
 }
 
@@ -189,7 +189,7 @@ pub fn a_colleague_proposes_without_a_share_of_their_own_test() -> Nil {
   let team = db.fresh()
   db.in_use(db, everyone)
   db.in_use(db, team)
-  share(store, team, everyone, True, 0)
+  share(store, team, everyone, skill_hub.given, 0)
   let visible = fn(who) {
     let assert Ok(found) =
       skill_hub.list_proposals(store, scopes: [who], using: [who, everyone])
@@ -232,7 +232,7 @@ pub fn a_colleague_proposes_without_a_share_of_their_own_test() -> Nil {
     )
     == absent()
   assert visible(everyone) == [everyone]
-  share(store, team, everyone, False, 1)
+  share(store, team, everyone, skill_hub.not_given, 1)
   assert visible(eve) == [everyone]
 }
 
@@ -241,7 +241,7 @@ pub fn without_access_a_team_loses_its_proposals_from_sight_test() -> Nil {
   let #(store, owner, other) = shared(db)
   let id = other <> "/1"
   let assert Ok(_) = propose(store, owner, other, id, "a")
-  share(store, owner, other, False, 1)
+  share(store, owner, other, skill_hub.not_given, 1)
   assert seen(store, other) == []
   assert skill_hub.read_proposal(store, scopes: [other], using: [other], id:)
     == absent()

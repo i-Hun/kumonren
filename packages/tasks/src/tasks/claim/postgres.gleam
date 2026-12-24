@@ -99,7 +99,7 @@ fn expire(
   task_id: String,
   current: domain.Current,
 ) -> Result(domain.Status, ports.StoreError) {
-  case current.status == domain.Running && current.lease_expired {
+  case current.status == domain.Running && current.lease == domain.AfterLease {
     False -> Ok(current.status)
     True -> {
       use status <- result.try(

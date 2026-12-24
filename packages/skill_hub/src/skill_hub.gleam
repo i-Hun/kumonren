@@ -79,7 +79,7 @@ pub type Found {
   )
 }
 
-/// One change of the access: `with` which scope, `number`, `given`,
+/// One change of the access: `with` which scope, `number`, `grant`,
 /// `changed_by`, `changed_at`. Changes for one scope are numbered from 1, and
 /// the last one decides. The record only comes out, so nobody else makes one.
 pub type AccessChange =
@@ -244,6 +244,13 @@ pub fn find_skills(
   )
 }
 
+pub type Grant =
+  domain.Grant
+
+pub const given = domain.Given
+
+pub const not_given = domain.NotGiven
+
 /// Lets the scope `with` use the skill, or takes that back. `seen` is the
 /// number of the last change for this scope that the person saw, 0 when there
 /// was none: of two people who saw the same, the second gets `AccessChanged`.
@@ -253,7 +260,7 @@ pub fn change_access(
   scope scope: String,
   name name: String,
   with with: String,
-  given given: Bool,
+  grant grant: Grant,
   seen seen: Int,
   person person: String,
 ) -> Result(registry.Outcome, Refusal) {
@@ -262,7 +269,7 @@ pub fn change_access(
     change_access_handler.Command(
       skill: domain.Key(scopes:, scope:, name:),
       with:,
-      given:,
+      grant:,
       seen:,
       person:,
     ),

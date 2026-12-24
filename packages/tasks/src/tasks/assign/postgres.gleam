@@ -17,7 +17,7 @@ pub fn assign(
   journal: shared.Journal,
   assignment: domain.Assignment,
 ) -> Result(domain.Step, ports.StoreError) {
-  let domain.Assignment(board_id:, task_id:, assignee:, review_required:, ..) =
+  let domain.Assignment(board_id:, task_id:, assignee:, acceptance:, ..) =
     assignment
   use tx <- shared.transaction(db)
   use #(row, current) <- result.try(shared.lock(tx, board_id, task_id))
@@ -32,6 +32,7 @@ pub fn assign(
   case step {
     domain.AlreadyDone -> Ok(step)
     domain.Apply -> {
+      let review_required = acceptance == domain.NeedsReview
       use _ <- result.try(
         shared.changed(sql.set_assignee(
           tx,

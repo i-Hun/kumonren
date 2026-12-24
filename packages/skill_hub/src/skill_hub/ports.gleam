@@ -20,7 +20,7 @@ pub type Change {
 }
 
 pub type NewAccess {
-  NewAccess(with: String, number: Int, given: Bool, person: String)
+  NewAccess(with: String, number: Int, grant: domain.Grant, person: String)
 }
 
 pub type NewProposal {

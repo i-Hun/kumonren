@@ -35,13 +35,19 @@ pub type Listed {
   Listed(scope: String, name: String, version: Int, sha256: String)
 }
 
+/// Whether another scope may use a skill.
+pub type Grant {
+  Given
+  NotGiven
+}
+
 /// The owner gives another scope the use of a skill, or takes it back. Changes
 /// for one scope are numbered from 1 without gaps, and the last one decides.
 pub type AccessChange {
   AccessChange(
     with: String,
     number: Int,
-    given: Bool,
+    grant: Grant,
     changed_by: String,
     changed_at: Timestamp,
   )
@@ -49,7 +55,7 @@ pub type AccessChange {
 
 /// What the last change of the access says.
 pub type Access {
-  Access(number: Int, given: Bool, changed_by: String)
+  Access(number: Int, grant: Grant, changed_by: String)
 }
 
 /// The owner said no, with the answer why not.
@@ -209,15 +215,15 @@ fn is_hidden(code: Int) -> Bool {
 /// was none: a late repeat must not give back what somebody took away since.
 pub fn change_access(
   last: Option(Access),
-  given given: Bool,
+  grant grant: Grant,
   seen seen: Int,
   person person: String,
 ) -> Result(Outcome, Refusal(refusal)) {
   let last = case last {
     Some(last) -> last
-    None -> Access(number: 0, given: False, changed_by: "")
+    None -> Access(number: 0, grant: NotGiven, changed_by: "")
   }
-  let same = last.given == given
+  let same = last.grant == grant
   // The same person sends the same change again after a lost answer.
   let repeated = last.number == seen + 1 && last.changed_by == person
   use <- bool.guard(

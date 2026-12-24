@@ -87,3 +87,11 @@ pub fn decided(
     _, _, _ -> None
   }
 }
+
+/// The column `given` as our type.
+pub fn grant(given: Bool) -> domain.Grant {
+  case given {
+    True -> domain.Given
+    False -> domain.NotGiven
+  }
+}

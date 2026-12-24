@@ -14,8 +14,8 @@
 //// | ready | running | worker | `claim` |
 //// | running | ready | worker | `release` |
 //// | running | blocked | worker | `block`, with a reason and a note |
-//// | running | done | worker | `finish` of a task without `review_required` |
-//// | running | review | worker | `finish` of a task with `review_required` |
+//// | running | done | worker | `finish` of a task with `NoReview` |
+//// | running | review | worker | `finish` of a task with `NeedsReview` |
 //// | blocked | ready or todo | owner | `unblock` |
 //// | review | done | owner | `accept` |
 //// | review | ready or todo | owner | `send_back` |
@@ -65,7 +65,19 @@ pub type Event {
 
 /// What a move depends on besides the status.
 pub type Facts {
-  Facts(unfinished_parents: Bool, review_required: Bool)
+  Facts(parents: Parents, acceptance: Acceptance)
+}
+
+/// Whether the tasks that this one waits for are done.
+pub type Parents {
+  AllDone
+  SomeUnfinished
+}
+
+/// Whether a person accepts the result of a task.
+pub type Acceptance {
+  NeedsReview
+  NoReview
 }
 
 pub type BlockReason {
@@ -100,7 +112,7 @@ pub type NewTask {
     task_id: String,
     title: String,
     body: String,
-    review_required: Bool,
+    acceptance: Acceptance,
     parents: List(String),
     assignee: Option(String),
   )
@@ -111,7 +123,7 @@ pub type Task {
     task_id: String,
     title: String,
     body: String,
-    review_required: Bool,
+    acceptance: Acceptance,
     status: Status,
     claim_no: Int,
     block: Option(#(BlockReason, String)),
@@ -150,7 +162,7 @@ pub type Assignment {
     /// The `assignment_no` that the caller saw.
     seen: Int,
     assignee: Option(String),
-    review_required: Bool,
+    acceptance: Acceptance,
   )
 }
 
@@ -189,15 +201,20 @@ pub type Answer {
   SentBack
 }
 
-/// The task row, read after it was locked. `lease_expired` compares the end of
-/// the lease with the clock of the database at that moment.
+/// The end of the lease compared with the clock of the database.
+pub type LeaseState {
+  WithinLease
+  AfterLease
+}
+
+/// The task row, read after it was locked.
 pub type Current {
   Current(
     status: Status,
     claim_no: Int,
-    lease_expired: Bool,
-    unfinished_parents: Bool,
-    review_required: Bool,
+    lease: LeaseState,
+    parents: Parents,
+    acceptance: Acceptance,
   )
 }
 
@@ -213,44 +230,39 @@ pub fn transition(
   event: Event,
   facts: Facts,
 ) -> Result(Status, Refusal) {
-  let waiting = case facts.unfinished_parents {
-    True -> Todo
-    False -> Ready
+  let waiting = case facts.parents {
+    SomeUnfinished -> Todo
+    AllDone -> Ready
   }
-  let finished = case facts.review_required {
-    True -> Review
-    False -> Done
-  }
-  let move = fn(allowed: Bool, to: Status) -> Result(Status, Refusal) {
-    bool.guard(when: allowed, return: Ok(to), otherwise: fn() {
-      Error(NotAllowed)
-    })
+  let finished = case facts.acceptance {
+    NeedsReview -> Review
+    NoReview -> Done
   }
   let by = fn(who: Actor, from: Status) { actor == who && status == from }
-  case event {
-    ParentsFinished ->
-      move(by(System, Todo) && !facts.unfinished_parents, Ready)
-    ParentAdded -> move(by(System, Ready) && facts.unfinished_parents, Todo)
-    LeaseExpired -> move(by(System, Running), Ready)
-    Claim -> move(by(Worker, Ready), Running)
-    Release -> move(by(Worker, Running), Ready)
-    Block -> move(by(Worker, Running), Blocked)
-    Finish -> move(by(Worker, Running), finished)
-    Unblock -> move(by(Owner, Blocked), waiting)
-    Accept -> move(by(Owner, Review), Done)
-    SendBack -> move(by(Owner, Review), waiting)
+  let #(allowed, to) = case event {
+    ParentsFinished -> #(by(System, Todo) && facts.parents == AllDone, Ready)
+    ParentAdded -> #(by(System, Ready) && facts.parents == SomeUnfinished, Todo)
+    LeaseExpired -> #(by(System, Running), Ready)
+    Claim -> #(by(Worker, Ready), Running)
+    Release -> #(by(Worker, Running), Ready)
+    Block -> #(by(Worker, Running), Blocked)
+    Finish -> #(by(Worker, Running), finished)
+    Unblock -> #(by(Owner, Blocked), waiting)
+    Accept -> #(by(Owner, Review), Done)
+    SendBack -> #(by(Owner, Review), waiting)
     Cancel -> {
       let open = [Todo, Ready, Running, Blocked, Review]
-      move(actor == Owner && list.contains(open, status), Cancelled)
+      #(actor == Owner && list.contains(open, status), Cancelled)
     }
+  }
+  case allowed {
+    True -> Ok(to)
+    False -> Error(NotAllowed)
   }
 }
 
 pub fn facts(current: Current) -> Facts {
-  Facts(
-    unfinished_parents: current.unfinished_parents,
-    review_required: current.review_required,
-  )
+  Facts(parents: current.parents, acceptance: current.acceptance)
 }
 
 /// The claim holds the task: it is the newest, running and within its lease.
@@ -258,7 +270,7 @@ pub fn check_live(current: Current, claim_no: Int) -> Result(Nil, Refusal) {
   case
     current.status == Running
     && current.claim_no == claim_no
-    && !current.lease_expired
+    && current.lease == WithinLease
   {
     True -> Ok(Nil)
     False -> Error(StaleClaim)
@@ -324,9 +336,9 @@ pub fn check_links_may_change(status: Status) -> Result(Nil, Refusal) {
 
 /// The move that the parents of a task ask for, if any.
 pub fn follow_parents(current: Current) -> Move {
-  let event = case current.unfinished_parents {
-    True -> ParentAdded
-    False -> ParentsFinished
+  let event = case current.parents {
+    SomeUnfinished -> ParentAdded
+    AllDone -> ParentsFinished
   }
   case transition(current.status, System, event, facts(current)) {
     Ok(status) -> MoveTo(status)
@@ -344,8 +356,7 @@ pub fn assign(
   wanted: Assignment,
 ) -> Result(Step, Refusal) {
   let same =
-    assignee == wanted.assignee
-    && current.review_required == wanted.review_required
+    assignee == wanted.assignee && current.acceptance == wanted.acceptance
   use <- bool.guard(when: same, return: Ok(AlreadyDone))
   use <- bool.guard(
     when: assignment_no != wanted.seen,

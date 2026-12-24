@@ -24,6 +24,7 @@ import hub/task_answer.{
 }
 import hub/turn_access
 import identity
+import task_assignments
 import tasks
 import wisp.{type Request, type Response}
 
@@ -140,7 +141,7 @@ fn add(call: Call, wanted: Wanted) -> Result(tasks.Task, Problem) {
       task_id: id,
       title: wanted.title,
       body: wanted.body,
-      review_required: False,
+      acceptance: task_assignments.no_review,
       parents: [],
       assignee: None,
     )

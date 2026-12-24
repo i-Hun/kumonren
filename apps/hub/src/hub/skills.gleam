@@ -144,7 +144,7 @@ pub fn share(
   person: String,
   skill: Address,
   with: String,
-  given: Bool,
+  grant: skill_hub.Grant,
   seen: Int,
 ) -> Result(registry.Outcome, Stop) {
   use Nil <- result.try(may(ctx, person, rights.Publish, skill.scope))
@@ -154,7 +154,7 @@ pub fn share(
     scope: skill.scope,
     name: skill.name,
     with:,
-    given:,
+    grant:,
     seen:,
     person:,
   )

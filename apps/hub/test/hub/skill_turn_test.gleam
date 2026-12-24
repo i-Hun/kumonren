@@ -157,7 +157,7 @@ fn share(db: pog.Connection, scope: String, name: String, with: String) -> Nil {
       scope:,
       name:,
       with:,
-      given: True,
+      grant: skill_hub.given,
       seen: 0,
       person: "other",
     )

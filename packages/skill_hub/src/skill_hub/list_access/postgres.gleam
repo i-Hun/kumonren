@@ -20,7 +20,7 @@ pub fn list(
   domain.AccessChange(
     with: row.with_scope,
     number: row.change,
-    given: row.given,
+    grant: shared.grant(row.given),
     changed_by: row.changed_by,
     changed_at: row.changed_at,
   )

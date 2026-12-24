@@ -1,5 +1,6 @@
 import gleam/list
 import gleam/option
+import task_assignments
 import tasks
 import tasks/db
 
@@ -30,21 +31,24 @@ pub fn the_same_create_is_repeated_and_other_content_is_refused_test() -> Nil {
   assert db.create(store, board, id, [first]) == Error(tasks.IdReused)
   assert db.create(store, db.fresh("board"), id, [first, second])
     == Error(tasks.IdReused)
-  let other = fn(title, body, review_required) {
+  let other = fn(title, body, acceptance) {
     tasks.create(
       store,
       board_id: board,
       task_id: id,
       title:,
       body:,
-      review_required:,
+      acceptance:,
       parents: [first, second],
       assignee: option.None,
     )
   }
-  assert other("Other", "Body", False) == Error(tasks.IdReused)
-  assert other("Title", "Other", False) == Error(tasks.IdReused)
-  assert other("Title", "Body", True) == Error(tasks.IdReused)
+  assert other("Other", "Body", task_assignments.no_review)
+    == Error(tasks.IdReused)
+  assert other("Title", "Other", task_assignments.no_review)
+    == Error(tasks.IdReused)
+  assert other("Title", "Body", task_assignments.needs_review)
+    == Error(tasks.IdReused)
   // A link removed later does not change what the request was.
   assert tasks.unlink(store, board_id: board, parent_id: first, child_id: id)
     == Ok(tasks.Applied)

@@ -24,7 +24,7 @@ pub fn last(
   |> option.map(fn(row) {
     domain.Access(
       number: row.change,
-      given: row.given,
+      grant: shared.grant(row.given),
       changed_by: row.changed_by,
     )
   })
@@ -35,7 +35,7 @@ pub fn add(
   skill: domain.Key,
   access: ports.NewAccess,
 ) -> Result(Bool, registry.Refusal) {
-  let ports.NewAccess(with:, number:, given:, person:) = access
+  let ports.NewAccess(with:, number:, grant:, person:) = access
   use written <- result.map(
     shared.query(sql.insert_change(
       db,
@@ -43,7 +43,7 @@ pub fn add(
       skill.name,
       with,
       number,
-      given,
+      grant == domain.Given,
       person,
     )),
   )

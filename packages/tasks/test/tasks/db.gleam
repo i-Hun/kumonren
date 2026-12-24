@@ -52,7 +52,7 @@ pub fn create(
     task_id: task,
     title: "Title",
     body: "Body",
-    review_required: False,
+    acceptance: task_assignments.no_review,
     parents:,
     assignee: option.None,
   )
@@ -78,7 +78,7 @@ pub fn reviewed(store: tasks.Store, board: String) -> String {
       task_id: id,
       title: "Title",
       body: "Body",
-      review_required: True,
+      acceptance: task_assignments.needs_review,
       parents: [],
       assignee: option.None,
     )
@@ -145,7 +145,7 @@ pub fn assign(
   task: String,
   from seen: Int,
   to assignee: option.Option(String),
-  review review_required: Bool,
+  acceptance acceptance: task_assignments.Acceptance,
 ) -> Result(tasks.Outcome, tasks.Refusal) {
   task_assignments.assign(
     store,
@@ -153,7 +153,7 @@ pub fn assign(
     task_id: task,
     seen:,
     assignee:,
-    review_required:,
+    acceptance:,
   )
 }
 

@@ -96,13 +96,27 @@ pub fn read(
         domain.Current(
           status:,
           claim_no: row.claim_no,
-          lease_expired: row.lease_expired,
-          unfinished_parents: row.unfinished_parents,
-          review_required: row.review_required,
+          lease: case row.lease_expired {
+            True -> domain.AfterLease
+            False -> domain.WithinLease
+          },
+          parents: case row.unfinished_parents {
+            True -> domain.SomeUnfinished
+            False -> domain.AllDone
+          },
+          acceptance: acceptance(row.review_required),
         )
       #(row, current)
     }
     _ -> Error(ports.StoreDefect(detail: "expected at most one task"))
+  }
+}
+
+/// The column `review_required` as our type.
+pub fn acceptance(review_required: Bool) -> domain.Acceptance {
+  case review_required {
+    True -> domain.NeedsReview
+    False -> domain.NoReview
   }
 }
 
