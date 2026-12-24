@@ -75,7 +75,6 @@ pub fn driver(channel: Channel, settings: Settings) -> Driver {
     },
     run: fn(name, command) { run(channel, name, command) },
     refresh: fn(name, allowed) { refresh(channel, settings, name, allowed) },
-    // OpenShell asks nobody: its own proxy stands in the sandbox.
     at: fn(_) { Ok(None) },
     // A stopped one too: its last denials may be new.
     recorded: fn() { names(channel, fn(_) { True }, <<>>, []) },

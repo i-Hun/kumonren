@@ -11,6 +11,7 @@ import gleam/http/response
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/result
 import gleam/string
 import mist
 import sandbox/domain
@@ -47,6 +48,35 @@ pub fn awake_asks_for_the_pods_of_sandboxes_only_test() -> Nil {
   assert exchange.request.query == Some("labelSelector=kumoren.dev/sandbox")
   answer(exchange, 200, "{\"kind\":\"PodList\",\"items\":[]}")
   assert finish(server) == Ok([])
+}
+
+pub fn the_sandbox_at_an_address_is_the_one_pod_that_has_it_test() -> Nil {
+  let found = fn(name) {
+    "{\"metadata\":{\"name\":\"sandbox-"
+    <> name
+    <> "\",\"labels\":{\"kumoren.dev/sandbox\":\""
+    <> name
+    <> "\"}}}"
+  }
+  let list = fn(items) {
+    "{\"kind\":\"PodList\",\"items\":[" <> string.join(items, ",") <> "]}"
+  }
+  let unreadable = ports.Refused("Kubernetes: unreadable list of pods")
+  use #(body, expected) <- list.each([
+    #(list([found("a-1")]), Ok(Some("a-1"))),
+    #(list([]), Ok(None)),
+    #(list([found("a-1"), found("b-2")]), Ok(None)),
+    #("{}", Error(unreadable)),
+  ])
+  use server <- exercise(fn(driver, _) { driver.at("10.1.2.3") })
+  let assert Ok(exchange) = process.receive(server.seen, within: 4000)
+  assert exchange.request.path == "/api/v1/namespaces/workloads/pods"
+  assert exchange.request.query
+    == Some(
+      "labelSelector=kumoren.dev/sandbox&fieldSelector=status.podIP%3D10.1.2.3",
+    )
+  answer(exchange, 200, body)
+  assert finish(server) |> result.map(option.map(_, domain.value)) == expected
 }
 
 pub fn a_forbidden_list_is_not_an_empty_one_test() -> Nil {

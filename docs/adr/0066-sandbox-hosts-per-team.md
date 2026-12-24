@@ -1,0 +1,29 @@
+# ADR-0066: Hosts of sandboxes per team and agent, changed without a restart
+
+Status: accepted 2026-12-24. Changes [ADR-0050](0050-sandbox-egress.md). Needed by [#288](https://github.com/i-Hun/kumoren/issues/288).
+
+## Context
+One list for the installation is too wide for most teams and too narrow for one. A team needs its own mirror or interface, and a change must not wait for the operator or stop what runs.
+
+## Decision
+- **The list of the operator is the ceiling.** `SANDBOX_HOSTS` and `launcher.hosts` stay, and nothing else adds to it.
+- **An administrator narrows it**, for a team or for the company, on the pages of teams. A team with a list has that one, any other conversation has the list of the company, and without either the ceiling holds. The lists are in `egress.list`, stored together with their entry in the action log.
+- **An agent may only narrow further**, with `hosts` in its file.
+- **The hub tells the launcher at every admission** of a command or a start, so a change holds for the next one. If the hub cannot read the list or the agent, nothing runs.
+- **One sandbox, several operations:** it gets only what all that run allow. Conversations of one person share a sandbox.
+- **Docker:** the launcher gives OpenShell a new policy and waits until the sandbox has loaded it.
+- **Kubernetes:** the launcher is the proxy of the sandboxes, in front of Smokescreen. It knows the caller by the address of its pod, takes only `CONNECT host:443`, checks the list and sends Smokescreen a request of its own. Smokescreen still looks up the name and refuses private addresses.
+- **Refusals go to the action log** with the sandbox and the host.
+
+## Alternatives
+- **One Smokescreen for each list.** A change would rewrite NetworkPolicies and restart proxies, and the launcher would need the right to make both.
+- **Client certificates for sandboxes**, so that one Smokescreen tells them apart. Every sandbox would hold a key, and common programs do not send a certificate to a proxy.
+- **A fork of Smokescreen in Go.** A second language and a proxy of ours that follows somebody else's.
+- **The hub sends changes to the launcher.** A lost message would leave a sandbox wider than the list.
+
+## Consequences
+- The launcher keeps the lists of sandboxes in memory. After its restart the proxy on Kubernetes refuses a sandbox until its next operation. On Docker OpenShell keeps the policy it had.
+- A program that stays behind a command keeps the list of the last operation until the next one.
+- A connection that is open stays open when the list gets narrower.
+- A call with the administrator token of the launcher, without a turn, has the whole ceiling.
+- On Kubernetes all traffic of sandboxes goes through the launcher, so it stops while the launcher restarts.

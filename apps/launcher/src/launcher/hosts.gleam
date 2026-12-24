@@ -60,7 +60,7 @@ pub fn supervised(book: Book) -> ChildSpecification(Nil) {
   |> supervision.map_data(fn(_) { Nil })
 }
 
-pub fn start(book: Book) {
+pub fn start(book: Book) -> actor.StartResult(Subject(Message)) {
   actor.new(State(dict.new()))
   |> actor.named(book.name)
   |> actor.on_message(fn(state, message) {

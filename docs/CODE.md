@@ -17,6 +17,7 @@ packages/agent_loop/ model requests, base tools, calls and answer checks
 packages/identity/   the short-lived token of a turn
 packages/people/     people, sign-in at a company provider and browser sessions
 packages/sandbox/    sandboxes through OpenShell or as Kubernetes pods
+packages/egress/     hosts per team
 packages/ffi/        bridges to packages without types
 packages/mcp_hub/    documents, MCP servers and tools
 packages/mcp_calls/  calls of MCP tools
@@ -110,9 +111,9 @@ The one allowed `panic` is in the `main` of an application, when it cannot start
 
 ## Offline turn replay
 
-From `apps/hub`, with dependencies already installed, set `DATABASE_URL` to a
+From `apps/hub`, with dependencies installed, set `DATABASE_URL` to a
 PostgreSQL copy you may read (prefer a read-only role). Use the turn id, not
-the session id:
+session id:
 
 ```sh
 gleam run -- replay "$TURN_ID"
@@ -123,8 +124,8 @@ needs no model, sandbox or service credentials. It runs the loop from its
 opening with recorded answers and tool outcomes. It checks the loop's ordered
 requests (including full messages, tools and output limits), dispatches,
 journal writes and final answer. It does not reproduce provider formatting,
-billing, context planning or tool effects. The finish is the one the engine
-gave the loop, not a provider stop reason.
+billing, context planning or tool effects. The finish is the engine's,
+not a provider stop reason.
 
 `finished` means a matching answer. `interrupted after event N` means only
 the durable prefix matched a stopped turn; a started call without a result

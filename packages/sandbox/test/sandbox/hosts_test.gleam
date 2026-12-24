@@ -1,6 +1,7 @@
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
+import sandbox
 import sandbox/domain
 
 fn names(text: String) -> Result(List(String), Nil) {
@@ -52,4 +53,16 @@ pub fn a_list_of_an_operation_never_adds_a_host_test() -> Nil {
     == ["mirror.example.com"]
   assert named(Some(["evil.example.com"])) == []
   assert named(Some([])) == []
+}
+
+pub fn a_sandbox_never_reaches_a_host_outside_the_ceiling_test() -> Nil {
+  let assert Ok(ceiling) = domain.hosts("pypi.org,mirror.example.com")
+  let may = fn(allowed, host) { sandbox.may_reach(ceiling, allowed, host) }
+  assert may(None, "pypi.org")
+  assert may(Some(["pypi.org"]), "pypi.org")
+  assert !may(Some(["pypi.org"]), "mirror.example.com")
+  assert !may(None, "evil.example.com")
+  assert !may(Some(["evil.example.com"]), "evil.example.com")
+  assert !may(Some(["pypi.org", "evil.example.com"]), "evil.example.com")
+  assert !sandbox.may_reach([], None, "pypi.org")
 }

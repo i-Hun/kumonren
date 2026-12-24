@@ -3,7 +3,8 @@
 (
 set -euo pipefail
 : "${KUMOREN_URL:?}" "${KUMOREN_TOKEN:?}" "${LAUNCHER_URL:?}" "${LAUNCHER_TOKEN:?}"
-# The caller also defines `hub_operator`: the operator commands of the hub.
+# The caller also defines `hub_operator`, the operator commands of the hub, and
+# `allow HOSTS`, which sets the ceiling of the hosts of sandboxes.
 id="$(date +%s)-$RANDOM"
 proof="proof-$id"
 
@@ -30,11 +31,33 @@ shell() {
   launcher POST /commands "$(jq -nc --arg c "$1" '{command:$c, timeout_seconds:10}')" |
     jq -er 'select(.exit_code == 0 and .timed_out == false and .cut == false) | .output'
 }
+# The pages of teams in the browser of the local user, who is the administrator.
+jar="$(mktemp)"
+csrf=''
+hosts_changed=''
+web() { curl -sS -m 15 -b "$jar" -c "$jar" "$@"; }
+form_key() { # PATH
+  web "$KUMOREN_URL$1" | grep -o '<input[^>]*name="csrf"[^>]*>' | head -n 1 |
+    sed 's/.*value="\([^"]*\)".*/\1/'
+}
+post_form() { # PATH FIELD: a form that the hub accepts redirects
+  local status
+  status=$(web -o /dev/null -w '%{http_code}' --data-urlencode "csrf=$csrf" \
+    --data-urlencode "$2" "$KUMOREN_URL$1")
+  [[ $status == 303 ]] || { echo "agent smoke: POST $1 $2: $status" >&2; return 1; }
+}
 cleanup() {
   local status=$?
+  # The lists and the ceiling go back to what they were: none.
+  if [[ $hosts_changed ]]; then
+    post_form /teams/smoke reset_hosts=yes || status=1
+    post_form /teams reset_hosts=yes || status=1
+  fi
   provider_admin POST /__admin/mappings/reset "{}" >/dev/null || status=1
   start_sandbox && shell "rm -f $proof runs-$id ticks-$id went-on-$id busy-$id" >/dev/null || status=1
   launcher POST /stop >/dev/null || status=1
+  [[ ! $hosts_changed ]] || allow '' || status=1
+  rm -f "$jar"
   exit "$status"
 }
 trap cleanup EXIT
@@ -228,6 +251,73 @@ team_ask team-fail team-fail
 team_turn failed
 turn_sandbox absent
 echo 'ok: a failed team turn removed its sandbox'
+
+# The hosts of sandboxes: the operator sets the ceiling, an administrator narrows
+# it for a team and for everyone else. A change holds for the next command.
+last_action() { # prints the id of the newest entry of the action log
+  local after=0 page
+  while page=$(hub_operator audit "$after") && (($(wc -l <<<"$page") > 1)); do
+    after=$(tail -n 1 <<<"$page" | cut -d ' ' -f 1)
+  done
+  echo "$after"
+}
+logged() { # AFTER PATTERN: an entry after this id comes some seconds later
+  local after page deadline=$((SECONDS + 60))
+  while ((SECONDS < deadline)); do
+    after=$1
+    while page=$(hub_operator audit "$after") && (($(wc -l <<<"$page") > 1)); do
+      ! grep -q -- "$2" <<<"$page" || return 0
+      after=$(tail -n 1 <<<"$page" | cut -d ' ' -f 1)
+    done
+    sleep 2
+  done
+  return 1
+}
+# A turn whose command asks https://pypi.org/. The model answers only when the
+# command said what is wanted.
+reach() { # team|personal NAME reached|refused
+  local question="hosts-$2" command
+  command="curl -sSf -m 15 -o /dev/null https://pypi.org/ && printf 'reached:%s' $question-$id || printf 'refused:%s' $question-$id"
+  stub "$question" '' bash "$(jq -nc --arg command "$command" '{command:$command}')"
+  stub "$question" "$3:$question-$id"
+  if [[ $1 == team ]]; then
+    team_ask "$question" "$question"
+    team_turn "done"
+  else
+    ask "$question" "$question"
+    answered "$question"
+  fi
+}
+# When the main process of the personal sandbox started: a restart changes it.
+born() { shell "cut -d ' ' -f 22 /proc/1/stat"; }
+
+hosts_changed=yes
+allow pypi.org
+csrf=$(form_key /)
+post_form /login "token=$KUMOREN_TOKEN"
+csrf=$(form_key /teams)
+post_form /teams/smoke hosts=pypi.org
+post_form /teams hosts=
+start_sandbox
+since=$(born)
+mark=$(last_action)
+
+reach team team-first reached
+reach personal mine-first refused
+echo 'ok: the team reached the host of its list, and the personal agent did not'
+logged "$mark" 'sandbox\.network  sandbox/local  denied  host=pypi\.org' ||
+  fail 'the refusal is not in the action log'
+echo 'ok: the refusal is in the action log'
+
+post_form /teams hosts=pypi.org
+post_form /teams/smoke hosts=
+reach personal mine-second reached
+reach team team-second refused
+echo 'ok: the next turn got the changed list'
+post_form /teams hosts=
+reach personal mine-third refused
+[[ $(born) == "$since" ]] || fail 'the personal sandbox restarted'
+echo 'ok: a host taken off the list was closed, without a restart of the sandbox'
 trap - EXIT
 cleanup
 )

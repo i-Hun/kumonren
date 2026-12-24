@@ -3,6 +3,7 @@
 
 import audit
 import egress
+import exception
 import gleam/bit_array
 import gleam/crypto
 import gleam/dict
@@ -34,9 +35,11 @@ fn personal(run: fn(Context, String) -> Nil) -> Nil {
   let ctx = context.build(db, config, None)
   support.drain(ctx)
   let name = support.fresh("sandbox")
-  run(support.in_sandbox(ctx, name), name)
   // The list of the company is shared by every test.
-  assert egress.set(db, egress.company, None) == Ok(Nil)
+  use <- exception.defer(fn() {
+    assert egress.set(db, egress.company, None) == Ok(Nil)
+  })
+  run(support.in_sandbox(ctx, name), name)
 }
 
 fn send(
@@ -159,12 +162,22 @@ pub fn a_refused_connection_is_in_the_action_log_test() -> Nil {
 
 pub fn only_an_administrator_changes_the_list_of_a_team_test() -> Nil {
   use ctx, db <- teams_ui_test.with_hub
-  use team, lead, _ <- teams_ui_test.with_team(db)
+  use first <- company_people.with_administrator(db)
+  let lead = teams_ui_test.sign_in(db, "Lena Lead")
+  let team = company_people.team_of(db, first, lead.person.id)
   let path = "/teams/" <> team
   let scope = "team/" <> team
-  use first <- company_people.with_administrator(db)
   let admin = teams_ui_test.sign_in(db, "Ada Admin")
   let store = rights.postgres(db)
+  let assert Ok(_) =
+    rights.change_role(
+      store,
+      scope:,
+      member: lead.person.id,
+      role: Some(rights.Lead),
+      seen: 1,
+      person: first,
+    )
   let assert Ok(_) =
     rights.change_role(
       store,
@@ -174,6 +187,14 @@ pub fn only_an_administrator_changes_the_list_of_a_team_test() -> Nil {
       seen: 0,
       person: first,
     )
+  use <- exception.defer(fn() {
+    assert rights.remove_person(
+        store,
+        member: admin.person.id,
+        by: "installation",
+      )
+      == Ok(Nil)
+  })
   let start = action_log_support.mark(db)
   let save = [#("hosts", "mirror.example.com, pypi.org")]
   assert teams_ui_test.post(ctx, lead, path, save).0 == 404
@@ -197,10 +218,4 @@ pub fn only_an_administrator_changes_the_list_of_a_team_test() -> Nil {
   let assert [_, saved, _] = entries
   assert dict.get(saved.action.facts, "host.0")
     == Ok(audit.Code("mirror.example.com"))
-  assert rights.remove_person(
-      store,
-      member: admin.person.id,
-      by: "installation",
-    )
-    == Ok(Nil)
 }

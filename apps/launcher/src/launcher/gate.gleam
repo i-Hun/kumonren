@@ -9,6 +9,8 @@ import gleam/bit_array
 import gleam/bytes_tree
 import gleam/erlang/process
 import gleam/option.{type Option, None, Some}
+import gleam/otp/actor
+import gleam/otp/static_supervisor
 import gleam/otp/supervision.{type ChildSpecification}
 import gleam/string
 import glisten.{type Connection, Packet, User}
@@ -51,7 +53,7 @@ pub fn start(
   upstream: Upstream,
   bind bind: String,
   listen listen: Int,
-) {
+) -> actor.StartResult(static_supervisor.Supervisor) {
   glisten.new(fn(_) { #(Head(<<>>), None) }, fn(stage, message, connection) {
     case message {
       Packet(bytes) -> receive(stage, bytes, connection, verdict, upstream)

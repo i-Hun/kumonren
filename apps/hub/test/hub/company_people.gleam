@@ -1,5 +1,6 @@
 //// People and teams for the tests of limits and reports.
 
+import exception
 import gleam/bit_array
 import gleam/crypto
 import gleam/option.{None, Some}
@@ -29,16 +30,18 @@ pub fn someone(db: pog.Connection, name: String) -> Person {
 }
 
 /// Runs with the id of an administrator. One who was appointed here is removed
-/// again: another test names the first one.
+/// again, also when an assertion fails: another test names the first one. A
+/// call inside another one gets the local user, who is no administrator.
 pub fn with_administrator(db: pog.Connection, run: fn(String) -> Nil) -> Nil {
   let store = rights.postgres(db)
   let person = someone(db, "Admin").id
   case rights.first_administrator(store, person:) {
     Ok(_) -> {
+      use <- exception.defer(fn() {
+        let assert Ok(Nil) =
+          rights.remove_person(store, member: person, by: "installation")
+      })
       run(person)
-      let assert Ok(Nil) =
-        rights.remove_person(store, member: person, by: "installation")
-      Nil
     }
     Error(rights.AdministratorExists) -> run(people.local_user.id)
     Error(rights.Invalid(_))
