@@ -67,13 +67,11 @@ pub fn run_or(
     name if name == get_file ->
       tools.with_arguments(call, optional_file(), get(hub, run, _))
       |> tools.reported(call)
-    name if name == send_file ->
-      tools.with_arguments(
-        call,
-        decode.at(["path"], decode.string),
-        give(hub, run, _),
-      )
+    name if name == send_file -> {
+      let path = decode.at(["path"], decode.string)
+      tools.with_arguments(call, path, give(hub, run, _))
       |> tools.reported(call)
+    }
     _ -> otherwise()
   }
 }
