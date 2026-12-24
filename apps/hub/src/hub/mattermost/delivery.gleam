@@ -116,12 +116,19 @@ fn finish(
   turn_id: String,
   text: String,
 ) -> Result(Nil, Nil) {
-  use _ <- result.try(attachments.send(context, bot, message, turn_id, text))
-  done(bot, message)
+  use _ <- result.try(send(bot, message, mattermost.limit(text)))
+  use _ <- result.map(done(bot, message))
+  attachments.send(context, bot, message, turn_id, fn() {
+    still_theirs(context, bot, message) == Ok(True)
+  })
 }
 
 fn done(bot: Mattermost, message: Message) -> Result(Nil, Nil) {
   mattermost.done(bot.store, message.post_id) |> log.failed("a result")
+}
+
+fn send(bot: Mattermost, message: Message, text: String) -> Result(Nil, Nil) {
+  bot.api.send(message.channel_id, text, []) |> log.failed("a result")
 }
 
 /// One post for each question of the turn.
@@ -138,10 +145,7 @@ fn card(
   case found {
     Some(card) if message.approval_id != shown -> {
       let question = card.question
-      use _ <- result.try(
-        bot.api.send(message.channel_id, card_text(card), [])
-        |> log.failed("a card"),
-      )
+      use _ <- result.try(send(bot, message, card_text(card)))
       mattermost.card_sent(
         bot.store,
         message.post_id,

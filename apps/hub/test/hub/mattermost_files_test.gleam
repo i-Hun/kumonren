@@ -13,6 +13,7 @@ import hub/context.{Context, Mattermost}
 import hub/mattermost/poller
 import hub/mattermost_support.{type Hub, type Person, Hub}
 import hub/support
+import identity
 import mattermost
 import sessions
 
@@ -134,20 +135,32 @@ pub fn a_post_may_be_a_file_and_nothing_else_test() -> Nil {
 /// The person hears why, and the post does not stop the later ones.
 pub fn a_file_that_cannot_be_kept_refuses_the_post_test() -> Nil {
   use hub <- with_hub
-  use #(bytes, file, reason) <- list.each([
-    #(files.byte_limit + 1, Ok(Some(content)), "a.csv is over 10 MB"),
-    #(6, Ok(None), "a.csv cannot be read"),
-    #(0, Ok(Some(<<>>)), "a.csv is empty"),
+  use #(content, reason) <- list.each([
+    #(None, "cannot be read"),
+    #(Some(<<>>), "is empty"),
   ])
   let person = mattermost_support.linked(hub)
-  let post = with_files(person, "Read", [mattermost.File("f1", "a.csv", bytes)])
-  let seen = pass(hub, person, [post], file, everything)
-  // A file over the limit is not even fetched.
-  assert list.contains(seen, Fetched("f1")) == { bytes <= files.byte_limit }
-  let assert Ok(Said(text:, files: [])) = list.last(seen)
-  assert string.contains(text, reason)
+  let post = with_files(person, "Read", [mattermost.File("f1", "a.csv", 6)])
+  let assert [Fetched("f1"), Said(text:, files: [])] =
+    pass(hub, person, [post], Ok(content), everything)
+  // The name could be a link: it is shown as it is.
+  assert string.contains(text, reason <> ".\n```\na.csv\n```")
   assert mattermost_support.entries(hub, person) == []
   assert mattermost.is_handled(hub.store, post.id) == Ok(True)
+}
+
+pub fn a_file_over_the_limit_is_known_before_any_is_kept_test() -> Nil {
+  use hub <- with_hub
+  let person = mattermost_support.linked(hub)
+  let post =
+    with_files(person, "Read", [
+      mattermost.File("f1", "a.csv", 6),
+      mattermost.File("f2", "b.zip", files.byte_limit + 1),
+    ])
+  let assert [Said(text:, files: [])] =
+    pass(hub, person, [post], Ok(Some(content)), everything)
+  assert string.contains(text, "is over 10 MB.\n```\nb.zip\n```")
+  assert kept(hub, person) == []
 }
 
 pub fn without_a_sandbox_a_file_is_refused_test() -> Nil {
@@ -160,13 +173,21 @@ pub fn without_a_sandbox_a_file_is_refused_test() -> Nil {
   assert string.contains(text, "no sandbox")
 }
 
+/// It waits, but not for ever: the later posts of the channel wait with it.
 pub fn a_file_that_cannot_be_fetched_now_keeps_the_post_test() -> Nil {
   use hub <- with_hub
   let person = mattermost_support.linked(hub)
   let post = with_files(person, "Read", [mattermost.File("f1", "a.csv", 6)])
-  assert pass(hub, person, [post], Error("timeout"), everything)
-    == [Fetched("f1")]
+  let at = fn(seconds) {
+    let clock = identity.clock(now: fn() { post.create_at / 1000 + seconds })
+    let context = Context(..hub.context, clock:)
+    pass(Hub(..hub, context:), person, [post], Error("timeout"), everything)
+  }
+  assert at(300) == [Fetched("f1")]
   assert mattermost.is_handled(hub.store, post.id) == Ok(False)
+  let assert [Fetched("f1"), Said(text:, files: [])] = at(301)
+  assert string.contains(text, "cannot be read")
+  assert mattermost.is_handled(hub.store, post.id) == Ok(True)
 }
 
 /// A turn of this person that gave so many files and ended.
@@ -189,19 +210,20 @@ fn answered(hub: Hub, person: Person, count: Int) -> Nil {
   mattermost_support.finish(hub, turn)
 }
 
-pub fn the_files_of_a_turn_come_with_its_answer_test() -> Nil {
+pub fn the_files_of_a_turn_follow_its_answer_test() -> Nil {
   use hub <- with_hub
   let person = mattermost_support.linked(hub)
   answered(hub, person, 11)
-  let #(uploads, posts) =
+  let #(posts, uploads) =
     pass(hub, person, [], Ok(None), everything)
-    |> list.split(11)
+    |> list.partition(is_post)
+  let channel = person.channel.id
   let names = list.map(kept(hub, person), fn(file) { file.name })
   assert list.length(names) == 11
-  let expected = Uploaded(person.channel.id, "0.csv", content)
-  assert list.contains(uploads, expected)
+  assert uploads
+    == list.map(names, fn(name) { Uploaded(channel, name, content) })
   // A post takes ten files.
-  let assert [Said(text:, files: first), Said(text: "", files: rest)] = posts
+  let assert [Said(text:, files: []), Said("", first), Said("", rest)] = posts
   assert string.contains(text, "the answer")
   assert list.append(first, rest) == names
   assert list.length(first) == mattermost.post_files
@@ -212,15 +234,41 @@ pub fn the_files_of_a_turn_come_with_its_answer_test() -> Nil {
   Nil
 }
 
-/// Its limit for a file may be lower than ours. The answer must not wait.
+fn is_post(seen: Seen) -> Bool {
+  case seen {
+    Said(..) -> True
+    Fetched(_) | Uploaded(..) -> False
+  }
+}
+
+/// Its limit for a file may be lower than ours. The answer is there already and
+/// does not come again.
 pub fn a_file_that_mattermost_refuses_is_named_test() -> Nil {
   use hub <- with_hub
   let person = mattermost_support.linked(hub)
   answered(hub, person, 2)
   let takes = fn(name) { name != "0.csv" }
-  let assert [Uploaded(..), Said(text:, files: ["1.csv"])] =
-    pass(hub, person, [], Ok(None), takes)
-  assert string.contains(text, "could not be posted")
-  assert string.contains(text, "0.csv")
-  assert string.contains(text, "the answer")
+  let assert [
+    Said(text: answer, files: []),
+    Uploaded(..),
+    Said("", ["1.csv"]),
+    Said(text: note, files: []),
+  ] = pass(hub, person, [], Ok(None), takes)
+  assert string.contains(answer, "the answer")
+  assert string.contains(note, "could not be posted")
+  assert string.contains(note, "0.csv")
+  assert pass(hub, person, [], Ok(None), takes) == []
+}
+
+/// An upload takes time, and the account may change hands meanwhile.
+pub fn files_stop_when_the_account_is_unlinked_test() -> Nil {
+  use hub <- with_hub
+  let person = mattermost_support.linked(hub)
+  answered(hub, person, 1)
+  let takes = fn(_) {
+    let assert Ok(Nil) = mattermost.unlink(hub.store, person.id)
+    True
+  }
+  let assert [Said(..), Uploaded(..)] = pass(hub, person, [], Ok(None), takes)
+  Nil
 }

@@ -107,7 +107,8 @@ pub fn files_go_both_ways_test() -> Nil {
   assert process.receive(seen, 0)
     == Ok("/chat/api/v4/files/f1  Bearer bot-token ")
   let assert Ok(sent) = process.receive(seen, 0)
-  let assert Ok(#(address, body)) = string.split_once(sent, " Bearer bot-token ")
+  let assert Ok(#(address, body)) =
+    string.split_once(sent, " Bearer bot-token ")
   assert body == "1;2"
   let assert Ok(#("/chat/api/v4/files", query)) =
     string.split_once(address, " ")
