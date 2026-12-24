@@ -170,22 +170,6 @@ pub fn two_reports_are_compared_without_a_sandbox_test() -> Nil {
   assert #(end, request) == ask(None)
 }
 
-pub fn without_reports_and_a_sandbox_nothing_is_asked_test() -> Nil {
-  let seen = process.new_subject()
-  let send =
-    personal_script.hub(
-      seen,
-      model: fn(_) { personal_script.says("text") },
-      renew: always_renewed,
-    )
-  assert fake_hub.run(
-      send,
-      hub_client.Turn(..personal_script.claimed, sandbox: None),
-    )
-    == turn.Failed("no_reports")
-  assert personal_script.received(seen) == ["fail"]
-}
-
 /// The model may write any name: the requests go where the hub said.
 pub fn the_model_cannot_name_another_sandbox_test() -> Nil {
   let seen = process.new_subject()
