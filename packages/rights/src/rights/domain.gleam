@@ -205,14 +205,23 @@ pub fn manages(
   known known: Bool,
 ) -> Result(Nil, Refusal) {
   let administrator = is_administrator(held)
-  case scope, role_in(held, scope) {
+  case scope {
     // Nobody shares their own scope with other people.
-    Personal(_), _ -> Error(NotFound)
-    _, _ if !known -> Error(NotFound)
-    _, Some(Lead) -> Ok(Nil)
-    Team(_), _ if administrator -> Ok(Nil)
-    Team(_), Some(Member) | Company, _ -> Error(Denied)
-    Team(_), None -> Error(NotFound)
+    Personal(_) -> Error(NotFound)
+    Team(_) | Company if !known -> Error(NotFound)
+    Team(_) ->
+      case role_in(held, scope) {
+        Some(Lead) -> Ok(Nil)
+        Some(Member) if administrator -> Ok(Nil)
+        Some(Member) -> Error(Denied)
+        None if administrator -> Ok(Nil)
+        None -> Error(NotFound)
+      }
+    Company ->
+      case role_in(held, scope) {
+        Some(Lead) -> Ok(Nil)
+        Some(Member) | None -> Error(Denied)
+      }
   }
 }
 
@@ -229,9 +238,13 @@ fn is_administrator(held: List(Held)) -> Bool {
 
 /// A company has administrators and no members: everyone belongs to it.
 pub fn check_role(scope: Scope, role: Option(Role)) -> Result(Nil, Refusal) {
-  case scope, role {
-    Company, Some(Member) -> Error(Invalid(field: "role"))
-    _, _ -> Ok(Nil)
+  case role {
+    None | Some(Lead) -> Ok(Nil)
+    Some(Member) ->
+      case scope {
+        Company -> Error(Invalid(field: "role"))
+        Personal(_) | Team(_) -> Ok(Nil)
+      }
   }
 }
 
@@ -264,9 +277,14 @@ pub fn keeps_administrator(
   member: String,
   role: Option(Role),
 ) -> Result(Nil, Refusal) {
-  case scope, role {
-    Company, None if administrators == [member] -> Error(LastAdministrator)
-    _, _ -> Ok(Nil)
+  case scope {
+    Personal(_) | Team(_) -> Ok(Nil)
+    Company ->
+      case role {
+        Some(Lead) | Some(Member) -> Ok(Nil)
+        None if administrators == [member] -> Error(LastAdministrator)
+        None -> Ok(Nil)
+      }
   }
 }
 

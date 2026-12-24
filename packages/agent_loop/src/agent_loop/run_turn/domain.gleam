@@ -95,8 +95,10 @@ pub type RunResult {
   RunResult(outcome: Outcome, entries: List(Entry))
 }
 
-pub const effect_limit_text =
-  "не выполнено: один вызов с эффектом на ответ модели"
+/// The result of a call that follows a failed change or an unknown outcome in
+/// the same reply.
+pub const not_run_text =
+  "Not run: an earlier call of this reply failed, was interrupted or has an unknown outcome."
 
 pub const aborted_text = "прервано"
 

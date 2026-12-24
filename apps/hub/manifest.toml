@@ -118,6 +118,7 @@ mist = { version = ">= 6.0.3 and < 7.0.0" }
 models = { path = "../../packages/models" }
 people = { path = "../../packages/people" }
 pog = { version = ">= 4.1.0 and < 5.0.0" }
+registry = { path = "../../packages/registry" }
 rights = { path = "../../packages/rights" }
 sessions = { path = "../../packages/sessions" }
 shellout = { version = ">= 1.8.0 and < 2.0.0" }

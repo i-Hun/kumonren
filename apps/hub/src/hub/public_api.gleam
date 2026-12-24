@@ -2,7 +2,7 @@
 //// and `docs/openapi.json` describes each of them; a test compares the two.
 
 import gleam/bytes_tree
-import gleam/http.{type Method, Get, Post}
+import gleam/http.{type Method, Get, Post, Put}
 import gleam/http/request.{type Request as HttpRequest} as http_request
 import gleam/http/response.{type Response as HttpResponse}
 import gleam/list
@@ -14,6 +14,7 @@ import hub/context.{type Context}
 import hub/reply
 import hub/session_api
 import hub/sign_in
+import hub/skills_api
 import hub/tasks_api
 import hub/turn_events
 import mist
@@ -70,6 +71,25 @@ pub fn routes() -> List(Route) {
       of_team(answer_card),
     ),
     Route(Get, ["board"], Answer(read_board)),
+    Route(Get, ["skills"], Answer(skills_api.index)),
+    Route(Get, ["skills", "{name}"], Answer(skills_api.read)),
+    Route(Get, ["skills", "{name}", "history"], Answer(skills_api.history)),
+    Route(Put, ["skills", "{name}", "in-use"], Answer(skills_api.put_in_use)),
+    Route(
+      Get,
+      ["skills", "{name}", "versions", "{version}"],
+      Answer(skills_api.version),
+    ),
+    Route(
+      Put,
+      ["skills", "{name}", "versions", "{version}"],
+      Answer(skills_api.save),
+    ),
+    Route(
+      Post,
+      ["skills", "{name}", "versions", "{version}", "steps"],
+      Answer(skills_api.step),
+    ),
     Route(
       Post,
       ["sessions", "{name}", "turns", "{turn_id}", "approvals", "{id}"],
@@ -120,7 +140,16 @@ pub fn mist_handler(
   }
 }
 
-fn stream(segments: List(String)) {
+fn stream(
+  segments: List(String),
+) -> Result(
+  #(
+    fn(HttpRequest(mist.Connection), Context, List(String)) ->
+      HttpResponse(mist.ResponseData),
+    List(String),
+  ),
+  Nil,
+) {
   case segments {
     ["api", "v1", ..path] ->
       list.find_map(routes(), fn(route) {
