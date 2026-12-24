@@ -10,6 +10,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import gleam/uri
 
 const timeout_ms = 15_000
 
@@ -46,7 +47,46 @@ fn get(url: String, token: String) -> Result(ffi.HttpReply, ffi.HttpFailure) {
   )
 }
 
-pub fn post(
+/// Writes a post with files that were uploaded before.
+pub fn send(
+  base: String,
+  token: String,
+  channel_id: String,
+  message: String,
+  files: List(String),
+) -> Result(Nil, String) {
+  json.object([
+    #("channel_id", json.string(channel_id)),
+    #("message", json.string(message)),
+    #("file_ids", json.array(files, json.string)),
+  ])
+  |> json.to_string
+  |> bit_array.from_string
+  |> post(base <> "/posts", token, "application/json", _)
+  |> result.replace(Nil)
+}
+
+/// Uploads a file for a post of the channel. Gives the id for `send`.
+pub fn upload(
+  base: String,
+  token: String,
+  channel_id: String,
+  name: String,
+  content: BitArray,
+) -> Result(String, String) {
+  let query =
+    uri.query_to_string([#("channel_id", channel_id), #("filename", name)])
+  let url = base <> "/files?" <> query
+  use body <- result.try(post(url, token, "application/octet-stream", content))
+  let ids = decode.list(decode.at(["id"], decode.string))
+  case decoded(body, decode.at(["file_infos"], ids)) {
+    Ok([id]) -> Ok(id)
+    Ok(_) -> Error("an unexpected number of files")
+    Error(detail) -> Error(detail)
+  }
+}
+
+fn post(
   url: String,
   token: String,
   content_type: String,
@@ -84,7 +124,7 @@ fn answer(
   }
 }
 
-pub fn decoded(body: BitArray, decoder: Decoder(a)) -> Result(a, String) {
+fn decoded(body: BitArray, decoder: Decoder(a)) -> Result(a, String) {
   json.parse_bits(body, decoder)
   |> result.replace_error("an unexpected reply")
 }

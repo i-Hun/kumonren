@@ -1,16 +1,13 @@
 //// Mattermost as a surface of the personal agent: its API, the links of
 //// accounts to people and the posts that were handled.
 
-import gleam/bit_array
 import gleam/dict
 import gleam/dynamic/decode.{type Decoder}
 import gleam/int
-import gleam/json
 import gleam/list
 import gleam/option.{type Option, None}
 import gleam/result
 import gleam/string
-import gleam/uri
 import mattermost/accounts/handler as accounts
 import mattermost/accounts/postgres as account_postgres
 import mattermost/hold/postgres as hold_postgres
@@ -337,36 +334,14 @@ pub fn http(url: String, token: String) -> Api {
       rest.read(base <> path, token, posts_decoder())
     },
     send: fn(channel_id, message, files) {
-      json.object([
-        #("channel_id", json.string(channel_id)),
-        #("message", json.string(message)),
-        #("file_ids", json.array(files, json.string)),
-      ])
-      |> json.to_string
-      |> bit_array.from_string
-      |> rest.post(base <> "/posts", token, "application/json", _)
-      |> result.replace(Nil)
+      rest.send(base, token, channel_id, message, files)
     },
     file: fn(file_id) {
       use id <- result.try(rest.identifier(file_id))
       rest.get_file(base <> "/files/" <> id, token)
     },
     upload: fn(channel_id, name, content) {
-      let query =
-        uri.query_to_string([#("channel_id", channel_id), #("filename", name)])
-      let url = base <> "/files?" <> query
-      use body <- result.try(rest.post(
-        url,
-        token,
-        "application/octet-stream",
-        content,
-      ))
-      let ids = decode.list(decode.at(["id"], decode.string))
-      case rest.decoded(body, decode.at(["file_infos"], ids)) {
-        Ok([id]) -> Ok(id)
-        Ok(_) -> Error("an unexpected number of files")
-        Error(detail) -> Error(detail)
-      }
+      rest.upload(base, token, channel_id, name, content)
     },
   )
 }
