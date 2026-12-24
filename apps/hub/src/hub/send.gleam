@@ -247,7 +247,8 @@ fn ask(
           ttl_seconds: context.approval_seconds,
         )
       case asked {
-        Error(approvals.RequestIdReused) -> content(reused_text)
+        Error(approvals.RequestIdReused) ->
+          refuse(context, call, "reused_call_id", reused_text)
         Error(refusal) -> failed(Stored(refusal))
         Ok(_) -> answered(context, gateway, call, text, id, owner)
       }
@@ -282,8 +283,7 @@ fn answered(
   }
 }
 
-/// The budget of the installation, and the limits of the person and their
-/// teams.
+/// The installation budget and the limits of the person and their teams.
 fn within_budget(
   context: Context,
   call: Call,
