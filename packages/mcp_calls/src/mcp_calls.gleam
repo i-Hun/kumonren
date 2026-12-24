@@ -14,6 +14,9 @@ import mcp_calls/keep_call/handler as keep_call
 import mcp_calls/keep_call/postgres
 import mcp_calls/output_schema
 import mcp_calls/ports
+import mcp_calls/read_server/handler as read_server
+import mcp_calls/read_server/http
+import mcp_calls/read_server/offer
 import pog
 
 pub type Gateway =
@@ -103,6 +106,19 @@ pub fn call_tool(
     }
   })
   |> result.unwrap(NoAnswer)
+}
+
+/// Asks a server for its tools and writes the text that would offer them, which
+/// a person reads and then publishes. A tool asks a person each time unless the
+/// server says that it only reads. `key` is the header with its key. The error
+/// says what is wrong.
+pub fn read_server(
+  url url: String,
+  key key: List(#(String, String)),
+) -> Result(String, String) {
+  http.ask(url, key)
+  |> read_server.handle
+  |> result.map(fn(found) { offer.write(url, found.0, found.1) })
 }
 
 /// What the record says about a call that needs no yes.

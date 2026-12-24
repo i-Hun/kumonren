@@ -1,0 +1,149 @@
+//// The tools of a server, read from what servers of both revisions answer.
+
+import gleam/dynamic/decode
+import gleam/json
+import gleam/list
+import gleam/string
+import mcp_calls/ports.{type Answer, type Ask}
+import mcp_calls/read_server/handler
+import mcp_calls/read_server/offer
+
+/// What a request asked for: its method and its cursor.
+fn asked(body: String) -> #(String, String) {
+  let assert Ok(asked) =
+    json.parse(body, {
+      use method <- decode.field("method", decode.string)
+      use cursor <- decode.then(decode.optionally_at(
+        ["params", "cursor"],
+        "",
+        decode.string,
+      ))
+      decode.success(#(method, cursor))
+    })
+  asked
+}
+
+fn result(text: String) -> Result(Answer, String) {
+  let body = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":" <> text <> "}"
+  Ok(#(200, [#("content-type", "application/json")], body))
+}
+
+fn tool(name: String) -> String {
+  "{\"name\":\"" <> name <> "\",\"inputSchema\":{\"type\":\"object\"}}"
+}
+
+fn read(ask: Ask) -> Result(String, String) {
+  case handler.handle(ask) {
+    Ok(#(protocol, offers)) ->
+      Ok(offer.write("https://crm.test/mcp", protocol, offers))
+    Error(problem) -> Error(problem)
+  }
+}
+
+pub fn a_newer_server_is_read_page_by_page_test() -> Nil {
+  let ask = fn(headers, body) {
+    assert list.key_find(headers, "mcp-protocol-version") == Ok("2026-07-28")
+    assert string.contains(body, "io.modelcontextprotocol/protocolVersion")
+    case asked(body) {
+      #("tools/list", "") ->
+        result(
+          "{\"resultType\":\"complete\",\"nextCursor\":\"p2\",\"tools\":["
+          <> tool("find")
+          <> "]}",
+        )
+      #("tools/list", "p2") ->
+        result(
+          "{\"resultType\":\"complete\",\"tools\":[" <> tool("drop") <> "]}",
+        )
+      _ -> Error("not asked for")
+    }
+  }
+  let assert Ok(text) = read(ask)
+  let line = fn(name) {
+    "{\"name\":\""
+    <> name
+    <> "\",\"mode\":\"ask\",\"description\":\""
+    <> name
+    <> "\",\"input_schema\":{\"type\":\"object\"},\"output_schema\":{\"type\":\"string\"}}"
+  }
+  assert text
+    == "{\"url\":\"https://crm.test/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"Tools of https://crm.test/mcp\",\"tools\":[\n"
+    <> line("find")
+    <> ",\n"
+    <> line("drop")
+    <> "\n]}"
+}
+
+pub fn an_older_server_is_greeted_and_keeps_its_session_test() -> Nil {
+  let ask = fn(headers, body) {
+    let session = list.key_find(headers, "mcp-session-id")
+    case asked(body).0, session {
+      "initialize", Error(Nil) ->
+        Ok(#(
+          200,
+          [#("mcp-session-id", "s1")],
+          // Many servers answer with a stream of events.
+          "event: message\r\ndata: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\"}}\r\n\r\n",
+        ))
+      "notifications/initialized", Ok("s1") -> Ok(#(202, [], ""))
+      "tools/list", Ok("s1") -> {
+        assert list.key_find(headers, "mcp-protocol-version")
+          == Ok("2025-06-18")
+        result("{\"tools\":[" <> tool("find") <> "]}")
+      }
+      _, _ -> Ok(#(400, [], "Bad Request: no session"))
+    }
+  }
+  let assert Ok(text) = read(ask)
+  assert string.contains(text, "\"protocol\":\"2025-11-25\"")
+  assert string.contains(text, "\"name\":\"find\"")
+}
+
+/// Only a server that says so itself gets a tool that asks nobody, and only a
+/// schema that is obeyed to the letter is taken over.
+pub fn what_a_tool_says_of_itself_test() -> Nil {
+  let described = fn(more) {
+    let ask = fn(_, _) {
+      result(
+        "{\"resultType\":\"complete\",\"tools\":[{\"name\":\"find\",\"inputSchema\":{}"
+        <> more
+        <> "}]}",
+      )
+    }
+    let assert Ok(text) = read(ask)
+    string.contains(text, _)
+  }
+  let plain = described(",\"title\":\"Find it\",\"description\":\"\"")
+  assert plain("\"mode\":\"ask\"")
+  assert plain("\"description\":\"Find it\"")
+  assert described(",\"annotations\":{\"readOnlyHint\":true}")(
+    "\"mode\":\"allow\"",
+  )
+  assert described(",\"annotations\":{\"readOnlyHint\":false}")(
+    "\"mode\":\"ask\"",
+  )
+  let id = "{\"properties\":{\"id\":{\"type\":\"integer\"}},\"type\":\"object\"}"
+  assert described(",\"outputSchema\":" <> id)("\"output_schema\":" <> id)
+  assert described(
+    ",\"outputSchema\":{\"type\":\"string\",\"pattern\":\"^a\"}",
+  )("\"output_schema\":{\"type\":\"string\"}")
+}
+
+pub fn what_is_wrong_is_said_test() -> Nil {
+  assert read(fn(_, _) { Error("no connection to the server") })
+    == Error("no connection to the server")
+  assert read(fn(_, _) { Ok(#(401, [], "who are you, SECRET?")) })
+    == Error("the server wants a key, or another one: status 401")
+  assert read(fn(_, _) { Ok(#(200, [], "<html>SECRET</html>")) })
+    == Error("the answer to initialize is not what MCP asks for: status 200")
+}
+
+pub fn a_list_without_an_end_is_left_test() -> Nil {
+  let ask = fn(_, body) {
+    case asked(body).0 {
+      "tools/list" -> result("{\"tools\":[],\"nextCursor\":\"again\"}")
+      _ -> result("{\"protocolVersion\":\"2025-11-25\"}")
+    }
+  }
+  assert read(ask) == Error("the list of tools has no end")
+}

@@ -5,11 +5,11 @@ import gleam/bit_array
 import gleam/bool
 import gleam/dynamic/decode.{type Decoder}
 import gleam/int
-import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import mcp_calls/envelope
 import mcp_calls/output_schema.{type Schema, type Value}
 
 pub type Reply {
@@ -47,24 +47,7 @@ const failed_text =
 /// The body is JSON, or a stream of events with the answer among them. `whole`
 /// is for a program: more bytes, and no note behind JSON that it would not read.
 pub fn read(body: String, schema: Schema, whole: Bool) -> Result(Reply, Nil) {
-  case json.parse(body, decoder(schema, whole)) {
-    Ok(reply) -> Ok(reply)
-    Error(_) ->
-      string.replace(body, "\r\n", "\n")
-      |> string.split("\n\n")
-      |> list.find_map(fn(event) {
-        string.split(event, "\n")
-        |> list.filter_map(fn(line) {
-          case line {
-            "data:" <> data -> Ok(string.trim_start(data))
-            _ -> Error(Nil)
-          }
-        })
-        |> string.join("\n")
-        |> json.parse(decoder(schema, whole))
-      })
-      |> result.replace_error(Nil)
-  }
+  envelope.read(body, decoder(schema, whole))
 }
 
 /// One of `result` and `error`. A notification has neither.

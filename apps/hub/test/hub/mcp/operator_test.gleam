@@ -1,17 +1,25 @@
 //// The commands for MCP servers on a real database.
 
 import audit
+import gleam/bit_array
+import gleam/bytes_tree
+import gleam/erlang/process
+import gleam/http/request.{type Request}
+import gleam/http/response
+import gleam/int
 import gleam/list
-import gleam/option.{None}
+import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import hub/action_log_support
 import hub/company_people
 import hub/mcp/operator.{
-  Change, ForgetKey, KeepKey, ListServers, PublishServer, SwitchServer,
+  Change, ForgetKey, KeepKey, ListServers, PublishServer, ReadServer,
+  SwitchServer,
 }
 import hub/support
 import mcp_hub
+import mist
 import simplifile
 
 const body =
@@ -58,6 +66,62 @@ pub fn a_server_is_published_keyed_and_switched_off_test() -> Nil {
   Nil
 }
 
+/// Asks for a key and speaks 2025-11-25 without sessions.
+fn serve() -> String {
+  let port = process.new_subject()
+  let assert Ok(_) =
+    mist.new(fn(received: Request(mist.Connection)) {
+      let assert Ok(received) = mist.read_body(received, 100_000)
+      let assert Ok(body) = bit_array.to_string(received.body)
+      let is = string.contains(body, _)
+      let #(status, reply) = case request.get_header(received, "x-key") {
+        Ok("k") ->
+          case is("tools/list"), is("\"initialize\"") {
+            True, _ -> #(
+              200,
+              "{\"result\":{\"tools\":[{\"name\":\"find\",\"description\":\"Finds\",\"inputSchema\":{\"type\":\"object\"},\"annotations\":{\"readOnlyHint\":true}}]}}",
+            )
+            _, True -> #(
+              200,
+              "{\"result\":{\"protocolVersion\":\"2025-11-25\"}}",
+            )
+            _, _ -> #(202, "")
+          }
+        _ -> #(401, "")
+      }
+      response.new(status)
+      |> response.set_body(mist.Bytes(bytes_tree.from_string(reply)))
+    })
+    |> mist.port(0)
+    |> mist.bind("127.0.0.1")
+    |> mist.after_start(fn(number, _, _) { process.send(port, number) })
+    |> mist.start
+  let assert Ok(number) = process.receive(port, within: 5000)
+  "http://localhost:" <> int.to_string(number) <> "/mcp"
+}
+
+/// Nobody writes the tools of a server by hand.
+pub fn what_was_read_from_a_server_can_be_published_test() -> Nil {
+  use db <- support.with_database
+  use admin <- company_people.with_administrator(db)
+  let run = operator.run(db, vault, _)
+  let url = serve()
+  let file = "/tmp/" <> support.fresh("server")
+  let assert Error(problem) = run(ReadServer(url, None))
+  assert string.contains(problem, "wants a key")
+  let assert Error(_) = run(ReadServer(url, Some(#("x-key", file))))
+  let assert Ok(Nil) = simplifile.write("k\n", to: file)
+  let assert Ok(text) = run(ReadServer(url, Some(#("x-key", file))))
+  assert string.contains(text, "\"mode\":\"allow\",\"description\":\"Finds\"")
+
+  let assert Ok(Nil) = simplifile.write(text, to: file)
+  let name = support.fresh("crm")
+  assert run(Change(admin, "company", name, PublishServer(file)))
+    == Ok(name <> " has version 1.")
+  let assert Ok(Nil) = simplifile.delete(file)
+  Nil
+}
+
 pub fn only_who_may_publish_changes_a_server_test() -> Nil {
   use db <- support.with_database
   use admin <- company_people.with_administrator(db)
@@ -100,6 +164,10 @@ fn has(routes: List(#(String, String)), name: String) -> Bool {
 
 pub fn a_command_is_read_whole_test() -> Nil {
   assert operator.parse(["list"]) == Ok(ListServers)
+  assert operator.parse(["read", "http://crm/mcp"])
+    == Ok(ReadServer("http://crm/mcp", None))
+  assert operator.parse(["read", "http://crm/mcp", "x-key", "f"])
+    == Ok(ReadServer("http://crm/mcp", Some(#("x-key", "f"))))
   assert operator.parse(["publish", "ada", "company", "crm", "f"])
     == Ok(Change("ada", "company", "crm", PublishServer("f")))
   assert operator.parse(["off", "ada", "company", "crm"])
