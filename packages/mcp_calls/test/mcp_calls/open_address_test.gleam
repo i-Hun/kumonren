@@ -54,14 +54,11 @@ pub fn an_address_of_a_person_is_opened_test() -> Nil {
 }
 
 pub fn people_write_addresses_their_own_way_test() -> Nil {
-  let may = may_open(
-    _,
-    [
-      "See Example.com/News, www.a.example and https://b.example/?f[x]=1",
-      "**https://c.example/a** or _d.example_",
-    ],
-    [],
-  )
+  let written = [
+    "See Example.com/News, www.a.example and https://b.example/?f[x]=1",
+    "**https://c.example/a** or _d.example_",
+  ]
+  let may = may_open(_, written, [])
   assert may("https://example.com/News")
   assert may("https://example.com")
   assert may("https://a.example")
@@ -122,14 +119,11 @@ pub fn only_a_web_address_is_opened_test() -> Nil {
 pub fn a_found_page_is_opened_test() -> Nil {
   let found =
     "{\"data\":{\"results\":[{\"title\":\"A\",\"url\":\"https://ru.example/wiki/Кот?a=1&b=2\"}]}}"
-  let may = may_open(_, [], [ports.Answer(address: None, text: found)])
   // A call from a file keeps the text of its tool inside of JSON once more.
-  let wrapped = json.to_string(json.object([#("answer", json.string(found))]))
-  assert may_open(
-    "https://ru.example/wiki/Кот?a=1&b=2",
-    [],
-    [ports.Answer(address: None, text: wrapped)],
-  )
+  let twice = json.to_string(json.object([#("answer", json.string(found))]))
+  let may = may_open(_, [], [ports.Answer(address: None, text: twice)])
+  assert may("https://ru.example/wiki/Кот?a=1&b=2")
+  let may = may_open(_, [], [ports.Answer(address: None, text: found)])
   assert may("https://ru.example/wiki/Кот?a=1&b=2")
   assert may("https://ru.example/wiki/%D0%9A%D0%BE%D1%82?a=1&b=2")
   assert !may("https://ru.example/wiki/Пёс")
@@ -278,7 +272,8 @@ pub fn an_answer_does_not_show_what_the_model_wrote_test() -> Nil {
   let search = fn(query: String) -> Made {
     let arguments =
       json.object([#("query", json.string(query))]) |> json.to_string
-    Made("web/search", None, arguments, True, query <> " https://found.example/1")
+    let result = query <> " https://found.example/1"
+    Made("web/search", None, arguments, True, result)
   }
   use session_id, may <- after([
     read("Changes"),

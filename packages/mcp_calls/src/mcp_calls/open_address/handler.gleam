@@ -72,8 +72,10 @@ fn names(text: String, page: String) -> Bool {
 /// The size of letters means nothing in the name of a host, only after it. The
 /// model may write the host in small letters and the rest as it is.
 fn names_in_capitals(text: String, page: String) -> Bool {
-  let #(host, path) =
-    string.split_once(page, "/") |> result.unwrap(#(page, ""))
+  let #(host, path) = case string.split_once(page, "/") {
+    Ok(parts) -> parts
+    Error(Nil) -> #(page, "")
+  }
   host == string.lowercase(host)
   && string.contains(text, path)
   && names(string.lowercase(text), string.lowercase(page))
@@ -82,8 +84,8 @@ fn names_in_capitals(text: String, page: String) -> Bool {
 fn shows(answer: Answer, page: String) -> Bool {
   // Markdown puts a backslash before the marks inside of an address, and JSON
   // writes the end of a line with one.
-  let text =
-    string.replace(answer.text, "\\n", " ") |> string.replace("\\", "")
+  let text = string.replace(answer.text, "\\n", " ")
+  let text = string.replace(text, "\\", "")
   list.any(forms(page), has_address(text, _))
   || case answer.address {
     None -> False
