@@ -14,9 +14,7 @@ pub fn store(db: pog.Connection, key_id: String, number: Int) -> Store {
   ports.Store(
     find: fn() { find(db, key_id, number) },
     delivered: fn() { sql.keep_delivered(db, key_id, number) |> kept },
-    failed: fn(message) {
-      sql.keep_failed(db, key_id, message.salt) |> kept
-    },
+    failed: fn(message) { sql.keep_failed(db, key_id, message.salt) |> kept },
   )
 }
 

@@ -226,9 +226,7 @@ pub fn a_key_that_is_revoked_meanwhile_gets_no_address_test() -> Nil {
   let set = webhook_support.turn_on(key.id, webhook_support.url)
   let requests = [set, revoke(key)]
   list.each(requests, fn(request) {
-    process.spawn(fn() {
-      process.send(done, support.send(context, request).0)
-    })
+    process.spawn(fn() { process.send(done, support.send(context, request).0) })
   })
   list.each(requests, fn(_) {
     let assert Ok(_) = process.receive(done, within: 5000)
