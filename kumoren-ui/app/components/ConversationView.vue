@@ -12,11 +12,13 @@ const nothing = { settled_micro: 0, held_micro: 0 }
 
 onMounted(() => void chat.open(address))
 onBeforeUnmount(chat.close)
-// Somebody else has signed in from another tab: the store forgot what it had.
+// Nothing is read while nobody is signed in. Afterwards, or when somebody else
+// has signed in from another tab, the store has nothing of it any more.
 watch(
   () => session.person?.id,
   (id) => {
-    if (id !== undefined) void chat.open(address)
+    if (id === undefined) chat.close()
+    else void chat.open(address)
   },
 )
 useHead({ title: () => `${title.value.slice(0, 80)} · Kumoren` })

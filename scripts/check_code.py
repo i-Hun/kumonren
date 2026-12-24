@@ -79,7 +79,7 @@ class Checker:
                 strip(path.read_text())
             )
             for home in projects.values()
-            for part in ("src", "test")
+            for part in ("src", "test", "dev")
             for path in (home / part).rglob("*.gleam")
         }
         for path in self.files():
@@ -155,8 +155,10 @@ class Checker:
         generated = path.name == "sql.gleam"
         line_of = lambda match: code.count("\n", 0, match.start()) + 1
 
-        if not generated and raw.count("\n") > self.rules["max_lines"]:
-            self.report(path, 1, f"longer than {self.rules['max_lines']} lines")
+        long = self.rules.get("long_files", {})
+        limit = long.get(path.relative_to(self.root).as_posix(), self.rules["max_lines"])
+        if not generated and raw.count("\n") > limit:
+            self.report(path, 1, f"longer than {limit} lines")
         if home != self.root / self.rules["ffi"]["package"]:
             for match in re.finditer(r"@external\b", code):
                 self.report(path, line_of(match), "@external belongs to the ffi package")

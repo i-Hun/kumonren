@@ -12,8 +12,8 @@ case "$version" in
 esac
 node="kindest/node:v$version@sha256:$digest"
 tag="$(date +%s)"
-secret() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
 kube() { kubectl --context kind-kumoren --namespace kumoren "$@"; }
+. deploy/kind/secrets.sh
 
 kind get clusters 2>/dev/null | grep -qx kumoren ||
   kind create cluster --name kumoren --image "$node" --config deploy/kind/cluster.yaml --wait 120s
@@ -40,46 +40,7 @@ for part in hub engine launcher migrate sandbox; do
 done
 
 if ! kube get secret kumoren >/dev/null 2>&1; then
-  password="$(secret)"
-  kube apply -f - <<END
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: kumoren
-  labels:
-    pod-security.kubernetes.io/enforce: restricted
----
-apiVersion: v1
-kind: Secret
-metadata:
-  name: postgres
-stringData:
-  POSTGRES_PASSWORD: $password
----
-apiVersion: v1
-kind: Secret
-metadata:
-  name: kumoren
-stringData:
-  DATABASE_URL: postgres://kumoren:$password@postgres:5432/kumoren
-  KUMOREN_TOKEN: $(secret)
-  KUMOREN_ENGINE_TOKEN: $(secret)
-  KUMOREN_TURN_KEY: $(secret)
-  LAUNCHER_TOKEN: $(secret)
-  KUMOREN_MODEL_URL: "http://provider:8080/v1"
-  KUMOREN_MODEL_KEY: $(secret)
-  KUMOREN_MODEL_TIMEOUT_SECONDS: "30"
-  KUMOREN_MODEL: "synthetic-model"
-  KUMOREN_MODEL_PROFILE: "guided"
-  KUMOREN_PRICE_VERSION: "synthetic-1"
-  KUMOREN_INPUT_PRICE: "1000000"
-  KUMOREN_OUTPUT_PRICE: "1000000"
-  KUMOREN_MAX_OUTPUT_TOKENS: "1000"
-  KUMOREN_CONTEXT_TOKENS: "32000"
-  KUMOREN_BUDGET_MICRO: "1000000"
-  KUMOREN_TURN_LIMIT_MICRO: "100000"
-  KUMOREN_TURN_REQUEST_LIMIT: "12"
-END
+  create_secrets
 else
   kube patch secret kumoren --type=merge -p '{"stringData":{"KUMOREN_MODEL_URL":"http://provider:8080/v1","KUMOREN_CONTEXT_TOKENS":"32000","KUMOREN_TURN_REQUEST_LIMIT":"12","KUMOREN_MODEL_PROFILE":"guided"}}'
 fi
