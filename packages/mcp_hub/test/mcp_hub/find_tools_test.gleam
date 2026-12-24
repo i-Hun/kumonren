@@ -175,16 +175,22 @@ pub fn an_ending_does_not_hide_a_word_test() {
   assert #(text, found_in([#("x", text)], asked)) == #(text, ["git/x"])
 }
 
+/// A capital letter in the question changes nothing.
+pub fn a_part_of_a_product_name_finds_no_other_product_test() {
+  let tools = [#("add", "Adds to GitLab"), #("create_long", "Adds to GitHub")]
+  assert found_in(tools, "GitHub") == ["git/create_long"]
+}
+
 /// Names of tools and products are written in many ways.
 pub fn a_name_is_found_whole_and_by_its_parts_test() {
   let same = fn(name, asked) {
-    list.each(asked, fn(asked) {
-      assert #(asked, found_in([#("x", name)], asked)) == #(asked, ["git/x"])
-      assert #(name, found_in([#("x", asked)], name)) == #(name, ["git/x"])
-    })
+    use asked <- list.each(asked)
+    assert #(asked, found_in([#("x", name)], asked)) == #(asked, ["git/x"])
   }
   same("GitHub", ["github", "GitHub"])
+  same("github", ["GitHub"])
   same("PostgreSQL", ["postgresql"])
+  same("getPRById", ["PR", "id"])
   same("getPRStatus", ["status", "pr", "getprstatus"])
   same("OAuth2Token", ["token", "oauth2", "oauth2token"])
   same("SHA256", ["sha256"])

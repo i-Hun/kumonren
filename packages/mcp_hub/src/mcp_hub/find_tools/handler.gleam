@@ -46,7 +46,10 @@ pub fn handle(
     list.flat_map(servers, fn(found) {
       let #(entry, server) = found
       use tool <- list.map(server.tools)
-      #(ranking.scores(words, entry, server, tool), describe(entry, tool))
+      #(
+        ranking.scores(words, entry, server, tool),
+        #(string.length(tool.name), describe(entry, tool)),
+      )
     })
   let weights = weights(list.map(answers, fn(answer) { answer.0 }))
   list.map(answers, fn(answer) {
@@ -55,15 +58,15 @@ pub fn handle(
   })
   |> list.filter(fn(scored) { scored.0 > 0 })
   |> list.sort(fn(a, b) {
-    let a_name = { a.1 }.reference
-    let b_name = { b.1 }.reference
+    let #(a_score, #(a_length, a)) = a
+    let #(b_score, #(b_length, b)) = b
     // `report` comes before `get_report`.
-    int.compare(b.0, a.0)
-    |> order.break_tie(int.compare(string.length(a_name), string.length(b_name)))
-    |> order.break_tie(string.compare(a_name, b_name))
+    int.compare(b_score, a_score)
+    |> order.break_tie(int.compare(a_length, b_length))
+    |> order.break_tie(string.compare(a.reference, b.reference))
   })
   |> list.take(found_limit)
-  |> list.map(fn(scored) { scored.1 })
+  |> list.map(fn(scored) { scored.1.1 })
 }
 
 /// A word says more when fewer tools have it: `the` is in most of them.

@@ -31,10 +31,13 @@ pub fn scores(
   int.max(best, score)
 }
 
-/// The first words of a question.
+/// The first words of a question, each only as a whole: a part of `GitHub` would
+/// find `GitLab`.
 pub fn words(text: String) -> List(String) {
   string.slice(text, 0, question_limit)
-  |> split
+  |> codes
+  |> plain_words
+  |> list.unique
   |> list.take(words_limit)
 }
 
@@ -72,13 +75,16 @@ fn singular(word: String) -> String {
 /// Words between marks, and also the parts of a name like `findCustomer`. The
 /// name stays a word too, so `github` finds `GitHub`.
 fn split(text: String) -> List(String) {
-  let codes =
-    string.to_utf_codepoints(text) |> list.map(string.utf_codepoint_to_int)
+  let codes = codes(text)
   [codes, parts(codes, Other, []) |> list.reverse]
   |> list.map(plain_words)
   |> list.transpose
   |> list.flatten
   |> list.unique
+}
+
+fn codes(text: String) -> List(Int) {
+  string.to_utf_codepoints(text) |> list.map(string.utf_codepoint_to_int)
 }
 
 fn plain_words(codes: List(Int)) -> List(String) {
@@ -111,7 +117,12 @@ fn parts(codes: List(Int), before: Kind, seen: List(Int)) -> List(Int) {
     [] -> seen
     [code, ..rest] -> {
       let this = kind(code)
-      let word_follows = list.take(rest, 2) |> list.map(kind) == [Small, Small]
+      let word_follows = case list.take(rest, 2) |> list.map(kind) {
+        [Small, Small] -> True
+        // The `s` of `APIs`, but not the `y` of `PRById`.
+        [Small, ..] -> list.first(rest) != Ok(115)
+        _ -> False
+      }
       let #(starts, this) = case this, before {
         Capitals(_), Small | Capitals(_), Digit -> #(True, this)
         Capitals(_), Capitals(count) -> #(
