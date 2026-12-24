@@ -30,6 +30,7 @@ pub fn both_ends(text: String, limit: Int) -> String {
   }
 }
 
+/// The longest beginning within so many bytes that ends with a whole character.
 pub fn start(text: String, bytes: Int) -> String {
   start_loop(<<text:utf8>>, int.min(bytes, string.code_unit_size(text)))
 }

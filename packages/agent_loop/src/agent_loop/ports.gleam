@@ -3,6 +3,7 @@
 import gleam/json
 import gleam/option.{type Option}
 
+/// One message of the transcript, as every model gets it.
 pub type Message {
   System(text: String)
   User(text: String)
@@ -13,6 +14,7 @@ pub type Message {
   ToolResult(call_id: String, content: String, image: Option(String))
 }
 
+/// What a model is told about a tool. `parameters` is a JSON schema.
 pub type Tool {
   Tool(name: String, description: String, parameters: json.Json)
 }
@@ -22,6 +24,7 @@ pub type ToolCall {
   ToolCall(id: String, name: String, arguments: String)
 }
 
+/// Why a port gave no result.
 pub type PortError {
   /// The outcome may be unknown. Repeat only with the same request key.
   Unavailable

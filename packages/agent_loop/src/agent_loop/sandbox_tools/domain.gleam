@@ -14,6 +14,8 @@ import gleam/option.{type Option, None}
 import gleam/result
 import gleam/string
 
+/// A checked call. Every default is filled in and every number is within its
+/// limits.
 pub type Request {
   Read(path: String, offset: Int, limit: Int)
   Search(
@@ -28,14 +30,19 @@ pub type Request {
   Bash(command: String, seconds: Int)
 }
 
+/// Lines that one read gives, unless the call says otherwise.
 pub const read_lines = 3000
 
+/// Matches that one search gives, unless the call says otherwise.
 pub const search_matches = 100
 
+/// A call may not ask for more matches.
 pub const search_matches_limit = 1000
 
+/// Time limit of a bash command, unless the call says otherwise.
 pub const bash_seconds = 300
 
+/// A call may not ask for more time.
 pub const bash_seconds_limit = 600
 
 /// The largest number a shell can count with.
@@ -58,6 +65,7 @@ pub fn invalid_call_to_string(invalid: InvalidCall) -> String {
   }
 }
 
+/// Checks the arguments that the model wrote. Nothing has run when it fails.
 pub fn parse(call: ToolCall) -> Result(Request, InvalidCall) {
   use decoder <- result.try(case call.name {
     "read" -> Ok(read())

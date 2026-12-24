@@ -61,6 +61,8 @@ pub fn problem_to_string(problem: Problem) -> String {
   }
 }
 
+/// The report of a tool, at most `limit` bytes. For bash any exit code is a
+/// report and only the time limit is a failure.
 pub fn reply(
   request: Request,
   output: Output,

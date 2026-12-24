@@ -28,6 +28,8 @@ pub type Message =
 pub type ToolCall =
   ports.ToolCall
 
+/// Why a port gave no result: a refusal with a code, or an outcome that may be
+/// unknown.
 pub type PortError =
   ports.PortError
 
@@ -170,6 +172,8 @@ pub type TurnEnd {
   TurnJournalLost(PortError)
 }
 
+/// `entries` is the whole journal as far as it was recorded, with the entries
+/// that `run_turn` got.
 pub type TurnResult {
   TurnResult(end: TurnEnd, entries: List(TurnEntry))
 }

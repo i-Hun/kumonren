@@ -16,12 +16,15 @@ pub type Entry {
   Held(call_id: String)
 }
 
+/// Why the model stopped writing. `Length` means that the output limit cut its
+/// reply.
 pub type Finish {
   Stop
   ToolUse
   Length
 }
 
+/// One reply of the model. `reasoning` is "" when it gave none.
 pub type Completion {
   Completion(
     text: String,
@@ -41,12 +44,16 @@ pub type ModelRequest {
   )
 }
 
+/// What people want from a running turn. A stop answers the open calls as
+/// aborted; a pause leaves them open.
 pub type Control {
   Continue
   StopRequested
   PauseRequested
 }
 
+/// All that a turn needs from outside. The loop itself has no clock and no
+/// network.
 pub type Ports {
   Ports(
     complete: fn(ModelRequest) -> Result(Completion, ports.PortError),
@@ -61,6 +68,8 @@ pub type Ports {
   )
 }
 
+/// The limits of one turn. `request_limit` counts the answers in its journal,
+/// also those from before a restart.
 pub type Config {
   Config(
     tools: List(tools.Tool),
@@ -70,6 +79,7 @@ pub type Config {
   )
 }
 
+/// Why a turn failed without an answer.
 pub type Failure {
   ModelUnavailable
   ModelDenied(code: String)
@@ -80,6 +90,8 @@ pub type Failure {
   OutputLimitReached
 }
 
+/// How one run ended. After `Paused` and `WaitingForHuman` the same journal can
+/// go on.
 pub type Outcome {
   Finished(text: String)
   Stopped
@@ -91,6 +103,7 @@ pub type Outcome {
   JournalLost(ports.PortError)
 }
 
+/// `entries` is the whole journal as far as it was recorded.
 pub type RunResult {
   RunResult(outcome: Outcome, entries: List(Entry))
 }
@@ -100,10 +113,14 @@ pub type RunResult {
 pub const not_run_text =
   "Not run: an earlier call of this reply failed, was interrupted or has an unknown outcome."
 
+/// The result of a call that a stop of the turn left without one.
 pub const aborted_text = "прервано"
 
+/// The result of a call that did not start because a correction came first.
 pub const skipped_text = "Skipped: the user sent a correction."
 
+/// The result of every call in a reply that the output limit cut. None of them
+/// ran.
 pub const length_text = "не выполнено: ответ обрезан лимитом вывода"
 
 /// Tells the model what became of a cut reply without calls. The journal counts
@@ -114,6 +131,7 @@ pub const cut_reply_text =
 /// More cut replies in a row end the turn.
 pub const cut_replies_limit = 3
 
+/// Whether the text of an error says that the call may have had an effect.
 pub fn uncertain(content: String) -> Bool {
   content == tools.sandbox_unavailable_text
   || content == unknown_outcome_text
@@ -121,11 +139,16 @@ pub fn uncertain(content: String) -> Bool {
   || content == missing_report_text
 }
 
+/// The error of a tool whose process died. It may have had an effect.
 pub const crashed_text = "инструмент упал в своём процессе"
 
+/// The result of a call that was started before a restart. It may have run and
+/// is not run again.
 pub const unknown_outcome_text =
   "исход неизвестен: движок прервался во время вызова, повторно не выполнялся"
 
+/// The result of a call that ran without a report. It may have had an effect.
 pub const missing_report_text = "нет отчёта: инструмент не сообщил результат"
 
+/// The result of a call whose arguments are not a JSON object. It did not run.
 pub const invalid_arguments_text = "аргументы вызова не являются JSON-объектом"
