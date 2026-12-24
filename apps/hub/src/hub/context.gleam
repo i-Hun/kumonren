@@ -213,7 +213,7 @@ pub fn build(
         ),
       )
     }),
-    memory_engine: option.map(config.memory, memory_setting.engine),
+    memory_engine: option.map(config.memory, memory_setting.engine(_, db)),
     approval_seconds: config.approval_seconds,
     mattermost: option.map(config.mattermost, fn(settings) {
       let mattermost_settings.Settings(url:, token:) = settings

@@ -47,7 +47,7 @@ pub fn main() -> Nil {
       use db <- result.try(one_connection())
       memory_indexer.rebuild(
         db,
-        memory_setting.engine(setting),
+        memory_setting.engine(setting, db),
         patience: memory_indexer.patience,
       )
       |> result.map(io.println)

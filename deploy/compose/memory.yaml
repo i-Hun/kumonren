@@ -1,16 +1,27 @@
-# The search in memory records, with Hindsight as its engine. Put both of these
-# into deploy/compose/.env and run ./up.sh:
+# The search in memory records, with Hindsight as its engine unless you choose
+# PostgreSQL. Put both of these into deploy/compose/.env and run ./up.sh:
 #   COMPOSE_FILE=compose.yaml:memory.yaml
 #   KUMOREN_HINDSIGHT_KEY=a random value of at least 32 characters
 # The key is used for nothing else. Without the first line the hub has a key and
 # no address, and does not start. PostgreSQL holds the records. The index here is
 # made from them, and the hub builds it.
 #
+# The other engine is `postgres`: the hub keeps the index in its own database
+# and asks the two model servers itself. To switch, set
+# KUMOREN_MEMORY_ENGINE=postgres (or hindsight again) in .env, then
+#   docker compose up -d hub
+#   docker compose exec hub /app/entrypoint.sh run rebuild-memory-index
+# Until that has ended nobody searches. The index of Hindsight stays in its
+# server, which you may then stop.
+#
 # The two model servers have no authentication. They publish no port, so only
 # the containers in their networks reach them. Keep it so.
 services:
   hub:
     environment:
+      KUMOREN_MEMORY_ENGINE: ${KUMOREN_MEMORY_ENGINE:-hindsight}
+      KUMOREN_EMBEDDINGS_URL: http://embeddings:80
+      KUMOREN_RERANKER_URL: http://reranker:80
       KUMOREN_HINDSIGHT_URL: http://hindsight:8888
       KUMOREN_HINDSIGHT_KEY: ${KUMOREN_HINDSIGHT_KEY:?a random value of at least 32 characters}
     networks: [memory]

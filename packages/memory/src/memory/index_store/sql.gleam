@@ -52,6 +52,24 @@ where change.record_id = done.record_id and change.version = done.version;
   |> pog.execute(db)
 }
 
+/// Runs the `empty_vectors` query
+/// defined in `./src/memory/index_store/sql/empty_vectors.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn empty_vectors(
+  db: pog.Connection,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "delete from memory.vector;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `finish_build` query
 /// defined in `./src/memory/index_store/sql/finish_build.sql`.
 ///

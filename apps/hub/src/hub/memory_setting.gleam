@@ -9,9 +9,12 @@ import gleam/string
 import hub/base_url
 import hub/company.{type Problem, Invalid, Missing}
 import memory
+import pog
 
 pub type Setting {
   Hindsight(url: String, key: String)
+  /// The PostgreSQL of the hub, with the two model servers.
+  Postgres(embeddings_url: String, reranker_url: String)
 }
 
 const engine_name = "KUMOREN_MEMORY_ENGINE"
@@ -19,6 +22,10 @@ const engine_name = "KUMOREN_MEMORY_ENGINE"
 const url_name = "KUMOREN_HINDSIGHT_URL"
 
 const key_name = "KUMOREN_HINDSIGHT_KEY"
+
+const embeddings_name = "KUMOREN_EMBEDDINGS_URL"
+
+const reranker_name = "KUMOREN_RERANKER_URL"
 
 const key_minimum = 32
 
@@ -32,14 +39,30 @@ const other_secrets = [
 /// The longest that a person waits for the engine.
 const search_timeout_ms = 10_000
 
-/// Nothing set means no search. With a part of the settings the hub does not
-/// start. An empty value counts as not set, because Compose passes those.
+/// Nothing set means no search. With a part of the settings of the chosen engine
+/// the hub does not start. The addresses of the models may stay set for another
+/// engine, so that one setting changes it. An empty value counts as not set,
+/// because Compose passes those.
 pub fn read(
   get: fn(String) -> Result(String, Nil),
 ) -> Result(Option(Setting), Problem) {
   let value = fn(name) { get(name) |> result.unwrap("") }
   let key = value(key_name)
+  use _ <- result.try(
+    list.try_each([embeddings_name, reranker_name], fn(name) {
+      case value(name) {
+        "" -> Ok(Nil)
+        url -> base_url.check(url, or: Invalid(name))
+      }
+    }),
+  )
   case value(engine_name), value(url_name) {
+    "postgres", _ ->
+      case value(embeddings_name), value(reranker_name) {
+        "", _ -> Error(Missing(embeddings_name))
+        _, "" -> Error(Missing(reranker_name))
+        embeddings, reranker -> Ok(Some(Postgres(embeddings, reranker)))
+      }
     "", "" if key == "" -> Ok(None)
     "", "" | "hindsight", "" -> Error(Missing(url_name))
     "", url | "hindsight", url -> {
@@ -77,9 +100,17 @@ fn is_key(key: String) -> Bool {
   })
 }
 
-pub fn engine(setting: Setting) -> memory.Engine {
+/// `db` is where the engine `postgres` keeps its index.
+pub fn engine(setting: Setting, db: pog.Connection) -> memory.Engine {
   case setting {
     Hindsight(url:, key:) ->
       memory.hindsight(url:, key:, timeout_ms: search_timeout_ms)
+    Postgres(embeddings_url:, reranker_url:) ->
+      memory.postgres_engine(
+        db,
+        embeddings_url:,
+        reranker_url:,
+        timeout_ms: search_timeout_ms,
+      )
   }
 }

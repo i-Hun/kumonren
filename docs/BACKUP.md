@@ -6,7 +6,7 @@ The scripts are in [deploy/backup](../deploy/backup). A backup is a directory on
 
 | In `KUMOREN_BACKUP_DIR/<UTC time>/` | |
 |---|---|
-| `db.dump` | The database of the hub |
+| `db.dump` | The hub database without memory index |
 | `rights.tsv` | Roles, shared skills and disabled people |
 | `disks/<sandbox>.tar` | `/sandbox` of each personal agent |
 | `config.env` | Compose only: settings from a fixed list. Others are only named |

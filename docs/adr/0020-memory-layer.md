@@ -7,7 +7,7 @@ Agents need continuity without a live pod, team memory, and governed organisatio
 
 ## Decision
 - **One path:** only the hub reaches memory. Its records in PostgreSQL are the source of truth ([`packages/memory`](../../packages/memory/src/memory.gleam)).
-- **Replaceable search engine:** search stands behind one port and one deployment setting, `KUMOREN_MEMORY_ENGINE`; changing it needs no change of code. Default: Hindsight (MIT) with the reranker bge-reranker-v2-m3. Second: PostgreSQL of the hub, multilingual-e5-small vectors with the same reranker; it is added next, and until then the setting accepts only `hindsight`. Every engine passes the shared contract tests.
+- **Replaceable search engine:** search stands behind one port and one deployment setting, `KUMOREN_MEMORY_ENGINE`; changing it needs no change of code. Default: Hindsight (MIT) with the reranker bge-reranker-v2-m3. Second: PostgreSQL of the hub, multilingual-e5-small vectors (exact cosine over `bytea`, no pgvector) with the same reranker for the best 300. Every engine passes the shared contract tests.
 - **An index is derived.** One command builds it again from the records. The operator switches by hand and then rebuilds; there is no automatic failover and never a second index.
 - **The hub decides rights, not the engine.** An engine gets the allowed scopes and returns only ids; the hub then reads rights and texts as they are now. So a right that was taken away works at once on a warm index, and a wrong engine discloses nothing.
 - Operations: scoped retain, recall, correction, deletion, export. Sessions, tasks, checkpoints are never recall-authoritative.
@@ -43,5 +43,5 @@ docker run --rm -d -p 127.0.0.1:18888:8888 -e HINDSIGHT_API_LLM_PROVIDER=none \
 ```
 
 ## Consequences
-- No engine is in the backup: a restore builds the index again. After a change of the embedding model run `rebuild-memory-index`: nothing detects it.
+- No engine is in the backup: a restore builds the index again. The dump leaves out the data of `memory.vector`. After a change of the embedding model run `rebuild-memory-index`: nothing detects it.
 - Hindsight needs no plugin of ours: it holds one bank, takes one key, and only the hub reaches it. Recall latency budgets: [§8](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/08-memory-and-knowledge.md).

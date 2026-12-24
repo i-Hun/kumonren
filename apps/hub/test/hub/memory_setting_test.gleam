@@ -5,7 +5,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/config.{Invalid, Missing}
-import hub/memory_setting.{Hindsight}
+import hub/memory_setting.{Hindsight, Postgres}
 import hub/support
 
 const engine = "KUMOREN_MEMORY_ENGINE"
@@ -14,7 +14,15 @@ const url = "KUMOREN_HINDSIGHT_URL"
 
 const key = "KUMOREN_HINDSIGHT_KEY"
 
+const embeddings_url = "KUMOREN_EMBEDDINGS_URL"
+
+const reranker_url = "KUMOREN_RERANKER_URL"
+
 const address = "http://hindsight:8888"
+
+const embeddings = "http://embeddings:80"
+
+const reranker = "http://reranker:80"
 
 const secret = "a-test-word-a-test-word-a-test-word-a"
 
@@ -84,4 +92,40 @@ pub fn the_key_is_no_other_secret_test() -> Nil {
   ])
   assert read([#(url, address), #(key, secret), #(other, secret)])
     == Error(Invalid(key))
+}
+
+pub fn postgres_needs_the_addresses_of_both_models_test() -> Nil {
+  let chosen = Ok(Some(Postgres(embeddings, reranker)))
+  let models = [#(embeddings_url, embeddings), #(reranker_url, reranker)]
+  assert read([#(engine, "postgres"), ..models]) == chosen
+  // One setting changes the engine: the other addresses may stay.
+  assert read([#(engine, "postgres"), #(url, address), #(key, secret), ..models])
+    == chosen
+  assert read([#(url, address), #(key, secret), ..models])
+    == Ok(Some(Hindsight(address, secret)))
+  assert read(models) == Ok(None)
+
+  assert read([#(engine, "postgres")]) == Error(Missing(embeddings_url))
+  assert read([#(engine, "postgres"), #(embeddings_url, embeddings)])
+    == Error(Missing(reranker_url))
+  assert read([#(engine, "postgres"), #(reranker_url, reranker)])
+    == Error(Missing(embeddings_url))
+}
+
+pub fn a_wrong_address_of_a_model_stops_the_hub_test() -> Nil {
+  use name <- list.each([embeddings_url, reranker_url])
+  use chosen <- list.each(["", "hindsight", "postgres"])
+  use value <- list.each(["embeddings:80", "http://embeddings/"])
+  let other = case name == embeddings_url {
+    True -> #(reranker_url, reranker)
+    False -> #(embeddings_url, embeddings)
+  }
+  assert read([
+      #(engine, chosen),
+      #(url, address),
+      #(key, secret),
+      #(name, value),
+      other,
+    ])
+    == Error(Invalid(name))
 }

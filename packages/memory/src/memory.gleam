@@ -35,10 +35,12 @@ import memory/index_store/postgres as index_store
 import memory/list_records/handler as list_handler
 import memory/list_team_records/handler as list_team_handler
 import memory/ports
+import memory/postgres_engine as vector_engine
 import memory/rebuild_index/handler as rebuild_handler
 import memory/search_records/handler as search_handler
 import memory/search_records/postgres as search_store
 import memory/share_record/handler as share_handler
+import memory/text_models
 import memory/update_index/handler as update_handler
 import pog
 
@@ -204,6 +206,22 @@ pub fn hindsight(
   timeout_ms timeout_ms: Int,
 ) -> Engine {
   hindsight.engine(url:, key:, timeout_ms:)
+}
+
+/// The engine in the PostgreSQL of the hub, with the models at these
+/// addresses, without a slash at their end: multilingual-e5-small for the
+/// embeddings and bge-reranker-v2-m3. `timeout_ms` is for a search.
+pub fn postgres_engine(
+  db: pog.Connection,
+  embeddings_url embeddings_url: String,
+  reranker_url reranker_url: String,
+  timeout_ms timeout_ms: Int,
+) -> Engine {
+  vector_engine.engine(
+    db,
+    text_models.http(embeddings_url, reranker_url),
+    timeout_ms:,
+  )
 }
 
 /// The records that fit the question best, the best first, at most `limit` of

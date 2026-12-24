@@ -59,7 +59,10 @@ check_dump() { compose exec -T postgres pg_restore --file /dev/null; }
 # Backup
 
 open_database() { :; }
-dump_database() { compose exec -T postgres pg_dump -U kumoren -Fc kumoren </dev/null; }
+# The index of the memory engine `postgres` is built again from the records.
+dump_database() {
+  compose exec -T postgres pg_dump -U kumoren -Fc --exclude-table-data=memory.vector kumoren </dev/null
+}
 hub_command() { compose exec -T hub /app/entrypoint.sh run "$@" </dev/null; }
 
 copy_settings() {

@@ -30,9 +30,14 @@
 #   KUMOREN_HINDSIGHT_URL, KUMOREN_HINDSIGHT_KEY   optional, both or none: the
 #     address of a Hindsight server for the search in memory records and its key,
 #     one more random value of at least 32 characters. The hub deletes and builds
-#     its bank `kumoren` itself. Without them nobody searches
-#   KUMOREN_MEMORY_ENGINE   optional: the search engine, hindsight without it.
-#     After a change of the engine run once in the pod of the hub:
+#     its bank `kumoren` itself. Without them and without the engine postgres
+#     nobody searches
+#   KUMOREN_EMBEDDINGS_URL, KUMOREN_RERANKER_URL   needed for the engine
+#     postgres: the addresses of two Text Embeddings Inference servers, with
+#     multilingual-e5-small and bge-reranker-v2-m3 (deploy/compose/memory.yaml
+#     has their settings). They may stay set with another engine
+#   KUMOREN_MEMORY_ENGINE   optional: the search engine, hindsight (default) or
+#     postgres. After a change of the engine run once in the pod of the hub:
 #     /app/entrypoint.sh run rebuild-memory-index
 #   KUMOREN_OIDC_CLIENT_SECRET   only with hub.signIn.issuer
 #   LAUNCHER_TOKEN   only with launcher.enabled: one more such random value

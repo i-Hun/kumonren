@@ -26,10 +26,7 @@ pub fn store(db: pog.Connection) -> ports.IndexStore {
     release: fn(lease) {
       shared.query(sql.release_lease(db, lease.holder)) |> result.replace(Nil)
     },
-    start: fn(lease, engine) {
-      shared.query(sql.start_build(db, lease.holder, engine))
-      |> result.map(fn(started) { started.count == 1 })
-    },
+    start: fn(lease, engine) { start(db, lease, engine) },
     fill: fn(lease, engine) { fill(db, lease, engine) },
     changes: changes(db, _),
     done: done(db, _),
@@ -68,6 +65,21 @@ fn take(db: pog.Connection) -> Result(Option(ports.Lease), ports.StoreError) {
       ))
     }
   }
+}
+
+/// Also empties the index that the engine `postgres` keeps in our tables: a
+/// build of any engine leaves no second index behind.
+fn start(
+  db: pog.Connection,
+  lease: ports.Lease,
+  engine: String,
+) -> Result(Bool, ports.StoreError) {
+  use tx <- shared.transaction(db)
+  use started <- result.try(
+    shared.query(sql.start_build(tx, lease.holder, engine)),
+  )
+  use <- bool.guard(when: started.count != 1, return: Ok(False))
+  shared.query(sql.empty_vectors(tx)) |> result.replace(True)
 }
 
 fn fill(

@@ -7,6 +7,8 @@ import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/order
+import gleam/result
+import gleam/string
 import memory
 import memory/db
 import memory/ports.{type Engine, Document, Query}
@@ -21,8 +23,8 @@ const trains = "The night train to Vienna leaves from platform nine."
 const parrots = "Our parrot repeats every word that the visitors say."
 
 pub fn check(db: pog.Connection, engine: Engine) -> Nil {
-  documents(engine)
-  scopes(engine)
+  documents(db, engine)
+  scopes(db, engine)
   records(db, engine)
   changes(db, engine)
   order(db, engine)
@@ -43,13 +45,18 @@ fn ids(
   found
 }
 
-fn documents(engine: Engine) -> Nil {
+/// An engine may read the texts of the records, so every document has its
+/// record.
+fn documents(db: pog.Connection, engine: Engine) -> Nil {
   // Emptying an empty index is no error, and it stays usable.
   assert engine.clear() == Ok(Nil)
   assert engine.clear() == Ok(Nil)
-  let scope = "person/" <> db.fresh("p")
+  let person = db.someone(db)
+  let scope = "person/" <> person
   assert ids(engine, "green tea", [scope], 50) == []
-  let #(one, two, three) = #(db.fresh("m"), db.fresh("m"), db.fresh("m"))
+  let one = db.added(db, person, tea)
+  let two = db.added(db, person, trains)
+  let three = db.added(db, person, parrots)
   assert engine.remove([one]) == Ok(Nil)
   assert engine.put([
       Document(one, scope, tea),
@@ -64,6 +71,14 @@ fn documents(engine: Engine) -> Nil {
 
   // The new text replaces the old one, and the record is there once.
   assert engine.remove([two]) == Ok(Nil)
+  let assert Ok(Nil) =
+    memory.correct(
+      memory.postgres(db),
+      person,
+      None,
+      record_id: one,
+      text: trains,
+    )
   assert engine.put([Document(one, scope, trains)]) == Ok(Nil)
   let found = ids(engine, "night train to Vienna", [scope], 50)
   let assert [first, ..] = found
@@ -79,32 +94,35 @@ fn documents(engine: Engine) -> Nil {
   assert ids(engine, "every word that visitors say", [scope], 50) == []
 }
 
-fn scopes(engine: Engine) -> Nil {
-  let #(ann, ben) = #("person/" <> db.fresh("p"), "person/" <> db.fresh("p"))
-  let team = "team/" <> db.fresh("t")
-  let #(of_ann, of_ben) = #(db.fresh("m"), db.fresh("m"))
-  let of_team = db.fresh("m")
+fn scopes(db: pog.Connection, engine: Engine) -> Nil {
+  let team = db.team(db)
+  let #(ann_id, ben_id) = #(db.someone(db), db.someone(db))
+  let #(ann, ben) = #("person/" <> ann_id, "person/" <> ben_id)
+  let team_scope = "team/" <> team.0
+  let of_ann = db.added(db, ann_id, tea)
+  let of_ben = db.added(db, ben_id, tea)
+  let of_team = db.shared(db, team.1, db.added(db, team.1, tea), team)
   assert engine.put([
       Document(of_ann, ann, tea),
       Document(of_ben, ben, tea),
-      Document(of_team, team, tea),
+      Document(of_team, team_scope, tea),
     ])
     == Ok(Nil)
   let search = fn(scopes) { ids(engine, "green tea and coffee", scopes, 50) }
   assert search([ann]) == [of_ann]
   assert search([ben]) == [of_ben]
-  assert same(search([ann, team]), [of_ann, of_team])
+  assert same(search([ann, team_scope]), [of_ann, of_team])
   assert search(["person/" <> db.fresh("p")]) == []
   // No scope is nothing, never everything.
   assert search([]) == []
 
-  let many = list.repeat(Nil, 12) |> list.map(fn(_) { db.fresh("m") })
-  assert engine.put(
-      list.index_map(many, fn(id, index) {
-        Document(id, ben, tea <> " Shelf " <> int.to_string(index))
-      }),
-    )
-    == Ok(Nil)
+  let many =
+    list.repeat(Nil, 12)
+    |> list.index_map(fn(_, index) {
+      let text = tea <> " Shelf " <> int.to_string(index)
+      Document(db.added(db, ben_id, text), ben, text)
+    })
+  assert engine.put(many) == Ok(Nil)
   let few = ids(engine, "green tea and coffee", [ben], 5)
   assert list.length(few) == 5
   assert list.unique(few) == few
@@ -343,4 +361,65 @@ fn rebuilding(db: pog.Connection, engine: Engine) -> Nil {
   assert search(engine) == Error(memory.IndexNotReady)
   let assert Ok(Some(_)) = memory.rebuild_index(db, engine)
   assert answers() == before
+}
+
+/// One setting chooses another engine, and `rebuild_index` gives it the index:
+/// people find the same records, with the same rights. A hub that still has the
+/// old setting finds that the index is not its own.
+pub fn check_switch(db: pog.Connection, first: Engine, second: Engine) -> Nil {
+  let team = db.team(db)
+  let other_team = db.team(db)
+  let #(ann, ben) = #(db.member(db, team), db.member(db, team))
+  let #(eve, gone) = #(db.member(db, other_team), db.member(db, team))
+  let own = db.added(db, ann, tea)
+  let hidden = db.added(db, ben, "Ben drinks green tea and coffee.")
+  let source = db.added(db, gone, "Tea and coffee for the whole team.")
+  let copy = db.shared(db, gone, source, team)
+  let assert Ok(Some(_)) = memory.rebuild_index(db, first)
+  // Taken out of the team after the record was indexed for it.
+  db.role(db, team, gone, None, 1)
+
+  let search = fn(engine, person, where) {
+    memory.search(
+      db,
+      engine,
+      person:,
+      where:,
+      query: "green tea and coffee",
+      limit: 20,
+    )
+    |> result.map(fn(records) {
+      list.map(records, fn(record) { record.record_id })
+      |> list.sort(string.compare)
+    })
+  }
+  let answers = fn(engine) {
+    list.flat_map([ann, ben, eve, gone], fn(person) {
+      [
+        search(engine, person, memory.Everywhere),
+        search(engine, person, memory.InTeam(team.0)),
+      ]
+    })
+  }
+  let sorted = fn(ids) { Ok(list.sort(ids, string.compare)) }
+  let refused = Error(memory.NotFound)
+  let expected = [
+    sorted([own, copy]),
+    sorted([copy]),
+    sorted([hidden, copy]),
+    sorted([copy]),
+    sorted([]),
+    refused,
+    sorted([source]),
+    refused,
+  ]
+  assert answers(first) == expected
+  assert search(second, ann, memory.Everywhere) == Error(memory.IndexNotReady)
+  assert memory.update_index(db, second) == Ok(memory.NeedsRebuild)
+
+  let assert Ok(Some(built)) = memory.rebuild_index(db, second)
+  assert built.refused == []
+  assert answers(second) == expected
+  assert search(first, ann, memory.Everywhere) == Error(memory.IndexNotReady)
+  assert memory.update_index(db, first) == Ok(memory.NeedsRebuild)
 }

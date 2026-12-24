@@ -40,6 +40,37 @@ pub fn count_text(
   |> pog.execute(db)
 }
 
+/// A row you get from running the `count_vectors` query
+/// defined in `./test/memory/db/sql/count_vectors.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type CountVectorsRow {
+  CountVectorsRow(vectors: Int)
+}
+
+/// Runs the `count_vectors` query
+/// defined in `./test/memory/db/sql/count_vectors.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn count_vectors(
+  db: pog.Connection,
+) -> Result(pog.Returned(CountVectorsRow), pog.QueryError) {
+  let decoder = {
+    use vectors <- decode.field(0, decode.int)
+    decode.success(CountVectorsRow(vectors:))
+  }
+
+  "select count(*) as vectors from memory.vector;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `every_record` query
 /// defined in `./test/memory/db/sql/every_record.sql`.
 ///
