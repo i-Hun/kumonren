@@ -1,6 +1,7 @@
 //// What this module needs from the outside. A port is a record of functions;
 //// tests pass a fake, the application passes an adapter.
 
+import gleam/option.{type Option}
 import tasks/domain
 
 pub type StoreError {
@@ -26,9 +27,17 @@ pub type Store {
     claim: fn(domain.ClaimRequest) -> Result(domain.Lease, StoreError),
     /// The attempt and the new time to live in seconds.
     heartbeat: fn(domain.Attempt, Int) -> Result(domain.Lease, StoreError),
-    end_attempt: fn(domain.Attempt, domain.Ending) ->
+    /// The attempt, how it ends and its result.
+    end_attempt: fn(domain.Attempt, domain.Ending, Option(String)) ->
       Result(domain.Step, StoreError),
-    answer: fn(domain.Attempt, domain.Answer) -> Result(domain.Step, StoreError),
+    /// The attempt, the answer and its note.
+    answer: fn(domain.Attempt, domain.Answer, Option(String)) ->
+      Result(domain.Step, StoreError),
+    assign: fn(domain.Assignment) -> Result(domain.Step, StoreError),
+    /// The board id and the task id.
+    attempts: fn(String, String) -> Result(List(domain.Attempted), StoreError),
+    /// The assignee. Gives board ids with task ids.
+    running: fn(String) -> Result(List(#(String, String)), StoreError),
     /// The board id and the task id.
     cancel: fn(String, String) -> Result(domain.Step, StoreError),
   )

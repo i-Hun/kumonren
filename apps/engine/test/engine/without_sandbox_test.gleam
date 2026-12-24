@@ -57,6 +57,7 @@ fn run(
         process.send(actions, action)
         case action {
           "tasks" -> Ok(#(200, "{\"tasks\":[]}"))
+          "skills" -> Ok(#(200, "{\"content\":\"team/a plan\"}"))
           "send" ->
             Ok(#(200, "{\"state\":\"done\",\"content\":\"tracker.find\"}"))
           _ -> hub(call)
@@ -125,7 +126,7 @@ pub fn the_agent_gets_only_the_tools_of_the_hub_test() -> Nil {
   assert seen.actions == ["finish"]
   let assert [first] = seen.models
   let given = tools(first)
-  assert given == list.flatten([["tasks"], results, hub_tools])
+  assert given == list.flatten([["tasks", "skills"], results, hub_tools])
 
   let assert [prompt, question] = contents(first)
   assert question == "Prove it"
@@ -166,6 +167,7 @@ pub fn calls_of_hub_tools_reach_the_hub_test() -> Nil {
   use profile <- list.each([Free, Guided])
   use #(name, arguments, action, answer) <- list.each([
     #("tasks", [#("action", "list")], "tasks", "the board has no tasks"),
+    #("skills", [#("action", "list")], "skills", "team/a plan"),
     #("find_tools", [#("text", "issue")], "send", "tracker.find"),
   ])
   let call = fn() { personal_script.asks(name, arguments) }

@@ -1,3 +1,4 @@
+import gleam/option
 import tasks
 import tasks/db
 
@@ -37,6 +38,7 @@ pub fn a_lease_that_ends_while_a_call_waits_is_refused_test() -> Nil {
         worker_id: "worker-1",
         claim_key: db.fresh("key"),
         ttl_seconds: 1,
+        assignee: option.None,
       )
     #(id, lease.claim_no)
   }
