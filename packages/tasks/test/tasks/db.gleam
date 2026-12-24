@@ -5,6 +5,7 @@ import envoy
 import gleam/erlang/process.{type Subject}
 import gleam/int
 import gleam/list
+import gleam/option
 import pog
 import storage
 import tasks
@@ -52,6 +53,7 @@ pub fn create(
     body: "Body",
     review_required: False,
     parents:,
+    assignee: option.None,
   )
 }
 
@@ -77,6 +79,7 @@ pub fn reviewed(store: tasks.Store, board: String) -> String {
       body: "Body",
       review_required: True,
       parents: [],
+      assignee: option.None,
     )
   id
 }
@@ -103,6 +106,7 @@ pub fn claim(
     worker_id: "worker-1",
     claim_key: key,
     ttl_seconds: 60,
+    assignee: option.None,
   )
 }
 
@@ -118,7 +122,13 @@ pub fn finish(
   task: String,
   claim_no: Int,
 ) -> Result(tasks.Outcome, tasks.Refusal) {
-  tasks.finish(store, board_id: board, task_id: task, claim_no:)
+  tasks.finish(
+    store,
+    board_id: board,
+    task_id: task,
+    claim_no:,
+    result: option.None,
+  )
 }
 
 /// Claims and finishes the task.

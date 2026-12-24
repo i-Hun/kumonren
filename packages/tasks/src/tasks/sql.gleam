@@ -211,6 +211,8 @@ pub type ReadTaskRow {
     body: String,
     review_required: Bool,
     created_parents: List(String),
+    assignee: Option(String),
+    created_assignee: Option(String),
     status: String,
     claim_no: Int,
     lease_expired: Bool,
@@ -238,19 +240,23 @@ pub fn read_task(
     use body <- decode.field(1, decode.string)
     use review_required <- decode.field(2, decode.bool)
     use created_parents <- decode.field(3, decode.list(decode.string))
-    use status <- decode.field(4, decode.string)
-    use claim_no <- decode.field(5, decode.int)
-    use lease_expired <- decode.field(6, decode.bool)
-    use seconds_left <- decode.field(7, decode.int)
-    use block_reason <- decode.field(8, decode.optional(decode.string))
-    use block_note <- decode.field(9, decode.optional(decode.string))
-    use parents <- decode.field(10, decode.list(decode.string))
-    use unfinished_parents <- decode.field(11, decode.bool)
+    use assignee <- decode.field(4, decode.optional(decode.string))
+    use created_assignee <- decode.field(5, decode.optional(decode.string))
+    use status <- decode.field(6, decode.string)
+    use claim_no <- decode.field(7, decode.int)
+    use lease_expired <- decode.field(8, decode.bool)
+    use seconds_left <- decode.field(9, decode.int)
+    use block_reason <- decode.field(10, decode.optional(decode.string))
+    use block_note <- decode.field(11, decode.optional(decode.string))
+    use parents <- decode.field(12, decode.list(decode.string))
+    use unfinished_parents <- decode.field(13, decode.bool)
     decode.success(ReadTaskRow(
       title:,
       body:,
       review_required:,
       created_parents:,
+      assignee:,
+      created_assignee:,
       status:,
       claim_no:,
       lease_expired:,
@@ -269,6 +275,8 @@ select
   task.body,
   task.review_required,
   task.created_parents,
+  task.assignee,
+  task.created_assignee,
   task.status,
   task.claim_no,
   coalesce(task.lease_until <= clock_timestamp(), false) as lease_expired,

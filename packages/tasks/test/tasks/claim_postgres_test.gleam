@@ -1,4 +1,5 @@
 import gleam/list
+import gleam/option
 import gleam/result
 import pog
 import tasks
@@ -53,6 +54,7 @@ pub fn a_claim_key_belongs_to_one_task_and_worker_test() {
       worker_id: "worker-2",
       claim_key: key,
       ttl_seconds: 60,
+      assignee: option.None,
     )
     == Error(tasks.ClaimKeyReused)
   assert status(store, board, other) == tasks.Ready

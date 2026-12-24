@@ -5,6 +5,8 @@ select
   task.body,
   task.review_required,
   task.created_parents,
+  task.assignee,
+  task.created_assignee,
   task.status,
   task.claim_no,
   coalesce(task.lease_until <= clock_timestamp(), false) as lease_expired,

@@ -1,28 +1,12 @@
-//// Public entry of the tasks module. Other packages import only this file.
-////
-//// A board holds tasks. A task may wait for parent tasks of the same board,
-//// and one worker at a time runs it under a lease. The types are repeated in
-//// `tasks/domain`, because the slices cannot import this file.
-////
-//// Statuses: `todo` (waits for unfinished parents), `ready`, `running`,
-//// `blocked`, `review`, `done`, `cancelled`. `done` and `cancelled` are final.
-////
-//// Who may move a task from which status to which: `tasks/domain`.
-////
-//// This module does not authenticate anybody. `heartbeat`, `finish`, `block`
-//// and `release` are bound to the claim number, not to `worker_id`: whoever
-//// calls them has to check who the worker is.
-//// Identifiers are 1..128 characters from `A-Za-z0-9-_.:/`. Task ids and claim
-//// keys are unique across all boards, so the hub has to generate them: `create`
-//// with an id of another board answers `IdReused`, `claim` with its key
-//// `ClaimKeyReused`. Reading or changing its task answers `UnknownTask`.
-////
-//// After `TryAgain` send the same call again. The owner's `claim_no` is the
-//// attempt they saw: its earlier answer is `Repeated`, also after a newer
-//// claim, and another answer to an old attempt is `StaleClaim`.
+//// Public entry of the tasks module, with `task_assignments` for the rest.
+//// Who may move a task: `tasks/domain`. Nobody is authenticated. Task ids and
+//// claim keys are unique across all boards. After `TryAgain` send the same call
+//// again. The owner's `claim_no` is the attempt they saw: its earlier answer is
+//// `Repeated`, and another answer to an old attempt is `StaleClaim`.
 
+import audit
 import gleam/list
-import gleam/option.{type Option}
+import gleam/option.{type Option, None}
 import gleam/result
 import pog
 import tasks/adapters
@@ -37,6 +21,7 @@ import tasks/get/handler as get_handler
 import tasks/heartbeat/handler as heartbeat_handler
 import tasks/list/handler as list_handler
 import tasks/ports
+import tasks/postgres as shared
 import tasks/waiting_for/handler as waiting_for_handler
 
 pub type Status {
@@ -66,10 +51,10 @@ pub type Task {
     body: String,
     review_required: Bool,
     status: Status,
-    /// The number of the newest attempt, 0 before the first claim.
     claim_no: Int,
     block: Option(Block),
     parents: List(String),
+    assignee: Option(String),
   )
 }
 
@@ -85,18 +70,12 @@ pub type Outcome {
 }
 
 pub type Refusal {
-  /// A value refused before it reached a table. The field is named.
   Invalid(field: String)
   UnknownTask
-  /// The task id belongs to other content.
   IdReused
-  /// The table of transitions has no such move.
   NotAllowed
-  /// The link would make a task wait for itself.
   Cycle
-  /// The attempt is not the current one, or its lease ended.
   StaleClaim
-  /// The claim key belongs to another task or worker.
   ClaimKeyReused
   TryAgain
   Failed(detail: String)
@@ -106,12 +85,19 @@ pub type Store =
   ports.Store
 
 pub fn postgres(db: pog.Connection) -> Store {
-  adapters.store(db)
+  adapters.store(db, shared.Unrecorded)
 }
 
-/// `task_id` is the request key: the same call again is `Repeated`, other
-/// content is `IdReused`. The task starts as `todo` if a parent is not done,
-/// else as `ready`.
+/// Each applied change but a heartbeat writes its `audit.action` in one commit.
+pub fn postgres_recorded(
+  db: pog.Connection,
+  actor actor: audit.Actor,
+) -> Store {
+  adapters.store(db, shared.Recorded(actor))
+}
+
+/// `task_id` is the request key: the same call is `Repeated`, other content is
+/// `IdReused`. A task with a parent that is not done is `todo`, else `ready`.
 pub fn create(
   store: Store,
   board_id board_id: String,
@@ -120,6 +106,7 @@ pub fn create(
   body body: String,
   review_required review_required: Bool,
   parents parents: List(String),
+  assignee assignee: Option(String),
 ) -> Result(Outcome, Refusal) {
   create_handler.handle(
     store,
@@ -130,6 +117,7 @@ pub fn create(
       body:,
       review_required:,
       parents:,
+      assignee:,
     ),
   )
   |> answered(outcome)
@@ -191,9 +179,8 @@ pub fn unlink(
   |> answered(outcome)
 }
 
-/// Takes a `ready` task, or a `running` one whose lease expired. A repeat of
-/// `claim_key` gives the same lease with the seconds that are left, or
-/// `StaleClaim` when that lease is no longer the live one.
+/// Takes a `ready` task or an expired one. A repeat of `claim_key` gives the
+/// lease with the seconds left, or `StaleClaim` when it is no longer live.
 pub fn claim(
   store: Store,
   board_id board_id: String,
@@ -201,6 +188,7 @@ pub fn claim(
   worker_id worker_id: String,
   claim_key claim_key: String,
   ttl_seconds ttl_seconds: Int,
+  assignee assignee: Option(String),
 ) -> Result(Lease, Refusal) {
   claim_handler.handle(
     store,
@@ -210,6 +198,7 @@ pub fn claim(
       worker_id:,
       claim_key:,
       ttl_seconds:,
+      assignee:,
     ),
   )
   |> answered(lease)
@@ -235,8 +224,10 @@ pub fn finish(
   board_id board_id: String,
   task_id task_id: String,
   claim_no claim_no: Int,
+  result result: Option(String),
 ) -> Result(Outcome, Refusal) {
-  end(store, domain.Attempt(board_id:, task_id:, claim_no:), domain.Finished)
+  let attempt = domain.Attempt(board_id:, task_id:, claim_no:)
+  end(store, attempt, domain.Finished, result)
 }
 
 pub fn block(
@@ -251,6 +242,7 @@ pub fn block(
     store,
     domain.Attempt(board_id:, task_id:, claim_no:),
     domain.BlockedBy(reason: to_reason(reason), note:),
+    None,
   )
 }
 
@@ -260,7 +252,8 @@ pub fn release(
   task_id task_id: String,
   claim_no claim_no: Int,
 ) -> Result(Outcome, Refusal) {
-  end(store, domain.Attempt(board_id:, task_id:, claim_no:), domain.Released)
+  let attempt = domain.Attempt(board_id:, task_id:, claim_no:)
+  end(store, attempt, domain.Released, None)
 }
 
 pub fn unblock(
@@ -269,7 +262,8 @@ pub fn unblock(
   task_id task_id: String,
   claim_no claim_no: Int,
 ) -> Result(Outcome, Refusal) {
-  owner(store, domain.Attempt(board_id:, task_id:, claim_no:), domain.Unblocked)
+  let attempt = domain.Attempt(board_id:, task_id:, claim_no:)
+  owner(store, attempt, domain.Unblocked, None)
 }
 
 pub fn accept(
@@ -278,7 +272,8 @@ pub fn accept(
   task_id task_id: String,
   claim_no claim_no: Int,
 ) -> Result(Outcome, Refusal) {
-  owner(store, domain.Attempt(board_id:, task_id:, claim_no:), domain.Accepted)
+  let attempt = domain.Attempt(board_id:, task_id:, claim_no:)
+  owner(store, attempt, domain.Accepted, None)
 }
 
 pub fn send_back(
@@ -286,8 +281,10 @@ pub fn send_back(
   board_id board_id: String,
   task_id task_id: String,
   claim_no claim_no: Int,
+  note note: Option(String),
 ) -> Result(Outcome, Refusal) {
-  owner(store, domain.Attempt(board_id:, task_id:, claim_no:), domain.SentBack)
+  let attempt = domain.Attempt(board_id:, task_id:, claim_no:)
+  owner(store, attempt, domain.SentBack, note)
 }
 
 /// A worker that runs the task is refused from now on.
@@ -303,19 +300,23 @@ fn end(
   store: Store,
   attempt: domain.Attempt,
   ending: domain.Ending,
+  result: Option(String),
 ) -> Result(Outcome, Refusal) {
-  end_attempt_handler.handle(store, attempt, ending) |> answered(outcome)
+  end_attempt_handler.handle(store, attempt, ending, result)
+  |> answered(outcome)
 }
 
 fn owner(
   store: Store,
   attempt: domain.Attempt,
   answer: domain.Answer,
+  note: Option(String),
 ) -> Result(Outcome, Refusal) {
-  answer_handler.handle(store, attempt, answer) |> answered(outcome)
+  answer_handler.handle(store, attempt, answer, note) |> answered(outcome)
 }
 
-fn answered(
+@internal
+pub fn answered(
   result: Result(a, ports.StoreError),
   to: fn(a) -> b,
 ) -> Result(b, Refusal) {
@@ -342,7 +343,8 @@ fn refused(refusal: domain.Refusal) -> Refusal {
   }
 }
 
-fn outcome(step: domain.Step) -> Outcome {
+@internal
+pub fn outcome(step: domain.Step) -> Outcome {
   case step {
     domain.Apply -> Applied
     domain.AlreadyDone -> Repeated
@@ -365,6 +367,7 @@ fn task(task: domain.Task) -> Task {
       Block(reason: reason(block.0), note: block.1)
     }),
     parents: task.parents,
+    assignee: task.assignee,
   )
 }
 

@@ -166,6 +166,7 @@ fn add(call: Call, wanted: Wanted) -> Result(tasks.Task, Problem) {
       body: wanted.body,
       review_required: False,
       parents: [],
+      assignee: None,
     )
     |> refusable
     |> result.try(fn(_) { get(call, id) })
@@ -230,12 +231,12 @@ fn claim(
     worker_id: "session/" <> call.grant.session_id,
     claim_key:,
     ttl_seconds: call.context.turn_seconds,
+    assignee: None,
   )
   |> refusable
 }
 
-/// A new claim of a ready task or of one whose lease expired. The key names the
-/// attempt before it, so a repeat after a later expiry claims again.
+/// Claims a ready or expired task. The key names the attempt before it.
 fn reclaim(call: Call, task: tasks.Task) -> Result(tasks.Lease, Problem) {
   let key = derived(call, "claim", [int.to_string(task.claim_no)])
   claim(call, task.task_id, key)
@@ -284,6 +285,7 @@ fn done(call: Call, task_id: String) -> Result(tasks.Task, Problem) {
       board_id: call.board_id,
       task_id:,
       claim_no:,
+      result: None,
     )
   }
   let claim_and_finish = fn() {

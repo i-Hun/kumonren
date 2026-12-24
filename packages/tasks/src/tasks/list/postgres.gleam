@@ -33,5 +33,6 @@ fn task(row: sql.ListTasksRow) -> Result(domain.Task, ports.StoreError) {
     claim_no: row.claim_no,
     block:,
     parents: row.parents,
+    assignee: row.assignee,
   )
 }

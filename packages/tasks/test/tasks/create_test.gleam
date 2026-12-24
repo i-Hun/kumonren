@@ -1,4 +1,5 @@
 import gleam/list
+import gleam/option
 import gleam/string
 import tasks/create/handler
 import tasks/domain.{NewTask}
@@ -13,6 +14,7 @@ fn task() -> domain.NewTask {
     body: "",
     review_required: False,
     parents: [],
+    assignee: option.None,
   )
 }
 

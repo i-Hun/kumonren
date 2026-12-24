@@ -7,6 +7,7 @@ select
   task.review_required,
   task.status,
   task.claim_no,
+  task.assignee,
   task.block_reason,
   task.block_note,
   array(

@@ -22,6 +22,7 @@ pub type ListTasksRow {
     review_required: Bool,
     status: String,
     claim_no: Int,
+    assignee: Option(String),
     block_reason: Option(String),
     block_note: Option(String),
     parents: List(String),
@@ -45,9 +46,10 @@ pub fn list_tasks(
     use review_required <- decode.field(3, decode.bool)
     use status <- decode.field(4, decode.string)
     use claim_no <- decode.field(5, decode.int)
-    use block_reason <- decode.field(6, decode.optional(decode.string))
-    use block_note <- decode.field(7, decode.optional(decode.string))
-    use parents <- decode.field(8, decode.list(decode.string))
+    use assignee <- decode.field(6, decode.optional(decode.string))
+    use block_reason <- decode.field(7, decode.optional(decode.string))
+    use block_note <- decode.field(8, decode.optional(decode.string))
+    use parents <- decode.field(9, decode.list(decode.string))
     decode.success(ListTasksRow(
       task_id:,
       title:,
@@ -55,6 +57,7 @@ pub fn list_tasks(
       review_required:,
       status:,
       claim_no:,
+      assignee:,
       block_reason:,
       block_note:,
       parents:,
@@ -70,6 +73,7 @@ select
   task.review_required,
   task.status,
   task.claim_no,
+  task.assignee,
   task.block_reason,
   task.block_note,
   array(

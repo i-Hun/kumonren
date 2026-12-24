@@ -266,6 +266,7 @@ pub fn a_dropped_part_of_a_full_board_is_unlinked_test() {
         body: "",
         review_required: False,
         parents: [],
+        assignee: option.None,
       )
   })
   let whole = add(board, "Whole")

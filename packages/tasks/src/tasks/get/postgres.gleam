@@ -22,5 +22,6 @@ pub fn get(
     claim_no: row.claim_no,
     block:,
     parents: row.parents,
+    assignee: row.assignee,
   )
 }

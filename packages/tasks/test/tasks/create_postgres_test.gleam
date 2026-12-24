@@ -1,4 +1,5 @@
 import gleam/list
+import gleam/option
 import tasks
 import tasks/db.{at_once, create, fresh, get, status, task, with_db}
 
@@ -37,6 +38,7 @@ pub fn the_same_create_is_repeated_and_other_content_is_refused_test() {
       body:,
       review_required:,
       parents: [first, second],
+      assignee: option.None,
     )
   }
   assert other("Other", "Body", False) == Error(tasks.IdReused)
