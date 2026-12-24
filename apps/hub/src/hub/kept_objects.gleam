@@ -6,11 +6,18 @@ import gleam/int
 import gleam/list
 import gleam/result
 import gleam/string
+import images
 import objects.{type Bucket}
 import pog
 
 fn names(db: pog.Connection) -> Result(List(String), String) {
-  files.object_names(db) |> result.map_error(string.inspect)
+  use of_files <- result.try(
+    files.object_names(db) |> result.map_error(string.inspect),
+  )
+  use of_images <- result.map(
+    images.object_names(db) |> result.map_error(string.inspect),
+  )
+  list.append(of_files, of_images)
 }
 
 /// What a copy of the bucket needs, one name in a line. The records first: an

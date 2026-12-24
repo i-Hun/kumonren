@@ -6,7 +6,7 @@ Status: accepted by the owner 2026-12-24. For [#246](https://github.com/i-Hun/ku
 Files of conversations are up to 1 GB for a person and were in PostgreSQL. There they make the database, its log and each of its dumps grow. The owner wants every installation to use S3 from the start, no leftovers in the database or in the bucket, and a change from the local server to a real one by giving its keys.
 
 ## Decision
-1. **The bytes are in one bucket, the record is in PostgreSQL.** `files.file` keeps the owner, the name, the size and the name of the object. Images of a turn follow. Skills, messages and results are small text and stay in the database.
+1. **The bytes are in one bucket, the record is in PostgreSQL.** `files.file` keeps the owner, the name, the size and the name of the object. Images of a turn are there too ([ADR-0072](0072-images-leave-with-their-turn.md)). Skills, messages and results are small text and stay in the database.
 2. **Only the hub talks to the bucket.** There are no signed links, so a file has one way out, behind our check of rights.
 3. **An object is written once** under the SHA-256 of its content and 16 random bytes. The same content sent twice makes two objects, so nobody counts references. The hub compares the digest at each read.
 4. **No leftovers.** `objects.stray` names every object without a record: before its first byte is sent, and again from the transaction that deletes its record. The record takes the object over in its own transaction. An hourly task deletes what has been a stray for a day.
@@ -24,7 +24,7 @@ Files of conversations are up to 1 GB for a person and were in PostgreSQL. There
 - **Copy the bucket with a tool before the change.** The operator would stop the hub or lose what came meanwhile.
 - **Move instead of copy.** The old bucket would empty itself. But two addresses of one bucket look like two buckets, and then a move deletes the only copy.
 - **SeaweedFS as the local server.** Apache-2.0, but it is several servers in one program, and nobody needs more than a stand-in here.
-- **A client from Hex.** Three requests and a list need about fifty lines of signature.
+- **A client from Hex.** Four requests need fifty lines of signature.
 
 ## Consequences
 - An installation has one more service, and the file calls need it. Conversations work without it.

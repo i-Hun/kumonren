@@ -37,9 +37,16 @@ pub fn keep(request: Request, context: Context, turn_id: String) -> Response {
   case decode.run(body, decoder) {
     Error(_) -> reply.problem("invalid_body", 422)
     Ok(content) -> {
-      // The lock of the turn also keeps two images from passing the limit.
-      use tx, _ <- history_api.with_claim(context, grant, answer)
-      Ok(images.keep(tx, turn_id:, content:))
+      use _ <- turn_access.require_running(request, context, turn_id)
+      // The bytes are in the bucket before the turn is locked. The lock keeps two
+      // images from passing the limit, and an engine that lost the turn out.
+      case images.upload(context.db, context.bucket, turn_id:, content:) {
+        Error(refusal) -> answer(Error(refusal))
+        Ok(uploaded) -> {
+          use tx, _ <- history_api.with_claim(context, grant, answer)
+          Ok(images.keep(tx, uploaded))
+        }
+      }
     }
   }
 }
@@ -65,7 +72,7 @@ fn answer(kept: Result(images.Kept, images.Refusal)) -> Response {
 /// Gives the images of one turn to a model request of that turn.
 pub fn of_turn(context: Context, turn_id: String) -> models.ImageSource {
   fn(name: String) {
-    case images.find(context.db, turn_id:, sha256: name) {
+    case images.find(context.db, context.bucket, turn_id:, sha256: name) {
       Ok(Some(images.Image(media_type:, content:))) ->
         Ok(models.image(media_type, content))
       Ok(None) -> Error(models.unknown_image)

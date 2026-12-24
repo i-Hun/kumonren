@@ -14,6 +14,7 @@ import gleam/string
 import gleam/time/timestamp
 import hub/guard
 import hub/kept_objects
+import hub/spent_images
 import jobs
 import objects.{type Bucket}
 import pog
@@ -61,6 +62,9 @@ pub fn tasks() -> List(Task) {
     Task("maintenance_finished_jobs", day, usual, fn(db, _) {
       jobs.drop_finished(db, older_than_seconds: keep_jobs)
       |> result.map_error(string.inspect)
+    }),
+    Task("maintenance_spent_images", hour, usual, fn(db, _) {
+      spent_images.remove(db)
     }),
     Task("maintenance_stray_objects", hour, usual, fn(db, bucket) {
       objects.sweep(db, bucket, older_than_seconds: stray_after)

@@ -13,10 +13,12 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/context.{type Context, Context}
+import hub/spent_images
 import hub/support.{type Turn}
 import images
 import mist
 import models
+import objects
 import pog
 
 const image_tokens = 24_000
@@ -337,4 +339,41 @@ pub fn a_name_that_is_no_digest_is_not_recorded_test() -> Nil {
   let turn = support.claimed(context, support.fresh("s"))
   assert record(context, turn, "a", Some("a.png"))
     == #(422, "{\"error\":\"invalid_body\"}")
+}
+
+/// Nobody can name them any more. The turn that still runs keeps its own.
+pub fn the_images_of_a_turn_that_is_over_leave_test() -> Nil {
+  use db <- support.with_database
+  let context = seeing(db, process.new_subject())
+  let ended = support.claimed(context, support.fresh("s"))
+  let running = support.claimed(context, support.fresh("s"))
+  let name = shown(context, ended, png(1))
+  let _ = shown(context, running, png(1))
+  let assert #(200, _) =
+    support.call(context, ended, ended.token, "fail", "fail", [
+      #("code", json.string("test")),
+    ])
+  let find = fn(turn: Turn) {
+    images.find(db, context.bucket, turn_id: turn.id, sha256: name)
+  }
+  let assert Ok(removed) = spent_images.remove(db)
+  assert removed >= 1
+  assert find(ended) == Ok(None)
+  let assert Ok(Some(_)) = find(running)
+  Nil
+}
+
+pub fn an_image_that_cannot_be_read_is_asked_for_again_test() -> Nil {
+  use db <- support.with_database
+  let bodies = process.new_subject()
+  let context = seeing(db, bodies)
+  let turn = support.claimed(context, support.fresh("s"))
+  let name = shown(context, turn, png(1))
+  let away = Context(..context, bucket: objects.in_memory())
+  assert ask(away, turn, "model-1", input(name))
+    == #(503, "{\"error\":\"try_again\"}")
+  assert received(bodies) == []
+  // Nothing was reserved, so the same request goes through later.
+  let assert #(200, _) = ask(context, turn, "model-1", input(name))
+  Nil
 }

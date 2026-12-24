@@ -12,6 +12,7 @@ import gleam/string
 import hub/maintenance.{type Task, Task}
 import hub/operator
 import hub/support
+import images
 import jobs
 import objects
 import pog
@@ -159,8 +160,11 @@ pub fn every_task_of_the_list_runs_and_the_operator_sees_it_test() -> Nil {
   let db = support.database()
   // Other tests leave files whose buckets are gone.
   let bucket = objects.in_memory()
-  let assert Ok(names) = files.object_names(db)
-  list.each(names, fn(name) { bucket.put(name, <<>>) })
+  let assert Ok(of_files) = files.object_names(db)
+  let assert Ok(of_images) = images.object_names(db)
+  list.each(list.append(of_files, of_images), fn(name) {
+    bucket.put(name, <<>>)
+  })
   list.each(maintenance.tasks(), fn(task) {
     let assert Ok(_) = task.run(db, bucket)
     Nil
