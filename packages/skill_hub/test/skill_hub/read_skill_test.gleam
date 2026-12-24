@@ -49,6 +49,7 @@ pub fn a_skill_comes_with_its_card_and_files_test() -> Nil {
           skill_hub.File("SKILL.md", fake.instructions),
           skill_hub.File("tables/rates.csv", "currency,rate\neur,1\n"),
         ],
+        agent: False,
       ),
     )
 }

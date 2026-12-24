@@ -1,5 +1,6 @@
-//// The fields at the top of `SKILL.md`, between two lines `---`. The names of
-//// the fields follow https://agentskills.io/specification.
+//// The fields at the top of `SKILL.md` and `AGENT.md`, between two lines `---`.
+//// The names of the fields of a skill follow
+//// https://agentskills.io/specification.
 
 import gleam/bit_array
 import gleam/bool
@@ -25,15 +26,33 @@ const note_limit = 500
 
 const name_characters = "abcdefghijklmnopqrstuvwxyz0123456789-"
 
+pub type Fields =
+  List(#(String, YamlValue))
+
 /// The card of the skill, or everything that is wrong with the fields.
 pub fn read(instructions: String) -> Result(Card, List(Problem)) {
-  use text <- result.try(cut(instructions) |> result.map_error(list.wrap))
-  use fields <- result.try(parse(text) |> result.map_error(list.wrap))
+  use #(fields, _) <- result.try(split(instructions))
+  card(fields, agent: False, others: list.filter_map(fields, problem))
+}
+
+/// The fields and the text below them.
+pub fn split(text: String) -> Result(#(Fields, String), List(Problem)) {
+  use #(top, below) <- result.try(cut(text) |> result.map_error(list.wrap))
+  use fields <- result.map(parse(top) |> result.map_error(list.wrap))
+  #(fields, below)
+}
+
+/// `others` is what is wrong with the fields that no card needs.
+pub fn card(
+  fields: Fields,
+  agent agent: Bool,
+  others others: List(Problem),
+) -> Result(Card, List(Problem)) {
   let name = required(fields, "name", is_name)
   let description =
     required(fields, "description", is_text(_, description_limit))
-  case name, description, list.filter_map(fields, problem) {
-    Ok(name), Ok(description), [] -> Ok(Card(name:, description:))
+  case name, description, others {
+    Ok(name), Ok(description), [] -> Ok(Card(name:, description:, agent:))
     name, description, others ->
       [name, description]
       |> list.filter_map(swap)
@@ -42,14 +61,14 @@ pub fn read(instructions: String) -> Result(Card, List(Problem)) {
   }
 }
 
-fn cut(instructions: String) -> Result(String, Problem) {
+fn cut(instructions: String) -> Result(#(String, String), Problem) {
   case string.replace(instructions, "\r\n", "\n") {
     "---\n" <> rest ->
       case string.split_once(rest, "\n---\n") {
-        Ok(#(text, _)) ->
+        Ok(#(text, below)) ->
           case bit_array.byte_size(bit_array.from_string(text)) > byte_limit {
             True -> Error(FrontMatterTooLong(byte_limit))
-            False -> Ok(text)
+            False -> Ok(#(text, below))
           }
         Error(Nil) -> Error(NoFrontMatter)
       }
@@ -59,7 +78,7 @@ fn cut(instructions: String) -> Result(String, Problem) {
 
 /// No anchors: ten lines with them can grow into gigabytes, and a person would
 /// not see what the fields say.
-fn parse(text: String) -> Result(List(#(String, YamlValue)), Problem) {
+fn parse(text: String) -> Result(Fields, Problem) {
   let limits = taffy.Options(alias_budget: 0, max_depth: 32)
   taffy.parse_with_options(text, limits)
   |> result.try(taffy.validate_unique_keys)
@@ -73,7 +92,7 @@ fn parse(text: String) -> Result(List(#(String, YamlValue)), Problem) {
 }
 
 fn required(
-  fields: List(#(String, YamlValue)),
+  fields: Fields,
   field: String,
   valid: fn(String) -> Bool,
 ) -> Result(String, Problem) {

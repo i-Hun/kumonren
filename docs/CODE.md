@@ -26,7 +26,7 @@ packages/models/     one paid model request: reserve, send, save its answer, set
 packages/approvals/  one yes of a person permits one action
 packages/tasks/      task boards
 packages/registry/   versions and labels of skills, MCP servers and agent profiles
-packages/skill_hub/  the check of skills, their sharing and proposed changes
+packages/skill_hub/  skills and agents of teams: check, sharing, proposed changes
 packages/rights/     roles of people and their conversations
 packages/mattermost/ Mattermost bot
 migrations/          SQL, one owner per file
