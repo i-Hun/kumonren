@@ -8,8 +8,9 @@ import gleam/int
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
-import hub/context.{type Context, type McpTools}
+import hub/context.{type Context, type McpTools, McpTools}
 import hub/gateway
 import hub/held_call.{type Allowed, type Call, Call}
 import hub/mcp/call_list
@@ -17,6 +18,7 @@ import hub/mcp/caller
 import hub/mcp/free_call
 import hub/reply
 import hub/send_reply
+import hub/written_agent
 import identity
 import mcp_calls
 import mcp_hub
@@ -64,8 +66,9 @@ pub fn is_ours(tool: String) -> Bool {
   list.contains(ours(), tool)
 }
 
-/// Runs a call of one of our tools. `arguments` are the text of the model, or the
-/// text of its file for a list of calls.
+/// Runs a call of one of our tools. For an agent that people wrote there are only
+/// the tools that it names. `arguments` are the text of the model, or the text of
+/// its file for a list of calls.
 pub fn run(
   context: Context,
   mcp: McpTools,
@@ -74,9 +77,16 @@ pub fn run(
   whole whole: Bool,
 ) -> Response {
   let grant = call.grant
-  case caller.scopes_of(context, grant) {
-    Error(refusal) -> refused(refusal)
-    Ok(scopes) -> {
+  let agent =
+    written_agent.of(context, grant) |> result.replace_error(mcp_hub.Undecided)
+  case agent, caller.scopes_of(context, grant) {
+    Error(refusal), _ | _, Error(refusal) -> refused(refusal)
+    Ok(agent), Ok(scopes) -> {
+      let mcp = case agent {
+        None -> mcp
+        Some(agent) ->
+          McpTools(..mcp, catalog: mcp_hub.only(mcp.catalog, agent.tools))
+      }
       let asker = Asker(context:, mcp:, grant:, token:, scopes:, whole:)
       use <- bool.lazy_guard(call.tool == caller.call_tools, fn() {
         allow_list(asker, call)

@@ -10,13 +10,14 @@ import engine/turn
 import gleam/erlang/process.{type Subject}
 import gleam/json
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/string
 
 /// Its renewals come every second.
 pub const claimed =
   hub_client.Turn(
     sees_images: False,
+    agent: None,
     profile: model_profile.Guided,
     id: "t1",
     token: "turn-token",
