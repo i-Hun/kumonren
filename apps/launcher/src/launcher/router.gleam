@@ -155,8 +155,8 @@ fn run(
       use output <- execute(context, access, operation.Command, driver)
       answer(200, [
         #("exit_code", json.int(output.exit_code)),
-        #("timed_out", json.bool(output.timed_out)),
-        #("cut", json.bool(output.cut)),
+        #("timed_out", json.bool(output.ending == sandbox.TimedOut)),
+        #("cut", json.bool(output.extent == sandbox.Cut)),
         #("output", json.string(output.text)),
       ])
     }

@@ -36,7 +36,7 @@ pub fn world(state: State) -> World {
       stop: change("stop", domain.Stopped),
       remove: change("remove", domain.Absent),
       run: fn(_, command) {
-        Ok(domain.Output(domain.text(command), 0, False, False))
+        Ok(domain.Output(domain.text(command), 0, domain.Exited, domain.Whole))
       },
       refresh: fn(_) { Ok(True) },
       recorded: fn() { Ok([]) },

@@ -2,19 +2,22 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import sandbox/domain
 import sandbox/kubernetes/api.{Answer}
-import sandbox/kubernetes/status.{type Claim, type Pod, Claim, Pod}
+import sandbox/kubernetes/status.{
+  type Claim, type Pod, Claim, Deleting, NotDeleted, Pod, ReadOnlyRoot,
+  WritableRoot,
+}
 import sandbox/ports
 
-const claim = Some(Claim(deleting: False))
+const claim = Some(Claim(deletion: NotDeleted))
 
 fn pod(phase: String, container: status.Container) -> Option(Pod) {
-  Some(Pod(deleting: False, phase:, container:, read_only: True))
+  Some(Pod(deletion: NotDeleted, phase:, container:, root: ReadOnlyRoot))
 }
 
 pub fn state_table_test() -> Nil {
   let ready = pod("Running", status.Ready)
-  let deleting = Some(Pod(True, "Running", status.Ready, True))
-  let going = Some(Claim(deleting: True))
+  let deleting = Some(Pod(Deleting, "Running", status.Ready, ReadOnlyRoot))
+  let going = Some(Claim(deletion: Deleting))
   let check = fn(pod: Option(Pod), claim: Option(Claim), wanted) {
     assert status.state(pod, claim) == wanted
   }
@@ -40,13 +43,13 @@ pub fn state_table_test() -> Nil {
 }
 
 pub fn a_pod_of_an_older_launcher_is_replaced_test() -> Nil {
-  let old = fn(deleting, container) {
-    Some(Pod(deleting:, phase: "Running", container:, read_only: False))
+  let old = fn(deletion, container) {
+    Some(Pod(deletion:, phase: "Running", container:, root: WritableRoot))
   }
   // A stop and a start make it again, with its disk. Until then it runs nothing.
-  assert status.state(old(False, status.Ready), claim) == domain.Broken
-  assert status.state(old(False, status.Waiting), claim) == domain.Broken
-  assert status.state(old(True, status.Ready), claim) == domain.Changing
+  assert status.state(old(NotDeleted, status.Ready), claim) == domain.Broken
+  assert status.state(old(NotDeleted, status.Waiting), claim) == domain.Broken
+  assert status.state(old(Deleting, status.Ready), claim) == domain.Changing
 }
 
 fn answer(metadata: String, security: String, status: String) -> String {
@@ -62,12 +65,14 @@ fn answer(metadata: String, security: String, status: String) -> String {
 pub fn only_a_read_only_root_counts_test() -> Nil {
   let read = fn(security) {
     let assert Ok(pod) = status.read_pod(answer("", security, ""))
-    pod.read_only
+    pod.root
   }
   assert read(",\"securityContext\":{\"readOnlyRootFilesystem\":true}")
-  assert !read(",\"securityContext\":{\"readOnlyRootFilesystem\":false}")
-  assert !read(",\"securityContext\":{}")
-  assert !read("")
+    == ReadOnlyRoot
+  assert read(",\"securityContext\":{\"readOnlyRootFilesystem\":false}")
+    == WritableRoot
+  assert read(",\"securityContext\":{}") == WritableRoot
+  assert read("") == WritableRoot
 }
 
 pub fn pod_is_read_from_the_answer_test() -> Nil {
@@ -84,29 +89,29 @@ pub fn pod_is_read_from_the_answer_test() -> Nil {
     <> "}]"
   }
   assert read("", running("true"))
-    == Ok(Pod(False, "Running", status.Ready, True))
+    == Ok(Pod(NotDeleted, "Running", status.Ready, ReadOnlyRoot))
   assert read("", running("false"))
-    == Ok(Pod(False, "Running", status.Waiting, True))
+    == Ok(Pod(NotDeleted, "Running", status.Waiting, ReadOnlyRoot))
   assert read("\"deletionTimestamp\":\"2026-12-22T00:00:00Z\"", running("true"))
-    == Ok(Pod(True, "Running", status.Ready, True))
+    == Ok(Pod(Deleting, "Running", status.Ready, ReadOnlyRoot))
   assert read(
       "",
       "\"phase\":\"Running\",\"containerStatuses\":[{\"ready\":false,"
         <> "\"state\":{\"terminated\":{\"exitCode\":137}}}]",
     )
-    == Ok(Pod(False, "Running", status.Terminated, True))
+    == Ok(Pod(NotDeleted, "Running", status.Terminated, ReadOnlyRoot))
   // A new pod has no status of its container yet.
   assert read("", "\"phase\":\"Pending\"")
-    == Ok(Pod(False, "Pending", status.Waiting, True))
+    == Ok(Pod(NotDeleted, "Pending", status.Waiting, ReadOnlyRoot))
   assert status.read_pod("{}") |> result.is_error
   assert status.read_pod("<html>") |> result.is_error
 }
 
 pub fn claim_is_read_from_the_answer_test() -> Nil {
   assert status.read_claim("{\"metadata\":{\"name\":\"a\"}}")
-    == Ok(Claim(False))
+    == Ok(Claim(NotDeleted))
   assert status.read_claim("{\"metadata\":{\"deletionTimestamp\":\"now\"}}")
-    == Ok(Claim(True))
+    == Ok(Claim(Deleting))
   assert status.read_claim("[]") |> result.is_error
 }
 

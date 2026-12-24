@@ -82,7 +82,7 @@ fn run(
 ) -> Result(Output, DriverError) {
   use pod <- result.try(find(api, pods, name, status.read_pod))
   use printed <- result.try(
-    case status.state(pod, Some(Claim(deleting: False))) {
+    case status.state(pod, Some(Claim(deletion: status.NotDeleted))) {
       domain.Running ->
         api.exec(
           api,

@@ -46,7 +46,20 @@ pub type InvalidCommand {
 }
 
 pub type Output {
-  Output(text: String, exit_code: Int, timed_out: Bool, cut: Bool)
+  Output(text: String, exit_code: Int, ending: Ending, extent: Extent)
+}
+
+/// How a command came to its end.
+pub type Ending {
+  Exited
+  /// Its time was over.
+  TimedOut
+}
+
+/// Whether an output holds all that the command printed.
+pub type Extent {
+  Whole
+  Cut
 }
 
 pub type State {
@@ -169,12 +182,20 @@ pub fn read_output(printed: String) -> Result(Output, UnreadableOutput) {
     [last, ..lines] ->
       case string.split(last, " ") |> list.try_map(int.parse) {
         Ok([exit_code, timed_out, cut]) ->
-          Ok(Output(
-            text: lines |> list.reverse |> string.join("\n"),
-            exit_code:,
-            timed_out: timed_out == 1,
-            cut: cut == 1,
-          ))
+          Ok(
+            Output(
+              text: lines |> list.reverse |> string.join("\n"),
+              exit_code:,
+              ending: case timed_out == 1 {
+                True -> TimedOut
+                False -> Exited
+              },
+              extent: case cut == 1 {
+                True -> Cut
+                False -> Whole
+              },
+            ),
+          )
         _ -> Error(NoResultLine(last))
       }
     [] -> Error(NoResultLine(""))

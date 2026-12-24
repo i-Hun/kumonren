@@ -9,7 +9,12 @@ import sandbox/ports.{type Driver, type DriverError}
 /// The side of those who use sandboxes. `claim` succeeds only for a sandbox that
 /// nobody uses, and keeps commands out of it until `release`.
 pub type Door {
-  Door(claim: fn(Name) -> Bool, release: fn() -> Nil)
+  Door(claim: fn(Name) -> Claim, release: fn() -> Nil)
+}
+
+pub type Claim {
+  Claimed
+  InUse
 }
 
 /// One look at all sandboxes. Returns those it tried to stop. What failed is
@@ -21,8 +26,8 @@ pub fn handle(
   use names <- result.map(driver.awake())
   use name <- list.filter_map(names)
   case door.claim(name) {
-    False -> Error(Nil)
-    True -> {
+    InUse -> Error(Nil)
+    Claimed -> {
       let outcome = driver.stop(name)
       door.release()
       case outcome {

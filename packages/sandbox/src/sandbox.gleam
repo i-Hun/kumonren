@@ -34,7 +34,20 @@ pub type State {
 
 pub type Output {
   /// `text` holds standard output and errors together.
-  Output(text: String, exit_code: Int, timed_out: Bool, cut: Bool)
+  Output(text: String, exit_code: Int, ending: Ending, extent: Extent)
+}
+
+/// How a command came to its end.
+pub type Ending {
+  Exited
+  /// Its time was over.
+  TimedOut
+}
+
+/// Whether an output holds all that the command printed.
+pub type Extent {
+  Whole
+  Cut
 }
 
 pub type Refusal {
@@ -214,8 +227,21 @@ pub fn run(
   seconds seconds: Int,
 ) -> Result(Output, Refusal) {
   case run_command.handle(driver, name, text: command, seconds:) {
-    Ok(domain.Output(text:, exit_code:, timed_out:, cut:)) ->
-      Ok(Output(text:, exit_code:, timed_out:, cut:))
+    Ok(domain.Output(text:, exit_code:, ending:, extent:)) ->
+      Ok(
+        Output(
+          text:,
+          exit_code:,
+          ending: case ending {
+            domain.Exited -> Exited
+            domain.TimedOut -> TimedOut
+          },
+          extent: case extent {
+            domain.Whole -> Whole
+            domain.Cut -> Cut
+          },
+        ),
+      )
     Error(run_command.InvalidName) -> Error(InvalidName)
     Error(run_command.InvalidCommand(_)) -> Error(InvalidCommand)
     Error(run_command.Driver(error)) -> Error(driver_refusal(error))

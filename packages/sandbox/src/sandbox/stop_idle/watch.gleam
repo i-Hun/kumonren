@@ -10,10 +10,9 @@ import ffi
 import gleam/erlang/process.{type Subject}
 import gleam/otp/actor
 import gleam/otp/supervision.{type ChildSpecification}
-import gleam/result
 import sandbox/domain.{type Name}
 import sandbox/ports.{type Driver, type DriverError, Driver}
-import sandbox/stop_idle/handler.{Door}
+import sandbox/stop_idle/handler.{Claimed, Door, InUse}
 import sandbox/stop_idle/ledger.{type Ledger, type NoEntry, BeingStopped}
 
 pub opaque type Watch {
@@ -25,9 +24,15 @@ type Message {
   Starting(Name)
   Begin(Name, latest_ms: Int, reply: Subject(Result(Int, NoEntry)))
   Finish(Name, Int)
-  IsStopping(Name, reply: Subject(Bool))
-  Claim(Name, reply: Subject(Bool))
+  AskStop(Name, reply: Subject(Stop))
+  Claim(Name, reply: Subject(handler.Claim))
   Release
+}
+
+/// Whether the look for idle sandboxes is stopping one just now.
+type Stop {
+  UnderWay
+  NoStop
 }
 
 pub type Report =
@@ -52,10 +57,10 @@ pub fn counted(watch: Watch, driver: Driver) -> Driver {
   Driver(
     ..driver,
     state: fn(name) {
-      case process.call(inbox(watch), answer_ms, IsStopping(name, _)) {
+      case process.call(inbox(watch), answer_ms, AskStop(name, _)) {
         // So a start waits for the end of this stop.
-        True -> Ok(domain.Changing)
-        False -> driver.state(name)
+        UnderWay -> Ok(domain.Changing)
+        NoStop -> driver.state(name)
       }
     },
     need: fn(name) { process.send(inbox(watch), Need(name)) },
@@ -154,15 +159,24 @@ fn answer(book: Ledger, message: Message, now: Int) -> Ledger {
         }
       }
     Finish(name, number) -> ledger.finish(book, name, number, now:)
-    IsStopping(name, reply:) -> {
-      process.send(reply, ledger.is_stopping(book, name))
+    AskStop(name, reply:) -> {
+      process.send(reply, case ledger.is_stopping(book, name) {
+        True -> UnderWay
+        False -> NoStop
+      })
       book
     }
-    Claim(name, reply:) -> {
-      let claimed = ledger.claim(book, name, now:)
-      process.send(reply, result.is_ok(claimed))
-      result.unwrap(claimed, book)
-    }
+    Claim(name, reply:) ->
+      case ledger.claim(book, name, now:) {
+        Ok(book) -> {
+          process.send(reply, Claimed)
+          book
+        }
+        Error(_) -> {
+          process.send(reply, InUse)
+          book
+        }
+      }
     Release -> ledger.release(book)
   }
 }

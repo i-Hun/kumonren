@@ -12,13 +12,19 @@ import sandbox/kubernetes/manifest
 import sandbox/ports.{type DriverError}
 
 pub type Pod {
-  Pod(
-    deleting: Bool,
-    phase: String,
-    container: Container,
-    /// Whether its root is read-only. An older launcher made pods without it.
-    read_only: Bool,
-  )
+  Pod(deletion: Deletion, phase: String, container: Container, root: Root)
+}
+
+/// Whether Kubernetes is on its way to remove an object.
+pub type Deletion {
+  NotDeleted
+  Deleting
+}
+
+pub type Root {
+  ReadOnlyRoot
+  /// An older launcher made such pods.
+  WritableRoot
 }
 
 pub type Container {
@@ -28,7 +34,7 @@ pub type Container {
 }
 
 pub type Claim {
-  Claim(deleting: Bool)
+  Claim(deletion: Deletion)
 }
 
 pub fn state(pod: Option(Pod), claim: Option(Claim)) -> State {
@@ -36,36 +42,37 @@ pub fn state(pod: Option(Pod), claim: Option(Claim)) -> State {
     None ->
       case claim {
         None -> domain.Absent
-        Some(Claim(deleting: True)) -> domain.Changing
-        Some(Claim(deleting: False)) -> domain.Stopped
+        Some(Claim(deletion: Deleting)) -> domain.Changing
+        Some(Claim(deletion: NotDeleted)) -> domain.Stopped
       }
-    Some(Pod(deleting: True, ..)) -> domain.Changing
-    Some(Pod(deleting: False, ..) as pod) ->
+    Some(Pod(deletion: Deleting, ..)) -> domain.Changing
+    Some(Pod(deletion: NotDeleted, ..) as pod) ->
       case claim {
         // Its disk is gone, or goes as soon as the pod does: a removal that
         // meets a start leaves that. A stop and a start make both again.
-        None | Some(Claim(deleting: True)) -> domain.Broken
-        Some(Claim(deleting: False)) -> pod_state(pod)
+        None | Some(Claim(deletion: Deleting)) -> domain.Broken
+        Some(Claim(deletion: NotDeleted)) -> pod_state(pod)
       }
   }
 }
 
 fn pod_state(pod: Pod) -> State {
-  case pod.read_only, pod.phase {
-    False, _ | True, "Succeeded" | True, "Failed" -> domain.Broken
-    True, "Running" ->
+  case pod.root, pod.phase {
+    WritableRoot, _ | ReadOnlyRoot, "Succeeded" | ReadOnlyRoot, "Failed" ->
+      domain.Broken
+    ReadOnlyRoot, "Running" ->
       case pod.container {
         Terminated -> domain.Broken
         Ready -> domain.Running
         Waiting -> domain.Changing
       }
-    True, _ -> domain.Changing
+    ReadOnlyRoot, _ -> domain.Changing
   }
 }
 
 pub fn read_pod(body: String) -> Result(Pod, json.DecodeError) {
   let decoder = {
-    use deleting <- decode.field("metadata", deleting())
+    use deletion <- decode.field("metadata", deletion())
     use read_only <- decode.subfield(
       ["spec", "containers"],
       // Kubernetes leaves out what nobody set.
@@ -89,8 +96,11 @@ pub fn read_pod(body: String) -> Result(Pod, json.DecodeError) {
       [container] -> container
       _ -> Waiting
     }
-    let read_only = read_only == [True]
-    decode.success(Pod(deleting:, phase:, container:, read_only:))
+    let root = case read_only {
+      [True] -> ReadOnlyRoot
+      _ -> WritableRoot
+    }
+    decode.success(Pod(deletion:, phase:, container:, root:))
   }
   json.parse(body, decoder)
 }
@@ -115,39 +125,42 @@ fn container() -> Decoder(Container) {
 /// The agents of the listed pods, without those that are on their way out.
 pub fn read_awake(body: String) -> Result(List(Name), json.DecodeError) {
   let pod = {
-    use deleting <- decode.field("metadata", deleting())
+    use deletion <- decode.field("metadata", deletion())
     use name <- decode.subfield(
       ["metadata", "labels", manifest.label],
       decode.string,
     )
-    decode.success(#(name, deleting))
+    decode.success(#(name, deletion))
   }
   use pods <- result.map(json.parse(
     body,
     decode.at(["items"], decode.list(pod)),
   ))
-  use #(name, deleting) <- list.filter_map(pods)
-  case deleting {
-    True -> Error(Nil)
-    False -> domain.name(name) |> result.replace_error(Nil)
+  use #(name, deletion) <- list.filter_map(pods)
+  case deletion {
+    Deleting -> Error(Nil)
+    NotDeleted -> domain.name(name) |> result.replace_error(Nil)
   }
 }
 
 pub fn read_claim(body: String) -> Result(Claim, json.DecodeError) {
   let decoder = {
-    use deleting <- decode.field("metadata", deleting())
-    decode.success(Claim(deleting:))
+    use deletion <- decode.field("metadata", deletion())
+    decode.success(Claim(deletion:))
   }
   json.parse(body, decoder)
 }
 
-fn deleting() -> Decoder(Bool) {
+fn deletion() -> Decoder(Deletion) {
   use time <- decode.optional_field(
     "deletionTimestamp",
     None,
     decode.optional(decode.string),
   )
-  decode.success(option.is_some(time))
+  decode.success(case time {
+    Some(_) -> Deleting
+    None -> NotDeleted
+  })
 }
 
 /// The meaning of an answer that is not the wanted one. A quota that is used up
