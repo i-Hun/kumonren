@@ -104,19 +104,17 @@ pub fn history(
       rights.Write,
       skill.scope,
     ))
-    use may_publish <- result.try(
-      case skills.may(context, person.id, rights.Publish, skill.scope) {
-        Ok(Nil) -> Ok(True)
-        Error(Rights(rights.Denied)) -> Ok(False)
-        Error(stop) -> Error(stop)
-      },
-    )
+    use publish_in <- result.try(skills.scopes(
+      context,
+      person.id,
+      rights.Publish,
+    ))
     use history <- result.map(skills.history(context, skill))
     [
       #("versions", json.array(history.versions, version_json)),
       #("in_use", json.nullable(skills.current(history), json.int)),
       #("moves", json.int(skills.moves(history))),
-      #("may_publish", json.bool(may_publish)),
+      #("may_publish", json.bool(list.contains(publish_in, skill.scope))),
     ]
   })
 }
