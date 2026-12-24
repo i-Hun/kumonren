@@ -70,7 +70,7 @@ packages = [
   { name = "postgrex", version = "0.23.1", build_tools = ["mix"], requirements = ["db_connection", "decimal", "jason", "table"], otp_app = "postgrex", source = "hex", outer_checksum = "D5ADCB6F280774565537E958CBC8175686CE73E75C19446F2A90D55A035B232E" },
   { name = "protobuf", version = "0.1.0", build_tools = ["gleam"], requirements = ["gleam_stdlib"], source = "local", path = "../../packages/protobuf" },
   { name = "ranch", version = "2.5.0", build_tools = ["make", "rebar3"], requirements = [], otp_app = "ranch", source = "hex", outer_checksum = "5B9F52F3200503D71E214799BBE0E53E3BE60C03ED95FB5593C8B930F87C3F35" },
-  { name = "registry", version = "0.1.0", build_tools = ["gleam"], requirements = ["gleam_crypto", "gleam_stdlib", "gleam_time", "pog", "storage"], source = "local", path = "../../packages/registry" },
+  { name = "registry", version = "0.1.0", build_tools = ["gleam"], requirements = ["audit", "gleam_crypto", "gleam_stdlib", "gleam_time", "pog", "storage"], source = "local", path = "../../packages/registry" },
   { name = "rights", version = "0.1.0", build_tools = ["gleam"], requirements = ["gleam_stdlib", "gleam_time", "pog", "storage"], source = "local", path = "../../packages/rights" },
   { name = "sessions", version = "0.1.0", build_tools = ["gleam"], requirements = ["audit", "gleam_crypto", "gleam_stdlib", "gleam_time", "pog", "storage"], source = "local", path = "../../packages/sessions" },
   { name = "shellout", version = "1.8.0", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "shellout", source = "hex", outer_checksum = "C416356D45151F298108C9DB9CD1EDE0313F620B5EDBB5766CD7237659D87841" },
