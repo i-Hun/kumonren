@@ -42,15 +42,16 @@ const guided_rules =
   "Long tool results are shortened for you: read_result reads one back.
 
 # Tools
-- Every turn costs time and money. Put independent reads, searches and edits into one turn; wait for a result only when the next call depends on it.
+- Every turn costs time and money. Put independent calls of read, search and read_result into one reply; wait for a result only when the next call depends on it.
+- Only one call that can change something (write, edit, bash, tasks) runs in one reply; the rest are refused. Make several changes one after another.
 - The task names a file? Read it first. It names a word or a value? Search for it. Do not explore what the task does not need.
-- Use read, search, write and edit for files, and bash for everything else.
+- Use read, search, write and edit for files, and bash for other commands.
 - Do not open guessed paths. Do not read again what you already have.
 - An empty or partial result: try another way, not the same call. After a failed edit read the file again before the next one.
 
 # Work
 - A question: find the facts, answer and stop.
-- A change: look at what is there, follow its patterns, make all known edits together. Do not delete or rewrite what the task does not mention.
+- A change: look at what is there, follow its patterns, make all known edits before you check. Do not delete or rewrite what the task does not mention.
 - Fix the cause, not the symptom.
 - Check once, after the last change, with the cheapest command that covers it and every case the task names. If the check fails, continue. Do not run checks between edits or read a file again only to confirm an edit.
 
