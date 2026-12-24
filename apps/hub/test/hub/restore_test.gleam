@@ -179,10 +179,12 @@ pub fn a_restored_database_is_safe_to_run_test() {
       <> "approvals: 0 cancelled\n"
       <> "turns: 0 ended\n"
       <> "sandbox operations: 0 finished\n"
-      <> "mattermost: 0 link codes deleted, 0 posts closed",
+      <> "mattermost: 0 link codes deleted, 0 accounts unlinked, 0 posts closed",
     )
   assert now(db) == after
-  assert mattermost.cursor(chat, support.fresh("channel")) == Ok(floor)
+  // The floor only ever moves forward.
+  let assert Ok(later) = mattermost.cursor(chat, support.fresh("channel"))
+  assert later >= floor
   let assert Ok(Nil) = simplifile.delete(file)
   Nil
 }

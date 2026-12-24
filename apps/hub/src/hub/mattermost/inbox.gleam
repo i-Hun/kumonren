@@ -24,7 +24,7 @@ pub const overlap_ms = 1000
 pub fn read(context: Context, bot: Mattermost) -> Nil {
   let found = {
     use floor <- result.try(
-      mattermost.serving(bot.store) |> log.failed("the floor"),
+      mattermost.floor(bot.store) |> log.failed("the floor"),
     )
     use id <- result.try(bot.api.me() |> log.failed("who the bot is"))
     use channels <- result.map(bot.api.channels() |> log.failed("the channels"))

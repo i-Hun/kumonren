@@ -25,6 +25,24 @@ update mattermost.post set done_at = clock_timestamp() where done_at is null;
   |> pog.execute(db)
 }
 
+/// A link that was removed after the backup must not come back.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn drop_every_account(
+  db: pog.Connection,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- A link that was removed after the backup must not come back.
+delete from mattermost.account;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// Runs the `drop_every_code` query
 /// defined in `./src/mattermost/restored/sql/drop_every_code.sql`.
 ///
@@ -43,33 +61,30 @@ pub fn drop_every_code(
   |> pog.execute(db)
 }
 
-/// A row you get from running the `mark_served` query
-/// defined in `./src/mattermost/restored/sql/mark_served.sql`.
+/// A row you get from running the `read_floor` query
+/// defined in `./src/mattermost/restored/sql/read_floor.sql`.
 ///
 /// > 🐿️ This type definition was generated automatically using v4.7.0 of the
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
-pub type MarkServedRow {
-  MarkServedRow(floor_ms: Int)
+pub type ReadFloorRow {
+  ReadFloorRow(floor_ms: Int)
 }
 
-/// Marks that the bot reads, and tells the floor of the restore.
+/// The floor of the last restore.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
-pub fn mark_served(
+pub fn read_floor(
   db: pog.Connection,
-) -> Result(pog.Returned(MarkServedRow), pog.QueryError) {
+) -> Result(pog.Returned(ReadFloorRow), pog.QueryError) {
   let decoder = {
     use floor_ms <- decode.field(0, decode.int)
-    decode.success(MarkServedRow(floor_ms:))
+    decode.success(ReadFloorRow(floor_ms:))
   }
 
-  "-- Marks that the bot reads, and tells the floor of the restore.
-with marked as (
-  update mattermost.restored set served = true where not served
-)
+  "-- The floor of the last restore.
 select floor_ms from mattermost.restored;
 "
   |> pog.query
@@ -77,7 +92,8 @@ select floor_ms from mattermost.restored;
   |> pog.execute(db)
 }
 
-/// Now plus the overlap of the poller, by the clock of the database.
+/// Now plus the overlap of the poller, by the clock of the database. Every
+/// restore moves it: what a backup holds of an earlier one says nothing.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -88,11 +104,11 @@ pub fn set_floor(
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
-  "-- Now plus the overlap of the poller, by the clock of the database.
+  "-- Now plus the overlap of the poller, by the clock of the database. Every
+-- restore moves it: what a backup holds of an earlier one says nothing.
 insert into mattermost.restored (floor_ms)
 values ((extract(epoch from clock_timestamp()) * 1000)::bigint + $1)
-on conflict (only_row) do update set floor_ms = excluded.floor_ms, served = false
-where mattermost.restored.served;
+on conflict (only_row) do update set floor_ms = excluded.floor_ms;
 "
   |> pog.query
   |> pog.parameter(pog.int(arg_1))

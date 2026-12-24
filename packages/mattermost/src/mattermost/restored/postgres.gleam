@@ -9,21 +9,23 @@ import mattermost/restored/sql
 import pog
 import storage
 
-/// The number of link codes that were dropped and of posts that were closed.
+/// Removes every link of an account too, so that people link again. The answer
+/// is the number of link codes, links and posts that were dropped or closed.
 pub fn restored(
   db: pog.Connection,
   overlap_ms: Int,
-) -> Result(#(Int, Int), Failure) {
+) -> Result(#(Int, Int, Int), Failure) {
   let on_failure = shared.failure
   use tx <- storage.transaction(db, on_failure:)
   use codes <- result.try(shared.query(sql.drop_every_code(tx)))
+  use links <- result.try(shared.query(sql.drop_every_account(tx)))
   use posts <- result.try(shared.query(sql.close_posts(tx)))
   use _ <- result.map(shared.query(sql.set_floor(tx, overlap_ms)))
-  #(codes.count, posts.count)
+  #(codes.count, links.count, posts.count)
 }
 
-pub fn serving(db: pog.Connection) -> Result(Int, Failure) {
-  use returned <- result.map(shared.query(sql.mark_served(db)))
+pub fn floor(db: pog.Connection) -> Result(Int, Failure) {
+  use returned <- result.map(shared.query(sql.read_floor(db)))
   case returned.rows {
     [] -> 0
     [row, ..] -> row.floor_ms

@@ -93,6 +93,8 @@ pub fn restored(
     "mattermost: "
       <> int.to_string(bot.codes)
       <> " link codes deleted, "
+      <> int.to_string(bot.links)
+      <> " accounts unlinked, "
       <> int.to_string(bot.posts)
       <> " posts closed",
   ]

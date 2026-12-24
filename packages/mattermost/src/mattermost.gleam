@@ -55,7 +55,7 @@ pub fn postgres(db: pog.Connection) -> Store {
     },
     cursor: post_postgres.cursor(db, _),
     move_cursor: fn(channel, ms) { post_postgres.move_cursor(db, channel, ms) },
-    serving: fn() { restored_postgres.serving(db) },
+    floor: fn() { restored_postgres.floor(db) },
   )
 }
 
@@ -166,26 +166,28 @@ pub fn move_cursor(
 
 /// What `restored` did.
 pub type Restored {
-  Restored(codes: Int, posts: Int)
+  Restored(codes: Int, links: Int, posts: Int)
 }
 
-/// Drops every link code, closes every post that waits for a result and lets no
-/// post written before now be read again. `overlap_ms` is how far the reader
-/// looks back behind a cursor. A repeat moves the floor only when the bot has
-/// read since. For a restored database, by the installation itself.
+/// Drops every link code and every link of an account, closes every post that
+/// waits for a result and lets no post written before now be read again.
+/// `overlap_ms` is how far the reader looks back behind a cursor. A repeat only
+/// moves the floor forward. For a restored database, by the installation itself.
 pub fn restored(
   db: pog.Connection,
   overlap_ms overlap_ms: Int,
 ) -> Result(Restored, Failure) {
   restored_postgres.restored(db, overlap_ms)
-  |> result.map(fn(counts) { Restored(codes: counts.0, posts: counts.1) })
+  |> result.map(fn(counts) {
+    Restored(codes: counts.0, links: counts.1, posts: counts.2)
+  })
 }
 
-/// The bot is about to read: call it before posts are read. The answer is the
-/// floor of the last restore in milliseconds, 0 without one. A post written more
-/// than the overlap before it must not be read, also when it was edited since.
-pub fn serving(store: Store) -> Result(Int, Failure) {
-  store.serving()
+/// The floor of the last restore in milliseconds, 0 without one. A post written
+/// more than the overlap before it must not be read, also when it was edited
+/// since.
+pub fn floor(store: Store) -> Result(Int, Failure) {
+  store.floor()
 }
 
 /// What a person asks for in a direct message.
