@@ -48,8 +48,8 @@ pub fn personal_claim_only_grants_the_local_sandbox_test() -> Nil {
   let #(_, body) = support.open_and_claim(ctx, support.fresh("s"))
   let signed = grant(ctx, body)
   assert signed.agent == "personal"
-  assert signed.tools == []
-  assert string.contains(body, "\"tools\":[]")
+  assert signed.tools == ["ask"]
+  assert string.contains(body, "\"tools\":[\"ask\"]")
   assert !string.contains(body, secret)
   let field = fn(name) {
     json.parse(body, decode.at(["sandbox", name], decode.string))
@@ -68,7 +68,7 @@ pub fn comparison_claim_has_no_sandbox_test() -> Nil {
   let #(_, body) = support.open_and_claim(reports, support.fresh("s"))
   let signed = grant(reports, body)
   assert signed.agent == "compare_reports"
-  assert signed.tools == [mcp_hub.read_tool]
+  assert signed.tools == [mcp_hub.read_tool, "ask"]
   assert string.contains(body, "\"sandbox\":null")
   let disabled = Context(..support.hub(ctx.db, None), reports: ["a", "b"])
   let #(_, plain) = support.open_and_claim(disabled, support.fresh("s"))

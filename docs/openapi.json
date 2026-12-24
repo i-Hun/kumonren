@@ -181,6 +181,26 @@
         }
       }
     },
+    "/api/v1/sessions/{name}/turns/{turn_id}/questions/{id}": {
+      "post": {
+        "summary": "Answer the question of a waiting turn. The answer permits no action.",
+        "parameters": [{"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/TurnId"}, {"$ref": "#/components/parameters/QuestionId"}, {"$ref": "#/components/parameters/FormKey"}],
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["answer"], "properties": {"answer": {"type": "string", "description": "The text of an option, or own words of up to 2000 characters."}}}}}},
+        "responses": {
+          "200": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["state", "replayed"], "properties": {"state": {"type": "string", "enum": ["answered"]}, "replayed": {"type": "boolean"}}, "additionalProperties": false}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
+          "404": {"description": "unknown_session, unknown_turn, unknown_question", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session", "unknown_turn", "unknown_question"]}}, "additionalProperties": false}}}},
+          "409": {"description": "turn_finished, question_expired, question_closed", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["turn_finished", "question_expired", "question_closed"]}}, "additionalProperties": false}}}},
+          "413": {"$ref": "#/components/responses/TooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedType"},
+          "422": {"description": "invalid_body, invalid_session_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid_session_id"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/v1/teams/{team}/sessions/{name}/messages": {
       "post": {
         "summary": "Ask the agent of a team. Only its members may; the conversation is private to the person.",
@@ -300,6 +320,26 @@
           "403": {"description": "invalid_form_key, not_an_approver", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_form_key", "not_an_approver"]}}, "additionalProperties": false}}}},
           "404": {"description": "unknown_session, unknown_turn, unknown_approval", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session", "unknown_turn", "unknown_approval"]}}, "additionalProperties": false}}}},
           "409": {"description": "turn_finished, approval_stale, approval_expired, approval_closed", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["turn_finished", "approval_stale", "approval_expired", "approval_closed"]}}, "additionalProperties": false}}}},
+          "413": {"$ref": "#/components/responses/TooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedType"},
+          "422": {"description": "invalid_body, invalid_session_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid_session_id"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/teams/{team}/sessions/{name}/turns/{turn_id}/questions/{id}": {
+      "post": {
+        "summary": "Answer the question of a waiting turn of the agent of a team. The answer permits no action.",
+        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/TurnId"}, {"$ref": "#/components/parameters/QuestionId"}, {"$ref": "#/components/parameters/FormKey"}],
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["answer"], "properties": {"answer": {"type": "string", "description": "The text of an option, or own words of up to 2000 characters."}}}}}},
+        "responses": {
+          "200": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["state", "replayed"], "properties": {"state": {"type": "string", "enum": ["answered"]}, "replayed": {"type": "boolean"}}, "additionalProperties": false}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
+          "404": {"description": "unknown_session, unknown_turn, unknown_question", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session", "unknown_turn", "unknown_question"]}}, "additionalProperties": false}}}},
+          "409": {"description": "turn_finished, question_expired, question_closed", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["turn_finished", "question_expired", "question_closed"]}}, "additionalProperties": false}}}},
           "413": {"$ref": "#/components/responses/TooLarge"},
           "415": {"$ref": "#/components/responses/UnsupportedType"},
           "422": {"description": "invalid_body, invalid_session_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid_session_id"]}}, "additionalProperties": false}}}},
@@ -682,6 +722,7 @@
       "MemoryId": {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 128}, "description": "Id of a memory record."},
       "TurnId": {"name": "turn_id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_-]{1,64}$"}},
       "ApprovalId": {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 128}},
+      "QuestionId": {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 128}},
       "IdempotencyKey": {"name": "idempotency-key", "in": "header", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_-]{1,64}$"}, "description": "A repeat with the same key and text is accepted once."},
       "FormKey": {"name": "x-form-key", "in": "header", "required": false, "schema": {"type": "string"}, "description": "The form key of the session. Needed with the session cookie, not with the bearer token."},
       "LastEventId": {"name": "last-event-id", "in": "header", "required": false, "schema": {"type": "string", "pattern": "^ *[0-9]+ *$"}, "description": "The number of the last event that the reader has. Without it the stream starts at the first."},
@@ -705,7 +746,8 @@
       "Person": {"type": "object", "required": ["id", "name"], "properties": {"id": {"type": "string", "description": "As in the scope personal/<person>."}, "name": {"type": "string", "description": "For the screen only."}}, "additionalProperties": false},
       "Cost": {"type": "object", "required": ["settled_micro", "held_micro"], "properties": {"settled_micro": {"type": "integer"}, "held_micro": {"type": "integer"}}, "additionalProperties": false, "description": "Microdollars. held_micro is counted at the maximum: the price is unknown."},
       "Approval": {"type": "object", "required": ["id", "tool", "arguments", "action_digest", "expires_at", "earlier_outcome_unknown"], "properties": {"id": {"type": "string"}, "tool": {"type": "string"}, "arguments": {"type": "string"}, "action_digest": {"type": "string"}, "expires_at": {"type": "string", "description": "RFC 3339, UTC"}, "earlier_outcome_unknown": {"type": "boolean"}}, "additionalProperties": false},
-      "Turn": {"oneOf": [{"type": "object", "required": ["turn_id", "cost", "state"], "properties": {"turn_id": {"type": "string"}, "cost": {"$ref": "#/components/schemas/Cost"}, "state": {"type": "string", "enum": ["running", "stopping", "stopped"]}}, "additionalProperties": false}, {"type": "object", "required": ["turn_id", "cost", "state"], "properties": {"turn_id": {"type": "string"}, "cost": {"$ref": "#/components/schemas/Cost"}, "state": {"type": "string", "enum": ["waiting"]}, "approval": {"$ref": "#/components/schemas/Approval"}}, "additionalProperties": false}, {"type": "object", "required": ["turn_id", "cost", "state", "answer", "private_draft"], "properties": {"turn_id": {"type": "string"}, "cost": {"$ref": "#/components/schemas/Cost"}, "state": {"type": "string", "enum": ["done"]}, "answer": {"type": "string"}, "private_draft": {"type": "string"}}, "additionalProperties": false}, {"type": "object", "required": ["turn_id", "cost", "state", "code"], "properties": {"turn_id": {"type": "string"}, "cost": {"$ref": "#/components/schemas/Cost"}, "state": {"type": "string", "enum": ["failed"]}, "code": {"type": "string"}}, "additionalProperties": false}, {"type": "null"}]},
+      "Question": {"type": "object", "required": ["id", "text", "options", "default", "expires_at"], "properties": {"id": {"type": "string"}, "text": {"type": "string"}, "options": {"type": "array", "items": {"type": "string"}}, "default": {"type": "string", "description": "The option that the agent takes without an answer."}, "expires_at": {"type": "string", "description": "RFC 3339, UTC"}}, "additionalProperties": false},
+      "Turn": {"oneOf": [{"type": "object", "required": ["turn_id", "cost", "state"], "properties": {"turn_id": {"type": "string"}, "cost": {"$ref": "#/components/schemas/Cost"}, "state": {"type": "string", "enum": ["running", "stopping", "stopped"]}}, "additionalProperties": false}, {"type": "object", "required": ["turn_id", "cost", "state"], "properties": {"turn_id": {"type": "string"}, "cost": {"$ref": "#/components/schemas/Cost"}, "state": {"type": "string", "enum": ["waiting"]}, "approval": {"$ref": "#/components/schemas/Approval"}, "question": {"$ref": "#/components/schemas/Question"}}, "additionalProperties": false}, {"type": "object", "required": ["turn_id", "cost", "state", "answer", "private_draft"], "properties": {"turn_id": {"type": "string"}, "cost": {"$ref": "#/components/schemas/Cost"}, "state": {"type": "string", "enum": ["done"]}, "answer": {"type": "string"}, "private_draft": {"type": "string"}}, "additionalProperties": false}, {"type": "object", "required": ["turn_id", "cost", "state", "code"], "properties": {"turn_id": {"type": "string"}, "cost": {"$ref": "#/components/schemas/Cost"}, "state": {"type": "string", "enum": ["failed"]}, "code": {"type": "string"}}, "additionalProperties": false}, {"type": "null"}]},
       "Message": {"type": "object", "required": ["sequence", "text", "correction_read", "turn"], "properties": {"sequence": {"type": "integer"}, "text": {"type": "string"}, "correction_read": {"type": ["boolean", "null"]}, "turn": {"$ref": "#/components/schemas/Turn"}}, "additionalProperties": false},
       "File": {"type": "object", "required": ["id", "name", "bytes", "turn_id"], "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "bytes": {"type": "integer"}, "turn_id": {"type": ["string", "null"], "description": "The turn whose agent gave the file. Null when the person attached it."}}, "additionalProperties": false},
       "TurnEvent": {"type": "object", "required": ["sequence", "turn_id", "kind", "facts", "created_at"], "properties": {"sequence": {"type": "integer"}, "turn_id": {"type": "string"}, "kind": {"type": "string"}, "facts": {"type": "object", "description": "Numbers and codes by name, by kind of the event."}, "created_at": {"type": "string", "description": "RFC 3339, UTC"}, "text": {"type": ["string", "null"], "description": "Only of a part of a reply; null when the text was deleted."}}, "additionalProperties": false},

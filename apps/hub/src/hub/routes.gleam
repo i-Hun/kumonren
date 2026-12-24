@@ -34,7 +34,8 @@ pub fn find(path: List(String)) -> Result(Route, Nil) {
     | ["teams", _]
     | ["session", _]
     | ["session", _, "turns", _, "stop"]
-    | ["session", _, "turns", _, "approvals", _] -> Ok(Page)
+    | ["session", _, "turns", _, "approvals", _]
+    | ["session", _, "turns", _, "questions", _] -> Ok(Page)
     ["connections", "callback", server] -> Ok(ConnectionCallback(server:))
     ["healthz"] -> Ok(Health)
     [".well-known", "jwks.json"] -> Ok(PublicKeys)
