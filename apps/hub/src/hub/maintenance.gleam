@@ -33,6 +33,9 @@ const stray_after = day
 /// How long the key and the error of a finished job are kept.
 const keep_jobs = 2_592_000
 
+/// Seconds of an attempt.
+const usual = 300
+
 /// How often a copy asks. Shorter than every period.
 const every_ms = 60_000
 
@@ -44,6 +47,8 @@ pub type Task {
     /// The queue of its jobs.
     name: String,
     period_seconds: Int,
+    /// An attempt that takes longer is stopped.
+    longest_seconds: Int,
     /// Returns how many records it changed.
     run: fn(pog.Connection, Bucket) -> Result(Int, String),
   )
@@ -52,16 +57,20 @@ pub type Task {
 /// The list of the installation, with the reasons in `docs/adr/0066-scheduled-maintenance.md`.
 pub fn tasks() -> List(Task) {
   [
-    Task("maintenance_unsent_holds", hour, fn(db, _) {
+    Task("maintenance_unsent_holds", hour, usual, fn(db, _) {
       release_unsent(db, older_than_seconds: unsent_after)
     }),
-    Task("maintenance_finished_jobs", day, fn(db, _) {
+    Task("maintenance_finished_jobs", day, usual, fn(db, _) {
       jobs.drop_finished(db, older_than_seconds: keep_jobs)
       |> result.map_error(string.inspect)
     }),
-    Task("maintenance_stray_objects", hour, fn(db, bucket) {
+    Task("maintenance_stray_objects", hour, usual, fn(db, bucket) {
       objects.sweep(db, bucket, older_than_seconds: stray_after)
       |> result.map_error(string.inspect)
+    }),
+    // Once after a change of the bucket it is long, then short.
+    Task("maintenance_copy_objects", hour, hour, fn(db, bucket) {
+      objects.copy_rest(db, bucket) |> result.map_error(string.inspect)
     }),
   ]
 }
@@ -131,7 +140,11 @@ pub fn ask(
 
 /// Runs the jobs of one task. A failure is stored with the job and logged.
 pub fn worker(task: Task, db: pog.Connection, bucket: Bucket) -> jobs.Worker {
-  use _ <- jobs.worker(queue: task.name, lease_seconds: 300, idle_ms: 5000)
+  use _ <- jobs.worker(
+    queue: task.name,
+    lease_seconds: task.longest_seconds,
+    idle_ms: 5000,
+  )
   case task.run(db, bucket) {
     Ok(_) -> jobs.done
     Error(reason) -> {

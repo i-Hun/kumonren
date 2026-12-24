@@ -21,7 +21,7 @@ fn fresh(prefix: String) -> String {
 }
 
 fn answering(name: String, answer: Result(Int, String)) -> Task {
-  Task(name, 3600, fn(_, _) { answer })
+  Task(name, 3600, 300, fn(_, _) { answer })
 }
 
 fn workers(db: pog.Connection, tasks: List(Task)) -> process.Pid {

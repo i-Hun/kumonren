@@ -101,8 +101,11 @@ pub fn a_list_names_the_objects_test() -> Nil {
       <> "<Key>a-1</Key><Size>4</Size></Contents><Contents><Size>4</Size>"
       <> "<Key>b-2</Key></Contents></ListBucketResult>",
   )
-  assert bucket.list() == Ok(["a-1", "b-2"])
+  assert bucket.list("") == Ok(["a-1", "b-2"])
   let assert Ok(#(Get, "/kumoren?list-type=2&max-keys=1000", _, _)) =
+    process.receive(got, 0)
+  let assert Ok(_) = bucket.list("b-2")
+  let assert Ok(#(_, "/kumoren?list-type=2&max-keys=1000&start-after=b-2", _, _)) =
     process.receive(got, 0)
   Nil
 }
@@ -113,6 +116,8 @@ pub fn a_check_uses_everything_and_leaves_nothing_test() -> Nil {
   let assert Ok(#(Put, path, _, _)) = process.receive(got, 0)
   let assert Ok(#(Get, second, _, _)) = process.receive(got, 0)
   let assert Ok(#(Delete, third, _, _)) = process.receive(got, 0)
+  let assert Ok(#(Get, "/kumoren?list-type=2&max-keys=1000", _, _)) =
+    process.receive(got, 0)
   assert [second, third] == [path, path]
 }
 

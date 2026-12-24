@@ -17,12 +17,13 @@ pub type Bucket {
     get: fn(String) -> Result(Option(BitArray), Failure),
     /// `Ok` also when there was none.
     delete: fn(String) -> Result(Nil, Failure),
-    /// The names of some objects. An empty list only when there are none.
-    list: fn() -> Result(List(String), Failure),
-    /// Whether it takes, gives and deletes objects.
+    /// Up to a thousand names after this one, in the order of the alphabet. An
+    /// empty list only when there are none.
+    list: fn(String) -> Result(List(String), Failure),
+    /// Whether the key may do all of that. It answers soon.
     check: fn() -> Result(Nil, Failure),
-    /// Work for later that needs no name. Returns how many objects it moved.
-    tidy: fn() -> Result(Int, Failure),
+    /// The bucket before this one, while objects may still be only there.
+    earlier: Option(Bucket),
   )
 }
 

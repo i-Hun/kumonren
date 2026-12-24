@@ -2,8 +2,11 @@
 
 import gleam/dict.{type Dict}
 import gleam/erlang/process.{type Subject}
-import gleam/option.{type Option}
+import gleam/list
+import gleam/option.{type Option, None}
+import gleam/order
 import gleam/result
+import gleam/string
 import objects/ports.{type Bucket, type Failure, Bucket}
 
 const timeout_ms = 5000
@@ -12,7 +15,7 @@ type Message {
   Put(name: String, content: BitArray, reply: Subject(Nil))
   Get(name: String, reply: Subject(Option(BitArray)))
   Delete(name: String, reply: Subject(Nil))
-  List(reply: Subject(List(String)))
+  List(after: String, reply: Subject(List(String)))
 }
 
 /// The process is linked to the one that made the bucket, so it ends with a test.
@@ -28,9 +31,9 @@ pub fn bucket() -> Bucket {
     put: fn(name, content) { ask(inbox, Put(name, content, _)) },
     get: fn(name) { ask(inbox, Get(name, _)) },
     delete: fn(name) { ask(inbox, Delete(name, _)) },
-    list: fn() { ask(inbox, List) },
+    list: fn(after) { ask(inbox, List(after, _)) },
     check: fn() { Ok(Nil) },
-    tidy: fn() { Ok(0) },
+    earlier: None,
   )
 }
 
@@ -61,8 +64,12 @@ fn serve(inbox: Subject(Message), kept: Dict(String, BitArray)) -> Nil {
       process.send(reply, Nil)
       serve(inbox, dict.delete(kept, name))
     }
-    List(reply:) -> {
-      process.send(reply, dict.keys(kept))
+    List(after:, reply:) -> {
+      dict.keys(kept)
+      |> list.filter(fn(name) { string.compare(name, after) == order.Gt })
+      |> list.sort(string.compare)
+      |> list.take(1000)
+      |> process.send(reply, _)
       serve(inbox, kept)
     }
   }

@@ -7,16 +7,17 @@
 //// writes the record, later `drop` in the transaction that deletes the record.
 
 import gleam/crypto
-import gleam/int
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import objects/copy_rest/handler as copy_objects
+import objects/copy_rest/postgres as copy_postgres
 import objects/domain
 import objects/drop/postgres as drop_postgres
 import objects/keep/postgres as keep_postgres
 import objects/list_dropped/postgres as dropped_postgres
 import objects/memory
-import objects/moving
 import objects/ports
+import objects/replacing
 import objects/s3
 import objects/sweep/handler as sweep_objects
 import objects/sweep/postgres as sweep_postgres
@@ -63,15 +64,15 @@ pub fn setting_name(invalid: Invalid) -> String {
 }
 
 /// The bucket of an S3 server. With an `earlier` one it takes the place of that:
-/// what is still there is read from there, and `sweep` moves it. Nothing else may
-/// keep its objects in either of them.
+/// what is only there is read from there, and `copy_rest` brings it over. Nothing
+/// else may keep its objects in either of them.
 pub fn bucket(settings: Settings, earlier earlier: Option(Settings)) -> Bucket {
   let current = s3.bucket(settings)
   case earlier {
     Some(earlier) ->
       case s3.is_same(settings, earlier) {
         True -> current
-        False -> moving.bucket(current, s3.bucket(earlier))
+        False -> replacing.bucket(current, s3.bucket(earlier))
       }
     None -> current
   }
@@ -107,8 +108,8 @@ pub fn keep(tx: pog.Connection, name: String) -> Result(Nil, Failure) {
   }
 }
 
-/// Whether the bucket takes, gives and deletes objects. A wrong key or name is
-/// `Failed`.
+/// Whether the key may do what we do in the bucket, and in an earlier one. A wrong
+/// key or name is `Failed`. It answers within seconds.
 pub fn check(bucket: Bucket) -> Result(Nil, Failure) {
   bucket.check() |> result.map_error(failure)
 }
@@ -131,22 +132,21 @@ pub fn read(bucket: Bucket, name: String) -> Result(BitArray, Failure) {
   }
 }
 
-/// Moves what an earlier bucket still holds, then deletes the strays that are
-/// older. Returns how many objects it moved and deleted. Only one at a time, or an
-/// object may be moved after it was deleted.
+/// Copies what only the earlier bucket holds, if there is one. Returns how many
+/// objects. After an `Ok` that bucket may go, unless a hub still writes there.
+pub fn copy_rest(db: pog.Connection, bucket: Bucket) -> Result(Int, Failure) {
+  copy_objects.handle(bucket, copy_postgres.is_stray(db, _))
+  |> result.map_error(failure)
+}
+
+/// Deletes the strays that are older. Returns how many are gone.
 pub fn sweep(
   db: pog.Connection,
   bucket: Bucket,
   older_than_seconds older_than_seconds: Int,
 ) -> Result(Int, Failure) {
-  let moved = bucket.tidy()
-  let deleted =
-    sweep_postgres.strays(db, older_than_seconds)
-    |> sweep_objects.handle(bucket)
-  {
-    use moved <- result.try(moved)
-    result.map(deleted, int.add(moved, _))
-  }
+  sweep_postgres.strays(db, older_than_seconds)
+  |> sweep_objects.handle(bucket)
   |> result.map_error(failure)
 }
 

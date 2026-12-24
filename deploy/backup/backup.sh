@@ -85,6 +85,18 @@ copy_disks() {
   done
 }
 
+# Many in one call: it keeps the connections.
+get_objects() { # Reads names, and gets the objects that are not here yet
+  local name
+  while IFS= read -r name; do
+    [ -s "$partial/objects/$name" ] ||
+      printf 'url = "%s/%s/%s"\noutput = "%s"\n' "$S3_URL" "$S3_BUCKET" "$name" "$name"
+  done >"$partial/wanted"
+  [ ! -s "$partial/wanted" ] ||
+    (cd "$partial/objects" && bucket --parallel --remove-on-error -K "$partial/wanted") || return 1
+  rm "$partial/wanted"
+}
+
 # After the database, so nothing that it names is missing. An object never changes:
 # what the last backup has is the same file here.
 copy_objects() {
@@ -104,14 +116,13 @@ copy_objects() {
       echo "$name" >>"$new"
     fi
   done <"$list"
-  if [ -s "$new" ]; then
-    # Many in one call: it keeps the connection.
-    while IFS= read -r name; do
-      printf 'url = "%s/%s/%s"\noutput = "%s"\n' "$S3_URL" "$S3_BUCKET" "$name" "$name"
-    done <"$new" | (cd "$partial/objects" && bucket --parallel -K -) ||
-      fail "the objects were not copied"
-    check_objects "$partial/objects" "$new" || fail "an object was not copied whole"
+  # While the hub copies them to another bucket, some are only in the old one.
+  if ! get_objects <"$new"; then
+    open_bucket hub_shell OLD_
+    [ -n "$S3_URL" ] || fail "the objects were not copied"
+    get_objects <"$new" || fail "the objects were not copied"
   fi
+  check_objects "$partial/objects" "$new" || fail "an object was not copied whole"
   echo "objects: $(wc -l <"$list"), new ones $(wc -l <"$new")"
   rm "$new"
 }

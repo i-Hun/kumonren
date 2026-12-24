@@ -6,8 +6,8 @@ Parts marked *planned* do not exist yet. The [roadmap](ROADMAP.md) says when the
  Web, Mattermost
        |
  +-----v----------------------------+
- | Hub                              |        PostgreSQL
- | sessions, rights, budget, audit  | <----> all state
+ | Hub                              |        PostgreSQL: state
+ | sessions, rights, budget, audit  | <----> S3: files
  | boards, Skill Hub, MCP Hub       |
  +--+------------+------------+-----+
     |            |            |

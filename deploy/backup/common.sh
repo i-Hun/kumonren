@@ -81,16 +81,16 @@ stop_woken() {
   [ "$reply" = ' 204' ] || { echo "sandbox $name does not stop: $reply" >&2; return 1; }
 }
 
-open_bucket() { # SHELL: hub_shell or restored_shell
-  local settings
-  # shellcheck disable=SC2016 # for the shell in the container
-  settings="$("$1" 'printf "%s\n" "$KUMOREN_S3_URL" "$KUMOREN_S3_REGION" \
-    "$KUMOREN_S3_BUCKET" "$KUMOREN_S3_ACCESS_KEY" "$KUMOREN_S3_SECRET_KEY"')" ||
-    fail "the hub does not tell its bucket"
+# With OLD_ the bucket before that one. Without one S3_URL is empty.
+open_bucket() { # SHELL [OLD_]: hub_shell or restored_shell
+  local settings script='printf "%s\n"' name
+  for name in URL REGION BUCKET ACCESS_KEY SECRET_KEY; do
+    script+=" \"\${KUMOREN_S3_${2:-}$name:-}\""
+  done
+  settings="$("$1" "$script")" || fail "the hub does not tell its bucket"
   { read -r S3_URL && read -r S3_REGION && read -r S3_BUCKET &&
     read -r S3_ACCESS_KEY && read -r S3_SECRET_KEY; } <<<"$settings"
-  [ -n "$S3_SECRET_KEY" ] || fail "the hub has no bucket"
-  reach_bucket
+  [ -z "$S3_URL" ] || reach_bucket
 }
 
 # The key goes through a pipe, like the token of the launcher.

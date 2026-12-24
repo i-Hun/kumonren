@@ -1,11 +1,12 @@
 //// The settings of the S3 bucket that holds the content of files (ADR-0071).
 //// Any S3 server will do, and the hub does not know which one it is. To change
-//// it, the settings of the earlier one move to `KUMOREN_S3_OLD_`.
+//// it, the settings of the earlier one go to `KUMOREN_S3_OLD_`.
 
 import gleam/option.{None, Some}
 import gleam/result
 import hub/company.{type Problem}
 import objects.{type Bucket, type Settings}
+import wisp
 
 type Get =
   fn(String) -> Result(String, Nil)
@@ -32,4 +33,15 @@ fn settings(get: Get, prefix: String) -> Result(Settings, Problem) {
   |> result.map_error(fn(invalid) {
     company.Invalid(prefix <> objects.setting_name(invalid))
   })
+}
+
+/// A wrong key or name stops the hub now and not at the first file. A server that
+/// is away may come back, and the rest works without it.
+pub fn check(bucket: Bucket) -> Result(Nil, String) {
+  case objects.check(bucket) {
+    Ok(Nil) -> Ok(Nil)
+    Error(objects.TryAgain) ->
+      Ok(wisp.log_warning("the S3 bucket does not answer: no files for now"))
+    Error(objects.Failed(detail:)) -> Error("the S3 bucket: " <> detail)
+  }
 }

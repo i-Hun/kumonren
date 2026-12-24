@@ -1,6 +1,7 @@
 //// What a pass over the strays does, with fakes.
 
 import gleam/erlang/process
+import gleam/result
 import objects/memory
 import objects/ports.{Bucket, Strays}
 import objects/sweep/handler
@@ -19,7 +20,14 @@ pub fn a_failure_is_told_and_holds_up_nothing_test() -> Nil {
     process.send(forgotten, name)
     Ok(Nil)
   }
-  let strays = Strays(doom: fn() { Ok(["a", "b", "c"]) }, forget:)
+  // Two steps are due, then nothing.
+  let due = process.new_subject()
+  let strays =
+    Strays(
+      doom: fn() { process.receive(due, 0) |> result.unwrap([]) |> Ok },
+      forget:,
+    )
+  process.send(due, ["a", "b", "c"])
   let good = memory.bucket()
   let delete = fn(name) {
     case name {
@@ -30,6 +38,8 @@ pub fn a_failure_is_told_and_holds_up_nothing_test() -> Nil {
   assert handler.handle(strays, Bucket(..good, delete:))
     == Error(ports.Unavailable)
   assert received(forgotten) == ["a", "c"]
+  process.send(due, ["b", "d"])
+  process.send(due, ["e"])
   assert handler.handle(strays, good) == Ok(3)
 }
 

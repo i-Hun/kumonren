@@ -7,7 +7,7 @@ The scripts of [deploy/backup](../deploy/backup) copy into a directory on the co
 | In `KUMOREN_BACKUP_DIR/<UTC time>/` | |
 |---|---|
 | `db.dump` | The database of the hub |
-| `objects/`, `objects.txt` | The content of files, from [S3](adr/0071-large-bytes-in-s3.md). Stored once for all backups |
+| `objects/`, `objects.txt` | The content of files, from [S3](adr/0071-large-bytes-in-s3.md). Stored once |
 | `rights.tsv` | Roles, shared skills and disabled people |
 | `disks/<sandbox>.tar` | `/sandbox` of each personal agent |
 | `config.env` | Compose only: settings from a fixed list. Others are only named |
@@ -23,7 +23,7 @@ The scripts of [deploy/backup](../deploy/backup) copy into a directory on the co
 
 ## Make one
 
-`backup.sh` needs GNU tools and curl, in Kubernetes also kubectl, Helm and jq. It wakes a stopped sandbox to read its disk and stops it again, which may interrupt a command that comes meanwhile. A running one is read as it is. For Compose, in cron:
+`backup.sh` needs GNU tools and curl 8, in Kubernetes also kubectl, Helm and jq. It wakes a stopped sandbox to read its disk and stops it again, which may interrupt a command that comes meanwhile. A running one is read as it is. For Compose, in cron:
 
 ```
 KUMOREN_PLATFORM=compose
@@ -33,11 +33,11 @@ KUMOREN_BACKUP_KEEP=96
 */5  * * * * /opt/kumoren/deploy/backup/backup.sh rights
 ```
 
-For Kubernetes set `KUMOREN_PLATFORM=kubernetes`, `KUMOREN_CONTEXT` (of kubectl), `KUMOREN_NAMESPACE` and `KUMOREN_RELEASE`.
+For Kubernetes set `KUMOREN_PLATFORM=kubernetes`, `KUMOREN_CONTEXT` (of kubectl), `KUMOREN_NAMESPACE` and `KUMOREN_RELEASE`. Your S3 server needs an address that this computer reaches.
 
-`full` keeps the newest `KUMOREN_BACKUP_KEEP` backups. `rights` only refreshes `KUMOREN_BACKUP_DIR/rights.tsv`. Watch the exit status: a disk that cannot be copied fails the whole backup, and older ones stay.
+`full` keeps the newest `KUMOREN_BACKUP_KEEP` backups. `rights` only refreshes `KUMOREN_BACKUP_DIR/rights.tsv`. Watch the exit status: one disk that cannot be copied fails the backup.
 
-The targets are those of [ADR-0029](adr/0029-backup-and-restore-topology.md): lose at most 15 minutes, be back within 4 hours. The schedule gives the first only while a full backup takes less than 15 minutes, so watch the time it prints. CI rehearses a small installation. Your disks take longer: rehearse with a real backup.
+The targets are those of [ADR-0029](adr/0029-backup-and-restore-topology.md): lose at most 15 minutes, be back within 4 hours. The schedule gives the first only while a full backup takes less than 15 minutes, so watch the time it prints. Your disks take longer than those of CI: rehearse with a real backup.
 
 ## Restore
 
@@ -52,7 +52,7 @@ deploy/backup/restore.sh /srv/kumoren-backups/20270115T101500Z \
   --rights /srv/kumoren-backups/rights.tsv
 ```
 
-It checks the backup, loads and migrates the database, makes it safe, restores objects and disks and only then starts the hub and the engine. After a failure remove the new installation and begin again.
+It checks the backup, loads and migrates the database, makes it safe, restores objects and disks and only then starts the hub and the engine. After a failure remove the new installation, empty its bucket and begin again.
 
 ## What a restore ends
 

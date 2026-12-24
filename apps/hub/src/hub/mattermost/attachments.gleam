@@ -12,7 +12,8 @@ import hub/file_api
 import hub/mattermost/log
 import mattermost.{type File, type Message, type Post}
 
-/// How long a post waits for a file that Mattermost does not give. The later
+/// How long a post waits for a file that Mattermost does not give or we cannot
+/// keep now. The later
 /// posts of its channel wait too, and one of them may answer a confirmation.
 const patience_ms = 300_000
 
@@ -78,14 +79,16 @@ fn keep(
 ) -> Result(files.File, Trouble) {
   let unreadable = refuse(file, "cannot be read")
   let waited_ms = context.clock.now() * 1000 - post.create_at
-  let unanswered = case waited_ms > patience_ms {
-    True -> unreadable
-    False -> Later
+  let in_time = fn(trouble) {
+    case waited_ms > patience_ms {
+      True -> trouble
+      False -> Later
+    }
   }
   use found <- result.try(
     bot.api.file(file.id)
     |> log.failed("a file")
-    |> result.replace_error(unanswered),
+    |> result.replace_error(in_time(unreadable)),
   )
   use content <- result.try(option.to_result(found, unreadable))
   files.attach(
@@ -103,7 +106,7 @@ fn keep(
       files.InvalidName -> refuse(file, "has no usable name")
       files.NoRoom ->
         refuse(file, "has no room, because your files take 1 GB: delete some")
-      files.TryAgain -> Later
+      files.TryAgain -> in_time(refuse(file, "could not be kept"))
       files.Failed(_) -> {
         let _ = log.failed(Error(refusal), "a file")
         refuse(file, "could not be kept")

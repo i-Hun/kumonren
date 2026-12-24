@@ -20,6 +20,7 @@ import hub/mattermost/poller
 import hub/mcp/gateway as mcp_gateway
 import hub/mcp/operator as mcp_operator
 import hub/mcp/settings as mcp_settings
+import hub/objects_setting
 import hub/operator
 import hub/public_api
 import hub/replay
@@ -31,7 +32,6 @@ import hub/stop_closer
 import hub/team_board/settle
 import jobs
 import mist
-import objects
 import people
 import pog
 import rights
@@ -127,7 +127,7 @@ fn cookie_key(config: Config) -> String {
 
 fn start(config: Config) -> Result(Nil, String) {
   let name = process.new_name("hub_database")
-  use _ <- result.try(check_bucket(config.bucket))
+  use _ <- result.try(objects_setting.check(config.bucket))
   case storage.pool(name, config.database_url, pool_size) {
     Error(storage.InvalidDatabaseUrl) -> Error("DATABASE_URL is not valid")
     Ok(pool) -> {
@@ -201,17 +201,6 @@ fn start(config: Config) -> Result(Nil, String) {
         Error(error) -> Error(string.inspect(error))
       }
     }
-  }
-}
-
-/// A wrong key or name stops the hub now and not at the first file. A server that
-/// is away may come back, and the rest works without it.
-fn check_bucket(bucket: objects.Bucket) -> Result(Nil, String) {
-  case objects.check(bucket) {
-    Ok(Nil) -> Ok(Nil)
-    Error(objects.TryAgain) ->
-      Ok(wisp.log_warning("the bucket of KUMOREN_S3_URL does not answer"))
-    Error(objects.Failed(detail:)) -> Error("the KUMOREN_S3 bucket: " <> detail)
   }
 }
 

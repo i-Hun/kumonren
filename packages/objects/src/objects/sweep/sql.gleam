@@ -19,7 +19,7 @@ pub type DoomStraysRow {
 
 /// Ends the time of the strays that are older than `$1` seconds, and names the
 /// ones of an earlier pass that did not come to its end. The oldest first; one
-/// pass takes at most a thousand.
+/// step takes at most a thousand.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -35,7 +35,7 @@ pub fn doom_strays(
 
   "-- Ends the time of the strays that are older than `$1` seconds, and names the
 -- ones of an earlier pass that did not come to its end. The oldest first; one
--- pass takes at most a thousand.
+-- step takes at most a thousand.
 update objects.stray
 set state = 'doomed'
 where name in (

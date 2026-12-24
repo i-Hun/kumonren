@@ -9,7 +9,7 @@ An open-source agent harness for companies. Every employee gets a personal agent
 You need Docker 28 with Compose, on Linux 6.2 or newer.
 
 ```sh
-./deploy/compose/up.sh      # builds and starts PostgreSQL, the hub and the engine
+./deploy/compose/up.sh      # builds and starts everything
 ./deploy/compose/smoke.sh   # sends messages and checks the answers
 ./deploy/compose/sandbox-smoke.sh   # tries what a sandbox allows; needs jq
 ```

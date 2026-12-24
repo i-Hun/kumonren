@@ -17,14 +17,20 @@ import objects/ports.{type Bucket, type Failure, Bucket}
 import objects/signature
 
 /// Enough for the largest object over a slow line.
-const timeout_ms = 60_000
+const timeout_ms = 30_000
+
+/// The start of the hub waits for these answers.
+const check_timeout_ms = 3000
 
 pub opaque type Settings {
-  Settings(url: String, host: String, bucket: String, key: signature.Key)
+  Settings(
+    url: String,
+    host: String,
+    bucket: String,
+    key: signature.Key,
+    timeout_ms: Int,
+  )
 }
-
-/// Of one page. More may be there.
-const list_query = "list-type=2&max-keys=1000"
 
 /// Always one name, so a crash leaves one small object at most.
 const check_name = "kumoren-check"
@@ -51,7 +57,7 @@ pub fn settings(
   use <- bool.guard(!is_word(access_key), Error(InvalidAccessKey))
   use <- bool.guard(string.is_empty(secret_key), Error(InvalidSecretKey))
   let key = signature.Key(region:, id: access_key, secret: secret_key)
-  Ok(Settings(url:, host:, bucket:, key:))
+  Ok(Settings(url:, host:, bucket:, key:, timeout_ms:))
 }
 
 /// The host as the client writes it into the header: with a port only when it
@@ -89,7 +95,7 @@ fn is_word(text: String) -> Bool {
   }
 }
 
-/// Whether both are the same bucket, whatever the keys are.
+/// Whether both are the same bucket at the same address, whatever the keys are.
 pub fn is_same(one: Settings, other: Settings) -> Bool {
   one.url == other.url && one.bucket == other.bucket
 }
@@ -99,14 +105,19 @@ pub fn bucket(settings: Settings) -> Bucket {
     put: fn(name, content) { put(settings, name, content) },
     get: fn(name) { get(settings, name) },
     delete: fn(name) { delete(settings, name) },
-    list: fn() { list(settings) },
-    check: fn() {
-      use _ <- result.try(put(settings, check_name, <<"check":utf8>>))
-      use _ <- result.try(get(settings, check_name))
-      delete(settings, check_name)
-    },
-    tidy: fn() { Ok(0) },
+    list: fn(after) { list(settings, after) },
+    check: fn() { check(Settings(..settings, timeout_ms: check_timeout_ms)) },
+    earlier: None,
   )
+}
+
+/// A key that may not list gets another answer for an object that is not there,
+/// so that right is needed too.
+fn check(settings: Settings) -> Result(Nil, Failure) {
+  use _ <- result.try(put(settings, check_name, <<"check":utf8>>))
+  use _ <- result.try(get(settings, check_name))
+  use _ <- result.try(delete(settings, check_name))
+  list(settings, "") |> result.replace(Nil)
 }
 
 fn put(
@@ -137,8 +148,13 @@ fn delete(settings: Settings, name: String) -> Result(Nil, Failure) {
   }
 }
 
-fn list(settings: Settings) -> Result(List(String), Failure) {
-  let reply = send(settings, "GET", ffi.HttpGet, "", list_query, <<>>)
+fn list(settings: Settings, after: String) -> Result(List(String), Failure) {
+  // In the order that the signature asks for.
+  let query = case after {
+    "" -> "list-type=2&max-keys=1000"
+    _ -> "list-type=2&max-keys=1000&start-after=" <> after
+  }
+  let reply = send(settings, "GET", ffi.HttpGet, "", query, <<>>)
   case reply {
     Ok(#(200, _, body)) ->
       case bit_array.to_string(body) {
@@ -187,7 +203,7 @@ fn send(
       _ -> "?" <> query
     },
     headers: [#("connection", "close"), ..headers],
-    timeout_ms:,
+    timeout_ms: settings.timeout_ms,
   )
 }
 
