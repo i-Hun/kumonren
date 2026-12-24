@@ -3,7 +3,7 @@ import memory
 import memory/db
 import rights
 
-pub fn a_correction_leaves_the_team_copy_as_it_was_test() {
+pub fn a_correction_leaves_the_team_copy_as_it_was_test() -> Nil {
   use conn <- db.with_db
   let team = db.team(conn)
   let ann = db.member(conn, team)
@@ -18,7 +18,7 @@ pub fn a_correction_leaves_the_team_copy_as_it_was_test() {
     == Error(memory.Invalid("text"))
 }
 
-pub fn another_person_cannot_correct_even_with_the_id_test() {
+pub fn another_person_cannot_correct_even_with_the_id_test() -> Nil {
   use conn <- db.with_db
   let team = db.team(conn)
   let #(ann, ben) = #(db.member(conn, team), db.member(conn, team))
@@ -35,7 +35,7 @@ pub fn another_person_cannot_correct_even_with_the_id_test() {
   assert record.text == "of ann"
 }
 
-pub fn a_team_record_is_corrected_by_its_sharer_or_a_lead_test() {
+pub fn a_team_record_is_corrected_by_its_sharer_or_a_lead_test() -> Nil {
   use conn <- db.with_db
   let team = db.team(conn)
   let #(ann, ben) = #(db.member(conn, team), db.member(conn, team))

@@ -23,7 +23,7 @@ fn ask(
   )
 }
 
-pub fn a_question_is_stored_and_waits_test() {
+pub fn a_question_is_stored_and_waits_test() -> Nil {
   let assert Ok(action) =
     domain.action(turn_id: "t-1", tool: "mail.send", arguments: "{}")
   let store =
@@ -38,7 +38,7 @@ pub fn a_question_is_stored_and_waits_test() {
     == Ok(approvals.Waiting(action_digest: domain.digest(action)))
 }
 
-pub fn the_other_modes_never_reach_the_store_test() {
+pub fn the_other_modes_never_reach_the_store_test() -> Nil {
   // The input is not checked either: nothing is stored.
   list.each(["{}", ""], fn(arguments) {
     assert ask(fake.unreachable(), approvals.AlwaysAllow, arguments)
@@ -48,7 +48,7 @@ pub fn the_other_modes_never_reach_the_store_test() {
   })
 }
 
-pub fn invalid_input_never_reaches_the_store_test() {
+pub fn invalid_input_never_reaches_the_store_test() -> Nil {
   assert ask(fake.unreachable(), approvals.AlwaysAsk, "")
     == Error(approvals.Invalid(field: "arguments"))
   assert approvals.request(
@@ -64,7 +64,7 @@ pub fn invalid_input_never_reaches_the_store_test() {
     == Error(approvals.Invalid(field: "approvers"))
 }
 
-pub fn store_errors_stay_typed_test() {
+pub fn store_errors_stay_typed_test() -> Nil {
   let answer = fn(error) {
     ask(fake.request(fn(_) { Error(error) }), approvals.AlwaysAsk, "{}")
   }

@@ -12,7 +12,7 @@ fn arguments(text: String) -> Result(String, Nil) {
   })
 }
 
-pub fn the_same_arguments_are_the_same_text_test() {
+pub fn the_same_arguments_are_the_same_text_test() -> Nil {
   let text = "{\"a\":[1,2.5,null,true,{\"x\":\"é\"}],\"b\":{}}"
   assert arguments(
       " { \"b\" : {}, \"a\" : [1, 2.5, null, true, {\"x\": \"\\u00e9\"}] } ",
@@ -21,12 +21,12 @@ pub fn the_same_arguments_are_the_same_text_test() {
   assert arguments(text) == Ok(text)
 }
 
-pub fn a_key_that_stands_twice_is_shown_once_test() {
+pub fn a_key_that_stands_twice_is_shown_once_test() -> Nil {
   let assert Ok(text) = arguments("{\"to\":\"ann\",\"to\":\"eve\"}")
   assert text == "{\"to\":\"eve\"}" || text == "{\"to\":\"ann\"}"
 }
 
-pub fn only_an_object_is_arguments_test() {
+pub fn only_an_object_is_arguments_test() -> Nil {
   assert arguments("[]") == Error(Nil)
   assert arguments("null") == Error(Nil)
   assert arguments("{") == Error(Nil)
@@ -34,7 +34,7 @@ pub fn only_an_object_is_arguments_test() {
   assert mcp_calls.read_call("{\"tool\":\"crm/find\"}") == Error(Nil)
 }
 
-pub fn the_gateway_says_which_call_it_sends_test() {
+pub fn the_gateway_says_which_call_it_sends_test() -> Nil {
   let params =
     "{\"name\":\"crm_find\",\"_meta\":{\"kumoren.dev/call\":\"c1\",\"x\":1},\"arguments\":{\"b\":1,\"a\":2}}"
   assert mcp_calls.read_params(params) == Ok(#("c1", "{\"a\":2,\"b\":1}"))
@@ -44,7 +44,7 @@ pub fn the_gateway_says_which_call_it_sends_test() {
 }
 
 /// The gateway would change the last digits, and no yes would fit.
-pub fn a_number_that_the_gateway_may_change_is_refused_test() {
+pub fn a_number_that_the_gateway_may_change_is_refused_test() -> Nil {
   assert arguments("{\"a\":0.123456789012345,\"b\":-1.5e23}")
     == Ok("{\"a\":0.123456789012345,\"b\":-1.5e23}")
   assert arguments("{\"a\":1.5e24}") == Error(Nil)

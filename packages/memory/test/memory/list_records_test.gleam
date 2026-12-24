@@ -6,7 +6,7 @@ import people
 import rights
 
 /// The list is also the export of a person: everything of their own.
-pub fn the_list_has_every_own_record_and_nobody_elses_test() {
+pub fn the_list_has_every_own_record_and_nobody_elses_test() -> Nil {
   use conn <- db.with_db
   let team = db.team(conn)
   let #(ann, ben) = #(db.member(conn, team), db.member(conn, team))
@@ -24,7 +24,7 @@ pub fn the_list_has_every_own_record_and_nobody_elses_test() {
     ]
 }
 
-pub fn a_person_who_was_shut_out_reads_and_changes_nothing_test() {
+pub fn a_person_who_was_shut_out_reads_and_changes_nothing_test() -> Nil {
   use conn <- db.with_db
   let team = db.team(conn)
   let ann = db.member(conn, team)

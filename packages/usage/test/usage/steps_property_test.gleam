@@ -10,7 +10,7 @@ import gleam/result
 import pog
 import qcheck.{type Generator}
 import usage
-import usage/db.{fresh}
+import usage/db
 
 const period = "2026-12"
 
@@ -81,9 +81,9 @@ pub fn counters_equal_the_model_after_every_step_test_() -> Timed {
   let steps = qcheck.generic_list(step(), qcheck.bounded_int(1, 40))
   use #(limits, steps) <- qcheck.run(config, qcheck.tuple2(limits(), steps))
   let store = usage.postgres(db)
-  let account = fresh("a")
-  let turn = fresh("t")
-  let prefix = fresh("r") <> "-"
+  let account = db.fresh("a")
+  let turn = db.fresh("t")
+  let prefix = db.fresh("r") <> "-"
   assert usage.set_budget(store, account:, period:, limit_micro: limits.budget)
     == Ok(Nil)
   list.fold(steps, dict.new(), fn(model, step) {
@@ -138,13 +138,25 @@ fn follow(model: Model, step: Step, answer: Answer, limits: Limits) -> Model {
       case answer {
         Ok(usage.Done) ->
           dict.insert(model, step.request, Known(maximum:, state: Reserved))
-        _ -> {
+        Ok(usage.Repeated) | Error(_) -> {
           let used = settled(model) + held(model)
           let reached = case answer {
             Error(usage.BudgetExhausted) -> used + maximum > limits.budget
             Error(usage.TurnLimitReached) -> used + maximum > limits.turn
             Error(usage.TurnRequestsExhausted) -> live(model) >= limits.requests
-            _ -> False
+            Ok(_)
+            | Error(usage.Invalid(_))
+            | Error(usage.UnknownBudget)
+            | Error(usage.LimitReached(_))
+            | Error(usage.RequestIdReused)
+            | Error(usage.UnknownRequest)
+            | Error(usage.NotSent)
+            | Error(usage.AlreadySent)
+            | Error(usage.AlreadySettled)
+            | Error(usage.AlreadyReleased)
+            | Error(usage.SettledDifferently)
+            | Error(usage.TryAgain)
+            | Error(usage.Failed(_)) -> False
           }
           assert reached
           model
@@ -152,8 +164,9 @@ fn follow(model: Model, step: Step, answer: Answer, limits: Limits) -> Model {
       }
     Reserve(maximum:, ..), Ok(known) if maximum == known.maximum ->
       same(Ok(usage.Repeated))
-    Reserve(..), Ok(_) -> same(Error(usage.RequestIdReused))
-    _, Error(Nil) -> same(Error(usage.UnknownRequest))
+    Reserve(..), Ok(Known(..)) -> same(Error(usage.RequestIdReused))
+    MarkSent(_), Error(Nil) | Settle(..), Error(Nil) | Release(_), Error(Nil) ->
+      same(Error(usage.UnknownRequest))
 
     MarkSent(_), Ok(Known(state: Reserved, ..) as known) -> move(known, Sent)
     Release(_), Ok(Known(state: Reserved, ..) as known) -> move(known, Released)
@@ -161,17 +174,23 @@ fn follow(model: Model, step: Step, answer: Answer, limits: Limits) -> Model {
 
     Settle(cost:, ..), Ok(Known(state: Sent, ..) as known) ->
       move(known, Settled(cost:))
-    _, Ok(Known(state: Sent, ..)) -> same(Error(usage.AlreadySent))
+    MarkSent(_), Ok(Known(state: Sent, ..))
+    | Release(_), Ok(Known(state: Sent, ..))
+    -> same(Error(usage.AlreadySent))
 
     Settle(cost:, ..), Ok(Known(state: Settled(cost: stored), ..))
       if cost == stored
     -> same(Ok(usage.Repeated))
     Settle(..), Ok(Known(state: Settled(_), ..)) ->
       same(Error(usage.SettledDifferently))
-    _, Ok(Known(state: Settled(_), ..)) -> same(Error(usage.AlreadySettled))
+    MarkSent(_), Ok(Known(state: Settled(_), ..))
+    | Release(_), Ok(Known(state: Settled(_), ..))
+    -> same(Error(usage.AlreadySettled))
 
     Release(_), Ok(Known(state: Released, ..)) -> same(Ok(usage.Repeated))
-    _, Ok(Known(state: Released, ..)) -> same(Error(usage.AlreadyReleased))
+    MarkSent(_), Ok(Known(state: Released, ..))
+    | Settle(..), Ok(Known(state: Released, ..))
+    -> same(Error(usage.AlreadyReleased))
   }
 }
 
@@ -201,7 +220,7 @@ fn check(
     list.all(dict.values(model), fn(known) {
       case known.state {
         Settled(cost:) -> cost <= known.maximum
-        _ -> True
+        Reserved | Sent | Released -> True
       }
     })
   assert !within_maximum || settled_micro + held_micro <= limits.turn
@@ -211,7 +230,7 @@ fn settled(model: Model) -> Int {
   use total, _, known <- dict.fold(model, 0)
   case known.state {
     Settled(cost:) -> total + cost
-    _ -> total
+    Reserved | Sent | Released -> total
   }
 }
 
@@ -219,7 +238,7 @@ fn held(model: Model) -> Int {
   use total, _, known <- dict.fold(model, 0)
   case known.state {
     Reserved | Sent -> total + known.maximum
-    _ -> total
+    Settled(_) | Released -> total
   }
 }
 

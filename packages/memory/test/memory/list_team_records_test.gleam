@@ -2,7 +2,7 @@ import gleam/option.{None, Some}
 import memory
 import memory/db
 
-pub fn a_personal_record_is_not_seen_by_the_team_until_shared_test() {
+pub fn a_personal_record_is_not_seen_by_the_team_until_shared_test() -> Nil {
   use conn <- db.with_db
   let team = db.team(conn)
   let #(ann, ben) = #(db.member(conn, team), db.member(conn, team))
@@ -17,7 +17,7 @@ pub fn a_personal_record_is_not_seen_by_the_team_until_shared_test() {
   assert record.origin == memory.Shared(author: ann, source_id: id)
 }
 
-pub fn a_removed_member_loses_the_team_at_the_next_call_test() {
+pub fn a_removed_member_loses_the_team_at_the_next_call_test() -> Nil {
   use conn <- db.with_db
   let team = db.team(conn)
   let ann = db.member(conn, team)
@@ -37,7 +37,7 @@ pub fn a_removed_member_loses_the_team_at_the_next_call_test() {
   Nil
 }
 
-pub fn an_outsider_and_an_administrator_outside_see_nothing_test() {
+pub fn an_outsider_and_an_administrator_outside_see_nothing_test() -> Nil {
   use conn <- db.with_db
   let team = db.team(conn)
   let store = memory.postgres(conn)

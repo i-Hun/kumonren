@@ -2,7 +2,7 @@ import gleam/string
 import memory
 import memory/db
 
-pub fn an_added_record_is_personal_and_written_by_its_owner_test() {
+pub fn an_added_record_is_personal_and_written_by_its_owner_test() -> Nil {
   use conn <- db.with_db
   let ann = db.someone(conn)
   let id = db.added(conn, ann, "Ann likes short answers.")
@@ -13,7 +13,7 @@ pub fn an_added_record_is_personal_and_written_by_its_owner_test() {
   assert record.text == "Ann likes short answers."
 }
 
-pub fn the_same_add_again_is_repeated_and_other_content_is_refused_test() {
+pub fn the_same_add_again_is_repeated_and_other_content_is_refused_test() -> Nil {
   use conn <- db.with_db
   let #(ann, ben) = #(db.someone(conn), db.someone(conn))
   let store = memory.postgres(conn)
@@ -27,7 +27,7 @@ pub fn the_same_add_again_is_repeated_and_other_content_is_refused_test() {
   assert memory.records(store, person: ben) == Ok([])
 }
 
-pub fn a_text_is_not_empty_and_has_a_limit_test() {
+pub fn a_text_is_not_empty_and_has_a_limit_test() -> Nil {
   use conn <- db.with_db
   let ann = db.someone(conn)
   let add = fn(text) {

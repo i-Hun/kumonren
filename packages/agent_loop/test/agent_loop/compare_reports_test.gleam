@@ -19,12 +19,12 @@ fn expected_text() -> String {
   support.answer_text(support.expected_answer(first_draft))
 }
 
-pub fn a_good_answer_after_both_reads_test() {
+pub fn a_good_answer_after_both_reads_test() -> Nil {
   assert script.answered(expected_text())
     == Ok(support.expected_answer(first_draft))
 }
 
-pub fn the_reads_may_come_in_two_replies_test() {
+pub fn the_reads_may_come_in_two_replies_test() -> Nil {
   let #(a, content_a) = script.read_a()
   let #(b, content_b) = script.read_b()
   let messages = [
@@ -37,7 +37,7 @@ pub fn the_reads_may_come_in_two_replies_test() {
     == Ok(support.expected_answer(first_draft))
 }
 
-pub fn prompt_has_no_report_content_test() {
+pub fn prompt_has_no_report_content_test() -> Nil {
   let messages = agent_loop.messages_json(prompt.messages(support.task()))
   let tools = agent_loop.tools_json([agent_loop.report_tool(support.task())])
   assert string.contains(tools, "\"name\":\"atlas.read\"")
@@ -52,18 +52,18 @@ pub fn prompt_has_no_report_content_test() {
   })
 }
 
-pub fn fenced_output_answer_test() {
+pub fn fenced_output_answer_test() -> Nil {
   assert script.answered("```json\n" <> expected_text() <> "\n```")
     == Ok(support.expected_answer(first_draft))
 }
 
-pub fn multiline_draft_answer_test() {
+pub fn multiline_draft_answer_test() -> Nil {
   let expected =
     support.expected_answer("Line one\nLine \"two\" with \\ slash.")
   assert script.answered(support.answer_text(expected)) == Ok(expected)
 }
 
-pub fn a_call_names_a_report_of_the_task_test() {
+pub fn a_call_names_a_report_of_the_task_test() -> Nil {
   let requested = fn(arguments) {
     ports.ToolCall(id: "c1", name: domain.read_tool, arguments:)
     |> handler.requested(support.task(), _)
@@ -83,7 +83,7 @@ pub fn a_call_names_a_report_of_the_task_test() {
 
 /// Two equal reports have no citation that the hub could check, so an answer
 /// without a read is refused here.
-pub fn reports_not_read_test() {
+pub fn reports_not_read_test() -> Nil {
   let #(a, content) = script.read_a()
   let #(b, _) = script.read_b()
   let other = ports.ToolCall(..b, name: "read_result")
@@ -98,7 +98,7 @@ pub fn reports_not_read_test() {
     == Error(domain.ReportsNotRead)
 }
 
-pub fn wrong_arithmetic_test() {
+pub fn wrong_arithmetic_test() -> Nil {
   use break <- list.each([
     script.wrong_difference,
     script.wrong_percent,
@@ -111,7 +111,7 @@ pub fn wrong_arithmetic_test() {
     == Error(domain.WrongArithmetic)
 }
 
-pub fn every_refusal_has_a_code_test() {
+pub fn every_refusal_has_a_code_test() -> Nil {
   assert list.map(
       [
         domain.ReportsNotRead,

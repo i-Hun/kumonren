@@ -8,13 +8,13 @@ import gleam/option.{type Option, None, Some}
 import gleam/string
 import pog
 import registry.{Done, NotFound}
-import registry/db.{digest, history, move, moves, publish, start, with_db}
+import registry/db
 import rights
 
 /// `eve` is the administrator during a test and not after it, so that the tests
 /// of another module find the company as they expect it.
 fn with_people(run: fn(pog.Connection) -> Nil) -> Nil {
-  use db <- with_db
+  use db <- db.with_db
   let store = rights.postgres(db)
   let assert Ok(_) = rights.first_administrator(store, person: "eve")
   run(db)
@@ -71,9 +71,9 @@ fn skill(scope: String, name: String) -> registry.Record {
 fn stored(db: pog.Connection, scope: String) -> registry.Record {
   let store = registry.postgres(db)
   let record = skill(scope, "month-report")
-  publish(store, record, 1, "a")
-  let assert Ok(Done) = move(store, record, 1, 0, "ann")
-  let assert Ok(Done) = start(store, record, 2, "b")
+  db.publish(store, record, 1, "a")
+  let assert Ok(Done) = db.move(store, record, 1, 0, "ann")
+  let assert Ok(Done) = db.start(store, record, 2, "b")
   record
 }
 
@@ -126,14 +126,14 @@ fn writes(
       scopes:,
       record:,
       version: 2,
-      sha256: digest("b"),
+      sha256: db.digest("b"),
       step:,
       person:,
     )
   }
   [
     save(1, None),
-    save(2, Some(digest("b"))),
+    save(2, Some(db.digest("b"))),
     save(3, None),
     change(write, registry.Submit),
     change(publish, registry.Publish),
@@ -204,12 +204,12 @@ fn is_absent(
   assert !list.contains(listed(db, person), record)
 }
 
-pub fn people_outside_a_team_see_no_sign_of_its_records_test() {
+pub fn people_outside_a_team_see_no_sign_of_its_records_test() -> Nil {
   use db <- with_people
   let team = new_team(db)
   let other = new_team(db)
   let record = stored(db, team.scope)
-  let before = history(registry.postgres(db), record)
+  let before = db.history(registry.postgres(db), record)
   // The administrator manages the roles and still sees nothing.
   use person <- list.each([
     team.stranger,
@@ -218,10 +218,10 @@ pub fn people_outside_a_team_see_no_sign_of_its_records_test() {
     other.member,
   ])
   is_absent(db, person, record)
-  assert history(registry.postgres(db), record) == before
+  assert db.history(registry.postgres(db), record) == before
 }
 
-pub fn a_role_opens_what_it_allows_test() {
+pub fn a_role_opens_what_it_allows_test() -> Nil {
   use db <- with_people
   let team = new_team(db)
   let record = stored(db, team.scope)
@@ -251,7 +251,7 @@ pub fn a_role_opens_what_it_allows_test() {
     ]
 }
 
-pub fn only_a_lead_brings_a_version_into_use_test() {
+pub fn only_a_lead_brings_a_version_into_use_test() -> Nil {
   use db <- with_people
   let team = new_team(db)
   let store = registry.postgres(db)
@@ -265,7 +265,7 @@ pub fn only_a_lead_brings_a_version_into_use_test() {
         scopes:,
         record:,
         version: 2,
-        sha256: digest("b"),
+        sha256: db.digest("b"),
         step:,
         person:,
       )
@@ -286,10 +286,10 @@ pub fn only_a_lead_brings_a_version_into_use_test() {
   }
   assert bring(team.member) == [Ok(Done), Error(NotFound), Error(NotFound)]
   assert bring(team.lead) == [Ok(registry.Repeated), Ok(Done), Ok(Done)]
-  assert moves(store, record) == [#(1, "ann"), #(2, team.lead)]
+  assert db.moves(store, record) == [#(1, "ann"), #(2, team.lead)]
 }
 
-pub fn a_role_that_was_taken_away_hides_the_records_at_once_test() {
+pub fn a_role_that_was_taken_away_hides_the_records_at_once_test() -> Nil {
   use db <- with_people
   let team = new_team(db)
   let record = stored(db, team.scope)
@@ -300,7 +300,7 @@ pub fn a_role_that_was_taken_away_hides_the_records_at_once_test() {
   is_absent(db, team.lead, record)
 }
 
-pub fn an_own_record_is_hidden_from_everyone_else_test() {
+pub fn an_own_record_is_hidden_from_everyone_else_test() -> Nil {
   use db <- with_people
   let team = new_team(db)
   let record = stored(db, "personal/" <> team.lead)
@@ -309,16 +309,16 @@ pub fn an_own_record_is_hidden_from_everyone_else_test() {
   is_absent(db, person, record)
 }
 
-pub fn everyone_uses_a_record_of_the_company_and_sees_no_draft_test() {
+pub fn everyone_uses_a_record_of_the_company_and_sees_no_draft_test() -> Nil {
   use db <- with_people
   let team = new_team(db)
   // The company is one for all tests, so its record has a name of its own.
   let name = string.replace(team.scope, "team/", "")
   let record = skill("company", name)
   let store = registry.postgres(db)
-  publish(store, record, 1, "a")
-  let assert Ok(Done) = move(store, record, 1, 0, "eve")
-  let assert Ok(Done) = start(store, record, 2, "b")
+  db.publish(store, record, 1, "a")
+  let assert Ok(Done) = db.move(store, record, 1, 0, "eve")
+  let assert Ok(Done) = db.start(store, record, 2, "b")
   assert reads(db, team.stranger, record)
     == [Ok(Nil), Error(NotFound), Error(NotFound)]
   assert list.unique(writes(db, team.stranger, record)) == [Error(NotFound)]

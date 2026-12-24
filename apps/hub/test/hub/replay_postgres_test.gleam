@@ -17,7 +17,7 @@ import hub/support
 import models
 import sessions
 
-pub fn malformed_replay_input_is_not_silently_dropped_test() {
+pub fn malformed_replay_input_is_not_silently_dropped_test() -> Nil {
   let context = support.hub(support.database(), None)
   let turn = support.claimed(context, support.fresh("replay"))
   let fields = [
@@ -36,17 +36,17 @@ pub fn malformed_replay_input_is_not_silently_dropped_test() {
     == #(422, "{\"error\":\"invalid_body\"}")
 }
 
-pub fn paid_answers_and_production_journal_round_trip_test() {
+pub fn paid_answers_and_production_journal_round_trip_test() -> Nil {
   round_trip(False)
 }
 
 /// The first send of every request has no answer, as after a killed hub or a
 /// refusal of the provider; the next id of the series has it.
-pub fn replay_skips_the_attempts_that_another_one_followed_test() {
+pub fn replay_skips_the_attempts_that_another_one_followed_test() -> Nil {
   round_trip(True)
 }
 
-fn round_trip(refuse_first: Bool) {
+fn round_trip(refuse_first: Bool) -> Nil {
   let db = support.database()
   use example <- list.each([
     examples.ToolError,
@@ -92,18 +92,17 @@ fn round_trip(refuse_first: Bool) {
   let session = support.fresh("replay")
   case example {
     examples.ToolError -> seed_dialogue(ctx, session)
-    _ -> Nil
+    examples.Interrupted | examples.Success -> Nil
   }
   let turn = support.claimed(ctx, session)
-  let batches = case example, batches {
-    examples.ToolError, [history.Batch(meta, [system, _]), ..rest] -> [
-      history.Batch(meta, [
-        system,
-        history.Said(history.User(string.repeat("why ", 180) <> session)),
-      ]),
-      ..rest
-    ]
-    _, _ -> batches
+  let batches = case example {
+    examples.ToolError -> {
+      let assert [history.Batch(meta, [system, _]), ..rest] = batches
+      let question = string.repeat("why ", 180) <> session
+      let asked = history.Said(history.User(question))
+      [history.Batch(meta, [system, asked]), ..rest]
+    }
+    examples.Interrupted | examples.Success -> batches
   }
   let send = fn(action, key, fields) {
     support.call(ctx, turn, turn.token, action, key, fields)
@@ -123,7 +122,10 @@ fn round_trip(refuse_first: Bool) {
                 ])
               Nil
             }
-            _, _ -> Nil
+            examples.ToolError, _
+            | examples.Interrupted, _
+            | examples.Success, _
+            -> Nil
           }
           let key = case position {
             2 -> "model-1"
@@ -172,7 +174,7 @@ fn round_trip(refuse_first: Bool) {
   assert support.count(sends) == list.length(replies)
 }
 
-fn seed_dialogue(ctx: context.Context, session: String) {
+fn seed_dialogue(ctx: context.Context, session: String) -> Nil {
   let question = session
   let request =
     support.post(

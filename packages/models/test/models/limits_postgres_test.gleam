@@ -16,7 +16,7 @@ fn fresh(prefix: String) -> String {
   prefix <> "-" <> int.to_string(int.random(1_000_000_000))
 }
 
-pub fn a_full_cap_of_a_share_refuses_the_reservation_test() {
+pub fn a_full_cap_of_a_share_refuses_the_reservation_test() -> Nil {
   let assert Ok(url) = envoy.get("DATABASE_URL")
   let assert Ok(config) = storage.pool(process.new_name("limit_pool"), url, 2)
   let assert Ok(started) = pog.start(config)
@@ -26,9 +26,9 @@ pub fn a_full_cap_of_a_share_refuses_the_reservation_test() {
   let assert Ok(Nil) =
     usage.set_budget(store, account:, period: "all", limit_micro: 1000)
 
-  use #(share, refusal) <- list.each([
-    #(fresh("person/p"), ports.PersonLimitReached),
-    #(fresh("team/t"), ports.TeamLimitReached),
+  use #(share, refusal, code) <- list.each([
+    #(fresh("person/p"), ports.PersonLimitReached, "person_limit_reached"),
+    #(fresh("team/t"), ports.TeamLimitReached, "team_limit_reached"),
   ])
   let assert Ok(Nil) =
     usage.set_limit(
@@ -63,10 +63,6 @@ pub fn a_full_cap_of_a_share_refuses_the_reservation_test() {
   assert meter.reserve(request()) == Ok(Nil)
   assert meter.reserve(request()) == Error(refusal)
   // Only the refused reservation is reported, by its fixed code.
-  let code = case refusal {
-    ports.PersonLimitReached -> "person_limit_reached"
-    _ -> "team_limit_reached"
-  }
   assert process.receive(codes, 0) == Ok(code)
   assert process.receive(codes, 0) == Error(Nil)
 }

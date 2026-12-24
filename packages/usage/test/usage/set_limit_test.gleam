@@ -9,7 +9,7 @@ import usage/set_limit/handler.{Command}
 const command =
   Command(account: "person/ann", period: "all", limit_micro: Some(500))
 
-pub fn a_limit_is_stored_or_removed_test() {
+pub fn a_limit_is_stored_or_removed_test() -> Nil {
   let store =
     fake.set_limit(fn(account, period, limit_micro) {
       assert account == "person/ann"
@@ -21,7 +21,7 @@ pub fn a_limit_is_stored_or_removed_test() {
   assert handler.handle(store, Command(..command, limit_micro: None)) == Ok(Nil)
 }
 
-pub fn invalid_input_never_reaches_the_store_test() {
+pub fn invalid_input_never_reaches_the_store_test() -> Nil {
   let refused = fn(change, field) {
     assert handler.handle(fake.unreachable(), change)
       == Error(ports.Refused(domain.Invalid(field:)))
@@ -31,7 +31,7 @@ pub fn invalid_input_never_reaches_the_store_test() {
   refused(Command(..command, limit_micro: Some(-1)), "limit_micro")
 }
 
-pub fn store_errors_stay_typed_test() {
+pub fn store_errors_stay_typed_test() -> Nil {
   let store = fake.set_limit(fn(_, _, _) { Error(ports.StoreUnavailable) })
   assert handler.handle(store, command) == Error(ports.StoreUnavailable)
 }

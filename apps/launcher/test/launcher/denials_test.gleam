@@ -3,7 +3,7 @@ import gleam/erlang/process
 import launcher/denials
 import sandbox.{Denial}
 
-pub fn a_denial_reaches_the_log_once_test() {
+pub fn a_denial_reaches_the_log_once_test() -> Nil {
   let log = process.new_subject()
   let read = fn(seen) {
     case dict.is_empty(seen) {
@@ -21,7 +21,7 @@ pub fn a_denial_reaches_the_log_once_test() {
   assert process.receive(log, 100) == Error(Nil)
 }
 
-pub fn a_silent_gateway_is_asked_again_for_the_same_test() {
+pub fn a_silent_gateway_is_asked_again_for_the_same_test() -> Nil {
   let log = process.new_subject()
   let asked = process.new_subject()
   let read = fn(seen) {

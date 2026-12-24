@@ -8,8 +8,8 @@ import gleam/otp/static_supervisor as supervisor
 import gleam/otp/supervision.{type ChildSpecification}
 import gleam/string
 import mcp_hub
-import mcp_hub/catalog_support.{keys, store}
-import mcp_hub/certificates.{with_certificates}
+import mcp_hub/catalog_support
+import mcp_hub/certificates
 import protobuf
 import shellout
 
@@ -22,8 +22,8 @@ fn channel(
   scopes: fn(String) -> Result(List(String), mcp_hub.CallerRefusal),
 ) -> ChildSpecification(Nil) {
   mcp_hub.decision_channel(
-    store(),
-    keys("https://crm.example/mcp"),
+    catalog_support.store(),
+    catalog_support.keys("https://crm.example/mcp"),
     bind: "127.0.0.1",
     port:,
     authority: files <> "/ca.crt",
@@ -96,7 +96,10 @@ fn ask(channel: ffi.Channel, times: Int) -> Result(BitArray, ffi.Failure) {
       process.sleep(100)
       ask(channel, times - 1)
     }
-    _ -> answer
+    Ok(_)
+    | Error(ffi.Refused(..))
+    | Error(ffi.Timeout)
+    | Error(ffi.Unreachable(_)) -> answer
   }
 }
 
@@ -113,8 +116,8 @@ fn question() -> BitArray {
   ])
 }
 
-pub fn only_our_gateway_gets_an_answer_test() {
-  use files <- with_certificates
+pub fn only_our_gateway_gets_an_answer_test() -> Nil {
+  use files <- certificates.with_certificates
   use seen, gateway <- started(files)
   let assert Ok(<<0x1a, _:bits>>) = gateway("gateway")
   assert process.receive(seen, 0) == Ok("tok")
@@ -139,7 +142,7 @@ fn without_a_certificate() -> String {
   }
 }
 
-pub fn without_its_files_the_channel_does_not_start_test() {
+pub fn without_its_files_the_channel_does_not_start_test() -> Nil {
   let child = channel("/nowhere", fn(_) { Ok([]) })
   process.trap_exits(True)
   let assert Error(_) =

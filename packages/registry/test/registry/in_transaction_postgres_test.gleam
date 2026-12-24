@@ -4,18 +4,18 @@
 
 import pog
 import registry
-import registry/db.{fresh, move, moves, publish, start, states, with_db}
+import registry/db
 
-pub fn the_caller_decides_whether_it_counts_test() {
-  use db <- with_db
+pub fn the_caller_decides_whether_it_counts_test() -> Nil {
+  use db <- db.with_db
   let store = registry.postgres(db)
-  let record = fresh()
+  let record = db.fresh()
   let work = fn(end: Result(Nil, String)) {
     pog.transaction(db, fn(tx) {
       let inside = registry.in_transaction(tx)
-      publish(inside, record, 1, "a")
-      let assert Ok(_) = move(inside, record, 1, 0, "ann")
-      let assert Ok(_) = start(inside, record, 2, "b")
+      db.publish(inside, record, 1, "a")
+      let assert Ok(_) = db.move(inside, record, 1, 0, "ann")
+      let assert Ok(_) = db.start(inside, record, 2, "b")
       end
     })
   }
@@ -24,7 +24,7 @@ pub fn the_caller_decides_whether_it_counts_test() {
   assert registry.read_history(store, scopes: [record.scope], record:)
     == Error(registry.NotFound)
   assert work(Ok(Nil)) == Ok(Nil)
-  assert states(store, record)
+  assert db.states(store, record)
     == [#(1, registry.Published), #(2, registry.Draft)]
-  assert moves(store, record) == [#(1, "ann")]
+  assert db.moves(store, record) == [#(1, "ann")]
 }

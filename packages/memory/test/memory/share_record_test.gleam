@@ -2,7 +2,7 @@ import gleam/list
 import memory
 import memory/db
 
-pub fn sharing_twice_gives_one_copy_test() {
+pub fn sharing_twice_gives_one_copy_test() -> Nil {
   use conn <- db.with_db
   let team = db.team(conn)
   let ann = db.member(conn, team)
@@ -29,7 +29,7 @@ pub fn sharing_twice_gives_one_copy_test() {
     == 4
 }
 
-pub fn only_an_own_record_goes_into_an_own_team_test() {
+pub fn only_an_own_record_goes_into_an_own_team_test() -> Nil {
   use conn <- db.with_db
   let team = db.team(conn)
   let other = db.team(conn)

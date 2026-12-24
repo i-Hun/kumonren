@@ -3,7 +3,7 @@
 import gleam/int
 import gleam/option.{None, Some}
 import gleam/string
-import hub/company_people.{someone, with_administrator}
+import hub/company_people
 import hub/context
 import hub/operator.{AddToTeam, LimitPerson, LimitTeam, Limits, Settle, Spend}
 import hub/support
@@ -40,9 +40,9 @@ fn printed(db: pog.Connection, command: operator.Command) -> String {
   text
 }
 
-pub fn limits_are_set_listed_and_removed_test() {
+pub fn limits_are_set_listed_and_removed_test() -> Nil {
   use db <- support.with_database
-  let person = someone(db, "Lee").id
+  let person = company_people.someone(db, "Lee").id
   let _ = printed(db, LimitPerson(person, Some(500)))
   assert string.contains(
     printed(db, Limits),
@@ -56,10 +56,10 @@ pub fn limits_are_set_listed_and_removed_test() {
   Nil
 }
 
-pub fn a_team_is_made_and_nobody_is_demoted_test() {
+pub fn a_team_is_made_and_nobody_is_demoted_test() -> Nil {
   use db <- support.with_database
-  let person = someone(db, "Kim").id
-  use admin <- with_administrator(db)
+  let person = company_people.someone(db, "Kim").id
+  use admin <- company_people.with_administrator(db)
   let name = "ops-" <> int.to_string(int.random(1_000_000_000))
   let team = "team/" <> name
   let assert Error(_) = operator.run(db, AddToTeam(admin, name, "nobody"))
@@ -87,9 +87,9 @@ pub fn a_team_is_made_and_nobody_is_demoted_test() {
   assert string.contains(printed(db, Limits), team <> "  all  900")
 }
 
-pub fn an_unknown_outcome_is_shown_and_settled_once_test() {
+pub fn an_unknown_outcome_is_shown_and_settled_once_test() -> Nil {
   use db <- support.with_database
-  let person = someone(db, "Sam\n\u{1b}[2J").id
+  let person = company_people.someone(db, "Sam\n\u{1b}[2J").id
   let team = "t" <> int.to_string(int.random(1_000_000_000))
   let id = sent(db, ["person/" <> person, "team/" <> team])
 
@@ -118,7 +118,7 @@ pub fn an_unknown_outcome_is_shown_and_settled_once_test() {
   assert !string.contains(report, id <> "  turn-" <> id)
 }
 
-pub fn the_commands_of_spend_are_read_whole_test() {
+pub fn the_commands_of_spend_are_read_whole_test() -> Nil {
   assert operator.parse(["spend"]) == Ok(Spend(by_turn: False))
   assert operator.parse(["spend", "turns"]) == Ok(Spend(by_turn: True))
   assert operator.parse(["limits"]) == Ok(Limits)

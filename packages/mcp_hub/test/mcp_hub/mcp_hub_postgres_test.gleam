@@ -40,7 +40,7 @@ fn reads(
   )
 }
 
-pub fn hub_refuses_other_paths_and_tools_test() {
+pub fn hub_refuses_other_paths_and_tools_test() -> Nil {
   use store, db <- support.with_store
   let source = support.frozen("atlas-a.json")
   let document = support.fresh_name()
@@ -84,7 +84,7 @@ pub fn hub_refuses_other_paths_and_tools_test() {
   })
 }
 
-pub fn fresh_agent_second_trial_test() {
+pub fn fresh_agent_second_trial_test() -> Nil {
   use store, _ <- support.with_store
   let source = support.frozen("atlas-a.json")
   let document = support.fresh_name()
@@ -111,7 +111,7 @@ pub fn fresh_agent_second_trial_test() {
 /// Every white-listed integer of both frozen reports reaches the reader and
 /// may be cited, the rare `promo_redemptions` and `returns` too. Nothing else
 /// of the source leaves through the public read.
-pub fn only_white_listed_values_are_read_and_cited_test() {
+pub fn only_white_listed_values_are_read_and_cited_test() -> Nil {
   use store, _ <- support.with_store
   let turn = support.fresh_turn()
   let pointers =
@@ -151,7 +151,7 @@ fn is_ok(result: Result(a, b)) -> Bool {
   }
 }
 
-pub fn audit_has_no_content_test() {
+pub fn audit_has_no_content_test() -> Nil {
   use store, db <- support.with_store
   let source = support.frozen("atlas-a.json")
   let document = support.fresh_name()
@@ -178,7 +178,7 @@ pub fn audit_has_no_content_test() {
   })
 }
 
-pub fn a_document_never_changes_test() {
+pub fn a_document_never_changes_test() -> Nil {
   use store, db <- support.with_store
   let source = support.frozen("atlas-a.json")
   let other = support.frozen("atlas-b.json")
@@ -209,7 +209,7 @@ pub fn a_document_never_changes_test() {
     list.filter_map(results, fn(result) {
       case result {
         Ok(mcp_hub.Added(sha256: sha256)) -> Ok(sha256)
-        _ -> Error(Nil)
+        Ok(mcp_hub.AlreadyThere(_)) | Error(_) -> Error(Nil)
       }
     })
   let assert [winner] = winners
@@ -250,7 +250,7 @@ pub fn a_document_never_changes_test() {
 }
 
 /// A repeated request has no second effect: one event per turn and document.
-pub fn equal_reads_at_once_are_audited_once_test() {
+pub fn equal_reads_at_once_are_audited_once_test() -> Nil {
   use store, db <- support.with_store
   let source = support.frozen("atlas-a.json")
   let document = support.fresh_name()

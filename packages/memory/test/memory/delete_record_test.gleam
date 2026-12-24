@@ -7,8 +7,9 @@ import memory
 import memory/db
 import memory/db/sql
 import pog
+import storage
 
-pub fn a_deleted_text_is_in_no_table_test() {
+pub fn a_deleted_text_is_in_no_table_test() -> Nil {
   use conn <- db.with_db
   let ann = db.someone(conn)
   let store = memory.postgres(conn)
@@ -22,7 +23,7 @@ pub fn a_deleted_text_is_in_no_table_test() {
     == Error(memory.NotFound)
 }
 
-pub fn deleting_the_original_keeps_the_team_copy_test() {
+pub fn deleting_the_original_keeps_the_team_copy_test() -> Nil {
   use conn <- db.with_db
   let team = db.team(conn)
   let #(ann, ben) = #(db.member(conn, team), db.member(conn, team))
@@ -41,7 +42,7 @@ pub fn deleting_the_original_keeps_the_team_copy_test() {
   assert memory.team_records(store, person: ben, team: team.0) == Ok([])
 }
 
-pub fn every_change_is_in_the_action_log_without_text_test() {
+pub fn every_change_is_in_the_action_log_without_text_test() -> Nil {
   use conn <- db.with_db
   let team = db.team(conn)
   let ann = db.member(conn, team)
@@ -74,7 +75,10 @@ fn entries_of(conn: pog.Connection, person: String) -> List(audit.Action) {
   })
 }
 
-fn all_after(conn: pog.Connection, after: Int) {
+fn all_after(
+  conn: pog.Connection,
+  after: Int,
+) -> Result(List(audit.Action), storage.Failure) {
   case audit.actions(conn, after:, limit: 1000) {
     Ok([]) -> Ok([])
     Ok(page) -> {

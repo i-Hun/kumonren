@@ -5,11 +5,11 @@ import gleam/json
 import gleam/list
 import gleam/option.{Some}
 import gleam/string
-import hub/company_people.{someone}
+import hub/company_people
 import hub/context.{type Context}
 import hub/openapi.{type Operation}
 import hub/openapi_broken as broken
-import hub/openapi_calls.{covered, expect, raw, without_token}
+import hub/openapi_calls
 import hub/support
 import memory
 import people
@@ -23,12 +23,12 @@ type Memories {
   Memories(context: Context, team: String, theirs: String, mine: String)
 }
 
-pub fn memory_operation(of: Operation) {
+pub fn memory_operation(of: Operation) -> Nil {
   use db <- support.with_database
   use admin <- company_people.with_administrator(db)
   let context = support.hub(db, option.None)
   let team = company_people.team_of(db, admin, people.local_user.id)
-  let other = someone(db, "Colleague").id
+  let other = company_people.someone(db, "Colleague").id
   let assert Ok(_) =
     rights.change_role(
       rights.postgres(db),
@@ -87,7 +87,7 @@ fn ask(
   status: Int,
   request: Request,
 ) -> #(Int, String) {
-  expect(memories.context, of, status, request)
+  openapi_calls.expect(memories.context, of, status, request)
 }
 
 /// No token, a database that is away and one without tables.
@@ -98,13 +98,13 @@ fn failures(
 ) -> List(#(Int, String)) {
   let away = {
     use context <- broken.database_away(memories.context)
-    expect(context, of, 503, request)
+    openapi_calls.expect(context, of, 503, request)
   }
   let defect = {
     use context <- broken.database_defect(memories.context)
-    expect(context, of, 500, request)
+    openapi_calls.expect(context, of, 500, request)
   }
-  [ask(memories, of, 401, without_token(request)), away, defect]
+  [ask(memories, of, 401, openapi_calls.without_token(request)), away, defect]
 }
 
 /// The refusals of a body that every writing operation shares.
@@ -115,22 +115,22 @@ fn bad_bodies(
   field: String,
 ) -> List(#(Int, String)) {
   [
-    ask(memories, of, 400, raw(request, "{")),
+    ask(memories, of, 400, openapi_calls.raw(request, "{")),
     ask(memories, of, 413, with(request, field, string.repeat("a", 9_000_000))),
     ask(memories, of, 415, simulate.string_body(request, "Hello")),
     ask(memories, of, 422, with(request, "other", "x")),
   ]
 }
 
-fn index(of: Operation, memories: Memories) {
+fn index(of: Operation, memories: Memories) -> Nil {
   let request = call(Get, "memories")
   let shown = ask(memories, of, 200, request)
   assert string.contains(shown.1, "\"id\":\"" <> memories.mine <> "\"")
   assert !string.contains(shown.1, "Theirs.")
-  covered(of, [shown, ..failures(of, memories, request)])
+  openapi_calls.covered(of, [shown, ..failures(of, memories, request)])
 }
 
-fn add(of: Operation, memories: Memories) {
+fn add(of: Operation, memories: Memories) -> Nil {
   let key = support.fresh("k")
   let request = fn(key, text) {
     call(Post, "memories")
@@ -141,7 +141,7 @@ fn add(of: Operation, memories: Memories) {
   let again = ask(memories, of, 200, request(key, "Remember this."))
   assert string.contains(first.1, "\"replayed\":false")
   assert again.1 == string.replace(first.1, "false", "true")
-  covered(
+  openapi_calls.covered(
     of,
     list.flatten([
       [first, again],
@@ -156,7 +156,7 @@ fn add(of: Operation, memories: Memories) {
   )
 }
 
-fn correct(of: Operation, memories: Memories) {
+fn correct(of: Operation, memories: Memories) -> Nil {
   let request = fn(id) {
     call(Put, "memories/" <> id) |> with("text", "Corrected.")
   }
@@ -165,7 +165,7 @@ fn correct(of: Operation, memories: Memories) {
   // A record of a team is not one of one's own.
   let hidden = ask(memories, of, 404, request(memories.theirs))
   assert hidden == ask(memories, of, 404, request(support.fresh("m")))
-  covered(
+  openapi_calls.covered(
     of,
     list.flatten([
       [stored, hidden],
@@ -176,21 +176,21 @@ fn correct(of: Operation, memories: Memories) {
   )
 }
 
-fn delete(of: Operation, memories: Memories) {
+fn delete(of: Operation, memories: Memories) -> Nil {
   let request = call(Delete, "memories/" <> memories.mine)
   let failed = failures(of, memories, request)
   let done = ask(memories, of, 200, request)
   let gone = ask(memories, of, 404, request)
-  covered(of, [done, gone, ..failed])
+  openapi_calls.covered(of, [done, gone, ..failed])
 }
 
-fn share(of: Operation, memories: Memories) {
+fn share(of: Operation, memories: Memories) -> Nil {
   let path = "memories/" <> memories.mine <> "/share"
   let request = call(Post, path) |> with("team", memories.team)
   let first = ask(memories, of, 200, request)
   let again = ask(memories, of, 200, request)
   assert again.1 == string.replace(first.1, "false", "true")
-  covered(
+  openapi_calls.covered(
     of,
     list.flatten([
       [first, again],
@@ -201,13 +201,13 @@ fn share(of: Operation, memories: Memories) {
   )
 }
 
-fn of_team(of: Operation, memories: Memories) {
+fn of_team(of: Operation, memories: Memories) -> Nil {
   let request = call(Get, "teams/" <> memories.team <> "/memories")
   let shown = ask(memories, of, 200, request)
   assert string.contains(shown.1, "\"kind\":\"shared\"")
   assert !string.contains(shown.1, "Mine.")
   let unknown = call(Get, "teams/" <> support.fresh("t") <> "/memories")
-  covered(of, [
+  openapi_calls.covered(of, [
     shown,
     ask(memories, of, 404, unknown),
     ..failures(of, memories, request)
@@ -231,12 +231,12 @@ fn team_record(method: Method, memories: Memories, id: String) -> Request {
   call(method, "teams/" <> memories.team <> "/memories/" <> id)
 }
 
-fn correct_of_team(of: Operation, memories: Memories) {
+fn correct_of_team(of: Operation, memories: Memories) -> Nil {
   let request = fn(id) {
     team_record(Put, memories, id) |> with("text", "Corrected.")
   }
   let mine = request(own_copy(memories))
-  covered(
+  openapi_calls.covered(
     of,
     list.flatten([
       [
@@ -251,11 +251,11 @@ fn correct_of_team(of: Operation, memories: Memories) {
   )
 }
 
-fn delete_of_team(of: Operation, memories: Memories) {
+fn delete_of_team(of: Operation, memories: Memories) -> Nil {
   let request = team_record(Delete, memories, own_copy(memories))
   let failed = failures(of, memories, request)
   let done = ask(memories, of, 200, request)
-  covered(of, [
+  openapi_calls.covered(of, [
     done,
     ask(memories, of, 404, request),
     ask(memories, of, 403, team_record(Delete, memories, memories.theirs)),

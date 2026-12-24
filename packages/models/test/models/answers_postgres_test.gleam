@@ -57,7 +57,7 @@ fn refused_change(
   failure
 }
 
-pub fn saved_answers_are_found_by_request_id_test() {
+pub fn saved_answers_are_found_by_request_id_test() -> Nil {
   use db <- with_db
   let store = models.postgres(db)
   let id = fresh("r")
@@ -68,7 +68,7 @@ pub fn saved_answers_are_found_by_request_id_test() {
 }
 
 /// An answer never changes: a second write under the same request id fails.
-pub fn a_saved_answer_cannot_be_replaced_test() {
+pub fn a_saved_answer_cannot_be_replaced_test() -> Nil {
   use db <- with_db
   let store = models.postgres(db)
   let id = fresh("r")
@@ -78,7 +78,7 @@ pub fn a_saved_answer_cannot_be_replaced_test() {
   assert store.find(id) == Ok(Some(answer("first")))
 }
 
-pub fn the_answer_table_is_append_only_test() {
+pub fn the_answer_table_is_append_only_test() -> Nil {
   use db <- with_db
   let store = models.postgres(db)
   let id = fresh("r")
@@ -90,7 +90,7 @@ pub fn the_answer_table_is_append_only_test() {
   assert store.find(id) == Ok(Some(answer("hi")))
 }
 
-pub fn equal_and_different_saves_at_once_keep_one_answer_test() {
+pub fn equal_and_different_saves_at_once_keep_one_answer_test() -> Nil {
   use db <- with_db
   let store = models.postgres(db)
   let same = fresh("r")

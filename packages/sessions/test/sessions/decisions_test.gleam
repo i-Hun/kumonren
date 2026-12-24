@@ -34,22 +34,26 @@ const done = domain.Done(answer: "answer", private_draft: "draft")
 
 const failed = domain.Failed(code: "engine_crashed")
 
-fn complete(claim_number: Int, answer: String, draft: String) {
+fn complete(
+  claim_number: Int,
+  answer: String,
+  draft: String,
+) -> domain.Complete {
   let assert Ok(request) = domain.complete("t-1", claim_number, answer, draft)
   request
 }
 
-fn fail(claim_number: Int, code: String) {
+fn fail(claim_number: Int, code: String) -> domain.Fail {
   let assert Ok(request) = domain.fail("t-1", claim_number, code)
   request
 }
 
-fn renew(claim_number: Int) {
+fn renew(claim_number: Int) -> domain.Renew {
   let assert Ok(request) = domain.renew("t-1", claim_number, 60)
   request
 }
 
-pub fn open_decisions_test() {
+pub fn open_decisions_test() -> Nil {
   assert decisions.decide_open(Some("first"), None)
     == decisions.OpenReplay("first")
   assert decisions.decide_open(None, Some(#("s-2", 1)))
@@ -57,7 +61,7 @@ pub fn open_decisions_test() {
   assert decisions.decide_open(None, None) == decisions.OpenWrite
 }
 
-pub fn claim_decisions_test() {
+pub fn claim_decisions_test() -> Nil {
   let write = fn(claim_number) {
     decisions.ClaimWrite("t-1", "s-1", "why?", claim_number)
   }
@@ -82,7 +86,7 @@ pub fn claim_decisions_test() {
     == decisions.ClaimRefuse(domain.ClaimFinished)
 }
 
-pub fn complete_decisions_test() {
+pub fn complete_decisions_test() -> Nil {
   let request = complete(2, "answer", "draft")
   let refuse = decisions.CompleteRefuse
   assert decisions.decide_complete(request, None) == refuse(domain.UnknownTurn)
@@ -110,7 +114,7 @@ pub fn complete_decisions_test() {
     == refuse(domain.TurnFinished)
 }
 
-pub fn fail_decisions_test() {
+pub fn fail_decisions_test() -> Nil {
   let request = fail(2, "engine_crashed")
   let refuse = decisions.FailRefuse
   assert decisions.decide_fail(request, None) == refuse(domain.UnknownTurn)
@@ -132,7 +136,7 @@ pub fn fail_decisions_test() {
     == refuse(domain.TurnFinished)
 }
 
-pub fn renew_decisions_test() {
+pub fn renew_decisions_test() -> Nil {
   let refuse = decisions.RenewRefuse
   assert decisions.decide_renew(renew(2), None) == refuse(domain.UnknownTurn)
   assert decisions.decide_renew(renew(2), unclaimed(domain.Running))
@@ -147,7 +151,7 @@ pub fn renew_decisions_test() {
 }
 
 /// Also with the content of the stored end: it belongs to another claim.
-pub fn another_number_has_lost_the_claim_in_every_state_test() {
+pub fn another_number_has_lost_the_claim_in_every_state_test() -> Nil {
   use number <- list.each([1, 3])
   use state <- list.each([
     domain.Running,
@@ -166,7 +170,7 @@ pub fn another_number_has_lost_the_claim_in_every_state_test() {
     == decisions.RenewRefuse(domain.ClaimLost)
 }
 
-pub fn impossible_claims_are_defects_test() {
+pub fn impossible_claims_are_defects_test() -> Nil {
   let read = fn(claim_key, claim_number) {
     decisions.content(
       turn_id: "t-1",
@@ -188,4 +192,5 @@ pub fn impossible_claims_are_defects_test() {
     == Ok(content(domain.Running, Some(Current("k", 1, False, False))))
   let assert Error(_) = read(None, 1)
   let assert Error(_) = read(Some("k"), 0)
+  Nil
 }

@@ -16,11 +16,11 @@ fn task() -> domain.NewTask {
   )
 }
 
-fn refused(refusal: domain.Refusal) {
+fn refused(refusal: domain.Refusal) -> Result(domain.Step, ports.StoreError) {
   Error(ports.Refused(refusal))
 }
 
-pub fn a_bad_value_never_reaches_the_store_test() {
+pub fn a_bad_value_never_reaches_the_store_test() -> Nil {
   let store = fake.unreachable()
   let long = string.repeat("a", 129)
   use #(given, expected) <- list.each([
@@ -35,7 +35,7 @@ pub fn a_bad_value_never_reaches_the_store_test() {
   assert handler.handle(store, given) == refused(expected)
 }
 
-pub fn parents_reach_the_store_sorted_and_unique_test() {
+pub fn parents_reach_the_store_sorted_and_unique_test() -> Nil {
   let store =
     ports.Store(..fake.unreachable(), create: fn(stored: domain.NewTask) {
       assert stored.parents == ["a", "b"]

@@ -22,7 +22,7 @@ fn decide(
   )
 }
 
-pub fn both_decisions_reach_the_store_test() {
+pub fn both_decisions_reach_the_store_test() -> Nil {
   let store = fn(result) {
     ports.Store(..fake.unreachable(), decide_proposal: fn(new) {
       assert new
@@ -41,7 +41,7 @@ pub fn both_decisions_reach_the_store_test() {
     == Ok(registry.Done)
 }
 
-pub fn invalid_input_never_reaches_the_store_test() {
+pub fn invalid_input_never_reaches_the_store_test() -> Nil {
   let store = fake.unreachable()
   let invalid = fn(field) { Error(skill_hub.Refused(registry.Invalid(field))) }
   assert decide(store, "", skill_hub.Take(4), "ann") == invalid("id")
@@ -49,7 +49,7 @@ pub fn invalid_input_never_reaches_the_store_test() {
   assert decide(store, "p1", skill_hub.Take(4), "") == invalid("person")
 }
 
-pub fn a_decision_is_final_test() {
+pub fn a_decision_is_final_test() -> Nil {
   let decide = fn(last, result) { domain.decide(last, result:, person: "ann") }
   assert decide(None, Ok(4)) == Ok(domain.Done)
   let taken = Some(Decided(Ok(4), "ann"))
