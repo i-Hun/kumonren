@@ -1,7 +1,7 @@
 //// Public entry of the approvals module. Other packages import only this file.
 ////
 //// One yes of a person permits exactly one run of one tool with exactly the
-//// arguments that the person saw.
+//// arguments that the person saw, or one run of each call in a list of them.
 ////
 //// The types are repeated in `approvals/domain`, because the slices need them
 //// and cannot import this file.
@@ -224,6 +224,26 @@ pub fn use_for_send(
     ports.Store(..postgres(tx), use_once: fn(id, action) {
       use _ <- result.try(use_once_postgres.within(tx, id, action))
       send_postgres.insert(tx, id, call_id, turn_id)
+    })
+  use_once(store, request_id:, turn_id:, tool:, arguments:)
+}
+
+/// Uses the yes for a list of calls and gives each of them a yes of its own, of
+/// the same person and until the same deadline, which `use_for_send` takes. In
+/// the transaction of the caller, as there. A call is the id of its request, its
+/// tool and its arguments.
+pub fn use_for_list(
+  tx: pog.Connection,
+  request_id: String,
+  turn_id: String,
+  tool: String,
+  arguments: String,
+  calls: List(#(String, String, String)),
+) -> Result(Nil, Refusal) {
+  let store =
+    ports.Store(..postgres(tx), use_once: fn(id, action) {
+      use _ <- result.try(use_once_postgres.within(tx, id, action))
+      send_postgres.allow_calls(tx, id, turn_id, calls)
     })
   use_once(store, request_id:, turn_id:, tool:, arguments:)
 }

@@ -6,6 +6,7 @@ import approvals/domain
 import approvals/ports
 import approvals/postgres as shared
 import approvals/send/sql
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import pog
@@ -33,6 +34,28 @@ pub fn insert(
   turn_id: String,
 ) -> Result(Nil, ports.StoreError) {
   shared.changed(sql.insert_send(tx, turn_id, call_id, request_id))
+}
+
+/// A yes for each call of a list, in the transaction that uses the yes for the
+/// list. A call is its request id, tool and arguments.
+pub fn allow_calls(
+  tx: pog.Connection,
+  list_id: String,
+  turn_id: String,
+  calls: List(#(String, String, String)),
+) -> Result(Nil, ports.StoreError) {
+  use #(request_id, tool, arguments) <- list.try_each(calls)
+  use _ <- result.try(
+    domain.check_identifier(request_id, "request_id")
+    |> result.map_error(ports.Refused),
+  )
+  use action <- result.try(
+    domain.action(turn_id:, tool:, arguments:)
+    |> result.map_error(ports.Refused),
+  )
+  let digest = domain.digest(action)
+  sql.allow_call(tx, list_id, request_id, tool, arguments, digest)
+  |> shared.changed
 }
 
 /// `None` without a record, `Some(None)` for a record without a result.

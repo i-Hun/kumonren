@@ -23,6 +23,15 @@ pub fn read_call(text: String) -> Result(#(String, String), Nil) {
   json.parse(text, decoder) |> result.replace_error(Nil)
 }
 
+pub fn read_calls(text: String) -> Result(List(#(String, String)), Int) {
+  string.split(text, "\n")
+  |> list.index_map(fn(line, index) { #(index + 1, line) })
+  |> list.filter(fn(line) { string.trim(line.1) != "" })
+  |> list.try_map(fn(line) {
+    read_call(line.1) |> result.replace_error(line.0)
+  })
+}
+
 pub fn parse(text: String) -> Result(Json, Nil) {
   json.parse(text, object()) |> result.replace_error(Nil)
 }

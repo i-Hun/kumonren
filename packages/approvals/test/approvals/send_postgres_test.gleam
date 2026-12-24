@@ -92,3 +92,70 @@ pub fn a_deadline_that_passed_is_lapsed_test() -> Nil {
   assert approvals.open_question(db, turn) == Ok(None)
   assert use_in(db, id, turn, "c1") == Error(approvals.Expired)
 }
+
+fn use_list(
+  db: pog.Connection,
+  id: String,
+  turn: String,
+  calls: List(#(String, String, String)),
+) -> Result(Nil, approvals.Refusal) {
+  case
+    pog.transaction(db, fn(tx) {
+      approvals.use_for_list(tx, id, turn, "mail.send", db.arguments, calls)
+    })
+  {
+    Ok(Nil) -> Ok(Nil)
+    Error(pog.TransactionRolledBack(refusal)) -> Error(refusal)
+    Error(pog.TransactionQueryError(_)) -> Error(approvals.TryAgain)
+  }
+}
+
+pub fn one_yes_for_a_list_lets_each_call_go_once_test() -> Nil {
+  use db <- db.with_db
+  let #(id, turn) = #(db.fresh("list"), db.fresh("turn"))
+  let #(first, second) = #(id <> ":1", id <> ":2")
+  let calls = [
+    #(first, "mail.send", db.arguments),
+    #(second, "crm/drop", "{\"id\":7}"),
+  ]
+  let _ = db.ask(approvals.postgres(db), id, turn)
+  // Before the yes there is nothing to use.
+  assert use_list(db, id, turn, calls) == Error(approvals.NotDecided)
+  assert approvals.find_question(db, first) == Ok(None)
+  let assert Ok(Some(question)) = approvals.find_question(db, id)
+  let assert Ok(approvals.Done) =
+    db.decide(
+      approvals.postgres(db),
+      id,
+      "ann",
+      question.action_digest,
+      approvals.Approve,
+    )
+  let answers =
+    db.at_once(list.repeat(fn() { use_list(db, id, turn, calls) }, 10))
+  assert list.count(answers, fn(answer) { answer == Ok(Nil) }) == 1
+  let assert Ok(Some(allowed)) = approvals.find_question(db, second)
+  assert allowed.state == approvals.Approved
+  assert allowed.tool == "crm/drop"
+  assert allowed.expires_at == question.expires_at
+  // Nobody is asked again, and each call takes its own yes, once.
+  assert approvals.open_question(db, turn) == Ok(None)
+  assert use_in(db, second, turn, "c2") == Error(approvals.ApprovalStale)
+  assert use_in(db, first, turn, "c1") == Ok(Nil)
+  assert use_in(db, first, turn, "c1") == Error(approvals.AlreadyUsed)
+  assert approvals.find_send(db, turn, "c1")
+    == Ok(Some(approvals.Send(result: None)))
+}
+
+pub fn a_list_with_a_bad_call_uses_no_yes_test() -> Nil {
+  use db <- db.with_db
+  let #(id, turn) = #(db.fresh("list"), db.fresh("turn"))
+  yes(db, id, turn)
+  let calls = [
+    #(id <> ":1", "mail.send", db.arguments),
+    #(id <> ":2", "mail send", db.arguments),
+  ]
+  assert use_list(db, id, turn, calls) == Error(approvals.Invalid("tool"))
+  assert approvals.find_question(db, id <> ":1") == Ok(None)
+  assert use_in(db, id, turn, "c1") == Ok(Nil)
+}

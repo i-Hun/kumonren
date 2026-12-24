@@ -8,6 +8,62 @@ import gleam/dynamic/decode
 import gleam/option.{type Option}
 import pog
 
+/// The yes for a list becomes a yes for one of its calls: of the same person and
+/// until the same deadline.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn allow_call(
+  db: pog.Connection,
+  arg_1: String,
+  arg_2: String,
+  arg_3: String,
+  arg_4: String,
+  arg_5: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- The yes for a list becomes a yes for one of its calls: of the same person and
+-- until the same deadline.
+insert into approvals.request (
+  request_id,
+  turn_id,
+  tool,
+  arguments,
+  action_digest,
+  approvers,
+  state,
+  decided_by,
+  decided_at,
+  created_at,
+  expires_at
+)
+select
+  $2::text,
+  turn_id,
+  $3::text,
+  $4::text,
+  $5::text,
+  approvers,
+  'approved',
+  decided_by,
+  decided_at,
+  created_at,
+  expires_at
+from approvals.request
+where request_id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.parameter(pog.text(arg_3))
+  |> pog.parameter(pog.text(arg_4))
+  |> pog.parameter(pog.text(arg_5))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `earlier_unknown` query
 /// defined in `./src/approvals/send/sql/earlier_unknown.sql`.
 ///

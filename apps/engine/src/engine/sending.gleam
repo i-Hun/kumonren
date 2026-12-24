@@ -9,7 +9,7 @@ import gleam/dynamic/decode.{type Decoder}
 import gleam/json.{type Json}
 import gleam/list
 
-const unknown_text =
+pub const unknown_text =
   "outcome unknown: the hub did not answer, so it may or may not have been done. Check what happened before you make a new call"
 
 /// Those of our tools that the claim of the turn lists.
@@ -51,8 +51,8 @@ fn all() -> List(#(String, fn(String) -> TurnTool)) {
   ]
 }
 
-/// Every property is required.
-fn object(properties: List(#(String, String, String))) -> Json {
+/// Name, type and description of each property. Every one is required.
+pub fn object(properties: List(#(String, String, String))) -> Json {
   json.object([
     #("type", json.string("object")),
     #(
@@ -84,38 +84,55 @@ pub fn run_or(
   otherwise: fn() -> ToolReport,
 ) -> ToolReport {
   case list.key_find(all(), call.name) {
-    Ok(_) -> ask(send, turn, call)
+    Ok(_) ->
+      case request(send, turn, call, whole: False) {
+        Waiting -> agent_loop.needs_human(call.id)
+        Done(content) -> agent_loop.returned(call.id, content)
+        Failed(message) -> agent_loop.errored(call.id, message)
+        Ready -> agent_loop.errored(call.id, "error: invalid_reply")
+      }
     Error(Nil) -> otherwise()
   }
 }
 
-type Answer {
+pub type Answer {
+  /// Nothing was done: the call needs a person.
   Waiting
+  /// The calls of a list may be made now.
+  Ready
   Done(content: String)
-  /// The hub cannot tell whether the call reached the receiver.
-  Unknown(content: String)
+  /// A refusal, or nobody can tell whether the call reached the receiver.
+  Failed(message: String)
 }
 
 fn answer() -> Decoder(Answer) {
   use state <- decode.field("state", decode.string)
   case state {
     "waiting" -> decode.success(Waiting)
+    "ready" -> decode.success(Ready)
     _ -> {
       use content <- decode.field("content", decode.string)
       decode.success(case state {
-        "unknown" -> Unknown(content)
+        "unknown" -> Failed(content)
         _ -> Done(content)
       })
     }
   }
 }
 
-/// A `waiting` call has no report yet: it needs a person.
-fn ask(send: Send, turn: Turn, call: ToolCall) -> ToolReport {
+/// Asks the hub for one call. `whole` says that the answer goes to a file and not
+/// to the model.
+pub fn request(
+  send: Send,
+  turn: Turn,
+  call: ToolCall,
+  whole whole: Bool,
+) -> Answer {
   let body = [
     #("call_id", json.string(call.id)),
     #("tool", json.string(call.name)),
     #("arguments", json.string(call.arguments)),
+    #("whole", json.bool(whole)),
   ]
   case
     hub_client.post(
@@ -127,13 +144,11 @@ fn ask(send: Send, turn: Turn, call: ToolCall) -> ToolReport {
       answer(),
     )
   {
-    Ok(Waiting) -> agent_loop.needs_human(call.id)
-    Ok(Done(content)) -> agent_loop.returned(call.id, content)
-    Ok(Unknown(content)) -> agent_loop.errored(call.id, content)
+    Ok(answer) -> answer
     Error(error) ->
       case agent_loop.denied_code(error) {
-        Ok(code) -> agent_loop.errored(call.id, "error: " <> code)
-        Error(Nil) -> agent_loop.errored(call.id, unknown_text)
+        Ok(code) -> Failed("error: " <> code)
+        Error(Nil) -> Failed(unknown_text)
       }
   }
 }

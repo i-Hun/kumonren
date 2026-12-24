@@ -4,6 +4,7 @@
 import agent_loop.{type SandboxFailure, type SandboxOutput, type TurnEntry}
 import engine/assignment.{type Assignment, Assignment}
 import engine/board
+import engine/call_files
 import engine/commands.{type Commands}
 import engine/hub_client.{type Answer, type Send, type Turn}
 import engine/images
@@ -100,12 +101,17 @@ pub fn assignment(
       agent_loop.system_message(prompt),
       agent_loop.user_message(turn.question),
     ],
-    tools: list.append(offered, sending.offered(turn)),
+    tools: list.flatten([
+      offered,
+      sending.offered(turn),
+      call_files.offered(turn),
+    ]),
     execute: fn(call) {
       use <- sending.run_or(send, turn, call)
       use <- tools.run_or(send, turn, call)
       use <- board.run_or(send, turn, call)
       use <- skills.run_or(send, turn, call)
+      use <- call_files.run_or(send, turn, run, call)
       use <- images.run_or(send, turn, run, call)
       agent_loop.run_sandbox_tool(run, call)
     },
@@ -183,6 +189,7 @@ fn answer(text: String) -> Result(Answer, String) {
 fn unfinished(entries: List(TurnEntry)) -> List(String) {
   let names = [
     images.name,
+    call_files.name,
     ..list.map(agent_loop.sandbox_tools(), fn(tool) { tool.name })
   ]
   let #(_, open) = {

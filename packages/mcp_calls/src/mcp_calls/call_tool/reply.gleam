@@ -31,6 +31,9 @@ type Part {
 /// Bytes that go to the model.
 const limit = 20_000
 
+/// Bytes that go to a file, where a program reads them.
+const whole_limit = 262_144
+
 const code_limit = 40
 
 const left_out_text = "[the answer had more, which you may not see]"
@@ -41,9 +44,10 @@ const done_text =
 const failed_text =
   "the tool failed. Its message is not shown: it is not what the tool is allowed to show"
 
-/// The body is JSON, or a stream of events with the answer among them.
-pub fn read(body: String, schema: Schema) -> Result(Reply, Nil) {
-  case json.parse(body, decoder(schema)) {
+/// The body is JSON, or a stream of events with the answer among them. `whole`
+/// is for a program: more bytes, and no note behind JSON that it would not read.
+pub fn read(body: String, schema: Schema, whole: Bool) -> Result(Reply, Nil) {
+  case json.parse(body, decoder(schema, whole)) {
     Ok(reply) -> Ok(reply)
     Error(_) ->
       string.replace(body, "\r\n", "\n")
@@ -57,21 +61,21 @@ pub fn read(body: String, schema: Schema) -> Result(Reply, Nil) {
           }
         })
         |> string.join("\n")
-        |> json.parse(decoder(schema))
+        |> json.parse(decoder(schema, whole))
       })
       |> result.replace_error(Nil)
   }
 }
 
 /// One of `result` and `error`. A notification has neither.
-fn decoder(schema: Schema) -> Decoder(Reply) {
-  decode.one_of(decode.at(["result"], result_decoder(schema)), [
+fn decoder(schema: Schema, whole: Bool) -> Decoder(Reply) {
+  decode.one_of(decode.at(["result"], result_decoder(schema, whole)), [
     decode.at(["error", "message"], decode.string)
     |> decode.map(fn(_) { Failed }),
   ])
 }
 
-fn result_decoder(schema: Schema) -> Decoder(Reply) {
+fn result_decoder(schema: Schema, whole: Bool) -> Decoder(Reply) {
   use parts <- decode.optional_field("content", [], decode.list(part_decoder()))
   use structured <- decode.optional_field(
     "structuredContent",
@@ -94,7 +98,7 @@ fn result_decoder(schema: Schema) -> Decoder(Reply) {
     // How a no of the hub begins (`mcp_hub`). A server can say the same, so only
     // the record of the call tells whether it was sent.
     "complete", True, "kumoren refused: " <> code -> Refused(known(code))
-    "complete", _, _ -> Answered(answer(schema, structured, failed, text))
+    "complete", _, _ -> Answered(answer(schema, whole, structured, failed, text))
     // The server wants something more from us before it does the work.
     _, _, _ -> Answered("the tool needs input that we cannot give")
   })
@@ -113,6 +117,7 @@ fn known(code: String) -> String {
 
 fn answer(
   schema: Schema,
+  whole: Bool,
   structured: Option(Value),
   failed: Bool,
   text: String,
@@ -129,9 +134,10 @@ fn answer(
   case output_schema.show(schema, structured:, text:) {
     output_schema.Hidden -> hidden
     output_schema.Shown(text: "", ..) -> silent
-    output_schema.Shown(text:, left_out: False) -> before <> cut(text)
+    output_schema.Shown(text:, ..) if whole -> before <> cut(text, whole_limit)
+    output_schema.Shown(text:, left_out: False) -> before <> cut(text, limit)
     output_schema.Shown(text:, left_out: True) ->
-      before <> cut(text) <> "\n" <> left_out_text
+      before <> cut(text, limit) <> "\n" <> left_out_text
   }
 }
 
@@ -148,7 +154,7 @@ fn text_decoder() -> Decoder(Option(String)) {
   decode.map(decode.string, Some)
 }
 
-fn cut(text: String) -> String {
+fn cut(text: String, limit: Int) -> String {
   let bytes = <<text:utf8>>
   let size = bit_array.byte_size(bytes)
   case size > limit {

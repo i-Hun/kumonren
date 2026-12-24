@@ -32,7 +32,7 @@ agentgateway asks the hub through its gRPC service `ExtMcp` (`mcpGuardrails`, pr
 The hub returns the receiver's key as a header with its yes. The gateway greets a 2025-11-25 server before asking, so that key comes with the hub's call, marked with its address: the gateway passes it nowhere else. That hop is plain HTTP, so its network is for these two alone. A question to a person is a no with a reason, not a slow answer.
 
 ### A call
-The model has three tools: find, describe and call. The hub is the client of the gateway. When the gateway asks, one transaction uses up the person's yes and writes the send record, then the hub says yes. A yes still there after the call is used up too, so a late question gets a no. A call that needs no person gets its record first. So each is sent at most once.
+The model has three tools: find, describe and call, and a fourth for [a list of calls](0060-calls-from-a-file.md). The hub is the client of the gateway. When the gateway asks, one transaction uses up the person's yes and writes the send record, then the hub says yes. A yes still there after the call is used up too, so a late question gets a no. A call that needs no person gets its record first. So each is sent at most once.
 
 ## Checked
 agentgateway 1.8.1 (`b22a72a`, release binary) between a test client, a decision server and a receiver that counts calls, with this configuration, 23 December 2026 (path rule: 24 December). Without its guard each was sent.

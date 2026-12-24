@@ -34,6 +34,17 @@ fn call_with(
   schema: String,
   key: Option(#(String, String)),
 ) -> mcp_calls.Outcome {
+  call_to(gateway, protocol, arguments, schema, key, False)
+}
+
+fn call_to(
+  gateway: mcp_calls.Gateway,
+  protocol: String,
+  arguments: String,
+  schema: String,
+  key: Option(#(String, String)),
+  whole: Bool,
+) -> mcp_calls.Outcome {
   let assert Ok(output) = json.parse(schema, mcp_calls.output_schema_decoder())
   mcp_calls.call_tool(
     gateway,
@@ -45,6 +56,7 @@ fn call_with(
     key:,
     arguments:,
     output:,
+    whole:,
   )
 }
 
@@ -214,4 +226,28 @@ pub fn a_long_answer_is_cut_between_letters_test() -> Nil {
   assert string.contains(cut, "20001 bytes")
   assert answered(body("a\\u0000b")) == Answered("ab")
   assert answered(body("\\u0000")) == Answered("done, without a text")
+}
+
+/// A program reads the answer out of a file: it needs all of it, and JSON
+/// without a note behind it.
+pub fn an_answer_for_a_file_is_longer_and_has_no_note_test() -> Nil {
+  let answer = fn(schema: String, body: String, whole: Bool) -> String {
+    let gateway = fn(_, _) { Ok(body) }
+    let assert Answered(text) =
+      call_to(gateway, "2026-07-28", "{}", schema, None, whole)
+    text
+  }
+  let long = string.repeat("a", 200_000)
+  let body =
+    "{\"id\":1,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\""
+    <> long
+    <> "\"}]}}"
+  assert answer(any_text, body, True) == long
+  assert string.contains(answer(any_text, body, False), "\n[cut")
+  let schema =
+    "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"}}}"
+  let body =
+    "{\"id\":1,\"result\":{\"content\":[],\"structuredContent\":{\"id\":7,\"name\":\"Ivan\"}}}"
+  assert answer(schema, body, True) == "{\"id\":7}"
+  assert string.starts_with(answer(schema, body, False), "{\"id\":7}\n[")
 }
