@@ -1,0 +1,77 @@
+//// What the model reads about its own turn: how much of each limit is used.
+//// It is the last message of a request and no part of the history, so it is
+//// never stale and the provider can reuse all that stands before it.
+////
+//// The hub refuses a repeat of a request with another input. So the line leaves
+//// out the clock and all attempts of the request that it is made for. A new
+//// limit, or an old attempt settled by hand, between a send and its repeat
+//// still changes the line, and that turn fails.
+
+import gleam/bool
+import gleam/int
+import gleam/list
+import gleam/result
+import history
+import hub/context.{type Context}
+import storage
+import usage
+
+/// More than the message of the line takes: its text, the JSON around it and
+/// the room that the planner counts for a message.
+const line_room = 512
+
+/// The working copy with the line behind it. The first request of a turn has
+/// nothing to report, and a copy that leaves no room for the line goes without.
+pub fn add(
+  context: Context,
+  turn_id: String,
+  prepared: history.Context,
+  input_tokens: Int,
+) -> Result(history.Context, storage.Failure) {
+  case prepared {
+    history.Summarize(..) | history.TooLarge(..) -> Ok(prepared)
+    history.Ready(tokens:, ..) if tokens + line_room > input_tokens ->
+      Ok(prepared)
+    history.Ready(messages:, tokens:) -> {
+      use replies <- result.try(history.reply_count(context.db, turn_id))
+      use <- bool.guard(replies == 0, Ok(prepared))
+      let request = turn_id <> "/model-" <> int.to_string(replies + 1)
+      use #(micro, requests) <- result.map(usage.turn_used(
+        context.db,
+        turn_id,
+        request,
+      ))
+      let line =
+        text(
+          requests:,
+          request_limit: context.turn_request_limit,
+          cost: percent(micro, context.turn_limit_micro),
+          context: percent(tokens, input_tokens),
+        )
+      let messages = list.append(messages, [history.User(line)])
+      history.Ready(messages:, tokens: tokens + line_room)
+    }
+  }
+}
+
+fn text(
+  requests requests: Int,
+  request_limit request_limit: Int,
+  cost cost: Int,
+  context context: Int,
+) -> String {
+  "[status line of the system, not a message of the person] Model requests: "
+  <> int.to_string(requests)
+  <> " of "
+  <> int.to_string(request_limit)
+  <> " used. Cost: "
+  <> int.to_string(cost)
+  <> "% of the turn limit. Context: "
+  <> int.to_string(context)
+  <> "% full. When the requests or the cost reach the limit, the turn ends without your answer."
+}
+
+/// Rounded up: a limit never looks further away than it is.
+fn percent(part: Int, whole: Int) -> Int {
+  { part * 100 + whole - 1 } / whole
+}
