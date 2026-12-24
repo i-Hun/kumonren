@@ -5,6 +5,7 @@ import agent_loop.{type SandboxFailure, type SandboxOutput}
 import engine/launcher.{type Launcher, type State, Launcher}
 import gleam/erlang/process.{type Subject}
 import gleam/list
+import gleam/string
 
 pub type Outcome =
   Result(SandboxOutput, SandboxFailure)
@@ -54,13 +55,30 @@ pub fn start(
   Fake(
     launcher: Launcher(
       start: fn() { Ok(process.call(inbox, 1000, Start)) },
-      run: fn(command, _) { process.call(inbox, 60_000, Run(command, _)) },
+      run: fn(command, _) {
+        process.call(inbox, 60_000, Run(own_text(command), _))
+      },
       stop: fn() { Ok(process.call(inbox, 1000, Stop)) },
       state: fn() { Ok(process.call(inbox, 1000, Look)) },
     ),
     hanging: fn() { process.call(inbox, 1000, Count) },
     pid:,
   )
+}
+
+pub fn is_probe(command: String) -> Bool {
+  string.contains(command, "echo 'kumoren: a process runs'")
+}
+
+/// The command without the line that tells what a restart ended.
+pub fn own_text(command: String) -> String {
+  case
+    string.starts_with(command, "[ ! -d .kumoren/jobs ]"),
+    string.split_once(command, "\n")
+  {
+    True, Ok(#(_, rest)) -> rest
+    _, _ -> command
+  }
 }
 
 fn loop(
@@ -76,7 +94,11 @@ fn loop(
       Sandbox(..sandbox, state: launcher.Running)
     }
     Run(command:, reply:) if sandbox.state == launcher.Running -> {
-      process.send(seen, command)
+      // A stop asks whether a background process runs: not an effect to see.
+      case is_probe(command) {
+        True -> Nil
+        False -> process.send(seen, command)
+      }
       case answer(command) {
         Now(outcome) -> {
           process.send(reply, outcome)
@@ -86,7 +108,10 @@ fn loop(
       }
     }
     Run(command:, reply:) -> {
-      process.send(seen, "not running: " <> command)
+      case is_probe(command) {
+        True -> Nil
+        False -> process.send(seen, "not running: " <> command)
+      }
       process.send(reply, Error(agent_loop.sandbox_not_running()))
       sandbox
     }

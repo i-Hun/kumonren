@@ -85,8 +85,8 @@ pub fn the_agent_works_with_a_file_and_answers_test() -> Nil {
   assert string.contains(last.body, "1|proof")
   assert tools(first)
     == [
-      "read", "search", "write", "edit", "bash", "get_file", "send_file",
-      "tasks", "skills", "read_result",
+      "read", "search", "write", "edit", "bash", "process", "get_file",
+      "send_file", "tasks", "skills", "read_result",
     ]
   let assert [body] = personal_script.received(finished)
   assert json.parse(body, decode.at(["answer"], decode.string))
@@ -267,7 +267,7 @@ pub fn a_sandbox_that_does_not_run_is_started_once_test() -> Nil {
         start
       },
       run: fn(command, _) {
-        process.send(seen, command)
+        process.send(seen, fake_sandbox.own_text(command))
         Error(agent_loop.sandbox_not_running())
       },
       stop: fn() { Ok(Nil) },
@@ -310,6 +310,37 @@ pub fn a_command_with_an_unknown_outcome_is_not_sent_again_test() -> Nil {
     == ["model-1", "started", "ls", "model-2", "finish"]
   let assert [_, second] = personal_script.received(requests)
   assert string.contains(second, "the call may have run")
+}
+
+/// The first engine dies while the sandbox starts a background process.
+pub fn an_engine_restart_does_not_start_a_process_twice_test() -> Nil {
+  let seen = process.new_subject()
+  let fake =
+    fake_sandbox.start(in: launcher.Running, seen:, answer: fn(_) { Hang })
+  let send =
+    personal_script.hub(
+      seen,
+      model: fn(call) {
+        case call.key {
+          "model-1" ->
+            personal_script.asks_with("bash", [
+              #("command", json.string("serve")),
+              #("background", json.bool(True)),
+            ])
+          _ -> personal_script.says("text")
+        }
+      },
+      renew: always_renewed,
+    )
+  let killed =
+    process.spawn_unlinked(fn() { personal_script.run(send, fake.launcher) })
+  personal_script.wait_for(fake, 1)
+  process.kill(killed)
+
+  assert personal_script.run(send, fake.launcher) == turn.Answered
+  let starts =
+    list.filter(personal_script.received(seen), string.contains(_, "serve"))
+  assert list.length(starts) == 1
 }
 
 /// The next engine does not run the command again, though nobody knows whether

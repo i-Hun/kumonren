@@ -102,8 +102,8 @@ pub fn a_strong_model_gets_bash_and_all_result_tools_test() -> Nil {
   let assert [first, ..] = requests
   assert tools(first)
     == [
-      "bash", "get_file", "send_file", "tasks", "skills", "list_results",
-      "read_result", "edit_result",
+      "bash", "process", "get_file", "send_file", "tasks", "skills",
+      "list_results", "read_result", "edit_result",
     ]
   let prompt = system(first)
   assert string.starts_with(prompt, "You are an assistant agent.")
@@ -117,8 +117,8 @@ pub fn a_guided_model_gets_every_sandbox_tool_test() -> Nil {
   let assert [first, ..] = requests
   assert tools(first)
     == [
-      "read", "search", "write", "edit", "bash", "get_file", "send_file",
-      "tasks", "skills", "read_result",
+      "read", "search", "write", "edit", "bash", "process", "get_file",
+      "send_file", "tasks", "skills", "read_result",
     ]
   let prompt = system(first)
   assert string.starts_with(prompt, "You are an assistant agent.")

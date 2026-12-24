@@ -90,6 +90,33 @@ pub fn a_stop_without_a_command_leaves_the_sandbox_alone_test() -> Nil {
     ])
 }
 
+pub fn a_stop_ends_a_background_process_test() -> Nil {
+  let seen = process.new_subject()
+  let fake =
+    fake_sandbox.start(in: launcher.Running, seen:, answer: fn(command) {
+      case fake_sandbox.is_probe(command) {
+        True -> fake_sandbox.printed("kumoren: a process runs\n")
+        False -> fake_sandbox.printed("1\n")
+      }
+    })
+  let model = fn(call: Call) {
+    case call.key {
+      "model-1" -> personal_script.bash("serve")
+      _ -> personal_script.for_a_minute()
+    }
+  }
+  let send =
+    personal_script.hub(seen, model:, renew: fn() {
+      personal_script.turn_stopped
+    })
+  assert personal_script.run(send, fake.launcher) == turn.Stopped
+  assert personal_script.received(seen)
+    == [
+      "model-1", "started", "serve", "model-2", "stop", "state", "state",
+      "stopped",
+    ]
+}
+
 /// The answer of the launcher was lost, so the command may still run.
 pub fn a_stop_ends_a_command_with_an_unknown_outcome_test() -> Nil {
   let seen = process.new_subject()

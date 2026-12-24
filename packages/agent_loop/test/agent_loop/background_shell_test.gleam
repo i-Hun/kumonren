@@ -1,0 +1,134 @@
+//// Background processes on a real shell, through the script of the sandbox
+//// image. Needs bash, coreutils, util-linux and procfs, as the image has them.
+
+import agent_loop/ports.{ToolCall}
+import agent_loop/real_shell
+import agent_loop/sandbox_tools/handler
+import agent_loop/sandbox_tools/ports as sandbox
+import agent_loop/sandbox_tools/processes
+import agent_loop/tools.{type ToolReport, Errored, Returned}
+import gleam/int
+import gleam/json.{type Json}
+import gleam/list
+import gleam/string
+
+fn use_tool(
+  directory: String,
+  name: String,
+  arguments: List(#(String, Json)),
+) -> ToolReport {
+  handler.run(
+    sandbox.Sandbox(run: fn(command, seconds) {
+      Ok(real_shell.shell(directory, command, seconds))
+    }),
+    ToolCall("c", name, json.to_string(json.object(arguments))),
+  )
+}
+
+fn start(directory: String, command: String) -> ToolReport {
+  use_tool(directory, "bash", [
+    #("command", json.string(command)),
+    #("background", json.bool(True)),
+  ])
+}
+
+fn follow(directory: String, action: String, id: Int) -> String {
+  let report =
+    use_tool(directory, "process", [
+      #("action", json.string(action)),
+      #("id", json.int(id)),
+    ])
+  case report {
+    Returned(_, content) -> string.trim_end(content)
+    Errored(_, content) -> "error: " <> content
+    tools.Showed(..) | tools.Aborted(..) | tools.NeedsHuman(..) ->
+      "another report"
+  }
+}
+
+fn idle(directory: String) -> Bool {
+  handler.idle(fn(command, seconds) {
+    Ok(real_shell.shell(directory, command, seconds))
+  })
+}
+
+pub fn a_process_outlives_its_call_and_gives_only_new_output_test() -> Nil {
+  use directory <- real_shell.in_directory
+  let assert Returned(_, started) =
+    start(
+      directory,
+      "echo first; while [ ! -e go ]; do sleep 0.05; done; echo second; exit 3",
+    )
+  assert string.starts_with(started, "started process 1:")
+  assert !idle(directory)
+  let _ = real_shell.shell(directory, "sleep 0.3", 5)
+  assert follow(directory, "read", 1) == "first\n\n[process 1: running]"
+  assert follow(directory, "read", 1)
+    == "[no new output]\n\n[process 1: running]"
+  let _ = real_shell.shell(directory, "touch go", 5)
+  assert follow(directory, "wait", 1)
+    == "second\n\n[process 1: ended with exit code 3]"
+  assert idle(directory)
+}
+
+pub fn stop_ends_a_process_and_its_children_test() -> Nil {
+  use directory <- real_shell.in_directory
+  let assert Returned(_, _) =
+    start(directory, "sleep 60 & echo $! > child; wait")
+  let _ = real_shell.shell(directory, "sleep 0.3", 5)
+  assert string.contains(follow(directory, "stop", 1), "[process 1: stopped]")
+  assert real_shell.shell(directory, "kill -0 $(cat child) 2>/dev/null", 5).exit_code
+    == 1
+  assert idle(directory)
+  assert follow(directory, "read", 9) == "error: there is no process 9"
+}
+
+pub fn only_so_many_processes_run_at_once_test() -> Nil {
+  use directory <- real_shell.in_directory
+  let ids = int.range(1, processes.running_limit + 1, [], list.prepend)
+  list.each(ids, fn(_) {
+    let assert Returned(_, _) = start(directory, "sleep 60")
+  })
+  assert start(directory, "sleep 60")
+    == Errored("c", "already 8 processes run: stop one first")
+  let _ = follow(directory, "stop", 1)
+  let assert Returned(_, _) = start(directory, "sleep 60")
+  list.each([9, ..ids], follow(directory, "stop", _))
+  assert idle(directory)
+}
+
+pub fn only_the_latest_output_is_kept_and_shown_test() -> Nil {
+  use directory <- real_shell.in_directory
+  let assert Returned(_, _) =
+    start(directory, "head -c 1700000 /dev/zero | tr '\\0' x; echo END")
+  let shown = follow(directory, "wait", 1)
+  assert string.starts_with(shown, "[")
+  assert string.contains(shown, "bytes of earlier output are not shown")
+  assert string.contains(shown, "xEND\n")
+  assert string.length(shown) < processes.reading_bytes + 1000
+  let kept =
+    real_shell.shell(directory, "cat .kumoren/jobs/1/{prev,out} | wc -c", 5)
+  let assert Ok(bytes) = int.parse(string.trim(kept.text))
+  assert bytes <= 2 * processes.segment_bytes
+}
+
+/// Another start time of the first process is what a restart looks like.
+pub fn a_restart_is_told_once_test() -> Nil {
+  use directory <- real_shell.in_directory
+  let assert Returned(_, _) = start(directory, "sleep 1")
+  let _ = real_shell.shell(directory, "echo old > .kumoren/jobs/1/boot", 5)
+  let assert Returned(_, first) =
+    use_tool(directory, "bash", [#("command", json.string("echo hi"))])
+  assert string.contains(
+    first,
+    "[the sandbox restarted: process 1 was lost: sleep 1]",
+  )
+  assert string.contains(first, "hi")
+  let assert Returned(_, second) =
+    use_tool(directory, "bash", [#("command", json.string("echo hi"))])
+  assert second == "hi\n[exit code 0]"
+  assert string.contains(
+    follow(directory, "read", 1),
+    "lost: the sandbox restarted",
+  )
+}

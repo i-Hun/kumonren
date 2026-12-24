@@ -26,6 +26,12 @@ pub type Request {
   Write(path: String, content: String)
   Edit(path: String, old: String, new: String)
   Bash(command: String, seconds: Int)
+  /// `bash` in the background.
+  Start(command: String)
+  Processes
+  Output(id: Int)
+  Await(id: Int, seconds: Int)
+  Kill(id: Int)
 }
 
 pub const read_lines = 3000
@@ -38,6 +44,11 @@ pub const bash_seconds = 300
 
 pub const bash_seconds_limit = 600
 
+/// A wait is one command, so it ends before the longest of them does.
+pub const wait_seconds_limit = 590
+
+pub const wait_seconds = 60
+
 /// The largest number a shell can count with.
 const offset_limit = 1_000_000_000
 
@@ -49,6 +60,7 @@ pub fn parse(call: ToolCall) -> Result(Request, String) {
     "write" -> Ok(write())
     "edit" -> Ok(edit())
     "bash" -> Ok(bash())
+    "process" -> Ok(process())
     name -> Error("unknown tool \"" <> name <> "\"")
   })
   use request <- result.try(
@@ -57,7 +69,16 @@ pub fn parse(call: ToolCall) -> Result(Request, String) {
   case request {
     Edit(old:, new:, ..) if old == new ->
       Error("old_text and new_text are equal: nothing to change")
-    Read(..) | Search(..) | Write(..) | Edit(..) | Bash(..) -> Ok(request)
+    Read(..)
+    | Search(..)
+    | Write(..)
+    | Edit(..)
+    | Bash(..)
+    | Start(..)
+    | Processes
+    | Output(..)
+    | Await(..)
+    | Kill(..) -> Ok(request)
   }
 }
 
@@ -120,7 +141,33 @@ fn bash() -> Decoder(Request) {
     bash_seconds,
     between(1, bash_seconds_limit),
   )
-  decode.success(Bash(command:, seconds:))
+  use background <- optional("background", False, decode.bool)
+  decode.success(case background {
+    True -> Start(command:)
+    False -> Bash(command:, seconds:)
+  })
+}
+
+fn process() -> Decoder(Request) {
+  use action <- decode.field("action", filled())
+  let id = fn(next: fn(Int) -> Request) {
+    use id <- decode.field("id", between(1, offset_limit))
+    decode.success(next(id))
+  }
+  case action {
+    "list" -> decode.success(Processes)
+    "read" -> id(Output)
+    "stop" -> id(Kill)
+    "wait" -> {
+      use seconds <- optional(
+        "timeout",
+        wait_seconds,
+        between(1, wait_seconds_limit),
+      )
+      id(Await(_, seconds))
+    }
+    _ -> decode.failure(Processes, "list, read, wait or stop")
+  }
 }
 
 /// Models write `null` for an argument they leave out.

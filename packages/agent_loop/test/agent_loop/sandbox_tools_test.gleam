@@ -22,12 +22,23 @@ fn run(
   let report =
     handler.run(
       sandbox.Sandbox(run: fn(command, seconds) {
-        process.send(commands, #(command, seconds))
+        process.send(commands, #(own_text(command), seconds))
         answer
       }),
       call,
     )
   #(report, drain(commands))
+}
+
+/// The command without the line that tells what a restart ended.
+fn own_text(command: String) -> String {
+  case
+    string.starts_with(command, "[ ! -d .kumoren/jobs ]"),
+    string.split_once(command, "\n")
+  {
+    True, Ok(#(_, rest)) -> rest
+    _, _ -> command
+  }
 }
 
 fn drain(subject: process.Subject(a)) -> List(a) {
@@ -57,6 +68,7 @@ pub fn only_tools_that_read_are_shared_test() -> Nil {
       #("write", tools.Exclusive),
       #("edit", tools.Exclusive),
       #("bash", tools.Exclusive),
+      #("process", tools.Exclusive),
     ]
 }
 

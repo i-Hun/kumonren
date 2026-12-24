@@ -264,7 +264,9 @@ fn guidance(turn: Turn, team: Bool) -> #(String, List(TurnTool)) {
   let surroundings = sandbox_rule <> home <> data_rule <> about <> about_images
   let sandbox_tools = case turn.profile {
     model_profile.Free ->
-      list.filter(agent_loop.sandbox_tools(), fn(tool) { tool.name == "bash" })
+      list.filter(agent_loop.sandbox_tools(), fn(tool) {
+        tool.name == "bash" || tool.name == "process"
+      })
     model_profile.Guided -> agent_loop.sandbox_tools()
   }
   #(

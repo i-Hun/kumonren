@@ -11,6 +11,7 @@
 import agent_loop/sandbox_tools/commands
 import agent_loop/sandbox_tools/domain.{type Request}
 import agent_loop/sandbox_tools/ports.{type Output}
+import agent_loop/sandbox_tools/processes
 import agent_loop/sandbox_tools/text
 import gleam/int
 import gleam/list
@@ -29,6 +30,32 @@ pub fn reply(
     // A command stopped by its time limit is a failure, unlike any exit code.
     domain.Bash(..), True, _ -> Error(bash(output, seconds, limit))
     domain.Bash(..), False, _ -> Ok(bash(output, seconds, limit))
+    domain.Start(..), False, 0 -> Ok(started(output.text))
+    domain.Start(..), False, code if code == processes.too_many ->
+      Error(
+        "already "
+        <> int.to_string(processes.running_limit)
+        <> " processes run: stop one first",
+      )
+    domain.Processes, False, 0 -> Ok(listed(output.text))
+    domain.Output(..), False, 0
+    | domain.Await(..), False, 0
+    | domain.Kill(..), False, 0
+    -> Ok(output.text)
+    domain.Output(id:), False, code
+    | domain.Await(id:, ..), False, code
+    | domain.Kill(id:), False, code
+      if code == processes.no_process
+    -> Error("there is no process " <> int.to_string(id))
+    domain.Start(..), _, _
+    | domain.Processes, _, _
+    | domain.Output(..), _, _
+    | domain.Await(..), _, _
+    | domain.Kill(..), _, _
+    ->
+      Error(
+        output.text <> "\n[exit code " <> int.to_string(output.exit_code) <> "]",
+      )
     domain.Read(..), True, _
     | domain.Search(..), True, _
     | domain.Write(..), True, _
@@ -76,6 +103,28 @@ pub fn reply(
     | domain.Write(..), _, code
     | domain.Edit(..), _, code
     -> Error(output.text <> "\n[exit code " <> int.to_string(code) <> "]")
+  }
+}
+
+/// The number is the last line; before it a restart may have been told.
+fn started(printed: String) -> String {
+  case list.reverse(whole_lines(printed)) {
+    [id, ..notes] ->
+      list.reverse([
+        "started process "
+          <> id
+          <> ": it runs on until you stop it or the sandbox stops; see its output with the process tool",
+        ..notes
+      ])
+      |> string.join("\n")
+    [] -> "the process gave no number: list the processes"
+  }
+}
+
+fn listed(printed: String) -> String {
+  case printed {
+    "" -> "no processes"
+    _ -> printed
   }
 }
 

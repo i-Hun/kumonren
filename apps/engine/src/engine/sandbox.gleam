@@ -54,22 +54,26 @@ fn send(
   }
 }
 
-/// After `Ok` no command of the turn runs, and none will. Only stop the whole
-/// sandbox if a command may still run. The hub serializes turns that share it.
+/// After `Ok` no command of the turn and no process in the sandbox runs, and
+/// none will. Only stop the whole sandbox if something may still run. The hub
+/// serializes turns that share it.
 pub fn silence(
   launcher: Launcher,
   door: Commands,
   limit_ms: Int,
 ) -> Result(Nil, Nil) {
   let deadline = ffi.monotonic_ms() + limit_ms
-  use <- bool.guard(commands.close(door) == 0, Ok(Nil))
+  let open = commands.close(door)
   // Either request can outlive the entire stop budget.
   let reply = process.new_subject()
   let worker =
     process.spawn(fn() {
-      let outcome =
-        until(deadline, launcher.stop)
-        |> result.try(fn(_) { until(deadline, fn() { stopped(launcher) }) })
+      let outcome = case open == 0 && agent_loop.sandbox_idle(launcher.run) {
+        True -> Ok(Nil)
+        False ->
+          until(deadline, launcher.stop)
+          |> result.try(fn(_) { until(deadline, fn() { stopped(launcher) }) })
+      }
       process.send(reply, outcome)
     })
   let remaining = int.max(0, deadline - ffi.monotonic_ms())

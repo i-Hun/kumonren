@@ -150,7 +150,7 @@ pub fn the_agent_gets_only_the_tools_of_the_hub_test() -> Nil {
 pub fn a_call_of_a_sandbox_tool_reaches_nobody_test() -> Nil {
   use profile <- list.each([Free, Guided])
   use name <- list.each([
-    "bash", "read", "write", "edit", "search", "view_image",
+    "bash", "process", "read", "write", "edit", "search", "view_image",
   ])
   let call = fn() {
     personal_script.asks(name, [#("command", "true"), #("path", "a")])
