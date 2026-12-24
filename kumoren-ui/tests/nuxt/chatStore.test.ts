@@ -172,15 +172,15 @@ describe('the conversation', () => {
   })
 
   it('stops attaching when the person signs out', async () => {
-    let answer = (_: Response) => {}
     const { chat, hub } = start({
-      'POST /api/v1/sessions/one/files': [() => new Promise((resolve) => (answer = resolve))],
+      'POST /api/v1/sessions/one/files': [
+        () => {
+          useChatStore().forget()
+          return json({ id: 'a'.repeat(32), name: 'a', bytes: 1, turn_id: null })()
+        },
+      ],
     })
-    const attaching = chat.attach(one, [new File(['a'], 'a'), new File(['b'], 'b')])
-    await settle()
-    chat.forget()
-    answer(json({ id: 'a'.repeat(32), name: 'a', bytes: 1, turn_id: null })())
-    await attaching
+    await chat.attach(one, [new File(['a'], 'a'), new File(['b'], 'b')])
 
     expect(chat.attached).toEqual({})
     expect(hub.asked).toHaveLength(1)
