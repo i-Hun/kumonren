@@ -181,7 +181,9 @@ pub fn claim_turn(
   }
 }
 
-/// Extend a live lease without shortening it or reviving an expired one.
+/// Extend a live lease without shortening it or reviving an expired one. It may
+/// end up to a tenth of `lease_seconds` earlier: a lease that was just moved is
+/// not written again.
 pub fn renew_claim(
   store: TurnStore,
   turn_id turn_id: String,
@@ -203,11 +205,13 @@ pub fn release_claim(
 /// Lock a live claim in this transaction without extending its lease.
 pub fn lock_claim(
   tx: pog.Connection,
+  session_id: String,
   id: String,
   number: Int,
 ) -> Result(steering.Inbox, Refusal) {
-  renewal.check(tx, id, number)
+  renewal.lock(tx, session_id, id, number, 0)
   |> result.map(fn(_) { steering.locked(tx, id) })
+  |> result.map_error(renew.store_refusal)
   |> result.map_error(refused)
 }
 
@@ -233,11 +237,12 @@ pub fn wake_turn(
 /// Renew and lock until commit. Roll back on refusal.
 pub fn hold_claim(
   tx: pog.Connection,
+  session_id session_id: String,
   turn_id turn_id: String,
   claim_number claim_number: Int,
   lease_seconds lease_seconds: Int,
 ) -> Result(steering.Inbox, Refusal) {
-  let store = adapters.turns_within(tx)
+  let store = adapters.turns_within(tx, session_id)
   use _ <- result.map(renew_claim(store, turn_id, claim_number, lease_seconds))
   steering.locked(tx, turn_id)
 }

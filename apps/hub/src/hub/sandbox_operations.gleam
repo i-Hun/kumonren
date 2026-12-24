@@ -80,8 +80,8 @@ fn admit(
   case ctx.sandbox {
     // The store admits only the sandbox of the turn itself.
     Some(_) if grant.agent == "personal" -> {
-      use <- require_person(ctx, grant.session_id, action, not_allowed)
-      store(ctx, grant, name, action, id)
+      use owner <- require_person(ctx, grant.session_id, action, not_allowed)
+      store(ctx, grant, owner, name, action, id)
     }
     _ -> not_allowed()
   }
@@ -130,44 +130,40 @@ fn keep_refusal(tx: pog.Connection, entry: audit.Action) -> Nil {
 fn store(
   ctx: Context,
   grant: identity.Grant,
+  owner: String,
   name: String,
   action: String,
   id: String,
 ) -> Response {
-  case access.owner(ctx, grant.session_id) {
-    Error(_) -> reply.problem("try_again", 503)
-    Ok(owner) -> {
-      let note = fn(tx, admitted) {
-        case admitted {
-          True ->
-            audit.record_action(
-              tx,
-              sandbox_record.admitted(grant.turn_id, owner, action, id),
-            )
-          False ->
-            sandbox_record.refused_admission(
-              grant,
-              Some(owner),
-              action,
-              id,
-              sandbox_record.operation_refused,
-            )
-            |> keep_refusal(tx, _)
-            |> Ok
-        }
-      }
-      respond(sessions.sandbox_operations.admit(
-        ctx.db,
-        id,
-        name,
-        action,
-        grant.turn_id,
-        grant.session_id,
-        grant.claim_number,
-        note,
-      ))
+  let note = fn(tx, admitted) {
+    case admitted {
+      True ->
+        audit.record_action(
+          tx,
+          sandbox_record.admitted(grant.turn_id, owner, action, id),
+        )
+      False ->
+        sandbox_record.refused_admission(
+          grant,
+          Some(owner),
+          action,
+          id,
+          sandbox_record.operation_refused,
+        )
+        |> keep_refusal(tx, _)
+        |> Ok
     }
   }
+  respond(sessions.sandbox_operations.admit(
+    ctx.db,
+    id,
+    name,
+    action,
+    grant.turn_id,
+    grant.session_id,
+    grant.claim_number,
+    note,
+  ))
 }
 
 /// A finish says nothing about the outcome of the work, so only a refused one
@@ -188,13 +184,17 @@ fn require_person(
   session_id: String,
   action: String,
   not_allowed: fn() -> Response,
-  next: fn() -> Response,
+  next: fn(String) -> Response,
 ) -> Response {
   case action {
-    "state" | "stop" -> next()
+    "state" | "stop" ->
+      case access.owner(ctx, session_id) {
+        Ok(owner) -> next(owner)
+        Error(_) -> reply.problem("try_again", 503)
+      }
     _ ->
       case access.may_work(ctx, session_id) {
-        Ok(Nil) -> next()
+        Ok(right) -> next(right.person)
         Error(access.Unknown) -> reply.problem("try_again", 503)
         Error(access.NotActive) -> not_allowed()
       }

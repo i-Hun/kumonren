@@ -42,15 +42,12 @@ pub fn call(request: Request, context: Context, turn_id: String) -> Response {
   case decode.run(body, decoder()) {
     Error(_) -> reply.problem("invalid_body", 422)
     Ok(wanted) ->
-      case
-        access.team(context, grant.session_id),
-        access.owner_of(context, grant.session_id)
-      {
-        Ok(team), Ok(owner) ->
-          act(context, owner, team, wanted)
+      case access.right_of(context, grant.session_id) {
+        Ok(right) ->
+          act(context, right.person, right.team, wanted)
           |> result.map(content)
           |> skill_replies.answer
-        _, _ -> reply.problem("try_again", 503)
+        Error(Nil) -> reply.problem("try_again", 503)
       }
   }
 }

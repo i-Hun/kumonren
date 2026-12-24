@@ -281,8 +281,8 @@ pub fn a_paid_session_summary_survives_the_next_turn_test() -> Nil {
   let ready = prepare(ctx, third)
   assert support.text_of(ready, "state") == "ready"
   assert support.count(sends) == 0
-  assert ctx.turn_cost(second.id) == Ok(usage.TurnCost(120, 0))
-  assert ctx.turn_cost(third.id) == Ok(usage.TurnCost(0, 0))
+  assert ctx.turn_costs([second.id, third.id])
+    == Ok([#(second.id, usage.TurnCost(120, 0))])
   assert messages(ready, "messages")
     == [
       history.Said(history.System("rules")),

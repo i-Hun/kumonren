@@ -129,37 +129,55 @@ where s.session_id = $2;
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type LatestSummaryRow {
-  LatestSummaryRow(through_sequence: Int, body: String)
+  LatestSummaryRow(
+    session_id: String,
+    message_sequence: Int,
+    through_sequence: Option(Int),
+    body: Option(String),
+  )
 }
 
-/// The active writer sees its own progress, later turns only committed work.
+/// Where a turn stands in its session, and the newest summary that it may see:
+/// the active writer sees its own progress, later turns only committed work.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub fn latest_summary(
   db: pog.Connection,
-  active_turn_id: String,
+  arg_1: String,
 ) -> Result(pog.Returned(LatestSummaryRow), pog.QueryError) {
   let decoder = {
-    use through_sequence <- decode.field(0, decode.int)
-    use body <- decode.field(1, decode.string)
-    decode.success(LatestSummaryRow(through_sequence:, body:))
+    use session_id <- decode.field(0, decode.string)
+    use message_sequence <- decode.field(1, decode.int)
+    use through_sequence <- decode.field(2, decode.optional(decode.int))
+    use body <- decode.field(3, decode.optional(decode.string))
+    decode.success(LatestSummaryRow(
+      session_id:,
+      message_sequence:,
+      through_sequence:,
+      body:,
+    ))
   }
 
-  "-- The active writer sees its own progress, later turns only committed work.
-select s.through_sequence, s.body
+  "-- Where a turn stands in its session, and the newest summary that it may see:
+-- the active writer sees its own progress, later turns only committed work.
+select active.session_id, active.message_sequence, s.through_sequence, s.body
 from sessions.turn active
-join sessions.summary s on s.session_id = active.session_id
-join sessions.turn writer on writer.turn_id = s.writer_id
-where active.turn_id = $1
-  and (writer.turn_id = active.turn_id or
-       (writer.state = 'done' and writer.message_sequence < active.message_sequence))
-order by s.through_sequence desc
-limit 1;
+left join lateral (
+  select summary.through_sequence, summary.body
+  from sessions.summary
+  join sessions.turn writer on writer.turn_id = summary.writer_id
+  where summary.session_id = active.session_id
+    and (writer.turn_id = active.turn_id or
+         (writer.state = 'done' and writer.message_sequence < active.message_sequence))
+  order by summary.through_sequence desc
+  limit 1
+) s on true
+where active.turn_id = $1;
 "
   |> pog.query
-  |> pog.parameter(pog.text(active_turn_id))
+  |> pog.parameter(pog.text(arg_1))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -179,15 +197,17 @@ pub type ListExchangesRow {
   )
 }
 
-/// Only the unsummarized suffix of the working copy, never drafts or queued text.
+/// The done exchanges of a session between two messages, both left out: only the
+/// unsummarized suffix of the working copy, never drafts or queued text.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub fn list_exchanges(
   db: pog.Connection,
-  active_turn_id: String,
+  previous_session_id: String,
   arg_2: Int,
+  arg_3: Int,
 ) -> Result(pog.Returned(ListExchangesRow), pog.QueryError) {
   let decoder = {
     use sequence <- decode.field(0, decode.int)
@@ -197,24 +217,99 @@ pub fn list_exchanges(
     decode.success(ListExchangesRow(sequence:, question:, answer:, corrections:))
   }
 
-  "-- Only the unsummarized suffix of the working copy, never drafts or queued text.
+  "-- The done exchanges of a session between two messages, both left out: only the
+-- unsummarized suffix of the working copy, never drafts or queued text.
 select m.sequence, m.body as question, a.body as answer,
        array(
          select c.body from sessions.message c
          where c.target_turn_id = previous.turn_id and c.journal_key is not null
          order by c.sequence
        ) as corrections
-from sessions.turn active
-join sessions.turn previous on previous.session_id = active.session_id
+from sessions.turn previous
 join sessions.message m on m.session_id = previous.session_id and m.sequence = previous.message_sequence
 join sessions.answer a on a.turn_id = previous.turn_id
-where active.turn_id = $1 and previous.state = 'done'
-  and m.sequence > $2 and m.sequence < active.message_sequence
-order by m.sequence;
+where previous.session_id = $1 and previous.state = 'done'
+  and previous.message_sequence > $2 and previous.message_sequence < $3
+order by previous.message_sequence;
 "
   |> pog.query
-  |> pog.parameter(pog.text(active_turn_id))
+  |> pog.parameter(pog.text(previous_session_id))
   |> pog.parameter(pog.int(arg_2))
+  |> pog.parameter(pog.int(arg_3))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `lock_claim` query
+/// defined in `./src/sessions/sql/lock_claim.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type LockClaimRow {
+  LockClaimRow(holds: Bool, due: Bool)
+}
+
+/// Locks a turn and the session that the caller knows for it, and says whether
+/// this claim may still write. `due`: the lease has lost more than a tenth of $4
+/// seconds since it was moved; for 0 seconds it never is.
+///
+/// The session comes first: a turn is only found through the answer of the
+/// sub-select, which waits for the lock of the session. One statement is enough,
+/// because every fact here is in the locked row itself, and a statement that
+/// waited reads that row again. The clock is read after both locks, so
+/// `materialized` must stay. What belongs to the turn in other tables may be
+/// older: read it in a statement of its own.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn lock_claim(
+  db: pog.Connection,
+  turn_id: String,
+  session_id: String,
+  arg_3: Int,
+  arg_4: Int,
+) -> Result(pog.Returned(LockClaimRow), pog.QueryError) {
+  let decoder = {
+    use holds <- decode.field(0, decode.bool)
+    use due <- decode.field(1, decode.bool)
+    decode.success(LockClaimRow(holds:, due:))
+  }
+
+  "-- Locks a turn and the session that the caller knows for it, and says whether
+-- this claim may still write. `due`: the lease has lost more than a tenth of $4
+-- seconds since it was moved; for 0 seconds it never is.
+--
+-- The session comes first: a turn is only found through the answer of the
+-- sub-select, which waits for the lock of the session. One statement is enough,
+-- because every fact here is in the locked row itself, and a statement that
+-- waited reads that row again. The clock is read after both locks, so
+-- `materialized` must stay. What belongs to the turn in other tables may be
+-- older: read it in a statement of its own.
+with locked as materialized (
+  select claim_number, state, stop_requested_at, lease_expires_at
+  from sessions.turn
+  where turn_id = $1
+    and session_id = (
+      select session_id from sessions.session
+      where session_id = $2
+      for update
+    )
+  for update
+)
+select
+  (claim_number = $3 and state = 'running' and stop_requested_at is null
+    and lease_expires_at > clock_timestamp()) is true as holds,
+  (lease_expires_at < clock_timestamp() + make_interval(secs => $4::int * 0.9))
+    is true as due
+from locked;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.parameter(pog.text(session_id))
+  |> pog.parameter(pog.int(arg_3))
+  |> pog.parameter(pog.int(arg_4))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

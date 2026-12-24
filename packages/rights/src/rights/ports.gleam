@@ -29,6 +29,11 @@ pub type NewSession {
   NewSession(person: String, name: String, id: String, team: Option(String))
 }
 
+pub type SessionRight {
+  /// `team` is the scope `team/<name>`, `held` what the person has now.
+  SessionRight(person: String, team: Option(String), held: List(domain.Held))
+}
+
 pub type RoleChange {
   RoleChange(
     member: String,
@@ -60,6 +65,7 @@ pub type Store {
     find_session: fn(String, String, Option(String)) ->
       Result(String, StoreError),
     find_owner: fn(String) -> Result(String, StoreError),
-    find_team: fn(String) -> Result(Option(String), StoreError),
+    /// The session, and the person of a session that nobody started here.
+    find_right: fn(String, String) -> Result(SessionRight, StoreError),
   )
 }

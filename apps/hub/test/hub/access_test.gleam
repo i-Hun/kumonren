@@ -320,6 +320,7 @@ pub fn without_an_answer_the_turn_goes_on_later_test() -> Nil {
         open: fn(_, _, _) { Error(rights.TryAgain) },
         find: fn(_, _) { Error(rights.TryAgain) },
         owner: fn(_) { Error(rights.TryAgain) },
+        right: fn(_) { Error(rights.TryAgain) },
       ),
     )
   let again = #(503, "{\"error\":\"try_again\"}")

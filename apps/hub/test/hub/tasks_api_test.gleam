@@ -356,7 +356,7 @@ pub fn an_unknown_owner_is_asked_for_again_test() -> Nil {
   use db <- support.with_database
   let board = board(db)
   let conversations =
-    context.Conversations(..board.context.conversations, owner: fn(_) {
+    context.Conversations(..board.context.conversations, right: fn(_) {
       Error(rights.TryAgain)
     })
   let away = Board(..board, context: Context(..board.context, conversations:))

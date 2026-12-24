@@ -96,7 +96,7 @@ The one allowed `panic` is in the `main` of an application, when it cannot start
 ## Database
 
 - Every write that can be repeated has a request key and a unique constraint.
-- Lock session before turn, including claim, reclaim, release and Stop. Recheck the lease after waiting. Serialize claims per [sandbox](adr/0014-kumoren-engine.md#workers).
+- Lock session before turn (claim, reclaim, release, Stop); renewals lock turns. Recheck the lease after waiting. Serialize claims per [sandbox](adr/0014-kumoren-engine.md#workers).
 - `sessions.message` is the sole inbox. Accept and schedule atomically. Bind `current` to the running turn; preserve `next` order. Replay by key and text, not target.
 - Poll without consuming under a live claim. Atomically journal and acknowledge the exact ordered prefix. Check for unread corrections under both locks before success. Stop and failure move only unread rows to `next`. Commit terminal event and next opening together.
 - One transaction is one decision. No model, tool or network call inside it.

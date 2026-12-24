@@ -15,16 +15,32 @@ pub type Conversation {
   )
 }
 
+/// Where a turn stands, and how far the summary that it sees goes.
+type Place {
+  Place(
+    session_id: String,
+    message_sequence: Int,
+    through: Int,
+    summary: Option(String),
+  )
+}
+
 fn latest(
   db: pog.Connection,
   turn_id: String,
-) -> Result(#(Int, Option(String)), storage.Failure) {
+) -> Result(Option(Place), storage.Failure) {
   use rows <- result.map(
     sql.latest_summary(db, turn_id) |> result.map_error(storage.failure),
   )
   case rows.rows {
-    [row, ..] -> #(row.through_sequence, Some(row.body))
-    [] -> #(0, None)
+    [row, ..] ->
+      Some(Place(
+        session_id: row.session_id,
+        message_sequence: row.message_sequence,
+        through: option.unwrap(row.through_sequence, 0),
+        summary: row.body,
+      ))
+    [] -> None
   }
 }
 
@@ -32,17 +48,26 @@ pub fn read(
   db: pog.Connection,
   turn_id: String,
 ) -> Result(Conversation, storage.Failure) {
-  use #(through, summary) <- result.try(latest(db, turn_id))
-  use rows <- result.map(
-    sql.list_exchanges(db, turn_id, through)
-    |> result.map_error(storage.failure),
-  )
-  Conversation(
-    summary,
-    list.map(rows.rows, fn(row) {
-      #(row.sequence, [row.question, ..row.corrections], row.answer)
-    }),
-  )
+  use place <- result.try(latest(db, turn_id))
+  case place {
+    None -> Ok(Conversation(None, []))
+    // No message lies between the summary and the turn.
+    Some(Place(message_sequence:, through:, summary:, ..))
+      if through + 1 >= message_sequence
+    -> Ok(Conversation(summary, []))
+    Some(Place(session_id:, message_sequence:, through:, summary:)) -> {
+      use rows <- result.map(
+        sql.list_exchanges(db, session_id, through, message_sequence)
+        |> result.map_error(storage.failure),
+      )
+      Conversation(
+        summary,
+        list.map(rows.rows, fn(row) {
+          #(row.sequence, [row.question, ..row.corrections], row.answer)
+        }),
+      )
+    }
+  }
 }
 
 pub fn find(
@@ -79,7 +104,11 @@ pub fn save(
     Some(#(cut, body)) if cut == through && body == text -> Ok(Saved)
     Some(_) -> Ok(KeyReused)
     None -> {
-      use #(covered, _) <- result.try(latest(tx, turn_id))
+      use place <- result.try(latest(tx, turn_id))
+      let covered = case place {
+        Some(place) -> place.through
+        None -> 0
+      }
       case through <= covered {
         True -> Ok(UnsafeCut)
         False -> {

@@ -93,9 +93,10 @@ pub fn access_decisions_are_recorded_test() -> Nil {
   let assert Ok(session) = process.receive(opened, 0)
   let _ = access.require_conversation(context, other, name, fn(_) { wisp.ok() })
   assert access.may_open_stream(context, owner, "no-such-turn") == Ok(False)
-  assert access.may_start_work(context, session) == Ok(Nil)
+  let assert Ok(right) = access.may_start_work(context, session)
+  assert right.person == owner.id
   // A later step of the same turn adds nothing.
-  assert access.may_work(context, session) == Ok(Nil)
+  assert access.may_work(context, session) == Ok(right)
   let assert Ok(Nil) = people.disable(people.postgres(db), person_id: owner.id)
   assert access.may_work(context, session) == Error(access.NotActive)
 

@@ -28,7 +28,7 @@ pub fn admit(
   let refused = fn(connection) {
     note(connection, False) |> result.replace(False)
   }
-  use tx, id <- locked(db, operation_id, turn_id, refused)
+  use tx, id <- locked(db, operation_id, session_id, turn_id, refused)
   use saved <- result.try(
     sql.admit(tx, id, action, turn_id, session_id, claim_number, sandbox)
     |> result.map_error(storage.failure),
@@ -65,7 +65,7 @@ pub fn withdraw(
   let refused = fn(connection) {
     note(connection, False) |> result.replace(False)
   }
-  use tx, id <- locked(db, operation_id, turn_id, refused)
+  use tx, id <- locked(db, operation_id, session_id, turn_id, refused)
   use closed <- result.try(
     sql.withdraw(tx, id, action, turn_id, session_id, claim_number, sandbox)
     |> result.map_error(storage.failure),
@@ -91,6 +91,7 @@ pub fn withdraw(
 fn locked(
   db: pog.Connection,
   operation_id: String,
+  session_id: String,
   turn_id: String,
   refused: fn(pog.Connection) -> Result(Bool, storage.Failure),
   decide: fn(pog.Connection, String) -> Result(Bool, storage.Failure),
@@ -98,12 +99,10 @@ fn locked(
   use <- bool.lazy_guard(!handler.valid(operation_id), fn() { refused(db) })
   use id <- handler.handle(operation_id)
   use tx <- storage.transaction(db, fn(error) { error })
-  use parent <- result.try(
-    turns.lock_parent(tx, turn_id) |> result.map_error(storage.failure),
-  )
-  use <- bool.lazy_guard(parent.rows == [], fn() { refused(tx) })
+  // Only the locks: the decision reads the claim in a statement of its own.
   use turn <- result.try(
-    turns.lock_turn(tx, turn_id) |> result.map_error(storage.failure),
+    turns.lock_claim(tx, turn_id, session_id, 0, 0)
+    |> result.map_error(storage.failure),
   )
   use <- bool.lazy_guard(turn.rows == [], fn() { refused(tx) })
   decide(tx, id)

@@ -192,9 +192,7 @@ pub fn an_image_of_another_turn_is_refused_before_money_test() -> Nil {
   assert ask(context, turn, "model-1", input(image))
     == #(409, "{\"error\":\"unknown_image\"}")
   assert received(bodies) == []
-  let assert Ok(cost) = context.turn_cost(turn.id)
-  assert cost.held_micro == 0
-  assert cost.settled_micro == 0
+  assert context.turn_costs([turn.id]) == Ok([])
 }
 
 pub fn only_images_within_the_limits_are_kept_test() -> Nil {

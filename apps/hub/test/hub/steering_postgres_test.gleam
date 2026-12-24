@@ -189,7 +189,7 @@ pub fn reclaim_keeps_the_input_of_an_in_flight_request_test() -> Nil {
   assert pending(ctx, b) == []
   assert ask(ctx, b) == #(200, paid)
   assert support.count(sends) == 1
-  assert ctx.turn_cost(b.id) == Ok(usage.TurnCost(120, 0))
+  assert ctx.turn_costs([b.id]) == Ok([#(b.id, usage.TurnCost(120, 0))])
   let reply = history.ModelReply(support.text_of(paid, "output"), "", [])
   assert support.call(ctx, b, b.token, "events", "reply", [
       #("events", history_wire.messages([reply])),

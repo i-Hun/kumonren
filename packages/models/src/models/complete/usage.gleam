@@ -17,25 +17,27 @@ pub fn meter(store: usage.Store) -> ports.Meter {
 }
 
 /// Check authority under the same lock as each admission decision. Neither
-/// the provider nor the subsequent settlement runs under that lock. `lock`
-/// answers with the shares: the accounts that the request counts for.
+/// the provider nor the subsequent settlement runs under that lock. `shares`
+/// runs under it when money is reserved, and answers with the accounts that the
+/// request counts for. The send that follows counts for the same ones.
 /// `admitted` joins the transaction that admits the send. `refused` hears the
 /// fixed code of a reservation that money or a cap refused, after its rollback.
 pub fn guarded_meter(
   db: pog.Connection,
-  lock: fn(pog.Connection) -> Result(List(String), ports.MeterError),
+  lock: fn(pog.Connection) -> Result(Nil, ports.MeterError),
+  shares: fn(pog.Connection) -> Result(List(String), ports.MeterError),
   admitted: fn(pog.Connection) -> Result(Nil, ports.MeterError),
   refused: fn(String) -> Nil,
 ) -> ports.Meter {
   let store = usage.postgres(db)
-  let admit = fn(work) {
-    use tx <- storage.transaction(db, on_failure: failed)
-    use shares <- result.try(lock(tx))
-    work(usage.admission_in(store, tx), shares)
-  }
   ports.Meter(
     reserve: fn(request) {
-      let outcome = admit(fn(store, shares) { reserve(store, request, shares) })
+      let outcome = {
+        use tx <- storage.transaction(db, on_failure: failed)
+        use _ <- result.try(lock(tx))
+        use shares <- result.try(shares(tx))
+        reserve(usage.admission_in(store, tx), request, shares)
+      }
       case outcome {
         Error(error) ->
           case cap_code(error) {

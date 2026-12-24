@@ -13,13 +13,14 @@ import rights
 import sessions
 import storage
 import tasks
-import usage
 
 pub fn owner_fails(context: Context, refusal: rights.Refusal) -> Context {
   let conversations =
-    context.Conversations(..context.conversations, owner: fn(_) {
-      Error(refusal)
-    })
+    context.Conversations(
+      ..context.conversations,
+      owner: fn(_) { Error(refusal) },
+      right: fn(_) { Error(refusal) },
+    )
   Context(..context, conversations:)
 }
 
@@ -40,11 +41,11 @@ pub fn accept_fails(context: Context, refusal: sessions.Refusal) -> Context {
 }
 
 pub fn cost_fails(context: Context, failure: storage.Failure) -> Context {
-  Context(..context, turn_cost: fn(_) { Error(failure) })
+  Context(..context, turn_costs: fn(_) { Error(failure) })
 }
 
 pub fn no_cost(context: Context) -> Context {
-  Context(..context, turn_cost: fn(_) { Ok(usage.TurnCost(0, 0)) })
+  Context(..context, turn_costs: fn(_) { Ok([]) })
 }
 
 /// Every store that reads the pool of the hub meets a database that is not
@@ -110,12 +111,12 @@ pub fn journal_defect(context: Context, run: fn(Context) -> a) -> a {
   let name = process.new_name("journal")
   let pool = start(name, url)
   process.unlink(pool.pid)
-  let owner = fn(session_id) {
+  let right = fn(session_id) {
     process.kill(pool.pid)
     replace(name, without_tables(), 100)
-    context.conversations.owner(session_id)
+    context.conversations.right(session_id)
   }
-  let conversations = context.Conversations(..context.conversations, owner:)
+  let conversations = context.Conversations(..context.conversations, right:)
   let journal = audit.postgres(pog.named_connection(name))
   run(Context(..context, journal:, conversations:))
 }

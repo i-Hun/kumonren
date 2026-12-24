@@ -34,6 +34,29 @@ pub fn adapter(
   }
 }
 
+pub fn first(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(Option(domain.Recorded), ports.ReadError) {
+  use returned <- result.try(
+    sql.first_event(db, turn_id)
+    |> result.map_error(fn(error) { read_error(storage.failure(error)) }),
+  )
+  case returned.rows {
+    [] -> Ok(None)
+    [row, ..] ->
+      domain.recorded(
+        turn_id:,
+        sequence: 1,
+        kind: row.kind,
+        facts: row.facts,
+        created_at: row.created_at,
+      )
+      |> result.map(Some)
+      |> result.map_error(ports.JournalDefect)
+  }
+}
+
 fn events(
   turn_id: String,
   rows: List(sql.ReadAfterRow),

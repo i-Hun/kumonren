@@ -74,6 +74,17 @@ pub type RoleChange {
   )
 }
 
+/// Whose conversation a session is and what this person may use now.
+pub type SessionRight {
+  SessionRight(
+    person: String,
+    /// The scope `team/<name>` of a team conversation, `None` for a personal one.
+    team: Option(String),
+    /// As `scopes` answers for `Use`.
+    scopes: List(String),
+  )
+}
+
 /// What a person may manage.
 pub type Management {
   Management(
@@ -316,12 +327,24 @@ pub fn find_team_session(
   |> result.map_error(refusal)
 }
 
-/// The scope `team/<name>` of a team conversation, `None` for a personal one.
-pub fn session_team(
+/// Everything that decides whether work may go on in a session, read at one
+/// moment by one statement. A session that nobody started here belongs to
+/// `otherwise`.
+pub fn session_right(
   store: Store,
   session_id session_id: String,
-) -> Result(Option(String), Refusal) {
-  find_owner_handler.team(store, session_id) |> result.map_error(refusal)
+  otherwise otherwise: String,
+) -> Result(SessionRight, Refusal) {
+  find_owner_handler.right(store, session_id, otherwise)
+  |> result.map(fn(found) {
+    let #(right, scopes) = found
+    SessionRight(
+      person: right.person,
+      team: right.team,
+      scopes: list.map(scopes, domain.scope_to_text),
+    )
+  })
+  |> result.map_error(refusal)
 }
 
 /// Whose conversation it is, by the id of the session and not by its name.

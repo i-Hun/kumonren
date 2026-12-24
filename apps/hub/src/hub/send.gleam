@@ -91,7 +91,7 @@ pub fn wait(request: Request, context: Context, turn_id: String) -> Response {
     })
     // The session and the turn are locked before the question is read.
     use _ <- result.try(
-      sessions.lock_claim(tx, turn_id, grant.claim_number)
+      sessions.lock_claim(tx, grant.session_id, turn_id, grant.claim_number)
       |> result.map_error(held_call.Claim),
     )
     use question <- result.try(

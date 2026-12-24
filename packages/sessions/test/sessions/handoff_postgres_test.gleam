@@ -69,12 +69,12 @@ pub fn one_engine_releases_and_one_reclaims_test() -> Nil {
 pub fn release_waits_for_a_held_renewal_then_fences_late_packets_test() -> Nil {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
-  let turn =
-    support.claimed_turn(turns, messages, support.fresh("session"), "task")
+  let session = support.fresh("session")
+  let turn = support.claimed_turn(turns, messages, session, "task")
   let reply = process.new_subject()
   let assert Ok(Nil) =
     storage.transaction(db, fn(_) { Nil }, fn(tx) {
-      let assert Ok(_) = sessions.hold_claim(tx, turn, 1, 60)
+      let assert Ok(_) = sessions.hold_claim(tx, session, turn, 1, 60)
       process.spawn(fn() {
         process.send(reply, sessions.release_claim(db, turn, 1))
       })

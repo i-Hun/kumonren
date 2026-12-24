@@ -1,6 +1,7 @@
 //// Routes of the user: send a message, stop its turn and read a session.
 
 import approvals
+import gleam/dict
 import gleam/dynamic/decode
 import gleam/http/request
 import gleam/json
@@ -73,7 +74,7 @@ pub fn with_session(
   case sessions.read_session(context.turns, session_id:) {
     Error(refusal) -> reply.refuse(refusal)
     Ok(entries) ->
-      case list.try_map(entries, with_cost(context, _)) {
+      case with_costs(context, entries) {
         Error(storage.Unavailable) -> reply.problem("try_again", 503)
         Error(storage.Constraint(name:)) -> reply.defect("cost: " <> name)
         Error(storage.Defect(detail:)) -> reply.defect("cost: " <> detail)
@@ -94,15 +95,24 @@ pub type Priced {
   )
 }
 
-fn with_cost(
+fn with_costs(
   context: Context,
-  entry: sessions.Entry,
-) -> Result(Priced, storage.Failure) {
-  case entry.turn {
-    None -> Ok(Priced(entry, usage.TurnCost(0, 0), None))
-    Some(turn) ->
-      context.turn_cost(turn.turn_id) |> result.map(Priced(entry, _, None))
+  entries: List(sessions.Entry),
+) -> Result(List(Priced), storage.Failure) {
+  let turn_ids =
+    list.filter_map(entries, fn(entry) {
+      option.to_result(entry.turn, Nil)
+      |> result.map(fn(turn) { turn.turn_id })
+    })
+  use costs <- result.map(context.turn_costs(turn_ids))
+  let costs = dict.from_list(costs)
+  use entry <- list.map(entries)
+  let cost = case entry.turn {
+    None -> Error(Nil)
+    Some(turn) -> dict.get(costs, turn.turn_id)
   }
+  // Without requests a turn costs nothing.
+  Priced(entry, result.unwrap(cost, usage.TurnCost(0, 0)), None)
 }
 
 fn with_card(

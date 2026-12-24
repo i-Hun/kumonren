@@ -160,7 +160,7 @@ pub fn record_batch(
   replay replay: Option(String),
 ) -> Result(WriteResult, Refusal) {
   record.handle_all(
-    list.try_map(_, record_postgres.append(tx, _)),
+    record_postgres.append_all(tx, turn_id, _),
     turn_id,
     request_key,
     list.map(events, event_to_domain),

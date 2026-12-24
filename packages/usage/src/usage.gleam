@@ -300,12 +300,12 @@ pub fn exhausted(
   read_budget_postgres.exhausted(db, account, period, shares)
 }
 
-pub fn turn_cost(
+/// What these turns cost. One without requests is not in the answer.
+pub fn turn_costs(
   db: pog.Connection,
-  turn_id turn_id: String,
-) -> Result(TurnCost, storage.Failure) {
-  read_turn_cost_postgres.turn_cost(db, turn_id)
-  |> result.map(fn(cost) { TurnCost(settled_micro: cost.0, held_micro: cost.1) })
+  turn_ids: List(String),
+) -> Result(List(#(String, TurnCost)), storage.Failure) {
+  read_turn_cost_postgres.turn_costs(db, turn_ids, TurnCost)
 }
 
 /// `#(micro, requests)` of a turn, counted like its limits, without one request.

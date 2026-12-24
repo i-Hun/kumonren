@@ -101,7 +101,10 @@ pub type Refusal {
 }
 
 pub fn postgres(db: pog.Connection) -> Journal {
-  ports.Journal(read_after: follow_postgres.adapter(db))
+  ports.Journal(
+    read_after: follow_postgres.adapter(db),
+    first: follow_postgres.first(db, _),
+  )
 }
 
 /// Called by the postgres adapter of another module inside ITS transaction, so
@@ -265,10 +268,26 @@ pub fn events_after(
         events: list.map(page.events, domain_recorded_to_public),
         next: handler_next_to_public(page.next),
       ))
-    Error(follow_handler.UnknownTurn) -> Error(UnknownTurn)
-    Error(follow_handler.UnknownSequence) -> Error(UnknownSequence)
-    Error(follow_handler.TryAgain) -> Error(TryAgain)
-    Error(follow_handler.Failed(detail:)) -> Error(Failed(detail))
+    Error(refusal) -> Error(not_followed(refusal))
+  }
+}
+
+/// The event that opened a turn: its facts name the session. It never changes.
+pub fn first_event(
+  journal: Journal,
+  turn_id turn_id: String,
+) -> Result(Recorded, Refusal) {
+  follow_handler.first(journal, turn_id)
+  |> result.map(domain_recorded_to_public)
+  |> result.map_error(not_followed)
+}
+
+fn not_followed(refusal: follow_handler.Refusal) -> Refusal {
+  case refusal {
+    follow_handler.UnknownTurn -> UnknownTurn
+    follow_handler.UnknownSequence -> UnknownSequence
+    follow_handler.TryAgain -> TryAgain
+    follow_handler.Failed(detail:) -> Failed(detail)
   }
 }
 

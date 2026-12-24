@@ -32,16 +32,22 @@ pub fn held(
 ) -> Result(List(domain.Held), ports.StoreError) {
   use found <- result.try(query(sql.held_by(db, person)))
   use rows <- result.map(
-    list.try_map(found.rows, fn(row) {
-      use scope <- result.try(
-        domain.scope_from_text(row.scope)
-        |> result.replace_error(ports.StoreDefect(detail: "unknown scope")),
-      )
-      use role <- result.map(role(row.role))
-      option.map(role, domain.Held(scope, _))
-    }),
+    list.try_map(found.rows, fn(row) { held_in(row.scope, row.role) }),
   )
   option.values(rows)
+}
+
+/// The role of a stored row, none when it was taken away.
+pub fn held_in(
+  scope: String,
+  role_text: Option(String),
+) -> Result(Option(domain.Held), ports.StoreError) {
+  use scope <- result.try(
+    domain.scope_from_text(scope)
+    |> result.replace_error(ports.StoreDefect(detail: "unknown scope")),
+  )
+  use role <- result.map(role(role_text))
+  option.map(role, domain.Held(scope, _))
 }
 
 pub fn role(

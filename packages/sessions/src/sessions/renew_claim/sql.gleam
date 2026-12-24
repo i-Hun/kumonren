@@ -94,6 +94,82 @@ returning turn_id;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `renew_live` query
+/// defined in `./src/sessions/renew_claim/sql/renew_live.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type RenewLiveRow {
+  RenewLiveRow(turn_id: String)
+}
+
+/// The usual renewal: a live claim answers with its turn, in one statement. No
+/// row says only that this was not the usual case.
+///
+/// A lease that was moved less than a tenth of $3 seconds ago is not written, only
+/// read: a write for every request of an engine would leave a dead row each time.
+/// So a lease may be shorter than asked by that tenth, never by more.
+///
+/// It takes the lock of the turn without the one of the session. It waits for one
+/// lock, holds nothing meanwhile and gives the lock back at its end, so it is part
+/// of no deadlock. It changes only the end of the lease, which no decision about a
+/// session takes from it without the lock of the turn. After a wait the update
+/// checks the row again as it is then.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn renew_live(
+  db: pog.Connection,
+  turn_id: String,
+  claim_number: Int,
+  arg_3: Int,
+) -> Result(pog.Returned(RenewLiveRow), pog.QueryError) {
+  let decoder = {
+    use turn_id <- decode.field(0, decode.string)
+    decode.success(RenewLiveRow(turn_id:))
+  }
+
+  "-- The usual renewal: a live claim answers with its turn, in one statement. No
+-- row says only that this was not the usual case.
+--
+-- A lease that was moved less than a tenth of $3 seconds ago is not written, only
+-- read: a write for every request of an engine would leave a dead row each time.
+-- So a lease may be shorter than asked by that tenth, never by more.
+--
+-- It takes the lock of the turn without the one of the session. It waits for one
+-- lock, holds nothing meanwhile and gives the lock back at its end, so it is part
+-- of no deadlock. It changes only the end of the lease, which no decision about a
+-- session takes from it without the lock of the turn. After a wait the update
+-- checks the row again as it is then.
+with moved as (
+  update sessions.turn
+  set lease_expires_at = greatest(
+    lease_expires_at,
+    clock_timestamp() + make_interval(secs => $3::int)
+  )
+  where turn_id = $1 and claim_number = $2
+    and state = 'running' and stop_requested_at is null
+    and lease_expires_at > clock_timestamp()
+    and lease_expires_at < clock_timestamp() + make_interval(secs => $3::int * 0.9)
+  returning turn_id
+)
+select turn_id from moved
+union all
+select turn_id from sessions.turn
+where turn_id = $1 and claim_number = $2
+  and state = 'running' and stop_requested_at is null
+  and lease_expires_at >= clock_timestamp() + make_interval(secs => $3::int * 0.9);
+"
+  |> pog.query
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.parameter(pog.int(claim_number))
+  |> pog.parameter(pog.int(arg_3))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// The caller holds the turn lock. The time is RFC 3339. A turn that waits
 /// gives up its sandbox, so the other conversations of the person go on; the
 /// next claim binds it again. The empty name stays: that turn uses none. A

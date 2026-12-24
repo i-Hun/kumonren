@@ -121,6 +121,7 @@ mcp_hub = { path = "../../packages/mcp_hub" }
 memory = { path = "../../packages/memory" }
 mist = { version = ">= 6.0.3 and < 7.0.0" }
 models = { path = "../../packages/models" }
+mug = { version = ">= 3.1.0 and < 4.0.0" }
 people = { path = "../../packages/people" }
 pog = { version = ">= 4.1.0 and < 5.0.0" }
 registry = { path = "../../packages/registry" }

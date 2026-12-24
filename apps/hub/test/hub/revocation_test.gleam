@@ -4,6 +4,7 @@
 import gleam/json
 import gleam/list
 import gleam/option.{None}
+import gleam/result
 import gleam/string
 import hub/api_caller
 import hub/context.{type Context, Context}
@@ -46,7 +47,10 @@ fn silent(ctx: Context) -> Context {
 
 fn owned_by(ctx: Context, owner: Result(String, rights.Refusal)) -> Context {
   let conversations =
-    context.Conversations(..ctx.conversations, owner: fn(_) { owner })
+    context.Conversations(..ctx.conversations, right: fn(_) {
+      use person <- result.map(owner)
+      rights.SessionRight(person, None, [])
+    })
   Context(..ctx, conversations:)
 }
 

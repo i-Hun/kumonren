@@ -94,7 +94,7 @@ fn nobody_owns() -> context.Conversations {
     owner: fn(_) { Error(rights.NotFound) },
     open_team: fn(_, _, _, _) { Error(rights.TryAgain) },
     find_team: fn(_, _, _) { Error(rights.TryAgain) },
-    team: fn(_) { Error(rights.NotFound) },
+    right: fn(_) { Ok(rights.SessionRight("local", option.None, [])) },
     may_use: fn(_, _) { Error(rights.TryAgain) },
   )
 }

@@ -123,7 +123,6 @@ pub fn a_missing_or_mismatched_member_invalidates_the_whole_batch_test() -> Nil 
       1 -> Nil
       _ -> insert(sequence, member)
     }
-    let assert Ok(_) = sql.advance_turn(db, turn_id, sequence)
     let assert Error(history.Failed(_)) = history.read_batches(db, turn_id:)
     Nil
   }

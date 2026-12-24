@@ -115,8 +115,59 @@ pub fn a_team_conversation_is_apart_from_the_personal_one_and_other_teams_test()
   assert rights.find_team_session(store, person: "bob", team: first, name:)
     == Error(rights.NotFound)
   assert rights.session_owner(store, session_id: a) == Ok("ann")
-  assert rights.session_team(store, session_id: a) == Ok(Some("team/" <> first))
-  assert rights.session_team(store, session_id: mine) == Ok(None)
-  assert rights.session_team(store, session_id: db.fresh())
-    == Error(rights.NotFound)
+}
+
+fn right(
+  store: rights.Store,
+  session_id: String,
+) -> Result(rights.SessionRight, rights.Refusal) {
+  rights.session_right(store, session_id:, otherwise: "local")
+}
+
+/// The same answer as `session_owner` and `scopes`, from one statement.
+pub fn the_right_of_a_session_follows_the_role_of_its_person_test() -> Nil {
+  use db <- db.with_db
+  let store = rights.postgres(db)
+  let team = db.team_of_ann(store)
+  let assert "team/" <> name = team
+  let member = db.fresh()
+  let #(mine, ours) = #(db.fresh(), db.fresh())
+  let own = "personal/" <> member
+  assert open(store, member, mine, mine) == Ok(mine)
+  let assert Ok(_) =
+    rights.open_team_session(
+      store,
+      person: member,
+      team: name,
+      name: ours,
+      new_id: ours,
+    )
+  assert right(store, mine)
+    == Ok(rights.SessionRight(member, None, [own, "company"]))
+  assert right(store, ours)
+    == Ok(rights.SessionRight(member, Some(team), [own, "company"]))
+
+  let assert Ok(_) =
+    db.change(store, team, member, Some(rights.Member), 0, "ann")
+  assert right(store, ours)
+    == Ok(rights.SessionRight(member, Some(team), [own, "company", team]))
+  let assert Ok(_) = db.change(store, team, member, None, 1, "ann")
+  assert right(store, ours)
+    == Ok(rights.SessionRight(member, Some(team), [own, "company"]))
+}
+
+pub fn a_session_that_nobody_started_belongs_to_the_given_person_test() -> Nil {
+  use db <- db.with_db
+  let store = rights.postgres(db)
+  let team = db.team_of_ann(store)
+  assert rights.session_right(
+      store,
+      session_id: db.fresh(),
+      otherwise: "nobody",
+    )
+    == Ok(rights.SessionRight("nobody", None, ["personal/nobody", "company"]))
+  let assert Ok(rights.SessionRight(person: "ann", team: None, scopes:)) =
+    rights.session_right(store, session_id: db.fresh(), otherwise: "ann")
+  assert rights.scopes(store, person: "ann", action: rights.Use) == Ok(scopes)
+  assert list.contains(scopes, team)
 }

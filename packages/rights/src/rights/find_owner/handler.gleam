@@ -1,6 +1,5 @@
 //// Slice: whose conversation a session is.
 
-import gleam/option.{type Option}
 import gleam/result
 import rights/domain
 import rights/ports
@@ -16,14 +15,18 @@ pub fn handle(
   store.find_owner(session_id)
 }
 
-/// The scope of the team of a session, none for a personal one.
-pub fn team(
+/// The session and the person of a session that nobody started here. The scopes
+/// are those that `list_scopes` would answer for `Use`.
+pub fn right(
   store: ports.Store,
   session_id: String,
-) -> Result(Option(String), ports.StoreError) {
+  otherwise: String,
+) -> Result(#(ports.SessionRight, List(domain.Scope)), ports.StoreError) {
   use _ <- result.try(
     domain.check_session(session_id, "session_id")
+    |> result.try(fn(_) { domain.check_person(otherwise, "person") })
     |> result.map_error(ports.Refused),
   )
-  store.find_team(session_id)
+  use right <- result.map(store.find_right(session_id, otherwise))
+  #(right, domain.scopes(right.person, right.held, domain.Use))
 }

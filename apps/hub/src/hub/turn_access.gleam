@@ -108,7 +108,7 @@ pub fn require_person(
 ) -> Response {
   let identity.Grant(session_id:, turn_id:, ..) = grant
   case access.may_work(context, session_id) {
-    Ok(Nil) -> next()
+    Ok(_) -> next()
     Error(access.Unknown) -> reply.problem("try_again", 503)
     Error(access.NotActive) ->
       case sessions.stop_turn(context.turns, session_id:, turn_id:) {
@@ -130,7 +130,7 @@ pub fn still_holds(context: Context, grant: identity.Grant) -> Bool {
     lease_seconds: 1,
   )
   == Ok(Nil)
-  && access.may_work(context, grant.session_id) == Ok(Nil)
+  && result.is_ok(access.may_work(context, grant.session_id))
 }
 
 /// The engine asked for a tool that this turn does not have. The name it gave

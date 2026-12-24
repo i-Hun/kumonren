@@ -41,6 +41,7 @@ pub fn a_full_cap_of_a_share_refuses_the_reservation_test() -> Nil {
   let meter =
     models.guarded_meter(
       db,
+      fn(_) { Ok(Nil) },
       fn(_) { Ok([share]) },
       fn(_) { Ok(Nil) },
       process.send(codes, _),

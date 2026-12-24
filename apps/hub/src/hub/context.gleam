@@ -16,7 +16,6 @@ import hub/gateway.{type Gateway}
 import hub/mattermost/settings as mattermost_settings
 import hub/model_profile.{type ModelProfile}
 import hub/model_record
-import hub/person_answers
 import hub/reports
 import hub/turn_events/watcher
 import hub/web_ui
@@ -77,8 +76,9 @@ pub type Conversations {
       Result(String, rights.Refusal),
     /// Person, team and name.
     find_team: fn(String, String, String) -> Result(String, rights.Refusal),
-    /// The scope of the team of a session, none for a personal one.
-    team: fn(String) -> Result(Option(String), rights.Refusal),
+    /// The owner of a session, its team and what the owner may use now. A
+    /// session without an owner belongs to the local user.
+    right: fn(String) -> Result(rights.SessionRight, rights.Refusal),
     /// Person and scope: may they work there now.
     may_use: fn(String, String) -> Result(Nil, rights.Refusal),
   )
@@ -137,7 +137,9 @@ pub type Context {
     reports: List(String),
     sandbox: Option(Sandbox),
     web_ui: Option(web_ui.Ui),
-    turn_cost: fn(String) -> Result(usage.TurnCost, storage.Failure),
+    /// What turns cost, asked once for all. One without requests is left out.
+    turn_costs: fn(List(String)) ->
+      Result(List(#(String, usage.TurnCost)), storage.Failure),
     /// The receiver of `send`; without it the tool is not offered.
     send: Option(Gateway),
     /// Without MCP servers their tools are not offered.
@@ -203,7 +205,7 @@ pub fn build(
         key: identity.sandbox_key(secret: launcher.token, name: _),
       )
     }),
-    turn_cost: fn(turn_id) { usage.turn_cost(db, turn_id:) },
+    turn_costs: usage.turn_costs(db, _),
     send: option.map(config.send_url, gateway.http),
     mcp: option.map(config.mcp, fn(settings) {
       McpTools(
@@ -238,18 +240,25 @@ fn conversations(db: pog.Connection) -> Conversations {
     find_team: fn(person, team, name) {
       rights.find_team_session(store, person:, team:, name:)
     },
-    team: fn(session_id) { rights.session_team(store, session_id:) },
+    right: session_right(store, _),
     may_use: fn(person, scope) {
       rights.check(store, person:, action: rights.Use, scope:)
     },
   )
 }
 
+fn session_right(
+  store: rights.Store,
+  session_id: String,
+) -> Result(rights.SessionRight, rights.Refusal) {
+  rights.session_right(store, session_id:, otherwise: people.local_user.id)
+}
+
 fn claimed_meter(db: pog.Connection, grant: identity.Grant) -> models.Meter {
-  let lock = fn(tx) { lock_for_model(tx, grant) }
   models.guarded_meter(
     db,
-    lock,
+    lock_for_model(_, grant),
+    payers(_, grant.session_id),
     model_record.admitted(_, grant),
     model_record.refused(db, grant, _),
   )
@@ -258,9 +267,10 @@ fn claimed_meter(db: pog.Connection, grant: identity.Grant) -> models.Meter {
 fn lock_for_model(
   tx: pog.Connection,
   grant: identity.Grant,
-) -> Result(List(String), models.MeterError) {
-  case sessions.lock_claim(tx, grant.turn_id, grant.claim_number) {
-    Ok(_) -> payers(tx, grant.session_id)
+) -> Result(Nil, models.MeterError) {
+  let identity.Grant(session_id:, turn_id:, claim_number:, ..) = grant
+  case sessions.lock_claim(tx, session_id, turn_id, claim_number) {
+    Ok(_) -> Ok(Nil)
     Error(refusal) ->
       Error(case refusal {
         sessions.ClaimLost -> models.admission_denied("claim_lost")
@@ -301,15 +311,12 @@ pub fn payers(
   tx: pog.Connection,
   session_id: String,
 ) -> Result(List(String), models.MeterError) {
-  let store = rights.in_transaction(tx)
-  let found = {
-    use person <- result.try(
-      rights.session_owner(store, session_id:) |> person_answers.or_local,
-    )
-    use scopes <- result.map(rights.scopes(store, person:, action: rights.Use))
-    ["person/" <> person, ..list.filter(scopes, string.starts_with(_, "team/"))]
-  }
-  result.map_error(found, model_record.unknown_rights)
+  use right <- result.map(
+    session_right(rights.in_transaction(tx), session_id)
+    |> result.map_error(model_record.unknown_rights),
+  )
+  let teams = list.filter(right.scopes, string.starts_with(_, "team/"))
+  ["person/" <> right.person, ..teams]
 }
 
 /// Writes the configured limit of the budget.

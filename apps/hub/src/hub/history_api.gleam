@@ -46,7 +46,7 @@ pub fn steering(
   let read = {
     use tx <- storage.transaction(context.db, on_failure: unavailable)
     use inbox <- result.try(
-      sessions.lock_claim(tx, turn_id, grant.claim_number)
+      sessions.lock_claim(tx, grant.session_id, turn_id, grant.claim_number)
       |> result.map_error(ClaimRefused),
     )
     use messages <- result.try(inbox.pending() |> result.map_error(unavailable))
@@ -192,6 +192,7 @@ pub fn with_claim(
     use inbox <- result.try(
       sessions.hold_claim(
         tx,
+        session_id: grant.session_id,
         turn_id: grant.turn_id,
         claim_number: grant.claim_number,
         lease_seconds: context.claim_seconds,
