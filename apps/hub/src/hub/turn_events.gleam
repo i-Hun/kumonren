@@ -1,6 +1,6 @@
 //// The events of a turn over HTTP: server-sent events, resumed after a gap by
 //// the `Last-Event-ID` header. Wisp cannot stream a body, so this route is
-//// served to Mist directly and every other request goes to Wisp.
+//// served by Mist directly: `public_api` says which path comes here.
 
 import audit
 import gleam/bit_array
@@ -74,33 +74,8 @@ pub fn plan(result: Result(audit.Page, audit.Refusal)) -> Plan {
   }
 }
 
-/// Wraps the Wisp handler: the events route streams from Mist, the rest of
-/// the hub answers through Wisp as before.
-pub fn handler(
-  wisp_handler: fn(Request(mist.Connection)) -> Response(mist.ResponseData),
-  context: Context,
-) -> fn(Request(mist.Connection)) -> Response(mist.ResponseData) {
-  fn(request) {
-    case route(request) {
-      NotEvents -> wisp_handler(request)
-      Events(turn_id) -> handle(request, context, turn_id)
-    }
-  }
-}
-
-type Route {
-  NotEvents
-  Events(String)
-}
-
-fn route(request: Request(mist.Connection)) -> Route {
-  case request.path_segments(request) {
-    ["api", "v1", "turns", turn_id, "events"] -> Events(turn_id)
-    _ -> NotEvents
-  }
-}
-
-fn handle(
+/// Answers a request for the events of a turn, whatever its method.
+pub fn handle(
   request: Request(mist.Connection),
   context: Context,
   turn_id: String,

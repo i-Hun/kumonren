@@ -2,8 +2,10 @@
 //// It is the last message of a request and no part of the history, so it is
 //// never stale and the provider can reuse all that stands before it.
 ////
-//// A repeat of a request must have the same input. So nothing here depends on
-//// the clock or on the request itself.
+//// The hub refuses a repeat of a request with another input. So the line leaves
+//// out the clock and all attempts of the request that it is made for. A new
+//// limit, or an old attempt settled by hand, between a send and its repeat
+//// still changes the line, and that turn fails.
 
 import gleam/bool
 import gleam/int

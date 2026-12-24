@@ -14,9 +14,9 @@ import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/config
 import hub/context.{type Context, Context}
+import hub/public_api
 import hub/router
 import hub/support.{type Turn}
-import hub/turn_events
 import mist
 import models
 import pog
@@ -143,7 +143,7 @@ pub fn personal(db: pog.Connection, provider: models.Provider) -> Context {
 /// The hub as `hub.gleam` puts it together. Returns its URL.
 pub fn serve(context: Context) -> String {
   wisp_mist.handler(router.handle(_, context), wisp.random_string(64))
-  |> turn_events.handler(context)
+  |> public_api.mist_handler(context)
   |> start
 }
 
