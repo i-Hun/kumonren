@@ -219,6 +219,7 @@ pub fn only_the_engine_that_holds_the_turn_reads_test() {
   let assert #(200, _) =
     support.call(context, first, first.token, "release", "release", [])
   let assert #(409, _) = with(first.token)
+  Nil
 }
 
 pub fn a_request_without_an_action_is_refused_test() {
