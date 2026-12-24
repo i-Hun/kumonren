@@ -50,12 +50,16 @@ pub fn with_skills(run: fn(Skills) -> Nil) -> Nil {
     name:,
     team: "team/" <> team,
     foreign:,
-    foreign_sha256: theirs(db, foreign, name),
+    foreign_sha256: published_by_others(db, foreign, name),
   ))
 }
 
 /// A published skill in use that somebody else wrote, and its digest.
-fn theirs(db: pog.Connection, scope: String, name: String) -> String {
+pub fn published_by_others(
+  db: pog.Connection,
+  scope: String,
+  name: String,
+) -> String {
   let store = skill_hub.postgres(db)
   let files = [
     skill_hub.File("SKILL.md", instructions(name, "Words of the others.")),
@@ -161,6 +165,61 @@ pub fn use_request(
 ) -> Request {
   call(Put, "/" <> skills.name <> "/in-use", scope)
   |> with_json([#("version", json.int(version)), #("moves", json.int(moves))])
+}
+
+/// The others let the local user use their skill.
+pub fn shared_with_me(skills: Skills, scope: String) -> Nil {
+  let assert Ok(_) =
+    skill_hub.change_access(
+      skill_hub.postgres(skills.context.db),
+      scopes: [scope],
+      scope:,
+      name: skills.name,
+      with: mine,
+      given: True,
+      seen: 0,
+      person: "other",
+    )
+  Nil
+}
+
+pub fn access_request(
+  skills: Skills,
+  scope: String,
+  with: String,
+  given: Bool,
+  seen: Int,
+) -> Request {
+  call(Put, "/" <> skills.name <> "/access", scope)
+  |> with_json([
+    #("with", json.string(with)),
+    #("given", json.bool(given)),
+    #("seen", json.int(seen)),
+  ])
+}
+
+pub fn proposal_call(method: Method, path: String) -> Request {
+  simulate.request(method, "/api/v1/skill-proposals" <> path)
+  |> simulate.header("authorization", "Bearer " <> support.access_token)
+}
+
+/// A change of version 1 of the skill of this name in `scope`.
+pub fn propose_request(
+  skills: Skills,
+  id: String,
+  scope: String,
+  from: String,
+  text: String,
+) -> Request {
+  proposal_call(Put, "/" <> id)
+  |> with_json([
+    #("scope", json.string(scope)),
+    #("name", json.string(skills.name)),
+    #("from", json.string(from)),
+    #("base", json.int(1)),
+    #("note", json.string("Clearer.")),
+    ..files(instructions(skills.name, text))
+  ])
 }
 
 pub fn send(skills: Skills, request: Request) -> #(Int, String) {
