@@ -1,5 +1,5 @@
-"""The hub, agentgateway and counting MCP servers in Compose. The scenario takes
-the place of the engine."""
+"""The hub, agentgateway, a provider and counting MCP servers in Compose. The
+scenario takes the place of the engine until `start_engine`."""
 
 import http.client
 import json
@@ -15,7 +15,8 @@ HERE = Path(__file__).resolve().parent
 COMPOSE = HERE.parents[2] / "deploy/compose/compose.yaml"
 PORTS = {name: int(os.environ.get(name, default)) for name, default in (
     ("SCENARIO_HUB_PORT", "4330"), ("SCENARIO_GATEWAY_PORT", "4331"),
-    ("SCENARIO_SERVERS_PORT", "4332"), ("SCENARIO_CHANNEL_PORT", "4333"))}
+    ("SCENARIO_SERVERS_PORT", "4332"), ("SCENARIO_CHANNEL_PORT", "4333"),
+    ("SCENARIO_PROVIDER_PORT", "4334"))}
 SECRETS = (
     "POSTGRES_PASSWORD", "KUMOREN_TOKEN", "LAUNCHER_TOKEN", "KUMOREN_ENGINE_TOKEN",
     "KUMOREN_TURN_KEY", "KUMOREN_MODEL_KEY", "KUMOREN_MCP_SECRET",
@@ -29,7 +30,7 @@ MODEL = {
     "KUMOREN_MODEL_URL": "http://provider:8080/v1", "KUMOREN_MODEL_TIMEOUT_SECONDS": "20",
     # The scenario renews no claim.
     "KUMOREN_CLAIM_SECONDS": "900", "KUMOREN_BUDGET_MICRO": "1000",
-    "KUMOREN_TURN_LIMIT_MICRO": "1", "KUMOREN_TURN_REQUEST_LIMIT": "1",
+    "KUMOREN_TURN_LIMIT_MICRO": "100", "KUMOREN_TURN_REQUEST_LIMIT": "4",
 }
 
 
@@ -77,7 +78,8 @@ class Stack:
         (self.files / "empty.env").touch()
         try:
             self.remove()
-            self.compose("up", "--build", "--detach", "--wait", "hub", "mcp-servers")
+            self.compose("up", "--build", "--detach", "--wait", "hub", "mcp-servers",
+                         "provider")
             self.compose("up", "--detach", "mcp-gateway")
             until(self.gateway_answers, "gateway")
         except BaseException:
@@ -131,6 +133,9 @@ class Stack:
     def start_hub(self):
         # Without the services before it, which would write its certificates again.
         self.compose("up", "--detach", "--no-deps", "--wait", "hub")
+
+    def start_engine(self):
+        self.compose("up", "--build", "--detach", "--no-deps", "engine")
 
     def pause_hub(self):
         self.compose("pause", "hub")
