@@ -1,4 +1,4 @@
-//// The hosts that sandboxes may reach, on the pages of teams (ADR-0066). Only an
+//// The hosts that sandboxes may reach, on the pages of teams (ADR-0070). Only an
 //// administrator changes them; whoever sees a team sees its list. The list and
 //// its entry in the action log are stored together.
 

@@ -1,5 +1,5 @@
 //// Which hosts an operation of a sandbox may reach, from the page of a team to
-//// the answer that the launcher gets (ADR-0066).
+//// the answer that the launcher gets (ADR-0070).
 
 import audit
 import egress

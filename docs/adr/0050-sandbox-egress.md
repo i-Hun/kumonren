@@ -1,12 +1,12 @@
 # ADR-0050: Sandboxes reach the hosts of an operator through a proxy
 
-Status: accepted 2026-12-23. Changes [ADR-0045](0045-openshell-sandbox.md) and [ADR-0046](0046-kubernetes-sandbox-pod-per-agent.md), where a sandbox had no network at all, and settles the proxy of [ADR-0008](0008-code-sandbox.md). Changed by [ADR-0066](0066-sandbox-hosts-per-team.md): lists per team and agent.
+Status: accepted 2026-12-23. Changes [ADR-0045](0045-openshell-sandbox.md) and [ADR-0046](0046-kubernetes-sandbox-pod-per-agent.md), where a sandbox had no network at all, and settles the proxy of [ADR-0008](0008-code-sandbox.md). Changed by [ADR-0070](0070-sandbox-hosts-per-team.md): lists per team and agent.
 
 ## Context
 Agents need packages and documentation, but not the whole network. OpenShell has network rules of its own. On Kubernetes there is no OpenShell, and a NetworkPolicy knows addresses, not names of hosts.
 
 ## Decision
-- **One ceiling, set by the operator, empty at first.** `SANDBOX_HOSTS` in Compose, `launcher.hosts` in the chart. No sandbox gets a host outside it. Administrators and agents only narrow it ([ADR-0066](0066-sandbox-hosts-per-team.md)), and nobody is asked at the moment of a request.
+- **One ceiling, set by the operator, empty at first.** `SANDBOX_HOSTS` in Compose, `launcher.hosts` in the chart. No sandbox gets a host outside it. Administrators and agents only narrow it ([ADR-0070](0070-sandbox-hosts-per-team.md)), and nobody is asked at the moment of a request.
 - **Exact names, HTTPS on port 443.** No wildcards: the two proxies read them differently.
 - **Private addresses stay closed**, even if a name on the list leads to one. The proxy resolves the name, checks the address and connects to the address it checked.
 - **Docker: the proxy is OpenShell.** The launcher sends the list as the policy of a sandbox, at its creation and at every start, and a start ends only when the sandbox has loaded it.

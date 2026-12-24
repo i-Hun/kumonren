@@ -1,4 +1,4 @@
-# ADR-0066: Hosts of sandboxes per team and agent, changed without a restart
+# ADR-0070: Hosts of sandboxes per team and agent, changed without a restart
 
 Status: proposed 2026-12-24, together with its code. Changes [ADR-0050](0050-sandbox-egress.md). Needed by [#288](https://github.com/i-Hun/kumoren/issues/288).
 
