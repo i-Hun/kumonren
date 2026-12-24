@@ -3,7 +3,7 @@
 import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/json
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/string
 import history
 import hub/context.{type Context, Context}
@@ -14,7 +14,7 @@ import sessions
 import usage
 
 fn personal() -> Context {
-  let ctx = support.hub(support.database(), option.None)
+  let ctx = support.hub(support.database(), None)
   support.drain(ctx)
   support.in_sandbox(ctx, support.fresh("sandbox"))
 }
@@ -135,7 +135,7 @@ fn work(ctx: Context, turn: Turn, key: String) {
       history.ModelReply("", "private reasoning", [
         history.ToolCall("a", "read", "{}"),
       ]),
-      history.ToolResult("a", "private result"),
+      history.ToolResult("a", "private result", None),
     ])
   support.call(ctx, turn, turn.token, "events", key, [#("events", events)])
 }
@@ -333,7 +333,7 @@ pub fn only_checked_answers_cross_turns_test() {
         history.ModelReply("partial", "thinking", [
           history.ToolCall("a", "read", "{}"),
         ]),
-        history.ToolResult("a", "private result"),
+        history.ToolResult("a", "private result", None),
       ])
     let assert #(200, _) =
       support.call(ctx, turn, turn.token, "events", "work", [

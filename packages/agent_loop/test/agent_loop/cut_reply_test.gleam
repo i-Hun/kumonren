@@ -118,7 +118,7 @@ fn is_note(entry: TurnEntry) -> Bool {
     system: no,
     user: string.starts_with(_, note),
     assistant: fn(_, _, _) { False },
-    tool_result: fn(_, _) { False },
+    tool_result: fn(_, _, _) { False },
   )
 }
 

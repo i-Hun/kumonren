@@ -1,6 +1,7 @@
 //// What the slices exchange with the outside: messages, calls and failures.
 
 import gleam/json
+import gleam/option.{type Option}
 
 pub type Message {
   System(text: String)
@@ -8,7 +9,8 @@ pub type Message {
   /// `reasoning` is what the model thought before it answered, "" when it did
   /// not say. The next request has to give it back.
   Assistant(text: String, reasoning: String, tool_calls: List(ToolCall))
-  ToolResult(call_id: String, content: String)
+  /// `image` is the name of the image that the result shows; the hub keeps it.
+  ToolResult(call_id: String, content: String, image: Option(String))
 }
 
 pub type Tool {

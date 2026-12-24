@@ -1,6 +1,6 @@
 //// Public entry of the models module. Other packages import only this file.
 
-import gleam/option.{type Option, None, Some}
+import gleam/option.{type Option}
 import gleam/result
 import models/complete/handler
 import models/complete/openai
@@ -53,22 +53,20 @@ pub type Wait {
   Unreadable
 }
 
-pub type SavedAnswer {
-  SavedAnswer(
-    input_digest: String,
-    model: String,
-    output: String,
-    input_tokens: Int,
-    output_tokens: Int,
-  )
-}
+pub type AnswerError =
+  ports.AnswerError
 
-pub type AnswerError {
-  /// The store is not reachable; the outcome may be unknown.
-  AnswerUnavailable
-  /// A rule or a defect refused the step.
-  AnswerFailed(detail: String)
-}
+/// For the log.
+pub const answer_error = ports.answer_error
+
+/// An image that a turn has shown: its media type and its bytes.
+pub const image = ports.Image
+
+/// The turn has no image of this name.
+pub const unknown_image = ports.UnknownImage
+
+/// The images could not be read, and why.
+pub const images_unavailable = ports.ImagesUnavailable
 
 /// The saved answers of provider calls. An answer is stored before it is
 /// settled, so a replay repeats the charge, never the call.
@@ -81,9 +79,9 @@ pub type Invalid {
 }
 
 /// One model request. `input` is a JSON object with `messages` and `tools` in
-/// the OpenAI shape, text only; it never names a model or a token limit. The
-/// upper bound counts bytes, so `complete` refuses images and other parts that
-/// are not text.
+/// the OpenAI shape, text only; it never names a model or a token limit. A tool
+/// result may name an image of its turn in the field `image`. Every other part
+/// that is not text is refused, because the upper bound counts bytes.
 pub type Request {
   Request(
     request_id: String,
@@ -140,6 +138,10 @@ pub type Refusal {
   AdmissionDenied(code: String)
   RouteNotAllowed
   InvalidInput
+  /// The input names an image, and the model sees none.
+  ImagesNotAllowed
+  UnknownImage
+  ImagesUnavailable(detail: String)
   BudgetExhausted
   PersonLimitReached
   TeamLimitReached
@@ -165,19 +167,24 @@ pub fn route(
   output_price output_price: Int,
   max_output_tokens max_output_tokens: Int,
 ) -> Result(Route, Invalid) {
-  case
-    domain.route(
-      name: name,
-      price_version: price_version,
-      input_price: input_price,
-      output_price: output_price,
-      max_output_tokens: max_output_tokens,
-    )
-  {
-    Ok(route) -> Ok(route)
-    Error(domain.InvalidField(field:)) -> Error(Invalid(field: field))
-  }
+  domain.route(
+    name:,
+    price_version:,
+    input_price:,
+    output_price:,
+    max_output_tokens:,
+  )
+  |> result.map_error(fn(invalid) { Invalid(invalid.field) })
 }
+
+/// The same route for a model that sees images, each of at most so many tokens.
+pub fn seeing(route: Route, image_tokens: Int) -> Result(Route, Invalid) {
+  domain.seeing(route, image_tokens)
+  |> result.map_error(fn(invalid) { Invalid(invalid.field) })
+}
+
+/// 0 when the model sees no images.
+pub const image_tokens = domain.image_tokens
 
 pub const meter = usage_adapter.meter
 
@@ -255,11 +262,7 @@ pub fn retry_policy(
   window_ms window_ms: Int,
 ) -> Result(Policy, Invalid) {
   retry.policy(max_attempts:, first_pause_ms:, send_ms:, window_ms:)
-  |> result.map_error(fn(invalid) {
-    case invalid {
-      retry.InvalidField(field:) -> Invalid(field:)
-    }
-  })
+  |> result.map_error(fn(invalid) { Invalid(invalid.field) })
 }
 
 /// The real clock and the real sleep. Tests pass a fake timer to `complete`.
@@ -294,6 +297,8 @@ pub fn openai_provider(
 /// `show` gets the text of an answer while the model writes it, with the request
 /// id of the attempt: the parts of two attempts never belong to one text. A
 /// replay of a saved answer shows nothing.
+/// `image` gives an image of this turn and of no other. It is asked before money
+/// is reserved.
 /// Every refusal except `OutcomeUnknown` means this call did not send the last
 /// attempt.
 pub fn complete(
@@ -309,6 +314,7 @@ pub fn complete(
   period period: String,
   route route: String,
   input input: String,
+  image image: fn(String) -> Result(ports.Image, ports.ImageError),
   turn_limit_micro turn_limit_micro: Int,
   turn_request_limit turn_request_limit: Int,
   show show: Option(fn(String, String) -> Result(Nil, Nil)),
@@ -328,6 +334,7 @@ pub fn complete(
       period: period,
       route: route,
       input: input,
+      image:,
       turn_limit_micro: turn_limit_micro,
       turn_request_limit: turn_request_limit,
       show:,
@@ -345,19 +352,9 @@ fn to_completion(completion: handler.Completion) -> Completion {
         model:,
         output:,
         billing: to_billing(billing),
-        save_failure: case save_failure {
-          None -> None
-          Some(error) -> Some(to_answer_error(error))
-        },
+        save_failure:,
         retries:,
       )
-  }
-}
-
-fn to_answer_error(error: ports.AnswerError) -> AnswerError {
-  case error {
-    ports.AnswersUnavailable -> AnswerUnavailable
-    ports.AnswersFailed(detail:) -> AnswerFailed(detail:)
   }
 }
 
@@ -381,6 +378,9 @@ fn to_refusal(refusal: handler.Refusal) -> Refusal {
     handler.AdmissionDenied(code) -> AdmissionDenied(code)
     handler.RouteNotAllowed -> RouteNotAllowed
     handler.InvalidInput -> InvalidInput
+    handler.ImagesNotAllowed -> ImagesNotAllowed
+    handler.UnknownImage -> UnknownImage
+    handler.ImagesUnavailable(detail:) -> ImagesUnavailable(detail:)
     handler.BudgetExhausted -> BudgetExhausted
     handler.PersonLimitReached -> PersonLimitReached
     handler.TeamLimitReached -> TeamLimitReached

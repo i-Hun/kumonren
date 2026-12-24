@@ -1,13 +1,13 @@
 //// What a paid request may hold: chat messages with text and the declared
-//// tools. Pure. Everything else is refused before money is reserved: images
-//// would break the byte bound of the price, and a field such as `n` or `model`
-//// would change what is bought.
+//// tools. Pure. A tool result may name an image of the turn; its bytes are not
+//// here, so the price counts it apart. Everything else is refused before money
+//// is reserved: a field such as `n` or `model` would change what is bought.
 
 import gleam/dict
 import gleam/dynamic/decode.{type Decoder}
 import gleam/json.{type Json}
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/string
 
 const name_limit = 64
@@ -25,7 +25,8 @@ pub type Message {
   /// `reasoning` is what the model thought before it answered, "" when it did
   /// not say.
   Assistant(content: String, reasoning: String, calls: List(ToolCall))
-  ToolResult(call_id: String, content: String)
+  /// `image` is the name of the image that the result shows.
+  ToolResult(call_id: String, content: String, image: Option(String))
 }
 
 pub type ToolCall {
@@ -48,7 +49,18 @@ pub fn parse(text: String) -> Result(Input, Nil) {
   }
 }
 
-/// Tool names must be usable on the wire and stay apart there.
+/// The names of the images in their order.
+pub fn images(input: Input) -> List(String) {
+  list.filter_map(input.messages, fn(message) {
+    case message {
+      ToolResult(image: Some(name), ..) -> Ok(name)
+      ToolResult(image: None, ..) | Text(..) | Assistant(..) -> Error(Nil)
+    }
+  })
+}
+
+/// Tool names must be usable on the wire and stay apart there. An image comes
+/// once: a short input could otherwise ask for a request of any size.
 fn check(input: Input) -> Result(Input, Nil) {
   let declared = list.map(input.tools, fn(tool) { tool.name })
   let called =
@@ -60,7 +72,9 @@ fn check(input: Input) -> Result(Input, Nil) {
     })
   let wire = list.map(declared, wire_name)
   let apart = list.length(list.unique(wire)) == list.length(wire)
-  case apart && list.all(list.append(declared, called), is_name) {
+  let images = images(input)
+  let once = list.unique(images) == images
+  case apart && once && list.all(list.append(declared, called), is_name) {
     True -> Ok(input)
     False -> Error(Nil)
   }
@@ -119,10 +133,15 @@ fn message_decoder() -> Decoder(Message) {
         },
       )
     "tool" ->
-      only(["role", "tool_call_id", "content"], ToolResult("", ""), {
+      only(["role", "tool_call_id", "content", "image"], Text(role, ""), {
         use call_id <- decode.field("tool_call_id", decode.string)
         use content <- decode.field("content", decode.string)
-        decode.success(ToolResult(call_id:, content:))
+        use image <- decode.optional_field(
+          "image",
+          None,
+          decode.map(decode.string, Some),
+        )
+        decode.success(ToolResult(call_id:, content:, image:))
       })
     _ -> decode.failure(Text("", ""), "a known role")
   }

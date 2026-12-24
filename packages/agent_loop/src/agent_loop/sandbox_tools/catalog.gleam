@@ -75,6 +75,16 @@ pub fn tools() -> List(Tool) {
   ]
 }
 
+/// Offered apart from the base tools: only to a model that sees images.
+pub fn view_image() -> Tool {
+  Tool(
+    name: "view_image",
+    description: "Look at an image file: PNG, JPEG, WebP or GIF, up to 2 MB. The image itself follows the results of this reply. If you remove or retell this result, the image goes too.",
+    parameters: object(["path"], [#("path", text("Image file to look at."))]),
+    mode: Shared,
+  )
+}
+
 fn object(required: List(String), fields: List(#(String, Json))) -> Json {
   json.object([
     #("type", json.string("object")),

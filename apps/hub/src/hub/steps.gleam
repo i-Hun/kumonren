@@ -180,8 +180,9 @@ fn tool_outcome(
     list.fold_until(after, NoResultYet, fn(mark, event) {
       case event {
         history.Said(history.ModelReply(..)) -> list.Stop(mark)
-        history.Said(history.ToolResult(call_id:, content:)) if call_id == id ->
-          list.Stop(Returned(content))
+        history.Said(history.ToolResult(call_id:, content:, ..))
+          if call_id == id
+        -> list.Stop(Returned(content))
         history.CallStarted(call_id:) if call_id == id ->
           list.Continue(StartedNoResult)
         history.CallHeld(call_id:) if call_id == id -> list.Continue(Held)

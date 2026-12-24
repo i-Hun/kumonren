@@ -6,6 +6,7 @@ import agent_loop/run_turn_support as support
 import gleam/erlang/process
 import gleam/json
 import gleam/list
+import gleam/option.{None}
 import gleam/string
 
 pub type Seen {
@@ -13,7 +14,7 @@ pub type Seen {
   Recorded(through: Int, summary: String)
 }
 
-const source = [Assistant("I read", "", []), ToolResult("a", "A")]
+const source = [Assistant("I read", "", []), ToolResult("a", "A", None)]
 
 /// Gives the plans one after another and repeats the last one.
 fn run(
@@ -69,7 +70,7 @@ pub fn a_long_copy_is_summarised_recorded_and_prepared_again_test() {
   // The work first, then the request to retell it.
   let assert [
     Assistant("I read", "", []),
-    ToolResult("a", "A"),
+    ToolResult("a", "A", None),
     User(instruction),
   ] = messages
   assert string.contains(instruction, "25 tokens")

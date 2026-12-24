@@ -7,6 +7,7 @@ import history
 import hub/answer
 import hub/context.{type Context}
 import hub/model_profile
+import models
 import sessions
 import storage
 
@@ -37,6 +38,7 @@ pub fn plan(context: Context, turn_id: String, tools_bytes: Int) {
     exchanges:,
     input_tokens:,
     result_bytes: result_bytes(context),
+    image_tokens: models.image_tokens(context.route),
   )
 }
 

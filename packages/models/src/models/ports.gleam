@@ -1,6 +1,7 @@
 //// What this module needs from the outside. A port is a record of functions;
 //// tests pass a fake, the application passes an adapter.
 
+import gleam/dict.{type Dict}
 import gleam/option.{type Option}
 import models/domain
 
@@ -11,12 +12,24 @@ pub type Request {
     request_id: String,
     route: String,
     input: String,
+    /// Every image that the input names.
+    images: Dict(String, Image),
     max_output_tokens: Int,
     /// Gets the text of the answer in parts while the model writes it, all of it
     /// before `send` returns. After an `Error` it is not called again; the
     /// answer is not affected. `None` asks for the answer as a whole.
     show: Option(fn(String) -> Result(Nil, Nil)),
   )
+}
+
+pub type Image {
+  Image(media_type: String, content: BitArray)
+}
+
+pub type ImageError {
+  /// The turn of the request has no such image.
+  UnknownImage
+  ImagesUnavailable(detail: String)
 }
 
 /// No complete answer came. The kind of failure decides whether the same
@@ -53,6 +66,14 @@ pub type AnswerError {
   AnswersUnavailable
   /// A rule or a defect refused the step.
   AnswersFailed(detail: String)
+}
+
+/// For the log.
+pub fn answer_error(error: AnswerError) -> String {
+  case error {
+    AnswersUnavailable -> "AnswerUnavailable"
+    AnswersFailed(detail:) -> "AnswerFailed: " <> detail
+  }
 }
 
 pub type Answers {
