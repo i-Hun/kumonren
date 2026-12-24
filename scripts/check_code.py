@@ -79,7 +79,7 @@ class Checker:
                 strip(path.read_text())
             )
             for home in projects.values()
-            for part in ("src", "test")
+            for part in ("src", "test", "dev")
             for path in (home / part).rglob("*.gleam")
         }
         for path in self.files():

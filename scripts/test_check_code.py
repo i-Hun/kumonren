@@ -69,6 +69,7 @@ BROKEN = [
     ("unqualified in a test", "packages/a/test/a/x_test.gleam", "import gleam/list.{map}\n", "without its module"),
     ("test without a type", "packages/a/test/a/x_test.gleam", "pub fn x_test() {\n  Nil\n}\n", "has no type"),
     ("catch-all in a test", "packages/a/test/a/x_test.gleam", WHOLE.format("kind.Kind", "    kind.One -> 1\n    _ -> 2\n"), "constructors of our types"),
+    ("catch-all over a type of dev", "packages/a/dev/a_tool.gleam", "pub type Tool {\n  Saw\n  Axe\n}\n\nfn f(x: Tool) -> Int {\n  case x {\n    Saw -> 1\n    _ -> 2\n  }\n}\n", "constructors of our types"),
     ("Erlang source", "packages/a/src/a_ffi.erl", "", "our code is Gleam"),
     ("Elixir outside the bridges", "packages/a/src/a_bridge.ex", "", "belongs to the ffi package"),
     ("Elixir in tests of the bridges", "packages/ffi/test/x.ex", "", "belongs to the ffi package"),
