@@ -14,6 +14,7 @@ import hub/openapi_broken as broken
 import hub/openapi_calls.{covered, expect, get, post, raw, without_token}
 import hub/openapi_card_calls
 import hub/openapi_event_calls
+import hub/openapi_memory_calls
 import hub/openapi_skill_calls
 import hub/openapi_team_calls
 import hub/send_support
@@ -32,6 +33,8 @@ pub fn every_documented_operation_answers_as_described_test() {
     Post, "/api/v1/sessions/{name}/turns/{turn_id}/stop" -> stop_turn(of)
     Post, "/api/v1/sessions/{name}/turns/{turn_id}/approvals/{id}" ->
       openapi_card_calls.answer_card(of)
+    _, "/api/v1/memories" <> _ | _, "/api/v1/teams/{team}/memories" <> _ ->
+      openapi_memory_calls.memory_operation(of)
     _, "/api/v1/teams/" <> _ -> openapi_team_calls.team_operation(of)
     Get, "/api/v1/board" -> read_board(of)
     _, "/api/v1/skills" <> _ -> openapi_skill_calls.skill_operation(of)

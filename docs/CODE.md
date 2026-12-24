@@ -23,6 +23,7 @@ packages/usage/      budgets, reservations and the charge journal
 packages/models/     one paid model request: reserve, send, save its answer, settle
 packages/approvals/  one yes of a person permits one action
 packages/tasks/      task boards
+packages/memory/     memory records of people and teams
 packages/registry/   versions and labels of skills, MCP servers and agent profiles
 packages/skill_hub/  the check of skills, their sharing and proposed changes
 packages/rights/     roles of people and their conversations
@@ -34,8 +35,6 @@ deploy/kind/         the chart in a throwaway cluster
 test/scenarios/      end-to-end scenarios in Compose
 scripts/             migrations and code checks
 ```
-
-`memory` gets its package with its first slice.
 
 ## A module
 
