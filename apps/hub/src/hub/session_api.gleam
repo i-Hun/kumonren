@@ -1,6 +1,7 @@
 //// Routes of the user: send a message, stop its turn and read a session.
 
 import approvals
+import gleam/dict.{type Dict}
 import gleam/dynamic/decode
 import gleam/http/request
 import gleam/json
@@ -10,6 +11,8 @@ import gleam/result
 import hub/approval_api
 import hub/context.{type Context}
 import hub/reply
+import hub/steps.{type Trace}
+import hub/steps_json
 import sessions
 import storage
 import usage
@@ -62,7 +65,15 @@ pub fn read_session(
   session_id: String,
   name: String,
 ) -> Response {
-  with_session(context, session_id, session(name, _))
+  use entries <- with_session(context, session_id)
+  let turns =
+    list.filter_map(entries, fn(priced) {
+      option.to_result(priced.entry.turn, Nil)
+    })
+  case steps.read(context, turns) {
+    Ok(traces) -> session(name, entries, traces)
+    Error(response) -> response
+  }
 }
 
 pub fn with_session(
@@ -125,7 +136,11 @@ fn with_card(
   }
 }
 
-fn session(name: String, entries: List(Priced)) -> Response {
+fn session(
+  name: String,
+  entries: List(Priced),
+  traces: Dict(String, Trace),
+) -> Response {
   let total =
     list.fold(entries, usage.TurnCost(0, 0), fn(total, priced) {
       usage.TurnCost(
@@ -136,14 +151,14 @@ fn session(name: String, entries: List(Priced)) -> Response {
   reply.ok(
     [
       #("session_id", json.string(name)),
-      #("messages", json.array(entries, message)),
+      #("messages", json.array(entries, message(_, traces))),
       #("cost", cost(total)),
     ],
     200,
   )
 }
 
-fn message(priced: Priced) -> json.Json {
+fn message(priced: Priced, traces: Dict(String, Trace)) -> json.Json {
   let Priced(entry, spent, card) = priced
   let approval = case card {
     Some(card) -> [#("approval", approval_api.to_json(card))]
@@ -156,11 +171,17 @@ fn message(priced: Priced) -> json.Json {
     #(
       "turn",
       json.nullable(entry.turn, fn(turn) {
+        let trace =
+          dict.get(traces, turn.turn_id) |> result.unwrap(steps.Trace([], []))
         json.object(
-          list.append(approval, [
-            #("turn_id", json.string(turn.turn_id)),
-            #("cost", cost(spent)),
-            ..state(turn.state)
+          list.flatten([
+            approval,
+            [
+              #("turn_id", json.string(turn.turn_id)),
+              #("cost", cost(spent)),
+              ..steps_json.fields(trace)
+            ],
+            state(turn.state),
           ]),
         )
       }),

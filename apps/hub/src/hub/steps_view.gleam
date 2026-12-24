@@ -104,7 +104,8 @@ fn tool_outcome(outcome: steps.ToolOutcome) -> List(Element(Nil)) {
   }
 }
 
-fn cut(text: String) -> String {
+/// A long text is cut, and says so.
+pub fn cut(text: String) -> String {
   let length = string.length(text)
   case length > shown_characters {
     False -> text

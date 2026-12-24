@@ -56,7 +56,7 @@ pub fn the_api_says_how_to_sign_in_test() -> Nil {
   assert send(context, ways) == #(200, "{\"kind\":\"token\"}")
   let #(company, _, _) = api_session_support.company(context, "Ada")
   assert send(company, ways)
-    == #(200, "{\"kind\":\"company\",\"path\":\"/login/company\"}")
+    == #(200, "{\"kind\":\"company\",\"path\":\"/login/company?to=app\"}")
 }
 
 pub fn the_token_gives_a_cookie_and_a_form_key_test() -> Nil {

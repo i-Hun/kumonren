@@ -1,23 +1,15 @@
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import type { VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { h } from 'vue'
-import { clearNuxtState } from '#imports'
-import DefaultLayout from '~/layouts/default.vue'
+import App from '~/app.vue'
+import SideMenu from '~/components/SideMenu.vue'
 import PeoplePage from '~/pages/people.vue'
+import { useSessionStore } from '~/stores/session'
 import type { components } from '~/types/api'
+import { hubStandIn, json, refused, type Asked } from '../hubStandIn'
 
 type Person = components['schemas']['PersonAccess']
-type Answer = { status?: number; body: unknown }
-/** A function answers when the request arrives. */
-type Answers = Record<string, Answer | (() => Answer | Promise<Answer>)>
-
-interface Asked {
-  method: string
-  path: string
-  formKey: string | null
-  body: string
-}
+type Routes = Parameters<typeof hubStandIn>[0]
 
 const onlyAdministrators = 'Only an administrator decides who may enter.'
 
@@ -37,47 +29,31 @@ const ann = person('Ann', { administrator: true })
 const ada = person('Ada', { access: 'waiting' })
 const bob = person('Bob')
 
-function signedIn(administrator = true): Answer {
-  return { body: { person: { id: 'ann', name: 'Ann' }, form_key: 'key-1', administrator } }
-}
+const signedIn = (administrator = true, id = 'ann') =>
+  json({ person: { id, name: id }, form_key: 'key-1', administrator })
+const list = (...people: Person[]) => json({ people })
 
-/** A hub that answers from a table of `METHOD path`, and keeps what it was
- * asked. The table may change between requests. */
-function hub(answers: Answers): Asked[] {
-  const asked: Asked[] = []
-  vi.stubGlobal('fetch', async (request: Request) => {
-    const path = new URL(request.url).pathname
-    asked.push({
-      method: request.method,
-      path,
-      formKey: request.headers.get('x-form-key'),
-      body: request.method === 'GET' ? '' : await request.text(),
-    })
-    const found = answers[`${request.method} ${path}`] ?? {
-      status: 404,
-      body: { error: 'unknown_person' },
-    }
-    const answer = typeof found === 'function' ? await found() : found
-    return new Response(JSON.stringify(answer.body), {
-      status: answer.status ?? 200,
-      headers: { 'content-type': 'application/json' },
-    })
-  })
-  return asked
+/** A hub where Ann is signed in. The routes may change between requests. */
+function hub(more: Routes) {
+  const routes: Routes = {
+    'GET /api/v1/me': [signedIn()],
+    'GET /api/v1/sign-in': [json({ kind: 'token' })],
+    ...more,
+  }
+  const standIn = hubStandIn(routes)
+  vi.stubGlobal('fetch', standIn.fetch)
+  return { ...standIn, routes }
 }
 
 let page: VueWrapper
 
-async function open(people: Person[], answers: Answers = {}) {
-  const table: Answers = {
-    'GET /api/v1/me': signedIn(),
-    'GET /api/v1/people': { body: { people } },
-    ...answers,
-  }
-  const asked = hub(table)
-  page = await mountSuspended(PeoplePage)
-  await vi.waitFor(() => expect(page.text()).toContain(people[0]!.name))
-  return { asked, table }
+/** The page alone, or inside the whole application. */
+async function open(people: Person[], more: Routes = {}, whole = false) {
+  const standIn = hub({ 'GET /api/v1/people': [list(...people)], ...more })
+  if (!whole) await useSessionStore().load()
+  page = await mountSuspended(whole ? App : PeoplePage, { route: '/people' })
+  await vi.waitFor(() => expect(page.text()).toContain(people[0]!.subject))
+  return standIn
 }
 
 /** A button of the page by its accessible name. */
@@ -97,32 +73,36 @@ async function answerDialog(name: string) {
   await vi.waitFor(() => expect(dialog()).toBeNull())
 }
 
-const changesOf = (asked: Asked[]) => asked.filter((request) => request.method !== 'GET')
+const changesOf = (asked: Asked[]) => asked.filter(({ method }) => method !== 'GET')
 
 afterEach(() => {
   page?.unmount()
+  // The store outlives a test.
+  useSessionStore().$patch({ status: 'unknown', person: null, pagesOf: null, administrator: false })
   vi.unstubAllGlobals()
-  clearNuxtState()
 })
 
 describe('people', () => {
   it('shows who waits first and lets them in with the form key', async () => {
-    const { asked } = await open([ada, ann], {
-      'PUT /api/v1/people/ada/access': { body: { ...ada, access: 'admitted' } },
+    const { asked, to } = await open([ada, ann], {
+      'PUT /api/v1/people/ada/access': [json({ ...ada, access: 'admitted' })],
     })
 
-    expect(page.findAll('h2').map((one) => one.text())).toEqual(['Waiting for you (1)', 'People'])
+    expect(page.findAll('h2').map((one) => one.text())).toEqual([
+      'Waiting for you (1)',
+      'Everybody else',
+    ])
     expect(page.text()).toContain('Asked on December 24, 2026')
     expect(page.find('time').attributes('datetime')).toBe(ada.first_seen_at)
     await button('Let in Ada')!.trigger('click')
 
     await vi.waitFor(() => expect(page.find('[role="status"]').text()).toBe('Ada may sign in now.'))
-    expect(page.findAll('h2').map((one) => one.text())).toEqual(['People'])
+    expect(page.findAll('h2')).toEqual([])
     expect(button('Shut out Ada')).toBeDefined()
     const [sent] = changesOf(asked)
-    expect(sent!.formKey).toBe('key-1')
-    expect(JSON.parse(sent!.body)).toEqual({ admitted: true })
-    expect(asked.filter((request) => request.path === '/api/v1/people')).toHaveLength(1)
+    expect(sent!.headers.get('x-form-key')).toBe('key-1')
+    expect(sent!.body).toEqual({ admitted: true })
+    expect(to('GET', '/api/v1/people')).toHaveLength(1)
   })
 
   it('sends nothing when shutting out is cancelled', async () => {
@@ -138,35 +118,33 @@ describe('people', () => {
 
   it('shuts a person out after the question', async () => {
     const { asked } = await open([ann, bob], {
-      'PUT /api/v1/people/bob/access': { body: { ...bob, access: 'shut_out' } },
+      'PUT /api/v1/people/bob/access': [json({ ...bob, access: 'shut_out' })],
     })
 
     await button('Shut out Bob')!.trigger('click')
     await answerDialog('Shut out')
 
     await vi.waitFor(() => expect(page.find('[role="status"]').text()).toBe('Bob is shut out.'))
-    expect(changesOf(asked).map((request) => JSON.parse(request.body))).toEqual([
-      { admitted: false },
-    ])
+    expect(changesOf(asked).map((request) => request.body)).toEqual([{ admitted: false }])
     expect(button('Let in again Bob')).toBeDefined()
     expect(button('Shut out Bob')).toBeUndefined()
   })
 
   it('lets a person in again without a question', async () => {
     const { asked } = await open([ann, { ...bob, access: 'shut_out' }], {
-      'PUT /api/v1/people/bob/access': { body: bob },
+      'PUT /api/v1/people/bob/access': [json(bob)],
     })
 
     await button('Let in again Bob')!.trigger('click')
 
     await vi.waitFor(() => expect(button('Shut out Bob')).toBeDefined())
-    expect(JSON.parse(changesOf(asked)[0]!.body)).toEqual({ admitted: true })
+    expect(changesOf(asked)[0]!.body).toEqual({ admitted: true })
   })
 
   it('makes every other button wait while a change runs', async () => {
-    let answer = (_: Answer) => {}
-    const held = new Promise<Answer>((resolve) => (answer = resolve))
-    const { asked } = await open([ada, ann, bob], { 'PUT /api/v1/people/ada/access': () => held })
+    let answer = (_: Response) => {}
+    const held = new Promise<Response>((resolve) => (answer = resolve))
+    const { asked } = await open([ada, ann, bob], { 'PUT /api/v1/people/ada/access': [() => held] })
 
     await button('Let in Ada')!.trigger('click')
     await vi.waitFor(() => expect(changesOf(asked)).toHaveLength(1))
@@ -176,14 +154,14 @@ describe('people', () => {
     // The spinner is on the pressed button only.
     expect(button('Let in Ada')!.find('svg').exists()).toBe(true)
     expect(button('Shut out Ada')!.find('svg').exists()).toBe(false)
-    answer({ body: { ...ada, access: 'admitted' } })
+    answer(json({ ...ada, access: 'admitted' })())
     await vi.waitFor(() => expect(button('Shut out Bob')!.attributes('disabled')).toBeUndefined())
     expect(changesOf(asked)).toHaveLength(1)
   })
 
   it('keeps the only administrator and says why', async () => {
-    const { asked } = await open([ann, bob], {
-      'PUT /api/v1/people/ann/access': { status: 409, body: { error: 'last_administrator' } },
+    const { to } = await open([ann, bob], {
+      'PUT /api/v1/people/ann/access': [refused('last_administrator', 409)],
     })
 
     await button('Shut out Ann')!.trigger('click')
@@ -196,14 +174,13 @@ describe('people', () => {
       ),
     )
     expect(button('Shut out Ann')).toBeDefined()
-    await vi.waitFor(() =>
-      expect(asked.filter((request) => request.path === '/api/v1/people')).toHaveLength(2),
-    )
+    await vi.waitFor(() => expect(to('GET', '/api/v1/people')).toHaveLength(2))
     expect(page.find('[role="alert"]').exists()).toBe(true)
   })
 
   it('shows no list to somebody who is not an administrator and asks for none', async () => {
-    const asked = hub({ 'GET /api/v1/me': signedIn(false) })
+    const { asked } = hub({ 'GET /api/v1/me': [signedIn(false)] })
+    await useSessionStore().load()
 
     page = await mountSuspended(PeoplePage)
 
@@ -213,9 +190,10 @@ describe('people', () => {
   })
 
   it('takes the list away when the right is gone meanwhile', async () => {
-    const { table } = await open([ann, bob])
-    table['PUT /api/v1/people/bob/access'] = { status: 403, body: { error: 'forbidden' } }
-    table['GET /api/v1/people'] = { status: 403, body: { error: 'forbidden' } }
+    await open([ann, bob], {
+      'PUT /api/v1/people/bob/access': [refused('forbidden', 403)],
+      'GET /api/v1/people': [list(ann, bob), refused('forbidden', 403)],
+    })
 
     await button('Shut out Bob')!.trigger('click')
     await answerDialog('Shut out')
@@ -225,18 +203,38 @@ describe('people', () => {
   })
 
   it('ends signed out after shutting oneself out', async () => {
-    const { table } = await open([ann, bob])
+    const { routes } = await open([ann, bob], {}, true)
     // The session is alive until the hub makes the change.
-    table['PUT /api/v1/people/ann/access'] = () => {
-      table['GET /api/v1/me'] = { status: 401, body: { error: 'unauthorized' } }
-      return { body: { ...ann, access: 'shut_out', administrator: false } }
-    }
+    routes['PUT /api/v1/people/ann/access'] = [
+      () => {
+        routes['GET /api/v1/me'] = [refused('unauthorized', 401)]
+        return json({ ...ann, access: 'shut_out', administrator: false })()
+      },
+    ]
 
     await button('Shut out Ann')!.trigger('click')
     await answerDialog('Shut out')
 
-    await vi.waitFor(() => expect(page.text()).toContain('Sign in first'))
+    await vi.waitFor(() => expect(page.text()).toContain('Local access token'))
     expect(page.text()).not.toContain('Bob')
+  })
+
+  it('reads the list again when the person is back after the session ended', async () => {
+    const { routes, to } = await open([ann, bob], {}, true)
+    const session = useSessionStore()
+    routes['PUT /api/v1/people/bob/access'] = [refused('unauthorized', 401)]
+    await button('Shut out Bob')!.trigger('click')
+    await answerDialog('Shut out')
+    await vi.waitFor(() => expect(page.text()).toContain('Local access token'))
+    expect(to('GET', '/api/v1/people')).toHaveLength(1)
+
+    routes['GET /api/v1/people'] = [list(ann, person('Cleo'))]
+    await session.load()
+
+    await vi.waitFor(() => expect(page.text()).toContain('subject-of-cleo'))
+    expect(page.text()).not.toContain('Bob')
+    expect(page.find('[role="alert"]').exists()).toBe(false)
+    expect(to('GET', '/api/v1/people')).toHaveLength(2)
   })
 
   it('shows a name as text, never as HTML', async () => {
@@ -268,35 +266,15 @@ describe('people', () => {
 })
 
 describe('the link to the people', () => {
-  const inLayout = () => mountSuspended(DefaultLayout, { slots: { default: () => h(PeoplePage) } })
+  it('is there for an administrator only', async () => {
+    hub({ 'GET /api/v1/me': [signedIn(), signedIn(false, 'bob')] })
+    const session = useSessionStore()
+    await session.load()
+    page = await mountSuspended(SideMenu)
+    expect(page.find('a[href="/app/people"]').text()).toBe('People')
 
-  it('is there for an administrator, and the session is read once', async () => {
-    const asked = hub({
-      'GET /api/v1/me': signedIn(),
-      'GET /api/v1/people': { body: { people: [ann] } },
-    })
-
-    page = await inLayout()
-
-    await vi.waitFor(() => expect(page.find('nav').text()).toContain('People'))
-    await vi.waitFor(() => expect(page.text()).toContain('subject-of-ann'))
-    expect(asked.filter((request) => request.path === '/api/v1/me')).toHaveLength(1)
-  })
-
-  it('is there on a page that needs no session', async () => {
-    hub({ 'GET /api/v1/me': signedIn() })
-
-    page = await mountSuspended(DefaultLayout)
-
-    await vi.waitFor(() => expect(page.find('nav').text()).toContain('People'))
-  })
-
-  it('is not there for anybody else', async () => {
-    hub({ 'GET /api/v1/me': signedIn(false) })
-
-    page = await inLayout()
-
-    await vi.waitFor(() => expect(page.text()).toContain(onlyAdministrators))
+    await session.load()
+    await vi.waitFor(() => expect(page.text()).toContain('bob'))
     expect(page.find('nav').text()).not.toContain('People')
   })
 })

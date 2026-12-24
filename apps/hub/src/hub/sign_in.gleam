@@ -29,6 +29,13 @@ const guest_cookie = "kumoren_guest"
 
 const guest_seconds = 3600
 
+/// Where the new interface sends a person of a company. The return leads back
+/// to it.
+pub const app_path = "/login/company?to=app"
+
+/// Before an attempt of the new interface. No attempt starts so.
+const from_app = "app:"
+
 pub fn handle(request: Request, ctx: Context) -> Response {
   case wisp.path_segments(request), ctx.company {
     ["login"], None -> local(request, ctx)
@@ -125,7 +132,7 @@ fn local(request: Request, ctx: Context) -> Response {
         pages.denied()
       })
       case people.sign_in_local(ctx.people) {
-        Ok(signed_in) -> welcome(request, ctx, signed_in)
+        Ok(signed_in) -> welcome(request, ctx, signed_in, "/")
         Error(refusal) -> refuse(refusal)
       }
     }
@@ -143,7 +150,12 @@ fn begin(request: Request, provider: people.Provider) -> Response {
   let attempt = people.new_attempt()
   case people.sign_in_url(provider, attempt) {
     Ok(address) -> {
-      let value = stamp(people.attempt_to_text(attempt), people.attempt_seconds)
+      let from = case list.key_find(wisp.get_query(request), "to") {
+        Ok("app") -> from_app
+        Ok(_) | Error(Nil) -> ""
+      }
+      let value =
+        stamp(from <> people.attempt_to_text(attempt), people.attempt_seconds)
       wisp.redirect(address)
       |> cookies.put(
         request,
@@ -157,8 +169,8 @@ fn begin(request: Request, provider: people.Provider) -> Response {
   }
 }
 
-/// It always leads to the first page: an address from the request would let
-/// another site choose where a fresh session goes.
+/// It leads to the first page of the interface that began. An address from the
+/// request would let another site choose where a fresh session goes.
 fn finish(
   request: Request,
   ctx: Context,
@@ -166,10 +178,14 @@ fn finish(
 ) -> Response {
   use <- wisp.require_method(request, Get)
   let query = wisp.get_query(request)
-  let attempt =
-    cookies.signed(request, ctx, attempt_cookie)
-    |> result.try(unstamp)
-    |> result.try(people.attempt_from_text)
+  let kept = cookies.signed(request, ctx, attempt_cookie) |> result.try(unstamp)
+  let #(first_page, kept) = case
+    result.try(kept, string.split_once(_, from_app))
+  {
+    Ok(#("", attempt)) -> #("/app/", Ok(attempt))
+    Ok(_) | Error(Nil) -> #("/", kept)
+  }
+  let attempt = result.try(kept, people.attempt_from_text)
   let outcome = case
     attempt,
     list.key_find(query, "state"),
@@ -193,7 +209,7 @@ fn finish(
     _, _, _ -> Error(people.AttemptRefused)
   }
   case outcome {
-    Ok(signed_in) -> welcome(request, ctx, signed_in)
+    Ok(signed_in) -> welcome(request, ctx, signed_in, first_page)
     Error(refusal) -> {
       case refusal {
         people.ProviderRefused(..) | people.AttemptRefused ->
@@ -255,8 +271,9 @@ fn welcome(
   request: Request,
   ctx: Context,
   signed_in: people.SignedIn,
+  first_page: String,
 ) -> Response {
-  wisp.redirect("/")
+  wisp.redirect(first_page)
   |> cookies.keep_session(request, ctx, signed_in.cookie)
 }
 

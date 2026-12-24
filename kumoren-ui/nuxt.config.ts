@@ -21,7 +21,7 @@ export default defineNuxtConfig({
   // The colors of Nuxt UI belong here and not in `app/app.config.ts`: Nuxt reads
   // that file at run time, too late for the CSS of `modules/static-ui-colors`.
   appConfig: {
-    ui: { colors: { primary: 'green', neutral: 'slate' } },
+    ui: { colors: { primary: 'teal', neutral: 'slate' } },
   },
   // Its default puts a `<style>` element into the page when the theme changes.
   colorMode: { disableTransition: false },

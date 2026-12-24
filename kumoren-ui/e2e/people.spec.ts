@@ -1,13 +1,11 @@
-import { expect, test } from './clean'
-import { signIn } from './signIn'
+import { expect, signIn, test } from './fixtures'
 
 // The hub refuses to shut the local user out.
-test.use({ mayBeKept: true })
+test.use({ refusals: ['401 /api/v1/me', '409 /api/v1/people/local/access'] })
 
 test('an administrator sees the people, and the local user stays', async ({ page }) => {
-  await signIn(page)
-
   await page.goto('/app/')
+  await signIn(page)
   await page.getByRole('link', { name: 'People' }).click()
   await expect(page.getByRole('heading', { name: 'People', level: 1 })).toBeVisible()
   const row = page.getByRole('listitem').filter({ hasText: 'Local user' })

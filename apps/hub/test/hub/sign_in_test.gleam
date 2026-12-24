@@ -258,6 +258,23 @@ pub fn no_address_from_outside_is_followed_test() -> Nil {
   assert response.get_header(response, "location") == Ok("/")
 }
 
+/// The new interface asks to be returned to. It can name itself and nothing else.
+pub fn a_sign_in_returns_to_the_interface_that_began_it_test() -> Nil {
+  let ctx = company(process.new_subject())
+  let returned_to = fn(query) {
+    let begun = get(ctx, "/login/company" <> query, "")
+    let assert Ok(address) = response.get_header(begun, "location")
+    let assert Ok(#("", state)) = string.split_once(address, page)
+    let attempt = cookie(begun, "__Host-kumoren_attempt")
+    let response = return(ctx, attempt, state, "good")
+    response.get_header(response, "location")
+  }
+  assert returned_to("?to=app") == Ok("/app/")
+  assert returned_to("") == Ok("/")
+  assert returned_to("?to=https://evil.example") == Ok("/")
+  assert returned_to("?to=//evil.example") == Ok("/")
+}
+
 /// The names of the local user are free for a person of the company: they lead
 /// to conversations of their own.
 pub fn a_person_of_a_company_sees_only_their_own_test() -> Nil {

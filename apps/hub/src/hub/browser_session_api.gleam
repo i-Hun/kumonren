@@ -13,6 +13,7 @@ import hub/cookies
 import hub/person_answers
 import hub/record
 import hub/reply
+import hub/sign_in
 import people.{type Person}
 import rights
 import wisp.{type Request, type Response}
@@ -24,7 +25,7 @@ pub fn ways(_request: Request, context: Context) -> Response {
     None -> [#("kind", json.string("token"))]
     Some(_) -> [
       #("kind", json.string("company")),
-      #("path", json.string("/login/company")),
+      #("path", json.string(sign_in.app_path)),
     ]
   }
   reply.ok(fields, 200)

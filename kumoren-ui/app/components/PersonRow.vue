@@ -24,10 +24,9 @@ const askedOn = computed(() =>
         <strong class="min-w-0 font-semibold wrap-anywhere text-highlighted">{{
           person.name
         }}</strong>
-        <UBadge v-if="person.administrator" color="neutral" variant="subtle">Administrator</UBadge>
-        <UBadge v-if="person.access === 'shut_out'" color="neutral" variant="subtle">
-          Shut out
-        </UBadge>
+        <!-- Plain words: a badge looks like the button "Shut out" beside it. -->
+        <span v-if="person.administrator" class="text-sm">Administrator</span>
+        <span v-if="person.access === 'shut_out'" class="text-sm text-error">Shut out</span>
       </div>
       <p class="text-sm wrap-anywhere text-muted">{{ person.subject }}</p>
       <p v-if="waiting" class="text-sm text-muted">
