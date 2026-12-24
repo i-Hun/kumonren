@@ -60,7 +60,7 @@ Sources: Omnara [overview.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a
 | Goal work with an independent check | no | partial | no | #134 | t_b2153b10 |
 | Schedules, webhooks and wake-ups | yes | partial | no | #135 | t_d489326e |
 | Skills with versions, review, sharing | yes | partial | yes | — | — |
-| Skill and plugin package import | yes | yes | no | #292 | t_58dc5174 |
+| Skill and plugin package import | partial | yes | no | #292 | t_58dc5174 |
 | Memory the agent reads and writes, with search | partial | partial | no | #70 | t_7b9a4cef |
 | Memory screen | yes | partial | no | #305 | t_0892e939 |
 | Import from another platform | partial | partial | no | #231 | t_1d58de5f |
