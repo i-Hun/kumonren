@@ -276,3 +276,9 @@ pub fn a_named_file_that_is_not_there_is_reported_and_hooks_stay_test() -> Nil {
   ]
   assert left_of(missing) == [#("cfg/.mcp.json", "unreadable_manifest")]
 }
+
+pub fn a_named_file_with_an_unseen_path_is_not_repeated_test() -> Nil {
+  let manifest = "{\"mcpServers\":\"x\\u0000\\u202ey\"}"
+  assert left_of([file(".claude-plugin/plugin.json", manifest)])
+    == [#(".claude-plugin/plugin.json", "unreadable_manifest")]
+}

@@ -34,6 +34,8 @@ const name_limit = 100
 
 const url_limit = 2000
 
+const path_limit = 500
+
 /// What one manifest names: the servers by name, whether it has hooks, and the
 /// other files with servers.
 type Manifest {
@@ -70,7 +72,7 @@ pub fn read(entries: List(Entry)) -> #(List(Server), List(LeftOut)) {
   let taken =
     walk(files, named, [], Taken([], [], set.new(), manifest_limit, 0))
   let #(servers, left_out) = kept(list.reverse(taken.found))
-  // Hooks and whole files first, so that a cut takes servers only.
+  // Hooks and whole files first, so that a cut takes servers before them.
   let report = list.append(list.reverse(taken.about), left_out)
   case list.drop(report, report_limit) {
     [] -> #(servers, report)
@@ -186,8 +188,17 @@ fn add(
     list.fold(manifest.servers, taken.found, fn(found, named) {
       [server(wanted.path, named), ..found]
     })
+  // A path goes into the report and the database, so it is looked at first.
+  let #(named, unseen) =
+    list.partition(manifest.more, fn(other) {
+      string.length(other) <= path_limit && is_seen(other)
+    })
+  let about = case unseen {
+    [] -> about
+    _ -> [LeftOut(wanted.path, "unreadable_manifest"), ..about]
+  }
   let more =
-    list.map(manifest.more, fn(other) {
+    list.map(named, fn(other) {
       let other = case other {
         "./" <> rest -> rest
         _ -> other
