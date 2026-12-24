@@ -18,6 +18,7 @@ import hub/gateway.{type Gateway}
 import hub/record
 import hub/reply
 import hub/send_record
+import hub/send_reply
 import hub/turn_access
 import identity
 import sessions
@@ -48,9 +49,6 @@ const call_id_limit = 256
 
 const arguments_text =
   "not sent: the arguments must be an object with the string \"text\" alone"
-
-const unknown_text =
-  "outcome unknown: it may or may not have been sent, and it will not be sent again. To try again make a new call: the person is asked again"
 
 type Call {
   Call(grant: identity.Grant, id: String, arguments: String)
@@ -159,10 +157,7 @@ fn holding(
 }
 
 fn content(text: String) -> Response {
-  reply.ok(
-    [#("state", json.string("done")), #("content", json.string(text))],
-    200,
-  )
+  send_reply.done(text)
 }
 
 fn refuse(
@@ -198,7 +193,7 @@ fn recorded(
   ))
   case record {
     Some(approvals.Send(result: Some(result))) -> content(result)
-    Some(approvals.Send(result: None)) -> content(unknown_text)
+    Some(approvals.Send(result: None)) -> send_reply.unknown()
     None -> otherwise()
   }
 }
@@ -343,7 +338,11 @@ fn send_once(
     |> result.map_error(fn(failure) { Stored(send_record.unavailable(failure)) })
   }
   case used {
-    Ok(Nil) -> content(deliver(context, gateway, call, text, id, owner))
+    Ok(Nil) ->
+      case deliver(context, gateway, call, text, id, owner) {
+        Ok(result) -> content(result)
+        Error(Nil) -> send_reply.unknown()
+      }
     Error(Stored(approvals.AlreadyUsed)) -> {
       use <- recorded(context, call)
       reply.defect("a used yes without a send record")
@@ -360,7 +359,7 @@ fn deliver(
   text: String,
   id: String,
   owner: String,
-) -> String {
+) -> Result(String, Nil) {
   let body =
     json.object([
       #("tool", json.string(tool)),
@@ -377,7 +376,7 @@ fn deliver(
   case gateway(json.to_string(body)) {
     Error(Nil) -> {
       record.keep(context, finished(audit.Unconfirmed))
-      unknown_text
+      Error(Nil)
     }
     Ok(result) -> {
       let entry = finished(audit.Done)
@@ -394,7 +393,7 @@ fn deliver(
         Error(refusal) ->
           wisp.log_error("send result not saved: " <> string.inspect(refusal))
       }
-      result
+      Ok(result)
     }
   }
 }
