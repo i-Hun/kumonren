@@ -48,11 +48,13 @@ pub fn handle(request: Request, context: Context, turn_id: String) -> Response {
     use call_id <- decode.field("call_id", decode.string)
     use name <- decode.field("tool", decode.string)
     use arguments <- decode.field("arguments", decode.string)
-    decode.success(#(call_id, name, arguments))
+    // An engine from before lists of calls does not say.
+    use whole <- decode.optional_field("whole", False, decode.bool)
+    decode.success(#(call_id, name, arguments, whole))
   }
   case decode.run(body, decoder) {
     Error(_) -> reply.problem("invalid_body", 422)
-    Ok(#(call_id, name, arguments)) -> {
+    Ok(#(call_id, name, arguments, whole)) -> {
       use <- bool.guard(
         !held_call.valid_id(call_id),
         reply.problem("invalid_body", 422),
@@ -75,7 +77,7 @@ pub fn handle(request: Request, context: Context, turn_id: String) -> Response {
           })
           use <- holding(context, grant)
           let token = reply.bearer(request) |> result.unwrap("")
-          tools_api.run(context, mcp, token, call)
+          tools_api.run(context, mcp, token, call, whole:)
         }
         _, _ -> denied(context, grant)
       }
