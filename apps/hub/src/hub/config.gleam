@@ -173,9 +173,8 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use model_profile <- result.try(profile(get))
   use route <- result.try(route(get, model))
   use input_tokens <- result.try(input_tokens(get))
-  use input_price <- result.try(positive(get, "KUMOREN_INPUT_PRICE"))
   use route <- result.try(
-    route_setting.read(get, route, input_price:, input_tokens:)
+    route_setting.read(get, route, input_tokens:)
     |> result.map_error(Invalid),
   )
   use timeout_seconds <- result.try(model_timeout_seconds(get))

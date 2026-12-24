@@ -15,10 +15,10 @@ const input_share = 4
 pub fn read(
   get: fn(String) -> Result(String, Nil),
   route: models.Route,
-  input_price input_price: Int,
   input_tokens input_tokens: Int,
 ) -> Result(models.Route, String) {
   use route <- result.try(images(get, route, input_tokens))
+  use input_price <- result.try(price(get, "KUMOREN_INPUT_PRICE", 0, True))
   cache(get, route, input_price)
 }
 

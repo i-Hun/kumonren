@@ -57,12 +57,12 @@ fn caching_hub(db: pog.Connection, counts: String) -> Context {
       #("KUMOREN_PROMPT_CACHE", "cache_control"),
       #("KUMOREN_CACHED_INPUT_PRICE", "100000"),
       #("KUMOREN_CACHE_WRITE_PRICE", "1250000"),
+      #("KUMOREN_INPUT_PRICE", "1000000"),
     ])
   let assert Ok(route) =
     route_setting.read(
       dict.get(settings, _),
       context.route,
-      input_price: 1_000_000,
       input_tokens: context.input_tokens,
     )
   Context(..context, route:)

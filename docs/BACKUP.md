@@ -1,6 +1,6 @@
 # Backup and restore
 
-The scripts are in [deploy/backup](../deploy/backup). A backup is a directory on the computer of the operator: no object storage ([ADR-0052](adr/0052-no-object-storage-yet.md)). Nothing stops for it. Encrypt that disk and copy it to another place: it holds conversations and the files of people.
+Scripts: [deploy/backup](../deploy/backup). A backup is a directory on the computer of the operator: no object storage ([ADR-0052](adr/0052-no-object-storage-yet.md)). Nothing stops for it. Encrypt that disk and copy it to another place: it holds conversations and the files of people.
 
 ## What is copied
 

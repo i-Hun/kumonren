@@ -113,7 +113,8 @@ pub fn expected_answer(draft: String) -> domain.Answer {
   domain.Answer(
     deltas: expected_deltas(report_a(), report_b()),
     total_sessions_delta: expected_aggregate(report_a(), report_b()),
-    draft: draft, cache: domain.no_cache)
+    draft: draft,
+  )
 }
 
 fn expected_deltas(a: List(Row), b: List(Row)) -> List(domain.Delta) {

@@ -71,15 +71,15 @@ fn marks(asked: List(input.Message)) -> List(Int) {
   let instructions =
     last(fn(message) {
       case message {
-        input.Text(role: "system", ..) -> True
-        _ -> False
+        input.Text(role:, ..) -> role == "system"
+        input.Assistant(..) | input.ToolResult(..) -> False
       }
     })
   let end =
     last(fn(message) {
       case message {
         input.ToolResult(..) -> True
-        _ -> False
+        input.Text(..) | input.Assistant(..) -> False
       }
     })
     |> result.lazy_or(fn() { last(fn(_) { True }) })
