@@ -2,7 +2,7 @@
 //// and `docs/openapi.json` describes each of them; a test compares the two.
 
 import gleam/bytes_tree
-import gleam/http.{type Method, Get, Post, Put}
+import gleam/http.{type Method, Delete, Get, Post, Put}
 import gleam/http/request.{type Request as HttpRequest} as http_request
 import gleam/http/response.{type Response as HttpResponse}
 import gleam/list
@@ -11,6 +11,7 @@ import gleam/result
 import hub/access
 import hub/approval_api
 import hub/context.{type Context}
+import hub/file_api
 import hub/reply
 import hub/session_api
 import hub/sign_in
@@ -45,7 +46,7 @@ pub type Run {
 }
 
 pub fn routes() -> List(Route) {
-  [
+  list.append(file_routes(), [
     Route(Post, ["sessions", "{name}", "messages"], personal(send_message)),
     Route(Get, ["sessions", "{name}"], personal(read_session)),
     Route(
@@ -108,6 +109,21 @@ pub fn routes() -> List(Route) {
       personal(answer_card),
     ),
     Route(Get, ["turns", "{turn_id}", "events"], Stream(read_events)),
+  ])
+}
+
+/// The files of a conversation, with either agent.
+fn file_routes() -> List(Route) {
+  use #(method, path, serve) <- list.flat_map([
+    #(Post, ["files"], upload_file),
+    #(Get, ["files"], of_session(file_api.index)),
+    #(Get, ["files", "{id}"], of_session(file_api.download)),
+    #(Delete, ["files", "{id}"], of_session(file_api.remove)),
+  ])
+  let path = ["sessions", "{name}", ..path]
+  [
+    Route(method, path, personal(serve)),
+    Route(method, ["teams", "{team}", ..path], of_team(serve)),
   ]
 }
 
@@ -218,8 +234,6 @@ fn values(
   }
 }
 
-/// A turn of a team gets a sandbox of its own, so without sandboxes its
-/// message is refused before anything is stored.
 fn send_message(
   request: Request,
   context: Context,
@@ -227,25 +241,45 @@ fn send_message(
   agent: Agent,
   values: List(String),
 ) -> Response {
-  let accept = fn(sandbox_name) {
-    session_api.accept_message(request, context, _, sandbox_name)
-  }
   use name <- only(values)
+  use session_id, sandbox_name <- opened(context, person, agent, name)
+  session_api.accept_message(request, context, session_id, sandbox_name)
+}
+
+/// A file may come before the first message.
+fn upload_file(
+  request: Request,
+  context: Context,
+  person: Person,
+  agent: Agent,
+  values: List(String),
+) -> Response {
+  use name <- only(values)
+  use session_id, _ <- opened(context, person, agent, name)
+  file_api.upload(request, context, person, session_id)
+}
+
+/// The conversation, a new one if there was none, and the name of its sandbox.
+/// A turn of a team gets a sandbox of its own, so without sandboxes nothing is
+/// stored for it.
+fn opened(
+  context: Context,
+  person: Person,
+  agent: Agent,
+  name: String,
+  next: fn(String, String) -> Response,
+) -> Response {
   case agent {
     Personal ->
-      access.open_conversation(context, person, name, accept(person.id))
+      access.open_conversation(context, person, name, next(_, person.id))
     Team(team) -> {
       use <- access.require_member(context, person, team)
       case access.sandbox(context) {
         None -> reply.problem("no_sandbox", 409)
-        Some(_) ->
-          access.open_team_conversation(
-            context,
-            person,
-            team,
-            name,
-            accept(sessions.per_turn_sandbox),
-          )
+        Some(_) -> {
+          let next = next(_, sessions.per_turn_sandbox)
+          access.open_team_conversation(context, person, team, name, next)
+        }
       }
     }
   }
@@ -270,6 +304,21 @@ fn found(
     Personal -> access.require_conversation(context, person, name, next)
     Team(team) ->
       access.require_team_conversation(context, person, team, name, next)
+  }
+}
+
+/// `serve` gets the session and the rest of the values.
+fn of_session(
+  serve: fn(Context, Person, String, List(String)) -> Response,
+) -> Conversation {
+  fn(_request, context, person, agent, values) {
+    case values {
+      [name, ..rest] -> {
+        use session_id <- found(context, person, agent, name)
+        serve(context, person, session_id, rest)
+      }
+      [] -> wisp.not_found()
+    }
   }
 }
 

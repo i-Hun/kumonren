@@ -9,6 +9,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/approval_api
 import hub/context.{type Context}
+import hub/file_api
 import hub/reply
 import sessions
 import storage
@@ -24,14 +25,21 @@ pub fn accept_message(
   let request_key =
     request.get_header(request, "idempotency-key") |> result.unwrap("")
   use body <- wisp.require_json(request)
-  case decode.run(body, decode.at(["text"], decode.string)) {
+  let decoder = {
+    use text <- decode.field("text", decode.string)
+    use files <- decode.optional_field("files", [], decode.list(decode.string))
+    decode.success(#(text, files))
+  }
+  case decode.run(body, decoder) {
     Error(_) -> reply.problem("invalid_body", 422)
-    Ok(text) ->
+    Ok(#(text, files)) -> {
+      use text <- file_api.named(context, session_id, text, files)
       case context.accept_message(session_id, request_key, text, sandbox_name) {
         Ok(sessions.Accepted(sequence:)) -> receipt(sequence, False)
         Ok(sessions.Replayed(sequence:)) -> receipt(sequence, True)
         Error(refusal) -> reply.refuse(refusal)
       }
+    }
   }
 }
 

@@ -30,8 +30,10 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
-                        /** @description Not only whitespace, no null character. */
+                        /** @description No null character. Only whitespace needs a file. */
                         text: string;
+                        /** @description Ids of up to 10 files of this conversation. The stored text gets a line for each. */
+                        files?: string[];
                     };
                 };
             };
@@ -76,7 +78,7 @@ export interface paths {
                 };
                 413: components["responses"]["TooLarge"];
                 415: components["responses"]["UnsupportedType"];
-                /** @description invalid_body, invalid_session_id, invalid_idempotency_key, invalid_sandbox_name, empty_text, null_character, text_too_long */
+                /** @description invalid_body, invalid_session_id, invalid_idempotency_key, invalid_sandbox_name, empty_text, null_character, text_too_long, too_many_files, unknown_file */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -84,7 +86,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "invalid_body" | "invalid_session_id" | "invalid_idempotency_key" | "invalid_sandbox_name" | "empty_text" | "null_character" | "text_too_long";
+                            error: "invalid_body" | "invalid_session_id" | "invalid_idempotency_key" | "invalid_sandbox_name" | "empty_text" | "null_character" | "text_too_long" | "too_many_files" | "unknown_file";
                         };
                     };
                 };
@@ -163,6 +165,270 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{name}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The files of a conversation with the own agent, the oldest first. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Name of the conversation. */
+                    name: components["parameters"]["Name"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Files of the person and of the agent. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            files: components["schemas"]["File"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description unknown_session */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_session";
+                        };
+                    };
+                };
+                /** @description invalid_session_id */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_session_id";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        /** Keep a file for a message with the own agent. The body is the file. The same file under the same name is kept once and gives the same id. The first file opens the conversation. */
+        post: {
+            parameters: {
+                query: {
+                    /** @description Name of the file. Only the part after the last slash counts, without control characters, and its last 200 bytes. */
+                    name: string;
+                };
+                header?: never;
+                path: {
+                    /** @description Name of the conversation. */
+                    name: components["parameters"]["Name"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            responses: {
+                /** @description Kept. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["File"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description unknown_session */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_session";
+                        };
+                    };
+                };
+                /** @description no_sandbox, no_room_for_files */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_sandbox" | "no_room_for_files";
+                        };
+                    };
+                };
+                /** @description The file is over 10000000 bytes or did not arrive whole. Nothing is kept. */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": "Content too large";
+                    };
+                };
+                /** @description invalid_session_id, invalid_name, empty_file */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_session_id" | "invalid_name" | "empty_file";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{name}/files/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download a file of a conversation with the own agent. Always an attachment of one type, whatever the file holds. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Name of the conversation. */
+                    name: components["parameters"]["Name"];
+                    /** @description Id of the file. One of another conversation is answered 404 like an unknown one. */
+                    id: components["parameters"]["FileId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The bytes as they were kept. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/octet-stream": string;
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description unknown_session, unknown_file */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_session" | "unknown_file";
+                        };
+                    };
+                };
+                /** @description invalid_session_id */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_session_id";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        /** Delete a file of a conversation with the own agent for good. Messages still name it. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Name of the conversation. */
+                    name: components["parameters"]["Name"];
+                    /** @description Id of the file. One of another conversation is answered 404 like an unknown one. */
+                    id: components["parameters"]["FileId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Deleted. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description unknown_session, unknown_file */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_session" | "unknown_file";
+                        };
+                    };
+                };
+                /** @description invalid_session_id */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_session_id";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
         options?: never;
         head?: never;
         patch?: never;
@@ -386,8 +652,10 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
-                        /** @description Not only whitespace, no null character. */
+                        /** @description No null character. Only whitespace needs a file. */
                         text: string;
+                        /** @description Ids of up to 10 files of this conversation. The stored text gets a line for each. */
+                        files?: string[];
                     };
                 };
             };
@@ -432,7 +700,7 @@ export interface paths {
                 };
                 413: components["responses"]["TooLarge"];
                 415: components["responses"]["UnsupportedType"];
-                /** @description invalid_body, invalid_session_id, invalid_idempotency_key, empty_text, null_character, text_too_long */
+                /** @description invalid_body, invalid_session_id, invalid_idempotency_key, empty_text, null_character, text_too_long, too_many_files, unknown_file */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -440,7 +708,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "invalid_body" | "invalid_session_id" | "invalid_idempotency_key" | "empty_text" | "null_character" | "text_too_long";
+                            error: "invalid_body" | "invalid_session_id" | "invalid_idempotency_key" | "empty_text" | "null_character" | "text_too_long" | "too_many_files" | "unknown_file";
                         };
                     };
                 };
@@ -521,6 +789,278 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{team}/sessions/{name}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The files of a conversation with the agent of a team, the oldest first. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
+                    team: components["parameters"]["Team"];
+                    /** @description Name of the conversation. */
+                    name: components["parameters"]["Name"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Files of the person and of the agent. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            files: components["schemas"]["File"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description unknown_session */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_session";
+                        };
+                    };
+                };
+                /** @description invalid_session_id */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_session_id";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        /** Keep a file for a message with the agent of a team. The body is the file. The same file under the same name is kept once and gives the same id. The first file opens the conversation. */
+        post: {
+            parameters: {
+                query: {
+                    /** @description Name of the file. Only the part after the last slash counts, without control characters, and its last 200 bytes. */
+                    name: string;
+                };
+                header?: never;
+                path: {
+                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
+                    team: components["parameters"]["Team"];
+                    /** @description Name of the conversation. */
+                    name: components["parameters"]["Name"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            responses: {
+                /** @description Kept. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["File"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description unknown_session */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_session";
+                        };
+                    };
+                };
+                /** @description no_sandbox, no_room_for_files */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_sandbox" | "no_room_for_files";
+                        };
+                    };
+                };
+                /** @description The file is over 10000000 bytes or did not arrive whole. Nothing is kept. */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": "Content too large";
+                    };
+                };
+                /** @description invalid_session_id, invalid_name, empty_file */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_session_id" | "invalid_name" | "empty_file";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{team}/sessions/{name}/files/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download a file of a conversation with the agent of a team. Always an attachment of one type, whatever the file holds. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
+                    team: components["parameters"]["Team"];
+                    /** @description Name of the conversation. */
+                    name: components["parameters"]["Name"];
+                    /** @description Id of the file. One of another conversation is answered 404 like an unknown one. */
+                    id: components["parameters"]["FileId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The bytes as they were kept. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/octet-stream": string;
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description unknown_session, unknown_file */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_session" | "unknown_file";
+                        };
+                    };
+                };
+                /** @description invalid_session_id */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_session_id";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        /** Delete a file of a conversation with the agent of a team for good. Messages still name it. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
+                    team: components["parameters"]["Team"];
+                    /** @description Name of the conversation. */
+                    name: components["parameters"]["Name"];
+                    /** @description Id of the file. One of another conversation is answered 404 like an unknown one. */
+                    id: components["parameters"]["FileId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Deleted. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description unknown_session, unknown_file */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_session" | "unknown_file";
+                        };
+                    };
+                };
+                /** @description invalid_session_id */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_session_id";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
         options?: never;
         head?: never;
         patch?: never;
@@ -2056,6 +2596,13 @@ export interface components {
             correction_read: boolean | null;
             turn: components["schemas"]["Turn"];
         };
+        File: {
+            id: string;
+            name: string;
+            bytes: number;
+            /** @description The turn whose agent gave the file. Null when the person attached it. */
+            turn_id: string | null;
+        };
         TurnEvent: {
             sequence: number;
             turn_id: string;
@@ -2201,6 +2748,8 @@ export interface components {
         Version: number;
         /** @description Chosen by the one who proposes. */
         ProposalId: string;
+        /** @description Id of the file. One of another conversation is answered 404 like an unknown one. */
+        FileId: string;
         /** @description Owner of the skill: personal/<person>, team/<name> or company. One that the person may not use is answered 404 like an unknown skill. */
         Scope: string;
     };

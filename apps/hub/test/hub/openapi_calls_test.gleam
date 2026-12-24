@@ -14,6 +14,7 @@ import hub/openapi_broken as broken
 import hub/openapi_calls
 import hub/openapi_card_calls
 import hub/openapi_event_calls
+import hub/openapi_file_calls
 import hub/openapi_skill_calls
 import hub/openapi_skill_sharing_calls
 import hub/openapi_team_calls
@@ -33,6 +34,7 @@ pub fn every_documented_operation_answers_as_described_test() -> Nil {
     Post, "/api/v1/sessions/{name}/turns/{turn_id}/stop" -> stop_turn(of)
     Post, "/api/v1/sessions/{name}/turns/{turn_id}/approvals/{id}" ->
       openapi_card_calls.answer_card(of)
+    _, "/api/v1/sessions/{name}/files" <> _ -> own_files(of)
     _, "/api/v1/teams/" <> _ -> openapi_team_calls.team_operation(of)
     Get, "/api/v1/board" -> read_board(of)
     _, "/api/v1/skills/{name}/access" | _, "/api/v1/skill-proposals" <> _ ->
@@ -49,6 +51,17 @@ fn foreign(context: Context) -> String {
   let assert Ok(session) =
     context.conversations.open(person.id, "theirs", support.fresh("s"))
   session
+}
+
+fn own_files(of: Operation) -> Nil {
+  use db <- support.with_database
+  let context = support.with_sandboxes(support.hub(db, None))
+  let root = "/api/v1/sessions/"
+  let foreign = root <> foreign(context)
+  openapi_file_calls.file_calls(
+    of,
+    openapi_file_calls.Place(context, root, foreign),
+  )
 }
 
 fn send_message(of: Operation) -> Nil {
@@ -88,6 +101,8 @@ fn send_message(of: Operation) -> Nil {
     try(context, 422, message(session, "r-3", "  ")),
     try(context, 422, message(session, "r-3", "a\u{0000}")),
     try(context, 422, message(session, "r-3", string.repeat("a", 32_001))),
+    try(context, 422, openapi_calls.with_unknown_file(path(session), 1)),
+    try(context, 422, openapi_calls.with_unknown_file(path(session), 11)),
     try(broken.accept_fails(context, sessions.InvalidSandboxName), 422, request),
     try(
       broken.accept_fails(context, sessions.StoreDefect("synthetic")),
