@@ -15,6 +15,7 @@ import sessions/decisions
 import sessions/domain
 import sessions/ports.{type StoreError}
 import sessions/sql
+import sessions/stored_state
 import storage
 
 pub fn query(
@@ -93,9 +94,15 @@ pub fn read_turn(
     state_text: row.state,
     claim_key: row.claim_key,
     claim_number: row.claim_number,
-    lease_live: row.lease_live,
-    may_interrupt: row.may_interrupt,
-    stop_requested: row.stop_requested,
+    lease: case row.lease_live {
+      True -> decisions.Live
+      False -> decisions.Expired
+    },
+    interruption: case row.may_interrupt {
+      True -> decisions.InTime
+      False -> decisions.TooLate
+    },
+    stop: stop(row.stop_requested),
     failure_code: row.failure_code,
     answer: row.answer,
     private_draft: row.private_draft,
@@ -103,6 +110,14 @@ pub fn read_turn(
   |> result.map_error(fn(error) {
     defect(decisions.content_defect_to_string(error))
   })
+}
+
+/// The column `stop_requested` as our type.
+pub fn stop(requested: Bool) -> stored_state.Stop {
+  case requested {
+    True -> stored_state.Requested
+    False -> stored_state.NotRequested
+  }
 }
 
 /// Records one audit event in the caller's transaction. The turn row must be

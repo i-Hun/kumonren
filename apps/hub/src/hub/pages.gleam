@@ -173,10 +173,11 @@ fn entry(
 ) -> Element(Nil) {
   let body = case priced.entry.turn {
     None -> {
-      let status = case priced.entry.correction_read {
+      let status = case priced.entry.correction {
         None -> "Queued — waiting for the previous turn."
-        Some(False) -> "Pending correction — reload to check progress."
-        Some(True) -> "Correction read."
+        Some(sessions.Unread) ->
+          "Pending correction — reload to check progress."
+        Some(sessions.Read) -> "Correction read."
       }
       [h.p([], [h.text(status)])]
     }

@@ -136,21 +136,27 @@ pub fn open_parts(request: Open) -> #(String, String, Int) {
 }
 
 pub opaque type Claim {
-  Claim(claim_key: String, lease_seconds: Int, per_session: Bool)
+  Claim(claim_key: String, lease_seconds: Int, sandboxes: Sandboxes)
+}
+
+/// Whether the installation runs the work of a session in a sandbox.
+pub type Sandboxes {
+  WithSandboxes
+  WithoutSandboxes
 }
 
 pub fn claim(
   claim_key claim_key: String,
   lease_seconds lease_seconds: Int,
-  sandboxes per_session: Bool,
+  sandboxes sandboxes: Sandboxes,
 ) -> Result(Claim, Invalid) {
   use <- bool.guard(!values.is_id(claim_key), Error(InvalidClaimKey))
   use <- bool.guard(!values.is_lease(lease_seconds), Error(InvalidLease))
-  Ok(Claim(claim_key:, lease_seconds:, per_session:))
+  Ok(Claim(claim_key:, lease_seconds:, sandboxes:))
 }
 
-pub fn claim_parts(request: Claim) -> #(String, Int, Bool) {
-  #(request.claim_key, request.lease_seconds, request.per_session)
+pub fn claim_parts(request: Claim) -> #(String, Int, Sandboxes) {
+  #(request.claim_key, request.lease_seconds, request.sandboxes)
 }
 
 pub opaque type Renew {
@@ -351,8 +357,14 @@ pub type Entry {
     sequence: Int,
     text: String,
     turn: Option(Turn),
-    correction_read: Option(Bool),
+    correction: Option(Correction),
   )
+}
+
+/// A message for a running turn, and whether the turn has read it.
+pub type Correction {
+  AlreadyRead
+  NotYetRead
 }
 
 /// Why a decision under lock refused the request. It never carries the text.

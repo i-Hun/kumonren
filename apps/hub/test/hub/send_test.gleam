@@ -72,7 +72,12 @@ pub fn asking_again_keeps_the_card_and_its_deadline_test() -> Nil {
   assert send_support.wait(context, turn)
     == #(409, "{\"error\":\"claim_lost\"}")
   // The engine died while the turn waited: nobody else gets the turn.
-  assert sessions.claim_turn(context.turns, turn.claim_key, 60, False)
+  assert sessions.claim_turn(
+      context.turns,
+      turn.claim_key,
+      60,
+      sessions.without_sandboxes,
+    )
     == Error(sessions.ClaimFinished)
   assert send_support.cards(context, session) == [first]
   assert send_support.answer(context, session, turn.id, first, "approve")
@@ -322,7 +327,7 @@ pub fn a_message_to_a_waiting_turn_is_the_next_one_test() -> Nil {
         #("text", json.string("later")),
       ]),
     )
-  let assert Ok([_, sessions.Entry(turn: None, correction_read: None, ..)]) =
+  let assert Ok([_, sessions.Entry(turn: None, correction: None, ..)]) =
     sessions.read_session(context.turns, session_id: session)
   Nil
 }

@@ -84,8 +84,8 @@ fn store(
   case access.owner(ctx, grant.session_id) {
     Error(_) -> reply.problem("try_again", 503)
     Ok(owner) -> {
-      let note = fn(tx, admitted) {
-        case admitted {
+      let note = fn(tx, admission) {
+        case admission == sessions.admitted {
           True ->
             audit.record_action(
               tx,

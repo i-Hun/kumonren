@@ -27,7 +27,7 @@ fn claim(
   turns: sessions.TurnStore,
   key: String,
 ) -> Result(sessions.Claim, sessions.Refusal) {
-  sessions.claim_turn(turns, key, 60, True)
+  sessions.claim_turn(turns, key, 60, sessions.with_sandboxes)
 }
 
 fn next(turns: sessions.TurnStore) -> Result(sessions.Claim, sessions.Refusal) {
@@ -95,7 +95,7 @@ pub fn a_replay_returns_the_same_turn_and_name_test() -> Nil {
   let claimed = Ok(sessions.Claimed(first, a, "task", 1, one))
   assert claim(turns, key) == claimed
   assert claim(turns, key) == claimed
-  assert sessions.claim_turn(turns, key, 60, False)
+  assert sessions.claim_turn(turns, key, 60, sessions.without_sandboxes)
     == Error(sessions.ClaimFinished)
 }
 
@@ -104,7 +104,7 @@ pub fn a_claim_without_a_sandbox_is_not_replayed_with_one_test() -> Nil {
   support.drain(turns, 1)
   let #(a, first, _) = open(turns, messages)
   let key = support.fresh("claim")
-  assert sessions.claim_turn(turns, key, 60, False)
+  assert sessions.claim_turn(turns, key, 60, sessions.without_sandboxes)
     == Ok(sessions.Claimed(first, a, "task", 1, ""))
   assert claim(turns, key) == Error(sessions.ClaimFinished)
 }

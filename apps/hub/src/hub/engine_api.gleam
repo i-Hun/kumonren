@@ -38,7 +38,10 @@ pub fn claim(request: Request, context: Context) -> Response {
       context.turns,
       claim_key: key,
       lease_seconds: context.claim_seconds,
-      sandboxed: option.is_some(sandbox),
+      sandboxes: case sandbox {
+        Some(_) -> sessions.with_sandboxes
+        None -> sessions.without_sandboxes
+      },
     )
   case claim {
     Error(refusal) -> reply.refuse(refusal)

@@ -10,7 +10,7 @@ pub type TurnRow {
   TurnRow(
     turn_id: String,
     state: String,
-    stop_requested: Bool,
+    stop: stored_state.Stop,
     claim_key: Option(String),
     failure_code: Option(String),
     answer: Option(String),
@@ -24,12 +24,11 @@ pub fn entry(
   row: Option(TurnRow),
 ) -> Result(domain.Entry, stored_state.Defect) {
   case row {
-    None ->
-      Ok(domain.Entry(sequence:, text:, turn: None, correction_read: None))
+    None -> Ok(domain.Entry(sequence:, text:, turn: None, correction: None))
     Some(row) -> {
       use state <- result.try(stored_state.read(
         row.state,
-        row.stop_requested,
+        row.stop,
         row.failure_code,
         row.answer,
         row.private_draft,
@@ -38,7 +37,7 @@ pub fn entry(
         sequence:,
         text:,
         turn: Some(domain.Turn(row.turn_id, state)),
-        correction_read: None,
+        correction: None,
       ))
     }
   }

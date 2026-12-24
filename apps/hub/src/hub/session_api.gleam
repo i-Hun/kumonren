@@ -152,7 +152,12 @@ fn message(priced: Priced) -> json.Json {
   json.object([
     #("sequence", json.int(entry.sequence)),
     #("text", json.string(entry.text)),
-    #("correction_read", json.nullable(entry.correction_read, json.bool)),
+    #(
+      "correction_read",
+      json.nullable(entry.correction, fn(correction) {
+        json.bool(correction == sessions.Read)
+      }),
+    ),
     #(
       "turn",
       json.nullable(entry.turn, fn(turn) {

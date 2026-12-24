@@ -8,10 +8,21 @@ import sessions/domain.{
 }
 import sessions/stored_state
 
-/// The last claim of a turn. `live` is the clock of the database compared with
-/// the end of the lease.
+/// The last claim of a turn.
 pub type Current {
-  Current(key: String, number: Int, live: Bool, may_interrupt: Bool)
+  Current(key: String, number: Int, lease: Lease, interruption: Interruption)
+}
+
+/// The end of the lease compared with the clock of the database.
+pub type Lease {
+  Live
+  Expired
+}
+
+/// Whether the engine of a claim still has time to interrupt the turn.
+pub type Interruption {
+  InTime
+  TooLate
 }
 
 /// Every fact of the turn that a decision needs, read under its lock.
@@ -47,27 +58,21 @@ pub fn content(
   state_text state_text: String,
   claim_key claim_key: Option(String),
   claim_number claim_number: Int,
-  lease_live live: Bool,
-  may_interrupt may_interrupt: Bool,
-  stop_requested stop_requested: Bool,
+  lease lease: Lease,
+  interruption interruption: Interruption,
+  stop stop: stored_state.Stop,
   failure_code failure_code: Option(String),
   answer answer: Option(String),
   private_draft private_draft: Option(String),
 ) -> Result(TurnContent, ContentDefect) {
   use state <- result.try(
-    stored_state.read(
-      state_text,
-      stop_requested,
-      failure_code,
-      answer,
-      private_draft,
-    )
+    stored_state.read(state_text, stop, failure_code, answer, private_draft)
     |> result.map_error(ImpossibleState),
   )
   use claim <- result.map(case claim_key {
     None if claim_number == 0 -> Ok(None)
     Some(key) if claim_number > 0 ->
-      Ok(Some(Current(key:, number: claim_number, live:, may_interrupt:)))
+      Ok(Some(Current(key:, number: claim_number, lease:, interruption:)))
     _ -> Error(ImpossibleClaim)
   })
   TurnContent(turn_id:, session_id:, question:, state:, claim:)
@@ -136,7 +141,7 @@ pub fn decide_claim(
 /// The claim key came again: the answer is the same while its claim is live.
 fn claim_again(turn: TurnContent) -> ClaimDecision {
   case turn.claim {
-    Some(claim) if turn.state == Running && claim.live ->
+    Some(claim) if turn.state == Running && claim.lease == Live ->
       ClaimReplay(
         turn_id: turn.turn_id,
         session_id: turn.session_id,
@@ -177,14 +182,14 @@ pub fn standing(
     Some(TurnContent(state:, claim: Some(claim), ..)) ->
       case state {
         Stopping | Stopped ->
-          case claim.may_interrupt {
-            True -> Error(domain.TurnStopped)
-            False -> Error(domain.ClaimLost)
+          case claim.interruption {
+            InTime -> Error(domain.TurnStopped)
+            TooLate -> Error(domain.ClaimLost)
           }
         Running ->
-          case claim.live {
-            True -> Ok(Holding)
-            False -> Error(domain.ClaimLost)
+          case claim.lease {
+            Live -> Ok(Holding)
+            Expired -> Error(domain.ClaimLost)
           }
         Waiting | Done(..) | Failed(..) -> Ok(Ended(state))
       }
@@ -275,7 +280,7 @@ pub fn decide_stop(
 
 fn is_held(turn: TurnContent) -> Bool {
   case turn.claim {
-    Some(claim) -> claim.live
+    Some(claim) -> claim.lease == Live
     None -> False
   }
 }

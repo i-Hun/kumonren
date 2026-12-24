@@ -42,7 +42,9 @@ fn claim(
   key: String,
   lease_seconds: Int,
 ) -> Result(#(String, Int), NoClaim) {
-  case sessions.claim_turn(turns, key, lease_seconds, False) {
+  case
+    sessions.claim_turn(turns, key, lease_seconds, sessions.without_sandboxes)
+  {
     Ok(sessions.Claimed(turn_id:, claim_number:, ..)) ->
       Ok(#(turn_id, claim_number))
     Ok(sessions.NothingToClaim) -> Error(NothingToClaim)
@@ -213,7 +215,9 @@ pub fn a_retry_before_commit_recovers_the_original_lease_test() -> Nil {
   let session = support.fresh("session")
   let turn = waiting_turn(turns, messages, session)
   let key = support.fresh("worker")
-  let request = fn() { sessions.claim_turn(turns, key, minute, False) }
+  let request = fn() {
+    sessions.claim_turn(turns, key, minute, sessions.without_sandboxes)
+  }
   let first = process.new_subject()
   let during = {
     use tx <- storage.transaction(db, fn(_) { Nil })
@@ -223,7 +227,12 @@ pub fn a_retry_before_commit_recovers_the_original_lease_test() -> Nil {
     process.spawn(fn() { process.send(first, request()) })
     await_blocked_claim(tx, 200)
     let retry = request()
-    assert sessions.claim_turn(turns, support.fresh("other"), minute, False)
+    assert sessions.claim_turn(
+        turns,
+        support.fresh("other"),
+        minute,
+        sessions.without_sandboxes,
+      )
       == Ok(sessions.NothingToClaim)
     Ok(retry)
   }
@@ -246,7 +255,7 @@ pub fn a_live_turn_is_not_given_away_test() -> Nil {
   assert support.kinds(support.events(db, turn_id))
     == ["turn.opened", "turn.claimed"]
   wait_for_the_end_of_a_short_lease()
-  assert sessions.claim_turn(turns, key, minute, False)
+  assert sessions.claim_turn(turns, key, minute, sessions.without_sandboxes)
     == Error(sessions.ClaimFinished)
   assert claim(turns, support.fresh("new"), minute) == Ok(#(turn_id, 2))
   assert complete(turns, turn_id, 1) == Error(sessions.ClaimLost)
@@ -263,7 +272,7 @@ pub fn an_old_key_cannot_take_another_turn_after_takeover_test() -> Nil {
   wait_for_the_end_of_a_short_lease()
   assert claim(turns, support.fresh("new"), minute) == Ok(#(turn_id, 2))
   let other = waiting_turn(turns, messages, support.fresh("session"))
-  assert sessions.claim_turn(turns, old, minute, False)
+  assert sessions.claim_turn(turns, old, minute, sessions.without_sandboxes)
     == Error(sessions.ClaimFinished)
   assert claim(turns, support.fresh("fresh"), minute) == Ok(#(other, 1))
 }

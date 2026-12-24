@@ -156,7 +156,10 @@ fn store(
         |> result.map_error(EventRefused),
       )
       use matches <- result.try(
-        inbox.acknowledge(request_key, corrections, batch == history.Replayed)
+        inbox.acknowledge(request_key, corrections, case batch {
+          history.Written -> sessions.first_write
+          history.Replayed -> sessions.repeated_write
+        })
         |> result.map_error(unavailable),
       )
       case matches {

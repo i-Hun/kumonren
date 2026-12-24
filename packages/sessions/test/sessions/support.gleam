@@ -90,7 +90,7 @@ pub fn claimed_turn(
   let sequence = message(messages, session_id, question)
   let turn_id = open_turn(turns, session_id, sequence)
   let assert Ok(sessions.Claimed(turn_id: claimed, ..)) =
-    sessions.claim_turn(turns, fresh("worker"), 60, False)
+    sessions.claim_turn(turns, fresh("worker"), 60, sessions.without_sandboxes)
   assert claimed == turn_id
   turn_id
 }
@@ -104,7 +104,7 @@ pub fn claimed_briefly(
   let sequence = message(messages, session_id, "the question")
   let turn_id = open_turn(turns, session_id, sequence)
   let assert Ok(sessions.Claimed(turn_id: claimed, claim_number: 1, ..)) =
-    sessions.claim_turn(turns, fresh("worker"), 1, False)
+    sessions.claim_turn(turns, fresh("worker"), 1, sessions.without_sandboxes)
   assert claimed == turn_id
   turn_id
 }
@@ -134,14 +134,18 @@ pub fn state(turns: sessions.TurnStore, session_id: String) -> sessions.State {
 /// waits. A test then starts from a known waiting queue. The long lease keeps
 /// them away from the test.
 pub fn drain(turns: sessions.TurnStore, attempt: Int) -> Nil {
-  drain_of(turns, True, attempt)
-  drain_of(turns, False, attempt)
+  drain_of(turns, sessions.with_sandboxes, attempt)
+  drain_of(turns, sessions.without_sandboxes, attempt)
 }
 
-fn drain_of(turns: sessions.TurnStore, sandboxed: Bool, attempt: Int) -> Nil {
+fn drain_of(
+  turns: sessions.TurnStore,
+  sandboxes: sessions.Sandboxes,
+  attempt: Int,
+) -> Nil {
   let key = fresh("drain") <> "-" <> int.to_string(attempt)
-  case sessions.claim_turn(turns, key, 3600, sandboxed) {
-    Ok(sessions.Claimed(..)) -> drain_of(turns, sandboxed, attempt + 1)
+  case sessions.claim_turn(turns, key, 3600, sandboxes) {
+    Ok(sessions.Claimed(..)) -> drain_of(turns, sandboxes, attempt + 1)
     Ok(sessions.NothingToClaim) | Error(_) -> Nil
   }
 }

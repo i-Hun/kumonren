@@ -32,7 +32,7 @@ pub fn turn(
     [row] ->
       stored_state.read(
         row.state,
-        row.stop_requested,
+        store.stop(row.stop_requested),
         row.failure_code,
         row.answer,
         row.private_draft,
@@ -61,12 +61,18 @@ fn entry(row: sql.ListEntriesRow) -> Result(domain.Entry, StoreError) {
   use entry <- result.map(
     rows.entry(row.sequence, row.text, turn) |> result.map_error(state_defect),
   )
-  let read = option.map(row.target_turn_id, fn(_) { row.recorded })
+  let correction = {
+    use _ <- option.map(row.target_turn_id)
+    case row.recorded {
+      True -> domain.AlreadyRead
+      False -> domain.NotYetRead
+    }
+  }
   let turn = case row.waiting {
     True -> option.map(entry.turn, waiting)
     False -> entry.turn
   }
-  domain.Entry(..entry, turn:, correction_read: read)
+  domain.Entry(..entry, turn:, correction:)
 }
 
 fn state_defect(defect: stored_state.Defect) -> StoreError {
@@ -95,7 +101,7 @@ fn turn_row(
         Some(rows.TurnRow(
           turn_id:,
           state:,
-          stop_requested: row.stop_requested,
+          stop: store.stop(row.stop_requested),
           claim_key: row.claim_key,
           failure_code: row.failure_code,
           answer: row.answer,

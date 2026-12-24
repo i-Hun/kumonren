@@ -44,7 +44,12 @@ fn opened(db: pog.Connection) -> #(String, String) {
 fn claim(db: pog.Connection, session: String, turn: String) -> Ended {
   let turns = sessions.postgres_turns(db)
   let assert Ok(sessions.Claimed(turn_id:, claim_number:, sandbox_name:, ..)) =
-    sessions.claim_turn(turns, support.fresh("claim"), 900, True)
+    sessions.claim_turn(
+      turns,
+      support.fresh("claim"),
+      900,
+      sessions.with_sandboxes,
+    )
   case turn_id == turn {
     True -> Turn(turn, session, claim_number, sandbox_name)
     False -> {

@@ -10,10 +10,17 @@ import storage
 pub type Corrections =
   List(#(Int, String))
 
+/// Whether the journal has this batch for the first time.
+pub type JournalWrite {
+  FirstWrite
+  RepeatedWrite
+}
+
 pub type Inbox {
   Inbox(
     pending: fn() -> Result(Corrections, storage.Failure),
-    acknowledge: fn(String, Corrections, Bool) -> Result(Bool, storage.Failure),
+    acknowledge: fn(String, Corrections, JournalWrite) ->
+      Result(Bool, storage.Failure),
   )
 }
 
@@ -26,17 +33,17 @@ pub fn locked(tx: pog.Connection, turn_id: String) -> Inbox {
       )
       list.map(rows.rows, fn(row) { #(row.sequence, row.body) })
     },
-    acknowledge: fn(key, messages, replay) {
-      case replay, list.last(messages) {
-        True, _ -> {
+    acknowledge: fn(key, messages, write) {
+      case write, list.last(messages) {
+        RepeatedWrite, _ -> {
           use rows <- result.map(
             sql.recorded_corrections(tx, turn_id, key)
             |> result.map_error(storage.failure),
           )
           list.map(rows.rows, fn(row) { #(row.sequence, row.body) }) == messages
         }
-        False, Error(Nil) -> Ok(True)
-        False, Ok(#(through, _)) -> {
+        FirstWrite, Error(Nil) -> Ok(True)
+        FirstWrite, Ok(#(through, _)) -> {
           use rows <- result.map(
             sql.acknowledge_corrections(tx, turn_id, key, through)
             |> result.map_error(storage.failure),

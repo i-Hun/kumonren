@@ -93,8 +93,15 @@ pub type Entry {
     sequence: Int,
     text: String,
     turn: Option(Turn),
-    correction_read: Option(Bool),
+    /// `None` for a message with a turn of its own.
+    correction: Option(Correction),
   )
+}
+
+/// A message for a running turn, and whether the turn has read it.
+pub type Correction {
+  Read
+  Unread
 }
 
 pub type Refusal {
@@ -136,6 +143,12 @@ pub const in_transaction = adapters.inbox
 /// Operations of sandboxes, and the sandboxes of one turn left to remove.
 pub const sandbox_operations = operations.operations
 
+/// Whether an operation may run, for the note about it.
+pub type Admission =
+  operations.Admission
+
+pub const admitted = operations.Admitted
+
 pub const per_turn_sandbox = domain.per_turn_sandbox
 
 pub fn accept_message(
@@ -167,14 +180,24 @@ pub fn open_turn(
   }
 }
 
+/// Whether the installation runs the work of a session in a sandbox.
+pub type Sandboxes =
+  domain.Sandboxes
+
+pub const with_sandboxes = domain.WithSandboxes
+
+pub const without_sandboxes = domain.WithoutSandboxes
+
 /// A live key replays its claim, unless sandboxes were switched on or off.
 pub fn claim_turn(
   store: TurnStore,
   claim_key key: String,
   lease_seconds seconds: Int,
-  sandboxed on: Bool,
+  sandboxes sandboxes: Sandboxes,
 ) -> Result(Claim, Refusal) {
-  case claim_handler.handle(store, claim_handler.Command(key, seconds, on)) {
+  case
+    claim_handler.handle(store, claim_handler.Command(key, seconds, sandboxes))
+  {
     Ok(domain.Claimed(t, s, q, n, name)) -> Ok(Claimed(t, s, q, n, name))
     Ok(domain.NothingToClaim) -> Ok(NothingToClaim)
     Error(reason) -> Error(refused(reason))
@@ -199,6 +222,11 @@ pub fn release_claim(
 ) -> Result(Nil, Refusal) {
   renewal.release(db, id, number) |> result.map_error(refused)
 }
+
+/// What `acknowledge` hears: the journal has the batch for the first time.
+pub const first_write = steering.FirstWrite
+
+pub const repeated_write = steering.RepeatedWrite
 
 /// Lock a live claim in this transaction without extending its lease.
 pub fn lock_claim(
@@ -345,7 +373,14 @@ fn domain_entry_to_public(row: domain.Entry) -> Entry {
     option.map(row.turn, fn(t) {
       Turn(t.turn_id, domain_state_to_public(t.state))
     })
-  Entry(row.sequence, row.text, turn, row.correction_read)
+  let correction =
+    option.map(row.correction, fn(correction) {
+      case correction {
+        domain.AlreadyRead -> Read
+        domain.NotYetRead -> Unread
+      }
+    })
+  Entry(row.sequence, row.text, turn, correction)
 }
 
 fn domain_state_to_public(state: domain.State) -> State {

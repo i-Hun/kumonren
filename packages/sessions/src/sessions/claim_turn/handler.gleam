@@ -6,7 +6,7 @@ import sessions/ports.{type StoreError, type TurnStore}
 import sessions/refusal.{type Refusal}
 
 pub type Command {
-  Command(claim_key: String, lease_seconds: Int, per_session: Bool)
+  Command(claim_key: String, lease_seconds: Int, sandboxes: domain.Sandboxes)
 }
 
 pub fn handle(
@@ -14,7 +14,7 @@ pub fn handle(
   command: Command,
 ) -> Result(domain.Claimed, Refusal) {
   use request <- result.try(
-    domain.claim(command.claim_key, command.lease_seconds, command.per_session)
+    domain.claim(command.claim_key, command.lease_seconds, command.sandboxes)
     |> result.map_error(refusal.Rejected),
   )
   store.claim(request) |> result.try_recover(store_refusal)

@@ -243,7 +243,7 @@ pub fn a_replayed_claim_gets_no_key_of_the_local_sandbox_test() -> Nil {
       ctx.turns,
       claim_key: key,
       lease_seconds: 900,
-      sandboxed: True,
+      sandboxes: sessions.with_sandboxes,
     )
   assert support.claim(ctx, key) == #(204, "")
   assert support.states(ctx, id) == [sessions.Failed("no_own_sandbox")]

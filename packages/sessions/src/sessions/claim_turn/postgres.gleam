@@ -24,16 +24,16 @@ fn claim(
   db: pog.Connection,
   request: domain.Claim,
 ) -> Result(domain.Claimed, StoreError) {
-  let #(key, lease_seconds, per_session) = domain.claim_parts(request)
+  let #(key, lease_seconds, sandboxes) = domain.claim_parts(request)
   storage.transaction(db, on_failure: store.store_error, run: fn(tx) {
     use acquired <- result.try(
       store.one(sql.try_lock_claim_key(tx, key), fn(row) { row.acquired }),
     )
     use <- bool.guard(!acquired, Error(StoreRefused(domain.Retry)))
-    use claimed <- result.try(claimed_turn(tx, key, per_session))
+    use claimed <- result.try(claimed_turn(tx, key, sandboxes))
     use found <- result.try(case claimed {
       Some(_) -> Ok(claimed)
-      None -> waiting_turn(tx, per_session)
+      None -> waiting_turn(tx, sandboxes)
     })
     let #(waiting, name) = case claimed, found {
       Some(#(_, name)), _ -> #(None, name)
@@ -108,14 +108,18 @@ fn check_sandbox(
 fn claimed_turn(
   tx: pog.Connection,
   key: String,
-  per_session: Bool,
+  sandboxes: domain.Sandboxes,
 ) -> Result(Option(#(decisions.TurnContent, String)), StoreError) {
   use found <- result.try(store.query(sql.find_claimed_turn(tx, key)))
   case found.rows {
     [sql.FindClaimedTurnRow(turn_id:, sandbox_name: Some(name))] -> {
       // The installation may have got or lost its sandboxes since.
+      let claimed_with = case name {
+        "" -> domain.WithoutSandboxes
+        _ -> domain.WithSandboxes
+      }
       use <- bool.guard(
-        { name != "" } != per_session,
+        claimed_with != sandboxes,
         Error(StoreRefused(domain.ClaimFinished)),
       )
       use locked <- result.try(store.locked_turn(tx, turn_id))
@@ -135,9 +139,11 @@ fn claimed_turn(
 /// The oldest turn that may start now and the name of its sandbox.
 fn waiting_turn(
   tx: pog.Connection,
-  per_session: Bool,
+  sandboxes: domain.Sandboxes,
 ) -> Result(Option(#(decisions.TurnContent, String)), StoreError) {
-  use found <- result.try(store.query(sql.take_waiting_turn(tx, per_session)))
+  use found <- result.try(
+    store.query(sql.take_waiting_turn(tx, sandboxes == domain.WithSandboxes)),
+  )
   case found.rows {
     [row] -> {
       let name = row.sandbox_name

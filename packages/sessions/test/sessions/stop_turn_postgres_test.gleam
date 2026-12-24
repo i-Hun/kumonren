@@ -69,7 +69,7 @@ pub fn a_waiting_turn_stops_at_once_and_is_never_claimed_test() -> Nil {
       turns,
       claim_key: support.fresh("worker"),
       lease_seconds: 60,
-      sandboxed: False,
+      sandboxes: sessions.without_sandboxes,
     )
     == Ok(sessions.NothingToClaim)
   assert kinds(db, turn_id) == [opened, stopped]
@@ -83,7 +83,9 @@ pub fn a_held_turn_stops_when_its_engine_confirms_test() -> Nil {
   let sequence = support.message(messages, session_id, "the question")
   let turn_id = support.open_turn(turns, session_id, sequence)
   let key = support.fresh("worker")
-  let claim = fn() { sessions.claim_turn(turns, key, 60, False) }
+  let claim = fn() {
+    sessions.claim_turn(turns, key, 60, sessions.without_sandboxes)
+  }
   let assert Ok(sessions.Claimed(claim_number: 1, ..)) = claim()
   let stop = fn() { sessions.stop_turn(turns, session_id:, turn_id:) }
   assert stop() == Ok(sessions.StopAsked)

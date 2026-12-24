@@ -12,9 +12,15 @@ import sessions/sandbox_operation/sql
 import sessions/sql as turns
 import storage
 
-/// `note` runs in the transaction of the decision: `True` for a new admission,
-/// stored together with what it writes or not at all, and `False` for a
-/// refusal. A repeat of a stored admission is neither and calls nothing.
+/// What became of a new operation, for the note about it.
+pub type Admission {
+  Admitted
+  Refused
+}
+
+/// `note` runs in the transaction of the decision: `Admitted` for a new
+/// admission, stored together with what it writes or not at all, and `Refused`
+/// for a refusal. A repeat of a stored admission is neither and calls nothing.
 pub fn admit(
   db: pog.Connection,
   operation_id: String,
@@ -23,10 +29,10 @@ pub fn admit(
   turn_id: String,
   session_id: String,
   claim_number: Int,
-  note: fn(pog.Connection, Bool) -> Result(Nil, storage.Failure),
+  note: fn(pog.Connection, Admission) -> Result(Nil, storage.Failure),
 ) -> Result(Bool, storage.Failure) {
   let refused = fn(connection) {
-    note(connection, False) |> result.replace(False)
+    note(connection, Refused) |> result.replace(False)
   }
   use <- bool.lazy_guard(!handler.valid(operation_id), fn() { refused(db) })
   use id <- handler.handle(operation_id)
@@ -54,7 +60,7 @@ pub fn admit(
         _ -> Ok(False)
       }
     }
-    _ -> note(tx, True) |> result.replace(True)
+    _ -> note(tx, Admitted) |> result.replace(True)
   }
 }
 
@@ -141,7 +147,7 @@ pub type Operations {
       String,
       String,
       Int,
-      fn(pog.Connection, Bool) -> Result(Nil, storage.Failure),
+      fn(pog.Connection, Admission) -> Result(Nil, storage.Failure),
     ) -> Result(Bool, storage.Failure),
     finish: fn(pog.Connection, String) -> Result(Bool, storage.Failure),
     ended: fn(pog.Connection) -> Result(List(Ended), storage.Failure),

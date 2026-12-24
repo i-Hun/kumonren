@@ -21,7 +21,13 @@ fn claim_own(
     claim_number:,
     sandbox_name:,
     ..,
-  )) = sessions.claim_turn(turns, support.fresh("claim"), 600, True)
+  )) =
+    sessions.claim_turn(
+      turns,
+      support.fresh("claim"),
+      600,
+      sessions.with_sandboxes,
+    )
   case session_id == session {
     True -> #(turn_id, claim_number, sandbox_name)
     False -> {
@@ -42,12 +48,22 @@ fn started(
   #(session, support.open_turn(turns, session, sequence))
 }
 
-/// Name and whether it is settled, of the sandbox of this turn to remove.
-fn ended(db: pog.Connection, turn: String) -> List(#(String, Bool)) {
+/// Whether an operation may still reach a sandbox.
+type Operations {
+  Settled
+  Pending
+}
+
+/// The sandbox of this turn to remove.
+fn ended(db: pog.Connection, turn: String) -> List(#(String, Operations)) {
   let assert Ok(all) = sessions.sandbox_operations.ended(db)
   use sandbox <- list.filter_map(all)
   case sandbox.turn_id == turn {
-    True -> Ok(#(sandbox.name, option.is_some(sandbox.mark_removed)))
+    True ->
+      case sandbox.mark_removed {
+        Some(_) -> Ok(#(sandbox.name, Settled))
+        option.None -> Ok(#(sandbox.name, Pending))
+      }
     False -> Error(Nil)
   }
 }
@@ -70,7 +86,7 @@ pub fn a_turn_of_a_team_session_has_its_own_sandbox_through_a_wait_test() -> Nil
   let assert Ok(_) =
     sessions.fail_turn(turns, turn_id: turn, claim_number: number, code: "x")
   assert ended(db, turn)
-    == [#(sessions.sandbox_operations.turn_name(turn), True)]
+    == [#(sessions.sandbox_operations.turn_name(turn), Settled)]
   let assert Ok([Some(mark)]) =
     sessions.sandbox_operations.ended(db)
     |> result.map(
@@ -107,9 +123,9 @@ pub fn an_open_operation_leaves_the_sandbox_unsettled_test() -> Nil {
     )
   let assert Ok(_) = sessions.stop_turn(turns, session, turn)
   let assert Ok(_) = sessions.confirm_stop(turns, turn, number)
-  assert ended(db, turn) == [#(name, False)]
+  assert ended(db, turn) == [#(name, Pending)]
   let assert Ok(True) = sessions.sandbox_operations.finish(db, operation)
-  assert ended(db, turn) == [#(name, True)]
+  assert ended(db, turn) == [#(name, Settled)]
 }
 
 pub fn a_personal_turn_is_never_listed_for_removal_test() -> Nil {

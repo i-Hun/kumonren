@@ -282,16 +282,16 @@ pub fn first_sessions(source: String) -> Int {
 /// Ends every turn that other tests left waiting, so the next claim gets a new
 /// one and no sandbox is busy with an old one.
 pub fn drain(context: Context) -> Nil {
-  drain_of(context.turns, False)
-  drain_of(context.turns, True)
+  drain_of(context.turns, sessions.without_sandboxes)
+  drain_of(context.turns, sessions.with_sandboxes)
 }
 
-fn drain_of(turns: sessions.TurnStore, sandboxed: Bool) -> Nil {
-  case sessions.claim_turn(turns, fresh("drain"), 900, sandboxed) {
+fn drain_of(turns: sessions.TurnStore, sandboxes: sessions.Sandboxes) -> Nil {
+  case sessions.claim_turn(turns, fresh("drain"), 900, sandboxes) {
     Ok(sessions.Claimed(turn_id:, claim_number:, ..)) -> {
       let assert Ok(_) =
         sessions.fail_turn(turns, turn_id:, claim_number:, code: "drained")
-      drain_of(turns, sandboxed)
+      drain_of(turns, sandboxes)
     }
     Ok(sessions.NothingToClaim) | Error(_) -> Nil
   }

@@ -45,7 +45,12 @@ fn open(
 fn claim(
   turns: sessions.TurnStore,
 ) -> Result(sessions.Claim, sessions.Refusal) {
-  sessions.claim_turn(turns, support.fresh("engine"), 60, True)
+  sessions.claim_turn(
+    turns,
+    support.fresh("engine"),
+    60,
+    sessions.with_sandboxes,
+  )
 }
 
 fn personal(run: fn(Lease, sessions.MessageStore) -> Nil) -> Nil {
@@ -154,7 +159,9 @@ fn wait_for_both(
 ) -> Nil {
   let #(id, next) = open(old.turns, messages, old.name)
   let key = support.fresh("next")
-  let try_claim = fn() { sessions.claim_turn(old.turns, key, 60, True) }
+  let try_claim = fn() {
+    sessions.claim_turn(old.turns, key, 60, sessions.with_sandboxes)
+  }
   assert try_claim() == Ok(sessions.NothingToClaim)
   assert sessions.sandbox_operations.finish(old.db, a) == Ok(True)
   assert sessions.sandbox_operations.finish(old.db, a) == Ok(False)
@@ -242,7 +249,9 @@ pub fn winning_the_running_index_rechecks_operations_hidden_from_the_candidate_s
   let #(other, next) = open(turns, messages, name)
   let pending = string.lowercase(operation())
   let key = support.fresh("candidate")
-  let candidate = fn() { sessions.claim_turn(turns, key, 60, True) }
+  let candidate = fn() {
+    sessions.claim_turn(turns, key, 60, sessions.with_sandboxes)
+  }
   let reply = process.new_subject()
   let assert Ok(Nil) =
     storage.transaction(db, fn(_) { Nil }, fn(tx) {
