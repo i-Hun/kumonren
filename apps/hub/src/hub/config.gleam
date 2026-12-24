@@ -111,8 +111,8 @@ pub fn command_database() -> Result(String, String) {
   required(envoy.get, "DATABASE_URL") |> result.map_error(describe)
 }
 
-pub fn command_mcp_secret() -> Result(String, String) {
-  mcp_settings.secret(envoy.get)
+pub fn command_setting(read: fn(Get) -> value) -> value {
+  read(envoy.get)
 }
 
 fn problem(problem: company.Problem) -> ConfigError {
