@@ -36,13 +36,8 @@ pub fn team_operation(of: Operation) -> Nil {
     company_people.team_of(db, admin, company_people.someone(db, "Stranger").id)
   let root = fn(team) { "/api/v1/teams/" <> team <> "/sessions/" }
   let team = Team(context, root(name), name, root(other))
-  let agent =
-    Agent(
-      context,
-      team.root,
-      fn() { claimed(team) },
-      broken.member_check_fails(context, _),
-    )
+  let check_fails = broken.member_check_fails(context, _)
+  let agent = Agent(context, team.root, fn() { claimed(team) }, check_fails)
   case of.method, of.path {
     Post, "/api/v1/teams/{team}/sessions/{name}/messages" ->
       send_message(of, team)

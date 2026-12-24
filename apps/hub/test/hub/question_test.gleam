@@ -158,6 +158,23 @@ pub fn a_call_does_not_change_its_question_test() -> Nil {
   assert question.text == "Which month?"
 }
 
+/// A reply may get lost, so a person's browser may send an answer again.
+pub fn a_repeated_answer_does_not_end_the_next_wait_test() -> Nil {
+  use hub <- send_support.hub(Ok("delivered"))
+  let context = hub.context
+  let #(session, turn, id) = question_support.asked(context)
+  assert question_support.answer(context, session, turn.id, id, "December")
+    == answered
+  let turn = send_support.resume(context, session)
+  let arguments = question_support.arguments
+  assert question_support.ask(context, turn, "c2", arguments)
+    == send_support.waiting
+  let assert #(200, _) = send_support.wait(context, turn)
+  assert question_support.answer(context, session, turn.id, id, "December")
+    == #(200, "{\"state\":\"answered\",\"replayed\":true}")
+  assert support.states(context, session) == [sessions.Waiting]
+}
+
 pub fn an_answer_before_the_wait_is_not_waited_for_test() -> Nil {
   use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context

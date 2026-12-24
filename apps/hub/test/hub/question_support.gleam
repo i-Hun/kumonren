@@ -11,7 +11,8 @@ import hub/support.{type Turn}
 import questions
 import wisp/simulate
 
-pub const arguments = "{\"question\":\"Which month?\",\"options\":[\"November\",\"December\"],\"default\":\"November\",\"wait_minutes\":30}"
+pub const arguments =
+  "{\"question\":\"Which month?\",\"options\":[\"November\",\"December\"],\"default\":\"November\",\"wait_minutes\":30}"
 
 /// What `arguments` ask, with a wait of a few seconds.
 pub fn draft(wait_seconds: Int) -> questions.Draft {

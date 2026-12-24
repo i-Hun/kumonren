@@ -30,13 +30,13 @@ fn events(db: pog.Connection, turn: Turn, kind: String) -> Int {
 
 pub fn claim_gives_the_turn_once_and_repeats_with_the_same_key_test() -> Nil {
   use db <- support.with_database
-  let context = support.hub(db, None)
+  let context = support.hub(db, None) |> support.comparing
   let session = support.fresh("s")
   let #(claim_key, first) = support.open_and_claim(context, session)
   assert support.text_of(first, "question") == "Compare " <> session
   assert support.text_of(first, "model") == support.model
   assert string.contains(first, "\"tools\":[\"atlas.read\",\"ask\"]")
-  assert string.contains(first, "\"reports\":[]")
+  assert string.contains(first, "\"reports\":[\"a\",\"b\"]")
 
   let assert #(200, second) = support.claim(context, claim_key)
   assert support.text_of(second, "turn_id") == support.text_of(first, "turn_id")
@@ -59,6 +59,7 @@ pub fn a_turn_from_claim_to_answer_has_each_effect_once_test() -> Nil {
   let sends = process.new_subject()
   let context =
     support.hub(db, Some(support.provider(sends, support.model, fn() { Nil })))
+    |> support.comparing
   let session = support.fresh("s")
   let turn = support.claimed(context, session)
   let #(name, source) = support.document(context)
@@ -398,7 +399,7 @@ pub fn a_temporary_refusal_is_sent_once_more_test() -> Nil {
 
 pub fn a_false_citation_leaves_the_turn_running_test() -> Nil {
   use database <- support.with_database
-  let context = support.hub(database, None)
+  let context = support.hub(database, None) |> support.comparing
   let session = support.fresh("s")
   let turn = support.claimed(context, session)
   let #(name, source) = support.document(context)
@@ -421,7 +422,7 @@ pub fn a_false_citation_leaves_the_turn_running_test() -> Nil {
 /// one is stored.
 pub fn a_second_key_cannot_hide_an_unchecked_citation_test() -> Nil {
   use database <- support.with_database
-  let context = support.hub(database, None)
+  let context = support.hub(database, None) |> support.comparing
   let session = support.fresh("s")
   let turn = support.claimed(context, session)
   let hidden =

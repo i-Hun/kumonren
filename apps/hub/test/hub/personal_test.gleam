@@ -70,7 +70,7 @@ pub fn comparison_claim_has_no_sandbox_test() -> Nil {
   assert signed.agent == "compare_reports"
   assert signed.tools == [mcp_hub.read_tool, "ask"]
   assert string.contains(body, "\"sandbox\":null")
-  let disabled = support.hub(ctx.db, None)
+  let disabled = Context(..support.hub(ctx.db, None), reports: ["a", "b"])
   let #(_, plain) = support.open_and_claim(disabled, support.fresh("s"))
   assert grant(disabled, plain).agent == "compare_reports"
   assert string.contains(plain, "\"sandbox\":null")
