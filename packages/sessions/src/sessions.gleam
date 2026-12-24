@@ -1,3 +1,5 @@
+//// Public entry of the sessions module. Other packages import only this file.
+
 import gleam/list
 import gleam/option.{type Option}
 import gleam/result
@@ -8,7 +10,7 @@ import sessions/adapters
 import sessions/claim_turn/handler as claim_handler
 import sessions/close_stopped/handler as close_handler
 import sessions/complete_turn/handler as complete
-import sessions/confirm_stop/handler as confirm_handler
+import sessions/confirm_stop/handler as confirm
 import sessions/conversation
 import sessions/conversation_list/postgres as conversation_list
 import sessions/domain
@@ -208,9 +210,9 @@ pub fn lock_claim(
   id: String,
   number: Int,
 ) -> Result(steering.Inbox, Refusal) {
-  let live = renewal.check(tx, id, number) |> result.map_error(refused)
-  use _ <- result.map(live)
-  steering.locked(tx, id)
+  renewal.check(tx, id, number)
+  |> result.map(fn(_) { steering.locked(tx, id) })
+  |> result.map_error(refused)
 }
 
 /// Ends the lease like a release. With a time the turn waits until then.
@@ -290,8 +292,7 @@ pub fn confirm_stop(
   turn_id turn_id: String,
   claim_number claim_number: Int,
 ) -> Result(StopConfirmed, Refusal) {
-  let command = confirm_handler.Command(turn_id:, claim_number:)
-  case confirm_handler.handle(store, command) {
+  case confirm.handle(store, confirm.Command(turn_id:, claim_number:)) {
     Ok(domain.StopConfirmed) -> Ok(StopConfirmed)
     Ok(domain.StopConfirmedBefore) -> Ok(StopConfirmedBefore)
     Error(reason) -> Error(refused(reason))
@@ -330,7 +331,7 @@ pub fn read_session(
   session_id session_id: String,
 ) -> Result(List(Entry), Refusal) {
   read_handler.handle(store, read_handler.Command(session_id:))
-  |> result.map(list.map(_, to_entry))
+  |> result.map(list.map(_, domain_entry_to_public))
   |> result.map_error(refused)
 }
 
@@ -339,16 +340,19 @@ pub fn read_turn(
   turn_id turn_id: String,
 ) -> Result(State, Refusal) {
   read_handler.turn(read_postgres.turn(db, _), turn_id)
-  |> result.map(to_state)
+  |> result.map(domain_state_to_public)
   |> result.map_error(refused)
 }
 
-fn to_entry(row: domain.Entry) -> Entry {
-  let turn = option.map(row.turn, fn(t) { Turn(t.turn_id, to_state(t.state)) })
+fn domain_entry_to_public(row: domain.Entry) -> Entry {
+  let turn =
+    option.map(row.turn, fn(t) {
+      Turn(t.turn_id, domain_state_to_public(t.state))
+    })
   Entry(row.sequence, row.text, turn, row.correction_read)
 }
 
-fn to_state(state: domain.State) -> State {
+fn domain_state_to_public(state: domain.State) -> State {
   case state {
     domain.Running -> Running
     domain.Waiting -> Waiting

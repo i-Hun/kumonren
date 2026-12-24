@@ -7,7 +7,7 @@
 import gleam/bool
 import gleam/dict
 import gleam/list
-import gleam/option.{type Option, None, Some}
+import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import skill_hub/bundle
@@ -90,11 +90,15 @@ fn taken(files: List(File)) -> List(Finding) {
 
 fn file(file: File) -> List(Finding) {
   [path(file.path), format(file.path), content(file.text)]
-  |> option.values
-  |> list.map(Finding(file.path, _))
+  |> list.filter_map(fn(checked) {
+    case checked {
+      Ok(Nil) -> Error(Nil)
+      Error(problem) -> Ok(Finding(file.path, problem))
+    }
+  })
 }
 
-fn path(path: String) -> Option(Problem) {
+fn path(path: String) -> Result(Nil, Problem) {
   let parts = string.split(path, "/")
   let directories = list.take(parts, list.length(parts) - 1)
   let good =
@@ -107,24 +111,27 @@ fn path(path: String) -> Option(Problem) {
     // A file has a dot, so no file can stand where a directory is needed.
     && !list.any(directories, string.contains(_, "."))
   case good {
-    True -> None
-    False -> Some(BadPath)
+    True -> Ok(Nil)
+    False -> Error(BadPath)
   }
 }
 
-fn format(path: String) -> Option(Problem) {
+fn format(path: String) -> Result(Nil, Problem) {
   let ending = case list.reverse(string.split(path, ".")) {
     [ending, _, ..] -> string.lowercase(ending)
     _ -> ""
   }
   case list.contains(formats, ending) {
-    True -> None
-    False -> Some(FormatNotAllowed)
+    True -> Ok(Nil)
+    False -> Error(FormatNotAllowed)
   }
 }
 
-fn content(text: String) -> Option(Problem) {
-  use <- bool.guard(when: string.trim(text) == "", return: Some(EmptyFile))
-  use <- bool.guard(when: string.starts_with(text, "#!"), return: Some(Script))
-  domain.hidden_character(text) |> option.map(HiddenCharacter)
+fn content(text: String) -> Result(Nil, Problem) {
+  use <- bool.guard(when: string.trim(text) == "", return: Error(EmptyFile))
+  use <- bool.guard(when: string.starts_with(text, "#!"), return: Error(Script))
+  case domain.hidden_character(text) {
+    Some(code) -> Error(HiddenCharacter(code))
+    None -> Ok(Nil)
+  }
 }

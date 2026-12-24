@@ -132,7 +132,11 @@ pub fn check(
 ) -> Result(Nil, Refusal) {
   check_right_handler.handle(
     store,
-    check_right_handler.Command(person:, action: to_action(action), scope:),
+    check_right_handler.Command(
+      person:,
+      action: action_to_domain(action),
+      scope:,
+    ),
   )
   |> result.map_error(refusal)
 }
@@ -147,7 +151,7 @@ pub fn scopes(
 ) -> Result(List(String), Refusal) {
   list_scopes_handler.handle(
     store,
-    list_scopes_handler.Command(person:, action: to_action(action)),
+    list_scopes_handler.Command(person:, action: action_to_domain(action)),
   )
   |> result.map(list.map(_, domain.scope_to_text))
   |> result.map_error(refusal)
@@ -213,7 +217,7 @@ pub fn change_role(
     change_role_handler.Command(
       scope:,
       member:,
-      role: option.map(role, to_role),
+      role: option.map(role, role_to_domain),
       seen:,
       person:,
     ),
@@ -349,7 +353,7 @@ pub const current_roles = restore_roles.current
 
 pub const limit_roles_in = restore_roles.limit
 
-fn to_action(action: Action) -> domain.Action {
+fn action_to_domain(action: Action) -> domain.Action {
   case action {
     Use -> domain.Use
     Write -> domain.Write
@@ -357,7 +361,7 @@ fn to_action(action: Action) -> domain.Action {
   }
 }
 
-fn to_role(role: Role) -> domain.Role {
+fn role_to_domain(role: Role) -> domain.Role {
   case role {
     Member -> domain.Member
     Lead -> domain.Lead
