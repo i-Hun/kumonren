@@ -13,6 +13,7 @@ import hub/context.{type Context}
 import hub/reply
 import hub/steps.{type Trace}
 import hub/steps_json
+import hub/written_agent
 import sessions
 import storage
 import usage
@@ -27,14 +28,37 @@ pub fn accept_message(
   let request_key =
     request.get_header(request, "idempotency-key") |> result.unwrap("")
   use body <- wisp.require_json(request)
-  case decode.run(body, decode.at(["text"], decode.string)) {
+  let decoder = {
+    use text <- decode.field("text", decode.string)
+    use agent <- decode.optional_field(
+      "agent",
+      None,
+      decode.optional(decode.string),
+    )
+    decode.success(#(text, agent))
+  }
+  case decode.run(body, decoder) {
     Error(_) -> reply.problem("invalid_body", 422)
-    Ok(text) ->
-      case context.accept_message(session_id, request_key, text, sandbox_name) {
+    Ok(#(text, agent)) -> {
+      use choose <- written_agent.choose(context, session_id, agent)
+      let accepted = case choose {
+        None ->
+          context.accept_message(session_id, request_key, text, sandbox_name)
+        Some(choose) ->
+          context.accept_for_agent(
+            session_id,
+            request_key,
+            text,
+            sandbox_name,
+            choose,
+          )
+      }
+      case accepted {
         Ok(sessions.Accepted(sequence:)) -> receipt(sequence, False)
         Ok(sessions.Replayed(sequence:)) -> receipt(sequence, True)
         Error(refusal) -> reply.refuse(refusal)
       }
+    }
   }
 }
 
@@ -66,13 +90,18 @@ pub fn read_session(
   name: String,
 ) -> Response {
   use entries <- with_session(context, session_id)
-  let turns =
-    list.filter_map(entries, fn(priced) {
-      option.to_result(priced.entry.turn, Nil)
-    })
-  case steps.read(context, turns) {
-    Ok(traces) -> session(name, entries, traces)
-    Error(response) -> response
+  case written_agent.of_conversation(context, session_id) {
+    Error(Nil) -> reply.problem("try_again", 503)
+    Ok(agent) -> {
+      let turns =
+        list.filter_map(entries, fn(priced) {
+          option.to_result(priced.entry.turn, Nil)
+        })
+      case steps.read(context, turns) {
+        Ok(traces) -> session(name, agent, entries, traces)
+        Error(response) -> response
+      }
+    }
   }
 }
 
@@ -138,6 +167,7 @@ fn with_card(
 
 fn session(
   name: String,
+  agent: Option(String),
   entries: List(Priced),
   traces: Dict(String, Trace),
 ) -> Response {
@@ -151,6 +181,7 @@ fn session(
   reply.ok(
     [
       #("session_id", json.string(name)),
+      #("agent", json.nullable(agent, json.string)),
       #("messages", json.array(entries, message(_, traces))),
       #("cost", cost(total)),
     ],
