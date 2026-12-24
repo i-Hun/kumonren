@@ -116,6 +116,7 @@ pub type Task {
     block: Option(#(BlockReason, String)),
     parents: List(String),
     assignee: Option(String),
+    assignment_no: Int,
   )
 }
 
@@ -145,8 +146,8 @@ pub type Assignment {
   Assignment(
     board_id: String,
     task_id: String,
-    /// The assignee that the caller saw.
-    seen: Option(String),
+    /// The `assignment_no` that the caller saw.
+    seen: Int,
     assignee: Option(String),
     review_required: Bool,
   )
@@ -329,26 +330,30 @@ pub fn follow_parents(current: Current) -> Move {
 }
 
 /// The values that the task already has are a repeat. Else the caller has to have
-/// seen the present assignee, so that a late retry never undoes a newer change,
+/// seen the newest assignment, so that a late retry never undoes a newer change,
 /// and only a task that has not started changes who it is for.
 pub fn assign(
   current: Current,
   assignee: Option(String),
+  assignment_no: Int,
   wanted: Assignment,
 ) -> Result(Step, Refusal) {
   let same =
     assignee == wanted.assignee
     && current.review_required == wanted.review_required
   use <- bool.guard(when: same, return: Ok(AlreadyDone))
-  use _ <- result.try(check_assignee_seen(assignee, wanted.seen))
+  use <- bool.guard(
+    when: assignment_no != wanted.seen,
+    return: Error(NotAllowed),
+  )
   case current.status {
     Todo | Ready -> Ok(Apply)
     Running | Blocked | Review | Done | Cancelled -> Error(NotAllowed)
   }
 }
 
-/// A claim and an assignment name the assignee they saw, so that they never take
-/// a task that was given to somebody else meanwhile.
+/// A claim names the assignee it saw, so that it never takes a task that was
+/// given to somebody else meanwhile.
 pub fn check_assignee_seen(
   assignee: Option(String),
   seen: Option(String),

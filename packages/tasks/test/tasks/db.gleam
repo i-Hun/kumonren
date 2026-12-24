@@ -143,7 +143,7 @@ pub fn assign(
   store: tasks.Store,
   board: String,
   task: String,
-  from seen: option.Option(String),
+  from seen: Int,
   to assignee: option.Option(String),
   review review_required: Bool,
 ) -> Result(tasks.Outcome, tasks.Refusal) {

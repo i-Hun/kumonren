@@ -27,7 +27,7 @@ import gleam/list
 import gleam/option.{type Option, None}
 import pog
 import tasks/adapters
-import tasks/answer/handler as answer_handler
+import tasks/answer/handler as answer
 import tasks/cancel/handler as cancel_handler
 import tasks/change_link/handler as change_link_handler
 import tasks/claim/handler as claim_handler
@@ -73,6 +73,8 @@ pub type Task {
     block: Option(Block),
     parents: List(String),
     assignee: Option(String),
+    /// How many times the assignment changed.
+    assignment_no: Int,
   )
 }
 
@@ -93,8 +95,8 @@ pub type Refusal {
   UnknownTask
   /// The task id belongs to other content.
   IdReused
-  /// The table of transitions has no such move, or the assignee is not the one
-  /// that the caller saw.
+  /// The table of transitions has no such move, or the caller saw an older
+  /// assignment.
   NotAllowed
   /// The link would make a task wait for itself.
   Cycle
@@ -281,8 +283,7 @@ pub fn unblock(
   claim_no claim_no: Int,
 ) -> Result(Outcome, Refusal) {
   let attempt = domain.Attempt(board_id:, task_id:, claim_no:)
-  answer_handler.handle(store, attempt, domain.Unblocked, None)
-  |> answered(outcome)
+  answer.handle(store, attempt, domain.Unblocked, None) |> answered(outcome)
 }
 
 pub fn accept(
@@ -292,8 +293,7 @@ pub fn accept(
   claim_no claim_no: Int,
 ) -> Result(Outcome, Refusal) {
   let attempt = domain.Attempt(board_id:, task_id:, claim_no:)
-  answer_handler.handle(store, attempt, domain.Accepted, None)
-  |> answered(outcome)
+  answer.handle(store, attempt, domain.Accepted, None) |> answered(outcome)
 }
 
 /// A repeat is `Repeated` and keeps the first `note`, also if it brings another.
@@ -305,8 +305,7 @@ pub fn send_back(
   note note: Option(String),
 ) -> Result(Outcome, Refusal) {
   let attempt = domain.Attempt(board_id:, task_id:, claim_no:)
-  answer_handler.handle(store, attempt, domain.SentBack, note)
-  |> answered(outcome)
+  answer.handle(store, attempt, domain.SentBack, note) |> answered(outcome)
 }
 
 /// A worker that runs the task is refused from now on.
@@ -368,6 +367,7 @@ fn task(task: domain.Task) -> Task {
     }),
     parents: task.parents,
     assignee: task.assignee,
+    assignment_no: task.assignment_no,
   )
 }
 

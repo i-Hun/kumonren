@@ -22,7 +22,12 @@ pub fn assign(
   use tx <- shared.transaction(db)
   use #(row, current) <- result.try(shared.lock(tx, board_id, task_id))
   use step <- result.try(
-    shared.rule(domain.assign(current, row.assignee, assignment)),
+    shared.rule(domain.assign(
+      current,
+      row.assignee,
+      row.assignment_no,
+      assignment,
+    )),
   )
   case step {
     domain.AlreadyDone -> Ok(step)

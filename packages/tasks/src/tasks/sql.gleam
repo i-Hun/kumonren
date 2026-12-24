@@ -212,6 +212,7 @@ pub type ReadTaskRow {
     review_required: Bool,
     created_parents: List(String),
     assignee: Option(String),
+    assignment_no: Int,
     created_assignee: Option(String),
     created_review_required: Bool,
     status: String,
@@ -242,22 +243,24 @@ pub fn read_task(
     use review_required <- decode.field(2, decode.bool)
     use created_parents <- decode.field(3, decode.list(decode.string))
     use assignee <- decode.field(4, decode.optional(decode.string))
-    use created_assignee <- decode.field(5, decode.optional(decode.string))
-    use created_review_required <- decode.field(6, decode.bool)
-    use status <- decode.field(7, decode.string)
-    use claim_no <- decode.field(8, decode.int)
-    use lease_expired <- decode.field(9, decode.bool)
-    use seconds_left <- decode.field(10, decode.int)
-    use block_reason <- decode.field(11, decode.optional(decode.string))
-    use block_note <- decode.field(12, decode.optional(decode.string))
-    use parents <- decode.field(13, decode.list(decode.string))
-    use unfinished_parents <- decode.field(14, decode.bool)
+    use assignment_no <- decode.field(5, decode.int)
+    use created_assignee <- decode.field(6, decode.optional(decode.string))
+    use created_review_required <- decode.field(7, decode.bool)
+    use status <- decode.field(8, decode.string)
+    use claim_no <- decode.field(9, decode.int)
+    use lease_expired <- decode.field(10, decode.bool)
+    use seconds_left <- decode.field(11, decode.int)
+    use block_reason <- decode.field(12, decode.optional(decode.string))
+    use block_note <- decode.field(13, decode.optional(decode.string))
+    use parents <- decode.field(14, decode.list(decode.string))
+    use unfinished_parents <- decode.field(15, decode.bool)
     decode.success(ReadTaskRow(
       title:,
       body:,
       review_required:,
       created_parents:,
       assignee:,
+      assignment_no:,
       created_assignee:,
       created_review_required:,
       status:,
@@ -279,6 +282,7 @@ select
   task.review_required,
   task.created_parents,
   task.assignee,
+  task.assignment_no,
   task.created_assignee,
   coalesce(
     task.created_review_required, task.review_required

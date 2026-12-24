@@ -6,6 +6,7 @@ select
   task.review_required,
   task.created_parents,
   task.assignee,
+  task.assignment_no,
   task.created_assignee,
   coalesce(
     task.created_review_required, task.review_required

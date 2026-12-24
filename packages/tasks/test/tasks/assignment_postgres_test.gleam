@@ -63,7 +63,7 @@ pub fn a_repeated_create_compares_the_first_assignee_test() {
   let board = fresh("board")
   let id = fresh("task")
   assert add(store, board, id, agent) == Ok(tasks.Applied)
-  assert assign(store, board, id, agent, Some("person/a"), True)
+  assert assign(store, board, id, 0, Some("person/a"), True)
     == Ok(tasks.Applied)
   assert add(store, board, id, agent) == Ok(tasks.Repeated)
   assert add(store, board, id, Some("person/a")) == Error(tasks.IdReused)
@@ -79,14 +79,14 @@ pub fn a_task_is_assigned_only_before_it_starts_test() {
   let board = fresh("board")
   let id = fresh("task")
   let assert Ok(_) = add(store, board, id, None)
-  assert assign(store, board, id, None, agent, False) == Ok(tasks.Applied)
-  assert assign(store, board, id, None, agent, False) == Ok(tasks.Repeated)
+  assert assign(store, board, id, 0, agent, False) == Ok(tasks.Applied)
+  assert assign(store, board, id, 0, agent, False) == Ok(tasks.Repeated)
   let assert Ok(task) = tasks.get(store, board_id: board, task_id: id)
   assert task.review_required == False
   let assert Ok(_) = claim(store, board, id, agent)
-  assert assign(store, board, id, None, agent, False) == Ok(tasks.Repeated)
-  assert assign(store, board, id, agent, None, False) == Error(tasks.NotAllowed)
-  assert assign(store, fresh("board"), id, agent, agent, False)
+  assert assign(store, board, id, 0, agent, False) == Ok(tasks.Repeated)
+  assert assign(store, board, id, 1, None, False) == Error(tasks.NotAllowed)
+  assert assign(store, fresh("board"), id, 0, agent, False)
     == Error(tasks.UnknownTask)
 }
 
@@ -202,7 +202,7 @@ pub fn every_applied_change_is_audited_once_test() {
   }
   let assert Ok(_) = add_both()
   let assert Ok(tasks.Repeated) = add_both()
-  twice(fn() { assign(store, board, id, None, agent, True) })
+  twice(fn() { assign(store, board, id, 0, agent, True) })
   twice(fn() {
     tasks.link(store, board_id: board, parent_id: parent, child_id: id)
   })
@@ -281,8 +281,8 @@ pub fn an_audited_assignment_names_nobody_or_a_hash_test() {
   let id = fresh("task")
   let name = Some("Анна Б")
   assert add(store, board, id, None) == Ok(tasks.Applied)
-  assert assign(store, board, id, None, name, True) == Ok(tasks.Applied)
-  assert assign(store, board, id, name, None, False) == Ok(tasks.Applied)
+  assert assign(store, board, id, 0, name, True) == Ok(tasks.Applied)
+  assert assign(store, board, id, 1, None, False) == Ok(tasks.Applied)
   let assert [_, named, cleared] = entries(db, person)
   let assert Ok(audit.Code("sha256/" <> _)) = dict.get(named.facts, "assignee")
   assert dict.get(cleared.facts, "assignee") == Ok(audit.Code("none"))
