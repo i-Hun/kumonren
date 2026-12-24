@@ -59,3 +59,16 @@ securityContext:
   readOnlyRootFilesystem: true
   capabilities: {drop: [ALL]}
 {{- end }}
+
+{{- /* The same container in the Job and in the pod of the hub. */ -}}
+{{- define "kumoren.migrate" -}}
+- name: migrate
+  image: {{ .Values.images.migrate | quote }}
+  {{- include "kumoren.container" . | nindent 2 }}
+  env:
+    - name: DATABASE_URL
+      valueFrom:
+        secretKeyRef: {name: {{ .Values.secret | quote }}, key: DATABASE_URL}
+  resources:
+    {{- toYaml .Values.migrate.resources | nindent 4 }}
+{{- end }}
