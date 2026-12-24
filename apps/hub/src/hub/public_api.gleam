@@ -42,8 +42,7 @@ pub type Run {
   Answer(run: fn(Request, Context, Person, List(String)) -> Response)
   /// The same, for an answer about the caller.
   AboutCaller(run: fn(Caller) -> Response)
-  /// Wisp, for a browser without a session that lives. `run` checks what it
-  /// needs.
+  /// Wisp, for a browser without a living session. `run` checks what it needs.
   WithoutSession(run: fn(Request, Context) -> Response)
   /// Mist, because Wisp cannot stream. `run` checks the caller and the method.
   Stream(

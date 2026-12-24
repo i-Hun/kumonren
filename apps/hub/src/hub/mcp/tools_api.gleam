@@ -147,7 +147,9 @@ fn connection(not_connected: Option(String)) -> String {
 
 /// Only the person can do it, so the model has to pass it on.
 fn connect(server: String) -> String {
-  "the person who asks connects their own account of " <> server <> " in Kumoren"
+  "the person who asks connects their own account of "
+  <> server
+  <> " in Kumoren"
 }
 
 /// One tool with the schema of its arguments.
