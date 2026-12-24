@@ -76,6 +76,7 @@ hub:
     admission: everybody
     # The subject (claim sub) of a person at the issuer. They enter without an
     # approval and become the administrator at their sign-in if there is none.
+    # Always in quotes: YAML changes a long number.
     firstAdministrator: ""
   # A ConfigMap with the two reports to compare, under the keys reportKeys names.
   # The hub reads them at start. Without reports a turn needs launcher.enabled,

@@ -155,3 +155,52 @@ select s::text as content from people.browser_session s where id = $1;
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
+
+/// A row you get from running the `save_person_before_admission` query
+/// defined in `./test/people/db/sql/save_person_before_admission.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type SavePersonBeforeAdmissionRow {
+  SavePersonBeforeAdmissionRow(id: String, name: String)
+}
+
+/// How a hub from before the column `admitted_at` writes a person. It runs next to
+/// this one during an update.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn save_person_before_admission(
+  db: pog.Connection,
+  arg_1: String,
+  arg_2: String,
+  arg_3: String,
+  arg_4: String,
+) -> Result(pog.Returned(SavePersonBeforeAdmissionRow), pog.QueryError) {
+  let decoder = {
+    use id <- decode.field(0, decode.string)
+    use name <- decode.field(1, decode.string)
+    decode.success(SavePersonBeforeAdmissionRow(id:, name:))
+  }
+
+  "-- How a hub from before the column `admitted_at` writes a person. It runs next to
+-- this one during an update.
+insert into people.person (id, issuer, subject, name, confirmed_at)
+values ($1, $2, $3, $4, clock_timestamp())
+on conflict (issuer, subject) do update
+set
+  name = excluded.name,
+  confirmed_at = clock_timestamp()
+where people.person.disabled_at is null
+returning id, name;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.parameter(pog.text(arg_3))
+  |> pog.parameter(pog.text(arg_4))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

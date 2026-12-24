@@ -77,6 +77,13 @@ pub fn an_unclear_admission_is_refused_test() -> Nil {
     == Error(Invalid("KUMOREN_ADMISSION"))
 }
 
+/// The end of a line from a file: no subject would ever be equal to it.
+pub fn a_first_administrator_with_space_around_it_is_refused_test() -> Nil {
+  use value <- list.each(["subject-1\n", "subject-1 ", "\tsubject-1", " "])
+  assert read([#("KUMOREN_FIRST_ADMINISTRATOR", value), ..settings])
+    == Error(Invalid("KUMOREN_FIRST_ADMINISTRATOR"))
+}
+
 pub fn an_admission_without_a_provider_is_refused_test() -> Nil {
   use setting <- list.each([
     #("KUMOREN_ADMISSION", "approval"),

@@ -233,19 +233,28 @@ fn with_first_administrator(
   )
   case first_administrator.appoint(ctx.db, person.id) {
     Ok(Nil) | Error(first_administrator.AdministratorExists) -> Ok(signed_in)
-    Error(first_administrator.NotActive as refusal)
-    | Error(first_administrator.People(_) as refusal)
-    | Error(first_administrator.Rights(_) as refusal)
-    | Error(first_administrator.Database(_) as refusal) -> {
-      case people.sign_out(ctx.people, cookie: signed_in.cookie) {
-        Ok(Nil) -> Nil
-        // Nobody gets its cookie, so it ends by itself.
-        Error(refusal) ->
-          wisp.log_error("session not ended: " <> string.inspect(refusal))
-      }
-      Error(people.TryAgain("first administrator: " <> string.inspect(refusal)))
-    }
+    Error(first_administrator.NotActive) ->
+      without_session(ctx, signed_in, people.TryAgain, "not active")
+    Error(first_administrator.NoAnswer(detail:)) ->
+      without_session(ctx, signed_in, people.TryAgain, detail)
+    Error(first_administrator.Defect(detail:)) ->
+      without_session(ctx, signed_in, people.Failed, detail)
   }
+}
+
+fn without_session(
+  ctx: Context,
+  signed_in: people.SignedIn,
+  refusal: fn(String) -> people.Refusal,
+  detail: String,
+) -> Result(people.SignedIn, people.Refusal) {
+  case people.sign_out(ctx.people, cookie: signed_in.cookie) {
+    Ok(Nil) -> Nil
+    // Nobody gets its cookie, so it ends by itself.
+    Error(refusal) ->
+      wisp.log_error("session not ended: " <> string.inspect(refusal))
+  }
+  Error(refusal("first administrator: " <> detail))
 }
 
 fn welcome(

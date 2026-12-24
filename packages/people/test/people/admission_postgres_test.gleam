@@ -5,6 +5,7 @@ import audit
 import gleam/erlang/process
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/string
 import people
 import people/action_log
 import people/db
@@ -109,6 +110,27 @@ pub fn the_first_administrator_needs_no_approval_test() -> Nil {
     == Error(people.AwaitingApproval)
   let assert Ok(_) = db.sign_in_at(store, provider(subject), door)
   assert only(store, subject).standing == people.Admitted
+}
+
+/// Both run during an update, and the one before knows no approval.
+pub fn whoever_the_hub_before_this_one_adds_is_let_in_test() -> Nil {
+  use db, store <- with_store
+  let subject = db.fresh()
+  let id = string.lowercase(db.fresh() <> db.fresh())
+  let assert Ok(added) =
+    sql.save_person_before_admission(db, id, db.issuer, subject, "Ada")
+  assert added.count == 1
+  assert only(store, subject).standing == people.Admitted
+  let assert Ok(signed_in) = db.sign_in_at(store, provider(subject), approval)
+  assert signed_in.person.id == id
+}
+
+pub fn the_local_user_signs_in_at_the_hub_before_this_one_test() -> Nil {
+  use db, _ <- with_store
+  let people.Person(id:, issuer:, subject:, name:) = people.local_user
+  let assert Ok(saved) =
+    sql.save_person_before_admission(db, id, issuer, subject, name)
+  assert saved.count == 1
 }
 
 pub fn no_door_opens_for_who_is_shut_out_test() -> Nil {

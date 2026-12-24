@@ -210,7 +210,7 @@ pub fn invalid(field: String) -> Response {
 pub fn not_active() -> Response {
   problem(
     "Nothing changed",
-    "This person is unknown, disabled or has to sign in first.",
+    "This person is unknown, waiting, disabled or has to sign in first.",
     422,
   )
 }

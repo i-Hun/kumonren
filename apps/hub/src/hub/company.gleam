@@ -100,6 +100,11 @@ fn settings(get: Get, issuer: String) -> Result(people.Settings, Problem) {
 /// an address may go to somebody else.
 fn admission(get: Get) -> Result(people.Door, Problem) {
   let first_administrator = get(first_administrator_name) |> option.from_result
+  // No subject has space around it: it is the end of a line from a file.
+  use <- bool.guard(
+    option.map(first_administrator, string.trim) != first_administrator,
+    Error(Invalid(first_administrator_name)),
+  )
   case get(admission_name) {
     Error(Nil) | Ok("everybody") -> Ok(people.Everybody(first_administrator:))
     Ok("approval") -> Ok(people.ApprovedOnly(first_administrator:))

@@ -158,7 +158,7 @@ fn allowed(
   )
   use <- bool.guard(
     !active,
-    Error("this person is unknown, disabled or has to sign in first"),
+    Error("this person is unknown, waiting, disabled or has to sign in first"),
   )
   rights.check(rights.postgres(db), person:, action: rights.Publish, scope:)
   |> result.map_error(fn(refusal) {

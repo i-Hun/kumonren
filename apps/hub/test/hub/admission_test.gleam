@@ -15,6 +15,8 @@ import hub/access
 import hub/action_log_support as log
 import hub/company_people
 import hub/context.{type Context, Context}
+import hub/first_administrator
+import hub/openapi_broken
 import hub/operator
 import hub/router
 import hub/support
@@ -22,7 +24,6 @@ import people.{type Person}
 import pog
 import rights
 import sessions
-import storage
 import wisp.{type Response}
 import wisp/simulate
 
@@ -164,11 +165,9 @@ pub fn an_appointment_without_an_answer_ends_the_session_test() -> Nil {
   use db <- support.with_database
   let subject = fresh_subject()
   let door = people.Everybody(first_administrator: Some(subject))
-  // Nothing listens there.
-  let address = "postgres://nobody@127.0.0.1:1/nothing"
-  let assert Ok(pool) = storage.pool(process.new_name("no_answer"), address, 1)
-  let assert Ok(gone) = pog.start(pool)
-  let ctx = Context(..support.hub(db, None), door:, db: gone.data)
+  use ctx <- openapi_broken.database_away(
+    Context(..support.hub(db, None), door:),
+  )
   let start = log.mark(db)
   let refused = sign_in(ctx, subject)
   assert refused.status == 503
@@ -179,7 +178,53 @@ pub fn an_appointment_without_an_answer_ends_the_session_test() -> Nil {
     log.who(log.targeting(log.after(db, start), "person/" <> id)),
     #("sign_out", audit.Person(id), None, audit.Done),
   )
-  process.send_exit(gone.pid)
+}
+
+/// The answer and the log are those of a defect: signing in again would not help.
+pub fn a_defect_of_an_appointment_is_no_lost_answer_test() -> Nil {
+  use db <- support.with_database
+  let subject = fresh_subject()
+  let door = people.Everybody(first_administrator: Some(subject))
+  use ctx <- openapi_broken.database_defect(
+    Context(..support.hub(db, None), door:),
+  )
+  let refused = sign_in(ctx, subject)
+  assert refused.status == 500
+  assert !has_session(refused)
+}
+
+/// The person is shut out, and not yet for the others, when the appointment
+/// begins.
+pub fn whoever_is_shut_out_meanwhile_gets_no_role_test() -> Nil {
+  use db <- support.with_database
+  let person = company_people.someone(db, "Ada").id
+  let shut_out = process.new_subject()
+  process.spawn(fn() {
+    use other <- support.with_database
+    let assert Ok(Nil) =
+      pog.transaction(other, fn(tx) {
+        let assert Ok(Nil) =
+          people.disable(people.in_transaction(tx), person_id: person)
+        let assert Ok(Nil) =
+          rights.remove_person(
+            rights.in_transaction(tx),
+            member: person,
+            by: "test",
+          )
+        process.send(shut_out, Nil)
+        process.sleep(500)
+        Ok(Nil)
+      })
+    Nil
+  })
+  let assert Ok(Nil) = process.receive(shut_out, within: 5000)
+  let refused = first_administrator.appoint(db, person)
+  let roles = roles_of(db, person)
+  // Another test names the first administrator.
+  let assert Ok(Nil) =
+    rights.remove_person(rights.postgres(db), member: person, by: "test")
+  assert refused == Error(first_administrator.NotActive)
+  assert roles == []
 }
 
 /// A question of this person in a conversation of their own.

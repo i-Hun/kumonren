@@ -107,7 +107,7 @@ pub fn run(db: pog.Connection, command: Command) -> Result(String, String) {
     Enable(person_id:) ->
       people.enable(people.postgres(db), person_id:)
       |> result.replace(
-        person_id <> " may sign in now. Roles that they lost do not come back.",
+        person_id <> " may sign in now. This gives no role back.",
       )
       |> result.map_error(person_refusal)
     Spend(by_turn: False) -> spending.report(db)
@@ -274,11 +274,10 @@ fn name_administrator(
   |> result.map_error(fn(refusal) {
     case refusal {
       first_administrator.NotActive -> not_active
-      first_administrator.People(refusal) -> person_refusal(refusal)
       first_administrator.AdministratorExists ->
         "there is an administrator already, and only they appoint others"
-      first_administrator.Rights(refusal) -> string.inspect(refusal)
-      first_administrator.Database(failure) -> string.inspect(failure)
+      first_administrator.NoAnswer(detail:) -> "no answer: " <> detail
+      first_administrator.Defect(detail:) -> detail
     }
   })
 }
