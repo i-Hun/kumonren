@@ -54,6 +54,7 @@ pub type Command {
   Restored(rights_file: Option(String))
 }
 
+/// What `spend` prints: the totals, or a line for each turn.
 pub type SpendDetail {
   Totals
   EachTurn

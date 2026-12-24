@@ -4,6 +4,7 @@ import gleam/json.{type Json}
 import gleam/list
 import tasks
 
+/// How much of a task a view carries.
 pub type Detail {
   WithBody
   WithoutBody

@@ -177,12 +177,14 @@ pub const sandbox_operations = operations.operations
 pub type Admission =
   operations.Admission
 
+/// The answer of an admission that lets the operation run.
 pub const admitted = operations.Admitted
 
 /// Whether `admit` or `finish` changed the stored operations.
 pub type OperationChange =
   sandbox_operation.Change
 
+/// The two answers of `OperationChange`.
 pub const operation_changed = sandbox_operation.Changed
 
 pub const operation_unchanged = sandbox_operation.Unchanged
@@ -225,9 +227,11 @@ pub fn open_turn(
 }
 
 /// Whether the installation runs the work of a session in a sandbox.
+/// Whether turns run in sandboxes.
 pub type Sandboxes =
   domain.Sandboxes
 
+/// The two values of `Sandboxes`.
 pub const with_sandboxes = domain.WithSandboxes
 
 pub const without_sandboxes = domain.WithoutSandboxes

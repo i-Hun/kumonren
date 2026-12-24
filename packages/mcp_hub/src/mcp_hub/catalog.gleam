@@ -177,6 +177,7 @@ pub type Address {
   Address(transport: Transport, host: String, port: Int, path: String)
 }
 
+/// Whether the address of a server uses TLS.
 pub type Transport {
   Plain
   Encrypted

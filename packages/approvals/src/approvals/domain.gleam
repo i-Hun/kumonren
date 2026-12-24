@@ -91,6 +91,7 @@ pub type Stored {
   )
 }
 
+/// Whether the time to decide is over.
 pub type Deadline {
   Ahead
   Passed

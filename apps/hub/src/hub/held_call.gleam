@@ -247,6 +247,7 @@ fn read(
   }
 }
 
+/// Whether a person has to be asked about a call, or was asked.
 pub type Question {
   Asked
   NotAsked

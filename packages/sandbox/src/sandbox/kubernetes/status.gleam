@@ -22,6 +22,7 @@ pub type Deletion {
   Deleting
 }
 
+/// Whether the container may write to its root file system.
 pub type Root {
   ReadOnlyRoot
   /// An older launcher made such pods.

@@ -11,6 +11,7 @@ import tasks/domain
 import tasks/running/handler as running_handler
 
 /// Whether a person accepts the result of a task.
+/// Whether the owner of a task reviews a finished attempt before it counts.
 pub type Acceptance =
   domain.Acceptance
 

@@ -12,6 +12,7 @@ pub type Door {
   Door(claim: fn(Name) -> Claim, release: fn() -> Nil)
 }
 
+/// Whether the look may stop this sandbox now, or something is using it.
 pub type Claim {
   Claimed
   InUse

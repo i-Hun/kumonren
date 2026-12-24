@@ -23,6 +23,7 @@ pub type Reply {
   )
 }
 
+/// Whether an answer of the model is complete.
 pub type Extent {
   Whole
   /// The output limit ended the answer.

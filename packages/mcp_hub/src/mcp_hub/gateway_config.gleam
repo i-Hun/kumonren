@@ -16,6 +16,7 @@ pub type Server {
   Server(name: String, url: String)
 }
 
+/// A server from the pair of its name and address.
 pub fn server(route: #(String, String)) -> Server {
   Server(name: route.0, url: route.1)
 }

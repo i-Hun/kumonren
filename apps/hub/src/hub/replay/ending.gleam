@@ -36,6 +36,8 @@ pub type Stop {
   NotMet
 }
 
+/// Compares the replayed end of a turn with the recorded one and says whether
+/// they agree.
 pub fn judge(
   terminal: sessions.State,
   end: agent_loop.TurnEnd,

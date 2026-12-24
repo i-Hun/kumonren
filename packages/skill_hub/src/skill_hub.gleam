@@ -251,6 +251,7 @@ pub fn find_skills(
   )
 }
 
+/// Whether a scope may use a skill.
 pub type Grant =
   domain.Grant
 
