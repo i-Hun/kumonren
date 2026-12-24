@@ -28,6 +28,7 @@ const max_retry_after_seconds = 4_294_967
 /// Time on top of the timeout of the client before the call is given up.
 pub const grace_ms = 1000
 
+/// A checked address, its key and a time limit. Only `endpoint` can build one.
 pub opaque type Endpoint {
   Endpoint(request: Request(String), timeout_ms: Int)
 }
@@ -48,6 +49,8 @@ pub fn field(invalid: InvalidEndpoint) -> String {
   }
 }
 
+/// `url` goes up to the version, such as `https://host/v1`. Nothing is sent, so
+/// a wrong key shows only later.
 pub fn endpoint(
   url url: String,
   key key: String,
@@ -92,6 +95,7 @@ fn trim_slashes(path: String) -> String {
   }
 }
 
+/// The provider port over this endpoint. It sends every request once.
 pub fn provider(endpoint: Endpoint) -> ports.Provider {
   ports.Provider(send: fn(request) { send(endpoint, request) })
 }

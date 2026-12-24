@@ -6,6 +6,7 @@ import gleam/result
 import models/complete/retry
 import models/ports
 
+/// What to do with a reserved request.
 pub type Permission {
   Send
   /// Sent too long ago to be in flight still, and without a saved answer.

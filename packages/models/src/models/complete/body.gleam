@@ -20,6 +20,7 @@ pub type MissingImage {
   MissingImage(name: String)
 }
 
+/// A stream is asked for only when somebody watches the text.
 pub fn encode(
   wanted: ports.Request,
   asked: input.Input,

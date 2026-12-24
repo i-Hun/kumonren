@@ -19,6 +19,7 @@ import models/input
 /// The first text is shown at once, more of it not more often than this.
 const show_every_ms = 500
 
+/// What has arrived of one reply, and what of it was shown.
 pub opaque type Stream {
   Stream(
     /// The model that was asked. The text of another one is never shown.
@@ -50,6 +51,8 @@ type Call {
   Call(id: String, name: String, arguments: List(String))
 }
 
+/// `route` is the model that was asked; a reply may take `byte_limit` bytes at
+/// most.
 pub fn new(route: String, byte_limit: Int) -> Stream {
   Stream(
     route:,

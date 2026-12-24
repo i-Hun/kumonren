@@ -17,6 +17,7 @@ const name_limit = 64
 const name_characters =
   "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_."
 
+/// The messages in their order and the tools that the model may call.
 pub type Input {
   Input(messages: List(Message), tools: List(Tool))
 }
@@ -27,6 +28,7 @@ pub opaque type Checked {
   Checked(text: String, content: Input)
 }
 
+/// One message of the chat.
 pub type Message {
   /// A `system` or `user` message.
   Text(role: String, content: String)
@@ -37,10 +39,12 @@ pub type Message {
   ToolResult(call_id: String, content: String, image: Option(String))
 }
 
+/// A call that the model made. `arguments` is the text as the model wrote it.
 pub type ToolCall {
   ToolCall(id: String, name: String, arguments: String)
 }
 
+/// A declared tool. `parameters` is its JSON schema.
 pub type Tool {
   Tool(name: String, description: String, parameters: Json)
 }
@@ -60,6 +64,8 @@ pub type InvalidInput {
   RepeatedImage
 }
 
+/// Refuses every field that it does not know, because it could change what is
+/// bought.
 pub fn parse(text: String) -> Result(Checked, InvalidInput) {
   use input <- result.try(
     json.parse(from: text, using: input_decoder())
@@ -69,10 +75,12 @@ pub fn parse(text: String) -> Result(Checked, InvalidInput) {
   Checked(text:, content: input)
 }
 
+/// The text that came in, byte for byte.
 pub fn text(checked: Checked) -> String {
   checked.text
 }
 
+/// What the text says.
 pub fn content(checked: Checked) -> Input {
   checked.content
 }
