@@ -27,12 +27,12 @@ Agents need continuity without a live pod, team memory, and governed organisatio
 | Hindsight, multilingual-e5-small | 0.740 | 0.767 | 0.700 |
 | Hindsight, default embeddings, reranker bge-reranker-v2-m3 | 0.930 | 0.950 | 0.900 |
 | Reference: dense baseline + bge-reranker-v2-m3, no Hindsight | 0.930 | 0.950 | 0.900 |
-| Through the hub: `hindsight`, multilingual-e5-small, bge-reranker-v2-m3 | 0.930 | 0.950 | 0.900 |
-| Through the hub: `postgres`, multilingual-e5-small, bge-reranker-v2-m3 | 0.930 | 0.950 | 0.900 |
+| Through the hub, `hindsight` as in `memory.yaml` | 0.930 | 0.950 | 0.900 |
+| Through the hub, `postgres` | 0.930 | 0.950 | 0.900 |
 
-The first two Hindsight rows are one result seen twice. Its default reranker, `hindsight-ai/hs-rerank-1` (its model card does not list Russian), rescores all 200 records for every question, so the embeddings cannot change the order: the score belongs to the reranker, and embeddings were not tested by it. With `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` as the reranker it scored 0.64 (en 0.60, ru 0.70), without a cross-encoder 0.29.
+The first two Hindsight rows are one result seen twice. Its default reranker, `hindsight-ai/hs-rerank-1` (its model card does not list Russian), rescores all 200 records for every question, so the score belongs to the reranker, and embeddings were not tested. With `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` as the reranker it scored 0.64 (en 0.60, ru 0.70), without a cross-encoder 0.29.
 
-`BAAI/bge-reranker-v2-m3` was the one further reranker tried; questions, records and threshold did not change. Hindsight and the reference returned the same five records in the same order for all 50 questions. Both rescore all 200 records, so on this set the gain belongs to the reranker, not to Hindsight. The set is too small to compare retrieval before reranking.
+`BAAI/bge-reranker-v2-m3` was the one further reranker tried; questions, records and threshold did not change. Hindsight and the reference returned the same five records in the same order for all 50 questions. Both rescore all 200 records, so on this set the gain belongs to the reranker, not to Hindsight. The set cannot compare retrieval before reranking.
 
 The threshold is 0.84: Hindsight fails it with its default reranker and passes it with bge-reranker-v2-m3. The bound of 300 ms for p95 is **not measured** yet: the host (load average 27 to 95) had no quiet window. On its CPU bge-reranker-v2-m3 took 24 to 106 s for 200 records, so it needs a GPU: on a CPU a search runs into the 10 s limit of the hub.
 
