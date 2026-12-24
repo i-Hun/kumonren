@@ -110,8 +110,7 @@ pub fn an_open_operation_leaves_the_sandbox_unsettled_test() -> Nil {
   let #(session, turn) = started(turns, messages, sessions.per_turn_sandbox)
   let #(_, number, name) = claim_own(turns, session)
   let operation = support.operation_id()
-  let assert Ok(True) =
-    sessions.sandbox_operations.admit(
+  assert sessions.sandbox_operations.admit(
       db,
       operation,
       name,
@@ -121,10 +120,12 @@ pub fn an_open_operation_leaves_the_sandbox_unsettled_test() -> Nil {
       number,
       fn(_, _) { Ok(Nil) },
     )
+    == Ok(sessions.operation_changed)
   let assert Ok(_) = sessions.stop_turn(turns, session, turn)
   let assert Ok(_) = sessions.confirm_stop(turns, turn, number)
   assert ended(db, turn) == [#(name, Pending)]
-  let assert Ok(True) = sessions.sandbox_operations.finish(db, operation)
+  assert sessions.sandbox_operations.finish(db, operation)
+    == Ok(sessions.operation_changed)
   assert ended(db, turn) == [#(name, Settled)]
 }
 

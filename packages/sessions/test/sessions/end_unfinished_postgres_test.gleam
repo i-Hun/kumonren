@@ -64,8 +64,7 @@ pub fn every_operation_of_a_sandbox_is_finished_test() -> Nil {
       sandboxes: sessions.with_sandboxes,
     )
   let operation = string.repeat("0", 22) <> "1234567890"
-  let assert Ok(True) =
-    sessions.sandbox_operations.admit(
+  assert sessions.sandbox_operations.admit(
       db,
       operation,
       name,
@@ -75,6 +74,7 @@ pub fn every_operation_of_a_sandbox_is_finished_test() -> Nil {
       1,
       fn(_, _) { Ok(Nil) },
     )
+    == Ok(sessions.operation_changed)
   assert sessions.sandbox_operations.finish_all(db) == Ok(1)
   assert sessions.sandbox_operations.finish_all(db) == Ok(0)
   let assert Ok(_) = turns.end_unfinished()

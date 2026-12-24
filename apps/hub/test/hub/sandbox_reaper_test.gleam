@@ -155,8 +155,7 @@ pub fn an_open_operation_leaves_the_sandbox_to_be_removed_again_test() -> Nil {
   use db, turns <- database
   let turn = claimed(db)
   let id = operation()
-  let assert Ok(True) =
-    sessions.sandbox_operations.admit(
+  assert sessions.sandbox_operations.admit(
       db,
       id,
       turn.name,
@@ -166,10 +165,12 @@ pub fn an_open_operation_leaves_the_sandbox_to_be_removed_again_test() -> Nil {
       turn.number,
       fn(_, _) { Ok(Nil) },
     )
+    == Ok(sessions.operation_changed)
   let assert Ok(_) = sessions.fail_turn(turns, turn.id, turn.number, "broke")
   assert removes(db, turn.id)
   assert removes(db, turn.id)
-  let assert Ok(True) = sessions.sandbox_operations.finish(db, id)
+  assert sessions.sandbox_operations.finish(db, id)
+    == Ok(sessions.operation_changed)
   assert removes(db, turn.id)
   assert !removes(db, turn.id)
 }

@@ -131,9 +131,9 @@ fn store(
 /// is recorded.
 fn finish(ctx: Context, id: String) -> Response {
   let outcome = sessions.sandbox_operations.finish(ctx.db, id)
-  case outcome {
-    Ok(False) -> record.keep(ctx, sandbox_record.refused_finish(id))
-    _ -> Nil
+  case outcome == Ok(sessions.operation_unchanged) {
+    True -> record.keep(ctx, sandbox_record.refused_finish(id))
+    False -> Nil
   }
   respond(outcome)
 }
@@ -158,10 +158,15 @@ fn require_person(
   }
 }
 
-fn respond(outcome: Result(Bool, storage.Failure)) -> Response {
+fn respond(
+  outcome: Result(sessions.OperationChange, storage.Failure),
+) -> Response {
   case outcome {
-    Ok(True) -> wisp.response(204)
-    Ok(False) -> reply.problem("operation_refused", 409)
+    Ok(change) ->
+      case change == sessions.operation_changed {
+        True -> wisp.response(204)
+        False -> reply.problem("operation_refused", 409)
+      }
     Error(storage.Unavailable) -> reply.problem("try_again", 503)
     Error(storage.Constraint(detail)) | Error(storage.Defect(detail)) ->
       reply.defect("sandbox operation: " <> detail)

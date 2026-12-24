@@ -7,7 +7,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import pog
 import sessions/domain
-import sessions/sandbox_operation/handler
+import sessions/sandbox_operation/handler.{type Change, Changed, Unchanged}
 import sessions/sandbox_operation/sql
 import sessions/sql as turns
 import storage
@@ -21,6 +21,7 @@ pub type Admission {
 /// `note` runs in the transaction of the decision: `Admitted` for a new
 /// admission, stored together with what it writes or not at all, and `Refused`
 /// for a refusal. A repeat of a stored admission is neither and calls nothing.
+/// The answer is `Changed` only for a new admission.
 pub fn admit(
   db: pog.Connection,
   operation_id: String,
@@ -30,9 +31,9 @@ pub fn admit(
   session_id: String,
   claim_number: Int,
   note: fn(pog.Connection, Admission) -> Result(Nil, storage.Failure),
-) -> Result(Bool, storage.Failure) {
+) -> Result(Change, storage.Failure) {
   let refused = fn(connection) {
-    note(connection, Refused) |> result.replace(False)
+    note(connection, Refused) |> result.replace(Unchanged)
   }
   use <- bool.lazy_guard(!handler.valid(operation_id), fn() { refused(db) })
   use id <- handler.handle(operation_id)
@@ -57,24 +58,27 @@ pub fn admit(
       )
       case found.rows {
         [] -> refused(tx)
-        _ -> Ok(False)
+        _ -> Ok(Unchanged)
       }
     }
-    _ -> note(tx, Admitted) |> result.replace(True)
+    _ -> note(tx, Admitted) |> result.replace(Changed)
   }
 }
 
-/// `False` when there is no such open operation: finished before, unknown or
+/// `Unchanged` when there is no such open operation: finished before, unknown or
 /// not an id.
 pub fn finish(
   db: pog.Connection,
   operation_id: String,
-) -> Result(Bool, storage.Failure) {
+) -> Result(Change, storage.Failure) {
   use id <- handler.handle(operation_id)
   use changed <- result.map(
     sql.finish(db, id) |> result.map_error(storage.failure),
   )
-  changed.rows != []
+  case changed.rows {
+    [] -> Unchanged
+    _ -> Changed
+  }
 }
 
 /// Finishes every open operation: the launcher that ran them is gone. The
@@ -152,8 +156,8 @@ pub type Operations {
       String,
       Int,
       fn(pog.Connection, Admission) -> Result(Nil, storage.Failure),
-    ) -> Result(Bool, storage.Failure),
-    finish: fn(pog.Connection, String) -> Result(Bool, storage.Failure),
+    ) -> Result(Change, storage.Failure),
+    finish: fn(pog.Connection, String) -> Result(Change, storage.Failure),
     ended: fn(pog.Connection) -> Result(List(Ended), storage.Failure),
     /// The sandboxes whose files outlive a turn, for a backup.
     personal: fn(pog.Connection) -> Result(List(String), storage.Failure),

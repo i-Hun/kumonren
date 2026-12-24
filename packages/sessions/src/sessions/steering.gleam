@@ -17,14 +17,20 @@ pub type JournalWrite {
   RepeatedWrite
 }
 
+/// Whether the messages of a batch are the ones in the inbox.
+pub type Acknowledgement {
+  Acknowledged
+  /// They are not: roll back.
+  Mismatched
+}
+
 /// `acknowledge` gets the key of the journal entry, the messages in it and
-/// whether it is a repeat. `False` means that they are not the ones in the
-/// inbox: roll back.
+/// whether it is a repeat.
 pub type Inbox {
   Inbox(
     pending: fn() -> Result(Corrections, storage.Failure),
     acknowledge: fn(String, Corrections, JournalWrite) ->
-      Result(Bool, storage.Failure),
+      Result(Acknowledgement, storage.Failure),
   )
 }
 
@@ -45,17 +51,26 @@ pub fn locked(tx: pog.Connection, turn_id: String) -> Inbox {
             sql.recorded_corrections(tx, turn_id, key)
             |> result.map_error(storage.failure),
           )
-          list.map(rows.rows, fn(row) { #(row.sequence, row.body) }) == messages
+          list.map(rows.rows, fn(row) { #(row.sequence, row.body) })
+          |> compared(messages)
         }
-        FirstWrite, Error(Nil) -> Ok(True)
+        FirstWrite, Error(Nil) -> Ok(Acknowledged)
         FirstWrite, Ok(#(through, _)) -> {
           use rows <- result.map(
             sql.acknowledge_corrections(tx, turn_id, key, through)
             |> result.map_error(storage.failure),
           )
-          list.map(rows.rows, fn(row) { #(row.sequence, row.body) }) == messages
+          list.map(rows.rows, fn(row) { #(row.sequence, row.body) })
+          |> compared(messages)
         }
       }
     },
   )
+}
+
+fn compared(stored: Corrections, given: Corrections) -> Acknowledgement {
+  case stored == given {
+    True -> Acknowledged
+    False -> Mismatched
+  }
 }

@@ -4,15 +4,21 @@
 import gleam/bit_array
 import gleam/string
 
-/// Passes a valid id on in lower case. For any other the answer is `False`, and
-/// nothing is called.
+/// Whether a step changed the stored operations.
+pub type Change {
+  Changed
+  Unchanged
+}
+
+/// Passes a valid id on in lower case. For any other the answer is `Unchanged`,
+/// and nothing is called.
 pub fn handle(
   id: String,
-  change: fn(String) -> Result(Bool, error),
-) -> Result(Bool, error) {
+  change: fn(String) -> Result(Change, error),
+) -> Result(Change, error) {
   case valid(id) {
     True -> change(string.lowercase(id))
-    False -> Ok(False)
+    False -> Ok(Unchanged)
   }
 }
 

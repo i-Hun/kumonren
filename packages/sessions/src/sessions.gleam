@@ -21,6 +21,7 @@ import sessions/read_session/postgres as read_postgres
 import sessions/refusal
 import sessions/renew_claim/handler as renew
 import sessions/renew_claim/postgres as renewal
+import sessions/sandbox_operation/handler as sandbox_operation
 import sessions/sandbox_operation/postgres as operations
 import sessions/steering
 import sessions/stop_turn/handler as stop_handler
@@ -178,6 +179,14 @@ pub type Admission =
 
 pub const admitted = operations.Admitted
 
+/// Whether `admit` or `finish` changed the stored operations.
+pub type OperationChange =
+  sandbox_operation.Change
+
+pub const operation_changed = sandbox_operation.Changed
+
+pub const operation_unchanged = sandbox_operation.Unchanged
+
 /// The name to pass to `accept_message` when each turn of the session gets a
 /// sandbox of its own.
 pub const per_turn_sandbox = domain.per_turn_sandbox
@@ -264,6 +273,10 @@ pub fn release_claim(
 pub const first_write = steering.FirstWrite
 
 pub const repeated_write = steering.RepeatedWrite
+
+/// The answer of `acknowledge` when the messages are the ones in the inbox.
+/// After any other, roll back.
+pub const acknowledged = steering.Acknowledged
 
 /// Lock a live claim in this transaction without extending its lease.
 pub fn lock_claim(

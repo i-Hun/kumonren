@@ -76,14 +76,15 @@ pub fn an_open_operation_blocks_only_its_sandbox_test() -> Nil {
       1,
       fn(_, _) { Ok(Nil) },
     )
-    == Ok(True)
+    == Ok(sessions.operation_changed)
   let assert Ok(_) = sessions.fail_turn(turns, first, 1, "failed")
   let c = support.fresh("session")
   let held = open_in(turns, messages, c, one)
   let #(b, second, two) = open(turns, messages)
   assert next(turns) == Ok(sessions.Claimed(second, b, "task", 1, two))
   assert next(turns) == Ok(sessions.NothingToClaim)
-  assert sessions.sandbox_operations.finish(db, operation) == Ok(True)
+  assert sessions.sandbox_operations.finish(db, operation)
+    == Ok(sessions.operation_changed)
   assert next(turns) == Ok(sessions.Claimed(held, c, "task", 1, one))
 }
 
