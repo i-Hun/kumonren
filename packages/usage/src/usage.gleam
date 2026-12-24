@@ -125,8 +125,8 @@ pub const has_reservation = reserve_postgres.has_reservation
 /// For commands of the operator: their settlement is also in the action log.
 pub const by_operator = adapters.by_operator
 
-/// Only admission joins the caller's claim transaction. A sent request
-/// must still settle after its claim expires.
+/// Only admission joins the caller's transaction, and settlement needs no claim.
+/// The commit of `reserve` does not wait for the disk: add nothing that must.
 pub fn admission_in(store: Store, tx: pog.Connection) -> Store {
   ports.Store(
     ..store,

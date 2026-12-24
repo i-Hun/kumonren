@@ -154,10 +154,10 @@ pub fn a_turn_of_another_person_is_absent_test() -> Nil {
   let assert #(200, _) = ask(ctx, bob, other, "Hello")
   let id = stored_id(ctx, ann, name)
   let turn = turn_of(ctx, id)
-  assert access.may_read_turn(ctx, ann, turn) == Ok(True)
-  assert access.may_read_turn(ctx, bob, turn) == Ok(False)
-  assert access.may_read_turn(ctx, people.local_user, turn) == Ok(False)
-  assert access.may_read_turn(ctx, bob, "no-such-turn") == Ok(False)
+  assert access.may_open_stream(ctx, ann, turn) == Ok(Some(id))
+  assert access.may_open_stream(ctx, bob, turn) == Ok(None)
+  assert access.may_open_stream(ctx, people.local_user, turn) == Ok(None)
+  assert access.may_open_stream(ctx, bob, "no-such-turn") == Ok(None)
   // Bob stops nothing of Ann through a conversation of his own.
   assert stop(ctx, bob, other, turn) == stop(ctx, bob, other, "no-such-turn")
   assert support.states(ctx, id) == [sessions.Running]
@@ -171,8 +171,8 @@ pub fn the_local_user_keeps_the_old_conversations_test() -> Nil {
   // A session without an owner, as every one from before the people.
   let assert Ok(_) = ctx.accept_message(name, "r-1", "old question", "local")
   assert support.read(ctx, name).0 == 200
-  assert access.may_read_turn(ctx, people.local_user, turn_of(ctx, name))
-    == Ok(True)
+  assert access.may_open_stream(ctx, people.local_user, turn_of(ctx, name))
+    == Ok(Some(name))
   assert read(ctx, someone("bob"), name).0 == 404
   end(ctx, name)
 }
@@ -330,7 +330,7 @@ pub fn without_an_answer_the_turn_goes_on_later_test() -> Nil {
   assert support.call(broken, turn, turn.token, "renew", "k", []) == again
   assert read(broken, bob, name) == again
   assert support.read(broken, name) == again
-  assert access.may_read_turn(broken, bob, turn.id) == Error(Nil)
+  assert access.may_open_stream(broken, bob, turn.id) == Error(Nil)
   let id = stored_id(ctx, bob, name)
   assert support.states(ctx, id) == [sessions.Running]
   end(ctx, id)

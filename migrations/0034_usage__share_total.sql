@@ -9,6 +9,15 @@
 -- Triggers keep the total, not the hub: during an upgrade the old hub still
 -- writes after this migration, and its requests must count too.
 --
+-- The hub locks the totals before the budget. The old hub has the other order in
+-- its reservation and in its settlement: the budget row first, the totals by a
+-- trigger later. So one of these two may deadlock with a transaction of the new
+-- hub. PostgreSQL then ends one of them, its caller gets `TryAgain`, and the
+-- totals stay exact. A release of the old hub has the order of the new one.
+--
+-- This migration waits for the transactions that are writing requests, and new
+-- ones wait until it has summed the history.
+--
 -- There is no check `used_micro >= 0`: a total that is wrong for any reason
 -- must not stop a settlement. The drift report shows a wrong total.
 create table usage.share_total (
@@ -34,9 +43,7 @@ $$;
 -- Every transaction locks the totals of its shares in the order of the bytes of
 -- their accounts, so two of them cannot wait for each other. The order must not
 -- come from the collation of the database: the hub sorts by bytes.
--- The hub changes the budget after the totals. An old hub locks the budget first,
--- so during an upgrade the two may meet in a deadlock: PostgreSQL ends one of
--- them, and its caller may try again.
+-- The hub changes the budget after the totals.
 create function usage.move_share_totals(
   moved_request text, moved_period text, delta_micro bigint
 ) returns void language sql as $$
@@ -107,20 +114,30 @@ begin
 end
 $$;
 
+-- Sums the history of every share into the empty table, and returns how many
+-- totals it wrote.
+create function usage.fill_share_totals() returns bigint language sql as $$
+  with filled as (
+    insert into usage.share_total (account, period, used_micro)
+    select
+      s.account,
+      r.period,
+      sum(usage.counted_micro(r.state, r.maximum_micro, c.cost_micro))
+    from usage.share s
+    join usage.reservation r on r.request_id = s.request_id
+    left join usage.charge c on c.request_id = r.request_id
+    group by s.account, r.period
+    returning account
+  )
+  select count(*) from filled
+$$;
+
 -- No request may be written between the sum below and the triggers. The hub
 -- writes these tables in this order too.
 lock table usage.reservation, usage.share, usage.charge
 in share row exclusive mode;
 
-insert into usage.share_total (account, period, used_micro)
-select
-  s.account,
-  r.period,
-  sum(usage.counted_micro(r.state, r.maximum_micro, c.cost_micro))
-from usage.share s
-join usage.reservation r on r.request_id = s.request_id
-left join usage.charge c on c.request_id = r.request_id
-group by s.account, r.period;
+do $$ begin perform usage.fill_share_totals(); end $$;
 
 create trigger share_is_counted
 after insert on usage.share

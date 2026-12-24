@@ -3,7 +3,8 @@
 //// and everyone may use: nothing of the person's own.
 ////
 //// A person publishes in their own scope without a second pair of eyes, so
-//// such a skill reaches no agent but their own one, shared or not.
+//// such a skill reaches no agent but their own one, shared or not. An agent
+//// that people wrote is no skill.
 
 import gleam/bool
 import gleam/dynamic/decode.{type Decoder}
@@ -85,7 +86,9 @@ fn act(
     Find(words) ->
       skill_hub.find_skills(store, scopes:, label: skills.in_use, words:)
       |> result.map(fn(found) {
-        list.filter(found, fn(skill) { vouched(skill.scope, owner, team) })
+        list.filter(found, fn(skill) {
+          !skill.agent && vouched(skill.scope, owner, team)
+        })
         |> listed
       })
     Read(scope, name) -> {
@@ -93,8 +96,17 @@ fn act(
         when: !vouched(scope, owner, team),
         return: Error(skill_hub.Refused(registry.NotFound)),
       )
-      skill_hub.read_skill(store, scopes:, scope:, name:, label: skills.in_use)
-      |> result.map(shown)
+      use skill <- result.try(skill_hub.read_skill(
+        store,
+        scopes:,
+        scope:,
+        name:,
+        label: skills.in_use,
+      ))
+      case skill.agent {
+        True -> Error(skill_hub.Refused(registry.NotFound))
+        False -> Ok(shown(skill))
+      }
     }
   }
   |> result.map_error(Skill)

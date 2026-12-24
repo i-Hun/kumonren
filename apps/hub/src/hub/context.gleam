@@ -60,7 +60,11 @@ pub type Mattermost {
 
 /// The tools behind the gateway to MCP servers.
 pub type McpTools {
-  McpTools(catalog: mcp_hub.Catalog, gateway: mcp_calls.Gateway)
+  McpTools(
+    catalog: mcp_hub.Catalog,
+    keys: mcp_hub.Keys,
+    gateway: mcp_calls.Gateway,
+  )
 }
 
 /// Whose conversation is whose: the functions of `rights` for sessions.
@@ -210,6 +214,7 @@ pub fn build(
     mcp: option.map(config.mcp, fn(settings) {
       McpTools(
         catalog: mcp_hub.catalog(db),
+        keys: mcp_hub.keys(db, settings.vault),
         gateway: mcp_calls.gateway(
           url: settings.gateway_url <> "/mcp",
           timeout_ms: mcp_timeout_ms,

@@ -17,6 +17,14 @@ fn budgeted(store: usage.Store) -> String {
   account
 }
 
+/// Runs the jobs in groups as large as the pool, and each must be done. A job
+/// that waited for a connection could be refused, and that answer is the same as
+/// of a deadlock.
+fn all_done(jobs: List(fn() -> Result(usage.Outcome, usage.Refusal))) -> Nil {
+  use group <- list.each(list.sized_chunk(jobs, 4))
+  assert list.unique(db.at_once(group)) == [Ok(usage.Done)]
+}
+
 /// The total of a share, after a check that its history explains it.
 fn total(db: pog.Connection, share: String) -> Int {
   let assert Ok(pog.Returned(rows: [row], ..)) =
@@ -134,8 +142,7 @@ pub fn steps_at_the_same_time_give_the_exact_totals_test() -> Nil {
       ]
     })
     |> list.flatten
-  let answers = db.at_once(jobs)
-  assert list.filter(answers, fn(answer) { answer != Ok(usage.Done) }) == []
+  all_done(jobs)
   // 60 settled at 130 and 60 new ones held at 100.
   assert total(db, person) == 60 * 130 + 60 * 100
   assert total(db, team) == 60 * 130 + 60 * 100
@@ -205,15 +212,52 @@ pub fn releases_and_reservations_do_not_deadlock_test() -> Nil {
   list.each(held, fn(id) {
     assert db.reserve_shared(store, id, account, [person], 10) == Ok(usage.Done)
   })
-  let answers =
-    held
-    |> list.flat_map(fn(id) {
-      [
-        fn() { db.release(store, id) },
-        fn() { db.reserve_shared(store, db.fresh("r"), account, [person], 7) },
-      ]
-    })
-    |> db.at_once
-  assert list.filter(answers, fn(answer) { answer != Ok(usage.Done) }) == []
+  held
+  |> list.flat_map(fn(id) {
+    [
+      fn() { db.release(store, id) },
+      fn() { db.reserve_shared(store, db.fresh("r"), account, [person], 7) },
+    ]
+  })
+  |> all_done
   assert total(db, person) == 700
+}
+
+/// The migration fills the table with this function before the triggers exist.
+pub fn the_totals_of_an_older_history_are_filled_test() -> Nil {
+  use db <- db.with_db
+  let store = usage.postgres(db)
+  let account = budgeted(store)
+  let #(person, team) = #(db.fresh("person/p"), db.fresh("team/t"))
+  let reserved = fn(shares: List(String), maximum: Int) -> String {
+    let id = db.fresh("r")
+    assert db.reserve_shared(store, id, account, shares, maximum)
+      == Ok(usage.Done)
+    id
+  }
+  let sent = fn(shares: List(String), maximum: Int) -> String {
+    let id = reserved(shares, maximum)
+    assert db.mark_sent(store, id) == Ok(Nil)
+    id
+  }
+  let _ = reserved([person, team], 1)
+  let _ = sent([person], 20)
+  assert db.settle(store, sent([person, team], 300), 200) == Ok(usage.Done)
+  assert db.settle(store, sent([team], 3000), 4000) == Ok(usage.Done)
+  assert db.release(store, reserved([person, team], 50_000)) == Ok(usage.Done)
+
+  // The transaction puts the kept totals back.
+  assert pog.transaction(db, fn(tx) {
+      let assert Ok(_) = sql.empty_share_totals(tx)
+      assert kept(tx, person) == 0
+      let assert Ok(_) = sql.fill_share_totals(tx)
+      Error(#(kept(tx, person), kept(tx, team)))
+    })
+    == Error(pog.TransactionRolledBack(#(221, 4201)))
+}
+
+fn kept(db: pog.Connection, share: String) -> Int {
+  let assert Ok(pog.Returned(rows: [row], ..)) =
+    sql.read_share_total(db, share, period)
+  row.kept_micro
 }

@@ -12,48 +12,56 @@ import usage/ports
 import usage/postgres as shared
 import usage/settle/sql
 
-/// Like `settle`, typed in by the operator: the action log names that too.
+/// Who settles. The commit for the operator waits for the disk.
+pub type Settler {
+  Meter
+  /// The action log names the settlement too.
+  Operator
+}
+
 pub fn settle_by_operator(
   db: pog.Connection,
   request_id: String,
   measured: domain.Measured,
 ) -> Result(domain.Step, ports.StoreError) {
   storage.transaction(db, on_failure: shared.store_error, run: fn(tx) {
-    settle_in(tx, request_id, measured, fn() {
-      shared.record_action(
-        tx,
-        "request.settled",
-        request_id,
-        dict.from_list([
-          #("cost_micro", audit.Number(domain.cost_micro(measured))),
-        ]),
-      )
-    })
+    settle_in(tx, request_id, measured, Operator)
   })
 }
 
-/// The lock order is described at `reserve`.
+/// The lock order is described at `reserve`. The commit does not wait for the
+/// disk while it holds the budget, for which all requests of an installation
+/// wait. The caller answers with the cost, so the wait comes after the commit,
+/// when nothing is locked.
+///
+/// A crash of PostgreSQL between the two leaves the request `sent` with its
+/// maximum held, as a crash before the settlement does, and an open event stream
+/// may have shown the lost `usage.settled`. If only the flush fails, the caller
+/// hears that and may settle again.
 pub fn settle(
   db: pog.Connection,
   request_id: String,
   measured: domain.Measured,
 ) -> Result(domain.Step, ports.StoreError) {
-  storage.transaction(db, on_failure: shared.store_error, run: fn(tx) {
-    settle_in(tx, request_id, measured, fn() { Ok(Nil) })
-  })
+  use step <- result.try(
+    storage.transaction(db, on_failure: shared.store_error, run: fn(tx) {
+      settle_in(tx, request_id, measured, Meter)
+    }),
+  )
+  shared.query(sql.flush(db)) |> result.replace(step)
 }
 
-/// `note` runs only for a new settlement, before the budget is locked.
-fn settle_in(
+/// For the meter the transaction does not wait for the disk when it commits.
+pub fn settle_in(
   tx: pog.Connection,
   request_id: String,
   measured: domain.Measured,
-  note: fn() -> Result(Nil, ports.StoreError),
+  settler: Settler,
 ) -> Result(domain.Step, ports.StoreError) {
   use returned <- result.try(shared.query(sql.lock_reservation(tx, request_id)))
   case returned.rows {
     [] -> Error(ports.Refused(domain.UnknownRequest))
-    [row] -> decide(tx, request_id, measured, row, note)
+    [row] -> decide(tx, request_id, measured, row, settler)
     _ -> Error(ports.StoreDefect(detail: "expected at most one reservation"))
   }
 }
@@ -63,7 +71,7 @@ fn decide(
   request_id: String,
   measured: domain.Measured,
   row: sql.LockReservationRow,
-  note: fn() -> Result(Nil, ports.StoreError),
+  settler: Settler,
 ) -> Result(domain.Step, ports.StoreError) {
   use state <- result.try(shared.state(row.state))
   use earlier <- result.try(find_earlier(tx, request_id, state))
@@ -73,7 +81,7 @@ fn decide(
   )
   case step {
     domain.AlreadyDone -> Ok(domain.AlreadyDone)
-    domain.Apply -> apply(tx, request_id, measured, row, note)
+    domain.Apply -> apply(tx, request_id, measured, row, settler)
   }
 }
 
@@ -112,7 +120,7 @@ fn apply(
   request_id: String,
   measured: domain.Measured,
   row: sql.LockReservationRow,
-  note: fn() -> Result(Nil, ports.StoreError),
+  settler: Settler,
 ) -> Result(domain.Step, ports.StoreError) {
   let cost = domain.cost_micro(measured)
   use _ <- result.try(shared.query(sql.settle_reservation(tx, request_id)))
@@ -139,13 +147,32 @@ fn apply(
       cost,
     )),
   )
-  use _ <- result.try(note())
+  use _ <- result.try(note(tx, request_id, cost, settler))
   shared.query(sql.move_budget(
     tx,
     row.account,
     row.period,
     row.maximum_micro,
     cost,
+    settler == Meter,
   ))
   |> result.replace(domain.Apply)
+}
+
+fn note(
+  tx: pog.Connection,
+  request_id: String,
+  cost: Int,
+  settler: Settler,
+) -> Result(Nil, ports.StoreError) {
+  case settler {
+    Meter -> Ok(Nil)
+    Operator ->
+      shared.record_action(
+        tx,
+        "request.settled",
+        request_id,
+        dict.from_list([#("cost_micro", audit.Number(cost))]),
+      )
+  }
 }

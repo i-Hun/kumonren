@@ -132,7 +132,15 @@ fn create(
   }
 }
 
-/// The last statement of a reservation that everything else admits.
+/// The last statement of a reservation that everything else admits. All
+/// requests of an installation wait for this row, so it also tells the commit of
+/// this transaction not to wait for the disk while it holds the lock.
+///
+/// Money is safe: only `mark_sent` permits the send, in a later transaction that
+/// does wait. The log of PostgreSQL is one sequence, so that commit writes the
+/// reservation too. A crash of PostgreSQL before it loses a reservation for which
+/// nothing was sent. What a crash can also lose is `usage.reserved` in the
+/// journal, which an open event stream may have shown in those milliseconds.
 fn hold(
   tx: pog.Connection,
   request: domain.Request,

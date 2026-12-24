@@ -72,26 +72,32 @@ pub fn require_conversation(
   |> answer(context, person, next)
 }
 
-/// `may_read_turn` when a stream opens: the decision is recorded once, not at
-/// every page of it. An allowed one that cannot be recorded is not given.
+/// The session of a turn, if the person may read it now. A stream asks this when
+/// it opens, and `may_read_session` for every page: the session of a turn never
+/// changes. The decision is recorded here, not at every page. An allowed one
+/// that cannot be recorded is not given.
 pub fn may_open_stream(
   context: Context,
   person: Person,
   turn_id: String,
-) -> Result(Bool, Nil) {
-  use may <- result.try(may_read_turn(context, person, turn_id))
+) -> Result(Option(String), Nil) {
   let entry = fn(target, outcome) {
     record.action(audit.Person(person.id), None, "turn.read", target, outcome)
   }
+  use found <- result.try(session_of_turn(context, turn_id))
+  use may <- result.try(case found {
+    Some(session_id) -> may_read_session(context, person, session_id)
+    None -> Ok(False)
+  })
   case may {
     True ->
       context.record(entry("turn/" <> turn_id, audit.Allowed))
-      |> result.replace(True)
+      |> result.replace(found)
       |> result.map_error(access_record.not_recorded)
     False -> {
       // The id in the address may be any text, so it is not kept.
       record.keep(context, entry("turn", audit.Denied))
-      Ok(False)
+      Ok(None)
     }
   }
 }
@@ -153,32 +159,34 @@ pub fn require_team_conversation(
   |> answer(context, person, next)
 }
 
-/// Their own turn, they have not left and, for a team, are still a member. A plain answer, because the event
-/// stream has a response type of its own. An `Error` says that nobody knows now.
-pub fn may_read_turn(
+/// Their own session, they have not left and, for a team, are still a member. A
+/// plain answer, because the event stream has a response type of its own. An
+/// `Error` says that nobody knows now.
+pub fn may_read_session(
   context: Context,
   person: Person,
-  turn_id: String,
+  session_id: String,
 ) -> Result(Bool, Nil) {
-  case audit.first_event(context.journal, turn_id:) {
-    Ok(first) ->
-      case session_of(first) {
-        Ok(session_id) -> {
-          use right <- result.try(right_of(context, session_id))
-          case right.person == person.id {
-            True ->
-              case may_go_on(context, right) {
-                Ok(Nil) -> Ok(True)
-                Error(NotActive) -> Ok(False)
-                Error(Unknown) -> Error(Nil)
-              }
-            False -> Ok(False)
-          }
-        }
-        // Every turn begins with the event that names its session.
-        Error(Nil) -> Ok(False)
+  use right <- result.try(right_of(context, session_id))
+  case right.person == person.id {
+    True ->
+      case may_go_on(context, right) {
+        Ok(Nil) -> Ok(True)
+        Error(NotActive) -> Ok(False)
+        Error(Unknown) -> Error(Nil)
       }
-    Error(audit.UnknownTurn) | Error(audit.UnknownSequence) -> Ok(False)
+    False -> Ok(False)
+  }
+}
+
+fn session_of_turn(
+  context: Context,
+  turn_id: String,
+) -> Result(Option(String), Nil) {
+  case audit.first_event(context.journal, turn_id:) {
+    // Every turn begins with the event that names its session.
+    Ok(first) -> Ok(option.from_result(session_of(first)))
+    Error(audit.UnknownTurn) | Error(audit.UnknownSequence) -> Ok(None)
     Error(audit.TryAgain) -> Error(Nil)
     Error(audit.Failed(detail:)) -> {
       wisp.log_error("audit: " <> detail)

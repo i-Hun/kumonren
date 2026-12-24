@@ -65,7 +65,8 @@ pub fn a_request_of_an_engine_costs_no_more_statements_than_before_test() -> Nil
     #("show_text", json.bool(True)),
     ..support.model_body(support.model)
   ]
-  assert cost("model-calls", "model-1", shown) == 72
+  // One waits for the disk after the settlement, outside of its transaction.
+  assert cost("model-calls", "model-1", shown) == 73
 
   let id = int.to_string(int.random(1_000_000_000)) |> string.pad_start(32, "0")
   let launch = fn(path: String, fields: List(#(String, Json))) -> Int {
@@ -90,10 +91,10 @@ pub fn a_request_of_an_engine_costs_no_more_statements_than_before_test() -> Nil
   let page = {
     use <- count(heard)
     let assert stream.Send(..) =
-      stream.next(ctx, api_caller.TokenHolder, turn.id, 0)
+      stream.next(ctx, api_caller.TokenHolder, session, turn.id, 0)
     Nil
   }
-  assert page == 5
+  assert page == 4
 }
 
 fn events(texts: List(String)) -> List(#(String, Json)) {

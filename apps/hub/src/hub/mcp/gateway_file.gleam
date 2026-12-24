@@ -22,10 +22,11 @@ pub fn supervised(
   settings: Settings,
   key: identity.SigningKey,
   catalog: mcp_hub.Catalog,
+  keys: mcp_hub.Keys,
 ) -> supervision.ChildSpecification(Nil) {
   use <- supervision.worker
   start(
-    fn(report) { pass(settings, key, catalog, report) },
+    fn(report) { pass(settings, key, catalog, keys, report) },
     period_ms: every_ms,
   )
 }
@@ -80,10 +81,11 @@ pub fn pass(
   settings: Settings,
   key: identity.SigningKey,
   catalog: mcp_hub.Catalog,
+  keys: mcp_hub.Keys,
   report: fn(String) -> Nil,
 ) -> Result(Nil, String) {
   use servers <- result.try(
-    mcp_hub.routes(catalog, report)
+    mcp_hub.gateway_routes(catalog, keys, report)
     |> result.map_error(fn(refusal) { "catalog: " <> string.inspect(refusal) }),
   )
   let file = fn(name) { settings.certificates <> "/" <> name }

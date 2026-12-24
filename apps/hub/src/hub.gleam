@@ -19,6 +19,7 @@ import hub/context
 import hub/mattermost/poller
 import hub/mcp/gateway as mcp_gateway
 import hub/mcp/operator as mcp_operator
+import hub/mcp/settings as mcp_settings
 import hub/operator
 import hub/public_api
 import hub/replay
@@ -44,7 +45,8 @@ pub fn main() -> Nil {
       case mcp_operator.parse(arguments) {
         Ok(command) -> {
           use db <- result.try(one_connection())
-          mcp_operator.run(db, config.command_mcp_secret, command)
+          let vault = fn() { config.command_setting(mcp_settings.vault) }
+          mcp_operator.run(db, vault, command)
           |> result.map(io.println)
         }
         Error(Nil) -> Error("usage: gleam run -- " <> mcp_operator.usage)
@@ -133,10 +135,10 @@ fn start(config: Config) -> Result(Nil, String) {
       ffi.set_receive_buffer(receive_buffer_bytes)
       // Every connection holds the context.
       let context = ffi.share(context.build(db, config, Some(config.provider)))
-      use gateway <- result.try(case config.mcp {
+      let gateway = case config.mcp {
         Some(settings) -> mcp_gateway.supervised(context, settings, config.bind)
-        None -> Ok([])
-      })
+        None -> []
+      }
       let wisp =
         wisp_mist.handler(router.handle(_, context), cookie_key(config))
       let http =

@@ -195,7 +195,7 @@ pub fn a_member_who_leaves_loses_the_running_turn_test() -> Nil {
   let assert Ok(session) = session_id(db, people.local_user.id, team, name)
   leave(db, admin, team, people.local_user.id)
   assert access.may_work(ctx, session) == Error(access.NotActive)
-  assert access.may_read_turn(ctx, people.local_user, turn.id) == Ok(False)
+  assert access.may_open_stream(ctx, people.local_user, turn.id) == Ok(None)
   assert admit(ctx, turn, "command")
     == #(403, "{\"error\":\"sandbox_not_allowed\"}")
   assert support.call(ctx, turn, turn.token, "renew", "r", [])
@@ -237,8 +237,8 @@ pub fn two_members_in_a_row_share_nothing_test() -> Nil {
   assert a != b
   assert a_turn != b_turn
   assert !string.contains(body, a_turn)
-  assert access.may_read_turn(ctx, second, a_turn) == Ok(False)
-  assert access.may_read_turn(ctx, first, a_turn) == Ok(True)
+  assert access.may_open_stream(ctx, second, a_turn) == Ok(None)
+  assert access.may_open_stream(ctx, first, a_turn) == Ok(Some(a))
   let response =
     access.require_conversation(ctx, second, a, fn(_) { wisp.ok() })
   assert response.status == 404

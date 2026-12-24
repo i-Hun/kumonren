@@ -51,16 +51,19 @@ pub fn no_cost(context: Context) -> Context {
 /// Every store that reads the pool of the hub meets a database that is not
 /// there.
 pub fn database_away(context: Context, run: fn(Context) -> a) -> a {
-  database_at(context, "postgres://nobody@127.0.0.1:1/none", run)
+  database_at(context, away_pool(), run)
 }
 
 /// The same stores meet a database without their tables.
 pub fn database_defect(context: Context, run: fn(Context) -> a) -> a {
-  database_at(context, without_tables(), run)
+  database_at(context, defect_pool(), run)
 }
 
-fn database_at(context: Context, url: String, run: fn(Context) -> a) -> a {
-  let started = broken_pool(url)
+fn database_at(
+  context: Context,
+  started: actor.Started(pog.Connection),
+  run: fn(Context) -> a,
+) -> a {
   let people = people.postgres(started.data)
   let answer = run(Context(..context, db: started.data, people:))
   process.send_exit(started.pid)
@@ -69,16 +72,19 @@ fn database_at(context: Context, url: String, run: fn(Context) -> a) -> a {
 
 /// The boards are in a database that is not there.
 pub fn boards_away(context: Context, run: fn(Context) -> a) -> a {
-  boards_at(context, "postgres://nobody@127.0.0.1:1/none", run)
+  boards_at(context, away_pool(), run)
 }
 
 /// The boards are in a database without their tables.
 pub fn boards_defect(context: Context, run: fn(Context) -> a) -> a {
-  boards_at(context, without_tables(), run)
+  boards_at(context, defect_pool(), run)
 }
 
-fn boards_at(context: Context, url: String, run: fn(Context) -> a) -> a {
-  let started = broken_pool(url)
+fn boards_at(
+  context: Context,
+  started: actor.Started(pog.Connection),
+  run: fn(Context) -> a,
+) -> a {
   let answer = run(Context(..context, tasks: tasks.postgres(started.data)))
   process.send_exit(started.pid)
   answer
@@ -86,7 +92,8 @@ fn boards_at(context: Context, url: String, run: fn(Context) -> a) -> a {
 
 /// It refuses soon: a real pool lets a caller wait for seconds, and these calls
 /// are many. `packages/storage` tests that wait.
-fn broken_pool(url: String) -> actor.Started(pog.Connection) {
+fn away_pool() -> actor.Started(pog.Connection) {
+  let url = "postgres://nobody@127.0.0.1:1/none"
   let assert Ok(config) = storage.pool(process.new_name("broken"), url, 1)
   let assert Ok(started) =
     config
@@ -94,6 +101,12 @@ fn broken_pool(url: String) -> actor.Started(pog.Connection) {
     |> pog.queue_interval(50)
     |> pog.start
   started
+}
+
+/// It is there, so a caller waits for its connection as usual: a refusal would
+/// hide the defect.
+fn defect_pool() -> actor.Started(pog.Connection) {
+  start(process.new_name("broken"), without_tables())
 }
 
 /// A database of the same server that has none of our tables.

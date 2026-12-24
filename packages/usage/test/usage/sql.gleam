@@ -109,6 +109,37 @@ where request_id = $1;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `commit_mode` query
+/// defined in `./test/usage/sql/commit_mode.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type CommitModeRow {
+  CommitModeRow(mode: String)
+}
+
+/// Whether the commit of this transaction waits for the disk.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn commit_mode(
+  db: pog.Connection,
+) -> Result(pog.Returned(CommitModeRow), pog.QueryError) {
+  let decoder = {
+    use mode <- decode.field(0, decode.string)
+    decode.success(CommitModeRow(mode:))
+  }
+
+  "-- Whether the commit of this transaction waits for the disk.
+select current_setting('synchronous_commit') as mode;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// Deletes a charge. The trigger must refuse this.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
@@ -158,6 +189,55 @@ where account = $1 and period = $2;
   |> pog.execute(db)
 }
 
+/// As before the migration: a history without totals.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn empty_share_totals(
+  db: pog.Connection,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- As before the migration: a history without totals.
+delete from usage.share_total;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `fill_share_totals` query
+/// defined in `./test/usage/sql/fill_share_totals.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type FillShareTotalsRow {
+  FillShareTotalsRow(filled: Int)
+}
+
+/// Sums the history into the totals, as the migration does.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn fill_share_totals(
+  db: pog.Connection,
+) -> Result(pog.Returned(FillShareTotalsRow), pog.QueryError) {
+  let decoder = {
+    use filled <- decode.field(0, decode.int)
+    decode.success(FillShareTotalsRow(filled:))
+  }
+
+  "-- Sums the history into the totals, as the migration does.
+select usage.fill_share_totals() as filled;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A test writes a charge before its reservation is settled.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
@@ -183,6 +263,70 @@ values ($1, 'model-1', 10, 20, $2);
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
   |> pog.parameter(pog.int(arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `is_on_disk` query
+/// defined in `./test/usage/sql/is_on_disk.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type IsOnDiskRow {
+  IsOnDiskRow(on_disk: Bool)
+}
+
+/// Whether the disk has more of the log than up to a position.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn is_on_disk(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(IsOnDiskRow), pog.QueryError) {
+  let decoder = {
+    use on_disk <- decode.field(0, decode.bool)
+    decode.success(IsOnDiskRow(on_disk:))
+  }
+
+  "-- Whether the disk has more of the log than up to a position.
+select pg_current_wal_flush_lsn() > $1::text::pg_lsn as on_disk;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `log_end` query
+/// defined in `./test/usage/sql/log_end.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type LogEndRow {
+  LogEndRow(position: String)
+}
+
+/// The end of the log of PostgreSQL, also what is not yet on the disk.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn log_end(
+  db: pog.Connection,
+) -> Result(pog.Returned(LogEndRow), pog.QueryError) {
+  let decoder = {
+    use position <- decode.field(0, decode.string)
+    decode.success(LogEndRow(position:))
+  }
+
+  "-- The end of the log of PostgreSQL, also what is not yet on the disk.
+select pg_current_wal_insert_lsn()::text as position;
+"
+  |> pog.query
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

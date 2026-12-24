@@ -9,6 +9,7 @@ import gleam/http/request.{type Request}
 import gleam/http/response.{type Response}
 import gleam/int
 import gleam/json
+import gleam/option.{None, Some}
 import gleam/string
 import hub/access
 import hub/api_caller.{type Caller}
@@ -84,12 +85,13 @@ fn read(
 ) -> Response(mist.ResponseData) {
   case access.may_open_stream(context, api_caller.person(caller), turn_id) {
     Error(Nil) -> fail(503, "try_again")
-    Ok(False) -> fail(404, "unknown_turn")
-    Ok(True) ->
+    Ok(None) -> fail(404, "unknown_turn")
+    Ok(Some(session_id)) ->
       case cursor(request.get_header(request, "last-event-id")) {
         Invalid -> fail(422, "invalid_last_event_id")
-        Start -> serve(request, context, caller, turn_id, 0)
-        From(after) -> serve(request, context, caller, turn_id, after)
+        Start -> serve(request, context, caller, session_id, turn_id, 0)
+        From(after) ->
+          serve(request, context, caller, session_id, turn_id, after)
       }
   }
 }
@@ -98,6 +100,7 @@ fn serve(
   request: Request(mist.Connection),
   context: Context,
   caller: Caller,
+  session_id: String,
   turn_id: String,
   after: Int,
 ) -> Response(mist.ResponseData) {
@@ -105,7 +108,7 @@ fn serve(
     NoContent ->
       response.new(204) |> response.set_body(mist.Bytes(bytes_tree.new()))
     Fail(status:, code:) -> fail(status, code)
-    Stream -> stream.open(request, context, caller, turn_id, after)
+    Stream -> stream.open(request, context, caller, session_id, turn_id, after)
   }
 }
 

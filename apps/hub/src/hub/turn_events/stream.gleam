@@ -69,12 +69,14 @@ type Sending {
   Gone
 }
 
-/// Opens the stream after a position in the journal. Events already stored
-/// come out page by page; the final event closes the stream.
+/// Opens the stream after a position in the journal. `session_id` is the session
+/// of the turn. Events already stored come out page by page; the final event
+/// closes the stream.
 pub fn open(
   request: Request(mist.Connection),
   context: Context,
   reader: Caller,
+  session_id: String,
   turn_id: String,
   after: Int,
 ) -> Response(mist.ResponseData) {
@@ -89,7 +91,13 @@ pub fn open(
       process.send(subject, Open)
       State(subject:, after:, watched: False)
     },
-    loop_with(context, reader, turn_id, client_is_there(request.body)),
+    loop_with(
+      context,
+      reader,
+      session_id,
+      turn_id,
+      client_is_there(request.body),
+    ),
   )
 }
 
@@ -120,12 +128,13 @@ fn listening(subject: Subject(Message)) -> process.Selector(Message) {
 fn loop_with(
   context: Context,
   reader: Caller,
+  session_id: String,
   turn_id: String,
   client_is_there: fn() -> Bool,
 ) -> fn(State, Message, mist.SSEConnection) -> actor.Next(State, Message) {
   fn(state: State, message: Message, conn: mist.SSEConnection) {
     let read = fn() {
-      case next(context, reader, turn_id, state.after) {
+      case next(context, reader, session_id, turn_id, state.after) {
         Send(page:, texts:) ->
           send_page(context, turn_id, state, conn, page, texts)
         // Nothing of the page was sent. The watcher compares positions, so its
@@ -214,13 +223,14 @@ pub type Next {
 pub fn next(
   context: Context,
   reader: Caller,
+  session_id: String,
   turn_id: String,
   after: Int,
 ) -> Next {
   case audit.events_after(context.journal, turn_id:, after:) {
     Ok(page) ->
       case texts(context.history, turn_id, page.events) {
-        Ok(texts) -> allowed(context, reader, turn_id, page, texts)
+        Ok(texts) -> allowed(context, reader, session_id, page, texts)
         Error(refusal) ->
           case refusal {
             history.TryAgain -> Retry
@@ -267,14 +277,16 @@ pub fn next(
 fn allowed(
   context: Context,
   reader: Caller,
-  turn_id: String,
+  session_id: String,
   page: audit.Page,
   texts: frame.Texts,
 ) -> Next {
   case api_caller.still_admitted(context, reader) {
     Ok(True) -> {
       use <- bool.guard(page.events == [], Send(page, texts))
-      case access.may_read_turn(context, api_caller.person(reader), turn_id) {
+      case
+        access.may_read_session(context, api_caller.person(reader), session_id)
+      {
         Ok(True) -> Send(page, texts)
         Ok(False) -> Stop
         Error(Nil) -> Retry
