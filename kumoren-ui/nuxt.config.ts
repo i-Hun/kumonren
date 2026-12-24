@@ -18,6 +18,11 @@ export default defineNuxtConfig({
   },
   // `@nuxt/fonts` would fetch fonts from other origins.
   ui: { fonts: false },
+  // The colors of Nuxt UI belong here and not in `app/app.config.ts`: Nuxt reads
+  // that file at run time, too late for the CSS of `modules/static-ui-colors`.
+  appConfig: {
+    ui: { colors: { primary: 'green', neutral: 'slate' } },
+  },
   // Its default puts a `<style>` element into the page when the theme changes.
   colorMode: { disableTransition: false },
   icon: {

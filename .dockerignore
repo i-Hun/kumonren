@@ -10,6 +10,7 @@ kumoren-ui/.nuxt
 kumoren-ui/.output
 kumoren-ui/.data
 kumoren-ui/dist
+kumoren-ui/.env*
 kumoren-ui/test-results
 kumoren-ui/playwright-report
 **/build

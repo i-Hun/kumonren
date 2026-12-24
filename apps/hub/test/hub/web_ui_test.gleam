@@ -45,6 +45,8 @@ fn built() -> String {
   write("_nuxt/entry.js", "export {}")
   write("_nuxt/entry.css", "body{}")
   write("robots.txt", "User-agent: *")
+  write(".env", "hidden")
+  write("_nuxt/.env", "hidden")
   let assert Ok(Nil) = simplifile.write(root <> "/secret.txt", "secret")
   directory
 }
@@ -141,6 +143,14 @@ pub fn no_address_reaches_outside_the_directory_test() {
   let answer = get(ctx, path)
   assert !string.contains(simulate.read_body(answer), "secret\n")
   assert simulate.read_body(answer) != "secret"
+}
+
+pub fn a_hidden_file_of_the_directory_is_not_served_test() {
+  let ctx = hub(built())
+  use path <- list.each(["/app/.env", "/app/_nuxt/.env"])
+  let answer = get(ctx, path)
+  assert answer.status == 404
+  assert simulate.read_body(answer) != "hidden"
 }
 
 pub fn every_answer_carries_the_security_headers_test() {
