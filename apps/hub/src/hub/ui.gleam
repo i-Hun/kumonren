@@ -15,7 +15,6 @@ import hub/pages
 import hub/reply
 import hub/session_api
 import hub/sign_in
-import hub/skills_ui
 import hub/steps
 import hub/steps_view
 import hub/style
@@ -97,7 +96,6 @@ fn route(request: Request, ctx: Context) -> Response {
       }
     }
     ["teams", ..path] -> teams_ui.handle(request, ctx, path)
-    ["skills", ..path] -> skills_ui.handle(request, ctx, path)
     _ -> sign_in.handle(request, ctx)
   }
 }

@@ -14,6 +14,7 @@ import hub/openapi_broken as broken
 import hub/openapi_calls.{covered, expect, get, post, raw, without_token}
 import hub/openapi_card_calls
 import hub/openapi_event_calls
+import hub/openapi_skill_calls
 import hub/openapi_team_calls
 import hub/send_support
 import hub/support
@@ -33,6 +34,7 @@ pub fn every_documented_operation_answers_as_described_test() {
       openapi_card_calls.answer_card(of)
     _, "/api/v1/teams/" <> _ -> openapi_team_calls.team_operation(of)
     Get, "/api/v1/board" -> read_board(of)
+    _, "/api/v1/skills" <> _ -> openapi_skill_calls.skill_operation(of)
     Get, "/api/v1/turns/{turn_id}/events" -> openapi_event_calls.read_events(of)
     _, path -> panic as { "no calls test for " <> path }
   }

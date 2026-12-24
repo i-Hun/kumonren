@@ -131,7 +131,6 @@ pub fn question(
       h.p([], [h.text(configured)]),
       form(visit.form_key, id, key, "Ask"),
       link,
-      h.p([], [h.a([a.href("/skills")], [h.text("Skills")])]),
       h.p([], [h.a([a.href("/teams")], [h.text("Teams")])]),
       sign_out(visit),
     ],

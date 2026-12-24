@@ -166,6 +166,118 @@
           "503": {"$ref": "#/components/responses/Unavailable"}
         }
       }
+    },
+    "/api/v1/skills": {
+      "get": {
+        "summary": "The skills in use that the person may use, and those that they write. The query words narrows the first list by name and description.",
+        "parameters": [{"name": "words", "in": "query", "required": false, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "The lists.", "content": {"application/json": {"schema": {"type": "object", "required": ["in_use", "written"], "properties": {"in_use": {"type": "array", "items": {"$ref": "#/components/schemas/SkillInUse"}}, "written": {"type": "array", "items": {"type": "object", "required": ["scope", "name", "version", "state"], "properties": {"scope": {"type": "string"}, "name": {"type": "string"}, "version": {"type": "integer"}, "state": {"type": "string", "enum": ["draft", "in_review", "published", "rejected"]}}, "additionalProperties": false}}}, "additionalProperties": false}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/skills/{name}": {
+      "get": {
+        "summary": "The version in use of a skill, also of one that is shared with the person.",
+        "parameters": [{"$ref": "#/components/parameters/SkillName"}, {"$ref": "#/components/parameters/Scope"}],
+        "responses": {
+          "200": {"description": "The skill.", "content": {"application/json": {"schema": {"type": "object", "required": ["name", "description", "version", "sha256", "files"], "properties": {"name": {"type": "string"}, "description": {"type": "string"}, "version": {"type": "integer"}, "sha256": {"type": "string"}, "files": {"type": "array", "items": {"$ref": "#/components/schemas/SkillFile"}}}, "additionalProperties": false}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "unknown_skill", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_skill"]}}, "additionalProperties": false}}}},
+          "409": {"description": "never_checked", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["never_checked"]}}, "additionalProperties": false}}}},
+          "422": {"description": "invalid, missing_scope", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid", "missing_scope"]}, "field": {"type": "string"}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/skills/{name}/history": {
+      "get": {
+        "summary": "Every version of a skill and which one is in use, for whoever writes it.",
+        "parameters": [{"$ref": "#/components/parameters/SkillName"}, {"$ref": "#/components/parameters/Scope"}],
+        "responses": {
+          "200": {"description": "The history.", "content": {"application/json": {"schema": {"type": "object", "required": ["versions", "in_use", "moves", "may_publish"], "properties": {"versions": {"type": "array", "items": {"type": "object", "required": ["version", "state", "sha256"], "properties": {"version": {"type": "integer"}, "state": {"type": "string", "enum": ["draft", "in_review", "published", "rejected"]}, "sha256": {"type": "string"}}, "additionalProperties": false}}, "in_use": {"type": ["integer", "null"]}, "moves": {"type": "integer", "description": "Goes back with a move of the label."}, "may_publish": {"type": "boolean"}}, "additionalProperties": false}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "unknown_skill", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_skill"]}}, "additionalProperties": false}}}},
+          "422": {"description": "invalid, missing_scope", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid", "missing_scope"]}, "field": {"type": "string"}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/skills/{name}/in-use": {
+      "put": {
+        "summary": "Put a published version to use, also an older one.",
+        "parameters": [{"$ref": "#/components/parameters/SkillName"}, {"$ref": "#/components/parameters/Scope"}],
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["version", "moves"], "properties": {"version": {"type": "integer"}, "moves": {"type": "integer", "description": "As the history showed it."}}}}}},
+        "responses": {
+          "200": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["replayed"], "properties": {"replayed": {"type": "boolean", "description": "It was stored before."}}, "additionalProperties": false}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"description": "forbidden", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["forbidden"]}}, "additionalProperties": false}}}},
+          "404": {"description": "unknown_skill", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_skill"]}}, "additionalProperties": false}}}},
+          "409": {"description": "label_moved, wrong_state", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["label_moved", "wrong_state"]}}, "additionalProperties": false}}}},
+          "413": {"$ref": "#/components/responses/TooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedType"},
+          "422": {"description": "invalid, missing_scope", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid", "missing_scope"]}, "field": {"type": "string"}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/skills/{name}/versions/{version}": {
+      "get": {
+        "summary": "The files of one version in any state and what the check finds in them.",
+        "parameters": [{"$ref": "#/components/parameters/SkillName"}, {"$ref": "#/components/parameters/Version"}, {"$ref": "#/components/parameters/Scope"}],
+        "responses": {
+          "200": {"description": "The version.", "content": {"application/json": {"schema": {"type": "object", "required": ["version", "sha256", "files", "findings"], "properties": {"version": {"type": "integer"}, "sha256": {"type": "string"}, "files": {"type": "array", "items": {"$ref": "#/components/schemas/SkillFile"}}, "findings": {"type": "array", "items": {"$ref": "#/components/schemas/SkillFinding"}}}, "additionalProperties": false}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "unknown_skill", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_skill"]}}, "additionalProperties": false}}}},
+          "422": {"description": "invalid, missing_scope", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid", "missing_scope"]}, "field": {"type": "string"}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "put": {
+        "summary": "Start a version or change the draft. The files of a skill are saved as a whole.",
+        "parameters": [{"$ref": "#/components/parameters/SkillName"}, {"$ref": "#/components/parameters/Version"}, {"$ref": "#/components/parameters/Scope"}],
+        "requestBody": {"required": true, "x-max-body-bytes": 2500000, "content": {"application/json": {"schema": {"type": "object", "required": ["files"], "properties": {"files": {"type": "array", "items": {"$ref": "#/components/schemas/SkillFile"}}, "seen": {"type": ["string", "null"], "description": "The digest of the draft that the person changed, left out for a new version."}}}}}},
+        "responses": {
+          "200": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["replayed"], "properties": {"replayed": {"type": "boolean", "description": "It was stored before."}}, "additionalProperties": false}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "unknown_skill", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_skill"]}}, "additionalProperties": false}}}},
+          "409": {"description": "draft_exists, version_not_next, wrong_state, text_changed", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["draft_exists", "version_not_next", "wrong_state", "text_changed"]}}, "additionalProperties": false}}}},
+          "413": {"description": "The body is over 2500000 bytes.", "content": {"text/plain": {"schema": {"type": "string", "enum": ["Content too large"]}}}},
+          "415": {"$ref": "#/components/responses/UnsupportedType"},
+          "422": {"description": "invalid, missing_scope", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid", "missing_scope"]}, "field": {"type": "string"}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/skills/{name}/versions/{version}/steps": {
+      "post": {
+        "summary": "Send a draft to review, publish it or reject it. A published version is not yet in use.",
+        "parameters": [{"$ref": "#/components/parameters/SkillName"}, {"$ref": "#/components/parameters/Version"}, {"$ref": "#/components/parameters/Scope"}],
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["step", "sha256"], "properties": {"step": {"type": "string", "enum": ["submit", "publish", "reject"]}, "sha256": {"type": "string", "description": "Of the text that the person saw."}}}}}},
+        "responses": {
+          "200": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["replayed"], "properties": {"replayed": {"type": "boolean", "description": "It was stored before."}}, "additionalProperties": false}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"description": "forbidden", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["forbidden"]}}, "additionalProperties": false}}}},
+          "404": {"description": "unknown_skill", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_skill"]}}, "additionalProperties": false}}}},
+          "409": {"description": "review_busy, wrong_state, text_changed", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["review_busy", "wrong_state", "text_changed"]}}, "additionalProperties": false}}}},
+          "413": {"$ref": "#/components/responses/TooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedType"},
+          "422": {"description": "invalid, missing_scope, check_failed", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid", "missing_scope", "check_failed"]}, "field": {"type": "string"}, "findings": {"type": "array", "items": {"$ref": "#/components/schemas/SkillFinding"}}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
     }
   },
   "components": {
@@ -176,7 +288,10 @@
       "TurnId": {"name": "turn_id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_-]{1,64}$"}},
       "ApprovalId": {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 128}},
       "IdempotencyKey": {"name": "idempotency-key", "in": "header", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_-]{1,64}$"}, "description": "A repeat with the same key and text is accepted once."},
-      "LastEventId": {"name": "last-event-id", "in": "header", "required": false, "schema": {"type": "string", "pattern": "^ *[0-9]+ *$"}, "description": "The number of the last event that the reader has. Without it the stream starts at the first."}
+      "LastEventId": {"name": "last-event-id", "in": "header", "required": false, "schema": {"type": "string", "pattern": "^ *[0-9]+ *$"}, "description": "The number of the last event that the reader has. Without it the stream starts at the first."},
+      "SkillName": {"name": "name", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-z0-9-]{1,64}$"}, "description": "Name of the skill."},
+      "Version": {"name": "version", "in": "path", "required": true, "schema": {"type": "integer"}},
+      "Scope": {"name": "scope", "in": "query", "required": true, "schema": {"type": "string"}, "description": "Owner of the skill: personal/<person>, team/<name> or company. One that the person may not use is answered 404 like an unknown skill."}
     },
     "responses": {
       "BadRequest": {"description": "The body is not UTF-8 JSON.", "content": {"text/plain": {"schema": {"type": "string", "enum": ["Bad request: Invalid JSON", "Bad request: Invalid UTF-8"]}}}},
@@ -192,7 +307,10 @@
       "Turn": {"oneOf": [{"type": "object", "required": ["turn_id", "cost", "state"], "properties": {"turn_id": {"type": "string"}, "cost": {"$ref": "#/components/schemas/Cost"}, "state": {"type": "string", "enum": ["running", "stopping", "stopped"]}}, "additionalProperties": false}, {"type": "object", "required": ["turn_id", "cost", "state"], "properties": {"turn_id": {"type": "string"}, "cost": {"$ref": "#/components/schemas/Cost"}, "state": {"type": "string", "enum": ["waiting"]}, "approval": {"$ref": "#/components/schemas/Approval"}}, "additionalProperties": false}, {"type": "object", "required": ["turn_id", "cost", "state", "answer", "private_draft"], "properties": {"turn_id": {"type": "string"}, "cost": {"$ref": "#/components/schemas/Cost"}, "state": {"type": "string", "enum": ["done"]}, "answer": {"type": "string"}, "private_draft": {"type": "string"}}, "additionalProperties": false}, {"type": "object", "required": ["turn_id", "cost", "state", "code"], "properties": {"turn_id": {"type": "string"}, "cost": {"$ref": "#/components/schemas/Cost"}, "state": {"type": "string", "enum": ["failed"]}, "code": {"type": "string"}}, "additionalProperties": false}, {"type": "null"}]},
       "Message": {"type": "object", "required": ["sequence", "text", "correction_read", "turn"], "properties": {"sequence": {"type": "integer"}, "text": {"type": "string"}, "correction_read": {"type": ["boolean", "null"]}, "turn": {"$ref": "#/components/schemas/Turn"}}, "additionalProperties": false},
       "TurnEvent": {"type": "object", "required": ["sequence", "turn_id", "kind", "facts", "created_at"], "properties": {"sequence": {"type": "integer"}, "turn_id": {"type": "string"}, "kind": {"type": "string"}, "facts": {"type": "object", "description": "Numbers and codes by name, by kind of the event."}, "created_at": {"type": "string", "description": "RFC 3339, UTC"}, "text": {"type": ["string", "null"], "description": "Only of a part of a reply; null when the text was deleted."}}, "additionalProperties": false},
-      "Task": {"type": "object", "required": ["id", "title", "status", "parts"], "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "body": {"type": "string", "description": "Left out of a done or cancelled task in a list."}, "status": {"type": "string", "enum": ["todo", "ready", "running", "blocked", "review", "done", "cancelled"]}, "parts": {"type": "array", "items": {"type": "string"}}}, "additionalProperties": false}
+      "Task": {"type": "object", "required": ["id", "title", "status", "parts"], "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "body": {"type": "string", "description": "Left out of a done or cancelled task in a list."}, "status": {"type": "string", "enum": ["todo", "ready", "running", "blocked", "review", "done", "cancelled"]}, "parts": {"type": "array", "items": {"type": "string"}}}, "additionalProperties": false},
+      "SkillFile": {"type": "object", "required": ["path", "text"], "properties": {"path": {"type": "string", "description": "Relative to the skill."}, "text": {"type": "string"}}, "additionalProperties": false},
+      "SkillFinding": {"type": "object", "required": ["file", "code", "detail"], "properties": {"file": {"type": "string"}, "code": {"type": "string"}, "detail": {"type": "string"}}, "additionalProperties": false},
+      "SkillInUse": {"type": "object", "required": ["scope", "name", "description", "version", "sha256"], "properties": {"scope": {"type": "string"}, "name": {"type": "string"}, "description": {"type": "string"}, "version": {"type": "integer"}, "sha256": {"type": "string"}}, "additionalProperties": false}
     }
   }
 }

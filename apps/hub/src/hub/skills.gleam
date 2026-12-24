@@ -2,8 +2,8 @@
 //// says whether they may and `skill_hub` does it, or the registry for the
 //// label and the history of a skill.
 ////
-//// The label `production` says which version is in use. Publishing moves it to
-//// the new version, and moving it back is the rollback.
+//// The label `production` says which version is in use. A publisher moves it
+//// to a published version, and moving it back is the rollback.
 
 import gleam/int
 import gleam/list
@@ -25,8 +25,6 @@ pub type Address {
 pub type Stop {
   Rights(rights.Refusal)
   Skill(skill_hub.Refusal)
-  /// The version was published, and then could not be put to use.
-  NotPutToUse(Stop)
 }
 
 pub fn history(ctx: Context, skill: Address) -> Result(registry.History, Stop) {
@@ -102,28 +100,6 @@ pub fn change(
     person:,
   )
   |> result.map_error(Skill)
-}
-
-/// Two writes: when the second fails, the version is published and its page
-/// offers to use it.
-pub fn publish(
-  ctx: Context,
-  person: String,
-  skill: Address,
-  version: Int,
-  sha256: String,
-  seen: Int,
-) -> Result(registry.Outcome, Stop) {
-  use _ <- result.try(change(
-    ctx,
-    person,
-    skill,
-    version,
-    sha256,
-    registry.Publish,
-  ))
-  put_to_use(ctx, person, skill, version, seen)
-  |> result.map_error(NotPutToUse)
 }
 
 pub fn put_to_use(

@@ -45,6 +45,25 @@ pub fn no_cost(context: Context) -> Context {
   Context(..context, turn_cost: fn(_) { Ok(usage.TurnCost(0, 0)) })
 }
 
+/// Every store that reads the pool of the hub meets a database that is not
+/// there.
+pub fn database_away(context: Context, run: fn(Context) -> a) -> a {
+  database_at(context, "postgres://nobody@127.0.0.1:1/none", run)
+}
+
+/// The same stores meet a database without their tables.
+pub fn database_defect(context: Context, run: fn(Context) -> a) -> a {
+  database_at(context, without_tables(), run)
+}
+
+fn database_at(context: Context, url: String, run: fn(Context) -> a) -> a {
+  let assert Ok(config) = storage.pool(process.new_name("broken"), url, 1)
+  let assert Ok(started) = pog.start(config)
+  let answer = run(Context(..context, db: started.data))
+  process.send_exit(started.pid)
+  answer
+}
+
 /// The boards are in a database that is not there.
 pub fn boards_away(context: Context, run: fn(Context) -> a) -> a {
   boards_at(context, "postgres://nobody@127.0.0.1:1/none", run)

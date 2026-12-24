@@ -41,10 +41,6 @@ pub fn handle(request: Request, context: Context) -> Response {
     | ["mattermost"]
     | ["teams"]
     | ["teams", _]
-    | ["skills"]
-    | ["skills", "company", _]
-    | ["skills", "team", _, _]
-    | ["skills", "personal", _, _]
     | ["session", _]
     | ["session", _, "turns", _, "stop"]
     | ["session", _, "turns", _, "approvals", _] -> ui.handle(request, context)
