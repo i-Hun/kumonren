@@ -24,6 +24,8 @@ pub type Command {
     arguments: String,
     /// Of the result.
     output: Schema,
+    /// The answer goes to a file and not to the model.
+    whole: Bool,
   )
 }
 
@@ -38,6 +40,7 @@ pub fn handle(gateway: Gateway, command: Command) -> Result(Reply, Nil) {
     key:,
     arguments:,
     output:,
+    whole:,
   ) = command
   use values <- result.try(arguments.parse(arguments))
   // How the gateway names a tool of one of its servers.
@@ -65,7 +68,7 @@ pub fn handle(gateway: Gateway, command: Command) -> Result(Reply, Nil) {
   ]
   list.append(headers, option.values([key]))
   |> gateway(json.to_string(body))
-  |> result.try(reply.read(_, output))
+  |> result.try(reply.read(_, output, whole))
 }
 
 /// Since 2026-07-28 each request says what `initialize` said before.

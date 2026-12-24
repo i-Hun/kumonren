@@ -1,5 +1,5 @@
-//// Routes of the engine. The engine is not trusted: it claims a turn with its
-//// key, and every later request carries the token of that turn.
+//// Routes of an engine that has claimed a turn. The engine is not trusted: every
+//// request carries the token of that turn.
 ////
 //// No transaction is open here: each call of a module ends its own before it
 //// returns, so none spans the call of the provider.
@@ -10,16 +10,12 @@ import gleam/dynamic/decode
 import gleam/json
 import gleam/option.{type Option, None, Some}
 import gleam/string
-import hub/access
 import hub/context.{type Context} as hub
 import hub/image_api
-import hub/model_profile
 import hub/model_record
-import hub/opening
 import hub/refused_call
 import hub/reply
 import hub/reply_text
-import hub/send
 import hub/session_summary
 import hub/turn_access
 import identity
@@ -27,149 +23,6 @@ import mcp_hub
 import models
 import sessions
 import wisp.{type Request, type Response}
-
-/// Only a live retry may get a new signed token. A turn that began without a
-/// sandbox gets none later, also when the installation has them by now.
-pub fn claim(request: Request, context: Context) -> Response {
-  use key <- turn_access.require_key(request)
-  let claim =
-    sessions.claim_turn(
-      context.turns,
-      claim_key: key,
-      lease_seconds: context.claim_seconds,
-      sandboxed: option.is_some(access.sandbox(context)),
-    )
-  case claim {
-    Error(refusal) -> reply.refuse(refusal)
-    Ok(sessions.NothingToClaim) -> wisp.response(204)
-    Ok(sessions.Claimed(
-      turn_id:,
-      session_id:,
-      question:,
-      claim_number:,
-      sandbox_name:,
-    )) ->
-      case access.may_start_work(context, session_id) {
-        Error(access.Unknown) -> reply.problem("try_again", 503)
-        Error(access.NotActive) ->
-          give_up(context, turn_id, claim_number, "person_not_active")
-        Ok(Nil) -> {
-          use <- with_its_reports(context, turn_id, claim_number)
-          // Without sandboxes, as with reports, the name is empty.
-          let own = case context.reports {
-            [_, ..] -> Ok(True)
-            [] ->
-              access.is_own_sandbox(context, session_id, turn_id, sandbox_name)
-          }
-          case own {
-            Ok(True) ->
-              grant(
-                context,
-                turn_id,
-                session_id,
-                claim_number,
-                question,
-                sandbox_name,
-              )
-            Ok(False) ->
-              give_up(context, turn_id, claim_number, "no_own_sandbox")
-            Error(_) -> reply.problem("try_again", 503)
-          }
-        }
-      }
-  }
-}
-
-/// Another agent must not continue the journal of a turn.
-fn with_its_reports(
-  context: Context,
-  turn_id: String,
-  claim_number: Int,
-  next: fn() -> Response,
-) -> Response {
-  case opening.has_reports_of_now(context, turn_id, claim_number) {
-    Ok(True) -> next()
-    Ok(False) -> give_up(context, turn_id, claim_number, "reports_changed")
-    Error(Nil) -> reply.problem("try_again", 503)
-  }
-}
-
-/// The person may not have this turn any more, so no engine gets it. The engine
-/// hears that there is nothing to do and asks for the next one.
-fn give_up(
-  context: Context,
-  turn_id: String,
-  claim_number: Int,
-  code: String,
-) -> Response {
-  case sessions.fail_turn(context.turns, turn_id:, claim_number:, code:) {
-    Ok(_) -> wisp.response(204)
-    Error(refusal) -> reply.refuse(refusal)
-  }
-}
-
-/// An empty `sandbox_name` grants no sandbox.
-fn grant(
-  context: Context,
-  turn_id: String,
-  session_id: String,
-  claim_number: Int,
-  question: String,
-  sandbox_name: String,
-) -> Response {
-  let #(agent, tools) = case context.reports {
-    [] -> #("personal", [])
-    [_, ..] -> #("compare_reports", [mcp_hub.read_tool])
-  }
-  let sandbox = case access.sandbox(context), sandbox_name {
-    None, _ | Some(_), "" -> json.null()
-    Some(launcher), name ->
-      json.object([
-        #("url", json.string(launcher.url)),
-        #("name", json.string(name)),
-        #("key", json.string(launcher.key(name))),
-      ])
-  }
-  let tools = send.granted(context, tools)
-  let grant =
-    identity.Grant(
-      turn_id:,
-      session_id:,
-      claim_number:,
-      agent:,
-      model: context.model,
-      tools:,
-    )
-  case
-    identity.issue_turn_token(
-      context.turn_key,
-      context.clock,
-      grant:,
-      lifetime_seconds: context.turn_seconds,
-    )
-  {
-    Error(refusal) -> reply.defect("turn token: " <> string.inspect(refusal))
-    Ok(token) ->
-      reply.ok(
-        [
-          #("turn_id", json.string(turn_id)),
-          #("question", json.string(question)),
-          #("model", json.string(context.model)),
-          #(
-            "model_profile",
-            json.string(model_profile.name(context.model_profile)),
-          ),
-          #("sees_images", json.bool(models.image_tokens(context.route) > 0)),
-          #("tools", json.array(tools, json.string)),
-          #("reports", json.array(context.reports, json.string)),
-          #("sandbox", sandbox),
-          #("token", json.string(token)),
-          #("claim_seconds", json.int(context.claim_seconds)),
-        ],
-        200,
-      )
-  }
-}
 
 /// One paid model request. `input` is the JSON text of `messages` and `tools`,
 /// `output` the one of `content`, `reasoning`, `tool_calls` and `cut`.

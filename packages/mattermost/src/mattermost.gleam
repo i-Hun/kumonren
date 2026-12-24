@@ -4,9 +4,8 @@
 import gleam/dict
 import gleam/dynamic/decode.{type Decoder}
 import gleam/int
-import gleam/json
 import gleam/list
-import gleam/option.{type Option}
+import gleam/option.{type Option, None}
 import gleam/result
 import gleam/string
 import mattermost/accounts/handler as accounts
@@ -16,6 +15,7 @@ import mattermost/ports
 import mattermost/posts/postgres as post_postgres
 import mattermost/rest
 import mattermost/restored/postgres as restored_postgres
+import mattermost/text
 import pog
 
 pub type Store =
@@ -33,8 +33,13 @@ pub type Card =
 /// How long a link code works.
 pub const code_seconds = 600
 
-/// The longest message that Mattermost takes, in characters.
-pub const message_limit = 16_000
+pub const message_limit = text.message_limit
+
+/// The text as Mattermost takes it.
+pub const limit = text.limit
+
+/// A block that shows the text as it is: nothing in it is a link or an image.
+pub const code_block = text.code_block
 
 pub fn postgres(db: pog.Connection) -> Store {
   ports.Store(
@@ -130,7 +135,7 @@ pub fn accepted(
     person_id:,
     session_id:,
     sequence:,
-    card: option.None,
+    card: None,
   ))
 }
 
@@ -269,33 +274,6 @@ pub fn partner(name: String, bot bot: String) -> Result(String, Nil) {
   }
 }
 
-/// The text as Mattermost takes it.
-pub fn limit(text: String) -> String {
-  let points = string.to_utf_codepoints(text)
-  case list.drop(points, message_limit) {
-    [] -> text
-    _ -> {
-      let note = "\n… (truncated)"
-      let kept = message_limit - string.length(note)
-      string.from_utf_codepoints(list.take(points, kept)) <> note
-    }
-  }
-}
-
-/// A block that shows the text as it is: no links, images or mentions of it
-/// work. Its fence is longer than any run of backticks inside.
-pub fn code_block(text: String) -> String {
-  let fence = string.repeat("`", longer_than(text, "```"))
-  fence <> "\n" <> text <> "\n" <> fence
-}
-
-fn longer_than(text: String, run: String) -> Int {
-  case string.contains(text, run) {
-    True -> longer_than(text, run <> "`")
-    False -> string.length(run)
-  }
-}
-
 pub type Channel {
   /// `kind` "D" is a direct channel of two accounts.
   Channel(id: String, kind: String, name: String, last_post_at: Int)
@@ -310,8 +288,17 @@ pub type Post {
     kind: String,
     create_at: Int,
     delete_at: Int,
+    files: List(File),
   )
 }
+
+/// A file of a post.
+pub type File {
+  File(id: String, name: String, bytes: Int)
+}
+
+/// The most files of one post.
+pub const post_files = 10
 
 /// The calls of the bot. An error says why in words for the log.
 pub type Api {
@@ -320,8 +307,12 @@ pub type Api {
     channels: fn() -> Result(List(Channel), String),
     /// Posts of a channel changed since this time in milliseconds.
     posts: fn(String, Int) -> Result(List(Post), String),
-    /// Channel and message.
-    send: fn(String, String) -> Result(Nil, String),
+    /// Channel, message and the ids of up to `post_files` uploaded files.
+    send: fn(String, String, List(String)) -> Result(Nil, String),
+    /// The content of a file; `None` if the bot cannot have it.
+    file: fn(String) -> Result(Option(BitArray), String),
+    /// Channel, name and content; the id for `send`.
+    upload: fn(String, String, BitArray) -> Result(String, String),
   )
 }
 
@@ -330,48 +321,29 @@ pub fn http(url: String, token: String) -> Api {
   let base = url <> "/api/v4"
   Api(
     me: fn() {
-      read(base <> "/users/me", token, decode.at(["id"], decode.string))
+      rest.read(base <> "/users/me", token, decode.at(["id"], decode.string))
     },
     channels: fn() {
-      read(base <> "/users/me/channels", token, decode.list(channel_decoder()))
+      decode.list(channel_decoder())
+      |> rest.read(base <> "/users/me/channels", token, _)
     },
     posts: fn(channel_id, since) {
       // The id goes into the address.
-      use id <- result.try(identifier(channel_id))
+      use id <- result.try(rest.identifier(channel_id))
       let path = "/channels/" <> id <> "/posts?since=" <> int.to_string(since)
-      read(base <> path, token, posts_decoder())
+      rest.read(base <> path, token, posts_decoder())
     },
-    send: fn(channel_id, message) {
-      json.object([
-        #("channel_id", json.string(channel_id)),
-        #("message", json.string(message)),
-      ])
-      |> json.to_string
-      |> rest.post(base <> "/posts", token, _)
-      |> result.replace(Nil)
+    send: fn(channel_id, message, files) {
+      rest.send(base, token, channel_id, message, files)
+    },
+    file: fn(file_id) {
+      use id <- result.try(rest.identifier(file_id))
+      rest.get_file(base <> "/files/" <> id, token)
+    },
+    upload: fn(channel_id, name, content) {
+      rest.upload(base, token, channel_id, name, content)
     },
   )
-}
-
-fn read(url: String, token: String, decoder: Decoder(a)) -> Result(a, String) {
-  use body <- result.try(rest.get(url, token))
-  decoded(body, decoder)
-}
-
-fn identifier(id: String) -> Result(String, String) {
-  let safe =
-    string.to_graphemes(id)
-    |> list.all(fn(letter) {
-      string.contains("abcdefghijklmnopqrstuvwxyz0123456789", letter)
-    })
-  case safe && id != "" {
-    True -> Ok(id)
-    False -> Error("an id with unexpected characters")
-  }
-}
-
-fn decoded(body: String, decoder: Decoder(a)) -> Result(a, String) {
-  json.parse(body, decoder) |> result.replace_error("an unexpected reply")
 }
 
 fn channel_decoder() -> Decoder(Channel) {
@@ -390,10 +362,35 @@ fn posts_decoder() -> Decoder(List(Post)) {
     use kind <- decode.field("type", decode.string)
     use create_at <- decode.field("create_at", decode.int)
     use delete_at <- decode.field("delete_at", decode.int)
-    decode.success(Post(id:, user_id:, message:, kind:, create_at:, delete_at:))
+    use files <- decode.then(files_decoder())
+    decode.success(Post(
+      id:,
+      user_id:,
+      message:,
+      kind:,
+      create_at:,
+      delete_at:,
+      files:,
+    ))
   }
   // `posts` also holds the older roots of threads; `order` names the answer.
   use order <- decode.field("order", decode.list(decode.string))
   use posts <- decode.field("posts", decode.dict(decode.string, post))
   decode.success(list.filter_map(order, dict.get(posts, _)))
+}
+
+/// A post without files has none of these fields, or null in them.
+fn files_decoder() -> Decoder(List(File)) {
+  let file = {
+    use id <- decode.field("id", decode.string)
+    use name <- decode.field("name", decode.string)
+    use bytes <- decode.field("size", decode.int)
+    decode.success(File(id:, name:, bytes:))
+  }
+  decode.optionally_at(
+    ["metadata", "files"],
+    None,
+    decode.optional(decode.list(file)),
+  )
+  |> decode.map(option.unwrap(_, []))
 }

@@ -26,8 +26,9 @@ JOBS = ["gleam", "ui", *BUILDS]
 COMPOSE = {"compose", "ui-e2e", "scenario", "sign-in", "mcp-hub"}
 SCENARIOS = {
     "compare_reports": {"scenario"},
-    "sign_in": {"sign-in"},
+    "sign_in": {"sign-in", "kind"},
     "mcp_hub": {"mcp-hub"},
+    "mcp_work": {"compose"},
     "queue_nodes": {"queue-nodes"},
     # No CI job runs these.
     "compare_agents": set(),

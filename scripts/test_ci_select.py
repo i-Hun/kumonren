@@ -99,12 +99,13 @@ class SelectTest(unittest.TestCase):
 
     def test_scenarios(self):
         for directory, job in (
-            ("compare_reports", "scenario"),
-            ("sign_in", "sign-in"),
-            ("mcp_hub", "mcp-hub"),
-            ("queue_nodes", "queue-nodes"),
+            ("compare_reports", {"scenario"}),
+            ("sign_in", {"sign-in", "kind"}),
+            ("mcp_hub", {"mcp-hub"}),
+            ("mcp_work", {"compose"}),
+            ("queue_nodes", {"queue-nodes"}),
         ):
-            self.assertEqual(chosen(f"test/scenarios/{directory}/run.py"), (set(), {job}))
+            self.assertEqual(chosen(f"test/scenarios/{directory}/run.py"), (set(), job))
         self.assertEqual(chosen("test/scenarios/memory_recall/run.py"), (set(), set()))
 
     def test_every_file_a_gleam_test_reads_selects_its_project(self):
@@ -131,6 +132,27 @@ class WorkflowTest(unittest.TestCase):
         needs = re.search(r"^    needs: \[([^\]]*)\]$", final, re.M).group(1)
         self.assertEqual({n.strip() for n in needs.split(",")}, set(JOBS) | {"rules"})
 
+
+    def test_a_scenario_selects_every_job_that_runs_it(self):
+        text = (ROOT / ".github/workflows/ci.yml").read_text().split("\njobs:\n")[1]
+        used = []
+        for job, steps in re.findall(r"^  ([\w-]+):\n((?:    .*\n|\n)+)", text, re.M):
+            # A job also runs what the scripts of deploy/ beside its own call.
+            scripts = [ROOT / name for name in re.findall(r"deploy/[\w/.-]+\.sh", steps)]
+            for body in (steps, *(script.read_text() for script in scripts)):
+                used += [(job, name) for name in re.findall(r"test/scenarios/(\w+)/", body)]
+        self.assertIn(("kind", "sign_in"), used)
+        self.assertIn(("compose", "mcp_work"), used)
+        for job, name in used:
+            with self.subTest(job=job, scenario=name):
+                self.assertIn(job, chosen(f"test/scenarios/{name}/run.py")[1])
+
+    def test_kind_starts_after_every_other_job(self):
+        text = (ROOT / ".github/workflows/ci.yml").read_text()
+        kind = re.split(r"^  kind:$", text, flags=re.M)[1]
+        needs = re.search(r"^    needs: \[([^\]]*)\]$", kind, re.M).group(1)
+        self.assertEqual({n.strip() for n in needs.split(",")}, set(JOBS) - {"kind"} | {"rules"})
+        self.assertRegex(kind, r"\n    if: \$\{\{ !failure\(\) && !cancelled\(\) && contains\(")
 
     def test_only_a_run_of_a_pull_request_is_cancelled(self):
         text = (ROOT / ".github/workflows/ci.yml").read_text()

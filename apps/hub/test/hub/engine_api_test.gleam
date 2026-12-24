@@ -35,7 +35,7 @@ pub fn claim_gives_the_turn_once_and_repeats_with_the_same_key_test() -> Nil {
   let #(claim_key, first) = support.open_and_claim(context, session)
   assert support.text_of(first, "question") == "Compare " <> session
   assert support.text_of(first, "model") == support.model
-  assert string.contains(first, "\"tools\":[\"atlas.read\"]")
+  assert string.contains(first, "\"tools\":[\"atlas.read\",\"ask\"]")
   assert string.contains(first, "\"reports\":[\"a\",\"b\"]")
 
   let assert #(200, second) = support.claim(context, claim_key)
@@ -264,6 +264,8 @@ pub fn a_saved_answer_that_cannot_be_saved_still_answers_and_charges_once_test()
         output: "synthetic output",
         input_tokens: 100,
         output_tokens: 10,
+        cached_input_tokens: 0,
+        cache_write_tokens: 0,
       ))
     })
   let context = support.hub(db, Some(provider))
@@ -376,6 +378,8 @@ pub fn a_temporary_refusal_is_sent_once_more_test() -> Nil {
             output: "synthetic output",
             input_tokens: 100,
             output_tokens: 10,
+            cached_input_tokens: 0,
+            cache_write_tokens: 0,
           ))
       }
     })

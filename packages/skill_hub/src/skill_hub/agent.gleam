@@ -8,14 +8,14 @@ import gleam/result
 import gleam/string
 import skill_hub/domain.{
   type Agent, type Card, type Problem, Agent, FieldInvalid, FieldUnknown,
-  InstructionsTooLong, ToolUnknown,
+  InstructionsTooLong, NoInstructions, ToolUnknown,
 }
 import skill_hub/front_matter.{type Fields}
 import taffy/value
 
 /// The tools of the hub that an agent can name. A name that nothing answers to
 /// would look like a right that works.
-pub const hub_tools = ["sandbox", "send"]
+pub const hub_tools = ["ask", "sandbox", "send"]
 
 /// They are in every model request of a turn.
 const instructions_limit = 32_000
@@ -31,9 +31,11 @@ const tool_characters =
 pub fn read(text: String) -> Result(#(Card, Agent), List(Problem)) {
   use #(fields, below) <- result.try(front_matter.split(text))
   let instructions = string.trim(below)
-  let too_long = case string.length(instructions) > instructions_limit {
-    True -> [InstructionsTooLong(instructions_limit)]
-    False -> []
+  let length = string.length(instructions)
+  let wrong_text = case length == 0, length > instructions_limit {
+    True, _ -> [NoInstructions]
+    _, True -> [InstructionsTooLong(instructions_limit)]
+    _, _ -> []
   }
   let unknown =
     list.filter(fields, fn(field) {
@@ -44,7 +46,7 @@ pub fn read(text: String) -> Result(#(Card, Agent), List(Problem)) {
     front_matter.card(
       fields,
       agent: True,
-      others: list.append(unknown, too_long),
+      others: list.append(unknown, wrong_text),
     )
   let tools = entries(fields, "tools", check_tool)
   let skills = entries(fields, "skills", check_skill)
@@ -124,14 +126,18 @@ fn check_tool(text: String) -> Result(Nil, Problem) {
 
 fn check_skill(text: String) -> Result(Nil, Problem) {
   let named = case string.split(text, "/") {
-    ["company", name] -> Ok(name)
-    ["team", team, name] | ["personal", team, name] if team != "" -> Ok(name)
+    ["company", name] -> Ok(#("company", name))
+    ["team", "", _] | ["personal", "", _] -> Error(Nil)
+    ["team", owner, name] -> Ok(#("team/" <> owner, name))
+    ["personal", owner, name] -> Ok(#("personal/" <> owner, name))
     _ -> Error(Nil)
   }
-  let known = result.is_ok(domain.check_identifier(text, "skills"))
   case named {
-    Ok(name) ->
-      case known && front_matter.is_name(name) {
+    Ok(#(scope, name)) ->
+      case
+        result.is_ok(domain.check_identifier(scope, "skills"))
+        && front_matter.is_name(name)
+      {
         True -> Ok(Nil)
         False -> Error(FieldInvalid("skills"))
       }

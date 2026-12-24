@@ -175,7 +175,9 @@ jobs:
         env:
           HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
       - run: deploy/compose/smoke.sh
+      - run: deploy/compose/takeover-smoke.sh
       - run: deploy/compose/sandbox-smoke.sh
+      - run: deploy/compose/web.sh on && deploy/compose/web.sh off
       # The last one: it destroys the installation and restores it.
       - run: deploy/compose/restore-drill.sh
       - if: failure()
@@ -236,6 +238,9 @@ jobs:
       - run: python3 test/scenarios/mcp_hub/run.py
         env:
           HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
+      - run: python3 test/scenarios/mcp_hub/web.py
+        env:
+          HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
 
   queue-nodes:
     needs: rules
@@ -269,10 +274,12 @@ jobs:
       - run: python3 test/scenarios/queue_nodes/run.py
 
   kind:
-    needs: rules
-    # Runs on a change to what goes into the images of the hub, engine or launcher, or to the deployment to Kubernetes.
-    # Shared and unknown files, and a push to main, run it too.
-    if: contains(fromJSON(needs.rules.outputs.jobs), 'kind')
+    # Almost half of the machine time of a run, so it starts last and only when no other job failed.
+    needs: [rules, gleam, ui, ui-e2e, compose, scenario, sign-in, mcp-hub, queue-nodes]
+    # Runs on a change to what goes into the images of the hub, engine or launcher, to the deployment to Kubernetes
+    # or to the sign-in scenario. Shared and unknown files, and a push to main, run it too.
+    # Without !failure() and !cancelled() a job that was not selected would skip this one.
+    if: ${{ !failure() && !cancelled() && contains(fromJSON(needs.rules.outputs.jobs), 'kind') }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -296,6 +303,7 @@ jobs:
         env:
           HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
       - run: deploy/kind/smoke.sh
+      - run: python3 test/scenarios/sign_in/kind.py
       - name: A second run upgrades the release
         run: deploy/kind/up.sh && deploy/kind/smoke.sh
       - name: A backup restores a destroyed installation
