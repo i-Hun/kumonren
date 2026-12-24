@@ -16,6 +16,7 @@ const code_limit = 128
 const code_characters =
   "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.:/"
 
+/// What an entry may say. Neither kind has room for a text of a person.
 pub type Fact {
   Number(Int)
   Code(String)
@@ -26,6 +27,7 @@ pub opaque type Event {
   Event(turn_id: String, kind: String, facts: Dict(String, Fact))
 }
 
+/// An event as it is stored. `sequence` counts from 1 within its turn.
 pub type Recorded {
   Recorded(sequence: Int, event: Event, created_at: Timestamp)
 }
@@ -38,6 +40,7 @@ pub type Actor {
   Anonymous
 }
 
+/// How an action ended, as far as the hub knows.
 pub type Outcome {
   Allowed
   Denied
@@ -57,6 +60,8 @@ pub opaque type Action {
   )
 }
 
+/// Which part of an entry breaks the rule of codes. The value itself is not
+/// told.
 pub type Invalid {
   InvalidActor
   InvalidOnBehalfOf
@@ -83,6 +88,7 @@ pub type RowDefect {
   EventDefect(sequence: Int, problem: RowProblem)
 }
 
+/// Gives the first part that is not valid.
 pub fn event(
   turn_id turn_id: String,
   kind kind: String,
@@ -138,6 +144,7 @@ fn actor_from_text(text: String) -> Result(Actor, RowProblem) {
   }
 }
 
+/// The word in the database.
 pub fn outcome_to_text(outcome: Outcome) -> String {
   case outcome {
     Allowed -> "allowed"
@@ -157,26 +164,32 @@ fn outcome_from_text(text: String) -> Result(Outcome, RowProblem) {
   }
 }
 
+/// Who did it.
 pub fn actor(action: Action) -> Actor {
   action.actor
 }
 
+/// The person for whom it was done, if any.
 pub fn on_behalf_of(action: Action) -> Option(String) {
   action.on_behalf_of
 }
 
+/// What was done, such as `role.changed`.
 pub fn name(action: Action) -> String {
   action.name
 }
 
+/// What it was done to.
 pub fn target(action: Action) -> String {
   action.target
 }
 
+/// How it ended.
 pub fn outcome(action: Action) -> Outcome {
   action.outcome
 }
 
+/// What else is known about the action.
 pub fn action_facts(action: Action) -> Dict(String, Fact) {
   action.facts
 }
@@ -215,14 +228,17 @@ fn check_facts(facts: Dict(String, Fact)) -> Result(Nil, Invalid) {
   list.try_each(dict.to_list(facts), check_fact)
 }
 
+/// The turn that the event belongs to.
 pub fn turn_id(event: Event) -> String {
   event.turn_id
 }
 
+/// What happened.
 pub fn kind(event: Event) -> String {
   event.kind
 }
 
+/// What else is known about the event.
 pub fn facts(event: Event) -> Dict(String, Fact) {
   event.facts
 }
@@ -269,6 +285,7 @@ fn row_problem_to_string(problem: RowProblem) -> String {
   }
 }
 
+/// An object with one field for each fact.
 pub fn facts_to_json(facts: Dict(String, Fact)) -> json.Json {
   json.dict(facts, fn(name) { name }, fn(fact) {
     case fact {
@@ -278,6 +295,7 @@ pub fn facts_to_json(facts: Dict(String, Fact)) -> json.Json {
   })
 }
 
+/// Reads what `facts_to_json` wrote. It does not check the codes.
 pub fn facts_from_json(text: String) -> Result(Dict(String, Fact), RowProblem) {
   let fact_decoder =
     decode.one_of(decode.map(decode.int, Number), or: [
