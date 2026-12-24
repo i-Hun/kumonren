@@ -6,6 +6,7 @@ import gleam/dynamic/decode
 import gleam/int
 import gleam/json
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleam/time/timestamp.{type Timestamp}
@@ -29,7 +30,38 @@ pub type Recorded {
   Recorded(sequence: Int, event: Event, created_at: Timestamp)
 }
 
+/// Who did an action.
+pub type Actor {
+  Person(id: String)
+  Engine
+  Installation
+  Anonymous
+}
+
+pub type Outcome {
+  Allowed
+  Denied
+  Done
+  Unconfirmed
+}
+
+/// An entry of the action log that passed every rule. Only `action` builds one.
+pub opaque type Action {
+  Action(
+    actor: Actor,
+    on_behalf_of: Option(String),
+    name: String,
+    target: String,
+    outcome: Outcome,
+    facts: Dict(String, Fact),
+  )
+}
+
 pub type Invalid {
+  InvalidActor
+  InvalidOnBehalfOf
+  InvalidName
+  InvalidTarget
   InvalidTurnId
   InvalidKind
   InvalidFactName
@@ -43,13 +75,135 @@ pub fn event(
 ) -> Result(Event, Invalid) {
   use <- bool.guard(!is_code(turn_id), Error(InvalidTurnId))
   use <- bool.guard(!is_code(kind), Error(InvalidKind))
-  // A fact name is checked before its codes, so `describe` never names a bad one.
+  use _ <- result.map(check_facts(facts))
+  Event(turn_id:, kind:, facts:)
+}
+
+/// Ids, names and targets are codes like `Code`, so no text fits in an entry.
+pub fn action(
+  actor actor: Actor,
+  on_behalf_of on_behalf_of: Option(String),
+  name name: String,
+  target target: String,
+  outcome outcome: Outcome,
+  facts facts: Dict(String, Fact),
+) -> Result(Action, Invalid) {
+  let actor_is_code = case actor {
+    Person(id) -> is_code(id)
+    Engine | Installation | Anonymous -> True
+  }
+  use <- bool.guard(!actor_is_code, Error(InvalidActor))
+  use <- bool.guard(
+    option.map(on_behalf_of, is_code) == Some(False),
+    Error(InvalidOnBehalfOf),
+  )
+  use <- bool.guard(!is_code(name), Error(InvalidName))
+  use <- bool.guard(!is_code(target), Error(InvalidTarget))
+  use _ <- result.map(check_facts(facts))
+  Action(actor:, on_behalf_of:, name:, target:, outcome:, facts:)
+}
+
+/// The stored form of an actor.
+pub fn actor_to_text(actor: Actor) -> String {
+  case actor {
+    Person(id) -> "person/" <> id
+    Engine -> "engine"
+    Installation -> "installation"
+    Anonymous -> "anonymous"
+  }
+}
+
+fn actor_from_text(text: String) -> Result(Actor, Nil) {
+  case text {
+    "person/" <> id -> Ok(Person(id))
+    "engine" -> Ok(Engine)
+    "installation" -> Ok(Installation)
+    "anonymous" -> Ok(Anonymous)
+    _ -> Error(Nil)
+  }
+}
+
+pub fn outcome_to_text(outcome: Outcome) -> String {
+  case outcome {
+    Allowed -> "allowed"
+    Denied -> "denied"
+    Done -> "done"
+    Unconfirmed -> "unconfirmed"
+  }
+}
+
+fn outcome_from_text(text: String) -> Result(Outcome, Nil) {
+  case text {
+    "allowed" -> Ok(Allowed)
+    "denied" -> Ok(Denied)
+    "done" -> Ok(Done)
+    "unconfirmed" -> Ok(Unconfirmed)
+    _ -> Error(Nil)
+  }
+}
+
+pub fn actor(action: Action) -> Actor {
+  action.actor
+}
+
+pub fn on_behalf_of(action: Action) -> Option(String) {
+  action.on_behalf_of
+}
+
+pub fn name(action: Action) -> String {
+  action.name
+}
+
+pub fn target(action: Action) -> String {
+  action.target
+}
+
+pub fn outcome(action: Action) -> Outcome {
+  action.outcome
+}
+
+pub fn action_facts(action: Action) -> Dict(String, Fact) {
+  action.facts
+}
+
+/// The stored columns of an entry, or the defect of an impossible row. An empty
+/// `on_behalf_of` is nobody.
+pub fn recorded_action(
+  id id: Int,
+  actor actor: String,
+  on_behalf_of on_behalf_of: String,
+  name name: String,
+  target target: String,
+  outcome outcome: String,
+  facts facts: String,
+) -> Result(Action, String) {
+  let defect = fn(detail) {
+    "audit action " <> int.to_string(id) <> ": " <> detail
+  }
+  use actor <- result.try(
+    actor_from_text(actor) |> result.replace_error(defect("actor")),
+  )
+  use outcome <- result.try(
+    outcome_from_text(outcome) |> result.replace_error(defect("outcome")),
+  )
+  use facts <- result.try(
+    facts_from_json(facts) |> result.replace_error(defect("facts")),
+  )
+  let on_behalf_of = case on_behalf_of {
+    "" -> None
+    person -> Some(person)
+  }
+  action(actor:, on_behalf_of:, name:, target:, outcome:, facts:)
+  |> result.map_error(fn(invalid) { defect(describe(invalid)) })
+}
+
+// A fact name is checked before its codes, so `describe` never names a bad one.
+fn check_facts(facts: Dict(String, Fact)) -> Result(Nil, Invalid) {
   use <- bool.guard(
     list.any(dict.keys(facts), fn(name) { !is_code(name) }),
     Error(InvalidFactName),
   )
-  use _ <- result.map(list.try_each(dict.to_list(facts), check_fact))
-  Event(turn_id:, kind:, facts:)
+  list.try_each(dict.to_list(facts), check_fact)
 }
 
 pub fn turn_id(event: Event) -> String {
@@ -67,6 +221,11 @@ pub fn facts(event: Event) -> Dict(String, Fact) {
 /// The detail of a refusal. It never contains the refused value.
 pub fn describe(invalid: Invalid) -> String {
   case invalid {
+    InvalidActor -> "actor id is not 1..128 characters from A-Za-z0-9-_.:/"
+    InvalidOnBehalfOf ->
+      "on_behalf_of is not 1..128 characters from A-Za-z0-9-_.:/"
+    InvalidName -> "name is not 1..128 characters from A-Za-z0-9-_.:/"
+    InvalidTarget -> "target is not 1..128 characters from A-Za-z0-9-_.:/"
     InvalidTurnId -> "turn id is not 1..128 characters from A-Za-z0-9-_.:/"
     InvalidKind -> "kind is not 1..128 characters from A-Za-z0-9-_.:/"
     InvalidFactName ->

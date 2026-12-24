@@ -16,6 +16,7 @@ import gleam/string
 import gleam/time/timestamp
 import hub/context.{type Context}
 import hub/pages
+import hub/record
 import hub/reply
 import people.{type Person, type Visit}
 import wisp.{type Request, type Response}
@@ -93,13 +94,14 @@ pub fn require_token(
   ctx: Context,
   next: fn(Person) -> Response,
 ) -> Response {
-  use <- reply.require_token(request, ctx.access_token)
+  use <- record.require_token(ctx, request, ctx.access_token, "api")
   next(people.local_user)
 }
 
 /// A form that this browser got from us, and no other site.
 pub fn form(
   request: Request,
+  ctx: Context,
   form_key: String,
   next: fn(List(#(String, String))) -> Response,
 ) -> Response {
@@ -107,9 +109,7 @@ pub fn form(
   use <- wisp.require_content_type(request, "application/x-www-form-urlencoded")
   use data <- wisp.require_form(request)
   let given = list.key_find(data.values, "csrf") |> result.unwrap("")
-  use <- bool.lazy_guard(!matches(given, form_key), fn() {
-    wisp.html_response("Invalid form", 403)
-  })
+  use <- bool.lazy_guard(!matches(given, form_key), fn() { bad_form(ctx) })
   next(data.values)
 }
 
@@ -117,17 +117,25 @@ fn local(request: Request, ctx: Context) -> Response {
   let guest =
     cookie(request, ctx, guest_cookie, wisp.Signed) |> result.try(unstamp)
   case guest {
-    Error(Nil) -> wisp.html_response("Invalid form", 403)
+    Error(Nil) -> bad_form(ctx)
     Ok(form_key) -> {
-      use fields <- form(request, form_key)
+      use fields <- form(request, ctx, form_key)
       let token = list.key_find(fields, "token") |> result.unwrap("")
-      use <- bool.lazy_guard(!matches(token, ctx.access_token), pages.denied)
+      use <- bool.lazy_guard(!matches(token, ctx.access_token), fn() {
+        record.refused(ctx, "sign_in", "sign_in/local")
+        pages.denied()
+      })
       case people.sign_in_local(ctx.people) {
         Ok(signed_in) -> welcome(request, ctx, signed_in)
         Error(refusal) -> refuse(refusal)
       }
     }
   }
+}
+
+fn bad_form(ctx: Context) -> Response {
+  record.refused(ctx, "form.refused", "form")
+  wisp.html_response("Invalid form", 403)
 }
 
 /// A link and not a form: the policy of our pages lets no form lead away.
@@ -173,7 +181,15 @@ fn finish(
   }
   case outcome {
     Ok(signed_in) -> welcome(request, ctx, signed_in)
-    Error(refusal) -> refuse(refusal)
+    Error(refusal) -> {
+      case refusal {
+        people.ProviderRefused(..) | people.AttemptRefused ->
+          record.refused(ctx, "sign_in", "sign_in/company")
+        // The module records who was disabled; the rest is no decision.
+        _ -> Nil
+      }
+      refuse(refusal)
+    }
   }
   |> put(request, True, attempt_cookie, "", 0)
 }
@@ -199,7 +215,7 @@ fn sign_out(request: Request, ctx: Context) -> Response {
   case cookie(request, ctx, session_cookie, wisp.PlainText) {
     Error(Nil) -> wisp.redirect("/")
     Ok(cookie) -> {
-      use _ <- form(request, people.form_key(cookie))
+      use _ <- form(request, ctx, people.form_key(cookie))
       case people.sign_out(ctx.people, cookie:) {
         Ok(Nil) ->
           wisp.redirect("/")

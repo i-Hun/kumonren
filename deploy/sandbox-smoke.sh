@@ -13,7 +13,9 @@
 #   extra        checks of this driver, while the sandbox $one runs with ~/file
 #   leave        cleans up after the caller at the end
 : "${LAUNCHER_URL:?}" "${LAUNCHER_TOKEN:?}" "${FORBIDDEN:?}" "${WRITABLE:?}" "${INSIDE:?}" "${INSIDE_DENIED:?}"
-one="smoke-$(date +%s)" two="smoke-$(date +%s)-b"
+# The first name is as long as that of the personal sandbox of somebody who
+# signed in with a company: 32 characters. OpenShell takes only 19.
+one="smoke-$(date +%s)-of-a-company-id" two="smoke-$(date +%s)-b"
 api() { # METHOD PATH [BODY]: prints the body and the status
   curl -sS -m 120 -w ' %{http_code}' -X "$1" "$LAUNCHER_URL/v1/sandboxes/$2" \
     -H "authorization: Bearer ${token:-$LAUNCHER_TOKEN}" -H "content-type: application/json" -d "${3:-{\}}"
@@ -110,6 +112,7 @@ if writes("/dev/termination-log", 0):
     found.add("/dev/termination-log")
 print(*sorted(found))
 END'
+[ "${#one}" = 32 ] || { echo "the long name has ${#one} characters" >&2; exit 1; }
 trap 'api DELETE "$one" >/dev/null || true; api DELETE "$two" >/dev/null || true; leave' EXIT
 
 expect "a foreign token" '{"error":"unauthorized"} 401' "$(token=wrong api GET "$one")"

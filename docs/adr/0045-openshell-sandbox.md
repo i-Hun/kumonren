@@ -15,6 +15,7 @@ We had a draft of our own: a Docker driver and an HTTP server inside every sandb
 - `/sandbox` is the disk of an agent: it survives a stop and a crash, and goes away with `remove`. A one-time sandbox is one that is removed after its turn.
 - A lost sandbox comes back at the next start, without a person. In OpenClaw Enterprise it does not.
 - Telemetry of OpenShell is switched off.
+- OpenShell takes names of 19 characters at most. A longer one goes there as a hash, with the whole name in a label.
 - We write the few protobuf messages by hand, about 130 lines. The Gleam packages for it either only read or do not build, and generated Elixir would break the limit of [ADR-0044](0044-gleam-core-elixir-packages.md). gRPC itself is `grpcbox`.
 
 ## Alternatives

@@ -13,6 +13,7 @@ import hub/config.{type Config}
 import hub/gateway.{type Gateway}
 import hub/mattermost/settings as mattermost_settings
 import hub/model_profile.{type ModelProfile}
+import hub/model_record
 import hub/reports
 import identity
 import mattermost
@@ -76,6 +77,8 @@ pub type Context {
     /// The provider of the company, or none for one local user.
     company: Option(people.Provider),
     conversations: Conversations,
+    /// Adds an entry to the action log that describes no change of its own.
+    record: fn(audit.Action) -> Result(Nil, storage.Failure),
     /// May work go on for a person who is not here.
     is_active: fn(String) -> Result(Bool, people.Refusal),
     engine_token: String,
@@ -140,6 +143,7 @@ pub fn build(
     people: person_store,
     company: option.map(config.company, people.provider),
     conversations: conversations(db),
+    record: audit.record_action(db, _),
     is_active: fn(person_id) { people.is_active(person_store, person_id:) },
     engine_token: config.engine_token,
     launcher_token: option.map(config.launcher, fn(launcher) { launcher.token }),
@@ -209,7 +213,16 @@ fn conversations(db: pog.Connection) -> Conversations {
 }
 
 fn claimed_meter(db: pog.Connection, grant: identity.Grant) -> models.Meter {
-  use tx <- models.guarded_meter(db)
+  let lock = fn(tx) { lock_for_model(tx, grant) }
+  models.guarded_meter(
+    db,
+    lock,
+    model_record.admitted(_, grant),
+    model_record.refused(db, grant, _),
+  )
+}
+
+fn lock_for_model(tx: pog.Connection, grant: identity.Grant) {
   case sessions.lock_claim(tx, grant.turn_id, grant.claim_number) {
     Ok(_) -> payers(tx, grant.session_id)
     Error(sessions.ClaimLost) -> Error(models.admission_denied("claim_lost"))

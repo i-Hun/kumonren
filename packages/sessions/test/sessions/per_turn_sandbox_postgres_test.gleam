@@ -9,6 +9,7 @@ import gleam/string
 import pog
 import sessions
 import sessions/support
+import storage
 
 fn claim_own(
   turns: sessions.TurnStore,
@@ -80,7 +81,11 @@ pub fn a_turn_of_a_team_session_has_its_own_sandbox_through_a_wait_test() {
         }
       }),
     )
-  let assert Ok(Nil) = mark()
+  // A note that cannot be written leaves the sandbox to the next pass.
+  assert mark(fn(_) { Error(storage.Unavailable) })
+    == Error(storage.Unavailable)
+  assert ended(db, turn) != []
+  let assert Ok(Nil) = mark(fn(_) { Ok(Nil) })
   assert ended(db, turn) == []
 }
 
@@ -98,6 +103,7 @@ pub fn an_open_operation_leaves_the_sandbox_unsettled_test() {
       turn,
       session,
       number,
+      fn(_, _) { Ok(Nil) },
     )
   let assert Ok(_) = sessions.stop_turn(turns, session, turn)
   let assert Ok(_) = sessions.confirm_stop(turns, turn, number)

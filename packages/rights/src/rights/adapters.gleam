@@ -1,5 +1,6 @@
 //// The PostgreSQL adapters of all slices, as one store.
 
+import gleam/option.{None, Some}
 import pog
 import rights/change_role/postgres as change_role
 import rights/create_team/postgres as create_team
@@ -11,6 +12,7 @@ import rights/list_roles/postgres as list_roles
 import rights/open_session/postgres as open_session
 import rights/ports
 import rights/postgres as shared
+import rights/records
 import rights/remove_person/postgres as remove_person
 import storage
 
@@ -18,7 +20,36 @@ import storage
 pub fn postgres(db: pog.Connection) -> ports.Store {
   let run = storage.transaction(db, on_failure: shared.store_error, run: _)
   let remove = storage.transaction(db, on_failure: shared.store_error, run: _)
-  store(db, run, remove)
+  let kept = store(db, run, remove)
+  // A refusal is recorded after its transaction is gone. Inside the
+  // transaction of a caller the entry would be rolled back with it, so the
+  // caller records it there.
+  ports.Store(
+    ..kept,
+    create_team: fn(team, person) {
+      records.refused(
+        db,
+        kept.create_team(team, person),
+        records.team_created,
+        by: person,
+        scope: domain.scope_to_text(team),
+        member: None,
+        role: None,
+      )
+    },
+    change_role: fn(new) {
+      let ports.NewRole(scope:, member:, role:, person:, ..) = new
+      records.refused(
+        db,
+        kept.change_role(new),
+        records.role_changed,
+        by: person,
+        scope: domain.scope_to_text(scope),
+        member: Some(member),
+        role:,
+      )
+    },
+  )
 }
 
 /// Every change of a role belongs to the open transaction of the caller.

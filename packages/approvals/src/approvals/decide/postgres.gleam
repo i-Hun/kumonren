@@ -5,6 +5,7 @@ import approvals/decide/sql
 import approvals/domain
 import approvals/ports
 import approvals/postgres as shared
+import audit
 import gleam/option.{Some}
 import gleam/result
 import pog
@@ -40,9 +41,9 @@ fn write(
 ) -> Result(domain.Step, ports.StoreError) {
   let request_id = domain.answered_request_id(answer)
   let person = domain.person(answer)
-  let #(state, kind) = case domain.decision(answer) {
-    domain.Approve -> #("approved", "approval.approved")
-    domain.Deny -> #("denied", "approval.denied")
+  let #(state, kind, outcome) = case domain.decision(answer) {
+    domain.Approve -> #("approved", "approval.approved", audit.Allowed)
+    domain.Deny -> #("denied", "approval.denied", audit.Denied)
   }
   use _ <- result.try(
     shared.changed(sql.decide_request(tx, request_id, state, person)),
@@ -55,6 +56,9 @@ fn write(
     tool: stored.tool,
     action_digest: stored.action_digest,
     person: Some(person),
+    approvers: stored.approvers,
+    actor: audit.Person(person),
+    outcome:,
   ))
   domain.Apply
 }

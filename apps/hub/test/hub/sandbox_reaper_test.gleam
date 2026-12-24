@@ -156,6 +156,7 @@ pub fn an_open_operation_leaves_the_sandbox_to_be_removed_again_test() {
       turn.id,
       turn.session,
       turn.number,
+      fn(_, _) { Ok(Nil) },
     )
   let assert Ok(_) = sessions.fail_turn(turns, turn.id, turn.number, "broke")
   assert removes(db, turn.id)

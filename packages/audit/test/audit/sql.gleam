@@ -8,6 +8,28 @@ import gleam/dynamic/decode
 import gleam/option.{type Option}
 import pog
 
+/// Runs the `change_action` query
+/// defined in `./test/audit/sql/change_action.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn change_action(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "update audit.action
+set outcome = 'allowed'
+where target = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// Changes an event of one turn. The trigger must refuse this.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
@@ -45,6 +67,27 @@ pub fn change_late_event(
 update audit.late_event
 set kind = 'changed'
 where turn_id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Runs the `delete_action` query
+/// defined in `./test/audit/sql/delete_action.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn delete_action(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "delete from audit.action
+where target = $1;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
@@ -126,6 +169,24 @@ where turn_id = $1;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Runs the `truncate_actions` query
+/// defined in `./test/audit/sql/truncate_actions.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn truncate_actions(
+  db: pog.Connection,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "truncate audit.action;
+"
+  |> pog.query
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

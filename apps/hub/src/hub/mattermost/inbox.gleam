@@ -2,14 +2,17 @@
 //// one other account are read or written. A post that could not be handled now
 //// stops its channel, so that the order stays.
 
+import audit
 import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import hub/access
+import hub/access_record
 import hub/context.{type Context, type Mattermost}
 import hub/mattermost/confirm
 import hub/mattermost/log
+import hub/record
 import mattermost.{type Channel, type Post}
 import sessions
 
@@ -80,7 +83,7 @@ fn handle(
   )
   case before, mattermost.command(post.message) {
     True, _ -> Ok(Nil)
-    False, mattermost.Link(code) -> link(bot, channel, post, code)
+    False, mattermost.Link(code) -> link(context, bot, channel, post, code)
     False, command -> {
       use person <- result.try(
         mattermost.person_of(bot.store, post.user_id)
@@ -88,10 +91,12 @@ fn handle(
       )
       case person {
         None ->
-          settle(
+          turn_away(
+            context,
             bot,
             channel,
             post,
+            audit.Anonymous,
             "This account is not linked to Kumoren. Open the Mattermost page"
               <> " (/mattermost) of Kumoren, get a link code and send it here"
               <> " as `link <code>`.",
@@ -104,6 +109,7 @@ fn handle(
 }
 
 fn link(
+  context: Context,
   bot: Mattermost,
   channel: String,
   post: Post,
@@ -112,10 +118,49 @@ fn link(
   use person <- result.try(
     mattermost.link(bot.store, code, post.user_id) |> log.failed("a link"),
   )
-  settle(bot, channel, post, case person {
-    Some(_) -> "This account is linked. Write a message to start."
-    None -> "This code is wrong or expired. Get a new one on the web page."
-  })
+  case person {
+    Some(person) -> {
+      // Before the post is stored: the link exists even if that fails.
+      keep(context, audit.Person(person), "mattermost.link", audit.Done)
+      settle(
+        bot,
+        channel,
+        post,
+        "This account is linked. Write a message to start.",
+      )
+    }
+    None -> {
+      use _ <- result.map(settle(
+        bot,
+        channel,
+        post,
+        "This code is wrong or expired. Get a new one on the web page.",
+      ))
+      keep(context, audit.Anonymous, "mattermost.link", audit.Denied)
+    }
+  }
+}
+
+/// A post that is refused. It is recorded after it is stored, so once.
+fn turn_away(
+  context: Context,
+  bot: Mattermost,
+  channel: String,
+  post: Post,
+  actor: audit.Actor,
+  reply: String,
+) -> Result(Nil, Nil) {
+  use _ <- result.map(settle(bot, channel, post, reply))
+  keep(context, actor, "mattermost.post", audit.Denied)
+}
+
+fn keep(
+  context: Context,
+  actor: audit.Actor,
+  name: String,
+  outcome: audit.Outcome,
+) -> Nil {
+  record.keep(context, record.action(actor, None, name, conversation, outcome))
 }
 
 fn from_person(
@@ -130,7 +175,15 @@ fn from_person(
     context.is_active(person) |> log.failed("whether a person is active"),
   )
   case active, command {
-    False, _ -> settle(bot, channel, post, "Your access to Kumoren is closed.")
+    False, _ ->
+      turn_away(
+        context,
+        bot,
+        channel,
+        post,
+        audit.Person(person),
+        "Your access to Kumoren is closed.",
+      )
     True, mattermost.Approve(code) ->
       confirmation(context, bot, channel, post, person, confirm.Approve, code)
     True, mattermost.Deny(code) ->
@@ -169,10 +222,13 @@ fn message(
   post: Post,
   person: String,
 ) -> Result(Nil, Nil) {
-  use session_id <- result.try(
-    access.conversation(context, person, conversation)
-    |> log.failed("the conversation"),
+  let found = access.conversation(context, person, conversation)
+  // A permission that cannot be recorded is not given: the post is retried.
+  use _ <- result.try(
+    access_record.conversation(context, person, found)
+    |> log.failed("the access to the conversation"),
   )
+  use session_id <- result.try(found |> log.failed("the conversation"))
   let accepted =
     context.accept_message(session_id, "mm-" <> post.id, post.message, person)
   case accepted {

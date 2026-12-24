@@ -8,8 +8,15 @@ pub fn handle(
   id: String,
   change: fn(String) -> Result(Bool, error),
 ) -> Result(Bool, error) {
+  case valid(id) {
+    True -> change(string.lowercase(id))
+    False -> Ok(False)
+  }
+}
+
+pub fn valid(id: String) -> Bool {
   case bit_array.base16_decode(id) {
-    Ok(<<_:128>>) -> change(string.lowercase(id))
-    _ -> Ok(False)
+    Ok(<<_:128>>) -> True
+    _ -> False
   }
 }

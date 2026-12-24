@@ -13,6 +13,7 @@ import gleam/string
 import hub/access
 import hub/context.{type Context} as hub
 import hub/model_profile
+import hub/model_record
 import hub/refused_call
 import hub/reply
 import hub/reply_text
@@ -20,6 +21,7 @@ import hub/send
 import hub/session_summary
 import hub/turn_access.{
   require_claim, require_key, require_running, require_turn, still_holds,
+  tool_refused,
 }
 import identity
 import mcp_hub
@@ -49,7 +51,7 @@ pub fn claim(request: Request, context: Context) -> Response {
       claim_number:,
       sandbox_name:,
     )) ->
-      case access.may_work(context, session_id), sandbox {
+      case access.may_start_work(context, session_id), sandbox {
         Error(access.Unknown), _ -> reply.problem("try_again", 503)
         Error(access.NotActive), _ ->
           give_up(context, turn_id, claim_number, "person_not_active")
@@ -192,6 +194,7 @@ pub fn model_call(
     Error(_) -> reply.problem("invalid_body", 422)
     Ok(#(model, call)) -> {
       use <- bool.lazy_guard(!identity.allows_model(grant, model), fn() {
+        model_record.refused(context.db, grant, "model_not_allowed")
         reply.problem("model_not_allowed", 403)
       })
       let id = turn_id <> "/" <> key
@@ -252,7 +255,15 @@ fn ask(
       go_on: fn() { still_holds(context, grant) },
     )
   case completion {
-    Error(refusal) -> refused_call.response(refusal)
+    Error(refusal) -> {
+      // The hub's route changed while the turn kept its token.
+      case refusal {
+        models.RouteNotAllowed ->
+          model_record.refused(context.db, grant, "model_not_allowed")
+        _ -> Nil
+      }
+      refused_call.response(refusal)
+    }
     // Another model than the allowed one answered: the turn fails (ADR-0030).
     Ok(models.Completion(model:, ..)) if model != grant.model ->
       case
@@ -318,7 +329,13 @@ pub fn tool_call(
           document:,
         )
       {
-        Error(refusal) -> reply.refused_document(refusal)
+        Error(refusal) -> {
+          case refusal {
+            mcp_hub.ToolDenied -> tool_refused(context, grant)
+            _ -> Nil
+          }
+          reply.refused_document(refusal)
+        }
         Ok(mcp_hub.Document(name:, sha256:, content:)) ->
           reply.ok(
             [
