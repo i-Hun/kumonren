@@ -62,6 +62,9 @@ BROKEN = [
     ("catch-all inside a result", "packages/a/src/a/x.gleam", WHOLE.format("Result(kind.Kind, Nil)", "    Ok(kind.One) -> 1\n    _ -> 2\n"), "constructors of our types"),
     ("catch-all in one column", "packages/a/src/a/x.gleam", WHOLE.format("#(kind.Kind, Int)", "    #(kind.One, 1) -> 1\n    #(_, n) -> n\n"), "constructors of our types"),
     ("catch-all after a long pattern", "packages/a/src/a/x.gleam", WHOLE.format("kind.Kind", "    kind.One\n    | kind.Two(1) -> {\n      case x {\n        _ -> 1\n      }\n    }\n    _ -> 2\n"), "constructors of our types"),
+    ("catch-all under a comment", "packages/a/src/a/x.gleam", WHOLE.format("kind.Kind", "    kind.One -> 1\n    // The rest.\n    _ -> 2\n"), "constructors of our types"),
+    ("catch-all after a commented clause", "packages/a/src/a/x.gleam", WHOLE.format("kind.Kind", "    // One.\n    kind.One -> 1\n    _ -> 2\n"), "constructors of our types"),
+    ("catch-all beside a bit array", "packages/a/src/a/x.gleam", WHOLE.format("#(BitArray, kind.Kind)", "    #(<<1, 2>>, kind.One) -> 1\n    #(_, _) -> 2\n"), "constructors of our types"),
     ("catch-all over another package", "packages/b/src/b/x.gleam", "import a\n\nfn f(x: a.Kind) -> Int {\n  case x {\n    a.One -> 1\n    _ -> 2\n  }\n}\n", "constructors of our types"),
     ("Erlang source", "packages/a/src/a_ffi.erl", "", "our code is Gleam"),
     ("Elixir outside the bridges", "packages/a/src/a_bridge.ex", "", "belongs to the ffi package"),
@@ -196,7 +199,8 @@ class CheckerTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root)
         for name, text in GOOD.items():
             self.write(name, text)
-        self.write("scripts/code_rules.toml", RULES.read_text())
+        # Without the counts of old places: they belong to the files of this repository.
+        self.write("scripts/code_rules.toml", RULES.read_text().split("[unannotated]")[0])
 
     def write(self, name, text):
         path = self.root / name
@@ -219,8 +223,7 @@ class CheckerTest(unittest.TestCase):
 
     def test_listed_old_places_may_stay_but_not_grow(self):
         rules = self.root / "scripts/code_rules.toml"
-        allowed = '\n[catch_all]\n"packages/a/src/a/x.gleam" = 1\n'
-        rules.write_text(rules.read_text().split("[catch_all]")[0] + allowed)
+        rules.write_text(rules.read_text() + '\n[catch_all]\n"packages/a/src/a/x.gleam" = 1\n')
         clause = "    kind.One -> 1\n    _ -> 2\n"
         source = WHOLE.format("kind.Kind", clause)
         self.write("packages/a/src/a/x.gleam", source)
@@ -228,6 +231,11 @@ class CheckerTest(unittest.TestCase):
         more = source + source.replace("import a/kind\n\n", "").replace("fn f", "fn g")
         self.write("packages/a/src/a/x.gleam", more)
         self.assertEqual(len(Checker(self.root).run()), 2)
+        fixed = source.replace("_ -> 2", "kind.Two(_) -> 2")
+        self.write("packages/a/src/a/x.gleam", fixed)
+        self.assertIn("lower the number", " ".join(Checker(self.root).run()))
+        (self.root / "packages/a/src/a/x.gleam").unlink()
+        self.assertIn("no such file", " ".join(Checker(self.root).run()))
 
     def test_allowed_sql_is_green(self):
         for sql in GOOD_SQL:

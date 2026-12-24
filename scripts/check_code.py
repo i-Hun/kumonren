@@ -31,9 +31,13 @@ POG = re.compile(r"^[ \t]*import\s+pog\b(?!/)\s*(?:\.\s*\{([^}]*)\})?(\s*\bas\b)
 
 
 def strip(source: str) -> str:
-    """Blanks strings and comments of Gleam code, keeping line numbers."""
+    """Blanks strings and drops comments of Gleam code, keeping line numbers."""
     pattern = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*', re.S)
-    return pattern.sub(lambda m: '""' + "\n" * m.group().count("\n"), source)
+    def blank(match: re.Match) -> str:
+        # A comment must not look like a string: it would be part of a pattern.
+        return '""' + "\n" * match[0].count("\n") if match[0][0] == '"' else ""
+
+    return pattern.sub(blank, source)
 
 
 class Checker:
@@ -83,6 +87,10 @@ class Checker:
         for name, home in projects.items():
             self.dependencies(name, home)
             self.slices(name, home)
+        for rule in ("unannotated", "catch_all"):
+            for name in self.rules.get(rule, {}):
+                if not (self.root / name).is_file():
+                    self.report(self.root / name, 1, f"listed in [{rule}], but there is no such file")
         for path in sorted((self.root / "migrations").glob("*.sql")):
             match = re.fullmatch(r"\d{4}_([a-z_]+?)(?:__[a-z0-9_]+)?\.sql", path.name)
             if not match or match[1] not in self.packages:
@@ -199,6 +207,9 @@ class Checker:
                 limit = f" ({len(lines)} in this file, {allowed} allowed)" if allowed else ""
                 for line in lines:
                     self.report(path, line, text + limit)
+            elif len(lines) < allowed:
+                left = f"only {len(lines)} left, lower the number in [{rule}] of code_rules.toml"
+                self.report(path, 1, left)
 
     def foreign_import(self, name: str, path: Path, line: int, module: str) -> None:
         owner, _, rest = module.partition("/")

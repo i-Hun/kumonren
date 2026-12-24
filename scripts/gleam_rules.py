@@ -4,7 +4,8 @@ https://gleam.run/documentation/conventions-patterns-and-anti-patterns/
 
 Functions take code with strings and comments blanked, as `gleam format`
 leaves it: a top-level item starts its line, and the clauses of a `case` share
-one indentation. Tokens only, no grammar and no types.
+one indentation. Tokens only, no grammar and no types: what a list pattern or
+a guard names is not seen.
 """
 
 from __future__ import annotations
@@ -17,9 +18,9 @@ IMPORT = re.compile(
 )
 FUNCTION = re.compile(r"^(?:pub\s+)?fn\s+([a-z0-9_]+)\s*\(", re.M)
 TYPE = re.compile(r"^(?:pub\s+)?(?:opaque\s+)?type\s+\w+\s*(?:\([^)]*\))?\s*\{", re.M)
-TOKEN = re.compile(r'""|#\(|->|<-|<>|\|>|\|\||\.\.|[A-Za-z_]\w*|\d[\w.]*|\S')
-OPEN = {"(", "[", "{", "#("}
-CLOSE = {")", "]", "}"}
+TOKEN = re.compile(r'""|#\(|->|<-|<<|>>|<>|\|>|\|\||\.\.|[A-Za-z_]\w*|\d[\w.]*|\S')
+OPEN = {"(", "[", "{", "#(", "<<"}
+CLOSE = {")", "]", "}", ">>"}
 WILD = ("wild",)
 OTHER = ("other",)
 
