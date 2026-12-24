@@ -4,14 +4,15 @@
 import gleam/dict.{type Dict}
 import gleam/option.{type Option}
 import models/domain
+import models/input
 
-/// One model request. `input` is the JSON of messages and tools; it never names
-/// a model or a token limit.
+/// One model request. `input` holds messages and tools; it never names a model or
+/// a token limit.
 pub type Request {
   Request(
     request_id: String,
     route: String,
-    input: String,
+    input: input.Checked,
     /// Every image that the input names.
     images: Dict(String, Image),
     max_output_tokens: Int,
