@@ -158,6 +158,8 @@ fn shown(
     output_schema.Hidden -> Error(done_text)
     output_schema.Shown(text:, left_out:) -> {
       let size = bit_array.byte_size(<<text:utf8>>)
+      // A schema for texts shows nothing of an answer that is only structured.
+      let left_out = left_out || { text == "" && structured != None }
       use <- bool.guard(size <= whole_limit, Ok(#(text, left_out)))
       Error(
         "done. The answer is not here: it has "

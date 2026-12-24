@@ -259,6 +259,7 @@ pub fn an_answer_for_a_program_test() -> Nil {
     "{\"id\":1,\"result\":{\"content\":[],\"structuredContent\":{\"id\":7,\"name\":\"Ivan\"}}}"
   assert answer(schema, body, True)
     == "{\"left_out\":true,\"answer\":\"{\\\"id\\\":7}\"}"
+  assert answer(any_text, body, True) == "{\"left_out\":true,\"answer\":\"\"}"
   assert string.starts_with(
     answer(schema, says("Ivan", "false"), True),
     "{\"error\":\"done. The answer is not shown",

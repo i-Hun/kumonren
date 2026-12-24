@@ -120,7 +120,7 @@ pub fn a_yes_for_a_list_is_for_its_calls_alone_test() -> Nil {
   assert row(hub, turn, 2, line(hub, "drop", 1)) == send_support.waiting
   assert string.contains(
     send_support.content(allow(hub, turn, [line(hub, "drop", 2)])),
-    "other arguments",
+    "some of its calls may have been made",
   )
   assert tools_support.sends(hub) == 0
 }
@@ -157,8 +157,7 @@ pub fn a_list_goes_on_after_the_catalog_changed_test() -> Nil {
   let #(session, turn) = send_support.claimed(hub.context)
   let lines = [line(hub, "drop", 1), line(hub, "drop", 2)]
   assert allow(hub, turn, lines) == ready
-  assert send_support.content(row(hub, turn, 1, line(hub, "drop", 1)))
-    == worked
+  assert send_support.content(row(hub, turn, 1, line(hub, "drop", 1))) == worked
   tools_support.publish(hub, tools_support.text("ask"))
   assert row(hub, turn, 2, line(hub, "drop", 2)) == send_support.waiting
   let assert #(200, _) = send_support.wait(hub.context, turn)
@@ -206,7 +205,10 @@ pub fn a_list_that_cannot_be_made_asks_nobody_test() -> Nil {
     #([""], "the file has no calls"),
     #([drop, line(hub, "nothing", 1)], "/nothing: there is no such tool"),
     #(list.repeat(drop, 1001), "up to 1000 calls"),
-    #([string.replace(drop, ":1}", ":\"\u{202E}x\"}")], "call 1 holds invisible"),
+    #(
+      [string.replace(drop, ":1}", ":\"\u{202E}x\"}")],
+      "call 1 holds invisible",
+    ),
   ])
   assert string.contains(send_support.content(allow(hub, turn, lines)), wanted)
   assert send_support.cards(hub.context, session) == []
@@ -239,7 +241,6 @@ pub fn equal_lists_at_once_use_one_yes_test() -> Nil {
       answer
     })
   assert list.all(seen, fn(answer) { answer == ready })
-  assert send_support.content(row(hub, turn, 1, line(hub, "drop", 1)))
-    == worked
+  assert send_support.content(row(hub, turn, 1, line(hub, "drop", 1))) == worked
   assert tools_support.sends(hub) == 1
 }

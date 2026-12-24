@@ -229,9 +229,9 @@ pub fn use_for_send(
 }
 
 /// Uses the yes for a list of calls and gives each of them a yes of its own, of
-/// the same person and until the same deadline, which `use_for_send` takes. In
-/// the transaction of the caller, as there. A call is the id of its request, its
-/// tool and its arguments.
+/// the same person, which `use_for_send` takes and which lasts as long as the
+/// question could. In the transaction of the caller, as there. A call is the id of
+/// its request, its tool and its arguments.
 pub fn use_for_list(
   tx: pog.Connection,
   request_id: String,

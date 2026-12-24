@@ -31,6 +31,9 @@ pub type Row {
   )
 }
 
+const changed_text =
+  "not done: the file has changed since this list first came, and some of its calls may have been made. Check what happened before you make a new list"
+
 /// The id of a call of the list, as the engine makes it.
 pub fn row_id(call: Call, number: Int) -> String {
   call.id <> "/" <> int.to_string(number)
@@ -61,7 +64,7 @@ pub fn settled(
       |> allow(context, call, _)
     }
     Ok(mcp_calls.Reused) ->
-      held_call.refuse(context, call, "reused_call_id", held_call.reused_text)
+      held_call.refuse(context, call, "reused_call_id", changed_text)
     Ok(mcp_calls.Unfinished) -> reply.defect("a list without its questions")
     Error(refusal) -> free_call.refused(refusal)
   }

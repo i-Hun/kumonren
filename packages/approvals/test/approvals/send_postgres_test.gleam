@@ -5,6 +5,8 @@ import approvals
 import approvals/db
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/order
+import gleam/string
 import pog
 
 fn yes(db: pog.Connection, id: String, turn: String) -> Nil {
@@ -76,7 +78,9 @@ pub fn a_question_is_read_and_an_unknown_send_is_remembered_test() -> Nil {
     db.decide(approvals.postgres(db), id, "ann", digest, approvals.Approve)
   assert approvals.open_question(db, turn) == Ok(None)
   assert use_in(db, id, turn, "c1") == Ok(Nil)
-  let unknown = approvals.earlier_unknown(db, turn, _, _)
+  let unknown = fn(tools, id) {
+    approvals.earlier_unknown(db, turn, tools, id)
+  }
   assert unknown(["mail.send"], "other") == Ok(True)
   assert unknown(["crm/drop", "mail.send"], "other") == Ok(True)
   assert unknown(["crm/drop"], "other") == Ok(False)
@@ -140,7 +144,8 @@ pub fn one_yes_for_a_list_lets_each_call_go_once_test() -> Nil {
   let assert Ok(Some(allowed)) = approvals.find_question(db, second)
   assert allowed.state == approvals.Approved
   assert allowed.tool == "crm/drop"
-  assert allowed.expires_at == question.expires_at
+  // The answer may have come in the last minute, and a long list takes time.
+  assert string.compare(allowed.expires_at, question.expires_at) == order.Gt
   // Nobody is asked again, and each call takes its own yes, once.
   assert approvals.open_question(db, turn) == Ok(None)
   assert use_in(db, second, turn, "c2") == Error(approvals.ApprovalStale)
