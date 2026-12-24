@@ -21,7 +21,8 @@ What we learn from other projects. No code is copied unless this page says so. C
 | PostgreSQL | All state but the bytes of files | Used now |
 | [Garage](https://garagehq.deuxfleurs.fr) | A stand-in for your S3 server in Compose | AGPL-3.0, an exception, not changed by us ([ADR-0071](adr/0071-large-bytes-in-s3.md)) |
 | [OpenShell](https://github.com/ai-openshell/openshell) | Sandboxes | Apache-2.0, used now, not changed by us, telemetry off ([ADR-0045](adr/0045-openshell-sandbox.md)) |
-| [Smokescreen](https://github.com/stripe/smokescreen) | The way out of sandboxes on Kubernetes | MIT, used now, not changed by us, pinned by digest ([ADR-0050](adr/0050-sandbox-egress.md)) |
+| [Smokescreen](https://github.com/stripe/smokescreen) | The way out of sandboxes on Kubernetes and of web search | MIT, used now, not changed by us, pinned by digest ([ADR-0050](adr/0050-sandbox-egress.md)) |
+| [mcp-searxng](https://github.com/ihor-sokoliuk/mcp-searxng), [SearXNG](https://github.com/searxng/searxng) | Web search | MIT; AGPL-3.0, a separate service. Optional, not changed by us, pinned by digest ([ADR-0061](adr/0061-web-search.md)) |
 | [agentgateway](https://github.com/agentgateway/agentgateway) | Model and MCP traffic | Mutual TLS to the decision server works in 1.8.1; what the hub needs for it is in [ADR-0006](adr/0006-mcp-hub.md) |
 | [LiteLLM](https://github.com/BerriAI/litellm) | Provider keys and formats | MIT core only; routing, retries, fallback and spend database off; pinned by digest ([ADR-0042](adr/0042-models-through-agentgateway-and-litellm.md)) |
 | [Hindsight](https://github.com/vectorize-io/hindsight) | Memory | Tenant checks are Python extensions, so a small Python plugin outside this code base is needed |

@@ -183,7 +183,9 @@ hub_alone() { kube exec "$hub_pod" -- /app/entrypoint.sh run "$@" </dev/null; }
 
 mark_restored() {
   local hub
-  hub="$(kube get deployment "$KUMOREN_RELEASE-hub" -o json)"
+  # Only the hub waits: the image of the gateway beside it has no `sleep`.
+  hub="$(kube get deployment "$KUMOREN_RELEASE-hub" -o json |
+    jq '.spec.template.spec.containers |= map(select(.name == "hub"))')"
   waiting_pod "$hub_pod" "$hub"
   if [ $# -eq 0 ]; then
     hub_alone restored --without-rights

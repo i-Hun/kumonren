@@ -61,7 +61,7 @@ describe('idempotency keys', () => {
     const first = keys.of(press)
     expect(first).toMatch(/^[A-Za-z0-9_-]{1,64}$/)
     // Nothing came back, or the hub failed: the change may be there.
-    for (const status of [503, 500, 401, 403]) {
+    for (const status of [0, 503, 500, 401, 403]) {
       keys.answered(press, status)
       expect(keys.of(press)).toBe(first)
     }
