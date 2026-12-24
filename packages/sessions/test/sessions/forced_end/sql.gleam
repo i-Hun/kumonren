@@ -55,6 +55,27 @@ where turn_id = $1;
   |> pog.execute(db)
 }
 
+/// A turn claimed before turns had sandbox names, as an upgrade leaves it.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn forget_sandbox(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- A turn claimed before turns had sandbox names, as an upgrade leaves it.
+update sessions.turn set sandbox_name = null
+where turn_id = $1 and claim_key is not null;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// No use case changes the sandbox of a session. A test does, to show that a
 /// claimed turn does not follow it.
 ///

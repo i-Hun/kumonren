@@ -183,6 +183,9 @@ pub type TakeWaitingTurnRow {
 /// its first claim, before that it is the one of its session. Without sandboxes
 /// ($1 is false) every turn has the empty name.
 ///
+/// Idle engines ask all the time, so this walks turn_running in its order and
+/// stops at the first free turn. Only a turn of `local` reads the running turns.
+///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
@@ -200,6 +203,9 @@ pub fn take_waiting_turn(
 -- statement before giving the turn to an engine. A turn keeps the sandbox of
 -- its first claim, before that it is the one of its session. Without sandboxes
 -- ($1 is false) every turn has the empty name.
+--
+-- Idle engines ask all the time, so this walks turn_running in its order and
+-- stops at the first free turn. Only a turn of `local` reads the running turns.
 select
   t.turn_id,
   case when $1::bool
@@ -221,17 +227,24 @@ where t.state = 'running'
       and pending.finished_at is null
       and pending.turn_id <> t.turn_id
   ))
-  -- Only this turn may resume in a busy sandbox. Reports use no sandbox.
-  -- A pre-upgrade engine could only have held the local sandbox. Don't
-  -- start another local turn behind it, even if its parent is locked.
+  -- Only this turn may resume in a busy sandbox. Reports use no sandbox. The
+  -- name of a candidate is never empty here; `<> ''` only lets the index
+  -- one_running_turn_per_sandbox answer.
   and (not $1::bool or not exists (
     select 1 from sessions.turn busy
+    where busy.sandbox_name = coalesce(t.sandbox_name, s.sandbox_name)
+      and busy.sandbox_name <> ''
+      and busy.state = 'running'
+      and busy.turn_id <> t.turn_id
+  ))
+  -- A pre-upgrade engine could only have held the local sandbox. Don't
+  -- start another local turn behind it, even if its parent is locked.
+  and (not $1::bool or coalesce(t.sandbox_name, s.sandbox_name) <> 'local' or not exists (
+    select 1 from sessions.turn busy
     where busy.state = 'running' and busy.turn_id <> t.turn_id
-      and (busy.sandbox_name = coalesce(t.sandbox_name, s.sandbox_name)
-        or (coalesce(t.sandbox_name, s.sandbox_name) = 'local'
-          and busy.sandbox_name is null and busy.claim_key is not null
-          and busy.waiting_until is null
-          and (t.claim_key is null or busy.lease_expires_at > clock_timestamp())))
+      and busy.sandbox_name is null and busy.claim_key is not null
+      and busy.waiting_until is null
+      and (t.claim_key is null or busy.lease_expires_at > clock_timestamp())
   ))
 order by t.created_at, t.turn_id
 limit 1

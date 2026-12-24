@@ -135,3 +135,24 @@ pub fn a_turn_keeps_the_sandbox_of_its_first_claim_test() {
   let assert Ok(_) = forced.expire_lease(db, first)
   assert next(turns) == Ok(sessions.Claimed(first, a, "task", 2, one))
 }
+
+/// An engine from before the sandbox names could only have held the local one.
+pub fn a_claim_without_a_name_holds_the_local_sandbox_test() {
+  use turns, messages, db <- support.with_turns
+  support.drain(turns, 1)
+  let old = support.fresh("session")
+  let first = open_in(turns, messages, old, "local")
+  assert next(turns) == Ok(sessions.Claimed(first, old, "task", 1, "local"))
+  let assert Ok(_) = forced.forget_sandbox(db, first)
+
+  // The older waiting turn needs the local sandbox.
+  let a = support.fresh("session")
+  let held = open_in(turns, messages, a, "local")
+  let #(b, second, two) = open(turns, messages)
+  assert next(turns) == Ok(sessions.Claimed(second, b, "task", 1, two))
+  assert next(turns) == Ok(sessions.NothingToClaim)
+  let assert Ok(_) = sessions.fail_turn(turns, first, 1, "failed")
+  assert next(turns) == Ok(sessions.Claimed(held, a, "task", 1, "local"))
+  let assert Ok(_) = sessions.fail_turn(turns, held, 1, "failed")
+  Nil
+}
