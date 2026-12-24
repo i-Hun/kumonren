@@ -12,8 +12,10 @@ One list for the installation is too wide for most teams and too narrow for one.
 - **The hub tells the launcher at every admission** of a command or a start, so a change holds for the next one. If the hub cannot read the list or the agent, nothing runs.
 - **One sandbox, several operations:** it gets only what all that run allow. Conversations of one person share a sandbox.
 - **Docker:** the launcher gives OpenShell a new policy and waits until the sandbox has loaded it.
-- **Kubernetes:** the launcher is the proxy of the sandboxes, in front of Smokescreen. It knows the caller by the address of its pod, takes only `CONNECT host:443`, checks the list and sends Smokescreen a request of its own. Smokescreen still looks up the name and refuses private addresses.
-- **Refusals go to the action log** with the sandbox and the host.
+- **Kubernetes:** the launcher is the proxy of the sandboxes, in front of Smokescreen. It knows the caller by the address of its pod, takes only `CONNECT host:443`, checks the list and sends Smokescreen a request of its own. Smokescreen still looks up the name and refuses private addresses. The gate relays nothing of the caller until Smokescreen agreed, and checks the list again for every piece it relays: once the host is off it, the tunnel is closed.
+- **A start holds the turn of its sandbox** until the sandbox runs with its list. An operation that gets no turn in ten minutes does not run.
+- **The gate is bounded.** A request has ten seconds to arrive, and one address has 64 connections at most.
+- **Refusals go to the action log** with the sandbox and the host, or a short reason such as `head-timeout`. The gate tells those of its own and of Smokescreen. The launcher repeats a report until the hub takes it, and repeats of one sandbox and host within ten seconds are one.
 
 ## Alternatives
 - **One Smokescreen for each list.** A change would rewrite NetworkPolicies and restart proxies, and the launcher would need the right to make both.
@@ -24,6 +26,8 @@ One list for the installation is too wide for most teams and too narrow for one.
 ## Consequences
 - The launcher keeps the lists of sandboxes in memory. After its restart the proxy on Kubernetes refuses a sandbox until its next operation. On Docker OpenShell keeps the policy it had.
 - A program that stays behind a command keeps the list of the last operation until the next one.
-- A connection that is open stays open when the list gets narrower.
+- On Kubernetes an open tunnel is checked only when the caller sends: a server that only sends keeps sending until the connection ends. On Docker this is up to OpenShell.
+- Reports wait in memory, 256 at most. A restart of the launcher loses them, and a sandbox that asks for many hosts can fill the queue; the log of the launcher says so.
+- A caller that Kubernetes does not name is refused and only logged by the launcher.
 - A call with the administrator token of the launcher, without a turn, has the whole ceiling.
 - On Kubernetes all traffic of sandboxes goes through the launcher, so it stops while the launcher restarts.

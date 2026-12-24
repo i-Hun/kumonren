@@ -2,19 +2,24 @@
 //// that the sandbox of the caller has now, and hands the connection on to
 //// Smokescreen, which looks up the name and refuses private addresses. It takes
 //// nothing but `CONNECT host:443` and sends Smokescreen a request of its own, so
-//// no header of a sandbox gets there.
+//// no header of a sandbox gets there. It relays nothing of a caller before
+//// Smokescreen agreed, and closes a tunnel once its host leaves the list.
+//// Every refusal is told with the sandbox.
 
 import exception
 import gleam/bit_array
 import gleam/bytes_tree
-import gleam/erlang/process
+import gleam/erlang/process.{type Subject}
 import gleam/option.{type Option, None, Some}
 import gleam/otp/actor
-import gleam/otp/static_supervisor
+import gleam/otp/static_supervisor as supervisor
 import gleam/otp/supervision.{type ChildSpecification}
-import gleam/string
+import gleam/result
 import glisten.{type Connection, Packet, User}
 import glisten/transport
+import launcher/behind
+import launcher/connect_request
+import launcher/slots.{type Slots}
 import mug
 
 /// The proxy behind this one.
@@ -22,163 +27,273 @@ pub type Upstream {
   Upstream(host: String, port: Int)
 }
 
-/// Whether the sandbox at this address may reach this host now. It writes down
-/// what it refuses.
-pub type Verdict =
-  fn(String, String) -> Bool
+pub type Rules {
+  Rules(
+    /// The sandbox that has this address.
+    caller: fn(String) -> Result(String, Nil),
+    /// Whether this sandbox may reach this host now.
+    may: fn(String, String) -> Bool,
+    /// Hears the sandbox and the host, or why its request was not read.
+    refused: fn(String, String) -> Nil,
+  )
+}
+
+/// How long a request may take to arrive, and how many connections one caller
+/// may have open.
+pub type Limits {
+  Limits(head_ms: Int, per_caller: Int)
+}
+
+pub const limits = Limits(head_ms: 10_000, per_caller: 64)
 
 type Stage {
   Head(BitArray)
-  Open(mug.Socket)
+  Tunnel(socket: mug.Socket, sandbox: String, host: String)
 }
 
-/// The request line and its headers. A sandbox sends nothing more before the
-/// answer.
+type State {
+  State(stage: Stage, signals: Subject(Signal), over: Bool)
+}
+
+type Signal {
+  HeadDeadline
+  UpstreamClosed
+}
+
+type Next =
+  glisten.Next(State, glisten.Message(Signal))
+
+/// The request line and its headers.
 const head_limit = 8192
 
-const connect_ms = 10_000
+/// How long a connection over the cap may stay. Not zero: the server has to hand
+/// the socket to its process first.
+const over_ms = 1000
 
 pub fn supervised(
-  verdict: Verdict,
+  rules: Rules,
   upstream: Upstream,
   bind bind: String,
   listen listen: Int,
 ) -> ChildSpecification(Nil) {
-  supervision.worker(fn() { start(verdict, upstream, bind:, listen:) })
+  supervision.supervisor(fn() { start(rules, upstream, limits, bind:, listen:) })
   |> supervision.map_data(fn(_) { Nil })
 }
 
 pub fn start(
-  verdict: Verdict,
+  rules: Rules,
   upstream: Upstream,
+  limits: Limits,
   bind bind: String,
   listen listen: Int,
-) -> actor.StartResult(static_supervisor.Supervisor) {
-  glisten.new(fn(_) { #(Head(<<>>), None) }, fn(stage, message, connection) {
-    case message {
-      Packet(bytes) -> receive(stage, bytes, connection, verdict, upstream)
-      User(_) -> glisten.continue(stage)
+) -> actor.StartResult(supervisor.Supervisor) {
+  let slots = process.new_name("gate_slots")
+  let server =
+    glisten.new(
+      fn(connection) { open_connection(connection, slots, limits) },
+      fn(state: State, message, connection) {
+        case message {
+          Packet(bytes) -> receive(state, bytes, connection, rules, upstream)
+          User(signal) -> signalled(state, signal, connection, rules)
+        }
+      },
+    )
+    |> glisten.with_close(shut)
+    |> glisten.bind(bind)
+  supervisor.new(supervisor.OneForOne)
+  |> supervisor.add(slots.supervised(slots, limits.per_caller))
+  |> supervisor.add(glisten.supervised(server, listen))
+  |> supervisor.start
+}
+
+fn open_connection(
+  connection: Connection(Signal),
+  slots: Slots,
+  limits: Limits,
+) -> #(State, Option(process.Selector(Signal))) {
+  let signals = process.new_subject()
+  let over = !slots.take(slots, caller(connection))
+  let wait = case over {
+    True -> over_ms
+    False -> limits.head_ms
+  }
+  process.send_after(signals, wait, HeadDeadline)
+  let selector = process.new_selector() |> process.select(signals)
+  #(State(Head(<<>>), signals, over), Some(selector))
+}
+
+fn shut(state: State) -> Nil {
+  case state.stage {
+    Tunnel(socket:, ..) -> {
+      let _ = mug.shutdown(socket)
+      Nil
     }
-  })
-  |> glisten.with_close(fn(stage) {
-    case stage {
-      Open(socket) -> {
-        let _ = mug.shutdown(socket)
-        Nil
+    Head(_) -> Nil
+  }
+}
+
+fn signalled(
+  state: State,
+  signal: Signal,
+  connection: Connection(Signal),
+  rules: Rules,
+) -> Next {
+  case signal, state.stage {
+    HeadDeadline, Head(_) ->
+      case state.over {
+        True -> too_many(connection, rules)
+        False ->
+          turn_away(connection, rules, "head-timeout", "408 Request Timeout")
       }
-      Head(_) -> Nil
+    HeadDeadline, Tunnel(..) -> glisten.continue(state)
+    UpstreamClosed, Head(_) | UpstreamClosed, Tunnel(..) -> {
+      shut(state)
+      let _ = transport.close(connection.transport, connection.socket)
+      glisten.stop()
     }
-  })
-  |> glisten.bind(bind)
-  |> glisten.start(listen)
+  }
 }
 
 fn receive(
-  stage: Stage,
+  state: State,
   bytes: BitArray,
-  connection: Connection(Nil),
-  verdict: Verdict,
+  connection: Connection(Signal),
+  rules: Rules,
   upstream: Upstream,
-) -> glisten.Next(Stage, glisten.Message(Nil)) {
-  case stage {
-    Open(socket) ->
-      case mug.send(socket, bytes) {
-        Ok(Nil) -> glisten.continue(stage)
-        Error(_) -> glisten.stop()
-      }
-    Head(before) -> {
-      let head = bit_array.append(before, bytes)
-      case request(head) {
-        None -> {
-          case bit_array.byte_size(head) > head_limit {
-            True -> refuse(connection, "431 Request Header Fields Too Large")
-            False -> glisten.continue(Head(head))
-          }
+) -> Next {
+  case state.stage, state.over {
+    Tunnel(socket:, sandbox:, host:), _ ->
+      case relay(socket, sandbox, host, bytes, rules) {
+        True -> glisten.continue(state)
+        False -> {
+          shut(state)
+          glisten.stop()
         }
-        Some(Error(Nil)) -> refuse(connection, "403 Forbidden")
+      }
+    Head(_), True -> too_many(connection, rules)
+    Head(before), False -> {
+      let head = bit_array.append(before, bytes)
+      case connect_request.read(head) {
+        None ->
+          case bit_array.byte_size(head) > head_limit {
+            True ->
+              turn_away(
+                connection,
+                rules,
+                "head-too-large",
+                "431 Request Header Fields Too Large",
+              )
+            False -> glisten.continue(State(..state, stage: Head(head)))
+          }
+        Some(Error(what)) -> turn_away(connection, rules, what, "403 Forbidden")
         Some(Ok(#(host, rest))) ->
-          case verdict(caller(connection), host) {
-            False -> refuse(connection, "403 Forbidden")
-            True -> open(connection, upstream, host, rest)
+          case rules.caller(caller(connection)) {
+            Error(Nil) -> refuse(connection, "403 Forbidden")
+            Ok(sandbox) ->
+              case rules.may(sandbox, host) {
+                False -> {
+                  rules.refused(sandbox, host)
+                  refuse(connection, "403 Forbidden")
+                }
+                True ->
+                  open(state, connection, rules, upstream, sandbox, host, rest)
+              }
           }
       }
     }
   }
 }
 
-/// `None` until the headers are all there. `Error` is anything but a tunnel to
-/// port 443. The rest is what came after them.
-pub fn request(head: BitArray) -> Option(Result(#(String, BitArray), Nil)) {
-  case split(head, <<>>) {
-    None -> None
-    Some(#(line, rest)) -> Some(target(line, rest))
-  }
-}
-
-fn split(left: BitArray, seen: BitArray) -> Option(#(BitArray, BitArray)) {
-  case left {
-    <<"\r\n\r\n":utf8, rest:bytes>> -> Some(#(seen, rest))
-    <<byte, rest:bytes>> -> split(rest, <<seen:bits, byte>>)
-    _ -> None
-  }
-}
-
-fn target(head: BitArray, rest: BitArray) -> Result(#(String, BitArray), Nil) {
-  case bit_array.to_string(head) {
-    Error(Nil) -> Error(Nil)
-    Ok(text) -> {
-      let line = case string.split_once(text, "\r\n") {
-        Ok(#(line, _)) -> line
-        Error(Nil) -> text
-      }
-      case string.split(line, " ") {
-        ["CONNECT", authority, "HTTP/1." <> _] ->
-          case string.split(authority, ":") {
-            [host, "443"] if host != "" -> Ok(#(string.lowercase(host), rest))
-            _ -> Error(Nil)
-          }
-        _ -> Error(Nil)
-      }
+/// Sends bytes of the caller on, unless the host has left the list meanwhile.
+fn relay(
+  socket: mug.Socket,
+  sandbox: String,
+  host: String,
+  bytes: BitArray,
+  rules: Rules,
+) -> Bool {
+  case rules.may(sandbox, host) {
+    True -> result.is_ok(mug.send(socket, bytes))
+    False -> {
+      rules.refused(sandbox, host)
+      False
     }
   }
+}
+
+fn too_many(connection: Connection(Signal), rules: Rules) -> Next {
+  turn_away(connection, rules, "too-many-connections", "429 Too Many Requests")
+}
+
+/// Refuses a request before its host was looked at, and tells whose it was.
+fn turn_away(
+  connection: Connection(Signal),
+  rules: Rules,
+  what: String,
+  status: String,
+) -> Next {
+  case rules.caller(caller(connection)) {
+    Ok(sandbox) -> rules.refused(sandbox, what)
+    Error(Nil) -> Nil
+  }
+  refuse(connection, status)
 }
 
 fn open(
-  connection: Connection(Nil),
+  state: State,
+  connection: Connection(Signal),
+  rules: Rules,
   upstream: Upstream,
+  sandbox: String,
   host: String,
   rest: BitArray,
-) -> glisten.Next(Stage, glisten.Message(Nil)) {
-  let authority = host <> ":" <> "443"
-  let greeting =
-    "CONNECT " <> authority <> " HTTP/1.1\r\nHost: " <> authority <> "\r\n\r\n"
-  let options =
-    mug.new(upstream.host, port: upstream.port)
-    |> mug.timeout(milliseconds: connect_ms)
-  case mug.connect(options) {
-    Error(_) -> refuse(connection, "502 Bad Gateway")
-    Ok(socket) -> {
-      case mug.send(socket, <<greeting:utf8, rest:bits>>) {
-        Error(_) -> refuse(connection, "502 Bad Gateway")
-        Ok(Nil) -> {
-          let _ = process.spawn(fn() { back(socket, connection) })
-          glisten.continue(Open(socket))
+) -> Next {
+  case behind.greet(upstream.host, upstream.port, host) {
+    Error(Nil) -> refuse(connection, "502 Bad Gateway")
+    Ok(#(socket, behind.Agreed(answer))) -> {
+      let tunnel = State(..state, stage: Tunnel(socket, sandbox, host))
+      let sent =
+        result.is_ok(glisten.send(connection, bytes_tree.from_bit_array(answer)))
+      let relayed =
+        sent
+        && case rest {
+          <<>> -> True
+          _ -> relay(socket, sandbox, host, rest, rules)
+        }
+      case relayed {
+        True -> {
+          let signals = state.signals
+          process.spawn(fn() { back(socket, connection, signals) })
+          glisten.continue(tunnel)
+        }
+        False -> {
+          shut(tunnel)
+          glisten.stop()
         }
       }
+    }
+    Ok(#(socket, behind.Denied(answer))) -> {
+      rules.refused(sandbox, host)
+      let answer = behind.remaining(socket, answer)
+      let _ = glisten.send(connection, bytes_tree.from_bit_array(answer))
+      let _ = mug.shutdown(socket)
+      glisten.stop()
     }
   }
 }
 
-/// Copies what the proxy behind answers, also its refusal of the address.
-fn back(socket: mug.Socket, connection: Connection(Nil)) -> Nil {
-  use <- exception.defer(fn() {
-    let _ = transport.close(connection.transport, connection.socket)
-    Nil
-  })
+/// Copies what comes from behind. At its end the process of the connection
+/// closes both sides: a socket closed from here would not tell it.
+fn back(
+  socket: mug.Socket,
+  connection: Connection(Signal),
+  signals: Subject(Signal),
+) -> Nil {
+  use <- exception.defer(fn() { process.send(signals, UpstreamClosed) })
   copy(socket, connection)
 }
 
-fn copy(socket: mug.Socket, connection: Connection(Nil)) -> Nil {
+fn copy(socket: mug.Socket, connection: Connection(Signal)) -> Nil {
   case mug.receive(socket, timeout_milliseconds: 3_600_000) {
     Ok(bytes) ->
       case glisten.send(connection, bytes_tree.from_bit_array(bytes)) {
@@ -189,10 +304,7 @@ fn copy(socket: mug.Socket, connection: Connection(Nil)) -> Nil {
   }
 }
 
-fn refuse(
-  connection: Connection(Nil),
-  status: String,
-) -> glisten.Next(Stage, glisten.Message(Nil)) {
+fn refuse(connection: Connection(Signal), status: String) -> Next {
   let answer =
     "HTTP/1.1 "
     <> status
@@ -201,7 +313,7 @@ fn refuse(
   glisten.stop()
 }
 
-fn caller(connection: Connection(Nil)) -> String {
+fn caller(connection: Connection(Signal)) -> String {
   case glisten.get_connection_info(connection) {
     Ok(info) -> glisten.ip_address_to_string(info.ip_address)
     Error(Nil) -> ""

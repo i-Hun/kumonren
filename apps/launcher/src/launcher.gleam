@@ -13,6 +13,7 @@ import launcher/config.{type Config}
 import launcher/denials
 import launcher/gate
 import launcher/hosts
+import launcher/refusals
 import launcher/report
 import launcher/router.{Context}
 import mist
@@ -43,15 +44,12 @@ fn start(config: Config) -> Result(Nil, String) {
   let context =
     Context(
       start: fn(name, allowed) {
-        hosts.with(
+        hosts.start_with(
           book,
           name,
           allowed,
-          give: fn(_) { Ok(Nil) },
-          // A start gives the sandbox its list before it says that it runs.
-          work: fn() {
-            sandbox.start(driver, name:, allowed: in_force(book, name))
-          },
+          busy: sandbox.NotReady,
+          start: fn(allowed) { sandbox.start(driver, name:, allowed:) },
         )
       },
       stop: sandbox.stop(driver, _),
@@ -62,6 +60,8 @@ fn start(config: Config) -> Result(Nil, String) {
           book,
           name,
           allowed,
+          // The command did not run, as for a sandbox that does not.
+          busy: sandbox.NotRunning,
           give: fn(allowed) { sandbox.allow(driver, name:, allowed:) },
           work: fn() { sandbox.run(driver, name:, command:, seconds:) },
         )
@@ -88,10 +88,6 @@ fn start(config: Config) -> Result(Nil, String) {
   |> result.map_error(string.inspect)
 }
 
-fn in_force(book: hosts.Book, name: String) -> hosts.Allowed {
-  hosts.current(book, name) |> result.unwrap(Some([]))
-}
-
 /// On Kubernetes the launcher is the proxy of the sandboxes. OpenShell has a
 /// proxy of its own in each of them.
 fn with_gate(
@@ -110,46 +106,38 @@ fn with_gate(
       hosts: ceiling,
       ..,
     ) -> {
-      let verdict = fn(address, host) {
-        case sandbox.at(driver, address:) {
-          Ok(Some(name)) ->
-            // One that no operation has named since the start has no list.
-            case hosts.current(book, name) {
-              Ok(allowed) ->
-                case sandbox.may_reach(ceiling, allowed, host) {
-                  True -> True
-                  False -> refused(report, name, host)
-                }
-              Error(Nil) -> refused(report, name, host)
+      let queue = refusals.new()
+      let rules =
+        gate.Rules(
+          caller: fn(address) {
+            case sandbox.at(driver, address:) {
+              Ok(Some(name)) -> Ok(name)
+              Ok(None) | Error(_) -> {
+                wisp.log_warning("proxy: unknown caller " <> address)
+                Error(Nil)
+              }
             }
-          Ok(None) | Error(_) -> {
-            wisp.log_warning("proxy: unknown caller " <> address)
-            False
-          }
-        }
-      }
+          },
+          // One that no operation has named since the start has no list.
+          may: fn(name, host) {
+            case hosts.current(book, name) {
+              Ok(allowed) -> sandbox.may_reach(ceiling, allowed, host)
+              Error(Nil) -> False
+            }
+          },
+          refused: fn(name, what) { refusals.add(queue, name, what) },
+        )
       let upstream = gate.Upstream(upstream_host, upstream_port)
-      supervisor.add(
-        tree,
-        gate.supervised(
-          verdict,
-          upstream,
-          bind: config.bind,
-          listen: proxy_port,
-        ),
-      )
+      tree
+      |> supervisor.add(refusals.supervised(queue, report))
+      |> supervisor.add(gate.supervised(
+        rules,
+        upstream,
+        bind: config.bind,
+        listen: proxy_port,
+      ))
     }
   }
-}
-
-fn refused(
-  report: fn(String, String) -> Result(Nil, Nil),
-  name: String,
-  host: String,
-) -> Bool {
-  wisp.log_warning("sandbox " <> name <> " denied: " <> host)
-  let _ = process.spawn(fn() { report(name, host) })
-  False
 }
 
 fn log_idle(idle: sandbox.Idle) -> Nil {
