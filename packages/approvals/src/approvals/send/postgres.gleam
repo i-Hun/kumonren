@@ -48,6 +48,7 @@ pub fn find(
   }
 }
 
+/// A defect when there is no record without a result.
 pub fn store_result(
   db: pog.Connection,
   turn_id: String,
@@ -57,6 +58,7 @@ pub fn store_result(
   shared.changed(sql.store_result(db, turn_id, call_id, value))
 }
 
+/// The question in any state, `None` for an unknown id.
 pub fn question(
   db: pog.Connection,
   request_id: String,
@@ -78,6 +80,7 @@ pub fn question(
   }
 }
 
+/// Only a question that still takes an answer.
 pub fn open_question(
   db: pog.Connection,
   turn_id: String,
@@ -99,6 +102,8 @@ pub fn open_question(
   }
 }
 
+/// Looks at the sends of this turn with this tool, except the one of
+/// `request_id`.
 pub fn earlier_unknown(
   db: pog.Connection,
   turn_id: String,

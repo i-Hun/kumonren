@@ -29,6 +29,7 @@ pub type Mode {
   AlwaysDeny
 }
 
+/// Whether the action may run without asking anybody.
 pub type Permission {
   /// The mode permits the action without a question.
   Allowed
@@ -36,6 +37,7 @@ pub type Permission {
   Waiting(action_digest: String)
 }
 
+/// What a person answered. It cannot be changed later.
 pub type Decision {
   Approve
   Deny
@@ -47,6 +49,7 @@ pub type Outcome {
   Repeated
 }
 
+/// Why nothing was permitted or written. Every error is a no.
 pub type Refusal {
   /// A value refused before it reached a table. The field is named.
   Invalid(field: String)
@@ -68,6 +71,7 @@ pub type Refusal {
   Failed(detail: String)
 }
 
+/// Its functions are for this module; other packages only pass it on.
 pub type Store =
   ports.Store
 
@@ -85,6 +89,8 @@ pub type QuestionState {
   Lapsed
 }
 
+/// One question with the arguments that the person has to see. They may be
+/// private.
 pub type Question {
   Question(
     request_id: String,
@@ -103,6 +109,7 @@ pub type Send {
   Send(result: Option(String))
 }
 
+/// Each step is a transaction of its own.
 pub fn postgres(db: pog.Connection) -> Store {
   ports.Store(
     request: fn(request) { request_postgres.request(db, request) },
@@ -228,6 +235,7 @@ pub fn use_for_send(
   use_once(store, request_id:, turn_id:, tool:, arguments:)
 }
 
+/// `None` when the yes for this call was never used, so nothing was sent.
 pub fn find_send(
   db: pog.Connection,
   turn_id: String,
@@ -238,6 +246,8 @@ pub fn find_send(
   |> result.map_error(store_error_to_refusal)
 }
 
+/// Keeps what became of a send. A record takes one result; without a record, or
+/// with a result already there, it is `Failed`.
 pub fn store_result(
   db: pog.Connection,
   turn_id: String,
@@ -248,6 +258,7 @@ pub fn store_result(
   |> result.map_error(store_error_to_refusal)
 }
 
+/// The question in any state, also after its deadline.
 pub fn find_question(
   db: pog.Connection,
   request_id: String,

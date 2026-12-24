@@ -49,22 +49,26 @@ pub opaque type Answer {
   )
 }
 
+/// What the owner of a tool chose for it.
 pub type Mode {
   AlwaysAllow
   AlwaysAsk
   AlwaysDeny
 }
 
+/// `Waiting` permits nothing yet.
 pub type Permission {
   Allowed
   Waiting(action_digest: String)
 }
 
+/// What a person answered.
 pub type Decision {
   Approve
   Deny
 }
 
+/// What the row says. Whether the deadline has passed is not in it.
 pub type State {
   IsOpen
   IsApproved
@@ -87,6 +91,7 @@ pub type Stored {
   )
 }
 
+/// Why a rule says no. The public file says when each one comes.
 pub type Refusal {
   /// A value refused before it reached a table. The field is named.
   Invalid(field: String)
@@ -117,6 +122,7 @@ pub fn check_identifier(value: String, field: String) -> Result(Nil, Refusal) {
   }
 }
 
+/// The digest covers the turn, the tool and the exact text of the arguments.
 pub fn action(
   turn_id turn_id: String,
   tool tool: String,
@@ -133,22 +139,27 @@ pub fn action(
   Ok(Action(turn_id:, tool:, arguments:, digest:))
 }
 
+/// The only turn that may run the action.
 pub fn turn_id(action: Action) -> String {
   action.turn_id
 }
 
+/// The tool by its name.
 pub fn tool(action: Action) -> String {
   action.tool
 }
 
+/// The text that the person has to see, byte for byte.
 pub fn arguments(action: Action) -> String {
   action.arguments
 }
 
+/// Two actions with one digest are the same action.
 pub fn digest(action: Action) -> String {
   action.digest
 }
 
+/// At least one approver, each counted once, in any order.
 pub fn request(
   request_id request_id: String,
   action action: Action,
@@ -172,22 +183,28 @@ pub fn request(
   Ok(Request(request_id:, action:, approvers:, ttl_seconds:))
 }
 
+/// What makes a repeat of the question known.
 pub fn request_id(request: Request) -> String {
   request.request_id
 }
 
+/// What people are asked about.
 pub fn requested_action(request: Request) -> Action {
   request.action
 }
 
+/// Sorted and without repeats.
 pub fn approvers(request: Request) -> List(String) {
   request.approvers
 }
 
+/// Counted from the first time the question is stored.
 pub fn ttl_seconds(request: Request) -> Int {
   request.ttl_seconds
 }
 
+/// Checks the texts only. Whether the person may answer is decided under the
+/// lock.
 pub fn answer(
   request_id request_id: String,
   person person: String,
@@ -200,22 +217,27 @@ pub fn answer(
   Ok(Answer(request_id:, person:, action_digest:, decision:))
 }
 
+/// The question that was answered.
 pub fn answered_request_id(answer: Answer) -> String {
   answer.request_id
 }
 
+/// Who answered, as the hub has verified them.
 pub fn person(answer: Answer) -> String {
   answer.person
 }
 
+/// The action that the person saw.
 pub fn seen_digest(answer: Answer) -> String {
   answer.action_digest
 }
 
+/// What the person said to it.
 pub fn decision(answer: Answer) -> Decision {
   answer.decision
 }
 
+/// The word has to be exactly one that the table allows.
 pub fn state_from_text(text: String) -> Result(State, UnknownState) {
   case text {
     "open" -> Ok(IsOpen)
