@@ -23,4 +23,4 @@ With one key for everybody an agent sees what the key sees, not what the person 
 ## Consequences
 - Whoever runs Kumoren creates one client for each server and sets `KUMOREN_PUBLIC_URL`. At GitLab that is an application with the scope `mcp`, not confidential. Atlassian lets only listed domains come back.
 - Taking an account back in Kumoren deletes our copy; the provider keeps its own list.
-- When a provider ends a grant early, the server refuses the call, and the person connects again.
+- When a provider ends a grant early, the server refuses the call, and the person connects again. So it is when the database is lost between the answer of the provider and the new grant.

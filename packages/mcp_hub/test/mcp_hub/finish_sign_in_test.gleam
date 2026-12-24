@@ -89,6 +89,7 @@ fn finish(
       },
     )
   let #(cookie, state) = returned
+  let brought = #(cookie, state, "code-1")
   let ended =
     mcp_hub.person_keys.finish(
       store(text),
@@ -97,7 +98,7 @@ fn finish(
       "crm",
       person,
       back,
-      #(cookie, state, "code-1"),
+      brought,
     )
   Seen(
     ended:,

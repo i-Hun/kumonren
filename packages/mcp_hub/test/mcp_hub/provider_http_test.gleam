@@ -10,8 +10,8 @@ fn read(status: Int, body: String) -> Result(String, ports.ProviderError) {
 }
 
 pub fn an_answer_is_a_key_a_no_or_nothing_test() -> Nil {
-  assert read(200, "{\"access_token\":\"a\"}")
-    == Ok("{\"access_token\":\"a\"}")
+  let grant = "{\"access_token\":\"a\"}"
+  assert read(200, grant) == Ok(grant)
   assert read(400, "{\"error\":\"invalid_grant\"}") == Error(GrantOver)
   assert read(503, "{\"error\":\"invalid_grant\"}") == Error(ProviderSilent)
   assert read(429, "") == Error(ProviderSilent)

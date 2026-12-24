@@ -27,8 +27,7 @@ pub fn handle(
   let Command(name:, server:, person:) = command
   use _ <- result.try(case server.key {
     catalog.Shared -> Ok(Nil)
-    catalog.Personal(_) ->
-      renewal.fresh(keys, name, server.url, person, pauses)
+    catalog.Personal(_) -> renewal.fresh(keys, name, server.url, person, pauses)
   })
   use key <- result.map(server_key.read(keys, name, server, person))
   case server.protocol {

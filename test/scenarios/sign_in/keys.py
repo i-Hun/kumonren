@@ -43,9 +43,10 @@ class Person:
 
     def __init__(self, browser, name):
         self.browser, self.name = browser, name
-        reply = browser.open(f"{HUB}/api/v1/browser-session")
+        reply = browser.open(f"{HUB}/api/v1/me")
         same(reply.status, 200, f"the session of {name}")
-        self.form_key = json.loads(reply.text)["form_key"]
+        me = json.loads(reply.text)
+        self.id, self.form_key = me["person"]["id"], me["form_key"]
 
     def api(self, method, path, body=None, wanted=200):
         reply = self.browser.send(
@@ -139,7 +140,10 @@ def works(stack, person):
     turn.end()
 
 
-def publish(stack):
+def publish(stack, person):
+    """This person is the administrator from now on, as nobody else may publish."""
+    hub = ("exec", "-T", "hub", "/app/entrypoint.sh", "run")
+    stack.compose(*hub, "administrator", person.id)
     stack.compose("up", "--detach", "--wait", "mcp-servers")
     stack.compose("up", "--detach", "mcp-gateway")
     same(ask(SERVERS_PORT, "POST", "/__admin/mappings/import",
@@ -150,8 +154,7 @@ def publish(stack):
         stack.until(lambda: loads() > 0, "configuration of the gateway")
         before = loads()
         text = json.loads(servers.server(name, protocol, {"find": "allow"}))
-        stack.compose("exec", "-T", "hub", "/app/entrypoint.sh", "run", "server", "publish",
-                      "local", "company", name, "/dev/stdin",
+        stack.compose(*hub, "server", "publish", person.id, "company", name, "/dev/stdin",
                       text=json.dumps(text | {"key": SIGN_IN}))
         stack.until(lambda: loads() > before, f"new configuration with {name}")
 
@@ -183,8 +186,8 @@ def renewed(stack, person):
 
 
 def scenario(stack, ada_browser, bob_browser):
-    publish(stack)
     ada, bob = Person(ada_browser, "ada"), Person(bob_browser, "bob")
+    publish(stack, bob)
     refused(stack, ada, "nobody has connected an account")
 
     # What Keycloak sends to Bob is worth nothing in the browser of Ada.
