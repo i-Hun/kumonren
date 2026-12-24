@@ -41,6 +41,7 @@ packages = [
   { name = "jason", version = "1.4.5", build_tools = ["mix"], requirements = ["decimal"], otp_app = "jason", source = "hex", outer_checksum = "B0C823996102BCD0239B3C2444EB00409B72F6A140C1950BC8B457D836B30684" },
   { name = "jose", version = "1.11.13", build_tools = ["mix", "rebar3"], requirements = [], otp_app = "jose", source = "hex", outer_checksum = "15D8BD0F01AB29D1771E8DA1F60F9C98725B23A17F7312CDD40E8E2757BD98C7" },
   { name = "justin", version = "1.1.0", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "justin", source = "hex", outer_checksum = "8B1C62269E8607D0A0ED698B7903984CE0BF7B6B3C0DEA3C6C8302B39402837B" },
+  { name = "mcp_calls", version = "0.1.0", build_tools = ["gleam"], requirements = ["ffi", "gleam_crypto", "gleam_json", "gleam_stdlib", "pog", "storage"], source = "local", path = "../mcp_calls" },
   { name = "mug", version = "3.1.0", build_tools = ["gleam"], requirements = ["gleam_erlang", "gleam_stdlib"], otp_app = "mug", source = "hex", outer_checksum = "C01279D98E40371DA23461774B63F0E3581B8F1396049D881B0C7EB32799D93F" },
   { name = "non_empty_list", version = "2.3.0", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "non_empty_list", source = "hex", outer_checksum = "06F9D3AC751CF7853AD5D24B8139CEB30E42D8799DE8D49F966A6197DF0B01CC" },
   { name = "oban", version = "2.24.3", build_tools = ["mix"], requirements = ["ecto_sql", "ecto_sqlite3", "igniter", "jason", "myxql", "postgrex", "telemetry"], otp_app = "oban", source = "hex", outer_checksum = "486413F6059AAD4E26D9F295D5B9A1F9CBE408204601E732F32FC6F565050797" },
@@ -78,6 +79,7 @@ gleam_json = { version = ">= 3.0.0 and < 4.0.0" }
 gleam_otp = { version = ">= 1.3.0 and < 2.0.0" }
 gleam_stdlib = { version = ">= 1.0.0 and < 2.0.0" }
 gleeunit = { version = ">= 1.11.0 and < 2.0.0" }
+mcp_calls = { path = "../mcp_calls" }
 pog = { version = ">= 4.1.0 and < 5.0.0" }
 protobuf = { path = "../protobuf" }
 registry = { path = "../registry" }

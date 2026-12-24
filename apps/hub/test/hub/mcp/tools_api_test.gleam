@@ -11,7 +11,7 @@ import gleam/option
 import gleam/string
 import hub/action_log_support
 import hub/context.{Context}
-import hub/mcp/tools_support.{Breaks, Down, Pretends, Works}
+import hub/mcp/tools_support.{Breaks, Down, Fails, Pretends, Says, Works}
 import hub/send_record
 import hub/send_support
 import hub/support
@@ -203,6 +203,48 @@ pub fn a_server_cannot_pretend_that_the_hub_refused_test() -> Nil {
   assert state(tools_support.call(hub, turn, "c1", "drop", "{}")) == "unknown"
   assert state(tools_support.call(hub, turn, "c2", "find", "{}")) == "unknown"
   assert tools_support.sends(hub) == 2
+}
+
+/// What the engine puts into the next request to the model, for a call that asks
+/// nobody and for one that a person allowed, and what the hub keeps.
+pub fn the_model_gets_no_field_that_the_schema_does_not_name_test() -> Nil {
+  let secret = "Ivan SECRET"
+  let result = fn(failed: String) -> String {
+    "\"result\":{\"isError\":"
+    <> failed
+    <> ",\"content\":[{\"type\":\"text\",\"text\":\""
+    <> secret
+    <> "\"}],\"structuredContent\":{\"id\":7,\"name\":\""
+    <> secret
+    <> "\"}}"
+  }
+  let error = "\"error\":{\"code\":1,\"message\":\"" <> secret <> "\"}"
+  use #(answer, wanted) <- list.each([
+    #(result("false"), "{\"id\":7}\n["),
+    #(result("true"), "the tool failed: {\"id\":7}\n["),
+    #(error, unknown),
+  ])
+  use hub <- tools_support.hub(Says(answer))
+  let schema =
+    "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"}}}"
+  tools_support.text("ask")
+  |> string.replace("{\"type\":\"string\"}", schema)
+  |> tools_support.publish(hub, _)
+  let #(_, turn) = tools_support.allowed(hub, "c1", "{}")
+  use #(id, tool) <- list.each([#("c1", "drop"), #("c2", "find")])
+  let first = tools_support.call(hub, turn, id, tool, "{}")
+  let content = send_support.content(first)
+  assert string.starts_with(content, wanted)
+  assert !string.contains(content, "SECRET")
+  assert tools_support.call(hub, turn, id, tool, "{}") == first
+}
+
+pub fn an_error_of_the_gateway_does_not_quote_the_server_test() -> Nil {
+  use hub <- tools_support.hub(Fails("customer SECRET"))
+  let #(_, turn) = tools_support.allowed(hub, "c1", "{}")
+  use #(id, tool) <- list.each([#("c1", "drop"), #("c2", "find")])
+  let reply = tools_support.call(hub, turn, id, tool, "{}")
+  assert send_support.content(reply) == "not sent: the gateway failed"
 }
 
 pub fn many_calls_at_once_do_not_wait_for_each_other_test() -> Nil {

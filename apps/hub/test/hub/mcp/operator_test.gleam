@@ -14,7 +14,7 @@ import mcp_hub
 import simplifile
 
 const body =
-  "{\"url\":\"http://crm/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"Customers\",\"tools\":[{\"name\":\"find\",\"description\":\"d\",\"input_schema\":{},\"mode\":\"allow\"}]}"
+  "{\"url\":\"http://crm/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"Customers\",\"tools\":[{\"name\":\"find\",\"description\":\"d\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"}]}"
 
 fn secret() -> Result(String, String) {
   Ok(string.repeat("s", 32))

@@ -300,7 +300,7 @@ loads() { docker compose logs --no-log-prefix mcp-gateway | grep -c 'loaded conf
 before="$(loads)"
 published="$(echo '{"url":"http://smoke.invalid/mcp","protocol":"2026-07-28",
   "description":"Smoke","tools":[{"name":"find","description":"Finds",
-  "input_schema":{},"mode":"allow"}]}' |
+  "input_schema":{},"output_schema":{"type":"string"},"mode":"allow"}]}' |
   server publish local company smoke /dev/stdin)" || fail "no server was published"
 case "$published" in
   *"smoke has "*) ;;
