@@ -13,7 +13,11 @@ export const useSessionStore = defineStore('session', () => {
   const formKey = ref<string | null>(null)
   const way = ref<SignInWay | null>(null)
   const problem = ref<string | null>(null)
-  let lastPerson: string | null = null
+  /**
+   * Whose pages are open. They stay while this person signs in again, with what
+   * was typed on them, and close for anybody else.
+   */
+  const pagesOf = ref<string | null>(null)
 
   const api = () =>
     useApiClient({
@@ -31,8 +35,8 @@ export const useSessionStore = defineStore('session', () => {
 
   function enter(me: { person: Person; form_key: string | null }) {
     // What somebody else has written here is not for this person.
-    if (lastPerson !== null && lastPerson !== me.person.id) useChatStore().forget()
-    lastPerson = me.person.id
+    if (pagesOf.value !== null && pagesOf.value !== me.person.id) useChatStore().forget()
+    pagesOf.value = me.person.id
     person.value = me.person
     formKey.value = me.form_key
     problem.value = null
@@ -66,6 +70,7 @@ export const useSessionStore = defineStore('session', () => {
     const ended = await outcome(api().DELETE('/api/v1/browser-session', { params: { header } }))
     if (ended.ok || ended.status === 401) {
       useChatStore().forget()
+      pagesOf.value = null
       await expired()
     } else if (ended.code === 'invalid_form_key') {
       await load()
@@ -73,5 +78,5 @@ export const useSessionStore = defineStore('session', () => {
     return ended
   }
 
-  return { status, person, formKey, way, problem, load, expired, signIn, signOut }
+  return { status, person, pagesOf, formKey, way, problem, load, expired, signIn, signOut }
 })

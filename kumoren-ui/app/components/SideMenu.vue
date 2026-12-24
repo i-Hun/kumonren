@@ -23,6 +23,18 @@ const link = 'flex min-h-10 items-center gap-2.5 rounded-lg px-2.5 py-1.5 hover:
         <UIcon name="i-lucide-plus" class="size-4.5" />
         New conversation
       </NuxtLink>
+      <NuxtLink to="/skills" :class="link" exact-active-class="bg-tint font-semibold text-primary">
+        <UIcon name="i-lucide-book-open" class="size-4.5" />
+        Skills
+      </NuxtLink>
+      <NuxtLink
+        to="/proposals"
+        :class="link"
+        exact-active-class="bg-tint font-semibold text-primary"
+      >
+        <UIcon name="i-lucide-git-pull-request" class="size-4.5" />
+        Proposed changes
+      </NuxtLink>
       <!-- A page of the hub until the teams move here. -->
       <a href="/teams" :class="link">
         <UIcon name="i-lucide-users" class="size-4.5" />

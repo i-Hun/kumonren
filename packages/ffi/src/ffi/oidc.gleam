@@ -6,6 +6,7 @@
 import exception
 import ffi/application
 import gleam/bit_array
+import gleam/dict.{type Dict}
 import gleam/dynamic.{type Dynamic}
 import gleam/dynamic/decode.{type Decoder}
 import gleam/erlang/atom.{type Atom}
@@ -31,9 +32,14 @@ pub opaque type Client(failure) {
 }
 
 /// What the provider says about a person, after `oidcc` checked the signature,
-/// issuer, audience and time of the token.
+/// issuer, audience and time of the token. `claims` are the claims whose value
+/// is a text, by name.
 pub type Confirmed {
-  Confirmed(subject: String, claims: Dynamic, refresh_token: Option(String))
+  Confirmed(
+    subject: String,
+    claims: Dict(String, String),
+    refresh_token: Option(String),
+  )
 }
 
 /// `name` is the one that `start` got; it becomes an atom.
@@ -194,7 +200,7 @@ fn confirmed(
 /// `#oidcc_token_id{token, claims}` and `refresh` is `none` or
 /// `#oidcc_token_refresh{token}`.
 fn token_decoder() -> Decoder(Confirmed) {
-  use claims <- decode.subfield([1, 2], decode.dynamic)
+  use claims <- decode.subfield([1, 2], claims_decoder())
   use subject <- decode.then(decode.at([1, 2], subject_decoder()))
   use refresh_token <- decode.field(
     3,
@@ -203,6 +209,16 @@ fn token_decoder() -> Decoder(Confirmed) {
     ]),
   )
   decode.success(Confirmed(subject:, claims:, refresh_token:))
+}
+
+/// Other claims may hold numbers, lists or objects; they are left out.
+fn claims_decoder() -> Decoder(Dict(String, String)) {
+  use claims <- decode.map(decode.dict(decode.string, decode.dynamic))
+  use texts, name, value <- dict.fold(claims, dict.new())
+  case decode.run(value, decode.string) {
+    Ok(text) -> dict.insert(texts, name, text)
+    Error(_) -> texts
+  }
 }
 
 fn subject_decoder() -> Decoder(String) {

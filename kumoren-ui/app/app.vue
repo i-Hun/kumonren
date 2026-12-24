@@ -20,12 +20,14 @@ watch(
 
 <template>
   <UApp>
-    <!-- In place of the page: the address stays while the person signs in. -->
-    <NuxtLayout v-if="session.status === 'in'">
-      <NuxtPage />
-    </NuxtLayout>
-    <SignIn v-else-if="session.status === 'out'" />
-    <main v-else class="mx-auto max-w-sm px-4 py-24">
+    <!-- Out of sight while the person signs in again; the address stays too. -->
+    <div v-if="session.pagesOf" v-show="session.status === 'in'" :key="session.pagesOf">
+      <NuxtLayout>
+        <NuxtPage />
+      </NuxtLayout>
+    </div>
+    <SignIn v-if="session.status === 'out'" />
+    <main v-else-if="session.status !== 'in'" class="mx-auto max-w-sm px-4 py-24">
       <UAlert
         v-if="session.status === 'unreachable'"
         color="error"

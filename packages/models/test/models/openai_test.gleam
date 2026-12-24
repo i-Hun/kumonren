@@ -13,6 +13,7 @@ import gleam/string
 import mist
 import models
 import models/domain
+import models/input as model_input
 import models/ports
 import shellout
 import simplifile
@@ -106,6 +107,7 @@ fn ask_with(
 ) -> Result(domain.Answer, ports.Interrupted) {
   let assert Ok(provider) =
     models.openai_provider(url:, key: "secret-key", timeout_ms:)
+  let assert Ok(input) = model_input.parse(input)
   provider.send(ports.Request(
     request_id: "r-1",
     route: "model-a",
