@@ -23,6 +23,13 @@ FOREIGN = {
     ".erl", ".hrl", ".ex", ".exs", ".lfe", ".xrl", ".yrl", ".core", ".c", ".rs", ".go",
     ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".vue",
 }
+# The web interface (ADR-0036) is the one place for TypeScript and Vue.
+UI = "kumoren-ui"
+UI_CODE = {".ts", ".vue"}
+# The one file of its setup that is JavaScript.
+UI_FILES = {f"{UI}/eslint.config.mjs"}
+# Installed or generated there.
+UI_OUTPUT = {"node_modules", ".nuxt", ".output", ".data", "test-results", "playwright-report"}
 IMPORT = re.compile(r"^[ \t]*import\s+([a-z0-9_/]+)", re.M)
 CRASH = re.compile(r"\blet\s+assert\b|\bassert\b|\bpanic\b|\btodo\b")
 # Debug output. The compiler lets it through.
@@ -58,6 +65,7 @@ class Checker:
         for path in sorted(self.root.rglob("*")):
             parts = path.relative_to(self.root).parts
             output = parts[0] in ("apps", "packages") and parts[2:3] == ("build",)
+            output = output or (parts[0] == UI and len(parts) > 2 and parts[1] in UI_OUTPUT)
             if path.is_file() and parts[0] not in (".git", PROTOTYPES) and not output:
                 found.append(path)
         return found
@@ -117,7 +125,9 @@ class Checker:
             bridge = kind == ".ex" and relative.is_relative_to(self.rules["ffi"]["package"] + "/src")
             if kind not in PROJECT_FILES and path.name != ".gitignore" and not bridge:
                 self.report(path, 1, "our code is Gleam, a bridge in Elixir belongs to the ffi package")
-        elif kind in FOREIGN:
+        elif kind in FOREIGN and not (
+            where[0] == UI and (kind in UI_CODE or str(relative) in UI_FILES)
+        ):
             self.report(path, 1, "our code is Gleam and lives in apps/ and packages/")
         if kind == ".gleam" and not (project and where[2] in ("src", "test", "dev")):
             self.report(path, 1, "Gleam code lives in a package or an application")

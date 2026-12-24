@@ -57,8 +57,9 @@ const name_limit = 63
 
 const name_characters = "abcdefghijklmnopqrstuvwxyz0123456789-"
 
-/// Of the names that MCP allows.
-const tool_name_limit = 128
+/// Half of what MCP allows: a question to a person names the server too, and no
+/// identifier there is longer than 128.
+const tool_name_limit = 64
 
 const tool_name_characters =
   "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_."

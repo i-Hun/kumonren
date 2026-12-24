@@ -40,6 +40,15 @@ fn store_refusal(error: StoreError) -> Refusal {
     ports.StoreDefect(detail:) -> StoreDefect(detail)
     ports.StoreRefused(domain.UnknownSession) -> UnknownSession
     ports.StoreRefused(domain.UnknownTurn) -> UnknownTurn
-    ports.StoreRefused(_) -> StoreDefect("unexpected refusal")
+    ports.StoreRefused(domain.UnknownMessage)
+    | ports.StoreRefused(domain.TurnIdReused)
+    | ports.StoreRefused(domain.ClaimFinished)
+    | ports.StoreRefused(domain.SandboxBusy)
+    | ports.StoreRefused(domain.NotClaimed)
+    | ports.StoreRefused(domain.ClaimLost)
+    | ports.StoreRefused(domain.TurnFinished)
+    | ports.StoreRefused(domain.TurnStopped)
+    | ports.StoreRefused(domain.StopNotRequested)
+    | ports.StoreRefused(domain.Retry) -> StoreDefect("unexpected refusal")
   }
 }

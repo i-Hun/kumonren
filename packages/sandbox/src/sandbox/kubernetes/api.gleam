@@ -194,7 +194,7 @@ fn collect(
         _ -> Error(Lost)
       }
     // Late, closed or broken.
-    _ -> Error(Lost)
+    Late | Gun(_) -> Error(Lost)
   }
 }
 

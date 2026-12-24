@@ -3,6 +3,7 @@
 //// gives the tool calls of each reply.
 
 import audit
+import gleam/bool
 import gleam/dict.{type Dict}
 import gleam/int
 import gleam/list
@@ -83,7 +84,23 @@ fn read_turn(
     |> result.map_error(fn(refusal) {
       case refusal {
         history.TryAgain -> reply.problem("try_again", 503)
-        _ -> reply.defect("history: " <> string.inspect(refusal))
+        history.InvalidTurnId
+        | history.InvalidRequestKey
+        | history.InvalidToolCall
+        | history.EmptySummary
+        | history.InvalidNumber
+        | history.EventTooLarge(_)
+        | history.EmptyText
+        | history.NullCharacter
+        | history.RequestKeyReused
+        | history.CallsOpen
+        | history.UnknownCall
+        | history.CallStartedBefore
+        | history.CallNotStarted
+        | history.UnsafeCut
+        | history.UnknownResult
+        | history.Failed(_) ->
+          reply.defect("history: " <> string.inspect(refusal))
       }
     }),
   )
@@ -138,7 +155,7 @@ fn not_read(failure: storage.Failure) -> Response {
 fn code(event: audit.Event, name: String) -> Result(String, Nil) {
   case dict.get(event.facts, name) {
     Ok(audit.Code(value)) -> Ok(value)
-    _ -> Error(Nil)
+    Ok(audit.Number(_)) | Error(Nil) -> Error(Nil)
   }
 }
 
@@ -186,13 +203,19 @@ fn tool_outcome(
         history.CallStarted(call_id:) if call_id == id ->
           list.Continue(StartedNoResult)
         history.CallHeld(call_id:) if call_id == id -> list.Continue(Held)
-        _ -> list.Continue(mark)
+        history.Said(history.System(_))
+        | history.Said(history.User(_))
+        | history.Said(history.ToolResult(..))
+        | history.Compacted(_)
+        | history.CallStarted(_)
+        | history.CallHeld(_) -> list.Continue(mark)
       }
     })
-  case mark, live {
-    StartedNoResult, False -> OutcomeUnknown
-    NoResultYet, False -> NoResult
-    _, _ -> mark
+  use <- bool.guard(live, mark)
+  case mark {
+    StartedNoResult -> OutcomeUnknown
+    NoResultYet -> NoResult
+    Returned(_) | Held | OutcomeUnknown | NoResult -> mark
   }
 }
 

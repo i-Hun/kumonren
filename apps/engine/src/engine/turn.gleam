@@ -128,10 +128,12 @@ fn conduct(
   let end = case renewal.during(send, turn, work, gives_up_claim) {
     renewal.Interrupted -> Stopped
     renewal.ClaimLost -> ClaimLost
-    renewal.Finished(Handoff) ->
-      put_down(Handoff, hub_client.release(send, turn))
-    renewal.Finished(Waiting) -> put_down(Waiting, sending.wait(send, turn))
-    renewal.Finished(end) -> end
+    renewal.Finished(end) ->
+      case end {
+        Handoff -> put_down(Handoff, hub_client.release(send, turn))
+        Waiting -> put_down(Waiting, sending.wait(send, turn))
+        Answered | Failed(_) | ClaimLost | Stopped | Unconfirmed -> end
+      }
   }
   // Stop may also win the race with release or wait.
   case end {
@@ -140,7 +142,7 @@ fn conduct(
         Ok(Nil) -> confirm(send, turn)
         Error(Nil) -> Unconfirmed
       }
-    other -> other
+    Answered | Handoff | Waiting | Failed(_) | ClaimLost | Unconfirmed -> end
   }
 }
 

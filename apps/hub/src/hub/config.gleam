@@ -17,6 +17,8 @@ import hub/mcp/settings as mcp_settings
 import hub/model_profile.{type ModelProfile}
 import hub/model_retry
 import hub/reports
+import hub/turn_key_setting
+import hub/web_ui
 import identity
 import models
 import people
@@ -60,6 +62,7 @@ pub type Config {
     /// The files of the two reports to compare, or none.
     report_files: List(String),
     launcher: Option(Launcher),
+    web_ui: Option(web_ui.Ui),
     /// Where the `send` tool posts, or no such tool.
     send_url: Option(String),
     approval_seconds: Int,
@@ -132,7 +135,8 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     False -> Ok(Nil)
   })
   use #(turn_key, secrets) <- result.try(
-    turn_key(get, [access_token, engine_token]),
+    turn_key_setting.read(get, [access_token, engine_token])
+    |> result.map_error(problem),
   )
   use turn_seconds <- result.try(seconds(
     get,
@@ -199,6 +203,10 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
       }
     }),
   )
+  use web_ui <- result.try(
+    web_ui.setting(get("KUMOREN_UI_DIR"))
+    |> result.replace_error(Invalid("KUMOREN_UI_DIR")),
+  )
   use port <- result.map(case get("PORT") {
     Ok(port) -> int.parse(port) |> result.replace_error(Invalid("PORT"))
     Error(Nil) -> Ok(4000)
@@ -223,6 +231,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     retry:,
     report_files:,
     launcher:,
+    web_ui:,
     send_url:,
     approval_seconds:,
     mattermost:,
@@ -255,32 +264,6 @@ fn launcher(
         True -> Error(Invalid("LAUNCHER_TOKEN"))
         False -> Ok(Some(Launcher(url, secret)))
       }
-    }
-  }
-}
-
-/// A holder of a bearer token must not be able to sign turn tokens, so none of
-/// `bearers` may be a turn key. Returns all these secrets too: no later one may
-/// repeat them.
-fn turn_key(
-  get: Get,
-  bearers: List(String),
-) -> Result(#(identity.SigningKey, List(String)), ConfigError) {
-  let name = "KUMOREN_TURN_KEY"
-  use secret <- result.try(required(get, name))
-  use <- bool.guard(list.contains(bearers, secret), Error(Invalid(name)))
-  use key <- result.try(
-    identity.signing_key(secret) |> result.replace_error(Invalid(name)),
-  )
-  let secrets = [secret, ..bearers]
-  let name = "KUMOREN_TURN_KEY_OTHER"
-  case get(name) {
-    Error(Nil) | Ok("") -> Ok(#(key, secrets))
-    Ok(other) -> {
-      use <- bool.guard(list.contains(secrets, other), Error(Invalid(name)))
-      identity.accept_other(key, other)
-      |> result.map(fn(key) { #(key, [other, ..secrets]) })
-      |> result.replace_error(Invalid(name))
     }
   }
 }

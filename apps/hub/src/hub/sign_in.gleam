@@ -48,8 +48,17 @@ pub fn greet(
 ) -> Response {
   case visit(request, ctx) {
     Ok(visit) -> next(visit)
-    Error(people.NotSignedIn) -> invite(request, ctx)
-    Error(refusal) -> refuse(refusal)
+    Error(refusal) ->
+      case refusal {
+        people.NotSignedIn -> invite(request, ctx)
+        people.AttemptRefused
+        | people.ProviderRefused(_)
+        | people.PersonDisabled
+        | people.UnknownPerson
+        | people.LocalUser
+        | people.TryAgain(_)
+        | people.Failed(_) -> refuse(refusal)
+      }
   }
 }
 
@@ -186,7 +195,12 @@ fn finish(
         people.ProviderRefused(..) | people.AttemptRefused ->
           record.refused(ctx, "sign_in", "sign_in/company")
         // The module records who was disabled; the rest is no decision.
-        _ -> Nil
+        people.NotSignedIn
+        | people.PersonDisabled
+        | people.UnknownPerson
+        | people.LocalUser
+        | people.TryAgain(_)
+        | people.Failed(_) -> Nil
       }
       refuse(refusal)
     }

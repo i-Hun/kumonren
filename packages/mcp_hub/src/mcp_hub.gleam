@@ -151,45 +151,47 @@ pub type CallerRefusal {
   Broken(detail: String)
 }
 
-/// Where the hub listens for the gateway, and three PEM files: the authority
-/// that signs certificates of gateways and of nobody else, our certificate and
-/// its key.
-pub type DecisionChannel {
-  DecisionChannel(
-    bind: String,
-    port: Int,
-    authority: String,
-    certificate: String,
-    key: String,
-  )
-}
-
-/// Answers the gateway about each call: a tool of the catalog that needs no
-/// question goes through, with the key of its server. `scopes` gives those whose
-/// records the holder of a token may use now. Without this channel the gateway
-/// sends nothing. `report` gets the details that a client must not see.
+/// Answers the gateway about each call of a tool in the catalog, with the key of
+/// its server. `scopes` gives those whose records the holder of a token may use
+/// now. `approve` gets the token, the `server/tool`, the `params` and whether the
+/// tool asks a person now, and uses up the yes. Without this channel the gateway
+/// sends nothing. `report` gets details that a client must not see.
+/// `authority` signs certificates of gateways and of nobody else; our own pair
+/// follows. All three are PEM files.
 pub fn decision_channel(
-  channel: DecisionChannel,
   store: Catalog,
   keys: Keys,
+  bind bind: String,
+  port port: Int,
+  authority authority: String,
+  certificate certificate: String,
+  key key: String,
   scopes scopes: fn(String) -> Result(List(String), CallerRefusal),
+  approve approve: fn(String, String, String, Bool) ->
+    Result(Bool, CallerRefusal),
   report report: fn(String) -> Nil,
 ) -> ChildSpecification(Nil) {
-  let DecisionChannel(bind:, port:, authority:, certificate:, key:) = channel
-  let scopes = fn(token) {
-    use refusal <- result.map_error(scopes(token))
-    case refusal {
-      NotSignedIn -> ports.NotSignedIn
-      TurnOver -> ports.TurnOver
-      Undecided -> ports.CallUndecided
-      Broken(detail:) -> ports.CallDefect(detail:)
-    }
+  let scopes = fn(token) { scopes(token) |> result.map_error(call_error) }
+  let approve = fn(token, tool, params, asks) {
+    approve(token, tool, params, asks) |> result.map_error(call_error)
   }
   use <- supervision.supervisor
   ext_mcp.Channel(bind:, port:, authority:, certificate:, key:)
-  |> ext_mcp.start(ports.Calls(scopes:, catalog: store, keys:), report)
+  |> ext_mcp.start(
+    ports.Calls(scopes:, catalog: store, keys:, approve:),
+    report,
+  )
   |> result.map(fn(pid) { actor.Started(pid:, data: Nil) })
   |> result.map_error(actor.InitFailed)
+}
+
+fn call_error(refusal: CallerRefusal) -> ports.CallError {
+  case refusal {
+    NotSignedIn -> ports.NotSignedIn
+    TurnOver -> ports.TurnOver
+    Undecided -> ports.CallUndecided
+    Broken(detail:) -> ports.CallDefect(detail:)
+  }
 }
 
 /// The configuration file of agentgateway, or the name of a server that is not
@@ -353,8 +355,7 @@ fn catalog_error(error: ports.StoreError) -> CatalogRefusal {
 pub type Keys =
   ports.Keys
 
-/// The keys of servers. Only the hub has the `secret` that opens them, of at
-/// least 32 bytes.
+/// Only the hub has the `secret` that opens the keys, of 32 bytes or more.
 pub fn keys(db: pog.Connection, secret: String) -> Result(Keys, Nil) {
   vault.vault(secret) |> result.map(key_postgres.keys(db, _))
 }
