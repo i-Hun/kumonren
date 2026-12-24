@@ -21,6 +21,18 @@ pub fn owner_fails(context: Context, refusal: rights.Refusal) -> Context {
   Context(..context, conversations:)
 }
 
+/// The right of a member of a team cannot be asked for.
+pub fn member_check_fails(
+  context: Context,
+  refusal: rights.Refusal,
+) -> Context {
+  let conversations =
+    context.Conversations(..context.conversations, may_use: fn(_, _) {
+      Error(refusal)
+    })
+  Context(..context, conversations:)
+}
+
 pub fn accept_fails(context: Context, refusal: sessions.Refusal) -> Context {
   Context(..context, accept_message: fn(_, _, _, _) { Error(refusal) })
 }

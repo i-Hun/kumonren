@@ -1,7 +1,9 @@
+import ffi
 import gleam/list
 import sandbox/domain
 import sandbox/openshell/driver
 import sandbox/openshell/wire
+import sandbox/ports
 
 /// A `ListSandboxesResponse` of sandboxes with a name and a phase.
 fn listed(sandboxes: List(#(String, Int))) -> wire.Fields {
@@ -39,4 +41,14 @@ pub fn only_stopped_sandboxes_are_not_awake_test() {
 pub fn unreadable_sandbox_is_not_skipped_test() {
   let fields = [#(1, wire.Bytes(<<0x12, 0x07>>))]
   assert driver.read_names(fields, driver.is_awake) == Error(Nil)
+}
+
+/// gRPC status 5 is NOT_FOUND: what is not there is removed.
+pub fn removing_an_absent_sandbox_succeeds_test() {
+  assert driver.removal(Ok(Nil)) == Ok(Nil)
+  assert driver.removal(Error(ffi.Refused(status: 5, message: "not found")))
+    == Ok(Nil)
+  assert driver.removal(Error(ffi.Refused(status: 9, message: "not ready")))
+    == Error(ports.NotRunning)
+  let assert Error(ports.Unavailable(_)) = driver.removal(Error(ffi.Timeout))
 }

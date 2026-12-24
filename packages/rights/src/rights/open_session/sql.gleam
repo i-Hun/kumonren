@@ -34,3 +34,31 @@ on conflict do nothing;
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
+
+/// As `insert_session.sql`, for a conversation with the agent of a team.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn insert_team_session(
+  db: pog.Connection,
+  arg_1: String,
+  arg_2: String,
+  arg_3: String,
+  arg_4: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- As `insert_session.sql`, for a conversation with the agent of a team.
+insert into rights.session (session_id, person, name, team)
+values ($1, $2, $3, $4)
+on conflict do nothing;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.parameter(pog.text(arg_3))
+  |> pog.parameter(pog.text(arg_4))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

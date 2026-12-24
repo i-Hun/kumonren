@@ -1,11 +1,13 @@
 //// Slice: a person starts a conversation, or goes on with one of theirs.
 
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import rights/domain
 import rights/ports
 
 pub type Command {
-  Command(person: String, name: String, new_id: String)
+  /// `team` is the name of the team, none for a personal conversation.
+  Command(person: String, name: String, new_id: String, team: Option(String))
 }
 
 pub fn handle(
@@ -17,9 +19,15 @@ pub fn handle(
 }
 
 fn checked(command: Command) -> Result(ports.NewSession, domain.Refusal) {
-  let Command(person:, name:, new_id:) = command
+  let Command(person:, name:, new_id:, team:) = command
   use _ <- result.try(domain.check_person(person, "person"))
+  use team <- result.try(case team {
+    None -> Ok(None)
+    Some(team) ->
+      domain.team(team)
+      |> result.map(fn(scope) { Some(domain.scope_to_text(scope)) })
+  })
   use _ <- result.try(domain.check_session(name, "name"))
   use _ <- result.map(domain.check_session(new_id, "new_id"))
-  ports.NewSession(person:, name:, id: new_id)
+  ports.NewSession(person:, name:, id: new_id, team:)
 }

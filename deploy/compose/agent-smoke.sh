@@ -10,6 +10,7 @@ provider_admin() {
     -H 'content-type: application/json' ${3:+-d "$3"}
 }
 kill_engine() { personal kill engine; }
+hub_operator() { personal exec -T hub /app/entrypoint.sh run "$@"; }
 idle() { # [SECONDS]: starts a new launcher with this limit or the one of .env
   if [ $# -gt 0 ]; then export SANDBOX_IDLE_SECONDS="$1"; else unset SANDBOX_IDLE_SECONDS; fi
   personal up --detach --no-deps --wait launcher >/dev/null 2>&1

@@ -1,0 +1,132 @@
+//// A team session asks for a sandbox of each turn: the turn is named after
+//// itself, keeps that name while it waits and is listed for removal once it
+//// ended. Personal sessions keep their sandbox.
+
+import gleam/list
+import gleam/option.{Some}
+import gleam/result
+import gleam/string
+import pog
+import sessions
+import sessions/support
+
+fn claim_own(
+  turns: sessions.TurnStore,
+  session: String,
+) -> #(String, Int, String) {
+  let assert Ok(sessions.Claimed(
+    turn_id:,
+    session_id:,
+    claim_number:,
+    sandbox_name:,
+    ..,
+  )) = sessions.claim_turn(turns, support.fresh("claim"), 600, True)
+  case session_id == session {
+    True -> #(turn_id, claim_number, sandbox_name)
+    False -> {
+      let assert Ok(_) =
+        sessions.fail_turn(turns, turn_id:, claim_number:, code: "drained")
+      claim_own(turns, session)
+    }
+  }
+}
+
+fn started(
+  turns: sessions.TurnStore,
+  messages: sessions.MessageStore,
+  sandbox: String,
+) -> #(String, String) {
+  let session = support.fresh("per-turn")
+  let sequence = support.message_in(messages, session, sandbox, "go")
+  #(session, support.open_turn(turns, session, sequence))
+}
+
+/// Name and whether it is settled, of the sandbox of this turn to remove.
+fn ended(db: pog.Connection, turn: String) -> List(#(String, Bool)) {
+  let assert Ok(all) = sessions.sandbox_operations.ended(db)
+  use sandbox <- list.filter_map(all)
+  case sandbox.turn_id == turn {
+    True -> Ok(#(sandbox.name, option.is_some(sandbox.mark_removed)))
+    False -> Error(Nil)
+  }
+}
+
+pub fn a_turn_of_a_team_session_has_its_own_sandbox_through_a_wait_test() {
+  use turns, messages, db <- support.with_turns
+  let #(session, turn) = started(turns, messages, sessions.per_turn_sandbox)
+  let #(claimed, number, name) = claim_own(turns, session)
+  assert #(claimed, name)
+    == #(turn, sessions.sandbox_operations.turn_name(turn))
+  let assert Ok(_) =
+    pog.transaction(db, fn(tx) {
+      sessions.wait_claim(tx, turn, number, Some("2000-01-01T00:00:00Z"))
+    })
+  assert ended(db, turn) == []
+  // The deadline passed, so the turn comes again with the same sandbox.
+  let #(_, number, name) = claim_own(turns, session)
+  assert name == sessions.sandbox_operations.turn_name(turn)
+  assert ended(db, turn) == []
+  let assert Ok(_) =
+    sessions.fail_turn(turns, turn_id: turn, claim_number: number, code: "x")
+  assert ended(db, turn)
+    == [#(sessions.sandbox_operations.turn_name(turn), True)]
+  let assert Ok([Some(mark)]) =
+    sessions.sandbox_operations.ended(db)
+    |> result.map(
+      list.filter_map(_, fn(sandbox) {
+        case sandbox.turn_id == turn {
+          True -> Ok(sandbox.mark_removed)
+          False -> Error(Nil)
+        }
+      }),
+    )
+  let assert Ok(Nil) = mark()
+  assert ended(db, turn) == []
+}
+
+pub fn an_open_operation_leaves_the_sandbox_unsettled_test() {
+  use turns, messages, db <- support.with_turns
+  let #(session, turn) = started(turns, messages, sessions.per_turn_sandbox)
+  let #(_, number, name) = claim_own(turns, session)
+  let operation = support.operation_id()
+  let assert Ok(True) =
+    sessions.sandbox_operations.admit(
+      db,
+      operation,
+      name,
+      "command",
+      turn,
+      session,
+      number,
+    )
+  let assert Ok(_) = sessions.stop_turn(turns, session, turn)
+  let assert Ok(_) = sessions.confirm_stop(turns, turn, number)
+  assert ended(db, turn) == [#(name, False)]
+  let assert Ok(True) = sessions.sandbox_operations.finish(db, operation)
+  assert ended(db, turn) == [#(name, True)]
+}
+
+pub fn a_personal_turn_is_never_listed_for_removal_test() {
+  use turns, messages, db <- support.with_turns
+  let name = support.fresh("person")
+  let #(session, turn) = started(turns, messages, name)
+  let #(_, number, sandbox) = claim_own(turns, session)
+  assert sandbox == name
+  let assert Ok(_) =
+    sessions.fail_turn(turns, turn_id: turn, claim_number: number, code: "x")
+  assert ended(db, turn) == []
+}
+
+/// Turn ids of the hub are 32 characters, and OpenShell takes 19.
+pub fn the_name_of_a_turn_sandbox_fits_every_driver_test() {
+  use turns, messages, _ <- support.with_turns
+  let session = support.fresh("per-turn")
+  let sequence =
+    support.message_in(messages, session, sessions.per_turn_sandbox, "go")
+  let turn = support.operation_id()
+  let assert Ok(_) =
+    sessions.open_turn(turns, turn, session, message_sequence: sequence)
+  let #(_, _, name) = claim_own(turns, session)
+  assert name == sessions.sandbox_operations.turn_name(turn)
+  assert string.length(name) == 19
+}

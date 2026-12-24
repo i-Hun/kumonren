@@ -19,6 +19,16 @@ pub opaque type Message {
   )
 }
 
+/// The sandbox of a team session: each turn gets one of its own. It is no name
+/// that a sandbox can have.
+pub const per_turn_sandbox = ":turn"
+
+/// The name of the sandbox of one turn, as `sessions.turn_sandbox` in SQL.
+/// OpenShell takes no name longer than 19 characters.
+pub fn turn_sandbox_name(turn_id: String) -> String {
+  "t-" <> string.slice(turn_id, at_index: 0, length: 17)
+}
+
 pub type Invalid {
   InvalidSessionId
   InvalidRequestKey
@@ -69,7 +79,7 @@ pub fn message(
     Error(TextTooLong(text_limit)),
   )
   use <- bool.guard(
-    !values.is_sandbox_name(sandbox_name),
+    !values.is_sandbox_name(sandbox_name) && sandbox_name != per_turn_sandbox,
     Error(InvalidSandboxName),
   )
   Ok(Message(session_id:, request_key:, text:, sandbox_name:))
