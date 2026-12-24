@@ -318,7 +318,7 @@ pub fn only_the_matching_journal_batch_acknowledges_the_read_prefix_test() {
   assert journal(ctx, turn)
     == [
       history.Said(tool),
-      history.Said(history.ToolResult("a", "skipped")),
+      history.Said(history.ToolResult("a", "skipped", None)),
       history.Said(history.User("same")),
       history.Said(history.User("same")),
     ]

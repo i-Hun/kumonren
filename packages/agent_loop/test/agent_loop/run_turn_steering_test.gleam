@@ -5,6 +5,7 @@ import agent_loop/tools
 import gleam/dict
 import gleam/erlang/process
 import gleam/list
+import gleam/option.{None}
 
 fn pending(calls: List(ports.ToolCall)) -> support.Script {
   let saved = list.append(support.start("go"), [support.assistant("", calls)])
@@ -120,8 +121,8 @@ pub fn recovery_preserves_unknown_results_and_skips_unstarted_calls_test() {
   let assert [request] = support.requested(logs)
   assert list.drop(request.messages, 3)
     == [
-      ports.ToolResult("r", domain.unknown_outcome_text),
-      ports.ToolResult("w", domain.skipped_text),
+      ports.ToolResult("r", domain.unknown_outcome_text, None),
+      ports.ToolResult("w", domain.skipped_text, None),
       ports.User("do not write"),
     ]
 }
@@ -188,10 +189,10 @@ pub fn finish_waits_for_all_batches_but_permits_only_one_effect_test() {
   let assert [_, request] = support.requested(logs)
   assert list.drop(request.messages, 3)
     == [
-      ports.ToolResult("first", "result:read"),
-      ports.ToolResult("write", "result:write"),
-      ports.ToolResult("extra", domain.effect_limit_text),
-      ports.ToolResult("last", "result:read"),
+      ports.ToolResult("first", "result:read", None),
+      ports.ToolResult("write", "result:write", None),
+      ports.ToolResult("extra", domain.effect_limit_text, None),
+      ports.ToolResult("last", "result:read", None),
       ports.User("new"),
     ]
 }

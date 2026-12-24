@@ -7,6 +7,7 @@ import hub/approval_api
 import hub/context.{type Context}
 import hub/engine_api
 import hub/history_api
+import hub/image_api
 import hub/reply
 import hub/sandbox_operations
 import hub/send
@@ -98,6 +99,7 @@ pub fn handle(request: Request, context: Context) -> Response {
       use <- wisp.require_method(request, http.Post)
       let limit = case action {
         "events" -> events_body_limit
+        "images" -> image_api.body_limit
         _ -> engine_body_limit
       }
       let request = wisp.set_max_body_size(request, limit)
@@ -105,6 +107,7 @@ pub fn handle(request: Request, context: Context) -> Response {
         "model-calls" -> engine_api.model_call(request, context, turn_id)
         "tool-calls" -> engine_api.tool_call(request, context, turn_id)
         "events" -> history_api.record(request, context, turn_id)
+        "images" -> image_api.keep(request, context, turn_id)
         "tasks" -> tasks_api.call(request, context, turn_id)
         "steering" -> history_api.steering(request, context, turn_id)
         "history" -> history_api.read(request, context, turn_id)

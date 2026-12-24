@@ -12,6 +12,7 @@ import gleam/dict
 import gleam/erlang/process
 import gleam/json
 import gleam/list
+import gleam/option.{None}
 
 pub const read_tool = "read"
 
@@ -117,7 +118,7 @@ pub fn assistant(text: String, calls: List(ports.ToolCall)) -> domain.Entry {
 }
 
 pub fn result(call_id: String, content: String) -> domain.Entry {
-  domain.Said(ports.ToolResult(call_id, content))
+  domain.Said(ports.ToolResult(call_id, content, None))
 }
 
 pub fn run(script: Script) -> #(domain.RunResult, List(Log)) {
@@ -212,7 +213,8 @@ pub fn controlled(logs: List(Log)) -> List(domain.Control) {
 pub fn results(entries: List(domain.Entry)) -> List(#(String, String)) {
   list.filter_map(entries, fn(entry) {
     case entry {
-      domain.Said(ports.ToolResult(call_id, content)) -> Ok(#(call_id, content))
+      domain.Said(ports.ToolResult(call_id, content, None)) ->
+        Ok(#(call_id, content))
       _ -> Error(Nil)
     }
   })

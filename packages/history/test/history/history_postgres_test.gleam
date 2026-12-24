@@ -5,7 +5,7 @@
 import gleam/erlang/process.{type Subject}
 import gleam/int
 import gleam/list
-import gleam/option.{None}
+import gleam/option.{None, Some}
 import gleam/string
 import history.{
   type HistoryStore, Added, AlreadyThere, CallHeld, CallStarted, Compacted,
@@ -56,15 +56,15 @@ pub fn every_kind_of_event_is_read_back_unchanged_test() {
     Said(System("rules")),
     Said(User("задача 😀")),
     call("a"),
-    Said(ToolResult("a", "null \u{0000} character\r\n\t\\")),
+    Said(ToolResult("a", "null \u{0000} character\r\n\t\\", None)),
     call("a"),
-    Said(ToolResult("a", "second")),
+    Said(ToolResult("a", "second", Some(string.repeat("0", 64)))),
     call("a"),
     Compacted(ResultShortened(6, 2)),
     Compacted(ResultRetold(6, "told")),
     Compacted(ResultRemoved(6)),
     Compacted(Summarized(4, "summary")),
-    Said(ToolResult("a", "")),
+    Said(ToolResult("a", "", None)),
     Said(ModelReply("", "", [])),
   ]
   record_all(store, turn_id, events)
@@ -82,11 +82,11 @@ pub fn a_repeat_writes_nothing_test() {
   }
   assert record("a", Said(User("task"))) == Ok(Added(1))
   assert record("b", call("x")) == Ok(Added(2))
-  assert record("c", Said(ToolResult("x", "X"))) == Ok(Added(3))
+  assert record("c", Said(ToolResult("x", "X", None))) == Ok(Added(3))
   // The call has its result, but the same request is not a second result.
-  assert record("c", Said(ToolResult("x", "X"))) == Ok(AlreadyThere(3))
+  assert record("c", Said(ToolResult("x", "X", None))) == Ok(AlreadyThere(3))
   assert record("b", call("x")) == Ok(AlreadyThere(2))
-  assert record("c", Said(ToolResult("x", "Y")))
+  assert record("c", Said(ToolResult("x", "Y", None)))
     == Error(history.RequestKeyReused)
   let assert Ok(events) = history.read_history(store, turn_id:)
   assert list.length(events) == 3
@@ -98,14 +98,15 @@ pub fn a_refused_event_leaves_no_trace_test() {
   let record = fn(request_key, event) {
     history.record_event(store, turn_id:, request_key:, event:)
   }
-  assert record("a", Said(ToolResult("x", ""))) == Error(history.UnknownCall)
+  assert record("a", Said(ToolResult("x", "", None)))
+    == Error(history.UnknownCall)
   assert history.read_history(store, turn_id:) == Ok([])
   record_all(store, turn_id, [Said(User("task")), call("x")])
   assert record("b", Said(User("more"))) == Error(history.CallsOpen)
   assert record("c", Compacted(Summarized(2, "s"))) == Error(history.UnsafeCut)
   assert record("d", Compacted(ResultRemoved(2)))
     == Error(history.UnknownResult)
-  assert record("e", Said(ToolResult("x", ""))) == Ok(Added(3))
+  assert record("e", Said(ToolResult("x", "", None))) == Ok(Added(3))
 }
 
 pub fn equal_requests_at_once_store_one_event_test() {
@@ -136,7 +137,7 @@ pub fn different_results_at_once_give_the_call_one_result_test() {
           store,
           turn_id:,
           request_key: "result-" <> int.to_string(index),
-          event: Said(ToolResult("x", int.to_string(index))),
+          event: Said(ToolResult("x", int.to_string(index), None)),
         )
       }
     })
@@ -152,7 +153,7 @@ pub fn the_copy_shrinks_and_the_history_stays_test() {
   use store, db <- with_store
   let turn_id = fresh_turn()
   let content = string.repeat("0123456789", 60)
-  let step = [call("a"), Said(ToolResult("a", content))]
+  let step = [call("a"), Said(ToolResult("a", content, None))]
   let events = [Said(User("task")), ..list.flatten(list.repeat(step, 5))]
   record_all(store, turn_id, events)
   let prepare = fn(store) {
@@ -163,6 +164,7 @@ pub fn the_copy_shrinks_and_the_history_stays_test() {
       exchanges: [],
       input_tokens: 1500,
       result_bytes: 300,
+      image_tokens: 0,
     )
   }
   let assert Ok(before) = history.read_history(store, turn_id:)
@@ -173,7 +175,7 @@ pub fn the_copy_shrinks_and_the_history_stays_test() {
     prepare(restored)
   assert summary == "Summary of the earlier work:\nread four times"
   assert tokens <= 1500
-  let assert Ok(ToolResult("a", short)) = list.last(rest)
+  let assert Ok(ToolResult("a", short, None)) = list.last(rest)
   assert string.length(short) < string.length(content)
   assert history.read_result(
       restored,
@@ -220,7 +222,7 @@ pub fn a_turn_does_not_see_another_test() {
   record_all(store, turn_id, [
     Said(User("task")),
     call("a"),
-    Said(ToolResult("a", "secret")),
+    Said(ToolResult("a", "secret", None)),
   ])
   let read = fn(turn_id) {
     history.read_result(store, turn_id:, result: 3, offset: 0, bytes: 100)
@@ -306,7 +308,7 @@ fn record_list(
   events: List(history.Event),
 ) -> Result(history.WriteResult, history.Refusal) {
   storage.transaction(db, on_failure: fn(_) { history.TryAgain }, run: fn(tx) {
-    history.record_events(tx, turn_id:, request_key:, events:)
+    history.record_batch(tx, turn_id:, request_key:, events:, replay: None)
   })
 }
 
@@ -319,14 +321,14 @@ pub fn a_list_is_stored_whole_or_not_at_all_test() {
     CallStarted("a"),
     CallHeld("a"),
     CallStarted("a"),
-    Said(ToolResult("a", "A")),
+    Said(ToolResult("a", "A", None)),
   ]
   // The last event has no open call, so the whole list is refused.
   assert record_list(
       db,
       turn_id,
       "k",
-      list.append(step, [Said(ToolResult("a", "again"))]),
+      list.append(step, [Said(ToolResult("a", "again", None))]),
     )
     == Error(history.UnknownCall)
   assert history.read_history(store, turn_id:) == Ok([])
@@ -348,7 +350,13 @@ pub fn the_list_belongs_to_the_transaction_of_the_caller_test() {
       run: fn(tx) {
         let events = [Said(User("task"))]
         let assert Ok(history.Written) =
-          history.record_events(tx, turn_id:, request_key: "k", events:)
+          history.record_batch(
+            tx,
+            turn_id:,
+            request_key: "k",
+            events:,
+            replay: None,
+          )
         Error(history.CallsOpen)
       },
     )

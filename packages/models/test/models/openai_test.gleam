@@ -3,6 +3,7 @@
 
 import gleam/bit_array
 import gleam/bytes_tree
+import gleam/dict.{type Dict}
 import gleam/erlang/process.{type Subject}
 import gleam/http/request.{type Request}
 import gleam/http/response
@@ -93,12 +94,23 @@ fn ask(
   input: String,
   show: Option(fn(String) -> Result(Nil, Nil)),
 ) -> Result(domain.Answer, ports.Interrupted) {
+  ask_with(url, timeout_ms, input, dict.new(), show)
+}
+
+fn ask_with(
+  url: String,
+  timeout_ms: Int,
+  input: String,
+  images: Dict(String, ports.Image),
+  show: Option(fn(String) -> Result(Nil, Nil)),
+) -> Result(domain.Answer, ports.Interrupted) {
   let assert Ok(provider) =
     models.openai_provider(url:, key: "secret-key", timeout_ms:)
   provider.send(ports.Request(
     request_id: "r-1",
     route: "model-a",
     input:,
+    images:,
     max_output_tokens: 100,
     show:,
   ))
@@ -189,6 +201,65 @@ pub fn the_reasoning_of_a_message_is_sent_back_test() {
   assert !string.contains(sent_message(calls), "reasoning_content")
   let empty = ",\"reasoning_content\":\"\""
   assert !string.contains(sent_message(empty <> calls), "reasoning_content")
+}
+
+/// The images of a reply stand behind all its results and before what follows,
+/// with their exact bytes. The input itself carries only their names.
+pub fn an_image_is_sent_behind_the_results_of_its_reply_test() {
+  let png = ports.Image("image/png", <<0x89, "PNG":utf8, 0, 255>>)
+  let gif = ports.Image("image/gif", <<"GIF89a":utf8>>)
+  let first = string.repeat("a", 64)
+  let second = string.repeat("b", 64)
+  let result = fn(id, image) {
+    "{\"role\":\"tool\",\"tool_call_id\":\""
+    <> id
+    <> "\",\"content\":\"ok\""
+    <> image
+    <> "}"
+  }
+  let named = fn(name) { ",\"image\":\"" <> name <> "\"" }
+  let user = "{\"role\":\"user\",\"content\":\"next\"}"
+  let input = fn(first, second) {
+    "{\"messages\":["
+    <> string.join(
+      [result("1", first), result("2", ""), result("3", second), user],
+      ",",
+    )
+    <> "]}"
+  }
+  let part = fn(name, url) {
+    "{\"type\":\"text\",\"text\":\"Image "
+    <> string.slice(name, 0, 12)
+    <> "\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:"
+    <> url
+    <> "\"}}"
+  }
+  let seen = process.new_subject()
+  let port = serve(seen, 200, [], reply, 0)
+  let images = dict.from_list([#(first, png), #(second, gif)])
+  let asked = input(named(first), named(second))
+  let assert Ok(_) = ask_with(local(port), 5000, asked, images, None)
+  let assert Ok(sent) = process.receive(seen, within: 0)
+  let expected =
+    [
+      result("1", ""),
+      result("2", ""),
+      result("3", ""),
+      "{\"role\":\"user\",\"content\":["
+        <> part(first, "image/png;base64,iVBORwD/")
+        <> ","
+        <> part(second, "image/gif;base64,R0lGODlh")
+        <> "]}",
+      user,
+    ]
+    |> string.join(",")
+  assert string.contains(sent.body, "\"messages\":[" <> expected <> "]")
+
+  // Nothing is sent without the bytes of every image.
+  let images = dict.from_list([#(first, png)])
+  assert ask_with(local(port), 5000, asked, images, None)
+    == Error(ports.Interrupted(domain.Unusable("unknown_image")))
+  assert count(seen, 0) == 0
 }
 
 pub fn a_reply_without_usage_has_no_tokens_test() {

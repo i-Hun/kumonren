@@ -10,6 +10,7 @@ import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/json
 import gleam/list
+import gleam/option.{None}
 import gleam/string
 
 /// The messages stay pending from the given request until the journal includes
@@ -115,7 +116,7 @@ pub fn the_policy_decides_whether_the_remaining_command_runs_test() {
   ]
   let started = [agent_loop.dispatched("a")]
   let results = [
-    agent_loop.said(agent_loop.tool_result_message("a", "original")),
+    agent_loop.said(agent_loop.tool_result_message("a", "original", None)),
   ]
   assert journal.record(hub.send, claimed, 0, previous, journal.Record, [])
     == Ok(Nil)

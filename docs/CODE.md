@@ -11,6 +11,7 @@ packages/jobs/       queue of background work, on Oban
 packages/sessions/   session inbox, turns, checked exchanges and session summaries
 packages/audit/      append-only events of a turn, without their text
 packages/history/    turn messages, model working copy and streamed text
+packages/images/     images that a turn shows its model
 packages/agent_loop/ model requests, base tools, calls and answer checks
 packages/identity/   the short-lived token of a turn
 packages/people/     people, sign-in at a company provider and browser sessions
@@ -61,7 +62,7 @@ A new feature starts as a new slice. A new package appears when a new owner of d
 
 ## Rules
 
-`scripts/check_code.py` checks the table below. Its limits are in `scripts/code_rules.toml`, and `scripts/test_check_code.py` proves that each rule can fail. The checker reads text, not meaning. It catches slips and known detours, not someone who wants to hide, so a review still looks at borders between modules.
+`scripts/check_code.py` checks the table below. Its limits are in `scripts/code_rules.toml`, and `scripts/test_check_code.py` proves that each rule can fail. The checker reads text, not meaning, so a review still looks at borders between modules.
 
 | Rule | Why |
 |---|---|

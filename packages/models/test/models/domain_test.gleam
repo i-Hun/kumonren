@@ -105,7 +105,7 @@ pub fn prototype_prices_round_once_test() {
 pub fn maximum_covers_any_usage_within_bounds_test() {
   let chat = valid_route(500_000, 2_000_000, 100)
   let input = "hello"
-  let maximum = domain.maximum_micro(chat, input)
+  let maximum = domain.maximum_micro(chat, input, images: 0)
   // The bound counts every byte of the input and the room for the template.
   assert maximum == domain.cost_micro(chat, 5 + 1024, 100)
   assert maximum >= domain.cost_micro(chat, 1, 0)
@@ -115,8 +115,8 @@ pub fn maximum_covers_any_usage_within_bounds_test() {
 
 pub fn multibyte_input_counts_bytes_test() {
   let chat = valid_route(1_000_000, 1_000_000, 1)
-  let one_byte = domain.maximum_micro(chat, "a")
-  let two_bytes = domain.maximum_micro(chat, "ж")
+  let one_byte = domain.maximum_micro(chat, "a", images: 0)
+  let two_bytes = domain.maximum_micro(chat, "ж", images: 0)
   assert two_bytes - one_byte == 1
 }
 

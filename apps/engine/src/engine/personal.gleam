@@ -6,6 +6,7 @@ import engine/assignment.{type Assignment, Assignment}
 import engine/board
 import engine/commands.{type Commands}
 import engine/hub_client.{type Answer, type Send, type Turn}
+import engine/images
 import engine/launcher.{type Launcher}
 import engine/model_profile
 import engine/sandbox
@@ -76,7 +77,7 @@ pub fn assignment(
   ) {
     sandbox.run(launcher, door, command, seconds)
   }
-  let #(prompt, offered) = guidance(turn.profile)
+  let #(prompt, offered) = guidance(turn)
   Assignment(
     opening: [
       agent_loop.system_message(prompt),
@@ -87,6 +88,7 @@ pub fn assignment(
       use <- sending.run_or(send, turn, call)
       use <- tools.run_or(send, turn, call)
       use <- board.run_or(send, turn, call)
+      use <- images.run_or(send, turn, run, call)
       agent_loop.run_sandbox_tool(run, call)
     },
     journal_read: fn(entries) {
@@ -99,16 +101,16 @@ pub fn assignment(
 
 /// The system prompt and the tools of a profile. A strong model works with
 /// files through `bash` and manages its context itself.
-fn guidance(
-  profile: model_profile.ModelProfile,
-) -> #(String, List(agent_loop.TurnTool)) {
-  case profile {
+fn guidance(turn: Turn) -> #(String, List(agent_loop.TurnTool)) {
+  let #(view_image, about_images) = images.offered(turn)
+  let surroundings = surroundings <> about_images
+  case turn.profile {
     model_profile.Free -> {
       let bash =
         list.filter(agent_loop.sandbox_tools(), fn(tool) { tool.name == "bash" })
       #(
         free_opening <> surroundings <> free_ending,
-        list.flatten([bash, [board.tool()], tools.results()]),
+        list.flatten([bash, view_image, [board.tool()], tools.results()]),
       )
     }
     model_profile.Guided -> {
@@ -118,6 +120,7 @@ fn guidance(
         guided_opening <> surroundings <> guided_rules,
         list.flatten([
           agent_loop.sandbox_tools(),
+          view_image,
           [board.tool()],
           read_result,
         ]),
@@ -139,7 +142,10 @@ fn answer(text: String) -> Result(Answer, String) {
 
 /// A lost reply or a result synthesized after a crash leaves the command open.
 fn unfinished(entries: List(TurnEntry)) -> List(String) {
-  let names = list.map(agent_loop.sandbox_tools(), fn(tool) { tool.name })
+  let names = [
+    images.name,
+    ..list.map(agent_loop.sandbox_tools(), fn(tool) { tool.name })
+  ]
   let #(_, open) = {
     use state, entry <- list.fold(entries, #([], []))
     let #(asked, open) = state
@@ -158,7 +164,7 @@ fn unfinished(entries: List(TurnEntry)) -> List(String) {
             |> list.map(fn(call) { call.id })
           #(list.append(ours, asked), open)
         },
-        tool_result: fn(call_id, content) {
+        tool_result: fn(call_id, content, _) {
           case agent_loop.sandbox_outcome_unknown(content) {
             True -> state
             False -> ended(call_id)

@@ -8,6 +8,9 @@
 #   KUMOREN_MODEL, KUMOREN_PRICE_VERSION   the one allowed model and its price
 #   KUMOREN_MODEL_PROFILE   free for a strong model, guided for a weaker or local
 #     one: more tools and earlier summaries
+#   KUMOREN_MODEL_IMAGE_TOKENS   optional: the most tokens the model takes for one
+#     image, at most a quarter of its input; without it no images and no tool
+#     `view_image`
 #   KUMOREN_INPUT_PRICE, KUMOREN_OUTPUT_PRICE   microdollars per million tokens
 #   KUMOREN_MODEL_URL   OpenAI-compatible base URL, such as https://gateway/v1
 #   KUMOREN_MODEL_KEY, KUMOREN_MODEL_TIMEOUT_SECONDS   its key; at most 600

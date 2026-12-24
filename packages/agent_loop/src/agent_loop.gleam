@@ -9,12 +9,15 @@ import agent_loop/run_turn/calls
 import agent_loop/run_turn/domain as turn
 import agent_loop/run_turn/handler as turn_handler
 import agent_loop/run_turn/processes
+import agent_loop/sandbox_tools/catalog
 import agent_loop/sandbox_tools/handler as sandbox_handler
 import agent_loop/sandbox_tools/ports as sandbox
+import agent_loop/sandbox_tools/view_image
 import agent_loop/tools
 import agent_loop/wire
 import gleam/json
 import gleam/list
+import gleam/option.{type Option}
 
 pub type Task =
   domain.Task
@@ -62,9 +65,7 @@ pub fn denied_code(error: PortError) -> Result(String, Nil) {
   }
 }
 
-pub fn messages_json(messages: List(Message)) -> String {
-  wire.messages_json(messages)
-}
+pub const messages_json = wire.messages_json
 
 pub fn tools_json(tools: List(TurnTool)) -> String {
   list.map(tools, fn(tool) {
@@ -74,9 +75,7 @@ pub fn tools_json(tools: List(TurnTool)) -> String {
 }
 
 /// The first messages of the turn.
-pub fn report_messages(task: Task) -> List(Message) {
-  prompt.messages(task)
-}
+pub const report_messages = prompt.messages
 
 pub fn report_tool(task: Task) -> TurnTool {
   let ports.Tool(name:, description:, parameters:) = prompt.tool(task)
@@ -84,9 +83,7 @@ pub fn report_tool(task: Task) -> TurnTool {
 }
 
 /// The report that a call of `report_tool` asks for, or what to tell the model.
-pub fn requested_report(task: Task, call: ToolCall) -> Result(String, String) {
-  compare_reports.requested(task, call)
-}
+pub const requested_report = compare_reports.requested
 
 /// Checks the final text of the turn against its journal.
 pub fn report_answer(
@@ -97,13 +94,9 @@ pub fn report_answer(
   compare_reports.handle(task, calls.messages(entries), text)
 }
 
-pub fn refusal_code(refusal: Refusal) -> String {
-  domain.refusal_code(refusal)
-}
+pub const refusal_code = domain.refusal_code
 
-pub fn answer_json(answer: Answer) -> String {
-  wire.answer_json(answer)
-}
+pub const answer_json = wire.answer_json
 
 pub type Prepared =
   prepare_request.Prepared
@@ -295,24 +288,23 @@ pub fn pause_turn() -> Control {
 
 pub const returned = tools.Returned
 
+/// Takes the id of the call, the content and the name of the image.
+pub const showed = tools.Showed
+
 pub const errored = tools.Errored
 
 pub const aborted = tools.Aborted
 
 pub const needs_human = tools.NeedsHuman
 
-pub fn system_message(text: String) -> Message {
-  ports.System(text)
-}
+pub const system_message = ports.System
 
-pub fn user_message(text: String) -> Message {
-  ports.User(text)
-}
+pub const user_message = ports.User
 
 /// Takes the text, the reasoning ("" means none) and the calls.
 pub const assistant_message = ports.Assistant
 
-/// Takes the id of the call and the content.
+/// Takes the id of the call, the content and the name of the image it shows.
 pub const tool_result_message = ports.ToolResult
 
 pub fn read_message(
@@ -320,25 +312,22 @@ pub fn read_message(
   system system: fn(String) -> a,
   user user: fn(String) -> a,
   assistant assistant: fn(String, String, List(ToolCall)) -> a,
-  tool_result tool_result: fn(String, String) -> a,
+  tool_result tool_result: fn(String, String, Option(String)) -> a,
 ) -> a {
   case message {
     ports.System(text) -> system(text)
     ports.User(text) -> user(text)
     ports.Assistant(text, reasoning, calls) -> assistant(text, reasoning, calls)
-    ports.ToolResult(call_id, content) -> tool_result(call_id, content)
+    ports.ToolResult(call_id, content, image) ->
+      tool_result(call_id, content, image)
   }
 }
 
 pub const said = turn.Said
 
-pub fn dispatched(call_id: String) -> TurnEntry {
-  turn.Dispatched(call_id)
-}
+pub const dispatched = turn.Dispatched
 
-pub fn held(call_id: String) -> TurnEntry {
-  turn.Held(call_id)
-}
+pub const held = turn.Held
 
 /// How an adapter stores a journal entry.
 pub fn read_entry(
@@ -376,6 +365,19 @@ pub fn run_sandbox_tool(
   sandbox_handler.run(sandbox.Sandbox(run:), call)
 }
 
+/// For a model that sees images.
+pub const view_image_tool = catalog.view_image
+
+/// Takes what the hub decided about the bytes: the type and the name of the
+/// image, or what to tell the model behind the path.
+pub fn run_view_image(
+  run: fn(String, Int) -> Result(SandboxOutput, SandboxFailure),
+  keep: fn(BitArray) -> Result(#(String, String), String),
+  call: ToolCall,
+) -> ToolReport {
+  view_image.run(sandbox.Sandbox(run:), keep, call)
+}
+
 pub fn sandbox_output(
   text text: String,
   exit_code exit_code: Int,
@@ -394,6 +396,4 @@ pub fn sandbox_not_running() -> SandboxFailure {
   sandbox.NotRunning
 }
 
-pub fn sandbox_refused(detail: String) -> SandboxFailure {
-  sandbox.Refused(detail)
-}
+pub const sandbox_refused = sandbox.Refused

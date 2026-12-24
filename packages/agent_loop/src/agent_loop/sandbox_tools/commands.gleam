@@ -23,7 +23,7 @@ pub const not_found = 82
 
 pub const not_unique = 83
 
-const file_seconds = 60
+pub const file_seconds = 60
 
 /// Refuses what is not a regular file, such as a pipe that nobody writes to,
 /// and what a report cannot show without a loss. A few bytes over the limit
@@ -112,7 +112,8 @@ pub fn command(request: Request, bytes bytes: Int) -> #(String, Int) {
   }
 }
 
-fn with_arguments(script: String, arguments: List(String)) -> String {
+/// A script with quoted positional arguments.
+pub fn with_arguments(script: String, arguments: List(String)) -> String {
   "set -- " <> string.join(list.map(arguments, quote), " ") <> "\n" <> script
 }
 
@@ -133,7 +134,7 @@ fn quote(text: String) -> String {
 }
 
 /// Programs take `-` for standard input even after `--`.
-fn file(path: String) -> String {
+pub fn file(path: String) -> String {
   case <<path:utf8>> {
     <<"-":utf8, _:bytes>> -> "./" <> path
     _ -> path

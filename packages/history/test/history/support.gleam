@@ -104,7 +104,7 @@ fn step() -> Generator(Event) {
     qcheck.map(qcheck.bounded_int(1, 3), fn(n) { "c" <> int.to_string(n) })
   let number = qcheck.bounded_int(1, 40)
   let result =
-    qcheck.map2(id, text(), fn(id, text) { Said(ToolResult(id, text)) })
+    qcheck.map2(id, text(), fn(id, text) { Said(ToolResult(id, text, None)) })
   qcheck.from_generators(result, [
     result,
     result,
