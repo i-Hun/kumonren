@@ -224,10 +224,10 @@ fn attempt(
     series.permit(meter, job.policy, request_id)
     |> result.map_error(meter_refusal),
   )
-  use <- bool.lazy_guard(when: permission == series.Abandoned, return: fn() {
-    use <- bool.guard(when: !job.go_on(), return: Error(AlreadyRequested))
+  let pass_on = fn(reason, refusal) {
+    use <- bool.guard(when: !job.go_on(), return: Error(refusal))
     let number = number + 1
-    let retries = list.append(retries, ["no_answer"])
+    let retries = list.append(retries, [reason])
     let next_id = series.attempt_id(command.request_id, number)
     use found <- result.try(
       series.find(answers, next_id) |> result.map_error(AnswersUnavailable),
@@ -236,6 +236,12 @@ fn attempt(
       Some(saved) -> replay(job, next_id, saved, retries)
       None -> attempt(job, number:, sends:, started_ms:, retries:)
     }
+  }
+  use <- bool.lazy_guard(when: permission == series.Abandoned, return: fn() {
+    pass_on("no_answer", AlreadyRequested)
+  })
+  use <- bool.lazy_guard(when: permission == series.Released, return: fn() {
+    pass_on("released", AlreadyReleased)
   })
   let started_ms = case started_ms {
     Some(at) -> at
