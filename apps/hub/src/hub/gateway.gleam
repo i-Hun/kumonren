@@ -8,16 +8,13 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 
-/// Sends a body. The reply body after a 2xx status, or an error when nobody
+/// Sends a body. What the model hears after a 2xx status, or an error when nobody
 /// knows whether the receiver got it.
 pub type Gateway =
   fn(String) -> Result(String, Nil)
 
 /// The longest a person or a model waits for the receiver.
 const timeout_ms = 30_000
-
-/// Bytes of a reply that go to the model.
-const reply_limit = 20_000
 
 /// The setting, if it is there: a URL with a host and without a query.
 pub fn url(setting: Result(String, Nil)) -> Result(Option(String), Nil) {
@@ -31,6 +28,8 @@ pub fn url(setting: Result(String, Nil)) -> Result(Option(String), Nil) {
   }
 }
 
+/// The reply of the receiver stays here: no schema says which of its fields the
+/// model may see.
 pub fn http(url: String) -> Gateway {
   fn(body) {
     case
@@ -42,18 +41,9 @@ pub fn http(url: String) -> Gateway {
         timeout_ms:,
       )
     {
-      Ok(#(status, _, reply)) if status >= 200 && status < 300 -> Ok(text(reply))
+      Ok(#(status, _, _)) if status >= 200 && status < 300 -> Ok("sent")
       _ -> Error(Nil)
     }
-  }
-}
-
-/// The call succeeded, whatever the reply holds.
-fn text(reply: BitArray) -> String {
-  let size = bit_array.byte_size(reply)
-  case bit_array.to_string(reply) {
-    Ok(text) if size <= reply_limit -> string.replace(text, "\u{0000}", "")
-    _ -> "sent; the reply of the receiver is too long or not text"
   }
 }
 
