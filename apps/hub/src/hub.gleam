@@ -64,6 +64,8 @@ type StartFailure {
   ReportNotLoaded(reports.LoadError)
 }
 
+/// Without arguments it serves until the process is killed. With a command it
+/// does that and returns. It panics when it cannot start or the command fails.
 pub fn main() -> Nil {
   let outcome = case argv.load().arguments {
     [] -> serve()

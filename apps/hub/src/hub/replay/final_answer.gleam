@@ -16,6 +16,7 @@ pub type Unfit {
   OtherReportCount(reports: List(String))
 }
 
+/// The same checks that the engine and the hub made when the turn ended.
 pub fn check(
   reports: List(String),
   entries: List(TurnEntry),

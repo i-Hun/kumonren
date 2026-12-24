@@ -34,6 +34,7 @@ pub fn index(
   |> skill_replies.answer
 }
 
+/// One proposal with its files.
 pub fn read(
   _request: Request,
   context: Context,
@@ -50,6 +51,7 @@ pub fn read(
   skill_replies.answer_about(unknown, found)
 }
 
+/// The files are checked first. A text that is no skill reaches nobody.
 pub fn propose(
   request: Request,
   context: Context,
@@ -72,6 +74,7 @@ pub fn propose(
   |> skill_replies.written
 }
 
+/// For whoever may publish the skill. A decision is final.
 pub fn decide(
   request: Request,
   context: Context,

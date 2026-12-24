@@ -13,6 +13,7 @@ import hub/mattermost/log
 import mattermost
 import sessions
 
+/// What the person wrote.
 pub type Choice {
   Approve
   Deny

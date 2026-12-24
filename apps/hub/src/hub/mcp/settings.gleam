@@ -10,6 +10,7 @@ import gleam/uri
 import hub/company.{type Problem, Invalid, Missing}
 import hub/gateway
 
+/// What the hub and the gateway have to agree on.
 pub type Settings {
   Settings(
     /// A directory with `ca.crt`, `tls.crt` and `tls.key`. The gateway sees its
@@ -30,6 +31,7 @@ pub type Settings {
 type Get =
   fn(String) -> Option(String)
 
+/// Why the keys of servers cannot be opened. The value is not told.
 pub type SecretError {
   /// The setting with this name is not set, or its value is too short.
   NoGoodSecret(name: String)
@@ -106,6 +108,7 @@ pub fn secret(get: Get) -> Result(String, SecretError) {
   }
 }
 
+/// For the terminal or the log.
 pub fn secret_error_to_string(error: SecretError) -> String {
   case error {
     NoGoodSecret(name:) -> name <> " is not set or too short"

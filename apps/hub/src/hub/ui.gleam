@@ -22,6 +22,8 @@ import hub/teams_ui
 import people.{type Person, type Visit}
 import wisp.{type Request, type Response}
 
+/// Every page gets headers that let the browser load and send nothing outside
+/// of the hub.
 pub fn handle(request: Request, ctx: Context) -> Response {
   route(request, ctx)
   |> response.set_header(

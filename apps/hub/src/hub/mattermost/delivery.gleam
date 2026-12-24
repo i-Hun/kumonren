@@ -15,6 +15,7 @@ import hub/mattermost/log
 import mattermost.{type Message}
 import sessions
 
+/// One pass over everything that waits. A message that fails holds up no other.
 pub fn deliver(context: Context, bot: Mattermost) -> Nil {
   case mattermost.pending(bot.store) |> log.failed("the pending results") {
     Error(_) -> Nil

@@ -34,6 +34,7 @@ fn pass_error_to_string(error: PassError) -> String {
   }
 }
 
+/// Looks at the catalog every two seconds.
 pub fn supervised(
   settings: Settings,
   key: identity.SigningKey,

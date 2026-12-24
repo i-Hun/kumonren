@@ -12,17 +12,20 @@ import hub/mcp/settings.{type Settings} as mcp_settings
 import mcp_hub
 import wisp
 
+/// Why the hub cannot answer the gateway.
 pub type GatewayError {
   /// The secret of the keys of the servers.
   SecretTooShort
 }
 
+/// For the log of a start that failed.
 pub fn gateway_error_to_string(error: GatewayError) -> String {
   case error {
     SecretTooShort -> "the secret of the MCP keys is too short"
   }
 }
 
+/// The channel of decisions and the writer of the configuration file.
 pub fn supervised(
   context: Context,
   settings: Settings,

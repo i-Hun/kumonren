@@ -23,10 +23,12 @@ import identity
 import models
 import people
 
+/// Where the launcher is, and its token.
 pub type Launcher {
   Launcher(url: String, token: String)
 }
 
+/// The settings of the hub.
 pub type Config {
   Config(
     database_url: String,
@@ -73,6 +75,7 @@ pub type Config {
   )
 }
 
+/// The setting that is wrong. Its value is not told.
 pub type ConfigError {
   Missing(name: String)
   Invalid(name: String)
@@ -110,6 +113,7 @@ pub fn command_database() -> Result(String, ConfigError) {
   required(environment, "DATABASE_URL")
 }
 
+/// The one setting that a `server` command may need.
 pub fn command_mcp_secret() -> Result(String, mcp_settings.SecretError) {
   mcp_settings.secret(environment)
 }
@@ -126,10 +130,12 @@ fn problem(problem: company.Problem) -> ConfigError {
   }
 }
 
+/// Reads the environment of the process.
 pub fn load() -> Result(Config, ConfigError) {
   read(environment)
 }
 
+/// Gives the first setting that is missing or wrong.
 pub fn read(get: Get) -> Result(Config, ConfigError) {
   use database_url <- result.try(required(get, "DATABASE_URL"))
   use access_token <- result.try(token(get, "KUMOREN_TOKEN"))
@@ -382,6 +388,7 @@ fn provider(
   })
 }
 
+/// For the log of a start that failed.
 pub fn describe(error: ConfigError) -> String {
   case error {
     Missing(name:) -> name <> " is not set"

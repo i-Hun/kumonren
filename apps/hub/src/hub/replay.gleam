@@ -20,6 +20,8 @@ import models
 import pog
 import sessions
 
+/// A paid answer that was saved. `key` is the request id, `output` the text as
+/// the provider adapter wrote it.
 pub type Reply {
   Reply(key: String, model: String, output: String)
 }
@@ -104,6 +106,8 @@ fn place(id: String) -> #(String, Int) {
   }
 }
 
+/// Runs the loop again over the saved batches and answers. It reads no database
+/// and sends nothing.
 pub fn check(
   turn_id: String,
   batches: List(Batch),

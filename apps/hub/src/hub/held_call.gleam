@@ -32,12 +32,15 @@ const rights_text = "not sent: the right to do this is gone"
 
 const budget_text = "not sent: the budget is used up"
 
+/// What the model reads when it uses the id of another call.
 pub const reused_text =
   "not sent: this call was made before with other arguments. Make a new call"
 
 const hidden_text =
   "not sent: the text holds invisible or direction-changing characters, and the person could not see what they allow"
 
+/// A call of a tool that reaches the outside. `arguments` are what the yes is
+/// for, letter by letter.
 pub type Call {
   Call(
     grant: identity.Grant,
@@ -52,6 +55,7 @@ pub type Call {
 /// Bytes of the id: it is a key of the send record.
 const id_limit = 256
 
+/// 1 to 256 bytes without the zero character. Models choose these ids.
 pub fn valid_id(id: String) -> Bool {
   id != ""
   && bit_array.byte_size(<<id:utf8>>) <= id_limit
@@ -63,6 +67,8 @@ pub type Allowed {
   Allowed(request_id: String, person: String)
 }
 
+/// Why the yes was not used up: the engine lost the turn, or the approval does
+/// not permit it.
 pub type Failure {
   Claim(sessions.Refusal)
   Stored(approvals.Refusal)
@@ -186,6 +192,7 @@ fn entry(
   )
 }
 
+/// The refusal as an answer to the engine.
 pub fn failed(failure: Failure) -> Response {
   case failure {
     Claim(refusal) -> reply.refuse(refusal)
@@ -204,6 +211,8 @@ pub fn not_begun(context: Context, call: Call, failure: Failure) -> Response {
   failed(failure)
 }
 
+/// Nothing was sent. The model reads `text`, and the action log gets the fixed
+/// code `reason`.
 pub fn refuse(
   context: Context,
   call: Call,
@@ -260,6 +269,8 @@ pub fn recorded(
   }
 }
 
+/// Whether the person may still act. If not, the model reads that nothing was
+/// sent.
 pub fn may_work(
   context: Context,
   grant: identity.Grant,

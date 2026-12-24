@@ -45,6 +45,7 @@ type Asker {
   )
 }
 
+/// Whether `run` serves the tool of this name.
 pub fn is_ours(tool: String) -> Bool {
   tool == find_tool || tool == describe_tool || tool == caller.call_tool
 }

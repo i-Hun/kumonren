@@ -19,6 +19,7 @@ import rights
 import simplifile
 import storage
 
+/// `person` is the id of whoever answers for the change.
 pub type Command {
   ListServers
   Change(person: String, scope: String, server: String, change: Change)
@@ -33,6 +34,7 @@ pub type Change {
   ForgetKey
 }
 
+/// The arguments are no command. Show `usage`.
 pub type ParseError {
   UnknownCommand(arguments: List(String))
 }
@@ -51,6 +53,7 @@ pub type Failure {
   Refused(mcp_hub.CatalogRefusal)
 }
 
+/// All commands in one line.
 pub const usage =
   "server list | server publish PERSON_ID SCOPE NAME FILE | server on|off PERSON_ID SCOPE NAME | server key PERSON_ID SCOPE NAME HEADER FILE | server forget-key PERSON_ID SCOPE NAME"
 
@@ -213,6 +216,7 @@ fn read(file: String) -> Result(String, Failure) {
   simplifile.read(file) |> result.map_error(FileNotRead(file, _))
 }
 
+/// For the terminal. It never holds a key.
 pub fn failure_to_string(failure: Failure) -> String {
   case failure {
     PersonNotRead(refusal) -> string.inspect(refusal)

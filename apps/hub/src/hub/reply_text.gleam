@@ -17,6 +17,7 @@ import wisp
 /// wrote the text, and `text_part`, the number of the part in the history.
 pub const kind = "reply.text"
 
+/// The name of the fact that holds the number of the part.
 pub const part_fact = "text_part"
 
 /// The only agent whose reply a person may read as it comes. The reply of the
@@ -30,6 +31,7 @@ pub type NotShown {
   EventRefused(storage.Failure)
 }
 
+/// Whether people may watch the replies of this agent.
 pub fn may_show(grant: identity.Grant) -> Bool {
   grant.agent == shown_agent
 }

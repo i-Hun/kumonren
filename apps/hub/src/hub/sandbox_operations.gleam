@@ -18,6 +18,7 @@ import sessions
 import storage
 import wisp.{type Request, type Response}
 
+/// `path` is `admit` or `finish`. Without a launcher there is no such route.
 pub fn handle(request: Request, ctx: Context, path: String) -> Response {
   case ctx.launcher_token {
     None -> wisp.not_found()

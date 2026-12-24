@@ -59,6 +59,7 @@ pub type Failure {
   NotCommitted(storage.Failure)
 }
 
+/// Why a file is no rights file, or not a whole one.
 pub type FileProblem {
   OtherHeader
   NoEndLine
@@ -67,6 +68,7 @@ pub type FileProblem {
   RoleNamedTwice
 }
 
+/// For the terminal.
 pub fn failure_to_string(failure: Failure) -> String {
   case failure {
     FileNotRead(path:, reason:) ->

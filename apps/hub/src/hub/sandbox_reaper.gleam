@@ -30,6 +30,7 @@ const answer_ms = 60_000
 pub type Remove =
   fn(String) -> Result(Nil, RemoveError)
 
+/// Why a sandbox may still be there.
 pub type RemoveError {
   OtherStatus(status: Int)
   NoReply(ffi.HttpFailure)
@@ -60,6 +61,7 @@ fn remove_error_to_string(error: RemoveError) -> String {
   }
 }
 
+/// Two seconds pass between the end of a pass and the next one.
 pub fn supervised(
   db: pog.Connection,
   remove: Remove,
@@ -67,6 +69,7 @@ pub fn supervised(
   supervision.worker(fn() { start(db, remove, period_ms: every_ms) })
 }
 
+/// The first pass comes after `period_ms`. A crash costs one pass.
 pub fn start(
   db: pog.Connection,
   remove: Remove,

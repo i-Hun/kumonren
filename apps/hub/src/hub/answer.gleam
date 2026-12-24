@@ -19,6 +19,8 @@ pub type AnswerError {
   BlankText
 }
 
+/// The text of an answer `{"text": "…"}`. Anything beside that one field
+/// refuses it.
 pub fn personal(answer: String) -> Result(String, AnswerError) {
   let fields = decode.dict(decode.string, decode.string)
   use values <- result.try(
@@ -49,6 +51,7 @@ pub fn normalize(answer: String) -> Result(String, AnswerError) {
   |> result.map(json.to_string)
 }
 
+/// Takes any JSON and writes the keys of objects sorted. `null` is refused.
 pub fn tree_decoder() -> decode.Decoder(json.Json) {
   use <- decode.recursive
   decode.one_of(decode.string |> decode.map(json.string), [
@@ -81,6 +84,7 @@ pub fn citations(
   |> result.map(list.flatten)
 }
 
+/// The citations of one delta. A delta without any is refused.
 pub fn delta_decoder() -> decode.Decoder(List(mcp_hub.Citation)) {
   use citations <- decode.field("citations", decode.list(citation_decoder()))
   case citations {

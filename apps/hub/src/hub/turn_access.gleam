@@ -19,6 +19,8 @@ const key_limit = 64
 const key_characters =
   "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
 
+/// Checks the token of the request against the turn in the path. Whether the
+/// engine still holds the turn is not asked here.
 pub fn require_turn(
   request: Request,
   context: Context,
@@ -29,6 +31,7 @@ pub fn require_turn(
   require_proof(context, token, turn_id, next)
 }
 
+/// Like `require_turn`, for a token that did not come in the header.
 pub fn require_proof(
   context: Context,
   token: String,
@@ -137,6 +140,8 @@ pub fn tool_refused(context: Context, grant: identity.Grant) -> Nil {
   )
 }
 
+/// The key makes a repeat of the request known: 1 to 64 letters, digits, `-`
+/// and `_`.
 pub fn require_key(request: Request, next: fn(String) -> Response) -> Response {
   let key = request.get_header(request, "idempotency-key") |> result.unwrap("")
   let characters = string.to_graphemes(key)

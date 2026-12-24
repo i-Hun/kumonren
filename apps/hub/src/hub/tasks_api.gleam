@@ -42,6 +42,8 @@ type Wanted {
   )
 }
 
+/// The route of the `tasks` tool. An agent of a team has no board and is
+/// refused.
 pub fn call(request: Request, context: Context, turn_id: String) -> Response {
   use _ <- turn_access.require_turn(request, context, turn_id)
   use key <- turn_access.require_key(request)

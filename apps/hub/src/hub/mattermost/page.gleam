@@ -15,6 +15,7 @@ import mattermost
 import people.{type Visit}
 import wisp.{type Request, type Response}
 
+/// The caller has checked the session. A change needs the form key of `visit`.
 pub fn handle(
   request: Request,
   context: Context,

@@ -32,6 +32,7 @@ import wisp
 /// soon a dropped client is asked to reconnect.
 pub const poll_milliseconds = 500
 
+/// How soon a client that lost the stream asks again.
 pub const reconnect_milliseconds = 2000
 
 type Message {

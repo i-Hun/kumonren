@@ -25,6 +25,7 @@ import people.{type Person}
 import sessions
 import wisp.{type Request, type Response}
 
+/// One route and who serves it.
 pub type Route {
   Route(
     method: Method,
@@ -50,6 +51,7 @@ pub type Run {
   )
 }
 
+/// The whole public API.
 pub fn routes() -> List(Route) {
   [
     Route(Get, ["sign-in"], WithoutSession(browser_session_api.ways)),

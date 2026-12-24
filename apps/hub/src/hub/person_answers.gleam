@@ -82,6 +82,7 @@ pub fn log_rights(refusal: rights.Refusal) -> Nil {
   }
 }
 
+/// Passes the answer on. Every refusal but `TryAgain` also goes to the log.
 pub fn logged_rights(
   found: Result(a, rights.Refusal),
 ) -> Result(a, rights.Refusal) {
@@ -90,6 +91,7 @@ pub fn logged_rights(
   refusal
 }
 
+/// Passes the answer on. Every refusal but `TryAgain` also goes to the log.
 pub fn logged_people(
   found: Result(a, people.Refusal),
 ) -> Result(a, people.Refusal) {

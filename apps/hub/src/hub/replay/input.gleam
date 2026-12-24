@@ -11,6 +11,7 @@ import gleam/result
 import gleam/string
 import hub/answer
 
+/// What one batch of the journal keeps for a replay.
 pub type Input {
   Opening(model: String, reports: List(String), config: agent_loop.TurnConfig)
   Completion(number: Int, maximum: Int, finish: agent_loop.Finish)
@@ -18,10 +19,12 @@ pub type Input {
   Record
 }
 
+/// How a call ended. Its text is in the journal already.
 pub type Report {
   Report(call_id: String, outcome: String)
 }
 
+/// The text to store. An opening that does not fit the claimed turn is refused.
 pub fn metadata(
   model: String,
   agent: String,
@@ -47,12 +50,14 @@ fn encoded() -> Decoder(Option(String)) {
   Some("v1:" <> json.to_string(tree))
 }
 
+/// Why a stored text cannot be replayed.
 pub type InputError {
   /// Another version wrote it, or none.
   OtherVersion
   NotDecoded(json.DecodeError)
 }
 
+/// Reads only what `metadata` of this version has written.
 pub fn read(text: String) -> Result(Input, InputError) {
   case text {
     "v1:" <> body -> json.parse(body, decoder()) |> result.map_error(NotDecoded)
