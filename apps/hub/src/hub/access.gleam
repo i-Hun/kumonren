@@ -310,11 +310,9 @@ fn is_active(context: Context, person_id: String) -> Result(Bool, Nil) {
 }
 
 /// A key opens all files of a sandbox, so a turn gets one only for the sandbox
-/// of the owner of its session, and a turn of a team only for its own. The
-/// stored name may be another one: an old hub wrote the one of the local user.
-/// The empty name is no sandbox: a person's own agent works without one too, the
-/// agent of a team does not. While the disk of the person is busy, a turn of
-/// theirs has a sandbox of its own as well.
+/// of its owner or, in a team and while the disk of the person is busy, for its
+/// own. An old hub may have stored the name of the local user. The empty name is
+/// no sandbox: only a person's own agent works without one.
 pub fn is_own_sandbox(
   context: Context,
   session_id: String,
