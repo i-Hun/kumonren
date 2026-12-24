@@ -10,11 +10,8 @@
 ////
 //// A session lives in the database, and each request asks it again. It ends after
 //// 30 minutes without a request and after ten hours. Every 15 minutes the
-//// provider has to confirm the person (ADR-0022). It is not a turn token: that one
-//// is in `identity` and belongs to an engine.
+//// provider has to confirm the person (ADR-0022). Turn tokens are in `identity`.
 
-import gleam/bit_array
-import gleam/crypto
 import gleam/erlang/process
 import gleam/list
 import gleam/option.{type Option}
@@ -24,6 +21,7 @@ import gleam/result
 import gleam/string
 import people/attempt
 import people/check_person/handler as check_person
+import people/check_session/handler as check_session
 import people/disable_person/handler as disable_person
 import people/domain
 import people/list_people/handler as list_people
@@ -123,14 +121,14 @@ pub fn in_transaction(tx: pog.Connection) -> Store {
 /// without them; until they come every sign-in gives `TryAgain`.
 pub fn supervised(settings: Settings) -> ChildSpecification(Nil) {
   use <- supervision.worker
-  case provider.start(to_settings(settings)) {
+  case provider.start(settings_to_provider(settings)) {
     Ok(pid) -> Ok(actor.Started(pid:, data: Nil))
     Error(reason) -> Error(actor.InitFailed(reason))
   }
 }
 
 pub fn provider(settings: Settings) -> Provider {
-  provider.provider(to_settings(settings))
+  provider.provider(settings_to_provider(settings))
 }
 
 /// What a provider says about a person.
@@ -164,19 +162,12 @@ pub fn custom_provider(
     let Confirmed(subject:, name:, refresh_token:) = confirmed
     ports.Confirmed(subject:, name:, refresh_token:)
   }
+  let answer = fn(got) { result.map(got, confirmed) |> result.map_error(error) }
   ports.Provider(
     issuer:,
     sign_in_url: fn(attempt) { sign_in_url(attempt) |> result.map_error(error) },
-    exchange: fn(code, attempt) {
-      exchange(code, attempt)
-      |> result.map(confirmed)
-      |> result.map_error(error)
-    },
-    refresh: fn(token, subject) {
-      refresh(token, subject)
-      |> result.map(confirmed)
-      |> result.map_error(error)
-    },
+    exchange: fn(code, attempt) { exchange(code, attempt) |> answer },
+    refresh: fn(token, subject) { refresh(token, subject) |> answer },
   )
 }
 
@@ -224,7 +215,7 @@ pub fn sign_in_company(
     store,
     provider,
     secret,
-    sign_in_company.Command(attempt:, state:, code:, person_id: new_id()),
+    sign_in_company.Command(attempt:, state:, code:, person_id: secret.new_id()),
   )
   |> result.map(signed_in(_, secret))
   |> result.map_error(fn(refusal) {
@@ -262,7 +253,7 @@ pub fn resume_session(
   let wait = fn() { process.sleep(wait_ms) }
   resume_session.handle(store, provider, secret, wait, waits)
   |> result.map(fn(person) {
-    Visit(to_public(person), form_key: form_key(cookie))
+    Visit(domain_person_to_public(person), form_key: form_key(cookie))
   })
   |> result.map_error(fn(refusal) {
     case refusal {
@@ -273,14 +264,22 @@ pub fn resume_session(
   })
 }
 
+/// Does the session hold: for an open answer. Asking keeps no session alive.
+pub fn session_holds(
+  store: Store,
+  provider: Option(Provider),
+  cookie cookie: String,
+) -> Result(Bool, Refusal) {
+  secret.from_text(cookie)
+  |> result.map(check_session.handle(store, provider, _))
+  |> result.unwrap(Ok(False))
+  |> result.map_error(store_refusal)
+}
+
 /// The `form_key` of the session with this cookie. It says nothing about whether
 /// the session lives.
 pub fn form_key(cookie: String) -> String {
-  case secret.from_text(cookie) {
-    Ok(secret) -> secret.value_for(secret, "form")
-    // Fits no form.
-    Error(Nil) -> secret.value_for(secret.new(), "form")
-  }
+  secret.form_key(cookie)
 }
 
 /// Ends the session of this browser. The person stays signed in at the provider.
@@ -303,9 +302,17 @@ pub fn is_active(
   check_person.handle(store, person_id) |> result.map_error(store_refusal)
 }
 
-/// Somebody who signed in at least once. `active` is the answer of `is_active`.
+/// Somebody who signed in at least once.
 pub type Listed {
-  Listed(person: Person, disabled: Bool, active: Bool)
+  Listed(person: Person, status: Status)
+}
+
+pub type Status {
+  /// `is_active` says yes.
+  Active
+  /// The person has to sign in first.
+  MustSignIn
+  Disabled
 }
 
 /// Everybody, by name. For the installation itself: this checks no right.
@@ -313,8 +320,8 @@ pub fn everybody(store: Store) -> Result(List(Listed), Refusal) {
   list_people.handle(store)
   |> result.map(
     list.map(_, fn(listed) {
-      let list_people.Listed(person:, disabled:, active:) = listed
-      Listed(person: to_public(person), disabled:, active:)
+      let status = handler_status_to_public(listed.status)
+      Listed(person: domain_person_to_public(listed.person), status:)
     }),
   )
   |> result.map_error(store_refusal)
@@ -364,22 +371,27 @@ pub fn sign_everyone_out(db: pog.Connection) -> Result(SignedOut, Refusal) {
   |> result.map_error(store_refusal)
 }
 
-fn new_id() -> String {
-  crypto.strong_random_bytes(16)
-  |> bit_array.base16_encode
-  |> string.lowercase
-}
-
 fn signed_in(person: domain.Person, secret: secret.Secret) -> SignedIn {
-  SignedIn(person: to_public(person), cookie: secret.to_text(secret))
+  SignedIn(
+    person: domain_person_to_public(person),
+    cookie: secret.to_text(secret),
+  )
 }
 
-fn to_public(person: domain.Person) -> Person {
+fn domain_person_to_public(person: domain.Person) -> Person {
   let domain.Person(id:, issuer:, subject:, name:) = person
   Person(id:, issuer:, subject:, name:)
 }
 
-fn to_settings(settings: Settings) -> provider.Settings {
+fn handler_status_to_public(status: list_people.Status) -> Status {
+  case status {
+    list_people.Active -> Active
+    list_people.MustSignIn -> MustSignIn
+    list_people.Disabled -> Disabled
+  }
+}
+
+fn settings_to_provider(settings: Settings) -> provider.Settings {
   let Settings(issuer:, client_id:, client_secret:, redirect_uri:, scopes:) =
     settings
   provider.Settings(issuer:, client_id:, client_secret:, redirect_uri:, scopes:)

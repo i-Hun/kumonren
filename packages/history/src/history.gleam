@@ -134,7 +134,7 @@ pub fn record_event(
   event event: Event,
 ) -> Result(Receipt, Refusal) {
   let command =
-    record.Command(turn_id:, request_key:, event: to_domain_event(event))
+    record.Command(turn_id:, request_key:, event: event_to_domain(event))
   case record.handle(store, command) {
     Ok(ports.Added(sequence:)) -> Ok(Added(sequence))
     Ok(ports.AlreadyThere(sequence:)) -> Ok(AlreadyThere(sequence))
@@ -163,7 +163,7 @@ pub fn record_batch(
     list.try_map(_, record_postgres.append(tx, _)),
     turn_id,
     request_key,
-    list.map(events, to_domain_event),
+    list.map(events, event_to_domain),
     replay,
   )
   |> result.map(fn(receipts) {
@@ -193,7 +193,9 @@ pub fn read_history(
 ) -> Result(List(Recorded), Refusal) {
   let rows = read.handle(store, turn_id:) |> result.map_error(not_read)
   use rows <- result.map(rows)
-  list.map(rows, fn(row) { Recorded(row.sequence, to_event(row.event)) })
+  list.map(rows, fn(row) {
+    Recorded(row.sequence, domain_event_to_public(row.event))
+  })
 }
 
 pub fn read_batches(
@@ -203,7 +205,7 @@ pub fn read_batches(
   let batches = read.batches(read_postgres.members(db, _), turn_id)
   use batches <- result.map(result.map_error(batches, not_read))
   list.map(batches, fn(batch) {
-    Batch(batch.replay, list.map(batch.events, to_event))
+    Batch(batch.replay, list.map(batch.events, domain_event_to_public))
   })
 }
 
@@ -236,11 +238,11 @@ pub fn prepare_context(
   let command = prepare.Command(turn_id:, limits:, summary:, exchanges:)
   case prepare.handle(store, command) {
     Ok(planner.Fits(messages:, tokens:)) ->
-      Ok(Ready(list.map(messages, to_message), tokens))
+      Ok(Ready(list.map(messages, domain_message_to_public), tokens))
     Ok(planner.Summarize(through:, source:, summary_tokens:, summary_bytes:)) ->
       Ok(Summarize(
         through,
-        list.map(source, to_message),
+        list.map(source, domain_message_to_public),
         summary_tokens,
         summary_bytes,
       ))
@@ -306,7 +308,7 @@ fn text_refused(refusal: show_text.Refusal) -> Refusal {
   }
 }
 
-fn to_domain_event(event: Event) -> domain.Event {
+fn event_to_domain(event: Event) -> domain.Event {
   case event {
     Said(System(text)) -> domain.Said(domain.System(text))
     Said(User(text)) -> domain.Said(domain.User(text))
@@ -333,9 +335,9 @@ fn to_domain_event(event: Event) -> domain.Event {
   }
 }
 
-fn to_event(event: domain.Event) -> Event {
+fn domain_event_to_public(event: domain.Event) -> Event {
   case event {
-    domain.Said(message) -> Said(to_message(message))
+    domain.Said(message) -> Said(domain_message_to_public(message))
     domain.Compacted(domain.Summarized(through:, summary:)) ->
       Compacted(Summarized(through:, summary:))
     domain.Compacted(domain.ResultRemoved(result:)) ->
@@ -349,7 +351,7 @@ fn to_event(event: domain.Event) -> Event {
   }
 }
 
-fn to_message(message: domain.Message) -> Message {
+fn domain_message_to_public(message: domain.Message) -> Message {
   case message {
     domain.System(text) -> System(text)
     domain.User(text) -> User(text)
