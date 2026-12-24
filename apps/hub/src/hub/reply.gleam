@@ -1,7 +1,6 @@
 //// Answers that several routes share.
 
 import gleam/bit_array
-import gleam/bool
 import gleam/crypto
 import gleam/http/request
 import gleam/json
@@ -34,19 +33,12 @@ pub fn bearer(request: Request) -> Result(String, Nil) {
   }
 }
 
-pub fn require_token(
-  request: Request,
-  token: String,
-  next: fn() -> Response,
-) -> Response {
+pub fn has_token(request: Request, token: String) -> Bool {
   let given = bearer(request) |> result.unwrap("")
-  let matches =
-    crypto.secure_compare(
-      bit_array.from_string(given),
-      bit_array.from_string(token),
-    )
-  use <- bool.lazy_guard(!matches, fn() { problem("unauthorized", 401) })
-  next()
+  crypto.secure_compare(
+    bit_array.from_string(given),
+    bit_array.from_string(token),
+  )
 }
 
 pub fn refuse(refusal: sessions.Refusal) -> Response {

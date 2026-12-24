@@ -18,7 +18,9 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import hub/access_record
 import hub/context.{type Context, type Sandbox}
+import hub/record
 import hub/reply
 import people.{type Person}
 import rights
@@ -40,7 +42,7 @@ pub fn open_conversation(
   name: String,
   next: fn(String) -> Response,
 ) -> Response {
-  conversation(context, person.id, name) |> answer(next)
+  conversation(context, person.id, name) |> answer(context, person, next)
 }
 
 /// The session behind the conversation `name` of a person, a new one if they
@@ -67,7 +69,31 @@ pub fn require_conversation(
     True -> local_id(context, name)
     False -> context.conversations.find(person.id, name)
   }
-  |> answer(next)
+  |> answer(context, person, next)
+}
+
+/// `may_read_turn` when a stream opens: the decision is recorded once, not at
+/// every page of it. An allowed one that cannot be recorded is not given.
+pub fn may_open_stream(
+  context: Context,
+  person: Person,
+  turn_id: String,
+) -> Result(Bool, Nil) {
+  use may <- result.try(may_read_turn(context, person, turn_id))
+  let entry = fn(target, outcome) {
+    record.action(audit.Person(person.id), None, "turn.read", target, outcome)
+  }
+  case may {
+    True ->
+      context.record(entry("turn/" <> turn_id, audit.Allowed))
+      |> result.replace(True)
+      |> result.map_error(access_record.not_recorded)
+    False -> {
+      // The id in the address may be any text, so it is not kept.
+      record.keep(context, entry("turn", audit.Denied))
+      Ok(False)
+    }
+  }
 }
 
 /// Only a member of the team now. Anybody else, an administrator too, learns
@@ -80,9 +106,12 @@ pub fn require_member(
 ) -> Response {
   case context.conversations.may_use(person.id, "team/" <> team) {
     Ok(Nil) -> next()
-    Error(rights.NotFound) | Error(rights.Denied) | Error(rights.Invalid(_)) ->
+    Error(rights.NotFound) | Error(rights.Denied) | Error(rights.Invalid(_)) -> {
+      let _ =
+        access_record.conversation(context, person.id, Error(rights.NotFound))
       reply.refuse(sessions.UnknownSession)
-    Error(refusal) -> answer(Error(refusal), fn(_) { next() })
+    }
+    Error(refusal) -> answer(Error(refusal), context, person, fn(_) { next() })
   }
 }
 
@@ -96,7 +125,7 @@ pub fn open_team_conversation(
 ) -> Response {
   use <- require_member(context, person, team)
   context.conversations.open_team(person.id, team, name, new_id())
-  |> answer(next)
+  |> answer(context, person, next)
 }
 
 pub fn require_team_conversation(
@@ -107,7 +136,8 @@ pub fn require_team_conversation(
   next: fn(String) -> Response,
 ) -> Response {
   use <- require_member(context, person, team)
-  context.conversations.find_team(person.id, team, name) |> answer(next)
+  context.conversations.find_team(person.id, team, name)
+  |> answer(context, person, next)
 }
 
 /// Their own turn, they have not left and, for a team, are still a member. A plain answer, because the event
@@ -166,9 +196,29 @@ pub type Obstacle {
   Unknown
 }
 
-/// Asked before a turn starts and at every step of it. The person may be gone
-/// since they asked, or may have left the team of the session.
+/// Asked at every step of a turn. The person may be gone since they asked, or
+/// may have left the team of the session. A refusal is recorded here; a
+/// permission is recorded once, by `may_start_work`.
 pub fn may_work(context: Context, session_id: String) -> Result(Nil, Obstacle) {
+  work(context, session_id) |> result.replace(Nil)
+}
+
+/// `may_work` when a turn is claimed. A permission that cannot be recorded is
+/// not given.
+pub fn may_start_work(
+  context: Context,
+  session_id: String,
+) -> Result(Nil, Obstacle) {
+  use owner <- result.try(work(context, session_id))
+  context.record(access_record.work(owner, session_id, audit.Allowed))
+  |> result.map_error(fn(failure) {
+    access_record.not_recorded(failure)
+    Unknown
+  })
+}
+
+/// The owner of the session, when an engine may work for them.
+fn work(context: Context, session_id: String) -> Result(String, Obstacle) {
   use owner <- result.try(
     owner(context, session_id)
     |> result.map_error(fn(refusal) {
@@ -176,7 +226,15 @@ pub fn may_work(context: Context, session_id: String) -> Result(Nil, Obstacle) {
       Unknown
     }),
   )
-  may_go_on(context, session_id, owner)
+  case may_go_on(context, session_id, owner) {
+    Ok(Nil) -> Ok(owner)
+    Error(NotActive) -> {
+      let entry = access_record.work(owner, session_id, audit.Denied)
+      record.keep(context, entry)
+      Error(NotActive)
+    }
+    Error(Unknown) -> Error(Unknown)
+  }
 }
 
 fn may_go_on(
@@ -258,10 +316,14 @@ pub fn is_own_sandbox(
 pub fn require_own_agent(
   context: Context,
   session_id: String,
+  refused: fn() -> Nil,
   next: fn(String) -> Response,
 ) -> Response {
   case team(context, session_id), owner_of(context, session_id) {
-    Ok(Some(_)), _ -> reply.problem("tool_denied", 403)
+    Ok(Some(_)), _ -> {
+      refused()
+      reply.problem("tool_denied", 403)
+    }
     Ok(None), Ok(owner) -> next(owner)
     _, _ -> reply.problem("try_again", 503)
   }
@@ -290,16 +352,21 @@ fn local_id(context: Context, name: String) -> Result(String, rights.Refusal) {
   }
 }
 
+/// An allowed conversation is given only when the entry is written.
 fn answer(
   found: Result(String, rights.Refusal),
+  context: Context,
+  person: Person,
   next: fn(String) -> Response,
 ) -> Response {
-  case found {
-    Ok(session_id) -> next(session_id)
-    Error(rights.NotFound) -> reply.refuse(sessions.UnknownSession)
-    Error(rights.Invalid(_)) -> reply.refuse(sessions.InvalidSessionId)
-    Error(rights.TryAgain) -> reply.problem("try_again", 503)
-    Error(refusal) -> reply.defect("rights: " <> string.inspect(refusal))
+  let recorded = access_record.conversation(context, person.id, found)
+  case found, recorded {
+    Ok(session_id), Ok(Nil) -> next(session_id)
+    Ok(_), Error(_) -> reply.problem("try_again", 503)
+    Error(rights.NotFound), _ -> reply.refuse(sessions.UnknownSession)
+    Error(rights.Invalid(_)), _ -> reply.refuse(sessions.InvalidSessionId)
+    Error(rights.TryAgain), _ -> reply.problem("try_again", 503)
+    Error(refusal), _ -> reply.defect("rights: " <> string.inspect(refusal))
   }
 }
 

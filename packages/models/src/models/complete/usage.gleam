@@ -19,9 +19,13 @@ pub fn meter(store: usage.Store) -> ports.Meter {
 /// Check authority under the same lock as each admission decision. Neither
 /// the provider nor the subsequent settlement runs under that lock. `lock`
 /// answers with the shares: the accounts that the request counts for.
+/// `admitted` joins the transaction that admits the send. `refused` hears the
+/// fixed code of a reservation that money or a cap refused, after its rollback.
 pub fn guarded_meter(
   db: pog.Connection,
   lock: fn(pog.Connection) -> Result(List(String), ports.MeterError),
+  admitted: fn(pog.Connection) -> Result(Nil, ports.MeterError),
+  refused: fn(String) -> Nil,
 ) -> ports.Meter {
   let store = usage.postgres(db)
   let admit = fn(work) {
@@ -31,12 +35,37 @@ pub fn guarded_meter(
   }
   ports.Meter(
     reserve: fn(request) {
-      admit(fn(store, shares) { reserve(store, request, shares) })
+      let outcome = admit(fn(store, shares) { reserve(store, request, shares) })
+      case outcome {
+        Error(error) ->
+          case cap_code(error) {
+            Ok(code) -> refused(code)
+            Error(Nil) -> Nil
+          }
+        Ok(Nil) -> Nil
+      }
+      outcome
     },
-    mark_sent: fn(id) { admit(fn(store, _) { mark_sent(store, id) }) },
+    mark_sent: fn(id) {
+      use tx <- storage.transaction(db, on_failure: failed)
+      use _ <- result.try(lock(tx))
+      use _ <- result.try(mark_sent(usage.admission_in(store, tx), id))
+      admitted(tx)
+    },
     settle: fn(id, measured) { settle(store, id, measured) },
     sent_age_ms: fn(id) { sent_age_ms(store, id) },
   )
+}
+
+fn cap_code(error: ports.MeterError) -> Result(String, Nil) {
+  case error {
+    ports.BudgetExhausted -> Ok("budget_exhausted")
+    ports.PersonLimitReached -> Ok("person_limit_reached")
+    ports.TeamLimitReached -> Ok("team_limit_reached")
+    ports.TurnLimitReached -> Ok("turn_limit_reached")
+    ports.TurnRequestsExhausted -> Ok("turn_request_limit_reached")
+    _ -> Error(Nil)
+  }
 }
 
 fn failed(error: storage.Failure) -> ports.MeterError {

@@ -12,6 +12,30 @@ import usage/ports
 import usage/postgres as shared
 import usage/settle/sql
 
+/// Like `settle`, typed in by the operator: the action log names that too.
+pub fn settle_by_operator(
+  db: pog.Connection,
+  request_id: String,
+  measured: domain.Measured,
+) -> Result(domain.Step, ports.StoreError) {
+  storage.transaction(db, on_failure: shared.store_error, run: fn(tx) {
+    use step <- result.try(settle_in(tx, request_id, measured))
+    case step {
+      domain.AlreadyDone -> Ok(step)
+      domain.Apply ->
+        shared.record_action(
+          tx,
+          "request.settled",
+          request_id,
+          dict.from_list([
+            #("cost_micro", audit.Number(domain.cost_micro(measured))),
+          ]),
+        )
+        |> result.replace(step)
+    }
+  })
+}
+
 /// Lock order: the reservation row, then its budget, then its charge.
 pub fn settle(
   db: pog.Connection,

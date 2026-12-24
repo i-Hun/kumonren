@@ -8,6 +8,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import pog
 import storage
+import usage/adapters
 import usage/domain
 import usage/find_drift/postgres as find_drift_postgres
 import usage/mark_sent/handler as mark_sent_handler
@@ -20,15 +21,11 @@ import usage/read_turn_cost/postgres as read_turn_cost_postgres
 import usage/read_turn_used/postgres as read_turn_used_postgres
 import usage/read_unsettled/postgres as read_unsettled_postgres
 import usage/release/handler as release_handler
-import usage/release/postgres as release_postgres
 import usage/reserve/handler as reserve_handler
 import usage/reserve/postgres as reserve_postgres
 import usage/set_budget/handler as set_budget_handler
-import usage/set_budget/postgres as set_budget_postgres
 import usage/set_limit/handler as set_limit_handler
-import usage/set_limit/postgres as set_limit_postgres
 import usage/settle/handler as settle_handler
-import usage/settle/postgres as settle_postgres
 
 pub type Refusal {
   /// A value refused before it reached a table. The field is named.
@@ -114,27 +111,12 @@ pub type Drift {
   )
 }
 
-pub fn postgres(db: pog.Connection) -> Store {
-  ports.Store(
-    set_budget: fn(account, period, limit_micro) {
-      set_budget_postgres.set_budget(db, account, period, limit_micro)
-    },
-    set_limit: fn(account, period, limit_micro) {
-      set_limit_postgres.set_limit(db, account, period, limit_micro)
-    },
-    reserve: fn(request) { reserve_postgres.reserve(db, request) },
-    mark_sent: fn(request_id) { mark_sent_postgres.mark_sent(db, request_id) },
-    sent_age_ms: fn(request_id) {
-      mark_sent_postgres.sent_age_ms(db, request_id)
-    },
-    settle: fn(request_id, measured) {
-      settle_postgres.settle(db, request_id, measured)
-    },
-    release: fn(request_id) { release_postgres.release(db, request_id) },
-  )
-}
+pub const postgres = adapters.postgres
 
 pub const has_reservation = reserve_postgres.has_reservation
+
+/// For commands of the operator: their settlement is also in the action log.
+pub const by_operator = adapters.by_operator
 
 /// Only admission joins the caller's claim transaction. A sent request
 /// must still settle after its claim expires.

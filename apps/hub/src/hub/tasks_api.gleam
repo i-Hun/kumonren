@@ -62,7 +62,8 @@ pub fn call(request: Request, context: Context, turn_id: String) -> Response {
   case decode.run(body, decoder()) {
     Error(_) -> reply.problem("invalid_body", 422)
     Ok(wanted) -> {
-      use owner <- access.require_own_agent(context, grant.session_id)
+      let refused = fn() { turn_access.tool_refused(context, grant) }
+      use owner <- access.require_own_agent(context, grant.session_id, refused)
       Call(context:, grant:, key:, board_id: board_of(owner))
       |> act(wanted)
       |> respond

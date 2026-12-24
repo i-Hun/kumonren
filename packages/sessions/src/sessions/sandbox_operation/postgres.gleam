@@ -12,6 +12,9 @@ import sessions/sandbox_operation/sql
 import sessions/sql as turns
 import storage
 
+/// `note` runs in the transaction of the decision: `True` for a new admission,
+/// stored together with what it writes or not at all, and `False` for a
+/// refusal. A repeat of a stored admission is neither and calls nothing.
 pub fn admit(
   db: pog.Connection,
   operation_id: String,
@@ -20,22 +23,39 @@ pub fn admit(
   turn_id: String,
   session_id: String,
   claim_number: Int,
+  note: fn(pog.Connection, Bool) -> Result(Nil, storage.Failure),
 ) -> Result(Bool, storage.Failure) {
+  let refused = fn(connection) {
+    note(connection, False) |> result.replace(False)
+  }
+  use <- bool.lazy_guard(!handler.valid(operation_id), fn() { refused(db) })
   use id <- handler.handle(operation_id)
   use tx <- storage.transaction(db, fn(error) { error })
   use parent <- result.try(
     turns.lock_parent(tx, turn_id) |> result.map_error(storage.failure),
   )
-  use <- bool.guard(parent.rows == [], Ok(False))
+  use <- bool.lazy_guard(parent.rows == [], fn() { refused(tx) })
   use locked <- result.try(
     turns.lock_turn(tx, turn_id) |> result.map_error(storage.failure),
   )
-  use <- bool.guard(locked.rows == [], Ok(False))
-  use saved <- result.map(
+  use <- bool.lazy_guard(locked.rows == [], fn() { refused(tx) })
+  use saved <- result.try(
     sql.admit(tx, id, action, turn_id, session_id, claim_number, sandbox)
     |> result.map_error(storage.failure),
   )
-  saved.rows != []
+  case saved.rows {
+    [] -> {
+      use found <- result.try(
+        sql.find_admission(tx, id, sandbox, action, turn_id, claim_number)
+        |> result.map_error(storage.failure),
+      )
+      case found.rows {
+        [] -> refused(tx)
+        _ -> Ok(False)
+      }
+    }
+    _ -> note(tx, True) |> result.replace(True)
+  }
 }
 
 pub fn finish(
@@ -54,10 +74,17 @@ pub fn finish(
 pub type Ended {
   Ended(
     turn_id: String,
+    session_id: String,
     name: String,
-    mark_removed: Option(fn() -> Result(Nil, storage.Failure)),
+    mark_removed: Option(Mark),
   )
 }
+
+/// Marks the sandbox as removed. `note` runs in the same transaction, only when
+/// the mark is new: both are stored or neither.
+pub type Mark =
+  fn(fn(pog.Connection) -> Result(Nil, storage.Failure)) ->
+    Result(Nil, storage.Failure)
 
 /// The sandboxes of one turn whose turn ended and that are not marked removed.
 pub fn ended(db: pog.Connection) -> Result(List(Ended), storage.Failure) {
@@ -65,10 +92,10 @@ pub fn ended(db: pog.Connection) -> Result(List(Ended), storage.Failure) {
   |> result.map(fn(found) {
     use row <- list.map(found.rows)
     let mark = case row.settled {
-      True -> Some(fn() { removed(db, row.turn_id) })
+      True -> Some(fn(note) { removed(db, row.turn_id, note) })
       False -> None
     }
-    Ended(row.turn_id, row.name, mark)
+    Ended(row.turn_id, row.session_id, row.name, mark)
   })
   |> result.map_error(storage.failure)
 }
@@ -76,16 +103,30 @@ pub fn ended(db: pog.Connection) -> Result(List(Ended), storage.Failure) {
 fn removed(
   db: pog.Connection,
   turn_id: String,
+  note: fn(pog.Connection) -> Result(Nil, storage.Failure),
 ) -> Result(Nil, storage.Failure) {
-  sql.mark_removed(db, turn_id)
-  |> result.replace(Nil)
-  |> result.map_error(storage.failure)
+  use tx <- storage.transaction(db, fn(error) { error })
+  use marked <- result.try(
+    sql.mark_removed(tx, turn_id) |> result.map_error(storage.failure),
+  )
+  case marked.rows {
+    [] -> Ok(Nil)
+    _ -> note(tx)
+  }
 }
 
 pub type Operations {
   Operations(
-    admit: fn(pog.Connection, String, String, String, String, String, Int) ->
-      Result(Bool, storage.Failure),
+    admit: fn(
+      pog.Connection,
+      String,
+      String,
+      String,
+      String,
+      String,
+      Int,
+      fn(pog.Connection, Bool) -> Result(Nil, storage.Failure),
+    ) -> Result(Bool, storage.Failure),
     finish: fn(pog.Connection, String) -> Result(Bool, storage.Failure),
     ended: fn(pog.Connection) -> Result(List(Ended), storage.Failure),
     /// The name of the sandbox of one turn, by its id.
