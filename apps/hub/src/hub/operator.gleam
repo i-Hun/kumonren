@@ -30,7 +30,7 @@ pub type Command {
   NameAdministrator(person_id: String)
   Disable(person_id: String)
   Enable(person_id: String)
-  Spend(by_turn: Bool)
+  Spend(detail: SpendDetail)
   Limits
   /// `None` removes the limit.
   LimitPerson(person_id: String, limit_micro: Option(Int))
@@ -51,6 +51,11 @@ pub type Command {
   RightsNow
   /// Makes a restored database safe to run. `None`: without a rights file.
   Restored(rights_file: Option(String))
+}
+
+pub type SpendDetail {
+  Totals
+  EachTurn
 }
 
 pub type ParseError {
@@ -82,8 +87,8 @@ pub fn parse(arguments: List(String)) -> Result(Command, ParseError) {
     ["administrator", person_id] -> Ok(NameAdministrator(person_id:))
     ["disable", person_id] -> Ok(Disable(person_id:))
     ["enable", person_id] -> Ok(Enable(person_id:))
-    ["spend"] -> Ok(Spend(by_turn: False))
-    ["spend", "turns"] -> Ok(Spend(by_turn: True))
+    ["spend"] -> Ok(Spend(detail: Totals))
+    ["spend", "turns"] -> Ok(Spend(detail: EachTurn))
     ["limits"] -> Ok(Limits)
     ["limit", "person", person_id, micro] ->
       amount(micro) |> result.map(LimitPerson(person_id, _))
@@ -137,9 +142,9 @@ pub fn run(db: pog.Connection, command: Command) -> Result(String, Failure) {
         person_id <> " may sign in again. Their roles do not come back.",
       )
       |> result.map_error(PersonRefused)
-    Spend(by_turn: False) ->
+    Spend(detail: Totals) ->
       spending.report(db) |> result.map_error(SpendingFailed)
-    Spend(by_turn: True) ->
+    Spend(detail: EachTurn) ->
       spending.turns(db) |> result.map_error(SpendingFailed)
     Limits -> spending.limits(db) |> result.map_error(SpendingFailed)
     LimitPerson(person_id:, limit_micro:) ->

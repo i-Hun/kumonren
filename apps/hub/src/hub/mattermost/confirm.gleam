@@ -10,6 +10,7 @@ import hub/access
 import hub/approval_api
 import hub/context.{type Context, type Mattermost}
 import hub/mattermost/log
+import hub/reply
 import mattermost
 import sessions
 
@@ -90,8 +91,8 @@ fn decide(
         Deny -> #(approvals.Deny, "Denied.")
       }
       case approval_api.settle(context, to, decision, card.action_digest) {
-        Ok(False) -> Ok(done)
-        Ok(True) -> Ok(answered)
+        Ok(reply.Applied) -> Ok(done)
+        Ok(reply.Replayed) -> Ok(answered)
         Error(failure) -> refused(failure, question.state)
       }
     }

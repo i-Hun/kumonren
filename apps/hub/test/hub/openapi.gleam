@@ -2,6 +2,7 @@
 //// validator knows only the keywords that the document uses, and fails on any
 //// other, so that nothing in the document is silently unchecked.
 
+import gleam/bool
 import gleam/dict.{type Dict}
 import gleam/dynamic/decode
 import gleam/float
@@ -125,13 +126,15 @@ pub fn errors(doc: Value, schema: Value, data: Value) -> List(String) {
       "type" -> has_type(keyword.1, data)
       "enum" -> {
         let assert Array(allowed) = keyword.1
-        check(list.contains(allowed, data), "not in enum: " <> show(data))
+        use <- bool.guard(list.contains(allowed, data), [])
+        ["not in enum: " <> show(data)]
       }
       "required" ->
         case object(data) {
           Some(given) ->
             list.flat_map(texts(keyword.1), fn(name) {
-              check(dict.has_key(given, name), "missing: " <> name)
+              use <- bool.guard(dict.has_key(given, name), [])
+              ["missing: " <> name]
             })
           None -> []
         }
@@ -153,10 +156,10 @@ pub fn errors(doc: Value, schema: Value, data: Value) -> List(String) {
         case object(data) {
           Some(given) ->
             list.flat_map(dict.keys(given), fn(name) {
-              check(
-                option.is_some(get(schema, ["properties", name])),
-                "undeclared: " <> name,
-              )
+              case get(schema, ["properties", name]) {
+                Some(_) -> []
+                None -> ["undeclared: " <> name]
+              }
             })
           None -> []
         }
@@ -170,31 +173,29 @@ pub fn errors(doc: Value, schema: Value, data: Value) -> List(String) {
         let assert Array(choices) = keyword.1
         let fitting =
           list.count(choices, fn(choice) { errors(doc, choice, data) == [] })
-        check(fitting == 1, "fits not exactly one choice: " <> show(data))
+        use <- bool.guard(fitting == 1, [])
+        ["fits not exactly one choice: " <> show(data)]
       }
       "minLength" ->
         case text(data) {
-          Some(text) ->
-            check(string.length(text) >= number(keyword.1), "too short")
+          Some(text) -> {
+            use <- bool.guard(string.length(text) >= number(keyword.1), [])
+            ["too short"]
+          }
           None -> []
         }
       "maxLength" ->
         case text(data) {
-          Some(text) ->
-            check(string.length(text) <= number(keyword.1), "too long")
+          Some(text) -> {
+            use <- bool.guard(string.length(text) <= number(keyword.1), [])
+            ["too long"]
+          }
           None -> []
         }
       "description" | "pattern" -> []
       other -> ["unknown keyword: " <> other]
     }
   })
-}
-
-fn check(holds: Bool, message: String) -> List(String) {
-  case holds {
-    True -> []
-    False -> [message]
-  }
 }
 
 fn show(data: Value) -> String {
@@ -222,7 +223,8 @@ fn has_type(expected: Value, data: Value) -> List(String) {
     Array(any) -> list.any(any, fn(one) { has_type(one, data) == [] })
     Object(_) | Integer(_) | Number(_) | Flag(_) | Null -> False
   }
-  check(fits, "wrong type: " <> show(data))
+  use <- bool.guard(fits, [])
+  ["wrong type: " <> show(data)]
 }
 
 /// One operation of the document: its method and path template.

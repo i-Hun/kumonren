@@ -161,10 +161,10 @@ fn card(
 fn card_text(card: approval_api.Card) -> String {
   let question = card.question
   let code = string.slice(question.request_id, 0, confirm.code_length)
-  let warning = case card.earlier_unknown {
-    True ->
+  let warning = case card.earlier_calls {
+    approval_api.OutcomeUnknown ->
       "**The outcome of an earlier call of this tool is unknown: it may have been sent.**\n"
-    False -> ""
+    approval_api.OutcomesKnown -> ""
   }
   let text =
     "Allow "

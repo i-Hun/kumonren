@@ -69,7 +69,7 @@ fn invite(request: Request, ctx: Context) -> Response {
       pages.local_login(form_key)
       |> cookies.put(
         request,
-        False,
+        cookies.LocalUser,
         guest_cookie,
         stamp(form_key, guest_seconds),
         guest_seconds,
@@ -145,7 +145,7 @@ fn begin(request: Request, provider: people.Provider) -> Response {
       wisp.redirect(address)
       |> cookies.put(
         request,
-        True,
+        cookies.OfCompany,
         attempt_cookie,
         value,
         people.attempt_seconds,
@@ -199,7 +199,7 @@ fn finish(
       refuse(refusal)
     }
   }
-  |> cookies.put(request, True, attempt_cookie, "", 0)
+  |> cookies.put(request, cookies.OfCompany, attempt_cookie, "", 0)
 }
 
 fn welcome(

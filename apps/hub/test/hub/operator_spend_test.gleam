@@ -93,7 +93,7 @@ pub fn an_unknown_outcome_is_shown_and_settled_once_test() -> Nil {
   let team = "t" <> int.to_string(int.random(1_000_000_000))
   let id = sent(db, ["person/" <> person, "team/" <> team])
 
-  let report = printed(db, Spend(by_turn: False))
+  let report = printed(db, Spend(detail: operator.Totals))
   assert string.contains(report, person <> "  \"Sam\\n")
   assert !string.contains(report, "\u{1b}")
   assert string.contains(report, "  1  0  100")
@@ -101,7 +101,7 @@ pub fn an_unknown_outcome_is_shown_and_settled_once_test() -> Nil {
   assert string.contains(report, "route-" <> id <> "  1  0  100")
   assert string.contains(report, id <> "  turn-" <> id)
   assert string.contains(
-    printed(db, Spend(by_turn: True)),
+    printed(db, Spend(detail: operator.EachTurn)),
     "turn-" <> id <> "  1  0  100",
   )
 
@@ -112,15 +112,16 @@ pub fn an_unknown_outcome_is_shown_and_settled_once_test() -> Nil {
   let assert Error(_) = operator.run(db, Settle(id, model, 10, 5, 41))
   let assert Error(_) = operator.run(db, Settle("unknown", model, 10, 5, 40))
 
-  let report = printed(db, Spend(by_turn: False))
+  let report = printed(db, Spend(detail: operator.Totals))
   assert string.contains(report, team <> "  1  40  0")
   assert string.contains(report, model <> "  1  40  0")
   assert !string.contains(report, id <> "  turn-" <> id)
 }
 
 pub fn the_commands_of_spend_are_read_whole_test() -> Nil {
-  assert operator.parse(["spend"]) == Ok(Spend(by_turn: False))
-  assert operator.parse(["spend", "turns"]) == Ok(Spend(by_turn: True))
+  assert operator.parse(["spend"]) == Ok(Spend(detail: operator.Totals))
+  assert operator.parse(["spend", "turns"])
+    == Ok(Spend(detail: operator.EachTurn))
   assert operator.parse(["limits"]) == Ok(Limits)
   assert operator.parse(["limit", "person", "p", "7"])
     == Ok(LimitPerson("p", Some(7)))

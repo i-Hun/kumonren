@@ -28,18 +28,15 @@ pub fn accept_message(
     Error(_) -> reply.problem("invalid_body", 422)
     Ok(text) ->
       case context.accept_message(session_id, request_key, text, sandbox_name) {
-        Ok(sessions.Accepted(sequence:)) -> receipt(sequence, False)
-        Ok(sessions.Replayed(sequence:)) -> receipt(sequence, True)
+        Ok(sessions.Accepted(sequence:)) -> receipt(sequence, reply.Applied)
+        Ok(sessions.Replayed(sequence:)) -> receipt(sequence, reply.Replayed)
         Error(refusal) -> reply.refuse(refusal)
       }
   }
 }
 
-fn receipt(sequence: Int, replayed: Bool) -> Response {
-  reply.ok(
-    [#("sequence", json.int(sequence)), #("replayed", json.bool(replayed))],
-    202,
-  )
+fn receipt(sequence: Int, effect: reply.Effect) -> Response {
+  reply.ok([#("sequence", json.int(sequence)), reply.replayed(effect)], 202)
 }
 
 /// It needs no idempotency key: a repeat changes nothing.

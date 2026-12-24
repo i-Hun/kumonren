@@ -57,17 +57,23 @@ pub type Trace {
   Trace(models: List(String), steps: List(Step))
 }
 
+/// Whether more steps of a turn can come.
+type Phase {
+  Open
+  Ended
+}
+
 /// One trace for every turn of these messages, by turn id.
 pub fn read(
   context: Context,
   turns: List(sessions.Turn),
 ) -> Result(Dict(String, Trace), Response) {
   list.try_map(turns, fn(turn) {
-    let live = case turn.state {
-      sessions.Running | sessions.Waiting | sessions.Stopping -> True
-      sessions.Stopped | sessions.Done(..) | sessions.Failed(..) -> False
+    let phase = case turn.state {
+      sessions.Running | sessions.Waiting | sessions.Stopping -> Open
+      sessions.Stopped | sessions.Done(..) | sessions.Failed(..) -> Ended
     }
-    use trace <- result.map(read_turn(context, turn.turn_id, live))
+    use trace <- result.map(read_turn(context, turn.turn_id, phase))
     #(turn.turn_id, trace)
   })
   |> result.map(dict.from_list)
@@ -76,7 +82,7 @@ pub fn read(
 fn read_turn(
   context: Context,
   turn_id: String,
-  live: Bool,
+  phase: Phase,
 ) -> Result(Trace, Response) {
   // The history first: a result that appears meanwhile only shows up later.
   use recorded <- result.try(
@@ -133,16 +139,19 @@ fn read_turn(
     })
     |> option.values
   let outcome = fn(id, asked) {
-    case list.key_find(answered, id), list.contains(released, id), live {
-      Ok(model), _, _ -> Answered(model)
-      Error(Nil), True, _ -> NotSent(asked)
-      Error(Nil), False, True -> NoAnswerYet(asked)
-      Error(Nil), False, False -> AnswerUnknown(asked)
+    case list.key_find(answered, id), list.contains(released, id) {
+      Ok(model), _ -> Answered(model)
+      Error(Nil), True -> NotSent(asked)
+      Error(Nil), False ->
+        case phase {
+          Open -> NoAnswerYet(asked)
+          Ended -> AnswerUnknown(asked)
+        }
     }
   }
   Trace(
     models: list.unique(list.map(answered, fn(pair) { pair.1 })),
-    steps: merge(journal, replies(recorded, live), outcome, []),
+    steps: merge(journal, replies(recorded, phase), outcome, []),
   )
 }
 
@@ -164,15 +173,15 @@ fn code(event: audit.Event, name: String) -> Option(String) {
 /// The tool calls of each reply of the model, by the number of the reply.
 fn replies(
   recorded: List(history.Recorded),
-  live: Bool,
+  phase: Phase,
 ) -> List(#(Int, List(Step))) {
   list.map(recorded, fn(item) { item.event })
-  |> numbered(live, 1, [])
+  |> numbered(phase, 1, [])
 }
 
 fn numbered(
   events: List(history.Event),
-  live: Bool,
+  phase: Phase,
   number: Int,
   done: List(#(Int, List(Step))),
 ) -> List(#(Int, List(Step))) {
@@ -181,11 +190,15 @@ fn numbered(
     [history.Said(history.ModelReply(tool_calls:, ..)), ..rest] -> {
       let steps =
         list.map(tool_calls, fn(call) {
-          ToolCall(call.name, call.arguments, tool_outcome(rest, call.id, live))
+          ToolCall(
+            call.name,
+            call.arguments,
+            tool_outcome(rest, call.id, phase),
+          )
         })
-      numbered(rest, live, number + 1, [#(number, steps), ..done])
+      numbered(rest, phase, number + 1, [#(number, steps), ..done])
     }
-    [_, ..rest] -> numbered(rest, live, number, done)
+    [_, ..rest] -> numbered(rest, phase, number, done)
   }
 }
 
@@ -193,7 +206,7 @@ fn numbered(
 fn tool_outcome(
   after: List(history.Event),
   id: String,
-  live: Bool,
+  phase: Phase,
 ) -> ToolOutcome {
   let mark =
     list.fold_until(after, NoResultYet, fn(mark, event) {
@@ -213,7 +226,7 @@ fn tool_outcome(
         | history.CallHeld(_) -> list.Continue(mark)
       }
     })
-  use <- bool.guard(live, mark)
+  use <- bool.guard(phase == Open, mark)
   case mark {
     StartedNoResult -> OutcomeUnknown
     NoResultYet -> NoResult

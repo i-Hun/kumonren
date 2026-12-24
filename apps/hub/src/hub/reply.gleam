@@ -18,6 +18,17 @@ pub fn ok(fields: List(#(String, json.Json)), status: Int) -> Response {
   |> wisp.json_response(status)
 }
 
+/// Whether this request did the work, or an earlier one with the same content.
+pub type Effect {
+  Applied
+  Replayed
+}
+
+/// The field that tells it.
+pub fn replayed(effect: Effect) -> #(String, json.Json) {
+  #("replayed", json.bool(effect == Replayed))
+}
+
 pub fn problem(code: String, status: Int) -> Response {
   ok([#("error", json.string(code))], status)
 }

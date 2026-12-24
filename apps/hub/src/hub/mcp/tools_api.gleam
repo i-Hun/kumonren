@@ -171,10 +171,10 @@ fn call_once(asker: Asker, call: Call) -> Response {
   use <- held_call.recorded(context, call)
   use <- free_call.recorded(context, call)
   use about <- known(asker, call.tool, "not sent: " <> no_such_tool)
-  case asked || about.mode == mcp_hub.ask {
+  case asked == held_call.Asked || about.mode == mcp_hub.ask {
     True -> {
-      let hides = gateway.hides(call.arguments)
-      use allowed <- held_call.run(context, call, hides:)
+      let view = held_call.view(call.arguments)
+      use allowed <- held_call.run(context, call, view:)
       send(asker, about, call) |> settle(context, call, allowed, _)
     }
     False -> {

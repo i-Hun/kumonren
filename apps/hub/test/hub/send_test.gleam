@@ -10,6 +10,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import hub/action_log_support
+import hub/approval_api
 import hub/context.{Context} as hub_context
 import hub/gateway
 import hub/send_support
@@ -29,7 +30,7 @@ pub fn one_yes_gives_exactly_one_send_test() -> Nil {
     == send_support.waiting
   let assert [first] = cards_after_wait(context, session, turn)
   assert first.arguments == send_support.arguments
-  assert !first.earlier_unknown
+  assert first.earlier_calls == approval_api.OutcomesKnown
   assert support.states(context, session) == [sessions.Waiting]
   assert send_support.answer(context, session, turn.id, first, "approve")
     == approved
@@ -275,7 +276,7 @@ pub fn a_lost_reply_is_unknown_and_the_next_card_says_so_test() -> Nil {
   assert send_support.send(context, turn, "c2", send_support.arguments)
     == send_support.waiting
   let assert [second] = cards_after_wait(context, session, turn)
-  assert second.earlier_unknown
+  assert second.earlier_calls == approval_api.OutcomeUnknown
 }
 
 pub fn twenty_same_calls_at_once_send_once_test() -> Nil {

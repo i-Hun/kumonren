@@ -165,11 +165,8 @@ pub fn answer_web(
       to,
       decision,
       question.action_digest,
-      fn(state, replayed) {
-        reply.ok(
-          [#("state", json.string(state)), #("replayed", json.bool(replayed))],
-          200,
-        )
+      fn(state, effect) {
+        reply.ok([#("state", json.string(state)), reply.replayed(effect)], 200)
       },
     )
   #(response.status, simulate.read_body(response))

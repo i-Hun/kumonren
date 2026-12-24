@@ -129,8 +129,7 @@ pub fn check(
             agent_loop.system_message(system),
             agent_loop.user_message(user),
           ]
-          let source =
-            Source(turn_id <> "/model-", model, terminal == sessions.Stopped)
+          let source = Source(turn_id <> "/model-", model, terminal)
           use steps <- result.try(compile(source, rest, replies, [], 1, []))
           run.verify(opening, config, reports, steps, terminal)
         }
@@ -155,7 +154,7 @@ fn done(state: sessions.State) -> Bool {
 }
 
 type Source {
-  Source(prefix: String, model: String, stopped: Bool)
+  Source(prefix: String, model: String, terminal: sessions.State)
 }
 
 fn compile(
@@ -225,7 +224,7 @@ fn compile(
                   [],
                 )
               case rest {
-                [] if source.stopped ->
+                [] if source.terminal == sessions.Stopped ->
                   compile(source, [], replies, calls, step + 2, [
                     Execute(started, []),
                     markers,

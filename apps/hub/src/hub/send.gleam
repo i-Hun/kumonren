@@ -130,8 +130,7 @@ fn run(context: Context, gateway: Gateway, call: Call) -> Response {
   case answer.personal(call.arguments) {
     Error(_) -> send_reply.done(arguments_text)
     Ok(text) -> {
-      let hides = gateway.hides(text)
-      use allowed <- held_call.run(context, call, hides:)
+      use allowed <- held_call.run(context, call, view: held_call.view(text))
       send_once(context, gateway, call, text, allowed)
     }
   }

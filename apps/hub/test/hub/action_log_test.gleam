@@ -11,6 +11,7 @@ import gleam/option.{None, Some}
 import gleam/string
 import hub/access
 import hub/action_log_support as log
+import hub/approval_api
 import hub/company_people
 import hub/context.{Context}
 import hub/gateway
@@ -243,7 +244,8 @@ pub fn an_answer_of_a_stranger_and_a_refused_tool_are_recorded_test() -> Nil {
       ttl_seconds: 600,
     )
   let assert #(200, _) = send_support.wait(context, turn)
-  let card = send_support.Card(id, "{}", action_digest, "", False)
+  let card =
+    send_support.Card(id, "{}", action_digest, "", approval_api.OutcomesKnown)
   let assert #(403, _) =
     send_support.answer(context, session, turn.id, card, "approve")
   assert log.who(log.named(

@@ -115,7 +115,7 @@ fn gateway(
     case allowed, answers {
       Ok(True), Works -> {
         process.send(hub.sent, Nil)
-        Ok(result(False, "worked"))
+        Ok(result(Worked, "worked"))
       }
       Ok(True), Says(result) -> {
         process.send(hub.sent, Nil)
@@ -123,7 +123,7 @@ fn gateway(
       }
       Ok(True), Pretends -> {
         process.send(hub.sent, Nil)
-        Ok(result(True, "kumoren refused: needs_yes"))
+        Ok(result(Failed, "kumoren refused: needs_yes"))
       }
       Ok(True), Breaks | Ok(True), Down -> {
         process.send(hub.sent, Nil)
@@ -135,7 +135,7 @@ fn gateway(
           "{\"id\":1,\"error\":{\"code\":1,\"message\":\"" <> message <> "\"}}",
         )
       _, Works | _, Breaks | _, Pretends | _, Says(_) ->
-        Ok(result(True, "kumoren refused: needs_yes"))
+        Ok(result(Failed, "kumoren refused: needs_yes"))
     }
   }
 }
@@ -156,13 +156,19 @@ fn params(body: String) -> String {
   string.drop_end(rest, 1)
 }
 
-fn result(failed: Bool, text: String) -> String {
+/// What the server says of a call.
+type CallEnd {
+  Worked
+  Failed
+}
+
+fn result(end: CallEnd, text: String) -> String {
   json.object([
     #("id", json.int(1)),
     #(
       "result",
       json.object([
-        #("isError", json.bool(failed)),
+        #("isError", json.bool(end == Failed)),
         #(
           "content",
           json.array([text], fn(text) {

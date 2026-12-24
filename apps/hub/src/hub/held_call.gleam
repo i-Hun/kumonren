@@ -11,6 +11,7 @@ import gleam/result
 import gleam/string
 import hub/access
 import hub/context.{type Context} as hub
+import hub/gateway
 import hub/record
 import hub/reply
 import hub/send_record
@@ -68,16 +69,29 @@ pub type Failure {
   Stored(approvals.Refusal)
 }
 
-/// Runs `send` when the person allows the call, or answers without it. `hides`
-/// says that the person could not see all of the call.
+/// What the person sees of a call.
+pub type View {
+  ShowsAll
+  HidesPart
+}
+
+/// Of a call with these arguments.
+pub fn view(arguments: String) -> View {
+  case gateway.hides(arguments) {
+    True -> HidesPart
+    False -> ShowsAll
+  }
+}
+
+/// Runs `send` when the person allows the call, or answers without it.
 pub fn run(
   context: Context,
   call: Call,
-  hides hides: Bool,
+  view view: View,
   send send: fn(Allowed) -> Response,
 ) -> Response {
   use <- recorded(context, call)
-  use <- bool.lazy_guard(hides, fn() {
+  use <- bool.lazy_guard(view == HidesPart, fn() {
     refuse(context, call, "hidden_characters", hidden_text)
   })
   use <- may_work(context, call.grant)
@@ -224,20 +238,25 @@ fn read(
   }
 }
 
+pub type Question {
+  Asked
+  NotAsked
+}
+
 /// Whether a person was asked about this call. The id of another call gives an
 /// answer without `next`.
 pub fn asked(
   context: Context,
   call: Call,
-  next: fn(Bool) -> Response,
+  next: fn(Question) -> Response,
 ) -> Response {
   let id = send_record.request_id(call.grant.turn_id, call.id)
   use question <- read(approvals.find_question(context.db, id))
   case question {
-    None -> next(False)
+    None -> next(NotAsked)
     Some(question)
       if question.tool == call.tool && question.arguments == call.arguments
-    -> next(True)
+    -> next(Asked)
     Some(_) -> refuse(context, call, "reused_call_id", reused_text)
   }
 }

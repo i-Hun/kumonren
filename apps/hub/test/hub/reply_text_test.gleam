@@ -82,13 +82,13 @@ pub fn a_reader_follows_the_text_and_resumes_anywhere_test() -> Nil {
   // The provider has not finished, and the turn runs.
   let first = read(hub, turn, None)
   assert first.status == 200
-  assert first.timed_out
+  assert first.ended_by == live.Reader
   assert parts(first.events) == [#(request_id, "При")]
   assert support.states(context, session) == [sessions.Running]
   process.send(steps, Say("вет"))
   let assert Ok(cut) = list.last(first.events)
   let second = read(hub, turn, Some(cut.id))
-  assert second.timed_out
+  assert second.ended_by == live.Reader
   assert parts(second.events) == [#(request_id, "вет")]
   assert process.receive(answers, within: 0) == Error(Nil)
 
@@ -106,7 +106,7 @@ pub fn a_reader_follows_the_text_and_resumes_anywhere_test() -> Nil {
   let assert #(200, _) = live.engine(hub, turn, "finish", answer(text))
 
   let whole = read(hub, turn, None)
-  assert !whole.timed_out
+  assert whole.ended_by == live.Hub
   assert last_text(whole.events) == text
   let assert [sessions.Done(saved, _)] = support.states(context, session)
   assert saved
@@ -131,7 +131,7 @@ pub fn a_reader_follows_the_text_and_resumes_anywhere_test() -> Nil {
     assert ids(resumed.events) == numbers(after + 1, last.id)
     assert resumed.events == list.drop(whole.events, after)
   })
-  assert read(hub, turn, Some(last.id)) == Read(204, [], False)
+  assert read(hub, turn, Some(last.id)) == Read(204, [], live.Hub)
 }
 
 pub fn nothing_is_written_after_the_end_of_the_turn_test() -> Nil {
@@ -170,7 +170,7 @@ pub fn nothing_is_written_after_the_end_of_the_turn_test() -> Nil {
   assert parts(after.events) == parts(before.events)
   let assert Ok(last) = list.last(after.events)
   assert list.contains(["turn.done", "turn.stopped"], last.kind)
-  assert read(hub, turn, Some(last.id)) == Read(204, [], False)
+  assert read(hub, turn, Some(last.id)) == Read(204, [], live.Hub)
 }
 
 pub fn an_engine_that_lost_the_turn_shows_nothing_test() -> Nil {
@@ -311,7 +311,7 @@ pub fn only_the_user_reads_the_text_test() -> Nil {
   let hub = live.serve(context)
   let turn = support.claimed(context, support.fresh("s"))
   use token <- list.each([support.engine_token, turn.token, "other", ""])
-  assert live.read(hub, turn.id, token, None, 1) == Read(401, [], False)
+  assert live.read(hub, turn.id, token, None, 1) == Read(401, [], live.Hub)
 }
 
 /// The text is a temporary copy: the journal may name a part that is gone.

@@ -114,16 +114,22 @@ fn form(csrf: String, id: String, key: String, action: String) -> Element(Nil) {
   ])
 }
 
+/// Whether a person can link an account of Mattermost.
+pub type Mattermost {
+  Linkable
+  NotLinkable
+}
+
 pub fn question(
   visit: Visit,
   id: String,
   key: String,
   configured: String,
-  mattermost: Bool,
+  mattermost: Mattermost,
 ) -> Response {
   let link = case mattermost {
-    True -> h.p([], [h.a([a.href("/mattermost")], [h.text("Mattermost")])])
-    False -> element.none()
+    Linkable -> h.p([], [h.a([a.href("/mattermost")], [h.text("Mattermost")])])
+    NotLinkable -> element.none()
   }
   page(
     "Ask a question",
@@ -255,8 +261,8 @@ fn question_card(
       h.button([], [h.text(label)]),
     ])
   }
-  let warning = case card.earlier_unknown {
-    True ->
+  let warning = case card.earlier_calls {
+    approval_api.OutcomeUnknown ->
       h.p([], [
         h.strong([], [
           h.text(
@@ -264,7 +270,7 @@ fn question_card(
           ),
         ]),
       ])
-    False -> element.none()
+    approval_api.OutcomesKnown -> element.none()
   }
   h.section([], [
     h.h3([], [h.text("Allow " <> question.tool <> "?")]),

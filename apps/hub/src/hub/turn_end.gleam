@@ -71,8 +71,8 @@ fn complete(
       private_draft:,
     )
   {
-    Ok(sessions.Completed) -> finished("done", False)
-    Ok(sessions.CompletedBefore) -> finished("done", True)
+    Ok(sessions.Completed) -> finished("done", reply.Applied)
+    Ok(sessions.CompletedBefore) -> finished("done", reply.Replayed)
     Ok(sessions.SteeringPending) -> reply.problem("steering_pending", 409)
     Error(refusal) -> reply.refuse(refusal)
   }
@@ -93,8 +93,8 @@ pub fn fail(request: Request, context: Context, turn_id: String) -> Response {
           code:,
         )
       {
-        Ok(sessions.TurnFailed) -> finished("failed", False)
-        Ok(sessions.TurnFailedBefore) -> finished("failed", True)
+        Ok(sessions.TurnFailed) -> finished("failed", reply.Applied)
+        Ok(sessions.TurnFailedBefore) -> finished("failed", reply.Replayed)
         Error(refusal) -> reply.refuse(refusal)
       }
   }
@@ -115,15 +115,12 @@ pub fn stopped(
       claim_number: grant.claim_number,
     )
   {
-    Ok(sessions.StopConfirmed) -> finished("stopped", False)
-    Ok(sessions.StopConfirmedBefore) -> finished("stopped", True)
+    Ok(sessions.StopConfirmed) -> finished("stopped", reply.Applied)
+    Ok(sessions.StopConfirmedBefore) -> finished("stopped", reply.Replayed)
     Error(refusal) -> reply.refuse(refusal)
   }
 }
 
-fn finished(state: String, replayed: Bool) -> Response {
-  reply.ok(
-    [#("state", json.string(state)), #("replayed", json.bool(replayed))],
-    200,
-  )
+fn finished(state: String, effect: reply.Effect) -> Response {
+  reply.ok([#("state", json.string(state)), reply.replayed(effect)], 200)
 }

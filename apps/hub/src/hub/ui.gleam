@@ -45,8 +45,11 @@ fn route(request: Request, ctx: Context) -> Response {
     [] -> {
       use <- wisp.require_method(request, Get)
       use visit <- sign_in.greet(request, ctx)
-      let linkable = option.is_some(ctx.mattermost)
-      pages.question(visit, nonce(), nonce(), configured(ctx), linkable)
+      let mattermost = case ctx.mattermost {
+        Some(_) -> pages.Linkable
+        None -> pages.NotLinkable
+      }
+      pages.question(visit, nonce(), nonce(), configured(ctx), mattermost)
     }
     ["ask"] -> {
       use visit <- sign_in.require_visit(request, ctx)

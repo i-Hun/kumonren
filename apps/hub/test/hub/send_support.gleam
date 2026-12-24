@@ -8,6 +8,7 @@ import gleam/http/response
 import gleam/json
 import gleam/option.{None, Some}
 import gleam/string
+import hub/approval_api
 import hub/context.{type Context, Context}
 import hub/gateway
 import hub/router
@@ -97,7 +98,7 @@ pub type Card {
     arguments: String,
     digest: String,
     expires_at: String,
-    earlier_unknown: Bool,
+    earlier_calls: approval_api.EarlierCalls,
   )
 }
 
@@ -110,7 +111,11 @@ pub fn cards(context: Context, session: String) -> List(Card) {
     use digest <- decode.field("action_digest", decode.string)
     use expires_at <- decode.field("expires_at", decode.string)
     use earlier <- decode.field("earlier_outcome_unknown", decode.bool)
-    decode.success(Card(id, arguments, digest, expires_at, earlier))
+    let earlier_calls = case earlier {
+      True -> approval_api.OutcomeUnknown
+      False -> approval_api.OutcomesKnown
+    }
+    decode.success(Card(id, arguments, digest, expires_at, earlier_calls))
   }
   let message = {
     use turn <- decode.field(
