@@ -3,9 +3,7 @@
 //// served by Mist directly: `public_api` says which path comes here.
 
 import audit
-import gleam/bit_array
 import gleam/bytes_tree
-import gleam/crypto
 import gleam/http.{Get}
 import gleam/http/request.{type Request}
 import gleam/http/response.{type Response}
@@ -13,11 +11,10 @@ import gleam/int
 import gleam/json
 import gleam/string
 import hub/access
+import hub/api_caller.{type Caller}
 import hub/context.{type Context}
-import hub/record
 import hub/turn_events/stream
 import mist
-import people
 import wisp
 
 /// Where a reader starts: at the first event, after a number, or the header is
@@ -46,19 +43,6 @@ pub fn cursor(header: Result(String, Nil)) -> Cursor {
   }
 }
 
-/// The same comparison as `reply.require_token`, for a request that Mist
-/// receives before Wisp sees it.
-pub fn bearer_matches(header: Result(String, Nil), token: String) -> Bool {
-  case header {
-    Ok("Bearer " <> given) ->
-      crypto.secure_compare(
-        bit_array.from_string(given),
-        bit_array.from_string(token),
-      )
-    _ -> False
-  }
-}
-
 /// An ended turn with nothing after the position has no stream: `204` makes
 /// `EventSource` stop reconnecting for good.
 pub fn plan(result: Result(audit.Page, audit.Refusal)) -> Plan {
@@ -77,45 +61,43 @@ pub fn plan(result: Result(audit.Page, audit.Refusal)) -> Plan {
   }
 }
 
-/// Answers a request for the events of a turn, whatever its method.
+/// Answers a request for the events of a turn, whatever its method. No answer
+/// is for a cache.
 pub fn handle(
   request: Request(mist.Connection),
   context: Context,
   turn_id: String,
 ) -> Response(mist.ResponseData) {
-  let authorized =
-    bearer_matches(
-      request.get_header(request, "authorization"),
-      context.access_token,
-    )
-  case authorized, request.method {
-    False, _ -> {
-      record.refused(context, "token.refused", "api/events")
-      fail(401, "unauthorized")
-    }
-    True, Get ->
-      case may_read(context, turn_id) {
-        Error(Nil) -> fail(503, "try_again")
-        Ok(False) -> fail(404, "unknown_turn")
-        Ok(True) ->
-          case cursor(request.get_header(request, "last-event-id")) {
-            Invalid -> fail(422, "invalid_last_event_id")
-            Start -> serve(request, context, turn_id, 0)
-            From(after) -> serve(request, context, turn_id, after)
-          }
-      }
-    True, _ -> fail(405, "method_not_allowed")
+  case api_caller.admit(request, context, "api/events"), request.method {
+    Error(api_caller.Refused(status:, code:)), _ -> fail(status, code)
+    Ok(caller), Get -> read(request, context, caller, turn_id)
+    Ok(_), _ -> fail(405, "method_not_allowed")
   }
+  |> response.set_header("cache-control", "no-store")
 }
 
-/// Whoever has the token acts as the local user.
-fn may_read(context: Context, turn_id: String) -> Result(Bool, Nil) {
-  access.may_open_stream(context, people.local_user, turn_id)
+fn read(
+  request: Request(mist.Connection),
+  context: Context,
+  caller: Caller,
+  turn_id: String,
+) -> Response(mist.ResponseData) {
+  case access.may_open_stream(context, api_caller.person(caller), turn_id) {
+    Error(Nil) -> fail(503, "try_again")
+    Ok(False) -> fail(404, "unknown_turn")
+    Ok(True) ->
+      case cursor(request.get_header(request, "last-event-id")) {
+        Invalid -> fail(422, "invalid_last_event_id")
+        Start -> serve(request, context, caller, turn_id, 0)
+        From(after) -> serve(request, context, caller, turn_id, after)
+      }
+  }
 }
 
 fn serve(
   request: Request(mist.Connection),
   context: Context,
+  caller: Caller,
   turn_id: String,
   after: Int,
 ) -> Response(mist.ResponseData) {
@@ -123,7 +105,7 @@ fn serve(
     NoContent ->
       response.new(204) |> response.set_body(mist.Bytes(bytes_tree.new()))
     Fail(status:, code:) -> fail(status, code)
-    Stream -> stream.open(request, context, people.local_user, turn_id, after)
+    Stream -> stream.open(request, context, caller, turn_id, after)
   }
 }
 

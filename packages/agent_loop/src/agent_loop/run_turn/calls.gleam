@@ -223,17 +223,18 @@ pub fn find_tool(
   list.find(tools, fn(tool) { tool.name == name })
 }
 
-/// Why a call cannot run, or that it can. Invalid calls still get a result.
-pub fn tool_problem(
+/// Whether a call can run, or the text that says why not. Invalid calls still
+/// get a result.
+pub fn check_call(
   call: ports.ToolCall,
   tools: List(tools.Tool),
-) -> Option(String) {
+) -> Result(Nil, String) {
   case find_tool(tools, call.name) {
-    Error(_) -> Some(unknown_tool_text(call.name, tools))
+    Error(_) -> Error(unknown_tool_text(call.name, tools))
     Ok(_) ->
       case arguments_object(call.arguments) {
-        True -> None
-        False -> Some(domain.invalid_arguments_text)
+        True -> Ok(Nil)
+        False -> Error(domain.invalid_arguments_text)
       }
   }
 }
@@ -263,7 +264,7 @@ pub fn executable(
   calls: List(ports.ToolCall),
   tools: List(tools.Tool),
 ) -> List(ports.ToolCall) {
-  list.filter(calls, fn(call) { tool_problem(call, tools) == None })
+  list.filter(calls, fn(call) { check_call(call, tools) == Ok(Nil) })
 }
 
 /// One entry per call, in call order: its result, or `Held` when it waits for a
@@ -278,9 +279,9 @@ pub fn outcomes(
     let said = fn(content) {
       domain.Said(ports.ToolResult(call.id, content, None))
     }
-    case tool_problem(call, tools) {
-      Some(problem) -> said(problem)
-      None ->
+    case check_call(call, tools) {
+      Error(problem) -> said(problem)
+      Ok(Nil) ->
         case dict.get(found, call.id) {
           Ok(tools.Returned(_, content)) -> said(content)
           Ok(tools.Showed(_, content, image)) ->
@@ -304,9 +305,9 @@ pub fn stops_queue(
   let found = by_call(reports)
   list.any(batch, fn(call) {
     let change = asks_exclusive(tools, call.name)
-    case tool_problem(call, tools) {
-      Some(_) -> change
-      None ->
+    case check_call(call, tools) {
+      Error(_) -> change
+      Ok(Nil) ->
         case dict.get(found, call.id) {
           Ok(tools.Returned(..))
           | Ok(tools.Showed(..))

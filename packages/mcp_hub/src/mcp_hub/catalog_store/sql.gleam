@@ -102,6 +102,41 @@ for update;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `switch_all_off` query
+/// defined in `./src/mcp_hub/catalog_store/sql/switch_all_off.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type SwitchAllOffRow {
+  SwitchAllOffRow(name: String, scope: String)
+}
+
+/// Every server that was on, for a restored database.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn switch_all_off(
+  db: pog.Connection,
+) -> Result(pog.Returned(SwitchAllOffRow), pog.QueryError) {
+  let decoder = {
+    use name <- decode.field(0, decode.string)
+    use scope <- decode.field(1, decode.string)
+    decode.success(SwitchAllOffRow(name:, scope:))
+  }
+
+  "-- Every server that was on, for a restored database.
+update mcp_hub.server
+set enabled = false
+where enabled
+returning name, scope;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `switch_server` query
 /// defined in `./src/mcp_hub/catalog_store/sql/switch_server.sql`.
 ///
