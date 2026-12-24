@@ -15,6 +15,7 @@ import history/domain.{
 }
 import history/working_copy.{type Line, Line}
 
+/// What the model of this turn can take.
 pub type Limits {
   Limits(
     /// What the model accepts, without the tools and the room for its answer.
@@ -27,6 +28,7 @@ pub type Limits {
   )
 }
 
+/// The next request, or the summary that has to come before it.
 pub type Plan {
   Fits(messages: List(Message), tokens: Int)
   /// Summarise `source` within `summary_tokens`, record the text, at most
@@ -81,6 +83,7 @@ pub fn instruction_tokens(limit: Int) -> Int {
   int.min(limit / instruction_share, instruction_limit)
 }
 
+/// Whether anything could ever fit into these limits.
 pub fn check(limits: Limits) -> Result(Nil, domain.Invalid) {
   // Below eight tokens neither a message nor a summary has room.
   case
@@ -109,6 +112,7 @@ type Offer {
   )
 }
 
+/// The plan of a turn without earlier exchanges.
 pub fn plan(events: List(Recorded), limits: Limits) -> Plan {
   plan_session(events, limits, None, [])
 }

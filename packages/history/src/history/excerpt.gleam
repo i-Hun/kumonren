@@ -4,6 +4,7 @@ import gleam/bit_array
 import gleam/int
 import gleam/result
 
+/// Bytes, not characters.
 pub fn size(text: String) -> Int {
   bit_array.byte_size(bit_array.from_string(text))
 }

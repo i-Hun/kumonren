@@ -10,6 +10,7 @@ import history/domain.{
   Summarized, System, ToolCall, ToolResult, User,
 }
 
+/// The kind and the JSON text. `member` puts the event into its batch.
 pub fn encode(event: Event, member: Option(Member)) -> #(String, String) {
   let #(kind, fields) = case event {
     Said(System(text)) -> #("system", [#("text", json.string(text))])
@@ -109,6 +110,8 @@ pub fn decode(kind: String, body: String) -> Result(Event, Unreadable) {
   json.parse(body, decoder) |> result.map_error(UnreadableBody)
 }
 
+/// The event and its place in a batch. With `replay` a reply without the field
+/// `reasoning` is refused.
 pub fn stored(
   kind: String,
   body: String,

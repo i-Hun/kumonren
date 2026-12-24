@@ -54,6 +54,7 @@ pub type Event {
   CallHeld(call_id: String)
 }
 
+/// An event and its number within the turn.
 pub type Recorded {
   Recorded(sequence: Int, event: Event)
 }
@@ -68,6 +69,7 @@ pub type Receipt {
   AlreadyThere(sequence: Int)
 }
 
+/// What the next model request is, or what has to happen before it.
 pub type Context {
   Ready(messages: List(Message), tokens: Int)
   /// Summarise within `summary_tokens`, store at most `summary_bytes`
@@ -91,6 +93,8 @@ pub type TextPart {
   TextPart(number: Int, text: String)
 }
 
+/// Why nothing was written or read. After `TryAgain` repeat with the same
+/// request key.
 pub type Refusal {
   InvalidTurnId
   InvalidRequestKey
@@ -184,6 +188,7 @@ fn not_recorded(refusal: record.Refusal) -> Refusal {
   }
 }
 
+/// How many replies of the model the turn has.
 pub const reply_count = read_postgres.reply_count
 
 /// Every event in order, checkpoints included. An unknown turn has none.
@@ -198,6 +203,7 @@ pub fn read_history(
   })
 }
 
+/// The history as the batches that were recorded, for a replay.
 pub fn read_batches(
   db: pog.Connection,
   turn_id turn_id: String,

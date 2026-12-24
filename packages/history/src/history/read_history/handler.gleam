@@ -9,12 +9,14 @@ import gleam/set.{type Set}
 import history/domain
 import history/ports.{type HistoryStore}
 
+/// Why nothing was read. A history that contradicts itself is `Failed`.
 pub type Refusal {
   Rejected(domain.Invalid)
   TryAgain
   Failed(detail: String)
 }
 
+/// Every event in order. An unknown turn has none.
 pub fn handle(
   store: HistoryStore,
   turn_id turn_id: String,
@@ -32,13 +34,18 @@ fn fetch(
   read(turn_id) |> result.map_error(store_refusal)
 }
 
+/// The events of one write. `replay` is the text that was recorded with the
+/// first of them.
 pub type Batch {
   Batch(replay: String, events: List(domain.Event))
 }
 
+/// The events of a turn, each with its place in its batch.
 pub type Rows =
   List(#(domain.Recorded, domain.Member))
 
+/// Refuses a history with a gap, a mixed batch or an event outside of one: a
+/// replay must not guess.
 pub fn batches(
   read: fn(String) -> Result(Rows, ports.StoreError),
   turn_id: String,
