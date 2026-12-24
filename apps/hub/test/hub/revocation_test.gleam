@@ -5,7 +5,9 @@ import gleam/json
 import gleam/list
 import gleam/option.{None}
 import gleam/string
+import hub/api_caller
 import hub/context.{type Context, Context}
+import hub/openapi_broken as broken
 import hub/support
 import hub/turn_access
 import hub/turn_events/stream
@@ -66,7 +68,7 @@ pub fn a_poll_waits_for_the_identity_store_test() -> Nil {
 }
 
 fn next(ctx: Context, turn: support.Turn) -> stream.Next {
-  stream.next(ctx, people.local_user, turn.id, 0)
+  stream.next(ctx, api_caller.TokenHolder, turn.id, 0)
 }
 
 pub fn an_open_stream_gives_its_reader_the_page_test() -> Nil {
@@ -89,6 +91,23 @@ pub fn an_open_stream_waits_while_a_right_is_unknown_test() -> Nil {
   use ctx, _, turn <- with_correction
   assert next(silent(ctx), turn) == stream.Retry
   assert next(owned_by(ctx, Error(rights.TryAgain)), turn) == stream.Retry
+}
+
+/// The session of a browser is asked for every page, and a database that is
+/// away does not end it.
+pub fn an_open_stream_ends_with_the_session_of_its_reader_test() -> Nil {
+  use ctx, _, turn <- with_correction
+  let assert Ok(people.SignedIn(cookie:, ..)) = people.sign_in_local(ctx.people)
+  let assert Ok(visit) = people.resume_session(ctx.people, ctx.company, cookie:)
+  let next = fn(ctx) {
+    stream.next(ctx, api_caller.Browser(visit:, cookie:), turn.id, 0)
+  }
+  let assert stream.Send(..) = next(ctx)
+  broken.database_away(ctx, fn(away) {
+    assert next(Context(..ctx, people: away.people)) == stream.Retry
+  })
+  let assert Ok(Nil) = people.sign_out(ctx.people, cookie:)
+  assert next(ctx) == stream.Stop
 }
 
 pub fn a_refused_request_is_not_sent_again_for_a_person_who_left_test() -> Nil {
