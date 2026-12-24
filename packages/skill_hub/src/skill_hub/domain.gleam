@@ -82,6 +82,7 @@ pub type Proposal {
   )
 }
 
+/// What moves a version on: into review, out of it to everybody, or back.
 pub type Step {
   Submit
   Publish
@@ -94,6 +95,8 @@ pub type Outcome {
   Repeated
 }
 
+/// One problem and the file that has it. `file` is empty when it is about the
+/// skill as a whole.
 pub type Finding {
   Finding(file: String, problem: Problem)
 }
@@ -131,6 +134,8 @@ pub type Problem {
   OtherName(name: String)
 }
 
+/// `refusal` is the type of the store, so the rules do not depend on the
+/// registry.
 pub type Refusal(refusal) {
   /// A value refused before it reached a table. The field is named.
   Invalid(field: String)
@@ -269,6 +274,7 @@ pub fn decide(
 /// The limit of the registry for one version, where a proposal ends up.
 const body_byte_limit = 1_000_000
 
+/// Whether the registry would take the files, all of them as one text.
 pub fn check_size(body: String) -> Result(Nil, Refusal(refusal)) {
   case bit_array.byte_size(bit_array.from_string(body)) <= body_byte_limit {
     True -> Ok(Nil)

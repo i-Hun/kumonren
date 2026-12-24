@@ -11,18 +11,24 @@ import skill_hub/domain.{
   type Proposal, type Stored,
 }
 
+/// `seen` is the digest of the text that the person changed, `None` for a new
+/// version.
 pub type Draft {
   Draft(version: Int, text: String, seen: Option(String), person: String)
 }
 
+/// A step for the version that has exactly this text.
 pub type Change {
   Change(version: Int, sha256: String, step: domain.Step, person: String)
 }
 
+/// A change of the access under the next number, which another one may take
+/// first.
 pub type NewAccess {
   NewAccess(with: String, number: Int, given: Bool, person: String)
 }
 
+/// `body` is the bundle of the files and `sha256` its digest.
 pub type NewProposal {
   NewProposal(
     id: String,
@@ -37,6 +43,7 @@ pub type NewProposal {
   )
 }
 
+/// The decision of a person who acts for one of `scopes`.
 pub type NewDecision {
   NewDecision(
     scopes: List(String),
@@ -47,6 +54,8 @@ pub type NewDecision {
   )
 }
 
+/// Versions and labels live in the registry; cards, sharing and proposals in
+/// tables of this module.
 pub type Store(refusal) {
   Store(
     save_draft: fn(Key, Draft) -> Result(Outcome, refusal),

@@ -8,6 +8,7 @@ import skill_hub/ports
 import skill_hub/postgres as shared
 import skill_hub/propose/sql
 
+/// `False` when the id is taken: nothing was written.
 pub fn add(
   db: pog.Connection,
   new: ports.NewProposal,

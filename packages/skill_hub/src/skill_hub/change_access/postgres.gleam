@@ -11,6 +11,8 @@ import skill_hub/domain
 import skill_hub/ports
 import skill_hub/postgres as shared
 
+/// The newest change for this scope, which decides. `None` when it never had
+/// the skill.
 pub fn last(
   db: pog.Connection,
   skill: domain.Key,
@@ -30,6 +32,7 @@ pub fn last(
   })
 }
 
+/// `False` when another change took the number first: nothing was written.
 pub fn add(
   db: pog.Connection,
   skill: domain.Key,

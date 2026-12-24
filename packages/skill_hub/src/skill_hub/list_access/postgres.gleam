@@ -9,6 +9,8 @@ import skill_hub/domain
 import skill_hub/list_access/sql
 import skill_hub/postgres as shared
 
+/// By scope and number. The caller has checked that the person acts for the
+/// owner.
 pub fn list(
   db: pog.Connection,
   skill: domain.Key,

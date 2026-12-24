@@ -37,6 +37,7 @@ pub type DecodeError {
   OtherFormat(number: Int)
 }
 
+/// The files as they were saved. They are not checked here.
 pub fn decode(text: String) -> Result(List(File), DecodeError) {
   let file = {
     use path <- decode.field("path", decode.string)

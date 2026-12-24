@@ -10,6 +10,8 @@ import skill_hub/check
 import skill_hub/domain
 import skill_hub/ports
 
+/// The person chooses `id`, so a repeat after a lost answer proposes nothing
+/// twice.
 pub type Command {
   Command(
     skill: domain.Key,

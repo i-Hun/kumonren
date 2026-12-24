@@ -5,6 +5,7 @@ import gleam/result
 import skill_hub/domain
 import skill_hub/ports
 
+/// `seen` is the number of the last change that the person saw, 0 without one.
 pub type Command {
   Command(
     skill: domain.Key,
@@ -15,6 +16,8 @@ pub type Command {
   )
 }
 
+/// Only the owner may do it. The same change of the same person again is
+/// `Repeated`.
 pub fn handle(
   store: ports.Store(refusal),
   command: Command,
