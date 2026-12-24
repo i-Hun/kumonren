@@ -40,6 +40,13 @@ type Correction {
   NotTaken
 }
 
+/// What became of a batch that the run wants to save.
+type Recording {
+  Recorded
+  /// The saved turn was stopped here.
+  StoppedBefore
+}
+
 /// How the turn ended in the hub.
 type SavedEnd {
   StoppedByPerson
@@ -192,7 +199,7 @@ fn record(
   let stored = {
     use cursor <- consume(tape)
     case cursor.remaining {
-      [] if cursor.stop == ending.Met -> Ok(#(cursor, False))
+      [] if cursor.stop == ending.Met -> Ok(#(cursor, StoppedBefore))
       [Save(saved, messages), ..rest] -> {
         use <- bool.guard(
           position != cursor.position,
@@ -218,14 +225,14 @@ fn record(
               [message, ..acc]
             }),
           )
-        Ok(#(updated, True))
+        Ok(#(updated, Recorded))
       }
       _ -> Error(wrong(cursor, divergence.JournalWrite))
     }
   }
   case stored {
-    Ok(True) -> Ok(Nil)
-    Ok(False) -> Error(agent_loop.denied("turn_stopped"))
+    Ok(Recorded) -> Ok(Nil)
+    Ok(StoppedBefore) -> Error(agent_loop.denied("turn_stopped"))
     Error(error) -> Error(error)
   }
 }
