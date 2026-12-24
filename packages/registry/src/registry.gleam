@@ -32,6 +32,7 @@ import registry/read_history/handler as read_history_handler
 import registry/read_version/handler as read_version_handler
 import registry/save_draft/handler as save_draft_handler
 
+/// What the text describes. This module never reads it.
 pub type Kind {
   Skill
   McpServer
@@ -43,6 +44,7 @@ pub type Record {
   Record(scope: String, kind: Kind, name: String)
 }
 
+/// `Published` and `Rejected` are final.
 pub type State {
   Draft
   InReview
@@ -50,12 +52,14 @@ pub type State {
   Rejected
 }
 
+/// How a version moves on: into review, or out of it.
 pub type Step {
   Submit
   Publish
   Reject
 }
 
+/// One text of a record, without the text itself. `number` counts from 1.
 pub type Version {
   Version(
     number: Int,
@@ -69,6 +73,7 @@ pub type Version {
   )
 }
 
+/// One move of a label. `number` counts the moves of this label from 1.
 pub type Move {
   Move(
     label: String,
@@ -85,6 +90,7 @@ pub type History {
   History(versions: List(Version), moves: List(Move))
 }
 
+/// Which version of a record to read.
 pub type Selector {
   /// A version in any state.
   Numbered(Int)
@@ -98,6 +104,7 @@ pub type Outcome {
   Repeated
 }
 
+/// Why nothing was done. After `TryAgain` the outcome may be unknown.
 pub type Refusal {
   /// A value refused before it reached a table. The field is named.
   Invalid(field: String)
@@ -284,6 +291,8 @@ pub fn list_newest(
   |> answer(list.map(_, listed(_, kind)))
 }
 
+/// Every version and every move, for those who write there: it shows drafts and
+/// rejected versions.
 pub fn read_history(
   store: Store,
   scopes scopes: List(String),

@@ -5,6 +5,8 @@ import gleam/result
 import registry/domain
 import registry/ports
 
+/// `seen` is `None` for a new version, else the digest of the draft that was
+/// changed.
 pub type Command {
   Command(
     scopes: List(String),
@@ -18,6 +20,7 @@ pub type Command {
   )
 }
 
+/// The first version creates the record.
 pub fn handle(
   store: ports.Store,
   command: Command,
