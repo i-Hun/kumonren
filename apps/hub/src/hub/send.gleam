@@ -22,6 +22,7 @@ import sessions
 import storage
 import wisp.{type Request, type Response}
 
+/// The model calls the tool by this name.
 pub const tool = "send"
 
 const arguments_text =
@@ -36,6 +37,8 @@ pub fn granted(context: Context, tools: List(String)) -> List(String) {
   }
 }
 
+/// The answer is what the model reads, whether the call was sent, waits or was
+/// refused.
 pub fn handle(request: Request, context: Context, turn_id: String) -> Response {
   use _ <- turn_access.require_turn(request, context, turn_id)
   use _ <- turn_access.require_key(request)

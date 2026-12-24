@@ -17,12 +17,16 @@ import gleam/string
 /// Exit codes of the scripts below.
 pub const no_file = 80
 
+/// The file is not UTF-8 text or holds a null character.
 pub const not_text = 81
 
+/// The text to replace is not in the file.
 pub const not_found = 82
 
+/// The text to replace occurs more than once.
 pub const not_unique = 83
 
+/// Time limit of every tool but bash.
 pub const file_seconds = 60
 
 /// Refuses what is not a regular file, such as a pipe that nobody writes to,

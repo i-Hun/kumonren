@@ -10,6 +10,7 @@ const timeout_ms = 15_000
 /// Bytes of a reply. A thousand posts of the longest text are less.
 const reply_limit = 20_000_000
 
+/// Why there is no reply. `Refused` is any status that is not 2xx.
 pub type Failure {
   Refused(status: Int)
   NoReply(ffi.HttpFailure)
@@ -17,6 +18,7 @@ pub type Failure {
   NotText
 }
 
+/// The body of the reply. `url` is the whole address.
 pub fn get(url: String, token: String) -> Result(String, Failure) {
   ffi.http_request(
     method: ffi.HttpGet,
@@ -27,6 +29,8 @@ pub fn get(url: String, token: String) -> Result(String, Failure) {
   |> answer
 }
 
+/// The body of the reply. After `NoReply` the server may still have done the
+/// work.
 pub fn post(
   url: String,
   token: String,

@@ -16,6 +16,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 
+/// The transcript without the marks about calls.
 pub fn messages(entries: List(domain.Entry)) -> List(ports.Message) {
   list.filter_map(entries, fn(entry) {
     case entry {
@@ -63,6 +64,7 @@ pub fn started(entries: List(domain.Entry)) -> List(String) {
   })
 }
 
+/// How many model answers the turn has used of its limit.
 pub fn assistant_count(messages: List(ports.Message)) -> Int {
   list.fold(messages, 0, fn(count, message) {
     case message {
@@ -91,6 +93,7 @@ fn cut_replies_loop(messages: List(ports.Message), count: Int) -> Int {
   }
 }
 
+/// The ids of all calls that the model has made in these messages.
 pub fn call_ids(messages: List(ports.Message)) -> List(String) {
   list.filter_map(messages, fn(message) {
     case message {
@@ -209,6 +212,8 @@ fn asks_exclusive(tools: List(tools.Tool), name: String) -> Bool {
   }
 }
 
+/// Whether a started call without a result may be looked up by running it
+/// again.
 pub fn is_recorded(tools: List(tools.Tool), call: ports.ToolCall) -> Bool {
   case find_tool(tools, call.name) {
     Ok(tool) -> tool.mode == tools.Recorded
@@ -231,6 +236,7 @@ pub fn invalid_call_to_string(invalid: InvalidCall) -> String {
   }
 }
 
+/// The error names the tools that the model does have.
 pub fn find_tool(
   tools: List(tools.Tool),
   name: String,
@@ -274,6 +280,7 @@ fn arguments_object(arguments: String) -> Bool {
   }
 }
 
+/// The calls that can run; the others get their result without running.
 pub fn executable(
   calls: List(ports.ToolCall),
   tools: List(tools.Tool),

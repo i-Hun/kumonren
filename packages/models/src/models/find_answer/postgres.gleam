@@ -8,6 +8,7 @@ import models/ports
 import pog
 import storage
 
+/// Runs in the transaction of the caller and does not read the text.
 pub fn has_answer(
   tx: pog.Connection,
   request_id: String,
@@ -18,6 +19,8 @@ pub fn has_answer(
   found.rows != []
 }
 
+/// The caller compares `input_digest`: the id may have been used for another
+/// input.
 pub fn find(
   db: pog.Connection,
   request_id: String,
@@ -42,6 +45,7 @@ pub fn find(
   }
 }
 
+/// The failure of the database in the words of the port.
 pub fn answer_error(failure: storage.Failure) -> ports.AnswerError {
   case failure {
     storage.Unavailable -> ports.AnswersUnavailable

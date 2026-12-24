@@ -23,6 +23,8 @@ pub fn read_call(text: String) -> Result(#(String, String), json.DecodeError) {
   json.parse(text, decoder)
 }
 
+/// An object with sorted keys. It refuses a number that the gateway would
+/// change.
 pub fn parse(text: String) -> Result(Json, json.DecodeError) {
   json.parse(text, object())
 }

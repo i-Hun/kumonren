@@ -8,6 +8,7 @@ import skill_hub/change_state/sql
 import skill_hub/domain
 import skill_hub/postgres as shared
 
+/// A digest that has a card already keeps it.
 pub fn keep_card(
   db: pog.Connection,
   sha256: String,

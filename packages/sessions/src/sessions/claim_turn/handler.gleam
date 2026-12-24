@@ -5,10 +5,13 @@ import sessions/domain
 import sessions/ports.{type StoreError, type TurnStore}
 import sessions/refusal.{type Refusal}
 
+/// `claim_key` is new for every claim and stays the same for its repeats.
+/// `per_session` says that turns run in sandboxes.
 pub type Command {
   Command(claim_key: String, lease_seconds: Int, sandboxes: domain.Sandboxes)
 }
 
+/// A busy sandbox gives `NothingToClaim`, as if no turn waited.
 pub fn handle(
   store: TurnStore,
   command: Command,

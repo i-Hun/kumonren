@@ -8,6 +8,7 @@ import registry
 import skill_hub/domain.{type Key, type Listed, type Outcome, type Stored}
 import skill_hub/ports
 
+/// By the rules of the registry: only the newest version can be a draft.
 pub fn save_draft(
   versions: registry.Store,
   key: Key,
@@ -25,6 +26,7 @@ pub fn save_draft(
   |> result.map(outcome)
 }
 
+/// By the rules of the registry, for a text that this module has checked.
 pub fn change_state(
   versions: registry.Store,
   key: Key,
@@ -46,6 +48,7 @@ pub fn change_state(
   |> result.map(outcome)
 }
 
+/// The version by its number in any state, or the published one under a label.
 pub fn read(
   versions: registry.Store,
   key: Key,
@@ -69,6 +72,8 @@ pub fn owned(
   |> result.replace(Nil)
 }
 
+/// The versions under a label of all skills in `scopes` and of the single ones,
+/// given as scope and name.
 pub fn list_label(
   versions: registry.Store,
   scopes: List(String),
@@ -91,6 +96,8 @@ pub fn list_label(
   )
 }
 
+/// The digest of the version if any label has ever shown it. `None` for one
+/// that nobody could use.
 pub fn shown(
   versions: registry.Store,
   key: Key,

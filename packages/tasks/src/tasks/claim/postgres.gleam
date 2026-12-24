@@ -9,6 +9,8 @@ import tasks/domain
 import tasks/ports
 import tasks/postgres as shared
 
+/// Of two workers that claim at once, one gets the task. An expired lease ends
+/// here, not by itself.
 pub fn claim(
   db: pog.Connection,
   journal: shared.Journal,

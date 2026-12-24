@@ -7,6 +7,7 @@ import mcp_calls/call_tool/reply.{type Reply}
 import mcp_calls/output_schema.{type Schema}
 import mcp_calls/ports.{type Gateway}
 
+/// One call. Its permission and its record are the matter of the caller.
 pub type Command {
   Command(
     /// Of the turn: the gateway and the hub check it.
@@ -33,6 +34,7 @@ pub type CallError {
   ReplyNotRead(error: reply.NoAnswer)
 }
 
+/// Sends once and never repeats, whatever comes back.
 pub fn handle(gateway: Gateway, command: Command) -> Result(Reply, CallError) {
   let Command(token:, call_id:, server:, tool:, protocol:, arguments:, output:) =
     command

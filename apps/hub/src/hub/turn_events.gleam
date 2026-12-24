@@ -33,6 +33,7 @@ pub type Plan {
   Fail(status: Int, code: String)
 }
 
+/// Reads the header `Last-Event-ID`.
 pub fn cursor(header: Option(String)) -> Cursor {
   case header {
     None -> Start

@@ -32,17 +32,20 @@ import memory/ports
 import memory/share_record/handler as share_handler
 import pog
 
+/// Whose record it is. `Team` holds the name without `team/`.
 pub type Owner {
   Personal(person: String)
   Team(name: String)
 }
 
+/// How the record came to be. The author stays the same after a correction.
 pub type Origin {
   Written(author: String)
   /// A copy that its author shared. `source_id` is the personal record.
   Shared(author: String, source_id: String)
 }
 
+/// One record with its whole text.
 pub type Record {
   Record(
     record_id: String,
@@ -65,6 +68,7 @@ pub type Copy {
   Copy(record_id: String, outcome: Outcome)
 }
 
+/// Why nothing was read or written.
 pub type Refusal {
   /// A value refused before it reached a table. The field is named.
   Invalid(field: String)
@@ -78,9 +82,12 @@ pub type Refusal {
   Failed(detail: String)
 }
 
+/// Its functions are for this module; other packages only pass it on.
 pub type Store =
   ports.Store
 
+/// The records in the database of the hub. Access is read from the tables of
+/// people and rights there.
 pub fn postgres(db: pog.Connection) -> Store {
   adapters.postgres(db)
 }

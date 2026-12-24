@@ -19,24 +19,30 @@ pub type NotASecret {
   NotASecret
 }
 
+/// The encryption failed. The text is not in the error.
 pub type SealError {
   NotSealed
 }
 
+/// Why a sealed text cannot be read.
 pub type UnsealError {
   /// Sealed with another secret, or changed since.
   NotOpened
   NotText
 }
 
+/// 32 random bytes of the operating system.
 pub fn new() -> Secret {
   Secret(crypto.strong_random_bytes(secret_bytes))
 }
 
+/// For the cookie only. The text is the secret itself.
 pub fn to_text(secret: Secret) -> String {
   encode(secret.bytes)
 }
 
+/// Any 32 bytes in this encoding pass; only the database knows whether they are
+/// a session.
 pub fn from_text(text: String) -> Result(Secret, NotASecret) {
   case bit_array.base64_url_decode(text) {
     Ok(<<_:bytes-size(secret_bytes)>> as bytes) -> Ok(Secret(bytes))
@@ -63,6 +69,7 @@ pub fn seal(secret: Secret, text: String) -> Result(BitArray, SealError) {
   |> result.replace_error(NotSealed)
 }
 
+/// The text that `seal` got with the same secret.
 pub fn unseal(secret: Secret, sealed: BitArray) -> Result(String, UnsealError) {
   ffi.aes_open(sealed, key(secret, "seal"), <<digest(secret):utf8>>)
   |> result.replace_error(NotOpened)
@@ -71,6 +78,8 @@ pub fn unseal(secret: Secret, sealed: BitArray) -> Result(String, UnsealError) {
   })
 }
 
+/// Takes equally long wherever the texts differ, so the time tells nothing
+/// about a secret.
 pub fn same(a: String, b: String) -> Bool {
   crypto.secure_compare(<<a:utf8>>, <<b:utf8>>)
 }

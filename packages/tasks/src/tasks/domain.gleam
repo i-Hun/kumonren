@@ -33,6 +33,7 @@ import gleam/list
 import gleam/option.{type Option, Some}
 import gleam/result
 
+/// What a task is now. `Done` and `Cancelled` are final.
 pub type Status {
   Todo
   Ready
@@ -43,12 +44,14 @@ pub type Status {
   Cancelled
 }
 
+/// Who makes a move. The caller of the module has checked who somebody is.
 pub type Actor {
   Owner
   Worker
   System
 }
 
+/// What happened to a task. The table above says which status it leads to.
 pub type Event {
   ParentsFinished
   ParentAdded
@@ -80,12 +83,14 @@ pub type Acceptance {
   NoReview
 }
 
+/// Why a worker cannot go on.
 pub type BlockReason {
   NeedsInput
   NoAccess
   Transient
 }
 
+/// Why a rule says no.
 pub type Refusal {
   /// A value refused before it reached a table. The field is named.
   Invalid(field: String)
@@ -105,7 +110,7 @@ pub type Step {
   AlreadyDone
 }
 
-/// `parents` are sorted and unique, see `new_task`.
+/// `parents` are sorted and unique, see `checks.check_new_task`.
 pub type NewTask {
   NewTask(
     board_id: String,
@@ -118,6 +123,7 @@ pub type NewTask {
   )
 }
 
+/// One task with all that a board shows of it.
 pub type Task {
   Task(
     task_id: String,
@@ -133,15 +139,18 @@ pub type Task {
   )
 }
 
+/// The child waits until the parent is done.
 pub type Link {
   Link(board_id: String, parent_id: String, child_id: String)
 }
 
+/// What to do with a link.
 pub type LinkChange {
   Add
   Remove
 }
 
+/// A worker asks for a task. `claim_key` makes a repeat known.
 pub type ClaimRequest {
   ClaimRequest(
     board_id: String,
@@ -224,6 +233,7 @@ pub type Move {
   Unchanged
 }
 
+/// The whole table of moves. Every other one is `NotAllowed`.
 pub fn transition(
   status: Status,
   actor: Actor,
@@ -261,6 +271,7 @@ pub fn transition(
   }
 }
 
+/// What the moves need of a locked row.
 pub fn facts(current: Current) -> Facts {
   Facts(parents: current.parents, acceptance: current.acceptance)
 }
@@ -320,6 +331,7 @@ pub fn answer_attempt(
   |> result.map(MoveTo)
 }
 
+/// A cancelled task is a repeat; one that is done is refused.
 pub fn cancel(current: Current) -> Result(Move, Refusal) {
   use <- bool.guard(when: current.status == Cancelled, return: Ok(Unchanged))
   transition(current.status, Owner, Cancel, facts(current))

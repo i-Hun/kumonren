@@ -27,6 +27,7 @@ import usage/set_budget/handler as set_budget_handler
 import usage/set_limit/handler as set_limit_handler
 import usage/settle/handler as settle_handler
 
+/// Why nothing was written or permitted.
 pub type Refusal {
   /// A value refused before it reached a table. The field is named.
   Invalid(field: String)
@@ -54,9 +55,12 @@ pub type Outcome {
   Repeated
 }
 
+/// Its functions are for this module; other packages only pass it on.
 pub type Store =
   ports.Store
 
+/// The money of an account in a period, in microdollars. `reserved_micro` is
+/// held for requests without a price.
 pub type Budget {
   Budget(limit_micro: Int, reserved_micro: Int, settled_micro: Int)
 }
@@ -111,8 +115,11 @@ pub type Drift {
   )
 }
 
+/// The budgets in the database of the hub. Each step is a transaction of its
+/// own.
 pub const postgres = adapters.postgres
 
+/// Whether this request id was ever reserved, in any state.
 pub const has_reservation = reserve_postgres.has_reservation
 
 /// For commands of the operator: their settlement is also in the action log.
@@ -128,6 +135,7 @@ pub fn admission_in(store: Store, tx: pog.Connection) -> Store {
   )
 }
 
+/// Creates the budget or changes its limit. What is spent stays.
 pub fn set_budget(
   store: Store,
   account account: String,
@@ -210,6 +218,8 @@ pub fn sent_age_ms(
   store.sent_age_ms(request_id) |> result.map_error(store_error_to_refusal)
 }
 
+/// Replaces the held maximum by the real price. The same numbers again are
+/// `Repeated`, others `SettledDifferently`.
 pub fn settle(
   store: Store,
   request_id request_id: String,
@@ -232,6 +242,7 @@ pub fn settle(
   |> result.map_error(store_error_to_refusal)
 }
 
+/// Gives the money back. Only a request that was not sent can be released.
 pub fn release(
   store: Store,
   request_id request_id: String,
@@ -259,6 +270,7 @@ pub fn drift(db: pog.Connection) -> Result(List(Drift), storage.Failure) {
   )
 }
 
+/// `None` when nobody has set a budget for this period.
 pub fn budget(
   db: pog.Connection,
   account account: String,
@@ -279,6 +291,7 @@ pub fn exhausted(
   read_budget_postgres.exhausted(db, account, period, shares)
 }
 
+/// A turn without requests costs nothing, also one that does not exist.
 pub fn turn_cost(
   db: pog.Connection,
   turn_id turn_id: String,

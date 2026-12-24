@@ -13,6 +13,7 @@ import history/store
 import pog
 import storage
 
+/// Counts the replies of the model, whatever a summary covers.
 pub fn reply_count(
   tx: pog.Connection,
   turn_id: String,
@@ -26,6 +27,7 @@ pub fn reply_count(
   }
 }
 
+/// Every event in order. A row that cannot be read fails the whole list.
 pub fn read(
   db: pog.Connection,
   turn_id: String,
@@ -36,6 +38,7 @@ pub fn read(
   })
 }
 
+/// Like `read`, but an event outside of a batch is a defect.
 pub fn members(
   db: pog.Connection,
   turn_id: String,

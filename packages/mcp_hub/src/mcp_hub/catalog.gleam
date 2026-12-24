@@ -27,6 +27,7 @@ pub type Protocol {
   WithSession
 }
 
+/// What a call of the tool needs.
 pub type Mode {
   Allow
   /// A person is asked about each call.
@@ -39,9 +40,11 @@ pub type Switch {
   Off
 }
 
+/// What of an answer the model may see.
 pub type Output =
   mcp_calls.OutputSchema
 
+/// One tool as the published text describes it.
 pub type Tool {
   Tool(
     name: String,
@@ -54,6 +57,7 @@ pub type Tool {
   )
 }
 
+/// A text that `read` accepted.
 pub type Server {
   Server(
     url: String,
@@ -88,6 +92,7 @@ const path_characters =
 /// Bytes of a text.
 const body_limit = 500_000
 
+/// Up to 63 lower-case letters, digits and inner hyphens.
 pub fn valid_name(name: String) -> Bool {
   made_of(name, name_characters, name_limit)
   && !string.starts_with(name, "-")
@@ -110,6 +115,7 @@ pub type ServerProblem {
   BadTool(name: String, problem: ToolProblem)
 }
 
+/// What is wrong with one tool of the text.
 pub type ToolProblem {
   NameNotAllowed
   NameTwice
@@ -176,6 +182,7 @@ pub type Transport {
   Encrypted
 }
 
+/// Whether `address` can read it.
 pub fn valid_url(url: String) -> Bool {
   address(url).host != ""
 }
@@ -227,6 +234,7 @@ pub fn address(url: String) -> Address {
   }
 }
 
+/// The date that names this revision of MCP.
 pub fn protocol_text(protocol: Protocol) -> String {
   case protocol {
     Stateless -> "2026-07-28"
@@ -310,6 +318,7 @@ pub type NotAReference {
   NotAReference(text: String)
 }
 
+/// The server and the tool. Whether they exist is not checked.
 pub fn read_reference(
   reference: String,
 ) -> Result(#(String, String), NotAReference) {

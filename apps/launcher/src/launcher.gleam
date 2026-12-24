@@ -31,6 +31,7 @@ fn start_failure_to_string(failure: StartFailure) -> String {
   }
 }
 
+/// Serves until the process is killed. It panics when it cannot start.
 pub fn main() -> Nil {
   wisp.configure_logger()
   let started =

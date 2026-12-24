@@ -7,6 +7,8 @@ import models/save_answer/sql
 import pog
 import storage
 
+/// An answer is never replaced: a second one under the same id is
+/// `AnswersFailed`.
 pub fn save(
   db: pog.Connection,
   request_id: String,

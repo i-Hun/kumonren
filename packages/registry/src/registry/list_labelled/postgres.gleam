@@ -9,6 +9,7 @@ import registry/list_labelled/sql
 import registry/ports
 import registry/postgres as shared
 
+/// A row with an unknown state fails the whole list.
 pub fn list(
   db: pog.Connection,
   wanted: ports.Wanted,

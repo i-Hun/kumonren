@@ -13,6 +13,8 @@ import gleam/list
 import gleam/result
 import gleam/string
 
+/// Why there is no whole reply. Only after `TlsRefused` and `NotConnected` it is
+/// sure that the server got no request.
 pub type Failure {
   TimedOut
   TlsRefused
@@ -47,15 +49,18 @@ pub type Answer(state) {
 /// Time on top of the timeout for a fold that still works on the last bytes.
 pub const fold_grace_ms = 1000
 
+/// Starts what `httpc` needs. Safe to call before every request.
 pub fn start() -> Result(Nil, application.Failure) {
   application.start(["inets", "ssl"])
 }
 
+/// Header names and values as `httpc` takes them.
 pub fn request_headers(headers: Headers) -> List(#(Charlist, Charlist)) {
   use header <- list.map(headers)
   #(charlist.from_string(header.0), charlist.from_string(header.1))
 }
 
+/// One attempt: no redirect is followed and nothing is sent again.
 pub fn request_options(timeout_ms: Int) -> List(#(Atom, Dynamic)) {
   named([
     #("timeout", dynamic.int(timeout_ms)),
@@ -64,6 +69,7 @@ pub fn request_options(timeout_ms: Int) -> List(#(Atom, Dynamic)) {
   ])
 }
 
+/// Bodies as binaries and IPv6 before IPv4, with `more` on top.
 pub fn client_options(
   more: List(#(String, Dynamic)),
 ) -> List(#(Atom, Dynamic)) {
@@ -216,9 +222,12 @@ fn connect_failure(reason: Dynamic) -> Failure {
   }
 }
 
+/// A process as an option of `httpc`.
 @external(erlang, "gleam_stdlib", "identity")
 pub fn pid_to_dynamic(pid: Pid) -> Dynamic
 
+/// Stops an asynchronous request. Messages that it sent before may still
+/// arrive.
 @external(erlang, "httpc", "cancel_request")
 pub fn cancel(request_id: Dynamic) -> Nil
 

@@ -14,6 +14,8 @@ import sessions
 import storage
 import wisp.{type Request, type Response}
 
+/// A question and a warning: an earlier send of the same tool in this turn may
+/// have arrived.
 pub type Card {
   Card(question: approvals.Question, earlier_calls: EarlierCalls)
 }
@@ -49,6 +51,7 @@ pub fn card(
   }
 }
 
+/// The arguments are the exact text that the yes is for, not JSON inside JSON.
 pub fn to_json(card: Card) -> json.Json {
   let question = card.question
   json.object([
@@ -74,6 +77,7 @@ pub type Answer {
   )
 }
 
+/// The body has to name the action that the person saw by its digest.
 pub fn answer(request: Request, context: Context, to: Answer) -> Response {
   use body <- wisp.require_json(request)
   let decoder = {

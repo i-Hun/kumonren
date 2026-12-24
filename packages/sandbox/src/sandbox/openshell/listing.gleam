@@ -34,6 +34,7 @@ pub fn observed(sandbox: Fields) -> Result(State, Malformed) {
   phase(wire.get_number(status, 6))
 }
 
+/// A broken one counts too, because it may still take memory.
 pub fn is_awake(state: State) -> Bool {
   state != domain.Stopped
 }

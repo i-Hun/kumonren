@@ -20,6 +20,7 @@ import wisp.{type Request, type Response}
 /// browser send the cookie, but it cannot know the key.
 pub const form_key_header = "x-form-key"
 
+/// A request that was let in, and by what.
 pub type Caller {
   /// Whoever has the token acts as the local user.
   TokenHolder
@@ -37,6 +38,7 @@ pub type Shown {
   Cookie(cookie: String)
 }
 
+/// Whom the request is for. The holder of the token is the local user.
 pub fn person(caller: Caller) -> Person {
   case caller {
     TokenHolder -> people.local_user
@@ -70,6 +72,7 @@ pub fn admit(
   }
 }
 
+/// Lets the request through to `next`, or answers why not.
 pub fn require(
   request: Request,
   context: Context,
@@ -81,10 +84,12 @@ pub fn require(
   }
 }
 
+/// The refusal as JSON with its code.
 pub fn answer(refused: Refused) -> Response {
   reply.problem(refused.code, refused.status)
 }
 
+/// A wrong token is refused, even when a good cookie comes with it.
 pub fn shown(
   request: HttpRequest(body),
   context: Context,
@@ -123,6 +128,7 @@ pub fn check_form_key(
   }
 }
 
+/// Nobody knows now whether the caller may go on.
 pub type NotChecked {
   /// The store of the sessions gave no answer.
   SessionNotChecked(detail: String)

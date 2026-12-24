@@ -30,6 +30,8 @@ fn start_failure_to_string(failure: StartFailure) -> String {
   }
 }
 
+/// Serves turns until its workers have stopped, after a signal or a defect.
+/// Both end with exit status 1.
 pub fn main() -> Nil {
   logging.configure()
   case config.load() |> result.map_error(InvalidConfig) |> result.try(serve) {

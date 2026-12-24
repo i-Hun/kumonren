@@ -6,6 +6,7 @@ import sandbox/domain.{
   type Command, type Denial, type Name, type Output, type State,
 }
 
+/// Why the driver did not do a step, or why nobody knows.
 pub type DriverError {
   /// No answer, so the outcome is unknown. Everything but `run` may be repeated.
   Unavailable(detail: String)
@@ -15,6 +16,7 @@ pub type DriverError {
   Refused(detail: String)
 }
 
+/// What runs sandboxes. Its names and commands are checked already.
 pub type Driver {
   Driver(
     state: fn(Name) -> Result(State, DriverError),

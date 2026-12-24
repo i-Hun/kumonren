@@ -6,6 +6,7 @@ import gleam/erlang/atom.{type Atom}
 
 const seed_bytes = 32
 
+/// Why there is no public key or signature.
 pub type Failure {
   /// A private key is 32 bytes.
   WrongKeySize(bytes: Int)
@@ -20,6 +21,8 @@ pub fn public_key(private_key: BitArray) -> Result(BitArray, Failure) {
   Ok(public_key)
 }
 
+/// The signature, 64 bytes. The private key is the 32 bytes that `public_key`
+/// takes.
 pub fn sign(
   message: BitArray,
   private_key: BitArray,
@@ -34,6 +37,7 @@ pub fn sign(
   ))
 }
 
+/// A public key that is not 32 bytes long verifies nothing.
 pub fn verify(
   message: BitArray,
   signature: BitArray,

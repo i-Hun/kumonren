@@ -7,6 +7,7 @@ import gleam/http/request
 import gleam/option.{type Option, None, Some}
 import gleam/string
 
+/// The address without a trailing slash, and the token of the bot.
 pub type Settings {
   Settings(url: String, token: String)
 }

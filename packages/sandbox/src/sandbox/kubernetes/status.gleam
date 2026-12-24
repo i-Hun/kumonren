@@ -11,6 +11,7 @@ import sandbox/kubernetes/api.{type Answer, type ExecFailure, type Failure}
 import sandbox/kubernetes/manifest
 import sandbox/ports.{type DriverError}
 
+/// What matters of a pod. `phase` is the word of Kubernetes.
 pub type Pod {
   Pod(deletion: Deletion, phase: String, container: Container, root: Root)
 }
@@ -27,16 +28,20 @@ pub type Root {
   WritableRoot
 }
 
+/// What the one container of the pod does. `Waiting` also when it is not listed
+/// yet.
 pub type Container {
   Ready
   Terminated
   Waiting
 }
 
+/// What matters of the claim of a disk.
 pub type Claim {
   Claim(deletion: Deletion)
 }
 
+/// Decides from both objects. `None` is an object that is not there.
 pub fn state(pod: Option(Pod), claim: Option(Claim)) -> State {
   case pod {
     None ->
@@ -70,6 +75,7 @@ fn pod_state(pod: Pod) -> State {
   }
 }
 
+/// Reads the JSON of a pod.
 pub fn read_pod(body: String) -> Result(Pod, json.DecodeError) {
   let decoder = {
     use deletion <- decode.field("metadata", deletion())
@@ -143,6 +149,7 @@ pub fn read_awake(body: String) -> Result(List(Name), json.DecodeError) {
   }
 }
 
+/// Reads the JSON of a claim.
 pub fn read_claim(body: String) -> Result(Claim, json.DecodeError) {
   let decoder = {
     use deletion <- decode.field("metadata", deletion())
@@ -177,6 +184,8 @@ pub fn refusal(answer: Answer) -> DriverError {
   }
 }
 
+/// A call without an answer may be repeated. One without a token was never
+/// sent.
 pub fn failure(failure: Failure) -> DriverError {
   case failure {
     api.NoAnswer(detail:) -> ports.Unavailable("Kubernetes: " <> detail)
@@ -185,6 +194,7 @@ pub fn failure(failure: Failure) -> DriverError {
   }
 }
 
+/// A pod that is not there means that the command did not run.
 pub fn command_failure(problem: ExecFailure) -> DriverError {
   case problem {
     api.NotConnected(reason) -> failure(reason)

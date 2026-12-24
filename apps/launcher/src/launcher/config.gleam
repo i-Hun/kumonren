@@ -8,6 +8,7 @@ import gleam/string
 import gleam/uri
 import sandbox
 
+/// The settings of the launcher.
 pub type Config {
   Config(
     /// Bearer token of the hub. The keys of single sandboxes come from it.
@@ -49,6 +50,7 @@ pub type Driver {
   )
 }
 
+/// The setting by its name. Its value is not told, because it may be a secret.
 pub type ConfigError {
   Missing(name: String)
   Invalid(name: String)
@@ -59,6 +61,7 @@ const token_minimum = 32
 /// Where Kubernetes puts the token of a pod.
 const account = "/var/run/secrets/kubernetes.io/serviceaccount"
 
+/// Reads the environment of the process.
 pub fn load() -> Result(Config, ConfigError) {
   read(fn(name) { envoy.get(name) |> option.from_result })
 }
@@ -165,6 +168,7 @@ fn check_hub_url(value: String) -> Result(Nil, ConfigError) {
   }
 }
 
+/// For the log of a start that failed.
 pub fn describe(error: ConfigError) -> String {
   case error {
     Missing(name:) -> name <> " is not set"

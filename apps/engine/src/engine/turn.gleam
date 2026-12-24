@@ -19,6 +19,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 
+/// How this engine's part of the turn ended.
 pub type End {
   Answered
   /// The last step is durable. Relinquish the lease outside the renewal loop.
@@ -54,6 +55,8 @@ const poll_ms = 1000
 /// How long a person waits at most until the commands of a stopped turn end.
 const stop_limit_ms = 30_000
 
+/// Works on the turn until it ends or this engine has to let it go. `Answered`,
+/// `Failed` and `Stopped` mean that the hub has confirmed the end.
 pub fn run(
   send: Send,
   turn: Turn,

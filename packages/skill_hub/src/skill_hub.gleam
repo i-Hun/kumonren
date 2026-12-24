@@ -91,12 +91,16 @@ pub type AccessChange =
 pub type Proposal =
   domain.Proposal
 
+/// What the owner says to a proposal. `answer` goes to the person who proposed
+/// it.
 pub type Decision {
   /// The files become the draft with this number.
   Take(version: Int)
   Decline(answer: String)
 }
 
+/// Why nothing was done. A skill that the person may not see is refused as one
+/// that does not exist.
 pub type Refusal {
   CheckFailed(findings: List(Finding))
   /// The label shows a version that was published past this module. A defect:
@@ -112,9 +116,12 @@ pub type Refusal {
   Refused(registry.Refusal)
 }
 
+/// Its functions are for this module; other packages only pass it on.
 pub type Store =
   ports.Store(registry.Refusal)
 
+/// Skills in the registry of the same database, with their sharing and
+/// proposals.
 pub fn postgres(db: pog.Connection) -> Store {
   adapters.postgres(db)
 }

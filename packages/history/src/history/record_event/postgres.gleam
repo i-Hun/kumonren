@@ -28,6 +28,7 @@ pub fn has_batch(
   found.rows != []
 }
 
+/// One event in a transaction of its own.
 pub fn record(db: pog.Connection, entry: Entry) -> Result(Receipt, StoreError) {
   use tx <- storage.transaction(db, on_failure: store.store_error)
   append(tx, entry)

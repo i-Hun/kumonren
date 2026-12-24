@@ -18,6 +18,7 @@ pub fn listed(task: tasks.Task) -> Json {
   })
 }
 
+/// `parts` are the tasks that this one waits for.
 pub fn view(task: tasks.Task, detail: Detail) -> Json {
   let body = case detail {
     WithBody -> [#("body", json.string(task.body))]

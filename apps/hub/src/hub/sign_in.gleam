@@ -28,6 +28,7 @@ const guest_cookie = "kumoren_guest"
 
 const guest_seconds = 3600
 
+/// Serves the paths of sign-in and sign-out that this installation has.
 pub fn handle(request: Request, ctx: Context) -> Response {
   case wisp.path_segments(request), ctx.company {
     ["login"], None -> local(request, ctx)
@@ -85,6 +86,7 @@ fn visit(request: Request, ctx: Context) -> Result(Visit, people.Refusal) {
   }
 }
 
+/// For a page that needs a session. Without one the person sees how to sign in.
 pub fn require_visit(
   request: Request,
   ctx: Context,

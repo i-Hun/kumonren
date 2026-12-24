@@ -10,6 +10,7 @@ import models
 /// one could end a turn that did nothing wrong.
 const input_share = 4
 
+/// Why the setting is refused.
 pub type SettingError {
   NotATokenCount(value: String)
   /// The image would take too much of the input.

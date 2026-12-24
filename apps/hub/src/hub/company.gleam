@@ -11,6 +11,8 @@ import gleam/string
 import hub/routes
 import people
 
+/// The setting that is wrong. Its value is not told, because it may be a
+/// secret.
 pub type Problem {
   Missing(name: String)
   Invalid(name: String)

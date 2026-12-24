@@ -8,6 +8,7 @@ import pog
 import storage
 import usage
 
+/// Checks budgets only. Nothing asks whether the turn may still spend.
 pub fn meter(store: usage.Store) -> ports.Meter {
   ports.Meter(
     reserve: fn(request) { reserve(store, request, []) },

@@ -8,6 +8,7 @@ import gleam/result
 import people/attempt
 import people/ports
 
+/// One client of an OpenID Connect provider.
 pub type Settings {
   Settings(
     issuer: String,
@@ -30,6 +31,7 @@ const clock_skew_seconds = 10
 /// atom, so the name is fixed: one provider for an installation.
 const worker = "kumoren_people_provider"
 
+/// Starts without the provider and loads its settings in the background.
 pub fn start(settings: Settings) -> actor.StartResult(Nil) {
   ffi.oidc_start(worker, settings.issuer, request_ms, clock_skew_seconds)
   |> result.map(fn(pid) { actor.Started(pid:, data: Nil) })
@@ -38,6 +40,8 @@ pub fn start(settings: Settings) -> actor.StartResult(Nil) {
   })
 }
 
+/// Asks with the settings that the process of `start` keeps. Until they are
+/// there every call is `Unanswered`.
 pub fn provider(settings: Settings) -> ports.Provider {
   let Settings(issuer:, client_id:, client_secret:, redirect_uri:, scopes:) =
     settings

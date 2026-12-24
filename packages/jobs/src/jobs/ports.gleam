@@ -2,6 +2,7 @@
 
 import jobs/domain.{type NewJob, type Stored}
 
+/// Why the store did not add the job.
 pub type StoreError {
   /// Not executed, or the outcome is unknown.
   StoreUnavailable

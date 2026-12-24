@@ -28,12 +28,14 @@ pub opaque type Text {
   Text(body: String, sha256: String)
 }
 
+/// The registry treats all kinds alike.
 pub type Kind {
   Skill
   McpServer
   AgentProfile
 }
 
+/// A version starts as a draft; published and rejected are final.
 pub type State {
   Draft
   InReview
@@ -48,6 +50,7 @@ pub type Step {
   Reject
 }
 
+/// A version without its text.
 pub type Version {
   Version(
     number: Int,
@@ -77,6 +80,7 @@ pub type Place {
   Place(move: Int, version: Int, moved_by: String)
 }
 
+/// Versions by number, moves by label and number.
 pub type History {
   History(versions: List(Version), moves: List(Move))
 }
@@ -86,16 +90,19 @@ pub type Listed {
   Listed(scope: String, name: String, version: Version)
 }
 
+/// A number finds any state, a label only a published version.
 pub type Selector {
   Numbered(Int)
   Labelled(String)
 }
 
+/// A step that was written now, or was already written.
 pub type Outcome {
   Done
   Repeated
 }
 
+/// Why a rule says no. The public file says when each one comes.
 pub type Refusal {
   /// A value refused before it reached a table. The field is named.
   Invalid(field: String)
@@ -109,6 +116,8 @@ pub type Refusal {
   LabelMoved
 }
 
+/// Checks the texts only. Whether the caller may see the record shows in the
+/// queries.
 pub fn target(
   scopes scopes: List(String),
   scope scope: String,
@@ -121,18 +130,22 @@ pub fn target(
   Target(scope:, kind:, name:, scopes:)
 }
 
+/// The owner of the record.
 pub fn scope(target: Target) -> String {
   target.scope
 }
 
+/// What the text describes.
 pub fn kind(target: Target) -> Kind {
   target.kind
 }
 
+/// The name of the record within its scope and kind.
 pub fn name(target: Target) -> String {
   target.name
 }
 
+/// Where the caller may act. The scope of the record need not be among them.
 pub fn scopes(target: Target) -> List(String) {
   target.scopes
 }
@@ -151,6 +164,7 @@ pub fn check_identifier(value: String, field: String) -> Result(Nil, Refusal) {
   }
 }
 
+/// From 1 to what a column of the database can hold.
 pub fn check_number(value: Int, field: String) -> Result(Nil, Refusal) {
   // The column is an integer of PostgreSQL.
   case value >= 1 && value <= 2_000_000_000 {
@@ -159,6 +173,7 @@ pub fn check_number(value: Int, field: String) -> Result(Nil, Refusal) {
   }
 }
 
+/// Checks the number or the label; it finds nothing.
 pub fn check_selector(selector: Selector) -> Result(Nil, Refusal) {
   case selector {
     Numbered(number) -> check_number(number, "version")
@@ -166,6 +181,7 @@ pub fn check_selector(selector: Selector) -> Result(Nil, Refusal) {
   }
 }
 
+/// 1 byte to a megabyte, without the zero character.
 pub fn text(body: String) -> Result(Text, Refusal) {
   let bytes = bit_array.from_string(body)
   // PostgreSQL cannot store the zero character in a text.
@@ -182,10 +198,12 @@ pub fn text(body: String) -> Result(Text, Refusal) {
   Ok(Text(body:, sha256:))
 }
 
+/// The text as it was saved.
 pub fn body(text: Text) -> String {
   text.body
 }
 
+/// The digest in lower-case hex.
 pub fn sha256(text: Text) -> String {
   text.sha256
 }
@@ -291,6 +309,7 @@ pub fn move(
   }
 }
 
+/// The word in the database.
 pub fn kind_to_text(kind: Kind) -> String {
   case kind {
     Skill -> "skill"
@@ -299,6 +318,7 @@ pub fn kind_to_text(kind: Kind) -> String {
   }
 }
 
+/// The word in the database.
 pub fn state_to_text(state: State) -> String {
   case state {
     Draft -> "draft"
@@ -313,6 +333,7 @@ pub type UnknownState {
   UnknownState(text: String)
 }
 
+/// The word has to be exactly one that `state_to_text` writes.
 pub fn state_from_text(text: String) -> Result(State, UnknownState) {
   case text {
     "draft" -> Ok(Draft)

@@ -34,6 +34,7 @@ import usage
 /// The one budget of the single local user.
 pub const account = "local"
 
+/// The budget has no end: one period holds all spend.
 pub const period = "all"
 
 /// The longest that a model waits for a tool of an MCP server.
@@ -82,6 +83,7 @@ pub type Conversations {
   )
 }
 
+/// One value for all routes. Tests replace single fields with fakes.
 pub type Context {
   Context(
     access_token: String,
@@ -148,6 +150,8 @@ pub type Context {
   )
 }
 
+/// Connects the modules to the database and the settings. It sends and writes
+/// nothing.
 pub fn build(
   db: pog.Connection,
   config: Config,

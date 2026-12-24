@@ -152,6 +152,7 @@ pub fn open_team_conversation(
   |> answer(context, person, next)
 }
 
+/// For everything but a message: the conversation is there already.
 pub fn require_team_conversation(
   context: Context,
   person: Person,

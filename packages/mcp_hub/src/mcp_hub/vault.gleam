@@ -20,14 +20,17 @@ pub type Sealed {
   Sealed(server: String, header: String, url: String, bytes: BitArray)
 }
 
+/// Why there is no vault.
 pub type VaultError {
   SecretTooShort
 }
 
+/// The encryption failed. The key is not in the error.
 pub type SealError {
   NotSealed
 }
 
+/// Why a sealed key cannot be used.
 pub type OpenError {
   /// Another secret, or a row that was changed by hand.
   NotOpened
@@ -49,6 +52,8 @@ const taken_headers = [
   "traceparent", "tracestate", "baggage",
 ]
 
+/// The secret has 32 bytes at least. The same secret opens what it sealed
+/// before.
 pub fn vault(secret: String) -> Result(Vault, VaultError) {
   use <- bool.guard(
     bit_array.byte_size(<<secret:utf8>>) < secret_bytes,
@@ -61,6 +66,8 @@ pub fn vault(secret: String) -> Result(Vault, VaultError) {
   Ok(Vault(fn() { key }))
 }
 
+/// Bound to all three texts: with another server, header or address it does not
+/// open.
 pub fn seal(
   vault: Vault,
   server: String,
@@ -89,6 +96,8 @@ fn about(server: String, header: String, url: String) -> BitArray {
   <<server:utf8, "\n":utf8, header:utf8, "\n":utf8, url:utf8>>
 }
 
+/// Lower-case letters, digits, `-` and `_`, and no header that HTTP or MCP
+/// needs itself.
 pub fn valid_header(header: String) -> Bool {
   header != ""
   && string.length(header) <= 64

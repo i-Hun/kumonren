@@ -13,15 +13,18 @@ import gleam/list
 import gleam/result
 import gleam/string
 
+/// A key pair with the header that its tokens carry. Only `key` can build one.
 pub opaque type Key {
   Key(private: BitArray, public: BitArray, id: String, header: String)
 }
 
+/// Why a secret gives no pair.
 pub type KeyError {
   /// The curve gave no public half for the secret.
   NoPublicKey
 }
 
+/// The key could not sign.
 pub type SignError {
   NotSigned
 }
@@ -59,6 +62,8 @@ pub fn key(secret: String) -> Result(Key, KeyError) {
   Key(private:, public:, id:, header:)
 }
 
+/// `claims` go into the token as they are and can be read by anybody who has
+/// it.
 pub fn sign(key: Key, claims: String) -> Result(String, SignError) {
   let signed = key.header <> "." <> encode_text(claims)
   use signature <- result.map(

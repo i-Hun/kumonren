@@ -10,15 +10,19 @@ import gleam/result
 import gleam/string
 import gleam/uri
 
+/// The name under which `grpcbox` keeps the connections to one server.
 pub opaque type Channel {
   Channel(name: String)
 }
 
+/// Why no channel was opened. A server that does not answer is no such failure:
+/// the first call finds it out.
 pub type OpenFailure {
   ClientNotStarted(application.Failure)
   ChannelNotOpened(name: String, reason: Dynamic)
 }
 
+/// The reason alone, without the name of the channel.
 pub fn open_failure_to_string(failure: OpenFailure) -> String {
   case failure {
     ClientNotStarted(failure) -> application.failure_to_string(failure)
@@ -26,6 +30,8 @@ pub fn open_failure_to_string(failure: OpenFailure) -> String {
   }
 }
 
+/// What `grpcbox` says about a call. `Ended` has the gRPC status; `Lost` means
+/// that the call ended and nobody said how.
 pub type Event {
   Data(BitArray)
   Ended(status: Int, message: String)
@@ -101,6 +107,8 @@ fn stream(
   options: Dynamic,
 ) -> Result(Dynamic, Dynamic)
 
+/// Names a server and the PEM files for both sides of TLS: the authority that
+/// signs servers, our certificate and its key. It does not wait for the server.
 pub fn open(
   name: String,
   host: String,

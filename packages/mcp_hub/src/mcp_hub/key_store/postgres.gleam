@@ -13,6 +13,7 @@ import mcp_hub/vault.{type Sealed, type Vault, Sealed}
 import pog
 import storage
 
+/// One key for a server. Every change leaves an entry in the action log.
 pub fn keys(db: pog.Connection, vault: Vault) -> ports.Keys {
   ports.Keys(
     vault:,

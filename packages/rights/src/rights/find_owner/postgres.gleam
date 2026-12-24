@@ -9,6 +9,7 @@ import rights/find_owner/sql
 import rights/ports
 import rights/postgres as shared
 
+/// A session without an owner is `NotFound`.
 pub fn find(
   db: pog.Connection,
   session_id: String,
@@ -20,6 +21,8 @@ pub fn find(
   }
 }
 
+/// The scope of the team, `None` for a personal session. An unknown session is
+/// `NotFound`.
 pub fn find_team(
   db: pog.Connection,
   session_id: String,

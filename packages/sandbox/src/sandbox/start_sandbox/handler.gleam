@@ -6,6 +6,7 @@ import gleam/result
 import sandbox/domain.{type Name}
 import sandbox/ports.{type Driver, type DriverError}
 
+/// Why the sandbox does not take commands yet.
 pub type Refusal {
   InvalidName
   /// It is still starting. Ask again.

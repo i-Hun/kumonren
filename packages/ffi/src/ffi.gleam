@@ -28,6 +28,7 @@ pub type SignalFailure =
 
 pub const signal_failure_to_string = signal.failure_to_string
 
+/// Ends the whole VM at once, with this exit code.
 pub const halt = signal.halt
 
 pub type SigningFailure =
@@ -78,6 +79,8 @@ pub type Certificates {
   Certificates(authority: String, certificate: String, key: String)
 }
 
+/// Why a gRPC call has no result. After `Timeout` or `Unreachable` the server
+/// may still have done the work.
 pub type Failure {
   /// The server answered with a status other than OK.
   Refused(status: Int, message: String)

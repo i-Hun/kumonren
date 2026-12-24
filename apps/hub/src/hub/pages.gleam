@@ -18,6 +18,7 @@ import sessions
 import usage
 import wisp.{type Response}
 
+/// A whole document. `title` is also the heading.
 pub fn page(title: String, body: List(Element(Nil)), status: Int) -> Response {
   h.html([a.lang("en")], [
     h.head([], [
@@ -34,10 +35,12 @@ pub fn page(title: String, body: List(Element(Nil)), status: Int) -> Response {
   |> wisp.html_response(status)
 }
 
+/// For a form or an address that needs a session.
 pub fn denied() -> Response {
   page("Sign in required", [h.a([a.href("/")], [h.text("Sign in")])], 401)
 }
 
+/// A field of a form that the person does not see.
 pub fn hidden(name: String, value: String) -> Element(Nil) {
   h.input([a.type_("hidden"), a.name(name), a.value(value)])
 }
@@ -50,6 +53,7 @@ pub type Failure {
   NoAnswer
 }
 
+/// Says what the person can do, never why the provider refused.
 pub fn sign_in_failed(failure: Failure) -> Response {
   let #(text, status) = case failure {
     StartAgain -> #("This sign-in is no longer valid. Please start again.", 400)
@@ -64,6 +68,7 @@ pub fn sign_in_failed(failure: Failure) -> Response {
   )
 }
 
+/// One link: a company account is the only way in.
 pub fn company_login() -> Response {
   page(
     "Kumoren",
@@ -84,6 +89,7 @@ fn sign_out(visit: Visit) -> Element(Nil) {
   ])
 }
 
+/// `csrf` binds the form to this browser before it has a session.
 pub fn local_login(csrf: String) -> Response {
   page(
     "Kumoren",
@@ -120,6 +126,8 @@ pub type Mattermost {
   NotLinkable
 }
 
+/// The first page of a signed-in person. `key` makes a repeat of the form the
+/// same message.
 pub fn question(
   visit: Visit,
   id: String,
@@ -144,6 +152,8 @@ pub fn question(
   )
 }
 
+/// A conversation with its costs. `key` makes a repeat of the form the same
+/// message.
 pub fn session(
   visit: Visit,
   id: String,

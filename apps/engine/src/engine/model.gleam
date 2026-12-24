@@ -18,8 +18,12 @@ import gleam/result
 /// out and another engine continues it.
 pub const hub_unavailable = "hub_unavailable"
 
+/// The engine is about to stop, so it sends nothing new. The turn has not
+/// failed: another engine continues it.
 pub const draining = "engine_draining"
 
+/// Prepares the messages at the hub and pays for the answer. The same request
+/// number has the same key, so a repeat after a restart gets the saved answer.
 pub fn complete(
   send: Send,
   turn: Turn,

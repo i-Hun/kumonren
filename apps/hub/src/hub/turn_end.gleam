@@ -78,6 +78,8 @@ fn complete(
   }
 }
 
+/// The engine gives the turn up with a code. A repeat with the same code is no
+/// error.
 pub fn fail(request: Request, context: Context, turn_id: String) -> Response {
   use grant <- turn_access.require_turn(request, context, turn_id)
   use _ <- turn_access.require_key(request)

@@ -107,6 +107,7 @@ pub type Drift {
   )
 }
 
+/// What became of a request. `Settled` and `Released` are final.
 pub type State {
   Reserved
   Sent
@@ -114,6 +115,7 @@ pub type State {
   Released
 }
 
+/// Why a rule says no.
 pub type Refusal {
   /// A value refused before it reached a table. The field is named.
   Invalid(field: String)
@@ -138,6 +140,7 @@ pub type Step {
   AlreadyDone
 }
 
+/// The rule of `check_identifier` for a request id.
 pub fn check_id(value: String) -> Result(Nil, Refusal) {
   check_identifier(value, "request_id")
 }
@@ -159,6 +162,8 @@ pub fn check_limit(value: Int) -> Result(Nil, Refusal) {
   }
 }
 
+/// Gives the first value that is not valid. Shares are sorted and each counts
+/// once.
 pub fn request(
   request_id request_id: String,
   turn_id turn_id: String,
@@ -223,22 +228,27 @@ pub fn route(request: Request) -> String {
   request.route
 }
 
+/// Tells a repeat from another request under the same id.
 pub fn request_digest(request: Request) -> String {
   request.request_digest
 }
 
+/// Kept, so that an old charge can be explained.
 pub fn price_version(request: Request) -> String {
   request.price_version
 }
 
+/// What is held until the price is known.
 pub fn maximum_micro(request: Request) -> Int {
   request.maximum_micro
 }
 
+/// The most that all requests of the turn may cost.
 pub fn turn_limit_micro(request: Request) -> Int {
   request.turn_limit_micro
 }
 
+/// The most requests that the turn may make.
 pub fn turn_request_limit(request: Request) -> Int {
   request.turn_request_limit
 }
@@ -258,6 +268,7 @@ pub fn measured(
   Ok(Measured(model_actual:, input_tokens:, output_tokens:, cost_micro:))
 }
 
+/// The model that answered, which may be another than the one asked.
 pub fn model_actual(measured: Measured) -> String {
   measured.model_actual
 }
@@ -279,6 +290,7 @@ pub type UnknownState {
   UnknownState(text: String)
 }
 
+/// The word has to be exactly one that the table allows.
 pub fn state_from_text(text: String) -> Result(State, UnknownState) {
   case text {
     "reserved" -> Ok(Reserved)
@@ -344,6 +356,7 @@ pub fn mark_sent(state: State) -> Result(Nil, Refusal) {
   }
 }
 
+/// A sent request may cost money, so it is never released.
 pub fn release(state: State) -> Result(Step, Refusal) {
   case state {
     Reserved -> Ok(Apply)
@@ -353,6 +366,7 @@ pub fn release(state: State) -> Result(Step, Refusal) {
   }
 }
 
+/// A repeat has to bring the same numbers.
 pub fn settle(
   state: State,
   earlier: Option(Measured),

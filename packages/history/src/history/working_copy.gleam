@@ -17,6 +17,7 @@ pub type Line {
   Line(sequence: Int, message: Message)
 }
 
+/// What the model sees, before the limits of the model are known.
 pub type WorkingCopy {
   WorkingCopy(
     /// The messages before the first reply: the task. They always stay as is.
@@ -80,6 +81,7 @@ fn images_once(lines: List(Line)) -> List(Line) {
   lines
 }
 
+/// Keeps the text of a result. Any other line stays as it is.
 pub fn without_image(line: Line) -> Line {
   case line.message {
     ToolResult(call_id:, content:, ..) ->
@@ -88,6 +90,7 @@ pub fn without_image(line: Line) -> Line {
   }
 }
 
+/// The copy in the order in which the model reads it.
 pub fn messages(copy: WorkingCopy) -> List(Message) {
   list.append(copy.opening, copy.rest) |> list.map(fn(line) { line.message })
 }

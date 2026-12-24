@@ -14,6 +14,7 @@ const nonce_bytes = 12
 
 const tag_bytes = 16
 
+/// Why bytes were not sealed or not opened.
 pub type Failure {
   /// A key is 32 bytes.
   WrongKeySize(bytes: Int)
@@ -38,6 +39,8 @@ pub fn seal(
   Ok(<<nonce:bits, tag:bits, encrypted:bits>>)
 }
 
+/// The bytes that `seal` got. They are returned only when key, `about` and
+/// every sealed byte are the same.
 pub fn open(
   sealed: BitArray,
   key: BitArray,

@@ -12,6 +12,7 @@ import gleam/result
 import gleam/string
 import mcp_calls/output_schema.{type Schema, type Value}
 
+/// What the gateway gave back.
 pub type Reply {
   /// What the model may see of the answer.
   Answered(text: String)

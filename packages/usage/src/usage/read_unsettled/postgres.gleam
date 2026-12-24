@@ -8,6 +8,7 @@ import storage
 import usage/domain
 import usage/read_unsettled/sql
 
+/// The oldest first.
 pub fn unsettled(
   db: pog.Connection,
 ) -> Result(List(domain.Unsettled), storage.Failure) {

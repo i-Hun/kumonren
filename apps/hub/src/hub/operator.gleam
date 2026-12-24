@@ -25,6 +25,7 @@ import storage
 /// Who is written in the record of the rights.
 const installation = "installation"
 
+/// What the arguments ask for. Ids and names are not checked yet.
 pub type Command {
   ListPeople
   NameAdministrator(person_id: String)
@@ -58,6 +59,7 @@ pub type SpendDetail {
   EachTurn
 }
 
+/// Why the arguments are no command.
 pub type ParseError {
   UnknownCommand(arguments: List(String))
   NotANumber(text: String)
@@ -81,6 +83,7 @@ pub type Failure {
   RestoreFailed(restore.Failure)
 }
 
+/// The arguments after the name of the program. Nothing is read or written.
 pub fn parse(arguments: List(String)) -> Result(Command, ParseError) {
   case arguments {
     ["people"] -> Ok(ListPeople)
@@ -345,6 +348,7 @@ fn disable(db: pog.Connection, person_id: String) -> Result(String, Failure) {
   |> result.map_error(RightsRefused)
 }
 
+/// For the terminal.
 pub fn failure_to_string(failure: Failure) -> String {
   case failure {
     NotStored(failure) | LogNotRead(failure) | SandboxesNotListed(failure) ->

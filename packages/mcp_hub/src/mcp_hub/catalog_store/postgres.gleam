@@ -21,6 +21,7 @@ import storage
 /// The label of the version in use.
 const label = "current"
 
+/// A publication and its label are stored together or not at all.
 pub fn catalog(db: pog.Connection) -> ports.Catalog {
   ports.Catalog(
     entries: fn() { entries(db) },

@@ -38,6 +38,7 @@ pub fn session(request: HttpRequest(body), ctx: Context) -> Option(String) {
   |> option.from_result
 }
 
+/// Signs the browser in: `secret` is all that it needs from now on.
 pub fn keep_session(
   response: Response,
   request: Request,
@@ -47,6 +48,7 @@ pub fn keep_session(
   set_session(response, request, ctx, secret, people.session_seconds)
 }
 
+/// The browser forgets its session. The session itself does not end here.
 pub fn clear_session(
   response: Response,
   request: Request,

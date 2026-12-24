@@ -7,6 +7,7 @@ import gleam/result
 import people/domain
 import people/ports
 
+/// A failure of the store is no answer: neither go on nor end the work.
 pub fn handle(
   store: ports.Store,
   person_id: String,

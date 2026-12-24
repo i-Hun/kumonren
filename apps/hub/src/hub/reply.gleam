@@ -12,6 +12,7 @@ import models
 import sessions
 import wisp.{type Response}
 
+/// A JSON object with these fields. The name says nothing about `status`.
 pub fn ok(fields: List(#(String, json.Json)), status: Int) -> Response {
   json.object(fields)
   |> json.to_string
@@ -29,6 +30,7 @@ pub fn replayed(effect: Effect) -> #(String, json.Json) {
   #("replayed", json.bool(effect == Replayed))
 }
 
+/// The form of every error of the API: one field `error` with a fixed code.
 pub fn problem(code: String, status: Int) -> Response {
   ok([#("error", json.string(code))], status)
 }
@@ -39,6 +41,7 @@ pub fn defect(detail: String) -> Response {
   problem("internal", 500)
 }
 
+/// The token of the header `authorization`. Any other scheme is no token.
 pub fn bearer(request: HttpRequest(body)) -> Option(String) {
   case request.get_header(request, "authorization") {
     Ok("Bearer " <> token) -> Some(token)
@@ -46,6 +49,7 @@ pub fn bearer(request: HttpRequest(body)) -> Option(String) {
   }
 }
 
+/// Compares in constant time.
 pub fn has_token(request: HttpRequest(body), token: String) -> Bool {
   let given = bearer(request) |> option.unwrap("")
   crypto.secure_compare(
@@ -54,6 +58,8 @@ pub fn has_token(request: HttpRequest(body), token: String) -> Bool {
   )
 }
 
+/// The status and the code for a refusal of `sessions`. Details of a defect go
+/// to the log only.
 pub fn refuse(refusal: sessions.Refusal) -> Response {
   case refusal {
     sessions.InvalidSessionId -> problem("invalid_session_id", 422)
@@ -106,6 +112,7 @@ pub fn approvals_failed(refusal: approvals.Refusal) -> Response {
   }
 }
 
+/// The status and the code for a refusal about documents.
 pub fn refused_document(refusal: mcp_hub.Refusal) -> Response {
   case refusal {
     mcp_hub.ToolDenied -> problem("tool_denied", 403)

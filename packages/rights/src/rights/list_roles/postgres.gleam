@@ -9,6 +9,7 @@ import rights/list_roles/sql
 import rights/ports
 import rights/postgres as shared
 
+/// Whether the scope is in the table of scopes.
 pub fn find_scope(
   db: pog.Connection,
   scope: domain.Scope,
@@ -22,6 +23,7 @@ pub fn find_scope(
   }
 }
 
+/// By member and number, from the first change to the last.
 pub fn list(
   db: pog.Connection,
   scope: domain.Scope,

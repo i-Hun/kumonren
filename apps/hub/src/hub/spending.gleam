@@ -54,12 +54,14 @@ pub fn report(db: pog.Connection) -> Result(String, Failure) {
   |> string.join("\n")
 }
 
+/// What each turn has spent, one in a line.
 pub fn turns(db: pog.Connection) -> Result(String, Failure) {
   use rows <- result.map(spend(db, usage.ByTurn))
   ["by turn: id  " <> columns, ..list.map(rows, fn(row) { line(row.key, row) })]
   |> string.join("\n")
 }
 
+/// Every limit of a person or a team, one in a line.
 pub fn limits(db: pog.Connection) -> Result(String, Failure) {
   use limits <- result.map(usage.limits(db) |> result.map_error(SpendNotRead))
   [
@@ -72,6 +74,7 @@ pub fn limits(db: pog.Connection) -> Result(String, Failure) {
   |> string.join("\n")
 }
 
+/// Only for a person who has signed in at least once. `None` removes the limit.
 pub fn limit_person(
   db: pog.Connection,
   person_id: String,
@@ -82,6 +85,7 @@ pub fn limit_person(
   set_limit(db, "person/" <> person_id, limit_micro)
 }
 
+/// Only for a team that exists. `None` removes the limit.
 pub fn limit_team(
   db: pog.Connection,
   name: String,
@@ -127,6 +131,7 @@ pub fn settle(
   |> result.map_error(NotSettled)
 }
 
+/// For the terminal.
 pub fn failure_to_string(failure: Failure) -> String {
   case failure {
     SpendNotRead(failure) -> string.inspect(failure)

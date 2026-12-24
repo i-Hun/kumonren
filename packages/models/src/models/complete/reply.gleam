@@ -13,6 +13,7 @@ import models/input
 /// as JSON: Erlang cannot decode huge numbers.
 pub const byte_limit = 1_000_000
 
+/// A reply with one choice. Tool names are still those of the wire.
 pub type Reply {
   Reply(
     model: String,
@@ -25,10 +26,13 @@ pub type Reply {
   )
 }
 
+/// For a whole body that is no longer than `byte_limit`.
 pub fn parse(body: BitArray) -> Result(Reply, json.DecodeError) {
   json.parse_bits(from: body, using: decoder())
 }
 
+/// The output is the JSON that `models.openai_provider` describes, with the
+/// tool names of the request.
 pub fn answer(reply: Reply, tools: List(input.Tool)) -> domain.Answer {
   let output =
     json.object([
@@ -95,6 +99,7 @@ fn choice_decoder() -> Decoder(#(String, String, List(input.ToolCall), Finish)) 
   decode.success(#(content, reasoning, calls, finish))
 }
 
+/// Why the provider ended the reply. `Pending` means that it did not say.
 pub type Finish {
   Pending
   Stopped

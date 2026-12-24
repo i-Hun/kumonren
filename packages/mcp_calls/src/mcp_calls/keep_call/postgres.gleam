@@ -10,6 +10,7 @@ import mcp_calls/ports.{type Records, type StoreError}
 import pog
 import storage
 
+/// Each step is one statement, so two engines cannot both start a call.
 pub fn records(db: pog.Connection) -> Records {
   ports.Records(
     start: fn(turn_id, call_id, digest) {

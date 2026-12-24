@@ -7,6 +7,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import sandbox/domain.{type Name}
 
+/// The books of one launcher, which it loses with a restart.
 pub opaque type Ledger {
   Ledger(
     idle_ms: Int,
@@ -40,6 +41,8 @@ pub type NotIdle {
 /// Stands for all commands of a sandbox that an earlier launcher may have left.
 const inherited_command = 0
 
+/// Until `longest_ms` have passed, every sandbox may still run a command of an
+/// earlier launcher.
 pub fn new(
   idle_ms idle_ms: Int,
   longest_ms longest_ms: Int,
@@ -87,6 +90,7 @@ pub fn begin(
   }
 }
 
+/// The command with this number has ended, so the idle time begins now.
 pub fn finish(ledger: Ledger, name: Name, number: Int, now now: Int) -> Ledger {
   let usage = usage(ledger, name)
   // The command ran, so what was reserved for a start is not needed.
@@ -118,10 +122,12 @@ fn kept(ledger: Ledger, idle: fn(Usage) -> Bool) -> Dict(Name, Usage) {
   }
 }
 
+/// The stop was made or failed. Commands are let in again.
 pub fn release(ledger: Ledger) -> Ledger {
   Ledger(..ledger, stopping: None)
 }
 
+/// Whether the sandbox is claimed for a stop at this moment.
 pub fn is_stopping(ledger: Ledger, name: Name) -> Bool {
   ledger.stopping == Some(name)
 }

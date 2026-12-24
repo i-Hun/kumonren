@@ -5,6 +5,7 @@ import gleam/option.{type Option, None, Some}
 import people/attempt.{type Attempt}
 import people/domain.{type Account, type Person, type Session}
 
+/// Why the store did not do a step.
 pub type StoreError {
   /// Not stored, or unknown.
   StoreUnavailable
@@ -17,6 +18,8 @@ pub type NewSession {
   NewSession(id: String, refresh_token: Option(BitArray))
 }
 
+/// Sessions and attempts are found by a digest. No secret of a browser reaches
+/// the store.
 pub type Store {
   Store(
     /// `False` when this sign-in came back before.
@@ -57,10 +60,12 @@ pub type Known {
   Known(person: Person, account: Account, vouched: Option(Int))
 }
 
+/// What the provider says after a sign-in or a refresh. `name` may be empty.
 pub type Confirmed {
   Confirmed(subject: String, name: String, refresh_token: Option(String))
 }
 
+/// Only `Denied` says something about the person.
 pub type ProviderError {
   /// The provider said no.
   Denied(detail: String)

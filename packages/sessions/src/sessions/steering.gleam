@@ -7,6 +7,7 @@ import pog
 import sessions/sql
 import storage
 
+/// Sequence and text of each message, in their order.
 pub type Corrections =
   List(#(Int, String))
 
@@ -16,6 +17,9 @@ pub type JournalWrite {
   RepeatedWrite
 }
 
+/// `acknowledge` gets the key of the journal entry, the messages in it and
+/// whether it is a repeat. `False` means that they are not the ones in the
+/// inbox: roll back.
 pub type Inbox {
   Inbox(
     pending: fn() -> Result(Corrections, storage.Failure),
@@ -24,6 +28,7 @@ pub type Inbox {
   )
 }
 
+/// The caller holds the lock of the turn until its transaction ends.
 pub fn locked(tx: pog.Connection, turn_id: String) -> Inbox {
   Inbox(
     pending: fn() {

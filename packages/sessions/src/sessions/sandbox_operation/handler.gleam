@@ -4,6 +4,8 @@
 import gleam/bit_array
 import gleam/string
 
+/// Passes a valid id on in lower case. For any other the answer is `False`, and
+/// nothing is called.
 pub fn handle(
   id: String,
   change: fn(String) -> Result(Bool, error),
@@ -14,6 +16,7 @@ pub fn handle(
   }
 }
 
+/// Whether it is the hex of exactly 16 bytes, in either case.
 pub fn valid(id: String) -> Bool {
   case bit_array.base16_decode(id) {
     Ok(<<_:128>>) -> True

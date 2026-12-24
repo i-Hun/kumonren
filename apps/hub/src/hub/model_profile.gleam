@@ -5,6 +5,7 @@
 import gleam/bool
 import history
 
+/// How much help the model gets from the hub.
 pub type ModelProfile {
   /// Strong models.
   Free
@@ -12,6 +13,7 @@ pub type ModelProfile {
   Guided
 }
 
+/// The setting names no profile.
 pub type ProfileError {
   UnknownProfile(name: String)
 }
@@ -27,6 +29,7 @@ pub fn name(profile: ModelProfile) -> String {
   }
 }
 
+/// The profile with exactly this name.
 pub fn read(name: String) -> Result(ModelProfile, ProfileError) {
   case name {
     "free" -> Ok(Free)

@@ -44,6 +44,8 @@ type QuestionError {
   NoMetadata(key: String)
 }
 
+/// Listens until the process ends. A gateway without a certificate of the
+/// authority gets no connection.
 pub fn start(
   channel: Channel,
   calls: ports.Calls,

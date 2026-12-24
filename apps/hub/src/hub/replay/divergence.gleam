@@ -8,6 +8,7 @@ pub type Divergence {
   Divergence(step: Int, cause: Cause)
 }
 
+/// What did not fit.
 pub type Cause {
   // What the hub saved cannot be replayed.
   TurnNotRead
@@ -42,6 +43,7 @@ pub type Cause {
   StopNotJournaled
 }
 
+/// What the loop does next, as seen from its ports.
 pub type Action {
   ModelRequest
   Dispatch
@@ -49,12 +51,14 @@ pub type Action {
   End
 }
 
+/// The part of a model request that differs.
 pub type RequestField {
   OutputLimit
   Tools
   Messages
 }
 
+/// The kind of a journal entry, without its text.
 pub type EntryKind {
   SystemMessage
   UserMessage
@@ -65,6 +69,7 @@ pub type EntryKind {
   EndOfBatch
 }
 
+/// One line for the terminal. It holds no text of the turn.
 pub fn to_string(divergence: Divergence) -> String {
   let #(expected, actual) = sides(divergence.cause)
   "step "

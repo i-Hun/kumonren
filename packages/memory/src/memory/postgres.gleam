@@ -19,12 +19,15 @@ import pog
 import rights
 import storage
 
+/// The error of the driver as one of this module.
 pub fn query(
   result: Result(value, pog.QueryError),
 ) -> Result(value, ports.StoreError) {
   result.map_error(result, fn(error) { store_error(storage.failure(error)) })
 }
 
+/// A constraint is a defect here. Expected conflicts are handled by the
+/// queries.
 pub fn store_error(failure: storage.Failure) -> ports.StoreError {
   case failure {
     storage.Unavailable -> ports.StoreUnavailable
@@ -34,6 +37,7 @@ pub fn store_error(failure: storage.Failure) -> ports.StoreError {
   }
 }
 
+/// An `Error` rolls everything back.
 pub fn transaction(
   db: pog.Connection,
   run: fn(pog.Connection) -> Result(value, ports.StoreError),
@@ -41,6 +45,7 @@ pub fn transaction(
   storage.transaction(db, on_failure: store_error, run:)
 }
 
+/// The one answer for what does not exist and what the person may not see.
 pub fn not_found() -> ports.StoreError {
   ports.Refused(domain.NotFound)
 }
@@ -141,6 +146,7 @@ pub fn lock_to_change(
   }
 }
 
+/// Holds a record of this person until the end of the transaction.
 pub fn lock_own(
   tx: pog.Connection,
   person: String,
@@ -177,6 +183,7 @@ pub fn log(
   |> result.map_error(store_error)
 }
 
+/// What the action log says about the place of a record.
 pub fn place_facts(place: domain.Place) -> List(#(String, String)) {
   case place {
     Some(team) -> [#("team", "team/" <> team)]

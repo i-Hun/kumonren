@@ -29,6 +29,7 @@ const engine_body_limit = 1_000_000
 /// Bytes of a list of events: the results of several calls at once.
 const events_body_limit = 8_000_000
 
+/// Serves everything but the streaming routes, which Mist gets first.
 pub fn handle(request: Request, context: Context) -> Response {
   use <- wisp.log_request(request)
   use <- wisp.rescue_crashes

@@ -5,6 +5,7 @@ import gleam/bit_array
 import gleam/result
 import mcp_calls/ports.{type Gateway}
 
+/// A reply with any status is a reply: its body says what is wrong.
 pub fn http(url: String, timeout_ms: Int) -> Gateway {
   fn(headers, body) {
     case

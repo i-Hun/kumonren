@@ -4,22 +4,27 @@
 import gleam/result
 import people/secret.{type Secret}
 
+/// It holds a secret, so it goes into the cookie and nowhere else.
 pub opaque type Attempt {
   Attempt(secret: Secret)
 }
 
+/// A new secret for every sign-in.
 pub fn new() -> Attempt {
   Attempt(secret.new())
 }
 
+/// The secret itself, for the cookie only.
 pub fn to_text(attempt: Attempt) -> String {
   secret.to_text(attempt.secret)
 }
 
+/// The attempt that `to_text` wrote.
 pub fn from_text(text: String) -> Result(Attempt, secret.NotASecret) {
   secret.from_text(text) |> result.map(Attempt)
 }
 
+/// The digest under which the database notes that the attempt was used.
 pub fn id(attempt: Attempt) -> String {
   secret.digest(attempt.secret)
 }

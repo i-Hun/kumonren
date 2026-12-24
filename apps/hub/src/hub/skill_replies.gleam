@@ -14,6 +14,7 @@ import rights
 import skill_hub
 import wisp.{type Request, type Response}
 
+/// The first value of this name in the address.
 pub fn query(request: Request, name: String) -> Option(String) {
   wisp.get_query(request) |> list.key_find(name) |> option.from_result
 }
@@ -31,6 +32,7 @@ pub fn addressed(
   }
 }
 
+/// Hands the read body to `next`, or answers that it is not valid.
 pub fn body(
   request: Request,
   decoder: Decoder(a),
@@ -43,12 +45,14 @@ pub fn body(
   }
 }
 
+/// One file of a skill in a request.
 pub fn file() -> Decoder(skill_hub.File) {
   use path <- decode.field("path", decode.string)
   use text <- decode.field("text", decode.string)
   decode.success(skill_hub.File(path:, text:))
 }
 
+/// One file of a skill in an answer.
 pub fn file_json(file: skill_hub.File) -> Json {
   json.object([
     #("path", json.string(file.path)),
@@ -56,6 +60,7 @@ pub fn file_json(file: skill_hub.File) -> Json {
   ])
 }
 
+/// One finding of the check. Its code is for a program, not a sentence.
 pub fn finding_json(finding: skill_hub.Finding) -> Json {
   json.object([
     #("file", json.string(finding.file)),
@@ -64,6 +69,7 @@ pub fn finding_json(finding: skill_hub.Finding) -> Json {
   ])
 }
 
+/// The fields, or a refusal about a skill.
 pub fn answer(result: Result(List(#(String, Json)), Stop)) -> Response {
   answer_about("unknown_skill", result)
 }
@@ -80,14 +86,17 @@ pub fn answer_about(
   }
 }
 
+/// Whether the change is new or was already written.
 pub fn written(result: Result(registry.Outcome, Stop)) -> Response {
   answer(result.map(result, outcome_fields))
 }
 
+/// `replayed` is true when the change was already written.
 pub fn outcome_fields(outcome: registry.Outcome) -> List(#(String, Json)) {
   [#("replayed", json.bool(outcome == registry.Repeated))]
 }
 
+/// Names the part of the request that is wrong.
 pub fn invalid(field: String) -> Response {
   reply.ok(
     [#("error", json.string("invalid")), #("field", json.string(field))],

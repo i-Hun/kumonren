@@ -6,6 +6,7 @@ import hub/replay/divergence
 import hub/replay/final_answer
 import sessions
 
+/// Whether the replay ended as the turn did.
 pub type Verdict {
   SameAnswer
   SameStop

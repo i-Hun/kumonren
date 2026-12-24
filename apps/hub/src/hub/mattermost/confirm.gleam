@@ -14,6 +14,7 @@ import hub/reply
 import mattermost
 import sessions
 
+/// What the person wrote.
 pub type Choice {
   Approve
   Deny

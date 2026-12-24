@@ -4,6 +4,7 @@
 
 import memory/domain
 
+/// Why the store did not do a step.
 pub type StoreError {
   /// A rule refused the call. Nothing was written.
   Refused(domain.Refusal)
@@ -18,14 +19,17 @@ pub type Named {
   Named(person: String, place: domain.Place, record_id: String)
 }
 
+/// `copy_id` becomes the id of the copy, unless the team has one already.
 pub type NewShare {
   NewShare(person: String, record_id: String, team: String, copy_id: String)
 }
 
+/// The id of the copy that the team has now.
 pub type Copy {
   Copy(record_id: String, step: domain.Step)
 }
 
+/// The person comes first in every call: the store checks their access itself.
 pub type Store {
   Store(
     /// Person, id and text.

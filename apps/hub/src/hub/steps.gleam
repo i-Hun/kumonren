@@ -17,6 +17,8 @@ import sessions
 import storage
 import wisp.{type Response}
 
+/// What became of a model request. `asked` is the model of the route, `model`
+/// the one that answered.
 pub type ModelOutcome {
   Answered(model: String)
   NoAnswerYet(asked: String)
@@ -24,6 +26,7 @@ pub type ModelOutcome {
   NotSent(asked: String)
 }
 
+/// What became of a tool call.
 pub type ToolOutcome {
   Returned(content: String)
   /// The turn goes on and the call has started.
@@ -37,6 +40,7 @@ pub type ToolOutcome {
   NoResult
 }
 
+/// One thing that the agent did, or that a person did for it.
 pub type Step {
   ModelCall(outcome: ModelOutcome)
   ToolCall(name: String, arguments: String, outcome: ToolOutcome)
@@ -44,6 +48,7 @@ pub type Step {
   Approval(kind: ApprovalKind, tool: String, person: Option(String))
 }
 
+/// What happened to a question.
 pub type ApprovalKind {
   Asked
   Approved

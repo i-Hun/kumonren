@@ -16,6 +16,8 @@ import models/domain
 import models/input
 import models/ports
 
+/// One request of a turn. A repeat has to bring the same `request_id` and
+/// `input`.
 pub type Command {
   Command(
     request_id: String,
@@ -34,6 +36,7 @@ pub type Command {
   )
 }
 
+/// A paid answer. `save_failure` says that it could not be kept for a replay.
 pub type Completion {
   Completion(
     model: String,
@@ -46,6 +49,7 @@ pub type Completion {
   )
 }
 
+/// What the answer cost, as far as it is known.
 pub type Billing {
   Charged(cost_micro: Int)
   /// The answer is paid. The maximum stays counted, unless the settlement was
@@ -53,6 +57,7 @@ pub type Billing {
   Held(maximum_micro: Int, reason: HoldReason)
 }
 
+/// Why the maximum stays counted instead of the price.
 pub type HoldReason {
   /// The answer came without usable token counts, so its price is not known.
   NoUsage
@@ -61,6 +66,8 @@ pub type HoldReason {
   NotRecorded(detail: String)
 }
 
+/// Why there is no answer. Every one but `OutcomeUnknown` means that the last
+/// attempt was not sent.
 pub type Refusal {
   AdmissionDenied(code: String)
   RouteNotAllowed

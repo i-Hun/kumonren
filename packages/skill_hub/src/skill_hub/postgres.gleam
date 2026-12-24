@@ -13,12 +13,15 @@ import skill_hub/domain
 import skill_hub/sql
 import storage
 
+/// The error of the driver in the words of the registry.
 pub fn query(
   result: Result(value, pog.QueryError),
 ) -> Result(value, registry.Refusal) {
   result.map_error(result, fn(error) { refusal(storage.failure(error)) })
 }
 
+/// A constraint is a defect here: every expected conflict is handled by the
+/// queries.
 pub fn refusal(failure: storage.Failure) -> registry.Refusal {
   case failure {
     storage.Unavailable -> registry.TryAgain
@@ -27,6 +30,7 @@ pub fn refusal(failure: storage.Failure) -> registry.Refusal {
   }
 }
 
+/// A digest without a card is absent: its text never passed the check.
 pub fn find_cards(
   db: pog.Connection,
   digests: List(String),
@@ -38,6 +42,7 @@ pub fn find_cards(
   |> dict.from_list
 }
 
+/// Scope and name of the skills that one of these scopes may use now.
 pub fn list_shared(
   db: pog.Connection,
   scopes: List(String),
@@ -46,6 +51,7 @@ pub fn list_shared(
   list.map(found.rows, fn(row) { #(row.scope, row.name) })
 }
 
+/// The proposal and its bundle, only for those whom the list shows it.
 pub fn find_proposal(
   db: pog.Connection,
   scopes: List(String),

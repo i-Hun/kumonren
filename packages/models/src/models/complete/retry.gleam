@@ -18,15 +18,18 @@ const max_attempts_maximum = 3
 /// are not among them: the answer may have been made and paid for.
 const repeatable_statuses = [429, 500, 503, 529]
 
+/// Checked limits of a series. Only `policy` can build one.
 pub opaque type Policy {
   Policy(max_attempts: Int, first_pause_ms: Int, send_ms: Int, window_ms: Int)
 }
 
+/// Why there is no policy.
 pub type Invalid {
   /// A configuration value no request can use. The field is named.
   InvalidField(field: String)
 }
 
+/// What follows a failed attempt.
 pub type Decision {
   /// Send the request again under the next request id after the pause.
   Repeat(after_ms: Int)

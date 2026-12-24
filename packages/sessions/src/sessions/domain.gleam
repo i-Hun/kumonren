@@ -5,8 +5,10 @@ import gleam/option.{type Option}
 import gleam/string
 import sessions/values
 
+/// Characters of one user message.
 pub const text_limit = 32_000
 
+/// Characters of an answer, and of its private draft.
 pub const answer_limit = 200_000
 
 /// A user message that passed every rule. Only `message` can build one.
@@ -29,6 +31,7 @@ pub fn turn_sandbox_name(turn_id: String) -> String {
   "t-" <> string.slice(turn_id, at_index: 0, length: 17)
 }
 
+/// Why a value was refused before it reached the store.
 pub type Invalid {
   InvalidSessionId
   InvalidRequestKey
@@ -57,6 +60,7 @@ pub type Stored {
   AlreadyThere(sequence: Int, text: String)
 }
 
+/// The place of the message in its session.
 pub type Receipt {
   /// The message is new.
   Accepted(sequence: Int)
@@ -64,6 +68,7 @@ pub type Receipt {
   Replayed(sequence: Int)
 }
 
+/// Checks every value and gives the first problem. The text is kept as it came.
 pub fn message(
   session_id session_id: String,
   request_key request_key: String,
@@ -116,6 +121,7 @@ pub fn receipt(message: Message, stored: Stored) -> Result(Receipt, KeyTaken) {
   }
 }
 
+/// A checked request to open a turn. Only `open` can build one.
 pub opaque type Open {
   Open(turn_id: String, session_id: String, message_sequence: Int)
 }
@@ -135,6 +141,7 @@ pub fn open_parts(request: Open) -> #(String, String, Int) {
   #(request.turn_id, request.session_id, request.message_sequence)
 }
 
+/// A checked request for work. Only `claim` can build one.
 pub opaque type Claim {
   Claim(claim_key: String, lease_seconds: Int, sandboxes: Sandboxes)
 }
@@ -159,6 +166,7 @@ pub fn claim_parts(request: Claim) -> #(String, Int, Sandboxes) {
   #(request.claim_key, request.lease_seconds, request.sandboxes)
 }
 
+/// A checked request to extend a lease. Only `renew` can build one.
 pub opaque type Renew {
   Renew(turn_id: String, claim_number: Int, lease_seconds: Int)
 }
@@ -301,6 +309,8 @@ pub type Opened {
   Queued
 }
 
+/// `claim_number` grows with every claim of the turn, so a late engine is
+/// recognised.
 pub type Claimed {
   Claimed(
     turn_id: String,
@@ -313,6 +323,8 @@ pub type Claimed {
   NothingToClaim
 }
 
+/// `CompletedBefore` answers a repeat. With `SteeringPending` nothing was
+/// written: a correction is unread.
 pub type Completed {
   Completed
   CompletedBefore
@@ -352,6 +364,8 @@ pub type Turn {
   Turn(turn_id: String, state: State)
 }
 
+/// One message. `correction_read` is there only for a correction and says
+/// whether its turn has recorded it.
 pub type Entry {
   Entry(
     sequence: Int,
@@ -361,7 +375,6 @@ pub type Entry {
   )
 }
 
-/// A message for a running turn, and whether the turn has read it.
 pub type Correction {
   AlreadyRead
   NotYetRead

@@ -10,6 +10,7 @@ import mcp_hub/offered
 import mcp_hub/ports
 import mcp_hub/vault
 
+/// `value` is the key itself: do not log this record.
 pub type Command {
   Command(
     scope: String,

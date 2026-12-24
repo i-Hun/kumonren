@@ -11,6 +11,7 @@ import gleam/erlang/process
 import gleam/json
 import gleam/result
 
+/// What the sandbox is now. The launcher calls the states by the same names.
 pub type State {
   Absent
   Running
@@ -27,6 +28,7 @@ pub type Failure {
   UnreadableState(json.DecodeError)
 }
 
+/// What the engine may do with its one sandbox.
 pub type Launcher {
   Launcher(
     start: fn() -> Result(Nil, Failure),
@@ -52,23 +54,29 @@ const start_pause_ms = 1000
 /// Short, because a person waits for the stop. Both requests may be repeated.
 const stop_ms = 5000
 
+/// The methods of the routes of a sandbox.
 pub type Method {
   Get
   Put
   Post
 }
 
+/// One request to the launcher. `key` opens one sandbox and no other.
 pub type Call {
   Call(method: Method, url: String, key: String, body: String, timeout_ms: Int)
 }
 
+/// Sends a call once. Tests pass a fake.
 pub type Send =
   fn(Call) -> Reply
 
+/// Every request names the turn and carries its token, so the hub can refuse
+/// it.
 pub fn http(sandbox: Sandbox, turn_id: String, token: String) -> Launcher {
   over(send(_, turn_id, token), sandbox)
 }
 
+/// The launcher over any way to send. Only `start` is repeated here.
 pub fn over(send: Send, sandbox: Sandbox) -> Launcher {
   let ask = fn(method, action, body, timeout_ms) {
     let url = sandbox.url <> "/v1/sandboxes/" <> sandbox.name <> action

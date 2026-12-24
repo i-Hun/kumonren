@@ -7,6 +7,8 @@ import identity/domain
 import identity/jwt
 import identity/payload
 
+/// The first check that failed: signature and content, then the time, then the
+/// turn.
 pub type Refusal {
   Forged
   Expired
@@ -17,6 +19,8 @@ pub type Refusal {
 /// work on an arbitrary string.
 pub const token_limit = 8192
 
+/// The right that the token carries. Whether the claim still holds the turn is
+/// for the database to say.
 pub fn handle(
   keys: List(jwt.Key),
   now: Int,

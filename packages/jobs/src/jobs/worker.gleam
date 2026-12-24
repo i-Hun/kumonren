@@ -22,6 +22,8 @@ type StartError {
   QueuesNotStarted(reason: String)
 }
 
+/// Fails when the workers or the URL are not valid. The reason never holds the
+/// URL.
 pub fn start(
   instance: String,
   database_url: String,

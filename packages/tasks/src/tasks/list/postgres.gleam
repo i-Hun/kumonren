@@ -10,6 +10,7 @@ import tasks/list/sql
 import tasks/ports
 import tasks/postgres as shared
 
+/// One row that cannot be read fails the whole list.
 pub fn list(
   db: pog.Connection,
   board_id: String,

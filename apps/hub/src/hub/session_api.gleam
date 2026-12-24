@@ -15,6 +15,8 @@ import storage
 import usage
 import wisp.{type Request, type Response}
 
+/// The route has found the session of the person. The header `idempotency-key`
+/// makes a repeat known.
 pub fn accept_message(
   request: Request,
   context: Context,
@@ -62,6 +64,8 @@ pub fn read_session(
   with_session(context, session_id, session(name, _))
 }
 
+/// Reads the messages with their costs and cards for `render`, or answers why
+/// it cannot.
 pub fn with_session(
   context: Context,
   session_id: String,
@@ -83,6 +87,8 @@ pub fn with_session(
   }
 }
 
+/// A message with what its turn cost and the question that waits for the
+/// person.
 pub type Priced {
   Priced(
     entry: sessions.Entry,

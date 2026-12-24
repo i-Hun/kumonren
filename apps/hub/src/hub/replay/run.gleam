@@ -10,12 +10,14 @@ import hub/replay/divergence.{type Divergence, Divergence}
 import hub/replay/ending
 import sessions
 
+/// What the saved turn did next, and what it got back.
 pub type Step {
   Ask(number: Int, maximum: Int, reply: agent_loop.Completion)
   Save(entries: List(TurnEntry), messages: List(Message))
   Execute(calls: List(ToolCall), reports: List(agent_loop.ToolReport))
 }
 
+/// `Interrupted` tells how many events matched before the turn was stopped.
 pub type Outcome {
   Finished
   Interrupted(position: Int)
@@ -303,6 +305,8 @@ fn replay(
   replay(tape, ports, config, actual.entries, saved_end)
 }
 
+/// Runs the real turn loop with the saved steps in place of its ports, and
+/// gives the first difference.
 pub fn verify(
   opening: List(Message),
   config: agent_loop.TurnConfig,

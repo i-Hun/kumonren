@@ -6,6 +6,7 @@ import mcp_hub/read_document/postgres as read
 import mcp_hub/verify_citations/postgres as verify
 import pog
 
+/// The documents in the database of the hub.
 pub fn documents(db: pog.Connection) -> ports.DocumentStore {
   ports.DocumentStore(
     add: fn(name, sha256, body) { add.add(db, name, sha256, body) },

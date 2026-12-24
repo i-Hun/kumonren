@@ -4,10 +4,12 @@ import gleam/result
 import rights/domain
 import rights/ports
 
+/// `person` is who asks, not whose roles they are.
 pub type Command {
   Command(scope: String, person: String)
 }
 
+/// Only for those who may change the roles there.
 pub fn handle(
   store: ports.Store,
   command: Command,

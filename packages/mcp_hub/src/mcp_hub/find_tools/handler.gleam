@@ -11,11 +11,13 @@ import mcp_hub/find_tools/ranking
 import mcp_hub/offered
 import mcp_hub/ports
 
+/// `text` is the question of the model in its own words.
 pub type Command {
   /// `scopes` are those whose records the person may use.
   Command(scopes: List(String), text: String)
 }
 
+/// A tool in the list, without its schema.
 pub type Found {
   Found(
     /// `server/tool`, the way the model names it.
@@ -31,6 +33,8 @@ const found_limit = 8
 /// Characters of a description. The whole one comes with the schema.
 const description_limit = 300
 
+/// At most eight tools. A server whose text cannot be read is reported and left
+/// out.
 pub fn handle(
   store: ports.Catalog,
   command: Command,

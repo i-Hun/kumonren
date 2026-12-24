@@ -17,6 +17,8 @@ pub fn name(path: String) -> String {
   }
 }
 
+/// Which of the two settings is wrong. Two files with one name would be one
+/// document.
 pub type PairProblem {
   NotSet(setting: String)
   SameName(setting: String)
@@ -46,6 +48,7 @@ pub fn pair(
   }
 }
 
+/// A file that was stored before is no error, unless its text has changed.
 pub fn load(
   documents: mcp_hub.DocumentStore,
   paths: List(String),
@@ -60,6 +63,7 @@ pub fn load(
   })
 }
 
+/// For the log of a start that failed.
 pub fn load_error_to_string(error: LoadError) -> String {
   case error {
     NotRead(path:, reason:) ->

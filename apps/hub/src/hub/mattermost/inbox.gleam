@@ -22,6 +22,7 @@ const conversation = "mattermost"
 /// A post may be stored a little after a later one.
 pub const overlap_ms = 1000
 
+/// One pass over all direct channels. A channel that fails holds up no other.
 pub fn read(context: Context, bot: Mattermost) -> Nil {
   let found = {
     use floor <- result.try(

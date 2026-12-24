@@ -42,11 +42,14 @@ pub type Confirmed {
   )
 }
 
+/// Why nothing keeps the settings of the provider. A provider that does not
+/// answer is no such failure.
 pub type StartFailure {
   LibraryNotStarted(application.Failure)
   WorkerNotStarted(reason: Dynamic)
 }
 
+/// The reason as Erlang wrote it, for the log.
 pub fn start_failure_to_string(failure: StartFailure) -> String {
   case failure {
     LibraryNotStarted(failure) -> application.failure_to_string(failure)

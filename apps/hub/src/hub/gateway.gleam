@@ -18,6 +18,7 @@ pub type SendError {
   NoReply(ffi.HttpFailure)
 }
 
+/// Why the setting names no receiver.
 pub type UrlError {
   /// It has no host or it has a query.
   NotAReceiver(url: String)

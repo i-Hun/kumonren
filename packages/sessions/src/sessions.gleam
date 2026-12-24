@@ -26,23 +26,33 @@ import sessions/steering
 import sessions/stop_turn/handler as stop_handler
 import storage
 
+/// Where messages are accepted. Its functions are for this module; other
+/// packages only pass it on.
 pub type MessageStore =
   ports.MessageStore
 
+/// Where turns are kept. Its functions are for this module; other packages only
+/// pass it on.
 pub type TurnStore =
   ports.TurnStore
 
+/// The place of the message in its session. `Replayed` means that the same
+/// request came before and nothing was written.
 pub type Receipt {
   Accepted(sequence: Int)
   Replayed(sequence: Int)
 }
 
+/// What became of a message. `Queued` waits for an earlier message or an active
+/// turn; its turn opens by itself.
 pub type Opened {
   Opened(turn_id: String)
   AlreadyOpen(turn_id: String)
   Queued
 }
 
+/// The turn that an engine got to work on. `claim_number` proves the claim in
+/// every later call. `sandbox_name` is empty without a sandbox.
 pub type Claim {
   Claimed(
     turn_id: String,
@@ -54,27 +64,36 @@ pub type Claim {
   NothingToClaim
 }
 
+/// `CompletedBefore` answers a repeat with the same texts. With
+/// `SteeringPending` nothing was written: the turn has unread corrections and
+/// goes on.
 pub type Completed {
   Completed
   CompletedBefore
   SteeringPending
 }
 
+/// `TurnFailedBefore` answers a repeat with the same code.
 pub type Failed {
   TurnFailed
   TurnFailedBefore
 }
 
+/// `StopAsked`: an engine holds the turn and still has to confirm.
+/// `StoppedNow`: the turn has ended.
 pub type StopOutcome {
   StopAsked
   StoppedNow
 }
 
+/// `StopConfirmedBefore` answers a repeat.
 pub type StopConfirmed {
   StopConfirmed
   StopConfirmedBefore
 }
 
+/// What a turn is now. `Waiting` needs a person or a deadline, and no engine
+/// works on it. `private_draft` is for the owner of the session only.
 pub type State {
   Running
   Waiting
@@ -84,10 +103,14 @@ pub type State {
   Failed(code: String)
 }
 
+/// The turn of a message and what it is now.
 pub type Turn {
   Turn(turn_id: String, state: State)
 }
 
+/// One message of a session. A message without a turn waits or is a correction;
+/// only then `correction_read` is there and says whether the turn has taken it
+/// in.
 pub type Entry {
   Entry(
     sequence: Int,
@@ -104,6 +127,8 @@ pub type Correction {
   Unread
 }
 
+/// Why nothing was done. After `TryAgain` the outcome may be unknown: repeat
+/// with the same key. `StoreDefect` is for the log, not for a person.
 pub type Refusal {
   InvalidSessionId
   InvalidRequestKey
@@ -134,10 +159,14 @@ pub type Refusal {
   StoreDefect(detail: String)
 }
 
+/// The message store. Each accepted message is a transaction of its own.
 pub const postgres = message_postgres.store
 
+/// The turn store. Each step is a transaction of its own.
 pub const postgres_turns = adapters.turns
 
+/// Both stores inside the open transaction of the caller, so that a message and
+/// its turn are stored together or not at all.
 pub const in_transaction = adapters.inbox
 
 /// Operations of sandboxes, and the sandboxes of one turn left to remove.
@@ -149,8 +178,12 @@ pub type Admission =
 
 pub const admitted = operations.Admitted
 
+/// The name to pass to `accept_message` when each turn of the session gets a
+/// sandbox of its own.
 pub const per_turn_sandbox = domain.per_turn_sandbox
 
+/// Stores a message once per `request_key`. The same key with another text is
+/// `RequestKeyReused`.
 pub fn accept_message(
   store: MessageStore,
   session_id id: String,
@@ -165,6 +198,8 @@ pub fn accept_message(
   }
 }
 
+/// Opens the turn of a message, or says that it has to wait. A message has one
+/// turn at most, whatever `turn_id` comes with a repeat.
 pub fn open_turn(
   store: TurnStore,
   turn_id turn_id: String,
@@ -215,6 +250,8 @@ pub fn renew_claim(
   |> result.map_error(refused)
 }
 
+/// Ends the lease at once, so that any engine may take the turn over. It needs
+/// a live claim.
 pub fn release_claim(
   db: pog.Connection,
   id: String,
@@ -270,6 +307,8 @@ pub fn hold_claim(
   steering.locked(tx, turn_id)
 }
 
+/// Ends the turn with its answer and opens the next one in the same
+/// transaction. It needs a live claim.
 pub fn complete_turn(
   store: TurnStore,
   turn_id turn_id: String,
@@ -286,6 +325,8 @@ pub fn complete_turn(
   }
 }
 
+/// Ends the turn with a code. Unread corrections become the next message. It
+/// needs a live claim.
 pub fn fail_turn(
   store: TurnStore,
   turn_id turn_id: String,
@@ -299,6 +340,8 @@ pub fn fail_turn(
   }
 }
 
+/// A person stops a turn. It may be repeated; a turn that has already ended
+/// otherwise is `TurnFinished`.
 pub fn stop_turn(
   store: TurnStore,
   session_id session_id: String,
@@ -311,6 +354,8 @@ pub fn stop_turn(
   }
 }
 
+/// The engine says that it stopped, also after its lease ran out. The turn ends
+/// here.
 pub fn confirm_stop(
   store: TurnStore,
   turn_id turn_id: String,
@@ -328,10 +373,17 @@ pub fn close_stopped(store: TurnStore) -> Result(Option(String), Refusal) {
   close_handler.handle(store) |> result.map_error(refused)
 }
 
+/// What the session has achieved before this turn: a summary of the oldest
+/// exchanges and the later ones in full. Only turns that ended with an answer
+/// count.
 pub const prior_exchanges = conversation.read
 
+/// The summary that was saved under this key, with the last message sequence
+/// that it covers.
 pub const find_summary = conversation.find
 
+/// Call it under the locks of `hold_claim`. A repeat with the same key and text
+/// writes nothing; `InvalidSequence` means that the cut would lose something.
 pub fn save_summary(
   tx: pog.Connection,
   turn_id: String,
@@ -359,6 +411,7 @@ pub fn read_session(
   |> result.map_error(refused)
 }
 
+/// What the turn is now, without a lock: it may change before the caller acts.
 pub fn read_turn(
   db: pog.Connection,
   turn_id turn_id: String,
@@ -431,5 +484,7 @@ fn rejected(invalid: domain.Invalid) -> Refusal {
   }
 }
 
+/// The corrections of a claimed turn, valid until the end of the transaction
+/// that made it.
 pub type Inbox =
   steering.Inbox

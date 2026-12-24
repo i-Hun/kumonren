@@ -9,6 +9,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 
+/// The settings of one engine process.
 pub type Config {
   Config(
     /// Where the hub listens, without a trailing slash.
@@ -21,11 +22,13 @@ pub type Config {
   )
 }
 
+/// The setting by its name. Its value is not told, because it may be a secret.
 pub type ConfigError {
   Missing(name: String)
   Invalid(name: String)
 }
 
+/// Reads the environment of the process.
 pub fn load() -> Result(Config, ConfigError) {
   read(fn(name) { envoy.get(name) |> option.from_result })
 }
@@ -74,6 +77,7 @@ fn reject_slash(
   }
 }
 
+/// For the log of a start that failed.
 pub fn describe(error: ConfigError) -> String {
   case error {
     Missing(name:) -> name <> " is not set"

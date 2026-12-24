@@ -15,6 +15,8 @@ import storage
 /// Lines of one call. The next one starts after the last id it printed.
 const page = 1000
 
+/// The entries after this id, the oldest first, under a line with the names of
+/// the columns.
 pub fn list(db: pog.Connection, after: Int) -> Result(String, storage.Failure) {
   use entries <- result.map(audit.actions(db, after:, limit: page))
   [

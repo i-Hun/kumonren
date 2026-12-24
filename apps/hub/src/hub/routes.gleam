@@ -4,6 +4,7 @@
 
 import gleam/option.{type Option, None, Some}
 
+/// Who serves a path. The method is not looked at here.
 pub type Route {
   PublicApi(path: List(String))
   WebUi(path: List(String))
@@ -16,6 +17,7 @@ pub type Route {
   Turn(id: String, action: String)
 }
 
+/// `None` for a path that the hub does not serve.
 pub fn find(path: List(String)) -> Option(Route) {
   case path {
     // First, so that no other clause can serve a public route.

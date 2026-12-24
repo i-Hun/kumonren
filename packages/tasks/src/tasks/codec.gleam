@@ -18,6 +18,7 @@ pub type CodecError {
   BlockedWithoutReason
 }
 
+/// The word in the table.
 pub fn status_to_text(status: Status) -> String {
   case status {
     Todo -> "todo"
@@ -30,6 +31,7 @@ pub fn status_to_text(status: Status) -> String {
   }
 }
 
+/// The word has to be exactly one that `status_to_text` writes.
 pub fn status_from_text(text: String) -> Result(Status, CodecError) {
   case text {
     "todo" -> Ok(Todo)
@@ -43,6 +45,7 @@ pub fn status_from_text(text: String) -> Result(Status, CodecError) {
   }
 }
 
+/// The word in the table.
 pub fn reason_to_text(reason: BlockReason) -> String {
   case reason {
     NeedsInput -> "needs_input"
@@ -51,6 +54,7 @@ pub fn reason_to_text(reason: BlockReason) -> String {
   }
 }
 
+/// The word has to be exactly one that `reason_to_text` writes.
 pub fn reason_from_text(text: String) -> Result(BlockReason, CodecError) {
   case text {
     "needs_input" -> Ok(NeedsInput)
@@ -60,6 +64,7 @@ pub fn reason_from_text(text: String) -> Result(BlockReason, CodecError) {
   }
 }
 
+/// The word in the table.
 pub fn answer_to_text(answer: Answer) -> String {
   case answer {
     Unblocked -> "unblocked"
@@ -68,6 +73,7 @@ pub fn answer_to_text(answer: Answer) -> String {
   }
 }
 
+/// The word has to be exactly one that `answer_to_text` writes.
 pub fn answer_from_text(text: String) -> Result(Answer, CodecError) {
   case text {
     "unblocked" -> Ok(Unblocked)
