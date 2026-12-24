@@ -43,7 +43,7 @@ async function open(sent: Address) {
       <div class="mx-auto max-w-[46rem]">
         <MessageBox :address="address" draft="new" placeholder="Describe the task" @sent="open">
           <USelect
-            v-if="choices.length > 1"
+            v-if="choices.length > 1 || chat.nextTeam !== null"
             v-model="chosen"
             :items="choices"
             :disabled="fixed"
