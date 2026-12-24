@@ -20,11 +20,19 @@ pub fn encode(
   wanted: ports.Request,
   asked: input.Input,
 ) -> Result(String, Nil) {
-  use messages <- result.map(messages(asked.messages, wanted.images))
+  let marked = case wanted.cache_hints {
+    True -> marks(asked.messages)
+    False -> []
+  }
+  use messages <- result.map(messages(
+    list.index_map(asked.messages, fn(message, index) {
+      #(message, list.contains(marked, index))
+    }),
+    wanted.images,
+  ))
   let fields = [
     #("model", json.string(wanted.route)),
     #("max_tokens", json.int(wanted.max_output_tokens)),
-    #("messages", json.preprocessed_array(messages)),
   ]
   // Providers refuse an empty list of tools.
   let tools = case asked.tools {
@@ -39,25 +47,63 @@ pub fn encode(
       #("stream_options", json.object([#("include_usage", json.bool(True))])),
     ]
   }
-  json.object(list.flatten([fields, tools, stream])) |> json.to_string
+  // The messages come last but for the options of the stream: two requests of
+  // a turn then start with the same bytes up to what the second one adds.
+  let history = [#("messages", json.preprocessed_array(messages))]
+  json.object(list.flatten([fields, tools, history, stream])) |> json.to_string
+}
+
+/// Where the cached prefix ends: the last system message, which covers the
+/// tools and the instructions, and the last tool result, which covers the steps
+/// of the turn. What stands behind it, such as the status line of the hub,
+/// changes with every request and is not worth writing. Without a tool result
+/// the last message ends the prefix.
+fn marks(asked: List(input.Message)) -> List(Int) {
+  let indexed = list.index_map(asked, fn(message, index) { #(message, index) })
+  let last = fn(wanted: fn(input.Message) -> Bool) {
+    list.fold(indexed, Error(Nil), fn(found, pair) {
+      case wanted(pair.0) {
+        True -> Ok(pair.1)
+        False -> found
+      }
+    })
+  }
+  let instructions =
+    last(fn(message) {
+      case message {
+        input.Text(role: "system", ..) -> True
+        _ -> False
+      }
+    })
+  let end =
+    last(fn(message) {
+      case message {
+        input.ToolResult(..) -> True
+        _ -> False
+      }
+    })
+    |> result.lazy_or(fn() { last(fn(_) { True }) })
+  result.values([instructions, end])
 }
 
 /// Most servers take no image in a tool message, and all results of a reply
 /// have to follow it directly. So the images come in one user message behind
 /// the last of these results.
 fn messages(
-  asked: List(input.Message),
+  asked: List(#(input.Message, Bool)),
   images: Dict(String, Image),
 ) -> Result(List(Json), Nil) {
   let #(results, rest) =
-    list.split_while(asked, fn(message) {
-      case message {
+    list.split_while(asked, fn(pair) {
+      case pair.0 {
         input.ToolResult(..) -> True
         input.Text(..) | input.Assistant(..) -> False
       }
     })
   use shown <- result.try(
-    input.images(input.Input(messages: results, tools: []))
+    input.images(
+      input.Input(messages: list.map(results, fn(pair) { pair.0 }), tools: []),
+    )
     |> list.try_map(fn(name) {
       dict.get(images, name) |> result.map(image_parts(name, _))
     }),
@@ -71,12 +117,16 @@ fn messages(
       ]),
     ]
   }
-  let done = list.append(list.map(results, message_json), shown)
+  let done =
+    list.append(
+      list.map(results, fn(pair) { message_json(pair.0, pair.1) }),
+      shown,
+    )
   case rest {
     [] -> Ok(done)
-    [message, ..rest] -> {
+    [#(message, marked), ..rest] -> {
       use rest <- result.map(messages(rest, images))
-      list.append(done, [message_json(message), ..rest])
+      list.append(done, [message_json(message, marked), ..rest])
     }
   }
 }
@@ -100,17 +150,26 @@ fn image_parts(name: String, image: Image) -> List(Json) {
   ]
 }
 
-fn message_json(message: input.Message) -> Json {
+/// The mark stands beside the content, which keeps its bytes; LiteLLM moves it
+/// to where the provider wants it.
+fn message_json(message: input.Message, marked: Bool) -> Json {
+  let mark = case marked {
+    True -> [
+      #("cache_control", json.object([#("type", json.string("ephemeral"))])),
+    ]
+    False -> []
+  }
   case message {
     input.Text(role:, content:) ->
       json.object([
         #("role", json.string(role)),
         #("content", json.string(content)),
+        ..mark
       ])
     input.Assistant(content:, reasoning:, calls:) -> {
       let calls = case calls {
-        [] -> []
-        _ -> [#("tool_calls", json.array(calls, call_json))]
+        [] -> mark
+        _ -> [#("tool_calls", json.array(calls, call_json)), ..mark]
       }
       // A model that did not think may not know the field.
       let rest = case reasoning {
@@ -128,6 +187,7 @@ fn message_json(message: input.Message) -> Json {
         #("role", json.string("tool")),
         #("tool_call_id", json.string(call_id)),
         #("content", json.string(content)),
+        ..mark
       ])
   }
 }

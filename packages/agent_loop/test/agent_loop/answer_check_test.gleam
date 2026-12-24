@@ -60,8 +60,7 @@ fn replace_delta(
       }
     }),
     total_sessions_delta: answer.total_sessions_delta,
-    draft: answer.draft,
-  )
+    draft: answer.draft, cache: domain.no_cache)
 }
 
 fn changed_after(answer: domain.Answer, pointer: String) -> domain.Answer {
@@ -234,8 +233,7 @@ fn sum_answer(deltas: List(domain.Delta)) -> domain.Answer {
       difference: 120,
       percent: sessions_sum_percent(),
     ),
-    draft: draft,
-  )
+    draft: draft, cache: domain.no_cache)
 }
 
 pub fn too_long_text_test() -> Nil {
@@ -266,8 +264,7 @@ pub fn negative_zero_percent_test() -> Nil {
         difference: 0,
         percent: -0.0,
       ),
-      draft: draft,
-    )
+      draft: draft, cache: domain.no_cache)
   assert domain.check(accepted) == Ok(Nil)
   let refused =
     domain.Answer(
@@ -278,8 +275,7 @@ pub fn negative_zero_percent_test() -> Nil {
         difference: 0,
         percent: 1.0,
       ),
-      draft: draft,
-    )
+      draft: draft, cache: domain.no_cache)
   assert domain.check(refused) == Error(domain.WrongArithmetic)
 }
 

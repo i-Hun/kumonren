@@ -80,6 +80,8 @@ fn answer() -> models.Answer {
     output: "hi",
     input_tokens: 5,
     output_tokens: 7,
+    cached_input_tokens: 0,
+    cache_write_tokens: 0,
   )
 }
 
@@ -181,6 +183,7 @@ fn saved_answer(answer: models.Answer) -> ports.SavedAnswer {
     output: answer.output,
     input_tokens: answer.input_tokens,
     output_tokens: answer.output_tokens,
+    cache: domain.no_cache,
   )
 }
 
@@ -272,7 +275,7 @@ pub fn answer_with_usage_is_charged_test() -> Nil {
     == Ok(Nil)
   let inbox: Subject(String) = process.new_subject()
   let provider = scripted(inbox, Ok(answer()))
-  let expected = domain.cost_micro(route, 5, 7)
+  let expected = domain.cost_micro(route, 5, 7, domain.no_cache)
   assert complete(meter, answers, provider, route, id, account, fresh("t"))
     == Ok(
       models.Completion(
@@ -304,7 +307,7 @@ pub fn a_saved_answer_is_replayed_without_another_send_test() -> Nil {
   let limit_micro = 10 * maximum(route)
   let id = fresh("r")
   let turn = fresh("t")
-  let expected = domain.cost_micro(route, 5, 7)
+  let expected = domain.cost_micro(route, 5, 7, domain.no_cache)
   assert usage.set_budget(
       store,
       account: account,
@@ -357,7 +360,9 @@ pub fn replaying_paid_answers_preserves_the_remaining_budget_test() -> Nil {
   let turn = fresh("t")
   let prefix = fresh("r") <> "-"
   let sent = process.new_subject()
-  let price = fn(tokens) { domain.cost_micro(route, 5, tokens) }
+  let price = fn(tokens) {
+    domain.cost_micro(route, 5, tokens, domain.no_cache)
+  }
   // The second reservation fits exactly.
   let limit = maximum(route) + price(1)
   assert usage.set_budget(store, account:, period:, limit_micro: limit)
@@ -418,7 +423,7 @@ pub fn an_answer_saved_before_settlement_is_settled_at_the_replay_test() -> Nil 
   let limit_micro = 10 * maximum(route)
   let id = fresh("r")
   let turn = fresh("t")
-  let expected = domain.cost_micro(route, 5, 7)
+  let expected = domain.cost_micro(route, 5, 7, domain.no_cache)
   assert usage.set_budget(
       store,
       account: account,
@@ -479,7 +484,7 @@ pub fn another_input_under_the_same_request_id_is_reused_test() -> Nil {
   let limit_micro = 10 * maximum(route)
   let id = fresh("r")
   let turn = fresh("t")
-  let expected = domain.cost_micro(route, 5, 7)
+  let expected = domain.cost_micro(route, 5, 7, domain.no_cache)
   assert usage.set_budget(
       store,
       account: account,
@@ -543,6 +548,8 @@ pub fn an_answer_without_usage_is_saved_and_stays_held_test() -> Nil {
       output: "hi",
       input_tokens: 0,
       output_tokens: 0,
+      cached_input_tokens: 0,
+      cache_write_tokens: 0,
     )
   let provider = scripted(inbox, Ok(made))
   let held =
@@ -580,7 +587,7 @@ pub fn a_wrong_model_answer_is_saved_and_mismatches_again_test() -> Nil {
   let limit_micro = 10 * maximum(route)
   let id = fresh("r")
   let turn = fresh("t")
-  let expected = domain.cost_micro(route, 5, 7)
+  let expected = domain.cost_micro(route, 5, 7, domain.no_cache)
   assert usage.set_budget(
       store,
       account: account,
@@ -595,6 +602,8 @@ pub fn a_wrong_model_answer_is_saved_and_mismatches_again_test() -> Nil {
       output: "hi",
       input_tokens: 5,
       output_tokens: 7,
+      cached_input_tokens: 0,
+      cache_write_tokens: 0,
     )
   let provider = scripted(inbox, Ok(wrong))
   let completed =
@@ -625,7 +634,7 @@ pub fn equal_requests_send_once_test() -> Nil {
   let limit_micro = 10 * maximum(route)
   let id = fresh("r")
   let turn = fresh("t")
-  let expected = domain.cost_micro(route, 5, 7)
+  let expected = domain.cost_micro(route, 5, 7, domain.no_cache)
   assert usage.set_budget(
       store,
       account: account,
@@ -784,7 +793,7 @@ pub fn a_repeat_of_an_abandoned_send_has_its_own_reservation_test() -> Nil {
   process.sleep(5100)
   let inbox: Subject(String) = process.new_subject()
   let provider = scripted(inbox, Ok(answer()))
-  let expected = domain.cost_micro(route, 5, 7)
+  let expected = domain.cost_micro(route, 5, 7, domain.no_cache)
   assert models.complete(
       meter,
       answers,

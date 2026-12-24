@@ -23,8 +23,16 @@ pub type Reply {
     cut: Bool,
     input_tokens: Int,
     output_tokens: Int,
+    cache: domain.Cache,
   )
 }
+
+/// The token counts of a reply.
+pub type Usage {
+  Usage(input_tokens: Int, output_tokens: Int, cache: domain.Cache)
+}
+
+pub const no_usage = Usage(0, 0, domain.no_cache)
 
 pub fn parse(body: BitArray) -> Result(Reply, Nil) {
   json.parse_bits(from: body, using: decoder()) |> result.replace_error(Nil)
@@ -43,6 +51,7 @@ pub fn answer(reply: Reply, tools: List(input.Tool)) -> domain.Answer {
     output: json.to_string(output),
     input_tokens: reply.input_tokens,
     output_tokens: reply.output_tokens,
+    cache: reply.cache,
   )
 }
 
@@ -69,7 +78,8 @@ fn decoder() -> Decoder(Reply) {
     None,
     decode.optional(usage_decoder()),
   )
-  let #(input_tokens, output_tokens) = option.unwrap(usage, #(0, 0))
+  let Usage(input_tokens:, output_tokens:, cache:) =
+    option.unwrap(usage, no_usage)
   let #(content, reasoning, calls, cut) = case choices {
     [choice] -> choice
     _ -> #("", "", [], False)
@@ -83,6 +93,7 @@ fn decoder() -> Decoder(Reply) {
       cut:,
       input_tokens:,
       output_tokens:,
+      cache:,
     )
   case choices {
     [_] -> decode.success(reply)
@@ -146,9 +157,37 @@ fn call_decoder() -> Decoder(input.ToolCall) {
   decode.success(input.ToolCall(id:, name:, arguments:))
 }
 
-/// Tokens of the input and of the output.
-pub fn usage_decoder() -> Decoder(#(Int, Int)) {
+/// The counts of the OpenAI format as LiteLLM fills it: `prompt_tokens` holds
+/// all input, `cached_tokens` the part read from the cache of the provider and
+/// `cache_creation_input_tokens` the part written into it. A provider without a
+/// cache leaves the last two out.
+pub fn usage_decoder() -> Decoder(Usage) {
   use input_tokens <- decode.field("prompt_tokens", decode.int)
   use output_tokens <- decode.field("completion_tokens", decode.int)
-  decode.success(#(input_tokens, output_tokens))
+  use read <- decode.optional_field(
+    "prompt_tokens_details",
+    None,
+    decode.optional(cached_decoder()),
+  )
+  use written <- decode.optional_field(
+    "cache_creation_input_tokens",
+    None,
+    decode.optional(decode.int),
+  )
+  let cache =
+    domain.cache(
+      input_tokens,
+      read_tokens: option.unwrap(read, 0),
+      write_tokens: option.unwrap(written, 0),
+    )
+  decode.success(Usage(input_tokens:, output_tokens:, cache:))
+}
+
+fn cached_decoder() -> Decoder(Int) {
+  use cached <- decode.optional_field(
+    "cached_tokens",
+    None,
+    decode.optional(decode.int),
+  )
+  decode.success(option.unwrap(cached, 0))
 }

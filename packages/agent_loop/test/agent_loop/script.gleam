@@ -63,8 +63,7 @@ pub fn with_delta(
       }
     }),
     total_sessions_delta: answer.total_sessions_delta,
-    draft: answer.draft,
-  )
+    draft: answer.draft, cache: domain.no_cache)
 }
 
 pub fn with_aggregate(
@@ -74,8 +73,7 @@ pub fn with_aggregate(
   domain.Answer(
     deltas: answer.deltas,
     total_sessions_delta: aggregate,
-    draft: answer.draft,
-  )
+    draft: answer.draft, cache: domain.no_cache)
 }
 
 /// Only the value moves. The difference still agrees with the percent and with

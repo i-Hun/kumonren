@@ -11,12 +11,12 @@ import gleam/result
 import gleam/string
 import hub/company
 import hub/gateway
-import hub/image_setting
 import hub/mattermost/settings as mattermost_settings
 import hub/mcp/settings as mcp_settings
 import hub/model_profile.{type ModelProfile}
 import hub/model_retry
 import hub/reports
+import hub/route_setting
 import hub/turn_key_setting
 import hub/web_ui
 import identity
@@ -173,9 +173,10 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use model_profile <- result.try(profile(get))
   use route <- result.try(route(get, model))
   use input_tokens <- result.try(input_tokens(get))
+  use input_price <- result.try(positive(get, "KUMOREN_INPUT_PRICE"))
   use route <- result.try(
-    image_setting.read(get("KUMOREN_MODEL_IMAGE_TOKENS"), route, input_tokens)
-    |> result.replace_error(Invalid("KUMOREN_MODEL_IMAGE_TOKENS")),
+    route_setting.read(get, route, input_price:, input_tokens:)
+    |> result.map_error(Invalid),
   )
   use timeout_seconds <- result.try(model_timeout_seconds(get))
   use #(launcher, secrets) <- result.try(launcher(get, secrets))

@@ -46,8 +46,7 @@ fn replace_changed(
       }
     }),
     total_sessions_delta: answer.total_sessions_delta,
-    draft: answer.draft,
-  )
+    draft: answer.draft, cache: domain.no_cache)
 }
 
 fn bad_pointer(
@@ -260,8 +259,7 @@ pub fn zero_base_test() -> Nil {
         difference: 5,
         percent: 0.0,
       ),
-      draft: "d",
-    )
+      draft: "d", cache: domain.no_cache)
   assert parse(support.answer_text(answer)) == Ok(answer)
   assert domain.check(answer) == Ok(Nil)
   let zero_percent =
@@ -273,8 +271,7 @@ pub fn zero_base_test() -> Nil {
         difference: 0,
         percent: 1.0,
       ),
-      draft: "d",
-    )
+      draft: "d", cache: domain.no_cache)
   assert domain.check(zero_percent) == Error(domain.WrongArithmetic)
 }
 

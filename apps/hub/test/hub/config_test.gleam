@@ -234,6 +234,18 @@ pub fn images_are_off_until_their_tokens_are_set_test() -> Nil {
   assert with(name, value) == Error(Invalid(name))
 }
 
+pub fn marks_for_the_prompt_cache_need_both_of_its_prices_test() -> Nil {
+  let mode = "KUMOREN_PROMPT_CACHE"
+  let cached = "KUMOREN_CACHED_INPUT_PRICE"
+  let written = "KUMOREN_CACHE_WRITE_PRICE"
+  let assert Ok(_) = with(mode, "")
+  let assert Ok(_) = with(cached, "1")
+  assert with(mode, "always") == Error(Invalid(mode))
+  assert with(cached, "0") == Error(Invalid(cached))
+  assert with(written, "cheap") == Error(Invalid(written))
+  assert with(mode, "cache_control") == Error(Invalid(cached))
+}
+
 /// A part of them would leave the hub without servers in silence.
 pub fn the_settings_of_mcp_servers_come_together_test() -> Nil {
   let settings = [

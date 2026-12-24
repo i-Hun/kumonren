@@ -216,6 +216,8 @@ pub fn settle(
   model_actual model_actual: String,
   input_tokens input_tokens: Int,
   output_tokens output_tokens: Int,
+  cached_input_tokens cached_input_tokens: Int,
+  cache_write_tokens cache_write_tokens: Int,
   cost_micro cost_micro: Int,
 ) -> Result(Outcome, Refusal) {
   settle_handler.handle(
@@ -225,6 +227,8 @@ pub fn settle(
       model_actual:,
       input_tokens:,
       output_tokens:,
+      cached_input_tokens:,
+      cache_write_tokens:,
       cost_micro:,
     ),
   )

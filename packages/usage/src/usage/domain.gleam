@@ -38,6 +38,8 @@ pub opaque type Measured {
     model_actual: String,
     input_tokens: Int,
     output_tokens: Int,
+    cached_input_tokens: Int,
+    cache_write_tokens: Int,
     cost_micro: Int,
   )
 }
@@ -244,18 +246,38 @@ pub fn turn_request_limit(request: Request) -> Int {
 }
 
 /// A settlement that passed every rule. Input tokens are above zero, so a paid
-/// request cannot turn out free.
+/// request cannot turn out free. The cached and the written tokens are parts of
+/// the input.
 pub fn measured(
   model_actual model_actual: String,
   input_tokens input_tokens: Int,
   output_tokens output_tokens: Int,
+  cached_input_tokens cached_input_tokens: Int,
+  cache_write_tokens cache_write_tokens: Int,
   cost_micro cost_micro: Int,
 ) -> Result(Measured, Refusal) {
   use _ <- result.try(check_identifier(model_actual, "model_actual"))
   use _ <- result.try(check_amount(input_tokens, 1, "input_tokens"))
   use _ <- result.try(check_amount(output_tokens, 0, "output_tokens"))
+  use _ <- result.try(check_amount(
+    cached_input_tokens,
+    0,
+    "cached_input_tokens",
+  ))
+  use _ <- result.try(check_amount(cache_write_tokens, 0, "cache_write_tokens"))
+  use <- bool.guard(
+    when: cached_input_tokens + cache_write_tokens > input_tokens,
+    return: Error(Invalid(field: "cached_input_tokens")),
+  )
   use _ <- result.try(check_amount(cost_micro, 1, "cost_micro"))
-  Ok(Measured(model_actual:, input_tokens:, output_tokens:, cost_micro:))
+  Ok(Measured(
+    model_actual:,
+    input_tokens:,
+    output_tokens:,
+    cached_input_tokens:,
+    cache_write_tokens:,
+    cost_micro:,
+  ))
 }
 
 pub fn model_actual(measured: Measured) -> String {
@@ -268,6 +290,14 @@ pub fn input_tokens(measured: Measured) -> Int {
 
 pub fn output_tokens(measured: Measured) -> Int {
   measured.output_tokens
+}
+
+pub fn cached_input_tokens(measured: Measured) -> Int {
+  measured.cached_input_tokens
+}
+
+pub fn cache_write_tokens(measured: Measured) -> Int {
+  measured.cache_write_tokens
 }
 
 pub fn cost_micro(measured: Measured) -> Int {

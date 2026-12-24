@@ -99,6 +99,8 @@ A large tool result is shortened in the working copy; the model reads it back in
 2. Mark the reservation as sent.
 3. Record the real price after the answer.
 
+**Prompt cache.** A request keeps the bytes of its tools, instructions and earlier messages from step to step; only the status line at its end changes, and a compaction rewrites history once. `KUMOREN_PROMPT_CACHE`, `KUMOREN_CACHED_INPUT_PRICE` and `KUMOREN_CACHE_WRITE_PRICE` describe the cache of the route. Cached tokens are recorded and have their own price; a reservation assumes no cache hit.
+
 Installation budget, person limit and team limits: each acts. A request counts for the conversation's owner and each of their teams. A sent reservation is never released automatically: an unknown outcome stays counted until `settle`. Operators use `spend`, `limit`, `limits` and `team`.
 
 ## Running on Kubernetes and Docker

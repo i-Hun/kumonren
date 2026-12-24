@@ -264,6 +264,8 @@ pub fn a_saved_answer_that_cannot_be_saved_still_answers_and_charges_once_test()
         output: "synthetic output",
         input_tokens: 100,
         output_tokens: 10,
+        cached_input_tokens: 0,
+        cache_write_tokens: 0,
       ))
     })
   let context = support.hub(db, Some(provider))
@@ -376,6 +378,8 @@ pub fn a_temporary_refusal_is_sent_once_more_test() -> Nil {
             output: "synthetic output",
             input_tokens: 100,
             output_tokens: 10,
+            cached_input_tokens: 0,
+            cache_write_tokens: 0,
           ))
       }
     })

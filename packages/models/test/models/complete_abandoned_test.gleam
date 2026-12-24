@@ -34,6 +34,7 @@ fn answer() -> domain.Answer {
     output: "hi",
     input_tokens: 5,
     output_tokens: 7,
+    cache: domain.no_cache,
   )
 }
 
@@ -87,6 +88,7 @@ fn saved(digest: String) -> ports.SavedAnswer {
     output: "hi",
     input_tokens: 5,
     output_tokens: 7,
+    cache: domain.no_cache,
   )
 }
 
@@ -152,6 +154,7 @@ fn completion(retries: List(String)) -> handler.Completion {
       allowed_route(),
       5,
       7,
+      domain.no_cache,
     )),
     save_failure: None,
     retries:,
