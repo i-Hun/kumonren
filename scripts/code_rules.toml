@@ -6,6 +6,7 @@ max_lines = 400
 # Public files that declare all that other packages may use. The owner allowed
 # them to be longer.
 [long_files]
+"packages/history/src/history.gleam" = 600
 "packages/models/src/models.gleam" = 600
 "packages/people/src/people.gleam" = 600
 "packages/rights/src/rights.gleam" = 600

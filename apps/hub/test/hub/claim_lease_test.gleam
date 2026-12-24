@@ -48,7 +48,7 @@ pub fn the_engine_that_lost_the_claim_changes_nothing_test() -> Nil {
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
   use database <- support.with_database
-  let context = support.hub(database, Some(provider))
+  let context = support.hub(database, Some(provider)) |> support.comparing
   let #(name, source) = support.document(context)
   let model = support.model_body(support.model)
   let session = waiting(context)
@@ -89,7 +89,7 @@ pub fn another_engine_replays_the_saved_answer_and_pays_once_test() -> Nil {
   use db <- support.with_database
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
-  let context = support.hub(db, Some(provider))
+  let context = support.hub(db, Some(provider)) |> support.comparing
   let #(name, source) = support.document(context)
   let body = support.model_body(support.model)
   let session = waiting(context)
@@ -140,7 +140,7 @@ pub fn an_accepted_request_extends_the_lease_test() -> Nil {
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
   use database <- support.with_database
-  let context = support.hub(database, Some(provider))
+  let context = support.hub(database, Some(provider)) |> support.comparing
   let #(name, _) = support.document(context)
   use #(action, body) <- list.each([
     #("model-calls", support.model_body(support.model)),
