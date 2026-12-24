@@ -282,8 +282,17 @@ fn finding(finding: skill_hub.Finding) -> Element(Nil) {
   h.li([], [h.text(file <> words <> detail)])
 }
 
-fn file(file: skill_hub.File) -> Element(Nil) {
-  h.div([], [h.p([], [h.text(file.path)]), h.pre([], [h.text(file.text)])])
+pub fn file(file: skill_hub.File) -> Element(Nil) {
+  h.div([], [
+    h.p([], [h.text(file.path)]),
+    h.pre([], [h.text(first_line(file.text))]),
+  ])
+}
+
+/// A browser drops the first line break inside `pre` and `textarea`, so there
+/// is one for it to drop. A file that begins with an empty line keeps it.
+fn first_line(text: String) -> String {
+  "\n" <> text
 }
 
 /// Every file as a path and a text, and one empty pair for a new file.
@@ -302,7 +311,10 @@ fn editor(
           h.text("File "),
           h.input([a.name("path"), a.value(file.path)]),
         ]),
-        h.textarea([a.name("text"), a.attribute("rows", "10")], file.text),
+        h.textarea(
+          [a.name("text"), a.attribute("rows", "10")],
+          first_line(file.text),
+        ),
       ])
     })
   form(

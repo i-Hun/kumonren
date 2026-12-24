@@ -25,6 +25,8 @@ pub type Address {
 pub type Stop {
   Rights(rights.Refusal)
   Skill(skill_hub.Refusal)
+  /// The version was published, and then could not be put to use.
+  NotPutToUse(Stop)
 }
 
 pub fn history(ctx: Context, skill: Address) -> Result(registry.History, Stop) {
@@ -102,8 +104,8 @@ pub fn change(
   |> result.map_error(Skill)
 }
 
-/// Two writes: when the second fails, the version is published and the page
-/// offers to use it. A repeat of the form does what is left.
+/// Two writes: when the second fails, the version is published and its page
+/// offers to use it.
 pub fn publish(
   ctx: Context,
   person: String,
@@ -121,6 +123,7 @@ pub fn publish(
     registry.Publish,
   ))
   put_to_use(ctx, person, skill, version, seen)
+  |> result.map_error(NotPutToUse)
 }
 
 pub fn put_to_use(

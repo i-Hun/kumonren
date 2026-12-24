@@ -13,7 +13,7 @@ import gleam/string
 import hub/context.{type Context}
 import hub/reply
 import hub/sign_in
-import hub/skills.{type Address, type Stop, Address, Rights, Skill}
+import hub/skills.{type Address, type Stop, Address, NotPutToUse, Rights, Skill}
 import hub/skills_pages.{type Version, Listed, Owned, Row, Shown}
 import hub/skills_problems
 import people.{type Visit}
@@ -38,7 +38,7 @@ pub fn handle(request: Request, ctx: Context, path: List(String)) -> Response {
         Ok(skill), Get -> show(ctx, visit, skill)
         Ok(skill), Post -> act(request, ctx, visit, skill)
         Ok(_), _ -> wisp.method_not_allowed([Get, Post])
-        Error(Nil), _ -> skills_problems.not_found()
+        Error(Nil), _ -> skills_problems.page(skills_problems.not_found(), [])
       }
   }
 }
@@ -105,7 +105,8 @@ fn create(request: Request, ctx: Context, visit: Visit) -> Response {
     Ok(scope), Ok(name), Ok(text) -> {
       let skill = Address(scope, name)
       let files = [skill_hub.File("SKILL.md", lines(text))]
-      back(skill, skills.save(ctx, visit.person.id, skill, 1, files, None))
+      let saved = skills.save(ctx, visit.person.id, skill, 1, files, None)
+      back_keeping(skill, saved, files)
     }
     _, _, _ -> wisp.bad_request("Missing scope, name or text")
   }
@@ -113,11 +114,11 @@ fn create(request: Request, ctx: Context, visit: Visit) -> Response {
 
 fn show(ctx: Context, visit: Visit, skill: Address) -> Response {
   case skills.may(ctx, visit.person.id, rights.Write, skill.scope) {
-    Ok(Nil) -> answer(owned(ctx, visit, skill))
+    Ok(Nil) -> read(owned(ctx, visit, skill))
     // Whoever only uses a skill sees the version in use and nothing else.
     Error(Rights(rights.NotFound)) | Error(Rights(rights.Denied)) ->
-      answer(used(ctx, visit, skill))
-    Error(stop) -> refuse(stop)
+      read(used(ctx, visit, skill))
+    Error(stop) -> refuse(stop, [])
   }
 }
 
@@ -150,9 +151,9 @@ fn owned(ctx: Context, visit: Visit, skill: Address) -> Result(Response, Stop) {
   use may_publish <- result.try(publishes)
   use history <- result.try(skills.history(ctx, skill))
   let used = skills.current(history)
-  let read = fn(state) { newest_in(ctx, skill, history, state) }
-  use draft <- result.try(read(registry.Draft))
-  use review <- result.try(read(registry.InReview))
+  let open = fn(state) { newest_in(ctx, skill, history, state) }
+  use draft <- result.try(open(registry.Draft))
+  use review <- result.try(open(registry.InReview))
   use shown <- result.try(case used {
     Some(number) -> inspect(ctx, skill, number) |> result.map(Some)
     None -> Ok(None)
@@ -236,10 +237,9 @@ fn act(
             "" -> None
             _ -> Some(seen)
           }
-          back(
-            skill,
-            skills.save(ctx, visit.person.id, skill, version, files, seen),
-          )
+          let saved =
+            skills.save(ctx, visit.person.id, skill, version, files, seen)
+          back_keeping(skill, saved, files)
         }
         _, _ -> wisp.bad_request("Missing or unpaired files")
       }
@@ -314,23 +314,43 @@ fn step(
 fn answer(result: Result(Response, Stop)) -> Response {
   case result {
     Ok(response) -> response
-    Error(stop) -> refuse(stop)
+    Error(stop) -> refuse(stop, [])
+  }
+}
+
+/// An address that no skill can have is one that is not there.
+fn read(result: Result(Response, Stop)) -> Response {
+  case result {
+    Error(Skill(skill_hub.Refused(registry.Invalid(_)))) ->
+      skills_problems.page(skills_problems.not_found(), [])
+    _ -> answer(result)
   }
 }
 
 fn back(skill: Address, result: Result(a, Stop)) -> Response {
+  back_keeping(skill, result, [])
+}
+
+/// `sent` are the files of the form, shown again when it is refused.
+fn back_keeping(
+  skill: Address,
+  result: Result(a, Stop),
+  sent: List(skill_hub.File),
+) -> Response {
   case result {
     Ok(_) -> wisp.redirect(skills_pages.path(skill))
-    Error(stop) -> refuse(stop)
+    Error(stop) -> refuse(stop, sent)
   }
 }
 
-fn refuse(stop: Stop) -> Response {
+fn refuse(stop: Stop, sent: List(skill_hub.File)) -> Response {
+  let say = skills_problems.page(_, sent)
   case stop {
+    // The same answer with and without a form, so it gives nothing away.
     Rights(rights.NotFound) | Rights(rights.Invalid(_)) ->
-      skills_problems.not_found()
-    Rights(rights.Denied) -> skills_problems.denied()
-    Rights(rights.TryAgain) -> skills_problems.no_answer()
+      skills_problems.page(skills_problems.not_found(), [])
+    Rights(rights.Denied) -> say(skills_problems.denied())
+    Rights(rights.TryAgain) -> say(skills_problems.no_answer())
     Rights(rights.Failed(detail:)) -> reply.defect("rights: " <> detail)
     Rights(rights.TeamExists)
     | Rights(rights.RoleChanged)
@@ -338,27 +358,34 @@ fn refuse(stop: Stop) -> Response {
     | Rights(rights.AdministratorExists) ->
       reply.defect("skills: unexpected refusal of rights")
     Skill(skill_hub.CheckFailed(findings:)) ->
-      skills_problems.check_failed(findings)
-    Skill(skill_hub.NeverChecked) -> skills_problems.never_checked()
-    Skill(skill_hub.Refused(refusal)) -> refused(refusal)
+      say(skills_problems.check_failed(findings))
+    Skill(skill_hub.NeverChecked) -> say(skills_problems.never_checked())
+    Skill(skill_hub.Refused(registry.NotFound)) ->
+      skills_problems.page(skills_problems.not_found(), [])
+    Skill(skill_hub.Refused(refusal)) -> refused(refusal, sent)
     Skill(skill_hub.AccessChanged)
     | Skill(skill_hub.ProposalIdReused)
     | Skill(skill_hub.AlreadyDecided) ->
       reply.defect("skills: unexpected refusal")
+    NotPutToUse(cause) -> {
+      wisp.log_warning("skills: published, not used: " <> string.inspect(cause))
+      say(skills_problems.published_not_used())
+    }
   }
 }
 
-fn refused(refusal: registry.Refusal) -> Response {
+fn refused(refusal: registry.Refusal, sent: List(skill_hub.File)) -> Response {
+  let say = skills_problems.page(_, sent)
   case refusal {
-    registry.NotFound -> skills_problems.not_found()
-    registry.Invalid(field:) -> skills_problems.invalid(field)
+    registry.NotFound -> say(skills_problems.not_found())
+    registry.Invalid(field:) -> say(skills_problems.invalid(field))
     registry.DraftExists(_)
     | registry.VersionNotNext(_)
     | registry.WrongState(_)
     | registry.TextChanged
-    | registry.LabelMoved -> skills_problems.stale()
-    registry.ReviewBusy(version:) -> skills_problems.review_busy(version)
-    registry.TryAgain -> skills_problems.no_answer()
+    | registry.LabelMoved -> say(skills_problems.stale())
+    registry.ReviewBusy(version:) -> say(skills_problems.review_busy(version))
+    registry.TryAgain -> say(skills_problems.no_answer())
     registry.Failed(detail:) -> reply.defect("skills: " <> detail)
   }
 }

@@ -13,6 +13,7 @@ import hub/support
 import people.{type Person}
 import pog
 import rights
+import skill_hub
 import wisp
 import wisp/simulate
 
@@ -30,6 +31,7 @@ type Team {
     /// The path of a skill of the team that nobody has written yet.
     path: String,
     name: String,
+    db: pog.Connection,
   )
 }
 
@@ -77,7 +79,7 @@ fn with_team(run: fn(Team) -> Nil) -> Nil {
     )
   let name = support.fresh("invoices")
   let path = "/skills/team/" <> team <> "/" <> name
-  run(Team(ctx:, lead:, member:, outsider:, path:, name:))
+  run(Team(ctx:, lead:, member:, outsider:, path:, name:, db:))
 }
 
 fn send(team: Team, who: Signed, request: wisp.Request) -> #(Int, String) {
@@ -268,4 +270,87 @@ pub fn a_form_without_the_key_changes_nothing_test() {
     ])
   assert send(team, team.member, request).0 == 403
   assert get(team, team.member, team.path).0 == 404
+}
+
+pub fn a_shared_skill_shows_only_the_version_in_use_test() {
+  use team <- with_team
+  publish(team, "1", "The published words.")
+  let assert #(303, _) = save(team, team.member, "2", "", "Not ready yet.")
+  let assert ["", "skills", "team", scope, name] = string.split(team.path, "/")
+  let assert Ok(_) =
+    skill_hub.change_access(
+      skill_hub.postgres(team.db),
+      scopes: ["team/" <> scope],
+      scope: "team/" <> scope,
+      name:,
+      with: "personal/" <> team.outsider.person.id,
+      given: True,
+      seen: 0,
+      person: team.lead.person.id,
+    )
+  let assert #(200, page) = get(team, team.outsider, team.path)
+  assert string.contains(page, "The published words.")
+  assert !string.contains(page, "Not ready yet.")
+  assert !string.contains(page, "<form")
+  let assert #(200, list) =
+    get(team, team.outsider, "/skills?words=" <> team.name)
+  assert string.contains(list, "href=\"" <> team.path <> "\"")
+}
+
+pub fn a_refused_save_shows_the_text_again_test() {
+  use team <- with_team
+  let assert #(303, _) = save(team, team.member, "1", "", "The first words.")
+  // Somebody else's page is older than the draft.
+  let assert #(409, page) = save(team, team.lead, "1", "old", "Mine instead.")
+  assert string.contains(page, "Mine instead.")
+  let assert #(200, page) = get(team, team.member, team.path)
+  assert !string.contains(page, "Mine instead.")
+}
+
+pub fn a_name_that_cannot_pass_is_refused_at_once_test() {
+  use team <- with_team
+  let assert ["", "skills", "team", scope, _] = string.split(team.path, "/")
+  use name <- list.each(["a/b", "Invoices"])
+  let fields = [
+    #("scope", "team/" <> scope),
+    #("name", name),
+    #("text", "Keep me."),
+  ]
+  let assert #(422, page) = post(team, team.member, "/skills", fields)
+  assert string.contains(page, "A name is up to 64")
+  assert string.contains(page, "Keep me.")
+}
+
+pub fn a_publish_that_cannot_move_the_label_says_so_test() {
+  use team <- with_team
+  publish(team, "1", "The first words.")
+  let assert #(303, _) = save(team, team.member, "2", "", "The second words.")
+  let assert #(303, _) = press(team, team.member, "submit", "2", ["sha256"])
+  let assert #(200, page) = get(team, team.lead, team.path)
+  // As on a page that is older than the last move of the label.
+  let fields = [
+    #("action", "publish"),
+    #("version", "2"),
+    #("sha256", hidden(page, "publish", "sha256")),
+    #("moves", "0"),
+  ]
+  let assert #(409, said) = post(team, team.lead, team.path, fields)
+  assert string.contains(said, "is published")
+  let assert #(200, page) = get(team, team.lead, team.path)
+  assert string.contains(page, "Version 1 — published, in use")
+  assert string.contains(page, "Version 2 — published")
+}
+
+pub fn an_empty_first_line_stays_test() {
+  use team <- with_team
+  let assert #(303, _) =
+    post(team, team.member, team.path, [
+      #("action", "save"),
+      #("version", "1"),
+      #("seen", ""),
+      #("path", "notes.md"),
+      #("text", "\r\nsecond line"),
+    ])
+  let assert #(200, page) = get(team, team.member, team.path)
+  assert string.contains(page, ">\n\nsecond line</textarea>")
 }
