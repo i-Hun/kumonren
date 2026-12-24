@@ -78,9 +78,7 @@ pub fn a_question_is_read_and_an_unknown_send_is_remembered_test() -> Nil {
     db.decide(approvals.postgres(db), id, "ann", digest, approvals.Approve)
   assert approvals.open_question(db, turn) == Ok(None)
   assert use_in(db, id, turn, "c1") == Ok(Nil)
-  let unknown = fn(tools, id) {
-    approvals.earlier_unknown(db, turn, tools, id)
-  }
+  let unknown = fn(tools, id) { approvals.earlier_unknown(db, turn, tools, id) }
   assert unknown(["mail.send"], "other") == Ok(True)
   assert unknown(["crm/drop", "mail.send"], "other") == Ok(True)
   assert unknown(["crm/drop"], "other") == Ok(False)
