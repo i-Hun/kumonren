@@ -871,6 +871,645 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/skills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The skills in use that the person may use, and those that they write. The query words narrows the first list by name and description. */
+        get: {
+            parameters: {
+                query?: {
+                    words?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The lists. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            in_use: components["schemas"]["SkillInUse"][];
+                            written: {
+                                scope: string;
+                                name: string;
+                                version: number;
+                                /** @enum {string} */
+                                state: "draft" | "in_review" | "published" | "rejected";
+                            }[];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/skills/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The version in use of a skill, also of one that is shared with the person. */
+        get: {
+            parameters: {
+                query: {
+                    /** @description Owner of the skill: personal/<person>, team/<name> or company. One that the person may not use is answered 404 like an unknown skill. */
+                    scope: components["parameters"]["Scope"];
+                };
+                header?: never;
+                path: {
+                    /** @description Name of the skill. */
+                    name: components["parameters"]["SkillName"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The skill. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            name: string;
+                            description: string;
+                            version: number;
+                            sha256: string;
+                            files: components["schemas"]["SkillFile"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description unknown_skill */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_skill";
+                        };
+                    };
+                };
+                /** @description never_checked */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "never_checked";
+                        };
+                    };
+                };
+                /** @description invalid, missing_scope */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid" | "missing_scope";
+                            field?: string;
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/skills/{name}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every version of a skill and which one is in use, for whoever writes it. */
+        get: {
+            parameters: {
+                query: {
+                    /** @description Owner of the skill: personal/<person>, team/<name> or company. One that the person may not use is answered 404 like an unknown skill. */
+                    scope: components["parameters"]["Scope"];
+                };
+                header?: never;
+                path: {
+                    /** @description Name of the skill. */
+                    name: components["parameters"]["SkillName"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The history. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            versions: {
+                                version: number;
+                                /** @enum {string} */
+                                state: "draft" | "in_review" | "published" | "rejected";
+                                sha256: string;
+                            }[];
+                            in_use: number | null;
+                            /** @description Goes back with a move of the label. */
+                            moves: number;
+                            may_publish: boolean;
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden";
+                        };
+                    };
+                };
+                /** @description unknown_skill */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_skill";
+                        };
+                    };
+                };
+                /** @description invalid, missing_scope */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid" | "missing_scope";
+                            field?: string;
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/skills/{name}/in-use": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put a published version to use, also an older one. */
+        put: {
+            parameters: {
+                query: {
+                    /** @description Owner of the skill: personal/<person>, team/<name> or company. One that the person may not use is answered 404 like an unknown skill. */
+                    scope: components["parameters"]["Scope"];
+                };
+                header?: never;
+                path: {
+                    /** @description Name of the skill. */
+                    name: components["parameters"]["SkillName"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        version: number;
+                        /** @description As the history showed it. */
+                        moves: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description Stored. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description It was stored before. */
+                            replayed: boolean;
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden";
+                        };
+                    };
+                };
+                /** @description unknown_skill */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_skill";
+                        };
+                    };
+                };
+                /** @description label_moved, wrong_state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "label_moved" | "wrong_state";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid, missing_scope */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid" | "missing_scope";
+                            field?: string;
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/skills/{name}/versions/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The files of one version in any state and what the check finds in them. */
+        get: {
+            parameters: {
+                query: {
+                    /** @description Owner of the skill: personal/<person>, team/<name> or company. One that the person may not use is answered 404 like an unknown skill. */
+                    scope: components["parameters"]["Scope"];
+                };
+                header?: never;
+                path: {
+                    /** @description Name of the skill. */
+                    name: components["parameters"]["SkillName"];
+                    version: components["parameters"]["Version"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The version. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            version: number;
+                            sha256: string;
+                            files: components["schemas"]["SkillFile"][];
+                            findings: components["schemas"]["SkillFinding"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden";
+                        };
+                    };
+                };
+                /** @description unknown_skill */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_skill";
+                        };
+                    };
+                };
+                /** @description invalid, missing_scope */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid" | "missing_scope";
+                            field?: string;
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        /** Start a version or change the draft. The files of a skill are saved as a whole. Over 1 MB together they are answered 422 with the field files. */
+        put: {
+            parameters: {
+                query: {
+                    /** @description Owner of the skill: personal/<person>, team/<name> or company. One that the person may not use is answered 404 like an unknown skill. */
+                    scope: components["parameters"]["Scope"];
+                };
+                header?: never;
+                path: {
+                    /** @description Name of the skill. */
+                    name: components["parameters"]["SkillName"];
+                    version: components["parameters"]["Version"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        files: components["schemas"]["SkillFile"][];
+                        /** @description The digest of the draft that the person changed, left out for a new version. */
+                        seen?: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Stored. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description It was stored before. */
+                            replayed: boolean;
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden";
+                        };
+                    };
+                };
+                /** @description unknown_skill */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_skill";
+                        };
+                    };
+                };
+                /** @description draft_exists, version_not_next, wrong_state, text_changed */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "draft_exists" | "version_not_next" | "wrong_state" | "text_changed";
+                        };
+                    };
+                };
+                /** @description The body is over 3500000 bytes. */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": "Content too large";
+                    };
+                };
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid, missing_scope */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid" | "missing_scope";
+                            field?: string;
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/skills/{name}/versions/{version}/steps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a draft to review, publish it or reject it. A published version is not yet in use. */
+        post: {
+            parameters: {
+                query: {
+                    /** @description Owner of the skill: personal/<person>, team/<name> or company. One that the person may not use is answered 404 like an unknown skill. */
+                    scope: components["parameters"]["Scope"];
+                };
+                header?: never;
+                path: {
+                    /** @description Name of the skill. */
+                    name: components["parameters"]["SkillName"];
+                    version: components["parameters"]["Version"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        step: "submit" | "publish" | "reject";
+                        /** @description Of the text that the person saw. */
+                        sha256: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Stored. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description It was stored before. */
+                            replayed: boolean;
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden";
+                        };
+                    };
+                };
+                /** @description unknown_skill */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_skill";
+                        };
+                    };
+                };
+                /** @description review_busy, wrong_state, text_changed */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "review_busy" | "wrong_state" | "text_changed";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid, missing_scope, check_failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid" | "missing_scope" | "check_failed";
+                            field?: string;
+                            findings?: components["schemas"]["SkillFinding"][];
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -939,6 +1578,23 @@ export interface components {
             /** @enum {string} */
             status: "todo" | "ready" | "running" | "blocked" | "review" | "done" | "cancelled";
             parts: string[];
+        };
+        SkillFile: {
+            /** @description Relative to the skill. */
+            path: string;
+            text: string;
+        };
+        SkillFinding: {
+            file: string;
+            code: string;
+            detail: string;
+        };
+        SkillInUse: {
+            scope: string;
+            name: string;
+            description: string;
+            version: number;
+            sha256: string;
         };
     };
     responses: {
@@ -1018,6 +1674,11 @@ export interface components {
         IdempotencyKey: string;
         /** @description The number of the last event that the reader has. Without it the stream starts at the first. */
         LastEventId: string;
+        /** @description Name of the skill. */
+        SkillName: string;
+        Version: number;
+        /** @description Owner of the skill: personal/<person>, team/<name> or company. One that the person may not use is answered 404 like an unknown skill. */
+        Scope: string;
     };
     requestBodies: never;
     headers: never;
