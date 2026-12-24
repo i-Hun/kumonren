@@ -30,3 +30,25 @@ pub type DocumentStore {
     documents_read_by: fn(String) -> Result(List(Document), StoreError),
   )
 }
+
+pub type CallError {
+  /// The token is not one of ours, or too old.
+  NotSignedIn
+  /// The turn of the token has ended, or another engine holds it.
+  TurnOver
+  /// Not in the catalog, or not for this person. The two look the same.
+  UnknownTool
+  /// Nobody could tell now.
+  CallUndecided
+  CallDefect(detail: String)
+}
+
+/// What a decision about one call asks. `caller` is whatever the application
+/// knows about the holder of a token.
+pub type Calls(caller) {
+  Calls(
+    caller: fn(String) -> Result(caller, CallError),
+    /// The server, then the tool.
+    may_call: fn(caller, String, String) -> Result(Nil, CallError),
+  )
+}

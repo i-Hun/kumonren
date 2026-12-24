@@ -1,6 +1,6 @@
+import protobuf as wire
 import sandbox/domain.{Denial}
 import sandbox/openshell/journal
-import sandbox/openshell/wire
 
 const refused =
   "NET:OPEN [MED] DENIED /usr/bin/curl(64) -> a.org:443 [policy:- engine:opa]"

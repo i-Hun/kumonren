@@ -2,11 +2,19 @@
 ////
 //// Documents are the files of a report product. A document never changes, and
 //// only the white-listed fields of a report can leave this module.
+////
+//// Calls of MCP servers go through agentgateway, which asks this module about
+//// each one (ADR-0006).
 
 import gleam/list
+import gleam/otp/actor
+import gleam/otp/supervision.{type ChildSpecification}
+import gleam/result
 import mcp_hub/add_document/handler as add
 import mcp_hub/add_document/postgres as add_postgres
+import mcp_hub/decide_call/ext_mcp
 import mcp_hub/domain
+import mcp_hub/gateway_config
 import mcp_hub/ports
 import mcp_hub/read_document/handler as read
 import mcp_hub/read_document/postgres as read_postgres
@@ -120,4 +128,97 @@ pub fn verify_citations(
     Error(verify.TryAgain) -> Error(TryAgain)
     Error(verify.Failed(detail:)) -> Error(Failed(detail:))
   }
+}
+
+/// Why a call is not sent.
+pub type CallRefusal {
+  /// The token is not one of ours, or too old.
+  NotSignedIn
+  /// The turn of the token has ended, or another engine holds it.
+  TurnOver
+  /// Not in the catalog, or not for this person. The two look the same.
+  UnknownTool
+  /// Nobody could tell now.
+  Undecided
+  Broken(detail: String)
+}
+
+/// Where the hub listens for the gateway, and three PEM files: the authority
+/// that signs certificates of gateways and of nobody else, our certificate and
+/// its key.
+pub type DecisionChannel {
+  DecisionChannel(
+    bind: String,
+    port: Int,
+    authority: String,
+    certificate: String,
+    key: String,
+  )
+}
+
+/// Answers the gateway about each call: `caller` reads its token, `may_call`
+/// gets the server and the tool. Without this channel the gateway sends
+/// nothing. `report` gets the details that a client must not see.
+pub fn decision_channel(
+  channel: DecisionChannel,
+  caller caller: fn(String) -> Result(caller, CallRefusal),
+  may_call may_call: fn(caller, String, String) -> Result(Nil, CallRefusal),
+  report report: fn(String) -> Nil,
+) -> ChildSpecification(Nil) {
+  let DecisionChannel(bind:, port:, authority:, certificate:, key:) = channel
+  let calls =
+    ports.Calls(
+      caller: fn(token) { caller(token) |> result.map_error(call_error) },
+      may_call: fn(caller, server, tool) {
+        may_call(caller, server, tool) |> result.map_error(call_error)
+      },
+    )
+  use <- supervision.supervisor
+  ext_mcp.Channel(bind:, port:, authority:, certificate:, key:)
+  |> ext_mcp.start(calls, report)
+  |> result.map(fn(pid) { actor.Started(pid:, data: Nil) })
+  |> result.map_error(actor.InitFailed)
+}
+
+fn call_error(refusal: CallRefusal) -> ports.CallError {
+  case refusal {
+    NotSignedIn -> ports.NotSignedIn
+    TurnOver -> ports.TurnOver
+    UnknownTool -> ports.UnknownTool
+    Undecided -> ports.CallUndecided
+    Broken(detail:) -> ports.CallDefect(detail:)
+  }
+}
+
+/// The configuration file of agentgateway, or the name of a server that it would
+/// not take: a name has up to 63 lowercase letters, digits and inner hyphens and
+/// stands once. `servers` are names and addresses. `hub` is the `host:port` of the decision channel
+/// and `hub_name` the name in its certificate. The three files are those of
+/// the gateway. `public_keys` is the key set of turn tokens.
+pub fn gateway_config(
+  port port: Int,
+  hub hub: String,
+  hub_name hub_name: String,
+  authority authority: String,
+  certificate certificate: String,
+  key key: String,
+  public_keys public_keys: String,
+  issuer issuer: String,
+  audience audience: String,
+  servers servers: List(#(String, String)),
+) -> Result(String, String) {
+  gateway_config.render(gateway_config.Settings(
+    port:,
+    hub:,
+    hub_name:,
+    authority:,
+    certificate:,
+    key:,
+    public_keys:,
+    issuer:,
+    audience:,
+    servers: list.map(servers, fn(server) {
+      gateway_config.Server(name: server.0, url: server.1)
+    }),
+  ))
 }
