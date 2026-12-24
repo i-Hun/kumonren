@@ -4,7 +4,7 @@
 import agent_loop.{type PortError, type ToolCall, type ToolReport, type TurnTool}
 import engine/hub_client.{type Send, type Turn}
 import engine/tools
-import gleam/dynamic/decode
+import gleam/dynamic/decode.{type Decoder}
 import gleam/json
 import gleam/list
 
@@ -52,18 +52,29 @@ pub fn run_or(
   }
 }
 
-/// A `waiting` call has no report yet: it needs a person.
-fn ask(send: Send, turn: Turn, call: ToolCall) -> ToolReport {
-  let reply = {
-    use state <- decode.field("state", decode.string)
-    case state {
-      "waiting" -> decode.success(Error(Nil))
-      _ -> {
-        use content <- decode.field("content", decode.string)
-        decode.success(Ok(content))
-      }
+type Answer {
+  Waiting
+  Done(content: String)
+  /// The hub cannot tell whether the call reached the receiver.
+  Unknown(content: String)
+}
+
+fn answer() -> Decoder(Answer) {
+  use state <- decode.field("state", decode.string)
+  case state {
+    "waiting" -> decode.success(Waiting)
+    _ -> {
+      use content <- decode.field("content", decode.string)
+      decode.success(case state {
+        "unknown" -> Unknown(content)
+        _ -> Done(content)
+      })
     }
   }
+}
+
+/// A `waiting` call has no report yet: it needs a person.
+fn ask(send: Send, turn: Turn, call: ToolCall) -> ToolReport {
   let body = [
     #("call_id", json.string(call.id)),
     #("tool", json.string(call.name)),
@@ -76,11 +87,12 @@ fn ask(send: Send, turn: Turn, call: ToolCall) -> ToolReport {
       "send",
       "send-" <> tools.digest(call.id),
       body,
-      reply,
+      answer(),
     )
   {
-    Ok(Error(Nil)) -> agent_loop.needs_human(call.id)
-    Ok(Ok(content)) -> agent_loop.returned(call.id, content)
+    Ok(Waiting) -> agent_loop.needs_human(call.id)
+    Ok(Done(content)) -> agent_loop.returned(call.id, content)
+    Ok(Unknown(content)) -> agent_loop.errored(call.id, content)
     Error(error) ->
       case agent_loop.denied_code(error) {
         Ok(code) -> agent_loop.errored(call.id, "error: " <> code)

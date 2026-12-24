@@ -106,8 +106,8 @@ pub fn a_guided_model_gets_every_sandbox_tool_test() {
     == ["read", "search", "write", "edit", "bash", "tasks", "read_result"]
   let prompt = system(first)
   assert string.starts_with(prompt, "You are an assistant agent.")
-  // The loop refuses a second call with an effect in one reply.
-  assert string.contains(prompt, "Only one call that can change something")
+  // The loop runs the changes of one reply in order and stops at a failure.
+  assert string.contains(prompt, "they run one after another in your order")
   assert names_only(prompt, tools(first))
   assert keeps_the_rules_of_the_sandbox(prompt)
 }
