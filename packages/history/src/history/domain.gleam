@@ -136,6 +136,7 @@ pub fn turn_id(entry: Entry) -> String {
   entry.turn_id
 }
 
+/// What makes a repeat of the event known.
 pub fn request_key(entry: Entry) -> String {
   entry.request_key
 }

@@ -6,6 +6,7 @@
 import engine/renewal
 import gleam/erlang/process.{type Pid, type Subject}
 
+/// The door and the count of one turn. Every process of the turn may use it.
 pub opaque type Commands {
   Commands(inbox: Subject(Message), counting: Pid)
 }

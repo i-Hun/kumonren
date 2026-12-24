@@ -228,10 +228,12 @@ pub fn route(request: Request) -> String {
   request.route
 }
 
+/// Tells a repeat from another request under the same id.
 pub fn request_digest(request: Request) -> String {
   request.request_digest
 }
 
+/// Kept, so that an old charge can be explained.
 pub fn price_version(request: Request) -> String {
   request.price_version
 }

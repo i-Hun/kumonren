@@ -98,6 +98,7 @@ pub fn person_of(
   store.person_of(user_id)
 }
 
+/// Also drops the open code of the person.
 pub fn unlink(store: Store, person_id: String) -> Result(Nil, Failure) {
   store.unlink(person_id)
 }
