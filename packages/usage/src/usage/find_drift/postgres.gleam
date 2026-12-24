@@ -8,6 +8,7 @@ import storage
 import usage/domain
 import usage/find_drift/sql
 
+/// Reads all budgets. An empty list is healthy.
 pub fn drift(
   db: pog.Connection,
 ) -> Result(List(domain.Drift), storage.Failure) {

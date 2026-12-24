@@ -8,6 +8,8 @@ import storage
 import usage/domain
 import usage/read_spend/sql
 
+/// A request counts for each of its shares, so the sum may be more than was
+/// spent.
 pub fn by_account(
   db: pog.Connection,
 ) -> Result(List(domain.Spend), storage.Failure) {
@@ -19,6 +21,7 @@ pub fn by_account(
   })
 }
 
+/// By the model that answered, or the route while it is not known.
 pub fn by_model(
   db: pog.Connection,
 ) -> Result(List(domain.Spend), storage.Failure) {
@@ -30,6 +33,7 @@ pub fn by_model(
   })
 }
 
+/// Turns without a sent request are not in the list.
 pub fn by_turn(
   db: pog.Connection,
 ) -> Result(List(domain.Spend), storage.Failure) {

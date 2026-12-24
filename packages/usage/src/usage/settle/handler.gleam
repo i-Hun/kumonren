@@ -4,6 +4,7 @@ import gleam/result
 import usage/domain
 import usage/ports
 
+/// What the provider reported and what it costs.
 pub type Command {
   Command(
     request_id: String,
@@ -14,6 +15,7 @@ pub type Command {
   )
 }
 
+/// Only a sent request can be settled. The same numbers again are no error.
 pub fn handle(
   store: ports.Store,
   command: Command,
