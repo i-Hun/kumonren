@@ -72,8 +72,8 @@ pub fn read_params(params: String) -> Result(#(String, String), Nil) {
 /// Sends one call through the gateway, once. `token` is that of the turn.
 /// `arguments` come from `read_call`, `protocol` and `output` from the catalog.
 /// `key` is a header for the gateway, if it wants the key of the server already.
-/// `whole` says that the answer goes to a file: it may be longer there than what
-/// the model gets.
+/// `whole` says that the answer goes to a program: it may be longer than what the
+/// model gets, and comes as `{"answer": ...}` or `{"error": ...}`.
 pub fn call_tool(
   gateway: Gateway,
   token token: String,

@@ -7,6 +7,7 @@ import agent_loop/sandbox_tools/files
 import agent_loop/sandbox_tools/ports.{type Failure, type Output}
 import gleam/bit_array
 import gleam/crypto
+import gleam/erlang/process
 import gleam/list
 import gleam/string
 
@@ -68,8 +69,64 @@ pub fn what_cannot_be_read_or_written_is_told_test() -> Nil {
   let assert Error(missing) =
     agent_loop.read_sandbox_file(shell(directory), "missing", 5)
   assert string.contains(missing, "missing or not a regular file")
-  use path <- list.each(["d", "file/below"])
-  let assert Error(message) =
-    agent_loop.write_sandbox_file(shell(directory), path, <<"a":utf8>>)
+  let write = agent_loop.write_sandbox_file(shell(directory), _, _)
+  // Nothing else than a file is written to: a pipe would wait for a reader.
+  use path <- list.each(["d", "/dev/null"])
+  assert write(path, <<"a":utf8>>)
+    == Error(path <> " is missing or not a regular file")
+  let assert Error(message) = write("file/below", <<"a":utf8>>)
   assert string.contains(message, "[exit code 1]")
+  assert write("file", <<1:size(3)>>)
+    == Error("the content for file is not whole bytes")
+}
+
+/// A sandbox that starts anew in the middle has an empty `/tmp`.
+pub fn a_part_that_is_lost_leaves_the_old_file_test() -> Nil {
+  use directory <- real_shell.in_directory
+  let commands = process.new_subject()
+  let run = fn(command, seconds) {
+    let is_second = process.receive(commands, 0) == Ok(Nil)
+    process.send(commands, Nil)
+    let assert Ok(#(arguments, script)) = string.split_once(command, "\n")
+    let lose = case is_second {
+      True -> "\nrm \"$2\"\n"
+      False -> "\n"
+    }
+    Ok(real_shell.shell(directory, arguments <> lose <> script, seconds))
+  }
+  let write = agent_loop.write_sandbox_file(_, "a", _)
+  assert write(shell(directory), <<"old":utf8>>) == Ok(Nil)
+  let content = crypto.strong_random_bytes(files.write_bytes * 2)
+  let assert Error(message) = write(run, content)
+  assert string.contains(message, "the file was not written")
+  assert agent_loop.read_sandbox_file(shell(directory), "a", 5)
+    == Ok(<<"old":utf8>>)
+  assert write(shell(directory), content) == Ok(Nil)
+}
+
+pub fn a_part_that_comes_twice_changes_nothing_test() -> Nil {
+  use directory <- real_shell.in_directory
+  let run = fn(command, seconds) {
+    let _ = real_shell.shell(directory, command, seconds)
+    Ok(real_shell.shell(directory, command, seconds))
+  }
+  let content = crypto.strong_random_bytes(files.write_bytes * 2)
+  let assert Ok(first) = bit_array.slice(content, 0, files.write_bytes * 2 - 1)
+  assert agent_loop.write_sandbox_file(shell(directory), "a", first) == Ok(Nil)
+  // The last command finds only its own part the second time.
+  let assert Error(_) = agent_loop.write_sandbox_file(run, "a", content)
+  assert agent_loop.read_sandbox_file(shell(directory), "a", 1_000_000)
+    == Ok(content)
+}
+
+pub fn nothing_follows_a_part_without_an_answer_test() -> Nil {
+  let commands = process.new_subject()
+  let run = fn(_, _) {
+    process.send(commands, Nil)
+    Error(ports.Unavailable)
+  }
+  let content = crypto.strong_random_bytes(files.write_bytes * 2)
+  let assert Error(_) = agent_loop.write_sandbox_file(run, "a", content)
+  assert process.receive(commands, 0) == Ok(Nil)
+  assert process.receive(commands, 0) == Error(Nil)
 }

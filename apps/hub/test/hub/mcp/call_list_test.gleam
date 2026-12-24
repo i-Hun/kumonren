@@ -7,10 +7,13 @@ import gleam/json
 import gleam/list
 import gleam/string
 import hub/context.{type Context}
-import hub/mcp/tools_support.{type Hub, Works}
+import hub/mcp/tools_support.{type Hub, Breaks, Works}
 import hub/send_support
 import hub/support.{type Turn}
 import sessions
+
+/// What a program reads.
+const worked = "{\"answer\":\"worked\"}"
 
 const ready = #(200, "{\"state\":\"ready\",\"content\":\"\"}")
 
@@ -56,10 +59,21 @@ fn decided(
   lines: List(String),
   decision: String,
 ) -> #(String, Turn, String) {
+  decided_while(hub, lines, decision, fn() { Nil })
+}
+
+/// `meanwhile` happens while the turn waits for the person.
+fn decided_while(
+  hub: Hub,
+  lines: List(String),
+  decision: String,
+  meanwhile: fn() -> Nil,
+) -> #(String, Turn, String) {
   let #(session, turn) = send_support.claimed(hub.context)
   assert allow(hub, turn, lines) == send_support.waiting
   let assert #(200, _) = send_support.wait(hub.context, turn)
   let assert [card] = send_support.cards(hub.context, session)
+  meanwhile()
   let assert #(200, _) =
     send_support.answer(hub.context, session, turn.id, card, decision)
   #(session, send_support.resume(hub.context, session), card.arguments)
@@ -80,7 +94,7 @@ pub fn one_yes_lets_every_call_of_the_list_go_once_test() -> Nil {
   assert allow(hub, turn, lines) == ready
   let made =
     list.index_map(lines, fn(text, index) { row(hub, turn, index + 1, text) })
-  assert list.map(made, send_support.content) == ["worked", "worked", "worked"]
+  assert list.map(made, send_support.content) == list.repeat(worked, 3)
   assert tools_support.sends(hub) == 3
   // An engine that starts again finds what was done.
   assert allow(hub, turn, lines) == ready
@@ -122,6 +136,60 @@ pub fn a_no_sends_nothing_of_the_list_test() -> Nil {
   assert tools_support.sends(hub) == 0
 }
 
+/// Whoever was asked decides, also when the tools ask nobody any more.
+pub fn a_no_counts_when_the_tools_stop_asking_test() -> Nil {
+  use hub <- tools_support.hub(Works)
+  let lines = [line(hub, "drop", 1), line(hub, "drop", 2)]
+  let #(_, turn, _) =
+    decided_while(hub, lines, "deny", fn() {
+      tools_support.publish(hub, tools_support.text("allow"))
+    })
+  assert string.contains(
+    send_support.content(allow(hub, turn, lines)),
+    "the person denied",
+  )
+}
+
+/// A tool that begins to ask holds its own call, and the list goes on behind it.
+pub fn a_list_goes_on_after_the_catalog_changed_test() -> Nil {
+  use hub <- tools_support.hub(Works)
+  tools_support.publish(hub, tools_support.text("allow"))
+  let #(session, turn) = send_support.claimed(hub.context)
+  let lines = [line(hub, "drop", 1), line(hub, "drop", 2)]
+  assert allow(hub, turn, lines) == ready
+  assert send_support.content(row(hub, turn, 1, line(hub, "drop", 1)))
+    == worked
+  tools_support.publish(hub, tools_support.text("ask"))
+  assert row(hub, turn, 2, line(hub, "drop", 2)) == send_support.waiting
+  let assert #(200, _) = send_support.wait(hub.context, turn)
+  let assert [card] = send_support.cards(hub.context, session)
+  let assert #(200, _) =
+    send_support.answer(hub.context, session, turn.id, card, "approve")
+  let turn = send_support.resume(hub.context, session)
+  assert allow(hub, turn, lines) == ready
+  let made =
+    list.index_map(lines, fn(text, index) { row(hub, turn, index + 1, text) })
+  assert list.map(made, send_support.content) == [worked, worked]
+  assert tools_support.sends(hub) == 2
+}
+
+/// The person is told of a call of the first list that nobody knows about.
+pub fn a_second_list_tells_of_an_unknown_call_test() -> Nil {
+  use hub <- tools_support.hub(Breaks)
+  let lines = [line(hub, "drop", 1)]
+  let #(session, turn, _) = decided(hub, lines, "approve")
+  assert allow(hub, turn, lines) == ready
+  assert string.contains(
+    row(hub, turn, 1, line(hub, "drop", 1)).1,
+    "\"state\":\"unknown\"",
+  )
+  assert send(hub.context, turn, "c2", "call_tools", line(hub, "drop", 1))
+    == send_support.waiting
+  let assert #(200, _) = send_support.wait(hub.context, turn)
+  let assert [card] = send_support.cards(hub.context, session)
+  assert card.earlier_unknown
+}
+
 pub fn a_list_that_needs_nobody_is_ready_at_once_test() -> Nil {
   use hub <- tools_support.hub(Works)
   let #(_, turn) = send_support.claimed(hub.context)
@@ -138,7 +206,7 @@ pub fn a_list_that_cannot_be_made_asks_nobody_test() -> Nil {
     #([""], "the file has no calls"),
     #([drop, line(hub, "nothing", 1)], "/nothing: there is no such tool"),
     #(list.repeat(drop, 1001), "up to 1000 calls"),
-    #([string.replace(drop, ":1}", ":\"\u{202E}x\"}")], "invisible"),
+    #([string.replace(drop, ":1}", ":\"\u{202E}x\"}")], "call 1 holds invisible"),
   ])
   assert string.contains(send_support.content(allow(hub, turn, lines)), wanted)
   assert send_support.cards(hub.context, session) == []
@@ -172,6 +240,6 @@ pub fn equal_lists_at_once_use_one_yes_test() -> Nil {
     })
   assert list.all(seen, fn(answer) { answer == ready })
   assert send_support.content(row(hub, turn, 1, line(hub, "drop", 1)))
-    == "worked"
+    == worked
   assert tools_support.sends(hub) == 1
 }

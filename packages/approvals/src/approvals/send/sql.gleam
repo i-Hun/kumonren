@@ -82,7 +82,7 @@ pub type EarlierUnknownRow {
 pub fn earlier_unknown(
   db: pog.Connection,
   s_turn_id: String,
-  r_tool: String,
+  arg_2: List(String),
   arg_3: String,
 ) -> Result(pog.Returned(EarlierUnknownRow), pog.QueryError) {
   let decoder = {
@@ -90,18 +90,19 @@ pub fn earlier_unknown(
     decode.success(EarlierUnknownRow(earlier_unknown:))
   }
 
-  "-- Whether this turn has a send of this tool with no result, of another call.
+  "-- Whether this turn has a send of one of these tools with no result, of another
+-- call.
 select exists (
   select 1
   from approvals.send s
   join approvals.request r on r.request_id = s.request_id
-  where s.turn_id = $1 and r.tool = $2 and s.request_id <> $3
+  where s.turn_id = $1 and r.tool = any($2) and s.request_id <> $3
     and s.result is null
 ) as earlier_unknown;
 "
   |> pog.query
   |> pog.parameter(pog.text(s_turn_id))
-  |> pog.parameter(pog.text(r_tool))
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_2))
   |> pog.parameter(pog.text(arg_3))
   |> pog.returning(decoder)
   |> pog.execute(db)

@@ -287,15 +287,15 @@ pub fn open_question(
   |> result.map_error(to_refusal)
 }
 
-/// Whether an earlier send of this turn with this tool, not the one of
+/// Whether an earlier send of this turn with one of the tools, not the one of
 /// `request_id`, has no result.
 pub fn earlier_unknown(
   db: pog.Connection,
   turn_id: String,
-  tool: String,
+  tools: List(String),
   request_id: String,
 ) -> Result(Bool, Refusal) {
-  send_postgres.earlier_unknown(db, turn_id, tool, request_id)
+  send_postgres.earlier_unknown(db, turn_id, tools, request_id)
   |> result.map_error(to_refusal)
 }
 

@@ -10,6 +10,7 @@ import agent_loop.{
 import engine/hub_client.{type Send, type Turn}
 import engine/sending.{type Answer, Done, Failed, Ready, Waiting}
 import gleam/bit_array
+import gleam/bool
 import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/int
@@ -27,6 +28,9 @@ const file_limit = 1_000_000
 /// A server has other clients too.
 const at_once = 8
 
+/// Bytes of all answers of a file. They are kept in memory until the end.
+const answers_limit = 20_000_000
+
 /// How often running calls are looked at.
 const poll_ms = 1000
 
@@ -34,7 +38,7 @@ const poll_ms = 1000
 const shown = 1000
 
 const description =
-  "Call found tools from a file: many calls, or one with long arguments, such as the contents of files. Write a script that makes the file, instead of writing the calls yourself. Each line of it is {\"tool\": ..., \"arguments\": {...}}. The answers go to another file, a line for each call in the same order: {\"answer\": \"...\"} or {\"error\": \"...\"}, where an answer is the text of the tool, often JSON itself. Up to 1000 calls, and several run at the same time: a call that needs the answer of another goes into a later file. If a person has to allow some of them, they see all of those first and answer once."
+  "Call found tools from a file: many calls, or one with long arguments, such as the contents of files. Write a script that makes the file, instead of writing the calls yourself. Each line of it is {\"tool\": ..., \"arguments\": {...}}. The answers go to another file, a line for each call in the same order: {\"answer\": \"...\"} or {\"error\": \"...\"}, where an answer is the text of the tool, often JSON itself, with \"left_out\": true if you may not see all of it. Keep both files in your home directory: /tmp may be empty after a person has answered. Up to 1000 calls, and several run at the same time: a call that needs the answer of another goes into a later file. If a person has to allow some of them, they see all of those first and answer once."
 
 /// Offered when the hub knows it, to an agent with a sandbox.
 pub fn offered(turn: Turn) -> List(TurnTool) {
@@ -77,7 +81,7 @@ pub fn run_or(
             Failed(message) -> agent_loop.errored(call.id, message)
             Ready ->
               case make(send, turn, batch) {
-                Ok(answers) -> save(run, call, path, answers)
+                Ok(lines) -> save(run, call, path, lines)
                 Error(Nil) -> agent_loop.needs_human(call.id)
               }
           }
@@ -97,6 +101,11 @@ fn read(run: Run, call: ToolCall) -> Result(#(String, String), String) {
     json.parse(call.arguments, paths)
     |> result.replace_error("error: invalid arguments"),
   )
+  // It is read again when the person has answered.
+  use <- bool.guard(
+    string.starts_with(calls, "/tmp/"),
+    Error(calls <> " may be gone after a person has answered. Use another place"),
+  )
   use content <- result.try(agent_loop.read_sandbox_file(
     run,
     calls,
@@ -107,9 +116,19 @@ fn read(run: Run, call: ToolCall) -> Result(#(String, String), String) {
   |> result.replace_error(calls <> " is not UTF-8 text")
 }
 
+/// One line of the file with the answers.
+type Line {
+  /// The text of the tool, as the hub wrote it down.
+  Answered(json: String)
+  /// The tool failed, or the hub did not send the call.
+  Refused(json: String)
+  /// Nobody can tell whether the call was made.
+  Unknown(json: String)
+}
+
 /// Makes the calls of the list, a few at once. An error means that one of them
 /// needs a person after all: its tool began to ask a moment ago.
-fn make(send: Send, turn: Turn, batch: ToolCall) -> Result(List(Answer), Nil) {
+fn make(send: Send, turn: Turn, batch: ToolCall) -> Result(List(Line), Nil) {
   let answers = process.new_subject()
   let make_one = fn(call: ToolCall) {
     let answer = sending.request(send, turn, call, whole: True)
@@ -128,20 +147,49 @@ fn make(send: Send, turn: Turn, batch: ToolCall) -> Result(List(Answer), Nil) {
     )
   })
   |> list.sized_chunk(at_once)
-  |> list.try_map(fn(calls) {
+  |> list.try_fold(#([], 0), fn(before, calls) {
+    let #(lines, size) = before
+    use <- bool.guard(
+      size > answers_limit,
+      Ok(#(list.append(list.map(calls, too_much), lines), size)),
+    )
     let _ = together(calls)
     let found = received(answers)
-    let answers =
-      list.map(calls, fn(call) {
-        list.key_find(found, call.id)
-        |> result.unwrap(Failed(sending.unknown_text))
-      })
-    case list.contains(answers, Waiting) {
-      True -> Error(Nil)
-      False -> Ok(answers)
-    }
+    use lines, call <- list.try_fold(calls, before)
+    let answer =
+      list.key_find(found, call.id)
+      |> result.unwrap(Failed(sending.unknown_text))
+    use line <- result.map(line(answer))
+    #([line, ..lines.0], lines.1 + string.byte_size(line.json))
   })
-  |> result.map(list.flatten)
+  |> result.map(fn(made) { list.reverse(made.0) })
+}
+
+fn too_much(_call: ToolCall) -> Line {
+  Refused(error("not made: the answers before have 20 MB already"))
+}
+
+/// A program must not take a refusal for what the tool said. The hub writes the
+/// answer of a tool as JSON, and anything else as a plain text.
+fn line(answer: Answer) -> Result(Line, Nil) {
+  let from_tool = fn(text, field) {
+    json.parse(text, decode.at([field], decode.string)) |> result.is_ok
+  }
+  case answer {
+    Waiting -> Error(Nil)
+    Ready -> Ok(Unknown(error(sending.unknown_text)))
+    Failed(message) -> Ok(Unknown(error(message)))
+    Done(content) ->
+      case from_tool(content, "answer"), from_tool(content, "error") {
+        True, _ -> Ok(Answered(content))
+        _, True -> Ok(Refused(content))
+        _, _ -> Ok(Refused(error(content)))
+      }
+  }
+}
+
+fn error(message: String) -> String {
+  json.object([#("error", json.string(message))]) |> json.to_string
 }
 
 fn received(subject: process.Subject(a)) -> List(a) {
@@ -155,24 +203,37 @@ fn save(
   run: Run,
   call: ToolCall,
   path: String,
-  answers: List(Answer),
+  lines: List(Line),
 ) -> ToolReport {
-  let text = list.map(answers, line) |> string.concat
-  let failed =
-    list.count(answers, fn(answer) {
-      case answer {
-        Done(_) -> False
-        Failed(_) | Waiting | Ready -> True
-      }
-    })
+  let text = list.map(lines, fn(line) { line.json <> "\n" }) |> string.concat
+  let count = fn(kind) { int.to_string(list.count(lines, kind)) }
+  let is_unknown = fn(line) {
+    case line {
+      Unknown(_) -> True
+      Answered(_) | Refused(_) -> False
+    }
+  }
+  let is_refused = fn(line) {
+    case line {
+      Refused(_) -> True
+      Answered(_) | Unknown(_) -> False
+    }
+  }
   let made =
-    int.to_string(list.length(answers))
+    int.to_string(list.length(lines))
     <> " calls, "
-    <> int.to_string(failed)
-    <> " of them with an error or an unknown outcome."
+    <> count(is_refused)
+    <> " of them with an error, "
+    <> count(is_unknown)
+    <> " with an unknown outcome."
+  // An unknown outcome stops the calls that follow, as after a single call.
+  let report = case list.any(lines, is_unknown) {
+    True -> agent_loop.errored
+    False -> agent_loop.returned
+  }
   case agent_loop.write_sandbox_file(run, path, <<text:utf8>>) {
     Ok(Nil) ->
-      agent_loop.returned(
+      report(
         call.id,
         made
           <> " The answers are in "
@@ -188,13 +249,4 @@ fn save(
           <> problem,
       )
   }
-}
-
-fn line(answer: Answer) -> String {
-  let field = case answer {
-    Done(content) -> #("answer", content)
-    Failed(message) -> #("error", message)
-    Waiting | Ready -> #("error", sending.unknown_text)
-  }
-  json.to_string(json.object([#(field.0, json.string(field.1))])) <> "\n"
 }

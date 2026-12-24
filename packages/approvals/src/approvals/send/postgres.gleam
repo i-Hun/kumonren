@@ -125,11 +125,11 @@ pub fn open_question(
 pub fn earlier_unknown(
   db: pog.Connection,
   turn_id: String,
-  tool: String,
+  tools: List(String),
   request_id: String,
 ) -> Result(Bool, ports.StoreError) {
   use found <- result.try(
-    shared.query(sql.earlier_unknown(db, turn_id, tool, request_id)),
+    shared.query(sql.earlier_unknown(db, turn_id, tools, request_id)),
   )
   case found.rows {
     [row] -> Ok(row.earlier_unknown)

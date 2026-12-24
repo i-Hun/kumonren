@@ -32,21 +32,22 @@ fn sandbox(content: String, written: Subject(String)) -> fake_sandbox.Fake {
   let seen = process.new_subject()
   use command <- fake_sandbox.start(in: launcher.Running, seen:)
   case
-    string.contains(command, "sha256sum"),
-    string.contains(command, "base64 -d")
+    string.contains(command, "base64 -d"),
+    string.contains(command, "sha256sum")
   {
-    True, _ ->
-      fake_sandbox.printed(
-        int.to_string(bit_array.byte_size(bytes)) <> "\n" <> digest <> "  -\n",
-      )
-    _, True -> {
-      // set -- 'PATH' 'BASE64'
-      let assert [_, path, _, encoded, ..] = string.split(command, "'")
+    True, _ -> {
+      // set -- 'PATH' 'PLACE ON THE SIDE' 'OFFSET' 'BASE64' 'DIGEST'
+      let assert [_, path, _, _, _, _, _, encoded, ..] =
+        string.split(command, "'")
       let assert Ok(decoded) = bit_array.base64_decode(encoded)
       let assert Ok(text) = bit_array.to_string(decoded)
       process.send(written, path <> ": " <> text)
       fake_sandbox.printed("")
     }
+    _, True ->
+      fake_sandbox.printed(
+        int.to_string(bit_array.byte_size(bytes)) <> "\n" <> digest <> "  -\n",
+      )
     _, _ -> fake_sandbox.printed(bit_array.base64_encode(bytes, True))
   }
 }
@@ -120,10 +121,11 @@ pub fn the_calls_of_a_file_are_made_after_one_question_test() -> Nil {
     hub(fn(call) {
       case field(call, "call_id") {
         "call" -> ready
-        "call/1" -> done("{\"name\":\"Ann\"}")
+        "call/1" ->
+          done("{\"answer\":\"{\\\"name\\\":\\\"Ann\\\"}\"}")
         "call/2" ->
           Ok(#(200, "{\"state\":\"unknown\",\"content\":\"nobody knows\"}"))
-        "call/3" -> done("dropped")
+        "call/3" -> done("not sent: the budget is used up")
         _ -> Error(Nil)
       }
     })
@@ -139,9 +141,9 @@ pub fn the_calls_of_a_file_are_made_after_one_question_test() -> Nil {
     == [
       "out.jsonl: {\"answer\":\"{\\\"name\\\":\\\"Ann\\\"}\"}\n"
       <> "{\"error\":\"nobody knows\"}\n"
-      <> "{\"answer\":\"dropped\"}\n",
+      <> "{\"error\":\"not sent: the budget is used up\"}\n",
     ]
-  assert string.contains(told(hub), "3 calls, 1 of them with an error")
+  assert string.contains(told(hub), "3 calls, 1 of them with an error, 1 with an unknown outcome")
   assert string.contains(told(hub), "nobody knows")
 }
 
@@ -177,6 +179,27 @@ pub fn a_call_that_needs_a_person_after_all_waits_test() -> Nil {
   assert fake_sandbox.received(written) == []
 }
 
+/// The sandbox may stop while the person decides, and forgets `/tmp`.
+pub fn a_file_that_may_go_away_is_not_taken_test() -> Nil {
+  let fake = sandbox(three_calls, process.new_subject())
+  let hub = {
+    use action, call <- fake_hub.start
+    case action, call.key {
+      "model-calls", "model-1" ->
+        personal_script.asks("call_tools", [
+          #("calls", "/tmp/in.jsonl"),
+          #("answers", "out.jsonl"),
+        ])
+      "model-calls", _ -> personal_script.says("finished")
+      "renew", _ -> personal_script.renewed
+      _, _ -> Ok(#(200, "{\"state\":\"done\"}"))
+    }
+  }
+  assert run(hub, fake) == turn.Answered
+  assert sent(hub, "call_tools") == []
+  assert string.contains(told(hub), "Use another place")
+}
+
 pub fn a_refusal_of_the_list_calls_nothing_test() -> Nil {
   let written = process.new_subject()
   let fake = sandbox(three_calls, written)
@@ -199,7 +222,10 @@ pub fn a_long_list_is_made_in_its_order_test() -> Nil {
     hub(fn(call) {
       case field(call, "call_id") {
         "call" -> ready
-        _ -> done(field(call, "arguments"))
+        _ ->
+          json.object([#("answer", json.string(field(call, "arguments")))])
+          |> json.to_string
+          |> done
       }
     })
   assert run(hub, fake) == turn.Answered

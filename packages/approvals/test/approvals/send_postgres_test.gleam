@@ -76,10 +76,13 @@ pub fn a_question_is_read_and_an_unknown_send_is_remembered_test() -> Nil {
     db.decide(approvals.postgres(db), id, "ann", digest, approvals.Approve)
   assert approvals.open_question(db, turn) == Ok(None)
   assert use_in(db, id, turn, "c1") == Ok(Nil)
-  assert approvals.earlier_unknown(db, turn, "mail.send", "other") == Ok(True)
-  assert approvals.earlier_unknown(db, turn, "mail.send", id) == Ok(False)
+  let unknown = approvals.earlier_unknown(db, turn, _, _)
+  assert unknown(["mail.send"], "other") == Ok(True)
+  assert unknown(["crm/drop", "mail.send"], "other") == Ok(True)
+  assert unknown(["crm/drop"], "other") == Ok(False)
+  assert unknown(["mail.send"], id) == Ok(False)
   assert approvals.store_result(db, turn, "c1", "ok") == Ok(Nil)
-  assert approvals.earlier_unknown(db, turn, "mail.send", "other") == Ok(False)
+  assert unknown(["mail.send"], "other") == Ok(False)
 }
 
 pub fn a_deadline_that_passed_is_lapsed_test() -> Nil {
