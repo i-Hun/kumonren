@@ -97,7 +97,9 @@ pub fn boards_defect(context: Context, run: fn(Context) -> a) -> a {
 
 fn boards_at(context: Context, config: pog.Config, run: fn(Context) -> a) -> a {
   let assert Ok(started) = pog.start(config)
-  let answer = run(Context(..context, tasks: tasks.postgres(started.data)))
+  let store = tasks.postgres(started.data)
+  let answer =
+    run(Context(..context, tasks: store, board_store: fn(_) { store }))
   process.send_exit(started.pid)
   answer
 }
