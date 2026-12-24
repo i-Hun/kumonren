@@ -2,6 +2,7 @@
 //// Needs bash, coreutils, diffutils, grep and perl, as the image has them.
 
 import agent_loop/ports.{ToolCall}
+import agent_loop/real_shell.{hostile, in_directory, shell}
 import agent_loop/sandbox_tools/handler
 import agent_loop/sandbox_tools/ports as sandbox
 import agent_loop/tools.{type ToolReport, Errored, Returned}
@@ -9,25 +10,6 @@ import gleam/int
 import gleam/json.{type Json}
 import gleam/list
 import gleam/string
-import shellout
-
-const hostile = [
-  "plain.txt", "two words.txt", "it's \"quoted\".txt", "$(touch pwned).txt",
-  "`touch pwned`.txt", "; touch pwned #.txt", "-n", "--help", "-",
-  "'\u{0301};touch pwned;'\u{0301}", "'\u{200D};touch pwned;'\u{200D}",
-  "-\u{0301}", "a\\b*?[x].txt", "new\nline.txt", "папка/файл.txt", "-dir/-file",
-]
-
-/// Runs the test in a new directory and removes it.
-fn in_directory(test_body: fn(String) -> a) -> Nil {
-  let assert Ok(path) =
-    shellout.command(run: "mktemp", with: ["-d"], in: ".", opt: [])
-  let directory = string.trim(path)
-  let _ = test_body(directory)
-  let assert Ok(_) =
-    shellout.command(run: "rm", with: ["-rf", directory], in: ".", opt: [])
-  Nil
-}
 
 fn use_tool(
   directory: String,
@@ -39,28 +21,6 @@ fn use_tool(
       Ok(shell(directory, command, seconds))
     }),
     ToolCall("c", name, json.to_string(json.object(arguments))),
-  )
-}
-
-/// The same script and the same reading of its last line as in the sandbox.
-fn shell(directory: String, command: String, seconds: Int) -> sandbox.Output {
-  let assert Ok(here) = shellout.command(run: "pwd", with: [], in: ".", opt: [])
-  let script = string.trim(here) <> "/../../deploy/sandbox/run-command.sh"
-  let assert Ok(printed) =
-    shellout.command(
-      run: "bash",
-      with: [script, int.to_string(seconds), "200000", command],
-      in: directory,
-      opt: [],
-    )
-  let assert [last, ..lines] = string.split(printed, "\n") |> list.reverse
-  let assert Ok([exit_code, timed_out, cut]) =
-    string.split(last, " ") |> list.try_map(int.parse)
-  sandbox.Output(
-    text: lines |> list.reverse |> string.join("\n"),
-    exit_code:,
-    timed_out: timed_out == 1,
-    cut: cut == 1,
   )
 }
 

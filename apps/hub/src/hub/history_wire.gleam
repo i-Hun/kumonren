@@ -12,6 +12,7 @@ import history.{
   type Event, type Message, type Recorded, type ToolCall, CallHeld, CallStarted,
   Compacted, ModelReply, Said, Summarized, System, ToolCall, ToolResult, User,
 }
+import images
 
 pub fn journal(events: List(Recorded)) -> Json {
   list.filter_map(events, fn(recorded) {
@@ -39,11 +40,17 @@ fn message_json(message: Message) -> Json {
         #("reasoning", json.string(reasoning)),
         #("tool_calls", json.array(tool_calls, call_json)),
       ])
-    ToolResult(call_id:, content:) ->
+    ToolResult(call_id:, content:, image:) -> {
+      let image = case image {
+        None -> []
+        Some(name) -> [#("image", json.string(name))]
+      }
       object("tool_result", [
         #("call_id", json.string(call_id)),
         #("content", json.string(content)),
+        ..image
       ])
+    }
   }
 }
 
@@ -110,7 +117,12 @@ pub fn event_decoder() -> Decoder(Event) {
     "tool_result" -> {
       use call_id <- decode.field("call_id", decode.string)
       use content <- decode.field("content", decode.string)
-      decode.success(Said(ToolResult(call_id:, content:)))
+      use image <- decode.optional_field(
+        "image",
+        None,
+        decode.map(image_name(), Some),
+      )
+      decode.success(Said(ToolResult(call_id:, content:, image:)))
     }
     "started" -> call_id() |> decode.map(CallStarted)
     "held" -> call_id() |> decode.map(CallHeld)
@@ -125,6 +137,15 @@ pub fn event_decoder() -> Decoder(Event) {
 
 fn text() -> Decoder(String) {
   decode.at(["text"], decode.string)
+}
+
+/// Whether the turn has the image is asked when a model request needs it.
+fn image_name() -> Decoder(String) {
+  use name <- decode.then(decode.string)
+  case images.is_name(name) {
+    True -> decode.success(name)
+    False -> decode.failure("", "the name of an image")
+  }
 }
 
 fn call_id() -> Decoder(String) {
@@ -174,7 +195,7 @@ pub fn results(events: List(Recorded)) -> Json {
       case recorded.event {
         Said(ModelReply(tool_calls:, ..)) ->
           Listing(..listing, calls: tool_calls)
-        Said(ToolResult(call_id:, content:)) ->
+        Said(ToolResult(call_id:, content:, ..)) ->
           case list.find(listing.calls, fn(call) { call.id == call_id }) {
             Ok(call) ->
               Listing(..listing, results: [

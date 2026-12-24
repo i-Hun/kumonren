@@ -30,7 +30,9 @@ pub type Message {
   /// `reasoning` is what the model thought before it answered, "" when it did
   /// not say. The next request has to give it back.
   ModelReply(text: String, reasoning: String, tool_calls: List(ToolCall))
-  ToolResult(call_id: String, content: String)
+  /// `image` is the name of the image that the result shows, never its bytes.
+  /// It is a field and no mark in the text, so no file can pretend to be one.
+  ToolResult(call_id: String, content: String, image: Option(String))
 }
 
 /// One change of the working copy. `result` is the number of a tool result.
@@ -184,7 +186,7 @@ fn byte_size(event: Event) -> Int {
 pub fn message_bytes(message: Message) -> Int {
   case message {
     System(text) | User(text) -> excerpt.size(text)
-    ToolResult(call_id:, content:) ->
+    ToolResult(call_id:, content:, ..) ->
       excerpt.size(call_id) + excerpt.size(content)
     ModelReply(text:, reasoning:, tool_calls:) -> {
       let texts = excerpt.size(text) + excerpt.size(reasoning)

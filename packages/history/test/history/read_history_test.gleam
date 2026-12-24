@@ -1,5 +1,6 @@
 //// Behaviour of the slice with a fake store. No database needed.
 
+import gleam/option.{None}
 import history/domain.{Compacted, ResultRemoved, Said, ToolResult, User}
 import history/ports
 import history/read_history/handler
@@ -10,7 +11,7 @@ pub fn every_event_is_returned_as_it_was_test() {
     support.numbered([
       Said(User("task")),
       support.reply(["a"]),
-      Said(ToolResult("a", "content")),
+      Said(ToolResult("a", "content", None)),
       Compacted(ResultRemoved(3)),
     ])
   assert handler.handle(support.holding(events), "turn") == Ok(events)

@@ -2,7 +2,7 @@
 //// The model works with a copy computed from it.
 
 import gleam/list
-import gleam/option.{type Option, None}
+import gleam/option.{type Option}
 import gleam/result
 import history/domain
 import history/planner
@@ -31,7 +31,8 @@ pub type Message {
   User(text: String)
   /// Return reasoning on the next request; "" means absent.
   ModelReply(text: String, reasoning: String, tool_calls: List(ToolCall))
-  ToolResult(call_id: String, content: String)
+  /// `image` names an image that the result shows.
+  ToolResult(call_id: String, content: String, image: Option(String))
 }
 
 /// One change of the working copy. `result` is the number of a tool result.
@@ -151,17 +152,8 @@ pub type WriteResult {
   Replayed
 }
 
-/// Append in order in the caller's transaction. Roll back on error.
-pub fn record_events(
-  tx: pog.Connection,
-  turn_id turn_id: String,
-  request_key request_key: String,
-  events events: List(Event),
-) -> Result(WriteResult, Refusal) {
-  record_batch(tx, turn_id:, request_key:, events:, replay: None)
-}
-
-/// The caller must roll back on error. A repeat must match the entire batch.
+/// Append in order in the transaction of the caller, who must roll back on
+/// error. A repeat must match the entire batch.
 pub fn record_batch(
   tx: pog.Connection,
   turn_id turn_id: String,
@@ -231,6 +223,7 @@ pub const summary_bytes_limit = planner.summary_bytes_limit
 pub const escaped_bytes = planner.escaped_bytes
 
 /// Input excludes tools and output. Results over `result_bytes` are shortened.
+/// An image counts `image_tokens`; with 0 the model sees none.
 /// Negative cuts name session messages; positive cuts stay turn-local.
 pub fn prepare_context(
   store: HistoryStore,
@@ -239,8 +232,9 @@ pub fn prepare_context(
   exchanges exchanges: List(#(Int, List(String), String)),
   input_tokens input_tokens: Int,
   result_bytes result_bytes: Int,
+  image_tokens image_tokens: Int,
 ) -> Result(Context, Refusal) {
-  let limits = planner.Limits(input_tokens:, result_bytes:)
+  let limits = planner.Limits(input_tokens:, result_bytes:, image_tokens:)
   let command = prepare.Command(turn_id:, limits:, summary:, exchanges:)
   case prepare.handle(store, command) {
     Ok(planner.Fits(messages:, tokens:)) ->
@@ -326,8 +320,8 @@ fn to_domain_event(event: Event) -> domain.Event {
           domain.ToolCall(call.id, call.name, call.arguments)
         }),
       ))
-    Said(ToolResult(call_id:, content:)) ->
-      domain.Said(domain.ToolResult(call_id:, content:))
+    Said(ToolResult(call_id:, content:, image:)) ->
+      domain.Said(domain.ToolResult(call_id:, content:, image:))
     Compacted(Summarized(through:, summary:)) ->
       domain.Compacted(domain.Summarized(through:, summary:))
     Compacted(ResultRemoved(result:)) ->
@@ -369,7 +363,8 @@ fn to_message(message: domain.Message) -> Message {
           ToolCall(call.id, call.name, call.arguments)
         }),
       )
-    domain.ToolResult(call_id:, content:) -> ToolResult(call_id:, content:)
+    domain.ToolResult(call_id:, content:, image:) ->
+      ToolResult(call_id:, content:, image:)
   }
 }
 

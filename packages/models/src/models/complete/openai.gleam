@@ -9,12 +9,12 @@ import gleam/erlang/process
 import gleam/http
 import gleam/http/request.{type Request}
 import gleam/int
-import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleam/uri
+import models/complete/body
 import models/complete/reply.{type Reply}
 import models/complete/stream
 import models/domain
@@ -89,8 +89,11 @@ fn send(
     input.parse(wanted.input)
     |> result.replace_error(ports.Interrupted(domain.Unusable("invalid_input"))),
   )
-  let http_request =
-    request.set_body(endpoint.request, body(wanted, asked) |> json.to_string)
+  use body <- result.try(
+    body.encode(wanted, asked)
+    |> result.replace_error(ports.Interrupted(domain.Unusable("unknown_image"))),
+  )
+  let http_request = request.set_body(endpoint.request, body)
   case wanted.show {
     None -> {
       use response <- result.try(dispatch(http_request, endpoint.timeout_ms))
@@ -269,84 +272,6 @@ fn retry_after(headers: List(#(String, String))) -> domain.Wait {
         _ -> domain.Unreadable
       }
   }
-}
-
-fn body(wanted: ports.Request, asked: input.Input) -> Json {
-  let fields = [
-    #("model", json.string(wanted.route)),
-    #("max_tokens", json.int(wanted.max_output_tokens)),
-    #("messages", json.array(asked.messages, message_json)),
-  ]
-  // Providers refuse an empty list of tools.
-  let tools = case asked.tools {
-    [] -> []
-    tools -> [#("tools", json.array(tools, tool_json))]
-  }
-  let stream = case wanted.show {
-    None -> []
-    // Without the option a stream carries no token counts.
-    Some(_) -> [
-      #("stream", json.bool(True)),
-      #("stream_options", json.object([#("include_usage", json.bool(True))])),
-    ]
-  }
-  json.object(list.flatten([fields, tools, stream]))
-}
-
-fn message_json(message: input.Message) -> Json {
-  case message {
-    input.Text(role:, content:) ->
-      json.object([
-        #("role", json.string(role)),
-        #("content", json.string(content)),
-      ])
-    input.Assistant(content:, reasoning:, calls:) -> {
-      let calls = case calls {
-        [] -> []
-        _ -> [#("tool_calls", json.array(calls, call_json))]
-      }
-      // A model that did not think may not know the field.
-      let rest = case reasoning {
-        "" -> calls
-        _ -> [#("reasoning_content", json.string(reasoning)), ..calls]
-      }
-      json.object([
-        #("role", json.string("assistant")),
-        #("content", json.string(content)),
-        ..rest
-      ])
-    }
-    input.ToolResult(call_id:, content:) ->
-      json.object([
-        #("role", json.string("tool")),
-        #("tool_call_id", json.string(call_id)),
-        #("content", json.string(content)),
-      ])
-  }
-}
-
-fn call_json(call: input.ToolCall) -> Json {
-  let function = [
-    #("name", json.string(input.wire_name(call.name))),
-    #("arguments", json.string(call.arguments)),
-  ]
-  json.object([
-    #("id", json.string(call.id)),
-    #("type", json.string("function")),
-    #("function", json.object(function)),
-  ])
-}
-
-fn tool_json(tool: input.Tool) -> Json {
-  let function = [
-    #("name", json.string(input.wire_name(tool.name))),
-    #("description", json.string(tool.description)),
-    #("parameters", tool.parameters),
-  ]
-  json.object([
-    #("type", json.string("function")),
-    #("function", json.object(function)),
-  ])
 }
 
 /// Neither the body nor a header of a refusal leaves this module: a header is

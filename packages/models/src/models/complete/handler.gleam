@@ -6,6 +6,7 @@
 //// no saved answer was abandoned: the next id takes its place (ADR-0047).
 
 import gleam/bool
+import gleam/dict.{type Dict}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -23,6 +24,8 @@ pub type Command {
     period: String,
     route: String,
     input: String,
+    /// Gives an image of the turn of this request by its name.
+    image: fn(String) -> Result(ports.Image, ports.ImageError),
     turn_limit_micro: Int,
     turn_request_limit: Int,
     /// Gets the request id of an attempt and the next part of its text. The
@@ -63,6 +66,12 @@ pub type Refusal {
   RouteNotAllowed
   /// The input is not text messages and tools. Nothing was reserved.
   InvalidInput
+  /// The input names an image, and the model sees none.
+  ImagesNotAllowed
+  /// The input names an image that the turn does not have.
+  UnknownImage
+  /// The images could not be read; `detail` says why. Nothing was reserved.
+  ImagesUnavailable(detail: String)
   BudgetExhausted
   PersonLimitReached
   TeamLimitReached
@@ -82,6 +91,23 @@ pub type Refusal {
   OutcomeUnknown(code: String, retries: List(String))
 }
 
+/// What stays the same for all attempts of one request.
+type Job {
+  Job(
+    meter: ports.Meter,
+    answers: ports.Answers,
+    provider: ports.Provider,
+    policy: retry.Policy,
+    timer: ports.Timer,
+    route: domain.Route,
+    command: Command,
+    images: Dict(String, ports.Image),
+    maximum_micro: Int,
+    digest: String,
+    go_on: fn() -> Bool,
+  )
+}
+
 /// `go_on` is asked after the pause, before every repeated send: the caller may
 /// have no use for the answer any more.
 pub fn handle(
@@ -98,58 +124,60 @@ pub fn handle(
     when: command.route != domain.name(allowed_route),
     return: Error(RouteNotAllowed),
   )
-  use <- bool.guard(
-    when: result.is_error(input.parse(command.input)),
-    return: Error(InvalidInput),
+  use asked <- result.try(
+    input.parse(command.input) |> result.replace_error(InvalidInput),
   )
-  let maximum_micro = domain.maximum_micro(allowed_route, command.input)
-  let digest = domain.digest(command.input)
+  let names = input.images(asked)
+  let job =
+    Job(
+      meter:,
+      answers:,
+      provider:,
+      policy:,
+      timer:,
+      route: allowed_route,
+      command:,
+      images: dict.new(),
+      maximum_micro: domain.maximum_micro(
+        allowed_route,
+        command.input,
+        images: list.length(names),
+      ),
+      digest: domain.digest(command.input),
+      go_on:,
+    )
   use found <- result.try(
     series.find(answers, command.request_id)
     |> result.map_error(AnswersUnavailable),
   )
   case found {
-    Some(saved) ->
-      replay(
-        meter,
-        allowed_route,
-        command.request_id,
-        maximum_micro,
-        digest,
-        saved,
-        [],
+    Some(saved) -> replay(job, command.request_id, saved, [])
+    None -> {
+      // Only here: an answer that is paid and saved needs no images.
+      use <- bool.guard(
+        when: names != [] && domain.image_tokens(allowed_route) == 0,
+        return: Error(ImagesNotAllowed),
       )
-    None ->
-      attempt(
-        meter,
-        answers,
-        provider,
-        policy,
-        timer,
-        allowed_route,
-        command,
-        maximum_micro,
-        digest,
-        go_on:,
-        number: 1,
-        sends: 1,
-        started_ms: None,
-        retries: [],
+      use images <- result.try(
+        list.try_map(names, fn(name) {
+          command.image(name) |> result.map(fn(image) { #(name, image) })
+        })
+        |> result.map_error(image_refusal),
       )
+      let job = Job(..job, images: dict.from_list(images))
+      attempt(job, number: 1, sends: 1, started_ms: None, retries: [])
+    }
   }
 }
 
 fn replay(
-  meter: ports.Meter,
-  allowed_route: domain.Route,
+  job: Job,
   request_id: String,
-  maximum_micro: Int,
-  digest: String,
   saved: ports.SavedAnswer,
   retries: List(String),
 ) -> Result(Completion, Refusal) {
   use <- bool.guard(
-    when: saved.input_digest != digest,
+    when: saved.input_digest != job.digest,
     return: Error(RequestIdReused),
   )
   let answer =
@@ -159,36 +187,20 @@ fn replay(
       input_tokens: saved.input_tokens,
       output_tokens: saved.output_tokens,
     )
-  Ok(finish(
-    meter,
-    allowed_route,
-    request_id,
-    maximum_micro,
-    answer,
-    None,
-    retries,
-  ))
+  Ok(finish(job, request_id, answer, None, retries))
 }
 
 /// One send with its own request id, reservation, answer and settlement.
 /// `number` picks the id; `sends` counts the sends of this call, which the
 /// policy limits. The pause and the window count from `started_ms`, the first.
 fn attempt(
-  meter: ports.Meter,
-  answers: ports.Answers,
-  provider: ports.Provider,
-  policy: retry.Policy,
-  timer: ports.Timer,
-  allowed_route: domain.Route,
-  command: Command,
-  maximum_micro: Int,
-  digest: String,
-  go_on go_on: fn() -> Bool,
+  job: Job,
   number number: Int,
   sends sends: Int,
   started_ms started_ms: Option(Int),
   retries retries: List(String),
 ) -> Result(Completion, Refusal) {
+  let Job(meter:, answers:, timer:, route:, command:, digest:, ..) = job
   let request_id = series.attempt_id(command.request_id, number)
   use _ <- result.try(
     meter.reserve(ports.Reserve(
@@ -196,20 +208,21 @@ fn attempt(
       turn_id: command.turn_id,
       account: command.account,
       period: command.period,
-      route: domain.name(allowed_route),
+      route: domain.name(route),
       request_digest: digest,
-      price_version: domain.price_version(allowed_route),
-      maximum_micro: maximum_micro,
+      price_version: domain.price_version(route),
+      maximum_micro: job.maximum_micro,
       turn_limit_micro: command.turn_limit_micro,
       turn_request_limit: command.turn_request_limit,
     ))
     |> result.map_error(meter_refusal),
   )
   use permission <- result.try(
-    series.permit(meter, policy, request_id) |> result.map_error(meter_refusal),
+    series.permit(meter, job.policy, request_id)
+    |> result.map_error(meter_refusal),
   )
   use <- bool.lazy_guard(when: permission == series.Abandoned, return: fn() {
-    use <- bool.guard(when: !go_on(), return: Error(AlreadyRequested))
+    use <- bool.guard(when: !job.go_on(), return: Error(AlreadyRequested))
     let number = number + 1
     let retries = list.append(retries, ["no_answer"])
     let next_id = series.attempt_id(command.request_id, number)
@@ -217,33 +230,8 @@ fn attempt(
       series.find(answers, next_id) |> result.map_error(AnswersUnavailable),
     )
     case found {
-      Some(saved) ->
-        replay(
-          meter,
-          allowed_route,
-          next_id,
-          maximum_micro,
-          digest,
-          saved,
-          retries,
-        )
-      None ->
-        attempt(
-          meter,
-          answers,
-          provider,
-          policy,
-          timer,
-          allowed_route,
-          command,
-          maximum_micro,
-          digest,
-          go_on:,
-          number:,
-          sends:,
-          started_ms:,
-          retries:,
-        )
+      Some(saved) -> replay(job, next_id, saved, retries)
+      None -> attempt(job, number:, sends:, started_ms:, retries:)
     }
   })
   let started_ms = case started_ms {
@@ -251,11 +239,12 @@ fn attempt(
     None -> timer.now_ms()
   }
   case
-    provider.send(ports.Request(
+    job.provider.send(ports.Request(
       request_id: request_id,
-      route: domain.name(allowed_route),
+      route: domain.name(route),
       input: command.input,
-      max_output_tokens: domain.max_output_tokens(allowed_route),
+      images: job.images,
+      max_output_tokens: domain.max_output_tokens(route),
       show: option.map(command.show, fn(show) {
         fn(text) { show(request_id, text) }
       }),
@@ -274,36 +263,19 @@ fn attempt(
         Ok(Nil) -> None
         Error(error) -> Some(error)
       }
-      Ok(finish(
-        meter,
-        allowed_route,
-        request_id,
-        maximum_micro,
-        answer,
-        save_failure,
-        retries,
-      ))
+      Ok(finish(job, request_id, answer, save_failure, retries))
     }
     Error(ports.Interrupted(failure: failure)) -> {
       let code = domain.failure_code(failure)
       let elapsed_ms = timer.now_ms() - started_ms
       let unknown = Error(OutcomeUnknown(code: code, retries: retries))
-      case retry.decide(policy, sends, elapsed_ms, failure) {
+      case retry.decide(job.policy, sends, elapsed_ms, failure) {
         retry.Stop -> unknown
         retry.Repeat(after_ms:) -> {
           timer.sleep(after_ms)
-          use <- bool.guard(when: !go_on(), return: unknown)
+          use <- bool.guard(when: !job.go_on(), return: unknown)
           attempt(
-            meter,
-            answers,
-            provider,
-            policy,
-            timer,
-            allowed_route,
-            command,
-            maximum_micro,
-            digest,
-            go_on:,
+            job,
             number: number + 1,
             sends: sends + 1,
             started_ms: Some(started_ms),
@@ -316,23 +288,18 @@ fn attempt(
 }
 
 fn finish(
-  meter: ports.Meter,
-  allowed_route: domain.Route,
+  job: Job,
   request_id: String,
-  maximum_micro: Int,
   answer: domain.Answer,
   save_failure: Option(ports.AnswerError),
   retries: List(String),
 ) -> Completion {
+  let Job(meter:, route:, maximum_micro:, ..) = job
   let billing = case usable(answer) {
     False -> Held(maximum_micro: maximum_micro, reason: NoUsage)
     True -> {
       let cost_micro =
-        domain.cost_micro(
-          allowed_route,
-          answer.input_tokens,
-          answer.output_tokens,
-        )
+        domain.cost_micro(route, answer.input_tokens, answer.output_tokens)
       case
         meter.settle(
           request_id,
@@ -362,6 +329,13 @@ fn finish(
 /// A report without an input or an output token is broken, not a price.
 fn usable(answer: domain.Answer) -> Bool {
   answer.input_tokens >= 1 && answer.output_tokens >= 1
+}
+
+fn image_refusal(error: ports.ImageError) -> Refusal {
+  case error {
+    ports.UnknownImage -> UnknownImage
+    ports.ImagesUnavailable(detail:) -> ImagesUnavailable(detail:)
+  }
 }
 
 fn meter_refusal(error: ports.MeterError) -> Refusal {

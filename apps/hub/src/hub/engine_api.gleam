@@ -12,6 +12,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/access
 import hub/context.{type Context} as hub
+import hub/image_api
 import hub/model_profile
 import hub/model_record
 import hub/refused_call
@@ -147,6 +148,7 @@ fn grant(
             "model_profile",
             json.string(model_profile.name(context.model_profile)),
           ),
+          #("sees_images", json.bool(models.image_tokens(context.route) > 0)),
           #("tools", json.array(tools, json.string)),
           #("reports", json.array(context.reports, json.string)),
           #("sandbox", sandbox),
@@ -249,6 +251,7 @@ fn ask(
       period: hub.period,
       route: grant.model,
       input:,
+      image: image_api.of_turn(context, grant.turn_id),
       turn_limit_micro: context.turn_limit_micro,
       turn_request_limit: context.turn_request_limit,
       show:,
@@ -281,7 +284,7 @@ fn ask(
       case save_failure {
         None -> Nil
         Some(error) ->
-          wisp.log_error("answer not saved: " <> answer_error(error))
+          wisp.log_error("answer not saved: " <> models.answer_error(error))
       }
       case retries {
         [] -> Nil
@@ -292,13 +295,6 @@ fn ask(
       }
       respond(output, reply.billed(billing))
     }
-  }
-}
-
-fn answer_error(error: models.AnswerError) -> String {
-  case error {
-    models.AnswerUnavailable -> "AnswerUnavailable"
-    models.AnswerFailed(detail:) -> "AnswerFailed: " <> detail
   }
 }
 

@@ -10,6 +10,7 @@ import agent_loop/script
 import agent_loop/support
 import gleam/int
 import gleam/list
+import gleam/option.{None}
 import gleam/string
 
 const first_draft = "Sessions rose in boreal."
@@ -28,9 +29,9 @@ pub fn the_reads_may_come_in_two_replies_test() {
   let #(b, content_b) = script.read_b()
   let messages = [
     ports.Assistant("Read A.", "", [a]),
-    ports.ToolResult(a.id, content_a),
+    ports.ToolResult(a.id, content_a, None),
     ports.Assistant("Read B.", "", [b]),
-    ports.ToolResult(b.id, content_b),
+    ports.ToolResult(b.id, content_b, None),
   ]
   assert handler.handle(support.task(), messages, expected_text())
     == Ok(support.expected_answer(first_draft))
