@@ -22,6 +22,7 @@ pub type ReadFoundRow {
     team: Option(String),
     author: String,
     source_id: Option(String),
+    turn_id: Option(String),
     text: String,
     created_at: Timestamp,
     updated_at: Timestamp,
@@ -45,22 +46,24 @@ pub fn read_found(
     use team <- decode.field(2, decode.optional(decode.string))
     use author <- decode.field(3, decode.string)
     use source_id <- decode.field(4, decode.optional(decode.string))
-    use text <- decode.field(5, decode.string)
-    use created_at <- decode.field(6, pog.timestamp_decoder())
-    use updated_at <- decode.field(7, pog.timestamp_decoder())
+    use turn_id <- decode.field(5, decode.optional(decode.string))
+    use text <- decode.field(6, decode.string)
+    use created_at <- decode.field(7, pog.timestamp_decoder())
+    use updated_at <- decode.field(8, pog.timestamp_decoder())
     decode.success(ReadFoundRow(
       record_id:,
       person:,
       team:,
       author:,
       source_id:,
+      turn_id:,
       text:,
       created_at:,
       updated_at:,
     ))
   }
 
-  "select record_id, person, team, author, source_id, text,
+  "select record_id, person, team, author, source_id, turn_id, text,
   created_at at time zone 'utc' as created_at,
   updated_at at time zone 'utc' as updated_at
 from memory.record

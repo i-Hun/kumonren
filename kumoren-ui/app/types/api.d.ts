@@ -3308,10 +3308,15 @@ export interface components {
             text: string;
             origin: {
                 author: string;
-                /** @enum {string} */
-                kind: "person" | "shared";
+                /**
+                 * @description agent: the personal agent of the author wrote it for them.
+                 * @enum {string}
+                 */
+                kind: "person" | "shared" | "agent";
                 /** @description For shared: the record that was copied. It may be gone. */
                 source_id?: string;
+                /** @description For agent: the turn in which it wrote the record. */
+                turn_id?: string;
             };
             created_at: string;
             updated_at: string;
@@ -3323,10 +3328,15 @@ export interface components {
             text: string;
             origin: {
                 author: string;
-                /** @enum {string} */
-                kind: "person" | "shared";
+                /**
+                 * @description agent: the personal agent of the author wrote it for them.
+                 * @enum {string}
+                 */
+                kind: "person" | "shared" | "agent";
                 /** @description For shared: the record that was copied. It may be gone. */
                 source_id?: string;
+                /** @description For agent: the turn in which it wrote the record. */
+                turn_id?: string;
             };
             created_at: string;
             updated_at: string;

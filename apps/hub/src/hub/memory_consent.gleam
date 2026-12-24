@@ -1,0 +1,67 @@
+//// Whether something from outside has reached a conversation. After that a
+//// person has to allow what their agent wants to remember (ADR-0020).
+
+import gleam/dict.{type Dict}
+import gleam/dynamic/decode
+import gleam/json
+import gleam/list
+import history.{type Event, ModelReply, Said, ToolResult}
+
+pub const recall_tool = "recall"
+
+pub const remember_tool = "remember"
+
+/// What `recall` answers when there is no record.
+pub const nothing_found = "nothing found"
+
+/// Who a record of `recall` is from when it is of the person alone.
+pub const own = "you"
+
+/// `events` is the history of one turn. From outside is the result of any tool
+/// but `remember` and a `recall` that gave nothing but own records.
+pub fn outside(events: List(Event)) -> Bool {
+  let #(_, found) =
+    list.fold(events, #(dict.new(), False), fn(state, event) {
+      let #(calls, found) = state
+      case event {
+        Said(ModelReply(tool_calls:, ..)) -> #(
+          list.fold(tool_calls, calls, fn(calls, call) {
+            dict.insert(calls, call.id, call.name)
+          }),
+          found,
+        )
+        Said(ToolResult(call_id:, content:, ..)) -> #(
+          calls,
+          found || !harmless(calls, call_id, content),
+        )
+        Said(history.System(_))
+        | Said(history.User(_))
+        | history.Compacted(_)
+        | history.CallStarted(_)
+        | history.CallHeld(_) -> state
+      }
+    })
+  found
+}
+
+fn harmless(
+  calls: Dict(String, String),
+  call_id: String,
+  content: String,
+) -> Bool {
+  case dict.get(calls, call_id) {
+    Ok(name) if name == remember_tool -> True
+    Ok(name) if name == recall_tool -> only_own(content)
+    Ok(_) | Error(Nil) -> False
+  }
+}
+
+/// What does not parse counts as from outside.
+fn only_own(content: String) -> Bool {
+  let from = decode.list(decode.at(["from"], decode.string))
+  case content == nothing_found, json.parse(content, from) {
+    True, _ -> True
+    False, Ok(all) -> list.all(all, fn(one) { one == own })
+    False, Error(_) -> False
+  }
+}

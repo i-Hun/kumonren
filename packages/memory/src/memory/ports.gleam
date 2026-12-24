@@ -29,8 +29,9 @@ pub type Copy {
 
 pub type Store {
   Store(
-    /// Person, id and text.
-    add: fn(String, String, String) -> Result(domain.Step, StoreError),
+    /// Person, id, text and the turn in which their agent wrote it, if it did.
+    add: fn(String, String, String, Option(String)) ->
+      Result(domain.Step, StoreError),
     /// The person.
     list_own: fn(String) -> Result(List(domain.Record), StoreError),
     /// Person and team.

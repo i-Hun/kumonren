@@ -141,8 +141,17 @@ fn bad_bodies(
 }
 
 fn index(of: Operation, memories: Memories) -> Nil {
+  let assert Ok(_) =
+    memory.remember(
+      memory.postgres(memories.context.db),
+      person: people.local_user.id,
+      record_id: support.fresh("m"),
+      turn_id: support.fresh("turn"),
+      text: "Written by the agent.",
+    )
   let request = call(Get, "memories")
   let shown = ask(memories, of, 200, request)
+  assert string.contains(shown.1, "\"kind\":\"agent\",\"turn_id\":\"turn-")
   assert string.contains(shown.1, "\"id\":\"" <> memories.mine <> "\"")
   assert !string.contains(shown.1, "Theirs.")
   openapi_calls.covered(of, [shown, ..failures(of, memories, request)])

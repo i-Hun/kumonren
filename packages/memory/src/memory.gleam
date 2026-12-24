@@ -22,7 +22,7 @@
 //// because the slices cannot import this file.
 
 import gleam/list
-import gleam/option.{type Option}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/time/timestamp.{type Timestamp}
 import memory/adapters
@@ -53,6 +53,8 @@ pub type Origin {
   Written(author: String)
   /// A copy that its author shared. `source_id` is the personal record.
   Shared(author: String, source_id: String)
+  /// The agent of the author wrote it for them in this turn.
+  ByAgent(author: String, turn_id: String)
 }
 
 pub type Record {
@@ -134,7 +136,27 @@ pub fn add(
   record_id record_id: String,
   text text: String,
 ) -> Result(Outcome, Refusal) {
-  add_handler.handle(store, person:, record_id:, text:) |> answered(outcome)
+  add_handler.handle(store, person:, record_id:, text:, turn: None)
+  |> answered(outcome)
+}
+
+/// `add` by the agent of the person, for them: the record names the turn.
+pub fn remember(
+  store: Store,
+  person person: String,
+  record_id record_id: String,
+  turn_id turn_id: String,
+  text text: String,
+) -> Result(Outcome, Refusal) {
+  add_handler.handle(store, person:, record_id:, text:, turn: Some(turn_id))
+  |> answered(outcome)
+}
+
+/// Whether `add` would take this text, to know it before a person is asked.
+pub fn check_text(text: String) -> Result(Nil, Refusal) {
+  domain.check_text(text)
+  |> result.map_error(ports.Refused)
+  |> answered(fn(done) { done })
 }
 
 /// Every record of the person, oldest first. This is also their export.
@@ -314,6 +336,7 @@ fn record(record: domain.Record) -> Record {
     origin: case record.origin {
       domain.Written(author:) -> Written(author)
       domain.Shared(author:, source_id:) -> Shared(author, source_id)
+      domain.ByAgent(author:, turn_id:) -> ByAgent(author, turn_id)
     },
     text: record.text,
     created_at: record.created_at,

@@ -289,6 +289,11 @@ fn view(record: memory.Record) -> List(#(String, Json)) {
       #("kind", json.string("shared")),
       #("source_id", json.string(source_id)),
     ]
+    memory.ByAgent(author:, turn_id:) -> [
+      #("author", json.string(author)),
+      #("kind", json.string("agent")),
+      #("turn_id", json.string(turn_id)),
+    ]
   }
   let time = fn(at) {
     json.string(timestamp.to_rfc3339(at, calendar.utc_offset))

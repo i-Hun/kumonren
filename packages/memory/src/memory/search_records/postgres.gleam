@@ -43,7 +43,7 @@ fn read(
       owner:,
       origin: case row.source_id {
         Some(source_id) -> domain.Shared(row.author, source_id)
-        None -> domain.Written(row.author)
+        None -> domain.written(row.author, row.turn_id)
       },
       text: row.text,
       created_at: row.created_at,

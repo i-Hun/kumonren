@@ -2,7 +2,7 @@
 
 import gleam/bool
 import gleam/list
-import gleam/option.{type Option}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleam/time/timestamp.{type Timestamp}
@@ -17,6 +17,16 @@ pub type Origin {
   Written(author: String)
   /// A copy that its author shared. `source_id` is the personal record.
   Shared(author: String, source_id: String)
+  /// The agent of the author wrote it for them in this turn.
+  ByAgent(author: String, turn_id: String)
+}
+
+/// Where a personal record without a source is from.
+pub fn written(author: String, turn: Option(String)) -> Origin {
+  case turn {
+    Some(turn_id) -> ByAgent(author:, turn_id:)
+    None -> Written(author:)
+  }
 }
 
 pub type Record {

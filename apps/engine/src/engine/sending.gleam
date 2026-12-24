@@ -1,5 +1,5 @@
-//// The tools that reach the outside through the hub: `send` and those for MCP
-//// servers (ADR-0006). The hub asks the person when it must, sends at most once
+//// The tools that the hub runs: `send` and those for MCP servers (ADR-0006),
+//// which reach the outside, and those for memory (ADR-0020). The hub asks the person when it must, sends at most once
 //// and keeps a record of every call, so a call may always be asked again.
 
 import agent_loop.{type PortError, type ToolCall, type ToolReport, type TurnTool}
@@ -22,7 +22,8 @@ pub fn offered(turn: Turn) -> List(TurnTool) {
   })
 }
 
-/// The names that the hub knows too. Finding and describing have no effect.
+/// The names that the hub knows too. Finding, describing and recalling have no
+/// effect.
 fn all() -> List(#(String, fn(String) -> TurnTool)) {
   [
     #("send", agent_loop.recorded_tool(
@@ -47,6 +48,16 @@ fn all() -> List(#(String, fn(String) -> TurnTool)) {
         #("tool", "string", "The name as find_tools gives it."),
         #("arguments", "object", "What describe_tool asks for."),
       ]),
+    )),
+    #("recall", agent_loop.shared_tool(
+      _,
+      "Search the memory of earlier conversations: facts, preferences and decisions.",
+      object([#("query", "string", "What to look for.")]),
+    )),
+    #("remember", agent_loop.recorded_tool(
+      _,
+      "Remember a durable fact for your person, for later conversations.",
+      object([#("text", "string", "The fact, so that it can be read alone.")]),
     )),
   ]
 }

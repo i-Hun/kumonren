@@ -10,10 +10,11 @@ Agents need continuity without a live pod, team memory, and governed organisatio
 - **Replaceable search engine:** search stands behind one port and one deployment setting, `KUMOREN_MEMORY_ENGINE`; changing it needs no change of code. Default: Hindsight (MIT) with the reranker bge-reranker-v2-m3. Second: PostgreSQL of the hub, multilingual-e5-small vectors (exact cosine over `bytea`, no pgvector) with the same reranker for the best 300. Every engine passes the shared contract tests.
 - **An index is derived.** One command builds it again from the records. The operator switches by hand and then rebuilds; there is no automatic failover and never a second index.
 - **The hub decides rights, not the engine.** An engine gets the allowed scopes and returns only ids; the hub then reads rights and texts as they are now. So a right that was taken away works at once on a warm index, and a wrong engine discloses nothing.
-- Operations: scoped retain, recall, correction, deletion, export. Sessions, tasks, checkpoints are never recall-authoritative.
+- Operations: the personal agent recalls its person's and their teams' records and remembers only personal ones; a team's agent recalls that team; a person corrects, deletes, exports. Sessions, tasks, checkpoints are never recall-authoritative.
+- Consent: once a conversation holds a tool result, other than of `remember` or a `recall` of own records, the person allows each `remember`.
 - Levels: personal, team, organisation. Carriers: `KUMOREN_HOME` ([ADR-0024](0024-private-team-agent-state-single-steward.md)), memory service.
 - Pods never call the service; the hub checks principal, operation, scope, provenance and source ACLs per call; unknown lineage denies.
-- Promotion (`memory.propose`, "share with team") is explicit and reviewed, never automatic; team and organisation items are superseded only explicitly (`valid_until`, `superseded_by`); tainted input needs consent for personal retain and a visible mark on proposals.
+- Promotion to a team stays a step of the person (`memory.propose`, "share with team"): explicit and reviewed, never automatic; team and organisation items are superseded only explicitly (`valid_until`, `superseded_by`); tainted input needs a visible mark on proposals.
 - Organisation knowledge: Unity Ontology model and MCP contract, not the component. PostgreSQL owns ontology, facts, ACLs, publication; Git owns page bodies; imports are proposals; no graph service in v1.
 
 ## Spike measurement, 2026-12-24
@@ -30,9 +31,9 @@ Agents need continuity without a live pod, team memory, and governed organisatio
 | Through the hub: `hindsight`, multilingual-e5-small, bge-reranker-v2-m3 | 0.930 | 0.950 | 0.900 |
 | Through the hub: `postgres`, multilingual-e5-small, bge-reranker-v2-m3 | 0.930 | 0.950 | 0.900 |
 
-The first two Hindsight rows are one result seen twice. Its default reranker, `hindsight-ai/hs-rerank-1` (its model card does not list Russian), rescores all 200 records for every question, so the embeddings cannot change the order: the score belongs to the reranker, and embeddings were not tested by it. With `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` as the reranker it scored 0.64 (en 0.60, ru 0.70), without a cross-encoder 0.29.
+Its default reranker, `hindsight-ai/hs-rerank-1` (no Russian on its model card), rescores all 200 records, so embeddings were not tested. With `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` as the reranker it scored 0.64 (en 0.60, ru 0.70), without a cross-encoder 0.29.
 
-`BAAI/bge-reranker-v2-m3` was the one further reranker tried; questions, records and threshold did not change. Hindsight and the reference returned the same five records in the same order for all 50 questions. Both rescore all 200 records, so on this set the gain belongs to the reranker, not to Hindsight. The set is too small to compare retrieval before reranking.
+Hindsight and the reference returned the same five records in the same order for all 50 questions, rescoring all 200: the gain is the reranker's.
 
 The threshold is 0.84: Hindsight fails it with its default reranker and passes it with bge-reranker-v2-m3. The bound of 300 ms for p95 is **not measured** yet: the host (load average 27 to 95) had no quiet window. On its CPU bge-reranker-v2-m3 took 24 to 106 s for 200 records, so it needs a GPU: on a CPU a search runs into the 10 s limit of the hub.
 
