@@ -88,7 +88,9 @@ class Cluster(Stack):
                 secret("postgres", {"POSTGRES_PASSWORD": password}),
                 secret("kumoren", {
                     name: given[name] for name in (*SECRETS, *MODEL)
-                    if name not in ("POSTGRES_PASSWORD", "SCENARIO_ADMIN_PASSWORD")
+                    # No Mattermost here: the hub refuses a bot token without its URL.
+                    if name not in ("POSTGRES_PASSWORD", "SCENARIO_ADMIN_PASSWORD",
+                                    "KUMOREN_MATTERMOST_TOKEN")
                 } | {"DATABASE_URL": f"postgres://kumoren:{password}@postgres:5432/kumoren"}),
                 secret("keycloak", {
                     "server.crt": file("server.crt"), "server.key": file("server.key"),
