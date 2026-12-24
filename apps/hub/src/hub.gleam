@@ -26,6 +26,7 @@ import hub/reports
 import hub/router
 import hub/sandbox_reaper
 import hub/stop_closer
+import hub/traces/exporter
 import mist
 import people
 import pog
@@ -162,6 +163,13 @@ fn start(config: Config) -> Result(Nil, String) {
           None -> tree
         }
       }
+      let traces = fn(tree) {
+        case config.traces {
+          Some(settings) ->
+            supervisor.add(tree, exporter.supervised(db, settings))
+          None -> tree
+        }
+      }
       let tree =
         supervisor.new(supervisor.RestForOne)
         |> supervisor.add(pog.supervised(pool))
@@ -171,8 +179,10 @@ fn start(config: Config) -> Result(Nil, String) {
         |> list.fold(gateway, _, supervisor.add)
         |> supervisor.add(mist.supervised(http))
         |> second_surface
-        // The last one: the pages of the hub do not restart with it.
+        // Behind the pages: they do not restart with it.
         |> company
+        // The last one: nothing restarts with it.
+        |> traces
         |> supervisor.start
       case tree {
         Ok(_) ->

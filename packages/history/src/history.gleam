@@ -186,6 +186,9 @@ fn not_recorded(refusal: record.Refusal) -> Refusal {
 
 pub const reply_count = read_postgres.reply_count
 
+/// When each event was recorded, by its number. An unknown turn has none.
+pub const event_times = read_postgres.event_times
+
 /// Every event in order, checkpoints included. An unknown turn has none.
 pub fn read_history(
   store: HistoryStore,

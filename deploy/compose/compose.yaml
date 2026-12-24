@@ -70,6 +70,10 @@ services:
       # Without both there is no Mattermost bot.
       KUMOREN_MATTERMOST_URL: ${KUMOREN_MATTERMOST_URL:-}
       KUMOREN_MATTERMOST_TOKEN: ${KUMOREN_MATTERMOST_TOKEN:-}
+      # Where the trace of each ended turn goes: OTLP over HTTP, such as
+      # http://collector:4318/v1/traces. Its texts go only with `on`.
+      KUMOREN_TRACES_URL: ${KUMOREN_TRACES_URL:-}
+      KUMOREN_TRACES_TEXTS: ${KUMOREN_TRACES_TEXTS:-}
       # The gateway to MCP servers. The hub takes all of these or none.
       KUMOREN_MCP_CERTIFICATES: /certificates
       KUMOREN_MCP_SECRET: ${KUMOREN_MCP_SECRET:?run up.sh}

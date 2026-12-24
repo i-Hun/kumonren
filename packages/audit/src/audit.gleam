@@ -4,6 +4,7 @@
 //// cannot import this file.
 
 import audit/domain
+import audit/export_turn/postgres as export_turn
 import audit/follow_turn/handler as follow_handler
 import audit/follow_turn/postgres as follow_postgres
 import audit/list_actions/postgres as list_actions
@@ -239,6 +240,23 @@ pub fn late_events(
 ) -> Result(List(Recorded), storage.Failure) {
   read_turn.read_late(db, turn_id)
   |> result.map(list.map(_, to_public))
+}
+
+/// Leases an ended turn to the caller for a minute, the one that ended first.
+/// Without `mark_exported` it comes back after that, up to an hour after its
+/// end. `None` may also mean that another hub took the same turn at once.
+pub fn take_ended_turn(
+  db: pog.Connection,
+) -> Result(Option(String), storage.Failure) {
+  export_turn.take(db)
+}
+
+/// The export of the turn is over: nobody gets it again.
+pub fn mark_exported(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(Nil, storage.Failure) {
+  export_turn.mark(db, turn_id)
 }
 
 /// The next events after a number, at most a hundred. Start with 0 and go on

@@ -1,0 +1,278 @@
+//// The export of ended turns, from the routes of the hub over PostgreSQL to a
+//// receiver.
+
+import audit
+import ffi
+import gleam/dict
+import gleam/erlang/process
+import gleam/int
+import gleam/list
+import gleam/string
+import gleam/time/duration
+import gleam/time/timestamp
+import hub/support
+import hub/traces/ended_turns
+import hub/traces/exporter.{
+  Broken, Exporter, GivenUp, NoAnswer, NotTaken, NothingWaits, Pass,
+  ReceiverAway, Refused, Sent, WaitsForPrice,
+}
+import hub/traces/settings.{TextsLeftOut, TextsSent}
+import hub/traces/synthetic
+import pog
+import storage
+
+pub fn one_turn_gives_one_trace_test() -> Nil {
+  use db <- support.with_database
+  ended_turns.forget_others(db)
+  let context = ended_turns.hub(db)
+  let turn =
+    ended_turns.done(context, ended_turns.direct(context), ended_turns.plain)
+  let running = support.claimed(context, support.fresh("traced"))
+
+  let #(pass, bodies) = ended_turns.received(db, TextsLeftOut)
+  assert pass.end == NothingWaits
+  assert ended_turns.fates(pass, [turn, running]) == [Sent]
+  assert ended_turns.traces_of(bodies, running) == []
+  let assert [[root, first, second, tool]] = ended_turns.traces_of(bodies, turn)
+  assert root.name == "invoke_agent"
+  assert synthetic.attribute(root, "kumoren.outcome") == Ok("done")
+  assert synthetic.attribute(root, "kumoren.turn.input_tokens") == Ok("#200")
+  assert synthetic.attribute(root, "kumoren.turn.output_tokens") == Ok("#20")
+  let assert Ok(cost) = context.turn_cost(turn.id)
+  assert cost.settled_micro == 240
+  assert synthetic.attribute(root, "kumoren.turn.cost_micro")
+    == Ok("#" <> int.to_string(cost.settled_micro))
+  list.each([first, second], fn(call) {
+    assert call.name == "chat " <> support.model
+    assert synthetic.attribute(call, "kumoren.outcome") == Ok("answered")
+    assert synthetic.attribute(call, "gen_ai.usage.input_tokens") == Ok("#100")
+    assert synthetic.attribute(call, "gen_ai.usage.output_tokens") == Ok("#10")
+    assert synthetic.attribute(call, "kumoren.cost_micro") == Ok("#120")
+  })
+  assert tool.name == "execute_tool atlas.read"
+  assert synthetic.attribute(tool, "kumoren.outcome") == Ok("returned")
+  // In the order in which it happened, inside the turn.
+  let times = [
+    root.started,
+    first.started,
+    first.ended,
+    tool.started,
+    tool.ended,
+    second.started,
+    second.ended,
+    root.ended,
+  ]
+  assert times == list.sort(times, int.compare)
+
+  let #(again, bodies) = ended_turns.received(db, TextsLeftOut)
+  assert ended_turns.fates(again, [turn]) == []
+  assert ended_turns.traces_of(bodies, turn) == []
+}
+
+pub fn texts_leave_only_with_the_setting_test() -> Nil {
+  use db <- support.with_database
+  ended_turns.forget_others(db)
+  let context = ended_turns.hub(db)
+  let said =
+    ended_turns.Said(
+      system: "marker-system",
+      question: "marker-question",
+      reasoning: "marker-reasoning",
+      arguments: "{\"q\":\"marker-arguments\"}",
+      tool: "marker tool name",
+      result: "marker-result",
+      answer: "marker-answer",
+      private_draft: "marker-draft",
+    )
+  let run = fn() {
+    ended_turns.done(context, ended_turns.direct(context), said)
+  }
+  let turn = run()
+  let #(_, bodies) = ended_turns.received(db, TextsLeftOut)
+  let assert [[_, _, _, tool]] = ended_turns.traces_of(bodies, turn)
+  assert tool.name == "execute_tool other"
+  assert !list.any(bodies, string.contains(_, "marker"))
+  // The person named the session `traced-N`.
+  assert !list.any(bodies, string.contains(_, "traced"))
+
+  let turn = run()
+  let #(_, bodies) = ended_turns.received(db, TextsSent)
+  let assert [[root, _, last, tool]] = ended_turns.traces_of(bodies, turn)
+  assert synthetic.messages(root, "gen_ai.input.messages")
+    == [#("user", "marker-question")]
+  assert synthetic.messages(last, "gen_ai.output.messages")
+    == [#("assistant", "marker-answer")]
+  assert synthetic.attribute(tool, "gen_ai.tool.call.arguments")
+    == Ok("{\"q\":\"marker-arguments\"}")
+  assert synthetic.attribute(tool, "gen_ai.tool.call.result")
+    == Ok("marker-result")
+  use hidden <- list.each([
+    "marker-system", "marker-reasoning", "marker-draft", "marker tool name",
+  ])
+  assert !list.any(bodies, string.contains(_, hidden))
+}
+
+/// A turn whose failure has no code cannot be built. The next one is sent.
+pub fn broken_records_hold_up_no_other_turn_test() -> Nil {
+  use db <- support.with_database
+  ended_turns.forget_others(db)
+  let broken = support.fresh("broken")
+  let assert Ok(Nil) =
+    audit.record_final(db, audit.Event(broken, "turn.failed", dict.new()))
+  let whole = support.fresh("whole")
+  let assert Ok(Nil) =
+    audit.record_final(db, audit.Event(whole, "turn.done", dict.new()))
+  let exporter = ended_turns.exporter(db, TextsLeftOut, fn(_) { Ok(Nil) })
+  assert exporter.pass(exporter)
+    == Pass([#(broken, Broken), #(whole, Sent)], NothingWaits)
+}
+
+pub fn only_some_statuses_are_worth_another_try_test() -> Nil {
+  use db <- support.with_database
+  ended_turns.forget_others(db)
+  let pass_with = fn(answer) {
+    let turn = support.fresh("status")
+    let assert Ok(Nil) =
+      audit.record_final(db, audit.Event(turn, "turn.done", dict.new()))
+    let pass =
+      exporter.pass(ended_turns.exporter(db, TextsLeftOut, fn(_) { answer }))
+    let assert [#(sent, fate)] = pass.turns
+    assert sent == turn
+    #(fate, pass.end)
+  }
+  list.each([400, 401, 404, 301, 500], fn(status) {
+    assert pass_with(Error(Refused(status))) == #(GivenUp(status), NothingWaits)
+  })
+  list.each([429, 502, 503, 504], fn(status) {
+    assert pass_with(Error(Refused(status)))
+      == #(NotTaken(Refused(status)), ReceiverAway)
+  })
+  assert pass_with(Error(NoAnswer)) == #(NotTaken(NoAnswer), ReceiverAway)
+}
+
+pub fn an_unknown_price_holds_the_trace_for_five_minutes_test() -> Nil {
+  use db <- support.with_database
+  ended_turns.forget_others(db)
+  let context = ended_turns.hub(db)
+  let bodies = process.new_subject()
+  let after = fn(seconds) {
+    let turn = ended_turns.with_an_unknown_price(context)
+    let now = fn() {
+      timestamp.add(timestamp.system_time(), duration.seconds(seconds))
+    }
+    let post = fn(body) { Ok(process.send(bodies, body)) }
+    let pass = exporter.pass(Exporter(db:, texts: TextsLeftOut, post:, now:))
+    #(turn, ended_turns.fates(pass, [turn]))
+  }
+  assert after(240).1 == [WaitsForPrice]
+  assert process.receive(bodies, within: 0) == Error(Nil)
+  let #(turn, fates) = after(301)
+  assert fates == [Sent]
+  let assert Ok(body) = process.receive(bodies, within: 0)
+  let assert [[root, call]] = ended_turns.traces_of([body], turn)
+  assert synthetic.attribute(root, "kumoren.outcome") == Ok("failed")
+  assert synthetic.attribute(root, "error.type") == Ok("model_unknown")
+  assert synthetic.attribute(call, "kumoren.outcome") == Ok("unknown")
+}
+
+pub fn a_pass_without_a_database_ends_test() -> Nil {
+  let assert Ok(pool) =
+    storage.pool(
+      process.new_name("closed_port"),
+      "postgres://nobody:none@127.0.0.1:1/none",
+      1,
+    )
+  let assert Ok(started) = pog.start(pool)
+  let exporter =
+    ended_turns.exporter(started.data, TextsLeftOut, fn(_) { Ok(Nil) })
+  assert exporter.pass(exporter) == Pass([], exporter.DatabaseAway)
+  process.send_exit(started.pid)
+}
+
+/// For EUnit: a test that ends with `_test_` gives its own time limit, in
+/// seconds, which gleeunit multiplies by ten.
+pub type Limited {
+  Timeout(seconds: Int, run: fn() -> Nil)
+}
+
+/// This one waits until the leases of its turns run out, for a minute.
+pub fn a_bad_receiver_delays_no_turn_and_loses_no_trace_test_() -> Limited {
+  use <- Timeout(15)
+  use db <- support.with_database
+  ended_turns.forget_others(db)
+  let context = ended_turns.hub(db)
+  let direct = ended_turns.direct(context)
+  let run = fn(call) { ended_turns.done(context, call, ended_turns.plain) }
+  // The database has one connection: a pass that kept it would stop the hub.
+  let timed = fn(turn, action, key, body) {
+    let start = ffi.monotonic_ms()
+    let answer = direct(turn, action, key, body)
+    assert ffi.monotonic_ms() - start < 5000
+    answer
+  }
+  let is_done = fn(turn: support.Turn) {
+    let assert Ok(events) = audit.events(db, turn.id)
+    list.any(events, fn(item) { item.event.kind == "turn.done" })
+  }
+  let tries = process.new_subject()
+  let start = fn(url) {
+    let post = fn(body) {
+      let sent = exporter.http(url, 60_000)(body)
+      process.send(tries, sent)
+      sent
+    }
+    let exporter = ended_turns.exporter(db, TextsLeftOut, post)
+    let assert Ok(actor) = exporter.start(exporter, period_ms: 20)
+    actor.pid
+  }
+  let stop = fn(pid) {
+    process.unlink(pid)
+    process.kill(pid)
+  }
+
+  // It takes the first trace and does not answer while the next turn runs.
+  let requests = process.new_subject()
+  let #(url, server) = ended_turns.receiver(requests)
+  let held = run(direct)
+  let actor = start(url)
+  let assert Ok(#(body, answer)) = process.receive(requests, within: 10_000)
+  let assert [_] = ended_turns.traces_of([body], held)
+  let during = run(timed)
+  assert is_done(during)
+  assert process.receive(requests, within: 0) == Error(Nil)
+  stop(actor)
+  process.send(answer, 503)
+  assert process.receive(tries, within: 5000) == Ok(Error(Refused(503)))
+
+  // Nobody listens there.
+  let actor = start("http://127.0.0.1:1/v1/traces")
+  let unheard = run(timed)
+  assert is_done(unheard)
+  // `during` and `unheard`, each once: they are leased now.
+  assert process.receive(tries, within: 5000) == Ok(Error(NoAnswer))
+  assert process.receive(tries, within: 5000) == Ok(Error(NoAnswer))
+  stop(actor)
+
+  let given_up = run(direct)
+  let refuse = fn(_) { Error(Refused(400)) }
+  let pass = exporter.pass(ended_turns.exporter(db, TextsLeftOut, refuse))
+  assert ended_turns.fates(pass, [held, during, unheard, given_up])
+    == [GivenUp(400)]
+  let taken = run(direct)
+  let unpriced = ended_turns.with_an_unknown_price(context)
+  let turns = [held, during, unheard, given_up, taken, unpriced]
+  let #(pass, bodies) = ended_turns.received(db, TextsLeftOut)
+  assert ended_turns.fates(pass, turns) == [Sent, WaitsForPrice]
+  let assert [_] = bodies
+
+  // The receiver is back, and the leases run out. Only what it never took
+  // arrives.
+  process.sleep(61_000)
+  let #(_, bodies) = ended_turns.received(db, TextsLeftOut)
+  let sent = list.map(turns, ended_turns.traces_of(bodies, _))
+  assert list.map(sent, list.length) == [1, 1, 1, 0, 0, 0]
+  let #(pass, _) = ended_turns.received(db, TextsLeftOut)
+  assert ended_turns.fates(pass, turns) == []
+  process.unlink(server)
+  process.send_exit(server)
+}

@@ -17,6 +17,7 @@ import hub/mcp/settings as mcp_settings
 import hub/model_profile.{type ModelProfile}
 import hub/model_retry
 import hub/reports
+import hub/traces/settings as traces_settings
 import hub/turn_key_setting
 import hub/web_ui
 import identity
@@ -68,6 +69,8 @@ pub type Config {
     approval_seconds: Int,
     mattermost: Option(mattermost_settings.Settings),
     mcp: Option(mcp_settings.Settings),
+    /// Where the traces of ended turns go.
+    traces: Option(traces_settings.Settings),
     bind: String,
     port: Int,
   )
@@ -187,6 +190,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use mattermost <- result.try(
     mattermost_settings.read(get) |> result.map_error(Invalid),
   )
+  use traces <- result.try(
+    traces_settings.read(get) |> result.map_error(Invalid),
+  )
   use mcp <- result.try(
     mcp_settings.read(get, secrets) |> result.map_error(problem),
   )
@@ -238,6 +244,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     approval_seconds:,
     mattermost:,
     mcp:,
+    traces:,
     bind:,
     port:,
   )

@@ -49,6 +49,12 @@ spec:
             - {name: KUMOREN_PUBLIC_URL, value: {{ required "hub.signIn.publicUrl" .publicUrl | quote }}}
             {{- end }}
             {{- end }}
+            {{- with .Values.hub.traces }}
+            {{- if .url }}
+            - {name: KUMOREN_TRACES_URL, value: {{ .url | quote }}}
+            - {name: KUMOREN_TRACES_TEXTS, value: {{ ternary "on" "off" .texts | quote }}}
+            {{- end }}
+            {{- end }}
             {{- range list "KUMOREN_CLAIM_SECONDS" "KUMOREN_MODEL_IMAGE_TOKENS" "KUMOREN_TURN_KEY_OTHER" "KUMOREN_SEND_URL" "KUMOREN_APPROVAL_SECONDS" "KUMOREN_MATTERMOST_URL" "KUMOREN_MATTERMOST_TOKEN" }}
             - name: {{ . }}
               valueFrom:
