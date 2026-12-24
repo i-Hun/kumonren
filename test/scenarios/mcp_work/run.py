@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""An agent repairs a project that is behind an MCP server: it reads the files,
+changes and tests them in its sandbox, and opens a merge request after one yes of
+the person (ADR-0060). Everything of Kumoren is real. deploy/compose/up.sh has to
+run first; sandbox-smoke.sh starts this after its own checks."""
+
+import json
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+import model
+import server
+
+HERE = Path(__file__).resolve().parent
+DEPLOY = HERE.parents[2] / "deploy/compose"
+RUN = str(int(time.time()))
+QUESTION = f"repair the prices {RUN}"
+
+
+def check(holds, message):
+    if not holds:
+        raise AssertionError(message)
+
+
+def compose(*arguments, text=None, files=("compose.yaml", str(HERE / "compose.yaml"))):
+    names = [part for file in files for part in ("--file", file)]
+    done = subprocess.run(["docker", "compose", *names, *arguments], cwd=DEPLOY, input=text,
+                          text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    check(done.returncode == 0, f"docker compose {arguments[0]}: {done.stderr[-2000:]}")
+    return done.stdout
+
+
+def operator(*arguments, text=None):
+    return compose("exec", "-T", "hub", "/app/entrypoint.sh", "run", "server", *arguments,
+                   text=text)
+
+
+def wiremock(method, path, body=None):
+    data = [] if body is None else ["--data-binary", "@-"]
+    text = compose("exec", "-T", "provider", "curl", "-fsS", "-X", method,
+                   "-H", "content-type: application/json", *data,
+                   f"http://127.0.0.1:8080/__admin{path}",
+                   text=None if body is None else json.dumps(body))
+    return json.loads(text) if text.strip() else None
+
+
+def calls():
+    """The calls of tools that the server got, the oldest first."""
+    bodies = [json.loads(entry["request"]["body"])
+              for entry in reversed(wiremock("GET", "/requests")["requests"])
+              if entry["request"]["url"] == "/mcp" and entry["request"]["body"]]
+    return [(body["params"]["name"], body["params"]["arguments"])
+            for body in bodies if body["method"] == "tools/call"]
+
+
+class Session:
+    def __init__(self):
+        lines = (DEPLOY / ".env").read_text().splitlines()
+        self.token = dict(line.split("=", 1) for line in lines if "=" in line)["KUMOREN_TOKEN"]
+        self.url = f"http://127.0.0.1:4000/api/v1/sessions/mcp-work-{RUN}"
+
+    def ask(self, method, path="", body=None):
+        request = urllib.request.Request(
+            self.url + path, method=method, data=body and json.dumps(body).encode(), headers={
+                "authorization": f"Bearer {self.token}", "content-type": "application/json",
+                "idempotency-key": f"mcp-work-{RUN}"})
+        with urllib.request.urlopen(request, timeout=20) as reply:
+            return json.loads(reply.read())
+
+    def turn(self, wanted, seconds=180):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            turn = self.ask("GET")["messages"][-1].get("turn") or {}
+            if turn.get("state") == wanted:
+                return turn
+            check(turn.get("state") not in ("done", "failed", "waiting"), f"the turn is {turn}")
+            time.sleep(1)
+        raise AssertionError(f"the turn is not {wanted}: {turn}")
+
+
+def connect():
+    """Nobody writes down what the server can do."""
+    loads = lambda: compose("logs", "--no-log-prefix", "mcp-gateway").count("loaded config from")
+    before = loads()
+    text = operator("read", "http://code:8080/mcp", "authorization", "/dev/stdin",
+                    text=server.KEY)
+    modes = {tool["name"]: tool["mode"] for tool in json.loads(text)["tools"]}
+    check(modes == {"list_repository_tree": "allow", "get_repository_file": "allow",
+                    "add_commit": "ask", "save_merge_request": "ask"}, f"modes: {modes}")
+    operator("publish", "local", "company", "code", "/dev/stdin", text=text)
+    operator("on", "local", "company", "code")
+    operator("key", "local", "company", "code", "authorization", "/dev/stdin", text=server.KEY)
+    # The hub that started a moment ago writes the configuration too.
+    deadline = time.monotonic() + 60
+    now, last = loads(), before
+    while now == before or now != last or "code" not in operator("list"):
+        check(time.monotonic() < deadline, "the gateway does not read of the server")
+        time.sleep(3)
+        now, last = loads(), now
+    print("ok: a server was connected from what it says about itself")
+
+
+def work():
+    session = Session()
+    session.ask("POST", "/messages", {"text": QUESTION})
+    turn = session.turn("waiting")
+    made = [name for name, _ in calls()]
+    check(sorted(made) == ["get_repository_file"] * 2 + ["list_repository_tree"],
+          f"before a yes: {made}")
+    print("ok: the agent read the project and tested its change without a question")
+    card = turn["approval"]
+    lines = card["arguments"].split("\n")
+    check(len(lines) == 2 and lines[0].startswith("1. code/add_commit {")
+          and lines[1].startswith("2. code/save_merge_request {"), f"the card: {lines}")
+    check(json.dumps(server.FIXED)[1:-1] in lines[0], f"the person sees no content: {lines[0]}")
+    session.ask("POST", f"/turns/{turn['turn_id']}/approvals/{card['id']}",
+                {"decision": "approve", "action_digest": card["action_digest"]})
+    turn = session.turn("done")
+    check("The fix is in !7." in turn["answer"], f"the answer: {turn}")
+    commit, request = calls()[3:]
+    check(commit[0] == "add_commit" and commit[1]["actions"] == [
+        {"action": "update", "file_path": "price.py", "content": server.FIXED}], commit)
+    check(request[0] == "save_merge_request" and request[1]["source_branch"] == "fix-total",
+          request)
+    print("ok: one yes sent the commit and then its merge request, once each")
+
+
+def main():
+    services = ("hub", "engine", "provider")
+    try:
+        compose("up", "--detach", "--no-deps", "--force-recreate", "--wait", *services)
+        wiremock("POST", "/mappings/import",
+                 {"mappings": server.stubs() + model.script(QUESTION)})
+        connect()
+        work()
+        operator("off", "local", "company", "code")
+    except BaseException:
+        print(compose("logs", "--no-color", "--tail", "60", *services), file=sys.stderr)
+        raise
+    finally:
+        compose("up", "--detach", "--no-deps", "--force-recreate", "--wait", *services,
+                files=("compose.yaml",))
+    print("work through an MCP server: ok")
+
+
+if __name__ == "__main__":
+    main()
