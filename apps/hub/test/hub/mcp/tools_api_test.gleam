@@ -15,7 +15,6 @@ import hub/mcp/tools_support.{Breaks, Down, Fails, Pretends, Says, Works}
 import hub/send_record
 import hub/send_support
 import hub/support
-import mcp_calls
 import mcp_hub
 import sessions
 
@@ -445,54 +444,62 @@ pub fn without_a_gateway_there_are_no_tools_test() -> Nil {
     == #(403, "{\"error\":\"tool_denied\"}")
 }
 
-/// With a key that the gateway needs before it asks the hub.
-fn keyed(
-  hub: tools_support.Hub,
-  key: Result(option.Option(#(String, String)), mcp_hub.CatalogRefusal),
-  gateway: mcp_calls.Gateway,
-) -> tools_support.Hub {
+/// Its server speaks 2025-11-25 and has a key.
+fn with_older_server(
+  run: fn(tools_support.Hub, process.Subject(List(#(String, String)))) -> Nil,
+) -> Nil {
+  use hub <- tools_support.hub(Works)
   let assert option.Some(tools) = hub.context.mcp
-  let tools = McpTools(..tools, key: fn(_) { key }, gateway:)
-  let context = Context(..hub.context, mcp: option.Some(tools))
-  tools_support.Hub(..hub, context:)
+  string.replace(tools_support.text("ask"), "2026-07-28", "2025-11-25")
+  |> tools_support.publish(hub, _)
+  let assert Ok(_) =
+    mcp_hub.keep_server_key(
+      tools.catalog,
+      tools.keys,
+      scope: "company",
+      server: hub.server,
+      header: "x-key",
+      value: "s3cret",
+      person: "local",
+    )
+  let seen = process.new_subject()
+  let gateway = fn(headers, body) {
+    process.send(seen, headers)
+    tools.gateway(headers, body)
+  }
+  let mcp = option.Some(McpTools(..tools, gateway:))
+  let context = Context(..hub.context, mcp:)
+  run(tools_support.Hub(..hub, context:), seen)
 }
 
 pub fn a_key_goes_to_the_gateway_and_nowhere_else_test() -> Nil {
-  use plain <- tools_support.hub(Works)
-  let assert option.Some(tools) = plain.context.mcp
-  let seen = process.new_subject()
-  let header = #("x-kumoren-key", "s3cret")
-  let hub =
-    keyed(plain, Ok(option.Some(header)), fn(headers, body) {
-      process.send(seen, headers)
-      tools.gateway(headers, body)
-    })
+  use hub, seen <- with_older_server
   let before = action_log_support.mark(hub.db)
   let #(_, turn) = tools_support.allowed(hub, "c1", "{}")
   use #(id, tool) <- list.each([#("c1", "drop"), #("c2", "find")])
   let assert #(200, reply) = tools_support.call(hub, turn, id, tool, "{}")
   assert !string.contains(reply, "s3cret")
   let assert Ok(headers) = process.receive(seen, 0)
-  assert list.contains(headers, header)
+  let assert Ok(key) = list.key_find(headers, "x-kumoren-key")
+  assert string.ends_with(key, " s3cret")
   let log = action_log_support.after(hub.db, before) |> string.inspect
   assert !string.contains(log, "s3cret")
 }
 
 /// A question about a call that cannot go out would waste the time of a person.
 pub fn without_a_key_that_can_be_used_nobody_is_asked_test() -> Nil {
-  use hub <- tools_support.hub(Works)
-  let assert option.Some(tools) = hub.context.mcp
-  let with = keyed(hub, _, tools.gateway)
+  use hub, seen <- with_older_server
   let #(_, turn) = send_support.claimed(hub.context)
-  let call = fn(hub, tool) { tools_support.call(hub, turn, "c1", tool, "{}") }
-  use tool <- list.each(["drop", "find"])
-  assert call(with(Error(mcp_hub.CatalogUnavailable)), tool)
-    == #(503, "{\"error\":\"try_again\"}")
+  tools_support.text("ask")
+  |> string.replace("2026-07-28", "2025-11-25")
+  |> string.replace("http://crm/", "http://moved/")
+  |> tools_support.publish(hub, _)
+  use #(id, tool) <- list.each([#("c1", "drop"), #("c2", "find")])
   assert string.contains(
-    send_support.content(call(with(Error(mcp_hub.CatalogBroken("key"))), tool)),
+    send_support.content(tools_support.call(hub, turn, id, tool, "{}")),
     "not sent: the key of this server cannot be used",
   )
-  let question = approvals.find_question(hub.db, _)
-  assert question(send_record.request_id(turn.id, "c1")) == Ok(option.None)
-  assert tools_support.sends(hub) == 0
+  assert approvals.find_question(hub.db, send_record.request_id(turn.id, id))
+    == Ok(option.None)
+  assert process.receive(seen, 0) == Error(Nil)
 }

@@ -60,10 +60,7 @@ pub type Mattermost {
 pub type McpTools {
   McpTools(
     catalog: mcp_hub.Catalog,
-    /// The header that brings the gateway the key for a call of this tool, when
-    /// it needs one before it asks the hub.
-    key: fn(mcp_hub.Tool) ->
-      Result(Option(#(String, String)), mcp_hub.CatalogRefusal),
+    keys: mcp_hub.Keys,
     gateway: mcp_calls.Gateway,
   )
 }
@@ -206,12 +203,7 @@ pub fn build(
     mcp: option.map(config.mcp, fn(settings) {
       McpTools(
         catalog: mcp_hub.catalog(db),
-        key: fn(tool) {
-          case mcp_hub.keys(db, settings.secret) {
-            Ok(keys) -> mcp_hub.key_for_gateway(keys, tool)
-            Error(Nil) -> Error(mcp_hub.CatalogBroken("the secret is short"))
-          }
-        },
+        keys: mcp_hub.keys(db, settings.vault),
         gateway: mcp_calls.gateway(
           url: settings.gateway_url <> "/mcp",
           timeout_ms: mcp_timeout_ms,

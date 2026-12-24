@@ -193,7 +193,7 @@ fn keyed(
   tool: mcp_hub.Tool,
   next: fn(Option(#(String, String))) -> Response,
 ) -> Response {
-  case asker.mcp.key(tool) {
+  case mcp_hub.key_for_gateway(asker.mcp.keys, tool) {
     Ok(key) -> next(key)
     Error(refusal) if refusal == mcp_hub.CatalogUnavailable ->
       reply.problem("try_again", 503)

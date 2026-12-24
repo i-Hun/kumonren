@@ -16,10 +16,11 @@ fn with_file(run: fn(settings.Settings, identity.SigningKey) -> Nil) -> Nil {
   let directory = "/tmp/" <> support.fresh("gateway")
   let assert Ok(Nil) = simplifile.create_directory(directory)
   let assert Ok(key) = identity.signing_key(string.repeat("k", 32))
+  let assert Ok(vault) = mcp_hub.vault(string.repeat("s", 32))
   run(
     Settings(
       certificates: "/certificates",
-      secret: "",
+      vault:,
       gateway_config: directory <> "/config.json",
       host: "hub.internal",
       gateway_url: "http://gateway:3000",
@@ -40,7 +41,7 @@ pub fn the_file_follows_the_catalog_test() -> Nil {
   use db <- support.with_database
   use settings, key <- with_file
   let catalog = mcp_hub.catalog(db)
-  let assert Ok(keys) = mcp_hub.keys(db, string.repeat("s", 32))
+  let keys = mcp_hub.keys(db, settings.vault)
   let pass = fn(catalog) {
     gateway_file.pass(settings, key, catalog, keys, fn(_) { Nil })
   }

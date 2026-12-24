@@ -188,9 +188,9 @@ fn call_error(refusal: CallerRefusal) -> ports.CallError {
 pub type Route =
   gateway_config.Server
 
-/// The configuration file of agentgateway, or the name of a server that is not
-/// allowed. `hub` is the `host:port` of the decision channel, `hub_name` the name in
-/// its certificate. The three files are the gateway's. `public_keys`: of turn tokens.
+/// The file of agentgateway, or the name of a server that is not allowed. `hub` is the
+/// `host:port` of the decision channel, `hub_name` is in its certificate. The three
+/// files are the gateway's. `public_keys`: of turn tokens.
 pub fn gateway_config(
   port port: Int,
   hub hub: String,
@@ -259,8 +259,7 @@ pub const catalog = catalog_postgres.catalog
 /// and `tools`. Leave out a tool to hide it. Each has `name`, `description`,
 /// `input_schema`, `mode` (`ask` for a person's yes to each call, or `allow`), and
 /// `output_schema`: of an answer the model sees only the fields that it names, and
-/// `{"type": "string"}` shows every text, errors too (`mcp_calls`). The caller
-/// checks that `person` may publish in `scope`.
+/// `{"type": "string"}` shows every text, errors too. The caller checks the right.
 pub fn publish_server(
   store: Catalog,
   scope scope: String,
@@ -278,8 +277,7 @@ pub fn publish_server(
   }
 }
 
-/// A server that is switched off disappears for everybody at once. The caller checks
-/// who may do that in `scope`.
+/// Off, it disappears for everybody at once. The caller checks who may do that.
 pub fn switch_server(
   store: Catalog,
   scope scope: String,
@@ -348,15 +346,17 @@ fn catalog_error(error: ports.StoreError) -> CatalogRefusal {
 pub type Keys =
   ports.Keys
 
-/// Only the hub has the `secret` that opens the keys, of 32 bytes or more.
-pub fn keys(db: pog.Connection, secret: String) -> Result(Keys, Nil) {
-  vault.vault(secret) |> result.map(key_postgres.keys(db, _))
-}
+pub type Vault =
+  vault.Vault
+
+/// Opens the keys with a secret of 32 bytes or more, which only the hub has.
+pub const vault = vault.vault
+
+pub const keys = key_postgres.keys
 
 /// Keeps the key that a server wants in this header, in place of the last one, and
-/// gives the address it is for: the one that the server has now. At another address
-/// calls stop until the key is given again. To an `http` address it travels in clear
-/// text. The caller checks who may do that in `scope`.
+/// gives the address it is for, the one of now. At another, calls stop until it is
+/// given again. An `http` address gets it in clear text. The caller checks the right.
 pub fn keep_server_key(
   store: Catalog,
   keys: Keys,
