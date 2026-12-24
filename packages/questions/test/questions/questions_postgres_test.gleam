@@ -3,6 +3,7 @@ import gleam/dict
 import gleam/erlang/process.{type Subject}
 import gleam/list
 import gleam/option.{None, Some}
+import pog
 import questions
 import questions/db
 import storage
@@ -91,14 +92,14 @@ pub fn an_answer_names_its_turn_and_question_test() -> Nil {
   assert questions.open(conn, turn) == Ok(Some(question))
 }
 
-/// The turn hears one thing for good: whoever takes the row first decides.
-pub fn an_answer_and_a_repeated_call_wait_for_each_other_test() -> Nil {
-  use conn <- db.with_db
-  let turn = db.fresh("turn")
-  let question = db.asked(conn, turn)
+/// Another process answers and commits half a second later. Gives what will tell
+/// how it ended.
+fn answering(
+  conn: pog.Connection,
+  question: questions.Question,
+) -> Subject(Result(questions.Outcome, questions.Refusal)) {
   let answered: Subject(Nil) = process.new_subject()
-  let done: Subject(Result(questions.Outcome, questions.Refusal)) =
-    process.new_subject()
+  let done = process.new_subject()
   process.spawn(fn() {
     let outcome = {
       use tx <- storage.transaction(conn, questions.NotStored)
@@ -106,7 +107,7 @@ pub fn an_answer_and_a_repeated_call_wait_for_each_other_test() -> Nil {
         questions.answer(
           tx,
           id: question.id,
-          turn_id: turn,
+          turn_id: question.turn_id,
           person: "ann",
           text: "December",
         )
@@ -117,8 +118,24 @@ pub fn an_answer_and_a_repeated_call_wait_for_each_other_test() -> Nil {
     process.send(done, outcome)
   })
   let assert Ok(Nil) = process.receive(answered, within: 5000)
-  // It waits for the answer that is not committed yet.
+  done
+}
+
+/// The turn hears one thing for good: whoever takes the row first decides.
+pub fn a_repeated_call_waits_for_an_answer_test() -> Nil {
+  use conn <- db.with_db
+  let turn = db.fresh("turn")
+  let done = answering(conn, db.asked(conn, turn))
   assert db.asked(conn, turn).state == questions.Answered("December")
+  assert process.receive(done, within: 5000) == Ok(Ok(questions.Stored))
+}
+
+pub fn an_answer_waits_for_another_one_test() -> Nil {
+  use conn <- db.with_db
+  let question = db.asked(conn, db.fresh("turn"))
+  let done = answering(conn, question)
+  assert db.answer(conn, question, "January")
+    == Error(questions.AlreadyAnswered)
   assert process.receive(done, within: 5000) == Ok(Ok(questions.Stored))
 }
 
