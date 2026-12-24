@@ -91,7 +91,7 @@ export interface paths {
                         } | {
                             /** @enum {string} */
                             kind: "company";
-                            /** @description A page of the hub that leads to the provider of the company. */
+                            /** @description A page of the hub that leads to the provider of the company. The person comes back to /app/. */
                             path: string;
                         };
                     };
@@ -248,6 +248,50 @@ export interface paths {
                             person: components["schemas"]["Person"];
                             /** @description For the header x-form-key. Null for the bearer token, which needs none. */
                             form_key: string | null;
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The teams whose agent the person may ask, and the model that the hub is set to use. The personal agent is always there. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The teams and the model. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            model: string;
+                            /** @enum {string} */
+                            profile: "free" | "guided";
+                            teams: string[];
                         };
                     };
                 };
@@ -1013,6 +1057,104 @@ export interface paths {
                         "application/json": {
                             /** @enum {string} */
                             error: "turn_finished" | "approval_stale" | "approval_expired" | "approval_closed";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body, invalid_session_id */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "invalid_session_id";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{name}/turns/{turn_id}/questions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Answer the question of a waiting turn. The answer permits no action. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description Name of the conversation. */
+                    name: components["parameters"]["Name"];
+                    turn_id: components["parameters"]["TurnId"];
+                    id: components["parameters"]["QuestionId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description The text of an option, or own words of up to 2000 characters. */
+                        answer: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Stored. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            state: "answered";
+                            replayed: boolean;
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description unknown_session, unknown_turn, unknown_question */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_session" | "unknown_turn" | "unknown_question";
+                        };
+                    };
+                };
+                /** @description turn_finished, question_expired, question_closed */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "turn_finished" | "question_expired" | "question_closed";
                         };
                     };
                 };
@@ -1809,6 +1951,106 @@ export interface paths {
                         "application/json": {
                             /** @enum {string} */
                             error: "turn_finished" | "approval_stale" | "approval_expired" | "approval_closed";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body, invalid_session_id */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "invalid_session_id";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{team}/sessions/{name}/turns/{turn_id}/questions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Answer the question of a waiting turn of the agent of a team. The answer permits no action. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
+                    team: components["parameters"]["Team"];
+                    /** @description Name of the conversation. */
+                    name: components["parameters"]["Name"];
+                    turn_id: components["parameters"]["TurnId"];
+                    id: components["parameters"]["QuestionId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description The text of an option, or own words of up to 2000 characters. */
+                        answer: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Stored. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            state: "answered";
+                            replayed: boolean;
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description unknown_session, unknown_turn, unknown_question */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_session" | "unknown_turn" | "unknown_question";
+                        };
+                    };
+                };
+                /** @description turn_finished, question_expired, question_closed */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "turn_finished" | "question_expired" | "question_closed";
                         };
                     };
                 };
@@ -4010,31 +4252,6 @@ export interface components {
             expires_at: string;
             earlier_outcome_unknown: boolean;
         };
-        Turn: {
-            turn_id: string;
-            cost: components["schemas"]["Cost"];
-            /** @enum {string} */
-            state: "running" | "stopping" | "stopped";
-        } | {
-            turn_id: string;
-            cost: components["schemas"]["Cost"];
-            /** @enum {string} */
-            state: "waiting";
-            approval?: components["schemas"]["Approval"];
-        } | {
-            turn_id: string;
-            cost: components["schemas"]["Cost"];
-            /** @enum {string} */
-            state: "done";
-            answer: string;
-            private_draft: string;
-        } | {
-            turn_id: string;
-            cost: components["schemas"]["Cost"];
-            /** @enum {string} */
-            state: "failed";
-            code: string;
-        } | null;
         Conversation: {
             name: string;
             /** @description Name of the team whose agent it is with, null for the personal agent. */
@@ -4043,6 +4260,79 @@ export interface components {
             title: string;
             /** @description RFC 3339, UTC. */
             last_message_at: string;
+        };
+        Question: {
+            id: string;
+            text: string;
+            options: string[];
+            /** @description The option that the agent takes without an answer. */
+            default: string;
+            /** @description RFC 3339, UTC */
+            expires_at: string;
+        };
+        Turn: {
+            turn_id: string;
+            cost: components["schemas"]["Cost"];
+            models: components["schemas"]["Models"];
+            steps: components["schemas"]["Steps"];
+            /** @enum {string} */
+            state: "running" | "stopping" | "stopped";
+        } | {
+            turn_id: string;
+            cost: components["schemas"]["Cost"];
+            models: components["schemas"]["Models"];
+            steps: components["schemas"]["Steps"];
+            /** @enum {string} */
+            state: "waiting";
+            approval?: components["schemas"]["Approval"];
+            question?: components["schemas"]["Question"];
+        } | {
+            turn_id: string;
+            cost: components["schemas"]["Cost"];
+            models: components["schemas"]["Models"];
+            steps: components["schemas"]["Steps"];
+            /** @enum {string} */
+            state: "done";
+            answer: string;
+            private_draft: string;
+        } | {
+            turn_id: string;
+            cost: components["schemas"]["Cost"];
+            models: components["schemas"]["Models"];
+            steps: components["schemas"]["Steps"];
+            /** @enum {string} */
+            state: "failed";
+            code: string;
+        } | null;
+        /** @description The models that answered in the turn, each once. */
+        Models: string[];
+        /** @description What the agent did, in order. A long text is cut and says so. */
+        Steps: components["schemas"]["Step"][];
+        Step: {
+            /** @enum {string} */
+            kind: "model_call";
+            model: string;
+            /** @enum {string} */
+            outcome: "answered" | "not_yet" | "unknown" | "not_sent";
+        } | {
+            /** @enum {string} */
+            kind: "tool_call";
+            name: string;
+            arguments: string;
+            /** @enum {string} */
+            outcome: "returned" | "started" | "not_yet" | "held" | "unknown" | "none";
+            result: string | null;
+        } | {
+            /** @enum {string} */
+            kind: "document_read";
+            name: string;
+        } | {
+            /** @enum {string} */
+            kind: "approval";
+            /** @enum {string} */
+            event: "asked" | "approved" | "denied" | "used" | "cancelled";
+            tool: string;
+            person: string | null;
         };
         Message: {
             sequence: number;
@@ -4268,6 +4558,7 @@ export interface components {
         MemoryId: string;
         TurnId: string;
         ApprovalId: string;
+        QuestionId: string;
         /** @description A repeat with the same key and text is accepted once. */
         IdempotencyKey: string;
         /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */

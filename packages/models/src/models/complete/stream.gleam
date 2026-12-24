@@ -35,7 +35,7 @@ pub opaque type Stream {
     calls: Dict(Int, Call),
     /// Bytes of the content, reasoning and arguments.
     bytes: Int,
-    usage: #(Int, Int),
+    usage: reply.Usage,
     chosen: Bool,
     ended: Bool,
     cut: Bool,
@@ -61,7 +61,7 @@ pub fn new(route: String, byte_limit: Int) -> Stream {
     reasoning: [],
     calls: dict.new(),
     bytes: 0,
-    usage: #(0, 0),
+    usage: reply.no_usage,
     chosen: False,
     ended: False,
     cut: False,
@@ -108,7 +108,7 @@ pub fn finish(stream: Stream) -> Result(#(Reply, String), domain.Failure) {
     |> list.try_map(fn(entry) { complete_call(entry.1) })
     |> result.replace_error(invalid),
   )
-  let #(input_tokens, output_tokens) = stream.usage
+  let reply.Usage(input_tokens:, output_tokens:, cache:) = stream.usage
   let content = joined(stream.content)
   #(
     Reply(
@@ -119,6 +119,7 @@ pub fn finish(stream: Stream) -> Result(#(Reply, String), domain.Failure) {
       cut: stream.cut,
       input_tokens:,
       output_tokens:,
+      cache:,
     ),
     visible(stream),
   )
@@ -275,7 +276,7 @@ type Chunk {
   Chunk(
     model: String,
     choices: List(Choice),
-    usage: Option(#(Int, Int)),
+    usage: Option(reply.Usage),
     /// The provider reports an error in the middle of the reply.
     broken: Bool,
   )

@@ -16,6 +16,7 @@ import mcp_calls/call_tool/handler as call_tool
 import mcp_calls/call_tool/reply
 import mcp_calls/keep_call/handler as keep_call
 import mcp_calls/keep_call/postgres
+import mcp_calls/open_address/handler as open_address
 import mcp_calls/output_schema
 import mcp_calls/ports
 import mcp_calls/read_server/handler as read_server
@@ -149,6 +150,8 @@ pub type Earlier {
   Unfinished
   /// The id belongs to a call of another tool or with other arguments.
   Reused
+  /// The turn has made as many calls of this tool as it may.
+  TooMany
 }
 
 pub type Refusal {
@@ -168,17 +171,60 @@ pub fn find_call(
   |> earlier
 }
 
-/// Writes down a call before it is sent. Only `New` permits it.
+/// Whether a tool of `server` may open this address without asking a person: only
+/// one that is in `written`, the words of people in the conversation, or that a tool
+/// of the same server showed in the session.
+pub fn may_open(
+  db: pog.Connection,
+  session_id session_id: String,
+  server server: String,
+  address address: String,
+  written written: List(String),
+) -> Result(Bool, Refusal) {
+  open_address.Command(session_id:, server:, address:, written:)
+  |> open_address.handle(postgres.records(db), _)
+  |> result.map_error(refusal)
+}
+
+/// Writes down a call before it is sent. Only `New` permits it. `tool` is
+/// `server/tool`, `address` the one that the call opens and `limit` how many calls
+/// of this tool the turn may make.
 pub fn start_call(
   db: pog.Connection,
   turn_id turn_id: String,
   call_id call_id: String,
   tool tool: String,
   arguments arguments: String,
+  session_id session_id: String,
+  address address: Option(String),
+  limit limit: Option(Int),
 ) -> Result(Earlier, Refusal) {
   keep_call.Command(turn_id:, call_id:, tool:, arguments:)
-  |> keep_call.start(postgres.records(db), _)
+  |> keep_call.start(postgres.records(db), _, session_id:, address:, limit:)
   |> earlier
+}
+
+/// Keeps what a server answered to a call that a person allowed: `may_open` counts
+/// it as shown. The record of the call itself is not here.
+pub fn keep_answer(
+  db: pog.Connection,
+  turn_id turn_id: String,
+  call_id call_id: String,
+  tool tool: String,
+  arguments arguments: String,
+  session_id session_id: String,
+  address address: Option(String),
+  result result: String,
+) -> Result(Nil, Refusal) {
+  keep_call.Command(turn_id:, call_id:, tool:, arguments:)
+  |> keep_call.keep_answer(
+    postgres.records(db),
+    _,
+    session_id:,
+    address:,
+    result:,
+  )
+  |> result.map_error(refusal)
 }
 
 fn earlier(
@@ -191,6 +237,7 @@ fn earlier(
       keep_call.Finished(result:) -> Finished(result:)
       keep_call.Unfinished -> Unfinished
       keep_call.Reused -> Reused
+      keep_call.TooMany -> TooMany
     }
   })
   |> result.map_error(refusal)
