@@ -28,7 +28,7 @@ packages/tasks/      task boards
 packages/questions/  questions of a turn
 packages/memory/     memory records of people and teams
 packages/registry/   versions and labels of skills, MCP servers and agent profiles
-packages/skill_hub/  the check of skills, their sharing and proposed changes
+packages/skill_hub/  skills and agents of teams: check, sharing, proposed changes
 packages/rights/     roles of people and their conversations
 packages/mattermost/ Mattermost bot
 migrations/          SQL, one owner per file
