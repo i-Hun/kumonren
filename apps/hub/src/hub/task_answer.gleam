@@ -16,7 +16,7 @@ pub type Problem {
   AlreadyRunning
 }
 
-/// One task with its body, or the board without the bodies.
+/// One task with its body, or the board, where closed tasks come without it.
 pub type Answer {
   One(tasks.Task)
   All(List(tasks.Task))

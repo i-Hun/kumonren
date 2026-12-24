@@ -364,7 +364,7 @@ pub type Turn {
   Turn(turn_id: String, state: State)
 }
 
-/// One message. `correction_read` is there only for a correction and says
+/// One message. `correction` is there only for a correction and says
 /// whether its turn has recorded it.
 pub type Entry {
   Entry(

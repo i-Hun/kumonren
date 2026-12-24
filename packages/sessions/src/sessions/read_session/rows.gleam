@@ -18,7 +18,7 @@ pub type TurnRow {
   )
 }
 
-/// The entry without `correction_read`, which the adapter fills in. The row is
+/// The entry without `correction`, which the adapter fills in. The row is
 /// refused when its columns contradict each other.
 pub fn entry(
   sequence: Int,

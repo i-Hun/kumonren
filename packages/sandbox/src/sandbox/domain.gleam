@@ -47,7 +47,7 @@ pub type InvalidCommand {
   InvalidTimeout
 }
 
-/// What the command left behind. `cut` says that the end of the text is
+/// What the command left behind. `extent` says whether the end of the text is
 /// missing.
 pub type Output {
   Output(text: String, exit_code: Int, ending: Ending, extent: Extent)

@@ -116,7 +116,7 @@ pub fn decode(kind: String, body: String) -> Result(Event, Unreadable) {
   json.parse(body, decoder) |> result.map_error(UnreadableBody)
 }
 
-/// The event and its place in a batch. With `replay` a reply without the field
+/// The event and its place in a batch. When `Replaying`, a reply without the field
 /// `reasoning` is refused.
 pub fn stored(
   kind: String,

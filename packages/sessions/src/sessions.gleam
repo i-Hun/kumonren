@@ -110,7 +110,7 @@ pub type Turn {
 }
 
 /// One message of a session. A message without a turn waits or is a correction;
-/// only then `correction_read` is there and says whether the turn has taken it
+/// only then `correction` is there and says whether the turn has taken it
 /// in.
 pub type Entry {
   Entry(
