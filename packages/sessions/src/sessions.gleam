@@ -227,7 +227,6 @@ pub fn open_turn(
 }
 
 /// Whether the installation runs the work of a session in a sandbox.
-/// Whether turns run in sandboxes.
 pub type Sandboxes =
   domain.Sandboxes
 
