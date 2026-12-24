@@ -19,6 +19,9 @@ pub type Route =
 pub type Meter =
   ports.Meter
 
+pub type MeterError =
+  ports.MeterError
+
 /// The adapter must send `max_output_tokens` from the request. It must not
 /// retry by itself: a second send under a new key could pay twice.
 pub type Provider =

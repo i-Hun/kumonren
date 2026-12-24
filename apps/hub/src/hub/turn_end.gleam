@@ -4,7 +4,7 @@ import gleam/result
 import hub/answer
 import hub/context.{type Context}
 import hub/reply
-import hub/turn_access.{require_key, require_turn}
+import hub/turn_access
 import identity
 import mcp_hub
 import sessions
@@ -12,8 +12,8 @@ import wisp.{type Request, type Response}
 
 /// `sessions` decides whether a repeat is the same answer.
 pub fn finish(request: Request, context: Context, turn_id: String) -> Response {
-  use grant <- require_turn(request, context, turn_id)
-  use _ <- require_key(request)
+  use grant <- turn_access.require_turn(request, context, turn_id)
+  use _ <- turn_access.require_key(request)
   use body <- wisp.require_json(request)
   let decoder = {
     use text <- decode.field("answer", decode.string)
@@ -75,8 +75,8 @@ fn complete(
 }
 
 pub fn fail(request: Request, context: Context, turn_id: String) -> Response {
-  use grant <- require_turn(request, context, turn_id)
-  use _ <- require_key(request)
+  use grant <- turn_access.require_turn(request, context, turn_id)
+  use _ <- turn_access.require_key(request)
   use body <- wisp.require_json(request)
   case decode.run(body, decode.at(["code"], decode.string)) {
     Error(_) -> reply.problem("invalid_body", 422)
@@ -102,8 +102,8 @@ pub fn stopped(
   context: Context,
   turn_id: String,
 ) -> Response {
-  use grant <- require_turn(request, context, turn_id)
-  use _ <- require_key(request)
+  use grant <- turn_access.require_turn(request, context, turn_id)
+  use _ <- turn_access.require_key(request)
   case
     sessions.confirm_stop(
       context.turns,
