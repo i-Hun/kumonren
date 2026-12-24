@@ -231,7 +231,7 @@ pub fn decide(
   decision: skill_hub.Decision,
 ) -> Result(registry.Outcome, Stop) {
   use #(found, _) <- result.try(proposal(ctx, person, id))
-  use Nil <- result.try(may(ctx, person, rights.Write, found.scope))
+  use Nil <- result.try(may(ctx, person, rights.Publish, found.scope))
   skill_hub.decide_proposal(
     skill_hub.postgres(ctx.db),
     scopes: [found.scope],
