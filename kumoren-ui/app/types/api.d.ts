@@ -1773,7 +1773,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Any current member may release a task, also one that a person does. task_conversation_used: the caller wrote into the conversation of this attempt before the start, so the attempt is released and the next start uses the next revision. */
+        /**
+         * Act on a task. start, finish, release, accept, send_back, unblock and stop name the revision that the caller saw, and assign the assignment, so a repeat changes nothing.
+         * @description Any current member may release a task, also one that a person does. task_conversation_used: the caller wrote into the conversation of this attempt before the start, so the attempt is released and the next start uses the next revision.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -3768,7 +3771,7 @@ export interface components {
             who: string;
             result: string | null;
             note: string | null;
-            /** @enum {string} */
+            /** @enum {string|null} */
             answer: "accepted" | "sent_back" | "unblocked" | null;
         };
         Memory: {
