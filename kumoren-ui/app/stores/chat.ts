@@ -2,11 +2,13 @@ import { defineStore } from 'pinia'
 import type { Address, Conversation, TurnEvent } from '~/types/chat'
 import {
   answerCard,
+  answerQuestion as sendAnswer,
   pathOf,
   readConversation,
   sendMessage,
   stopTurn,
   type CardAnswer,
+  type QuestionAnswer,
 } from '~/utils/conversationApi'
 import { followTurn } from '~/utils/followTurn'
 import { createOutbox } from '~/utils/outbox'
@@ -42,7 +44,7 @@ export const useChatStore = defineStore('chat', () => {
   /** Why the conversation shown may be old, and why the last action was not done. */
   const readProblem = ref<string | null>(null)
   const actionProblem = ref<string | null>(null)
-  const busy = ref<'send' | 'stop' | 'approve' | 'deny' | null>(null)
+  const busy = ref<'send' | 'stop' | 'approve' | 'deny' | 'answer' | null>(null)
   /** Unsent texts, by the page they were written on. */
   const drafts = ref<Record<string, string>>({})
   /** The name that the next new conversation gets. */
@@ -203,8 +205,14 @@ export const useChatStore = defineStore('chat', () => {
     await act(card.decision, () => answerCard(useHub(), address, card))
   }
 
+  async function answerQuestion(question: QuestionAnswer) {
+    const address = visit?.address
+    if (!address || busy.value !== null) return
+    await act('answer', () => sendAnswer(useHub(), address, question))
+  }
+
   async function act(
-    what: 'send' | 'stop' | 'approve' | 'deny',
+    what: 'send' | 'stop' | 'approve' | 'deny' | 'answer',
     ask: () => Promise<Outcome<unknown>>,
   ): Promise<Outcome<unknown>> {
     const now = visit
@@ -238,5 +246,6 @@ export const useChatStore = defineStore('chat', () => {
     send,
     stop,
     answer,
+    answerQuestion,
   }
 })

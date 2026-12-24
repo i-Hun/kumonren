@@ -10,7 +10,7 @@ export function pathOf({ team, name }: Address): string {
   return team === null ? `/c/${encoded}` : `/t/${encodeURIComponent(team)}/${encoded}`
 }
 
-// The same four requests for both kinds of agents.
+// The same requests for both kinds of agents.
 
 export function readConversation(
   hub: Hub,
@@ -82,6 +82,34 @@ export function answerCard(
       )
     : outcome(
         hub.POST('/api/v1/teams/{team}/sessions/{name}/turns/{turn_id}/approvals/{id}', {
+          params: { path: { team, name, turn_id: turnId, id } },
+          body,
+        }),
+      )
+}
+
+export interface QuestionAnswer {
+  turnId: string
+  id: string
+  /** The text of an option, or own words. It permits no action. */
+  answer: string
+}
+
+export function answerQuestion(
+  hub: Hub,
+  { team, name }: Address,
+  { turnId, id, answer }: QuestionAnswer,
+): Promise<Outcome<unknown>> {
+  const body = { answer }
+  return team === null
+    ? outcome(
+        hub.POST('/api/v1/sessions/{name}/turns/{turn_id}/questions/{id}', {
+          params: { path: { name, turn_id: turnId, id } },
+          body,
+        }),
+      )
+    : outcome(
+        hub.POST('/api/v1/teams/{team}/sessions/{name}/turns/{turn_id}/questions/{id}', {
           params: { path: { team, name, turn_id: turnId, id } },
           body,
         }),

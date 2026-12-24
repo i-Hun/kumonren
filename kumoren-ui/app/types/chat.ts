@@ -13,6 +13,7 @@ export type Turn = NonNullable<Schemas['Turn']>
 export type Step = Schemas['Step']
 export type Cost = Schemas['Cost']
 export type Approval = Schemas['Approval']
+export type Question = Schemas['Question']
 export type TurnEvent = Schemas['TurnEvent']
 export type Decision = 'approve' | 'deny'
 

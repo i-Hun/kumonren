@@ -77,6 +77,18 @@ test('the agent sends a letter only after a person approved it', async ({ page }
   await expect(page.getByText('Approved by you: send')).toBeVisible()
 })
 
+test('the agent goes on with the choice of the person', async ({ page }) => {
+  await begin(page, 'Ask me first')
+
+  const card = page.getByRole('region', { name: 'Which month?' })
+  await expect(card.getByText('the agent goes on with “November”')).toBeVisible()
+  await expect(page.getByRole('status')).toHaveText('Waiting for your answer')
+  await card.getByRole('button', { name: 'December' }).click()
+
+  await expect(page.getByText('The tool said: The person answered: December')).toBeVisible()
+  await expect(card).toBeHidden()
+})
+
 test('a refused letter is not sent', async ({ page }) => {
   await begin(page, 'Send a letter')
   await page.getByRole('button', { name: 'Deny' }).click()

@@ -42,6 +42,8 @@ const texts: Record<string, string> = {
   not_an_approver: 'You are not among the people who may answer this question.',
   approval_expired: 'The time to answer is over.',
   approval_closed: 'This question already has an answer.',
+  question_expired: 'The time to answer is over. The agent went on with its default.',
+  question_closed: 'This question already has an answer.',
   approval_stale: 'The question has changed. Read it again before you answer.',
 }
 
