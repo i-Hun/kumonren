@@ -206,29 +206,47 @@ pub fn a_team_conversation_that_starts_meanwhile_has_its_name_test() -> Nil {
   assert list.first(page.shown) == Ok(Shown(name, Some(team), "For the team"))
 }
 
-/// The page ends with an entry that is dropped: neither the entry nor the
-/// cursor names it, and the next page begins right after it.
-pub fn a_dropped_last_entry_is_not_in_the_cursor_test() -> Nil {
+/// A shorter page would tell the local user that somebody has just started a
+/// conversation, so it is read again.
+pub fn a_page_is_full_also_when_a_colleague_came_in_between_test() -> Nil {
   use ctx, ann, _ <- with_two
   let local = people.local_user
-  let #(old, theirs) = #(support.fresh("old"), support.fresh("theirs"))
-  lists.say(ctx, local, None, old, "Old")
-  lists.message(ctx, theirs, "Private of Ann")
-  let newer = list.map(numbers(49), fn(_) { support.fresh("s") })
-  list.each(newer, lists.say(ctx, local, None, _, "New"))
+  let theirs = support.fresh("theirs")
+  let mine = list.map(numbers(51), fn(_) { support.fresh("s") })
+  list.each(mine, lists.say(ctx, local, None, _, "Mine"))
   let raced = {
     use <- lists.after_owners(ctx)
-    let assert Ok(_) = ctx.conversations.open(ann.id, theirs, theirs)
+    lists.say(ctx, ann, None, theirs, "Private of Ann")
     Nil
   }
   let page = lists.page(raced, local, None)
-  assert list.map(page.shown, fn(shown) { shown.name }) == list.reverse(newer)
-  let assert Some(cursor) = page.next
-  let assert Ok(position) = bit_array.base64_url_decode(cursor)
-  let assert Ok(position) = bit_array.to_string(position)
-  assert !string.contains(position, theirs)
-  let next = lists.page(ctx, local, page.next)
-  assert list.first(next.shown) == Ok(Shown(old, None, "Old"))
+  assert list.map(page.shown, fn(shown) { shown.name })
+    == list.reverse(mine) |> list.take(50)
+  assert page == lists.page(ctx, local, None)
+}
+
+/// Every reading of the page finds one more conversation of a colleague.
+pub fn a_page_that_never_settles_is_not_given_test() -> Nil {
+  use ctx, ann, _ <- with_two
+  let raced = {
+    use <- lists.after_owners(ctx)
+    lists.say(ctx, ann, None, support.fresh("s"), "Private of Ann")
+    Nil
+  }
+  assert lists.listed(raced, people.local_user, None)
+    == #(503, "{\"error\":\"try_again\"}")
+}
+
+/// The body is checked first: a wrong one must not tell a session of somebody
+/// else from an absent one.
+pub fn a_wrong_title_tells_nothing_about_a_conversation_test() -> Nil {
+  use ctx, ann, bob <- with_two
+  let name = support.fresh("s")
+  let id = lists.say(ctx, ann, None, name, "Private of Ann")
+  use person <- list.each([people.local_user, bob])
+  use name <- list.each([id, name, support.fresh("s")])
+  assert lists.rename(ctx, person, name, "a\nb")
+    == #(422, "{\"error\":\"invalid_title\"}")
 }
 
 pub fn fifty_one_conversations_are_two_pages_test() -> Nil {

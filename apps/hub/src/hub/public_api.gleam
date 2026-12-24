@@ -311,8 +311,13 @@ fn rename_session(
   values: List(String),
 ) -> Response {
   use name <- only(values)
-  use session_id <- found(context, person, agent, name)
-  conversation_list_api.rename(request, context, person, session_id)
+  conversation_list_api.rename(request, context, person, found(
+    context,
+    person,
+    agent,
+    name,
+    _,
+  ))
 }
 
 fn remove_session(

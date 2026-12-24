@@ -67,9 +67,16 @@ fn code(character: UtfCodepoint) -> Int {
   string.utf_codepoint_to_int(character)
 }
 
-/// Also the separators of lines and paragraphs.
+/// Also the separators of lines and paragraphs, and what turns the direction of
+/// the text after it.
 fn is_control(code: Int) -> Bool {
-  code < 0x20 || code >= 0x7F && code < 0xA0 || code == 0x2028 || code == 0x2029
+  code < 0x20
+  || code >= 0x7F
+  && code < 0xA0
+  || code >= 0x2028
+  && code <= 0x202E
+  || code >= 0x2066
+  && code <= 0x2069
 }
 
 fn ends_line(code: Int) -> Bool {

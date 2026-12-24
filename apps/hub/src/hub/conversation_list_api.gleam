@@ -2,11 +2,13 @@
 //// one and its removal from the list.
 ////
 //// `sessions` knows the order and the titles, `rights` whose a conversation is.
-//// The two are joined by the ids of the sessions, which people of a company
-//// never see: they know a conversation by its name and its team.
+//// The two are joined by the ids of the sessions. People of a company know a
+//// conversation by its name and its team; an id of their own is only inside the
+//// cursor.
 
 import audit
 import gleam/bit_array
+import gleam/bool
 import gleam/dict
 import gleam/dynamic/decode
 import gleam/int
@@ -29,6 +31,9 @@ import storage
 import wisp.{type Request, type Response}
 
 const page_size = 50
+
+/// How often a page is read again because a colleague came in between.
+const page_tries = 5
 
 /// One page. `next` is the time and the session of its last entry, when there
 /// are more.
@@ -76,7 +81,10 @@ fn page(
     context.conversations.scopes(person.id) |> result.map_error(Rights),
   )
   case person.id == people.local_user.id {
-    True -> page_of_local(context, scopes, after)
+    True -> {
+      use known <- result.try(owners(context))
+      page_of_local(context, scopes, after, known, page_tries)
+    }
     False -> page_of_person(context, person, scopes, after)
   }
 }
@@ -124,29 +132,32 @@ fn page_of_person(
 ///
 /// A new session of a colleague may appear after the owners were read. Its
 /// owner is written before the session itself, so a second read after the page
-/// knows every owner that the page needs.
+/// knows every owner that the page needs. A page with a session of somebody
+/// else is read again as a whole: a shorter one would tell that it exists.
 fn page_of_local(
   context: Context,
   scopes: List(String),
   after: Option(#(Int, String)),
+  known: List(#(String, Owned)),
+  tries: Int,
 ) -> Result(Page, Stop) {
-  use before <- result.try(owners(context))
+  use <- bool.guard(tries == 0, Error(Storage(storage.Unavailable)))
   let hidden =
-    list.filter(before, fn(row) { !is_local(row, scopes) })
+    list.filter(known, fn(row) { !is_local(row, scopes) })
     |> list.map(fn(row) { row.1.0 })
   use found <- result.try(
     sessions.conversations.page_except(context.db, hidden, after, page_size)
     |> result.map_error(Storage),
   )
   use now <- result.try(owners(context))
-  let now = list.map(now, fn(row) { #(row.1.0, row) }) |> dict.from_list
+  let by_id = list.map(now, fn(row) { #(row.1.0, row) }) |> dict.from_list
   let entries =
-    list.filter_map(found.entries, fn(entry) {
+    list.try_map(found.entries, fn(entry) {
       let id = entry.session_id
       let named = fn(name, team) {
         Ok(Entry(id, name, team, entry.title, entry.last_message_micros))
       }
-      case dict.get(now, id) {
+      case dict.get(by_id, id) {
         Error(Nil) -> named(id, None)
         Ok(row) ->
           case is_local(row, scopes), row.1 {
@@ -156,14 +167,9 @@ fn page_of_local(
           }
       }
     })
-  case found.next, list.last(entries) {
-    None, _ -> Ok(Page(entries, None))
-    // The last entry that is shown, so that the cursor names no session of
-    // anybody else.
-    Some(_), Ok(last) ->
-      Ok(Page(entries, Some(#(last.micros, last.session_id))))
-    // Every entry got another owner meanwhile. They are known now.
-    Some(_), Error(Nil) -> page_of_local(context, scopes, after)
+  case entries {
+    Ok(entries) -> Ok(Page(entries, found.next))
+    Error(Nil) -> page_of_local(context, scopes, after, now, tries - 1)
   }
 }
 
@@ -227,12 +233,13 @@ fn entry_json(entry: Entry) -> Json {
   ])
 }
 
-/// The route has checked that the session is the person's own.
+/// `find` gives the session of the person. The body is checked before it, so
+/// that a wrong one says nothing about whose the conversation is.
 pub fn rename(
   request: Request,
   context: Context,
   person: Person,
-  session_id: String,
+  find: fn(fn(String) -> Response) -> Response,
 ) -> Response {
   use body <- wisp.require_json(request)
   let given =
@@ -242,6 +249,7 @@ pub fn rename(
     Error(_) -> reply.problem("invalid_body", 422)
     Ok(Error(Nil)) -> reply.problem("invalid_title", 422)
     Ok(Ok(title)) -> {
+      use session_id <- find
       let write = sessions.conversations.rename(_, session_id, title)
       use <- change(context, person, session_id, "conversation.renamed", write)
       let stored = sessions.conversations.title_text(title)
@@ -250,7 +258,8 @@ pub fn rename(
   }
 }
 
-/// Only hides the conversation from the list, until its next message.
+/// Only hides the conversation from the list, until its next message. The route
+/// has checked that the session is the person's own.
 pub fn remove(
   context: Context,
   person: Person,

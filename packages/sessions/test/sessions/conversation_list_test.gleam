@@ -32,7 +32,7 @@ pub fn a_title_cannot_hide_its_size_in_one_character_test() -> Nil {
 pub fn a_title_is_one_line_without_control_characters_test() -> Nil {
   use bad <- list.each([
     "\u{0000}", "\n", "\r", "\t", "\u{001B}", "\u{007F}", "\u{0085}", "\u{2028}",
-    "\u{2029}",
+    "\u{2029}", "\u{202E}", "\u{2066}",
   ])
   assert named("a" <> bad <> "b") == Error(Nil)
 }
@@ -54,6 +54,11 @@ pub fn a_long_first_line_is_cut_test() -> Nil {
 }
 
 pub fn a_message_that_shows_nothing_still_has_a_title_test() -> Nil {
-  use invisible <- list.each(["", "\u{200B}\u{FEFF}", "\u{00A0}\n\u{3000}"])
+  use invisible <- list.each([
+    "",
+    "\u{200B}\u{FEFF}",
+    "\u{00A0}\n\u{3000}",
+    "\u{202E}\u{2069}",
+  ])
   assert title.of_message(invisible) == "…"
 }
