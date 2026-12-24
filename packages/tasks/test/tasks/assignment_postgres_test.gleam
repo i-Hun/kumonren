@@ -8,7 +8,7 @@ import gleam/string
 import pog
 import task_assignments as assignments
 import tasks
-import tasks/db.{assign, fresh, with_db}
+import tasks/db
 
 const agent = Some("agent/team")
 
@@ -41,7 +41,7 @@ fn claim(
     board_id: board,
     task_id: id,
     worker_id: "worker-1",
-    claim_key: fresh("key"),
+    claim_key: db.fresh("key"),
     ttl_seconds: 60,
     assignee:,
   )
@@ -57,13 +57,13 @@ fn finish(
   tasks.finish(store, board_id: board, task_id: id, claim_no:, result:)
 }
 
-pub fn a_repeated_create_compares_the_first_assignee_test() {
-  use db <- with_db
+pub fn a_repeated_create_compares_the_first_assignee_test() -> Nil {
+  use db <- db.with_db
   let store = tasks.postgres(db)
-  let board = fresh("board")
-  let id = fresh("task")
+  let board = db.fresh("board")
+  let id = db.fresh("task")
   assert add(store, board, id, agent) == Ok(tasks.Applied)
-  assert assign(store, board, id, 0, Some("person/a"), True)
+  assert db.assign(store, board, id, 0, Some("person/a"), True)
     == Ok(tasks.Applied)
   assert add(store, board, id, agent) == Ok(tasks.Repeated)
   assert add(store, board, id, Some("person/a")) == Error(tasks.IdReused)
@@ -73,28 +73,28 @@ pub fn a_repeated_create_compares_the_first_assignee_test() {
   assert listed.assignee == Some("person/a")
 }
 
-pub fn a_task_is_assigned_only_before_it_starts_test() {
-  use db <- with_db
+pub fn a_task_is_assigned_only_before_it_starts_test() -> Nil {
+  use db <- db.with_db
   let store = tasks.postgres(db)
-  let board = fresh("board")
-  let id = fresh("task")
+  let board = db.fresh("board")
+  let id = db.fresh("task")
   let assert Ok(_) = add(store, board, id, None)
-  assert assign(store, board, id, 0, agent, False) == Ok(tasks.Applied)
-  assert assign(store, board, id, 0, agent, False) == Ok(tasks.Repeated)
+  assert db.assign(store, board, id, 0, agent, False) == Ok(tasks.Applied)
+  assert db.assign(store, board, id, 0, agent, False) == Ok(tasks.Repeated)
   let assert Ok(task) = tasks.get(store, board_id: board, task_id: id)
   assert task.review_required == False
   let assert Ok(_) = claim(store, board, id, agent)
-  assert assign(store, board, id, 0, agent, False) == Ok(tasks.Repeated)
-  assert assign(store, board, id, 1, None, False) == Error(tasks.NotAllowed)
-  assert assign(store, fresh("board"), id, 0, agent, False)
+  assert db.assign(store, board, id, 0, agent, False) == Ok(tasks.Repeated)
+  assert db.assign(store, board, id, 1, None, False) == Error(tasks.NotAllowed)
+  assert db.assign(store, db.fresh("board"), id, 0, agent, False)
     == Error(tasks.UnknownTask)
 }
 
-pub fn a_claim_with_a_stale_assignee_is_refused_test() {
-  use db <- with_db
+pub fn a_claim_with_a_stale_assignee_is_refused_test() -> Nil {
+  use db <- db.with_db
   let store = tasks.postgres(db)
-  let board = fresh("board")
-  let id = fresh("task")
+  let board = db.fresh("board")
+  let id = db.fresh("task")
   let assert Ok(_) = add(store, board, id, agent)
   assert claim(store, board, id, None) == Error(tasks.NotAllowed)
   let assert Ok(_) = claim(store, board, id, agent)
@@ -104,11 +104,11 @@ pub fn a_claim_with_a_stale_assignee_is_refused_test() {
   assert lease.claim_no == 2
 }
 
-pub fn attempts_keep_results_and_notes_test() {
-  use db <- with_db
+pub fn attempts_keep_results_and_notes_test() -> Nil {
+  use db <- db.with_db
   let store = tasks.postgres(db)
-  let board = fresh("board")
-  let id = fresh("task")
+  let board = db.fresh("board")
+  let id = db.fresh("task")
   let assert Ok(_) = add(store, board, id, agent)
   assert assignments.attempts(store, board_id: board, task_id: id) == Ok([])
   let assert Ok(_) = claim(store, board, id, agent)
@@ -140,15 +140,15 @@ pub fn attempts_keep_results_and_notes_test() {
         answer: None,
       ),
     ])
-  assert assignments.attempts(store, board_id: fresh("board"), task_id: id)
+  assert assignments.attempts(store, board_id: db.fresh("board"), task_id: id)
     == Error(tasks.UnknownTask)
 }
 
-pub fn too_long_results_and_notes_are_refused_test() {
-  use db <- with_db
+pub fn too_long_results_and_notes_are_refused_test() -> Nil {
+  use db <- db.with_db
   let store = tasks.postgres(db)
-  let board = fresh("board")
-  let id = fresh("task")
+  let board = db.fresh("board")
+  let id = db.fresh("task")
   let assert Ok(_) = add(store, board, id, None)
   let assert Ok(_) = claim(store, board, id, None)
   assert finish(store, board, id, 1, Some(string.repeat("r", 100_001)))
@@ -165,13 +165,13 @@ pub fn too_long_results_and_notes_are_refused_test() {
     == Error(tasks.Invalid("note"))
 }
 
-pub fn running_tasks_of_an_assignee_on_all_boards_oldest_first_test() {
-  use db <- with_db
+pub fn running_tasks_of_an_assignee_on_all_boards_oldest_first_test() -> Nil {
+  use db <- db.with_db
   let store = tasks.postgres(db)
-  let assignee = fresh("agent")
+  let assignee = db.fresh("agent")
   let start = fn(claimed) {
-    let board = fresh("board")
-    let id = fresh("task")
+    let board = db.fresh("board")
+    let id = db.fresh("task")
     let assert Ok(_) = add(store, board, id, Some(assignee))
     let assert Ok(_) = case claimed {
       True -> claim(store, board, id, Some(assignee))
@@ -185,13 +185,13 @@ pub fn running_tasks_of_an_assignee_on_all_boards_oldest_first_test() {
   assert assignments.running(store, assignee:) == Ok([first, second])
 }
 
-pub fn every_applied_change_is_audited_once_test() {
-  use db <- with_db
-  let person = fresh("person")
+pub fn every_applied_change_is_audited_once_test() -> Nil {
+  use db <- db.with_db
+  let person = db.fresh("person")
   let store = tasks.postgres_recorded(db, actor: audit.Person(person))
-  let board = fresh("board")
-  let id = fresh("task")
-  let parent = fresh("task")
+  let board = db.fresh("board")
+  let id = db.fresh("task")
+  let parent = db.fresh("task")
   let add_both = fn() {
     let _ = add(store, board, parent, None)
     add(store, board, id, None)
@@ -202,7 +202,7 @@ pub fn every_applied_change_is_audited_once_test() {
   }
   let assert Ok(_) = add_both()
   let assert Ok(tasks.Repeated) = add_both()
-  twice(fn() { assign(store, board, id, 0, agent, True) })
+  twice(fn() { db.assign(store, board, id, 0, agent, True) })
   twice(fn() {
     tasks.link(store, board_id: board, parent_id: parent, child_id: id)
   })
@@ -273,37 +273,37 @@ pub fn every_applied_change_is_audited_once_test() {
     ])
 }
 
-pub fn an_audited_assignment_names_nobody_or_a_hash_test() {
-  use db <- with_db
-  let person = fresh("person")
+pub fn an_audited_assignment_names_nobody_or_a_hash_test() -> Nil {
+  use db <- db.with_db
+  let person = db.fresh("person")
   let store = tasks.postgres_recorded(db, actor: audit.Person(person))
-  let board = fresh("board")
-  let id = fresh("task")
+  let board = db.fresh("board")
+  let id = db.fresh("task")
   let name = Some("Анна Б")
   assert add(store, board, id, None) == Ok(tasks.Applied)
-  assert assign(store, board, id, 0, name, True) == Ok(tasks.Applied)
-  assert assign(store, board, id, 1, None, False) == Ok(tasks.Applied)
+  assert db.assign(store, board, id, 0, name, True) == Ok(tasks.Applied)
+  assert db.assign(store, board, id, 1, None, False) == Ok(tasks.Applied)
   let assert [_, named, cleared] = entries(db, person)
   let assert Ok(audit.Code("sha256/" <> _)) = dict.get(named.facts, "assignee")
   assert dict.get(cleared.facts, "assignee") == Ok(audit.Code("none"))
   assert dict.get(cleared.facts, "review_required") == Ok(audit.Code("false"))
 }
 
-pub fn a_long_task_id_has_a_valid_target_test() {
-  use db <- with_db
-  let person = fresh("person")
+pub fn a_long_task_id_has_a_valid_target_test() -> Nil {
+  use db <- db.with_db
+  let person = db.fresh("person")
   let store = tasks.postgres_recorded(db, actor: audit.Person(person))
-  let id = string.pad_end(fresh("task"), 128, "x")
-  assert add(store, fresh("board"), id, None) == Ok(tasks.Applied)
+  let id = string.pad_end(db.fresh("task"), 128, "x")
+  assert add(store, db.fresh("board"), id, None) == Ok(tasks.Applied)
   let assert [entry] = entries(db, person)
   assert string.starts_with(entry.target, "task.sha256/")
 }
 
-pub fn a_change_without_its_audit_entry_is_rolled_back_test() {
-  use db <- with_db
+pub fn a_change_without_its_audit_entry_is_rolled_back_test() -> Nil {
+  use db <- db.with_db
   let store = tasks.postgres_recorded(db, actor: audit.Person("not a code"))
-  let board = fresh("board")
-  let assert Error(tasks.Failed(_)) = add(store, board, fresh("task"), None)
+  let board = db.fresh("board")
+  let assert Error(tasks.Failed(_)) = add(store, board, db.fresh("task"), None)
   assert tasks.list(store, board_id: board) == Ok([])
 }
 
