@@ -1,6 +1,7 @@
 //// Behaviour of the save slice with a fake store.
 
-import gleam/option.{Some}
+import gleam/list
+import gleam/option.{None, Some}
 import registry
 import skill_hub
 import skill_hub/bundle
@@ -41,4 +42,19 @@ pub fn an_unfinished_draft_reaches_the_store_test() {
 
 pub fn a_refusal_of_the_registry_is_passed_on_test() {
   assert save(fake.unreachable()) == Error(skill_hub.Refused(fake.unused))
+}
+
+pub fn a_new_skill_needs_a_name_that_can_pass_the_check_test() {
+  use name <- list.each(["a/b", "..", "Invoices", "a.b", "a--b", "-a", ""])
+  assert skill_hub.save_draft(
+      fake.unreachable(),
+      scopes: ["team/finance"],
+      scope: "team/finance",
+      name:,
+      version: 1,
+      files: [],
+      seen: None,
+      person: "ann",
+    )
+    == Error(skill_hub.Refused(registry.Invalid("name")))
 }

@@ -25,12 +25,12 @@ This covers calls that go through the hub. Sandbox commands keep the rule of ADR
 | None | Nothing was sent. Step 4 goes on after its mark |
 
 6. **Unknown is final for this yes.** The model is told. To try again it makes a new call with a new card, which says that the first outcome is unknown. A class of idempotency gives no automatic repeat. This replaces the three sends of ADR-0026.
-7. **A no is a result.** A denial, a passed deadline, a lost right or an empty budget goes to the model as the result of the call, and nothing is sent.
+7. **A no is a result.** A denial, a passed deadline, a lost right or an empty budget goes to the model as the result of the call, and nothing is sent. A no stops no later call.
 
 ## Alternatives
 - **Repeat by class of idempotency, up to three sends (ADR-0026).** Finishes more calls without a person, but one wrong label of a server sends twice.
 - **Call every started call unknown, without a record.** Less code. An engine that dies during a call loses a result the hub has, and a person is asked again about an action that worked.
-- **Keep the process alive until the answer.** No new state. A restart loses the wait, and each open question holds an engine.
+- **Keep the process alive.** No new state. A restart loses the wait, and each open question holds an engine.
 - **Run the turn again from its message.** Finished effects repeat, and the model is paid twice.
 
 ## Consequences
