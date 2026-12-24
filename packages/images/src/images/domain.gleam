@@ -9,8 +9,8 @@ import gleam/string
 /// The table has the same limit.
 pub const byte_limit = 2_000_000
 
-/// Every request sends all images that the model still sees, so this many of
-/// the largest ones stay below what providers take in one request.
+/// Every request sends all images that the model still sees. A provider may
+/// take fewer of the largest ones; then the model has to remove results.
 pub const turn_limit = 10
 
 pub type Image {

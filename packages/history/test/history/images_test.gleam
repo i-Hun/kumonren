@@ -90,7 +90,8 @@ pub fn a_summary_takes_the_images_with_it_test() {
   let assert Summarize(through:, source:, ..) =
     planner.plan(numbered(events), limits(1500))
   assert list.filter(images(source), fn(image) { image != None }) == []
-  assert images(source) != []
+  // Counted with their images, seven results would not fit into the request.
+  assert list.length(images(source)) == 7
   let summarized = Compacted(Summarized(through, "charts"))
   let assert Fits(messages:, ..) =
     planner.plan(numbered(list.append(events, [summarized])), limits(1500))

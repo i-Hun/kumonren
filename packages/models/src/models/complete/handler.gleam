@@ -128,10 +128,6 @@ pub fn handle(
     input.parse(command.input) |> result.replace_error(InvalidInput),
   )
   let names = input.images(asked)
-  use <- bool.guard(
-    when: names != [] && domain.image_tokens(allowed_route) == 0,
-    return: Error(ImagesNotAllowed),
-  )
   let job =
     Job(
       meter:,
@@ -157,6 +153,11 @@ pub fn handle(
   case found {
     Some(saved) -> replay(job, command.request_id, saved, [])
     None -> {
+      // Only here: an answer that is paid and saved needs no images.
+      use <- bool.guard(
+        when: names != [] && domain.image_tokens(allowed_route) == 0,
+        return: Error(ImagesNotAllowed),
+      )
       use images <- result.try(
         list.try_map(names, fn(name) {
           command.image(name) |> result.map(fn(image) { #(name, image) })

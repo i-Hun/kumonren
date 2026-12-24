@@ -81,7 +81,7 @@ A large tool result is shortened in the working copy; the model reads it back in
 
 | | `free` | `guided` |
 |---|---|---|
-| Personal prompt | short | adds working rules |
+| Personal prompt | from FreeHand | from oh-my-pi |
 | Sandbox tools | `bash` | all five |
 | Result tools | `list_results`, `read_result`, `edit_result` | `read_result` |
 | Results shortened above | input/4 | input/8 |

@@ -137,6 +137,12 @@ pub fn wrong_arguments_run_nothing_test() {
   let assert #(Errored("c", _), [], 0) = view([], arguments)
 }
 
+pub fn a_path_too_long_for_a_command_runs_nothing_test() {
+  let assert #(Errored("c", message), [], 0) =
+    view([], path(string.repeat("a", 100_001)))
+  assert string.contains(message, "too long")
+}
+
 pub fn a_refusal_of_the_hub_names_the_file_test() {
   let answers = process.new_subject()
   process.send(answers, measured(<<"text":utf8>>))

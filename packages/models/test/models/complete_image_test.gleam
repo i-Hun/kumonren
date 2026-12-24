@@ -163,7 +163,8 @@ pub fn an_image_that_cannot_be_sent_reserves_nothing_test() {
   assert sent == []
 }
 
-/// The saved answer is found by the input, which holds only the name.
+/// The saved answer is found by the input, which holds only the name. It is
+/// given even when the model has lost its images since.
 pub fn a_replay_reads_no_image_test() {
   let asked = input([name("a")])
   let saved =
@@ -174,8 +175,8 @@ pub fn a_replay_reads_no_image_test() {
       input_tokens: 5,
       output_tokens: 7,
     )
-  let #(outcome, seen, _, sent) =
-    run(seeing_route(), asked, Ok(Nil), Some(saved))
+  use route <- list.each([seeing_route(), blind_route()])
+  let #(outcome, seen, _, sent) = run(route, asked, Ok(Nil), Some(saved))
   let assert Ok(handler.Completion(output: "saved", ..)) = outcome
   assert seen == []
   assert sent == []

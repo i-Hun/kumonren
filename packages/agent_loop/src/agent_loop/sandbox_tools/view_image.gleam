@@ -139,6 +139,7 @@ fn ask(
 ) -> Result(String, String) {
   let command =
     commands.with_arguments(script, [commands.file(path), ..arguments])
+  use command <- result.try(handler.fitting(command))
   use output <- result.try(
     sandbox.run(command, commands.file_seconds)
     |> result.map_error(handler.failure),
