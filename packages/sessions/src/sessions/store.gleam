@@ -181,6 +181,8 @@ pub type StoppedBy {
   Engine
   /// The engine was silent until its lease ran out.
   Lease
+  /// The database was restored, and no engine of that time is left.
+  Installation
 }
 
 /// Ends the turn as stopped. The turn row must be locked before this call.
@@ -197,6 +199,7 @@ pub fn end_stopped(
     User -> "user"
     Engine -> "engine"
     Lease -> "lease"
+    Installation -> "installation"
   }
   record_final(tx, session_id, turn_id, "turn.stopped", [
     #("by", audit.Code(by)),
