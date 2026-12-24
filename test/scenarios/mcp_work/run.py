@@ -115,13 +115,16 @@ def work():
     print("ok: the agent read the project and tested its change without a question")
     card = turn["approval"]
     lines = card["arguments"].split("\n")
-    check([line.split(" {")[0] for line in lines] == [
+    check([line for line in lines if not line.startswith(" ") or line.startswith("   *")] == [
+        "A plan of 4 calls, one after another. It ends when one of them fails.",
         "1. code/add_commit", "2. code/save_merge_request", "3. code/get_pipeline",
-        '   looks again each minute, for up to 5 minutes, while /status of the answer is "running"',
-        '   goes on only if /status of the answer is "success"', "4. code/create_note",
-        "   IID is /iid of the answer to 2", "   URL is /web_url of the answer to 2"],
+        '   * looks again each minute, for up to 5 minutes, while /status of the answer is "running"',
+        '   * goes on only if /status of the answer is "success"', "   * needs no yes",
+        "4. code/create_note",
+        "   * IID is /iid of the answer to 2", "   * URL is /web_url of the answer to 2"],
           f"the card: {lines}")
-    check(json.dumps(server.FIXED)[1:-1] in lines[0], f"the person sees no content: {lines[0]}")
+    content = "\n".join(line.partition("| ")[2] for line in lines if "| " in line)
+    check(content == server.FIXED, f"the person sees another content: {lines}")
     session.ask("POST", f"/turns/{turn['turn_id']}/approvals/{card['id']}",
                 {"decision": "approve", "action_digest": card["action_digest"]})
     check("approval" not in session.turn("waiting"), "the person is asked twice")

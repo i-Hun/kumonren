@@ -281,7 +281,7 @@ fn question_card(
     False -> element.none()
   }
   h.section([], [
-    h.h3([], [h.text("Allow " <> question.tool <> "?")]),
+    h.h3([], [h.text(approval_api.title(question))]),
     h.pre([], [h.text(question.arguments)]),
     h.p([], [h.text("Answer before " <> question.expires_at)]),
     warning,

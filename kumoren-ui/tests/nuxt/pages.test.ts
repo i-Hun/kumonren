@@ -148,6 +148,15 @@ describe('the card of a question', () => {
     expect(card.text().split('bob')).toHaveLength(2)
     expect(card.find('time').attributes('datetime')).toBe(approval.expires_at)
     expect(card.text()).not.toContain('may have been sent')
+    expect(card.find('h2').text()).toBe('Allow send?')
+  })
+
+  it('names a list of calls by what it is', async () => {
+    const list = 'A plan of 2 calls, one after another.\n1. a/b\n   c: d'
+    const props = { approval: { ...approval, tool: 'call_tools', arguments: list }, turnId: 't1' }
+    const card = await mountSuspended(ApprovalCard, { props })
+    expect(card.find('h2').text()).toBe('Allow these calls?')
+    expect(card.find('pre').element.textContent).toBe(list)
   })
 
   it('warns when an earlier call may have been sent', async () => {

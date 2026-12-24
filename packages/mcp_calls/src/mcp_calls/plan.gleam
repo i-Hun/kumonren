@@ -11,6 +11,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import mcp_calls/arguments
+import mcp_calls/readable
 import mcp_calls/value.{type Value}
 
 pub type Line {
@@ -222,7 +223,8 @@ fn put(text: String, values: List(#(String, Value))) -> String {
   }
 }
 
-/// What the person reads of a line, beside its number.
+/// What the person reads of a line, beside its number. Only its first line begins
+/// without spaces.
 pub fn show(line: Line) -> String {
   let of = fn(place, whole) {
     case place {
@@ -256,7 +258,15 @@ pub fn show(line: Line) -> String {
       },
     ]
   }
-  [line.tool <> " " <> line.arguments, ..list.flatten([takes, waits, expects])]
+  // No argument begins with a star.
+  let notes =
+    list.flatten([takes, waits, expects])
+    |> list.map(fn(note) { "* " <> note })
+  let arguments = case line.arguments {
+    "{}" -> []
+    arguments -> readable.lines(arguments)
+  }
+  [line.tool, ..list.append(arguments, notes)]
   |> string.join("\n   ")
 }
 

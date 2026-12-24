@@ -47,7 +47,7 @@ pub fn a_line_says_what_it_takes_and_expects_test() -> Nil {
     )
   assert mcp_calls.is_plan(lines)
   assert mcp_calls.show_line(read)
-    == "code/save {\"text\":\"see LINK\"}\n   ID is the answer to 2\n   LINK is /web_url of the answer to 4\n   goes on only if the answer is \"done\"\n   goes on only if /n of the answer is 3\n   goes on only if /ok of the answer is true"
+    == "code/save\n   text: see LINK\n   * ID is the answer to 2\n   * LINK is /web_url of the answer to 4\n   * goes on only if the answer is \"done\"\n   * goes on only if /n of the answer is 3\n   * goes on only if /ok of the answer is true"
 }
 
 const while = ",\"while\":{\"/status\":[\"running\",\"pending\"]},\"minutes\":30"
@@ -58,7 +58,7 @@ pub fn a_line_says_how_long_it_waits_test() -> Nil {
     == Some(Wait("/status", [Text("running"), Text("pending")], 30))
   assert mcp_calls.is_plan(lines)
   assert mcp_calls.show_line(read)
-    == "code/save {\"text\":\"see LINK\"}\n   looks again each minute, for up to 30 minutes, while /status of the answer is \"running\" or \"pending\""
+    == "code/save\n   text: see LINK\n   * looks again each minute, for up to 30 minutes, while /status of the answer is \"running\" or \"pending\""
 }
 
 /// A check with a typing error would be no check, and a place with a line break

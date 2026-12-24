@@ -105,16 +105,18 @@ pub fn one_yes_carries_a_plan_to_its_end_test() -> Nil {
   use hub <- tools_support.hub(says("good"))
   let lines = plan(hub)
   let #(session, turn, shown) = decided(hub, lines, "approve")
-  let drop = hub.server <> "/drop {\"note\":"
   // The person sees the checks too, and where the address comes from.
-  assert shown
-    == "1. "
-    <> drop
-    <> "\"save\"}\n2. "
-    <> hub.server
-    <> "/find {\"note\":\"tests\"}\n   goes on only if /status of the answer is \"good\"\n3. "
-    <> drop
-    <> "\"see LINK\"}\n   LINK is /url of the answer to 1"
+  assert string.replace(shown, hub.server, "crm")
+    == "A plan of 3 calls, one after another. It ends when one of them fails.
+1. crm/drop
+   note: save
+2. crm/find
+   note: tests
+   * goes on only if /status of the answer is \"good\"
+   * needs no yes
+3. crm/drop
+   note: see LINK
+   * LINK is /url of the answer to 1"
   assert allow(hub, turn, lines) == ready
   // The yes for the plan alone lets nothing go, and nothing goes before its turn.
   assert allowed(hub, turn, 1) == None
