@@ -11,6 +11,7 @@ import {
   json,
   noAnswer,
   openStream,
+  page,
   part,
   refused,
   turn,
@@ -23,7 +24,7 @@ const events = 'GET /api/v1/turns/t1/events'
 const accepted = json({ sequence: 1, replayed: false }, 202)
 
 function start(routes: Parameters<typeof hubStandIn>[0]) {
-  const hub = hubStandIn(routes)
+  const hub = hubStandIn({ 'GET /api/v1/sessions': [page([])], ...routes })
   vi.stubGlobal('fetch', hub.fetch)
   const session = useSessionStore()
   session.$patch({ status: 'in', person: { id: 'local', name: 'Ada' }, formKey: 'key-1' })

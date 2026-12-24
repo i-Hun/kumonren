@@ -52,6 +52,7 @@ const texts: Record<string, string> = {
   invalid_form_key: 'Your session has changed. Try again.',
   empty_text: 'Write a message first.',
   text_too_long: 'The message is too long.',
+  invalid_title: 'Use one line of 1 to 200 characters.',
   null_character: 'The message has a character that cannot be stored.',
   idempotency_key_reused: 'The hub refused the repeat of this message. Send it again.',
   no_sandbox: 'The agent of a team needs sandboxes, and this hub has none.',

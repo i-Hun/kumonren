@@ -41,8 +41,7 @@ const link = 'flex min-h-10 items-center gap-2.5 rounded-lg px-2.5 py-1.5 hover:
         Teams
       </a>
     </nav>
-    <!-- The list of conversations goes here. -->
-    <div class="min-h-0 flex-1 overflow-y-auto" />
+    <ConversationList class="min-h-0 flex-1 overflow-y-auto" />
     <div class="flex items-center justify-between gap-2 border-t border-default px-2.5 pt-2">
       <span class="min-w-0 truncate">{{ session.person?.name }}</span>
       <UButton color="neutral" variant="ghost" size="sm" :loading="leaving" @click="signOut">

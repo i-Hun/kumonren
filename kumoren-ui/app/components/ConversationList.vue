@@ -1,0 +1,145 @@
+<script setup lang="ts">
+import type { ListedConversation } from '~/types/chat'
+import { pathOf } from '~/utils/conversationApi'
+import { byDay } from '~/utils/days'
+
+const conversations = useConversationsStore()
+const days = computed(() => byDay(conversations.entries ?? [], new Date()))
+
+const list = useTemplateRef<HTMLElement>('list')
+const readingOlder = ref(false)
+/** The conversation whose dialog is open or was the last one, and its place. */
+const chosen = shallowRef<{ entry: ListedConversation; place: number } | null>(null)
+const renaming = ref(false)
+const removing = ref(false)
+
+function actions(entry: ListedConversation) {
+  const choose = (dialog: Ref<boolean>) => () => {
+    chosen.value = { entry, place: conversations.entries?.indexOf(entry) ?? 0 }
+    dialog.value = true
+  }
+  return [
+    { label: 'Rename', icon: 'i-lucide-pencil', onSelect: choose(renaming) },
+    { label: 'Remove from list', icon: 'i-lucide-list-x', onSelect: choose(removing) },
+  ]
+}
+
+/** The dialog that opens next takes the focus, and not the button of the menu. */
+function leaveFocus(event: Event) {
+  if (renaming.value || removing.value) event.preventDefault()
+}
+
+function focusRow(entry: ListedConversation | undefined, part: 'a' | 'button') {
+  const rows = Array.from(list.value?.querySelectorAll<HTMLElement>('li') ?? [])
+  const row = entry && rows.find(({ dataset }) => dataset.path === pathOf(entry))
+  ;(row?.querySelector<HTMLElement>(part) ?? list.value)?.focus()
+}
+
+/** Back to the button of the conversation, or to the one that took its place. */
+async function focusAfterDialog() {
+  await nextTick()
+  if (!chosen.value) return
+  const { entry, place } = chosen.value
+  const entries = conversations.entries ?? []
+  const same = entries.find((other) => pathOf(other) === pathOf(entry))
+  if (same) focusRow(same, 'button')
+  else focusRow(entries[place] ?? entries.at(-1), 'a')
+}
+
+/** After the button has done its work it may be gone, and the focus with it. */
+async function readFrom(button: EventTarget | null, read: () => Promise<void>) {
+  const before = conversations.entries?.length ?? 0
+  await read()
+  await nextTick()
+  // Not when the person has gone elsewhere meanwhile.
+  if (document.activeElement !== button && document.activeElement !== document.body) return
+  const first = conversations.entries?.[before]
+  if (first) focusRow(first, 'a')
+  else if (!(button as HTMLElement).isConnected) list.value?.focus()
+}
+
+async function showOlder(event: Event) {
+  readingOlder.value = true
+  await readFrom(event.currentTarget, conversations.more)
+  readingOlder.value = false
+}
+</script>
+
+<template>
+  <nav ref="list" aria-label="Conversations" tabindex="-1" class="outline-none">
+    <div v-if="conversations.problem" role="status" class="grid justify-items-start gap-1 px-2.5">
+      <p class="text-sm text-error">{{ conversations.problem }}</p>
+      <UButton
+        color="neutral"
+        variant="link"
+        class="px-0"
+        @click="readFrom($event.currentTarget, conversations.load)"
+      >
+        Try again
+      </UButton>
+    </div>
+    <p v-else-if="!conversations.entries" class="px-2.5 text-muted">Loading…</p>
+    <p v-else-if="conversations.entries.length === 0" class="px-2.5 text-muted">
+      Your conversations will be here.
+    </p>
+    <template v-for="{ day, entries } in days" :key="day">
+      <h2 class="px-2.5 pt-3 pb-1 text-[0.8125rem] text-muted first:pt-0">{{ day }}</h2>
+      <ul class="grid gap-0.5">
+        <li
+          v-for="entry in entries"
+          :key="pathOf(entry)"
+          :data-path="pathOf(entry)"
+          class="group flex min-w-0 items-center gap-0.5"
+        >
+          <NuxtLink
+            :to="pathOf(entry)"
+            :title="entry.title"
+            class="grid min-h-10 min-w-0 flex-1 content-center rounded-lg px-2.5 py-1.5 -outline-offset-2 hover:bg-accented"
+            exact-active-class="bg-tint font-semibold text-primary"
+          >
+            <span class="truncate">{{ entry.title }}</span>
+            <span v-if="entry.team" class="truncate text-[0.8125rem] font-normal text-muted">
+              {{ entry.team }}
+            </span>
+          </NuxtLink>
+          <!-- Not modal: a dialog opens while the menu closes. -->
+          <UDropdownMenu
+            :items="actions(entry)"
+            :modal="false"
+            :content="{ align: 'end', onCloseAutoFocus: leaveFocus }"
+          >
+            <!-- Seen always, except where a mouse can point at the row. -->
+            <UButton
+              color="neutral"
+              variant="ghost"
+              icon="i-lucide-ellipsis"
+              :aria-label="`Actions for ${entry.title}`"
+              class="size-8 shrink-0 justify-center group-focus-within:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100 md:pointer-fine:opacity-0"
+            />
+          </UDropdownMenu>
+        </li>
+      </ul>
+    </template>
+    <UButton
+      v-if="conversations.hasMore"
+      color="neutral"
+      variant="ghost"
+      class="mt-1 px-2.5"
+      @click="showOlder"
+    >
+      {{ readingOlder ? 'Loading…' : 'Show older' }}
+    </UButton>
+    <template v-if="chosen">
+      <RenameConversation
+        v-model:open="renaming"
+        :entry="chosen.entry"
+        @closed="focusAfterDialog"
+      />
+      <RemoveConversation
+        v-model:open="removing"
+        :entry="chosen.entry"
+        @closed="focusAfterDialog"
+      />
+    </template>
+  </nav>
+</template>

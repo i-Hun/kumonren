@@ -13,6 +13,7 @@ import { createOutbox } from '~/utils/outbox'
 import { mayRepeat, problemText, type Outcome } from '~/utils/outcome'
 import { randomId } from '~/utils/randomId'
 import { isLive } from '~/utils/turnState'
+import { useConversationsStore } from '~/stores/conversations'
 import { useSessionStore } from '~/stores/session'
 
 const readAgainMs = 3000
@@ -177,9 +178,12 @@ export const useChatStore = defineStore('chat', () => {
   async function send(address: Address, text: string): Promise<boolean> {
     if (busy.value !== null) return false
     const path = pathOf(address)
-    const sent = await act('send', () =>
-      sendMessage(useHub(), address, text, outbox.keyFor(path, text)),
-    )
+    const sent = await act('send', async () => {
+      const stored = await sendMessage(useHub(), address, text, outbox.keyFor(path, text))
+      // It is now the newest of the list, also when it was new or removed.
+      if (stored.ok) void useConversationsStore().load()
+      return stored
+    })
     if (sent.ok) {
       outbox.drop(path)
       if (address.name === nextName.value) nextName.value = randomId()
