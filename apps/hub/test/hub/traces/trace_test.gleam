@@ -90,6 +90,7 @@ pub fn each_attempt_is_a_model_call_test() -> Nil {
         synthetic.reserved(10, first),
         synthetic.released(11, first),
         synthetic.reserved(12, second),
+        synthetic.shown(13, second),
         synthetic.answered(20, second),
         synthetic.reserved(30, third),
       ]),
@@ -194,6 +195,23 @@ pub fn the_outcome_of_a_tool_call_test() -> Nil {
     == #(Returned("R"), synthetic.at(104), synthetic.at(105))
   assert tool([started, held, started])
     == #(OutcomeUnknown, synthetic.at(104), synthetic.at(200))
+  // Another engine took the turn over and cannot tell about the call.
+  let lost =
+    "исход неизвестен: движок прервался во время вызова, повторно не выполнялся"
+  assert tool([started, synthetic.result("a", lost)])
+    == #(OutcomeUnknown, synthetic.at(102), synthetic.at(103))
+}
+
+/// The reply of the comparison holds a private draft, and nobody sees it come.
+pub fn a_reply_that_was_not_shown_is_left_out_test() -> Nil {
+  let id = synthetic.turn_id <> "/model-1"
+  let built =
+    build(done([synthetic.reserved(1, id), synthetic.answered(2, id)]), [
+      synthetic.called("{\"draft\":\"private\"}", []),
+    ])
+  let assert [call] = built.model_calls
+  assert call.outcome == Answered("model-a", 100, 10, 120)
+  assert call.reply == None
 }
 
 /// The model used the id again: each call has the events of its own reply.
@@ -211,8 +229,8 @@ pub fn a_call_id_may_come_back_in_a_later_reply_test() -> Nil {
     })
   assert calls
     == [
-      #(1, "a", "tool.a", "{\"of\":\"a\"}", NotRun),
-      #(2, "a", "tool.a", "{\"of\":\"a\"}", Returned("R")),
-      #(2, "b", "tool.b", "{\"of\":\"b\"}", NotRun),
+      #(1, "a", None, "{\"of\":\"a\"}", NotRun),
+      #(2, "a", Some("tool.a"), "{\"of\":\"a\"}", Returned("R")),
+      #(2, "b", None, "{\"of\":\"b\"}", NotRun),
     ]
 }

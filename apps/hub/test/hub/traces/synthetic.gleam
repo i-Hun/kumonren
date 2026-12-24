@@ -55,6 +55,14 @@ pub fn answered(second: Int, id: String) -> audit.Recorded {
   ])
 }
 
+/// The person could read the reply to this request as it came.
+pub fn shown(second: Int, id: String) -> audit.Recorded {
+  event(second, "reply.text", [
+    #("request_id", audit.Code(id)),
+    #("text_part", audit.Number(1)),
+  ])
+}
+
 /// The same money in the late series, which has numbers of its own.
 pub fn late(second: Int, id: String) -> audit.Recorded {
   audit.Recorded(..answered(second, id), sequence: 1)

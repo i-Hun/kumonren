@@ -1,7 +1,8 @@
 -- Leases the turn that ended first of those that wait for their export. Two
 -- hubs may choose the same turn at once; the second then waits for the row of
 -- the first, finds its lease and gets no row, even though other turns wait. It
--- takes them on its next pass.
+-- takes them on its next pass. A turn that was never taken goes before those
+-- that failed, so failures cannot hold up the others.
 with waiting as (
   select e.turn_id
   from audit.event e
@@ -11,7 +12,7 @@ with waiting as (
   where e.kind in ('turn.done', 'turn.failed', 'turn.stopped')
     and e.created_at > now() - interval '1 hour'
     and (x.turn_id is null or (not x.exported and x.next_at <= now()))
-  order by e.created_at, e.turn_id
+  order by x.next_at nulls first, e.created_at, e.turn_id
   limit 1
 )
 insert into audit.turn_export as kept (turn_id, next_at)

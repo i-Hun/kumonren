@@ -3,6 +3,7 @@
 import audit
 import gleam/bit_array
 import gleam/bytes_tree
+import gleam/dict
 import gleam/erlang/process.{type Subject}
 import gleam/http
 import gleam/http/request
@@ -13,6 +14,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/time/timestamp
 import hub/context.{type Context, Context}
+import hub/reply_text
 import hub/support.{type Turn}
 import hub/traces/exporter.{type Exporter, type Pass, Exporter}
 import hub/traces/settings.{type Texts}
@@ -28,7 +30,8 @@ pub type Said {
     question: String,
     reasoning: String,
     arguments: String,
-    tool: String,
+    /// The name of a tool that does not exist.
+    invented: String,
     result: String,
     answer: String,
     private_draft: String,
@@ -41,7 +44,7 @@ pub const plain =
     question: "task",
     reasoning: "I must read",
     arguments: "{}",
-    tool: "atlas.read",
+    invented: "none",
     result: "42",
     answer: "It is 42",
     private_draft: "note",
@@ -71,12 +74,12 @@ fn event(kind: String, fields: List(#(String, String))) -> Json {
   ])
 }
 
-fn reply(said: Said, text: String, calls: List(String)) -> Json {
+fn reply(said: Said, text: String, calls: List(#(String, String))) -> Json {
   let calls =
-    json.array(calls, fn(id) {
+    json.array(calls, fn(call) {
       json.object([
-        #("id", json.string(id)),
-        #("name", json.string(said.tool)),
+        #("id", json.string(call.0)),
+        #("name", json.string(call.1)),
         #("arguments", json.string(said.arguments)),
       ])
     })
@@ -88,7 +91,9 @@ fn reply(said: Said, text: String, calls: List(String)) -> Json {
   ])
 }
 
-/// Two model requests with one tool call between them, then the answer.
+/// Two model requests with a tool call and one of no tool between them, then the
+/// answer. The person could read only the second reply as it came; the first one
+/// holds the private draft, as a reply of the comparison does.
 pub fn done(context: Context, call: Call, said: Said) -> Turn {
   let turn = support.claimed(context, support.fresh("traced"))
   let record = fn(key, events) {
@@ -106,12 +111,21 @@ pub fn done(context: Context, call: Call, said: Said) -> Turn {
     event("user", [#("text", said.question)]),
   ])
   ask("model-1")
-  record("e-2", [reply(said, "", ["call-1"])])
+  let calls = [#("call-1", "atlas.read"), #("call-2", said.invented)]
+  record("e-2", [reply(said, said.private_draft, calls)])
   record("e-3", [event("started", [#("call_id", "call-1")])])
   record("e-4", [
     event("tool_result", [#("call_id", "call-1"), #("content", said.result)]),
+    event("tool_result", [#("call_id", "call-2"), #("content", "no such tool")]),
   ])
   ask("model-2")
+  let shown =
+    dict.from_list([
+      #("request_id", audit.Code(turn.id <> "/model-2")),
+      #(reply_text.part_fact, audit.Number(1)),
+    ])
+  let assert Ok(Nil) =
+    audit.record(context.db, audit.Event(turn.id, reply_text.kind, shown))
   record("e-5", [reply(said, said.answer, [])])
   let #(document, source) = support.document(context)
   let read = support.tool_body("atlas.read", document)

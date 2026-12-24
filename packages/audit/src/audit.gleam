@@ -242,7 +242,8 @@ pub fn late_events(
   |> result.map(list.map(_, domain_recorded_to_public))
 }
 
-/// Leases an ended turn to the caller for a minute, the one that ended first.
+/// Leases an ended turn to the caller for a minute: the one that ended first
+/// among those never taken, then those that come back.
 /// Without `mark_exported` it comes back after that, up to an hour after its
 /// end. `None` may also mean that another hub took the same turn at once.
 pub fn take_ended_turn(

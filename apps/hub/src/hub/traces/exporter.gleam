@@ -54,13 +54,13 @@ pub type Pass {
 
 pub type Fate {
   Sent
-  /// The receiver will never take it.
+  /// The receiver will never take this trace.
   GivenUp(status: Int)
   /// It comes back after its lease.
   NotTaken(SendFailure)
   /// It comes back after its lease: the price of a request is not known yet.
   WaitsForPrice
-  /// The records do not make a trace.
+  /// The records do not make a trace, and they never change.
   Broken
 }
 
@@ -163,7 +163,7 @@ fn export(exporter: Exporter, turn_id: String) -> Result(Fate, Nil) {
     Error(Away) -> Error(Nil)
     Error(Defect(what:)) -> {
       wisp.log_error("trace of turn " <> turn_id <> " not built: " <> what)
-      Ok(Broken)
+      mark(exporter.db, turn_id, Broken)
     }
     Ok(trace) ->
       case waits_for_price(trace, exporter.now()) {
@@ -189,11 +189,9 @@ fn settle(
   case sent {
     Ok(Nil) -> mark(db, turn_id, Sent)
     Error(NoAnswer) -> Ok(NotTaken(NoAnswer))
-    // The statuses that OTLP names for a repeat.
-    Error(Refused(status:))
-      if status == 429 || status == 502 || status == 503 || status == 504
-    -> Ok(NotTaken(Refused(status)))
-    Error(Refused(status:)) -> {
+    // Only these are about the trace itself. Any other, such as 401 or 404, is
+    // about the receiver or its address, and somebody may put that right.
+    Error(Refused(status:)) if status == 400 || status == 413 -> {
       wisp.log_error(
         "trace of turn "
         <> turn_id
@@ -202,16 +200,18 @@ fn settle(
       )
       mark(db, turn_id, GivenUp(status))
     }
+    Error(Refused(status:)) -> Ok(NotTaken(Refused(status)))
   }
 }
 
-/// A trace that was sent and not marked is sent again with the same ids.
+/// The turn is done with. A trace that was sent and not marked is sent again
+/// with the same ids.
 fn mark(db: pog.Connection, turn_id: String, fate: Fate) -> Result(Fate, Nil) {
   case audit.mark_exported(db, turn_id) {
     Ok(Nil) -> Ok(fate)
     Error(storage.Unavailable) -> Error(Nil)
     Error(storage.Constraint(_)) | Error(storage.Defect(_)) -> {
-      wisp.log_error("trace of turn " <> turn_id <> " sent, but not marked")
+      wisp.log_error("trace of turn " <> turn_id <> " not marked as exported")
       Ok(fate)
     }
   }

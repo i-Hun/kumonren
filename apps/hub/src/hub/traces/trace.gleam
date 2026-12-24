@@ -1,6 +1,7 @@
 //// What a turn did and when, built from its records after it ended. Pure, and
 //// without the names of any tracing system.
 
+import agent_loop
 import audit
 import gleam/dict.{type Dict}
 import gleam/list
@@ -9,6 +10,7 @@ import gleam/order
 import gleam/result
 import gleam/time/timestamp.{type Timestamp}
 import history
+import hub/reply_text
 import hub/steps
 
 /// `questions` are the messages of the person in this turn.
@@ -32,7 +34,8 @@ pub type TurnOutcome {
 }
 
 /// One request to a provider; each attempt is one of its own. `asked` is the
-/// route, `reply` the text of the answer that the history keeps.
+/// route, `reply` the text of the answer, if a person could read it as it came:
+/// the reply of the comparison holds a private draft.
 pub type ModelCall {
   ModelCall(
     request_id: String,
@@ -58,12 +61,13 @@ pub type ModelOutcome {
 }
 
 /// `reply` is the number of the reply that made the call. With `call_id` it
-/// names the call: the model may use an id again in a later reply.
+/// names the call: the model may use an id again in a later reply. `name` is
+/// none for a call that never started: the model may have made that name up.
 pub type ToolCall {
   ToolCall(
     reply: Int,
     call_id: String,
-    name: String,
+    name: Option(String),
     arguments: String,
     outcome: ToolOutcome,
     started: Timestamp,
@@ -75,7 +79,7 @@ pub type ToolOutcome {
   Returned(content: String)
   /// It has a result and never started.
   Skipped(content: String)
-  /// It started and has no result, so it may have run.
+  /// It started, and nobody knows what it did.
   OutcomeUnknown
   NotRun
 }
@@ -191,6 +195,9 @@ fn model_calls(
     })
     |> result.map(dict.from_list),
   )
+  let shown =
+    list.filter(journal, fn(item) { item.event.kind == reply_text.kind })
+    |> list.filter_map(fn(item) { steps.code(item.event, "request_id") })
   list.filter(journal, fn(item) { item.event.kind == "usage.reserved" })
   |> list.try_map(fn(item) {
     use id <- result.try(fact(item.event, "request_id", steps.code))
@@ -203,7 +210,10 @@ fn model_calls(
       outcome:,
       started: item.created_at,
       ended: not_before(ended, item.created_at),
-      reply: reply_text(id, outcome, replies),
+      reply: case list.contains(shown, id) {
+        True -> text_of_reply(id, outcome, replies)
+        False -> None
+      },
     )
   })
 }
@@ -222,7 +232,7 @@ fn price(event: audit.Event) -> Result(ModelOutcome, Problem) {
 }
 
 /// Only an answered attempt of request N gave reply N.
-fn reply_text(
+fn text_of_reply(
   request_id: String,
   outcome: ModelOutcome,
   replies: List(Reply),
@@ -300,7 +310,8 @@ fn tool_calls(
     dict.get(times, sequence) |> result.replace_error(NoTime(sequence))
   }
   use call <- list.try_map(reply.calls)
-  use #(outcome, started, ended) <- result.map(case mark(reply.after, call.id) {
+  let mark = mark(reply.after, call.id)
+  use #(outcome, started, ended) <- result.map(case mark {
     Untouched ->
       time(reply.sequence) |> result.map(fn(at) { #(NotRun, at, at) })
     Held(start:) -> time(start) |> result.map(fn(at) { #(NotRun, at, at) })
@@ -311,13 +322,17 @@ fn tool_calls(
     Finished(start: Some(start), at:, content:) -> {
       use start <- result.try(time(start))
       use at <- result.map(time(at))
-      #(Returned(content), start, at)
+      // The engine writes such a result for a call that it cannot tell about.
+      case agent_loop.sandbox_outcome_unknown(content) {
+        True -> #(OutcomeUnknown, start, at)
+        False -> #(Returned(content), start, at)
+      }
     }
   })
   ToolCall(
     reply: reply.number,
     call_id: call.id,
-    name: call.name,
+    name: option.map(last_start(mark), fn(_) { call.name }),
     arguments: call.arguments,
     outcome:,
     started:,

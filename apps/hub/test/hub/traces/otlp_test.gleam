@@ -35,6 +35,7 @@ fn steps() -> List(audit.Recorded) {
     synthetic.reserved(10, first),
     synthetic.released(11, first),
     synthetic.reserved(12, second),
+    synthetic.shown(13, second),
     synthetic.answered(20, second),
     synthetic.reserved(30, third),
   ]
@@ -148,6 +149,8 @@ pub fn a_tool_call_has_its_outcome_test() -> Nil {
       status: None,
     )
   assert synthetic.attribute(skipped, "kumoren.outcome") == Ok("skipped")
+  // It never started, so the tool may not exist.
+  assert skipped.name == "execute_tool other"
   assert skipped.status == None
   assert synthetic.attribute(unknown, "kumoren.outcome") == Ok("unknown")
   assert unknown.status == Some(2)
@@ -207,6 +210,7 @@ pub fn a_long_text_is_cut_test() -> Nil {
       [
         synthetic.opened(),
         synthetic.reserved(1, first),
+        synthetic.shown(1, first),
         synthetic.answered(2, first),
         synthetic.event(3, "turn.done", []),
       ],
@@ -228,7 +232,7 @@ pub fn a_long_text_is_cut_test() -> Nil {
   assert synthetic.attribute(tool, "gen_ai.tool.call.result") == Ok(cut)
 }
 
-/// The model writes the name, so it may hold anything.
+/// The names of MCP tools come from their servers.
 pub fn a_name_that_is_no_identifier_is_sent_as_other_test() -> Nil {
   let named = fn(name) {
     let call = history.ToolCall("a", name, "{}")
@@ -238,6 +242,7 @@ pub fn a_name_that_is_no_identifier_is_sent_as_other_test() -> Nil {
         [],
         [
           history.Said(history.ModelReply("", "", [call])),
+          history.CallStarted("a"),
         ],
       )
     let assert [_, tool] = synthetic.spans(otlp.body(built, TextsSent))

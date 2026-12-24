@@ -33,7 +33,8 @@ pub fn one_turn_gives_one_trace_test() -> Nil {
   assert pass.end == NothingWaits
   assert ended_turns.fates(pass, [turn, running]) == [Sent]
   assert ended_turns.traces_of(bodies, running) == []
-  let assert [[root, first, second, tool]] = ended_turns.traces_of(bodies, turn)
+  let assert [[root, first, second, tool, invented]] =
+    ended_turns.traces_of(bodies, turn)
   assert root.name == "invoke_agent"
   assert synthetic.attribute(root, "kumoren.outcome") == Ok("done")
   assert synthetic.attribute(root, "kumoren.turn.input_tokens") == Ok("#200")
@@ -51,6 +52,7 @@ pub fn one_turn_gives_one_trace_test() -> Nil {
   })
   assert tool.name == "execute_tool atlas.read"
   assert synthetic.attribute(tool, "kumoren.outcome") == Ok("returned")
+  assert synthetic.attribute(invented, "kumoren.outcome") == Ok("skipped")
   // In the order in which it happened, inside the turn.
   let times = [
     root.started,
@@ -79,7 +81,7 @@ pub fn texts_leave_only_with_the_setting_test() -> Nil {
       question: "marker-question",
       reasoning: "marker-reasoning",
       arguments: "{\"q\":\"marker-arguments\"}",
-      tool: "marker tool name",
+      invented: "marker-tool",
       result: "marker-result",
       answer: "marker-answer",
       private_draft: "marker-draft",
@@ -89,15 +91,16 @@ pub fn texts_leave_only_with_the_setting_test() -> Nil {
   }
   let turn = run()
   let #(_, bodies) = ended_turns.received(db, TextsLeftOut)
-  let assert [[_, _, _, tool]] = ended_turns.traces_of(bodies, turn)
-  assert tool.name == "execute_tool other"
+  let assert [[_, _, _, tool, invented]] = ended_turns.traces_of(bodies, turn)
+  assert tool.name == "execute_tool atlas.read"
+  assert invented.name == "execute_tool other"
   assert !list.any(bodies, string.contains(_, "marker"))
   // The person named the session `traced-N`.
   assert !list.any(bodies, string.contains(_, "traced"))
 
   let turn = run()
   let #(_, bodies) = ended_turns.received(db, TextsSent)
-  let assert [[root, _, last, tool]] = ended_turns.traces_of(bodies, turn)
+  let assert [[root, _, last, tool, _]] = ended_turns.traces_of(bodies, turn)
   assert synthetic.messages(root, "gen_ai.input.messages")
     == [#("user", "marker-question")]
   assert synthetic.messages(last, "gen_ai.output.messages")
@@ -107,7 +110,7 @@ pub fn texts_leave_only_with_the_setting_test() -> Nil {
   assert synthetic.attribute(tool, "gen_ai.tool.call.result")
     == Ok("marker-result")
   use hidden <- list.each([
-    "marker-system", "marker-reasoning", "marker-draft", "marker tool name",
+    "marker-system", "marker-reasoning", "marker-draft", "marker-tool",
   ])
   assert !list.any(bodies, string.contains(_, hidden))
 }
@@ -127,7 +130,7 @@ pub fn broken_records_hold_up_no_other_turn_test() -> Nil {
     == Pass([#(broken, Broken), #(whole, Sent)], NothingWaits)
 }
 
-pub fn only_some_statuses_are_worth_another_try_test() -> Nil {
+pub fn only_a_refusal_of_the_trace_itself_gives_it_up_test() -> Nil {
   use db <- support.with_database
   ended_turns.forget_others(db)
   let pass_with = fn(answer) {
@@ -140,10 +143,10 @@ pub fn only_some_statuses_are_worth_another_try_test() -> Nil {
     assert sent == turn
     #(fate, pass.end)
   }
-  list.each([400, 401, 404, 301, 500], fn(status) {
+  list.each([400, 413], fn(status) {
     assert pass_with(Error(Refused(status))) == #(GivenUp(status), NothingWaits)
   })
-  list.each([429, 502, 503, 504], fn(status) {
+  list.each([301, 401, 404, 429, 500, 503], fn(status) {
     assert pass_with(Error(Refused(status)))
       == #(NotTaken(Refused(status)), ReceiverAway)
   })

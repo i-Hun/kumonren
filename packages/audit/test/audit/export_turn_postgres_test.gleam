@@ -83,6 +83,15 @@ pub fn a_turn_comes_back_when_its_lease_ran_out_test() -> Nil {
   assert own(taken(db), [turn]) == []
 }
 
+pub fn a_turn_that_failed_waits_behind_new_ones_test() -> Nil {
+  use db <- with_db
+  let failed = ended(db, "turn.done")
+  assert own(taken(db), [failed]) == [failed]
+  let new = ended(db, "turn.done")
+  let assert Ok(_) = sql.end_lease(db, failed)
+  assert own(taken(db), [failed, new]) == [new, failed]
+}
+
 pub fn an_exported_turn_never_comes_back_test() -> Nil {
   use db <- with_db
   let turn = ended(db, "turn.done")

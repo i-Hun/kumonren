@@ -22,6 +22,9 @@ const text_limit = 8192
 
 const tool_name_limit = 64
 
+/// Stands for a name that may be a text.
+const other = "other"
+
 const tool_name_characters =
   "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.:/-"
 
@@ -171,7 +174,7 @@ fn tool_span(call: ToolCall, texts: Texts) -> Span {
     trace.OutcomeUnknown -> #("unknown", None, True)
     trace.NotRun -> #("not_run", None, False)
   }
-  let name = tool_name(call.name)
+  let name = option.map(call.name, tool_name) |> option.unwrap(other)
   Span(
     name: "execute_tool " <> name,
     kind: internal,
@@ -212,7 +215,8 @@ fn private(
   }
 }
 
-/// The model writes the names of tools itself, so one could carry a text.
+/// Only a tool that exists starts, so its name is not a text of the model. The
+/// names of MCP tools come from their servers.
 fn tool_name(name: String) -> String {
   let plain =
     name != ""
@@ -223,7 +227,7 @@ fn tool_name(name: String) -> String {
     ))
   case plain {
     True -> name
-    False -> "other"
+    False -> other
   }
 }
 
