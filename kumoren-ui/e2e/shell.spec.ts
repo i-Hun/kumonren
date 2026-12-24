@@ -1,27 +1,41 @@
-import { expect, test } from './clean'
+import { expect, signIn, test } from './fixtures'
 
-test('the home page renders with the styles of Nuxt UI and an icon', async ({ page }) => {
+test('the first page has the styles of Nuxt UI, its icons and our font', async ({ page }) => {
   await page.goto('/app/')
+  await signIn(page)
 
-  await expect(
-    page.getByRole('heading', { name: 'The new interface is being built' }),
-  ).toBeVisible()
-  const link = page.getByRole('link', { name: 'Open the current pages' })
-  await expect(link).toHaveAttribute('href', '/')
-  // The primary color reaches the button: green-500 of Tailwind, not the
-  // transparent background of an unstyled link.
-  await expect(link).toHaveCSS('background-color', /oklch\(0\.723 0\.219 149\.\d+\)/)
-  const icon = page.locator('header svg')
-  await expect(icon).toBeVisible()
-  await expect(icon.locator('path')).not.toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'What should the agent do?' })).toBeVisible()
+  // The color of the design reaches the button.
+  const send = page.getByRole('button', { name: 'Send' })
+  await expect(send).toHaveCSS('background-color', 'rgb(11, 101, 90)')
+  await expect(send.locator('svg path')).not.toHaveCount(0)
+  // Both files of the font come from the hub.
+  const loaded = await page.evaluate(async () => {
+    const faces = await document.fonts.load('16px Golos', 'Hello, Привет')
+    return faces.map(({ family, status }) => `${family} ${status}`)
+  })
+  expect(loaded).toEqual(['Golos loaded', 'Golos loaded'])
+})
+
+test('an address that is not there says so', async ({ page }) => {
+  await page.goto('/app/some/deep/link')
+  await signIn(page)
+
+  await expect(page.getByRole('heading', { name: 'There is no such page' })).toBeVisible()
+  await page.getByRole('main').getByRole('link', { name: 'New conversation' }).click()
+  await expect(page).toHaveURL(/\/app\/?$/)
   await page.waitForLoadState('networkidle')
 })
 
-test('a deep link opens the application', async ({ page }) => {
-  await page.goto('/app/some/deep/link')
+test('a small screen has the menu behind a button', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 780 })
+  await page.goto('/app/')
+  await page.getByLabel('Local access token').fill(process.env.E2E_TOKEN!)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeHidden()
 
-  await expect(page.getByRole('heading', { name: 'There is no such page' })).toBeVisible()
-  await page.getByRole('link', { name: 'Home of the new interface' }).click()
-  await expect(page).toHaveURL(/\/app\/?$/)
-  await page.waitForLoadState('networkidle')
+  await page.getByRole('button', { name: 'Menu' }).click()
+  await expect(page.getByRole('link', { name: 'Teams' })).toHaveAttribute('href', '/teams')
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
 })

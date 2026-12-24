@@ -160,6 +160,24 @@ pub fn no_grant_is_asked_for_without_a_surface_that_needs_it_test() -> Nil {
   assert grant(ctx, cookie(response, session_cookie)) == people.Absent
 }
 
+/// The way to the provider for the grant does not forget where the sign-in
+/// began, whatever the provider answers there.
+pub fn a_sign_in_of_the_new_interface_ends_there_after_the_grant_test() -> Nil {
+  use #(code, granted) <- list.each([
+    #("good", people.Given),
+    #("denied", people.Absent),
+  ])
+  let ctx = company(process.new_subject())
+  let #(attempt, state) =
+    get(ctx, "/login/company?to=app", [])
+    |> sent(company_people.sign_in_page)
+  let first = return(ctx, [attempt], state, "good")
+  let session = cookie(first, session_cookie)
+  let #(attempt, state) = sent(first, company_people.silent_page)
+  assert location(return(ctx, [session, attempt], state, code)) == "/app/"
+  assert grant(ctx, session) == granted
+}
+
 /// Whatever the provider answers the second time, the person is signed in, and
 /// nobody is sent there a third time.
 pub fn a_failed_grant_leaves_the_person_signed_in_test() -> Nil {
