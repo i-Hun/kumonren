@@ -19,7 +19,6 @@ import hub/mcp/operator.{
 }
 import hub/support
 import mcp_hub
-import mcp_hub/rotation
 import mist
 import simplifile
 
@@ -60,7 +59,7 @@ pub fn a_server_is_published_keyed_and_switched_off_test() -> Nil {
   // Under a new secret the same key is sealed again, once.
   let changed = fn() {
     mcp_hub.vault(string.repeat("n", 32))
-    |> result.try(rotation.accepting(_, string.repeat("s", 32)))
+    |> result.try(mcp_hub.rotation.accepting(_, string.repeat("s", 32)))
     |> result.replace_error("short")
   }
   let assert Ok(report) = operator.run(db, changed, ResealKeys)

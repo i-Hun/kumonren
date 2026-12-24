@@ -72,7 +72,7 @@ pub fn a_run_seals_everything_again_and_may_be_repeated_test() -> Nil {
   use _, db <- support.with_store
   let #(old_text, old) = secret()
   let #(_, new) = secret()
-  let assert Ok(both) = rotation.accepting(new, old_text)
+  let assert Ok(both) = rotation.operations.accepting(new, old_text)
   let shared = publish(db, catalog_support.crm)
   let personal = publish(db, catalog_support.personal(catalog_support.crm))
   let ada = vault.Person(support.fresh_name())
@@ -103,7 +103,7 @@ pub fn a_run_says_what_is_left_test() -> Nil {
   let #(old_text, old) = secret()
   let #(_, new) = secret()
   let #(_, lost) = secret()
-  let assert Ok(both) = rotation.accepting(new, old_text)
+  let assert Ok(both) = rotation.operations.accepting(new, old_text)
   let server = publish(db, catalog_support.personal(catalog_support.crm))
   let busy = support.fresh_name()
   let gone = support.fresh_name()

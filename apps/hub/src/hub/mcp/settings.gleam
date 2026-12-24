@@ -10,7 +10,6 @@ import gleam/uri
 import hub/company.{type Problem, Invalid, Missing}
 import hub/gateway
 import mcp_hub
-import mcp_hub/rotation
 
 pub type Settings {
   Settings(
@@ -125,6 +124,7 @@ fn vault_of(
     // The same secret twice changes nothing and hides a mistake.
     previous if previous == secret -> Error(previous_name)
     previous ->
-      rotation.accepting(vault, previous) |> result.replace_error(previous_name)
+      mcp_hub.rotation.accepting(vault, previous)
+      |> result.replace_error(previous_name)
   }
 }

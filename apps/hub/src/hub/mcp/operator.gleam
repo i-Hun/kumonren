@@ -17,7 +17,6 @@ import hub/gateway
 import hub/record
 import mcp_calls
 import mcp_hub
-import mcp_hub/rotation
 import people
 import pog
 import rights
@@ -82,7 +81,7 @@ pub fn run(
     ListServers -> servers(catalog)
     ResealKeys -> {
       use vault <- result.try(vault())
-      rotation.reseal(db, vault) |> result.map(resealed)
+      mcp_hub.rotation.reseal(db, vault)
     }
     ReadServer(url:, key:) -> {
       use key <- result.try(
@@ -155,32 +154,6 @@ pub fn run(
         }
       }
     }
-  }
-}
-
-/// What the operator reads before they remove the previous secret.
-fn resealed(report: rotation.Report) -> String {
-  let done = "Sealed again: " <> int.to_string(report.resealed) <> ". "
-  case report.left {
-    [] -> done <> "No key needs the previous secret any more."
-    left ->
-      done
-      <> "Left: "
-      <> int.to_string(list.length(left))
-      <> ".\n"
-      <> string.join(list.map(left, left_line), "\n")
-  }
-}
-
-fn left_line(left: rotation.Left) -> String {
-  let key = case left.owner {
-    None -> left.server
-    Some(person) -> left.server <> " of " <> person
-  }
-  key
-  <> case left.busy {
-    True -> ": in use, run again"
-    False -> ": neither secret opens it, it has to be given again"
   }
 }
 

@@ -5,6 +5,7 @@ import audit
 import gleam/list
 import gleam/result
 import mcp_hub/catalog
+import mcp_hub/ports
 import mcp_hub/records
 import mcp_hub/reseal_keys/handler.{type Stored, Stored}
 import mcp_hub/reseal_keys/sql
@@ -19,7 +20,7 @@ pub fn store(db: pog.Connection) -> handler.Store {
   })
 }
 
-fn all(db: pog.Connection) {
+fn all(db: pog.Connection) -> Result(List(Stored), ports.StoreError) {
   use returned <- result.map(query(sql.sealed_keys(db)))
   use row <- list.map(returned.rows)
   let sql.SealedKeysRow(server:, person:, header:, url:, sealed:, scope:) = row
@@ -34,7 +35,11 @@ fn all(db: pog.Connection) {
 }
 
 /// The key and its entry in the action log change together.
-fn replace(db: pog.Connection, last: Stored, next: Sealed) {
+fn replace(
+  db: pog.Connection,
+  last: Stored,
+  next: Sealed,
+) -> Result(Bool, ports.StoreError) {
   let Sealed(server:, owner:, bytes:, ..) = last.sealed
   use tx <- storage.transaction(db, on_failure: store.failure)
   use done <- result.try(case owner {
@@ -53,6 +58,8 @@ fn replace(db: pog.Connection, last: Stored, next: Sealed) {
   }
 }
 
-fn query(result: Result(value, pog.QueryError)) {
+fn query(
+  result: Result(value, pog.QueryError),
+) -> Result(value, ports.StoreError) {
   result.map_error(result, fn(error) { store.failure(storage.failure(error)) })
 }

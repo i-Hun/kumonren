@@ -1,8 +1,7 @@
 //// Public entry of the mcp_hub module. Other packages import only this file.
 ////
-//// Documents are the files of a report product. A document never changes, and
-//// only the white-listed fields of a report can leave this module. Calls of MCP
-//// servers go through agentgateway, which asks this module about each (ADR-0006).
+//// Documents are the files of a report product, never changed; only white-listed fields
+//// of a report leave this module. agentgateway asks it about each MCP call (ADR-0006).
 
 import gleam/list
 import gleam/option.{type Option}
@@ -27,6 +26,7 @@ import mcp_hub/ports
 import mcp_hub/provider/http as provider
 import mcp_hub/publish_server/handler as publish
 import mcp_hub/read_document/handler as read
+import mcp_hub/rotation
 import mcp_hub/server_key
 import mcp_hub/vault
 import mcp_hub/verify_citations/handler as verify
@@ -84,8 +84,7 @@ pub fn add_document(
   }
 }
 
-/// Reads one document for a turn. The turn id came from a verified token, so
-/// it is trusted here.
+/// Reads one document for a turn. The turn id came from a verified token: it is trusted.
 pub fn read_document(
   store: DocumentStore,
   turn_id turn_id: String,
@@ -106,8 +105,7 @@ pub fn read_document(
   }
 }
 
-/// An empty list is `Ok`: two equal reports have no differences. The caller
-/// extracts the citations from the answer and decides whether it may have none.
+/// An empty list is `Ok`: two equal reports differ in nothing. The caller decides if that may be.
 pub fn verify_citations(
   store: DocumentStore,
   turn_id turn_id: String,
@@ -350,6 +348,9 @@ pub const ask_provider = provider.ask
 /// What a person sees and does about their own keys.
 pub const person_keys = person_keys.operations
 
+/// A change of the secret of the vault.
+pub const rotation = rotation.operations
+
 /// Keeps the key that a server wants in this header and gives the address of now, the
 /// only one it is for. `http`, and the gateway for 2025-11-25, get it in clear text.
 pub fn keep_server_key(
@@ -384,8 +385,7 @@ pub fn forget_server_key(
   |> result.map_error(catalog_error)
 }
 
-/// The key for a server that the gateway greets before it asks us. An error: the
-/// call of this person cannot have its key.
+/// The key for a server that the gateway greets before it asks us. `Error`: none for this person.
 pub fn key_for_gateway(
   keys: Keys,
   tool: Tool,
