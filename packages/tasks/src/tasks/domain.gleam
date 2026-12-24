@@ -29,6 +29,7 @@
 //// (something outside failed and may work later). Each comes with a note.
 
 import gleam/bool
+import gleam/list
 import gleam/option.{type Option, Some}
 import gleam/result
 
