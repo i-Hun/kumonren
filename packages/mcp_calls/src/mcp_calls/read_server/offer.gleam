@@ -69,7 +69,7 @@ fn only_reads() -> Decoder(Bool) {
   let hint = decode.map(decode.optional(decode.bool), option.unwrap(_, False))
   use reads <- decode.optional_field("readOnlyHint", False, hint)
   use destroys <- decode.optional_field("destructiveHint", False, hint)
-  decode.success(reads || destroys)
+  decode.success(reads && !destroys)
 }
 
 fn output(schema: Option(Dynamic)) -> Output {

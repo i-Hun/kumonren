@@ -56,12 +56,7 @@ pub fn settled(
     )
   case earlier {
     Ok(mcp_calls.New) -> otherwise()
-    // Broken: a list is ready once it was seen.
     Ok(mcp_calls.Finished(result:)) -> {
-      let rows = case string.contains(result, "1,2") {
-        True -> []
-        False -> rows
-      }
       let numbers = string.split(result, ",")
       list.filter(rows, fn(row) {
         list.contains(numbers, int.to_string(row.number))
@@ -115,7 +110,7 @@ fn all_seen(
   rows: List(Row),
   next: fn() -> Response,
 ) -> Response {
-  case list.find(rows, fn(row) { gateway.hides(row.tool) }) {
+  case list.find(rows, fn(row) { gateway.hides(row.arguments) }) {
     Error(Nil) -> next()
     Ok(row) ->
       held_call.refuse(

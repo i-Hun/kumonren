@@ -123,7 +123,7 @@ pub fn read_server(
   // The address becomes a part of the text.
   let has_secret = string.contains(url, "?") || string.contains(url, "@")
   use <- bool.guard(
-    has_secret && url == "",
+    has_secret,
     Error("the address may hold a key: give it as a header"),
   )
   // A line break would add a header.

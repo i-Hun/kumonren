@@ -144,7 +144,7 @@ fn shown(
       let size = bit_array.byte_size(<<text:utf8>>)
       // A schema for texts shows nothing of an answer that is only structured.
       let left_out = left_out
-      use <- bool.guard(size <= whole_limit * 2, Ok(#(text, left_out)))
+      use <- bool.guard(size <= whole_limit, Ok(#(text, left_out)))
       Error(
         "done. The answer is not here: it has "
         <> int.to_string(size)

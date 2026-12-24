@@ -41,8 +41,8 @@ tail -c \"+$2\" < \"$1\" 2>/dev/null | head -c \"$3\" | base64 -w 0"
 /// twice or late does not spoil that file. It stays in `/tmp` when the last part
 /// never comes, for the next try with the same content.
 const put =
-  "true
-printf %s \"$4\" | base64 -d | dd of=\"$2\" oflag=seek_bytes seek=\"$3\" status=none"
+  "[ ! -e \"$1\" ] || [ -f \"$1\" ] || exit 80
+printf %s \"$4\" | base64 -d | dd of=\"$2\" oflag=seek_bytes seek=\"$3\" conv=notrunc status=none"
 
 /// Behind the last part. The file itself is touched only when the whole content
 /// is there. It keeps its mode and its links.
@@ -50,7 +50,7 @@ const finish =
   " || exit 1
 trap 'rm -f \"$2\"' EXIT
 [ \"$(sha256sum < \"$2\")\" = \"$5  -\" ] ||
-  { echo 'parts of the content are missing: look at the file and write it again'; }
+  { echo 'parts of the content are missing: look at the file and write it again'; exit 1; }
 case \"$1\" in */*)
   directory=\"${1%/*}\"
   [ -z \"$directory\" ] || mkdir -p -- \"$directory\" || exit 1
