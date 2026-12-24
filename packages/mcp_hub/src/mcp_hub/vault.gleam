@@ -76,7 +76,6 @@ pub fn valid_header(header: String) -> Bool {
   && list.all(string.to_graphemes(header), string.contains(header_characters, _))
   && !list.contains(taken_headers, header)
   && !string.starts_with(header, "mcp-")
-  && !string.starts_with(header, "x-kumoren-")
   && !string.starts_with(header, "content-")
 }
 

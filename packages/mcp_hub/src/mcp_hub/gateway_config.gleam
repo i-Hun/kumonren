@@ -138,9 +138,7 @@ fn key_change(server: Server) -> Json {
       let mark = "\"" <> digest(server.url) <> " \""
       let value =
         given
-        <> ".startsWith("
-        <> mark
-        <> ") ? "
+        <> ".startsWith(\"\") ? "
         <> given
         <> ".stripPrefix("
         <> mark

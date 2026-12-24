@@ -183,13 +183,12 @@ fn call_once(asker: Asker, call: Call) -> Response {
       send(asker, about, key, call)
     }
     // A yes may be there already, and no later call may use it.
-    Error(text) if asked -> {
-      use allowed <- held_call.run(context, call, hides:)
-      use <- unsent(context, call, allowed, text)
-      held_call.recorded(context, call, used_without_record)
-    }
+    Error(text) if asked -> send_reply.done(text)
     // Nobody is asked about a call that cannot go out.
-    Error(text) -> send_reply.done(text)
+    Error(text) -> {
+      use _ <- held_call.run(context, call, hides:)
+      send_reply.done(text)
+    }
   }
 }
 
