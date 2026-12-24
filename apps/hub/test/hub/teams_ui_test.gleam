@@ -40,6 +40,7 @@ fn sign_in(db: pog.Connection, name: String) -> Signed {
     people.sign_in_company(
       people.postgres(db),
       provider(name),
+      door: people.Everybody(first_administrator: None),
       attempt:,
       state: people.attempt_state(attempt),
       code: "code",

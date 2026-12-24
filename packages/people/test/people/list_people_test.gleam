@@ -3,6 +3,7 @@ import gleam/list
 import gleam/option.{Some}
 import people
 import people/db
+import people/domain
 import people/fake
 import people/list_people/handler
 import people/ports.{Known}
@@ -25,10 +26,10 @@ pub fn a_disabled_person_stays_on_the_list_test() -> Nil {
     db.provider(process.new_subject(), subject, fn() { Ok(db.word(subject)) })
   let assert Ok(people.SignedIn(person:, ..)) = db.sign_in(store, provider)
   assert listed(store, person)
-    == Ok(people.Listed(person:, disabled: False, active: True))
+    == Ok(people.Listed(person:, standing: people.Admitted, active: True))
   let assert Ok(Nil) = people.disable(store, person_id: person.id)
   assert listed(store, person)
-    == Ok(people.Listed(person:, disabled: True, active: False))
+    == Ok(people.Listed(person:, standing: people.ShutOut, active: False))
 }
 
 fn listed(
@@ -42,7 +43,9 @@ fn listed(
 pub fn an_old_word_of_the_provider_is_not_active_test() -> Nil {
   let store =
     ports.Store(..fake.store(process.new_subject()), list_people: fn() {
-      Ok([Known(fake.person, disabled: False, vouched: Some(1_000_000))])
+      Ok([
+        Known(fake.person, standing: domain.Admitted, vouched: Some(1_000_000)),
+      ])
     })
   let assert Ok([listed]) = handler.handle(store)
   assert listed.active == False

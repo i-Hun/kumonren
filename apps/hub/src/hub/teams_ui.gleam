@@ -30,7 +30,7 @@ import wisp.{type Request, type Response}
 type Unchanged {
   Rights(rights.Refusal)
   People(people.Refusal)
-  /// Unknown, disabled or has to sign in first.
+  /// Unknown, waiting, disabled or has to sign in first.
   NotActive
   Database(storage.Failure)
 }
@@ -167,7 +167,7 @@ fn show(
         Ok(change) -> #(change.number, change.role)
         Error(Nil) -> #(0, None)
       }
-      case listed.active && !listed.disabled && role == None {
+      case listed.active && role == None {
         True -> Ok(Candidate(id:, name: called(id), seen:))
         False -> Error(Nil)
       }
@@ -297,6 +297,7 @@ fn refuse_people(refusal: people.Refusal) -> Response {
     | people.AttemptRefused
     | people.ProviderRefused(_)
     | people.PersonDisabled
+    | people.AwaitingApproval
     | people.UnknownPerson
     | people.LocalUser
     | people.Failed(_) -> reply.defect("people: " <> string.inspect(refusal))

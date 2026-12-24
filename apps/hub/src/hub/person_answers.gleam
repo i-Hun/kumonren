@@ -89,6 +89,7 @@ pub fn log_people(refusal: people.Refusal) -> Nil {
     | people.AttemptRefused
     | people.ProviderRefused(_)
     | people.PersonDisabled
+    | people.AwaitingApproval
     | people.UnknownPerson
     | people.LocalUser
     | people.Failed(_) -> wisp.log_error("people: " <> string.inspect(refusal))

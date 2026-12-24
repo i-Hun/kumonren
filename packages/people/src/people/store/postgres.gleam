@@ -128,36 +128,48 @@ fn start_session(
   tx: pog.Connection,
   person: ports.NewPerson,
   session: ports.NewSession,
-) -> Result(Option(domain.Person), StoreError) {
-  let ports.NewPerson(id:, issuer:, subject:, name:) = person
+) -> Result(ports.Start, StoreError) {
+  let ports.NewPerson(id:, issuer:, subject:, name:, admitted:) = person
   use saved <- result.try(
-    sql.save_person(tx, id, issuer, subject, name) |> query,
+    sql.save_person(tx, id, issuer, subject, name, admitted) |> query,
   )
   case saved.rows {
-    [row, ..] -> {
+    [row, ..] if row.admitted -> {
       let token = option.unwrap(session.refresh_token, <<>>)
       use _ <- result.try(
         sql.add_session(tx, session.id, row.id, token) |> done,
       )
-      use _ <- result.map(record(
-        tx,
-        audit.Person(row.id),
-        "sign_in",
-        row.id,
-        audit.Allowed,
-      ))
-      Some(domain.Person(id: row.id, issuer:, subject:, name: row.name))
+      use _ <- result.map(signs_in(tx, row.id, audit.Allowed))
+      ports.Started(domain.Person(id: row.id, issuer:, subject:, name: row.name))
     }
-    // The person is disabled.
+    [row, ..] ->
+      signs_in(tx, row.id, audit.Denied) |> result.replace(ports.Waiting)
     [] -> {
       use found <- result.try(sql.find_person_id(tx, issuer, subject) |> query)
       use _ <- result.map(
-        list.try_each(found.rows, fn(row) {
-          record(tx, audit.Person(row.id), "sign_in", row.id, audit.Denied)
-        }),
+        list.try_each(found.rows, fn(row) { signs_in(tx, row.id, audit.Denied) }),
       )
-      None
+      ports.ShutOut
     }
+  }
+}
+
+fn signs_in(
+  tx: pog.Connection,
+  person_id: String,
+  outcome: audit.Outcome,
+) -> Result(Nil, StoreError) {
+  record(tx, audit.Person(person_id), "sign_in", person_id, outcome)
+}
+
+fn standing(
+  disabled disabled: Bool,
+  admitted admitted: Bool,
+) -> domain.Standing {
+  case disabled, admitted {
+    True, _ -> domain.ShutOut
+    False, True -> domain.Admitted
+    False, False -> domain.Waiting
   }
 }
 
@@ -175,7 +187,7 @@ fn read_session(
           subject: row.subject,
           name: row.name,
         ),
-        disabled: row.disabled,
+        standing: standing(row.disabled, row.admitted),
         age: row.age,
         idle: row.idle,
         unconfirmed: row.unconfirmed,
@@ -277,7 +289,7 @@ fn read_person(
             subject: row.subject,
             name: row.name,
           ),
-          disabled: row.disabled,
+          standing: standing(row.disabled, row.admitted),
           vouched: case row.refused {
             True -> None
             False -> Some(row.vouched)
@@ -298,7 +310,7 @@ fn list_people(db: pog.Connection) -> Result(List(ports.Known), StoreError) {
         subject: row.subject,
         name: row.name,
       ),
-      disabled: row.disabled,
+      standing: standing(row.disabled, row.admitted),
       vouched: case row.refused {
         True -> None
         False -> Some(row.vouched)

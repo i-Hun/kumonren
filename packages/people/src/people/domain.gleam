@@ -27,6 +27,28 @@ pub const attempt_limit = 600
 
 const name_limit = 200
 
+/// Who enters a company without the approval of an administrator.
+pub type Door {
+  Everybody
+  /// Nobody but the person whom the provider knows by this subject.
+  ApprovedOnly(but: Option(String))
+}
+
+pub fn enters_without_approval(door: Door, subject: String) -> Bool {
+  case door {
+    Everybody -> True
+    ApprovedOnly(but:) -> but == Some(subject)
+  }
+}
+
+/// How the installation stands to a person, whatever the provider says of them.
+pub type Standing {
+  /// They asked to come in, and no administrator has answered.
+  Waiting
+  Admitted
+  ShutOut
+}
+
 pub type Person {
   Person(id: String, issuer: String, subject: String, name: String)
 }
@@ -35,7 +57,7 @@ pub type Person {
 pub type Session {
   Session(
     person: Person,
-    disabled: Bool,
+    standing: Standing,
     age: Int,
     idle: Int,
     /// Since the provider confirmed the person.
@@ -55,7 +77,7 @@ pub type Verdict {
 /// before a change of it is over.
 pub fn judge(session: Session, issuer: String) -> Verdict {
   let over =
-    session.disabled
+    session.standing != Admitted
     || session.person.issuer != issuer
     || session.age >= age_limit
     || session.idle >= idle_limit
@@ -72,14 +94,14 @@ pub fn judge(session: Session, issuer: String) -> Verdict {
 /// A person who can start or continue work without a browser.
 pub fn is_active(
   person: Person,
-  disabled disabled: Bool,
+  standing standing: Standing,
   vouched vouched: Option(Int),
 ) -> Bool {
-  case vouched {
-    _ if disabled -> False
-    _ if person.issuer == local_issuer -> True
-    Some(age) -> age < vouched_limit
-    None -> False
+  case standing, vouched {
+    Waiting, _ | ShutOut, _ -> False
+    Admitted, _ if person.issuer == local_issuer -> True
+    Admitted, Some(age) -> age < vouched_limit
+    Admitted, None -> False
   }
 }
 

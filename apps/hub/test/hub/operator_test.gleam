@@ -29,6 +29,7 @@ fn someone(db: pog.Connection, name: String) -> Person {
     people.sign_in_company(
       people.postgres(db),
       provider,
+      door: people.Everybody(first_administrator: None),
       attempt:,
       state:,
       code: "code",

@@ -19,7 +19,7 @@ The registry, the skills and the approvals ask the caller what a person may do a
 3. **A hidden scope looks absent.** Whoever may not use a scope gets the same answer as for one that does not exist. "Refused" is only for people who belong to it.
 4. **Every step asks the database.** Nothing is cached and no token carries a role, so a role that was taken away is gone for the next step. A step that already began is finished. A change of roles checks the right of its author under the lock of the change.
 5. **The last change decides.** Changes are only added, so the table is also the record of who gave what to whom. The last administrator cannot be removed by a request.
-6. **The first administrator is named by the installation**, not by a request: the local user on one computer, in a company a command of the hub.
+6. **The first administrator is named by the installation**, not by a request: the local user on one computer, in a company `KUMOREN_FIRST_ADMINISTRATOR` or a command.
 
 `packages/rights` answers two questions: in which scopes may this person do this, and may they do it here. The first answer is the `scopes` that the registry and the skills take.
 

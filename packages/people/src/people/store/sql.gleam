@@ -296,6 +296,7 @@ pub type ListPeopleRow {
     subject: String,
     name: String,
     disabled: Bool,
+    admitted: Bool,
     refused: Bool,
     vouched: Int,
   )
@@ -316,14 +317,16 @@ pub fn list_people(
     use subject <- decode.field(2, decode.string)
     use name <- decode.field(3, decode.string)
     use disabled <- decode.field(4, decode.bool)
-    use refused <- decode.field(5, decode.bool)
-    use vouched <- decode.field(6, decode.int)
+    use admitted <- decode.field(5, decode.bool)
+    use refused <- decode.field(6, decode.bool)
+    use vouched <- decode.field(7, decode.int)
     decode.success(ListPeopleRow(
       id:,
       issuer:,
       subject:,
       name:,
       disabled:,
+      admitted:,
       refused:,
       vouched:,
     ))
@@ -337,6 +340,7 @@ select
   subject,
   name,
   disabled_at is not null as disabled,
+  admitted_at is not null as admitted,
   confirmed_at is null as refused,
   coalesce(floor(extract(epoch from clock_timestamp() - confirmed_at))::integer, 0)
     as vouched
@@ -400,6 +404,7 @@ pub type ReadPersonRow {
     subject: String,
     name: String,
     disabled: Bool,
+    admitted: Bool,
     refused: Bool,
     vouched: Int,
   )
@@ -421,14 +426,16 @@ pub fn read_person(
     use subject <- decode.field(2, decode.string)
     use name <- decode.field(3, decode.string)
     use disabled <- decode.field(4, decode.bool)
-    use refused <- decode.field(5, decode.bool)
-    use vouched <- decode.field(6, decode.int)
+    use admitted <- decode.field(5, decode.bool)
+    use refused <- decode.field(6, decode.bool)
+    use vouched <- decode.field(7, decode.int)
     decode.success(ReadPersonRow(
       id:,
       issuer:,
       subject:,
       name:,
       disabled:,
+      admitted:,
       refused:,
       vouched:,
     ))
@@ -442,6 +449,7 @@ select
   subject,
   name,
   disabled_at is not null as disabled,
+  admitted_at is not null as admitted,
   confirmed_at is null as refused,
   coalesce(floor(extract(epoch from clock_timestamp() - confirmed_at))::integer, 0)
     as vouched
@@ -467,6 +475,7 @@ pub type ReadSessionRow {
     subject: String,
     name: String,
     disabled: Bool,
+    admitted: Bool,
     age: Int,
     idle: Int,
     unconfirmed: Int,
@@ -490,16 +499,18 @@ pub fn read_session(
     use subject <- decode.field(2, decode.string)
     use name <- decode.field(3, decode.string)
     use disabled <- decode.field(4, decode.bool)
-    use age <- decode.field(5, decode.int)
-    use idle <- decode.field(6, decode.int)
-    use unconfirmed <- decode.field(7, decode.int)
-    use refresh_token <- decode.field(8, decode.optional(decode.bit_array))
+    use admitted <- decode.field(5, decode.bool)
+    use age <- decode.field(6, decode.int)
+    use idle <- decode.field(7, decode.int)
+    use unconfirmed <- decode.field(8, decode.int)
+    use refresh_token <- decode.field(9, decode.optional(decode.bit_array))
     decode.success(ReadSessionRow(
       person_id:,
       issuer:,
       subject:,
       name:,
       disabled:,
+      admitted:,
       age:,
       idle:,
       unconfirmed:,
@@ -513,6 +524,7 @@ pub fn read_session(
   p.subject,
   p.name,
   p.disabled_at is not null as disabled,
+  p.admitted_at is not null as admitted,
   floor(extract(epoch from clock_timestamp() - s.started_at))::integer as age,
   floor(extract(epoch from clock_timestamp() - s.seen_at))::integer as idle,
   floor(extract(epoch from clock_timestamp() - s.confirmed_at))::integer as unconfirmed,
@@ -534,11 +546,12 @@ where s.id = $1;
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type SavePersonRow {
-  SavePersonRow(id: String, name: String)
+  SavePersonRow(id: String, name: String, admitted: Bool)
 }
 
 /// Locks the person until the session is written, so a person who is being
-/// disabled gets none.
+/// disabled gets none. $5 lets the person in; without it a new one waits, and one
+/// who was let in earlier stays.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -549,29 +562,37 @@ pub fn save_person(
   arg_2: String,
   arg_3: String,
   arg_4: String,
+  arg_5: Bool,
 ) -> Result(pog.Returned(SavePersonRow), pog.QueryError) {
   let decoder = {
     use id <- decode.field(0, decode.string)
     use name <- decode.field(1, decode.string)
-    decode.success(SavePersonRow(id:, name:))
+    use admitted <- decode.field(2, decode.bool)
+    decode.success(SavePersonRow(id:, name:, admitted:))
   }
 
   "-- Locks the person until the session is written, so a person who is being
--- disabled gets none.
-insert into people.person (id, issuer, subject, name, confirmed_at)
-values ($1, $2, $3, $4, clock_timestamp())
+-- disabled gets none. $5 lets the person in; without it a new one waits, and one
+-- who was let in earlier stays.
+insert into people.person (id, issuer, subject, name, confirmed_at, admitted_at)
+values (
+  $1, $2, $3, $4, clock_timestamp(),
+  case when $5 then clock_timestamp() end
+)
 on conflict (issuer, subject) do update
 set
   name = excluded.name,
-  confirmed_at = clock_timestamp()
+  confirmed_at = clock_timestamp(),
+  admitted_at = coalesce(people.person.admitted_at, excluded.admitted_at)
 where people.person.disabled_at is null
-returning id, name;
+returning id, name, admitted_at is not null as admitted;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
   |> pog.parameter(pog.text(arg_2))
   |> pog.parameter(pog.text(arg_3))
   |> pog.parameter(pog.text(arg_4))
+  |> pog.parameter(pog.bool(arg_5))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -586,7 +607,7 @@ pub type SetDisabledRow {
   SetDisabledRow(id: String)
 }
 
-/// Letting a person in again brings back nothing: the provider has to vouch anew.
+/// Letting a person in brings back nothing: the provider has to vouch anew.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -601,10 +622,14 @@ pub fn set_disabled(
     decode.success(SetDisabledRow(id:))
   }
 
-  "-- Letting a person in again brings back nothing: the provider has to vouch anew.
+  "-- Letting a person in brings back nothing: the provider has to vouch anew.
 update people.person
 set
   disabled_at = case when $2 then coalesce(disabled_at, clock_timestamp()) end,
+  admitted_at = case
+    when $2 then admitted_at
+    else coalesce(admitted_at, clock_timestamp())
+  end,
   confirmed_at = null
 where id = $1
 returning id;

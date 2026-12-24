@@ -43,6 +43,10 @@ services:
       KUMOREN_OIDC_CLIENT_SECRET: ${KUMOREN_OIDC_CLIENT_SECRET:-}
       KUMOREN_OIDC_SCOPES: ${KUMOREN_OIDC_SCOPES:-}
       KUMOREN_PUBLIC_URL: ${KUMOREN_PUBLIC_URL:-}
+      # `everybody` whom the provider knows may enter, or only after `approval`.
+      KUMOREN_ADMISSION: ${KUMOREN_ADMISSION:-}
+      # The subject at the provider of the first administrator.
+      KUMOREN_FIRST_ADMINISTRATOR: ${KUMOREN_FIRST_ADMINISTRATOR:-}
       KUMOREN_ENGINE_TOKEN: ${KUMOREN_ENGINE_TOKEN:?run up.sh}
       KUMOREN_TURN_KEY: ${KUMOREN_TURN_KEY:?run up.sh}
       KUMOREN_TURN_KEY_OTHER: ${KUMOREN_TURN_KEY_OTHER:-}

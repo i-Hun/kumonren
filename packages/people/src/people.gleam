@@ -13,12 +13,9 @@
 //// provider has to confirm the person (ADR-0022). It is not a turn token: that one
 //// is in `identity` and belongs to an engine.
 
-import gleam/bit_array
-import gleam/crypto
 import gleam/erlang/process
 import gleam/list
 import gleam/option.{type Option}
-import gleam/otp/actor
 import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
 import gleam/string
@@ -80,6 +77,8 @@ pub type Refusal {
   /// The provider said no, or its answer did not pass a check.
   ProviderRefused(detail: String)
   PersonDisabled
+  /// Their request is kept, and an administrator has not let them in yet.
+  AwaitingApproval
   UnknownPerson
   /// The local user cannot be disabled.
   LocalUser
@@ -122,11 +121,7 @@ pub fn in_transaction(tx: pog.Connection) -> Store {
 /// Loads the settings and keys of the provider in the background. The hub starts
 /// without them; until they come every sign-in gives `TryAgain`.
 pub fn supervised(settings: Settings) -> ChildSpecification(Nil) {
-  use <- supervision.worker
-  case provider.start(to_settings(settings)) {
-    Ok(pid) -> Ok(actor.Started(pid:, data: Nil))
-    Error(reason) -> Error(actor.InitFailed(reason))
-  }
+  provider.supervised(to_settings(settings))
 }
 
 pub fn provider(settings: Settings) -> Provider {
@@ -154,29 +149,24 @@ pub fn custom_provider(
       NotSignedIn
       | AttemptRefused
       | PersonDisabled
+      | AwaitingApproval
       | UnknownPerson
       | LocalUser
       | TryAgain(..)
       | Failed(..) -> ports.Unanswered(string.inspect(refusal))
     }
   }
-  let confirmed = fn(confirmed) {
-    let Confirmed(subject:, name:, refresh_token:) = confirmed
+  let answer = fn(answer) {
+    use Confirmed(subject:, name:, refresh_token:) <- result.map(
+      result.map_error(answer, error),
+    )
     ports.Confirmed(subject:, name:, refresh_token:)
   }
   ports.Provider(
     issuer:,
     sign_in_url: fn(attempt) { sign_in_url(attempt) |> result.map_error(error) },
-    exchange: fn(code, attempt) {
-      exchange(code, attempt)
-      |> result.map(confirmed)
-      |> result.map_error(error)
-    },
-    refresh: fn(token, subject) {
-      refresh(token, subject)
-      |> result.map(confirmed)
-      |> result.map_error(error)
-    },
+    exchange: fn(code, attempt) { exchange(code, attempt) |> answer },
+    refresh: fn(token, subject) { refresh(token, subject) |> answer },
   )
 }
 
@@ -211,26 +201,38 @@ pub fn returned_error(error: String) -> Refusal {
   provider.returned(error) |> provider_refusal
 }
 
-/// `state` and `code` are what the browser brought back.
+/// Who enters without the approval of an administrator: everybody whom the
+/// provider knows, or only whom it knows by the subject `first_administrator`.
+pub type Door {
+  Everybody(first_administrator: Option(String))
+  ApprovedOnly(first_administrator: Option(String))
+}
+
+/// `state` and `code` are what the browser brought back. Whoever may not enter
+/// yet leaves a request; whoever was let in once needs no approval again.
 pub fn sign_in_company(
   store: Store,
   provider: Provider,
+  door door: Door,
   attempt attempt: Attempt,
   state state: String,
   code code: String,
 ) -> Result(SignedIn, Refusal) {
   let secret = secret.new()
-  sign_in_company.handle(
-    store,
-    provider,
-    secret,
-    sign_in_company.Command(attempt:, state:, code:, person_id: new_id()),
-  )
+  let door = case door {
+    Everybody(..) -> domain.Everybody
+    ApprovedOnly(first_administrator:) ->
+      domain.ApprovedOnly(first_administrator)
+  }
+  let person_id = secret.new_id()
+  sign_in_company.Command(attempt:, state:, code:, person_id:, door:)
+  |> sign_in_company.handle(store, provider, secret, _)
   |> result.map(signed_in(_, secret))
   |> result.map_error(fn(refusal) {
     case refusal {
       sign_in_company.NotYours -> AttemptRefused
       sign_in_company.Disabled -> PersonDisabled
+      sign_in_company.AwaitingApproval -> AwaitingApproval
       sign_in_company.Provider(error) -> provider_refusal(error)
       sign_in_company.Store(error) -> store_refusal(error)
     }
@@ -261,9 +263,7 @@ pub fn resume_session(
   )
   let wait = fn() { process.sleep(wait_ms) }
   resume_session.handle(store, provider, secret, wait, waits)
-  |> result.map(fn(person) {
-    Visit(to_public(person), form_key: form_key(cookie))
-  })
+  |> result.map(fn(person) { Visit(to_public(person), form_key(cookie)) })
   |> result.map_error(fn(refusal) {
     case refusal {
       resume_session.NotSignedIn -> NotSignedIn
@@ -275,13 +275,7 @@ pub fn resume_session(
 
 /// The `form_key` of the session with this cookie. It says nothing about whether
 /// the session lives.
-pub fn form_key(cookie: String) -> String {
-  case secret.from_text(cookie) {
-    Ok(secret) -> secret.value_for(secret, "form")
-    // Fits no form.
-    Error(Nil) -> secret.value_for(secret.new(), "form")
-  }
-}
+pub const form_key = secret.form_key
 
 /// Ends the session of this browser. The person stays signed in at the provider.
 pub fn sign_out(store: Store, cookie cookie: String) -> Result(Nil, Refusal) {
@@ -293,9 +287,9 @@ pub fn sign_out(store: Store, cookie cookie: String) -> Result(Nil, Refusal) {
 }
 
 /// May work without a browser go on for this person: a turn, an approval, a tool
-/// call. An unknown or disabled person is a no. A person of a company needs the
-/// word of the provider from the last ten hours, and a refusal of the provider
-/// takes it away. An error is not a yes: ask again, and do nothing until then.
+/// call. An unknown, waiting or disabled person is a no. A person of a company
+/// needs the word of the provider from the last ten hours, and a refusal of the
+/// provider takes it away. An error is not a yes: ask again, do nothing until then.
 pub fn is_active(
   store: Store,
   person_id person_id: String,
@@ -303,9 +297,16 @@ pub fn is_active(
   check_person.handle(store, person_id) |> result.map_error(store_refusal)
 }
 
-/// Somebody who signed in at least once. `active` is the answer of `is_active`.
+pub type Standing {
+  /// They asked to come in, and no administrator has answered.
+  Waiting
+  Admitted
+  ShutOut
+}
+
+/// Somebody who signed in or asked to. `active` is the answer of `is_active`.
 pub type Listed {
-  Listed(person: Person, disabled: Bool, active: Bool)
+  Listed(person: Person, standing: Standing, active: Bool)
 }
 
 /// Everybody, by name. For the installation itself: this checks no right.
@@ -313,8 +314,13 @@ pub fn everybody(store: Store) -> Result(List(Listed), Refusal) {
   list_people.handle(store)
   |> result.map(
     list.map(_, fn(listed) {
-      let list_people.Listed(person:, disabled:, active:) = listed
-      Listed(person: to_public(person), disabled:, active:)
+      let list_people.Listed(person:, standing:, active:) = listed
+      let standing = case standing {
+        domain.Waiting -> Waiting
+        domain.Admitted -> Admitted
+        domain.ShutOut -> ShutOut
+      }
+      Listed(person: to_public(person), standing:, active:)
     }),
   )
   |> result.map_error(store_refusal)
@@ -329,7 +335,7 @@ pub fn disable(
   change(store, person_id, True)
 }
 
-/// Lets a person sign in again. It brings back no session.
+/// Lets a person sign in, for the first time or again. It brings back no session.
 pub fn enable(
   store: Store,
   person_id person_id: String,
@@ -364,19 +370,12 @@ pub fn sign_everyone_out(db: pog.Connection) -> Result(SignedOut, Refusal) {
   |> result.map_error(store_refusal)
 }
 
-fn new_id() -> String {
-  crypto.strong_random_bytes(16)
-  |> bit_array.base16_encode
-  |> string.lowercase
-}
-
 fn signed_in(person: domain.Person, secret: secret.Secret) -> SignedIn {
   SignedIn(person: to_public(person), cookie: secret.to_text(secret))
 }
 
 fn to_public(person: domain.Person) -> Person {
-  let domain.Person(id:, issuer:, subject:, name:) = person
-  Person(id:, issuer:, subject:, name:)
+  Person(person.id, person.issuer, person.subject, person.name)
 }
 
 fn to_settings(settings: Settings) -> provider.Settings {

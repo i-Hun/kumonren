@@ -139,7 +139,8 @@ fn start(config: Config) -> Result(Nil, String) {
         |> mist.port(config.port)
       let company = fn(tree) {
         case config.company {
-          Some(settings) -> supervisor.add(tree, people.supervised(settings))
+          Some(company) ->
+            supervisor.add(tree, people.supervised(company.settings))
           None -> tree
         }
       }

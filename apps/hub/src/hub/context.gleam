@@ -9,6 +9,7 @@ import gleam/result
 import gleam/string
 import gleam/time/timestamp
 import history
+import hub/company
 import hub/config.{type Config}
 import hub/gateway.{type Gateway}
 import hub/mattermost/settings as mattermost_settings
@@ -87,6 +88,8 @@ pub type Context {
     people: people.Store,
     /// The provider of the company, or none for one local user.
     company: Option(people.Provider),
+    /// Whom the company lets in without an approval.
+    door: people.Door,
     conversations: Conversations,
     /// Adds an entry to the action log that describes no change of its own.
     record: fn(audit.Action) -> Result(Nil, storage.Failure),
@@ -155,7 +158,10 @@ pub fn build(
   Context(
     access_token: config.access_token,
     people: person_store,
-    company: option.map(config.company, people.provider),
+    company: option.map(config.company, fn(company) {
+      people.provider(company.settings)
+    }),
+    door: company.door(config.company),
     conversations: conversations(db),
     record: audit.record_action(db, _),
     is_active: fn(person_id) { people.is_active(person_store, person_id:) },

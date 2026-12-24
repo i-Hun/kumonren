@@ -3,7 +3,7 @@
 
 import gleam/option.{type Option}
 import people/attempt.{type Attempt}
-import people/domain.{type Person, type Session}
+import people/domain.{type Person, type Session, type Standing}
 
 pub type StoreError {
   /// Not stored, or unknown.
@@ -21,10 +21,9 @@ pub type Store {
   Store(
     /// `False` when this sign-in came back before.
     use_attempt: fn(String) -> Result(Bool, StoreError),
-    /// Writes the person and the session together. No session for a person who is
-    /// disabled: the answer is then `None`.
-    start_session: fn(NewPerson, NewSession) ->
-      Result(Option(Person), StoreError),
+    /// Writes the person and the session together. Only an admitted person gets a
+    /// session; whoever has to wait is written all the same.
+    start_session: fn(NewPerson, NewSession) -> Result(Start, StoreError),
     read_session: fn(String) -> Result(Option(Session), StoreError),
     /// `False` when another request asks the provider already.
     ask_provider: fn(String) -> Result(Bool, StoreError),
@@ -40,21 +39,35 @@ pub type Store {
     /// Like `end_session`, when the person asked for it.
     sign_out: fn(String) -> Result(Nil, StoreError),
     /// `False` when there is no such person.
+    /// Whoever is not disabled any more is admitted too.
     set_disabled: fn(String, Bool) -> Result(Bool, StoreError),
     read_person: fn(String) -> Result(Option(Known), StoreError),
     list_people: fn() -> Result(List(Known), StoreError),
   )
 }
 
-/// `id` is for a person who was never here before.
+/// `id` is for a person who was never here before. `admitted` lets them in. False
+/// takes nothing away from whoever was let in earlier.
 pub type NewPerson {
-  NewPerson(id: String, issuer: String, subject: String, name: String)
+  NewPerson(
+    id: String,
+    issuer: String,
+    subject: String,
+    name: String,
+    admitted: Bool,
+  )
+}
+
+pub type Start {
+  Started(person: Person)
+  Waiting
+  ShutOut
 }
 
 /// A person without a session. `vouched` is the age of the last word of the
 /// provider, and `None` after it refused them.
 pub type Known {
-  Known(person: Person, disabled: Bool, vouched: Option(Int))
+  Known(person: Person, standing: Standing, vouched: Option(Int))
 }
 
 pub type Confirmed {

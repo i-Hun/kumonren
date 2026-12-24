@@ -1,0 +1,239 @@
+//// Who may enter a company, and its first administrator, through the routes.
+
+import audit
+import gleam/bit_array
+import gleam/crypto
+import gleam/erlang/process
+import gleam/http.{Get}
+import gleam/http/response
+import gleam/list
+import gleam/option.{None, Some}
+import gleam/result
+import gleam/string
+import gleam/uri
+import hub/access
+import hub/action_log_support as log
+import hub/company_people
+import hub/context.{type Context, Context}
+import hub/operator
+import hub/router
+import hub/support
+import people.{type Person}
+import pog
+import rights
+import sessions
+import storage
+import wisp.{type Response}
+import wisp/simulate
+
+const page = "https://login.example/authorize?state="
+
+fn fresh_subject() -> String {
+  crypto.strong_random_bytes(8) |> bit_array.base16_encode
+}
+
+/// The whole way of a browser, for a person whom the provider knows.
+fn sign_in(ctx: Context, subject: String) -> Response {
+  let word = people.Confirmed(subject:, name: "Ada", refresh_token: None)
+  let provider =
+    people.custom_provider(
+      issuer: "https://login.example",
+      sign_in_url: fn(attempt) {
+        Ok(page <> uri.percent_encode(people.attempt_state(attempt)))
+      },
+      exchange: fn(_, _) { Ok(word) },
+      refresh: fn(_, _) { Ok(word) },
+    )
+  let ctx = Context(..ctx, company: Some(provider))
+  let begun = router.handle(simulate.request(Get, "/login/company"), ctx)
+  let assert Ok(address) = response.get_header(begun, "location")
+  let assert Ok(#("", state)) = string.split_once(address, page)
+  simulate.request(Get, "/auth/callback?code=good&state=" <> state)
+  |> simulate.header("cookie", log.cookie(begun))
+  |> router.handle(ctx)
+}
+
+fn has_session(response: Response) -> Bool {
+  list.key_filter(response.headers, "set-cookie")
+  |> list.any(string.starts_with(_, "__Host-kumoren="))
+}
+
+fn enters(response: Response) -> Bool {
+  response.status == 303 && has_session(response)
+}
+
+fn found(db: pog.Connection, subject: String) -> people.Listed {
+  let assert Ok(everybody) = people.everybody(people.postgres(db))
+  let assert Ok(listed) =
+    list.find(everybody, fn(listed) { listed.person.subject == subject })
+  listed
+}
+
+fn administers(db: pog.Connection, person: String) -> Bool {
+  rights.check(
+    rights.postgres(db),
+    person:,
+    action: rights.Publish,
+    scope: "company",
+  )
+  |> result.is_ok
+}
+
+fn roles_of(
+  db: pog.Connection,
+  person: String,
+) -> List(#(String, String, String)) {
+  let assert Ok(roles) = rights.current_roles(db)
+  list.filter(roles, fn(role) { role.1 == person })
+}
+
+pub fn a_person_without_an_approval_is_told_to_wait_test() -> Nil {
+  use db <- support.with_database
+  let ctx = Context(..support.hub(db, None), door: people.ApprovedOnly(None))
+  let subject = fresh_subject()
+  let refused = sign_in(ctx, subject)
+  assert refused.status == 403
+  assert !has_session(refused)
+  assert string.contains(
+    simulate.read_body(refused),
+    "Your request to use Kumoren waits for an administrator. Sign in again after they let you in.",
+  )
+  let id = found(db, subject).person.id
+  let assert Ok(text) = operator.run(db, operator.ListPeople)
+  assert string.contains(text, id <> "  waiting  \"Ada\"")
+  let assert Error(_) = operator.run(db, operator.NameAdministrator(id))
+  let assert Ok(_) = operator.run(db, operator.Enable(id))
+  assert enters(sign_in(ctx, subject))
+  assert roles_of(db, id) == []
+}
+
+pub fn the_named_person_becomes_the_first_administrator_test() -> Nil {
+  use db <- support.with_database
+  let store = rights.postgres(db)
+  let local = people.local_user.id
+  let assert Ok(_) = rights.first_administrator(store, person: local)
+  let subject = fresh_subject()
+  let door = people.ApprovedOnly(first_administrator: Some(subject))
+  let ctx = Context(..support.hub(db, None), door:)
+  assert enters(sign_in(ctx, subject))
+  let id = found(db, subject).person.id
+  assert administers(db, id)
+  assert roles_of(db, local) == []
+  let before = log.mark(db)
+  assert enters(sign_in(ctx, subject))
+  assert administers(db, id)
+  assert log.named(log.after(db, before), "role.changed") == []
+  let assert Ok(Nil) = rights.remove_person(store, member: id, by: "test")
+  Nil
+}
+
+/// The setting also counts where everybody may enter, and names nobody else.
+pub fn nobody_but_the_named_person_gets_a_role_test() -> Nil {
+  use db <- support.with_database
+  let subject = fresh_subject()
+  let door = people.Everybody(first_administrator: Some(subject))
+  let ctx = Context(..support.hub(db, None), door:)
+  let other = fresh_subject()
+  assert enters(sign_in(ctx, other))
+  assert roles_of(db, found(db, other).person.id) == []
+  assert enters(sign_in(ctx, subject))
+  let id = found(db, subject).person.id
+  assert administers(db, id)
+  let assert Ok(Nil) =
+    rights.remove_person(rights.postgres(db), member: id, by: "test")
+  Nil
+}
+
+pub fn an_administrator_who_is_there_stays_the_only_one_test() -> Nil {
+  use db <- support.with_database
+  use admin <- company_people.with_administrator(db)
+  let local = people.local_user.id
+  let team = company_people.team_of(db, admin, local)
+  let kept = roles_of(db, local)
+  assert list.contains(kept, #("team/" <> team, local, "member"))
+  let subject = fresh_subject()
+  let door = people.Everybody(first_administrator: Some(subject))
+  assert enters(sign_in(Context(..support.hub(db, None), door:), subject))
+  assert roles_of(db, found(db, subject).person.id) == []
+  assert administers(db, admin)
+  assert roles_of(db, local) == kept
+}
+
+/// Otherwise they would work without the role until somebody asks why.
+pub fn an_appointment_without_an_answer_ends_the_session_test() -> Nil {
+  use db <- support.with_database
+  let subject = fresh_subject()
+  let door = people.Everybody(first_administrator: Some(subject))
+  // Nothing listens there.
+  let address = "postgres://nobody@127.0.0.1:1/nothing"
+  let assert Ok(pool) = storage.pool(process.new_name("no_answer"), address, 1)
+  let assert Ok(gone) = pog.start(pool)
+  let ctx = Context(..support.hub(db, None), door:, db: gone.data)
+  let start = log.mark(db)
+  let refused = sign_in(ctx, subject)
+  assert refused.status == 503
+  assert !has_session(refused)
+  let id = found(db, subject).person.id
+  assert !administers(db, id)
+  assert list.contains(
+    log.who(log.targeting(log.after(db, start), "person/" <> id)),
+    #("sign_out", audit.Person(id), None, audit.Done),
+  )
+  process.send_exit(gone.pid)
+}
+
+/// A question of this person in a conversation of their own.
+fn ask(ctx: Context, person: Person, name: String, text: String) -> String {
+  let found = process.new_subject()
+  let _ = {
+    use id <- access.open_conversation(ctx, person, name)
+    let assert Ok(_) = ctx.accept_message(id, support.fresh("r"), text, "local")
+    process.send(found, id)
+    wisp.ok()
+  }
+  let assert Ok(id) = process.receive(found, within: 0)
+  id
+}
+
+pub fn no_engine_works_for_a_person_who_waits_test() -> Nil {
+  use db <- support.with_database
+  // `is_active` is the one of `people`.
+  let ctx = support.hub(db, None)
+  support.drain(ctx)
+  let person = company_people.waiting(db, "Ada")
+  let id = ask(ctx, person, support.fresh("s"), "Hello")
+  assert support.claim(ctx, support.fresh("claim")) == #(204, "")
+  assert support.states(ctx, id) == [sessions.Failed("person_not_active")]
+}
+
+pub fn no_model_answers_for_a_person_who_waits_test() -> Nil {
+  use db <- support.with_database
+  let sends = process.new_subject()
+  let provider = support.provider(sends, support.model, fn() { Nil })
+  let ctx = support.hub(db, Some(provider))
+  support.drain(ctx)
+  let person = company_people.waiting(db, "Ada")
+  let text = support.fresh("question")
+  let id = ask(ctx, person, support.fresh("s"), text)
+  // A turn that an engine has all the same.
+  let #(claim_key, body) =
+    support.claim_until(
+      Context(..ctx, is_active: fn(_) { Ok(True) }),
+      text,
+      1000,
+    )
+  let turn =
+    support.Turn(
+      id: support.text_of(body, "turn_id"),
+      token: support.text_of(body, "token"),
+      claim_key:,
+    )
+  let body = support.model_body(support.model)
+  assert support.call(ctx, turn, turn.token, "model-calls", "m-1", body)
+    == #(409, "{\"error\":\"turn_stopped\"}")
+  assert support.count(sends) == 0
+  assert support.states(ctx, id) == [sessions.Stopping]
+  let assert #(200, _) =
+    support.call(ctx, turn, turn.token, "stopped", "stopped", [])
+  Nil
+}

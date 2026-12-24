@@ -4,8 +4,9 @@ import ffi
 import gleam/dict
 import gleam/dynamic.{type Dynamic}
 import gleam/dynamic/decode
-import gleam/erlang/process.{type Pid}
 import gleam/list
+import gleam/otp/actor
+import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
 import people/attempt
 import people/ports
@@ -32,8 +33,12 @@ const clock_skew_seconds = 10
 /// atom, so the name is fixed: one provider for an installation.
 const worker = "kumoren_people_provider"
 
-pub fn start(settings: Settings) -> Result(Pid, String) {
-  ffi.oidc_start(worker, settings.issuer, request_ms, clock_skew_seconds)
+pub fn supervised(settings: Settings) -> ChildSpecification(Nil) {
+  use <- supervision.worker
+  case ffi.oidc_start(worker, settings.issuer, request_ms, clock_skew_seconds) {
+    Ok(pid) -> Ok(actor.Started(pid:, data: Nil))
+    Error(reason) -> Error(actor.InitFailed(reason))
+  }
 }
 
 pub fn provider(settings: Settings) -> ports.Provider {

@@ -15,6 +15,7 @@ import gleam/result
 import gleam/string
 import gleam/time/timestamp
 import hub/context.{type Context}
+import hub/first_administrator
 import hub/pages
 import hub/record
 import hub/reply
@@ -54,6 +55,7 @@ pub fn greet(
         people.AttemptRefused
         | people.ProviderRefused(_)
         | people.PersonDisabled
+        | people.AwaitingApproval
         | people.UnknownPerson
         | people.LocalUser
         | people.TryAgain(_)
@@ -180,7 +182,15 @@ fn finish(
     list.key_find(query, "code")
   {
     Ok(attempt), Ok(state), Ok(code) ->
-      people.sign_in_company(ctx.people, provider, attempt:, state:, code:)
+      people.sign_in_company(
+        ctx.people,
+        provider,
+        door: ctx.door,
+        attempt:,
+        state:,
+        code:,
+      )
+      |> result.try(with_first_administrator(ctx, _))
     Ok(_), Ok(_), Error(Nil) ->
       list.key_find(query, "error")
       |> result.unwrap("")
@@ -194,9 +204,10 @@ fn finish(
       case refusal {
         people.ProviderRefused(..) | people.AttemptRefused ->
           record.refused(ctx, "sign_in", "sign_in/company")
-        // The module records who was disabled; the rest is no decision.
+        // The module records who was not let in; the rest is no decision.
         people.NotSignedIn
         | people.PersonDisabled
+        | people.AwaitingApproval
         | people.UnknownPerson
         | people.LocalUser
         | people.TryAgain(_)
@@ -206,6 +217,35 @@ fn finish(
     }
   }
   |> put(request, True, attempt_cookie, "", 0)
+}
+
+/// Appoints the person whom the installation names, at their sign-in: before it
+/// nobody knows their id. Without a clear answer they get no session, so the next
+/// sign-in tries again.
+fn with_first_administrator(
+  ctx: Context,
+  signed_in: people.SignedIn,
+) -> Result(people.SignedIn, people.Refusal) {
+  let person = signed_in.person
+  use <- bool.guard(
+    ctx.door.first_administrator != Some(person.subject),
+    Ok(signed_in),
+  )
+  case first_administrator.appoint(ctx.db, person.id) {
+    Ok(Nil) | Error(first_administrator.AdministratorExists) -> Ok(signed_in)
+    Error(first_administrator.NotActive as refusal)
+    | Error(first_administrator.People(_) as refusal)
+    | Error(first_administrator.Rights(_) as refusal)
+    | Error(first_administrator.Database(_) as refusal) -> {
+      case people.sign_out(ctx.people, cookie: signed_in.cookie) {
+        Ok(Nil) -> Nil
+        // Nobody gets its cookie, so it ends by itself.
+        Error(refusal) ->
+          wisp.log_error("session not ended: " <> string.inspect(refusal))
+      }
+      Error(people.TryAgain("first administrator: " <> string.inspect(refusal)))
+    }
+  }
 }
 
 fn welcome(
@@ -250,6 +290,7 @@ fn refuse(refusal: people.Refusal) -> Response {
       pages.sign_in_failed(pages.ProviderRefused)
     }
     people.PersonDisabled -> pages.sign_in_failed(pages.PersonDisabled)
+    people.AwaitingApproval -> pages.sign_in_failed(pages.AwaitingApproval)
     people.TryAgain(detail:) -> {
       wisp.log_warning("sign-in without an answer: " <> detail)
       pages.sign_in_failed(pages.NoAnswer)

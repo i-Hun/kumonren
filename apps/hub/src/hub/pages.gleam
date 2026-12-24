@@ -47,6 +47,7 @@ pub type Failure {
   StartAgain
   ProviderRefused
   PersonDisabled
+  AwaitingApproval
   NoAnswer
 }
 
@@ -55,6 +56,10 @@ pub fn sign_in_failed(failure: Failure) -> Response {
     StartAgain -> #("This sign-in is no longer valid. Please start again.", 400)
     ProviderRefused -> #("Your company did not let you in.", 403)
     PersonDisabled -> #("An administrator has closed your access.", 403)
+    AwaitingApproval -> #(
+      "Your request to use Kumoren waits for an administrator. Sign in again after they let you in.",
+      403,
+    )
     NoAnswer -> #("Sign-in gives no answer now. Please try again soon.", 503)
   }
   page(

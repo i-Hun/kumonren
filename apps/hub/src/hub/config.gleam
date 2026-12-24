@@ -21,7 +21,6 @@ import hub/turn_key_setting
 import hub/web_ui
 import identity
 import models
-import people
 
 pub type Launcher {
   Launcher(url: String, token: String)
@@ -32,9 +31,9 @@ pub type Config {
     database_url: String,
     /// Bearer token of the local user.
     access_token: String,
-    /// Where the people of a company sign in. Without it the browser too takes
-    /// the token of the local user.
-    company: Option(people.Settings),
+    /// Where the people of a company sign in and who may enter. Without it the
+    /// browser too takes the token of the local user.
+    company: Option(company.Company),
     /// Bearer token with which an engine claims turns.
     engine_token: String,
     /// Signs the token of one turn, and accepts one more key while keys change.

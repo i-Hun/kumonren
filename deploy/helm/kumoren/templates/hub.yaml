@@ -46,6 +46,8 @@ spec:
                 secretKeyRef: {name: {{ $.Values.secret | quote }}, key: KUMOREN_OIDC_CLIENT_SECRET}
             - {name: KUMOREN_OIDC_SCOPES, value: {{ join " " .scopes | quote }}}
             - {name: KUMOREN_PUBLIC_URL, value: {{ required "hub.signIn.publicUrl" .publicUrl | quote }}}
+            - {name: KUMOREN_ADMISSION, value: {{ .admission | quote }}}
+            - {name: KUMOREN_FIRST_ADMINISTRATOR, value: {{ .firstAdministrator | quote }}}
             {{- end }}
             {{- end }}
             {{- range list "KUMOREN_CLAIM_SECONDS" "KUMOREN_MODEL_IMAGE_TOKENS" "KUMOREN_TURN_KEY_OTHER" "KUMOREN_SEND_URL" "KUMOREN_APPROVAL_SECONDS" "KUMOREN_MATTERMOST_URL" "KUMOREN_MATTERMOST_TOKEN" }}

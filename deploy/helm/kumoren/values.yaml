@@ -52,10 +52,10 @@ images:
 hub:
   replicas: 1
   # The commands of the hub for people of a company, in its pod:
-  #   /app/entrypoint.sh run people              everybody who has signed in
+  #   /app/entrypoint.sh run people              everybody who signed in or waits
   #   /app/entrypoint.sh run administrator ID    names the first administrator
   #   /app/entrypoint.sh run disable ID          shuts a person out, ends their roles
-  #   /app/entrypoint.sh run enable ID           lets them sign in again
+  #   /app/entrypoint.sh run enable ID           lets a person sign in who waits or was shut out
   #   /app/entrypoint.sh run team ADMIN_ID NAME PERSON_ID   a team and its member
   # Sign-in at the OpenID Connect provider of your company. Without an issuer the
   # browser takes KUMOREN_TOKEN, the token of the one local user. Register a
@@ -71,6 +71,12 @@ hub:
     # Microsoft Entra ID, give one only for [offline_access]; without it people
     # sign in again every 15 minutes.
     scopes: []
+    # everybody: whom the provider knows may enter. approval: only whom an
+    # administrator let in; the others leave a request and wait.
+    admission: everybody
+    # The subject (claim sub) of a person at the issuer. They enter without an
+    # approval and become the administrator at their sign-in if there is none.
+    firstAdministrator: ""
   # A ConfigMap with the two reports to compare, under the keys reportKeys names.
   # The hub reads them at start. Without reports a turn needs launcher.enabled,
   # which runs the personal agent. A report is stored once under its key without

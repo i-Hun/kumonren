@@ -64,6 +64,41 @@ where id = $1;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `count_sessions` query
+/// defined in `./test/people/db/sql/count_sessions.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type CountSessionsRow {
+  CountSessionsRow(sessions: Int)
+}
+
+/// Runs the `count_sessions` query
+/// defined in `./test/people/db/sql/count_sessions.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn count_sessions(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(CountSessionsRow), pog.QueryError) {
+  let decoder = {
+    use sessions <- decode.field(0, decode.int)
+    decode.success(CountSessionsRow(sessions:))
+  }
+
+  "select count(*)::integer as sessions
+from people.browser_session
+where person_id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A request that began to ask the provider so many seconds ago and died.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of

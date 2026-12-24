@@ -2,7 +2,7 @@
 //// not happen.
 
 import gleam/erlang/process.{type Subject}
-import gleam/option.{type Option, None, Some}
+import gleam/option.{type Option, None}
 import people/domain
 import people/ports
 
@@ -31,11 +31,11 @@ pub fn store(calls: Calls) -> ports.Store {
   ports.Store(
     use_attempt: fn(_) { done(calls, "use_attempt", True) },
     start_session: fn(new, _) {
-      let ports.NewPerson(id:, issuer:, subject:, name:) = new
+      let ports.NewPerson(id:, issuer:, subject:, name:, admitted: _) = new
       done(
         calls,
         "start_session",
-        Some(domain.Person(id:, issuer:, subject:, name:)),
+        ports.Started(domain.Person(id:, issuer:, subject:, name:)),
       )
     },
     read_session: fn(_) { done(calls, "read_session", None) },

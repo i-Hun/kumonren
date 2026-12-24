@@ -1,4 +1,5 @@
-//// Slice: shut a person out, or let them in again. Their sessions end with it.
+//// Slice: shut a person out, or let them in, for the first time or again. Their
+//// sessions end with it.
 
 import gleam/bool
 import gleam/result
