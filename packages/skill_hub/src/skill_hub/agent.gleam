@@ -31,12 +31,11 @@ const tool_characters =
 pub fn read(text: String) -> Result(#(Card, Agent), List(Problem)) {
   use #(fields, below) <- result.try(front_matter.split(text))
   let instructions = string.trim(below)
-  let wrong_text = case string.length(instructions) {
-    0 -> [NoInstructions]
-    length if length > instructions_limit -> [
-      InstructionsTooLong(instructions_limit),
-    ]
-    _ -> []
+  let length = string.length(instructions)
+  let wrong_text = case length == 0, length > instructions_limit {
+    True, _ -> [NoInstructions]
+    _, True -> [InstructionsTooLong(instructions_limit)]
+    _, _ -> []
   }
   let unknown =
     list.filter(fields, fn(field) {
@@ -128,9 +127,9 @@ fn check_tool(text: String) -> Result(Nil, Problem) {
 fn check_skill(text: String) -> Result(Nil, Problem) {
   let named = case string.split(text, "/") {
     ["company", name] -> Ok(#("company", name))
-    ["team" as kind, owner, name] | ["personal" as kind, owner, name]
-      if owner != ""
-    -> Ok(#(kind <> "/" <> owner, name))
+    ["team", "", _] | ["personal", "", _] -> Error(Nil)
+    ["team", owner, name] -> Ok(#("team/" <> owner, name))
+    ["personal", owner, name] -> Ok(#("personal/" <> owner, name))
     _ -> Error(Nil)
   }
   case named {
