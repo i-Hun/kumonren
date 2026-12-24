@@ -29,6 +29,9 @@ pub type Grant {
     agent: String,
     model: String,
     tools: List(String),
+    /// The agent that people wrote and that answers in this turn, as
+    /// `scope/name:version`; none for the agents that everybody has.
+    written_agent: Option(String),
   )
 }
 
@@ -171,6 +174,7 @@ fn grant_to_domain(grant: Grant) -> domain.Grant {
     agent: grant.agent,
     model: grant.model,
     tools: grant.tools,
+    written_agent: grant.written_agent,
   )
 }
 
@@ -182,6 +186,7 @@ fn domain_grant_to_public(grant: domain.Grant) -> Grant {
     agent: grant.agent,
     model: grant.model,
     tools: grant.tools,
+    written_agent: grant.written_agent,
   )
 }
 

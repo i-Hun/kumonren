@@ -16,7 +16,7 @@ The scripts are in [deploy/backup](../deploy/backup). A backup is a directory on
 
 - secrets: the key of the model, of sign-in, of grants (a new one works), Mattermost, Hindsight, the address of `send`;
 - `KUMOREN_MCP_SECRET`. A restore needs the same one: it opens the keys of MCP servers in the database;
-- in Kubernetes the values file and the Secret;
+- in Kubernetes the values file, its Secret and ConfigMaps;
 - one-time sandboxes of teams, and what OpenShell or Kubernetes know about a sandbox. The launcher makes sandboxes anew, so no old credential of one survives;
 - a file that its owner may not read. The backup names it.
 
@@ -46,7 +46,7 @@ Only into a clean installation, with the code of the backup or newer. The script
 
 **Compose.** Move the old `deploy/compose/.env` away, run `docker compose down --volumes`, and as root remove the containers of sandboxes and `/var/lib/kumoren-openshell`. Write the secrets that were not copied into a new `.env`; the restore names a missing one. It makes the other secrets itself.
 
-**Kubernetes.** Make the namespace, an empty database, the admission policy and a Secret with **new** random values. Never take the old tokens, only a `KUMOREN_MCP_SECRET` if you had one. Set `KUMOREN_VALUES` to your values file.
+**Kubernetes.** Make the namespace, an empty database, the admission policy, your ConfigMaps and a Secret with **new** random values. Never take the old tokens, only a `KUMOREN_MCP_SECRET` if you had one. Set `KUMOREN_VALUES` to your values file.
 
 ```sh
 deploy/backup/restore.sh /srv/kumoren-backups/20270115T101500Z \
