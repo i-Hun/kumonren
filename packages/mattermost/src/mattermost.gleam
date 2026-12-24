@@ -1,22 +1,21 @@
 //// Mattermost as a surface of the personal agent: its API, the links of
 //// accounts to people and the posts that were handled.
 
-import ffi
 import gleam/dict
 import gleam/dynamic/decode.{type Decoder}
 import gleam/int
-import gleam/json
 import gleam/list
-import gleam/option.{type Option}
+import gleam/option.{type Option, None}
 import gleam/result
 import gleam/string
 import mattermost/accounts/handler as accounts
 import mattermost/accounts/postgres as account_postgres
-import mattermost/markdown
+import mattermost/hold/postgres as hold_postgres
 import mattermost/ports
 import mattermost/posts/postgres as post_postgres
 import mattermost/rest
 import mattermost/restored/postgres as restored_postgres
+import mattermost/text
 import pog
 
 /// Its functions are for this module.
@@ -41,7 +40,13 @@ pub type Card =
 pub const code_seconds = 600
 
 /// The longest message that Mattermost takes, in characters.
-pub const message_limit = markdown.message_limit
+pub const message_limit = text.message_limit
+
+/// The text as Mattermost takes it.
+pub const limit = text.limit
+
+/// A block that shows the text as it is: nothing in it is a link or an image.
+pub const code_block = text.code_block
 
 /// Of a link code the tables hold only the digest.
 pub fn postgres(db: pog.Connection) -> Store {
@@ -68,6 +73,11 @@ pub fn postgres(db: pog.Connection) -> Store {
     cursor: post_postgres.cursor(db, _),
     move_cursor: fn(channel, ms) { post_postgres.move_cursor(db, channel, ms) },
     floor: fn() { restored_postgres.floor(db) },
+    hold: fn(channel, reason, ms) {
+      hold_postgres.hold(db, channel, reason, ms)
+    },
+    held: hold_postgres.held(db, _),
+    release: hold_postgres.release(db, _),
   )
 }
 
@@ -139,7 +149,7 @@ pub fn accepted(
     person_id:,
     session_id:,
     sequence:,
-    card: option.None,
+    card: None,
   ))
 }
 
@@ -187,15 +197,49 @@ pub fn move_cursor(
   store.move_cursor(channel_id, cursor_ms)
 }
 
+/// Why the posts of a channel wait, `sign_in` or `no_answer`.
+pub type Reason =
+  ports.Reason
+
+pub type Hold =
+  ports.Hold
+
+pub type Held =
+  ports.Held
+
+pub const sign_in = ports.SignIn
+
+pub const no_answer = ports.NoAnswer
+
+/// The posts of this channel wait. `is_new` when it did not wait for this reason
+/// before, so that the bot says it once; `seconds` count from then.
+pub fn hold(
+  store: Store,
+  channel_id: String,
+  reason: Reason,
+  seen_ms seen_ms: Int,
+) -> Result(Held, Failure) {
+  store.hold(channel_id, reason, seen_ms)
+}
+
+pub fn held(store: Store, channel_id: String) -> Result(Option(Hold), Failure) {
+  store.held(channel_id)
+}
+
+pub fn release(store: Store, channel_id: String) -> Result(Nil, Failure) {
+  store.release(channel_id)
+}
+
 /// What `restored` did.
 pub type Restored {
   Restored(codes: Int, links: Int, posts: Int)
 }
 
 /// Drops every link code and every link of an account, closes every post that
-/// waits for a result and lets no post written before now be read again.
-/// `overlap_ms` is how far the reader looks back behind a cursor. A repeat only
-/// moves the floor forward. For a restored database, by the installation itself.
+/// waits for a result, forgets which channels wait and lets no post written
+/// before now be read again. `overlap_ms` is how far the reader looks back behind
+/// a cursor. A repeat only moves the floor forward. For a restored database, by
+/// the installation itself.
 pub fn restored(
   db: pog.Connection,
   overlap_ms overlap_ms: Int,
@@ -255,13 +299,6 @@ pub fn partner(name: String, bot bot: String) -> Result(String, NoPartner) {
   }
 }
 
-/// The text as Mattermost takes it.
-pub const limit = markdown.limit
-
-/// A block that shows the text as it is: no links, images or mentions of it
-/// work.
-pub const code_block = markdown.code_block
-
 /// A channel that the bot is in. `last_post_at` is in milliseconds.
 pub type Channel {
   /// `kind` "D" is a direct channel of two accounts.
@@ -279,42 +316,27 @@ pub type Post {
     kind: String,
     create_at: Int,
     delete_at: Int,
+    files: List(File),
   )
 }
 
-/// It never holds the token or a body.
-pub type ApiFailure {
-  Refused(status: Int)
-  NoReply(ffi.HttpFailure)
-  ReplyTooLong(bytes: Int)
-  ReplyNotText
-  UnexpectedReply(json.DecodeError)
-  UnexpectedId(id: String)
+/// A file of a post.
+pub type File {
+  File(id: String, name: String, bytes: Int)
 }
+
+/// The most files of one post.
+pub const post_files = 10
+
+/// Why a call of the bot failed. It never holds the token or a body.
+pub type ApiFailure =
+  rest.Failure
+
+/// The server answered with this status, which is not 2xx.
+pub const refused = rest.Refused
 
 /// Why, in words for the log.
-pub fn api_failure_to_string(failure: ApiFailure) -> String {
-  case failure {
-    Refused(status:) -> "status " <> int.to_string(status)
-    NoReply(ffi.HttpTimeout) -> "timeout"
-    NoReply(ffi.HttpTls) -> "TLS was refused"
-    NoReply(ffi.HttpUnreachable) -> "unreachable"
-    NoReply(ffi.HttpBroken) -> "broken connection"
-    ReplyTooLong(bytes: _) -> "the reply is too long"
-    ReplyNotText -> "the reply is not text"
-    UnexpectedReply(_) -> "an unexpected reply"
-    UnexpectedId(id: _) -> "an id with unexpected characters"
-  }
-}
-
-fn api_failure(failure: rest.Failure) -> ApiFailure {
-  case failure {
-    rest.Refused(status:) -> Refused(status:)
-    rest.NoReply(failure) -> NoReply(failure)
-    rest.TooLong(bytes:) -> ReplyTooLong(bytes:)
-    rest.NotText -> ReplyNotText
-  }
-}
+pub const api_failure_to_string = rest.failure_to_string
 
 /// The calls of the bot.
 pub type Api {
@@ -323,8 +345,12 @@ pub type Api {
     channels: fn() -> Result(List(Channel), ApiFailure),
     /// Posts of a channel changed since this time in milliseconds.
     posts: fn(String, Int) -> Result(List(Post), ApiFailure),
-    /// Channel and message.
-    send: fn(String, String) -> Result(Nil, ApiFailure),
+    /// Channel, message and the ids of up to `post_files` uploaded files.
+    send: fn(String, String, List(String)) -> Result(Nil, ApiFailure),
+    /// The content of a file; `None` if the bot cannot have it.
+    file: fn(String) -> Result(Option(BitArray), ApiFailure),
+    /// Channel, name and content; the id for `send`.
+    upload: fn(String, String, BitArray) -> Result(String, ApiFailure),
   )
 }
 
@@ -333,53 +359,29 @@ pub fn http(url: String, token: String) -> Api {
   let base = url <> "/api/v4"
   Api(
     me: fn() {
-      read(base <> "/users/me", token, decode.at(["id"], decode.string))
+      rest.read(base <> "/users/me", token, decode.at(["id"], decode.string))
     },
     channels: fn() {
-      read(base <> "/users/me/channels", token, decode.list(channel_decoder()))
+      decode.list(channel_decoder())
+      |> rest.read(base <> "/users/me/channels", token, _)
     },
     posts: fn(channel_id, since) {
       // The id goes into the address.
-      use id <- result.try(identifier(channel_id))
+      use id <- result.try(rest.identifier(channel_id))
       let path = "/channels/" <> id <> "/posts?since=" <> int.to_string(since)
-      read(base <> path, token, posts_decoder())
+      rest.read(base <> path, token, posts_decoder())
     },
-    send: fn(channel_id, message) {
-      json.object([
-        #("channel_id", json.string(channel_id)),
-        #("message", json.string(message)),
-      ])
-      |> json.to_string
-      |> rest.post(base <> "/posts", token, _)
-      |> result.replace(Nil)
-      |> result.map_error(api_failure)
+    send: fn(channel_id, message, files) {
+      rest.send(base, token, channel_id, message, files)
+    },
+    file: fn(file_id) {
+      use id <- result.try(rest.identifier(file_id))
+      rest.get_file(base <> "/files/" <> id, token)
+    },
+    upload: fn(channel_id, name, content) {
+      rest.upload(base, token, channel_id, name, content)
     },
   )
-}
-
-fn read(
-  url: String,
-  token: String,
-  decoder: Decoder(a),
-) -> Result(a, ApiFailure) {
-  use body <- result.try(rest.get(url, token) |> result.map_error(api_failure))
-  decoded(body, decoder)
-}
-
-fn identifier(id: String) -> Result(String, ApiFailure) {
-  let safe =
-    string.to_graphemes(id)
-    |> list.all(fn(letter) {
-      string.contains("abcdefghijklmnopqrstuvwxyz0123456789", letter)
-    })
-  case safe && id != "" {
-    True -> Ok(id)
-    False -> Error(UnexpectedId(id:))
-  }
-}
-
-fn decoded(body: String, decoder: Decoder(a)) -> Result(a, ApiFailure) {
-  json.parse(body, decoder) |> result.map_error(UnexpectedReply)
 }
 
 fn channel_decoder() -> Decoder(Channel) {
@@ -398,10 +400,35 @@ fn posts_decoder() -> Decoder(List(Post)) {
     use kind <- decode.field("type", decode.string)
     use create_at <- decode.field("create_at", decode.int)
     use delete_at <- decode.field("delete_at", decode.int)
-    decode.success(Post(id:, user_id:, message:, kind:, create_at:, delete_at:))
+    use files <- decode.then(files_decoder())
+    decode.success(Post(
+      id:,
+      user_id:,
+      message:,
+      kind:,
+      create_at:,
+      delete_at:,
+      files:,
+    ))
   }
   // `posts` also holds the older roots of threads; `order` names the answer.
   use order <- decode.field("order", decode.list(decode.string))
   use posts <- decode.field("posts", decode.dict(decode.string, post))
   decode.success(list.filter_map(order, dict.get(posts, _)))
+}
+
+/// A post without files has none of these fields, or null in them.
+fn files_decoder() -> Decoder(List(File)) {
+  let file = {
+    use id <- decode.field("id", decode.string)
+    use name <- decode.field("name", decode.string)
+    use bytes <- decode.field("size", decode.int)
+    decode.success(File(id:, name:, bytes:))
+  }
+  decode.optionally_at(
+    ["metadata", "files"],
+    None,
+    decode.optional(decode.list(file)),
+  )
+  |> decode.map(option.unwrap(_, []))
 }

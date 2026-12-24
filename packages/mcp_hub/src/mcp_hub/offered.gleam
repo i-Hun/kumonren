@@ -12,6 +12,17 @@ pub type Text {
   Unreadable(problem: String)
 }
 
+/// The same catalog with only the tools that `names` hold, as `server/tool`, or
+/// as `server/*` for all of a server.
+pub fn only(store: ports.Catalog, names: List(String)) -> ports.Catalog {
+  let named = fn(server, tool) {
+    list.contains(names, catalog.reference(server, tool))
+  }
+  ports.Catalog(..store, offers: fn(server, tool) {
+    store.offers(server, tool) && { named(server, tool) || named(server, "*") }
+  })
+}
+
 /// The text of a server that is in use, or nothing when none was published.
 pub fn server(
   store: ports.Catalog,
@@ -20,7 +31,11 @@ pub fn server(
   use body <- result.map(store.body(entry))
   use body <- option.map(body)
   case catalog.read(body) {
-    Ok(server) -> Readable(server)
+    Ok(server) -> {
+      let offered = fn(tool: Tool) { store.offers(entry.name, tool.name) }
+      let tools = list.filter(server.tools, offered)
+      Readable(catalog.Server(..server, tools:))
+    }
     Error(problem) ->
       Unreadable(
         "server " <> entry.name <> ": " <> catalog.problem_to_string(problem),

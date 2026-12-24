@@ -102,7 +102,10 @@ pub fn a_strong_model_gets_bash_and_all_result_tools_test() -> Nil {
   let #(_, requests, _, _) = run(Free, [], "bash")
   let assert [first, ..] = requests
   assert tools(first)
-    == ["bash", "tasks", "skills", "list_results", "read_result", "edit_result"]
+    == [
+      "bash", "get_file", "send_file", "tasks", "skills", "list_results",
+      "read_result", "edit_result",
+    ]
   let prompt = system(first)
   assert string.starts_with(prompt, "You are an assistant agent.")
   assert string.contains(prompt, "a minimal framework")
@@ -115,8 +118,8 @@ pub fn a_guided_model_gets_every_sandbox_tool_test() -> Nil {
   let assert [first, ..] = requests
   assert tools(first)
     == [
-      "read", "search", "write", "edit", "bash", "tasks", "skills",
-      "read_result",
+      "read", "search", "write", "edit", "bash", "get_file", "send_file",
+      "tasks", "skills", "read_result",
     ]
   let prompt = system(first)
   assert string.starts_with(prompt, "You are an assistant agent.")
@@ -124,6 +127,25 @@ pub fn a_guided_model_gets_every_sandbox_tool_test() -> Nil {
   assert string.contains(prompt, "they run one after another in your order")
   assert names_only(prompt, tools(first))
   assert keeps_the_rules_of_the_sandbox(prompt)
+}
+
+/// The prompt is put together from parts that other prompts share.
+pub fn a_guided_model_gets_every_rule_test() -> Nil {
+  let #(_, requests, _, _) = run(Guided, [], "bash")
+  let assert [first, ..] = requests
+  let prompt = system(first)
+  use rule <- list.each([
+    "You answer questions and do tasks with files, data and commands.",
+    "Correctness comes first, then simplicity.",
+    "Long tool results are shortened for you: read_result reads one back.",
+    "Put independent calls of read, search and read_result into one reply; wait for a result only when the next call depends on it.",
+    "- Use read, search, write and edit for files, and bash for other commands.",
+    "- An empty or partial result: try another way, not the same call. After a failed edit read the file again before the next one.",
+    "- A question: find the facts, answer and stop.",
+    "- Fix the cause, not the symptom.",
+    "# Answer\n- Do everything the task asks, to the end",
+  ])
+  assert #(rule, string.contains(prompt, rule)) == #(rule, True)
 }
 
 /// A prompt must not send the model to a tool that its profile does not have.
@@ -180,9 +202,10 @@ pub fn a_one_time_sandbox_is_not_said_to_keep_its_files_test() -> Nil {
   // The board is the person's own, not the team's.
   assert !list.contains(tools(first), "tasks")
   assert !string.contains(prompt, "board")
+  assert !string.contains(prompt, "tasks)")
   assert names_only(prompt, tools(first))
   assert string.contains(
     prompt,
-    "Its home directory is empty at the start of this turn and is deleted when the turn ends, so give the results in your answer.",
+    "Its home directory is empty at the start of this turn and is deleted when the turn ends, so give the results in your answer or with send_file.",
   )
 }

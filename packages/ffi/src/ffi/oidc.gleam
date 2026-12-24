@@ -5,7 +5,9 @@
 
 import exception
 import ffi/application
+import ffi/oidc_options
 import gleam/bit_array
+import gleam/bool
 import gleam/dict.{type Dict}
 import gleam/dynamic.{type Dynamic}
 import gleam/dynamic/decode.{type Decoder}
@@ -102,7 +104,7 @@ pub fn start(
     clock_skew_seconds,
   )
   start_worker(
-    named([
+    oidc_options.named([
       #(
         "name",
         dynamic.array([
@@ -114,9 +116,14 @@ pub fn start(
       #("backoff_type", atom.to_dynamic(atom.create("random_exponential"))),
       #(
         "provider_configuration_opts",
-        named([
-          #("request_opts", request_options(timeout_ms)),
-          #("quirks", named([#("document_overrides", always_known())])),
+        oidc_options.named([
+          #("request_opts", oidc_options.request_options(timeout_ms)),
+          #(
+            "quirks",
+            oidc_options.named([
+              #("document_overrides", oidc_options.always_known()),
+            ]),
+          ),
         ]),
       ),
     ]),
@@ -125,27 +132,38 @@ pub fn start(
 }
 
 /// The address of the provider where the person signs in. The provider has to
-/// return `state` and prove that it saw `nonce`; `verifier` is for PKCE.
+/// return `state` and prove that it saw `nonce`; `verifier` is for PKCE. `others`
+/// are more parameters of the request. `oidcc` puts them also into a request that
+/// it pushes to the provider or signs.
 pub fn sign_in_url(
   client: Client(failure),
   scopes: List(String),
   state: String,
   nonce: String,
   verifier: String,
+  others: List(#(String, String)),
 ) -> Result(String, failure) {
   use <- apart(client)
   create_redirect_url(
     atom.create(client.name),
     client.id,
     client.secret,
-    named([
+    oidc_options.named([
       #("redirect_uri", dynamic.string(client.redirect_uri)),
       #("scopes", dynamic.list(list.map(scopes, dynamic.string))),
       #("state", dynamic.string(state)),
       #("nonce", dynamic.string(nonce)),
       #("pkce_verifier", dynamic.string(verifier)),
-      #("preferred_auth_methods", secret_methods()),
-      #("request_opts", request_options(client.timeout_ms)),
+      #(
+        "url_extension",
+        dynamic.list(
+          list.map(others, fn(other) {
+            dynamic.array([dynamic.string(other.0), dynamic.string(other.1)])
+          }),
+        ),
+      ),
+      #("preferred_auth_methods", oidc_options.secret_methods()),
+      #("request_opts", oidc_options.request_options(client.timeout_ms)),
     ]),
   )
   |> result.map_error(failure(client, _))
@@ -154,6 +172,25 @@ pub fn sign_in_url(
     |> bit_array.to_string
     |> result.replace_error(client.untrusted("address"))
   })
+}
+
+/// The scopes that the provider names in its settings, none when it does not say.
+pub fn scopes_supported(
+  client: Client(failure),
+) -> Result(Option(List(String)), failure) {
+  use <- apart(client)
+  // `#oidcc_provider_configuration{}`, or `undefined` until it is loaded.
+  let settings = provider_settings(atom.create(client.name))
+  use <- bool.guard(
+    settings == atom.to_dynamic(atom.create("undefined")),
+    Error(client.unanswered("provider_not_ready")),
+  )
+  let named = decode.list(decode.string) |> decode.map(Some)
+  decode.run(
+    settings,
+    decode.at([8], decode.one_of(named, [decode.success(None)])),
+  )
+  |> result.replace_error(client.untrusted("provider_settings"))
 }
 
 /// Exchanges the code of a finished sign-in. Only this client may be named as
@@ -170,13 +207,13 @@ pub fn exchange(
     atom.create(client.name),
     client.id,
     client.secret,
-    named([
+    oidc_options.named([
       #("redirect_uri", dynamic.string(client.redirect_uri)),
       #("nonce", dynamic.string(nonce)),
       #("pkce_verifier", dynamic.string(verifier)),
       #("trusted_audiences", dynamic.list([])),
-      #("preferred_auth_methods", secret_methods()),
-      #("request_opts", request_options(client.timeout_ms)),
+      #("preferred_auth_methods", oidc_options.secret_methods()),
+      #("request_opts", oidc_options.request_options(client.timeout_ms)),
     ]),
   )
   |> confirmed(client, _)
@@ -194,11 +231,11 @@ pub fn refresh(
     atom.create(client.name),
     client.id,
     client.secret,
-    named([
+    oidc_options.named([
       #("expected_subject", dynamic.string(subject)),
       #("trusted_audiences", dynamic.list([])),
-      #("preferred_auth_methods", secret_methods()),
-      #("request_opts", request_options(client.timeout_ms)),
+      #("preferred_auth_methods", oidc_options.secret_methods()),
+      #("request_opts", oidc_options.request_options(client.timeout_ms)),
     ]),
   )
   |> confirmed(client, _)
@@ -275,41 +312,6 @@ fn failure(client: Client(failure), reason: Dynamic) -> failure {
   }
 }
 
-/// Some providers do what we need and do not say it: Microsoft Entra ID names
-/// neither refresh tokens nor PKCE, and `oidcc` would then use neither. A provider
-/// that really has no PKCE ignores its fields, as OAuth demands.
-fn always_known() -> Dynamic {
-  let texts = fn(values) { dynamic.list(list.map(values, dynamic.string)) }
-  dynamic.properties([
-    #(
-      dynamic.string("grant_types_supported"),
-      texts(["authorization_code", "refresh_token"]),
-    ),
-    #(dynamic.string("code_challenge_methods_supported"), texts(["S256"])),
-  ])
-}
-
-/// How the client proves its secret. By itself `oidcc` prefers a token signed
-/// with the secret when the provider knows how to read one, and a provider such as
-/// Keycloak refuses it from a client that has only a secret.
-fn secret_methods() -> Dynamic {
-  list.map(["client_secret_post", "client_secret_basic"], fn(method) {
-    atom.to_dynamic(atom.create(method))
-  })
-  |> dynamic.list
-}
-
-fn request_options(timeout_ms: Int) -> Dynamic {
-  named([#("timeout", dynamic.int(timeout_ms))])
-}
-
-fn named(options: List(#(String, Dynamic))) -> Dynamic {
-  list.map(options, fn(option) {
-    #(atom.to_dynamic(atom.create(option.0)), option.1)
-  })
-  |> dynamic.properties
-}
-
 /// Runs a call, at most two requests, in a process of its own: a late answer never
 /// reaches the mailbox of the caller, and a crash is a failure without its values.
 fn apart(
@@ -339,6 +341,9 @@ fn set_env(application: Atom, name: Atom, value: Int) -> Atom
 
 @external(erlang, "oidcc_provider_configuration_worker", "start_link")
 fn start_worker(options: Dynamic) -> Result(Pid, Dynamic)
+
+@external(erlang, "oidcc_provider_configuration_worker", "get_provider_configuration")
+fn provider_settings(worker: Atom) -> Dynamic
 
 @external(erlang, "erlang", "iolist_to_binary")
 fn iolist_to_binary(parts: Dynamic) -> BitArray

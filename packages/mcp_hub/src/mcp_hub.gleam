@@ -1,12 +1,11 @@
 //// Public entry of the mcp_hub module. Other packages import only this file.
 ////
 //// Documents are the files of a report product. A document never changes, and
-//// only the white-listed fields of a report can leave this module.
-////
-//// Calls of MCP servers go through agentgateway, which asks this module about
-//// each one (ADR-0006).
+//// only the white-listed fields of a report can leave this module. Calls of MCP
+//// servers go through agentgateway, which asks this module about each one
+//// (ADR-0006).
 
-import gleam/list
+import gleam/option.{type Option}
 import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
 import mcp_hub/adapters
@@ -18,6 +17,7 @@ import mcp_hub/describe_tool/handler as describe
 import mcp_hub/domain
 import mcp_hub/find_tools/handler as find
 import mcp_hub/gateway_config
+import mcp_hub/give_key/handler as give_key
 import mcp_hub/keep_key/handler as keep_key
 import mcp_hub/key_store/postgres as key_postgres
 import mcp_hub/list_routes/handler as list_routes
@@ -27,7 +27,6 @@ import mcp_hub/publish_server/handler as publish
 import mcp_hub/read_document/handler as read
 import mcp_hub/vault
 import mcp_hub/verify_citations/handler as verify
-import pog
 
 /// Its functions are for this module; other packages only pass it on.
 pub type DocumentStore =
@@ -151,8 +150,8 @@ pub const approved = ports.Approved
 
 pub const not_approved = ports.NotApproved
 
-/// Answers the gateway about each call of a tool in the catalog, with the key of
-/// its server. Without this channel the gateway sends nothing.
+/// Answers the gateway about each call of a tool; without it the gateway sends
+/// nothing.
 ///
 /// - `scopes` gives those whose records the holder of a token may use now.
 /// - `approve` gets the token, the `server/tool`, the `params` and the mode of
@@ -200,10 +199,14 @@ pub type GatewayConfigRefusal =
 /// Names the server and never its address, which may hold a password.
 pub const gateway_config_refusal_to_string = gateway_config.refusal_to_string
 
+/// A server as the configuration of the gateway needs it.
+pub type Route =
+  gateway_config.Server
+
 /// The configuration file of agentgateway, or the server that is not allowed.
-/// `servers` are names and addresses. `hub` is the `host:port` of the decision
-/// channel and `hub_name` the name in its certificate. The three files
-/// are those of the gateway. `public_keys` is the key set of turn tokens.
+/// `hub` is the `host:port` of the decision channel, `hub_name` is in its
+/// certificate. The three files are the gateway's. `public_keys` check the turn
+/// tokens.
 pub fn gateway_config(
   port port: Int,
   hub hub: String,
@@ -214,7 +217,7 @@ pub fn gateway_config(
   public_keys public_keys: String,
   issuer issuer: String,
   audience audience: String,
-  servers servers: List(#(String, String)),
+  servers servers: List(Route),
 ) -> Result(String, GatewayConfigRefusal) {
   gateway_config.render(gateway_config.Settings(
     port:,
@@ -226,7 +229,7 @@ pub fn gateway_config(
     public_keys:,
     issuer:,
     audience:,
-    servers: list.map(servers, gateway_config.server),
+    servers:,
   ))
 }
 
@@ -239,8 +242,7 @@ pub const allow = catalog.Allow
 
 pub const ask = catalog.Ask
 
-/// The servers behind the gateway and their tools. A tool outside of the
-/// `scopes` whose records the person may use does not exist.
+/// The servers and their tools. One outside of the given `scopes` does not exist.
 pub type Catalog =
   ports.Catalog
 
@@ -248,8 +250,7 @@ pub type Catalog =
 pub type FoundTool =
   find.Found
 
-/// `server`, `name`, `description`, `input_schema` as JSON, `output` for the call,
-/// `mode`, and `protocol`: the version of MCP that the server speaks.
+/// What the model needs for a call, and `url` and `protocol` of the server.
 pub type Tool =
   describe.Description
 
@@ -274,8 +275,6 @@ pub type CatalogRefusal {
   BadHeader
   /// Visible ASCII, up to 8 KB. The refusal does not show it.
   BadKey
-  /// A server of 2025-11-25 cannot get a key yet.
-  NoKeyWithSession
   CatalogUnavailable
   CatalogBroken(detail: String)
 }
@@ -284,14 +283,16 @@ pub type CatalogRefusal {
 /// not stored at all.
 pub const catalog = catalog_postgres.catalog
 
+/// The same catalog with only these tools: `server/tool`, or `server/*` for all.
+pub const only = offered.only
+
 /// Puts a server into use, or its next version. `body` is JSON: `description`,
 /// `protocol` (`2026-07-28` or `2025-11-25`), `url`, which the gateway will reach,
 /// and `tools`. Leave out a tool to hide it. Each has `name`, `description`,
 /// `input_schema`, `mode` (`ask` for a person's yes to each call, or `allow`), and
 /// `output_schema`: of an answer the model sees only the fields that it names, and
-/// `{"type": "string"}` shows every text, errors too (`mcp_calls`).
-///
-/// The caller checks that `person` may publish in `scope`.
+/// `{"type": "string"}` shows every text, errors too. The caller checks that `person`
+/// may publish in `scope`.
 pub fn publish_server(
   store: Catalog,
   scope scope: String,
@@ -318,8 +319,7 @@ pub const on = catalog.On
 
 pub const off = catalog.Off
 
-/// A server that is switched off disappears for everybody at once. The caller
-/// checks who may do that in `scope`. A change is in the action log.
+/// Off, it disappears for everybody at once. The caller checks who may do that.
 pub fn switch_server(
   store: Catalog,
   scope scope: String,
@@ -359,12 +359,21 @@ pub fn describe_tool(
   }
 }
 
-/// Names and addresses of all servers, for `gateway_config`.
+/// Names and addresses of all servers.
 pub fn routes(
   store: Catalog,
   report report: fn(String) -> Nil,
 ) -> Result(List(#(String, String)), CatalogRefusal) {
   list_routes.handle(store, report) |> result.map_error(catalog_error)
+}
+
+/// All servers, for `gateway_config`.
+pub fn gateway_routes(
+  store: Catalog,
+  keys: Keys,
+  report report: fn(String) -> Nil,
+) -> Result(List(Route), CatalogRefusal) {
+  list_routes.gateway(store, keys, report) |> result.map_error(catalog_error)
 }
 
 fn catalog_error(error: ports.StoreError) -> CatalogRefusal {
@@ -378,20 +387,23 @@ fn catalog_error(error: ports.StoreError) -> CatalogRefusal {
 pub type Keys =
   ports.Keys
 
+/// Opens the keys.
+pub type Vault =
+  vault.Vault
+
 /// The secret is shorter than 32 bytes.
-pub type KeysRefusal =
+pub type VaultError =
   vault.VaultError
 
-/// Only the hub has the `secret` that opens the keys, of 32 bytes or more.
-pub fn keys(db: pog.Connection, secret: String) -> Result(Keys, KeysRefusal) {
-  vault.vault(secret) |> result.map(key_postgres.keys(db, _))
-}
+/// Opens the keys with a secret of 32 bytes or more, which only the hub has.
+pub const vault = vault.vault
 
-/// Keeps the key that a server wants in this header, in place of the last one,
-/// and gives the address it is for: the one that the server has now. When a
-/// version has another address, calls stop until the key is given again. To an
-/// `http` address the key travels in clear text. The caller checks who may do
-/// that in `scope`.
+/// The keys in the database of the hub.
+pub const keys = key_postgres.keys
+
+/// Keeps the key that a server wants in this header, in place of the last one, and
+/// gives the address of now, the only one it is for. An `http` address gets it in clear
+/// text, and so does the gateway for a server of 2025-11-25. The caller checks who may.
 pub fn keep_server_key(
   store: Catalog,
   keys: Keys,
@@ -407,7 +419,6 @@ pub fn keep_server_key(
     Error(keep_key.InvalidHeader) -> Error(BadHeader)
     Error(keep_key.InvalidValue) -> Error(BadKey)
     Error(keep_key.NoSuchServer) -> Error(NoSuchServer)
-    Error(keep_key.SessionServer) -> Error(NoKeyWithSession)
     Error(keep_key.NotSealed) ->
       Error(CatalogBroken("the key was not encrypted"))
     Error(keep_key.Store(error)) -> Error(catalog_error(error))
@@ -425,5 +436,14 @@ pub fn forget_server_key(
   person person: String,
 ) -> Result(ports.KeyRemoval, CatalogRefusal) {
   keys.forget(catalog.Entry(name: server, scope:), person)
+  |> result.map_error(catalog_error)
+}
+
+/// The key for a server that the gateway greets before it asks us about the call.
+pub fn key_for_gateway(
+  keys: Keys,
+  tool: Tool,
+) -> Result(Option(#(String, String)), CatalogRefusal) {
+  give_key.handle(keys, tool.server, tool.url, tool.protocol)
   |> result.map_error(catalog_error)
 }

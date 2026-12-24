@@ -28,11 +28,16 @@ const guest_cookie = "kumoren_guest"
 
 const guest_seconds = 3600
 
+/// Begins the value of the attempt cookie when the browser was sent for the
+/// background grant and not for a session.
+const for_grant = "grant:"
+
 /// Serves the paths of sign-in and sign-out that this installation has.
 pub fn handle(request: Request, ctx: Context) -> Response {
   case wisp.path_segments(request), ctx.company {
     ["login"], None -> local(request, ctx)
     ["login", "company"], Some(provider) -> begin(request, provider)
+    ["login", "background"], Some(_) -> begin_grant(request, ctx)
     path, Some(provider) if path == ctx.callback_path ->
       finish(request, ctx, provider)
     ["logout"], _ -> sign_out(request, ctx)
@@ -125,7 +130,9 @@ fn local(request: Request, ctx: Context) -> Response {
         pages.denied()
       })
       case people.sign_in_local(ctx.people) {
-        Ok(signed_in) -> welcome(request, ctx, signed_in)
+        Ok(signed_in) ->
+          wisp.redirect("/")
+          |> cookies.keep_session(request, ctx, signed_in.cookie)
         Error(refusal) -> refuse(refusal)
       }
     }
@@ -140,21 +147,25 @@ fn bad_form(ctx: Context) -> Response {
 /// A link and not a form: the policy of our pages lets no form lead away.
 fn begin(request: Request, provider: people.Provider) -> Response {
   use <- wisp.require_method(request, Get)
-  let attempt = people.new_attempt()
-  case people.sign_in_url(provider, attempt) {
-    Ok(address) -> {
-      let value = stamp(people.attempt_to_text(attempt), people.attempt_seconds)
-      wisp.redirect(address)
-      |> cookies.put(
-        request,
-        cookies.OfCompany,
-        attempt_cookie,
-        value,
-        people.attempt_seconds,
-      )
-    }
+  case lead_away(request, "", people.sign_in_url(provider, _)) {
+    Ok(response) -> response
     Error(refusal) -> refuse(refusal)
   }
+}
+
+/// Sends the browser to the provider with a new attempt, which waits in a cookie
+/// behind `mark`.
+fn lead_away(
+  request: Request,
+  mark: String,
+  address_of: fn(people.Attempt) -> Result(String, people.Refusal),
+) -> Result(Response, people.Refusal) {
+  let attempt = people.new_attempt()
+  use address <- result.map(address_of(attempt))
+  let seconds = people.attempt_seconds
+  let value = stamp(mark <> people.attempt_to_text(attempt), seconds)
+  wisp.redirect(address)
+  |> cookies.put(request, cookies.OfCompany, attempt_cookie, value, seconds)
 }
 
 /// It always leads to the first page: an address from the request would let
@@ -165,27 +176,29 @@ fn finish(
   provider: people.Provider,
 ) -> Response {
   use <- wisp.require_method(request, Get)
-  let query = wisp.get_query(request)
-  let attempt =
-    cookies.signed(request, ctx, attempt_cookie)
-    |> option.then(unstamp)
-    |> option.map(people.attempt_from_text)
-  let outcome = case
-    attempt,
-    list.key_find(query, "state"),
-    list.key_find(query, "code")
-  {
-    Some(Ok(attempt)), Ok(state), Ok(code) ->
-      people.sign_in_company(ctx.people, provider, attempt:, state:, code:)
-    Some(Ok(_)), Ok(_), Error(Nil) ->
-      list.key_find(query, "error")
-      |> result.unwrap("")
-      |> people.returned_error
-      |> Error
-    _, _, _ -> Error(people.AttemptRefused)
+  let kept =
+    cookies.signed(request, ctx, attempt_cookie) |> option.then(unstamp)
+  case option.map(kept, string.split_once(_, for_grant)) {
+    Some(Ok(#("", attempt))) -> finish_grant(request, ctx, attempt)
+    Some(Ok(#(_, _))) | Some(Error(Nil)) | None ->
+      finish_sign_in(request, ctx, provider, kept)
+  }
+}
+
+fn finish_sign_in(
+  request: Request,
+  ctx: Context,
+  provider: people.Provider,
+  attempt: Option(String),
+) -> Response {
+  let outcome = {
+    use #(attempt, state, code) <- result.try(returned(request, attempt))
+    people.sign_in_company(ctx.people, provider, attempt:, state:, code:)
   }
   case outcome {
-    Ok(signed_in) -> welcome(request, ctx, signed_in)
+    Ok(signed_in) ->
+      after_sign_in(request, ctx, signed_in.person.id)
+      |> cookies.keep_session(request, ctx, signed_in.cookie)
     Error(refusal) -> {
       case refusal {
         people.ProviderRefused(..) | people.AttemptRefused ->
@@ -198,19 +211,98 @@ fn finish(
         | people.TryAgain(_)
         | people.Failed(_) -> Nil
       }
-      refuse(refusal)
+      refuse(refusal) |> forget_attempt(request)
     }
   }
-  |> cookies.put(request, cookies.OfCompany, attempt_cookie, "", 0)
 }
 
-fn welcome(
+/// The attempt of this browser, the state and the code, or why there is no code.
+fn returned(
   request: Request,
-  ctx: Context,
-  signed_in: people.SignedIn,
-) -> Response {
-  wisp.redirect("/")
-  |> cookies.keep_session(request, ctx, signed_in.cookie)
+  attempt: Option(String),
+) -> Result(#(people.Attempt, String, String), people.Refusal) {
+  let query = wisp.get_query(request)
+  case
+    option.map(attempt, people.attempt_from_text),
+    list.key_find(query, "state"),
+    list.key_find(query, "code")
+  {
+    Some(Ok(attempt)), Ok(state), Ok(code) -> Ok(#(attempt, state, code))
+    Some(Ok(_)), Ok(_), Error(Nil) ->
+      list.key_find(query, "error")
+      |> result.unwrap("")
+      |> people.returned_error
+      |> Error
+    _, _, _ -> Error(people.AttemptRefused)
+  }
+}
+
+fn forget_attempt(response: Response, request: Request) -> Response {
+  cookies.put(response, request, cookies.OfCompany, attempt_cookie, "", 0)
+}
+
+/// A surface that works without a browser needs a grant. It is asked for here,
+/// where the provider answers without a word to the person, and nowhere else by
+/// itself: so a provider that gives none is not asked in a circle.
+fn after_sign_in(request: Request, ctx: Context, person: String) -> Response {
+  let home = fn() { wisp.redirect("/") |> forget_attempt(request) }
+  use <- bool.lazy_guard(option.is_none(ctx.mattermost), home)
+  let background = people.background(ctx.people, ctx.company)
+  ask_for_grant(request, background, person, background.silent_grant_url)
+  |> option.lazy_unwrap(home)
+}
+
+/// Leads to the provider, unless the person has a grant or withdrew it, or nobody
+/// can tell now.
+fn ask_for_grant(
+  request: Request,
+  background: people.Background,
+  person: String,
+  address_of: fn(people.Attempt) -> Result(String, people.Refusal),
+) -> Option(Response) {
+  let led_away = {
+    use wanted <- result.try(background.wants_grant(person))
+    use <- bool.guard(!wanted, Ok(None))
+    lead_away(request, for_grant, address_of) |> result.map(Some)
+  }
+  case led_away {
+    Ok(response) -> response
+    Error(refusal) -> {
+      log_grant(refusal)
+      None
+    }
+  }
+}
+
+/// The link of the page about work without a browser. The person chose it, so the
+/// provider may ask them for their consent. A link from elsewhere can lead here
+/// too, and cannot undo a withdrawal.
+fn begin_grant(request: Request, ctx: Context) -> Response {
+  use <- wisp.require_method(request, Get)
+  use visit <- require_visit(request, ctx)
+  let background = people.background(ctx.people, ctx.company)
+  ask_for_grant(request, background, visit.person.id, background.grant_url)
+  |> option.lazy_unwrap(fn() { wisp.redirect("/background") })
+}
+
+/// The person is signed in, whatever became of the grant.
+fn finish_grant(request: Request, ctx: Context, attempt: String) -> Response {
+  let kept = {
+    use visit <- result.try(visit(request, ctx))
+    use #(attempt, state, code) <- result.try(returned(request, Some(attempt)))
+    people.background(ctx.people, ctx.company).keep_grant(
+      visit.person.id,
+      attempt,
+      state,
+      code,
+    )
+  }
+  let _ = result.map_error(kept, log_grant)
+  wisp.redirect("/") |> forget_attempt(request)
+}
+
+fn log_grant(refusal: people.Refusal) -> Nil {
+  wisp.log_warning("background grant: " <> string.inspect(refusal))
 }
 
 /// It works also when the provider gives no answer: only the form key needs the

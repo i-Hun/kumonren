@@ -11,6 +11,8 @@ pub type Permission {
   Send
   /// Sent too long ago to be in flight still, and without a saved answer.
   Abandoned
+  /// Its money returned before it was sent, so nothing went out under the id.
+  Released
 }
 
 /// Marks the request sent. A young send may still answer, so its refusal
@@ -24,6 +26,7 @@ pub fn permit(
     Ok(Nil) -> Ok(Send)
     Error(error) ->
       case error {
+        ports.AlreadyReleased -> Ok(Released)
         ports.AlreadyRequested -> {
           use age_ms <- result.try(meter.sent_age_ms(request_id))
           case age_ms > retry.abandoned_after_ms(policy) {
@@ -38,7 +41,6 @@ pub fn permit(
         | ports.TurnLimitReached
         | ports.TurnRequestsExhausted
         | ports.RequestIdReused
-        | ports.AlreadyReleased
         | ports.MeterUnavailable
         | ports.MeterRefused(..) -> Error(error)
       }
@@ -47,7 +49,7 @@ pub fn permit(
 
 /// The first attempt keeps the request id of the caller, every next one adds
 /// its number. The engine key has no `/`, so a repeat of the caller starts at
-/// attempt 1 and passes on only over abandoned ids.
+/// attempt 1 and passes on only over abandoned and released ids.
 pub fn attempt_id(request_id: String, number: Int) -> String {
   case number {
     1 -> request_id

@@ -1,11 +1,16 @@
 //// Public entry of the mcp_calls module. Other packages import only this file.
 ////
 //// A call of a tool goes to agentgateway, which asks the hub before it sends
-//// anything (ADR-0006). This module never decides; `mcp_hub` does.
+//// anything (ADR-0006). This module never decides; `mcp_hub` does. Only
+//// `read_server` asks a server itself, for its tools and before anybody uses it.
 
+import gleam/bool
 import gleam/dynamic/decode.{type Decoder}
 import gleam/json
+import gleam/list
+import gleam/option.{type Option}
 import gleam/result
+import gleam/string
 import mcp_calls/arguments
 import mcp_calls/call_tool/gateway
 import mcp_calls/call_tool/handler as call_tool
@@ -14,6 +19,9 @@ import mcp_calls/keep_call/handler as keep_call
 import mcp_calls/keep_call/postgres
 import mcp_calls/output_schema
 import mcp_calls/ports
+import mcp_calls/read_server/handler as read_server
+import mcp_calls/read_server/http
+import mcp_calls/read_server/offer
 import pog
 
 /// Sends headers and a body once: no retry, no redirect. The body of the reply, or
@@ -86,6 +94,12 @@ pub fn read_call(text: String) -> Result(#(String, String), UnreadableCall) {
   arguments.read_call(text) |> result.map_error(UnreadableCall)
 }
 
+/// Reads a list of calls, one on each line that is not blank, each as `read_call`
+/// does. An error is the number of the first line that is not a call.
+pub fn read_calls(text: String) -> Result(List(#(String, String)), Int) {
+  arguments.read_calls(text)
+}
+
 /// The id of a call that `call_tool` made and its arguments, as `read_call`
 /// writes them, from what the gateway is about to send.
 pub fn read_params(
@@ -96,6 +110,9 @@ pub fn read_params(
 
 /// Sends one call through the gateway, once. `token` is that of the turn.
 /// `arguments` come from `read_call`, `protocol` and `output` from the catalog.
+/// `key` is a header for the gateway, if it wants the key of the server already.
+/// `whole` says that the answer goes to a program: it may be longer than what the
+/// model gets, and comes as `{"answer": ...}` or `{"error": ...}`.
 pub fn call_tool(
   gateway: Gateway,
   token token: String,
@@ -103,8 +120,10 @@ pub fn call_tool(
   server server: String,
   tool tool: String,
   protocol protocol: String,
+  key key: Option(#(String, String)),
   arguments arguments: String,
   output output: OutputSchema,
+  whole whole: Bool,
 ) -> Outcome {
   call_tool.Command(
     token:,
@@ -112,8 +131,10 @@ pub fn call_tool(
     server:,
     tool:,
     protocol:,
+    key:,
     arguments:,
     output:,
+    whole:,
   )
   |> call_tool.handle(gateway_to_port(gateway), _)
   |> result.map(fn(reply) {
@@ -124,6 +145,46 @@ pub fn call_tool(
     }
   })
   |> result.unwrap(NoAnswer)
+}
+
+/// Why there is no text that offers the tools of a server.
+pub type ServerNotRead {
+  AddressMayHoldKey
+  /// The key has something else than visible ASCII characters.
+  KeyNotVisible
+  ServerFailed(read_server.Refusal)
+}
+
+/// What to tell the person who wants to offer the tools.
+pub fn server_not_read_to_string(problem: ServerNotRead) -> String {
+  case problem {
+    AddressMayHoldKey -> "the address may hold a key: give it as a header"
+    KeyNotVisible -> "a key has visible ASCII characters"
+    ServerFailed(refusal) -> read_server.refusal_to_string(refusal)
+  }
+}
+
+/// Asks a server for its tools and writes the text that would offer them, which
+/// a person reads and then publishes. A tool asks a person each time unless the
+/// server says that it only reads. `key` is the header with its key.
+pub fn read_server(
+  url url: String,
+  key key: List(#(String, String)),
+) -> Result(String, ServerNotRead) {
+  // The address becomes a part of the text.
+  let has_secret = string.contains(url, "?") || string.contains(url, "@")
+  use <- bool.guard(has_secret, Error(AddressMayHoldKey))
+  // A line break would add a header.
+  let is_visible = fn(key: #(String, String)) {
+    string.to_utf_codepoints(key.1)
+    |> list.map(string.utf_codepoint_to_int)
+    |> list.all(fn(code) { code >= 32 && code < 127 })
+  }
+  use <- bool.guard(!list.all(key, is_visible), Error(KeyNotVisible))
+  http.ask(url, key)
+  |> read_server.handle
+  |> result.map(fn(found) { offer.write(url, found.0, found.1) })
+  |> result.map_error(ServerFailed)
 }
 
 /// What the record says about a call that needs no yes.

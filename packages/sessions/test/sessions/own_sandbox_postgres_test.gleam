@@ -1,5 +1,7 @@
 //// Every session works in the sandbox of its first message.
 
+import gleam/option.{Some}
+import pog
 import sessions
 import sessions/forced_end/sql as forced
 import sessions/support
@@ -100,14 +102,95 @@ pub fn a_replay_returns_the_same_turn_and_name_test() -> Nil {
     == Error(sessions.ClaimFinished)
 }
 
-pub fn a_claim_without_a_sandbox_is_not_replayed_with_one_test() -> Nil {
+pub fn a_claim_without_a_sandbox_is_replayed_without_one_test() -> Nil {
   use turns, messages, _ <- support.with_turns
   support.drain(turns, 1)
   let #(a, first, _) = open(turns, messages)
   let key = support.fresh("claim")
+  let claimed = Ok(sessions.Claimed(first, a, "task", 1, ""))
   assert sessions.claim_turn(turns, key, 60, sessions.without_sandboxes)
-    == Ok(sessions.Claimed(first, a, "task", 1, ""))
-  assert claim(turns, key) == Error(sessions.ClaimFinished)
+    == claimed
+  assert claim(turns, key) == claimed
+  assert sessions.claim_turn(turns, key, 60, sessions.without_sandboxes)
+    == claimed
+  // Its lease must not end while the other tests claim turns.
+  let assert Ok(_) = sessions.fail_turn(turns, first, 1, "failed")
+  Nil
+}
+
+/// Sandboxes were switched on while two turns ran without one. Both go on as
+/// they began, and neither holds back the other.
+pub fn a_turn_without_a_sandbox_goes_on_without_one_test() -> Nil {
+  use turns, messages, db <- support.with_turns
+  support.drain(turns, 1)
+  let #(a, first, one) = open(turns, messages)
+  let #(b, second, _) = open(turns, messages)
+  let without = fn() {
+    sessions.claim_turn(
+      turns,
+      support.fresh("claim"),
+      60,
+      sessions.without_sandboxes,
+    )
+  }
+  assert without() == Ok(sessions.Claimed(first, a, "task", 1, ""))
+  assert without() == Ok(sessions.Claimed(second, b, "task", 1, ""))
+  assert next(turns) == Ok(sessions.NothingToClaim)
+
+  assert sessions.release_claim(db, first, 1) == Ok(Nil)
+  assert next(turns) == Ok(sessions.Claimed(first, a, "task", 2, ""))
+  let assert Ok(_) = forced.expire_lease(db, second)
+  assert next(turns) == Ok(sessions.Claimed(second, b, "task", 2, ""))
+  let assert Ok(_) = sessions.fail_turn(turns, second, 2, "failed")
+
+  // The next turn of the session works in the sandbox of the session.
+  let _ = support.message_in(messages, a, one, "more")
+  let assert Ok(_) = sessions.fail_turn(turns, first, 2, "failed")
+  let assert Ok(sessions.Claimed(session_id:, sandbox_name:, ..)) = next(turns)
+  assert #(session_id, sandbox_name) == #(a, one)
+}
+
+/// An older turn began in a sandbox and `put_down` ended its claim. Without
+/// sandboxes it is left alone and holds back no newer turn.
+fn left_until_there_are_sandboxes(
+  put_down: fn(pog.Connection, String) -> Nil,
+) -> Nil {
+  use turns, messages, db <- support.with_turns
+  support.drain(turns, 1)
+  let #(a, first, one) = open(turns, messages)
+  assert next(turns) == Ok(sessions.Claimed(first, a, "task", 1, one))
+  put_down(db, first)
+  let #(b, second, _) = open(turns, messages)
+  let without = fn() {
+    sessions.claim_turn(
+      turns,
+      support.fresh("claim"),
+      600,
+      sessions.without_sandboxes,
+    )
+  }
+  assert without() == Ok(sessions.Claimed(second, b, "task", 1, ""))
+  assert without() == Ok(sessions.NothingToClaim)
+  assert next(turns) == Ok(sessions.Claimed(first, a, "task", 2, one))
+  // Their leases must not end while the other tests claim turns.
+  let assert Ok(_) = sessions.fail_turn(turns, first, 2, "failed")
+  let assert Ok(_) = sessions.fail_turn(turns, second, 1, "failed")
+  Nil
+}
+
+pub fn a_released_turn_with_a_sandbox_waits_while_there_are_none_test() -> Nil {
+  use db, turn <- left_until_there_are_sandboxes
+  assert sessions.release_claim(db, turn, 1) == Ok(Nil)
+}
+
+/// A turn that waits for a person gives up its sandbox, but it began in one.
+pub fn a_turn_that_waited_for_a_person_does_not_lose_its_sandbox_test() -> Nil {
+  use db, turn <- left_until_there_are_sandboxes
+  let assert Ok(_) =
+    pog.transaction(db, fn(tx) {
+      sessions.wait_claim(tx, turn, 1, Some("2000-01-01T00:00:00Z"))
+    })
+  Nil
 }
 
 pub fn a_turn_taken_over_keeps_its_name_test() -> Nil {

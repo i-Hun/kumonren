@@ -413,7 +413,6 @@ pub fn mark_sent_refusals_never_send_test() -> Nil {
     #(ports.TurnRequestsExhausted, handler.TurnRequestsExhausted),
     #(ports.RequestIdReused, handler.RequestIdReused),
     #(ports.AlreadyRequested, handler.AlreadyRequested),
-    #(ports.AlreadyReleased, handler.AlreadyReleased),
     #(ports.MeterUnavailable, handler.MeterUnavailable),
     #(ports.MeterRefused(detail: "no"), handler.MeterRefused(detail: "no")),
   ]

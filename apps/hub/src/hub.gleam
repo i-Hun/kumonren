@@ -16,9 +16,11 @@ import gleam/result
 import gleam/string
 import hub/config.{type Config}
 import hub/context
+import hub/maintenance
 import hub/mattermost/poller
 import hub/mcp/gateway as mcp_gateway
 import hub/mcp/operator as mcp_operator
+import hub/mcp/settings as mcp_settings
 import hub/operator
 import hub/public_api
 import hub/replay
@@ -28,6 +30,8 @@ import hub/reports
 import hub/router
 import hub/sandbox_reaper
 import hub/stop_closer
+import hub/team_board/settle
+import jobs
 import mist
 import people
 import pog
@@ -57,7 +61,6 @@ type Failure {
 type StartFailure {
   NotConfigured(config.ConfigError)
   BadDatabaseUrl
-  NoGateway(mcp_gateway.GatewayError)
   TreeNotStarted(actor.StartError)
   BudgetNotSet(usage.Refusal)
   AdministratorNotNamed(rights.Refusal)
@@ -74,7 +77,8 @@ pub fn main() -> Nil {
       case mcp_operator.parse(arguments) {
         Ok(command) -> {
           use db <- result.try(one_connection())
-          mcp_operator.run(db, config.command_mcp_secret, command)
+          let vault = fn() { config.command_setting(mcp_settings.vault) }
+          mcp_operator.run(db, vault, command)
           |> result.map(io.println)
           |> result.map_error(ServerCommandFailed)
         }
@@ -103,7 +107,7 @@ fn failure_to_string(failure: Failure) -> String {
       <> " | limit person ID MICRO|none | limit team NAME MICRO|none"
       <> " | server ..."
       <> " | settle REQUEST_ID MODEL INPUT_TOKENS OUTPUT_TOKENS COST_MICRO | audit [AFTER_ID]"
-      <> " | sandboxes | rights-now | restored RIGHTS_FILE | restored --without-rights"
+      <> " | sandboxes | maintenance | rights-now | restored RIGHTS_FILE | restored --without-rights"
     UnknownServerCommand -> "usage: gleam run -- " <> mcp_operator.usage
     SettingMissing(error) -> config.describe(error)
     InvalidDatabaseUrl -> "invalid DATABASE_URL"
@@ -120,7 +124,6 @@ fn start_failure_to_string(failure: StartFailure) -> String {
   case failure {
     NotConfigured(error) -> config.describe(error)
     BadDatabaseUrl -> "DATABASE_URL is not valid"
-    NoGateway(error) -> mcp_gateway.gateway_error_to_string(error)
     TreeNotStarted(error) -> string.inspect(error)
     BudgetNotSet(refusal) -> "budget: " <> string.inspect(refusal)
     AdministratorNotNamed(refusal) ->
@@ -192,12 +195,10 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
     Ok(pool) -> {
       let db = pog.named_connection(name)
       let context = context.build(db, config, Some(config.provider))
-      use gateway <- result.try(case config.mcp {
-        Some(settings) ->
-          mcp_gateway.supervised(context, settings, config.bind)
-          |> result.map_error(NoGateway)
-        None -> Ok([])
-      })
+      let gateway = case config.mcp {
+        Some(settings) -> mcp_gateway.supervised(context, settings, config.bind)
+        None -> []
+      }
       let wisp =
         wisp_mist.handler(router.handle(_, context), cookie_key(config))
       let http =
@@ -230,17 +231,24 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
           None -> tree
         }
       }
+      let tasks = maintenance.tasks(db)
       let tree =
         supervisor.new(supervisor.RestForOne)
         |> supervisor.add(pog.supervised(pool))
         |> supervisor.add(stop_closer.supervised(context.turns))
+        |> supervisor.add(settle.supervised(context))
         |> reaper
         // Before the pages: a hub that is ready answers the gateway too.
         |> list.fold(gateway, _, supervisor.add)
         |> supervisor.add(mist.supervised(http))
         |> second_surface
-        // The last one: the pages of the hub do not restart with it.
+        // The pages of the hub do not restart with this one and the next.
         |> company
+        |> supervisor.add(jobs.supervised(
+          config.database_url,
+          list.map(tasks, maintenance.worker),
+        ))
+        |> supervisor.add(maintenance.supervised(db, tasks))
         |> supervisor.start
       case tree {
         Ok(_) ->

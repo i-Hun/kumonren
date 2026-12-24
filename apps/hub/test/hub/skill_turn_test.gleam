@@ -72,6 +72,16 @@ fn described(
   name: String,
   description: String,
 ) -> Nil {
+  published(db, scope, name, "SKILL.md", description)
+}
+
+fn published(
+  db: pog.Connection,
+  scope: String,
+  name: String,
+  path: String,
+  description: String,
+) -> Nil {
   let store = skill_hub.postgres(db)
   let text =
     "---\nname: "
@@ -88,7 +98,7 @@ fn described(
       scope:,
       name:,
       version: 1,
-      files: [skill_hub.File("SKILL.md", text)],
+      files: [skill_hub.File(path, text)],
       seen: None,
       person: "other",
     )
@@ -220,6 +230,18 @@ pub fn the_agent_of_a_team_reads_nothing_of_the_person_test() -> Nil {
   assert read(context, turn, own, name) == unknown
   assert read(context, turn, other, name) == unknown
   assert read(context, turn, outside, name) == unknown
+}
+
+pub fn an_agent_that_people_wrote_is_no_skill_test() -> Nil {
+  use db <- support.with_database
+  let context = support.hub(db, None)
+  let person = company_people.someone(db, "Reader")
+  let own = "personal/" <> person.id
+  let name = support.fresh("a")
+  published(db, own, name, "AGENT.md", "Answers.")
+  let turn = own_turn(context, person)
+  assert !string.contains(list_named(context, turn, name), own)
+  assert read(context, turn, own, name) == unknown
 }
 
 pub fn one_list_is_bounded_and_keeps_each_skill_to_one_line_test() -> Nil {

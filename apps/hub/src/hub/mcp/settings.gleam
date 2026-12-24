@@ -9,6 +9,7 @@ import gleam/string
 import gleam/uri
 import hub/company.{type Problem, Invalid, Missing}
 import hub/gateway
+import mcp_hub
 
 /// What the hub and the gateway have to agree on.
 pub type Settings {
@@ -18,7 +19,7 @@ pub type Settings {
     /// and for nobody else.
     certificates: String,
     /// Opens the keys of the servers.
-    secret: String,
+    vault: mcp_hub.Vault,
     /// The configuration of the gateway, a file that the hub writes.
     gateway_config: String,
     /// The name of the hub for the gateway, and in the certificate of the hub.
@@ -55,8 +56,6 @@ const names = [
   url_name,
 ]
 
-const secret_minimum = 32
-
 /// Nothing set means no MCP servers. With a part of the settings the hub does
 /// not start. An empty value counts as not set, because Compose passes those.
 /// `others` are the secrets that this one may not repeat.
@@ -78,34 +77,34 @@ pub fn read(
   case values {
     [certificates, secret, gateway_config, host, gateway_url] ->
       case
-        secret_is_good(secret) && !list.contains(others, secret),
+        vault_of(secret, others),
         result.map(uri.parse(gateway_url), fn(url) { url.path }),
         gateway.url(Some(gateway_url))
       {
-        False, _, _ -> Error(Invalid(secret_name))
-        True, Ok(""), Ok(_) ->
+        Error(Repeated), _, _ | Error(TooShort), _, _ ->
+          Error(Invalid(secret_name))
+        Ok(vault), Ok(""), Ok(_) ->
           Ok(
             Some(Settings(
               certificates:,
-              secret:,
+              vault:,
               gateway_config:,
               host:,
               gateway_url:,
             )),
           )
-        True, _, _ -> Error(Invalid(url_name))
+        Ok(_), _, _ -> Error(Invalid(url_name))
       }
     _ -> Error(Missing(secret_name))
   }
 }
 
 /// For a command that needs the keys and no other setting.
-pub fn secret(get: Get) -> Result(String, SecretError) {
-  let secret = get(secret_name) |> option.unwrap("")
-  case secret_is_good(secret) {
-    True -> Ok(secret)
-    False -> Error(NoGoodSecret(secret_name))
-  }
+pub fn vault(get: Get) -> Result(mcp_hub.Vault, SecretError) {
+  get(secret_name)
+  |> option.unwrap("")
+  |> vault_of([])
+  |> result.replace_error(NoGoodSecret(secret_name))
 }
 
 /// For the terminal or the log.
@@ -115,6 +114,17 @@ pub fn secret_error_to_string(error: SecretError) -> String {
   }
 }
 
-fn secret_is_good(secret: String) -> Bool {
-  string.length(secret) >= secret_minimum
+/// Why a secret opens no vault.
+type VaultRefusal {
+  /// It is one of the other secrets of the hub.
+  Repeated
+  TooShort
+}
+
+fn vault_of(
+  secret: String,
+  others: List(String),
+) -> Result(mcp_hub.Vault, VaultRefusal) {
+  use <- bool.guard(list.contains(others, secret), Error(Repeated))
+  mcp_hub.vault(secret) |> result.replace_error(TooShort)
 }

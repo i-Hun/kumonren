@@ -12,7 +12,7 @@ import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
-import gleam/uri
+import hub/company_people
 import hub/context.{type Context, Context}
 import hub/router
 import hub/support.{type Turn}
@@ -259,7 +259,7 @@ pub fn a_model_call_without_an_answer_is_held_test() -> Nil {
 
 pub fn documents_and_approval_decisions_are_steps_test() -> Nil {
   use db <- support.with_database
-  let ctx = support.hub(db, None)
+  let ctx = support.hub(db, None) |> support.comparing
   let user = login(ctx)
   let #(name, _) = support.document(ctx)
   let session = support.fresh("s")
@@ -334,17 +334,7 @@ fn company_user(ctx: Context) -> #(Context, String) {
   let subject = crypto.strong_random_bytes(8) |> bit_array.base16_encode
   let word = people.Confirmed(subject:, name: "Ada", refresh_token: None)
   let provider =
-    people.custom_provider(
-      issuer: "https://login.example",
-      sign_in_url: fn(attempt) {
-        Ok(
-          "https://login.example/?state="
-          <> uri.percent_encode(people.attempt_state(attempt)),
-        )
-      },
-      exchange: fn(_, _) { Ok(word) },
-      refresh: fn(_, _) { Ok(word) },
-    )
+    company_people.provider(300, fn(_) { Ok(word) }, fn(_) { Ok(word) })
   let ctx = Context(..ctx, company: Some(provider))
   let begun = get(ctx, "/login/company", "")
   let assert Ok(address) = response.get_header(begun, "location")

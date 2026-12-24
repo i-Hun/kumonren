@@ -163,6 +163,12 @@ pub fn maximum_micro(route: Route, input: String, images images: Int) -> Int {
   )
 }
 
+/// The most that a request without any input can cost. No request reserves less,
+/// so a lower limit refuses all of them.
+pub fn smallest_request_micro(route: Route) -> Int {
+  maximum_micro(route, "", images: 0)
+}
+
 /// Identifies the input in the reservation: the text itself is not stored and
 /// a repeat with another input is refused.
 pub fn digest(input: String) -> String {

@@ -29,9 +29,9 @@ fn holding() -> skill_hub.Store {
       assert digests == ["a", "b", "c", "d"]
       Ok(
         dict.from_list([
-          #("a", Card("month-report", "Makes the report of a Month.")),
-          #("c", Card("month-report", "Belongs to another skill.")),
-          #("d", Card("quote", "Writes an offer, not a report.")),
+          #("a", Card("month-report", "Makes the report of a Month.", False)),
+          #("c", Card("month-report", "Belongs to another skill.", False)),
+          #("d", Card("quote", "Writes an offer, not a report.", True)),
         ]),
       )
     },
@@ -63,6 +63,7 @@ pub fn own_and_shared_skills_come_with_their_cards_test() -> Nil {
         description: "Makes the report of a Month.",
         version: 2,
         sha256: "a",
+        agent: False,
       ),
       skill_hub.Found(
         scope: "team/sales",
@@ -70,6 +71,7 @@ pub fn own_and_shared_skills_come_with_their_cards_test() -> Nil {
         description: "Writes an offer, not a report.",
         version: 5,
         sha256: "d",
+        agent: True,
       ),
     ])
 }

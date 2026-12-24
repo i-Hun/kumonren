@@ -5,13 +5,15 @@ import gleam/crypto
 import gleam/http.{Get}
 import gleam/http/response
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import hub/access
 import hub/approval_api
+import hub/background_page
 import hub/context.{type Context}
 import hub/mattermost/page as account_page
 import hub/model_profile
 import hub/pages
+import hub/question_api
 import hub/reply
 import hub/session_api
 import hub/sign_in
@@ -39,6 +41,13 @@ fn nonce() -> String {
   crypto.strong_random_bytes(32) |> bit_array.base16_encode
 }
 
+fn offer(setting: Option(a)) -> pages.Offer {
+  case setting {
+    Some(_) -> pages.Offered
+    None -> pages.NotOffered
+  }
+}
+
 fn route(request: Request, ctx: Context) -> Response {
   case wisp.path_segments(request) {
     // First: a clause below takes more than the hub serves, such as all of
@@ -47,11 +56,14 @@ fn route(request: Request, ctx: Context) -> Response {
     [] -> {
       use <- wisp.require_method(request, Get)
       use visit <- sign_in.greet(request, ctx)
-      let mattermost = case ctx.mattermost {
-        Some(_) -> pages.Linkable
-        None -> pages.NotLinkable
-      }
-      pages.question(visit, nonce(), nonce(), configured(ctx), mattermost)
+      pages.question(
+        visit,
+        nonce(),
+        nonce(),
+        configured(ctx),
+        mattermost: offer(ctx.mattermost),
+        company: offer(ctx.company),
+      )
     }
     ["ask"] -> {
       use visit <- sign_in.require_visit(request, ctx)
@@ -63,6 +75,14 @@ fn route(request: Request, ctx: Context) -> Response {
         Some(mattermost) -> {
           use visit <- sign_in.require_visit(request, ctx)
           account_page.handle(request, ctx, mattermost.store, visit)
+        }
+        None -> wisp.not_found()
+      }
+    ["background"] ->
+      case ctx.company {
+        Some(_) -> {
+          use visit <- sign_in.require_visit(request, ctx)
+          background_page.handle(request, ctx, visit)
         }
         None -> wisp.not_found()
       }
@@ -101,6 +121,26 @@ fn route(request: Request, ctx: Context) -> Response {
           wisp.redirect("/session/" <> name)
         }
         _, _ -> wisp.bad_request("Missing decision or action")
+      }
+    }
+    ["session", name, "turns", turn_id, "questions", id] -> {
+      use visit <- sign_in.require_visit(request, ctx)
+      use fields <- sign_in.form(request, ctx, visit.form_key)
+      use session_id <- access.require_conversation(ctx, visit.person, name)
+      let to = question_api.Target(visit.person.id, session_id, turn_id, id)
+      case list.key_find(fields, "answer") {
+        Ok(answer) -> {
+          let refused = case question_api.settle(ctx, to, answer) {
+            Ok(_) -> None
+            Error(failure) -> Some(question_api.refused(failure))
+          }
+          case refused {
+            // Too late: the page shows what happened instead.
+            Some(refused) if refused.status != 409 -> refused
+            _ -> wisp.redirect("/session/" <> name)
+          }
+        }
+        Error(Nil) -> wisp.bad_request("Missing answer")
       }
     }
     ["teams", ..path] -> teams_ui.handle(request, ctx, path)

@@ -63,8 +63,12 @@ pub fn tree_decoder() -> decode.Decoder(json.Json) {
   ])
 }
 
+pub fn fields_decoder() -> decode.Decoder(Dict(String, json.Json)) {
+  decode.dict(decode.string, tree_decoder())
+}
+
 /// Sorted keys: a repeated `finish` must give the same text.
-fn object(fields: Dict(String, json.Json)) -> json.Json {
+pub fn object(fields: Dict(String, json.Json)) -> json.Json {
   fields
   |> dict.to_list
   |> list.sort(fn(a, b) { string.compare(a.0, b.0) })

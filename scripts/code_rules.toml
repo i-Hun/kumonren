@@ -41,5 +41,6 @@ max_elixir_lines = 300
 "docs/ROADMAP.md" = 700
 "docs/BACKUP.md" = 750
 "docs/REFERENCES.md" = 900
+"docs/COMPARISON.md" = 1900 # the gap matrix, one row per capability
 "docs/adr/*.md" = 750
 "docs/acceptance/**/*" = 1200 # evidence of finished milestones

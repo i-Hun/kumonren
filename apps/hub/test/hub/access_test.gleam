@@ -11,6 +11,7 @@ import gleam/string
 import hub/access
 import hub/config
 import hub/context.{type Context, Context}
+import hub/launcher_setting
 import hub/pages
 import hub/router
 import hub/session_api
@@ -256,7 +257,7 @@ pub fn the_key_of_a_claim_opens_the_sandbox_of_the_person_test() -> Nil {
   let config =
     config.Config(
       ..support.configuration(),
-      launcher: Some(config.Launcher("http://launcher", token)),
+      launcher: Some(launcher_setting.Launcher("http://launcher", token)),
     )
   let ctx =
     Context(..context.build(db, config, None), is_active: fn(_) { Ok(True) })

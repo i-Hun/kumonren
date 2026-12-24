@@ -7,6 +7,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import hub/answer
 import hub/approval_api
+import hub/question_page
 import hub/session_api.{type Priced}
 import hub/steps_view.{type Shown}
 import lustre/attribute as a
@@ -120,10 +121,10 @@ fn form(csrf: String, id: String, key: String, action: String) -> Element(Nil) {
   ])
 }
 
-/// Whether a person can link an account of Mattermost.
-pub type Mattermost {
-  Linkable
-  NotLinkable
+/// Whether the installation has what a page leads to.
+pub type Offer {
+  Offered
+  NotOffered
 }
 
 /// The first page of a signed-in person. `key` makes a repeat of the form the
@@ -133,19 +134,23 @@ pub fn question(
   id: String,
   key: String,
   configured: String,
-  mattermost: Mattermost,
+  mattermost mattermost: Offer,
+  company company: Offer,
 ) -> Response {
-  let link = case mattermost {
-    Linkable -> h.p([], [h.a([a.href("/mattermost")], [h.text("Mattermost")])])
-    NotLinkable -> element.none()
+  let link = fn(offer, address, text) {
+    case offer {
+      Offered -> h.p([], [h.a([a.href(address)], [h.text(text)])])
+      NotOffered -> element.none()
+    }
   }
   page(
     "Ask a question",
     [
       h.p([], [h.text(configured)]),
       form(visit.form_key, id, key, "Ask"),
-      link,
-      h.p([], [h.a([a.href("/teams")], [h.text("Teams")])]),
+      link(mattermost, "/mattermost", "Mattermost"),
+      link(company, "/background", "Work while you are away"),
+      link(Offered, "/teams", "Teams"),
       sign_out(visit),
     ],
     200,
@@ -208,6 +213,10 @@ fn entry(
           h.p([], [h.text("Waiting for your answer.")]),
           case priced.card {
             Some(card) -> question_card(card, visit, name, turn.turn_id)
+            None -> element.none()
+          },
+          case priced.question {
+            Some(question) -> question_page.choice(question, visit, name)
             None -> element.none()
           },
           refresh(name),
@@ -311,9 +320,12 @@ fn comparison(value: String) -> Element(Nil) {
 }
 
 fn comparison_decoder() -> decode.Decoder(Element(Nil)) {
+  use note <- decode.optional_field("note", "", decode.string)
   use changes <- decode.field("deltas", decode.list(change_decoder()))
   use totals <- decode.field("aggregates", decode.list(total_decoder()))
-  decode.success(h.section([], [h.ul([], totals), h.ol([], changes)]))
+  decode.success(
+    h.section([], [h.p([], [h.text(note)]), h.ul([], totals), h.ol([], changes)]),
+  )
 }
 
 fn total_decoder() -> decode.Decoder(Element(Nil)) {

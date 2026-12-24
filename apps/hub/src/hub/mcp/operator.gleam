@@ -1,17 +1,21 @@
 //// What whoever runs the installation does with MCP servers from the command
-//// line: `server list`, `server publish`, `server on`, `server off`,
-//// `server key` and `server forget-key`. A person is named, who needs the right
-//// to publish in the scope, and the action log keeps their id.
+//// line: `server read` and `server list` change nothing. For `server publish`,
+//// `server on`, `server off`, `server key` and `server forget-key` a person is
+//// named, who needs the right to publish in the scope, and the action log keeps
+//// their id.
 
 import audit
 import gleam/bool
 import gleam/erlang/process.{type Subject}
+import gleam/int
 import gleam/list
-import gleam/option.{None}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import hub/gateway
 import hub/mcp/settings
 import hub/record
+import mcp_calls
 import mcp_hub
 import people
 import pog
@@ -22,6 +26,9 @@ import storage
 /// `person` is the id of whoever answers for the change.
 pub type Command {
   ListServers
+  /// Prints the text for `publish` with all tools that a server has, for a person
+  /// to read and to cut. `key` is a header and the file with its value.
+  ReadServer(url: String, key: Option(#(String, String)))
   Change(person: String, scope: String, server: String, change: Change)
 }
 
@@ -48,19 +55,27 @@ pub type Failure {
   /// Not allowed, and the refusal is not in the action log.
   RefusalNotRecorded(person: String, scope: String, failure: storage.Failure)
   NoSecret(settings.SecretError)
-  SecretTooShort
+  /// The text of a server has characters that nobody sees.
+  TextHides
+  ServerNotRead(mcp_calls.ServerNotRead)
   FileNotRead(path: String, reason: simplifile.FileError)
   Refused(mcp_hub.CatalogRefusal)
 }
 
 /// All commands in one line.
 pub const usage =
-  "server list | server publish PERSON_ID SCOPE NAME FILE | server on|off PERSON_ID SCOPE NAME | server key PERSON_ID SCOPE NAME HEADER FILE | server forget-key PERSON_ID SCOPE NAME"
+  "server list | server read URL [HEADER FILE] | server publish PERSON_ID SCOPE NAME FILE | server on|off PERSON_ID SCOPE NAME | server key PERSON_ID SCOPE NAME HEADER FILE | server forget-key PERSON_ID SCOPE NAME"
+
+const hidden_text =
+  "the text holds invisible or direction-changing characters. Take them out, or write them as \\uXXXX"
 
 /// The arguments after `server`.
 pub fn parse(arguments: List(String)) -> Result(Command, ParseError) {
   case arguments {
     ["list"] -> Ok(ListServers)
+    ["read", url] -> Ok(ReadServer(url:, key: None))
+    ["read", url, header, file] ->
+      Ok(ReadServer(url:, key: Some(#(header, file))))
     ["publish", person, scope, server, file] ->
       Ok(Change(person, scope, server, PublishServer(file:)))
     ["on", person, scope, server] ->
@@ -75,21 +90,32 @@ pub fn parse(arguments: List(String)) -> Result(Command, ParseError) {
   }
 }
 
-/// The text to print. After an `Error` nothing has changed. `secret` opens the
+/// The text to print. After an `Error` nothing has changed. `vault` opens the
 /// keys of servers.
 pub fn run(
   db: pog.Connection,
-  secret: fn() -> Result(String, settings.SecretError),
+  vault: fn() -> Result(mcp_hub.Vault, settings.SecretError),
   command: Command,
 ) -> Result(String, Failure) {
   let catalog = mcp_hub.catalog(db)
   case command {
     ListServers -> servers(catalog)
+    ReadServer(url:, key:) -> {
+      use key <- result.try(
+        list.try_map(option.values([key]), fn(key) {
+          key_value(key.1) |> result.map(fn(value) { #(key.0, value) })
+        }),
+      )
+      mcp_calls.read_server(url:, key:)
+      |> result.map(visible)
+      |> result.map_error(ServerNotRead)
+    }
     Change(person:, scope:, server:, change:) -> {
       use _ <- result.try(allowed(db, person, scope))
       case change {
         PublishServer(file:) -> {
           use body <- result.try(read(file))
+          use <- bool.guard(gateway.hides(body), Error(TextHides))
           mcp_hub.publish_server(catalog, scope:, name: server, body:, person:)
           |> result.map(fn(published) {
             case published {
@@ -112,16 +138,15 @@ pub fn run(
           })
           |> result.map_error(Refused)
         KeepKey(header:, file:) -> {
-          use keys <- result.try(keys(db, secret))
-          use value <- result.try(read(file))
+          use keys <- result.try(keys(db, vault))
+          use value <- result.try(key_value(file))
           mcp_hub.keep_server_key(
             catalog,
             keys,
             scope:,
             server:,
             header:,
-            // Editors and `echo` end a file with a line break.
-            value: string.trim_end(value),
+            value:,
             person:,
           )
           |> result.map(fn(url) {
@@ -130,7 +155,7 @@ pub fn run(
           |> result.map_error(Refused)
         }
         ForgetKey -> {
-          use keys <- result.try(keys(db, secret))
+          use keys <- result.try(keys(db, vault))
           mcp_hub.forget_server_key(keys, scope:, server:, person:)
           |> result.map(fn(removal) {
             case removal == mcp_hub.key_forgotten {
@@ -143,6 +168,29 @@ pub fn run(
       }
     }
   }
+}
+
+/// A server may hide words for the model in a description. Here they show, and in
+/// JSON they mean the same.
+fn visible(text: String) -> String {
+  string.to_utf_codepoints(text)
+  |> list.map(fn(point) {
+    let letter = string.from_utf_codepoints([point])
+    use <- bool.guard(!gateway.hides(letter), letter)
+    let code = string.utf_codepoint_to_int(point)
+    case code > 0xFFFF {
+      False -> escaped(code)
+      // JSON has two halves for these.
+      True ->
+        escaped(0xD800 + { code - 0x10000 } / 0x400)
+        <> escaped(0xDC00 + { code - 0x10000 } % 0x400)
+    }
+  })
+  |> string.concat
+}
+
+fn escaped(code: Int) -> String {
+  "\\u" <> string.pad_start(int.to_base16(code), to: 4, with: "0")
 }
 
 fn servers(catalog: mcp_hub.Catalog) -> Result(String, Failure) {
@@ -200,10 +248,14 @@ fn denied(db: pog.Connection, person: String, scope: String) -> Failure {
 
 fn keys(
   db: pog.Connection,
-  secret: fn() -> Result(String, settings.SecretError),
+  vault: fn() -> Result(mcp_hub.Vault, settings.SecretError),
 ) -> Result(mcp_hub.Keys, Failure) {
-  use secret <- result.try(secret() |> result.map_error(NoSecret))
-  mcp_hub.keys(db, secret) |> result.replace_error(SecretTooShort)
+  vault() |> result.map(mcp_hub.keys(db, _)) |> result.map_error(NoSecret)
+}
+
+/// Editors and `echo` end a file with a line break.
+fn key_value(file: String) -> Result(String, Failure) {
+  read(file) |> result.map(string.trim_end)
 }
 
 fn read(file: String) -> Result(String, Failure) {
@@ -223,7 +275,8 @@ pub fn failure_to_string(failure: Failure) -> String {
       <> ", and this was not recorded: "
       <> string.inspect(failure)
     NoSecret(error) -> settings.secret_error_to_string(error)
-    SecretTooShort -> "the secret is too short"
+    TextHides -> hidden_text
+    ServerNotRead(problem) -> mcp_calls.server_not_read_to_string(problem)
     FileNotRead(path:, reason:) ->
       path <> ": " <> simplifile.describe_error(reason)
     Refused(refusal) -> refusal_to_string(refusal)
@@ -244,8 +297,6 @@ fn refusal_to_string(refusal: mcp_hub.CatalogRefusal) -> String {
       "this scope has no such server, or it is off"
     mcp_hub.BadHeader -> "this header cannot carry a key"
     mcp_hub.BadKey -> "a key has visible ASCII characters, up to 8 KB"
-    mcp_hub.NoKeyWithSession ->
-      "a server of 2025-11-25 cannot get a key yet (ADR-0006)"
     mcp_hub.CatalogUnavailable -> "the database does not answer"
     mcp_hub.CatalogBroken(detail:) -> detail
   }

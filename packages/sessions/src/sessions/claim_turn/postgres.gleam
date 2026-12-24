@@ -114,13 +114,10 @@ fn claimed_turn(
   use found <- result.try(store.query(sql.find_claimed_turn(tx, key)))
   case found.rows {
     [sql.FindClaimedTurnRow(turn_id:, sandbox_name: Some(name))] -> {
-      // The installation may have got or lost its sandboxes since.
-      let claimed_with = case name {
-        "" -> domain.WithoutSandboxes
-        _ -> domain.WithSandboxes
-      }
+      // The installation may have lost its sandboxes since. A turn that began
+      // without one needs none.
       use <- bool.guard(
-        claimed_with != sandboxes,
+        name != "" && sandboxes == domain.WithoutSandboxes,
         Error(StoreRefused(domain.ClaimFinished)),
       )
       use locked <- result.try(store.locked_turn(tx, turn_id))

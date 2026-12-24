@@ -4,6 +4,7 @@ import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/json
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/string
 import mcp_calls.{Answered, Failed, NoAnswer, NoReply, Refused}
 
@@ -23,6 +24,27 @@ fn call_for(
   arguments: String,
   schema: String,
 ) -> mcp_calls.Outcome {
+  call_with(gateway, protocol, arguments, schema, None)
+}
+
+fn call_with(
+  gateway: mcp_calls.Gateway,
+  protocol: String,
+  arguments: String,
+  schema: String,
+  key: Option(#(String, String)),
+) -> mcp_calls.Outcome {
+  call_to(gateway, protocol, arguments, schema, key, False)
+}
+
+fn call_to(
+  gateway: mcp_calls.Gateway,
+  protocol: String,
+  arguments: String,
+  schema: String,
+  key: Option(#(String, String)),
+  whole: Bool,
+) -> mcp_calls.Outcome {
   let assert Ok(output) = json.parse(schema, mcp_calls.output_schema_decoder())
   mcp_calls.call_tool(
     gateway,
@@ -31,8 +53,10 @@ fn call_for(
     server: "crm",
     tool: "find",
     protocol:,
+    key:,
     arguments:,
     output:,
+    whole:,
   )
 }
 
@@ -80,6 +104,24 @@ pub fn an_older_server_gets_no_newer_fields_test() -> Nil {
   let assert Ok(#(_, body)) = process.receive(sent, 0)
   assert string.contains(body, "kumoren.dev/call")
   assert !string.contains(body, "io.modelcontextprotocol")
+}
+
+pub fn a_key_is_one_more_header_and_not_in_the_body_test() -> Nil {
+  let sent = process.new_subject()
+  let gateway = fn(headers, body) {
+    process.send(sent, #(headers, body))
+    Error(NoReply)
+  }
+  let with = fn(key) {
+    let _ = call_with(gateway, "2025-11-25", "{}", any_text, key)
+    let assert Ok(request) = process.receive(sent, 0)
+    request
+  }
+  let #(headers, body) = with(Some(#("x-kumoren-key", "s3cret")))
+  assert list.key_find(headers, "x-kumoren-key") == Ok("s3cret")
+  assert !string.contains(body, "s3cret")
+  let #(without, _) = with(None)
+  assert list.length(without) == list.length(headers) - 1
 }
 
 pub fn arguments_that_are_no_object_are_not_sent_test() -> Nil {
@@ -184,4 +226,43 @@ pub fn a_long_answer_is_cut_between_letters_test() -> Nil {
   assert string.contains(cut, "20001 bytes")
   assert answered(body("a\\u0000b")) == Answered("ab")
   assert answered(body("\\u0000")) == Answered("done, without a text")
+}
+
+/// A program reads the answer out of a file: it needs all of it, and has to know
+/// when it is not the answer.
+pub fn an_answer_for_a_program_test() -> Nil {
+  let answer = fn(schema: String, body: String, whole: Bool) -> String {
+    let gateway = fn(_, _) { Ok(body) }
+    let assert Answered(text) =
+      call_to(gateway, "2026-07-28", "{}", schema, None, whole)
+    text
+  }
+  let says = fn(text, failed) {
+    "{\"id\":1,\"result\":{\"isError\":"
+    <> failed
+    <> ",\"content\":[{\"type\":\"text\",\"text\":\""
+    <> text
+    <> "\"}]}}"
+  }
+  let long = string.repeat("a", 262_144)
+  assert answer(any_text, says(long, "false"), True)
+    == "{\"answer\":\"" <> long <> "\"}"
+  assert string.contains(answer(any_text, says(long, "false"), False), "\n[cut")
+  assert answer(any_text, says(long <> "a", "false"), True)
+    == "{\"error\":\"done. The answer is not here: it has 262145 bytes, the limit is 262144\"}"
+  assert answer(any_text, says("no", "true"), True)
+    == "{\"error\":\"the tool failed: no\"}"
+  assert answer(any_text, says("", "false"), True) == "{\"answer\":\"\"}"
+  let schema =
+    "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"}}}"
+  let body =
+    "{\"id\":1,\"result\":{\"content\":[],\"structuredContent\":{\"id\":7,\"name\":\"Ivan\"}}}"
+  assert answer(schema, body, True)
+    == "{\"left_out\":true,\"answer\":\"{\\\"id\\\":7}\"}"
+  assert answer(any_text, body, True) == "{\"left_out\":true,\"answer\":\"\"}"
+  assert string.starts_with(
+    answer(schema, says("Ivan", "false"), True),
+    "{\"error\":\"done. The answer is not shown",
+  )
+  assert string.starts_with(answer(schema, body, False), "{\"id\":7}\n[")
 }

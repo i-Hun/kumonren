@@ -69,7 +69,11 @@ pub fn results() -> List(agent_loop.TurnTool) {
   ]
 }
 
-fn object(properties: List(#(String, Json)), required: List(String)) -> Json {
+/// The arguments of a tool.
+pub fn object(
+  properties: List(#(String, Json)),
+  required: List(String),
+) -> Json {
   json.object([
     #("type", json.string("object")),
     #("properties", json.object(properties)),
@@ -78,7 +82,7 @@ fn object(properties: List(#(String, Json)), required: List(String)) -> Json {
   ])
 }
 
-fn field(kind: String, description: String) -> Json {
+pub fn field(kind: String, description: String) -> Json {
   json.object([
     #("type", json.string(kind)),
     #("description", json.string(description)),
@@ -141,14 +145,17 @@ pub fn reported(
   }
 }
 
-fn with_arguments(
+pub fn with_arguments(
   call: ToolCall,
   decoder: Decoder(a),
   next: fn(a) -> Result(String, Problem),
 ) -> Result(String, Problem) {
-  json.parse(call.arguments, decoder)
-  |> result.map_error(InvalidArguments)
-  |> result.try(next)
+  arguments(call, decoder) |> result.try(next)
+}
+
+/// What the model gave as the arguments of a call.
+pub fn arguments(call: ToolCall, decoder: Decoder(a)) -> Result(a, Problem) {
+  json.parse(call.arguments, decoder) |> result.map_error(InvalidArguments)
 }
 
 type ReportProblem {

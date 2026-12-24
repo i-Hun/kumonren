@@ -257,8 +257,9 @@ pub fn a_gateway_with_an_old_address_gets_a_no_test() -> Nil {
     == Ok("the gateway has another address of server crm")
 }
 
-/// The gateway greets such a server before it asks, so the key comes too late.
-pub fn a_server_with_sessions_gets_no_key_test() -> Nil {
+/// The gateway greets such a server before it asks, so it has the key already. It
+/// is looked at all the same.
+pub fn a_server_with_sessions_gets_no_key_with_the_yes_test() -> Nil {
   let free =
     ports.Catalog(..catalog_support.store(), body: fn(_) {
       Ok(Some(string.replace(catalog_support.mail, "\"ask\"", "\"allow\"")))
@@ -272,10 +273,9 @@ pub fn a_server_with_sessions_gets_no_key_test() -> Nil {
     #(answer, process.receive(reported, 0))
   }
   assert with(catalog_support.keys("http://mail:8080/mcp"))
-    == #(
-      no("internal"),
-      Ok("the key of server mail cannot be sent with a session"),
-    )
+    == #(Ok(yes), Error(Nil))
+  assert with(catalog_support.keys("http://mail:8080/old"))
+    == #(no("internal"), Ok("the key of server mail is for another address"))
   let none = ports.Keys(..calls().keys, find: fn(_) { Ok(None) })
   assert with(none) == #(Ok(yes), Error(Nil))
 }

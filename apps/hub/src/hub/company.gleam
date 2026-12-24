@@ -27,7 +27,13 @@ const issuer_name = "KUMOREN_OIDC_ISSUER"
 
 const others = [
   "KUMOREN_OIDC_CLIENT_ID", "KUMOREN_OIDC_CLIENT_SECRET", "KUMOREN_PUBLIC_URL",
+  grant_secret_name,
 ]
+
+/// Seals the grants with which the hub asks about people who are away.
+const grant_secret_name = "KUMOREN_GRANT_SECRET"
+
+const secret_minimum = 32
 
 const scopes_name = "KUMOREN_OIDC_SCOPES"
 
@@ -73,10 +79,15 @@ fn settings(get: Get, issuer: String) -> Result(people.Settings, Problem) {
     |> string.split(" ")
     |> list.filter(fn(scope) { scope != "" })
   case values {
-    [client_id, client_secret, public_url] -> {
+    [client_id, client_secret, public_url, grant_secret] -> {
       use <- bool.guard(
         !is_address(public_url) || path_of(public_url) != "",
         Error(Invalid("KUMOREN_PUBLIC_URL")),
+      )
+      use <- bool.guard(
+        string.length(grant_secret) < secret_minimum
+          || grant_secret == client_secret,
+        Error(Invalid(grant_secret_name)),
       )
       use path <- result.try(callback(get))
       Ok(people.Settings(
@@ -85,9 +96,29 @@ fn settings(get: Get, issuer: String) -> Result(people.Settings, Problem) {
         client_secret:,
         redirect_uri: public_url <> path,
         scopes:,
+        grant_secret:,
       ))
     }
     _ -> Error(Missing(issuer_name))
+  }
+}
+
+/// The secrets of the hub with the one of the company, which may not be among
+/// `others`: who has one of them must not open the grants.
+pub fn secrets(
+  company: Option(people.Settings),
+  others: List(String),
+) -> Result(List(String), Problem) {
+  case company {
+    None -> Ok(others)
+    Some(settings) -> {
+      let secret = settings.grant_secret
+      use <- bool.guard(
+        list.contains(others, secret),
+        Error(Invalid(grant_secret_name)),
+      )
+      Ok([secret, ..others])
+    }
   }
 }
 

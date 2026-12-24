@@ -235,7 +235,8 @@ pub const with_sandboxes = domain.WithSandboxes
 
 pub const without_sandboxes = domain.WithoutSandboxes
 
-/// A live key replays its claim, unless sandboxes were switched on or off.
+/// A live key replays its claim, unless its turn has a sandbox and sandboxes were
+/// switched off. A turn first claimed without a sandbox stays without one.
 pub fn claim_turn(
   store: TurnStore,
   claim_key key: String,

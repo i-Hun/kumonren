@@ -4,28 +4,15 @@
 
 import gleam/bit_array
 import gleam/dynamic/decode
-import gleam/int
 import gleam/json
 import gleam/list
-import gleam/string
 import gleam/uri
 import sandbox/domain.{type Command}
 import sandbox/kubernetes/manifest
+import sandbox/script
 
 /// The name to ask for when the connection becomes a WebSocket.
 pub const protocol = "v4.channel.k8s.io"
-
-/// Takes the text of the command from standard input. Kubernetes writes a URL
-/// to its audit log and limits its length, so the text must not be in one.
-/// This version of the protocol cannot end standard input, hence the length.
-/// The `x` saves newlines at the end, which `$()` drops. If the connection
-/// breaks, a part of the text may mean something else, so it does not run.
-const wrapper =
-  "size() { local LC_ALL=C; echo \"${#1}\"; }
-text=\"$(head -c \"$4\"; echo x)\"
-text=\"${text%x}\"
-[ \"$(size \"$text\")\" = \"$4\" ] || exit 1
-exec \"$1\" \"$2\" \"$3\" \"$text\""
 
 /// What a pod runs for one command. `script` is the path of `run-command.sh`.
 /// The programs of the command learn the only way out from the environment. A
@@ -33,7 +20,7 @@ exec \"$1\" \"$2\" \"$3\" \"$text\""
 pub fn arguments(
   command: Command,
   proxy proxy: String,
-  script script: String,
+  script path: String,
 ) -> List(String) {
   let way = "=http://" <> proxy
   // A server that the agent runs itself is not behind the proxy.
@@ -47,27 +34,13 @@ pub fn arguments(
     "NO_PROXY" <> own,
     "no_proxy" <> own,
     "NODE_USE_ENV_PROXY=1",
-    ..start(command, script)
-  ]
-}
-
-fn start(command: Command, script: String) -> List(String) {
-  [
-    "bash",
-    "-c",
-    wrapper,
-    "run",
-    script,
-    int.to_string(domain.seconds(command)),
-    int.to_string(domain.output_limit),
-    int.to_string(string.code_unit_size(domain.text(command))),
+    ..script.arguments(command, script: path)
   ]
 }
 
 /// The query of the exec request.
 pub fn query(command: Command, proxy proxy: String) -> String {
-  let arguments =
-    arguments(command, proxy:, script: "/usr/local/bin/run-command.sh")
+  let arguments = arguments(command, proxy:, script: script.path)
   [
     #("container", manifest.container),
     #("stdin", "true"),

@@ -1,4 +1,4 @@
-//// Texts in the form that Mattermost shows. Pure.
+//// How a text looks in a message of Mattermost.
 
 import gleam/list
 import gleam/string

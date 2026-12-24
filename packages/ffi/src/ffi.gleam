@@ -69,6 +69,9 @@ pub const oidc_client = oidc.client
 /// the `nonce` that the token must hold and the verifier for PKCE.
 pub const oidc_sign_in_url = oidc.sign_in_url
 
+/// Reads the scopes that the provider says it knows. Takes its name.
+pub const oidc_scopes_supported = oidc.scopes_supported
+
 /// Exchanges the code of a finished sign-in. Takes the nonce and the verifier
 /// of `oidc_sign_in_url`.
 pub const oidc_exchange = oidc.exchange

@@ -14,8 +14,11 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/action_log
+import hub/maintenance
+import hub/people_list
 import hub/restore
 import hub/spending
+import jobs
 import people
 import pog
 import rights
@@ -48,6 +51,8 @@ pub type Command {
   ListActions(after: Int)
   /// The sandboxes with a personal disk, one in a line.
   Sandboxes
+  /// The last run of every scheduled task.
+  Maintenance
   /// The newest rights, to keep beside the backups.
   RightsNow
   /// Makes a restored database safe to run. `None`: without a rights file.
@@ -81,6 +86,8 @@ pub type Failure {
   SpendingFailed(spending.Failure)
   LogNotRead(storage.Failure)
   SandboxesNotListed(storage.Failure)
+  /// The last runs of the scheduled tasks.
+  RunsNotRead(jobs.Failure)
   RestoreFailed(restore.Failure)
 }
 
@@ -109,6 +116,7 @@ pub fn parse(arguments: List(String)) -> Result(Command, ParseError) {
     ["audit"] -> Ok(ListActions(0))
     ["audit", after] -> number(after) |> result.map(ListActions)
     ["sandboxes"] -> Ok(Sandboxes)
+    ["maintenance"] -> Ok(Maintenance)
     ["rights-now"] -> Ok(RightsNow)
     ["restored", "--without-rights"] -> Ok(Restored(None))
     // A mistyped option is not the name of a file.
@@ -132,12 +140,7 @@ fn number(text: String) -> Result(Int, ParseError) {
 /// The text to print. After an `Error` nothing has changed.
 pub fn run(db: pog.Connection, command: Command) -> Result(String, Failure) {
   case command {
-    ListPeople ->
-      people.everybody(people.postgres(db))
-      |> result.map(fn(everybody) {
-        list.map(everybody, line) |> string.join("\n")
-      })
-      |> result.map_error(PersonRefused)
+    ListPeople -> people_list.list(db) |> result.map_error(PersonRefused)
     NameAdministrator(person_id:) -> name_administrator(db, person_id)
     Disable(person_id:) -> disable(db, person_id)
     Enable(person_id:) ->
@@ -175,6 +178,9 @@ pub fn run(db: pog.Connection, command: Command) -> Result(String, Failure) {
       sessions.sandbox_operations.personal(db)
       |> result.map(string.join(_, "\n"))
       |> result.map_error(SandboxesNotListed)
+    Maintenance ->
+      maintenance.report(db, maintenance.tasks(db))
+      |> result.map_error(RunsNotRead)
     RightsNow -> restore.rights_now(db) |> result.map_error(RestoreFailed)
     Restored(rights_file:) ->
       restore.restored(db, rights_file) |> result.map_error(RestoreFailed)
@@ -293,24 +299,6 @@ fn join_team(
   }
 }
 
-/// People choose their names, so a name is quoted: it must not steer a terminal
-/// or look like another line.
-fn line(listed: people.Listed) -> String {
-  let people.Listed(person:, status:) = listed
-  let state = case status {
-    people.Disabled -> "disabled"
-    people.Active -> "active"
-    people.MustSignIn -> "signed out"
-  }
-  [
-    person.id,
-    state,
-    string.inspect(person.name),
-    string.inspect(person.subject),
-  ]
-  |> string.join("  ")
-}
-
 fn name_administrator(
   db: pog.Connection,
   person_id: String,
@@ -363,6 +351,7 @@ pub fn failure_to_string(failure: Failure) -> String {
     RefusalNotRecorded(failure) ->
       "Denied, and not recorded: " <> string.inspect(failure)
     SpendingFailed(failure) -> spending.failure_to_string(failure)
+    RunsNotRead(failure) -> string.inspect(failure)
     RestoreFailed(failure) -> restore.failure_to_string(failure)
   }
 }

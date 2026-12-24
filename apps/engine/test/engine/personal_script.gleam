@@ -12,13 +12,14 @@ import engine/turn
 import gleam/erlang/process.{type Subject}
 import gleam/json
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/string
 
 /// Its renewals come every second.
 pub const claimed =
   hub_client.Turn(
     vision: hub_client.TextOnly,
+    agent: None,
     profile: model_profile.Guided,
     id: "t1",
     token: "turn-token",
@@ -92,10 +93,15 @@ pub fn asks(
   name: String,
   arguments: List(#(String, String)),
 ) -> fake_hub.Reply {
-  let arguments =
-    list.map(arguments, fn(argument) { #(argument.0, json.string(argument.1)) })
-    |> json.object
-    |> json.to_string
+  list.map(arguments, fn(argument) { #(argument.0, json.string(argument.1)) })
+  |> asks_with(name, _)
+}
+
+pub fn asks_with(
+  name: String,
+  arguments: List(#(String, json.Json)),
+) -> fake_hub.Reply {
+  let arguments = json.object(arguments) |> json.to_string
   output(
     "",
     [

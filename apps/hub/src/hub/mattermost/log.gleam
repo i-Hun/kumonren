@@ -10,6 +10,8 @@ pub type Postponed {
   StepFailed(step: String)
   /// The database did not answer whether a decision was stored.
   NoAnswer
+  /// It waits for something that is not a failure, so the log says nothing.
+  Waiting
 }
 
 /// Logs a failure. The caller tries again at a later pass.

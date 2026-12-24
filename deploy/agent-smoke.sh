@@ -39,50 +39,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-stub() { # QUESTION REQUIRED_TEXT [TOOL ARGUMENTS]
-  local mapping
-  mapping=$(jq -nc --arg question "$1-$id" --arg required "$2" --arg tool "${3:-}" \
-    --arg args "${4:-}" '
-    ("call-" + $tool + "-" + $question) as $call |
-    {priority:1, request:{method:"POST",urlPath:"/v1/chat/completions",bodyPatterns:[
-      {contains:$question},
-      (if $required != "" then {contains:$required} else empty end),
-      (if $tool != "" then {doesNotMatch:("(?s).*" + $call + ".*")} else empty end)
-    ]}, response:{status:200,headers:{"content-type":"application/json"},jsonBody:{
-      model:"synthetic-model", usage:{prompt_tokens:100,completion_tokens:10},
-      choices:[{message:({role:"assistant"} +
-        if $tool == "" then {content:$question}
-        else {content:"",tool_calls:[{id:$call,type:"function",function:{name:$tool,arguments:$args}}]} end)}]
-    }}}')
-  provider_admin POST /__admin/mappings "$mapping" >/dev/null
-}
-hub_api() {
-  local path=$1
-  shift
-  curl -fsS -m 10 "$KUMOREN_URL/api/v1/sessions/$session$path" \
-    -H "authorization: Bearer $KUMOREN_TOKEN" -H 'content-type: application/json' "$@"
-}
-ask() { # SESSION QUESTION
-  session="$1-$id"
-  hub_api /messages -H "idempotency-key: $2-$id" -d "{\"text\":\"$2-$id\"}" |
-    jq -e '.replayed == false' >/dev/null
-}
-latest() { hub_api '' | jq -ce '.messages[-1].turn'; }
-wait_turn() { # STATE DEADLINE
-  local state
-  while (( SECONDS < $2 )); do
-    turn=$(latest)
-    state=$(jq -r .state <<<"$turn")
-    [[ $state != "$1" ]] || return 0
-    [[ $state == running || $state == stopping ]] || fail "$session: $turn"
-    sleep 1
-  done
-  fail "$session: timed out waiting for $1"
-}
-answered() {
-  wait_turn "done" "$((SECONDS + 150))"
-  jq -e --arg text "$1-$id" '(.answer | fromjson) == {text:$text}' <<<"$turn" >/dev/null || fail "$turn"
-}
+. ../turns.sh
 wait_file() {
   local deadline=$((SECONDS + 90))
   while (( SECONDS < deadline )); do
@@ -113,6 +70,40 @@ read_back first file "bytes to $proof"
 echo 'ok: the agent wrote and read the file'
 read_back second shared
 echo 'ok: another session read the same file'
+
+# A table goes in with the question, and the agent gives a changed copy back.
+# The bytes that are no text show that nothing on the way takes them for one.
+files() { # PATH [CURL ARGUMENTS]
+  curl -sS -m 30 "$KUMOREN_URL/api/v1/sessions/$session/files$1" \
+    -H "authorization: Bearer $KUMOREN_TOKEN" "${@:2}"
+}
+session="files-$id"
+# A body that ends early is no file.
+curl -sS -m 3 "$KUMOREN_URL/api/v1/sessions/$session/files?name=cut" -o /dev/null \
+  -H "authorization: Bearer $KUMOREN_TOKEN" -H 'content-length: 500' -d cut 2>/dev/null || true
+sent=$(mktemp) got=$(mktemp)
+{ printf 'a;b\n\000\377'; head -c 200000 /dev/urandom; } > "$sent"
+file=$(files '?name=table.csv' --data-binary "@$sent" -H 'content-type: application/octet-stream' | jq -er .id)
+stub table '' get_file "{\"file\":\"$file\"}"
+ask_with() { # QUESTION FILE_ID
+  hub_api /messages -H "idempotency-key: $1-$id" -d "{\"text\":\"$1-$id\",\"files\":[\"$2\"]}" |
+    jq -e '.replayed == false' >/dev/null
+}
+stub table "saved as files/${file:0:12}/table.csv, 200006 bytes" send_file "{\"path\":\"files/${file:0:12}/table.csv\"}"
+stub table 'the person can download table.csv, 200006 bytes'
+ask_with table "$file"
+answered table
+# What the agent gave stays as it was, whatever happens to the sandbox.
+shell "rm -r files/${file:0:12}" >/dev/null
+made=$(files '' | jq -er '.files | select(length == 2) | .[] | select(.turn_id != null) | .id')
+files "/$made" -o "$got"
+cmp "$sent" "$got" || fail 'the file of the agent has other bytes'
+[[ $(files "/$made" -o /dev/null -w '%header{content-disposition} %{content_type}') == \
+  "attachment; filename*=UTF-8''table.csv application/octet-stream" ]] || fail 'the download is no attachment'
+session="other-$id"
+[[ $(files "/$made" -o /dev/null -w '%{http_code}') == 404 ]] || fail 'another conversation gave the file'
+rm "$sent" "$got"
+echo 'ok: the agent got a file with the question and gave one back'
 
 stub crash '' bash "{\"command\":\"echo ran >> runs-$id; sleep 15\"}"
 stub crash 'исход неизвестен: движок прервался'

@@ -24,7 +24,8 @@ pub fn handle(
   fetch(store.read, turn_id)
 }
 
-fn fetch(
+/// Any read of one turn by its id.
+pub fn fetch(
   read: fn(String) -> Result(a, ports.StoreError),
   turn_id: String,
 ) -> Result(a, Refusal) {

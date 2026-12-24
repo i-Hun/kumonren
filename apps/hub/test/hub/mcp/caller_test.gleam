@@ -3,6 +3,7 @@
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/string
 import hub/company_people
 import hub/context.{type Context, Context, McpTools}
 import hub/mcp/caller
@@ -40,7 +41,9 @@ fn claimed_in_team(ctx: Context, team: String) -> support.Turn {
 fn with_servers(ctx: Context) -> Context {
   let catalog = mcp_hub.catalog(ctx.db)
   let gateway = fn(_, _) { Error(mcp_calls.NoReply) }
-  Context(..ctx, mcp: Some(McpTools(catalog:, gateway:)))
+  let assert Ok(vault) = mcp_hub.vault(string.repeat("s", 32))
+  let keys = mcp_hub.keys(ctx.db, vault)
+  Context(..ctx, mcp: Some(McpTools(catalog:, keys:, gateway:)))
 }
 
 pub fn a_turn_uses_the_servers_of_its_person_or_its_team_test() -> Nil {

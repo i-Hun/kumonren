@@ -254,6 +254,7 @@ fn found_json(found: skill_hub.Found) -> Json {
     #("description", json.string(found.description)),
     #("version", json.int(found.version)),
     #("sha256", json.string(found.sha256)),
+    #("agent", json.bool(found.agent)),
   ])
 }
 

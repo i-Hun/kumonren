@@ -44,7 +44,6 @@ fn has(catalog: mcp_hub.Catalog, name: String, tool: String) -> Bool {
     | Error(mcp_hub.NoSuchServer)
     | Error(mcp_hub.BadHeader)
     | Error(mcp_hub.BadKey)
-    | Error(mcp_hub.NoKeyWithSession)
     | Error(mcp_hub.CatalogUnavailable)
     | Error(mcp_hub.CatalogBroken(_)) -> panic as string.inspect(found)
   }

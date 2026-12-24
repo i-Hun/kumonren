@@ -1,23 +1,20 @@
 //// Public entry of the approvals module. Other packages import only this file.
 ////
 //// One yes of a person permits exactly one run of one tool with exactly the
-//// arguments that the person saw.
+//// arguments that the person saw, or one run of each call in a list of them.
 ////
 //// The types are repeated in `approvals/domain`, because the slices need them
 //// and cannot import this file.
 
+import approvals/adapters
 import approvals/cancel/handler as cancel_handler
-import approvals/cancel/postgres as cancel_postgres
 import approvals/cancel_all/postgres as cancel_all_postgres
 import approvals/decide/handler as decide_handler
-import approvals/decide/postgres as decide_postgres
 import approvals/domain
 import approvals/ports
 import approvals/request/handler as request_handler
-import approvals/request/postgres as request_postgres
 import approvals/send/postgres as send_postgres
 import approvals/use_once/handler as use_once_handler
-import approvals/use_once/postgres as use_once_postgres
 import gleam/option.{type Option}
 import gleam/result
 import pog
@@ -110,18 +107,7 @@ pub type Send {
 }
 
 /// Each step is a transaction of its own.
-pub fn postgres(db: pog.Connection) -> Store {
-  ports.Store(
-    request: fn(request) { request_postgres.request(db, request) },
-    decide: fn(answer) { decide_postgres.decide(db, answer) },
-    use_once: fn(request_id, action) {
-      use_once_postgres.use_once(db, request_id, action)
-    },
-    cancel: fn(request_id, turn_id) {
-      cancel_postgres.cancel(db, request_id, turn_id)
-    },
-  )
-}
+pub const postgres = adapters.postgres
 
 /// Asks for one action. A repeat with the same id gives the same answer and
 /// never moves the deadline. `Waiting` is not a permission; `use_once` decides.
@@ -212,8 +198,7 @@ pub fn decide_in(
   action_digest: String,
   decision: Decision,
 ) -> Result(Outcome, Refusal) {
-  let store = ports.Store(..postgres(tx), decide: decide_postgres.within(tx, _))
-  decide(store, request_id:, person:, action_digest:, decision:)
+  decide(adapters.deciding(tx), request_id:, person:, action_digest:, decision:)
 }
 
 /// Uses the yes and writes the send record, in the transaction of the caller,
@@ -227,11 +212,23 @@ pub fn use_for_send(
   tool: String,
   arguments: String,
 ) -> Result(Nil, Refusal) {
-  let store =
-    ports.Store(..postgres(tx), use_once: fn(id, action) {
-      use _ <- result.try(use_once_postgres.within(tx, id, action))
-      send_postgres.insert(tx, id, call_id, turn_id)
-    })
+  let store = adapters.sending(tx, turn_id, call_id)
+  use_once(store, request_id:, turn_id:, tool:, arguments:)
+}
+
+/// Uses the yes for a list of calls and gives each of them a yes of its own, of
+/// the same person, which `use_for_send` takes and which lasts as long as the
+/// question could. In the transaction of the caller, as there. A call is the id
+/// of its request, its tool and its arguments.
+pub fn use_for_list(
+  tx: pog.Connection,
+  request_id: String,
+  turn_id: String,
+  tool: String,
+  arguments: String,
+  calls: List(#(String, String, String)),
+) -> Result(Nil, Refusal) {
+  let store = adapters.allowing(tx, turn_id, calls)
   use_once(store, request_id:, turn_id:, tool:, arguments:)
 }
 
@@ -278,15 +275,15 @@ pub fn open_question(
   |> result.map_error(store_error_to_refusal)
 }
 
-/// Whether an earlier send of this turn with this tool, not the one of
+/// Whether an earlier send of this turn with one of the tools, not the one of
 /// `request_id`, has no result.
 pub fn earlier_unknown(
   db: pog.Connection,
   turn_id: String,
-  tool: String,
+  tools: List(String),
   request_id: String,
 ) -> Result(Bool, Refusal) {
-  send_postgres.earlier_unknown(db, turn_id, tool, request_id)
+  send_postgres.earlier_unknown(db, turn_id, tools, request_id)
   |> result.map_error(store_error_to_refusal)
 }
 

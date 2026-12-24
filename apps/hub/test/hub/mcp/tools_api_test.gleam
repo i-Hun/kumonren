@@ -10,7 +10,7 @@ import gleam/list
 import gleam/option
 import gleam/string
 import hub/action_log_support
-import hub/context.{Context}
+import hub/context.{Context, McpTools}
 import hub/mcp/tools_support.{Breaks, Down, Fails, Pretends, Says, Works}
 import hub/send_record
 import hub/send_support
@@ -448,4 +448,101 @@ pub fn without_a_gateway_there_are_no_tools_test() -> Nil {
   // The token of the turn does not name them.
   assert ask(hub, turn, "find_tools", "customer")
     == #(403, "{\"error\":\"tool_denied\"}")
+}
+
+/// Its server speaks 2025-11-25 and has a key.
+fn with_older_server(
+  run: fn(tools_support.Hub, process.Subject(List(#(String, String)))) -> Nil,
+) -> Nil {
+  use hub <- tools_support.hub(Works)
+  let assert option.Some(tools) = hub.context.mcp
+  string.replace(tools_support.text("ask"), "2026-07-28", "2025-11-25")
+  |> tools_support.publish(hub, _)
+  let assert Ok(_) =
+    mcp_hub.keep_server_key(
+      tools.catalog,
+      tools.keys,
+      scope: "company",
+      server: hub.server,
+      header: "x-key",
+      value: "s3cret",
+      person: "local",
+    )
+  let seen = process.new_subject()
+  let gateway = fn(headers, body) {
+    process.send(seen, headers)
+    tools.gateway(headers, body)
+  }
+  let mcp = option.Some(McpTools(..tools, gateway:))
+  let context = Context(..hub.context, mcp:)
+  run(tools_support.Hub(..hub, context:), seen)
+}
+
+pub fn a_key_goes_to_the_gateway_and_nowhere_else_test() -> Nil {
+  use hub, seen <- with_older_server
+  let before = action_log_support.mark(hub.db)
+  let #(_, turn) = tools_support.allowed(hub, "c1", "{}")
+  use #(id, tool) <- list.each([#("c1", "drop"), #("c2", "find")])
+  let assert #(200, reply) = tools_support.call(hub, turn, id, tool, "{}")
+  assert !string.contains(reply, "s3cret")
+  let assert Ok(headers) = process.receive(seen, 0)
+  let assert Ok(key) = list.key_find(headers, "x-kumoren-key")
+  assert string.ends_with(key, " s3cret")
+  let log = action_log_support.after(hub.db, before) |> string.inspect
+  assert !string.contains(log, "s3cret")
+}
+
+/// A question about a call that cannot go out would waste the time of a person.
+pub fn without_a_key_that_can_be_used_nobody_is_asked_test() -> Nil {
+  use hub, seen <- with_older_server
+  let #(_, turn) = send_support.claimed(hub.context)
+  move(hub)
+  use #(id, tool) <- list.each([#("c1", "drop"), #("c2", "find")])
+  assert string.contains(
+    send_support.content(tools_support.call(hub, turn, id, tool, "{}")),
+    "not sent: the key of this server cannot be used",
+  )
+  assert approvals.find_question(hub.db, send_record.request_id(turn.id, id))
+    == Ok(option.None)
+  assert process.receive(seen, 0) == Error(Nil)
+}
+
+/// Its key is for the last address.
+fn move(hub: tools_support.Hub) -> Nil {
+  tools_support.text("ask")
+  |> string.replace("2026-07-28", "2025-11-25")
+  |> string.replace("http://crm/", "http://moved/")
+  |> tools_support.publish(hub, _)
+}
+
+pub fn a_yes_ends_with_the_key_that_it_was_given_for_test() -> Nil {
+  use hub, seen <- with_older_server
+  let #(_, turn) =
+    tools_support.decided(hub, "c1", "{}", "approve", fn() { move(hub) })
+  let call = fn() {
+    send_support.content(tools_support.call(hub, turn, "c1", "drop", "{}"))
+  }
+  let refusal = "not sent: the key of this server cannot be used"
+  assert string.contains(call(), refusal)
+  // The server comes back to the address of the key, too late for this call.
+  string.replace(tools_support.text("ask"), "2026-07-28", "2025-11-25")
+  |> tools_support.publish(hub, _)
+  assert string.contains(call(), refusal)
+  let assert Ok(option.Some(question)) =
+    approvals.find_question(hub.db, send_record.request_id(turn.id, "c1"))
+  assert question.state == approvals.Used
+  assert process.receive(seen, 0) == Error(Nil)
+}
+
+pub fn without_the_store_of_keys_nothing_is_sent_test() -> Nil {
+  use hub, seen <- with_older_server
+  let #(_, turn) = send_support.claimed(hub.context)
+  let assert option.Some(tools) = hub.context.mcp
+  let assert Ok(vault) = mcp_hub.vault(string.repeat("s", 32))
+  let keys = mcp_hub.keys(support.nowhere(), vault)
+  let mcp = option.Some(McpTools(..tools, keys:))
+  let hub = tools_support.Hub(..hub, context: Context(..hub.context, mcp:))
+  assert tools_support.call(hub, turn, "c1", "find", "{}")
+    == #(503, "{\"error\":\"try_again\"}")
+  assert process.receive(seen, 0) == Error(Nil)
 }

@@ -1,17 +1,16 @@
 //// Slice: whether the gateway may send one MCP request to a server. Everything
-//// that is not a plain yes is a no. The key of a server leaves the vault here
-//// and nowhere else.
+//// that is not a plain yes is a no. The key of a server comes with the yes.
 
 import gleam/bool
 import gleam/dynamic/decode
 import gleam/json
 import gleam/list
-import gleam/option.{type Option, None, Some}
+import gleam/option.{type Option, None}
 import gleam/result
 import mcp_hub/catalog
 import mcp_hub/offered
 import mcp_hub/ports
-import mcp_hub/vault
+import mcp_hub/server_key
 
 /// What the gateway asks. The token is the one that it took from the request.
 pub type Command {
@@ -37,11 +36,10 @@ pub type Refusal {
   Moved(server: String)
   /// No person has said yes to this call, or their yes is used up.
   NeedsYes
-  /// There is a key and it may not go to the server as it is now.
-  NoKey(problem: String)
 }
 
-/// A yes with the header that holds the key of the server, if it has one.
+/// A yes with the header that holds the key of the server, if it has one and the
+/// gateway did not get it with the request.
 pub fn handle(
   calls: ports.Calls,
   command: Command,
@@ -69,7 +67,10 @@ pub fn handle(
     list.key_find(command.routes, name) != Ok(server.url),
     Error(Moved(name)),
   )
-  use key <- result.try(key(calls, name, server))
+  use key <- result.try(
+    server_key.read(calls.keys, name, server.url)
+    |> result.map_error(fn(error) { Offer(offered.Store(error)) }),
+  )
   // Last: after a yes that is used up nothing may refuse the call.
   use approval <- result.try(
     calls.approve(
@@ -80,37 +81,11 @@ pub fn handle(
     )
     |> result.map_error(Caller),
   )
-  case approval {
-    ports.Approved -> Ok(key)
-    ports.NotApproved -> Error(NeedsYes)
-  }
-}
-
-fn key(
-  calls: ports.Calls,
-  name: String,
-  server: catalog.Server,
-) -> Result(Option(#(String, String)), Refusal) {
-  use sealed <- result.try(
-    calls.keys.find(name)
-    |> result.map_error(fn(error) { Offer(offered.Store(error)) }),
-  )
-  case sealed {
-    None -> Ok(None)
-    Some(sealed) -> {
-      let no = fn(why) { NoKey("the key of server " <> name <> " " <> why) }
-      use <- bool.guard(
-        sealed.url != server.url,
-        Error(no("is for another address")),
-      )
-      // The gateway has greeted this server already, without the key.
-      use <- bool.guard(
-        server.protocol == catalog.WithSession,
-        Error(no("cannot be sent with a session")),
-      )
-      vault.open(calls.keys.vault, sealed)
-      |> result.map(fn(value) { Some(#(sealed.header, value)) })
-      |> result.replace_error(no("does not open"))
-    }
+  case approval, server.protocol {
+    ports.NotApproved, catalog.Stateless
+    | ports.NotApproved, catalog.WithSession
+    -> Error(NeedsYes)
+    ports.Approved, catalog.Stateless -> Ok(key)
+    ports.Approved, catalog.WithSession -> Ok(None)
   }
 }

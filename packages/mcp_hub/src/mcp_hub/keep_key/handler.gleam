@@ -27,9 +27,6 @@ pub type Refusal {
   InvalidValue
   /// It is not in this scope, is switched off or has no published text.
   NoSuchServer
-  /// The gateway greets a server of 2025-11-25 before it asks the hub, so the
-  /// greeting would come without the key.
-  SessionServer
   NotSealed
   Store(ports.StoreError)
 }
@@ -57,10 +54,6 @@ pub fn handle(
     Some(offered.Readable(server)) -> Ok(server)
     Some(offered.Unreadable(_)) | None -> Error(NoSuchServer)
   })
-  use <- bool.guard(
-    server.protocol == catalog.WithSession,
-    Error(SessionServer),
-  )
   use sealed <- result.try(
     vault.seal(keys.vault, command.server, header, server.url, command.value)
     |> result.replace_error(NotSealed),

@@ -26,15 +26,18 @@ pub fn find(path: List(String)) -> Option(Route) {
     []
     | ["login"]
     | ["login", "company"]
+    | ["login", "background"]
     | ["logout"]
     | ["ask"]
     | ["style.css"]
     | ["mattermost"]
+    | ["background"]
     | ["teams"]
     | ["teams", _]
     | ["session", _]
     | ["session", _, "turns", _, "stop"]
-    | ["session", _, "turns", _, "approvals", _] -> Some(Page)
+    | ["session", _, "turns", _, "approvals", _]
+    | ["session", _, "turns", _, "questions", _] -> Some(Page)
     ["healthz"] -> Some(Health)
     [".well-known", "jwks.json"] -> Some(PublicKeys)
     ["internal", "v1", "sandbox-operations", step]

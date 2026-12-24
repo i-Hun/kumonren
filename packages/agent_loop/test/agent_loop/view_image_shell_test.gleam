@@ -3,6 +3,7 @@
 
 import agent_loop/ports.{ToolCall}
 import agent_loop/real_shell
+import agent_loop/sandbox_tools/files
 import agent_loop/sandbox_tools/ports as sandbox
 import agent_loop/sandbox_tools/view_image
 import agent_loop/tools.{type ToolReport, Errored, Showed}
@@ -60,7 +61,7 @@ fn size_of(content: String) -> String {
 
 pub fn every_size_arrives_byte_for_byte_test() -> Nil {
   use directory <- real_shell.in_directory
-  let part = view_image.part_bytes
+  let part = files.read_bytes
   use size <- list.each([
     1,
     part - 1,

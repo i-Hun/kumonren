@@ -10,6 +10,7 @@ import agent_loop/run_turn/domain as turn
 import agent_loop/run_turn/handler as turn_handler
 import agent_loop/run_turn/processes
 import agent_loop/sandbox_tools/catalog
+import agent_loop/sandbox_tools/files
 import agent_loop/sandbox_tools/handler as sandbox_handler
 import agent_loop/sandbox_tools/ports as sandbox
 import agent_loop/sandbox_tools/view_image
@@ -312,7 +313,7 @@ pub const finish_reason = wire.finish_reason
 /// "returned", a call that waits for a person as "held".
 pub const report_outcome = wire.report_outcome
 
-/// Takes the text, the reasoning, the calls and the finish.
+/// Takes the text, the reasoning, the calls and how the reply ended.
 pub const completion = turn.Completion
 
 /// The model ended its reply by itself.
@@ -452,6 +453,19 @@ pub fn run_view_image(
 ) -> ToolReport {
   view_image.run(sandbox.Sandbox(run:), keep, refusal_to_string, call)
 }
+
+/// Why a file was not read or not written as asked.
+pub type FileProblem =
+  files.FileProblem
+
+/// What to tell the model.
+pub const file_problem_to_string = files.problem_to_string
+
+/// Takes `run` as above, the path and the most bytes to read.
+pub const read_sandbox_file = files.read
+
+/// Takes `run`, the path and the bytes. After an error a part may be there.
+pub const write_sandbox_file = files.write
 
 /// `text` holds standard output and errors together.
 pub fn sandbox_output(

@@ -15,6 +15,23 @@ pub type GatewayError {
   ReplyNotText
 }
 
+/// The status, the headers with small letters and the body.
+pub type Answer =
+  #(Int, List(#(String, String)), String)
+
+/// Why a server itself gave no answer.
+pub type AskFailure {
+  TimedOut
+  CertificateRefused
+  Unreachable
+  NotHttp
+  AnswerNotText
+}
+
+/// Like `Gateway`, for a server itself.
+pub type Ask =
+  fn(List(#(String, String)), String) -> Result(Answer, AskFailure)
+
 /// Why a record could not be read or written.
 pub type StoreError {
   /// Not stored, or unknown.

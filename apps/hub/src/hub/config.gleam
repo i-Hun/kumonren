@@ -3,7 +3,6 @@
 import approvals
 import envoy
 import gleam/bool
-import gleam/http/request
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -12,6 +11,7 @@ import gleam/string
 import hub/company
 import hub/gateway
 import hub/image_setting
+import hub/launcher_setting
 import hub/mattermost/settings as mattermost_settings
 import hub/mcp/settings as mcp_settings
 import hub/model_profile.{type ModelProfile}
@@ -22,11 +22,6 @@ import hub/web_ui
 import identity
 import models
 import people
-
-/// Where the launcher is, and its token.
-pub type Launcher {
-  Launcher(url: String, token: String)
-}
 
 /// The settings of the hub.
 pub type Config {
@@ -63,7 +58,7 @@ pub type Config {
     retry: models.Policy,
     /// The files of the two reports to compare, or none.
     report_files: List(String),
-    launcher: Option(Launcher),
+    launcher: Option(launcher_setting.Launcher),
     web_ui: Option(web_ui.Ui),
     /// Where the `send` tool posts, or no such tool.
     send_url: Option(String),
@@ -79,6 +74,7 @@ pub type Config {
 pub type ConfigError {
   Missing(name: String)
   Invalid(name: String)
+  TooLow(name: String, needed: Int)
   Served(name: String)
 }
 
@@ -113,9 +109,9 @@ pub fn command_database() -> Result(String, ConfigError) {
   required(environment, "DATABASE_URL")
 }
 
-/// The one setting that a `server` command may need.
-pub fn command_mcp_secret() -> Result(String, mcp_settings.SecretError) {
-  mcp_settings.secret(environment)
+/// Reads what a command needs beside the database, with the reader of its module.
+pub fn command_setting(read: fn(Get) -> value) -> value {
+  read(environment)
 }
 
 fn environment(name: String) -> Option(String) {
@@ -149,6 +145,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use #(turn_key, secrets) <- result.try(
     turn_key_setting.read(get, [access_token, engine_token])
     |> result.map_error(problem),
+  )
+  use secrets <- result.try(
+    company.secrets(company, secrets) |> result.map_error(problem),
   )
   use turn_seconds <- result.try(seconds(
     get,
@@ -184,11 +183,10 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     |> result.replace_error(Invalid("KUMOREN_MODEL_IMAGE_TOKENS")),
   )
   use timeout_seconds <- result.try(model_timeout_seconds(get))
-  use launcher <- result.try(launcher(get, secrets))
-  let secrets = case launcher {
-    Some(launcher) -> [launcher.token, ..secrets]
-    None -> secrets
-  }
+  use #(launcher, secrets) <- result.try(
+    launcher_setting.read(get, secrets, token_minimum)
+    |> result.map_error(problem),
+  )
   use provider <- result.try(provider(get, secrets, timeout_seconds))
   use retry <- result.try(
     model_retry.policy(timeout_seconds)
@@ -201,8 +199,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use mcp <- result.try(
     mcp_settings.read(get, secrets) |> result.map_error(problem),
   )
-  use budget_micro <- result.try(positive(get, "KUMOREN_BUDGET_MICRO"))
-  use turn_limit_micro <- result.try(positive(get, "KUMOREN_TURN_LIMIT_MICRO"))
+  let limit = limit(get, _, models.smallest_request_micro(route))
+  use budget_micro <- result.try(limit("KUMOREN_BUDGET_MICRO"))
+  use turn_limit_micro <- result.try(limit("KUMOREN_TURN_LIMIT_MICRO"))
   use turn_request_limit <- result.try(positive(
     get,
     "KUMOREN_TURN_REQUEST_LIMIT",
@@ -254,33 +253,6 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   )
 }
 
-fn launcher(
-  get: Get,
-  other_secrets: List(String),
-) -> Result(Option(Launcher), ConfigError) {
-  let name = "KUMOREN_LAUNCHER_URL"
-  case get(name) {
-    None -> Ok(None)
-    Some(url) -> {
-      use base <- result.try(
-        request.to(url) |> result.replace_error(Invalid(name)),
-      )
-      use <- bool.guard(
-        when: base.host == ""
-          || base.query != None
-          || string.contains(url, "#")
-          || string.ends_with(url, "/"),
-        return: Error(Invalid(name)),
-      )
-      use secret <- result.try(token(get, "LAUNCHER_TOKEN"))
-      case list.contains(other_secrets, secret) {
-        True -> Error(Invalid("LAUNCHER_TOKEN"))
-        False -> Ok(Some(Launcher(url, secret)))
-      }
-    }
-  }
-}
-
 fn required(get: Get, name: String) -> Result(String, ConfigError) {
   get(name) |> option.to_result(Missing(name))
 }
@@ -299,6 +271,13 @@ fn positive(get: Get, name: String) -> Result(Int, ConfigError) {
     Ok(number) if number > 0 -> Ok(number)
     _ -> Error(Invalid(name))
   }
+}
+
+/// A lower limit would refuse the first model request of every turn.
+fn limit(get: Get, name: String, needed: Int) -> Result(Int, ConfigError) {
+  use value <- result.try(positive(get, name))
+  use <- bool.guard(value < needed, Error(TooLow(name:, needed:)))
+  Ok(value)
 }
 
 fn seconds(
@@ -393,6 +372,11 @@ pub fn describe(error: ConfigError) -> String {
   case error {
     Missing(name:) -> name <> " is not set"
     Invalid(name:) -> name <> " has an invalid value"
+    TooLow(name:, needed:) ->
+      name
+      <> " is too low for any turn: one model request may cost "
+      <> int.to_string(needed)
+      <> " microdollars"
     Served(name:) -> name <> " is a path that the hub already serves"
   }
 }

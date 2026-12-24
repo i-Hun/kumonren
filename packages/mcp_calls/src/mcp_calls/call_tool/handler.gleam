@@ -1,6 +1,8 @@
 //// Slice: one call of a tool through the gateway, sent once.
 
 import gleam/json.{type Json}
+import gleam/list
+import gleam/option.{type Option}
 import gleam/result
 import mcp_calls/arguments
 import mcp_calls/call_tool/reply.{type Reply}
@@ -17,10 +19,14 @@ pub type Command {
     tool: String,
     /// The version of MCP that the server speaks.
     protocol: String,
+    /// A header with the key of the server, only for the gateway.
+    key: Option(#(String, String)),
     /// JSON object.
     arguments: String,
     /// Of the result.
     output: Schema,
+    /// The answer goes to a file and not to the model.
+    whole: Bool,
   )
 }
 
@@ -30,14 +36,23 @@ pub type CallError {
   ArgumentsNotRead(error: json.DecodeError)
   /// Nobody knows what became of the call.
   NotAnswered(error: ports.GatewayError)
-  /// Nobody knows either.
-  ReplyNotRead(error: reply.NoAnswer)
+  /// Nobody knows either. The error is that of the whole body as JSON.
+  ReplyNotRead(error: json.DecodeError)
 }
 
 /// Sends once and never repeats, whatever comes back.
 pub fn handle(gateway: Gateway, command: Command) -> Result(Reply, CallError) {
-  let Command(token:, call_id:, server:, tool:, protocol:, arguments:, output:) =
-    command
+  let Command(
+    token:,
+    call_id:,
+    server:,
+    tool:,
+    protocol:,
+    key:,
+    arguments:,
+    output:,
+    whole:,
+  ) = command
   use values <- result.try(
     arguments.parse(arguments) |> result.map_error(ArgumentsNotRead),
   )
@@ -65,9 +80,11 @@ pub fn handle(gateway: Gateway, command: Command) -> Result(Reply, CallError) {
     #("mcp-name", name),
   ]
   use body <- result.try(
-    gateway(headers, json.to_string(body)) |> result.map_error(NotAnswered),
+    list.append(headers, option.values([key]))
+    |> gateway(json.to_string(body))
+    |> result.map_error(NotAnswered),
   )
-  reply.read(body, output) |> result.map_error(ReplyNotRead)
+  reply.read(body, output, whole) |> result.map_error(ReplyNotRead)
 }
 
 /// Since 2026-07-28 each request says what `initialize` said before.

@@ -2,11 +2,15 @@
 ////
 //// A job is delivered at least once. Its work must be safe to repeat.
 
+import gleam/option.{type Option, None, Some}
 import gleam/otp/supervision.{type ChildSpecification}
+import gleam/result
 import jobs/domain
+import jobs/drop_finished/postgres as drop_postgres
 import jobs/enqueue/handler as enqueueing
 import jobs/enqueue/postgres as enqueue_postgres
 import jobs/ports
+import jobs/read_last/postgres as last_postgres
 import jobs/worker
 import pog
 
@@ -47,6 +51,20 @@ pub type EnqueueRefusal {
   NotEnqueued(Failure)
 }
 
+/// The newest run of a queue.
+pub type Run {
+  Run(
+    key: String,
+    /// The word of Oban: `completed`, `retryable`, `discarded` and so on.
+    state: String,
+    attempt: Int,
+    /// Start of the newest attempt, UTC.
+    attempted_at: String,
+    /// The newest error of the queue, of this run or an older one.
+    last_error: Option(String),
+  )
+}
+
 /// The work is finished.
 pub const done = domain.Done
 
@@ -77,6 +95,42 @@ pub fn enqueue(
     Error(enqueueing.Rejected(_)) -> Error(InvalidJob)
     Error(enqueueing.KeyReused) -> Error(KeyReused)
     Error(enqueueing.Store(error)) -> Error(NotEnqueued(failure(error)))
+  }
+}
+
+/// Deletes the jobs that ended more than `older_than_seconds` ago and returns
+/// their number. Their keys are free again, so a queue must not be asked for
+/// an old key after that time.
+pub fn drop_finished(
+  db: pog.Connection,
+  older_than_seconds older_than_seconds: Int,
+) -> Result(Int, Failure) {
+  drop_postgres.drop(db, older_than_seconds) |> result.map_error(failure)
+}
+
+/// `None` when the queue has not run, or its runs were deleted.
+pub fn last_run(
+  db: pog.Connection,
+  queue queue: String,
+) -> Result(Option(Run), Failure) {
+  use rows <- result.map(
+    last_postgres.last(db, queue) |> result.map_error(failure),
+  )
+  case rows {
+    [] -> None
+    [row, ..] ->
+      Some(
+        Run(
+          key: row.key,
+          state: row.state,
+          attempt: row.attempt,
+          attempted_at: row.attempted_at,
+          last_error: case row.last_error {
+            "" -> None
+            error -> Some(error)
+          },
+        ),
+      )
   }
 }
 

@@ -28,6 +28,7 @@ pub fn catalog(db: pog.Connection) -> ports.Catalog {
     body: fn(entry) { body(registry.postgres(db), entry) },
     publish: fn(entry, body, person) { publish(db, entry, body, person) },
     switch: fn(entry, to, person) { switch(db, entry, to, person) },
+    offers: fn(_, _) { True },
     switch_all_off: fn() { switch_all_off(db) },
   )
 }

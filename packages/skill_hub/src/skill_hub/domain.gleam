@@ -17,7 +17,20 @@ pub type File {
 /// What a person or a model reads to choose a skill. A card exists only for a
 /// text that passed the check.
 pub type Card {
-  Card(name: String, description: String)
+  /// `agent` says that the text is an agent of its people and not a skill.
+  Card(name: String, description: String, agent: Bool)
+}
+
+/// What an agent works with. It has nothing that is not named here.
+pub type Agent {
+  Agent(
+    /// Tools of the hub by name, and `server/tool` or `server/*` for those of
+    /// MCP servers.
+    tools: List(String),
+    /// `scope/name`.
+    skills: List(String),
+    instructions: String,
+  )
 }
 
 /// The record of a skill and the scopes in which the person may act.
@@ -124,7 +137,8 @@ pub type Problem {
   EmptyFile
   /// A person who reads the text does not see this character.
   HiddenCharacter(code: Int)
-  /// There is no `SKILL.md` at the top.
+  /// There is neither a `SKILL.md` nor an `AGENT.md` at the top, or an
+  /// `AGENT.md` holds only its fields.
   NoInstructions
   NoFrontMatter
   FrontMatterTooLong(limit: Int)
@@ -138,6 +152,11 @@ pub type Problem {
   FieldUnknown(field: String)
   /// The front matter names another skill.
   OtherName(name: String)
+  /// An agent is one file, and nobody would read this one.
+  BesideAgent
+  /// The hub has no such tool.
+  ToolUnknown(name: String)
+  InstructionsTooLong(limit: Int)
 }
 
 /// `refusal` is the type of the store, so the rules do not depend on the
@@ -185,6 +204,12 @@ pub fn describe(problem: Problem) -> #(String, String) {
     FieldInvalid(field:) -> #("field_invalid", field)
     FieldUnknown(field:) -> #("field_unknown", field)
     OtherName(name:) -> #("other_name", name)
+    BesideAgent -> #("beside_agent", "")
+    ToolUnknown(name:) -> #("tool_unknown", name)
+    InstructionsTooLong(limit:) -> #(
+      "instructions_too_long",
+      int.to_string(limit),
+    )
   }
 }
 

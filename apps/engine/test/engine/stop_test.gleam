@@ -14,6 +14,7 @@ import gleam/option.{None}
 const claimed =
   hub_client.Turn(
     vision: hub_client.TextOnly,
+    agent: None,
     profile: model_profile.Guided,
     id: "t1",
     token: "turn-token",
@@ -130,7 +131,7 @@ pub fn a_turn_without_reports_may_be_stopped_too_test() -> Nil {
     })
   assert fake_hub.run(send, hub_client.Turn(..claimed, reports: []))
     == turn.Stopped
-  assert actions(received(calls)) == ["fail", "stopped"]
+  assert actions(received(calls)) == ["model-calls", "stopped"]
 }
 
 /// The hub closes such a turn when the lease ends.

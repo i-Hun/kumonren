@@ -54,6 +54,11 @@ pub fn call(request: Request, context: Context, turn_id: String) -> Response {
     Error(_) -> reply.problem("invalid_body", 422)
     Ok(wanted) -> {
       let refused = fn() { turn_access.tool_refused(context, grant) }
+      // An agent that people wrote cannot name the board.
+      use <- bool.lazy_guard(grant.written_agent != None, fn() {
+        refused()
+        reply.problem("tool_denied", 403)
+      })
       use owner <- access.require_own_agent(context, grant.session_id, refused)
       Call(context:, grant:, key:, board_id: board_of(owner))
       |> act(wanted)

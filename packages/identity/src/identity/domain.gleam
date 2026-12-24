@@ -2,6 +2,7 @@
 
 import gleam/bool
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/string
 
 /// Seconds. A token cannot be taken back, so it must not live long.
@@ -10,6 +11,8 @@ pub const lifetime_limit = 900
 const id_limit = 64
 
 const name_limit = 128
+
+const written_agent_limit = 200
 
 const tool_limit = 32
 
@@ -28,6 +31,7 @@ pub type Grant {
     agent: String,
     model: String,
     tools: List(String),
+    written_agent: Option(String),
   )
 }
 
@@ -60,6 +64,13 @@ pub fn validate(grant: Grant) -> Result(Grant, Invalid) {
   use <- bool.guard(
     list.unique(grant.tools) != grant.tools,
     Error(InvalidField("tools")),
+  )
+  use <- bool.guard(
+    case grant.written_agent {
+      Some(agent) -> !is_between(agent, written_agent_limit, name_characters)
+      None -> False
+    },
+    Error(InvalidField("written_agent")),
   )
   Ok(grant)
 }

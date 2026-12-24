@@ -8,18 +8,17 @@ import hub/mcp/settings.{Settings}
 import hub/support
 import identity
 import mcp_hub
-import pog
 import simplifile
-import storage
 
 fn with_file(run: fn(settings.Settings, identity.SigningKey) -> Nil) -> Nil {
   let directory = "/tmp/" <> support.fresh("gateway")
   let assert Ok(Nil) = simplifile.create_directory(directory)
   let assert Ok(key) = identity.signing_key(string.repeat("k", 32))
+  let assert Ok(vault) = mcp_hub.vault(string.repeat("s", 32))
   run(
     Settings(
       certificates: "/certificates",
-      secret: "",
+      vault:,
       gateway_config: directory <> "/config.json",
       host: "hub.internal",
       gateway_url: "http://gateway:3000",
@@ -40,8 +39,9 @@ pub fn the_file_follows_the_catalog_test() -> Nil {
   use db <- support.with_database
   use settings, key <- with_file
   let catalog = mcp_hub.catalog(db)
+  let keys = mcp_hub.keys(db, settings.vault)
   let pass = fn(catalog) {
-    gateway_file.pass(settings, key, catalog, fn(_) { Nil })
+    gateway_file.pass(settings, key, catalog, keys, fn(_) { Nil })
   }
   let read = fn() {
     let assert Ok(content) = simplifile.read(settings.gateway_config)
@@ -71,21 +71,13 @@ pub fn the_file_follows_the_catalog_test() -> Nil {
   assert string.contains(read(), "\"host\":\"" <> moved <> ":80\"")
   assert !string.contains(read(), host)
   // An empty file would take the servers away from everybody.
-  let assert Error(_) = pass(mcp_hub.catalog(nowhere()))
+  let assert Error(_) = pass(mcp_hub.catalog(support.nowhere()))
   assert string.contains(read(), moved)
   assert simplifile.is_file(settings.gateway_config <> ".next") == Ok(False)
   let assert Ok(Nil) =
     mcp_hub.switch_server(catalog, "company", name, mcp_hub.off, "ada")
   assert pass(catalog) == Ok(Nil)
   assert !string.contains(read(), moved)
-}
-
-fn nowhere() -> pog.Connection {
-  let name = process.new_name("closed_port")
-  let url = "postgres://nobody:none@127.0.0.1:1/none"
-  let assert Ok(pool) = storage.pool(name, url, 1)
-  let assert Ok(started) = pog.start(pool)
-  started.data
 }
 
 pub fn the_first_pass_is_over_when_the_hub_has_started_test() -> Nil {

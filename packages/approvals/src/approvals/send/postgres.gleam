@@ -6,6 +6,7 @@ import approvals/domain
 import approvals/ports
 import approvals/postgres as shared
 import approvals/send/sql
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import pog
@@ -33,6 +34,34 @@ pub fn insert(
   turn_id: String,
 ) -> Result(Nil, ports.StoreError) {
   shared.changed(sql.insert_send(tx, turn_id, call_id, request_id))
+}
+
+/// A yes for each call of a list, in the transaction that uses the yes for the
+/// list. A call is its request id, tool and arguments.
+pub fn allow_calls(
+  tx: pog.Connection,
+  list_id: String,
+  turn_id: String,
+  calls: List(#(String, String, String)),
+) -> Result(Nil, ports.StoreError) {
+  use digests <- result.try(
+    list.try_map(calls, fn(call) {
+      let #(request_id, tool, arguments) = call
+      use _ <- result.try(domain.check_identifier(request_id, "request_id"))
+      domain.action(turn_id:, tool:, arguments:) |> result.map(domain.digest)
+    })
+    |> result.map_error(ports.Refused),
+  )
+  let ids = list.map(calls, fn(call) { call.0 })
+  let tools = list.map(calls, fn(call) { call.1 })
+  let inputs = list.map(calls, fn(call) { call.2 })
+  use returned <- result.try(
+    sql.allow_calls(tx, list_id, ids, tools, inputs, digests) |> shared.query,
+  )
+  case returned.count == list.length(calls) {
+    True -> Ok(Nil)
+    False -> Error(ports.StoreDefect(detail: "a call of the list has no yes"))
+  }
 }
 
 /// `None` without a record, `Some(None)` for a record without a result.
@@ -107,11 +136,11 @@ pub fn open_question(
 pub fn earlier_unknown(
   db: pog.Connection,
   turn_id: String,
-  tool: String,
+  tools: List(String),
   request_id: String,
 ) -> Result(Bool, ports.StoreError) {
   use found <- result.try(
-    shared.query(sql.earlier_unknown(db, turn_id, tool, request_id)),
+    shared.query(sql.earlier_unknown(db, turn_id, tools, request_id)),
   )
   case found.rows {
     [row] -> Ok(row.earlier_unknown)

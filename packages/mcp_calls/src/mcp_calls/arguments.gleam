@@ -23,6 +23,15 @@ pub fn read_call(text: String) -> Result(#(String, String), json.DecodeError) {
   json.parse(text, decoder)
 }
 
+/// Calls as `read_call` takes them, one on each line that is not blank. An error
+/// is the number of the first line that is not a call.
+pub fn read_calls(text: String) -> Result(List(#(String, String)), Int) {
+  string.split(text, "\n")
+  |> list.index_map(fn(line, index) { #(index + 1, line) })
+  |> list.filter(fn(line) { string.trim(line.1) != "" })
+  |> list.try_map(fn(line) { read_call(line.1) |> result.replace_error(line.0) })
+}
+
 /// An object with sorted keys. It refuses a number that the gateway would
 /// change.
 pub fn parse(text: String) -> Result(Json, json.DecodeError) {

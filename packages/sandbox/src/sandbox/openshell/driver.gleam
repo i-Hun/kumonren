@@ -16,6 +16,7 @@ import sandbox/openshell/journal
 import sandbox/openshell/listing
 import sandbox/openshell/policy
 import sandbox/ports.{type Driver, type DriverError, Driver}
+import sandbox/script
 
 /// What all sandboxes have in common. They may reach `hosts` and nothing else.
 pub type Settings {
@@ -232,12 +233,8 @@ fn run(
   let message = [
     about(12),
     wire.text(1, listing.called(name)),
-    wire.texts(2, [
-      "/usr/local/bin/run-command.sh",
-      int.to_string(seconds),
-      int.to_string(domain.output_limit),
-      domain.text(command),
-    ]),
+    wire.texts(2, script.arguments(command, script: script.path)),
+    wire.text(6, domain.text(command)),
     wire.bytes(105, wire.number(1, limit)),
     wire.flag(10, True),
   ]

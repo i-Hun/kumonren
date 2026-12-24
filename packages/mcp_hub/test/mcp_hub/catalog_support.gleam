@@ -90,6 +90,7 @@ pub fn store() -> mcp_hub.Catalog {
     body: fn(entry) { Ok(dict.get(bodies, entry.name) |> option.from_result) },
     publish: fn(_, _, _) { Ok(ports.NewVersion(1)) },
     switch: fn(_, _, _) { Ok(ports.Switched) },
+    offers: fn(_, _) { True },
     switch_all_off: fn() { Ok(4) },
   )
 }

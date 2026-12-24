@@ -23,6 +23,8 @@ pub type Description {
     mode: catalog.Mode,
     /// The version of MCP that the server speaks.
     protocol: String,
+    /// Its address, for its key.
+    url: String,
   )
 }
 
@@ -49,5 +51,6 @@ pub fn handle(
     output: tool.output,
     mode: tool.mode,
     protocol: catalog.protocol_text(about.protocol),
+    url: about.url,
   )
 }

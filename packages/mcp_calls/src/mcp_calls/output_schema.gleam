@@ -145,6 +145,19 @@ pub fn value() -> Decoder(Value) {
   ])
 }
 
+/// The value as it came, with sorted keys.
+pub fn to_json(value: Value) -> Json {
+  case value {
+    Scalar(json:, ..) -> json
+    Items(values) -> json.preprocessed_array(list.map(values, to_json))
+    Fields(fields) ->
+      dict.map_values(fields, fn(_, value) { to_json(value) })
+      |> dict.to_list
+      |> list.sort(fn(a, b) { string.compare(a.0, b.0) })
+      |> json.object
+  }
+}
+
 fn scalar() -> Decoder(#(List(Kind), Json)) {
   decode.one_of(of(decode.string, [Text], json.string), [
     of(decode.int, [Whole, Number], json.int),

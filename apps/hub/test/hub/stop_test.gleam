@@ -83,7 +83,7 @@ pub fn after_stop_the_engine_gets_nothing_test() -> Nil {
   use db <- support.with_database
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
-  let context = support.hub(db, Some(provider))
+  let context = support.hub(db, Some(provider)) |> support.comparing
   let #(name, source) = support.document(context)
   let session = support.fresh("s")
   let turn = support.claimed(context, session)
@@ -130,7 +130,7 @@ pub fn after_stop_the_engine_gets_nothing_test() -> Nil {
 
 pub fn an_answered_turn_does_not_stop_test() -> Nil {
   use database <- support.with_database
-  let context = support.hub(database, None)
+  let context = support.hub(database, None) |> support.comparing
   let #(name, source) = support.document(context)
   let session = support.fresh("s")
   let turn = support.claimed(context, session)
@@ -221,7 +221,7 @@ pub fn a_model_call_that_was_sent_is_settled_after_stop_test() -> Nil {
   use confirmed_during <- list.each([False, True])
   use db <- support.with_database
   let sends = process.new_subject()
-  let context = support.hub(db, None)
+  let context = support.hub(db, None) |> support.comparing
   let #(name, source) = support.document(context)
   let session = support.fresh("s")
   let turn = support.claimed(context, session)
@@ -342,6 +342,7 @@ pub fn the_page_shows_a_stop_test() -> Nil {
       session_api.Priced(
         sessions.Entry(1, "Compare", Some(sessions.Turn("t-1", state)), None),
         usage.TurnCost(0, 0),
+        None,
         None,
       ),
     ])

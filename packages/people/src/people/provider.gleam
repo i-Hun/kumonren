@@ -3,23 +3,14 @@
 import ffi
 import gleam/dict.{type Dict}
 import gleam/list
+import gleam/option.{type Option}
 import gleam/otp/actor
+import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
-import people/attempt
+import people/attempt.{type Attempt}
+import people/domain
 import people/ports
-
-/// One client of an OpenID Connect provider.
-pub type Settings {
-  Settings(
-    issuer: String,
-    client_id: String,
-    client_secret: String,
-    /// Where the provider sends the browser back.
-    redirect_uri: String,
-    /// In addition to `openid` and `profile`.
-    scopes: List(String),
-  )
-}
+import people/vault
 
 /// One request to the provider. A call makes at most two.
 const request_ms = 10_000
@@ -32,19 +23,27 @@ const clock_skew_seconds = 10
 const worker = "kumoren_people_provider"
 
 /// Starts without the provider and loads its settings in the background.
-pub fn start(settings: Settings) -> actor.StartResult(Nil) {
-  ffi.oidc_start(worker, settings.issuer, request_ms, clock_skew_seconds)
+pub fn supervised(issuer: String) -> ChildSpecification(Nil) {
+  use <- supervision.worker
+  ffi.oidc_start(worker, issuer, request_ms, clock_skew_seconds)
   |> result.map(fn(pid) { actor.Started(pid:, data: Nil) })
   |> result.map_error(fn(failure) {
     actor.InitFailed(ffi.oidc_start_failure_to_string(failure))
   })
 }
 
-/// Asks with the settings that the process of `start` keeps. Until they are
-/// there every call is `Unanswered`.
-pub fn provider(settings: Settings) -> ports.Provider {
-  let Settings(issuer:, client_id:, client_secret:, redirect_uri:, scopes:) =
-    settings
+/// Asks with the settings that the process of `supervised` keeps. Until they are
+/// there every call is `Unanswered`. `redirect_uri` is where the provider sends
+/// the browser back. `scopes` are in addition to `openid` and `profile`,
+/// `grant_secret` seals the background grants.
+pub fn provider(
+  issuer issuer: String,
+  client_id client_id: String,
+  client_secret client_secret: String,
+  redirect_uri redirect_uri: String,
+  scopes scopes: List(String),
+  grant_secret grant_secret: String,
+) -> ports.Provider {
   let client =
     ffi.oidc_client(
       worker,
@@ -57,16 +56,24 @@ pub fn provider(settings: Settings) -> ports.Provider {
       ports.Unanswered,
     )
   let scopes = list.unique(["openid", "profile", ..scopes])
+  let url = fn(attempt, scopes, others) {
+    ffi.oidc_sign_in_url(
+      client,
+      scopes,
+      attempt.state(attempt),
+      attempt.nonce(attempt),
+      attempt.verifier(attempt),
+      others,
+    )
+  }
   ports.Provider(
     issuer:,
-    sign_in_url: fn(attempt) {
-      ffi.oidc_sign_in_url(
-        client,
-        scopes,
-        attempt.state(attempt),
-        attempt.nonce(attempt),
-        attempt.verifier(attempt),
-      )
+    fresh_seconds: domain.fresh_limit,
+    vault: vault.vault(grant_secret),
+    sign_in_url: fn(attempt) { url(attempt, scopes, []) },
+    grant_url: fn(attempt, silent) {
+      use supported <- result.try(ffi.oidc_scopes_supported(client))
+      url(attempt, grant_scopes(scopes, supported), grant_options(silent))
     },
     exchange: fn(code, attempt) {
       ffi.oidc_exchange(
@@ -93,6 +100,58 @@ pub fn provider(settings: Settings) -> ports.Provider {
         )
       })
     },
+  )
+}
+
+/// A provider that wants the consent of the person for `offline_access` refuses a
+/// silent request, so only one that nobody chose is silent.
+pub fn grant_options(silent: Bool) -> List(#(String, String)) {
+  case silent {
+    True -> [#("prompt", "none")]
+    False -> []
+  }
+}
+
+/// A provider that does not know `offline_access` would refuse the whole request.
+/// One where it is configured already gets it either way.
+pub fn grant_scopes(
+  scopes: List(String),
+  supported: Option(List(String)),
+) -> List(String) {
+  case option.unwrap(supported, []) |> list.contains("offline_access") {
+    True -> list.unique(list.append(scopes, ["offline_access"]))
+    False -> scopes
+  }
+}
+
+/// A provider that somebody else speaks to. `failed` and `said` convert the types
+/// of the caller.
+pub fn custom(
+  issuer issuer: String,
+  fresh_seconds fresh_seconds: Int,
+  grant_secret grant_secret: String,
+  sign_in_url sign_in_url: fn(Attempt) -> Result(String, refusal),
+  grant_url grant_url: fn(Attempt, Bool) -> Result(String, refusal),
+  exchange exchange: fn(String, Attempt) -> Result(confirmed, refusal),
+  refresh refresh: fn(String, String) -> Result(confirmed, refusal),
+  said said: fn(confirmed) -> ports.Confirmed,
+  failed failed: fn(refusal) -> ports.ProviderError,
+) -> ports.Provider {
+  let answer = fn(answer) {
+    answer |> result.map(said) |> result.map_error(failed)
+  }
+  ports.Provider(
+    issuer:,
+    fresh_seconds:,
+    vault: vault.vault(grant_secret),
+    sign_in_url: fn(attempt) {
+      sign_in_url(attempt) |> result.map_error(failed)
+    },
+    grant_url: fn(attempt, silent) {
+      grant_url(attempt, silent) |> result.map_error(failed)
+    },
+    exchange: fn(code, attempt) { exchange(code, attempt) |> answer },
+    refresh: fn(token, subject) { refresh(token, subject) |> answer },
   )
 }
 

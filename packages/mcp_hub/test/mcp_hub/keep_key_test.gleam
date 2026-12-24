@@ -89,6 +89,7 @@ pub fn what_could_change_the_request_is_no_key_test() -> Nil {
   assert refused(string.repeat("x", 65), "k") == bad_header
   assert refused("content-length", "k") == bad_header
   assert refused("Mcp-Method", "k") == bad_header
+  assert refused("X-Kumoren-Key", "k") == bad_header
   let bad_key = #(Error(mcp_hub.BadKey), Error(NothingKept))
   assert refused("x-key", "") == bad_key
   assert refused("x-key", "a\r\nhost: evil") == bad_key
@@ -118,9 +119,10 @@ pub fn only_a_server_with_a_text_gets_a_key_test() -> Nil {
   assert keep("broken", "x-key", "k") == absent
 }
 
-pub fn a_server_with_sessions_gets_no_key_yet_test() -> Nil {
-  assert keep("mail", "x-key", "k")
-    == #(Error(mcp_hub.NoKeyWithSession), Error(NothingKept))
+pub fn a_server_with_sessions_gets_a_key_too_test() -> Nil {
+  let assert #(Ok("http://mail:8080/mcp"), Ok(#(sealed, "ada"))) =
+    keep("mail", "x-key", "k")
+  assert vault.open(catalog_support.vault(), sealed) == Ok("k")
 }
 
 pub fn nothing_prints_the_vault_test() -> Nil {

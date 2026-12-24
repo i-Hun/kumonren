@@ -30,6 +30,9 @@ fn company(codes: Subject(String)) -> Context {
   let provider =
     people.custom_provider(
       issuer: "https://login.example",
+      fresh_seconds: 300,
+      grant_secret: "a secret of the tests",
+      grant_url: fn(_, _) { Ok("https://login.example") },
       sign_in_url: fn(attempt) {
         Ok(page <> uri.percent_encode(people.attempt_state(attempt)))
       },

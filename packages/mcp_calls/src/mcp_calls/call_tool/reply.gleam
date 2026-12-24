@@ -10,6 +10,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import mcp_calls/envelope
 import mcp_calls/output_schema.{type Schema, type Value}
 
 /// What the gateway gave back.
@@ -38,6 +39,10 @@ type Part {
 /// Bytes that go to the model.
 const limit = 20_000
 
+/// Bytes that go to a file, where a program reads them. A cut file is worth
+/// nothing to it, so a longer answer is an error.
+const whole_limit = 262_144
+
 const code_limit = 40
 
 const left_out_text = "[the answer had more, which you may not see]"
@@ -48,43 +53,26 @@ const done_text =
 const failed_text =
   "the tool failed. Its message is not shown: it is not what the tool is allowed to show"
 
-/// The body is no answer, and as a stream it has none. The error is that of the
-/// whole body as JSON.
-pub type NoAnswer {
-  NoAnswer(error: json.DecodeError)
-}
-
-/// The body is JSON, or a stream of events with the answer among them.
-pub fn read(body: String, schema: Schema) -> Result(Reply, NoAnswer) {
-  case json.parse(body, decoder(schema)) {
-    Ok(reply) -> Ok(reply)
-    Error(error) ->
-      string.replace(body, "\r\n", "\n")
-      |> string.split("\n\n")
-      |> list.find_map(fn(event) {
-        string.split(event, "\n")
-        |> list.filter_map(fn(line) {
-          case line {
-            "data:" <> data -> Ok(string.trim_start(data))
-            _ -> Error(Nil)
-          }
-        })
-        |> string.join("\n")
-        |> json.parse(decoder(schema))
-      })
-      |> result.replace_error(NoAnswer(error))
-  }
+/// The body is JSON, or a stream of events with the answer among them. `whole`
+/// is for a program: JSON that says whether the text is the answer. The error is
+/// that of the whole body as JSON.
+pub fn read(
+  body: String,
+  schema: Schema,
+  whole: Bool,
+) -> Result(Reply, json.DecodeError) {
+  envelope.read(body, decoder(schema, whole))
 }
 
 /// One of `result` and `error`. A notification has neither.
-fn decoder(schema: Schema) -> Decoder(Reply) {
-  decode.one_of(decode.at(["result"], result_decoder(schema)), [
+fn decoder(schema: Schema, whole: Bool) -> Decoder(Reply) {
+  decode.one_of(decode.at(["result"], result_decoder(schema, whole)), [
     decode.at(["error", "message"], decode.string)
     |> decode.map(fn(_) { Failed }),
   ])
 }
 
-fn result_decoder(schema: Schema) -> Decoder(Reply) {
+fn result_decoder(schema: Schema, whole: Bool) -> Decoder(Reply) {
   use parts <- decode.optional_field("content", [], decode.list(part_decoder()))
   use structured <- decode.optional_field(
     "structuredContent",
@@ -103,13 +91,19 @@ fn result_decoder(schema: Schema) -> Decoder(Reply) {
     |> string.join("\n")
     // PostgreSQL stores no zero character.
     |> string.replace("\u{0000}", "")
+  let ending = case failed {
+    True -> ToolFailed
+    False -> ToolDone
+  }
   decode.success(case kind, failed, text {
     // How a no of the hub begins (`mcp_hub`). A server can say the same, so only
     // the record of the call tells whether it was sent.
     "complete", True, "kumoren refused: " <> code -> Refused(known(code))
-    "complete", True, _ ->
-      Answered(answer(schema, structured, ToolFailed, text))
-    "complete", False, _ -> Answered(answer(schema, structured, ToolDone, text))
+    "complete", _, _ if whole ->
+      list.contains(parts, Other)
+      |> for_program(schema, structured, ending, text, _)
+      |> Answered
+    "complete", _, _ -> Answered(for_model(schema, structured, ending, text))
     // The server wants something more from us before it does the work.
     _, _, _ -> Answered("the tool needs input that we cannot give")
   })
@@ -126,7 +120,75 @@ fn known(code: String) -> String {
   }
 }
 
-fn answer(
+/// `{"answer": ...}`, with `"left_out": true` when there was more, or
+/// `{"error": ...}`. `cannot_show` says that a part of it is not a text.
+fn for_program(
+  schema: Schema,
+  structured: Option(Value),
+  ending: Ending,
+  text: String,
+  cannot_show: Bool,
+) -> String {
+  let field = fn(name, text) { [#(name, json.string(text))] }
+  let is_empty = structured == None && text == ""
+  let answer = case ending, is_empty {
+    ToolFailed, _ -> Error(for_model(schema, structured, ending, text))
+    ToolDone, True -> Ok(#("", output_schema.Complete))
+    ToolDone, False ->
+      shown(schema, structured, text) |> result.map_error(not_shown_to_string)
+  }
+  case answer {
+    Error(problem) -> field("error", problem)
+    Ok(#(text, extent)) if extent == output_schema.Partial || cannot_show -> [
+      #("left_out", json.bool(True)),
+      ..field("answer", text)
+    ]
+    Ok(#(text, _)) -> field("answer", text)
+  }
+  |> json.object
+  |> json.to_string
+}
+
+/// Why a program does not get an answer.
+type NotShown {
+  /// Nothing in it is what the schema describes.
+  NotAllowed
+  TooLong(bytes: Int)
+}
+
+fn not_shown_to_string(problem: NotShown) -> String {
+  case problem {
+    NotAllowed -> done_text
+    TooLong(bytes:) ->
+      "done. The answer is not here: it has "
+      <> int.to_string(bytes)
+      <> " bytes, the limit is "
+      <> int.to_string(whole_limit)
+  }
+}
+
+/// The whole text and whether that is all of the answer.
+fn shown(
+  schema: Schema,
+  structured: Option(Value),
+  text: String,
+) -> Result(#(String, output_schema.Extent), NotShown) {
+  case output_schema.show(schema, structured:, text:) {
+    output_schema.Hidden -> Error(NotAllowed)
+    output_schema.Shown(text:, extent:) -> {
+      let size = bit_array.byte_size(<<text:utf8>>)
+      // A schema for texts shows nothing of an answer that is only structured.
+      let extent = case text == "" && structured != None {
+        True -> output_schema.Partial
+        False -> extent
+      }
+      use <- bool.guard(size <= whole_limit, Ok(#(text, extent)))
+      Error(TooLong(bytes: size))
+    }
+  }
+}
+
+fn for_model(
   schema: Schema,
   structured: Option(Value),
   ending: Ending,

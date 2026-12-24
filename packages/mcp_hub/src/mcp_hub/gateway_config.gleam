@@ -7,18 +7,19 @@ import gleam/crypto
 import gleam/int
 import gleam/json.{type Json}
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import mcp_hub/catalog
 
 /// A server that the gateway can reach. Both texts are checked in `render`.
 pub type Server {
-  Server(name: String, url: String)
-}
-
-/// A server from the pair of its name and address.
-pub fn server(route: #(String, String)) -> Server {
-  Server(name: route.0, url: route.1)
+  Server(
+    name: String,
+    url: String,
+    /// The header for its key, when the key comes with the request of the hub.
+    key_header: Option(String),
+  )
 }
 
 /// What an installation chooses. The files are only named, not read.
@@ -45,6 +46,16 @@ pub type Settings {
 /// How long the gateway waits for the hub. A later yes sends nothing.
 const decision_time = "30s"
 
+/// The gateway greets a server of 2025-11-25 before it asks the hub, so its key
+/// comes in this header of the request. No server gets the header as it is.
+const key_header = "x-kumoren-key"
+
+/// The header that brings the key of a server to the gateway. The value names the
+/// address: a gateway that still sends elsewhere drops the key.
+pub fn key_for_gateway(url: String, value: String) -> #(String, String) {
+  #(key_header, digest(url) <> " " <> value)
+}
+
 /// A server that is not allowed. The gateway would refuse the whole file for it.
 pub type Refusal {
   NameNotAllowed(server: String)
@@ -64,7 +75,7 @@ pub fn refusal_to_string(refusal: Refusal) -> String {
 pub fn render(settings: Settings) -> Result(String, Refusal) {
   use _ <- result.try(
     list.try_fold(settings.servers, [], fn(before, server) {
-      let Server(name:, url:) = server
+      let Server(name:, url:, ..) = server
       use <- bool.guard(!catalog.valid_name(name), Error(NameNotAllowed(name)))
       use <- bool.guard(!catalog.valid_url(url), Error(AddressNotAllowed(name)))
       use <- bool.guard(list.contains(before, name), Error(NameTwice(name)))
@@ -76,6 +87,13 @@ pub fn render(settings: Settings) -> Result(String, Refusal) {
 
 fn write(settings: Settings) -> String {
   json.object([
+    // Else its log of a request at the level `debug` shows the keys.
+    #(
+      "config",
+      json.object([
+        #("sensitiveHeaders", json.array([key_header], json.string)),
+      ]),
+    ),
     #("backends", json.array(settings.servers, backend)),
     #(
       "mcp",
@@ -99,28 +117,53 @@ fn write(settings: Settings) -> String {
 /// the list, so a call could go to the server that took this place. A name made
 /// from the address leads there or nowhere.
 fn backend_name(server: Server) -> String {
-  let digest =
-    crypto.hash(crypto.Sha256, <<server.url:utf8>>)
-    |> bit_array.base16_encode
-    |> string.lowercase
-    |> string.slice(0, 16)
-  server.name <> "-" <> digest
+  server.name <> "-" <> digest(server.url)
+}
+
+fn digest(url: String) -> String {
+  crypto.hash(crypto.Sha256, <<url:utf8>>)
+  |> bit_array.base16_encode
+  |> string.lowercase
+  |> string.slice(0, 16)
 }
 
 fn backend(server: Server) -> Json {
   let catalog.Address(transport:, host:, port:, ..) =
     catalog.address(server.url)
+  let transformations = #("transformations", key_change(server))
   let policies = case transport {
-    catalog.Encrypted -> [
-      #("policies", json.object([#("backendTLS", json.object([]))])),
-    ]
-    catalog.Plain -> []
+    catalog.Encrypted -> [#("backendTLS", json.object([])), transformations]
+    catalog.Plain -> [transformations]
   }
   json.object([
     #("name", json.string(backend_name(server))),
     #("host", json.string(host <> ":" <> int.to_string(port))),
-    ..policies
+    #("policies", json.object(policies)),
   ])
+}
+
+/// Puts the key where the server looks for it. The gateway sets no header for
+/// `null`, and takes away what the client put there itself.
+fn key_change(server: Server) -> Json {
+  let set = case server.key_header {
+    None -> []
+    Some(header) -> {
+      let given = "request.headers[\"" <> key_header <> "\"]"
+      let mark = "\"" <> digest(server.url) <> " \""
+      let value =
+        given
+        <> ".startsWith("
+        <> mark
+        <> ") ? "
+        <> given
+        <> ".stripPrefix("
+        <> mark
+        <> ") : null"
+      [#("set", strings([#(header, value)], []))]
+    }
+  }
+  let remove = #("remove", json.array([key_header], json.string))
+  json.object([#("request", json.object([remove, ..set]))])
 }
 
 fn target(server: Server) -> Json {

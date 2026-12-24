@@ -26,7 +26,7 @@ Our own table and Oban 2.24.3 went through the same failures on a real PostgreSQ
 - The tables of Oban live in the schema `jobs` of the same database. Our migration holds its version 14. Oban does not check the version when it starts, so a test compares the two: an update of Oban that needs a new migration fails in CI.
 - Other packages see `enqueue` in the transaction of the caller, and a worker with a typed outcome. On 2026-12-23 the owner approved replacing the prototype API without a compatibility layer. Oban takes and closes jobs, so `postgres`, `claim` and `finish` are gone and `worker` no longer needs a store.
 - One application starts one Oban with all its queues. Orphans are freed after the longest limit among them. The attempt budget starts at `attempted_at`, before the claim returns. An expired claim never enters the handler. Workers require synchronised clocks and idempotent effects: rescue is at least once, not fencing.
-- Finished jobs are kept. A deleted job would free its key, and the same request would run again. Cleanup is switched on together with a rule for how long a key is remembered.
+- A finished job holds its key. [Maintenance](0066-scheduled-maintenance.md) deletes it after 30 days, so a key is remembered that long: a queue must not be asked for an older one.
 
 ## Alternatives
 - **Our own table.** It worked and was easy to read, 590 lines of Gleam. Its price is that every later feature and every rare failure is ours.

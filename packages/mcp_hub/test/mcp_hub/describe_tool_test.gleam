@@ -40,6 +40,7 @@ pub fn a_description_has_the_whole_schema_test() -> Nil {
       output:,
       mode: mcp_hub.allow,
       protocol: "2026-07-28",
+      url: "https://crm.example/mcp",
     )
   let assert Ok(send) =
     mcp_hub.describe_tool(
