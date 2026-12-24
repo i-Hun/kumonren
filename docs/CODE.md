@@ -30,7 +30,8 @@ packages/mattermost/ Mattermost bot
 migrations/          SQL, one owner per file
 deploy/compose/      one computer with Docker
 deploy/helm/         the chart for Kubernetes
-deploy/kind/         the chart in a throwaway cluster
+deploy/kind/         a throwaway cluster
+deploy/backup/       backup, restore
 test/scenarios/      end-to-end scenarios in Compose
 scripts/             migrations and code checks
 ```

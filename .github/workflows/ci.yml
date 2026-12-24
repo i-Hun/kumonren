@@ -106,6 +106,8 @@ jobs:
           HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
       - run: deploy/compose/smoke.sh
       - run: deploy/compose/sandbox-smoke.sh
+      # The last one: it destroys the installation and restores it.
+      - run: deploy/compose/restore-drill.sh
       - if: failure()
         run: |
           docker compose --project-directory deploy/compose logs
@@ -195,6 +197,9 @@ jobs:
       - run: deploy/kind/smoke.sh
       - name: A second run upgrades the release
         run: deploy/kind/up.sh && deploy/kind/smoke.sh
+      - name: A backup restores a destroyed installation
+        if: matrix.kubernetes == '1.35.8'
+        run: deploy/kind/restore-drill.sh
       - if: failure()
         run: |
           kubectl --context kind-kumoren --namespace kumoren describe pods

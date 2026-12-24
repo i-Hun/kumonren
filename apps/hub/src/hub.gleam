@@ -46,7 +46,7 @@ pub fn main() -> Nil {
             <> " | team ADMIN_ID NAME PERSON_ID | spend [turns] | limits"
             <> " | limit person ID MICRO|none | limit team NAME MICRO|none"
             <> " | settle REQUEST_ID MODEL INPUT_TOKENS OUTPUT_TOKENS COST_MICRO | audit [AFTER_ID]"
-            <> " | rights-now | restored RIGHTS_FILE | restored --without-rights",
+            <> " | sandboxes | rights-now | restored RIGHTS_FILE | restored --without-rights",
           )
       }
   }

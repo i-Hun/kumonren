@@ -2,13 +2,8 @@
 # Starts Kumoren on this computer. The first run creates secrets in .env.
 set -eu
 cd "$(dirname "$0")"
-secret() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
-touch .env
-chmod 600 .env
-add() { grep -q "^$1=" .env || printf '%s=%s\n' "$1" "$2" >> .env; }
-for name in POSTGRES_PASSWORD KUMOREN_TOKEN LAUNCHER_TOKEN KUMOREN_ENGINE_TOKEN KUMOREN_TURN_KEY; do
-  add "$name" "$(secret)"
-done
+. ./secrets.sh
+add_secrets
 # These synthetic values point at the stand-in of compose.yaml. For a real model
 # put the OpenAI-compatible URL and its key, the model, its price and your
 # limits (money in microdollars) into .env.

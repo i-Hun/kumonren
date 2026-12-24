@@ -109,6 +109,13 @@ pub fn ended(db: pog.Connection) -> Result(List(Ended), storage.Failure) {
   |> result.map_error(storage.failure)
 }
 
+/// The names of the sandboxes with a personal disk, each once.
+pub fn personal(db: pog.Connection) -> Result(List(String), storage.Failure) {
+  sql.personal_sandboxes(db)
+  |> result.map(fn(found) { list.map(found.rows, fn(row) { row.sandbox_name }) })
+  |> result.map_error(storage.failure)
+}
+
 fn removed(
   db: pog.Connection,
   turn_id: String,
@@ -138,6 +145,8 @@ pub type Operations {
     ) -> Result(Bool, storage.Failure),
     finish: fn(pog.Connection, String) -> Result(Bool, storage.Failure),
     ended: fn(pog.Connection) -> Result(List(Ended), storage.Failure),
+    /// The sandboxes whose files outlive a turn, for a backup.
+    personal: fn(pog.Connection) -> Result(List(String), storage.Failure),
     /// For a restored database: finishes every open operation.
     finish_all: fn(pog.Connection) -> Result(Int, storage.Failure),
     /// The name of the sandbox of one turn, by its id.
@@ -151,5 +160,6 @@ pub const operations =
     finish:,
     finish_all:,
     ended:,
+    personal:,
     turn_name: domain.turn_sandbox_name,
   )

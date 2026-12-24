@@ -136,3 +136,17 @@ pub fn the_name_of_a_turn_sandbox_fits_every_driver_test() {
   assert name == sessions.sandbox_operations.turn_name(turn)
   assert string.length(name) == 19
 }
+
+pub fn every_personal_disk_is_named_once_test() {
+  use _, messages, db <- support.with_turns
+  let name = support.fresh("disk")
+  let team = support.fresh("team-session")
+  support.message_in(messages, support.fresh("session"), name, "first")
+  support.message_in(messages, support.fresh("session"), name, "second")
+  support.message_in(messages, team, sessions.per_turn_sandbox, "team")
+
+  let assert Ok(names) = sessions.sandbox_operations.personal(db)
+
+  assert list.count(names, fn(one) { one == name }) == 1
+  assert !list.contains(names, sessions.per_turn_sandbox)
+}

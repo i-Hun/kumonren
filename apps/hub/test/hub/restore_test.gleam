@@ -9,7 +9,7 @@ import gleam/option.{None, Some}
 import gleam/string
 import hub/company_people.{someone, team_of, with_administrator}
 import hub/mattermost_support
-import hub/operator.{Restored, RightsNow}
+import hub/operator.{Restored, RightsNow, Sandboxes}
 import hub/support
 import mattermost
 import people
@@ -254,7 +254,28 @@ pub fn a_post_from_before_the_restore_is_never_read_test() {
   assert mattermost.is_handled(hub.store, new.id) == Ok(True)
 }
 
+pub fn the_sandboxes_are_named_one_in_a_line_test() {
+  use db <- support.with_database
+  let #(one, two) = #(support.fresh("disk"), support.fresh("disk"))
+  list.each([one, two, sessions.per_turn_sandbox], fn(name) {
+    let assert Ok(_) =
+      sessions.accept_message(
+        sessions.postgres(db),
+        session_id: support.fresh("s"),
+        request_key: "k",
+        text: "hello",
+        sandbox_name: name,
+      )
+  })
+  let assert Ok(text) = operator.run(db, Sandboxes)
+  let lines = string.split(text, "\n")
+  assert list.contains(lines, one)
+  assert list.contains(lines, two)
+  assert !list.contains(lines, sessions.per_turn_sandbox)
+}
+
 pub fn the_command_is_read_whole_test() {
+  assert operator.parse(["sandboxes"]) == Ok(Sandboxes)
   assert operator.parse(["rights-now"]) == Ok(RightsNow)
   assert operator.parse(["restored", "a.tsv"]) == Ok(Restored(Some("a.tsv")))
   assert operator.parse(["restored", "--without-rights"]) == Ok(Restored(None))
