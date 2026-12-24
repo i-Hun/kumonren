@@ -190,8 +190,9 @@ fn call_error(refusal: CallRefusal) -> ports.CallError {
   }
 }
 
-/// The configuration file of agentgateway: `servers` are names, without an
-/// underscore, and addresses. `hub` is the `host:port` of the decision channel
+/// The configuration file of agentgateway, or the name of a server that it would
+/// not take: a name has up to 63 lowercase letters, digits and inner hyphens and
+/// stands once. `servers` are names and addresses. `hub` is the `host:port` of the decision channel
 /// and `hub_name` the name in its certificate. The three files are those of
 /// the gateway. `public_keys` is the key set of turn tokens.
 pub fn gateway_config(
@@ -205,7 +206,7 @@ pub fn gateway_config(
   issuer issuer: String,
   audience audience: String,
   servers servers: List(#(String, String)),
-) -> String {
+) -> Result(String, String) {
   gateway_config.render(gateway_config.Settings(
     port:,
     hub:,

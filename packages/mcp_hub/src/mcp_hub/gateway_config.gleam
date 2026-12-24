@@ -3,9 +3,10 @@
 
 import gleam/json.{type Json}
 import gleam/list
+import gleam/result
+import gleam/string
 
 pub type Server {
-  /// The name has no underscore: the gateway ends it with one before the tool.
   Server(name: String, url: String)
 }
 
@@ -29,16 +30,44 @@ pub type Settings {
   )
 }
 
-/// Longer than the hub takes: a yes after it sends nothing.
+/// How long the gateway waits for the hub. A later yes sends nothing.
 const decision_time = "30s"
 
-pub fn render(settings: Settings) -> String {
+const name_limit = 63
+
+const name_characters = "abcdefghijklmnopqrstuvwxyz0123456789-"
+
+/// Gives the name of a server that the gateway would not take. One such name
+/// would stop it for all servers.
+pub fn render(settings: Settings) -> Result(String, String) {
+  use _ <- result.try(
+    list.try_fold(settings.servers, [], fn(before, server) {
+      case valid(server.name) && !list.contains(before, server.name) {
+        True -> Ok([server.name, ..before])
+        False -> Error(server.name)
+      }
+    }),
+  )
+  Ok(write(settings))
+}
+
+/// An underscore ends the name of the server before the name of a tool.
+fn valid(name: String) -> Bool {
+  let length = string.length(name)
+  length > 0
+  && length <= name_limit
+  && !string.starts_with(name, "-")
+  && !string.ends_with(name, "-")
+  && list.all(string.to_graphemes(name), string.contains(name_characters, _))
+}
+
+fn write(settings: Settings) -> String {
   json.object([
     #(
       "mcp",
       json.object([
         #("port", json.int(settings.port)),
-        // No session: a turn never shares one, and each call is checked.
+        // No session on `/mcp`: a turn never shares one.
         #("statefulMode", json.string("stateless")),
         #("prefixMode", json.string("always")),
         #("targets", json.array(settings.servers, target)),
@@ -66,15 +95,19 @@ fn policies(settings: Settings) -> Json {
         #("jwks", json.string(settings.public_keys)),
       ]),
     ),
-    // The gateway does not ask about some methods, so all others end here. It
-    // checks itself that the header is the method of the body.
+    // The gateway does not ask about some methods, so all but calls end here.
+    // On `/mcp` it checks itself that the header is the method of the body. It
+    // also serves `/sse`, with sessions and without that check.
     #(
       "authorization",
       json.object([
         #(
           "rules",
           json.array(
-            ["request.headers[\"mcp-method\"] == \"tools/call\""],
+            [
+              "request.path == \"/mcp\"",
+              "request.headers[\"mcp-method\"] == \"tools/call\"",
+            ],
             fn(rule) { json.object([#("require", json.string(rule))]) },
           ),
         ),
