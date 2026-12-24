@@ -24,7 +24,17 @@ Agents need continuity without a live pod, team memory, and governed organisatio
 | Hindsight, default embeddings (bge-small-en-v1.5) | 0.740 | 0.767 | 0.700 |
 | Hindsight, multilingual-e5-small | 0.740 | 0.767 | 0.700 |
 
-The proposed threshold is 0.84, so Hindsight does not pass the gate and is not taken; the decision returns to the owner. The same Hindsight without its cross-encoder (`HINDSIGHT_API_RERANKER_PROVIDER=rrf`) scored 0.29. The 300 ms p95 bound was not evaluated: the host was heavily loaded (load average 27 to 64), p95 on 200 records was 6 to 9 s, and the run on 10,000 records was stopped after ingestion.
+Both Hindsight rows are one result seen twice. Its default reranker, `hindsight-ai/hs-rerank-1` (its model card does not list Russian), rescores all 200 records for every question, so the embeddings cannot change the order: the score belongs to the reranker, and embeddings were not tested by it. With `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` as the reranker it scored 0.64 (en 0.60, ru 0.70), without a cross-encoder 0.29. Other rerankers, `BAAI/bge-reranker-v2-m3` among them, are untested.
+
+The proposed threshold is 0.84, so Hindsight as measured does not pass the gate and is not taken; the decision returns to the owner. The 300 ms p95 bound was not evaluated: the host was heavily loaded (load average 27 to 64), p95 on 200 records was 6 to 9 s, and the run on 10,000 records was stopped after ingestion.
+
+The reranker variants were run against a server started by hand, then `hindsight.py quality --url http://127.0.0.1:18888`:
+
+```sh
+docker run --rm -d -p 127.0.0.1:18888:8888 -e HINDSIGHT_API_LLM_PROVIDER=none \
+  -e HINDSIGHT_API_RERANKER_PROVIDER=rrf ghcr.io/vectorize-io/hindsight-api
+# other cross-encoder: HINDSIGHT_API_RERANKER_PROVIDER=local, HINDSIGHT_API_RERANKER_LOCAL_MODEL=<model>
+```
 
 ## Consequences
 - Hindsight is in the platform backup with its own role; restores stay fenced until [§13](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/13-operations-and-recovery.md) replay passes.

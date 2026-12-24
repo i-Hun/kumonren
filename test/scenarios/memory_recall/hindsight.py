@@ -9,18 +9,20 @@ chunks mode: the LLM provider is `none`, no language model is called. With
 --url it measures a server that is already running, whatever that server was
 started with. Every run uses a fresh bank and deletes it.
 
-Two configurations are reported: Hindsight's default embeddings
-(BAAI/bge-small-en-v1.5) and `--embeddings intfloat/multilingual-e5-small`, the
-dense baseline's model, since the product must serve Russian.
+On the 200 records the score is decided by Hindsight's default reranker
+(hindsight-ai/hs-rerank-1), which sees all of them, so any `--embeddings` is
+expected to rank the same. It can matter only for latency or in a larger bank.
 
 quality: the 50 questions, one at a time, against the 200 records; score and
 latency as in run.py.
 latency: 500 queries, concurrency 4, against pad(records), 10,000 by default.
 This is the engine's recall measured directly: the hub port does not exist yet.
+A failed query counts as slower than any bound; a percentile on one is null.
 """
 
 import argparse
 import json
+import math
 import os
 import signal
 import subprocess
@@ -60,7 +62,6 @@ def call(method, url, body=None, timeout=120):
 
 def docker(*args, timeout=120):
     try:
-        # The first run pulls the image.
         done = subprocess.run(["docker", *args], capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise Failed(f"docker {args[0]}: {error}") from error
@@ -93,6 +94,7 @@ def server(url, embeddings):
         options += ["-e", f"HINDSIGHT_API_EMBEDDINGS_LOCAL_MODEL={embeddings}"]
     try:
         publish = ["-p", "127.0.0.1::8888"]
+        # The first run pulls the image.
         docker("run", "--rm", "-d", "--name", name, *publish, *options, IMAGE, timeout=1800)
         own = "http://" + docker("port", name, "8888/tcp").splitlines()[0]
         wait_for_health(own)
@@ -163,23 +165,21 @@ def latency(url, records, questions, total, count):
             try:
                 return recall(address, query)[1], None
             except Failed as error:
-                return None, str(error)
+                return math.inf, str(error)
 
         before = os.getloadavg()
         with ThreadPoolExecutor(CONCURRENCY) as pool:
             done = list(pool.map(timed, queries))
         after = os.getloadavg()
-    times = [ms for ms, _ in done if ms is not None]
+    ranks = {f"p{p}": percentile([ms for ms, _ in done], p) for p in (50, 95)}
     errors = [error for _, error in done if error]
-    if not times:
-        raise Failed(f"every query failed, the first: {errors[0]}")
     return {
         "engine": "hindsight",
         "measured": MEASURED,
         "records": len(padded),
         "queries": len(queries),
         "concurrency": CONCURRENCY,
-        "latency_ms": {f"p{p}": round(percentile(times, p), 3) for p in (50, 95)},
+        "latency_ms": {p: round(ms, 3) if ms < math.inf else None for p, ms in ranks.items()},
         "errors": len(errors),
         "first_error": errors[0] if errors else None,
         # Of the machine that runs this script; with --url the server may be elsewhere.
@@ -199,7 +199,8 @@ def report(result):
         return
     print(result["measured"])
     print(f"{result['records']} records, {result['queries']} queries, concurrency 4")
-    print(f"latency per query: p50 {ms['p50']} ms, p95 {ms['p95']} ms, errors {result['errors']}")
+    p50, p95 = ("over the bound" if ms[p] is None else f"{ms[p]} ms" for p in ("p50", "p95"))
+    print(f"latency per query: p50 {p50}, p95 {p95}, errors {result['errors']}")
     if result["first_error"]:
         print(f"first error: {result['first_error']}")
     print(f"CPU: {result['cpu']}; load average {result['loadavg_before']} -> {result['loadavg']}")
