@@ -20,11 +20,14 @@ import usage
 /// the room that the planner counts for a message.
 const line_room = 512
 
-/// The working copy with the line behind it. The first request of a turn has
+/// The working copy with the line behind it. `billed` is the turn whose limits
+/// this one counts against.
+/// The first request of a turn has
 /// nothing to report, and a copy that leaves no room for the line goes without.
 pub fn add(
   context: Context,
   turn_id: String,
+  billed: String,
   prepared: history.Context,
   input_tokens: Int,
 ) -> Result(history.Context, storage.Failure) {
@@ -38,7 +41,7 @@ pub fn add(
       let request = turn_id <> "/model-" <> int.to_string(replies + 1)
       use #(micro, requests) <- result.map(usage.turn_used(
         context.db,
-        turn_id,
+        billed,
         request,
       ))
       let line =

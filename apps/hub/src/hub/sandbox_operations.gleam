@@ -67,6 +67,7 @@ fn admit(
         Some(_) if grant.agent == "personal" -> {
           use <- bool.lazy_guard(!written_agent.has_sandbox(grant), not_allowed)
           use <- require_person(ctx, grant.session_id, action, not_allowed)
+          use <- require_split(ctx, grant, action)
           store(ctx, grant, name, action, id)
         }
         _ -> not_allowed()
@@ -157,6 +158,19 @@ fn require_person(
         Error(access.Unknown) -> reply.problem("try_again", 503)
         Error(access.NotActive) -> not_allowed()
       }
+  }
+}
+
+/// An executor whose split is over runs nothing new either.
+fn require_split(
+  ctx: Context,
+  grant: identity.Grant,
+  action: String,
+  next: fn() -> Response,
+) -> Response {
+  case action {
+    "state" | "stop" -> next()
+    _ -> turn_access.require_open_split(ctx, grant, next)
   }
 }
 

@@ -260,19 +260,31 @@ pub fn of(
 ) -> Result(Option(Agent), Nil) {
   case grant.written_agent {
     None -> Ok(None)
-    Some(version) -> {
-      let named = {
-        use #(agent, version) <- result.try(split_last(version, ":"))
-        use #(scope, name) <- result.try(split_last(agent, "/"))
-        use version <- result.map(int.parse(version))
-        #(Address(scope, name), version)
-      }
-      use #(agent, version) <- result.try(named)
-      load(context, agent, version)
-      |> result.map(Some)
-      |> result.replace_error(Nil)
-    }
+    Some(named) -> version(context, named) |> result.map(Some)
   }
+}
+
+/// The agent of a version named as `scope/name:number`.
+pub fn version(context: Context, named: String) -> Result(Agent, Nil) {
+  use #(agent, number) <- result.try(split_last(named, ":"))
+  use #(scope, name) <- result.try(split_last(agent, "/"))
+  use number <- result.try(int.parse(number))
+  load(context, Address(scope, name), number) |> result.replace_error(Nil)
+}
+
+/// The version in use of the agent `scope/name`, when the person of the
+/// conversation may use it.
+pub fn usable(
+  context: Context,
+  session_id: String,
+  wanted: String,
+) -> Result(Agent, Stop) {
+  use #(scope, name) <- result.try(
+    split_last(wanted, "/") |> result.replace_error(NotThere),
+  )
+  let agent = Address(scope, name)
+  use found <- result.try(in_use(context, session_id, agent))
+  load(context, agent, found.version)
 }
 
 fn load(context: Context, agent: Address, version: Int) -> Result(Agent, Stop) {

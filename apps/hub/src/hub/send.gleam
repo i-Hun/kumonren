@@ -2,6 +2,7 @@
 //// a person may have to allow first, and a turn that waits for them.
 
 import approvals
+import delegation
 import gleam/bool
 import gleam/dynamic/decode
 import gleam/json
@@ -17,6 +18,7 @@ import hub/question_api
 import hub/reply
 import hub/send_record
 import hub/send_reply
+import hub/split_task
 import hub/turn_access
 import identity
 import questions
@@ -61,6 +63,7 @@ pub fn handle(request: Request, context: Context, turn_id: String) -> Response {
       )
       let granted = list.contains(grant.tools, name)
       let call = Call(grant:, id: call_id, tool: name, arguments:)
+      use <- turn_access.require_open_split(context, grant)
       case context.send, context.mcp {
         Some(gateway), _ if granted && name == tool -> {
           use <- holding(context, grant)
@@ -70,6 +73,11 @@ pub fn handle(request: Request, context: Context, turn_id: String) -> Response {
           use <- holding(context, grant)
           use <- held_call.may_work(context, grant)
           question_api.ask(context, call)
+        }
+        _, _ if granted && name == split_task.tool -> {
+          use <- holding(context, grant)
+          use <- held_call.may_work(context, grant)
+          split_task.run(context, call)
         }
         _, Some(mcp) if granted -> {
           use <- bool.lazy_guard(!tools_api.is_ours(name), fn() {
@@ -113,9 +121,17 @@ pub fn wait(request: Request, context: Context, turn_id: String) -> Response {
         held_call.Stored(send_record.unavailable(failure))
       }),
     )
+    use parts <- result.try(
+      delegation.open_deadline(tx, turn_id)
+      |> result.map_error(fn(failure) {
+        held_call.Stored(send_record.unavailable(failure))
+      }),
+    )
+    // A question to a person comes first; the parts of a split wait behind it.
     let until =
       option.map(asks, fn(asks) { asks.expires_at })
       |> option.or(option.map(question, fn(question) { question.expires_at }))
+      |> option.or(parts)
     sessions.wait_claim(tx, turn_id, grant.claim_number, until)
     |> result.map_error(held_call.Claim)
   }

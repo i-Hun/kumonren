@@ -13,6 +13,7 @@ import hub/context_plan
 import hub/history_wire
 import hub/replay/input
 import hub/reply
+import hub/split_guard
 import hub/status_line
 import hub/turn_access
 import identity
@@ -248,23 +249,37 @@ pub fn prepare(
   use _ <- turn_access.require_turn(request, context, turn_id)
   use _ <- turn_access.require_key(request)
   use body <- wisp.require_json(request)
-  use _ <- turn_access.require_running(request, context, turn_id)
+  use grant <- turn_access.require_running(request, context, turn_id)
   case decode.run(body, decode.at(["tools_bytes"], decode.int)) {
     Ok(tools_bytes) if tools_bytes >= 0 -> {
       let input_tokens = context.input_tokens - tools_bytes
       use <- bool.lazy_guard(input_tokens < input_tokens_minimum, fn() {
         too_large(tools_bytes, context.input_tokens)
       })
-      case context_plan.plan(context, turn_id, tools_bytes) {
-        Ok(prepared) ->
-          case status_line.add(context, turn_id, prepared, input_tokens) {
-            Ok(prepared) -> working_copy(prepared)
-            Error(failure) -> refuse(context_plan.refusal(failure))
-          }
-        Error(refusal) -> refuse(refusal)
+      case split_guard.billed_turn(context, grant.session_id, turn_id) {
+        Error(Nil) -> reply.problem("try_again", 503)
+        Ok(billed) ->
+          planned(context, turn_id, billed, tools_bytes, input_tokens)
       }
     }
     Ok(_) | Error(_) -> reply.problem("invalid_body", 422)
+  }
+}
+
+fn planned(
+  context: Context,
+  turn_id: String,
+  billed: String,
+  tools_bytes: Int,
+  input_tokens: Int,
+) -> Response {
+  case context_plan.plan(context, turn_id, tools_bytes) {
+    Ok(prepared) ->
+      case status_line.add(context, turn_id, billed, prepared, input_tokens) {
+        Ok(prepared) -> working_copy(prepared)
+        Error(failure) -> refuse(context_plan.refusal(failure))
+      }
+    Error(refusal) -> refuse(refusal)
   }
 }
 

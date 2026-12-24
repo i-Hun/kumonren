@@ -5,6 +5,7 @@
 //// returns.
 
 import gleam/json
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/access
@@ -14,6 +15,10 @@ import hub/model_profile
 import hub/opening
 import hub/reply
 import hub/send
+import hub/split_guard
+import hub/split_parts
+import hub/split_rights
+import hub/split_task
 import hub/turn_access
 import hub/written_agent.{type Answering}
 import identity
@@ -44,7 +49,7 @@ pub fn claim(request: Request, context: Context) -> Response {
       sandbox_name:,
     )) -> {
       let give_up = give_up(context, turn_id, claim_number, _)
-      let grant = fn(sandbox_name, written) {
+      let grant = fn(sandbox_name, written, splits) {
         grant(
           context,
           turn_id,
@@ -53,6 +58,7 @@ pub fn claim(request: Request, context: Context) -> Response {
           question,
           sandbox_name,
           written,
+          splits,
         )
       }
       case access.may_start_work(context, session_id) {
@@ -78,7 +84,15 @@ pub fn claim(request: Request, context: Context) -> Response {
                   claim_number,
                 )
               {
-                Ok(written) -> grant(sandbox_name, written)
+                Ok(written) ->
+                  as_part(
+                    context,
+                    session_id,
+                    turn_id,
+                    written,
+                    give_up,
+                    fn(splits) { grant(sandbox_name, written, splits) },
+                  )
                 Error(written_agent.NotThere) -> give_up("agent_not_available")
                 Error(written_agent.Unknown) -> reply.problem("try_again", 503)
               }
@@ -86,6 +100,49 @@ pub fn claim(request: Request, context: Context) -> Response {
         }
       }
     }
+  }
+}
+
+/// An executor works only while its split is open, and never with more than the
+/// lead (ADR-0072). `next` hears whether this turn may split.
+fn as_part(
+  context: Context,
+  session_id: String,
+  turn_id: String,
+  written: Option(Answering),
+  give_up: fn(String) -> Response,
+  next: fn(Bool) -> Response,
+) -> Response {
+  let again = fn() { reply.problem("try_again", 503) }
+  case split_guard.split_of(context, session_id) {
+    Error(Nil) -> again()
+    Ok(None) ->
+      case access.team(context, session_id) {
+        Ok(team) ->
+          next(
+            team != None
+            && context.reports == []
+            && option.is_some(access.sandbox(context)),
+          )
+        Error(_) -> again()
+      }
+    Ok(Some(_)) ->
+      case split_guard.part_of(context, session_id, turn_id) {
+        Error(Nil) -> again()
+        Ok(None) -> next(False)
+        Ok(Some(split)) -> {
+          let agent = option.map(written, fn(written) { written.agent })
+          case
+            split_guard.may_work(context, split),
+            split_rights.still_within(context, split.lead_agent, agent)
+          {
+            Ok(False), _ -> give_up(split_parts.over_code)
+            Ok(True), Ok(True) -> next(False)
+            Ok(True), Ok(False) -> give_up("agent_not_available")
+            Error(Nil), _ | _, Error(Nil) -> again()
+          }
+        }
+      }
   }
 }
 
@@ -126,6 +183,7 @@ fn grant(
   question: String,
   sandbox_name: String,
   written: Option(Answering),
+  splits: Bool,
 ) -> Response {
   let #(agent, tools) = case context.reports {
     [] -> #("personal", [])
@@ -134,7 +192,7 @@ fn grant(
   let tools =
     written_agent.granted(
       option.map(written, fn(written) { written.agent }),
-      send.granted(context, tools),
+      offered(context, tools, splits),
       for_servers: tools_api.is_ours,
     )
   let grant =
@@ -189,6 +247,18 @@ fn grant(
         ],
         200,
       )
+  }
+}
+
+fn offered(
+  context: Context,
+  tools: List(String),
+  splits: Bool,
+) -> List(String) {
+  let tools = send.granted(context, tools)
+  case splits {
+    True -> list.append(tools, [split_task.tool])
+    False -> tools
   }
 }
 

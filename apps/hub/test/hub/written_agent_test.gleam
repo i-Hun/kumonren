@@ -15,6 +15,7 @@ import hub/mcp/tools_support.{Works}
 import hub/send
 import hub/send_support
 import hub/skill_support
+import hub/split_task
 import hub/support.{type Turn}
 import hub/written_agent
 import identity
@@ -154,7 +155,9 @@ pub fn an_agent_can_name_every_tool_of_the_hub_test() -> Nil {
     list.filter(send.granted(hub.context, []), fn(tool) {
       !tools_api.is_ours(tool)
     })
-  assert list.sort([written_agent.sandbox, ..others], string.compare)
+  // A claim grants these two by the conversation, not by the installation.
+  let by_claim = [written_agent.sandbox, split_task.tool]
+  assert list.sort(list.append(by_claim, others), string.compare)
     == list.sort(skill_hub.hub_tools, string.compare)
 }
 

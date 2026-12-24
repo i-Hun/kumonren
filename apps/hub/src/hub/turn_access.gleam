@@ -3,13 +3,14 @@
 import audit
 import gleam/http/request
 import gleam/list
-import gleam/option
+import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import hub/access
 import hub/context.{type Context}
 import hub/record
 import hub/reply
+import hub/split_guard
 import identity
 import sessions
 import wisp.{type Request, type Response}
@@ -94,15 +95,42 @@ pub fn require_person(
   grant: identity.Grant,
   next: fn() -> Response,
 ) -> Response {
-  let identity.Grant(session_id:, turn_id:, ..) = grant
-  case access.may_work(context, session_id) {
-    Ok(Nil) -> next()
+  case access.may_work(context, grant.session_id) {
+    Ok(Nil) -> require_open_split(context, grant, next)
     Error(access.Unknown) -> reply.problem("try_again", 503)
-    Error(access.NotActive) ->
-      case sessions.stop_turn(context.turns, session_id:, turn_id:) {
-        Ok(_) -> reply.refuse(sessions.TurnStopped)
-        Error(refusal) -> reply.refuse(refusal)
-      }
+    Error(access.NotActive) -> stop(context, grant)
+  }
+}
+
+/// The part of a split does not outlive the lead turn, or the deadline
+/// (ADR-0072). It ends like a turn that was stopped.
+pub fn require_open_split(
+  context: Context,
+  grant: identity.Grant,
+  next: fn() -> Response,
+) -> Response {
+  case split_is_open(context, grant) {
+    Ok(True) -> next()
+    Ok(False) -> stop(context, grant)
+    Error(Nil) -> reply.problem("try_again", 503)
+  }
+}
+
+/// True for a turn that is no part.
+fn split_is_open(context: Context, grant: identity.Grant) -> Result(Bool, Nil) {
+  let identity.Grant(session_id:, turn_id:, ..) = grant
+  use split <- result.try(split_guard.part_of(context, session_id, turn_id))
+  case split {
+    None -> Ok(True)
+    Some(split) -> split_guard.may_work(context, split)
+  }
+}
+
+fn stop(context: Context, grant: identity.Grant) -> Response {
+  let identity.Grant(session_id:, turn_id:, ..) = grant
+  case sessions.stop_turn(context.turns, session_id:, turn_id:) {
+    Ok(_) -> reply.refuse(sessions.TurnStopped)
+    Error(refusal) -> reply.refuse(refusal)
   }
 }
 
@@ -119,6 +147,7 @@ pub fn still_holds(context: Context, grant: identity.Grant) -> Bool {
   )
   == Ok(Nil)
   && access.may_work(context, grant.session_id) == Ok(Nil)
+  && split_is_open(context, grant) == Ok(True)
 }
 
 /// The engine asked for a tool that this turn does not have. The name it gave

@@ -146,3 +146,7 @@ pub fn only_the_file_of_an_agent_is_read_as_one_test() -> Nil {
     == Error(Nil)
   assert skill_hub.agent([]) == Error(Nil)
 }
+
+pub fn an_agent_can_name_the_tool_that_splits_work_test() -> Nil {
+  assert problems("tools: [split_task]") == []
+}

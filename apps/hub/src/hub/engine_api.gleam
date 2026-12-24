@@ -17,6 +17,7 @@ import hub/refused_call
 import hub/reply
 import hub/reply_text
 import hub/session_summary
+import hub/split_guard
 import hub/turn_access
 import identity
 import mcp_hub
@@ -111,6 +112,8 @@ fn ask(
   show: Option(fn(String, String) -> Result(Nil, Nil)),
   respond: fn(String, #(String, json.Json)) -> Response,
 ) -> Response {
+  // The requests of an executor count against the limits of the lead's turn.
+  use turn_id <- billed(context, grant)
   let completion =
     models.complete(
       context.meter(grant),
@@ -120,7 +123,7 @@ fn ask(
       context.timer,
       context.route,
       request_id:,
-      turn_id: grant.turn_id,
+      turn_id:,
       account: hub.account,
       period: hub.period,
       route: grant.model,
@@ -161,6 +164,17 @@ fn ask(
       }
       respond(output, reply.billed(billing))
     }
+  }
+}
+
+fn billed(
+  context: Context,
+  grant: identity.Grant,
+  next: fn(String) -> Response,
+) -> Response {
+  case split_guard.billed_turn(context, grant.session_id, grant.turn_id) {
+    Ok(turn_id) -> next(turn_id)
+    Error(Nil) -> reply.problem("try_again", 503)
   }
 }
 
