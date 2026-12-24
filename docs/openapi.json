@@ -71,6 +71,74 @@
         }
       }
     },
+    "/api/v1/teams/{team}/sessions/{name}/messages": {
+      "post": {
+        "summary": "Ask the agent of a team. Only its members may; the conversation is private to the person.",
+        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/IdempotencyKey"}],
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["text"], "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 32000, "description": "Not only whitespace, no null character."}}}}}},
+        "responses": {
+          "202": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["sequence", "replayed"], "properties": {"sequence": {"type": "integer"}, "replayed": {"type": "boolean"}}, "additionalProperties": false}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "unknown_session", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session"]}}, "additionalProperties": false}}}},
+          "409": {"description": "idempotency_key_reused, turn_refused, no_sandbox", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["idempotency_key_reused", "turn_refused", "no_sandbox"]}}, "additionalProperties": false}}}},
+          "413": {"$ref": "#/components/responses/TooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedType"},
+          "422": {"description": "invalid_body, invalid_session_id, invalid_idempotency_key, empty_text, null_character, text_too_long", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid_session_id", "invalid_idempotency_key", "empty_text", "null_character", "text_too_long"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/teams/{team}/sessions/{name}": {
+      "get": {
+        "summary": "Read a conversation with the agent of a team.",
+        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/Name"}],
+        "responses": {
+          "200": {"description": "Messages and cost.", "content": {"application/json": {"schema": {"type": "object", "required": ["session_id", "messages", "cost"], "properties": {"session_id": {"type": "string"}, "messages": {"type": "array", "items": {"$ref": "#/components/schemas/Message"}}, "cost": {"$ref": "#/components/schemas/Cost"}}, "additionalProperties": false}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "unknown_session", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session"]}}, "additionalProperties": false}}}},
+          "422": {"description": "invalid_session_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_session_id"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/teams/{team}/sessions/{name}/turns/{turn_id}/stop": {
+      "post": {
+        "summary": "Stop a turn of the agent of a team. A repeat changes nothing.",
+        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/TurnId"}],
+        "responses": {
+          "200": {"description": "Stopping or stopped.", "content": {"application/json": {"schema": {"type": "object", "required": ["state"], "properties": {"state": {"type": "string", "enum": ["stopping", "stopped"]}}, "additionalProperties": false}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "unknown_session, unknown_turn", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session", "unknown_turn"]}}, "additionalProperties": false}}}},
+          "409": {"description": "turn_finished", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["turn_finished"]}}, "additionalProperties": false}}}},
+          "422": {"description": "invalid_session_id, invalid_turn_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_session_id", "invalid_turn_id"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/teams/{team}/sessions/{name}/turns/{turn_id}/approvals/{id}": {
+      "post": {
+        "summary": "Answer the card of a waiting turn of the agent of a team.",
+        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/TurnId"}, {"$ref": "#/components/parameters/ApprovalId"}],
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["decision", "action_digest"], "properties": {"decision": {"type": "string", "enum": ["approve", "deny"]}, "action_digest": {"type": "string", "description": "From the card that the person saw."}}}}}},
+        "responses": {
+          "200": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["state", "replayed"], "properties": {"state": {"type": "string", "enum": ["approved", "denied"]}, "replayed": {"type": "boolean"}}, "additionalProperties": false}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"description": "not_an_approver", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["not_an_approver"]}}, "additionalProperties": false}}}},
+          "404": {"description": "unknown_session, unknown_turn, unknown_approval", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session", "unknown_turn", "unknown_approval"]}}, "additionalProperties": false}}}},
+          "409": {"description": "turn_finished, approval_stale, approval_expired, approval_closed", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["turn_finished", "approval_stale", "approval_expired", "approval_closed"]}}, "additionalProperties": false}}}},
+          "413": {"$ref": "#/components/responses/TooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedType"},
+          "422": {"description": "invalid_body, invalid_session_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid_session_id"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/v1/board": {
       "get": {
         "summary": "The task board of the person: open tasks first, at most 100.",
@@ -104,6 +172,7 @@
     "securitySchemes": {"bearer": {"type": "http", "scheme": "bearer"}},
     "parameters": {
       "Name": {"name": "name", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_-]{1,64}$"}, "description": "Name of the conversation."},
+      "Team": {"name": "team", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 63, "pattern": "^[a-z0-9-]{1,63}$"}, "description": "Name of a team of the person. Any other is answered 404 like an unknown conversation."},
       "TurnId": {"name": "turn_id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_-]{1,64}$"}},
       "ApprovalId": {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 128}},
       "IdempotencyKey": {"name": "idempotency-key", "in": "header", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_-]{1,64}$"}, "description": "A repeat with the same key and text is accepted once."},

@@ -26,7 +26,7 @@ pub fn handle(request: Request, ctx: Context, path: String) -> Response {
           case path, dict.size(fields), dict.get(fields, "operation_id") {
             "admit", 5, Ok(id) -> admit(ctx, fields, id)
             "finish", 1, Ok(id) ->
-              respond(sessions.finish_sandbox_operation(ctx.db, id))
+              respond(sessions.sandbox_operations.finish(ctx.db, id))
             _, _, _ -> reply.problem("invalid_body", 422)
           }
       }
@@ -51,7 +51,7 @@ fn admit(
         // The store admits only the sandbox of the turn itself.
         Some(_) if grant.agent == "personal" -> {
           use <- require_person(ctx, grant.session_id, action)
-          respond(sessions.admit_sandbox_operation(
+          respond(sessions.sandbox_operations.admit(
             ctx.db,
             id,
             name,

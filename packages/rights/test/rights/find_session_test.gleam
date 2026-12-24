@@ -7,7 +7,7 @@ import rights/ports
 
 pub fn a_name_is_looked_up_for_its_person_test() {
   let store =
-    ports.Store(..fake.unreachable(), find_session: fn(person, name) {
+    ports.Store(..fake.unreachable(), find_session: fn(person, name, _) {
       assert #(person, name) == #("ann", "plan")
       Ok("s1")
     })
@@ -21,7 +21,7 @@ pub fn a_name_is_looked_up_for_its_person_test() {
 pub fn store_errors_stay_typed_test() {
   use #(error, refusal) <- list.each(fake.errors())
   let store =
-    ports.Store(..fake.unreachable(), find_session: fn(_, _) { Error(error) })
+    ports.Store(..fake.unreachable(), find_session: fn(_, _, _) { Error(error) })
   assert rights.find_session(store, person: "ann", name: "plan")
     == Error(refusal)
 }
