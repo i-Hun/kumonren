@@ -24,6 +24,10 @@
 #   KUMOREN_UI_DIR   set by the image: the web interface under /app
 #   KUMOREN_SEND_URL   optional: the receiver of the tool `send`; without it no tool
 #   KUMOREN_APPROVAL_SECONDS   optional, 1 to 604800, 3600 without it
+#   KUMOREN_KEY_REQUESTS_PER_MINUTE   optional, 120 without it: requests of one
+#     owner of API keys in a minute
+#   KUMOREN_KEY_BODY_BYTES   optional, 200000 without it: the body of one request
+#     with an API key
 #   KUMOREN_MATTERMOST_URL, KUMOREN_MATTERMOST_TOKEN   optional, both or none:
 #     the https address of the company's Mattermost and the token of its bot
 #     (docs/adr/0055-mattermost-direct-messages.md)

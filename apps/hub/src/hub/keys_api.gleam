@@ -70,7 +70,14 @@ fn with_grant(
     Ok(people.Absent) | Ok(people.Withdrawn) ->
       reply.problem("background_grant_needed", 409)
     Error(people.TryAgain(_)) -> reply.problem("try_again", 503)
-    Error(refusal) -> reply.defect("keys: " <> string.inspect(refusal))
+    Error(people.NotSignedIn as refusal)
+    | Error(people.AttemptRefused as refusal)
+    | Error(people.ProviderRefused(_) as refusal)
+    | Error(people.PersonDisabled as refusal)
+    | Error(people.UnknownPerson as refusal)
+    | Error(people.LocalUser as refusal)
+    | Error(people.Failed(_) as refusal) ->
+      reply.defect("keys: " <> string.inspect(refusal))
   }
 }
 

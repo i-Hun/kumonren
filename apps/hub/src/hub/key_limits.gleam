@@ -38,7 +38,8 @@ fn number(
   default: Int,
 ) -> Result(Int, String) {
   case get(name) {
-    Error(Nil) -> Ok(default)
+    // Compose passes an unset variable as an empty one.
+    Error(Nil) | Ok("") -> Ok(default)
     Ok(given) ->
       case int.parse(given) {
         Ok(number) if number > 0 -> Ok(number)

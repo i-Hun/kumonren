@@ -37,7 +37,11 @@ pub fn with(
   simulate.header(request, "authorization", "Bearer " <> secret)
 }
 
-pub fn ask(secret: String, method: Method, path: String) {
+pub fn ask(
+  secret: String,
+  method: Method,
+  path: String,
+) -> HttpRequest(wisp.Connection) {
   simulate.request(method, path) |> with(secret)
 }
 

@@ -3,6 +3,7 @@
 import api_keys
 import gleam/erlang/process
 import gleam/http.{Delete, Get, Post}
+import gleam/http/request.{type Request}
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
@@ -19,9 +20,10 @@ import hub/support
 import people.{type Person}
 import pog
 import rights
+import wisp
 import wisp/simulate
 
-fn message(secret: String, path: String) {
+fn message(secret: String, path: String) -> Request(wisp.Connection) {
   support.post(path <> "/messages", secret, "r-1", [
     #("text", json.string("Hello")),
   ])

@@ -15,6 +15,7 @@ packages/history/    turn messages, model working copy and streamed text
 packages/images/     images that a turn shows its model
 packages/agent_loop/ model requests, base tools, calls and answer checks
 packages/identity/   the short-lived token of a turn
+packages/api_keys/   API keys
 packages/people/     people, sign-in at a company provider and browser sessions
 packages/sandbox/    sandboxes through OpenShell or as Kubernetes pods
 packages/ffi/        bridges to packages without types
@@ -61,7 +62,7 @@ packages/sessions/
 - **Ports only at real borders:** database, model, MCP, memory, sandbox, clock. A function inside the module needs no port.
 - **Composition root:** only an application connects adapters to modules and reads the environment.
 
-A new feature starts as a new slice. A new package appears when a new owner of data appears.
+A new feature is a new slice. A new owner of data gets a new package.
 
 ## Rules
 

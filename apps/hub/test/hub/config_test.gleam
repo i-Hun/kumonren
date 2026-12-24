@@ -4,6 +4,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import hub/config.{Invalid, Missing}
+import hub/key_limits
 import hub/model_profile.{Free, Guided}
 import hub/support
 import models
@@ -217,6 +218,18 @@ pub fn the_receiver_and_the_approval_time_are_checked_test() -> Nil {
     assert read([#("KUMOREN_APPROVAL_SECONDS", value)])
       == Error(config.Invalid("KUMOREN_APPROVAL_SECONDS"))
   })
+}
+
+pub fn an_empty_limit_of_keys_is_the_default_test() -> Nil {
+  let assert Ok(config) =
+    read(
+      list.append(support.settings(), [
+        #("KUMOREN_KEY_REQUESTS_PER_MINUTE", ""),
+        #("KUMOREN_KEY_BODY_BYTES", ""),
+      ]),
+    )
+  assert config.key_limits
+    == key_limits.Limits(per_minute: 120, body_bytes: 200_000)
 }
 
 pub fn images_are_off_until_their_tokens_are_set_test() -> Nil {

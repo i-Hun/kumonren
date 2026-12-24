@@ -51,7 +51,10 @@ pub fn still_admitted(context: Context, key: Key) -> Result(Bool, Nil) {
     Ok(_) ->
       context.is_active(api_keys.principal(key)) |> result.replace_error(Nil)
     Error(api_keys.NotFound) -> Ok(False)
-    Error(_) -> Error(Nil)
+    Error(api_keys.Invalid(_))
+    | Error(api_keys.TooMany(_))
+    | Error(api_keys.TryAgain)
+    | Error(api_keys.Failed(_)) -> Error(Nil)
   }
 }
 
@@ -128,7 +131,11 @@ fn check_owner(
       wisp.log_warning("owner of a key without an answer: " <> detail)
       Error(Refused(503, "try_again"))
     }
-    Error(refusal) -> {
+    Error(people.AttemptRefused as refusal)
+    | Error(people.ProviderRefused(_) as refusal)
+    | Error(people.UnknownPerson as refusal)
+    | Error(people.LocalUser as refusal)
+    | Error(people.Failed(_) as refusal) -> {
       wisp.log_error("owner of a key: " <> string.inspect(refusal))
       Error(Refused(500, "internal"))
     }
