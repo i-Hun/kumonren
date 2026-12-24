@@ -6,7 +6,7 @@ import people/ports
 import people/secret
 import people/sign_in_local/handler
 
-pub fn the_local_user_signs_in_test() {
+pub fn the_local_user_signs_in_test() -> Nil {
   let calls = process.new_subject()
   let secret = secret.new()
   let store =
@@ -18,7 +18,7 @@ pub fn the_local_user_signs_in_test() {
     == Ok(domain.Person("local", "local", "local", "Local user"))
 }
 
-pub fn no_answer_of_the_database_is_a_refusal_test() {
+pub fn no_answer_of_the_database_is_a_refusal_test() -> Nil {
   let calls = process.new_subject()
   let store =
     ports.Store(..fake.store(calls), start_session: fn(_, _) {

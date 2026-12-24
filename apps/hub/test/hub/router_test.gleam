@@ -34,23 +34,23 @@ fn seen(response: Response) -> #(Int, String) {
   #(response.status, simulate.read_body(response))
 }
 
-pub fn accepted_message_returns_its_number_test() {
+pub fn accepted_message_returns_its_number_test() -> Nil {
   assert seen(call(message(), Ok(sessions.Accepted(3))))
     == #(202, "{\"sequence\":3,\"replayed\":false}")
 }
 
-pub fn repeated_request_says_so_test() {
+pub fn repeated_request_says_so_test() -> Nil {
   assert seen(call(message(), Ok(sessions.Replayed(3))))
     == #(202, "{\"sequence\":3,\"replayed\":true}")
 }
 
-pub fn wrong_token_is_refused_test() {
+pub fn wrong_token_is_refused_test() -> Nil {
   let request = message() |> simulate.header("authorization", "Bearer wrong")
   assert seen(call(request, Ok(sessions.Accepted(3))))
     == #(401, "{\"error\":\"unauthorized\"}")
 }
 
-pub fn each_refusal_has_its_status_and_code_test() {
+pub fn each_refusal_has_its_status_and_code_test() -> Nil {
   use #(refusal, status, code) <- list.each([
     #(sessions.InvalidSessionId, 422, "invalid_session_id"),
     #(sessions.InvalidRequestKey, 422, "invalid_idempotency_key"),
@@ -66,7 +66,7 @@ pub fn each_refusal_has_its_status_and_code_test() {
     == #(status, "{\"error\":\"" <> code <> "\"}")
 }
 
-pub fn missing_request_key_reaches_the_module_as_empty_test() {
+pub fn missing_request_key_reaches_the_module_as_empty_test() -> Nil {
   let request = message() |> simulate.header("idempotency-key", "")
   let accept_message = fn(_, request_key, _, _) {
     assert request_key == ""
@@ -76,13 +76,13 @@ pub fn missing_request_key_reaches_the_module_as_empty_test() {
   assert router.handle(request, context).status == 422
 }
 
-pub fn health_needs_no_token_test() {
+pub fn health_needs_no_token_test() -> Nil {
   let request = simulate.request(http.Get, "/healthz")
   assert call(request, Ok(sessions.Accepted(1))).status == 200
 }
 
 /// A gateway reads them without a token.
-pub fn public_turn_keys_are_open_test() {
+pub fn public_turn_keys_are_open_test() -> Nil {
   let context =
     support.without_database(token, fn(_, _, _, _) { Ok(sessions.Accepted(3)) })
   let path = "/.well-known/jwks.json"

@@ -20,7 +20,7 @@ fn turn() -> String {
   "turn-" <> int.to_string(int.random(1_000_000_000))
 }
 
-pub fn a_call_is_new_only_once_test() {
+pub fn a_call_is_new_only_once_test() -> Nil {
   use db <- with_database
   let turn_id = turn()
   let start = fn(call_id, tool, arguments) {
@@ -46,7 +46,7 @@ pub fn a_call_is_new_only_once_test() {
   assert find("c2", "{}") == Ok(New)
 }
 
-pub fn a_call_is_let_through_once_test() {
+pub fn a_call_is_let_through_once_test() -> Nil {
   use db <- with_database
   let turn_id = turn()
   let start = mcp_calls.start_call(
@@ -73,7 +73,7 @@ pub fn a_call_is_let_through_once_test() {
   assert start("c2") == Ok(Finished("not sent"))
 }
 
-pub fn of_twenty_at_once_one_is_new_test() {
+pub fn of_twenty_at_once_one_is_new_test() -> Nil {
   use db <- with_database
   let turn_id = turn()
   let answers = process.new_subject()

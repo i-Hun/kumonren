@@ -76,7 +76,7 @@ fn received(subject: Subject(a)) -> List(a) {
   }
 }
 
-pub fn a_cut_reply_is_asked_again_and_never_the_answer_test() {
+pub fn a_cut_reply_is_asked_again_and_never_the_answer_test() -> Nil {
   use text <- list.each(["", "half of an ans"])
   let seen =
     run(start(), fn(number) {
@@ -93,7 +93,7 @@ pub fn a_cut_reply_is_asked_again_and_never_the_answer_test() {
 }
 
 /// Otherwise a restart between them would take the cut text for the answer.
-pub fn a_cut_reply_and_its_note_are_one_record_test() {
+pub fn a_cut_reply_and_its_note_are_one_record_test() -> Nil {
   let seen =
     run(start(), fn(number) {
       case number {
@@ -122,14 +122,14 @@ fn is_note(entry: TurnEntry) -> Bool {
   )
 }
 
-pub fn the_fourth_cut_reply_in_a_row_fails_the_turn_test() {
+pub fn the_fourth_cut_reply_in_a_row_fails_the_turn_test() -> Nil {
   let seen = run(start(), fn(_) { cut("half") })
   assert seen.result.end == agent_loop.TurnOutputLimitReached
   assert list.length(seen.requests) == 4
   assert list.length(seen.records) == 3
 }
 
-pub fn an_answer_after_three_cut_replies_finishes_the_turn_test() {
+pub fn an_answer_after_three_cut_replies_finishes_the_turn_test() -> Nil {
   let seen =
     run(start(), fn(number) {
       case number <= 3 {
@@ -140,7 +140,7 @@ pub fn an_answer_after_three_cut_replies_finishes_the_turn_test() {
   assert seen.result.end == agent_loop.TurnFinished("done")
 }
 
-pub fn a_restart_does_not_count_from_the_beginning_test() {
+pub fn a_restart_does_not_count_from_the_beginning_test() -> Nil {
   let before = run(start(), fn(_) { cut("") })
   // The journal of an engine that died after two cut replies.
   let saved = list.take(before.result.entries, 5)
@@ -149,7 +149,7 @@ pub fn a_restart_does_not_count_from_the_beginning_test() {
   assert list.length(after.requests) == 2
 }
 
-pub fn a_reply_with_calls_starts_the_count_again_test() {
+pub fn a_reply_with_calls_starts_the_count_again_test() -> Nil {
   use finish <- list.each([agent_loop.tool_use(), agent_loop.length_limit()])
   let seen =
     run(start(), fn(number) {

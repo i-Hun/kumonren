@@ -7,7 +7,7 @@ import history.{
 import history/codec
 import history/domain
 import history/record_event/sql
-import history/support.{fresh_turn, with_store}
+import history/support
 import pog
 import storage
 
@@ -23,9 +23,9 @@ fn append(
   })
 }
 
-pub fn a_batch_round_trips_without_changing_the_normal_history_test() {
-  use store, db <- with_store
-  let turn_id = fresh_turn()
+pub fn a_batch_round_trips_without_changing_the_normal_history_test() -> Nil {
+  use store, db <- support.with_store
+  let turn_id = support.fresh_turn()
   let system = Said(System("rules"))
   let user = Said(User("task"))
   let reply = Said(ModelReply("done", "reasoning", []))
@@ -40,9 +40,9 @@ pub fn a_batch_round_trips_without_changing_the_normal_history_test() {
     == Ok([Recorded(1, system), Recorded(2, user), Recorded(3, reply)])
 }
 
-pub fn a_call_and_its_result_keep_separate_boundaries_test() {
-  use _, db <- with_store
-  let turn_id = fresh_turn()
+pub fn a_call_and_its_result_keep_separate_boundaries_test() -> Nil {
+  use _, db <- support.with_store
+  let turn_id = support.fresh_turn()
   let call = Said(ModelReply("", "", [ToolCall("a", "read", "{}")]))
   let started = [CallStarted("a")]
   let result = [Said(ToolResult("a", "ok", None))]
@@ -59,9 +59,9 @@ pub fn a_call_and_its_result_keep_separate_boundaries_test() {
     ])
 }
 
-pub fn a_repeat_must_match_the_replay_and_the_whole_batch_test() {
-  use _, db <- with_store
-  let turn_id = fresh_turn()
+pub fn a_repeat_must_match_the_replay_and_the_whole_batch_test() -> Nil {
+  use _, db <- support.with_store
+  let turn_id = support.fresh_turn()
   let events = [Said(System("rules")), Said(User("task"))]
   let record = fn(events, replay) { append(db, turn_id, "k", events, replay) }
   assert record(events, Some("one")) == Ok(history.Written)
@@ -73,9 +73,9 @@ pub fn a_repeat_must_match_the_replay_and_the_whole_batch_test() {
   assert history.read_batches(db, turn_id:) == Ok([Batch("one", events)])
 }
 
-pub fn missing_or_legacy_events_cannot_supply_a_replay_test() {
-  use store, db <- with_store
-  let turn_id = fresh_turn()
+pub fn missing_or_legacy_events_cannot_supply_a_replay_test() -> Nil {
+  use store, db <- support.with_store
+  let turn_id = support.fresh_turn()
   let events = [Said(User("task"))]
   let assert Error(history.Failed(_)) = history.read_batches(db, turn_id:)
   assert history.read_batches(db, turn_id: "") == Error(history.InvalidTurnId)
@@ -93,11 +93,11 @@ pub fn missing_or_legacy_events_cannot_supply_a_replay_test() {
     == Ok([Recorded(1, Said(User("task"))), Recorded(2, reply)])
 }
 
-pub fn unsupported_events_are_not_silently_dropped_test() {
-  use _, db <- with_store
+pub fn unsupported_events_are_not_silently_dropped_test() -> Nil {
+  use _, db <- support.with_store
   let call = Said(ModelReply("", "", [ToolCall("a", "read", "{}")]))
   let check = fn(events) {
-    let turn_id = fresh_turn()
+    let turn_id = support.fresh_turn()
     assert append(db, turn_id, "k", events, Some("one")) == Ok(history.Written)
     let assert Error(history.Failed(_)) = history.read_batches(db, turn_id:)
     Nil
@@ -106,10 +106,10 @@ pub fn unsupported_events_are_not_silently_dropped_test() {
   check([call, Said(ToolResult("a", "ok", None)), Compacted(ResultRemoved(2))])
 }
 
-pub fn a_missing_or_mismatched_member_invalidates_the_whole_batch_test() {
-  use _, db <- with_store
+pub fn a_missing_or_mismatched_member_invalidates_the_whole_batch_test() -> Nil {
+  use _, db <- support.with_store
   let check = fn(sequence, member) {
-    let turn_id = fresh_turn()
+    let turn_id = support.fresh_turn()
     let assert Ok(_) = sql.lock_turn(db, turn_id)
     let insert = fn(sequence, member) {
       let #(kind, body) = codec.encode(domain.Said(domain.User("task")), member)

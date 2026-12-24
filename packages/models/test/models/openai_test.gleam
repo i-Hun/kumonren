@@ -127,7 +127,7 @@ fn count(seen: Subject(Seen), wait_ms: Int) -> Int {
   }
 }
 
-pub fn the_answer_carries_the_actual_model_and_tokens_test() {
+pub fn the_answer_carries_the_actual_model_and_tokens_test() -> Nil {
   let seen = process.new_subject()
   let port = serve(seen, 200, [], reply, 0)
   let assert Ok(answer) = call(local(port), 5000)
@@ -145,7 +145,7 @@ pub fn the_answer_carries_the_actual_model_and_tokens_test() {
   assert !string.contains(sent.body, "secret-key")
 }
 
-pub fn the_reasoning_of_a_reply_is_kept_test() {
+pub fn the_reasoning_of_a_reply_is_kept_test() -> Nil {
   use #(value, kept) <- list.each([
     #("\"I must read\"", "I must read"),
     #("null", ""),
@@ -164,7 +164,7 @@ pub fn the_reasoning_of_a_reply_is_kept_test() {
   )
 }
 
-pub fn a_reply_cut_by_the_output_limit_is_marked_test() {
+pub fn a_reply_cut_by_the_output_limit_is_marked_test() -> Nil {
   use #(field, cut) <- list.each([
     #("\"finish_reason\":\"length\",", "true"),
     #("\"finish_reason\":\"stop\",", "false"),
@@ -189,7 +189,7 @@ fn sent_message(fields: String) -> String {
   sent.body
 }
 
-pub fn the_reasoning_of_a_message_is_sent_back_test() {
+pub fn the_reasoning_of_a_message_is_sent_back_test() -> Nil {
   let calls =
     ",\"tool_calls\":[{\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"read\",\"arguments\":\"{}\"}}]"
   let reasoning = ",\"reasoning_content\":\"I must read\""
@@ -205,7 +205,7 @@ pub fn the_reasoning_of_a_message_is_sent_back_test() {
 
 /// The images of a reply stand behind all its results and before what follows,
 /// with their exact bytes. The input itself carries only their names.
-pub fn an_image_is_sent_behind_the_results_of_its_reply_test() {
+pub fn an_image_is_sent_behind_the_results_of_its_reply_test() -> Nil {
   let png = ports.Image("image/png", <<0x89, "PNG":utf8, 0, 255>>)
   let gif = ports.Image("image/gif", <<"GIF89a":utf8>>)
   let first = string.repeat("a", 64)
@@ -262,7 +262,7 @@ pub fn an_image_is_sent_behind_the_results_of_its_reply_test() {
   assert count(seen, 0) == 0
 }
 
-pub fn a_reply_without_usage_has_no_tokens_test() {
+pub fn a_reply_without_usage_has_no_tokens_test() -> Nil {
   let body = "{\"model\":\"m\",\"choices\":[{\"message\":{\"content\":\"a\"}}]}"
   let port = serve(process.new_subject(), 200, [], body, 0)
   let assert Ok(answer) = call(local(port), 5000)
@@ -270,7 +270,7 @@ pub fn a_reply_without_usage_has_no_tokens_test() {
 }
 
 /// A client that repeats a refused request would pay twice.
-pub fn a_refusal_is_sent_once_test() {
+pub fn a_refusal_is_sent_once_test() -> Nil {
   use #(status, headers, wait) <- list.each([
     #(429, [#("retry-after", "1")], domain.AskedMs(1000)),
     #(503, [#("Retry-After", "1")], domain.AskedMs(1000)),
@@ -285,7 +285,7 @@ pub fn a_refusal_is_sent_once_test() {
 
 /// A whole number of seconds within the timer of the BEAM is an ask; anything
 /// else, a huge value included, is unreadable.
-pub fn retry_after_is_read_as_a_wait_test() {
+pub fn retry_after_is_read_as_a_wait_test() -> Nil {
   use #(value, wait) <- list.each([
     #("1", domain.AskedMs(1000)),
     #(" 7 ", domain.AskedMs(7000)),
@@ -303,7 +303,7 @@ pub fn retry_after_is_read_as_a_wait_test() {
     == Error(ports.Interrupted(failure: domain.Refused(status: 429, wait:)))
 }
 
-pub fn a_slow_provider_times_out_test() {
+pub fn a_slow_provider_times_out_test() -> Nil {
   let seen = process.new_subject()
   let port = serve(seen, 200, [], reply, 1000)
   assert call(local(port), 100)
@@ -311,7 +311,7 @@ pub fn a_slow_provider_times_out_test() {
   assert count(seen, 1500) == 1
 }
 
-pub fn an_unreadable_reply_is_named_test() {
+pub fn an_unreadable_reply_is_named_test() -> Nil {
   use body <- list.each([
     "not json", "{\"model\":\"m\",\"choices\":[]}", "{\"choices\":[]}",
   ])
@@ -320,19 +320,19 @@ pub fn an_unreadable_reply_is_named_test() {
     == Error(ports.Interrupted(failure: domain.Lost("invalid_reply")))
 }
 
-pub fn a_huge_reply_is_not_decoded_test() {
+pub fn a_huge_reply_is_not_decoded_test() -> Nil {
   let body = string.repeat("1", 1_000_001)
   let port = serve(process.new_subject(), 200, [], body, 0)
   assert call(local(port), 5000)
     == Error(ports.Interrupted(failure: domain.Lost("reply_too_large")))
 }
 
-pub fn nobody_listening_is_named_test() {
+pub fn nobody_listening_is_named_test() -> Nil {
   assert call("http://127.0.0.1:1/v1", 5000)
     == Error(ports.Interrupted(failure: domain.NotConnected))
 }
 
-pub fn an_untrusted_certificate_is_refused_test() {
+pub fn an_untrusted_certificate_is_refused_test() -> Nil {
   let directory = "build/test-tls"
   let assert Ok(Nil) = simplifile.create_directory_all(directory)
   let certificate = directory <> "/certificate.pem"
@@ -435,7 +435,7 @@ fn in_background(ask: fn() -> answer) -> Subject(answer) {
 const usage_and_done =
   "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":7}}\n\ndata: [DONE]\n\n"
 
-pub fn a_watched_reply_is_shown_while_it_is_written_test() {
+pub fn a_watched_reply_is_shown_while_it_is_written_test() -> Nil {
   let #(seen, shown) = #(process.new_subject(), process.new_subject())
   let #(port, replies) = serve_stream(seen)
   let answers = in_background(fn() { watched(local(port), 5000, shown) })
@@ -468,7 +468,7 @@ pub fn a_watched_reply_is_shown_while_it_is_written_test() {
   )
 }
 
-pub fn a_stream_keeps_the_output_limit_through_usage_and_done_test() {
+pub fn a_stream_keeps_the_output_limit_through_usage_and_done_test() -> Nil {
   use #(reason, cut) <- list.each([
     #("\"length\"", "true"),
     #("\"stop\"", "false"),
@@ -495,7 +495,7 @@ pub fn a_stream_keeps_the_output_limit_through_usage_and_done_test() {
   assert received(shown) == ["half"]
 }
 
-pub fn an_unwatched_request_asks_for_no_stream_test() {
+pub fn an_unwatched_request_asks_for_no_stream_test() -> Nil {
   let seen = process.new_subject()
   let port = serve(seen, 200, [], reply, 0)
   let assert Ok(_) = call(local(port), 5000)
@@ -504,7 +504,7 @@ pub fn an_unwatched_request_asks_for_no_stream_test() {
 }
 
 /// The connection may close cleanly in the middle, or break.
-pub fn a_reply_that_broke_off_is_lost_and_not_repeated_test() {
+pub fn a_reply_that_broke_off_is_lost_and_not_repeated_test() -> Nil {
   use #(last, code) <- list.each([
     #(End, "invalid_reply"),
     #(BreakOff, "connection"),
@@ -523,13 +523,13 @@ pub fn a_reply_that_broke_off_is_lost_and_not_repeated_test() {
   assert count(seen, 100) == 1
 }
 
-pub fn a_stream_that_stops_times_out_test() {
+pub fn a_stream_that_stops_times_out_test() -> Nil {
   let #(port, _) = serve_stream(process.new_subject())
   assert watched(local(port), 300, process.new_subject())
     == Error(ports.Interrupted(domain.Lost("timeout")))
 }
 
-pub fn a_text_that_cannot_be_shown_does_not_cost_the_answer_test() {
+pub fn a_text_that_cannot_be_shown_does_not_cost_the_answer_test() -> Nil {
   let #(port, replies) = serve_stream(process.new_subject())
   let shown = process.new_subject()
   let show = fn(text) {
@@ -552,7 +552,7 @@ pub fn a_text_that_cannot_be_shown_does_not_cost_the_answer_test() {
 }
 
 /// A gateway may answer with one JSON although a stream was asked for.
-pub fn a_whole_reply_is_shown_as_one_part_test() {
+pub fn a_whole_reply_is_shown_as_one_part_test() -> Nil {
   use #(model, texts) <- list.each([#("model-a", ["hi"]), #("model-b", [])])
   let body =
     "{\"model\":\""
@@ -575,7 +575,7 @@ fn received(shown: Subject(String)) -> List(String) {
   }
 }
 
-pub fn a_whole_reply_keeps_its_rules_when_watched_test() {
+pub fn a_whole_reply_keeps_its_rules_when_watched_test() -> Nil {
   let answer = fn(body) {
     let port = serve(process.new_subject(), 200, [], body, 0)
     watched(local(port), 5000, process.new_subject())
@@ -587,7 +587,7 @@ pub fn a_whole_reply_keeps_its_rules_when_watched_test() {
     == Error(ports.Interrupted(domain.Lost("reply_too_large")))
 }
 
-pub fn a_refused_stream_is_read_as_any_refusal_test() {
+pub fn a_refused_stream_is_read_as_any_refusal_test() -> Nil {
   let #(seen, shown) = #(process.new_subject(), process.new_subject())
   let port = serve(seen, 429, [#("Retry-After", "2")], "secret", 0)
   let wait = domain.AskedMs(2000)

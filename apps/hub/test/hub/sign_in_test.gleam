@@ -81,7 +81,12 @@ fn begin(ctx: Context) -> #(String, String) {
   #(cookie(response, "__Host-kumoren_attempt"), state)
 }
 
-fn return(ctx: Context, attempt: String, state: String, code: String) {
+fn return(
+  ctx: Context,
+  attempt: String,
+  state: String,
+  code: String,
+) -> Response {
   let query = uri.query_to_string([#("state", state), #("code", code)])
   get(ctx, "/auth/callback?" <> query, attempt)
 }
@@ -101,7 +106,7 @@ fn hidden(html: String, name: String) -> String {
   value
 }
 
-pub fn a_person_signs_in_and_out_test() {
+pub fn a_person_signs_in_and_out_test() -> Nil {
   let codes = process.new_subject()
   let ctx = company(codes)
   let first = get(ctx, "/", "")
@@ -141,7 +146,7 @@ pub fn a_person_signs_in_and_out_test() {
   assert string.contains(again, "href=\"/login/company\"")
 }
 
-pub fn a_return_without_its_own_attempt_is_refused_test() {
+pub fn a_return_without_its_own_attempt_is_refused_test() -> Nil {
   let codes = process.new_subject()
   let ctx = company(codes)
   let #(mine, state) = begin(ctx)
@@ -160,7 +165,7 @@ pub fn a_return_without_its_own_attempt_is_refused_test() {
 }
 
 /// A browser may keep a cookie longer than we asked, so the end is inside it.
-pub fn a_return_that_comes_too_late_is_refused_test() {
+pub fn a_return_that_comes_too_late_is_refused_test() -> Nil {
   let ctx = company(process.new_subject())
   let attempt = people.new_attempt()
   let return_with_end = fn(end) {
@@ -182,7 +187,7 @@ pub fn a_return_that_comes_too_late_is_refused_test() {
   assert return_with_end("99999999999") == 303
 }
 
-pub fn a_return_works_once_test() {
+pub fn a_return_works_once_test() -> Nil {
   let codes = process.new_subject()
   let ctx = company(codes)
   let #(attempt, state) = begin(ctx)
@@ -196,7 +201,7 @@ pub fn a_return_works_once_test() {
   assert process.receive(codes, 0) == Error(Nil)
 }
 
-pub fn a_refusal_of_the_provider_gives_no_session_test() {
+pub fn a_refusal_of_the_provider_gives_no_session_test() -> Nil {
   let ctx = company(process.new_subject())
   let outcome = fn(code) {
     let #(attempt, state) = begin(ctx)
@@ -216,7 +221,7 @@ pub fn a_refusal_of_the_provider_gives_no_session_test() {
 }
 
 /// Nothing in the request chooses where a fresh session goes.
-pub fn no_address_from_outside_is_followed_test() {
+pub fn no_address_from_outside_is_followed_test() -> Nil {
   let ctx = company(process.new_subject())
   let #(attempt, state) = begin(ctx)
   let query =
@@ -232,7 +237,7 @@ pub fn no_address_from_outside_is_followed_test() {
 
 /// The names of the local user are free for a person of the company: they lead
 /// to conversations of their own.
-pub fn a_person_of_a_company_sees_only_their_own_test() {
+pub fn a_person_of_a_company_sees_only_their_own_test() -> Nil {
   let ctx = company(process.new_subject())
   let id = support.fresh("private")
   let assert #(202, _) = support.message(ctx, id, "secret question")
@@ -264,7 +269,7 @@ fn ask(ctx: Context, session: String, html: String, id: String) -> Response {
   |> router.handle(ctx)
 }
 
-pub fn two_people_of_a_company_ask_next_to_a_sandbox_test() {
+pub fn two_people_of_a_company_ask_next_to_a_sandbox_test() -> Nil {
   support.drain(company(process.new_subject()))
   let claim_of_a_new_person = fn() {
     // Each stand-in of a company confirms a person of its own.
@@ -288,7 +293,7 @@ pub fn two_people_of_a_company_ask_next_to_a_sandbox_test() {
   assert first_key != second_key
 }
 
-pub fn each_kind_of_installation_has_its_own_way_in_test() {
+pub fn each_kind_of_installation_has_its_own_way_in_test() -> Nil {
   let company = company(process.new_subject())
   let local = Context(..company, company: None)
   assert get(local, "/login/company", "").status == 404
@@ -305,7 +310,7 @@ pub fn each_kind_of_installation_has_its_own_way_in_test() {
   assert !string.contains(simulate.read_body(planted), "Signed in")
 }
 
-pub fn a_cookie_that_we_never_gave_is_nobody_test() {
+pub fn a_cookie_that_we_never_gave_is_nobody_test() -> Nil {
   let ctx = company(process.new_subject())
   let made_up =
     crypto.strong_random_bytes(32) |> bit_array.base64_url_encode(False)

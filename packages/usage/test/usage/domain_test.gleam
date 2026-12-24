@@ -65,7 +65,7 @@ fn budget(
   domain.Budget(limit_micro:, reserved_micro:, settled_micro:)
 }
 
-pub fn valid_request_keeps_its_fields_test() {
+pub fn valid_request_keeps_its_fields_test() -> Nil {
   let request = valid_request()
   assert domain.request_id(request) == "r-1"
   assert domain.turn_id(request) == "t-1"
@@ -79,7 +79,7 @@ pub fn valid_request_keeps_its_fields_test() {
   assert domain.turn_request_limit(request) == 3
 }
 
-pub fn invalid_identifiers_are_named_test() {
+pub fn invalid_identifiers_are_named_test() -> Nil {
   let too_long = string.repeat("a", id_limit + 1)
   let request = fn(field, value) {
     let assert Ok(valid) = request_raw()
@@ -153,7 +153,7 @@ fn request_raw() -> Result(domain.Request, domain.Refusal) {
   )
 }
 
-pub fn invalid_amounts_are_named_test() {
+pub fn invalid_amounts_are_named_test() -> Nil {
   let request_with = fn(maximum_micro, turn_limit_micro, turn_request_limit) {
     domain.request(
       request_id: "r-1",
@@ -186,7 +186,7 @@ pub fn invalid_amounts_are_named_test() {
   assert domain.turn_request_limit(one_request) == 1
 }
 
-pub fn invalid_measure_is_named_test() {
+pub fn invalid_measure_is_named_test() -> Nil {
   let measure = fn(model_actual, input_tokens, output_tokens, cost_micro) {
     domain.measured(model_actual:, input_tokens:, output_tokens:, cost_micro:)
   }
@@ -199,18 +199,18 @@ pub fn invalid_measure_is_named_test() {
   assert domain.output_tokens(zero_output) == 0
 }
 
-pub fn check_id_names_the_request_field_test() {
+pub fn check_id_names_the_request_field_test() -> Nil {
   assert domain.check_id("r-1") == Ok(Nil)
   assert domain.check_id("") == Error(domain.Invalid(field: "request_id"))
 }
 
-pub fn check_limit_covers_zero_test() {
+pub fn check_limit_covers_zero_test() -> Nil {
   assert domain.check_limit(0) == Ok(Nil)
   assert domain.check_limit(domain.max_micro) == Ok(Nil)
   assert domain.check_limit(-1) == Error(domain.Invalid(field: "limit_micro"))
 }
 
-pub fn admit_fits_under_the_limit_test() {
+pub fn admit_fits_under_the_limit_test() -> Nil {
   let request = valid_request()
   assert domain.admit(
       budget(100, 0, 0),
@@ -235,7 +235,7 @@ pub fn admit_fits_under_the_limit_test() {
     == Error(domain.BudgetExhausted)
 }
 
-pub fn admit_checks_the_turn_test() {
+pub fn admit_checks_the_turn_test() -> Nil {
   let request = valid_request()
   assert domain.admit(
       budget(1000, 0, 0),
@@ -253,7 +253,7 @@ pub fn admit_checks_the_turn_test() {
     == Error(domain.TurnLimitReached)
 }
 
-pub fn admit_counts_the_requests_of_the_turn_test() {
+pub fn admit_counts_the_requests_of_the_turn_test() -> Nil {
   let request = valid_request()
   let admit = fn(requests) {
     domain.admit(
@@ -268,7 +268,7 @@ pub fn admit_counts_the_requests_of_the_turn_test() {
   assert admit(4) == Error(domain.TurnRequestsExhausted)
 }
 
-pub fn admit_names_the_first_limit_that_is_reached_test() {
+pub fn admit_names_the_first_limit_that_is_reached_test() -> Nil {
   let request = valid_request()
   let exhausted = domain.Turn(used_micro: 901, requests: 3)
   assert domain.admit(budget(99, 0, 0), [], exhausted, request)
@@ -284,21 +284,21 @@ pub fn admit_names_the_first_limit_that_is_reached_test() {
     == Error(domain.TurnRequestsExhausted)
 }
 
-pub fn mark_sent_succeeds_once_test() {
+pub fn mark_sent_succeeds_once_test() -> Nil {
   assert domain.mark_sent(domain.Reserved) == Ok(Nil)
   assert domain.mark_sent(domain.Sent) == Error(domain.AlreadySent)
   assert domain.mark_sent(domain.Settled) == Error(domain.AlreadySettled)
   assert domain.mark_sent(domain.Released) == Error(domain.AlreadyReleased)
 }
 
-pub fn release_only_an_unsent_reservation_test() {
+pub fn release_only_an_unsent_reservation_test() -> Nil {
   assert domain.release(domain.Reserved) == Ok(domain.Apply)
   assert domain.release(domain.Released) == Ok(domain.AlreadyDone)
   assert domain.release(domain.Sent) == Error(domain.AlreadySent)
   assert domain.release(domain.Settled) == Error(domain.AlreadySettled)
 }
 
-pub fn settle_only_a_sent_reservation_test() {
+pub fn settle_only_a_sent_reservation_test() -> Nil {
   let measured = measured()
   assert domain.settle(domain.Reserved, None, measured) == Error(domain.NotSent)
   assert domain.settle(domain.Released, None, measured)
@@ -306,7 +306,7 @@ pub fn settle_only_a_sent_reservation_test() {
   assert domain.settle(domain.Sent, None, measured) == Ok(domain.Apply)
 }
 
-pub fn settle_is_idempotent_and_refuses_another_cost_test() {
+pub fn settle_is_idempotent_and_refuses_another_cost_test() -> Nil {
   let measured = measured()
   assert domain.settle(domain.Settled, Some(measured), measured)
     == Ok(domain.AlreadyDone)
@@ -316,7 +316,7 @@ pub fn settle_is_idempotent_and_refuses_another_cost_test() {
     == Error(domain.SettledDifferently)
 }
 
-pub fn a_request_replay_needs_equal_data_test() {
+pub fn a_request_replay_needs_equal_data_test() -> Nil {
   let request = valid_request()
   let same =
     domain.Stored(

@@ -184,7 +184,7 @@ fn saved_answer(answer: models.Answer) -> ports.SavedAnswer {
   )
 }
 
-pub fn quota_exhausted_before_transport_test() {
+pub fn quota_exhausted_before_transport_test() -> Nil {
   use db <- with_db
   let store = usage.postgres(db)
   let meter = models.meter(store)
@@ -221,7 +221,7 @@ pub fn quota_exhausted_before_transport_test() {
   assert drift_of(db, account) == []
 }
 
-pub fn transport_failure_provisional_test() {
+pub fn transport_failure_provisional_test() -> Nil {
   use db <- with_db
   let store = usage.postgres(db)
   let meter = models.meter(store)
@@ -254,7 +254,7 @@ pub fn transport_failure_provisional_test() {
   assert calls(inbox) == ["send"]
 }
 
-pub fn answer_with_usage_is_charged_test() {
+pub fn answer_with_usage_is_charged_test() -> Nil {
   use db <- with_db
   let store = usage.postgres(db)
   let meter = models.meter(store)
@@ -294,7 +294,7 @@ pub fn answer_with_usage_is_charged_test() {
   assert drift_of(db, account) == []
 }
 
-pub fn a_saved_answer_is_replayed_without_another_send_test() {
+pub fn a_saved_answer_is_replayed_without_another_send_test() -> Nil {
   use db <- with_db
   let store = usage.postgres(db)
   let meter = models.meter(store)
@@ -340,7 +340,7 @@ pub fn a_saved_answer_is_replayed_without_another_send_test() {
 
 /// Both request slots are full after two answers. Replaying either saved
 /// answer must still work, without another send, reservation or debit.
-pub fn replaying_paid_answers_preserves_the_remaining_budget_test() {
+pub fn replaying_paid_answers_preserves_the_remaining_budget_test() -> Nil {
   use db <- with_db
   let config =
     qcheck.default_config()
@@ -408,7 +408,7 @@ pub fn replaying_paid_answers_preserves_the_remaining_budget_test() {
 
 /// A hub that dies after saving the answer but before settling it still charges
 /// once at the replay.
-pub fn an_answer_saved_before_settlement_is_settled_at_the_replay_test() {
+pub fn an_answer_saved_before_settlement_is_settled_at_the_replay_test() -> Nil {
   use db <- with_db
   let store = usage.postgres(db)
   let meter = models.meter(store)
@@ -469,7 +469,7 @@ pub fn an_answer_saved_before_settlement_is_settled_at_the_replay_test() {
   assert drift_of(db, account) == []
 }
 
-pub fn another_input_under_the_same_request_id_is_reused_test() {
+pub fn another_input_under_the_same_request_id_is_reused_test() -> Nil {
   use db <- with_db
   let store = usage.postgres(db)
   let meter = models.meter(store)
@@ -519,7 +519,7 @@ pub fn another_input_under_the_same_request_id_is_reused_test() {
     ))
 }
 
-pub fn an_answer_without_usage_is_saved_and_stays_held_test() {
+pub fn an_answer_without_usage_is_saved_and_stays_held_test() -> Nil {
   use db <- with_db
   let store = usage.postgres(db)
   let meter = models.meter(store)
@@ -570,7 +570,7 @@ pub fn an_answer_without_usage_is_saved_and_stays_held_test() {
     ))
 }
 
-pub fn a_wrong_model_answer_is_saved_and_mismatches_again_test() {
+pub fn a_wrong_model_answer_is_saved_and_mismatches_again_test() -> Nil {
   use db <- with_db
   let store = usage.postgres(db)
   let meter = models.meter(store)
@@ -615,7 +615,7 @@ pub fn a_wrong_model_answer_is_saved_and_mismatches_again_test() {
   assert answers.find(id) == Ok(Some(saved_answer(wrong)))
 }
 
-pub fn equal_requests_send_once_test() {
+pub fn equal_requests_send_once_test() -> Nil {
   use db <- with_db
   let store = usage.postgres(db)
   let meter = models.meter(store)
@@ -665,7 +665,7 @@ pub fn equal_requests_send_once_test() {
     ))
 }
 
-pub fn only_five_of_twenty_different_requests_fit_test() {
+pub fn only_five_of_twenty_different_requests_fit_test() -> Nil {
   use db <- with_db
   let store = usage.postgres(db)
   let meter = models.meter(store)
@@ -718,7 +718,7 @@ pub fn only_five_of_twenty_different_requests_fit_test() {
 }
 
 /// An interrupted request may have been paid, so it still counts.
-pub fn a_turn_without_requests_left_sends_nothing_test() {
+pub fn a_turn_without_requests_left_sends_nothing_test() -> Nil {
   use db <- with_db
   let store = usage.postgres(db)
   let meter = models.meter(store)
@@ -748,7 +748,7 @@ pub fn a_turn_without_requests_left_sends_nothing_test() {
 
 /// The hub died between the send and the settlement: the first reservation
 /// stays `sent` with its maximum, and the repeat pays under its own.
-pub fn a_repeat_of_an_abandoned_send_has_its_own_reservation_test() {
+pub fn a_repeat_of_an_abandoned_send_has_its_own_reservation_test() -> Nil {
   use db <- with_db
   let store = usage.postgres(db)
   let meter = models.meter(store)

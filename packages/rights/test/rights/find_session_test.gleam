@@ -5,7 +5,7 @@ import rights
 import rights/fake
 import rights/ports
 
-pub fn a_name_is_looked_up_for_its_person_test() {
+pub fn a_name_is_looked_up_for_its_person_test() -> Nil {
   let store =
     ports.Store(..fake.unreachable(), find_session: fn(person, name, _) {
       assert #(person, name) == #("ann", "plan")
@@ -18,7 +18,7 @@ pub fn a_name_is_looked_up_for_its_person_test() {
     == Error(rights.Invalid("name"))
 }
 
-pub fn store_errors_stay_typed_test() {
+pub fn store_errors_stay_typed_test() -> Nil {
   use #(error, refusal) <- list.each(fake.errors())
   let store =
     ports.Store(..fake.unreachable(), find_session: fn(_, _, _) { Error(error) })

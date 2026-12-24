@@ -206,7 +206,7 @@ fn held_micro(scenario: Scenario, maximum_micro: Int) -> Int {
   let held = { temporary + 1 } * maximum_micro
   let earlier = temporary * maximum_micro
   case temporary >= 3, scenario.last {
-    True, _ -> 3 * maximum_micro
+    True, Answered | True, Failed(_) -> 3 * maximum_micro
     False, Answered -> earlier
     False, Failed(_) -> held
   }
@@ -215,7 +215,7 @@ fn held_micro(scenario: Scenario, maximum_micro: Int) -> Int {
 fn settled_micro(scenario: Scenario, cost_micro: Int) -> Int {
   case list.length(scenario.temporary) >= 3, scenario.last {
     False, Answered -> cost_micro
-    _, _ -> 0
+    True, Answered | True, Failed(_) | False, Failed(_) -> 0
   }
 }
 
@@ -295,7 +295,7 @@ fn check_scenario(db: pog.Connection, scenario: Scenario) -> Nil {
 /// Every series of temporary refusals followed by a complete answer or a final
 /// refusal: whatever the step it ends at, the reserves and the settlements
 /// agree with the budget.
-pub fn reserves_and_settlements_agree_at_any_step_test() {
+pub fn reserves_and_settlements_agree_at_any_step_test() -> Nil {
   use db <- with_db
   let config =
     qcheck.default_config()
@@ -313,7 +313,7 @@ pub fn reserves_and_settlements_agree_at_any_step_test() {
 
 /// Three temporary refusals end the series at the limit of attempts, and the
 /// answer that would have been next is never sent.
-pub fn the_third_refusal_ends_the_series_test() {
+pub fn the_third_refusal_ends_the_series_test() -> Nil {
   use db <- with_db
   let store = usage.postgres(db)
   let meter = models.meter(store)
@@ -360,7 +360,7 @@ pub fn the_third_refusal_ends_the_series_test() {
 
 /// A lost settlement reply is not lost money: the real price is counted and
 /// the hold of that attempt is gone.
-pub fn a_lost_settlement_reply_is_counted_at_the_real_price_test() {
+pub fn a_lost_settlement_reply_is_counted_at_the_real_price_test() -> Nil {
   use db <- with_db
   let store = usage.postgres(db)
   let route = allowed_route()
@@ -427,7 +427,7 @@ fn expected_result_of(
 ) -> Result(models.Completion, models.Refusal) {
   let temporary_codes = list.map(scenario.temporary, code)
   case list.length(scenario.temporary) >= 3, scenario.last {
-    True, _ -> {
+    True, Answered | True, Failed(_) -> {
       let codes = list.take(temporary_codes, 2)
       let third = list.drop(temporary_codes, 2) |> list.first
       let assert Ok(last_code) = third
@@ -460,7 +460,7 @@ fn steps_count(scenario: Scenario) -> Int {
   let base = attempt_count(scenario) * 6
   case list.length(scenario.temporary) < 3, scenario.last {
     True, Answered -> base + 2
-    _, _ -> base
+    True, Failed(_) | False, Answered | False, Failed(_) -> base
   }
 }
 
@@ -646,7 +646,7 @@ fn check_cut(
               retries: [],
             ),
           )
-        _, _ -> Error(models.AlreadyRequested)
+        _, Answered | _, Failed(_) -> Error(models.AlreadyRequested)
       }
   }
   assert cut.result == expected
@@ -672,7 +672,7 @@ type Cut {
 /// The worker is killed between two operations at every step of a series
 /// 429 -> complete answer, and then the same call with the same request id is
 /// repeated. Whatever the step, the books of the account agree.
-pub fn every_cut_point_of_a_429_then_answer_holds_test() {
+pub fn every_cut_point_of_a_429_then_answer_holds_test() -> Nil {
   use db <- with_db
   let route = allowed_route()
   let scenario =
@@ -687,7 +687,7 @@ pub fn every_cut_point_of_a_429_then_answer_holds_test() {
 
 /// A random series of replies and a random cut point: the repeat of the same
 /// call never breaks the account.
-pub fn a_killed_call_and_its_repeat_keep_the_books_test() {
+pub fn a_killed_call_and_its_repeat_keep_the_books_test() -> Nil {
   use db <- with_db
   let config =
     qcheck.default_config()

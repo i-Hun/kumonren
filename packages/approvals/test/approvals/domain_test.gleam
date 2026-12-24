@@ -46,7 +46,7 @@ fn answer(
   answer
 }
 
-pub fn every_decision_test() {
+pub fn every_decision_test() -> Nil {
   let rows = [
     #(IsOpen, False, "ann", Approve, Ok(Apply)),
     #(IsOpen, False, "ann", Deny, Ok(Apply)),
@@ -75,21 +75,21 @@ pub fn every_decision_test() {
   })
 }
 
-pub fn a_stranger_is_refused_before_any_other_check_test() {
+pub fn a_stranger_is_refused_before_any_other_check_test() -> Nil {
   use state <- list.each(states)
   use expired <- list.each([False, True])
   assert domain.decide(stored(state, expired), answer("eve", "[]", Approve))
     == Error(NotAnApprover)
 }
 
-pub fn a_decision_on_another_action_is_stale_in_every_state_test() {
+pub fn a_decision_on_another_action_is_stale_in_every_state_test() -> Nil {
   use state <- list.each(states)
   use expired <- list.each([False, True])
   assert domain.decide(stored(state, expired), answer("ann", "[]", Approve))
     == Error(ApprovalStale)
 }
 
-pub fn every_use_test() {
+pub fn every_use_test() -> Nil {
   let rows = [
     #(IsOpen, False, Error(NotDecided)),
     #(IsOpen, True, Error(Expired)),
@@ -116,7 +116,7 @@ pub fn every_use_test() {
   })
 }
 
-pub fn every_cancel_test() {
+pub fn every_cancel_test() -> Nil {
   let rows = [
     #(IsOpen, Ok(Apply)),
     #(IsApproved, Ok(Apply)),
@@ -134,13 +134,13 @@ pub fn every_cancel_test() {
   })
 }
 
-pub fn the_digest_is_stable_test() {
+pub fn the_digest_is_stable_test() -> Nil {
   // sha256 of "1:t9:mail.send4:\"é\"": the lengths count bytes.
   assert domain.digest(action("t", "mail.send", "\"é\""))
     == "sha256:154d6fd457d3bfdc433848695885ee201513e4daaa7b5cde6e5d70f1dfdcd7ff"
 }
 
-pub fn the_digest_keeps_the_borders_of_its_parts_test() {
+pub fn the_digest_keeps_the_borders_of_its_parts_test() -> Nil {
   let digests =
     [
       action("ab", "c", "d"),
@@ -153,7 +153,7 @@ pub fn the_digest_keeps_the_borders_of_its_parts_test() {
   assert list.unique(digests) == digests
 }
 
-pub fn an_action_is_checked_test() {
+pub fn an_action_is_checked_test() -> Nil {
   assert domain.action(turn_id: "", tool: "x", arguments: "{}")
     == Error(Invalid("turn_id"))
   assert domain.action(turn_id: "t", tool: "", arguments: "{}")
@@ -179,7 +179,7 @@ fn request(
   )
 }
 
-pub fn a_request_is_checked_test() {
+pub fn a_request_is_checked_test() -> Nil {
   assert request("", ["ann"], 60) == Error(Invalid("request_id"))
   assert request(string.repeat("a", 129), ["ann"], 60)
     == Error(Invalid("request_id"))
@@ -189,14 +189,15 @@ pub fn a_request_is_checked_test() {
   assert request("r", ["ann"], 604_801) == Error(Invalid("ttl_seconds"))
   let assert Ok(_) = request("r", ["ann"], 1)
   let assert Ok(_) = request("r", ["ann"], 604_800)
+  Nil
 }
 
-pub fn approvers_are_a_set_test() {
+pub fn approvers_are_a_set_test() -> Nil {
   let assert Ok(request) = request("r", ["bob", "ann", "bob"], 60)
   assert domain.approvers(request) == ["ann", "bob"]
 }
 
-pub fn a_replay_has_the_same_action_and_approvers_test() {
+pub fn a_replay_has_the_same_action_and_approvers_test() -> Nil {
   let assert Ok(same) =
     domain.request(
       request_id: "r",
@@ -223,7 +224,7 @@ pub fn a_replay_has_the_same_action_and_approvers_test() {
   assert !domain.matches(other_action, stored(IsOpen, False))
 }
 
-pub fn an_answer_is_checked_test() {
+pub fn an_answer_is_checked_test() -> Nil {
   let answer = fn(request_id, person, action_digest) {
     domain.answer(request_id:, person:, action_digest:, decision: Approve)
   }
@@ -232,7 +233,7 @@ pub fn an_answer_is_checked_test() {
   assert answer("r", "ann", "") == Error(Invalid("action_digest"))
 }
 
-pub fn every_state_has_a_text_test() {
+pub fn every_state_has_a_text_test() -> Nil {
   assert list.map(
       ["open", "approved", "denied", "used", "cancelled"],
       domain.state_from_text,

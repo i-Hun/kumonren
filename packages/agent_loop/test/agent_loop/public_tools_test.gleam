@@ -3,7 +3,7 @@
 import agent_loop
 import gleam/list
 
-pub fn a_call_becomes_one_command_in_the_sandbox_test() {
+pub fn a_call_becomes_one_command_in_the_sandbox_test() -> Nil {
   let run = fn(command, seconds) {
     assert command == "ls"
     assert seconds == 5

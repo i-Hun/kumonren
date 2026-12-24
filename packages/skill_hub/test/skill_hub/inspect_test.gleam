@@ -25,7 +25,7 @@ fn holding(stored: domain.Stored) -> skill_hub.Store {
   })
 }
 
-pub fn a_good_version_has_no_findings_test() {
+pub fn a_good_version_has_no_findings_test() -> Nil {
   let assert Ok(found) = inspect(holding(fake.stored(fake.files())))
   assert found.sha256 == "abc"
   assert found.findings == []
@@ -36,7 +36,7 @@ pub fn a_good_version_has_no_findings_test() {
     ]
 }
 
-pub fn findings_come_with_the_files_test() {
+pub fn findings_come_with_the_files_test() -> Nil {
   let stored = fake.stored([domain.File("run.sh", "a\u{202E}b")])
   assert inspect(holding(stored))
     == Ok(
@@ -52,7 +52,7 @@ pub fn findings_come_with_the_files_test() {
     )
 }
 
-pub fn a_foreign_text_is_one_finding_test() {
+pub fn a_foreign_text_is_one_finding_test() -> Nil {
   let stored = domain.Stored(version: 2, sha256: "abc", text: "text")
   assert inspect(holding(stored))
     == Ok(
@@ -62,6 +62,6 @@ pub fn a_foreign_text_is_one_finding_test() {
     )
 }
 
-pub fn a_refusal_of_the_registry_is_passed_on_test() {
+pub fn a_refusal_of_the_registry_is_passed_on_test() -> Nil {
   assert inspect(fake.unreachable()) == Error(skill_hub.Refused(fake.unused))
 }

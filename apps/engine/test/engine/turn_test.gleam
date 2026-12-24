@@ -81,7 +81,7 @@ fn honest(action: String, call: Call) -> Result(#(Int, String), Nil) {
   }
 }
 
-pub fn a_turn_reads_both_reports_and_finishes_with_the_draft_apart_test() {
+pub fn a_turn_reads_both_reports_and_finishes_with_the_draft_apart_test() -> Nil {
   let calls = process.new_subject()
   assert fake_hub.run(hub(calls, honest), claimed(["a", "b"])) == turn.Answered
   let made = received(calls)
@@ -93,7 +93,7 @@ pub fn a_turn_reads_both_reports_and_finishes_with_the_draft_apart_test() {
   assert string.contains(second.body, "tool_call_id")
 }
 
-pub fn an_unknown_outcome_of_the_provider_fails_the_turn_test() {
+pub fn an_unknown_outcome_of_the_provider_fails_the_turn_test() -> Nil {
   let calls = process.new_subject()
   let send =
     hub(calls, fn(action, _) {
@@ -109,7 +109,7 @@ pub fn an_unknown_outcome_of_the_provider_fails_the_turn_test() {
   assert keys(made) == ["model-1", "fail"]
 }
 
-pub fn a_turn_over_its_limit_ends_with_the_code_of_the_hub_test() {
+pub fn a_turn_over_its_limit_ends_with_the_code_of_the_hub_test() -> Nil {
   let calls = process.new_subject()
   let send =
     hub(calls, fn(action, _) {
@@ -126,7 +126,7 @@ pub fn a_turn_over_its_limit_ends_with_the_code_of_the_hub_test() {
   assert failed.body == "{\"code\":\"turn_limit_reached\"}"
 }
 
-pub fn a_refused_answer_fails_the_turn_test() {
+pub fn a_refused_answer_fails_the_turn_test() -> Nil {
   let calls = process.new_subject()
   let send =
     hub(calls, fn(action, call) {
@@ -141,7 +141,7 @@ pub fn a_refused_answer_fails_the_turn_test() {
   assert string.contains(last.body, "answer_refused")
 }
 
-pub fn an_answer_after_a_lost_claim_is_not_failed_test() {
+pub fn an_answer_after_a_lost_claim_is_not_failed_test() -> Nil {
   let calls = process.new_subject()
   let send =
     hub(calls, fn(action, call) {
@@ -154,12 +154,12 @@ pub fn an_answer_after_a_lost_claim_is_not_failed_test() {
   assert list.drop(keys(received(calls)), 4) == ["finish"]
 }
 
-pub fn a_turn_without_reports_may_be_lost_too_test() {
+pub fn a_turn_without_reports_may_be_lost_too_test() -> Nil {
   let send = fn(_) { Ok(#(409, "{\"error\":\"claim_lost\"}")) }
   assert fake_hub.run(send, claimed([])) == turn.ClaimLost
 }
 
-pub fn a_lost_finish_is_repeated_with_the_same_key_test() {
+pub fn a_lost_finish_is_repeated_with_the_same_key_test() -> Nil {
   let calls = process.new_subject()
   let send =
     hub(calls, fn(action, call) {
@@ -172,7 +172,7 @@ pub fn a_lost_finish_is_repeated_with_the_same_key_test() {
   assert list.drop(keys(received(calls)), 4) == ["finish", "finish", "finish"]
 }
 
-pub fn a_turn_without_two_reports_asks_no_model_test() {
+pub fn a_turn_without_two_reports_asks_no_model_test() -> Nil {
   let calls = process.new_subject()
   assert fake_hub.run(hub(calls, honest), claimed([]))
     == turn.Failed("no_reports")
@@ -217,7 +217,7 @@ fn answer_next(
   }
 }
 
-pub fn an_already_requested_model_call_is_repeated_with_the_same_key_and_body_test() {
+pub fn an_already_requested_model_call_is_repeated_with_the_same_key_and_body_test() -> Nil {
   let calls = process.new_subject()
   let replies =
     then([
@@ -241,7 +241,7 @@ pub fn an_already_requested_model_call_is_repeated_with_the_same_key_and_body_te
   assert first.body == second.body
 }
 
-pub fn an_already_requested_answer_model_call_is_repeated_too_test() {
+pub fn an_already_requested_answer_model_call_is_repeated_too_test() -> Nil {
   let calls = process.new_subject()
   let replies =
     then([
@@ -260,7 +260,7 @@ pub fn an_already_requested_answer_model_call_is_repeated_too_test() {
     == ["model-1", "tool", "tool", "model-2", "model-2", "finish"]
 }
 
-pub fn an_already_requested_model_call_gives_up_at_the_timeout_test() {
+pub fn an_already_requested_model_call_gives_up_at_the_timeout_test() -> Nil {
   let calls = process.new_subject()
   let send =
     hub(calls, fn(action, _) {
@@ -284,7 +284,7 @@ pub fn an_already_requested_model_call_gives_up_at_the_timeout_test() {
 }
 
 /// The hub was killed while the call waited: the same key and body go again.
-pub fn a_model_call_without_a_reply_is_repeated_with_the_same_key_and_body_test() {
+pub fn a_model_call_without_a_reply_is_repeated_with_the_same_key_and_body_test() -> Nil {
   let calls = process.new_subject()
   let replies = then([Error(Nil), Error(Nil), output("", ["a", "b"])])
   let send =
@@ -303,7 +303,7 @@ pub fn a_model_call_without_a_reply_is_repeated_with_the_same_key_and_body_test(
   assert first.body == second.body
 }
 
-pub fn only_already_requested_and_no_reply_repeat_a_model_call_test() {
+pub fn only_already_requested_and_no_reply_repeat_a_model_call_test() -> Nil {
   let calls = process.new_subject()
   let send =
     hub(calls, fn(action, _) {
@@ -328,7 +328,7 @@ pub fn only_already_requested_and_no_reply_repeat_a_model_call_test() {
   assert keys(received(calls)) == ["model-1", "fail"]
 }
 
-pub fn claim_tells_apart_a_turn_nothing_and_no_reply_test() {
+pub fn claim_tells_apart_a_turn_nothing_and_no_reply_test() -> Nil {
   let claim = fn(reply) { hub_client.claim(fn(_) { reply }, "token", "k") }
   let body =
     "{\"turn_id\":\"t1\",\"question\":\"Compare\",\"model\":\"m\",\"tools\":[],\"token\":\"turn-token\",\"reports\":[\"a\",\"b\"],\"claim_seconds\":60,\"sandbox\":null,\"model_profile\":\"guided\"}"

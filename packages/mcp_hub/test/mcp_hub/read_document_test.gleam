@@ -49,7 +49,7 @@ fn found(name: String) -> ports.Read {
   ports.Read(name: name, sha256: "sha-1", content: content)
 }
 
-pub fn a_granted_read_returns_the_content_test() {
+pub fn a_granted_read_returns_the_content_test() -> Nil {
   assert handler.handle(
       answering(found("atlas-a")),
       command(domain.read_tool, granted(domain.read_tool), "atlas-a"),
@@ -57,7 +57,7 @@ pub fn a_granted_read_returns_the_content_test() {
     == Ok(handler.Document(name: "atlas-a", sha256: "sha-1", content: content))
 }
 
-pub fn another_tool_is_denied_test() {
+pub fn another_tool_is_denied_test() -> Nil {
   let denied = fn(tool: String, granted_tools: List(String)) {
     let assert Error(handler.ToolDenied) =
       handler.handle(unreachable(), command(tool, granted_tools, "atlas-a"))
@@ -70,7 +70,7 @@ pub fn another_tool_is_denied_test() {
   denied("ATLAS.READ", granted(domain.read_tool))
 }
 
-pub fn an_invalid_turn_is_refused_test() {
+pub fn an_invalid_turn_is_refused_test() -> Nil {
   let refused = fn(turn_id: String) {
     let store = store_with(fn(_, _) { panic as "the store must not be called" })
     let assert Error(handler.InvalidTurnId) =
@@ -92,7 +92,7 @@ pub fn an_invalid_turn_is_refused_test() {
   refused(string.repeat("a", 65))
 }
 
-pub fn unknown_or_invalid_names_are_unknown_test() {
+pub fn unknown_or_invalid_names_are_unknown_test() -> Nil {
   let store = unreachable()
   let unknown = fn(name: String) {
     let assert Error(handler.UnknownDocument) =
@@ -110,7 +110,7 @@ pub fn unknown_or_invalid_names_are_unknown_test() {
   unknown(string.repeat("a", 129))
 }
 
-pub fn a_valid_but_unknown_name_is_unknown_test() {
+pub fn a_valid_but_unknown_name_is_unknown_test() -> Nil {
   assert handler.handle(
       answering(ports.Unknown),
       command(domain.read_tool, granted(domain.read_tool), "reference.enc"),
@@ -123,7 +123,7 @@ pub fn a_valid_but_unknown_name_is_unknown_test() {
     == Error(handler.UnknownDocument)
 }
 
-pub fn store_errors_stay_typed_test() {
+pub fn store_errors_stay_typed_test() -> Nil {
   let command = command(domain.read_tool, granted(domain.read_tool), "atlas-a")
   assert handler.handle(fails(ports.StoreUnavailable), command)
     == Error(handler.TryAgain)

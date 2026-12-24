@@ -9,14 +9,14 @@ fn names(text: String) -> Result(List(String), Nil) {
   }
 }
 
-pub fn the_list_of_the_operator_is_read_test() {
+pub fn the_list_of_the_operator_is_read_test() -> Nil {
   assert names("") == Ok([])
   assert names(" pypi.org,files.pythonhosted.org, pypi.org,")
     == Ok(["pypi.org", "files.pythonhosted.org"])
   assert names("a.xn--p1ai") == Ok(["a.xn--p1ai"])
 }
 
-pub fn one_wrong_name_refuses_the_whole_list_test() {
+pub fn one_wrong_name_refuses_the_whole_list_test() -> Nil {
   let wrong = [
     "*",
     "*.pypi.org",

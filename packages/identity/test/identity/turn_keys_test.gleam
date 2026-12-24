@@ -34,14 +34,14 @@ fn with_other(key: identity.SigningKey, secret: String) -> identity.SigningKey {
 
 /// Computed with `hmac` and `cryptography` of Python: replicas of the hub have to
 /// agree on it across versions, and so does a gateway that saved the keys.
-pub fn the_pair_and_the_token_of_a_secret_are_fixed_test() {
+pub fn the_pair_and_the_token_of_a_secret_are_fixed_test() -> Nil {
   assert identity.public_keys(fixtures.key())
     == "{\"keys\":[{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"Geyr59-w6wH7TdxL0p0Dnm277xxD3QPU6hZA-4-FTr4\",\"kid\":\"1DueJWKXvFk2vcBL5SLItEP3HdkAmiEzeNBoj77KeIM\",\"alg\":\"EdDSA\",\"use\":\"sig\"}]}"
   assert issue(fixtures.key())
     == "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6IjFEdWVKV0tYdkZrMnZjQkw1U0xJdEVQM0hka0FtaUV6ZU5Cb2o3N0tlSU0ifQ.eyJpc3MiOiJrdW1vcmVuIiwiYXVkIjoia3Vtb3Jlbi50dXJuIiwidHVybiI6InR1cm4tMSIsInNlc3Npb24iOiJzZXNzaW9uLTEiLCJjbGFpbSI6MywiYWdlbnQiOiJhZ2VudC0xIiwibW9kZWwiOiJtb2RlbC0xIiwidG9vbHMiOlsiYXRsYXMucmVhZCJdLCJleHAiOjEwNjB9.uxPN0C_EK-kWL8qbptT0C_Dktn8LLIjhFTec5PQU3Su3v9VHtPEpR3rQB7MvlswurP0XgCq79GZqOiyZbzEvBw"
 }
 
-pub fn public_keys_hold_no_secret_test() {
+pub fn public_keys_hold_no_secret_test() -> Nil {
   let keys =
     fixtures.key()
     |> with_other(fixtures.other_secret)
@@ -57,7 +57,7 @@ pub fn public_keys_hold_no_secret_test() {
 
 /// First the new key is accepted, then it signs, then the old one leaves. A
 /// token passes at each step and at the one after it.
-pub fn no_token_is_lost_while_keys_change_test() {
+pub fn no_token_is_lost_while_keys_change_test() -> Nil {
   let old = fixtures.key()
   let announced = with_other(old, fixtures.other_secret)
   let changed = with_other(fixtures.other_key(), fixtures.secret)
@@ -72,7 +72,7 @@ pub fn no_token_is_lost_while_keys_change_test() {
   assert issue(announced) == issue(old)
 }
 
-pub fn a_short_other_key_is_refused_test() {
+pub fn a_short_other_key_is_refused_test() -> Nil {
   assert identity.accept_other(fixtures.key(), "short")
     == Error(identity.KeyTooShort)
 }

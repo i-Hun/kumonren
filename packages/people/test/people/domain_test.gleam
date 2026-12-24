@@ -1,7 +1,7 @@
 import gleam/string
 import people/domain
 
-pub fn a_name_is_only_for_the_screen_test() {
+pub fn a_name_is_only_for_the_screen_test() -> Nil {
   assert domain.shown_name(" Ada ", "subject-1") == "Ada"
   assert domain.shown_name("", "subject-1") == "subject-1"
   assert domain.shown_name(" \u{0000}", "subject-1") == "subject-1"

@@ -3,7 +3,7 @@ import tasks/end_attempt/handler
 import tasks/fake
 import tasks/ports
 
-pub fn a_block_needs_a_note_test() {
+pub fn a_block_needs_a_note_test() -> Nil {
   let store = fake.unreachable()
   let attempt = Attempt("b", "t", 1)
   assert handler.handle(store, attempt, BlockedBy(NeedsInput, ""))

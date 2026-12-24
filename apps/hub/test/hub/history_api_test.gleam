@@ -11,7 +11,7 @@ import gleam/string
 import history
 import hub/context.{type Context, Context}
 import hub/history_wire
-import hub/support.{type Turn, call}
+import hub/support.{type Turn}
 import storage
 
 const claim_lost = #(409, "{\"error\":\"claim_lost\"}")
@@ -66,7 +66,7 @@ fn ask(
   key: String,
   body: List(#(String, Json)),
 ) -> #(Int, String) {
-  call(context, turn, turn.token, action, key, body)
+  support.call(context, turn, turn.token, action, key, body)
 }
 
 fn record(
@@ -98,7 +98,7 @@ fn error(status: Int, code: String) -> #(Int, String) {
   #(status, "{\"error\":\"" <> code <> "\"}")
 }
 
-pub fn the_events_of_a_turn_are_read_back_in_order_test() {
+pub fn the_events_of_a_turn_are_read_back_in_order_test() -> Nil {
   let #(context, turn) = new_turn()
   let events = [
     event("system", [#("text", json.string("rules"))]),
@@ -120,7 +120,7 @@ pub fn the_events_of_a_turn_are_read_back_in_order_test() {
 }
 
 /// An engine from before the reasoning was kept writes none.
-pub fn an_entry_without_reasoning_is_accepted_test() {
+pub fn an_entry_without_reasoning_is_accepted_test() -> Nil {
   let old = "{\"kind\":\"assistant\",\"text\":\"a\",\"tool_calls\":[]}"
   assert json.parse(old, history_wire.event_decoder())
     == Ok(history.Said(history.ModelReply("a", "", [])))
@@ -130,7 +130,7 @@ pub fn an_entry_without_reasoning_is_accepted_test() {
   assert json.to_string(history_wire.messages([message])) == "[" <> event <> "]"
 }
 
-pub fn a_refused_list_leaves_nothing_test() {
+pub fn a_refused_list_leaves_nothing_test() -> Nil {
   let #(context, turn) = new_turn()
   assert record(context, turn, "k", [user("task"), result("x", "?")])
     == error(409, "unknown_call")
@@ -140,7 +140,7 @@ pub fn a_refused_list_leaves_nothing_test() {
   assert journal(context, turn) == "{\"entries\":[]}"
 }
 
-pub fn a_started_call_is_not_started_again_test() {
+pub fn a_started_call_is_not_started_again_test() -> Nil {
   let #(context, turn) = new_turn()
   let step = [user("task"), reply("", ["a"]), mark("started", "a")]
   assert record(context, turn, "k", step) == recorded
@@ -150,7 +150,7 @@ pub fn a_started_call_is_not_started_again_test() {
 
 /// The check of the claim and the write are one transaction: the engine that
 /// lost the turn adds nothing to the history that the new one continues.
-pub fn a_lost_claim_writes_no_event_test() {
+pub fn a_lost_claim_writes_no_event_test() -> Nil {
   use database <- support.with_database
   let context = support.hub(database, None)
   support.drain(context)
@@ -194,7 +194,7 @@ pub fn a_lost_claim_writes_no_event_test() {
 /// While an event waits to be written, its lease may run out. The turn stays
 /// with its engine until the write is done, so no other engine continues a
 /// history that still changes.
-pub fn a_turn_is_not_taken_while_its_event_is_written_test() {
+pub fn a_turn_is_not_taken_while_its_event_is_written_test() -> Nil {
   use database <- support.with_database
   let context = support.hub(database, None)
   support.drain(context)
@@ -242,7 +242,7 @@ pub fn a_turn_is_not_taken_while_its_event_is_written_test() {
   assert support.text_of(body, "turn_id") == turn.id
 }
 
-pub fn a_finished_turn_takes_no_event_test() {
+pub fn a_finished_turn_takes_no_event_test() -> Nil {
   let #(context, turn) = new_turn()
   let assert #(200, _) =
     ask(context, turn, "fail", "f", [#("code", json.string("stopped"))])
@@ -254,7 +254,7 @@ fn state(body: String) -> String {
   support.text_of(body, "state")
 }
 
-pub fn a_large_result_is_short_in_the_copy_and_full_on_request_test() {
+pub fn a_large_result_is_short_in_the_copy_and_full_on_request_test() -> Nil {
   let #(context, turn) = new_turn()
   let context = Context(..context, input_tokens: 8192)
   let content = string.repeat("0123456789", 1000)
@@ -293,7 +293,7 @@ fn read_all(context: Context, turn: Turn, offset: Int, read: String) -> String {
   }
 }
 
-pub fn the_model_edits_its_copy_and_the_history_stays_test() {
+pub fn the_model_edits_its_copy_and_the_history_stays_test() -> Nil {
   let #(context, turn) = new_turn()
   let content = string.repeat("x", 900)
   assert record(context, turn, "k", [
@@ -344,7 +344,7 @@ fn steps(count: Int) -> List(Json) {
 }
 
 /// Too long, summarised, ready again, and an unfinished call survives it.
-pub fn a_long_history_is_summarised_and_the_open_call_stays_test() {
+pub fn a_long_history_is_summarised_and_the_open_call_stays_test() -> Nil {
   let #(context, turn) = new_turn()
   let context = Context(..context, input_tokens: 8192)
   let events = [user("task"), ..steps(8)]
@@ -379,7 +379,7 @@ pub fn a_long_history_is_summarised_and_the_open_call_stays_test() {
   assert string.contains(body, "outcome unknown")
 }
 
-pub fn a_task_over_the_limit_is_an_outcome_of_ours_test() {
+pub fn a_task_over_the_limit_is_an_outcome_of_ours_test() -> Nil {
   let #(context, turn) = new_turn()
   let context = Context(..context, input_tokens: 8192)
   assert record(context, turn, "k", [user(string.repeat("x", 9000))])
@@ -392,7 +392,7 @@ pub fn a_task_over_the_limit_is_an_outcome_of_ours_test() {
     == error(422, "invalid_body")
 }
 
-pub fn another_turn_does_not_reach_the_history_test() {
+pub fn another_turn_does_not_reach_the_history_test() -> Nil {
   let #(context, turn) = new_turn()
   let other = support.claimed(context, support.fresh("s"))
   assert record(context, turn, "k", [user("secret")]) == recorded
@@ -400,6 +400,6 @@ pub fn another_turn_does_not_reach_the_history_test() {
     "events", "history", "context", "list-results", "read-result", "edit-result",
   ]
   use action <- list.each(actions)
-  assert call(context, turn, other.token, action, "k", [])
+  assert support.call(context, turn, other.token, action, "k", [])
     == error(403, "other_turn")
 }
