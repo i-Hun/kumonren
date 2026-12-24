@@ -65,13 +65,14 @@ class Checker:
     def run(self) -> list[str]:
         projects = {**self.packages, **self.apps}
         homes = {home: name for name, home in projects.items()}
-        # What `gleam_rules` calls our types: modules of `src` and their constructors.
+        # What `gleam_rules` calls our types: our modules and their constructors.
         self.declared = {
-            path.relative_to(home / "src").with_suffix("").as_posix(): constructors(
+            path.relative_to(home / part).with_suffix("").as_posix(): constructors(
                 strip(path.read_text())
             )
             for home in projects.values()
-            for path in (home / "src").rglob("*.gleam")
+            for part in ("src", "test")
+            for path in (home / part).rglob("*.gleam")
         }
         for path in self.files():
             relative = path.relative_to(self.root)
@@ -81,16 +82,12 @@ class Checker:
                 if relative.parts[2] == "src":
                     self.source(homes[home], home, path)
                 else:
-                    self.test_source(homes[home], path)
+                    self.test_source(homes[home], home, path)
             if path.suffix == ".sql" and home in homes:
                 self.tables(path, homes[home])
         for name, home in projects.items():
             self.dependencies(name, home)
             self.slices(name, home)
-        for rule in ("unannotated", "catch_all"):
-            for name in self.rules.get(rule, {}):
-                if not (self.root / name).is_file():
-                    self.report(self.root / name, 1, f"listed in [{rule}], but there is no such file")
         for path in sorted((self.root / "migrations").glob("*.sql")):
             match = re.fullmatch(r"\d{4}_([a-z_]+?)(?:__[a-z0-9_]+)?\.sql", path.name)
             if not match or match[1] not in self.packages:
@@ -186,30 +183,13 @@ class Checker:
                     self.report(path, line, f"slice {slice_name} must not import slice {other[0]}")
 
     def conventions(self, path: Path, code: str, module: str) -> None:
-        """The Gleam conventions of `gleam_rules`, for `src` only."""
+        """The Gleam conventions of `gleam_rules`."""
         for line, name in unqualified(code):
             self.report(path, line, f"`{name}` is imported without its module")
-        relative = path.relative_to(self.root).as_posix()
-        own = resolver(module, code, self.declared)
-        found = {
-            "unannotated": (
-                "an argument or the result of this function has no type",
-                [line for line, _ in unannotated(code)],
-            ),
-            "catch_all": (
-                "`_` or a name stands for constructors of our types, list them",
-                catch_alls(code, own),
-            ),
-        }
-        for rule, (text, lines) in found.items():
-            allowed = self.rules.get(rule, {}).get(relative, 0)
-            if len(lines) > allowed:
-                limit = f" ({len(lines)} in this file, {allowed} allowed)" if allowed else ""
-                for line in lines:
-                    self.report(path, line, text + limit)
-            elif len(lines) < allowed:
-                left = f"only {len(lines)} left, lower the number in [{rule}] of code_rules.toml"
-                self.report(path, 1, left)
+        for line, _ in unannotated(code):
+            self.report(path, line, "an argument or the result of this function has no type")
+        for line in catch_alls(code, resolver(module, code, self.declared)):
+            self.report(path, line, "`_` or a name stands for constructors of our types, list them")
 
     def foreign_import(self, name: str, path: Path, line: int, module: str) -> None:
         owner, _, rest = module.partition("/")
@@ -218,9 +198,11 @@ class Checker:
         if owner in self.apps and owner != name:
             self.report(path, line, "a package must not import an application")
 
-    def test_source(self, name: str, path: Path) -> None:
-        """Tests may crash, but they keep the borders between modules."""
+    def test_source(self, name: str, home: Path, path: Path) -> None:
+        """Tests may crash, but they keep the borders and the conventions."""
         code = strip(path.read_text())
+        inside = path.relative_to(home).parts
+        self.conventions(path, code, Path(*inside[1:]).with_suffix("").as_posix())
         for match in IMPORT.finditer(code):
             self.foreign_import(name, path, code.count("\n", 0, match.start(1)) + 1, match[1])
         for match in re.finditer(r"@external\b", code):

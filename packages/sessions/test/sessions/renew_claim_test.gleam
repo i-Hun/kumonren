@@ -4,6 +4,7 @@ import gleam/list
 import sessions/domain
 import sessions/fake
 import sessions/ports
+import sessions/refusal
 import sessions/renew_claim/handler
 
 fn store(
@@ -15,14 +16,14 @@ fn store(
 const command =
   handler.Command(turn_id: "turn-1", claim_number: 7, lease_seconds: 60)
 
-fn answered(error: ports.StoreError) -> Result(Nil, handler.Refusal) {
+fn answered(error: ports.StoreError) -> Result(Nil, refusal.Refusal) {
   handler.handle(store(fn(_) { Error(error) }), command)
 }
 
 fn refused(command: handler.Command) -> domain.Invalid {
   let unreachable =
     store(fn(_) { Error(ports.StoreDefect("the store must not be called")) })
-  let assert Error(handler.Rejected(invalid)) =
+  let assert Error(refusal.Rejected(invalid)) =
     handler.handle(unreachable, command)
   invalid
 }
@@ -37,18 +38,18 @@ pub fn the_claim_is_renewed_test() -> Nil {
 
 pub fn refusals_are_typed_test() -> Nil {
   use #(refusal, expected) <- list.each([
-    #(domain.UnknownTurn, handler.UnknownTurn),
-    #(domain.NotClaimed, handler.NotClaimed),
-    #(domain.ClaimLost, handler.ClaimLost),
-    #(domain.TurnFinished, handler.TurnFinished),
-    #(domain.TurnStopped, handler.TurnStopped),
+    #(domain.UnknownTurn, refusal.UnknownTurn),
+    #(domain.NotClaimed, refusal.NotClaimed),
+    #(domain.ClaimLost, refusal.ClaimLost),
+    #(domain.TurnFinished, refusal.TurnFinished),
+    #(domain.TurnStopped, refusal.TurnStopped),
   ])
   assert answered(ports.StoreRefused(refusal)) == Error(expected)
 }
 
 pub fn store_errors_stay_typed_test() -> Nil {
-  assert answered(ports.StoreUnavailable) == Error(handler.TryAgain)
-  assert answered(ports.StoreDefect("x")) == Error(handler.StoreDefect("x"))
+  assert answered(ports.StoreUnavailable) == Error(refusal.TryAgain)
+  assert answered(ports.StoreDefect("x")) == Error(refusal.StoreDefect("x"))
 }
 
 pub fn invalid_input_never_reaches_the_store_test() -> Nil {

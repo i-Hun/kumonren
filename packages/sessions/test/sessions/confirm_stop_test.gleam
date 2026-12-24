@@ -5,10 +5,11 @@ import sessions/confirm_stop/handler
 import sessions/domain
 import sessions/fake
 import sessions/ports
+import sessions/refusal
 
 fn answered(
   reply: Result(domain.StopConfirmed, ports.StoreError),
-) -> Result(domain.StopConfirmed, handler.Refusal) {
+) -> Result(domain.StopConfirmed, refusal.Refusal) {
   let confirm_stop = fn(request) {
     let assert #("turn-1", 7) = domain.confirm_parts(request)
     reply
@@ -26,27 +27,27 @@ pub fn the_answer_of_the_store_is_returned_test() -> Nil {
 }
 
 pub fn refusals_are_typed_test() -> Nil {
-  use #(error, refusal) <- list.each([
-    #(ports.StoreRefused(domain.UnknownTurn), handler.UnknownTurn),
-    #(ports.StoreRefused(domain.NotClaimed), handler.NotClaimed),
-    #(ports.StoreRefused(domain.ClaimLost), handler.ClaimLost),
-    #(ports.StoreRefused(domain.StopNotRequested), handler.StopNotRequested),
-    #(ports.StoreRefused(domain.TurnFinished), handler.TurnFinished),
+  use #(error, expected) <- list.each([
+    #(ports.StoreRefused(domain.UnknownTurn), refusal.UnknownTurn),
+    #(ports.StoreRefused(domain.NotClaimed), refusal.NotClaimed),
+    #(ports.StoreRefused(domain.ClaimLost), refusal.ClaimLost),
+    #(ports.StoreRefused(domain.StopNotRequested), refusal.StopNotRequested),
+    #(ports.StoreRefused(domain.TurnFinished), refusal.TurnFinished),
     #(
       ports.StoreRefused(domain.UnknownSession),
-      handler.StoreDefect("unexpected refusal"),
+      refusal.StoreDefect("unexpected refusal"),
     ),
-    #(ports.StoreUnavailable, handler.TryAgain),
-    #(ports.StoreDefect("x"), handler.StoreDefect("x")),
+    #(ports.StoreUnavailable, refusal.TryAgain),
+    #(ports.StoreDefect("x"), refusal.StoreDefect("x")),
   ])
-  assert answered(Error(error)) == Error(refusal)
+  assert answered(Error(error)) == Error(expected)
 }
 
 pub fn invalid_input_never_reaches_the_store_test() -> Nil {
   let refused = fn(turn_id, claim_number) {
     handler.handle(fake.turns(), handler.Command(turn_id:, claim_number:))
   }
-  assert refused("", 7) == Error(handler.Rejected(domain.InvalidTurnId))
+  assert refused("", 7) == Error(refusal.Rejected(domain.InvalidTurnId))
   assert refused("turn-1", 0)
-    == Error(handler.Rejected(domain.InvalidClaimNumber))
+    == Error(refusal.Rejected(domain.InvalidClaimNumber))
 }

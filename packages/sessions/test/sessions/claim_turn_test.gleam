@@ -4,6 +4,7 @@ import sessions/claim_turn/handler
 import sessions/domain
 import sessions/fake
 import sessions/ports
+import sessions/refusal
 
 fn store(
   claim: fn(domain.Claim) -> Result(domain.Claimed, ports.StoreError),
@@ -19,7 +20,7 @@ const command =
   handler.Command(claim_key: "worker-1", lease_seconds: 60, per_session: True)
 
 fn refused(command: handler.Command) -> domain.Invalid {
-  let assert Error(handler.Rejected(invalid)) =
+  let assert Error(refusal.Rejected(invalid)) =
     handler.handle(unreachable(), command)
   invalid
 }
@@ -58,20 +59,20 @@ pub fn a_busy_sandbox_means_no_work_test() -> Nil {
 pub fn a_finished_claim_is_refused_test() -> Nil {
   let finished = fn(_) { Error(ports.StoreRefused(domain.ClaimFinished)) }
   assert handler.handle(store(finished), command)
-    == Error(handler.ClaimFinished)
+    == Error(refusal.ClaimFinished)
 }
 
 pub fn a_retry_stays_try_again_test() -> Nil {
   let busy = fn(_) { Error(ports.StoreRefused(domain.Retry)) }
-  assert handler.handle(store(busy), command) == Error(handler.TryAgain)
+  assert handler.handle(store(busy), command) == Error(refusal.TryAgain)
 }
 
 pub fn store_errors_stay_typed_test() -> Nil {
   assert handler.handle(store(fn(_) { Error(ports.StoreUnavailable) }), command)
-    == Error(handler.TryAgain)
+    == Error(refusal.TryAgain)
   let defect = fn(_) { Error(ports.StoreDefect("x")) }
   assert handler.handle(store(defect), command)
-    == Error(handler.StoreDefect("x"))
+    == Error(refusal.StoreDefect("x"))
 }
 
 pub fn invalid_input_never_reaches_the_store_test() -> Nil {

@@ -77,7 +77,7 @@ A new feature starts as a new slice. A new package appears when a new owner of d
 | `domain`, `ports`, `handler` import no adapter, database, HTTP or OTP | Rules can be tested without infrastructure |
 | The environment is read only in `config.gleam` of an application | No hidden switches |
 | A dependency comes from Hex, in Gleam, Erlang or Elixir, or from `packages/` | `manifest.toml` pins its version and checksum, so a new one shows in the diff |
-| `src/`: typed functions, qualified calls, no new `_` on our types | Gleam allows them |
+| Typed functions, qualified calls, no `_` on our types, tests too | Gleam allows them |
 | A slice has a test | A sample without a test is not a sample |
 | Files up to 400 lines, documents up to their word limit, a new document gets one | Both people and agents can read them |
 

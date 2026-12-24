@@ -4,6 +4,7 @@ import sessions/domain
 import sessions/fake
 import sessions/open_turn/handler
 import sessions/ports
+import sessions/refusal
 
 fn store(
   open: fn(domain.Open) -> Result(domain.Opened, ports.StoreError),
@@ -19,7 +20,7 @@ const command =
   handler.Command(turn_id: "turn-1", session_id: "s-1", message_sequence: 1)
 
 fn refused(command: handler.Command) -> domain.Invalid {
-  let assert Error(handler.Rejected(invalid)) =
+  let assert Error(refusal.Rejected(invalid)) =
     handler.handle(unreachable(), command)
   invalid
 }
@@ -46,20 +47,20 @@ pub fn another_message_waits_while_the_session_is_busy_test() -> Nil {
 pub fn unknown_message_is_refused_test() -> Nil {
   let refusing = fn(_) { Error(ports.StoreRefused(domain.UnknownMessage)) }
   assert handler.handle(store(refusing), command)
-    == Error(handler.UnknownMessage)
+    == Error(refusal.UnknownMessage)
 }
 
 pub fn reused_turn_id_is_refused_test() -> Nil {
   let refusing = fn(_) { Error(ports.StoreRefused(domain.TurnIdReused)) }
-  assert handler.handle(store(refusing), command) == Error(handler.TurnIdReused)
+  assert handler.handle(store(refusing), command) == Error(refusal.TurnIdReused)
 }
 
 pub fn store_errors_stay_typed_test() -> Nil {
   assert handler.handle(store(fn(_) { Error(ports.StoreUnavailable) }), command)
-    == Error(handler.TryAgain)
+    == Error(refusal.TryAgain)
   let defect = fn(_) { Error(ports.StoreDefect("x")) }
   assert handler.handle(store(defect), command)
-    == Error(handler.StoreDefect("x"))
+    == Error(refusal.StoreDefect("x"))
 }
 
 pub fn invalid_input_never_reaches_the_store_test() -> Nil {
