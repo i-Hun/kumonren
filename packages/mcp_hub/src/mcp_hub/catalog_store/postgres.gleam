@@ -71,8 +71,11 @@ fn body(
     )
   case found {
     Ok(#(_, body)) -> Ok(Some(body))
-    Error(registry.NotFound) -> Ok(None)
-    Error(refusal) -> Error(registry_error(refusal))
+    Error(refusal) ->
+      case refusal == registry.NotFound {
+        True -> Ok(None)
+        False -> Error(registry_error(refusal))
+      }
   }
 }
 
@@ -104,7 +107,13 @@ fn publish(
           <> int.to_string(version)
           <> " in the registry waits to be published or rejected",
         )
-      _ -> ports.PublishRefused(registry_error(refusal))
+      registry.NotFound
+      | registry.TryAgain
+      | registry.VersionNotNext(_)
+      | registry.WrongState(_)
+      | registry.TextChanged
+      | registry.LabelMoved
+      | registry.Failed(_) -> ports.PublishRefused(registry_error(refusal))
     }
   })
 }
@@ -119,10 +128,13 @@ fn next_version(
   let scopes = [entry.scope]
   let record = record(entry)
   use history <- result.try(
-    case registry.read_history(versions, scopes:, record:) {
-      Error(registry.NotFound) -> Ok(registry.History(versions: [], moves: []))
-      other -> other
-    },
+    registry.read_history(versions, scopes:, record:)
+    |> result.try_recover(fn(refusal) {
+      case refusal == registry.NotFound {
+        True -> Ok(registry.History(versions: [], moves: []))
+        False -> Error(refusal)
+      }
+    }),
   )
   let moves = list.filter(history.moves, fn(move) { move.label == label })
   let seen = list.fold(moves, 0, fn(last, move) { int.max(last, move.number) })
@@ -209,7 +221,11 @@ fn registry_error(refusal: registry.Refusal) -> ports.StoreError {
     | registry.TextChanged
     | registry.LabelMoved -> ports.StoreUnavailable
     registry.Failed(detail:) -> ports.StoreDefect(detail)
-    other -> ports.StoreDefect("registry: " <> string.inspect(other))
+    registry.Invalid(_)
+    | registry.NotFound
+    | registry.DraftExists(_)
+    | registry.ReviewBusy(_) ->
+      ports.StoreDefect("registry: " <> string.inspect(refusal))
   }
 }
 

@@ -2,6 +2,7 @@
 
 import gleam/int
 import gleam/list
+import gleam/result
 import gleam/string
 import mcp_hub/catalog.{type Entry, type Server, type Tool}
 
@@ -76,7 +77,7 @@ fn singular(word: String) -> String {
 /// name stays a word too, so `github` finds `GitHub`.
 fn split(text: String) -> List(String) {
   let codes = codes(text)
-  [codes, parts(codes, Other, []) |> list.reverse]
+  [codes, parts(codes, Other, 0, []) |> list.reverse]
   |> list.map(plain_words)
   |> list.transpose
   |> list.flatten
@@ -104,46 +105,58 @@ fn plain_words(codes: List(Int)) -> List(String) {
 
 type Kind {
   Small
-  /// So many capital letters in a row.
-  Capitals(Int)
+  Capital
   Digit
   Other
 }
 
 /// Puts a space between the words of a name: `find Customer`, `PR Status`,
-/// `OAuth2 Token`, but `APIs` is one. The result is in reverse.
-fn parts(codes: List(Int), before: Kind, seen: List(Int)) -> List(Int) {
+/// `OAuth2 Token`, but `APIs` is one. `run` counts the capital letters that end
+/// at `before`. The result is in reverse.
+fn parts(
+  codes: List(Int),
+  before: Kind,
+  run: Int,
+  seen: List(Int),
+) -> List(Int) {
   case codes {
     [] -> seen
     [code, ..rest] -> {
       let this = kind(code)
-      let word_follows = case list.take(rest, 2) |> list.map(kind) {
-        [Small, Small] -> True
-        // The `s` of `APIs`, but not the `y` of `PRById`.
-        [Small, ..] -> list.first(rest) != Ok(115)
-        _ -> False
-      }
-      let #(starts, this) = case this, before {
-        Capitals(_), Small | Capitals(_), Digit -> #(True, this)
-        Capitals(_), Capitals(count) -> #(
-          count > 1 && word_follows,
-          Capitals(count + 1),
-        )
-        _, _ -> #(False, this)
+      let starts =
+        this == Capital
+        && case before {
+          Small | Digit -> True
+          Capital -> run > 1 && word_follows(rest)
+          Other -> False
+        }
+      let run = case this {
+        Capital -> run + 1
+        Small | Digit | Other -> 0
       }
       let seen = case starts {
         True -> [code, 32, ..seen]
         False -> [code, ..seen]
       }
-      parts(rest, this, seen)
+      parts(rest, this, run, seen)
     }
+  }
+}
+
+/// The `s` of `APIs` is no word, the `y` of `PRById` ends one.
+fn word_follows(rest: List(Int)) -> Bool {
+  case rest {
+    [] -> False
+    [next, ..after] ->
+      kind(next) == Small
+      && { next != 115 || list.first(after) |> result.map(kind) == Ok(Small) }
   }
 }
 
 fn kind(code: Int) -> Kind {
   case code {
     _ if code >= 48 && code <= 57 -> Digit
-    _ if code >= 65 && code <= 90 -> Capitals(1)
+    _ if code >= 65 && code <= 90 -> Capital
     _ if code >= 97 && code <= 122 -> Small
     _ -> Other
   }
