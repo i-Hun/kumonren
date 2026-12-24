@@ -6,6 +6,8 @@ run.py run --agent AGENT ...      one agent through the tasks; costs money
                                   kumoren also takes --profile free|guided
 
 Results: results.csv (one row per attempt). See PR #154 for the full report.
+The series profile-free and profile-guided compare the two model profiles of
+Kumoren on the prompts of 13c45a1; a later prompt change is not measured.
 The checker scores the workspace even if the agent timed out or failed.
 Steps count model requests, not tools. Costs include estimates when usage
 is missing. Off-peak USD removes the weekday peak multiplier.
