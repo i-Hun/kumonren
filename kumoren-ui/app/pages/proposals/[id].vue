@@ -29,7 +29,13 @@ async function load() {
   const history = await api.GET('/api/v1/skills/{name}/history', {
     params: { path: { name }, query: { scope } },
   })
-  if (!history.data) return
+  if (!history.data) {
+    // Whoever only sent it gets 403 or 404. Anything else is a failure.
+    if (![403, 404].includes(history.response.status)) {
+      problem.value = problemText(history.error, history.response.status)
+    }
+    return
+  }
   mayDecide.value = history.data.may_publish
   inUse.value = history.data.in_use
   next.value = Math.max(0, ...history.data.versions.map((v) => v.version)) + 1

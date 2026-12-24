@@ -45,14 +45,20 @@ async function load(): Promise<boolean> {
     findings.value = shown.data.findings
     saved.value = JSON.stringify(files.value)
   } else if (!files.value.length) {
-    // A new version starts from the one before it.
-    const before = number > 1 && history.data
-    const shown = before
-      ? await api.GET('/api/v1/skills/{name}/versions/{version}', {
-          params: { path: { name, version: number - 1 }, query: { scope } },
-        })
-      : undefined
-    files.value = shown?.data?.files ?? [{ path: 'SKILL.md', text: newInstructions(name) }]
+    // A new version starts from the one before it. Without that text the
+    // person would write over all of it unawares.
+    if (number > 1 && history.data) {
+      const before = await api.GET('/api/v1/skills/{name}/versions/{version}', {
+        params: { path: { name, version: number - 1 }, query: { scope } },
+      })
+      if (!before.data) {
+        problem.value = problemText(before.error, before.response.status)
+        return false
+      }
+      files.value = before.data.files
+    } else {
+      files.value = [{ path: 'SKILL.md', text: newInstructions(name) }]
+    }
   }
   loaded.value = true
   return true

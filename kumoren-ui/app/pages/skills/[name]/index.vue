@@ -35,6 +35,10 @@ async function load() {
   // Whoever only uses a skill sees no history.
   const all = await api.GET('/api/v1/skills/{name}/history', at)
   history.value = all.data
+  // Whoever only uses the skill gets 403 or 404. Anything else is a failure.
+  if (!all.data && ![403, 404].includes(all.response.status)) {
+    problem.value = problemText(all.error, all.response.status)
+  }
   // "Not found" only says that no version is in use, when the person writes it.
   if (!used.data && (used.response.status !== 404 || !all.data)) {
     problem.value = problemText(used.error, used.response.status)

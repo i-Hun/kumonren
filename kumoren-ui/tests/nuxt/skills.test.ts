@@ -147,6 +147,28 @@ describe('skills', () => {
     expect(page.find('textarea').exists()).toBe(false)
   })
 
+  it('does not start a new version without the text of the one before', async () => {
+    hub({
+      'GET /api/v1/me': signedIn,
+      'GET /api/v1/skills/invoices/history': {
+        body: {
+          versions: [{ version: 1, state: 'published', sha256: 'abc' }],
+          in_use: 1,
+          moves: 1,
+          may_publish: true,
+        },
+      },
+      'GET /api/v1/skills/invoices/versions/1': { status: 503, body: { error: 'try_again' } },
+    })
+
+    const page = await mountSuspended(VersionPage, {
+      route: '/skills/invoices/versions/2?scope=team%2Fops',
+    })
+
+    await vi.waitFor(() => expect(page.text()).toContain('The hub is busy'))
+    expect(page.find('textarea').exists()).toBe(false)
+  })
+
   it('shows the text of a skill as text, never as HTML', async () => {
     const page = await mountSuspended(SkillFiles, {
       props: { files: [{ path: 'SKILL.md', text: '<img src="x" onerror="alert(1)">' }] },
