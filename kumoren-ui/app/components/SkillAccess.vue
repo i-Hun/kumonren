@@ -1,0 +1,74 @@
+<script setup lang="ts">
+import type { components } from '~/types/api'
+
+type Change = components['schemas']['SkillAccessChange']
+
+const props = defineProps<{ scope: string; name: string; mayPublish: boolean }>()
+
+const api = useHubApi()
+const changes = ref<Change[]>([])
+const other = ref('')
+const problem = ref('')
+const busy = ref(false)
+
+/** The last change for each scope decides. */
+const last = computed(() => {
+  const found = new Map<string, Change>()
+  for (const change of changes.value) {
+    const before = found.get(change.with)
+    if (!before || before.number < change.number) found.set(change.with, change)
+  }
+  return found
+})
+const shared = computed(() => [...last.value.values()].filter((change) => change.given))
+
+async function load() {
+  const { data, error, response } = await api.GET('/api/v1/skills/{name}/access', {
+    params: { path: { name: props.name }, query: { scope: props.scope } },
+  })
+  if (data) changes.value = data.changes
+  else problem.value = problemText(error, response.status)
+}
+
+async function give(scope: string, given: boolean) {
+  busy.value = true
+  problem.value = ''
+  const { error, response } = await api.PUT('/api/v1/skills/{name}/access', {
+    params: { path: { name: props.name }, query: { scope: props.scope } },
+    body: { with: scope, given, seen: last.value.get(scope)?.number ?? 0 },
+  })
+  if (response.ok) other.value = ''
+  else problem.value = problemText(error, response.status)
+  await load()
+  busy.value = false
+}
+
+onMounted(load)
+</script>
+
+<template>
+  <section class="space-y-2">
+    <h2 class="text-lg font-semibold text-highlighted">Who else may use it</h2>
+    <p v-if="!shared.length">Nobody else.</p>
+    <ul v-else class="space-y-1">
+      <li v-for="change in shared" :key="change.with" class="flex items-center gap-2">
+        <span class="font-mono">{{ change.with }}</span>
+        <UButton
+          v-if="mayPublish"
+          size="xs"
+          color="neutral"
+          variant="subtle"
+          :loading="busy"
+          @click="give(change.with, false)"
+        >
+          Take back
+        </UButton>
+      </li>
+    </ul>
+    <form v-if="mayPublish" class="flex gap-2" @submit.prevent="give(other.trim(), true)">
+      <UInput v-model="other" aria-label="Scope to share with" placeholder="team/name" />
+      <UButton type="submit" :loading="busy" :disabled="!other.trim()">Share</UButton>
+    </form>
+    <p v-if="problem" role="alert" class="text-error">{{ problem }}</p>
+  </section>
+</template>

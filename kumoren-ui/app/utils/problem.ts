@@ -1,0 +1,37 @@
+const messages: Record<string, string> = {
+  unauthorized: 'Sign in first.',
+  forbidden: 'You may not do this in that scope.',
+  invalid_form_key: 'The session changed. Reload the page.',
+  unknown_skill: 'There is no such skill, or it is not for you.',
+  unknown_proposal: 'There is no such proposal, or it is not for you.',
+  never_checked: 'The version in use never passed the check, so nobody may use it.',
+  draft_exists: 'There is already a draft.',
+  version_not_next: 'This is not the number of the next version.',
+  review_busy: 'Another version is in review.',
+  wrong_state: 'The version is not in the state for this step.',
+  text_changed: 'The text changed meanwhile. Reload and look again.',
+  label_moved: 'Somebody changed the version in use. Reload and look again.',
+  access_changed: 'Somebody changed the access. Reload and look again.',
+  id_reused: 'This proposal was already sent with other words.',
+  already_decided: 'Somebody decided about it before.',
+  check_failed: 'The text did not pass the check.',
+  try_again: 'The hub is busy. Try again.',
+}
+
+/** What to tell the person about an answer that is not a success. */
+export function problemText(error: unknown, status: number): string {
+  const body = (typeof error === 'object' && error !== null ? error : {}) as {
+    error?: string
+    field?: string
+  }
+  if (body.error === 'invalid' && body.field) return `The field "${body.field}" is not valid.`
+  return (body.error && messages[body.error]) || `The hub refused the request (${status}).`
+}
+
+/** The findings of the check, if the answer holds some. */
+export function findingsOf(error: unknown): { file: string; code: string; detail: string }[] {
+  const body = (typeof error === 'object' && error !== null ? error : {}) as {
+    findings?: { file: string; code: string; detail: string }[]
+  }
+  return body.findings ?? []
+}
