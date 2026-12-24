@@ -99,7 +99,8 @@ pub fn news(last: Option(Outcome), outcome: Outcome) -> Option(News) {
     Ok(memory.Updated(refused: [_, ..] as ids)) ->
       Some(Trouble(
         "memory index: the engine refused these records, nobody finds them"
-        <> " until they are corrected: "
+        <> " until they are corrected, or, if the engine server was at fault,"
+        <> " until the command rebuild-memory-index has run: "
         <> string.join(ids, ", "),
       ))
     _ if again -> None

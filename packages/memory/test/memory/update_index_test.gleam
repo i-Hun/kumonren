@@ -151,6 +151,23 @@ pub fn deleted_records_leave_before_new_ones_come_test() -> Nil {
   assert memory.update_index(conn, engine) == Ok(memory.Updated([]))
 }
 
+/// Nor for the many that have waited longer than the deletion.
+pub fn a_deletion_passes_more_than_a_batch_of_new_records_test() -> Nil {
+  use conn <- db.with_db
+  let engine = built(conn)
+  let ann = db.someone(conn)
+  let gone = db.added(conn, ann, "gone")
+  assert memory.update_index(conn, engine) == Ok(memory.Updated([]))
+  let new = list.repeat("new", 60) |> list.map(db.added(conn, ann, _))
+  let assert Ok(Nil) =
+    memory.delete(memory.postgres(conn), ann, None, record_id: gone)
+  let failing = word_engine.failing_after(engine, 0, down)
+  let assert Error(memory.TryAgain(_)) = memory.update_index(conn, failing)
+  assert word_engine.finds(engine, "gone", ["person/" <> ann]) == []
+  assert waiting(conn, [gone, ..new]) == new
+  assert memory.update_index(conn, engine) == Ok(memory.Updated([]))
+}
+
 /// A wrong key is no fault of a record.
 pub fn a_defect_of_the_setup_marks_no_record_test() -> Nil {
   use conn <- db.with_db
@@ -178,12 +195,32 @@ pub fn a_refusal_before_an_error_is_told_with_it_test() -> Nil {
   let next = db.added(conn, ann, "next")
   assert memory.update_index(conn, failing)
     == Error(memory.TryAgain(
-      "engine words: status 500; before that the engine refused the record "
+      "engine words: status 500; before that the engine refused these records: "
       <> bad,
     ))
   assert refused(conn, [bad, next]) == [bad]
   assert memory.update_index(conn, picky) == Ok(memory.Updated([]))
   assert waiting(conn, [bad, next]) == [bad]
+}
+
+pub fn several_refusals_before_an_error_are_told_in_one_list_test() -> Nil {
+  use conn <- db.with_db
+  let engine = built(conn)
+  let ann = db.someone(conn)
+  let first = db.added(conn, ann, "bad one")
+  let second = db.added(conn, ann, "bad two")
+  let _ = db.added(conn, ann, "next")
+  // The batch, each bad record by itself, and then the server is away.
+  let failing =
+    word_engine.refusing(engine, "bad") |> word_engine.failing_after(3, down)
+  assert memory.update_index(conn, failing)
+    == Error(memory.TryAgain(
+      "engine words: status 500; before that the engine refused these records: "
+      <> first
+      <> ", "
+      <> second,
+    ))
+  assert memory.update_index(conn, engine) == Ok(memory.Updated([]))
 }
 
 /// The refused text is not the one that the record has by then.

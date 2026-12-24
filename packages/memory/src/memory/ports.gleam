@@ -130,7 +130,8 @@ pub type IndexStore {
     start: fn(Lease, String) -> Result(Bool, StoreError),
     /// From `Empty` to `Filling`: marks every record as changed.
     fill: fn(Lease, String) -> Result(Bool, StoreError),
-    /// The oldest changes that were not refused, at most so many.
+    /// At most so many changes that were not refused: first those of deleted
+    /// records, then the oldest.
     changes: fn(Int) -> Result(List(Change), StoreError),
     /// Forgets these changes, but not a newer change of the same record.
     done: fn(List(Change)) -> Result(Nil, StoreError),

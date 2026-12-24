@@ -111,6 +111,8 @@ pub fn every_refused_record_is_told_test() -> Nil {
   use last <- list.each([None, Some(Ok(memory.Updated([]))), Some(refused)])
   let assert Some(Trouble(text)) = told(last, refused)
   assert string.contains(text, "m-1, m-2")
+  // The server may have refused them, and a correction does not help then.
+  assert string.contains(text, "rebuild-memory-index")
   assert told(Some(refused), Ok(memory.Updated([]))) == None
 }
 
