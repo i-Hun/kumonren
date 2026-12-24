@@ -282,6 +282,8 @@ export interface paths {
                         text: string;
                         /** @description Ids of up to 10 files of this conversation. The stored text gets a line for each. */
                         files?: string[];
+                        /** @description The agent that answers in this conversation from its next turn on, as scope/name. A conversation has one for good. */
+                        agent?: string | null;
                     };
                 };
             };
@@ -301,7 +303,7 @@ export interface paths {
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["InvalidFormKey"];
-                /** @description unknown_session */
+                /** @description unknown_session, unknown_agent */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -309,11 +311,11 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "unknown_session";
+                            error: "unknown_session" | "unknown_agent";
                         };
                     };
                 };
-                /** @description idempotency_key_reused, turn_refused */
+                /** @description idempotency_key_reused, turn_refused, other_agent */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -321,7 +323,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "idempotency_key_reused" | "turn_refused";
+                            error: "idempotency_key_reused" | "turn_refused" | "other_agent";
                         };
                     };
                 };
@@ -377,6 +379,8 @@ export interface paths {
                     content: {
                         "application/json": {
                             session_id: string;
+                            /** @description The agent that people chose, as scope/name. */
+                            agent: string | null;
                             messages: components["schemas"]["Message"][];
                             cost: components["schemas"]["Cost"];
                         };
@@ -922,6 +926,8 @@ export interface paths {
                         text: string;
                         /** @description Ids of up to 10 files of this conversation. The stored text gets a line for each. */
                         files?: string[];
+                        /** @description The agent that answers in this conversation from its next turn on, as scope/name. A conversation has one for good. */
+                        agent?: string | null;
                     };
                 };
             };
@@ -941,7 +947,7 @@ export interface paths {
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["InvalidFormKey"];
-                /** @description unknown_session */
+                /** @description unknown_session, unknown_agent */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -949,11 +955,11 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "unknown_session";
+                            error: "unknown_session" | "unknown_agent";
                         };
                     };
                 };
-                /** @description idempotency_key_reused, turn_refused, no_sandbox */
+                /** @description idempotency_key_reused, turn_refused, no_sandbox, other_agent */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -961,7 +967,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "idempotency_key_reused" | "turn_refused" | "no_sandbox";
+                            error: "idempotency_key_reused" | "turn_refused" | "no_sandbox" | "other_agent";
                         };
                     };
                 };
@@ -1019,6 +1025,8 @@ export interface paths {
                     content: {
                         "application/json": {
                             session_id: string;
+                            /** @description The agent that people chose, as scope/name. */
+                            agent: string | null;
                             messages: components["schemas"]["Message"][];
                             cost: components["schemas"]["Cost"];
                         };
@@ -1577,6 +1585,341 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{team}/board": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The task board of a team, for its members: open tasks first, at most 100. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
+                    team: components["parameters"]["Team"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The board. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            tasks: components["schemas"]["BoardTask"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description unknown_session */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_session";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        /** Add a task. A repeat with the same key gives the same task. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description A repeat with the same key and text is accepted once. */
+                    "idempotency-key": components["parameters"]["IdempotencyKey"];
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
+                    team: components["parameters"]["Team"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        title: string;
+                        body?: string;
+                        /** @description "agent" or the id of a current member. A person accepts what the agent did. */
+                        assignee?: string | null;
+                        waits_for?: string[];
+                    };
+                };
+            };
+            responses: {
+                /** @description The task. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            task: components["schemas"]["BoardTaskWithBody"];
+                            replayed: boolean;
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description unknown_session, unknown_task */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_session" | "unknown_task";
+                        };
+                    };
+                };
+                /** @description idempotency_key_reused */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "idempotency_key_reused";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body, invalid_idempotency_key, invalid_title, invalid_assignee, invalid_parents */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "invalid_idempotency_key" | "invalid_title" | "invalid_assignee" | "invalid_parents";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{team}/board/{task}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A task with its attempts and the latest run of the agent. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
+                    team: components["parameters"]["Team"];
+                    task: components["parameters"]["TaskId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The task. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            task: components["schemas"]["BoardTaskWithBody"];
+                            attempts: components["schemas"]["Attempt"][];
+                            run: {
+                                conversation: string;
+                                turn_id: string;
+                                /** @enum {string} */
+                                state: "running" | "waiting" | "stopping" | "stopped" | "done" | "failed";
+                                started_by: string;
+                            } | null;
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description unknown_session, unknown_task */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_session" | "unknown_task";
+                        };
+                    };
+                };
+                /** @description invalid_task_id */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_task_id";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{team}/board/{task}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Act on a task. start, finish, release, accept, send_back, unblock and stop name the revision that the caller saw, and assign the assignment, so a repeat changes nothing.
+         * @description Any current member may release a task, also one that a person does. task_conversation_used: the caller wrote into the conversation of this attempt before the start, so the attempt is released and the next start uses the next revision.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description A repeat with the same key and text is accepted once. */
+                    "idempotency-key": components["parameters"]["IdempotencyKey"];
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
+                    team: components["parameters"]["Team"];
+                    task: components["parameters"]["TaskId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        action: "assign" | "start" | "finish" | "release" | "accept" | "send_back" | "unblock" | "stop" | "cancel" | "link" | "unlink";
+                        revision?: number;
+                        assignee?: string | null;
+                        assignment?: number;
+                        result?: string | null;
+                        note?: string | null;
+                        waits_for?: string[];
+                    };
+                };
+            };
+            responses: {
+                /** @description The task after the action. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            task: components["schemas"]["BoardTaskWithBody"];
+                            replayed: boolean;
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description invalid_form_key, not_assignee */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_form_key" | "not_assignee";
+                        };
+                    };
+                };
+                /** @description unknown_session, unknown_task */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_session" | "unknown_task";
+                        };
+                    };
+                };
+                /** @description not_allowed, stale_claim, cycle, no_sandbox, task_conversation_used, idempotency_key_reused, turn_refused */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_allowed" | "stale_claim" | "cycle" | "no_sandbox" | "task_conversation_used" | "idempotency_key_reused" | "turn_refused";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body, invalid_idempotency_key, invalid_action, invalid_revision, invalid_assignee, invalid_assignment, invalid_result, invalid_note, invalid_waits_for, invalid_task_id, invalid_parent_id */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "invalid_idempotency_key" | "invalid_action" | "invalid_revision" | "invalid_assignee" | "invalid_assignment" | "invalid_result" | "invalid_note" | "invalid_waits_for" | "invalid_task_id" | "invalid_parent_id";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -3468,6 +3811,51 @@ export interface components {
             /** @description Only of a part of a reply; null when the text was deleted. */
             text?: string | null;
         };
+        BoardTask: {
+            id: string;
+            title: string;
+            /** @enum {string} */
+            status: "todo" | "ready" | "running" | "blocked" | "review" | "done" | "cancelled";
+            /** @description "agent", a person or nobody. */
+            assignee: string | null;
+            /** @description How many times the assignee changed. */
+            assignment: number;
+            /** @description The number of the latest attempt. */
+            revision: number;
+            waits_for: string[];
+            block: {
+                /** @enum {string} */
+                reason: "needs_input" | "no_access" | "transient";
+                note: string;
+            } | null;
+        };
+        BoardTaskWithBody: {
+            id: string;
+            title: string;
+            /** @enum {string} */
+            status: "todo" | "ready" | "running" | "blocked" | "review" | "done" | "cancelled";
+            /** @description "agent", a person or nobody. */
+            assignee: string | null;
+            /** @description How many times the assignee changed. */
+            assignment: number;
+            /** @description The number of the latest attempt. */
+            revision: number;
+            waits_for: string[];
+            block: {
+                /** @enum {string} */
+                reason: "needs_input" | "no_access" | "transient";
+                note: string;
+            } | null;
+            body: string;
+        };
+        Attempt: {
+            revision: number;
+            who: string;
+            result: string | null;
+            note: string | null;
+            /** @enum {string|null} */
+            answer: "accepted" | "sent_back" | "unblocked" | null;
+        };
         Memory: {
             id: string;
             text: string;
@@ -3618,6 +4006,7 @@ export interface components {
         Name: string;
         /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
         Team: string;
+        TaskId: string;
         /** @description Id of a memory record. */
         MemoryId: string;
         TurnId: string;

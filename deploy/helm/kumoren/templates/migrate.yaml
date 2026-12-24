@@ -1,3 +1,5 @@
+{{- $mode := toString .Values.migrate.mode }}
+{{- if eq $mode "job" }}
 # Runs before the hub of the new version starts. If it fails, the install or
 # upgrade stops and the old hub keeps running, so a migration must suit both.
 apiVersion: batch/v1
@@ -22,13 +24,7 @@ spec:
       {{- include "kumoren.pod" . | nindent 6 }}
       restartPolicy: Never
       containers:
-        - name: migrate
-          image: {{ .Values.images.migrate | quote }}
-          {{- include "kumoren.container" . | nindent 10 }}
-          env:
-            - name: DATABASE_URL
-              valueFrom:
-                secretKeyRef: {name: {{ .Values.secret | quote }}, key: DATABASE_URL}
-          resources:
-            requests: {cpu: 50m, memory: 32Mi}
-            limits: {memory: 128Mi}
+        {{- include "kumoren.migrate" . | nindent 8 }}
+{{- else if ne $mode "initContainer" }}
+{{- fail (printf "migrate.mode must be job or initContainer, not %s" $mode) }}
+{{- end }}

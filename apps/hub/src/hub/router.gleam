@@ -2,6 +2,7 @@
 
 import gleam/http
 import gleam/http/response
+import hub/claim_api
 import hub/context.{type Context}
 import hub/engine_api
 import hub/file_turn_api
@@ -56,7 +57,7 @@ pub fn handle(request: Request, context: Context) -> Response {
         "engine/claim",
       )
       use <- wisp.require_method(request, http.Post)
-      engine_api.claim(request, context)
+      claim_api.claim(request, context)
     }
     Ok(routes.Turn(id: turn_id, action:)) -> {
       use <- wisp.require_method(request, http.Post)
