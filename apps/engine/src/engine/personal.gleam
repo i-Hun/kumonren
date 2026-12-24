@@ -5,6 +5,7 @@ import agent_loop.{type SandboxFailure, type SandboxOutput, type TurnEntry}
 import engine/assignment.{type Assignment, Assignment}
 import engine/board
 import engine/commands.{type Commands}
+import engine/files
 import engine/hub_client.{type Answer, type Send, type Turn}
 import engine/images
 import engine/launcher.{type Launcher}
@@ -25,7 +26,7 @@ const sandbox_rule =
 const kept_home = "Its home directory is kept between turns."
 
 const one_time_home =
-  "Its home directory is empty at the start of this turn and is deleted when the turn ends, so give the results in your answer."
+  "Its home directory is empty at the start of this turn and is deleted when the turn ends, so give the results in your answer or with send_file."
 
 const data_rule =
   "
@@ -107,6 +108,7 @@ pub fn assignment(
       use <- board.run_or(send, turn, call)
       use <- skills.run_or(send, turn, call)
       use <- images.run_or(send, turn, run, call)
+      use <- files.run_or(send, turn, run, call)
       agent_loop.run_sandbox_tool(run, call)
     },
     journal_read: fn(entries) {
@@ -148,7 +150,14 @@ fn guidance(turn: Turn, team: Bool) -> #(String, List(agent_loop.TurnTool)) {
         list.filter(agent_loop.sandbox_tools(), fn(tool) { tool.name == "bash" })
       #(
         free_opening <> surroundings <> free_ending,
-        list.flatten([bash, view_image, board, [skills.tool()], tools.results()]),
+        list.flatten([
+          bash,
+          view_image,
+          files.offered(),
+          board,
+          [skills.tool()],
+          tools.results(),
+        ]),
       )
     }
     model_profile.Guided -> {
@@ -159,6 +168,7 @@ fn guidance(turn: Turn, team: Bool) -> #(String, List(agent_loop.TurnTool)) {
         list.flatten([
           agent_loop.sandbox_tools(),
           view_image,
+          files.offered(),
           board,
           [skills.tool()],
           read_result,
@@ -181,10 +191,8 @@ fn answer(text: String) -> Result(Answer, String) {
 
 /// A lost reply or a result synthesized after a crash leaves the command open.
 fn unfinished(entries: List(TurnEntry)) -> List(String) {
-  let names = [
-    images.name,
-    ..list.map(agent_loop.sandbox_tools(), fn(tool) { tool.name })
-  ]
+  let base = list.map(agent_loop.sandbox_tools(), fn(tool) { tool.name })
+  let names = list.flatten([[images.name], files.names, base])
   let #(_, open) = {
     use state, entry <- list.fold(entries, #([], []))
     let #(asked, open) = state
