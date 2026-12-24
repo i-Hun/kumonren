@@ -19,7 +19,7 @@ Sources: Omnara [sending-input.mdx](https://github.com/omnara-ai/omnara/blob/8e0
 | Slack | yes | yes | no | #298 | t_377d1cd6 |
 | Microsoft Teams | no | yes | no | #299 | t_7d104cfd |
 | Command-line client | yes | yes | no | #295 | t_d1a73e06 |
-| HTTP API with event stream and idempotent retries | yes | yes | yes | — | — |
+| HTTP API with event stream and idempotent retries | yes | partial | yes | — | — |
 | Personal and service API keys, request limits | yes | yes | no | #294 | t_cb548929 |
 | Kumoren offered as an MCP server | yes | no | no | #296 | t_a1ec8c17 |
 | Outbound signed webhooks | yes | no | no | #297 | t_6975e72c |
@@ -38,8 +38,8 @@ Sources: Omnara [built-in.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a
 | Web search and page reading | yes | partial | no | #245 | t_e8825334 |
 | Shell and files in a sandbox | yes | yes | yes | — | — |
 | Background processes | yes | yes | no | #286 | t_c8a64aef |
-| Tool definitions loaded on demand | yes | no | no | #293 | t_43223d61 |
-| Many tool calls from a script with one approval | partial | no | no | #247 | t_22a05e10 |
+| Tool definitions loaded on demand | yes | partial | no | #293 | t_43223d61 |
+| Many tool calls from a script with one approval | partial | no | no | #316 | t_3ad30a05 |
 | Remote MCP servers with access control | yes | yes | yes | — | — |
 | MCP call in the person's own name | no | yes | no | #226 | t_b92957a0 |
 | Work with code in GitLab | no | no | no | #247 | t_22a05e10 |
@@ -53,14 +53,15 @@ Sources: Omnara [overview.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a
 |---|---|---|---|---|---|
 | Agents written by teams, versioned | yes | yes | yes | — | — |
 | Agents picked and edited in the web | yes | yes | no | #304 | t_ad7153c9 |
+| Ready agent templates | yes | yes | no | #317 | t_27c01838 |
 | Subagents and delegation | yes | yes | no | #69 | t_c11f4d77 |
 | One agent asks another | yes | yes | no | #310 | t_38aab493 |
 | Team board with human acceptance | no | no | partial | #68 | t_e1be5932 |
 | Goal work with an independent check | no | partial | no | #134 | t_b2153b10 |
 | Schedules, webhooks and wake-ups | yes | partial | no | #135 | t_d489326e |
 | Skills with versions, review, sharing | yes | partial | yes | — | — |
-| Skill import from a repository or archive | yes | yes | no | #292 | t_58dc5174 |
-| Memory the agent reads and writes, with search | partial | partial | partial | #70 | t_7b9a4cef |
+| Skill and plugin package import | yes | yes | no | #292 | t_58dc5174 |
+| Memory the agent reads and writes, with search | partial | partial | no | #70 | t_7b9a4cef |
 | Memory screen | yes | partial | no | #305 | t_0892e939 |
 | Import from another platform | partial | partial | no | #231 | t_1d58de5f |
 
@@ -88,11 +89,11 @@ Sources: Omnara [members.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a/
 | Who may enter, admin page | yes | yes | partial | #223 | t_90033a53 |
 | Directory provisioning (SCIM, groups) | no | yes | no | #307 | t_9698fcd7 |
 | Teams and roles | yes | yes | yes | — | — |
-| Spend limits per person and team | yes | no | yes | — | — |
+| Spend limits per person and team | partial | no | yes | — | — |
 | Spend and limits in web and API | yes | no | partial | #300 | t_dce39c06 |
 | Audit log read and export | no | yes | partial | #301 | t_bde403a2 |
 | MCP servers managed in the web | yes | yes | no | #303 | t_5d4d609b |
-| Metrics, readiness, alerts | yes | yes | no | #302 | t_cd90a6ac |
+| Metrics, readiness, alerts | yes | partial | no | #302 | t_cd90a6ac |
 | Traces over OTLP | yes | yes | no | #230 | t_63321c0a |
 | Deletion of data and retention | yes | partial | no | #308 | t_e8da3166 |
 | Backup with a tested restore | no | no | yes | — | — |
@@ -127,6 +128,7 @@ Change a line here by a decision of the owner, then open an issue.
 - Many tenants in one installation and custom roles: one installation serves one company.
 - Passwords, social sign-in and SAML: the company provider signs people in.
 - Cloud sandbox providers and machine pools, Windows hosts: two drivers and a connected machine (#290) cover the need.
+- Discord, Telegram, WhatsApp and other consumer messengers: a company chats in Mattermost, Slack or Teams.
 - Client-side custom tools and a TypeScript SDK: an application offers tools as an MCP server and uses the OpenAPI file.
 - Image generation, browser and computer use: outside both products' default set.
 - Product theming and an in-app assistant that clicks the interface.
