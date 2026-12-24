@@ -15,6 +15,9 @@ import sessions
 
 const company = "company"
 
+/// The tool of the model that calls a tool of a server.
+pub const call_tool = "call_tool"
+
 /// The answers of `sessions` when this engine no longer has the turn.
 const over = [
   sessions.ClaimLost,
@@ -25,9 +28,7 @@ const over = [
   sessions.UnknownTurn,
 ]
 
-/// The scopes whose servers the turn of this token may use now. The personal
-/// agent has those of its person, the agent of a team only its team and the
-/// company.
+/// `scopes_of` for whoever holds the token.
 pub fn scopes(
   context: Context,
   token: String,
@@ -36,6 +37,17 @@ pub fn scopes(
     identity.read_turn_token(context.turn_key, context.clock, token:)
     |> result.replace_error(mcp_hub.NotSignedIn),
   )
+  // A turn that was not given the tool uses no server.
+  use <- bool.guard(!list.contains(grant.tools, call_tool), Ok([]))
+  scopes_of(context, grant)
+}
+
+/// The scopes whose servers this turn may use now. The personal agent has those
+/// of its person, the agent of a team only its team and the company.
+pub fn scopes_of(
+  context: Context,
+  grant: identity.Grant,
+) -> Result(List(String), CallerRefusal) {
   let session_id = grant.session_id
   use _ <- result.try(holds(context, grant))
   use _ <- result.try(
@@ -85,13 +97,15 @@ fn holds(
     claim_number: grant.claim_number,
     lease_seconds: 1,
   )
-  |> result.map_error(fn(refusal) {
-    use <- bool.guard(refusal == sessions.TryAgain, mcp_hub.Undecided)
-    case list.contains(over, refusal) {
-      True -> mcp_hub.TurnOver
-      False -> mcp_hub.Broken("sessions: " <> string.inspect(refusal))
-    }
-  })
+  |> result.map_error(claim_refused)
+}
+
+pub fn claim_refused(refusal: sessions.Refusal) -> CallerRefusal {
+  use <- bool.guard(refusal == sessions.TryAgain, mcp_hub.Undecided)
+  case list.contains(over, refusal) {
+    True -> mcp_hub.TurnOver
+    False -> mcp_hub.Broken("sessions: " <> string.inspect(refusal))
+  }
 }
 
 fn refused(refusal: rights.Refusal) -> CallerRefusal {
