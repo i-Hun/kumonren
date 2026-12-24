@@ -16,7 +16,15 @@ import type { Step } from '~/types/chat'
 import { conversation, done, hubStandIn, json, noAnswer, refused, turn } from '../hubStandIn'
 
 const agents = {
-  'GET /api/v1/agents': [json({ model: 'm-1', profile: 'guided', teams: ['ops'] })],
+  'GET /api/v1/agents': [
+    json({
+      model: 'm-1',
+      profile: 'guided',
+      teams: ['ops'],
+      mattermost: false,
+      company_sign_in: false,
+    }),
+  ],
 }
 const hub = (routes: Parameters<typeof hubStandIn>[0]) => {
   const standIn = hubStandIn({ ...agents, ...routes })

@@ -255,14 +255,19 @@ fn begin_grant(request: Request, ctx: Context) -> Response {
   use <- wisp.require_method(request, Get)
   use visit <- require_visit(request, ctx)
   let background = people.background(ctx.people, ctx.company)
+  // The page that the person chose this on, where they return.
+  let #(home, page) = case list.key_find(wisp.get_query(request), "to") {
+    Ok("app") -> #(attempt_cookie.AwayPage, "/app/background")
+    Ok(_) | Error(Nil) -> #(attempt_cookie.OldPages, "/background")
+  }
   ask_for_grant(
     request,
     background,
     visit.person.id,
-    attempt_cookie.OldPages,
+    home,
     background.grant_url,
   )
-  |> result.lazy_unwrap(fn() { wisp.redirect("/background") })
+  |> result.lazy_unwrap(fn() { wisp.redirect(page) })
 }
 
 /// The person is signed in, whatever became of the grant.

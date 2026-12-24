@@ -5,35 +5,21 @@
 //// One local user is the administrator that the hub names at its start: they see
 //// every team and may create one, and the only person to add is themself.
 
-import audit
-import gleam/bool
-import gleam/dict
 import gleam/http.{Get, Post}
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
-import gleam/order
 import gleam/result
 import gleam/string
-import gleam/time/timestamp
 import hub/context.{type Context}
-import hub/record
 import hub/reply
 import hub/sign_in
-import hub/teams_pages.{Candidate, Change, Member}
+import hub/team_roles
+import hub/teams_pages
 import people.{type Visit}
 import rights
 import storage
 import wisp.{type Request, type Response}
-
-/// Why a change of a role was not made.
-type Unchanged {
-  Rights(rights.Refusal)
-  People(people.Refusal)
-  /// Unknown, disabled or has to sign in first.
-  NotActive
-  Database(storage.Failure)
-}
 
 /// `path` is what follows `/teams`.
 pub fn handle(request: Request, ctx: Context, path: List(String)) -> Response {
@@ -49,7 +35,7 @@ pub fn handle(request: Request, ctx: Context, path: List(String)) -> Response {
 }
 
 fn index(ctx: Context, visit: Visit) -> Response {
-  case rights.management(rights.postgres(ctx.db), person: visit.person.id) {
+  case team_roles.management(ctx, visit.person) {
     Ok(management) -> teams_pages.index(visit, management)
     Error(refusal) -> refuse(refusal)
   }
@@ -60,138 +46,21 @@ fn create(request: Request, ctx: Context, visit: Visit) -> Response {
   case list.key_find(fields, "team") {
     Error(Nil) -> wisp.bad_request("Missing team")
     Ok(name) ->
-      case
-        rights.create_team(
-          rights.postgres(ctx.db),
-          team: name,
-          person: visit.person.id,
-        )
-      {
-        Ok(_) -> wisp.redirect("/teams/" <> name)
+      case team_roles.create(ctx, visit.person, name) {
+        Ok(Nil) -> wisp.redirect("/teams/" <> name)
         Error(refusal) -> refuse(refusal)
       }
   }
 }
 
 fn team(ctx: Context, visit: Visit, name: String) -> Response {
-  // The roles come first: nobody's name is read for whoever may not see them.
-  case
-    rights.list_roles(
-      rights.postgres(ctx.db),
-      scope: "team/" <> name,
-      person: visit.person.id,
-    )
-  {
-    Error(refusal) -> {
-      record_refusal(ctx, visit, "team.read", refusal)
-      refuse(refusal)
-    }
-    Ok(changes) -> {
-      // The page is given only when the entry is written.
-      let entry = entry(visit, "team.read", "team/" <> name, audit.Allowed)
-      case ctx.record(entry), people.everybody(ctx.people) {
-        Ok(Nil), Ok(everybody) -> show(visit, name, changes, everybody)
-        Ok(Nil), Error(refusal) -> refuse_people(refusal)
-        Error(failure), _ -> {
-          wisp.log_error("access not recorded: " <> string.inspect(failure))
-          teams_pages.no_answer()
-        }
-      }
-    }
+  case team_roles.read(ctx, visit.person, name) {
+    Ok(team_roles.Roster(members:, candidates:, history:)) ->
+      teams_pages.team(visit, name, members, candidates, history)
+    Error(team_roles.Hidden(refusal)) -> refuse(refusal)
+    Error(team_roles.Nameless(refusal)) -> refuse_people(refusal)
+    Error(team_roles.NotRecorded) -> teams_pages.no_answer()
   }
-}
-
-/// The name in the path is the text of the caller and is not kept.
-fn record_refusal(
-  ctx: Context,
-  visit: Visit,
-  action: String,
-  refusal: rights.Refusal,
-) -> Nil {
-  case refusal {
-    rights.NotFound | rights.Denied | rights.Invalid(_) ->
-      record.keep(ctx, entry(visit, action, "team", audit.Denied))
-    rights.TeamExists
-    | rights.RoleChanged
-    | rights.LastAdministrator
-    | rights.AdministratorExists
-    | rights.TryAgain
-    | rights.Failed(_) -> Nil
-  }
-}
-
-fn entry(
-  visit: Visit,
-  action: String,
-  target: String,
-  outcome: audit.Outcome,
-) -> audit.Action {
-  record.action(audit.Person(visit.person.id), None, action, target, outcome)
-}
-
-fn show(
-  visit: Visit,
-  name: String,
-  changes: List(rights.RoleChange),
-  everybody: List(people.Listed),
-) -> Response {
-  let names =
-    everybody
-    |> list.map(fn(listed) { #(listed.person.id, label(listed.person)) })
-    |> dict.from_list
-  let called = fn(id) { dict.get(names, id) |> result.unwrap(id) }
-  // The changes come by member and number, so the last one of a member stays.
-  let last =
-    changes
-    |> list.map(fn(change) { #(change.member, change) })
-    |> dict.from_list
-  let members =
-    dict.values(last)
-    |> list.filter_map(fn(change) {
-      case change.role {
-        Some(role) ->
-          Ok(Member(
-            id: change.member,
-            name: called(change.member),
-            role:,
-            seen: change.number,
-          ))
-        None -> Error(Nil)
-      }
-    })
-    |> list.sort(fn(a, b) { string.compare(a.name, b.name) })
-  let candidates =
-    list.filter_map(everybody, fn(listed) {
-      let id = listed.person.id
-      let #(seen, role) = case dict.get(last, id) {
-        Ok(change) -> #(change.number, change.role)
-        Error(Nil) -> #(0, None)
-      }
-      case listed.status == people.Active && role == None {
-        True -> Ok(Candidate(id:, name: called(id), seen:))
-        False -> Error(Nil)
-      }
-    })
-  let history =
-    changes
-    |> list.sort(fn(a, b) {
-      timestamp.compare(a.changed_at, b.changed_at)
-      |> order.break_tie(int.compare(a.number, b.number))
-    })
-    |> list.map(fn(change) {
-      Change(
-        at: change.changed_at,
-        by: called(change.changed_by),
-        member: called(change.member),
-        role: change.role,
-      )
-    })
-  teams_pages.team(visit, name, members, candidates, history)
-}
-
-/// People choose their names, and two may choose the same one.
-fn label(person: people.Person) -> String {
-  person.name <> " (" <> string.slice(person.id, 0, 8) <> ")"
 }
 
 fn change(
@@ -203,18 +72,15 @@ fn change(
   use fields <- sign_in.form(request, ctx, visit.form_key)
   case target(fields), role(fields) {
     Ok(#(seen, member)), Ok(role) ->
-      case apply(ctx, visit, name, member, role, seen) {
+      case team_roles.change(ctx, visit.person, name, member, role, seen) {
         Ok(Nil) -> wisp.redirect("/teams/" <> name)
-        Error(Rights(refusal)) -> {
-          // The change ran in the transaction of this request, which is gone.
-          record_refusal(ctx, visit, "role.changed", refusal)
-          refuse(refusal)
-        }
-        Error(People(refusal)) -> refuse_people(refusal)
-        Error(NotActive) -> teams_pages.not_active()
-        Error(Database(storage.Unavailable)) -> teams_pages.no_answer()
-        Error(Database(storage.Constraint(_) as failure))
-        | Error(Database(storage.Defect(_) as failure)) ->
+        Error(team_roles.Rights(refusal)) -> refuse(refusal)
+        Error(team_roles.People(refusal)) -> refuse_people(refusal)
+        Error(team_roles.NotActive) -> teams_pages.not_active()
+        Error(team_roles.Database(storage.Unavailable)) ->
+          teams_pages.no_answer()
+        Error(team_roles.Database(storage.Constraint(_) as failure))
+        | Error(team_roles.Database(storage.Defect(_) as failure)) ->
           reply.defect("teams: " <> string.inspect(failure))
       }
     _, _ -> wisp.bad_request("Missing or invalid person or role")
@@ -236,41 +102,6 @@ fn role(fields: List(#(String, String))) -> Result(Option(rights.Role), Nil) {
     Ok("lead") -> Ok(Some(rights.Lead))
     Ok("none") -> Ok(None)
     _ -> Error(Nil)
-  }
-}
-
-/// The change and the check of the person in one transaction. The check comes
-/// second: the change holds the lock that `disable` needs to take roles away, so
-/// whoever is shut out meanwhile is seen here or loses the role afterwards.
-fn apply(
-  ctx: Context,
-  visit: Visit,
-  name: String,
-  member: String,
-  role: Option(rights.Role),
-  seen: Int,
-) -> Result(Nil, Unchanged) {
-  use tx <- storage.transaction(ctx.db, on_failure: Database)
-  use _ <- result.try(
-    rights.change_role(
-      rights.in_transaction(tx),
-      scope: "team/" <> name,
-      member:,
-      role:,
-      seen:,
-      person: visit.person.id,
-    )
-    |> result.map_error(Rights),
-  )
-  // A role may be taken away from anybody.
-  use <- bool.guard(when: role == None, return: Ok(Nil))
-  use active <- result.try(
-    people.is_active(people.in_transaction(tx), person_id: member)
-    |> result.map_error(People),
-  )
-  case active {
-    True -> Ok(Nil)
-    False -> Error(NotActive)
   }
 }
 
