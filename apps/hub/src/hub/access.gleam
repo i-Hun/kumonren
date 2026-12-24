@@ -270,17 +270,22 @@ fn is_active(context: Context, person_id: String) -> Result(Bool, Nil) {
 
 /// A key opens all files of a sandbox, so a turn gets one only for the sandbox
 /// of the owner of its session, and a turn of a team only for its own. The
-/// stored name may be another one: an old hub or an installation without
-/// sandboxes wrote the one of the local user.
+/// stored name may be another one: an old hub wrote the one of the local user.
+/// The empty name is no sandbox: a person's own agent works without one too, the
+/// agent of a team does not.
 pub fn is_own_sandbox(
-  sandbox: Sandbox,
+  context: Context,
   right: SessionRight,
   turn_id: String,
   name: String,
 ) -> Bool {
   case right.team {
     Some(_) -> name == sessions.sandbox_operations.turn_name(turn_id)
-    None -> name == sandbox.name_of(right.person)
+    None -> {
+      let own =
+        option.map(context.sandbox, fn(all) { all.name_of(right.person) })
+      name == "" || own == Some(name)
+    }
   }
 }
 

@@ -23,6 +23,28 @@ fn append(
   })
 }
 
+pub fn the_opening_is_the_replay_input_of_the_first_batch_test() -> Nil {
+  use store, db <- support.with_store
+  let turn_id = support.fresh_turn()
+  assert history.opening(db, turn_id:) == Ok(None)
+  let events = [Said(System("rules")), Said(User("task"))]
+  assert append(db, turn_id, "open", events, Some("opening"))
+    == Ok(history.Written)
+  assert append(db, turn_id, "more", [Said(User("more"))], Some("later"))
+    == Ok(history.Written)
+  assert history.opening(db, turn_id:) == Ok(Some("opening"))
+
+  // A batch without replay input, and an event from before there were batches.
+  let without = support.fresh_turn()
+  assert append(db, without, "open", events, None) == Ok(history.Written)
+  assert history.opening(db, turn_id: without) == Ok(None)
+  let old = support.fresh_turn()
+  assert history.record_event(store, old, "open", Said(User("task")))
+    == Ok(history.Added(1))
+  assert history.opening(db, turn_id: old) == Ok(None)
+  assert history.opening(db, turn_id: "") == Error(history.InvalidTurnId)
+}
+
 pub fn a_batch_round_trips_without_changing_the_normal_history_test() -> Nil {
   use store, db <- support.with_store
   let turn_id = support.fresh_turn()

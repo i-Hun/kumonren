@@ -15,6 +15,8 @@
 #   KUMOREN_MODEL_URL   OpenAI-compatible base URL, such as https://gateway/v1
 #   KUMOREN_MODEL_KEY, KUMOREN_MODEL_TIMEOUT_SECONDS   its key; at most 600
 #   KUMOREN_MAX_OUTPUT_TOKENS, KUMOREN_BUDGET_MICRO, KUMOREN_TURN_LIMIT_MICRO
+#     each of the two limits must pay for one model request, or the hub does not
+#     start
 #   KUMOREN_CONTEXT_TOKENS   context of the model with its answer; a byte is a token
 #   KUMOREN_TURN_REQUEST_LIMIT   model requests of one turn
 #   KUMOREN_CLAIM_SECONDS   optional, 3 to 900, 60 without it: how long a turn stays
@@ -79,9 +81,9 @@ hub:
     # sign in again every 15 minutes.
     scopes: []
   # A ConfigMap with the two reports to compare, under the keys reportKeys names.
-  # The hub reads them at start. Without reports a turn needs launcher.enabled,
-  # which runs the personal agent. A report is stored once under its key without
-  # .json: changed text needs a new key, or the hub does not start.
+  # The hub reads them at start. Without reports it runs the personal agent. A
+  # report is stored once under its key without .json: changed text needs a new
+  # key, or the hub does not start.
   reportsConfigMap: ""
   reportKeys: [a.json, b.json]
   resources:
@@ -103,7 +105,10 @@ engine:
     requests: {cpu: 50m, memory: 128Mi}
     limits: {memory: 512Mi}
 
-# Enable the launcher for the personal agent. Only the hub and launcher share
+# Enable the launcher to give the personal agent a sandbox for commands and files.
+# Agents of teams need it. Without it the personal agent has only the tools of the
+# hub. A turn that began without a sandbox ends without one; a turn that began with
+# one waits while the launcher is off. Only the hub and launcher share
 # LAUNCHER_TOKEN. The engine gets a key for one sandbox from the hub.
 # Use a dedicated namespace. Install the admin policy first and check admission
 # before use (deploy/dev.example.yaml). The Role grants access to other pods.

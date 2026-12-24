@@ -1,7 +1,8 @@
 -- Lock the parent of the oldest candidate; recheck eligibility in a fresh
 -- statement before giving the turn to an engine. A turn keeps the sandbox of
 -- its first claim, before that it is the one of its session. Without sandboxes
--- ($1 is false) every turn has the empty name.
+-- ($1 is false) every turn has the empty name. A turn that began with it keeps
+-- it: sandboxes switched on later are for the next turn.
 --
 -- Idle engines ask all the time, so this walks turn_running in its order and
 -- stops at the first free turn. Only a turn of `local` reads the running turns.
@@ -18,17 +19,21 @@ where t.state = 'running'
   and (t.claim_key is null or t.lease_expires_at <= clock_timestamp())
   -- A turn that waits for a person is nobody's until the deadline.
   and (t.waiting_until is null or t.waiting_until <= clock_timestamp())
-  and (t.sandbox_name is null or (t.sandbox_name <> '') = $1::bool)
+  -- A turn that began in a sandbox needs sandboxes. While it waited for a person
+  -- it gave up the name, so a claimed turn without a name began in one too.
+  and ($1::bool or t.sandbox_name = ''
+    or (t.sandbox_name is null and t.claim_key is null))
   -- Skip blocked candidates before taking locks or writing a provisional lease.
-  and (not $1::bool or not exists (
+  -- Nothing blocks a turn without a sandbox.
+  and (not $1::bool or t.sandbox_name = '' or not exists (
     select 1 from sessions.sandbox_operation pending
     where pending.sandbox_name = coalesce(t.sandbox_name, s.sandbox_name)
       and pending.finished_at is null
       and pending.turn_id <> t.turn_id
   ))
   -- Only this turn may resume in a busy sandbox. Reports use no sandbox. The
-  -- name of a candidate is never empty here; `<> ''` only lets the index
-  -- one_running_turn_per_sandbox answer.
+  -- empty name is no sandbox, so `<> ''` keeps a turn with it free. It is also
+  -- what lets the index one_running_turn_per_sandbox answer.
   and (not $1::bool or not exists (
     select 1 from sessions.turn busy
     where busy.sandbox_name = coalesce(t.sandbox_name, s.sandbox_name)

@@ -159,13 +159,9 @@ pub fn record_batch(
   events events: List(Event),
   replay replay: Option(String),
 ) -> Result(WriteResult, Refusal) {
-  record.handle_all(
-    record_postgres.append_all(tx, turn_id, _),
-    turn_id,
-    request_key,
-    list.map(events, event_to_domain),
-    replay,
-  )
+  let append = record_postgres.append_all(tx, turn_id, _)
+  let events = list.map(events, event_to_domain)
+  record.handle_all(append, turn_id, request_key, events, replay)
   |> result.map(fn(receipts) {
     case receipts {
       [ports.Added(_), ..] -> Written
@@ -207,6 +203,14 @@ pub fn read_batches(
   list.map(batches, fn(batch) {
     Batch(batch.replay, list.map(batch.events, domain_event_to_public))
   })
+}
+
+/// The replay input of the first batch, if there is one.
+pub fn opening(
+  db: pog.Connection,
+  turn_id turn_id: String,
+) -> Result(Option(String), Refusal) {
+  result.map_error(read.fetch(read_postgres.opening(db, _), turn_id), not_read)
 }
 
 fn not_read(refusal: read.Refusal) -> Refusal {

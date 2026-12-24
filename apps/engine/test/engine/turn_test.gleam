@@ -177,9 +177,9 @@ pub fn a_lost_finish_is_repeated_with_the_same_key_test() -> Nil {
   assert list.unique(finishes) == ["finish"]
 }
 
-pub fn a_turn_without_two_reports_asks_no_model_test() -> Nil {
+pub fn a_turn_with_one_report_asks_no_model_test() -> Nil {
   let calls = process.new_subject()
-  assert fake_hub.run(hub(calls, honest), claimed([]))
+  assert fake_hub.run(hub(calls, honest), claimed(["a"]))
     == turn.Failed("no_reports")
   assert keys(received(calls)) == ["fail"]
 }

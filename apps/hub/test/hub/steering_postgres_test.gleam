@@ -290,7 +290,7 @@ pub fn an_unsent_reservation_already_pins_the_input_test() -> Nil {
 
 pub fn only_the_matching_journal_batch_acknowledges_the_read_prefix_test() -> Nil {
   use database <- support.with_database
-  let ctx = support.hub(database, None)
+  let ctx = support.hub(database, None) |> support.comparing
   let id = support.fresh("session")
   let turn = support.claimed(ctx, id)
   let tool = history.ModelReply("", "", [history.ToolCall("a", "read", "{}")])

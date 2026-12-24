@@ -16,6 +16,7 @@ import hub/mattermost/settings as mattermost_settings
 import hub/mcp/settings as mcp_settings
 import hub/model_profile.{type ModelProfile}
 import hub/model_retry
+import hub/provider_setting
 import hub/reports
 import hub/turn_key_setting
 import hub/web_ui
@@ -78,6 +79,7 @@ pub type Config {
 pub type ConfigError {
   Missing(name: String)
   Invalid(name: String)
+  TooLow(name: String, needed: Int)
   Served(name: String)
 }
 
@@ -188,7 +190,10 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     Some(launcher) -> [launcher.token, ..secrets]
     None -> secrets
   }
-  use provider <- result.try(provider(get, secrets, timeout_seconds))
+  use provider <- result.try(
+    provider_setting.read(get, secrets, timeout_seconds)
+    |> result.map_error(problem),
+  )
   use retry <- result.try(
     model_retry.policy(timeout_seconds)
     |> result.replace_error(Invalid("KUMOREN_MODEL_TIMEOUT_SECONDS")),
@@ -199,8 +204,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use mcp <- result.try(
     mcp_settings.read(get, secrets) |> result.map_error(problem),
   )
-  use budget_micro <- result.try(positive(get, "KUMOREN_BUDGET_MICRO"))
-  use turn_limit_micro <- result.try(positive(get, "KUMOREN_TURN_LIMIT_MICRO"))
+  let limit = limit(get, _, models.smallest_request_micro(route))
+  use budget_micro <- result.try(limit("KUMOREN_BUDGET_MICRO"))
+  use turn_limit_micro <- result.try(limit("KUMOREN_TURN_LIMIT_MICRO"))
   use turn_request_limit <- result.try(positive(
     get,
     "KUMOREN_TURN_REQUEST_LIMIT",
@@ -300,6 +306,13 @@ fn positive(get: Get, name: String) -> Result(Int, ConfigError) {
   }
 }
 
+/// A lower limit would refuse the first model request of every turn.
+fn limit(get: Get, name: String, needed: Int) -> Result(Int, ConfigError) {
+  use value <- result.try(positive(get, name))
+  use <- bool.guard(value < needed, Error(TooLow(name:, needed:)))
+  Ok(value)
+}
+
 fn within(
   get: Get,
   name: String,
@@ -365,32 +378,15 @@ fn model_timeout_seconds(get: Get) -> Result(Int, ConfigError) {
   Ok(seconds)
 }
 
-/// The key of the provider is its own secret: the engine must not hold it.
-fn provider(
-  get: Get,
-  other_secrets: List(String),
-  timeout_seconds: Int,
-) -> Result(models.Provider, ConfigError) {
-  use url <- result.try(required(get, "KUMOREN_MODEL_URL"))
-  use key <- result.try(required(get, "KUMOREN_MODEL_KEY"))
-  use <- bool.guard(
-    when: list.contains(other_secrets, key),
-    return: Error(Invalid("KUMOREN_MODEL_KEY")),
-  )
-  models.openai_provider(url:, key:, timeout_ms: timeout_seconds * 1000)
-  |> result.map_error(fn(invalid) {
-    case invalid.field {
-      "url" -> Invalid("KUMOREN_MODEL_URL")
-      "key" -> Invalid("KUMOREN_MODEL_KEY")
-      _ -> Invalid("KUMOREN_MODEL_TIMEOUT_SECONDS")
-    }
-  })
-}
-
 pub fn describe(error: ConfigError) -> String {
   case error {
     Missing(name:) -> name <> " is not set"
     Invalid(name:) -> name <> " has an invalid value"
+    TooLow(name:, needed:) ->
+      name
+      <> " is too low for any turn: one model request may cost "
+      <> int.to_string(needed)
+      <> " microdollars"
     Served(name:) -> name <> " is a path that the hub already serves"
   }
 }
