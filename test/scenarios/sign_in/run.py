@@ -2,18 +2,24 @@
 """Sign-in of people of a company at a real Keycloak, and at a provider that lies.
 
 Criteria of #55: sign-in against a real server, and access that was taken away ends
-an open session. The unit tests of packages/people and apps/hub cover the rest.
+an open session. Criterion of #222: the callback path is a setting. The unit tests of
+packages/people and apps/hub cover the rest.
 """
 
 import json
+import re
 import secrets
+import subprocess
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import liar
 from stack import HUB, KEYCLOAK, Browser, Stack, check, same
 
-PASSWORDS = {"ada": secrets.token_hex(16), "bob": secrets.token_hex(16)}
+PASSWORDS = {name: secrets.token_hex(16) for name in ("ada", "bob", "eve")}
+CHART = Path(__file__).resolve().parents[3] / "deploy/helm/kumoren"
+CALLBACK = "KUMOREN_OIDC_CALLBACK_PATH"
 
 
 def realm(client_secret):
@@ -30,10 +36,10 @@ def realm(client_secret):
         "clients": [{
             "clientId": "kumoren", "secret": client_secret, "publicClient": False,
             "standardFlowEnabled": True, "directAccessGrantsEnabled": False,
-            "redirectUris": [f"{HUB}/auth/callback"],
+            "redirectUris": [f"{HUB}/auth/callback", f"{HUB}/oauth2/callback"],
             "attributes": {"pkce.code.challenge.method": "S256"},
         }],
-        "users": [person("ada"), person("bob")],
+        "users": [person(name) for name in PASSWORDS],
     }
 
 
@@ -199,6 +205,53 @@ def the_installation_shuts_a_person_out(stack, bob):
     print("ok: a command names the administrator, and another one shuts them out")
 
 
+def callback_path_in_the_chart(stack, path):
+    """What the chart gives the hub for this `hub.signIn.callbackPath`."""
+    values = {
+        "issuer": stack.settings["KUMOREN_OIDC_ISSUER"],
+        "clientId": stack.settings["KUMOREN_OIDC_CLIENT_ID"],
+        "publicUrl": stack.settings["KUMOREN_PUBLIC_URL"],
+        "callbackPath": path,
+    }
+    command = ["helm", "template", "kumoren", str(CHART), "--kube-version", "1.32.1",
+               "--show-only", "templates/hub.yaml"]
+    for name, value in values.items():
+        command += ["--set", f"hub.signIn.{name}={value}"]
+    text = subprocess.run(command, check=True, text=True, stdout=subprocess.PIPE).stdout
+    found = re.search(rf'name: {CALLBACK}, value: "([^"]*)"', text)
+    check(found, f"the chart does not set {CALLBACK}")
+    return found[1]
+
+
+def another_callback_path(stack):
+    path = callback_path_in_the_chart(stack, "/oauth2/callback")
+    same(path, "/oauth2/callback", "the callback path in the chart")
+    stack.settings[CALLBACK] = path
+    stack.compose("up", "--detach", "--wait", "hub")
+    eve = Browser(stack)
+    stack.until(lambda: eve.open(f"{HUB}/login/company").status == 303,
+                "settings of Keycloak in the hub with another callback path")
+    back = eve.sign_in("eve", PASSWORDS["eve"])
+    check(back.startswith(f"{HUB}/oauth2/callback?"), "Keycloak sent Eve to another address")
+    same(eve.is_in(), True, "Eve")
+    same(eve.open(f"{HUB}/auth/callback").status, 404, "the default callback path")
+
+    stack.settings[CALLBACK] = "/login/company"
+    try:
+        # With a limit of time, or a hub that does start would run for ever.
+        stack.compose("run", "--rm", "--no-TTY", "--no-deps", "--entrypoint", "timeout",
+                      "hub", "60", "/app/entrypoint.sh", "run")
+    except RuntimeError as error:
+        check(f"{CALLBACK} is a path that the hub already serves" in str(error),
+              f"the hub stopped for another reason: {error}")
+    else:
+        raise AssertionError("the hub started with a callback path that it serves")
+    finally:
+        # The next start of the hub has the default again.
+        del stack.settings[CALLBACK]
+    print("ok: the chart sets another callback path, and a path of the hub stops the start")
+
+
 def main():
     with Stack(realm) as stack:
         browser = Browser(stack)
@@ -217,6 +270,7 @@ def main():
         code = bob.sign_in("bob", PASSWORDS["bob"])
         nothing_secret_is_logged(stack, [code])
         the_installation_shuts_a_person_out(stack, bob)
+        another_callback_path(stack)
         liar.scenario(stack)
 
 

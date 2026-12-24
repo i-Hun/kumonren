@@ -7,10 +7,12 @@ import gleam/json
 import gleam/list
 import gleam/option.{None}
 import gleam/string
+import hub/api_session_support
 import hub/company_people
 import hub/context.{type Context}
 import hub/openapi.{type Operation, Operation}
 import hub/openapi_broken as broken
+import hub/openapi_browser_session_calls
 import hub/openapi_calls
 import hub/openapi_card_calls
 import hub/openapi_event_calls
@@ -28,6 +30,8 @@ import wisp/simulate
 pub fn every_documented_operation_answers_as_described_test() -> Nil {
   use of <- list.each(openapi.documented_operations(openapi.document()))
   case of.method, of.path {
+    _, "/api/v1/sign-in" | _, "/api/v1/browser-session" | _, "/api/v1/me" ->
+      openapi_browser_session_calls.session_operation(of)
     Post, "/api/v1/sessions/{name}/messages" -> send_message(of)
     Get, "/api/v1/sessions/{name}" -> read_session(of)
     Post, "/api/v1/sessions/{name}/turns/{turn_id}/stop" -> stop_turn(of)
@@ -73,6 +77,7 @@ fn send_message(of: Operation) -> Nil {
       message(session, "r-2", "Hello"),
     ),
     try(context, 401, openapi_calls.without_token(request)),
+    try(context, 403, api_session_support.without_form_key(context, request)),
     try(context, 404, message(foreign(context), "r-1", "Hello")),
     try(
       context,
@@ -218,6 +223,12 @@ fn stop_turn(of: Operation) -> Nil {
       of,
       401,
       openapi_calls.without_token(stop_request(queued, id)),
+    ),
+    openapi_calls.expect(
+      context,
+      of,
+      403,
+      api_session_support.without_form_key(context, stop_request(queued, id)),
     ),
     stop(context, 404, support.fresh("s"), id),
     stop(context, 404, queued, support.fresh("turn")),
