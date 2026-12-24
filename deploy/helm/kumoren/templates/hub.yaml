@@ -24,7 +24,9 @@ spec:
           image: {{ .Values.images.mcpCertificates | quote }}
           {{- include "kumoren.container" . | nindent 10 }}
             runAsUser: 10001
-          args: [generate-certs, --output-dir, /keys, --server-san, localhost]
+          # The volume root belongs to root; generate-certs can set permissions only
+          # on a directory it creates.
+          args: [generate-certs, --output-dir, /keys/pki, --server-san, localhost]
           env:
             - {name: HOME, value: /keys}
             - {name: OPENSHELL_TELEMETRY_ENABLED, value: "false"}
@@ -39,7 +41,7 @@ spec:
             - sh
             - -ec
             - |
-              cd /keys
+              cd /keys/pki
               install -m 0400 ca.crt server/tls.crt server/tls.key /hub/
               install -m 0400 ca.crt client/tls.crt client/tls.key /gateway/
               echo '{}' > /config/config.json
