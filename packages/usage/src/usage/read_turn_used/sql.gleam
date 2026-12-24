@@ -1,0 +1,51 @@
+//// This module contains the code to run the sql queries defined in
+//// `./src/usage/read_turn_used/sql`.
+//// > 🐿️ This module was generated automatically using v4.7.0 of
+//// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+////
+
+import gleam/dynamic/decode
+import pog
+
+/// A row you get from running the `sum_turn_used` query
+/// defined in `./src/usage/read_turn_used/sql/sum_turn_used.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type SumTurnUsedRow {
+  SumTurnUsedRow(used_micro: Int, requests: Int)
+}
+
+/// What the turn holds without one request: money and requests, counted like the
+/// limits of the turn. A repeat of that request gets the same numbers.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn sum_turn_used(
+  db: pog.Connection,
+  r_turn_id: String,
+  arg_2: String,
+) -> Result(pog.Returned(SumTurnUsedRow), pog.QueryError) {
+  let decoder = {
+    use used_micro <- decode.field(0, decode.int)
+    use requests <- decode.field(1, decode.int)
+    decode.success(SumTurnUsedRow(used_micro:, requests:))
+  }
+
+  "-- What the turn holds without one request: money and requests, counted like the
+-- limits of the turn. A repeat of that request gets the same numbers.
+select
+  coalesce(sum(coalesce(c.cost_micro, r.maximum_micro)), 0)::bigint as used_micro,
+  count(*) as requests
+from usage.reservation r
+left join usage.charge c on c.request_id = r.request_id
+where r.turn_id = $1 and r.request_id <> $2 and r.state <> 'released';
+"
+  |> pog.query
+  |> pog.parameter(pog.text(r_turn_id))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

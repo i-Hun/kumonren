@@ -4,6 +4,7 @@ import gleam/erlang/process
 import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{Some}
+import gleam/string
 import hub/context.{type Context, Context}
 import hub/support
 import sessions
@@ -125,4 +126,62 @@ pub fn the_engine_cannot_raise_a_limit_test() {
   assert ask(context, turn, input, [])
     == #(422, "{\"error\":\"invalid_input\"}")
   assert support.count(sends) == 0
+}
+
+fn record(context: Context, turn: Turn, kind: String, extra) -> Nil {
+  let event = json.object([#("kind", json.string(kind)), ..extra])
+  let events = json.preprocessed_array([event])
+  let assert #(200, _) = call(context, turn, "events", [#("events", events)])
+  Nil
+}
+
+fn working_copy(context: Context, turn: Turn, tools_bytes: Int) -> String {
+  let body = [#("tools_bytes", json.int(tools_bytes))]
+  let assert #(200, copy) = call(context, turn, "context", body)
+  copy
+}
+
+pub fn the_model_reads_what_is_left_of_its_turn_test() {
+  let sends = process.new_subject()
+  let provider = support.provider(sends, support.model, fn() { Nil })
+  let context =
+    Context(
+      ..support.hub(support.database(), Some(provider)),
+      turn_request_limit: 9,
+      input_tokens: 8192,
+    )
+  let turn = claimed(context, support.fresh("s"))
+  record(context, turn, "user", [#("text", json.string("task"))])
+  // Nothing is used yet.
+  assert !string.contains(working_copy(context, turn, 0), "status line")
+
+  let ask_model = fn(key) {
+    let path = "/internal/v1/turns/" <> turn.id <> "/model-calls"
+    let body = [
+      #("model", json.string(support.model)),
+      #("input", json.string(messages)),
+    ]
+    let assert #(200, _) =
+      support.send(context, support.post(path, turn.token, key, body))
+    Nil
+  }
+  ask_model("model-1")
+  record(context, turn, "assistant", [
+    #("text", json.string("I read")),
+    #("reasoning", json.string("")),
+    #("tool_calls", json.preprocessed_array([])),
+  ])
+  let copy = working_copy(context, turn, 0)
+  assert string.contains(copy, "Model requests: 1 of 9 used.")
+  assert string.ends_with(copy, "without your answer.\"}]}")
+
+  // The answer of the second request is saved, but its engine is gone. The next
+  // engine must send the same input, or the hub refuses the repeat.
+  ask_model("model-2")
+  assert working_copy(context, turn, 0) == copy
+  // The line is no part of the history.
+  let assert #(200, journal) = call(context, turn, "history", [])
+  assert !string.contains(journal, "status line")
+  // Without room for the line the request goes without it.
+  assert !string.contains(working_copy(context, turn, 7900), "status line")
 }
