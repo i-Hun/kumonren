@@ -154,7 +154,7 @@ pub fn save_draft(
     save_draft_handler.Command(
       scopes:,
       scope: record.scope,
-      kind: to_kind(record.kind),
+      kind: kind_to_domain(record.kind),
       name: record.name,
       version:,
       body:,
@@ -185,11 +185,11 @@ pub fn change_state(
     change_state_handler.Command(
       scopes:,
       scope: record.scope,
-      kind: to_kind(record.kind),
+      kind: kind_to_domain(record.kind),
       name: record.name,
       version:,
       sha256:,
-      step: to_step(step),
+      step: step_to_domain(step),
       person:,
     ),
   )
@@ -213,7 +213,7 @@ pub fn move_label(
     move_label_handler.Command(
       scopes:,
       scope: record.scope,
-      kind: to_kind(record.kind),
+      kind: kind_to_domain(record.kind),
       name: record.name,
       label:,
       version:,
@@ -237,7 +237,7 @@ pub fn read_version(
     read_version_handler.Command(
       scopes:,
       scope: record.scope,
-      kind: to_kind(record.kind),
+      kind: kind_to_domain(record.kind),
       name: record.name,
       selector: case selector {
         Numbered(number) -> domain.Numbered(number)
@@ -265,7 +265,7 @@ pub fn list_labelled(
     store,
     list_labelled_handler.Command(
       scopes:,
-      kind: to_kind(kind),
+      kind: kind_to_domain(kind),
       singles:,
       label:,
     ),
@@ -280,7 +280,7 @@ pub fn list_newest(
   scopes scopes: List(String),
   kind kind: Kind,
 ) -> Result(List(#(Record, Version)), Refusal) {
-  list_newest_handler.handle(store, scopes, to_kind(kind))
+  list_newest_handler.handle(store, scopes, kind_to_domain(kind))
   |> answer(list.map(_, listed(_, kind)))
 }
 
@@ -294,7 +294,7 @@ pub fn read_history(
     read_history_handler.Command(
       scopes:,
       scope: record.scope,
-      kind: to_kind(record.kind),
+      kind: kind_to_domain(record.kind),
       name: record.name,
     ),
   )
@@ -314,7 +314,7 @@ fn listed(listed: domain.Listed, kind: Kind) -> #(Record, Version) {
   #(Record(scope:, kind:, name:), version(found))
 }
 
-fn to_kind(kind: Kind) -> domain.Kind {
+fn kind_to_domain(kind: Kind) -> domain.Kind {
   case kind {
     Skill -> domain.Skill
     McpServer -> domain.McpServer
@@ -322,7 +322,7 @@ fn to_kind(kind: Kind) -> domain.Kind {
   }
 }
 
-fn to_step(step: Step) -> domain.Step {
+fn step_to_domain(step: Step) -> domain.Step {
   case step {
     Submit -> domain.Submit
     Publish -> domain.Publish

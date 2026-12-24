@@ -3,14 +3,14 @@
 import approvals
 import gleam/bit_array
 import gleam/crypto
-import gleam/http/request
+import gleam/http/request.{type Request as HttpRequest}
 import gleam/json
 import gleam/result
 import gleam/string
 import mcp_hub
 import models
 import sessions
-import wisp.{type Request, type Response}
+import wisp.{type Response}
 
 pub fn ok(fields: List(#(String, json.Json)), status: Int) -> Response {
   json.object(fields)
@@ -28,14 +28,14 @@ pub fn defect(detail: String) -> Response {
   problem("internal", 500)
 }
 
-pub fn bearer(request: Request) -> Result(String, Nil) {
+pub fn bearer(request: HttpRequest(body)) -> Result(String, Nil) {
   case request.get_header(request, "authorization") {
     Ok("Bearer " <> token) -> Ok(token)
     _ -> Error(Nil)
   }
 }
 
-pub fn has_token(request: Request, token: String) -> Bool {
+pub fn has_token(request: HttpRequest(body), token: String) -> Bool {
   let given = bearer(request) |> result.unwrap("")
   crypto.secure_compare(
     bit_array.from_string(given),

@@ -30,10 +30,7 @@ pub fn handle(
   let id = secret.digest(secret)
   use found <- result.try(store.read_session(id) |> result.map_error(broken))
   use session <- result.try(option.to_result(found, NotSignedIn))
-  let issuer =
-    option.map(provider, fn(provider) { provider.issuer })
-    |> option.unwrap(domain.local_issuer)
-  case domain.judge(session, issuer), provider {
+  case domain.judge(session, ports.issuer(provider)), provider {
     domain.Good, _ -> {
       use _ <- result.map(case session.idle >= seen_every {
         True -> store.seen(id) |> result.map_error(broken)

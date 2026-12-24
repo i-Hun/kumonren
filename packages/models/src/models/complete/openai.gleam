@@ -85,10 +85,7 @@ fn send(
   endpoint: Endpoint,
   wanted: ports.Request,
 ) -> Result(domain.Answer, ports.Interrupted) {
-  use asked <- result.try(
-    input.parse(wanted.input)
-    |> result.replace_error(ports.Interrupted(domain.Unusable("invalid_input"))),
-  )
+  let asked = input.content(wanted.input)
   use body <- result.try(
     body.encode(wanted, asked)
     |> result.replace_error(ports.Interrupted(domain.Unusable("unknown_image"))),

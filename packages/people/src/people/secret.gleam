@@ -67,3 +67,19 @@ fn key(secret: Secret, use_for: String) -> BitArray {
 fn encode(bytes: BitArray) -> String {
   bit_array.base64_url_encode(bytes, False)
 }
+
+/// The key that a form of the session with this cookie carries.
+pub fn form_key(cookie: String) -> String {
+  case from_text(cookie) {
+    Ok(secret) -> value_for(secret, "form")
+    // Fits no form.
+    Error(Nil) -> value_for(new(), "form")
+  }
+}
+
+/// A new id of a person.
+pub fn new_id() -> String {
+  crypto.strong_random_bytes(16)
+  |> bit_array.base16_encode
+  |> string.lowercase
+}
