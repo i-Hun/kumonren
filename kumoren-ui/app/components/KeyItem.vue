@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { components } from '~/types/api'
+import type { Outcome } from '~/utils/outcome'
 
 type Key = components['schemas']['Key']
 
@@ -10,10 +11,10 @@ const props = defineProps<{
   limitable: boolean
   /** One of somebody else, so it says whose it is. */
   managed?: boolean
-  change: (send: () => Promise<{ error?: unknown; response: Response }>) => Promise<boolean>
+  change: (send: () => Promise<Outcome<unknown>>) => Promise<boolean>
 }>()
 
-const api = useHubApi()
+const api = useHub()
 /** What the person is about to do and has to confirm. */
 const chosen = ref<'revoke' | 'limit'>()
 const newLimit = ref('')
@@ -46,12 +47,14 @@ async function setLimit() {
   const limitMicro = microdollars(newLimit.value)
   if (limitMicro === undefined) return
   const body = { limit_micro: limitMicro }
-  const done = await props.change(() => api.PUT('/api/v1/keys/{id}', { params: path.value, body }))
+  const done = await props.change(() =>
+    outcome(api.PUT('/api/v1/keys/{id}', { params: path.value, body })),
+  )
   if (done) chosen.value = undefined
 }
 
 function revoke() {
-  return props.change(() => api.DELETE('/api/v1/keys/{id}', { params: path.value }))
+  return props.change(() => outcome(api.DELETE('/api/v1/keys/{id}', { params: path.value })))
 }
 </script>
 

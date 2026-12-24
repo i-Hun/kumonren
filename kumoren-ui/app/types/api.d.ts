@@ -33,7 +33,7 @@ export interface paths {
                         } | {
                             /** @enum {string} */
                             kind: "company";
-                            /** @description A page of the hub that leads to the provider of the company. */
+                            /** @description A page of the hub that leads to the provider of the company. The person comes back to /app/. */
                             path: string;
                         };
                     };
@@ -190,6 +190,50 @@ export interface paths {
                             person: components["schemas"]["Person"];
                             /** @description For the header x-form-key. Null for the bearer token, which needs none. */
                             form_key: string | null;
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The teams whose agent the person may ask, and the model that the hub is set to use. The personal agent is always there. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The teams and the model. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            model: string;
+                            /** @enum {string} */
+                            profile: "free" | "guided";
+                            teams: string[];
                         };
                     };
                 };
@@ -4258,11 +4302,15 @@ export interface components {
         Turn: {
             turn_id: string;
             cost: components["schemas"]["Cost"];
+            models: components["schemas"]["Models"];
+            steps: components["schemas"]["Steps"];
             /** @enum {string} */
             state: "running" | "stopping" | "stopped";
         } | {
             turn_id: string;
             cost: components["schemas"]["Cost"];
+            models: components["schemas"]["Models"];
+            steps: components["schemas"]["Steps"];
             /** @enum {string} */
             state: "waiting";
             approval?: components["schemas"]["Approval"];
@@ -4270,6 +4318,8 @@ export interface components {
         } | {
             turn_id: string;
             cost: components["schemas"]["Cost"];
+            models: components["schemas"]["Models"];
+            steps: components["schemas"]["Steps"];
             /** @enum {string} */
             state: "done";
             answer: string;
@@ -4277,10 +4327,42 @@ export interface components {
         } | {
             turn_id: string;
             cost: components["schemas"]["Cost"];
+            models: components["schemas"]["Models"];
+            steps: components["schemas"]["Steps"];
             /** @enum {string} */
             state: "failed";
             code: string;
         } | null;
+        /** @description The models that answered in the turn, each once. */
+        Models: string[];
+        /** @description What the agent did, in order. A long text is cut and says so. */
+        Steps: components["schemas"]["Step"][];
+        Step: {
+            /** @enum {string} */
+            kind: "model_call";
+            model: string;
+            /** @enum {string} */
+            outcome: "answered" | "not_yet" | "unknown" | "not_sent";
+        } | {
+            /** @enum {string} */
+            kind: "tool_call";
+            name: string;
+            arguments: string;
+            /** @enum {string} */
+            outcome: "returned" | "started" | "not_yet" | "held" | "unknown" | "none";
+            result: string | null;
+        } | {
+            /** @enum {string} */
+            kind: "document_read";
+            name: string;
+        } | {
+            /** @enum {string} */
+            kind: "approval";
+            /** @enum {string} */
+            event: "asked" | "approved" | "denied" | "used" | "cancelled";
+            tool: string;
+            person: string | null;
+        };
         Message: {
             sequence: number;
             text: string;

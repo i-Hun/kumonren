@@ -14,8 +14,8 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ answered: [] }>()
 
-const api = useHubApi()
-const { me } = useSession()
+const api = useHub()
+const session = useSessionStore()
 const keys = retryKeys()
 const problem = ref('')
 const busy = ref(false)
@@ -24,7 +24,7 @@ const note = ref('')
 const parent = ref<string>()
 const assignee = ref('')
 
-const actions = computed(() => actionsFor(props.task, me.value?.id ?? '', props.run))
+const actions = computed(() => actionsFor(props.task, session.person?.id ?? '', props.run))
 const can = (action: Action) => actions.value.includes(action)
 
 // What is chosen follows the task, until the person chooses.
@@ -36,7 +36,7 @@ watch(
 const assignees = computed(() => {
   const items = [
     { value: 'nobody', label: 'Nobody' },
-    { value: me.value?.id ?? '', label: 'Me' },
+    { value: session.person?.id ?? '', label: 'Me' },
     { value: agent, label: 'The agent' },
   ]
   const now = props.task.assignee
@@ -57,19 +57,21 @@ async function act(request: Request) {
   busy.value = true
   problem.value = ''
   const press = { task: props.task.id, ...request }
-  const { error, response } = await api.POST('/api/v1/teams/{team}/board/{task}/actions', {
-    params: {
-      path: { team: props.team, task: props.task.id },
-      header: { 'idempotency-key': keys.of(press) },
-    },
-    body: request,
-  })
-  keys.answered(press, response.status)
-  if (response.ok) {
+  const done = await outcome(
+    api.POST('/api/v1/teams/{team}/board/{task}/actions', {
+      params: {
+        path: { team: props.team, task: props.task.id },
+        header: { 'idempotency-key': keys.of(press) },
+      },
+      body: request,
+    }),
+  )
+  keys.answered(press, done.ok ? 200 : done.status)
+  if (done.ok) {
     result.value = ''
     note.value = ''
     parent.value = undefined
-  } else problem.value = problemText(error, response.status)
+  } else problem.value = problemText(done)
   busy.value = false
   emit('answered')
 }

@@ -7,6 +7,7 @@ import gleam/http/request.{type Request as HttpRequest} as http_request
 import gleam/http/response.{type Response as HttpResponse}
 import gleam/list
 import gleam/result
+import hub/agents_api
 import hub/api_caller.{type Caller}
 import hub/browser_session_api
 import hub/context.{type Context}
@@ -66,6 +67,7 @@ pub fn routes() -> List(Route) {
       WithoutSession(browser_session_api.sign_out),
     ),
     Route(Get, ["me"], AboutCaller(browser_session_api.me)),
+    Route(Get, ["agents"], Answer(agents_api.index)),
     Route(Get, ["keys"], Answer(keys_api.index)),
     Route(Post, ["keys"], Answer(new_key_api.create)),
     Route(Post, ["teams", "{team}", "keys"], Answer(new_key_api.create_of_team)),
