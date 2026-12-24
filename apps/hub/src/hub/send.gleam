@@ -180,6 +180,18 @@ fn read(
   }
 }
 
+/// Nobody knows whether the call reached the receiver. The engine must not take
+/// this for a result: it stops the calls that follow.
+fn unknown() -> Response {
+  reply.ok(
+    [
+      #("state", json.string("unknown")),
+      #("content", json.string(unknown_text)),
+    ],
+    200,
+  )
+}
+
 /// A record is the answer. Without one nothing was sent yet.
 fn recorded(
   context: Context,
@@ -193,7 +205,7 @@ fn recorded(
   ))
   case record {
     Some(approvals.Send(result: Some(result))) -> content(result)
-    Some(approvals.Send(result: None)) -> content(unknown_text)
+    Some(approvals.Send(result: None)) -> unknown()
     None -> otherwise()
   }
 }
@@ -330,7 +342,11 @@ fn send_once(
     |> result.map_error(Stored)
   }
   case used {
-    Ok(Nil) -> content(deliver(context, gateway, call, text, id))
+    Ok(Nil) ->
+      case deliver(context, gateway, call, text, id) {
+        Ok(result) -> content(result)
+        Error(Nil) -> unknown()
+      }
     Error(Stored(approvals.AlreadyUsed)) -> {
       use <- recorded(context, call)
       reply.defect("a used yes without a send record")
@@ -346,7 +362,7 @@ fn deliver(
   call: Call,
   text: String,
   id: String,
-) -> String {
+) -> Result(String, Nil) {
   let body =
     json.object([
       #("tool", json.string(tool)),
@@ -354,7 +370,7 @@ fn deliver(
       #("send_id", json.string(id)),
     ])
   case gateway(json.to_string(body)) {
-    Error(Nil) -> unknown_text
+    Error(Nil) -> Error(Nil)
     Ok(result) -> {
       case
         approvals.store_result(context.db, call.grant.turn_id, call.id, result)
@@ -363,7 +379,7 @@ fn deliver(
         Error(refusal) ->
           wisp.log_error("send result not saved: " <> string.inspect(refusal))
       }
-      result
+      Ok(result)
     }
   }
 }
