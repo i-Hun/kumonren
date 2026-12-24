@@ -38,13 +38,13 @@ pub fn a_narrow_catalog_has_only_its_tools_test() -> Nil {
     let store = mcp_hub.only(catalog_support.store(), names)
     let assert Ok(found) =
       mcp_hub.find_tools(store, all, "customer клиенту", fn(_) { Nil })
-    let known =
-      list.filter(["crm/find_customer", "crm/delete_customer", "mail/send"], fn(
-        reference,
-      ) {
-        result.is_ok(mcp_hub.describe_tool(store, all, reference))
-      })
     let found = list.map(found, fn(tool) { tool.reference })
+    let is_known = fn(reference) {
+      result.is_ok(mcp_hub.describe_tool(store, all, reference))
+    }
+    let known =
+      ["crm/find_customer", "crm/delete_customer", "mail/send"]
+      |> list.filter(is_known)
     assert list.sort(found, string.compare) == list.sort(known, string.compare)
     known
   }
