@@ -1,6 +1,7 @@
 //// PostgreSQL adapter of the cancel slice. A cancelled task is not done, so no
 //// other task changes and the board is not held.
 
+import gleam/option.{None, Some}
 import gleam/result
 import pog
 import tasks/domain
@@ -9,6 +10,7 @@ import tasks/postgres as shared
 
 pub fn cancel(
   db: pog.Connection,
+  journal: shared.Journal,
   board_id: String,
   task_id: String,
 ) -> Result(domain.Step, ports.StoreError) {
@@ -19,7 +21,7 @@ pub fn cancel(
     domain.Unchanged -> Ok(domain.AlreadyDone)
     domain.MoveTo(status) -> {
       use _ <- result.try(shared.set_status(tx, task_id, status))
-      use _ <- result.map(case current.status {
+      use _ <- result.try(case current.status {
         domain.Running ->
           shared.close_claim(
             tx,
@@ -36,6 +38,19 @@ pub fn cancel(
         | domain.Done
         | domain.Cancelled -> Ok(Nil)
       })
+      use _ <- result.map(
+        shared.record(
+          tx,
+          journal,
+          "task.cancel",
+          board_id,
+          task_id,
+          case current.claim_no {
+            0 -> None
+            number -> Some(number)
+          },
+        ),
+      )
       domain.Apply
     }
   }
