@@ -21,14 +21,9 @@ fn found(
   text: String,
 ) -> Result(List(mcp_hub.FoundTool), mcp_hub.CatalogRefusal) {
   let keys = catalog_support.keys("https://crm.example/mcp")
-  mcp_hub.find_tools(
-    store,
-    keys,
-    scopes:,
-    person: "ada",
-    text:,
-    report: fn(_) { Nil },
-  )
+  mcp_hub.find_tools(store, keys, scopes:, person: "ada", text:, report: fn(_) {
+    Nil
+  })
 }
 
 pub fn the_best_answer_comes_first_test() -> Nil {

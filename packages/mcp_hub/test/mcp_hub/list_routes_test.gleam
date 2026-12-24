@@ -60,10 +60,6 @@ pub fn a_server_with_personal_keys_takes_them_in_one_header_test() -> Nil {
   assert catalog_support.store_of([#("mail", mail)])
     |> mcp_hub.gateway_routes(away, report: fn(_) { Nil })
     == Ok([
-      Server(
-        "mail",
-        "http://mail:8080/mcp",
-        key_header: Some("authorization"),
-      ),
+      Server("mail", "http://mail:8080/mcp", key_header: Some("authorization")),
     ])
 }

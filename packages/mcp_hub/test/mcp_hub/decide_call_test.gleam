@@ -210,9 +210,7 @@ pub fn a_token_that_proves_nothing_is_a_no_test() -> Nil {
 /// A key that cannot be read now is not "no key".
 pub fn without_the_store_of_keys_nothing_passes_test() -> Nil {
   let keys =
-    ports.Keys(..calls().keys, find: fn(_, _) {
-      Error(ports.StoreUnavailable)
-    })
+    ports.Keys(..calls().keys, find: fn(_, _) { Error(ports.StoreUnavailable) })
   assert ask_with(
       ports.Calls(..calls(), keys:),
       question(["crm"], "tools/call", find, "tok"),
