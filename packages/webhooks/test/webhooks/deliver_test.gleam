@@ -55,11 +55,9 @@ fn all(calls: process.Subject(String)) -> List(String) {
 }
 
 fn store(found: Result(ports.Standing, String)) -> Store {
-  Store(
-    find: fn() { found },
-    delivered: fn() { Ok(Nil) },
-    failed: fn(_) { Ok(Nil) },
-  )
+  Store(find: fn() { found }, delivered: fn() { Ok(Nil) }, failed: fn(_) {
+    Ok(Nil)
+  })
 }
 
 pub fn a_message_that_was_taken_is_finished_test() -> Nil {

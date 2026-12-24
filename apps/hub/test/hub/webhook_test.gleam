@@ -19,6 +19,7 @@ import hub/webhook_support
 import jobs
 import people
 import sessions
+import storage
 import webhooks
 import wisp.{type Request}
 import wisp/simulate
@@ -112,8 +113,8 @@ pub fn a_program_hears_of_a_failure_and_of_a_stop_test() -> Nil {
       code: "broken",
     )
   let stopped = key_support.asked(context, key, "invoices")
-  let session =
-    key_support.session(context, key, people.local_user.id, "invoices")
+  // The local user names a session by its id.
+  let session = key_support.full(key, "invoices")
   let assert Ok(sessions.StopAsked) =
     sessions.stop_turn(context.turns, session_id: session, turn_id: stopped.id)
   let assert Ok(_) =
@@ -217,20 +218,25 @@ fn revoke(key: api_keys.Created) -> Request {
   |> simulate.header("authorization", "Bearer " <> support.access_token)
 }
 
-/// Whichever comes first, a revoked key keeps no address.
+/// The owner sets an address while the key is being revoked. The hub looks at the
+/// key once more when the change is through.
 pub fn a_key_that_is_revoked_meanwhile_gets_no_address_test() -> Nil {
   use context <- with_hub("hooks.example.com")
-  use _ <- list.each(list.repeat(Nil, 20))
   let key = key_support.key(context, people.local_user.id)
+  let request = webhook_support.turn_on(key.id, webhook_support.url)
   let done = process.new_subject()
-  let set = webhook_support.turn_on(key.id, webhook_support.url)
-  let requests = [set, revoke(key)]
-  list.each(requests, fn(request) {
-    process.spawn(fn() { process.send(done, support.send(context, request).0) })
-  })
-  list.each(requests, fn(_) {
-    let assert Ok(_) = process.receive(done, within: 5000)
-  })
+  let revoked = {
+    use tx <- storage.transaction(context.db, on_failure: fn(_) { Nil })
+    let assert Ok(Some(api_keys.RevokedNow)) =
+      api_keys.revoke(tx, person_id: people.local_user.id, key_id: key.id)
+    let assert Ok(Nil) = webhooks.turn_off(tx, key_id: key.id)
+    process.spawn(fn() { process.send(done, support.send(context, request)) })
+    assert process.receive(done, within: 500) == Error(Nil)
+    Ok(Nil)
+  }
+  assert revoked == Ok(Nil)
+  assert process.receive(done, within: 5000)
+    == Ok(key_support.problem("unknown_key", 404))
   assert webhooks.address(context.db, key_id: key.id) == Ok(None)
 }
 
