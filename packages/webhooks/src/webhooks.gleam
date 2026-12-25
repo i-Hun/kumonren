@@ -44,6 +44,14 @@ pub type State {
   WaitsForPerson
 }
 
+/// What has become of a card of a board of a team.
+pub type CardState {
+  CardDone
+  /// Its result waits for a person to accept it.
+  CardInReview
+  CardBlocked
+}
+
 /// Where the program of a key hears of its turns. Times are RFC 3339 in UTC.
 pub type Address {
   Address(url: String, failing_since: Option(String))
@@ -67,13 +75,19 @@ pub type Delivery {
   Missed
 }
 
+/// What a notice tells of: a turn in a conversation of the key, or an attempt at
+/// a card of the board of its team.
+pub type About {
+  OfTurn(turn_id: String, conversation: String)
+  OfCard(team: String, task_id: String, revision: Int)
+}
+
 /// One notice in the list. `event` is the type that the message has, such as `turn.done`.
 pub type Listed {
   Listed(
     number: Int,
     event: String,
-    turn_id: String,
-    conversation: String,
+    about: About,
     created_at: String,
     delivery: Delivery,
   )
@@ -182,13 +196,32 @@ pub fn add(
   state state: State,
 ) -> Result(Nil, storage.Failure) {
   let state = domain.state_name(state_to_domain(state))
-  use number <- result.try(add_postgres.add(
-    tx,
-    key_id,
-    turn_id,
-    conversation,
-    state,
-  ))
+  add_postgres.add(tx, key_id, turn_id, conversation, state)
+  |> enqueued(tx, key_id)
+}
+
+/// The same for an attempt at a card: its end, or that its result waits.
+/// `revision` is the number of the attempt.
+pub fn add_card(
+  tx: pog.Connection,
+  key_id key_id: String,
+  team team: String,
+  task_id task_id: String,
+  revision revision: Int,
+  state state: CardState,
+) -> Result(Nil, storage.Failure) {
+  let state = domain.card_state_name(card_to_domain(state))
+  add_postgres.add_card(tx, key_id, team, task_id, revision, state)
+  |> enqueued(tx, key_id)
+}
+
+/// Puts the job of a new notice into the queue.
+fn enqueued(
+  added: Result(Option(Int), storage.Failure),
+  tx: pog.Connection,
+  key_id: String,
+) -> Result(Nil, storage.Failure) {
+  use number <- result.try(added)
   case number {
     None -> Ok(Nil)
     Some(number) ->
@@ -215,9 +248,13 @@ pub fn after(
   use #(notice, delivery) <- list.map(found)
   Listed(
     number: notice.number,
-    event: domain.event_type(notice.state),
-    turn_id: notice.turn_id,
-    conversation: notice.conversation,
+    event: domain.event_type(notice.about),
+    about: case notice.about {
+      domain.Turn(turn_id:, conversation:, ..) ->
+        OfTurn(turn_id:, conversation:)
+      domain.Card(team:, task_id:, revision:, ..) ->
+        OfCard(team:, task_id:, revision:)
+    },
     created_at: notice.created_at,
     delivery: case delivery {
       list_postgres.Delivered -> Delivered
@@ -294,6 +331,14 @@ fn state_to_domain(state: State) -> domain.State {
     Failed -> domain.Failed
     Stopped -> domain.Stopped
     WaitsForPerson -> domain.WaitsForPerson
+  }
+}
+
+fn card_to_domain(state: CardState) -> domain.CardState {
+  case state {
+    CardDone -> domain.CardDone
+    CardInReview -> domain.CardInReview
+    CardBlocked -> domain.CardBlocked
   }
 }
 

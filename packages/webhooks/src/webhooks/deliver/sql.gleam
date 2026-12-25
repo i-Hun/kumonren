@@ -16,8 +16,11 @@ import pog
 ///
 pub type FindNoticeRow {
   FindNoticeRow(
-    turn_id: String,
-    conversation: String,
+    turn_id: Option(String),
+    conversation: Option(String),
+    team: Option(String),
+    task_id: Option(String),
+    revision: Option(Int),
     state: String,
     created_at: String,
     url: Option(String),
@@ -39,17 +42,23 @@ pub fn find_notice(
   arg_2: Int,
 ) -> Result(pog.Returned(FindNoticeRow), pog.QueryError) {
   let decoder = {
-    use turn_id <- decode.field(0, decode.string)
-    use conversation <- decode.field(1, decode.string)
-    use state <- decode.field(2, decode.string)
-    use created_at <- decode.field(3, decode.string)
-    use url <- decode.field(4, decode.optional(decode.string))
-    use salt <- decode.field(5, decode.optional(decode.string))
-    use sent_at <- decode.field(6, decode.int)
-    use standing <- decode.field(7, decode.string)
+    use turn_id <- decode.field(0, decode.optional(decode.string))
+    use conversation <- decode.field(1, decode.optional(decode.string))
+    use team <- decode.field(2, decode.optional(decode.string))
+    use task_id <- decode.field(3, decode.optional(decode.string))
+    use revision <- decode.field(4, decode.optional(decode.int))
+    use state <- decode.field(5, decode.string)
+    use created_at <- decode.field(6, decode.string)
+    use url <- decode.field(7, decode.optional(decode.string))
+    use salt <- decode.field(8, decode.optional(decode.string))
+    use sent_at <- decode.field(9, decode.int)
+    use standing <- decode.field(10, decode.string)
     decode.success(FindNoticeRow(
       turn_id:,
       conversation:,
+      team:,
+      task_id:,
+      revision:,
       state:,
       created_at:,
       url:,
@@ -64,6 +73,9 @@ pub fn find_notice(
 select
   n.turn_id,
   n.conversation,
+  n.team,
+  n.task_id,
+  n.revision,
   n.state,
   to_char(n.created_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') as created_at,
   a.url,

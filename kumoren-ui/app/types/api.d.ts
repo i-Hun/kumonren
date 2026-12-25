@@ -6129,18 +6129,23 @@ export interface components {
             /** @description What they cost so far, with what is held for open requests. Null without a limit. */
             used_micro: number | null;
         };
+        /** @description A turn.* one has conversation and turn_id. A task.* one, which only the key of a team gets, has team, task_id and revision. */
         Notification: {
             /** @description Counts the notifications of one key without a gap. */
             number: number;
             /**
-             * @description turn.waiting: the agent asked a person something.
+             * @description turn.waiting: the agent asked a person something. task.review: the result of a card waits for a person to accept it. task.blocked: a card cannot go on without a person.
              * @enum {string}
              */
-            type: "turn.done" | "turn.failed" | "turn.stopped" | "turn.waiting";
+            type: "turn.done" | "turn.failed" | "turn.stopped" | "turn.waiting" | "task.done" | "task.review" | "task.blocked";
             timestamp: string;
             /** @description The name that the program gave it. */
-            conversation: string;
-            turn_id: string;
+            conversation?: string;
+            turn_id?: string;
+            team?: string;
+            task_id?: string;
+            /** @description The number of the attempt at the card. */
+            revision?: number;
             /**
              * @description pending: it is still tried. missed: it did not arrive within a day.
              * @enum {string}

@@ -3,6 +3,9 @@ select
   number,
   turn_id,
   conversation,
+  team,
+  task_id,
+  revision,
   state,
   to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as created_at,
   case
