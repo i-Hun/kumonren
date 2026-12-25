@@ -163,7 +163,7 @@ class Tools:
     def published(cls):
         """What an administrator publishes about it."""
         return json.dumps({
-            "url": f"http://{SERVER}:8080/mcp", "protocol": cls.REVISION,
+            "url": f"http://{SERVER}:8080/mcp", "protocol": cls.REVISION, "key": "shared",
             "description": "Records", "tools": [{
                 "name": TOOL, "description": ABOUT, "mode": "allow",
                 "input_schema": {"type": "object", "properties": {"marker": {"type": "string"}},

@@ -50,6 +50,7 @@ MARKER, OTHER = "load-" + "a" * 16, "load-" + "b" * 16
 async def check_provider():
     """The steps of a turn with the MCP server, the stream and the names of a leak."""
     provider, tools = peers.Provider("key", pace=0.01), peers.Tools()
+    same(json.loads(tools.published()).get("key"), "shared", "the company server key owner")
     client = wire.Client("127.0.0.1", await served(peers.measured(provider, wire.Lag())))
     server = wire.Client("127.0.0.1", await served(tools.handle))
     offered = [{"type": "function", "function": {"name": name}} for name in ("bash", "tasks")]
