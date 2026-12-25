@@ -60,6 +60,10 @@ class SelectTest(unittest.TestCase):
             (set(), set()),
         )
 
+    def test_the_install_guide_selects_the_jobs_that_run_its_commands(self):
+        self.assertEqual(chosen("docs/guide/install.md"), (set(), {"compose", "kind"}))
+        self.assertEqual(chosen("docs/guide/operator.md", "docs/guide/person.md"), (set(), set()))
+
     def test_shared_and_unknown_paths_select_everything(self):
         for path in (
             "migrations/0001_a.sql",
