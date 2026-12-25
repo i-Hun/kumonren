@@ -2,4 +2,5 @@
 
 - [Install](install.md): on one computer or in Kubernetes. CI runs its commands.
 - [Run it](operator.md): sign-in, people, models, tools, limits, backup, upgrade and troubleshooting.
+- [Move from another platform](import.md): people, conversations, tasks and skills from a file.
 - [Use it](person.md): chat, approvals, files, skills, memory and boards.
