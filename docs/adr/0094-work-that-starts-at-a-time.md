@@ -1,6 +1,6 @@
 # ADR-0094: Work that starts at a time
 
-Status: proposed 2026-12-25, together with its code. Builds on [ADR-0022](0022-background-start-check-and-revocation.md) and [ADR-0054](0054-rights-of-a-person.md). Part of [#135](https://github.com/i-Hun/kumoren/issues/135).
+Status: proposed 2026-12-25, together with its code. Builds on [ADR-0022](0022-background-start-check-and-revocation.md) and [ADR-0054](0054-rights-of-a-person.md). Part of [#135](https://github.com/i-Hun/kumonren/issues/135).
 
 ## Context
 A person wants a report every morning, one job tonight, or a running conversation reminded on Friday. Nobody is there to send the message.
@@ -17,8 +17,8 @@ A person wants a report every morning, one job tonight, or a running conversatio
 `packages/triggers` keeps triggers and runs, and `hub/trigger_loop` sends the messages every two seconds. A person has at most 100 that can still start. Runs are kept for 30 days.
 
 ```sh
-curl https://kumoren.example/api/v1/triggers \
-  -H "authorization: Bearer $KUMOREN_TOKEN" \
+curl https://kumonren.example/api/v1/triggers \
+  -H "authorization: Bearer $KUMONREN_TOKEN" \
   -H "content-type: application/json" \
   -d '{"name": "Orders", "prompt": "Which orders are late?",
        "cron": "0 8 * * MON-FRI", "zone": "Europe/Berlin"}'

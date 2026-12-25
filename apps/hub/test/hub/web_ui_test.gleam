@@ -34,7 +34,7 @@ fn index() -> String {
 
 /// A built interface beside a file that must never be served.
 fn built() -> String {
-  let root = "/tmp/" <> support.fresh("kumoren-web-ui")
+  let root = "/tmp/" <> support.fresh("kumonren-web-ui")
   let directory = root <> "/public"
   let assert Ok(Nil) = simplifile.create_directory_all(directory <> "/_nuxt")
   let write = fn(name, body) {
@@ -215,13 +215,13 @@ pub fn without_the_setting_there_is_no_interface_test() -> Nil {
 pub fn the_setting_needs_a_built_interface_test() -> Nil {
   let read = fn(value) {
     let values =
-      dict.from_list([#("KUMOREN_UI_DIR", value), ..support.settings()])
+      dict.from_list([#("KUMONREN_UI_DIR", value), ..support.settings()])
     config.read(support.reader(values))
   }
   let assert Ok(config) = read(built())
   assert option.is_some(config.web_ui)
   assert support.configuration().web_ui == None
-  let invalid = Error(config.Invalid("KUMOREN_UI_DIR"))
-  assert read("/tmp/" <> support.fresh("kumoren-no-such")) == invalid
+  let invalid = Error(config.Invalid("KUMONREN_UI_DIR"))
+  assert read("/tmp/" <> support.fresh("kumonren-no-such")) == invalid
   assert read("") == invalid
 }

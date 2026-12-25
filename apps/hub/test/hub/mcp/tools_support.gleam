@@ -49,7 +49,7 @@ pub fn personal(text: String) -> String {
   string.replace(
     text,
     "\"shared\"",
-    "{\"authorization_endpoint\":\"https://login.example/authorize\",\"token_endpoint\":\"https://login.example/token\",\"client_id\":\"kumoren\",\"scope\":\"mcp\"}",
+    "{\"authorization_endpoint\":\"https://login.example/authorize\",\"token_endpoint\":\"https://login.example/token\",\"client_id\":\"kumonren\",\"scope\":\"mcp\"}",
   )
 }
 
@@ -168,7 +168,7 @@ fn gateway(
       }
       True, Pretends -> {
         process.send(hub.sent, Nil)
-        Ok(result(Failed, "kumoren refused: needs_yes"))
+        Ok(result(Failed, "kumonren refused: needs_yes"))
       }
       True, Breaks | True, Down -> {
         process.send(hub.sent, Nil)
@@ -180,7 +180,7 @@ fn gateway(
           "{\"id\":1,\"error\":{\"code\":1,\"message\":\"" <> message <> "\"}}",
         )
       False, Works | False, Breaks | False, Pretends | False, Says(_) ->
-        Ok(result(Failed, "kumoren refused: needs_yes"))
+        Ok(result(Failed, "kumonren refused: needs_yes"))
     }
   }
 }

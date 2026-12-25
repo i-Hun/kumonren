@@ -17,19 +17,19 @@ from stack import Stack
 PRICE = {"input": 500000, "output": 2000000}  # microdollars per million tokens
 TURN_SECONDS = 300
 SETTINGS = {
-    "KUMOREN_MODEL": "deepseek-v4-1-flash-economy-261214",
-    "KUMOREN_MODEL_PROFILE": "guided",
-    "KUMOREN_MODEL_URL": "https://ark.ap-southeast.bytepluses.com/api/v3",
-    "KUMOREN_MODEL_TIMEOUT_SECONDS": "120",
-    "KUMOREN_CLAIM_SECONDS": "30",
-    "KUMOREN_PRICE_VERSION": "byteplus-list",
-    "KUMOREN_INPUT_PRICE": str(PRICE["input"]),
-    "KUMOREN_OUTPUT_PRICE": str(PRICE["output"]),
-    "KUMOREN_MAX_OUTPUT_TOKENS": "4000",
-    "KUMOREN_BUDGET_MICRO": "10000000",
-    "KUMOREN_TURN_LIMIT_MICRO": "200000",
-    "KUMOREN_TURN_REQUEST_LIMIT": "4",
-    "KUMOREN_CONTEXT_TOKENS": "32000",
+    "KUMONREN_MODEL": "deepseek-v4-1-flash-economy-261214",
+    "KUMONREN_MODEL_PROFILE": "guided",
+    "KUMONREN_MODEL_URL": "https://ark.ap-southeast.bytepluses.com/api/v3",
+    "KUMONREN_MODEL_TIMEOUT_SECONDS": "120",
+    "KUMONREN_CLAIM_SECONDS": "30",
+    "KUMONREN_PRICE_VERSION": "byteplus-list",
+    "KUMONREN_INPUT_PRICE": str(PRICE["input"]),
+    "KUMONREN_OUTPUT_PRICE": str(PRICE["output"]),
+    "KUMONREN_MAX_OUTPUT_TOKENS": "4000",
+    "KUMONREN_BUDGET_MICRO": "10000000",
+    "KUMONREN_TURN_LIMIT_MICRO": "200000",
+    "KUMONREN_TURN_REQUEST_LIMIT": "4",
+    "KUMONREN_CONTEXT_TOKENS": "32000",
 }
 
 
@@ -51,7 +51,7 @@ def run_trial(stack, trial_id):
         "state": turn["state"],
         "code": turn.get("code"),
         "duration_ms": duration_ms,
-        "endpoint": stack.compose("exec", "-T", "hub", "printenv", "KUMOREN_MODEL_URL").strip(),
+        "endpoint": stack.compose("exec", "-T", "hub", "printenv", "KUMONREN_MODEL_URL").strip(),
         **turn_records(stack, turn["turn_id"]),
         "price": PRICE,
         "cost": session["cost"],
@@ -100,7 +100,7 @@ def main():
     arguments.out.mkdir(parents=True, exist_ok=True)
     if any(arguments.out.iterdir()):
         sys.exit(f"{arguments.out} is not empty: old records would be scored too")
-    with Stack(SETTINGS | {"KUMOREN_MODEL_KEY": key}) as stack:
+    with Stack(SETTINGS | {"KUMONREN_MODEL_KEY": key}) as stack:
         for number in range(1, arguments.trials + 1):
             trial = run_trial(stack, f"t-{number:02}")
             text = json.dumps(trial, ensure_ascii=False, indent=2) + "\n"

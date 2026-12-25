@@ -108,7 +108,7 @@ def clean():
     sql(f"delete from jobs.oban_jobs where queue like '{RUN}%'")
     # A killed leader leaves its row. Until it ends nobody leads, and a node may
     # not hear of new jobs, so the next scenario would see one node work alone.
-    sql("delete from jobs.oban_peers where name = ':kumoren_jobs'")
+    sql("delete from jobs.oban_peers where name = ':kumonren_jobs'")
 
 
 def rows(queue):

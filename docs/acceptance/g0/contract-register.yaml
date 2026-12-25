@@ -39,7 +39,7 @@ entries:
       SQL inside it; H10 Ecto SQL supplies the connection, Repo.transaction and
       migration primitive only.
     owner: "H16 — Oban and database FFI (Elixir bridge), over H10 Ecto SQL"
-    canonical: docs/spec/18-repositories.md#1832-kumoren-hub--control-plane
+    canonical: docs/spec/18-repositories.md#1832-kumonren-hub--control-plane
     consumers:
       - docs/spec/04-planes-and-contracts.md#4114-oban-under-leadership
       - docs/spec/10-models-and-compute.md#1014-job--checkpoint-join-b07
@@ -67,7 +67,7 @@ entries:
     canonical: docs/spec/04-planes-and-contracts.md#4114-oban-under-leadership
     consumers:
       - docs/spec/03-components.md#321-g0-crosswalk-at-b15
-      - docs/spec/18-repositories.md#1832-kumoren-hub--control-plane
+      - docs/spec/18-repositories.md#1832-kumonren-hub--control-plane
       - docs/spec/03-components.md#32-full-provenance-table
     superseded: >-
       The H15 row "queues for jobs, schedules, sweepers" read alone could place the
@@ -226,16 +226,16 @@ entries:
   - id: CR-10
     topic: workspace-not-a-second-client
     rule: >-
-      Workspace views are screens of the one kumoren-ui SPA; they add no
+      Workspace views are screens of the one kumonren-ui SPA; they add no
       repository, installer, runtime or second client, and a project link is not a
       grant or a file share.
-    owner: "U20 — Workspace, Planner and Schedules views; H40 — Kumoren Workspace"
+    owner: "U20 — Workspace, Planner and Schedules views; H40 — Kumonren Workspace"
     canonical: docs/spec/19-workspace.md#191-product-boundaries-and-provenance
     consumers:
       - docs/spec/03-components.md#32-full-provenance-table
       - docs/spec/03-components.md#321-g0-crosswalk-at-b15
-      - docs/spec/18-repositories.md#1833-kumoren-ui--browser-spa
-      - docs/spec/19-workspace.md#193-screen-24--kumoren-workspace
+      - docs/spec/18-repositories.md#1833-kumonren-ui--browser-spa
+      - docs/spec/19-workspace.md#193-screen-24--kumonren-workspace
     superseded: >-
       A separate Workspace client or repository; H40 and U20 state no second
       client and no new repository, installer or delivery unit.
@@ -247,7 +247,7 @@ entries:
   - id: CR-11
     topic: terminal-file-boundary
     rule: >-
-      The terminal container is reached through `kumoren-exec`: a file boundary
+      The terminal container is reached through `kumonren-exec`: a file boundary
       with no turn token and no listening sockets. The pod's shared network
       namespace is not the boundary.
     owner: "R05 — Terminal backend and terminal container"
@@ -267,14 +267,14 @@ entries:
   - id: CR-12
     topic: ui-stack-owner
     rule: >-
-      kumoren-ui is a Nuxt SPA (Vue 3, Pinia, Nuxt UI) built by UI maintainers;
+      kumonren-ui is a Nuxt SPA (Vue 3, Pinia, Nuxt UI) built by UI maintainers;
       screens rendered by the hub are not used.
     owner: "UI maintainers — ADR-0036"
     canonical: docs/spec/17-web-ui.md#172-building-blocks-and-provenance
     consumers:
       - docs/spec/03-components.md#332-ui
       - docs/spec/03-components.md#32-full-provenance-table
-      - docs/spec/18-repositories.md#1833-kumoren-ui--browser-spa
+      - docs/spec/18-repositories.md#1833-kumonren-ui--browser-spa
       - docs/adr/0036-web-ui-vue-nuxt-pinia.md
     superseded: >-
       ADR-0010 and the UI part of ADR-0018 (Elixir LiveView) are

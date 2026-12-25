@@ -10,7 +10,7 @@ import wisp.{type Response}
 pub fn connect(server: String) -> String {
   "the person who asks connects their own account of "
   <> server
-  <> " in Kumoren"
+  <> " in Kumonren"
 }
 
 /// Why a call of a server cannot carry its key.
@@ -26,7 +26,7 @@ pub fn no_key_to_string(why: NoKey) -> String {
   case why {
     NotConnected(server:) -> "not sent: it works after " <> connect(server)
     Unusable ->
-      "not sent: the key of this server cannot be used, and only who runs Kumoren can change that"
+      "not sent: the key of this server cannot be used, and only who runs Kumonren can change that"
   }
 }
 

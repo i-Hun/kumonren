@@ -1,6 +1,6 @@
 # ADR-0061: Web search is an MCP server like any other
 
-Status: accepted by the owner 2026-12-25, for [#245](https://github.com/i-Hun/kumoren/issues/245).
+Status: accepted by the owner 2026-12-25, for [#245](https://github.com/i-Hun/kumonren/issues/245).
 
 ## Context
 An agent answers from what its model remembers. It has to search the web and read pages, with and without a sandbox. A page is written by strangers: it can tell the model to do things, and its address can lead inside the company. An address that the agent opens can carry out what the agent knows.

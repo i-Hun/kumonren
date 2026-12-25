@@ -1,8 +1,8 @@
 # shellcheck shell=bash
 # Questions to the personal agent and the answers of the stand-in model, for the
-# smoke tests. The script that sources it sets KUMOREN_URL, KUMOREN_TOKEN and
+# smoke tests. The script that sources it sets KUMONREN_URL, KUMONREN_TOKEN and
 # `id`, and defines `fail` and `provider_admin`.
-: "${KUMOREN_URL:?}" "${KUMOREN_TOKEN:?}" "${id:?}"
+: "${KUMONREN_URL:?}" "${KUMONREN_TOKEN:?}" "${id:?}"
 
 stub() { # QUESTION REQUIRED_TEXT [TOOL ARGUMENTS]
   local mapping
@@ -24,8 +24,8 @@ stub() { # QUESTION REQUIRED_TEXT [TOOL ARGUMENTS]
 hub_api() {
   local path=$1
   shift
-  curl -fsS -m 10 "$KUMOREN_URL/api/v1/sessions/$session$path" \
-    -H "authorization: Bearer $KUMOREN_TOKEN" -H 'content-type: application/json' "$@"
+  curl -fsS -m 10 "$KUMONREN_URL/api/v1/sessions/$session$path" \
+    -H "authorization: Bearer $KUMONREN_TOKEN" -H 'content-type: application/json' "$@"
 }
 ask() { # SESSION QUESTION
   session="$1-$id"

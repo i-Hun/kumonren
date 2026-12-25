@@ -43,11 +43,11 @@ pub fn only_an_object_is_arguments_test() -> Nil {
 
 pub fn the_gateway_says_which_call_it_sends_test() -> Nil {
   let params =
-    "{\"name\":\"crm_find\",\"_meta\":{\"kumoren.dev/call\":\"c1\",\"x\":1},\"arguments\":{\"b\":1,\"a\":2}}"
+    "{\"name\":\"crm_find\",\"_meta\":{\"kumonren.dev/call\":\"c1\",\"x\":1},\"arguments\":{\"b\":1,\"a\":2}}"
   assert mcp_calls.read_params(params) == Ok(#("c1", "{\"a\":2,\"b\":1}"))
   assert unreadable(mcp_calls.read_params("{\"arguments\":{}}"))
   assert unreadable(mcp_calls.read_params(
-    "{\"_meta\":{\"kumoren.dev/call\":\"c1\"}}",
+    "{\"_meta\":{\"kumonren.dev/call\":\"c1\"}}",
   ))
 }
 
