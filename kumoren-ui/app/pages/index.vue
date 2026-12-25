@@ -50,9 +50,14 @@ async function open(sent: Address) {
             variant="ghost"
             color="neutral"
             aria-label="Agent"
+            class="max-w-full min-w-0"
           />
         </MessageBox>
-        <StatusLine :model="agents?.model ?? ''" :profile="agents?.profile ?? ''" :cost="nothing" />
+        <StatusLine
+          :model="agents?.models.length === 1 ? (chat.modelFor(address) ?? '') : ''"
+          :profile="agents?.profile ?? ''"
+          :cost="nothing"
+        />
       </div>
     </footer>
   </PageFrame>

@@ -13,6 +13,7 @@ import gleam/result
 import gleam/string
 import hub/context.{type Context} as hub
 import hub/image_api
+import hub/model_choice
 import hub/model_record
 import hub/refused_call
 import hub/reply
@@ -38,6 +39,7 @@ pub fn model_call(
   use key <- turn_access.require_key(request)
   use body <- wisp.require_json(request)
   use grant <- turn_access.require_running(request, context, turn_id)
+  use context <- model_choice.require(context, grant)
   let decoder = {
     use model <- decode.field("model", decode.string)
     case key {

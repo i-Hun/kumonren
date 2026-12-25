@@ -14,6 +14,7 @@ import hub/agent_powers
 import hub/context.{type Context}
 import hub/mcp/tools_api
 import hub/memory_tools
+import hub/model_choice
 import hub/model_profile
 import hub/opening
 import hub/reply
@@ -51,6 +52,7 @@ pub fn claim(request: Request, context: Context) -> Response {
       sandbox_name:,
     )) -> {
       let give_up = give_up(context, turn_id, claim_number, _)
+      use context <- model_choice.at_claim(context, session_id, give_up)
       let grant = fn(sandbox_name, written, memory) {
         grant(
           context,

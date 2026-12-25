@@ -23,6 +23,8 @@ import sessions/renew_claim/handler as renew
 import sessions/renew_claim/postgres as renewal
 import sessions/sandbox_operation/handler as sandbox_operation
 import sessions/sandbox_operation/postgres as operations
+import sessions/select_model/handler as selection
+import sessions/select_model/postgres as models
 import sessions/steering
 import sessions/stop_turn/handler as stop_handler
 import sessions/store
@@ -153,6 +155,9 @@ pub type Refusal {
   NullCharacter
   TextTooLong(limit: Int)
   RequestKeyReused
+  ModelNotSelected
+  OtherModel
+  ModelUnavailable
   TurnIdReused
   UnknownMessage
   UnknownTurn
@@ -241,6 +246,49 @@ pub fn accept_message(
     Ok(domain.Accepted(sequence:)) -> Ok(Accepted(sequence))
     Ok(domain.Replayed(sequence:)) -> Ok(Replayed(sequence))
     Error(reason) -> Error(refused(reason))
+  }
+}
+
+/// No choice yet for an older session or before the first message.
+pub fn session_model(
+  db: pog.Connection,
+  session_id session_id: String,
+) -> Result(Option(String), Refusal) {
+  models.read(db, session_id) |> result.map_error(refused)
+}
+
+/// Set the model only if absent. Return the actual choice under the row lock.
+pub fn bind_model(
+  tx: pog.Connection,
+  session_id session_id: String,
+  model model: String,
+) -> Result(String, Refusal) {
+  models.bind(tx, session_id, model) |> result.map_error(refused)
+}
+
+/// Call after `accept_message` in the same transaction. Only `Accepted(1)`
+/// is first. Roll back the message and its choice on refusal.
+pub fn select_model(
+  tx: pog.Connection,
+  session_id session_id: String,
+  first first: Bool,
+  requested requested: Option(String),
+  legacy legacy: String,
+  available available: List(String),
+) -> Result(Nil, Refusal) {
+  let bind = models.bind(tx, session_id, _)
+  use error <- result.map_error(selection.handle(
+    bind,
+    first,
+    requested,
+    legacy,
+    available,
+  ))
+  case error {
+    selection.ModelNotSelected -> ModelNotSelected
+    selection.OtherModel -> OtherModel
+    selection.ModelUnavailable -> ModelUnavailable
+    selection.BindingFailed(reason) -> refused(reason)
   }
 }
 

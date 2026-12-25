@@ -1,6 +1,4 @@
-//// The posts that people send to the bot. Only direct channels of the bot and
-//// one other account are read or written. A post that could not be handled now
-//// stops its channel, so that the order stays.
+//// Direct messages to the bot, handled in order within each channel.
 
 import audit
 import gleam/bool
@@ -352,7 +350,10 @@ fn accept(
         sessions.TextTooLong(..) -> refused("the message is too long.")
         sessions.NullCharacter -> refused("a null character.")
         sessions.RequestKeyReused -> refused("this post was already received.")
-        sessions.InvalidSessionId
+        sessions.ModelUnavailable -> refused("the model is unavailable.")
+        sessions.ModelNotSelected
+        | sessions.OtherModel
+        | sessions.InvalidSessionId
         | sessions.InvalidRequestKey
         | sessions.InvalidTurnId
         | sessions.InvalidClaimKey

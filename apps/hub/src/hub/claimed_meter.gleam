@@ -37,7 +37,10 @@ fn lock_for_model(
         sessions.TurnStopped -> models.admission_denied("turn_stopped")
         sessions.TurnFinished -> models.admission_denied("turn_finished")
         sessions.TryAgain -> models.meter_unavailable
-        sessions.InvalidSessionId
+        sessions.ModelNotSelected
+        | sessions.OtherModel
+        | sessions.ModelUnavailable
+        | sessions.InvalidSessionId
         | sessions.InvalidRequestKey
         | sessions.InvalidTurnId
         | sessions.InvalidClaimKey

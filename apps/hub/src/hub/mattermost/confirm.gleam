@@ -132,7 +132,10 @@ fn refused(
             approvals.Lapsed -> expired
             approvals.Open | approvals.Withdrawn -> unknown
           })
-        sessions.InvalidSessionId
+        sessions.ModelNotSelected
+        | sessions.OtherModel
+        | sessions.ModelUnavailable
+        | sessions.InvalidSessionId
         | sessions.InvalidRequestKey
         | sessions.InvalidTurnId
         | sessions.InvalidClaimKey

@@ -11,6 +11,7 @@ import hub/approval_api
 import hub/context.{type Context}
 import hub/file_api
 import hub/mcp/free_call
+import hub/message_intake
 import hub/question_api
 import hub/reply
 import hub/steps.{type Trace}
@@ -42,23 +43,37 @@ pub fn accept_message(
       decode.optional(decode.string),
     )
     use files <- decode.optional_field("files", [], decode.list(decode.string))
-    decode.success(#(text, files, agent))
+    use model <- decode.optional_field(
+      "model",
+      None,
+      decode.map(decode.string, Some),
+    )
+    decode.success(#(text, files, agent, model))
   }
   case decode.run(body, decoder) {
     Error(_) -> reply.problem("invalid_body", 422)
-    Ok(#(text, files, agent)) -> {
+    Ok(#(text, files, agent, model)) -> {
       use text <- file_api.named(context, session_id, text, files)
       use choose <- written_agent.choose(context, session_id, agent)
-      let accepted = case choose {
-        None ->
+      // api_caller admits a browser by cookie, programs by Authorization.
+      let selection = case
+        model,
+        context.additional_models,
+        request.get_header(request, "authorization")
+      {
+        None, [], _ | None, _, Ok(_) -> message_intake.Operator
+        _, _, _ -> message_intake.Interactive(model)
+      }
+      let accepted = case selection, choose {
+        message_intake.Operator, None ->
           context.accept_message(session_id, request_key, text, sandbox_name)
-        Some(choose) ->
-          context.accept_for_agent(
+        message_intake.Operator, Some(_) | message_intake.Interactive(_), _ ->
+          context.accept_with_choice(
             session_id,
             request_key,
             text,
             sandbox_name,
-            choose,
+            message_intake.Choice(selection, choose),
           )
       }
       case accepted {
@@ -95,16 +110,29 @@ pub fn read_session(
   name: String,
 ) -> Response {
   use entries <- with_session(context, session_id)
+  use model <- with_model(context, session_id)
   case written_agent.of_conversation(context, session_id) {
     Error(_) -> reply.problem("try_again", 503)
     Ok(agent) -> {
       let turns =
         list.map(entries, fn(priced) { priced.entry.turn }) |> option.values
       case steps.read(context, turns) {
-        Ok(traces) -> session(name, agent, entries, traces)
+        Ok(traces) -> session(name, agent, model, entries, traces)
         Error(response) -> response
       }
     }
+  }
+}
+
+/// History stays readable when its model is no longer offered.
+fn with_model(
+  context: Context,
+  session_id: String,
+  render: fn(Option(String)) -> Response,
+) -> Response {
+  case sessions.session_model(context.db, session_id:) {
+    Ok(model) -> render(model)
+    Error(refusal) -> reply.refuse(refusal)
   }
 }
 
@@ -188,6 +216,7 @@ fn with_card(context: Context, priced: Priced) -> Result(Priced, Response) {
 fn session(
   name: String,
   agent: Option(String),
+  model: Option(String),
   entries: List(Priced),
   traces: Dict(String, Trace),
 ) -> Response {
@@ -202,6 +231,7 @@ fn session(
     [
       #("session_id", json.string(name)),
       #("agent", json.nullable(agent, json.string)),
+      #("model", json.nullable(model, json.string)),
       #("messages", json.array(entries, message(_, traces))),
       #("cost", cost(total)),
     ],
