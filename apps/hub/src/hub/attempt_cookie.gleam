@@ -1,6 +1,5 @@
 //// An attempt at the provider: the browser leaves with it in a signed cookie and
-//// comes back to the callback. The cookie also says what it went for and which
-//// interface it began in.
+//// comes back to the callback. Only the cookie says what it went for.
 
 import gleam/int
 import gleam/list
@@ -15,103 +14,62 @@ import wisp.{type Request, type Response}
 
 const name = "kumoren_attempt"
 
-/// Before the attempt: the browser was sent for the background grant and not for
-/// a session. No attempt starts so.
-const for_grant = "grant:"
-
-/// Before the attempt, after `for_grant`: the new interface began it.
-const from_app = "app:"
-
-/// The same, when the new interface began at its page about work while away.
-const from_away = "away:"
-
 pub type Errand {
   ForSession
-  ForGrant
-}
-
-/// The interface that began, so the one that the browser returns to.
-pub type Home {
-  OldPages
-  NewInterface
-  /// The page of the new interface about work while the person is away.
-  AwayPage
-}
-
-/// The first page of an interface. An address from the request would let another
-/// site choose where a fresh session goes.
-pub fn first_page(home: Home) -> String {
-  case home {
-    OldPages -> "/"
-    NewInterface -> "/app/"
-    AwayPage -> "/app/background"
-  }
+  /// A silent grant continues a sign-in. Consent returns to the settings.
+  ForGrant(silent: Bool)
 }
 
 /// Sends the browser to the provider with a new attempt.
 pub fn lead_away(
   request: Request,
   errand: Errand,
-  home: Home,
   address_of: fn(people.Attempt) -> Result(String, people.Refusal),
 ) -> Result(Response, people.Refusal) {
   let attempt = people.new_attempt()
   use address <- result.map(address_of(attempt))
-  let errand = case errand {
-    ForSession -> ""
-    ForGrant -> for_grant
-  }
-  let home = case home {
-    OldPages -> ""
-    NewInterface -> from_app
-    AwayPage -> from_away
+  let mark = case errand {
+    ForSession -> "app:"
+    ForGrant(silent: True) -> "grant:app:"
+    ForGrant(silent: False) -> "grant:away:"
   }
   let seconds = people.attempt_seconds
-  let value = stamp(errand <> home <> people.attempt_to_text(attempt), seconds)
+  let value = stamp(mark <> people.attempt_to_text(attempt), seconds)
   wisp.redirect(address)
   |> cookies.put(request, cookies.OfCompany, name, value, seconds)
 }
 
-/// What this browser left with. Without a cookie it is a sign-in of the old
-/// pages with no attempt, which is refused.
-pub fn kept(request: Request, ctx: Context) -> #(Errand, Home, Option(String)) {
-  let value = cookies.signed(request, ctx, name) |> option.then(unstamp)
-  let #(errand, value) = case after(value, for_grant) {
-    Some(rest) -> #(ForGrant, Some(rest))
-    None -> #(ForSession, value)
-  }
-  case after(value, from_app), after(value, from_away) {
-    Some(rest), _ -> #(errand, NewInterface, Some(rest))
-    None, Some(rest) -> #(errand, AwayPage, Some(rest))
-    None, None -> #(errand, OldPages, value)
-  }
-}
-
-fn after(value: Option(String), mark: String) -> Option(String) {
-  case option.map(value, string.split_once(_, mark)) {
-    Some(Ok(#("", rest))) -> Some(rest)
-    Some(Ok(#(_, _))) | Some(Error(Nil)) | None -> None
+/// What this browser left with. An absent or invalid attempt gives no session.
+pub fn kept(request: Request, ctx: Context) -> Option(#(Errand, String)) {
+  use value <- option.then(
+    cookies.signed(request, ctx, name) |> option.then(unstamp),
+  )
+  case value {
+    "app:" <> rest -> Some(#(ForSession, rest))
+    "grant:app:" <> rest -> Some(#(ForGrant(silent: True), rest))
+    "grant:away:" <> rest -> Some(#(ForGrant(silent: False), rest))
+    _ -> None
   }
 }
 
 /// The attempt of this browser, the state and the code, or why there is no code.
 pub fn returned(
   request: Request,
-  attempt: Option(String),
+  attempt: String,
 ) -> Result(#(people.Attempt, String, String), people.Refusal) {
+  use attempt <- result.try(
+    people.attempt_from_text(attempt)
+    |> result.replace_error(people.AttemptRefused),
+  )
   let query = wisp.get_query(request)
-  case
-    option.map(attempt, people.attempt_from_text),
-    list.key_find(query, "state"),
-    list.key_find(query, "code")
-  {
-    Some(Ok(attempt)), Ok(state), Ok(code) -> Ok(#(attempt, state, code))
-    Some(Ok(_)), Ok(_), Error(Nil) ->
+  case list.key_find(query, "state"), list.key_find(query, "code") {
+    Ok(state), Ok(code) -> Ok(#(attempt, state, code))
+    Ok(_), Error(Nil) ->
       list.key_find(query, "error")
       |> result.unwrap("")
       |> people.returned_error
       |> Error
-    _, _, _ -> Error(people.AttemptRefused)
+    Error(Nil), _ -> Error(people.AttemptRefused)
   }
 }
 

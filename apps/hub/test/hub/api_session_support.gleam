@@ -2,7 +2,7 @@
 
 import gleam/bit_array
 import gleam/crypto
-import gleam/http.{type Method, Post}
+import gleam/http.{type Method, Delete, Post}
 import gleam/http/request.{type Request as HttpRequest, Request}
 import gleam/json
 import gleam/list
@@ -32,6 +32,16 @@ pub fn sign_in(context: Context) -> Browser {
   let body = simulate.read_body(response)
   assert response.status == 200 as body
   Browser(log.cookie(response), support.text_of(body, "form_key"))
+}
+
+/// Return the old cookie so tests can check that it was not logged.
+pub fn sign_in_and_out(context: Context) -> String {
+  let browser = sign_in(context)
+  let request =
+    ask(browser, Delete, "/api/v1/browser-session")
+    |> with_key(browser.form_key)
+  assert router.handle(request, context).status == 204
+  browser.cookie
 }
 
 pub fn with_cookie(request: Request, cookie: String) -> Request {

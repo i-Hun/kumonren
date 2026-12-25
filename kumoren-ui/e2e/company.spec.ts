@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { expect, test as base } from './fixtures'
 import { stand } from './companyStand'
 
@@ -37,6 +37,37 @@ test('the company refuses, and the person can try again', async ({ page }) => {
   await page.getByRole('link', { name: 'Refuse' }).click()
   await expect(page.getByRole('alert')).toHaveText('Your company did not let you in.')
   await expect(page.getByRole('link', { name: signIn })).toBeVisible()
+})
+
+test('the choice to skip background access at sign-in lasts until allowed again', async ({
+  page,
+}) => {
+  const absent = page.getByText('Kumoren has no permission to work for you while you are away.')
+  const withdrawn = page.getByText(/You have withdrawn the permission/)
+  const signInAsSam = async () => {
+    await begin(page, '/app/background')
+    await page.getByRole('link', { name: 'Continue as Sam' }).click()
+    await expect(page).toHaveURL('/app/background')
+  }
+
+  const expectSaved = async (state: Locator) => {
+    await expect(state).toBeVisible()
+    await page.reload()
+    await expect(state).toBeVisible()
+    await page.getByRole('button', { name: 'Sign out' }).click()
+    await expect(page.getByRole('link', { name: signIn })).toBeVisible()
+    await signInAsSam()
+    await expect(state).toBeVisible()
+  }
+
+  await signInAsSam()
+  await expect(absent).toBeVisible()
+  await page.getByRole('button', { name: 'Do not ask at sign-in' }).click()
+  await expectSaved(withdrawn)
+
+  await page.getByRole('button', { name: 'Allow again' }).click()
+  await expectSaved(absent)
+  await expect(page.getByRole('link', { name: 'Allow', exact: true })).toBeVisible()
 })
 
 test('a company user allows work while away and withdraws that permission', async ({ page }) => {

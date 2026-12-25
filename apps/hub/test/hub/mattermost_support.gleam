@@ -3,6 +3,7 @@
 
 import approvals
 import gleam/erlang/process.{type Subject}
+import gleam/http
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
@@ -10,7 +11,6 @@ import gleam/time/timestamp
 import hub/approval_api
 import hub/context.{type Context, Context, Mattermost}
 import hub/mattermost/poller
-import hub/reply
 import hub/send_support
 import hub/support
 import mattermost
@@ -160,8 +160,7 @@ pub fn open_card(hub: Hub, turn_id: String) -> approvals.Question {
   question
 }
 
-/// The answer of the web: the route and the form of the page end in the same
-/// function.
+/// The answer of the web to the same question.
 pub fn answer_web(
   hub: Hub,
   person_id: String,
@@ -172,16 +171,15 @@ pub fn answer_web(
 ) -> #(Int, String) {
   let to =
     approval_api.Answer(person_id, session_id, turn_id, question.request_id)
-  let response =
-    approval_api.decide(
-      hub.context,
-      to,
-      decision,
-      question.action_digest,
-      fn(state, effect) {
-        reply.ok([#("state", json.string(state)), reply.replayed(effect)], 200)
-      },
+  let request =
+    simulate.request(http.Post, "/")
+    |> simulate.json_body(
+      json.object([
+        #("decision", json.string(decision)),
+        #("action_digest", json.string(question.action_digest)),
+      ]),
     )
+  let response = approval_api.answer(request, hub.context, to)
   #(response.status, simulate.read_body(response))
 }
 

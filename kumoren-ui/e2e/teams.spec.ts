@@ -1,7 +1,7 @@
 import { expect, signIn, test } from './fixtures'
 
 // The local user is the administrator of the stand, and nobody else signs in.
-test('a team is created and its roles are given, changed and taken away', async ({ page }) => {
+test('a stale removal cannot undo a role change in another tab', async ({ page, refusals }) => {
   const team = `e2e-teams-${Date.now().toString(36)}`
   await page.goto('/app/')
   await signIn(page)
@@ -18,8 +18,20 @@ test('a team is created and its roles are given, changed and taken away', async 
   await page.getByRole('button', { name: 'Add', exact: true }).click()
   const role = page.getByRole('combobox', { name: /^Role of / })
   await expect(role).toHaveText('Member')
-  await role.click()
-  await page.getByRole('option', { name: 'Lead' }).click()
+
+  const other = await page.context().newPage()
+  await other.goto(page.url())
+  const otherRole = other.getByRole('combobox', { name: /^Role of / })
+  await otherRole.click()
+  await other.getByRole('option', { name: 'Lead' }).click()
+  await expect(otherRole).toHaveText('Lead')
+  await other.close()
+
+  refusals.push(`409 /api/v1/teams/${team}/members/local`)
+  await page.getByRole('button', { name: /^Remove / }).click()
+  await expect(page.getByRole('alert')).toHaveText(
+    'Somebody changed this role meanwhile. Look again, then repeat your change.',
+  )
   await expect(role).toHaveText('Lead')
   await expect(page.getByText(/ a lead$/)).toBeVisible()
   await page.getByRole('button', { name: /^Remove / }).click()
