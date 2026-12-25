@@ -94,8 +94,10 @@ fn users(
       shown(201, scim_reply.user_json(user), shut)
     }
     Put, ["Users", id] -> {
-      use new <- result.try(scim_wire.user(body) |> result.map_error(Unread))
       use old <- result.try(directory.user(copy, id) |> copied)
+      use new <- result.try(
+        scim_wire.replaced_user(old, body) |> result.map_error(Unread),
+      )
       replace(tx, copy, scim, old, new)
     }
     Patch, ["Users", id] -> {
@@ -169,14 +171,20 @@ fn groups(
     Post, ["Groups"] -> {
       use new <- result.try(scim_wire.group(body) |> result.map_error(Unread))
       use group <- result.try(directory.create_group(copy, new) |> copied)
-      use shut <- result.map(members_follow(tx, copy, scim, [group]))
+      use shut <- result.map(members_follow(tx, copy, scim, None, Some(group)))
       shown(201, json(group), shut)
     }
     Put, ["Groups", id] -> {
       use new <- result.try(scim_wire.group(body) |> result.map_error(Unread))
       use old <- result.try(directory.group(copy, id) |> copied)
       use group <- result.try(directory.replace_group(copy, id, new) |> copied)
-      use shut <- result.map(members_follow(tx, copy, scim, [old, group]))
+      use shut <- result.map(members_follow(
+        tx,
+        copy,
+        scim,
+        Some(old),
+        Some(group),
+      ))
       shown(200, json(group), shut)
     }
     Patch, ["Groups", id] -> {
@@ -187,38 +195,66 @@ fn groups(
         |> result.map_error(Unread),
       )
       use group <- result.try(directory.replace_group(copy, id, new) |> copied)
-      use shut <- result.map(members_follow(tx, copy, scim, [old, group]))
+      use shut <- result.map(members_follow(
+        tx,
+        copy,
+        scim,
+        Some(old),
+        Some(group),
+      ))
       shown(200, json(group), shut)
     }
     _, ["Groups", id] -> {
       use group <- result.try(directory.remove_group(copy, id) |> copied)
-      use shut <- result.map(members_follow(tx, copy, scim, [group]))
+      use shut <- result.map(members_follow(tx, copy, scim, Some(group), None))
       Done(204, None, shut)
     }
     _, _ -> Error(Sync(directory_sync.Copy(directory.NotFound)))
   }
 }
 
-/// Everybody who was or is in a group that gives a role. The others have
-/// nothing to change.
+/// Those whose place in a group that gives a role has changed: who joined or
+/// left, and everybody after a change of the name.
 fn members_follow(
   tx: pog.Connection,
   copy: directory.Store,
   scim: Scim,
-  groups: List(Group),
+  before: Option(Group),
+  after: Option(Group),
 ) -> Result(List(String), Stop) {
-  let gives_a_role =
-    list.any(groups, fn(group) {
-      list.key_find(scim.groups, string.lowercase(group.name))
-      |> result.is_ok
-    })
-  let members = case gives_a_role {
-    True -> list.flat_map(groups, fn(group) { group.members }) |> list.unique
+  let gives_a_role = fn(group: Option(Group)) {
+    case group {
+      Some(group) ->
+        list.key_find(scim.groups, string.lowercase(group.name))
+        |> result.is_ok
+      None -> False
+    }
+  }
+  let members = fn(group: Option(Group)) {
+    case group {
+      Some(group) -> group.members
+      None -> []
+    }
+  }
+  let name = fn(group: Option(Group)) {
+    option.map(group, fn(group) { string.lowercase(group.name) })
+  }
+  let #(old, new) = #(members(before), members(after))
+  let changed = case gives_a_role(before) || gives_a_role(after) {
     False -> []
+    True ->
+      case name(before) == name(after) {
+        False -> list.unique(list.append(old, new))
+        True ->
+          list.append(
+            list.filter(old, fn(id) { !list.contains(new, id) }),
+            list.filter(new, fn(id) { !list.contains(old, id) }),
+          )
+      }
   }
   use shut <- result.map(
     // Whoever was removed has left every group, so each member is there.
-    list.try_map(members, fn(id) {
+    list.try_map(changed, fn(id) {
       directory.user(copy, id) |> copied |> result.try(follow(tx, scim, _))
     }),
   )

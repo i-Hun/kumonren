@@ -149,7 +149,8 @@ pub fn set_shut(
 }
 
 /// The provider says that the person whom the directory knows by `lookup` is
-/// `subject`. The answer is that person when this is news.
+/// `subject`. The answer is that person when this is news, also one who was
+/// removed: they are not active.
 pub fn learn_subject(
   store: Store,
   lookup lookup: String,
@@ -159,7 +160,10 @@ pub fn learn_subject(
     store.learn_subject(lookup, subject) |> result.map_error(store_refused),
   )
   case learnt {
-    option.Some(id) -> user(store, id) |> result.map(option.Some)
+    option.Some(_) ->
+      store.by_lookup(lookup)
+      |> result.map(option.map(_, fn(found) { user_of(found.user) }))
+      |> result.map_error(store_refused)
     option.None -> Ok(option.None)
   }
 }

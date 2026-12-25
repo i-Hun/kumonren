@@ -37,8 +37,8 @@ pub fn user(body: String) -> Result(NewUser, Unread) {
   )
   let empty =
     directory.NewUser(user_name:, external_id: None, name: "", active: True)
-  use fields <- result.map(object(value))
-  let user = list.fold(fields, empty, set_user)
+  use fields <- result.try(object(value))
+  use user <- result.map(list.try_fold(fields, empty, set_user))
   directory.NewUser(..user, name: shown_name(value))
 }
 
@@ -89,6 +89,14 @@ pub fn operations(body: String) -> Result(List(Operation), Unread) {
   Operation(op:, path:, value:)
 }
 
+/// The user after a `PUT`. An attribute that it leaves out stays as it was: a
+/// missing `active` must not let in again, nor a missing `externalId` turn the
+/// entry into another person.
+pub fn replaced_user(user: User, body: String) -> Result(NewUser, Unread) {
+  use value <- result.try(parse(body))
+  patched_user(user, [Operation(Replace, None, Some(value))])
+}
+
 /// The user after the operations.
 pub fn patched_user(
   user: User,
@@ -119,10 +127,10 @@ fn set_attributes(
 ) -> Result(NewUser, Unread) {
   use value <- result.try(option.to_result(value, Unread("invalidValue")))
   case path {
-    Some(path) -> Ok(set_user(user, #(path, value)))
+    Some(path) -> set_user(user, #(path, value))
     None -> {
-      use fields <- result.map(object(value))
-      let user = list.fold(fields, user, set_user)
+      use fields <- result.try(object(value))
+      use user <- result.map(list.try_fold(fields, user, set_user))
       case shown_name(value) {
         "" -> user
         name -> directory.NewUser(..user, name:)
@@ -243,35 +251,31 @@ fn member_ids(value: Dynamic) -> Result(List(String), Unread) {
 }
 
 /// An attribute that the copy does not keep, or a value of the wrong kind,
-/// changes nothing.
-fn set_user(user: NewUser, field: #(String, Dynamic)) -> NewUser {
+/// changes nothing. An `active` that says neither yes nor no is refused: taken
+/// for nothing, it could leave somebody in who has left.
+fn set_user(
+  user: NewUser,
+  field: #(String, Dynamic),
+) -> Result(NewUser, Unread) {
   let #(path, value) = field
+  let kept = fn(change: fn(String) -> NewUser) {
+    Ok(text(value) |> result.map(change) |> result.unwrap(user))
+  }
   case string.lowercase(path) {
-    "username" ->
-      case text(value) {
-        Ok(user_name) -> directory.NewUser(..user, user_name:)
-        Error(_) -> user
-      }
+    "username" -> kept(fn(user_name) { directory.NewUser(..user, user_name:) })
     "externalid" ->
-      case text(value) {
-        Ok(id) -> directory.NewUser(..user, external_id: Some(id))
-        Error(_) -> user
-      }
+      kept(fn(id) { directory.NewUser(..user, external_id: Some(id)) })
     "displayname" | "name.formatted" ->
-      case text(value) {
-        Ok(name) -> directory.NewUser(..user, name:)
-        Error(_) -> user
-      }
+      kept(fn(name) { directory.NewUser(..user, name:) })
     "active" ->
       case flag(value) {
-        Some(active) -> directory.NewUser(..user, active:)
-        None -> user
+        Some(active) -> Ok(directory.NewUser(..user, active:))
+        None -> Error(Unread("invalidValue"))
       }
-    _ -> user
+    _ -> Ok(user)
   }
 }
 
-/// Microsoft Entra ID sends `"False"` for `false`.
 fn flag(value: Dynamic) -> Option(Bool) {
   case decode.run(value, decode.bool) {
     Ok(flag) -> Some(flag)

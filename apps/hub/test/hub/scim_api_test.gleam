@@ -328,6 +328,35 @@ pub fn a_directory_finds_what_it_sent_test() -> Nil {
 
 /// A provider that gives each application another subject: the directory knows
 /// people by a claim, and the sign-in says who that is.
+pub fn a_put_that_leaves_attributes_out_lets_nobody_in_test() -> Nil {
+  use context, _, _ <- with_directory
+  let subject = api_session_support.fresh_subject()
+  let user = add(context, subject)
+  assert set_active(context, user, "False") == 200
+  let body = "{\"userName\":\"" <> subject <> "@acme.example\"}"
+  let #(status, body) = send(context, Put, "Users/" <> user, body)
+  assert status == 200 as body
+  assert string.contains(body, "\"active\":false")
+    && string.contains(body, "\"externalId\":\"" <> subject <> "\"")
+    as body
+  turned_away(context, subject)
+  // Neither yes nor no.
+  assert set_active(context, user, "perhaps") == 400
+}
+
+pub fn who_is_removed_before_the_first_sign_in_stays_out_test() -> Nil {
+  use context, _, _ <- with_directory
+  let assert Some(scim) = context.scim
+  let scim = Scim(..scim, claim: "oid")
+  let context = Context(..context, scim: Some(scim))
+  let object = api_session_support.fresh_subject()
+  let user = add(context, object)
+  assert send(context, Delete, "Users/" <> user, "").0 == 204
+  let subject = api_session_support.fresh_subject()
+  let assert Ok(Nil) = directory_sync.seen(context.db, scim, object, subject)
+  turned_away(context, subject)
+}
+
 pub fn with_a_claim_of_its_own_the_sign_in_names_the_person_test() -> Nil {
   use context, engineers, _ <- with_directory
   let assert Some(scim) = context.scim
