@@ -7,7 +7,11 @@ import { keepReturnAddress, takeReturnAddress } from '~/utils/returnAddress'
 import { hubStandIn, json, refused } from '../hubStandIn'
 
 function signIn(route: string) {
-  useSessionStore().way = { kind: 'company', path: '/login/company?to=app' }
+  useSessionStore().way = {
+    kind: 'company',
+    path: '/login/company?to=app',
+    terminal_path: '/login/terminal',
+  }
   return mountSuspended(SignIn, { route })
 }
 

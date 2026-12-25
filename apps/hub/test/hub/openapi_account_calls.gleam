@@ -36,6 +36,17 @@ pub fn account_operation(of: Operation) -> Nil {
   }
 }
 
+pub fn spend(of: Operation) -> Nil {
+  use db <- support.with_database
+  let context = support.hub(db, None)
+  let request = call(Get, "spend")
+  openapi_calls.covered(of, [
+    ask(context, of, 200, request),
+    ask(context, of, 401, openapi_calls.without_token(request)),
+    ..broken_database(context, of, request)
+  ])
+}
+
 fn call(method: Method, path: String) -> Request {
   simulate.request(method, "/api/v1/" <> path)
   |> simulate.header("authorization", "Bearer " <> support.access_token)
