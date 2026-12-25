@@ -1,0 +1,5 @@
+# For models-smoke.sh: LiteLLM reaches the stand-in provider, as it would a
+# provider outside.
+services:
+  litellm:
+    networks: [default]

@@ -476,13 +476,15 @@ pub const timer = timer_adapter.timer
 /// (ADR-0042). Its output is `{"content":"…","reasoning":"…",
 /// "tool_calls":[{"id":"…","name":"…","arguments":"…"}],"cut":false}`. `cut`
 /// is true when the output limit ended the reply; an answer saved before has no
-/// such field. A dot in a tool name travels as `_`.
+/// such field. A dot in a tool name travels as `_`. `effort`, such as `low`, is
+/// sent as `reasoning_effort`; `""` leaves that to the model.
 pub fn openai_provider(
   url url: String,
   key key: String,
   timeout_ms timeout_ms: Int,
+  effort effort: String,
 ) -> Result(Provider, Invalid) {
-  openai.endpoint(url:, key:, timeout_ms:)
+  openai.endpoint(url:, key:, timeout_ms:, effort:)
   |> result.map(openai.provider)
   |> result.map_error(fn(invalid) { Invalid(outbound.field(invalid)) })
 }

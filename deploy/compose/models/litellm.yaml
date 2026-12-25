@@ -1,0 +1,25 @@
+# What LiteLLM may do on its own. The providers are in model-list.yaml.
+include:
+  - model-list.yaml
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+litellm_settings:
+  # Takes the thinking out of a request that a provider would refuse for it.
+  modify_params: true
+  telemetry: false
+router_settings:
+  # A second key of the same model is asked only when the provider refused the
+  # first one and made no answer: a wrong or revoked key, no credit, a limit, a
+  # refused request. After a timeout, a lost connection or an error of the
+  # provider nothing is asked again here, because the answer may be paid for.
+  # There is no fallback to another model (ADR-0030).
+  num_retries: 0
+  retry_policy:
+    AuthenticationErrorRetries: 1
+    RateLimitErrorRetries: 1
+    BadRequestErrorRetries: 1
+    TimeoutErrorRetries: 0
+    ContentPolicyViolationErrorRetries: 0
+    InternalServerErrorRetries: 0
+    ServiceUnavailableErrorRetries: 0
+    DefaultRetries: 0

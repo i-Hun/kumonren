@@ -24,6 +24,7 @@ pub type MissingImage {
 pub fn encode(
   wanted: ports.Request,
   asked: input.Input,
+  effort effort: String,
 ) -> Result(String, MissingImage) {
   let marked = case wanted.cache_hints {
     // An appended handoff must not move an existing cache marker.
@@ -40,6 +41,11 @@ pub fn encode(
     #("model", json.string(wanted.route)),
     #("max_tokens", json.int(wanted.max_output_tokens)),
   ]
+  // Thinking is part of `max_tokens`, so it raises no bound of the price.
+  let thinking = case effort {
+    "" -> []
+    _ -> [#("reasoning_effort", json.string(effort))]
+  }
   // Providers refuse an empty list of tools.
   let tools = case asked.tools {
     [] -> []
@@ -56,7 +62,8 @@ pub fn encode(
   // The messages come last but for the options of the stream: two requests of
   // a turn then start with the same bytes up to what the second one adds.
   let history = [#("messages", json.preprocessed_array(messages))]
-  json.object(list.flatten([fields, tools, history, stream])) |> json.to_string
+  json.object(list.flatten([fields, thinking, tools, history, stream]))
+  |> json.to_string
 }
 
 /// Where the cached prefix ends: the last system message, which covers the

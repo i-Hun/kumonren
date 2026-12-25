@@ -26,26 +26,40 @@ const max_retry_after_seconds = 4_294_967
 /// Time on top of the timeout of the client before the call is given up.
 pub const grace_ms = outbound.grace_ms
 
-/// A checked address, its key and a time limit. Only `endpoint` can build one.
+/// Longer than any level that a provider names.
+const effort_limit = 16
+
+const effort_characters = "abcdefghijklmnopqrstuvwxyz"
+
+/// A checked address, its key, a time limit and how hard the model should
+/// think, `""` for what it does by itself. Only `endpoint` can build one.
 pub opaque type Endpoint {
-  Endpoint(request: Request(String), timeout_ms: Int)
+  Endpoint(request: Request(String), timeout_ms: Int, effort: String)
 }
 
 /// `url` goes up to the version, such as `https://host/v1`. Nothing is sent, so
-/// a wrong key shows only later.
+/// a wrong key shows only later. Which words for `effort` a model takes is its
+/// own matter: it refuses the others, and nothing is bought.
 pub fn endpoint(
   url url: String,
   key key: String,
   timeout_ms timeout_ms: Int,
+  effort effort: String,
 ) -> Result(Endpoint, outbound.Invalid) {
-  use request <- result.map(outbound.request(
+  use request <- result.try(outbound.request(
     url:,
     key:,
     timeout_ms:,
     path: "/chat/completions",
   ))
+  let letters = string.to_graphemes(effort)
+  use <- bool.guard(
+    when: list.length(letters) > effort_limit
+      || !list.all(letters, string.contains(effort_characters, _)),
+    return: Error(outbound.InvalidEffort),
+  )
   let request = request.set_header(request, "content-type", "application/json")
-  Endpoint(request:, timeout_ms:)
+  Ok(Endpoint(request:, timeout_ms:, effort:))
 }
 
 /// The provider port over this endpoint. It sends every request once.
@@ -59,7 +73,7 @@ fn send(
 ) -> Result(domain.Answer, ports.Interrupted) {
   let asked = input.content(wanted.input)
   use body <- result.try(
-    body.encode(wanted, asked)
+    body.encode(wanted, asked, effort: endpoint.effort)
     |> result.replace_error(ports.Interrupted(domain.Unusable("unknown_image"))),
   )
   let http_request = request.set_body(endpoint.request, body)
