@@ -182,7 +182,27 @@ def renewed(stack, person):
     turn.end()
 
 
-def scenario(stack, ada_browser, bob_browser):
+def one_sign_in(stack, sign_in):
+    """Eve signs in at Keycloak once and presses no button."""
+    browser = sign_in()
+    eve = Person(browser, "eve")
+    same((browser.accounts, eve.connected()), (sorted(NAMES), set(NAMES)), "the accounts of Eve")
+    works(stack, eve)
+    print("ok: one sign-in connects every server")
+
+    eve.api("DELETE", "connections/old")
+    browser = sign_in()
+    eve = Person(browser, "eve")
+    same((browser.accounts, eve.connected()), (["new"], {"new"}), "after Eve left one server")
+    turn = Turn(stack, eve)
+    check(turn.call("old").startswith("not sent: it works after "), "a server that Eve left")
+    turn.end()
+    eve.connect("old")
+    works(stack, eve)
+    print("ok: what a person disconnected comes back only when they connect it")
+
+
+def scenario(stack, ada_browser, bob_browser, eve_signs_in):
     ada, bob = Person(ada_browser, "ada"), Person(bob_browser, "bob")
     publish(stack, bob)
     refused(stack, ada, "nobody has connected an account")
@@ -213,3 +233,5 @@ def scenario(stack, ada_browser, bob_browser):
     refused(stack, ada, "Ada took the keys back")
     works(stack, bob)
     print("ok: a key that was taken back is gone, and the other one works")
+
+    one_sign_in(stack, eve_signs_in)

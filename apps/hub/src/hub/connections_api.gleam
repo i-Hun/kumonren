@@ -8,6 +8,7 @@ import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import hub/attempt_cookie
+import hub/connect_run
 import hub/context.{type Context, McpTools}
 import hub/cookies
 import hub/reply
@@ -47,6 +48,11 @@ pub fn index(
           #("server", json.string(connection.server)),
           #("description", json.string(connection.description)),
           #("connected", json.bool(connection.connected)),
+          // Only a company has a sign-in that leads through the providers.
+          #(
+            "at_sign_in",
+            json.bool(connection.at_sign_in && option.is_some(context.company)),
+          ),
         ])
       })
       |> shown
@@ -80,14 +86,16 @@ pub fn begin(
         None -> reply.problem("unknown_server", 404)
         Some(#(attempt, address)) ->
           reply.ok([#("address", json.string(address))], 200)
-          |> keep(request, context, attempt, attempt_seconds)
+          // The person chose this one, so the way back ends at the page.
+          |> connect_run.clear(request, context)
+          |> keep(request, context, attempt)
       }
     }
   }
 }
 
 /// The browser comes back from the provider. The page of the connections says how
-/// it ended.
+/// it ended, or the next server follows when the hub began by itself.
 pub fn finish(request: Request, context: Context, server: String) -> Response {
   use <- wisp.require_method(request, Get)
   use visit <- sign_in.require_visit(request, context)
@@ -120,8 +128,11 @@ pub fn finish(request: Request, context: Context, server: String) -> Response {
       "failed"
     }
   }
-  wisp.redirect("/app/connections?result=" <> result)
-  |> keep(request, context, "", 0)
+  let next = case connect_run.read(request, context) {
+    Ok(_) -> connect_run.path
+    Error(Nil) -> "/app/connections?result=" <> result
+  }
+  wisp.redirect(next) |> put(request, context, "", 0)
 }
 
 /// Anybody can write into an address: only a word gets into the log.
@@ -159,7 +170,7 @@ fn exchange(
       case context.is_active(person.id) == Ok(True) {
         True -> Ok(ended)
         False ->
-          mcp_hub.person_keys.disconnect(context.db, server, person.id)
+          mcp_hub.person_keys.forget(context.db, person.id)
           |> result.replace("attempt_refused")
       }
     }
@@ -167,7 +178,17 @@ fn exchange(
   }
 }
 
-fn keep(
+/// Only this browser can come back.
+pub fn keep(
+  response: Response,
+  request: Request,
+  context: Context,
+  attempt: String,
+) -> Response {
+  put(response, request, context, attempt, attempt_seconds)
+}
+
+fn put(
   response: Response,
   request: Request,
   context: Context,
@@ -180,7 +201,8 @@ fn keep(
 }
 
 /// The key of the person is gone at once, also from a server that they may no
-/// longer use. The same answer when there was none.
+/// longer use, and no sign-in brings a new one. The same answer when there was
+/// none.
 pub fn forget(
   _request: Request,
   context: Context,
@@ -193,7 +215,8 @@ pub fn forget(
   reply.ok([#("connected", json.bool(False))], 200)
 }
 
-fn scopes(
+/// Whose servers the person may use.
+pub fn scopes(
   context: Context,
   person: Person,
 ) -> Result(List(String), storage.Failure) {

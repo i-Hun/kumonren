@@ -55,6 +55,30 @@ returning true as mine;
   |> pog.execute(db)
 }
 
+/// A person connects a server that they may have disconnected.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn come_back(
+  db: pog.Connection,
+  server: String,
+  arg_2: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- A person connects a server that they may have disconnected.
+delete from mcp_hub.person_left
+where server = $1
+  and person = $2;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(server))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `connected_servers` query
 /// defined in `./src/mcp_hub/key_store/sql/connected_servers.sql`.
 ///
@@ -448,6 +472,67 @@ set url = excluded.url,
   |> pog.parameter(pog.text(arg_3))
   |> pog.parameter(pog.bytea(arg_4))
   |> pog.parameter(pog.int(arg_5))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A person disconnects a server, if there is one of this name.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn leave(
+  db: pog.Connection,
+  name: String,
+  arg_2: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- A person disconnects a server, if there is one of this name.
+insert into mcp_hub.person_left (server, person)
+select name, $2::text
+from mcp_hub.server
+where name = $1
+on conflict do nothing;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(name))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `left_servers` query
+/// defined in `./src/mcp_hub/key_store/sql/left_servers.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type LeftServersRow {
+  LeftServersRow(server: String)
+}
+
+/// The servers that a person disconnected.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn left_servers(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(LeftServersRow), pog.QueryError) {
+  let decoder = {
+    use server <- decode.field(0, decode.string)
+    decode.success(LeftServersRow(server:))
+  }
+
+  "-- The servers that a person disconnected.
+select server
+from mcp_hub.person_left
+where person = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
