@@ -1,7 +1,6 @@
 //// The public API. A route under `/api/v1` exists only as an entry of `routes`,
 //// and `docs/openapi.json` describes each of them; a test compares the two.
 
-import gleam/bytes_tree
 import gleam/http.{type Method, Delete, Get, Post, Put}
 import gleam/http/request.{type Request as HttpRequest} as http_request
 import gleam/http/response.{type Response as HttpResponse}
@@ -174,7 +173,7 @@ pub fn routes() -> List(Route) {
       ["skills", "{name}", "versions", "{version}", "steps"],
       Answer(skills_api.step),
     ),
-    Route(Get, ["turns", "{turn_id}", "events"], Stream(read_events)),
+    Route(Get, ["turns", "{turn_id}", "events"], Stream(turn_events.route)),
   ])
 }
 
@@ -387,16 +386,5 @@ fn change_team_task(
   case values {
     [team, task] -> team_board.act(request, context, person, team, task)
     _ -> wisp.not_found()
-  }
-}
-
-fn read_events(
-  request: HttpRequest(mist.Connection),
-  context: Context,
-  values: List(String),
-) -> HttpResponse(mist.ResponseData) {
-  case values {
-    [turn_id] -> turn_events.handle(request, context, turn_id)
-    _ -> response.new(404) |> response.set_body(mist.Bytes(bytes_tree.new()))
   }
 }
