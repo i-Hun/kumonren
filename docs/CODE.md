@@ -18,7 +18,8 @@ packages/files/      files of conversations
 packages/objects/    large bytes in an S3 bucket
 packages/agent_loop/ model requests, base tools, calls and answer checks
 packages/identity/   short-lived token of a turn
-packages/people/     people, sign-in at a company provider and browser sessions
+packages/people/     people, company sign-in, browser sessions
+packages/directory/  company directory, SCIM
 packages/sandbox/    sandboxes through OpenShell or as Kubernetes pods
 packages/egress/     hosts per team
 packages/ffi/        bridges to untyped packages

@@ -87,6 +87,11 @@ services:
       # At least 32 random characters. Seals the tokens with which the hub asks the
       # provider about people who are away.
       KUMONREN_GRANT_SECRET: ${KUMONREN_GRANT_SECRET:-}
+      # The key of the company directory: with it the hub serves SCIM at /scim/v2.
+      # The groups and the claim: docs/adr/0091-company-directory.md
+      KUMONREN_SCIM_TOKEN: ${KUMONREN_SCIM_TOKEN:-}
+      KUMONREN_SCIM_GROUPS: ${KUMONREN_SCIM_GROUPS:-}
+      KUMONREN_SCIM_CLAIM: ${KUMONREN_SCIM_CLAIM:-}
       KUMONREN_ENGINE_TOKEN: ${KUMONREN_ENGINE_TOKEN:?run up.sh}
       KUMONREN_TURN_KEY: ${KUMONREN_TURN_KEY:?run up.sh}
       KUMONREN_TURN_KEY_OTHER: ${KUMONREN_TURN_KEY_OTHER:-}
@@ -106,6 +111,8 @@ services:
       KUMONREN_MODEL_PROFILE: ${KUMONREN_MODEL_PROFILE:?run up.sh}
       # Without it the model gets no images and no tool `view_image`.
       KUMONREN_MODEL_IMAGE_TOKENS: ${KUMONREN_MODEL_IMAGE_TOKENS:-}
+      # How hard the model thinks, such as low or high. Without it, its own choice.
+      KUMONREN_REASONING_EFFORT: ${KUMONREN_REASONING_EFFORT:-}
       KUMONREN_PRICE_VERSION: ${KUMONREN_PRICE_VERSION:?run up.sh}
       KUMONREN_INPUT_PRICE: ${KUMONREN_INPUT_PRICE:?run up.sh}
       KUMONREN_OUTPUT_PRICE: ${KUMONREN_OUTPUT_PRICE:?run up.sh}

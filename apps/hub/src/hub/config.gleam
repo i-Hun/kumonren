@@ -23,6 +23,7 @@ import hub/model_profile.{type ModelProfile}
 import hub/model_setting.{type Model}
 import hub/objects_setting
 import hub/reports
+import hub/scim_setting
 import hub/skill_source
 import hub/traces/settings as traces_settings
 import hub/transcription_setting
@@ -170,8 +171,8 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     turn_key_setting.read(get, [access_token, engine_token])
     |> result.map_error(problem),
   )
-  use secrets <- result.try(
-    company.secrets(company, secrets) |> result.map_error(problem),
+  use #(company, secrets) <- result.try(
+    scim_setting.read(get, company, secrets) |> result.map_error(problem),
   )
   use turn_seconds <- result.try(within(
     get,

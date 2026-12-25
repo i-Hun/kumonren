@@ -61,6 +61,7 @@ fn provider(bodies: Subject(String)) -> models.Provider {
       url: "http://127.0.0.1:" <> int.to_string(number),
       key: "provider-key",
       timeout_ms: 20_000,
+      effort: "",
     )
   provider
 }

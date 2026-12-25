@@ -22,12 +22,20 @@ pub fn read(
     when: list.contains(other_secrets, key),
     return: Error(Invalid("KUMONREN_MODEL_KEY")),
   )
+  // Without a value, the model thinks as hard as it does by itself.
+  let effort = get("KUMONREN_REASONING_EFFORT") |> option.unwrap("")
   use provider <- result.map(
-    models.openai_provider(url:, key:, timeout_ms: timeout_seconds * 1000)
+    models.openai_provider(
+      url:,
+      key:,
+      timeout_ms: timeout_seconds * 1000,
+      effort:,
+    )
     |> result.map_error(fn(invalid) {
       case invalid.field {
         "url" -> Invalid("KUMONREN_MODEL_URL")
         "key" -> Invalid("KUMONREN_MODEL_KEY")
+        "effort" -> Invalid("KUMONREN_REASONING_EFFORT")
         _ -> Invalid("KUMONREN_MODEL_TIMEOUT_SECONDS")
       }
     }),

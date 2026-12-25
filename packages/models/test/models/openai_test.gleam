@@ -106,7 +106,7 @@ fn ask_with(
   show: Option(fn(String) -> Result(Nil, ports.NotShown)),
 ) -> Result(domain.Answer, ports.Interrupted) {
   let assert Ok(provider) =
-    models.openai_provider(url:, key: "secret-key", timeout_ms:)
+    models.openai_provider(url:, key: "secret-key", timeout_ms:, effort: "")
   let assert Ok(input) = model_input.parse(input)
   provider.send(ports.Request(
     request_id: "r-1",
@@ -601,4 +601,49 @@ pub fn a_refused_stream_is_read_as_any_refusal_test() -> Nil {
   assert count(seen, 100) == 1
   assert watched("http://127.0.0.1:1/v1", 5000, shown)
     == Error(ports.Interrupted(domain.NotConnected))
+}
+
+/// The body of a request to a model with this effort.
+fn body_of(effort: String) -> String {
+  let seen = process.new_subject()
+  let port = serve(seen, 200, [], reply, 0)
+  let assert Ok(provider) =
+    models.openai_provider(
+      url: local(port),
+      key: "secret-key",
+      timeout_ms: 5000,
+      effort:,
+    )
+  let assert Ok(input) = model_input.parse(input)
+  let assert Ok(_) =
+    provider.send(ports.Request(
+      request_id: "r-1",
+      route: "model-a",
+      input:,
+      images: dict.new(),
+      max_output_tokens: 100,
+      show: None,
+      cache_hints: False,
+    ))
+  let assert Ok(sent) = process.receive(seen, within: 0)
+  sent.body
+}
+
+pub fn a_model_is_asked_to_think_as_hard_as_its_setting_says_test() -> Nil {
+  let thinking = body_of("low")
+  assert string.contains(thinking, "\"reasoning_effort\":\"low\"")
+  // Thinking is part of the output limit, which is sent as before.
+  assert string.contains(thinking, "\"max_tokens\":100")
+  assert !string.contains(body_of(""), "reasoning_effort")
+}
+
+pub fn an_effort_that_is_no_short_word_is_refused_test() -> Nil {
+  use effort <- list.each(["Low", "very high", "1", string.repeat("a", 17)])
+  assert models.openai_provider(
+      url: "http://127.0.0.1:1/v1",
+      key: "secret-key",
+      timeout_ms: 5000,
+      effort:,
+    )
+    == Error(models.Invalid("effort"))
 }

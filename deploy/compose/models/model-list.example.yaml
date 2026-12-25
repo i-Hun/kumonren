@@ -1,0 +1,22 @@
+# Who serves each model. `model_name` is what KUMONREN_MODEL says; `model` is the
+# provider and its name of the model, as LiteLLM writes it:
+# docs.litellm.ai/docs/providers. A key is never written here, only the name
+# under which provider-keys.env holds it.
+model_list:
+  # Two keys of one model. When the provider refuses one, the other is asked.
+  - model_name: claude
+    litellm_params:
+      model: anthropic/YOUR-MODEL
+      api_key: os.environ/ANTHROPIC_KEY_1
+  - model_name: claude
+    litellm_params:
+      model: anthropic/YOUR-MODEL
+      api_key: os.environ/ANTHROPIC_KEY_2
+  # A model with one key never rests it (cooldown_time: 0), or a wrong key would
+  # show as a limit. Here a server of your own with the OpenAI format.
+  - model_name: local
+    litellm_params:
+      model: openai/YOUR-MODEL
+      api_base: https://models.example.com/v1
+      api_key: os.environ/LOCAL_KEY
+      cooldown_time: 0

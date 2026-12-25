@@ -87,7 +87,12 @@ pub fn provider(requests: Subject(Subject(Answer))) -> models.Provider {
       }
     })
   let assert Ok(provider) =
-    models.openai_provider(url:, key: "provider-key", timeout_ms: 20_000)
+    models.openai_provider(
+      url:,
+      key: "provider-key",
+      timeout_ms: 20_000,
+      effort: "",
+    )
   provider
 }
 

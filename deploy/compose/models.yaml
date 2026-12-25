@@ -1,0 +1,88 @@
+# The model path of ADR-0042: hub -> agentgateway -> LiteLLM -> provider. LiteLLM
+# holds the keys of the providers and speaks their formats; the hub knows one
+# address. Put into deploy/compose/.env and run ./up.sh:
+#   COMPOSE_FILE=compose.yaml:models.yaml
+# (with memory.yaml: COMPOSE_FILE=compose.yaml:memory.yaml:models.yaml), and
+# KUMONREN_MODEL, its prices and limits. Beside this file make
+#   model-list.yaml      which providers serve the model, from
+#                        models/model-list.example.yaml
+#   provider-keys.env    their keys, one NAME=value a line. Only LiteLLM gets them
+# A backup copies neither of the two: keep them yourself.
+services:
+  hub:
+    environment:
+      KUMONREN_MODEL_URL: http://model-gateway:4000/v1
+    networks: [models]
+    depends_on:
+      model-gateway:
+        condition: service_started
+
+  # Takes the calls of the hub, with its key, and nothing but chat completions.
+  # Someone else's service, Apache-2.0: github.com/agentgateway/agentgateway.
+  model-gateway:
+    image: ghcr.io/agentgateway/agentgateway:v1.8.1@sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695
+    command: ["-f", "/gateway.yaml"]
+    user: "10001"
+    environment:
+      HUB_KEY: ${KUMONREN_MODEL_KEY:?run up.sh}
+      LITELLM_KEY: sk-${KUMONREN_LITELLM_KEY:?run up.sh}
+      LITELLM_ADDRESS: litellm:4000
+      IPV6_ENABLED: "false"
+    volumes:
+      - ./models/gateway.yaml:/gateway.yaml:ro
+    networks: [models, litellm]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: on-failure
+    depends_on:
+      litellm:
+        condition: service_healthy
+
+  # Someone else's service, MIT without its enterprise directory, which nothing
+  # here turns on: github.com/BerriAI/litellm. No database.
+  litellm:
+    image: ghcr.io/berriai/litellm:v1.115.0@sha256:985c86adab944dc7d8dc88ff8a1b8d325c221b196c965ab1747f29eb5a33fc07
+    command: ["--config", "/config/litellm.yaml", "--port", "4000"]
+    user: "10001"
+    environment:
+      LITELLM_MASTER_KEY: sk-${KUMONREN_LITELLM_KEY:?run up.sh}
+      # Nothing is fetched from its makers: it uses what the image brings.
+      LITELLM_OFFLINE_MODE: "True"
+      LITELLM_MODE: PRODUCTION
+      DISABLE_ADMIN_UI: "True"
+      NO_DOCS: "True"
+      NO_REDOC: "True"
+      HOME: /tmp
+    env_file:
+      - ${KUMONREN_PROVIDER_KEYS_FILE:-./provider-keys.env}
+    volumes:
+      - ./models/litellm.yaml:/config/litellm.yaml:ro
+      - type: bind
+        source: ${KUMONREN_MODEL_LIST_FILE:-./model-list.yaml}
+        target: /config/model-list.yaml
+        read_only: true
+        bind: {create_host_path: false}
+    networks: [litellm, providers]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: on-failure
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request as web; web.urlopen("http://127.0.0.1:4000/health/liveliness")
+      interval: 3s
+      timeout: 5s
+      retries: 60
+
+networks:
+  models:
+    internal: true
+  litellm:
+    internal: true
+  # The way of LiteLLM to the providers.
+  providers:

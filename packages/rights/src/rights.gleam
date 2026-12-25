@@ -40,6 +40,7 @@ import rights/find_owner/postgres as find_owner_postgres
 import rights/find_scope/handler as find_scope_handler
 import rights/find_session/handler as finding
 import rights/first_administrator/handler as first_administrator_handler
+import rights/follow_directory/postgres as follow_directory
 import rights/list_managed/handler as list_managed_handler
 import rights/list_roles/handler as list_roles_handler
 import rights/list_scopes/handler as list_scopes_handler
@@ -434,6 +435,59 @@ pub const current_roles = restore_roles.current
 /// Never grants or raises a role. It gets the transaction, the roles to keep
 /// and who the record names.
 pub const limit_roles_in = restore_roles.limit
+
+/// A role that the groups of a company directory give: in `team/<name>` or
+/// `company`.
+pub type Grant {
+  Grant(scope: String, role: Role)
+}
+
+/// What a company directory says about a person.
+pub type Directory {
+  /// These roles. Another role that the directory gave before is taken away;
+  /// one that somebody else gave stays.
+  Wants(List(Grant))
+  /// They left the company: every role goes.
+  Gone
+}
+
+/// For the installation only, inside the transaction of the caller: this checks
+/// no right. A team that is not there yet is made. The last administrator stays
+/// one in any case.
+pub fn follow_directory_in(
+  tx: pog.Connection,
+  member member: String,
+  directory directory: Directory,
+) -> Result(Nil, Refusal) {
+  use directory <- result.try(case directory {
+    Gone -> Ok(domain.Gone)
+    Wants(grants) ->
+      list.try_map(grants, held)
+      |> result.map(domain.Wants)
+  })
+  follow_directory.follow(tx, member, directory) |> result.map_error(refusal)
+}
+
+/// Whether a company directory may give this role: a role in a team, or the
+/// administrator of `company`.
+pub fn can_be_given(grant: Grant) -> Bool {
+  result.is_ok(held(grant))
+}
+
+fn held(grant: Grant) -> Result(domain.Held, Refusal) {
+  let Grant(scope:, role:) = grant
+  let role = role_to_domain(role)
+  use scope <- result.try(
+    domain.scope_from_text(scope) |> result.replace_error(Invalid("scope")),
+  )
+  case scope {
+    domain.Personal(_) -> Error(Invalid("scope"))
+    domain.Team(_) | domain.Company ->
+      domain.check_role(scope, Some(role))
+      |> result.replace(domain.Held(scope, role))
+      |> result.map_error(refused)
+  }
+}
 
 fn action_to_domain(action: Action) -> domain.Action {
   case action {
