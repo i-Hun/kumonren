@@ -20,6 +20,7 @@ import hub/send_reply
 import hub/turn_access
 import hub/webhook/report
 import identity
+import mcp_calls
 import questions
 import sessions
 import storage
@@ -91,8 +92,8 @@ fn denied(context: Context, grant: identity.Grant) -> Response {
   reply.problem("tool_denied", 403)
 }
 
-/// Stores the deadline of the open question, if there still is one, and ends
-/// the claim.
+/// Stores the deadline of the open question, or the next look of a plan
+/// (ADR-0070), if there still is one, and ends the claim.
 pub fn wait(request: Request, context: Context, turn_id: String) -> Response {
   use grant <- turn_access.require_turn(request, context, turn_id)
   use _ <- turn_access.require_key(request)
@@ -114,14 +115,20 @@ pub fn wait(request: Request, context: Context, turn_id: String) -> Response {
         held_call.Stored(send_record.unavailable(failure))
       }),
     )
-    let until =
+    use look <- result.try(
+      mcp_calls.next_look(tx, turn_id)
+      |> result.map_error(fn(_) { held_call.Claim(sessions.TryAgain) }),
+    )
+    let answer_until =
       option.map(asks, fn(asks) { asks.expires_at })
       |> option.or(option.map(question, fn(question) { question.expires_at }))
+    let until = option.or(answer_until, look)
     use Nil <- result.try(
       sessions.wait_claim(tx, turn_id, grant.claim_number, until)
       |> result.map_error(held_call.Claim),
     )
-    case until, context.webhooks {
+    // A plan that looks again waits for no person.
+    case answer_until, context.webhooks {
       Some(_), Some(_) ->
         report.waits(tx, grant.session_id, turn_id)
         |> result.map_error(fn(failure) {

@@ -4,6 +4,9 @@ import type { Approval, Decision } from '~/types/chat'
 const { approval, turnId } = defineProps<{ approval: Approval; turnId: string }>()
 
 const chat = useChatStore()
+const title = computed(() =>
+  approval.tool === 'call_tools' ? 'Allow these calls?' : `Allow ${approval.tool}?`,
+)
 const deadline = computed(() =>
   new Date(approval.expires_at).toLocaleString(undefined, {
     dateStyle: 'medium',
@@ -24,7 +27,7 @@ function answer(decision: Decision) {
     <header class="flex items-center gap-2.5 bg-asking px-4 py-3 text-asking-ink">
       <UIcon name="i-lucide-hand" class="size-4.5 shrink-0" />
       <h2 id="approval-title" class="text-[1.0625rem] font-semibold wrap-anywhere">
-        Allow {{ approval.tool }}?
+        {{ title }}
       </h2>
     </header>
     <div class="grid gap-3.5 p-4">
@@ -36,7 +39,7 @@ function answer(decision: Decision) {
         The outcome of an earlier call of this tool is unknown: it may have been sent.
       </p>
       <p class="text-[0.8125rem] text-muted">
-        Your approval allows exactly this call, once. Answer before
+        Your approval allows exactly what is shown here, once. Answer before
         <time :datetime="approval.expires_at">{{ deadline }}</time>.
       </p>
       <div class="flex flex-wrap gap-2.5">

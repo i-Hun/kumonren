@@ -17,6 +17,7 @@ import hub/support.{type Turn}
 import hub/webhook/post
 import hub/webhook_support
 import jobs
+import mcp_calls
 import people
 import sessions
 import storage
@@ -143,6 +144,39 @@ pub fn a_program_hears_that_the_agent_waits_for_a_person_test() -> Nil {
   assert send_support.wait(context, turn).0 == 200
   assert webhook_support.told(context, key.id)
     == [#("turn.waiting", "orders", turn.id)]
+  key_support.revoke(context, key)
+}
+
+/// A plan that looks again in a minute waits too, but for no person.
+pub fn a_program_hears_nothing_of_a_plan_that_looks_again_test() -> Nil {
+  use hub <- send_support.hub(Ok("delivered"))
+  let settings = webhook_support.settings("hooks.example.com")
+  let context = Context(..hub.context, webhooks: Some(settings))
+  support.drain(context)
+  let #(key, _) = listening(context, webhook_support.url)
+  let turn = key_support.asked(context, key, "orders")
+  let text =
+    "{\"tool\":\"ci/tests\",\"arguments\":{},\"while\":{\"/status\":[\"running\"]},\"minutes\":5,\"expect\":{\"/status\":\"good\"}}"
+  let assert Ok(lines) = mcp_calls.read_lines(text)
+  let turn_id = turn.id
+  let assert Ok(Nil) =
+    mcp_calls.keep_plan(context.db, turn_id:, list_id: "c1", lines:)
+  let assert Ok(mcp_calls.Go(look:, ..)) =
+    mcp_calls.next_line(context.db, turn_id:, list_id: "c1", number: 1, text:)
+  let assert Ok(mcp_calls.Again) =
+    mcp_calls.finish_line(
+      context.db,
+      turn_id:,
+      list_id: "c1",
+      number: 1,
+      text:,
+      look:,
+      answer: Ok("{\"status\":\"running\"}"),
+    )
+  assert send_support.wait(context, turn).0 == 200
+  let #(_, shown) = support.read(context, key_support.full(key, "orders"))
+  assert string.contains(shown, "\"looks_again_at\":\"")
+  assert webhook_support.told(context, key.id) == []
   key_support.revoke(context, key)
 }
 
