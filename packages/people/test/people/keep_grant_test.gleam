@@ -5,13 +5,13 @@ import people/attempt
 import people/domain
 import people/fake
 import people/keep_grant/handler.{Command}
-import people/ports.{Known}
+import people/ports
 import people/provider
 import people/vault
 
 fn store(calls: fake.Calls) -> ports.Store {
   ports.Store(..fake.store(calls), read_person: fn(_) {
-    Ok(Some(Known(fake.person, account: domain.Enabled, vouched: Some(0))))
+    Ok(Some(fake.known(fake.person, domain.Admitted, Some(0))))
   })
 }
 
@@ -74,7 +74,7 @@ pub fn the_grant_of_another_person_is_refused_test() -> Nil {
   let moved = domain.Person(..fake.person, issuer: "https://old.example")
   let store =
     ports.Store(..store(calls), read_person: fn(_) {
-      Ok(Some(Known(moved, account: domain.Enabled, vouched: Some(0))))
+      Ok(Some(fake.known(moved, domain.Admitted, Some(0))))
     })
   assert keep(store, calls, Ok(fake.confirmed(Some("token-1"))))
     == Error(handler.Provider(ports.Untrusted("another person")))
@@ -95,9 +95,10 @@ pub fn nobody_disabled_or_withdrawn_keeps_none_test() -> Nil {
     |> keep(calls, answer)
   }
   assert known(None) == Error(handler.UnknownPerson)
-  assert known(
-      Some(Known(fake.person, account: domain.Disabled, vouched: None)),
-    )
+  assert known(Some(fake.known(fake.person, domain.ShutOut, None)))
+    == Error(handler.Disabled)
+  // Who waits for an administrator counts like somebody shut out.
+  assert known(Some(fake.known(fake.person, domain.Waiting, Some(0))))
     == Error(handler.Disabled)
   assert !list.contains(fake.calls(calls), "give_grant")
   let store = store(calls)

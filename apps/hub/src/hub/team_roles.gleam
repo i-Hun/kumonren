@@ -57,7 +57,7 @@ pub type Unread {
 pub type Unchanged {
   Rights(rights.Refusal)
   People(people.Refusal)
-  /// Unknown, disabled or has to sign in first.
+  /// Unknown, waiting, disabled or has to sign in first.
   NotActive
   Database(storage.Failure)
 }

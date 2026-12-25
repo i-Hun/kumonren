@@ -4,12 +4,14 @@ target = "erlang"
 licences = ["Apache-2.0"]
 
 [dependencies]
+airflow = { path = "../../packages/airflow" }
 agent_loop = { path = "../../packages/agent_loop" }
 api_keys = { path = "../../packages/api_keys" }
 approvals = { path = "../../packages/approvals" }
 argv = ">= 1.1.0 and < 2.0.0"
 audit = { path = "../../packages/audit" }
 envoy = ">= 1.2.0 and < 2.0.0"
+delegation = { path = "../../packages/delegation" }
 ffi = { path = "../../packages/ffi" }
 files = { path = "../../packages/files" }
 gleam_crypto = ">= 1.6.0 and < 2.0.0"

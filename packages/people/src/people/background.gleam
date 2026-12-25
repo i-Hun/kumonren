@@ -16,8 +16,9 @@ pub type Background(start, grant, refusal) {
     /// unless it vouched for them in the last five minutes, so it can take as
     /// long as a request to it: never call it in a transaction. Without a grant
     /// there is nothing to ask with, and a word up to 15 minutes old is a yes too.
-    /// `PersonDisabled`: an administrator closed the access. `NotSignedIn`: they
-    /// have to sign in once. `TryAgain`: the database gave no answer.
+    /// `PersonDisabled`: an administrator closed the access or has not opened it.
+    /// `NotSignedIn`: they have to sign in once. `TryAgain`: the database gave no
+    /// answer.
     may_start: fn(String) -> Result(start, refusal),
     /// May open work go on: a turn, an approval, a tool call. Asks like
     /// `may_start`; then the word of the provider holds for ten hours. A silent

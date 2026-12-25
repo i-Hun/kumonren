@@ -1,10 +1,7 @@
 <script setup lang="ts">
-import type { components, paths } from '~/types/api'
+import type { components } from '~/types/api'
 
 type Task = components['schemas']['BoardTaskWithBody']
-type Request =
-  paths['/api/v1/teams/{team}/board/{task}/actions']['post']['requestBody']['content']['application/json']
-
 const props = defineProps<{
   team: string
   task: Task
@@ -14,11 +11,16 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ answered: [] }>()
 
-const api = useHub()
 const session = useSessionStore()
-const keys = retryKeys()
-const problem = ref('')
-const busy = ref(false)
+const {
+  act: send,
+  problem,
+  busy,
+} = useTaskAction(
+  props.team,
+  () => props.task.id,
+  () => emit('answered'),
+)
 const result = ref('')
 const note = ref('')
 const parent = ref<string>()
@@ -52,28 +54,11 @@ const parents = computed(() =>
 )
 const titleOf = (id: string) => props.others.find((other) => other.id === id)?.title ?? id
 
-async function act(request: Request) {
-  if (busy.value) return
-  busy.value = true
-  problem.value = ''
-  const press = { task: props.task.id, ...request }
-  const done = await outcome(
-    api.POST('/api/v1/teams/{team}/board/{task}/actions', {
-      params: {
-        path: { team: props.team, task: props.task.id },
-        header: { 'idempotency-key': keys.of(press) },
-      },
-      body: request,
-    }),
-  )
-  keys.answered(press, done.ok ? 200 : done.status)
-  if (done.ok) {
-    result.value = ''
-    note.value = ''
-    parent.value = undefined
-  } else problem.value = problemText(done)
-  busy.value = false
-  emit('answered')
+async function act(request: ActionRequest) {
+  if (!(await send(request))) return
+  result.value = ''
+  note.value = ''
+  parent.value = undefined
 }
 
 /** An action on the attempt that the screen shows. */

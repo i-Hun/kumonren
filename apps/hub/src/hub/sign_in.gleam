@@ -13,6 +13,7 @@ import hub/attempt_cookie
 import hub/connect_run
 import hub/context.{type Context}
 import hub/cookies
+import hub/first_administrator
 import hub/record
 import hub/reply
 import people.{type Visit}
@@ -104,7 +105,20 @@ fn finish_sign_in(
       request,
       attempt,
     ))
-    people.sign_in_company(ctx.people, provider, attempt:, state:, code:)
+    people.sign_in_company(
+      ctx.people,
+      provider,
+      door: ctx.door,
+      attempt:,
+      state:,
+      code:,
+    )
+    |> result.try(first_administrator.at_sign_in(
+      ctx.db,
+      ctx.people,
+      ctx.door,
+      _,
+    ))
   }
   case outcome {
     Ok(signed_in) ->
@@ -122,9 +136,10 @@ fn refused_return(
   case refusal {
     people.ProviderRefused(..) | people.AttemptRefused ->
       record.refused(ctx, "sign_in", "sign_in/company")
-    // The module records who was disabled; the rest is no decision.
+    // The module records who was not let in; the rest is no decision.
     people.NotSignedIn
     | people.PersonDisabled
+    | people.AwaitingApproval
     | people.UnknownPerson
     | people.LocalUser
     | people.TryAgain(_)
@@ -236,6 +251,7 @@ fn refuse(refusal: people.Refusal) -> Response {
       wisp.redirect("/app/?signin=refused")
     }
     people.PersonDisabled -> wisp.redirect("/app/?signin=disabled")
+    people.AwaitingApproval -> wisp.redirect("/app/?signin=waiting")
     people.TryAgain(detail:) -> {
       wisp.log_warning("sign-in without an answer: " <> detail)
       wisp.redirect("/app/?signin=no_answer")

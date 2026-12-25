@@ -2,8 +2,9 @@
 
 import gleam/erlang/process
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/string
+import hub/company_people
 import hub/context.{Context}
 import hub/mattermost/poller
 import hub/mattermost_support.{type Hub, type Person, Sent}
@@ -58,6 +59,23 @@ pub fn a_person_who_left_is_refused_test() -> Nil {
     mattermost_support.post(person, "hello"),
   ])
   let assert [reply] = mattermost_support.said(gone, person)
+  assert string.contains(reply, "access")
+  assert mattermost_support.entries(hub, person) == []
+}
+
+/// With the real answer of `people`.
+pub fn a_person_who_waits_for_approval_is_refused_test() -> Nil {
+  use hub <- mattermost_support.hub
+  let id = company_people.waiting(hub.db, "Ada").id
+  let person = mattermost_support.Person(..mattermost_support.person(), id:)
+  mattermost_support.link(hub, person.account, id)
+  let background = people.background(people.postgres(hub.db), None)
+  let context = Context(..hub.context, may_start: background.may_start)
+  let hub = mattermost_support.Hub(..hub, context:)
+  mattermost_support.pass(hub, person, [
+    mattermost_support.post(person, "hello"),
+  ])
+  let assert [reply] = mattermost_support.said(hub, person)
   assert string.contains(reply, "access")
   assert mattermost_support.entries(hub, person) == []
 }

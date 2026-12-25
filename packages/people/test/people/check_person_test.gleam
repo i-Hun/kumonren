@@ -15,14 +15,16 @@ fn active(
 }
 
 pub fn only_a_clear_yes_is_a_yes_test() -> Nil {
-  let known = Known(fake.person, account: domain.Enabled, vouched: Some(0))
+  let known = fake.known(fake.person, domain.Admitted, Some(0))
   assert active(Ok(Some(known))) == Ok(True)
   assert active(Ok(Some(Known(..known, vouched: Some(domain.age_limit - 1)))))
     == Ok(True)
   assert active(Ok(Some(Known(..known, vouched: Some(domain.age_limit)))))
     == Ok(False)
   assert active(Ok(Some(Known(..known, vouched: None)))) == Ok(False)
-  assert active(Ok(Some(Known(..known, account: domain.Disabled)))) == Ok(False)
+  assert active(Ok(Some(Known(..known, standing: domain.ShutOut)))) == Ok(False)
+  // The provider vouches for whoever waits, and that is not enough.
+  assert active(Ok(Some(Known(..known, standing: domain.Waiting)))) == Ok(False)
   assert active(Ok(None)) == Ok(False)
 }
 
@@ -34,6 +36,5 @@ pub fn no_answer_is_not_a_no_test() -> Nil {
 
 pub fn the_local_user_needs_no_provider_test() -> Nil {
   let local = domain.Person("local", "local", "local", "Local user")
-  assert active(Ok(Some(Known(local, account: domain.Enabled, vouched: None))))
-    == Ok(True)
+  assert active(Ok(Some(fake.known(local, domain.Admitted, None)))) == Ok(True)
 }

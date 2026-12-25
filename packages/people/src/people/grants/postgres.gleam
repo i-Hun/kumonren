@@ -103,7 +103,7 @@ fn renew(
 ) -> Result(Nil, StoreError) {
   use locked <- result.try(sql.lock_person(tx, person_id) |> database.query)
   case locked.rows {
-    [person, ..] if !person.disabled -> {
+    [person, ..] if !person.closed -> {
       use renewed <- result.try(
         sql.renew_grant(tx, person_id, sealed) |> database.found,
       )

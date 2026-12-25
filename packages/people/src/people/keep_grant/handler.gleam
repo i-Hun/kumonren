@@ -48,8 +48,9 @@ pub fn handle(
   )
   use person <- result.try(case known {
     None -> Error(UnknownPerson)
-    Some(ports.Known(account: domain.Disabled, ..)) -> Error(Disabled)
-    Some(ports.Known(person:, account: domain.Enabled, ..)) -> Ok(person)
+    Some(ports.Known(standing: domain.ShutOut, ..))
+    | Some(ports.Known(standing: domain.Waiting, ..)) -> Error(Disabled)
+    Some(ports.Known(person:, standing: domain.Admitted, ..)) -> Ok(person)
   })
   // Somebody else is signed in at the provider in this browser now.
   use <- bool.guard(

@@ -7,7 +7,6 @@
 //// the only right that is asked for.
 
 import audit
-import gleam/bool
 import gleam/dict
 import gleam/int
 import gleam/list
@@ -15,6 +14,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/action_log
+import hub/first_administrator
 import hub/kept_objects
 import hub/maintenance
 import hub/people_list
@@ -27,9 +27,6 @@ import pog
 import rights
 import sessions
 import storage
-
-/// Who is written in the record of the rights.
-const installation = "installation"
 
 /// What the arguments ask for. Ids and names are not checked yet.
 pub type Command {
@@ -81,10 +78,10 @@ pub type Failure {
   NotStored(storage.Failure)
   PersonRefused(people.Refusal)
   NotShutOut(shut_out.Failure)
-  /// The person is unknown, disabled or has to sign in first.
+  /// The person is unknown, waiting, disabled or has to sign in first.
   PersonNotActive
   RightsRefused(rights.Refusal)
-  AdministratorNotNamed(rights.Refusal)
+  AdministratorNotNamed(first_administrator.Refusal)
   /// Whoever is named as the administrator may not do this.
   NotAllowed
   /// Not allowed, and the refusal is not in the action log.
@@ -149,13 +146,16 @@ fn number(text: String) -> Result(Int, ParseError) {
 pub fn run(db: pog.Connection, command: Command) -> Result(String, Failure) {
   case command {
     ListPeople -> people_list.list(db) |> result.map_error(PersonRefused)
-    NameAdministrator(person_id:) -> name_administrator(db, person_id)
+    NameAdministrator(person_id:) ->
+      first_administrator.appoint(db, person_id)
+      |> result.replace(person_id <> " is the administrator.")
+      |> result.map_error(AdministratorNotNamed)
     Disable(person_id:) ->
       shut_out.disable(db, person_id) |> result.map_error(NotShutOut)
     Enable(person_id:) ->
-      people.enable(people.postgres(db), person_id:)
+      people.enable(people.postgres(db), person_id:, by: audit.Installation)
       |> result.replace(
-        person_id <> " may sign in again. Their roles do not come back.",
+        person_id <> " may sign in now. This gives no role back.",
       )
       |> result.map_error(PersonRefused)
     Spend(detail: Totals) ->
@@ -255,17 +255,15 @@ fn refused(change: String) -> fn(rights.Refusal) -> Stopped {
   }
 }
 
+/// The person is checked last: the change holds the lock that `disable` needs to
+/// take roles away, so whoever is shut out meanwhile is seen here or loses the
+/// role afterwards.
 fn join_team(
   tx: pog.Connection,
   admin_id: String,
   name: String,
   person_id: String,
 ) -> Result(String, Stopped) {
-  use active <- result.try(
-    people.is_active(people.in_transaction(tx), person_id:)
-    |> result.map_error(fn(refusal) { Told(PersonRefused(refusal)) }),
-  )
-  use <- bool.guard(!active, Error(Told(PersonNotActive)))
   let store = rights.in_transaction(tx)
   let scope = "team/" <> name
   use exists <- result.try(
@@ -293,7 +291,7 @@ fn join_team(
         False -> last
       }
     })
-  case role {
+  use joined <- result.try(case role {
     Some(_) -> Ok(person_id <> " belongs to " <> scope <> " already.")
     None ->
       rights.change_role(
@@ -306,29 +304,15 @@ fn join_team(
       )
       |> result.replace(person_id <> " is a member of " <> scope <> ".")
       |> result.map_error(refused("role.changed"))
-  }
-}
-
-fn name_administrator(
-  db: pog.Connection,
-  person_id: String,
-) -> Result(String, Failure) {
-  use tx <- storage.transaction(db, on_failure: NotStored)
+  })
   use active <- result.try(
     people.is_active(people.in_transaction(tx), person_id:)
-    |> result.map_error(PersonRefused),
+    |> result.map_error(fn(refusal) { Told(PersonRefused(refusal)) }),
   )
-  use <- bool.guard(!active, Error(PersonNotActive))
-  // The local user was the administrator before people of a company signed in,
-  // and nobody can be the local user now.
-  let store = rights.in_transaction(tx)
-  use _ <- result.try(
-    rights.remove_person(store, member: people.local_user.id, by: installation)
-    |> result.map_error(RightsRefused),
-  )
-  rights.first_administrator(store, person: person_id)
-  |> result.replace(person_id <> " is the administrator.")
-  |> result.map_error(AdministratorNotNamed)
+  case active {
+    True -> Ok(joined)
+    False -> Error(Told(PersonNotActive))
+  }
 }
 
 /// For the terminal.
@@ -338,10 +322,14 @@ pub fn failure_to_string(failure: Failure) -> String {
       string.inspect(failure)
     PersonRefused(refusal) -> shut_out.person_refusal(refusal)
     NotShutOut(failure) -> shut_out.failure_to_string(failure)
-    PersonNotActive ->
-      "this person is unknown, disabled or has to sign in first"
+    PersonNotActive | AdministratorNotNamed(first_administrator.NotActive) ->
+      "this person is unknown, waiting, disabled or has to sign in first"
     RightsRefused(refusal) -> string.inspect(refusal)
-    AdministratorNotNamed(refusal) -> not_named(refusal)
+    AdministratorNotNamed(first_administrator.AdministratorExists) ->
+      "there is an administrator already, and only they appoint others"
+    AdministratorNotNamed(first_administrator.NoAnswer(detail:)) ->
+      "no answer: " <> detail
+    AdministratorNotNamed(first_administrator.Defect(detail:)) -> detail
     NotAllowed -> "Denied"
     RefusalNotRecorded(failure) ->
       "Denied, and not recorded: " <> string.inspect(failure)
@@ -349,20 +337,5 @@ pub fn failure_to_string(failure: Failure) -> String {
     ObjectsNotListed(failure) -> kept_objects.failure_to_string(failure)
     RunsNotRead(failure) -> string.inspect(failure)
     RestoreFailed(failure) -> restore.failure_to_string(failure)
-  }
-}
-
-fn not_named(refusal: rights.Refusal) -> String {
-  case refusal {
-    rights.AdministratorExists ->
-      "there is an administrator already, and only they appoint others"
-    rights.Invalid(_)
-    | rights.NotFound
-    | rights.Denied
-    | rights.TeamExists
-    | rights.RoleChanged
-    | rights.LastAdministrator
-    | rights.TryAgain
-    | rights.Failed(_) -> string.inspect(refusal)
   }
 }

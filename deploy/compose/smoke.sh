@@ -156,8 +156,11 @@ for _ in $(seq 30); do
   sleep 1
 done
 [ "$seen" -gt "$before" ] || fail "the provider got no request before the kill"
+# `compose start` once returned with the hub it had just killed still stopped.
+hub_container="$(docker compose ps -q hub)"
 docker compose kill hub
-docker compose start hub
+docker wait "$hub_container" >/dev/null
+docker start "$hub_container" >/dev/null
 for _ in $(seq 60); do
   read_session "$hub_session" >/dev/null 2>&1 && break
   sleep 1

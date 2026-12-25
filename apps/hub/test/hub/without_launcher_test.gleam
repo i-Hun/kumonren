@@ -59,7 +59,7 @@ fn finish(ctx: Context, turn: support.Turn) -> #(Int, String) {
   ])
 }
 
-/// A message of a person in their conversation, stored as the pages do it.
+/// A message of a person in their conversation.
 /// Gives the session and the claim of its turn.
 fn asked(ctx: Context, person: Person, name: String) -> #(String, String) {
   let question = support.fresh("question")

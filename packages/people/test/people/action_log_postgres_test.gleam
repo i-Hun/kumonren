@@ -33,16 +33,35 @@ pub fn a_blocked_person_and_the_operator_are_recorded_test() -> Nil {
   let provider = provider(db.fresh())
   let assert Ok(signed_in) = db.sign_in(store, provider)
   let id = signed_in.person.id
-  assert people.disable(store, person_id: id) == Ok(Nil)
+  let disable = fn(by) { people.disable(store, person_id: id, by:) }
+  let enable = fn(by) { people.enable(store, person_id: id, by:) }
+  assert disable(audit.Installation) == Ok(Nil)
+  // Who is shut out already is not shut out by somebody else.
+  assert disable(audit.Person("eve")) == Ok(Nil)
   assert db.sign_in(store, provider) == Error(people.PersonDisabled)
-  assert people.enable(store, person_id: id) == Ok(Nil)
+  assert enable(audit.Person("eve")) == Ok(Nil)
+  assert enable(audit.Installation) == Ok(Nil)
   assert action_log.who(db, "person/" <> id)
     == [
       #("sign_in", audit.Person(id), None, audit.Allowed),
       #("person.disabled", audit.Installation, None, audit.Done),
       #("sign_in", audit.Person(id), None, audit.Denied),
-      #("person.enabled", audit.Installation, None, audit.Done),
+      #("person.enabled", audit.Person("eve"), None, audit.Done),
     ]
+}
+
+/// Otherwise a second yes would sign out whoever has come in since.
+pub fn whoever_is_let_in_again_stays_signed_in_test() -> Nil {
+  use db <- db.with_db
+  let store = people.postgres(db)
+  let provider = provider(db.fresh())
+  let assert Ok(people.SignedIn(person:, cookie:)) = db.sign_in(store, provider)
+  let by = audit.Person("eve")
+  assert people.enable(store, person_id: person.id, by:) == Ok(Nil)
+  assert people.is_active(store, person_id: person.id) == Ok(True)
+  let assert Ok(_) = people.resume_session(store, Some(provider), cookie:)
+  assert people.enable(store, person_id: "nobody", by:)
+    == Error(people.UnknownPerson)
 }
 
 pub fn a_session_that_the_hub_ends_is_recorded_once_test() -> Nil {

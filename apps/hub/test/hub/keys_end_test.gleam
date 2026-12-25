@@ -3,6 +3,7 @@
 //// too.
 
 import api_keys
+import audit
 import gleam/erlang/process
 import gleam/http.{Delete, Put}
 import gleam/json
@@ -137,7 +138,8 @@ pub fn a_key_ends_with_the_access_of_its_owner_test() -> Nil {
   let unknown =
     Context(..context, is_active: fn(_) { Error(people.TryAgain("away")) })
   assert say(unknown) == later
-  let assert Ok(Nil) = people.disable(context.people, person_id: ann.id)
+  let assert Ok(Nil) =
+    people.disable(context.people, person_id: ann.id, by: audit.Installation)
   assert say(context) == refused
 }
 
