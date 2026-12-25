@@ -17,6 +17,7 @@ import hub/first_administrator
 import hub/maintenance
 import hub/restore
 import hub/spending
+import mcp_hub
 import people
 import pog
 import rights
@@ -300,8 +301,17 @@ fn name_administrator(
   })
 }
 
-/// Access and roles go in one step or in none.
+/// Access, roles and the keys of the person go in one step or in none.
 fn disable(db: pog.Connection, person_id: String) -> Result(String, String) {
+  use done <- result.try(shut_out(db, person_id))
+  // Once more: whoever came back from a provider before the commit still counted
+  // as active and kept a key.
+  mcp_hub.person_keys.forget(db, person_id)
+  |> result.replace(done)
+  |> result.map_error(string.inspect)
+}
+
+fn shut_out(db: pog.Connection, person_id: String) -> Result(String, String) {
   use tx <- storage.transaction(db, on_failure: string.inspect)
   use _ <- result.try(
     people.disable(
@@ -310,6 +320,10 @@ fn disable(db: pog.Connection, person_id: String) -> Result(String, String) {
       by: audit.Installation,
     )
     |> result.map_error(person_refusal),
+  )
+  use _ <- result.try(
+    mcp_hub.person_keys.forget(tx, person_id)
+    |> result.map_error(string.inspect),
   )
   rights.remove_person(
     rights.in_transaction(tx),

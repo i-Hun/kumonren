@@ -83,7 +83,8 @@ pub fn restored(
   use bot <- result.try(
     told(mattermost.restored(db, overlap_ms: inbox.overlap_ms)),
   )
-  use servers <- result.map(told(mcp_hub.catalog(db).switch_all_off()))
+  use servers <- result.try(told(mcp_hub.catalog(db).switch_all_off()))
+  use keys <- result.map(told(mcp_hub.person_keys.forget_all(db)))
   [
     withdrawn,
     "sign-in: "
@@ -101,7 +102,11 @@ pub fn restored(
       <> " accounts unlinked, "
       <> int.to_string(bot.posts)
       <> " posts closed",
-    "mcp servers: " <> int.to_string(servers) <> " switched off",
+    "mcp servers: "
+      <> int.to_string(servers)
+      <> " switched off, "
+      <> int.to_string(keys)
+      <> " keys of people deleted",
   ]
   |> string.join("\n")
 }
