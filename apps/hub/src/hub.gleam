@@ -34,12 +34,14 @@ import hub/sandbox_reaper
 import hub/stop_closer
 import hub/team_board/settle
 import hub/traces/exporter
+import hub/webhook/post
 import jobs
 import mist
 import people
 import pog
 import rights
 import storage
+import webhooks
 import wisp
 import wisp/wisp_mist
 
@@ -211,6 +213,10 @@ fn start(config: Config) -> Result(Nil, String) {
         }
       }
       let tasks = maintenance.tasks()
+      let notices = case context.webhooks {
+        Some(settings) -> [webhooks.worker(db, settings, post.send)]
+        None -> []
+      }
       let tree =
         supervisor.new(supervisor.RestForOne)
         |> supervisor.add(pog.supervised(pool))
@@ -226,7 +232,10 @@ fn start(config: Config) -> Result(Nil, String) {
         |> company
         |> supervisor.add(jobs.supervised(
           config.database_url,
-          list.map(tasks, maintenance.worker(_, db, context.bucket)),
+          list.append(
+            notices,
+            list.map(tasks, maintenance.worker(_, db, context.bucket)),
+          ),
         ))
         |> supervisor.add(maintenance.supervised(db, tasks))
         // The last one: nothing restarts with it.

@@ -24,6 +24,7 @@ import sessions/renew_claim/postgres as renewal
 import sessions/sandbox_operation/postgres as operations
 import sessions/steering
 import sessions/stop_turn/handler as stop_handler
+import sessions/store
 import storage
 
 pub type MessageStore =
@@ -88,6 +89,13 @@ pub type Turn {
   Turn(turn_id: String, state: State)
 }
 
+/// How a turn has ended.
+pub type Ending {
+  EndedDone
+  EndedFailed
+  EndedStopped
+}
+
 pub type Entry {
   Entry(
     sequence: Int,
@@ -136,6 +144,27 @@ pub const postgres_turns_limited = adapters.turns_limited
 
 /// The number that `postgres_turns` takes.
 pub const turns_per_person = domain.turns_per_person
+
+/// The same, which also tells of every turn that it ends: the session, the turn
+/// and how. `tell` runs in the transaction of the end, so what it writes is
+/// stored together with it, and its failure keeps the turn open.
+pub fn postgres_turns_telling(
+  db: pog.Connection,
+  turns_per_person turns_per_person: Int,
+  tell tell: fn(pog.Connection, String, String, Ending) ->
+    Result(Nil, storage.Failure),
+) -> TurnStore {
+  use tx, session_id, turn_id, ending <- adapters.turns_telling(
+    db,
+    turns_per_person:,
+  )
+  let ending = case ending {
+    store.EndedDone -> EndedDone
+    store.EndedFailed -> EndedFailed
+    store.EndedStopped -> EndedStopped
+  }
+  tell(tx, session_id, turn_id, ending)
+}
 
 pub const in_transaction = adapters.inbox
 

@@ -150,20 +150,49 @@ pub fn start_next(
   }
 }
 
+pub type Ending {
+  EndedDone
+  EndedFailed
+  EndedStopped
+}
+
+/// Hears that a turn has ended, in the transaction that ends it: its writes and
+/// the end are stored together or not at all. It gets the session and the turn.
+pub type Tell =
+  fn(pog.Connection, String, String, Ending) -> Result(Nil, storage.Failure)
+
+pub fn tell_nobody(
+  _tx: pog.Connection,
+  _session_id: String,
+  _turn_id: String,
+  _ending: Ending,
+) -> Result(Nil, storage.Failure) {
+  Ok(Nil)
+}
+
 /// A terminal event and the next opening commit or roll back together.
 pub fn record_final(
   tx: pog.Connection,
+  tell: Tell,
   session_id: String,
   turn_id: String,
-  kind: String,
+  ending: Ending,
   facts: List(#(String, audit.Fact)),
 ) -> Result(Nil, StoreError) {
+  let kind = case ending {
+    EndedDone -> "turn.done"
+    EndedFailed -> "turn.failed"
+    EndedStopped -> "turn.stopped"
+  }
   use _ <- result.try(
     audit.record_final(
       tx,
       audit.Event(turn_id:, kind:, facts: dict.from_list(facts)),
     )
     |> result.map_error(store_error),
+  )
+  use _ <- result.try(
+    tell(tx, session_id, turn_id, ending) |> result.map_error(store_error),
   )
   start_next(tx, session_id, None) |> result.replace(Nil)
 }
@@ -188,6 +217,7 @@ pub type StoppedBy {
 /// Ends the turn as stopped. The turn row must be locked before this call.
 pub fn end_stopped(
   tx: pog.Connection,
+  tell: Tell,
   turn_id: String,
   by: StoppedBy,
 ) -> Result(Nil, StoreError) {
@@ -201,7 +231,7 @@ pub fn end_stopped(
     Lease -> "lease"
     Installation -> "installation"
   }
-  record_final(tx, session_id, turn_id, "turn.stopped", [
+  record_final(tx, tell, session_id, turn_id, EndedStopped, [
     #("by", audit.Code(by)),
   ])
 }

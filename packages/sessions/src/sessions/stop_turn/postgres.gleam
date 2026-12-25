@@ -12,12 +12,14 @@ import storage
 
 pub fn adapter(
   db: pog.Connection,
+  tell: store.Tell,
 ) -> fn(domain.Stop) -> Result(domain.StopOutcome, StoreError) {
-  stop(db, _)
+  stop(db, tell, _)
 }
 
 fn stop(
   db: pog.Connection,
+  tell: store.Tell,
   request: domain.Stop,
 ) -> Result(domain.StopOutcome, StoreError) {
   let #(_, turn_id) = domain.stop_parts(request)
@@ -35,7 +37,7 @@ fn stop(
         |> result.replace(domain.StopAsked)
       }
       decisions.StopNow ->
-        store.end_stopped(tx, turn_id, store.User)
+        store.end_stopped(tx, tell, turn_id, store.User)
         |> result.replace(domain.StoppedNow)
     }
   })

@@ -7,8 +7,8 @@ type Key = components['schemas']['Key']
 const props = defineProps<{
   entry: Key
   busy: boolean
-  /** Whether the person may change its limit. */
-  limitable: boolean
+  /** Whether the person may change its limit and its notifications. */
+  changeable: boolean
   /** One of somebody else, so it says whose it is. */
   managed?: boolean
   change: (send: () => Promise<Outcome<unknown>>) => Promise<boolean>
@@ -16,7 +16,7 @@ const props = defineProps<{
 
 const api = useHub()
 /** What the person is about to do and has to confirm. */
-const chosen = ref<'revoke' | 'limit'>()
+const chosen = ref<'revoke' | 'limit' | 'notify'>()
 const newLimit = ref('')
 const path = computed(() => ({ path: { id: props.entry.id } }))
 
@@ -78,7 +78,7 @@ function revoke() {
         </p>
       </div>
       <UButton
-        v-if="limitable"
+        v-if="changeable"
         :aria-label="`Change the limit of ${entry.name}`"
         color="neutral"
         variant="subtle"
@@ -86,6 +86,16 @@ function revoke() {
         @click="chooseLimit"
       >
         Change limit
+      </UButton>
+      <UButton
+        v-if="changeable"
+        :aria-label="`Notifications of ${entry.name}`"
+        color="neutral"
+        variant="subtle"
+        :disabled="busy"
+        @click="chosen = 'notify'"
+      >
+        Notifications
       </UButton>
       <UButton
         :aria-label="`Revoke ${entry.name}`"
@@ -104,6 +114,7 @@ function revoke() {
       </UButton>
       <UButton color="neutral" variant="ghost" @click="chosen = undefined">Cancel</UButton>
     </form>
+    <KeyNotifications v-if="chosen === 'notify'" :key-id="entry.id" :name="entry.name" />
     <div v-if="chosen === 'revoke'" class="flex gap-2">
       <p class="grow">The program stops at once, and the key cannot come back.</p>
       <UButton color="error" :disabled="busy" @click="revoke">Revoke for good</UButton>

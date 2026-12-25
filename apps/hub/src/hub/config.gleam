@@ -24,10 +24,12 @@ import hub/route_setting
 import hub/traces/settings as traces_settings
 import hub/turn_key_setting
 import hub/web_ui
+import hub/webhook/settings as webhook_settings
 import identity
 import models
 import objects
 import people
+import webhooks
 
 pub type Config {
   Config(
@@ -75,6 +77,8 @@ pub type Config {
     autonomy: Autonomy,
     mattermost: Option(mattermost_settings.Settings),
     mcp: Option(mcp_settings.Settings),
+    /// Where programs may hear of their turns, or nobody hears.
+    webhooks: Option(webhooks.Settings),
     memory: Option(memory_setting.Setting),
     /// Where the traces of ended turns go.
     traces: Option(traces_settings.Settings),
@@ -198,6 +202,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use mcp <- result.try(
     mcp_settings.read(get, secrets) |> result.map_error(problem),
   )
+  use webhooks <- result.try(
+    webhook_settings.read(get, secrets) |> result.map_error(problem),
+  )
   use memory <- result.try(
     memory_setting.read(get) |> result.map_error(problem),
   )
@@ -256,6 +263,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     autonomy:,
     mattermost:,
     mcp:,
+    webhooks:,
     memory:,
     traces:,
     bind:,
