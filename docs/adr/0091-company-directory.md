@@ -35,4 +35,5 @@ Filters are `attribute eq "value"` on `userName`, `displayName`, `externalId` an
 
 ## Consequences
 - The hub must be reachable from the directory.
+- After a restore from a backup, start a full synchronisation in the directory: the copy is as old as the backup.
 - A change of the mapping takes effect for a person at the next change that the directory sends about them or their mapped groups.
