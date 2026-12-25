@@ -59,6 +59,9 @@ pub type SignIn {
     client_id: String,
     /// Empty to ask for none.
     scope: String,
+    /// The hub connects people right after they sign in to it. The text leaves it
+    /// out for yes.
+    at_sign_in: Bool,
   )
 }
 
@@ -307,11 +310,17 @@ fn sign_in_decoder() -> Decoder(SignIn) {
   use token_endpoint <- decode.field("token_endpoint", decode.string)
   use client_id <- decode.field("client_id", decode.string)
   use scope <- decode.field("scope", decode.string)
+  use at_sign_in <- decode.optional_field(
+    "connect_at_sign_in",
+    True,
+    decode.bool,
+  )
   decode.success(SignIn(
     authorization_endpoint:,
     token_endpoint:,
     client_id:,
     scope:,
+    at_sign_in:,
   ))
 }
 

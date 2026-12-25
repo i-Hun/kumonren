@@ -5,6 +5,7 @@ import tasks/checks
 import tasks/domain
 import tasks/ports
 
+/// A link that is there already, or is absent already, is no error.
 pub fn handle(
   store: ports.Store,
   link: domain.Link,
