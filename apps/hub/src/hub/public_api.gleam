@@ -7,6 +7,7 @@ import gleam/http/request.{type Request as HttpRequest} as http_request
 import gleam/http/response.{type Response as HttpResponse}
 import gleam/list
 import gleam/result
+import hub/account_api
 import hub/agents_api
 import hub/api_caller.{type Caller}
 import hub/browser_session_api
@@ -22,6 +23,7 @@ import hub/skill_proposals_api
 import hub/skills_api
 import hub/tasks_api
 import hub/team_board
+import hub/teams_api
 import hub/turn_events
 import mist
 import people.{type Person}
@@ -68,6 +70,18 @@ pub fn routes() -> List(Route) {
     ),
     Route(Get, ["me"], AboutCaller(browser_session_api.me)),
     Route(Get, ["agents"], Answer(agents_api.index)),
+    Route(Get, ["teams"], Answer(teams_api.index)),
+    Route(Post, ["teams"], Answer(teams_api.create)),
+    Route(Get, ["teams", "{team}", "members"], Answer(teams_api.members)),
+    Route(
+      Put,
+      ["teams", "{team}", "members", "{person_id}"],
+      Answer(teams_api.put_member),
+    ),
+    Route(Post, ["mattermost", "code"], Answer(account_api.link_code)),
+    Route(Delete, ["mattermost"], Answer(account_api.unlink)),
+    Route(Get, ["background"], Answer(account_api.background)),
+    Route(Put, ["background"], Answer(account_api.put_background)),
     Route(Get, ["keys"], Answer(keys_api.index)),
     Route(Post, ["keys"], Answer(new_key_api.create)),
     Route(Post, ["teams", "{team}", "keys"], Answer(new_key_api.create_of_team)),
