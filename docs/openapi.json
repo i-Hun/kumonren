@@ -595,6 +595,22 @@
         }
       }
     },
+    "/api/v1/login/accounts": {
+      "post": {
+        "summary": "Continue connecting accounts after company sign-in. Only the browser that signed in can continue.",
+        "description": "Open the returned address in a new navigation. After the provider returns, or to skip it, ask again. When there is no server left or the signed run has expired, the address leads home.",
+        "security": [{"session": []}, {"localSession": []}],
+        "parameters": [{"$ref": "#/components/parameters/FormKey"}],
+        "responses": {
+          "200": {"description": "The next provider or the page where sign-in ends.", "content": {"application/json": {"schema": {"type": "object", "required": ["address"], "properties": {"address": {"type": "string"}, "server": {"type": "string", "description": "The MCP server to connect. Absent at the end."}}, "additionalProperties": false}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
+          "409": {"description": "no_browser_session", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["no_browser_session"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/v1/connections": {
       "get": {
         "summary": "The MCP servers that want a key of the person, and those that have one.",
