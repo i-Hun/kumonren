@@ -45,7 +45,7 @@ const long = "0123456789abcdef0123456789abcdef"
 /// A `ListSandboxesResponse` of one ready sandbox with a label of its name.
 fn labelled(short: String, whole: String) -> wire.Fields {
   let label =
-    wire.message([wire.text(1, "kumoren.dev/name"), wire.text(2, whole)])
+    wire.message([wire.text(1, "kumonren.dev/name"), wire.text(2, whole)])
   let metadata = wire.message([wire.text(2, short), wire.bytes(4, label)])
   let status = wire.message([wire.number(6, 2)])
   let sandbox = wire.message([wire.bytes(1, metadata), wire.bytes(3, status)])

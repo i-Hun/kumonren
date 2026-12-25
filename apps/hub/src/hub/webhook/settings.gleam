@@ -7,9 +7,9 @@ import gleam/string
 import hub/company.{type Problem, Invalid, Missing}
 import webhooks
 
-const hosts_name = "KUMOREN_WEBHOOK_HOSTS"
+const hosts_name = "KUMONREN_WEBHOOK_HOSTS"
 
-const secret_name = "KUMOREN_WEBHOOK_SECRET"
+const secret_name = "KUMONREN_WEBHOOK_SECRET"
 
 const secret_minimum = 32
 

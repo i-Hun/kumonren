@@ -23,20 +23,20 @@ const second = "studio"
 pub fn settings() -> config.Config {
   let values =
     list.append(support.settings(), [
-      #("KUMOREN_ADDITIONAL_MODELS", "STUDIO"),
-      #("KUMOREN_STUDIO_MODEL", second),
-      #("KUMOREN_STUDIO_MODEL_PROFILE", "guided"),
-      #("KUMOREN_STUDIO_PRICE_VERSION", "studio-1"),
-      #("KUMOREN_STUDIO_INPUT_PRICE", "3000000"),
-      #("KUMOREN_STUDIO_OUTPUT_PRICE", "4000000"),
-      #("KUMOREN_STUDIO_MAX_OUTPUT_TOKENS", "1000"),
-      #("KUMOREN_STUDIO_CONTEXT_TOKENS", "11000"),
-      #("KUMOREN_STUDIO_MODEL_IMAGE_TOKENS", "100"),
-      #("KUMOREN_STUDIO_MODEL_URL", "http://studio.invalid/v1"),
-      #("KUMOREN_STUDIO_MODEL_KEY", "studio-secret"),
-      #("KUMOREN_STUDIO_MODEL_TIMEOUT_SECONDS", "30"),
-      #("KUMOREN_STUDIO_TURN_LIMIT_MICRO", "50000"),
-      #("KUMOREN_STUDIO_TURN_REQUEST_LIMIT", "1"),
+      #("KUMONREN_ADDITIONAL_MODELS", "STUDIO"),
+      #("KUMONREN_STUDIO_MODEL", second),
+      #("KUMONREN_STUDIO_MODEL_PROFILE", "guided"),
+      #("KUMONREN_STUDIO_PRICE_VERSION", "studio-1"),
+      #("KUMONREN_STUDIO_INPUT_PRICE", "3000000"),
+      #("KUMONREN_STUDIO_OUTPUT_PRICE", "4000000"),
+      #("KUMONREN_STUDIO_MAX_OUTPUT_TOKENS", "1000"),
+      #("KUMONREN_STUDIO_CONTEXT_TOKENS", "11000"),
+      #("KUMONREN_STUDIO_MODEL_IMAGE_TOKENS", "100"),
+      #("KUMONREN_STUDIO_MODEL_URL", "http://studio.invalid/v1"),
+      #("KUMONREN_STUDIO_MODEL_KEY", "studio-secret"),
+      #("KUMONREN_STUDIO_MODEL_TIMEOUT_SECONDS", "30"),
+      #("KUMONREN_STUDIO_TURN_LIMIT_MICRO", "50000"),
+      #("KUMONREN_STUDIO_TURN_REQUEST_LIMIT", "1"),
     ])
     |> dict.from_list
   let assert Ok(settings) = config.read(support.reader(values))

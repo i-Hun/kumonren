@@ -7,7 +7,7 @@ Personal agents need files and packages that survive between messages; the hub o
 
 ## Decision
 - Stateful **hub**: one actor per active agent; its mailbox serializes turns. Registry, access, schedules, quotas, audit, conversations in PostgreSQL.
-- One **agent pod** per agent runs Kumoren Engine with private `KUMOREN_HOME=/home/agent/.kumoren` and a short-lived turn token. Only personal pods have a `terminal` (no token, egress proxy); team and service pods have no terminal or writable shared state ([§6](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/06-hermes-lifecycle.md)).
+- One **agent pod** per agent runs Kumonren Engine with private `KUMONREN_HOME=/home/agent/.kumonren` and a short-lived turn token. Only personal pods have a `terminal` (no token, egress proxy); team and service pods have no terminal or writable shared state ([§6](https://github.com/i-Hun/kumonren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/06-hermes-lifecycle.md)).
 - Pods scale to zero under §6 sleep guards; snapshots per [ADR-0028](0028-workspace-snapshots-two-archives.md); wake restores only a signed, ACL-filtered view.
 - Heavy work: compute jobs ([ADR-0013](0013-control-and-compute-planes.md)).
 - MVP: one active hub plus standby; leadership by PostgreSQL advisory lock; leader epoch in turn tokens, checked on writes.

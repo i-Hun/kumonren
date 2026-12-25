@@ -1,0 +1,289 @@
+# A Secret of the release namespace with these keys, made before the install:
+#   DATABASE_URL    postgres://user:password@host:5432/database, PostgreSQL 18
+#   KUMONREN_TOKEN, KUMONREN_ENGINE_TOKEN, KUMONREN_TURN_KEY
+#     three different random values, at least 32 characters each
+#   KUMONREN_TURN_KEY_OTHER   optional, one more turn key that is only accepted. To
+#     change keys without losing a turn: put the new key here, swap the two, then
+#     remove the old one. Restart the hub and wait 15 minutes after each step
+#   KUMONREN_S3_URL, KUMONREN_S3_REGION, KUMONREN_S3_BUCKET, KUMONREN_S3_ACCESS_KEY,
+#     KUMONREN_S3_SECRET_KEY   the bucket for files and images: any S3 server,
+#     its address without a path, such as https://s3.eu-central-1.amazonaws.com.
+#     The bucket is empty and only for Kumonren, and the key may list, read, write
+#     and delete its objects
+#   KUMONREN_S3_OLD_URL and so on   optional: the bucket before that one. The files
+#     are read from there too, and within the hour the hub starts to copy them. When
+#     /app/entrypoint.sh run bucket   says that the bucket has all objects, remove
+#     these five and then that bucket
+#   KUMONREN_MODEL, KUMONREN_PRICE_VERSION   the first model and its price version
+#   KUMONREN_MODEL_PROFILE   free for a strong model, guided for a weaker or local
+#     one: more tools and earlier summaries
+#   KUMONREN_MODEL_IMAGE_TOKENS   optional: the most tokens the model takes for one
+#     image, at most a quarter of its input; without it no images and no tool
+#     `view_image`
+#   KUMONREN_INPUT_PRICE, KUMONREN_OUTPUT_PRICE   microdollars per million tokens
+#   KUMONREN_CACHED_INPUT_PRICE, KUMONREN_CACHE_WRITE_PRICE   optional: the prices
+#     of input that the provider read from its prompt cache and wrote into it;
+#     without one that input costs KUMONREN_INPUT_PRICE
+#   KUMONREN_PROMPT_CACHE   optional: cache_control for a route that takes such
+#     marks, as Anthropic does; both cache prices are then required. A provider
+#     that caches by itself needs none
+#   KUMONREN_MODEL_URL   OpenAI-compatible base URL, such as https://gateway/v1
+#   KUMONREN_MODEL_KEY, KUMONREN_MODEL_TIMEOUT_SECONDS   its key; at most 600
+#   KUMONREN_MAX_OUTPUT_TOKENS, KUMONREN_BUDGET_MICRO, KUMONREN_TURN_LIMIT_MICRO
+#     each of the two limits must pay for one model request, or the hub does not
+#     start
+#   KUMONREN_CONTEXT_TOKENS   context of the model with its answer; a byte is a token
+#   KUMONREN_TURN_REQUEST_LIMIT   model requests of one turn
+#
+# More models (hub container only):
+#   Set KUMONREN_ADDITIONAL_MODELS=FAST,VISION or leave it unset or empty for
+#   just the first model. IDs are distinct, without spaces: A-Z followed by
+#   A-Z or 0-9. CACHED is reserved for the first model's cached input price.
+#   For each ID repeat the settings from KUMONREN_MODEL through
+#   KUMONREN_TURN_REQUEST_LIMIT above, replacing KUMONREN_ with KUMONREN_FAST_
+#   or KUMONREN_VISION_, except for the shared KUMONREN_BUDGET_MICRO. It must
+#   cover a minimum request on every model. Nothing is inherited. People
+#   choose by model name (e.g. the value of KUMONREN_FAST_MODEL), not by ID.
+#   Each model needs a distinct name. Use the same gateway URL and key for
+#   models it serves. With multiple models, every public client must send
+#   model on the first message. Internal automation can use KUMONREN_MODEL.
+#   On upgrade, the hub recovers an earlier choice only when the recorded
+#   turn openings and request reservations identify one model. Missing,
+#   conflicting or removed choices block new messages and pending work.
+#   History stays readable; start a new conversation to choose again.
+#   The chart passes only the first model from the release Secret. Supply
+#   the list and the extra settings in a separate Secret and add it via
+#   envFrom.secretRef on the hub container with a Helm post-renderer.
+#   In Compose use services.hub.env_file in compose.override.yaml with a
+#   separate private file. Keep it yourself; the backup does not copy it.
+#
+#   KUMONREN_CLAIM_SECONDS   optional, 3 to 900, 20 without it: how long a turn stays
+#     with a silent engine
+#   KUMONREN_UI_DIR   set by the image: the web interface under /app
+#   KUMONREN_SEND_URL   optional: the receiver of the tool `send`; without it no tool
+#   KUMONREN_APPROVAL_SECONDS   optional, 1 to 604800, 3600 without it
+#   KUMONREN_MATTERMOST_URL, KUMONREN_MATTERMOST_TOKEN   optional, both or none:
+#     the https address of the company's Mattermost and the token of its bot
+#     (docs/adr/0055-mattermost-direct-messages.md)
+#   KUMONREN_SLACK_APP_TOKEN, KUMONREN_SLACK_BOT_TOKEN   optional, both or none,
+#     and without Mattermost: the two tokens of the Slack app
+#     (docs/adr/0086-slack-direct-messages.md)
+#   KUMONREN_WEBHOOK_HOSTS, KUMONREN_WEBHOOK_SECRET   optional: the hosts
+#     at which programs may hear of their turns. They need the second, one more such
+#     random value, for the signatures (docs/adr/0067-notifications-for-programs.md)
+#   KUMONREN_HINDSIGHT_URL, KUMONREN_HINDSIGHT_KEY   optional, both or none: the
+#     address of a Hindsight server for the search in memory records and its key,
+#     one more random value of at least 32 characters. The hub deletes and builds
+#     its bank `kumonren` itself. Without them and without the engine postgres
+#     nobody searches
+#   KUMONREN_EMBEDDINGS_URL, KUMONREN_RERANKER_URL   needed for the engine
+#     postgres: the addresses of two Text Embeddings Inference servers, with
+#     multilingual-e5-small and bge-reranker-v2-m3 (deploy/compose/memory.yaml
+#     has their settings: the reranker needs --max-client-batch-size 512 and
+#     --payload-limit 10000000). They may stay set with another engine
+#   KUMONREN_MEMORY_ENGINE   optional: the search engine, hindsight (default) or
+#     postgres. After a change of the engine run once in the pod of the hub:
+#     /app/entrypoint.sh run rebuild-memory-index
+#     After a switch to postgres keep the address and key of Hindsight set and
+#     its server running until the command has emptied it, or it keeps every
+#     text. Then you may stop it and delete its volume
+#   KUMONREN_OIDC_CLIENT_SECRET, KUMONREN_GRANT_SECRET   only with hub.signIn.issuer.
+#     The second is one more such random value: it seals the tokens with which the
+#     hub asks the provider about people who are away. After a change of it each
+#     person signs in once before work starts without their browser
+#   LAUNCHER_TOKEN   only with launcher.enabled: one more such random value
+#   KUMONREN_MCP_SECRET, KUMONREN_MCP_SESSION_KEY   only with mcp.enabled: two more
+#     such random values, the second of 64 hexadecimal digits. The first encrypts
+#     the keys of MCP servers: without it they cannot be read again
+# The chart never takes a secret as a value: Helm would keep it in its history.
+secret: kumonren
+
+# Where the hub, engine, migrate and launcher pods run. Empty: the scheduler of
+# the cluster decides. Sandboxes have their own under launcher.sandbox.
+nodeSelector: {}
+tolerations: []
+
+# Built by deploy/app.Dockerfile, deploy/migrate.Dockerfile and
+# deploy/sandbox.Dockerfile of the same commit.
+images:
+  hub: kumonren-hub:dev
+  engine: kumonren-engine:dev
+  migrate: kumonren-migrate:dev
+  launcher: kumonren-launcher:dev
+  sandbox: kumonren-sandbox:dev
+  # Someone else's proxy, MIT: github.com/stripe/smokescreen.
+  egress: ghcr.io/stripe/smokescreen:v1.0.1@sha256:e62052a184ce5ef97c32b00a32583fc5376d4ca5d9ec941cf9a4566eef0556e8
+  # With mcp.enabled. Someone else's gateway to MCP servers, Apache-2.0:
+  # github.com/agentgateway/agentgateway. The second makes its certificates, it is
+  # the image of OpenShell, Apache-2.0: github.com/ai-openshell/openshell.
+  mcpGateway: ghcr.io/agentgateway/agentgateway:v1.8.1@sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695
+  mcpCertificates: quay.io/ai-openshell/gateway:0.1.11@sha256:bd9d96fe8c9dd178028e74a99f9212fc00098123bae238a25d340ad9426b646e
+  pullPolicy: IfNotPresent
+  # Names of Secrets with registry passwords.
+  pullSecrets: []
+
+# How the tables of a new version get into the database.
+migrate:
+  # job: a Helm hook before the install or upgrade. If it fails, the old hub keeps
+  # running. The migrations before the failed one stay applied.
+  # initContainer: in the pod of the hub, before it, for a namespace where the
+  # installer may not create Jobs. Several hubs take turns and one applies them.
+  # Then only `helm --wait` tells you that a migration failed; the old hub keeps
+  # running here too.
+  mode: job
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {memory: 128Mi}
+
+hub:
+  replicas: 1
+  # The commands of the hub for people of a company, in its pod:
+  #   /app/entrypoint.sh run people              everybody who signed in or waits
+  #   /app/entrypoint.sh run administrator ID    names the first administrator
+  #   /app/entrypoint.sh run disable ID          shuts a person out, ends their roles
+  #   /app/entrypoint.sh run enable ID           lets a person sign in who waits or was shut out
+  #   /app/entrypoint.sh run team ADMIN_ID NAME PERSON_ID   a team and its member
+  # Sign-in at the OpenID Connect provider of your company. Without an issuer the
+  # browser takes KUMONREN_TOKEN, the token of the one local user. Register a
+  # confidential client with the redirect address <publicUrl><callbackPath>.
+  signIn:
+    # Exactly as in <issuer>/.well-known/openid-configuration.
+    issuer: ""
+    clientId: ""
+    # Where browsers open the hub, https:// and a host, without a path.
+    publicUrl: ""
+    # Where the provider sends the browser back, /auth/callback without it. Set
+    # the path that the client at the provider already has, such as
+    # /oauth2/callback. It must not be a path that the hub serves.
+    callbackPath: ""
+    # In addition to openid and profile. The hub asks the provider about each
+    # person every 15 minutes with a refresh token. Some providers, such as
+    # Microsoft Entra ID, give one only for [offline_access]; without it people
+    # sign in again every 15 minutes. For work without a browser the hub adds
+    # offline_access itself when the provider lists it in scopes_supported; the
+    # client and the people must be allowed to use it (in Keycloak the role
+    # offline_access). See docs/adr/0022-background-start-check-and-revocation.md
+    scopes: []
+    # After provider and claim checks, everybody admits newcomers immediately.
+    # With approval they leave a request and wait for an administrator.
+    admission: everybody
+    # The subject (claim sub) of a person at the issuer. They enter without an
+    # approval and become the administrator at their sign-in if there is none.
+    # Always in quotes: YAML changes a long number.
+    firstAdministrator: ""
+    # More parameters of the sign-in request, each as name=value. The values for
+    # the usual providers: docs/adr/0081-one-provider-and-what-it-is-asked.md
+    params: []
+    # A claim that the ID token of each person must carry, as name=value with a
+    # text value. Leave empty to require no additional claim.
+    requiredClaim: ""
+  # What agents do on their own. full: everything. Nobody is asked before a tool
+  # changes, sends or deletes something, or accepts a task on a team's board. reversible: they ask a person before what
+  # cannot be taken back, the tools marked ask_alone in the catalog and `send`.
+  # read: before the tools marked ask too. Rights, budgets, limits and the action log
+  # are the same at each level (docs/adr/0079-autonomy.md).
+  autonomy: full
+  # How many conversations of one person work at once, from 1 to 100: one on their
+  # disk, the others in sandboxes of one turn. Such a sandbox takes
+  # launcher.sandbox.memoryMb of a node from its first command to its end.
+  turnsPerPerson: 10
+  # One trace for each ended turn, as OTLP over HTTP in JSON, such as
+  # http://collector:4318/v1/traces. Without an address nothing is sent. With
+  # texts the receiver also gets questions, answers, arguments and results
+  # (docs/adr/0009-observability-and-evals.md).
+  traces:
+    url: ""
+    texts: false
+  # Every entry of the action log, as OTLP over HTTP for logs in JSON, such as
+  # http://collector:4318/v1/logs. Without an address nothing is sent. The first
+  # start with one sends the whole log from its beginning, and later each entry
+  # follows in order at least once: the attribute kumonren.audit.id names a
+  # repeat. A collector in between adds credentials.
+  audit:
+    url: ""
+  # A ConfigMap with the two reports to compare, under the keys reportKeys names.
+  # The hub reads them at start. Without reports it runs the personal agent. A
+  # report is stored once under its key without .json: changed text needs a new
+  # key, or the hub does not start.
+  reportsConfigMap: ""
+  reportKeys: [a.json, b.json]
+  # A ConfigMap with authorities in PEM, any keys, that the hub trusts in addition
+  # to the usual ones: for a provider, model gateway or Mattermost with a
+  # certificate of your company. Restart the hub after a change of it. The log of
+  # the container `certificates` says how many of them Erlang could read.
+  extraCertificates: ""
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {memory: 512Mi}
+
+# Calls of MCP servers (docs/adr/0006-mcp-hub.md). The gateway runs
+# in the pod of each hub and talks to it over mutual TLS with certificates that
+# the pod makes for itself when it starts. A NetworkPolicy then lets other pods
+# reach only the HTTP port of the hub, so the network plugin must enforce it.
+# Publish servers in the pod of the hub:
+#   /app/entrypoint.sh run server publish local company NAME FILE
+# hub.extraCertificates does not apply to the gateway, so an MCP server with a
+# certificate of a private authority cannot be called yet.
+mcp:
+  enabled: false
+  # Each Airflow 2 or 3 of your company, in which every person works with their
+  # own rights. Airflow itself does not change. Its proxy sends /kumonren/ to port
+  # 4000 of the hub (docs/adr/0082-mcp-server-for-airflow.md):
+  #   - name: airflow                       the server, http://127.0.0.1:4000/airflow/NAME/mcp
+  #     version: 3                          or 2
+  #     url: http://airflow-api:8080        where the hub reaches it
+  #     publicUrl: https://airflow.example  where people open it
+  #     loginPath: /auth/login/keycloak     where a sign-in begins
+  airflow: []
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {memory: 256Mi}
+
+# The proxy of the sandboxes. It runs with launcher.enabled.
+egress:
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {memory: 256Mi}
+
+engine:
+  replicas: 1
+  # How many turns one replica works on at once, from 1 to 32, for all people and
+  # teams together. More than hub.turnsPerPerson, or one person can take them all.
+  concurrency: 16
+  steerPolicy: skip
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 512Mi}
+
+# Enable the launcher to give the personal agent a sandbox for commands and files.
+# Agents of teams need it. Without it the personal agent has only the tools of the
+# hub. A turn that began without a sandbox ends without one; a turn that began with
+# one waits while the launcher is off. Only the hub and launcher share
+# LAUNCHER_TOKEN. The engine gets a key for one sandbox from the hub.
+# Use a dedicated namespace. Install the admin policy first and check admission
+# before use (deploy/dev.example.yaml). The Role grants access to other pods.
+# Sandboxes are closed by a NetworkPolicy, so the network plugin must enforce it.
+# It leaves them one way: the pod <release>-egress, a proxy for the hosts below.
+launcher:
+  enabled: false
+  # The only hosts that all sandboxes may reach, over HTTPS and only at public
+  # addresses, such as [pypi.org, files.pythonhosted.org]. No wildcards. What was
+  # refused is in the log of the proxy.
+  hosts: []
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 512Mi}
+  # Limits of one sandbox. The limit of processes is podPidsLimit of the kubelet.
+  sandbox:
+    memoryMb: 1024
+    cpus: 1
+    diskGb: 2
+    # A sandbox that nobody has used for so long stops. Its files stay, programs
+    # that a command left behind do not.
+    idleSeconds: 1800
+    nodeSelector: {}
+    tolerations: []
+    imagePullSecrets: []
+    imagePullPolicy: IfNotPresent
+    # Empty: the default class of the cluster.
+    storageClass: ""

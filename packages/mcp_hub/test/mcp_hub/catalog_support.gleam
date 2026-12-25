@@ -92,7 +92,7 @@ pub fn grant(access: String, refresh: Option(String)) -> sign_in.Grant {
     access:,
     refresh:,
     token_endpoint: "https://login.example/token",
-    client_id: "kumoren",
+    client_id: "kumonren",
   )
 }
 
@@ -104,7 +104,7 @@ pub fn personal(text: String) -> String {
     "{
     \"authorization_endpoint\": \"https://login.example/authorize\",
     \"token_endpoint\": \"https://login.example/token\",
-    \"client_id\": \"kumoren\",
+    \"client_id\": \"kumonren\",
     \"scope\": \"mcp\"
   }",
   )

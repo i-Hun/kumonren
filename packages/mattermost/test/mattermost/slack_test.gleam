@@ -126,7 +126,7 @@ pub fn a_message_delivered_late_is_after_what_was_read_test() -> Nil {
 pub fn links_and_signs_of_slack_become_plain_text_test() -> Nil {
   let cases = [
     #("a &lt;b&gt; &amp;amp; c", "a <b> &amp; c"),
-    #("<http://kumoren.example|kumoren.example>", "kumoren.example"),
+    #("<http://kumonren.example|kumonren.example>", "kumonren.example"),
     #("<https://a.example/x?q=1&amp;r=2>", "https://a.example/x?q=1&r=2"),
     #("<https://a.example|the page>", "the page (https://a.example)"),
     #("<mailto:a@b.example|a@b.example>", "a@b.example"),

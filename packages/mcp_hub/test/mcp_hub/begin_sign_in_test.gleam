@@ -44,7 +44,7 @@ pub fn the_address_is_that_of_the_provider_test() -> Nil {
   assert fields
     == [
       #("response_type", "code"),
-      #("client_id", "kumoren"),
+      #("client_id", "kumonren"),
       #("redirect_uri", back),
       #("code_challenge_method", "S256"),
       #("resource", "https://crm.example/mcp"),
