@@ -1,15 +1,22 @@
 //// The images that a turn shows to its model. An image is kept once, as it was
 //// when the model asked for it, and belongs to its turn: no other turn can
-//// name it.
+//// name it, and the caller removes it when the turn is over. Its content is an
+//// object of the bucket.
 
 import gleam/option.{type Option}
 import gleam/result
 import images/domain
 import images/find_image/postgres as find_postgres
-import images/keep_image/handler as keep
+import images/forget_turn/postgres as forget_postgres
+import images/keep_image/handler as keep_image
 import images/keep_image/postgres as keep_postgres
+import images/list_objects/postgres as objects_postgres
+import images/list_turns/postgres as turns_postgres
 import images/ports
+import images/store
+import objects.{type Bucket}
 import pog
+import storage
 
 /// `sha256` names the image within its turn.
 pub type Kept {
@@ -41,32 +48,57 @@ pub const turn_limit = domain.turn_limit
 /// Whether a text can be the name of an image.
 pub const is_name = domain.is_name
 
-/// The caller has locked the turn. The same bytes are kept once.
-pub fn keep(
-  tx: pog.Connection,
+/// An image whose content is in the bucket and which its turn does not have yet.
+pub opaque type Uploaded {
+  Uploaded(turn_id: String, image: domain.Image, object: String)
+  AlreadyKept(Kept)
+}
+
+/// The first half of keeping an image: whether it may be kept, and its content
+/// into the bucket. Not inside a transaction. Without a `keep` the content is
+/// deleted again after a day.
+pub fn upload(
+  db: pog.Connection,
+  bucket: Bucket,
   turn_id turn_id: String,
   content content: BitArray,
-) -> Result(Kept, Refusal) {
-  let store =
-    ports.Store(names: keep_postgres.names(tx, _), add: fn(turn_id, image) {
-      keep_postgres.add(tx, turn_id, image)
-    })
-  case keep.handle(store, turn_id:, content:) {
-    Ok(domain.Image(sha256:, media_type:, ..)) -> Ok(Kept(sha256:, media_type:))
-    Error(keep.NotAnImage) -> Error(NotAnImage)
-    Error(keep.TooLarge) -> Error(TooLarge)
-    Error(keep.TooMany) -> Error(TooMany)
-    Error(keep.NotStored(error)) -> Error(store_refusal(error))
+) -> Result(Uploaded, Refusal) {
+  use checked <- result.try(
+    keep_postgres.open(db)
+    |> keep_image.check(turn_id:, content:)
+    |> result.map_error(keep_refusal),
+  )
+  case checked {
+    keep_image.There(image) -> Ok(AlreadyKept(kept(image)))
+    keep_image.New(image) ->
+      objects.upload(db, bucket, content)
+      |> store.object
+      |> result.map(Uploaded(turn_id, image, _))
+      |> result.map_error(store_refusal)
+  }
+}
+
+/// The second half. The caller has locked the turn in this transaction. The same
+/// bytes are kept once.
+pub fn keep(tx: pog.Connection, uploaded: Uploaded) -> Result(Kept, Refusal) {
+  case uploaded {
+    AlreadyKept(kept) -> Ok(kept)
+    Uploaded(turn_id:, image:, object:) ->
+      keep_postgres.open(tx)
+      |> keep_image.keep(turn_id:, image:, object:)
+      |> result.map(kept)
+      |> result.map_error(keep_refusal)
   }
 }
 
 /// `None` when this turn has no such image, whatever other turns have.
 pub fn find(
   db: pog.Connection,
+  bucket: Bucket,
   turn_id turn_id: String,
   sha256 sha256: String,
 ) -> Result(Option(Image), Refusal) {
-  find_postgres.find(db, turn_id, sha256)
+  find_postgres.find(db, bucket, turn_id, sha256)
   |> result.map(
     option.map(_, fn(image: domain.Image) {
       Image(image.media_type, image.content)
@@ -75,9 +107,51 @@ pub fn find(
   |> result.map_error(store_refusal)
 }
 
+/// The turns that have images.
+pub fn turns(db: pog.Connection) -> Result(List(String), Refusal) {
+  turns_postgres.turns(db) |> result.map_error(store_refusal)
+}
+
+/// Deletes the images of a turn that is over and leaves their content to
+/// `objects.sweep`. Returns how many there were.
+pub fn forget(
+  db: pog.Connection,
+  turn_id turn_id: String,
+) -> Result(Int, Refusal) {
+  use tx <- storage.transaction(db, on_failure: failure)
+  forget_postgres.forget(tx, turn_id) |> result.map_error(store_refusal)
+}
+
+/// The names of the objects that hold the content of all images, for a copy of
+/// the bucket.
+pub fn object_names(db: pog.Connection) -> Result(List(String), Refusal) {
+  objects_postgres.names(db) |> result.map_error(store_refusal)
+}
+
+fn kept(image: domain.Image) -> Kept {
+  Kept(sha256: image.sha256, media_type: image.media_type)
+}
+
+fn keep_refusal(refusal: keep_image.Refusal) -> Refusal {
+  case refusal {
+    keep_image.NotAnImage -> NotAnImage
+    keep_image.TooLarge -> TooLarge
+    keep_image.TooMany -> TooMany
+    keep_image.NotStored(error) -> store_refusal(error)
+  }
+}
+
 fn store_refusal(error: ports.StoreError) -> Refusal {
   case error {
     ports.StoreUnavailable -> TryAgain
     ports.StoreDefect(detail:) -> Failed(detail)
+  }
+}
+
+fn failure(failure: storage.Failure) -> Refusal {
+  case failure {
+    storage.Unavailable -> TryAgain
+    storage.Constraint(name:) -> Failed("constraint " <> name)
+    storage.Defect(detail:) -> Failed(detail)
   }
 }

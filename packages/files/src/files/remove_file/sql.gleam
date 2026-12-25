@@ -14,10 +14,10 @@ import pog
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type RemoveFileRow {
-  RemoveFileRow(file_id: String)
+  RemoveFileRow(object: String)
 }
 
-/// Deletes a file and its content.
+/// Deletes a file and names the object that nobody needs any more.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -28,14 +28,14 @@ pub fn remove_file(
   file_id: String,
 ) -> Result(pog.Returned(RemoveFileRow), pog.QueryError) {
   let decoder = {
-    use file_id <- decode.field(0, decode.string)
-    decode.success(RemoveFileRow(file_id:))
+    use object <- decode.field(0, decode.string)
+    decode.success(RemoveFileRow(object:))
   }
 
-  "-- Deletes a file and its content.
+  "-- Deletes a file and names the object that nobody needs any more.
 delete from files.file
 where session_id = $1 and file_id = $2
-returning file_id;
+returning object;
 "
   |> pog.query
   |> pog.parameter(pog.text(session_id))

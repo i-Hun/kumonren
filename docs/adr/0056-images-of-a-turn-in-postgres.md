@@ -1,6 +1,6 @@
 # ADR-0056: Images of a turn are kept in PostgreSQL and named by digest
 
-Status: accepted 2026-12-24. Amends [ADR-0014](0014-kumoren-engine.md). Keeps [ADR-0052](0052-no-object-storage-yet.md).
+Status: accepted 2026-12-24. Amends [ADR-0014](0014-kumoren-engine.md). [ADR-0074](0074-images-leave-with-their-turn.md) moves the bytes to S3 and deletes images of finished turns.
 
 ## Context
 The personal agent makes charts and screenshots but could not look at them: a model request held text only, because its price is bounded by bytes. An image is large, and its bytes say nothing about its tokens. A turn may move to another engine, which has to repeat a request exactly, while the file in the sandbox may have changed.

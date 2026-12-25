@@ -182,11 +182,11 @@ pub fn http_post(
 
 pub type HttpMethod {
   HttpGet
-  HttpPut
+  HttpPut(content_type: String, body: BitArray)
   HttpDelete
 }
 
-/// Like `http_post`, without a body.
+/// Like `http_post`, with the other methods.
 pub fn http_request(
   method method: HttpMethod,
   url url: String,
@@ -198,8 +198,9 @@ pub fn http_request(
   case method {
     HttpGet -> http_send("get", #(text(url), headers), timeout_ms)
     HttpDelete -> http_send("delete", #(text(url), headers), timeout_ms)
-    HttpPut ->
-      http_send("put", #(text(url), headers, text(""), <<>>), timeout_ms)
+    HttpPut(content_type:, body:) ->
+      #(text(url), headers, text(content_type), body)
+      |> http_send("put", _, timeout_ms)
   }
 }
 
