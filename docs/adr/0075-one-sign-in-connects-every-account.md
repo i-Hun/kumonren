@@ -3,7 +3,7 @@
 Status: accepted by the owner 2026-12-25.
 
 ## Context
-With [ADR-0063](0063-keys-of-persons.md) a person presses "Connect" once for each MCP server. In a company they sign in at one provider, such as Keycloak, and GitLab, Airflow and the rest trust it. One sign-in has to be enough, and a person still decides about each server.
+With [ADR-0063](0063-keys-of-persons.md) a person presses "Connect" once for each MCP server. In a company they sign in at one provider, such as Keycloak, and GitLab and the rest trust it. One sign-in has to be enough, and a person still decides about each server.
 
 ## Decision
 - After the sign-in the hub leads the browser to the provider of each server that wants a key of this person, one after another. It is the flow of ADR-0063 with nobody pressing anything. A provider that trusts the company knows the browser already and sends it back at once.
@@ -15,8 +15,9 @@ With [ADR-0063](0063-keys-of-persons.md) a person presses "Connect" once for eac
 - Nothing knows about one product. A server whose own provider is the company's names it in its text, and gets a token of the company for this person and this client.
 
 ## What a provider needs
-- **GitLab:** `omniauth_auto_sign_in_with_provider` with the company's provider, and the application marked as trusted. Without the mark GitLab asks each person.
-- **A server that takes tokens of Keycloak:** a public client with S256 and the address of ADR-0063, and a mapper that puts the server into the audience. With `offline_access` in `scope` the key outlives the browser session.
+- **GitLab:** `omniauth_auto_sign_in_with_provider` with the company's provider, and the application marked as trusted. Without the mark GitLab asks each person. Tried with GitLab CE 19.7 and Keycloak 26.8: one password, and `get_user` answers with the name of the person.
+- **A server that takes tokens of Keycloak:** a public client with S256 and the address of ADR-0063, and a mapper that puts the server into the audience. With `offline_access` in `scope` the key outlives the browser session. Airflow is not such a server yet: its API wants a token of its own, which it gives for one of Keycloak, so the MCP server in front of it has to change one for the other.
+- **An authority of the company's own:** the hub and the MCP gateway both need its certificate.
 - **A provider that does not know the company** shows its own page, at each sign-in until the person allows it or leaves the server out. `"connect_at_sign_in": false` spares them that.
 
 ## Alternatives
