@@ -3,10 +3,10 @@
 
 import api_keys
 import audit
+import gleam/dict
 import gleam/list
 import gleam/option.{Some}
 import gleam/result
-import hub/record
 import pog
 import storage
 import webhooks
@@ -31,13 +31,16 @@ pub fn revoke_of(
   use Nil <- result.try(
     webhooks.turn_off(tx, key_id: id) |> result.map_error(NotStored),
   )
+  // Not `record.action`: the context of the hub ends keys too, and that module
+  // needs the context.
   let entry =
-    record.action(
-      by,
-      Some(person_id),
-      "key.revoked",
-      "key/" <> id,
-      audit.Allowed,
+    audit.Action(
+      actor: by,
+      on_behalf_of: Some(person_id),
+      name: "key.revoked",
+      target: "key/" <> id,
+      outcome: audit.Allowed,
+      facts: dict.new(),
     )
   audit.record_action(tx, entry) |> result.map_error(NotStored)
 }

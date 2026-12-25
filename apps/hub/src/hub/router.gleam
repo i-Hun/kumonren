@@ -17,6 +17,7 @@ import hub/public_api
 import hub/record
 import hub/routes
 import hub/sandbox_operations
+import hub/scim_api
 import hub/send
 import hub/sign_in
 import hub/skill_turn_api
@@ -34,6 +35,9 @@ const engine_body_limit = 1_000_000
 
 /// Bytes of a call: long arguments, or a list of calls, as JSON inside of JSON.
 const call_body_limit = 4_000_000
+
+/// Bytes of a request of the company directory: a group with all its members.
+const directory_body_limit = 4_000_000
 
 /// Bytes of a list of events: the results of several calls at once.
 const events_body_limit = 8_000_000
@@ -58,6 +62,10 @@ pub fn handle(request: Request, context: Context) -> Response {
     Some(routes.ConnectionCallback(server:)) ->
       connections_api.finish(request, context, server)
     Some(routes.Health) -> wisp.ok()
+    Some(routes.Scim(path:)) -> {
+      let request = wisp.set_max_body_size(request, directory_body_limit)
+      scim_api.handle(request, context, path)
+    }
     Some(routes.Mcp) -> mcp_endpoint.handle(request, context)
     Some(routes.Hook(trigger:)) -> {
       use <- wisp.require_method(request, http.Post)

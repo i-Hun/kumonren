@@ -10,6 +10,7 @@ import hub/autonomy.{type Autonomy}
 import hub/claimed_meter
 import hub/company
 import hub/config.{type Config}
+import hub/directory_sync
 import hub/gateway.{type Gateway}
 import hub/key_owner
 import hub/mattermost/settings as mattermost_settings
@@ -121,6 +122,8 @@ pub type Context {
     company: Option(people.Provider),
     /// Whom the company lets in without an approval.
     door: people.Door,
+    /// Without it the company directory has no address here.
+    scim: Option(company.Scim),
     /// Segments of the address where the provider sends the browser back.
     callback_path: List(String),
     conversations: Conversations,
@@ -221,7 +224,7 @@ pub fn build(
     )
   }
   let person_store = people.postgres(db)
-  let provider_of_company = company.provider(config.company)
+  let provider_of_company = directory_sync.provider(db, config.company)
   let background = people.background(person_store, provider_of_company)
   let operator = config.model
   let available = model_names(operator, config.additional_models)
@@ -242,6 +245,7 @@ pub fn build(
     people: person_store,
     company: provider_of_company,
     door: company.door(config.company),
+    scim: company.scim(config.company),
     callback_path: company.callback_path(config.company),
     conversations: conversations(db),
     record: audit.record_action(db, _),

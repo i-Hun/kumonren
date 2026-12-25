@@ -13,6 +13,7 @@ audit = { path = "../../packages/audit" }
 egress = { path = "../../packages/egress" }
 envoy = ">= 1.2.0 and < 2.0.0"
 delegation = { path = "../../packages/delegation" }
+directory = { path = "../../packages/directory" }
 ffi = { path = "../../packages/ffi" }
 files = { path = "../../packages/files" }
 gleam_crypto = ">= 1.6.0 and < 2.0.0"

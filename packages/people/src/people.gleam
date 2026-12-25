@@ -29,6 +29,7 @@ import people/check_person/handler as check_person
 import people/check_session/handler as check_session
 import people/disable_person/handler as disable_person
 import people/domain
+import people/expect_person/postgres as expect_person_postgres
 import people/list_people/handler as list_people
 import people/ports
 import people/provider
@@ -148,6 +149,23 @@ pub fn supervised(settings: Settings) -> ChildSpecification(Nil) {
 /// The provider whose settings `supervised` loads. Start that first, with the
 /// same `settings`.
 pub fn provider(settings: Settings) -> Provider {
+  observed_provider(settings, claim: "sub", seen: fn(_, _) { Ok(Nil) })
+}
+
+/// `seen` of `observed_provider` could not keep what it was told.
+pub type Unrecorded {
+  Unrecorded
+}
+
+/// Like `provider`, and `seen` gets the value of `claim` and the subject each
+/// time the provider vouches for a person, before anything is written about
+/// them. After an `Error` the person gets no answer and may try again. A person
+/// whose ID token lacks the claim is not told to `seen`.
+pub fn observed_provider(
+  settings: Settings,
+  claim claim: String,
+  seen seen: fn(String, String) -> Result(Nil, Unrecorded),
+) -> Provider {
   provider.provider(
     issuer: settings.issuer,
     client_id: settings.client_id,
@@ -157,6 +175,13 @@ pub fn provider(settings: Settings) -> Provider {
     params: settings.params,
     required_claim: settings.required_claim,
     grant_secret: settings.grant_secret,
+    seen: fn(claims, subject) {
+      case provider.directory_key(claims, claim, subject) {
+        Some(value) ->
+          seen(value, subject) |> result.replace_error(ports.Unrecorded)
+        None -> Ok(Nil)
+      }
+    },
   )
 }
 
@@ -414,6 +439,41 @@ pub fn everybody(store: Store) -> Result(List(Listed), Refusal) {
       Listed(person: domain_person_to_public(person), status:, created_at:)
     }),
   )
+  |> result.map_error(store_refused)
+}
+
+/// How the installation stands to a person, whatever the provider says of them.
+pub type Admission {
+  Waits
+  LetIn
+  ShutOut
+}
+
+/// A person whom a company directory names.
+pub type Expected {
+  Expected(person_id: String, admission: Admission)
+}
+
+/// The person of this subject, written and let in when they were never here, so
+/// that a directory can give them roles or keep them out before they sign in.
+/// For the installation itself: this checks no right.
+pub fn expect(
+  db: pog.Connection,
+  issuer issuer: String,
+  subject subject: String,
+  name name: String,
+) -> Result(Expected, Refusal) {
+  let shown = domain.shown_name(name, subject)
+  expect_person_postgres.expect(db, secret.new_id(), issuer, subject, shown)
+  |> result.map(fn(found) {
+    let #(person_id, disabled, admitted) = found
+    let admission = case disabled, admitted {
+      True, _ -> ShutOut
+      False, True -> LetIn
+      False, False -> Waits
+    }
+    Expected(person_id:, admission:)
+  })
   |> result.map_error(store_refused)
 }
 
