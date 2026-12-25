@@ -16,6 +16,7 @@ import hub/context.{type Context}
 import hub/person_answers
 import hub/record
 import hub/reply
+import mcp_hub
 import people.{type Person}
 import rights
 import storage
@@ -96,7 +97,7 @@ pub fn decide(
   use body <- wisp.require_json(request)
   case values, decode.run(body, decode.at(["admitted"], decode.bool)) {
     [member], Ok(admitted) ->
-      case change(context, person, member, admitted) {
+      case decided(context, person, member, admitted) {
         Ok(fields) -> reply.ok(fields, 200)
         Error(stop) -> {
           let action = case admitted {
@@ -109,6 +110,24 @@ pub fn decide(
       }
     [_], Error(_) -> reply.problem("invalid_body", 422)
     _, _ -> wisp.not_found()
+  }
+}
+
+fn decided(
+  context: Context,
+  person: Person,
+  member: String,
+  admitted: Bool,
+) -> Result(List(#(String, Json)), Stop) {
+  use fields <- result.try(change(context, person, member, admitted))
+  case admitted {
+    True -> Ok(fields)
+    // Once more: whoever came back from a provider before the commit still
+    // counted as active and kept a key.
+    False ->
+      mcp_hub.person_keys.forget(context.db, member)
+      |> result.replace(fields)
+      |> result.map_error(Database)
   }
 }
 
@@ -143,6 +162,9 @@ fn change(
       use Nil <- result.try(
         people.disable(everybody, person_id: member, by:)
         |> result.map_error(People),
+      )
+      use Nil <- result.try(
+        mcp_hub.person_keys.forget(tx, member) |> result.map_error(Database),
       )
       rights.shut_out(store, member:, by: person.id)
       |> result.map_error(Rights)

@@ -4,7 +4,7 @@ import gleam/json
 import hub/reply
 import wisp.{type Response}
 
-const unknown_text =
+pub const unknown_text =
   "outcome unknown: it may or may not have been done, and this call will not be sent again. Check what happened before you make a new one"
 
 /// The result of the call, which the model reads.
@@ -12,9 +12,13 @@ pub fn done(text: String) -> Response {
   answered("done", text)
 }
 
-/// The engine may make the calls of the list now, each as a call of its own.
-pub fn ready() -> Response {
-  answered("ready", "")
+/// The engine may make the calls of the list now, each as a call of its own. Those
+/// of a plan go one by one.
+pub fn ready(plan: Bool) -> Response {
+  answered("ready", case plan {
+    True -> "in_order"
+    False -> ""
+  })
 }
 
 /// Nobody knows whether the call reached the receiver. The engine must not take

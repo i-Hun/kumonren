@@ -5,6 +5,7 @@ import gleam/option.{None, Some}
 import gleam/string
 import mcp_calls
 import mcp_hub
+import mcp_hub/catalog
 import mcp_hub/catalog_support
 import mcp_hub/describe_tool/handler
 import mcp_hub/ports
@@ -34,6 +35,7 @@ pub fn a_description_has_the_whole_schema_test() -> Nil {
       "{\"type\":\"object\",\"properties\":{}}",
       mcp_calls.output_schema_decoder(),
     )
+  let assert Ok(about) = catalog.read(catalog_support.crm)
   assert tool
     == handler.Description(
       server: "crm",
@@ -42,8 +44,9 @@ pub fn a_description_has_the_whole_schema_test() -> Nil {
       input_schema: "{\"type\":\"object\",\"x\":[1,1.5,true,null]}",
       output:,
       asks: False,
+      alone: False,
       protocol: "2026-07-28",
-      url: "https://crm.example/mcp",
+      about:,
       opens: None,
       turn_limit: None,
     )
@@ -53,7 +56,7 @@ pub fn a_description_has_the_whole_schema_test() -> Nil {
       catalog_support.everything,
       "mail/send",
     )
-  assert send.asks
+  assert send.asks && !send.alone
   assert send.protocol == "2025-11-25"
 }
 
@@ -74,4 +77,22 @@ pub fn the_limits_of_a_tool_come_with_it_test() -> Nil {
       "crm/find_customer",
     )
   assert #(tool.opens, tool.turn_limit) == #(Some("url"), Some(7))
+}
+
+pub fn a_tool_that_asks_alone_asks_test() -> Nil {
+  let body =
+    string.replace(
+      catalog_support.crm,
+      "\"mode\": \"allow\"",
+      "\"mode\": \"ask_alone\"",
+    )
+  let store =
+    ports.Catalog(..catalog_support.store(), body: fn(_) { Ok(Some(body)) })
+  let assert Ok(tool) =
+    mcp_hub.describe_tool(
+      store,
+      catalog_support.everything,
+      "crm/find_customer",
+    )
+  assert tool.asks && tool.alone
 }

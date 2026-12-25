@@ -117,6 +117,13 @@ hub:
     # approval and become the administrator at their sign-in if there is none.
     # Always in quotes: YAML changes a long number.
     firstAdministrator: ""
+  # One trace for each ended turn, as OTLP over HTTP in JSON, such as
+  # http://collector:4318/v1/traces. Without an address nothing is sent. With
+  # texts the receiver also gets questions, answers, arguments and results
+  # (docs/adr/0009-observability-and-evals.md).
+  traces:
+    url: ""
+    texts: false
   # A ConfigMap with the two reports to compare, under the keys reportKeys names.
   # The hub reads them at start. Without reports it runs the personal agent. A
   # report is stored once under its key without .json: changed text needs a new

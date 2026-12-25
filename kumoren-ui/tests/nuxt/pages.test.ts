@@ -214,6 +214,29 @@ describe('the pages', () => {
     expect(page.find('textarea').element.value).toBe('Compare the weeks')
   })
 
+  it('of a new conversation keep the agent of a file, which may go without words', async () => {
+    const chat = useChatStore()
+    const path = `/api/v1/teams/ops/sessions/${chat.nextName}`
+    const file = { id: 'a'.repeat(32), name: 'a.csv', bytes: 1, turn_id: null }
+    const standIn = hub({
+      [`POST ${path}/files`]: [json(file)],
+      [`POST ${path}/messages`]: [refused('no_sandbox', 409)],
+    })
+    const before = await mountSuspended(NewConversation)
+    await flushPromises()
+    before.findComponent({ name: 'USelect' }).vm.$emit('update:modelValue', 'ops')
+    await chat.attach({ team: 'ops', name: chat.nextName }, [new File(['a'], 'a.csv')])
+    before.unmount()
+    const page = await mountSuspended(NewConversation)
+    await flushPromises()
+    await page.find('button[aria-label="Send"]').trigger('click')
+    await flushPromises()
+
+    expect(page.find('button[aria-label="Remove a.csv"]').exists()).toBe(true)
+    const [sent] = standIn.to('POST', `${path}/messages`)
+    expect(sent?.body).toEqual({ text: '', files: [file.id] })
+  })
+
   it('of a conversation open it again for another person', async () => {
     const session = useSessionStore()
     const me = (id: string) => json({ person: { id, name: id }, form_key: `key-${id}` })
@@ -257,6 +280,29 @@ describe('the pages', () => {
     expect(page.text()).toContain('Queued: the agent takes it after this turn.')
     expect(page.text()).toContain('$0.0021')
     expect(page.find('textarea').attributes('placeholder')).toBe('Ask a follow-up')
+  })
+
+  it('of a conversation give the files of both sides to download', async () => {
+    const read = conversation(done('Here it is'))
+    const [asked, made] = ['a'.repeat(32), 'b'.repeat(32)]
+    read.messages[0]!.text = `Read\n\n[attached file ${asked}: <b>.csv, 1200 bytes]`
+    const file = { id: made, name: 'report.csv', bytes: 3, turn_id: 't1' }
+    hub({
+      'GET /api/v1/teams/ops/sessions/one': [json(read)],
+      'GET /api/v1/teams/ops/sessions/one/files': [json({ files: [file] })],
+    })
+    const page = await mountSuspended(ConversationView, {
+      props: { address: { team: 'ops', name: 'one' } },
+    })
+    await flushPromises()
+
+    expect(page.find('h1').text()).toBe('Read')
+    expect(page.text()).not.toContain('attached file')
+    const links = page.findAll('a[download]')
+    expect(links.map((link) => link.text())).toEqual(['<b>.csv1 KB', 'report.csv3 B'])
+    expect(links.map((link) => link.attributes('href'))).toEqual(
+      [asked, made].map((id) => `/api/v1/teams/ops/sessions/one/files/${id}`),
+    )
   })
 
   it('say that there is no such page', async () => {
