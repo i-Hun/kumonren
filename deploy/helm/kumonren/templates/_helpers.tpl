@@ -23,6 +23,12 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/component: launcher
 {{- end }}
 
+{{- define "kumonren.models" -}}
+app.kubernetes.io/name: kumonren
+app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/component: models
+{{- end }}
+
 {{- define "kumonren.egress" -}}
 app.kubernetes.io/name: kumonren
 app.kubernetes.io/instance: {{ .Release.Name }}

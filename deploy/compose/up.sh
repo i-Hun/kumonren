@@ -9,7 +9,8 @@ add_secrets
 add KUMONREN_MCP_SECRET "$(secret)"
 # These synthetic values point at the stand-in of compose.yaml. For a real model
 # put the OpenAI-compatible URL and its key, the model, its price and your
-# limits (money in microdollars) into .env.
+# limits (money in microdollars) into .env. For providers with their own format
+# or several keys, see models.yaml.
 add KUMONREN_MODEL_URL http://provider:8080/v1
 add KUMONREN_MODEL_KEY "$(secret)"
 add KUMONREN_MODEL_TIMEOUT_SECONDS 20

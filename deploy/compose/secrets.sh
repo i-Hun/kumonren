@@ -3,7 +3,8 @@
 # so does deploy/backup/compose.sh, which gives a restored installation new
 # secrets.
 own_secrets="POSTGRES_PASSWORD KUMONREN_TOKEN LAUNCHER_TOKEN KUMONREN_ENGINE_TOKEN KUMONREN_TURN_KEY
-  KUMONREN_MCP_SESSION_KEY KUMONREN_GARAGE_KEY SEARXNG_SECRET KUMONREN_WEBHOOK_SECRET"
+  KUMONREN_MCP_SESSION_KEY KUMONREN_GARAGE_KEY SEARXNG_SECRET KUMONREN_WEBHOOK_SECRET
+  KUMONREN_LITELLM_KEY"
 secret() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
 add() { grep -q "^$1=" .env || printf '%s=%s\n' "$1" "$2" >> .env; }
 # Keeps every value that is there already.

@@ -13,6 +13,8 @@ pub type Route {
   /// Where the provider of an MCP server sends the browser of a person back.
   ConnectionCallback(server: String)
   Health
+  /// What the company directory sends.
+  Scim(path: List(String))
   /// Kumonren as an MCP server, for assistants outside it (ADR-0085).
   Mcp
   /// Where another program sends an event to a trigger (ADR-0094).
@@ -41,6 +43,7 @@ pub fn find(path: List(String)) -> Option(Route) {
       Some(CompanySignIn)
     ["connections", "callback", server] -> Some(ConnectionCallback(server:))
     ["healthz"] -> Some(Health)
+    ["scim", "v2", ..path] -> Some(Scim(path:))
     ["mcp"] -> Some(Mcp)
     ["hooks", trigger] -> Some(Hook(trigger:))
     ["webhooks", "whatsapp"] -> Some(WhatsAppWebhook)
