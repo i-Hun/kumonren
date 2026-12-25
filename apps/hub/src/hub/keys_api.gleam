@@ -60,9 +60,9 @@ pub fn index(
   key_answers.either(answer)
 }
 
-/// Without this permission a program can ask only while its owner is signed in
-/// or was a moment ago.
-fn works_while_away(
+/// Without this permission a program or a trigger works only while the person is
+/// signed in or was a moment ago.
+pub fn works_while_away(
   context: Context,
   person: Person,
 ) -> Result(Bool, Response) {

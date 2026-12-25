@@ -1,8 +1,7 @@
 //// Public entry of the mcp_hub module. Other packages import only this file.
 ////
-//// Documents are the files of a report product. A document never changes, and
-//// only the white-listed fields of a report can leave this module. Calls of MCP
-//// servers go through agentgateway, which asks this module about each (ADR-0006).
+//// Documents are the files of a report product, never changed; only white-listed fields
+//// of a report leave this module. agentgateway asks it about each MCP call (ADR-0006).
 
 import gleam/option.{type Option}
 import gleam/otp/supervision.{type ChildSpecification}
@@ -26,6 +25,7 @@ import mcp_hub/ports
 import mcp_hub/provider/http as provider
 import mcp_hub/publish_server/handler as publish
 import mcp_hub/read_document/handler as read
+import mcp_hub/rotation
 import mcp_hub/server_key
 import mcp_hub/vault
 import mcp_hub/verify_citations/handler as verify
@@ -415,6 +415,9 @@ pub const ask_provider = provider.ask
 
 /// What a person sees and does about their own keys.
 pub const person_keys = person_keys.operations
+
+/// A change of the secret of the vault.
+pub const rotation = rotation.operations
 
 /// Keeps the key that a server wants in this header and gives the address of now, the
 /// only one it is for. `http`, and the gateway for 2025-11-25, get it in clear text.

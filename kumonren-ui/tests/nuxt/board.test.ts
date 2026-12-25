@@ -129,6 +129,34 @@ describe('the board of a team', () => {
     expect(page.text()).toContain('nobody')
   })
 
+  it('says what holds each task', async () => {
+    hub({
+      [`GET ${board}`]: {
+        body: {
+          tasks: [
+            { ...task, status: 'todo', waits_for: ['t2'] },
+            {
+              ...task,
+              id: 't2',
+              title: 'Second',
+              status: 'blocked',
+              block: { reason: 'no_access', note: 'No login.' },
+            },
+            { ...task, id: 't3', title: 'Third', status: 'review' },
+            { ...task, id: 't4', title: 'Fourth', status: 'done', waits_for: ['t2'] },
+          ],
+        },
+      },
+    })
+
+    page = await mounted(BoardPage, '/teams/ops/board')
+
+    await vi.waitFor(() => expect(page!.text()).toContain('Waits for: Second'))
+    expect(page.text()).toContain('No login.')
+    expect(page.text()).toContain('Somebody has to accept the result')
+    expect(page.text().match(/Waits for: Second/g)).toHaveLength(1)
+  })
+
   it('creates a task with the same key when the press is retried', async () => {
     const asked = hub({
       ...list,

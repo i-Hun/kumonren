@@ -29,6 +29,7 @@ packages/usage/      budgets, reservations and the charge journal
 packages/models/     paid model requests: reserve, send, save, settle
 packages/api_keys/   keys of programs
 packages/webhooks/   notifications for programs
+packages/triggers/   timed work
 packages/approvals/  one yes of a person permits one action
 packages/tasks/      task boards
 packages/questions/  questions of a turn
@@ -68,7 +69,7 @@ packages/sessions/
 - **Ports only at real borders:** database, model, MCP, memory, sandbox, clock. A function inside the module needs no port.
 - **Composition root:** only an application connects adapters to modules and reads the environment.
 
-A new feature starts as a new slice. A new package appears when a new owner of data appears.
+A new feature is a new slice, a new owner of data a new package.
 
 ## Rules
 

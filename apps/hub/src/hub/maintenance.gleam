@@ -19,6 +19,7 @@ import jobs
 import objects.{type Bucket}
 import pog
 import storage
+import triggers
 import usage
 import webhooks
 import wisp
@@ -36,6 +37,9 @@ const stray_after = day
 
 /// How long the key and the error of a finished job are kept.
 const keep_jobs = 2_592_000
+
+/// How long the history of a trigger keeps a run.
+const keep_runs = 2_592_000
 
 /// How long a program can read what it was told.
 const keep_notices = 2_592_000
@@ -55,6 +59,7 @@ pub type TaskFailure {
   StraysNotDeleted(objects.Failure)
   ObjectsNotCopied(kept_objects.Failure)
   NoticesNotDropped(storage.Failure)
+  RunsNotDropped(storage.Failure)
 }
 
 /// For the log and the record of the job.
@@ -67,6 +72,7 @@ pub fn task_failure_to_string(failure: TaskFailure) -> String {
     StraysNotDeleted(failure) -> string.inspect(failure)
     ObjectsNotCopied(failure) -> kept_objects.failure_to_string(failure)
     NoticesNotDropped(failure) -> string.inspect(failure)
+    RunsNotDropped(failure) -> string.inspect(failure)
   }
 }
 
@@ -108,6 +114,10 @@ pub fn tasks() -> List(Task) {
     Task("maintenance_old_notices", day, usual, fn(db, _) {
       webhooks.drop_old(db, older_than_seconds: keep_notices)
       |> result.map_error(NoticesNotDropped)
+    }),
+    Task("maintenance_old_runs", day, usual, fn(db, _) {
+      triggers.drop_old(db, older_than_seconds: keep_runs)
+      |> result.map_error(RunsNotDropped)
     }),
   ]
 }

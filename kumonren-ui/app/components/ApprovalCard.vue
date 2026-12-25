@@ -20,39 +20,22 @@ function answer(decision: Decision) {
 </script>
 
 <template>
-  <section
-    class="overflow-hidden rounded-[0.875rem] border border-asking-line"
-    aria-labelledby="approval-title"
-  >
-    <header class="flex items-center gap-2.5 bg-asking px-4 py-3 text-asking-ink">
-      <UIcon name="i-lucide-hand" class="size-4.5 shrink-0" />
-      <h2 id="approval-title" class="text-[1.0625rem] font-semibold wrap-anywhere">
-        {{ title }}
-      </h2>
-    </header>
-    <div class="grid gap-3.5 p-4">
-      <!-- As the hub sends it: read as JSON it could look like another call. -->
-      <pre
-        class="rounded-lg bg-elevated px-3.5 py-3 text-[0.8125rem] wrap-anywhere whitespace-pre-wrap"
-        >{{ approval.arguments }}</pre>
-      <p v-if="approval.earlier_outcome_unknown" class="font-semibold text-error">
-        The outcome of an earlier call of this tool is unknown: it may have been sent.
-      </p>
-      <p class="text-[0.8125rem] text-muted">
+  <AskingPanel :title="title" icon="i-lucide-hand">
+    <!-- As the hub sends it: read as JSON it could look like another call. -->
+    <pre class="font-mono text-xs wrap-anywhere whitespace-pre-wrap">{{ approval.arguments }}</pre>
+    <ErrorNote
+      v-if="approval.earlier_outcome_unknown"
+      quiet
+      text="The outcome of an earlier call of this tool is unknown: it may have been sent."
+    />
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-3">
+      <p class="min-w-56 flex-1 text-sm text-muted">
         Your approval allows exactly what is shown here, once. Answer before
         <time :datetime="approval.expires_at">{{ deadline }}</time>.
       </p>
-      <div class="flex flex-wrap gap-2.5">
+      <div class="flex gap-2 max-sm:w-full">
         <UButton
-          class="justify-center max-sm:flex-1"
-          :loading="chat.busy === 'approve'"
-          :disabled="chat.busy !== null"
-          @click="answer('approve')"
-        >
-          Approve
-        </UButton>
-        <UButton
-          color="error"
+          color="neutral"
           variant="outline"
           class="justify-center max-sm:flex-1"
           :loading="chat.busy === 'deny'"
@@ -61,7 +44,15 @@ function answer(decision: Decision) {
         >
           Deny
         </UButton>
+        <UButton
+          class="justify-center max-sm:flex-1"
+          :loading="chat.busy === 'approve'"
+          :disabled="chat.busy !== null"
+          @click="answer('approve')"
+        >
+          Approve
+        </UButton>
       </div>
     </div>
-  </section>
+  </AskingPanel>
 </template>

@@ -607,6 +607,81 @@
         }
       }
     },
+    "/api/v1/triggers": {
+      "get": {
+        "summary": "The triggers of the person, the newest first: work that starts at a time, as them, without them.",
+        "responses": {
+          "200": {"description": "The triggers.", "content": {"application/json": {"schema": {"type": "object", "required": ["works_while_away", "triggers"], "properties": {"works_while_away": {"type": "boolean", "description": "False: a run starts only while the person has a browser signed in, until they let Kumonren work while they are away."}, "triggers": {"type": "array", "items": {"type": "object", "required": ["id", "name", "prompt", "team", "conversation", "next_at", "paused"], "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "prompt": {"type": "string"}, "team": {"type": ["string", "null"]}, "conversation": {"type": ["string", "null"]}, "next_at": {"type": ["string", "null"], "description": "Null when nothing is left to start."}, "paused": {"type": "boolean"}, "cron": {"type": "string"}, "zone": {"type": "string"}}, "additionalProperties": false}}}, "additionalProperties": false}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "post": {
+        "summary": "Make a trigger: once, or each time a cron expression matches. Each run is a message of the person, and their rights and budgets are asked again every time.",
+        "parameters": [{"$ref": "#/components/parameters/FormKey"}],
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["name", "prompt"], "properties": {"name": {"type": "string", "description": "One line of up to 100 characters."}, "prompt": {"type": "string", "description": "The message of each run, up to 16000 characters."}, "team": {"type": ["string", "null"], "description": "Name of a team of the person, for its agent."}, "conversation": {"type": ["string", "null"], "description": "A conversation that is there and hears each run. Without it each run begins a new one."}, "at": {"type": ["string", "null"], "description": "One time, RFC 3339. Give this or cron."}, "cron": {"type": ["string", "null"], "description": "Five fields of cron, or a word such as @daily. A day of the month and a day of the week that are both given must both match."}, "zone": {"type": ["string", "null"], "description": "The IANA zone of the clock of cron, such as Europe/Berlin."}}}}}},
+        "responses": {
+          "200": {"description": "The trigger.", "content": {"application/json": {"schema": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}}, "additionalProperties": false}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
+          "404": {"description": "unknown_team, unknown_session", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_team", "unknown_session"]}}, "additionalProperties": false}}}},
+          "409": {"description": "too_many_triggers, no_sandbox", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["too_many_triggers", "no_sandbox"]}}, "additionalProperties": false}}}},
+          "413": {"$ref": "#/components/responses/TooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedType"},
+          "422": {"description": "invalid_body, invalid_name, invalid_prompt, invalid_time, invalid_expression, unknown_zone, never_starts", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid_name", "invalid_prompt", "invalid_time", "invalid_expression", "unknown_zone", "never_starts"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/triggers/{id}": {
+      "delete": {
+        "summary": "Remove a trigger. A run that was not sent yet does not start.",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}, "description": "The id of a trigger."}, {"$ref": "#/components/parameters/FormKey"}],
+        "responses": {
+          "204": {"description": "Removed, now or before."},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
+          "404": {"description": "unknown_trigger", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_trigger"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/triggers/{id}/paused": {
+      "put": {
+        "summary": "Pause a trigger or let it go on. What passed while it was paused does not start, except a single time, which starts at once.",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}, "description": "The id of a trigger."}, {"$ref": "#/components/parameters/FormKey"}],
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["paused"], "properties": {"paused": {"type": "boolean"}}}}}},
+        "responses": {
+          "204": {"description": "Stored."},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
+          "404": {"description": "unknown_trigger", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_trigger"]}}, "additionalProperties": false}}}},
+          "413": {"$ref": "#/components/responses/TooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedType"},
+          "422": {"description": "invalid_body, never_starts", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "never_starts"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/triggers/{id}/runs": {
+      "get": {
+        "summary": "The newest runs of a trigger, at most 100, of the last 30 days.",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}, "description": "The id of a trigger."}],
+        "responses": {
+          "200": {"description": "The runs.", "content": {"application/json": {"schema": {"type": "object", "required": ["runs"], "properties": {"runs": {"type": "array", "items": {"type": "object", "required": ["planned_at", "state"], "properties": {"planned_at": {"type": "string"}, "state": {"type": "string", "enum": ["due", "sent", "refused"]}, "conversation": {"type": "string"}, "note": {"type": "string", "description": "Why it was not sent: stopped, no_answer, person_disabled, not_allowed_while_away, person_not_allowed, not_in_team, no_sandbox, conversation_gone or not_accepted."}}, "additionalProperties": false}}}, "additionalProperties": false}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "unknown_trigger", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_trigger"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/v1/keys": {
       "get": {
         "summary": "The keys of the person and those they manage, the newest first and without the revoked ones. Whoever manages a team manages its keys, an administrator those of everybody. A secret is not among them.",

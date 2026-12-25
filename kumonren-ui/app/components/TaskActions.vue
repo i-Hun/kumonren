@@ -68,17 +68,24 @@ function onAttempt(action: 'start' | 'release' | 'accept' | 'unblock' | 'stop') 
 </script>
 
 <template>
-  <section class="space-y-3">
-    <p v-if="problem" role="alert" class="text-error">{{ problem }}</p>
+  <section class="space-y-4">
+    <ErrorNote v-if="problem" :text="problem" />
     <div class="flex flex-wrap gap-2">
       <UButton v-if="can('start')" :loading="busy" @click="onAttempt('start')">Start</UButton>
       <UButton v-if="can('accept')" :loading="busy" @click="onAttempt('accept')">Accept</UButton>
       <UButton v-if="can('unblock')" :loading="busy" @click="onAttempt('unblock')">Unblock</UButton>
-      <UButton v-if="can('stop')" :loading="busy" @click="onAttempt('stop')">Stop</UButton>
+      <UButton
+        v-if="can('stop')"
+        color="neutral"
+        variant="outline"
+        :loading="busy"
+        @click="onAttempt('stop')"
+        >Stop</UButton
+      >
       <UButton
         v-if="can('release')"
         color="neutral"
-        variant="subtle"
+        variant="outline"
         :loading="busy"
         @click="onAttempt('release')"
       >
@@ -87,7 +94,7 @@ function onAttempt(action: 'start' | 'release' | 'accept' | 'unblock' | 'stop') 
       <UButton
         v-if="can('cancel')"
         color="error"
-        variant="subtle"
+        variant="outline"
         :loading="busy"
         @click="act({ action: 'cancel' })"
       >
@@ -108,7 +115,7 @@ function onAttempt(action: 'start' | 'release' | 'accept' | 'unblock' | 'stop') 
       @submit.prevent="act({ action: 'send_back', revision: task.revision, note: note || null })"
     >
       <UInput v-model="note" aria-label="Note" placeholder="What to change" class="grow" />
-      <UButton type="submit" color="neutral" variant="subtle" :loading="busy">Send back</UButton>
+      <UButton type="submit" color="neutral" variant="outline" :loading="busy">Send back</UButton>
     </form>
     <form
       v-if="can('assign')"
@@ -126,15 +133,16 @@ function onAttempt(action: 'start' | 'release' | 'accept' | 'unblock' | 'stop') 
         legend="Assignee"
         orientation="horizontal"
         :items="assignees"
+        :ui="{ fieldset: 'min-h-8 items-center' }"
       />
-      <UButton type="submit" :loading="busy">Assign</UButton>
+      <UButton type="submit" color="neutral" variant="outline" :loading="busy">Assign</UButton>
     </form>
     <ul v-if="can('unlink')" class="space-y-1">
       <li v-for="id in task.waits_for" :key="id">
         <UButton
           size="xs"
           color="neutral"
-          variant="subtle"
+          variant="outline"
           :loading="busy"
           @click="act({ action: 'unlink', waits_for: [id] })"
         >
@@ -148,7 +156,9 @@ function onAttempt(action: 'start' | 'release' | 'accept' | 'unblock' | 'stop') 
       @submit.prevent="parent && act({ action: 'link', waits_for: [parent] })"
     >
       <USelect v-model="parent" aria-label="Task to wait for" :items="parents" class="min-w-48" />
-      <UButton type="submit" :loading="busy" :disabled="!parent">Wait for it</UButton>
+      <UButton type="submit" color="neutral" variant="outline" :loading="busy" :disabled="!parent"
+        >Wait for it</UButton
+      >
     </form>
   </section>
 </template>

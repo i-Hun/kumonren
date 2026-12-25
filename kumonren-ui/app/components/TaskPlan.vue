@@ -53,8 +53,7 @@ function unschedule() {
 </script>
 
 <template>
-  <section class="space-y-3">
-    <h2 class="text-lg font-semibold text-highlighted">Plan</h2>
+  <PageSection title="Plan">
     <div class="space-y-1">
       <p>Mode: {{ plan.mode === 'goal' ? 'Goal' : 'Classic' }}</p>
       <template v-if="plan.mode === 'goal'">
@@ -71,13 +70,15 @@ function unschedule() {
         </ul>
       </template>
       <p v-if="plan.start_at !== null">Starts at {{ timeText(plan.start_at) }}</p>
-      <p v-if="plan.start_note !== null" class="whitespace-pre-wrap text-warning">
-        {{ plan.start_note }}
+      <p v-if="plan.start_note !== null" class="font-semibold whitespace-pre-wrap">
+        <UIcon name="i-lucide-info" class="mr-1.5 inline-block size-5 align-text-bottom" />{{
+          plan.start_note
+        }}
       </p>
     </div>
-    <p v-if="problem" role="alert" class="text-error">{{ problem }}</p>
+    <ErrorNote v-if="problem" :text="problem" />
     <template v-if="can('plan')">
-      <UButton v-if="!changing" color="neutral" variant="subtle" @click="changing = true">
+      <UButton v-if="!changing" color="neutral" variant="outline" @click="changing = true">
         Change plan
       </UButton>
       <form v-else class="space-y-3" @submit.prevent="save">
@@ -89,19 +90,21 @@ function unschedule() {
       </form>
     </template>
     <form v-if="can('schedule')" class="flex flex-wrap items-end gap-2" @submit.prevent="schedule">
-      <UFormField label="Start at" help="Your local time">
+      <UFormField label="Start at" hint="Your local time">
         <UInput v-model="startAt" aria-label="Start at" type="datetime-local" />
       </UFormField>
-      <UButton type="submit" :loading="busy" :disabled="!startAt">Schedule</UButton>
+      <UButton type="submit" color="neutral" variant="outline" :loading="busy" :disabled="!startAt"
+        >Schedule</UButton
+      >
       <UButton
         v-if="plan.start_at !== null"
         color="neutral"
-        variant="subtle"
+        variant="outline"
         :loading="busy"
         @click="unschedule"
       >
         Unschedule
       </UButton>
     </form>
-  </section>
+  </PageSection>
 </template>
