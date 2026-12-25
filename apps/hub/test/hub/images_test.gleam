@@ -11,13 +11,18 @@ import gleam/int
 import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/otp/actor
 import gleam/string
 import hub/context.{type Context, Context}
+import hub/kept_objects
+import hub/spent_images
 import hub/support.{type Turn}
 import images
 import mist
 import models
+import objects
 import pog
+import sessions
 
 const image_tokens = 24_000
 
@@ -337,4 +342,115 @@ pub fn a_name_that_is_no_digest_is_not_recorded_test() -> Nil {
   let turn = support.claimed(context, support.fresh("s"))
   assert record(context, turn, "a", Some("a.png"))
     == #(422, "{\"error\":\"invalid_body\"}")
+}
+
+/// Nobody can name them any more. A turn that may still work keeps its own, and
+/// a copy of the bucket needs those.
+pub fn the_images_of_a_turn_that_is_over_leave_test() -> Nil {
+  use db <- support.with_database
+  let context = seeing(db, process.new_subject())
+  let ended = support.claimed(context, support.fresh("s"))
+  let running = support.claimed(context, support.fresh("s"))
+  let session = support.fresh("s")
+  let stopping = support.claimed(context, session)
+  let name = shown(context, ended, png(1))
+  let _ = shown(context, running, png(1))
+  let _ = shown(context, stopping, png(1))
+  let waiting = support.claimed(context, support.fresh("s"))
+  let _ = shown(context, waiting, png(1))
+  let assert #(200, _) =
+    support.call(context, ended, ended.token, "fail", "fail", [
+      #("code", json.string("test")),
+    ])
+  let assert Ok(sessions.StopAsked) =
+    sessions.stop_turn(context.turns, session_id: session, turn_id: stopping.id)
+  let until = Some("2100-01-01T00:00:00Z")
+  let assert Ok(Nil) = sessions.wait_claim(db, waiting.id, 1, until)
+  // What the finished turn sends does not reach the bucket.
+  let assert Ok(objects) = context.bucket.list("")
+  assert upload(context, ended, png(2))
+    == #(409, "{\"error\":\"turn_finished\"}")
+  assert context.bucket.list("") == Ok(objects)
+  let find = fn(turn: Turn) {
+    images.find(db, context.bucket, turn_id: turn.id, sha256: name)
+  }
+  let copied = fn() {
+    let assert Ok(names) = kept_objects.for_copy(db)
+    let names = string.split(names, "\n")
+    list.count(objects, list.contains(names, _))
+  }
+  assert copied() == 4
+  let assert Ok(removed) = spent_images.remove(db)
+  assert removed >= 1
+  assert find(ended) == Ok(None)
+  let assert Ok(Some(_)) = find(running)
+  let assert Ok(Some(_)) = find(stopping)
+  let assert Ok(Some(_)) = find(waiting)
+  // A backup of the database from before still finds the object.
+  assert copied() == 4
+}
+
+/// An S3 server that is away for the first two requests and then answers each
+/// with this content.
+fn waking_bucket(content: BitArray) -> objects.Bucket {
+  let port = process.new_subject()
+  let assert Ok(calls) =
+    actor.new(1)
+    |> actor.on_message(fn(count, asker) {
+      process.send(asker, count)
+      actor.continue(count + 1)
+    })
+    |> actor.start
+  let assert Ok(_) =
+    mist.new(fn(_: Request(mist.Connection)) {
+      let #(status, body) = case
+        actor.call(calls.data, 5000, fn(asker) { asker }) > 2
+      {
+        True -> #(200, content)
+        False -> #(503, <<>>)
+      }
+      response.new(status)
+      |> response.set_body(mist.Bytes(bytes_tree.from_bit_array(body)))
+    })
+    |> mist.port(0)
+    |> mist.bind("127.0.0.1")
+    |> mist.after_start(fn(number, _, _) { process.send(port, number) })
+    |> mist.start
+  let assert Ok(number) = process.receive(port, within: 5000)
+  let assert Ok(settings) =
+    objects.settings(
+      url: "http://127.0.0.1:" <> int.to_string(number),
+      region: "local",
+      bucket: "test",
+      access_key: "key",
+      secret_key: "secret",
+    )
+  objects.bucket(settings, earlier: None)
+}
+
+/// A refusal would end the turn.
+pub fn a_model_request_outlives_a_restart_of_the_bucket_test() -> Nil {
+  use db <- support.with_database
+  let bodies = process.new_subject()
+  let context = seeing(db, bodies)
+  let turn = support.claimed(context, support.fresh("s"))
+  let name = shown(context, turn, png(1))
+  let context = Context(..context, bucket: waking_bucket(png(1)))
+  let assert #(200, _) = ask(context, turn, "model-1", input(name))
+  let assert [_] = received(bodies)
+  Nil
+}
+
+pub fn a_lost_image_costs_nothing_test() -> Nil {
+  use db <- support.with_database
+  let bodies = process.new_subject()
+  let context = seeing(db, bodies)
+  let turn = support.claimed(context, support.fresh("s"))
+  let name = shown(context, turn, png(1))
+  let empty = Context(..context, bucket: objects.in_memory())
+  assert ask(empty, turn, "model-1", input(name))
+    == #(503, "{\"error\":\"try_again\"}")
+  assert received(bodies) == []
+  let assert Ok(cost) = context.turn_cost(turn.id)
+  assert cost.held_micro == 0
 }

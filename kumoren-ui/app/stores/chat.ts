@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import type { Address, ChatFile, Conversation, TurnEvent } from '~/types/chat'
 import {
   answerCard,
+  answerQuestion as sendAnswer,
   listFiles,
   pathOf,
   readConversation,
@@ -9,6 +10,7 @@ import {
   stopTurn,
   uploadFile,
   type CardAnswer,
+  type QuestionAnswer,
 } from '~/utils/conversationApi'
 import { followTurn } from '~/utils/followTurn'
 import { createOutbox } from '~/utils/outbox'
@@ -23,7 +25,7 @@ const readAgainMs = 3000
 const maxFileBytes = 10_000_000
 const tooLarge = { ok: false, status: 413, code: 'file_too_large' } as const
 
-type Action = 'send' | 'attach' | 'stop' | 'approve' | 'deny'
+type Action = 'send' | 'attach' | 'stop' | 'approve' | 'deny' | 'answer'
 
 /** What belongs to one opened conversation, so that a late answer to another is dropped. */
 interface Visit {
@@ -264,6 +266,12 @@ export const useChatStore = defineStore('chat', () => {
     await act(card.decision, () => answerCard(useHub(), address, card))
   }
 
+  async function answerQuestion(question: QuestionAnswer) {
+    const address = visit?.address
+    if (!address || busy.value !== null) return
+    await act('answer', () => sendAnswer(useHub(), address, question))
+  }
+
   async function act<T>(what: Action, ask: () => Promise<Outcome<T>>): Promise<Outcome<T>> {
     const now = visit
     busy.value = what
@@ -301,5 +309,6 @@ export const useChatStore = defineStore('chat', () => {
     send,
     stop,
     answer,
+    answerQuestion,
   }
 })

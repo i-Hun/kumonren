@@ -15,11 +15,13 @@ import gleam/result
 import gleam/string
 import hub/config.{type Config}
 import hub/context
+import hub/kept_objects
 import hub/maintenance
 import hub/mattermost/poller
 import hub/mcp/gateway as mcp_gateway
 import hub/mcp/operator as mcp_operator
 import hub/mcp/settings as mcp_settings
+import hub/objects_setting
 import hub/operator
 import hub/public_api
 import hub/replay
@@ -56,6 +58,14 @@ pub fn main() -> Nil {
         }
         Error(Nil) -> Error("usage: gleam run -- " <> mcp_operator.usage)
       }
+    ["bucket"] -> {
+      use db <- result.try(one_connection())
+      use bucket <- result.try(
+        config.command_setting(objects_setting.read)
+        |> result.map_error(string.inspect),
+      )
+      kept_objects.report(db, bucket) |> result.map(io.println)
+    }
     arguments ->
       case operator.parse(arguments) {
         Ok(command) -> operate(command)
@@ -66,7 +76,7 @@ pub fn main() -> Nil {
             <> " | limit person ID MICRO|none | limit team NAME MICRO|none"
             <> " | server ..."
             <> " | settle REQUEST_ID MODEL INPUT_TOKENS OUTPUT_TOKENS COST_MICRO | audit [AFTER_ID]"
-            <> " | sandboxes | maintenance | rights-now | restored RIGHTS_FILE | restored --without-rights",
+            <> " | sandboxes | objects | bucket | maintenance | rights-now | restored RIGHTS_FILE | restored --without-rights",
           )
       }
   }
@@ -128,6 +138,7 @@ fn cookie_key(config: Config) -> String {
 
 fn start(config: Config) -> Result(Nil, String) {
   let name = process.new_name("hub_database")
+  use _ <- result.try(objects_setting.check(config.bucket))
   case storage.pool(name, config.database_url, pool_size) {
     Error(storage.InvalidDatabaseUrl) -> Error("DATABASE_URL is not valid")
     Ok(pool) -> {
@@ -176,7 +187,7 @@ fn start(config: Config) -> Result(Nil, String) {
           None -> tree
         }
       }
-      let tasks = maintenance.tasks(db)
+      let tasks = maintenance.tasks()
       let tree =
         supervisor.new(supervisor.RestForOne)
         |> supervisor.add(pog.supervised(pool))
@@ -192,7 +203,7 @@ fn start(config: Config) -> Result(Nil, String) {
         |> company
         |> supervisor.add(jobs.supervised(
           config.database_url,
-          list.map(tasks, maintenance.worker),
+          list.map(tasks, maintenance.worker(_, db, context.bucket)),
         ))
         |> supervisor.add(maintenance.supervised(db, tasks))
         // The last one: nothing restarts with it.

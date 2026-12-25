@@ -1,4 +1,4 @@
--- Deletes a file and its content.
+-- Deletes a file and names the object that nobody needs any more.
 delete from files.file
 where session_id = $1 and file_id = $2
-returning file_id;
+returning object;

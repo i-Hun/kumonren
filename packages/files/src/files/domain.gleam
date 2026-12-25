@@ -27,7 +27,7 @@ pub type File {
 }
 
 pub type NewFile {
-  NewFile(session_id: String, person_id: String, file: File, content: BitArray)
+  NewFile(session_id: String, person_id: String, file: File)
 }
 
 pub type Invalid {
@@ -52,12 +52,7 @@ pub fn new_file(
   let whole =
     string.join([option.unwrap(turn_id, ""), name, digest(content)], "\u{0000}")
   let id = string.slice(digest(<<whole:utf8>>), at_index: 0, length: 32)
-  Ok(NewFile(
-    session_id:,
-    person_id:,
-    file: File(id:, name:, bytes:, turn_id:),
-    content:,
-  ))
+  Ok(NewFile(session_id:, person_id:, file: File(id:, name:, bytes:, turn_id:)))
 }
 
 /// The last part of a path, on one line, without the characters that hide or

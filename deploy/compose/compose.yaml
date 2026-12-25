@@ -28,6 +28,38 @@ services:
       postgres:
         condition: service_healthy
 
+  # The S3 server for files and images, for a trial on one computer. For a
+  # real one put KUMOREN_S3_URL and the other four of the hub into .env and run
+  # up.sh: the hub uses it at once and starts to copy the rest within the hour. When
+  #   docker compose exec hub /app/entrypoint.sh run bucket
+  # says that the bucket has all objects, put an empty KUMOREN_S3_OLD_URL= into
+  # .env and run up.sh. Nobody uses this one then, and it can lose its data:
+  #   docker compose rm --stop --force garage && docker volume rm kumoren_garage
+  # up.sh starts it again, empty and idle.
+  # Someone else's service, AGPL-3.0: garagehq.deuxfleurs.fr.
+  garage:
+    image: dxflrs/garage:v2.6.0@sha256:4b5a318fc9fe2fbec5d3af590eeafe05d83492e6411266fa0b9e215c20264013
+    command: ["/garage", "server", "--single-node", "--default-bucket"]
+    environment:
+      GARAGE_DEFAULT_BUCKET: kumoren
+      # The name of the key, not a secret. Garage takes only names of this form.
+      GARAGE_DEFAULT_ACCESS_KEY: GK6b756d6f72656e2d6761726167652d31
+      GARAGE_DEFAULT_SECRET_KEY: ${KUMOREN_GARAGE_KEY:?run up.sh}
+      # For other nodes. Nobody but this one reaches that port.
+      GARAGE_RPC_SECRET: ${KUMOREN_GARAGE_KEY:?run up.sh}
+    volumes:
+      - garage:/var/lib/garage
+      - ./garage.toml:/etc/garage.toml:ro
+    networks: [objects]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "/garage", "status"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
   hub:
     build:
       context: ../..
@@ -50,6 +82,18 @@ services:
       KUMOREN_ENGINE_TOKEN: ${KUMOREN_ENGINE_TOKEN:?run up.sh}
       KUMOREN_TURN_KEY: ${KUMOREN_TURN_KEY:?run up.sh}
       KUMOREN_TURN_KEY_OTHER: ${KUMOREN_TURN_KEY_OTHER:-}
+      KUMOREN_S3_URL: ${KUMOREN_S3_URL:-http://garage:3900}
+      KUMOREN_S3_REGION: ${KUMOREN_S3_REGION:-garage}
+      KUMOREN_S3_BUCKET: ${KUMOREN_S3_BUCKET:-kumoren}
+      KUMOREN_S3_ACCESS_KEY: ${KUMOREN_S3_ACCESS_KEY:-GK6b756d6f72656e2d6761726167652d31}
+      KUMOREN_S3_SECRET_KEY: ${KUMOREN_S3_SECRET_KEY:-${KUMOREN_GARAGE_KEY:?run up.sh}}
+      # From here the hub copies the files to the one above. The same one is none.
+      # When you leave a real server, its five settings go here.
+      KUMOREN_S3_OLD_URL: ${KUMOREN_S3_OLD_URL-http://garage:3900}
+      KUMOREN_S3_OLD_REGION: ${KUMOREN_S3_OLD_REGION:-garage}
+      KUMOREN_S3_OLD_BUCKET: ${KUMOREN_S3_OLD_BUCKET:-kumoren}
+      KUMOREN_S3_OLD_ACCESS_KEY: ${KUMOREN_S3_OLD_ACCESS_KEY:-GK6b756d6f72656e2d6761726167652d31}
+      KUMOREN_S3_OLD_SECRET_KEY: ${KUMOREN_S3_OLD_SECRET_KEY:-${KUMOREN_GARAGE_KEY:?run up.sh}}
       KUMOREN_MODEL: ${KUMOREN_MODEL:?run up.sh}
       KUMOREN_MODEL_PROFILE: ${KUMOREN_MODEL_PROFILE:?run up.sh}
       # Without it the model gets no images and no tool `view_image`.
@@ -68,6 +112,8 @@ services:
       KUMOREN_MODEL_TIMEOUT_SECONDS: ${KUMOREN_MODEL_TIMEOUT_SECONDS:?run up.sh}
       # Passed on only when .env or the shell sets it; the hub has its default.
       KUMOREN_CLAIM_SECONDS:
+      # How many conversations of one person work at once, 10 without it.
+      KUMOREN_TURNS_PER_PERSON:
       KUMOREN_BUDGET_MICRO: ${KUMOREN_BUDGET_MICRO:?run up.sh}
       KUMOREN_TURN_LIMIT_MICRO: ${KUMOREN_TURN_LIMIT_MICRO:?run up.sh}
       KUMOREN_TURN_REQUEST_LIMIT: ${KUMOREN_TURN_REQUEST_LIMIT:?run up.sh}
@@ -95,7 +141,7 @@ services:
       - ./reports:/reports:ro
       - mcp-hub-certificates:/certificates:ro
       - mcp-gateway-config:/gateway
-    networks: [default, database, engine, mcp]
+    networks: [default, database, objects, engine, mcp]
     ports:
       - "127.0.0.1:4000:4000"
     read_only: true
@@ -106,6 +152,8 @@ services:
         condition: service_completed_successfully
       mcp-certificates:
         condition: service_completed_successfully
+      garage:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4000/healthz"]
       interval: 2s
@@ -124,7 +172,7 @@ services:
       KUMOREN_HUB_URL: http://hub:4000
       KUMOREN_ENGINE_TOKEN: ${KUMOREN_ENGINE_TOKEN:?run up.sh}
       KUMOREN_ENGINE_STEER_POLICY: ${KUMOREN_ENGINE_STEER_POLICY-skip}
-      KUMOREN_ENGINE_CONCURRENCY: ${KUMOREN_ENGINE_CONCURRENCY-2}
+      KUMOREN_ENGINE_CONCURRENCY: ${KUMOREN_ENGINE_CONCURRENCY-16}
     stop_grace_period: 30s
     networks: [engine]
     read_only: true
@@ -382,6 +430,8 @@ services:
 
 networks:
   openshell:
+  objects:
+    internal: true
   database:
     internal: true
   engine:
@@ -398,6 +448,7 @@ secrets:
 
 volumes:
   postgres:
+  garage:
   launcher-certificates:
   mcp-keys:
   mcp-hub-certificates:
