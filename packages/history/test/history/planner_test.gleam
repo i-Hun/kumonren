@@ -1,6 +1,6 @@
 import gleam/int
 import gleam/list
-import gleam/option.{None}
+import gleam/option.{None, Some}
 import gleam/string
 import history
 import history/domain.{
@@ -8,7 +8,9 @@ import history/domain.{
   ToolCall, ToolResult, User,
 }
 import history/planner.{type Limits, Fits, Limits, Summarize, TooLarge}
+import history/size
 import history/support
+import history/verbatim
 import history/working_copy
 import qcheck
 
@@ -136,7 +138,7 @@ fn rounds(
       assert tokens <= limits.input_tokens
       assert tokens
         == list.fold(messages, 0, fn(total, message) {
-          total + planner.estimate(message)
+          total + size.estimate(message)
         })
       Nil
     }
@@ -148,7 +150,7 @@ fn rounds(
       assert source != []
       let source_tokens =
         list.fold(source, 0, fn(total, message) {
-          total + planner.estimate(message)
+          total + size.estimate(message)
         })
       assert source_tokens
         + planner.instruction_tokens(limits.input_tokens)
@@ -190,9 +192,14 @@ pub fn a_summary_never_spends_more_than_it_reserved_test() -> Nil {
       let kept =
         list.filter(after.rest, fn(line) { line.sequence > through })
         |> line_tokens
+      let words =
+        working_copy.said(events)
+        |> verbatim.through(through)
+        |> verbatim.newest(verbatim.budget(limit, line_tokens(after.opening)))
       let fixed =
         line_tokens(after.opening)
-        + planner.estimate(User(working_copy.summary_prefix <> text))
+        + line_tokens(words)
+        + size.estimate(User(working_copy.summary_prefix <> text))
       case fixed + kept <= limit {
         True -> {
           let assert Fits(tokens:, ..) =
@@ -212,7 +219,7 @@ fn copy_tokens(events: List(domain.Recorded), result_bytes: Int) -> Int {
 }
 
 fn line_tokens(lines: List(working_copy.Line)) -> Int {
-  list.fold(lines, 0, fn(total, line) { total + planner.estimate(line.message) })
+  list.fold(lines, 0, fn(total, line) { total + size.estimate(line.message) })
 }
 
 /// A token holds at least one byte: numbers, hex and base64 take more tokens
@@ -221,10 +228,10 @@ fn line_tokens(lines: List(working_copy.Line)) -> Int {
 /// skeleton and the escapes of the content; `message_room` covers the chat
 /// template and the request envelope.
 pub fn the_estimate_charges_every_byte_test() -> Nil {
-  assert planner.estimate(User(string.repeat("7,", 400))) == 844
-  assert planner.estimate(User("task")) == 48
+  assert size.estimate(User(string.repeat("7,", 400))) == 844
+  assert size.estimate(User("task")) == 48
   let reply = ModelReply("", "", [ToolCall("c", "atlas.read", "{}")])
-  assert planner.estimate(reply) == 143
+  assert size.estimate(reply) == 143
 }
 
 /// The old estimate charged eight bytes around the texts of a tool call and
@@ -235,8 +242,8 @@ pub fn a_tool_call_is_charged_with_its_whole_json_test() -> Nil {
   // `{"role":"assistant","content":"","tool_calls":[{"id":"c","type":
   // "function","function":{"name":"atlas_read","arguments":"{}"}}]}` is 127
   // bytes; a token holds at least one byte, so the message takes at most 127.
-  assert planner.estimate(reply) == 127 + 16
-  assert planner.estimate(ToolResult("c", "", None)) == 47 + 16
+  assert size.estimate(reply) == 127 + 16
+  assert size.estimate(ToolResult("c", "", None)) == 47 + 16
 }
 
 /// A summary is sized by the room the copy has left, not by a fixed share of
@@ -299,10 +306,10 @@ pub fn a_summary_of_a_short_tail_respects_the_room_in_the_copy_test() -> Nil {
   // The budget counts the text in the JSON message. A trailing newline takes
   // two bytes, so the largest valid text has one byte fewer; it still fits.
   let newline = string.repeat("x", summary_bytes - 2) <> "\n"
-  assert planner.escaped_bytes(newline) == summary_bytes
+  assert size.escaped_bytes(newline) == summary_bytes
   let prefix = working_copy.summary_prefix
-  assert planner.estimate(User(prefix <> newline))
-    == planner.estimate(User(prefix)) + summary_bytes
+  assert size.estimate(User(prefix <> newline))
+    == size.estimate(User(prefix)) + summary_bytes
   let next_newline =
     list.append(events, [
       Recorded(6, Compacted(Summarized(through, newline))),
@@ -313,7 +320,7 @@ pub fn a_summary_of_a_short_tail_respects_the_room_in_the_copy_test() -> Nil {
   // Newlines, quotes, slashes and control characters all count by their
   // escaped size, not by the number of characters in the text.
   let mixed = budget_summary("a\n\"\\", summary_bytes)
-  assert planner.escaped_bytes(mixed) == summary_bytes
+  assert size.escaped_bytes(mixed) == summary_bytes
   let next_mixed =
     list.append(events, [
       Recorded(6, Compacted(Summarized(through, mixed))),
@@ -322,7 +329,7 @@ pub fn a_summary_of_a_short_tail_respects_the_room_in_the_copy_test() -> Nil {
     planner.plan(next_mixed, Limits(8000, 10_000, 0))
   assert tokens <= 8000
   let control = budget_summary("\u{0000}", summary_bytes)
-  assert planner.escaped_bytes(control) == summary_bytes
+  assert size.escaped_bytes(control) == summary_bytes
   let next_control =
     list.append(events, [
       Recorded(6, Compacted(Summarized(through, control))),
@@ -335,7 +342,7 @@ pub fn a_summary_of_a_short_tail_respects_the_room_in_the_copy_test() -> Nil {
 /// A text whose JSON-escaped form takes exactly `bytes`: repetitions of
 /// `unit`, whose escaped size is known, and ASCII `x` for the rest.
 fn budget_summary(unit: String, bytes: Int) -> String {
-  let width = planner.escaped_bytes(unit)
+  let width = size.escaped_bytes(unit)
   let count = bytes / width
   string.repeat(unit, count) <> string.repeat("x", bytes - count * width)
 }
@@ -420,7 +427,7 @@ pub fn a_crash_anywhere_leaves_a_state_the_planner_handles_test() -> Nil {
       assert source != []
       let source_tokens =
         list.fold(source, 0, fn(total, message) {
-          total + planner.estimate(message)
+          total + size.estimate(message)
         })
       assert source_tokens + planner.instruction_tokens(limit) + summary_tokens
         <= limit
@@ -429,10 +436,10 @@ pub fn a_crash_anywhere_leaves_a_state_the_planner_handles_test() -> Nil {
       assert summary_bytes <= int.min(limit / 8, 500_000)
       // The reserve is the room the stored summary takes: the prefix and the
       // text at the whole reserved escaped size stay within the reservation.
-      let prefix_room = planner.estimate(User(working_copy.summary_prefix))
+      let prefix_room = size.estimate(User(working_copy.summary_prefix))
       let text = budget_summary("\u{0000}", summary_bytes)
-      assert planner.escaped_bytes(text) == summary_bytes
-      assert planner.estimate(User(working_copy.summary_prefix <> text))
+      assert size.escaped_bytes(text) == summary_bytes
+      assert size.estimate(User(working_copy.summary_prefix <> text))
         <= prefix_room + summary_bytes
     }
   }
@@ -443,4 +450,84 @@ pub fn the_public_budget_counts_escapes_test() -> Nil {
   assert history.escaped_bytes("a") == 1
   assert history.escaped_bytes("a\n\"\\") == 7
   assert history.escaped_bytes("\u{0000}") == 6
+}
+
+const restriction = "Never write to the production database."
+
+/// The person forbids something after the first reply of the model.
+fn corrected(after: Int) -> List(domain.Event) {
+  list.flatten([
+    steps(1, 300),
+    [Said(User(restriction))],
+    list.drop(steps(after, 300), 1),
+  ])
+}
+
+fn summarised(
+  events: List(domain.Recorded),
+  through: Int,
+) -> List(domain.Recorded) {
+  list.append(events, [
+    Recorded(list.length(events) + 1, Compacted(Summarized(through, "done"))),
+  ])
+}
+
+pub fn a_turn_summary_keeps_a_correction_of_the_person_test() -> Nil {
+  let events = support.numbered(corrected(9))
+  let limits = Limits(1600, 1000, 0)
+  let assert Summarize(through:, source:, ..) = planner.plan(events, limits)
+  assert through > 4
+  assert list.contains(source, User(restriction))
+  let assert Fits(messages:, ..) =
+    planner.plan(summarised(events, through), Limits(100_000, 1000, 0))
+  assert list.count(messages, fn(m) { m == User(restriction) }) == 1
+}
+
+pub fn a_session_summary_keeps_what_the_person_wrote_test() -> Nil {
+  let exchanges = [
+    #(2, ["question", restriction], string.repeat("x", 1200)),
+    #(4, ["next"], string.repeat("y", 500)),
+  ]
+  let events = support.numbered([Said(User("task"))])
+  let limits = Limits(2000, 1000, 0)
+  let assert Summarize(through:, source:, ..) =
+    planner.plan_session(events, limits, None, [], exchanges)
+  assert through < 0
+  assert list.contains(source, User(restriction))
+  // The next request: the exchange is covered, its words come from the store.
+  let assert Fits(messages:, ..) =
+    planner.plan_session(
+      events,
+      limits,
+      Some("done"),
+      ["question", restriction],
+      [#(4, ["next"], "answer")],
+    )
+  assert list.take(messages, 2) == [User("question"), User(restriction)]
+}
+
+pub fn the_oldest_words_give_way_and_stay_in_the_summarised_source_test() -> Nil {
+  let old = "old " <> string.repeat("o", 800)
+  let events = support.numbered([Said(User("task"))])
+  let limits = Limits(1200, 1000, 0)
+  let assert Fits(messages:, ..) =
+    planner.plan_session(events, limits, Some("done"), [old, restriction], [])
+  assert !list.contains(messages, User(old))
+  assert list.contains(messages, User(restriction))
+}
+
+pub fn a_notice_of_the_engine_is_not_a_message_of_the_person_test() -> Nil {
+  let notice = Said(User(working_copy.cut_reply_notice))
+  let events = support.numbered(list.flatten([steps(1, 300), [notice]]))
+  let assert Fits(messages:, ..) =
+    planner.plan(summarised(events, 4), Limits(100_000, 1000, 0))
+  assert !list.contains(messages, User(working_copy.cut_reply_notice))
+}
+
+pub fn repeated_summaries_keep_a_correction_once_test() -> Nil {
+  let first = summarised(support.numbered(corrected(9)), 8)
+  let second = summarised(first, 14)
+  let assert Fits(messages:, ..) =
+    planner.plan(second, Limits(100_000, 1000, 0))
+  assert list.count(messages, fn(m) { m == User(restriction) }) == 1
 }

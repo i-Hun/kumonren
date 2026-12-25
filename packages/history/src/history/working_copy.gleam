@@ -31,6 +31,29 @@ pub type WorkingCopy {
 /// The message that carries a summary. The prefix tells the model what it is.
 pub const summary_prefix = "Summary of the earlier work:\n"
 
+/// What the model is told about a reply that the output limit cut. It is
+/// journaled as a message of the user, but no person wrote it.
+pub const cut_reply_notice =
+  "The output limit cut your last reply. It was not accepted as the final answer. Give a short, self-contained answer or make one tool call."
+
+/// What the person wrote after the opening, in order.
+pub fn said(events: List(Recorded)) -> List(Line) {
+  list.drop_while(events, is_opening)
+  |> list.filter_map(fn(recorded) {
+    case recorded.event {
+      Said(User(text)) if text != cut_reply_notice ->
+        Ok(Line(recorded.sequence, User(text)))
+      Said(System(_))
+      | Said(User(_))
+      | Said(ModelReply(..))
+      | Said(ToolResult(..))
+      | Compacted(_)
+      | CallStarted(_)
+      | CallHeld(_) -> Error(Nil)
+    }
+  })
+}
+
 /// A tool result longer than `result_bytes` is shortened, edited or not. The
 /// notice that says so and an edit add a few bytes of their own, and neither
 /// makes a result longer than it was. An image goes with a result that is

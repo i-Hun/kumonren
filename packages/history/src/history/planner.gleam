@@ -1,18 +1,16 @@
 //// Decides whether the working copy fits the model and what to summarise when
 //// it does not. Pure: it neither calls a model nor stores anything.
 
-import gleam/bit_array
 import gleam/bool
 import gleam/int
-import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
-import gleam/string
 import history/domain.{
-  type Message, type Recorded, type ToolCall, ModelReply, System, ToolResult,
-  User,
+  type Message, type Recorded, ModelReply, System, ToolResult, User,
 }
+import history/size
+import history/verbatim
 import history/working_copy.{type Line, Line}
 
 /// What the model of this turn can take.
@@ -65,15 +63,9 @@ const summary_floor_bytes = 4
 /// limit, and no more than the instruction itself takes.
 const instruction_share = 16
 
-const instruction_limit = 256
+const instruction_limit = 320
 
-const verbatim_limit = 20_000
-
-/// Room around one serialized message: the chat template markers and the
-/// envelope of the request (`model`, `max_tokens`, the separators). The bytes
-/// of the message JSON are charged separately, so a token, which holds at
-/// least one byte, stays within the estimate.
-const message_room = 16
+const tail_limit = 20_000
 
 /// Room for the user message around an image: its role and its label.
 const image_room = 96
@@ -97,11 +89,12 @@ pub fn check(limits: Limits) -> Result(Nil, domain.Invalid) {
 }
 
 type Offer {
-  /// The tail that stays after the summary and the part that is summarised.
   Offer(
     through: Int,
-    kept: Int,
-    source: Int,
+    /// The tokens after the cut.
+    tail: Int,
+    /// The tokens that the summary takes out of the copy.
+    removed: Int,
     /// Bytes a summary may take in the JSON message so that the working
     /// copy fits the limit.
     room: Int,
@@ -114,16 +107,18 @@ type Offer {
 
 /// The plan of a turn without earlier exchanges.
 pub fn plan(events: List(Recorded), limits: Limits) -> Plan {
-  plan_session(events, limits, None, [])
+  plan_session(events, limits, None, [], [])
 }
 
 /// Keep the two kinds of summary independent: a session cut can never
 /// contain a partial reply, a tool result or the current task. The engine
-/// echoes the cut and uses it as part of its request key.
+/// echoes the cut and uses it as part of its request key. `said` is what the
+/// person wrote in the exchanges that the session summary already covers.
 pub fn plan_session(
   events: List(Recorded),
   limits: Limits,
   summary: Option(String),
+  said: List(String),
   exchanges: List(#(Int, List(String), String)),
 ) -> Plan {
   let limit = limits.input_tokens
@@ -136,20 +131,60 @@ pub fn plan_session(
       )
     _ -> copy
   }
+  let attempt = plan_copy(events, limits, copy, summary, said, exchanges, _)
+  let opening = tokens(copy.opening, limits.image_tokens)
+  // What the person wrote gives way before the turn has to end for its size.
+  case attempt(verbatim.budget(limit, opening)) {
+    TooLarge(..) -> attempt(0)
+    Fits(..) as plan | Summarize(..) as plan -> plan
+  }
+}
+
+/// A summary replaces replies and results. The newest messages of the person
+/// that take at most `budget` tokens stay beside it as they are.
+fn plan_copy(
+  events: List(Recorded),
+  limits: Limits,
+  copy: working_copy.WorkingCopy,
+  summary: Option(String),
+  said: List(String),
+  exchanges: List(#(Int, List(String), String)),
+  budget: Int,
+) -> Plan {
+  let limit = limits.input_tokens
   let tokens = tokens(_, limits.image_tokens)
+  let questions =
+    list.flat_map(exchanges, fn(exchange) {
+      list.map(exchange.1, fn(text) { Line(exchange.0, User(text)) })
+    })
   let pairs =
     list.flat_map(exchanges, fn(exchange) {
-      let #(sequence, questions, answer) = exchange
+      let #(sequence, asked, answer) = exchange
       // One cut covers the opening, every correction and the checked answer.
       list.fold_right(
-        questions,
+        asked,
         [Line(sequence, ModelReply(answer, "", []))],
         fn(lines, text) { [Line(sequence, User(text)), ..lines] },
       )
     })
+  let earlier = list.map(said, fn(text) { Line(0, User(text)) })
+  let words = working_copy.said(events)
+  let #(kept_earlier, kept_words) =
+    verbatim.split(
+      earlier,
+      verbatim.through(words, domain.summarized_through(events)),
+      budget,
+    )
+  let copy =
+    working_copy.WorkingCopy(..copy, rest: list.append(kept_words, copy.rest))
   let past = case summary {
     None -> pairs
-    Some(text) -> [Line(0, User(working_copy.summary_prefix <> text)), ..pairs]
+    Some(text) ->
+      list.flatten([
+        kept_earlier,
+        [Line(0, User(working_copy.summary_prefix <> text))],
+        pairs,
+      ])
   }
   let opening = tokens(copy.opening)
   let previous = tokens(past)
@@ -172,19 +207,50 @@ pub fn plan_session(
   })
   let local = domain.safe_cuts(events)
   let cuts = list.map(exchanges, fn(exchange) { exchange.0 })
+  // The tokens of the messages that stay beside a summary through `cut`.
+  let stays_past = fn(cut) {
+    list.append(earlier, verbatim.through(questions, cut))
+    |> verbatim.newest(budget)
+    |> tokens
+  }
+  let stays_local = fn(cut) {
+    verbatim.through(words, cut) |> verbatim.newest(budget) |> tokens
+  }
   let smallest =
     opening
-    + minimum(past, cuts, previous, tokens)
-    + minimum(copy.rest, local, steps, tokens)
+    + minimum(past, cuts, previous, stays_past, tokens)
+    + minimum(copy.rest, local, steps, stays_local, tokens)
   use <- bool.guard(smallest > limit, TooLarge(smallest, limit))
   let none = working_copy.no_edits()
-  case compact(past, cuts, opening + steps, previous, limit, tokens, none) {
+  let session =
+    compact(
+      past,
+      cuts,
+      opening + steps,
+      previous,
+      limit,
+      stays_past,
+      tokens,
+      none,
+    )
+  case session {
     Ok(#(cut, bytes)) -> summarize(past, none, cut, 0 - cut, bytes)
     Error(NoCut) | Error(NothingFits) -> {
       use <- bool.guard(local == [], TooLarge(total, limit))
       let edits =
-        working_copy.summary_edits(events, limits.result_bytes, estimate)
-      case compact(copy.rest, local, fixed, steps, limit, tokens, edits) {
+        working_copy.summary_edits(events, limits.result_bytes, size.estimate)
+      let turn =
+        compact(
+          copy.rest,
+          local,
+          fixed,
+          steps,
+          limit,
+          stays_local,
+          tokens,
+          edits,
+        )
+      case turn {
         Ok(#(cut, bytes)) -> summarize(copy.rest, edits, cut, cut, bytes)
         Error(NoCut) | Error(NothingFits) -> TooLarge(total, limit)
       }
@@ -211,6 +277,7 @@ fn minimum(
   lines: List(Line),
   cuts: List(Int),
   size: Int,
+  stays: fn(Int) -> Int,
   tokens: fn(List(Line)) -> Int,
 ) -> Int {
   case list.last(cuts) {
@@ -218,8 +285,9 @@ fn minimum(
     Ok(cut) ->
       int.min(
         size,
-        estimate(User(working_copy.summary_prefix))
+        size.estimate(User(working_copy.summary_prefix))
           + summary_floor_bytes
+          + stays(cut)
           + tokens(after(lines, cut)),
       )
   }
@@ -239,13 +307,14 @@ fn compact(
   opening: Int,
   size: Int,
   limit: Int,
+  stays: fn(Int) -> Int,
   tokens: fn(List(Line)) -> Int,
   edits: working_copy.SummaryEdits,
 ) -> Result(#(Int, Int), NoSummary) {
   use <- bool.guard(cuts == [], Error(NoCut))
   // The summary message is the prefix, the text of the reserved size and the
   // room around the message.
-  let prefix = estimate(User(working_copy.summary_prefix))
+  let prefix = size.estimate(User(working_copy.summary_prefix))
   let share = int.min(limit / summary_share, summary_bytes_limit)
   let instruction = instruction_tokens(limit)
   let #(offers, _, _, _, _) =
@@ -257,27 +326,28 @@ fn compact(
       let #(extra, edits) = working_copy.advance(edits, batch, cut)
       let asked =
         list.fold(batch, asked + extra, fn(cost, line) {
-          cost + estimate(line.message)
+          cost + size.estimate(line.message)
         })
-      let kept = size - source
+      let beside = stays(cut)
+      let tail = size - source
       let offer =
         Offer(
           through: cut,
-          kept:,
-          source:,
-          room: limit - opening - prefix - kept,
+          tail:,
+          removed: source - beside,
+          room: limit - opening - prefix - tail - beside,
           request: { limit - instruction - asked } * summary_bytes_per_token,
           share:,
         )
       #([offer, ..offers], remaining, source, asked, edits)
     })
   let offers = list.reverse(offers)
-  let verbatim = int.min(limit / 4, verbatim_limit)
+  let short_tail = int.min(limit / 4, tail_limit)
   // Prefer the earliest cut that leaves the tail short enough to stay as it
   // is and lets the summary fit both the request and the copy.
   case
     list.find(offers, fn(offer) {
-      offer.kept <= verbatim && fits(offer) >= summary_floor_bytes
+      offer.tail <= short_tail && fits(offer) >= summary_floor_bytes
     })
   {
     Ok(offer) -> Ok(#(offer.through, fits(offer)))
@@ -291,7 +361,7 @@ fn compact(
         let bytes = step(offer)
         offer.request >= summary_floor_bytes
         && bytes >= summary_floor_bytes
-        && offer.source > prefix + bytes
+        && offer.removed > prefix + bytes
       })
       |> list.last
       |> result.map(fn(offer) { #(offer.through, step(offer)) })
@@ -323,69 +393,6 @@ fn tokens(lines: List(Line), image_tokens: Int) -> Int {
       ToolResult(image: Some(_), ..) -> image_tokens + image_room
       ToolResult(image: None, ..) | System(_) | User(_) | ModelReply(..) -> 0
     }
-    total + estimate(line.message) + image
+    total + size.estimate(line.message) + image
   })
-}
-
-/// Bytes the text takes in the JSON message, without the quotes around it.
-/// The caller keeps the stored summary within `summary_bytes` by this count.
-pub fn escaped_bytes(text: String) -> Int {
-  let quoted = json.to_string(json.string(text))
-  bit_array.byte_size(bit_array.from_string(quoted)) - 2
-}
-
-/// The most tokens a message can take. Every token holds at least one byte,
-/// so the serialized JSON message is the bound; the room covers the chat
-/// template and the request envelope. The same shape as in
-/// `models/complete/body`. An image of the message is not in it.
-pub fn estimate(message: Message) -> Int {
-  let encoded = json.to_string(message_json(message))
-  bit_array.byte_size(bit_array.from_string(encoded)) + message_room
-}
-
-fn message_json(message: Message) -> Json {
-  case message {
-    System(text) ->
-      json.object([
-        #("role", json.string("system")),
-        #("content", json.string(text)),
-      ])
-    User(text) ->
-      json.object([
-        #("role", json.string("user")),
-        #("content", json.string(text)),
-      ])
-    ModelReply(text:, reasoning:, tool_calls:) -> {
-      let calls = [#("tool_calls", json.array(tool_calls, call_json))]
-      let rest = case reasoning {
-        "" -> calls
-        _ -> [#("reasoning_content", json.string(reasoning)), ..calls]
-      }
-      json.object([
-        #("role", json.string("assistant")),
-        #("content", json.string(text)),
-        ..rest
-      ])
-    }
-    ToolResult(call_id:, content:, ..) ->
-      json.object([
-        #("role", json.string("tool")),
-        #("tool_call_id", json.string(call_id)),
-        #("content", json.string(content)),
-      ])
-  }
-}
-
-fn call_json(call: ToolCall) -> Json {
-  json.object([
-    #("id", json.string(call.id)),
-    #("type", json.string("function")),
-    #(
-      "function",
-      json.object([
-        #("name", json.string(string.replace(call.name, ".", "_"))),
-        #("arguments", json.string(call.arguments)),
-      ]),
-    ),
-  ])
 }

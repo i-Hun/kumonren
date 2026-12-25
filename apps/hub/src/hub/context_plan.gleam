@@ -72,6 +72,7 @@ pub fn plan(
       context.history,
       turn_id:,
       summary: prior.summary,
+      said: prior.said,
       exchanges:,
       input_tokens:,
       result_bytes: result_bytes(context),

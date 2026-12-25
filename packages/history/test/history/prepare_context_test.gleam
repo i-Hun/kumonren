@@ -8,7 +8,7 @@ import history/ports
 import history/prepare_context/handler.{Command}
 import history/support
 
-const command = Command("turn", Limits(1000, 1000, 0), None, [])
+const command = Command("turn", Limits(1000, 1000, 0), None, [], [])
 
 pub fn the_context_fits_test() -> Nil {
   let events = support.numbered([Said(User("task"))])

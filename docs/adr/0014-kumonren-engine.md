@@ -39,13 +39,15 @@ We ported the [oh-my-pi](https://github.com/can1357/oh-my-pi) loop ([NOTICE](../
 - A turn ends with a typed reason; an empty budget and a wait for a person are distinct. A call held for a person has done nothing and runs when the turn continues.
 
 ## Conversation
-[Steering](../ARCHITECTURE.md#agent-loop) belongs to the current turn, not a second queue. A batch boundary keeps running tools intact. Skipped results and corrections commit together: a crash leaves either pending messages or journal entries, never both. A paid reply missing from the journal replays before its input can change.
+[Steering](../ARCHITECTURE.md#agent-loop) belongs to the current turn, not a second queue. A batch boundary keeps running tools intact. Skipped results and corrections commit atomically. A paid reply missing from the journal replays before its input can change.
 
-One planner budgets the [conversation](../ARCHITECTURE.md#agent-loop) and current turn together. A session summary can replace only whole earlier exchanges, never the current task. The writing turn can resume from it; once it succeeds, later turns reuse it instead of paying again and read only the exchanges after its cut. A failed or stopped writer publishes nothing.
+One planner budgets the [conversation](../ARCHITECTURE.md#agent-loop) and current turn together. A session summary can replace only whole earlier exchanges, never the current task. The writing turn can resume from it; once it succeeds, later turns reuse it and read only later exchanges. A failed or stopped writer publishes nothing.
 
-Summaries of steps within a turn stay local. Their tool data and unfinished work would bypass the checked answer. No summary replaces evidence or changes the recovery journal.
+Amended 2026-12-25: the person's newest messages, up to a quarter of the room after the opening, stay word for word beside a summary. Others survive only as retold (all, if nothing fits); summary instructions keep restrictions verbatim.
 
-The hub builds a session summary's paid request from the planned exchanges, without tools. It rechecks claim and plan before saving the model's text. The engine can repeat the receipt, not publish its own text. That key cannot also write a journal batch or edit a result.
+Turn summaries stay local: unfinished work would bypass the checked answer. No summary replaces evidence or changes the recovery journal.
+
+The hub builds a session summary's paid request without tools and rechecks claim and plan before saving it. The engine can repeat the receipt, not publish its own text. That key cannot also write a journal batch or edit a result.
 
 ## Base tools (amended 2026-12-22)
 `read`, `search`, `write`, `edit` and `bash` are ports of the oh-my-pi tools. Each call is one sandbox command through one port.

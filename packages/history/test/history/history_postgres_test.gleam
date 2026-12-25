@@ -191,6 +191,7 @@ pub fn the_copy_shrinks_and_the_history_stays_test() -> Nil {
       store,
       turn_id:,
       summary: None,
+      said: [],
       exchanges: [],
       input_tokens: 1500,
       result_bytes: 300,
