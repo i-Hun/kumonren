@@ -3,6 +3,9 @@
 select
   n.turn_id,
   n.conversation,
+  n.team,
+  n.task_id,
+  n.revision,
   n.state,
   to_char(n.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as created_at,
   a.url,

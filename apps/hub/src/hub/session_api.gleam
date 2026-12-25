@@ -55,29 +55,43 @@ pub fn accept_message(
     Error(_) -> reply.problem("invalid_body", 422)
     Ok(#(text, files, agent, model)) -> {
       use text <- file_api.named(context, session_id, text, files)
-      use choose <- written_agent.choose(context, session_id, agent)
-      let selection = case model, context.additional_models {
-        None, [] -> message_intake.Operator
-        _, _ -> message_intake.Interactive(model)
-      }
-      let accepted = case selection, choose {
-        message_intake.Operator, None ->
-          context.accept_message(session_id, request_key, text, sandbox_name)
-        message_intake.Operator, Some(_) | message_intake.Interactive(_), _ ->
-          context.accept_with_choice(
-            session_id,
-            request_key,
-            text,
-            sandbox_name,
-            message_intake.Choice(selection, choose),
-          )
-      }
-      case accepted {
-        Ok(sessions.Accepted(sequence:)) -> receipt(sequence, reply.Applied)
-        Ok(sessions.Replayed(sequence:)) -> receipt(sequence, reply.Replayed)
-        Error(refusal) -> reply.refuse(refusal)
-      }
+      accept(context, session_id, sandbox_name, request_key, text, agent, model)
     }
+  }
+}
+
+/// Stores a message of the person, from whichever door it came. `agent` is the
+/// written agent that they choose, `model` the model of a new conversation.
+pub fn accept(
+  context: Context,
+  session_id: String,
+  sandbox_name: String,
+  request_key: String,
+  text: String,
+  agent: Option(String),
+  model: Option(String),
+) -> Response {
+  use choose <- written_agent.choose(context, session_id, agent)
+  let selection = case model, context.additional_models {
+    None, [] -> message_intake.Operator
+    _, _ -> message_intake.Interactive(model)
+  }
+  let accepted = case selection, choose {
+    message_intake.Operator, None ->
+      context.accept_message(session_id, request_key, text, sandbox_name)
+    message_intake.Operator, Some(_) | message_intake.Interactive(_), _ ->
+      context.accept_with_choice(
+        session_id,
+        request_key,
+        text,
+        sandbox_name,
+        message_intake.Choice(selection, choose),
+      )
+  }
+  case accepted {
+    Ok(sessions.Accepted(sequence:)) -> receipt(sequence, reply.Applied)
+    Ok(sessions.Replayed(sequence:)) -> receipt(sequence, reply.Replayed)
+    Error(refusal) -> reply.refuse(refusal)
   }
 }
 
