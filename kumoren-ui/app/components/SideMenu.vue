@@ -39,6 +39,14 @@ const link = 'flex min-h-10 items-center gap-2.5 rounded-lg px-2.5 py-1.5 hover:
         <UIcon name="i-lucide-square-kanban" class="size-4.5" />
         Boards
       </NuxtLink>
+      <NuxtLink
+        to="/connections"
+        :class="link"
+        exact-active-class="bg-tint font-semibold text-primary"
+      >
+        <UIcon name="i-lucide-plug" class="size-4.5" />
+        Your accounts
+      </NuxtLink>
       <!-- A page of the hub until the teams move here. -->
       <a href="/teams" :class="link">
         <UIcon name="i-lucide-users" class="size-4.5" />

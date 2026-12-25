@@ -32,26 +32,32 @@ const over = [
   sessions.UnknownTurn,
 ]
 
-/// `scopes_of` for whoever holds the token.
-pub fn scopes(
+/// Whose servers and keys a turn uses.
+pub type Caller {
+  /// `person` asked, also when the agent belongs to a team. `scopes` are those
+  /// whose servers the turn may use now.
+  Caller(person: String, scopes: List(String))
+}
+
+/// `of_grant` for whoever holds the token.
+pub fn of_token(
   context: Context,
   token: String,
-) -> Result(List(String), CallerRefusal) {
+) -> Result(Caller, CallerRefusal) {
   use grant <- result.try(
     identity.read_turn_token(context.turn_key, context.clock, token:)
     |> result.replace_error(mcp_hub.NotSignedIn),
   )
-  // A turn that was not given the tool uses no server.
-  use <- bool.guard(!list.contains(grant.tools, call_tool), Ok([]))
-  scopes_of(context, grant)
+  of_grant(context, grant)
 }
 
-/// The scopes whose servers this turn may use now. The personal agent has those
-/// of its person, the agent of a team only its team and the company.
-pub fn scopes_of(
+/// The personal agent has the servers of its person, the agent of a team only
+/// those of its team and the company. A turn that was not given the tool uses no
+/// server.
+pub fn of_grant(
   context: Context,
   grant: identity.Grant,
-) -> Result(List(String), CallerRefusal) {
+) -> Result(Caller, CallerRefusal) {
   let session_id = grant.session_id
   use _ <- result.try(holds(context, grant))
   use _ <- result.try(
@@ -63,7 +69,7 @@ pub fn scopes_of(
       }
     }),
   )
-  use owner <- result.try(
+  use person <- result.try(
     access.owner(context, session_id) |> result.map_error(refused),
   )
   use team <- result.try(
@@ -76,18 +82,19 @@ pub fn scopes_of(
     }),
   )
   use scopes <- result.map(
-    rights.scopes(
-      rights.postgres(context.db),
-      person: owner,
-      action: rights.Use,
-    )
+    rights.scopes(rights.postgres(context.db), person:, action: rights.Use)
     |> result.map_error(refused),
   )
-  case team {
+  let scopes = case team {
     None -> scopes
     Some(team) ->
       list.filter(scopes, fn(scope) { scope == team || scope == company })
   }
+  let scopes = case list.contains(grant.tools, call_tool) {
+    True -> scopes
+    False -> []
+  }
+  Caller(person:, scopes:)
 }
 
 /// A lease is never shortened, so one second only asks.
