@@ -4,7 +4,7 @@
 import gleam/option.{type Option}
 import mcp_hub/catalog.{type Entry}
 import mcp_hub/domain
-import mcp_hub/vault.{type Sealed, type Vault}
+import mcp_hub/vault.{type Owner, type Sealed, type Vault}
 
 pub type StoreError {
   /// Not stored, or unknown. Safe to repeat the same request.
@@ -48,8 +48,9 @@ pub type CallError {
 /// What a decision about one call asks.
 pub type Calls {
   Calls(
-    /// The scopes whose records the holder of a token may use now.
-    scopes: fn(String) -> Result(List(String), CallError),
+    /// For whom the holder of a token works now, and the scopes whose records may
+    /// be used. The agent of a team works for the person who asked it.
+    caller: fn(String) -> Result(#(String, List(String)), CallError),
     catalog: Catalog,
     keys: Keys,
     /// Whether nobody has to allow the call with these `params` of a tool, by its
@@ -87,15 +88,50 @@ pub type Catalog {
   )
 }
 
-/// The encrypted keys of servers, one for a server.
+pub type ProviderError {
+  /// The code or the refresh token is not good any more.
+  GrantOver
+  /// No answer. Nobody knows what became of the request.
+  ProviderSilent
+  /// Its answer does not fit our settings. Repeating will not help.
+  ProviderBroken(detail: String)
+}
+
+/// Whether a key of a person has to be renewed.
+pub type Age {
+  Fresh
+  /// Too old, and nobody else asks for the next one now.
+  Old
+  /// Too old, and somebody else asks.
+  Asked
+  /// This one is not kept any more.
+  Replaced
+}
+
+/// The encrypted keys of servers: one for everybody, and one for each person.
 pub type Keys {
   Keys(
     /// Opens and closes them.
     vault: Vault,
-    find: fn(String) -> Result(Option(Sealed), StoreError),
-    /// Replaces the last one. Who did it comes last.
-    keep: fn(Sealed, Entry, String) -> Result(Nil, StoreError),
-    /// Whether there was one for a server of this scope.
+    /// Sends a form to the token endpoint of a provider, once, and gives the body
+    /// of a success.
+    ask: fn(String, List(#(String, String))) -> Result(String, ProviderError),
+    /// The key of this server and this owner.
+    find: fn(String, Owner) -> Result(Option(Sealed), StoreError),
+    /// The servers for which this person has a key, with the address it is for.
+    connected: fn(String) -> Result(List(#(String, String)), StoreError),
+    /// Replaces the last one of the same owner. The number is for how many seconds
+    /// it holds, if anybody knows. Who did it comes last.
+    keep: fn(Sealed, Option(Int), Entry, String) -> Result(Nil, StoreError),
+    /// After `Old` everybody else gets `Asked` for half a minute.
+    age: fn(Sealed) -> Result(Age, StoreError),
+    /// Half a second.
+    pause: fn() -> Nil,
+    /// Puts the second in the place of the first, which must still be there.
+    renew: fn(Sealed, Sealed, Option(Int)) -> Result(Bool, StoreError),
+    /// Forgets this key of a person, which the provider does not take any more.
+    drop: fn(Sealed) -> Result(Nil, StoreError),
+    /// Whether there was a shared one for a server of this scope.
     forget: fn(Entry, String) -> Result(Bool, StoreError),
   )
 }

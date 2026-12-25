@@ -68,7 +68,7 @@ pub fn a_newer_server_is_read_page_by_page_test() -> Nil {
     <> "\",\"input_schema\":{\"type\":\"object\"},\"output_schema\":{\"type\":\"string\"}}"
   }
   assert text
-    == "{\"url\":\"https://crm.test/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"Tools of https://crm.test/mcp\",\"tools\":[\n"
+    == "{\"url\":\"https://crm.test/mcp\",\"protocol\":\"2026-07-28\",\"key\":\"shared\",\"description\":\"Tools of https://crm.test/mcp\",\"tools\":[\n"
     <> line("find")
     <> ",\n"
     <> line("drop")
