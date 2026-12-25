@@ -350,10 +350,6 @@ pub const ask_provider = provider.ask
 /// What a person sees and does about their own keys.
 pub const person_keys = person_keys.operations
 
-/// A server that a person passes right after their sign-in.
-pub type NextSignIn =
-  person_keys.Next
-
 /// Keeps the key that a server wants in this header and gives the address of now, the
 /// only one it is for. `http`, and the gateway for 2025-11-25, get it in clear text.
 pub fn keep_server_key(
