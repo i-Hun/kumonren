@@ -1,4 +1,4 @@
-# ADR-0096: Background processes in the sandbox
+# ADR-0102: Background processes in the sandbox
 
 Status: accepted 2026-12-24. Extends the base tools of [ADR-0014](0014-kumonren-engine.md#base-tools-amended-2026-12-22) and the stop rule of [ADR-0041](0041-launcher-and-volumes.md).
 

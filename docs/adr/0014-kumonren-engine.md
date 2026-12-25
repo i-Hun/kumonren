@@ -54,6 +54,6 @@ The hub builds a session summary's paid request without tools and rechecks claim
 
 **Taken:** numbered lines with offset and limit, search by regular expression with a limit, replacement of an exact and unique text, a time limit and an exit code for bash, reports bounded in bytes.
 
-**Left out:** hashline and patch edits, fuzzy matching and `replace_all` (one exact way to edit); LSP, archives, databases and internal URLs (bash has programs for files); terminals (background processes: [ADR-0096](0096-background-processes.md)); `.gitignore` in search.
+**Left out:** hashline and patch edits, fuzzy matching and `replace_all` (one exact way to edit); LSP, archives, databases and internal URLs (bash has programs for files); terminals (background processes: [ADR-0102](0102-background-processes.md)); `.gitignore` in search.
 
 **Differences:** arguments of the model reach a constant script as quoted positional arguments. `write`, `edit` and `bash` count as effects and run one at a time.
