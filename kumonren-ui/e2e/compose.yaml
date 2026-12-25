@@ -1,0 +1,26 @@
+# Both agents talk to the same stand-in. Add personal.yaml for the personal agent.
+# Used with deploy/compose/compose.yaml by `stack.ts`; paths start from there.
+services:
+  hub:
+    environment:
+      KUMONREN_MODEL_URL: http://e2e-provider:8080/v1
+      KUMONREN_SEND_URL: http://e2e-provider:8080/send
+      # A test looks at the question of the agent.
+      KUMONREN_AUTONOMY: read
+      # For the pages of the link. No server is there.
+      KUMONREN_MATTERMOST_URL: https://mattermost.invalid
+      KUMONREN_MATTERMOST_TOKEN: synthetic-token
+      # Dictation, with the stand-in as the transcription server.
+      KUMONREN_TRANSCRIPTION_URL: http://e2e-provider:8080/v1
+      KUMONREN_TRANSCRIPTION_KEY: synthetic-transcription-key
+      KUMONREN_TRANSCRIPTION_MODEL: synthetic-transcriber
+      KUMONREN_TRANSCRIPTION_PRICE: '6000'
+  e2e-provider:
+    image: node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
+    command: ['node', '/provider.ts']
+    volumes:
+      - ../../kumonren-ui/e2e/provider.ts:/provider.ts:ro
+      - ./provider:/deploy/compose/provider:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']

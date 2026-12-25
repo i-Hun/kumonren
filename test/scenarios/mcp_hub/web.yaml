@@ -1,0 +1,59 @@
+# Laid over deploy/compose/compose.yaml by web.py: a small internet of one site, and
+# services inside that nobody may read. Paths are relative to deploy/compose.
+services:
+  hub:
+    environment:
+      # With reports the engine compares them and calls no other tools.
+      KUMONREN_REPORT_A: !reset null
+      KUMONREN_REPORT_B: !reset null
+    ports: !override
+      - "127.0.0.1:${SCENARIO_HUB_PORT:?run web.py}:4000"
+
+  mcp-gateway:
+    ports:
+      - "127.0.0.1:${SCENARIO_GATEWAY_PORT:?run web.py}:3000"
+
+  # The model, and a service inside: its name gives a private address.
+  provider:
+    volumes: !reset []
+    networks:
+      default:
+      web-out:
+        aliases: [inner.example]
+    ports:
+      - "127.0.0.1:${SCENARIO_PROVIDER_PORT:?run web.py}:8080"
+
+  # The internet: a search engine and a site.
+  mcp-servers:
+    image: wiremock/wiremock:3.13.1@sha256:d61e7720f89483fdef5366843b58d1dfd06bcce5828179c9f2f54de5c28354b0
+    networks:
+      web-out:
+        ipv4_address: 172.31.61.10
+        aliases: [pages.example]
+    ports:
+      - "127.0.0.1:${SCENARIO_SERVERS_PORT:?run web.py}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/__admin/health"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  # Both files are those of deploy/compose/web with a few lines more, see web.py.
+  searxng:
+    environment:
+      SEARXNG_SECRET: scenario
+    volumes: !override
+      - "${SCENARIO_FILES:?run web.py}/searxng.yml:/etc/searxng/settings.yml:ro"
+
+  web-egress:
+    volumes: !override
+      - "${SCENARIO_FILES:?run web.py}:/config:ro"
+    extra_hosts:
+      - "loopback.example:127.0.0.1"
+      - "metadata.example:169.254.169.254"
+
+networks:
+  web-out:
+    ipam:
+      config:
+        - subnet: 172.31.61.0/24

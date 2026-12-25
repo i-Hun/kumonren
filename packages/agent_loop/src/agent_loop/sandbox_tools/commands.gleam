@@ -18,12 +18,16 @@ import gleam/string
 /// Exit codes of the scripts below.
 pub const no_file = 80
 
+/// The file is not UTF-8 text or holds a null character.
 pub const not_text = 81
 
+/// The text to replace is not in the file.
 pub const not_found = 82
 
+/// The text to replace occurs more than once.
 pub const not_unique = 83
 
+/// Time limit of every tool but bash.
 pub const file_seconds = 60
 
 /// Refuses what is not a regular file, such as a pipe that nobody writes to,
@@ -78,20 +82,20 @@ pub fn command(request: Request, bytes bytes: Int) -> #(String, Int) {
       ]),
       file_seconds,
     )
-    domain.Search(pattern:, path:, glob:, ignore_case:, limit:) -> {
+    domain.Search(pattern:, path:, glob:, letter_case:, limit:) -> {
       let glob = case glob {
         Some(glob) -> ["--include=" <> glob]
         None -> []
       }
-      let ignore_case = case ignore_case {
-        True -> ["--ignore-case"]
-        False -> []
+      let letter_case = case letter_case {
+        domain.IgnoreCase -> ["--ignore-case"]
+        domain.MatchCase -> []
       }
       let arguments =
         list.flatten([
           [int.to_string(limit + 1), "--regexp=" <> pattern],
           glob,
-          ignore_case,
+          letter_case,
           ["--", file(path)],
         ])
       #(with_arguments(search, arguments), file_seconds)

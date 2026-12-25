@@ -1,0 +1,9 @@
+<script setup lang="ts">
+const route = useRoute()
+const team = computed(() => String(route.params.team))
+const name = computed(() => String(route.params.name))
+</script>
+
+<template>
+  <ConversationView :key="`${team}/${name}`" :address="{ team, name }" />
+</template>

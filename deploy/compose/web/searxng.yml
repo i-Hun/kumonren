@@ -1,0 +1,14 @@
+# What differs from the settings of SearXNG. To choose the search engines, see
+# https://docs.searxng.org/admin/settings/settings_engines.html
+use_default_settings:
+  engines:
+    # It opens the address in a query, so a query could reach any host.
+    remove: [tineye]
+search:
+  autocomplete: ""
+  # Only web-search asks here, nobody opens it in a browser.
+  formats: [json]
+outgoing:
+  request_timeout: 5.0
+  proxies:
+    "all://": ["http://web-egress:4750"]

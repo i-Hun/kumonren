@@ -11,8 +11,8 @@ pub fn a_call_becomes_one_command_in_the_sandbox_test() -> Nil {
     Ok(agent_loop.sandbox_output(
       text: "a\n",
       exit_code: 0,
-      timed_out: False,
-      cut: False,
+      ending: agent_loop.exited,
+      extent: agent_loop.whole,
     ))
   }
   let call =

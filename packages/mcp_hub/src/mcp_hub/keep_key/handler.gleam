@@ -1,4 +1,6 @@
-//// Slice: keeps the key of a server for the address that it has now.
+//// Slice: keeps the shared key of a server for the address that it has now. A
+//// server with personal keys has one only for the secret of our client, and that
+//// is for the token endpoint of its provider.
 
 import gleam/bool
 import gleam/list
@@ -10,6 +12,7 @@ import mcp_hub/offered
 import mcp_hub/ports
 import mcp_hub/vault
 
+/// `value` is the key itself: do not log this record.
 pub type Command {
   Command(
     scope: String,
@@ -26,6 +29,8 @@ pub type Refusal {
   InvalidValue
   /// It is not in this scope, is switched off or has no published text.
   NoSuchServer
+  /// Its text says that each person has a key of their own.
+  PersonalKeys
   NotSealed
   Store(ports.StoreError)
 }
@@ -53,11 +58,24 @@ pub fn handle(
     Some(offered.Readable(server)) -> Ok(server)
     Some(offered.Unreadable(_)) | None -> Error(NoSuchServer)
   })
+  use url <- result.try(case server.key {
+    catalog.Shared -> Ok(server.url)
+    catalog.Personal(sign_in) if header == vault.client_secret_header ->
+      Ok(sign_in.token_endpoint)
+    catalog.Personal(_) -> Error(PersonalKeys)
+  })
   use sealed <- result.try(
-    vault.seal(keys.vault, command.server, header, server.url, command.value)
+    vault.seal(
+      keys.vault,
+      command.server,
+      vault.Everybody,
+      header,
+      url,
+      command.value,
+    )
     |> result.replace_error(NotSealed),
   )
-  keys.keep(sealed, entry, command.person)
+  keys.keep(sealed, None, entry, command.person)
   |> result.replace(sealed.url)
   |> result.map_error(Store)
 }

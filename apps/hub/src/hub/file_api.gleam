@@ -44,7 +44,14 @@ pub fn upload(
     reply.problem("no_sandbox", 409)
   })
   let kept =
-    files.attach(context.db, session_id:, person_id: person.id, name:, content:)
+    files.attach(
+      context.db,
+      context.bucket,
+      session_id:,
+      person_id: person.id,
+      name:,
+      content:,
+    )
   case kept {
     Ok(file) -> reply.ok(fields(file), 200)
     Error(refusal) -> refused(refusal)
@@ -75,7 +82,7 @@ pub fn download(
   values: List(String),
 ) -> Response {
   use file_id <- one(session_id, values)
-  case files.read(context.db, session_id:, file_id:) {
+  case files.read(context.db, context.bucket, session_id:, file_id:) {
     Error(refusal) -> refused(refusal)
     Ok(None) -> reply.problem("unknown_file", 404)
     Ok(Some(file)) -> {
@@ -152,11 +159,13 @@ pub fn named(
   }
 }
 
+const line_start = "[attached file "
+
 /// The tool `get_file` tells the model how to read these lines.
 pub fn with_files(text: String, found: List(File)) -> String {
   let lines =
     list.map(found, fn(file) {
-      "[attached file "
+      line_start
       <> file.id
       <> ": "
       <> file.name
@@ -168,6 +177,14 @@ pub fn with_files(text: String, found: List(File)) -> String {
     "" -> string.join(lines, "\n")
     _ -> string.join([text, "", ..lines], "\n")
   }
+}
+
+/// A message without the lines of its files: whoever made a file named it, and
+/// that may be the agent.
+pub fn without_files(text: String) -> String {
+  string.split(text, "\n")
+  |> list.filter(fn(line) { !string.starts_with(line, line_start) })
+  |> string.join("\n")
 }
 
 pub fn fields(file: File) -> List(#(String, Json)) {

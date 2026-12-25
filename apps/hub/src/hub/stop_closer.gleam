@@ -12,12 +12,14 @@ import wisp
 
 const every_ms = 2000
 
+/// Two seconds pass between the end of a pass and the next one.
 pub fn supervised(
   turns: sessions.TurnStore,
 ) -> supervision.ChildSpecification(Nil) {
   supervision.worker(fn() { start(turns, period_ms: every_ms) })
 }
 
+/// The first pass comes after `period_ms`. A crash costs one pass.
 pub fn start(
   turns: sessions.TurnStore,
   period_ms period_ms: Int,
@@ -59,7 +61,10 @@ fn report(outcome: Result(Int, sessions.Refusal)) -> Nil {
           wisp.log_warning(
             "stopped turns not closed: the database is unavailable",
           )
-        sessions.InvalidSessionId
+        sessions.ModelNotSelected
+        | sessions.OtherModel
+        | sessions.ModelUnavailable
+        | sessions.InvalidSessionId
         | sessions.InvalidRequestKey
         | sessions.InvalidTurnId
         | sessions.InvalidClaimKey

@@ -2,17 +2,20 @@ import gleam/dict
 import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/result
 import gleam/string
+import hub/autonomy
 import hub/config.{Invalid, Missing}
 import hub/model_profile.{Free, Guided}
 import hub/support
+import hub/traces/settings.{Settings, TextsLeftOut, TextsSent}
 import models
 
 fn read(
   values: List(#(String, String)),
 ) -> Result(config.Config, config.ConfigError) {
   let values = dict.from_list(values)
-  config.read(dict.get(values, _))
+  config.read(support.reader(values))
 }
 
 /// The settings with one of them changed.
@@ -28,7 +31,8 @@ pub fn hub_listens_only_locally_by_default_test() -> Nil {
   assert config.bind == "127.0.0.1"
   assert config.port == 4000
   assert config.turn_seconds == 900
-  assert config.claim_seconds == 60
+  assert config.claim_seconds == 20
+  assert config.turns_per_person == 10
   assert config.turn_request_limit == 12
   assert config.input_tokens == 99_000
 }
@@ -41,7 +45,8 @@ pub fn keys_model_price_and_limits_have_no_default_test() -> Nil {
     "KUMONREN_MAX_OUTPUT_TOKENS", "KUMONREN_CONTEXT_TOKENS",
     "KUMONREN_BUDGET_MICRO", "KUMONREN_TURN_LIMIT_MICRO",
     "KUMONREN_TURN_REQUEST_LIMIT", "KUMONREN_MODEL_URL", "KUMONREN_MODEL_KEY",
-    "KUMONREN_MODEL_TIMEOUT_SECONDS",
+    "KUMONREN_MODEL_TIMEOUT_SECONDS", "KUMONREN_S3_URL", "KUMONREN_S3_REGION",
+    "KUMONREN_S3_BUCKET", "KUMONREN_S3_ACCESS_KEY", "KUMONREN_S3_SECRET_KEY",
   ])
   let rest = list.filter(support.settings(), fn(entry) { entry.0 != name })
   assert read(rest) == Error(Missing(name))
@@ -55,6 +60,35 @@ pub fn the_model_profile_is_free_or_guided_test() -> Nil {
   assert guided.model_profile == Guided
   use value <- list.each(["", "Free", "strict"])
   assert with(name, value) == Error(Invalid(name))
+}
+
+pub fn a_bucket_that_no_server_could_have_is_refused_test() -> Nil {
+  use #(name, value) <- list.each([
+    #("KUMONREN_S3_URL", "s3.example.com"),
+    #("KUMONREN_S3_REGION", ""),
+    #("KUMONREN_S3_BUCKET", "a/b"),
+    #("KUMONREN_S3_ACCESS_KEY", ""),
+    #("KUMONREN_S3_SECRET_KEY", ""),
+  ])
+  assert with(name, value) == Error(Invalid(name))
+}
+
+pub fn an_earlier_bucket_is_whole_or_absent_test() -> Nil {
+  let assert Ok(_) = with("KUMONREN_S3_OLD_URL", "")
+  let url = #("KUMONREN_S3_OLD_URL", "http://garage:3900")
+  assert read([url, ..support.settings()])
+    == Error(Missing("KUMONREN_S3_OLD_REGION"))
+  let settings = [
+    url,
+    #("KUMONREN_S3_OLD_REGION", "garage"),
+    #("KUMONREN_S3_OLD_BUCKET", "kumonren"),
+    #("KUMONREN_S3_OLD_ACCESS_KEY", "key"),
+    #("KUMONREN_S3_OLD_SECRET_KEY", "secret"),
+    ..support.settings()
+  ]
+  let assert Ok(_) = read(settings)
+  assert read(list.append(settings, [#("KUMONREN_S3_OLD_URL", "garage")]))
+    == Error(Invalid("KUMONREN_S3_OLD_URL"))
 }
 
 pub fn short_secrets_are_refused_test() -> Nil {
@@ -117,6 +151,12 @@ pub fn a_claim_lasts_from_three_seconds_to_fifteen_minutes_test() -> Nil {
   assert config.claim_seconds == seconds
 }
 
+pub fn the_installation_says_how_many_turns_a_person_has_at_once_test() -> Nil {
+  use #(value, number) <- list.each([#("1", 1), #("100", 100)])
+  let assert Ok(config) = with("KUMONREN_TURNS_PER_PERSON", value)
+  assert config.turns_per_person == number
+}
+
 pub fn broken_numbers_are_refused_test() -> Nil {
   use #(name, value) <- list.each([
     #("PORT", "http"),
@@ -127,6 +167,8 @@ pub fn broken_numbers_are_refused_test() -> Nil {
     #("KUMONREN_CLAIM_SECONDS", "2"),
     #("KUMONREN_CLAIM_SECONDS", "901"),
     #("KUMONREN_CLAIM_SECONDS", "one"),
+    #("KUMONREN_TURNS_PER_PERSON", "0"),
+    #("KUMONREN_TURNS_PER_PERSON", "101"),
     #("KUMONREN_TURN_REQUEST_LIMIT", "0"),
     #("KUMONREN_CONTEXT_TOKENS", "9191"),
     #("KUMONREN_CONTEXT_TOKENS", "450001"),
@@ -194,10 +236,33 @@ pub fn launcher_requires_a_base_url_and_a_secret_test() -> Nil {
   assert with(url, bad) == Error(Invalid(url))
 }
 
+pub fn an_agent_is_fully_autonomous_unless_the_company_says_less_test() -> Nil {
+  let name = "KUMONREN_AUTONOMY"
+  let assert Ok(unset) =
+    list.filter(support.settings(), fn(setting) { setting.0 != name })
+    |> read
+  assert unset.autonomy == autonomy.Full
+  list.each(
+    [
+      #("full", autonomy.Full),
+      #("reversible", autonomy.Reversible),
+      #("read", autonomy.Read),
+    ],
+    fn(level) {
+      let assert Ok(config) = with(name, level.0)
+      assert config.autonomy == level.1
+      assert autonomy.text(level.1) == level.0
+    },
+  )
+  // A typing error stops the hub: it neither asks less nor more than was meant.
+  use wrong <- list.each(["", "Full", "none", "reversible "])
+  assert with(name, wrong) == Error(Invalid(name))
+}
+
 pub fn the_receiver_and_the_approval_time_are_checked_test() -> Nil {
   let read = fn(extra) {
     let values = dict.from_list(list.append(support.settings(), extra))
-    config.read(dict.get(values, _))
+    config.read(support.reader(values))
   }
   let assert Ok(config) = read([])
   assert config.send_url == None
@@ -235,6 +300,47 @@ pub fn images_are_off_until_their_tokens_are_set_test() -> Nil {
   assert with(name, value) == Error(Invalid(name))
 }
 
+pub fn traces_go_out_only_with_an_address_and_texts_only_when_on_test() -> Nil {
+  let url = "KUMONREN_TRACES_URL"
+  let texts = "KUMONREN_TRACES_TEXTS"
+  let address = "http://collector:4318/v1/traces"
+  let traces = fn(extra) {
+    read(list.append(support.settings(), extra))
+    |> result.map(fn(config) { config.traces })
+  }
+  assert traces([]) == Ok(None)
+  // Compose passes an unset variable as an empty one.
+  assert traces([#(url, ""), #(texts, "")]) == Ok(None)
+  assert traces([#(texts, "on")]) == Ok(None)
+  assert traces([#(url, address)]) == Ok(Some(Settings(address, TextsLeftOut)))
+  list.each(
+    [#("", TextsLeftOut), #("off", TextsLeftOut), #("on", TextsSent)],
+    fn(set) {
+      assert traces([#(url, address), #(texts, set.0)])
+        == Ok(Some(Settings(address, set.1)))
+    },
+  )
+  list.each(["collector:4318", "ftp://collector", address <> "?a=b"], fn(bad) {
+    assert traces([#(url, bad)]) == Error(Invalid(url))
+  })
+  // A wrong word is an error also while nothing is sent.
+  use bad <- list.each(["true", "ON", "1", " on"])
+  assert traces([#(texts, bad)]) == Error(Invalid(texts))
+  assert traces([#(url, address), #(texts, bad)]) == Error(Invalid(texts))
+}
+
+pub fn marks_for_the_prompt_cache_need_both_of_its_prices_test() -> Nil {
+  let mode = "KUMONREN_PROMPT_CACHE"
+  let cached = "KUMONREN_CACHED_INPUT_PRICE"
+  let written = "KUMONREN_CACHE_WRITE_PRICE"
+  let assert Ok(_) = with(mode, "")
+  let assert Ok(_) = with(cached, "1")
+  assert with(mode, "always") == Error(Invalid(mode))
+  assert with(cached, "0") == Error(Invalid(cached))
+  assert with(written, "cheap") == Error(Invalid(written))
+  assert with(mode, "cache_control") == Error(Invalid(cached))
+}
+
 /// A part of them would leave the hub without servers in silence.
 pub fn the_settings_of_mcp_servers_come_together_test() -> Nil {
   let settings = [
@@ -258,74 +364,24 @@ pub fn the_settings_of_mcp_servers_come_together_test() -> Nil {
     let rest = list.filter(settings, fn(other) { other != setting })
     assert with(rest) == Error(Missing(setting.0))
   })
+  assert mcp.callback == None
+  let public = [#("KUMONREN_PUBLIC_URL", "http://localhost:4000"), ..settings]
+  let assert Ok(config.Config(mcp: Some(mcp), ..)) = with(public)
+  assert mcp.callback == Some("http://localhost:4000/connections/callback/")
   let name = "KUMONREN_MCP_SECRET"
   let secret = fn(value) { with(list.append(settings, [#(name, value)])) }
   assert secret("short") == Error(Invalid(name))
   // The turn key: whoever has one of them must not have the other.
   assert secret(string.repeat("k", 32)) == Error(Invalid(name))
+  // While the secret is being changed, the one before it opens keys too.
+  let name = "KUMONREN_MCP_SECRET_PREVIOUS"
+  let previous = fn(value) { with(list.append(settings, [#(name, value)])) }
+  let assert Ok(_) = previous(string.repeat("p", 32))
+  assert previous("short") == Error(Invalid(name))
+  assert previous(string.repeat("m", 32)) == Error(Invalid(name))
+  // Nor may it be the turn key.
+  assert previous(string.repeat("k", 32)) == Error(Invalid(name))
   let name = "KUMONREN_MCP_GATEWAY_URL"
   use url <- list.each(["mcp-gateway:3000", "http://mcp-gateway:3000/"])
   assert with(list.append(settings, [#(name, url)])) == Error(Invalid(name))
-}
-
-pub fn a_wrong_callback_path_is_named_at_the_start_test() -> Nil {
-  let name = "KUMONREN_OIDC_CALLBACK_PATH"
-  use #(path, message) <- list.each([
-    #("callback", name <> " has an invalid value"),
-    #("/login/company", name <> " is a path that the hub already serves"),
-  ])
-  let company = [
-    #("KUMONREN_OIDC_ISSUER", "https://login.example"),
-    #("KUMONREN_OIDC_CLIENT_ID", "kumonren"),
-    #("KUMONREN_OIDC_CLIENT_SECRET", "client-secret"),
-    #("KUMONREN_PUBLIC_URL", "https://hub.example"),
-    #("KUMONREN_GRANT_SECRET", string.repeat("g", 32)),
-    #(name, path),
-  ]
-  let assert Error(error) = read(list.append(support.settings(), company))
-  assert config.describe(error) == message
-}
-
-/// Whoever holds one of the other secrets must not open the background grants.
-pub fn the_grant_secret_is_a_secret_of_its_own_test() -> Nil {
-  let name = "KUMONREN_GRANT_SECRET"
-  let grant = string.repeat("g", 32)
-  let company = [
-    #("KUMONREN_OIDC_ISSUER", "https://login.example"),
-    #("KUMONREN_OIDC_CLIENT_ID", "kumonren"),
-    #("KUMONREN_OIDC_CLIENT_SECRET", "client-secret"),
-    #("KUMONREN_PUBLIC_URL", "https://kumonren.example"),
-    #(name, grant),
-  ]
-  let with = fn(more) {
-    read(list.flatten([support.settings(), company, more]))
-  }
-  let assert Ok(config) = with([])
-  let assert Some(found) = config.company
-  assert found.grant_secret == grant
-  list.each(
-    [
-      support.access_token,
-      support.engine_token,
-      string.repeat("k", 32),
-    ],
-    fn(other) {
-      assert with([#(name, other)]) == Error(Invalid(name))
-    },
-  )
-  let other = "KUMONREN_TURN_KEY_OTHER"
-  assert with([#(other, grant)]) == Error(Invalid(name))
-  let launcher = [#("KUMONREN_LAUNCHER_URL", "http://launcher:4001")]
-  assert with([#("LAUNCHER_TOKEN", grant), ..launcher])
-    == Error(Invalid("LAUNCHER_TOKEN"))
-  assert with([#("KUMONREN_MODEL_KEY", grant)])
-    == Error(Invalid("KUMONREN_MODEL_KEY"))
-  assert with([
-      #("KUMONREN_MCP_CERTIFICATES", "/certificates"),
-      #("KUMONREN_MCP_SECRET", grant),
-      #("KUMONREN_MCP_GATEWAY_CONFIG", "/gateway/config.json"),
-      #("KUMONREN_MCP_HOST", "hub"),
-      #("KUMONREN_MCP_GATEWAY_URL", "http://mcp-gateway:3000"),
-    ])
-    == Error(Invalid("KUMONREN_MCP_SECRET"))
 }

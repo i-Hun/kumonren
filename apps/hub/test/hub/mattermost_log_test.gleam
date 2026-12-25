@@ -7,15 +7,14 @@ import gleam/list
 import gleam/option.{None}
 import gleam/string
 import hub/action_log_support
+import hub/api_session_support as session
 import hub/context.{Context, Conversations}
 import hub/mattermost_support.{type Hub}
-import hub/router
 import hub/support
 import mattermost
 import people
 import rights
 import storage
-import wisp/simulate
 
 /// The entries after the mark that have one of these names. The names of this
 /// surface are written by this file and the other Mattermost tests only, so an
@@ -166,30 +165,21 @@ pub fn a_link_code_and_an_unlink_on_the_web_are_recorded_test() -> Nil {
   use hub <- mattermost_support.hub
   let context =
     mattermost_support.with_mattermost(hub, [], [], fn(_, _) { Ok(Nil) })
-  let session =
-    action_log_support.cookie(action_log_support.local_login(
-      context,
-      support.access_token,
-    ))
-  let shown =
-    simulate.request(http.Get, "/mattermost")
-    |> simulate.header("cookie", session)
-    |> router.handle(context)
-  let csrf = action_log_support.hidden(simulate.read_body(shown), "csrf")
-  let submit = fn(action) {
-    simulate.request(http.Post, "/mattermost")
-    |> simulate.header("cookie", session)
-    |> simulate.form_body([#("csrf", csrf), #("action", action)])
-    |> router.handle(context)
+  let browser = session.sign_in(context)
+  let submit = fn(method, path) {
+    session.ask(browser, method, path)
+    |> session.with_key(browser.form_key)
+    |> support.send(context, _)
   }
   let from = action_log_support.mark(hub.db)
   let actor = audit.Person("local")
-  assert submit("code").status == 200
-  assert submit("unlink").status == 200
+  let assert #(200, body) = submit(http.Post, "/api/v1/mattermost/code")
+  assert submit(http.Delete, "/api/v1/mattermost") == #(204, "")
   let code = written(hub, from, actor, "mattermost.code")
   assert action_log_support.who(code)
     == one("mattermost.code", actor, audit.Done)
   assert targets(code) == ["mattermost"]
+  assert !string.contains(string.inspect(code), support.text_of(body, "code"))
   let unlink = written(hub, from, actor, "mattermost.unlink")
   assert action_log_support.who(unlink)
     == one("mattermost.unlink", actor, audit.Done)

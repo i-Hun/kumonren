@@ -4,16 +4,19 @@ import gleam/result
 import jobs/domain.{type Invalid, Added, AlreadyThere}
 import jobs/ports.{type JobInserter, type StoreError}
 
+/// The job as it came. `handle` checks every value.
 pub type Command {
   Command(queue: String, key: String, payload: String, attempts: Int)
 }
 
+/// The job is stored, by this call or by an earlier one.
 pub type Receipt {
   Enqueued
   /// The same job is already there, open or finished. Nothing was written.
   Repeated
 }
 
+/// Why the job was not added.
 pub type Refusal {
   Rejected(Invalid)
   /// The key was already used for another payload.
@@ -21,6 +24,8 @@ pub type Refusal {
   Store(StoreError)
 }
 
+/// A key belongs to one payload. The same job again is no error, also when it
+/// is finished.
 pub fn handle(jobs: JobInserter, command: Command) -> Result(Receipt, Refusal) {
   use job <- result.try(
     domain.new_job(

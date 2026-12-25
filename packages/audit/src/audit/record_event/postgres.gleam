@@ -21,6 +21,8 @@ pub fn append(
   store(tx, event, sql.append_event)
 }
 
+/// Like `append`, and closes the journal: the turn takes no event after this
+/// one.
 pub fn append_final(
   tx: pog.Connection,
   event: domain.Event,

@@ -7,10 +7,12 @@ import skill_hub/check
 import skill_hub/domain
 import skill_hub/ports
 
+/// The scopes are those of `list_proposals`.
 pub type Command {
   Command(scopes: List(String), using: List(String), id: String)
 }
 
+/// A proposal that the person may not see is `NotFound`.
 pub fn handle(
   store: ports.Store(refusal),
   command: Command,

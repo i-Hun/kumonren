@@ -36,22 +36,29 @@ import rights/check_right/handler as check_right_handler
 import rights/create_team/handler as create_team_handler
 import rights/domain
 import rights/find_owner/handler as find_owner_handler
+import rights/find_owner/postgres as find_owner_postgres
 import rights/find_scope/handler as find_scope_handler
-import rights/find_session/handler as find_session_handler
+import rights/find_session/handler as finding
 import rights/first_administrator/handler as first_administrator_handler
 import rights/list_managed/handler as list_managed_handler
 import rights/list_roles/handler as list_roles_handler
 import rights/list_scopes/handler as list_scopes_handler
+import rights/list_sessions/postgres as list_sessions
 import rights/open_session/handler as open_session_handler
 import rights/ports
 import rights/remove_person/handler as remove_person_handler
+import rights/require_administrator/handler as require_administrator_handler
 import rights/restore_roles/postgres as restore_roles
+import rights/shut_out/handler as shut_out_handler
 
+/// A role in a team, or in `company`, where a lead is an administrator.
 pub type Role {
   Member
   Lead
 }
 
+/// What a person wants to do in a scope. Each action includes the ones before
+/// it.
 pub type Action {
   /// Find and read what is published, and work with it.
   Use
@@ -74,10 +81,16 @@ pub type RoleChange {
   )
 }
 
+/// Whether a person may create a team.
+pub type TeamCreation {
+  Permitted
+  NotPermitted
+}
+
 /// What a person may manage.
 pub type Management {
   Management(
-    creates_teams: Bool,
+    team_creation: TeamCreation,
     /// Names without `team/`, sorted.
     teams: List(String),
   )
@@ -89,6 +102,7 @@ pub type Outcome {
   Repeated
 }
 
+/// Why nothing was done or permitted. Every error is a no.
 pub type Refusal {
   /// A value refused before it reached a table. The field is named.
   Invalid(field: String)
@@ -108,9 +122,11 @@ pub type Refusal {
   Failed(detail: String)
 }
 
+/// Its functions are for this module; other packages only pass it on.
 pub type Store =
   ports.Store
 
+/// The roles and the owners of conversations in the database of the hub.
 pub fn postgres(db: pog.Connection) -> Store {
   adapters.postgres(db)
 }
@@ -137,6 +153,15 @@ pub fn check(
       scope:,
     ),
   )
+  |> result.map_error(refusal)
+}
+
+/// `Ok(Nil)` for the lead of `company`, `Denied` for everybody else.
+pub fn require_administrator(
+  store: Store,
+  person person: String,
+) -> Result(Nil, Refusal) {
+  require_administrator_handler.handle(store, person)
   |> result.map_error(refusal)
 }
 
@@ -174,7 +199,10 @@ pub fn management(
   list_managed_handler.handle(store, list_managed_handler.Command(person:))
   |> result.map(fn(managed) {
     Management(
-      creates_teams: managed.creates_teams,
+      team_creation: case managed.team_creation {
+        list_managed_handler.Permitted -> Permitted
+        list_managed_handler.NotPermitted -> NotPermitted
+      },
       teams: list.filter_map(managed.teams, fn(scope) {
         case scope {
           domain.Team(name:) -> Ok(name)
@@ -279,10 +307,7 @@ pub fn find_session(
   person person: String,
   name name: String,
 ) -> Result(String, Refusal) {
-  find_session_handler.handle(
-    store,
-    find_session_handler.Command(person:, name:, team: None),
-  )
+  finding.handle(store, finding.Command(person:, name:, team: None))
   |> result.map_error(refusal)
 }
 
@@ -309,10 +334,7 @@ pub fn find_team_session(
   team team: String,
   name name: String,
 ) -> Result(String, Refusal) {
-  find_session_handler.handle(
-    store,
-    find_session_handler.Command(person:, name:, team: Some(team)),
-  )
+  finding.handle(store, finding.Command(person:, name:, team: Some(team)))
   |> result.map_error(refusal)
 }
 
@@ -332,6 +354,30 @@ pub fn session_owner(
   find_owner_handler.handle(store, session_id) |> result.map_error(refusal)
 }
 
+/// Which conversations a person has, and everybody's. These check no role.
+pub const sessions_of_person = list_sessions.of_person
+
+pub const sessions_of_all = list_sessions.of_all
+
+/// The name that its owner knows a conversation by, `None` for one without an
+/// owner. Works inside the transaction of the caller too.
+pub fn session_name(
+  db: pog.Connection,
+  session_id session_id: String,
+) -> Result(Option(String), Refusal) {
+  find_owner_postgres.find_name(db, session_id) |> result.map_error(refusal)
+}
+
+/// Owner and id of every conversation with an agent of the team `team/<name>`.
+/// This checks no right, and a role in a team opens none of them: it is for
+/// readers of records about them.
+pub fn team_sessions(
+  db: pog.Connection,
+  scope scope: String,
+) -> Result(List(#(String, String)), Refusal) {
+  find_owner_postgres.team_sessions(db, scope) |> result.map_error(refusal)
+}
+
 /// Takes every role of a person away, also the one of the last administrator.
 /// Their conversations stay theirs. This checks no right: only the installation
 /// itself may call it. `by` is who the record names.
@@ -347,10 +393,23 @@ pub fn remove_person(
   |> result.map_error(refusal)
 }
 
+/// The same at the request of the administrator `by`. `Denied` when they are
+/// none any more, `LastAdministrator` when `member` is the only one.
+pub fn shut_out(
+  store: Store,
+  member member: String,
+  by by: String,
+) -> Result(Nil, Refusal) {
+  shut_out_handler.handle(store, shut_out_handler.Command(member:, by:))
+  |> result.map_error(refusal)
+}
+
 /// For the installation only, these check no right: who has which role now,
 /// and withdrawing or lowering, in a transaction, what a list to keep has not.
 pub const current_roles = restore_roles.current
 
+/// Never grants or raises a role. It gets the transaction, the roles to keep
+/// and who the record names.
 pub const limit_roles_in = restore_roles.limit
 
 fn action_to_domain(action: Action) -> domain.Action {

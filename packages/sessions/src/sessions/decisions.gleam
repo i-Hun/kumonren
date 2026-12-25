@@ -6,11 +6,23 @@ import gleam/result
 import sessions/domain.{
   type Refusal, type State, Done, Failed, Running, Stopped, Stopping, Waiting,
 }
+import sessions/stored_state
 
-/// The last claim of a turn. `live` is the clock of the database compared with
-/// the end of the lease.
+/// The last claim of a turn.
 pub type Current {
-  Current(key: String, number: Int, live: Bool, may_interrupt: Bool)
+  Current(key: String, number: Int, lease: Lease, interruption: Interruption)
+}
+
+/// The end of the lease compared with the clock of the database.
+pub type Lease {
+  Live
+  Expired
+}
+
+/// Whether the engine of a claim still has time to interrupt the turn.
+pub type Interruption {
+  InTime
+  TooLate
 }
 
 /// Every fact of the turn that a decision needs, read under its lock.
@@ -24,6 +36,21 @@ pub type TurnContent {
   )
 }
 
+/// Why a stored row is no turn.
+pub type ContentDefect {
+  ImpossibleState(stored_state.Defect)
+  /// Only one of the key and the number of the claim is there.
+  ImpossibleClaim
+}
+
+/// For the log. It holds no text of a user.
+pub fn content_defect_to_string(defect: ContentDefect) -> String {
+  case defect {
+    ImpossibleState(defect) -> stored_state.defect_to_string(defect)
+    ImpossibleClaim -> "a claim needs a key and a number"
+  }
+}
+
 /// The facts of a stored row, or the defect of an impossible one.
 pub fn content(
   turn_id turn_id: String,
@@ -32,29 +59,27 @@ pub fn content(
   state_text state_text: String,
   claim_key claim_key: Option(String),
   claim_number claim_number: Int,
-  lease_live live: Bool,
-  may_interrupt may_interrupt: Bool,
-  stop_requested stop_requested: Bool,
+  lease lease: Lease,
+  interruption interruption: Interruption,
+  stop stop: stored_state.Stop,
   failure_code failure_code: Option(String),
   answer answer: Option(String),
   private_draft private_draft: Option(String),
-) -> Result(TurnContent, String) {
-  use state <- result.try(domain.state(
-    state_text,
-    stop_requested,
-    failure_code,
-    answer,
-    private_draft,
-  ))
+) -> Result(TurnContent, ContentDefect) {
+  use state <- result.try(
+    stored_state.read(state_text, stop, failure_code, answer, private_draft)
+    |> result.map_error(ImpossibleState),
+  )
   use claim <- result.map(case claim_key {
     None if claim_number == 0 -> Ok(None)
     Some(key) if claim_number > 0 ->
-      Ok(Some(Current(key:, number: claim_number, live:, may_interrupt:)))
-    _ -> Error("a claim needs a key and a number")
+      Ok(Some(Current(key:, number: claim_number, lease:, interruption:)))
+    _ -> Error(ImpossibleClaim)
   })
   TurnContent(turn_id:, session_id:, question:, state:, claim:)
 }
 
+/// Whether to write a new turn, answer with the one that is there, or refuse.
 pub type OpenDecision {
   OpenWrite
   OpenReplay(turn_id: String)
@@ -77,6 +102,7 @@ pub fn decide_open(
   }
 }
 
+/// Whether a claim starts, is repeated, or finds nothing.
 pub type ClaimDecision {
   /// Start a new lease under this number.
   ClaimWrite(
@@ -118,7 +144,7 @@ pub fn decide_claim(
 /// The claim key came again: the answer is the same while its claim is live.
 fn claim_again(turn: TurnContent) -> ClaimDecision {
   case turn.claim {
-    Some(claim) if turn.state == Running && claim.live ->
+    Some(claim) if turn.state == Running && claim.lease == Live ->
       ClaimReplay(
         turn_id: turn.turn_id,
         session_id: turn.session_id,
@@ -159,26 +185,28 @@ pub fn standing(
     Some(TurnContent(state:, claim: Some(claim), ..)) ->
       case state {
         Stopping | Stopped ->
-          case claim.may_interrupt {
-            True -> Error(domain.TurnStopped)
-            False -> Error(domain.ClaimLost)
+          case claim.interruption {
+            InTime -> Error(domain.TurnStopped)
+            TooLate -> Error(domain.ClaimLost)
           }
         Running ->
-          case claim.live {
-            True -> Ok(Holding)
-            False -> Error(domain.ClaimLost)
+          case claim.lease {
+            Live -> Ok(Holding)
+            Expired -> Error(domain.ClaimLost)
           }
         Waiting | Done(..) | Failed(..) -> Ok(Ended(state))
       }
   }
 }
 
+/// Whether to store the answer, or only to repeat the outcome.
 pub type CompleteDecision {
   CompleteWrite
   CompleteReplay
   CompleteRefuse(Refusal)
 }
 
+/// A repeat has to bring the same answer and the same draft.
 pub fn decide_complete(
   request: domain.Complete,
   content: Option(TurnContent),
@@ -192,12 +220,14 @@ pub fn decide_complete(
   }
 }
 
+/// Whether to store the failure, or only to repeat the outcome.
 pub type FailDecision {
   FailWrite
   FailReplay
   FailRefuse(Refusal)
 }
 
+/// A repeat has to bring the same code.
 pub fn decide_fail(
   request: domain.Fail,
   content: Option(TurnContent),
@@ -211,11 +241,13 @@ pub fn decide_fail(
   }
 }
 
+/// There is no replay: a renewal may be written any number of times.
 pub type RenewDecision {
   RenewWrite
   RenewRefuse(Refusal)
 }
 
+/// Only a live claim of a turn that has not ended is extended.
 pub fn decide_renew(
   request: domain.Renew,
   content: Option(TurnContent),
@@ -228,6 +260,7 @@ pub fn decide_renew(
   }
 }
 
+/// What a wish to stop means for the turn as it is now.
 pub type StopDecision {
   /// An engine holds the turn: store the wish for it.
   StopAsk
@@ -237,6 +270,7 @@ pub type StopDecision {
   StopRefuse(Refusal)
 }
 
+/// The turn has to belong to the session that the person named.
 pub fn decide_stop(
   request: domain.Stop,
   content: Option(TurnContent),
@@ -257,11 +291,12 @@ pub fn decide_stop(
 
 fn is_held(turn: TurnContent) -> Bool {
   case turn.claim {
-    Some(claim) -> claim.live
+    Some(claim) -> claim.lease == Live
     None -> False
   }
 }
 
+/// Whether the end of the turn is new, was written before, or is refused.
 pub type ConfirmDecision {
   ConfirmWrite
   ConfirmReplay

@@ -6,6 +6,7 @@ with stale as (
   from people.person
   where id = $1
     and disabled_at is null
+    and admitted_at is not null
     and (
       confirmed_at is null
       or confirmed_at < clock_timestamp() - make_interval(secs => $2)

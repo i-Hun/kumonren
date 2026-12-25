@@ -2,6 +2,7 @@
 
 import gleam/option.{type Option}
 
+/// Why the store did not do a step.
 pub type Failure {
   /// Not executed, or the outcome is unknown.
   Unavailable
@@ -49,6 +50,7 @@ pub type Card {
   Card(approval_id: String, action_digest: String)
 }
 
+/// Links, posts and cursors. Of a link code it gets only the digest.
 pub type Store {
   Store(
     /// Person, digest of the code and its life in seconds.

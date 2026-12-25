@@ -12,12 +12,15 @@ import gleam/result
 import pog
 import storage
 
+/// The error of the driver as one of this module.
 pub fn query(
   result: Result(value, pog.QueryError),
 ) -> Result(value, ports.StoreError) {
   result.map_error(result, fn(error) { store_error(storage.failure(error)) })
 }
 
+/// A constraint is a defect here: the rules are checked under the lock before
+/// the write.
 pub fn store_error(failure: storage.Failure) -> ports.StoreError {
   case failure {
     storage.Unavailable -> ports.StoreUnavailable
@@ -48,6 +51,7 @@ pub fn lock(
   read(tx, request_id)
 }
 
+/// Without a lock: take it first when a decision follows.
 pub fn read(
   tx: pog.Connection,
   request_id: String,
@@ -169,6 +173,14 @@ fn write_audit(
   |> result.map_error(store_error)
 }
 
+/// Whether the clock of the database is past the deadline, as our type.
+pub fn deadline(expired: Bool) -> domain.Deadline {
+  case expired {
+    True -> domain.Passed
+    False -> domain.Ahead
+  }
+}
+
 fn stored(row: sql.ReadRequestRow) -> Result(domain.Stored, ports.StoreError) {
   use state <- result.map(
     domain.state_from_text(row.state)
@@ -181,6 +193,6 @@ fn stored(row: sql.ReadRequestRow) -> Result(domain.Stored, ports.StoreError) {
     approvers: row.approvers,
     decided_by: row.decided_by,
     state:,
-    expired: row.expired,
+    deadline: deadline(row.expired),
   )
 }

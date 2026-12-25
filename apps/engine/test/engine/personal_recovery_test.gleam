@@ -10,7 +10,7 @@ import gleam/json
 import gleam/list
 
 pub fn stop_after_a_lost_reply_and_restart_test() -> Nil {
-  assert stops_after_restart(Now(Error(agent_loop.sandbox_unavailable())))
+  assert stops_after_restart(Now(Error(agent_loop.sandbox_unavailable)))
 }
 
 pub fn stop_after_two_engine_deaths_test() -> Nil {

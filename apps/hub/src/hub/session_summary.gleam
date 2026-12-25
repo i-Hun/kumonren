@@ -28,6 +28,8 @@ type Plan {
   Pay(through: Int, input: String, bytes: Int)
 }
 
+/// `ask` sends the paid request. It runs without a lock, so the plan is checked
+/// again before the summary is saved.
 pub fn run(
   context: Context,
   grant: identity.Grant,
@@ -110,7 +112,7 @@ fn model_input(
 ) -> Result(String, NotRecorded) {
   let instruction =
     history.User(
-      "Retell the exchanges above: facts, numbers, sources, decisions, open steps. "
+      "Retell the exchanges above: facts, instructions, numbers, sources, decisions, open steps. "
       <> "Plain text, at most "
       <> int.to_string(tokens)
       <> " tokens. Call no tool.",
@@ -141,14 +143,12 @@ fn content(
   let decoder = {
     use text <- decode.field("content", decode.string)
     use calls <- decode.field("tool_calls", decode.list(decode.dynamic))
-    decode.success(#(text, calls))
+    use cut <- decode.optional_field("cut", False, decode.bool)
+    decode.success(#(text, calls, cut))
   }
   case json.parse(output, decoder) {
-    Ok(#(text, [])) -> {
-      let summary = case history.escaped_bytes(text) <= bytes {
-        True -> text
-        False -> prefix(text, bytes, [])
-      }
+    Ok(#(text, [], False)) -> {
+      let summary = fit(text, bytes)
       use <- bool.lazy_guard(string.trim(summary) == "", fn() {
         reply.problem("empty_summary", 422)
       })
@@ -158,6 +158,13 @@ fn content(
       next(summary)
     }
     _ -> reply.problem("invalid_reply", 422)
+  }
+}
+
+pub fn fit(text: String, bytes: Int) -> String {
+  case history.escaped_bytes(text) <= bytes {
+    True -> text
+    False -> prefix(text, bytes, [])
   }
 }
 

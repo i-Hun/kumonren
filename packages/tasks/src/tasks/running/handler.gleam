@@ -5,6 +5,7 @@ import gleam/result
 import tasks/checks
 import tasks/ports
 
+/// Board and task ids of all boards, so the caller checks who may see them.
 pub fn handle(
   store: ports.Store,
   assignee: String,

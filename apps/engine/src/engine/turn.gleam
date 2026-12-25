@@ -16,9 +16,11 @@ import engine/sending
 import gleam/bool
 import gleam/erlang/process
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
+import gleam/string
 
+/// How this engine's part of the turn ended.
 pub type End {
   Answered
   /// The last step is durable. Relinquish the lease outside the renewal loop.
@@ -38,8 +40,17 @@ pub type End {
 }
 
 type Settings {
-  Settings(model_pause_ms: Int, finish_batches: Bool, draining: fn() -> Bool)
+  Settings(
+    model_pause_ms: Int,
+    steer_policy: agent_loop.SteerPolicy,
+    draining: fn() -> Bool,
+    /// Runs the check command of a goal, after the model is done.
+    check: fn() -> Option(hub_client.Checked),
+  )
 }
+
+/// The characters of the output of a check that the hub keeps.
+const check_output_limit = 8000
 
 /// The hub holds the limit of a turn; this one only ends a loop without it.
 const request_limit = 100
@@ -50,11 +61,13 @@ const poll_ms = 1000
 /// How long a person waits at most until the commands of a stopped turn end.
 const stop_limit_ms = 30_000
 
+/// Works on the turn until it ends or this engine has to let it go. `Answered`,
+/// `Failed` and `Stopped` mean that the hub has confirmed the end.
 pub fn run(
   send: Send,
   turn: Turn,
   model_pause_ms: Int,
-  finish_batches finish_batches: Bool,
+  steer_policy steer_policy: agent_loop.SteerPolicy,
   draining draining: fn() -> Bool,
 ) -> End {
   run_with(
@@ -63,7 +76,7 @@ pub fn run(
     turn,
     model_pause_ms:,
     stop_limit_ms:,
-    finish_batches:,
+    steer_policy:,
     draining:,
   )
 }
@@ -75,10 +88,11 @@ pub fn run_with(
   turn: Turn,
   model_pause_ms model_pause_ms: Int,
   stop_limit_ms stop_limit_ms: Int,
-  finish_batches finish_batches: Bool,
+  steer_policy steer_policy: agent_loop.SteerPolicy,
   draining draining: fn() -> Bool,
 ) -> End {
-  let settings = Settings(model_pause_ms:, finish_batches:, draining:)
+  let settings =
+    Settings(model_pause_ms:, steer_policy:, draining:, check: fn() { None })
   let nothing_runs = fn() { Ok(Nil) }
   case turn.reports, turn.sandbox {
     [report_a, report_b], _ -> {
@@ -96,11 +110,12 @@ pub fn run_with(
         use tool_send <- conduct(send, turn, fn() {
           sandbox.silence(launcher, door, stop_limit_ms)
         })
+        let check = fn() { checked(turn, launcher, door) }
         work(
           send,
           turn,
           personal.assignment(tool_send, turn, launcher, door),
-          settings,
+          Settings(..settings, check:),
         )
       }
       commands.end(door)
@@ -120,12 +135,44 @@ pub fn run_with(
   }
 }
 
+/// Without a result the hub takes the goal as not met: a sandbox that failed is
+/// no success.
+fn checked(
+  turn: Turn,
+  launcher: Launcher,
+  door: commands.Commands,
+) -> Option(hub_client.Checked) {
+  use check <- option.then(turn.check)
+  case sandbox.run(launcher, door, check.command, check.timeout_seconds) {
+    Error(_) -> None
+    Ok(output) -> {
+      let exit_code = case
+        output.ending == agent_loop.timed_out && output.exit_code == 0
+      {
+        True -> 124
+        False -> output.exit_code
+      }
+      let length = string.length(output.text)
+      let text = case length > check_output_limit {
+        True ->
+          string.slice(
+            output.text,
+            length - check_output_limit,
+            check_output_limit,
+          )
+        False -> output.text
+      }
+      Some(hub_client.Checked(exit_code:, output: text))
+    }
+  }
+}
+
 /// `silence` succeeds when nothing of the turn runs any more. The hub hears of a
 /// stop only then.
 fn conduct(
   send: Send,
   turn: Turn,
-  silence: fn() -> Result(Nil, Nil),
+  silence: fn() -> Result(Nil, sandbox.NotSilent),
   work: fn(Send) -> End,
 ) -> End {
   let gives_up_claim = fn(end) { end == Handoff || end == Waiting }
@@ -144,7 +191,7 @@ fn conduct(
     Stopped ->
       case silence() {
         Ok(Nil) -> confirm(send, turn)
-        Error(Nil) -> Unconfirmed
+        Error(_) -> Unconfirmed
       }
     Answered | Handoff | Waiting | Failed(_) | ClaimLost | Unconfirmed -> end
   }
@@ -262,13 +309,20 @@ fn continue(
         }
       },
       steering: fn() { journal.steering(send, turn) },
-      finish_batches: settings.finish_batches,
+      steer_policy: settings.steer_policy,
     )
   let result = agent_loop.run_turn(ports, config, entries)
   case result.end {
     agent_loop.TurnFinished(text) -> {
       use <- bool.guard(settings.draining(), Handoff)
-      use <- answer(send, turn, assignment, result.entries, text)
+      use <- answer(
+        send,
+        turn,
+        assignment,
+        result.entries,
+        text,
+        settings.check,
+      )
       continue(send, turn, assignment, config, result.entries, settings)
     }
     agent_loop.TurnBudgetExhausted(code) -> give_up(send, turn, code)
@@ -298,13 +352,15 @@ fn answer(
   assignment: Assignment,
   entries: List(TurnEntry),
   text: String,
+  check: fn() -> Option(hub_client.Checked),
   resume: fn() -> End,
 ) -> End {
   let pending = agent_loop.denied("steering_pending")
   case assignment.answer(entries, text) {
-    Error(code) -> give_up(send, turn, code)
+    Error(no_answer) ->
+      give_up(send, turn, assignment.no_answer_code(no_answer))
     Ok(answer) ->
-      case hub_client.finish(send, turn, answer) {
+      case hub_client.finish(send, turn, answer, check: check()) {
         Ok(Nil) -> Answered
         // A correction arrived between the last poll and the finish.
         Error(error) if error == pending -> resume()
@@ -331,9 +387,9 @@ fn give_up(send: Send, turn: Turn, code: String) -> End {
 /// The end of a turn whose report did not succeed.
 fn ended_without(error: PortError, otherwise refused: fn() -> End) -> End {
   case agent_loop.denied_code(error) {
-    Error(Nil) -> Unconfirmed
-    Ok("claim_lost") -> ClaimLost
-    Ok("turn_stopped") -> Stopped
-    Ok(_) -> refused()
+    None -> Unconfirmed
+    Some("claim_lost") -> ClaimLost
+    Some("turn_stopped") -> Stopped
+    Some(_) -> refused()
   }
 }

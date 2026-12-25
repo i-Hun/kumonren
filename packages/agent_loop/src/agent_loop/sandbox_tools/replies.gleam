@@ -20,89 +20,126 @@ import gleam/string
 /// Room for the notes of a report.
 const notes = 300
 
+/// Why a call is a failure for the model.
+pub type Problem {
+  /// Bash was stopped by its time limit. `room` is for its report.
+  BashStopped(output: Output, seconds: Int, room: Int)
+  /// Any other tool was.
+  Stopped(seconds: Int)
+  NotText(path: String)
+  NoFile(path: String)
+  EndsBefore(offset: Int)
+  OldTextNotFound(path: String)
+  OldTextNotUnique(path: String)
+  NoEditAnswer(printed: String)
+  TooManyProcesses
+  NoProcess(id: Int)
+  CommandFailed(printed: String, exit_code: Int)
+}
+
+/// What to tell the model.
+pub fn problem_to_string(problem: Problem) -> String {
+  case problem {
+    BashStopped(output:, seconds:, room:) -> bash(output, seconds, room)
+    Stopped(seconds:) ->
+      "stopped after "
+      <> int.to_string(seconds)
+      <> " seconds; a change may be incomplete"
+    NotText(path:) -> path <> " is not UTF-8 text: use bash to inspect it"
+    NoFile(path:) -> path <> " is missing or not a regular file"
+    EndsBefore(offset:) ->
+      "the file ends before offset " <> int.to_string(offset)
+    OldTextNotFound(path:) ->
+      "old_text not found in "
+      <> path
+      <> ": it must match exactly, with spaces and line ends"
+    OldTextNotUnique(path:) ->
+      "old_text occurs more than once in "
+      <> path
+      <> ": add lines around it until it is unique"
+    NoEditAnswer(printed:) ->
+      "the edit gave no answer: read the file\n" <> printed
+    TooManyProcesses ->
+      "already "
+      <> int.to_string(processes.running_limit)
+      <> " processes run: stop one first"
+    NoProcess(id:) -> "there is no process " <> int.to_string(id)
+    CommandFailed(printed:, exit_code:) ->
+      printed <> "\n[exit code " <> int.to_string(exit_code) <> "]"
+  }
+}
+
+/// The report of a tool, at most `limit` bytes. For bash any exit code is a
+/// report and only the time limit is a failure.
 pub fn reply(
   request: Request,
   output: Output,
   seconds: Int,
   limit: Int,
-) -> Result(String, String) {
-  case request, output.timed_out, output.exit_code {
+) -> Result(String, Problem) {
+  case request, output.ending, output.exit_code {
     // A command stopped by its time limit is a failure, unlike any exit code.
-    domain.Bash(..), True, _ -> Error(bash(output, seconds, limit))
-    domain.Bash(..), False, _ -> Ok(bash(output, seconds, limit))
-    domain.Start(..), False, 0 -> Ok(started(output.text))
-    domain.Start(..), False, code if code == processes.too_many ->
-      Error(
-        "already "
-        <> int.to_string(processes.running_limit)
-        <> " processes run: stop one first",
-      )
-    domain.Processes, False, 0 -> Ok(listed(output.text))
-    domain.Output(..), False, 0
-    | domain.Await(..), False, 0
-    | domain.Kill(..), False, 0
+    domain.Bash(..), ports.TimedOut, _ ->
+      Error(BashStopped(output:, seconds:, room: limit))
+    domain.Bash(..), ports.Exited, _ -> Ok(bash(output, seconds, limit))
+    domain.Start(..), ports.Exited, 0 -> Ok(started(output.text))
+    domain.Start(..), ports.Exited, code if code == processes.too_many ->
+      Error(TooManyProcesses)
+    domain.Processes, ports.Exited, 0 -> Ok(listed(output.text))
+    domain.Output(..), ports.Exited, 0
+    | domain.Await(..), ports.Exited, 0
+    | domain.Kill(..), ports.Exited, 0
     -> Ok(output.text)
-    domain.Output(id:), False, code
-    | domain.Await(id:, ..), False, code
-    | domain.Kill(id:), False, code
+    domain.Output(id:), ports.Exited, code
+    | domain.Await(id:, ..), ports.Exited, code
+    | domain.Kill(id:), ports.Exited, code
       if code == processes.no_process
-    -> Error("there is no process " <> int.to_string(id))
-    domain.Start(..), _, _
-    | domain.Processes, _, _
-    | domain.Output(..), _, _
-    | domain.Await(..), _, _
-    | domain.Kill(..), _, _
-    ->
-      Error(
-        output.text <> "\n[exit code " <> int.to_string(output.exit_code) <> "]",
-      )
-    domain.Read(..), True, _
-    | domain.Search(..), True, _
-    | domain.Write(..), True, _
-    | domain.Edit(..), True, _
-    ->
-      Error(
-        "stopped after "
-        <> int.to_string(seconds)
-        <> " seconds; a change may be incomplete",
-      )
-    domain.Read(offset:, limit: lines, ..), _, 0 ->
+    -> Error(NoProcess(id:))
+    domain.Start(..), ports.Exited, _
+    | domain.Processes, ports.Exited, _
+    | domain.Output(..), ports.Exited, _
+    | domain.Await(..), ports.Exited, _
+    | domain.Kill(..), ports.Exited, _
+    | domain.Start(..), ports.TimedOut, _
+    | domain.Processes, ports.TimedOut, _
+    | domain.Output(..), ports.TimedOut, _
+    | domain.Await(..), ports.TimedOut, _
+    | domain.Kill(..), ports.TimedOut, _
+    -> Error(CommandFailed(printed: output.text, exit_code: output.exit_code))
+    domain.Read(..), ports.TimedOut, _
+    | domain.Search(..), ports.TimedOut, _
+    | domain.Write(..), ports.TimedOut, _
+    | domain.Edit(..), ports.TimedOut, _
+    -> Error(Stopped(seconds:))
+    domain.Read(offset:, limit: lines, ..), ports.Exited, 0 ->
       read(output.text, offset, lines, limit)
-    domain.Read(path:, ..), _, code if code == commands.not_text ->
-      Error(path <> " is not UTF-8 text: use bash to inspect it")
-    domain.Search(limit: matches, ..), _, 0
-    | domain.Search(limit: matches, ..), _, 141
+    domain.Read(path:, ..), ports.Exited, code if code == commands.not_text ->
+      Error(NotText(path:))
+    domain.Search(limit: matches, ..), ports.Exited, 0
+    | domain.Search(limit: matches, ..), ports.Exited, 141
     -> Ok(search(output, matches, limit))
-    domain.Search(..), _, 1 -> Ok("no matches")
-    domain.Write(path:, content:), _, 0 ->
+    domain.Search(..), ports.Exited, 1 -> Ok("no matches")
+    domain.Write(path:, content:), ports.Exited, 0 ->
       Ok(
         "wrote "
         <> int.to_string(string.code_unit_size(content))
         <> " bytes to "
         <> path,
       )
-    domain.Edit(path:, ..), _, 0 -> edited(path, output.text)
-    domain.Edit(path:, ..), _, code if code == commands.not_found ->
-      Error(
-        "old_text not found in "
-        <> path
-        <> ": it must match exactly, with spaces and line ends",
-      )
-    domain.Edit(path:, ..), _, code if code == commands.not_unique ->
-      Error(
-        "old_text occurs more than once in "
-        <> path
-        <> ": add lines around it until it is unique",
-      )
-    domain.Read(path:, ..), _, code
-    | domain.Edit(path:, ..), _, code
+    domain.Edit(path:, ..), ports.Exited, 0 -> edited(path, output.text)
+    domain.Edit(path:, ..), ports.Exited, code if code == commands.not_found ->
+      Error(OldTextNotFound(path:))
+    domain.Edit(path:, ..), ports.Exited, code if code == commands.not_unique ->
+      Error(OldTextNotUnique(path:))
+    domain.Read(path:, ..), ports.Exited, code
+    | domain.Edit(path:, ..), ports.Exited, code
       if code == commands.no_file
-    -> Error(path <> " is missing or not a regular file")
-    domain.Read(..), _, code
-    | domain.Search(..), _, code
-    | domain.Write(..), _, code
-    | domain.Edit(..), _, code
-    -> Error(output.text <> "\n[exit code " <> int.to_string(code) <> "]")
+    -> Error(NoFile(path:))
+    domain.Read(..), ports.Exited, code
+    | domain.Search(..), ports.Exited, code
+    | domain.Write(..), ports.Exited, code
+    | domain.Edit(..), ports.Exited, code
+    -> Error(CommandFailed(printed: output.text, exit_code: code))
   }
 }
 
@@ -134,14 +171,14 @@ fn bash(output: Output, seconds: Int, limit: Int) -> String {
     True -> printed
     False -> printed <> "\n"
   }
-  let cut = case output.cut {
-    True ->
+  let cut = case output.extent {
+    ports.Cut ->
       "[the output was too long and its end is missing: send it to a file]\n"
-    False -> ""
+    ports.Whole -> ""
   }
-  let end = case output.timed_out {
-    True -> "[stopped after " <> int.to_string(seconds) <> " seconds]"
-    False -> "[exit code " <> int.to_string(output.exit_code) <> "]"
+  let end = case output.ending {
+    ports.TimedOut -> "[stopped after " <> int.to_string(seconds) <> " seconds]"
+    ports.Exited -> "[exit code " <> int.to_string(output.exit_code) <> "]"
   }
   printed <> cut <> end
 }
@@ -153,7 +190,7 @@ fn read(
   offset: Int,
   count: Int,
   limit: Int,
-) -> Result(String, String) {
+) -> Result(String, Problem) {
   let all = whole_lines(printed)
   let complete = case
     string.code_unit_size(printed) > limit,
@@ -171,7 +208,7 @@ fn read(
   let next = offset + list.length(shown)
   case shown, numbered {
     [], [] if offset == 1 -> Ok("[the file is empty]")
-    [], [] -> Error("the file ends before offset " <> int.to_string(offset))
+    [], [] -> Error(EndsBefore(offset:))
     [], [first, ..] ->
       Ok(
         text.start(first, limit - notes)
@@ -199,17 +236,21 @@ fn search(output: Output, count: Int, limit: Int) -> String {
   let found = whole_lines(output.text)
   let #(shown, fit) = text.first_lines(list.take(found, count), limit - notes)
   let shown_text = string.join(shown, "\n")
-  case fit && !output.cut && list.length(found) <= count {
+  let complete =
+    fit == text.AllFit
+    && output.extent == ports.Whole
+    && list.length(found) <= count
+  case complete {
     True -> shown_text
     False -> shown_text <> "\n[more matches: narrow the pattern or the path]"
   }
 }
 
-fn edited(path: String, printed: String) -> Result(String, String) {
+fn edited(path: String, printed: String) -> Result(String, Problem) {
   case int.parse(string.trim(printed)) {
     Ok(lines) ->
       Ok("edited " <> path <> " at line " <> int.to_string(lines + 1))
-    Error(Nil) -> Error("the edit gave no answer: read the file\n" <> printed)
+    Error(Nil) -> Error(NoEditAnswer(printed:))
   }
 }
 

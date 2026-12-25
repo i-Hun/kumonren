@@ -6,6 +6,8 @@ import tasks/checks
 import tasks/domain
 import tasks/ports
 
+/// Only the attempt that holds the task may end it. The same end again is no
+/// error.
 pub fn handle(
   store: ports.Store,
   attempt: domain.Attempt,

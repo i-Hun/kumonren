@@ -101,7 +101,7 @@ fn loop(
     }
     Run(command:, reply:) -> {
       process.send(seen, "not running: " <> command)
-      process.send(reply, Error(agent_loop.sandbox_not_running()))
+      process.send(reply, Error(agent_loop.sandbox_not_running))
       sandbox
     }
     Stop(reply) -> {
@@ -109,7 +109,7 @@ fn loop(
       process.send(reply, Nil)
       list.each(sandbox.hanging, process.send(
         _,
-        Error(agent_loop.sandbox_unavailable()),
+        Error(agent_loop.sandbox_unavailable),
       ))
       Sandbox(state: launcher.Changing, hanging: [])
     }
@@ -137,8 +137,8 @@ pub fn printed(text: String) -> Answer {
     Ok(agent_loop.sandbox_output(
       text:,
       exit_code: 0,
-      timed_out: False,
-      cut: False,
+      ending: agent_loop.exited,
+      extent: agent_loop.whole,
     )),
   )
 }

@@ -11,7 +11,9 @@ import sessions/read_session/rows
 import sessions/read_session/sql
 import sessions/sql as turn_sql
 import sessions/store
+import sessions/stored_state
 
+/// A session that does not exist is `UnknownSession`, not an empty list.
 pub fn adapter(
   db: pog.Connection,
 ) -> fn(domain.Read) -> Result(List(domain.Entry), StoreError) {
@@ -29,14 +31,14 @@ pub fn turn(
   case returned.rows {
     [] -> Error(StoreRefused(domain.UnknownTurn))
     [row] ->
-      domain.state(
+      stored_state.read(
         row.state,
-        row.stop_requested,
+        store.stop(row.stop_requested),
         row.failure_code,
         row.answer,
         row.private_draft,
       )
-      |> result.map_error(store.defect)
+      |> result.map_error(state_defect)
     _ -> Error(store.defect("expected at most one turn"))
   }
 }
@@ -58,14 +60,24 @@ fn read(
 fn entry(row: sql.ListEntriesRow) -> Result(domain.Entry, StoreError) {
   use turn <- result.try(turn_row(row))
   use entry <- result.map(
-    rows.entry(row.sequence, row.text, turn) |> result.map_error(store.defect),
+    rows.entry(row.sequence, row.text, turn) |> result.map_error(state_defect),
   )
-  let read = option.map(row.target_turn_id, fn(_) { row.recorded })
+  let correction = {
+    use _ <- option.map(row.target_turn_id)
+    case row.recorded {
+      True -> domain.AlreadyRead
+      False -> domain.NotYetRead
+    }
+  }
   let turn = case row.waiting {
     True -> option.map(entry.turn, waiting)
     False -> entry.turn
   }
-  domain.Entry(..entry, turn:, correction_read: read)
+  domain.Entry(..entry, turn:, correction:)
+}
+
+fn state_defect(defect: stored_state.Defect) -> StoreError {
+  store.defect(stored_state.defect_to_string(defect))
 }
 
 /// Only a running turn waits: a stopped one ended its wait.
@@ -90,7 +102,7 @@ fn turn_row(
         Some(rows.TurnRow(
           turn_id:,
           state:,
-          stop_requested: row.stop_requested,
+          stop: store.stop(row.stop_requested),
           claim_key: row.claim_key,
           failure_code: row.failure_code,
           answer: row.answer,

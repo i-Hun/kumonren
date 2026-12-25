@@ -9,6 +9,7 @@ import registry/list_newest/sql
 import registry/ports
 import registry/postgres as shared
 
+/// One row for each record. An unknown state fails the whole list.
 pub fn list(
   db: pog.Connection,
   scopes: List(String),

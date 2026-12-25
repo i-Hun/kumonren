@@ -5,20 +5,18 @@
 import ffi
 import gleam/bit_array
 import gleam/bool
-import gleam/erlang/process
-import gleam/http
 import gleam/http/request.{type Request}
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
-import gleam/uri
 import models/complete/body
 import models/complete/reply.{type Reply}
 import models/complete/stream
 import models/domain
 import models/input
+import models/outbound
 import models/ports
 
 /// The longest sleep the BEAM accepts is `2^32 - 1` ms, so a larger number of
@@ -26,57 +24,31 @@ import models/ports
 const max_retry_after_seconds = 4_294_967
 
 /// Time on top of the timeout of the client before the call is given up.
-pub const grace_ms = 1000
+pub const grace_ms = outbound.grace_ms
 
+/// A checked address, its key and a time limit. Only `endpoint` can build one.
 pub opaque type Endpoint {
   Endpoint(request: Request(String), timeout_ms: Int)
 }
 
-/// Names the value that cannot be used: `url`, `key` or `timeout_ms`.
+/// `url` goes up to the version, such as `https://host/v1`. Nothing is sent, so
+/// a wrong key shows only later.
 pub fn endpoint(
   url url: String,
   key key: String,
   timeout_ms timeout_ms: Int,
-) -> Result(Endpoint, String) {
-  use base <- result.try(request.to(url) |> result.replace_error("url"))
-  use <- bool.guard(
-    // The client gets a URL, where an IPv6 address would need brackets.
-    when: base.host == ""
-      || string.contains(base.host, ":")
-      || base.query != None
-      || option.unwrap(base.port, 1) > 65_535,
-    return: Error("url"),
-  )
-  use <- bool.guard(when: !is_key(key), return: Error("key"))
-  use <- bool.guard(when: timeout_ms < 1, return: Error("timeout_ms"))
-  let path = trim_slashes(base.path) <> "/chat/completions"
-  let request =
-    base
-    |> request.set_method(http.Post)
-    |> request.set_path(path)
-    |> request.set_header("authorization", "Bearer " <> key)
-    |> request.set_header("content-type", "application/json")
-    // A reused connection lets the client send a request a second time.
-    |> request.set_header("connection", "close")
-  Ok(Endpoint(request:, timeout_ms:))
+) -> Result(Endpoint, outbound.Invalid) {
+  use request <- result.map(outbound.request(
+    url:,
+    key:,
+    timeout_ms:,
+    path: "/chat/completions",
+  ))
+  let request = request.set_header(request, "content-type", "application/json")
+  Endpoint(request:, timeout_ms:)
 }
 
-/// Printable ASCII without spaces: anything else could add a header.
-fn is_key(key: String) -> Bool {
-  key != ""
-  && list.all(string.to_utf_codepoints(key), fn(codepoint) {
-    let code = string.utf_codepoint_to_int(codepoint)
-    code > 32 && code < 127
-  })
-}
-
-fn trim_slashes(path: String) -> String {
-  case string.ends_with(path, "/") {
-    True -> trim_slashes(string.drop_end(path, 1))
-    False -> path
-  }
-}
-
+/// The provider port over this endpoint. It sends every request once.
 pub fn provider(endpoint: Endpoint) -> ports.Provider {
   ports.Provider(send: fn(request) { send(endpoint, request) })
 }
@@ -93,7 +65,15 @@ fn send(
   let http_request = request.set_body(endpoint.request, body)
   case wanted.show {
     None -> {
-      use response <- result.try(dispatch(http_request, endpoint.timeout_ms))
+      use response <- result.try(
+        outbound.send(
+          request.Request(..http_request, headers: headers(http_request)),
+          content_type: "application/json",
+          body: bit_array.from_string(http_request.body),
+          timeout_ms: endpoint.timeout_ms,
+        )
+        |> result.map_error(ports.Interrupted),
+      )
       use reply <- result.map(read(response))
       reply.answer(reply, asked.tools)
     }
@@ -101,44 +81,6 @@ fn send(
       let watcher = Watcher(route: wanted.route, show: Some(show))
       use reply <- result.map(watch(http_request, endpoint.timeout_ms, watcher))
       reply.answer(reply, asked.tools)
-    }
-  }
-}
-
-/// A process of its own: a late message of the client does not reach the
-/// caller, and the call ends in time whatever the client does.
-fn dispatch(
-  http_request: Request(String),
-  timeout_ms: Int,
-) -> Result(#(Int, List(#(String, String)), BitArray), ports.Interrupted) {
-  let inbox = process.new_subject()
-  let caller =
-    process.spawn_unlinked(fn() {
-      let sent =
-        ffi.http_post(
-          url: request.to_uri(http_request) |> uri.to_string,
-          headers: headers(http_request),
-          content_type: "application/json",
-          body: bit_array.from_string(http_request.body),
-          timeout_ms:,
-        )
-      process.send(inbox, Some(sent))
-    })
-  let monitor = process.monitor(caller)
-  let selector =
-    process.new_selector()
-    |> process.select(inbox)
-    |> process.select_specific_monitor(monitor, fn(_) { None })
-  let received =
-    process.selector_receive(from: selector, within: timeout_ms + grace_ms)
-  process.demonitor_process(monitor)
-  case received {
-    Ok(Some(Ok(response))) -> Ok(response)
-    Ok(Some(Error(error))) -> Error(ports.Interrupted(failure(error)))
-    Ok(None) -> Error(ports.Interrupted(domain.Lost("connection")))
-    Error(Nil) -> {
-      process.kill(caller)
-      Error(ports.Interrupted(domain.Lost("timeout")))
     }
   }
 }
@@ -151,7 +93,10 @@ fn headers(http_request: Request(String)) -> List(#(String, String)) {
 /// Who sees the text while it arrives. After the first text that could not be
 /// shown nobody does, but the answer is paid and is read to its end.
 type Watcher {
-  Watcher(route: String, show: Option(fn(String) -> Result(Nil, Nil)))
+  Watcher(
+    route: String,
+    show: Option(fn(String) -> Result(Nil, ports.NotShown)),
+  )
 }
 
 type Body {
@@ -169,7 +114,7 @@ fn watch(
 ) -> Result(Reply, ports.Interrupted) {
   use answered <- result.try(
     ffi.http_post_stream(
-      url: request.to_uri(http_request) |> uri.to_string,
+      url: outbound.address(http_request),
       headers: headers(http_request),
       content_type: "application/json",
       body: bit_array.from_string(http_request.body),
@@ -177,7 +122,7 @@ fn watch(
       from: #(watcher, Unread),
       with: take,
     )
-    |> result.map_error(fn(error) { ports.Interrupted(failure(error)) }),
+    |> result.map_error(fn(error) { ports.Interrupted(outbound.failure(error)) }),
   )
   case answered {
     ffi.HttpWhole(response) -> read(response)
@@ -240,19 +185,8 @@ fn show(watcher: Watcher, text: String) -> Watcher {
     Some(show), _ ->
       case show(text) {
         Ok(Nil) -> watcher
-        Error(Nil) -> Watcher(..watcher, show: None)
+        Error(ports.NotShown) -> Watcher(..watcher, show: None)
       }
-  }
-}
-
-/// `tls` did not let the request leave and a repeat cannot fix a certificate;
-/// no connection at all may be repeated.
-fn failure(error: ffi.HttpFailure) -> domain.Failure {
-  case error {
-    ffi.HttpTimeout -> domain.Lost("timeout")
-    ffi.HttpTls -> domain.Unusable("tls")
-    ffi.HttpUnreachable -> domain.NotConnected
-    ffi.HttpBroken -> domain.Lost("connection")
   }
 }
 

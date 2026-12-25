@@ -30,6 +30,8 @@ pub type Proxy {
   Proxy(host: String, port: Int)
 }
 
+/// Nothing is sent before the first operation. The proxy, not the driver, knows
+/// the allowed hosts.
 pub fn driver(api: Api, settings: Settings, proxy: Proxy) -> Driver {
   let start = fn(name) { create(api, pods, manifest.pod(settings, name)) }
   let stop = fn(name) { delete(api, pods, name) }
@@ -51,7 +53,7 @@ pub fn driver(api: Api, settings: Settings, proxy: Proxy) -> Driver {
     },
     run: fn(name, command) { run(api, proxy, name, command) },
     // The proxy has the hosts and writes down what it refuses.
-    refresh: fn(_) { Ok(True) },
+    refresh: fn(_) { Ok(ports.HostsInForce) },
     recorded: fn() { Ok([]) },
     denials: fn(_, _) { Ok([]) },
     wait: fn() { process.sleep(250) },
@@ -82,7 +84,7 @@ fn run(
 ) -> Result(Output, DriverError) {
   use pod <- result.try(find(api, pods, name, status.read_pod))
   use printed <- result.try(
-    case status.state(pod, Some(Claim(deleting: False))) {
+    case status.state(pod, Some(Claim(deletion: status.NotDeleted))) {
       domain.Running ->
         api.exec(
           api,
@@ -97,9 +99,11 @@ fn run(
         Error(ports.NotRunning)
     },
   )
-  bit_array.to_string(printed)
-  |> result.try(domain.read_output)
-  |> result.replace_error(status.command_failure(api.Lost))
+  let lost = status.command_failure(api.Lost)
+  use text <- result.try(
+    bit_array.to_string(printed) |> result.replace_error(lost),
+  )
+  domain.read_output(text) |> result.replace_error(lost)
 }
 
 /// A sandbox cannot look up names, so it gets the address. Without one it gets
@@ -113,7 +117,7 @@ fn find(
   api: Api,
   kind: String,
   name: Name,
-  read: fn(String) -> Result(a, Nil),
+  read: fn(String) -> Result(a, json.DecodeError),
 ) -> Result(Option(a), DriverError) {
   let answer = api.get(api, path(kind, name))
   use answer <- result.try(expect(answer, [200, 404]))

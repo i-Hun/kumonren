@@ -6,7 +6,7 @@ import gleam/bit_array
 import gleam/dynamic/decode.{type Decoder}
 import gleam/json.{type Json}
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 
 import history.{
   type Event, type Message, type Recorded, type ToolCall, CallHeld, CallStarted,
@@ -14,6 +14,7 @@ import history.{
 }
 import images
 
+/// Every event but the checkpoints.
 pub fn journal(events: List(Recorded)) -> Json {
   list.filter_map(events, fn(recorded) {
     case recorded.event {
@@ -26,6 +27,7 @@ pub fn journal(events: List(Recorded)) -> Json {
   |> json.preprocessed_array
 }
 
+/// The messages of a working copy, in the form that the journal has.
 pub fn messages(messages: List(Message)) -> Json {
   json.array(messages, message_json)
 }
@@ -110,6 +112,32 @@ pub fn batch_decoder() -> Decoder(#(List(Event), List(#(Int, String)))) {
   }
 }
 
+pub fn has_receipt(
+  rows: List(#(Recorded, Option(String))),
+  cut: Int,
+  text: String,
+) -> Bool {
+  let expected = Compacted(Summarized(cut, text))
+  list.any(rows, fn(pair) {
+    case pair.1 {
+      Some("handoff:" <> _) -> pair.0.event == expected
+      Some(_) | None -> False
+    }
+  })
+}
+
+pub fn is_summary(event: Event) -> Bool {
+  case event {
+    Compacted(Summarized(..)) -> True
+    Compacted(history.ResultRemoved(..))
+    | Compacted(history.ResultShortened(..))
+    | Compacted(history.ResultRetold(..))
+    | Said(_)
+    | CallStarted(_)
+    | CallHeld(_) -> False
+  }
+}
+
 /// What the engine may write. An edit of a result has a route of its own.
 pub fn event_decoder() -> Decoder(Event) {
   use kind <- decode.field("kind", decode.string)
@@ -168,6 +196,7 @@ fn call_decoder() -> Decoder(ToolCall) {
   decode.success(ToolCall(id:, name:, arguments:))
 }
 
+/// What the model may do with one result. It gives the event to record.
 pub fn edit_decoder() -> Decoder(Event) {
   use result <- decode.field("result", decode.int)
   use action <- decode.field("action", decode.string)

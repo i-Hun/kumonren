@@ -14,7 +14,7 @@ import pog
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type FindImageRow {
-  FindImageRow(media_type: String, content: BitArray)
+  FindImageRow(media_type: String, object: String)
 }
 
 /// One image of a turn.
@@ -29,12 +29,12 @@ pub fn find_image(
 ) -> Result(pog.Returned(FindImageRow), pog.QueryError) {
   let decoder = {
     use media_type <- decode.field(0, decode.string)
-    use content <- decode.field(1, decode.bit_array)
-    decode.success(FindImageRow(media_type:, content:))
+    use object <- decode.field(1, decode.string)
+    decode.success(FindImageRow(media_type:, object:))
   }
 
   "-- One image of a turn.
-select media_type, content
+select media_type, object
 from images.image
 where turn_id = $1 and sha256 = $2;
 "

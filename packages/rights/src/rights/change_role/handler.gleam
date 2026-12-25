@@ -6,6 +6,7 @@ import gleam/result
 import rights/domain
 import rights/ports
 
+/// `seen` is the number of the last change that the person saw, 0 without one.
 pub type Command {
   Command(
     scope: String,
@@ -16,6 +17,8 @@ pub type Command {
   )
 }
 
+/// Checks the values here; the right of the person is checked by the store
+/// under the lock of the change.
 pub fn handle(
   store: ports.Store,
   command: Command,

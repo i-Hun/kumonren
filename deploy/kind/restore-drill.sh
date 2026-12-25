@@ -13,6 +13,7 @@ KUMONREN_URL=http://127.0.0.1:4002
 LAUNCHER_URL=http://127.0.0.1:4102
 # The stand-in is not a part of the installation and stays.
 SENDS_KEPT=yes
+MORE_SECRETS=KUMONREN_S3_SECRET_KEY
 
 tunnels=()
 close_tunnels() {
@@ -79,15 +80,17 @@ destroy() {
   helm uninstall kumonren --kube-context kind-kumonren --namespace kumonren --wait --timeout 3m
   kube delete pods,persistentvolumeclaims -l kumonren.dev/sandbox --timeout 120s
   # Its data goes with its pod.
-  kube delete deployment postgres
+  kube delete deployment postgres garage
   gone app=postgres
-  kube delete secret kumonren postgres
+  gone app=garage
+  kube delete secret kumonren postgres garage
 }
 prepare() {
   create_secrets
   receive_sends
-  kube apply -f postgres.yaml
+  kube apply -f postgres.yaml -f garage.yaml
   kube rollout status deployment/postgres --timeout 180s
+  kube rollout status deployment/garage --timeout 180s
 }
 
 receive_sends

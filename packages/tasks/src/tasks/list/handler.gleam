@@ -5,6 +5,7 @@ import tasks/checks
 import tasks/domain
 import tasks/ports
 
+/// A board that nobody has used is empty, not an error.
 pub fn handle(
   store: ports.Store,
   board_id: String,

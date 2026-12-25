@@ -19,13 +19,14 @@ pub fn add_file(
   arg_3: String,
   arg_4: String,
   arg_5: String,
-  arg_6: BitArray,
+  arg_6: String,
+  arg_7: Int,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- Adds a file. An empty turn means that the person attached it.
-insert into files.file (session_id, file_id, person_id, turn_id, name, content)
-values ($1, $2, $3, nullif($4::text, ''), $5, $6);
+insert into files.file (session_id, file_id, person_id, turn_id, name, object, bytes)
+values ($1, $2, $3, nullif($4::text, ''), $5, $6, $7);
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
@@ -33,7 +34,8 @@ values ($1, $2, $3, nullif($4::text, ''), $5, $6);
   |> pog.parameter(pog.text(arg_3))
   |> pog.parameter(pog.text(arg_4))
   |> pog.parameter(pog.text(arg_5))
-  |> pog.parameter(pog.bytea(arg_6))
+  |> pog.parameter(pog.text(arg_6))
+  |> pog.parameter(pog.int(arg_7))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -119,8 +121,7 @@ pub type SumBytesRow {
   SumBytesRow(bytes: Int)
 }
 
-/// The bytes that a person keeps in all conversations. The size is known
-/// without reading the content.
+/// The bytes that a person keeps in all conversations.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -134,9 +135,8 @@ pub fn sum_bytes(
     decode.success(SumBytesRow(bytes:))
   }
 
-  "-- The bytes that a person keeps in all conversations. The size is known
--- without reading the content.
-select coalesce(sum(octet_length(content)), 0)::bigint as bytes
+  "-- The bytes that a person keeps in all conversations.
+select coalesce(sum(bytes), 0)::bigint as bytes
 from files.file
 where person_id = $1;
 "

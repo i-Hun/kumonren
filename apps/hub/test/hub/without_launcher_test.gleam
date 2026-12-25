@@ -59,7 +59,7 @@ fn finish(ctx: Context, turn: support.Turn) -> #(Int, String) {
   ])
 }
 
-/// A message of a person in their conversation, stored as the pages do it.
+/// A message of a person in their conversation.
 /// Gives the session and the claim of its turn.
 fn asked(ctx: Context, person: Person, name: String) -> #(String, String) {
   let question = support.fresh("question")
@@ -75,9 +75,9 @@ pub fn the_personal_agent_works_without_a_sandbox_test() -> Nil {
   let #(key, body) = support.open_and_claim(ctx, id)
   let signed = grant(ctx, body)
   assert signed.agent == "personal"
-  assert signed.tools == []
+  assert signed.tools == ["ask"]
   assert json.parse(body, decode.at(["tools"], decode.list(decode.string)))
-    == Ok([])
+    == Ok(["ask"])
   assert sandbox(body) == None
   let assert #(200, _) = finish(ctx, turn(body, key))
   assert support.states(ctx, id) == [sessions.Done("{\"text\":\"done\"}", "")]

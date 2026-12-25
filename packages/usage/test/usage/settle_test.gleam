@@ -12,6 +12,8 @@ const command =
     input_tokens: 10,
     output_tokens: 20,
     cost_micro: 50,
+    cached_input_tokens: 0,
+    cache_write_tokens: 0,
   )
 
 pub fn a_sent_request_is_settled_test() -> Nil {

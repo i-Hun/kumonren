@@ -25,9 +25,9 @@ fn serve(status: Int, reply: String) -> String {
 
 /// No schema says which of its fields the model may see.
 pub fn the_reply_of_the_receiver_stays_in_the_hub_test() -> Nil {
-  let send = fn(status: Int) -> Result(String, Nil) {
+  let send = fn(status: Int) -> Result(String, gateway.SendError) {
     gateway.http(serve(status, "customer SECRET"))("{}")
   }
   assert send(200) == Ok("sent")
-  assert send(500) == Error(Nil)
+  assert send(500) == Error(gateway.OtherStatus(500))
 }
