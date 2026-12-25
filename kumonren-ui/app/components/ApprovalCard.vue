@@ -20,7 +20,11 @@ function answer(decision: Decision) {
       class="grid gap-x-4 text-sm sm:grid-cols-[minmax(0,max-content)_minmax(0,1fr)]"
     >
       <template v-for="field in fields" :key="field.name">
-        <dt class="font-semibold wrap-anywhere text-muted max-sm:mt-2">{{ field.name }}</dt>
+        <dt
+          class="font-semibold wrap-anywhere whitespace-pre-wrap text-muted max-sm:mt-2"
+          :class="field.label !== field.name && 'font-mono text-xs'"
+          v-text="field.label"
+        />
         <dd
           class="wrap-anywhere whitespace-pre-wrap text-highlighted"
           :class="field.written && 'font-mono text-xs'"

@@ -40,6 +40,62 @@ describe('the card of a question', () => {
     expect(card.find('details pre').element.textContent).toBe(text)
   })
 
+  async function shown(text: string) {
+    const props = { approval: { ...approval, arguments: text }, turnId: 't1' }
+    const card = await mountSuspended(ApprovalCard, { props })
+    return {
+      names: card.findAll('dt').map((name) => name.element.textContent),
+      values: card.findAll('dd').map((value) => value.element.textContent),
+      card,
+    }
+  }
+
+  it('shows keys that differ only by white space differently', async () => {
+    const { names, card } = await shown(
+      '{"to":"a","to ":"b","to\\n":"c"," to":"d","\\"to \\"":"e"}',
+    )
+    expect(names).toEqual(['to', '"to "', '"to\\n"', '" to"', '"\\"to \\""'])
+    for (const name of card.findAll('dt')) expect(name.classes()).toContain('whitespace-pre-wrap')
+    expect(card.findAll('dt').map((name) => name.classes().includes('font-mono'))).toEqual([
+      false,
+      true,
+      true,
+      true,
+      true,
+    ])
+  })
+
+  it('never decodes a control character that would not be seen', async () => {
+    // U+009B and U+007F may stand in JSON as they are.
+    const { names, values } = await shown(
+      '{"a":"x\\u0000y","b":"\\r\\n","c":"\u009b2J","d":["\u007f"],"e":"tab\\tand\\nline","f\u0085":1}',
+    )
+    expect(values).toEqual([
+      '"x\\u0000y"',
+      '"\\r\\n"',
+      '"\\u009b2J"',
+      '["\\u007f"]',
+      'tab\tand\nline',
+      '1',
+    ])
+    expect(names.at(-1)).toBe('"f\\u0085"')
+  })
+
+  it('quotes a string that reads as another type of JSON', async () => {
+    const { values } = await shown(
+      '{"a":"123","b":123,"c":"true","d":"null","e":"[1, 2]","f":"{\\"x\\":1}","g":"\\"123\\""}',
+    )
+    expect(values).toEqual([
+      '"123"',
+      '123',
+      '"true"',
+      '"null"',
+      '"[1, 2]"',
+      '"{\\"x\\":1}"',
+      '"\\"123\\""',
+    ])
+  })
+
   it('names a list of calls by what it is', async () => {
     const list = 'A plan of 2 calls, one after another.\n1. a/b\n   c: d'
     const props = { approval: { ...approval, tool: 'call_tools', arguments: list }, turnId: 't1' }

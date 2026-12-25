@@ -12,9 +12,12 @@ afterEach(() => {
 
 describe('the start page', () => {
   it.each([
-    ['full', 'It sends and changes things without asking you first.'],
-    ['reversible', 'It asks you before it does what cannot be taken back, such as sending.'],
-    ['read', 'It asks you before it sends or changes anything.'],
+    ['full', 'It sends and changes things through connected services without asking you first.'],
+    [
+      'reversible',
+      'It asks you before anything that cannot be undone through a connected service, such as sending.',
+    ],
+    ['read', 'It asks you before it sends or changes anything through a connected service.'],
   ])('says when the agent asks with autonomy %s', async (autonomy, said) => {
     const agents = { model: 'm-1', models: ['m-1'], teams: [], profile: 'guided', autonomy }
     const standIn = hubStandIn({ 'GET /api/v1/agents': [json(agents)] })

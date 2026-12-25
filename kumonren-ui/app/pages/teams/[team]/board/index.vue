@@ -118,6 +118,7 @@ useWhenSignedIn(load)
           </template>
           <template #status-cell="{ row }">
             <TaskMark :status="row.original.status" class="mx-1 block" />
+            <span v-if="row.original.task" class="sr-only">{{ row.original.status }}</span>
           </template>
           <template #task-cell="{ row }">
             <NuxtLink
