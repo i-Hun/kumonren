@@ -137,9 +137,14 @@ test('a long list scrolls and leaves the end of the menu in sight', async ({ pag
     team: null,
     title: `Conversation ${index}`,
     last_message_at: '2026-01-01T08:00:00Z',
+    agent: null,
+    state: 'idle',
+    step: null,
+    cost: { settled_micro: 0, held_micro: 0 },
+    unread: false,
   }))
   await page.route('**/api/v1/sessions', (route) =>
-    route.fulfill({ json: { sessions, next_cursor: null } }),
+    route.fulfill({ json: { sessions, active: [], next_cursor: null } }),
   )
   await page.goto('/app/')
   await signIn(page)
