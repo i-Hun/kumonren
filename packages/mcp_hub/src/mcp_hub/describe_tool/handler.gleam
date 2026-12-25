@@ -19,6 +19,8 @@ pub type Description {
     input_schema: String,
     output: catalog.Output,
     asks: Bool,
+    /// It asks, and no other tool may stand in a list with it.
+    alone: Bool,
     /// The version of MCP that the server speaks.
     protocol: String,
     /// What its text says of it, for its key.
@@ -50,7 +52,8 @@ pub fn handle(
     description: tool.description,
     input_schema: tool.input_schema,
     output: tool.output,
-    asks: tool.mode == catalog.Ask,
+    asks: catalog.asks(tool),
+    alone: tool.mode == catalog.AskAlone,
     protocol: catalog.protocol_text(about.protocol),
     about:,
     opens: tool.opens,

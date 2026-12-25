@@ -115,8 +115,8 @@ pub fn call_tool(
 
 /// Asks a server for its tools and writes the text that would offer them, which
 /// a person reads and then publishes. A tool asks a person each time unless the
-/// server says that it only reads. `key` is the header with its key. The error
-/// says what is wrong.
+/// server says that it only reads, and alone when it says that it destroys. `key`
+/// is the header with its key. The error says what is wrong.
 pub fn read_server(
   url url: String,
   key key: List(#(String, String)),
