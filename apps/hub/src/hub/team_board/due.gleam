@@ -177,6 +177,7 @@ fn permission(context: Context, due: Due) -> Permission {
     Error(people.NotSignedIn)
     | Error(people.AttemptRefused)
     | Error(people.ProviderRefused(..))
+    | Error(people.AwaitingApproval)
     | Error(people.PersonDisabled)
     | Error(people.UnknownPerson)
     | Error(people.LocalUser)
