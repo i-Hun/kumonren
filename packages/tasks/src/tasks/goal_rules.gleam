@@ -47,12 +47,17 @@ pub fn check(
   ))
   let low = fn(value: Option(Int)) {
     case value {
-      Some(value) -> value <= 0 || value > biggest
+      Some(value) -> !storable(value)
       None -> False
     }
   }
   use _ <- result.try(refuse_if(low(budget_micro), "budget_micro"))
   refuse_if(low(deadline), "deadline")
+}
+
+/// A positive number that a column holds.
+pub fn storable(value: Int) -> Bool {
+  value > 0 && value <= biggest
 }
 
 fn refuse_if(refused: Bool, field: String) -> Result(Nil, tasks.Refusal) {

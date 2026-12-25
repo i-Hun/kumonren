@@ -186,7 +186,7 @@ pub fn schedule(
   at at: Int,
   by by: String,
 ) -> Result(Nil, tasks.Refusal) {
-  use <- bool.guard(at <= 0, Error(tasks.Invalid("start_at")))
+  use <- bool.guard(!rules.storable(at), Error(tasks.Invalid("start_at")))
   changed(sql.set_start(store.db, task_id, at, by))
 }
 
