@@ -19,6 +19,7 @@ import hub/message_intake
 import hub/model_meter
 import hub/model_profile.{type ModelProfile}
 import hub/model_setting
+import hub/observe
 import hub/reports
 import hub/turn_events/watcher
 import hub/web_ui
@@ -65,7 +66,7 @@ pub type Sandbox {
   Sandbox(url: String, name_of: fn(String) -> String, key: fn(String) -> String)
 }
 
-/// The chat bot, of Mattermost or of Slack; `api.surface` says which.
+/// The chat bot, of Mattermost, Slack or Telegram; `api.surface` says which.
 pub type Mattermost {
   Mattermost(store: mattermost.Store, api: mattermost.Api)
 }
@@ -198,9 +199,12 @@ pub type Context {
     mattermost: Option(Mattermost),
     /// Without it no program hears of its turns.
     webhooks: Option(webhooks.Settings),
+    event_secret: Option(String),
     /// The budget that all turns are paid from.
     account: String,
     period: String,
+    /// Counts errors of the model for the operator.
+    model_failed: fn(observe.ModelError, Int) -> Nil,
   )
 }
 
@@ -322,12 +326,16 @@ pub fn build(
           mattermost.http(url, token)
         mattermost_settings.Slack(bot_token:, ..) ->
           mattermost.slack(db, bot_token)
+        mattermost_settings.Telegram(token:) ->
+          mattermost.telegram(db, api: mattermost.telegram_api, token:)
       }
       Mattermost(mattermost.postgres(db), api)
     }),
     webhooks: config.webhooks,
+    event_secret: config.event_secret,
     account:,
     period:,
+    model_failed: fn(_, _) { Nil },
   )
 }
 

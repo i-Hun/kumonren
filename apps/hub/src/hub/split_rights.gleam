@@ -8,6 +8,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/context.{type Context}
+import hub/split_guard
 import hub/written_agent
 import identity
 import skill_hub.{type Agent}
@@ -89,6 +90,27 @@ pub fn still_within(
       use lead <- result.map(written_agent.version(context, version))
       within(agent, lead)
     }
+  }
+}
+
+/// The hosts that the agent of the lead names, for the turn of a part, and
+/// `None` for any other turn. Tools are compared before a part starts; hosts are
+/// narrowed at every operation instead.
+pub fn hosts_of_lead(
+  context: Context,
+  session_id: String,
+  turn_id: String,
+) -> Result(Option(List(String)), Stop) {
+  use split <- result.try(
+    split_guard.part_of(context, session_id, turn_id)
+    |> result.replace_error(Unknown),
+  )
+  case split {
+    Some(split) if split.lead_agent != "" ->
+      written_agent.version(context, split.lead_agent)
+      |> result.map(fn(lead) { lead.hosts })
+      |> result.replace_error(Unknown)
+    Some(_) | None -> Ok(None)
   }
 }
 

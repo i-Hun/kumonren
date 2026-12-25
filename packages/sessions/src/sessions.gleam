@@ -15,6 +15,7 @@ import sessions/conversation
 import sessions/conversation_list/postgres as conversation_list
 import sessions/domain
 import sessions/fail_turn/handler as fail
+import sessions/measure/postgres as measure_postgres
 import sessions/open_turn/handler as open_handler
 import sessions/ports
 import sessions/read_session/handler as read_handler
@@ -31,8 +32,7 @@ import sessions/stop_turn/handler as stop_handler
 import sessions/store
 import storage
 
-/// Where messages are accepted. Its functions are for this module; other
-/// packages only pass it on.
+/// Where messages are accepted. Other packages only pass it on.
 pub type MessageStore =
   ports.MessageStore
 
@@ -47,8 +47,7 @@ pub type Receipt {
   Replayed(sequence: Int)
 }
 
-/// What became of a message. `Queued` waits for an earlier message or an active
-/// turn; its turn opens by itself.
+/// What became of a message. A `Queued` one gets its turn by itself.
 pub type Opened {
   Opened(turn_id: String)
   AlreadyOpen(turn_id: String)
@@ -203,8 +202,7 @@ pub fn postgres_turns_telling(
   tell(tx, session_id, turn_id, ending)
 }
 
-/// Both stores inside the open transaction of the caller, so that a message and
-/// its turn are stored together or not at all.
+/// Both stores in the caller's transaction: message and turn, or neither.
 pub const in_transaction = adapters.inbox
 
 /// Operations of sandboxes, and the sandboxes of one turn left to remove.
@@ -235,8 +233,7 @@ pub const operation_changed = sandbox_operation.Changed
 
 pub const operation_unchanged = sandbox_operation.Unchanged
 
-/// The name to pass to `accept_message` when each turn of the session gets a
-/// sandbox of its own.
+/// For `accept_message`: each turn of the session gets a sandbox of its own.
 pub const per_turn_sandbox = domain.per_turn_sandbox
 
 /// The list of conversations, their titles and their removal.
@@ -301,8 +298,7 @@ pub fn select_model(
   }
 }
 
-/// Opens the turn of a message, or says that it has to wait. A message has one
-/// turn at most, whatever `turn_id` comes with a repeat.
+/// Opens the turn of a message, at most one for it, or says that it waits.
 pub fn open_turn(
   store: TurnStore,
   turn_id turn_id: String,
@@ -356,8 +352,7 @@ pub fn renew_claim(
   |> result.map_error(refused)
 }
 
-/// Ends the lease at once, so that any engine may take the turn over. It needs
-/// a live claim.
+/// Ends the lease of a live claim, so that any engine may take the turn over.
 pub fn release_claim(
   db: pog.Connection,
   id: String,
@@ -453,8 +448,7 @@ pub fn fail_turn(
   }
 }
 
-/// A person stops a turn. It may be repeated; a turn that has already ended
-/// otherwise is `TurnFinished`.
+/// A person stops a turn, also again; one ended otherwise is `TurnFinished`.
 pub fn stop_turn(
   store: TurnStore,
   session_id session_id: String,
@@ -511,6 +505,12 @@ pub fn save_summary(
     Error(storage.Defect(detail)) -> Error(StoreDefect(detail))
   }
 }
+
+/// For the operator: the turns of all sessions and whether the database answers.
+pub type Load =
+  measure_postgres.Load
+
+pub const measures = measure_postgres.reads
 
 /// Only the session owner may see the private draft in `Done`.
 pub fn read_session(

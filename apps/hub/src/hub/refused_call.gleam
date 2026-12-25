@@ -18,9 +18,11 @@
 ////   anything else, and a repeat reads it. If it could not be saved, see
 ////   `after_answer`.
 
+import gleam/list
 import gleam/string
 import hub/context.{type Context}
 import hub/model_record
+import hub/observe
 import hub/reply
 import identity
 import models
@@ -64,6 +66,8 @@ pub fn response(
       reply.problem("try_again", 503)
     }
     models.OutcomeUnknown(code:, retries:) -> {
+      context.model_failed(observe.OutcomeUnknown, 1)
+      context.model_failed(observe.Repeated, list.length(retries))
       let repeated = case retries {
         [] -> ""
         _ -> "; repeated after: " <> string.join(retries, ", ")

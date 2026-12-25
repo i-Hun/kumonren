@@ -1,4 +1,4 @@
-import gleam/option.{None}
+import gleam/option.{type Option, None, Some}
 import triggers/create/handler.{Store}
 import triggers/domain.{Calendar, Draft, Once, Start}
 
@@ -19,7 +19,7 @@ fn make(
   store: handler.Store(String),
   name: String,
   at: Int,
-) -> Result(domain.Start, handler.NotCreated(String)) {
+) -> Result(Option(domain.Start), handler.NotCreated(String)) {
   let draft =
     Draft(
       team: None,
@@ -27,12 +27,13 @@ fn make(
       prompt: "Do it",
       conversation: None,
       plan: Once(at),
+      script: None,
     )
   handler.handle(store, calendar(), id: "t1", person_id: "p1", draft:, now: 100)
 }
 
 pub fn a_checked_draft_is_stored_with_its_first_start_test() -> Nil {
-  assert make(store(0), "Report", 101) == Ok(Start(101, 101))
+  assert make(store(0), "Report", 101) == Ok(Some(Start(101, 101)))
 }
 
 pub fn what_cannot_be_is_not_stored_test() -> Nil {

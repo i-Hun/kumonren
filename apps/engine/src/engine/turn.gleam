@@ -12,13 +12,13 @@ import engine/model
 import engine/personal
 import engine/renewal
 import engine/sandbox
+import engine/script
 import engine/sending
 import gleam/bool
 import gleam/erlang/process
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
-import gleam/string
 
 /// How this engine's part of the turn ended.
 pub type End {
@@ -46,11 +46,10 @@ type Settings {
     draining: fn() -> Bool,
     /// Runs the check command of a goal, after the model is done.
     check: fn() -> Option(hub_client.Checked),
+    /// Runs the script of a trigger, before a new turn begins.
+    script: fn() -> script.Scripted,
   )
 }
-
-/// The characters of the output of a check that the hub keeps.
-const check_output_limit = 8000
 
 /// The hub holds the limit of a turn; this one only ends a loop without it.
 const request_limit = 100
@@ -92,7 +91,13 @@ pub fn run_with(
   draining draining: fn() -> Bool,
 ) -> End {
   let settings =
-    Settings(model_pause_ms:, steer_policy:, draining:, check: fn() { None })
+    Settings(
+      model_pause_ms:,
+      steer_policy:,
+      draining:,
+      check: fn() { None },
+      script: fn() { script.without_sandbox(turn) },
+    )
   let nothing_runs = fn() { Ok(Nil) }
   case turn.reports, turn.sandbox {
     [report_a, report_b], _ -> {
@@ -110,12 +115,15 @@ pub fn run_with(
         use tool_send <- conduct(send, turn, fn() {
           sandbox.silence(launcher, door, stop_limit_ms)
         })
-        let check = fn() { checked(turn, launcher, door) }
+        let check = fn() {
+          option.then(turn.check, script.command(_, launcher, door))
+        }
+        let script = fn() { script.run(turn, launcher, door) }
         work(
           send,
           turn,
           personal.assignment(tool_send, turn, launcher, door),
-          Settings(..settings, check:),
+          Settings(..settings, check:, script:),
         )
       }
       commands.end(door)
@@ -131,38 +139,6 @@ pub fn run_with(
         True -> Handoff
         False -> give_up(send, turn, "no_reports")
       }
-    }
-  }
-}
-
-/// Without a result the hub takes the goal as not met: a sandbox that failed is
-/// no success.
-fn checked(
-  turn: Turn,
-  launcher: Launcher,
-  door: commands.Commands,
-) -> Option(hub_client.Checked) {
-  use check <- option.then(turn.check)
-  case sandbox.run(launcher, door, check.command, check.timeout_seconds) {
-    Error(_) -> None
-    Ok(output) -> {
-      let exit_code = case
-        output.ending == agent_loop.timed_out && output.exit_code == 0
-      {
-        True -> 124
-        False -> output.exit_code
-      }
-      let length = string.length(output.text)
-      let text = case length > check_output_limit {
-        True ->
-          string.slice(
-            output.text,
-            length - check_output_limit,
-            check_output_limit,
-          )
-        False -> output.text
-      }
-      Some(hub_client.Checked(exit_code:, output: text))
     }
   }
 }
@@ -229,28 +205,43 @@ fn work(
       context_window: 0,
       max_output_tokens: 0,
     )
-  case opened(send, turn, assignment, config) {
-    Ok(entries) -> continue(send, turn, assignment, config, entries, settings)
+  case opened(send, turn, assignment, config, settings.script) {
+    Ok(#(entries, None)) ->
+      continue(send, turn, assignment, config, entries, settings)
+    Ok(#(entries, Some(text))) -> {
+      use <- answer(send, turn, assignment, entries, text, settings.check)
+      // A correction came while the script ran: the model reads it.
+      continue(send, turn, assignment, config, entries, settings)
+    }
     Error(error) -> without_journal(send, turn, error)
   }
 }
 
-/// The journal of the turn. A new turn gets its first messages.
+/// The journal of the turn. A new turn gets its first messages, and runs its
+/// script before them. With them comes the answer of a script that leaves the
+/// model nothing to do.
 fn opened(
   send: Send,
   turn: Turn,
   assignment: Assignment,
   config: agent_loop.TurnConfig,
-) -> Result(List(TurnEntry), PortError) {
+  script: fn() -> script.Scripted,
+) -> Result(#(List(TurnEntry), Option(String)), PortError) {
   use entries <- result.try(journal.read(send, turn))
   assignment.journal_read(entries)
   case entries {
     [] -> {
-      let opening = list.map(assignment.opening, agent_loop.said)
+      let #(more, answer) = case script() {
+        script.NoScript -> #([], None)
+        script.Nothing(answer:) -> #([], Some(answer))
+        script.Something(note:) -> #([agent_loop.user_message(note)], None)
+      }
+      let opening =
+        list.map(list.append(assignment.opening, more), agent_loop.said)
       journal.record(send, turn, 0, opening, journal.Opening(config), [])
-      |> result.replace(opening)
+      |> result.replace(#(opening, answer))
     }
-    [_, ..] -> Ok(entries)
+    [_, ..] -> Ok(#(entries, None))
   }
 }
 

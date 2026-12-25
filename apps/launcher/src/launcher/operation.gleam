@@ -4,9 +4,11 @@
 import ffi
 import gleam/bit_array
 import gleam/crypto
+import gleam/dynamic/decode
 import gleam/erlang/process.{type Subject}
 import gleam/int
 import gleam/json.{type Json}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import sandbox.{type Refusal}
@@ -88,14 +90,16 @@ const observe_ms = 60_000
 
 /// Calls `driver` once, after the hub has admitted it. The operation stays open
 /// at the hub while the work may still go on, also when the caller is gone.
+/// `driver` gets the hosts that the hub allows this operation, `None` for all
+/// that the operator allows.
 pub fn run(
   access: Access,
   action: Action,
   state: fn(String) -> Result(sandbox.State, Refusal),
-  driver: fn() -> Result(a, Refusal),
+  driver: fn(Option(List(String))) -> Result(a, Refusal),
 ) -> Result(a, Failure) {
   case access {
-    Administrator -> driver() |> result.map_error(Driver)
+    Administrator -> driver(None) |> result.map_error(Driver)
     Turn(hub_url:, secret:, name:, turn_id:, token:) -> {
       let operation =
         Operation(
@@ -117,8 +121,8 @@ pub fn run(
           process.send(reply, Error(Unavailable))
           withdraw(operation, first_pause_ms, ffi.monotonic_ms() + withdraw_ms)
         }
-        Ok(Nil) -> {
-          let outcome = driver()
+        Ok(allowed) -> {
+          let outcome = driver(allowed)
           let answer = result.map_error(outcome, Driver)
           case completion(action, outcome) {
             Finished -> {
@@ -226,16 +230,28 @@ fn held(operation: Operation) -> Nil {
 
 type NoAdmission {
   NotAdmitted
-  /// The hub may have admitted the operation, or may still do so.
+  /// The hub may have admitted the operation, or may still do so. Also when it
+  /// admitted it with hosts that cannot be read.
   NotKnown
 }
 
-fn admit(operation: Operation) -> Result(Nil, NoAdmission) {
+/// The hosts that the hub allows the operation, `None` for all that the
+/// operator allows.
+fn admit(operation: Operation) -> Result(Option(List(String)), NoAdmission) {
   let answer =
     post(operation, "admit", proof(operation), callback_ms(operation.action))
   case answer {
-    Ok(204) -> Ok(Nil)
-    Ok(401) | Ok(403) | Ok(409) | Ok(422) -> Error(NotAdmitted)
+    Ok(#(204, _)) -> Ok(None)
+    Ok(#(200, body)) -> {
+      let hosts = decode.at(["hosts"], decode.list(decode.string))
+      case json.parse_bits(body, hosts) {
+        Ok(hosts) -> Ok(Some(hosts))
+        // Without the list the operation must not run.
+        Error(_) -> Error(NotKnown)
+      }
+    }
+    Ok(#(401, _)) | Ok(#(403, _)) | Ok(#(409, _)) | Ok(#(422, _)) ->
+      Error(NotAdmitted)
     Ok(_) | Error(_) -> Error(NotKnown)
   }
 }
@@ -245,9 +261,13 @@ fn admit(operation: Operation) -> Result(Nil, NoAdmission) {
 /// withdrawal the hub refuses a late admission.
 fn withdraw(operation: Operation, pause: Int, deadline: Int) -> Nil {
   case post(operation, "withdraw", proof(operation), withdraw_callback_ms) {
-    Ok(204) -> Nil
+    Ok(#(204, _)) -> Nil
     // Another answer will not come, also not from a hub without this route.
-    Ok(401) | Ok(403) | Ok(404) | Ok(409) | Ok(422) -> held(operation)
+    Ok(#(401, _))
+    | Ok(#(403, _))
+    | Ok(#(404, _))
+    | Ok(#(409, _))
+    | Ok(#(422, _)) -> held(operation)
     Ok(_) | Error(_) ->
       case ffi.monotonic_ms() + pause < deadline {
         False -> held(operation)
@@ -276,7 +296,7 @@ fn proof(operation: Operation) -> List(#(String, Json)) {
 
 fn finish(operation: Operation) -> Result(Nil, Failure) {
   case post(operation, "finish", [], callback_ms(operation.action)) {
-    Ok(204) -> Ok(Nil)
+    Ok(#(204, _)) -> Ok(Nil)
     Ok(_) | Error(_) -> {
       held(operation)
       Error(Unavailable)
@@ -289,7 +309,7 @@ fn post(
   path: String,
   fields: List(#(String, Json)),
   timeout_ms: Int,
-) -> Result(Int, ffi.HttpFailure) {
+) -> Result(#(Int, BitArray), ffi.HttpFailure) {
   let body =
     json.object([#("operation_id", json.string(operation.id)), ..fields])
   ffi.http_post(
@@ -302,5 +322,5 @@ fn post(
     body: body |> json.to_string |> bit_array.from_string,
     timeout_ms:,
   )
-  |> result.map(fn(reply) { reply.0 })
+  |> result.map(fn(reply) { #(reply.0, reply.2) })
 }

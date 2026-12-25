@@ -197,8 +197,9 @@ pub type ListExchangesRow {
   )
 }
 
-/// The done exchanges of a session between two messages, both left out: only the
-/// unsummarized suffix of the working copy, never drafts or queued text.
+/// The done exchanges of a session before a message, never drafts or queued
+/// text. $2 is the last message that the summary covers: the answer of a covered
+/// exchange is not read.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -217,9 +218,11 @@ pub fn list_exchanges(
     decode.success(ListExchangesRow(sequence:, question:, answer:, corrections:))
   }
 
-  "-- The done exchanges of a session between two messages, both left out: only the
--- unsummarized suffix of the working copy, never drafts or queued text.
-select m.sequence, m.body as question, a.body as answer,
+  "-- The done exchanges of a session before a message, never drafts or queued
+-- text. $2 is the last message that the summary covers: the answer of a covered
+-- exchange is not read.
+select m.sequence, m.body as question,
+       case when m.sequence > $2 then a.body else '' end as answer,
        array(
          select c.body from sessions.message c
          where c.target_turn_id = previous.turn_id and c.journal_key is not null
@@ -229,7 +232,7 @@ from sessions.turn previous
 join sessions.message m on m.session_id = previous.session_id and m.sequence = previous.message_sequence
 join sessions.answer a on a.turn_id = previous.turn_id
 where previous.session_id = $1 and previous.state = 'done'
-  and previous.message_sequence > $2 and previous.message_sequence < $3
+  and previous.message_sequence < $3
 order by previous.message_sequence;
 "
   |> pog.query

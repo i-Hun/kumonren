@@ -27,6 +27,7 @@ pub fn ways(_request: Request, context: Context) -> Response {
     Some(_) -> [
       #("kind", json.string("company")),
       #("path", json.string(sign_in.app_path)),
+      #("terminal_path", json.string(sign_in.terminal_path)),
     ]
   }
   reply.ok(fields, 200)

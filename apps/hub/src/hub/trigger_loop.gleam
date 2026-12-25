@@ -1,4 +1,5 @@
-//// Starts what is due (ADR-0094): each due trigger becomes a run, and each run a
+//// Starts what is due (ADR-0094): each due trigger and each event of a program
+//// becomes a run, and each run a
 //// message of the person who made the trigger. Whether they may is asked again
 //// every time. Every step is safe to repeat and to run in several hubs: the
 //// message of a run has one request key. It is not on the HTTP path, because a
@@ -17,6 +18,7 @@ import gleam/otp/supervision
 import gleam/result
 import gleam/string
 import gleam/time/timestamp
+import history
 import hub/access
 import hub/access_record
 import hub/context.{type Context}
@@ -30,6 +32,9 @@ import triggers.{type Waiting}
 import wisp
 
 const every_ms = 2000
+
+/// The characters that a message may have.
+const message_limit = 32_000
 
 /// How long a run waits for a sign-in service or a database that gives no
 /// answer. The same as for other work without a browser (ADR-0022).
@@ -152,10 +157,17 @@ fn send(context: Context, waiting: Waiting) -> Result(String, Stays) {
       }
   })
   use session_id <- result.try(conversation(context, waiting, name))
+  let message = message(waiting)
+  use Nil <- result.try(case waiting.script {
+    None -> Ok(Nil)
+    Some(_) ->
+      triggers.bind(context.db, waiting, session_id:, message:)
+      |> result.replace_error(Later)
+  })
   context.accept_message(
     session_id,
     "trigger-" <> waiting.trigger_id <> "-" <> int.to_string(waiting.slot),
-    message(waiting),
+    message,
     sandbox_name,
   )
   |> result.replace(name)
@@ -172,16 +184,49 @@ fn send(context: Context, waiting: Waiting) -> Result(String, Stays) {
   })
 }
 
-/// The prompt first, so that the conversation is called after it.
+/// The prompt first, so that the conversation is called after it. The same for
+/// every repeat of a run.
 fn message(waiting: Waiting) -> String {
-  waiting.prompt
-  <> "\n\n(Started by the trigger \""
-  <> waiting.name
-  <> "\", planned for "
-  <> waiting.planned_wall
-  <> " "
-  <> waiting.zone
-  <> ".)"
+  // A message that a working turn takes in is not run first, so the agent has
+  // to see the script too.
+  let script = case waiting.script {
+    None -> ""
+    Some(script) ->
+      "\n\nThe script of this trigger. It runs before you, and you are called "
+      <> "only when it does not end with 0:\n"
+      <> script
+  }
+  case waiting.event {
+    None ->
+      waiting.prompt
+      <> "\n\n(Started by the trigger \""
+      <> waiting.name
+      <> "\", planned for "
+      <> waiting.planned_wall
+      <> " "
+      <> waiting.zone
+      <> ".)"
+      <> script
+    Some(event) -> {
+      let head =
+        waiting.prompt
+        <> script
+        <> "\n\n(Started by the trigger \""
+        <> waiting.name
+        <> "\" on an event of another program. "
+        <> history.outside_data_opening
+        <> "\n\n"
+      head <> clip(event, message_limit - string.length(head))
+    }
+  }
+}
+
+/// Code points are never fewer than the characters that a message counts.
+fn clip(text: String, limit: Int) -> String {
+  text
+  |> string.to_utf_codepoints
+  |> list.take(limit)
+  |> string.from_utf_codepoints
 }
 
 fn may_start(context: Context, person_id: String) -> Result(Nil, Stays) {

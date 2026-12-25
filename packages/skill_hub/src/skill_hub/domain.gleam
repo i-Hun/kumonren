@@ -29,6 +29,9 @@ pub type Agent {
     tools: List(String),
     /// `scope/name`.
     skills: List(String),
+    /// Hosts that the sandbox of the agent may reach, of those that it would
+    /// have anyway. `None` when the agent does not narrow them.
+    hosts: Option(List(String)),
     instructions: String,
   )
 }

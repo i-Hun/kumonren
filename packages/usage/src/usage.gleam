@@ -14,6 +14,7 @@ import usage/find_drift/postgres as find_drift_postgres
 import usage/mark_sent/handler as mark_sent_handler
 import usage/mark_sent/postgres as mark_sent_postgres
 import usage/ports
+import usage/read_account/postgres as read_account_postgres
 import usage/read_budget/postgres as read_budget_postgres
 import usage/read_limits/postgres as read_limits_postgres
 import usage/read_spend/postgres as read_spend_postgres
@@ -62,14 +63,12 @@ pub type Outcome {
 pub type Store =
   ports.Store
 
-/// The money of an account in a period, in microdollars. `reserved_micro` is
-/// held for requests without a price.
+/// An account in a period; `reserved_micro` is held for unpriced requests.
 pub type Budget {
   Budget(limit_micro: Int, reserved_micro: Int, settled_micro: Int)
 }
 
-/// What one turn cost. `held_micro` is the maximums of requests whose price is
-/// not known.
+/// What one turn cost. `held_micro` sums the maximums of unpriced requests.
 pub type TurnCost {
   TurnCost(settled_micro: Int, held_micro: Int)
 }
@@ -125,8 +124,7 @@ pub type Drift {
   )
 }
 
-/// The budgets in the database of the hub. Each step is a transaction of its
-/// own.
+/// The budgets in the database of the hub; each step is its own transaction.
 pub const postgres = adapters.postgres
 
 /// Whether this request id was ever reserved, in any state.
@@ -325,6 +323,9 @@ pub fn limits(db: pog.Connection) -> Result(List(Limit), storage.Failure) {
 
 /// `#(account, limit_micro, used_micro)` of those of these that have a limit.
 pub const used = read_limits_postgres.used
+
+/// `#(limit_micro, settled_micro, held_micro)` of one account.
+pub const account_spend = read_account_postgres.account
 
 /// Settled and sent requests; by account, one without shares is `not recorded`.
 pub fn spend(

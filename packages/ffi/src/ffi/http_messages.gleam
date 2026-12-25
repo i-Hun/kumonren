@@ -222,17 +222,14 @@ fn connect_failure(reason: Dynamic) -> Failure {
   }
 }
 
-/// One asynchronous POST request, folding the bytes of a streamed reply.
-pub fn post_stream(
-  url: String,
-  headers: Headers,
-  content_type: String,
-  body: BitArray,
+/// One asynchronous request, folding the bytes of a streamed reply.
+pub fn stream(
+  method: Atom,
+  request: request,
   timeout_ms: Int,
   state: state,
   fold: fn(state, Headers, BitArray) -> state,
 ) -> Result(Answer(state), Failure) {
-  let text = charlist.from_string
   let answers = process.new_subject()
   // The client writes to the mailbox of the reader, never to the one of the
   // caller, also when it is late.
@@ -246,8 +243,8 @@ pub fn post_stream(
   let monitor = process.monitor(reader)
   let sent =
     httpc_request(
-      atom.create("post"),
-      #(text(url), request_headers(headers), text(content_type), body),
+      method,
+      request,
       request_options(timeout_ms),
       client_options([
         #("sync", dynamic.bool(False)),

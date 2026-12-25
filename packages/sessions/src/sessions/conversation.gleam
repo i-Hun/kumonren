@@ -13,6 +13,8 @@ import storage
 pub type Conversation {
   Conversation(
     summary: Option(String),
+    /// The questions and corrections of the exchanges that the summary covers.
+    said: List(String),
     exchanges: List(#(Int, List(String), String)),
   )
 }
@@ -54,19 +56,21 @@ pub fn read(
 ) -> Result(Conversation, storage.Failure) {
   use place <- result.try(latest(db, turn_id))
   case place {
-    None -> Ok(Conversation(None, []))
-    // No message lies between the summary and the turn.
-    Some(Place(message_sequence:, through:, summary:, ..))
-      if through + 1 >= message_sequence
-    -> Ok(Conversation(summary, []))
+    None -> Ok(Conversation(None, [], []))
+    // No message lies before the turn.
+    Some(Place(message_sequence:, summary:, ..)) if message_sequence <= 1 ->
+      Ok(Conversation(summary, [], []))
     Some(Place(session_id:, message_sequence:, through:, summary:)) -> {
       use rows <- result.map(
         sql.list_exchanges(db, session_id, through, message_sequence)
         |> result.map_error(storage.failure),
       )
+      let #(covered, open) =
+        list.split_while(rows.rows, fn(row) { row.sequence <= through })
       Conversation(
         summary,
-        list.map(rows.rows, fn(row) {
+        list.flat_map(covered, fn(row) { [row.question, ..row.corrections] }),
+        list.map(open, fn(row) {
           #(row.sequence, [row.question, ..row.corrections], row.answer)
         }),
       )

@@ -236,6 +236,7 @@ pub fn a_turn_keeps_the_sandbox_of_its_first_claim_test() -> Nil {
 pub fn a_claim_without_a_name_holds_the_local_sandbox_test() -> Nil {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
+  let assert Ok(_) = forced.end_local_turns(db)
   let old = support.fresh("session")
   let first = open_in(turns, messages, old, "local")
   assert next(turns) == Ok(sessions.Claimed(first, old, "task", 1, "local"))

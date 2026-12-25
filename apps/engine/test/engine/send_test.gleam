@@ -14,6 +14,7 @@ import gleam/string
 const claimed =
   hub_client.Turn(
     check: None,
+    script: None,
     vision: hub_client.TextOnly,
     agent: None,
     id: "t1",

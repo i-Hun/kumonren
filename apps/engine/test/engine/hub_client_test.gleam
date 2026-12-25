@@ -25,6 +25,7 @@ fn claimed(claim_seconds: Int) -> hub_client.Turn {
     vision: hub_client.TextOnly,
     agent: None,
     check: None,
+    script: None,
   )
 }
 

@@ -4,6 +4,7 @@
 import engine/config.{type Config}
 import engine/hub_client.{type Send, type Turn}
 import engine/idle_workers
+import engine/observe.{type Event}
 import engine/turn
 import gleam/bit_array
 import gleam/bool
@@ -25,11 +26,13 @@ pub fn start(
   config: Config,
   send: Send,
   draining: fn() -> Bool,
+  note: fn(Event) -> Nil,
 ) -> actor.StartResult(supervisor.Supervisor) {
   start_with_line(
     config,
     send,
     draining,
+    note,
     process.new_name("engine_idle_workers"),
   )
 }
@@ -39,13 +42,15 @@ pub fn start_with_line(
   config: Config,
   send: Send,
   draining: fn() -> Bool,
+  note: fn(Event) -> Nil,
   line: Name(idle_workers.Message),
 ) -> actor.StartResult(supervisor.Supervisor) {
   // A crash restarts just this slot with no knowledge of its last claim.
   // A normal return means drained, so the last such return ends the tree.
   let child =
     supervision.worker(fn() {
-      let pid = process.spawn(fn() { serve(config, send, draining, line) })
+      let pid =
+        process.spawn(fn() { serve(config, send, draining, note, line) })
       Ok(actor.Started(pid:, data: Nil))
     })
     |> supervision.restart(supervision.Transient)
@@ -69,15 +74,17 @@ fn serve(
   config: Config,
   send: Send,
   draining: fn() -> Bool,
+  note: fn(Event) -> Nil,
   line: Name(idle_workers.Message),
 ) -> Nil {
   use <- bool.guard(draining(), Nil)
   idle_workers.enter(line)
-  case ask(config, send, draining, None) {
+  case ask(config, send, draining, note, None) {
     // This process ends, which lets the next idle worker see the same.
     None -> Nil
     Some(claimed) -> {
       idle_workers.leave(line)
+      note(observe.Began)
       let end =
         turn.run(
           send,
@@ -86,8 +93,9 @@ fn serve(
           steer_policy: config.steer_policy,
           draining:,
         )
+      note(observe.Ended(end))
       io.println("turn " <> claimed.id <> ": " <> string.inspect(end))
-      serve(config, send, draining, line)
+      serve(config, send, draining, note, line)
     }
   }
 }
@@ -99,20 +107,31 @@ fn ask(
   config: Config,
   send: Send,
   draining: fn() -> Bool,
+  note: fn(Event) -> Nil,
   unresolved: Option(String),
 ) -> Option(Turn) {
   use <- bool.guard(draining(), None)
   let key = option.lazy_unwrap(unresolved, new_key)
   let again = fn(unresolved) {
     process.sleep(pause_ms)
-    ask(config, send, draining, unresolved)
+    ask(config, send, draining, note, unresolved)
   }
   case hub_client.claim(send, config.engine_token, key) {
-    hub_client.Claimed(claimed) -> Some(claimed)
+    hub_client.Claimed(claimed) -> {
+      note(observe.HubAnswered)
+      Some(claimed)
+    }
     // An empty retry can overtake the original request at the hub.
-    hub_client.NothingToClaim -> again(unresolved)
-    hub_client.Unknown -> again(Some(key))
+    hub_client.NothingToClaim -> {
+      note(observe.HubAnswered)
+      again(unresolved)
+    }
+    hub_client.Unknown -> {
+      note(observe.ClaimFailed)
+      again(Some(key))
+    }
     hub_client.ClaimRefused(code:) -> {
+      note(observe.ClaimFailed)
       io.println("claim refused: " <> code)
       again(None)
     }

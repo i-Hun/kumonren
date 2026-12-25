@@ -18,3 +18,4 @@ apps/hub/src/hub/memory_setting.gleam:generic-api-key:48
 apps/hub/src/hub/memory_setting.gleam:generic-api-key:49
 # Deterministic turn token derived from the public test fixture.
 packages/identity/test/identity/turn_keys_test.gleam:jwt:41
+apps/hub/src/hub/memory_setting.gleam:generic-api-key:51

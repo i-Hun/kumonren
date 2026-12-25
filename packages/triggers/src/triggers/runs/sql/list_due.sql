@@ -12,7 +12,7 @@ looked as (
   set looked_at = now()
   from found
   where r.trigger_id = found.trigger_id and r.slot = found.slot
-  returning r.trigger_id, r.slot, r.planned_at
+  returning r.trigger_id, r.slot, r.planned_at, r.event
 )
 select
   l.trigger_id,
@@ -27,6 +27,8 @@ select
   coalesce(t.team, '') as team,
   t.name,
   t.prompt,
-  coalesce(t.conversation, '') as conversation
+  coalesce(t.conversation, '') as conversation,
+  coalesce(l.event, '') as event,
+  coalesce(t.script, '') as script
 from looked l
 join triggers.trigger t on t.id = l.trigger_id;

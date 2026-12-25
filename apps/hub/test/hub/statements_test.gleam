@@ -102,7 +102,7 @@ pub fn a_request_of_an_engine_costs_no_more_statements_than_before_test() -> Nil
       #("sandbox", json.string(sandbox)),
       #("action", json.string("command")),
     ])
-  assert admitted == 10
+  assert admitted == 12
   assert launch("finish", [#("operation_id", json.string(id))]) == 1
 
   let page = {

@@ -7,8 +7,8 @@
 import gleam/dynamic/decode
 import pog
 
-/// Runs the `clear_waiting` query
-/// defined in `./src/sessions/renew_claim/sql/clear_waiting.sql`.
+/// The turn is free from the answer on, or from the deadline if that passed
+/// first, so the time it waited does not count as time in the queue.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -19,8 +19,15 @@ pub fn clear_waiting(
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
-  "update sessions.turn
-set waiting_until = null
+  "-- The turn is free from the answer on, or from the deadline if that passed
+-- first, so the time it waited does not count as time in the queue.
+update sessions.turn
+set waiting_until = null,
+  lease_expires_at = case
+    when claim_key is not null and waiting_until is not null
+    then greatest(lease_expires_at, least(waiting_until, clock_timestamp()))
+    else lease_expires_at
+  end
 where turn_id = $1;
 "
   |> pog.query

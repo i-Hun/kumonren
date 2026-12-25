@@ -25,6 +25,7 @@ import hub/openapi_conversation_calls
 import hub/openapi_dictation_calls
 import hub/openapi_event_calls
 import hub/openapi_file_calls
+import hub/openapi_host_calls
 import hub/openapi_key_calls
 import hub/openapi_memory_calls
 import hub/openapi_people_calls
@@ -65,6 +66,7 @@ fn area(path: String) -> Area {
     | "/api/v1/mattermost" <> _
     | "/api/v1/background" -> Roles
     "/api/v1/teams/{team}/keys" -> Keys
+    "/api/v1/teams/{team}/sandbox-hosts" -> Rest
     "/api/v1/teams/" <> _ -> Teams
     "/api/v1/skills/{name}/access" | "/api/v1/skill-proposals" <> _ -> Sharing
     "/api/v1/skills" <> _ -> Skills
@@ -137,6 +139,8 @@ fn walk(wanted: Area) -> Nil {
 
 fn other_operation(of: Operation) -> Nil {
   case of.method, of.path {
+    _, "/api/v1/sandbox-hosts" | _, "/api/v1/teams/{team}/sandbox-hosts" ->
+      openapi_host_calls.host_operation(of)
     _, "/api/v1/people" <> _ -> openapi_people_calls.people_operation(of)
     _, "/api/v1/sign-in" | _, "/api/v1/browser-session" | _, "/api/v1/me" ->
       openapi_browser_session_calls.session_operation(of)
@@ -156,6 +160,7 @@ fn other_operation(of: Operation) -> Nil {
       openapi_question_calls.answer_question(of)
     _, "/api/v1/sessions/{name}/files" <> _ -> own_files(of)
     Get, "/api/v1/board" -> read_board(of)
+    Get, "/api/v1/spend" -> openapi_account_calls.spend(of)
     _, "/api/v1/connections" <> _ | Post, "/api/v1/login/accounts" ->
       openapi_connection_calls.connection_operation(of)
     Get, "/api/v1/turns/{turn_id}/events" -> openapi_event_calls.read_events(of)

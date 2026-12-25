@@ -288,6 +288,8 @@ pub fn a_paid_session_summary_survives_the_next_turn_test() -> Nil {
   assert messages(ready, "messages")
     == [
       history.Said(history.System("rules")),
+      history.Said(history.User("Read " <> session)),
+      history.Said(history.User("Only the colour")),
       history.Said(history.User("Summary of the earlier work:\nBlue")),
       history.Said(history.User(question)),
       history.Said(history.ModelReply("Because", "", [])),

@@ -60,6 +60,8 @@ pub type Turn {
     agent: Option(WrittenAgent),
     /// The command of a goal that checks the result of this turn.
     check: Option(Check),
+    /// The command of a trigger that runs before the model (ADR-0094).
+    script: Option(Check),
   )
 }
 
@@ -197,6 +199,12 @@ fn turn_decoder() -> Decoder(Turn) {
     None,
     decode.optional(check_decoder()),
   )
+  // Only the turn of a run of a trigger with a script has one.
+  use script <- decode.optional_field(
+    "script",
+    None,
+    decode.optional(check_decoder()),
+  )
   decode.success(Turn(
     id:,
     token:,
@@ -210,6 +218,7 @@ fn turn_decoder() -> Decoder(Turn) {
     vision:,
     agent:,
     check:,
+    script:,
   ))
 }
 

@@ -7,6 +7,7 @@ import engine/renewal
 import engine/workers
 import gleam/erlang/process.{type Pid, type Subject}
 import gleam/list
+import gleam/option
 import gleam/string
 
 // Keep claim replies in the test process. A worker can only learn of an
@@ -35,8 +36,15 @@ fn start_until(
     }
   }
   let settings =
-    config.Config("http://hub", "secret", agent_loop.skip_batches, count)
-  let assert Ok(tree) = workers.start(settings, send, draining)
+    config.Config(
+      "http://hub",
+      "secret",
+      agent_loop.skip_batches,
+      count,
+      option.None,
+      "127.0.0.1",
+    )
+  let assert Ok(tree) = workers.start(settings, send, draining, fn(_) { Nil })
   process.unlink(tree.pid)
   #(tree.pid, claims)
 }
@@ -280,9 +288,16 @@ pub fn the_death_of_the_line_does_not_end_the_engine_test() -> Nil {
   }
   let line = process.new_name("test_line")
   let settings =
-    config.Config("http://hub", "secret", agent_loop.skip_batches, 8)
+    config.Config(
+      "http://hub",
+      "secret",
+      agent_loop.skip_batches,
+      8,
+      option.None,
+      "127.0.0.1",
+    )
   let assert Ok(tree) =
-    workers.start_with_line(settings, send, fn() { False }, line)
+    workers.start_with_line(settings, send, fn() { False }, fn(_) { Nil }, line)
   process.unlink(tree.pid)
   let monitor = process.monitor(tree.pid)
   let first = next(claims)

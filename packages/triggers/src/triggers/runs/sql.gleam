@@ -5,7 +5,36 @@
 ////
 
 import gleam/dynamic/decode
+import gleam/option.{type Option}
 import pog
+
+/// Written before the message is stored: an engine may claim its turn at once.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn bind_run(
+  db: pog.Connection,
+  trigger_id: String,
+  arg_2: Int,
+  arg_3: String,
+  message: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Written before the message is stored: an engine may claim its turn at once.
+update triggers.run
+set session_id = $3, message = $4
+where trigger_id = $1 and slot = $2;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(trigger_id))
+  |> pog.parameter(pog.int(arg_2))
+  |> pog.parameter(pog.text(arg_3))
+  |> pog.parameter(pog.text(message))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
 
 /// Runs the `delete_old` query
 /// defined in `./src/triggers/runs/sql/delete_old.sql`.
@@ -124,6 +153,8 @@ pub type ListDueRow {
     name: String,
     prompt: String,
     conversation: String,
+    event: String,
+    script: String,
   )
 }
 
@@ -147,6 +178,8 @@ pub fn list_due(
     use name <- decode.field(8, decode.string)
     use prompt <- decode.field(9, decode.string)
     use conversation <- decode.field(10, decode.string)
+    use event <- decode.field(11, decode.string)
+    use script <- decode.field(12, decode.string)
     decode.success(ListDueRow(
       trigger_id:,
       slot:,
@@ -159,6 +192,8 @@ pub fn list_due(
       name:,
       prompt:,
       conversation:,
+      event:,
+      script:,
     ))
   }
 
@@ -176,7 +211,7 @@ looked as (
   set looked_at = now()
   from found
   where r.trigger_id = found.trigger_id and r.slot = found.slot
-  returning r.trigger_id, r.slot, r.planned_at
+  returning r.trigger_id, r.slot, r.planned_at, r.event
 )
 select
   l.trigger_id,
@@ -191,11 +226,51 @@ select
   coalesce(t.team, '') as team,
   t.name,
   t.prompt,
-  coalesce(t.conversation, '') as conversation
+  coalesce(t.conversation, '') as conversation,
+  coalesce(l.event, '') as event,
+  coalesce(t.script, '') as script
 from looked l
 join triggers.trigger t on t.id = l.trigger_id;
 "
   |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `scripts_of` query
+/// defined in `./src/triggers/runs/sql/scripts_of.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type ScriptsOfRow {
+  ScriptsOfRow(message: String, script: Option(String))
+}
+
+/// The messages of runs with a script in this session, with their scripts.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn scripts_of(
+  db: pog.Connection,
+  r_session_id: String,
+) -> Result(pog.Returned(ScriptsOfRow), pog.QueryError) {
+  let decoder = {
+    use message <- decode.field(0, decode.string)
+    use script <- decode.field(1, decode.optional(decode.string))
+    decode.success(ScriptsOfRow(message:, script:))
+  }
+
+  "-- The messages of runs with a script in this session, with their scripts.
+select coalesce(r.message, '') as message, t.script
+from triggers.run r
+join triggers.trigger t on t.id = r.trigger_id
+where r.session_id = $1 and t.script is not null
+order by r.planned_at desc;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(r_session_id))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
