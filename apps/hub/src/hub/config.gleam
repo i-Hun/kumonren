@@ -8,16 +8,18 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
-import hub/base_url
 import hub/company
 import hub/gateway
+import hub/launcher_address
 import hub/mattermost/settings as mattermost_settings
 import hub/mcp/settings as mcp_settings
 import hub/memory_setting
 import hub/model_profile.{type ModelProfile}
 import hub/model_retry
+import hub/provider_setting
 import hub/reports
 import hub/route_setting
+import hub/traces/settings as traces_settings
 import hub/turn_key_setting
 import hub/web_ui
 import identity
@@ -70,6 +72,8 @@ pub type Config {
     mattermost: Option(mattermost_settings.Settings),
     mcp: Option(mcp_settings.Settings),
     memory: Option(memory_setting.Setting),
+    /// Where the traces of ended turns go.
+    traces: Option(traces_settings.Settings),
     bind: String,
     port: Int,
   )
@@ -181,13 +185,19 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   )
   use timeout_seconds <- result.try(model_timeout_seconds(get))
   use #(launcher, secrets) <- result.try(launcher(get, secrets))
-  use provider <- result.try(provider(get, secrets, timeout_seconds))
+  use provider <- result.try(
+    provider_setting.read(get, secrets, timeout_seconds)
+    |> result.map_error(problem),
+  )
   use retry <- result.try(
     model_retry.policy(timeout_seconds)
     |> result.replace_error(Invalid("KUMOREN_MODEL_TIMEOUT_SECONDS")),
   )
   use mattermost <- result.try(
     mattermost_settings.read(get) |> result.map_error(Invalid),
+  )
+  use traces <- result.try(
+    traces_settings.read(get) |> result.map_error(Invalid),
   )
   use mcp <- result.try(
     mcp_settings.read(get, secrets) |> result.map_error(problem),
@@ -219,6 +229,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     Ok(port) -> int.parse(port) |> result.replace_error(Invalid("PORT"))
     Error(Nil) -> Ok(4000)
   })
+  let bind = get("BIND") |> result.unwrap("127.0.0.1")
   Config(
     database_url:,
     access_token:,
@@ -244,7 +255,8 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     mattermost:,
     mcp:,
     memory:,
-    bind: get("BIND") |> result.unwrap("127.0.0.1"),
+    traces:,
+    bind:,
     port:,
   )
 }
@@ -258,7 +270,9 @@ fn launcher(
   case get(name) {
     Error(Nil) -> Ok(#(None, others))
     Ok(url) -> {
-      use _ <- result.try(base_url.check(url, or: Invalid(name)))
+      use url <- result.try(
+        launcher_address.read(url) |> result.replace_error(Invalid(name)),
+      )
       use secret <- result.try(token(get, "LAUNCHER_TOKEN"))
       case list.contains(others, secret) {
         True -> Error(Invalid("LAUNCHER_TOKEN"))
@@ -358,28 +372,6 @@ fn model_timeout_seconds(get: Get) -> Result(Int, ConfigError) {
     return: Error(Invalid("KUMOREN_MODEL_TIMEOUT_SECONDS")),
   )
   Ok(seconds)
-}
-
-/// The key of the provider is its own secret: the engine must not hold it.
-fn provider(
-  get: Get,
-  other_secrets: List(String),
-  timeout_seconds: Int,
-) -> Result(models.Provider, ConfigError) {
-  use url <- result.try(required(get, "KUMOREN_MODEL_URL"))
-  use key <- result.try(required(get, "KUMOREN_MODEL_KEY"))
-  use <- bool.guard(
-    when: list.contains(other_secrets, key),
-    return: Error(Invalid("KUMOREN_MODEL_KEY")),
-  )
-  models.openai_provider(url:, key:, timeout_ms: timeout_seconds * 1000)
-  |> result.map_error(fn(invalid) {
-    case invalid.field {
-      "url" -> Invalid("KUMOREN_MODEL_URL")
-      "key" -> Invalid("KUMOREN_MODEL_KEY")
-      _ -> Invalid("KUMOREN_MODEL_TIMEOUT_SECONDS")
-    }
-  })
 }
 
 pub fn describe(error: ConfigError) -> String {

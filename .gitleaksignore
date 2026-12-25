@@ -5,3 +5,4 @@ apps/launcher/test/launcher/router_test.gleam:generic-api-key:10
 test/scenarios/mcp_hub/run.py:generic-api-key:258
 # A made-up text that a scenario looks for, not a secret.
 test/scenarios/mcp_hub/provider.py:generic-api-key:7
+test/scenarios/mcp_hub/run.py:generic-api-key:258
