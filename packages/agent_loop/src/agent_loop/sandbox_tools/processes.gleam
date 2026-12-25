@@ -21,19 +21,21 @@ pub const no_process = 91
 /// A restart of the sandbox gives its first process a new start time.
 ///
 /// The sandbox refuses a signal to a process group, so `members` finds the live
-/// processes of a group in /proc. The name of a program in `stat` may hold
+/// processes of a session in /proc. The supervisor leads the session, and a
+/// program that makes a process group of its own, as `timeout` does, stays in it.
+/// The name of a program in `stat` may hold
 /// spaces, brackets and new lines, so the fields are read after the last `) `.
 const library =
   "root=.kumonren/jobs
 boot() { printf '%s %s' \"$(cat /proc/sys/kernel/random/boot_id)\" \"$(sed 's/.*) //' /proc/1/stat | cut -d ' ' -f 20)\"; }
 members() {
-  local file line state parent group rest
+  local file line state parent group session rest
   live=()
   for file in /proc/[0-9]*/stat; do
     line=
     IFS= read -r -d '' line 2>/dev/null <\"$file\"
-    read -r state parent group rest <<<\"${line##*') '}\"
-    [ \"$group\" = \"$1\" ] && [ \"$state\" != Z ] || continue
+    read -r state parent group session rest <<<\"${line##*') '}\"
+    [ \"$session\" = \"$1\" ] && [ \"$state\" != Z ] || continue
     file=\"${file%/stat}\"
     live+=(\"${file#/proc/}\")
   done
@@ -159,11 +161,13 @@ const end =
   "if running \"$dir\"; then
   : > \"$dir/stopped\"
   for pid in \"${live[@]}\"; do kill -TERM \"$pid\" 2>/dev/null; done
-  for _ in {1..30}; do
+  SECONDS=0
+  while [ \"$SECONDS\" -lt 4 ]; do
     running \"$dir\" || break
     sleep 0.1
   done
-  for _ in {1..30}; do
+  SECONDS=0
+  while [ \"$SECONDS\" -lt 4 ]; do
     running \"$dir\" || break
     for pid in \"${live[@]}\"; do kill -KILL \"$pid\" 2>/dev/null; done
     sleep 0.1

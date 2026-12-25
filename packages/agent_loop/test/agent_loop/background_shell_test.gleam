@@ -235,3 +235,15 @@ pub fn a_process_ended_by_a_sandbox_stop_is_told_as_lost_test() -> Nil {
     "[process 1: lost: the sandbox restarted]",
   )
 }
+
+/// `timeout` moves itself and its child to a process group of their own.
+pub fn stop_ends_children_in_another_process_group_test() -> Nil {
+  use directory <- real_shell.in_directory
+  let assert Returned(_, _) =
+    start(directory, "timeout 100 bash -c 'echo $$ > child; exec sleep 97'")
+  let _ =
+    real_shell.shell(directory, "until [ -s child ]; do sleep 0.05; done", 5)
+  assert string.contains(follow(directory, "stop", 1), "[process 1: stopped]")
+  assert real_shell.shell(directory, "kill -0 $(cat child) 2>/dev/null", 5).exit_code
+    == 1
+}
