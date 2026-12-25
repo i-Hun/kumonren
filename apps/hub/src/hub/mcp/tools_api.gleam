@@ -4,7 +4,6 @@
 import approvals
 import gleam/bool
 import gleam/dynamic/decode
-import gleam/int
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -18,6 +17,7 @@ import hub/mcp/caller.{type Caller}
 import hub/mcp/free_call
 import hub/mcp/opened
 import hub/mcp/person_key
+import hub/mcp/plan_step
 import hub/reply
 import hub/send_reply
 import hub/written_agent
@@ -35,9 +35,6 @@ const no_such_tool = "there is no such tool. Find one with find_tools"
 
 const call_shape =
   "{\"tool\": string, \"arguments\": object}, with numbers of up to 15 digits and no large exponent"
-
-/// A person can look through so many calls at the most.
-const list_limit = 1000
 
 /// The tools of a grant: these only when there is a gateway.
 pub fn granted(context: Context, tools: List(String)) -> List(String) {
@@ -91,7 +88,8 @@ pub fn run(
       }
       let asker = Asker(context:, mcp:, grant:, token:, caller: who, whole:)
       use <- bool.lazy_guard(call.tool == caller.call_tools, fn() {
-        allow_list(asker, call)
+        use references, next <- call_list.run(context, call)
+        all_known(asker, references, next)
       })
       let text = fn(name) {
         json.parse(call.arguments, decode.at([name], decode.string))
@@ -104,6 +102,10 @@ pub fn run(
             mcp_calls.read_call(call.arguments),
             call_shape,
           )
+          let known = fn(reference, next) {
+            known(asker, reference, "not sent: " <> no_such_tool, next)
+          }
+          use <- plan_step.run(context, call, known, call_once(asker, _))
           call_once(asker, Call(..call, tool:, arguments:))
         }
       }
@@ -215,47 +217,6 @@ fn unavailable(refusal: mcp_hub.CatalogRefusal) -> Response {
   case refusal == mcp_hub.CatalogUnavailable {
     True -> reply.problem("try_again", 503)
     False -> reply.defect("mcp catalog: " <> string.inspect(refusal))
-  }
-}
-
-/// Asks the person once about all calls of a list that need a yes. The number of
-/// a call counts the lines that are not blank.
-fn allow_list(asker: Asker, call: Call) -> Response {
-  let no = fn(why) { send_reply.done("not done: " <> why) }
-  case mcp_calls.read_calls(call.arguments) {
-    Error(line) ->
-      no("line " <> int.to_string(line) <> " must be " <> call_shape)
-    Ok([]) -> no("the file has no calls")
-    Ok(calls) -> {
-      use <- bool.lazy_guard(list.length(calls) > list_limit, fn() {
-        no("a file may have up to 1000 calls")
-      })
-      let last_id = call_list.row_id(call, list_limit)
-      use <- bool.lazy_guard(!held_call.valid_id(last_id), fn() {
-        reply.problem("invalid_body", 422)
-      })
-      let rows =
-        list.index_map(calls, fn(call, index) {
-          call_list.Row(number: index + 1, tool: call.0, arguments: call.1)
-        })
-      // What a list asks for is settled once: the catalog may change while the
-      // person decides, or after some of the calls were made.
-      use <- call_list.settled(asker.context, call, rows)
-      let references = list.map(calls, fn(call) { call.0 }) |> list.unique
-      use tools <- all_known(asker, references)
-      case tools, list.find(tools, fn(tool) { { tool.1 }.alone }) {
-        [_, _, ..], Ok(#(reference, _)) ->
-          no(
-            reference
-            <> " cannot be taken back, so a person decides about it alone. Put its calls into a file of their own",
-          )
-        _, _ ->
-          list.filter(rows, fn(row) {
-            list.any(tools, fn(tool) { tool.0 == row.tool && { tool.1 }.asks })
-          })
-          |> call_list.settle(asker.context, call, rows, _)
-      }
-    }
   }
 }
 
