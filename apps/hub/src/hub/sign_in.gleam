@@ -49,7 +49,8 @@ fn route(request: Request, ctx: Context) -> Response {
 
 fn visit(request: Request, ctx: Context) -> Result(Visit, people.Refusal) {
   case cookies.session(request, ctx) {
-    Some(cookie) -> people.resume_session(ctx.people, ctx.company, cookie:)
+    Some(cookie) ->
+      people.resume_session(ctx.people, ctx.company, cookie:, unattended: False)
     None -> Error(people.NotSignedIn)
   }
 }

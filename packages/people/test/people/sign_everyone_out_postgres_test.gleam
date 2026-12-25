@@ -20,9 +20,14 @@ pub fn every_session_and_word_of_the_provider_ends_test() -> Nil {
     people.sign_everyone_out(db)
   assert sessions >= 2
   assert unconfirmed >= 1
-  assert people.resume_session(store, Some(provider), cookie:)
+  assert people.resume_session(
+      store,
+      Some(provider),
+      cookie:,
+      unattended: False,
+    )
     == Error(people.NotSignedIn)
-  assert people.resume_session(store, None, cookie: local)
+  assert people.resume_session(store, None, cookie: local, unattended: False)
     == Error(people.NotSignedIn)
   assert people.is_active(store, person_id: person.id) == Ok(False)
   // The local user has no provider that could vouch again.

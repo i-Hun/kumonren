@@ -60,8 +60,12 @@ describe('the groups of the list of conversations', () => {
     expect(rows[1]).toContain('company/buyer')
     expect(rows[1]).toContain('$0.0231')
     expect(rows[2]).toContain('Failed')
-    const dots = shown.findAll('li').map((row) => row.find('[aria-label="New"]').exists())
-    expect(dots).toEqual([true, false, false])
+    // Said once, and inside the link, where tabbing through the rows finds it.
+    const said = shown
+      .findAll('li')
+      .map((row) => row.findAll('a .sr-only').map((one) => one.text()))
+    expect(said).toEqual([['New'], [], []])
+    expect(shown.find('[aria-label="New"]').exists()).toBe(false)
   })
 
   it('keeps the focus on a row that goes to another group', async () => {

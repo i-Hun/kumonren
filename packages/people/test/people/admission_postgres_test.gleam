@@ -79,7 +79,12 @@ pub fn an_approved_person_enters_at_the_next_sign_in_test() -> Nil {
   assert signed_in.person.id == id
   assert people.is_active(store, person_id: id) == Ok(True)
   let assert Ok(_) =
-    people.resume_session(store, Some(provider), cookie: signed_in.cookie)
+    people.resume_session(
+      store,
+      Some(provider),
+      cookie: signed_in.cookie,
+      unattended: False,
+    )
   Nil
 }
 

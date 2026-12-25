@@ -127,7 +127,7 @@ describe('the board of a team', () => {
 
     await flushPromises()
     const rows = page.findAll('li').map((row) => row.text())
-    expect(rows.filter((row) => row.includes('Needs your approval'))).toHaveLength(1)
+    expect(rows.filter((row) => row.includes('Waits for an approval'))).toHaveLength(1)
     expect(rows.filter((row) => row.includes('Has a question'))).toHaveLength(1)
   })
 

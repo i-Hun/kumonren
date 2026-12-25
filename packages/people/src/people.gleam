@@ -283,17 +283,21 @@ pub fn sign_in_local(store: Store) -> Result(SignedIn, Refusal) {
 }
 
 /// Who sends a request with this cookie. `provider` is the one that people of
-/// this installation use now, `None` for the local user.
+/// this installation use now, `None` for the local user. An `unattended`
+/// request, one that the person did not cause, leaves the session as idle as it
+/// was.
 pub fn resume_session(
   store: Store,
   provider: Option(Provider),
   cookie cookie: String,
+  unattended unattended: Bool,
 ) -> Result(Visit, Refusal) {
   use secret <- result.try(
     secret.from_text(cookie) |> result.replace_error(NotSignedIn),
   )
   let wait = fn() { process.sleep(domain.wait_ms) }
-  resume_session.handle(store, provider, secret, wait, domain.waits)
+  let turns = domain.waits
+  resume_session.handle(store, provider, secret, wait, turns, unattended:)
   |> result.map(fn(person) {
     Visit(domain_person_to_public(person), form_key: form_key(cookie))
   })

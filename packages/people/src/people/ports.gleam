@@ -64,7 +64,7 @@ pub type Store {
     /// The provider gave no answer: the next request may ask again.
     stop_asking: fn(String) -> Result(Nil, StoreError),
     /// The provider confirmed the person, who has this name now.
-    confirm: fn(NewSession, String) -> Result(Confirmation, StoreError),
+    confirm: fn(NewSession, String, Bool) -> Result(Confirmation, StoreError),
     /// The provider refused the person: ends the session and, when no other one
     /// is left, the person's right to work without a browser.
     refuse: fn(String) -> Result(Nil, StoreError),

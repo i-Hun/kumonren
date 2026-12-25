@@ -18,7 +18,10 @@ export interface paths {
                     /** @description The next_cursor of the page before. Without it the first page. */
                     cursor?: string;
                 };
-                header?: never;
+                header?: {
+                    /** @description The request was not caused by the person, as of a list that a timer reads. It is answered as usual but does not count against the idle limit of the session. */
+                    "x-unattended"?: "1";
+                };
                 path?: never;
                 cookie?: never;
             };

@@ -16,7 +16,8 @@ watch(
 
 // The layout stays while the person signs in again. A 401 of a reading then
 // would wipe what the sign-in says.
-const visible = ref(true)
+// A tab may be opened in the background.
+const visible = ref(document.visibilityState === 'visible')
 function readWhenSeen() {
   visible.value = document.visibilityState === 'visible'
   if (session.person && visible.value) void conversations.load()

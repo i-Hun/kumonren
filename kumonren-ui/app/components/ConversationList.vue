@@ -133,8 +133,7 @@ async function showOlder(event: Event) {
         >
           <span
             v-if="entry.unread"
-            role="img"
-            aria-label="New"
+            aria-hidden="true"
             class="absolute top-1/2 left-1.5 size-2 -translate-y-1/2 rounded-full bg-lead"
           />
           <NuxtLink
@@ -145,6 +144,7 @@ async function showOlder(event: Event) {
           >
             <FaceMark :name="agentOf(entry)" />
             <span class="grid min-w-0 flex-1">
+              <span v-if="entry.unread" class="sr-only">New</span>
               <span class="flex min-w-0 items-baseline gap-2">
                 <span class="min-w-0 flex-1 truncate text-sm font-medium text-highlighted">{{
                   entry.title

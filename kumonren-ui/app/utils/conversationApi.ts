@@ -10,13 +10,18 @@ export function pathOf({ team, name }: Address): string {
   return team === null ? `/c/${encoded}` : `/t/${encodeURIComponent(team)}/${encoded}`
 }
 
-/** One page of the list; `null` is the first. */
+/**
+ * One page of the list; `null` is the first. An unattended reading is one that
+ * the person did not cause, and it does not keep their session.
+ */
 export function listConversations(
   hub: Hub,
   cursor: string | null,
+  unattended: boolean,
 ): Promise<Outcome<ConversationPage>> {
   const query = cursor === null ? {} : { cursor }
-  return outcome(hub.GET('/api/v1/sessions', { params: { query } }))
+  const header = unattended ? { 'x-unattended': '1' as const } : {}
+  return outcome(hub.GET('/api/v1/sessions', { params: { query, header } }))
 }
 
 // The same requests for both kinds of agents.

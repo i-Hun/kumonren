@@ -12,7 +12,8 @@ update people.browser_session s
 set
   refresh_token = $2,
   confirmed_at = clock_timestamp(),
-  seen_at = clock_timestamp(),
+  -- $4: nobody attended the request, so the person was not seen.
+  seen_at = case when $4::boolean then s.seen_at else clock_timestamp() end,
   asking_since = null
 from vouched
 where s.id = $1 and s.person_id = vouched.id

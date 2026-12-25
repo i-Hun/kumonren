@@ -22,7 +22,7 @@ async function openBoard(other: string) {
 type BoardTask = components['schemas']['BoardTask']
 
 function holds(task: BoardTask): string {
-  if (task.asks === 'approval') return 'Needs your approval'
+  if (task.asks === 'approval') return 'Waits for an approval'
   if (task.asks === 'question') return 'Has a question'
   if (task.block) return task.block.note
   if (task.status === 'review') return 'Somebody has to accept the result'

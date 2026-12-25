@@ -11,8 +11,8 @@ pub const local_issuer = "local"
 /// What the screen shows for the one local user.
 pub const local_name = "Local user"
 
-/// ADR-0022: a session ends after 30 minutes without a request and after ten
-/// hours, and the provider confirms the person every 15 minutes.
+/// ADR-0022: a session ends after 30 minutes without a request of the person and
+/// after ten hours, and the provider confirms the person every 15 minutes.
 pub const idle_limit = 1800
 
 /// Seconds that a session lives at most, however busy it is.

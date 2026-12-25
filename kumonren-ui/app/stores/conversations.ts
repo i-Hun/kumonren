@@ -13,6 +13,8 @@ import { problemText, type Outcome } from '~/utils/outcome'
 interface Listing {
   reading: Promise<void> | null
   readAgain: boolean
+  /** The person asked for something while a reading was under way. */
+  asked: boolean
   /** Pages that are shown, and that the next reading shall bring. */
   open: number
   wanted: number
@@ -23,6 +25,7 @@ interface Listing {
 const newListing = (): Listing => ({
   reading: null,
   readAgain: false,
+  asked: false,
   open: 0,
   wanted: 1,
   changes: 0,
@@ -58,13 +61,16 @@ export const useConversationsStore = defineStore('conversations', () => {
 
   /**
    * Reads the first page only, for a list that follows the work. A reading that
-   * is under way does as well.
+   * is under way does as well. A timer calls it, so it says that nobody attends
+   * it: it must not keep the session of an absent person.
    */
   function refresh(): Promise<void> {
     const now = listing
     if (now.reading) return now.reading
     if (!entries.value) return load()
-    return run(now, () => readFirst(now))
+    // Forgets older pages that failed to come, so that a new call for them shows.
+    now.wanted = now.open
+    return run(now, () => readFirst(now), true)
   }
 
   function more(): Promise<void> {
@@ -77,19 +83,21 @@ export const useConversationsStore = defineStore('conversations', () => {
 
   function read(now: Listing, older: boolean): Promise<void> {
     if (now.reading) {
-      now.readAgain = true
+      now.readAgain = now.asked = true
       return now.reading
     }
-    return run(now, () => readPages(now, older))
+    return run(now, () => readPages(now, older, false), false)
   }
 
-  function run(now: Listing, first: () => Promise<void>): Promise<void> {
+  function run(now: Listing, first: () => Promise<void>, unattended: boolean): Promise<void> {
     const reading = async () => {
       loading.value = true
+      now.asked = false
       await first()
       while (now.readAgain && now === listing) {
-        now.readAgain = false
-        await readPages(now, false)
+        const quiet = unattended && !now.asked
+        now.readAgain = now.asked = false
+        await readPages(now, false, quiet)
       }
       now.reading = null
       if (now === listing) loading.value = false
@@ -100,14 +108,14 @@ export const useConversationsStore = defineStore('conversations', () => {
 
   // A full reading reads as many pages as were open and shows them all at once:
   // unlike a refresh it also drops what was removed elsewhere from later pages.
-  async function readPages(now: Listing, older: boolean) {
+  async function readPages(now: Listing, older: boolean, unattended: boolean) {
     const changes = now.changes
     const found = older ? [...(entries.value ?? [])] : []
     let running = active.value
     let cursor = older ? nextCursor.value : null
     let open = older ? now.open : 0
     do {
-      const page = await listConversations(useHub(), cursor)
+      const page = await listConversations(useHub(), cursor, unattended)
       if (now !== listing || changes !== now.changes) return
       if (!page.ok) {
         if (page.status !== 401) problem.value = problemText(page)
@@ -129,7 +137,7 @@ export const useConversationsStore = defineStore('conversations', () => {
 
   async function readFirst(now: Listing) {
     const changes = now.changes
-    const page = await listConversations(useHub(), null)
+    const page = await listConversations(useHub(), null, true)
     if (now !== listing || changes !== now.changes) return
     if (!page.ok) {
       if (page.status !== 401) problem.value = problemText(page)
@@ -141,7 +149,9 @@ export const useConversationsStore = defineStore('conversations', () => {
     active.value = page.data.active
     if (!merged || next_cursor === null) {
       nextCursor.value = next_cursor
-      now.open = now.wanted = 1
+      // Older ones that were asked for during this reading stay wanted.
+      if (now.wanted === now.open) now.wanted = 1
+      now.open = 1
     }
     problem.value = null
     // An older row that ran has ended: only its own page knows how.
@@ -155,6 +165,8 @@ export const useConversationsStore = defineStore('conversations', () => {
 
   /** The person has read this conversation, so it has no news. */
   function seen(address: Address) {
+    // A reading that is under way may bring the news back.
+    if (listing.reading) listing.readAgain = true
     const read = (entry: ListedConversation) =>
       entry.unread && isSame(entry, address) ? { ...entry, unread: false } : entry
     if (entries.value?.some((entry) => entry.unread && isSame(entry, address))) {

@@ -6,7 +6,7 @@
     "/api/v1/sessions": {
       "get": {
         "summary": "The conversations of the person, those with a team while they are a member. The newest last message comes first, 50 a page.",
-        "parameters": [{"name": "cursor", "in": "query", "required": false, "schema": {"type": "string"}, "description": "The next_cursor of the page before. Without it the first page."}],
+        "parameters": [{"name": "cursor", "in": "query", "required": false, "schema": {"type": "string"}, "description": "The next_cursor of the page before. Without it the first page."}, {"name": "x-unattended", "in": "header", "required": false, "schema": {"type": "string", "enum": ["1"]}, "description": "The request was not caused by the person, as of a list that a timer reads. It is answered as usual but does not count against the idle limit of the session."}],
         "responses": {
           "200": {"description": "One page.", "content": {"application/json": {"schema": {"type": "object", "required": ["sessions", "active", "next_cursor"], "properties": {"sessions": {"type": "array", "items": {"$ref": "#/components/schemas/Conversation"}}, "active": {"type": "array", "items": {"$ref": "#/components/schemas/Conversation"}, "description": "Those with a running turn, at most 100, newest first, wherever they are by time; they may be in sessions too. Empty on a later page."}, "next_cursor": {"type": ["string", "null"], "description": "Null on the last page. The text has no meaning for the reader."}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},

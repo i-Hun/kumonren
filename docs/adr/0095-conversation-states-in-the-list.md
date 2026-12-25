@@ -11,7 +11,7 @@ With several conversations at work a person cannot tell from titles and times wh
 3. **The first page also carries those with a running turn,** at most 100, whatever their time.
 4. **News is one mark on the session.** It is the id of the turn that ended, of the approval or of the question. Reading the conversation stores the mark of exactly what it returns. The upgrade marks ended turns as seen.
 5. **A fixed number of queries a page.** Each module that owns a fact reads it for a list of ids, and the hub joins them for the ids that are the person's.
-6. **The web asks again,** every 3 s while something runs and every 15 s otherwise, while the tab is visible.
+6. **The web asks again,** every 3 s while something runs and every 15 s otherwise, while the tab is visible. What the timer asks carries `x-unattended: 1` and does not count against the idle limit of the session (ADR-0022).
 7. **The board says that the agent of a task waits for a person,** to every member of the team.
 
 ## Alternatives
