@@ -21,6 +21,7 @@ import usage/read_turn_cost/postgres as read_turn_cost_postgres
 import usage/read_turn_used/postgres as read_turn_used_postgres
 import usage/read_unsent/postgres as read_unsent_postgres
 import usage/read_unsettled/postgres as read_unsettled_postgres
+import usage/records
 import usage/release/handler as release_handler
 import usage/reserve/handler as reserve_handler
 import usage/reserve/postgres as reserve_postgres
@@ -259,19 +260,16 @@ pub fn release(
 
 /// Budgets whose counters are not explained by their records. Empty is healthy.
 pub fn drift(db: pog.Connection) -> Result(List(Drift), storage.Failure) {
-  find_drift_postgres.drift(db)
-  |> result.map(
-    list.map(_, fn(drift) {
-      Drift(
-        account: drift.account,
-        period: drift.period,
-        settled_micro: drift.settled_micro,
-        charged_micro: drift.charged_micro,
-        reserved_micro: drift.reserved_micro,
-        held_micro: drift.held_micro,
-        mismatched_requests: drift.mismatched_requests,
-      )
-    }),
+  use rows <- result.map(find_drift_postgres.drift(db))
+  use drift <- list.map(rows)
+  Drift(
+    account: drift.account,
+    period: drift.period,
+    settled_micro: drift.settled_micro,
+    charged_micro: drift.charged_micro,
+    reserved_micro: drift.reserved_micro,
+    held_micro: drift.held_micro,
+    mismatched_requests: drift.mismatched_requests,
   )
 }
 
@@ -281,13 +279,11 @@ pub fn budget(
   account account: String,
   period period: String,
 ) -> Result(Option(Budget), storage.Failure) {
-  read_budget_postgres.budget(db, account, period)
-  |> result.map(
-    option.map(_, fn(budget) {
-      let domain.Budget(limit_micro:, reserved_micro:, settled_micro:) = budget
-      Budget(limit_micro:, reserved_micro:, settled_micro:)
-    }),
+  use found <- result.map(read_budget_postgres.budget(db, account, period))
+  use domain.Budget(limit_micro:, reserved_micro:, settled_micro:) <- option.map(
+    found,
   )
+  Budget(limit_micro:, reserved_micro:, settled_micro:)
 }
 
 /// Whether the budget, or a limit of `shares`, is used up or does not exist.
@@ -312,17 +308,22 @@ pub fn turn_cost(
 /// `#(micro, requests)` of a turn, counted like its limits, without one request.
 pub const turn_used = read_turn_used_postgres.turn_used
 
+/// `#(micro, requests)` strictly before this reservation in the same turn.
+pub const before_request = read_turn_used_postgres.before_request
+
+pub type Attempt =
+  records.Attempt
+
+/// The request and its slash retries in reservation order, within one turn.
+pub const attempts = read_turn_used_postgres.attempts
+
 /// The largest reservation of a request that the turn made itself.
 pub const largest_own_request = read_turn_used_postgres.largest_own_request
 
 /// Every limit of a person or a team.
 pub fn limits(db: pog.Connection) -> Result(List(Limit), storage.Failure) {
-  read_limits_postgres.limits(db)
-  |> result.map(
-    list.map(_, fn(limit) {
-      Limit(limit.account, limit.period, limit.limit_micro)
-    }),
-  )
+  use rows <- result.map(read_limits_postgres.limits(db))
+  list.map(rows, fn(row) { Limit(row.account, row.period, row.limit_micro) })
 }
 
 /// `#(account, limit_micro, used_micro)` of those of these that have a limit.
@@ -351,17 +352,14 @@ pub const unsent = read_unsent_postgres.unsent
 pub fn unsettled(
   db: pog.Connection,
 ) -> Result(List(Unsettled), storage.Failure) {
-  read_unsettled_postgres.unsettled(db)
-  |> result.map(
-    list.map(_, fn(entry) {
-      Unsettled(
-        request_id: entry.request_id,
-        turn_id: entry.turn_id,
-        route: entry.route,
-        maximum_micro: entry.maximum_micro,
-        age_seconds: entry.age_seconds,
-      )
-    }),
+  use rows <- result.map(read_unsettled_postgres.unsettled(db))
+  use entry <- list.map(rows)
+  Unsettled(
+    request_id: entry.request_id,
+    turn_id: entry.turn_id,
+    route: entry.route,
+    maximum_micro: entry.maximum_micro,
+    age_seconds: entry.age_seconds,
   )
 }
 

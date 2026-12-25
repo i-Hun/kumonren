@@ -35,6 +35,7 @@ max_elixir_lines = 300
 [documentation]
 "AGENTS.md" = 700
 "README.md" = 500
+"DESIGN.md" = 1000
 "docs/VISION.md" = 700
 "docs/ARCHITECTURE.md" = 1600
 "docs/CODE.md" = 1200

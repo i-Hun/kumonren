@@ -6,6 +6,7 @@ Open the address that your company gave you and sign in. On your own computer it
 
 - **New conversation:** say what the agent should do. Choose your personal agent or the agent of a team, and the model if there are several. A conversation keeps its model.
 - **While it works** you can send a correction, or press **Stop**.
+- **Dictate** with the microphone button, if your operator set up dictation.
 - **Under the message box** you see the state and what the conversation has cost.
 - The menu of a conversation renames it or removes it from your list. Removing hides it; it deletes nothing.
 

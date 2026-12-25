@@ -68,6 +68,7 @@ The hub calls an OpenAI-compatible endpoint. A new installation on one computer 
 | `KUMONREN_MODEL_IMAGE_TOKENS` | set it if the model takes images |
 
 Several models, the prompt cache and timeouts: [values.yaml](../../deploy/helm/kumonren/values.yaml).
+Dictation needs a transcription server: `KUMONREN_TRANSCRIPTION_*` ([ADR-0090](../adr/0090-dictation.md)).
 
 ## Tools of MCP servers
 

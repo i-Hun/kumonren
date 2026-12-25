@@ -108,9 +108,10 @@ describe('the list of conversations', () => {
       'page',
       undefined,
     ])
-    expect(links[1]!.classes()).toContain('bg-tint')
+    expect(links[1]!.classes()).toEqual(expect.arrayContaining(['before:w-0.75', 'before:bg-lead']))
+    expect(shown.findAll('li')[1]!.classes()).toContain('has-aria-[current=page]:bg-selected')
     // A title is text, never HTML.
-    expect(links[2]!.text()).toBe(markup)
+    expect(links[2]!.get('span.font-medium').text()).toBe(markup)
     expect(links[2]!.attributes('title')).toBe(markup)
     expect(shown.find('img, b').exists()).toBe(false)
   })
@@ -183,11 +184,11 @@ describe('the list of conversations', () => {
     await flushPromises()
     expect(dialog().text()).toContain('No answer from the hub')
     expect(dialog().find('input').element.value).toBe('Months ')
-    expect(shown.find('a').text()).toBe('Weeks')
+    expect(shown.find('a span.font-medium').text()).toBe('Weeks')
     await dialog().find('form').trigger('submit')
     await closed()
 
-    expect(shown.find('a').text()).toBe('Months')
+    expect(shown.find('a span.font-medium').text()).toBe('Months')
     expect(hub.to('PUT', '/api/v1/sessions/one/title').map(({ body }) => body)).toEqual([
       { title: '' },
       { title: 'Months ' },
@@ -322,8 +323,8 @@ describe('the menu', () => {
     const Twice = defineComponent(() => () => [h(DefaultLayout), h(SideMenu)])
     const shown = await show(Twice)
 
-    expect(shown.findAll('nav[aria-label=Conversations]')).toHaveLength(2)
-    expect(shown.findAll('nav[aria-label=Conversations] a')).toHaveLength(4)
+    expect(shown.findAll('nav[aria-label=Conversations]')).toHaveLength(3)
+    expect(shown.findAll('nav[aria-label=Conversations] a')).toHaveLength(6)
     expect(hub.to('GET', '/api/v1/sessions')).toHaveLength(1)
     const ids = shown.findAll('[id]').map((one) => one.attributes('id'))
     expect(ids).not.toHaveLength(0)
@@ -369,6 +370,7 @@ describe('the header of a conversation', () => {
           profile: 'guided',
           mattermost: false,
           company_sign_in: false,
+          autonomy: 'full',
         }),
       ],
       'GET /api/v1/sessions/one': [json(conversation(done('Hello')))],

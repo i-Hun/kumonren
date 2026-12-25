@@ -28,18 +28,15 @@ watch(
       </NuxtLayout>
     </div>
     <SignIn v-if="session.status === 'out'" />
-    <main v-else-if="session.status !== 'in'" class="mx-auto grid max-w-sm gap-4 px-4 py-24">
-      <UAlert v-if="failure" role="alert" color="error" variant="subtle" :description="failure" />
-      <UAlert
+    <LoneSheet v-else-if="session.status !== 'in'">
+      <ErrorNote v-if="failure" :text="failure" />
+      <ErrorNote
         v-if="session.status === 'unreachable'"
-        color="error"
-        variant="subtle"
-        icon="i-lucide-unplug"
         title="The hub cannot be reached"
-        :description="session.problem ?? undefined"
+        :text="session.problem ?? undefined"
         :actions="[{ label: 'Try again', onClick: () => void session.load() }]"
       />
-      <p v-else role="status" class="text-center text-muted">Loading…</p>
-    </main>
+      <p v-else role="status" class="text-muted">Loading…</p>
+    </LoneSheet>
   </UApp>
 </template>

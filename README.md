@@ -25,11 +25,13 @@ The same in Kubernetes, in a throwaway cluster on your computer. You also need k
 ./deploy/kind/smoke.sh      # checks the hub and the sandboxes
 ```
 
-To install your own code see [the guide](docs/guide/install.md#in-kubernetes). A real cluster needs PostgreSQL 18 and an S3 bucket. Make the namespace and the Secret that [values.yaml](deploy/helm/kumonren/values.yaml) describes, then install a release with two reports to compare, in the format of [these examples](deploy/compose/reports):
+To install your own code see [the guide](docs/guide/install.md#in-kubernetes). A real cluster needs PostgreSQL 18 and an S3 bucket. Make the namespace and the Secret that [values.yaml](deploy/helm/kumonren/values.yaml) describes, then install the chart with two reports to compare, in the format of [these examples](deploy/compose/reports):
+
+No release under the Kumonren name is published yet. From the first one on, set `VERSION` to its number:
 
 ```sh
 kubectl --namespace kumonren create configmap reports --from-file=a.json --from-file=b.json
-helm install kumonren oci://ghcr.io/i-hun/charts/kumonren --version 0.1.0 --namespace kumonren \
+helm install kumonren oci://ghcr.io/i-hun/charts/kumonren --version "$VERSION" --namespace kumonren \
   --set hub.reportsConfigMap=reports
 ```
 
