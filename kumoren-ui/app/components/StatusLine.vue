@@ -30,7 +30,7 @@ const dot = computed(() => {
 
 <template>
   <div class="flex flex-wrap gap-x-4 gap-y-0.5 px-1 pt-2 text-sm text-muted tabular-nums">
-    <span role="status" class="mr-auto font-medium text-highlighted">
+    <span role="status" class="mr-auto font-semibold text-highlighted">
       <UIcon
         v-if="asking"
         name="i-lucide-hand"

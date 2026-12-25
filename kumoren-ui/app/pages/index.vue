@@ -36,7 +36,7 @@ async function open(sent: Address) {
         <h2 class="text-2xl font-extrabold text-balance text-highlighted">
           What should the agent do?
         </h2>
-        <p class="text-lg text-muted">It asks you before it sends anything.</p>
+        <p class="text-muted">It asks you before it sends anything.</p>
       </div>
     </div>
     <footer class="px-3 pt-3 pb-2.5 md:px-6">

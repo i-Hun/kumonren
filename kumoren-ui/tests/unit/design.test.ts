@@ -5,6 +5,7 @@ const root = new URL('../../', import.meta.url)
 const read = (path: string) => readFileSync(new URL(path, root), 'utf8')
 const css = read('app/assets/css/main.css')
 const design = read('../DESIGN.md')
+const errorHover = Number(/hover:bg-error\/(\d+)/.exec(read('app/app.config.ts'))?.[1])
 
 type Theme = Record<string, string>
 
@@ -22,12 +23,11 @@ function theme(selector: string): Theme {
 }
 
 /** The contrast of WCAG 2.2 between two colors. */
-function contrast(one: string, other: string): number {
-  const luminance = (color: string) => {
-    const [red, green, blue] = [1, 3, 5].map((at) => {
-      const part = parseInt(color.slice(at, at + 2), 16) / 255
-      return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4
-    })
+function contrast(one: number[], other: number[]): number {
+  const luminance = (color: number[]) => {
+    const [red, green, blue] = color.map((part) =>
+      part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4,
+    )
     return 0.2126 * red! + 0.7152 * green! + 0.0722 * blue!
   }
   const [dark, light] = [luminance(one), luminance(other)].sort((a, b) => a - b)
@@ -41,7 +41,8 @@ const grounds = ['--ui-bg', '--ui-bg-muted', '--ui-bg-elevated']
 describe.each(Object.entries(themes))('the %s theme', (name, colors) => {
   const color = (token: string) => {
     expect(colors, name).toHaveProperty(token)
-    return colors[token]!
+    const hex = colors[token]!
+    return [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255)
   }
 
   it('has text that is easy to read on every ground', () => {
@@ -54,6 +55,18 @@ describe.each(Object.entries(themes))('the %s theme', (name, colors) => {
       const found = contrast(color('--ui-text-inverted'), color(ground))
       expect(found, `text on ${ground}`).toBeGreaterThan(4.5)
     }
+  })
+
+  it.each([
+    ['--ui-error', errorHover],
+    ['--ui-primary', 75],
+  ] as const)('keeps text readable when hovering over a solid %s button', (token, percent) => {
+    const background = color('--ui-bg')
+    const opacity = percent / 100
+    // We mix sRGB channels. Allow a margin above 4.5 because Tailwind mixes in OKLab.
+    const fill = color(token).map((part, i) => part * opacity + background[i]! * (1 - opacity))
+    expect(contrast(color('--ui-text-inverted'), fill)).toBeGreaterThan(4.7)
+    if (token === '--ui-error') expect(percent).toBe(90)
   })
 
   it('has edges of controls that can be seen', () => {
@@ -82,12 +95,27 @@ describe('DESIGN.md', () => {
         dark: themes.dark[token!],
       })
     }
-    for (const [, name, pixels] of design.matchAll(/\| `(text-\w+)` \| (\d+) px \|/g)) {
+  })
+
+  it('lists all four font sizes', () => {
+    const rows = [...design.matchAll(/\| `(text-\w+)` \| (\d+) px \|/g)]
+    expect(rows).toHaveLength(4)
+    for (const [, name, pixels] of rows) {
       expect(css).toContain(`--${name}: ${Number(pixels) / 16}rem;`)
     }
   })
 
-  it('is followed by every page: no color, size or shadow of its own', () => {
+  it.each([
+    ['--ui-radius', '--ui-radius'],
+    ['max-w-column', '--container-column'],
+    ['max-w-menu', '--container-menu'],
+  ] as const)('matches the size of %s', (name, property) => {
+    const pixels = design.match(new RegExp('`' + name + '` \\((\\d+) px\\)'))?.[1]
+    expect(pixels).toBeDefined()
+    expect(css).toContain(`${property}: ${Number(pixels) / 16}rem;`)
+  })
+
+  it('is followed by every page: no color, size, weight or shadow of its own', () => {
     const files = readdirSync(new URL('app/', root), { recursive: true, encoding: 'utf8' })
     const pages = files.filter((file) => file.endsWith('.vue'))
     expect(pages.length).toBeGreaterThan(30)
@@ -96,6 +124,7 @@ describe('DESIGN.md', () => {
         /\b(text|bg|border|ring|rounded|shadow|max-w|p|m|gap)-\[/,
         /\b(text|bg|border|ring|fill)-[a-z]+-\d{2,3}\b/,
         /\b(text-(warning|success|info|xl|[3-9]xl)|rounded-(lg|xl|[2-9]xl))\b/,
+        /\bfont-(thin|extralight|light|medium|bold|black)\b/,
         /\bshadow-\w|\bstyle="|#[0-9a-f]{6}\b/,
       ]
         .map(({ source }) => source)

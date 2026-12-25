@@ -145,7 +145,7 @@ useWhenSignedIn(() => {
         </template>
         <template v-else-if="state === 'in_review' && mayPublish">
           <UButton :loading="busy" @click="take('publish')">Publish</UButton>
-          <UButton color="error" variant="outline" :loading="busy" @click="take('reject')">
+          <UButton color="neutral" variant="outline" :loading="busy" @click="take('reject')">
             Reject
           </UButton>
         </template>

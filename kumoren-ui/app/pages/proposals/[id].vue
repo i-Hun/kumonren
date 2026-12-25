@@ -108,7 +108,7 @@ useWhenSignedIn(() => {
           <UInput v-model="answer" aria-label="Why not" placeholder="Why not" class="grow" />
           <UButton
             type="submit"
-            color="error"
+            color="neutral"
             variant="outline"
             :loading="busy"
             :disabled="!answer.trim()"

@@ -37,6 +37,7 @@ defineProps<{
   <p v-else-if="turn.state === 'stopped'" class="text-muted">Stopped.</p>
   <ErrorNote
     v-else-if="turn.state === 'failed'"
+    quiet
     title="The agent could not finish"
     :text="`Failed: ${turn.code}`"
   />

@@ -4,12 +4,22 @@ export default defineAppConfig({
   ui: {
     alert: {
       slots: { root: 'p-3', title: 'text-base font-semibold', description: 'opacity-100' },
+      compoundVariants: [{ color: 'error', variant: 'outline', class: { root: 'ring-error' } }],
     },
     badge: {
       defaultVariants: { color: 'neutral', variant: 'soft' },
     },
     button: {
       slots: { base: 'disabled:opacity-40 aria-disabled:opacity-40' },
+      compoundVariants: [
+        {
+          color: 'error',
+          variant: 'solid',
+          // At 75% the white text on red falls below the 4.5:1 contrast it needs.
+          class: 'hover:bg-error/90 active:bg-error/90',
+        },
+        { color: 'error', variant: 'outline', class: 'ring-error' },
+      ],
     },
     chatPrompt: {
       slots: { root: 'before:hidden' },

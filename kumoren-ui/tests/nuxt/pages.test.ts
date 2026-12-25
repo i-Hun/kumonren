@@ -122,10 +122,17 @@ describe('a turn', () => {
     expect(shown.find('img').exists()).toBe(false)
   })
 
+  it('shows a past failure without announcing it as a new alert', async () => {
+    const props = { turn: turn({ state: 'failed', code: 'no_reports' }), liveText: '' }
+    const shown = await mountSuspended(TurnView, { props })
+    expect(shown.text()).toContain('The agent could not finish')
+    expect(shown.text()).toContain('Failed: no_reports')
+    expect(shown.find('[role="alert"]').exists()).toBe(false)
+  })
+
   it('says how it ended', async () => {
     const text = async (fields: object) =>
       (await mountSuspended(TurnView, { props: { turn: turn(fields), liveText: '' } })).text()
-    expect(await text({ state: 'failed', code: 'no_reports' })).toContain('Failed: no_reports')
     expect(await text({ state: 'stopped' })).toContain('Stopped.')
     expect(await text({ state: 'stopping' })).toContain('Stopping…')
     expect(await text({ state: 'waiting' })).toContain('no longer takes an answer')
@@ -173,6 +180,7 @@ describe('the card of a question', () => {
     const props = { approval: { ...approval, earlier_outcome_unknown: true }, turnId: 't1' }
     const card = await mountSuspended(ApprovalCard, { props })
     expect(card.text()).toContain('it may have been sent')
+    expect(card.find('[role="alert"]').exists()).toBe(false)
   })
 })
 

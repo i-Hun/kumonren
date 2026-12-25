@@ -27,6 +27,7 @@ function answer(decision: Decision) {
     }}</pre>
     <ErrorNote
       v-if="approval.earlier_outcome_unknown"
+      quiet
       text="The outcome of an earlier call of this tool is unknown: it may have been sent."
     />
     <p class="text-sm text-muted">
