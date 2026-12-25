@@ -7,6 +7,8 @@ import gleam/bit_array
 import gleam/erlang/process.{type Pid}
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/otp/actor
+import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
 import gleam/string
 import mcp_hub/decide_call/handler
@@ -37,7 +39,18 @@ pub type Channel {
   )
 }
 
-pub fn start(
+pub fn supervised(
+  channel: Channel,
+  calls: ports.Calls,
+  report: fn(String) -> Nil,
+) -> ChildSpecification(Nil) {
+  use <- supervision.supervisor
+  start(channel, calls, report)
+  |> result.map(fn(pid) { actor.Started(pid:, data: Nil) })
+  |> result.map_error(actor.InitFailed)
+}
+
+fn start(
   channel: Channel,
   calls: ports.Calls,
   report: fn(String) -> Nil,
@@ -131,6 +144,7 @@ fn refuse(refusal: handler.Refusal, report: fn(String) -> Nil) -> BitArray {
     handler.Caller(ports.TurnOver) -> "turn_over"
     handler.Offer(offered.NoSuchTool) -> "unknown_tool"
     handler.NeedsYes -> "needs_yes"
+    handler.NotConnected -> "not_connected"
     handler.Caller(ports.CallUndecided)
     | handler.Offer(offered.Store(ports.StoreUnavailable)) -> "try_again"
     handler.Moved(server:) -> {

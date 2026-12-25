@@ -73,6 +73,8 @@ const texts: Record<string, string> = {
   id_reused: 'An earlier try with other words arrived. Send again to propose these too.',
   already_decided: 'Somebody decided about it before.',
   check_failed: 'The text did not pass the check.',
+  unknown_server: 'There is no such service, or it is not for you.',
+  no_public_address: 'The hub does not know its own address. Tell whoever runs Kumoren.',
   unknown_task: 'There is no such task on this board.',
   not_allowed: 'The task does not allow this as it is now.',
   stale_claim: 'Somebody else moved the task on meanwhile.',
