@@ -117,7 +117,7 @@ describe('people', () => {
 
     await button('Shut out Bob')!.trigger('click')
     await vi.waitFor(() => expect(dialog()?.textContent).toContain('Shut out Bob?'))
-    expect(dialog()!.textContent).toContain('the roles do not come back')
+    expect(dialog()!.textContent).toContain('the keys and roles do not come back')
     await answerDialog('Cancel')
 
     expect(changesOf(asked)).toEqual([])

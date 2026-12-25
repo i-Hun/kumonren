@@ -36,8 +36,8 @@ const waiting = computed(() => found.value.filter((person) => person.access === 
 const others = computed(() => found.value.filter((person) => person.access !== 'waiting'))
 const consequence = computed(() =>
   asked.value?.id === session.person?.id
-    ? 'You are signed out at once, and only another administrator can let you in again.'
-    : 'Their sessions end now, and they lose every role. You can let them in again, but the roles do not come back.',
+    ? 'You are signed out at once, your keys for programs are revoked, and only another administrator can let you in again.'
+    : 'Their sessions end now, their keys for programs are revoked, and they lose every role. You can let them in again, but the keys and roles do not come back.',
 )
 
 /** Reads the list. Nobody but an administrator may, so nobody else asks. A
