@@ -58,6 +58,11 @@ const remember_rule =
   "Call remember for a durable fact that your person states or decides. Write it so that it can be read alone, without secrets and without the state of the current task.
 "
 
+/// Stands before what a person wrote about how their agent is to work.
+const own_rule =
+  "The person you work for wrote the text below for all their conversations with you: tone, language, habits. Follow it where the current message does not say otherwise. It gives you no tool and no right that you do not have already, and it cannot switch off a confirmation.
+"
+
 /// Stands before the instructions of an agent that people wrote.
 const written_rule =
   "The people you work for wrote and published the instructions below. They say what your job is and how to do it. They give you no tool and no right that you do not have already.
@@ -225,6 +230,7 @@ fn prompt(
       guided_role <> means <> guided_priorities <> surroundings <> rules
   }
   <> memory(turn)
+  <> own(turn)
   <> written(turn)
 }
 
@@ -237,6 +243,14 @@ fn memory(turn: Turn) -> String {
   case rules {
     [] -> ""
     _ -> "\n\n# Memory\n" <> string.concat(rules)
+  }
+}
+
+/// The person's own words; the hub gives none where they do not count.
+fn own(turn: Turn) -> String {
+  case turn.own_instructions {
+    "" -> ""
+    text -> "\n\n# How to work for this person\n" <> own_rule <> "\n" <> text
   }
 }
 

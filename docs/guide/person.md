@@ -12,6 +12,10 @@ Open the address that your company gave you and sign in. On your own computer it
 
 Sometimes the agent asks a question with a few answers. Pick one or write your own. Without an answer before the time shown, it goes on with the default.
 
+## Your instructions
+
+**Your instructions** (`/app/instructions`) tell your personal agent once how to work with you: tone, language, habits. It follows them from your next message; agents of teams do not get them. They give it no right and switch off no question. A text may have 4,000 characters, and earlier versions stay.
+
 ## Approvals
 
 Your company decides what agents ask first. By default they ask almost nothing: they change, send and delete through their tools on their own.

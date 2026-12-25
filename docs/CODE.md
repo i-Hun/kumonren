@@ -14,6 +14,7 @@ packages/sessions/   inbox, turns, checked exchanges and summaries
 packages/audit/      append-only turn events and action log, without text
 packages/history/    turn messages, model working copy and streamed text
 packages/images/     images for the model
+packages/instructions/ persons' habits
 packages/files/      files of conversations
 packages/objects/    large bytes in an S3 bucket
 packages/agent_loop/ model requests, base tools, calls and answer checks

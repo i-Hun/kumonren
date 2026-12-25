@@ -48,6 +48,7 @@ const pages = computed(() =>
     { label: 'Teams', icon: 'i-lucide-users', to: '/teams' },
     { label: 'Keys for programs', icon: 'i-lucide-key-round', to: '/keys', exact: true },
     { label: 'Your accounts', icon: 'i-lucide-plug', to: '/connections', exact: true },
+    { label: 'Your instructions', icon: 'i-lucide-notebook-pen', to: '/instructions', exact: true },
     ...(agents.value?.mattermost
       ? [{ label: agents.value.chat ?? 'Chat', icon: 'i-lucide-link', to: '/mattermost' }]
       : []),

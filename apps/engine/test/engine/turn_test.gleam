@@ -14,6 +14,7 @@ fn claimed(reports: List(String)) -> hub_client.Turn {
   hub_client.Turn(
     check: None,
     script: None,
+    own_instructions: "",
     vision: hub_client.TextOnly,
     agent: None,
     profile: model_profile.Guided,

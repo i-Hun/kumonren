@@ -18,6 +18,7 @@ import hub/conversation_api
 import hub/conversation_list_api
 import hub/dictation_api
 import hub/hosts_api
+import hub/instructions_api
 import hub/key_access
 import hub/keys_api
 import hub/memory_api
@@ -110,6 +111,8 @@ pub fn routes() -> List(Route) {
     ),
     Route(Post, ["mattermost", "code"], Answer(account_api.link_code)),
     Route(Delete, ["mattermost"], Answer(account_api.unlink)),
+    Route(Get, ["instructions"], Answer(instructions_api.read)),
+    Route(Put, ["instructions"], Answer(instructions_api.write)),
     Route(Get, ["background"], Answer(account_api.background)),
     Route(Put, ["background"], Answer(account_api.put_background)),
     Route(Get, ["keys"], Answer(keys_api.index)),

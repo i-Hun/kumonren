@@ -14,7 +14,7 @@ Sources: Omnara [sending-input.mdx](https://github.com/omnara-ai/omnara/blob/8e0
 | Questions to the person with choices | yes | partial | no | #284 | t_7a4ca29a |
 | Voice dictation | no | partial | yes | #229 | t_9f88ef5d |
 | Web UI on a phone | partial | no | no | #306 | t_edf8005e |
-| Personal instructions | yes | yes | no | #228 | t_a22a1670 |
+| Personal instructions | yes | yes | yes | — | — |
 | Mattermost direct messages | no | no | yes | — | — |
 | Slack | yes | yes | yes | — | — |
 | Microsoft Teams | no | yes | no | #299 | t_7d104cfd |
