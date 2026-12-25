@@ -27,6 +27,11 @@ TOOLS = [
          ["project_id", "branch", "start_branch", "commit_message", "actions"]),
     tool("save_merge_request", "Open or change a merge request",
          ["project_id", "source_branch", "target_branch", "title"], readOnlyHint=False),
+    tool("get_pipeline", "See how the tests of a branch went", ["project_id", "ref"],
+         readOnlyHint=True),
+    tool("create_note", "Write under a merge request",
+         ["project_id", "merge_request_iid", "body"]),
+    tool("delete_branch", "Delete a branch", ["project_id", "branch"], destructiveHint=True),
 ]
 
 
@@ -65,7 +70,10 @@ def stubs():
         *(stub("tools/call", says(text), name="get_repository_file", file=path)
           for path, text in FILES.items()),
         stub("tools/call", says('{"id":"c0ffee"}'), name="add_commit"),
-        stub("tools/call", says('{"iid":7}'), name="save_merge_request"),
+        stub("tools/call", says('{"iid":7,"web_url":"http://code/7"}'),
+             name="save_merge_request"),
+        stub("tools/call", says('{"status":"success"}'), name="get_pipeline"),
+        stub("tools/call", says('{"id":1}'), name="create_note"),
         {"priority": 9, "request": {"method": "ANY", "urlPath": "/mcp"},
          "response": {"status": 401}},
         {"priority": 5, "request": {"method": "DELETE", "urlPath": "/mcp"},

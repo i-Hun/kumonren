@@ -44,14 +44,7 @@ pub fn allow_calls(
   turn_id: String,
   calls: List(#(String, String, String)),
 ) -> Result(Nil, ports.StoreError) {
-  use digests <- result.try(
-    list.try_map(calls, fn(call) {
-      let #(request_id, tool, arguments) = call
-      use _ <- result.try(domain.check_identifier(request_id, "request_id"))
-      domain.action(turn_id:, tool:, arguments:) |> result.map(domain.digest)
-    })
-    |> result.map_error(ports.Refused),
-  )
+  use digests <- result.try(list.try_map(calls, digest(turn_id, _)))
   let ids = list.map(calls, fn(call) { call.0 })
   let tools = list.map(calls, fn(call) { call.1 })
   let inputs = list.map(calls, fn(call) { call.2 })
@@ -62,6 +55,32 @@ pub fn allow_calls(
     True -> Ok(Nil)
     False -> Error(ports.StoreDefect(detail: "a call of the list has no yes"))
   }
+}
+
+/// A yes for one call of a plan whose yes is used up and not too old. A call that
+/// has one keeps it.
+pub fn allow_step(
+  db: pog.Connection,
+  plan_id: String,
+  turn_id: String,
+  call: #(String, String, String),
+) -> Result(Nil, ports.StoreError) {
+  let #(id, tool, arguments) = call
+  use digest <- result.try(digest(turn_id, call))
+  sql.allow_step(db, plan_id, turn_id, id, tool, arguments, digest)
+  |> shared.query
+  |> result.replace(Nil)
+}
+
+fn digest(
+  turn_id: String,
+  call: #(String, String, String),
+) -> Result(String, ports.StoreError) {
+  let #(request_id, tool, arguments) = call
+  domain.check_identifier(request_id, "request_id")
+  |> result.try(fn(_) { domain.action(turn_id:, tool:, arguments:) })
+  |> result.map(domain.digest)
+  |> result.map_error(ports.Refused)
 }
 
 /// `None` without a record, `Some(None)` for a record without a result.
