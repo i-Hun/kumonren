@@ -25,6 +25,8 @@ import triggers/runs/postgres as runs
 
 pub const prompt_limit = domain.prompt_limit
 
+pub const script_limit = domain.script_limit
+
 pub const per_person = domain.per_person
 
 pub type Plan =
@@ -72,6 +74,7 @@ pub fn code(invalid: Invalid) -> String {
     domain.UnknownZone -> "unknown_zone"
     domain.NeverStarts -> "never_starts"
     domain.InvalidHeader -> "invalid_header"
+    domain.InvalidScript -> "invalid_script"
   }
 }
 
@@ -322,6 +325,24 @@ pub fn receive(
       receiving.NotStored(failure) -> NotTaken(failure)
     }
   })
+}
+
+/// Says where a run with a script goes, before its message is stored.
+pub fn bind(
+  db: pog.Connection,
+  run: Waiting,
+  session_id session_id: String,
+  message message: String,
+) -> Result(Nil, storage.Failure) {
+  runs.bind(db, run.trigger_id, run.slot, session_id, message)
+}
+
+/// The messages of runs with a script in this session, each with its script.
+pub fn scripts(
+  db: pog.Connection,
+  session_id: String,
+) -> Result(List(#(String, String)), storage.Failure) {
+  runs.scripts(db, session_id)
 }
 
 /// The newest runs of a trigger of this person.

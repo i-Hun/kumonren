@@ -338,7 +338,11 @@ describe('the pages', () => {
   })
 
   it('of the sign-in lead to the company and remember the address', async () => {
-    useSessionStore().way = { kind: 'company', path: '/login/company?to=app' }
+    useSessionStore().way = {
+      kind: 'company',
+      path: '/login/company?to=app',
+      terminal_path: '/login/terminal',
+    }
     const page = await mountSuspended(SignIn, { route: '/c/one' })
     const link = page.find('a[href="/login/company?to=app"]')
     expect(link.text()).toBe('Sign in with your company account')

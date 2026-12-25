@@ -14,6 +14,7 @@ gleam_otp = ">= 1.3.0 and < 2.0.0"
 gleam_stdlib = ">= 1.0.0 and < 2.0.0"
 gleam_time = ">= 1.12.0 and < 2.0.0"
 identity = { path = "../../packages/identity" }
+metrics = { path = "../../packages/metrics" }
 mist = ">= 6.0.3 and < 7.0.0"
 sandbox = { path = "../../packages/sandbox" }
 wisp = ">= 2.2.2 and < 3.0.0"

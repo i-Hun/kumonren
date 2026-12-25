@@ -6,6 +6,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleam/uri
+import metrics
 import sandbox
 
 /// The settings of the launcher.
@@ -22,6 +23,8 @@ pub type Config {
     idle_seconds: Int,
     bind: String,
     port: Int,
+    /// Where the operator reads the metrics, or nowhere.
+    metrics_port: Option(Int),
   )
 }
 
@@ -143,7 +146,12 @@ pub fn read(get: fn(String) -> Option(String)) -> Result(Config, ConfigError) {
   use memory_mb <- result.try(number("SANDBOX_MEMORY_MB", 1024))
   use cpus <- result.try(number("SANDBOX_CPUS", 1))
   use idle_seconds <- result.try(number("SANDBOX_IDLE_SECONDS", 1800))
-  use port <- result.map(number("PORT", 4100))
+  use port <- result.try(number("PORT", 4100))
+  use metrics_port <- result.map(
+    get("KUMONREN_METRICS_PORT")
+    |> metrics.port
+    |> result.replace_error(Invalid("KUMONREN_METRICS_PORT")),
+  )
   let bind = get("BIND") |> option.unwrap("127.0.0.1")
   Config(
     token:,
@@ -155,6 +163,7 @@ pub fn read(get: fn(String) -> Option(String)) -> Result(Config, ConfigError) {
     idle_seconds:,
     bind:,
     port:,
+    metrics_port:,
   )
 }
 

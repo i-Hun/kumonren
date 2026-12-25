@@ -8,6 +8,7 @@ import gleam/int
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import metrics
 
 /// The settings of one engine process.
 pub type Config {
@@ -19,6 +20,9 @@ pub type Config {
     /// Whether the remaining tool batches end before a correction is applied.
     steer_policy: agent_loop.SteerPolicy,
     concurrency: Int,
+    /// Where probes and the operator ask, or nowhere.
+    metrics_port: Option(Int),
+    bind: String,
   )
 }
 
@@ -63,8 +67,21 @@ pub fn read(get: fn(String) -> Option(String)) -> Result(Config, ConfigError) {
         _ -> Error(Invalid(limit))
       }
   }
-  use concurrency <- result.map(workers)
-  Config(hub_url: url, engine_token:, steer_policy:, concurrency:)
+  use concurrency <- result.try(workers)
+  use metrics_port <- result.map(
+    get("KUMONREN_METRICS_PORT")
+    |> metrics.port
+    |> result.replace_error(Invalid("KUMONREN_METRICS_PORT")),
+  )
+  let bind = get("BIND") |> option.unwrap("127.0.0.1")
+  Config(
+    hub_url: url,
+    engine_token:,
+    steer_policy:,
+    concurrency:,
+    metrics_port:,
+    bind:,
+  )
 }
 
 fn reject_slash(

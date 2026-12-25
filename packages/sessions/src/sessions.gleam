@@ -15,6 +15,7 @@ import sessions/conversation
 import sessions/conversation_list/postgres as conversation_list
 import sessions/domain
 import sessions/fail_turn/handler as fail
+import sessions/measure/postgres as measure_postgres
 import sessions/open_turn/handler as open_handler
 import sessions/ports
 import sessions/read_session/handler as read_handler
@@ -31,13 +32,11 @@ import sessions/stop_turn/handler as stop_handler
 import sessions/store
 import storage
 
-/// Where messages are accepted. Its functions are for this module; other
-/// packages only pass it on.
+/// Where messages are accepted. Other packages only pass it on.
 pub type MessageStore =
   ports.MessageStore
 
-/// Where turns are kept. Its functions are for this module; other packages only
-/// pass it on.
+/// Where turns are kept. Other packages only pass it on.
 pub type TurnStore =
   ports.TurnStore
 
@@ -504,6 +503,12 @@ pub fn save_summary(
     Error(storage.Defect(detail)) -> Error(StoreDefect(detail))
   }
 }
+
+/// For the operator: the turns of all sessions and whether the database answers.
+pub type Load =
+  measure_postgres.Load
+
+pub const measures = measure_postgres.reads
 
 /// Only the session owner may see the private draft in `Done`.
 pub fn read_session(
