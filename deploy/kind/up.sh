@@ -1,5 +1,5 @@
 #!/bin/sh
-# Starts Kumoren in a throwaway Kubernetes cluster on this computer.
+# Starts Kumonren in a throwaway Kubernetes cluster on this computer.
 # Needs Docker, kind, kubectl, Helm and jq. Run it again to install your changes.
 # KUBERNETES=1.32.1 takes the oldest version the charts accept.
 set -eu
@@ -12,14 +12,14 @@ case "$version" in
 esac
 node="kindest/node:v$version@sha256:$digest"
 tag="$(date +%s)"
-kube() { kubectl --context kind-kumoren --namespace kumoren "$@"; }
+kube() { kubectl --context kind-kumonren --namespace kumonren "$@"; }
 . deploy/kind/secrets.sh
 
-kind get clusters 2>/dev/null | grep -qx kumoren ||
-  kind create cluster --name kumoren --image "$node" --config deploy/kind/cluster.yaml --wait 120s
+kind get clusters 2>/dev/null | grep -qx kumonren ||
+  kind create cluster --name kumonren --image "$node" --config deploy/kind/cluster.yaml --wait 120s
 running="$(kube version -o json | jq -r .serverVersion.gitVersion)"
 [ "$running" = "v$version" ] || {
-  echo "The cluster runs $running, not v$version. Set KUBERNETES or remove it: kind delete cluster --name kumoren" >&2
+  echo "The cluster runs $running, not v$version. Set KUBERNETES or remove it: kind delete cluster --name kumonren" >&2
   exit 1
 }
 # The network plugin in the 1.32.1 image lets a pod reach the Kubernetes API past
@@ -30,28 +30,28 @@ if [ "$version" = 1.32.1 ]; then
   kube -n kube-system rollout status daemonset/kindnet --timeout 180s
 fi
 for app in hub engine launcher; do
-  docker build -f deploy/app.Dockerfile --build-arg "APP=$app" -t "kumoren-$app:$tag" \
+  docker build -f deploy/app.Dockerfile --build-arg "APP=$app" -t "kumonren-$app:$tag" \
     --secret id=HEXPM_READ_API_KEY,env=HEXPM_READ_API_KEY .
 done
-docker build -f deploy/migrate.Dockerfile -t "kumoren-migrate:$tag" .
-docker build -f deploy/sandbox.Dockerfile -t "kumoren-sandbox:$tag" .
+docker build -f deploy/migrate.Dockerfile -t "kumonren-migrate:$tag" .
+docker build -f deploy/sandbox.Dockerfile -t "kumonren-sandbox:$tag" .
 for part in hub engine launcher migrate sandbox; do
-  kind load docker-image --name kumoren "kumoren-$part:$tag"
+  kind load docker-image --name kumonren "kumonren-$part:$tag"
 done
 
-if ! kube get secret kumoren >/dev/null 2>&1; then
+if ! kube get secret kumonren >/dev/null 2>&1; then
   create_secrets
 elif ! kube get secret garage >/dev/null 2>&1; then
-  echo "This cluster is older than its S3 server. Remove it: kind delete cluster --name kumoren" >&2
+  echo "This cluster is older than its S3 server. Remove it: kind delete cluster --name kumonren" >&2
   exit 1
 else
-  kube patch secret kumoren --type=merge -p '{"stringData":{"KUMOREN_MODEL_URL":"http://provider:8080/v1","KUMOREN_CONTEXT_TOKENS":"32000","KUMOREN_TURN_REQUEST_LIMIT":"12","KUMOREN_MODEL_PROFILE":"guided"}}'
+  kube patch secret kumonren --type=merge -p '{"stringData":{"KUMONREN_MODEL_URL":"http://provider:8080/v1","KUMONREN_CONTEXT_TOKENS":"32000","KUMONREN_TURN_REQUEST_LIMIT":"12","KUMONREN_MODEL_PROFILE":"guided"}}'
 fi
 # A cluster of an earlier run has no keys for MCP servers yet.
-if [ -z "$(kube get secret kumoren -o 'jsonpath={.data.KUMOREN_MCP_SECRET}')" ]; then
+if [ -z "$(kube get secret kumonren -o 'jsonpath={.data.KUMONREN_MCP_SECRET}')" ]; then
   key() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
-  kube patch secret kumoren --type=merge \
-    -p "{\"stringData\":{\"KUMOREN_MCP_SECRET\":\"$(key)\",\"KUMOREN_MCP_SESSION_KEY\":\"$(key)\"}}"
+  kube patch secret kumonren --type=merge \
+    -p "{\"stringData\":{\"KUMONREN_MCP_SECRET\":\"$(key)\",\"KUMONREN_MCP_SESSION_KEY\":\"$(key)\"}}"
 fi
 kube apply -f deploy/kind/provider.yaml
 kube apply -f deploy/kind/postgres.yaml
@@ -61,15 +61,15 @@ kube rollout status deployment/postgres --timeout 180s
 kube rollout status deployment/garage --timeout 180s
 # The restore drill answers questions of the agent, so this level asks them.
 # Here the operator is also the cluster administrator. Keep the two installs separate.
-helm template kumoren deploy/admission --namespace kumoren --kube-version "$version" \
-  -f deploy/helm/kumoren/values.yaml --set "images.sandbox=kumoren-sandbox:$tag" |
+helm template kumonren deploy/admission --namespace kumonren --kube-version "$version" \
+  -f deploy/helm/kumonren/values.yaml --set "images.sandbox=kumonren-sandbox:$tag" |
   kube apply -f -
-helm upgrade --install kumoren deploy/helm/kumoren \
-  --kube-context kind-kumoren --namespace kumoren --wait --timeout 2m \
-  --set "images.hub=kumoren-hub:$tag" --set "images.migrate=kumoren-migrate:$tag" \
-  --set "images.engine=kumoren-engine:$tag" \
-  --set launcher.enabled=true --set "images.launcher=kumoren-launcher:$tag" \
+helm upgrade --install kumonren deploy/helm/kumonren \
+  --kube-context kind-kumonren --namespace kumonren --wait --timeout 2m \
+  --set "images.hub=kumonren-hub:$tag" --set "images.migrate=kumonren-migrate:$tag" \
+  --set "images.engine=kumonren-engine:$tag" \
+  --set launcher.enabled=true --set "images.launcher=kumonren-launcher:$tag" \
   --set mcp.enabled=true \
   --set hub.autonomy=read \
-  --set "images.sandbox=kumoren-sandbox:$tag"
-echo "Kumoren runs in kind. Check it: deploy/kind/smoke.sh. Remove it: kind delete cluster --name kumoren"
+  --set "images.sandbox=kumonren-sandbox:$tag"
+echo "Kumonren runs in kind. Check it: deploy/kind/smoke.sh. Remove it: kind delete cluster --name kumonren"

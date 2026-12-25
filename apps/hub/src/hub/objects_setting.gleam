@@ -1,6 +1,6 @@
 //// The settings of the S3 bucket that holds the content of files (ADR-0071).
 //// Any S3 server will do, and the hub does not know which one it is. To change
-//// it, the settings of the earlier one go to `KUMOREN_S3_OLD_`.
+//// it, the settings of the earlier one go to `KUMONREN_S3_OLD_`.
 
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -23,10 +23,10 @@ pub fn refusal_to_string(refusal: Refusal) -> String {
 
 /// Gives the bucket, or the first setting that is missing or wrong.
 pub fn read(get: Get) -> Result(Bucket, Problem) {
-  use current <- result.try(settings(get, "KUMOREN_S3_"))
-  use earlier <- result.map(case get("KUMOREN_S3_OLD_URL") {
+  use current <- result.try(settings(get, "KUMONREN_S3_"))
+  use earlier <- result.map(case get("KUMONREN_S3_OLD_URL") {
     None | Some("") -> Ok(None)
-    Some(_) -> settings(get, "KUMOREN_S3_OLD_") |> result.map(Some)
+    Some(_) -> settings(get, "KUMONREN_S3_OLD_") |> result.map(Some)
   })
   objects.bucket(current, earlier:)
 }

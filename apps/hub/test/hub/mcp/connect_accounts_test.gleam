@@ -148,7 +148,7 @@ fn step(
 fn done(context: Context, cookies: Cookies) -> Cookies {
   let #(body, cookies) = advance(context, cookies)
   assert body == "{\"address\":\"/app/\"}"
-  assert !dict.has_key(cookies, "__Host-kumoren_accounts")
+  assert !dict.has_key(cookies, "__Host-kumonren_accounts")
   cookies
 }
 
@@ -191,7 +191,7 @@ pub fn the_web_interface_advances_only_a_signed_run_test() -> Nil {
   assert after == cookies
   let request =
     api_session_support.with_key(request, form_key(context, cookies))
-  let nobody = dict.delete(cookies, "__Host-kumoren")
+  let nobody = dict.delete(cookies, "__Host-kumonren")
   let #(refused, after) = send(context, nobody, request)
   assert refused.status == 401
   assert response.get_header(refused, "refresh") == Error(Nil)
@@ -281,7 +281,7 @@ pub fn a_way_that_goes_on_brings_nothing_back_test() -> Nil {
 pub fn only_a_sign_in_starts_it_test() -> Nil {
   use context, _ <- with_servers
   let cookies = sign_in(context, "/login/company")
-  let name = "__Host-kumoren_accounts"
+  let name = "__Host-kumonren_accounts"
   let assert Ok(run) = dict.get(cookies, name)
   use cookies <- list.each([
     dict.delete(cookies, name),

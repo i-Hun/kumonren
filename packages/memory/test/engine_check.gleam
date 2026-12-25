@@ -3,11 +3,11 @@
 //// engine and leaves it empty, and it writes people and records into the
 //// database, so give it a server and a database of its own.
 ////
-//// DATABASE_URL and KUMOREN_TEST_ENGINE:
-//// - `hindsight`, with KUMOREN_TEST_HINDSIGHT_URL and
-////   KUMOREN_TEST_HINDSIGHT_KEY;
-//// - `postgres`, with KUMOREN_TEST_EMBEDDINGS_URL and
-////   KUMOREN_TEST_RERANKER_URL;
+//// DATABASE_URL and KUMONREN_TEST_ENGINE:
+//// - `hindsight`, with KUMONREN_TEST_HINDSIGHT_URL and
+////   KUMONREN_TEST_HINDSIGHT_KEY;
+//// - `postgres`, with KUMONREN_TEST_EMBEDDINGS_URL and
+////   KUMONREN_TEST_RERANKER_URL;
 //// - `switch`, with all four: from each of the two engines to the other.
 
 import envoy
@@ -38,7 +38,7 @@ fn to_string(reason: NotRun) -> String {
 pub fn main() -> Nil {
   let checked = {
     use _ <- result.try(setting("DATABASE_URL"))
-    use name <- result.try(setting("KUMOREN_TEST_ENGINE"))
+    use name <- result.try(setting("KUMONREN_TEST_ENGINE"))
     use check <- result.map(chosen(name))
     db.with_db(check)
     name
@@ -86,14 +86,14 @@ fn chosen(name: String) -> Result(fn(pog.Connection) -> Nil, NotRun) {
 }
 
 fn hindsight() -> Result(Engine, NotRun) {
-  use url <- result.try(setting("KUMOREN_TEST_HINDSIGHT_URL"))
-  use key <- result.map(setting("KUMOREN_TEST_HINDSIGHT_KEY"))
+  use url <- result.try(setting("KUMONREN_TEST_HINDSIGHT_URL"))
+  use key <- result.map(setting("KUMONREN_TEST_HINDSIGHT_KEY"))
   memory.hindsight(url:, key:, timeout_ms:)
 }
 
 fn postgres() -> Result(fn(pog.Connection) -> Engine, NotRun) {
-  use embeddings_url <- result.try(setting("KUMOREN_TEST_EMBEDDINGS_URL"))
-  use reranker_url <- result.map(setting("KUMOREN_TEST_RERANKER_URL"))
+  use embeddings_url <- result.try(setting("KUMONREN_TEST_EMBEDDINGS_URL"))
+  use reranker_url <- result.map(setting("KUMONREN_TEST_RERANKER_URL"))
   fn(db) {
     memory.postgres_engine(db, embeddings_url:, reranker_url:, timeout_ms:)
   }

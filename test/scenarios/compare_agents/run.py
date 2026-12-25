@@ -1,26 +1,26 @@
 #!/usr/bin/env python3
-r"""Compares Kumoren with oh-my-pi: the same tasks, model, limits and count.
+r"""Compares Kumonren with oh-my-pi: the same tasks, model, limits and count.
 
 run.py self-check                 the tasks themselves, without any model
 run.py run --agent AGENT ...      one agent through the tasks; costs money
-                                  kumoren also takes --profile free|guided
+                                  kumonren also takes --profile free|guided
 
 Results: results.csv (one row per attempt). See PR #154 for the full report.
 The series profile-free and profile-guided compare the two model profiles of
-Kumoren on the prompts of 13c45a1; a later prompt change is not measured.
+Kumonren on the prompts of 13c45a1; a later prompt change is not measured.
 The checker scores the workspace even if the agent timed out or failed.
 Steps count model requests, not tools. Costs include estimates when usage
 is missing. Off-peak USD removes the weekday peak multiplier.
 
 Series         Passed  Requests  Tool calls  Seconds  USD at run time  Off-peak USD
 omp             33/36       281         273   4843.3         0.421547      0.421547
-kumoren-main    33/36       710         753   5808.4         0.489752      0.489752
+kumonren-main    33/36       710         753   5808.4         0.489752      0.489752
 fixed           36/36       735         774   6158.8         1.034925      0.522871
 integrated       9/12       207         210   2762.5         0.397508      0.231254
 final           11/12       232         241   1721.1         0.167191      0.167191
 
 Reproduce from the repository root on a dedicated disposable Docker Compose host with
-the Kumoren Compose prerequisites. Set DEEPSEEK_API_KEY privately in the
+the Kumonren Compose prerequisites. Set DEEPSEEK_API_KEY privately in the
 environment and OMP_BINARY to the absolute path of the standalone omp binary.
 Do not publish the private logs. Start with the offline checks:
 
@@ -33,7 +33,7 @@ Paid example (one round per agent; use a fresh output directory each round):
     umask 077
     out=$(mktemp -d)
     mkdir "$out/logs"
-    for agent in omp "kumoren --profile free" "kumoren --profile guided"; do
+    for agent in omp "kumonren --profile free" "kumonren --profile guided"; do
       python3 -B "$suite/run.py" run --agent $agent --logs "$out/logs" \
         --out "$out/${agent##* }.jsonl" --budget-micro 2000000 || break
     done
@@ -122,8 +122,8 @@ def outside(path):
 
 
 def run(options):
-    if (options.agent == "kumoren") != (options.profile is not None):
-        raise SystemExit("--profile is required for kumoren and refused for any other agent")
+    if (options.agent == "kumonren") != (options.profile is not None):
+        raise SystemExit("--profile is required for kumonren and refused for any other agent")
     tasks = options.task or TASKS
     if len(set(tasks)) != len(tasks):
         raise SystemExit("duplicate task names are not allowed")
@@ -253,7 +253,7 @@ def main():
     commands.add_parser("self-check")
     running = commands.add_parser("run")
     running.add_argument("--agent", choices=AGENTS, required=True)
-    running.add_argument("--profile", choices=["free", "guided"], help="model profile of kumoren")
+    running.add_argument("--profile", choices=["free", "guided"], help="model profile of kumonren")
     running.add_argument("--task", action="extend", nargs="+", choices=TASKS, metavar="NAME")
     running.add_argument("--logs", required=True, metavar="DIR")
     running.add_argument("--out", required=True, metavar="FILE.jsonl")

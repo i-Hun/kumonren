@@ -1,6 +1,6 @@
 # ADR-0053: A skill is `SKILL.md` with text files, stored as one text
 
-Status: accepted by the owner 2026-12-23. Fills in [ADR-0016](0016-registry-in-hub-postgres.md) for skills. Needed by [#63](https://github.com/i-Hun/kumoren/issues/63).
+Status: accepted by the owner 2026-12-23. Fills in [ADR-0016](0016-registry-in-hub-postgres.md) for skills. Needed by [#63](https://github.com/i-Hun/kumonren/issues/63).
 
 ## Context
 A skill is instructions for a model, often with reference tables and templates beside them. The registry stores a version as one text of up to a megabyte with one digest. How several files become a version was open, and with it what the check before publishing has to read.

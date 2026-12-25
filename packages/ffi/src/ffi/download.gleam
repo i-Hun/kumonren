@@ -40,7 +40,7 @@ pub fn get(
   let monitor = process.monitor(reader)
   let headers = [
     #("host", host),
-    #("user-agent", "kumoren"),
+    #("user-agent", "kumonren"),
     #("connection", "close"),
   ]
   let server_name =

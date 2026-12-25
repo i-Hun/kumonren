@@ -10,15 +10,15 @@ import hub/config.{Invalid, Missing}
 import hub/memory_setting.{Hindsight, Postgres}
 import hub/support
 
-const engine = "KUMOREN_MEMORY_ENGINE"
+const engine = "KUMONREN_MEMORY_ENGINE"
 
-const url = "KUMOREN_HINDSIGHT_URL"
+const url = "KUMONREN_HINDSIGHT_URL"
 
-const key = "KUMOREN_HINDSIGHT_KEY"
+const key = "KUMONREN_HINDSIGHT_KEY"
 
-const embeddings_url = "KUMOREN_EMBEDDINGS_URL"
+const embeddings_url = "KUMONREN_EMBEDDINGS_URL"
 
-const reranker_url = "KUMOREN_RERANKER_URL"
+const reranker_url = "KUMONREN_RERANKER_URL"
 
 const address = "http://hindsight:8888"
 
@@ -90,7 +90,7 @@ pub fn a_wrong_address_or_key_stops_the_hub_test() -> Nil {
 
 pub fn the_key_is_no_other_secret_test() -> Nil {
   use other <- list.each([
-    "KUMOREN_TURN_KEY_OTHER", "LAUNCHER_TOKEN", "KUMOREN_MODEL_KEY",
+    "KUMONREN_TURN_KEY_OTHER", "LAUNCHER_TOKEN", "KUMONREN_MODEL_KEY",
   ])
   assert read([#(url, address), #(key, secret), #(other, secret)])
     == Error(Invalid(key))
@@ -98,8 +98,8 @@ pub fn the_key_is_no_other_secret_test() -> Nil {
 
 pub fn hindsight_cannot_reuse_a_bucket_key_test() -> Nil {
   use other <- list.each([
-    "KUMOREN_S3_ACCESS_KEY", "KUMOREN_S3_SECRET_KEY",
-    "KUMOREN_S3_OLD_ACCESS_KEY", "KUMOREN_S3_OLD_SECRET_KEY",
+    "KUMONREN_S3_ACCESS_KEY", "KUMONREN_S3_SECRET_KEY",
+    "KUMONREN_S3_OLD_ACCESS_KEY", "KUMONREN_S3_OLD_SECRET_KEY",
   ])
   let values =
     dict.from_list([#(url, address), #(key, secret), #(other, secret)])
@@ -149,7 +149,7 @@ pub fn the_key_is_not_the_secret_of_grants_test() -> Nil {
     dict.from_list([
       #(url, address),
       #(key, secret),
-      #("KUMOREN_GRANT_SECRET", secret),
+      #("KUMONREN_GRANT_SECRET", secret),
     ])
   assert memory_setting.read(support.reader(values))
     == Error(company.Invalid(key))
