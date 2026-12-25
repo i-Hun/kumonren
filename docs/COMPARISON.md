@@ -90,7 +90,7 @@ Sources: Omnara [members.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a/
 |---|---|---|---|---|---|
 | Company sign-in (OIDC), revocation | yes | yes | yes | — | — |
 | Who may enter, admin page | yes | yes | partial | #223 | t_90033a53 |
-| Directory provisioning (SCIM, groups) | no | yes | no | #307 | t_9698fcd7 |
+| Directory provisioning (SCIM, groups) | yes | yes | no | — | — |
 | Teams and roles | yes | yes | yes | — | — |
 | Spend limits per person and team | partial | no | yes | — | — |
 | Spend and limits in web and API | yes | no | partial | #300 | t_dce39c06 |

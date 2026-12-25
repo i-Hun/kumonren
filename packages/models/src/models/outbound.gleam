@@ -22,6 +22,8 @@ pub type Invalid {
   InvalidUrl
   InvalidKey
   InvalidTimeout
+  /// Of a model request only.
+  InvalidEffort
 }
 
 /// The name of the argument of `request`.
@@ -30,6 +32,7 @@ pub fn field(invalid: Invalid) -> String {
     InvalidUrl -> "url"
     InvalidKey -> "key"
     InvalidTimeout -> "timeout_ms"
+    InvalidEffort -> "effort"
   }
 }
 
