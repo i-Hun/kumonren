@@ -7,7 +7,7 @@ import engine/turn
 import gleam/erlang/process.{type Subject}
 import gleam/json
 import gleam/list
-import gleam/option.{None}
+import gleam/option.{None, Some}
 import gleam/string
 
 fn claimed(reports: List(String)) -> hub_client.Turn {
@@ -381,4 +381,26 @@ pub fn claim_tells_apart_a_turn_nothing_and_no_reply_test() -> Nil {
   assert claim(Error(Nil)) == hub_client.Unknown
   assert claim(Ok(#(401, "{\"error\":\"unauthorized\"}")))
     == hub_client.ClaimRefused("unauthorized")
+}
+
+pub fn a_claim_says_whose_files_are_in_the_sandbox_test() -> Nil {
+  let claim = fn(home) {
+    let body =
+      "{\"turn_id\":\"t1\",\"question\":\"q\",\"model\":\"m\",\"tools\":[],\"token\":\"k\",\"reports\":[],\"claim_seconds\":60,\"model_profile\":\"free\",\"sandbox\":{\"url\":\"http://launcher\",\"name\":\"t-t1\",\"key\":\"s\",\"home\":\""
+      <> home
+      <> "\"}}"
+    case hub_client.claim(fn(_) { Ok(#(200, body)) }, "token", "k") {
+      hub_client.Claimed(hub_client.Turn(sandbox: Some(sandbox), ..)) ->
+        Some(sandbox.home)
+      hub_client.Claimed(hub_client.Turn(sandbox: None, ..))
+      | hub_client.NothingToClaim
+      | hub_client.Unknown
+      | hub_client.ClaimRefused(_) -> None
+    }
+  }
+  assert claim("kept") == Some(hub_client.Kept)
+  assert claim("one_turn") == Some(hub_client.OneTurn)
+  assert claim("main_busy") == Some(hub_client.MainBusy)
+  // An engine that does not know what it finds there must not guess.
+  assert claim("other") == None
 }

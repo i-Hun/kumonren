@@ -120,7 +120,7 @@ spec:
                 secretKeyRef: {name: {{ .Values.secret | quote }}, key: DATABASE_URL}
             - name: KUMOREN_DATABASE_CONNECTIONS
               value: {{ .Values.hub.databaseConnections | quote }}
-            {{- range list "KUMOREN_TOKEN" "KUMOREN_ENGINE_TOKEN" "KUMOREN_TURN_KEY" "KUMOREN_MODEL" "KUMOREN_MODEL_PROFILE" "KUMOREN_PRICE_VERSION" "KUMOREN_INPUT_PRICE" "KUMOREN_OUTPUT_PRICE" "KUMOREN_MAX_OUTPUT_TOKENS" "KUMOREN_CONTEXT_TOKENS" "KUMOREN_MODEL_URL" "KUMOREN_MODEL_KEY" "KUMOREN_MODEL_TIMEOUT_SECONDS" "KUMOREN_BUDGET_MICRO" "KUMOREN_TURN_LIMIT_MICRO" "KUMOREN_TURN_REQUEST_LIMIT" }}
+            {{- range list "KUMOREN_TOKEN" "KUMOREN_ENGINE_TOKEN" "KUMOREN_TURN_KEY" "KUMOREN_MODEL" "KUMOREN_MODEL_PROFILE" "KUMOREN_PRICE_VERSION" "KUMOREN_INPUT_PRICE" "KUMOREN_OUTPUT_PRICE" "KUMOREN_MAX_OUTPUT_TOKENS" "KUMOREN_CONTEXT_TOKENS" "KUMOREN_MODEL_URL" "KUMOREN_MODEL_KEY" "KUMOREN_MODEL_TIMEOUT_SECONDS" "KUMOREN_BUDGET_MICRO" "KUMOREN_TURN_LIMIT_MICRO" "KUMOREN_TURN_REQUEST_LIMIT" "KUMOREN_S3_URL" "KUMOREN_S3_REGION" "KUMOREN_S3_BUCKET" "KUMOREN_S3_ACCESS_KEY" "KUMOREN_S3_SECRET_KEY" }}
             - name: {{ . }}
               valueFrom:
                 secretKeyRef: {name: {{ $.Values.secret | quote }}, key: {{ . }}}
@@ -132,6 +132,7 @@ spec:
               valueFrom:
                 secretKeyRef: {name: {{ .Values.secret | quote }}, key: LAUNCHER_TOKEN}
             {{- end }}
+            - {name: KUMOREN_TURNS_PER_PERSON, value: {{ .Values.hub.turnsPerPerson | quote }}}
             {{- with .Values.hub.signIn }}
             {{- if or .issuer .clientId .publicUrl }}
             - {name: KUMOREN_OIDC_ISSUER, value: {{ required "hub.signIn.issuer" .issuer | quote }}}
@@ -147,7 +148,13 @@ spec:
             - {name: KUMOREN_PUBLIC_URL, value: {{ required "hub.signIn.publicUrl" .publicUrl | quote }}}
             {{- end }}
             {{- end }}
-            {{- range list "KUMOREN_CLAIM_SECONDS" "KUMOREN_MODEL_IMAGE_TOKENS" "KUMOREN_PROMPT_CACHE" "KUMOREN_CACHED_INPUT_PRICE" "KUMOREN_CACHE_WRITE_PRICE" "KUMOREN_TURN_KEY_OTHER" "KUMOREN_SEND_URL" "KUMOREN_APPROVAL_SECONDS" "KUMOREN_MATTERMOST_URL" "KUMOREN_MATTERMOST_TOKEN" }}
+            {{- with .Values.hub.traces }}
+            {{- if .url }}
+            - {name: KUMOREN_TRACES_URL, value: {{ .url | quote }}}
+            - {name: KUMOREN_TRACES_TEXTS, value: {{ ternary "on" "off" .texts | quote }}}
+            {{- end }}
+            {{- end }}
+            {{- range list "KUMOREN_CLAIM_SECONDS" "KUMOREN_MODEL_IMAGE_TOKENS" "KUMOREN_PROMPT_CACHE" "KUMOREN_CACHED_INPUT_PRICE" "KUMOREN_CACHE_WRITE_PRICE" "KUMOREN_TURN_KEY_OTHER" "KUMOREN_SEND_URL" "KUMOREN_APPROVAL_SECONDS" "KUMOREN_MATTERMOST_URL" "KUMOREN_MATTERMOST_TOKEN" "KUMOREN_S3_OLD_URL" "KUMOREN_S3_OLD_REGION" "KUMOREN_S3_OLD_BUCKET" "KUMOREN_S3_OLD_ACCESS_KEY" "KUMOREN_S3_OLD_SECRET_KEY" }}
             - name: {{ . }}
               valueFrom:
                 secretKeyRef: {name: {{ $.Values.secret | quote }}, key: {{ . }}, optional: true}

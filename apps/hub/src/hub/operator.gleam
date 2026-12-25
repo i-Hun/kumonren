@@ -1,10 +1,12 @@
 //// What whoever runs the installation does from the command line: to its people
 //// (`people`, `administrator ID`, `disable ID`, `enable ID`, `team ...`) and,
 //// through `hub/spending`, to their limits and spend; `audit [AFTER_ID]`
-//// prints the action log. `sandboxes` names the disks that a backup copies;
+//// prints the action log. `sandboxes` names the disks that a backup copies and
+//// `objects` its objects;
 //// `rights-now` and `restored` are those of `hub/restore`. The database password is
 //// the only right that is asked for.
 
+import api_keys
 import audit
 import gleam/bool
 import gleam/dict
@@ -14,9 +16,12 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/action_log
+import hub/kept_objects
 import hub/maintenance
+import hub/record
 import hub/restore
 import hub/spending
+import mcp_hub
 import people
 import pog
 import rights
@@ -48,6 +53,8 @@ pub type Command {
   ListActions(after: Int)
   /// The sandboxes with a personal disk, one in a line.
   Sandboxes
+  /// The objects that a copy of the bucket needs, one in a line.
+  Objects
   /// The last run of every scheduled task.
   Maintenance
   /// The newest rights, to keep beside the backups.
@@ -80,6 +87,7 @@ pub fn parse(arguments: List(String)) -> Result(Command, Nil) {
     ["audit"] -> Ok(ListActions(0))
     ["audit", after] -> int.parse(after) |> result.map(ListActions)
     ["sandboxes"] -> Ok(Sandboxes)
+    ["objects"] -> Ok(Objects)
     ["maintenance"] -> Ok(Maintenance)
     ["rights-now"] -> Ok(RightsNow)
     ["restored", "--without-rights"] -> Ok(Restored(None))
@@ -136,7 +144,8 @@ pub fn run(db: pog.Connection, command: Command) -> Result(String, String) {
       sessions.sandbox_operations.personal(db)
       |> result.map(string.join(_, "\n"))
       |> result.map_error(string.inspect)
-    Maintenance -> maintenance.report(db, maintenance.tasks(db))
+    Objects -> kept_objects.for_copy(db)
+    Maintenance -> maintenance.report(db, maintenance.tasks())
     RightsNow -> restore.rights_now(db)
     Restored(rights_file:) -> restore.restored(db, rights_file)
   }
@@ -314,20 +323,56 @@ fn name_administrator(
   })
 }
 
-/// Access and roles go in one step or in none.
+/// Access, roles and keys go in one step or in none: those of programs and those
+/// that the person has at MCP servers.
 fn disable(db: pog.Connection, person_id: String) -> Result(String, String) {
+  use done <- result.try(shut_out(db, person_id))
+  // Once more: whoever came back from a provider before the commit still counted
+  // as active and kept a key.
+  mcp_hub.person_keys.forget(db, person_id)
+  |> result.replace(done)
+  |> result.map_error(string.inspect)
+}
+
+fn shut_out(db: pog.Connection, person_id: String) -> Result(String, String) {
   use tx <- storage.transaction(db, on_failure: string.inspect)
   use _ <- result.try(
     people.disable(people.in_transaction(tx), person_id:)
     |> result.map_error(person_refusal),
+  )
+  use _ <- result.try(revoke_keys(tx, person_id))
+  use _ <- result.try(
+    mcp_hub.person_keys.forget(tx, person_id)
+    |> result.map_error(string.inspect),
   )
   rights.remove_person(
     rights.in_transaction(tx),
     member: person_id,
     by: installation,
   )
-  |> result.replace(person_id <> " is shut out and has no role any more.")
+  |> result.replace(
+    person_id
+    <> " is shut out and has no role or key any more. Keys of teams that they made still work.",
+  )
   |> result.map_error(string.inspect)
+}
+
+/// Enabling the person again brings no key back.
+fn revoke_keys(tx: pog.Connection, person_id: String) -> Result(Nil, String) {
+  use revoked <- result.try(
+    api_keys.revoke_of(tx, owner: api_keys.Person(person_id))
+    |> result.map_error(string.inspect),
+  )
+  use id <- list.try_each(revoked)
+  let entry =
+    record.action(
+      audit.Installation,
+      Some(person_id),
+      "key.revoked",
+      "key/" <> id,
+      audit.Allowed,
+    )
+  audit.record_action(tx, entry) |> result.map_error(string.inspect)
 }
 
 fn person_refusal(refusal: people.Refusal) -> String {

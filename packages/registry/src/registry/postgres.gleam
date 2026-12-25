@@ -14,12 +14,15 @@ import registry/ports
 import registry/sql
 import storage
 
+/// The error of the driver as one of this module.
 pub fn query(
   result: Result(value, pog.QueryError),
 ) -> Result(value, ports.StoreError) {
   result.map_error(result, fn(error) { store_error(storage.failure(error)) })
 }
 
+/// A constraint is a defect here: the rules are checked under the lock before
+/// the write.
 pub fn store_error(failure: storage.Failure) -> ports.StoreError {
   case failure {
     storage.Unavailable -> ports.StoreUnavailable
@@ -89,6 +92,7 @@ pub fn lock(
   }
 }
 
+/// By number, without the texts. Empty when the caller may not see the record.
 pub fn versions(
   db: pog.Connection,
   target: domain.Target,
@@ -114,6 +118,7 @@ pub fn versions(
   })
 }
 
+/// The version of a row. An unknown state is a defect.
 pub fn version(
   number number: Int,
   state state: String,

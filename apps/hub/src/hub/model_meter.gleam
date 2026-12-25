@@ -1,15 +1,12 @@
 //// The meter of a turn: what a model request checks in the transaction that
 //// reserves its money, and whom it counts for.
 
-import gleam/list
-import gleam/result
 import gleam/string
+import hub/claimed_meter
 import hub/model_record
 import identity
 import models
-import people
 import pog
-import rights
 import sessions
 import wisp
 
@@ -17,7 +14,7 @@ pub fn claimed(db: pog.Connection, grant: identity.Grant) -> models.Meter {
   models.guarded_meter(
     db,
     lock_for_model(_, grant),
-    payers(_, grant.session_id),
+    claimed_meter.payers(_, grant.session_id),
     model_record.admitted(_, grant),
     model_record.refused(db, grant, _),
     fn(reason) {
@@ -66,28 +63,4 @@ fn lock_for_model(
           models.meter_refused(string.inspect(refusal))
       })
   }
-}
-
-/// The accounts that a request of this session counts for: its owner and each
-/// of their teams at this moment. A session without an owner is the local
-/// user's, as in `hub/access`.
-pub fn payers(
-  tx: pog.Connection,
-  session_id: String,
-) -> Result(List(String), models.MeterError) {
-  use right <- result.map(
-    session_right(rights.in_transaction(tx), session_id)
-    |> result.map_error(model_record.unknown_rights),
-  )
-  let teams = list.filter(right.scopes, string.starts_with(_, "team/"))
-  ["person/" <> right.person, ..teams]
-}
-
-/// What the owner of a session may use now. A session without an owner is the
-/// local user's.
-pub fn session_right(
-  store: rights.Store,
-  session_id: String,
-) -> Result(rights.SessionRight, rights.Refusal) {
-  rights.session_right(store, session_id:, otherwise: people.local_user.id)
 }

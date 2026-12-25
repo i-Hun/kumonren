@@ -180,6 +180,9 @@ fn not_recorded(refusal: record.Refusal) -> Refusal {
 
 pub const reply_count = read_postgres.reply_count
 
+/// When each event was recorded, by its number. An unknown turn has none.
+pub const event_times = read_postgres.event_times
+
 /// Every event in order, checkpoints included. An unknown turn has none.
 pub fn read_history(
   store: HistoryStore,
@@ -264,15 +267,12 @@ pub fn read_result(
   bytes bytes: Int,
 ) -> Result(Part, Refusal) {
   let command = read_result.Command(turn_id:, result:, offset:, bytes:)
-  use refusal <- result.map_error(
-    read_result.handle(store, command)
-    |> result.map(fn(part) { Part(part.content, part.next, part.total_bytes) }),
-  )
-  case refusal {
-    read_result.Rejected(invalid) -> rejected(invalid)
-    read_result.UnknownResult -> UnknownResult
-    read_result.TryAgain -> TryAgain
-    read_result.Failed(detail:) -> Failed(detail)
+  case read_result.handle(store, command) {
+    Ok(part) -> Ok(Part(part.content, part.next, part.total_bytes))
+    Error(read_result.Rejected(invalid)) -> Error(rejected(invalid))
+    Error(read_result.UnknownResult) -> Error(UnknownResult)
+    Error(read_result.TryAgain) -> Error(TryAgain)
+    Error(read_result.Failed(detail:)) -> Error(Failed(detail))
   }
 }
 
@@ -358,16 +358,14 @@ fn domain_message_to_public(message: domain.Message) -> Message {
     domain.System(text) -> System(text)
     domain.User(text) -> User(text)
     domain.ModelReply(text:, reasoning:, tool_calls:) ->
-      ModelReply(
-        text:,
-        reasoning:,
-        tool_calls: list.map(tool_calls, fn(call) {
-          ToolCall(call.id, call.name, call.arguments)
-        }),
-      )
+      ModelReply(text, reasoning, list.map(tool_calls, domain_call_to_public))
     domain.ToolResult(call_id:, content:, image:) ->
       ToolResult(call_id:, content:, image:)
   }
+}
+
+fn domain_call_to_public(call: domain.ToolCall) -> ToolCall {
+  ToolCall(call.id, call.name, call.arguments)
 }
 
 fn rejected(invalid: domain.Invalid) -> Refusal {

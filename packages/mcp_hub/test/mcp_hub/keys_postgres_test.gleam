@@ -2,11 +2,15 @@
 
 import audit
 import gleam/dict
+import gleam/erlang/process
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/result
 import gleam/string
 import mcp_hub
+import mcp_hub/catalog.{Entry}
 import mcp_hub/catalog_support
+import mcp_hub/ports
 import mcp_hub/support
 import mcp_hub/vault
 
@@ -14,7 +18,7 @@ pub fn a_new_key_takes_the_place_of_the_last_test() -> Nil {
   use _, db <- support.with_store
   let catalog = mcp_hub.catalog(db)
   let assert Ok(secret) = mcp_hub.vault(string.repeat("s", 32))
-  let keys = mcp_hub.keys(db, secret)
+  let keys = mcp_hub.keys(db, secret, mcp_hub.ask_provider)
   let server = support.fresh_name()
   let keep = fn(header, value) {
     mcp_hub.keep_server_key(
@@ -36,27 +40,27 @@ pub fn a_new_key_takes_the_place_of_the_last_test() -> Nil {
       catalog_support.crm,
       person: "ada",
     )
-  assert keys.find(server) == Ok(None)
+  assert keys.find(server, vault.Everybody) == Ok(None)
   assert keep("x-key", "one") == Ok("https://crm.example/mcp")
   assert keep("authorization", "two") == Ok("https://crm.example/mcp")
-  let assert Ok(Some(sealed)) = keys.find(server)
+  let assert Ok(Some(sealed)) = keys.find(server, vault.Everybody)
   assert sealed.header == "authorization"
   assert vault.open(keys.vault, sealed) == Ok("two")
   // The server moves, and gets its key again for the new address.
   let moved = string.replace(catalog_support.crm, "crm.example", "new.example")
   let assert Ok(_) =
     mcp_hub.publish_server(catalog, "installation", server, moved, "ada")
-  let assert Ok(Some(sealed)) = keys.find(server)
+  let assert Ok(Some(sealed)) = keys.find(server, vault.Everybody)
   assert sealed.url == "https://crm.example/mcp"
   assert keep("x-key", "three") == Ok("https://new.example/mcp")
-  let assert Ok(Some(sealed)) = keys.find(server)
+  let assert Ok(Some(sealed)) = keys.find(server, vault.Everybody)
   assert sealed.url == "https://new.example/mcp"
   assert vault.open(keys.vault, sealed) == Ok("three")
   let forget = mcp_hub.forget_server_key(keys, scope: _, server:, person: "bob")
   assert forget("team/other") == Ok(False)
   assert forget("installation") == Ok(True)
   assert forget("installation") == Ok(False)
-  assert keys.find(server) == Ok(None)
+  assert keys.find(server, vault.Everybody) == Ok(None)
   // The log names who and which server, and nothing else.
   let assert Ok(actions) = audit.actions(db, after: 0, limit: 100_000)
   let mine =
@@ -78,4 +82,137 @@ pub fn a_new_key_takes_the_place_of_the_last_test() -> Nil {
       #(ada, "mcp.key_kept", 1),
       #(audit.Person("bob"), "mcp.key_forgotten", 1),
     ]
+}
+
+pub fn each_person_has_a_key_of_their_own_test() -> Nil {
+  use _, db <- support.with_store
+  let catalog = mcp_hub.catalog(db)
+  let assert Ok(secret) = mcp_hub.vault(string.repeat("s", 32))
+  let keys = mcp_hub.keys(db, secret, mcp_hub.ask_provider)
+  let name = support.fresh_name()
+  let ada = support.fresh_name()
+  let bob = support.fresh_name()
+  let assert Ok(_) =
+    catalog_support.personal(catalog_support.crm)
+    |> mcp_hub.publish_server(catalog, "installation", name, _, person: ada)
+  let url = "https://crm.example/mcp"
+  let keep = fn(person, value) {
+    let owner = vault.Person(person)
+    let assert Ok(sealed) =
+      vault.seal(secret, name, owner, vault.personal_header, url, value)
+    keys.keep(sealed, None, Entry(name:, scope: "installation"), person)
+  }
+  let value = fn(person) {
+    use sealed <- result.map(keys.find(name, vault.Person(person)))
+    use sealed <- option.map(sealed)
+    vault.open(secret, sealed)
+  }
+  assert keep(ada, "one") == Ok(Nil)
+  assert keep(ada, "two") == Ok(Nil)
+  assert keep(bob, "three") == Ok(Nil)
+  assert value(ada) == Ok(Some(Ok("two")))
+  assert value(bob) == Ok(Some(Ok("three")))
+  assert keys.find(name, vault.Everybody) == Ok(None)
+  assert keys.connected(ada) == Ok([#(name, url)])
+  assert keys.left(bob) == Ok([])
+  assert mcp_hub.person_keys.disconnect(db, name, bob) == Ok(True)
+  assert mcp_hub.person_keys.disconnect(db, name, bob) == Ok(False)
+  assert value(bob) == Ok(None)
+  assert keys.left(bob) == Ok([name])
+  assert keys.left(ada) == Ok([])
+  assert value(ada) == Ok(Some(Ok("two")))
+  // Whoever was shut out leaves no key behind.
+  assert mcp_hub.person_keys.forget(db, ada) == Ok(Nil)
+  assert keys.connected(ada) == Ok([])
+  assert keep(bob, "four") == Ok(Nil)
+  assert keys.left(bob) == Ok([])
+  let assert Ok(many) = mcp_hub.person_keys.forget_all(db)
+  assert many >= 1
+  assert keys.connected(bob) == Ok([])
+}
+
+/// A new key and a disconnect at the same moment: one of them comes last, and there
+/// is never a key of a server that the person left.
+pub fn a_key_and_a_disconnect_wait_for_each_other_test() -> Nil {
+  use _, db <- support.with_store
+  let catalog = mcp_hub.catalog(db)
+  let secret = catalog_support.vault()
+  let keys = mcp_hub.keys(db, secret, mcp_hub.ask_provider)
+  let name = support.fresh_name()
+  let assert Ok(_) =
+    catalog_support.personal(catalog_support.crm)
+    |> mcp_hub.publish_server(catalog, "installation", name, _, person: "ada")
+  let url = "https://crm.example/mcp"
+  use _ <- list.each(list.repeat(Nil, 40))
+  let person = support.fresh_name()
+  let owner = vault.Person(person)
+  let assert Ok(sealed) =
+    vault.seal(secret, name, owner, vault.personal_header, url, "one")
+  let entry = Entry(name:, scope: "installation")
+  let done = process.new_subject()
+  process.spawn(fn() {
+    process.send(done, keys.keep(sealed, None, entry, person))
+  })
+  process.spawn(fn() {
+    let ended = mcp_hub.person_keys.disconnect(db, name, person)
+    process.send(
+      done,
+      ended
+        |> result.replace(Nil)
+        |> result.replace_error(ports.StoreUnavailable),
+    )
+  })
+  assert process.receive(done, 5000) == Ok(Ok(Nil))
+  assert process.receive(done, 5000) == Ok(Ok(Nil))
+  let assert Ok(connected) = keys.connected(person)
+  let assert Ok(left) = keys.left(person)
+  assert list.is_empty(connected) != list.is_empty(left)
+}
+
+/// Of all calls at one moment only one asks the provider for the next key.
+pub fn one_call_renews_a_key_that_gets_old_test() -> Nil {
+  use _, db <- support.with_store
+  let assert Ok(secret) = mcp_hub.vault(string.repeat("s", 32))
+  let keys = mcp_hub.keys(db, secret, mcp_hub.ask_provider)
+  let name = support.fresh_name()
+  let ada = support.fresh_name()
+  let assert Ok(_) =
+    catalog_support.personal(catalog_support.crm)
+    |> mcp_hub.publish_server(
+      mcp_hub.catalog(db),
+      "installation",
+      name,
+      _,
+      person: ada,
+    )
+  let seal = fn(value) {
+    let url = "https://crm.example/mcp"
+    let assert Ok(sealed) =
+      vault.Person(ada)
+      |> vault.seal(secret, name, _, vault.personal_header, url, value)
+    sealed
+  }
+  let keep = fn(sealed, seconds) {
+    keys.keep(sealed, seconds, Entry(name:, scope: "installation"), ada)
+  }
+  let one = seal("one")
+  assert keep(one, None) == Ok(Nil)
+  assert keys.age(one) == Ok(ports.Fresh)
+  assert keep(one, Some(3600)) == Ok(Nil)
+  assert keys.age(one) == Ok(ports.Fresh)
+  assert keep(one, Some(60)) == Ok(Nil)
+  assert keys.age(one) == Ok(ports.Old)
+  assert keys.age(one) == Ok(ports.Asked)
+  let two = seal("two")
+  assert keys.age(two) == Ok(ports.Replaced)
+  assert keys.renew(two, one, None) == Ok(False)
+  assert keys.renew(one, two, Some(60)) == Ok(True)
+  // The next one is old at once here, and its turn is free again.
+  assert keys.age(two) == Ok(ports.Old)
+  assert keys.renew(one, two, None) == Ok(False)
+  // Only this key goes, not one that came in its place.
+  assert keys.drop(one) == Ok(Nil)
+  assert keys.age(two) == Ok(ports.Asked)
+  assert keys.drop(two) == Ok(Nil)
+  assert keys.find(name, vault.Person(ada)) == Ok(None)
 }

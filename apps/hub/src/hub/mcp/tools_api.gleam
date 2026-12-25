@@ -4,7 +4,6 @@
 import approvals
 import gleam/bool
 import gleam/dynamic/decode
-import gleam/int
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -14,9 +13,11 @@ import hub/context.{type Context, type McpTools, McpTools}
 import hub/gateway
 import hub/held_call.{type Allowed, type Call, Call}
 import hub/mcp/call_list
-import hub/mcp/caller
+import hub/mcp/caller.{type Caller}
 import hub/mcp/free_call
 import hub/mcp/opened
+import hub/mcp/person_key
+import hub/mcp/plan_step
 import hub/reply
 import hub/send_reply
 import hub/written_agent
@@ -35,9 +36,6 @@ const no_such_tool = "there is no such tool. Find one with find_tools"
 const call_shape =
   "{\"tool\": string, \"arguments\": object}, with numbers of up to 15 digits and no large exponent"
 
-/// A person can look through so many calls at the most.
-const list_limit = 1000
-
 /// The tools of a grant: these only when there is a gateway.
 pub fn granted(context: Context, tools: List(String)) -> List(String) {
   case context.mcp {
@@ -53,7 +51,7 @@ type Asker {
     mcp: McpTools,
     grant: identity.Grant,
     token: String,
-    scopes: List(String),
+    caller: Caller,
     /// The answer goes to a file and not to the model.
     whole: Bool,
   )
@@ -80,17 +78,18 @@ pub fn run(
   let grant = call.grant
   let agent =
     written_agent.of(context, grant) |> result.replace_error(mcp_hub.Undecided)
-  case agent, caller.scopes_of(context, grant) {
+  case agent, caller.of_grant(context, grant) {
     Error(refusal), _ | _, Error(refusal) -> refused(refusal)
-    Ok(agent), Ok(scopes) -> {
+    Ok(agent), Ok(who) -> {
       let mcp = case agent {
         None -> mcp
         Some(agent) ->
           McpTools(..mcp, catalog: mcp_hub.only(mcp.catalog, agent.tools))
       }
-      let asker = Asker(context:, mcp:, grant:, token:, scopes:, whole:)
+      let asker = Asker(context:, mcp:, grant:, token:, caller: who, whole:)
       use <- bool.lazy_guard(call.tool == caller.call_tools, fn() {
-        allow_list(asker, call)
+        use references, next <- call_list.run(context, call)
+        all_known(asker, references, next)
       })
       let text = fn(name) {
         json.parse(call.arguments, decode.at([name], decode.string))
@@ -103,6 +102,10 @@ pub fn run(
             mcp_calls.read_call(call.arguments),
             call_shape,
           )
+          let known = fn(reference, next) {
+            known(asker, reference, "not sent: " <> no_such_tool, next)
+          }
+          use <- plan_step.run(context, call, known, call_once(asker, _))
           call_once(asker, Call(..call, tool:, arguments:))
         }
       }
@@ -134,14 +137,26 @@ fn refused(refusal: mcp_hub.CallerRefusal) -> Response {
 /// The best few tools for some words, without their arguments.
 fn find(asker: Asker, text: String) -> Response {
   let report = fn(problem) { wisp.log_error("mcp catalog: " <> problem) }
+  let caller.Caller(person:, scopes:) = asker.caller
   case
-    mcp_hub.find_tools(asker.mcp.catalog, scopes: asker.scopes, text:, report:)
+    mcp_hub.find_tools(
+      asker.mcp.catalog,
+      asker.mcp.keys,
+      scopes:,
+      person:,
+      text:,
+      report:,
+    )
   {
     Error(refusal) -> unavailable(refusal)
     Ok([]) -> send_reply.done("no tool fits. Try other words, in English too")
     Ok(tools) ->
       list.map(tools, fn(tool) {
-        tool.reference <> about(tool.asks) <> ": " <> tool.description
+        tool.reference
+        <> about(tool.asks)
+        <> connection(tool.not_connected)
+        <> ": "
+        <> tool.description
       })
       |> string.join("\n")
       |> send_reply.done
@@ -155,12 +170,27 @@ fn about(asks: Bool) -> String {
   }
 }
 
+fn alone(alone: Bool) -> String {
+  case alone {
+    True -> " (in call_tools, a file with it may hold no other tool)"
+    False -> ""
+  }
+}
+
+fn connection(not_connected: Option(String)) -> String {
+  case not_connected {
+    None -> ""
+    Some(server) -> " (works after " <> person_key.connect(server) <> ")"
+  }
+}
+
 /// One tool with the schema of its arguments.
 fn describe(asker: Asker, reference: String) -> Response {
   use tool <- known(asker, reference, no_such_tool)
   send_reply.done(
     reference
     <> about(tool.asks)
+    <> alone(tool.alone)
     <> ": "
     <> tool.description
     <> opened.rule(tool)
@@ -175,9 +205,8 @@ fn known(
   missing: String,
   next: fn(mcp_hub.Tool) -> Response,
 ) -> Response {
-  case
-    mcp_hub.describe_tool(asker.mcp.catalog, scopes: asker.scopes, reference:)
-  {
+  let scopes = asker.caller.scopes
+  case mcp_hub.describe_tool(asker.mcp.catalog, scopes:, reference:) {
     Ok(tool) -> next(tool)
     Error(refusal) if refusal == mcp_hub.NoSuchTool -> send_reply.done(missing)
     Error(refusal) -> unavailable(refusal)
@@ -191,55 +220,30 @@ fn unavailable(refusal: mcp_hub.CatalogRefusal) -> Response {
   }
 }
 
-/// Asks the person once about all calls of a list that need a yes. The number of
-/// a call counts the lines that are not blank.
-fn allow_list(asker: Asker, call: Call) -> Response {
-  let no = fn(why) { send_reply.done("not done: " <> why) }
-  case mcp_calls.read_calls(call.arguments) {
-    Error(line) ->
-      no("line " <> int.to_string(line) <> " must be " <> call_shape)
-    Ok([]) -> no("the file has no calls")
-    Ok(calls) -> {
-      use <- bool.lazy_guard(list.length(calls) > list_limit, fn() {
-        no("a file may have up to 1000 calls")
-      })
-      let last_id = call_list.row_id(call, list_limit)
-      use <- bool.lazy_guard(!held_call.valid_id(last_id), fn() {
-        reply.problem("invalid_body", 422)
-      })
-      let rows =
-        list.index_map(calls, fn(call, index) {
-          call_list.Row(number: index + 1, tool: call.0, arguments: call.1)
-        })
-      // What a list asks for is settled once: the catalog may change while the
-      // person decides, or after some of the calls were made.
-      use <- call_list.settled(asker.context, call, rows)
-      let tools = list.map(calls, fn(call) { call.0 }) |> list.unique
-      use asking <- those_that_ask(asker, tools, [])
-      list.filter(rows, fn(row) { list.contains(asking, row.tool) })
-      |> call_list.settle(asker.context, call, rows, _)
+/// The tools of a list by their names. All of them have to exist.
+fn all_known(
+  asker: Asker,
+  references: List(String),
+  next: fn(List(#(String, mcp_hub.Tool))) -> Response,
+) -> Response {
+  case references {
+    [] -> next([])
+    [reference, ..rest] -> {
+      let missing = "not done: " <> reference <> ": " <> no_such_tool
+      use tool <- known(asker, reference, missing)
+      use key <- person_key.with(asker.mcp.keys, tool, asker.caller.person)
+      use <- without_key(key)
+      use others <- all_known(asker, rest)
+      next([#(reference, tool), ..others])
     }
   }
 }
 
-/// Those of the tools that ask a person. All of them have to exist.
-fn those_that_ask(
-  asker: Asker,
-  tools: List(String),
-  found: List(String),
-  next: fn(List(String)) -> Response,
-) -> Response {
-  case tools {
-    [] -> next(found)
-    [reference, ..rest] -> {
-      let missing = "not done: " <> reference <> ": " <> no_such_tool
-      use tool <- known(asker, reference, missing)
-      let found = case tool.asks {
-        True -> [reference, ..found]
-        False -> found
-      }
-      those_that_ask(asker, rest, found, next)
-    }
+/// Nobody is asked about a list with a call that cannot go out.
+fn without_key(key: Result(value, String), next: fn() -> Response) -> Response {
+  case key {
+    Ok(_) -> next()
+    Error(text) -> send_reply.done(text)
   }
 }
 
@@ -253,7 +257,7 @@ fn call_once(asker: Asker, call: Call) -> Response {
   use <- held_call.recorded(context, call)
   use <- free_call.recorded(context, call)
   use about <- known(asker, call.tool, "not sent: " <> no_such_tool)
-  use key <- keyed(asker, about)
+  use key <- person_key.with(asker.mcp.keys, about, asker.caller.person)
   let hides = gateway.hides(call.arguments)
   case key {
     Ok(key) if asked || about.asks -> {
@@ -275,27 +279,6 @@ fn call_once(asker: Asker, call: Call) -> Response {
     }
     // Nobody is asked about a call that cannot go out.
     Error(text) -> send_reply.done(text)
-  }
-}
-
-/// The key that the gateway needs before it asks the hub, or what the model hears
-/// without it. It is read for each try, so a key that was taken away while a
-/// person decided is not sent.
-fn keyed(
-  asker: Asker,
-  tool: mcp_hub.Tool,
-  next: fn(Result(Option(#(String, String)), String)) -> Response,
-) -> Response {
-  case mcp_hub.key_for_gateway(asker.mcp.keys, tool) {
-    Ok(key) -> next(Ok(key))
-    Error(refusal) if refusal == mcp_hub.CatalogUnavailable ->
-      reply.problem("try_again", 503)
-    Error(refusal) -> {
-      wisp.log_error("mcp key: " <> string.inspect(refusal))
-      next(Error(
-        "not sent: the key of this server cannot be used, and only who runs Kumoren can change that",
-      ))
-    }
   }
 }
 

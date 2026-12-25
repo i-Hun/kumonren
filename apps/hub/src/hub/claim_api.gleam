@@ -8,6 +8,7 @@ import gleam/json
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/access
+import hub/agent_powers
 import hub/context.{type Context}
 import hub/mcp/tools_api
 import hub/model_profile
@@ -44,20 +45,10 @@ pub fn claim(request: Request, context: Context) -> Response {
       sandbox_name:,
     )) -> {
       let give_up = give_up(context, turn_id, claim_number, _)
-      let grant = fn(sandbox_name, written) {
-        grant(
-          context,
-          turn_id,
-          session_id,
-          claim_number,
-          question,
-          sandbox_name,
-          written,
-        )
-      }
       case access.may_start_work(context, session_id) {
         Error(access.Unknown) -> reply.problem("try_again", 503)
         Error(access.NotActive) -> give_up("person_not_active")
+        Error(access.KeyEnded) -> give_up("key_ended")
         Ok(right) -> {
           use <- with_its_reports(context, turn_id, claim_number)
           // Without sandboxes, as with reports, the name is empty.
@@ -77,7 +68,17 @@ pub fn claim(request: Request, context: Context) -> Response {
                   claim_number,
                 )
               {
-                Ok(written) -> grant(sandbox_name, written)
+                Ok(written) ->
+                  grant(
+                    context,
+                    turn_id,
+                    session_id,
+                    claim_number,
+                    question,
+                    sandbox_name,
+                    right.team,
+                    written,
+                  )
                 Error(written_agent.NotThere) -> give_up("agent_not_available")
                 Error(written_agent.Unknown) -> reply.problem("try_again", 503)
               }
@@ -116,6 +117,21 @@ fn give_up(
   }
 }
 
+/// Whose files the turn finds in its sandbox. The engine tells the model: `kept`
+/// is the disk of the person, `one_turn` the empty one of a team agent, and with
+/// `main_busy` another conversation works on the disk of the person.
+fn home_of(
+  team: Option(String),
+  turn_id: String,
+  sandbox_name: String,
+) -> String {
+  case sandbox_name == sessions.sandbox_operations.turn_name(turn_id), team {
+    False, _ -> "kept"
+    True, Some(_) -> "one_turn"
+    True, None -> "main_busy"
+  }
+}
+
 /// An empty `sandbox_name` grants no sandbox.
 fn grant(
   context: Context,
@@ -124,6 +140,7 @@ fn grant(
   claim_number: Int,
   question: String,
   sandbox_name: String,
+  team: Option(String),
   written: Option(Answering),
 ) -> Response {
   let #(agent, tools) = case context.reports {
@@ -131,7 +148,7 @@ fn grant(
     [_, ..] -> #("compare_reports", [mcp_hub.read_tool])
   }
   let tools =
-    written_agent.granted(
+    agent_powers.granted(
       option.map(written, fn(written) { written.agent }),
       send.granted(context, tools),
       for_servers: tools_api.is_ours,
@@ -146,7 +163,7 @@ fn grant(
       tools:,
       written_agent: option.map(written, fn(written) { written.version }),
     )
-  let sandbox_name = case written_agent.has_sandbox(grant) {
+  let sandbox_name = case agent_powers.has_sandbox(grant) {
     True -> sandbox_name
     False -> ""
   }
@@ -157,6 +174,7 @@ fn grant(
         #("url", json.string(launcher.url)),
         #("name", json.string(name)),
         #("key", json.string(launcher.key(name))),
+        #("home", json.string(home_of(team, turn_id, name))),
       ])
   }
   case

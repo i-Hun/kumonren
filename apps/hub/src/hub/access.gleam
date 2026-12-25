@@ -11,6 +11,7 @@
 
 import audit
 import gleam/bit_array
+import gleam/bool
 import gleam/crypto
 import gleam/dict
 import gleam/list
@@ -19,6 +20,7 @@ import gleam/result
 import gleam/string
 import hub/access_record
 import hub/context.{type Context, type Sandbox}
+import hub/key_session
 import hub/person_answers
 import hub/record
 import hub/reply
@@ -78,13 +80,26 @@ pub fn require_conversation(
 /// that cannot be recorded is not given.
 pub fn may_open_stream(
   context: Context,
+  turn_id: String,
+  reader: fn(Option(String)) -> Result(Option(Person), Nil),
+) -> Result(Option(String), Nil) {
+  use found <- result.try(session_of_turn(context, turn_id))
+  use person <- result.try(reader(found))
+  case person {
+    None -> Ok(None)
+    Some(person) -> open_for(context, person, turn_id, found)
+  }
+}
+
+fn open_for(
+  context: Context,
   person: Person,
   turn_id: String,
+  found: Option(String),
 ) -> Result(Option(String), Nil) {
   let entry = fn(target, outcome) {
     record.action(audit.Person(person.id), None, "turn.read", target, outcome)
   }
-  use found <- result.try(session_of_turn(context, turn_id))
   use may <- result.try(case found {
     Some(session_id) -> may_read_session(context, person, session_id)
     None -> Ok(False)
@@ -159,23 +174,19 @@ pub fn require_team_conversation(
   |> answer(context, person, next)
 }
 
-/// Their own session, they have not left and, for a team, are still a member. A
-/// plain answer, because the event stream has a response type of its own. An
-/// `Error` says that nobody knows now.
+/// Their own session, they have not left and, for a team, are still a member.
+/// The owner may still read a conversation after its key has ended.
 pub fn may_read_session(
   context: Context,
   person: Person,
   session_id: String,
 ) -> Result(Bool, Nil) {
   use right <- result.try(right_of(context, session_id))
-  case right.person == person.id {
-    True ->
-      case may_go_on(context, right) {
-        Ok(Nil) -> Ok(True)
-        Error(NotActive) -> Ok(False)
-        Error(Unknown) -> Error(Nil)
-      }
-    False -> Ok(False)
+  use <- bool.guard(right.person != person.id, Ok(False))
+  case may_go_on(context, right) {
+    Ok(Nil) -> Ok(True)
+    Error(NotActive) | Error(KeyEnded) -> Ok(False)
+    Error(Unknown) -> Error(Nil)
   }
 }
 
@@ -215,16 +226,14 @@ pub fn right_of(
 /// Why no engine may work for the person of a session.
 pub type Obstacle {
   NotActive
+  KeyEnded
   /// Nobody knows now.
   Unknown
 }
 
-/// Asked at every step of a turn. The person may be gone since they asked, or
-/// may have left the team of the session. A refusal is recorded here; a
-/// permission is recorded once, by `may_start_work`.
-///
-/// Two statements, one of `rights` and one of `people`: nothing of the answer is
-/// kept for the next request.
+/// Asked at every step of a turn. The person may be gone since they asked, may
+/// have left the team of the session or have revoked the key of the program that
+/// asked. A refusal is recorded here; a permission once, by `may_start_work`.
 pub fn may_work(
   context: Context,
   session_id: String,
@@ -232,12 +241,16 @@ pub fn may_work(
   use right <- result.try(
     right_of(context, session_id) |> result.replace_error(Unknown),
   )
-  case may_go_on(context, right) {
+  let may = {
+    use Nil <- result.try(may_go_on(context, right))
+    key_session.works(context, session_id, ended: KeyEnded, unknown: Unknown)
+  }
+  case may {
     Ok(Nil) -> Ok(right)
-    Error(NotActive) -> {
+    Error(NotActive as reason) | Error(KeyEnded as reason) -> {
       let entry = access_record.work(right.person, session_id, audit.Denied)
       record.keep(context, entry)
-      Error(NotActive)
+      Error(reason)
     }
     Error(Unknown) -> Error(Unknown)
   }
@@ -277,22 +290,22 @@ fn is_active(context: Context, person_id: String) -> Result(Bool, Nil) {
 }
 
 /// A key opens all files of a sandbox, so a turn gets one only for the sandbox
-/// of the owner of its session, and a turn of a team only for its own. The
-/// stored name may be another one: an old hub wrote the one of the local user.
-/// The empty name is no sandbox: a person's own agent works without one too, the
-/// agent of a team does not.
+/// of its owner or, in a team and while the disk of the person is busy, for its
+/// own. An old hub may have stored the name of the local user. The empty name is
+/// no sandbox: only a person's own agent works without one.
 pub fn is_own_sandbox(
   context: Context,
   right: SessionRight,
   turn_id: String,
   name: String,
 ) -> Bool {
+  let of_turn = name == sessions.sandbox_operations.turn_name(turn_id)
   case right.team {
-    Some(_) -> name == sessions.sandbox_operations.turn_name(turn_id)
+    Some(_) -> of_turn
     None -> {
       let own =
         option.map(context.sandbox, fn(all) { all.name_of(right.person) })
-      name == "" || own == Some(name)
+      name == "" || of_turn || own == Some(name)
     }
   }
 }

@@ -18,8 +18,10 @@ import hub/openapi_broken as broken
 import hub/openapi_browser_session_calls
 import hub/openapi_calls
 import hub/openapi_card_calls
+import hub/openapi_connection_calls
 import hub/openapi_event_calls
 import hub/openapi_file_calls
+import hub/openapi_key_calls
 import hub/openapi_memory_calls
 import hub/openapi_question_calls
 import hub/openapi_skill_calls
@@ -39,6 +41,7 @@ type Area {
   Teams
   Sharing
   Skills
+  Keys
   /// Whatever no other area takes, so also an operation that nobody calls.
   Rest
 }
@@ -47,9 +50,11 @@ fn area(path: String) -> Area {
   case path {
     "/api/v1/memories" <> _ | "/api/v1/teams/{team}/memories" <> _ -> Memories
     "/api/v1/teams/{team}/board" <> _ -> Board
+    "/api/v1/teams/{team}/keys" -> Keys
     "/api/v1/teams/" <> _ -> Teams
     "/api/v1/skills/{name}/access" | "/api/v1/skill-proposals" <> _ -> Sharing
     "/api/v1/skills" <> _ -> Skills
+    "/api/v1/keys" <> _ -> Keys
     _ -> Rest
   }
 }
@@ -74,6 +79,10 @@ pub fn every_operation_on_skills_answers_as_described_test() -> Nil {
   walk(Skills)
 }
 
+pub fn every_operation_on_keys_answers_as_described_test() -> Nil {
+  walk(Keys)
+}
+
 pub fn every_other_operation_answers_as_described_test() -> Nil {
   walk(Rest)
 }
@@ -90,6 +99,7 @@ fn walk(wanted: Area) -> Nil {
     Teams -> openapi_team_calls.team_operation(of)
     Sharing -> openapi_skill_sharing_calls.sharing_operation(of)
     Skills -> openapi_skill_calls.skill_operation(of)
+    Keys -> openapi_key_calls.key_operation(of)
     Rest -> other_operation(of)
   }
 }
@@ -108,6 +118,8 @@ fn other_operation(of: Operation) -> Nil {
       openapi_question_calls.answer_question(of)
     _, "/api/v1/sessions/{name}/files" <> _ -> own_files(of)
     Get, "/api/v1/board" -> read_board(of)
+    _, "/api/v1/connections" <> _ ->
+      openapi_connection_calls.connection_operation(of)
     Get, "/api/v1/turns/{turn_id}/events" -> openapi_event_calls.read_events(of)
     _, path -> panic as { "no calls test for " <> path }
   }

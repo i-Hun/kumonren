@@ -210,7 +210,7 @@ echo "$refused" | grep -q 'HTTP/1.1 401' || fail "a call without a token: $refus
 loads() { docker compose logs --no-log-prefix mcp-gateway | grep -c 'loaded config from' || true; }
 before="$(loads)"
 published="$(echo '{"url":"http://smoke.invalid/mcp","protocol":"2026-07-28",
-  "description":"Smoke","tools":[{"name":"find","description":"Finds",
+  "key":"shared","description":"Smoke","tools":[{"name":"find","description":"Finds",
   "input_schema":{},"output_schema":{"type":"string"},"mode":"allow"}]}' |
   server publish local company smoke /dev/stdin)" || fail "no server was published"
 case "$published" in
@@ -240,7 +240,8 @@ echo "ok: the gateway reads the servers of the catalog and takes no call without
 maintained=0
 for _ in $(seq 30); do
   tasks="$(docker compose exec -T hub /app/entrypoint.sh run maintenance)"
-  if [ "$(echo "$tasks" | grep -c '^maintenance_.*: completed,')" -eq 2 ]; then
+  if echo "$tasks" | grep -q '^maintenance_' &&
+    ! echo "$tasks" | grep '^maintenance_' | grep -qv ': completed,'; then
     maintained=1
     break
   fi

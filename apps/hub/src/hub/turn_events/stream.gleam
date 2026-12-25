@@ -21,6 +21,7 @@ import gleam/http/request.{type Request}
 import gleam/http/response.{type Response}
 import gleam/int
 import gleam/list
+import gleam/option.{None, Some}
 import gleam/otp/actor
 import gleam/result
 import gleam/string
@@ -30,6 +31,7 @@ import history
 import hub/access
 import hub/api_caller.{type Caller}
 import hub/context.{type Context}
+import hub/key_access
 import hub/turn_events/frame
 import hub/turn_events/watcher
 import mist
@@ -285,9 +287,15 @@ fn allowed(
   case api_caller.still_admitted(context, reader) {
     Ok(True) -> {
       use <- bool.guard(page.events == [], Send(page, texts))
-      case
-        access.may_read_session(context, api_caller.person(reader), session_id)
-      {
+      let may = {
+        let who = key_access.reader(context, reader, Some(session_id))
+        use person <- result.try(who)
+        case person {
+          None -> Ok(False)
+          Some(person) -> access.may_read_session(context, person, session_id)
+        }
+      }
+      case may {
         Ok(True) -> Send(page, texts)
         Ok(False) -> Stop
         Error(Nil) -> Retry

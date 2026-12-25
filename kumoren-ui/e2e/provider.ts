@@ -10,12 +10,19 @@ interface Message {
 
 interface Call {
   name: string
-  arguments: Record<string, string>
+  arguments: Record<string, unknown>
 }
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const count = (to: number) => Array.from({ length: to }, (_, index) => index + 1).join(' ')
+
+const choice = {
+  question: 'Which month?',
+  options: ['November', 'December'],
+  default: 'November',
+  wait_minutes: 30,
+}
 
 /** The parts of the reply: texts and calls of tools. */
 function script(messages: Message[]): (string | Call)[] {
@@ -34,6 +41,18 @@ function script(messages: Message[]): (string | Call)[] {
     if (results.length === 0) return [{ name: 'send', arguments: { text: 'Hello <b>Samara</b>' } }]
     return [`The tool said: ${textOf(results.at(-1)!)}`]
   }
+  if (asked.includes('Ask me first')) {
+    if (results.length === 0) return [{ name: 'ask', arguments: choice }]
+    return [`The tool said: ${textOf(results.at(-1)!)}`]
+  }
+  // Fetches the file of the message and gives it back.
+  const file = /\[attached file (\w+): ([^,]+), /.exec(asked)
+  if (file && results.length === 0) return [{ name: 'get_file', arguments: { file: file[1]! } }]
+  if (file && results.length === 1) {
+    const path = `files/${file[1]!.slice(0, 12)}/${file[2]!}`
+    return [{ name: 'send_file', arguments: { path } }]
+  }
+  if (file) return ['Here is your file.']
   return [`You wrote: ${asked}`]
 }
 

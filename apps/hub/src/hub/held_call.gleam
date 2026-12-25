@@ -10,8 +10,8 @@ import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import hub/access
+import hub/claimed_meter
 import hub/context.{type Context}
-import hub/model_meter
 import hub/record
 import hub/reply
 import hub/send_record
@@ -273,7 +273,8 @@ pub fn may_work(
 ) -> Response {
   case access.may_work(context, grant.session_id) {
     Ok(right) -> next(right.person)
-    Error(access.NotActive) -> send_reply.done(rights_text)
+    Error(access.NotActive) | Error(access.KeyEnded) ->
+      send_reply.done(rights_text)
     Error(access.Unknown) -> reply.problem("try_again", 503)
   }
 }
@@ -330,13 +331,13 @@ fn answered(
   }
 }
 
-/// The installation budget and the limits of the person and their teams.
+/// The installation budget and the limits of the person, their teams and key.
 pub fn within_budget(
   context: Context,
   call: Call,
   next: fn() -> Response,
 ) -> Response {
-  case model_meter.payers(context.db, call.grant.session_id) {
+  case claimed_meter.payers(context.db, call.grant.session_id) {
     Error(_) -> reply.problem("try_again", 503)
     Ok(payers) ->
       case

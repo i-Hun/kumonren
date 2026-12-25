@@ -54,31 +54,32 @@ pub fn a_request_of_an_engine_costs_no_more_statements_than_before_test() -> Nil
     Nil
   }
 
-  // The person's right (2), the claim (1).
-  assert cost("renew", "r", []) == 3
-  // The right, the locked claim and the messages in one transaction.
-  assert cost("steering", "s", []) == 6
+  // The person's right (2), the key of the session (1), the claim (1).
+  assert cost("renew", "r", []) == 4
+  // The right, the key, the locked claim and the messages in one transaction.
+  assert cost("steering", "s", []) == 7
   assert cost("events", "e-1", events(["hello"])) == 7
   // Each further event is one read and one write.
   assert cost("events", "e-2", events(["a", "b", "c"])) == 11
-  assert cost("context", "c", [#("tools_bytes", json.int(10))]) == 6
+  assert cost("context", "c", [#("tools_bytes", json.int(10))]) == 7
   // Eight parts of the reply are 40 of them.
   let shown = [
     #("show_text", json.bool(True)),
     ..support.model_body(support.model)
   ]
   // One waits for the disk after the settlement, outside of its transaction.
-  assert cost("model-calls", "model-1", shown) == 73
+  // The key is checked for access and counted again at reservation.
+  assert cost("model-calls", "model-1", shown) == 75
 
-  // The right (2) is asked once: the claim (1), the scopes and the list.
-  assert cost("skills", "k", [#("action", json.string("list"))]) == 7
-  // The right (2), then the locked claim and the file in one transaction.
+  // The right and key are asked once, then the claim, scopes and list.
+  assert cost("skills", "k", [#("action", json.string("list"))]) == 8
+  // Check the claim before upload, then lock it again to keep the file.
   let file = [
     #("action", json.string("send")),
     #("name", json.string("a.txt")),
     #("content", json.string("aGVsbG8=")),
   ]
-  assert cost("files", "f", file) == 9
+  assert cost("files", "f", file) == 15
 
   let id = int.to_string(int.random(1_000_000_000)) |> string.pad_start(32, "0")
   let launch = fn(path: String, fields: List(#(String, Json))) -> Int {
@@ -97,7 +98,7 @@ pub fn a_request_of_an_engine_costs_no_more_statements_than_before_test() -> Nil
       #("sandbox", json.string(sandbox)),
       #("action", json.string("command")),
     ])
-  assert admitted == 7
+  assert admitted == 8
   assert launch("finish", [#("operation_id", json.string(id))]) == 1
 
   let page = {
@@ -106,7 +107,7 @@ pub fn a_request_of_an_engine_costs_no_more_statements_than_before_test() -> Nil
       stream.next(ctx, api_caller.TokenHolder, session, turn.id, 0)
     Nil
   }
-  assert page == 4
+  assert page == 5
 }
 
 fn events(texts: List(String)) -> List(#(String, Json)) {

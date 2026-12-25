@@ -56,7 +56,8 @@ pub type LockWaitingTurnRow {
 }
 
 /// Refresh eligibility after taking the parent lock. A candidate seen in an
-/// older snapshot might now have a live lease, a stop request or an answer.
+/// older snapshot might now have a live lease, a stop request or an answer. Only
+/// a turn that no engine has had yet may take a sandbox of its own.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -72,10 +73,12 @@ pub fn lock_waiting_turn(
   }
 
   "-- Refresh eligibility after taking the parent lock. A candidate seen in an
--- older snapshot might now have a live lease, a stop request or an answer.
+-- older snapshot might now have a live lease, a stop request or an answer. Only
+-- a turn that no engine has had yet may take a sandbox of its own.
 select turn_id from sessions.turn
 where turn_id = $1 and state = 'running' and stop_requested_at is null
-  and (sandbox_name is null or sandbox_name = $2)
+  and (sandbox_name = $2 or (sandbox_name is null
+    and (claim_key is null or $2 <> sessions.turn_sandbox(turn_id))))
   and (claim_key is null or lease_expires_at <= clock_timestamp())
   and (waiting_until is null or waiting_until <= clock_timestamp())
 for update skip locked;
@@ -175,14 +178,17 @@ where turn_id = $1;
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type TakeWaitingTurnRow {
-  TakeWaitingTurnRow(turn_id: String, sandbox_name: String)
+  TakeWaitingTurnRow(
+    turn_id: String,
+    main_sandbox: String,
+    sandbox_name: String,
+  )
 }
 
 /// Lock the parent of the oldest candidate; recheck eligibility in a fresh
 /// statement before giving the turn to an engine. A turn keeps the sandbox of
-/// its first claim, before that it is the one of its session. Without sandboxes
-/// ($1 is false) every turn has the empty name. A turn that began with it keeps
-/// it: sandboxes switched on later are for the next turn.
+/// its first claim. Without sandboxes ($1 is false) every turn has the empty
+/// name. A turn that began with it keeps it even if sandboxes are switched on.
 ///
 /// Idle engines ask all the time, and a queue may be long. So the statement says
 /// in which order to look, and no estimate of the planner changes it: the queue
@@ -197,18 +203,19 @@ pub type TakeWaitingTurnRow {
 pub fn take_waiting_turn(
   db: pog.Connection,
   arg_1: Bool,
+  arg_2: Int,
 ) -> Result(pog.Returned(TakeWaitingTurnRow), pog.QueryError) {
   let decoder = {
     use turn_id <- decode.field(0, decode.string)
-    use sandbox_name <- decode.field(1, decode.string)
-    decode.success(TakeWaitingTurnRow(turn_id:, sandbox_name:))
+    use main_sandbox <- decode.field(1, decode.string)
+    use sandbox_name <- decode.field(2, decode.string)
+    decode.success(TakeWaitingTurnRow(turn_id:, main_sandbox:, sandbox_name:))
   }
 
   "-- Lock the parent of the oldest candidate; recheck eligibility in a fresh
 -- statement before giving the turn to an engine. A turn keeps the sandbox of
--- its first claim, before that it is the one of its session. Without sandboxes
--- ($1 is false) every turn has the empty name. A turn that began with it keeps
--- it: sandboxes switched on later are for the next turn.
+-- its first claim. Without sandboxes ($1 is false) every turn has the empty
+-- name. A turn that began with it keeps it even if sandboxes are switched on.
 --
 -- Idle engines ask all the time, and a queue may be long. So the statement says
 -- in which order to look, and no estimate of the planner changes it: the queue
@@ -218,6 +225,7 @@ pub fn take_waiting_turn(
 -- session of a turn that fails one is never locked.
 select
   queue.turn_id,
+  parent.main_sandbox,
   parent.sandbox_name
 from (
   select t.turn_id, t.session_id, t.created_at, t.claim_key, t.sandbox_name
@@ -238,18 +246,37 @@ from (
   limit 9223372036854775807
 ) queue
 cross join lateral (
-  select
-    case when $1::bool
-      then coalesce(queue.sandbox_name, s.sandbox_name)
-      else ''
-    end as sandbox_name
+  select s.sandbox_name as main_sandbox, chosen.name as sandbox_name
   from sessions.session s
+  cross join lateral (
+    -- A new conversation without files on its person's busy disk can work
+    -- beside it in a sandbox of its own.
+    select case
+      when not $1::bool then ''
+      when queue.sandbox_name is null and queue.claim_key is null
+        and exists (
+          select 1 from sessions.turn busy
+          where busy.sandbox_name = s.sandbox_name and busy.sandbox_name <> ''
+            and busy.state = 'running' and busy.turn_id <> queue.turn_id
+        )
+        and not exists (
+          select 1 from sessions.turn earlier
+          join sessions.sandbox_operation used on used.turn_id = earlier.turn_id
+          where earlier.session_id = queue.session_id
+            and used.sandbox_name = s.sandbox_name and used.action = 'command'
+        )
+      then sessions.turn_sandbox(queue.turn_id)
+      else coalesce(queue.sandbox_name, s.sandbox_name)
+    end as name
+    -- Without this the planner would choose anew at every use of the name.
+    offset 0
+  ) chosen
   where s.session_id = queue.session_id
     -- Skip blocked candidates before taking locks or writing a provisional
     -- lease. Nothing blocks a turn without a sandbox.
     and (not $1::bool or queue.sandbox_name = '' or not exists (
       select 1 from sessions.sandbox_operation pending
-      where pending.sandbox_name = coalesce(queue.sandbox_name, s.sandbox_name)
+      where pending.sandbox_name = chosen.name
         and pending.finished_at is null
         and pending.turn_id <> queue.turn_id
     ))
@@ -258,7 +285,7 @@ cross join lateral (
     -- also what lets the index one_running_turn_per_sandbox answer.
     and (not $1::bool or not exists (
       select 1 from sessions.turn busy
-      where busy.sandbox_name = coalesce(queue.sandbox_name, s.sandbox_name)
+      where busy.sandbox_name = chosen.name
         and busy.sandbox_name <> ''
         and busy.state = 'running'
         and busy.turn_id <> queue.turn_id
@@ -266,7 +293,7 @@ cross join lateral (
     -- A pre-upgrade engine could only have held the local sandbox. Don't
     -- start another local turn behind it, even if its parent is locked.
     and (not $1::bool
-      or coalesce(queue.sandbox_name, s.sandbox_name) <> 'local'
+      or chosen.name <> 'local'
       or not exists (
         select 1 from sessions.turn busy
         where busy.state = 'running' and busy.turn_id <> queue.turn_id
@@ -275,6 +302,10 @@ cross join lateral (
           and (queue.claim_key is null
             or busy.lease_expires_at > clock_timestamp())
       ))
+    -- The turns of a team have no person whose sandbox they stand beside.
+    and (chosen.name <> sessions.turn_sandbox(queue.turn_id)
+      or s.sandbox_name = ':turn'
+      or sessions.turns_beside(s.sandbox_name, queue.turn_id) < $2::int)
   for update of s skip locked
 ) parent
 order by queue.created_at, queue.turn_id
@@ -282,6 +313,7 @@ limit 1;
 "
   |> pog.query
   |> pog.parameter(pog.bool(arg_1))
+  |> pog.parameter(pog.int(arg_2))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -317,6 +349,41 @@ select pg_try_advisory_xact_lock(hashtextextended($1::text, 0)) as acquired;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `turns_beside` query
+/// defined in `./src/sessions/claim_turn/sql/turns_beside.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type TurnsBesideRow {
+  TurnsBesideRow(working: Int)
+}
+
+/// A fresh statement after the lock of the person, so it sees every rival.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn turns_beside(
+  db: pog.Connection,
+  arg_1: String,
+  arg_2: String,
+) -> Result(pog.Returned(TurnsBesideRow), pog.QueryError) {
+  let decoder = {
+    use working <- decode.field(0, decode.int)
+    decode.success(TurnsBesideRow(working:))
+  }
+
+  "-- A fresh statement after the lock of the person, so it sees every rival.
+select sessions.turns_beside($1, $2) as working;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(arg_2))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

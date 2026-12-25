@@ -159,6 +159,7 @@ pub fn a_claim_grants_the_sandbox_of_the_turn_only_test() -> Nil {
   let key = identity.sandbox_key(secret: "test", name: sandbox)
   assert string.contains(body, "\"name\":\"" <> sandbox <> "\"")
   assert string.contains(body, "\"key\":\"" <> key <> "\"")
+  assert string.contains(body, "\"home\":\"one_turn\"")
   assert !string.contains(body, "\"name\":\"local\"")
   let assert #(200, read) = look(ctx, path(team, name))
   assert string.contains(read, turn)
@@ -195,7 +196,7 @@ pub fn a_member_who_leaves_loses_the_running_turn_test() -> Nil {
   let assert Ok(session) = session_id(db, people.local_user.id, team, name)
   leave(db, admin, team, people.local_user.id)
   assert access.may_work(ctx, session) == Error(access.NotActive)
-  assert access.may_open_stream(ctx, people.local_user, turn.id) == Ok(None)
+  assert support.may_open_stream(ctx, people.local_user, turn.id) == Ok(None)
   assert admit(ctx, turn, "command")
     == #(403, "{\"error\":\"sandbox_not_allowed\"}")
   assert support.call(ctx, turn, turn.token, "renew", "r", [])
@@ -237,8 +238,8 @@ pub fn two_members_in_a_row_share_nothing_test() -> Nil {
   assert a != b
   assert a_turn != b_turn
   assert !string.contains(body, a_turn)
-  assert access.may_open_stream(ctx, second, a_turn) == Ok(None)
-  assert access.may_open_stream(ctx, first, a_turn) == Ok(Some(a))
+  assert support.may_open_stream(ctx, second, a_turn) == Ok(None)
+  assert support.may_open_stream(ctx, first, a_turn) == Ok(Some(a))
   let response =
     access.require_conversation(ctx, second, a, fn(_) { wisp.ok() })
   assert response.status == 404

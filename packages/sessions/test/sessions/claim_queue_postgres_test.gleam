@@ -45,6 +45,7 @@ pub fn a_claim_locks_only_the_session_it_takes_test() -> Nil {
   }
   let assert Ok(sessions.Claimed(turn_id:, ..)) = claim()
   assert turn_id == running
+  support.crowd(turns, messages, busy)
   // In the order of the queue: a turn whose sandbox is busy, one whose session
   // somebody has locked, a free one and one that the claim need not look at.
   let #(_, blocked) = waiting(turns, messages, busy)

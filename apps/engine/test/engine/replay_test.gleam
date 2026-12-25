@@ -49,7 +49,13 @@ pub fn opening_saves_only_the_model_profile_limits_and_tools_test() -> Nil {
     #(["a", "b"], "compare_reports", tools.all(task)),
   ])
   let hub = fake_hub.start(fn(_, _) { personal_script.says("done") })
-  let sandbox = hub_client.Sandbox("http://launcher", "local", "sandbox-secret")
+  let sandbox =
+    hub_client.Sandbox(
+      "http://launcher",
+      "local",
+      "sandbox-secret",
+      hub_client.Kept,
+    )
   let _ =
     turn.run_with(
       hub.send,

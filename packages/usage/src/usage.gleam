@@ -26,6 +26,7 @@ import usage/reserve/handler as reserve_handler
 import usage/reserve/postgres as reserve_postgres
 import usage/set_budget/handler as set_budget_handler
 import usage/set_limit/handler as set_limit_handler
+import usage/set_limit/postgres as set_limit_postgres
 import usage/settle/handler as settle_handler
 
 pub type Refusal {
@@ -134,6 +135,13 @@ pub fn admission_in(store: Store, tx: pog.Connection) -> Store {
     reserve: reserve_postgres.reserve_in(tx, _),
     mark_sent: mark_sent_postgres.mark_in(tx, _),
   )
+}
+
+/// Sets a limit in the transaction of the caller, who writes the action log.
+pub fn limits_in(store: Store, tx: pog.Connection) -> Store {
+  ports.Store(..store, set_limit: fn(account, period, limit_micro) {
+    set_limit_postgres.set_in(tx, account, period, limit_micro)
+  })
 }
 
 pub fn set_budget(
@@ -299,6 +307,10 @@ pub fn limits(db: pog.Connection) -> Result(List(Limit), storage.Failure) {
     }),
   )
 }
+
+/// `#(account, limit_micro, used_micro)` of these accounts in a period, without
+/// those that have no limit.
+pub const used = read_limits_postgres.used
 
 /// What was spent, from the settled and the sent requests. By account, a
 /// request counts for each of its shares, and `not recorded` has those without.

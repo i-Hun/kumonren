@@ -11,12 +11,12 @@ import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
+import hub/agent_powers
 import hub/context.{type Context}
 import hub/file_api
 import hub/history_api
 import hub/reply
 import hub/turn_access
-import hub/written_agent
 import identity
 import wisp.{type Request, type Response}
 
@@ -35,7 +35,7 @@ type Wanted {
 pub fn call(request: Request, context: Context, turn_id: String) -> Response {
   use grant <- turn_access.require_turn(request, context, turn_id)
   // The files go to a sandbox and come from one.
-  use <- bool.lazy_guard(!written_agent.has_sandbox(grant), fn() {
+  use <- bool.lazy_guard(!agent_powers.has_sandbox(grant), fn() {
     reply.problem("sandbox_not_allowed", 403)
   })
   use _ <- turn_access.require_key(request)
@@ -50,7 +50,10 @@ pub fn call(request: Request, context: Context, turn_id: String) -> Response {
       use _ <- turn_access.require_running(request, context, turn_id)
       whole(context, grant.session_id, file_id)
     }
-    Ok(Give(name:, content:)) -> give(context, grant, name, content)
+    Ok(Give(name:, content:)) -> {
+      use grant <- turn_access.require_turn(request, context, turn_id)
+      give(context, grant, name, content)
+    }
   }
 }
 
@@ -110,7 +113,7 @@ fn content(text: String) -> Response {
 }
 
 fn whole(context: Context, session_id: String, file_id: String) -> Response {
-  case files.read(context.db, session_id:, file_id:) {
+  case files.read(context.db, context.bucket, session_id:, file_id:) {
     Error(refusal) -> file_api.refused(refusal)
     Ok(None) -> reply.problem("unknown_file", 404)
     Ok(Some(file)) -> {
@@ -126,18 +129,33 @@ fn whole(context: Context, session_id: String, file_id: String) -> Response {
   }
 }
 
-/// The lock of the turn keeps a file of an engine that lost it out.
+/// The content is in the bucket before the turn is locked. The lock then keeps a
+/// file of an engine that lost the turn out.
 fn give(
   context: Context,
   grant: identity.Grant,
   name: String,
   content: BitArray,
 ) -> Response {
-  use right <- turn_access.require_person(context, grant)
+  use right <- turn_access.require_claim(context, grant)
   let identity.Grant(session_id:, turn_id:, ..) = grant
-  let person_id = right.person
-  use tx, _ <- history_api.with_claim(context, grant, given)
-  Ok(files.give(tx, session_id:, person_id:, turn_id:, name:, content:))
+  let uploaded =
+    files.upload(
+      context.db,
+      context.bucket,
+      session_id:,
+      person_id: right.person,
+      turn_id: Some(turn_id),
+      name:,
+      content:,
+    )
+  case uploaded {
+    Error(refusal) -> file_api.refused(refusal)
+    Ok(uploaded) -> {
+      use tx, _ <- history_api.with_claim(context, grant, given)
+      Ok(files.keep(tx, uploaded))
+    }
+  }
 }
 
 fn given(kept: Result(File, Refusal)) -> Response {

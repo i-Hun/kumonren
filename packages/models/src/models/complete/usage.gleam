@@ -72,6 +72,7 @@ pub fn guarded_meter(
         | Error(ports.BudgetExhausted)
         | Error(ports.PersonLimitReached)
         | Error(ports.TeamLimitReached)
+        | Error(ports.KeyLimitReached)
         | Error(ports.TurnLimitReached)
         | Error(ports.TurnRequestsExhausted)
         | Error(ports.RequestIdReused)
@@ -119,6 +120,7 @@ fn cap_code(error: ports.MeterError) -> Result(String, Nil) {
     ports.BudgetExhausted -> Ok("budget_exhausted")
     ports.PersonLimitReached -> Ok("person_limit_reached")
     ports.TeamLimitReached -> Ok("team_limit_reached")
+    ports.KeyLimitReached -> Ok("key_limit_reached")
     ports.TurnLimitReached -> Ok("turn_limit_reached")
     ports.TurnRequestsExhausted -> Ok("turn_request_limit_reached")
     ports.AdmissionDenied(..)
@@ -211,6 +213,7 @@ fn meter_error(refusal: usage.Refusal) -> ports.MeterError {
     usage.BudgetExhausted -> ports.BudgetExhausted
     usage.LimitReached(account: "person/" <> _) -> ports.PersonLimitReached
     usage.LimitReached(account: "team/" <> _) -> ports.TeamLimitReached
+    usage.LimitReached(account: "key/" <> _) -> ports.KeyLimitReached
     usage.LimitReached(account:) ->
       ports.MeterRefused(detail: "limit of " <> account)
     usage.TurnLimitReached -> ports.TurnLimitReached

@@ -13,6 +13,7 @@ import gleam/list
 import gleam/option.{type Option}
 import gleam/result
 import gleam/string
+import hub/agent_powers
 import hub/context.{type Context}
 import hub/reply
 import hub/skill_replies
@@ -45,7 +46,7 @@ pub fn call(request: Request, context: Context, turn_id: String) -> Response {
     Ok(wanted) ->
       case written_agent.of(context, grant) {
         Ok(agent) -> {
-          let named = written_agent.names_skill(agent)
+          let named = agent_powers.names_skill(agent)
           act(context, right.person, right.team, named, wanted)
           |> result.map(content)
           |> skill_replies.answer

@@ -13,6 +13,7 @@ import gleam/option.{type Option, Some}
 import gleam/otp/actor
 import gleam/result
 import gleam/string
+import hub/access
 import hub/config.{type Config}
 import hub/context.{type Context, Context}
 import hub/router
@@ -20,6 +21,7 @@ import hub/steps_view
 import identity
 import mcp_hub
 import models
+import objects
 import people
 import pog
 import rights
@@ -43,6 +45,15 @@ pub fn nothing_shown() -> steps_view.Shown {
   steps_view.Shown(configured: "", traces: dict.new())
 }
 
+/// Ask as the person themselves, without a program or a team key.
+pub fn may_open_stream(
+  context: Context,
+  person: people.Person,
+  turn_id: String,
+) -> Result(Option(String), Nil) {
+  access.may_open_stream(context, turn_id, fn(_) { Ok(Some(person)) })
+}
+
 pub fn settings() -> List(#(String, String)) {
   [
     #("DATABASE_URL", "postgres://localhost/kumoren"),
@@ -62,6 +73,11 @@ pub fn settings() -> List(#(String, String)) {
     #("KUMOREN_BUDGET_MICRO", "1000000000"),
     #("KUMOREN_TURN_LIMIT_MICRO", "1000000"),
     #("KUMOREN_TURN_REQUEST_LIMIT", "12"),
+    #("KUMOREN_S3_URL", "http://127.0.0.1:1"),
+    #("KUMOREN_S3_REGION", "garage"),
+    #("KUMOREN_S3_BUCKET", "kumoren"),
+    #("KUMOREN_S3_ACCESS_KEY", "key"),
+    #("KUMOREN_S3_SECRET_KEY", "secret"),
   ]
 }
 
@@ -121,7 +137,11 @@ pub fn hub(db: pog.Connection, provider: Option(models.Provider)) -> Context {
   let config = configuration()
   let assert Ok(Nil) = context.set_budget(db, config)
   // Turns that a test leaves behind must not come back while others run.
-  Context(..context.build(db, config, provider), claim_seconds: 900)
+  Context(
+    ..context.build(db, config, provider),
+    claim_seconds: 900,
+    bucket: objects.in_memory(),
+  )
 }
 
 /// A provider that answers as `answering` and reports each send.

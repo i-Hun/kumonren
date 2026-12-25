@@ -12,6 +12,7 @@ import gleam/string
 import hub/action_log_support
 import hub/config
 import hub/context.{type Context, Context}
+import hub/launcher_setting
 import hub/support.{type Turn}
 import identity
 import people
@@ -26,7 +27,7 @@ fn personal(run: fn(Context, String) -> Nil) -> Nil {
   let config =
     config.Config(
       ..support.configuration(),
-      launcher: Some(config.Launcher("http://launcher", launcher)),
+      launcher: Some(launcher_setting.Launcher("http://launcher", launcher)),
     )
   let ctx = context.build(db, config, None)
   support.drain(ctx)

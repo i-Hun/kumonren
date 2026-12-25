@@ -155,6 +155,7 @@ pub fn a_full_cap_of_a_share_refuses_the_reservation_test() -> Nil {
   use #(share, refusal, code) <- list.each([
     #(fresh("person/p"), ports.PersonLimitReached, "person_limit_reached"),
     #(fresh("team/t"), ports.TeamLimitReached, "team_limit_reached"),
+    #(fresh("key/k"), ports.KeyLimitReached, "key_limit_reached"),
   ])
   let assert Ok(Nil) =
     usage.set_limit(

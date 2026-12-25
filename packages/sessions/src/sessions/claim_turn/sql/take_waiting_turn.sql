@@ -1,8 +1,7 @@
 -- Lock the parent of the oldest candidate; recheck eligibility in a fresh
 -- statement before giving the turn to an engine. A turn keeps the sandbox of
--- its first claim, before that it is the one of its session. Without sandboxes
--- ($1 is false) every turn has the empty name. A turn that began with it keeps
--- it: sandboxes switched on later are for the next turn.
+-- its first claim. Without sandboxes ($1 is false) every turn has the empty
+-- name. A turn that began with it keeps it even if sandboxes are switched on.
 --
 -- Idle engines ask all the time, and a queue may be long. So the statement says
 -- in which order to look, and no estimate of the planner changes it: the queue
@@ -12,6 +11,7 @@
 -- session of a turn that fails one is never locked.
 select
   queue.turn_id,
+  parent.main_sandbox,
   parent.sandbox_name
 from (
   select t.turn_id, t.session_id, t.created_at, t.claim_key, t.sandbox_name
@@ -32,18 +32,37 @@ from (
   limit 9223372036854775807
 ) queue
 cross join lateral (
-  select
-    case when $1::bool
-      then coalesce(queue.sandbox_name, s.sandbox_name)
-      else ''
-    end as sandbox_name
+  select s.sandbox_name as main_sandbox, chosen.name as sandbox_name
   from sessions.session s
+  cross join lateral (
+    -- A new conversation without files on its person's busy disk can work
+    -- beside it in a sandbox of its own.
+    select case
+      when not $1::bool then ''
+      when queue.sandbox_name is null and queue.claim_key is null
+        and exists (
+          select 1 from sessions.turn busy
+          where busy.sandbox_name = s.sandbox_name and busy.sandbox_name <> ''
+            and busy.state = 'running' and busy.turn_id <> queue.turn_id
+        )
+        and not exists (
+          select 1 from sessions.turn earlier
+          join sessions.sandbox_operation used on used.turn_id = earlier.turn_id
+          where earlier.session_id = queue.session_id
+            and used.sandbox_name = s.sandbox_name and used.action = 'command'
+        )
+      then sessions.turn_sandbox(queue.turn_id)
+      else coalesce(queue.sandbox_name, s.sandbox_name)
+    end as name
+    -- Without this the planner would choose anew at every use of the name.
+    offset 0
+  ) chosen
   where s.session_id = queue.session_id
     -- Skip blocked candidates before taking locks or writing a provisional
     -- lease. Nothing blocks a turn without a sandbox.
     and (not $1::bool or queue.sandbox_name = '' or not exists (
       select 1 from sessions.sandbox_operation pending
-      where pending.sandbox_name = coalesce(queue.sandbox_name, s.sandbox_name)
+      where pending.sandbox_name = chosen.name
         and pending.finished_at is null
         and pending.turn_id <> queue.turn_id
     ))
@@ -52,7 +71,7 @@ cross join lateral (
     -- also what lets the index one_running_turn_per_sandbox answer.
     and (not $1::bool or not exists (
       select 1 from sessions.turn busy
-      where busy.sandbox_name = coalesce(queue.sandbox_name, s.sandbox_name)
+      where busy.sandbox_name = chosen.name
         and busy.sandbox_name <> ''
         and busy.state = 'running'
         and busy.turn_id <> queue.turn_id
@@ -60,7 +79,7 @@ cross join lateral (
     -- A pre-upgrade engine could only have held the local sandbox. Don't
     -- start another local turn behind it, even if its parent is locked.
     and (not $1::bool
-      or coalesce(queue.sandbox_name, s.sandbox_name) <> 'local'
+      or chosen.name <> 'local'
       or not exists (
         select 1 from sessions.turn busy
         where busy.state = 'running' and busy.turn_id <> queue.turn_id
@@ -69,6 +88,10 @@ cross join lateral (
           and (queue.claim_key is null
             or busy.lease_expires_at > clock_timestamp())
       ))
+    -- The turns of a team have no person whose sandbox they stand beside.
+    and (chosen.name <> sessions.turn_sandbox(queue.turn_id)
+      or s.sandbox_name = ':turn'
+      or sessions.turns_beside(s.sandbox_name, queue.turn_id) < $2::int)
   for update of s skip locked
 ) parent
 order by queue.created_at, queue.turn_id
