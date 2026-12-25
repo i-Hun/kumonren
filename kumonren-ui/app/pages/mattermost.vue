@@ -1,5 +1,7 @@
 <script setup lang="ts">
 const api = useHub()
+const agents = useAgents()
+const chat = computed(() => agents.value?.chat ?? 'Chat')
 const code = ref('')
 const unlinked = ref(false)
 const problem = ref('')
@@ -31,7 +33,7 @@ const unlink = () =>
 </script>
 
 <template>
-  <ScrollPage title="Mattermost">
+  <ScrollPage :title="chat">
     <p class="max-w-prose">Get a code and send it to the bot of Kumonren in a private message.</p>
     <div class="flex gap-2">
       <UButton :loading="busy" @click="getCode">Get a code</UButton>
@@ -41,7 +43,7 @@ const unlink = () =>
       Send <code class="font-mono font-semibold">link {{ code }}</code> to the bot within 10
       minutes.
     </p>
-    <p v-if="unlinked" role="status">Your Mattermost account is not linked.</p>
+    <p v-if="unlinked" role="status">Your {{ chat }} account is not linked.</p>
     <ErrorNote v-if="problem" :text="problem" />
   </ScrollPage>
 </template>

@@ -52,7 +52,7 @@ fn pass(
       send: fn(channel, text, files) {
         // A test that left a result waiting has a channel of its own.
         case channel == own {
-          True -> process.send(seen, Said(text, files))
+          True -> process.send(seen, Said(text, list.map(files, id_of)))
           False -> Nil
         }
         Ok(Nil)
@@ -65,7 +65,7 @@ fn pass(
         case takes(name) {
           True -> {
             process.send(seen, Uploaded(channel, name, content))
-            Ok(name)
+            Ok(mattermost.Stored(name))
           }
           False -> Error(mattermost.refused(413))
         }
@@ -74,6 +74,13 @@ fn pass(
   let bot = Mattermost(store: hub.store, api:)
   poller.pass(Context(..hub.context, mattermost: Some(bot)))
   mattermost_support.drain(seen)
+}
+
+fn id_of(file: mattermost.Upload) -> String {
+  case file {
+    mattermost.Stored(id:) -> id
+    mattermost.Held(name:, ..) -> name
+  }
 }
 
 fn everything(_name: String) -> Bool {

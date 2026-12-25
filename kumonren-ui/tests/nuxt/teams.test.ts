@@ -271,6 +271,7 @@ describe('the menu', () => {
         profile: 'guided',
         teams: [],
         mattermost: on,
+        ...(on ? { chat: 'Telegram' } : {}),
         company_sign_in: on,
         autonomy: 'full',
       }),
@@ -283,7 +284,7 @@ describe('the menu', () => {
       const menu = await mountSuspended(SideMenu)
       await vi.waitFor(() => expect(standIn.asked).toHaveLength(1))
       await flushPromises()
-      expect(menu.text().includes('Mattermost')).toBe(on)
+      expect(menu.text().includes('Telegram')).toBe(on)
       expect(menu.text().includes('Work while you are away')).toBe(on)
     }
   })
