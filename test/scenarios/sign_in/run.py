@@ -3,8 +3,9 @@
 
 Criteria of #55 and #225: sign-in against a real server, access that was taken away
 ends an open session, and work without a browser starts only while the server still
-knows the person. Criterion of #222: the callback path is a setting. The unit tests of
-packages/people and apps/hub cover the rest.
+knows the person. Criterion of #222: the callback path is a setting. Of #226: an MCP
+server gets the key of the person who asks. The unit tests of packages/people and
+apps/hub cover the rest.
 """
 
 import json
@@ -15,6 +16,7 @@ import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import keys
 import liar
 from stack import HUB, KEYCLOAK, Browser, Stack, check, same
 
@@ -41,7 +43,7 @@ def realm(client_secret):
             "standardFlowEnabled": True, "directAccessGrantsEnabled": False,
             "redirectUris": [f"{HUB}/auth/callback", f"{HUB}/oauth2/callback"],
             "attributes": {"pkce.code.challenge.method": "S256"},
-        }],
+        }, keys.CLIENT],
         "users": [person(name) for name in PASSWORDS],
     }
 
@@ -311,6 +313,7 @@ def main():
         bob = a_stolen_code(stack)
         the_provider_confirms(stack, ada, other)
         a_silent_provider(stack, ada)
+        keys.scenario(stack, ada, bob)
         work_without_a_browser(stack, ada)
         access_is_taken_away(stack, ada, other)
         # Bob was there all the time and nobody touched him.

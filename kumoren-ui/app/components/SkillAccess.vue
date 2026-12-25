@@ -5,7 +5,7 @@ type Change = components['schemas']['SkillAccessChange']
 
 const props = defineProps<{ scope: string; name: string; mayPublish: boolean }>()
 
-const api = useHubApi()
+const api = useHub()
 const changes = ref<Change[]>([])
 const loaded = ref(false)
 const other = ref('')
@@ -24,29 +24,36 @@ const last = computed(() => {
 const shared = computed(() => [...last.value.values()].filter((change) => change.given))
 
 async function load() {
-  const { data, error, response } = await api.GET('/api/v1/skills/{name}/access', {
-    params: { path: { name: props.name }, query: { scope: props.scope } },
-  })
-  if (data) {
-    changes.value = data.changes
+  const read = await outcome(
+    api.GET('/api/v1/skills/{name}/access', {
+      params: { path: { name: props.name }, query: { scope: props.scope } },
+    }),
+  )
+  if (read.ok) {
+    changes.value = read.data.changes
     loaded.value = true
-  } else problem.value = problemText(error, response.status)
+  } else problem.value = problemText(read)
 }
 
 async function give(scope: string, given: boolean) {
   busy.value = true
   problem.value = ''
-  const { error, response } = await api.PUT('/api/v1/skills/{name}/access', {
-    params: { path: { name: props.name }, query: { scope: props.scope } },
-    body: { with: scope, given, seen: last.value.get(scope)?.number ?? 0 },
-  })
-  if (response.ok) other.value = ''
-  else problem.value = problemText(error, response.status)
+  const done = await outcome(
+    api.PUT('/api/v1/skills/{name}/access', {
+      params: { path: { name: props.name }, query: { scope: props.scope } },
+      body: { with: scope, given, seen: last.value.get(scope)?.number ?? 0 },
+    }),
+  )
+  if (done.ok) other.value = ''
+  else problem.value = problemText(done)
   await load()
   busy.value = false
 }
 
-onMounted(load)
+useWhenSignedIn(() => {
+  problem.value = ''
+  return load()
+})
 </script>
 
 <template>

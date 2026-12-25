@@ -53,15 +53,15 @@ deploy/backup/restore.sh /srv/kumoren-backups/20270115T101500Z \
   --rights /srv/kumoren-backups/rights.tsv
 ```
 
-It checks the backup, loads and migrates the database, makes it safe, restores the disks and only then starts the hub and the engine. After a failure remove the new installation and begin again.
+It checks the backup, loads and migrates the database, makes it safe, restores the disks, then starts the hub and engine. After a failure remove the new installation and begin again.
 
 ## What a restore ends
 
 - Browser sessions, company sign-ins and background grants.
 - Tokens of the user, engine, launcher and turns.
 - Approvals, open or not used yet, and every link and link code of Mattermost: link again.
-- Every MCP server: it is off, because it may have been switched off since. Look at its text and key, which are old too, and switch it on with `server on`.
-- Unfinished turns and queued messages: they fail with `restored`. Nothing is sent again. Ask once more, but first check what was already done.
+- Every MCP server: it is off, because it may have been switched off since. Look at its old text and key, then switch it on with `server on`. People connect their accounts again.
+- Unfinished turns and queued messages: they fail with `restored`. Nothing is sent again. Check what was done, then ask again.
 - Memory index: rebuilt.
 - Rights that the newer `rights.tsv` no longer holds. The restore gives no new ones.
 

@@ -1,15 +1,8 @@
-import { readFileSync } from 'node:fs'
-import { expect, test } from './clean'
-
-/** The token of the hub that `deploy/compose/up.sh` started. */
-function token(): string {
-  const env = readFileSync(new URL('../../deploy/compose/.env', import.meta.url), 'utf8')
-  return /^KUMOREN_TOKEN=(.+)$/m.exec(env)![1]!
-}
+import { expect, signIn, test } from './fixtures'
 
 test('a person creates a task, takes it, starts and finishes it', async ({ page }) => {
-  const signedIn = await page.request.post('/api/v1/browser-session', { data: { token: token() } })
-  expect(signedIn.ok()).toBe(true)
+  await page.goto('/app/')
+  await signIn(page)
   const me = (await (await page.request.get('/api/v1/me')).json()) as { person: { id: string } }
   const team = `e2e-${Date.now().toString(36)}`
 

@@ -7,8 +7,10 @@ import gleam/http/request.{type Request as HttpRequest} as http_request
 import gleam/http/response.{type Response as HttpResponse}
 import gleam/list
 import gleam/result
+import hub/agents_api
 import hub/api_caller.{type Caller}
 import hub/browser_session_api
+import hub/connections_api
 import hub/context.{type Context}
 import hub/conversation_api.{type Operation}
 import hub/memory_api
@@ -37,8 +39,7 @@ pub type Run {
   Answer(run: fn(Request, Context, Person, List(String)) -> Response)
   /// The same, for an answer about the caller.
   AboutCaller(run: fn(Caller) -> Response)
-  /// Wisp, for a browser without a session that lives. `run` checks what it
-  /// needs.
+  /// Wisp, for a browser without a living session. `run` checks what it needs.
   WithoutSession(run: fn(Request, Context) -> Response)
   /// Mist, because Wisp cannot stream. `run` checks the caller and the method.
   Stream(
@@ -61,7 +62,11 @@ pub fn routes() -> List(Route) {
       WithoutSession(browser_session_api.sign_out),
     ),
     Route(Get, ["me"], AboutCaller(browser_session_api.me)),
+    Route(Get, ["agents"], Answer(agents_api.index)),
     Route(Get, ["board"], Answer(read_board)),
+    Route(Get, ["connections"], Answer(connections_api.index)),
+    Route(Post, ["connections", "{server}"], Answer(connections_api.begin)),
+    Route(Delete, ["connections", "{server}"], Answer(connections_api.forget)),
     Route(Get, ["teams", "{team}", "board"], Answer(team_tasks)),
     Route(Post, ["teams", "{team}", "board"], Answer(add_team_task)),
     Route(Get, ["teams", "{team}", "board", "{task}"], Answer(team_task)),
@@ -187,8 +192,7 @@ fn stream(
   }
 }
 
-/// `path` is what follows `/api/v1`. No answer is for a cache: almost each has
-/// data of a person.
+/// `path` is what follows `/api/v1`. No answer is for a cache.
 pub fn handle(
   request: Request,
   context: Context,

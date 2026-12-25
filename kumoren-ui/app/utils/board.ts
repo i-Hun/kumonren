@@ -1,4 +1,4 @@
-import { newId } from './skills'
+import { randomId } from './randomId'
 
 /** The statuses of a task, in the order of the board. */
 export const statuses = [
@@ -68,14 +68,15 @@ export function retryKeys() {
   return {
     of(request: unknown): string {
       const press = JSON.stringify(request)
-      const key = kept.get(press) ?? newId()
+      const key = kept.get(press) ?? randomId()
       kept.set(press, key)
       return key
     },
-    /** A failed hub or an ended session leaves open whether an earlier try
-     * arrived; every other answer closes the press. */
+    /** No answer (status 0), a failed hub or an ended session leaves open whether
+     * an earlier try arrived; every other answer closes the press. */
     answered(request: unknown, status: number) {
-      if (status < 500 && status !== 401 && status !== 403) kept.delete(JSON.stringify(request))
+      if (status !== 0 && status < 500 && status !== 401 && status !== 403)
+        kept.delete(JSON.stringify(request))
     },
   }
 }

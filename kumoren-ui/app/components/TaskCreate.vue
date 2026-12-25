@@ -4,8 +4,8 @@ import type { components } from '~/types/api'
 const props = defineProps<{ team: string; tasks: components['schemas']['BoardTask'][] }>()
 const emit = defineEmits<{ answered: [] }>()
 
-const api = useHubApi()
-const { me } = useSession()
+const api = useHub()
+const session = useSessionStore()
 const keys = retryKeys()
 const title = ref('')
 const body = ref('')
@@ -30,23 +30,25 @@ async function add() {
   if (busy.value || !title.value.trim()) return
   busy.value = true
   problem.value = ''
-  const chosen = assignee.value === 'me' ? (me.value?.id ?? null) : assignee.value
+  const chosen = assignee.value === 'me' ? (session.person?.id ?? null) : assignee.value
   const request = {
     title: title.value,
     body: body.value,
     assignee: chosen === 'nobody' ? null : chosen,
     waits_for: waitsFor.value,
   }
-  const { error, response } = await api.POST('/api/v1/teams/{team}/board', {
-    params: { path: { team: props.team }, header: { 'idempotency-key': keys.of(request) } },
-    body: request,
-  })
-  keys.answered(request, response.status)
-  if (response.ok) {
+  const done = await outcome(
+    api.POST('/api/v1/teams/{team}/board', {
+      params: { path: { team: props.team }, header: { 'idempotency-key': keys.of(request) } },
+      body: request,
+    }),
+  )
+  keys.answered(request, done.ok ? 200 : done.status)
+  if (done.ok) {
     title.value = ''
     body.value = ''
     waitsFor.value = []
-  } else problem.value = problemText(error, response.status)
+  } else problem.value = problemText(done)
   busy.value = false
   emit('answered')
 }

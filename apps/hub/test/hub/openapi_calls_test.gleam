@@ -18,6 +18,7 @@ import hub/openapi_broken as broken
 import hub/openapi_browser_session_calls
 import hub/openapi_calls
 import hub/openapi_card_calls
+import hub/openapi_connection_calls
 import hub/openapi_event_calls
 import hub/openapi_file_calls
 import hub/openapi_memory_calls
@@ -98,6 +99,7 @@ fn other_operation(of: Operation) -> Nil {
   case of.method, of.path {
     _, "/api/v1/sign-in" | _, "/api/v1/browser-session" | _, "/api/v1/me" ->
       openapi_browser_session_calls.session_operation(of)
+    _, "/api/v1/agents" -> openapi_browser_session_calls.agents(of)
     Post, "/api/v1/sessions/{name}/messages" -> send_message(of)
     Get, "/api/v1/sessions/{name}" -> read_session(of)
     Post, "/api/v1/sessions/{name}/turns/{turn_id}/stop" -> stop_turn(of)
@@ -107,6 +109,8 @@ fn other_operation(of: Operation) -> Nil {
       openapi_question_calls.answer_question(of)
     _, "/api/v1/sessions/{name}/files" <> _ -> own_files(of)
     Get, "/api/v1/board" -> read_board(of)
+    _, "/api/v1/connections" <> _ ->
+      openapi_connection_calls.connection_operation(of)
     Get, "/api/v1/turns/{turn_id}/events" -> openapi_event_calls.read_events(of)
     _, path -> panic as { "no calls test for " <> path }
   }

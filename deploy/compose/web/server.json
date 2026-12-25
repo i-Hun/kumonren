@@ -1,6 +1,7 @@
 {
   "url": "http://web-search:3000/mcp",
   "protocol": "2026-07-28",
+  "key": "shared",
   "description": "The public internet: search the web and read pages",
   "tools": [
     {
