@@ -4,10 +4,12 @@ import gleam/result
 import rights/domain
 import rights/ports
 
+/// The question of one call. Nothing about it is remembered.
 pub type Command {
   Command(person: String, action: domain.Action)
 }
 
+/// The own scope first, then the company, then the teams by name.
 pub fn handle(
   store: ports.Store,
   command: Command,

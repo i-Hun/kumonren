@@ -154,15 +154,19 @@ fn send_next(
           }
         }
         // The turn comes back after its lease.
-        Error(Nil) -> #(done, DatabaseAway)
+        Error(DatabaseUnavailable) -> #(done, DatabaseAway)
       }
   }
 }
 
-/// An error means that the database is away.
-fn export(exporter: Exporter, turn_id: String) -> Result(Fate, Nil) {
+/// Why nobody knows what became of a turn.
+type Unreached {
+  DatabaseUnavailable
+}
+
+fn export(exporter: Exporter, turn_id: String) -> Result(Fate, Unreached) {
   case read(exporter.db, turn_id) {
-    Error(Away) -> Error(Nil)
+    Error(Away) -> Error(DatabaseUnavailable)
     Error(Defect(what:)) -> {
       wisp.log_error("trace of turn " <> turn_id <> " not read: " <> what)
       Ok(Unreadable)
@@ -192,7 +196,7 @@ fn settle(
   db: pog.Connection,
   turn_id: String,
   sent: Result(Nil, SendFailure),
-) -> Result(Fate, Nil) {
+) -> Result(Fate, Unreached) {
   case sent {
     Ok(Nil) -> mark(db, turn_id, Sent)
     Error(NoAnswer) -> Ok(NotTaken(NoAnswer))
@@ -213,10 +217,14 @@ fn settle(
 
 /// The turn is done with. A trace that was sent and not marked is sent again
 /// with the same ids.
-fn mark(db: pog.Connection, turn_id: String, fate: Fate) -> Result(Fate, Nil) {
+fn mark(
+  db: pog.Connection,
+  turn_id: String,
+  fate: Fate,
+) -> Result(Fate, Unreached) {
   case audit.mark_exported(db, turn_id) {
     Ok(Nil) -> Ok(fate)
-    Error(storage.Unavailable) -> Error(Nil)
+    Error(storage.Unavailable) -> Error(DatabaseUnavailable)
     Error(storage.Constraint(_)) | Error(storage.Defect(_)) -> {
       wisp.log_error("trace of turn " <> turn_id <> " not marked as exported")
       Ok(fate)

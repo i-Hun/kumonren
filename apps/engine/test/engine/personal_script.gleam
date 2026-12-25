@@ -1,10 +1,12 @@
 //// A turn of the personal agent for the tests: what the hub gives, and a hub
 //// that keeps the journal and tells in which order things happened.
 
+import agent_loop
 import engine/fake_hub
 import engine/fake_sandbox.{type Fake}
 import engine/hub_client.{type Call, type Send}
 import engine/launcher.{type Launcher}
+import engine/model_calls
 import engine/model_profile
 import engine/turn
 import gleam/erlang/process.{type Subject}
@@ -16,7 +18,7 @@ import gleam/string
 /// Its renewals come every second.
 pub const claimed =
   hub_client.Turn(
-    sees_images: False,
+    vision: hub_client.TextOnly,
     agent: None,
     profile: model_profile.Guided,
     id: "t1",
@@ -47,7 +49,7 @@ pub fn hub(
   model model: fn(Call) -> fake_hub.Reply,
   renew renew: fn() -> fake_hub.Reply,
 ) -> Send {
-  let kept = fake_hub.start(fn(_, _) { Error(Nil) })
+  let kept = fake_hub.start(fn(_, _) { fake_hub.no_reply })
   fn(call: Call) {
     case fake_hub.action(call) {
       "events" -> {
@@ -86,7 +88,7 @@ pub fn run_within(
     claimed,
     model_pause_ms: 0,
     stop_limit_ms:,
-    finish_batches: False,
+    steer_policy: agent_loop.skip_batches,
     draining: fn() { False },
   )
 }
@@ -114,7 +116,7 @@ pub fn asks_with(
         #("arguments", json.string(arguments)),
       ]),
     ],
-    cut: False,
+    model_calls.Whole,
   )
 }
 
@@ -123,24 +125,24 @@ pub fn bash(command: String) -> fake_hub.Reply {
 }
 
 pub fn says(text: String) -> fake_hub.Reply {
-  output(text, [], cut: False)
+  output(text, [], model_calls.Whole)
 }
 
 /// A text that the output limit cut.
 pub fn says_half(text: String) -> fake_hub.Reply {
-  output(text, [], cut: True)
+  output(text, [], model_calls.Cut)
 }
 
 fn output(
   content: String,
   calls: List(json.Json),
-  cut cut: Bool,
+  extent: model_calls.Extent,
 ) -> fake_hub.Reply {
   let text =
     json.object([
       #("content", json.string(content)),
       #("tool_calls", json.preprocessed_array(calls)),
-      #("cut", json.bool(cut)),
+      #("cut", json.bool(extent == model_calls.Cut)),
     ])
     |> json.to_string
   Ok(#(200, json.to_string(json.object([#("output", json.string(text))]))))
@@ -148,7 +150,7 @@ fn output(
 
 pub fn for_a_minute() -> fake_hub.Reply {
   process.sleep(60_000)
-  Error(Nil)
+  fake_hub.no_reply
 }
 
 /// Waits until so many commands hang.

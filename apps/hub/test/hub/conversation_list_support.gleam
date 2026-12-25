@@ -106,7 +106,7 @@ pub type Page {
 pub fn page(ctx: Context, person: Person, cursor: Option(String)) -> Page {
   let assert #(200, body) = listed(ctx, person, cursor)
   let answer = openapi.parse(body)
-  let assert Ok(entries) = openapi.items(openapi.at(answer, ["sessions"]))
+  let assert Some(entries) = openapi.items(openapi.at(answer, ["sessions"]))
   let shown =
     list.map(entries, fn(entry) {
       let assert openapi.Text(name) = openapi.at(entry, ["name"])

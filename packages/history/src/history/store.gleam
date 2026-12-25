@@ -8,12 +8,15 @@ import history/ports.{type StoreError}
 import pog
 import storage
 
+/// The error of the driver as one of this module.
 pub fn query(
   result: Result(value, pog.QueryError),
 ) -> Result(value, StoreError) {
   result.map_error(result, fn(error) { store_error(storage.failure(error)) })
 }
 
+/// A constraint is a defect here: the rules are checked under the lock before
+/// the write.
 pub fn store_error(failure: storage.Failure) -> StoreError {
   case failure {
     storage.Unavailable -> ports.StoreUnavailable
@@ -22,6 +25,7 @@ pub fn store_error(failure: storage.Failure) -> StoreError {
   }
 }
 
+/// The event of a row. A row that cannot be read is a defect.
 pub fn recorded(
   sequence: Int,
   kind: String,

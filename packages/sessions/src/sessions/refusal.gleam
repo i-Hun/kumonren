@@ -3,6 +3,8 @@
 
 import sessions/domain
 
+/// A slice turns every answer of its store that it does not expect into
+/// `StoreDefect`.
 pub type Refusal {
   Rejected(domain.Invalid)
   /// The request key was already used for another text.

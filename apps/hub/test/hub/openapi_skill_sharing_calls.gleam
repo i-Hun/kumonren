@@ -12,6 +12,7 @@ import hub/openapi_calls
 import hub/openapi_skill_calls
 import hub/skill_support.{type Skills}
 import hub/support
+import skill_hub
 import wisp/simulate
 
 pub fn sharing_operation(of: Operation) -> Nil {
@@ -37,7 +38,7 @@ fn access(of: Operation, skills: Skills) -> Nil {
         skills,
         skill_support.mine,
         skills.team,
-        True,
+        skill_hub.given,
         0,
       ),
     )
@@ -67,7 +68,7 @@ fn change_access(of: Operation, skills: Skills) -> Nil {
       skills,
       skill_support.mine,
       skills.team,
-      True,
+      skill_hub.given,
       0,
     )
   let ask = fn(status, request) {
@@ -85,7 +86,7 @@ fn change_access(of: Operation, skills: Skills) -> Nil {
         skills,
         skill_support.mine,
         skills.team,
-        False,
+        skill_hub.not_given,
         0,
       ),
     )
@@ -98,7 +99,7 @@ fn change_access(of: Operation, skills: Skills) -> Nil {
         skills,
         skills.team,
         skill_support.mine,
-        True,
+        skill_hub.given,
         0,
       ),
     )
@@ -117,7 +118,7 @@ fn change_access(of: Operation, skills: Skills) -> Nil {
         skills,
         skills.foreign,
         skill_support.mine,
-        True,
+        skill_hub.given,
         0,
       ),
     ),
@@ -127,7 +128,7 @@ fn change_access(of: Operation, skills: Skills) -> Nil {
         skills,
         skill_support.mine,
         string.repeat("a", 200_000),
-        True,
+        skill_hub.given,
         0,
       ),
     ),
@@ -138,7 +139,7 @@ fn change_access(of: Operation, skills: Skills) -> Nil {
         skills,
         skill_support.mine,
         skill_support.mine,
-        True,
+        skill_hub.given,
         0,
       ),
     ),

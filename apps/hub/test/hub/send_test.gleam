@@ -5,12 +5,16 @@ import approvals
 import audit
 import gleam/dict
 import gleam/erlang/process
+import gleam/http.{Get}
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import hub/action_log_support
+import hub/api_session_support
+import hub/approval_api
 import hub/context.{Context} as hub_context
+import hub/gateway
 import hub/send_support
 import hub/support
 import people
@@ -28,7 +32,7 @@ pub fn one_yes_gives_exactly_one_send_test() -> Nil {
     == send_support.waiting
   let assert [first] = cards_after_wait(context, session, turn)
   assert first.arguments == send_support.arguments
-  assert !first.earlier_unknown
+  assert first.earlier_calls == approval_api.OutcomesKnown
   assert support.states(context, session) == [sessions.Waiting]
   assert send_support.answer(context, session, turn.id, first, "approve")
     == approved
@@ -71,7 +75,12 @@ pub fn asking_again_keeps_the_card_and_its_deadline_test() -> Nil {
   assert send_support.wait(context, turn)
     == #(409, "{\"error\":\"claim_lost\"}")
   // The engine died while the turn waited: nobody else gets the turn.
-  assert sessions.claim_turn(context.turns, turn.claim_key, 60, False)
+  assert sessions.claim_turn(
+      context.turns,
+      turn.claim_key,
+      60,
+      sessions.without_sandboxes,
+    )
     == Error(sessions.ClaimFinished)
   assert send_support.cards(context, session) == [first]
   assert send_support.answer(context, session, turn.id, first, "approve")
@@ -255,7 +264,7 @@ pub fn a_hub_that_died_after_the_record_sends_nothing_test() -> Nil {
 }
 
 pub fn a_lost_reply_is_unknown_and_the_next_card_says_so_test() -> Nil {
-  use hub <- send_support.hub(Error(Nil))
+  use hub <- send_support.hub(Error(gateway.OtherStatus(500)))
   let context = hub.context
   let #(session, turn, card) = send_support.asked(context)
   assert send_support.answer(context, session, turn.id, card, "approve")
@@ -269,7 +278,7 @@ pub fn a_lost_reply_is_unknown_and_the_next_card_says_so_test() -> Nil {
   assert send_support.send(context, turn, "c2", send_support.arguments)
     == send_support.waiting
   let assert [second] = cards_after_wait(context, session, turn)
-  assert second.earlier_unknown
+  assert second.earlier_calls == approval_api.OutcomeUnknown
 }
 
 pub fn twenty_same_calls_at_once_send_once_test() -> Nil {
@@ -321,7 +330,7 @@ pub fn a_message_to_a_waiting_turn_is_the_next_one_test() -> Nil {
         #("text", json.string("later")),
       ]),
     )
-  let assert Ok([_, sessions.Entry(turn: None, correction_read: None, ..)]) =
+  let assert Ok([_, sessions.Entry(turn: None, correction: None, ..)]) =
     sessions.read_session(context.turns, session_id: session)
   Nil
 }
@@ -338,16 +347,26 @@ pub fn the_tool_is_granted_only_with_a_receiver_test() -> Nil {
     == #(403, "{\"error\":\"tool_denied\"}")
 }
 
-pub fn the_page_shows_the_card_and_its_form_decides_test() -> Nil {
+pub fn a_browser_approves_only_with_its_form_key_test() -> Nil {
   use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
   let #(session, turn, card) = send_support.asked(context)
-  let page = send_support.page(context, session)
-  assert string.contains(page, "value=\"approve\"")
-  assert string.contains(page, "value=\"deny\"")
-  assert string.contains(page, card.digest)
-  assert string.contains(page, card.expires_at)
-  assert send_support.submit(context, session, turn.id, card, "approve") == 303
+  let browser = api_session_support.sign_in(context)
+  let read =
+    api_session_support.ask(browser, Get, "/api/v1/sessions/" <> session)
+  let assert #(200, shown) = support.send(context, read)
+  assert send_support.cards_of(shown) == [card]
+  let request =
+    send_support.answer_request(session, turn.id, card, "approve")
+    |> api_session_support.with_cookie(browser.cookie)
+  assert support.send(context, request)
+    == #(403, "{\"error\":\"invalid_form_key\"}")
+  assert support.states(context, session) == [sessions.Waiting]
+  assert support.send(
+      context,
+      api_session_support.with_key(request, browser.form_key),
+    )
+    == approved
   assert support.states(context, session) == [sessions.Running]
 }
 

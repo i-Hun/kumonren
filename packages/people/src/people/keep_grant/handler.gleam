@@ -5,6 +5,7 @@ import gleam/bool
 import gleam/option.{None, Some}
 import gleam/result
 import people/attempt.{type Attempt}
+import people/domain
 import people/ports
 import people/secret
 import people/vault
@@ -35,10 +36,10 @@ pub fn handle(
     !secret.same(state, attempt.state(attempt)),
     Error(NotYours),
   )
-  use first <- result.try(
+  use return <- result.try(
     store.use_attempt(attempt.id(attempt)) |> result.map_error(Store),
   )
-  use <- bool.guard(!first, Error(NotYours))
+  use <- bool.guard(return == ports.RepeatedReturn, Error(NotYours))
   use confirmed <- result.try(
     provider.exchange(code, attempt) |> result.map_error(Provider),
   )
@@ -47,8 +48,8 @@ pub fn handle(
   )
   use person <- result.try(case known {
     None -> Error(UnknownPerson)
-    Some(ports.Known(disabled: True, ..)) -> Error(Disabled)
-    Some(ports.Known(person:, disabled: False, ..)) -> Ok(person)
+    Some(ports.Known(account: domain.Disabled, ..)) -> Error(Disabled)
+    Some(ports.Known(person:, account: domain.Enabled, ..)) -> Ok(person)
   })
   // Somebody else is signed in at the provider in this browser now.
   use <- bool.guard(

@@ -22,6 +22,7 @@ pub fn mark_sent(
   })
 }
 
+/// By the clock of the database.
 pub fn sent_age_ms(
   db: pog.Connection,
   request_id: String,
@@ -34,6 +35,7 @@ pub fn sent_age_ms(
   }
 }
 
+/// In the transaction of the caller. Nothing may be sent before it commits.
 pub fn mark_in(
   tx: pog.Connection,
   request_id: String,

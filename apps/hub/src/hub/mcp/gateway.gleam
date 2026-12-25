@@ -13,6 +13,7 @@ import hub/mcp/settings.{type Settings} as mcp_settings
 import mcp_hub
 import wisp
 
+/// The channel of decisions and the writer of the configuration file.
 pub fn supervised(
   context: Context,
   settings: Settings,
@@ -34,8 +35,8 @@ pub fn supervised(
         caller.of_token(context, token)
         |> result.map(fn(caller) { #(caller.person, caller.scopes) })
       },
-      approve: fn(token, reference, params, asks) {
-        approval.approve(context, token, reference, params, asks)
+      approve: fn(token, reference, params, mode) {
+        approval.approve(context, token, reference, params, mode)
       },
       report: fn(detail) { wisp.log_error("mcp call: " <> detail) },
     )

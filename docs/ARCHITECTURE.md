@@ -52,7 +52,7 @@ Personal fields are removed where data enters the model request, not in the answ
 
 ## Sign-in
 
-People of a company sign in at its OpenID Connect provider (`KUMOREN_OIDC_*`, `KUMOREN_GRANT_SECRET`, Helm `hub.signIn`). Without one the browser takes `KUMOREN_TOKEN`, the token of the local user. The browser holds a random secret, and the database its digest. Session life, provider checks and [work without a browser](adr/0022-background-start-check-and-revocation.md#work-without-a-browser-built-2026-12-24): [ADR-0022](adr/0022-background-start-check-and-revocation.md#browser-sessions-built-2026-12-23). Each person sees their own conversations only ([ADR-0054](adr/0054-rights-of-a-person.md)).
+People of a company sign in at its OIDC provider ([ADR-0081](adr/0081-one-provider-and-what-it-is-asked.md): `KUMOREN_OIDC_*`, `KUMOREN_GRANT_SECRET`, Helm `hub.signIn`). Without one the browser takes `KUMOREN_TOKEN`, the token of the local user. The browser holds a random secret, and the database its digest. Session life, provider checks and [work without a browser](adr/0022-background-start-check-and-revocation.md#work-without-a-browser-built-2026-12-24): [ADR-0022](adr/0022-background-start-check-and-revocation.md#browser-sessions-built-2026-12-23). Each person sees their own conversations only ([ADR-0054](adr/0054-rights-of-a-person.md)).
 
 ## Agent loop
 
@@ -93,7 +93,7 @@ A large tool result is shortened in the working copy; the model reads it back in
 
 **Files** go both ways ([0058](adr/0058-files-of-a-conversation.md), [S3](adr/0071-large-bytes-in-s3.md)).
 
-**Keys** for programs ([ADR-0065](adr/0065-keys-for-programs.md)).
+**Programs**: keys ([ADR-0065](adr/0065-keys-for-programs.md)), notifications ([ADR-0067](adr/0067-notifications-for-programs.md)).
 
 **Waiting** (*planned*). A turn waiting for a person is saved and its process ends. A new one continues it, rechecking rights and budget ([ADR-0051](adr/0051-held-call-continues-once.md)).
 

@@ -134,7 +134,8 @@ pub fn the_removal_of_a_sandbox_is_recorded_once_test() -> Nil {
     |> action_log_support.named("sandbox.remove")
   }
   let assert Ok(_) = sessions.complete_turn(ctx.turns, turn.id, 1, "done", "")
-  let assert Ok(Nil) = sandbox_reaper.pass(db, fn(_) { Error("away") })
+  let assert Ok(Nil) =
+    sandbox_reaper.pass(db, fn(_) { Error(sandbox_reaper.OtherStatus(503)) })
   assert removals() == []
   let assert Ok(Nil) = sandbox_reaper.pass(db, fn(_) { Ok(Nil) })
   let assert Ok(Nil) = sandbox_reaper.pass(db, fn(_) { Ok(Nil) })

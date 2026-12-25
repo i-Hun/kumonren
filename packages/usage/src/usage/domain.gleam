@@ -78,6 +78,7 @@ pub type Turn {
   Turn(used_micro: Int, requests: Int)
 }
 
+/// What became of a request. `Settled` and `Released` are final.
 pub type State {
   Reserved
   Sent
@@ -85,6 +86,7 @@ pub type State {
   Released
 }
 
+/// Why a rule says no.
 pub type Refusal {
   /// A value refused before it reached a table. The field is named.
   Invalid(field: String)
@@ -109,6 +111,7 @@ pub type Step {
   AlreadyDone
 }
 
+/// The rule of `check_identifier` for a request id.
 pub fn check_id(value: String) -> Result(Nil, Refusal) {
   check_identifier(value, "request_id")
 }
@@ -130,6 +133,8 @@ pub fn check_limit(value: Int) -> Result(Nil, Refusal) {
   }
 }
 
+/// Gives the first value that is not valid. Shares are sorted and each counts
+/// once.
 pub fn request(
   request_id request_id: String,
   turn_id turn_id: String,
@@ -174,42 +179,54 @@ pub fn shares(request: Request) -> List(String) {
   request.shares
 }
 
+/// The key of the reservation: a repeat with the same content holds nothing
+/// twice.
 pub fn request_id(request: Request) -> String {
   request.request_id
 }
 
+/// The turn whose limits the request counts against.
 pub fn turn_id(request: Request) -> String {
   request.turn_id
 }
 
+/// The account whose budget pays. The limits of people and teams are in
+/// `shares`.
 pub fn account(request: Request) -> String {
   request.account
 }
 
+/// The budget and the limits of `shares` are those of this period.
 pub fn period(request: Request) -> String {
   request.period
 }
 
+/// Names the model that was asked for.
 pub fn route(request: Request) -> String {
   request.route
 }
 
+/// Tells a repeat from another request under the same id.
 pub fn request_digest(request: Request) -> String {
   request.request_digest
 }
 
+/// Kept, so that an old charge can be explained.
 pub fn price_version(request: Request) -> String {
   request.price_version
 }
 
+/// What is held until the price is known.
 pub fn maximum_micro(request: Request) -> Int {
   request.maximum_micro
 }
 
+/// The most that all requests of the turn may cost.
 pub fn turn_limit_micro(request: Request) -> Int {
   request.turn_limit_micro
 }
 
+/// The most requests that the turn may make.
 pub fn turn_request_limit(request: Request) -> Int {
   request.turn_request_limit
 }
@@ -249,14 +266,17 @@ pub fn measured(
   ))
 }
 
+/// The model that answered, which may be another than the one asked.
 pub fn model_actual(measured: Measured) -> String {
   measured.model_actual
 }
 
+/// At least 1.
 pub fn input_tokens(measured: Measured) -> Int {
   measured.input_tokens
 }
 
+/// May be 0.
 pub fn output_tokens(measured: Measured) -> Int {
   measured.output_tokens
 }
@@ -269,17 +289,25 @@ pub fn cache_write_tokens(measured: Measured) -> Int {
   measured.cache_write_tokens
 }
 
+/// The price in microdollars, at least 1. It may be above the maximum that was
+/// held.
 pub fn cost_micro(measured: Measured) -> Int {
   measured.cost_micro
 }
 
-pub fn state_from_text(text: String) -> Result(State, Nil) {
+/// A stored text that names no state.
+pub type UnknownState {
+  UnknownState(text: String)
+}
+
+/// The word has to be exactly one that the table allows.
+pub fn state_from_text(text: String) -> Result(State, UnknownState) {
   case text {
     "reserved" -> Ok(Reserved)
     "sent" -> Ok(Sent)
     "settled" -> Ok(Settled)
     "released" -> Ok(Released)
-    _ -> Error(Nil)
+    _ -> Error(UnknownState(text))
   }
 }
 
@@ -338,6 +366,7 @@ pub fn mark_sent(state: State) -> Result(Nil, Refusal) {
   }
 }
 
+/// A sent request may cost money, so it is never released.
 pub fn release(state: State) -> Result(Step, Refusal) {
   case state {
     Reserved -> Ok(Apply)
@@ -347,6 +376,7 @@ pub fn release(state: State) -> Result(Step, Refusal) {
   }
 }
 
+/// A repeat has to bring the same numbers.
 pub fn settle(
   state: State,
   earlier: Option(Measured),

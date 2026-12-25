@@ -8,6 +8,7 @@ import gleam/float
 import gleam/int
 import gleam/json
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 
@@ -43,7 +44,7 @@ fn shape() -> Decoder(Shape) {
 }
 
 fn block(shape: Shape) -> List(String) {
-  use <- result.lazy_unwrap(on_one_line(shape) |> result.map(list.wrap))
+  use <- option.lazy_unwrap(on_one_line(shape) |> option.map(list.wrap))
   case shape {
     Items(items) -> list.flat_map(items, item)
     Fields(fields) -> list.flat_map(fields, field)
@@ -52,18 +53,18 @@ fn block(shape: Shape) -> List(String) {
   }
 }
 
-fn on_one_line(shape: Shape) -> Result(String, Nil) {
+fn on_one_line(shape: Shape) -> Option(String) {
   case shape {
     Text(text) ->
       case is_long(text), is_plain(text) {
-        True, _ -> Error(Nil)
-        _, True -> Ok(text)
-        _, False -> Ok(quoted(text))
+        True, _ -> None
+        _, True -> Some(text)
+        _, False -> Some(quoted(text))
       }
-    Word(text) -> Ok(text)
-    Items([]) -> Ok("[]")
-    Fields([]) -> Ok("{}")
-    Items(_) | Fields(_) -> Error(Nil)
+    Word(text) -> Some(text)
+    Items([]) -> Some("[]")
+    Fields([]) -> Some("{}")
+    Items(_) | Fields(_) -> None
   }
 }
 
@@ -73,11 +74,8 @@ fn field(field: #(String, Shape)) -> List(String) {
     False -> quoted(field.0)
   }
   case on_one_line(field.1) {
-    Ok(line) -> [name <> ": " <> line]
-    Error(Nil) -> [
-      name <> ":",
-      ..list.map(block(field.1), fn(line) { "  " <> line })
-    ]
+    Some(line) -> [name <> ": " <> line]
+    None -> [name <> ":", ..list.map(block(field.1), fn(line) { "  " <> line })]
   }
 }
 

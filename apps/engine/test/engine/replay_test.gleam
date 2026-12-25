@@ -67,7 +67,7 @@ pub fn opening_saves_only_the_model_profile_limits_and_tools_test() -> Nil {
       ),
       model_pause_ms: 0,
       stop_limit_ms: 0,
-      finish_batches: False,
+      steer_policy: agent_loop.skip_batches,
       draining: fn() { False },
     )
   let assert [opening, ..] = records(hub)
@@ -148,7 +148,7 @@ pub fn completions_and_reports_belong_to_their_own_journal_batches_test() -> Nil
       hub_client.Turn(..personal_script.claimed, profile: model_profile.Free),
       model_pause_ms: 0,
       stop_limit_ms: 5000,
-      finish_batches: False,
+      steer_policy: agent_loop.skip_batches,
       draining: fn() { False },
     )
   assert end == turn.Answered

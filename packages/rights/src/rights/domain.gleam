@@ -15,12 +15,14 @@ pub type Scope {
   Company
 }
 
+/// What a role allows is in `may`.
 pub type Role {
   Member
   /// In `Company` this is an administrator.
   Lead
 }
 
+/// The public file says what each one includes.
 pub type Action {
   Use
   Write
@@ -32,15 +34,19 @@ pub type Held {
   Held(scope: Scope, role: Role)
 }
 
+/// The last change of the role of one person in one scope. `role` is `None`
+/// after it was taken away.
 pub type Change {
   Change(number: Int, role: Option(Role), changed_by: String)
 }
 
+/// A change that was written now, or was already written.
 pub type Outcome {
   Done
   Repeated
 }
 
+/// Why a rule says no. The public file says when each one comes.
 pub type Refusal {
   Invalid(field: String)
   NotFound
@@ -82,6 +88,7 @@ pub fn check_session(value: String, field: String) -> Result(Nil, Refusal) {
   check(value, field, person_characters, session_limit)
 }
 
+/// 1 to 63 lower-case letters, digits and `-`.
 pub fn team(name: String) -> Result(Scope, Refusal) {
   check(name, "team", team_characters, team_limit)
   |> result.replace(Team(name))
@@ -104,6 +111,7 @@ fn check(
   }
 }
 
+/// The text that the registry and the skills keep as owner.
 pub fn scope_to_text(scope: Scope) -> String {
   case scope {
     Personal(person:) -> "personal/" <> person
@@ -124,6 +132,7 @@ pub fn scope_from_text(text: String) -> Result(Scope, Refusal) {
   result.replace_error(scope, NotFound)
 }
 
+/// The word in the database.
 pub fn role_to_text(role: Role) -> String {
   case role {
     Member -> "member"
@@ -131,11 +140,17 @@ pub fn role_to_text(role: Role) -> String {
   }
 }
 
-pub fn role_from_text(text: String) -> Result(Role, Nil) {
+/// A stored text that names no role.
+pub type UnknownRole {
+  UnknownRole(text: String)
+}
+
+/// The word has to be exactly one that `role_to_text` writes.
+pub fn role_from_text(text: String) -> Result(Role, UnknownRole) {
   case text {
     "member" -> Ok(Member)
     "lead" -> Ok(Lead)
-    _ -> Error(Nil)
+    _ -> Error(UnknownRole(text))
   }
 }
 
@@ -169,6 +184,8 @@ fn may(standing: Standing, action: Action) -> Bool {
   }
 }
 
+/// `NotFound` when the person may not even use the scope, `Denied` when only
+/// this action is not theirs.
 pub fn allows(
   person: String,
   held: List(Held),
@@ -197,18 +214,24 @@ pub fn scopes(person: String, held: List(Held), action: Action) -> List(Scope) {
   |> list.filter(fn(scope) { may(standing(person, held, scope), action) })
 }
 
+/// Whether there is such a scope.
+pub type Presence {
+  Exists
+  Missing
+}
+
 /// Who may change and see the roles in a scope: its lead, and for a team also
-/// an administrator. `known` says that the scope exists.
+/// an administrator.
 pub fn manages(
   held: List(Held),
   scope: Scope,
-  known known: Bool,
+  presence presence: Presence,
 ) -> Result(Nil, Refusal) {
   let administrator = is_administrator(held)
   case scope {
     // Nobody shares their own scope with other people.
     Personal(_) -> Error(NotFound)
-    Team(_) | Company if !known -> Error(NotFound)
+    Team(_) | Company if presence == Missing -> Error(NotFound)
     Team(_) ->
       case role_in(held, scope) {
         Some(Lead) -> Ok(Nil)
@@ -225,6 +248,7 @@ pub fn manages(
   }
 }
 
+/// Only an administrator does.
 pub fn creates_teams(held: List(Held)) -> Result(Nil, Refusal) {
   case is_administrator(held) {
     True -> Ok(Nil)

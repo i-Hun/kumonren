@@ -12,6 +12,7 @@ import people/action_log
 import people/db
 import people/db/sql
 import people/ports
+import people/secret
 import people/vault
 import pog
 
@@ -279,8 +280,9 @@ pub fn a_copy_of_the_grants_opens_nothing_test() -> Nil {
   let assert Some(sealed) = row.sealed
   let mine = vault.vault(db.grant_secret)
   assert vault.open(mine, ada.id, sealed) == Ok("refresh-token")
-  assert vault.open(vault.vault("another secret"), ada.id, sealed) == Error(Nil)
-  assert vault.open(mine, "somebody else", sealed) == Error(Nil)
+  assert vault.open(vault.vault("another secret"), ada.id, sealed)
+    == Error(secret.NotOpened)
+  assert vault.open(mine, "somebody else", sealed) == Error(secret.NotOpened)
   assert !string.contains(string.inspect(ada.provider), db.grant_secret)
 }
 

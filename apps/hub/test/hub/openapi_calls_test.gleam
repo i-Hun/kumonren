@@ -6,7 +6,7 @@
 import gleam/http.{Delete, Get, Post, Put}
 import gleam/json
 import gleam/list
-import gleam/option.{None}
+import gleam/option.{None, Some}
 import gleam/string
 import hub/agent_support
 import hub/api_session_support
@@ -29,6 +29,7 @@ import hub/openapi_question_calls
 import hub/openapi_skill_calls
 import hub/openapi_skill_sharing_calls
 import hub/openapi_team_calls
+import hub/openapi_webhook_calls
 import hub/send_support
 import hub/support
 import rights
@@ -45,6 +46,7 @@ type Area {
   Sharing
   Skills
   Keys
+  Notifications
   /// Whatever no other area takes, so also an operation that nobody calls.
   Rest
 }
@@ -61,6 +63,7 @@ fn area(path: String) -> Area {
     "/api/v1/teams/" <> _ -> Teams
     "/api/v1/skills/{name}/access" | "/api/v1/skill-proposals" <> _ -> Sharing
     "/api/v1/skills" <> _ -> Skills
+    "/api/v1/keys/{id}/notifications" -> Notifications
     "/api/v1/keys" <> _ -> Keys
     _ -> Rest
   }
@@ -94,6 +97,10 @@ pub fn every_operation_on_keys_answers_as_described_test() -> Nil {
   walk(Keys)
 }
 
+pub fn every_operation_on_notifications_answers_as_described_test() -> Nil {
+  walk(Notifications)
+}
+
 pub fn every_other_operation_answers_as_described_test() -> Nil {
   walk(Rest)
 }
@@ -112,6 +119,7 @@ fn walk(wanted: Area) -> Nil {
     Sharing -> openapi_skill_sharing_calls.sharing_operation(of)
     Skills -> openapi_skill_calls.skill_operation(of)
     Keys -> openapi_key_calls.key_operation(of)
+    Notifications -> openapi_webhook_calls.webhook_operation(of)
     Rest -> other_operation(of)
   }
 }
@@ -134,7 +142,7 @@ fn other_operation(of: Operation) -> Nil {
       openapi_question_calls.answer_question(of)
     _, "/api/v1/sessions/{name}/files" <> _ -> own_files(of)
     Get, "/api/v1/board" -> read_board(of)
-    _, "/api/v1/connections" <> _ ->
+    _, "/api/v1/connections" <> _ | Post, "/api/v1/login/accounts" ->
       openapi_connection_calls.connection_operation(of)
     Get, "/api/v1/turns/{turn_id}/events" -> openapi_event_calls.read_events(of)
     _, path -> panic as { "no calls test for " <> path }
@@ -377,7 +385,7 @@ fn read_board(of: Operation) -> Nil {
   let title = support.fresh("Open")
   tool([#("action", "add"), #("title", title), #("body", "Text")])
   let added = tool([#("action", "add"), #("title", "Closed")])
-  let assert Ok(id) = openapi.get(openapi.parse(added), ["task", "id"])
+  let assert Some(id) = openapi.get(openapi.parse(added), ["task", "id"])
   let assert openapi.Text(id) = id
   tool([#("action", "done"), #("task", id)])
   let board = openapi_calls.get("/api/v1/board")

@@ -33,7 +33,7 @@ fn walk(
 }
 
 fn rename(db: pog.Connection, id: String, text: String) -> Bool {
-  let assert Ok(title) = sessions.conversations.title(text)
+  let assert Some(title) = sessions.conversations.title(text)
   let assert Ok(found) = sessions.conversations.rename(db, id, title)
   found
 }
@@ -122,13 +122,13 @@ pub fn a_position_made_by_hand_is_checked_test() -> Nil {
   support.message(messages, id, "Hello")
   let position = sessions.conversations.position
   let largest = 9_223_372_036_854_775_807
-  let assert Ok(late) = position(largest, "z")
+  let assert Some(late) = position(largest, "z")
   let assert Ok(page) = sessions.conversations.page_of(db, [id], Some(late), 1)
   assert list.length(page.entries) == 1
-  assert position(largest + 1, "z") == Error(Nil)
-  assert position(-1, "z") == Error(Nil)
-  assert position(1, "") == Error(Nil)
-  assert position(1, "a\u{0000}") == Error(Nil)
+  assert position(largest + 1, "z") == None
+  assert position(-1, "z") == None
+  assert position(1, "") == None
+  assert position(1, "a\u{0000}") == None
 }
 
 pub fn the_first_message_names_a_conversation_until_a_person_does_test() -> Nil {

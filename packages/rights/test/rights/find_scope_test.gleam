@@ -2,11 +2,13 @@
 
 import gleam/list
 import rights
+import rights/domain
 import rights/fake
 import rights/ports
 
 pub fn a_scope_is_looked_up_test() -> Nil {
-  let store = ports.Store(..fake.unreachable(), find_scope: fn(_) { Ok(True) })
+  let store =
+    ports.Store(..fake.unreachable(), find_scope: fn(_) { Ok(domain.Exists) })
   assert rights.scope_exists(store, scope: "team/ops") == Ok(True)
 }
 

@@ -158,7 +158,7 @@ useWhenSignedIn(load)
           :key="entry.id"
           :entry="entry"
           :busy="busy"
-          limitable
+          changeable
           :change="change"
         />
       </ul>
@@ -176,7 +176,7 @@ useWhenSignedIn(load)
           :key="entry.id"
           :entry="entry"
           :busy="busy"
-          :limitable="makesTeamKeys && entry.owner.startsWith('team/')"
+          :changeable="makesTeamKeys && entry.owner.startsWith('team/')"
           :change="change"
           managed
         />

@@ -7,6 +7,7 @@ import hub/task_json
 import tasks
 import wisp.{type Response}
 
+/// Why the board did not do what was asked.
 pub type Problem {
   Refused(tasks.Refusal)
   /// The task waits for parts that are not done.
@@ -15,6 +16,7 @@ pub type Problem {
   AlreadyRunning
 }
 
+/// One task with its body, or the board, where closed tasks come without it.
 pub type Answer {
   One(tasks.Task)
   All(List(tasks.Task))
@@ -40,14 +42,16 @@ pub fn field(name: String) -> fn(Problem) -> Problem {
   }
 }
 
+/// A refusal of the module as a problem of the route.
 pub fn refusable(result: Result(a, tasks.Refusal)) -> Result(a, Problem) {
   result.map_error(result, Refused)
 }
 
+/// A lost answer of the database is a 503: the same call may be sent again.
 pub fn respond(answer: Result(Answer, Problem)) -> Response {
   case answer {
     Ok(One(task)) ->
-      reply.ok([#("task", task_json.view(task, with_body: True))], 200)
+      reply.ok([#("task", task_json.view(task, task_json.WithBody))], 200)
     Ok(All(found)) ->
       reply.ok([#("tasks", json.array(found, task_json.listed))], 200)
     Error(UnfinishedParts) -> reply.problem("unfinished_parts", 409)

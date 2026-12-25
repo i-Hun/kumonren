@@ -11,6 +11,12 @@ import objects/domain
 import objects/listing
 import objects/ports.{type Bucket, type Failure}
 
+/// What became of one object of the earlier bucket.
+type Outcome {
+  Copied
+  LeftAlone
+}
+
 /// Returns how many it copied. `is_stray` keeps out what `sweep` may delete
 /// meanwhile: a late copy of it would stay for ever.
 pub fn handle(
@@ -29,7 +35,7 @@ pub fn handle(
         |> result.partition
       // One bad object must not keep the ones after it.
       case failed {
-        [] -> Ok(list.count(copied, fn(is_new) { is_new }))
+        [] -> Ok(list.count(copied, fn(outcome) { outcome == Copied }))
         [failure, ..] -> Error(failure)
       }
     }
@@ -42,19 +48,19 @@ fn copy(
   here: Set(String),
   is_stray: fn(String) -> Result(Bool, Failure),
   name: String,
-) -> Result(Bool, Failure) {
-  use <- bool.guard(set.contains(here, name), Ok(False))
+) -> Result(Outcome, Failure) {
+  use <- bool.guard(set.contains(here, name), Ok(LeftAlone))
   use stray <- result.try(is_stray(name))
-  use <- bool.guard(stray, Ok(False))
+  use <- bool.guard(stray, Ok(LeftAlone))
   use found <- result.try(earlier.get(name))
   case found {
-    None -> Ok(False)
+    None -> Ok(LeftAlone)
     Some(content) -> {
       use <- bool.guard(
         !domain.is_content(name, content),
         Error(ports.Defect("other bytes in object " <> name)),
       )
-      current.put(name, content) |> result.replace(True)
+      current.put(name, content) |> result.replace(Copied)
     }
   }
 }

@@ -11,10 +11,20 @@ import hub/company.{type Problem, Invalid, Missing}
 import memory
 import pog
 
+type Get =
+  fn(String) -> Option(String)
+
+/// The chosen engine and how to reach it.
 pub type Setting {
   Hindsight(url: String, key: String)
   /// The PostgreSQL of the hub, with the two model servers.
   Postgres(embeddings_url: String, reranker_url: String)
+}
+
+/// Why a command that needs an engine has none.
+pub type NotChosen {
+  NothingSet
+  Wrong(Problem)
 }
 
 const engine_name = "KUMOREN_MEMORY_ENGINE"
@@ -45,10 +55,8 @@ const search_timeout_ms = 10_000
 /// the hub does not start. The addresses of the models may stay set for another
 /// engine, so that one setting changes it. An empty value counts as not set,
 /// because Compose passes those.
-pub fn read(
-  get: fn(String) -> Result(String, Nil),
-) -> Result(Option(Setting), Problem) {
-  let value = fn(name) { get(name) |> result.unwrap("") }
+pub fn read(get: Get) -> Result(Option(Setting), Problem) {
+  let value = value(get, _)
   let key = value(key_name)
   use _ <- result.try(
     list.try_each([embeddings_name, reranker_name], fn(name) {
@@ -74,17 +82,14 @@ pub fn read(
 /// The engines that the settings still reach besides the chosen one, for the
 /// command to clear: one holds texts until it is. `Error`: set, but wrong. The
 /// vectors of `postgres` are not named, every build empties them.
-pub fn others(
-  get: fn(String) -> Result(String, Nil),
-  chosen: Setting,
-) -> List(Result(Setting, String)) {
-  let value = fn(name) { get(name) |> result.unwrap("") }
+pub fn others(get: Get, chosen: Setting) -> List(Result(Setting, Problem)) {
+  let value = value(get, _)
   case chosen {
     Hindsight(..) -> []
     Postgres(..) ->
       case value(url_name), value(key_name) {
         "", "" -> []
-        _, _ -> [hindsight(value) |> result.map_error(said)]
+        _, _ -> [hindsight(value)]
       }
   }
 }
@@ -102,22 +107,33 @@ fn hindsight(value: fn(String) -> String) -> Result(Setting, Problem) {
 }
 
 /// For a command that needs the engine and no other setting.
-pub fn required(
-  get: fn(String) -> Result(String, Nil),
-) -> Result(Setting, String) {
+pub fn required(get: Get) -> Result(Setting, NotChosen) {
   case read(get) {
     Ok(Some(setting)) -> Ok(setting)
-    Ok(None) ->
-      Error("there is no search engine: " <> url_name <> " is not set")
-    Error(problem) -> Error(said(problem))
+    Ok(None) -> Error(NothingSet)
+    Error(problem) -> Error(Wrong(problem))
   }
 }
 
-fn said(problem: Problem) -> String {
+/// For the terminal.
+pub fn not_chosen_to_string(reason: NotChosen) -> String {
+  case reason {
+    NothingSet -> "there is no search engine: " <> url_name <> " is not set"
+    Wrong(problem) -> problem_to_string(problem)
+  }
+}
+
+/// For the terminal. The value is not told.
+pub fn problem_to_string(problem: Problem) -> String {
   case problem {
     Missing(name:) -> name <> " is not set"
     Invalid(name:) | company.Served(name:) -> name <> " has an invalid value"
   }
+}
+
+/// An empty value counts as not set.
+fn value(get: Get, name: String) -> String {
+  get(name) |> option.unwrap("")
 }
 
 /// Printable ASCII without spaces: anything else could add a header.
