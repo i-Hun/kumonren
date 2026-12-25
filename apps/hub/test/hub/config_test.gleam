@@ -31,6 +31,7 @@ pub fn hub_listens_only_locally_by_default_test() -> Nil {
   assert config.port == 4000
   assert config.turn_seconds == 900
   assert config.claim_seconds == 20
+  assert config.turns_per_person == 10
   assert config.turn_request_limit == 12
   assert config.input_tokens == 99_000
 }
@@ -42,7 +43,8 @@ pub fn keys_model_price_and_limits_have_no_default_test() -> Nil {
     "KUMOREN_INPUT_PRICE", "KUMOREN_OUTPUT_PRICE", "KUMOREN_MAX_OUTPUT_TOKENS",
     "KUMOREN_CONTEXT_TOKENS", "KUMOREN_BUDGET_MICRO", "KUMOREN_TURN_LIMIT_MICRO",
     "KUMOREN_TURN_REQUEST_LIMIT", "KUMOREN_MODEL_URL", "KUMOREN_MODEL_KEY",
-    "KUMOREN_MODEL_TIMEOUT_SECONDS",
+    "KUMOREN_MODEL_TIMEOUT_SECONDS", "KUMOREN_S3_URL", "KUMOREN_S3_REGION",
+    "KUMOREN_S3_BUCKET", "KUMOREN_S3_ACCESS_KEY", "KUMOREN_S3_SECRET_KEY",
   ])
   let rest = list.filter(support.settings(), fn(entry) { entry.0 != name })
   assert read(rest) == Error(Missing(name))
@@ -56,6 +58,35 @@ pub fn the_model_profile_is_free_or_guided_test() -> Nil {
   assert guided.model_profile == Guided
   use value <- list.each(["", "Free", "strict"])
   assert with(name, value) == Error(Invalid(name))
+}
+
+pub fn a_bucket_that_no_server_could_have_is_refused_test() -> Nil {
+  use #(name, value) <- list.each([
+    #("KUMOREN_S3_URL", "s3.example.com"),
+    #("KUMOREN_S3_REGION", ""),
+    #("KUMOREN_S3_BUCKET", "a/b"),
+    #("KUMOREN_S3_ACCESS_KEY", ""),
+    #("KUMOREN_S3_SECRET_KEY", ""),
+  ])
+  assert with(name, value) == Error(Invalid(name))
+}
+
+pub fn an_earlier_bucket_is_whole_or_absent_test() -> Nil {
+  let assert Ok(_) = with("KUMOREN_S3_OLD_URL", "")
+  let url = #("KUMOREN_S3_OLD_URL", "http://garage:3900")
+  assert read([url, ..support.settings()])
+    == Error(Missing("KUMOREN_S3_OLD_REGION"))
+  let settings = [
+    url,
+    #("KUMOREN_S3_OLD_REGION", "garage"),
+    #("KUMOREN_S3_OLD_BUCKET", "kumoren"),
+    #("KUMOREN_S3_OLD_ACCESS_KEY", "key"),
+    #("KUMOREN_S3_OLD_SECRET_KEY", "secret"),
+    ..support.settings()
+  ]
+  let assert Ok(_) = read(settings)
+  assert read(list.append(settings, [#("KUMOREN_S3_OLD_URL", "garage")]))
+    == Error(Invalid("KUMOREN_S3_OLD_URL"))
 }
 
 pub fn short_secrets_are_refused_test() -> Nil {
@@ -118,6 +149,12 @@ pub fn a_claim_lasts_from_three_seconds_to_fifteen_minutes_test() -> Nil {
   assert config.claim_seconds == seconds
 }
 
+pub fn the_installation_says_how_many_turns_a_person_has_at_once_test() -> Nil {
+  use #(value, number) <- list.each([#("1", 1), #("100", 100)])
+  let assert Ok(config) = with("KUMOREN_TURNS_PER_PERSON", value)
+  assert config.turns_per_person == number
+}
+
 pub fn broken_numbers_are_refused_test() -> Nil {
   use #(name, value) <- list.each([
     #("PORT", "http"),
@@ -128,6 +165,8 @@ pub fn broken_numbers_are_refused_test() -> Nil {
     #("KUMOREN_CLAIM_SECONDS", "2"),
     #("KUMOREN_CLAIM_SECONDS", "901"),
     #("KUMOREN_CLAIM_SECONDS", "one"),
+    #("KUMOREN_TURNS_PER_PERSON", "0"),
+    #("KUMOREN_TURNS_PER_PERSON", "101"),
     #("KUMOREN_TURN_REQUEST_LIMIT", "0"),
     #("KUMOREN_CONTEXT_TOKENS", "9191"),
     #("KUMOREN_CONTEXT_TOKENS", "450001"),

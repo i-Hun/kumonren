@@ -106,9 +106,10 @@ def rss(local):
     # Fixed total work. Hold both launcher replies until every slot is busy;
     # VmHWM includes the decode and trimming peaks even between HTTP requests.
     output = "x" * 200_000  # the launcher's limit for one command
-    turns = ["left", "right"]
+    turns = [f"turn-{number:02}" for number in range(16)]
     rounds = 12
-    for workers in (1, 2):
+    # One worker, and the default of an installation.
+    for workers in (1, 16):
         with Hub(turns, output=output, rounds=rounds) as hub:
             gates = [hub.hold("commands", turn) for turn in turns]
             with engine(hub, workers, local) as node:
@@ -116,7 +117,8 @@ def rss(local):
                 check(len(hub.claims) == workers, "wrong number of occupied slots")
                 for gate in gates:
                     gate.set()
-                node.until(lambda: len(hub.finished) == len(turns), "all large results processed")
+                node.until(lambda: len(hub.finished) == len(turns), "all large results processed",
+                           seconds=60)
                 check(sorted(hub.finished) == turns, "missing or repeated finish")
                 for turn, journal in hub.history.items():
                     check(hub.commands.count(turn) == rounds, "missing or repeated command")
