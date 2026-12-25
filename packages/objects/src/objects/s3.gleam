@@ -125,7 +125,7 @@ fn put(
   name: String,
   content: BitArray,
 ) -> Result(Nil, Failure) {
-  let method = ffi.HttpBody("put", "application/octet-stream", content)
+  let method = ffi.HttpPut("application/octet-stream", content)
   case send(settings, "PUT", method, "/" <> name, "", content) {
     Ok(#(200, _, _)) -> Ok(Nil)
     reply -> Error(failure(reply))

@@ -6,7 +6,6 @@ import airflow_mcp/airflow
 import airflow_mcp/config.{type Config}
 import airflow_mcp/router.{Context}
 import airflow_mcp/session
-import ffi
 import gleam/erlang/process
 import gleam/otp/static_supervisor as supervisor
 import gleam/result
@@ -31,7 +30,7 @@ fn start(config: Config) -> Result(Nil, String) {
   let context =
     Context(
       site: airflow.Site(version: config.version, url: config.airflow_url),
-      send: ffi.http_request,
+      send: airflow.over_http,
       sealer: session.sealer(config.secret),
       now: fn() {
         timestamp.system_time()

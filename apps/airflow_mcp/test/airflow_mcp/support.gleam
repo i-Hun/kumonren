@@ -3,7 +3,6 @@
 import airflow_mcp/airflow.{type Version}
 import airflow_mcp/router.{type Context, Context}
 import airflow_mcp/session
-import ffi
 import gleam/bit_array
 import gleam/crypto
 import gleam/erlang/process.{type Subject}
@@ -31,14 +30,10 @@ pub fn context(
   answers: fn(String, String) -> #(Int, String),
 ) -> Context {
   let send = fn(method, url, headers, _) {
-    let text = fn(body) {
-      let assert Ok(text) = bit_array.to_string(body)
-      text
-    }
     let #(method, body) = case method {
-      ffi.HttpGet -> #("get", "")
-      ffi.HttpDelete -> #("delete", "")
-      ffi.HttpBody(method:, body:, ..) -> #(method, text(body))
+      airflow.Get -> #("get", "")
+      airflow.Post(body) -> #("post", json.to_string(body))
+      airflow.Patch(body) -> #("patch", json.to_string(body))
     }
     let assert Ok(cookie) = list.key_find(headers, "cookie")
     process.send(asked, Asked(method:, url:, cookie:, body:))

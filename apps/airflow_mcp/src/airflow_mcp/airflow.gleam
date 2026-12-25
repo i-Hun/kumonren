@@ -21,7 +21,7 @@ pub type Site {
 }
 
 pub type Send =
-  fn(ffi.HttpMethod, String, List(#(String, String)), Int) ->
+  fn(Method, String, List(#(String, String)), Int) ->
     Result(ffi.HttpReply, ffi.HttpFailure)
 
 pub type Method {
@@ -60,18 +60,12 @@ pub fn ask(
     list.any(ask.path, list.contains(["", ".", ".."], _)),
     Error(Refused(status: 404, text: "a name is empty or only dots")),
   )
-  let json = fn(body) { <<json.to_string(body):utf8>> }
-  let method = case ask.method {
-    Get -> ffi.HttpGet
-    Post(body) -> ffi.HttpBody("post", "application/json", json(body))
-    Patch(body) -> ffi.HttpBody("patch", "application/json", json(body))
-  }
   let headers = [
     #("accept", accept),
     #("connection", "close"),
     ..session.headers(cookies)
   ]
-  case send(method, address(site, ask), headers, timeout_ms) {
+  case send(ask.method, address(site, ask), headers, timeout_ms) {
     Error(_) -> Error(Silent)
     Ok(#(status, headers, body)) -> {
       let text = bit_array.to_string(body) |> result.unwrap("")
@@ -153,9 +147,32 @@ fn next_token(
   cookies: Cookies,
 ) -> Result(List(#(String, String)), Failure) {
   let headers = [#("connection", "close"), ..session.headers(cookies)]
-  case send(ffi.HttpGet, site.url <> "/auth/", headers, timeout_ms) {
+  case send(Get, site.url <> "/auth/", headers, timeout_ms) {
     Ok(#(status, headers, _)) if status < 500 -> Ok(headers)
     Ok(_) | Error(_) -> Error(Silent)
+  }
+}
+
+/// `Send` over the network.
+pub fn over_http(
+  method: Method,
+  url: String,
+  headers: List(#(String, String)),
+  timeout_ms: Int,
+) -> Result(ffi.HttpReply, ffi.HttpFailure) {
+  let bytes = fn(body) { <<json.to_string(body):utf8>> }
+  let request = ffi.http_request(_, url:, headers:, timeout_ms:)
+  case method {
+    Get -> request(ffi.HttpGet)
+    Patch(body) -> request(ffi.HttpPatch(as_json, bytes(body)))
+    Post(body) ->
+      ffi.http_post(
+        url:,
+        headers:,
+        content_type: as_json,
+        body: bytes(body),
+        timeout_ms:,
+      )
   }
 }
 

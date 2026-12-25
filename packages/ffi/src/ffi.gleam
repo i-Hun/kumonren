@@ -165,9 +165,8 @@ pub type HttpReply =
   http_messages.Reply
 
 /// One POST request with `httpc`, the client of Erlang. `gleam_httpc` wraps it
-/// too, but cannot switch off its repeat after a `Retry-After` reply. The
-/// request is sent once and no redirect is followed. TLS is
-/// verified against the certificates of the system.
+/// too, but cannot switch off its repeat after a `Retry-After` reply. The request
+/// is sent once, follows no redirect and trusts the authorities of the system.
 pub fn http_post(
   url url: String,
   headers headers: List(#(String, String)),
@@ -182,11 +181,12 @@ pub fn http_post(
 
 pub type HttpMethod {
   HttpGet
+  HttpPut(content_type: String, body: BitArray)
+  HttpPatch(content_type: String, body: BitArray)
   HttpDelete
-  HttpBody(method: String, content_type: String, body: BitArray)
 }
 
-/// Like `http_post`. `HttpBody` has its method in lower case.
+/// Like `http_post`, with the other methods.
 pub fn http_request(
   method method: HttpMethod,
   url url: String,
@@ -194,13 +194,13 @@ pub fn http_request(
   timeout_ms timeout_ms: Int,
 ) -> Result(HttpReply, HttpFailure) {
   let text = charlist.from_string
-  let headers = http_messages.request_headers(headers)
+  let ask = #(text(url), http_messages.request_headers(headers))
+  let with = fn(kind, body) { #(ask.0, ask.1, text(kind), body) }
   case method {
-    HttpGet -> http_send("get", #(text(url), headers), timeout_ms)
-    HttpDelete -> http_send("delete", #(text(url), headers), timeout_ms)
-    HttpBody(method:, content_type:, body:) ->
-      #(text(url), headers, text(content_type), body)
-      |> http_send(method, _, timeout_ms)
+    HttpGet -> http_send("get", ask, timeout_ms)
+    HttpDelete -> http_send("delete", ask, timeout_ms)
+    HttpPut(kind, body) -> http_send("put", with(kind, body), timeout_ms)
+    HttpPatch(kind, body) -> http_send("patch", with(kind, body), timeout_ms)
   }
 }
 
