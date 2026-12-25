@@ -9,14 +9,23 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import mcp_hub
-import mcp_hub/gateway_config.{Server}
+import mcp_hub/catalog.{Personal, Shared, SignIn}
+import mcp_hub/gateway_config.{
+  AddressNotAllowed, NameNotAllowed, NameTwice, Server,
+}
 
-fn config(servers: List(#(String, String))) -> Result(String, String) {
-  list.map(servers, fn(server) { Server(server.0, server.1, key_header: None) })
+fn config(
+  servers: List(#(String, String)),
+) -> Result(String, mcp_hub.GatewayConfigRefusal) {
+  list.map(servers, fn(server) {
+    Server(server.0, server.1, key: Shared, key_header: None)
+  })
   |> config_of
 }
 
-fn config_of(servers: List(mcp_hub.Route)) -> Result(String, String) {
+fn config_of(
+  servers: List(mcp_hub.Route),
+) -> Result(String, mcp_hub.GatewayConfigRefusal) {
   mcp_hub.gateway_config(
     port: 3000,
     hub: "hub:4443",
@@ -34,8 +43,8 @@ fn config_of(servers: List(mcp_hub.Route)) -> Result(String, String) {
 pub fn the_guards_are_as_decided_test() -> Nil {
   let assert Ok(config) =
     config_of([
-      Server("crm", "https://crm.example/mcp", key_header: None),
-      Server("mail", "http://mail:8080/mcp", key_header: Some("x-key")),
+      Server("crm", "https://crm.example/mcp", key: Shared, key_header: None),
+      Server("mail", "http://mail:8080/mcp", Shared, key_header: Some("x-key")),
     ])
   let assert Ok(expected) = json.parse(decided, decode.dynamic)
   assert json.parse(config, decode.dynamic) == Ok(expected)
@@ -122,7 +131,7 @@ pub fn a_name_that_would_stop_the_gateway_is_refused_test() -> Nil {
     list.map(names, fn(name) { #(name, "http://server/mcp") }) |> config
   }
   let assert Ok(_) = with(["a", "crm-2", string.repeat("a", 63)])
-  assert with(["crm", "mail", "crm"]) == Error("crm")
+  assert with(["crm", "mail", "crm"]) == Error(NameTwice("crm"))
   let bad = [
     "",
     "crm_eu",
@@ -133,7 +142,7 @@ pub fn a_name_that_would_stop_the_gateway_is_refused_test() -> Nil {
     string.repeat("a", 64),
   ]
   use name <- list.each(bad)
-  assert with(["crm", name]) == Error(name)
+  assert with(["crm", name]) == Error(NameNotAllowed(name))
 }
 
 /// The gateway reads `$$` as `$` and `$NAME` as a variable of its environment.
@@ -155,8 +164,10 @@ pub fn nothing_is_filled_in_from_the_environment_test() -> Nil {
 }
 
 pub fn an_address_that_the_gateway_reads_differently_is_refused_test() -> Nil {
-  assert config([#("crm", "http://crm/$HOME")]) == Error("crm")
-  assert config([#("crm", "http://crm/' + '")]) == Error("crm")
+  assert config([#("crm", "http://crm/$HOME")])
+    == Error(AddressNotAllowed("crm"))
+  assert config([#("crm", "http://crm/' + '")])
+    == Error(AddressNotAllowed("crm"))
 }
 
 pub fn an_address_keeps_its_port_and_path_test() -> Nil {
@@ -179,4 +190,22 @@ pub fn the_name_of_an_address_comes_from_the_address_test() -> Nil {
   }
   assert names("http://a/mcp") == names("http://a/mcp")
   assert names("http://a/mcp") != names("http://b/mcp")
+}
+
+/// Else a server whose text now asks for the key of each person could still get
+/// the shared one, which was on its way.
+pub fn another_kind_of_key_is_another_place_test() -> Nil {
+  let written = fn(key) {
+    let mail =
+      Server("mail", "http://mail:8080/mcp", key, Some("authorization"))
+    let assert Ok(config) = config_of([mail])
+    config
+  }
+  let mark = "startsWith(\\\"6981a4d3052ca9d1 "
+  assert string.contains(written(Shared), mark)
+  let personal =
+    Personal(SignIn("https://a/start", "https://a/token", "k", "", False))
+  assert !string.contains(written(personal), mark)
+  let route = "mail=personal:http://mail:8080/mcp"
+  assert string.contains(written(personal), route)
 }

@@ -12,6 +12,7 @@ pub fn failure(failure: storage.Failure) -> ports.StoreError {
   }
 }
 
+/// For a state of the database that should not exist.
 pub fn defect(detail: String) -> ports.StoreError {
   ports.StoreDefect(detail)
 }

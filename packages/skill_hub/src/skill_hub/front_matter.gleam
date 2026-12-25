@@ -5,7 +5,7 @@
 import gleam/bit_array
 import gleam/bool
 import gleam/list
-import gleam/option.{None}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import skill_hub/domain.{
@@ -32,17 +32,18 @@ pub type Fields =
 /// The card of the skill, or everything that is wrong with the fields.
 pub fn read(instructions: String) -> Result(Card, List(Problem)) {
   use #(fields, _) <- result.try(split(instructions))
-  card(fields, agent: False, others: list.filter_map(fields, problem))
+  card(fields, agent: False, others: option.values(list.map(fields, problem)))
 }
 
 /// The name alone, for a skill whose other fields are not right yet.
-pub fn name(instructions: String) -> Result(String, Nil) {
-  use #(fields, _) <- result.try(
-    split(instructions) |> result.replace_error(Nil),
-  )
-  case list.key_find(fields, "name") {
-    Ok(value.String(text)) -> Ok(string.trim(text))
-    _ -> Error(Nil)
+pub fn name(instructions: String) -> Option(String) {
+  case split(instructions) {
+    Ok(#(fields, _)) ->
+      case list.key_find(fields, "name") {
+        Ok(value.String(text)) -> Some(string.trim(text))
+        _ -> None
+      }
+    Error(_) -> None
   }
 }
 
@@ -118,24 +119,24 @@ fn required(
   }
 }
 
-/// What is wrong with a field that the card does not need.
-fn problem(field: #(String, YamlValue)) -> Result(Problem, Nil) {
-  let invalid = Ok(FieldInvalid(field.0))
+/// What is wrong with a field that the card does not need, if anything.
+fn problem(field: #(String, YamlValue)) -> Option(Problem) {
+  let invalid = Some(FieldInvalid(field.0))
   case field {
-    #("name", _) | #("description", _) -> Error(Nil)
+    #("name", _) | #("description", _) -> None
     #("license", value.String(text)) | #("compatibility", value.String(text)) ->
       case is_text(text, note_limit) {
-        True -> Error(Nil)
+        True -> None
         False -> invalid
       }
     #("license", _) | #("compatibility", _) -> invalid
     #("metadata", value.Mapping(notes)) ->
       case list.all(notes, fn(note) { is_plain(note.1) }) {
-        True -> Error(Nil)
+        True -> None
         False -> invalid
       }
     #("metadata", _) -> invalid
-    #(name, _) -> Ok(FieldUnknown(name))
+    #(name, _) -> Some(FieldUnknown(name))
   }
 }
 

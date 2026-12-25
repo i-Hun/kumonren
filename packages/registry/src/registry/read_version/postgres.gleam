@@ -9,6 +9,7 @@ import registry/ports
 import registry/postgres as shared
 import registry/read_version/sql
 
+/// Several rows are a defect, none is `NotFound`.
 pub fn read(
   db: pog.Connection,
   target: domain.Target,

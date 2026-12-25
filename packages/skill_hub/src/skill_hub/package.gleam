@@ -36,6 +36,19 @@ const scripts = [
   "ps1", "bat", "cmd", "exe", "so", "dll", "jar", "wasm",
 ]
 
+/// Why a directory with `SKILL.md` makes no skill.
+type NoSkill {
+  UnreadableInstructions
+  NoName
+  TooManyFiles
+  TooLarge
+}
+
+/// Bytes that the database cannot keep as text.
+type NotText {
+  NotText
+}
+
 /// `under` takes only what is in this directory of the package, "" for all.
 pub fn read(
   entries: List(Entry),
@@ -76,7 +89,7 @@ pub fn read(
       let left_out = list.append(left_out, more)
       case skill {
         Error(reason) -> #(skills, [
-          LeftOut(path(root, "SKILL.md"), reason),
+          LeftOut(path(root, "SKILL.md"), reason_word(reason)),
           ..left_out
         ])
         Ok(skill) ->
@@ -187,7 +200,7 @@ fn skill(
   roots: List(String),
   root: String,
   top: String,
-) -> #(Result(Packaged, String), List(LeftOut)) {
+) -> #(Result(Packaged, NoSkill), List(LeftOut)) {
   let own =
     list.filter(entries, fn(entry) {
       root_of(roots, entry.path) == Some(root) && !is_manifest(entry.path)
@@ -203,15 +216,15 @@ fn skill(
         #(files, [LeftOut(entry.path, reason), ..left_out])
       }
       case refused(relative, entry.content), text(entry.content) {
-        Some(reason), _ -> left(reason)
+        Some(reason), Ok(_) | Some(reason), Error(NotText) -> left(reason)
         None, Ok(text) -> #([File(relative, text), ..files], left_out)
-        None, Error(Nil) -> left("not_text")
+        None, Error(NotText) -> left("not_text")
       }
     })
   let skill = {
     use instructions <- result.try(
       list.find(files, fn(file) { file.path == "SKILL.md" })
-      |> result.replace_error("unreadable_instructions"),
+      |> result.replace_error(UnreadableInstructions),
     )
     use name <- result.try(
       name(instructions, case root {
@@ -221,12 +234,12 @@ fn skill(
     )
     use <- bool.guard(
       when: list.length(files) > file_limit,
-      return: Error("too_many_files"),
+      return: Error(TooManyFiles),
     )
     use <- bool.guard(
       when: bit_array.byte_size(bit_array.from_string(bundle.encode(files)))
         > text_limit,
-      return: Error("too_large"),
+      return: Error(TooLarge),
     )
     Ok(Packaged(name:, root:, files: list.reverse(files)))
   }
@@ -235,34 +248,47 @@ fn skill(
 
 /// The name that the fields give, else the name of the directory. The usual
 /// check still compares the two when the draft goes to review.
-fn name(instructions: File, root: String) -> Result(String, String) {
-  let written = case front_matter.name(instructions.text) {
-    Ok(name) -> Ok(name)
-    Error(Nil) -> list.last(string.split(root, "/"))
-  }
+fn name(instructions: File, root: String) -> Result(String, NoSkill) {
+  let written =
+    front_matter.name(instructions.text)
+    |> option.lazy_or(fn() {
+      list.last(string.split(root, "/")) |> option.from_result
+    })
   case written {
-    Ok(name) ->
+    Some(name) ->
       case front_matter.is_name(name) {
         True -> Ok(name)
-        False -> Error("no_name")
+        False -> Error(NoName)
       }
-    Error(Nil) -> Error("no_name")
+    None -> Error(NoName)
+  }
+}
+
+fn reason_word(reason: NoSkill) -> String {
+  case reason {
+    UnreadableInstructions -> "unreadable_instructions"
+    NoName -> "no_name"
+    TooManyFiles -> "too_many_files"
+    TooLarge -> "too_large"
   }
 }
 
 /// UTF-8 without the zero character, which the database cannot keep.
-fn plain(bytes: BitArray) -> Result(String, Nil) {
-  use text <- result.try(bit_array.to_string(bytes))
+fn plain(bytes: BitArray) -> Result(String, NotText) {
+  use text <- result.try(
+    bit_array.to_string(bytes) |> result.replace_error(NotText),
+  )
   case string.contains(text, "\u{0}") {
-    True -> Error(Nil)
+    True -> Error(NotText)
     False -> Ok(text)
   }
 }
 
-fn text(content: Content) -> Result(String, Nil) {
+fn text(content: Content) -> Result(String, NotText) {
   case content {
-    Regular(bytes) -> bit_array.to_string(bytes)
-    Link -> Error(Nil)
+    Regular(bytes) ->
+      bit_array.to_string(bytes) |> result.replace_error(NotText)
+    Link -> Error(NotText)
   }
 }
 
@@ -291,8 +317,8 @@ fn refused(path: String, content: Content) -> Option(String) {
     Regular(bytes) ->
       // The size first: reading a large file as text costs much memory.
       case bit_array.byte_size(bytes) > text_limit, plain(bytes) {
-        True, _ -> Some("too_large")
-        False, Error(Nil) -> Some("not_text")
+        True, Ok(_) | True, Error(NotText) -> Some("too_large")
+        False, Error(NotText) -> Some("not_text")
         False, Ok(text) ->
           case check.problems(File(path, text)) {
             [domain.HiddenCharacter(_), ..] | [] -> None

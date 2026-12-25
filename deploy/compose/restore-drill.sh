@@ -11,6 +11,8 @@ SENDS_KEPT=no
 # The personal agent, and a receiver of its tool `send`. restore.sh reads both too.
 export COMPOSE_FILE="$PWD/compose.yaml:$PWD/personal.yaml"
 export KUMOREN_SEND_URL=http://provider:8080/send
+# The drill answers questions of the agent before and after the restore.
+export KUMOREN_AUTONOMY=read
 
 secret() { sed -n "s/^$1=//p" .env; }
 provider_admin() {
@@ -52,7 +54,7 @@ reach() { :; }
 docker compose up --detach --no-deps --force-recreate --wait hub engine
 # `destroy` removes the .env that holds them.
 mcp_secret="$(secret KUMOREN_MCP_SECRET)" mcp_session_key="$(secret KUMOREN_MCP_SESSION_KEY)"
-MORE_SECRETS="KUMOREN_MCP_SECRET KUMOREN_MCP_SESSION_KEY"
+MORE_SECRETS="KUMOREN_MCP_SECRET KUMOREN_MCP_SESSION_KEY KUMOREN_GARAGE_KEY KUMOREN_WEBHOOK_SECRET"
 . ../restore-drill.sh
 [ "$(secret KUMOREN_MCP_SECRET)" = "$mcp_secret" ] || fail "the restore changed KUMOREN_MCP_SECRET"
 [ "$(secret KUMOREN_MCP_SESSION_KEY)" != "$mcp_session_key" ] ||

@@ -9,6 +9,8 @@ import skill_hub/domain
 import skill_hub/list_access/sql
 import skill_hub/postgres as shared
 
+/// By scope and number. The caller has checked that the person acts for the
+/// owner.
 pub fn list(
   db: pog.Connection,
   skill: domain.Key,
@@ -20,7 +22,7 @@ pub fn list(
   domain.AccessChange(
     with: row.with_scope,
     number: row.change,
-    given: row.given,
+    grant: shared.grant(row.given),
     changed_by: row.changed_by,
     changed_at: row.changed_at,
   )

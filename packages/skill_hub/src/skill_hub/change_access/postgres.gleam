@@ -11,6 +11,8 @@ import skill_hub/domain
 import skill_hub/ports
 import skill_hub/postgres as shared
 
+/// The newest change for this scope, which decides. `None` when it never had
+/// the skill.
 pub fn last(
   db: pog.Connection,
   skill: domain.Key,
@@ -24,18 +26,19 @@ pub fn last(
   |> option.map(fn(row) {
     domain.Access(
       number: row.change,
-      given: row.given,
+      grant: shared.grant(row.given),
       changed_by: row.changed_by,
     )
   })
 }
 
+/// `NumberTaken` when another change was first.
 pub fn add(
   db: pog.Connection,
   skill: domain.Key,
   access: ports.NewAccess,
-) -> Result(Bool, registry.Refusal) {
-  let ports.NewAccess(with:, number:, given:, person:) = access
+) -> Result(ports.AccessWrite, registry.Refusal) {
+  let ports.NewAccess(with:, number:, grant:, person:) = access
   use written <- result.map(
     shared.query(sql.insert_change(
       db,
@@ -43,9 +46,12 @@ pub fn add(
       skill.name,
       with,
       number,
-      given,
+      grant == domain.Given,
       person,
     )),
   )
-  written.count == 1
+  case written.count == 1 {
+    True -> ports.AccessWritten
+    False -> ports.NumberTaken
+  }
 }

@@ -8,6 +8,9 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import hub/skill_archive/problem.{
+  type Problem, Corrupt, TooManyFiles, Unsupported,
+}
 import skill_hub
 
 const block = 512
@@ -21,15 +24,10 @@ pub fn read(
   bytes: BitArray,
   limit limit: Int,
   entries entries: Int,
-) -> Result(List(skill_hub.Entry), String) {
+) -> Result(List(skill_hub.Entry), Problem) {
   use tar <- result.try(
     ffi.inflate(bytes, True, limit)
-    |> result.map_error(fn(problem) {
-      case problem {
-        "too_large" -> "too_large"
-        _ -> "corrupt_archive"
-      }
-    }),
+    |> result.map_error(problem.inflating),
   )
   next(tar, None, [], entries)
 }
@@ -40,7 +38,7 @@ fn next(
   long: Option(String),
   found: List(skill_hub.Entry),
   left: Int,
-) -> Result(List(skill_hub.Entry), String) {
+) -> Result(List(skill_hub.Entry), Problem) {
   case tar {
     <<>> -> Ok(list.reverse(found))
     <<header:bytes-size(block), rest:bytes>> ->
@@ -57,7 +55,7 @@ fn next(
                   padded,
                   bit_array.byte_size(rest) - padded,
                 )
-                |> result.replace_error("corrupt_archive"),
+                |> result.replace_error(Corrupt),
               )
               let name = option.unwrap(long, name)
               case kind {
@@ -70,7 +68,7 @@ fn next(
                 "L" -> {
                   use <- bool.guard(
                     when: size > name_limit,
-                    return: Error("unsupported_archive"),
+                    return: Error(Unsupported),
                   )
                   next(after, Some(until_zero(body)), found, left)
                 }
@@ -80,7 +78,7 @@ fn next(
                 _ -> {
                   use <- bool.guard(
                     when: left == 0,
-                    return: Error("too_many_files"),
+                    return: Error(TooManyFiles),
                   )
                   let entry = case kind {
                     "0" | "" | "7" -> skill_hub.file_entry(name, body)
@@ -94,16 +92,16 @@ fn next(
                 }
               }
             }
-            _ -> Error("corrupt_archive")
+            _ -> Error(Corrupt)
           }
         }
       }
-    _ -> Error("corrupt_archive")
+    _ -> Error(Corrupt)
   }
 }
 
 /// The name, the size and the type of one header.
-fn parse(header: BitArray) -> Result(#(String, Int, String), String) {
+fn parse(header: BitArray) -> Result(#(String, Int, String), Problem) {
   case header {
     <<
       name:bytes-size(100),
@@ -124,12 +122,12 @@ fn parse(header: BitArray) -> Result(#(String, Int, String), String) {
       }
       use size <- result.try(
         int.base_parse(string.trim(until_zero(size)), 8)
-        |> result.replace_error("corrupt_archive"),
+        |> result.replace_error(Corrupt),
       )
-      use <- bool.guard(when: size < 0, return: Error("corrupt_archive"))
+      use <- bool.guard(when: size < 0, return: Error(Corrupt))
       Ok(#(name, size, until_zero(kind)))
     }
-    _ -> Error("corrupt_archive")
+    _ -> Error(Corrupt)
   }
 }
 
@@ -153,10 +151,10 @@ fn zero_at(bytes: BitArray, at: Int) -> Int {
 /// `path` of the records `"LENGTH key=value\n"`, read by their lengths: other
 /// records may hold any bytes. Another size than the header says is not read:
 /// no file that a package may hold needs one.
-fn pax_path(body: BitArray) -> Result(Option(String), String) {
+fn pax_path(body: BitArray) -> Result(Option(String), Problem) {
   use <- bool.guard(
     when: bit_array.byte_size(body) > pax_limit,
-    return: Error("unsupported_archive"),
+    return: Error(Unsupported),
   )
   records(body, None)
 }
@@ -164,27 +162,27 @@ fn pax_path(body: BitArray) -> Result(Option(String), String) {
 fn records(
   body: BitArray,
   path: Option(String),
-) -> Result(Option(String), String) {
+) -> Result(Option(String), Problem) {
   use <- bool.guard(when: body == <<>>, return: Ok(path))
   use #(length, digits) <- result.try(length(body, 0, 0))
   let size = bit_array.byte_size(body)
   // The record ends with a line break, after its digits, a space and "=".
   use <- bool.guard(
     when: length > size || length < digits + 3,
-    return: Error("corrupt_archive"),
+    return: Error(Corrupt),
   )
   let record = bit_array.slice(body, digits + 1, length - digits - 2)
   let rest = bit_array.slice(body, length, size - length)
   case record, rest {
-    Ok(<<"size=":utf8, _:bytes>>), _ -> Error("unsupported_archive")
+    Ok(<<"size=":utf8, _:bytes>>), _ -> Error(Unsupported)
     Ok(<<"path=":utf8, value:bytes>>), Ok(rest) -> {
       use value <- result.try(
-        bit_array.to_string(value) |> result.replace_error("corrupt_archive"),
+        bit_array.to_string(value) |> result.replace_error(Corrupt),
       )
       records(rest, Some(value))
     }
     Ok(_), Ok(rest) -> records(rest, path)
-    _, _ -> Error("corrupt_archive")
+    _, _ -> Error(Corrupt)
   }
 }
 
@@ -193,11 +191,11 @@ fn length(
   body: BitArray,
   number: Int,
   digits: Int,
-) -> Result(#(Int, Int), String) {
+) -> Result(#(Int, Int), Problem) {
   case body {
     <<" ":utf8, _:bytes>> if digits > 0 -> Ok(#(number, digits))
     <<digit, rest:bytes>> if digit >= 48 && digit <= 57 && digits < 9 ->
       length(rest, number * 10 + digit - 48, digits + 1)
-    _ -> Error("corrupt_archive")
+    _ -> Error(Corrupt)
   }
 }

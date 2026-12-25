@@ -165,7 +165,8 @@ fn send_request(
     Error(ports.Denied("budget_exhausted" as code))
     | Error(ports.Denied("turn_limit_reached" as code))
     | Error(ports.Denied("person_limit_reached" as code))
-    | Error(ports.Denied("team_limit_reached" as code)) -> #(
+    | Error(ports.Denied("team_limit_reached" as code))
+    | Error(ports.Denied("key_limit_reached" as code)) -> #(
       domain.BudgetExhausted(code),
       state,
     )
@@ -267,7 +268,7 @@ fn run_batches(
 ) -> #(domain.Outcome, State) {
   use <- with_control(ports, state, batches)
   case batches {
-    [batch, ..rest] if ports.finish_batches ->
+    [batch, ..rest] if ports.steer_policy == domain.FinishBatches ->
       execute_batch(ports, config, state, batch, rest)
     _ ->
       case ports.steering(), batches {

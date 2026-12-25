@@ -79,6 +79,24 @@ delete from mattermost.hold;
   |> pog.execute(db)
 }
 
+/// Slack delivered them to the database of the backup: some were handled since.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn drop_every_slack_post(
+  db: pog.Connection,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Slack delivered them to the database of the backup: some were handled since.
+delete from mattermost.slack_post;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `read_floor` query
 /// defined in `./src/mattermost/restored/sql/read_floor.sql`.
 ///

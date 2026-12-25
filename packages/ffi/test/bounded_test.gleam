@@ -10,8 +10,8 @@ pub fn inflate_stops_at_its_limit_test() -> Nil {
       "H4sIAAAAAAAC/+3BMQEAAADCoPVPbQ0PoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIBXA32VEdSghgEA",
     )
   assert ffi.inflate(packed, True, 100_000) == Ok(<<0:size(800_000)>>)
-  assert ffi.inflate(packed, True, 99_999) == Error("too_large")
-  assert ffi.inflate(<<1, 2, 3>>, True, 10) == Error("corrupt")
+  assert ffi.inflate(packed, True, 99_999) == Error(ffi.InflateTooLarge)
+  assert ffi.inflate(<<1, 2, 3>>, True, 10) == Error(ffi.InflateCorrupt)
 }
 
 pub fn every_address_of_a_name_is_given_test() -> Nil {

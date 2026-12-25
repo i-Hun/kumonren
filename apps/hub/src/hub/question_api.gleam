@@ -67,7 +67,7 @@ fn draft_decoder() -> decode.Decoder(questions.Draft) {
 /// What the model gets, or that the turn has to wait.
 fn heard(question: questions.Question) -> Response {
   case question.state {
-    questions.Open -> reply.ok([#("state", json.string("waiting"))], 200)
+    questions.Open -> send_reply.waiting()
     questions.Answered(text:) ->
       send_reply.done(
         "The person answered: "
@@ -174,7 +174,7 @@ pub fn settle(
   }
 }
 
-pub fn refused(failure: Failure) -> Response {
+fn refused(failure: Failure) -> Response {
   case failure {
     Turn(refusal) -> reply.refuse(refusal)
     Question(refusal) ->

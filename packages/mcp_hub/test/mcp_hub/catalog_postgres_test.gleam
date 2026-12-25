@@ -14,7 +14,7 @@ import registry
 const scope = "team/catalog-test"
 
 fn body(tool: String) -> String {
-  "{\"url\":\"http://server/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"d\",\"tools\":[{\"name\":\""
+  "{\"url\":\"http://server/mcp\",\"protocol\":\"2026-07-28\",\"key\":\"shared\",\"description\":\"d\",\"tools\":[{\"name\":\""
   <> tool
   <> "\",\"description\":\"d\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"}]}"
 }
@@ -44,6 +44,8 @@ fn has(catalog: mcp_hub.Catalog, name: String, tool: String) -> Bool {
     | Error(mcp_hub.NoSuchServer)
     | Error(mcp_hub.BadHeader)
     | Error(mcp_hub.BadKey)
+    | Error(mcp_hub.PersonalKeys)
+    | Error(mcp_hub.NotConnected(_))
     | Error(mcp_hub.CatalogUnavailable)
     | Error(mcp_hub.CatalogBroken(_)) -> panic as string.inspect(found)
   }
@@ -137,20 +139,22 @@ pub fn a_server_that_is_off_is_absent_test() -> Nil {
     let assert Ok(routes) = mcp_hub.routes(catalog, fn(_) { Nil })
     list.contains(routes, #(name, "http://server/mcp"))
   }
-  assert mcp_hub.switch_server(catalog, scope, name, False, "ada")
+  assert mcp_hub.switch_server(catalog, scope, name, mcp_hub.off, "ada")
     == Error(mcp_hub.NoSuchServer)
   let assert Ok(_) = publish(catalog, name, "one")
   assert routed()
-  assert mcp_hub.switch_server(catalog, scope, name, False, "ada") == Ok(Nil)
+  assert mcp_hub.switch_server(catalog, scope, name, mcp_hub.off, "ada")
+    == Ok(Nil)
   assert !routed()
   assert !has(catalog, name, "one")
   // A new version does not switch it on.
   let assert Ok(_) = publish(catalog, name, "two")
   assert !has(catalog, name, "two")
-  assert mcp_hub.switch_server(catalog, "team/other", name, True, "eve")
+  assert mcp_hub.switch_server(catalog, "team/other", name, mcp_hub.on, "eve")
     == Error(mcp_hub.NoSuchServer)
   assert !has(catalog, name, "two")
-  assert mcp_hub.switch_server(catalog, scope, name, True, "ada") == Ok(Nil)
+  assert mcp_hub.switch_server(catalog, scope, name, mcp_hub.on, "ada")
+    == Ok(Nil)
   assert has(catalog, name, "two")
 }
 
@@ -163,10 +167,10 @@ pub fn a_switch_is_in_the_action_log_once_test() -> Nil {
   let assert Ok(_) =
     mcp_hub.publish_server(catalog, scope, name, body("one"), "ada")
   let switch = mcp_hub.switch_server(catalog, scope, name, _, "bob")
-  assert switch(True) == Ok(Nil)
-  assert switch(False) == Ok(Nil)
-  assert switch(False) == Ok(Nil)
-  assert switch(True) == Ok(Nil)
+  assert switch(mcp_hub.on) == Ok(Nil)
+  assert switch(mcp_hub.off) == Ok(Nil)
+  assert switch(mcp_hub.off) == Ok(Nil)
+  assert switch(mcp_hub.on) == Ok(Nil)
   let assert Ok(actions) = audit.actions(db, after: 0, limit: 100_000)
   assert list.filter_map(actions, fn(recorded) {
       let audit.Action(actor:, name: action, target:, facts:, ..) =
@@ -191,10 +195,10 @@ pub fn a_restore_switches_every_server_off_test() -> Nil {
     let assert Ok(_) =
       mcp_hub.publish_server(catalog, scope, name, body("one"), "ada")
   })
-  let switch = fn(name, enabled) {
-    mcp_hub.switch_server(catalog, scope, name, enabled, "bob")
+  let switch = fn(name, to) {
+    mcp_hub.switch_server(catalog, scope, name, to, "bob")
   }
-  assert switch(off, False) == Ok(Nil)
+  assert switch(off, mcp_hub.off) == Ok(Nil)
   // Other tests may have left servers that are on.
   let found = fn(name) {
     mcp_hub.describe_tool(catalog, [scope], name <> "/one") |> result.is_ok
@@ -215,7 +219,7 @@ pub fn a_restore_switches_every_server_off_test() -> Nil {
       }
     })
     == [#("mcp.server_off", Ok(audit.Code(on)))]
-  assert switch(on, True) == Ok(Nil)
+  assert switch(on, mcp_hub.on) == Ok(Nil)
   assert found(on)
 }
 

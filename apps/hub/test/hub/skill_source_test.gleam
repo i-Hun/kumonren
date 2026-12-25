@@ -1,5 +1,6 @@
 //// What may be fetched, and from which address.
 
+import ffi
 import gleam/list
 import gleam/string
 import hub/skill_source.{type Sources, Sources}
@@ -20,7 +21,10 @@ fn sources(addresses: List(List(Int))) -> Sources {
   )
 }
 
-fn fetch(url: String, addresses: List(List(Int))) -> Result(BitArray, String) {
+fn fetch(
+  url: String,
+  addresses: List(List(Int)),
+) -> Result(BitArray, skill_source.Problem) {
   skill_source.fetch(sources(addresses), url:, commit:)
 }
 
@@ -58,7 +62,7 @@ pub fn a_private_address_is_refused_even_beside_a_public_one_test() -> Nil {
   ])
   assert !skill_source.is_public(address)
   assert fetch("https://git.example.com/a/b", [public, address])
-    == Error("private_address")
+    == Error(skill_source.PrivateAddress)
 }
 
 pub fn public_addresses_pass_test() -> Nil {
@@ -69,8 +73,9 @@ pub fn public_addresses_pass_test() -> Nil {
 
 pub fn only_a_plain_https_address_of_an_allowed_host_is_taken_test() -> Nil {
   let refused = fn(url) { fetch(url, [public]) }
-  assert refused("https://other.example.com/a/b") == Error("host_not_allowed")
-  assert refused("https://127.0.0.1/a/b") == Error("host_not_allowed")
+  assert refused("https://other.example.com/a/b")
+    == Error(skill_source.HostNotAllowed)
+  assert refused("https://127.0.0.1/a/b") == Error(skill_source.HostNotAllowed)
   use url <- list.each([
     "http://github.com/a/b",
     "git@github.com:a/b",
@@ -81,7 +86,7 @@ pub fn only_a_plain_https_address_of_an_allowed_host_is_taken_test() -> Nil {
     "https://github.com/a%2fb/c",
     "https://github.com/a",
   ])
-  assert refused(url) == Error("invalid_url")
+  assert refused(url) == Error(skill_source.InvalidUrl)
 }
 
 pub fn a_branch_is_no_commit_test() -> Nil {
@@ -91,7 +96,7 @@ pub fn a_branch_is_no_commit_test() -> Nil {
       url: "https://github.com/a/b",
       commit:,
     )
-    == Error("commit_required")
+    == Error(skill_source.CommitRequired)
 }
 
 pub fn a_failed_download_has_one_word_test() -> Nil {
@@ -102,11 +107,13 @@ pub fn a_failed_download_has_one_word_test() -> Nil {
       commit:,
     )
   }
-  assert answer(Ok(#(404, <<>>))) == Error("not_found_at_source")
-  assert answer(Ok(#(302, <<>>))) == Error("source_refused")
-  assert answer(Error("too_large")) == Error("too_large")
-  assert answer(Error("tls")) == Error("source_unreachable")
-  assert fetch("https://github.com/a/b", []) == Error("source_unreachable")
+  assert answer(Ok(#(404, <<>>))) == Error(skill_source.NotFoundAtSource)
+  assert answer(Ok(#(302, <<>>))) == Error(skill_source.SourceRefused)
+  assert answer(Error(ffi.DownloadTooLarge)) == Error(skill_source.TooLarge)
+  assert answer(Error(ffi.DownloadFailed))
+    == Error(skill_source.SourceUnreachable)
+  assert fetch("https://github.com/a/b", [])
+    == Error(skill_source.SourceUnreachable)
 }
 
 pub fn hosts_of_a_company_name_their_forge_test() -> Nil {
@@ -116,7 +123,9 @@ pub fn hosts_of_a_company_name_their_forge_test() -> Nil {
       #("code.test", skill_source.Gitea),
     ])
   assert skill_source.parse_hosts("") == Ok([])
-  assert skill_source.parse_hosts("git.example.com") == Error(Nil)
-  assert skill_source.parse_hosts("a/b=gitlab") == Error(Nil)
-  assert skill_source.parse_hosts("git.example.com=svn") == Error(Nil)
+  assert skill_source.parse_hosts("git.example.com")
+    == Error(skill_source.BadHosts)
+  assert skill_source.parse_hosts("a/b=gitlab") == Error(skill_source.BadHosts)
+  assert skill_source.parse_hosts("git.example.com=svn")
+    == Error(skill_source.BadHosts)
 }

@@ -1,9 +1,9 @@
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { clearNuxtState } from '#imports'
 import TaskPage from '~/pages/teams/[team]/board/[task].vue'
 import BoardPage from '~/pages/teams/[team]/board/index.vue'
+import { useSessionStore } from '~/stores/session'
 
 interface Asked {
   method: string
@@ -61,8 +61,22 @@ const task = {
   block: null,
 }
 
+const plan = {
+  mode: 'classic',
+  criterion: null,
+  check_command: null,
+  max_cycles: null,
+  budget_micro: null,
+  deadline: null,
+  start_at: null,
+  start_note: null,
+}
+const unplanned = { plan, cycles: [], cost_micro: 0, stop_reason: null }
+
 function shown(over: Partial<typeof task> = {}, more: object = {}): Answer {
-  return { body: { task: { ...task, ...over }, attempts: [], run: null, ...more } }
+  return {
+    body: { task: { ...task, ...over }, attempts: [], run: null, ...unplanned, ...more },
+  }
 }
 
 const board = '/api/v1/teams/ops/board'
@@ -78,7 +92,11 @@ async function button(page: Page, label: string) {
   return find()!
 }
 
-const open = () => mountSuspended(TaskPage, { route: '/teams/ops/board/t1' })
+async function mounted(component: Parameters<typeof mountSuspended>[0], route: string) {
+  await useSessionStore().load()
+  return mountSuspended(component, { route })
+}
+const open = () => mounted(TaskPage, '/teams/ops/board/t1')
 const posts = (asked: Asked[]) => asked.filter((request) => request.method === 'POST')
 
 let page: Page | undefined
@@ -87,7 +105,6 @@ afterEach(() => {
   page?.unmount()
   page = undefined
   vi.unstubAllGlobals()
-  clearNuxtState()
 })
 
 describe('the board of a team', () => {
@@ -103,7 +120,7 @@ describe('the board of a team', () => {
       },
     })
 
-    page = await mountSuspended(BoardPage, { route: '/teams/ops/board' })
+    page = await mounted(BoardPage, '/teams/ops/board')
 
     await vi.waitFor(() => expect(page!.text()).toContain('Write the report'))
     const headings = page.findAll('h2').map((heading) => heading.text())
@@ -121,11 +138,11 @@ describe('the board of a team', () => {
       ],
     })
 
-    page = await mountSuspended(BoardPage, { route: '/teams/ops/board' })
+    page = await mounted(BoardPage, '/teams/ops/board')
     const add = await button(page, 'Add task')
     await page.find('input[aria-label="Title"]').setValue('Write the report')
     await page.find('form').trigger('submit')
-    await vi.waitFor(() => expect(page!.text()).toContain('The hub is busy'))
+    await vi.waitFor(() => expect(page!.text()).toContain('The hub cannot do this right now'))
     await page.find('form').trigger('submit')
     await vi.waitFor(() => expect(posts(asked)).toHaveLength(2))
     await flushPromises()
@@ -147,7 +164,7 @@ describe('the board of a team', () => {
   it('shows no data of an unknown team', async () => {
     hub({})
 
-    page = await mountSuspended(BoardPage, { route: '/teams/ops/board' })
+    page = await mounted(BoardPage, '/teams/ops/board')
 
     await vi.waitFor(() => expect(page!.text()).toContain('There is no such page'))
     expect(page.text()).not.toContain('New task')

@@ -30,7 +30,7 @@ pub fn index(
   person: Person,
   _values: List(String),
 ) -> Response {
-  let words = skill_replies.query(request, "words") |> result.unwrap("")
+  let words = skill_replies.query(request, "words") |> option.unwrap("")
   skill_replies.answer({
     use use_in <- result.try(skills.scopes(context, person.id, rights.Use))
     use write_in <- result.try(skills.scopes(context, person.id, rights.Write))

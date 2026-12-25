@@ -20,7 +20,7 @@ PORTS = {name: int(os.environ.get(name, default)) for name, default in (
 SECRETS = (
     "POSTGRES_PASSWORD", "KUMOREN_TOKEN", "LAUNCHER_TOKEN", "KUMOREN_ENGINE_TOKEN",
     "KUMOREN_TURN_KEY", "KUMOREN_MODEL_KEY", "KUMOREN_MCP_SECRET",
-    "KUMOREN_MCP_SESSION_KEY",
+    "KUMOREN_MCP_SESSION_KEY", "KUMOREN_GARAGE_KEY",
 )
 MODEL = {
     "KUMOREN_MODEL": "unused", "KUMOREN_MODEL_PROFILE": "guided",
@@ -31,6 +31,8 @@ MODEL = {
     # The scenario renews no claim.
     "KUMOREN_CLAIM_SECONDS": "900", "KUMOREN_BUDGET_MICRO": "1000",
     "KUMOREN_TURN_LIMIT_MICRO": "100", "KUMOREN_TURN_REQUEST_LIMIT": "4",
+    # Most checks are about calls that a person has to allow.
+    "KUMOREN_AUTONOMY": "read",
 }
 
 

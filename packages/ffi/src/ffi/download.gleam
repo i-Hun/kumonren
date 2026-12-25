@@ -11,18 +11,24 @@ import gleam/erlang/process
 import gleam/int
 import gleam/result
 
+pub type Failure {
+  /// The body is larger than the limit.
+  PastLimit
+  /// No connection, no verified server, no complete answer in time.
+  NoAnswer
+}
+
 /// `url` holds the address to connect to; `host` goes into the `Host` header,
 /// the TLS handshake and the check of the certificate. The reply is its status
 /// and, for status 200, a body of at most `limit` bytes. No redirect is
-/// followed. `Error` is "too_large", "timeout", "tls", "unreachable" or
-/// "broken".
+/// followed.
 pub fn get(
   url url: String,
   host host: String,
   limit limit: Int,
   timeout_ms timeout_ms: Int,
-) -> Result(#(Int, BitArray), String) {
-  use _ <- result.try(http_messages.start() |> result.replace_error("broken"))
+) -> Result(#(Int, BitArray), Failure) {
+  use _ <- result.try(http_messages.start() |> result.replace_error(NoAnswer))
   let answers = process.new_subject()
   let reader =
     process.spawn_unlinked(fn() {
@@ -58,15 +64,15 @@ pub fn get(
       ]),
     )
     |> http_messages.request_id
-    |> result.map_error(word)
+    |> result.replace_error(NoAnswer)
   let answer = {
     use request_id <- result.try(sent)
     let answer =
       process.new_selector()
       |> process.select(answers)
-      |> process.select_specific_monitor(monitor, fn(_) { Error("broken") })
+      |> process.select_specific_monitor(monitor, fn(_) { Error(NoAnswer) })
       |> process.selector_receive(timeout_ms + http_messages.fold_grace_ms)
-      |> result.unwrap(Error("timeout"))
+      |> result.unwrap(Error(NoAnswer))
     case answer {
       Ok(_) -> Nil
       Error(_) -> http_messages.cancel(request_id)
@@ -83,31 +89,22 @@ fn read(
   deadline: Int,
   body: BitArray,
   limit: Int,
-) -> Result(#(Int, BitArray), String) {
+) -> Result(#(Int, BitArray), Failure) {
   let left = int.max(0, deadline - clock.monotonic_ms())
   case process.selector_receive(selector, left) {
-    Error(Nil) -> Error("timeout")
+    Error(Nil) -> Error(NoAnswer)
     Ok(http_messages.Whole(#(status, _, _))) -> Ok(#(status, <<>>))
     Ok(http_messages.Part(bytes)) -> {
       let body = <<body:bits, bytes:bits>>
       case bit_array.byte_size(body) > limit {
-        True -> Error("too_large")
+        True -> Error(PastLimit)
         False -> read(selector, deadline, body, limit)
       }
     }
     Ok(http_messages.Finished) -> Ok(#(200, body))
-    Ok(http_messages.Failed(failure)) -> Error(word(failure))
+    Ok(http_messages.Failed(_)) -> Error(NoAnswer)
     Ok(http_messages.Started(_)) | Ok(http_messages.Unknown) ->
       read(selector, deadline, body, limit)
-  }
-}
-
-fn word(failure: http_messages.Failure) -> String {
-  case failure {
-    http_messages.TimedOut -> "timeout"
-    http_messages.TlsRefused -> "tls"
-    http_messages.NotConnected -> "unreachable"
-    http_messages.Broken -> "broken"
   }
 }
 

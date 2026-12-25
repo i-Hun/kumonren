@@ -2,6 +2,7 @@
 
 import gleam/option.{type Option}
 import gleam/result
+import models/complete/billing
 import models/complete/handler
 import models/complete/openai
 import models/complete/retry
@@ -14,12 +15,16 @@ import models/ports
 import models/save_answer/postgres as save_answer_postgres
 import pog
 
+/// A model and its price from the configuration. Only `route` can build one.
 pub type Route =
   domain.Route
 
+/// What reserves money before a request and settles it after. Built by `meter`
+/// or `guarded_meter`.
 pub type Meter =
   ports.Meter
 
+/// Why the meter refused or could not say.
 pub type MeterError =
   ports.MeterError
 
@@ -49,12 +54,14 @@ pub type Failure {
   Unusable(code: String)
 }
 
+/// What the provider asked to wait before the next request.
 pub type Wait {
   NotAsked
   AskedMs(Int)
   Unreadable
 }
 
+/// Why a saved answer could not be read or kept.
 pub type AnswerError =
   ports.AnswerError
 
@@ -63,6 +70,13 @@ pub const answer_error = ports.answer_error
 
 /// An image that a turn has shown: its media type and its bytes.
 pub const image = ports.Image
+
+/// No more of the text of an answer can be shown.
+pub type NotShown =
+  ports.NotShown
+
+/// What `show` returns when nobody can see the text any more.
+pub const not_shown = ports.NotShown
 
 /// Gives an image of one turn by its name.
 pub type ImageSource =
@@ -79,6 +93,7 @@ pub const images_unavailable = ports.ImagesUnavailable
 pub type Answers =
   ports.Answers
 
+/// A value of the configuration that would make every request fail.
 pub type Invalid {
   /// A configuration value no request can use. The field is named.
   Invalid(field: String)
@@ -99,7 +114,7 @@ pub type Request {
     /// Gets the text of the answer in parts while the model writes it, all of it
     /// before the provider returns. After an `Error` it must not be called
     /// again; the answer is not affected. `None` asks for the answer as a whole.
-    show: Option(fn(String) -> Result(Nil, Nil)),
+    show: Option(fn(String) -> Result(Nil, NotShown)),
   )
 }
 
@@ -126,6 +141,8 @@ pub type Interrupted {
   Interrupted(failure: Failure)
 }
 
+/// A complete answer. It is paid even when `save_failure` is there; then a
+/// replay has nothing to give and nothing is sent again at once.
 pub type Completion {
   Completion(
     model: String,
@@ -138,6 +155,7 @@ pub type Completion {
   )
 }
 
+/// What the answer cost, as far as it is known.
 pub type Billing {
   Charged(cost_micro: Int)
   /// The answer is paid. The maximum stays counted, unless the settlement was
@@ -145,6 +163,7 @@ pub type Billing {
   Held(maximum_micro: Int, reason: HoldReason)
 }
 
+/// Why the maximum of a paid answer stays counted instead of its price.
 pub type HoldReason {
   NoUsage
   /// The settlement may be stored. If it was, the real price is counted,
@@ -152,6 +171,8 @@ pub type HoldReason {
   NotRecorded(detail: String)
 }
 
+/// Why there is no answer. Every one but `OutcomeUnknown` means that the last
+/// attempt was not sent, though an earlier one may have been.
 pub type Refusal {
   AdmissionDenied(code: String)
   RouteNotAllowed
@@ -163,6 +184,7 @@ pub type Refusal {
   BudgetExhausted
   PersonLimitReached
   TeamLimitReached
+  KeyLimitReached
   TurnLimitReached
   TurnRequestsExhausted
   RequestIdReused
@@ -178,6 +200,8 @@ pub type Refusal {
   OutcomeUnknown(code: String, retries: List(String))
 }
 
+/// Prices are microdollars per million tokens. The route sees no images;
+/// `seeing` changes that.
 pub fn route(
   name name: String,
   price_version price_version: String,
@@ -217,21 +241,33 @@ pub fn caching(
 /// Every reservation is at least this price.
 pub const smallest_request_micro = domain.smallest_request_micro
 
+/// The most that a request with this input can cost: what it reserves.
+pub const maximum_micro = domain.maximum_micro
+
 /// 0 when the model sees no images.
 pub const image_tokens = domain.image_tokens
 
+/// The meter over the budgets of the usage module.
 pub const meter = usage_adapter.meter
 
+/// The meter that also asks, under one lock with the reservation, whether the
+/// turn may still spend.
 pub const guarded_meter = usage_adapter.guarded_meter
 
+/// For a lock of `guarded_meter`: the turn may not spend, and the code of the
+/// reason.
 pub const admission_denied = ports.AdmissionDenied
 
+/// For a lock of `guarded_meter`: the outcome may be unknown.
 pub const meter_unavailable = ports.MeterUnavailable
 
+/// For a lock of `guarded_meter`: a defect, with details for the log.
 pub const meter_refused = ports.MeterRefused
 
+/// Whether the answer of this request id is saved. The text is not read.
 pub const has_answer = find_answer_postgres.has_answer
 
+/// The saved answers, in the database of the hub.
 pub fn postgres(db: pog.Connection) -> Answers {
   ports.Answers(
     find: fn(request_id) { find_answer_postgres.find(db, request_id) },
@@ -320,7 +356,7 @@ pub fn openai_provider(
 ) -> Result(Provider, Invalid) {
   openai.endpoint(url:, key:, timeout_ms:)
   |> result.map(openai.provider)
-  |> result.map_error(Invalid)
+  |> result.map_error(fn(invalid) { Invalid(openai.field(invalid)) })
 }
 
 /// The provider is called once per attempt: a temporary failure may be
@@ -355,7 +391,7 @@ pub fn complete(
   image image: ImageSource,
   turn_limit_micro turn_limit_micro: Int,
   turn_request_limit turn_request_limit: Int,
-  show show: Option(fn(String, String) -> Result(Nil, Nil)),
+  show show: Option(fn(String, String) -> Result(Nil, NotShown)),
   go_on go_on: fn() -> Bool,
 ) -> Result(Completion, Refusal) {
   handler.handle(
@@ -387,24 +423,24 @@ fn handler_completion_to_public(completion: handler.Completion) -> Completion {
   Completion(
     model: completion.model,
     output: completion.output,
-    billing: handler_billing_to_public(completion.billing),
+    billing: billing_to_public(completion.billing),
     save_failure: completion.save_failure,
     retries: completion.retries,
   )
 }
 
-fn handler_billing_to_public(billing: handler.Billing) -> Billing {
+fn billing_to_public(billing: billing.Billing) -> Billing {
   case billing {
-    handler.Charged(cost_micro:) -> Charged(cost_micro:)
-    handler.Held(maximum_micro:, reason:) ->
-      Held(maximum_micro:, reason: handler_hold_reason_to_public(reason))
+    billing.Charged(cost_micro:) -> Charged(cost_micro:)
+    billing.Held(maximum_micro:, reason:) ->
+      Held(maximum_micro:, reason: hold_reason_to_public(reason))
   }
 }
 
-fn handler_hold_reason_to_public(reason: handler.HoldReason) -> HoldReason {
+fn hold_reason_to_public(reason: billing.HoldReason) -> HoldReason {
   case reason {
-    handler.NoUsage -> NoUsage
-    handler.NotRecorded(detail:) -> NotRecorded(detail:)
+    billing.NoUsage -> NoUsage
+    billing.NotRecorded(detail:) -> NotRecorded(detail:)
   }
 }
 
@@ -419,6 +455,7 @@ fn handler_refusal_to_public(refusal: handler.Refusal) -> Refusal {
     handler.BudgetExhausted -> BudgetExhausted
     handler.PersonLimitReached -> PersonLimitReached
     handler.TeamLimitReached -> TeamLimitReached
+    handler.KeyLimitReached -> KeyLimitReached
     handler.TurnLimitReached -> TurnLimitReached
     handler.TurnRequestsExhausted -> TurnRequestsExhausted
     handler.RequestIdReused -> RequestIdReused

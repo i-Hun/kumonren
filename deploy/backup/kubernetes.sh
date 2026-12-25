@@ -9,16 +9,16 @@ chart="$here/../helm/kumoren"
 database_pod="$KUMOREN_RELEASE-backup-database-$$"
 hub_pod="$KUMOREN_RELEASE-backup-hub-$$"
 pods=()
-tunnel=''
-tunnel_log=''
+tunnels=()
+tunnel_log="$(mktemp)"
 
 kubectl_cmd=(kubectl --context "$KUMOREN_CONTEXT" --namespace "$KUMOREN_NAMESPACE")
 kube() { "${kubectl_cmd[@]}" "$@"; }
 helm_cmd() { helm --kube-context "$KUMOREN_CONTEXT" --namespace "$KUMOREN_NAMESPACE" "$@"; }
 
 close_platform() {
-  [ -z "$tunnel" ] || kill "$tunnel" 2>/dev/null || true
-  [ -z "$tunnel_log" ] || rm -f -- "$tunnel_log"
+  [ "${#tunnels[@]}" -eq 0 ] || kill "${tunnels[@]}" 2>/dev/null || true
+  rm -f -- "$tunnel_log"
   [ "${#pods[@]}" -eq 0 ] ||
     kube delete pod --ignore-not-found --wait=false "${pods[@]}" >/dev/null
 }
@@ -61,26 +61,43 @@ database_pod_of() {
 
 in_database_pod() { kube exec --stdin "$database_pod" -- sh -c "$1"; }
 
+# Not in a pipe: the process has to stay in `tunnels`. A refusal is an answer too.
+tunnel() { # SERVICE PORT PATH: sets `forwarded`, its address on this computer
+  local port
+  # Here and not in the background, or the address of the last one is read again.
+  : >"$tunnel_log"
+  "${kubectl_cmd[@]}" port-forward "service/$1" ":$2" >>"$tunnel_log" 2>&1 &
+  tunnels+=("$!")
+  for _ in {1..30}; do
+    port="$(sed -n 's/^Forwarding from 127\.0\.0\.1:\([0-9]*\) .*/\1/p' "$tunnel_log")"
+    forwarded="http://127.0.0.1:$port"
+    if [ -n "$port" ] &&
+      [[ $(curl -sS -m 10 -o /dev/null -w '%{http_code}' "$forwarded$3") == [1-4]* ]]; then
+      return
+    fi
+    sleep 1
+  done
+  fail "the service $1 does not answer: $(cat "$tunnel_log")"
+}
+
+# A host without a dot is a Service of this namespace.
+reach_bucket() {
+  if [[ $S3_URL =~ ^http://([a-z0-9-]+)(:([0-9]+))?$ ]] && [ "${BASH_REMATCH[1]}" != localhost ]; then
+    tunnel "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]:-80}" /
+    S3_URL="$forwarded"
+  fi
+}
+
 open_launcher() {
-  local deployment secret_name port
+  local deployment secret_name
   deployment="$(kube get deployment "$KUMOREN_RELEASE-launcher" --ignore-not-found -o json)"
   # launcher.enabled is off.
   [ -n "$deployment" ] || return 0
   secret_name="$(jq -er '.spec.template.spec.containers[0].env[]
     | select(.name == "LAUNCHER_TOKEN").valueFrom.secretKeyRef.name' <<<"$deployment")"
   LAUNCHER_TOKEN="$(kube get secret "$secret_name" -o json | jq -er '.data.LAUNCHER_TOKEN | @base64d')"
-  tunnel_log="$(mktemp)"
-  "${kubectl_cmd[@]}" port-forward "service/$KUMOREN_RELEASE-launcher" :4100 >"$tunnel_log" 2>&1 &
-  tunnel=$!
-  for _ in {1..30}; do
-    port="$(sed -n 's/^Forwarding from 127\.0\.0\.1:\([0-9]*\) .*/\1/p' "$tunnel_log")"
-    if [ -n "$port" ] && curl -fsS -m 10 -o /dev/null "http://127.0.0.1:$port/readyz"; then
-      LAUNCHER_URL="http://127.0.0.1:$port"
-      return
-    fi
-    sleep 1
-  done
-  fail "the launcher does not answer: $(cat "$tunnel_log")"
+  tunnel "$KUMOREN_RELEASE-launcher" 4100 /readyz
+  LAUNCHER_URL="$forwarded"
 }
 
 in_sandbox() {
@@ -109,13 +126,18 @@ open_database() {
   waiting_pod "$database_pod" "$hub"
 }
 
+# The index of the memory engine `postgres` is built again from the records.
 # shellcheck disable=SC2016 # the pod knows the address
-dump_database() { in_database_pod 'pg_dump -Fc "$DATABASE_URL"' </dev/null; }
+dump_database() {
+  in_database_pod 'pg_dump -Fc --exclude-table-data=memory.vector "$DATABASE_URL"' </dev/null
+}
 
 hub_command() {
   # With the name of the container, or kubectl tells cron which one it took.
   kube exec "deployment/$KUMOREN_RELEASE-hub" --container hub -- /app/entrypoint.sh run "$@" </dev/null
 }
+
+hub_shell() { kube exec "deployment/$KUMOREN_RELEASE-hub" --container hub -- sh -c "$1" </dev/null; }
 
 # The values file and the Secret are kept by the operator.
 copy_settings() { :; }
@@ -164,6 +186,19 @@ migrate() {
 
 hub_alone() { kube exec "$hub_pod" -- /app/entrypoint.sh run "$@" </dev/null; }
 
+# `kubectl exec` sometimes loses a short input when the command answers nothing: the
+# file is empty and the exit code is 0. So the pod answers with the size it got.
+hand_over_rights() { # FILE
+  local got size
+  size="$(wc -c <"$1")"
+  for _ in {1..5}; do
+    got="$(kube exec --stdin "$hub_pod" -- \
+      sh -c 'cat >/handover/rights.tsv && wc -c </handover/rights.tsv' <"$1")"
+    [ "$got" != "$size" ] || return 0
+  done
+  fail "the pod of the hub got $got of $size bytes of the rights file"
+}
+
 mark_restored() {
   local hub
   # Only the hub waits: the image of the gateway beside it has no `sleep`.
@@ -173,13 +208,14 @@ mark_restored() {
   if [ $# -eq 0 ]; then
     hub_alone restored --without-rights
   else
-    kube exec --stdin "$hub_pod" -- sh -c 'cat >/handover/rights.tsv' <"$1"
+    hand_over_rights "$1"
     # It refuses a file that did not come whole.
     hub_alone restored /handover/rights.tsv
   fi
 }
 
-restored_sandboxes() { hub_alone sandboxes; }
+restored_shell() { kube exec "$hub_pod" -- sh -c "$1" </dev/null; }
+restored_command() { hub_alone "$@"; }
 start_launcher() { open_launcher; }
 
 start_rest() {

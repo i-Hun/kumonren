@@ -18,7 +18,8 @@ expected to rank the same. It can matter only for latency or in a larger bank.
 quality: the 50 questions, one at a time, against the 200 records; score and
 latency as in run.py.
 latency: 500 queries, concurrency 4, against pad(records), 10,000 by default.
-This is the engine's recall measured directly: the hub port does not exist yet.
+This measures the engine alone, without the hub; hub.py measures through the
+hub.
 A failed query counts as slower than any bound; a percentile on one is null.
 """
 
@@ -46,7 +47,7 @@ BATCH = 100
 CONCURRENCY = 4
 START_TIMEOUT = 1800  # seconds; the own container downloads its models at start
 RECALL_TIMEOUT = 1800  # seconds; a large reranker on a busy CPU takes over a minute
-MEASURED = "Hindsight recall called directly: the hub port does not exist yet"
+MEASURED = "Hindsight recall called directly, without the hub: hub.py measures through it"
 
 
 class Failed(Exception):

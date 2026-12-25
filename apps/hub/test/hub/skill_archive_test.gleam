@@ -5,6 +5,7 @@ import gleam/int
 import gleam/list
 import gleam/string
 import hub/skill_archive
+import hub/skill_archive/problem
 import hub/skill_packages
 import skill_hub
 
@@ -31,25 +32,24 @@ pub fn zip_and_tar_give_the_same_package_test() -> Nil {
 }
 
 pub fn what_is_no_archive_is_refused_test() -> Nil {
-  assert skill_archive.read(<<"plain text":utf8>>)
-    == Error("unsupported_archive")
-  assert skill_archive.read(<<0x1f, 0x8b, 1, 2, 3>>) == Error("corrupt_archive")
+  assert skill_archive.read(<<"plain text":utf8>>) == Error(problem.Unsupported)
+  assert skill_archive.read(<<0x1f, 0x8b, 1, 2, 3>>) == Error(problem.Corrupt)
   assert skill_archive.read(<<"PK":utf8, 3, 4, 0:size(400)>>)
-    == Error("corrupt_archive")
+    == Error(problem.Corrupt)
   let tar = skill_packages.tar_gz(files())
   let assert Ok(cut) = bit_array.slice(tar, 0, 900)
-  assert skill_archive.read(cut) == Error("corrupt_archive")
+  assert skill_archive.read(cut) == Error(problem.Corrupt)
 }
 
 pub fn a_large_archive_is_refused_test() -> Nil {
   let large = <<0x1f, 0x8b, 0:size({ 10_000_000 * 8 })>>
-  assert skill_archive.read(large) == Error("too_large")
+  assert skill_archive.read(large) == Error(problem.TooLarge)
 }
 
 pub fn entries_that_share_their_bytes_are_refused_test() -> Nil {
   let content = <<0:size({ 4_500_000 * 8 })>>
   let bytes = skill_packages.overlapping(content, 7)
-  assert skill_archive.read(bytes) == Error("corrupt_archive")
+  assert skill_archive.read(bytes) == Error(problem.Corrupt)
 }
 
 pub fn too_many_entries_are_refused_test() -> Nil {
@@ -59,7 +59,7 @@ pub fn too_many_entries_are_refused_test() -> Nil {
       skill_packages.item(int.to_string(index), "")
     })
   assert skill_archive.read(skill_packages.zip(items))
-    == Error("too_many_files")
+    == Error(problem.TooManyFiles)
   assert skill_archive.read(skill_packages.tar_gz(items))
-    == Error("too_many_files")
+    == Error(problem.TooManyFiles)
 }

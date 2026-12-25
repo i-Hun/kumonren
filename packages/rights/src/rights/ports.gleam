@@ -5,6 +5,7 @@ import gleam/option.{type Option}
 import gleam/time/timestamp.{type Timestamp}
 import rights/domain
 
+/// Why the store did not do a step.
 pub type StoreError {
   /// A rule refused the call. Nothing was written.
   Refused(domain.Refusal)
@@ -14,6 +15,7 @@ pub type StoreError {
   StoreDefect(detail: String)
 }
 
+/// A checked wish. `person` is who changes the role of `member`.
 pub type NewRole {
   NewRole(
     scope: domain.Scope,
@@ -24,11 +26,13 @@ pub type NewRole {
   )
 }
 
+/// A checked conversation. `id` is used only when it has to be started.
 pub type NewSession {
   /// `team` is the scope `team/<name>`, none for a personal conversation.
   NewSession(person: String, name: String, id: String, team: Option(String))
 }
 
+/// One change of the role of `member`, numbered from 1 in its scope.
 pub type RoleChange {
   RoleChange(
     member: String,
@@ -39,11 +43,12 @@ pub type RoleChange {
   )
 }
 
+/// Each writing function reads the roles again under a lock and decides there.
 pub type Store {
   Store(
     /// The roles that a person has now, read from the database at every call.
     held: fn(String) -> Result(List(domain.Held), StoreError),
-    find_scope: fn(domain.Scope) -> Result(Bool, StoreError),
+    find_scope: fn(domain.Scope) -> Result(domain.Presence, StoreError),
     /// Every team, by name.
     list_teams: fn() -> Result(List(domain.Scope), StoreError),
     /// The team and the person who creates it.
@@ -53,6 +58,9 @@ pub type Store {
     first_administrator: fn(String) -> Result(domain.Outcome, StoreError),
     /// The person and who shuts them out.
     remove_person: fn(String, String) -> Result(Nil, StoreError),
+    /// The same for an administrator, whose right is checked under the lock of
+    /// the removal. The last administrator stays.
+    shut_out: fn(String, String) -> Result(Nil, StoreError),
     list_roles: fn(domain.Scope) -> Result(List(RoleChange), StoreError),
     /// The session that the person has under this name, a new one if none.
     open_session: fn(NewSession) -> Result(String, StoreError),

@@ -1,4 +1,4 @@
-//// The settings of the launcher of the sandboxes.
+//// The settings of the launcher of sandboxes.
 
 import gleam/bool
 import gleam/http/request
@@ -6,34 +6,41 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import hub/company
 
-/// Returns its secret too, before the `others`: no later one may repeat it.
-/// `launcher` builds the setting from the URL and the secret.
+/// Where the launcher is, and its token.
+pub type Launcher {
+  Launcher(url: String, token: String)
+}
+
+/// The token has at least `minimum` characters. Returns it too, before the
+/// `others`: no later secret may repeat it.
 pub fn read(
-  get: fn(String) -> Result(String, Nil),
+  get: fn(String) -> Option(String),
   others: List(String),
-  token token: fn(String) -> Result(String, error),
-  invalid invalid: fn(String) -> error,
-  launcher launcher: fn(String, String) -> launcher,
-) -> Result(#(Option(launcher), List(String)), error) {
+  minimum: Int,
+) -> Result(#(Option(Launcher), List(String)), company.Problem) {
   let name = "KUMOREN_LAUNCHER_URL"
   case get(name) {
-    Error(Nil) -> Ok(#(None, others))
-    Ok(url) -> {
+    None -> Ok(#(None, others))
+    Some(url) -> {
       use base <- result.try(
-        request.to(url) |> result.replace_error(invalid(name)),
+        request.to(url) |> result.replace_error(company.Invalid(name)),
       )
       use <- bool.guard(
         when: base.host == ""
           || base.query != None
           || string.contains(url, "#")
           || string.ends_with(url, "/"),
-        return: Error(invalid(name)),
+        return: Error(company.Invalid(name)),
       )
-      use secret <- result.try(token("LAUNCHER_TOKEN"))
-      case list.contains(others, secret) {
-        True -> Error(invalid("LAUNCHER_TOKEN"))
-        False -> Ok(#(Some(launcher(url, secret)), [secret, ..others]))
+      let name = "LAUNCHER_TOKEN"
+      use secret <- result.try(
+        get(name) |> option.to_result(company.Missing(name)),
+      )
+      case string.length(secret) < minimum || list.contains(others, secret) {
+        True -> Error(company.Invalid(name))
+        False -> Ok(#(Some(Launcher(url, secret)), [secret, ..others]))
       }
     }
   }

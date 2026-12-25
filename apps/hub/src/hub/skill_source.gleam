@@ -1,7 +1,7 @@
 //// Where a package of skills comes from: a commit of a repository on a host
 //// that the installation allows, taken as an archive over HTTPS. No Git runs.
 //// The host is resolved once, every address must be public, and the request
-//// goes to the address that was checked (ADR-0068).
+//// goes to the address that was checked (ADR-0092).
 
 import ffi
 import gleam/bool
@@ -14,6 +14,23 @@ import gleam/uri
 import hub/skill_archive
 
 const timeout_ms = 30_000
+
+/// Why the archive of a commit is not fetched.
+pub type Problem {
+  CommitRequired
+  InvalidUrl
+  HostNotAllowed
+  PrivateAddress
+  NotFoundAtSource
+  SourceRefused
+  SourceUnreachable
+  TooLarge
+}
+
+/// The list of hosts is not written as it has to be.
+pub type BadHosts {
+  BadHosts
+}
 
 /// How a host names the archive of a commit.
 pub type Forge {
@@ -30,7 +47,8 @@ pub type Sources {
     /// Every address of a name, four or eight numbers each.
     resolve: fn(String) -> List(List(Int)),
     /// An address in a URL, the name of the host and the most bytes to take.
-    download: fn(String, String, Int) -> Result(#(Int, BitArray), String),
+    download: fn(String, String, Int) ->
+      Result(#(Int, BitArray), ffi.DownloadFailure),
   )
 }
 
@@ -47,31 +65,32 @@ pub fn sources(more: List(#(String, Forge))) -> Sources {
 }
 
 /// `host=gitlab,other=gitea`, the hosts of a company besides the public ones.
-pub fn parse_hosts(value: String) -> Result(List(#(String, Forge)), Nil) {
+pub fn parse_hosts(value: String) -> Result(List(#(String, Forge)), BadHosts) {
   string.split(value, ",")
   |> list.map(string.trim)
   |> list.filter(fn(entry) { entry != "" })
   |> list.try_map(fn(entry) {
-    use #(host, forge) <- result.try(string.split_once(entry, "="))
+    use #(host, forge) <- result.try(
+      string.split_once(entry, "=") |> result.replace_error(BadHosts),
+    )
     use forge <- result.try(case forge {
       "github" -> Ok(GitHub)
       "gitlab" -> Ok(GitLab)
       "gitea" -> Ok(Gitea)
-      _ -> Error(Nil)
+      _ -> Error(BadHosts)
     })
-    use <- bool.guard(when: !is_segment(host), return: Error(Nil))
+    use <- bool.guard(when: !is_segment(host), return: Error(BadHosts))
     Ok(#(string.lowercase(host), forge))
   })
 }
 
-/// The archive of `commit` of the repository at `url`. `Error` is a word of
-/// `docs/openapi.json`.
+/// The archive of `commit` of the repository at `url`.
 pub fn fetch(
   sources: Sources,
   url url: String,
   commit commit: String,
-) -> Result(BitArray, String) {
-  use <- bool.guard(when: !is_commit(commit), return: Error("commit_required"))
+) -> Result(BitArray, Problem) {
+  use <- bool.guard(when: !is_commit(commit), return: Error(CommitRequired))
   use #(host, forge, segments) <- result.try(repository(sources, url))
   use #(serving, path) <- result.try(archive_path(host, forge, segments, commit))
   use address <- result.try(checked_address(sources, serving))
@@ -83,10 +102,10 @@ pub fn fetch(
     )
   {
     Ok(#(200, bytes)) -> Ok(bytes)
-    Ok(#(404, _)) -> Error("not_found_at_source")
-    Ok(_) -> Error("source_refused")
-    Error("too_large") -> Error("too_large")
-    Error(_) -> Error("source_unreachable")
+    Ok(#(404, _)) -> Error(NotFoundAtSource)
+    Ok(_) -> Error(SourceRefused)
+    Error(ffi.DownloadTooLarge) -> Error(TooLarge)
+    Error(ffi.DownloadFailed) -> Error(SourceUnreachable)
   }
 }
 
@@ -97,7 +116,7 @@ fn archive_path(
   forge: Forge,
   segments: List(String),
   commit: String,
-) -> Result(#(String, String), String) {
+) -> Result(#(String, String), Problem) {
   let repository = "/" <> string.join(segments, "/")
   case forge, segments {
     GitHub, [_, _] -> {
@@ -115,12 +134,12 @@ fn archive_path(
       Ok(#(host, repository <> "/archive/" <> commit <> ".tar.gz"))
     GitLab, [_, _, ..] -> {
       use name <- result.try(
-        list.last(segments) |> result.replace_error("invalid_url"),
+        list.last(segments) |> result.replace_error(InvalidUrl),
       )
       let file = name <> "-" <> commit <> ".tar.gz"
       Ok(#(host, repository <> "/-/archive/" <> commit <> "/" <> file))
     }
-    GitHub, _ | GitLab, _ | Gitea, _ -> Error("invalid_url")
+    GitHub, _ | GitLab, _ | Gitea, _ -> Error(InvalidUrl)
   }
 }
 
@@ -129,10 +148,8 @@ fn archive_path(
 fn repository(
   sources: Sources,
   url: String,
-) -> Result(#(String, Forge, List(String)), String) {
-  use parsed <- result.try(
-    uri.parse(url) |> result.replace_error("invalid_url"),
-  )
+) -> Result(#(String, Forge, List(String)), Problem) {
+  use parsed <- result.try(uri.parse(url) |> result.replace_error(InvalidUrl))
   case parsed {
     uri.Uri(
       scheme: Some("https"),
@@ -148,7 +165,7 @@ fn repository(
       let host = string.lowercase(host)
       use forge <- result.try(
         list.key_find(sources.hosts, host)
-        |> result.replace_error("host_not_allowed"),
+        |> result.replace_error(HostNotAllowed),
       )
       let segments =
         string.split(path, "/") |> list.filter(fn(part) { part != "" })
@@ -162,10 +179,10 @@ fn repository(
       }
       case segments != [] && list.all(segments, is_segment) {
         True -> Ok(#(host, forge, segments))
-        False -> Error("invalid_url")
+        False -> Error(InvalidUrl)
       }
     }
-    _ -> Error("invalid_url")
+    _ -> Error(InvalidUrl)
   }
 }
 
@@ -191,13 +208,13 @@ fn is_commit(commit: String) -> Bool {
 
 /// One address of the host, as it goes into a URL, only if all of them are
 /// public: a name may answer with a private one the next time.
-fn checked_address(sources: Sources, host: String) -> Result(String, String) {
+fn checked_address(sources: Sources, host: String) -> Result(String, Problem) {
   case sources.resolve(host) {
-    [] -> Error("source_unreachable")
+    [] -> Error(SourceUnreachable)
     [first, ..] as addresses ->
       case list.all(addresses, is_public) {
         True -> Ok(written(first))
-        False -> Error("private_address")
+        False -> Error(PrivateAddress)
       }
   }
 }

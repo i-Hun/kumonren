@@ -194,8 +194,14 @@ pub fn a_call_without_a_question_that_was_not_sent_is_over_test() -> Nil {
     == text
   let params = "{\"_meta\":{\"kumoren.dev/call\":\"c1\"},\"arguments\":{}}"
   let reference = hub.server <> "/find"
-  assert tools_support.approve(hub, turn.token, reference, params, False)
-    == Ok(False)
+  assert tools_support.approve(
+      hub,
+      turn.token,
+      reference,
+      params,
+      mcp_hub.allow,
+    )
+    == Ok(mcp_hub.not_approved)
 }
 
 pub fn a_server_cannot_pretend_that_the_hub_refused_test() -> Nil {
@@ -306,15 +312,15 @@ pub fn a_late_question_of_the_gateway_gets_a_no_test() -> Nil {
       turn.token,
       hub.server <> "/" <> tool,
       params,
-      False,
+      mcp_hub.allow,
     )
   }
   // Neither for something else than the person allowed, nor for a call that the
   // hub did not make.
-  assert ask("drop", "{\"id\":8}") == Ok(False)
-  assert ask("find", "{}") == Ok(False)
+  assert ask("drop", "{\"id\":8}") == Ok(mcp_hub.not_approved)
+  assert ask("find", "{}") == Ok(mcp_hub.not_approved)
   let _ = tools_support.call(hub, turn, "c1", "drop", "{}")
-  assert ask("drop", "{}") == Ok(False)
+  assert ask("drop", "{}") == Ok(mcp_hub.not_approved)
 }
 
 /// Whoever was asked decides, also when the tool asks nobody any more.
@@ -532,8 +538,7 @@ pub fn without_the_store_of_keys_nothing_is_sent_test() -> Nil {
   use hub, seen <- with_older_server
   let #(_, turn) = send_support.claimed(hub.context)
   let assert option.Some(tools) = hub.context.mcp
-  let assert Ok(vault) = mcp_hub.vault(string.repeat("s", 32))
-  let keys = mcp_hub.keys(support.nowhere(), vault)
+  let keys = tools_support.keys(support.nowhere())
   let mcp = option.Some(McpTools(..tools, keys:))
   let hub = tools_support.Hub(..hub, context: Context(..hub.context, mcp:))
   assert tools_support.call(hub, turn, "c1", "find", "{}")

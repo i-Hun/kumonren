@@ -9,14 +9,20 @@ import gleam/list
 
 type Stream
 
+pub type Failure {
+  /// More than the limit came out.
+  PastLimit
+  /// The stream is broken or cut off.
+  Corrupt
+}
+
 /// `gzip` says whether the bytes start with a gzip header; without it they are
-/// raw deflate, as inside a ZIP file. `Error` is "too_large" past `limit`
-/// bytes and "corrupt" for a broken or cut off stream.
+/// raw deflate, as inside a ZIP file.
 pub fn inflate(
   bytes: BitArray,
   gzip gzip: Bool,
   limit limit: Int,
-) -> Result(BitArray, String) {
+) -> Result(BitArray, Failure) {
   let stream = open()
   use <- exception.defer(fn() { close(stream) })
   let window = case gzip {
@@ -30,7 +36,7 @@ pub fn inflate(
     })
   case taken {
     Ok(taken) -> taken
-    Error(_) -> Error("corrupt")
+    Error(_) -> Error(Corrupt)
   }
 }
 
@@ -39,14 +45,14 @@ fn take(
   step: #(Atom, List(BitArray)),
   taken: List(BitArray),
   left: Int,
-) -> Result(BitArray, String) {
+) -> Result(BitArray, Failure) {
   let #(state, parts) = step
   // An output list may nest; flattening it first gives its size.
   let part = to_binary(parts)
   let left = left - bit_array.byte_size(part)
   let taken = [part, ..taken]
   case left < 0, atom.to_string(state) {
-    True, _ -> Error("too_large")
+    True, _ -> Error(PastLimit)
     False, "continue" -> take(stream, safe_inflate(stream, <<>>), taken, left)
     False, _ -> {
       // Fails when the stream was cut off before its end.

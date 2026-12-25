@@ -10,7 +10,7 @@ import gleam/dynamic.{type Dynamic}
 import gleam/dynamic/decode
 import gleam/json
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/set
 import gleam/string
@@ -47,6 +47,11 @@ type Found {
   Left(LeftOut)
 }
 
+/// A manifest or an address that says nothing that can be used.
+type Unreadable {
+  Unreadable
+}
+
 /// A file to read once: its path, the root of its plugin and whether it is the
 /// manifest of a plugin.
 type Wanted {
@@ -68,7 +73,10 @@ type Taken {
 pub fn read(entries: List(Entry)) -> #(List(Server), List(LeftOut)) {
   let files =
     list.map(entries, fn(entry) { #(entry.path, entry) }) |> dict.from_list
-  let named = list.filter_map(entries, wanted)
+  let named =
+    list.filter_map(entries, fn(entry) {
+      wanted(entry) |> option.to_result(Nil)
+    })
   let taken =
     walk(files, named, [], Taken([], [], set.new(), manifest_limit, 0))
   let #(servers, left_out) = kept(list.reverse(taken.found))
@@ -109,17 +117,17 @@ fn kept(found: List(Found)) -> #(List(Server), List(LeftOut)) {
   #(list.reverse(servers), list.reverse(left_out))
 }
 
-fn wanted(entry: Entry) -> Result(Wanted, Nil) {
+fn wanted(entry: Entry) -> Option(Wanted) {
   case list.reverse(string.split(entry.path, "/")) {
-    [".mcp.json", ..] -> Ok(Wanted(entry.path, "", False))
+    [".mcp.json", ..] -> Some(Wanted(entry.path, "", False))
     ["plugin.json", ".claude-plugin", ..above] -> {
       let root = case above {
         [] -> ""
         _ -> string.join(list.reverse(above), "/") <> "/"
       }
-      Ok(Wanted(entry.path, root, True))
+      Some(Wanted(entry.path, root, True))
     }
-    _ -> Error(Nil)
+    _ -> None
   }
 }
 
@@ -168,7 +176,7 @@ fn one(
       let taken =
         Taken(..taken, bytes: taken.bytes - size, count: taken.count + 1)
       case parsed(bytes, flat: !wanted.plugin) {
-        Error(Nil) -> left(taken, "unreadable_manifest")
+        Error(Unreadable) -> left(taken, "unreadable_manifest")
         Ok(manifest) -> add(wanted, manifest, taken)
       }
     }
@@ -211,13 +219,14 @@ fn add(
 }
 
 /// `flat` also takes a file that is the map of servers itself.
-fn parsed(bytes: BitArray, flat flat: Bool) -> Result(Manifest, Nil) {
+fn parsed(bytes: BitArray, flat flat: Bool) -> Result(Manifest, Unreadable) {
   let object = decode.dict(decode.string, decode.dynamic)
   use fields <- result.try(
     bit_array.to_string(bytes)
     |> result.try(fn(text) {
       json.parse(text, object) |> result.replace_error(Nil)
-    }),
+    })
+    |> result.replace_error(Unreadable),
   )
   let hooks = dict.has_key(fields, "hooks")
   case dict.get(fields, "mcpServers") {
@@ -231,7 +240,7 @@ fn parsed(bytes: BitArray, flat flat: Bool) -> Result(Manifest, Nil) {
             |> decode.map(fn(many) { #(dict.new(), many) }),
         ])
       use #(map, more) <- result.map(
-        decode.run(value, named) |> result.replace_error(Nil),
+        decode.run(value, named) |> result.replace_error(Unreadable),
       )
       Manifest(dict.to_list(map), hooks:, more:)
     }
@@ -276,17 +285,17 @@ fn is_seen(text: String) -> Bool {
 }
 
 /// Without user, password, query and fragment: they may hold keys.
-fn address(url: String) -> Result(String, Nil) {
+fn address(url: String) -> Result(String, Unreadable) {
   use <- bool.guard(
     when: string.length(url) > url_limit || !is_seen(url),
-    return: Error(Nil),
+    return: Error(Unreadable),
   )
-  use parsed <- result.try(uri.parse(url))
+  use parsed <- result.try(uri.parse(url) |> result.replace_error(Unreadable))
   case parsed.scheme, parsed.host {
     Some("https"), Some(host) | Some("http"), Some(host) if host != "" ->
       Ok(uri.to_string(
         uri.Uri(..parsed, userinfo: None, query: None, fragment: None),
       ))
-    _, _ -> Error(Nil)
+    _, _ -> Error(Unreadable)
   }
 }

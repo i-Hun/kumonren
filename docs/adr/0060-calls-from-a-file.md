@@ -1,6 +1,6 @@
 # ADR-0060: Calls of tools come from a file, and one yes covers the list
 
-Status: proposed 2026-12-24. Extends [ADR-0006](0006-mcp-hub.md) and [ADR-0051](0051-held-call-continues-once.md). Needed by [#247](https://github.com/i-Hun/kumoren/issues/247).
+Status: accepted 2026-12-25. Extends [ADR-0006](0006-mcp-hub.md) and [ADR-0051](0051-held-call-continues-once.md). Needed by [#247](https://github.com/i-Hun/kumoren/issues/247).
 
 ## Context
 An agent works in a company's systems through their MCP servers and does not know which product is behind one. Two things did not fit:

@@ -12,27 +12,49 @@ import hub/context
 import people
 import pog
 import rights
+import storage
 import usage
 
 const columns = "requests  settled_micro  unsettled_micro"
 
-/// By person, by team and by model, then the unsettled requests.
-pub fn report(db: pog.Connection) -> Result(String, String) {
+/// Why there is no report, or why nothing was changed or charged.
+pub type Failure {
+  SpendNotRead(storage.Failure)
+  PeopleNotRead(people.Refusal)
+  TeamNotRead(rights.Refusal)
+  NoSuchPerson
+  NoSuchTeam
+  LimitRefused(usage.Refusal)
+  NotSettled(usage.Refusal)
+}
+
+/// By person, by team, by key of a program and by model, then the unsettled
+/// requests.
+pub fn report(db: pog.Connection) -> Result(String, Failure) {
   use accounts <- result.try(spend(db, usage.ByAccount))
   use models <- result.try(spend(db, usage.ByModel))
   use unsettled <- result.try(
-    usage.unsettled(db) |> result.map_error(string.inspect),
+    usage.unsettled(db) |> result.map_error(SpendNotRead),
   )
   use names <- result.map(names(db))
-  let teams =
-    list.filter(accounts, fn(row) { string.starts_with(row.key, "team/") })
-  let persons =
-    list.filter(accounts, fn(row) { !string.starts_with(row.key, "team/") })
+  let of = fn(kind) {
+    list.filter(accounts, fn(row) { string.starts_with(row.key, kind) })
+  }
+  let others =
+    list.filter(accounts, fn(row) {
+      !string.starts_with(row.key, "team/")
+      && !string.starts_with(row.key, "key/")
+    })
+  let named = fn(kind) {
+    list.map(of(kind), fn(row) { line(string.replace(row.key, kind, ""), row) })
+  }
   [
     ["by person: id  name  " <> columns],
-    list.map(persons, person_line(names, _)),
+    list.map(others, person_line(names, _)),
     ["", "by team: name  " <> columns],
-    list.map(teams, fn(row) { line(string.replace(row.key, "team/", ""), row) }),
+    named("team/"),
+    ["", "by key: id  " <> columns],
+    named("key/"),
     ["", "by model: name  " <> columns],
     list.map(models, fn(row) { line(row.key, row) }),
     ["", "unsettled: request  turn  route  maximum_micro  age_seconds"],
@@ -42,14 +64,16 @@ pub fn report(db: pog.Connection) -> Result(String, String) {
   |> string.join("\n")
 }
 
-pub fn turns(db: pog.Connection) -> Result(String, String) {
+/// What each turn has spent, one in a line.
+pub fn turns(db: pog.Connection) -> Result(String, Failure) {
   use rows <- result.map(spend(db, usage.ByTurn))
   ["by turn: id  " <> columns, ..list.map(rows, fn(row) { line(row.key, row) })]
   |> string.join("\n")
 }
 
-pub fn limits(db: pog.Connection) -> Result(String, String) {
-  use limits <- result.map(usage.limits(db) |> result.map_error(string.inspect))
+/// Every limit of a person or a team, one in a line.
+pub fn limits(db: pog.Connection) -> Result(String, Failure) {
+  use limits <- result.map(usage.limits(db) |> result.map_error(SpendNotRead))
   [
     "account  period  limit_micro",
     ..list.map(limits, fn(limit) {
@@ -60,27 +84,29 @@ pub fn limits(db: pog.Connection) -> Result(String, String) {
   |> string.join("\n")
 }
 
+/// Only for a person who has signed in at least once. `None` removes the limit.
 pub fn limit_person(
   db: pog.Connection,
   person_id: String,
   limit_micro: Option(Int),
-) -> Result(String, String) {
+) -> Result(String, Failure) {
   use names <- result.try(names(db))
-  use <- bool.guard(!dict.has_key(names, person_id), Error("no such person"))
+  use <- bool.guard(!dict.has_key(names, person_id), Error(NoSuchPerson))
   set_limit(db, "person/" <> person_id, limit_micro)
 }
 
+/// Only for a team that exists. `None` removes the limit.
 pub fn limit_team(
   db: pog.Connection,
   name: String,
   limit_micro: Option(Int),
-) -> Result(String, String) {
+) -> Result(String, Failure) {
   let scope = "team/" <> name
   use exists <- result.try(
     rights.scope_exists(rights.postgres(db), scope:)
-    |> result.map_error(string.inspect),
+    |> result.map_error(TeamNotRead),
   )
-  use <- bool.guard(!exists, Error("no such team"))
+  use <- bool.guard(!exists, Error(NoSuchTeam))
   set_limit(db, scope, limit_micro)
 }
 
@@ -92,7 +118,7 @@ pub fn settle(
   input_tokens: Int,
   output_tokens: Int,
   cost_micro: Int,
-) -> Result(String, String) {
+) -> Result(String, Failure) {
   usage.settle(
     usage.by_operator(db),
     request_id:,
@@ -115,33 +141,48 @@ pub fn settle(
         request_id <> " is settled already; nothing was charged again."
     }
   })
-  |> result.map_error(fn(refusal) {
-    case refusal {
-      usage.SettledDifferently ->
-        "it is settled with other numbers; nothing was charged"
-      usage.UnknownRequest -> "no such request"
-      usage.NotSent -> "this request was never sent"
-      usage.Invalid(_)
-      | usage.UnknownBudget
-      | usage.BudgetExhausted
-      | usage.LimitReached(_)
-      | usage.TurnLimitReached
-      | usage.TurnRequestsExhausted
-      | usage.RequestIdReused
-      | usage.AlreadySent
-      | usage.AlreadySettled
-      | usage.AlreadyReleased
-      | usage.TryAgain
-      | usage.Failed(_) -> string.inspect(refusal)
-    }
-  })
+  |> result.map_error(NotSettled)
+}
+
+/// For the terminal.
+pub fn failure_to_string(failure: Failure) -> String {
+  case failure {
+    SpendNotRead(failure) -> string.inspect(failure)
+    PeopleNotRead(refusal) -> string.inspect(refusal)
+    TeamNotRead(refusal) -> string.inspect(refusal)
+    NoSuchPerson -> "no such person"
+    NoSuchTeam -> "no such team"
+    LimitRefused(refusal) -> string.inspect(refusal)
+    NotSettled(refusal) -> not_settled(refusal)
+  }
+}
+
+fn not_settled(refusal: usage.Refusal) -> String {
+  case refusal {
+    usage.SettledDifferently ->
+      "it is settled with other numbers; nothing was charged"
+    usage.UnknownRequest -> "no such request"
+    usage.NotSent -> "this request was never sent"
+    usage.Invalid(_)
+    | usage.UnknownBudget
+    | usage.BudgetExhausted
+    | usage.LimitReached(_)
+    | usage.TurnLimitReached
+    | usage.TurnRequestsExhausted
+    | usage.RequestIdReused
+    | usage.AlreadySent
+    | usage.AlreadySettled
+    | usage.AlreadyReleased
+    | usage.TryAgain
+    | usage.Failed(_) -> string.inspect(refusal)
+  }
 }
 
 fn set_limit(
   db: pog.Connection,
   account: String,
   limit_micro: Option(Int),
-) -> Result(String, String) {
+) -> Result(String, Failure) {
   usage.set_limit(
     usage.postgres(db),
     account:,
@@ -155,25 +196,25 @@ fn set_limit(
       None -> account <> " has no limit."
     }
   })
-  |> result.map_error(string.inspect)
+  |> result.map_error(LimitRefused)
 }
 
 fn spend(
   db: pog.Connection,
   by: usage.SpendBy,
-) -> Result(List(usage.Spend), String) {
-  usage.spend(db, by) |> result.map_error(string.inspect)
+) -> Result(List(usage.Spend), Failure) {
+  usage.spend(db, by) |> result.map_error(SpendNotRead)
 }
 
 /// The names of the people by id.
-fn names(db: pog.Connection) -> Result(Dict(String, String), String) {
+fn names(db: pog.Connection) -> Result(Dict(String, String), Failure) {
   people.everybody(people.postgres(db))
   |> result.map(fn(everybody) {
     everybody
     |> list.map(fn(listed) { #(listed.person.id, listed.person.name) })
     |> dict.from_list
   })
-  |> result.map_error(string.inspect)
+  |> result.map_error(PeopleNotRead)
 }
 
 /// People choose their names, so a name is quoted: it must not steer a terminal

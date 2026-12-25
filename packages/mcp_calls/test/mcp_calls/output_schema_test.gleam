@@ -5,7 +5,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
-import mcp_calls/output_schema.{Hidden, Shown}
+import mcp_calls/output_schema.{Complete, Hidden, Partial, Shown}
 
 /// An address book with objects inside of objects and arrays.
 const book =
@@ -44,12 +44,12 @@ fn show(schema: String, answer: String) -> output_schema.Shown {
 pub fn an_answer_that_fits_is_shown_whole_test() -> Nil {
   let answer =
     "{\"customers\":[{\"deal\":{\"sum\":1.5,\"tags\":[\"a\",\"b\"]},\"id\":7,\"state\":\"new\"}],\"next\":null,\"total\":1}"
-  assert show(book, answer) == Shown(answer, left_out: False)
+  assert show(book, answer) == Shown(answer, extent: Complete)
 }
 
 pub fn a_field_that_the_schema_does_not_name_is_left_out_test() -> Nil {
   let shown = fn(answer: String, wanted: String) -> Nil {
-    assert show(book, answer) == Shown(wanted, left_out: True)
+    assert show(book, answer) == Shown(wanted, extent: Partial)
     Nil
   }
   shown("{\"total\":1,\"owner\":\"SECRET\"}", "{\"total\":1}")
@@ -67,7 +67,7 @@ pub fn a_field_that_the_schema_does_not_name_is_left_out_test() -> Nil {
 
 pub fn a_value_of_another_type_is_left_out_test() -> Nil {
   let shown = fn(answer: String, wanted: String) -> Nil {
-    assert show(book, answer) == Shown(wanted, left_out: True)
+    assert show(book, answer) == Shown(wanted, extent: Partial)
     Nil
   }
   shown("{\"total\":\"SECRET\"}", "{}")
@@ -92,10 +92,10 @@ pub fn an_answer_that_is_something_else_is_hidden_test() -> Nil {
   assert show(book, "[{\"total\":1}]") == Hidden
   assert show(book, "\"SECRET\"") == Hidden
   assert show("{\"type\":\"integer\"}", "\"SECRET\"") == Hidden
-  assert show("{\"type\":\"integer\"}", "7") == Shown("7", left_out: False)
+  assert show("{\"type\":\"integer\"}", "7") == Shown("7", extent: Complete)
   let list = "{\"type\":\"array\",\"items\":{\"type\":\"boolean\"}}"
   assert show(list, "[true,\"SECRET\",false]")
-    == Shown("[true,false]", left_out: True)
+    == Shown("[true,false]", extent: Partial)
   assert show("{\"type\":\"object\",\"enum\":[1],\"properties\":{}}", "{}")
     == Hidden
 }
@@ -109,7 +109,7 @@ pub fn only_a_schema_of_a_text_lets_a_text_through_test() -> Nil {
   assert show(book, "") == Hidden
   let text = "{\"type\":\"string\"}"
   assert show(text, "{\"any\":\"text\"}")
-    == Shown("{\"any\":\"text\"}", left_out: False)
+    == Shown("{\"any\":\"text\"}", extent: Complete)
   assert show("{\"type\":\"string\",\"enum\":[\"open\"]}", "SECRET") == Hidden
 }
 
@@ -133,7 +133,7 @@ pub fn many_fields_keep_their_order_test() -> Nil {
     "{\"type\":\"object\",\"properties\":"
     <> object("{\"type\":\"integer\"}")
     <> "}"
-  assert show(schema, object("1")) == Shown(object("1"), left_out: False)
+  assert show(schema, object("1")) == Shown(object("1"), extent: Complete)
 }
 
 pub fn a_schema_that_would_not_be_obeyed_is_refused_test() -> Nil {

@@ -1,4 +1,4 @@
-import { newId } from './skills'
+import { randomId } from './randomId'
 
 /** The statuses of a task, in the order of the board. */
 export const statuses = [
@@ -23,6 +23,8 @@ export type Action =
   | 'cancel'
   | 'link'
   | 'unlink'
+  | 'plan'
+  | 'schedule'
 
 /** The assignee of a task that the agent does. */
 export const agent = 'agent'
@@ -40,6 +42,8 @@ export function actionsFor(
     const actions: Action[] = ['assign', 'link', 'cancel']
     if (task.waits_for.length) actions.push('unlink')
     if (task.status === 'ready' && (mine || task.assignee === agent)) actions.push('start')
+    // How the agent runs a card is chosen before its start.
+    if (task.assignee === agent) actions.push('plan', 'schedule')
     return actions
   }
   if (task.status === 'running') {
@@ -68,14 +72,15 @@ export function retryKeys() {
   return {
     of(request: unknown): string {
       const press = JSON.stringify(request)
-      const key = kept.get(press) ?? newId()
+      const key = kept.get(press) ?? randomId()
       kept.set(press, key)
       return key
     },
-    /** A failed hub or an ended session leaves open whether an earlier try
-     * arrived; every other answer closes the press. */
+    /** No answer (status 0), a failed hub or an ended session leaves open whether
+     * an earlier try arrived; every other answer closes the press. */
     answered(request: unknown, status: number) {
-      if (status < 500 && status !== 401 && status !== 403) kept.delete(JSON.stringify(request))
+      if (status !== 0 && status < 500 && status !== 401 && status !== 403)
+        kept.delete(JSON.stringify(request))
     },
   }
 }

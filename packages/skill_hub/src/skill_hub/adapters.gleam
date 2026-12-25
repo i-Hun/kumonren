@@ -14,6 +14,8 @@ import skill_hub/propose/postgres as propose
 import skill_hub/restore_access/postgres as restore_access
 import skill_hub/versions
 
+/// The store of all slices. Versions and labels go to the registry, the rest to
+/// tables of this module.
 pub fn postgres(db: pog.Connection) -> ports.Store(registry.Refusal) {
   let store = registry.postgres(db)
   ports.Store(

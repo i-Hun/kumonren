@@ -11,31 +11,49 @@ import usage/ports
 import usage/postgres as shared
 import usage/set_limit/sql
 
+/// Every written change leaves an entry in the action log.
 pub fn set_limit(
   db: pog.Connection,
   account: String,
   period: String,
   limit_micro: Option(Int),
 ) -> Result(Nil, ports.StoreError) {
-  storage.transaction(db, on_failure: shared.store_error, run: fn(tx) {
-    let facts = dict.from_list([#("period", audit.Code(period))])
-    case limit_micro {
-      Some(limit) -> {
-        use _ <- result.try(
-          shared.query(sql.upsert_cap(tx, account, period, limit)),
-        )
-        let facts = dict.insert(facts, "limit_micro", audit.Number(limit))
-        shared.record_action(tx, "limit.set", account, facts)
-      }
-      None -> {
-        use removed <- result.try(
-          shared.query(sql.delete_cap(tx, account, period)),
-        )
-        case removed.count {
-          0 -> Ok(Nil)
-          _ -> shared.record_action(tx, "limit.removed", account, facts)
-        }
-      }
+  let facts = dict.from_list([#("period", audit.Code(period))])
+  use tx <- storage.transaction(db, on_failure: shared.store_error)
+  use changed <- result.try(write(tx, account, period, limit_micro))
+  case limit_micro, changed {
+    Some(limit), _ -> {
+      let facts = dict.insert(facts, "limit_micro", audit.Number(limit))
+      shared.record_action(tx, "limit.set", account, facts)
     }
-  })
+    None, True -> shared.record_action(tx, "limit.removed", account, facts)
+    None, False -> Ok(Nil)
+  }
+}
+
+/// In the transaction of the caller, who also writes down whose act it is.
+pub fn set_in(
+  tx: pog.Connection,
+  account: String,
+  period: String,
+  limit_micro: Option(Int),
+) -> Result(Nil, ports.StoreError) {
+  write(tx, account, period, limit_micro) |> result.replace(Nil)
+}
+
+/// Whether there was a limit to write or to remove.
+fn write(
+  tx: pog.Connection,
+  account: String,
+  period: String,
+  limit_micro: Option(Int),
+) -> Result(Bool, ports.StoreError) {
+  case limit_micro {
+    Some(limit) ->
+      shared.query(sql.upsert_cap(tx, account, period, limit))
+      |> result.replace(True)
+    None ->
+      shared.query(sql.delete_cap(tx, account, period))
+      |> result.map(fn(removed) { removed.count > 0 })
+  }
 }

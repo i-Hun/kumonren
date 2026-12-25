@@ -9,12 +9,14 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import mcp_calls/arguments
-import mcp_calls/ports.{type Records, type StoreError}
+import mcp_calls/ports.{type Passage, type Records, type StoreError}
 
+/// The call and its exact arguments: the record keeps only a digest of them.
 pub type Command {
   Command(turn_id: String, call_id: String, tool: String, arguments: String)
 }
 
+/// What the record says about this call id.
 pub type Earlier {
   New
   Finished(result: String)
@@ -35,12 +37,16 @@ pub fn start(
   limit limit: Option(Int),
 ) -> Result(Earlier, StoreError) {
   let start = record(command, session_id, address, limit)
-  use new <- result.try(records.start(start))
-  use <- bool.guard(new, Ok(New))
-  use earlier <- result.try(find(records, command))
-  use <- bool.guard(earlier != New, Ok(earlier))
-  use <- bool.guard(limit != None, Ok(TooMany))
-  Error(ports.StoreDefect("a started call without a record"))
+  use started <- result.try(records.start(start))
+  case started {
+    ports.StartedNow -> Ok(New)
+    ports.NotStarted -> {
+      use earlier <- result.try(find(records, command))
+      use <- bool.guard(earlier != New, Ok(earlier))
+      use <- bool.guard(limit != None, Ok(TooMany))
+      Error(ports.StoreDefect("a started call without a record"))
+    }
+  }
 }
 
 /// Keeps what a server answered to a call that a person allowed, for `may_open`.
@@ -71,11 +77,15 @@ fn record(
   ports.Start(turn_id:, call_id:, digest:, session_id:, tool:, address:, limit:)
 }
 
-/// `True` once for a call that was written down.
-pub fn allow(records: Records, command: Command) -> Result(Bool, StoreError) {
+/// `LetThrough` once for a call that was written down.
+pub fn allow(
+  records: Records,
+  command: Command,
+) -> Result(Passage, StoreError) {
   records.allow(command.turn_id, command.call_id, digest(command))
 }
 
+/// Writes nothing, so `New` permits no call.
 pub fn find(records: Records, command: Command) -> Result(Earlier, StoreError) {
   let digest = digest(command)
   use record <- result.map(records.find(command.turn_id, command.call_id))

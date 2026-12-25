@@ -2,11 +2,6 @@
 //// tools we offer. A tool that is not in the text does not exist for anybody.
 //// Pure.
 
-import gleam/bit_array
-import gleam/bool
-import gleam/dict
-import gleam/dynamic/decode.{type Decoder}
-import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -27,15 +22,57 @@ pub type Protocol {
   WithSession
 }
 
+/// What a call of the tool needs.
 pub type Mode {
   Allow
-  /// A person is asked about each call.
+  /// A person is asked about each call, or once about a list.
   Ask
+  /// For what cannot be taken back: a list holds nothing beside this tool.
+  AskAlone
 }
 
+/// Whether a person is asked about a call.
+pub fn asks(mode: Mode) -> Bool {
+  case mode {
+    Allow -> False
+    Ask | AskAlone -> True
+  }
+}
+
+/// Whose key a server gets.
+pub type KeyOwner {
+  /// One for everybody, when there is one.
+  Shared
+  /// That of the person who asked, and never another one.
+  Personal(SignIn)
+}
+
+/// The OAuth client that whoever runs the installation has made at the provider. It
+/// has no secret. The names are those of RFC 8414 and RFC 6749.
+pub type SignIn {
+  SignIn(
+    authorization_endpoint: String,
+    token_endpoint: String,
+    client_id: String,
+    /// Empty to ask for none.
+    scope: String,
+    /// The hub connects people right after they sign in to it. The text leaves it
+    /// out for yes.
+    at_sign_in: Bool,
+  )
+}
+
+/// Whether people may use a server.
+pub type Switch {
+  On
+  Off
+}
+
+/// What of an answer the model may see.
 pub type Output =
   mcp_calls.OutputSchema
 
+/// One tool as the published text describes it.
 pub type Tool {
   Tool(
     name: String,
@@ -53,13 +90,24 @@ pub type Tool {
   )
 }
 
+/// A text that `read` accepted.
 pub type Server {
   Server(
     url: String,
     protocol: Protocol,
+    key: KeyOwner,
     description: String,
     tools: List(Tool),
   )
+}
+
+/// Where the calls of a server go and whose key goes with them. A gateway that
+/// still knows another place gets no key and no yes.
+pub fn place(url: String, key: KeyOwner) -> String {
+  case key {
+    Shared -> url
+    Personal(_) -> "personal:" <> url
+  }
 }
 
 /// Stricter than the gateway: it takes dots too. It ends the name with an
@@ -67,13 +115,6 @@ pub type Server {
 const name_limit = 63
 
 const name_characters = "abcdefghijklmnopqrstuvwxyz0123456789-"
-
-/// Half of what MCP allows: a question to a person names the server too, and no
-/// identifier there is longer than 128.
-const tool_name_limit = 64
-
-const tool_name_characters =
-  "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_."
 
 const host_limit = 253
 
@@ -84,75 +125,32 @@ const path_limit = 1024
 const path_characters =
   "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~/"
 
-/// Bytes of a text.
-const body_limit = 500_000
-
+/// Up to 63 lower-case letters, digits and inner hyphens.
 pub fn valid_name(name: String) -> Bool {
   made_of(name, name_characters, name_limit)
   && !string.starts_with(name, "-")
   && !string.ends_with(name, "-")
 }
 
-fn made_of(text: String, characters: String, limit: Int) -> Bool {
+/// Up to `limit` of these characters, and one at least.
+pub fn made_of(text: String, characters: String, limit: Int) -> Bool {
   text != ""
   && string.length(text) <= limit
   && list.all(string.to_graphemes(text), string.contains(characters, _))
 }
 
-/// Reads the text of a version. The error says what is wrong, for whoever
-/// publishes it.
-pub fn read(body: String) -> Result(Server, String) {
-  use <- bool.guard(
-    bit_array.byte_size(<<body:utf8>>) > body_limit,
-    Error("the text is longer than 500 KB"),
-  )
-  use server <- result.try(
-    json.parse(body, server_decoder()) |> result.map_error(describe),
-  )
-  use <- bool.guard(
-    !valid_url(server.url),
-    Error("url is not a plain HTTP address"),
-  )
-  use <- bool.guard(server.description == "", Error("description is empty"))
-  use <- bool.guard(server.tools == [], Error("there are no tools"))
-  use _ <- result.map(
-    list.try_fold(server.tools, [], fn(before, tool) {
-      let bad = fn(problem) { Error("tool " <> tool.name <> ": " <> problem) }
-      case made_of(tool.name, tool_name_characters, tool_name_limit) {
-        False -> bad("its name is not allowed")
-        True ->
-          case list.contains(before, tool.name), tool.description {
-            True, _ -> bad("it is there twice")
-            _, "" -> bad("description is empty")
-            _, _ ->
-              case opens_an_argument(tool), tool.turn_limit {
-                False, _ -> bad("opens is not a property of its input_schema")
-                _, Some(limit) if limit < 1 -> bad("turn_limit is not above 0")
-                _, _ -> Ok([tool.name, ..before])
-              }
-          }
-      }
-    }),
-  )
-  server
-}
-
-/// A name with a typing error would leave every address open.
-fn opens_an_argument(tool: Tool) -> Bool {
-  case tool.opens {
-    None -> True
-    Some(argument) -> {
-      let property = decode.at(["properties", argument], decode.dynamic)
-      json.parse(tool.input_schema, property) |> result.is_ok
-    }
-  }
-}
-
 /// The parts of a `url`. The path has a slash at least.
 pub type Address {
-  Address(encrypted: Bool, host: String, port: Int, path: String)
+  Address(transport: Transport, host: String, port: Int, path: String)
 }
 
+/// Whether the address of a server uses TLS.
+pub type Transport {
+  Plain
+  Encrypted
+}
+
+/// Whether `address` can read it.
 pub fn valid_url(url: String) -> Bool {
   address(url).host != ""
 }
@@ -163,7 +161,7 @@ pub fn valid_url(url: String) -> Bool {
 /// servers. It reads `unix` as a socket. To a number in place of a name it sends
 /// the `Host` header that the client chose. A password has its own place.
 pub fn address(url: String) -> Address {
-  let nowhere = Address(encrypted: False, host: "", port: 0, path: "/")
+  let nowhere = Address(transport: Plain, host: "", port: 0, path: "/")
   case uri.parse(url) {
     Ok(uri.Uri(
       scheme: Some(scheme),
@@ -178,14 +176,17 @@ pub fn address(url: String) -> Address {
         "" -> "/"
         _ -> path
       }
-      let encrypted = scheme == "https"
-      let port = case port, encrypted {
-        Some(port), _ -> port
-        None, True -> 443
-        None, False -> 80
+      let transport = case scheme {
+        "https" -> Encrypted
+        _ -> Plain
       }
+      let port =
+        option.unwrap(port, case transport {
+          Encrypted -> 443
+          Plain -> 80
+        })
       let valid =
-        { encrypted || scheme == "http" }
+        { transport == Encrypted || scheme == "http" }
         && made_of(host, host_characters, host_limit)
         && host != "unix"
         && !made_of(host, "0123456789.", host_limit)
@@ -193,7 +194,7 @@ pub fn address(url: String) -> Address {
         && port > 0
         && port <= 65_535
       case valid {
-        True -> Address(encrypted:, host:, port:, path:)
+        True -> Address(transport:, host:, port:, path:)
         False -> nowhere
       }
     }
@@ -201,6 +202,7 @@ pub fn address(url: String) -> Address {
   }
 }
 
+/// The date that names this revision of MCP.
 pub fn protocol_text(protocol: Protocol) -> String {
   case protocol {
     Stateless -> "2026-07-28"
@@ -208,95 +210,20 @@ pub fn protocol_text(protocol: Protocol) -> String {
   }
 }
 
-fn describe(error: json.DecodeError) -> String {
-  case error {
-    json.UnableToDecode([decode.DecodeError(expected:, found:, path:), ..]) ->
-      string.join(path, ".") <> ": expected " <> expected <> ", found " <> found
-    _ -> "not JSON"
-  }
-}
-
-fn server_decoder() -> Decoder(Server) {
-  use url <- decode.field("url", decode.string)
-  use protocol <- decode.field(
-    "protocol",
-    one_of("2026-07-28 or 2025-11-25", #("2026-07-28", Stateless), #(
-      "2025-11-25",
-      WithSession,
-    )),
-  )
-  use description <- decode.field("description", decode.string)
-  use tools <- decode.field("tools", decode.list(tool_decoder()))
-  decode.success(Server(url:, protocol:, description:, tools:))
-}
-
-fn tool_decoder() -> Decoder(Tool) {
-  use name <- decode.field("name", decode.string)
-  use description <- decode.field("description", decode.string)
-  use input_schema <- decode.field(
-    "input_schema",
-    decode.dict(decode.string, value_decoder()),
-  )
-  use output <- decode.field("output_schema", mcp_calls.output_schema_decoder())
-  use mode <- decode.field(
-    "mode",
-    one_of("allow or ask", #("allow", Allow), #("ask", Ask)),
-  )
-  use opens <- decode.optional_field(
-    "opens",
-    None,
-    decode.map(decode.string, Some),
-  )
-  use turn_limit <- decode.optional_field(
-    "turn_limit",
-    None,
-    decode.map(decode.int, Some),
-  )
-  let input_schema = json.object(dict.to_list(input_schema)) |> json.to_string
-  decode.success(Tool(
-    name:,
-    description:,
-    input_schema:,
-    output:,
-    mode:,
-    opens:,
-    turn_limit:,
-  ))
-}
-
-fn one_of(
-  expected: String,
-  first: #(String, a),
-  second: #(String, a),
-) -> Decoder(a) {
-  use text <- decode.then(decode.string)
-  case text == first.0, text == second.0 {
-    True, _ -> decode.success(first.1)
-    _, True -> decode.success(second.1)
-    _, _ -> decode.failure(first.1, expected)
-  }
-}
-
-/// Any JSON, unchanged but for the order of keys.
-fn value_decoder() -> Decoder(Json) {
-  use <- decode.recursive
-  decode.one_of(decode.map(decode.string, json.string), [
-    decode.map(decode.int, json.int),
-    decode.map(decode.float, json.float),
-    decode.map(decode.bool, json.bool),
-    decode.map(decode.list(value_decoder()), json.preprocessed_array),
-    decode.map(decode.dict(decode.string, value_decoder()), fn(fields) {
-      json.object(dict.to_list(fields))
-    }),
-    decode.map(decode.optional(decode.string), json.nullable(_, json.string)),
-  ])
-}
-
 /// How the model names a tool: `server/tool`.
 pub fn reference(server: String, tool: String) -> String {
   server <> "/" <> tool
 }
 
-pub fn read_reference(reference: String) -> Result(#(String, String), Nil) {
+/// No slash between a server and a tool.
+pub type NotAReference {
+  NotAReference(text: String)
+}
+
+/// The server and the tool. Whether they exist is not checked.
+pub fn read_reference(
+  reference: String,
+) -> Result(#(String, String), NotAReference) {
   string.split_once(reference, "/")
+  |> result.replace_error(NotAReference(reference))
 }

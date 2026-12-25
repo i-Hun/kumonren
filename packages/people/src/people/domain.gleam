@@ -8,14 +8,17 @@ import gleam/string
 /// The issuer of the one local user. A provider has an address instead.
 pub const local_issuer = "local"
 
+/// What the screen shows for the one local user.
 pub const local_name = "Local user"
 
 /// ADR-0022: a session ends after 30 minutes without a request and after ten
 /// hours, and the provider confirms the person every 15 minutes.
 pub const idle_limit = 1800
 
+/// Seconds that a session lives at most, however busy it is.
 pub const age_limit = 36_000
 
+/// Seconds that the word of the provider holds in a session.
 pub const confirm_limit = 900
 
 /// Without a browser nobody asks the provider, so its last word holds as long as
@@ -45,15 +48,59 @@ pub const attempt_limit = 600
 
 const name_limit = 200
 
+/// Who enters a company without the approval of an administrator.
+pub type Door {
+  Everybody
+  /// Nobody but the person whom the provider knows by this subject.
+  ApprovedOnly(but: Option(String))
+}
+
+/// The decision at sign-in for somebody not already admitted.
+pub type Admission {
+  Admit
+  RequireApproval
+}
+
+pub fn admission(door: Door, subject: String) -> Admission {
+  case door {
+    Everybody -> Admit
+    ApprovedOnly(but: Some(first)) if first == subject -> Admit
+    ApprovedOnly(..) -> RequireApproval
+  }
+}
+
+/// How the installation stands to a person, whatever the provider says of them.
+pub type Standing {
+  /// They asked to come in, and no administrator has answered.
+  Waiting
+  Admitted
+  ShutOut
+}
+
+/// Who decided about a person, as in the action log.
+pub type Actor {
+  Someone(id: String)
+  Engine
+  Installation
+  Anonymous
+}
+
+/// `name` is only for the screen; `id` is what other modules keep.
 pub type Person {
   Person(id: String, issuer: String, subject: String, name: String)
+}
+
+/// What an administrator asks to do with an account.
+pub type Account {
+  Enabled
+  Disabled
 }
 
 /// A session as the database has it.
 pub type Session {
   Session(
     person: Person,
-    disabled: Bool,
+    standing: Standing,
     age: Int,
     idle: Int,
     /// Since the provider confirmed the person.
@@ -62,6 +109,7 @@ pub type Session {
   )
 }
 
+/// What a session is worth at this moment.
 pub type Verdict {
   Good
   /// The provider has to confirm the person before the next answer.
@@ -73,7 +121,7 @@ pub type Verdict {
 /// before a change of it is over.
 pub fn judge(session: Session, issuer: String) -> Verdict {
   let over =
-    session.disabled
+    session.standing != Admitted
     || session.person.issuer != issuer
     || session.age >= age_limit
     || session.idle >= idle_limit
@@ -90,14 +138,14 @@ pub fn judge(session: Session, issuer: String) -> Verdict {
 /// A person who can start or continue work without a browser.
 pub fn is_active(
   person: Person,
-  disabled disabled: Bool,
+  standing standing: Standing,
   vouched vouched: Option(Int),
 ) -> Bool {
-  case vouched {
-    _ if disabled -> False
-    _ if person.issuer == local_issuer -> True
-    Some(age) -> age < vouched_limit
-    None -> False
+  case standing, vouched {
+    Waiting, _ | ShutOut, _ -> False
+    Admitted, _ if person.issuer == local_issuer -> True
+    Admitted, Some(age) -> age < vouched_limit
+    Admitted, None -> False
   }
 }
 

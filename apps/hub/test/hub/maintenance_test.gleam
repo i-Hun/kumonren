@@ -1,6 +1,7 @@
 //// The scheduled tasks on a real database.
 
 import envoy
+import files
 import gleam/erlang/atom
 import gleam/erlang/process
 import gleam/int
@@ -11,7 +12,9 @@ import gleam/string
 import hub/maintenance.{type Task, Task}
 import hub/operator
 import hub/support
+import images
 import jobs
+import objects
 import pog
 import usage
 
@@ -19,18 +22,21 @@ fn fresh(prefix: String) -> String {
   prefix <> "-" <> int.to_string(int.random(1_000_000_000))
 }
 
-fn answering(name: String, answer: Result(Int, String)) -> Task {
-  Task(name, 3600, fn() { answer })
+fn answering(
+  name: String,
+  answer: Result(Int, maintenance.TaskFailure),
+) -> Task {
+  Task(name, 3600, 3, fn(_, _) { answer })
 }
 
-fn workers(tasks: List(Task)) -> process.Pid {
+fn workers(db: pog.Connection, tasks: List(Task)) -> process.Pid {
   let assert Ok(url) = envoy.get("DATABASE_URL")
   let assert Ok(started) =
     supervisor.new(supervisor.OneForOne)
     |> supervisor.add(jobs.supervised_as(
       fresh("maintenance_test"),
       url,
-      list.map(tasks, maintenance.worker),
+      list.map(tasks, maintenance.worker(_, db, objects.in_memory())),
     ))
     |> supervisor.start
   started.pid
@@ -76,8 +82,12 @@ pub fn two_copies_of_the_hub_ask_for_one_run_of_a_period_test() -> Nil {
 pub fn the_asking_process_leads_to_a_run_and_a_visible_error_test() -> Nil {
   let db = support.database()
   let good = answering(fresh("good"), Ok(1))
-  let bad = answering(fresh("bad"), Error("the disk is full"))
-  let running = workers([good, bad])
+  let bad =
+    answering(
+      fresh("bad"),
+      Error(maintenance.JobsNotDropped(jobs.Failed("the disk is full"))),
+    )
+  let running = workers(db, [good, bad])
   let assert Ok(asking) = maintenance.start(db, [good, bad], period_ms: 100)
   assert eventually(fn() { state(db, good) == "completed" }, 150)
   assert eventually(fn() { state(db, bad) == "retryable" }, 150)
@@ -98,7 +108,7 @@ pub fn a_task_that_never_ran_is_reported_so_test() -> Nil {
 pub fn finished_jobs_are_forgotten_after_their_time_test() -> Nil {
   let db = support.database()
   let task = answering(fresh("old"), Ok(0))
-  let running = workers([task])
+  let running = workers(db, [task])
   let assert Ok(_) = maintenance.ask(db, task, at: 0)
   assert eventually(fn() { state(db, task) == "completed" }, 150)
   stop(running)
@@ -155,8 +165,16 @@ pub fn money_of_a_request_that_was_not_sent_returns_test() -> Nil {
 
 pub fn every_task_of_the_list_runs_and_the_operator_sees_it_test() -> Nil {
   let db = support.database()
-  list.each(maintenance.tasks(db), fn(task) {
-    let assert Ok(_) = task.run()
+  // Other tests leave files whose buckets are gone.
+  let bucket = objects.in_memory()
+  let assert Ok(of_files) = files.object_names(db)
+  let assert Ok(of_images) = images.object_names(db)
+  let assert Ok(dropped) = objects.dropped(db)
+  list.each(list.flatten([of_files, of_images, dropped]), fn(name) {
+    bucket.put(name, <<>>)
+  })
+  list.each(maintenance.tasks(), fn(task) {
+    let assert Ok(_) = task.run(db, bucket)
     Nil
   })
   assert operator.parse(["maintenance"]) == Ok(operator.Maintenance)

@@ -4,7 +4,7 @@ Kumoren is an agent harness that a company runs itself. The model is free inside
 
 ## For whom
 
-- **Employee:** a personal agent that remembers, works in chat and asks before a risky action.
+- **Employee:** a personal agent that remembers, works in chat and does what it was asked on its own. A company sets [what it asks about first](adr/0079-autonomy.md).
 - **Team:** a shared agent and a board where people and agents take tasks.
 - **Operator:** one installation, clear limits, costs by person and team, an audit trail, tested recovery.
 

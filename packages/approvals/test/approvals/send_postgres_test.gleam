@@ -3,6 +3,7 @@
 
 import approvals
 import approvals/db
+import gleam/erlang/process
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/order
@@ -164,4 +165,42 @@ pub fn a_list_with_a_bad_call_uses_no_yes_test() -> Nil {
   assert use_list(db, id, turn, calls) == Error(approvals.Invalid("tool"))
   assert approvals.find_question(db, id <> ":1") == Ok(None)
   assert use_in(db, id, turn, "c1") == Ok(Nil)
+}
+
+/// The calls of a plan get their yes one after another.
+pub fn a_call_of_a_plan_gets_a_yes_of_its_own_test() -> Nil {
+  use db <- db.with_db
+  let #(id, turn) = #(db.fresh("plan"), db.fresh("turn"))
+  let call = #(id <> ":1", "mail.send", db.arguments)
+  let allow = fn(turn, call) { approvals.allow_step(db, id, turn, call) }
+  yes(db, id, turn)
+  // The yes for the plan is not used up yet.
+  assert allow(turn, call) == Ok(Nil)
+  assert approvals.find_question(db, id <> ":1") == Ok(None)
+  assert use_list(db, id, turn, []) == Ok(Nil)
+  assert allow(db.fresh("turn"), call) == Ok(Nil)
+  assert approvals.find_question(db, id <> ":1") == Ok(None)
+  assert allow(turn, call) == Ok(Nil)
+  assert use_in(db, id <> ":1", turn, "c1") == Ok(Nil)
+  // A repeat gives no second yes, and other arguments none either.
+  assert allow(turn, call) == Ok(Nil)
+  assert use_in(db, id <> ":1", turn, "c1") == Error(approvals.AlreadyUsed)
+  assert allow(turn, #(id <> ":1", "mail.send", "{}")) == Ok(Nil)
+  assert use_in(db, id <> ":1", turn, "c1") == Error(approvals.AlreadyUsed)
+  assert allow(turn, #(id <> ":2", "mail send", "{}"))
+    == Error(approvals.Invalid("tool"))
+}
+
+pub fn an_old_yes_for_a_plan_gives_none_test() -> Nil {
+  use db <- db.with_db
+  let #(id, turn) = #(db.fresh("plan"), db.fresh("turn"))
+  let store = approvals.postgres(db)
+  let assert Ok(approvals.Waiting(digest)) = db.ask_for(store, id, turn, 1)
+  let assert Ok(approvals.Done) =
+    db.decide(store, id, "ann", digest, approvals.Approve)
+  assert use_list(db, id, turn, []) == Ok(Nil)
+  process.sleep(1100)
+  assert approvals.allow_step(db, id, turn, #(id <> ":1", "a/b", "{}"))
+    == Ok(Nil)
+  assert approvals.find_question(db, id <> ":1") == Ok(None)
 }

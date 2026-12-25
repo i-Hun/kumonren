@@ -1,32 +1,18 @@
-//// The request ids of one series of sends: the saved answer of an id, and
-//// whether its send may go out now. Pure: it only asks the ports.
+//// The request ids of one series of sends, and whether a send may go out now.
+//// Pure: it only asks the ports.
 
 import gleam/int
-import gleam/option.{type Option}
 import gleam/result
 import models/complete/retry
 import models/ports
 
+/// What to do with a reserved request.
 pub type Permission {
   Send
   /// Sent too long ago to be in flight still, and without a saved answer.
   Abandoned
   /// Its money returned before it was sent, so nothing went out under the id.
   Released
-}
-
-/// The error says why the store could not be read.
-pub fn find(
-  answers: ports.Answers,
-  request_id: String,
-) -> Result(Option(ports.SavedAnswer), String) {
-  answers.find(request_id)
-  |> result.map_error(fn(error) {
-    case error {
-      ports.AnswersUnavailable -> "store unreachable"
-      ports.AnswersFailed(detail:) -> detail
-    }
-  })
 }
 
 /// Marks the request sent. A young send may still answer, so its refusal
@@ -52,6 +38,7 @@ pub fn permit(
         | ports.BudgetExhausted
         | ports.PersonLimitReached
         | ports.TeamLimitReached
+        | ports.KeyLimitReached
         | ports.TurnLimitReached
         | ports.TurnRequestsExhausted
         | ports.RequestIdReused

@@ -6,10 +6,13 @@ import mcp_hub/catalog
 import mcp_hub/offered
 import mcp_hub/ports
 
+/// `scopes` are those whose records the person may use, `reference` is
+/// `server/tool`.
 pub type Command {
   Command(scopes: List(String), reference: String)
 }
 
+/// All that a model and a call need to know of a tool.
 pub type Description {
   Description(
     server: String,
@@ -18,11 +21,11 @@ pub type Description {
     /// JSON.
     input_schema: String,
     output: catalog.Output,
-    asks: Bool,
+    mode: catalog.Mode,
     /// The version of MCP that the server speaks.
     protocol: String,
-    /// Its address, for its key.
-    url: String,
+    /// What its text says of it, for its key.
+    about: catalog.Server,
     /// The argument that is an address, and the calls that a turn may make: both
     /// for a call without a person's yes.
     opens: Option(String),
@@ -30,6 +33,7 @@ pub type Description {
   )
 }
 
+/// A tool outside of `scopes` is `NoSuchTool`, as one that does not exist.
 pub fn handle(
   store: ports.Catalog,
   command: Command,
@@ -50,9 +54,9 @@ pub fn handle(
     description: tool.description,
     input_schema: tool.input_schema,
     output: tool.output,
-    asks: tool.mode == catalog.Ask,
+    mode: tool.mode,
     protocol: catalog.protocol_text(about.protocol),
-    url: about.url,
+    about:,
     opens: tool.opens,
     turn_limit: tool.turn_limit,
   )

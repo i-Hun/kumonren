@@ -1,16 +1,14 @@
 //// The steps of an engine and of a person around one question.
 
 import gleam/dynamic/decode
-import gleam/http
 import gleam/json
 import gleam/option.{type Option, None, Some}
 import hub/context.{type Context}
-import hub/router
 import hub/send_support
 import hub/support.{type Turn}
 import pog
 import questions
-import wisp/simulate
+import wisp.{type Request}
 
 pub const arguments =
   "{\"question\":\"Which month?\",\"options\":[\"November\",\"December\"],\"default\":\"November\",\"wait_minutes\":30}"
@@ -76,6 +74,15 @@ pub fn answer(
   id: String,
   text: String,
 ) -> #(Int, String) {
+  support.send(context, answer_request(session, turn_id, id, text))
+}
+
+pub fn answer_request(
+  session: String,
+  turn_id: String,
+  id: String,
+  text: String,
+) -> Request {
   let path =
     "/api/v1/sessions/"
     <> session
@@ -83,37 +90,5 @@ pub fn answer(
     <> turn_id
     <> "/questions/"
     <> id
-  support.send(
-    context,
-    support.post(path, support.access_token, "a", [
-      #("answer", json.string(text)),
-    ]),
-  )
-}
-
-/// Submits a form of the page in one browser and returns the status.
-pub fn submit(
-  context: Context,
-  session: String,
-  turn_id: String,
-  id: String,
-  text: String,
-) -> Int {
-  let user = send_support.login(context)
-  let page =
-    simulate.request(http.Get, "/session/" <> session)
-    |> simulate.header("cookie", user)
-    |> router.handle(context)
-    |> simulate.read_body
-  let path =
-    "/session/" <> session <> "/turns/" <> turn_id <> "/questions/" <> id
-  let response =
-    simulate.request(http.Post, path)
-    |> simulate.header("cookie", user)
-    |> simulate.form_body([
-      #("csrf", send_support.hidden(page, "csrf")),
-      #("answer", text),
-    ])
-    |> router.handle(context)
-  response.status
+  support.post(path, support.access_token, "a", [#("answer", json.string(text))])
 }

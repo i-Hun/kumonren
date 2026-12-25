@@ -2,6 +2,7 @@
 //// turn. Each request carries an idempotency key.
 
 import agent_loop.{type PortError}
+import engine/http_reply.{type Reply}
 import engine/model_profile
 import ffi
 import gleam/bit_array
@@ -9,7 +10,7 @@ import gleam/dynamic/decode.{type Decoder}
 import gleam/erlang/process
 import gleam/int
 import gleam/json.{type Json}
-import gleam/option.{type Option, None}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 
 /// Longer than the longest model call that the hub allows.
@@ -28,14 +29,18 @@ const report_attempts = 3
 
 const report_pause_ms = 1000
 
+/// One POST to the hub. `path` starts with a slash; `token` is that of the
+/// engine or of a turn.
 pub type Call {
   Call(path: String, token: String, key: String, body: String, timeout_ms: Int)
 }
 
-/// Status and body of the reply. An error means that no reply came.
+/// Sends a call once. Tests pass a fake.
 pub type Send =
-  fn(Call) -> Result(#(Int, String), Nil)
+  fn(Call) -> Reply
 
+/// What the hub gave with a claim: the work, the right to do it and how long it
+/// holds.
 pub type Turn {
   Turn(
     id: String,
@@ -50,11 +55,28 @@ pub type Turn {
     /// Only the personal agent has one, and only where the hub has a launcher.
     sandbox: Option(Sandbox),
     profile: model_profile.ModelProfile,
-    /// Whether the model of the hub takes images.
-    sees_images: Bool,
+    vision: Vision,
     /// The agent that people wrote, when one answers.
     agent: Option(WrittenAgent),
+    /// The command of a goal that checks the result of this turn.
+    check: Option(Check),
   )
+}
+
+/// A command to run in the sandbox after the model has answered.
+pub type Check {
+  Check(command: String, timeout_seconds: Int)
+}
+
+/// What the check command gave, outside the model.
+pub type Checked {
+  Checked(exit_code: Int, output: String)
+}
+
+/// Whether the model of the hub takes images.
+pub type Vision {
+  SeesImages
+  TextOnly
 }
 
 /// `skills` says whether it names some; the hub gives it no others.
@@ -65,9 +87,20 @@ pub type WrittenAgent {
 /// Where the launcher listens, without a trailing slash, and the one sandbox
 /// that the key opens there.
 pub type Sandbox {
-  Sandbox(url: String, name: String, key: String)
+  Sandbox(url: String, name: String, key: String, home: Home)
 }
 
+/// Whose files a turn finds in its sandbox.
+pub type Home {
+  /// Those of the person, kept between turns.
+  Kept
+  /// None at first: a turn of a team agent has a sandbox of its own.
+  OneTurn
+  /// None at first either: another conversation works on the disk of the person.
+  MainBusy
+}
+
+/// What came of asking for work. After `Unknown` ask again with the same key.
 pub type Claim {
   Claimed(Turn)
   NothingToClaim
@@ -76,6 +109,7 @@ pub type Claim {
   ClaimRefused(code: String)
 }
 
+/// Whether the engine may go on with its turn.
 pub type Renewal {
   Renewed
   /// The hub refused: the turn belongs to another engine or has ended.
@@ -86,6 +120,7 @@ pub type Renewal {
   RenewalUnknown
 }
 
+/// Sends every call on a connection of its own and never repeats it.
 pub fn http(base_url: String) -> Send {
   fn(call: Call) {
     ffi.http_post(
@@ -99,14 +134,12 @@ pub fn http(base_url: String) -> Send {
       body: bit_array.from_string(call.body),
       timeout_ms: call.timeout_ms,
     )
-    |> result.replace_error(Nil)
-    |> result.try(fn(reply) {
-      bit_array.to_string(reply.2)
-      |> result.map(fn(text) { #(reply.0, text) })
-    })
+    |> http_reply.read
   }
 }
 
+/// Asks for a turn. The same `key` gives the same turn again while its lease
+/// lives.
 pub fn claim(send: Send, engine_token: String, key: String) -> Claim {
   let call =
     Call("/internal/v1/turns/claim", engine_token, key, "{}", timeout_ms:)
@@ -121,7 +154,7 @@ pub fn claim(send: Send, engine_token: String, key: String) -> Claim {
     // signing the token can fail after the claim transaction commits.
     Ok(#(status, body)) if status == 401 || status == 409 || status == 422 ->
       ClaimRefused(code_of(status, body))
-    Ok(_) | Error(Nil) -> Unknown
+    Ok(_) | Error(_) -> Unknown
   }
 }
 
@@ -136,12 +169,27 @@ fn turn_decoder() -> Decoder(Turn) {
   use sandbox <- decode.field("sandbox", decode.optional(sandbox_decoder()))
   use profile <- decode.field("model_profile", model_profile.decoder())
   // A hub from before images does not say.
-  use sees_images <- decode.optional_field("sees_images", False, decode.bool)
+  use vision <- decode.optional_field(
+    "sees_images",
+    TextOnly,
+    decode.map(decode.bool, fn(sees_images) {
+      case sees_images {
+        True -> SeesImages
+        False -> TextOnly
+      }
+    }),
+  )
   // Nor does one from before the agents that people write.
   use agent <- decode.optional_field(
     "agent",
     None,
     decode.optional(written_agent_decoder()),
+  )
+  // Only the turn of a goal has one.
+  use check <- decode.optional_field(
+    "check",
+    None,
+    decode.optional(check_decoder()),
   )
   decode.success(Turn(
     id:,
@@ -153,9 +201,16 @@ fn turn_decoder() -> Decoder(Turn) {
     tools:,
     sandbox:,
     profile:,
-    sees_images:,
+    vision:,
     agent:,
+    check:,
   ))
+}
+
+fn check_decoder() -> Decoder(Check) {
+  use command <- decode.field("command", decode.string)
+  use timeout_seconds <- decode.field("timeout_seconds", decode.int)
+  decode.success(Check(command:, timeout_seconds:))
 }
 
 fn written_agent_decoder() -> Decoder(WrittenAgent) {
@@ -169,7 +224,18 @@ fn sandbox_decoder() -> Decoder(Sandbox) {
   use url <- decode.field("url", decode.string)
   use name <- decode.field("name", decode.string)
   use key <- decode.field("key", decode.string)
-  decode.success(Sandbox(url:, name:, key:))
+  use home <- decode.field("home", home_decoder())
+  decode.success(Sandbox(url:, name:, key:, home:))
+}
+
+fn home_decoder() -> Decoder(Home) {
+  use home <- decode.then(decode.string)
+  case home {
+    "kept" -> decode.success(Kept)
+    "one_turn" -> decode.success(OneTurn)
+    "main_busy" -> decode.success(MainBusy)
+    _ -> decode.failure(Kept, "a known home")
+  }
 }
 
 /// At least three renewals fit in one claim, so one of them may be lost.
@@ -199,10 +265,11 @@ pub fn renew(send: Send, turn: Turn) -> Renewal {
         _ -> Lost
       }
     Ok(#(status, _)) if status >= 400 && status < 500 -> Lost
-    Ok(_) | Error(Nil) -> RenewalUnknown
+    Ok(_) | Error(_) -> RenewalUnknown
   }
 }
 
+/// The route of the hub for an action of this turn.
 pub fn path(turn: Turn, action: String) -> String {
   "/internal/v1/turns/" <> turn.id <> "/" <> action
 }
@@ -213,17 +280,34 @@ pub type Answer {
   Answer(text: String, private_draft: String)
 }
 
+/// Repeated with the same key when no clear reply came. An error says that the
+/// hub did not confirm the end.
 pub fn finish(
   send: Send,
   turn: Turn,
   answer: Answer,
+  check checked: Option(Checked),
 ) -> Result(Nil, PortError) {
+  let check = case checked {
+    None -> []
+    Some(Checked(exit_code:, output:)) -> [
+      #(
+        "check",
+        json.object([
+          #("exit_code", json.int(exit_code)),
+          #("output", json.string(output)),
+        ]),
+      ),
+    ]
+  }
   report(send, turn, "finish", [
     #("answer", json.string(answer.text)),
     #("private_draft", json.string(answer.private_draft)),
+    ..check
   ])
 }
 
+/// Like `finish`, with a code in place of an answer.
 pub fn fail(send: Send, turn: Turn, code: String) -> Result(Nil, PortError) {
   report(send, turn, "fail", [#("code", json.string(code))])
 }
@@ -279,14 +363,15 @@ pub fn post(
   )
 }
 
+/// A lost reply, 502 and 503 are an unknown outcome. Any other status is a
+/// refusal with its code.
 pub fn decode_reply(
-  outcome: Result(#(Int, String), Nil),
+  outcome: Reply,
   decoder: Decoder(a),
 ) -> Result(a, PortError) {
   case outcome {
     // 502 is `outcome_unknown` of the provider, 503 is `try_again`.
-    Error(Nil) | Ok(#(502, _)) | Ok(#(503, _)) ->
-      Error(agent_loop.unavailable())
+    Error(_) | Ok(#(502, _)) | Ok(#(503, _)) -> Error(agent_loop.unavailable())
     Ok(#(200, reply)) ->
       json.parse(reply, decoder)
       |> result.replace_error(agent_loop.denied("invalid_reply"))

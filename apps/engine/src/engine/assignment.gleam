@@ -6,6 +6,7 @@ import agent_loop.{
 }
 import engine/hub_client.{type Answer}
 
+/// What the turn loop needs to know about an agent.
 pub type Assignment {
   Assignment(
     /// The first messages of a new turn.
@@ -15,7 +16,21 @@ pub type Assignment {
     execute: fn(ToolCall) -> ToolReport,
     /// Gets the journal as the last engine left it, before anything is done.
     journal_read: fn(List(TurnEntry)) -> Nil,
-    /// Turns the final text into an answer, or tells the code of the failure.
-    answer: fn(List(TurnEntry), String) -> Result(Answer, String),
+    /// Turns the final text into an answer.
+    answer: fn(List(TurnEntry), String) -> Result(Answer, NoAnswer),
   )
+}
+
+/// Why the final text is no answer.
+pub type NoAnswer {
+  EmptyAnswer
+  InvalidReport(agent_loop.Refusal)
+}
+
+/// The code with which the turn fails.
+pub fn no_answer_code(no_answer: NoAnswer) -> String {
+  case no_answer {
+    EmptyAnswer -> "empty_answer"
+    InvalidReport(refusal) -> agent_loop.refusal_code(refusal)
+  }
 }

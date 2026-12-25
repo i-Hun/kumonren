@@ -6,6 +6,7 @@ import gleam/erlang/process.{type Subject}
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import models/complete/billing
 import models/complete/handler
 import models/complete/retry
 import models/domain
@@ -143,7 +144,7 @@ pub fn calls_happen_in_one_order_test() -> Nil {
       handler.Completion(
         model: "model-a",
         output: "hi",
-        billing: handler.Charged(cost_micro: domain.cost_micro(
+        billing: billing.Charged(cost_micro: domain.cost_micro(
           route,
           5,
           7,
@@ -226,7 +227,7 @@ pub fn each_call_gets_the_exact_values_test() -> Nil {
       handler.Completion(
         model: "model-a-2026",
         output: "hi",
-        billing: handler.Charged(cost_micro: answer_costs),
+        billing: billing.Charged(cost_micro: answer_costs),
         save_failure: None,
         retries: [],
       ),
@@ -279,7 +280,7 @@ pub fn a_saved_answer_is_replayed_without_reserve_or_send_test() -> Nil {
       handler.Completion(
         model: "model-a-2026",
         output: "saved",
-        billing: handler.Charged(cost_micro: answer_costs),
+        billing: billing.Charged(cost_micro: answer_costs),
         save_failure: None,
         retries: [],
       ),
@@ -342,7 +343,7 @@ pub fn a_failed_save_still_returns_and_settles_the_answer_test() -> Nil {
       handler.Completion(
         model: "model-a",
         output: "hi",
-        billing: handler.Charged(cost_micro: domain.cost_micro(
+        billing: billing.Charged(cost_micro: domain.cost_micro(
           route,
           5,
           7,
@@ -382,7 +383,7 @@ pub fn an_unusable_saved_answer_stays_held_on_replay_test() -> Nil {
       handler.Completion(
         model: "model-a",
         output: "hi",
-        billing: handler.Held(maximum_micro: maximum, reason: handler.NoUsage),
+        billing: billing.Held(maximum_micro: maximum, reason: billing.NoUsage),
         save_failure: None,
         retries: [],
       ),
@@ -395,6 +396,7 @@ pub fn reserve_refusals_never_send_test() -> Nil {
     #(ports.BudgetExhausted, handler.BudgetExhausted),
     #(ports.PersonLimitReached, handler.PersonLimitReached),
     #(ports.TeamLimitReached, handler.TeamLimitReached),
+    #(ports.KeyLimitReached, handler.KeyLimitReached),
     #(ports.TurnLimitReached, handler.TurnLimitReached),
     #(ports.TurnRequestsExhausted, handler.TurnRequestsExhausted),
     #(ports.RequestIdReused, handler.RequestIdReused),
@@ -424,6 +426,7 @@ pub fn mark_sent_refusals_never_send_test() -> Nil {
     #(ports.BudgetExhausted, handler.BudgetExhausted),
     #(ports.PersonLimitReached, handler.PersonLimitReached),
     #(ports.TeamLimitReached, handler.TeamLimitReached),
+    #(ports.KeyLimitReached, handler.KeyLimitReached),
     #(ports.TurnLimitReached, handler.TurnLimitReached),
     #(ports.TurnRequestsExhausted, handler.TurnRequestsExhausted),
     #(ports.RequestIdReused, handler.RequestIdReused),
@@ -491,7 +494,7 @@ pub fn answer_without_usage_is_saved_and_held_test() -> Nil {
         handler.Completion(
           model: "model-a",
           output: "hi",
-          billing: handler.Held(maximum_micro: maximum, reason: handler.NoUsage),
+          billing: billing.Held(maximum_micro: maximum, reason: billing.NoUsage),
           save_failure: None,
           retries: [],
         ),
@@ -509,6 +512,7 @@ pub fn failed_settlement_keeps_the_hold_test() -> Nil {
     #(ports.BudgetExhausted, "budget exhausted"),
     #(ports.PersonLimitReached, "person limit reached"),
     #(ports.TeamLimitReached, "team limit reached"),
+    #(ports.KeyLimitReached, "key limit reached"),
     #(ports.TurnLimitReached, "turn limit reached"),
     #(ports.TurnRequestsExhausted, "turn requests exhausted"),
     #(ports.RequestIdReused, "request id reused"),
@@ -530,9 +534,9 @@ pub fn failed_settlement_keeps_the_hold_test() -> Nil {
         handler.Completion(
           model: "model-a",
           output: "hi",
-          billing: handler.Held(
+          billing: billing.Held(
             maximum_micro: maximum,
-            reason: handler.NotRecorded(detail: pair.1),
+            reason: billing.NotRecorded(detail: pair.1),
           ),
           save_failure: None,
           retries: [],
@@ -703,7 +707,7 @@ pub fn retries_get_their_own_ids_and_growing_pauses_test() -> Nil {
       handler.Completion(
         model: "model-a",
         output: "hi",
-        billing: handler.Charged(cost_micro: domain.cost_micro(
+        billing: billing.Charged(cost_micro: domain.cost_micro(
           route,
           5,
           7,
@@ -933,7 +937,7 @@ pub fn a_retry_after_longer_than_the_pause_is_obeyed_test() -> Nil {
       handler.Completion(
         model: "model-a",
         output: "hi",
-        billing: handler.Charged(cost_micro: domain.cost_micro(
+        billing: billing.Charged(cost_micro: domain.cost_micro(
           allowed_route(),
           5,
           7,
@@ -984,7 +988,7 @@ pub fn each_attempt_shows_its_text_under_its_own_request_id_test() -> Nil {
   let provider =
     ports.Provider(send: fn(request) {
       let assert Some(show) = request.show
-      assert show("text of " <> request.request_id) == Error(Nil)
+      assert show("text of " <> request.request_id) == Error(ports.NotShown)
       case request.request_id {
         "r-1" -> refused(503, domain.NotAsked)
         _ -> Ok(answer())
@@ -992,7 +996,7 @@ pub fn each_attempt_shows_its_text_under_its_own_request_id_test() -> Nil {
     })
   let show = fn(request_id, text) {
     process.send(shown, #(request_id, text))
-    Error(Nil)
+    Error(ports.NotShown)
   }
   let assert Ok(_) =
     handle(

@@ -1,5 +1,6 @@
 //// The calls of the operations on skills: success and each error.
 
+import ffi
 import gleam/http.{Get, Post, Put}
 import gleam/http/request as http_request
 import gleam/json
@@ -464,7 +465,7 @@ fn import_package(of: Operation, skills: Skills) -> Nil {
       Sources(
         hosts: skill_source.public_hosts,
         resolve: fn(_) { [[93, 184, 216, 34]] },
-        download: fn(_, _, _) { Error("unreachable") },
+        download: fn(_, _, _) { Error(ffi.DownloadFailed) },
       )
     let context = Context(..skills.context, skill_sources: sources)
     openapi_calls.expect(context, of, 502, git)

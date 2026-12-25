@@ -8,7 +8,7 @@
 import gleam/bool
 import gleam/dict
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import skill_hub/agent
@@ -50,14 +50,15 @@ pub fn files(text: String) -> List(File) {
   bundle.decode(text) |> result.unwrap([])
 }
 
-/// The agent in the files of a version that passed the check.
-pub fn agent_of(files: List(File)) -> Result(Agent, Nil) {
+/// The agent in the files of a version that passed the check, unless it is a
+/// skill.
+pub fn agent_of(files: List(File)) -> Option(Agent) {
   case files {
     [file] if file.path == agent_file ->
       agent.read(file.text)
       |> result.map(fn(found) { found.1 })
-      |> result.replace_error(Nil)
-    _ -> Error(Nil)
+      |> option.from_result
+    _ -> None
   }
 }
 
@@ -65,7 +66,8 @@ pub fn agent_of(files: List(File)) -> Result(Agent, Nil) {
 pub fn text(name: String, text: String) -> Result(Card, List(Finding)) {
   case bundle.decode(text) {
     Ok(files) -> all(name, files)
-    Error(Nil) -> Error([Finding("", NotASkill)])
+    Error(bundle.NotABundle(_)) | Error(bundle.OtherFormat(_)) ->
+      Error([Finding("", NotASkill)])
   }
 }
 

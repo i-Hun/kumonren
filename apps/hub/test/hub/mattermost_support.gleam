@@ -3,6 +3,7 @@
 
 import approvals
 import gleam/erlang/process.{type Subject}
+import gleam/http
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
@@ -10,7 +11,7 @@ import gleam/time/timestamp
 import hub/approval_api
 import hub/context.{type Context, Context, Mattermost}
 import hub/mattermost/poller
-import hub/reply
+import hub/model_choice_test
 import hub/send_support
 import hub/support
 import mattermost
@@ -54,6 +55,18 @@ pub fn hub(run: fn(Hub) -> Nil) -> Nil {
     sent: process.new_subject(),
     reads: process.new_subject(),
   ))
+}
+
+pub fn with_models(hub: Hub) -> Hub {
+  let configured = context.build(hub.db, model_choice_test.settings(), None)
+  let context =
+    Context(
+      ..hub.context,
+      additional_models: configured.additional_models,
+      accept_message: configured.accept_message,
+      accept_with_choice: configured.accept_with_choice,
+    )
+  Hub(..hub, context:)
 }
 
 pub fn person() -> Person {
@@ -104,10 +117,11 @@ pub fn with_mattermost(
   hub: Hub,
   channels: List(mattermost.Channel),
   posts: List(#(String, mattermost.Post)),
-  send: fn(String, String) -> Result(Nil, String),
+  send: fn(String, String) -> Result(Nil, mattermost.ApiFailure),
 ) -> Context {
   let api =
     mattermost.Api(
+      surface: mattermost.on_mattermost,
       me: fn() { Ok(bot) },
       channels: fn() { Ok(channels) },
       posts: fn(channel, _) {
@@ -116,7 +130,7 @@ pub fn with_mattermost(
       },
       send: fn(channel, text, _) { send(channel, text) },
       file: fn(_) { Ok(None) },
-      upload: fn(_, _, _) { Error("status 501") },
+      upload: fn(_, _, _) { Error(mattermost.refused(501)) },
     )
   Context(..hub.context, mattermost: Some(Mattermost(store: hub.store, api:)))
 }
@@ -160,8 +174,7 @@ pub fn open_card(hub: Hub, turn_id: String) -> approvals.Question {
   question
 }
 
-/// The answer of the web: the route and the form of the page end in the same
-/// function.
+/// The answer of the web to the same question.
 pub fn answer_web(
   hub: Hub,
   person_id: String,
@@ -172,19 +185,15 @@ pub fn answer_web(
 ) -> #(Int, String) {
   let to =
     approval_api.Answer(person_id, session_id, turn_id, question.request_id)
-  let response =
-    approval_api.decide(
-      hub.context,
-      to,
-      decision,
-      question.action_digest,
-      fn(state, replayed) {
-        reply.ok(
-          [#("state", json.string(state)), #("replayed", json.bool(replayed))],
-          200,
-        )
-      },
+  let request =
+    simulate.request(http.Post, "/")
+    |> simulate.json_body(
+      json.object([
+        #("decision", json.string(decision)),
+        #("action_digest", json.string(question.action_digest)),
+      ]),
     )
+  let response = approval_api.answer(request, hub.context, to)
   #(response.status, simulate.read_body(response))
 }
 

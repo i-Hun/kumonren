@@ -8,6 +8,9 @@ import gleam/int
 import gleam/list
 import gleam/result
 import gleam/string
+import hub/skill_archive/problem.{
+  type Problem, Corrupt, TooLarge, TooManyFiles, Unsupported,
+}
 import skill_hub
 
 /// The end record takes 22 bytes and a comment of at most this.
@@ -17,22 +20,22 @@ pub fn read(
   bytes: BitArray,
   limit limit: Int,
   entries entries: Int,
-) -> Result(List(skill_hub.Entry), String) {
+) -> Result(List(skill_hub.Entry), Problem) {
   let size = bit_array.byte_size(bytes)
   use #(count, at) <- result.try(end(
     bytes,
     size - 22,
     int.max(0, size - 22 - comment_limit),
   ))
-  use <- bool.guard(when: count > entries, return: Error("too_many_files"))
+  use <- bool.guard(when: count > entries, return: Error(TooManyFiles))
   use directory <- result.try(from(bytes, at))
   central(bytes, directory, count, [], #(limit, size))
 }
 
 /// Looks backwards for the end record: the number of entries and where the
 /// central directory starts.
-fn end(bytes: BitArray, at: Int, first: Int) -> Result(#(Int, Int), String) {
-  use <- bool.guard(when: at < first, return: Error("corrupt_archive"))
+fn end(bytes: BitArray, at: Int, first: Int) -> Result(#(Int, Int), Problem) {
+  use <- bool.guard(when: at < first, return: Error(Corrupt))
   case bit_array.slice(bytes, at, 22) {
     Ok(<<
       "PK":utf8,
@@ -46,7 +49,7 @@ fn end(bytes: BitArray, at: Int, first: Int) -> Result(#(Int, Int), String) {
     >>) -> {
       use <- bool.guard(
         when: count == 0xffff || start == 0xffffffff,
-        return: Error("unsupported_archive"),
+        return: Error(Unsupported),
       )
       Ok(#(count, start))
     }
@@ -54,9 +57,9 @@ fn end(bytes: BitArray, at: Int, first: Int) -> Result(#(Int, Int), String) {
   }
 }
 
-fn from(bytes: BitArray, at: Int) -> Result(BitArray, String) {
+fn from(bytes: BitArray, at: Int) -> Result(BitArray, Problem) {
   bit_array.slice(bytes, at, bit_array.byte_size(bytes) - at)
-  |> result.replace_error("corrupt_archive")
+  |> result.replace_error(Corrupt)
 }
 
 fn central(
@@ -66,7 +69,7 @@ fn central(
   found: List(skill_hub.Entry),
   // The bytes that may still come out, and those that may still be read.
   budget: #(Int, Int),
-) -> Result(List(skill_hub.Entry), String) {
+) -> Result(List(skill_hub.Entry), Problem) {
   use <- bool.guard(when: count == 0, return: Ok(list.reverse(found)))
   case directory {
     <<
@@ -93,10 +96,10 @@ fn central(
     >> -> {
       use <- bool.guard(
         when: int.bitwise_and(flags, 1) == 1,
-        return: Error("unsupported_archive"),
+        return: Error(Unsupported),
       )
       use name <- result.try(
-        bit_array.to_string(name) |> result.replace_error("corrupt_archive"),
+        bit_array.to_string(name) |> result.replace_error(Corrupt),
       )
       case string.ends_with(name, "/") {
         True -> central(bytes, rest, count - 1, found, budget)
@@ -113,10 +116,7 @@ fn central(
             False -> {
               let #(out, read) = budget
               // Entries that share their bytes would be read again and again.
-              use <- bool.guard(
-                when: packed > read,
-                return: Error("corrupt_archive"),
-              )
+              use <- bool.guard(when: packed > read, return: Error(Corrupt))
               use content <- result.try(content(
                 bytes,
                 offset,
@@ -132,7 +132,7 @@ fn central(
         }
       }
     }
-    _ -> Error("corrupt_archive")
+    _ -> Error(Corrupt)
   }
 }
 
@@ -142,7 +142,7 @@ fn content(
   packed: Int,
   method: Int,
   budget: Int,
-) -> Result(BitArray, String) {
+) -> Result(BitArray, Problem) {
   use local <- result.try(from(bytes, offset))
   case local {
     <<
@@ -160,19 +160,14 @@ fn content(
       case method {
         0 ->
           case packed > budget {
-            True -> Error("too_large")
+            True -> Error(TooLarge)
             False -> Ok(data)
           }
         8 ->
           ffi.inflate(data, False, budget)
-          |> result.map_error(fn(problem) {
-            case problem {
-              "too_large" -> "too_large"
-              _ -> "corrupt_archive"
-            }
-          })
-        _ -> Error("unsupported_archive")
+          |> result.map_error(problem.inflating)
+        _ -> Error(Unsupported)
       }
-    _ -> Error("corrupt_archive")
+    _ -> Error(Corrupt)
   }
 }

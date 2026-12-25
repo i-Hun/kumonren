@@ -6,6 +6,7 @@
 
 import gleam/bool
 import gleam/dynamic/decode.{type Decoder}
+import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option}
 import gleam/result
@@ -24,15 +25,42 @@ import mcp_calls/read_server/http
 import mcp_calls/read_server/offer
 import pog
 
+/// Sends headers and a body once: no retry, no redirect. The body of the reply, or
+/// an error when none came.
 pub type Gateway =
-  ports.Gateway
+  fn(List(#(String, String)), String) -> Result(String, GatewayError)
+
+/// Why there is no reply. In both cases the call may have been sent.
+pub type GatewayError {
+  NoReply
+  ReplyNotText
+}
 
 /// The gateway at this address. A call ends after `timeout_ms`, with nobody
 /// knowing what became of it.
 pub fn gateway(url url: String, timeout_ms timeout_ms: Int) -> Gateway {
-  gateway.http(url, timeout_ms)
+  let send = gateway.http(url, timeout_ms)
+  fn(headers, body) {
+    use error <- result.map_error(send(headers, body))
+    case error {
+      ports.NoReply -> NoReply
+      ports.ReplyNotText -> ReplyNotText
+    }
+  }
 }
 
+fn gateway_to_port(gateway: Gateway) -> ports.Gateway {
+  fn(headers, body) {
+    use error <- result.map_error(gateway(headers, body))
+    case error {
+      NoReply -> ports.NoReply
+      ReplyNotText -> ports.ReplyNotText
+    }
+  }
+}
+
+/// What became of a call. After `Failed` and `NoAnswer` nobody knows whether
+/// the server did the work.
 pub type Outcome {
   /// What the model may see of the answer, as text.
   Answered(text: String)
@@ -56,22 +84,23 @@ pub fn output_schema_decoder() -> Decoder(OutputSchema) {
   output_schema.decoder()
 }
 
-/// The `tool` that a model wants to call and the `arguments`, an object, as the
-/// text that a person sees and a yes is for.
-pub fn read_call(text: String) -> Result(#(String, String), Nil) {
-  arguments.read_call(text)
+/// The text has not the shape of a call, or a number that the gateway would change.
+pub type UnreadableCall {
+  UnreadableCall(error: json.DecodeError)
 }
 
-/// Reads a list of calls, one on each line that is not blank, each as `read_call`
-/// does. An error is the number of the first line that is not a call.
-pub fn read_calls(text: String) -> Result(List(#(String, String)), Int) {
-  arguments.read_calls(text)
+/// The `tool` that a model wants to call and the `arguments`, an object, as the
+/// text that a person sees and a yes is for.
+pub fn read_call(text: String) -> Result(#(String, String), UnreadableCall) {
+  arguments.read_call(text) |> result.map_error(UnreadableCall)
 }
 
 /// The id of a call that `call_tool` made and its arguments, as `read_call`
 /// writes them, from what the gateway is about to send.
-pub fn read_params(params: String) -> Result(#(String, String), Nil) {
-  arguments.read_params(params)
+pub fn read_params(
+  params: String,
+) -> Result(#(String, String), UnreadableCall) {
+  arguments.read_params(params) |> result.map_error(UnreadableCall)
 }
 
 /// Sends one call through the gateway, once. `token` is that of the turn.
@@ -102,7 +131,7 @@ pub fn call_tool(
     output:,
     whole:,
   )
-  |> call_tool.handle(gateway, _)
+  |> call_tool.handle(gateway_to_port(gateway), _)
   |> result.map(fn(reply) {
     case reply {
       reply.Answered(text:) -> Answered(text:)
@@ -113,33 +142,47 @@ pub fn call_tool(
   |> result.unwrap(NoAnswer)
 }
 
+/// Why there is no text that offers the tools of a server.
+pub type ServerNotRead {
+  AddressMayHoldKey
+  /// The key has something else than visible ASCII characters.
+  KeyNotVisible
+  ServerFailed(read_server.Refusal)
+}
+
+/// What to tell the person who wants to offer the tools.
+pub fn server_not_read_to_string(problem: ServerNotRead) -> String {
+  case problem {
+    AddressMayHoldKey -> "the address may hold a key: give it as a header"
+    KeyNotVisible -> "a key has visible ASCII characters"
+    ServerFailed(refusal) -> read_server.refusal_to_string(refusal)
+  }
+}
+
 /// Asks a server for its tools and writes the text that would offer them, which
 /// a person reads and then publishes. A tool asks a person each time unless the
-/// server says that it only reads. `key` is the header with its key. The error
-/// says what is wrong.
+/// server says that it only reads, and alone when it says that it destroys. `key`
+/// is the header with its key. With `sign_in`, the client of the server's provider,
+/// each person gives a key of their own.
 pub fn read_server(
   url url: String,
   key key: List(#(String, String)),
-) -> Result(String, String) {
+  sign_in sign_in: Option(Json),
+) -> Result(String, ServerNotRead) {
   // The address becomes a part of the text.
   let has_secret = string.contains(url, "?") || string.contains(url, "@")
-  use <- bool.guard(
-    has_secret,
-    Error("the address may hold a key: give it as a header"),
-  )
+  use <- bool.guard(has_secret, Error(AddressMayHoldKey))
   // A line break would add a header.
   let is_visible = fn(key: #(String, String)) {
     string.to_utf_codepoints(key.1)
     |> list.map(string.utf_codepoint_to_int)
     |> list.all(fn(code) { code >= 32 && code < 127 })
   }
-  use <- bool.guard(
-    !list.all(key, is_visible),
-    Error("a key has visible ASCII characters"),
-  )
+  use <- bool.guard(!list.all(key, is_visible), Error(KeyNotVisible))
   http.ask(url, key)
   |> read_server.handle
-  |> result.map(fn(found) { offer.write(url, found.0, found.1) })
+  |> result.map(fn(found) { offer.write(url, found.0, sign_in, found.1) })
+  |> result.map_error(ServerFailed)
 }
 
 /// What the record says about a call that needs no yes.
@@ -154,11 +197,13 @@ pub type Earlier {
   TooMany
 }
 
+/// Why the record of a call could not be read or written.
 pub type Refusal {
   TryAgain
   Broken(detail: String)
 }
 
+/// Reads the record and writes nothing, so `New` permits no call.
 pub fn find_call(
   db: pog.Connection,
   turn_id turn_id: String,
@@ -186,9 +231,8 @@ pub fn may_open(
   |> result.map_error(refusal)
 }
 
-/// Writes down a call before it is sent. Only `New` permits it. `tool` is
-/// `server/tool`, `address` the one that the call opens and `limit` how many calls
-/// of this tool the turn may make.
+/// Writes down a call before it is sent. Only `New` permits it. It opens `address`,
+/// and the turn may make `limit` calls of this tool, a `server/tool`.
 pub fn start_call(
   db: pog.Connection,
   turn_id turn_id: String,
@@ -204,8 +248,7 @@ pub fn start_call(
   |> earlier
 }
 
-/// Keeps what a server answered to a call that a person allowed: `may_open` counts
-/// it as shown. The record of the call itself is not here.
+/// Keeps the answer to a call that a person allowed, for `may_open`.
 pub fn keep_answer(
   db: pog.Connection,
   turn_id turn_id: String,
@@ -243,29 +286,54 @@ fn earlier(
   |> result.map_error(refusal)
 }
 
-/// Whether the gateway may send this call: once, when `start_call` wrote it down
-/// and nobody closed it.
+/// Whether the gateway may send a call.
+pub type Passage {
+  /// This once.
+  LetThrough
+  HeldBack
+}
+
+/// Lets a call through once, when `start_call` wrote it down and nobody closed
+/// it.
 pub fn allow_call(
   db: pog.Connection,
   turn_id turn_id: String,
   call_id call_id: String,
   tool tool: String,
   arguments arguments: String,
-) -> Result(Bool, Refusal) {
+) -> Result(Passage, Refusal) {
   keep_call.Command(turn_id:, call_id:, tool:, arguments:)
   |> keep_call.allow(postgres.records(db), _)
+  |> result.map(fn(passage) {
+    case passage {
+      ports.LetThrough -> LetThrough
+      ports.HeldBack -> HeldBack
+    }
+  })
   |> result.map_error(refusal)
 }
 
-/// Ends a call that was not sent, so that nothing can send it later. `False` when
-/// the hub had let it through.
+/// Whether a call was closed without being sent.
+pub type Closing {
+  Closed
+  /// The hub had let it through, so it may have been sent, or it has a result.
+  NotClosed
+}
+
+/// Ends a call that was not sent, so that nothing can send it later.
 pub fn close_call(
   db: pog.Connection,
   turn_id turn_id: String,
   call_id call_id: String,
   result result: String,
-) -> Result(Bool, Refusal) {
+) -> Result(Closing, Refusal) {
   postgres.records(db).close(turn_id, call_id, result)
+  |> result.map(fn(closing) {
+    case closing {
+      ports.Closed -> Closed
+      ports.NotClosed -> NotClosed
+    }
+  })
   |> result.map_error(refusal)
 }
 

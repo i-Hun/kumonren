@@ -12,7 +12,7 @@ fn task() -> domain.NewTask {
     task_id: "t",
     title: "Title",
     body: "",
-    review_required: False,
+    acceptance: domain.NoReview,
     parents: [],
     assignee: option.None,
   )

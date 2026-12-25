@@ -11,12 +11,9 @@ import gleam/option.{None, Some}
 import gleam/string
 import history
 import hub/context.{type Context, Context}
-import hub/pages
-import hub/session_api
 import hub/support.{type Turn}
 import models
 import sessions
-import usage
 import wisp/simulate
 
 const stopping = #(200, "{\"state\":\"stopping\"}")
@@ -334,20 +331,4 @@ pub fn a_refused_request_is_not_repeated_after_stop_test() -> Nil {
   assert support.states(context, session) == [sessions.Stopped]
   let #(_, body) = support.read(context, session)
   assert string.contains(body, "\"settled_micro\":0,\"held_micro\":3039")
-}
-
-pub fn the_page_shows_a_stop_test() -> Nil {
-  let page = fn(state) {
-    pages.session(support.visit, "session", "key", support.nothing_shown(), [
-      session_api.Priced(
-        sessions.Entry(1, "Compare", Some(sessions.Turn("t-1", state)), None),
-        usage.TurnCost(0, 0),
-        None,
-        None,
-      ),
-    ])
-    |> simulate.read_body
-  }
-  assert string.contains(page(sessions.Stopping), "Stopping")
-  assert string.contains(page(sessions.Stopped), "Stopped")
 }

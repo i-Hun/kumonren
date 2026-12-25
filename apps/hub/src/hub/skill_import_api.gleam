@@ -1,4 +1,4 @@
-//// Import of skills from a repository or an uploaded archive (ADR-0068). An
+//// Import of skills from a repository or an uploaded archive (ADR-0092). An
 //// import only makes drafts: they are checked and reviewed like any other, and
 //// the MCP servers it names are connected by the usual steps.
 
@@ -7,7 +7,7 @@ import gleam/crypto
 import gleam/dynamic/decode
 import gleam/json.{type Json}
 import gleam/list
-import gleam/option.{type Option}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleam/time/calendar
@@ -15,6 +15,7 @@ import gleam/time/timestamp
 import hub/context.{type Context}
 import hub/reply
 import hub/skill_archive
+import hub/skill_archive/problem
 import hub/skill_replies
 import hub/skill_source
 import hub/skills.{Skill}
@@ -101,8 +102,8 @@ pub fn origin_json(origin: Option(#(skill_hub.Source, String))) -> Json {
 
 fn in_scope(request: Request, next: fn(String) -> Response) -> Response {
   case skill_replies.query(request, "scope") {
-    Ok(scope) -> next(scope)
-    Error(Nil) -> reply.problem("missing_scope", 422)
+    Some(scope) -> next(scope)
+    None -> reply.problem("missing_scope", 422)
   }
 }
 
@@ -123,7 +124,9 @@ fn wanted() -> decode.Decoder(Wanted) {
 }
 
 type Refused {
-  Fetch(word: String)
+  Fetch(skill_source.Problem)
+  Archive(problem.Problem)
+  NotBase64
   Package(skill_hub.PackageRefusal)
 }
 
@@ -131,9 +134,7 @@ fn read(
   context: Context,
   wanted: Wanted,
 ) -> Result(#(skill_hub.Source, skill_hub.Package), Refused) {
-  use #(bytes, entries) <- result.try(
-    files(context, wanted) |> result.map_error(Fetch),
-  )
+  use #(bytes, entries) <- result.try(files(context, wanted))
   let path = trim_slashes(wanted.path)
   let sha256 =
     crypto.hash(crypto.Sha256, bytes)
@@ -152,18 +153,26 @@ fn read(
 fn files(
   context: Context,
   wanted: Wanted,
-) -> Result(#(BitArray, List(skill_hub.Entry)), String) {
+) -> Result(#(BitArray, List(skill_hub.Entry)), Refused) {
   use bytes <- result.try(case wanted {
     FromGit(url:, commit:, ..) ->
       skill_source.fetch(context.skill_sources, url:, commit:)
+      |> result.map_error(Fetch)
     Uploaded(archive:, ..) ->
       bit_array.base64_decode(archive)
-      |> result.replace_error("invalid_archive")
+      |> result.replace_error(NotBase64)
   })
-  use entries <- result.map(skill_archive.read(bytes))
+  use entries <- result.map(
+    skill_archive.read(bytes) |> result.map_error(Archive),
+  )
   case wanted {
     // An archive of a commit holds everything in one directory of its own.
-    FromGit(..) -> #(bytes, list.filter_map(entries, skill_hub.below_top))
+    FromGit(..) -> #(
+      bytes,
+      list.filter_map(entries, fn(entry) {
+        skill_hub.below_top(entry) |> option.to_result(Nil)
+      }),
+    )
     Uploaded(..) -> #(bytes, entries)
   }
 }
@@ -176,14 +185,24 @@ fn trim_slashes(path: String) -> String {
 
 fn refused(refusal: Refused) -> Response {
   case refusal {
-    Fetch(word) -> {
-      let status = case word {
-        "source_unreachable" | "source_refused" -> 502
-        "too_large" -> 413
-        _ -> 422
+    Fetch(problem) -> {
+      let #(word, status) = case problem {
+        skill_source.CommitRequired -> #("commit_required", 422)
+        skill_source.InvalidUrl -> #("invalid_url", 422)
+        skill_source.HostNotAllowed -> #("host_not_allowed", 422)
+        skill_source.PrivateAddress -> #("private_address", 422)
+        skill_source.NotFoundAtSource -> #("not_found_at_source", 422)
+        skill_source.SourceRefused -> #("source_refused", 502)
+        skill_source.SourceUnreachable -> #("source_unreachable", 502)
+        skill_source.TooLarge -> #("too_large", 413)
       }
       reply.problem(word, status)
     }
+    Archive(problem.TooLarge) -> reply.problem("too_large", 413)
+    Archive(problem.TooManyFiles) -> reply.problem("too_many_files", 422)
+    Archive(problem.Unsupported) -> reply.problem("unsupported_archive", 422)
+    Archive(problem.Corrupt) -> reply.problem("corrupt_archive", 422)
+    NotBase64 -> reply.problem("invalid_archive", 422)
     Package(skill_hub.PackageRefusal(code:, path:, left_out:)) ->
       reply.ok(
         [

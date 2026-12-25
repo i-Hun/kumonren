@@ -222,24 +222,29 @@ fn assemble(
   })
 }
 
+/// The call has ended already, so its message says nothing new.
+type NotPending {
+  NotPending
+}
+
 fn take_index(
   pending: List(Running),
   index: Int,
-) -> Result(#(Running, List(Running)), Nil) {
+) -> Result(#(Running, List(Running)), NotPending) {
   case list.find(pending, fn(run) { run.index == index }) {
     Ok(run) ->
       Ok(#(run, list.filter(pending, fn(item) { item.index != index })))
-    Error(_) -> Error(Nil)
+    Error(_) -> Error(NotPending)
   }
 }
 
 fn take_pid(
   pending: List(Running),
   pid: process.Pid,
-) -> Result(#(Running, List(Running)), Nil) {
+) -> Result(#(Running, List(Running)), NotPending) {
   case list.find(pending, fn(run) { run.pid == pid }) {
     Ok(run) -> Ok(#(run, list.filter(pending, fn(item) { item.pid != pid })))
-    Error(_) -> Error(Nil)
+    Error(_) -> Error(NotPending)
   }
 }
 

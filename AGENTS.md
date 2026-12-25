@@ -7,7 +7,6 @@ Rules for coding agents. Read [docs/CODE.md](docs/CODE.md) before writing code.
 - One task is one slice and one pull request.
 - Copy the shape of `packages/sessions/src/sessions/accept_message/`. It is the sample slice.
 - If the task, an ADR and the code disagree, stop and say so. Do not redesign silently.
-- Do not read or copy `prototypes/`. It is old evidence, mostly Erlang.
 
 ## Never
 
@@ -32,7 +31,7 @@ Rules for coding agents. Read [docs/CODE.md](docs/CODE.md) before writing code.
 
 ## Commands
 
-Run them inside the package you changed. Tests of `packages/approvals`, `packages/audit`, `packages/files`, `packages/history`, `packages/images`, `packages/jobs`, `packages/mattermost`, `packages/mcp_calls`, `packages/mcp_hub`, `packages/memory`, `packages/models`, `packages/people`, `packages/questions`, `packages/registry`, `packages/rights`, `packages/sessions`, `packages/skill_hub`, `packages/storage`, `packages/tasks` and `packages/usage` need `DATABASE_URL` and `scripts/migrate.sh`.
+Run them inside the package you changed. Tests of `packages/api_keys`, `packages/approvals`, `packages/audit`, `packages/delegation`, `packages/files`, `packages/history`, `packages/images`, `packages/jobs`, `packages/mattermost`, `packages/mcp_calls`, `packages/mcp_hub`, `packages/memory`, `packages/models`, `packages/people`, `packages/questions`, `packages/registry`, `packages/rights`, `packages/sessions`, `packages/skill_hub`, `packages/storage`, `packages/tasks`, `packages/usage` and `packages/webhooks` need `DATABASE_URL` and `scripts/migrate.sh`.
 
 ```sh
 gleam format src test
@@ -42,7 +41,9 @@ gleam run -m squirrel        # after a change in *.sql, packages with SQL only
 python3 scripts/check_code.py  # from the repository root
 ```
 
-In `kumoren-ui/` (Node and pnpm versions in `package.json`; `pnpm e2e` needs a running hub at `E2E_BASE_URL`):
+In `kumoren-ui/` (Node and pnpm versions in `package.json`):
+
+For `pnpm e2e`, run `deploy/compose/up.sh` first, as `ui-e2e` does. Company sign-in tests need OpenSSL and free port 4461. They reuse the local images in a separate Compose project. With `E2E_BASE_URL` and `E2E_TOKEN` for an existing hub using `e2e/provider.ts`, Playwright excludes those tests because they need a separate hub with its own provider and database.
 
 ```sh
 pnpm install --frozen-lockfile

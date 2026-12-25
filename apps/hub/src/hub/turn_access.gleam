@@ -3,13 +3,14 @@
 import audit
 import gleam/http/request
 import gleam/list
-import gleam/option
+import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import hub/access
 import hub/context.{type Context}
 import hub/record
 import hub/reply
+import hub/split_guard
 import identity
 import sessions
 import wisp.{type Request, type Response}
@@ -19,16 +20,19 @@ const key_limit = 64
 const key_characters =
   "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
 
+/// Checks the token of the request against the turn in the path. Whether the
+/// engine still holds the turn is not asked here.
 pub fn require_turn(
   request: Request,
   context: Context,
   turn_id: String,
   next: fn(identity.Grant) -> Response,
 ) -> Response {
-  let token = reply.bearer(request) |> result.unwrap("")
+  let token = reply.bearer(request) |> option.unwrap("")
   require_proof(context, token, turn_id, next)
 }
 
+/// Like `require_turn`, for a token that did not come in the header.
 pub fn require_proof(
   context: Context,
   token: String,
@@ -94,15 +98,45 @@ pub fn require_person(
   grant: identity.Grant,
   next: fn() -> Response,
 ) -> Response {
-  let identity.Grant(session_id:, turn_id:, ..) = grant
-  case access.may_work(context, session_id) {
-    Ok(Nil) -> next()
+  case access.may_work(context, grant.session_id) {
+    Ok(Nil) -> require_open_split(context, grant, next)
     Error(access.Unknown) -> reply.problem("try_again", 503)
-    Error(access.NotActive) ->
-      case sessions.stop_turn(context.turns, session_id:, turn_id:) {
-        Ok(_) -> reply.refuse(sessions.TurnStopped)
-        Error(refusal) -> reply.refuse(refusal)
-      }
+    Error(access.NotActive) | Error(access.KeyEnded) -> stop(context, grant)
+  }
+}
+
+/// The part of a split does not outlive the lead turn, or the deadline
+/// (ADR-0080). It ends like a turn that was stopped.
+pub fn require_open_split(
+  context: Context,
+  grant: identity.Grant,
+  next: fn() -> Response,
+) -> Response {
+  case split_is_open(context, grant) {
+    Ok(True) -> next()
+    Ok(False) -> stop(context, grant)
+    Error(split_guard.Unread) -> reply.problem("try_again", 503)
+  }
+}
+
+/// True for a turn that is no part.
+fn split_is_open(
+  context: Context,
+  grant: identity.Grant,
+) -> Result(Bool, split_guard.Unread) {
+  let identity.Grant(session_id:, turn_id:, ..) = grant
+  use split <- result.try(split_guard.part_of(context, session_id, turn_id))
+  case split {
+    None -> Ok(True)
+    Some(split) -> split_guard.may_work(context, split)
+  }
+}
+
+fn stop(context: Context, grant: identity.Grant) -> Response {
+  let identity.Grant(session_id:, turn_id:, ..) = grant
+  case sessions.stop_turn(context.turns, session_id:, turn_id:) {
+    Ok(_) -> reply.refuse(sessions.TurnStopped)
+    Error(refusal) -> reply.refuse(refusal)
   }
 }
 
@@ -119,6 +153,7 @@ pub fn still_holds(context: Context, grant: identity.Grant) -> Bool {
   )
   == Ok(Nil)
   && access.may_work(context, grant.session_id) == Ok(Nil)
+  && split_is_open(context, grant) == Ok(True)
 }
 
 /// The engine asked for a tool that this turn does not have. The name it gave
@@ -137,6 +172,8 @@ pub fn tool_refused(context: Context, grant: identity.Grant) -> Nil {
   )
 }
 
+/// The key makes a repeat of the request known: 1 to 64 letters, digits, `-`
+/// and `_`.
 pub fn require_key(request: Request, next: fn(String) -> Response) -> Response {
   let key = request.get_header(request, "idempotency-key") |> result.unwrap("")
   case is_key(key) {
