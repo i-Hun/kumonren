@@ -79,6 +79,8 @@ test('the agent sends a letter only after a person approved it', async ({ page }
   await begin(page, 'Send a letter')
 
   const card = page.getByRole('region', { name: 'Allow send?' })
+  await expect(card.getByRole('definition')).toHaveText('Hello <b>Samara</b>')
+  await card.getByText('Exact text of the call').click()
   await expect(card.getByText('{"text":"Hello <b>Samara</b>"}')).toBeVisible()
   await expect(page.getByRole('status')).toHaveText('Waiting for your answer')
   await expect(page.getByText('Held for a person: it has not run')).toBeVisible()
