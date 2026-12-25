@@ -7,7 +7,6 @@ Rules for coding agents. Read [docs/CODE.md](docs/CODE.md) before writing code.
 - One task is one slice and one pull request.
 - Copy the shape of `packages/sessions/src/sessions/accept_message/`. It is the sample slice.
 - If the task, an ADR and the code disagree, stop and say so. Do not redesign silently.
-- Do not read or copy `prototypes/`. It is old evidence, mostly Erlang.
 
 ## Never
 
