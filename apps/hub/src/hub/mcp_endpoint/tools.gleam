@@ -1,4 +1,4 @@
-//// The four tools of Kumoren's MCP server: send, read, wait and stop. Each one
+//// The four tools of Kumonren's MCP server: send, read, wait and stop. Each one
 //// is an operation of a conversation that the public API has, so a key opens
 //// here what it opens there. No tool answers an approval or a question, and
 //// none gives a right.
@@ -58,7 +58,7 @@ pub fn all(models: List(String)) -> List(Tool) {
   [
     Tool(
       "send",
-      "Give work to the agent of Kumoren: sends a message in a conversation, which starts it if there is none. The agent works on its own; use wait for its answer.",
+      "Give work to the agent of Kumonren: sends a message in a conversation, which starts it if there is none. The agent works on its own; use wait for its answer.",
       [
         conversation,
         Argument("text", "string", "What you ask of the agent.", True),

@@ -168,7 +168,7 @@ pub fn write(
     |> result.replace_error(NotWholeBytes(path:)),
   )
   let digest = digest_of(content)
-  let side = "/tmp/kumoren-" <> digest_of(<<path:utf8, 0, digest:utf8>>)
+  let side = "/tmp/kumonren-" <> digest_of(<<path:utf8, 0, digest:utf8>>)
   write_from(run, path, side, content, digest, 0)
 }
 

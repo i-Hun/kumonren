@@ -72,7 +72,7 @@ pub fn servers(
 }
 
 /// Answers 404 to all but its own paths: `/airflow/NAME/mcp` for the gateway, and
-/// `/kumoren/NAME/authorize` and `/kumoren/NAME/token` after the path at which
+/// `/kumonren/NAME/authorize` and `/kumonren/NAME/token` after the path at which
 /// people open that Airflow.
 pub fn handle(request: Request, servers: Servers) -> Response {
   let Servers(servers) = servers
@@ -92,7 +92,7 @@ pub fn sign_in(servers: Servers, url: String) -> Option(Json) {
   |> option.map(fn(server) {
     let Installation(name:, public_url:, ..) = server.0
     let ours = fn(page) {
-      json.string(public_url <> "/kumoren/" <> name <> "/" <> page)
+      json.string(public_url <> "/kumonren/" <> name <> "/" <> page)
     }
     json.object([
       #("authorization_endpoint", ours("authorize")),

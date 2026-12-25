@@ -18,7 +18,7 @@ import mist
 
 const key = "a-test-word-a-test-word-a-test-word"
 
-const bank = "/v1/default/banks/kumoren"
+const bank = "/v1/default/banks/kumonren"
 
 type Seen {
   Seen(method: http.Method, path: String, authorization: String, body: String)

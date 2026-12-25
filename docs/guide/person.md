@@ -1,4 +1,4 @@
-# Use Kumoren
+# Use Kumonren
 
 Open the address that your company gave you and sign in. On your own computer it is <http://127.0.0.1:4000/app/> with the token from the install.
 
@@ -53,6 +53,6 @@ A task in review waits for a person: **Accept** it, or **Send back** with what t
 
 ## Elsewhere
 
-- **Mattermost or Slack:** open `/app/mattermost`, get a code and send `link CODE` to the bot of Kumoren. Then ask there, answer approvals with `approve CODE` or `deny CODE`, and write `stop` to stop.
+- **Mattermost or Slack:** open `/app/mattermost`, get a code and send `link CODE` to the bot of Kumonren. Then ask there, answer approvals with `approve CODE` or `deny CODE`, and write `stop` to stop.
 - **Work while you are away** (`/app/background`) lets agents finish what you asked for after your browser is closed.
 - **Keys for programs** (`/app/keys`) let your scripts ask your agent.

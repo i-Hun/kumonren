@@ -2,4 +2,4 @@
 
 Status: Superseded by [ADR-0021](0021-fully-open-source.md) (2026-12-20).
 
-Nothing remains valid: Kumoren is fully open source, no enterprise edition; this record sets no release gate.
+Nothing remains valid: Kumonren is fully open source, no enterprise edition; this record sets no release gate.

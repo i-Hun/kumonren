@@ -86,7 +86,7 @@ pub fn same(a: String, b: String) -> Bool {
 
 fn key(secret: Secret, use_for: String) -> BitArray {
   crypto.hmac(
-    <<"kumoren.people.":utf8, use_for:utf8>>,
+    <<"kumonren.people.":utf8, use_for:utf8>>,
     crypto.Sha256,
     secret.bytes,
   )

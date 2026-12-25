@@ -1,6 +1,6 @@
 //// Entries of the action log as the JSON of OTLP over HTTP for logs. Pure.
 //// The body of a record is the name of the action, the rest are attributes
-//// under `kumoren.audit.`. An entry holds codes and numbers, never a text of a
+//// under `kumonren.audit.`. An entry holds codes and numbers, never a text of a
 //// person. 64-bit numbers are strings: the JSON of OTLP differs here.
 
 import audit
@@ -19,12 +19,12 @@ const information = 9
 pub fn body(entries: List(audit.RecordedAction)) -> String {
   let scope =
     json.object([
-      #("scope", json.object([#("name", json.string("kumoren.audit"))])),
+      #("scope", json.object([#("name", json.string("kumonren.audit"))])),
       #("logRecords", json.array(entries, record)),
     ])
   let resource =
     json.object([
-      #("attributes", attributes([text("service.name", "kumoren-hub")])),
+      #("attributes", attributes([text("service.name", "kumonren-hub")])),
     ])
   json.object([
     #(
@@ -43,14 +43,14 @@ pub fn body(entries: List(audit.RecordedAction)) -> String {
 fn record(recorded: audit.RecordedAction) -> Json {
   let audit.RecordedAction(id:, action:, created_at:) = recorded
   let on_behalf_of = case action.on_behalf_of {
-    Some(person) -> [text("kumoren.audit.on_behalf_of", person)]
+    Some(person) -> [text("kumonren.audit.on_behalf_of", person)]
     None -> []
   }
   let facts =
     dict.to_list(action.facts)
     |> list.sort(fn(a, b) { string.compare(a.0, b.0) })
     |> list.map(fn(fact) {
-      let name = "kumoren.audit.fact." <> fact.0
+      let name = "kumonren.audit.fact." <> fact.0
       case fact.1 {
         audit.Number(value) -> number(name, value)
         audit.Code(value) -> text(name, value)
@@ -68,13 +68,13 @@ fn record(recorded: audit.RecordedAction) -> Json {
         list.flatten([
           [
             // A receiver drops a repeat by this number.
-            number("kumoren.audit.id", id),
-            text("kumoren.audit.actor", action_log.actor(action.actor)),
+            number("kumonren.audit.id", id),
+            text("kumonren.audit.actor", action_log.actor(action.actor)),
           ],
           on_behalf_of,
           [
-            text("kumoren.audit.target", action.target),
-            text("kumoren.audit.outcome", action_log.outcome(action.outcome)),
+            text("kumonren.audit.target", action.target),
+            text("kumonren.audit.outcome", action_log.outcome(action.outcome)),
           ],
           facts,
         ]),

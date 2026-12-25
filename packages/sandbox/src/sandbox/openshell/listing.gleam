@@ -14,7 +14,7 @@ import sandbox/domain.{type Name, type State}
 const name_limit = 19
 
 /// Keeps the whole name of a sandbox whose name OpenShell cannot take.
-pub const name_label = "kumoren.dev/name"
+pub const name_label = "kumonren.dev/name"
 
 /// What OpenShell calls the sandbox of this name: the name itself, or the
 /// beginning of its hash when it is too long.
