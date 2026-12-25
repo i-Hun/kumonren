@@ -8,6 +8,7 @@ import people/domain.{type Door, type Person}
 import people/ports
 import people/secret.{type Secret}
 
+/// `person_id` is used only when the person is new.
 pub type Command {
   Command(
     attempt: Attempt,
@@ -18,6 +19,7 @@ pub type Command {
   )
 }
 
+/// Why no session was started.
 pub type Refusal {
   /// Another browser began this sign-in, or it came back before.
   NotYours
@@ -40,10 +42,10 @@ pub fn handle(
     !secret.same(state, attempt.state(attempt)),
     Error(NotYours),
   )
-  use first <- result.try(
+  use return <- result.try(
     store.use_attempt(attempt.id(attempt)) |> result.map_error(Store),
   )
-  use <- bool.guard(!first, Error(NotYours))
+  use <- bool.guard(return == ports.RepeatedReturn, Error(NotYours))
   use confirmed <- result.try(
     provider.exchange(code, attempt) |> result.map_error(Provider),
   )
@@ -55,7 +57,7 @@ pub fn handle(
       issuer: provider.issuer,
       subject:,
       name: domain.shown_name(name, subject),
-      admitted: domain.enters_without_approval(door, subject),
+      admission: domain.admission(door, subject),
     )
   let session = ports.NewSession(id: secret.digest(secret), refresh_token:)
   use started <- result.try(

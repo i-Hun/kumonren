@@ -25,7 +25,7 @@ pub type Command {
 pub fn handle(records: Records, command: Command) -> Result(Bool, StoreError) {
   let Command(session_id:, server:, address:, written:) = command
   case page(address) {
-    Error(Nil) -> Ok(False)
+    Error(NotAPage(_)) -> Ok(False)
     Ok(page) -> {
       let by_person = list.any(written, person_names(_, page))
       use <- bool.guard(by_person, Ok(True))
@@ -35,17 +35,22 @@ pub fn handle(records: Records, command: Command) -> Result(Bool, StoreError) {
   }
 }
 
+/// The text is not an address of a page.
+type NotAPage {
+  NotAPage(text: String)
+}
+
 /// How an address may begin. The model chooses freely among these, and nothing
 /// after them: with every free choice it could tell a host something.
 const beginnings = ["https://", "http://", "https://www.", "http://www."]
 
 /// What is left of an address without its beginning, without the place inside of
 /// the page, which no host gets, and without one slash at the end.
-fn page(address: String) -> Result(String, Nil) {
+fn page(address: String) -> Result(String, NotAPage) {
   use rest <- result.try(case address {
     "https://www." <> rest | "http://www." <> rest -> Ok(rest)
     "https://" <> rest | "http://" <> rest -> Ok(rest)
-    _ -> Error(Nil)
+    _ -> Error(NotAPage(address))
   })
   let page = before(rest, "#")
   let page = case string.ends_with(page, "/") {
@@ -54,7 +59,7 @@ fn page(address: String) -> Result(String, Nil) {
   }
   case uri.parse("https://" <> encoded(page)) {
     Ok(Uri(userinfo: None, host: Some(host), ..)) if host != "" -> Ok(page)
-    _ -> Error(Nil)
+    _ -> Error(NotAPage(address))
   }
 }
 
@@ -172,6 +177,7 @@ fn links(markdown: String, opened: String) -> List(String) {
   use base <- list.flat_map(bases)
   use target <- list.filter_map(targets)
   uri.merge(base, target)
+  |> result.replace_error(NotAPage(uri.to_string(target)))
   |> result.try(fn(address) { uri.to_string(address) |> page })
 }
 
@@ -179,7 +185,7 @@ fn links(markdown: String, opened: String) -> List(String) {
 const bracket = "\u{0001}"
 
 /// The address of a link, without its title.
-fn target(after: String) -> Result(Uri, Nil) {
+fn target(after: String) -> Result(Uri, NotAPage) {
   before(after, ")")
   |> before(" ")
   |> string.replace(bracket, ")")
@@ -188,6 +194,7 @@ fn target(after: String) -> Result(Uri, Nil) {
   |> string.replace(">", "")
   |> encoded
   |> uri.parse
+  |> result.replace_error(NotAPage(after))
 }
 
 fn before(text: String, mark: String) -> String {

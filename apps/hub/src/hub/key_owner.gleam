@@ -24,7 +24,7 @@ pub fn or_service(
   fn(id) {
     case api_keys.key_of_principal(id) {
       Ok(_) -> Ok(service)
-      Error(Nil) -> person(id)
+      Error(_) -> person(id)
     }
   }
 }

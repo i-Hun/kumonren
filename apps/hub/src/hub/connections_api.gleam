@@ -101,25 +101,25 @@ pub fn finish(request: Request, context: Context, server: String) -> Response {
   use visit <- sign_in.require_visit(request, context)
   let query = wisp.get_query(request)
   let returned = {
-    use attempt <- result.try(
+    use attempt <- option.then(
       cookies.signed(request, context, cookie_name)
-      |> result.try(attempt_cookie.unstamp),
+      |> option.then(attempt_cookie.unstamp),
     )
-    use state <- result.try(list.key_find(query, "state"))
+    use state <- option.map(list.key_find(query, "state") |> option.from_result)
     // Without a code the provider or the person said no.
     let code = list.key_find(query, "code") |> option.from_result
-    Ok(#(attempt, state, code))
+    #(attempt, state, code)
   }
   let run = connect_run.read(request, context)
   let ended = case returned {
-    Error(Nil) -> Ok("attempt_refused")
-    Ok(#(_, _, None)) -> {
+    None -> Ok("attempt_refused")
+    Some(#(_, _, None)) -> {
       let word = list.key_find(query, "error") |> result.unwrap("")
       wisp.log_warning("connections: " <> server <> " refused" <> plain(word))
       Ok("provider_refused")
     }
-    Ok(#(attempt, state, Some(code))) ->
-      exchange(context, server, visit.person, result.is_error(run), #(
+    Some(#(attempt, state, Some(code))) ->
+      exchange(context, server, visit.person, option.is_none(run), #(
         attempt,
         state,
         code,
@@ -134,8 +134,8 @@ pub fn finish(request: Request, context: Context, server: String) -> Response {
     }
   }
   let next = case run {
-    Ok(_) -> connect_run.path
-    Error(Nil) -> "/app/connections?result=" <> result
+    Some(_) -> connect_run.path
+    None -> "/app/connections?result=" <> result
   }
   wisp.redirect(next) |> put(request, context, "", 0)
 }
@@ -202,9 +202,15 @@ fn put(
   attempt: String,
   seconds: Int,
 ) -> Response {
-  let company = option.is_some(context.company)
   let value = attempt_cookie.stamp(attempt, seconds)
-  cookies.put(response, request, company, cookie_name, value, seconds)
+  cookies.put(
+    response,
+    request,
+    cookies.users(context),
+    cookie_name,
+    value,
+    seconds,
+  )
 }
 
 /// The key of the person is gone at once, also from a server that they may no

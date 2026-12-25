@@ -2,6 +2,9 @@
 //// along it, and `hub/company` checks with it that the callback path of the
 //// settings is free.
 
+import gleam/option.{type Option, None, Some}
+
+/// Who serves a path. The method is not looked at here.
 pub type Route {
   PublicApi(path: List(String))
   WebUi(path: List(String))
@@ -16,11 +19,12 @@ pub type Route {
   Turn(id: String, action: String)
 }
 
-pub fn find(path: List(String)) -> Result(Route, Nil) {
+/// `None` for a path that the hub does not serve.
+pub fn find(path: List(String)) -> Option(Route) {
   case path {
     // First, so that no other clause can serve a public route.
-    ["api", "v1", ..path] -> Ok(PublicApi(path:))
-    ["app", ..path] -> Ok(WebUi(path:))
+    ["api", "v1", ..path] -> Some(PublicApi(path:))
+    ["app", ..path] -> Some(WebUi(path:))
     []
     | ["login"]
     | ["login", "company"]
@@ -36,15 +40,15 @@ pub fn find(path: List(String)) -> Result(Route, Nil) {
     | ["session", _]
     | ["session", _, "turns", _, "stop"]
     | ["session", _, "turns", _, "approvals", _]
-    | ["session", _, "turns", _, "questions", _] -> Ok(Page)
-    ["connections", "callback", server] -> Ok(ConnectionCallback(server:))
-    ["healthz"] -> Ok(Health)
-    [".well-known", "jwks.json"] -> Ok(PublicKeys)
+    | ["session", _, "turns", _, "questions", _] -> Some(Page)
+    ["connections", "callback", server] -> Some(ConnectionCallback(server:))
+    ["healthz"] -> Some(Health)
+    [".well-known", "jwks.json"] -> Some(PublicKeys)
     ["internal", "v1", "sandbox-operations", step]
       if step == "admit" || step == "finish"
-    -> Ok(SandboxOperation(step:))
-    ["internal", "v1", "turns", "claim"] -> Ok(ClaimTurn)
-    ["internal", "v1", "turns", id, action] -> Ok(Turn(id:, action:))
-    _ -> Error(Nil)
+    -> Some(SandboxOperation(step:))
+    ["internal", "v1", "turns", "claim"] -> Some(ClaimTurn)
+    ["internal", "v1", "turns", id, action] -> Some(Turn(id:, action:))
+    _ -> None
   }
 }

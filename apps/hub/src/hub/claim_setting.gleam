@@ -2,15 +2,20 @@
 //// one person engines work on at once.
 
 import gleam/int
+import gleam/option.{type Option, None, Some}
 import gleam/result
+import hub/company
 import sessions
 
+/// The claim settings of the hub.
 pub type Claims {
   Claims(seconds: Int, turns_per_person: Int)
 }
 
 /// An error names the variable.
-pub fn read(get: fn(String) -> Result(String, Nil)) -> Result(Claims, String) {
+pub fn read(
+  get: fn(String) -> Option(String),
+) -> Result(Claims, company.Problem) {
   // A renewal comes every third of it, and that takes at least a second.
   use seconds <- result.try(number(
     get,
@@ -30,18 +35,18 @@ pub fn read(get: fn(String) -> Result(String, Nil)) -> Result(Claims, String) {
 }
 
 fn number(
-  get: fn(String) -> Result(String, Nil),
+  get: fn(String) -> Option(String),
   name: String,
   default default: Int,
   from minimum: Int,
   to maximum: Int,
-) -> Result(Int, String) {
+) -> Result(Int, company.Problem) {
   case get(name) {
-    Error(Nil) -> Ok(default)
-    Ok(text) ->
+    None -> Ok(default)
+    Some(text) ->
       case int.parse(text) {
         Ok(number) if number >= minimum && number <= maximum -> Ok(number)
-        _ -> Error(name)
+        _ -> Error(company.Invalid(name))
       }
   }
 }

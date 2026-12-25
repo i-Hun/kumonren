@@ -15,6 +15,8 @@ import hub/company_people
 import hub/context.{type Context}
 import hub/mcp/tools_support.{type Hub, Hub, Works}
 import hub/router
+import hub/support
+import hub/web_ui
 import mcp_hub
 import people
 import wisp.{type Request, type Response}
@@ -48,7 +50,7 @@ fn switch_off(hub: Hub, name: String) -> Nil {
       mcp_hub.catalog(hub.db),
       scope: "company",
       name:,
-      enabled: False,
+      to: mcp_hub.off,
       person: "local",
     )
   Nil
@@ -115,6 +117,10 @@ fn sign_in_again(
 fn passes(response: Response) -> #(String, String) {
   assert response.status == 200
   let assert Ok("0; url=" <> address) = response.get_header(response, "refresh")
+  provider(address)
+}
+
+fn provider(address: String) -> #(String, String) {
   let assert Ok(address) = uri.parse(address)
   assert address.host == Some("login.example")
   let assert Some(query) = address.query
@@ -142,6 +148,52 @@ fn connected(context: Context, cookies: Cookies) -> List(String) {
   let assert Ok(#(person, _)) = string.split_once(rest, "\"")
   let assert Ok(kept) = mcp.keys.connected(person)
   list.map(kept, fn(one) { one.0 }) |> list.sort(string.compare)
+}
+
+const advance_path = "/api/v1/login/accounts"
+
+pub fn the_web_interface_advances_only_a_signed_run_test() -> Nil {
+  use context, #(first, second, _) <- with_servers
+  let ui = web_ui.Ui("", "index", "default-src 'none'")
+  let context = context.Context(..context, web_ui: Some(ui))
+  let #(next, cookies) = sign_in(context, "/login/company?to=app")
+  let #(page, unchanged) = open(context, cookies, next <> "?to=//evil.example")
+  assert location(page) == "/app/accounts"
+  assert unchanged == cookies
+  let #(me, _) = open(context, cookies, "/api/v1/me")
+  let key = support.text_of(simulate.read_body(me), "form_key")
+  let request =
+    simulate.request(Post, advance_path <> "?address=//evil.example")
+  let #(refused, after) = send(context, cookies, request)
+  assert refused.status == 403
+  assert after == cookies
+  let request = api_session_support.with_key(request, key)
+  let nobody = dict.delete(cookies, "__Host-kumoren")
+  assert send(context, nobody, request).0.status == 401
+  let advance = fn(cookies) {
+    let #(answer, after) = send(context, cookies, request)
+    assert answer.status == 200
+    assert response.get_header(answer, "cache-control") == Ok("no-store")
+    #(simulate.read_body(answer), after)
+  }
+  let without = dict.delete(cookies, "__Host-kumoren_accounts")
+  assert advance(without) == #("{\"address\":\"/app/\"}", without)
+  let #(step, cookies) = advance(cookies)
+  assert support.text_of(step, "server") == first
+  assert provider(support.text_of(step, "address")).0 == first
+  // Go on without the first provider.
+  let #(step, cookies) = advance(cookies)
+  assert support.text_of(step, "server") == second
+  let #(server, state) = provider(support.text_of(step, "address"))
+  assert server == second
+  let #(back, cookies) =
+    open(context, cookies, return(server, state, "code=good"))
+  let #(page, cookies) = open(context, cookies, location(back))
+  assert location(page) == "/app/accounts"
+  let #(done, cookies) = advance(cookies)
+  assert done == "{\"address\":\"/app/\"}"
+  assert !dict.has_key(cookies, "__Host-kumoren_accounts")
+  assert connected(context, cookies) == [second]
 }
 
 pub fn one_sign_in_connects_every_account_test() -> Nil {

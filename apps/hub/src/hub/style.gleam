@@ -15,6 +15,7 @@ form { margin: 0.75rem 0; }
 label + button { margin-left: 0.5rem; }
 "
 
+/// The policy of the pages allows no style but this one.
 pub fn sheet() -> Response {
   wisp.ok()
   |> wisp.set_header("content-type", "text/css; charset=utf-8")

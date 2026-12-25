@@ -4,10 +4,12 @@ import gleam/result
 import rights/domain
 import rights/ports
 
+/// The question of one call. Nothing about it is remembered.
 pub type Command {
   Command(person: String, action: domain.Action, scope: String)
 }
 
+/// Only `Ok(Nil)` is a yes.
 pub fn handle(
   store: ports.Store,
   command: Command,

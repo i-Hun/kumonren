@@ -5,7 +5,7 @@
 
 import gleam/bool
 import gleam/list
-import gleam/option
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/attempt_cookie.{type Home, AwayPage, NewInterface, OldPages}
@@ -49,9 +49,9 @@ pub fn begin(
   use <- bool.guard(!is_possible(ctx), response)
   // The last provider of a way without an end did not send the browser back. It
   // may be broken, so it has no turn this time.
-  let tried = case cookies.signed(request, ctx, name) |> result.map(open) {
-    Ok(Run(tried: [last, ..], ..)) -> [last]
-    Ok(Run(tried: [], ..)) | Error(Nil) -> []
+  let tried = case cookies.signed(request, ctx, name) |> option.map(open) {
+    Some(Run(tried: [last, ..], ..)) -> [last]
+    Some(Run(tried: [], ..)) | None -> []
   }
   keep(response, request, Run(home:, tried:))
 }
@@ -66,17 +66,17 @@ pub fn keep(response: Response, request: Request, run: Run) -> Response {
   cookies.put(
     response,
     request,
-    True,
+    cookies.OfCompany,
     name,
     attempt_cookie.stamp(value, seconds),
     remembered_seconds,
   )
 }
 
-pub fn read(request: Request, ctx: Context) -> Result(Run, Nil) {
+pub fn read(request: Request, ctx: Context) -> Option(Run) {
   cookies.signed(request, ctx, name)
-  |> result.try(attempt_cookie.unstamp)
-  |> result.map(parse)
+  |> option.then(attempt_cookie.unstamp)
+  |> option.map(parse)
 }
 
 /// Also one that is over.
@@ -98,5 +98,5 @@ fn parse(value: String) -> Run {
 
 pub fn clear(response: Response, request: Request, ctx: Context) -> Response {
   use <- bool.guard(!is_possible(ctx), response)
-  cookies.put(response, request, True, name, "", 0)
+  cookies.put(response, request, cookies.OfCompany, name, "", 0)
 }

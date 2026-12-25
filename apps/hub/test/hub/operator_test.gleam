@@ -1,44 +1,17 @@
 //// The commands for people on a real database. One test: an installation has one
 //// first administrator.
 
-import gleam/bit_array
-import gleam/crypto
+import audit
 import gleam/option.{None}
 import gleam/result
 import gleam/string
+import hub/action_log_support as log
+import hub/company_people
 import hub/operator.{Disable, Enable, ListPeople, NameAdministrator}
 import hub/support
-import people.{type Person}
+import people
 import pog
 import rights
-
-/// Somebody of a company who has just signed in.
-fn someone(db: pog.Connection, name: String) -> Person {
-  let subject = crypto.strong_random_bytes(8) |> bit_array.base16_encode
-  let word = people.Confirmed(subject:, name:, refresh_token: None)
-  let provider =
-    people.custom_provider(
-      issuer: "https://login.example",
-      fresh_seconds: 300,
-      grant_secret: "a secret of the tests",
-      grant_url: fn(_, _) { Ok("https://login.example") },
-      sign_in_url: fn(_) { Ok("https://login.example") },
-      exchange: fn(_, _) { Ok(word) },
-      refresh: fn(_, _) { Ok(word) },
-    )
-  let attempt = people.new_attempt()
-  let state = people.attempt_state(attempt)
-  let assert Ok(people.SignedIn(person:, ..)) =
-    people.sign_in_company(
-      people.postgres(db),
-      provider,
-      door: people.Everybody(first_administrator: None),
-      attempt:,
-      state:,
-      code: "code",
-    )
-  person
-}
 
 fn administers(db: pog.Connection, person: String) -> Bool {
   rights.check(
@@ -55,8 +28,8 @@ pub fn the_installation_names_and_shuts_out_people_test() -> Nil {
   let store = rights.postgres(db)
   let local = people.local_user.id
   let assert Ok(_) = rights.first_administrator(store, person: local)
-  let ann = someone(db, "Ann").id
-  let bob = someone(db, "Bob\n\u{1b}[2J").id
+  let ann = company_people.someone(db, "Ann").id
+  let bob = company_people.someone(db, "Bob\n\u{1b}[2J").id
 
   // The local user leaves when the company comes.
   let assert Ok(_) = operator.run(db, NameAdministrator(ann))
@@ -66,6 +39,7 @@ pub fn the_installation_names_and_shuts_out_people_test() -> Nil {
   let assert Error(_) = operator.run(db, NameAdministrator(bob))
   assert !administers(db, bob)
 
+  let start = log.mark(db)
   let assert Ok(_) = operator.run(db, Disable(ann))
   assert people.is_active(people.postgres(db), person_id: ann) == Ok(False)
   assert !administers(db, ann)
@@ -73,6 +47,11 @@ pub fn the_installation_names_and_shuts_out_people_test() -> Nil {
   let assert Ok(_) = operator.run(db, NameAdministrator(bob))
   let assert Ok(_) = operator.run(db, Enable(ann))
   assert !administers(db, ann)
+  assert log.who(log.targeting(log.after(db, start), "person/" <> ann))
+    == [
+      #("person.disabled", audit.Installation, None, audit.Done),
+      #("person.enabled", audit.Installation, None, audit.Done),
+    ]
 
   let assert Ok(text) = operator.run(db, ListPeople)
   assert string.contains(text, ann <> "  signed out  \"Ann\"")
@@ -94,6 +73,8 @@ pub fn nobody_unknown_is_named_or_shut_out_test() -> Nil {
 pub fn a_command_is_read_whole_test() -> Nil {
   assert operator.parse(["people"]) == Ok(ListPeople)
   assert operator.parse(["disable", "ann"]) == Ok(Disable("ann"))
-  assert operator.parse(["disable"]) == Error(Nil)
-  assert operator.parse(["disable", "ann", "bob"]) == Error(Nil)
+  assert operator.parse(["disable"])
+    == Error(operator.UnknownCommand(["disable"]))
+  assert operator.parse(["disable", "ann", "bob"])
+    == Error(operator.UnknownCommand(["disable", "ann", "bob"]))
 }

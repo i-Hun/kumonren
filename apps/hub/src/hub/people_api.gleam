@@ -26,6 +26,11 @@ import wisp.{type Request, type Response}
 
 const company = "company"
 
+type Decision {
+  Admit
+  ShutOut
+}
+
 /// Why there is no answer, or why nothing was changed.
 type Stop {
   Rights(rights.Refusal)
@@ -98,18 +103,23 @@ pub fn decide(
 ) -> Response {
   use body <- wisp.require_json(request)
   case values, decode.run(body, decode.at(["admitted"], decode.bool)) {
-    [member], Ok(admitted) ->
-      case decided(context, person, member, admitted) {
+    [member], Ok(admitted) -> {
+      let decision = case admitted {
+        True -> Admit
+        False -> ShutOut
+      }
+      case decided(context, person, member, decision) {
         Ok(fields) -> reply.ok(fields, 200)
         Error(stop) -> {
-          let action = case admitted {
-            True -> "person.enabled"
-            False -> "person.disabled"
+          let action = case decision {
+            Admit -> "person.enabled"
+            ShutOut -> "person.disabled"
           }
           // The id in the path is the text of the caller and is not kept.
           refuse(stop, context, person, action, "person")
         }
       }
+    }
     [_], Error(_) -> reply.problem("invalid_body", 422)
     _, _ -> wisp.not_found()
   }
@@ -119,14 +129,14 @@ fn decided(
   context: Context,
   person: Person,
   member: String,
-  admitted: Bool,
+  decision: Decision,
 ) -> Result(List(#(String, Json)), Stop) {
-  use fields <- result.try(change(context, person, member, admitted))
-  case admitted {
-    True -> Ok(fields)
+  use fields <- result.try(change(context, person, member, decision))
+  case decision {
+    Admit -> Ok(fields)
     // Once more: whoever came back from a provider before the commit still
     // counted as active and kept a key.
-    False ->
+    ShutOut ->
       mcp_hub.person_keys.forget(context.db, member)
       |> result.replace(fields)
       |> result.map_error(Database)
@@ -139,7 +149,7 @@ fn change(
   context: Context,
   person: Person,
   member: String,
-  admitted: Bool,
+  decision: Decision,
 ) -> Result(List(#(String, Json)), Stop) {
   use tx <- storage.transaction(context.db, on_failure: Database)
   let store = rights.in_transaction(tx)
@@ -149,10 +159,10 @@ fn change(
     rights.require_administrator(store, person: person.id)
     |> result.map_error(Rights),
   )
-  use Nil <- result.try(case admitted {
+  use Nil <- result.try(case decision {
     // Asked again: the change may have waited for somebody who took the role of
     // this administrator away. `shut_out` asks under its lock.
-    True -> {
+    Admit -> {
       use Nil <- result.try(
         people.enable(everybody, person_id: member, by:)
         |> result.map_error(People),
@@ -160,7 +170,7 @@ fn change(
       rights.require_administrator(store, person: person.id)
       |> result.map_error(Rights)
     }
-    False -> {
+    ShutOut -> {
       use Nil <- result.try(
         people.disable(everybody, person_id: member, by:)
         |> result.map_error(People),
@@ -193,7 +203,7 @@ fn unrevoked(failed: key_revocation.Unrevoked) -> Stop {
   Database(case failed {
     key_revocation.Keys(api_keys.TryAgain) -> storage.Unavailable
     key_revocation.Keys(api_keys.Failed(detail:)) -> storage.Defect(detail:)
-    key_revocation.Unrecorded(failure) -> failure
+    key_revocation.NotStored(failure) -> failure
   })
 }
 

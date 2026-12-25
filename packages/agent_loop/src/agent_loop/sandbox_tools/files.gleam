@@ -57,10 +57,58 @@ case \"$1\" in */*)
 esac
 cat \"$2\" > \"$1\""
 
-/// The bytes of a file of up to `limit` bytes, or what to tell the model. The
+/// Why a file was not read or not written as asked.
+pub type FileProblem {
+  NotSent(handler.CommandTooLong)
+  /// The sandbox gave no output. After `Unavailable` a command may still run.
+  NoOutput(Failure)
+  TookTooLong(path: String)
+  NoFile(path: String)
+  TooLarge(path: String, bytes: Int, limit: Int)
+  CommandFailed(printed: String, exit_code: Int)
+  NoSize(path: String, printed: String)
+  ChangedMeanwhile(path: String)
+  DamagedPart(path: String)
+  /// The content to write ends inside a byte.
+  NotWholeBytes(path: String)
+  /// The content to write has no bytes where its next part should be.
+  NoSuchPart(path: String)
+}
+
+/// What to tell the model.
+pub fn problem_to_string(problem: FileProblem) -> String {
+  case problem {
+    NotSent(too_long) -> handler.too_long_to_string(too_long)
+    NoOutput(failure) -> handler.failure_to_string(failure)
+    TookTooLong(path:) -> path <> " took too long"
+    NoFile(path:) -> path <> " is missing or not a regular file"
+    TooLarge(path:, bytes:, limit:) ->
+      path
+      <> " has "
+      <> int.to_string(bytes)
+      <> " bytes, the limit is "
+      <> int.to_string(limit)
+      <> ": make a smaller one"
+    CommandFailed(printed:, exit_code:) ->
+      printed <> "\n[exit code " <> int.to_string(exit_code) <> "]"
+    NoSize(path:, printed:) -> "no size of " <> path <> ": " <> printed
+    ChangedMeanwhile(path:) ->
+      path <> " changed while it was read: try again when nothing writes to it"
+    DamagedPart(path:) ->
+      "a part of " <> path <> " came back damaged: try again"
+    NotWholeBytes(path:) -> "the content for " <> path <> " is not whole bytes"
+    NoSuchPart(path:) -> "no such part of the content for " <> path
+  }
+}
+
+/// The bytes of a file of up to `limit` bytes. The
 /// file may change meanwhile: its digest is taken before the first part and must
 /// be the digest of the whole.
-pub fn read(run: Run, path: String, limit: Int) -> Result(BitArray, String) {
+pub fn read(
+  run: Run,
+  path: String,
+  limit: Int,
+) -> Result(BitArray, FileProblem) {
   use printed <- result.try(ask(run, path, measure, [int.to_string(limit)]))
   let measured = {
     use #(size, digest) <- result.try(string.split_once(printed, "\n"))
@@ -68,24 +116,14 @@ pub fn read(run: Run, path: String, limit: Int) -> Result(BitArray, String) {
     #(size, string.slice(digest, 0, 64))
   }
   use #(size, digest) <- result.try(
-    measured |> result.replace_error("no size of " <> path <> ": " <> printed),
+    measured |> result.replace_error(NoSize(path:, printed:)),
   )
   use <- bool.guard(size == 0, Ok(<<>>))
-  use <- bool.guard(
-    size > limit,
-    Error(
-      path
-      <> " has "
-      <> int.to_string(size)
-      <> " bytes, the limit is "
-      <> int.to_string(limit)
-      <> ": make a smaller one",
-    ),
-  )
+  use <- bool.guard(size > limit, Error(TooLarge(path:, bytes: size, limit:)))
   use content <- result.try(parts(run, path, size, <<>>))
   case digest_of(content) == digest {
     True -> Ok(content)
-    False -> Error(changed(path))
+    False -> Error(ChangedMeanwhile(path:))
   }
 }
 
@@ -94,7 +132,7 @@ fn parts(
   path: String,
   size: Int,
   read: BitArray,
-) -> Result(BitArray, String) {
+) -> Result(BitArray, FileProblem) {
   let offset = bit_array.byte_size(read)
   use <- bool.guard(offset >= size, Ok(read))
   let wanted = int.min(read_bytes, size - offset)
@@ -106,9 +144,9 @@ fn parts(
       // A shorter part means a shorter file. It also must not repeat for ever.
       case bit_array.byte_size(bytes) == wanted {
         True -> parts(run, path, size, <<read:bits, bytes:bits>>)
-        False -> Error(changed(path))
+        False -> Error(ChangedMeanwhile(path:))
       }
-    Error(Nil) -> Error("a part of " <> path <> " came back damaged: try again")
+    Error(Nil) -> Error(DamagedPart(path:))
   }
 }
 
@@ -118,17 +156,16 @@ fn digest_of(content: BitArray) -> String {
   |> string.lowercase
 }
 
-fn changed(path: String) -> String {
-  path <> " changed while it was read: try again when nothing writes to it"
-}
-
-/// Replaces a file and makes the directories to it. An error is what to tell the
-/// model. The old file stays until all parts of the new content are there.
-pub fn write(run: Run, path: String, content: BitArray) -> Result(Nil, String) {
+/// Replaces a file and makes the directories to it. The old file stays until all parts of the new content are there.
+pub fn write(
+  run: Run,
+  path: String,
+  content: BitArray,
+) -> Result(Nil, FileProblem) {
   let size = bit_array.byte_size(content)
   use content <- result.try(
     bit_array.slice(content, 0, size)
-    |> result.replace_error("the content for " <> path <> " is not whole bytes"),
+    |> result.replace_error(NotWholeBytes(path:)),
   )
   let digest = digest_of(content)
   let side = "/tmp/kumoren-" <> digest_of(<<path:utf8, 0, digest:utf8>>)
@@ -142,12 +179,12 @@ fn write_from(
   content: BitArray,
   digest: String,
   offset: Int,
-) -> Result(Nil, String) {
+) -> Result(Nil, FileProblem) {
   let left = bit_array.byte_size(content) - offset
   let size = int.min(write_bytes, left)
   use bytes <- result.try(
     bit_array.slice(content, offset, size)
-    |> result.replace_error("no such part of the content for " <> path),
+    |> result.replace_error(NoSuchPart(path:)),
   )
   let arguments = [
     side,
@@ -169,19 +206,20 @@ fn ask(
   path: String,
   script: String,
   arguments: List(String),
-) -> Result(String, String) {
+) -> Result(String, FileProblem) {
   let command =
     commands.with_arguments(script, [commands.file(path), ..arguments])
-  use command <- result.try(handler.fitting(command))
-  use output <- result.try(
-    run(command, commands.file_seconds) |> result.map_error(handler.failure),
+  use command <- result.try(
+    handler.fitting(command) |> result.map_error(NotSent),
   )
-  case output.timed_out, output.exit_code {
-    True, _ -> Error(path <> " took too long")
-    False, 0 -> Ok(output.text)
-    False, code if code == commands.no_file ->
-      Error(path <> " is missing or not a regular file")
-    False, code ->
-      Error(output.text <> "\n[exit code " <> int.to_string(code) <> "]")
+  use output <- result.try(
+    run(command, commands.file_seconds) |> result.map_error(NoOutput),
+  )
+  case output.ending, output.exit_code {
+    ports.TimedOut, _ -> Error(TookTooLong(path:))
+    ports.Exited, 0 -> Ok(output.text)
+    ports.Exited, code if code == commands.no_file -> Error(NoFile(path:))
+    ports.Exited, code ->
+      Error(CommandFailed(printed: output.text, exit_code: code))
   }
 }

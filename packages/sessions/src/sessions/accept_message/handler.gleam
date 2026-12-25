@@ -5,6 +5,7 @@ import sessions/domain.{type Receipt}
 import sessions/ports.{type MessageStore}
 import sessions/refusal.{type Refusal}
 
+/// The request as it came. `handle` checks every value.
 pub type Command {
   Command(
     session_id: String,
@@ -15,6 +16,8 @@ pub type Command {
   )
 }
 
+/// Checks the message and stores it. The same key with the same text gives the
+/// first receipt again.
 pub fn handle(
   store: MessageStore,
   command: Command,

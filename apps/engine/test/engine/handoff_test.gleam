@@ -1,3 +1,4 @@
+import agent_loop
 import engine/fake_hub
 import engine/hub_client.{type Call}
 import engine/personal_script as personal
@@ -17,7 +18,7 @@ pub fn a_paid_reply_is_saved_without_starting_its_tool_test() -> Nil {
           personal.bash("change")
         }
         "release" -> Ok(#(200, "{}"))
-        _ -> Error(Nil)
+        _ -> fake_hub.no_reply
       }
     })
   let end =
@@ -25,7 +26,7 @@ pub fn a_paid_reply_is_saved_without_starting_its_tool_test() -> Nil {
       hub.send,
       personal.claimed,
       0,
-      finish_batches: True,
+      steer_policy: agent_loop.finish_batches,
       draining: fn() { process.named(gate) == Error(Nil) },
     )
   assert end == turn.Handoff
@@ -44,13 +45,17 @@ pub fn stop_wins_even_when_a_claim_arrives_after_shutdown_test() -> Nil {
     case call.key {
       "release" -> personal.turn_stopped
       "stopped" -> Ok(#(200, "{}"))
-      _ -> Error(Nil)
+      _ -> fake_hub.no_reply
     }
   }
   let claimed = hub_client.Turn(..personal.claimed, reports: ["a", "b"])
-  assert turn.run(send, claimed, 0, finish_batches: False, draining: fn() {
-      True
-    })
+  assert turn.run(
+      send,
+      claimed,
+      0,
+      steer_policy: agent_loop.skip_batches,
+      draining: fn() { True },
+    )
     == turn.Stopped
   assert personal.received(calls) == ["release", "stopped"]
 }
@@ -63,7 +68,7 @@ pub fn handoff_waits_for_a_renewal_already_on_the_wire_test() -> Nil {
   let saved = process.new_subject()
   let release = process.new_subject()
   let finished = process.new_subject()
-  let hub = fake_hub.start(fn(_, _) { Error(Nil) })
+  let hub = fake_hub.start(fn(_, _) { fake_hub.no_reply })
   let send = fn(call: Call) {
     case fake_hub.action(call) {
       "model-calls" -> process.call_forever(model, fn(reply) { reply })
@@ -84,9 +89,13 @@ pub fn handoff_waits_for_a_renewal_already_on_the_wire_test() -> Nil {
   }
   process.spawn(fn() {
     let end =
-      turn.run(send, personal.claimed, 0, finish_batches: False, draining: fn() {
-        process.named(gate) == Error(Nil)
-      })
+      turn.run(
+        send,
+        personal.claimed,
+        0,
+        steer_policy: agent_loop.skip_batches,
+        draining: fn() { process.named(gate) == Error(Nil) },
+      )
     process.send(finished, end)
   })
   let assert Ok(answer) = process.receive(model, 1000)

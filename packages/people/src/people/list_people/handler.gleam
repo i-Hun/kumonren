@@ -6,10 +6,12 @@ import gleam/time/timestamp.{type Timestamp}
 import people/domain.{type Person}
 import people/ports
 
+/// Somebody who signed in or asked to, and whether they may work now.
 pub type Listed {
   Listed(person: Person, status: Status, created_at: Timestamp)
 }
 
+/// Being disabled comes first: such a person may not sign in either.
 pub type Status {
   /// No administrator has let them in yet.
   Waiting
@@ -19,6 +21,7 @@ pub type Status {
   Disabled
 }
 
+/// Checks no right: the caller does.
 pub fn handle(store: ports.Store) -> Result(List(Listed), ports.StoreError) {
   use known <- result.map(store.list_people())
   list.map(known, fn(known) {

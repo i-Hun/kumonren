@@ -234,7 +234,7 @@ fn recording(
       }
     },
     steering: fn() { Ok(quiet()) },
-    finish_batches: False,
+    steer_policy: domain.SkipBatches,
   )
 }
 

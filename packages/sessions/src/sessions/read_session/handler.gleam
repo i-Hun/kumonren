@@ -5,10 +5,13 @@ import sessions/domain
 import sessions/ports.{type StoreError, type TurnStore}
 import sessions/refusal.{type Refusal}
 
+/// The session as it was asked for; `handle` checks the id.
 pub type Command {
   Command(session_id: String)
 }
 
+/// All messages with their turns, in the order of the messages. The caller
+/// checks who may see them.
 pub fn handle(
   store: TurnStore,
   command: Command,
@@ -19,6 +22,7 @@ pub fn handle(
   store.read(request) |> result.map_error(store_refusal)
 }
 
+/// What one turn is now, by its id alone.
 pub fn turn(
   read: fn(String) -> Result(domain.State, StoreError),
   turn_id: String,

@@ -7,6 +7,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import people/domain
 import people/ports
+import people/secret
 import people/vault
 
 pub type Refusal {
@@ -49,7 +50,7 @@ pub fn may_start(
     None -> Error(NotSignedIn)
     Some(ports.Known(standing: domain.ShutOut, ..))
     | Some(ports.Known(standing: domain.Waiting, ..)) -> Error(Disabled)
-    Some(ports.Known(person:, vouched:, ..)) -> {
+    Some(ports.Known(person:, standing: domain.Admitted, vouched:, ..)) -> {
       let fresh = is_fresh(vouched, provider)
       case vouched, asked {
         _, _ if person.issuer == domain.local_issuer -> Ok(MayStart)
@@ -154,7 +155,7 @@ fn open(
   case vault.open(provider.vault, person.id, sealed) {
     Ok(token) -> refresh(grants, provider, person, sealed, token)
     // The secret of the hub changed.
-    Error(Nil) ->
+    Error(secret.NotOpened) | Error(secret.NotText) ->
       grants.lose(person.id, sealed)
       |> result.replace(WithoutGrant)
       |> result.map_error(Store)

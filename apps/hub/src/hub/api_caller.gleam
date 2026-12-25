@@ -25,6 +25,7 @@ import wisp.{type Request, type Response}
 /// browser send the cookie, but it cannot know the key.
 pub const form_key_header = "x-form-key"
 
+/// A request that was let in, and by what.
 pub type Caller {
   /// Whoever has the token acts as the local user.
   TokenHolder
@@ -48,6 +49,7 @@ pub type Shown {
   Secret(secret: String)
 }
 
+/// Whom the request is for. The holder of the token is the local user.
 pub fn person(caller: Caller) -> Person {
   case caller {
     TokenHolder -> people.local_user
@@ -151,6 +153,7 @@ pub fn require_person(
   }
 }
 
+/// Lets the request through to `next`, or answers why not.
 pub fn require(
   request: Request,
   context: Context,
@@ -162,6 +165,7 @@ pub fn require(
   }
 }
 
+/// The refusal as JSON with its code.
 pub fn answer(refused: Refused) -> Response {
   let answer = reply.problem(refused.code, refused.status)
   case refused.status {
@@ -171,6 +175,7 @@ pub fn answer(refused: Refused) -> Response {
   }
 }
 
+/// A wrong token is refused, even when a good cookie comes with it.
 pub fn shown(
   request: HttpRequest(body),
   context: Context,
@@ -178,7 +183,7 @@ pub fn shown(
 ) -> Result(Shown, Refused) {
   case request.get_header(request, "authorization") {
     Ok(_) -> {
-      let token = reply.bearer(request) |> result.unwrap("")
+      let token = reply.bearer(request) |> option.unwrap("")
       case reply.has_token(request, context.access_token) {
         True -> Ok(Token)
         False ->
@@ -189,9 +194,10 @@ pub fn shown(
       }
     }
     Error(Nil) ->
-      cookies.session(request, context)
-      |> result.map(Cookie)
-      |> result.map_error(fn(_) { unauthorized(context, target) })
+      case cookies.session(request, context) {
+        Some(secret) -> Ok(Cookie(secret))
+        None -> Error(unauthorized(context, target))
+      }
   }
 }
 
@@ -214,9 +220,20 @@ pub fn check_form_key(
   }
 }
 
+/// Nobody knows now whether the caller may go on.
+pub type NotChecked {
+  /// The store of the sessions gave no answer.
+  SessionNotChecked(detail: String)
+  /// The store of the keys gave no answer.
+  KeyNotChecked(api_keys.Trouble)
+}
+
 /// May an answer that stays open go on. An error says nothing about it: ask
 /// again, and send nothing until then.
-pub fn still_admitted(context: Context, caller: Caller) -> Result(Bool, Nil) {
+pub fn still_admitted(
+  context: Context,
+  caller: Caller,
+) -> Result(Bool, NotChecked) {
   case caller {
     TokenHolder -> Ok(True)
     Program(key:, ..) ->
@@ -224,7 +241,7 @@ pub fn still_admitted(context: Context, caller: Caller) -> Result(Bool, Nil) {
         Ok(found) -> Ok(found == Some(#(key, api_keys.Works)))
         Error(trouble) -> {
           key_session.log(trouble)
-          Error(Nil)
+          Error(KeyNotChecked(trouble))
         }
       }
     Browser(cookie:, ..) ->
@@ -232,7 +249,7 @@ pub fn still_admitted(context: Context, caller: Caller) -> Result(Bool, Nil) {
         Ok(holds) -> Ok(holds)
         Error(refusal) ->
           case refusal {
-            people.TryAgain(_) -> Error(Nil)
+            people.TryAgain(detail:) -> Error(SessionNotChecked(detail))
             people.NotSignedIn
             | people.AttemptRefused
             | people.ProviderRefused(_)

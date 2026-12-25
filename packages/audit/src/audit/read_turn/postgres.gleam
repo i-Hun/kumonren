@@ -54,5 +54,7 @@ fn read_row(
     facts: row.facts,
     created_at: row.created_at,
   )
-  |> result.map_error(storage.Defect)
+  |> result.map_error(fn(defect) {
+    storage.Defect(domain.row_defect_to_string(defect))
+  })
 }

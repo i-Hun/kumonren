@@ -1,12 +1,14 @@
 //// Rules of a session and its turns. Pure: no database, clock, network, process.
 
 import gleam/bool
-import gleam/option.{type Option, None, Some}
+import gleam/option.{type Option}
 import gleam/string
 import sessions/values
 
+/// Characters of one user message.
 pub const text_limit = 32_000
 
+/// Characters of an answer, and of its private draft.
 pub const answer_limit = 200_000
 
 /// A user message that passed every rule. Only `message` can build one.
@@ -33,6 +35,7 @@ pub fn turn_sandbox_name(turn_id: String) -> String {
 /// otherwise: one on their disk, the others in sandboxes of their own.
 pub const turns_per_person = 10
 
+/// Why a value was refused before it reached the store.
 pub type Invalid {
   InvalidSessionId
   InvalidRequestKey
@@ -61,6 +64,7 @@ pub type Stored {
   AlreadyThere(sequence: Int, text: String)
 }
 
+/// The place of the message in its session.
 pub type Receipt {
   /// The message is new.
   Accepted(sequence: Int)
@@ -68,6 +72,7 @@ pub type Receipt {
   Replayed(sequence: Int)
 }
 
+/// Checks every value and gives the first problem. The text is kept as it came.
 pub fn message(
   session_id session_id: String,
   request_key request_key: String,
@@ -89,36 +94,48 @@ pub fn message(
   Ok(Message(session_id:, request_key:, text:, sandbox_name:))
 }
 
+/// The checked id.
 pub fn session_id(message: Message) -> String {
   message.session_id
 }
 
+/// What makes a repeat of the message known.
 pub fn request_key(message: Message) -> String {
   message.request_key
 }
 
+/// The text as it came, with its spaces.
 pub fn text(message: Message) -> String {
   message.text
 }
 
+/// A name that a sandbox can have, or `per_turn_sandbox`.
 pub fn sandbox_name(message: Message) -> String {
   message.sandbox_name
 }
 
+/// The request key belongs to the message with this sequence and another text.
+pub type KeyTaken {
+  KeyTaken(sequence: Int)
+}
+
 /// A request key belongs to one text. The same key with another text is refused.
-pub fn receipt(message: Message, stored: Stored) -> Result(Receipt, Nil) {
+pub fn receipt(message: Message, stored: Stored) -> Result(Receipt, KeyTaken) {
   case stored {
     Added(sequence:) -> Ok(Accepted(sequence))
     AlreadyThere(sequence:, text:) if text == message.text ->
       Ok(Replayed(sequence))
-    AlreadyThere(..) -> Error(Nil)
+    AlreadyThere(sequence:, ..) -> Error(KeyTaken(sequence))
   }
 }
 
+/// A checked request to open a turn. Only `open` can build one.
 pub opaque type Open {
   Open(turn_id: String, session_id: String, message_sequence: Int)
 }
 
+/// Checks every value and gives the first problem. Whether the message exists,
+/// the store says.
 pub fn open(
   turn_id turn_id: String,
   session_id session_id: String,
@@ -130,32 +147,45 @@ pub fn open(
   Ok(Open(turn_id:, session_id:, message_sequence:))
 }
 
+/// Turn id, session id and message sequence.
 pub fn open_parts(request: Open) -> #(String, String, Int) {
   #(request.turn_id, request.session_id, request.message_sequence)
 }
 
+/// A checked request for work. Only `claim` can build one.
 pub opaque type Claim {
-  Claim(claim_key: String, lease_seconds: Int, per_session: Bool)
+  Claim(claim_key: String, lease_seconds: Int, sandboxes: Sandboxes)
 }
 
+/// Whether the installation runs the work of a session in a sandbox.
+pub type Sandboxes {
+  WithSandboxes
+  WithoutSandboxes
+}
+
+/// Checks every value and gives the first problem.
 pub fn claim(
   claim_key claim_key: String,
   lease_seconds lease_seconds: Int,
-  sandboxes per_session: Bool,
+  sandboxes sandboxes: Sandboxes,
 ) -> Result(Claim, Invalid) {
   use <- bool.guard(!values.is_id(claim_key), Error(InvalidClaimKey))
   use <- bool.guard(!values.is_lease(lease_seconds), Error(InvalidLease))
-  Ok(Claim(claim_key:, lease_seconds:, per_session:))
+  Ok(Claim(claim_key:, lease_seconds:, sandboxes:))
 }
 
-pub fn claim_parts(request: Claim) -> #(String, Int, Bool) {
-  #(request.claim_key, request.lease_seconds, request.per_session)
+/// Claim key, lease in seconds and whether there are sandboxes.
+pub fn claim_parts(request: Claim) -> #(String, Int, Sandboxes) {
+  #(request.claim_key, request.lease_seconds, request.sandboxes)
 }
 
+/// A checked request to extend a lease. Only `renew` can build one.
 pub opaque type Renew {
   Renew(turn_id: String, claim_number: Int, lease_seconds: Int)
 }
 
+/// Checks every value and gives the first problem. Whether the claim is live,
+/// the store says.
 pub fn renew(
   turn_id turn_id: String,
   claim_number claim_number: Int,
@@ -167,10 +197,13 @@ pub fn renew(
   Ok(Renew(turn_id:, claim_number:, lease_seconds:))
 }
 
+/// Turn id, claim number and lease in seconds.
 pub fn renew_parts(request: Renew) -> #(String, Int, Int) {
   #(request.turn_id, request.claim_number, request.lease_seconds)
 }
 
+/// A checked request to end a turn with an answer. Only `complete` can build
+/// one.
 pub opaque type Complete {
   Complete(
     turn_id: String,
@@ -180,6 +213,8 @@ pub opaque type Complete {
   )
 }
 
+/// The answer must not be blank; the draft may be empty. Each may have
+/// `answer_limit` characters.
 pub fn complete(
   turn_id turn_id: String,
   claim_number claim_number: Int,
@@ -205,6 +240,7 @@ pub fn complete(
   Ok(Complete(turn_id:, claim_number:, answer:, private_draft:))
 }
 
+/// Turn id, claim number, answer and private draft.
 pub fn complete_parts(request: Complete) -> #(String, Int, String, String) {
   #(
     request.turn_id,
@@ -214,10 +250,14 @@ pub fn complete_parts(request: Complete) -> #(String, Int, String, String) {
   )
 }
 
+/// A checked request to end a turn without an answer. Only `fail` can build
+/// one.
 pub opaque type Fail {
   Fail(turn_id: String, claim_number: Int, code: String)
 }
 
+/// `code` is 1 to 64 lower-case letters, digits and `_`, so no text of a model
+/// or a person gets in.
 pub fn fail(
   turn_id turn_id: String,
   claim_number claim_number: Int,
@@ -229,14 +269,18 @@ pub fn fail(
   Ok(Fail(turn_id:, claim_number:, code:))
 }
 
+/// Turn id, claim number and code.
 pub fn fail_parts(request: Fail) -> #(String, Int, String) {
   #(request.turn_id, request.claim_number, request.code)
 }
 
+/// A checked wish of a person to stop a turn. Only `stop` can build one.
 pub opaque type Stop {
   Stop(session_id: String, turn_id: String)
 }
 
+/// The session comes along, so that nobody stops a turn of another one by its
+/// id.
 pub fn stop(
   session_id session_id: String,
   turn_id turn_id: String,
@@ -246,14 +290,18 @@ pub fn stop(
   Ok(Stop(session_id:, turn_id:))
 }
 
+/// Session id and turn id.
 pub fn stop_parts(request: Stop) -> #(String, String) {
   #(request.session_id, request.turn_id)
 }
 
+/// A checked word of an engine that it stopped. Only `confirm` can build one.
 pub opaque type Confirm {
   Confirm(turn_id: String, claim_number: Int)
 }
 
+/// The claim need not be live any more, but it has to be the last one of the
+/// turn.
 pub fn confirm(
   turn_id turn_id: String,
   claim_number claim_number: Int,
@@ -263,28 +311,34 @@ pub fn confirm(
   Ok(Confirm(turn_id:, claim_number:))
 }
 
+/// Turn id and claim number.
 pub fn confirm_parts(request: Confirm) -> #(String, Int) {
   #(request.turn_id, request.claim_number)
 }
 
+/// A checked request to read a session. Only `read` can build one.
 pub opaque type Read {
   Read(session_id: String)
 }
 
+/// Checks the id only. Who may read the session, the caller checks.
 pub fn read(session_id session_id: String) -> Result(Read, Invalid) {
   use <- bool.guard(!values.is_id(session_id), Error(InvalidSessionId))
   Ok(Read(session_id:))
 }
 
+/// The checked id.
 pub fn read_session_id(request: Read) -> String {
   request.session_id
 }
 
+/// The same id when it is valid.
 pub fn read_turn(turn_id turn_id: String) -> Result(String, Invalid) {
   use <- bool.guard(!values.is_id(turn_id), Error(InvalidTurnId))
   Ok(turn_id)
 }
 
+/// What became of the request to open a turn.
 pub type Opened {
   /// The turn is new.
   Opened(turn_id: String)
@@ -294,6 +348,8 @@ pub type Opened {
   Queued
 }
 
+/// `claim_number` grows with every claim of the turn, so a late engine is
+/// recognised.
 pub type Claimed {
   Claimed(
     turn_id: String,
@@ -306,17 +362,21 @@ pub type Claimed {
   NothingToClaim
 }
 
+/// `CompletedBefore` answers a repeat. With `SteeringPending` nothing was
+/// written: a correction is unread.
 pub type Completed {
   Completed
   CompletedBefore
   SteeringPending
 }
 
+/// `TurnFailedBefore` answers a repeat with the same code.
 pub type Failed {
   TurnFailed
   TurnFailedBefore
 }
 
+/// What a stop did. A repeat gets the answer that is true now.
 pub type StopOutcome {
   /// The wish is stored. The engine that holds the turn still has to stop.
   StopAsked
@@ -324,6 +384,7 @@ pub type StopOutcome {
   StoppedNow
 }
 
+/// The turn is stopped. `StopConfirmedBefore` answers a repeat.
 pub type StopConfirmed {
   StopConfirmed
   StopConfirmedBefore
@@ -341,17 +402,26 @@ pub type State {
   Failed(code: String)
 }
 
+/// The turn that a message opened, as it is now.
 pub type Turn {
   Turn(turn_id: String, state: State)
 }
 
+/// One message. `correction` is there only for a correction and says
+/// whether its turn has recorded it.
 pub type Entry {
   Entry(
     sequence: Int,
     text: String,
     turn: Option(Turn),
-    correction_read: Option(Bool),
+    correction: Option(Correction),
   )
+}
+
+/// Whether the running turn has recorded the correction for its model.
+pub type Correction {
+  AlreadyRead
+  NotYetRead
 }
 
 /// Why a decision under lock refused the request. It never carries the text.
@@ -371,30 +441,4 @@ pub type Refusal {
   StopNotRequested
   /// The same claim key raced another claim. Repeat with the same key.
   Retry
-}
-
-/// The state stored as text, or the defect of an impossible row.
-pub fn state(
-  state_text state_text: String,
-  stop_requested stop_requested: Bool,
-  failure_code failure_code: Option(String),
-  answer answer: Option(String),
-  private_draft private_draft: Option(String),
-) -> Result(State, String) {
-  case state_text, stop_requested, failure_code, answer, private_draft {
-    "running", False, None, None, None -> Ok(Running)
-    "running", True, None, None, None -> Ok(Stopping)
-    "running", _, _, _, _ ->
-      Error("running turn has an answer or a failure code")
-    "done", False, None, Some(body), Some(draft) -> Ok(Done(body, draft))
-    "done", _, _, _, _ ->
-      Error("done turn needs an answer and a draft, without a code or a stop")
-    "failed", False, Some(code), None, None -> Ok(Failed(code))
-    "failed", _, _, _, _ ->
-      Error("failed turn needs exactly one code, no answer and no stop")
-    "stopped", True, None, None, None -> Ok(Stopped)
-    "stopped", _, _, _, _ ->
-      Error("stopped turn needs a stop request, without an answer or a code")
-    _, _, _, _, _ -> Error("unknown turn state")
-  }
 }

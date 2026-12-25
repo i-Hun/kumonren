@@ -139,7 +139,7 @@ fn assign(
     task_id:,
     seen:,
     assignee:,
-    acceptance: shared.acceptance(assignee),
+    acceptance: shared.acceptance(board, assignee),
   )
   |> repeated
 }

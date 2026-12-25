@@ -5,7 +5,7 @@ import gleam/bit_array
 import gleam/list
 import gleam/result
 import gleam/string
-import protobuf.{type Fields} as wire
+import protobuf.{type Fields, type Malformed} as wire
 import sandbox/domain.{type Denial, Denial}
 
 const second = 1_000_000_000
@@ -16,21 +16,33 @@ pub fn time(at: Int) -> BitArray {
 }
 
 /// Keeps the refused connections and requests of the answer.
-pub fn denials(answer: Fields) -> Result(List(Denial), Nil) {
+pub fn denials(answer: Fields) -> Result(List(Denial), Malformed) {
   wire.get_all(answer, 1)
   |> list.try_map(wire.read)
   |> result.map(list.filter_map(_, denial))
 }
 
+/// Why a line of the log tells of no refusal.
+type NotDenial {
+  NotText
+  WithoutTime(Malformed)
+  AnotherEvent
+}
+
 /// Security events have a level of their own and begin with their kind, such as
 /// `NET:OPEN [MED] DENIED /usr/bin/curl(64) -> example.com:443 [...]`.
-fn denial(line: Fields) -> Result(Denial, Nil) {
-  use text <- result.try(bit_array.to_string(wire.get_bytes(line, 5)))
+fn denial(line: Fields) -> Result(Denial, NotDenial) {
+  use text <- result.try(
+    bit_array.to_string(wire.get_bytes(line, 5))
+    |> result.replace_error(NotText),
+  )
   let network =
     string.starts_with(text, "NET:") || string.starts_with(text, "HTTP:")
   let refused =
     string.contains(text, "] DENIED") || string.contains(text, "] BLOCKED")
-  use time <- result.try(wire.read(wire.get_bytes(line, 102)))
+  use time <- result.try(
+    wire.read(wire.get_bytes(line, 102)) |> result.map_error(WithoutTime),
+  )
   case wire.get_bytes(line, 3) == <<"OCSF":utf8>> && network && refused {
     True ->
       Ok(Denial(
@@ -38,6 +50,6 @@ fn denial(line: Fields) -> Result(Denial, Nil) {
         // One denial is one line of the log, whatever its host is called.
         text: string.replace(text, "\n", " "),
       ))
-    False -> Error(Nil)
+    False -> Error(AnotherEvent)
   }
 }

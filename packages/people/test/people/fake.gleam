@@ -45,9 +45,9 @@ pub fn calls(subject: Calls) -> List(String) {
 /// Everything works and there is nobody yet.
 pub fn store(calls: Calls) -> ports.Store {
   ports.Store(
-    use_attempt: fn(_) { done(calls, "use_attempt", True) },
+    use_attempt: fn(_) { done(calls, "use_attempt", ports.FirstReturn) },
     start_session: fn(new, _) {
-      let ports.NewPerson(id:, issuer:, subject:, name:, admitted: _) = new
+      let ports.NewPerson(id:, issuer:, subject:, name:, ..) = new
       done(
         calls,
         "start_session",
@@ -55,14 +55,16 @@ pub fn store(calls: Calls) -> ports.Store {
       )
     },
     read_session: fn(_) { done(calls, "read_session", None) },
-    ask_provider: fn(_) { done(calls, "ask_provider", True) },
+    ask_provider: fn(_) { done(calls, "ask_provider", ports.ThisRequest) },
     stop_asking: fn(_) { done(calls, "stop_asking", Nil) },
-    confirm: fn(_, _) { done(calls, "confirm", True) },
+    confirm: fn(_, _) { done(calls, "confirm", ports.Kept) },
     refuse: fn(_) { done(calls, "refuse", Nil) },
     seen: fn(_) { done(calls, "seen", Nil) },
     end_session: fn(_) { done(calls, "end_session", Nil) },
     sign_out: fn(_) { done(calls, "sign_out", Nil) },
-    set_disabled: fn(_, _, _) { done(calls, "set_disabled", True) },
+    set_account: fn(_, _, _) {
+      done(calls, "set_account", ports.AccountChanged)
+    },
     read_person: fn(_) { done(calls, "read_person", None) },
     list_people: fn() { done(calls, "list_people", []) },
     grants: grants(calls),

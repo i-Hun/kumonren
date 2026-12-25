@@ -1,8 +1,8 @@
 //// The task board of a team, for its current members. Anybody else gets the
 //// answer for a team that is not there.
 ////
-//// A person accepts what the agent did: the agent has no route to this board,
-//// and `team_board/settle` only brings a task to review.
+//// The agent has no route to this board. `team_board/settle` brings a task whose turn
+//// is done to review, where a person accepts it, or with full autonomy to its end.
 
 import audit
 import gleam/bool
@@ -112,7 +112,7 @@ fn add(board: Board, task_id: String, wanted: New) -> Result(Bool, Problem) {
     task_id:,
     title: wanted.title,
     body: wanted.body,
-    acceptance: shared.acceptance(wanted.assignee),
+    acceptance: shared.acceptance(board, wanted.assignee),
     parents: wanted.waits_for,
     assignee: wanted.assignee,
   )
