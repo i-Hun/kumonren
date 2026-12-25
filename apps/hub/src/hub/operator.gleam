@@ -27,6 +27,7 @@ import pog
 import rights
 import sessions
 import storage
+import webhooks
 
 /// Who is written in the record of the rights.
 const installation = "installation"
@@ -364,6 +365,9 @@ fn revoke_keys(tx: pog.Connection, person_id: String) -> Result(Nil, String) {
     |> result.map_error(string.inspect),
   )
   use id <- list.try_each(revoked)
+  use Nil <- result.try(
+    webhooks.turn_off(tx, key_id: id) |> result.map_error(string.inspect),
+  )
   let entry =
     record.action(
       audit.Installation,

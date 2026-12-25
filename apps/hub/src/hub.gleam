@@ -21,6 +21,8 @@ import hub/mattermost/poller
 import hub/mcp/gateway as mcp_gateway
 import hub/mcp/operator as mcp_operator
 import hub/mcp/settings as mcp_settings
+import hub/memory_indexer
+import hub/memory_setting
 import hub/objects_setting
 import hub/operator
 import hub/public_api
@@ -32,12 +34,14 @@ import hub/sandbox_reaper
 import hub/stop_closer
 import hub/team_board/settle
 import hub/traces/exporter
+import hub/webhook/post
 import jobs
 import mist
 import people
 import pog
 import rights
 import storage
+import webhooks
 import wisp
 import wisp/wisp_mist
 
@@ -47,6 +51,20 @@ pub fn main() -> Nil {
   let outcome = case argv.load().arguments {
     [] -> serve()
     ["replay", turn_id] -> offline(turn_id)
+    ["rebuild-memory-index"] -> {
+      use setting <- result.try(config.command_setting(memory_setting.required))
+      use db <- result.try(one_connection())
+      let others =
+        config.command_setting(memory_setting.others(_, setting))
+        |> list.map(result.map(_, memory_setting.engine(_, db)))
+      memory_indexer.rebuild(
+        db,
+        memory_setting.engine(setting, db),
+        others,
+        patience: memory_indexer.patience,
+      )
+      |> result.map(io.println)
+    }
     ["server", ..arguments] ->
       case mcp_operator.parse(arguments) {
         Ok(command) -> {
@@ -75,7 +93,8 @@ pub fn main() -> Nil {
             <> " | limit person ID MICRO|none | limit team NAME MICRO|none"
             <> " | server ..."
             <> " | settle REQUEST_ID MODEL INPUT_TOKENS OUTPUT_TOKENS COST_MICRO | audit [AFTER_ID]"
-            <> " | sandboxes | objects | bucket | maintenance | rights-now | restored RIGHTS_FILE | restored --without-rights",
+            <> " | sandboxes | objects | bucket | maintenance | rights-now | restored RIGHTS_FILE | restored --without-rights"
+            <> " | rebuild-memory-index",
           )
       }
   }
@@ -173,6 +192,13 @@ fn start(config: Config) -> Result(Nil, String) {
           None -> tree
         }
       }
+      let indexer = fn(tree) {
+        case context.memory_engine {
+          Some(engine) ->
+            supervisor.add(tree, memory_indexer.supervised(db, engine))
+          None -> tree
+        }
+      }
       let second_surface = fn(tree) {
         case context.mattermost {
           Some(_) -> supervisor.add(tree, poller.supervised(context))
@@ -187,12 +213,17 @@ fn start(config: Config) -> Result(Nil, String) {
         }
       }
       let tasks = maintenance.tasks()
+      let notices = case context.webhooks {
+        Some(settings) -> [webhooks.worker(db, settings, post.send)]
+        None -> []
+      }
       let tree =
         supervisor.new(supervisor.RestForOne)
         |> supervisor.add(pog.supervised(pool))
         |> supervisor.add(stop_closer.supervised(context.turns))
         |> supervisor.add(settle.supervised(context))
         |> reaper
+        |> indexer
         // Before the pages: a hub that is ready answers the gateway too.
         |> list.fold(gateway, _, supervisor.add)
         |> supervisor.add(mist.supervised(http))
@@ -201,7 +232,10 @@ fn start(config: Config) -> Result(Nil, String) {
         |> company
         |> supervisor.add(jobs.supervised(
           config.database_url,
-          list.map(tasks, maintenance.worker(_, db, context.bucket)),
+          list.append(
+            notices,
+            list.map(tasks, maintenance.worker(_, db, context.bucket)),
+          ),
         ))
         |> supervisor.add(maintenance.supervised(db, tasks))
         // The last one: nothing restarts with it.

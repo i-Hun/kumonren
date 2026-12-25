@@ -2,7 +2,8 @@
 
 import gleam/bool
 import gleam/list
-import gleam/option.{type Option}
+import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
 import gleam/time/timestamp.{type Timestamp}
 
@@ -16,6 +17,16 @@ pub type Origin {
   Written(author: String)
   /// A copy that its author shared. `source_id` is the personal record.
   Shared(author: String, source_id: String)
+  /// The agent of the author wrote it for them in this turn.
+  ByAgent(author: String, turn_id: String)
+}
+
+/// Where a personal record without a source is from.
+pub fn written(author: String, turn: Option(String)) -> Origin {
+  case turn {
+    Some(turn_id) -> ByAgent(author:, turn_id:)
+    None -> Written(author:)
+  }
 }
 
 pub type Record {
@@ -39,25 +50,99 @@ pub type Refusal {
   NotFound
   Denied
   IdReused
+  IndexNotReady
+  /// The person deleted the record that their agent wrote under this id.
+  Deleted
+}
+
+/// Which records a person searches.
+pub type Where {
+  /// Their own and those of every team that they belong to.
+  Everywhere
+  InTeam(name: String)
+}
+
+/// What became of one pass over the index.
+pub type Pass {
+  /// The engine will never take these records as they are.
+  Updated(refused: List(String))
+  /// Somebody else works on the index.
+  Busy
+  /// The index belongs to another engine.
+  NeedsRebuild
+}
+
+/// How far the build of an index is.
+pub type Stage {
+  /// The engine has to forget all that it has.
+  Empty
+  /// The records that the engine lacks are marked as changed.
+  Filling
+  Ready
+}
+
+/// A complete index: how many records there are, and which of them the engine
+/// refused in this pass.
+pub type Built {
+  Built(records: Int, refused: List(String))
 }
 
 const text_limit = 4000
+
+const query_limit = 1000
+
+const most_results = 20
 
 const id_limit = 128
 
 const id_characters =
   "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
 
-/// Not only whitespace, no null character, at most 4000 code points, which is
+/// Not blank, no null character, at most 4000 code points, which is
 /// how PostgreSQL counts.
 pub fn check_text(text: String) -> Result(Nil, Refusal) {
+  check(text, text_limit, "text")
+}
+
+/// A question is text like a record, but shorter.
+pub fn check_search(query: String, limit: Int) -> Result(Nil, Refusal) {
+  use _ <- result.try(check(query, query_limit, "query"))
+  case limit >= 1 && limit <= most_results {
+    True -> Ok(Nil)
+    False -> Error(Invalid("limit"))
+  }
+}
+
+fn check(text: String, limit: Int, field: String) -> Result(Nil, Refusal) {
   use <- bool.guard(
-    when: string.trim(text) == ""
+    when: is_blank(text)
       || string.contains(text, "\u{0000}")
-      || list.length(string.to_utf_codepoints(text)) > text_limit,
-    return: Error(Invalid("text")),
+      || list.length(string.to_utf_codepoints(text)) > limit,
+    return: Error(Invalid(field)),
   )
   Ok(Nil)
+}
+
+/// Only white space, by the list that Hindsight has from Python: it refuses such
+/// a text. `string.trim` knows other characters.
+fn is_blank(text: String) -> Bool {
+  use codepoint <- list.all(string.to_utf_codepoints(text))
+  case string.utf_codepoint_to_int(codepoint) {
+    0x0085 | 0x00A0 | 0x1680 | 0x2028 | 0x2029 | 0x202F | 0x205F | 0x3000 ->
+      True
+    code ->
+      { code >= 0x0009 && code <= 0x000D }
+      || { code >= 0x001C && code <= 0x0020 }
+      || { code >= 0x2000 && code <= 0x200A }
+  }
+}
+
+/// The scope of a person or a team, as an engine and an index know it.
+pub fn scope(owner: Owner) -> String {
+  case owner {
+    Personal(person:) -> "person/" <> person
+    Team(name:) -> "team/" <> name
+  }
 }
 
 /// A new id: 1..128 characters from `A-Za-z0-9-_`.

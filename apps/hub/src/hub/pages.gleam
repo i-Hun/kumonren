@@ -193,7 +193,13 @@ fn entry(
           stop_button(visit, name, turn.turn_id),
         ]
         sessions.Waiting -> [
-          h.p([], [h.text("Waiting for your answer.")]),
+          h.p([], [
+            h.text(case priced.look {
+              Some(time) ->
+                "Nothing to do for you: its plan looks again at " <> time <> "."
+              None -> "Waiting for your answer."
+            }),
+          ]),
           case priced.card {
             Some(card) -> question_card(card, visit, name, turn.turn_id)
             None -> element.none()
@@ -275,7 +281,7 @@ fn question_card(
     False -> element.none()
   }
   h.section([], [
-    h.h3([], [h.text("Allow " <> question.tool <> "?")]),
+    h.h3([], [h.text(approval_api.title(question))]),
     h.pre([], [h.text(question.arguments)]),
     h.p([], [h.text("Answer before " <> question.expires_at)]),
     warning,

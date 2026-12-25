@@ -13,12 +13,15 @@ import hub/context.{type Context}
 import hub/gateway.{type Gateway}
 import hub/held_call.{type Allowed, type Call, Call}
 import hub/mcp/tools_api
+import hub/memory_tools
 import hub/question_api
 import hub/reply
 import hub/send_record
 import hub/send_reply
 import hub/turn_access
+import hub/webhook/report
 import identity
+import mcp_calls
 import questions
 import sessions
 import storage
@@ -61,17 +64,22 @@ pub fn handle(request: Request, context: Context, turn_id: String) -> Response {
       )
       let granted = list.contains(grant.tools, name)
       let call = Call(grant:, id: call_id, tool: name, arguments:)
-      case context.send, context.mcp {
-        Some(gateway), _ if granted && name == tool -> {
+      let memory = case memory_tools.is_ours(name) {
+        True -> context.memory_engine
+        False -> None
+      }
+      case context.send, context.mcp, memory {
+        Some(gateway), _, _ if granted && name == tool -> {
           use <- holding(context, grant)
           run(context, gateway, call)
         }
-        _, _ if granted && name == question_api.tool -> {
+        _, _, Some(engine) if granted -> memory_tools.run(context, engine, call)
+        _, _, _ if granted && name == question_api.tool -> {
           use <- holding(context, grant)
           use <- held_call.may_work(context, grant)
           question_api.ask(context, call)
         }
-        _, Some(mcp) if granted -> {
+        _, Some(mcp), _ if granted -> {
           use <- bool.lazy_guard(!tools_api.is_ours(name), fn() {
             denied(context, grant)
           })
@@ -79,7 +87,7 @@ pub fn handle(request: Request, context: Context, turn_id: String) -> Response {
           let token = reply.bearer(request) |> result.unwrap("")
           tools_api.run(context, mcp, token, call, whole:)
         }
-        _, _ -> denied(context, grant)
+        _, _, _ -> denied(context, grant)
       }
     }
   }
@@ -90,8 +98,8 @@ fn denied(context: Context, grant: identity.Grant) -> Response {
   reply.problem("tool_denied", 403)
 }
 
-/// Stores the deadline of the open question, if there still is one, and ends
-/// the claim.
+/// Stores the deadline of the open question, or the next look of a plan
+/// (ADR-0070), if there still is one, and ends the claim.
 pub fn wait(request: Request, context: Context, turn_id: String) -> Response {
   use grant <- turn_access.require_turn(request, context, turn_id)
   use _ <- turn_access.require_key(request)
@@ -113,11 +121,27 @@ pub fn wait(request: Request, context: Context, turn_id: String) -> Response {
         held_call.Stored(send_record.unavailable(failure))
       }),
     )
-    let until =
+    use look <- result.try(
+      mcp_calls.next_look(tx, turn_id)
+      |> result.map_error(fn(_) { held_call.Claim(sessions.TryAgain) }),
+    )
+    let answer_until =
       option.map(asks, fn(asks) { asks.expires_at })
       |> option.or(option.map(question, fn(question) { question.expires_at }))
-    sessions.wait_claim(tx, turn_id, grant.claim_number, until)
-    |> result.map_error(held_call.Claim)
+    let until = option.or(answer_until, look)
+    use Nil <- result.try(
+      sessions.wait_claim(tx, turn_id, grant.claim_number, until)
+      |> result.map_error(held_call.Claim),
+    )
+    // A plan that looks again waits for no person.
+    case answer_until, context.webhooks {
+      Some(_), Some(_) ->
+        report.waits(tx, grant.session_id, turn_id)
+        |> result.map_error(fn(failure) {
+          held_call.Stored(send_record.unavailable(failure))
+        })
+      Some(_), None | None, _ -> Ok(Nil)
+    }
   }
   case done {
     Ok(Nil) -> reply.ok([#("state", json.string("released"))], 200)

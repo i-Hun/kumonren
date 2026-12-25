@@ -19,6 +19,7 @@ import jobs
 import objects.{type Bucket}
 import pog
 import usage
+import webhooks
 import wisp
 
 const hour = 3600
@@ -34,6 +35,9 @@ const stray_after = day
 
 /// How long the key and the error of a finished job are kept.
 const keep_jobs = 2_592_000
+
+/// How long a program can read what it was told.
+const keep_notices = 2_592_000
 
 /// Attempts.
 const usual = 3
@@ -73,6 +77,10 @@ pub fn tasks() -> List(Task) {
     // After a change of the bucket one attempt may be too short for all. The next
     // one goes on where it was stopped.
     Task("maintenance_copy_objects", hour, 10, kept_objects.copy),
+    Task("maintenance_old_notices", day, usual, fn(db, _) {
+      webhooks.drop_old(db, older_than_seconds: keep_notices)
+      |> result.map_error(string.inspect)
+    }),
   ]
 }
 

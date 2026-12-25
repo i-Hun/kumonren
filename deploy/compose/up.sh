@@ -24,6 +24,8 @@ add KUMOREN_CONTEXT_TOKENS 32000
 add KUMOREN_BUDGET_MICRO 1000000
 add KUMOREN_TURN_LIMIT_MICRO 100000
 add KUMOREN_TURN_REQUEST_LIMIT 12
+# Hosts at which programs may hear of their turns. This one is the stand-in too.
+add KUMOREN_WEBHOOK_HOSTS provider:8080
 # Sandboxes reach nothing. To open hosts for all of them, over HTTPS and only at
 # public addresses, list them here: SANDBOX_HOSTS=pypi.org,files.pythonhosted.org
 # What was refused is in: docker compose logs launcher

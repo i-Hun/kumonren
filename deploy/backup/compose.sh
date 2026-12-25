@@ -14,7 +14,8 @@ settings="KUMOREN_MODEL_URL KUMOREN_MODEL_TIMEOUT_SECONDS KUMOREN_CLAIM_SECONDS 
   KUMOREN_APPROVAL_SECONDS KUMOREN_ENGINE_CONCURRENCY KUMOREN_ENGINE_STEER_POLICY
   KUMOREN_OIDC_ISSUER KUMOREN_OIDC_CLIENT_ID KUMOREN_OIDC_SCOPES KUMOREN_PUBLIC_URL
   KUMOREN_OIDC_PARAMS KUMOREN_OIDC_REQUIRED_CLAIM
-  KUMOREN_MATTERMOST_URL SANDBOX_HOSTS SANDBOX_IDLE_SECONDS"
+  KUMOREN_MATTERMOST_URL KUMOREN_WEBHOOK_HOSTS SANDBOX_HOSTS SANDBOX_IDLE_SECONDS COMPOSE_FILE
+  KUMOREN_MEMORY_ENGINE KUMOREN_HINDSIGHT_URL KUMOREN_EMBEDDINGS_URL KUMOREN_RERANKER_URL"
 # shellcheck source=../compose/secrets.sh
 . "$compose_dir/secrets.sh"
 # The key that is only accepted while keys change is as old as the others.
@@ -70,7 +71,10 @@ check_dump() { compose exec -T postgres pg_restore --file /dev/null; }
 # Backup
 
 open_database() { :; }
-dump_database() { compose exec -T postgres pg_dump -U kumoren -Fc kumoren </dev/null; }
+# The index of the memory engine `postgres` is built again from the records.
+dump_database() {
+  compose exec -T postgres pg_dump -U kumoren -Fc --exclude-table-data=memory.vector kumoren </dev/null
+}
 hub_command() { compose exec -T hub /app/entrypoint.sh run "$@" </dev/null; }
 hub_shell() { compose exec -T hub sh -c "$1" </dev/null; }
 

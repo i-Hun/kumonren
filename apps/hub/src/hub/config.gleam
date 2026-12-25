@@ -4,7 +4,6 @@ import approvals
 import envoy
 import gleam/bool
 import gleam/int
-import gleam/list
 import gleam/option.{type Option}
 import gleam/result
 import gleam/string
@@ -14,18 +13,22 @@ import hub/gateway
 import hub/launcher_setting
 import hub/mattermost/settings as mattermost_settings
 import hub/mcp/settings as mcp_settings
+import hub/memory_setting
 import hub/model_profile.{type ModelProfile}
 import hub/model_retry
 import hub/objects_setting
+import hub/provider_setting
 import hub/reports
 import hub/route_setting
 import hub/traces/settings as traces_settings
 import hub/turn_key_setting
 import hub/web_ui
+import hub/webhook/settings as webhook_settings
 import identity
 import models
 import objects
 import people
+import webhooks
 
 pub type Config {
   Config(
@@ -72,6 +75,9 @@ pub type Config {
     approval_seconds: Int,
     mattermost: Option(mattermost_settings.Settings),
     mcp: Option(mcp_settings.Settings),
+    /// Where programs may hear of their turns, or nobody hears.
+    webhooks: Option(webhooks.Settings),
+    memory: Option(memory_setting.Setting),
     /// Where the traces of ended turns go.
     traces: Option(traces_settings.Settings),
     bind: String,
@@ -176,7 +182,10 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use #(launcher, secrets) <- result.try(
     launcher_setting.read(get, secrets) |> result.map_error(problem),
   )
-  use provider <- result.try(provider(get, secrets, timeout_seconds))
+  use provider <- result.try(
+    provider_setting.read(get, secrets, timeout_seconds)
+    |> result.map_error(problem),
+  )
   use retry <- result.try(
     model_retry.policy(timeout_seconds)
     |> result.replace_error(Invalid("KUMOREN_MODEL_TIMEOUT_SECONDS")),
@@ -189,6 +198,12 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   )
   use mcp <- result.try(
     mcp_settings.read(get, secrets) |> result.map_error(problem),
+  )
+  use webhooks <- result.try(
+    webhook_settings.read(get, secrets) |> result.map_error(problem),
+  )
+  use memory <- result.try(
+    memory_setting.read(get) |> result.map_error(problem),
   )
   let limit = limit(get, _, models.smallest_request_micro(route))
   use budget_micro <- result.try(limit("KUMOREN_BUDGET_MICRO"))
@@ -244,6 +259,8 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     approval_seconds:,
     mattermost:,
     mcp:,
+    webhooks:,
+    memory:,
     traces:,
     bind:,
     port:,
@@ -340,28 +357,6 @@ fn model_timeout_seconds(get: Get) -> Result(Int, ConfigError) {
     return: Error(Invalid("KUMOREN_MODEL_TIMEOUT_SECONDS")),
   )
   Ok(seconds)
-}
-
-/// The key of the provider is its own secret: the engine must not hold it.
-fn provider(
-  get: Get,
-  other_secrets: List(String),
-  timeout_seconds: Int,
-) -> Result(models.Provider, ConfigError) {
-  use url <- result.try(required(get, "KUMOREN_MODEL_URL"))
-  use key <- result.try(required(get, "KUMOREN_MODEL_KEY"))
-  use <- bool.guard(
-    when: list.contains(other_secrets, key),
-    return: Error(Invalid("KUMOREN_MODEL_KEY")),
-  )
-  models.openai_provider(url:, key:, timeout_ms: timeout_seconds * 1000)
-  |> result.map_error(fn(invalid) {
-    case invalid.field {
-      "url" -> Invalid("KUMOREN_MODEL_URL")
-      "key" -> Invalid("KUMOREN_MODEL_KEY")
-      _ -> Invalid("KUMOREN_MODEL_TIMEOUT_SECONDS")
-    }
-  })
 }
 
 pub fn describe(error: ConfigError) -> String {
