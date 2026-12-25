@@ -4,6 +4,7 @@ import { takeReturnAddress } from '~/utils/returnAddress'
 const session = useSessionStore()
 const router = useRouter()
 const route = useRoute()
+const failure = useSignInFailure()
 
 onMounted(session.load)
 
@@ -12,7 +13,8 @@ watch(
   (status) => {
     if (status !== 'in') return
     const address = takeReturnAddress(route.path)
-    if (address) void router.replace(address)
+    // A previous session can still be live after a failed sign-in.
+    if (address && !failure.value) void router.replace(address)
   },
 )
 </script>
@@ -26,7 +28,8 @@ watch(
       </NuxtLayout>
     </div>
     <SignIn v-if="session.status === 'out'" />
-    <main v-else-if="session.status !== 'in'" class="mx-auto max-w-sm px-4 py-24">
+    <main v-else-if="session.status !== 'in'" class="mx-auto grid max-w-sm gap-4 px-4 py-24">
+      <UAlert v-if="failure" role="alert" color="error" variant="subtle" :description="failure" />
       <UAlert
         v-if="session.status === 'unreachable'"
         color="error"

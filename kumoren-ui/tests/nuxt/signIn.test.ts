@@ -1,17 +1,51 @@
 import { mountSuspended } from '@nuxt/test-utils/runtime'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import App from '~/app.vue'
 import SignIn from '~/components/SignIn.vue'
 import { useSessionStore } from '~/stores/session'
 import { keepReturnAddress, takeReturnAddress } from '~/utils/returnAddress'
+import { hubStandIn, json, refused } from '../hubStandIn'
 
 function signIn(route: string) {
   useSessionStore().way = { kind: 'company', path: '/login/company?to=app' }
   return mountSuspended(SignIn, { route })
 }
 
-afterEach(() => sessionStorage.clear())
+afterEach(() => {
+  sessionStorage.clear()
+  vi.unstubAllGlobals()
+})
 
 describe('returning from company sign-in', () => {
+  it('shows a refused sign-in even when the previous session still works', async () => {
+    keepReturnAddress('/teams')
+    const hub = hubStandIn({
+      'GET /api/v1/me': [json({ person: { id: 'ada', name: 'Ada' }, form_key: 'key' })],
+      'GET /api/v1/agents': [json({ teams: [], model: 'm', profile: 'guided' })],
+    })
+    vi.stubGlobal('fetch', hub.fetch)
+    const app = await mountSuspended(App, { route: '/?signin=refused' })
+
+    await vi.waitFor(() => expect(app.text()).toContain('Sign out'))
+    expect(app.get('[role="alert"]').isVisible()).toBe(true)
+    expect(app.get('[role="alert"]').text()).toBe('Your company did not let you in.')
+    expect(takeReturnAddress('/')).toBeNull()
+    app.unmount()
+  })
+
+  it('keeps the failure and the retry action when the session check returns 503', async () => {
+    const hub = hubStandIn({ 'GET /api/v1/me': [refused('try_again', 503)] })
+    vi.stubGlobal('fetch', hub.fetch)
+    const app = await mountSuspended(App, { route: '/?signin=no_answer' })
+
+    await vi.waitFor(() => expect(app.text()).toContain('Try again'))
+    const alerts = app.findAll('[role="alert"]').filter((alert) => alert.isVisible())
+    expect(alerts.map((alert) => alert.text())).toContain(
+      'Sign-in gives no answer now. Please try again soon.',
+    )
+    app.unmount()
+  })
+
   it('keeps the original page through a retry and the account steps, then returns once', async () => {
     const address = '/c/one?show=files#answer'
     keepReturnAddress(address)

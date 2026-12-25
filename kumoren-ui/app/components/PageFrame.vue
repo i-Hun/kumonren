@@ -3,6 +3,7 @@ defineProps<{ title: string }>()
 
 const menu = ref(false)
 const route = useRoute()
+const failure = useSignInFailure()
 
 watch(
   () => route.fullPath,
@@ -13,7 +14,7 @@ watch(
 <template>
   <main class="grid h-dvh min-w-0 grid-rows-[auto_minmax(0,1fr)_auto]">
     <header
-      class="flex min-h-14 items-center gap-3 border-b border-default px-3 py-1.5 md:px-6 md:py-3"
+      class="flex min-h-14 flex-wrap items-center gap-3 border-b border-default px-3 py-1.5 md:px-6 md:py-3"
     >
       <USlideover
         v-model:open="menu"
@@ -36,6 +37,7 @@ watch(
       <h1 class="min-w-0 flex-1 truncate text-[1.0625rem] font-semibold text-highlighted">
         {{ title }}
       </h1>
+      <UAlert v-if="failure" role="alert" color="error" variant="subtle" :description="failure" />
     </header>
     <slot />
   </main>

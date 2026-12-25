@@ -1,17 +1,13 @@
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { createHash, randomBytes, X509Certificate } from 'node:crypto'
-import { once } from 'node:events'
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { get } from 'node:https'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { expect } from '@playwright/test'
 
-const hub = fileURLToPath(new URL('../../apps/hub/', import.meta.url))
-const ui = fileURLToPath(new URL('../.output/public', import.meta.url))
 const deploy = fileURLToPath(new URL('../../deploy/compose/', import.meta.url))
 const overlay = fileURLToPath(new URL('company.yaml', import.meta.url))
-const database = process.env.E2E_COMPANY_DATABASE_URL
 
 // Only this run trusts these certificates. Chromium gets the public key of
 // the TLS front; the hub gets its authority, not a switch to skip TLS checks.
@@ -65,8 +61,6 @@ function certificates(cwd: string) {
     '-out',
     'tls.crt',
   )
-  // A non-root user in the hub image reads this bind mount. cwd is private.
-  chmodSync(`${cwd}/tls.key`, 0o644)
   const cert = new X509Certificate(readFileSync(`${cwd}/tls.crt`))
   return createHash('sha256')
     .update(cert.publicKey.export({ format: 'der', type: 'spki' }))
@@ -77,21 +71,17 @@ function secret() {
   return randomBytes(32).toString('hex')
 }
 
-// With E2E_COMPANY_DATABASE_URL use a migrated, disposable database and a
-// native hub built by gleam build. Otherwise reuse the images of up.sh in
-// an isolated project.
+// Reuse the images of up.sh in an isolated Compose project.
 export async function stand(use: (pin: string) => Promise<void>) {
-  if (database && !['localhost', '127.0.0.1', '[::1]'].includes(new URL(database).hostname)) {
-    throw new Error('E2E_COMPANY_DATABASE_URL must name a disposable database on this computer')
-  }
   const directory = mkdtempSync(`${tmpdir()}/kumoren-company-`)
-  const issuer = database ? 'https://localhost:4461' : 'https://company:4461'
+  const issuer = 'https://company:4461'
   const env = {
     ...Object.fromEntries(
       Object.entries(process.env).filter(([name]) => !name.startsWith('KUMOREN_')),
     ),
     COMPANY_FILES: directory,
     POSTGRES_PASSWORD: secret(),
+    KUMOREN_GARAGE_KEY: secret(),
     LAUNCHER_TOKEN: secret(),
     KUMOREN_OIDC_CLIENT_ID: 'kumoren',
     KUMOREN_OIDC_CLIENT_SECRET: secret(),
@@ -137,12 +127,10 @@ export async function stand(use: (pin: string) => Promise<void>) {
       { env, stdio: 'inherit' },
     )
   }
-  const processes: ChildProcess[] = []
   try {
     const pin = certificates(directory)
-    const calendar = `${directory}/calendar.json`
     writeFileSync(
-      calendar,
+      `${directory}/calendar.json`,
       JSON.stringify({
         url: `${issuer}/calendar`,
         protocol: '2026-07-28',
@@ -164,52 +152,19 @@ export async function stand(use: (pin: string) => Promise<void>) {
         ],
       }),
     )
-    const publish = ['server', 'publish', 'local', 'company', 'calendar']
-    if (database) {
-      const native = {
-        ...env,
-        DATABASE_URL: database,
-        PORT: '4460',
-        BIND: '127.0.0.1',
-        HUB_HOST: '127.0.0.1',
-        ERL_LIBS: `${hub}build/dev/erlang`,
-        KUMOREN_UI_DIR: ui,
-        KUMOREN_MCP_CERTIFICATES: directory,
-        KUMOREN_MCP_HOST: 'localhost',
-        KUMOREN_MCP_GATEWAY_CONFIG: `${directory}/gateway.json`,
-        KUMOREN_MCP_GATEWAY_URL: 'http://localhost:3000',
-      }
-      const provider = fileURLToPath(new URL('company.ts', import.meta.url))
-      processes.push(spawn(process.execPath, [provider], { env: native, stdio: 'inherit' }))
-      // Start the compiled entry point directly so that we can stop the VM.
-      const args = [
-        '-noshell',
-        '-public_key',
-        'cacerts_path',
-        `"${directory}/ca.crt"`,
-        '-s',
-        'hub@@main',
-        'main',
-        'hub',
-        '-extra',
-      ]
-      const options = { env: native, cwd: hub, stdio: 'inherit' } as const
-      execFileSync('erl', [...args, 'administrator', 'local'], options)
-      execFileSync('erl', [...args, ...publish, calendar], options)
-      processes.push(spawn('erl', args, options))
-    } else {
-      compose('up', '--detach', '--wait', '--no-build', '--pull', 'never', 'hub')
-      const command = ['exec', '-T', 'hub', '/app/entrypoint.sh', 'run']
-      compose(...command, 'administrator', 'local')
-      compose(...command, ...publish, '/calendar.json')
+    // The non-root hub reads these individual mounts even with a private umask.
+    for (const file of ['ca.crt', 'tls.crt', 'tls.key', 'calendar.json']) {
+      chmodSync(`${directory}/${file}`, 0o644)
     }
+    compose('up', '--detach', '--wait', '--no-build', '--pull', 'never', 'hub')
+    const command = ['exec', '-T', 'hub', '/app/entrypoint.sh', 'run']
+    compose(...command, 'administrator', 'local')
+    compose(...command, 'server', 'publish', 'local', 'company', 'calendar', '/calendar.json')
     // The discovery document and keys must already be available to the hub.
     const ca = readFileSync(`${directory}/ca.crt`)
     await expect
       .poll(
         () => {
-          const ended = processes.find((child) => child.exitCode !== null)
-          if (ended) throw new Error(`The company stand lost ${ended.spawnfile}: ${ended.exitCode}`)
           const { promise, resolve } = Promise.withResolvers<string>()
           get(`${env.KUMOREN_PUBLIC_URL}/login/company`, { ca }, (reply) => {
             reply.resume()
@@ -222,13 +177,10 @@ export async function stand(use: (pin: string) => Promise<void>) {
       .toMatch(/^https:\/\/localhost:4461\/authorize\?/)
     await use(pin)
   } finally {
-    await Promise.all(
-      processes.map(async (child) => {
-        // A disposable VM: SIGTERM stops Oban's dependencies before Oban.
-        if (child.kill('SIGKILL')) await once(child, 'exit')
-      }),
-    )
-    if (!database) compose('down', '--volumes')
-    rmSync(directory, { recursive: true })
+    try {
+      compose('down', '--volumes')
+    } finally {
+      rmSync(directory, { recursive: true })
+    }
   }
 }
