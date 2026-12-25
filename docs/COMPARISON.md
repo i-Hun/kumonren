@@ -16,7 +16,7 @@ Sources: Omnara [sending-input.mdx](https://github.com/omnara-ai/omnara/blob/8e0
 | Web UI on a phone | partial | no | no | #306 | t_edf8005e |
 | Personal instructions | yes | yes | no | #228 | t_a22a1670 |
 | Mattermost direct messages | no | no | yes | — | — |
-| Slack | yes | yes | no | #298 | t_377d1cd6 |
+| Slack | yes | yes | yes | — | — |
 | Microsoft Teams | no | yes | no | #299 | t_7d104cfd |
 | Telegram | no | no | no | #339 | t_6aeb7422 |
 | Discord | yes | no | no | #340 | t_63cbcd63 |

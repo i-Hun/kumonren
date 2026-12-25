@@ -42,6 +42,7 @@ sessions = { path = "../../packages/sessions" }
 simplifile = ">= 2.7.0 and < 3.0.0"
 skill_hub = { path = "../../packages/skill_hub" }
 storage = { path = "../../packages/storage" }
+stratus = ">= 3.0.0 and < 4.0.0"
 tasks = { path = "../../packages/tasks" }
 usage = { path = "../../packages/usage" }
 webhooks = { path = "../../packages/webhooks" }

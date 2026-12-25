@@ -4,6 +4,10 @@ type Schemas = components['schemas']
 
 export type Conversation =
   paths['/api/v1/sessions/{name}']['get']['responses'][200]['content']['application/json']
+/** A conversation as the list has it. */
+export type ListedConversation = Schemas['Conversation']
+export type ConversationPage =
+  paths['/api/v1/sessions']['get']['responses'][200]['content']['application/json']
 export type Agents = paths['/api/v1/agents']['get']['responses'][200]['content']['application/json']
 export type SignInWay =
   paths['/api/v1/sign-in']['get']['responses'][200]['content']['application/json']

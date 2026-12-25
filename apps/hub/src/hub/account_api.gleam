@@ -6,10 +6,9 @@ import gleam/dynamic/decode
 import gleam/json
 import gleam/option.{None, Some}
 import gleam/string
-import hub/context.{type Context}
+import hub/context.{type Context, type Mattermost}
 import hub/mattermost/account
 import hub/reply
-import mattermost
 import people.{type Person}
 import wisp.{type Request, type Response}
 
@@ -20,8 +19,8 @@ pub fn link_code(
   person: Person,
   _values: List(String),
 ) -> Response {
-  use store <- with_mattermost(context)
-  case account.code(context, store, person) {
+  use bot <- with_mattermost(context)
+  case account.code(context, bot, person) {
     Ok(code) -> reply.ok([#("code", json.string(code))], 200)
     Error(account.NotChanged) -> reply.problem("try_again", 503)
   }
@@ -34,8 +33,8 @@ pub fn unlink(
   person: Person,
   _values: List(String),
 ) -> Response {
-  use store <- with_mattermost(context)
-  case account.unlink(context, store, person) {
+  use bot <- with_mattermost(context)
+  case account.unlink(context, bot, person) {
     Ok(Nil) -> wisp.response(204)
     Error(account.NotChanged) -> reply.problem("try_again", 503)
   }
@@ -43,10 +42,10 @@ pub fn unlink(
 
 fn with_mattermost(
   context: Context,
-  next: fn(mattermost.Store) -> Response,
+  next: fn(Mattermost) -> Response,
 ) -> Response {
   case context.mattermost {
-    Some(configured) -> next(configured.store)
+    Some(bot) -> next(bot)
     None -> wisp.response(404)
   }
 }

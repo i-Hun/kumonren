@@ -16,6 +16,7 @@ import hub/connect_accounts
 import hub/connections_api
 import hub/context.{type Context}
 import hub/conversation_api
+import hub/conversation_list_api
 import hub/hosts_api
 import hub/key_access
 import hub/keys_api
@@ -26,7 +27,7 @@ import hub/skill_access_api
 import hub/skill_proposals_api
 import hub/skills_api
 import hub/tasks_api
-import hub/team_board
+import hub/team_board_api
 import hub/teams_api
 import hub/turn_events
 import hub/webhook/api as webhook_api
@@ -78,6 +79,7 @@ pub fn routes() -> List(Route) {
     Route(Get, ["me"], AboutCaller(browser_session_api.me)),
     Route(Get, ["people"], Answer(people_api.index)),
     Route(Put, ["people", "{id}", "access"], Answer(people_api.decide)),
+    Route(Get, ["sessions"], Answer(conversation_list_api.index)),
     Route(Get, ["agents"], Answer(agents_api.index)),
     Route(Get, ["audit"], Answer(audit_api.index)),
     Route(Get, ["teams"], Answer(teams_api.index)),
@@ -119,13 +121,17 @@ pub fn routes() -> List(Route) {
     Route(Get, ["connections"], Answer(connections_api.index)),
     Route(Post, ["connections", "{server}"], Answer(connections_api.begin)),
     Route(Delete, ["connections", "{server}"], Answer(connections_api.forget)),
-    Route(Get, ["teams", "{team}", "board"], Answer(team_tasks)),
-    Route(Post, ["teams", "{team}", "board"], Answer(add_team_task)),
-    Route(Get, ["teams", "{team}", "board", "{task}"], Answer(team_task)),
+    Route(Get, ["teams", "{team}", "board"], Answer(team_board_api.list)),
+    Route(Post, ["teams", "{team}", "board"], Answer(team_board_api.create)),
+    Route(
+      Get,
+      ["teams", "{team}", "board", "{task}"],
+      Answer(team_board_api.read),
+    ),
     Route(
       Post,
       ["teams", "{team}", "board", "{task}", "actions"],
-      Answer(change_team_task),
+      Answer(team_board_api.act),
     ),
     Route(Get, ["memories"], Answer(memory_api.index)),
     Route(Post, ["memories"], Answer(memory_api.add)),
@@ -179,10 +185,28 @@ pub fn routes() -> List(Route) {
 
 /// Each operation of a conversation is there for either agent.
 fn conversation_routes() -> List(Route) {
+  list.append(list_change_routes(), key_checked_routes())
+}
+
+fn list_change_routes() -> List(Route) {
+  use #(method, path, serve) <- list.flat_map(conversation_api.list_changes())
+  let personal = fn(request, context, person, values) {
+    serve(request, context, person, conversation_api.Personal, values)
+  }
+  let of_team = fn(request, context, person, values) {
+    case values {
+      [team, ..values] ->
+        serve(request, context, person, conversation_api.Team(team), values)
+      [] -> wisp.not_found()
+    }
+  }
+  both_agents(method, path, Answer(personal), Answer(of_team))
+}
+
+fn key_checked_routes() -> List(Route) {
   use #(method, path, reach, serve) <- list.flat_map(
     conversation_api.operations(),
   )
-  let path = ["sessions", "{name}", ..path]
   let personal = fn(request, context, caller, values) {
     let agent = conversation_api.Personal
     key_access.converse(request, context, caller, agent, reach, serve, values)
@@ -204,9 +228,19 @@ fn conversation_routes() -> List(Route) {
       [] -> wisp.not_found()
     }
   }
+  both_agents(method, path, ForPrograms(personal), ForPrograms(of_team))
+}
+
+fn both_agents(
+  method: Method,
+  path: List(String),
+  personal: Run,
+  of_team: Run,
+) -> List(Route) {
+  let path = ["sessions", "{name}", ..path]
   [
-    Route(method, path, ForPrograms(personal)),
-    Route(method, ["teams", "{team}", ..path], ForPrograms(of_team)),
+    Route(method, path, personal),
+    Route(method, ["teams", "{team}", ..path], of_team),
   ]
 }
 
@@ -310,54 +344,6 @@ fn values(template: List(String), path: List(String)) -> Option(List(String)) {
     [expected, ..template], [given, ..path] if expected == given ->
       values(template, path)
     _, _ -> None
-  }
-}
-
-fn team_tasks(
-  _request: Request,
-  context: Context,
-  person: Person,
-  values: List(String),
-) -> Response {
-  case values {
-    [team] -> team_board.list(context, person, team)
-    _ -> wisp.not_found()
-  }
-}
-
-fn add_team_task(
-  request: Request,
-  context: Context,
-  person: Person,
-  values: List(String),
-) -> Response {
-  case values {
-    [team] -> team_board.create(request, context, person, team)
-    _ -> wisp.not_found()
-  }
-}
-
-fn team_task(
-  _request: Request,
-  context: Context,
-  person: Person,
-  values: List(String),
-) -> Response {
-  case values {
-    [team, task] -> team_board.read(context, person, team, task)
-    _ -> wisp.not_found()
-  }
-}
-
-fn change_team_task(
-  request: Request,
-  context: Context,
-  person: Person,
-  values: List(String),
-) -> Response {
-  case values {
-    [team, task] -> team_board.act(request, context, person, team, task)
-    _ -> wisp.not_found()
   }
 }
 
