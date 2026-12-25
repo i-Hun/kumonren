@@ -26,6 +26,7 @@ JOBS = ["gleam", "ui", *BUILDS]
 COMPOSE = {"compose", "ui-e2e", "scenario", "sign-in", "mcp-hub"}
 SCENARIOS = {
     "compare_reports": {"scenario"},
+    "load": {"scenario"},
     "sign_in": {"sign-in", "kind"},
     "mcp_hub": {"mcp-hub"},
     "mcp_work": {"compose"},

@@ -100,6 +100,7 @@ class SelectTest(unittest.TestCase):
     def test_scenarios(self):
         for directory, job in (
             ("compare_reports", {"scenario"}),
+            ("load", {"scenario"}),
             ("sign_in", {"sign-in", "kind"}),
             ("mcp_hub", {"mcp-hub"}),
             ("mcp_work", {"compose"}),
