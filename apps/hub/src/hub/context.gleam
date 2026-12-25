@@ -10,6 +10,7 @@ import hub/autonomy.{type Autonomy}
 import hub/claimed_meter
 import hub/company
 import hub/config.{type Config}
+import hub/directory_sync
 import hub/gateway.{type Gateway}
 import hub/key_owner
 import hub/mattermost/settings as mattermost_settings
@@ -18,6 +19,7 @@ import hub/message_intake
 import hub/model_profile.{type ModelProfile}
 import hub/model_setting
 import hub/reports
+import hub/scim_setting
 import hub/web_ui
 import hub/webhook/report
 import identity
@@ -105,6 +107,8 @@ pub type Context {
     company: Option(people.Provider),
     /// Whom the company lets in without an approval.
     door: people.Door,
+    /// Without it the company directory has no address here.
+    scim: Option(scim_setting.Scim),
     /// Segments of the address where the provider sends the browser back.
     callback_path: List(String),
     conversations: Conversations,
@@ -193,7 +197,7 @@ pub fn build(
     None -> sessions.postgres_turns_limited(db, turns_per_person)
   }
   let person_store = people.postgres(db)
-  let provider_of_company = company.provider(config.company)
+  let provider_of_company = provider_of(db, config.company, config.scim)
   let background = people.background(person_store, provider_of_company)
   let operator = config.model
   let available = model_names(operator, config.additional_models)
@@ -214,6 +218,7 @@ pub fn build(
     people: person_store,
     company: provider_of_company,
     door: company.door(config.company),
+    scim: config.scim,
     callback_path: company.callback_path(config.company),
     conversations: conversations(db),
     record: audit.record_action(db, _),
@@ -292,6 +297,28 @@ pub fn build(
     account:,
     period:,
   )
+}
+
+/// The provider of the company. With a claim of its own for the directory, each
+/// word of the provider about a person tells the copy who they are.
+fn provider_of(
+  db: pog.Connection,
+  company: Option(company.Company),
+  scim: Option(scim_setting.Scim),
+) -> Option(people.Provider) {
+  case company, scim {
+    Some(company), Some(scim) if scim.claim != "sub" ->
+      Some(
+        people.observed_provider(
+          company.settings,
+          claim: scim.claim,
+          seen: fn(lookup, subject) {
+            directory_sync.seen(db, scim, lookup, subject)
+          },
+        ),
+      )
+    _, _ -> company.provider(company)
+  }
 }
 
 pub fn model_names(

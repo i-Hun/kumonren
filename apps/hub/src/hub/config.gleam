@@ -23,6 +23,7 @@ import hub/model_profile.{type ModelProfile}
 import hub/model_setting.{type Model}
 import hub/objects_setting
 import hub/reports
+import hub/scim_setting
 import hub/traces/settings as traces_settings
 import hub/turn_key_setting
 import hub/web_ui
@@ -41,6 +42,8 @@ pub type Config {
     /// Where the people of a company sign in and who may enter. Without it the
     /// browser too takes the token of the local user.
     company: Option(company.Company),
+    /// The copy of the company directory, when it is on.
+    scim: Option(scim_setting.Scim),
     /// Bearer token with which an engine claims turns.
     engine_token: String,
     /// Signs the token of one turn, and accepts one more key while keys change.
@@ -156,6 +159,13 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use secrets <- result.try(
     company.secrets(company, secrets) |> result.map_error(problem),
   )
+  use scim <- result.try(
+    scim_setting.read(get, company, secrets) |> result.map_error(problem),
+  )
+  let secrets = case scim {
+    Some(scim) -> [scim.token, ..secrets]
+    None -> secrets
+  }
   use turn_seconds <- result.try(seconds(
     get,
     "KUMOREN_TURN_SECONDS",
@@ -242,6 +252,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     database_url:,
     access_token:,
     company:,
+    scim:,
     engine_token:,
     turn_key:,
     turn_seconds:,

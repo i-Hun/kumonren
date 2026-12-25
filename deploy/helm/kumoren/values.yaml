@@ -88,6 +88,10 @@
 #     The second is one more such random value: it seals the tokens with which the
 #     hub asks the provider about people who are away. After a change of it each
 #     person signs in once before work starts without their browser
+#   KUMOREN_SCIM_TOKEN   optional, only with hub.signIn.issuer: the key of the
+#     company directory, one more such random value. With it the hub serves SCIM
+#     at <publicUrl>/scim/v2. KUMOREN_SCIM_GROUPS and KUMOREN_SCIM_CLAIM go
+#     beside it: docs/adr/0091-company-directory.md
 #   LAUNCHER_TOKEN   only with launcher.enabled: one more such random value
 #   KUMOREN_MCP_SECRET, KUMOREN_MCP_SESSION_KEY   only with mcp.enabled: two more
 #     such random values, the second of 64 hexadecimal digits. The first encrypts

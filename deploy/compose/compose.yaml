@@ -85,6 +85,11 @@ services:
       # At least 32 random characters. Seals the tokens with which the hub asks the
       # provider about people who are away.
       KUMOREN_GRANT_SECRET: ${KUMOREN_GRANT_SECRET:-}
+      # The key of the company directory: with it the hub serves SCIM at /scim/v2.
+      # The groups and the claim: docs/adr/0091-company-directory.md
+      KUMOREN_SCIM_TOKEN: ${KUMOREN_SCIM_TOKEN:-}
+      KUMOREN_SCIM_GROUPS: ${KUMOREN_SCIM_GROUPS:-}
+      KUMOREN_SCIM_CLAIM: ${KUMOREN_SCIM_CLAIM:-}
       KUMOREN_ENGINE_TOKEN: ${KUMOREN_ENGINE_TOKEN:?run up.sh}
       KUMOREN_TURN_KEY: ${KUMOREN_TURN_KEY:?run up.sh}
       KUMOREN_TURN_KEY_OTHER: ${KUMOREN_TURN_KEY_OTHER:-}
