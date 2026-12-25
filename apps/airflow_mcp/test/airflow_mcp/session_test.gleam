@@ -1,4 +1,5 @@
 import airflow_mcp/session.{Access, Code, Refresh}
+import gleam/option.{None, Some}
 
 pub fn airflow_renews_its_cookies_test() -> Nil {
   let cookies = [#("_token", "old"), #("_access_token", "a")]
@@ -16,13 +17,13 @@ pub fn airflow_renews_its_cookies_test() -> Nil {
 pub fn a_sealed_session_opens_only_for_its_purpose_test() -> Nil {
   let sealer = session.sealer("0123456789abcdef0123456789abcdef")
   let cookies = [#("session", "ada")]
-  let assert Ok(sealed) = session.seal(sealer, Access, cookies, until: 10)
-  assert session.open(sealer, Access, sealed, now: 9) == Ok(cookies)
-  assert session.open(sealer, Access, sealed, now: 10) == Error(Nil)
-  assert session.open(sealer, Refresh, sealed, now: 9) == Error(Nil)
-  assert session.open(sealer, Code("a", "b"), sealed, now: 9) == Error(Nil)
+  let assert Some(sealed) = session.seal(sealer, Access, cookies, until: 10)
+  assert session.open(sealer, Access, sealed, now: 9) == Some(cookies)
+  assert session.open(sealer, Access, sealed, now: 10) == None
+  assert session.open(sealer, Refresh, sealed, now: 9) == None
+  assert session.open(sealer, Code("a", "b"), sealed, now: 9) == None
   let other = session.sealer("another-secret-of-thirty-two-letters")
-  assert session.open(other, Access, sealed, now: 9) == Error(Nil)
+  assert session.open(other, Access, sealed, now: 9) == None
 }
 
 pub fn a_token_alone_goes_into_both_headers_test() -> Nil {

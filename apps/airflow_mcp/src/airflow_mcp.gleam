@@ -7,6 +7,7 @@ import airflow_mcp/config.{type Config}
 import airflow_mcp/router.{Context}
 import airflow_mcp/session
 import gleam/erlang/process
+import gleam/otp/actor
 import gleam/otp/static_supervisor as supervisor
 import gleam/result
 import gleam/string
@@ -15,18 +16,27 @@ import mist
 import wisp
 import wisp/wisp_mist
 
+/// Why the server did not start.
+type StartFailure {
+  WrongSetting(config.ConfigError)
+  NotSupervised(actor.StartError)
+}
+
 pub fn main() -> Nil {
   wisp.configure_logger()
   let started =
-    config.load() |> result.map_error(config.describe) |> result.try(start)
+    config.load() |> result.map_error(WrongSetting) |> result.try(start)
   case started {
     Ok(Nil) -> process.sleep_forever()
     // The one allowed panic: the process must stop with an error status.
-    Error(reason) -> panic as { "airflow_mcp did not start: " <> reason }
+    Error(WrongSetting(error)) ->
+      panic as { "airflow_mcp did not start: " <> config.describe(error) }
+    Error(NotSupervised(error)) ->
+      panic as { "airflow_mcp did not start: " <> string.inspect(error) }
   }
 }
 
-fn start(config: Config) -> Result(Nil, String) {
+fn start(config: Config) -> Result(Nil, StartFailure) {
   let context =
     Context(
       site: airflow.Site(version: config.version, url: config.airflow_url),
@@ -50,5 +60,5 @@ fn start(config: Config) -> Result(Nil, String) {
   |> supervisor.add(mist.supervised(http))
   |> supervisor.start
   |> result.replace(Nil)
-  |> result.map_error(string.inspect)
+  |> result.map_error(NotSupervised)
 }

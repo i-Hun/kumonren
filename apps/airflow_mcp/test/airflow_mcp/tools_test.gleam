@@ -6,7 +6,7 @@ import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/json.{type Json}
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/string
 
 /// What Airflow was asked, and the text and `isError` for the agent.
@@ -15,7 +15,7 @@ fn call(
   tool: String,
   arguments: List(#(String, Json)),
   answer: #(Int, String),
-) -> #(Result(Asked, Nil), String, Bool) {
+) -> #(Option(Asked), String, Bool) {
   let asked = process.new_subject()
   let context =
     support.context(version, asked, fn(_, url) {
@@ -25,7 +25,7 @@ fn call(
         False -> answer
       }
     })
-  let assert Ok(key) =
+  let assert Some(key) =
     session.seal(context.sealer, session.Access, [#("_token", "ada")], 2000)
   let assert #(200, body) =
     support.mcp(context, Some(key), "tools/call", [
@@ -41,7 +41,7 @@ fn call(
       use is_error <- decode.subfield(["result", "isError"], decode.bool)
       decode.success(#(texts, is_error))
     })
-  #(process.receive(asked, 0), text, is_error)
+  #(process.receive(asked, 0) |> option.from_result, text, is_error)
 }
 
 const site = "http://airflow:8080"
@@ -56,7 +56,7 @@ pub fn both_versions_start_a_run_test() -> Nil {
   let assert #(asked, text, False) = call(Two, "start_run", arguments, answer)
   assert text == "{\"dag_run_id\":\"r1\",\"state\":\"queued\"}"
   assert asked
-    == Ok(Asked(
+    == Some(Asked(
       "post",
       site <> "/api/v1/dags/daily%2Fx/dagRuns",
       "_token=ada",
@@ -64,7 +64,7 @@ pub fn both_versions_start_a_run_test() -> Nil {
     ))
   let assert #(asked, _, False) = call(Three, "start_run", arguments, answer)
   assert asked
-    == Ok(Asked(
+    == Some(Asked(
       "post",
       site <> "/api/v2/dags/daily%2Fx/dagRuns",
       "_token=ada",
@@ -79,7 +79,7 @@ pub fn a_list_shows_what_matters_test() -> Nil {
   )
   let assert #(asked, text, False) =
     call(Three, "list_dags", [#("search", json.string("a"))], answer)
-  let assert Ok(Asked("get", url, _, "")) = asked
+  let assert Some(Asked("get", url, _, "")) = asked
   assert url == site <> "/api/v2/dags?dag_id_pattern=%25a%25&limit=25&offset=0"
   assert text
     == "{\"dags\":[{\"dag_id\":\"a\",\"tags\":[{\"name\":\"t\"}]}],\"total\":3}"
@@ -88,7 +88,7 @@ pub fn a_list_shows_what_matters_test() -> Nil {
 pub fn tasks_are_repeated_by_name_or_after_a_failure_test() -> Nil {
   let run = [#("dag_id", json.string("a")), #("run_id", json.string("r"))]
   let body = fn(arguments) {
-    let assert #(Ok(Asked("post", _, _, body)), _, False) =
+    let assert #(Some(Asked("post", _, _, body)), _, False) =
       call(Two, "repeat_tasks", arguments, #(200, "{\"task_instances\":[]}"))
     body
   }
@@ -107,7 +107,7 @@ pub fn a_dag_is_paused_test() -> Nil {
       #(200, "{\"dag_id\":\"a\",\"is_paused\":true}"),
     )
   assert asked
-    == Ok(Asked(
+    == Some(Asked(
       "patch",
       site <> "/api/v1/dags/a?update_mask=is_paused",
       "_token=ada",
@@ -158,11 +158,11 @@ pub fn the_agent_hears_why_nothing_happened_test() -> Nil {
   let assert #(_, text, True) =
     call(Two, "start_run", dag, #(200, "<html>Sign in</html>"))
   assert string.contains(text, "may have happened")
-  let assert #(Error(Nil), text, True) =
+  let assert #(None, text, True) =
     call(Two, "read_dag", [#("dag_id", json.string(".."))], #(200, "{}"))
   assert string.contains(text, "only dots")
   let assert #(asked, text, True) = call(Two, "read_dag", [], #(200, "{}"))
-  assert asked == Error(Nil)
+  assert asked == None
   assert string.starts_with(text, "Wrong arguments. ")
 }
 
