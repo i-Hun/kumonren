@@ -35,3 +35,19 @@ pub fn a_token_alone_goes_into_both_headers_test() -> Nil {
     == [#("cookie", "_token=t; _access_token=b")]
   assert session.headers([#("session", "a")]) == [#("cookie", "session=a")]
 }
+
+pub fn a_token_of_the_previous_secret_opens_and_is_sealed_again_test() -> Nil {
+  let previous = "0123456789abcdef0123456789abcdef"
+  let secret = "another-secret-of-thirty-two-letters"
+  let cookies = [#("session", "ada")]
+  let old = session.sealer(previous, "data")
+  let new = session.sealer(secret, "data")
+  let both = session.accepting(new, previous, "data")
+  let assert Some(sealed) = session.seal(old, Refresh, cookies, until: 10)
+  assert session.open(both, Refresh, sealed, now: 9) == Some(cookies)
+  let assert Some(next) = session.resealed(both, sealed)
+  assert session.open(new, Refresh, next, now: 9) == Some(cookies)
+  assert session.open(new, Access, next, now: 9) == None
+  assert session.resealed(both, next) == None
+  assert session.resealed(new, sealed) == None
+}

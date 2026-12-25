@@ -29,6 +29,7 @@ import hub/skills_api
 import hub/tasks_api
 import hub/team_board_api
 import hub/teams_api
+import hub/triggers_api
 import hub/turn_events
 import hub/webhook/api as webhook_api
 import mist
@@ -82,6 +83,11 @@ pub fn routes() -> List(Route) {
     Route(Get, ["sessions"], Answer(conversation_list_api.index)),
     Route(Get, ["agents"], Answer(agents_api.index)),
     Route(Get, ["audit"], Answer(audit_api.index)),
+    Route(Get, ["triggers"], Answer(triggers_api.index)),
+    Route(Post, ["triggers"], Answer(triggers_api.create)),
+    Route(Delete, ["triggers", "{id}"], Answer(triggers_api.remove)),
+    Route(Put, ["triggers", "{id}", "paused"], Answer(triggers_api.pause)),
+    Route(Get, ["triggers", "{id}", "runs"], Answer(triggers_api.runs)),
     Route(Get, ["teams"], Answer(teams_api.index)),
     Route(Post, ["teams"], Answer(teams_api.create)),
     Route(Get, ["sandbox-hosts"], Answer(hosts_api.company)),
