@@ -1,0 +1,150 @@
+{{- if (.Values.modelGateway).enabled }}
+# The model path of ADR-0042: hub -> agentgateway -> LiteLLM -> provider. Both
+# are in one pod and LiteLLM listens only inside it, so what reaches it went
+# through the gateway. Only LiteLLM gets the keys of the providers.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-models
+  labels:
+    {{- include "kumonren.labels" . | nindent 4 }}
+    app.kubernetes.io/component: models
+data:
+  # The same two files as Compose has.
+  gateway.yaml: |
+    {{- .Files.Get "files/model-gateway.yaml" | nindent 4 }}
+  litellm.yaml: |
+    {{- .Files.Get "files/litellm.yaml" | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-models
+  labels:
+    {{- include "kumonren.labels" . | nindent 4 }}
+    app.kubernetes.io/component: models
+spec:
+  replicas: {{ .Values.modelGateway.replicas }}
+  selector:
+    matchLabels:
+      {{- include "kumonren.models" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "kumonren.models" . | nindent 8 }}
+      annotations:
+        # Both read their files only at the start. After a change of the list of
+        # models or of the keys restart the deployment.
+        kumonren.dev/config: {{ print (.Files.Get "files/model-gateway.yaml") (.Files.Get "files/litellm.yaml") | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      {{- include "kumonren.pod" . | nindent 6 }}
+      containers:
+        - name: model-gateway
+          image: {{ .Values.images.modelGateway | quote }}
+          {{- include "kumonren.container" . | nindent 10 }}
+            runAsUser: 10001
+          args: [-f, /config/gateway.yaml]
+          env:
+            - name: HUB_KEY
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMONREN_MODEL_KEY}
+            - name: MASTER
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMONREN_LITELLM_KEY}
+            - {name: LITELLM_KEY, value: sk-$(MASTER)}
+            - {name: LITELLM_ADDRESS, value: "127.0.0.1:4001"}
+            - {name: IPV6_ENABLED, value: "false"}
+          ports:
+            - {name: http, containerPort: 4000}
+          readinessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 5
+          volumeMounts:
+            - {name: gateway, mountPath: /config, readOnly: true}
+          resources:
+            {{- toYaml .Values.modelGateway.resources.gateway | nindent 12 }}
+        - name: litellm
+          image: {{ .Values.images.liteLlm | quote }}
+          {{- include "kumonren.container" . | nindent 10 }}
+            runAsUser: 10001
+          args: [--config, /config/litellm.yaml, --host, 127.0.0.1, --port, "4001"]
+          env:
+            - name: MASTER
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMONREN_LITELLM_KEY}
+            - {name: LITELLM_MASTER_KEY, value: sk-$(MASTER)}
+            - {name: LITELLM_OFFLINE_MODE, value: "True"}
+            - {name: LITELLM_MODE, value: PRODUCTION}
+            - {name: DISABLE_ADMIN_UI, value: "True"}
+            - {name: NO_DOCS, value: "True"}
+            - {name: NO_REDOC, value: "True"}
+            - {name: HOME, value: /tmp}
+          envFrom:
+            - secretRef:
+                name: {{ required "modelGateway.providerKeys" .Values.modelGateway.providerKeys | quote }}
+          startupProbe:
+            exec:
+              command:
+                - python
+                - -c
+                - import urllib.request as web; web.urlopen("http://127.0.0.1:4001/health/liveliness")
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 60
+          volumeMounts:
+            - {name: litellm, mountPath: /config, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+          resources:
+            {{- toYaml .Values.modelGateway.resources.liteLlm | nindent 12 }}
+      volumes:
+        - name: gateway
+          configMap:
+            name: {{ .Release.Name }}-models
+            items: [{key: gateway.yaml, path: gateway.yaml}]
+        - name: litellm
+          projected:
+            sources:
+              - configMap:
+                  name: {{ .Release.Name }}-models
+                  items: [{key: litellm.yaml, path: litellm.yaml}]
+              - configMap:
+                  name: {{ required "modelGateway.modelList" .Values.modelGateway.modelList | quote }}
+                  items: [{key: model-list.yaml, path: model-list.yaml}]
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-models
+  labels:
+    {{- include "kumonren.labels" . | nindent 4 }}
+    app.kubernetes.io/component: models
+spec:
+  selector:
+    {{- include "kumonren.models" . | nindent 4 }}
+  ports:
+    - {name: http, port: 4000, targetPort: http}
+---
+# The gateway takes calls of the hub and of nobody else.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-models
+  labels:
+    {{- include "kumonren.labels" . | nindent 4 }}
+    app.kubernetes.io/component: models
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "kumonren.models" . | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "kumonren.hub" . | nindent 14 }}
+      ports:
+        - {protocol: TCP, port: http}
+{{- end }}

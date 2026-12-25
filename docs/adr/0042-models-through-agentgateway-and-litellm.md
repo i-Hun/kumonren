@@ -1,6 +1,6 @@
 # ADR-0042: Models through agentgateway and LiteLLM
 
-Status: accepted 2026-12-22 (owner decision). Amends [ADR-0007](0007-model-gateway.md) and [ADR-0030](0030-model-endpoints-gateway-no-default.md). Replaces the earlier proposal "No LiteLLM".
+Status: accepted 2026-12-22 (owner decision). Amends [ADR-0007](0007-model-gateway.md) and [ADR-0030](0030-model-endpoints-gateway-no-default.md). Replaces the earlier proposal "No LiteLLM". Amended by [ADR-0096](0096-second-key-and-reasoning-effort.md) (proposed).
 
 ## Context
 The hub must reserve money before a model call and record the real cost after it. The engine must never see a provider key. The earlier proposal put both jobs into our own Gleam proxy that calls providers directly. The money part does not need a proxy: the hub already reserves and settles around the call. What remains for a proxy is transport, keys, provider formats, limits and an access log, and ready projects do that.

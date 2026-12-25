@@ -75,6 +75,7 @@ fn provider(sent: process.Subject(String)) -> models.Provider {
       url: "http://127.0.0.1:" <> int.to_string(number),
       key: "synthetic",
       timeout_ms: 5000,
+      effort: "",
     )
   provider
 }

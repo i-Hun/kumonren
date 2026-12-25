@@ -178,6 +178,7 @@ jobs:
       - run: deploy/compose/takeover-smoke.sh
       - run: deploy/compose/sandbox-smoke.sh
       - run: deploy/compose/web.sh on && deploy/compose/web.sh off
+      - run: deploy/compose/models-smoke.sh
       # The last one: it destroys the installation and restores it.
       - run: deploy/compose/restore-drill.sh
       - if: failure()
