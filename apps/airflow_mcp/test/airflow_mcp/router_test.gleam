@@ -8,7 +8,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 
-fn dags(_, _) -> #(Int, String) {
+fn dags(_method: String, _url: String) -> #(Int, String) {
   #(200, "{\"dags\":[],\"total_entries\":0}")
 }
 
@@ -79,6 +79,7 @@ pub fn a_code_goes_only_to_the_hub_test() -> Nil {
     == 400
   assert status("redirect_uri", "https://hub.test/elsewhere") == 400
   assert status("redirect_uri", support.hub <> "?to=evil") == 400
+  assert status("redirect_uri", support.hub <> "/../../elsewhere") == 400
   assert status("client_id", "another") == 400
   assert status("code_challenge_method", "plain") == 400
   assert status("code_challenge", "short") == 400
@@ -147,4 +148,24 @@ pub fn a_call_needs_a_key_of_now_test() -> Nil {
   // Whoever signed out in Airflow has to sign in again.
   let gone = Context(..context, send: fn(_, _, _, _) { Ok(#(401, [], <<>>)) })
   assert call(gone, Some(key)) == 401
+  let gone = Context(..context, send: fn(_, _, _, _) { Ok(#(403, [], <<>>)) })
+  assert call(gone, Some(key)) == 401
+}
+
+pub fn a_page_that_took_the_token_away_is_no_obstacle_test() -> Nil {
+  let knows = fn(_, url, headers, _) {
+    let has_token = list.key_find(headers, "authorization") == Ok("Bearer t2")
+    case string.ends_with(url, "/auth/"), has_token {
+      True, _ -> Ok(#(302, [#("set-cookie", "_token=t2; Path=/")], <<>>))
+      False, True -> Ok(#(200, [], <<"{}":utf8>>))
+      False, False -> Ok(#(401, [], <<>>))
+    }
+  }
+  let context =
+    support.context(airflow.Three, process.new_subject(), dags)
+    |> fn(context) { Context(..context, send: knows) }
+  assert support.authorize(context, Some("session=ada"), [])
+    |> support.leads
+    |> fn(leads) { leads.0 }
+    == support.hub
 }

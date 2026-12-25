@@ -82,7 +82,9 @@ pub fn answer(
               case call(site, send, cookies, tool, ask) {
                 Ok(text) -> done(said(text, False))
                 Error(airflow.NotSignedIn) -> SignInAgain
-                Error(failure) -> done(said(describe_failure(failure), True))
+                Error(airflow.Silent) -> done(said(no_answer, True))
+                Error(airflow.Refused(status:, text:)) ->
+                  done(said(refused(status, text), True))
               }
           }
       }
@@ -105,13 +107,19 @@ fn call(
   tool: Tool,
   ask: airflow.Ask,
 ) -> Result(String, Failure) {
-  let accept = case tool.answer, site.version {
-    // Airflow 3 knows a log only as JSON.
-    answer.Log, airflow.Two -> "text/plain"
-    _, _ -> "application/json"
+  // Airflow 3 knows a log only as JSON.
+  let accept = case tool.answer == answer.Log && site.version == airflow.Two {
+    True -> "text/plain"
+    False -> "application/json"
   }
-  airflow.ask(site, send, cookies, ask, accept)
-  |> result.map(fn(reply) { answer.read(tool.answer, reply.1) })
+  case airflow.ask(site, send, cookies, ask, accept) {
+    Ok(#(_, text)) -> Ok(answer.read(tool.answer, text))
+    // Airflow 2 says it to whoever signed out, too.
+    Error(airflow.Refused(status: 403, text:)) ->
+      airflow.check(site, send, cookies)
+      |> result.try(fn(_) { Error(airflow.Refused(status: 403, text:)) })
+    Error(failure) -> Error(failure)
+  }
 }
 
 fn wrong_arguments(errors: List(decode.DecodeError)) -> String {
@@ -122,15 +130,14 @@ fn wrong_arguments(errors: List(decode.DecodeError)) -> String {
   "Wrong arguments. " <> string.join(list.map(errors, one), "; ")
 }
 
-fn describe_failure(failure: Failure) -> String {
-  case failure {
-    airflow.Refused(status: 403, ..) ->
-      "Airflow does not let this person do it."
-    airflow.Refused(status:, text:) ->
+const no_answer =
+  "Airflow gave no usable answer. A change may have happened all the same: look before you repeat it."
+
+fn refused(status: Int, text: String) -> String {
+  case status {
+    403 -> "Airflow does not let this person do it."
+    _ ->
       "Airflow refused it with status " <> int.to_string(status) <> ": " <> text
-    airflow.Silent ->
-      "Airflow gave no usable answer. A change may have happened all the same: look before you repeat it."
-    airflow.NotSignedIn -> "The person is not signed in at Airflow."
   }
 }
 

@@ -3,6 +3,7 @@
 import airflow_mcp/session.{type Cookies}
 import ffi
 import gleam/bit_array
+import gleam/bool
 import gleam/json.{type Json}
 import gleam/list
 import gleam/result
@@ -54,13 +55,13 @@ pub fn ask(
   let json = fn(body) { <<json.to_string(body):utf8>> }
   let method = case ask.method {
     Get -> ffi.HttpGet
-    Post(body) -> ffi.HttpPost("application/json", json(body))
-    Patch(body) -> ffi.HttpPatch("application/json", json(body))
+    Post(body) -> ffi.HttpBody("post", "application/json", json(body))
+    Patch(body) -> ffi.HttpBody("patch", "application/json", json(body))
   }
   let headers = [
     #("accept", accept),
     #("connection", "close"),
-    session.header(cookies),
+    ..session.headers(cookies)
   ]
   case send(method, address(site, ask), headers, timeout_ms) {
     Error(_) -> Error(Silent)
@@ -77,25 +78,55 @@ pub fn ask(
   }
 }
 
-/// Whether Airflow knows the session, with the cookies that it has now. Airflow 2
-/// says 403 both to somebody whom it does not know and to a person without a role.
+/// Whether Airflow knows the session, with the cookies that it has now.
 pub fn check(
   site: Site,
   send: Send,
   cookies: Cookies,
 ) -> Result(Cookies, Failure) {
-  case cookies {
-    [] -> Error(NotSignedIn)
-    _ ->
-      Ask(Get, ["dags"], [#("limit", "1")])
-      |> ask(site, send, cookies, _, "application/json")
-      |> result.map(fn(answer) { answer.0 })
-      |> result.map_error(fn(failure) {
-        case failure {
-          Refused(status: 403, ..) -> NotSignedIn
-          Refused(..) | NotSignedIn | Silent -> failure
-        }
-      })
+  use <- bool.guard(cookies == [], Error(NotSignedIn))
+  let known = is_known(site, send, cookies)
+  use <- bool.guard(known != Error(NotSignedIn) || site.version == Two, known)
+  next_token(site, send, cookies)
+  |> result.replace_error(NotSignedIn)
+  |> result.try(is_known(site, send, _))
+}
+
+/// Airflow 2 says 403 both to somebody whom it does not know and to a person
+/// without a role.
+fn is_known(
+  site: Site,
+  send: Send,
+  cookies: Cookies,
+) -> Result(Cookies, Failure) {
+  let asked =
+    Ask(Get, ["dags"], [#("limit", "1")])
+    |> ask(site, send, cookies, _, "application/json")
+  case asked {
+    Ok(#(cookies, _)) -> Ok(cookies)
+    Error(Refused(status: 403, ..)) | Error(NotSignedIn) -> Error(NotSignedIn)
+    Error(Refused(status:, text:)) -> Error(Refused(status:, text:))
+    Error(Silent) -> Error(Silent)
+  }
+}
+
+/// The pages of Airflow 3.0 take `_token` out of the browser, and only this one
+/// gives another for the `session` that stays.
+fn next_token(
+  site: Site,
+  send: Send,
+  cookies: Cookies,
+) -> Result(Cookies, Nil) {
+  let headers = [#("connection", "close"), ..session.headers(cookies)]
+  case send(ffi.HttpGet, site.url <> "/auth/", headers, timeout_ms) {
+    Ok(#(_, headers, _)) -> {
+      let renewed = session.renewed(cookies, headers)
+      case renewed == cookies {
+        True -> Error(Nil)
+        False -> Ok(renewed)
+      }
+    }
+    Error(_) -> Error(Nil)
   }
 }
 

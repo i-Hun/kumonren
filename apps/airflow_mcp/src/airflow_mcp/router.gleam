@@ -40,6 +40,9 @@ const client = "kumoren"
 
 const code_seconds = 60
 
+/// Of the name of a server in the hub.
+const server_characters = "abcdefghijklmnopqrstuvwxyz0123456789-"
+
 /// After it the hub asks for the next key, and the session is checked.
 const access_seconds = 3600
 
@@ -82,8 +85,9 @@ fn authorize(request: Request, context: Context) -> Response {
   // Never lead a browser to an address that is not the hub's.
   let is_ours =
     string.starts_with(return_to, context.return_to)
-    && !string.contains(return_to, "?")
-    && !string.contains(return_to, "#")
+    && string.drop_start(return_to, string.length(context.return_to))
+    |> string.to_graphemes
+    |> list.all(string.contains(server_characters, _))
   let is_whole =
     given("response_type") == "code"
     && given("client_id") == client

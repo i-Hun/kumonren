@@ -16,7 +16,14 @@ fn call(
   answer: #(Int, String),
 ) -> #(Result(Asked, Nil), String, Bool) {
   let asked = process.new_subject()
-  let context = support.context(version, asked, fn(_, _) { answer })
+  let context =
+    support.context(version, asked, fn(_, url) {
+      // The person is still signed in, whatever the answer is.
+      case string.ends_with(url, "/dags?limit=1") {
+        True -> #(200, "{}")
+        False -> answer
+      }
+    })
   let assert Ok(key) =
     session.seal(context.sealer, session.Access, [#("_token", "ada")], 2000)
   let assert #(200, body) =
@@ -49,7 +56,7 @@ pub fn both_versions_start_a_run_test() -> Nil {
   assert text == "{\"dag_run_id\":\"r1\",\"state\":\"queued\"}"
   assert asked
     == Ok(Asked(
-      "POST",
+      "post",
       site <> "/api/v1/dags/daily%2Fx/dagRuns",
       "_token=ada",
       "{\"conf\":{\"day\":[1,2]},\"note\":\"asked by Ada\"}",
@@ -57,7 +64,7 @@ pub fn both_versions_start_a_run_test() -> Nil {
   let assert #(asked, _, False) = call(Three, "start_run", arguments, answer)
   assert asked
     == Ok(Asked(
-      "POST",
+      "post",
       site <> "/api/v2/dags/daily%2Fx/dagRuns",
       "_token=ada",
       "{\"conf\":{\"day\":[1,2]},\"note\":\"asked by Ada\",\"logical_date\":null}",
@@ -71,7 +78,7 @@ pub fn a_list_shows_what_matters_test() -> Nil {
   )
   let assert #(asked, text, False) =
     call(Three, "list_dags", [#("search", json.string("a"))], answer)
-  let assert Ok(Asked("GET", url, _, "")) = asked
+  let assert Ok(Asked("get", url, _, "")) = asked
   assert url == site <> "/api/v2/dags?dag_id_pattern=%25a%25&limit=25&offset=0"
   assert text
     == "{\"dags\":[{\"dag_id\":\"a\",\"tags\":[{\"name\":\"t\"}]}],\"total\":3}"
@@ -80,7 +87,7 @@ pub fn a_list_shows_what_matters_test() -> Nil {
 pub fn tasks_are_repeated_by_name_or_after_a_failure_test() -> Nil {
   let run = [#("dag_id", json.string("a")), #("run_id", json.string("r"))]
   let body = fn(arguments) {
-    let assert #(Ok(Asked("POST", _, _, body)), _, False) =
+    let assert #(Ok(Asked("post", _, _, body)), _, False) =
       call(Two, "repeat_tasks", arguments, #(200, "{\"task_instances\":[]}"))
     body
   }
@@ -100,7 +107,7 @@ pub fn a_dag_is_paused_test() -> Nil {
     )
   assert asked
     == Ok(Asked(
-      "PATCH",
+      "patch",
       site <> "/api/v1/dags/a?update_mask=is_paused",
       "_token=ada",
       "{\"is_paused\":true}",
@@ -126,6 +133,11 @@ pub fn a_log_is_text_and_keeps_its_end_test() -> Nil {
     )
     == "12:00 one\ntwo"
   assert log(Three, "{\"content\":[\"one\",\"two\"]}") == "one\ntwo"
+  assert log(
+      Three,
+      "{\"content\":[{\"event\":\"Task failed\",\"error_detail\":[{\"exc_type\":\"ValueError\",\"exc_value\":\"no table\",\"frames\":[{\"filename\":\"a.py\",\"lineno\":3,\"name\":\"count\"}]}]}]}",
+    )
+    == "Task failed\n  a.py, line 3, in count\nValueError: no table"
   let long = log(Two, string.repeat("x", 30_000) <> "the reason")
   assert string.starts_with(long, "[the beginning is left out]")
   assert string.ends_with(long, "the reason")

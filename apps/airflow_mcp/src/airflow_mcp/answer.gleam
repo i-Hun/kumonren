@@ -3,9 +3,10 @@
 
 import gleam/dict
 import gleam/dynamic/decode.{type Decoder}
+import gleam/int
 import gleam/json.{type Json}
 import gleam/list
-import gleam/option.{type Option, None, Some}
+import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 
@@ -77,16 +78,19 @@ pub fn any() -> Decoder(Json) {
 }
 
 /// Airflow 2 gives text. Airflow 3 gives a list of lines, or of objects with the
-/// text in `event`.
+/// text in `event` and an exception beside it.
 fn log(text: String) -> String {
   let line = {
     use event <- decode.field("event", decode.string)
-    use time <- decode.optional_field(
-      "timestamp",
-      None,
-      decode.optional(decode.string),
+    use time <- decode.optional_field("timestamp", "", decode.string)
+    use errors <- decode.optional_field(
+      "error_detail",
+      [],
+      decode.one_of(decode.list(exception()), [decode.success([])]),
     )
-    decode.success(stamped(time, event))
+    [string.trim(time <> " " <> event), ..errors]
+    |> string.join("\n")
+    |> decode.success
   }
   let lines = decode.list(decode.one_of(line, [decode.string]))
   let text =
@@ -101,9 +105,18 @@ fn log(text: String) -> String {
   }
 }
 
-fn stamped(time: Option(String), event: String) -> String {
-  case time {
-    Some(time) -> time <> " " <> event
-    None -> event
+fn exception() -> Decoder(String) {
+  let frame = {
+    use file <- decode.field("filename", decode.string)
+    use line <- decode.field("lineno", decode.int)
+    use name <- decode.field("name", decode.string)
+    let place = file <> ", line " <> int.to_string(line)
+    decode.success("  " <> place <> ", in " <> name)
   }
+  use kind <- decode.field("exc_type", decode.string)
+  use value <- decode.field("exc_value", decode.string)
+  use frames <- decode.optional_field("frames", [], decode.list(frame))
+  list.append(frames, [kind <> ": " <> value])
+  |> string.join("\n")
+  |> decode.success
 }

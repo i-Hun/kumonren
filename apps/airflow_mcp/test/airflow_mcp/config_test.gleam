@@ -11,7 +11,9 @@ const whole = [
   #("AIRFLOW_MCP_SECRET", "0123456789abcdef0123456789abcdef"),
 ]
 
-fn read(changes: List(#(String, String))) {
+fn read(
+  changes: List(#(String, String)),
+) -> Result(config.Config, config.ConfigError) {
   let settings =
     list.fold(changes, whole, fn(settings, change) {
       list.key_set(settings, change.0, change.1)

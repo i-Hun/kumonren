@@ -24,3 +24,11 @@ pub fn a_sealed_session_opens_only_for_its_purpose_test() -> Nil {
   let other = session.sealer("another-secret-of-thirty-two-letters")
   assert session.open(other, Access, sealed, now: 9) == Error(Nil)
 }
+
+pub fn a_token_alone_goes_into_both_headers_test() -> Nil {
+  assert session.headers([#("session", "a"), #("_token", "t")])
+    == [#("cookie", "session=a; _token=t"), #("authorization", "Bearer t")]
+  assert session.headers([#("_token", "t"), #("_access_token", "b")])
+    == [#("cookie", "_token=t; _access_token=b")]
+  assert session.headers([#("session", "a")]) == [#("cookie", "session=a")]
+}

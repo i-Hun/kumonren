@@ -36,10 +36,9 @@ pub fn context(
       text
     }
     let #(method, body) = case method {
-      ffi.HttpGet -> #("GET", "")
-      ffi.HttpPost(body:, ..) -> #("POST", text(body))
-      ffi.HttpPatch(body:, ..) -> #("PATCH", text(body))
-      ffi.HttpPut(..) | ffi.HttpDelete -> #("another", "")
+      ffi.HttpGet -> #("get", "")
+      ffi.HttpDelete -> #("delete", "")
+      ffi.HttpBody(method:, body:, ..) -> #(method, text(body))
     }
     let assert Ok(cookie) = list.key_find(headers, "cookie")
     process.send(asked, Asked(method:, url:, cookie:, body:))

@@ -41,9 +41,16 @@ pub fn renewed(cookies: Cookies, headers: List(#(String, String))) -> Cookies {
   |> list.filter(fn(cookie) { cookie.1 != "" })
 }
 
-pub fn header(cookies: Cookies) -> #(String, String) {
+/// Airflow 3.0 reads `_token` only from the second header. The auth manager for
+/// Keycloak needs all its cookies, and the header would hide them.
+pub fn headers(cookies: Cookies) -> List(#(String, String)) {
   let pairs = list.map(cookies, fn(cookie) { cookie.0 <> "=" <> cookie.1 })
-  #("cookie", string.join(pairs, "; "))
+  let found = list.key_find(cookies, _)
+  let bearer = case found("_token"), found("_access_token") {
+    Ok(token), Error(Nil) -> [#("authorization", "Bearer " <> token)]
+    _, _ -> []
+  }
+  [#("cookie", string.join(pairs, "; ")), ..bearer]
 }
 
 /// Holds the key as a function, so that nothing prints it by accident.

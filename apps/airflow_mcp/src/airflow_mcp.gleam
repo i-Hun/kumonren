@@ -1,6 +1,6 @@
 //// An MCP server in front of an Airflow that nobody changes. The proxy of Airflow
 //// sends one path to it, so it gets the cookies of whoever signed in there, and
-//// works through the API of Airflow as that person (ADR-0079).
+//// works through the API of Airflow as that person (ADR-0082).
 
 import airflow_mcp/airflow
 import airflow_mcp/config.{type Config}
