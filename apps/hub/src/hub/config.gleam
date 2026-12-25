@@ -4,18 +4,19 @@ import approvals
 import envoy
 import gleam/bool
 import gleam/int
-import gleam/list
-import gleam/option.{type Option, None, Some}
+import gleam/option.{type Option}
 import gleam/result
 import gleam/string
+import hub/claim_setting
 import hub/company
 import hub/gateway
-import hub/launcher_address
+import hub/launcher_setting
 import hub/mattermost/settings as mattermost_settings
 import hub/mcp/settings as mcp_settings
 import hub/memory_setting
 import hub/model_profile.{type ModelProfile}
 import hub/model_retry
+import hub/objects_setting
 import hub/provider_setting
 import hub/reports
 import hub/route_setting
@@ -24,11 +25,8 @@ import hub/turn_key_setting
 import hub/web_ui
 import identity
 import models
+import objects
 import people
-
-pub type Launcher {
-  Launcher(url: String, token: String)
-}
 
 pub type Config {
   Config(
@@ -45,6 +43,8 @@ pub type Config {
     turn_seconds: Int,
     /// How long a claimed turn stays with an engine that is silent.
     claim_seconds: Int,
+    /// How many turns of one person work at once.
+    turns_per_person: Int,
     /// The one allowed model and its price.
     model: String,
     /// How much the personal agent guides that model.
@@ -64,7 +64,9 @@ pub type Config {
     retry: models.Policy,
     /// The files of the two reports to compare, or none.
     report_files: List(String),
-    launcher: Option(Launcher),
+    launcher: Option(launcher_setting.Launcher),
+    /// Where the content of files is.
+    bucket: objects.Bucket,
     web_ui: Option(web_ui.Ui),
     /// Where the `send` tool posts, or no such tool.
     send_url: Option(String),
@@ -90,13 +92,6 @@ const token_minimum = 32
 
 /// The longest lifetime that `identity` issues.
 const turn_seconds_maximum = 900
-
-const claim_seconds_default = 20
-
-/// A renewal comes every third of it, and that takes at least a second.
-const claim_seconds_minimum = 3
-
-const claim_seconds_maximum = 900
 
 /// Room for the tools, the task and a few steps beside the answer.
 const input_tokens_minimum = 8192
@@ -157,13 +152,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     from: 1,
     to: turn_seconds_maximum,
   ))
-  use claim_seconds <- result.try(seconds(
-    get,
-    "KUMOREN_CLAIM_SECONDS",
-    default: claim_seconds_default,
-    from: claim_seconds_minimum,
-    to: claim_seconds_maximum,
-  ))
+  use claim_setting.Claims(seconds: claim_seconds, turns_per_person:) <- result.try(
+    claim_setting.read(get) |> result.map_error(Invalid),
+  )
   use approval_seconds <- result.try(seconds(
     get,
     "KUMOREN_APPROVAL_SECONDS",
@@ -184,7 +175,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     |> result.map_error(Invalid),
   )
   use timeout_seconds <- result.try(model_timeout_seconds(get))
-  use #(launcher, secrets) <- result.try(launcher(get, secrets))
+  use #(launcher, secrets) <- result.try(
+    launcher_setting.read(get, secrets) |> result.map_error(problem),
+  )
   use provider <- result.try(
     provider_setting.read(get, secrets, timeout_seconds)
     |> result.map_error(problem),
@@ -221,6 +214,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
       }
     }),
   )
+  use bucket <- result.try(
+    objects_setting.read(get) |> result.map_error(problem),
+  )
   use web_ui <- result.try(
     web_ui.setting(get("KUMOREN_UI_DIR"))
     |> result.replace_error(Invalid("KUMOREN_UI_DIR")),
@@ -238,6 +234,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     turn_key:,
     turn_seconds:,
     claim_seconds:,
+    turns_per_person:,
     model:,
     model_profile:,
     route:,
@@ -249,6 +246,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     retry:,
     report_files:,
     launcher:,
+    bucket:,
     web_ui:,
     send_url:,
     approval_seconds:,
@@ -259,27 +257,6 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     bind:,
     port:,
   )
-}
-
-/// Returns its secret too, before the `others`: no later one may repeat it.
-fn launcher(
-  get: Get,
-  others: List(String),
-) -> Result(#(Option(Launcher), List(String)), ConfigError) {
-  let name = "KUMOREN_LAUNCHER_URL"
-  case get(name) {
-    Error(Nil) -> Ok(#(None, others))
-    Ok(url) -> {
-      use url <- result.try(
-        launcher_address.read(url) |> result.replace_error(Invalid(name)),
-      )
-      use secret <- result.try(token(get, "LAUNCHER_TOKEN"))
-      case list.contains(others, secret) {
-        True -> Error(Invalid("LAUNCHER_TOKEN"))
-        False -> Ok(#(Some(Launcher(url, secret)), [secret, ..others]))
-      }
-    }
-  }
 }
 
 fn required(get: Get, name: String) -> Result(String, ConfigError) {

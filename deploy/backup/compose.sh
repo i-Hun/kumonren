@@ -7,7 +7,7 @@ compose_dir="$(cd "$here/../compose" && pwd)"
 gateway_dir=/var/lib/kumoren-openshell
 shared=''
 # The settings that a backup copies. Only these: a new setting may be a secret.
-settings="KUMOREN_MODEL_URL KUMOREN_MODEL_TIMEOUT_SECONDS KUMOREN_CLAIM_SECONDS
+settings="KUMOREN_MODEL_URL KUMOREN_MODEL_TIMEOUT_SECONDS KUMOREN_CLAIM_SECONDS KUMOREN_TURNS_PER_PERSON
   KUMOREN_MODEL KUMOREN_MODEL_PROFILE KUMOREN_MODEL_IMAGE_TOKENS KUMOREN_PROMPT_CACHE KUMOREN_CACHED_INPUT_PRICE KUMOREN_CACHE_WRITE_PRICE KUMOREN_PRICE_VERSION
   KUMOREN_INPUT_PRICE KUMOREN_OUTPUT_PRICE KUMOREN_MAX_OUTPUT_TOKENS KUMOREN_CONTEXT_TOKENS
   KUMOREN_BUDGET_MICRO KUMOREN_TURN_LIMIT_MICRO KUMOREN_TURN_REQUEST_LIMIT
@@ -44,6 +44,16 @@ open_launcher() {
   [ -n "$LAUNCHER_TOKEN" ] || fail "no LAUNCHER_TOKEN in $compose_dir/.env"
 }
 
+# Only the containers know the name of the service, and it has no port outside.
+reach_bucket() {
+  local container address
+  [ "$S3_URL" = http://garage:3900 ] || return 0
+  container="$(compose ps --quiet garage)"
+  address="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' \
+    "${container:?garage does not run}")"
+  S3_URL="http://$address:3900"
+}
+
 in_sandbox() {
   local called="$1" container
   shift
@@ -65,6 +75,7 @@ dump_database() {
   compose exec -T postgres pg_dump -U kumoren -Fc --exclude-table-data=memory.vector kumoren </dev/null
 }
 hub_command() { compose exec -T hub /app/entrypoint.sh run "$@" </dev/null; }
+hub_shell() { compose exec -T hub sh -c "$1" </dev/null; }
 
 copy_settings() {
   local line name
@@ -149,7 +160,12 @@ mark_restored() {
   fi
 }
 
-restored_sandboxes() { hub_alone hub sandboxes; }
+restored_shell() {
+  compose up --detach --wait garage
+  hub_alone --entrypoint sh hub -c "$1"
+}
+
+restored_command() { hub_alone hub "$@"; }
 
 start_launcher() {
   compose up --detach --wait launcher

@@ -186,7 +186,7 @@ pub type HttpMethod {
   HttpDelete
 }
 
-/// Like `http_post`. Only a PUT has a body.
+/// Like `http_post`, with the other methods.
 pub fn http_request(
   method method: HttpMethod,
   url url: String,

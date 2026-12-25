@@ -95,6 +95,16 @@ pub fn the_key_is_no_other_secret_test() -> Nil {
     == Error(Invalid(key))
 }
 
+pub fn hindsight_cannot_reuse_a_bucket_key_test() -> Nil {
+  use other <- list.each([
+    "KUMOREN_S3_ACCESS_KEY", "KUMOREN_S3_SECRET_KEY",
+    "KUMOREN_S3_OLD_ACCESS_KEY", "KUMOREN_S3_OLD_SECRET_KEY",
+  ])
+  let values =
+    dict.from_list([#(url, address), #(key, secret), #(other, secret)])
+  assert memory_setting.read(dict.get(values, _)) == Error(company.Invalid(key))
+}
+
 pub fn postgres_needs_the_addresses_of_both_models_test() -> Nil {
   let chosen = Ok(Some(Postgres(embeddings, reranker)))
   let models = [#(embeddings_url, embeddings), #(reranker_url, reranker)]
