@@ -129,7 +129,7 @@ fn remove_session(
   conversation_list_api.remove(context, person, session_id)
 }
 
-fn stop_turn(
+pub fn stop_turn(
   _request: Request,
   context: Context,
   person: Person,
@@ -212,7 +212,7 @@ pub fn opened(
 }
 
 /// The conversation that is there already.
-fn found(
+pub fn found(
   context: Context,
   person: Person,
   agent: Agent,
