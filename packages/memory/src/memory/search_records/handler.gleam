@@ -10,6 +10,7 @@ import memory/ports
 /// More than anybody gets, because some may be gone or not allowed any more.
 const candidates = 50
 
+/// The best first. The person gets only what they may see now.
 pub fn handle(
   store: ports.SearchStore,
   engine: ports.Engine,

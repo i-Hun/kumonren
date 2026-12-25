@@ -104,7 +104,7 @@ pub fn with_mattermost(
   hub: Hub,
   channels: List(mattermost.Channel),
   posts: List(#(String, mattermost.Post)),
-  send: fn(String, String) -> Result(Nil, String),
+  send: fn(String, String) -> Result(Nil, mattermost.ApiFailure),
 ) -> Context {
   let api =
     mattermost.Api(
@@ -116,7 +116,7 @@ pub fn with_mattermost(
       },
       send: fn(channel, text, _) { send(channel, text) },
       file: fn(_) { Ok(None) },
-      upload: fn(_, _, _) { Error("status 501") },
+      upload: fn(_, _, _) { Error(mattermost.refused(501)) },
     )
   Context(..hub.context, mattermost: Some(Mattermost(store: hub.store, api:)))
 }

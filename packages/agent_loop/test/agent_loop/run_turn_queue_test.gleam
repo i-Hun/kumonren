@@ -81,8 +81,9 @@ pub fn a_bash_exit_code_does_not_stop_the_queue_but_a_time_out_does_test() -> Ni
     let #(result, _) = support.run(support.Script(..script, config:, reports:))
     support.contents_for(result.entries, "b2")
   }
-  assert after(sandbox.Output("no", 1, False, False)) == ["no\n[exit code 1]"]
-  assert after(sandbox.Output("half", 124, True, False))
+  assert after(sandbox.Output("no", 1, sandbox.Exited, sandbox.Whole))
+    == ["no\n[exit code 1]"]
+  assert after(sandbox.Output("half", 124, sandbox.TimedOut, sandbox.Whole))
     == [domain.not_run_text]
 }
 
@@ -121,8 +122,8 @@ pub fn stop_between_two_changes_aborts_the_second_test() -> Nil {
     after_the_first(answering([support.write_call("w1"), second()]))
   let control = fn() {
     case ran.get() {
-      True -> domain.StopRequested
-      False -> domain.Continue
+      SomethingRan -> domain.StopRequested
+      NothingRan -> domain.Continue
     }
   }
   let #(result, logs) = support.run(support.Script(..script, control:))
@@ -136,8 +137,8 @@ pub fn pause_between_two_changes_keeps_the_second_for_later_test() -> Nil {
     after_the_first(answering([support.write_call("w1"), second()]))
   let control = fn() {
     case ran.get() {
-      True -> domain.PauseRequested
-      False -> domain.Continue
+      SomethingRan -> domain.PauseRequested
+      NothingRan -> domain.Continue
     }
   }
   let #(first, _) = support.run(support.Script(..script, control:))
@@ -152,11 +153,11 @@ pub fn a_correction_between_two_changes_skips_the_second_test() -> Nil {
     after_the_first(answering([support.write_call("w1"), second()]))
   let steering = fn() {
     case ran.get() {
-      True -> {
-        ran.set(False)
+      SomethingRan -> {
+        ran.set(NothingRan)
         Ok([#(1, "not that")])
       }
-      False -> Ok([])
+      NothingRan -> Ok([])
     }
   }
   let #(result, logs) = support.run(support.Script(..script, steering:))
@@ -196,13 +197,18 @@ fn second() -> ports.ToolCall {
   support.write_call("w2")
 }
 
-/// The flag turns on when a call has run.
+type Progress {
+  NothingRan
+  SomethingRan
+}
+
+/// The cell changes when a call has run.
 fn after_the_first(
   script: support.Script,
-) -> #(support.Script, support.Cell(Bool)) {
-  let ran = support.cell(False)
+) -> #(support.Script, support.Cell(Progress)) {
+  let ran = support.cell(NothingRan)
   let reports = fn(calls) {
-    ran.set(True)
+    ran.set(SomethingRan)
     script.reports(calls)
   }
   #(support.Script(..script, reports:), ran)

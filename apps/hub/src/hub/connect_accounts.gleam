@@ -28,8 +28,8 @@ pub fn advance(request: Request, ctx: Context) -> Response {
 
 fn next(request: Request, ctx: Context, person: Person) -> Response {
   case connect_run.read(request, ctx) {
-    Error(Nil) -> home()
-    Ok(tried) ->
+    None -> home()
+    Some(tried) ->
       case ctx.mcp {
         Some(McpTools(callback: Some(callback), catalog:, keys:, ..)) ->
           go_on(request, ctx, person, tried, #(catalog, keys, callback))

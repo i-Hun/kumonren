@@ -8,6 +8,7 @@ import storage
 import usage/domain
 import usage/read_budget/sql
 
+/// `None` when nobody has set a budget for this period.
 pub fn budget(
   db: pog.Connection,
   account: String,
@@ -31,6 +32,8 @@ pub fn budget(
   }
 }
 
+/// A budget that does not exist counts as exhausted, a missing limit of a share
+/// does not.
 pub fn exhausted(
   db: pog.Connection,
   account: String,

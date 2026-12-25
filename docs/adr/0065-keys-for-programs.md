@@ -30,7 +30,7 @@ curl https://kumoren.example/api/v1/sessions/orders/messages \
 
 ## Consequences
 - A person who has not let Kumoren work while they are away has keys that work only while they are signed in.
-- Nobody is told yet that an approval waits, and a team without a lead has nobody to answer.
+- The program can be told that an approval waits ([ADR-0067](0067-notifications-for-programs.md)). A team without a lead has nobody to answer.
 - Whoever made a key of a team may have kept its secret, so revoke it when they leave.
 - Whoever writes into such a conversation spends from the key. After it ended they can only read it.
 - Each key of a team has space for files of its own.

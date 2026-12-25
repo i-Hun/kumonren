@@ -148,13 +148,13 @@ pub fn a_tool_call_has_its_outcome_test() -> Nil {
       ]),
       status: None,
     )
-  assert synthetic.attribute(skipped, "kumoren.outcome") == Ok("skipped")
+  assert synthetic.attribute(skipped, "kumoren.outcome") == Some("skipped")
   // It never started, so the tool may not exist.
   assert skipped.name == "execute_tool other"
   assert skipped.status == None
-  assert synthetic.attribute(unknown, "kumoren.outcome") == Ok("unknown")
+  assert synthetic.attribute(unknown, "kumoren.outcome") == Some("unknown")
   assert unknown.status == Some(2)
-  assert synthetic.attribute(not_run, "kumoren.outcome") == Ok("not_run")
+  assert synthetic.attribute(not_run, "kumoren.outcome") == Some("not_run")
   assert not_run.status == None
 }
 
@@ -162,13 +162,13 @@ pub fn a_failed_turn_is_an_error_and_a_stopped_one_is_not_test() -> Nil {
   let failed =
     synthetic.event(200, "turn.failed", [#("code", audit.Code("no_budget"))])
   let assert [root, ..] = sent(failed, TextsLeftOut)
-  assert synthetic.attribute(root, "kumoren.outcome") == Ok("failed")
-  assert synthetic.attribute(root, "error.type") == Ok("no_budget")
+  assert synthetic.attribute(root, "kumoren.outcome") == Some("failed")
+  assert synthetic.attribute(root, "error.type") == Some("no_budget")
   assert root.status == Some(2)
   let assert [root, ..] =
     sent(synthetic.event(200, "turn.stopped", []), TextsLeftOut)
-  assert synthetic.attribute(root, "kumoren.outcome") == Ok("stopped")
-  assert synthetic.attribute(root, "error.type") == Error(Nil)
+  assert synthetic.attribute(root, "kumoren.outcome") == Some("stopped")
+  assert synthetic.attribute(root, "error.type") == None
   assert root.status == None
 }
 
@@ -189,14 +189,14 @@ pub fn texts_go_only_when_they_are_asked_for_test() -> Nil {
     == [#("user", "the \"question\"\n")]
   assert synthetic.messages(answered, "gen_ai.output.messages")
     == [#("assistant", "the reply")]
-  assert synthetic.attribute(refused, "gen_ai.output.messages") == Error(Nil)
+  assert synthetic.attribute(refused, "gen_ai.output.messages") == None
   assert synthetic.attribute(returned, "gen_ai.tool.call.arguments")
-    == Ok("{\"of\":\"a\"}")
+    == Some("{\"of\":\"a\"}")
   assert synthetic.attribute(returned, "gen_ai.tool.call.result")
-    == Ok("the result")
+    == Some("the result")
   assert synthetic.attribute(skipped, "gen_ai.tool.call.result")
-    == Ok("the refusal")
-  assert synthetic.attribute(unknown, "gen_ai.tool.call.result") == Error(Nil)
+    == Some("the refusal")
+  assert synthetic.attribute(unknown, "gen_ai.tool.call.result") == None
   let with = otlp.body(built, TextsSent)
   assert !string.contains(with, "the rules")
   assert !string.contains(with, "synthetic reasoning")
@@ -228,8 +228,8 @@ pub fn a_long_text_is_cut_test() -> Nil {
   assert synthetic.messages(root, "gen_ai.input.messages") == [#("user", cut)]
   assert synthetic.messages(model, "gen_ai.output.messages")
     == [#("assistant", cut)]
-  assert synthetic.attribute(tool, "gen_ai.tool.call.arguments") == Ok(cut)
-  assert synthetic.attribute(tool, "gen_ai.tool.call.result") == Ok(cut)
+  assert synthetic.attribute(tool, "gen_ai.tool.call.arguments") == Some(cut)
+  assert synthetic.attribute(tool, "gen_ai.tool.call.result") == Some(cut)
 }
 
 /// The names of MCP tools come from their servers.
@@ -246,7 +246,7 @@ pub fn a_name_that_is_no_identifier_is_sent_as_other_test() -> Nil {
         ],
       )
     let assert [_, tool] = synthetic.spans(otlp.body(built, TextsSent))
-    let assert Ok(attribute) = synthetic.attribute(tool, "gen_ai.tool.name")
+    let assert Some(attribute) = synthetic.attribute(tool, "gen_ai.tool.name")
     assert tool.name == "execute_tool " <> attribute
     attribute
   }

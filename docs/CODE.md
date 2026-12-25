@@ -13,20 +13,21 @@ packages/jobs/       background work, on Oban
 packages/sessions/   inbox, turns, checked exchanges and summaries
 packages/audit/      append-only turn events and action log, without text
 packages/history/    turn messages, model working copy and streamed text
-packages/images/     images shown to the model
+packages/images/     images for the model
 packages/files/      files of conversations
 packages/objects/    large bytes in an S3 bucket
 packages/agent_loop/ model requests, base tools, calls and answer checks
 packages/identity/   short-lived token of a turn
 packages/people/     people, sign-in at a company provider and browser sessions
 packages/sandbox/    sandboxes through OpenShell or as Kubernetes pods
-packages/ffi/        bridges to packages without types
+packages/ffi/        bridges to untyped packages
 packages/mcp_hub/    documents, MCP servers and tools
-packages/mcp_calls/  calls of MCP tools
-packages/protobuf/   wire format of gRPC messages
+packages/mcp_calls/  MCP tool calls
+packages/protobuf/   gRPC wire format
 packages/usage/      budgets, reservations and the charge journal
 packages/models/     paid model requests: reserve, send, save, settle
 packages/api_keys/   keys of programs
+packages/webhooks/   notifications for programs
 packages/approvals/  one yes of a person permits one action
 packages/tasks/      task boards
 packages/questions/  questions of a turn
@@ -84,7 +85,7 @@ A new feature starts as a new slice. A new package appears when a new owner of d
 | `domain`, `ports`, `handler` import no adapter, database, HTTP or OTP | Rules can be tested without infrastructure |
 | The environment is read only in `config.gleam` of an application | No hidden switches |
 | A dependency comes from Hex, in Gleam, Erlang or Elixir, or from `packages/` | `manifest.toml` pins its version and checksum, so a new one shows in the diff |
-| Typed functions, qualified calls, no `_` on our types, tests too | Gleam allows them |
+| Typed functions, named error types, qualified calls, no `_` on types | Gleam allows them |
 | A slice has a test | A sample without a test is not a sample |
 | Files up to 400 lines, listed ones 600, documents up to a word limit, new ones too | Both people and agents can read them |
 

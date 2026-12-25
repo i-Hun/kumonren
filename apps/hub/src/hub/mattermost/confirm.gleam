@@ -10,9 +10,11 @@ import hub/access
 import hub/approval_api
 import hub/context.{type Context, type Mattermost}
 import hub/mattermost/log
+import hub/reply
 import mattermost
 import sessions
 
+/// What the person wrote.
 pub type Choice {
   Approve
   Deny
@@ -38,7 +40,7 @@ pub fn answer(
   person: String,
   choice: Choice,
   code: String,
-) -> Result(String, Nil) {
+) -> Result(String, log.Postponed) {
   let code = string.lowercase(code)
   use messages <- result.try(case string.length(code) >= code_length {
     True ->
@@ -71,7 +73,7 @@ fn decide(
   session_id: String,
   card: mattermost.Card,
   choice: Choice,
-) -> Result(String, Nil) {
+) -> Result(String, log.Postponed) {
   use found <- result.try(
     approvals.find_question(context.db, card.approval_id)
     |> log.failed("a question"),
@@ -90,8 +92,8 @@ fn decide(
         Deny -> #(approvals.Deny, "Denied.")
       }
       case approval_api.settle(context, to, decision, card.action_digest) {
-        Ok(False) -> Ok(done)
-        Ok(True) -> Ok(answered)
+        Ok(reply.Applied) -> Ok(done)
+        Ok(reply.Replayed) -> Ok(answered)
         Error(failure) -> refused(failure, question.state)
       }
     }
@@ -102,11 +104,11 @@ fn decide(
 fn refused(
   failure: approval_api.Failure,
   state: approvals.QuestionState,
-) -> Result(String, Nil) {
+) -> Result(String, log.Postponed) {
   case failure {
     approval_api.Question(refusal) ->
       case refusal {
-        approvals.TryAgain -> Error(Nil)
+        approvals.TryAgain -> Error(log.NoAnswer)
         approvals.Expired -> Ok(expired)
         approvals.AlreadyDecided | approvals.AlreadyUsed -> Ok(answered)
         approvals.Invalid(_)
@@ -122,7 +124,7 @@ fn refused(
       }
     approval_api.Turn(refusal) ->
       case refusal {
-        sessions.TryAgain -> Error(Nil)
+        sessions.TryAgain -> Error(log.NoAnswer)
         // The turn ended: say what became of the question.
         sessions.TurnFinished ->
           Ok(case state {

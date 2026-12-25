@@ -23,7 +23,7 @@ fn hub() -> context.Context {
       #("LAUNCHER_TOKEN", secret),
       ..support.settings()
     ])
-  let assert Ok(config) = config.read(dict.get(settings, _))
+  let assert Ok(config) = config.read(support.reader(settings))
   let ctx = context.build(support.database(), config, None)
   support.drain(ctx)
   Context(..ctx, claim_seconds: 900)
@@ -124,7 +124,8 @@ pub fn comparison_finish_refuses_plain_text_test() -> Nil {
 }
 
 pub fn personal_text_may_contain_json_but_not_two_text_fields_test() -> Nil {
-  assert answer.personal("{\"text\":\"a\",\"text\":\"b\"}") == Error(Nil)
+  assert answer.personal("{\"text\":\"a\",\"text\":\"b\"}")
+    == Error(answer.NotOneField)
   let value = "{\"text\":\"a\",\"text\":\"b\"}\\"
   let sent = json.object([#("text", json.string(value))]) |> json.to_string
   assert answer.personal(sent) == Ok(value)

@@ -23,6 +23,7 @@ pub type Failure {
   Unreadable
 }
 
+/// What the engine asks of its models.
 pub type Models {
   Models(
     /// The texts and the timeout in ms. One vector for each text.

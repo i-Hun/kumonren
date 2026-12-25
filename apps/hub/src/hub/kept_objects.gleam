@@ -11,65 +11,81 @@ import images
 import objects.{type Bucket}
 import pog
 
+/// Why the objects are not listed, not copied or not all here.
+pub type Failure {
+  FilesNotListed(files.Refusal)
+  ImagesNotListed(images.Refusal)
+  BucketFailed(objects.Failure)
+  /// The earlier bucket is this one under another address.
+  SameBucket
+  /// The bucket lacks some of the objects that records name.
+  Lacks(missing: Int, all: Int)
+}
+
+/// For the terminal, the log and the record of the job.
+pub fn failure_to_string(failure: Failure) -> String {
+  case failure {
+    FilesNotListed(refusal) -> string.inspect(refusal)
+    ImagesNotListed(refusal) -> string.inspect(refusal)
+    BucketFailed(failure) -> string.inspect(failure)
+    SameBucket ->
+      "The old settings lead to the same bucket. Remove those settings and delete no bucket."
+    Lacks(missing:, all:) ->
+      "The bucket lacks "
+      <> int.to_string(missing)
+      <> " of "
+      <> int.to_string(all)
+      <> " objects."
+  }
+}
+
 /// The records first: an object whose record goes meanwhile is among the dropped
 /// then. With those the names fit a copy of the database from the last hours too.
-fn names(db: pog.Connection) -> Result(List(String), String) {
+fn names(db: pog.Connection) -> Result(List(String), Failure) {
   use of_files <- result.try(
-    files.object_names(db) |> result.map_error(string.inspect),
+    files.object_names(db) |> result.map_error(FilesNotListed),
   )
   use of_images <- result.try(
-    images.object_names(db) |> result.map_error(string.inspect),
+    images.object_names(db) |> result.map_error(ImagesNotListed),
   )
   use dropped <- result.map(
-    objects.dropped(db) |> result.map_error(string.inspect),
+    objects.dropped(db) |> result.map_error(BucketFailed),
   )
   list.flatten([of_files, of_images, dropped])
 }
 
 /// What a copy of the bucket needs, one name in a line.
-pub fn for_copy(db: pog.Connection) -> Result(String, String) {
+pub fn for_copy(db: pog.Connection) -> Result(String, Failure) {
   names(db) |> result.map(string.join(_, "\n"))
 }
 
 /// Whether an earlier bucket may go: the bucket of the settings has every object,
 /// and it is not the same one under another address.
-pub fn report(db: pog.Connection, bucket: Bucket) -> Result(String, String) {
+pub fn report(db: pog.Connection, bucket: Bucket) -> Result(String, Failure) {
   use is_same <- result.try(
-    objects.is_its_earlier(db, bucket) |> result.map_error(string.inspect),
+    objects.is_its_earlier(db, bucket) |> result.map_error(BucketFailed),
   )
-  use <- bool.guard(
-    is_same,
-    Error(
-      "The old settings lead to the same bucket. Remove those settings and delete no bucket.",
-    ),
-  )
+  use <- bool.guard(is_same, Error(SameBucket))
   count(db, bucket)
 }
 
-fn count(db: pog.Connection, bucket: Bucket) -> Result(String, String) {
+fn count(db: pog.Connection, bucket: Bucket) -> Result(String, Failure) {
   use kept <- result.try(names(db))
   use missing <- result.try(
-    objects.missing(bucket, kept) |> result.map_error(string.inspect),
+    objects.missing(bucket, kept) |> result.map_error(BucketFailed),
   )
-  let all = int.to_string(list.length(kept))
+  let all = list.length(kept)
   case list.length(missing) {
-    0 -> Ok("The bucket has all " <> all <> " objects.")
-    count ->
-      Error(
-        "The bucket lacks "
-        <> int.to_string(count)
-        <> " of "
-        <> all
-        <> " objects.",
-      )
+    0 -> Ok("The bucket has all " <> int.to_string(all) <> " objects.")
+    count -> Error(Lacks(missing: count, all:))
   }
 }
 
 /// Copies what only an earlier bucket has. A success means that nothing is
 /// missing, so a lost object shows too when there is no earlier one.
-pub fn copy(db: pog.Connection, bucket: Bucket) -> Result(Int, String) {
+pub fn copy(db: pog.Connection, bucket: Bucket) -> Result(Int, Failure) {
   use copied <- result.try(
-    objects.copy_rest(db, bucket) |> result.map_error(string.inspect),
+    objects.copy_rest(db, bucket) |> result.map_error(BucketFailed),
   )
   count(db, bucket) |> result.replace(copied)
 }

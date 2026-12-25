@@ -42,6 +42,9 @@
 #   KUMOREN_MATTERMOST_URL, KUMOREN_MATTERMOST_TOKEN   optional, both or none:
 #     the https address of the company's Mattermost and the token of its bot
 #     (docs/adr/0055-mattermost-direct-messages.md)
+#   KUMOREN_WEBHOOK_HOSTS, KUMOREN_WEBHOOK_SECRET   optional: the hosts
+#     at which programs may hear of their turns. They need the second, one more such
+#     random value, for the signatures (docs/adr/0067-notifications-for-programs.md)
 #   KUMOREN_HINDSIGHT_URL, KUMOREN_HINDSIGHT_KEY   optional, both or none: the
 #     address of a Hindsight server for the search in memory records and its key,
 #     one more random value of at least 32 characters. The hub deletes and builds
@@ -135,6 +138,12 @@ hub:
     # client and the people must be allowed to use it (in Keycloak the role
     # offline_access). See docs/adr/0022-background-start-check-and-revocation.md
     scopes: []
+    # More parameters of the sign-in request, each as name=value. The values for
+    # the usual providers: docs/adr/0081-one-provider-and-what-it-is-asked.md
+    params: []
+    # A claim that the ID token of each person must carry, as name=value with a
+    # text value. Without it everybody whom the provider signs in gets in.
+    requiredClaim: ""
   # What agents do on their own. full: everything. Nobody is asked before a tool
   # changes, sends or deletes something, or accepts a task on a team's board. reversible: they ask a person before what
   # cannot be taken back, the tools marked ask_alone in the catalog and `send`.

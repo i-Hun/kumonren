@@ -14,7 +14,7 @@ import gleam/option.{None}
 
 const claimed =
   hub_client.Turn(
-    sees_images: False,
+    vision: hub_client.TextOnly,
     agent: None,
     profile: model_profile.Guided,
     id: "t1",
@@ -41,12 +41,12 @@ type Hub {
 /// answers, without success, when `model` returns.
 fn hub(
   model: fn() -> Nil,
-  renew: fn() -> Result(#(Int, String), Nil),
-  end: Result(#(Int, String), Nil),
+  renew: fn() -> fake_hub.Reply,
+  end: fake_hub.Reply,
 ) -> Hub {
   let calls = process.new_subject()
   let renewals = process.new_subject()
-  let kept = fake_hub.start(fn(_, _) { Error(Nil) })
+  let kept = fake_hub.start(fn(_, _) { fake_hub.no_reply })
   let send = fn(call: Call) {
     let action = fake_hub.action(call)
     case action {
@@ -76,7 +76,7 @@ pub fn losing_the_lease_during_start_prevents_the_retry_test() -> Nil {
 }
 
 pub fn unknown_renewals_do_not_extend_the_sandbox_lease_test() -> Nil {
-  assert during_start(Error(Nil), 3500) >= 2
+  assert during_start(fake_hub.no_reply, 3500) >= 2
 }
 
 fn during_start(reply: fake_hub.Reply, delay: Int) -> Int {
@@ -133,9 +133,9 @@ fn split(calls: List(Seen)) -> #(List(Seen), List(String)) {
   #(renewals, list.map(others, fn(seen) { seen.action }))
 }
 
-fn never() -> Result(#(Int, String), Nil) {
+fn never() -> fake_hub.Reply {
   process.sleep(60_000)
-  Error(Nil)
+  fake_hub.no_reply
 }
 
 pub fn the_lease_is_renewed_while_the_model_works_and_not_after_test() -> Nil {
@@ -159,7 +159,10 @@ pub fn the_lease_is_renewed_while_the_model_works_and_not_after_test() -> Nil {
 }
 
 pub fn an_unknown_renewal_is_tried_again_test() -> Nil {
-  use reply <- list.each([Error(Nil), Ok(#(503, "{\"error\":\"try_again\"}"))])
+  use reply <- list.each([
+    fake_hub.no_reply,
+    Ok(#(503, "{\"error\":\"try_again\"}")),
+  ])
   let hub = hub(until_renewed(2), fn() { reply }, stored)
   assert fake_hub.run(hub.send, claimed) == turn.Failed("model_unavailable")
   let #(renewals, _) = split(received(hub.calls))
@@ -169,7 +172,8 @@ pub fn an_unknown_renewal_is_tried_again_test() -> Nil {
 /// Six seconds of a claim give a renewal every two seconds, so a repeat that
 /// waits a whole period comes too late here.
 pub fn an_unknown_renewal_is_repeated_after_a_second_test() -> Nil {
-  let hub = hub(fn() { process.sleep(60_000) }, fn() { Error(Nil) }, stored)
+  let hub =
+    hub(fn() { process.sleep(60_000) }, fn() { fake_hub.no_reply }, stored)
   let turn = hub_client.Turn(..claimed, claim_seconds: 6)
   let engine = process.spawn_unlinked(fn() { fake_hub.run(hub.send, turn) })
   let assert Ok(Nil) = process.receive(hub.renewals, within: 5000)
@@ -211,7 +215,7 @@ pub fn a_renewal_is_done_lost_or_unknown_test() -> Nil {
   assert renew(claim_lost) == hub_client.Lost
   assert renew(Ok(#(401, "{}"))) == hub_client.Lost
   assert renew(Ok(#(409, "{\"error\":\"turn_stopped\"}"))) == hub_client.Stopped
-  assert renew(Error(Nil)) == hub_client.RenewalUnknown
+  assert renew(fake_hub.no_reply) == hub_client.RenewalUnknown
   assert renew(Ok(#(500, "{}"))) == hub_client.RenewalUnknown
 }
 

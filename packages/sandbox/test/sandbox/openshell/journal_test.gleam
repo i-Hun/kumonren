@@ -14,7 +14,9 @@ fn line(level: String, text: String) -> BitArray {
   ])
 }
 
-fn denials(lines: List(BitArray)) -> Result(List(domain.Denial), Nil) {
+fn denials(
+  lines: List(BitArray),
+) -> Result(List(domain.Denial), wire.Malformed) {
   let answer = case lines {
     [] -> []
     [first] -> [wire.bytes(1, first)]
@@ -52,5 +54,6 @@ pub fn a_denial_stays_one_line_test() -> Nil {
 }
 
 pub fn unreadable_answer_is_an_error_test() -> Nil {
-  assert denials([<<0x12, 0x07, 0x74>>]) == Error(Nil)
+  assert denials([<<0x12, 0x07, 0x74>>])
+    == Error(wire.FieldCut(field: 2, bytes: 7))
 }

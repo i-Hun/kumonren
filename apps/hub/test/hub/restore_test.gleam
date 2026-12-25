@@ -15,6 +15,7 @@ import hub/key_support
 import hub/mattermost_support
 import hub/operator.{Restored, RightsNow, Sandboxes}
 import hub/support
+import hub/webhook_support
 import mattermost
 import mcp_hub
 import memory
@@ -24,6 +25,7 @@ import rights
 import sessions
 import simplifile
 import storage
+import webhooks
 
 fn rights_file(text: String) -> String {
   let path = "build/" <> support.fresh("rights") <> ".tsv"
@@ -152,6 +154,9 @@ pub fn a_restored_database_is_safe_to_run_test() -> Nil {
 
   // The key of a program, which its owner may have revoked since.
   let key = key_support.key(context, people.local_user.id)
+  let hooks = webhook_support.settings("hooks.example.com")
+  let assert Ok(_) =
+    webhooks.turn_on(db, hooks, key_id: key.id, url: webhook_support.url)
 
   // Since the backup: Ann left the team and Bob was disabled.
   let newer =
@@ -167,6 +172,7 @@ pub fn a_restored_database_is_safe_to_run_test() -> Nil {
   assert string.contains(report, "1 people disabled")
 
   assert api_keys.admit(db, secret: key.secret) == Error(api_keys.KeyRevoked)
+  assert webhooks.address(db, key_id: key.id) == Ok(None)
   assert people.resume_session(persons, None, cookie:)
     == Error(people.NotSignedIn)
   assert people.is_active(persons, person_id: ann) == Ok(False)
@@ -205,6 +211,7 @@ pub fn a_restored_database_is_safe_to_run_test() -> Nil {
       "rights: 0 roles withdrawn or lowered, 0 shares taken back, 0 people disabled\n"
       <> "sign-in: 0 browser sessions ended, 0 people have to sign in again\n"
       <> "api keys: 0 revoked\n"
+      <> "notifications: 0 addresses switched off\n"
       <> "approvals: 0 cancelled\n"
       <> "turns: 0 ended\n"
       <> "sandbox operations: 0 finished\n"
@@ -334,6 +341,8 @@ pub fn the_command_is_read_whole_test() -> Nil {
   assert operator.parse(["rights-now"]) == Ok(RightsNow)
   assert operator.parse(["restored", "a.tsv"]) == Ok(Restored(Some("a.tsv")))
   assert operator.parse(["restored", "--without-rights"]) == Ok(Restored(None))
-  assert operator.parse(["restored", "--without-right"]) == Error(Nil)
-  assert operator.parse(["restored"]) == Error(Nil)
+  assert operator.parse(["restored", "--without-right"])
+    == Error(operator.UnknownCommand(["restored", "--without-right"]))
+  assert operator.parse(["restored"])
+    == Error(operator.UnknownCommand(["restored"]))
 }

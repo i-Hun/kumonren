@@ -49,7 +49,7 @@ fn switch_off(hub: Hub, name: String) -> Nil {
       mcp_hub.catalog(hub.db),
       scope: "company",
       name:,
-      enabled: False,
+      to: mcp_hub.off,
       person: "local",
     )
   Nil

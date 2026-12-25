@@ -6,10 +6,10 @@ import gleam/option.{None, Some}
 import gleam/string
 import mcp_calls
 import mcp_hub
-import mcp_hub/catalog
 import mcp_hub/catalog_support
 import mcp_hub/describe_tool/handler
 import mcp_hub/ports
+import mcp_hub/server_text
 
 pub fn a_tool_outside_of_the_scopes_does_not_exist_test() -> Nil {
   let describe = fn(scopes, reference) {
@@ -36,7 +36,7 @@ pub fn a_description_has_the_whole_schema_test() -> Nil {
       "{\"type\":\"object\",\"properties\":{}}",
       mcp_calls.output_schema_decoder(),
     )
-  let assert Ok(about) = catalog.read(catalog_support.crm)
+  let assert Ok(about) = server_text.read(catalog_support.crm)
   assert tool
     == handler.Description(
       server: "crm",
@@ -44,8 +44,7 @@ pub fn a_description_has_the_whole_schema_test() -> Nil {
       description: "Finds a customer by name",
       input_schema: "{\"type\":\"object\",\"x\":[1,1.5,true,null]}",
       output:,
-      asks: False,
-      alone: False,
+      mode: mcp_hub.allow,
       protocol: "2026-07-28",
       about:,
       opens: None,
@@ -57,7 +56,7 @@ pub fn a_description_has_the_whole_schema_test() -> Nil {
       catalog_support.everything,
       "mail/send",
     )
-  assert send.asks && !send.alone
+  assert send.mode == mcp_hub.ask
   assert send.protocol == "2025-11-25"
 }
 
@@ -95,7 +94,7 @@ pub fn a_tool_that_asks_alone_asks_test() -> Nil {
       catalog_support.everything,
       "crm/find_customer",
     )
-  assert tool.asks && tool.alone
+  assert tool.mode == mcp_hub.ask_alone
 }
 
 /// Without questions the mark of a tool has no effect, and with all of them a tool
@@ -115,7 +114,11 @@ pub fn a_catalog_asks_only_about_what_it_is_told_to_test() -> Nil {
     #("ask_alone", [False, True, True]),
   ])
   let store = catalog_support.store_of([#("crm", marked(mark))])
-  let asks = [fn(_) { False }, fn(alone) { alone }, fn(_) { True }]
+  let asks = [
+    fn(_) { False },
+    fn(mode) { mode == mcp_hub.ask_alone },
+    fn(_) { True },
+  ]
   let seen =
     list.map(asks, fn(asks) {
       let assert Ok(tool) =
@@ -124,8 +127,10 @@ pub fn a_catalog_asks_only_about_what_it_is_told_to_test() -> Nil {
           catalog_support.everything,
           "crm/find_customer",
         )
-      assert tool.alone == { tool.asks && mark == "ask_alone" }
-      tool.asks
+      let asks = mcp_hub.asks(tool.mode)
+      assert { tool.mode == mcp_hub.ask_alone }
+        == { asks && mark == "ask_alone" }
+      asks
     })
   assert seen == wanted
 }

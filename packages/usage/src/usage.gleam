@@ -4,7 +4,7 @@
 //// cannot import this file.
 
 import gleam/list
-import gleam/option.{type Option, None, Some}
+import gleam/option.{type Option}
 import gleam/result
 import pog
 import storage
@@ -29,6 +29,7 @@ import usage/set_limit/handler as set_limit_handler
 import usage/set_limit/postgres as set_limit_postgres
 import usage/settle/handler as settle_handler
 
+/// Why nothing was written or permitted.
 pub type Refusal {
   /// A value refused before it reached a table. The field is named.
   Invalid(field: String)
@@ -56,9 +57,12 @@ pub type Outcome {
   Repeated
 }
 
+/// Its functions are for this module; other packages only pass it on.
 pub type Store =
   ports.Store
 
+/// The money of an account in a period, in microdollars. `reserved_micro` is
+/// held for requests without a price.
 pub type Budget {
   Budget(limit_micro: Int, reserved_micro: Int, settled_micro: Int)
 }
@@ -113,8 +117,11 @@ pub type Drift {
   )
 }
 
+/// The budgets in the database of the hub. Each step is a transaction of its
+/// own.
 pub const postgres = adapters.postgres
 
+/// Whether this request id was ever reserved, in any state.
 pub const has_reservation = reserve_postgres.has_reservation
 
 /// For commands of the operator: their settlement is also in the action log.
@@ -137,16 +144,15 @@ pub fn limits_in(store: Store, tx: pog.Connection) -> Store {
   })
 }
 
+/// Creates the budget or changes its limit. What is spent stays.
 pub fn set_budget(
   store: Store,
   account account: String,
   period period: String,
   limit_micro limit_micro: Int,
 ) -> Result(Nil, Refusal) {
-  set_budget_handler.handle(
-    store,
-    set_budget_handler.Command(account:, period:, limit_micro:),
-  )
+  set_budget_handler.Command(account:, period:, limit_micro:)
+  |> set_budget_handler.handle(store, _)
   |> result.map_error(store_error_to_refusal)
 }
 
@@ -157,10 +163,8 @@ pub fn set_limit(
   period period: String,
   limit_micro limit_micro: Option(Int),
 ) -> Result(Nil, Refusal) {
-  set_limit_handler.handle(
-    store,
-    set_limit_handler.Command(account:, period:, limit_micro:),
-  )
+  set_limit_handler.Command(account:, period:, limit_micro:)
+  |> set_limit_handler.handle(store, _)
   |> result.map_error(store_error_to_refusal)
 }
 
@@ -180,22 +184,20 @@ pub fn reserve(
   turn_request_limit turn_request_limit: Int,
   shares shares: List(String),
 ) -> Result(Outcome, Refusal) {
-  reserve_handler.handle(
-    store,
-    reserve_handler.Command(
-      request_id:,
-      turn_id:,
-      account:,
-      period:,
-      route:,
-      request_digest:,
-      price_version:,
-      maximum_micro:,
-      turn_limit_micro:,
-      turn_request_limit:,
-      shares:,
-    ),
+  reserve_handler.Command(
+    request_id:,
+    turn_id:,
+    account:,
+    period:,
+    route:,
+    request_digest:,
+    price_version:,
+    maximum_micro:,
+    turn_limit_micro:,
+    turn_request_limit:,
+    shares:,
   )
+  |> reserve_handler.handle(store, _)
   |> result.map(outcome)
   |> result.map_error(store_error_to_refusal)
 }
@@ -219,6 +221,8 @@ pub fn sent_age_ms(
   store.sent_age_ms(request_id) |> result.map_error(store_error_to_refusal)
 }
 
+/// Replaces the held maximum by the real price. The same numbers again are
+/// `Repeated`, others `SettledDifferently`.
 pub fn settle(
   store: Store,
   request_id request_id: String,
@@ -229,22 +233,21 @@ pub fn settle(
   cache_write_tokens cache_write_tokens: Int,
   cost_micro cost_micro: Int,
 ) -> Result(Outcome, Refusal) {
-  settle_handler.handle(
-    store,
-    settle_handler.Command(
-      request_id:,
-      model_actual:,
-      input_tokens:,
-      output_tokens:,
-      cached_input_tokens:,
-      cache_write_tokens:,
-      cost_micro:,
-    ),
+  settle_handler.Command(
+    request_id:,
+    model_actual:,
+    input_tokens:,
+    output_tokens:,
+    cached_input_tokens:,
+    cache_write_tokens:,
+    cost_micro:,
   )
+  |> settle_handler.handle(store, _)
   |> result.map(outcome)
   |> result.map_error(store_error_to_refusal)
 }
 
+/// Gives the money back. Only a request that was not sent can be released.
 pub fn release(
   store: Store,
   request_id request_id: String,
@@ -272,13 +275,19 @@ pub fn drift(db: pog.Connection) -> Result(List(Drift), storage.Failure) {
   )
 }
 
+/// `None` when nobody has set a budget for this period.
 pub fn budget(
   db: pog.Connection,
   account account: String,
   period period: String,
 ) -> Result(Option(Budget), storage.Failure) {
   read_budget_postgres.budget(db, account, period)
-  |> result.map(domain_budget_to_public)
+  |> result.map(
+    option.map(_, fn(budget) {
+      let domain.Budget(limit_micro:, reserved_micro:, settled_micro:) = budget
+      Budget(limit_micro:, reserved_micro:, settled_micro:)
+    }),
+  )
 }
 
 /// Whether nothing is left to spend: of the budget, or of the limit of one of
@@ -292,6 +301,7 @@ pub fn exhausted(
   read_budget_postgres.exhausted(db, account, period, shares)
 }
 
+/// A turn without requests costs nothing, also one that does not exist.
 pub fn turn_cost(
   db: pog.Connection,
   turn_id turn_id: String,
@@ -328,12 +338,9 @@ pub fn spend(
     ByModel -> read_spend_postgres.by_model(db)
     ByTurn -> read_spend_postgres.by_turn(db)
   }
-  result.map(
-    rows,
-    list.map(_, fn(row) {
-      Spend(row.key, row.requests, row.settled_micro, row.unsettled_micro)
-    }),
-  )
+  use rows <- result.map(rows)
+  use row <- list.map(rows)
+  Spend(row.key, row.requests, row.settled_micro, row.unsettled_micro)
 }
 
 /// Requests that hold money and were not sent for this long, oldest first.
@@ -356,14 +363,6 @@ pub fn unsettled(
       )
     }),
   )
-}
-
-fn domain_budget_to_public(budget: Option(domain.Budget)) -> Option(Budget) {
-  case budget {
-    Some(domain.Budget(limit_micro:, reserved_micro:, settled_micro:)) ->
-      Some(Budget(limit_micro:, reserved_micro:, settled_micro:))
-    None -> None
-  }
 }
 
 fn outcome(step: domain.Step) -> Outcome {

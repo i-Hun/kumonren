@@ -216,7 +216,7 @@ pub fn the_setting_needs_a_built_interface_test() -> Nil {
   let read = fn(value) {
     let values =
       dict.from_list([#("KUMOREN_UI_DIR", value), ..support.settings()])
-    config.read(dict.get(values, _))
+    config.read(support.reader(values))
   }
   let assert Ok(config) = read(built())
   assert option.is_some(config.web_ui)

@@ -7,6 +7,7 @@ import memory/ports
 import memory/postgres as shared
 import pog
 
+/// The deletion and its entry in the action log are stored together.
 pub fn delete(
   db: pog.Connection,
   named: ports.Named,

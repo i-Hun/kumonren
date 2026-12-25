@@ -14,7 +14,7 @@ pub fn handle(
   use _ <- result.try(case decided {
     // The registry checks the number together with the draft.
     Ok(_) -> Ok(Nil)
-    Error(answer) -> domain.check_sentence(answer, "answer")
+    Error(domain.Declined(answer:)) -> domain.check_sentence(answer, "answer")
   })
   use _ <- result.try(domain.check_identifier(person, "person"))
   store.decide_proposal(command)

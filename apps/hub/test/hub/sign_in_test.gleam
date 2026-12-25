@@ -9,7 +9,7 @@ import gleam/http.{Delete, Get}
 import gleam/http/response
 import gleam/json
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/string
 import gleam/uri
 import hub/api_session_support.{type Browser, Browser}
@@ -58,13 +58,14 @@ fn get(ctx: Context, path: String, cookies: String) -> Response {
 }
 
 /// The whole header that sets a cookie of this name.
-fn set_cookie(response: Response, name: String) -> Result(String, Nil) {
+fn set_cookie(response: Response, name: String) -> Option(String) {
   list.key_filter(response.headers, "set-cookie")
   |> list.find(string.starts_with(_, name <> "="))
+  |> option.from_result
 }
 
 fn cookie(response: Response, name: String) -> String {
-  let assert Ok(header) = set_cookie(response, name)
+  let assert Some(header) = set_cookie(response, name)
   let lower = string.lowercase(header)
   assert string.contains(lower, "; secure")
   assert string.contains(lower, "; httponly")
@@ -148,7 +149,7 @@ pub fn a_person_signs_in_and_out_test() -> Nil {
   assert get(ctx, "/api/v1/me", signed_in.cookie).status == 200
   let out = sign_out(signed_in.form_key)
   assert out.status == 204
-  let assert Ok(cleared) = set_cookie(out, "__Host-kumoren")
+  let assert Some(cleared) = set_cookie(out, "__Host-kumoren")
   assert string.contains(cleared, "Max-Age=0")
   // The old cookie opens nothing, also when a browser or a thief kept it.
   assert get(ctx, "/api/v1/me", signed_in.cookie).status == 401
@@ -173,8 +174,8 @@ fn failed(response: Response, code: String) -> Nil {
   assert response.status == 303
   assert response.get_header(response, "location")
     == Ok("/app/?signin=" <> code)
-  assert set_cookie(response, "__Host-kumoren") == Error(Nil)
-  let assert Ok(spent) = set_cookie(response, "__Host-kumoren_attempt")
+  assert set_cookie(response, "__Host-kumoren") == None
+  let assert Some(spent) = set_cookie(response, "__Host-kumoren_attempt")
   assert string.contains(spent, "Max-Age=0")
 }
 
@@ -215,7 +216,7 @@ pub fn a_return_that_comes_too_late_is_refused_test() -> Nil {
   failed(return_with_end("1700000000"), "start_again")
   let valid = return_with_end("99999999999")
   assert response.get_header(valid, "location") == Ok("/app/")
-  assert set_cookie(valid, "__Host-kumoren") != Error(Nil)
+  assert option.is_some(set_cookie(valid, "__Host-kumoren"))
 }
 
 pub fn a_return_works_once_test() -> Nil {
@@ -224,7 +225,7 @@ pub fn a_return_works_once_test() -> Nil {
   let #(attempt, state) = begin(ctx)
   let first = return(ctx, attempt, state, "good")
   assert first.status == 303
-  let assert Ok(spent) = set_cookie(first, "__Host-kumoren_attempt")
+  let assert Some(spent) = set_cookie(first, "__Host-kumoren_attempt")
   assert string.contains(spent, "Max-Age=0")
   // The browser forgets the cookie, a thief does not.
   failed(return(ctx, attempt, state, "good"), "start_again")
@@ -371,7 +372,7 @@ pub fn a_cookie_that_we_never_gave_is_nobody_test() -> Nil {
   ])
   let me = get(ctx, "/api/v1/me", cookie)
   assert me.status == 401
-  assert set_cookie(me, "__Host-kumoren") == Error(Nil)
+  assert set_cookie(me, "__Host-kumoren") == None
   assert ask(ctx, Browser(..real, cookie:), support.fresh("tampered")).status
     == 401
 }

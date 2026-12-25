@@ -41,7 +41,9 @@ pub fn unknown_kinds_of_fields_are_kept_apart_test() -> Nil {
 }
 
 pub fn broken_message_is_an_error_test() -> Nil {
-  assert protobuf.read(<<0x12, 0x07, 0x74>>) == Error(Nil)
-  assert protobuf.read(<<0x08, 0x96>>) == Error(Nil)
-  assert protobuf.read(<<0x0b>>) == Error(Nil)
+  assert protobuf.read(<<0x12, 0x07, 0x74>>)
+    == Error(protobuf.FieldCut(field: 2, bytes: 7))
+  assert protobuf.read(<<0x08, 0x96>>) == Error(protobuf.NumberNotEnded)
+  assert protobuf.read(<<0x0b>>)
+    == Error(protobuf.UnknownKind(field: 1, kind: 3))
 }

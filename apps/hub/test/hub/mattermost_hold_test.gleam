@@ -147,7 +147,7 @@ pub fn a_reason_that_was_not_delivered_is_said_later_test() -> Nil {
       hub,
       [channel],
       [#(channel.id, hello)],
-      fn(_, _) { Error("status 500") },
+      fn(_, _) { Error(mattermost.refused(500)) },
     ),
   )
   let assert [said] = away_support.pass(hub, ada, [hello], away_support.at)

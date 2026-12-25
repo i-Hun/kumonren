@@ -5,6 +5,7 @@ import sessions/domain
 import sessions/ports.{type StoreError, type TurnStore}
 import sessions/refusal.{type Refusal}
 
+/// The request as it came. `private_draft` may be empty, `answer` may not.
 pub type Command {
   Command(
     turn_id: String,
@@ -14,6 +15,8 @@ pub type Command {
   )
 }
 
+/// Ends the turn while the claim is live. A repeat with the same texts is no
+/// error.
 pub fn handle(
   store: TurnStore,
   command: Command,

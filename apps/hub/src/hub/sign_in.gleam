@@ -5,7 +5,7 @@
 import gleam/bool
 import gleam/http.{Get}
 import gleam/http/response
-import gleam/option.{Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/api_caller
@@ -23,6 +23,7 @@ pub const app_path = "/login/company?to=app"
 
 const background_path = "/app/background"
 
+/// Serves company sign-in, background grants and the provider callback.
 pub fn handle(request: Request, ctx: Context) -> Response {
   route(request, ctx)
   |> response.set_header(
@@ -47,8 +48,8 @@ fn route(request: Request, ctx: Context) -> Response {
 
 fn visit(request: Request, ctx: Context) -> Result(Visit, people.Refusal) {
   case cookies.session(request, ctx) {
-    Ok(cookie) -> people.resume_session(ctx.people, ctx.company, cookie:)
-    Error(Nil) -> Error(people.NotSignedIn)
+    Some(cookie) -> people.resume_session(ctx.people, ctx.company, cookie:)
+    None -> Error(people.NotSignedIn)
   }
 }
 
@@ -84,10 +85,10 @@ fn finish(
   provider: people.Provider,
 ) -> Response {
   case attempt_cookie.kept(request, ctx) {
-    Error(Nil) -> refused_return(request, ctx, people.AttemptRefused)
-    Ok(#(attempt_cookie.ForGrant(silent:), attempt)) ->
+    None -> refused_return(request, ctx, people.AttemptRefused)
+    Some(#(attempt_cookie.ForGrant(silent:), attempt)) ->
       finish_grant(request, ctx, silent, attempt)
-    Ok(#(attempt_cookie.ForSession, attempt)) ->
+    Some(#(attempt_cookie.ForSession, attempt)) ->
       finish_sign_in(request, ctx, provider, attempt)
   }
 }
@@ -139,35 +140,43 @@ fn after_sign_in(request: Request, ctx: Context, person: String) -> Response {
   let done = fn() { lead(request, address) }
   use <- bool.lazy_guard(option.is_none(ctx.mattermost), done)
   ask_for_grant(request, ctx, person, silent: True)
-  |> result.lazy_unwrap(done)
+  |> option.lazy_unwrap(done)
 }
 
 fn lead(request: Request, address: String) -> Response {
   wisp.redirect(address) |> attempt_cookie.forget(request)
 }
 
-/// Leads to the provider, unless the person has a grant or withdrew it.
+/// Leads to the provider, unless the person has a grant or withdrew it, or nobody
+/// can tell now.
 fn ask_for_grant(
   request: Request,
   ctx: Context,
   person: String,
   silent silent: Bool,
-) -> Result(Response, Nil) {
+) -> Option(Response) {
   let background = people.background(ctx.people, ctx.company)
-  use wanted <- result.try(
-    background.wants_grant(person) |> result.map_error(log_grant),
-  )
-  use <- bool.guard(!wanted, Error(Nil))
-  let address_of = case silent {
-    True -> background.silent_grant_url
-    False -> background.grant_url
+  let led_away = {
+    use wanted <- result.try(background.wants_grant(person))
+    use <- bool.guard(!wanted, Ok(None))
+    let address_of = case silent {
+      True -> background.silent_grant_url
+      False -> background.grant_url
+    }
+    attempt_cookie.lead_away(
+      request,
+      attempt_cookie.ForGrant(silent:),
+      address_of,
+    )
+    |> result.map(Some)
   }
-  attempt_cookie.lead_away(
-    request,
-    attempt_cookie.ForGrant(silent:),
-    address_of,
-  )
-  |> result.map_error(log_grant)
+  case led_away {
+    Ok(response) -> response
+    Error(refusal) -> {
+      log_grant(refusal)
+      None
+    }
+  }
 }
 
 /// The person chose this link, so the provider may ask for their consent. A
@@ -177,7 +186,7 @@ fn begin_grant(request: Request, ctx: Context) -> Response {
     Error(refusal) -> refuse(refusal)
     Ok(visit) ->
       ask_for_grant(request, ctx, visit.person.id, silent: False)
-      |> result.lazy_unwrap(fn() { wisp.redirect(background_path) })
+      |> option.lazy_unwrap(fn() { wisp.redirect(background_path) })
       |> connect_run.clear(request, ctx)
   }
 }
@@ -207,8 +216,8 @@ fn finish_grant(
     False -> lead(request, background_path)
     True ->
       case connect_run.read(request, ctx) {
-        Ok(_) -> lead(request, connect_run.path)
-        Error(Nil) -> lead(request, connect_run.home)
+        Some(_) -> lead(request, connect_run.path)
+        None -> lead(request, connect_run.home)
       }
   }
 }

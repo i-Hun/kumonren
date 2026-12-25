@@ -3,7 +3,7 @@
 //// way and which servers were tried. Only a sign-in sets it.
 
 import gleam/bool
-import gleam/option
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/attempt_cookie
@@ -40,14 +40,14 @@ pub fn begin(
   // A provider that never sent the browser back may be broken. Skip it once,
   // even when the previous run has expired.
   let tried = case cookies.signed(request, ctx, name) {
-    Ok(stamped) -> {
+    Some(stamped) -> {
       let value = string.split_once(stamped, ":") |> result.unwrap(#("", ""))
       case parse(value.1) {
         [last, ..] -> [last]
         [] -> []
       }
     }
-    Error(Nil) -> []
+    None -> []
   }
   keep(next(path), request, tried)
 }
@@ -61,17 +61,17 @@ pub fn keep(
   cookies.put(
     response,
     request,
-    True,
+    cookies.OfCompany,
     name,
     attempt_cookie.stamp(value, seconds),
     remembered_seconds,
   )
 }
 
-pub fn read(request: Request, ctx: Context) -> Result(List(String), Nil) {
+pub fn read(request: Request, ctx: Context) -> Option(List(String)) {
   cookies.signed(request, ctx, name)
-  |> result.try(attempt_cookie.unstamp)
-  |> result.map(parse)
+  |> option.then(attempt_cookie.unstamp)
+  |> option.map(parse)
 }
 
 fn parse(value: String) -> List(String) {
@@ -84,5 +84,5 @@ fn parse(value: String) -> List(String) {
 
 pub fn clear(response: Response, request: Request, ctx: Context) -> Response {
   use <- bool.guard(!is_possible(ctx), response)
-  cookies.put(response, request, True, name, "", 0)
+  cookies.put(response, request, cookies.OfCompany, name, "", 0)
 }

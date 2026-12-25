@@ -3,6 +3,7 @@
 
 import gleam/int
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleam/time/timestamp
@@ -35,19 +36,19 @@ pub fn lead_away(
   let seconds = people.attempt_seconds
   let value = stamp(mark <> people.attempt_to_text(attempt), seconds)
   wisp.redirect(address)
-  |> cookies.put(request, True, name, value, seconds)
+  |> cookies.put(request, cookies.OfCompany, name, value, seconds)
 }
 
 /// What this browser left with. An absent or invalid attempt gives no session.
-pub fn kept(request: Request, ctx: Context) -> Result(#(Errand, String), Nil) {
-  use value <- result.try(
-    cookies.signed(request, ctx, name) |> result.try(unstamp),
+pub fn kept(request: Request, ctx: Context) -> Option(#(Errand, String)) {
+  use value <- option.then(
+    cookies.signed(request, ctx, name) |> option.then(unstamp),
   )
   case value {
-    "app:" <> rest -> Ok(#(ForSession, rest))
-    "grant:app:" <> rest -> Ok(#(ForGrant(silent: True), rest))
-    "grant:away:" <> rest -> Ok(#(ForGrant(silent: False), rest))
-    _ -> Error(Nil)
+    "app:" <> rest -> Some(#(ForSession, rest))
+    "grant:app:" <> rest -> Some(#(ForGrant(silent: True), rest))
+    "grant:away:" <> rest -> Some(#(ForGrant(silent: False), rest))
+    _ -> None
   }
 }
 
@@ -56,24 +57,24 @@ pub fn returned(
   request: Request,
   attempt: String,
 ) -> Result(#(people.Attempt, String, String), people.Refusal) {
+  use attempt <- result.try(
+    people.attempt_from_text(attempt)
+    |> result.replace_error(people.AttemptRefused),
+  )
   let query = wisp.get_query(request)
-  case
-    people.attempt_from_text(attempt),
-    list.key_find(query, "state"),
-    list.key_find(query, "code")
-  {
-    Ok(attempt), Ok(state), Ok(code) -> Ok(#(attempt, state, code))
-    Ok(_), Ok(_), Error(Nil) ->
+  case list.key_find(query, "state"), list.key_find(query, "code") {
+    Ok(state), Ok(code) -> Ok(#(attempt, state, code))
+    Ok(_), Error(Nil) ->
       list.key_find(query, "error")
       |> result.unwrap("")
       |> people.returned_error
       |> Error
-    _, _, _ -> Error(people.AttemptRefused)
+    Error(Nil), _ -> Error(people.AttemptRefused)
   }
 }
 
 pub fn forget(response: Response, request: Request) -> Response {
-  cookies.put(response, request, True, name, "", 0)
+  cookies.put(response, request, cookies.OfCompany, name, "", 0)
 }
 
 /// The end of a signed value is inside it: a browser may keep a cookie longer.
@@ -81,12 +82,16 @@ pub fn stamp(value: String, seconds: Int) -> String {
   int.to_string(now() + seconds) <> ":" <> value
 }
 
-pub fn unstamp(text: String) -> Result(String, Nil) {
-  use #(end, value) <- result.try(string.split_once(text, ":"))
-  use end <- result.try(int.parse(end))
-  case end > now() {
-    True -> Ok(value)
-    False -> Error(Nil)
+/// `None` when the value is over, or was never stamped.
+pub fn unstamp(text: String) -> Option(String) {
+  let stamped = {
+    use #(end, value) <- result.try(string.split_once(text, ":"))
+    int.parse(end) |> result.map(fn(end) { #(end, value) })
+  }
+  let now = now()
+  case stamped {
+    Ok(#(end, value)) if end > now -> Some(value)
+    Ok(_) | Error(Nil) -> None
   }
 }
 

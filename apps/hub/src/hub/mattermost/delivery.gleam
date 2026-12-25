@@ -20,9 +20,10 @@ import mattermost.{type Message}
 import questions
 import sessions
 
+/// One pass over everything that waits. A message that fails holds up no other.
 pub fn deliver(context: Context, bot: Mattermost) -> Nil {
   case mattermost.pending(bot.store) |> log.failed("the pending results") {
-    Error(Nil) -> Nil
+    Error(_) -> Nil
     Ok(messages) ->
       list.each(messages, fn(message) {
         let _ = one(context, bot, message)
@@ -35,7 +36,7 @@ fn one(
   context: Context,
   bot: Mattermost,
   message: Message,
-) -> Result(Nil, Nil) {
+) -> Result(Nil, log.Postponed) {
   use allowed <- result.try(still_theirs(context, bot, message))
   case allowed {
     False -> done(bot, message)
@@ -50,11 +51,11 @@ fn one(
         Ok(sessions.Entry(turn: Some(turn), ..)) ->
           turn_state(context, bot, message, turn)
         // It became a correction of a running turn.
-        Ok(sessions.Entry(turn: None, correction_read: Some(True), ..)) ->
+        Ok(sessions.Entry(turn: None, correction: Some(sessions.Read), ..)) ->
           done(bot, message)
-        Ok(sessions.Entry(turn: None, correction_read: Some(False), ..))
-        | Ok(sessions.Entry(turn: None, correction_read: None, ..)) -> Ok(Nil)
-        Error(Nil) -> log.failed(Error("missing"), "a message of a session")
+        Ok(sessions.Entry(turn: None, correction: Some(sessions.Unread), ..))
+        | Ok(sessions.Entry(turn: None, correction: None, ..)) -> Ok(Nil)
+        Error(Nil) -> log.missing("a message of a session")
       }
     }
   }
@@ -64,7 +65,7 @@ fn still_theirs(
   context: Context,
   bot: Mattermost,
   message: Message,
-) -> Result(Bool, Nil) {
+) -> Result(Bool, log.Postponed) {
   use person <- result.try(
     mattermost.person_of(bot.store, message.user_id)
     |> log.failed("the link of an account"),
@@ -90,8 +91,8 @@ fn turn_state(
   bot: Mattermost,
   message: Message,
   turn: sessions.Turn,
-) -> Result(Nil, Nil) {
-  let finish = finish(context, bot, message, turn.turn_id, _)
+) -> Result(Nil, log.Postponed) {
+  let finish = fn(text) { finish(context, bot, message, turn.turn_id, text) }
   case turn.state {
     sessions.Done(answer:, private_draft:) ->
       finish(answered(answer, private_draft))
@@ -119,7 +120,7 @@ fn finish(
   message: Message,
   turn_id: String,
   text: String,
-) -> Result(Nil, Nil) {
+) -> Result(Nil, log.Postponed) {
   use _ <- result.try(send(bot, message, mattermost.limit(text)))
   use _ <- result.map(done(bot, message))
   attachments.send(context, bot, message, turn_id, fn() {
@@ -127,12 +128,18 @@ fn finish(
   })
 }
 
-fn done(bot: Mattermost, message: Message) -> Result(Nil, Nil) {
+fn done(bot: Mattermost, message: Message) -> Result(Nil, log.Postponed) {
   mattermost.done(bot.store, message.post_id) |> log.failed("a result")
 }
 
-fn send(bot: Mattermost, message: Message, text: String) -> Result(Nil, Nil) {
-  bot.api.send(message.channel_id, text, []) |> log.failed("a result")
+fn send(
+  bot: Mattermost,
+  message: Message,
+  text: String,
+) -> Result(Nil, log.Postponed) {
+  bot.api.send(message.channel_id, text, [])
+  |> result.map_error(mattermost.api_failure_to_string)
+  |> log.failed("a result")
 }
 
 /// One post for each question of the turn: to allow a call, or to choose.
@@ -141,7 +148,7 @@ fn card(
   bot: Mattermost,
   message: Message,
   turn_id: String,
-) -> Result(Nil, Nil) {
+) -> Result(Nil, log.Postponed) {
   use found <- result.try(
     approval_api.card(context, turn_id) |> log.failed("a card"),
   )
@@ -169,7 +176,7 @@ fn show(
   id: String,
   digest: String,
   text: String,
-) -> Result(Nil, Nil) {
+) -> Result(Nil, log.Postponed) {
   let shown = option.map(message.card, fn(card) { card.approval_id })
   use <- bool.guard(shown == Some(id), Ok(Nil))
   use _ <- result.try(send(bot, message, text))
@@ -180,10 +187,10 @@ fn show(
 fn card_text(card: approval_api.Card) -> String {
   let question = card.question
   let code = string.slice(question.request_id, 0, confirm.code_length)
-  let warning = case card.earlier_unknown {
-    True ->
+  let warning = case card.earlier_calls {
+    approval_api.OutcomeUnknown ->
       "**The outcome of an earlier call of this tool is unknown: it may have been sent.**\n"
-    False -> ""
+    approval_api.OutcomesKnown -> ""
   }
   let text =
     approval_api.title(question)
