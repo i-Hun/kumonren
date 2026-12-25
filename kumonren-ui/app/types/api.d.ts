@@ -93,6 +93,8 @@ export interface paths {
                             kind: "company";
                             /** @description The hub redirects the browser from this path to the company provider. The person comes back to /app/. */
                             path: string;
+                            /** @description For a program in a terminal. After the same sign-in the browser gets no cookie: it shows the value of a session cookie once, and the person pastes it into the program, which sends it in the cookie __Host-kumonren. Such a session is that of a browser: it has a form key (GET /api/v1/me) and ends in the same way. */
+                            terminal_path: string;
                         };
                     };
                 };
@@ -3129,6 +3131,51 @@ export interface paths {
                 503: components["responses"]["Unavailable"];
             };
         };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the person spent: every model request that counts for their own limit. Microdollars. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The spend. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description Null while the operator has set no limit. */
+                            limit_micro: number | null;
+                            settled_micro: number;
+                            /** @description Held at the maximum for requests whose price is not known. */
+                            held_micro: number;
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
