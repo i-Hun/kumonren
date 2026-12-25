@@ -31,6 +31,11 @@ pub fn keys(
       use row <- list.map(returned.rows)
       #(row.server, row.url)
     },
+    left: fn(person) {
+      use returned <- result.map(query(sql.left_servers(db, person)))
+      use row <- list.map(returned.rows)
+      row.server
+    },
     keep: fn(sealed, seconds, entry, person) {
       keep(db, sealed, seconds, entry, person)
     },
@@ -79,6 +84,10 @@ fn keep(
 ) -> Result(Nil, ports.StoreError) {
   let Sealed(server:, owner:, header:, url:, bytes:) = sealed
   use tx <- storage.transaction(db, on_failure: store.failure)
+  use _ <- result.try(case owner {
+    vault.Everybody -> Ok(Nil)
+    vault.Person(id:) -> come_back(tx, server, id)
+  })
   let #(written, name) = case owner {
     vault.Everybody -> #(
       sql.keep_key(tx, server, header, url, bytes, person),
@@ -91,6 +100,17 @@ fn keep(
   }
   use _ <- result.try(query(written))
   records.changed(tx, name, audit.Person(person), entry)
+}
+
+/// First the row of a person who leaves: so this waits for a disconnect at the same
+/// moment, and that waits for this.
+fn come_back(
+  tx: pog.Connection,
+  server: String,
+  person: String,
+) -> Result(Nil, ports.StoreError) {
+  use _ <- result.try(query(sql.leave(tx, server, person)))
+  query(sql.come_back(tx, server, person)) |> result.replace(Nil)
 }
 
 /// No provider means a longer time, and the database counts in smaller numbers.
@@ -181,13 +201,15 @@ fn forget(
   }
 }
 
-/// Whether this person had a key for this server.
+/// Whether this person had a key for this server. No sign-in brings it back, only
+/// the person.
 pub fn disconnect(
   db: pog.Connection,
   server: String,
   person: String,
 ) -> Result(Bool, ports.StoreError) {
   use tx <- storage.transaction(db, on_failure: store.failure)
+  use _ <- result.try(query(sql.leave(tx, server, person)))
   use returned <- result.try(query(sql.forget_person_key(tx, server, person)))
   forgotten(tx, server, person, list.map(returned.rows, fn(row) { row.scope }))
 }

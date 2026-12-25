@@ -70,11 +70,25 @@ fn finish(
   returned: #(String, String),
   given: Result(String, ports.ProviderError),
 ) -> Seen {
+  finish_after(text, scopes, person, returned, given, chosen: True, left: [])
+}
+
+/// `left` are the servers that the person has disconnected.
+fn finish_after(
+  text: String,
+  scopes: List(String),
+  person: String,
+  returned: #(String, String),
+  given: Result(String, ports.ProviderError),
+  chosen chosen: Bool,
+  left left: List(String),
+) -> Seen {
   let asked = process.new_subject()
   let kept = process.new_subject()
   let keys =
     ports.Keys(
       ..catalog_support.keys("https://crm.example/mcp"),
+      left: fn(_) { Ok(left) },
       ask: fn(url, fields) {
         process.send(asked, #(url, fields))
         given
@@ -98,6 +112,7 @@ fn finish(
       "crm",
       person,
       back,
+      chosen,
       brought,
     )
   Seen(
@@ -160,6 +175,21 @@ pub fn nobody_ends_what_another_one_began_test() -> Nil {
   ])
   let moved = string.replace(crm(), from, to)
   assert with(moved, everything, "ada", #(cookie, state)) == refused
+}
+
+/// The person left it in another window while the provider asked for a password.
+pub fn a_sign_in_to_the_hub_brings_nothing_back_test() -> Nil {
+  let #(cookie, state, _) = begun()
+  let ended = fn(chosen, left) {
+    let scopes = catalog_support.everything
+    let returned = #(cookie, state)
+    let given = Ok(answer)
+    finish_after(crm(), scopes, "ada", returned, given, chosen:, left:).ended
+  }
+  assert ended(False, []) == Ok("connected")
+  assert ended(False, ["mail"]) == Ok("connected")
+  assert ended(False, ["crm"]) == Ok("attempt_refused")
+  assert ended(True, ["crm"]) == Ok("connected")
 }
 
 pub fn an_answer_without_a_key_connects_nobody_test() -> Nil {
