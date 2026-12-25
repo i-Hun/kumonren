@@ -14,6 +14,7 @@ import hub/company_people
 import hub/context.{type Context}
 import hub/openapi.{type Operation, Operation}
 import hub/openapi_account_calls
+import hub/openapi_audit_calls
 import hub/openapi_board_calls
 import hub/openapi_broken as broken
 import hub/openapi_browser_session_calls
@@ -130,6 +131,7 @@ fn other_operation(of: Operation) -> Nil {
     _, "/api/v1/sign-in" | _, "/api/v1/browser-session" | _, "/api/v1/me" ->
       openapi_browser_session_calls.session_operation(of)
     _, "/api/v1/agents" -> openapi_browser_session_calls.agents(of)
+    Get, "/api/v1/audit" -> openapi_audit_calls.audit_operation(of)
     Post, "/api/v1/sessions/{name}/messages" -> send_message(of)
     Get, "/api/v1/sessions/{name}" -> read_session(of)
     Post, "/api/v1/sessions/{name}/turns/{turn_id}/stop" -> stop_turn(of)
