@@ -2,3 +2,5 @@ build/
 erl_crash.dump
 .env
 __pycache__/
+kumonren.env
+kumonren.yaml

@@ -42,3 +42,21 @@ test('a code to link Mattermost is given and the link is taken away', async ({ p
   await page.getByRole('button', { name: 'Unlink' }).click()
   await expect(page.getByRole('status')).toHaveText('Your Mattermost account is not linked.')
 })
+
+test('an administrator sets and resets the hosts of a team', async ({ page }) => {
+  const team = `e2e-hosts-${Date.now().toString(36)}`
+  await page.goto('/app/')
+  await signIn(page)
+  await page.getByRole('link', { name: 'Teams', exact: true }).click()
+  await page.getByRole('textbox', { name: 'Name of the new team' }).fill(team)
+  await page.getByRole('button', { name: 'Create the team' }).click()
+  await page.getByRole('link', { name: team, exact: true }).click()
+  await expect(page.getByText('As for the company.')).toBeVisible()
+
+  const hosts = page.getByRole('textbox', { name: 'Hosts, with commas between them' })
+  await hosts.fill('mirror.example.com, pypi.org')
+  await page.getByRole('button', { name: 'Save the hosts' }).click()
+  await expect(page.getByText('Now: mirror.example.com, pypi.org')).toBeVisible()
+  await page.getByRole('button', { name: 'Reset the list' }).click()
+  await expect(page.getByText('As for the company.')).toBeVisible()
+})

@@ -42,7 +42,7 @@ pub fn find(path: List(String)) -> Option(Route) {
     ["hooks", trigger] -> Some(Hook(trigger:))
     [".well-known", "jwks.json"] -> Some(PublicKeys)
     ["internal", "v1", "sandbox-operations", step]
-      if step == "admit" || step == "finish"
+      if step == "admit" || step == "finish" || step == "denied"
     -> Some(SandboxOperation(step:))
     ["internal", "v1", "turns", "claim"] -> Some(ClaimTurn)
     ["internal", "v1", "turns", id, action] -> Some(Turn(id:, action:))
