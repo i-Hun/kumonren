@@ -9,6 +9,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import hub/autonomy
 import hub/context.{type Context}
 import rights
 import sessions
@@ -17,14 +18,6 @@ import tasks
 
 /// The assignee of a task that the agent does.
 pub const agent = "agent"
-
-/// A person accepts what the agent did, and nobody what a person did.
-pub fn acceptance(assignee: Option(String)) -> task_assignments.Acceptance {
-  case assignee == Some(agent) {
-    True -> task_assignments.needs_review
-    False -> task_assignments.no_review
-  }
-}
 
 /// One day, the longest lease of a task.
 pub const lease_seconds = 86_400
@@ -46,6 +39,20 @@ pub type Problem {
 
 pub fn new(context: Context, team: String, actor: audit.Actor) -> Board {
   Board(context:, team:, store: context.board_store(actor))
+}
+
+/// Nobody accepts what a person did, and with full autonomy nobody accepts what the
+/// agent did either. The task keeps what held when it got its assignee.
+pub fn acceptance(
+  board: Board,
+  assignee: Option(String),
+) -> task_assignments.Acceptance {
+  case
+    assignee == Some(agent) && autonomy.needs_acceptance(board.context.autonomy)
+  {
+    True -> task_assignments.needs_review
+    False -> task_assignments.no_review
+  }
 }
 
 pub fn id(board: Board) -> String {

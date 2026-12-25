@@ -7,6 +7,7 @@ import gleam/json
 import gleam/list
 import gleam/option
 import gleam/string
+import hub/autonomy.{type Autonomy}
 import hub/context.{type Context, Context, McpTools}
 import hub/mcp/approval
 import hub/send_support
@@ -90,15 +91,26 @@ pub fn hub_that(
   meanwhile: fn(Hub) -> Nil,
   run: fn(Hub) -> Nil,
 ) -> Nil {
+  hub_at(autonomy.Read, answers, meanwhile, run)
+}
+
+/// The same where agents have this autonomy.
+pub fn hub_at(
+  autonomy: Autonomy,
+  answers: Answers,
+  meanwhile: fn(Hub) -> Nil,
+  run: fn(Hub) -> Nil,
+) -> Nil {
   use plain <- send_support.hub(Ok("delivered"))
+  let context = Context(..plain.context, autonomy:)
   let sent = process.new_subject()
   let server = support.fresh("crm")
-  let catalog = mcp_hub.catalog(plain.db)
-  let hub = Hub(context: plain.context, db: plain.db, server:, sent:)
+  let catalog = autonomy.catalog(plain.db, autonomy)
+  let hub = Hub(context:, db: plain.db, server:, sent:)
   let gateway = gateway(hub, answers, meanwhile)
   let callback = option.Some("https://hub.example/connections/callback/")
   let tools = McpTools(catalog:, keys: keys(plain.db), gateway:, callback:)
-  let context = Context(..plain.context, mcp: option.Some(tools))
+  let context = Context(..context, mcp: option.Some(tools))
   let hub = Hub(context:, db: plain.db, server:, sent:)
   publish(hub, text("ask"))
   run(hub)
@@ -137,7 +149,7 @@ fn gateway(
       Works | Breaks | Pretends | Says(_) -> {
         let assert Ok(about) =
           mcp_hub.describe_tool(
-            mcp_hub.catalog(hub.db),
+            autonomy.catalog(hub.db, hub.context.autonomy),
             scopes: ["company"],
             reference: tool,
           )
