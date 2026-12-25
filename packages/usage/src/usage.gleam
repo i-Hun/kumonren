@@ -285,8 +285,7 @@ pub fn budget(
   )
 }
 
-/// Whether nothing is left to spend: of the budget, or of the limit of one of
-/// `shares`. A budget that does not exist has nothing left.
+/// Whether the budget, or a limit of `shares`, is used up or does not exist.
 pub fn exhausted(
   db: pog.Connection,
   account account: String,
@@ -307,6 +306,9 @@ pub fn turn_costs(
 /// `#(micro, requests)` of a turn, counted like its limits, without one request.
 pub const turn_used = read_turn_used_postgres.turn_used
 
+/// The largest reservation of a request that the turn made itself.
+pub const largest_own_request = read_turn_used_postgres.largest_own_request
+
 /// Every limit of a person or a team.
 pub fn limits(db: pog.Connection) -> Result(List(Limit), storage.Failure) {
   read_limits_postgres.limits(db)
@@ -317,12 +319,10 @@ pub fn limits(db: pog.Connection) -> Result(List(Limit), storage.Failure) {
   )
 }
 
-/// `#(account, limit_micro, used_micro)` of these accounts in a period, without
-/// those that have no limit.
+/// `#(account, limit_micro, used_micro)` of those of these that have a limit.
 pub const used = read_limits_postgres.used
 
-/// What was spent, from the settled and the sent requests. By account, a
-/// request counts for each of its shares, and `not recorded` has those without.
+/// Settled and sent requests; by account, one without shares is `not recorded`.
 pub fn spend(
   db: pog.Connection,
   by: SpendBy,

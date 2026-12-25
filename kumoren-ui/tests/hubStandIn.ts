@@ -1,9 +1,10 @@
-import type { Turn, TurnEvent } from '../app/types/chat'
+import type { ListedConversation, Turn, TurnEvent } from '../app/types/chat'
 
 /** What was asked of the hub, as the tests compare it. */
 export interface Asked {
   method: string
   path: string
+  query: Record<string, string>
   headers: Headers
   body: unknown
 }
@@ -18,13 +19,15 @@ export function hubStandIn(routes: Record<string, ((asked: Asked) => Reply)[]>) 
   const asked: Asked[] = []
   const fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const request = input instanceof Request ? input : null
-    const path = new URL(request?.url ?? String(input), 'http://hub.test').pathname
+    const url = new URL(request?.url ?? String(input), 'http://hub.test')
+    const path = url.pathname
     const method = request?.method ?? init?.method ?? 'GET'
     const isJson = request?.headers.get('content-type')?.includes('json') ?? false
     const text = request ? await request.text() : ''
     const one: Asked = {
       method,
       path,
+      query: Object.fromEntries(url.searchParams),
       headers: request?.headers ?? new Headers(init?.headers),
       body: text === '' ? null : isJson ? JSON.parse(text) : text,
     }
@@ -100,6 +103,15 @@ export function openStream() {
 
 export const ended = () => new Response(null, { status: 204 })
 
+/** One conversation of the list; its title is its name unless a test says more. */
+export function listed(name: string, fields: Partial<ListedConversation> = {}) {
+  return { name, team: null, title: name, last_message_at: '2026-12-24T08:00:00Z', ...fields }
+}
+
+/** One page of the list. */
+export const page = (sessions: ListedConversation[], next: string | null = null) =>
+  json({ sessions, next_cursor: next })
+
 const cost = { settled_micro: 0, held_micro: 0 }
 
 export function turn(fields: Partial<Turn> = {}): Turn {
@@ -109,6 +121,8 @@ export function turn(fields: Partial<Turn> = {}): Turn {
 export function conversation(...turns: (Turn | null)[]) {
   return {
     session_id: 'one',
+    agent: null,
+    model: turns.length > 0 ? 'm-1' : null,
     cost: { settled_micro: 2100, held_micro: 0 },
     messages: turns.map((turn, index) => ({
       sequence: index + 1,

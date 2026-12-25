@@ -45,6 +45,7 @@ fn pass(
   let own = person.channel.id
   let api =
     mattermost.Api(
+      surface: mattermost.on_mattermost,
       me: fn() { Ok(mattermost_support.bot) },
       channels: fn() { Ok([mattermost_support.newer(person.channel)]) },
       posts: fn(_, _) { Ok(posts) },
@@ -103,7 +104,7 @@ pub fn the_files_of_a_post_go_to_the_agent_with_its_text_test() -> Nil {
     ])
   // The files are kept, and then the message is not: the post comes again.
   let busy =
-    Context(..hub.context, accept_message: fn(_, _, _, _) {
+    Context(..hub.context, accept_with_choice: fn(_, _, _, _, _) {
       Error(sessions.TryAgain)
     })
   let busy = Hub(..hub, context: busy)
@@ -120,6 +121,54 @@ pub fn the_files_of_a_post_go_to_the_agent_with_its_text_test() -> Nil {
       "\n[attached file " <> file.id <> ": " <> file.name <> ", 6 bytes]"
     })
   assert entry.text == "What is in them?\n" <> string.concat(lines)
+}
+
+pub fn an_attachment_never_supplies_a_model_or_the_directive_newline_test() -> Nil {
+  use hub <- with_hub
+  let hub = mattermost_support.with_models(hub)
+  let person = mattermost_support.linked(hub)
+  let file = mattermost.File("f1", "model: studio", 6)
+  use message <- list.each([
+    "",
+    "model: studio",
+    "model: studio\n",
+    "model: missing\nRead",
+  ])
+  let post = with_files(person, message, [file])
+  let assert [Said(text, [])] =
+    pass(hub, person, [post], Error(mattermost.refused(500)), everything)
+  assert string.contains(text, "Not accepted:")
+  assert mattermost.is_handled(hub.store, post.id) == Ok(True)
+  assert kept(hub, person) == []
+  assert mattermost_support.entries(hub, person) == []
+}
+
+pub fn the_choice_precedes_the_text_and_files_of_a_post_test() -> Nil {
+  use hub <- with_hub
+  let hub = mattermost_support.with_models(hub)
+  let person = mattermost_support.linked(hub)
+  let post =
+    with_files(person, "model: studio\nRead", [
+      mattermost.File("f1", "a.csv", 6),
+    ])
+  assert pass(hub, person, [post], Ok(Some(content)), everything)
+    == [Fetched("f1")]
+  let assert [entry] = mattermost_support.entries(hub, person)
+  let assert [file] = kept(hub, person)
+  assert entry.text
+    == "Read\n\n[attached file " <> file.id <> ": a.csv, 6 bytes]"
+  let id = mattermost_support.session(hub, person)
+  assert sessions.session_model(hub.db, session_id: id) == Ok(Some("studio"))
+  let change =
+    with_files(person, "model: " <> support.model <> "\nRead", post.files)
+  let assert [Said(text, [])] =
+    pass(hub, person, [change], Error(mattermost.refused(500)), everything)
+  assert string.contains(text, "cannot change")
+  let follow = with_files(person, "", [mattermost.File("f2", "b.csv", 6)])
+  assert pass(hub, person, [follow], Ok(Some(content)), everything)
+    == [Fetched("f2")]
+  let assert [_, second] = mattermost_support.entries(hub, person)
+  assert string.starts_with(second.text, "[attached file ")
 }
 
 pub fn a_post_may_be_a_file_and_nothing_else_test() -> Nil {

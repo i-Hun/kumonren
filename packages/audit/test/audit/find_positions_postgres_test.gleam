@@ -44,8 +44,8 @@ pub fn many_turns_are_asked_in_one_question_test() -> Nil {
       list.map(positions, fn(position) { #(position.turn_id, position) }),
     )
     == dict.from_list([
-      #(running, audit.Position(running, 1, None)),
-      #(ended, audit.Position(ended, 2, Some(2))),
+      #(running, audit.position(running, 1, None)),
+      #(ended, audit.position(ended, 2, Some(2))),
     ])
 }
 

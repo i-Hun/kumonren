@@ -6,6 +6,7 @@ import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import hub/model_record
+import hub/paying_session
 import models
 import people
 import pog
@@ -31,7 +32,11 @@ pub fn payers(
   )
   let teams = list.filter(right.scopes, string.starts_with(_, "team/"))
   let people = ["person/" <> right.person, ..teams]
-  case api_keys.payer(tx, session_id:) {
+  use paying <- result.try(
+    paying_session.of(tx, session_id)
+    |> result.replace_error(models.meter_unavailable),
+  )
+  case api_keys.payer(tx, session_id: paying) {
     Ok(None) -> Ok(people)
     Ok(Some(payer)) -> Ok([api_keys.account(payer.key_id), ..people])
     Error(api_keys.TryAgain) -> Error(models.meter_unavailable)

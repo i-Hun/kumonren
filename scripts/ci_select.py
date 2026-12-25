@@ -28,6 +28,7 @@ SCENARIOS = {
     "compare_reports": {"scenario"},
     "sign_in": {"sign-in", "kind"},
     "mcp_hub": {"mcp-hub"},
+    "mcp_server": {"compose"},
     "mcp_work": {"compose"},
     "queue_nodes": {"queue-nodes"},
     # No CI job runs these.

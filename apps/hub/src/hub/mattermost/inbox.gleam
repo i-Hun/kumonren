@@ -1,6 +1,4 @@
-//// The posts that people send to the bot. Only direct channels of the bot and
-//// one other account are read or written. A post that could not be handled now
-//// stops its channel, so that the order stays.
+//// Direct messages to the bot, handled in order within each channel.
 
 import audit
 import gleam/bool
@@ -8,19 +6,15 @@ import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
-import hub/access
-import hub/access_record
 import hub/context.{type Context, type Mattermost}
-import hub/mattermost/attachments
 import hub/mattermost/confirm
+import hub/mattermost/conversation
 import hub/mattermost/hold
 import hub/mattermost/log
+import hub/mattermost/message
 import hub/mattermost/question
 import hub/record
 import mattermost.{type Channel, type Post}
-import sessions
-
-const conversation = "mattermost"
 
 /// A post may be stored a little after a later one.
 pub const overlap_ms = 1000
@@ -87,7 +81,7 @@ fn read_channel(
         })
         |> list.sort(fn(a, b) { int.compare(a.create_at, b.create_at) })
       let ordered = case held {
-        Some(_) -> links_first(posts)
+        Some(_) -> hold.links_first(posts)
         None -> posts
       }
       use _ <- result.try(
@@ -106,19 +100,6 @@ fn read_channel(
   }
 }
 
-/// Whose account is linked to a person who can never sign in must be able to
-/// link it anew, so a link does not wait behind the posts that wait for that.
-fn links_first(posts: List(Post)) -> List(Post) {
-  let #(links, others) =
-    list.partition(posts, fn(post) {
-      case mattermost.command(post.message) {
-        mattermost.Link(_) -> True
-        mattermost.Approve(_) | mattermost.Deny(_) | mattermost.Message -> False
-      }
-    })
-  list.append(links, others)
-}
-
 fn handle(
   context: Context,
   bot: Mattermost,
@@ -132,7 +113,10 @@ fn handle(
   let command = mattermost.command(post.message)
   case command {
     mattermost.Link(code) -> link(context, bot, channel.id, post, code)
-    mattermost.Approve(_) | mattermost.Deny(_) | mattermost.Message -> {
+    mattermost.Approve(_)
+    | mattermost.Deny(_)
+    | mattermost.Stop
+    | mattermost.Message -> {
       use person <- result.try(
         mattermost.person_of(bot.store, post.user_id)
         |> log.failed("the link of an account"),
@@ -145,8 +129,8 @@ fn handle(
             channel.id,
             post,
             audit.Anonymous,
-            "This account is not linked to Kumoren. Open the Mattermost page"
-              <> " (/app/mattermost) of Kumoren, get a link code and send it here"
+            "This account is not linked to Kumoren. Open the page"
+              <> " /app/mattermost of Kumoren, get a link code and send it here"
               <> " as `link <code>`.",
           )
         Some(person) ->
@@ -169,7 +153,7 @@ fn link(
   case person {
     Some(person) -> {
       // Before the post is stored: the link exists even if that fails.
-      keep(context, audit.Person(person), "mattermost.link", audit.Done)
+      keep(context, bot, audit.Person(person), ".link", audit.Done)
       // What the bot said was for the person of the old link.
       hold.release(bot, channel)
       settle(
@@ -186,7 +170,7 @@ fn link(
         post,
         "This code is wrong or expired. Get a new one on the web page.",
       ))
-      keep(context, audit.Anonymous, "mattermost.link", audit.Denied)
+      keep(context, bot, audit.Anonymous, ".link", audit.Denied)
     }
   }
 }
@@ -201,16 +185,18 @@ fn turn_away(
   reply: String,
 ) -> Result(Nil, log.Postponed) {
   use _ <- result.map(settle(bot, channel, post, reply))
-  keep(context, actor, "mattermost.post", audit.Denied)
+  keep(context, bot, actor, ".post", audit.Denied)
 }
 
 fn keep(
   context: Context,
+  bot: Mattermost,
   actor: audit.Actor,
-  name: String,
+  what: String,
   outcome: audit.Outcome,
 ) -> Nil {
-  record.keep(context, record.action(actor, None, name, conversation, outcome))
+  let chat = mattermost.conversation(bot.api.surface)
+  record.keep(context, record.action(actor, None, chat <> what, chat, outcome))
 }
 
 fn from_person(
@@ -264,6 +250,10 @@ fn start(
           )
         mattermost.Deny(code) ->
           confirmation(context, bot, channel, post, person, confirm.Deny, code)
+        mattermost.Stop -> {
+          use said <- result.try(conversation.stop(context, bot, person))
+          settle(bot, channel, post, said)
+        }
         mattermost.Link(_) | mattermost.Message ->
           message(context, bot, channel, post, person)
       }
@@ -300,39 +290,16 @@ fn message(
   post: Post,
   person: String,
 ) -> Result(Nil, log.Postponed) {
-  let found = access.conversation(context, person, conversation)
-  // A permission that cannot be recorded is not given: the post is retried.
-  use _ <- result.try(
-    access_record.conversation(context, person, found)
-    |> log.failed("the access to the conversation"),
-  )
-  use session_id <- result.try(found |> log.failed("the conversation"))
-  use received <- result.try(attachments.receive(
+  use session_id <- result.try(conversation.open(context, bot, person))
+  use outcome <- result.try(message.accept(
     context,
     bot,
     post,
     session_id,
     person,
   ))
-  case received {
-    attachments.Received(text:) ->
-      accept(context, bot, channel, post, person, session_id, text)
-    attachments.Refused(reason:) ->
-      settle(bot, channel, post, "Not accepted: " <> reason)
-  }
-}
-
-fn accept(
-  context: Context,
-  bot: Mattermost,
-  channel: String,
-  post: Post,
-  person: String,
-  session_id: String,
-  text: String,
-) -> Result(Nil, log.Postponed) {
-  case context.accept_message(session_id, "mm-" <> post.id, text, person) {
-    Ok(receipt) ->
+  case outcome {
+    message.Accepted(sequence:) ->
       mattermost.accepted(
         bot.store,
         post.id,
@@ -340,42 +307,11 @@ fn accept(
         post.user_id,
         person,
         session_id,
-        receipt.sequence,
+        sequence,
       )
       |> log.failed("a message")
-    Error(refusal) -> {
-      let refused = fn(reason) {
-        settle(bot, channel, post, "Not accepted: " <> reason)
-      }
-      case refusal {
-        sessions.EmptyText -> refused("the message has no text.")
-        sessions.TextTooLong(..) -> refused("the message is too long.")
-        sessions.NullCharacter -> refused("a null character.")
-        sessions.RequestKeyReused -> refused("this post was already received.")
-        sessions.InvalidSessionId
-        | sessions.InvalidRequestKey
-        | sessions.InvalidTurnId
-        | sessions.InvalidClaimKey
-        | sessions.InvalidCode
-        | sessions.InvalidSandboxName
-        | sessions.InvalidClaimNumber
-        | sessions.InvalidLease
-        | sessions.InvalidSequence
-        | sessions.EmptyAnswer
-        | sessions.TurnIdReused
-        | sessions.UnknownMessage
-        | sessions.UnknownTurn
-        | sessions.UnknownSession
-        | sessions.NotClaimed
-        | sessions.ClaimLost
-        | sessions.TurnFinished
-        | sessions.TurnStopped
-        | sessions.StopNotRequested
-        | sessions.ClaimFinished
-        | sessions.TryAgain
-        | sessions.StoreDefect(_) -> log.failed(Error(refusal), "a message")
-      }
-    }
+    message.Refused(reason:) ->
+      settle(bot, channel, post, mattermost.limit("Not accepted: " <> reason))
   }
 }
 

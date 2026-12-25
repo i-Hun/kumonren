@@ -175,6 +175,7 @@ pub fn an_open_stream_ends_when_the_person_is_disabled_test() -> Nil {
       claim_key:,
     )
   use <- ends_after(context, turn, ada)
-  let assert Ok(Nil) = people.disable(context.people, person_id: id)
+  let assert Ok(Nil) =
+    people.disable(context.people, person_id: id, by: audit.Installation)
   Nil
 }

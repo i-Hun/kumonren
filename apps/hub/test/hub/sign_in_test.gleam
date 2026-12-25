@@ -1,6 +1,7 @@
 //// Sign-in of a person of a company through the routes, with a stand-in for the
 //// provider. `test/scenarios/sign_in` does the same with a real one.
 
+import audit
 import gleam/bit_array
 import gleam/crypto
 import gleam/dynamic/decode
@@ -171,10 +172,7 @@ pub fn only_the_callback_path_of_the_settings_is_served_test() -> Nil {
 }
 
 fn failed(response: Response, code: String) -> Nil {
-  assert response.status == 303
-  assert response.get_header(response, "location")
-    == Ok("/app/?signin=" <> code)
-  assert set_cookie(response, "__Host-kumoren") == None
+  api_session_support.sign_in_failed(response, code)
   let assert Some(spent) = set_cookie(response, "__Host-kumoren_attempt")
   assert string.contains(spent, "Max-Age=0")
 }
@@ -253,13 +251,17 @@ pub fn the_web_interface_gets_only_a_sign_in_failure_code_test() -> Nil {
   }
   failed(outcome("private detail"), "refused")
   failed(outcome("silent"), "no_answer")
+  let waiting = Context(..ctx, door: people.ApprovedOnly(None))
+  let #(attempt, state) = begin(waiting)
+  failed(return(waiting, attempt, state, "good"), "waiting")
   let me = get(ctx, "/api/v1/me", sign_in(ctx))
   let assert Ok(id) =
     json.parse(
       simulate.read_body(me),
       decode.at(["person", "id"], decode.string),
     )
-  let assert Ok(Nil) = people.disable(ctx.people, person_id: id)
+  let assert Ok(Nil) =
+    people.disable(ctx.people, person_id: id, by: audit.Installation)
   failed(outcome("good"), "disabled")
 }
 

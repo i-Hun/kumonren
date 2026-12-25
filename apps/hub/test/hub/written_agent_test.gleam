@@ -16,6 +16,7 @@ import hub/mcp/tools_support.{Works}
 import hub/send
 import hub/send_support
 import hub/skill_support
+import hub/split_task
 import hub/support.{type Turn}
 import hub/written_agent
 import identity
@@ -155,7 +156,9 @@ pub fn an_agent_can_name_every_tool_of_the_hub_test() -> Nil {
     list.filter(send.granted(hub.context, []), fn(tool) {
       !tools_api.is_ours(tool)
     })
-  assert list.sort([agent_powers.sandbox, ..others], string.compare)
+  // A claim grants these two by the conversation, not by the installation.
+  let by_claim = [agent_powers.sandbox, split_task.tool]
+  assert list.sort(list.append(by_claim, others), string.compare)
     == list.sort(skill_hub.hub_tools, string.compare)
 }
 
@@ -265,9 +268,9 @@ pub fn the_faster_of_two_choices_stays_test() -> Nil {
   let name = support.fresh("a")
   agent_support.publish(db, "company", name, 1, "", "Help.")
   let session = support.fresh("s")
-  let accept = context.accept_for_agent
+  let accept = context.accept_with_choice
   let slow =
-    Context(..context, accept_for_agent: fn(id, key, text, sandbox, choose) {
+    Context(..context, accept_with_choice: fn(id, key, text, sandbox, choose) {
       let assert Ok(True) =
         skill_hub.choose_agent(
           db,

@@ -36,6 +36,15 @@ const link = 'flex min-h-10 items-center gap-2.5 rounded-lg px-2.5 py-1.5 hover:
         <UIcon name="i-lucide-git-pull-request" class="size-4.5" />
         Proposed changes
       </NuxtLink>
+      <NuxtLink
+        v-if="session.administrator"
+        to="/people"
+        :class="link"
+        exact-active-class="bg-tint font-semibold text-primary"
+      >
+        <UIcon name="i-lucide-user-check" class="size-4.5" />
+        People
+      </NuxtLink>
       <NuxtLink to="/teams" :class="link" active-class="bg-tint font-semibold text-primary">
         <UIcon name="i-lucide-users" class="size-4.5" />
         Teams
@@ -71,8 +80,8 @@ const link = 'flex min-h-10 items-center gap-2.5 rounded-lg px-2.5 py-1.5 hover:
         Work while you are away
       </NuxtLink>
     </nav>
-    <!-- The list of conversations goes here. -->
-    <div class="min-h-0 flex-1 overflow-y-auto" />
+    <!-- A new one for another person: an open dialog has the words of the last. -->
+    <ConversationList :key="session.person?.id" class="min-h-0 flex-1 overflow-y-auto" />
     <div class="flex items-center justify-between gap-2 border-t border-default px-2.5 pt-2">
       <span class="min-w-0 truncate">{{ session.person?.name }}</span>
       <UButton color="neutral" variant="ghost" size="sm" :loading="leaving" @click="signOut">

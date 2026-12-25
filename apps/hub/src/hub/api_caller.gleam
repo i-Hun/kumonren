@@ -254,6 +254,7 @@ pub fn still_admitted(
             | people.AttemptRefused
             | people.ProviderRefused(_)
             | people.PersonDisabled
+            | people.AwaitingApproval
             | people.UnknownPerson
             | people.LocalUser
             | people.Failed(_) -> {
@@ -285,6 +286,7 @@ pub fn refused(
     people.AttemptRefused
     | people.ProviderRefused(_)
     | people.PersonDisabled
+    | people.AwaitingApproval
     | people.UnknownPerson
     | people.LocalUser
     | people.Failed(_) -> {

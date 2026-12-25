@@ -258,12 +258,18 @@ pub fn disabled_while_the_provider_is_asked_stays_disabled_test() -> Nil {
   use db <- db.with_db
   let #(ada, outcome) =
     meanwhile(db, yes("refresh-2"), fn(ada) {
-      assert people.disable(ada.store, person_id: ada.id) == Ok(Nil)
+      assert people.disable(
+          ada.store,
+          person_id: ada.id,
+          by: audit.Installation,
+        )
+        == Ok(Nil)
     })
   assert outcome == Ok(False)
   assert ada.background.may_start(ada.id) == Error(people.PersonDisabled)
   assert ada.background.grant(ada.id) == Ok(people.Absent)
-  assert people.enable(ada.store, person_id: ada.id) == Ok(Nil)
+  assert people.enable(ada.store, person_id: ada.id, by: audit.Installation)
+    == Ok(Nil)
   // Neither the word nor the grant came back with the answer.
   assert people.is_active(ada.store, person_id: ada.id) == Ok(False)
   assert ada.background.may_start(ada.id) == Error(people.NotSignedIn)
@@ -368,8 +374,10 @@ pub fn what_ends_a_grant_and_what_does_not_test() -> Nil {
     == Error(people.NotSignedIn)
   assert ada.background.grant(ada.id) == Ok(people.Given)
   // Disabling deletes it, and a withdrawal stays known.
-  assert people.disable(ada.store, person_id: ada.id) == Ok(Nil)
-  assert people.disable(bob.store, person_id: bob.id) == Ok(Nil)
+  assert people.disable(ada.store, person_id: ada.id, by: audit.Installation)
+    == Ok(Nil)
+  assert people.disable(bob.store, person_id: bob.id, by: audit.Installation)
+    == Ok(Nil)
   assert ada.background.grant(ada.id) == Ok(people.Absent)
   assert bob.background.grant(bob.id) == Ok(people.Withdrawn)
   assert db.give(ada.store, ada.provider, ada.id)

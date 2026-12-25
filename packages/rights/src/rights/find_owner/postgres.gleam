@@ -52,6 +52,15 @@ pub fn find_right(
   }
 }
 
+/// Owner and id of every conversation of a team.
+pub fn team_sessions(
+  db: pog.Connection,
+  scope: String,
+) -> Result(List(#(String, String)), ports.StoreError) {
+  use found <- result.map(shared.query(sql.team_sessions(db, scope)))
+  list.map(found.rows, fn(row) { #(row.person, row.session_id) })
+}
+
 /// The name of a session, none when nobody owns it.
 pub fn find_name(
   db: pog.Connection,

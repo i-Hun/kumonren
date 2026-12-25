@@ -24,6 +24,7 @@ fn claimed(claim_seconds: Int) -> hub_client.Turn {
     profile: model_profile.Guided,
     vision: hub_client.TextOnly,
     agent: None,
+    check: None,
   )
 }
 
@@ -51,7 +52,7 @@ pub fn a_finished_answer_survives_a_busy_hub_test() -> Nil {
   let calls = process.new_subject()
   let send = busy_for(5000, calls, Ok(#(200, "{}")))
   let answer = hub_client.Answer("{}", "")
-  assert hub_client.finish(send, claimed(60), answer) == Ok(Nil)
+  assert hub_client.finish(send, claimed(60), answer, check: None) == Ok(Nil)
   let calls = received(calls)
   assert list.length(list.unique(calls)) == 1
   // The pauses grow: a busy hub is not asked every second.

@@ -2,6 +2,7 @@
 //// a person may have to allow first, and a turn that waits for them.
 
 import approvals
+import delegation
 import gleam/bool
 import gleam/dynamic/decode
 import gleam/json
@@ -21,6 +22,7 @@ import hub/question_api
 import hub/reply
 import hub/send_record
 import hub/send_reply
+import hub/split_task
 import hub/turn_access
 import hub/webhook/report
 import identity
@@ -72,6 +74,7 @@ pub fn handle(request: Request, context: Context, turn_id: String) -> Response {
       )
       let granted = list.contains(grant.tools, name)
       let call = Call(grant:, id: call_id, tool: name, arguments:)
+      use <- turn_access.require_open_split(context, grant)
       let memory = case memory_tools.is_ours(name) {
         True -> context.memory_engine
         False -> None
@@ -86,6 +89,11 @@ pub fn handle(request: Request, context: Context, turn_id: String) -> Response {
           use <- holding(context, grant)
           use _ <- held_call.may_work(context, grant)
           question_api.ask(context, call)
+        }
+        _, _, _ if granted && name == split_task.tool -> {
+          use <- holding(context, grant)
+          use _ <- held_call.may_work(context, grant)
+          split_task.run(context, call)
         }
         _, Some(mcp), _ if granted -> {
           use <- bool.lazy_guard(!tools_api.is_ours(name), fn() {
@@ -129,19 +137,27 @@ pub fn wait(request: Request, context: Context, turn_id: String) -> Response {
         held_call.Stored(send_record.unavailable(failure))
       }),
     )
+    use parts <- result.try(
+      delegation.open_deadline(tx, turn_id)
+      |> result.map_error(fn(failure) {
+        held_call.Stored(send_record.unavailable(failure))
+      }),
+    )
     use look <- result.try(
       mcp_plans.next_look(tx, turn_id)
       |> result.map_error(fn(_) { held_call.Claim(sessions.TryAgain) }),
     )
+    // A question to a person comes first, then the next look at slow work; the
+    // parts of a split wait behind both.
     let answer_until =
       option.map(asks, fn(asks) { asks.expires_at })
       |> option.or(option.map(question, fn(question) { question.expires_at }))
-    let until = option.or(answer_until, look)
+    let until = answer_until |> option.or(look) |> option.or(parts)
     use Nil <- result.try(
       sessions.wait_claim(tx, turn_id, grant.claim_number, until)
       |> result.map_error(held_call.Claim),
     )
-    // A plan that looks again waits for no person.
+    // A plan that looks again and the parts of a split wait for no person.
     case answer_until, context.webhooks {
       Some(_), Some(_) ->
         report.waits(tx, grant.session_id, turn_id)

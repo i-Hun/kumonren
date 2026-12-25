@@ -11,6 +11,7 @@ import {
   json,
   noAnswer,
   openStream,
+  page,
   part,
   refused,
   turn,
@@ -23,11 +24,20 @@ const events = 'GET /api/v1/turns/t1/events'
 const accepted = json({ sequence: 1, replayed: false }, 202)
 
 function start(routes: Parameters<typeof hubStandIn>[0]) {
-  const hub = hubStandIn(routes)
+  const hub = hubStandIn({ 'GET /api/v1/sessions': [page([])], ...routes })
   vi.stubGlobal('fetch', hub.fetch)
   const session = useSessionStore()
   session.$patch({ status: 'in', person: { id: 'local', name: 'Ada' }, formKey: 'key-1' })
-  return { hub, session, chat: useChatStore() }
+  const chat = useChatStore()
+  chat.agents = {
+    model: 'm-1',
+    models: ['m-1'],
+    teams: [],
+    profile: 'guided',
+    mattermost: false,
+    company_sign_in: false,
+  }
+  return { hub, session, chat }
 }
 
 const settle = () => vi.advanceTimersByTimeAsync(0)
@@ -110,7 +120,7 @@ describe('the conversation', () => {
     // Confirmed: the same words again are a new message.
     expect(keys[3]).not.toBe(keys[0])
     expect(sent.map(({ headers }) => headers.get('x-form-key'))).toEqual(Array(4).fill('key-1'))
-    expect(sent[0]?.body).toEqual({ text: 'Hello' })
+    expect(sent[0]?.body).toEqual({ text: 'Hello', model: 'm-1' })
   })
 
   it('keeps the key of a lost message over a message to another conversation', async () => {
@@ -162,8 +172,12 @@ describe('the conversation', () => {
     expect(await chat.send(one, '')).toBe(true)
     expect(await chat.send(one, 'Hello')).toBe(true)
     const sent = hub.to('POST', '/api/v1/sessions/one/messages')
-    const withFile = { text: '', files: [kept('a').id] }
-    expect(sent.map(({ body }) => body)).toEqual([withFile, withFile, { text: 'Hello' }])
+    const withFile = { text: '', files: [kept('a').id], model: 'm-1' }
+    expect(sent.map(({ body }) => body)).toEqual([
+      withFile,
+      withFile,
+      { text: 'Hello', model: 'm-1' },
+    ])
     expect(sent[0]?.headers.get('idempotency-key')).toBe(sent[1]?.headers.get('idempotency-key'))
 
     await chat.attach(one, [file('c')])

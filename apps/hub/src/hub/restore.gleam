@@ -8,6 +8,7 @@
 
 import api_keys
 import approvals
+import audit
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -268,7 +269,7 @@ fn disable(tx: pog.Connection, ids: List(String)) -> Result(Int, Failure) {
       use _ <- result.try(case one.status == people.Disabled {
         True -> Ok(Nil)
         False ->
-          people.disable(store, person_id: person)
+          people.disable(store, person_id: person, by: audit.Installation)
           |> result.map_error(PeopleNotReached)
       })
       rights.remove_person(

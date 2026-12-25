@@ -12,12 +12,15 @@
 //// 30 minutes without a request and after ten hours. Every 15 minutes the
 //// provider has to confirm the person (ADR-0022). Turn tokens are in `identity`.
 
+import audit
 import gleam/erlang/process
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
 import gleam/string
+import gleam/time/timestamp.{type Timestamp}
+import people/actor as person_actor
 import people/adapters
 import people/ask_provider/handler as ask_provider
 import people/attempt
@@ -85,6 +88,8 @@ pub type Refusal {
   /// The provider said no, or its answer did not pass a check.
   ProviderRefused(detail: String)
   PersonDisabled
+  /// Their request is kept, and an administrator has not let them in yet.
+  AwaitingApproval
   UnknownPerson
   /// The local user cannot be disabled.
   LocalUser
@@ -192,6 +197,7 @@ pub fn custom_provider(
         NotSignedIn
         | AttemptRefused
         | PersonDisabled
+        | AwaitingApproval
         | UnknownPerson
         | LocalUser
         | TryAgain(..)
@@ -234,10 +240,19 @@ pub fn returned_error(error: String) -> Refusal {
   provider.returned(error) |> provider_refused
 }
 
-/// `state` and `code` are what the browser brought back.
+/// Who enters without the approval of an administrator: everybody whom the
+/// provider knows, or only whom it knows by the subject `first_administrator`.
+pub type Door {
+  Everybody(first_administrator: Option(String))
+  ApprovedOnly(first_administrator: Option(String))
+}
+
+/// `state` and `code` are what the browser brought back. Whoever may not enter
+/// yet leaves a request; whoever was let in once needs no approval again.
 pub fn sign_in_company(
   store: Store,
   provider: Provider,
+  door door: Door,
   attempt attempt: Attempt,
   state state: String,
   code code: String,
@@ -247,7 +262,13 @@ pub fn sign_in_company(
     store,
     provider,
     secret,
-    sign_in_company.Command(attempt:, state:, code:, person_id: secret.new_id()),
+    sign_in_company.Command(
+      attempt:,
+      state:,
+      code:,
+      person_id: secret.new_id(),
+      door: door_to_domain(door),
+    ),
   )
   |> result.map(signed_in(_, secret))
   |> result.map_error(fn(error) { refused(refusal.sign_in(error)) })
@@ -337,13 +358,14 @@ fn started(start: ask_provider.Start) -> Start {
 /// Whether the hub may ask the provider about a person who is away.
 pub type Grant {
   Given
+  /// The person took it back, and a sign-in must not bring it again.
   Withdrawn
   /// Never given, or lost at the provider.
   Absent
 }
 
-/// `may_go_on` without a question to the provider, for a transaction. An unknown
-/// or disabled person is a no. A person of a company needs the word of the
+/// `may_go_on` without a question to the provider, for a transaction. An unknown,
+/// waiting or disabled person is a no. A person of a company needs the word of the
 /// provider from the last ten hours, and a refusal of the provider takes it away.
 /// An error is not a yes: ask again, and do nothing until then.
 pub fn is_active(
@@ -365,13 +387,16 @@ pub fn find_person(
   }
 }
 
-/// Somebody who signed in at least once.
+/// Somebody who signed in or asked to. `created_at` is their first sign-in, so
+/// also when they asked to come in.
 pub type Listed {
-  Listed(person: Person, status: Status)
+  Listed(person: Person, status: Status, created_at: Timestamp)
 }
 
 /// Whether the person may work now, for a list on the screen.
 pub type Status {
+  /// They asked to come in, and no administrator has answered.
+  Waiting
   /// `is_active` says yes.
   Active
   /// The person has to sign in first.
@@ -384,29 +409,43 @@ pub fn everybody(store: Store) -> Result(List(Listed), Refusal) {
   list_people.handle(store)
   |> result.map(
     list.map(_, fn(listed) {
-      let status = handler_status_to_public(listed.status)
-      Listed(person: domain_person_to_public(listed.person), status:)
+      let list_people.Listed(person:, status:, created_at:) = listed
+      let status = handler_status_to_public(status)
+      Listed(person: domain_person_to_public(person), status:, created_at:)
     }),
   )
   |> result.map_error(store_refused)
 }
 
 /// Shuts a person out: their sessions end now, and the provider cannot sign them
-/// in.
+/// in. `by` is who the action log names. A repeat changes and records nothing.
 pub fn disable(
   store: Store,
   person_id person_id: String,
+  by by: audit.Actor,
 ) -> Result(Nil, Refusal) {
-  disable_person.handle(store, person_id, domain.Disabled)
+  disable_person.handle(
+    store,
+    person_id,
+    domain.Disabled,
+    person_actor.from_audit(by),
+  )
   |> result.map_error(fn(error) { refused(refusal.disable(error)) })
 }
 
-/// Lets a person sign in again. It brings back no session.
+/// Lets a person sign in, for the first time or again. It brings back no session,
+/// and a repeat changes and records nothing.
 pub fn enable(
   store: Store,
   person_id person_id: String,
+  by by: audit.Actor,
 ) -> Result(Nil, Refusal) {
-  disable_person.handle(store, person_id, domain.Enabled)
+  disable_person.handle(
+    store,
+    person_id,
+    domain.Enabled,
+    person_actor.from_audit(by),
+  )
   |> result.map_error(fn(error) { refused(refusal.disable(error)) })
 }
 
@@ -434,8 +473,17 @@ fn domain_person_to_public(person: domain.Person) -> Person {
   Person(id:, issuer:, subject:, name:)
 }
 
+fn door_to_domain(door: Door) -> domain.Door {
+  case door {
+    Everybody(..) -> domain.Everybody
+    ApprovedOnly(first_administrator:) ->
+      domain.ApprovedOnly(but: first_administrator)
+  }
+}
+
 fn handler_status_to_public(status: list_people.Status) -> Status {
   case status {
+    list_people.Waiting -> Waiting
     list_people.Active -> Active
     list_people.MustSignIn -> MustSignIn
     list_people.Disabled -> Disabled
@@ -456,6 +504,7 @@ fn refused(refusal: refusal.Refusal) -> Refusal {
     refusal.AttemptRefused -> AttemptRefused
     refusal.ProviderRefused(detail:) -> ProviderRefused(detail:)
     refusal.PersonDisabled -> PersonDisabled
+    refusal.AwaitingApproval -> AwaitingApproval
     refusal.UnknownPerson -> UnknownPerson
     refusal.LocalUser -> LocalUser
     refusal.TryAgain(detail:) -> TryAgain(detail:)

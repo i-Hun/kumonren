@@ -23,6 +23,8 @@ export type Action =
   | 'cancel'
   | 'link'
   | 'unlink'
+  | 'plan'
+  | 'schedule'
 
 /** The assignee of a task that the agent does. */
 export const agent = 'agent'
@@ -40,6 +42,8 @@ export function actionsFor(
     const actions: Action[] = ['assign', 'link', 'cancel']
     if (task.waits_for.length) actions.push('unlink')
     if (task.status === 'ready' && (mine || task.assignee === agent)) actions.push('start')
+    // How the agent runs a card is chosen before its start.
+    if (task.assignee === agent) actions.push('plan', 'schedule')
     return actions
   }
   if (task.status === 'running') {

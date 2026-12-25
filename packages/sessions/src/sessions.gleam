@@ -12,6 +12,7 @@ import sessions/close_stopped/handler as close_handler
 import sessions/complete_turn/handler as complete
 import sessions/confirm_stop/handler as confirm
 import sessions/conversation
+import sessions/conversation_list/postgres as conversation_list
 import sessions/domain
 import sessions/fail_turn/handler as fail
 import sessions/open_turn/handler as open_handler
@@ -23,6 +24,8 @@ import sessions/renew_claim/handler as renew
 import sessions/renew_claim/postgres as renewal
 import sessions/sandbox_operation/handler as sandbox_operation
 import sessions/sandbox_operation/postgres as operations
+import sessions/select_model/handler as selection
+import sessions/select_model/postgres as models
 import sessions/steering
 import sessions/stop_turn/handler as stop_handler
 import sessions/store
@@ -33,8 +36,7 @@ import storage
 pub type MessageStore =
   ports.MessageStore
 
-/// Where turns are kept. Its functions are for this module; other packages only
-/// pass it on.
+/// Where turns are kept. Other packages only pass it on.
 pub type TurnStore =
   ports.TurnStore
 
@@ -66,9 +68,8 @@ pub type Claim {
   NothingToClaim
 }
 
-/// `CompletedBefore` answers a repeat with the same texts. With
-/// `SteeringPending` nothing was written: the turn has unread corrections and
-/// goes on.
+/// `CompletedBefore` answers a repeat with the same texts. With `SteeringPending`
+/// nothing was written: the turn has unread corrections and goes on.
 pub type Completed {
   Completed
   CompletedBefore
@@ -118,8 +119,7 @@ pub type Ending {
 }
 
 /// One message of a session. A message without a turn waits or is a correction;
-/// only then `correction` is there and says whether the turn has taken it
-/// in.
+/// only then `correction` is there and says whether the turn has taken it in.
 pub type Entry {
   Entry(
     sequence: Int,
@@ -153,6 +153,9 @@ pub type Refusal {
   NullCharacter
   TextTooLong(limit: Int)
   RequestKeyReused
+  ModelNotSelected
+  OtherModel
+  ModelUnavailable
   TurnIdReused
   UnknownMessage
   UnknownTurn
@@ -180,9 +183,8 @@ pub const postgres_turns_limited = adapters.turns_limited
 /// The number that `postgres_turns` takes.
 pub const turns_per_person = domain.turns_per_person
 
-/// The same, which also tells of every turn that it ends: the session, the turn
-/// and how. `tell` runs in the transaction of the end, so what it writes is
-/// stored together with it, and its failure keeps the turn open.
+/// The same, which also tells of every turn that it ends. `tell` runs in the
+/// transaction of the end: what it writes is stored with it, or the turn stays.
 pub fn postgres_turns_telling(
   db: pog.Connection,
   turns_per_person turns_per_person: Int,
@@ -219,10 +221,9 @@ pub const admitted = operations.Admitted
 pub type Withdrawal =
   operations.Withdrawal
 
-/// Also returned when a matching operation was already closed.
+/// Closed, also if it already was; or nothing matched.
 pub const withdrawn = operations.Withdrawn
 
-/// No matching operation was closed.
 pub const withdrawal_refused = operations.WithdrawalRefused
 
 /// Whether `admit` or `finish` changed the stored operations.
@@ -238,6 +239,9 @@ pub const operation_unchanged = sandbox_operation.Unchanged
 /// sandbox of its own.
 pub const per_turn_sandbox = domain.per_turn_sandbox
 
+/// The list of conversations, their titles and their removal.
+pub const conversations = conversation_list.conversations
+
 /// Stores a message once per `request_key`. The same key with another text is
 /// `RequestKeyReused`.
 pub fn accept_message(
@@ -251,6 +255,49 @@ pub fn accept_message(
     Ok(domain.Accepted(sequence:)) -> Ok(Accepted(sequence))
     Ok(domain.Replayed(sequence:)) -> Ok(Replayed(sequence))
     Error(reason) -> Error(refused(reason))
+  }
+}
+
+/// No choice yet for an older session or before the first message.
+pub fn session_model(
+  db: pog.Connection,
+  session_id session_id: String,
+) -> Result(Option(String), Refusal) {
+  models.read(db, session_id) |> result.map_error(refused)
+}
+
+/// Set the model only if absent. Return the actual choice under the row lock.
+pub fn bind_model(
+  tx: pog.Connection,
+  session_id session_id: String,
+  model model: String,
+) -> Result(String, Refusal) {
+  models.bind(tx, session_id, model) |> result.map_error(refused)
+}
+
+/// Call after `accept_message` in its transaction. Only `Accepted(1)` is first.
+/// `read` gives the stored or historically verified name under the same lock.
+/// Roll back the message and its choice on refusal.
+pub fn select_model(
+  tx: pog.Connection,
+  session_id session_id: String,
+  first first: Bool,
+  requested requested: Option(String),
+  read read: fn() -> Result(Option(String), Refusal),
+  available available: List(String),
+) -> Result(Nil, Refusal) {
+  use error <- result.map_error(selection.handle(
+    bind_model(tx, session_id, _),
+    first,
+    requested,
+    read,
+    available,
+  ))
+  case error {
+    selection.ModelNotSelected -> ModelNotSelected
+    selection.OtherModel -> OtherModel
+    selection.ModelUnavailable -> ModelUnavailable
+    selection.StoreFailed(reason) -> reason
   }
 }
 
@@ -297,9 +344,8 @@ pub fn claim_turn(
   }
 }
 
-/// Extend a live lease without shortening it or reviving an expired one. It may
-/// end up to a tenth of `lease_seconds` earlier: a lease that was just moved is
-/// not written again.
+/// Extend a live lease, never shortening or reviving one. It may end a tenth of
+/// `lease_seconds` earlier: a lease that was just moved is not written again.
 pub fn renew_claim(
   store: TurnStore,
   turn_id turn_id: String,
@@ -421,8 +467,7 @@ pub fn stop_turn(
   }
 }
 
-/// The engine says that it stopped, also after its lease ran out. The turn ends
-/// here.
+/// The engine says that it stopped, also after its lease. The turn ends here.
 pub fn confirm_stop(
   store: TurnStore,
   turn_id turn_id: String,
@@ -440,9 +485,8 @@ pub fn close_stopped(store: TurnStore) -> Result(Option(String), Refusal) {
   close_handler.handle(store) |> result.map_error(refused)
 }
 
-/// What the session has achieved before this turn: a summary of the oldest
-/// exchanges and the later ones in full. Only turns that ended with an answer
-/// count.
+/// What the session achieved before this turn: a summary of the oldest exchanges
+/// and the later ones in full. Only turns that ended with an answer count.
 pub const prior_exchanges = conversation.read
 
 /// The summary that was saved under this key, with the last message sequence
@@ -551,7 +595,6 @@ fn rejected(invalid: domain.Invalid) -> Refusal {
   }
 }
 
-/// The corrections of a claimed turn, valid until the end of the transaction
-/// that made it.
+/// The corrections of a claimed turn, valid until its transaction ends.
 pub type Inbox =
   steering.Inbox

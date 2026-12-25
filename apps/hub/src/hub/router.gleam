@@ -1,5 +1,6 @@
 //// HTTP surface of the hub: which request goes where.
 
+import airflow
 import gleam/http
 import gleam/http/response
 import gleam/option.{None, Some}
@@ -10,6 +11,7 @@ import hub/engine_api
 import hub/file_turn_api
 import hub/history_api
 import hub/image_api
+import hub/mcp_endpoint
 import hub/public_api
 import hub/record
 import hub/routes
@@ -55,6 +57,7 @@ pub fn handle(request: Request, context: Context) -> Response {
     Some(routes.ConnectionCallback(server:)) ->
       connections_api.finish(request, context, server)
     Some(routes.Health) -> wisp.ok()
+    Some(routes.Mcp) -> mcp_endpoint.handle(request, context)
     // Public keys are no secret: a gateway checks turn tokens with them. It
     // asks again every minute, or a new key would stay unknown for longer.
     Some(routes.PublicKeys) -> {
@@ -110,6 +113,7 @@ pub fn handle(request: Request, context: Context) -> Response {
     }
     // The settings choose this path, and `hub/company` lets none of the above.
     None if path == context.callback_path -> sign_in.handle(request, context)
-    None -> wisp.not_found()
+    // Their paths are settings too.
+    None -> airflow.handle(request, context.airflow)
   }
 }

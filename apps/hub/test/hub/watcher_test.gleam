@@ -1,6 +1,6 @@
 //// One question to the journal for all streams, without a database.
 
-import audit.{Position}
+import audit
 import gleam/erlang/process.{type Name, type Pid, type Subject}
 import gleam/list
 import gleam/option.{None, Some}
@@ -75,9 +75,9 @@ pub fn one_question_wakes_only_the_streams_with_news_test() -> Nil {
   process.send(
     question.reply,
     Ok([
-      Position("a", 3, None),
-      Position("b", 1, None),
-      Position("c", 5, Some(5)),
+      audit.position("a", 3, None),
+      audit.position("b", 1, None),
+      audit.position("c", 5, Some(5)),
     ]),
   )
   assert process.receive(second, 1000) == Ok(News)
@@ -88,7 +88,7 @@ pub fn one_question_wakes_only_the_streams_with_news_test() -> Nil {
   assert process.receive(first, 0) == Error(Nil)
   process.send(
     question.reply,
-    Ok([Position("a", 4, None), Position("b", 1, None)]),
+    Ok([audit.position("a", 4, None), audit.position("b", 1, None)]),
   )
   assert process.receive(first, 1000) == Ok(News)
   assert process.receive(quiet, 50) == Error(Nil)
@@ -99,10 +99,10 @@ pub fn a_stream_that_registers_during_a_question_is_not_forgotten_test() -> Nil 
   let #(_, _) = stream(name, "a", 1)
   let question = asked_for(questions, ["a"])
   let #(_, late) = stream(name, "b", 1)
-  process.send(question.reply, Ok([Position("a", 1, None)]))
+  process.send(question.reply, Ok([audit.position("a", 1, None)]))
   let question = asked_for(questions, ["a", "b"])
   assert process.receive(late, 0) == Error(Nil)
-  process.send(question.reply, Ok([Position("b", 2, None)]))
+  process.send(question.reply, Ok([audit.position("b", 2, None)]))
   assert process.receive(late, 1000) == Ok(News)
 }
 
@@ -132,7 +132,7 @@ pub fn a_failed_question_is_asked_again_test() -> Nil {
   let assert Ok(asker) = process.subject_owner(question.reply)
   process.kill(asker)
   let question = asked(questions)
-  process.send(question.reply, Ok([Position("a", 2, None)]))
+  process.send(question.reply, Ok([audit.position("a", 2, None)]))
   assert process.receive(heard, 1000) == Ok(News)
 }
 

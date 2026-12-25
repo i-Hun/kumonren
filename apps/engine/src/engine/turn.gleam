@@ -16,8 +16,9 @@ import engine/sending
 import gleam/bool
 import gleam/erlang/process
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
+import gleam/string
 
 /// How this engine's part of the turn ended.
 pub type End {
@@ -43,8 +44,13 @@ type Settings {
     model_pause_ms: Int,
     steer_policy: agent_loop.SteerPolicy,
     draining: fn() -> Bool,
+    /// Runs the check command of a goal, after the model is done.
+    check: fn() -> Option(hub_client.Checked),
   )
 }
+
+/// The characters of the output of a check that the hub keeps.
+const check_output_limit = 8000
 
 /// The hub holds the limit of a turn; this one only ends a loop without it.
 const request_limit = 100
@@ -85,7 +91,8 @@ pub fn run_with(
   steer_policy steer_policy: agent_loop.SteerPolicy,
   draining draining: fn() -> Bool,
 ) -> End {
-  let settings = Settings(model_pause_ms:, steer_policy:, draining:)
+  let settings =
+    Settings(model_pause_ms:, steer_policy:, draining:, check: fn() { None })
   let nothing_runs = fn() { Ok(Nil) }
   case turn.reports, turn.sandbox {
     [report_a, report_b], _ -> {
@@ -103,11 +110,12 @@ pub fn run_with(
         use tool_send <- conduct(send, turn, fn() {
           sandbox.silence(launcher, door, stop_limit_ms)
         })
+        let check = fn() { checked(turn, launcher, door) }
         work(
           send,
           turn,
           personal.assignment(tool_send, turn, launcher, door),
-          settings,
+          Settings(..settings, check:),
         )
       }
       commands.end(door)
@@ -123,6 +131,38 @@ pub fn run_with(
         True -> Handoff
         False -> give_up(send, turn, "no_reports")
       }
+    }
+  }
+}
+
+/// Without a result the hub takes the goal as not met: a sandbox that failed is
+/// no success.
+fn checked(
+  turn: Turn,
+  launcher: Launcher,
+  door: commands.Commands,
+) -> Option(hub_client.Checked) {
+  use check <- option.then(turn.check)
+  case sandbox.run(launcher, door, check.command, check.timeout_seconds) {
+    Error(_) -> None
+    Ok(output) -> {
+      let exit_code = case
+        output.ending == agent_loop.timed_out && output.exit_code == 0
+      {
+        True -> 124
+        False -> output.exit_code
+      }
+      let length = string.length(output.text)
+      let text = case length > check_output_limit {
+        True ->
+          string.slice(
+            output.text,
+            length - check_output_limit,
+            check_output_limit,
+          )
+        False -> output.text
+      }
+      Some(hub_client.Checked(exit_code:, output: text))
     }
   }
 }
@@ -275,7 +315,14 @@ fn continue(
   case result.end {
     agent_loop.TurnFinished(text) -> {
       use <- bool.guard(settings.draining(), Handoff)
-      use <- answer(send, turn, assignment, result.entries, text)
+      use <- answer(
+        send,
+        turn,
+        assignment,
+        result.entries,
+        text,
+        settings.check,
+      )
       continue(send, turn, assignment, config, result.entries, settings)
     }
     agent_loop.TurnBudgetExhausted(code) -> give_up(send, turn, code)
@@ -305,6 +352,7 @@ fn answer(
   assignment: Assignment,
   entries: List(TurnEntry),
   text: String,
+  check: fn() -> Option(hub_client.Checked),
   resume: fn() -> End,
 ) -> End {
   let pending = agent_loop.denied("steering_pending")
@@ -312,7 +360,7 @@ fn answer(
     Error(no_answer) ->
       give_up(send, turn, assignment.no_answer_code(no_answer))
     Ok(answer) ->
-      case hub_client.finish(send, turn, answer) {
+      case hub_client.finish(send, turn, answer, check: check()) {
         Ok(Nil) -> Answered
         // A correction arrived between the last poll and the finish.
         Error(error) if error == pending -> resume()

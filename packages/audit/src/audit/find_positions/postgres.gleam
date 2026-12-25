@@ -8,13 +8,17 @@ import gleam/result
 import pog
 import storage
 
-/// Turn id, the number of the last event and that of the final one. Without
-/// turns the database is not asked.
+/// How far the journal of a turn goes. `final_sequence` is the number of the
+/// event that ended the turn.
+pub type Position {
+  Position(turn_id: String, last_sequence: Int, final_sequence: Option(Int))
+}
+
+/// Without turns the database is not asked.
 pub fn find(
   db: pog.Connection,
   turn_ids: List(String),
-  position: fn(String, Int, Option(Int)) -> position,
-) -> Result(List(position), storage.Failure) {
+) -> Result(List(Position), storage.Failure) {
   case turn_ids {
     [] -> Ok([])
     [_, ..] ->
@@ -22,7 +26,7 @@ pub fn find(
       |> result.map_error(storage.failure)
       |> result.map(fn(returned) {
         use row <- list.map(returned.rows)
-        position(row.turn_id, row.last_sequence, row.final_sequence)
+        Position(row.turn_id, row.last_sequence, row.final_sequence)
       })
   }
 }

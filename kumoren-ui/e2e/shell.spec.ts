@@ -6,7 +6,7 @@ test('the first page has the styles of Nuxt UI, its icons and our font', async (
 
   await expect(page.getByRole('heading', { name: 'What should the agent do?' })).toBeVisible()
   // The color of the design reaches the button.
-  const send = page.getByRole('button', { name: 'Send' })
+  const send = page.getByRole('button', { name: 'Send', exact: true })
   await expect(send).toHaveCSS('background-color', 'rgb(11, 101, 90)')
   await expect(send.locator('svg path')).not.toHaveCount(0)
   // Both files of the font come from the hub.

@@ -4,7 +4,8 @@ import { useChatStore } from '~/stores/chat'
 import { useSessionStore } from '~/stores/session'
 import { hubStandIn, json, noAnswer, refused } from '../hubStandIn'
 
-const me = (id: string, key: string) => json({ person: { id, name: id }, form_key: key })
+const me = (id: string, key: string, administrator = false) =>
+  json({ person: { id, name: id }, form_key: key, administrator })
 const ways = { 'GET /api/v1/sign-in': [json({ kind: 'token' })] }
 
 function start(routes: Parameters<typeof hubStandIn>[0]) {
@@ -37,7 +38,11 @@ describe('the session', () => {
   it('signs in with the token and out with the form key', async () => {
     const { session, hub } = start({
       ...ways,
-      'POST /api/v1/browser-session': [refused('unauthorized', 401), me('local', 'k-1')],
+      'POST /api/v1/browser-session': [
+        refused('unauthorized', 401),
+        json({ person: { id: 'local', name: 'local' }, form_key: 'k-1' }),
+      ],
+      'GET /api/v1/me': [me('local', 'k-1', true)],
       'DELETE /api/v1/browser-session': [noAnswer, () => new Response(null, { status: 204 })],
     })
     await session.signIn('wrong')
@@ -46,12 +51,15 @@ describe('the session', () => {
     await session.signIn('right')
     expect(session.status).toBe('in')
     expect(session.problem).toBeNull()
+    // The answer to the token does not tell it: the store has asked.
+    expect(session.administrator).toBe(true)
 
     await session.signOut()
     // No answer: the session may still live, so nobody is told that it is over.
     expect(session.status).toBe('in')
     await session.signOut()
     expect(session.status).toBe('out')
+    expect(session.administrator).toBe(false)
     const out = hub.to('DELETE', '/api/v1/browser-session')
     expect(out.map(({ headers }) => headers.get('x-form-key'))).toEqual(['k-1', 'k-1'])
   })
@@ -69,5 +77,19 @@ describe('the session', () => {
     await session.expired()
     await session.load()
     expect(chat.drafts).toEqual({})
+  })
+
+  it('does not keep an administrator when the session ends or another person enters', async () => {
+    const { session } = start({
+      ...ways,
+      'GET /api/v1/me': [me('ada', 'k-1', true), me('bob', 'k-2'), me('ada', 'k-3', true)],
+    })
+    await session.load()
+    expect(session.administrator).toBe(true)
+    await session.load()
+    expect(session.administrator).toBe(false)
+    await session.load()
+    await session.expired()
+    expect(session.administrator).toBe(false)
   })
 })

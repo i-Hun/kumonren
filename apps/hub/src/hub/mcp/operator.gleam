@@ -8,6 +8,7 @@ import audit
 import gleam/bool
 import gleam/erlang/process.{type Subject}
 import gleam/int
+import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -91,10 +92,12 @@ pub fn parse(arguments: List(String)) -> Result(Command, ParseError) {
 }
 
 /// The text to print. After an `Error` nothing has changed. `vault` opens the
-/// keys of servers.
+/// keys of servers. `sign_in` says how each person signs in at the server with this
+/// address, when the hub knows it.
 pub fn run(
   db: pog.Connection,
   vault: fn() -> Result(mcp_hub.Vault, settings.SecretError),
+  sign_in: fn(String) -> Option(Json),
   command: Command,
 ) -> Result(String, Failure) {
   let catalog = mcp_hub.catalog(db)
@@ -106,7 +109,7 @@ pub fn run(
           key_value(key.1) |> result.map(fn(value) { #(key.0, value) })
         }),
       )
-      mcp_calls.read_server(url:, key:)
+      mcp_calls.read_server(url:, key:, sign_in: sign_in(url))
       |> result.map(visible)
       |> result.map_error(ServerNotRead)
     }
@@ -269,7 +272,7 @@ pub fn failure_to_string(failure: Failure) -> String {
   case failure {
     PersonNotRead(refusal) -> string.inspect(refusal)
     PersonNotActive ->
-      "this person is unknown, disabled or has to sign in first"
+      "this person is unknown, waiting, disabled or has to sign in first"
     RightNotRead(refusal) -> string.inspect(refusal)
     NotAllowed(person:, scope:) -> not_allowed(person, scope)
     RefusalNotRecorded(person:, scope:, failure:) ->
@@ -299,7 +302,9 @@ fn refusal_to_string(refusal: mcp_hub.CatalogRefusal) -> String {
       "this scope has no such server, or it is off"
     mcp_hub.BadHeader -> "this header cannot carry a key"
     mcp_hub.BadKey -> "a key has visible ASCII characters, up to 8 KB"
-    mcp_hub.PersonalKeys | mcp_hub.NotConnected(_) ->
+    mcp_hub.PersonalKeys ->
+      "each person gives this server a key of their own. Only the secret of the client is kept, as client_secret"
+    mcp_hub.NotConnected(_) ->
       "each person gives this server a key of their own"
     mcp_hub.CatalogUnavailable -> "the database does not answer"
     mcp_hub.CatalogBroken(detail:) -> detail

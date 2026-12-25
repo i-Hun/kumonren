@@ -289,17 +289,46 @@ pub fn of(
 ) -> Result(Option(Agent), Stop) {
   case grant.written_agent {
     None -> Ok(None)
-    Some(version) -> {
-      let named = {
-        use #(agent, version) <- option.then(split_last(version, ":"))
-        use #(scope, name) <- option.then(split_last(agent, "/"))
-        use version <- option.map(int.parse(version) |> option.from_result)
-        #(Address(scope, name), version)
-      }
-      use #(agent, version) <- result.try(option.to_result(named, NotThere))
-      load(context, agent, version) |> result.map(Some)
-    }
+    Some(named) -> version(context, named) |> result.map(Some)
   }
+}
+
+/// The agent of a version named as `scope/name:number`.
+pub fn version(context: Context, named: String) -> Result(Agent, Stop) {
+  let parts = {
+    use #(agent, number) <- option.then(split_last(named, ":"))
+    use #(scope, name) <- option.then(split_last(agent, "/"))
+    use number <- option.map(int.parse(number) |> option.from_result)
+    #(Address(scope, name), number)
+  }
+  use #(agent, number) <- result.try(option.to_result(parts, NotThere))
+  load(context, agent, number)
+}
+
+/// The version in use of the agent `scope/name`, when the person of the
+/// conversation may use it.
+pub fn usable(
+  context: Context,
+  session_id: String,
+  wanted: String,
+) -> Result(Agent, Stop) {
+  use #(scope, name) <- result.try(
+    split_last(wanted, "/") |> option.to_result(NotThere),
+  )
+  let agent = Address(scope, name)
+  use found <- result.try(in_use(context, session_id, agent))
+  load(context, agent, found.version)
+}
+
+fn in_use(
+  context: Context,
+  session_id: String,
+  agent: Address,
+) -> Result(skill_hub.Skill, Stop) {
+  use right <- result.try(
+    access.right_of(context, session_id) |> result.replace_error(Unknown),
+  )
+  published(context, right.person, right.team, agent)
 }
 
 fn load(context: Context, agent: Address, version: Int) -> Result(Agent, Stop) {

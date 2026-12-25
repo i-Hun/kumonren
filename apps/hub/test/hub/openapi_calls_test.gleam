@@ -3,7 +3,7 @@
 //// Each test walks one area of the document, because a test has 50 seconds.
 //// `area` puts every operation into one, so an operation without calls fails.
 
-import gleam/http.{Get, Post}
+import gleam/http.{Delete, Get, Post, Put}
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
@@ -14,16 +14,19 @@ import hub/company_people
 import hub/context.{type Context}
 import hub/openapi.{type Operation, Operation}
 import hub/openapi_account_calls
+import hub/openapi_audit_calls
 import hub/openapi_board_calls
 import hub/openapi_broken as broken
 import hub/openapi_browser_session_calls
 import hub/openapi_calls
 import hub/openapi_card_calls
 import hub/openapi_connection_calls
+import hub/openapi_conversation_calls
 import hub/openapi_event_calls
 import hub/openapi_file_calls
 import hub/openapi_key_calls
 import hub/openapi_memory_calls
+import hub/openapi_people_calls
 import hub/openapi_question_calls
 import hub/openapi_skill_calls
 import hub/openapi_skill_sharing_calls
@@ -125,9 +128,15 @@ fn walk(wanted: Area) -> Nil {
 
 fn other_operation(of: Operation) -> Nil {
   case of.method, of.path {
+    _, "/api/v1/people" <> _ -> openapi_people_calls.people_operation(of)
     _, "/api/v1/sign-in" | _, "/api/v1/browser-session" | _, "/api/v1/me" ->
       openapi_browser_session_calls.session_operation(of)
+    Get, "/api/v1/sessions"
+    | Delete, "/api/v1/sessions/{name}"
+    | Put, "/api/v1/sessions/{name}/title"
+    -> openapi_conversation_calls.personal(of, foreign)
     _, "/api/v1/agents" -> openapi_browser_session_calls.agents(of)
+    Get, "/api/v1/audit" -> openapi_audit_calls.audit_operation(of)
     Post, "/api/v1/sessions/{name}/messages" -> send_message(of)
     Get, "/api/v1/sessions/{name}" -> read_session(of)
     Post, "/api/v1/sessions/{name}/turns/{turn_id}/stop" -> stop_turn(of)
@@ -190,6 +199,7 @@ fn send_message(of: Operation) -> Nil {
     try(context, 404, with_agent(support.fresh("s"), "company/another")),
     try(context, 202, request),
     try(context, 202, request),
+    try(context, 412, openapi_calls.switch_model(path(session))),
     try(context, 409, message(session, "r-1", "Other")),
     try(
       broken.accept_fails(context, sessions.TurnIdReused),
@@ -206,7 +216,6 @@ fn send_message(of: Operation) -> Nil {
     ),
     try(context, 413, message(session, "r-3", string.repeat("a", 200_000))),
     try(context, 415, simulate.string_body(request, "Hello")),
-    // Without the required field of the schema.
     try(context, 422, openapi_calls.post(path(session), "r-3", [])),
     try(context, 422, message("a.b", "r-3", "Hello")),
     try(context, 422, message(session, "a.b", "Hello")),

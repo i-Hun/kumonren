@@ -3,14 +3,14 @@
 
 import agent_loop.{type PortError}
 import engine/http_reply.{type Reply}
+import engine/hub_repeat
 import engine/model_profile
 import ffi
 import gleam/bit_array
 import gleam/dynamic/decode.{type Decoder}
-import gleam/erlang/process
 import gleam/int
 import gleam/json.{type Json}
-import gleam/option.{type Option, None}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 
 /// Longer than the longest model call that the hub allows.
@@ -28,12 +28,6 @@ const longest_renew_period_ms = 5000
 /// a reply is given up long before a model call would be. The same key asks
 /// again and gets what the first one got.
 const claim_timeout_ms = 30_000
-
-/// The first pause of `post` after no clear answer, and the longest one. Both
-/// are shorter for a short lease: some tries must fit into it.
-const first_pause_ms = 1000
-
-const longest_pause_ms = 10_000
 
 /// One POST to the hub. `path` starts with a slash; `token` is that of the
 /// engine or of a turn.
@@ -64,7 +58,19 @@ pub type Turn {
     vision: Vision,
     /// The agent that people wrote, when one answers.
     agent: Option(WrittenAgent),
+    /// The command of a goal that checks the result of this turn.
+    check: Option(Check),
   )
+}
+
+/// A command to run in the sandbox after the model has answered.
+pub type Check {
+  Check(command: String, timeout_seconds: Int)
+}
+
+/// What the check command gave, outside the model.
+pub type Checked {
+  Checked(exit_code: Int, output: String)
 }
 
 /// Whether the model of the hub takes images.
@@ -185,6 +191,12 @@ fn turn_decoder() -> Decoder(Turn) {
     None,
     decode.optional(written_agent_decoder()),
   )
+  // Only the turn of a goal has one.
+  use check <- decode.optional_field(
+    "check",
+    None,
+    decode.optional(check_decoder()),
+  )
   decode.success(Turn(
     id:,
     token:,
@@ -197,7 +209,14 @@ fn turn_decoder() -> Decoder(Turn) {
     profile:,
     vision:,
     agent:,
+    check:,
   ))
+}
+
+fn check_decoder() -> Decoder(Check) {
+  use command <- decode.field("command", decode.string)
+  use timeout_seconds <- decode.field("timeout_seconds", decode.int)
+  decode.success(Check(command:, timeout_seconds:))
 }
 
 fn written_agent_decoder() -> Decoder(WrittenAgent) {
@@ -273,10 +292,24 @@ pub fn finish(
   send: Send,
   turn: Turn,
   answer: Answer,
+  check checked: Option(Checked),
 ) -> Result(Nil, PortError) {
+  let check = case checked {
+    None -> []
+    Some(Checked(exit_code:, output:)) -> [
+      #(
+        "check",
+        json.object([
+          #("exit_code", json.int(exit_code)),
+          #("output", json.string(output)),
+        ]),
+      ),
+    ]
+  }
   report(send, turn, "finish", [
     #("answer", json.string(answer.text)),
     #("private_draft", json.string(answer.private_draft)),
+    ..check
   ])
 }
 
@@ -304,15 +337,6 @@ fn report(
   post(send, turn, action, action, body, decode.success(Nil))
 }
 
-/// Sleeps this long and up to a half longer, so that the engines which a busy
-/// hub refused together do not come back together.
-pub fn pause(ms: Int) -> Nil {
-  case ms > 0 {
-    True -> process.sleep(ms + int.random(ms / 2 + 1))
-    False -> Nil
-  }
-}
-
 /// A request that the hub serves once for one key, or that changes nothing: it
 /// is repeated with the same key while no clear answer comes. After a lease
 /// without one the hub may give the turn to another engine, so nothing is won by
@@ -330,31 +354,7 @@ pub fn post(
     send(Call(path(turn, action), turn.token, key, text, timeout_ms:))
     |> decode_reply(decoder)
   }
-  let outcome = ask()
-  // The lease counts from here: a call may have waited long for no answer.
-  let lease_ms = turn.claim_seconds * 1000
-  let until = ffi.monotonic_ms() + lease_ms
-  let longest = int.min(longest_pause_ms, lease_ms / 10)
-  let first = int.min(first_pause_ms, longest)
-  repeat(outcome, ask, first, longest, until)
-}
-
-fn repeat(
-  outcome: Result(a, PortError),
-  ask: fn() -> Result(a, PortError),
-  pause_ms: Int,
-  longest_ms: Int,
-  until: Int,
-) -> Result(a, PortError) {
-  let unclear = outcome == Error(agent_loop.unavailable())
-  case unclear && ffi.monotonic_ms() < until {
-    True -> {
-      pause(pause_ms)
-      let next_ms = int.min(pause_ms * 2, longest_ms)
-      repeat(ask(), ask, next_ms, longest_ms, until)
-    }
-    False -> outcome
-  }
+  hub_repeat.while_unclear(ask, turn.claim_seconds)
 }
 
 /// A lost reply, 502 and 503 are an unknown outcome. Any other status is a

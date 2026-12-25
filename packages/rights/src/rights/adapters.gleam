@@ -1,6 +1,7 @@
 //// The PostgreSQL adapters of all slices, as one store.
 
 import gleam/option.{None, Some}
+import gleam/result
 import pog
 import rights/change_role/postgres as change_role
 import rights/create_team/postgres as create_team
@@ -14,6 +15,7 @@ import rights/ports
 import rights/postgres as shared
 import rights/records
 import rights/remove_person/postgres as remove_person
+import rights/shut_out/postgres as shut_out
 import storage
 
 /// Every change of a role is a transaction of its own.
@@ -49,6 +51,17 @@ pub fn postgres(db: pog.Connection) -> ports.Store {
         role:,
       )
     },
+    shut_out: fn(member, by) {
+      records.refused(
+        db,
+        kept.shut_out(member, by),
+        records.role_changed,
+        by:,
+        scope: domain.scope_to_text(domain.Company),
+        member: Some(member),
+        role: None,
+      )
+    },
   )
 }
 
@@ -78,6 +91,11 @@ fn store(
     },
     remove_person: fn(member, by) {
       run_removal(remove_person.remove(_, member, by))
+    },
+    shut_out: fn(member, by) {
+      use tx <- run_removal
+      use _ <- result.try(shut_out.permit(tx, member, by))
+      remove_person.remove(tx, member, by)
     },
     list_roles: list_roles.list(db, _),
     open_session: open_session.open(db, _),

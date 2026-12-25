@@ -4,6 +4,7 @@
 import agent_loop.{type PortError, type ToolCall}
 import engine/http_reply
 import engine/hub_client.{type Send, type Turn, Call}
+import engine/hub_repeat
 import engine/wire
 import gleam/dynamic/decode.{type Decoder}
 import gleam/json.{type Json}
@@ -144,7 +145,7 @@ fn model_try(
     ))
   case attempts > 1 && no_answer_yet(outcome) {
     True -> {
-      hub_client.pause(pause_ms)
+      hub_repeat.pause(pause_ms)
       model_try(send, turn, key, text, decoder, attempts - 1, pause_ms)
     }
     False -> hub_client.decode_reply(outcome, decoder)

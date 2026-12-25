@@ -2,8 +2,9 @@
 
 import gleam/erlang/process
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/string
+import hub/company_people
 import hub/context.{Context}
 import hub/mattermost/poller
 import hub/mattermost_support.{type Hub, type Person, Sent}
@@ -62,6 +63,23 @@ pub fn a_person_who_left_is_refused_test() -> Nil {
   assert mattermost_support.entries(hub, person) == []
 }
 
+/// With the real answer of `people`.
+pub fn a_person_who_waits_for_approval_is_refused_test() -> Nil {
+  use hub <- mattermost_support.hub
+  let id = company_people.waiting(hub.db, "Ada").id
+  let person = mattermost_support.Person(..mattermost_support.person(), id:)
+  mattermost_support.link(hub, person.account, id)
+  let background = people.background(people.postgres(hub.db), None)
+  let context = Context(..hub.context, may_start: background.may_start)
+  let hub = mattermost_support.Hub(..hub, context:)
+  mattermost_support.pass(hub, person, [
+    mattermost_support.post(person, "hello"),
+  ])
+  let assert [reply] = mattermost_support.said(hub, person)
+  assert string.contains(reply, "access")
+  assert mattermost_support.entries(hub, person) == []
+}
+
 pub fn a_message_opens_a_turn_of_the_person_and_gets_its_answer_once_test() -> Nil {
   use hub <- mattermost_support.hub
   let person = mattermost_support.linked(hub)
@@ -103,7 +121,7 @@ pub fn a_retryable_refusal_keeps_the_post_and_the_order_test() -> Nil {
   let busy =
     mattermost_support.Hub(
       ..hub,
-      context: Context(..hub.context, accept_message: fn(_, _, _, _) {
+      context: Context(..hub.context, accept_with_choice: fn(_, _, _, _, _) {
         Error(sessions.TryAgain)
       }),
     )

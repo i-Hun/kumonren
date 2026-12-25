@@ -48,12 +48,49 @@ pub const attempt_limit = 600
 
 const name_limit = 200
 
+/// Who enters a company without the approval of an administrator.
+pub type Door {
+  Everybody
+  /// Nobody but the person whom the provider knows by this subject.
+  ApprovedOnly(but: Option(String))
+}
+
+/// The decision at sign-in for somebody not already admitted.
+pub type Admission {
+  Admit
+  RequireApproval
+}
+
+pub fn admission(door: Door, subject: String) -> Admission {
+  case door {
+    Everybody -> Admit
+    ApprovedOnly(but: Some(first)) if first == subject -> Admit
+    ApprovedOnly(..) -> RequireApproval
+  }
+}
+
+/// How the installation stands to a person, whatever the provider says of them.
+pub type Standing {
+  /// They asked to come in, and no administrator has answered.
+  Waiting
+  Admitted
+  ShutOut
+}
+
+/// Who decided about a person, as in the action log.
+pub type Actor {
+  Someone(id: String)
+  Engine
+  Installation
+  Anonymous
+}
+
 /// `name` is only for the screen; `id` is what other modules keep.
 pub type Person {
   Person(id: String, issuer: String, subject: String, name: String)
 }
 
-/// Whether the installation lets the person in.
+/// What an administrator asks to do with an account.
 pub type Account {
   Enabled
   Disabled
@@ -63,7 +100,7 @@ pub type Account {
 pub type Session {
   Session(
     person: Person,
-    account: Account,
+    standing: Standing,
     age: Int,
     idle: Int,
     /// Since the provider confirmed the person.
@@ -84,7 +121,7 @@ pub type Verdict {
 /// before a change of it is over.
 pub fn judge(session: Session, issuer: String) -> Verdict {
   let over =
-    session.account == Disabled
+    session.standing != Admitted
     || session.person.issuer != issuer
     || session.age >= age_limit
     || session.idle >= idle_limit
@@ -101,14 +138,14 @@ pub fn judge(session: Session, issuer: String) -> Verdict {
 /// A person who can start or continue work without a browser.
 pub fn is_active(
   person: Person,
-  account account: Account,
+  standing standing: Standing,
   vouched vouched: Option(Int),
 ) -> Bool {
-  case account, vouched {
-    Disabled, _ -> False
-    Enabled, _ if person.issuer == local_issuer -> True
-    Enabled, Some(age) -> age < vouched_limit
-    Enabled, None -> False
+  case standing, vouched {
+    Waiting, _ | ShutOut, _ -> False
+    Admitted, _ if person.issuer == local_issuer -> True
+    Admitted, Some(age) -> age < vouched_limit
+    Admitted, None -> False
   }
 }
 

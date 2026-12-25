@@ -7,7 +7,6 @@ Rules for coding agents. Read [docs/CODE.md](docs/CODE.md) before writing code.
 - One task is one slice and one pull request.
 - Copy the shape of `packages/sessions/src/sessions/accept_message/`. It is the sample slice.
 - If the task, an ADR and the code disagree, stop and say so. Do not redesign silently.
-- Do not read or copy `prototypes/`. It is old evidence, mostly Erlang.
 
 ## Never
 
@@ -32,7 +31,7 @@ Rules for coding agents. Read [docs/CODE.md](docs/CODE.md) before writing code.
 
 ## Commands
 
-Run them inside the package you changed. Tests of `packages/api_keys`, `packages/approvals`, `packages/audit`, `packages/files`, `packages/history`, `packages/images`, `packages/jobs`, `packages/mattermost`, `packages/mcp_calls`, `packages/mcp_hub`, `packages/memory`, `packages/models`, `packages/people`, `packages/questions`, `packages/registry`, `packages/rights`, `packages/sessions`, `packages/skill_hub`, `packages/storage`, `packages/tasks`, `packages/usage` and `packages/webhooks` need `DATABASE_URL` and `scripts/migrate.sh`.
+Run them inside the package you changed. Tests of `packages/api_keys`, `packages/approvals`, `packages/audit`, `packages/delegation`, `packages/files`, `packages/history`, `packages/images`, `packages/jobs`, `packages/mattermost`, `packages/mcp_calls`, `packages/mcp_hub`, `packages/memory`, `packages/models`, `packages/people`, `packages/questions`, `packages/registry`, `packages/rights`, `packages/sessions`, `packages/skill_hub`, `packages/storage`, `packages/tasks`, `packages/usage` and `packages/webhooks` need `DATABASE_URL` and `scripts/migrate.sh`.
 
 ```sh
 gleam format src test

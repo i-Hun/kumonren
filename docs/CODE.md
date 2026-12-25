@@ -6,7 +6,6 @@ One repository, one language, many small modules.
 apps/hub/            composition root: HTTP, configuration, supervision
 apps/engine/         fixed turn workers, supervised independently
 apps/launcher/       sandboxes and their commands
-apps/airflow_mcp/    Airflow tools
 kumoren-ui/          web UI
 packages/storage/    connection pool, transactions, typed database failures
 packages/jobs/       background work, on Oban
@@ -23,6 +22,7 @@ packages/sandbox/    sandboxes through OpenShell or as Kubernetes pods
 packages/ffi/        bridges to untyped packages
 packages/mcp_hub/    documents, MCP servers and tools
 packages/mcp_calls/  MCP tool calls
+packages/airflow/    Airflow tools
 packages/protobuf/   gRPC wire format
 packages/usage/      budgets, reservations and the charge journal
 packages/models/     paid model requests: reserve, send, save, settle
@@ -35,7 +35,7 @@ packages/memory/     memory records of people and teams
 packages/registry/   versions and labels of skills, servers and agents
 packages/skill_hub/  skills and agents of teams: check, sharing, proposed changes
 packages/rights/     roles of people and their conversations
-packages/mattermost/ Mattermost bot
+packages/mattermost/ chat bot
 migrations/          SQL, one owner per file
 deploy/compose/      one computer with Docker
 deploy/helm/         the chart for Kubernetes
