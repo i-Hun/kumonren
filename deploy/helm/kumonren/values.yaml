@@ -75,7 +75,8 @@
 #     (docs/adr/0086-slack-direct-messages.md)
 #   KUMONREN_WEBHOOK_HOSTS, KUMONREN_WEBHOOK_SECRET   optional: the hosts
 #     at which programs may hear of their turns. They need the second, one more such
-#     random value, for the signatures (docs/adr/0067-notifications-for-programs.md)
+#     random value, for the signatures (docs/adr/0067-notifications-for-programs.md).
+#     The second alone lets triggers take events of other programs (ADR-0094)
 #   KUMONREN_HINDSIGHT_URL, KUMONREN_HINDSIGHT_KEY   optional, both or none: the
 #     address of a Hindsight server for the search in memory records and its key,
 #     one more random value of at least 32 characters. The hub deletes and builds

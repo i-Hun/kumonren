@@ -34,3 +34,22 @@ pub fn read(
     }
   }
 }
+
+/// The secret from which the hub derives that of each trigger that takes events
+/// of other programs (ADR-0094). The same one signs the notifications; no hosts
+/// are needed. None: no events.
+pub fn event_secret(
+  get: fn(String) -> Option(String),
+  others: List(String),
+) -> Result(Option(String), Problem) {
+  case get(secret_name) |> option.unwrap("") {
+    "" -> Ok(None)
+    secret -> {
+      let short = string.length(secret) < secret_minimum
+      case short || list.contains(others, secret) {
+        True -> Error(Invalid(secret_name))
+        False -> Ok(Some(secret))
+      }
+    }
+  }
+}

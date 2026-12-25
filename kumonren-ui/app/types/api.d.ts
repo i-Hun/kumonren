@@ -3349,6 +3349,12 @@ export interface paths {
                                 paused: boolean;
                                 cron?: string;
                                 zone?: string;
+                                event?: {
+                                    /** @enum {string} */
+                                    check: "standard" | "signed" | "token";
+                                    header: string;
+                                    path: string;
+                                };
                             }[];
                         };
                     };
@@ -3359,7 +3365,7 @@ export interface paths {
             };
         };
         put?: never;
-        /** Make a trigger: once, or each time a cron expression matches. Each run is a message of the person, and their rights and budgets are asked again every time. */
+        /** Make a trigger: once, each time a cron expression matches, or each time another program sends an event to POST /hooks/{id}. Each run is a message of the person, and their rights and budgets are asked again every time. */
         post: {
             parameters: {
                 query?: never;
@@ -3381,8 +3387,18 @@ export interface paths {
                         team?: string | null;
                         /** @description A conversation that is there and hears each run. Without it each run begins a new one. */
                         conversation?: string | null;
-                        /** @description One time, RFC 3339. Give this or cron. */
+                        /** @description One time, RFC 3339. Give this, cron or event. */
                         at?: string | null;
+                        /** @description Events of another program, checked with the secret of the answer. */
+                        event?: {
+                            /**
+                             * @description standard: the headers of Standard Webhooks. signed: the HMAC-SHA256 of the body in hex in the header, with or without sha256= before it. token: the secret itself in the header.
+                             * @enum {string}
+                             */
+                            check: "standard" | "signed" | "token";
+                            /** @description For signed and token. */
+                            header?: string;
+                        } | null;
                         /** @description Five fields of cron, or a word such as @daily. A day of the month and a day of the week that are both given must both match. */
                         cron?: string | null;
                         /** @description The IANA zone of the clock of cron, such as Europe/Berlin. */
@@ -3391,7 +3407,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description The trigger. */
+                /** @description The trigger. For events also where to send them and the secret, which only this answer holds. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -3399,6 +3415,8 @@ export interface paths {
                     content: {
                         "application/json": {
                             id: string;
+                            path?: string;
+                            secret?: string;
                         };
                     };
                 };
@@ -3417,7 +3435,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description too_many_triggers, no_sandbox */
+                /** @description too_many_triggers, no_sandbox, events_off */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -3425,13 +3443,13 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "too_many_triggers" | "no_sandbox";
+                            error: "too_many_triggers" | "no_sandbox" | "events_off";
                         };
                     };
                 };
                 413: components["responses"]["TooLarge"];
                 415: components["responses"]["UnsupportedType"];
-                /** @description invalid_body, invalid_name, invalid_prompt, invalid_time, invalid_expression, unknown_zone, never_starts */
+                /** @description invalid_body, invalid_name, invalid_prompt, invalid_time, invalid_expression, unknown_zone, never_starts, invalid_event, invalid_header */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -3439,7 +3457,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "invalid_body" | "invalid_name" | "invalid_prompt" | "invalid_time" | "invalid_expression" | "unknown_zone" | "never_starts";
+                            error: "invalid_body" | "invalid_name" | "invalid_prompt" | "invalid_time" | "invalid_expression" | "unknown_zone" | "never_starts" | "invalid_event" | "invalid_header";
                         };
                     };
                 };
