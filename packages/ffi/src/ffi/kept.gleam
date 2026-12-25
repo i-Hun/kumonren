@@ -22,7 +22,10 @@ pub fn keep(name: String, value: String, until_ms until_ms: Int) -> Nil {
 
 /// The text of this name and until when it is kept, unless it is over at
 /// `now_ms`.
-pub fn kept(name: String, now_ms now_ms: Int) -> Result(#(String, Int), NotKept) {
+pub fn kept(
+  name: String,
+  now_ms now_ms: Int,
+) -> Result(#(String, Int), NotKept) {
   case get(#(atom.create("kumonren_kept"), name), Nothing) {
     Held(value:, until_ms:) if until_ms > now_ms -> Ok(#(value, until_ms))
     Held(..) | Nothing -> Error(NotKept)
