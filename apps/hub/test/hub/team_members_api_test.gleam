@@ -225,7 +225,8 @@ pub fn a_broken_request_changes_nothing_test() -> Nil {
 pub fn a_disabled_or_unknown_person_gets_no_role_test() -> Nil {
   use ctx, team, lead, _ <- with_team
   let gone = company_people.someone(ctx.db, "Gina Gone").id
-  let assert Ok(Nil) = people.disable(ctx.people, person_id: gone)
+  let assert Ok(Nil) =
+    people.disable(ctx.people, person_id: gone, by: audit.Installation)
   let assert #(200, roster) = get(ctx, lead, members(team))
   assert !string.contains(roster, gone)
   let nobody = support.fresh("nobody")

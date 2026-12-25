@@ -248,8 +248,8 @@ pub fn manages(
   }
 }
 
-/// Only an administrator does.
-pub fn creates_teams(held: List(Held)) -> Result(Nil, Refusal) {
+/// Creates teams, appoints administrators and decides who enters.
+pub fn administers(held: List(Held)) -> Result(Nil, Refusal) {
   case is_administrator(held) {
     True -> Ok(Nil)
     False -> Error(Denied)

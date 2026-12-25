@@ -11,7 +11,7 @@ import people/secret
 import people/vault
 
 pub type Refusal {
-  /// An administrator closed the access.
+  /// An administrator closed the access, or never opened it.
   Disabled
   /// Nothing says that the provider still knows this person, and only they can
   /// change that.
@@ -48,8 +48,9 @@ pub fn may_start(
   use #(known, asked) <- result.try(ask(store, provider, person_id))
   case known {
     None -> Error(NotSignedIn)
-    Some(ports.Known(account: domain.Disabled, ..)) -> Error(Disabled)
-    Some(ports.Known(person:, vouched:, ..)) -> {
+    Some(ports.Known(standing: domain.ShutOut, ..))
+    | Some(ports.Known(standing: domain.Waiting, ..)) -> Error(Disabled)
+    Some(ports.Known(person:, standing: domain.Admitted, vouched:, ..)) -> {
       let fresh = is_fresh(vouched, provider)
       case vouched, asked {
         _, _ if person.issuer == domain.local_issuer -> Ok(MayStart)
@@ -73,8 +74,8 @@ pub fn may_go_on(
 ) -> Result(Bool, Refusal) {
   use #(known, _) <- result.map(ask(store, provider, person_id))
   case known {
-    Some(ports.Known(person:, account:, vouched:)) ->
-      domain.is_active(person, account:, vouched:)
+    Some(ports.Known(person:, standing:, vouched:, ..)) ->
+      domain.is_active(person, standing:, vouched:)
     None -> False
   }
 }
@@ -88,7 +89,7 @@ fn ask(
   let read = fn() { store.read_person(person_id) |> result.map_error(Store) }
   use known <- result.try(read())
   case known {
-    Some(ports.Known(person:, account: domain.Enabled, vouched:)) ->
+    Some(ports.Known(person:, standing: domain.Admitted, vouched:, ..)) ->
       case is_fresh(vouched, provider) || person.issuer == domain.local_issuer {
         True -> Ok(#(known, NothingToAsk))
         False -> {
@@ -103,8 +104,9 @@ fn ask(
           }
         }
       }
-    Some(ports.Known(account: domain.Disabled, ..)) | None ->
-      Ok(#(known, NothingToAsk))
+    Some(ports.Known(standing: domain.ShutOut, ..))
+    | Some(ports.Known(standing: domain.Waiting, ..))
+    | None -> Ok(#(known, NothingToAsk))
   }
 }
 

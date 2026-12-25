@@ -1,5 +1,6 @@
 //// The only place in the hub that reads the environment.
 
+import airflow
 import approvals
 import envoy
 import gleam/bool
@@ -7,6 +8,7 @@ import gleam/int
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import hub/airflow_setting
 import hub/autonomy.{type Autonomy}
 import hub/claim_setting
 import hub/company
@@ -28,7 +30,6 @@ import hub/webhook/settings as webhook_settings
 import identity
 import models
 import objects
-import people
 import webhooks
 
 /// The settings of the hub.
@@ -37,9 +38,9 @@ pub type Config {
     database_url: String,
     /// Bearer token of the local user.
     access_token: String,
-    /// Where the people of a company sign in. Without it the browser too takes
-    /// the token of the local user.
-    company: Option(people.Settings),
+    /// Where the people of a company sign in and who may enter. Without it the
+    /// browser too takes the token of the local user.
+    company: Option(company.Company),
     /// Bearer token with which an engine claims turns.
     engine_token: String,
     /// Signs the token of one turn, and accepts one more key while keys change.
@@ -78,6 +79,7 @@ pub type Config {
     autonomy: Autonomy,
     mattermost: Option(mattermost_settings.Settings),
     mcp: Option(mcp_settings.Settings),
+    airflow: airflow.Servers,
     /// Where programs may hear of their turns, or nobody hears.
     webhooks: Option(webhooks.Settings),
     memory: Option(memory_setting.Setting),
@@ -215,6 +217,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use mcp <- result.try(
     mcp_settings.read(get, secrets) |> result.map_error(problem),
   )
+  use airflow <- result.try(
+    airflow_setting.read(get) |> result.map_error(problem),
+  )
   use webhooks <- result.try(
     webhook_settings.read(get, secrets) |> result.map_error(problem),
   )
@@ -276,6 +281,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     autonomy:,
     mattermost:,
     mcp:,
+    airflow:,
     webhooks:,
     memory:,
     traces:,

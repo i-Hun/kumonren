@@ -42,6 +42,15 @@ pub fn the_reply_names_the_length_of_the_lease_test() -> Nil {
   let context = Context(..context, claim_seconds: 45)
   let assert #(200, body) = support.claim(context, support.fresh("claim"))
   assert string.contains(body, "\"claim_seconds\":45")
+  // A turn left claimed would come back to a later test after 45 seconds.
+  let assert Ok(_) =
+    sessions.fail_turn(
+      context.turns,
+      turn_id: support.text_of(body, "turn_id"),
+      claim_number: 1,
+      code: "drained",
+    )
+  Nil
 }
 
 pub fn the_engine_that_lost_the_claim_changes_nothing_test() -> Nil {

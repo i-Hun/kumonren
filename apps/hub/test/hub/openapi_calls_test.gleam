@@ -25,6 +25,7 @@ import hub/openapi_event_calls
 import hub/openapi_file_calls
 import hub/openapi_key_calls
 import hub/openapi_memory_calls
+import hub/openapi_people_calls
 import hub/openapi_question_calls
 import hub/openapi_skill_calls
 import hub/openapi_skill_sharing_calls
@@ -126,6 +127,7 @@ fn walk(wanted: Area) -> Nil {
 
 fn other_operation(of: Operation) -> Nil {
   case of.method, of.path {
+    _, "/api/v1/people" <> _ -> openapi_people_calls.people_operation(of)
     _, "/api/v1/sign-in" | _, "/api/v1/browser-session" | _, "/api/v1/me" ->
       openapi_browser_session_calls.session_operation(of)
     Get, "/api/v1/sessions"

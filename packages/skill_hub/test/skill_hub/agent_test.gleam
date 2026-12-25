@@ -147,3 +147,7 @@ pub fn only_the_file_of_an_agent_is_read_as_one_test() -> Nil {
   assert skill_hub.agent([skill_hub.File("AGENT.md", "No fields.")]) == None
   assert skill_hub.agent([]) == None
 }
+
+pub fn an_agent_can_name_the_tool_that_splits_work_test() -> Nil {
+  assert problems("tools: [split_task]") == []
+}
