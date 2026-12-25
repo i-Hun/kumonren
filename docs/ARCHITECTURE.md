@@ -52,22 +52,22 @@ Personal fields are removed where data enters the model request, not in the answ
 
 ## Sign-in
 
-People of a company sign in at its OpenID Connect provider (`KUMOREN_OIDC_*`, `KUMOREN_GRANT_SECRET`, Helm `hub.signIn`). Without one the browser takes `KUMOREN_TOKEN`, the token of the local user. The browser holds a random secret, and the database its digest. Session life, provider checks and [work without a browser](adr/0022-background-start-check-and-revocation.md#work-without-a-browser-built-2026-12-24): [ADR-0022](adr/0022-background-start-check-and-revocation.md#browser-sessions-built-2026-12-23). Each person sees their own conversations only ([ADR-0054](adr/0054-rights-of-a-person.md)).
+Company sign-in uses OIDC ([ADR-0081](adr/0081-one-provider-and-what-it-is-asked.md): `KUMOREN_OIDC_*`, `KUMOREN_GRANT_SECRET`, Helm `hub.signIn`). With `KUMOREN_ADMISSION=approval` newcomers wait for an administrator. Without a provider the browser takes `KUMOREN_TOKEN`. The browser holds a random secret, the database its digest. Sessions, provider checks and [work without a browser](adr/0022-background-start-check-and-revocation.md#work-without-a-browser-built-2026-12-24): [ADR-0022](adr/0022-background-start-check-and-revocation.md#browser-sessions-built-2026-12-23). People see only their own conversations ([ADR-0054](adr/0054-rights-of-a-person.md)).
 
 ## Agent loop
 
-The loop ports the oh-my-pi turn loop ([ADR-0014](adr/0014-kumoren-engine.md#loop-amended-2026-12-22)): a short prompt and few tools. With two reports the engine compares them without a sandbox. Without reports the personal agent plans on [its own task board](../packages/tasks/src/tasks.gleam). A launcher URL adds commands and files. A turn begun without a sandbox ends without one. A turn whose reports changed fails. MCP tools: [ADR-0006](adr/0006-mcp-hub.md). Teams have [boards](../apps/hub/src/hub/team_board.gleam).
+The loop ports the oh-my-pi turn loop ([ADR-0014](adr/0014-kumoren-engine.md#loop-amended-2026-12-22)): short prompt, few tools. With two reports the engine compares them without a sandbox. Without reports the personal agent plans on [its own task board](../packages/tasks/src/tasks.gleam). A launcher URL adds commands, files. A turn begun without a sandbox ends without one. A turn whose reports changed fails. MCP tools: [ADR-0006](adr/0006-mcp-hub.md). Teams have [boards](../apps/hub/src/hub/team_board.gleam) and [split work](adr/0080-split-work-among-executors.md).
 
 1. The hub accepts a message. It opens a turn if idle, steers the running turn or queues the message while stopping.
 2. The engine sends the context to the model through the gateway.
 3. The model answers or proposes a tool call.
-4. Changes of a reply run in order; a failure [stops the rest](adr/0014-kumoren-engine.md#loop-amended-2026-12-22). A command goes to the sandbox, and so do the [base tools](adr/0014-kumoren-engine.md#base-tools-amended-2026-12-22) for files. Any other call goes to the hub, which allows it, refuses it or asks a person.
+4. Changes of a reply run in order; a failure [stops the rest](adr/0014-kumoren-engine.md#loop-amended-2026-12-22). A command goes to the sandbox, and so do the [base tools](adr/0014-kumoren-engine.md#base-tools-amended-2026-12-22) for files. Any other call goes to the hub, which allows it, refuses it or [asks a person](adr/0079-autonomy.md).
 5. The result returns to the context. The hub keeps it in full.
 6. The loop ends with an answer, Stop, an empty budget or a wait for a person.
 
 While the model writes, the personal agent's answer comes in parts in the turn's event stream. It is temporary: the stored answer counts ([ADR-0049](adr/0049-reply-text-in-the-event-stream.md)).
 
-**Conversation.** Use Continue on the session page to correct a running turn or ask the next question. Resending the form adds no message. Reload to see whether a correction is pending or read. Read means journaled, not answered. A correction that beats completion keeps the turn open. Stop and failure queue unread corrections in order; the next one starts when the turn ends. Losing a lease lets another engine resume the turn.
+**Conversation.** In the [web UI](adr/0036-web-ui-vue-nuxt-pinia.md), send a correction during a turn or ask a follow-up afterwards. Retrying the same request adds no message. The conversation shows whether a correction is pending or read. Read means journaled, not answered. A correction that beats completion keeps the turn open. Stop and failure queue unread corrections in order; the next one starts when the turn ends. Losing a lease lets another engine resume the turn.
 
 **Steering.** A correction never interrupts a running tool. With `KUMOREN_ENGINE_STEER_POLICY=skip` (the default), the engine returns a skipped result for each unstarted call of that reply. With `finish` it runs the remaining batches first. Both put the correction in the next request. Stop, pause and waits for a person still apply. Other settings prevent startup. In Helm: `engine.steerPolicy`.
 
@@ -93,7 +93,7 @@ A large tool result is shortened in the working copy; the model reads it back in
 
 **Files** go both ways ([0058](adr/0058-files-of-a-conversation.md), [S3](adr/0071-large-bytes-in-s3.md)).
 
-**Keys** for programs ([ADR-0065](adr/0065-keys-for-programs.md)).
+**Programs**: keys ([ADR-0065](adr/0065-keys-for-programs.md)), notifications ([ADR-0067](adr/0067-notifications-for-programs.md)).
 
 **Waiting** (*planned*). A turn waiting for a person is saved and its process ends. A new one continues it, rechecking rights and budget ([ADR-0051](adr/0051-held-call-continues-once.md)).
 

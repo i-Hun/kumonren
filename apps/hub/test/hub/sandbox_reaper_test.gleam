@@ -44,7 +44,12 @@ fn opened(db: pog.Connection) -> #(String, String) {
 fn claim(db: pog.Connection, session: String, turn: String) -> Ended {
   let turns = sessions.postgres_turns(db)
   let assert Ok(sessions.Claimed(turn_id:, claim_number:, sandbox_name:, ..)) =
-    sessions.claim_turn(turns, support.fresh("claim"), 900, True)
+    sessions.claim_turn(
+      turns,
+      support.fresh("claim"),
+      900,
+      sessions.with_sandboxes,
+    )
   case turn_id == turn {
     True -> Turn(turn, session, claim_number, sandbox_name)
     False -> {
@@ -63,7 +68,7 @@ fn operation() -> String {
 /// The names that one pass asked to remove.
 fn pass(
   db: pog.Connection,
-  outcome: fn(String) -> Result(Nil, String),
+  outcome: fn(String) -> Result(Nil, sandbox_reaper.RemoveError),
 ) -> List(String) {
   let asked: Subject(String) = process.new_subject()
   let assert Ok(Nil) =
@@ -150,8 +155,7 @@ pub fn an_open_operation_leaves_the_sandbox_to_be_removed_again_test() -> Nil {
   use db, turns <- database
   let turn = claimed(db)
   let id = operation()
-  let assert Ok(True) =
-    sessions.sandbox_operations.admit(
+  assert sessions.sandbox_operations.admit(
       db,
       id,
       turn.name,
@@ -161,10 +165,12 @@ pub fn an_open_operation_leaves_the_sandbox_to_be_removed_again_test() -> Nil {
       turn.number,
       fn(_, _) { Ok(Nil) },
     )
+    == Ok(sessions.operation_changed)
   let assert Ok(_) = sessions.fail_turn(turns, turn.id, turn.number, "broke")
   assert removes(db, turn.id)
   assert removes(db, turn.id)
-  let assert Ok(True) = sessions.sandbox_operations.finish(db, id)
+  assert sessions.sandbox_operations.finish(db, id)
+    == Ok(sessions.operation_changed)
   assert removes(db, turn.id)
   assert !removes(db, turn.id)
 }
@@ -179,7 +185,7 @@ pub fn a_failed_removal_is_tried_again_and_holds_up_no_other_test() -> Nil {
   let asked =
     pass(db, fn(name) {
       case name == first.name {
-        True -> Error("launcher away")
+        True -> Error(sandbox_reaper.OtherStatus(503))
         False -> Ok(Nil)
       }
     })

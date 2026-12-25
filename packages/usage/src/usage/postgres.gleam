@@ -10,6 +10,7 @@ import storage
 import usage/domain
 import usage/ports
 
+/// The error of the driver as one of this module.
 pub fn query(
   result: Result(value, pog.QueryError),
 ) -> Result(value, ports.StoreError) {
@@ -28,6 +29,7 @@ pub fn one(
   }
 }
 
+/// A constraint is a defect here, unless the slice looked at it before.
 pub fn store_error(failure: storage.Failure) -> ports.StoreError {
   case failure {
     storage.Unavailable -> ports.StoreUnavailable
@@ -45,6 +47,8 @@ pub fn state(text: String) -> Result(domain.State, ports.StoreError) {
   })
 }
 
+/// A step of the turn, in the transaction of its change. After the end of the
+/// turn it is refused.
 pub fn record_audit(
   tx: pog.Connection,
   turn_id: String,

@@ -1,6 +1,7 @@
 //// The tool `view_image` in a turn of the personal agent: who gets it, what goes
 //// to the hub and what the next model request says.
 
+import agent_loop
 import engine/fake_hub
 import engine/fake_sandbox
 import engine/hub_client.{type Call, Turn}
@@ -60,7 +61,7 @@ fn kept() -> fake_hub.Reply {
 
 fn run(
   hub: fake_hub.Hub,
-  sees_images: Bool,
+  vision: hub_client.Vision,
   profile: ModelProfile,
 ) -> #(turn.End, List(String)) {
   let commands = process.new_subject()
@@ -69,10 +70,10 @@ fn run(
     turn.run_with(
       hub.send,
       fn(_) { fake.launcher },
-      Turn(..personal_script.claimed, sees_images:, profile:),
+      Turn(..personal_script.claimed, vision:, profile:),
       model_pause_ms: 0,
       stop_limit_ms: 0,
-      finish_batches: False,
+      steer_policy: agent_loop.skip_batches,
       draining: fn() { False },
     )
   #(end, personal_script.received(commands))
@@ -91,7 +92,7 @@ fn input(call: Call) -> String {
 pub fn an_image_reaches_the_hub_and_its_name_the_model_test() -> Nil {
   use profile <- list.each([Free, Guided])
   let hub = hub(kept(), fn(_) { personal_script.says("a chart") })
-  let #(end, commands) = run(hub, True, profile)
+  let #(end, commands) = run(hub, hub_client.SeesImages, profile)
   assert end == turn.Answered
   assert list.length(commands) == 2
   let assert [image] = calls(hub, "images")
@@ -123,8 +124,8 @@ pub fn the_next_engine_repeats_the_same_request_test() -> Nil {
         _ -> personal_script.says("a chart")
       }
     })
-  assert run(hub, True, Free).0 == turn.ClaimLost
-  assert run(hub, True, Free) == #(turn.Answered, [])
+  assert run(hub, hub_client.SeesImages, Free).0 == turn.ClaimLost
+  assert run(hub, hub_client.SeesImages, Free) == #(turn.Answered, [])
   let assert [_, lost, repeated] = calls(hub, "model-calls")
   assert string.contains(lost.body, name)
   assert lost.key == repeated.key
@@ -135,7 +136,7 @@ pub fn the_next_engine_repeats_the_same_request_test() -> Nil {
 pub fn a_model_without_images_gets_no_such_tool_test() -> Nil {
   use profile <- list.each([Free, Guided])
   let hub = hub(kept(), fn(_) { personal_script.says("no") })
-  let #(end, commands) = run(hub, False, profile)
+  let #(end, commands) = run(hub, hub_client.TextOnly, profile)
   assert end == turn.Answered
   assert commands == []
   assert calls(hub, "images") == []
@@ -153,7 +154,7 @@ pub fn a_refusal_of_the_hub_is_told_to_the_model_test() -> Nil {
   ])
   let refused = Ok(#(422, "{\"error\":\"" <> reply <> "\"}"))
   let hub = hub(refused, fn(_) { personal_script.says("no") })
-  assert run(hub, True, Free).0 == turn.Answered
+  assert run(hub, hub_client.SeesImages, Free).0 == turn.Answered
   let assert [_, second] = calls(hub, "model-calls")
   assert string.contains(input(second), expected)
   assert !string.contains(input(second), "\"image\":")
@@ -166,7 +167,7 @@ fn sees_images(field: String) -> Bool {
     <> "}"
   let assert hub_client.Claimed(turn) =
     hub_client.claim(fn(_) { Ok(#(200, body)) }, "token", "key")
-  turn.sees_images
+  turn.vision == hub_client.SeesImages
 }
 
 pub fn a_hub_from_before_images_means_none_test() -> Nil {

@@ -6,6 +6,7 @@ import gleam/http
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
+import hub/api_session_support
 import hub/openapi
 import hub/openapi_calls
 import hub/question_support
@@ -198,29 +199,30 @@ pub fn an_answer_before_the_wait_is_not_waited_for_test() -> Nil {
   assert string.contains(send_support.content(reply), "December")
 }
 
-pub fn the_page_has_a_button_for_each_option_test() -> Nil {
+pub fn a_browser_answers_with_an_option_or_its_own_words_test() -> Nil {
   use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
+  let browser = api_session_support.sign_in(context)
+  use words <- list.each(["December", "January, week one"])
   let #(session, turn, id) = question_support.asked(context)
-  let page = send_support.page(context, session)
-  assert string.contains(page, "Which month?")
-  assert string.contains(page, "value=\"November\"")
-  assert string.contains(page, "value=\"December\"")
-  assert string.contains(page, "the agent goes on with: November")
-  assert question_support.submit(context, session, turn.id, id, "December")
-    == 303
+  let read =
+    api_session_support.ask(browser, http.Get, "/api/v1/sessions/" <> session)
+  let assert #(200, before) = support.send(context, read)
+  assert string.contains(before, "Which month?")
+  let request =
+    question_support.answer_request(session, turn.id, id, words)
+    |> api_session_support.with_cookie(browser.cookie)
+  assert support.send(context, request)
+    == #(403, "{\"error\":\"invalid_form_key\"}")
+  assert support.states(context, session) == [sessions.Waiting]
+  assert support.send(
+      context,
+      api_session_support.with_key(request, browser.form_key),
+    )
+    == answered
   assert support.states(context, session) == [sessions.Running]
-  assert !string.contains(send_support.page(context, session), "Which month?")
-}
-
-pub fn the_page_takes_own_words_test() -> Nil {
-  use hub <- send_support.hub(Ok("delivered"))
-  let context = hub.context
-  let #(session, turn, id) = question_support.asked(context)
-  assert string.contains(send_support.page(context, session), "Your own answer")
-  let words = "January, week one"
-  assert question_support.submit(context, session, turn.id, id, words) == 303
-  assert support.states(context, session) == [sessions.Running]
+  let assert #(200, after) = support.send(context, read)
+  assert !string.contains(after, "Which month?")
   let turn = send_support.resume(context, session)
   let reply =
     question_support.ask(context, turn, "c1", question_support.arguments)

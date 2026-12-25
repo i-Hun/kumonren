@@ -3,6 +3,8 @@
 import gleam/dynamic/decode
 import gleam/json
 import gleam/list
+import gleam/option.{None}
+import gleam/result
 import gleam/string
 import mcp_calls
 import mcp_calls/ports.{type Answer, type Ask}
@@ -24,7 +26,7 @@ fn asked(body: String) -> #(String, String) {
   asked
 }
 
-fn result(text: String) -> Result(Answer, String) {
+fn result(text: String) -> Result(Answer, ports.AskFailure) {
   let body = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":" <> text <> "}"
   Ok(#(200, [#("content-type", "application/json")], body))
 }
@@ -33,12 +35,15 @@ fn tool(name: String) -> String {
   "{\"name\":\"" <> name <> "\",\"inputSchema\":{\"type\":\"object\"}}"
 }
 
-fn read(ask: Ask) -> Result(String, String) {
-  case handler.handle(ask) {
-    Ok(#(protocol, offers)) ->
-      Ok(offer.write("https://crm.test/mcp", protocol, offers))
-    Error(problem) -> Error(problem)
-  }
+fn read(ask: Ask) -> Result(String, handler.Refusal) {
+  use #(protocol, offers) <- result.map(handler.handle(ask))
+  offer.write("https://crm.test/mcp", protocol, None, offers)
+}
+
+/// What the person is told when there is no list.
+fn problem(ask: Ask) -> String {
+  let assert Error(refusal) = read(ask)
+  handler.refusal_to_string(refusal)
 }
 
 pub fn a_newer_server_is_read_page_by_page_test() -> Nil {
@@ -56,7 +61,7 @@ pub fn a_newer_server_is_read_page_by_page_test() -> Nil {
         result(
           "{\"resultType\":\"complete\",\"tools\":[" <> tool("drop") <> "]}",
         )
-      _ -> Error("not asked for")
+      _ -> Error(ports.AnswerNotText)
     }
   }
   let assert Ok(text) = read(ask)
@@ -150,14 +155,12 @@ pub fn a_schema_that_nobody_obeys_is_named_test() -> Nil {
 }
 
 pub fn what_is_wrong_is_said_test() -> Nil {
-  assert read(fn(_, _) { Error("no connection to the server") })
-    == Error("no connection to the server")
-  assert read(fn(_, _) { Ok(#(401, [], "who are you, SECRET?")) })
-    == Error("the server wants a key, or another one: status 401")
-  assert read(fn(_, _) { Ok(#(200, [], "<html>SECRET</html>")) })
-    == Error(
-      "as 2026-07-28: the answer to tools/list is not what MCP asks for: status 200; as 2025-11-25: the answer to initialize is not what MCP asks for: status 200",
-    )
+  assert problem(fn(_, _) { Error(ports.Unreachable) })
+    == "no connection to the server"
+  assert problem(fn(_, _) { Ok(#(401, [], "who are you, SECRET?")) })
+    == "the server wants a key, or another one: status 401"
+  assert problem(fn(_, _) { Ok(#(200, [], "<html>SECRET</html>")) })
+    == "as 2026-07-28: the answer to tools/list is not what MCP asks for: status 200; as 2025-11-25: the answer to initialize is not what MCP asks for: status 200"
 }
 
 /// The address is in the text that is published, and a line break in a key would
@@ -168,7 +171,8 @@ pub fn a_key_in_a_wrong_place_is_refused_test() -> Nil {
     #("https://me:SECRET@crm.test/mcp", []),
     #("https://crm.test/mcp", [#("x-key", "SECRET\nx-other: 1")]),
   ])
-  let assert Error(problem) = mcp_calls.read_server(url:, key:)
+  let assert Error(refusal) = mcp_calls.read_server(url:, key:, sign_in: None)
+  let problem = mcp_calls.server_not_read_to_string(refusal)
   assert string.contains(problem, "key")
   assert !string.contains(problem, "SECRET")
 }
@@ -180,5 +184,5 @@ pub fn a_list_without_an_end_is_left_test() -> Nil {
       _ -> result("{\"protocolVersion\":\"2025-11-25\"}")
     }
   }
-  assert read(ask) == Error("the list of tools has no end")
+  assert problem(ask) == "the list of tools has no end"
 }

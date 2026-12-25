@@ -14,6 +14,7 @@ import skill_hub/restore_access/sql
 pub type Share =
   #(String, String, String)
 
+/// Every share that is in force now, of all skills.
 pub fn current(db: pog.Connection) -> Result(List(Share), registry.Refusal) {
   use found <- result.try(shared.query(sql.current_shares(db)))
   list.try_map(found.rows, fn(row) {

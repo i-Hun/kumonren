@@ -6,11 +6,12 @@ import gleam/http.{type Method, Delete, Get, Post, Put}
 import gleam/http/request.{type Request as HttpRequest} as http_request
 import gleam/http/response.{type Response as HttpResponse}
 import gleam/list
-import gleam/result
+import gleam/option.{type Option, None, Some}
 import hub/account_api
 import hub/agents_api
 import hub/api_caller.{type Caller}
 import hub/browser_session_api
+import hub/connect_accounts
 import hub/connections_api
 import hub/context.{type Context}
 import hub/conversation_api
@@ -18,6 +19,7 @@ import hub/key_access
 import hub/keys_api
 import hub/memory_api
 import hub/new_key_api
+import hub/people_api
 import hub/skill_access_api
 import hub/skill_proposals_api
 import hub/skills_api
@@ -25,10 +27,12 @@ import hub/tasks_api
 import hub/team_board
 import hub/teams_api
 import hub/turn_events
+import hub/webhook/api as webhook_api
 import mist
 import people.{type Person}
 import wisp.{type Request, type Response}
 
+/// One route and who serves it.
 pub type Route {
   Route(
     method: Method,
@@ -43,10 +47,10 @@ pub type Run {
   /// Wisp. `api_caller` lets the person in before `run`, and no program.
   Answer(run: fn(Request, Context, Person, List(String)) -> Response)
   /// The same, for an answer about the caller.
-  AboutCaller(run: fn(Caller) -> Response)
+  AboutCaller(run: fn(Context, Caller) -> Response)
   /// For a person or a program with a key: `run` checks what the key opens.
   ForPrograms(run: fn(Request, Context, Caller, List(String)) -> Response)
-  /// Wisp, for a browser without a living session. `run` checks what it needs.
+  /// Wisp, for browser operations that check their own session requirements.
   WithoutSession(run: fn(Request, Context) -> Response)
   /// Mist, because Wisp cannot stream. `run` checks the caller and the method.
   Stream(
@@ -55,6 +59,7 @@ pub type Run {
   )
 }
 
+/// The whole public API.
 pub fn routes() -> List(Route) {
   list.append(conversation_routes(), [
     Route(Get, ["sign-in"], WithoutSession(browser_session_api.ways)),
@@ -69,6 +74,8 @@ pub fn routes() -> List(Route) {
       WithoutSession(browser_session_api.sign_out),
     ),
     Route(Get, ["me"], AboutCaller(browser_session_api.me)),
+    Route(Get, ["people"], Answer(people_api.index)),
+    Route(Put, ["people", "{id}", "access"], Answer(people_api.decide)),
     Route(Get, ["agents"], Answer(agents_api.index)),
     Route(Get, ["teams"], Answer(teams_api.index)),
     Route(Post, ["teams"], Answer(teams_api.create)),
@@ -87,7 +94,15 @@ pub fn routes() -> List(Route) {
     Route(Post, ["teams", "{team}", "keys"], Answer(new_key_api.create_of_team)),
     Route(Put, ["keys", "{id}"], Answer(keys_api.change)),
     Route(Delete, ["keys", "{id}"], Answer(keys_api.revoke)),
-    Route(Get, ["board"], Answer(read_board)),
+    Route(Get, ["keys", "{id}", "notifications"], ForPrograms(webhook_api.read)),
+    Route(Put, ["keys", "{id}", "notifications"], Answer(webhook_api.turn_on)),
+    Route(
+      Delete,
+      ["keys", "{id}", "notifications"],
+      Answer(webhook_api.turn_off),
+    ),
+    Route(Get, ["board"], Answer(tasks_api.board)),
+    Route(Post, ["login", "accounts"], WithoutSession(connect_accounts.advance)),
     Route(Get, ["connections"], Answer(connections_api.index)),
     Route(Post, ["connections", "{server}"], Answer(connections_api.begin)),
     Route(Delete, ["connections", "{server}"], Answer(connections_api.forget)),
@@ -101,6 +116,7 @@ pub fn routes() -> List(Route) {
     ),
     Route(Get, ["memories"], Answer(memory_api.index)),
     Route(Post, ["memories"], Answer(memory_api.add)),
+    Route(Post, ["memories", "search"], Answer(memory_api.search)),
     Route(Put, ["memories", "{id}"], Answer(memory_api.correct)),
     Route(Delete, ["memories", "{id}"], Answer(memory_api.delete)),
     Route(Post, ["memories", "{id}", "share"], Answer(memory_api.share)),
@@ -190,21 +206,20 @@ pub fn mist_handler(
 ) -> fn(HttpRequest(mist.Connection)) -> HttpResponse(mist.ResponseData) {
   fn(request) {
     case stream(http_request.path_segments(request)) {
-      Ok(#(run, values)) -> run(request, context, values)
-      Error(Nil) -> wisp_handler(request)
+      Some(#(run, values)) -> run(request, context, values)
+      None -> wisp_handler(request)
     }
   }
 }
 
 fn stream(
   segments: List(String),
-) -> Result(
+) -> Option(
   #(
     fn(HttpRequest(mist.Connection), Context, List(String)) ->
       HttpResponse(mist.ResponseData),
     List(String),
   ),
-  Nil,
 ) {
   case segments {
     ["api", "v1", ..path] ->
@@ -212,12 +227,14 @@ fn stream(
         case route.run {
           Stream(run) ->
             values(route.path, path)
-            |> result.map(fn(values) { #(run, values) })
+            |> option.map(fn(values) { #(run, values) })
+            |> option.to_result(Nil)
           Answer(_) | AboutCaller(_) | ForPrograms(_) | WithoutSession(_) ->
             Error(Nil)
         }
       })
-    _ -> Error(Nil)
+      |> option.from_result
+    _ -> None
   }
 }
 
@@ -228,14 +245,15 @@ pub fn handle(
   path: List(String),
 ) -> Response {
   let found =
-    list.filter_map(routes(), fn(route) {
+    list.map(routes(), fn(route) {
       case route.run {
         Answer(_) | AboutCaller(_) | ForPrograms(_) | WithoutSession(_) ->
           values(route.path, path)
-          |> result.map(fn(values) { #(route.method, route.run, values) })
-        Stream(_) -> Error(Nil)
+          |> option.map(fn(values) { #(route.method, route.run, values) })
+        Stream(_) -> None
       }
     })
+    |> option.values
   let asked = list.find(found, fn(match) { match.0 == request.method })
   case found, asked {
     [], _ -> wisp.not_found()
@@ -259,7 +277,8 @@ fn serve(
       use caller <- api_caller.require_person(request, context)
       run(request, context, api_caller.person(caller), values)
     }
-    AboutCaller(run) -> api_caller.require_person(request, context, run)
+    AboutCaller(run) ->
+      api_caller.require_person(request, context, run(context, _))
     ForPrograms(run) -> {
       use caller <- api_caller.require(request, context)
       run(request, context, caller, values)
@@ -269,27 +288,16 @@ fn serve(
   }
 }
 
-fn values(
-  template: List(String),
-  path: List(String),
-) -> Result(List(String), Nil) {
+/// What the path has in the places of the template, if it fits.
+fn values(template: List(String), path: List(String)) -> Option(List(String)) {
   case template, path {
-    [], [] -> Ok([])
+    [], [] -> Some([])
     ["{" <> _, ..template], [value, ..path] ->
-      values(template, path) |> result.map(list.prepend(_, value))
+      values(template, path) |> option.map(list.prepend(_, value))
     [expected, ..template], [given, ..path] if expected == given ->
       values(template, path)
-    _, _ -> Error(Nil)
+    _, _ -> None
   }
-}
-
-fn read_board(
-  _request: Request,
-  context: Context,
-  person: Person,
-  _values: List(String),
-) -> Response {
-  tasks_api.board(context, person.id)
 }
 
 fn team_tasks(

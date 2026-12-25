@@ -5,10 +5,14 @@ import sessions/domain
 import sessions/ports.{type StoreError, type TurnStore}
 import sessions/refusal.{type Refusal}
 
+/// The caller chooses `turn_id`, so a repeat after a lost answer opens nothing
+/// twice.
 pub type Command {
   Command(turn_id: String, session_id: String, message_sequence: Int)
 }
 
+/// Opens the turn or leaves the message in the queue, when something is before
+/// it.
 pub fn handle(
   store: TurnStore,
   command: Command,

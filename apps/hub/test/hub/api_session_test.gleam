@@ -72,18 +72,26 @@ pub fn the_token_gives_a_cookie_and_a_form_key_test() -> Nil {
   assert string.starts_with(lower, "kumoren=")
   assert string.contains(lower, "; httponly")
   assert string.contains(lower, "; samesite=lax")
+  assert string.contains(lower, "; secure")
+  assert !string.contains(header, support.access_token)
   assert !string.contains(simulate.read_body(signed_in), support.access_token)
   let first = api_session_support.sign_in(context)
   let second = api_session_support.sign_in(context)
   assert first.cookie != second.cookie
   assert first.form_key != second.form_key
   let person = "{\"person\":{\"id\":\"local\",\"name\":\"Local user\"},"
-  assert me(context, first)
-    == #(200, person <> "\"form_key\":\"" <> first.form_key <> "\"}")
+  let #(status, shown) = me(context, first)
+  assert status == 200
+  assert string.starts_with(
+    shown,
+    person <> "\"form_key\":\"" <> first.form_key <> "\",",
+  )
   let by_token =
     simulate.request(Get, "/api/v1/me")
     |> simulate.header("authorization", "Bearer " <> support.access_token)
-  assert send(context, by_token) == #(200, person <> "\"form_key\":null}")
+  let #(status, shown) = send(context, by_token)
+  assert status == 200
+  assert string.starts_with(shown, person <> "\"form_key\":null,")
 }
 
 pub fn a_wrong_token_signs_nobody_in_test() -> Nil {
@@ -113,8 +121,11 @@ pub fn another_site_cannot_sign_a_browser_in_test() -> Nil {
   let request =
     api_session_support.sign_in_request(support.access_token)
     |> simulate.header("content-type", kind)
+    |> simulate.header("origin", "https://other.example")
   let refused = api_session_support.answer(context, request)
   assert refused.status == 415
+  assert response.get_header(refused, "access-control-allow-origin")
+    == Error(Nil)
   assert response.get_header(refused, "set-cookie") == Error(Nil)
 }
 
@@ -154,7 +165,8 @@ pub fn a_person_of_a_company_acts_as_themselves_test() -> Nil {
   let name = support.fresh("s")
   let assert #(202, _) = support.message(context, name, "of the local user")
   assert read(context, ada, name) == #(404, "{\"error\":\"unknown_session\"}")
-  let assert Ok(Nil) = people.disable(context.people, person_id: id)
+  let assert Ok(Nil) =
+    people.disable(context.people, person_id: id, by: audit.Installation)
   assert me(context, ada) == unauthorized
 }
 

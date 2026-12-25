@@ -17,7 +17,7 @@ pub fn a_share_that_is_not_kept_is_taken_back_test() -> Nil {
         scope: owner,
         name: "month-report",
         with:,
-        given: True,
+        grant: skill_hub.given,
         seen: 0,
         person: "ann",
       )

@@ -25,9 +25,11 @@ import objects/sweep/postgres as sweep_postgres
 import objects/upload/postgres as upload_postgres
 import pog
 
+/// Where the objects are.
 pub type Bucket =
   ports.Bucket
 
+/// Why nothing was done.
 pub type Failure {
   /// Not done, or unknown. Safe to ask again.
   TryAgain
@@ -35,9 +37,11 @@ pub type Failure {
   Failed(detail: String)
 }
 
+/// How to reach one bucket.
 pub type Settings =
   s3.Settings
 
+/// The setting that no server could take.
 pub type Invalid =
   s3.Invalid
 
@@ -102,9 +106,9 @@ pub fn upload(
 /// now on.
 pub fn keep(tx: pog.Connection, name: String) -> Result(Nil, Failure) {
   case keep_postgres.take(tx, name) {
-    Ok(True) -> Ok(Nil)
+    Ok(keep_postgres.Taken) -> Ok(Nil)
     // It waited so long that `sweep` was first.
-    Ok(False) -> Error(TryAgain)
+    Ok(keep_postgres.Gone) -> Error(TryAgain)
     Error(error) -> Error(failure(error))
   }
 }

@@ -102,7 +102,7 @@ pub const hub_tools = agent_text.hub_tools
 pub type ChosenAgent =
   choose_agent_postgres.Chosen
 
-/// One change of the access: `with` which scope, `number`, `given`,
+/// One change of the access: `with` which scope, `number`, `grant`,
 /// `changed_by`, `changed_at`. Changes for one scope are numbered from 1, and
 /// the last one decides. The record only comes out, so nobody else makes one.
 pub type AccessChange =
@@ -114,12 +114,16 @@ pub type AccessChange =
 pub type Proposal =
   domain.Proposal
 
+/// What the owner says to a proposal. `answer` goes to the person who proposed
+/// it.
 pub type Decision {
   /// The files become the draft with this number.
   Take(version: Int)
   Decline(answer: String)
 }
 
+/// Why nothing was done. A skill that the person may not see is refused as one
+/// that does not exist.
 pub type Refusal {
   CheckFailed(findings: List(Finding))
   /// The label shows a version that was published past this module. A defect:
@@ -135,9 +139,12 @@ pub type Refusal {
   Refused(registry.Refusal)
 }
 
+/// Its functions are for this module; other packages only pass it on.
 pub type Store =
   ports.Store(registry.Refusal)
 
+/// Skills in the registry of the same database, with their sharing and
+/// proposals.
 pub fn postgres(db: pog.Connection) -> Store {
   adapters.postgres(db)
 }
@@ -248,7 +255,7 @@ pub fn read_skill(
 }
 
 /// The agent in the files of a version that passed the check; a skill has none.
-pub fn agent(files: List(File)) -> Result(Agent, Nil) {
+pub fn agent(files: List(File)) -> Option(Agent) {
   check.agent_of(list.map(files, file_to_domain))
 }
 
@@ -294,6 +301,14 @@ pub fn find_skills(
   )
 }
 
+/// Whether a scope may use a skill.
+pub type Grant =
+  domain.Grant
+
+pub const given = domain.Given
+
+pub const not_given = domain.NotGiven
+
 /// Lets the scope `with` use the skill, or takes that back. `seen` is the
 /// number of the last change for this scope that the person saw, 0 when there
 /// was none: of two people who saw the same, the second gets `AccessChanged`.
@@ -303,7 +318,7 @@ pub fn change_access(
   scope scope: String,
   name name: String,
   with with: String,
-  given given: Bool,
+  grant grant: Grant,
   seen seen: Int,
   person person: String,
 ) -> Result(registry.Outcome, Refusal) {
@@ -312,7 +327,7 @@ pub fn change_access(
     change_access_handler.Command(
       skill: domain.Key(scopes:, scope:, name:),
       with:,
-      given:,
+      grant:,
       seen:,
       person:,
     ),
@@ -404,7 +419,7 @@ pub fn decide_proposal(
     store,
     ports.NewDecision(scopes:, id:, person:, result: case decision {
       Take(version:) -> Ok(version)
-      Decline(answer:) -> Error(answer)
+      Decline(answer:) -> Error(domain.Declined(answer:))
     }),
   )
   |> answer(outcome)

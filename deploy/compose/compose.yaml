@@ -74,8 +74,14 @@ services:
       KUMOREN_OIDC_CLIENT_ID: ${KUMOREN_OIDC_CLIENT_ID:-}
       KUMOREN_OIDC_CLIENT_SECRET: ${KUMOREN_OIDC_CLIENT_SECRET:-}
       KUMOREN_OIDC_SCOPES: ${KUMOREN_OIDC_SCOPES:-}
+      KUMOREN_OIDC_PARAMS: ${KUMOREN_OIDC_PARAMS:-}
+      KUMOREN_OIDC_REQUIRED_CLAIM: ${KUMOREN_OIDC_REQUIRED_CLAIM:-}
       KUMOREN_OIDC_CALLBACK_PATH: ${KUMOREN_OIDC_CALLBACK_PATH:-}
       KUMOREN_PUBLIC_URL: ${KUMOREN_PUBLIC_URL:-}
+      # `everybody` whom the provider knows may enter, or only after `approval`.
+      KUMOREN_ADMISSION: ${KUMOREN_ADMISSION:-}
+      # The subject at the provider of the first administrator.
+      KUMOREN_FIRST_ADMINISTRATOR: ${KUMOREN_FIRST_ADMINISTRATOR:-}
       # At least 32 random characters. Seals the tokens with which the hub asks the
       # provider about people who are away.
       KUMOREN_GRANT_SECRET: ${KUMOREN_GRANT_SECRET:-}
@@ -121,9 +127,22 @@ services:
       # Without a receiver there is no tool `send`.
       KUMOREN_SEND_URL: ${KUMOREN_SEND_URL:-}
       KUMOREN_APPROVAL_SECONDS: ${KUMOREN_APPROVAL_SECONDS:-3600}
+      KUMOREN_AUTONOMY: ${KUMOREN_AUTONOMY:-full}
       # Without both there is no Mattermost bot.
       KUMOREN_MATTERMOST_URL: ${KUMOREN_MATTERMOST_URL:-}
       KUMOREN_MATTERMOST_TOKEN: ${KUMOREN_MATTERMOST_TOKEN:-}
+      # Hosts at which programs may hear of their turns, such as
+      # hooks.example.com,*.example.org:8443. Without any nobody hears. They
+      # need the secret, which signs the messages.
+      KUMOREN_WEBHOOK_HOSTS: ${KUMOREN_WEBHOOK_HOSTS:-}
+      KUMOREN_WEBHOOK_SECRET: ${KUMOREN_WEBHOOK_SECRET:-}
+      # The search engine for memory records, see memory.yaml. Without an address
+      # nobody searches them.
+      KUMOREN_MEMORY_ENGINE: ${KUMOREN_MEMORY_ENGINE:-}
+      KUMOREN_HINDSIGHT_URL: ${KUMOREN_HINDSIGHT_URL:-}
+      KUMOREN_HINDSIGHT_KEY: ${KUMOREN_HINDSIGHT_KEY:-}
+      KUMOREN_EMBEDDINGS_URL: ${KUMOREN_EMBEDDINGS_URL:-}
+      KUMOREN_RERANKER_URL: ${KUMOREN_RERANKER_URL:-}
       # Where the trace of each ended turn goes: OTLP over HTTP, such as
       # http://collector:4318/v1/traces. Its texts go only with `on`.
       KUMOREN_TRACES_URL: ${KUMOREN_TRACES_URL:-}
@@ -134,6 +153,9 @@ services:
       KUMOREN_MCP_GATEWAY_CONFIG: /gateway/config.json
       KUMOREN_MCP_HOST: hub
       KUMOREN_MCP_GATEWAY_URL: http://mcp-gateway:3000
+      # Each Airflow of the company, a list in JSON, see mcp.airflow in
+      # deploy/helm/kumoren/values.yaml.
+      KUMOREN_AIRFLOW: ${KUMOREN_AIRFLOW:-}
       LAUNCHER_TOKEN: ${LAUNCHER_TOKEN:?run up.sh}
       KUMOREN_REPORT_A: /reports/smoke-a.json
       KUMOREN_REPORT_B: /reports/smoke-b.json

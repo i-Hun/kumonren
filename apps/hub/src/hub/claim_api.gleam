@@ -6,16 +6,23 @@
 
 import gleam/bool
 import gleam/json
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/access
 import hub/agent_powers
 import hub/context.{type Context}
+import hub/goal_check
 import hub/mcp/tools_api
+import hub/memory_tools
 import hub/model_profile
 import hub/opening
 import hub/reply
 import hub/send
+import hub/split_guard
+import hub/split_parts
+import hub/split_rights
+import hub/split_task
 import hub/turn_access
 import hub/written_agent.{type Answering}
 import identity
@@ -33,7 +40,10 @@ pub fn claim(request: Request, context: Context) -> Response {
       context.turns,
       claim_key: key,
       lease_seconds: context.claim_seconds,
-      sandboxed: option.is_some(access.sandbox(context)),
+      sandboxes: case access.sandbox(context) {
+        Some(_) -> sessions.with_sandboxes
+        None -> sessions.without_sandboxes
+      },
     )
   case claim {
     Error(refusal) -> reply.refuse(refusal)
@@ -46,7 +56,7 @@ pub fn claim(request: Request, context: Context) -> Response {
       sandbox_name:,
     )) -> {
       let give_up = give_up(context, turn_id, claim_number, _)
-      let grant = fn(sandbox_name, written) {
+      let grant = fn(sandbox_name, written, splits, memory) {
         grant(
           context,
           turn_id,
@@ -55,6 +65,8 @@ pub fn claim(request: Request, context: Context) -> Response {
           question,
           sandbox_name,
           written,
+          splits,
+          memory,
         )
       }
       case access.may_start_work(context, session_id) {
@@ -81,7 +93,21 @@ pub fn claim(request: Request, context: Context) -> Response {
                   claim_number,
                 )
               {
-                Ok(written) -> grant(sandbox_name, written)
+                Ok(written) ->
+                  as_part(
+                    context,
+                    session_id,
+                    turn_id,
+                    written,
+                    give_up,
+                    fn(splits) {
+                      case memory_tools.offered(context, session_id) {
+                        Ok(memory) ->
+                          grant(sandbox_name, written, splits, memory)
+                        Error(_) -> reply.problem("try_again", 503)
+                      }
+                    },
+                  )
                 Error(written_agent.NotThere) -> give_up("agent_not_available")
                 Error(written_agent.Unknown) -> reply.problem("try_again", 503)
               }
@@ -89,6 +115,51 @@ pub fn claim(request: Request, context: Context) -> Response {
         }
       }
     }
+  }
+}
+
+/// An executor works only while its split is open, and never with more than the
+/// lead (ADR-0080). `next` hears whether this turn may split.
+fn as_part(
+  context: Context,
+  session_id: String,
+  turn_id: String,
+  written: Option(Answering),
+  give_up: fn(String) -> Response,
+  next: fn(Bool) -> Response,
+) -> Response {
+  let again = fn() { reply.problem("try_again", 503) }
+  case split_guard.split_of(context, session_id) {
+    Error(split_guard.Unread) -> again()
+    Ok(None) ->
+      case access.team(context, session_id) {
+        Ok(team) ->
+          next(
+            team != None
+            && context.reports == []
+            && option.is_some(access.sandbox(context)),
+          )
+        Error(_) -> again()
+      }
+    Ok(Some(_)) ->
+      case split_guard.part_of(context, session_id, turn_id) {
+        Error(split_guard.Unread) -> again()
+        Ok(None) -> next(False)
+        Ok(Some(split)) -> {
+          let agent = option.map(written, fn(written) { written.agent })
+          case split_guard.may_work(context, split) {
+            Error(split_guard.Unread) -> again()
+            Ok(False) -> give_up(split_parts.over_code)
+            Ok(True) ->
+              case split_rights.still_within(context, split.lead_agent, agent) {
+                Ok(True) -> next(False)
+                Ok(False) -> give_up("agent_not_available")
+                Error(written_agent.NotThere) | Error(written_agent.Unknown) ->
+                  again()
+              }
+          }
+        }
+      }
   }
 }
 
@@ -102,7 +173,7 @@ fn with_its_reports(
   case opening.has_reports_of_now(context, turn_id, claim_number) {
     Ok(True) -> next()
     Ok(False) -> give_up(context, turn_id, claim_number, "reports_changed")
-    Error(Nil) -> reply.problem("try_again", 503)
+    Error(_) -> reply.problem("try_again", 503)
   }
 }
 
@@ -148,6 +219,8 @@ fn grant(
   question: String,
   sandbox_name: String,
   written: Option(Answering),
+  splits: Bool,
+  memory: List(String),
 ) -> Response {
   let #(agent, tools) = case context.reports {
     [] -> #("personal", [])
@@ -156,7 +229,7 @@ fn grant(
   let tools =
     agent_powers.granted(
       option.map(written, fn(written) { written.agent }),
-      send.granted(context, tools),
+      list.append(offered(context, tools, splits), memory),
       for_servers: tools_api.is_ours,
     )
   let grant =
@@ -184,6 +257,7 @@ fn grant(
         #("home", json.string(home)),
       ])
   }
+  use check <- goal_check.of_claim(context, session_id, turn_id)
   case
     identity.issue_turn_token(
       context.turn_key,
@@ -195,24 +269,39 @@ fn grant(
     Error(refusal) -> reply.defect("turn token: " <> string.inspect(refusal))
     Ok(token) ->
       reply.ok(
-        [
-          #("turn_id", json.string(turn_id)),
-          #("question", json.string(question)),
-          #("model", json.string(context.model)),
-          #(
-            "model_profile",
-            json.string(model_profile.name(context.model_profile)),
-          ),
-          #("sees_images", json.bool(models.image_tokens(context.route) > 0)),
-          #("tools", json.array(tools, json.string)),
-          #("reports", json.array(context.reports, json.string)),
-          #("sandbox", sandbox),
-          #("agent", json.nullable(written, written_json)),
-          #("token", json.string(token)),
-          #("claim_seconds", json.int(context.claim_seconds)),
-        ],
+        list.append(
+          [
+            #("turn_id", json.string(turn_id)),
+            #("question", json.string(question)),
+            #("model", json.string(context.model)),
+            #(
+              "model_profile",
+              json.string(model_profile.name(context.model_profile)),
+            ),
+            #("sees_images", json.bool(models.image_tokens(context.route) > 0)),
+            #("tools", json.array(tools, json.string)),
+            #("reports", json.array(context.reports, json.string)),
+            #("sandbox", sandbox),
+            #("agent", json.nullable(written, written_json)),
+            #("token", json.string(token)),
+            #("claim_seconds", json.int(context.claim_seconds)),
+          ],
+          check,
+        ),
         200,
       )
+  }
+}
+
+fn offered(
+  context: Context,
+  tools: List(String),
+  splits: Bool,
+) -> List(String) {
+  let tools = send.granted(context, tools)
+  case splits {
+    True -> list.append(tools, [split_task.tool])
+    False -> tools
   }
 }
 

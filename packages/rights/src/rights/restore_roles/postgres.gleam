@@ -16,6 +16,7 @@ import rights/restore_roles/sql
 pub type Held =
   #(String, String, String)
 
+/// Every role that is in force now, in all scopes.
 pub fn current(db: pog.Connection) -> Result(List(Held), ports.StoreError) {
   use found <- result.try(shared.query(sql.current_roles(db)))
   list.try_map(found.rows, fn(row) {

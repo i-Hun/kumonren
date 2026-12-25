@@ -16,6 +16,7 @@ import hub/record
 import identity
 import storage
 
+/// The engine acts on behalf of the person. `name` is what became of the send.
 pub fn entry(
   turn_id: String,
   send_id: String,
@@ -49,6 +50,7 @@ pub fn store_result(
   audit.record_action(tx, entry) |> result.map_error(unavailable)
 }
 
+/// A failure of the database in the words of the approvals.
 pub fn unavailable(failure: storage.Failure) -> approvals.Refusal {
   case failure {
     storage.Unavailable -> approvals.TryAgain

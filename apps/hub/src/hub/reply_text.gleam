@@ -17,31 +17,33 @@ import wisp
 /// wrote the text, and `text_part`, the number of the part in the history.
 pub const kind = "reply.text"
 
+/// The name of the fact that holds the number of the part.
 pub const part_fact = "text_part"
 
 /// The only agent whose reply a person may read as it comes. The reply of the
 /// comparison holds a private draft and citations that nobody checked yet.
 const shown_agent = "personal"
 
-type NotShown {
+/// Why no more text of a request can be shown.
+pub type NotShown {
   ClaimRefused(sessions.Refusal)
   TextRefused(history.Refusal)
   EventRefused(storage.Failure)
 }
 
+/// Whether people may watch the replies of this agent.
 pub fn may_show(grant: identity.Grant) -> Bool {
   grant.agent == shown_agent
 }
 
-/// Stores the next part of the text of a request. An `Error` means that no more
-/// of it can be shown: the turn ended, or the store refused. The reason is in
+/// Stores the next part of the text of a request. The reason of an `Error` is in
 /// the log, never the text.
 pub fn show(
   context: Context,
   grant: identity.Grant,
   request_id: String,
   text: String,
-) -> Result(Nil, Nil) {
+) -> Result(Nil, NotShown) {
   let stored = {
     use tx <- storage.transaction(context.db, on_failure: EventRefused)
     use _ <- result.try(
@@ -63,6 +65,12 @@ pub fn show(
     |> result.map_error(EventRefused)
   }
   use not_shown <- result.map_error(stored)
+  report(not_shown)
+  not_shown
+}
+
+/// The end of a turn is no defect.
+fn report(not_shown: NotShown) -> Nil {
   let log = fn() {
     wisp.log_error("reply text not shown: " <> string.inspect(not_shown))
   }

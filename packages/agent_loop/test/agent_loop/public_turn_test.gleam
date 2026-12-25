@@ -13,8 +13,8 @@ pub fn a_turn_runs_a_call_and_finishes_test() -> Nil {
     agent_loop.turn_ports(
       complete: fn(request) {
         case request.number {
-          1 -> Ok(agent_loop.completion("", "", [call], agent_loop.tool_use()))
-          _ -> Ok(agent_loop.completion("done", "", [], agent_loop.stopped()))
+          1 -> Ok(agent_loop.completion("", "", [call], agent_loop.tool_use))
+          _ -> Ok(agent_loop.completion("done", "", [], agent_loop.stopped))
         }
       },
       record: fn(position, entries, _) {
@@ -28,7 +28,7 @@ pub fn a_turn_runs_a_call_and_finishes_test() -> Nil {
       ),
       control: fn() { agent_loop.continue_turn() },
       steering: fn() { Ok([]) },
-      finish_batches: False,
+      steer_policy: agent_loop.skip_batches,
     )
   let config =
     agent_loop.turn_config(
@@ -68,7 +68,7 @@ pub fn steering_during_a_model_reply_skips_even_the_first_call_test() -> Nil {
         case request.number {
           1 -> {
             process.send(inbox, corrections)
-            Ok(agent_loop.completion("", "", [call], agent_loop.tool_use()))
+            Ok(agent_loop.completion("", "", [call], agent_loop.tool_use))
           }
           _ -> {
             assert list.drop(request.messages, 3)
@@ -76,7 +76,7 @@ pub fn steering_during_a_model_reply_skips_even_the_first_call_test() -> Nil {
                 agent_loop.user_message("keep"),
                 agent_loop.user_message("both files"),
               ]
-            Ok(agent_loop.completion("done", "", [], agent_loop.stopped()))
+            Ok(agent_loop.completion("done", "", [], agent_loop.stopped))
           }
         }
       },
@@ -92,7 +92,7 @@ pub fn steering_during_a_model_reply_skips_even_the_first_call_test() -> Nil {
           Error(_) -> Ok([])
         }
       },
-      finish_batches: False,
+      steer_policy: agent_loop.skip_batches,
     )
   let config =
     agent_loop.turn_config(
@@ -122,9 +122,8 @@ fn requests(reasoning: String) -> List(#(String, Int)) {
         let messages = agent_loop.messages_json(request.messages)
         process.send(asked, #(messages, request.max_output_tokens))
         case request.number {
-          1 ->
-            agent_loop.completion("", reasoning, [call], agent_loop.tool_use())
-          _ -> agent_loop.completion("done", "", [], agent_loop.stopped())
+          1 -> agent_loop.completion("", reasoning, [call], agent_loop.tool_use)
+          _ -> agent_loop.completion("done", "", [], agent_loop.stopped)
         }
         |> Ok
       },
@@ -134,7 +133,7 @@ fn requests(reasoning: String) -> List(#(String, Int)) {
       }),
       control: agent_loop.continue_turn,
       steering: fn() { Ok([]) },
-      finish_batches: False,
+      steer_policy: agent_loop.skip_batches,
     )
   let config =
     agent_loop.turn_config(

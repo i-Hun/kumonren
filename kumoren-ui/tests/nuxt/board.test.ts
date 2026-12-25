@@ -61,8 +61,22 @@ const task = {
   block: null,
 }
 
+const plan = {
+  mode: 'classic',
+  criterion: null,
+  check_command: null,
+  max_cycles: null,
+  budget_micro: null,
+  deadline: null,
+  start_at: null,
+  start_note: null,
+}
+const unplanned = { plan, cycles: [], cost_micro: 0, stop_reason: null }
+
 function shown(over: Partial<typeof task> = {}, more: object = {}): Answer {
-  return { body: { task: { ...task, ...over }, attempts: [], run: null, ...more } }
+  return {
+    body: { task: { ...task, ...over }, attempts: [], run: null, ...unplanned, ...more },
+  }
 }
 
 const board = '/api/v1/teams/ops/board'

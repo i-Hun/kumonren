@@ -13,6 +13,7 @@ import mattermost
 import people.{type Person}
 import wisp.{type Request, type Response}
 
+/// A code that links the account of the caller when they send it to the bot.
 pub fn link_code(
   _request: Request,
   context: Context,
@@ -22,10 +23,11 @@ pub fn link_code(
   use store <- with_mattermost(context)
   case account.code(context, store, person) {
     Ok(code) -> reply.ok([#("code", json.string(code))], 200)
-    Error(Nil) -> reply.problem("try_again", 503)
+    Error(account.NotChanged) -> reply.problem("try_again", 503)
   }
 }
 
+/// The bot does not know the caller after this.
 pub fn unlink(
   _request: Request,
   context: Context,
@@ -35,7 +37,7 @@ pub fn unlink(
   use store <- with_mattermost(context)
   case account.unlink(context, store, person) {
     Ok(Nil) -> wisp.response(204)
-    Error(Nil) -> reply.problem("try_again", 503)
+    Error(account.NotChanged) -> reply.problem("try_again", 503)
   }
 }
 
@@ -49,6 +51,7 @@ fn with_mattermost(
   }
 }
 
+/// Whether the caller let the agent work for them while they are away.
 pub fn background(
   _request: Request,
   context: Context,

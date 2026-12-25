@@ -1,27 +1,29 @@
 //// What the routes need, and how the hub connects its modules for it.
 
+import airflow
 import audit
-import gleam/bit_array
-import gleam/crypto
 import gleam/list
-import gleam/option.{type Option}
-import gleam/result
-import gleam/string
+import gleam/option.{type Option, None, Some}
 import gleam/time/timestamp
 import history
+import hub/autonomy.{type Autonomy}
 import hub/claimed_meter
 import hub/company
 import hub/config.{type Config}
 import hub/gateway.{type Gateway}
 import hub/key_owner
 import hub/mattermost/settings as mattermost_settings
+import hub/memory_setting
+import hub/message_intake
 import hub/model_profile.{type ModelProfile}
 import hub/reports
 import hub/web_ui
+import hub/webhook/report
 import identity
 import mattermost
 import mcp_calls
 import mcp_hub
+import memory
 import models
 import objects
 import people
@@ -31,10 +33,12 @@ import sessions
 import storage
 import tasks
 import usage
+import webhooks
 
 /// The one budget of the single local user.
 pub const account = "local"
 
+/// The budget has no end: one period holds all spend.
 pub const period = "all"
 
 /// The longest that a model waits for a tool of an MCP server.
@@ -96,12 +100,15 @@ pub type Conversations {
   )
 }
 
+/// One value for all routes. Tests replace single fields with fakes.
 pub type Context {
   Context(
     access_token: String,
     people: people.Store,
     /// The provider of the company, or none for one local user.
     company: Option(people.Provider),
+    /// Whom the company lets in without an approval.
+    door: people.Door,
     /// Segments of the address where the provider sends the browser back.
     callback_path: List(String),
     conversations: Conversations,
@@ -125,7 +132,6 @@ pub type Context {
     history: history.HistoryStore,
     /// What a model request may hold: its messages and its tools.
     input_tokens: Int,
-    /// The journal of a turn, read by number.
     journal: audit.Journal,
     tasks: tasks.Store,
     /// The same boards for changes that go into the action log, as whose.
@@ -155,33 +161,48 @@ pub type Context {
     sandbox: Option(Sandbox),
     web_ui: Option(web_ui.Ui),
     turn_cost: fn(String) -> Result(usage.TurnCost, storage.Failure),
+    /// What a person is asked about before a call goes out.
+    autonomy: Autonomy,
     /// The receiver of `send`; without it the tool is not offered.
     send: Option(Gateway),
-    /// Without MCP servers their tools are not offered.
     mcp: Option(McpTools),
+    /// MCP servers of the hub itself, which work in Airflow.
+    airflow: airflow.Servers,
+    /// Without one nobody searches the memory records.
+    memory_engine: Option(memory.Engine),
     /// How long a question to a person stays open.
     approval_seconds: Int,
     /// The second surface of the personal agent, if it is configured.
     mattermost: Option(Mattermost),
+    /// Without it no program hears of its turns.
+    webhooks: Option(webhooks.Settings),
     /// The budget that all turns are paid from.
     account: String,
     period: String,
   )
 }
 
+/// Connects the modules to the database and the settings. It sends and writes
+/// nothing.
 pub fn build(
   db: pog.Connection,
   config: Config,
   provider: Option(models.Provider),
 ) -> Context {
-  let turns = sessions.postgres_turns_limited(db, config.turns_per_person)
+  let turns_per_person = config.turns_per_person
+  let turns = case config.webhooks {
+    Some(_) ->
+      sessions.postgres_turns_telling(db, turns_per_person:, tell: report.ended)
+    None -> sessions.postgres_turns_limited(db, turns_per_person)
+  }
   let person_store = people.postgres(db)
-  let provider_of_company = option.map(config.company, people.provider)
+  let provider_of_company = company.provider(config.company)
   let background = people.background(person_store, provider_of_company)
   Context(
     access_token: config.access_token,
     people: person_store,
     company: provider_of_company,
+    door: company.door(config.company),
     callback_path: company.callback_path(config.company),
     conversations: conversations(db),
     record: audit.record_action(db, _),
@@ -193,11 +214,24 @@ pub fn build(
     engine_token: config.engine_token,
     launcher_token: option.map(config.launcher, fn(launcher) { launcher.token }),
     accept_message: fn(session_id, request_key, text, sandbox_name) {
-      use _ <- accept_and_open(db, session_id, request_key, text, sandbox_name)
+      use _ <- message_intake.accept(
+        db,
+        session_id,
+        request_key,
+        text,
+        sandbox_name,
+      )
       Ok(Nil)
     },
     accept_for_agent: fn(session_id, request_key, text, sandbox_name, choose) {
-      accept_and_open(db, session_id, request_key, text, sandbox_name, choose)
+      message_intake.accept(
+        db,
+        session_id,
+        request_key,
+        text,
+        sandbox_name,
+        choose,
+      )
     },
     turns:,
     db:,
@@ -232,10 +266,11 @@ pub fn build(
       )
     }),
     turn_cost: fn(turn_id) { usage.turn_cost(db, turn_id:) },
+    autonomy: config.autonomy,
     send: option.map(config.send_url, gateway.http),
     mcp: option.map(config.mcp, fn(settings) {
       McpTools(
-        catalog: mcp_hub.catalog(db),
+        catalog: autonomy.catalog(db, config.autonomy),
         keys: mcp_hub.keys(db, settings.vault, mcp_hub.ask_provider),
         gateway: mcp_calls.gateway(
           url: settings.gateway_url <> "/mcp",
@@ -244,11 +279,14 @@ pub fn build(
         callback: settings.callback,
       )
     }),
+    airflow: config.airflow,
+    memory_engine: option.map(config.memory, memory_setting.engine(_, db)),
     approval_seconds: config.approval_seconds,
     mattermost: option.map(config.mattermost, fn(settings) {
       let mattermost_settings.Settings(url:, token:) = settings
       Mattermost(mattermost.postgres(db), mattermost.http(url, token))
     }),
+    webhooks: config.webhooks,
     account:,
     period:,
   )
@@ -286,50 +324,6 @@ pub fn set_budget(
     period:,
     limit_micro: config.budget_micro,
   )
-}
-
-/// Commit receipt and scheduling together. A correction already has a target.
-/// `choose` runs only for a new message.
-fn accept_and_open(
-  db: pog.Connection,
-  session_id: String,
-  request_key: String,
-  text: String,
-  sandbox_name: String,
-  choose: fn(pog.Connection) -> Result(Nil, sessions.Refusal),
-) -> Result(sessions.Receipt, sessions.Refusal) {
-  use tx <- storage.transaction(db, fn(failure) {
-    case failure {
-      storage.Unavailable -> sessions.TryAgain
-      storage.Constraint(name) -> sessions.StoreDefect(name)
-      storage.Defect(detail) -> sessions.StoreDefect(detail)
-    }
-  })
-  let #(messages, turns) = sessions.in_transaction(tx)
-  use receipt <- result.try(sessions.accept_message(
-    messages,
-    session_id:,
-    request_key:,
-    text:,
-    sandbox_name:,
-  ))
-  use _ <- result.try(case receipt {
-    sessions.Accepted(..) -> choose(tx)
-    sessions.Replayed(..) -> Ok(Nil)
-  })
-  sessions.open_turn(
-    turns,
-    turn_id: new_turn_id(),
-    session_id:,
-    message_sequence: receipt.sequence,
-  )
-  |> result.replace(receipt)
-}
-
-fn new_turn_id() -> String {
-  crypto.strong_random_bytes(16)
-  |> bit_array.base16_encode
-  |> string.lowercase
 }
 
 fn unix_seconds() -> Int {

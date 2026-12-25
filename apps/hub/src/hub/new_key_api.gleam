@@ -55,9 +55,9 @@ pub fn create_of_team(
   case values {
     [team] ->
       case rights.management(store, person: person.id) {
-        Ok(rights.Management(creates_teams: True, ..)) ->
+        Ok(rights.Management(team_creation: rights.Permitted, ..)) ->
           make(request, context, person, api_keys.Team(team))
-        Ok(rights.Management(creates_teams: False, ..)) ->
+        Ok(rights.Management(team_creation: rights.NotPermitted, ..)) ->
           reply.problem("forbidden", 403)
         Error(refusal) -> person_answers.refused(refusal)
       }

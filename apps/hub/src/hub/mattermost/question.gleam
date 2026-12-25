@@ -45,7 +45,7 @@ pub fn answer(
   channel: String,
   person: String,
   post: Post,
-) -> Result(Option(String), Nil) {
+) -> Result(Option(String), log.Postponed) {
   use <- bool.guard(post.files != [], Ok(None))
   use messages <- result.try(
     mattermost.pending(bot.store) |> log.failed("the pending results"),
@@ -73,7 +73,7 @@ fn first_answered(
   person: String,
   asked: List(#(String, String)),
   post: String,
-) -> Result(Option(String), Nil) {
+) -> Result(Option(String), log.Postponed) {
   case asked {
     [] -> Ok(None)
     [#(session_id, id), ..rest] -> {
@@ -95,7 +95,7 @@ fn first_answered(
       }
       case said {
         Ok(None) -> first_answered(context, person, rest, post)
-        Ok(Some(_)) | Error(Nil) -> said
+        Ok(Some(_)) | Error(_) -> said
       }
     }
   }
@@ -121,7 +121,7 @@ fn settle(
   session_id: String,
   question: questions.Question,
   answer: String,
-) -> Result(Option(String), Nil) {
+) -> Result(Option(String), log.Postponed) {
   let to =
     question_api.Target(person, session_id, question.turn_id, question.id)
   case question_api.settle(context, to, answer) {

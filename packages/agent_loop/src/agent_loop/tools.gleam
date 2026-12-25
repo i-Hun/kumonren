@@ -7,9 +7,13 @@
 
 import gleam/json
 
+/// The loop knows an unknown outcome by this text, so every sandbox tool has to
+/// report it word for word.
 pub const sandbox_unavailable_text =
   "no answer from the sandbox: the call may have run, check before you repeat it"
 
+/// How calls of a tool may run. Shared calls run at the same time, an exclusive
+/// one runs alone.
 pub type ToolMode {
   Shared
   Exclusive
@@ -18,10 +22,12 @@ pub type ToolMode {
   Recorded
 }
 
+/// A tool as the loop needs it: what the model is told and how its calls run.
 pub type Tool {
   Tool(name: String, description: String, parameters: json.Json, mode: ToolMode)
 }
 
+/// What became of one call. The loop pairs reports and calls by `call_id`.
 pub type ToolReport {
   Returned(call_id: String, content: String)
   /// Returned with an image that the hub keeps under this name.

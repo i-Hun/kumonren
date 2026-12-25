@@ -13,6 +13,7 @@ import hub/context_plan
 import hub/history_wire
 import hub/replay/input
 import hub/reply
+import hub/split_guard
 import hub/status_line
 import hub/turn_access
 import identity
@@ -29,6 +30,8 @@ const part_room = 256
 /// A smaller input holds no message and no summary.
 const input_tokens_minimum = 8
 
+/// Why nothing was written: the engine lost the turn, or the history refused
+/// the events.
 pub type NotRecorded {
   ClaimRefused(sessions.Refusal)
   EventRefused(history.Refusal)
@@ -82,6 +85,8 @@ pub fn steering(
   }
 }
 
+/// Stores all events and takes the corrections among them out of the inbox, or
+/// does neither.
 pub fn record(request: Request, context: Context, turn_id: String) -> Response {
   use grant <- turn_access.require_turn(request, context, turn_id)
   use key <- turn_access.require_key(request)
@@ -155,11 +160,14 @@ fn store(
         history.record_batch(tx, turn_id:, request_key:, events:, replay:)
         |> result.map_error(EventRefused),
       )
-      use matches <- result.try(
-        inbox.acknowledge(request_key, corrections, batch == history.Replayed)
+      use acknowledgement <- result.try(
+        inbox.acknowledge(request_key, corrections, case batch {
+          history.Written -> sessions.first_write
+          history.Replayed -> sessions.repeated_write
+        })
         |> result.map_error(unavailable),
       )
-      case matches {
+      case acknowledgement == sessions.acknowledged {
         True -> Ok(Nil)
         False -> Error(EventRefused(history.RequestKeyReused))
       }
@@ -167,6 +175,8 @@ fn store(
   }
 }
 
+/// The summary that this key has written already. A key that belongs to a batch
+/// of events is refused.
 pub fn summary_receipt(
   tx: pog.Connection,
   turn_id: String,
@@ -211,11 +221,13 @@ fn unavailable(failure: storage.Failure) -> NotRecorded {
   EventRefused(context_plan.refusal(failure))
 }
 
+/// The whole journal, for an engine that takes the turn over.
 pub fn read(request: Request, context: Context, turn_id: String) -> Response {
   use events <- events(request, context, turn_id)
   reply.ok([#("entries", history_wire.journal(events))], 200)
 }
 
+/// The tool results of the turn without their texts.
 pub fn list_results(
   request: Request,
   context: Context,
@@ -248,23 +260,39 @@ pub fn prepare(
   use _ <- turn_access.require_turn(request, context, turn_id)
   use _ <- turn_access.require_key(request)
   use body <- wisp.require_json(request)
-  use _ <- turn_access.require_running(request, context, turn_id)
+  use grant <- turn_access.require_running(request, context, turn_id)
   case decode.run(body, decode.at(["tools_bytes"], decode.int)) {
     Ok(tools_bytes) if tools_bytes >= 0 -> {
       let input_tokens = context.input_tokens - tools_bytes
       use <- bool.lazy_guard(input_tokens < input_tokens_minimum, fn() {
         too_large(tools_bytes, context.input_tokens)
       })
-      case context_plan.plan(context, turn_id, tools_bytes) {
-        Ok(prepared) ->
-          case status_line.add(context, turn_id, prepared, input_tokens) {
-            Ok(prepared) -> working_copy(prepared)
-            Error(failure) -> refuse(context_plan.refusal(failure))
-          }
-        Error(refusal) -> refuse(refusal)
+      case split_guard.allowance(context, grant.session_id, turn_id) {
+        Error(split_guard.Unread) -> reply.problem("try_again", 503)
+        Ok(allowance) ->
+          planned(context, turn_id, allowance, tools_bytes, input_tokens)
       }
     }
     Ok(_) | Error(_) -> reply.problem("invalid_body", 422)
+  }
+}
+
+fn planned(
+  context: Context,
+  turn_id: String,
+  allowance: split_guard.Allowance,
+  tools_bytes: Int,
+  input_tokens: Int,
+) -> Response {
+  case context_plan.plan(context, turn_id, tools_bytes) {
+    Ok(prepared) ->
+      case
+        status_line.add(context, turn_id, allowance, prepared, input_tokens)
+      {
+        Ok(prepared) -> working_copy(prepared)
+        Error(failure) -> refuse(context_plan.refusal(failure))
+      }
+    Error(refusal) -> refuse(refusal)
   }
 }
 
@@ -303,6 +331,7 @@ fn too_large(tokens: Int, limit: Int) -> Response {
   reply.problem("context_too_large", 409)
 }
 
+/// One part of a result in full, whatever the working copy shows of it.
 pub fn read_result(
   request: Request,
   context: Context,

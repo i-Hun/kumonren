@@ -141,7 +141,7 @@ fn give(
   use <- turn_access.require_person(context, grant)
   let identity.Grant(session_id:, turn_id:, ..) = grant
   case access.owner_of(context, session_id) {
-    Error(Nil) -> reply.problem("try_again", 503)
+    Error(_) -> reply.problem("try_again", 503)
     Ok(person_id) -> {
       let uploaded =
         files.upload(

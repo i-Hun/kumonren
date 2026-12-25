@@ -7,6 +7,7 @@ import memory/ports
 import memory/postgres as shared
 import pog
 
+/// The deletion and its entry in the action log are stored together.
 pub fn delete(
   db: pog.Connection,
   named: ports.Named,
@@ -14,6 +15,7 @@ pub fn delete(
   use tx <- shared.transaction(db)
   use _ <- result.try(shared.lock_to_change(tx, named))
   use _ <- result.try(shared.query(sql.delete_record(tx, named.record_id)))
+  use _ <- result.try(shared.mark_changed(tx, named.record_id))
   shared.log(
     tx,
     "memory.deleted",

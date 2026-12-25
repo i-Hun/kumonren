@@ -102,14 +102,19 @@ fn any() -> Decoder(Json) {
 
 /// The text of a server, one tool on a line. A tool asks a person unless the
 /// server says that it only reads, and alone when it says that it destroys. A
-/// `remark` is for whoever reads the text, who also decides whether each person
-/// signs in instead of the shared key.
-pub fn write(url: String, protocol: String, offers: List(Offer)) -> String {
+/// `remark` is for whoever reads the text. Without `sign_in` they also decide
+/// whether each person signs in instead of the shared key.
+pub fn write(
+  url: String,
+  protocol: String,
+  sign_in: Option(Json),
+  offers: List(Offer),
+) -> String {
   let head =
     json.object([
       #("url", json.string(url)),
       #("protocol", json.string(protocol)),
-      #("key", json.string("shared")),
+      #("key", option.unwrap(sign_in, json.string("shared"))),
       #("description", json.string("Tools of " <> url)),
     ])
     |> json.to_string

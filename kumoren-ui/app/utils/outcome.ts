@@ -81,6 +81,9 @@ const texts: Record<string, string> = {
   id_reused: 'An earlier try with other words arrived. Send again to propose these too.',
   already_decided: 'Somebody decided about it before.',
   check_failed: 'The text did not pass the check.',
+  last_administrator: 'You are the only administrator. Appoint another one first.',
+  local_user: 'The local user cannot be shut out.',
+  unknown_person: 'There is no such person any more. Reload the page.',
   unknown_team: 'There is no such team, or it is not for you.',
   team_exists: 'There is a team with this name already.',
   role_changed: 'Somebody changed this role meanwhile. Look again, then repeat your change.',
@@ -100,6 +103,9 @@ const texts: Record<string, string> = {
   too_many_keys: 'There are 50 keys that work already. Revoke one first.',
   invalid_days: 'A key works from 1 to 366 days.',
   invalid_limit: 'This limit is too small or too big.',
+  notifications_off: 'The operator has not switched notifications on.',
+  invalid_url: 'This is not a complete http or https address.',
+  host_not_listed: 'The operator has not allowed this host.',
   approval_stale: 'The question has changed. Read it again before you answer.',
 }
 

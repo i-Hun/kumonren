@@ -183,7 +183,8 @@ pub fn grant_to_text(grant: Grant) -> String {
   |> json.to_string
 }
 
-pub fn grant_from_text(text: String) -> Result(Grant, Nil) {
+/// What `grant_to_text` wrote.
+pub fn grant_from_text(text: String) -> Result(Grant, json.DecodeError) {
   json.parse(text, {
     use access <- decode.field("access", decode.string)
     use refresh <- decode.field("refresh", decode.optional(decode.string))
@@ -191,7 +192,6 @@ pub fn grant_from_text(text: String) -> Result(Grant, Nil) {
     use client_id <- decode.field("client_id", decode.string)
     decode.success(Grant(access:, refresh:, token_endpoint:, client_id:))
   })
-  |> result.replace_error(Nil)
 }
 
 /// The provider gives the grant only to the one who knows it (PKCE).

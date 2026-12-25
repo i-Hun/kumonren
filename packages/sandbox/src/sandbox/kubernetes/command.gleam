@@ -11,6 +11,7 @@ import sandbox/domain.{type Command}
 import sandbox/kubernetes/manifest
 import sandbox/script
 
+/// The name to ask for when the connection becomes a WebSocket.
 pub const protocol = "v4.channel.k8s.io"
 
 /// What a pod runs for one command. `script` is the path of `run-command.sh`.
@@ -55,6 +56,7 @@ pub fn input(command: Command) -> BitArray {
   <<0, domain.text(command):utf8>>
 }
 
+/// What is known after a frame.
 pub type Progress {
   More(printed: BitArray)
   /// The command ended, and this is all of its standard output.

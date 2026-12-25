@@ -1,6 +1,7 @@
 //// What the model profile of the hub changes in the personal agent, and what
 //// it does not.
 
+import agent_loop
 import engine/fake_sandbox
 import engine/hub_client.{type Call}
 import engine/launcher
@@ -57,7 +58,7 @@ fn run_in(
       hub_client.Turn(..personal_script.claimed, sandbox:, profile:, reports:),
       model_pause_ms: 0,
       stop_limit_ms: 0,
-      finish_batches: False,
+      steer_policy: agent_loop.skip_batches,
       draining: fn() { False },
     )
   #(
