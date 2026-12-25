@@ -73,18 +73,15 @@ watch(
       :aria-label="title"
       @scroll.passive="watchScroll"
     >
-      <div class="mx-auto grid max-w-[46rem] min-w-0 gap-5">
-        <UAlert
+      <div class="mx-auto grid max-w-column min-w-0 gap-6">
+        <ErrorNote
           v-if="chat.readProblem"
-          role="alert"
-          color="error"
-          variant="subtle"
           title="This page may be out of date"
-          :description="chat.readProblem"
+          :text="chat.readProblem"
           :actions="[{ label: 'Read again', onClick: () => void chat.refresh() }]"
         />
         <template v-if="chat.missing">
-          <h2 class="text-xl font-semibold text-highlighted">There is no such conversation</h2>
+          <h2 class="text-lg font-semibold text-highlighted">There is no such conversation</h2>
           <div><UButton to="/">New conversation</UButton></div>
         </template>
         <p v-else-if="!chat.conversation && !chat.readProblem" class="text-muted">Loading…</p>
@@ -97,7 +94,7 @@ watch(
             :parts="[{ type: 'text', text: message.text }]"
             :ui="{
               container: 'pb-0',
-              content: 'max-w-[36rem] rounded-2xl rounded-br-sm bg-tint px-4 py-3 text-default',
+              content: 'bg-elevated px-4 py-3 text-default',
             }"
           >
             <template #content>
@@ -115,7 +112,7 @@ watch(
               />
             </template>
           </UChatMessage>
-          <p v-if="!message.turn" class="justify-self-end text-[0.8125rem] text-muted">
+          <p v-if="!message.turn" class="justify-self-end text-sm text-muted">
             {{ note(message) }}
           </p>
           <TurnView
@@ -133,7 +130,7 @@ watch(
       </div>
     </div>
     <footer v-if="!chat.missing" class="px-3 pt-3 pb-2.5 md:px-6">
-      <div class="mx-auto max-w-[46rem]">
+      <div class="mx-auto max-w-column">
         <MessageBox
           :address="address"
           :turn="chat.liveTurn"

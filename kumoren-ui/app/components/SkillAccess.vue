@@ -57,8 +57,7 @@ useWhenSignedIn(() => {
 </script>
 
 <template>
-  <section class="space-y-2">
-    <h2 class="text-lg font-semibold text-highlighted">Who else may use it</h2>
+  <PageSection title="Who else may use it">
     <p v-if="loaded && !shared.length">Nobody else.</p>
     <ul v-else class="space-y-1">
       <li v-for="change in shared" :key="change.with" class="flex items-center gap-2">
@@ -67,7 +66,7 @@ useWhenSignedIn(() => {
           v-if="mayPublish"
           size="xs"
           color="neutral"
-          variant="subtle"
+          variant="outline"
           :loading="busy"
           @click="give(change.with, false)"
         >
@@ -77,8 +76,15 @@ useWhenSignedIn(() => {
     </ul>
     <form v-if="mayPublish" class="flex gap-2" @submit.prevent="give(other.trim(), true)">
       <UInput v-model="other" aria-label="Scope to share with" placeholder="team/name" />
-      <UButton type="submit" :loading="busy" :disabled="!other.trim()">Share</UButton>
+      <UButton
+        type="submit"
+        color="neutral"
+        variant="outline"
+        :loading="busy"
+        :disabled="!other.trim()"
+        >Share</UButton
+      >
     </form>
-    <p v-if="problem" role="alert" class="text-error">{{ problem }}</p>
-  </section>
+    <ErrorNote v-if="problem" :text="problem" />
+  </PageSection>
 </template>

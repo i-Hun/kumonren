@@ -1,5 +1,6 @@
 <script setup lang="ts">
-defineProps<{ title: string }>()
+/** `large` for a page with a name of its own; a conversation has a line of its text. */
+const { large = false } = defineProps<{ title: string; large?: boolean }>()
 
 const menu = ref(false)
 const route = useRoute()
@@ -12,32 +13,40 @@ watch(
 </script>
 
 <template>
-  <main class="grid h-dvh min-w-0 grid-rows-[auto_minmax(0,1fr)_auto]">
+  <main class="grid h-dvh min-w-0 grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto]">
     <header
-      class="flex min-h-14 flex-wrap items-center gap-3 border-b border-default px-3 py-1.5 md:px-6 md:py-3"
+      class="px-4 md:px-6"
+      :class="large ? 'pt-3 md:pt-10' : 'border-b border-default py-1.5 md:py-3'"
     >
-      <USlideover
-        v-model:open="menu"
-        side="left"
-        title="Menu"
-        description="Pages and your account"
-        :ui="{ content: 'max-w-[17rem]' }"
-      >
-        <UButton
-          color="neutral"
-          variant="ghost"
-          icon="i-lucide-menu"
-          aria-label="Menu"
-          class="md:hidden"
-        />
-        <template #content>
-          <SideMenu />
-        </template>
-      </USlideover>
-      <h1 class="min-w-0 flex-1 truncate text-[1.0625rem] font-semibold text-highlighted">
-        {{ title }}
-      </h1>
-      <UAlert v-if="failure" role="alert" color="error" variant="subtle" :description="failure" />
+      <div class="mx-auto flex min-h-10 max-w-column flex-wrap items-center gap-3">
+        <USlideover
+          v-model:open="menu"
+          side="left"
+          title="Menu"
+          description="Pages and your account"
+          :ui="{ content: 'max-w-menu' }"
+        >
+          <UButton
+            color="neutral"
+            variant="ghost"
+            icon="i-lucide-menu"
+            aria-label="Menu"
+            class="-ml-1.5 md:hidden"
+          />
+          <template #content>
+            <SideMenu />
+          </template>
+        </USlideover>
+        <h1
+          class="min-w-0 flex-1 text-highlighted"
+          :class="
+            large ? 'text-2xl font-extrabold wrap-anywhere' : 'truncate text-base font-semibold'
+          "
+        >
+          {{ title }}
+        </h1>
+        <ErrorNote v-if="failure" :text="failure" />
+      </div>
     </header>
     <slot />
   </main>

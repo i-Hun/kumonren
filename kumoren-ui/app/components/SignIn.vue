@@ -20,20 +20,20 @@ async function signIn() {
 
 <template>
   <main class="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-6 px-4 py-12">
-    <BrandMark />
-    <h1 class="px-2 text-2xl font-semibold text-highlighted">Sign in</h1>
-    <UAlert v-if="failure" role="alert" color="error" variant="subtle" :description="failure" />
+    <BrandMark large />
+    <h1 class="text-lg font-semibold text-highlighted">Sign in</h1>
+    <ErrorNote v-if="failure" :text="failure" />
     <UButton
       v-if="session.way?.kind === 'company'"
       :to="session.way.path"
       external
       size="lg"
-      class="mx-2 justify-center"
+      class="justify-center"
       @click="rememberPage"
     >
       Sign in with your company account
     </UButton>
-    <form v-else class="grid gap-4 px-2" @submit.prevent="signIn">
+    <form v-else class="grid gap-4" @submit.prevent="signIn">
       <UFormField label="Local access token" name="token" required>
         <UInput
           v-model="token"
@@ -46,13 +46,7 @@ async function signIn() {
           class="w-full"
         />
       </UFormField>
-      <UAlert
-        v-if="session.problem"
-        role="alert"
-        color="error"
-        variant="subtle"
-        :description="session.problem"
-      />
+      <ErrorNote v-if="session.problem" :text="session.problem" />
       <UButton type="submit" size="lg" class="justify-center" :loading="asking">Sign in</UButton>
     </form>
   </main>

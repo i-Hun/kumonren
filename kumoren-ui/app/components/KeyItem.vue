@@ -59,9 +59,9 @@ function revoke() {
 </script>
 
 <template>
-  <li class="space-y-1">
-    <div class="flex items-center gap-3">
-      <div class="grow">
+  <li class="space-y-3 py-4 first:pt-0">
+    <div class="flex flex-wrap items-center gap-2">
+      <div class="mb-1 basis-full">
         <span class="font-semibold">{{ entry.name }}</span>
         <p class="text-sm text-muted">
           <template v-if="managed">{{ owner }}</template>
@@ -81,7 +81,7 @@ function revoke() {
         v-if="changeable"
         :aria-label="`Change the limit of ${entry.name}`"
         color="neutral"
-        variant="subtle"
+        variant="outline"
         :disabled="busy"
         @click="chooseLimit"
       >
@@ -91,7 +91,7 @@ function revoke() {
         v-if="changeable"
         :aria-label="`Notifications of ${entry.name}`"
         color="neutral"
-        variant="subtle"
+        variant="outline"
         :disabled="busy"
         @click="chosen = 'notify'"
       >
@@ -100,7 +100,7 @@ function revoke() {
       <UButton
         :aria-label="`Revoke ${entry.name}`"
         color="error"
-        variant="subtle"
+        variant="outline"
         :disabled="busy"
         @click="chosen = 'revoke'"
       >

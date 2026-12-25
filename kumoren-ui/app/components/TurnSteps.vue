@@ -39,9 +39,7 @@ function by(step: Of<'approval'>): string {
 
 <template>
   <details class="group" :open="isLive(turn)">
-    <summary
-      class="flex min-h-9 cursor-pointer list-none items-center gap-2 rounded-md text-sm text-muted"
-    >
+    <summary class="flex min-h-9 cursor-pointer list-none items-center gap-2 text-sm text-muted">
       <UIcon
         name="i-lucide-chevron-right"
         class="size-4.5 group-open:rotate-90 motion-safe:transition-transform"
@@ -50,43 +48,43 @@ function by(step: Of<'approval'>): string {
     </summary>
     <ol
       v-if="turn.steps.length > 0"
-      class="divide-y divide-default rounded-xl border border-default text-sm"
+      class="divide-y divide-default border-y border-default text-sm"
     >
       <li
         v-for="(step, index) in turn.steps"
         :key="index"
-        class="grid grid-cols-[1.125rem_minmax(0,1fr)] gap-x-2.5 gap-y-1 px-3.5 py-2"
+        class="grid grid-cols-[1.125rem_minmax(0,1fr)] gap-x-2.5 gap-y-1 py-2.5"
       >
         <template v-if="step.kind === 'model_call'">
-          <UIcon name="i-lucide-sparkles" class="mt-0.5 size-4.5 text-primary" />
+          <UIcon name="i-lucide-sparkles" class="mt-0.5 size-4.5 text-muted" />
           <span>Model call: {{ step.model }}</span>
           <span v-if="modelNotes[step.outcome]" class="col-start-2 text-muted">
             {{ modelNotes[step.outcome] }}
           </span>
         </template>
         <template v-else-if="step.kind === 'tool_call'">
-          <UIcon name="i-lucide-wrench" class="mt-0.5 size-4.5 text-primary" />
+          <UIcon name="i-lucide-wrench" class="mt-0.5 size-4.5 text-muted" />
           <span>Tool call: {{ step.name }}</span>
-          <code class="col-start-2 text-[0.8125rem] wrap-anywhere whitespace-pre-wrap text-muted">{{
+          <code class="col-start-2 text-sm wrap-anywhere whitespace-pre-wrap text-muted">{{
             step.arguments
           }}</code>
           <pre
             v-if="step.result !== null"
-            class="col-start-2 max-h-60 overflow-auto rounded-lg bg-elevated px-3 py-2 text-[0.8125rem] wrap-anywhere whitespace-pre-wrap"
+            class="col-start-2 max-h-60 overflow-auto rounded-md bg-elevated px-3 py-2 text-sm wrap-anywhere whitespace-pre-wrap"
             >{{ step.result }}</pre>
           <span v-else class="col-start-2 text-muted">{{ toolNotes[step.outcome] }}</span>
         </template>
         <template v-else-if="step.kind === 'document_read'">
-          <UIcon name="i-lucide-file" class="mt-0.5 size-4.5 text-primary" />
+          <UIcon name="i-lucide-file" class="mt-0.5 size-4.5 text-muted" />
           <span>Document read: {{ step.name }}</span>
         </template>
         <template v-else>
-          <UIcon name="i-lucide-user-check" class="mt-0.5 size-4.5 text-primary" />
+          <UIcon name="i-lucide-user-check" class="mt-0.5 size-4.5 text-muted" />
           <span>{{ approvalWords[step.event] }}{{ by(step) }}: {{ step.tool }}</span>
         </template>
       </li>
     </ol>
-    <p v-if="turn.models.length > 0" class="pt-2 text-[0.8125rem] text-muted">
+    <p v-if="turn.models.length > 0" class="pt-2 text-sm text-muted">
       Model: {{ turn.models.join(', ') }}
     </p>
   </details>

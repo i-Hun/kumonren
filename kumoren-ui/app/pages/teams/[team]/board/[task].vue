@@ -71,28 +71,37 @@ useWhenSignedIn(reload)
   <NotFound v-if="missing" />
   <ScrollPage v-else :title="task?.title ?? 'Task'">
     <ULink :to="`/teams/${team}/board`">Board of {{ team }}</ULink>
-    <p v-if="problem" role="alert" class="text-error">{{ problem }}</p>
+    <ErrorNote v-if="problem" :text="problem" />
     <template v-if="task">
       <header class="space-y-2">
         <p class="flex items-center gap-2 text-sm text-muted">
-          <UBadge color="neutral" variant="subtle">{{ task.status }}</UBadge>
+          <UBadge>{{ task.status }}</UBadge>
           Assignee: {{ assigneeName(task.assignee, session.person?.id) }}
         </p>
         <p class="whitespace-pre-wrap">{{ task.body }}</p>
-        <p v-if="task.block" class="whitespace-pre-wrap text-warning">
-          Blocked, {{ reasons[task.block.reason] }}: {{ task.block.note }}
-        </p>
-        <p v-if="task.status === 'running' && run?.state === 'waiting'" class="text-warning">
-          The turn of the agent waits for an approval of an action. It is answered
-          <ULink :to="pathOf({ team, name: run.conversation })" class="underline">
-            in its conversation</ULink
-          >. Approving an action is not accepting the result.
-        </p>
         <p v-if="run" class="text-sm text-muted">
           Latest run of the agent: {{ run.state }}, conversation {{ run.conversation }}, started by
           {{ assigneeName(run.started_by, session.person?.id) }}
         </p>
       </header>
+      <AskingPanel
+        v-if="task.block"
+        icon="i-lucide-hand"
+        :title="`Blocked, ${reasons[task.block.reason]}`"
+      >
+        <p class="whitespace-pre-wrap">{{ task.block.note }}</p>
+      </AskingPanel>
+      <AskingPanel
+        v-if="task.status === 'running' && run?.state === 'waiting'"
+        icon="i-lucide-hand"
+        title="Waiting for an answer"
+      >
+        <p>
+          The turn of the agent waits for an approval of an action. It is answered
+          <ULink :to="pathOf({ team, name: run.conversation })"> in its conversation</ULink>.
+          Approving an action is not accepting the result.
+        </p>
+      </AskingPanel>
       <TaskActions
         :team="team"
         :task="task"
@@ -114,12 +123,11 @@ useWhenSignedIn(reload)
           :cost="goal.cost"
         />
       </template>
-      <section v-if="attempts.length" class="space-y-3">
-        <h2 class="text-lg font-semibold text-highlighted">Attempts</h2>
+      <PageSection v-if="attempts.length" title="Attempts">
         <article v-for="attempt in attempts" :key="attempt.revision" class="space-y-1">
           <h3 class="font-semibold">
             Revision {{ attempt.revision }} by {{ assigneeName(attempt.who, session.person?.id) }}
-            <UBadge v-if="attempt.answer" color="neutral" variant="subtle">
+            <UBadge v-if="attempt.answer">
               {{ answers[attempt.answer] }}
             </UBadge>
           </h3>
@@ -128,7 +136,7 @@ useWhenSignedIn(reload)
             Note: {{ attempt.note }}
           </p>
         </article>
-      </section>
+      </PageSection>
     </template>
   </ScrollPage>
 </template>

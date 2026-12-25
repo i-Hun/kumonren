@@ -53,6 +53,6 @@ useWhenSignedIn(() => {
         </UButton>
       </template>
     </div>
-    <p v-if="problem" role="alert" class="text-error">{{ problem }}</p>
+    <ErrorNote v-if="problem" :text="problem" />
   </ScrollPage>
 </template>

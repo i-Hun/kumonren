@@ -12,8 +12,16 @@ export default defineNuxtConfig({
     head: {
       title: 'Kumoren',
       htmlAttrs: { lang: 'en' },
-      // Without it the browser asks the hub for `/favicon.ico`, which it has not.
-      link: [{ rel: 'icon', href: 'data:,' }],
+      // The mark has no ground of its own, so a dark tab needs the white one.
+      link: [
+        { rel: 'icon', href: '/app/favicon.ico', sizes: '48x48' },
+        ...(['light', 'dark'] as const).map((scheme) => ({
+          rel: 'icon' as const,
+          type: 'image/svg+xml',
+          href: `/app/icon-${scheme === 'light' ? 'black' : 'white'}.svg`,
+          media: `(prefers-color-scheme: ${scheme})`,
+        })),
+      ],
     },
   },
   // `@nuxt/fonts` would fetch fonts from other origins.
@@ -21,7 +29,18 @@ export default defineNuxtConfig({
   // The colors of Nuxt UI belong here and not in `app/app.config.ts`: Nuxt reads
   // that file at run time, too late for the CSS of `modules/static-ui-colors`.
   appConfig: {
-    ui: { colors: { primary: 'teal', neutral: 'slate' } },
+    ui: {
+      // Only an error has a color (DESIGN.md). `main.css` sets the exact values.
+      colors: {
+        primary: 'neutral',
+        secondary: 'neutral',
+        success: 'neutral',
+        info: 'neutral',
+        warning: 'neutral',
+        error: 'red',
+        neutral: 'neutral',
+      },
+    },
   },
   // Its default puts a `<style>` element into the page when the theme changes.
   colorMode: { disableTransition: false },
@@ -32,7 +51,8 @@ export default defineNuxtConfig({
     provider: 'none',
     fallbackToApi: false,
     serverBundle: false,
-    clientBundle: { scan: true },
+    customCollections: [{ prefix: 'kumoren', dir: './app/assets/icons' }],
+    clientBundle: { scan: true, includeCustomCollections: true },
   },
   features: { inlineStyles: false },
   experimental: {

@@ -265,7 +265,8 @@ describe('a card with a goal', () => {
       'Cycle 2',
       'not checked yet',
       'Total cost: $0.005',
-      'Blocked, needs input: goal: the cycle limit',
+      'Blocked, needs input',
+      'goal: the cycle limit',
     ])
       expect(text).toContain(part)
     expect(page!.find('details pre').text()).toBe(`output ${html}`)

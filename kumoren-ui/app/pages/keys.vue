@@ -129,13 +129,12 @@ useWhenSignedIn(load)
       </p>
       <p v-if="!away" role="status">
         Kumoren may not work while you are away, so keys work only while you are signed in.
-        <ULink to="/background" external class="underline">Change this</ULink>
+        <ULink to="/background" external>Change this</ULink>
       </p>
-      <p v-if="problem" role="alert" class="text-error">{{ problem }}</p>
+      <ErrorNote v-if="problem" :text="problem" />
     </section>
 
-    <section v-if="made" class="space-y-2" aria-label="The new key">
-      <h2 class="text-lg font-semibold text-highlighted">{{ made.name }}</h2>
+    <PageSection v-if="made" aria-label="The new key" :title="made.name">
       <p>Copy the key now. Kumoren does not keep it and cannot show it again.</p>
       <div class="flex gap-2">
         <UInput
@@ -144,15 +143,16 @@ useWhenSignedIn(load)
           aria-label="Secret of the key"
           class="grow font-mono"
         />
-        <UButton @click="copy">{{ copied ? 'Copied' : 'Copy' }}</UButton>
+        <UButton icon="i-lucide-copy" @click="copy">{{ copied ? 'Copied' : 'Copy' }}</UButton>
       </div>
-      <pre class="overflow-x-auto text-sm"><code>{{ example }}</code></pre>
-    </section>
+      <pre
+        class="overflow-x-auto rounded-md bg-elevated p-3 text-sm"
+      ><code>{{ example }}</code></pre>
+    </PageSection>
 
-    <section class="space-y-2">
-      <h2 class="text-lg font-semibold text-highlighted">Your keys</h2>
+    <PageSection title="Your keys">
       <p v-if="keys && !keys.length">You have no keys.</p>
-      <ul v-else class="space-y-3">
+      <ul v-else class="divide-y divide-default">
         <KeyItem
           v-for="entry in keys"
           :key="entry.id"
@@ -162,15 +162,14 @@ useWhenSignedIn(load)
           :change="change"
         />
       </ul>
-    </section>
+    </PageSection>
 
-    <section v-if="managed.length" class="space-y-2">
-      <h2 class="text-lg font-semibold text-highlighted">Keys that you manage</h2>
+    <PageSection v-if="managed.length" title="Keys that you manage">
       <p>
         What the agent asks a program with a key of a team, a lead of this team answers. They open
         the conversation at <span class="font-mono">/t/team/key-…</span>
       </p>
-      <ul class="space-y-3">
+      <ul class="divide-y divide-default">
         <KeyItem
           v-for="entry in managed"
           :key="entry.id"
@@ -181,11 +180,10 @@ useWhenSignedIn(load)
           managed
         />
       </ul>
-    </section>
+    </PageSection>
 
-    <section class="space-y-2">
-      <h2 class="text-lg font-semibold text-highlighted">New key</h2>
-      <form class="grid max-w-xl gap-3" @submit.prevent="create">
+    <PageSection title="New key">
+      <form class="grid max-w-xl gap-5" @submit.prevent="create">
         <UFormField label="Name" help="For you, to tell your keys apart.">
           <UInput v-model="name" class="w-full" placeholder="Nightly report" />
         </UFormField>
@@ -212,6 +210,6 @@ useWhenSignedIn(load)
           <UButton type="submit" :loading="busy" :disabled="!valid">Make the key</UButton>
         </div>
       </form>
-    </section>
+    </PageSection>
   </ScrollPage>
 </template>

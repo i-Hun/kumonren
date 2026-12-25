@@ -79,7 +79,7 @@ useWhenSignedIn(() => {
 
 <template>
   <ScrollPage :title="proposal ? `A change to ${proposal.name}` : 'A proposed change'">
-    <p v-if="problem" role="alert" class="text-error">{{ problem }}</p>
+    <ErrorNote v-if="problem" :text="problem" />
     <template v-if="proposal">
       <header>
         <p class="text-sm text-muted">
@@ -91,16 +91,15 @@ useWhenSignedIn(() => {
       <p v-if="proposal.state === 'taken'">Taken as version {{ proposal.version }}.</p>
       <p v-else-if="proposal.state === 'declined'">Declined: {{ proposal.answer }}</p>
       <p v-else>Waiting for a decision.</p>
-      <section class="space-y-2">
-        <h2 class="text-lg font-semibold text-highlighted">Proposed</h2>
+      <PageSection title="Proposed">
         <SkillFiles :files="proposal.files" />
-      </section>
-      <section v-if="before" class="space-y-2">
-        <h2 class="text-lg font-semibold text-highlighted">Before</h2>
+      </PageSection>
+      <PageSection v-if="before" title="Before">
         <SkillFiles :files="before" />
-      </section>
+      </PageSection>
       <section v-if="proposal.state === 'waiting' && mayDecide" class="space-y-2">
-        <p v-if="inUse !== null && inUse > proposal.base" class="text-warning">
+        <p v-if="inUse !== null && inUse > proposal.base" class="font-semibold">
+          <UIcon name="i-lucide-info" class="mr-1.5 inline-block size-5 align-text-bottom" />
           Version {{ inUse }} is in use now. A draft from this change drops what changed since
           version {{ proposal.base }}.
         </p>
@@ -110,7 +109,7 @@ useWhenSignedIn(() => {
           <UButton
             type="submit"
             color="error"
-            variant="subtle"
+            variant="outline"
             :loading="busy"
             :disabled="!answer.trim()"
           >

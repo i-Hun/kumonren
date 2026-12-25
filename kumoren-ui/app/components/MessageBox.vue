@@ -47,19 +47,12 @@ async function send() {
 
 <template>
   <div>
-    <UAlert
-      v-if="chat.actionProblem"
-      role="alert"
-      color="error"
-      variant="subtle"
-      class="mb-3"
-      :description="chat.actionProblem"
-    />
+    <ErrorNote v-if="chat.actionProblem" class="mb-3" :text="chat.actionProblem" />
     <ul v-if="files.length > 0" class="mb-3 flex flex-wrap gap-2" aria-label="Attached files">
       <li v-for="file in files" :key="file.id" class="min-w-0">
         <UButton
           color="neutral"
-          variant="subtle"
+          variant="outline"
           size="sm"
           trailing-icon="i-lucide-x"
           :aria-label="`Remove ${file.name}`"
@@ -73,6 +66,7 @@ async function send() {
     <UChatPrompt
       v-model="text"
       variant="outline"
+      class="message-box"
       aria-label="Message"
       :placeholder="placeholder"
       :disabled="chat.busy === 'send'"

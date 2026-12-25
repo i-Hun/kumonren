@@ -35,13 +35,13 @@ const unlink = () =>
     <p>Get a code and send it to the bot of Kumoren in a private message.</p>
     <div class="flex gap-2">
       <UButton :loading="busy" @click="getCode">Get a code</UButton>
-      <UButton color="neutral" variant="subtle" :loading="busy" @click="unlink">Unlink</UButton>
+      <UButton color="neutral" variant="outline" :loading="busy" @click="unlink">Unlink</UButton>
     </div>
     <p v-if="code">
       Send <code class="font-mono font-semibold">link {{ code }}</code> to the bot within 10
       minutes.
     </p>
     <p v-if="unlinked" role="status">Your Mattermost account is not linked.</p>
-    <p v-if="problem" role="alert" class="text-error">{{ problem }}</p>
+    <ErrorNote v-if="problem" :text="problem" />
   </ScrollPage>
 </template>

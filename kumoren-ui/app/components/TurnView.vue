@@ -11,7 +11,7 @@ defineProps<{
 
 <template>
   <TurnSteps :turn="turn" />
-  <p v-if="liveText" class="text-base wrap-anywhere whitespace-pre-wrap">{{ liveText }}</p>
+  <p v-if="liveText" class="max-w-prose wrap-anywhere whitespace-pre-wrap">{{ liveText }}</p>
   <template v-if="turn.state === 'waiting'">
     <ApprovalCard v-if="turn.approval" :approval="turn.approval" :turn-id="turn.turn_id" />
     <QuestionCard
@@ -35,12 +35,9 @@ defineProps<{
   </template>
   <p v-else-if="turn.state === 'stopping'" class="text-muted">Stopping…</p>
   <p v-else-if="turn.state === 'stopped'" class="text-muted">Stopped.</p>
-  <UAlert
+  <ErrorNote
     v-else-if="turn.state === 'failed'"
-    color="error"
-    variant="subtle"
-    icon="i-lucide-circle-x"
     title="The agent could not finish"
-    :description="`Failed: ${turn.code}`"
+    :text="`Failed: ${turn.code}`"
   />
 </template>

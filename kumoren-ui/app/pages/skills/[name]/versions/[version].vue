@@ -134,6 +134,7 @@ useWhenSignedIn(() => {
           <UButton
             v-if="sha256"
             color="neutral"
+            variant="outline"
             :loading="busy"
             :disabled="unsaved"
             @click="take('submit')"
@@ -144,13 +145,13 @@ useWhenSignedIn(() => {
         </template>
         <template v-else-if="state === 'in_review' && mayPublish">
           <UButton :loading="busy" @click="take('publish')">Publish</UButton>
-          <UButton color="error" variant="subtle" :loading="busy" @click="take('reject')">
+          <UButton color="error" variant="outline" :loading="busy" @click="take('reject')">
             Reject
           </UButton>
         </template>
       </div>
     </template>
     <p v-if="done" role="status">{{ done }}</p>
-    <p v-if="problem" role="alert" class="text-error">{{ problem }}</p>
+    <ErrorNote v-if="problem" :text="problem" />
   </ScrollPage>
 </template>

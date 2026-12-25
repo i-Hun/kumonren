@@ -48,33 +48,37 @@ useWhenSignedIn(search)
     <section class="space-y-3">
       <form class="flex gap-2" @submit.prevent="search">
         <UInput v-model="words" aria-label="Words to look for" class="grow" />
-        <UButton type="submit">Search</UButton>
+        <UButton type="submit" color="neutral" variant="outline">Search</UButton>
       </form>
-      <p v-if="problem" role="alert" class="text-error">{{ problem }}</p>
+      <ErrorNote v-if="problem" :text="problem" />
       <p v-else-if="!found.length">No skill in use was found.</p>
-      <ul v-else class="space-y-2">
-        <li v-for="skill in found" :key="`${skill.scope} ${skill.name}`">
+      <ul v-else class="divide-y divide-default border-y border-default">
+        <li v-for="skill in found" :key="`${skill.scope} ${skill.name}`" class="py-4">
           <ULink :to="skillPage(skill.scope, skill.name)" class="font-semibold">
             {{ skill.name }}
           </ULink>
-          <span class="text-sm text-muted"> {{ skill.scope }}, version {{ skill.version }}</span>
+          <span class="ml-2 text-sm text-muted"
+            >{{ skill.scope }}, version {{ skill.version }}</span
+          >
           <p>{{ skill.description }}</p>
         </li>
       </ul>
     </section>
-    <section v-if="written.length" class="space-y-2">
-      <h2 class="text-lg font-semibold text-highlighted">Skills that you write</h2>
-      <ul class="space-y-1">
-        <li v-for="skill in written" :key="`${skill.scope} ${skill.name}`">
+    <PageSection v-if="written.length" title="Skills that you write">
+      <ul class="divide-y divide-default">
+        <li
+          v-for="skill in written"
+          :key="`${skill.scope} ${skill.name}`"
+          class="py-2.5 first:pt-0"
+        >
           <ULink :to="skillPage(skill.scope, skill.name)">{{ skill.name }}</ULink>
-          <span class="text-sm text-muted">
+          <span class="ml-2 text-sm text-muted">
             {{ skill.scope }}, version {{ skill.version }}, {{ stateWords(skill.state) }}
           </span>
         </li>
       </ul>
-    </section>
-    <section class="space-y-2">
-      <h2 class="text-lg font-semibold text-highlighted">New skill</h2>
+    </PageSection>
+    <PageSection title="New skill">
       <form class="flex flex-wrap gap-2" @submit.prevent="start">
         <UInput v-model="name" aria-label="Name of the new skill" placeholder="name" />
         <UInput v-model="scope" aria-label="Scope of the new skill" :placeholder="ownScope" />
@@ -83,6 +87,6 @@ useWhenSignedIn(search)
       <p class="text-sm text-muted">
         Lowercase letters, digits and single hyphens. A scope is team/name, company or your own.
       </p>
-    </section>
+    </PageSection>
   </ScrollPage>
 </template>

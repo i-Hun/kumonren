@@ -18,8 +18,7 @@ const verdicts: Record<NonNullable<Cycle['verdict']>, string> = {
 </script>
 
 <template>
-  <section class="space-y-3">
-    <h2 class="text-lg font-semibold text-highlighted">Cycles</h2>
+  <PageSection title="Cycles">
     <p class="text-sm text-muted">Total cost: {{ dollars(cost) }}</p>
     <p v-if="!cycles.length">No cycle yet.</p>
     <article
@@ -29,7 +28,7 @@ const verdicts: Record<NonNullable<Cycle['verdict']>, string> = {
     >
       <h3 class="flex items-center gap-2 font-semibold">
         Cycle {{ one.cycle }}<template v-if="several">, attempt {{ one.revision }}</template>
-        <UBadge color="neutral" variant="subtle">
+        <UBadge>
           {{ one.verdict === null ? 'not checked yet' : verdicts[one.verdict] }}
         </UBadge>
       </h3>
@@ -43,5 +42,5 @@ const verdicts: Record<NonNullable<Cycle['verdict']>, string> = {
       </details>
       <p class="text-sm text-muted">Cost: {{ dollars(one.cost_micro) }}</p>
     </article>
-  </section>
+  </PageSection>
 </template>

@@ -7,8 +7,8 @@ defineProps<{ error: NuxtError }>()
 
 <template>
   <UApp>
-    <UContainer class="py-8">
-      <h1 class="text-2xl font-semibold text-highlighted">Something went wrong</h1>
+    <UContainer class="max-w-column space-y-4 py-24">
+      <h1 class="text-2xl font-extrabold text-highlighted">Something went wrong</h1>
       <p>Error {{ error.statusCode }}. Reload the page to try again.</p>
     </UContainer>
   </UApp>

@@ -12,7 +12,7 @@ defineProps<{ address: Address; files: Attached[]; label: string }>()
       <a
         :href="filePath(address, file.id)"
         :download="file.name"
-        class="flex items-center gap-2 rounded-lg border border-default px-2.5 py-1.5 text-sm hover:bg-elevated"
+        class="flex items-center gap-2 rounded-md border border-default px-2.5 py-1.5 text-sm hover:bg-elevated"
       >
         <UIcon name="i-lucide-file-down" class="size-4 shrink-0 text-muted" />
         <span class="min-w-0 truncate">{{ file.name }}</span>

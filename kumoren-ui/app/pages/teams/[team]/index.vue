@@ -69,13 +69,16 @@ useWhenSignedIn(() => {
       <ULink to="/teams">All teams</ULink>
       <ULink :to="`/teams/${team}/board`">Board</ULink>
     </p>
-    <p v-if="problem" role="alert" class="text-error">{{ problem }}</p>
+    <ErrorNote v-if="problem" :text="problem" />
     <template v-if="roster">
-      <section class="space-y-2">
-        <h2 class="text-lg font-semibold text-highlighted">Members</h2>
+      <PageSection title="Members">
         <p v-if="!roster.members.length">Nobody is in this team.</p>
-        <ul v-else class="space-y-2">
-          <li v-for="member in roster.members" :key="member.id" class="flex items-center gap-2">
+        <ul v-else class="divide-y divide-default">
+          <li
+            v-for="member in roster.members"
+            :key="member.id"
+            class="flex items-center gap-2 py-2.5 first:pt-0"
+          >
             <span class="grow">{{ member.name }}</span>
             <USelect
               :model-value="member.role"
@@ -87,7 +90,7 @@ useWhenSignedIn(() => {
             />
             <UButton
               color="neutral"
-              variant="subtle"
+              variant="outline"
               :disabled="busy"
               :aria-label="`Remove ${member.name}`"
               @click="put(member.id, null, member.seen)"
@@ -96,18 +99,16 @@ useWhenSignedIn(() => {
             </UButton>
           </li>
         </ul>
-      </section>
-      <section class="space-y-2">
-        <h2 class="text-lg font-semibold text-highlighted">Add a person</h2>
+      </PageSection>
+      <PageSection title="Add a person">
         <p v-if="!candidates.length">There is nobody to add.</p>
         <form v-else class="flex flex-wrap gap-2" @submit.prevent="add">
           <USelect v-model="added" :items="candidates" aria-label="Person" class="min-w-48" />
           <USelect v-model="addedRole" :items="roles" aria-label="Role" class="w-32" />
           <UButton type="submit" :loading="busy" :disabled="!added">Add</UButton>
         </form>
-      </section>
-      <section class="space-y-2">
-        <h2 class="text-lg font-semibold text-highlighted">History</h2>
+      </PageSection>
+      <PageSection title="History">
         <p v-if="!roster.history.length">No role has changed yet.</p>
         <ul v-else class="space-y-1 text-sm">
           <li v-for="(change, index) in roster.history" :key="index">
@@ -118,7 +119,7 @@ useWhenSignedIn(() => {
             }}
           </li>
         </ul>
-      </section>
+      </PageSection>
     </template>
   </ScrollPage>
 </template>

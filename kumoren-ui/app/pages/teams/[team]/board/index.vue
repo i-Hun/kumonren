@@ -39,22 +39,28 @@ useWhenSignedIn(load)
 <template>
   <NotFound v-if="missing" />
   <ScrollPage v-else :title="`Board of ${team}`">
-    <p v-if="problem" role="alert" class="text-error">{{ problem }}</p>
+    <ErrorNote v-if="problem" :text="problem" />
     <template v-if="tasks">
       <p v-if="!tasks.length">No task yet.</p>
-      <section v-for="group in groups" :key="group.status" class="space-y-2">
-        <h2 class="text-lg font-semibold text-highlighted">{{ group.status }}</h2>
-        <ul class="space-y-1">
-          <li v-for="task in group.tasks" :key="task.id">
-            <ULink :to="`/teams/${team}/board/${encodeURIComponent(task.id)}`">
+      <PageSection v-for="group in groups" :key="group.status" :title="group.status">
+        <ul class="divide-y divide-default">
+          <li
+            v-for="task in group.tasks"
+            :key="task.id"
+            class="flex items-baseline justify-between gap-4 py-2.5 first:pt-0"
+          >
+            <ULink
+              :to="`/teams/${team}/board/${encodeURIComponent(task.id)}`"
+              class="min-w-0 wrap-anywhere"
+            >
               {{ task.title }}
             </ULink>
-            <span class="ml-2 text-sm text-muted">{{
+            <span class="shrink-0 text-sm text-muted">{{
               assigneeName(task.assignee, session.person?.id)
             }}</span>
           </li>
         </ul>
-      </section>
+      </PageSection>
       <TaskCreate :team="team" :tasks="tasks" @answered="load" />
     </template>
   </ScrollPage>

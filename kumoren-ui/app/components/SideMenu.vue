@@ -13,73 +13,29 @@ async function signOut() {
   }
 }
 
-const link = 'flex min-h-10 items-center gap-2.5 rounded-lg px-2.5 py-1.5 hover:bg-accented'
+const pages = computed(() => [
+  { label: 'New conversation', icon: 'i-lucide-plus', to: '/', exact: true },
+  { label: 'Skills', icon: 'i-lucide-book-open', to: '/skills', exact: true },
+  { label: 'Proposed changes', icon: 'i-lucide-git-pull-request', to: '/proposals', exact: true },
+  ...(session.administrator
+    ? [{ label: 'People', icon: 'i-lucide-user-check', to: '/people', exact: true }]
+    : []),
+  { label: 'Teams', icon: 'i-lucide-users', to: '/teams' },
+  { label: 'Keys for programs', icon: 'i-lucide-key-round', to: '/keys', exact: true },
+  { label: 'Your accounts', icon: 'i-lucide-plug', to: '/connections', exact: true },
+  ...(agents.value?.mattermost
+    ? [{ label: 'Mattermost', icon: 'i-lucide-link', to: '/mattermost' }]
+    : []),
+  ...(agents.value?.company_sign_in
+    ? [{ label: 'Work while you are away', icon: 'i-lucide-moon', to: '/background' }]
+    : []),
+])
 </script>
 
 <template>
-  <div class="flex h-full flex-col gap-4 bg-muted px-3 py-3.5">
-    <BrandMark />
-    <nav aria-label="Main" class="grid gap-0.5">
-      <NuxtLink to="/" :class="link" exact-active-class="bg-tint font-semibold text-primary">
-        <UIcon name="i-lucide-plus" class="size-4.5" />
-        New conversation
-      </NuxtLink>
-      <NuxtLink to="/skills" :class="link" exact-active-class="bg-tint font-semibold text-primary">
-        <UIcon name="i-lucide-book-open" class="size-4.5" />
-        Skills
-      </NuxtLink>
-      <NuxtLink
-        to="/proposals"
-        :class="link"
-        exact-active-class="bg-tint font-semibold text-primary"
-      >
-        <UIcon name="i-lucide-git-pull-request" class="size-4.5" />
-        Proposed changes
-      </NuxtLink>
-      <NuxtLink
-        v-if="session.administrator"
-        to="/people"
-        :class="link"
-        exact-active-class="bg-tint font-semibold text-primary"
-      >
-        <UIcon name="i-lucide-user-check" class="size-4.5" />
-        People
-      </NuxtLink>
-      <NuxtLink to="/teams" :class="link" active-class="bg-tint font-semibold text-primary">
-        <UIcon name="i-lucide-users" class="size-4.5" />
-        Teams
-      </NuxtLink>
-      <NuxtLink to="/keys" :class="link" exact-active-class="bg-tint font-semibold text-primary">
-        <UIcon name="i-lucide-key-round" class="size-4.5" />
-        Keys for programs
-      </NuxtLink>
-      <NuxtLink
-        to="/connections"
-        :class="link"
-        exact-active-class="bg-tint font-semibold text-primary"
-      >
-        <UIcon name="i-lucide-plug" class="size-4.5" />
-        Your accounts
-      </NuxtLink>
-      <NuxtLink
-        v-if="agents?.mattermost"
-        to="/mattermost"
-        :class="link"
-        active-class="bg-tint font-semibold text-primary"
-      >
-        <UIcon name="i-lucide-link" class="size-4.5" />
-        Mattermost
-      </NuxtLink>
-      <NuxtLink
-        v-if="agents?.company_sign_in"
-        to="/background"
-        :class="link"
-        active-class="bg-tint font-semibold text-primary"
-      >
-        <UIcon name="i-lucide-moon" class="size-4.5" />
-        Work while you are away
-      </NuxtLink>
-    </nav>
+  <div class="flex h-full flex-col gap-6 bg-muted px-3 py-4">
+    <BrandMark class="px-2" />
+    <UNavigationMenu aria-label="Main" orientation="vertical" :items="pages" />
     <!-- The list of conversations goes here. -->
     <div class="min-h-0 flex-1 overflow-y-auto" />
     <div class="flex items-center justify-between gap-2 border-t border-default px-2.5 pt-2">

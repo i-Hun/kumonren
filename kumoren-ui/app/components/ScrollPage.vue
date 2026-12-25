@@ -5,9 +5,9 @@ useHead({ title: () => `${title} · Kumoren` })
 </script>
 
 <template>
-  <PageFrame :title="title">
-    <div class="overflow-y-auto px-4 py-5 md:px-6">
-      <div class="mx-auto max-w-[46rem] space-y-6">
+  <PageFrame :title="title" large>
+    <div class="overflow-y-auto px-4 pt-6 pb-16 md:px-6">
+      <div class="mx-auto max-w-column space-y-10">
         <slot />
       </div>
     </div>

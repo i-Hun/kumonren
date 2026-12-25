@@ -32,15 +32,15 @@ async function open(sent: Address) {
 <template>
   <PageFrame title="New conversation">
     <div class="overflow-y-auto px-4 py-5 md:px-6">
-      <div class="mx-auto grid min-h-full max-w-[46rem] content-center gap-5">
-        <h2 class="text-2xl font-semibold text-balance text-highlighted">
+      <div class="mx-auto grid min-h-full max-w-column content-center gap-5">
+        <h2 class="text-2xl font-extrabold text-balance text-highlighted">
           What should the agent do?
         </h2>
-        <p class="text-muted">It asks you before it sends anything.</p>
+        <p class="text-lg text-muted">It asks you before it sends anything.</p>
       </div>
     </div>
     <footer class="px-3 pt-3 pb-2.5 md:px-6">
-      <div class="mx-auto max-w-[46rem]">
+      <div class="mx-auto max-w-column">
         <MessageBox :address="address" draft="new" placeholder="Describe the task" @sent="open">
           <USelect
             v-if="choices.length > 1 || chat.nextTeam !== null"

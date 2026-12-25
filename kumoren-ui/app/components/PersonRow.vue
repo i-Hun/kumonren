@@ -18,7 +18,7 @@ const askedOn = computed(() =>
 </script>
 
 <template>
-  <li class="flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+  <li class="flex flex-col gap-2 py-4 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
     <div class="min-w-0">
       <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
         <strong class="min-w-0 font-semibold wrap-anywhere text-highlighted">{{
@@ -26,7 +26,7 @@ const askedOn = computed(() =>
         }}</strong>
         <!-- Plain words: a badge looks like the button "Shut out" beside it. -->
         <span v-if="person.administrator" class="text-sm">Administrator</span>
-        <span v-if="person.access === 'shut_out'" class="text-sm text-error">Shut out</span>
+        <span v-if="person.access === 'shut_out'" class="text-sm font-semibold">Shut out</span>
       </div>
       <p class="text-sm wrap-anywhere text-muted">{{ person.subject }}</p>
       <p v-if="waiting" class="text-sm text-muted">
@@ -37,7 +37,7 @@ const askedOn = computed(() =>
       <UButton
         v-if="person.access !== 'admitted'"
         :color="waiting ? 'primary' : 'neutral'"
-        :variant="waiting ? 'solid' : 'subtle'"
+        :variant="waiting ? 'solid' : 'outline'"
         :aria-label="`${letIn} ${person.name}`"
         :loading="running === 'in'"
         :disabled="waits"
@@ -48,7 +48,7 @@ const askedOn = computed(() =>
       <UButton
         v-if="person.access !== 'shut_out'"
         color="neutral"
-        variant="subtle"
+        variant="outline"
         :aria-label="`Shut out ${person.name}`"
         :loading="running === 'out'"
         :disabled="waits"
