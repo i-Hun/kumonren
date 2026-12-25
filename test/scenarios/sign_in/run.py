@@ -52,6 +52,12 @@ def query(address):
     return dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(address).query))
 
 
+def signed_in(stack, name):
+    browser = Browser(stack)
+    browser.sign_in(name, PASSWORDS[name])
+    return browser
+
+
 def a_person_signs_in(stack):
     ada = Browser(stack)
     first = ada.open(f"{HUB}/")
@@ -214,6 +220,10 @@ class Keycloak:
         [person] = self.call("GET", f"users?username={name}&exact=true")
         self.call("PUT", f"users/{person['id']}", person | {"enabled": False})
 
+    def end_sessions(self, name):
+        [person] = self.call("GET", f"users?username={name}&exact=true")
+        self.call("POST", f"users/{person['id']}/logout")
+
 
 def sign_out(stack, bob):
     stolen = dict(bob.cookies["hub.test"])
@@ -313,7 +323,8 @@ def main():
         bob = a_stolen_code(stack)
         the_provider_confirms(stack, ada, other)
         a_silent_provider(stack, ada)
-        keys.scenario(stack, ada, bob)
+        keys.scenario(stack, ada, bob, lambda: signed_in(stack, "eve"),
+                      lambda name: Keycloak(stack, Browser(stack)).end_sessions(name))
         work_without_a_browser(stack, ada)
         access_is_taken_away(stack, ada, other)
         # Bob was there all the time and nobody touched him.

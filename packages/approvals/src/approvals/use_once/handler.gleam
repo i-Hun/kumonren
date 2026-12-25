@@ -5,10 +5,13 @@ import approvals/domain
 import approvals/ports
 import gleam/result
 
+/// The action that is about to run, not the one that was asked about. The rules
+/// compare them.
 pub type Command {
   Command(request_id: String, turn_id: String, tool: String, arguments: String)
 }
 
+/// Only `Ok(Nil)` permits the action.
 pub fn handle(
   store: ports.Store,
   command: Command,
