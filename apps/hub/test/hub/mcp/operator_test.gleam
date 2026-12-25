@@ -55,17 +55,17 @@ pub fn a_server_is_published_keyed_and_switched_off_test() -> Nil {
   let assert Error(problem) =
     operator.run(
       db,
-      fn() { Error(settings.NoGoodSecret("KUMOREN_MCP_SECRET")) },
+      fn() { Error(settings.NoGoodSecret("KUMONREN_MCP_SECRET")) },
       no_airflow(),
       Change(admin, "company", name, KeepKey("authorization", file)),
     )
   assert operator.failure_to_string(problem)
-    == "KUMOREN_MCP_SECRET is not set or too short"
+    == "KUMONREN_MCP_SECRET is not set or too short"
   // Under a new secret the same key is sealed again, once.
   let changed = fn() {
     mcp_hub.vault(string.repeat("n", 32))
     |> result.try(mcp_hub.rotation.accepting(_, string.repeat("s", 32)))
-    |> result.replace_error(settings.NoGoodSecret("KUMOREN_MCP_SECRET"))
+    |> result.replace_error(settings.NoGoodSecret("KUMONREN_MCP_SECRET"))
   }
   let assert Ok(report) = operator.run(db, changed, no_airflow(), ResealKeys)
   assert string.starts_with(report, "Sealed again: ")
@@ -137,11 +137,11 @@ pub fn what_was_read_from_a_server_can_be_published_test() -> Nil {
       vault,
       operator.Airflows(..no_airflow(), sign_in: fn(address) {
         assert address == url
-        Some(json.object([#("client_id", json.string("kumoren"))]))
+        Some(json.object([#("client_id", json.string("kumonren"))]))
       }),
       ReadServer(url, Some(#("x-key", file))),
     )
-  assert string.contains(signed, "\"key\":{\"client_id\":\"kumoren\"}")
+  assert string.contains(signed, "\"key\":{\"client_id\":\"kumonren\"}")
   // What the server hides shows.
   assert string.contains(
     text,

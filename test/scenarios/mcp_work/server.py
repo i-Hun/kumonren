@@ -1,6 +1,6 @@
 """An MCP server with a repository of two files, in WireMock. Its tools have the
 names and the fields of the server of GitLab, which speaks 2025-11-25 and wants a
-key. Kumoren knows none of them."""
+key. Kumonren knows none of them."""
 
 import json
 

@@ -41,13 +41,13 @@ class Turn:
 
     def person(self, method, path, body=None):
         return ask("SCENARIO_HUB_PORT", method, f"/api/v1/sessions/{self.session}{path}", body, {
-            "authorization": f"Bearer {self.stack.settings['KUMOREN_TOKEN']}",
+            "authorization": f"Bearer {self.stack.settings['KUMONREN_TOKEN']}",
             "idempotency-key": "message"})
 
     def claim(self):
         Turn.count += 1
         status, text = ask("SCENARIO_HUB_PORT", "POST", "/internal/v1/turns/claim", {}, {
-            "authorization": f"Bearer {self.stack.settings['KUMOREN_ENGINE_TOKEN']}",
+            "authorization": f"Bearer {self.stack.settings['KUMONREN_ENGINE_TOKEN']}",
             "idempotency-key": f"claim-{Turn.count}"})
         same(status, 200, f"a claim: {text}")
         self.id, self.token = json.loads(text)["turn_id"], json.loads(text)["token"]
@@ -86,7 +86,7 @@ class Turn:
         """The gateway without the hub in front of it."""
         name = tool.replace("/", "_")
         protocol = servers.OLD if tool.startswith("old/") else servers.NEW
-        meta = {"kumoren.dev/call": call_id}
+        meta = {"kumonren.dev/call": call_id}
         if protocol == servers.NEW:
             field = "io.modelcontextprotocol/"
             meta |= {f"{field}protocolVersion": protocol, f"{field}clientCapabilities": {},
@@ -97,7 +97,7 @@ class Turn:
             "accept": "application/json, text/event-stream",
             "authorization": f"Bearer {token or self.token}",
             "mcp-protocol-version": protocol, "mcp-method": "tools/call", "mcp-name": name,
-            **({"x-kumoren-key": key} if key else {})})
+            **({"x-kumonren-key": key} if key else {})})
 
     def end(self):
         same(self.engine("fail", {"code": "scenario_over"})[0], 200, "the end of a turn")
@@ -253,12 +253,12 @@ def an_older_server(stack):
     same(len(greeted), 2, "greetings")
     for request in opened + greeted + calls + ended:
         same(header(request, "authorization"), OLD_KEY, "the key of an older server")
-        same(header(request, "x-kumoren-key"), None, "the header of the gateway at a server")
+        same(header(request, "x-kumonren-key"), None, "the header of the gateway at a server")
     # A key for another address, as when the gateway has not read of a move yet.
     turn.straight("old/find", "c3", key="0123456789abcdef Bearer other")
     [greeting] = seen("initialize")
     same(header(greeting, "authorization"), None, "a key for another address")
-    same(header(greeting, "x-kumoren-key"), None, "the header of the gateway at a server")
+    same(header(greeting, "x-kumonren-key"), None, "the header of the gateway at a server")
     sent(0, "a call of an older server past the hub, and no key for another address")
     turn.end()
 
@@ -312,7 +312,7 @@ def a_secret_of_a_server(stack):
     schema allows. Looks into what the hub sent to the provider (ADR-0047, row 6)."""
     stack.start_engine()
     session = "/api/v1/sessions/secret"
-    person = {"authorization": f"Bearer {stack.settings['KUMOREN_TOKEN']}",
+    person = {"authorization": f"Bearer {stack.settings['KUMONREN_TOKEN']}",
               "idempotency-key": "message"}
     status, text = ask("SCENARIO_HUB_PORT", "POST", f"{session}/messages",
                        {"text": "Look up the customers"}, person)

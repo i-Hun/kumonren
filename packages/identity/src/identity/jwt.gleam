@@ -41,7 +41,7 @@ pub type OpenError {
 }
 
 /// The version keeps this use of the secret apart from any other.
-const context = "kumoren.turn.v2"
+const context = "kumonren.turn.v2"
 
 /// The secret itself never signs. The same secret always gives the same pair,
 /// so an installation keeps one secret and no key file.

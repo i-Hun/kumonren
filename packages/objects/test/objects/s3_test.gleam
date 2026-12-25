@@ -57,7 +57,7 @@ fn bucket(url: String) -> objects.Bucket {
     objects.settings(
       url:,
       region: "garage",
-      bucket: "kumoren",
+      bucket: "kumonren",
       access_key: "GK1",
       secret_key: "secret",
     )
@@ -68,7 +68,7 @@ pub fn an_object_goes_out_whole_under_its_name_test() -> Nil {
   use bucket, got <- answering(200, "")
   let content = <<0, 255, 10, 13>>
   assert bucket.put("a-1", content) == Ok(Nil)
-  let assert Ok(#(Put, "/kumoren/a-1", host, sent)) = process.receive(got, 0)
+  let assert Ok(#(Put, "/kumonren/a-1", host, sent)) = process.receive(got, 0)
   assert sent == content
   assert string.starts_with(host, "localhost:")
   assert process.receive(got, 0) == Error(Nil)
@@ -77,7 +77,7 @@ pub fn an_object_goes_out_whole_under_its_name_test() -> Nil {
 pub fn an_object_comes_back_test() -> Nil {
   use bucket, got <- answering(200, "bytes")
   assert bucket.get("a-1") == Ok(Some(<<"bytes":utf8>>))
-  let assert Ok(#(Get, "/kumoren/a-1", _, <<>>)) = process.receive(got, 0)
+  let assert Ok(#(Get, "/kumonren/a-1", _, <<>>)) = process.receive(got, 0)
   Nil
 }
 
@@ -90,23 +90,27 @@ pub fn an_object_that_is_not_there_is_no_failure_test() -> Nil {
 pub fn a_deleted_object_test() -> Nil {
   use bucket, got <- answering(204, "")
   assert bucket.delete("a-1") == Ok(Nil)
-  let assert Ok(#(Delete, "/kumoren/a-1", _, _)) = process.receive(got, 0)
+  let assert Ok(#(Delete, "/kumonren/a-1", _, _)) = process.receive(got, 0)
   Nil
 }
 
 pub fn a_list_names_the_objects_test() -> Nil {
   use bucket, got <- answering(
     200,
-    "<?xml version=\"1.0\"?><ListBucketResult><Name>kumoren</Name><Contents>"
+    "<?xml version=\"1.0\"?><ListBucketResult><Name>kumonren</Name><Contents>"
       <> "<Key>a-1</Key><Size>4</Size></Contents><Contents><Size>4</Size>"
       <> "<Key>b-2</Key></Contents></ListBucketResult>",
   )
   assert bucket.list("") == Ok(["a-1", "b-2"])
-  let assert Ok(#(Get, "/kumoren?list-type=2&max-keys=1000", _, _)) =
+  let assert Ok(#(Get, "/kumonren?list-type=2&max-keys=1000", _, _)) =
     process.receive(got, 0)
   let assert Ok(_) = bucket.list("b-2")
-  let assert Ok(#(_, "/kumoren?list-type=2&max-keys=1000&start-after=b-2", _, _)) =
-    process.receive(got, 0)
+  let assert Ok(#(
+    _,
+    "/kumonren?list-type=2&max-keys=1000&start-after=b-2",
+    _,
+    _,
+  )) = process.receive(got, 0)
   Nil
 }
 
@@ -116,7 +120,7 @@ pub fn a_check_uses_everything_and_leaves_nothing_test() -> Nil {
   let assert Ok(#(Put, path, _, _)) = process.receive(got, 0)
   let assert Ok(#(Get, second, _, _)) = process.receive(got, 0)
   let assert Ok(#(Delete, third, _, _)) = process.receive(got, 0)
-  let assert Ok(#(Get, "/kumoren?list-type=2&max-keys=1000", _, _)) =
+  let assert Ok(#(Get, "/kumonren?list-type=2&max-keys=1000", _, _)) =
     process.receive(got, 0)
   assert [second, third] == [path, path]
 }

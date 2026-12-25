@@ -1,6 +1,6 @@
 # ADR-0088: A server is taken as it is
 
-Status: proposed 2026-12-25, together with its code. Needed by [#291](https://github.com/i-Hun/kumoren/issues/291): the MCP server of GitHub as GitLab's in #247. Builds on [ADR-0060](0060-calls-from-a-file.md) and [ADR-0063](0063-keys-of-persons.md).
+Status: proposed 2026-12-25, together with its code. Needed by [#291](https://github.com/i-Hun/kumonren/issues/291): the MCP server of GitHub as GitLab's in #247. Builds on [ADR-0060](0060-calls-from-a-file.md) and [ADR-0063](0063-keys-of-persons.md).
 
 ## Context
 GitHub and its MCP server differ from GitLab in four ways. Its provider gives no client without a secret. It reports a refusal with status 200. Its server wants the owner and the repository of a call repeated in headers in the revision 2026-07-28. And it returns a file inside its answer, not as a text.

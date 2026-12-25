@@ -15,7 +15,7 @@ import hub/company.{type Problem, Invalid, Missing, Served}
 import hub/mcp/settings
 import hub/routes
 
-const setting_name = "KUMOREN_AIRFLOW"
+const setting_name = "KUMONREN_AIRFLOW"
 
 /// Of the name of a server in the catalog.
 const name_characters = "abcdefghijklmnopqrstuvwxyz0123456789-"
@@ -93,7 +93,7 @@ fn check(one: Installation) -> Result(Nil, Problem) {
     uri.parse(public_url)
     |> result.map(fn(address) { uri.path_segments(address.path) })
     |> result.unwrap([])
-    |> list.append(["kumoren", name, "authorize"])
+    |> list.append(["kumonren", name, "authorize"])
   case routes.find(path) {
     Some(_) -> Error(Served(setting_name))
     None -> Ok(Nil)

@@ -19,7 +19,7 @@ const service = "/agentgateway.dev.ext_mcp.ExtMcp/"
 
 /// How each no begins, for `mcp_calls`: the client gets it as the answer of a
 /// tool that failed.
-const refused = "kumoren refused: "
+const refused = "kumonren refused: "
 
 /// Statuses of gRPC. To the gateway each of them is a no.
 const invalid_argument = 3

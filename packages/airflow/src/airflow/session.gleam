@@ -91,7 +91,7 @@ pub fn accepting(sealer: Sealer, previous: String, name: String) -> Sealer {
 }
 
 fn key_of(secret: String, name: String) -> fn() -> BitArray {
-  let use_for = <<"kumoren.airflow\n":utf8, name:utf8>>
+  let use_for = <<"kumonren.airflow\n":utf8, name:utf8>>
   let key = crypto.hmac(use_for, crypto.Sha256, <<secret:utf8>>)
   fn() { key }
 }

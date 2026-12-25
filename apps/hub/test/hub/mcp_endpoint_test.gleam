@@ -1,4 +1,4 @@
-//// Kumoren as an MCP server (ADR-0085), with a key of a program.
+//// Kumonren as an MCP server (ADR-0085), with a key of a program.
 
 import gleam/dynamic/decode
 import gleam/erlang/process
@@ -244,7 +244,10 @@ pub fn waiting_ends_when_a_person_is_needed_and_shows_no_card_test() -> Nil {
   assert timestamp.difference(before, timestamp.system_time())
     |> duration.to_seconds
     <. 10.0
-  assert string.contains(shown, "\"state\":\"waiting_for_a_person_in_kumoren\"")
+  assert string.contains(
+    shown,
+    "\"state\":\"waiting_for_a_person_in_kumonren\"",
+  )
   // Nothing to answer the approval with.
   let assert [card] =
     send_support.cards(context, key_support.full(key, "orders"))

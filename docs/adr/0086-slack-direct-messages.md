@@ -1,6 +1,6 @@
 # ADR-0086: Slack is the same bot over Socket Mode
 
-Status: proposed 2026-12-25. For [#298](https://github.com/i-Hun/kumoren/issues/298).
+Status: proposed 2026-12-25. For [#298](https://github.com/i-Hun/kumonren/issues/298).
 
 ## Context
 A company on Slack should reach its personal agents as a company on Mattermost does ([ADR-0055](0055-mattermost-direct-messages.md)). Slack is a service outside the company. It sends each message once it is written; its history leaves out replies in threads and, without events, one call for each channel every few seconds is far over its limits.
@@ -29,13 +29,13 @@ A company on Slack should reach its personal agents as a company on Mattermost d
 
 ```yaml
 display_information:
-  name: Kumoren
+  name: Kumonren
 features:
   app_home:
     messages_tab_enabled: true
     messages_tab_read_only_enabled: false
   bot_user:
-    display_name: Kumoren
+    display_name: Kumonren
 oauth_config:
   scopes:
     bot: [chat:write, im:history, files:read, files:write]
@@ -45,7 +45,7 @@ settings:
   socket_mode_enabled: true
 ```
 
-2. Under *Basic Information*, create an app-level token with the scope `connections:write`: `KUMOREN_SLACK_APP_TOKEN` (`xapp-…`).
-3. Install the app to the workspace and copy the bot token: `KUMOREN_SLACK_BOT_TOKEN` (`xoxb-…`). The hub needs both and no Mattermost settings.
+2. Under *Basic Information*, create an app-level token with the scope `connections:write`: `KUMONREN_SLACK_APP_TOKEN` (`xapp-…`).
+3. Install the app to the workspace and copy the bot token: `KUMONREN_SLACK_BOT_TOKEN` (`xoxb-…`). The hub needs both and no Mattermost settings.
 4. With company sign-in, step 3 of ADR-0055 applies.
 5. Each person opens `/app/mattermost`, gets a code and writes `link CODE` to the app.

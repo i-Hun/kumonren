@@ -115,7 +115,7 @@ pub fn spans(body: String) -> List(Span) {
   let scope = {
     use name <- decode.subfield(["scope", "name"], decode.string)
     use spans <- decode.field("spans", decode.list(span_decoder()))
-    assert name == "kumoren"
+    assert name == "kumonren"
     decode.success(spans)
   }
   let resource = {
@@ -124,7 +124,7 @@ pub fn spans(body: String) -> List(Span) {
       attributes_decoder(),
     )
     use scopes <- decode.field("scopeSpans", decode.list(scope))
-    assert attributes == dict.from_list([#("service.name", "kumoren-hub")])
+    assert attributes == dict.from_list([#("service.name", "kumonren-hub")])
     decode.success(list.flatten(scopes))
   }
   let decoder = decode.at(["resourceSpans"], decode.list(resource))
