@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { readAnswer } from '../../app/utils/answer'
+import { sizeText, splitMessage } from '../../app/utils/attached'
 import { costText, dollars } from '../../app/utils/money'
 import { createOutbox } from '../../app/utils/outbox'
 import { stepsTitle } from '../../app/utils/turnState'
@@ -12,6 +13,28 @@ describe('money', () => {
     expect(dollars(1_500_001)).toBe('$1.500001')
     expect(costText({ settled_micro: 2100, held_micro: 0 })).toBe('$0.0021')
     expect(costText({ settled_micro: 2100, held_micro: 3000 })).toBe('$0.0021 + $0.003 held')
+  })
+})
+
+describe('a message with files', () => {
+  const id = 'a'.repeat(32)
+  const line = (name: string) => `[attached file ${id}: ${name}, 12 bytes]`
+  const file = (name: string) => ({ id, name, bytes: 12 })
+
+  it('is its text and its files', () => {
+    expect(splitMessage('Hello')).toEqual({ text: 'Hello', files: [] })
+    expect(splitMessage(`Read\n\n${line('a, 1 bytes]')}\n${line('b')}`)).toEqual({
+      text: 'Read',
+      files: [file('a, 1 bytes]'), file('b')],
+    })
+    expect(splitMessage(line('a'))).toEqual({ text: '', files: [file('a')] })
+    // Only the end is from the hub.
+    const quoted = `${line('a')}\nWhat is this?`
+    expect(splitMessage(quoted)).toEqual({ text: quoted, files: [] })
+  })
+
+  it('tells how large they are', () => {
+    expect([999, 1000, 1_500_000].map(sizeText)).toEqual(['999 B', '1 KB', '1.5 MB'])
   })
 })
 

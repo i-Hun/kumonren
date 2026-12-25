@@ -60,6 +60,9 @@ useWhenSignedIn(load)
           <div class="grow">
             <span class="font-semibold">{{ one.server }}</span>
             <p class="text-sm text-muted">{{ one.description || 'Not for you any more.' }}</p>
+            <p v-if="one.at_sign_in && !one.connected" class="text-sm text-muted">
+              Kumoren connects it when you sign in the next time.
+            </p>
           </div>
           <UButton
             v-if="one.description"
@@ -71,14 +74,14 @@ useWhenSignedIn(load)
             {{ one.connected ? 'Connect again' : 'Connect' }}
           </UButton>
           <UButton
-            v-if="one.connected"
-            :aria-label="`Disconnect ${one.server}`"
+            v-if="one.connected || one.at_sign_in"
+            :aria-label="`${one.connected ? 'Disconnect' : 'Leave out'} ${one.server}`"
             color="neutral"
             variant="subtle"
             :disabled="busy"
             @click="disconnect(one.server)"
           >
-            Disconnect
+            {{ one.connected ? 'Disconnect' : 'Leave out' }}
           </UButton>
         </li>
       </ul>

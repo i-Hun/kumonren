@@ -9,6 +9,7 @@ import gleam/string
 import hub/action_log_support as log
 import hub/api_session_support
 import hub/company_people
+import hub/key_support
 import hub/support
 import people
 import wisp.{type Request}
@@ -49,6 +50,21 @@ pub fn a_role_is_given_and_taken_and_the_reading_is_recorded_test() -> Nil {
   // The history names the person still, the members do not.
   let assert Ok(#(listed, _)) = string.split_once(after, "\"candidates\":")
   assert !string.contains(listed, other)
+}
+
+/// A key of a team has a role there and is no member of it: nobody can let it in
+/// again once it is taken out. Its keys have a page of their own.
+pub fn a_key_of_a_team_is_not_listed_as_its_member_test() -> Nil {
+  use db <- support.with_database
+  use admin <- company_people.with_administrator(db)
+  let context = support.hub(db, None)
+  let team = company_people.team_of(db, admin, people.local_user.id)
+  company_people.lead(db, admin, team, people.local_user.id)
+  let key = key_support.team_key(context, admin, team)
+  let assert #(200, answer) =
+    support.send(context, request(Get, "teams/" <> team <> "/members"))
+  let assert Ok(#(members, _)) = string.split_once(answer, "\"candidates\":")
+  assert !string.contains(members, key.principal)
 }
 
 pub fn a_team_that_one_may_not_manage_looks_missing_test() -> Nil {

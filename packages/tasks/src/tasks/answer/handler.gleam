@@ -6,6 +6,7 @@ import tasks/checks
 import tasks/domain
 import tasks/ports
 
+/// The caller has checked that it is the owner who answers.
 pub fn handle(
   store: ports.Store,
   attempt: domain.Attempt,

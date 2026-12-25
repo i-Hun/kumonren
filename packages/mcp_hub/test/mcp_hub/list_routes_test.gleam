@@ -64,6 +64,7 @@ pub fn a_server_with_personal_keys_takes_them_in_one_header_test() -> Nil {
       token_endpoint: "https://login.example/token",
       client_id: "kumoren",
       scope: "mcp",
+      at_sign_in: True,
     )
   let header = Some("authorization")
   assert catalog_support.store_of([#("mail", mail)])

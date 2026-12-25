@@ -11,6 +11,7 @@ import gleam/string
 import hub/action_log_support
 import hub/company_people
 import hub/context.{type Context, Context}
+import hub/key_support
 import hub/router
 import hub/support
 import people.{type Person}
@@ -310,4 +311,26 @@ pub fn the_pages_need_a_session_and_keep_the_headers_test() -> Nil {
     )
   let assert #(200, home) = get(ctx, who, "/")
   assert string.contains(home, "href=\"/teams\"")
+}
+
+/// A lead would remove a member that they do not know, and could not add it
+/// again.
+pub fn a_program_of_the_team_is_no_member_to_manage_test() -> Nil {
+  use ctx, db <- with_hub
+  use admin <- company_people.with_administrator(db)
+  let lead = sign_in(db, "Lena Lead")
+  let team = company_people.team_of(db, admin, lead.person.id)
+  let assert Ok(_) =
+    rights.change_role(
+      rights.postgres(db),
+      scope: "team/" <> team,
+      member: lead.person.id,
+      role: Some(rights.Lead),
+      seen: 1,
+      person: admin,
+    )
+  let key = key_support.team_key(ctx, admin, team)
+  let assert #(200, page) = get(ctx, lead, "/teams/" <> team)
+  assert string.contains(page, "value=\"2:" <> lead.person.id <> "\"")
+  assert !string.contains(page, "value=\"1:" <> key.principal <> "\"")
 }

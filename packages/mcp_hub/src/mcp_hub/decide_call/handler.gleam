@@ -84,7 +84,7 @@ pub fn handle(
       command.token,
       catalog.reference(name, tool_name),
       command.params,
-      tool.mode == catalog.Ask,
+      catalog.asks(tool),
     )
     |> result.map_error(Caller),
   )

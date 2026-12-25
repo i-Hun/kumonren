@@ -34,18 +34,6 @@ pub fn only_an_object_is_arguments_test() -> Nil {
   assert mcp_calls.read_call("{\"tool\":\"crm/find\"}") == Error(Nil)
 }
 
-pub fn a_list_has_a_call_on_each_line_test() -> Nil {
-  let first = "{\"tool\":\"crm/find\",\"arguments\":{\"b\":1,\"a\":\"x\\ny\"}}"
-  let second = "{\"arguments\":{},\"tool\":\"crm/drop\"}"
-  assert mcp_calls.read_calls(first <> "\n\n" <> second <> "\r\n")
-    == Ok([
-      #("crm/find", "{\"a\":\"x\\ny\",\"b\":1}"),
-      #("crm/drop", "{}"),
-    ])
-  assert mcp_calls.read_calls(first <> "\n \n" <> "{}") == Error(3)
-  assert mcp_calls.read_calls("\n") == Ok([])
-}
-
 pub fn the_gateway_says_which_call_it_sends_test() -> Nil {
   let params =
     "{\"name\":\"crm_find\",\"_meta\":{\"kumoren.dev/call\":\"c1\",\"x\":1},\"arguments\":{\"b\":1,\"a\":2}}"

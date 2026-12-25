@@ -4,10 +4,12 @@ import approvals/domain
 import approvals/ports
 import gleam/result
 
+/// `turn_id` is the turn that asked. No other one may take the question back.
 pub type Command {
   Command(request_id: String, turn_id: String)
 }
 
+/// A repeat is no error. A yes that was already used cannot be taken back.
 pub fn handle(
   store: ports.Store,
   command: Command,

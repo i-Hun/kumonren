@@ -3,6 +3,7 @@
 //// person is passed on as the actor, and whoever may not manage a team gets the
 //// answer of a team that does not exist.
 
+import api_keys
 import audit
 import gleam/bool
 import gleam/dict
@@ -169,8 +170,13 @@ fn roster(
     changes
     |> list.map(fn(change) { #(change.member, change) })
     |> dict.from_list
+  // The principal of a key is no person whom a lead could let in again. Their
+  // keys are on a page of their own.
   let members =
     dict.values(last)
+    |> list.filter(fn(change) {
+      api_keys.key_of_principal(change.member) == Error(Nil)
+    })
     |> list.filter_map(fn(change) {
       case change.role {
         Some(role) ->

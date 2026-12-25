@@ -98,7 +98,7 @@ pub fn require_person(
   case access.may_work(context, session_id) {
     Ok(Nil) -> next()
     Error(access.Unknown) -> reply.problem("try_again", 503)
-    Error(access.NotActive) ->
+    Error(access.NotActive) | Error(access.KeyEnded) ->
       case sessions.stop_turn(context.turns, session_id:, turn_id:) {
         Ok(_) -> reply.refuse(sessions.TurnStopped)
         Error(refusal) -> reply.refuse(refusal)

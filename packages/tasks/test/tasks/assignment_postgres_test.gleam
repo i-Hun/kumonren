@@ -24,7 +24,7 @@ fn add(
     task_id: id,
     title: "Secret title",
     body: "Secret body",
-    review_required: True,
+    acceptance: assignments.needs_review,
     parents: [],
     assignee:,
   )
@@ -63,7 +63,14 @@ pub fn a_repeated_create_compares_the_first_assignee_test() -> Nil {
   let board = db.fresh("board")
   let id = db.fresh("task")
   assert add(store, board, id, agent) == Ok(tasks.Applied)
-  assert db.assign(store, board, id, 0, Some("person/a"), True)
+  assert db.assign(
+      store,
+      board,
+      id,
+      0,
+      Some("person/a"),
+      assignments.needs_review,
+    )
     == Ok(tasks.Applied)
   assert add(store, board, id, agent) == Ok(tasks.Repeated)
   assert add(store, board, id, Some("person/a")) == Error(tasks.IdReused)
@@ -79,14 +86,25 @@ pub fn a_task_is_assigned_only_before_it_starts_test() -> Nil {
   let board = db.fresh("board")
   let id = db.fresh("task")
   let assert Ok(_) = add(store, board, id, None)
-  assert db.assign(store, board, id, 0, agent, False) == Ok(tasks.Applied)
-  assert db.assign(store, board, id, 0, agent, False) == Ok(tasks.Repeated)
+  assert db.assign(store, board, id, 0, agent, assignments.no_review)
+    == Ok(tasks.Applied)
+  assert db.assign(store, board, id, 0, agent, assignments.no_review)
+    == Ok(tasks.Repeated)
   let assert Ok(task) = tasks.get(store, board_id: board, task_id: id)
-  assert task.review_required == False
+  assert task.acceptance == assignments.no_review
   let assert Ok(_) = claim(store, board, id, agent)
-  assert db.assign(store, board, id, 0, agent, False) == Ok(tasks.Repeated)
-  assert db.assign(store, board, id, 1, None, False) == Error(tasks.NotAllowed)
-  assert db.assign(store, db.fresh("board"), id, 0, agent, False)
+  assert db.assign(store, board, id, 0, agent, assignments.no_review)
+    == Ok(tasks.Repeated)
+  assert db.assign(store, board, id, 1, None, assignments.no_review)
+    == Error(tasks.NotAllowed)
+  assert db.assign(
+      store,
+      db.fresh("board"),
+      id,
+      0,
+      agent,
+      assignments.no_review,
+    )
     == Error(tasks.UnknownTask)
 }
 
@@ -202,7 +220,7 @@ pub fn every_applied_change_is_audited_once_test() -> Nil {
   }
   let assert Ok(_) = add_both()
   let assert Ok(tasks.Repeated) = add_both()
-  twice(fn() { db.assign(store, board, id, 0, agent, True) })
+  twice(fn() { db.assign(store, board, id, 0, agent, assignments.needs_review) })
   twice(fn() {
     tasks.link(store, board_id: board, parent_id: parent, child_id: id)
   })
@@ -281,8 +299,10 @@ pub fn an_audited_assignment_names_nobody_or_a_hash_test() -> Nil {
   let id = db.fresh("task")
   let name = Some("Анна Б")
   assert add(store, board, id, None) == Ok(tasks.Applied)
-  assert db.assign(store, board, id, 0, name, True) == Ok(tasks.Applied)
-  assert db.assign(store, board, id, 1, None, False) == Ok(tasks.Applied)
+  assert db.assign(store, board, id, 0, name, assignments.needs_review)
+    == Ok(tasks.Applied)
+  assert db.assign(store, board, id, 1, None, assignments.no_review)
+    == Ok(tasks.Applied)
   let assert [_, named, cleared] = entries(db, person)
   let assert Ok(audit.Code("sha256/" <> _)) = dict.get(named.facts, "assignee")
   assert dict.get(cleared.facts, "assignee") == Ok(audit.Code("none"))
