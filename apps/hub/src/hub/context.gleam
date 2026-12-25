@@ -9,6 +9,7 @@ import gleam/result
 import gleam/string
 import gleam/time/timestamp
 import history
+import hub/autonomy.{type Autonomy}
 import hub/claimed_meter
 import hub/company
 import hub/config.{type Config}
@@ -155,6 +156,8 @@ pub type Context {
     sandbox: Option(Sandbox),
     web_ui: Option(web_ui.Ui),
     turn_cost: fn(String) -> Result(usage.TurnCost, storage.Failure),
+    /// What a person is asked about before a call goes out.
+    autonomy: Autonomy,
     /// The receiver of `send`; without it the tool is not offered.
     send: Option(Gateway),
     /// Without MCP servers their tools are not offered.
@@ -232,10 +235,11 @@ pub fn build(
       )
     }),
     turn_cost: fn(turn_id) { usage.turn_cost(db, turn_id:) },
+    autonomy: config.autonomy,
     send: option.map(config.send_url, gateway.http),
     mcp: option.map(config.mcp, fn(settings) {
       McpTools(
-        catalog: mcp_hub.catalog(db),
+        catalog: autonomy.catalog(db, config.autonomy),
         keys: mcp_hub.keys(db, settings.vault, mcp_hub.ask_provider),
         gateway: mcp_calls.gateway(
           url: settings.gateway_url <> "/mcp",

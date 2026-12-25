@@ -11,6 +11,8 @@ SENDS_KEPT=no
 # The personal agent, and a receiver of its tool `send`. restore.sh reads both too.
 export COMPOSE_FILE="$PWD/compose.yaml:$PWD/personal.yaml"
 export KUMOREN_SEND_URL=http://provider:8080/send
+# The drill answers questions of the agent before and after the restore.
+export KUMOREN_AUTONOMY=read
 
 secret() { sed -n "s/^$1=//p" .env; }
 provider_admin() {

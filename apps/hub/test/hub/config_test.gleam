@@ -4,6 +4,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
+import hub/autonomy
 import hub/config.{Invalid, Missing}
 import hub/model_profile.{Free, Guided}
 import hub/support
@@ -223,6 +224,29 @@ pub fn launcher_requires_a_base_url_and_a_secret_test() -> Nil {
     base <> "#fragment",
   ])
   assert with(url, bad) == Error(Invalid(url))
+}
+
+pub fn an_agent_is_fully_autonomous_unless_the_company_says_less_test() -> Nil {
+  let name = "KUMOREN_AUTONOMY"
+  let assert Ok(unset) =
+    list.filter(support.settings(), fn(setting) { setting.0 != name })
+    |> read
+  assert unset.autonomy == autonomy.Full
+  list.each(
+    [
+      #("full", autonomy.Full),
+      #("reversible", autonomy.Reversible),
+      #("read", autonomy.Read),
+    ],
+    fn(level) {
+      let assert Ok(config) = with(name, level.0)
+      assert config.autonomy == level.1
+      assert autonomy.text(level.1) == level.0
+    },
+  )
+  // A typing error stops the hub: it neither asks less nor more than was meant.
+  use wrong <- list.each(["", "Full", "none", "reversible "])
+  assert with(name, wrong) == Error(Invalid(name))
 }
 
 pub fn the_receiver_and_the_approval_time_are_checked_test() -> Nil {

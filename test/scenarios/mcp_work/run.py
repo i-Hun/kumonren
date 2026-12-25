@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """An agent repairs a project that is behind an MCP server: it reads the files,
 changes and tests them in its sandbox, and after one yes of the person it opens a
-merge request, looks at its tests and writes under it (ADR-0070). Everything of Kumoren is real. deploy/compose/up.sh has to
+merge request, looks at its tests and writes under it (ADR-0070). Then it does the
+same with full autonomy and asks nobody (ADR-0079). Everything of Kumoren is real. deploy/compose/up.sh has to
 run first; sandbox-smoke.sh starts this after its own checks."""
 
 import json
+import os
 import subprocess
 import sys
 import time
@@ -57,16 +59,17 @@ def calls():
 
 
 class Session:
-    def __init__(self):
+    def __init__(self, name):
+        self.name = f"mcp-work-{name}-{RUN}"
         lines = (DEPLOY / ".env").read_text().splitlines()
         self.token = dict(line.split("=", 1) for line in lines if "=" in line)["KUMOREN_TOKEN"]
-        self.url = f"http://127.0.0.1:4000/api/v1/sessions/mcp-work-{RUN}"
+        self.url = f"http://127.0.0.1:4000/api/v1/sessions/{self.name}"
 
     def ask(self, method, path="", body=None):
         request = urllib.request.Request(
             self.url + path, method=method, data=body and json.dumps(body).encode(), headers={
                 "authorization": f"Bearer {self.token}", "content-type": "application/json",
-                "idempotency-key": f"mcp-work-{RUN}"})
+                "idempotency-key": self.name})
         with urllib.request.urlopen(request, timeout=20) as reply:
             return json.loads(reply.read())
 
@@ -105,7 +108,7 @@ def connect():
 
 
 def work():
-    session = Session()
+    session = Session("asks")
     session.ask("POST", "/messages", {"text": QUESTION})
     turn = session.turn("waiting")
     made = [name for name, _ in calls()]
@@ -135,19 +138,37 @@ def work():
     print("ok: one yes sent a commit, its merge request and, after good tests, a note there")
 
 
+def work_alone():
+    os.environ["KUMOREN_AUTONOMY"] = "full"
+    compose("up", "--detach", "--no-deps", "--wait", "hub")
+    before = len(calls())
+    session = Session("alone")
+    session.ask("POST", "/messages", {"text": QUESTION})
+    turn = session.turn("done")
+    check("The fix is in !7." in turn["answer"], f"the answer: {turn}")
+    made = [name for name, _ in calls()[before:]]
+    check(made[3:] == ["add_commit", "save_merge_request", "get_pipeline", "create_note"],
+          f"without a question: {made}")
+    print("ok: with full autonomy the same work asked nobody")
+
+
 def main():
     services = ("hub", "engine", "provider")
+    # A variable of the environment counts more than the .env of up.sh.
+    os.environ["KUMOREN_AUTONOMY"] = "read"
     try:
         compose("up", "--detach", "--no-deps", "--force-recreate", "--wait", *services)
         wiremock("POST", "/mappings/import",
                  {"mappings": server.stubs() + model.script(QUESTION)})
         connect()
         work()
+        work_alone()
         operator("off", "local", "company", "code")
     except BaseException:
         print(compose("logs", "--no-color", "--tail", "60", *services), file=sys.stderr)
         raise
     finally:
+        del os.environ["KUMOREN_AUTONOMY"]
         compose("up", "--detach", "--no-deps", "--force-recreate", "--wait", *services,
                 files=("compose.yaml",))
     print("work through an MCP server: ok")
