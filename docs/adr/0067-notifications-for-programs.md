@@ -1,6 +1,6 @@
 # ADR-0067: Kumoren tells a program that a turn has ended or waits
 
-Status: proposed 2026-12-24, together with its code. The owner asked for the function; this page says how it works. Builds on [ADR-0065](0065-keys-for-programs.md) and [ADR-0043](0043-job-queue-in-postgres.md).
+Status: accepted, 2026-12-25. Written on 2026-12-24 together with its code. The owner asked for the function; this page says how it works. Builds on [ADR-0065](0065-keys-for-programs.md) and [ADR-0043](0043-job-queue-in-postgres.md).
 
 ## Context
 A program that asks an agent with a key had to ask again and again whether the answer is there. When the agent waited for its person, nobody was told at all.
