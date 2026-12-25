@@ -3,8 +3,10 @@
 import gleam/http
 import gleam/json
 import gleam/list
+import gleam/option.{Some}
 import gleam/string
 import hub/agent_support
+import hub/context.{Context}
 import hub/delegation_support as split
 import hub/send_support
 import hub/support
@@ -105,6 +107,53 @@ pub fn a_version_that_became_wider_runs_no_executor_test() -> Nil {
     "Help.",
   )
   assert !split.claimable(world.context, grows.title)
+}
+
+const launcher = "launcher-0123456789abcdef0123456789abcdef"
+
+/// What the launcher hears when the turn runs a command in its sandbox.
+fn command(world: World, turn: support.Turn, claim: String) -> #(Int, String) {
+  let context = Context(..world.context, launcher_token: Some(launcher))
+  let send = fn(path, fields: List(#(String, String))) {
+    let fields = list.map(fields, fn(f) { #(f.0, json.string(f.1)) })
+    simulate.request(http.Post, "/internal/v1/sandbox-operations/" <> path)
+    |> simulate.header("authorization", "Bearer " <> launcher)
+    |> simulate.json_body(json.object(fields))
+    |> support.send(context, _)
+  }
+  let id = string.replace(turn.id, "-", "") |> string.slice(0, 32)
+  let answer =
+    send("admit", [
+      #("operation_id", id),
+      #("turn_id", turn.id),
+      #("token", turn.token),
+      #("sandbox", split.sandbox_name(claim)),
+      #("action", "command"),
+    ])
+  let assert #(204, _) = send("finish", [#("operation_id", id)])
+  answer
+}
+
+/// A part whose own agent names no hosts, or more of them, still reaches only
+/// what the agent of its lead names.
+pub fn an_executor_reaches_no_host_that_its_lead_does_not_test() -> Nil {
+  use world <- board.with_world
+  use #(named, expected) <- list.each([
+    #("[pypi.org]", "{\"hosts\":[\"pypi.org\"]}"),
+    #("[]", "{\"hosts\":[]}"),
+  ])
+  let #(lead, _) =
+    lead_on(world, agent(world, narrow <> "hosts: " <> named <> "\n"))
+  let open = agent(world, "tools: [sandbox]\n")
+  let wide =
+    agent(world, "tools: [sandbox]\nhosts: [pypi.org, evil.example.com]\n")
+  let first = split.part(support.fresh("Open"), open)
+  let second = split.part(support.fresh("Wide"), wide)
+  split.splits(world.context, lead, [first, second])
+  use part <- list.each([first, second])
+  let #(turn, claim) = split.take(world.context, part.title)
+  assert command(world, turn, claim) == #(200, expected)
+  split.finish(world.context, turn, "Done")
 }
 
 pub fn a_personal_conversation_gets_no_split_task_test() -> Nil {

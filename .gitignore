@@ -5,3 +5,5 @@ erl_crash.dump
 deploy/compose/model-list.yaml
 deploy/compose/provider-keys.env
 __pycache__/
+kumonren.env
+kumonren.yaml
