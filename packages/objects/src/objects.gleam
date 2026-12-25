@@ -142,6 +142,23 @@ pub fn missing(
   find_missing.handle(bucket, names) |> result.map_error(failure)
 }
 
+/// Whether the earlier bucket is this one under another address. Whoever deletes
+/// it then deletes everything. It writes an object that `sweep` takes away.
+pub fn is_its_earlier(
+  db: pog.Connection,
+  bucket: Bucket,
+) -> Result(Bool, Failure) {
+  case bucket.earlier {
+    None -> Ok(False)
+    Some(earlier) -> {
+      use name <- result.try(upload(db, bucket, <<"where am I":utf8>>))
+      earlier.get(name)
+      |> result.map(option.is_some)
+      |> result.map_error(failure)
+    }
+  }
+}
+
 /// Copies what only the earlier bucket holds, if there is one. Returns how many
 /// objects.
 pub fn copy_rest(db: pog.Connection, bucket: Bucket) -> Result(Int, Failure) {

@@ -9,6 +9,7 @@ import gleam/option.{None, Some}
 import gleam/result
 import objects
 import objects/ports.{Bucket}
+import objects/replacing
 import pog
 import storage
 
@@ -125,4 +126,29 @@ pub fn an_object_with_other_bytes_is_not_given_test() -> Nil {
   let assert Error(objects.Failed(_)) = objects.read(bucket, name)
   let assert Error(objects.Failed(_)) = objects.read(bucket, "none")
   Nil
+}
+
+/// A probe object went through one address and is seen through the other.
+pub fn two_addresses_of_one_bucket_are_told_test() -> Nil {
+  use db <- with_db
+  let one = objects.in_memory()
+  assert objects.is_its_earlier(db, one) == Ok(False)
+  assert objects.is_its_earlier(db, replacing.bucket(one, one)) == Ok(True)
+  let other = objects.in_memory()
+  assert objects.is_its_earlier(db, replacing.bucket(other, one)) == Ok(False)
+}
+
+/// A backup from before the removal still names it.
+pub fn a_dropped_object_is_copied_too_test() -> Nil {
+  use db <- with_db
+  let earlier = objects.in_memory()
+  let current = objects.in_memory()
+  let assert Ok(name) = objects.upload(db, earlier, <<"dropped":utf8>>)
+  let bucket = replacing.bucket(current, earlier)
+  // An upload that nobody kept yet is left alone.
+  assert objects.copy_rest(db, bucket) == Ok(0)
+  assert objects.keep(db, name) == Ok(Nil)
+  assert objects.drop(db, name) == Ok(Nil)
+  assert objects.copy_rest(db, bucket) == Ok(1)
+  assert objects.missing(current, [name]) == Ok([])
 }

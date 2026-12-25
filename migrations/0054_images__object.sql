@@ -1,6 +1,6 @@
 -- Owner: packages/images. Applied migrations are never edited; add a new file.
 -- The content of an image leaves the database for the bucket, and an image leaves
--- with its turn (ADR-0072). SQL cannot take the content there. Only a turn that
+-- with its turn (ADR-0074). SQL cannot take the content there. Only a turn that
 -- runs right now could still use these images.
 drop trigger image_is_append_only on images.image;
 truncate images.image;

@@ -1,6 +1,7 @@
 //// The images that a turn shows to its model. The engine is not trusted with
 //// what they are: the hub looks at the bytes itself.
 
+import ffi
 import gleam/bit_array
 import gleam/bool
 import gleam/dynamic/decode
@@ -19,8 +20,10 @@ import wisp.{type Request, type Response}
 /// Bytes of a request with the largest image in base64.
 pub const body_limit = 2_700_000
 
-/// Between the tries of one image.
-const waits_ms = [500, 1000, 2000, 4000, 8000]
+/// How long the images of one model request are asked for again.
+const patience_ms = 20_000
+
+const pause_ms = 1000
 
 /// Keeps an image and gives its name. A repeat of the same bytes keeps nothing
 /// new.
@@ -75,8 +78,9 @@ fn answer(kept: Result(images.Kept, images.Refusal)) -> Response {
 
 /// Gives the images of one turn to a model request of that turn.
 pub fn of_turn(context: Context, turn_id: String) -> models.ImageSource {
+  let deadline_ms = ffi.monotonic_ms() + patience_ms
   fn(name: String) {
-    case find(context, turn_id, name, waits_ms) {
+    case find(context, turn_id, name, deadline_ms:) {
       Ok(Some(images.Image(media_type:, content:))) ->
         Ok(models.image(media_type, content))
       Ok(None) -> Error(models.unknown_image)
@@ -91,14 +95,11 @@ fn find(
   context: Context,
   turn_id: String,
   name: String,
-  waits_ms: List(Int),
+  deadline_ms deadline_ms: Int,
 ) -> Result(Option(images.Image), images.Refusal) {
   let found = images.find(context.db, context.bucket, turn_id:, sha256: name)
-  case waits_ms {
-    [wait, ..rest] if found == Error(images.TryAgain) -> {
-      process.sleep(wait)
-      find(context, turn_id, name, rest)
-    }
-    _ -> found
-  }
+  let is_late = ffi.monotonic_ms() + pause_ms > deadline_ms
+  use <- bool.guard(is_late || found != Error(images.TryAgain), found)
+  process.sleep(pause_ms)
+  find(context, turn_id, name, deadline_ms:)
 }

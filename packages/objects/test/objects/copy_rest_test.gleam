@@ -95,7 +95,6 @@ pub fn a_bad_object_holds_up_nothing_test() -> Nil {
   assert current.get("notes.txt") == Ok(None)
 }
 
-/// An `Ok` says that the earlier bucket may go.
 pub fn a_bucket_of_somebody_else_is_no_success_test() -> Nil {
   let earlier = memory.bucket()
   list.repeat(Nil, 1000)

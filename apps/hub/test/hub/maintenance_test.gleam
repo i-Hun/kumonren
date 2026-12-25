@@ -162,7 +162,8 @@ pub fn every_task_of_the_list_runs_and_the_operator_sees_it_test() -> Nil {
   let bucket = objects.in_memory()
   let assert Ok(of_files) = files.object_names(db)
   let assert Ok(of_images) = images.object_names(db)
-  list.each(list.append(of_files, of_images), fn(name) {
+  let assert Ok(dropped) = objects.dropped(db)
+  list.each(list.flatten([of_files, of_images, dropped]), fn(name) {
     bucket.put(name, <<>>)
   })
   list.each(maintenance.tasks(), fn(task) {

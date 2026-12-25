@@ -356,12 +356,16 @@ pub fn the_images_of_a_turn_that_is_over_leave_test() -> Nil {
   let name = shown(context, ended, png(1))
   let _ = shown(context, running, png(1))
   let _ = shown(context, stopping, png(1))
+  let waiting = support.claimed(context, support.fresh("s"))
+  let _ = shown(context, waiting, png(1))
   let assert #(200, _) =
     support.call(context, ended, ended.token, "fail", "fail", [
       #("code", json.string("test")),
     ])
   let assert Ok(sessions.StopAsked) =
     sessions.stop_turn(context.turns, session_id: session, turn_id: stopping.id)
+  let until = Some("2100-01-01T00:00:00Z")
+  let assert Ok(Nil) = sessions.wait_claim(db, waiting.id, 1, until)
   // What the finished turn sends does not reach the bucket.
   let assert Ok(objects) = context.bucket.list("")
   assert upload(context, ended, png(2))
@@ -375,14 +379,15 @@ pub fn the_images_of_a_turn_that_is_over_leave_test() -> Nil {
     let names = string.split(names, "\n")
     list.count(objects, list.contains(names, _))
   }
-  assert copied() == 3
+  assert copied() == 4
   let assert Ok(removed) = spent_images.remove(db)
   assert removed >= 1
   assert find(ended) == Ok(None)
   let assert Ok(Some(_)) = find(running)
   let assert Ok(Some(_)) = find(stopping)
+  let assert Ok(Some(_)) = find(waiting)
   // A backup of the database from before still finds the object.
-  assert copied() == 3
+  assert copied() == 4
 }
 
 /// An S3 server that is away for the first two requests and then answers each

@@ -1,4 +1,4 @@
-# ADR-0072: Images of a turn are in the bucket and leave with their turn
+# ADR-0074: Images of a turn are in the bucket and leave with their turn
 
 Status: accepted 2026-12-24. For [#246](https://github.com/i-Hun/kumoren/issues/246). Amends [ADR-0056](0056-images-of-a-turn-in-postgres.md) and [ADR-0066](0066-scheduled-maintenance.md).
 
@@ -16,6 +16,6 @@ Status: accepted 2026-12-24. For [#246](https://github.com/i-Hun/kumoren/issues/
 - **Delete them where a turn ends.** A turn ends in several places, and each new one could forget it.
 
 ## Consequences
-- A model request with images needs the bucket. The hub asks again for a quarter of a minute, before it reserves money. Then the turn ends with `model_unavailable`.
-- Migration `0052` deletes the images that are in the database. A turn that runs during this upgrade and still shows one ends with `unknown_image`.
+- A model request with images needs the bucket. The hub asks again for twenty seconds, before it reserves money. Then the turn ends with `model_unavailable`.
+- Migration `0054` deletes the images that are in the database. A turn that runs during this upgrade and still shows one ends with `unknown_image`.
 - A page that shows what the agent looked at would need another rule for how long images stay.

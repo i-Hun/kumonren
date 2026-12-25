@@ -30,10 +30,12 @@ services:
 
   # The S3 server for files and images, for a trial on one computer. For a
   # real one put KUMOREN_S3_URL and the other four of the hub into .env and run
-  # up.sh: the hub uses it at once and copies the files over within the hour. When
+  # up.sh: the hub uses it at once and starts to copy the rest within the hour. When
   #   docker compose exec hub /app/entrypoint.sh run bucket
-  # says that the bucket has all objects, this one may go: put an empty
-  # KUMOREN_S3_OLD_URL= into .env, run up.sh and delete the volume of garage.
+  # says that the bucket has all objects, put an empty KUMOREN_S3_OLD_URL= into
+  # .env and run up.sh. Nobody uses this one then, and it can lose its data:
+  #   docker compose rm --stop --force garage && docker volume rm kumoren_garage
+  # up.sh starts it again, empty and idle.
   # Someone else's service, AGPL-3.0: garagehq.deuxfleurs.fr.
   garage:
     image: dxflrs/garage:v2.6.0@sha256:4b5a318fc9fe2fbec5d3af590eeafe05d83492e6411266fa0b9e215c20264013

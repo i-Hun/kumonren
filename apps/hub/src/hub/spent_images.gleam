@@ -1,5 +1,5 @@
 //// Images of turns that are over. No other turn can name them, so nobody can see
-//// them any more (ADR-0072).
+//// them any more (ADR-0074).
 
 import gleam/bool
 import gleam/int
