@@ -1,6 +1,6 @@
 # ADR-0052: No object storage until something needs it
 
-Status: accepted by the owner 2026-12-23. Amends [ADR-0003](0003-two-deployment-modes.md), [ADR-0004](0004-state-in-postgres.md), [ADR-0021](0021-fully-open-source.md), [ADR-0029](0029-backup-and-restore-topology.md) and [ADR-0032](0032-install-checks-split-oidc-default.md).
+Status: superseded by [ADR-0071](0071-large-bytes-in-s3.md) 2026-12-24, accepted by the owner 2026-12-23. Amends [ADR-0003](0003-two-deployment-modes.md), [ADR-0004](0004-state-in-postgres.md), [ADR-0021](0021-fully-open-source.md), [ADR-0029](0029-backup-and-restore-topology.md) and [ADR-0032](0032-install-checks-split-oidc-default.md).
 
 ## Context
 These decisions ask for an S3 store with versions at installation. Its main user was the two archives of a workspace. [ADR-0041](0041-launcher-and-volumes.md) replaced them with a disk per agent. No code, chart or Compose file uses object storage: what the hub keeps is in PostgreSQL.

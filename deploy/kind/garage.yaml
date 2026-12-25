@@ -1,0 +1,71 @@
+# A throwaway S3 server for the check in kind. A company brings its own.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: garage
+data:
+  garage.toml: |
+    metadata_dir = "/var/lib/garage/meta"
+    data_dir = "/var/lib/garage/data"
+    db_engine = "sqlite"
+    replication_factor = 1
+    rpc_bind_addr = "127.0.0.1:3901"
+    rpc_public_addr = "127.0.0.1:3901"
+
+    [s3_api]
+    s3_region = "garage"
+    api_bind_addr = "0.0.0.0:3900"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: garage
+spec:
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: garage}
+  template:
+    metadata:
+      labels: {app: garage}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: garage
+          image: dxflrs/garage:v2.6.0@sha256:4b5a318fc9fe2fbec5d3af590eeafe05d83492e6411266fa0b9e215c20264013
+          command: [/garage, server, --single-node, --default-bucket]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          env:
+            - {name: GARAGE_DEFAULT_BUCKET, value: kumoren}
+            - {name: GARAGE_DEFAULT_ACCESS_KEY, value: GK6b756d6f72656e2d6761726167652d31}
+            - name: GARAGE_DEFAULT_SECRET_KEY
+              valueFrom: &key
+                secretKeyRef: {name: garage, key: KEY}
+            - name: GARAGE_RPC_SECRET
+              valueFrom: *key
+          readinessProbe:
+            exec: {command: [/garage, status]}
+            periodSeconds: 2
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/garage}
+            - {name: settings, mountPath: /etc/garage.toml, subPath: garage.toml}
+      volumes:
+        - {name: data, emptyDir: {}}
+        - {name: settings, configMap: {name: garage}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: garage
+spec:
+  selector: {app: garage}
+  ports:
+    - port: 3900
