@@ -107,7 +107,7 @@ pub fn claim(request: Request, context: Context) -> Response {
 }
 
 /// An executor works only while its split is open, and never with more than the
-/// lead (ADR-0076). `next` hears whether this turn may split.
+/// lead (ADR-0080). `next` hears whether this turn may split.
 fn as_part(
   context: Context,
   session_id: String,

@@ -1,4 +1,4 @@
-//// Which agent may do a part (ADR-0076): never one that is wider than the
+//// Which agent may do a part (ADR-0080): never one that is wider than the
 //// agent of the turn that splits.
 
 import delegation

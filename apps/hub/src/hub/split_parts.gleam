@@ -1,4 +1,4 @@
-//// The executors of a split (ADR-0076): what became of each, their end with
+//// The executors of a split (ADR-0080): what became of each, their end with
 //// that of the lead, and the wake of a lead whose parts have all ended. Every
 //// step is safe to repeat and to run in several hubs.
 

@@ -1,4 +1,4 @@
-//// An executor is never wider than who delegated to it (ADR-0076).
+//// An executor is never wider than who delegated to it (ADR-0080).
 
 import gleam/http
 import gleam/json

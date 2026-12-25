@@ -1,4 +1,4 @@
-//// A turn that splits its work among executors (ADR-0076): the parts run at
+//// A turn that splits its work among executors (ADR-0080): the parts run at
 //// once, the turn waits without an engine and gets their answers, and a repeat
 //// of its call starts nothing twice.
 

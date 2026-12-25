@@ -103,7 +103,7 @@ pub fn require_person(
 }
 
 /// The part of a split does not outlive the lead turn, or the deadline
-/// (ADR-0076). It ends like a turn that was stopped.
+/// (ADR-0080). It ends like a turn that was stopped.
 pub fn require_open_split(
   context: Context,
   grant: identity.Grant,

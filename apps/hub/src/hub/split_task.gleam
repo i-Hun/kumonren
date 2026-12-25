@@ -1,4 +1,4 @@
-//// The tool `split_task` (ADR-0076): the lead splits its work into tasks of the
+//// The tool `split_task` (ADR-0080): the lead splits its work into tasks of the
 //// board of its team, each the turn of an executor in a conversation of its
 //// own, and waits for them without an engine. A repeat of the call goes on where
 //// the last one stopped.

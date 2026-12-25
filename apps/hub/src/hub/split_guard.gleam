@@ -1,4 +1,4 @@
-//// Whether a turn is the part of a split (ADR-0076), and whether it may work
+//// Whether a turn is the part of a split (ADR-0080), and whether it may work
 //// now. Only the first turn of the conversation of an executor is a part: what
 //// the person writes there later is an ordinary turn.
 
