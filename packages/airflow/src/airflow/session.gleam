@@ -74,16 +74,26 @@ pub fn headers(cookies: Cookies) -> List(#(String, String)) {
   [#("cookie", string.join(pairs, "; ")), ..bearer]
 }
 
-/// Holds the key as a function, so that nothing prints it by accident.
+/// Holds the keys as functions, so that nothing prints them by accident.
+/// `previous` only opens, while the secret is being changed.
 pub opaque type Sealer {
-  Sealer(key: fn() -> BitArray)
+  Sealer(key: fn() -> BitArray, previous: Option(fn() -> BitArray))
 }
 
 /// What one sealed for the server `name` opens for no other.
 pub fn sealer(secret: String, name: String) -> Sealer {
-  let use_for = <<"kumoren.airflow\n":utf8, name:utf8>>
+  Sealer(key_of(secret, name), None)
+}
+
+/// Opens what the secret before this one has sealed, too.
+pub fn accepting(sealer: Sealer, previous: String, name: String) -> Sealer {
+  Sealer(..sealer, previous: Some(key_of(previous, name)))
+}
+
+fn key_of(secret: String, name: String) -> fn() -> BitArray {
+  let use_for = <<"kumonren.airflow\n":utf8, name:utf8>>
   let key = crypto.hmac(use_for, crypto.Sha256, <<secret:utf8>>)
-  Sealer(fn() { key })
+  fn() { key }
 }
 
 /// What a sealed session is for. One does not open as another.
@@ -138,13 +148,49 @@ pub fn open(
   use bytes <- option.then(
     bit_array.base64_url_decode(sealed) |> option.from_result,
   )
-  use text <- option.then(
-    ffi.aes_open(bytes, sealer.key(), about(purpose)) |> option.from_result,
-  )
+  use text <- option.then(decrypted(sealer, purpose, bytes))
   case json.parse_bits(text, decoder()) {
     Ok(#(until, cookies)) if until > now -> Some(cookies)
     Ok(#(_, _)) | Error(_) -> None
   }
+}
+
+fn decrypted(
+  sealer: Sealer,
+  purpose: Purpose,
+  bytes: BitArray,
+) -> Option(BitArray) {
+  let with = fn(key: fn() -> BitArray) {
+    ffi.aes_open(bytes, key(), about(purpose)) |> option.from_result
+  }
+  case with(sealer.key), sealer.previous {
+    None, Some(previous) -> with(previous)
+    opened, _ -> opened
+  }
+}
+
+/// A token of an access or a refresh that only the previous secret opens, sealed
+/// with the one of now. A code holds for a minute and is left alone.
+pub fn resealed(sealer: Sealer, sealed: String) -> Option(String) {
+  use previous <- option.then(sealer.previous)
+  use bytes <- option.then(
+    bit_array.base64_url_decode(sealed) |> option.from_result,
+  )
+  use purpose <- list_first([Access, Refresh])
+  use text <- option.then(
+    ffi.aes_open(bytes, previous(), about(purpose)) |> option.from_result,
+  )
+  ffi.aes_seal(text, sealer.key(), about(purpose))
+  |> option.from_result
+  |> option.map(bit_array.base64_url_encode(_, False))
+}
+
+fn list_first(
+  items: List(item),
+  with: fn(item) -> Option(found),
+) -> Option(found) {
+  list.find_map(items, fn(item) { with(item) |> option.to_result(Nil) })
+  |> option.from_result
 }
 
 fn decoder() -> Decoder(#(Int, Cookies)) {

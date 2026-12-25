@@ -27,13 +27,13 @@ pub type SettingsError {
   SecondChat(name: String)
 }
 
-const url_name = "KUMOREN_MATTERMOST_URL"
+const url_name = "KUMONREN_MATTERMOST_URL"
 
-const token_name = "KUMOREN_MATTERMOST_TOKEN"
+const token_name = "KUMONREN_MATTERMOST_TOKEN"
 
-const app_token_name = "KUMOREN_SLACK_APP_TOKEN"
+const app_token_name = "KUMONREN_SLACK_APP_TOKEN"
 
-const bot_token_name = "KUMOREN_SLACK_BOT_TOKEN"
+const bot_token_name = "KUMONREN_SLACK_BOT_TOKEN"
 
 /// Both settings of one chat or none; an empty value counts as not set, because
 /// Compose passes those.

@@ -218,6 +218,7 @@ pub fn a_restored_database_is_safe_to_run_test() -> Nil {
       <> "sign-in: 0 browser sessions ended, 0 people have to sign in again\n"
       <> "api keys: 0 revoked\n"
       <> "notifications: 0 addresses switched off\n"
+      <> "triggers: 0 paused\n"
       <> "approvals: 0 cancelled\n"
       <> "turns: 0 ended\n"
       <> "sandbox operations: 0 finished\n"
@@ -241,7 +242,7 @@ pub fn a_broken_rights_file_changes_nothing_test() -> Nil {
   let assert Ok(people.SignedIn(cookie:, ..)) =
     people.sign_in_local(people.postgres(db))
   let before = now(db)
-  let header = "kumoren-rights\t1"
+  let header = "kumonren-rights\t1"
   let broken = [
     "",
     header,
@@ -252,7 +253,7 @@ pub fn a_broken_rights_file_changes_nothing_test() -> Nil {
     header <> "\nrole\t" <> team <> "\t" <> ann <> "\nend\t1",
     header <> "\nrole\t\t" <> ann <> "\tlead\nend\t1",
     header <> "\ngrant\t" <> ann <> "\nend\t1",
-    "kumoren-rights\t2\nend\t0",
+    "kumonren-rights\t2\nend\t0",
     header <> "\nend\t0\ndisabled\t" <> ann,
   ]
   list.each(broken, fn(text) {

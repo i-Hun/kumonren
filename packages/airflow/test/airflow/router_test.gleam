@@ -58,7 +58,7 @@ pub fn a_stranger_signs_in_at_airflow_first_test() -> Nil {
   let #(login, query) = support.leads(response)
   assert login == "/login/keycloak"
   let assert Ok(next) = list.key_find(query, "next")
-  assert string.starts_with(next, "/kumoren/airflow/authorize?signed_in=yes&")
+  assert string.starts_with(next, "/kumonren/airflow/authorize?signed_in=yes&")
   assert string.contains(next, "state=s1")
   // Who comes back without a session does not go round for ever.
   let back = support.authorize(context, None, [#("signed_in", "yes")])

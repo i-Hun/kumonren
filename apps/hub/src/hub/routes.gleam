@@ -15,7 +15,7 @@ pub type Route {
   Health
   /// What the company directory sends.
   Scim(path: List(String))
-  /// Kumoren as an MCP server, for assistants outside it (ADR-0085).
+  /// Kumonren as an MCP server, for assistants outside it (ADR-0085).
   Mcp
   PublicKeys
   SandboxOperation(step: String)

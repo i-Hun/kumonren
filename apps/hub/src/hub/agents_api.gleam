@@ -4,6 +4,7 @@ import gleam/json
 import gleam/list
 import gleam/option
 import gleam/string
+import hub/autonomy
 import hub/context.{type Context}
 import hub/model_profile
 import hub/reply
@@ -40,6 +41,7 @@ pub fn index(
           ),
           #("profile", json.string(model_profile.name(context.model_profile))),
           #("teams", json.array(teams, json.string)),
+          #("autonomy", json.string(autonomy.text(context.autonomy))),
           #("mattermost", json.bool(option.is_some(context.mattermost))),
           #("company_sign_in", json.bool(option.is_some(context.company))),
         ],

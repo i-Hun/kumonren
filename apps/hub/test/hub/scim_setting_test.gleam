@@ -13,9 +13,9 @@ fn company() -> Option(company.Company) {
   let settings =
     people.Settings(
       issuer:,
-      client_id: "kumoren",
+      client_id: "kumonren",
       client_secret: "client-secret",
-      redirect_uri: "https://kumoren.example/auth/callback",
+      redirect_uri: "https://kumonren.example/auth/callback",
       scopes: [],
       params: [],
       required_claim: None,
@@ -36,32 +36,32 @@ fn read(
 
 pub fn the_directory_is_off_without_a_key_of_its_own_test() -> Nil {
   assert read([]) == Ok(None)
-  assert read([#("KUMOREN_SCIM_TOKEN", "")]) == Ok(None)
-  assert read([#("KUMOREN_SCIM_CLAIM", "oid")])
-    == Error(Missing("KUMOREN_SCIM_TOKEN"))
-  assert read([#("KUMOREN_SCIM_TOKEN", "short")])
-    == Error(Invalid("KUMOREN_SCIM_TOKEN"))
-  assert read([#("KUMOREN_SCIM_TOKEN", "another secret of 32 characters!")])
-    == Error(Invalid("KUMOREN_SCIM_TOKEN"))
+  assert read([#("KUMONREN_SCIM_TOKEN", "")]) == Ok(None)
+  assert read([#("KUMONREN_SCIM_CLAIM", "oid")])
+    == Error(Missing("KUMONREN_SCIM_TOKEN"))
+  assert read([#("KUMONREN_SCIM_TOKEN", "short")])
+    == Error(Invalid("KUMONREN_SCIM_TOKEN"))
+  assert read([#("KUMONREN_SCIM_TOKEN", "another secret of 32 characters!")])
+    == Error(Invalid("KUMONREN_SCIM_TOKEN"))
 }
 
 pub fn a_directory_needs_a_company_provider_test() -> Nil {
   let get = fn(name) {
     case name {
-      "KUMOREN_SCIM_TOKEN" -> Some(token)
+      "KUMONREN_SCIM_TOKEN" -> Some(token)
       _ -> None
     }
   }
   assert scim_setting.read(get, None, [])
-    == Error(Missing("KUMOREN_OIDC_ISSUER"))
+    == Error(Missing("KUMONREN_OIDC_ISSUER"))
 }
 
 pub fn groups_give_roles_test() -> Nil {
   let assert Ok(Some(found)) =
     read([
-      #("KUMOREN_SCIM_TOKEN", token),
+      #("KUMONREN_SCIM_TOKEN", token),
       #(
-        "KUMOREN_SCIM_GROUPS",
+        "KUMONREN_SCIM_GROUPS",
         " Platform Engineers = team/platform:member; a=b=company:lead;",
       ),
     ])
@@ -79,8 +79,8 @@ pub fn a_mapping_that_gives_nothing_is_refused_test() -> Nil {
     "A=team/Not A Team:lead",
   ])
   assert read([
-      #("KUMOREN_SCIM_TOKEN", token),
-      #("KUMOREN_SCIM_GROUPS", mapping),
+      #("KUMONREN_SCIM_TOKEN", token),
+      #("KUMONREN_SCIM_GROUPS", mapping),
     ])
-    == Error(Invalid("KUMOREN_SCIM_GROUPS"))
+    == Error(Invalid("KUMONREN_SCIM_GROUPS"))
 }

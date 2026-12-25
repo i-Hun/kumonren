@@ -27,12 +27,12 @@ pub type Settings {
     /// Where the hub reaches the gateway, without a path.
     gateway_url: String,
     /// Where the provider of a server sends the browser of a person back, before the
-    /// name of the server. Without `KUMOREN_PUBLIC_URL` nobody can connect an account.
+    /// name of the server. Without `KUMONREN_PUBLIC_URL` nobody can connect an account.
     callback: Option(String),
   )
 }
 
-/// After `KUMOREN_PUBLIC_URL`, before the name of a server.
+/// After `KUMONREN_PUBLIC_URL`, before the name of a server.
 pub const callback_path = "/connections/callback/"
 
 type Get =
@@ -42,6 +42,7 @@ type Get =
 pub type SecretError {
   /// The setting with this name is not set, or its value is too short.
   NoGoodSecret(name: String)
+  SameSecret(name: String)
 }
 
 /// Where the hub answers the gateway.
@@ -50,15 +51,18 @@ pub const decision_port = 4443
 /// Where the gateway takes calls.
 pub const gateway_port = 3000
 
-pub const secret_name = "KUMOREN_MCP_SECRET"
+pub const secret_name = "KUMONREN_MCP_SECRET"
 
-const url_name = "KUMOREN_MCP_GATEWAY_URL"
+/// Set only while the secret is being changed: it opens what it has sealed.
+pub const previous_name = "KUMONREN_MCP_SECRET_PREVIOUS"
+
+const url_name = "KUMONREN_MCP_GATEWAY_URL"
 
 const names = [
-  "KUMOREN_MCP_CERTIFICATES",
+  "KUMONREN_MCP_CERTIFICATES",
   secret_name,
-  "KUMOREN_MCP_GATEWAY_CONFIG",
-  "KUMOREN_MCP_HOST",
+  "KUMONREN_MCP_GATEWAY_CONFIG",
+  "KUMONREN_MCP_HOST",
   url_name,
 ]
 
@@ -85,12 +89,16 @@ pub fn read(
   case values {
     [certificates, secret, gateway_config, host, gateway_url] ->
       case
-        vault_of(secret, others),
+        vault_of(get, secret, others),
         result.map(uri.parse(gateway_url), fn(url) { url.path }),
         gateway.url(Some(gateway_url))
       {
         Error(Repeated), _, _ | Error(TooShort), _, _ ->
           Error(Invalid(secret_name))
+        Error(SamePrevious), _, _
+        | Error(RepeatedPrevious), _, _
+        | Error(PreviousTooShort), _, _
+        -> Error(Invalid(previous_name))
         Ok(vault), Ok(""), Ok(_) ->
           Ok(
             Some(Settings(
@@ -110,16 +118,22 @@ pub fn read(
 
 /// For a command that needs the keys and no other setting.
 pub fn vault(get: Get) -> Result(mcp_hub.Vault, SecretError) {
-  get(secret_name)
-  |> option.unwrap("")
-  |> vault_of([])
-  |> result.replace_error(NoGoodSecret(secret_name))
+  let secret = get(secret_name) |> option.unwrap("")
+  vault_of(get, secret, [])
+  |> result.map_error(fn(refusal) {
+    case refusal {
+      Repeated | TooShort -> NoGoodSecret(secret_name)
+      PreviousTooShort -> NoGoodSecret(previous_name)
+      SamePrevious | RepeatedPrevious -> SameSecret(previous_name)
+    }
+  })
 }
 
 /// For the terminal or the log.
 pub fn secret_error_to_string(error: SecretError) -> String {
   case error {
     NoGoodSecret(name:) -> name <> " is not set or too short"
+    SameSecret(name:) -> name <> " is the same as " <> secret_name
   }
 }
 
@@ -128,12 +142,33 @@ type VaultRefusal {
   /// It is one of the other secrets of the hub.
   Repeated
   TooShort
+  PreviousTooShort
+  SamePrevious
+  /// The previous secret is one of the other secrets of the hub.
+  RepeatedPrevious
 }
 
+/// The `Error` names the setting that is wrong.
 fn vault_of(
+  get: Get,
   secret: String,
   others: List(String),
 ) -> Result(mcp_hub.Vault, VaultRefusal) {
   use <- bool.guard(list.contains(others, secret), Error(Repeated))
-  mcp_hub.vault(secret) |> result.replace_error(TooShort)
+  use vault <- result.try(
+    mcp_hub.vault(secret) |> result.replace_error(TooShort),
+  )
+  case get(previous_name) |> option.unwrap("") {
+    "" -> Ok(vault)
+    // The same secret twice changes nothing and hides a mistake.
+    previous if previous == secret -> Error(SamePrevious)
+    previous -> {
+      use <- bool.guard(
+        list.contains(others, previous),
+        Error(RepeatedPrevious),
+      )
+      mcp_hub.rotation.accepting(vault, previous)
+      |> result.replace_error(PreviousTooShort)
+    }
+  }
 }

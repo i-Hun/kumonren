@@ -20,7 +20,7 @@ pub fn read(
   others: List(String),
   minimum: Int,
 ) -> Result(#(Option(Launcher), List(String)), company.Problem) {
-  let name = "KUMOREN_LAUNCHER_URL"
+  let name = "KUMONREN_LAUNCHER_URL"
   case get(name) {
     None -> Ok(#(None, others))
     Some(url) -> {

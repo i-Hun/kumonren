@@ -1,0 +1,127 @@
+<script setup lang="ts">
+const session = useSessionStore()
+const toast = useToast()
+const route = useRoute()
+const leaving = ref(false)
+const agents = useAgents()
+
+async function signOut() {
+  leaving.value = true
+  const ended = await session.signOut()
+  leaving.value = false
+  if (!ended.ok && ended.status !== 401) {
+    toast.add({
+      title: 'You are still signed in',
+      description: problemText(ended),
+      color: 'error',
+      icon: 'i-lucide-circle-alert',
+    })
+  }
+}
+
+const onBoard = computed(() => /^\/teams\/[^/]+\/board(\/|$)/.test(route.path))
+const tabs = computed(() => {
+  const team = agents.value?.teams[0]
+  return [
+    {
+      label: 'Conversations',
+      icon: 'i-lucide-messages-square',
+      to: '/',
+      open: route.path === '/' || /^\/[ct]\//.test(route.path),
+    },
+    {
+      label: 'Board',
+      icon: 'i-lucide-list-checks',
+      to: team === undefined ? '/teams' : `/teams/${encodeURIComponent(team)}/board`,
+      open: onBoard.value,
+    },
+  ]
+})
+
+const pages = computed(() =>
+  [
+    { label: 'Skills', icon: 'i-lucide-book-open', to: '/skills', exact: true },
+    { label: 'Proposed changes', icon: 'i-lucide-git-pull-request', to: '/proposals', exact: true },
+    ...(session.administrator
+      ? [{ label: 'People', icon: 'i-lucide-user-check', to: '/people', exact: true }]
+      : []),
+    { label: 'Teams', icon: 'i-lucide-users', to: '/teams' },
+    { label: 'Keys for programs', icon: 'i-lucide-key-round', to: '/keys', exact: true },
+    { label: 'Your accounts', icon: 'i-lucide-plug', to: '/connections', exact: true },
+    ...(agents.value?.mattermost
+      ? [{ label: 'Mattermost', icon: 'i-lucide-link', to: '/mattermost' }]
+      : []),
+    ...(agents.value?.company_sign_in
+      ? [{ label: 'Work while you are away', icon: 'i-lucide-moon', to: '/background' }]
+      : []),
+    { label: 'Appearance', icon: 'i-lucide-palette', to: '/appearance', exact: true },
+  ].map((page) => ({
+    ...page,
+    open:
+      route.path === page.to ||
+      (!page.exact && !onBoard.value && route.path.startsWith(`${page.to}/`)),
+  })),
+)
+
+const current = 'bg-default text-highlighted ring ring-default'
+</script>
+
+<template>
+  <div class="flex h-full flex-col gap-3 overflow-y-auto bg-desk px-3 pt-3 pb-2">
+    <BrandMark class="px-1.5" />
+    <nav aria-label="Main" class="grid gap-3">
+      <div class="flex gap-0.5 rounded-xl bg-accented p-1">
+        <NuxtLink
+          v-for="tab in tabs"
+          :key="tab.label"
+          :to="tab.to"
+          class="flex h-9 grow items-center justify-center gap-2 rounded-lg px-2 font-medium"
+          :class="tab.open ? current : 'hover:text-highlighted'"
+          :aria-current="tab.open ? 'page' : undefined"
+        >
+          <UIcon :name="tab.icon" class="size-4.5" :class="tab.open && 'text-lead'" />
+          {{ tab.label }}
+        </NuxtLink>
+      </div>
+      <UButton to="/" block size="lg" icon="i-lucide-plus" class="justify-start">
+        New conversation
+      </UButton>
+      <div class="grid gap-0.5">
+        <NuxtLink
+          v-for="page in pages"
+          :key="page.to"
+          :to="page.to"
+          class="flex min-h-9 items-center gap-3 rounded-md px-2.5 font-medium"
+          :class="page.open ? current : 'hover:bg-elevated'"
+          :aria-current="page.open ? 'page' : undefined"
+        >
+          <UIcon
+            :name="page.icon"
+            class="size-4.5 shrink-0"
+            :class="page.open ? 'text-lead' : 'text-muted'"
+          />
+          {{ page.label }}
+        </NuxtLink>
+      </div>
+    </nav>
+    <!-- A new one for another person: an open dialog has the words of the last. -->
+    <ConversationList
+      :key="session.person?.id"
+      class="min-h-40 flex-1 overflow-y-auto rounded-lg bg-default lg:hidden"
+    />
+    <div class="mt-auto flex items-center gap-2.5 pl-1.5 text-sm font-medium">
+      <FaceMark :name="session.person?.name" size="sm" />
+      <span class="min-w-0 truncate">{{ session.person?.name }}</span>
+      <UButton
+        color="neutral"
+        variant="ghost"
+        size="sm"
+        class="ml-auto shrink-0"
+        :loading="leaving"
+        @click="signOut"
+      >
+        Sign out
+      </UButton>
+    </div>
+  </div>
+</template>

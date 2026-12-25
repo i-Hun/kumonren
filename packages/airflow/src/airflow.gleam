@@ -71,8 +71,28 @@ pub fn servers(
   })
 }
 
+/// While the secret is being changed: what `previous` has sealed opens too.
+pub fn accepting(servers: Servers, previous: String) -> Servers {
+  let Servers(servers) = servers
+  Servers({
+    use #(installation, context) <- list.map(servers)
+    let sealer = session.accepting(context.sealer, previous, installation.name)
+    #(installation, Context(..context, sealer:))
+  })
+}
+
+/// A token that the previous secret has sealed, sealed with the one of now, with
+/// the same end. Any other text comes back as it is.
+pub fn resealed(servers: Servers, token: String) -> String {
+  let Servers(servers) = servers
+  list.find_map(servers, fn(server) {
+    session.resealed({ server.1 }.sealer, token) |> option.to_result(Nil)
+  })
+  |> result.unwrap(token)
+}
+
 /// Answers 404 to all but its own paths: `/airflow/NAME/mcp` for the gateway, and
-/// `/kumoren/NAME/authorize` and `/kumoren/NAME/token` after the path at which
+/// `/kumonren/NAME/authorize` and `/kumonren/NAME/token` after the path at which
 /// people open that Airflow.
 pub fn handle(request: Request, servers: Servers) -> Response {
   let Servers(servers) = servers
@@ -92,7 +112,7 @@ pub fn sign_in(servers: Servers, url: String) -> Option(Json) {
   |> option.map(fn(server) {
     let Installation(name:, public_url:, ..) = server.0
     let ours = fn(page) {
-      json.string(public_url <> "/kumoren/" <> name <> "/" <> page)
+      json.string(public_url <> "/kumonren/" <> name <> "/" <> page)
     }
     json.object([
       #("authorization_endpoint", ours("authorize")),

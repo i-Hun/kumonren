@@ -62,7 +62,7 @@ pub fn a_server_with_personal_keys_takes_them_in_one_header_test() -> Nil {
     SignIn(
       authorization_endpoint: "https://login.example/authorize",
       token_endpoint: "https://login.example/token",
-      client_id: "kumoren",
+      client_id: "kumonren",
       scope: "mcp",
       at_sign_in: True,
     )

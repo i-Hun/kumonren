@@ -1,6 +1,6 @@
 {
   "openapi": "3.1.0",
-  "info": {"title": "Kumoren API", "version": "1", "description": "The public API of the hub. A request with an authorization header is judged by its token alone, any other one by the session cookie. With the cookie every method but GET and HEAD needs the form key of the session in x-form-key, or it is answered 403 invalid_form_key and changes nothing. A client that got no answer may repeat any request: a repeat of a mutation stores nothing twice, and one that comes after a later change is answered 409. Only a repeated sign-in starts another session. A program sends its key, one of a person or of a team, as its bearer token. It is served only where programKey is listed, only in conversations of its key and only with the one agent of the key; anywhere else it is answered 401 not_for_keys. The name of such a conversation is key-, the id of the key, - and the name that the program gave, so that has at most 43 characters. More than 120 requests of one owner in a minute, with all their keys together, are answered 429 too_many_requests with retry-after. Another method on a known path is answered 405 after the caller was checked, another path 404. No answer may be cached."},
+  "info": {"title": "Kumonren API", "version": "1", "description": "The public API of the hub. A request with an authorization header is judged by its token alone, any other one by the session cookie. With the cookie every method but GET and HEAD needs the form key of the session in x-form-key, or it is answered 403 invalid_form_key and changes nothing. A client that got no answer may repeat any request: a repeat of a mutation stores nothing twice, and one that comes after a later change is answered 409. Only a repeated sign-in starts another session. A program sends its key, one of a person or of a team, as its bearer token. It is served only where programKey is listed, only in conversations of its key and only with the one agent of the key; anywhere else it is answered 401 not_for_keys. The name of such a conversation is key-, the id of the key, - and the name that the program gave, so that has at most 43 characters. More than 120 requests of one owner in a minute, with all their keys together, are answered 429 too_many_requests with retry-after. Another method on a known path is answered 405 after the caller was checked, another path 404. No answer may be cached."},
   "security": [{"bearer": []}, {"session": []}, {"localSession": []}],
   "paths": {
     "/api/v1/sessions": {
@@ -60,7 +60,7 @@
       "get": {
         "summary": "Who is signed in, the form key of the session, and whether the person is an administrator.",
         "responses": {
-          "200": {"description": "The person.", "content": {"application/json": {"schema": {"type": "object", "required": ["person", "form_key", "administrator"], "properties": {"person": {"$ref": "#/components/schemas/Person"}, "form_key": {"type": ["string", "null"], "description": "For the header x-form-key. Null for the bearer token, which needs none."}, "administrator": {"type": "boolean", "description": "Whether they decide now who enters."}}, "additionalProperties": false}}}},
+          "200": {"description": "The person.", "content": {"application/json": {"schema": {"type": "object", "required": ["person", "form_key", "administrator"], "properties": {"person": {"$ref": "#/components/schemas/Person"}, "form_key": {"type": ["string", "null"], "description": "For the header x-form-key. Null for the bearer token, which needs none."}, "administrator": {"type": "boolean", "description": "Whether they decide now who enters."}, "dictation": {"type": "boolean", "description": "Whether POST /api/v1/dictation takes a recording here. Without it there is no button."}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "500": {"$ref": "#/components/responses/Failure"},
           "503": {"$ref": "#/components/responses/Unavailable"}
@@ -118,7 +118,7 @@
       "get": {
         "summary": "The teams whose agent the person may ask and the models they may choose. The personal agent is always there.",
         "responses": {
-          "200": {"description": "The teams and models.", "content": {"application/json": {"schema": {"type": "object", "required": ["model", "models", "profile", "teams", "mattermost", "company_sign_in"], "properties": {"mattermost": {"type": "boolean", "description": "A Mattermost or Slack account can be linked."}, "company_sign_in": {"type": "boolean", "description": "People sign in with their company."}, "model": {"type": "string", "description": "The primary model configured by the operator. It is not a default for a choice between models."}, "models": {"type": "array", "items": {"type": "string"}, "description": "The names the operator allows for a new conversation."}, "profile": {"type": "string", "enum": ["free", "guided"], "description": "The profile of model, not of the other names in models."}, "teams": {"type": "array", "items": {"type": "string"}}}, "additionalProperties": false}}}},
+          "200": {"description": "The teams and models.", "content": {"application/json": {"schema": {"type": "object", "required": ["model", "models", "profile", "teams", "autonomy", "mattermost", "company_sign_in"], "properties": {"autonomy": {"type": "string", "enum": ["full", "reversible", "read"], "description": "How much an agent does without asking: the setting of the installation."}, "mattermost": {"type": "boolean", "description": "A Mattermost or Slack account can be linked."}, "company_sign_in": {"type": "boolean", "description": "People sign in with their company."}, "model": {"type": "string", "description": "The primary model configured by the operator. It is not a default for a choice between models."}, "models": {"type": "array", "items": {"type": "string"}, "description": "The names the operator allows for a new conversation."}, "profile": {"type": "string", "enum": ["free", "guided"], "description": "The profile of model, not of the other names in models."}, "teams": {"type": "array", "items": {"type": "string"}}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "500": {"$ref": "#/components/responses/Failure"},
           "503": {"$ref": "#/components/responses/Unavailable"}
@@ -516,8 +516,26 @@
       "delete": {"summary": "Unlink the Mattermost or Slack account. 404 without a chat bot.", "responses": {"204": {"description": "Not linked now."}, "403": {"$ref": "#/components/responses/InvalidFormKey"}, "404": {"description": "No chat bot is configured."}, "401": {"$ref": "#/components/responses/Unauthorized"}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}}
     },
     "/api/v1/background": {
-      "get": {"summary": "May Kumoren work for the person while they are away. 404 without a company sign-in, also for the local user.", "responses": {"200": {"description": "The grant.", "content": {"application/json": {"schema": {"type": "object", "required": ["grant"], "properties": {"grant": {"type": "string", "enum": ["absent", "given", "withdrawn"]}}, "additionalProperties": false}}}}, "404": {"description": "The person has no company sign-in."}, "401": {"$ref": "#/components/responses/Unauthorized"}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}},
+      "get": {"summary": "May Kumonren work for the person while they are away. 404 without a company sign-in, also for the local user.", "responses": {"200": {"description": "The grant.", "content": {"application/json": {"schema": {"type": "object", "required": ["grant"], "properties": {"grant": {"type": "string", "enum": ["absent", "given", "withdrawn"]}}, "additionalProperties": false}}}}, "404": {"description": "The person has no company sign-in."}, "401": {"$ref": "#/components/responses/Unauthorized"}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}},
       "put": {"summary": "Withdraw the grant, or allow to ask for it again. The grant itself is given at GET /login/background.", "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["allowed"], "properties": {"allowed": {"type": "boolean"}}, "additionalProperties": false}}}}, "responses": {"204": {"description": "Stored."}, "400": {"$ref": "#/components/responses/BadRequest"}, "413": {"$ref": "#/components/responses/TooLarge"}, "415": {"$ref": "#/components/responses/UnsupportedType"}, "403": {"$ref": "#/components/responses/InvalidFormKey"}, "404": {"description": "The person has no company sign-in."}, "422": {"description": "invalid_body", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body"]}}, "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}}
+    },
+    "/api/v1/dictation": {
+      "post": {
+        "summary": "Write down a recording, for the person to send as a message themselves. The body is the recording: a WAV file with the plain header of 44 bytes, 16000 samples a second, mono, 16 bits, so at most five minutes. It goes to the transcription server of the company and is not kept, nor is its text. Its price, by the minute, counts for the person and their teams like a model request. Every request is paid anew, also a repeated one.",
+        "parameters": [{"$ref": "#/components/parameters/FormKey"}],
+        "requestBody": {"required": true, "x-max-body-bytes": 9600044, "content": {"audio/wav": {"schema": {"type": "string"}}}},
+        "responses": {
+          "200": {"description": "The text. It can be empty.", "content": {"application/json": {"schema": {"type": "object", "required": ["text"], "properties": {"text": {"type": "string"}}, "additionalProperties": false}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
+          "409": {"description": "no_dictation, limit_reached", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["no_dictation", "limit_reached"]}}, "additionalProperties": false}}}},
+          "413": {"description": "The recording is over 9600044 bytes or did not arrive whole. Nothing is sent.", "content": {"text/plain": {"schema": {"type": "string", "enum": ["Content too large"]}}}},
+          "422": {"description": "invalid_recording", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_recording"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "502": {"description": "transcription_failed", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["transcription_failed"]}}, "additionalProperties": false}}}},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
     },
     "/api/v1/board": {
       "get": {
@@ -596,11 +614,86 @@
         }
       }
     },
+    "/api/v1/triggers": {
+      "get": {
+        "summary": "The triggers of the person, the newest first: work that starts at a time, as them, without them.",
+        "responses": {
+          "200": {"description": "The triggers.", "content": {"application/json": {"schema": {"type": "object", "required": ["works_while_away", "triggers"], "properties": {"works_while_away": {"type": "boolean", "description": "False: a run starts only while the person has a browser signed in, until they let Kumonren work while they are away."}, "triggers": {"type": "array", "items": {"type": "object", "required": ["id", "name", "prompt", "team", "conversation", "next_at", "paused"], "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "prompt": {"type": "string"}, "team": {"type": ["string", "null"]}, "conversation": {"type": ["string", "null"]}, "next_at": {"type": ["string", "null"], "description": "Null when nothing is left to start."}, "paused": {"type": "boolean"}, "cron": {"type": "string"}, "zone": {"type": "string"}}, "additionalProperties": false}}}, "additionalProperties": false}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "post": {
+        "summary": "Make a trigger: once, or each time a cron expression matches. Each run is a message of the person, and their rights and budgets are asked again every time.",
+        "parameters": [{"$ref": "#/components/parameters/FormKey"}],
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["name", "prompt"], "properties": {"name": {"type": "string", "description": "One line of up to 100 characters."}, "prompt": {"type": "string", "description": "The message of each run, up to 16000 characters."}, "team": {"type": ["string", "null"], "description": "Name of a team of the person, for its agent."}, "conversation": {"type": ["string", "null"], "description": "A conversation that is there and hears each run. Without it each run begins a new one."}, "at": {"type": ["string", "null"], "description": "One time, RFC 3339. Give this or cron."}, "cron": {"type": ["string", "null"], "description": "Five fields of cron, or a word such as @daily. A day of the month and a day of the week that are both given must both match."}, "zone": {"type": ["string", "null"], "description": "The IANA zone of the clock of cron, such as Europe/Berlin."}}}}}},
+        "responses": {
+          "200": {"description": "The trigger.", "content": {"application/json": {"schema": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}}, "additionalProperties": false}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
+          "404": {"description": "unknown_team, unknown_session", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_team", "unknown_session"]}}, "additionalProperties": false}}}},
+          "409": {"description": "too_many_triggers, no_sandbox", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["too_many_triggers", "no_sandbox"]}}, "additionalProperties": false}}}},
+          "413": {"$ref": "#/components/responses/TooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedType"},
+          "422": {"description": "invalid_body, invalid_name, invalid_prompt, invalid_time, invalid_expression, unknown_zone, never_starts", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid_name", "invalid_prompt", "invalid_time", "invalid_expression", "unknown_zone", "never_starts"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/triggers/{id}": {
+      "delete": {
+        "summary": "Remove a trigger. A run that was not sent yet does not start.",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}, "description": "The id of a trigger."}, {"$ref": "#/components/parameters/FormKey"}],
+        "responses": {
+          "204": {"description": "Removed, now or before."},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
+          "404": {"description": "unknown_trigger", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_trigger"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/triggers/{id}/paused": {
+      "put": {
+        "summary": "Pause a trigger or let it go on. What passed while it was paused does not start, except a single time, which starts at once.",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}, "description": "The id of a trigger."}, {"$ref": "#/components/parameters/FormKey"}],
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["paused"], "properties": {"paused": {"type": "boolean"}}}}}},
+        "responses": {
+          "204": {"description": "Stored."},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
+          "404": {"description": "unknown_trigger", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_trigger"]}}, "additionalProperties": false}}}},
+          "413": {"$ref": "#/components/responses/TooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedType"},
+          "422": {"description": "invalid_body, never_starts", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "never_starts"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/triggers/{id}/runs": {
+      "get": {
+        "summary": "The newest runs of a trigger, at most 100, of the last 30 days.",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}, "description": "The id of a trigger."}],
+        "responses": {
+          "200": {"description": "The runs.", "content": {"application/json": {"schema": {"type": "object", "required": ["runs"], "properties": {"runs": {"type": "array", "items": {"type": "object", "required": ["planned_at", "state"], "properties": {"planned_at": {"type": "string"}, "state": {"type": "string", "enum": ["due", "sent", "refused"]}, "conversation": {"type": "string"}, "note": {"type": "string", "description": "Why it was not sent: stopped, no_answer, person_disabled, not_allowed_while_away, person_not_allowed, not_in_team, no_sandbox, conversation_gone or not_accepted."}}, "additionalProperties": false}}}, "additionalProperties": false}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "unknown_trigger", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_trigger"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/v1/keys": {
       "get": {
         "summary": "The keys of the person and those they manage, the newest first and without the revoked ones. Whoever manages a team manages its keys, an administrator those of everybody. A secret is not among them.",
         "responses": {
-          "200": {"description": "The keys.", "content": {"application/json": {"schema": {"type": "object", "required": ["works_while_away", "keys", "makes_team_keys", "managed"], "properties": {"works_while_away": {"type": "boolean", "description": "False: a program is answered 503 or 401 person_not_active while the person has no browser signed in, until they let Kumoren work while they are away. A key of a team needs nobody."}, "keys": {"type": "array", "description": "Their own.", "items": {"$ref": "#/components/schemas/Key"}}, "makes_team_keys": {"type": "boolean", "description": "Whether they are an administrator, who also changes the limits of keys of teams."}, "managed": {"type": "array", "description": "Keys of teams and of other people, which they may revoke.", "items": {"$ref": "#/components/schemas/Key"}}}, "additionalProperties": false}}}},
+          "200": {"description": "The keys.", "content": {"application/json": {"schema": {"type": "object", "required": ["works_while_away", "keys", "makes_team_keys", "managed"], "properties": {"works_while_away": {"type": "boolean", "description": "False: a program is answered 503 or 401 person_not_active while the person has no browser signed in, until they let Kumonren work while they are away. A key of a team needs nobody."}, "keys": {"type": "array", "description": "Their own.", "items": {"$ref": "#/components/schemas/Key"}}, "makes_team_keys": {"type": "boolean", "description": "Whether they are an administrator, who also changes the limits of keys of teams."}, "managed": {"type": "array", "description": "Keys of teams and of other people, which they may revoke.", "items": {"$ref": "#/components/schemas/Key"}}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "500": {"$ref": "#/components/responses/Failure"},
           "503": {"$ref": "#/components/responses/Unavailable"}
@@ -693,7 +786,7 @@
       "put": {
         "summary": "Send the notifications of a key to this address: the person of their own key, an administrator of a key of a team. It gets also those of the last day that did not arrive. Each time there is a new secret for their signatures, and it is only in this answer.",
         "parameters": [{"$ref": "#/components/parameters/KeyId"}, {"$ref": "#/components/parameters/FormKey"}],
-        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["url"], "properties": {"url": {"type": "string", "description": "An http or https address at a host that the operator lists in KUMOREN_WEBHOOK_HOSTS, up to 2000 characters."}}}}}},
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["url"], "properties": {"url": {"type": "string", "description": "An http or https address at a host that the operator lists in KUMONREN_WEBHOOK_HOSTS, up to 2000 characters."}}}}}},
         "responses": {
           "200": {"description": "Stored. The secret has the form of Standard Webhooks.", "content": {"application/json": {"schema": {"type": "object", "required": ["secret"], "properties": {"secret": {"type": "string"}}, "additionalProperties": false}}}},
           "400": {"$ref": "#/components/responses/BadRequest"},
@@ -1028,8 +1121,8 @@
   "components": {
     "securitySchemes": {
       "bearer": {"type": "http", "scheme": "bearer", "description": "The token of the local user."},
-      "session": {"type": "apiKey", "in": "cookie", "name": "__Host-kumoren", "description": "The session of a browser, where a company signs in."},
-      "localSession": {"type": "apiKey", "in": "cookie", "name": "kumoren", "description": "The session of a browser of the local user."},
+      "session": {"type": "apiKey", "in": "cookie", "name": "__Host-kumonren", "description": "The session of a browser, where a company signs in."},
+      "localSession": {"type": "apiKey", "in": "cookie", "name": "kumonren", "description": "The session of a browser of the local user."},
       "programKey": {"type": "http", "scheme": "bearer", "description": "The secret of a key of a person or of a team, for a program."}
     },
     "parameters": {

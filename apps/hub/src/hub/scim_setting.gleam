@@ -9,12 +9,12 @@ import gleam/string
 import hub/company.{type Company, type Problem, Invalid, Missing}
 import rights
 
-const token_name = "KUMOREN_SCIM_TOKEN"
+const token_name = "KUMONREN_SCIM_TOKEN"
 
-const claim_name = "KUMOREN_SCIM_CLAIM"
+const claim_name = "KUMONREN_SCIM_CLAIM"
 
 /// `name=team/x:member`, `name=company:lead`, with a `;` between two.
-const groups_name = "KUMOREN_SCIM_GROUPS"
+const groups_name = "KUMONREN_SCIM_GROUPS"
 
 const token_minimum = 32
 
@@ -53,7 +53,7 @@ pub fn read(
     Some(token) -> {
       use company <- result.try(option.to_result(
         company,
-        Missing("KUMOREN_OIDC_ISSUER"),
+        Missing("KUMONREN_OIDC_ISSUER"),
       ))
       use <- bool.guard(
         string.length(token) < token_minimum || list.contains(secrets, token),

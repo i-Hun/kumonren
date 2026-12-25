@@ -18,21 +18,23 @@ PORTS = {name: int(os.environ.get(name, default)) for name, default in (
     ("SCENARIO_SERVERS_PORT", "4332"), ("SCENARIO_CHANNEL_PORT", "4333"),
     ("SCENARIO_PROVIDER_PORT", "4334"))}
 SECRETS = (
-    "POSTGRES_PASSWORD", "KUMOREN_TOKEN", "LAUNCHER_TOKEN", "KUMOREN_ENGINE_TOKEN",
-    "KUMOREN_TURN_KEY", "KUMOREN_MODEL_KEY", "KUMOREN_MCP_SECRET",
-    "KUMOREN_MCP_SESSION_KEY", "KUMOREN_GARAGE_KEY",
+    "POSTGRES_PASSWORD", "KUMONREN_TOKEN", "LAUNCHER_TOKEN", "KUMONREN_ENGINE_TOKEN",
+    "KUMONREN_TURN_KEY", "KUMONREN_MODEL_KEY", "KUMONREN_MCP_SECRET",
+    "KUMONREN_MCP_SESSION_KEY", "KUMONREN_GARAGE_KEY",
 )
+# Set only by the step that changes the secret of the keys.
+PREVIOUS = "KUMONREN_MCP_SECRET_PREVIOUS"
 MODEL = {
-    "KUMOREN_MODEL": "unused", "KUMOREN_MODEL_PROFILE": "guided",
-    "KUMOREN_PRICE_VERSION": "unused",
-    "KUMOREN_INPUT_PRICE": "1", "KUMOREN_OUTPUT_PRICE": "1",
-    "KUMOREN_MAX_OUTPUT_TOKENS": "1000", "KUMOREN_CONTEXT_TOKENS": "32000",
-    "KUMOREN_MODEL_URL": "http://provider:8080/v1", "KUMOREN_MODEL_TIMEOUT_SECONDS": "20",
+    "KUMONREN_MODEL": "unused", "KUMONREN_MODEL_PROFILE": "guided",
+    "KUMONREN_PRICE_VERSION": "unused",
+    "KUMONREN_INPUT_PRICE": "1", "KUMONREN_OUTPUT_PRICE": "1",
+    "KUMONREN_MAX_OUTPUT_TOKENS": "1000", "KUMONREN_CONTEXT_TOKENS": "32000",
+    "KUMONREN_MODEL_URL": "http://provider:8080/v1", "KUMONREN_MODEL_TIMEOUT_SECONDS": "20",
     # The scenario renews no claim.
-    "KUMOREN_CLAIM_SECONDS": "900", "KUMOREN_BUDGET_MICRO": "1000",
-    "KUMOREN_TURN_LIMIT_MICRO": "100", "KUMOREN_TURN_REQUEST_LIMIT": "4",
+    "KUMONREN_CLAIM_SECONDS": "900", "KUMONREN_BUDGET_MICRO": "1000",
+    "KUMONREN_TURN_LIMIT_MICRO": "100", "KUMONREN_TURN_REQUEST_LIMIT": "4",
     # Most checks are about calls that a person has to allow.
-    "KUMOREN_AUTONOMY": "read",
+    "KUMONREN_AUTONOMY": "read",
 }
 
 
@@ -111,7 +113,7 @@ class Stack:
 
     def compose(self, *arguments, text=None):
         command = [
-            "docker", "compose", "--project-name", "kumoren-mcp-hub",
+            "docker", "compose", "--project-name", "kumonren-mcp-hub",
             "--env-file", str(self.files / "empty.env"),
             "--file", str(COMPOSE), "--file", str(HERE / self.over), *arguments,
         ]
@@ -122,8 +124,9 @@ class Stack:
         return done.stdout
 
     def hidden(self, text):
-        for name in SECRETS:
-            text = text.replace(self.settings[name], f"<{name}>")
+        for name in (*SECRETS, PREVIOUS):
+            if value := self.settings.get(name):
+                text = text.replace(value, f"<{name}>")
         return text
 
     def gateway_answers(self):
@@ -143,6 +146,16 @@ class Stack:
     def start_hub(self):
         # Without the services before it, which would write its certificates again.
         self.compose("up", "--detach", "--no-deps", "--wait", "hub")
+
+    def change_secret(self):
+        """Starts the hub with a new secret for the keys, and the last one beside it."""
+        self.settings[PREVIOUS] = self.settings["KUMONREN_MCP_SECRET"]
+        self.settings["KUMONREN_MCP_SECRET"] = secrets.token_hex(32)
+        self.start_hub()
+
+    def forget_previous_secret(self):
+        del self.settings[PREVIOUS]
+        self.start_hub()
 
     def start_engine(self):
         self.compose("up", "--build", "--detach", "--no-deps", "engine")

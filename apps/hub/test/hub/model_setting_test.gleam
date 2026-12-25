@@ -8,7 +8,7 @@ import hub/model_retry
 import hub/support
 import models
 
-const additional = "KUMOREN_ADDITIONAL_MODELS"
+const additional = "KUMONREN_ADDITIONAL_MODELS"
 
 fn read(
   extra: List(#(String, String)),
@@ -18,7 +18,7 @@ fn read(
 }
 
 fn settings(id: String, model: String) -> List(#(String, String)) {
-  let prefix = "KUMOREN_" <> id <> "_"
+  let prefix = "KUMONREN_" <> id <> "_"
   [
     #(prefix <> "MODEL", model),
     #(prefix <> "MODEL_PROFILE", "guided"),
@@ -75,14 +75,14 @@ pub fn additional_models_need_distinct_uppercase_ids_test() -> Nil {
 }
 
 pub fn additional_models_never_borrow_the_first_models_settings_test() -> Nil {
-  assert read([#(additional, "FAST")]) == Error(Missing("KUMOREN_FAST_MODEL"))
+  assert read([#(additional, "FAST")]) == Error(Missing("KUMONREN_FAST_MODEL"))
   use name <- list.each([
-    "KUMOREN_FAST_MODEL_PROFILE", "KUMOREN_FAST_PRICE_VERSION",
-    "KUMOREN_FAST_INPUT_PRICE", "KUMOREN_FAST_OUTPUT_PRICE",
-    "KUMOREN_FAST_MAX_OUTPUT_TOKENS", "KUMOREN_FAST_CONTEXT_TOKENS",
-    "KUMOREN_FAST_MODEL_URL", "KUMOREN_FAST_MODEL_KEY",
-    "KUMOREN_FAST_MODEL_TIMEOUT_SECONDS", "KUMOREN_FAST_TURN_LIMIT_MICRO",
-    "KUMOREN_FAST_TURN_REQUEST_LIMIT",
+    "KUMONREN_FAST_MODEL_PROFILE", "KUMONREN_FAST_PRICE_VERSION",
+    "KUMONREN_FAST_INPUT_PRICE", "KUMONREN_FAST_OUTPUT_PRICE",
+    "KUMONREN_FAST_MAX_OUTPUT_TOKENS", "KUMONREN_FAST_CONTEXT_TOKENS",
+    "KUMONREN_FAST_MODEL_URL", "KUMONREN_FAST_MODEL_KEY",
+    "KUMONREN_FAST_MODEL_TIMEOUT_SECONDS", "KUMONREN_FAST_TURN_LIMIT_MICRO",
+    "KUMONREN_FAST_TURN_REQUEST_LIMIT",
   ])
   let rest =
     list.filter(settings("FAST", "local"), fn(entry) { entry.0 != name })
@@ -90,32 +90,32 @@ pub fn additional_models_never_borrow_the_first_models_settings_test() -> Nil {
 }
 
 pub fn the_same_model_cannot_be_listed_twice_test() -> Nil {
-  assert fast([#("KUMOREN_FAST_MODEL", support.model)])
-    == Error(Invalid("KUMOREN_FAST_MODEL"))
+  assert fast([#("KUMONREN_FAST_MODEL", support.model)])
+    == Error(Invalid("KUMONREN_FAST_MODEL"))
   let both = list.append(settings("FAST", "local"), settings("OTHER", "local"))
   assert read([#(additional, "FAST,OTHER"), ..both])
-    == Error(Invalid("KUMOREN_OTHER_MODEL"))
+    == Error(Invalid("KUMONREN_OTHER_MODEL"))
 }
 
 pub fn an_invalid_setting_names_the_affected_model_test() -> Nil {
   use #(name, value) <- list.each([
-    #("KUMOREN_FAST_MODEL_PROFILE", "automatic"),
-    #("KUMOREN_FAST_PRICE_VERSION", ""),
-    #("KUMOREN_FAST_MODEL_URL", "ftp://provider/v1"),
-    #("KUMOREN_FAST_MODEL_KEY", support.engine_token),
-    #("KUMOREN_FAST_MODEL_TIMEOUT_SECONDS", "601"),
-    #("KUMOREN_FAST_CONTEXT_TOKENS", "10191"),
-    #("KUMOREN_FAST_MODEL_IMAGE_TOKENS", "2501"),
-    #("KUMOREN_FAST_TURN_REQUEST_LIMIT", "0"),
+    #("KUMONREN_FAST_MODEL_PROFILE", "automatic"),
+    #("KUMONREN_FAST_PRICE_VERSION", ""),
+    #("KUMONREN_FAST_MODEL_URL", "ftp://provider/v1"),
+    #("KUMONREN_FAST_MODEL_KEY", support.engine_token),
+    #("KUMONREN_FAST_MODEL_TIMEOUT_SECONDS", "601"),
+    #("KUMONREN_FAST_CONTEXT_TOKENS", "10191"),
+    #("KUMONREN_FAST_MODEL_IMAGE_TOKENS", "2501"),
+    #("KUMONREN_FAST_TURN_REQUEST_LIMIT", "0"),
   ])
   assert fast([#(name, value)]) == Error(Invalid(name))
 }
 
 pub fn cache_prices_are_checked_for_each_model_test() -> Nil {
-  let mode = #("KUMOREN_FAST_PROMPT_CACHE", "cache_control")
-  let cached = "KUMOREN_FAST_CACHED_INPUT_PRICE"
-  let written = "KUMOREN_FAST_CACHE_WRITE_PRICE"
-  assert fast([mode, #("KUMOREN_CACHED_INPUT_PRICE", "100")])
+  let mode = #("KUMONREN_FAST_PROMPT_CACHE", "cache_control")
+  let cached = "KUMONREN_FAST_CACHED_INPUT_PRICE"
+  let written = "KUMONREN_FAST_CACHE_WRITE_PRICE"
+  assert fast([mode, #("KUMONREN_CACHED_INPUT_PRICE", "100")])
     == Error(Invalid(cached))
   assert fast([mode, #(cached, "100")]) == Error(Invalid(written))
 }
@@ -123,11 +123,11 @@ pub fn cache_prices_are_checked_for_each_model_test() -> Nil {
 pub fn no_provider_can_use_the_key_of_the_memory_service_test() -> Nil {
   let key = string.repeat("h", 32)
   assert fast([
-      #("KUMOREN_HINDSIGHT_URL", "http://hindsight:8888"),
-      #("KUMOREN_HINDSIGHT_KEY", key),
-      #("KUMOREN_FAST_MODEL_KEY", key),
+      #("KUMONREN_HINDSIGHT_URL", "http://hindsight:8888"),
+      #("KUMONREN_HINDSIGHT_KEY", key),
+      #("KUMONREN_FAST_MODEL_KEY", key),
     ])
-    == Error(Invalid("KUMOREN_HINDSIGHT_KEY"))
+    == Error(Invalid("KUMONREN_HINDSIGHT_KEY"))
 }
 
 pub fn both_limits_must_cover_the_extra_models_minimum_request_test() -> Nil {
@@ -141,8 +141,8 @@ pub fn both_limits_must_cover_the_extra_models_minimum_request_test() -> Nil {
     )
   let needed = models.smallest_request_micro(route)
   use name <- list.each([
-    "KUMOREN_BUDGET_MICRO",
-    "KUMOREN_FAST_TURN_LIMIT_MICRO",
+    "KUMONREN_BUDGET_MICRO",
+    "KUMONREN_FAST_TURN_LIMIT_MICRO",
   ])
   let assert Ok(_) = fast([#(name, int.to_string(needed))])
   assert fast([#(name, int.to_string(needed - 1))])

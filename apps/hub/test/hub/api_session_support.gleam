@@ -111,7 +111,7 @@ pub fn through_provider(
 /// The header with the session that this answer gave, if it gave one.
 pub fn session_of(response: Response) -> Option(String) {
   let headers = list.key_filter(response.headers, "set-cookie")
-  case list.find(headers, string.starts_with(_, "__Host-kumoren=")) {
+  case list.find(headers, string.starts_with(_, "__Host-kumonren=")) {
     Error(Nil) -> None
     Ok(header) -> {
       let assert Ok(#(cookie, _)) = string.split_once(header, ";")
@@ -143,7 +143,7 @@ pub fn company(context: Context, name: String) -> #(Context, Browser, String) {
       code: "code",
     )
   let header =
-    "__Host-kumoren=" <> bit_array.base64_encode(<<cookie:utf8>>, False)
+    "__Host-kumonren=" <> bit_array.base64_encode(<<cookie:utf8>>, False)
   #(
     Context(..context, company: Some(provider)),
     Browser(header, people.form_key(cookie)),

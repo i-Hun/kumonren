@@ -1,0 +1,36 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-engine
+  labels:
+    {{- include "kumonren.labels" . | nindent 4 }}
+    app.kubernetes.io/component: engine
+spec:
+  replicas: {{ .Values.engine.replicas }}
+  selector:
+    matchLabels:
+      {{- include "kumonren.engine" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "kumonren.engine" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      {{- include "kumonren.pod" . | nindent 6 }}
+      containers:
+        - name: engine
+          image: {{ .Values.images.engine | quote }}
+          {{- include "kumonren.container" . | nindent 10 }}
+          env:
+            - name: KUMONREN_HUB_URL
+              value: http://{{ .Release.Name }}-hub:4000
+            - name: KUMONREN_ENGINE_CONCURRENCY
+              value: {{ .Values.engine.concurrency | quote }}
+            - name: KUMONREN_ENGINE_STEER_POLICY
+              value: {{ .Values.engine.steerPolicy | quote }}
+            - name: KUMONREN_ENGINE_TOKEN
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMONREN_ENGINE_TOKEN}
+          resources:
+            {{- toYaml .Values.engine.resources | nindent 12 }}

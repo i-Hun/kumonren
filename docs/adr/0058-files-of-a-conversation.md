@@ -1,6 +1,6 @@
 # ADR-0058: Files of a conversation are named in the message
 
-Status: proposed 2026-12-24. For [#246](https://github.com/i-Hun/kumoren/issues/246). [ADR-0071](0071-large-bytes-in-s3.md) moves the bytes to S3.
+Status: proposed 2026-12-24. For [#246](https://github.com/i-Hun/kumonren/issues/246). [ADR-0071](0071-large-bytes-in-s3.md) moves the bytes to S3.
 
 ## Context
 A person wants to attach a table to a question and to download the finished report. A message is text of up to 32000 characters. The agent works with files in a sandbox: a person's own agent has a lasting disk, a turn of a team agent an empty one that is deleted at its end. A download from a disk would have to start its sandbox.

@@ -7,15 +7,15 @@ import gleam/erlang/process
 import gleam/http/request.{type Request}
 import gleam/http/response
 import gleam/int
-import gleam/json.{type Json}
+import gleam/json
 import gleam/list
-import gleam/option.{type Option, None, Some}
+import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import hub/action_log_support
 import hub/company_people
 import hub/mcp/operator.{
-  Change, ForgetKey, KeepKey, ListServers, PublishServer, ReadServer,
+  Change, ForgetKey, KeepKey, ListServers, PublishServer, ReadServer, ResealKeys,
   SwitchServer,
 }
 import hub/mcp/settings
@@ -32,14 +32,10 @@ fn vault() -> Result(mcp_hub.Vault, settings.SecretError) {
   |> result.replace_error(settings.NoGoodSecret("short"))
 }
 
-fn no_sign_in(_url: String) -> Option(Json) {
-  None
-}
-
 pub fn a_server_is_published_keyed_and_switched_off_test() -> Nil {
   use db <- support.with_database
   use admin <- company_people.with_administrator(db)
-  let run = operator.run(db, vault, no_sign_in, _)
+  let run = operator.run(db, vault, no_airflow(), _)
   let file = "/tmp/" <> support.fresh("server")
   let name = support.fresh("crm")
   let change = fn(change) { run(Change(admin, "company", name, change)) }
@@ -59,12 +55,24 @@ pub fn a_server_is_published_keyed_and_switched_off_test() -> Nil {
   let assert Error(problem) =
     operator.run(
       db,
-      fn() { Error(settings.NoGoodSecret("KUMOREN_MCP_SECRET")) },
-      no_sign_in,
+      fn() { Error(settings.NoGoodSecret("KUMONREN_MCP_SECRET")) },
+      no_airflow(),
       Change(admin, "company", name, KeepKey("authorization", file)),
     )
   assert operator.failure_to_string(problem)
-    == "KUMOREN_MCP_SECRET is not set or too short"
+    == "KUMONREN_MCP_SECRET is not set or too short"
+  // Under a new secret the same key is sealed again, once.
+  let changed = fn() {
+    mcp_hub.vault(string.repeat("n", 32))
+    |> result.try(mcp_hub.rotation.accepting(_, string.repeat("s", 32)))
+    |> result.replace_error(settings.NoGoodSecret("KUMONREN_MCP_SECRET"))
+  }
+  let assert Ok(report) = operator.run(db, changed, no_airflow(), ResealKeys)
+  assert string.starts_with(report, "Sealed again: ")
+  assert !string.contains(report, name)
+  let assert Ok(report) = operator.run(db, changed, no_airflow(), ResealKeys)
+  assert string.starts_with(report, "Sealed again: 0. ")
+  assert operator.parse(["reseal"]) == Ok(ResealKeys)
   assert change(ForgetKey) == Ok(name <> " gets no key any more.")
   assert change(ForgetKey) == Ok(name <> " had no key.")
 
@@ -113,7 +121,7 @@ fn serve() -> String {
 pub fn what_was_read_from_a_server_can_be_published_test() -> Nil {
   use db <- support.with_database
   use admin <- company_people.with_administrator(db)
-  let run = operator.run(db, vault, no_sign_in, _)
+  let run = operator.run(db, vault, no_airflow(), _)
   let url = serve()
   let file = "/tmp/" <> support.fresh("server")
   let assert Error(problem) = run(ReadServer(url, None))
@@ -127,13 +135,13 @@ pub fn what_was_read_from_a_server_can_be_published_test() -> Nil {
     operator.run(
       db,
       vault,
-      fn(address) {
+      operator.Airflows(..no_airflow(), sign_in: fn(address) {
         assert address == url
-        Some(json.object([#("client_id", json.string("kumoren"))]))
-      },
+        Some(json.object([#("client_id", json.string("kumonren"))]))
+      }),
       ReadServer(url, Some(#("x-key", file))),
     )
-  assert string.contains(signed, "\"key\":{\"client_id\":\"kumoren\"}")
+  assert string.contains(signed, "\"key\":{\"client_id\":\"kumonren\"}")
   // What the server hides shows.
   assert string.contains(
     text,
@@ -162,7 +170,7 @@ pub fn only_who_may_publish_changes_a_server_test() -> Nil {
   let assert Ok(Nil) = simplifile.write(body, to: file)
   let name = support.fresh("crm")
   let run = fn(person, scope, change) {
-    operator.run(db, vault, no_sign_in, Change(person, scope, name, change))
+    operator.run(db, vault, no_airflow(), Change(person, scope, name, change))
   }
   let before = action_log_support.mark(db)
   let refused = Error(operator.NotAllowed(member, team))
@@ -223,4 +231,8 @@ pub fn a_command_is_read_whole_test() -> Nil {
   assert operator.parse(["on", "ada", "company"])
     == Error(operator.UnknownCommand(["on", "ada", "company"]))
   assert operator.parse([]) == Error(operator.UnknownCommand([]))
+}
+
+fn no_airflow() -> operator.Airflows {
+  operator.Airflows(sign_in: fn(_) { None }, resealed: fn(token) { token })
 }

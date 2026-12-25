@@ -1,0 +1,6 @@
+# Without the pair of reports the hub runs the personal agent.
+services:
+  hub:
+    environment:
+      KUMONREN_REPORT_A: !reset null
+      KUMONREN_REPORT_B: !reset null

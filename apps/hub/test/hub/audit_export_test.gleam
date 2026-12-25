@@ -69,7 +69,7 @@ fn targets(bodies: List(String), name: String) -> List(String) {
         openapi.items(openapi.at(record, ["attributes"]))
       list.find_map(attributes, fn(attribute) {
         use <- bool.guard(
-          openapi.at(attribute, ["key"]) != Text("kumoren.audit.target"),
+          openapi.at(attribute, ["key"]) != Text("kumonren.audit.target"),
           Error(Nil),
         )
         let assert Text(target) =
@@ -115,12 +115,12 @@ pub fn a_record_carries_who_did_what_test() -> Nil {
   list.each(
     [
       "\"service.name\"",
-      "\"kumoren.audit\"",
+      "\"kumonren.audit\"",
       "\"body\":{\"stringValue\":\"" <> name <> "\"}",
-      "\"kumoren.audit.actor\",\"value\":{\"stringValue\":\"person/p1\"}",
-      "\"kumoren.audit.on_behalf_of\",\"value\":{\"stringValue\":\"p2\"}",
-      "\"kumoren.audit.outcome\",\"value\":{\"stringValue\":\"done\"}",
-      "\"kumoren.audit.fact.count\",\"value\":{\"intValue\":\"3\"}",
+      "\"kumonren.audit.actor\",\"value\":{\"stringValue\":\"person/p1\"}",
+      "\"kumonren.audit.on_behalf_of\",\"value\":{\"stringValue\":\"p2\"}",
+      "\"kumonren.audit.outcome\",\"value\":{\"stringValue\":\"done\"}",
+      "\"kumonren.audit.fact.count\",\"value\":{\"intValue\":\"3\"}",
     ],
     fn(part) {
       assert string.contains(body, part) as part
@@ -132,12 +132,12 @@ pub fn the_log_goes_out_only_with_an_address_test() -> Nil {
   let address = "http://collector:4318/v1/logs"
   let read = fn(value) {
     let settings =
-      list.append(support.settings(), [#("KUMOREN_AUDIT_URL", value)])
+      list.append(support.settings(), [#("KUMONREN_AUDIT_URL", value)])
     config.read(support.reader(dict.from_list(settings)))
   }
   let assert Ok(unset) = read("")
   assert unset.audit_url == None
   let assert Ok(set) = read(address)
   assert set.audit_url == Some(address)
-  assert read("collector:4318") == Error(config.Invalid("KUMOREN_AUDIT_URL"))
+  assert read("collector:4318") == Error(config.Invalid("KUMONREN_AUDIT_URL"))
 }

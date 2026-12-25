@@ -1,14 +1,14 @@
 # The search in memory records, with Hindsight as its engine unless you choose
 # PostgreSQL. Put both of these into deploy/compose/.env and run ./up.sh:
 #   COMPOSE_FILE=compose.yaml:memory.yaml
-#   KUMOREN_HINDSIGHT_KEY=a random value of at least 32 characters
+#   KUMONREN_HINDSIGHT_KEY=a random value of at least 32 characters
 # The key is used for nothing else. Without the first line the hub has a key and
 # no address, and does not start. PostgreSQL holds the records. The index here is
 # made from them, and the hub builds it.
 #
 # The other engine is `postgres`: the hub keeps the index in its own database
 # and asks the two model servers itself. To switch, set
-# KUMOREN_MEMORY_ENGINE=postgres (or hindsight again) in .env, then
+# KUMONREN_MEMORY_ENGINE=postgres (or hindsight again) in .env, then
 #   docker compose up -d hub
 #   docker compose exec hub /app/entrypoint.sh run rebuild-memory-index
 # Until that has ended nobody searches. After a switch to postgres the command
@@ -17,18 +17,18 @@
 # for the key then, and `up` and ./up.sh start the server again. After the
 # command you may remove it and its index:
 #   docker compose rm --stop --force hindsight
-#   docker volume rm kumoren_memory-index
+#   docker volume rm kumonren_memory-index
 #
 # The two model servers have no authentication. They publish no port, so only
 # the containers in their networks reach them. Keep it so.
 services:
   hub:
     environment:
-      KUMOREN_MEMORY_ENGINE: ${KUMOREN_MEMORY_ENGINE:-hindsight}
-      KUMOREN_EMBEDDINGS_URL: http://embeddings:80
-      KUMOREN_RERANKER_URL: http://reranker:80
-      KUMOREN_HINDSIGHT_URL: http://hindsight:8888
-      KUMOREN_HINDSIGHT_KEY: ${KUMOREN_HINDSIGHT_KEY:?a random value of at least 32 characters}
+      KUMONREN_MEMORY_ENGINE: ${KUMONREN_MEMORY_ENGINE:-hindsight}
+      KUMONREN_EMBEDDINGS_URL: http://embeddings:80
+      KUMONREN_RERANKER_URL: http://reranker:80
+      KUMONREN_HINDSIGHT_URL: http://hindsight:8888
+      KUMONREN_HINDSIGHT_KEY: ${KUMONREN_HINDSIGHT_KEY:?a random value of at least 32 characters}
     networks: [memory]
     # Started, not healthy: everything but the search works without it.
     depends_on:
@@ -52,12 +52,16 @@ services:
       HINDSIGHT_API_RERANKER_PROVIDER: tei
       HINDSIGHT_API_RERANKER_TEI_URL: http://reranker:80
       HINDSIGHT_API_TENANT_EXTENSION: hindsight_api.extensions.builtin.tenant:ApiKeyTenantExtension
-      HINDSIGHT_API_TENANT_API_KEY: ${KUMOREN_HINDSIGHT_KEY:?a random value of at least 32 characters}
+      HINDSIGHT_API_TENANT_API_KEY: ${KUMONREN_HINDSIGHT_KEY:?a random value of at least 32 characters}
       HINDSIGHT_API_MCP_ENABLED: "false"
       HINDSIGHT_API_WORKER_ID: hindsight
     networks: [memory]
     volumes:
       - memory-index:/home/hindsight/.pg0
+    # Its PostgreSQL builds a bank's vector indexes with 512 MB of
+    # maintenance_work_mem, in shared memory. With Docker's 64 MB a large
+    # index cannot be cleared or rebuilt.
+    shm_size: 1gb
     security_opt: ["no-new-privileges:true"]
     restart: on-failure
     # It ends when it finds no model at its start, and up.sh takes that for a failure.

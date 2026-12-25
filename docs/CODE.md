@@ -6,7 +6,7 @@ One repository, one language, many small modules.
 apps/hub/            composition root: HTTP, configuration, supervision
 apps/engine/         fixed turn workers, supervised independently
 apps/launcher/       sandboxes and their commands
-kumoren-ui/          web UI
+kumonren-ui/          web UI
 packages/storage/    connection pool, transactions, typed database failures
 packages/jobs/       background work, on Oban
 packages/sessions/   inbox, turns, checked exchanges and summaries
@@ -29,6 +29,7 @@ packages/usage/      budgets, reservations and the charge journal
 packages/models/     paid model requests: reserve, send, save, settle
 packages/api_keys/   keys of programs
 packages/webhooks/   notifications for programs
+packages/triggers/   timed work
 packages/approvals/  one yes of a person permits one action
 packages/tasks/      task boards
 packages/questions/  questions of a turn
@@ -68,7 +69,7 @@ packages/sessions/
 - **Ports only at real borders:** database, model, MCP, memory, sandbox, clock. A function inside the module needs no port.
 - **Composition root:** only an application connects adapters to modules and reads the environment.
 
-A new feature starts as a new slice. A new package appears when a new owner of data appears.
+A new feature is a new slice, a new owner of data a new package.
 
 ## Rules
 
@@ -76,7 +77,7 @@ A new feature starts as a new slice. A new package appears when a new owner of d
 
 | Rule | Why |
 |---|---|
-| Gleam in `apps/`, `packages/`; TypeScript in `kumoren-ui/` | Types do not protect code in another language |
+| Gleam in `apps/`, `packages/`; TypeScript in `kumonren-ui/` | Types do not protect code in another language |
 | `@external` and Elixir files only in `packages/ffi`, together up to 300 lines of Elixir | A bridge to a package is fine, logic behind it is not, and every hole in the types is in one place |
 | No `let assert`, `assert`, `panic`, `todo`, `echo` in `src/` | Errors stay visible in types |
 | SQL only in `.sql` files, `sql.gleam` only from squirrel | squirrel checks it against a real database and generates the types |
@@ -103,7 +104,7 @@ The one allowed `panic` is in the `main` of an application, when it cannot start
 ## Database
 
 - Every write that can be repeated has a request key and a unique constraint.
-- Lock session before turn, including claim, reclaim, release and Stop. Recheck the lease after waiting. Serialize claims per [sandbox](adr/0014-kumoren-engine.md#workers).
+- Lock session before turn, including claim, reclaim, release and Stop. Recheck the lease after waiting. Serialize claims per [sandbox](adr/0014-kumonren-engine.md#workers).
 - `sessions.message` is the sole inbox. Accept and schedule atomically. Bind `current` to the running turn; preserve `next` order. Replay by key and text, not target.
 - Poll without consuming under a live claim. Atomically journal and acknowledge the exact ordered prefix. Check for unread corrections under both locks before success. Stop and failure move only unread rows to `next`. Commit terminal event and next opening together.
 - One transaction is one decision. No model, tool or network call inside it.
