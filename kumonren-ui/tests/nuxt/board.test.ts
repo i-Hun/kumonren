@@ -126,7 +126,7 @@ describe('the board of a team', () => {
     page = await mounted(BoardPage, '/teams/ops/board')
 
     await flushPromises()
-    const rows = page.findAll('li').map((row) => row.text())
+    const rows = page.findAll('tr').map((row) => row.text())
     expect(rows.filter((row) => row.includes('Waits for an approval'))).toHaveLength(1)
     expect(rows.filter((row) => row.includes('Has a question'))).toHaveLength(1)
   })
