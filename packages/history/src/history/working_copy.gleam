@@ -5,7 +5,6 @@ import gleam/dict.{type Dict}
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
-import gleam/string
 import history/domain.{
   type Checkpoint, type Message, type Recorded, CallHeld, CallStarted, Compacted,
   ModelReply, ResultRemoved, ResultRetold, ResultShortened, Said, Summarized,
@@ -31,19 +30,6 @@ pub type WorkingCopy {
 
 /// The message that carries a summary. The prefix tells the model what it is.
 pub const summary_prefix = "Summary of the earlier work:\n"
-
-/// What the model is told about a reply that the output limit cut. It is
-/// journaled as a message of the user, but no person wrote it.
-pub const cut_reply_notice =
-  "The output limit cut your last reply. It was not accepted as the final answer. Give a short, self-contained answer or make one tool call."
-
-/// How the message starts that sends a goal back to work.
-pub const goal_notice_opening = "Your result does not meet the goal yet."
-
-/// Whether the engine wrote this message of the user.
-pub fn engine_wrote(text: String) -> Bool {
-  text == cut_reply_notice || string.starts_with(text, goal_notice_opening)
-}
 
 /// What the person wrote after the opening, in order.
 pub fn said(events: List(Recorded)) -> List(Line) {

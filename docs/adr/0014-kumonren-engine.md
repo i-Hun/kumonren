@@ -43,7 +43,7 @@ We ported the [oh-my-pi](https://github.com/can1357/oh-my-pi) loop ([NOTICE](../
 
 One planner budgets the [conversation](../ARCHITECTURE.md#agent-loop) and current turn together. A session summary can replace only whole earlier exchanges, never the current task. The writing turn can resume from it; once it succeeds, later turns reuse it and read only later exchanges. A failed or stopped writer publishes nothing.
 
-Amended 2026-12-25: the person's newest messages, up to a quarter of the input after the opening, stay word for word beside a summary. Others survive only as retold (all, if nothing fits); summary instructions keep restrictions verbatim.
+Amended 2026-12-25: the person's newest messages, within a quarter of the input after the opening, stay verbatim beside a summary. Others survive only retold; instructions keep restrictions verbatim. [Trigger](0094-work-that-starts-at-a-time.md) event data is not their words.
 
 Turn summaries stay local: unfinished work would bypass the checked answer. No summary replaces evidence or changes the recovery journal.
 

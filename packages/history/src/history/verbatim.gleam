@@ -3,6 +3,7 @@
 
 import gleam/int
 import gleam/list
+import history/authorship
 import history/domain.{ModelReply, System, ToolResult, User}
 import history/size
 import history/working_copy.{type Line, Line}
@@ -27,12 +28,17 @@ pub fn asked(exchanges: List(#(Int, List(String), String))) -> List(Line) {
   |> by_person
 }
 
-/// Leaves out what the engine wrote as a message of the user.
+/// Leaves out what the engine wrote as a message of the user, and what another
+/// program sent in one. A summary still retells that.
 pub fn by_person(lines: List(Line)) -> List(Line) {
-  list.filter(lines, fn(line) {
+  list.filter_map(lines, fn(line) {
     case line.message {
-      User(text) -> !working_copy.engine_wrote(text)
-      System(_) | ModelReply(..) | ToolResult(..) -> False
+      User(text) ->
+        case authorship.engine_wrote(text) {
+          True -> Error(Nil)
+          False -> Ok(Line(line.sequence, User(authorship.own_words(text))))
+        }
+      System(_) | ModelReply(..) | ToolResult(..) -> Error(Nil)
     }
   })
 }

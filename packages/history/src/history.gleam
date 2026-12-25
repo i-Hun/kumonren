@@ -3,6 +3,7 @@
 import gleam/list
 import gleam/option.{type Option}
 import gleam/result
+import history/authorship
 import history/domain
 import history/planner
 import history/ports
@@ -16,7 +17,6 @@ import history/record_event/postgres as record_postgres
 import history/show_text/handler as show_text
 import history/show_text/postgres as show_postgres
 import history/size
-import history/working_copy
 import pog
 
 /// Its functions are for this module; other packages only pass it on.
@@ -310,10 +310,13 @@ pub const summary_bytes_limit = planner.summary_bytes_limit
 
 /// The start of the message that sends a goal back to work. The planner does
 /// not count such a message as one of the person.
-pub const goal_notice_opening = working_copy.goal_notice_opening
+pub const goal_notice_opening = authorship.goal_notice_opening
+
+/// What a message ends its own words with before what another program sent.
+pub const outside_data_opening = authorship.outside_data_opening
 
 /// The notice about a reply that the output limit cut.
-pub const cut_reply_notice = working_copy.cut_reply_notice
+pub const cut_reply_notice = authorship.cut_reply_notice
 
 /// JSON bytes without quotes, also used for `summary_bytes`.
 pub const escaped_bytes = size.escaped_bytes
