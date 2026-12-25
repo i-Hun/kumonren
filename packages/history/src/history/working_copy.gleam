@@ -31,6 +31,22 @@ pub type WorkingCopy {
 /// The message that carries a summary. The prefix tells the model what it is.
 pub const summary_prefix = "Summary of the earlier work:\n"
 
+/// What the person wrote after the opening, in order.
+pub fn said(events: List(Recorded)) -> List(Line) {
+  list.drop_while(events, is_opening)
+  |> list.filter_map(fn(recorded) {
+    case recorded.event {
+      Said(User(text)) -> Ok(Line(recorded.sequence, User(text)))
+      Said(System(_))
+      | Said(ModelReply(..))
+      | Said(ToolResult(..))
+      | Compacted(_)
+      | CallStarted(_)
+      | CallHeld(_) -> Error(Nil)
+    }
+  })
+}
+
 /// A tool result longer than `result_bytes` is shortened, edited or not. The
 /// notice that says so and an edit add a few bytes of their own, and neither
 /// makes a result longer than it was. An image goes with a result that is

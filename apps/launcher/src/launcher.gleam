@@ -14,9 +14,11 @@ import launcher/config.{type Config}
 import launcher/denials
 import launcher/gate
 import launcher/hosts
+import launcher/observe
 import launcher/refusals
 import launcher/report
 import launcher/router.{Context}
+import metrics
 import mist
 import sandbox
 import wisp
@@ -58,6 +60,7 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
       after_seconds: config.idle_seconds,
       report: log_idle,
     )
+  let tally = metrics.tally()
   let book = hosts.new()
   let context =
     Context(
@@ -84,9 +87,30 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
           work: fn() { sandbox.run(driver, name:, command:, seconds:) },
         )
       },
+      // For any name. A failed probe is no failed operation: not counted.
+      ready: fn() { sandbox.state(driver, "ready") |> result.replace(Nil) },
       token: config.token,
       hub_url: config.hub_url,
     )
+    |> observe.counted(tally)
+  let listener = fn(tree) {
+    case config.metrics_port {
+      Some(port) ->
+        supervisor.add(
+          tree,
+          metrics.listener(
+            bind: config.bind,
+            port:,
+            collect: fn() {
+              observe.families(sandbox.awake(driver), metrics.read(tally))
+            },
+            // The same question as `/readyz` of the API.
+            ready: fn() { result.is_ok(context.ready()) },
+          ),
+        )
+      None -> tree
+    }
+  }
   let http =
     wisp_mist.handler(router.handle(_, context), wisp.random_string(64))
     |> mist.new
@@ -96,11 +120,13 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
     report.refused(config.hub_url, config.token, name, host)
   }
   supervisor.new(supervisor.OneForOne)
+  |> supervisor.add(metrics.supervised(tally))
   |> supervisor.add(hosts.supervised(book))
   |> supervisor.add(idle)
   |> supervisor.add(mist.supervised(http))
   |> supervisor.add(denials.supervised(sandbox.denials(driver, _), report))
   |> with_gate(config, driver, book, report)
+  |> listener
   |> supervisor.start
   |> result.replace(Nil)
   |> result.map_error(NotSupervised)

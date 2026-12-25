@@ -7,6 +7,52 @@
 import gleam/dynamic/decode
 import pog
 
+/// As if the turn had ended an hour ago.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn age_finish(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- As if the turn had ended an hour ago.
+update sessions.turn set finished_at = clock_timestamp() - interval '1 hour'
+where turn_id = $1 and state <> 'running';
+"
+  |> pog.query
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// As if the turn had begun two hours ago and its last claim had ended an hour
+/// ago.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn age_lease(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- As if the turn had begun two hours ago and its last claim had ended an hour
+-- ago.
+update sessions.turn
+set created_at = clock_timestamp() - interval '2 hours',
+  lease_expires_at = clock_timestamp() - interval '1 hour'
+where turn_id = $1 and claim_key is not null;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// Move the database deadline instead of sleeping through the silence window.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of

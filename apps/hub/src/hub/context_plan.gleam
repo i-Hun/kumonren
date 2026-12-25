@@ -72,8 +72,10 @@ pub fn plan(
       context.history,
       turn_id:,
       summary: prior.summary,
+      said: prior.said,
       exchanges:,
       input_tokens:,
+      full_tokens: limit,
       result_bytes: result_bytes(context),
       image_tokens: models.image_tokens(context.route),
     )

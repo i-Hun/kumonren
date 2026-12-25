@@ -3,7 +3,6 @@
 
 import argv
 import gleam/bit_array
-import gleam/bool
 import gleam/crypto
 import gleam/erlang/process
 import gleam/int
@@ -20,11 +19,10 @@ import hub/company
 import hub/config.{type Config}
 import hub/context
 import hub/kept_objects
+import hub/local_administrator
 import hub/maintenance
-import hub/mattermost/long_poll
+import hub/mattermost/listener
 import hub/mattermost/poller
-import hub/mattermost/settings as mattermost_settings
-import hub/mattermost/socket
 import hub/mcp/gateway as mcp_gateway
 import hub/mcp/operator as mcp_operator
 import hub/mcp/settings as mcp_settings
@@ -32,6 +30,7 @@ import hub/memory_indexer
 import hub/memory_setting
 import hub/objects_setting
 import hub/operator
+import hub/operator_port
 import hub/public_api
 import hub/replay
 import hub/replay/divergence
@@ -46,6 +45,7 @@ import hub/traces/exporter
 import hub/trigger_loop
 import hub/webhook/post
 import jobs
+import metrics
 import mist
 import people
 import pog
@@ -85,6 +85,7 @@ type Failure {
 type StartFailure {
   NotConfigured(config.ConfigError)
   BadDatabaseUrl
+  BadMetricsPort
   BucketRefused(objects_setting.Refusal)
   TreeNotStarted(actor.StartError)
   BudgetNotSet(usage.Refusal)
@@ -187,6 +188,7 @@ fn start_failure_to_string(failure: StartFailure) -> String {
   case failure {
     NotConfigured(error) -> config.describe(error)
     BadDatabaseUrl -> "DATABASE_URL is not valid"
+    BadMetricsPort -> "KUMONREN_METRICS_PORT has an invalid value"
     BucketRefused(refusal) -> objects_setting.refusal_to_string(refusal)
     TreeNotStarted(error) -> string.inspect(error)
     BudgetNotSet(refusal) -> "budget: " <> string.inspect(refusal)
@@ -253,6 +255,10 @@ fn cookie_key(config: Config) -> String {
 }
 
 fn start(config: Config) -> Result(Nil, StartFailure) {
+  use operator <- result.try(
+    config.command_setting(operator_port.read)
+    |> result.replace_error(BadMetricsPort),
+  )
   let name = process.new_name("hub_database")
   use _ <- result.try(
     objects_setting.check(config.bucket) |> result.map_error(BucketRefused),
@@ -261,7 +267,9 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
     Error(storage.InvalidDatabaseUrl) -> Error(BadDatabaseUrl)
     Ok(pool) -> {
       let db = pog.named_connection(name)
-      let context = context.build(db, config, Some(config.provider))
+      let context =
+        context.build(db, config, Some(config.provider))
+        |> operator_port.counting(operator)
       let gateway = case config.mcp {
         Some(settings) -> mcp_gateway.supervised(context, settings, config.bind)
         None -> []
@@ -306,15 +314,6 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
           None -> tree
         }
       }
-      let chat_listener = fn(tree) {
-        case config.mattermost {
-          Some(mattermost_settings.Slack(app_token:, ..)) ->
-            supervisor.add(tree, socket.supervised(db, app_token))
-          Some(mattermost_settings.Telegram(token:)) ->
-            supervisor.add(tree, long_poll.supervised(db, token))
-          Some(mattermost_settings.Mattermost(..)) | None -> tree
-        }
-      }
       let traces = fn(tree) {
         case config.traces {
           Some(settings) ->
@@ -336,6 +335,7 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
       let tree =
         supervisor.new(supervisor.RestForOne)
         |> supervisor.add(pog.supervised(pool))
+        |> supervisor.add(metrics.supervised(operator.tally))
         |> supervisor.add(stop_closer.supervised(context.turns))
         |> supervisor.add(settle.supervised(context))
         |> supervisor.add(goal_loop.supervised(context))
@@ -346,7 +346,7 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
         |> list.fold(gateway, _, supervisor.add)
         |> supervisor.add(mist.supervised(http))
         |> second_surface
-        |> chat_listener
+        |> listener.add(config.mattermost, db)
         // Keep serving HTTP when the company provider or background jobs restart.
         |> company
         |> supervisor.add(jobs.supervised(
@@ -360,12 +360,16 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
         // The last ones: nothing restarts with them.
         |> action_log_export
         |> traces
+        |> operator_port.listen(operator, context, config)
         |> supervisor.start
       case tree {
         Ok(_) ->
           context.set_budget(db, config)
           |> result.map_error(BudgetNotSet)
-          |> result.try(fn(_) { name_administrator(db, config) })
+          |> result.try(fn(_) {
+            local_administrator.appoint(db, config)
+            |> result.map_error(AdministratorNotNamed)
+          })
           |> result.try(fn(_) {
             reports.load(context.documents, config.report_files)
             |> result.map_error(ReportNotLoaded)
@@ -373,28 +377,5 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
         Error(error) -> Error(TreeNotStarted(error))
       }
     }
-  }
-}
-
-/// Without a provider the local user is the only person, so they are the
-/// administrator.
-fn name_administrator(
-  db: pog.Connection,
-  config: Config,
-) -> Result(Nil, StartFailure) {
-  use <- bool.guard(config.company != None, Ok(Nil))
-  let person = people.local_user.id
-  case rights.first_administrator(rights.postgres(db), person:) {
-    // Whoever is one already has appointed others or not.
-    Ok(_) | Error(rights.AdministratorExists) -> Ok(Nil)
-    Error(rights.Invalid(_) as refusal)
-    | Error(rights.NotFound as refusal)
-    | Error(rights.Denied as refusal)
-    | Error(rights.TeamExists as refusal)
-    | Error(rights.RoleChanged as refusal)
-    | Error(rights.LastAdministrator as refusal)
-    | Error(rights.TryAgain as refusal)
-    | Error(rights.Failed(_) as refusal) ->
-      Error(AdministratorNotNamed(refusal))
   }
 }

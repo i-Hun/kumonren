@@ -7,10 +7,12 @@ import ffi/aes
 import ffi/clock
 import ffi/cron
 import ffi/database
+import ffi/download
 import ffi/ed25519
 import ffi/grpc
 import ffi/grpc_server
 import ffi/http_messages
+import ffi/inflate
 import ffi/oidc
 import ffi/queue
 import ffi/signal
@@ -18,7 +20,6 @@ import gleam/dynamic
 import gleam/erlang/atom
 import gleam/erlang/charlist
 import gleam/erlang/process
-import gleam/int
 import gleam/result
 import gleam/string
 
@@ -168,7 +169,9 @@ pub fn call_grpc(
     process.spawn_unlinked(fn() {
       let selector = process.new_selector() |> process.select_other(grpc.event)
       let answer = case grpc.start(channel, path, message, timeout_ms) {
-        Ok(_) -> collect(selector, monotonic_ms() + timeout_ms, state, fold)
+        Ok(_) ->
+          grpc.collect(selector, monotonic_ms() + timeout_ms, state, fold)
+          |> result.map_error(grpc_failure)
         Error(reason) -> Error(Unreachable(string.inspect(reason)))
       }
       process.send(reply, answer)
@@ -191,22 +194,11 @@ pub fn call_grpc(
   }
 }
 
-fn collect(
-  selector: process.Selector(grpc.Event),
-  deadline: Int,
-  state: state,
-  fold: fn(state, BitArray) -> state,
-) -> Result(state, Failure) {
-  case
-    process.selector_receive(selector, int.max(0, deadline - monotonic_ms()))
-  {
-    Ok(grpc.Data(bytes)) ->
-      collect(selector, deadline, fold(state, bytes), fold)
-    Ok(grpc.Ended(status: 0, ..)) -> Ok(state)
-    Ok(grpc.Ended(status: 4, ..)) | Error(Nil) -> Error(Timeout)
-    Ok(grpc.Ended(status:, message:)) -> Error(Refused(status:, message:))
-    Ok(grpc.Lost) -> Error(Unreachable("the stream ended without a status"))
-    Ok(grpc.Other) -> collect(selector, deadline, state, fold)
+fn grpc_failure(end: grpc.End) -> Failure {
+  case end {
+    grpc.Expired -> Timeout
+    grpc.Failed(status, message) -> Refused(status:, message:)
+    grpc.NoStatus -> Unreachable("the stream ended without a status")
   }
 }
 
@@ -482,6 +474,52 @@ pub const queue_schema_version = queue.schema_version
 
 /// The first IPv4 address of a host, as this computer resolves its name.
 pub const ipv4 = address.ipv4
+
+pub const addresses = address.all
+
+/// Why `download` has no answer.
+pub type DownloadFailure {
+  DownloadTooLarge
+  DownloadFailed
+}
+
+/// A bounded GET to a checked address, see `ffi/download`.
+pub fn download(
+  url url: String,
+  host host: String,
+  limit limit: Int,
+  timeout_ms timeout_ms: Int,
+) -> Result(#(Int, BitArray), DownloadFailure) {
+  download.get(url:, host:, limit:, timeout_ms:)
+  |> result.map_error(fn(failure) {
+    case failure {
+      download.PastLimit -> DownloadTooLarge
+      download.NoAnswer -> DownloadFailed
+    }
+  })
+}
+
+/// Why `inflate` has no bytes.
+pub type InflateFailure {
+  InflateTooLarge
+  /// The stream is broken or cut off.
+  InflateCorrupt
+}
+
+/// A bounded `zlib` inflate, see `ffi/inflate`.
+pub fn inflate(
+  bytes: BitArray,
+  gzip gzip: Bool,
+  limit limit: Int,
+) -> Result(BitArray, InflateFailure) {
+  inflate.inflate(bytes, gzip:, limit:)
+  |> result.map_error(fn(failure) {
+    case failure {
+      inflate.PastLimit -> InflateTooLarge
+      inflate.Corrupt -> InflateCorrupt
+    }
+  })
+}
 
 /// The next time that a cron expression names, after this one, both in seconds
 /// since 1970 of one wall clock.
