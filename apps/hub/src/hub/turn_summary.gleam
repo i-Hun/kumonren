@@ -15,6 +15,7 @@ import hub/handoff
 import hub/history_api.{type NotRecorded, EventRefused}
 import hub/reply
 import hub/session_summary
+import hub/split_guard
 import hub/summary_evidence
 import hub/turn_access
 import identity
@@ -31,6 +32,7 @@ type Order {
     input: String,
     tools: String,
     receipt: String,
+    allowance: split_guard.Allowance,
   )
 }
 
@@ -64,10 +66,11 @@ pub fn run(
   case handoff.tools(input) {
     Error(_) -> reply.problem("invalid_input", 422)
     Ok(tools) -> {
+      use allowance <- allowed(ctx, grant)
       let route = handoff.route(ctx, grant)
       let receipt =
         "handoff:" <> models.request_digest(route, key <> ":" <> input)
-      let order = Order(grant, key, input, tools, receipt)
+      let order = Order(grant, key, input, tools, receipt, allowance)
       let ready = fn(plan) {
         case plan {
           Saved(text) -> respond(text)
@@ -114,6 +117,17 @@ pub fn run(
       use tx, _ <- history_api.with_claim(ctx, grant, ready)
       prepare(ctx, tx, order)
     }
+  }
+}
+
+fn allowed(
+  ctx: Context,
+  grant: identity.Grant,
+  next: fn(split_guard.Allowance) -> Response,
+) -> Response {
+  case split_guard.allowance(ctx, grant.session_id, grant.turn_id) {
+    Ok(allowance) -> next(allowance)
+    Error(split_guard.Unread) -> reply.problem("try_again", 503)
   }
 }
 
@@ -210,6 +224,7 @@ fn prepare(
           handoff.build(
             locked,
             order.grant,
+            order.allowance,
             events,
             source,
             order.tools,

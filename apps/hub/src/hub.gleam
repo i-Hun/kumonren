@@ -1,6 +1,7 @@
 //// Composition root of the hub: reads the configuration, wires adapters into
 //// modules and starts the supervision tree.
 
+import airflow
 import argv
 import gleam/bit_array
 import gleam/bool
@@ -14,6 +15,8 @@ import gleam/otp/actor
 import gleam/otp/static_supervisor as supervisor
 import gleam/result
 import gleam/string
+import hub/airflow_setting
+import hub/audit_export/sender as audit_sender
 import hub/company
 import hub/config.{type Config}
 import hub/context
@@ -35,6 +38,7 @@ import hub/reports
 import hub/router
 import hub/sandbox_reaper
 import hub/stop_closer
+import hub/team_board/goal_loop
 import hub/team_board/settle
 import hub/traces/exporter
 import hub/webhook/post
@@ -61,6 +65,8 @@ type Failure {
   DatabaseNotStarted(actor.StartError)
   CommandFailed(operator.Failure)
   ServerCommandFailed(mcp_operator.Failure)
+  /// The settings of the Airflows.
+  AirflowNotSet(company.Problem)
   /// The settings of the bucket.
   BucketNotSet(company.Problem)
   /// The earlier bucket may not go.
@@ -112,7 +118,11 @@ pub fn main() -> Nil {
         Ok(command) -> {
           use db <- result.try(one_connection())
           let vault = fn() { config.command_setting(mcp_settings.vault) }
-          mcp_operator.run(db, vault, command)
+          use servers <- result.try(
+            config.command_setting(airflow_setting.read)
+            |> result.map_error(AirflowNotSet),
+          )
+          mcp_operator.run(db, vault, airflow.sign_in(servers, _), command)
           |> result.map(io.println)
           |> result.map_error(ServerCommandFailed)
         }
@@ -159,7 +169,7 @@ fn failure_to_string(failure: Failure) -> String {
     DatabaseNotStarted(_) -> "database unavailable"
     CommandFailed(failure) -> operator.failure_to_string(failure)
     ServerCommandFailed(failure) -> mcp_operator.failure_to_string(failure)
-    BucketNotSet(problem) -> string.inspect(problem)
+    AirflowNotSet(problem) | BucketNotSet(problem) -> string.inspect(problem)
     BucketNotComplete(failure) -> kept_objects.failure_to_string(failure)
     MemoryEngineNotSet(reason) -> memory_setting.not_chosen_to_string(reason)
     MemoryIndexNotRebuilt(reason) ->
@@ -262,7 +272,8 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
         |> mist.port(config.port)
       let company = fn(tree) {
         case config.company {
-          Some(settings) -> supervisor.add(tree, people.supervised(settings))
+          Some(company) ->
+            supervisor.add(tree, people.supervised(company.settings))
           None -> tree
         }
       }
@@ -299,6 +310,12 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
           None -> tree
         }
       }
+      let action_log_export = fn(tree) {
+        case config.audit_url {
+          Some(url) -> supervisor.add(tree, audit_sender.supervised(db, url))
+          None -> tree
+        }
+      }
       let tasks = maintenance.tasks()
       let notices = case context.webhooks {
         Some(settings) -> [webhooks.worker(db, settings, post.send)]
@@ -309,13 +326,14 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
         |> supervisor.add(pog.supervised(pool))
         |> supervisor.add(stop_closer.supervised(context.turns))
         |> supervisor.add(settle.supervised(context))
+        |> supervisor.add(goal_loop.supervised(context))
         |> reaper
         |> indexer
-        // Before the pages: a hub that is ready answers the gateway too.
+        // Start the gateway before the HTTP server can report the hub ready.
         |> list.fold(gateway, _, supervisor.add)
         |> supervisor.add(mist.supervised(http))
         |> second_surface
-        // The pages of the hub do not restart with this one and the next.
+        // Keep serving HTTP when the company provider or background jobs restart.
         |> company
         |> supervisor.add(jobs.supervised(
           config.database_url,
@@ -325,7 +343,8 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
           ),
         ))
         |> supervisor.add(maintenance.supervised(db, tasks))
-        // The last one: nothing restarts with it.
+        // The last ones: nothing restarts with them.
+        |> action_log_export
         |> traces
         |> supervisor.start
       case tree {

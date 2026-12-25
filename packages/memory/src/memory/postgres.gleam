@@ -82,6 +82,7 @@ pub fn require_person(
     | Error(people.AttemptRefused)
     | Error(people.ProviderRefused(..))
     | Error(people.PersonDisabled)
+    | Error(people.AwaitingApproval)
     | Error(people.UnknownPerson)
     | Error(people.LocalUser) ->
       Error(ports.StoreDefect(detail: "unexpected refusal of people"))

@@ -3,6 +3,7 @@
 import gleam/dynamic/decode
 import gleam/json
 import gleam/list
+import gleam/option.{None}
 import gleam/result
 import gleam/string
 import mcp_calls
@@ -36,7 +37,7 @@ fn tool(name: String) -> String {
 
 fn read(ask: Ask) -> Result(String, handler.Refusal) {
   use #(protocol, offers) <- result.map(handler.handle(ask))
-  offer.write("https://crm.test/mcp", protocol, offers)
+  offer.write("https://crm.test/mcp", protocol, None, offers)
 }
 
 /// What the person is told when there is no list.
@@ -170,7 +171,7 @@ pub fn a_key_in_a_wrong_place_is_refused_test() -> Nil {
     #("https://me:SECRET@crm.test/mcp", []),
     #("https://crm.test/mcp", [#("x-key", "SECRET\nx-other: 1")]),
   ])
-  let assert Error(refusal) = mcp_calls.read_server(url:, key:)
+  let assert Error(refusal) = mcp_calls.read_server(url:, key:, sign_in: None)
   let problem = mcp_calls.server_not_read_to_string(refusal)
   assert string.contains(problem, "key")
   assert !string.contains(problem, "SECRET")
@@ -184,4 +185,22 @@ pub fn a_list_without_an_end_is_left_test() -> Nil {
     }
   }
   assert problem(ask) == "the list of tools has no end"
+}
+
+/// A call of the newer revision without the header would be refused.
+pub fn a_server_that_wants_arguments_in_headers_is_read_as_older_test() -> Nil {
+  let owner =
+    "{\"name\":\"find\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"owner\":{\"type\":\"string\",\"x-mcp-header\":\"owner\"}}}}"
+  let ask = fn(headers, body) {
+    case asked(body).0, list.key_find(headers, "mcp-protocol-version") {
+      "tools/list", Ok("2026-07-28") ->
+        result("{\"resultType\":\"complete\",\"tools\":[" <> owner <> "]}")
+      "initialize", _ -> result("{\"protocolVersion\":\"2025-11-25\"}")
+      "notifications/initialized", _ -> Ok(#(202, [], ""))
+      "tools/list", _ -> result("{\"tools\":[" <> owner <> "]}")
+      _, _ -> Error(ports.AnswerNotText)
+    }
+  }
+  let assert Ok(text) = read(ask)
+  assert string.contains(text, "\"protocol\":\"2025-11-25\"")
 }

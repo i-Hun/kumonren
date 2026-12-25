@@ -10,7 +10,7 @@ import gleam/dynamic/decode.{type Decoder}
 import gleam/erlang/process
 import gleam/int
 import gleam/json.{type Json}
-import gleam/option.{type Option, None}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 
 /// Longer than the longest model call that the hub allows.
@@ -58,7 +58,19 @@ pub type Turn {
     vision: Vision,
     /// The agent that people wrote, when one answers.
     agent: Option(WrittenAgent),
+    /// The command of a goal that checks the result of this turn.
+    check: Option(Check),
   )
+}
+
+/// A command to run in the sandbox after the model has answered.
+pub type Check {
+  Check(command: String, timeout_seconds: Int)
+}
+
+/// What the check command gave, outside the model.
+pub type Checked {
+  Checked(exit_code: Int, output: String)
 }
 
 /// Whether the model of the hub takes images.
@@ -173,6 +185,12 @@ fn turn_decoder() -> Decoder(Turn) {
     None,
     decode.optional(written_agent_decoder()),
   )
+  // Only the turn of a goal has one.
+  use check <- decode.optional_field(
+    "check",
+    None,
+    decode.optional(check_decoder()),
+  )
   decode.success(Turn(
     id:,
     token:,
@@ -185,7 +203,14 @@ fn turn_decoder() -> Decoder(Turn) {
     profile:,
     vision:,
     agent:,
+    check:,
   ))
+}
+
+fn check_decoder() -> Decoder(Check) {
+  use command <- decode.field("command", decode.string)
+  use timeout_seconds <- decode.field("timeout_seconds", decode.int)
+  decode.success(Check(command:, timeout_seconds:))
 }
 
 fn written_agent_decoder() -> Decoder(WrittenAgent) {
@@ -261,10 +286,24 @@ pub fn finish(
   send: Send,
   turn: Turn,
   answer: Answer,
+  check checked: Option(Checked),
 ) -> Result(Nil, PortError) {
+  let check = case checked {
+    None -> []
+    Some(Checked(exit_code:, output:)) -> [
+      #(
+        "check",
+        json.object([
+          #("exit_code", json.int(exit_code)),
+          #("output", json.string(output)),
+        ]),
+      ),
+    ]
+  }
   report(send, turn, "finish", [
     #("answer", json.string(answer.text)),
     #("private_draft", json.string(answer.private_draft)),
+    ..check
   ])
 }
 

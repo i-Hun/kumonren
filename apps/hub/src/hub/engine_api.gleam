@@ -14,11 +14,13 @@ import gleam/string
 import hub/context.{type Context} as hub
 import hub/handoff
 import hub/image_api
+import hub/model_choice
 import hub/model_record
 import hub/refused_call
 import hub/reply
 import hub/reply_text
 import hub/session_summary
+import hub/split_guard
 import hub/turn_access
 import hub/turn_summary
 import identity
@@ -41,6 +43,7 @@ pub fn model_call(
   use key <- turn_access.require_key(request)
   use body <- wisp.require_json(request)
   use grant <- turn_access.require_running(request, context, turn_id)
+  use context <- model_choice.require(context, grant)
   let decoder = {
     use model <- decode.field("model", decode.string)
     case key {
@@ -172,6 +175,8 @@ fn ask(
   summary: String,
   respond: fn(String, #(String, json.Json)) -> Response,
 ) -> Response {
+  // The requests of an executor count against the limits of the lead's turn.
+  use allowance <- billed(context, grant)
   let completion =
     models.complete(
       context.meter(grant),
@@ -181,20 +186,20 @@ fn ask(
       context.timer,
       route,
       request_id:,
-      turn_id: grant.turn_id,
+      turn_id: allowance.turn_id,
       account: hub.account,
       period: hub.period,
       route: grant.model,
       input:,
       image: image_api.of_turn(context, grant.turn_id),
-      turn_limit_micro: context.turn_limit_micro,
-      turn_request_limit: context.turn_request_limit,
+      turn_limit_micro: allowance.limit_micro,
+      turn_request_limit: allowance.request_limit,
       show:,
       go_on: fn() { turn_access.still_holds(context, grant) },
     )
   case summary {
     "" -> Nil
-    kind -> report(context, grant.turn_id, request_id, kind)
+    kind -> report(context, allowance.turn_id, request_id, kind)
   }
   case completion {
     Error(refusal) -> refused_call.response(context, grant, refusal)
@@ -257,6 +262,17 @@ fn report(ctx: Context, turn: String, id: String, kind: String) -> Nil {
         })
       wisp.log_info("compaction " <> json.to_string(report))
     }
+  }
+}
+
+fn billed(
+  context: Context,
+  grant: identity.Grant,
+  next: fn(split_guard.Allowance) -> Response,
+) -> Response {
+  case split_guard.allowance(context, grant.session_id, grant.turn_id) {
+    Ok(allowance) -> next(allowance)
+    Error(split_guard.Unread) -> reply.problem("try_again", 503)
   }
 }
 

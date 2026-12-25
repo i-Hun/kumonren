@@ -14,6 +14,7 @@ import gleam/string
 import history
 import hub/context.{type Context}
 import hub/context_plan
+import hub/split_guard
 import hub/status_line
 import identity
 import models
@@ -127,6 +128,7 @@ fn instruction(start: Int, count: Int, tokens: Int) -> agent_loop.Message {
 pub fn build(
   ctx: Context,
   grant: identity.Grant,
+  allowance: split_guard.Allowance,
   events: List(history.Recorded),
   source: List(history.Message),
   tools: String,
@@ -150,7 +152,7 @@ pub fn build(
   let number = list.length(replies)
   let id = grant.turn_id <> "/model-" <> int.to_string(number)
   use attempts <- result.try(
-    usage.attempts(ctx.db, grant.turn_id, id)
+    usage.attempts(ctx.db, allowance.turn_id, id)
     |> result.map_error(context_plan.refusal),
   )
   case list.last(attempts), list.last(replies) {
@@ -183,7 +185,7 @@ pub fn build(
               use prefix <- result.try(
                 status_line.previous(
                   ctx,
-                  grant.turn_id,
+                  allowance,
                   id,
                   number,
                   previous,

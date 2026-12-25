@@ -8,6 +8,45 @@ import gleam/dynamic/decode
 import gleam/option.{type Option}
 import pog
 
+/// A row you get from running the `largest_own_request` query
+/// defined in `./src/usage/read_turn_used/sql/largest_own_request.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type LargestOwnRequestRow {
+  LargestOwnRequestRow(maximum_micro: Int)
+}
+
+/// The most that one request of the turn itself reserved. The id of such a
+/// request starts with the turn; the requests that only count against its limits
+/// start with another one.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn largest_own_request(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(pog.Returned(LargestOwnRequestRow), pog.QueryError) {
+  let decoder = {
+    use maximum_micro <- decode.field(0, decode.int)
+    decode.success(LargestOwnRequestRow(maximum_micro:))
+  }
+
+  "-- The most that one request of the turn itself reserved. The id of such a
+-- request starts with the turn; the requests that only count against its limits
+-- start with another one.
+select coalesce(max(maximum_micro), 0)::bigint as maximum_micro
+from usage.reservation
+where turn_id = $1 and starts_with(request_id, $1 || '/');
+"
+  |> pog.query
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `list_attempts` query
 /// defined in `./src/usage/read_turn_used/sql/list_attempts.sql`.
 ///

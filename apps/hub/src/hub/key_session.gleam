@@ -3,7 +3,9 @@
 
 import api_keys
 import gleam/option.{None, Some}
+import gleam/result
 import hub/context.{type Context}
+import hub/paying_session
 import wisp
 
 /// `ended` when the program may go on no more, `unknown` when nobody knows now.
@@ -14,7 +16,10 @@ pub fn works(
   ended ended: error,
   unknown unknown: error,
 ) -> Result(Nil, error) {
-  case api_keys.payer(context.db, session_id:) {
+  use paying <- result.try(
+    paying_session.of(context.db, session_id) |> result.replace_error(unknown),
+  )
+  case api_keys.payer(context.db, session_id: paying) {
     Ok(None) -> Ok(Nil)
     Ok(Some(payer)) ->
       case payer.state {

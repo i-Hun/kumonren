@@ -10,6 +10,7 @@ import gleam/option.{type Option, None, Some}
 import hub/account_api
 import hub/agents_api
 import hub/api_caller.{type Caller}
+import hub/audit_api
 import hub/browser_session_api
 import hub/connect_accounts
 import hub/connections_api
@@ -19,6 +20,7 @@ import hub/key_access
 import hub/keys_api
 import hub/memory_api
 import hub/new_key_api
+import hub/people_api
 import hub/skill_access_api
 import hub/skill_proposals_api
 import hub/skills_api
@@ -46,7 +48,7 @@ pub type Run {
   /// Wisp. `api_caller` lets the person in before `run`, and no program.
   Answer(run: fn(Request, Context, Person, List(String)) -> Response)
   /// The same, for an answer about the caller.
-  AboutCaller(run: fn(Caller) -> Response)
+  AboutCaller(run: fn(Context, Caller) -> Response)
   /// For a person or a program with a key: `run` checks what the key opens.
   ForPrograms(run: fn(Request, Context, Caller, List(String)) -> Response)
   /// Wisp, for browser operations that check their own session requirements.
@@ -73,7 +75,10 @@ pub fn routes() -> List(Route) {
       WithoutSession(browser_session_api.sign_out),
     ),
     Route(Get, ["me"], AboutCaller(browser_session_api.me)),
+    Route(Get, ["people"], Answer(people_api.index)),
+    Route(Put, ["people", "{id}", "access"], Answer(people_api.decide)),
     Route(Get, ["agents"], Answer(agents_api.index)),
+    Route(Get, ["audit"], Answer(audit_api.index)),
     Route(Get, ["teams"], Answer(teams_api.index)),
     Route(Post, ["teams"], Answer(teams_api.create)),
     Route(Get, ["teams", "{team}", "members"], Answer(teams_api.members)),
@@ -98,7 +103,7 @@ pub fn routes() -> List(Route) {
       ["keys", "{id}", "notifications"],
       Answer(webhook_api.turn_off),
     ),
-    Route(Get, ["board"], Answer(read_board)),
+    Route(Get, ["board"], Answer(tasks_api.board)),
     Route(Post, ["login", "accounts"], WithoutSession(connect_accounts.advance)),
     Route(Get, ["connections"], Answer(connections_api.index)),
     Route(Post, ["connections", "{server}"], Answer(connections_api.begin)),
@@ -274,7 +279,8 @@ fn serve(
       use caller <- api_caller.require_person(request, context)
       run(request, context, api_caller.person(caller), values)
     }
-    AboutCaller(run) -> api_caller.require_person(request, context, run)
+    AboutCaller(run) ->
+      api_caller.require_person(request, context, run(context, _))
     ForPrograms(run) -> {
       use caller <- api_caller.require(request, context)
       run(request, context, caller, values)
@@ -294,15 +300,6 @@ fn values(template: List(String), path: List(String)) -> Option(List(String)) {
       values(template, path)
     _, _ -> None
   }
-}
-
-fn read_board(
-  _request: Request,
-  context: Context,
-  person: Person,
-  _values: List(String),
-) -> Response {
-  tasks_api.board(context, person.id)
 }
 
 fn team_tasks(

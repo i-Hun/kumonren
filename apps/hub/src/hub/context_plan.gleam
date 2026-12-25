@@ -16,15 +16,17 @@ import sessions
 import storage
 import usage
 
+/// `billed` is the turn whose limits the requests of `turn` count against.
 /// A correction changes the input of a reserved reply or an unpublished
 /// checkpoint. The caller holds the claim while it reads both journals.
 pub fn pinned(
   tx: pog.Connection,
+  billed: String,
   turn: String,
 ) -> Result(Bool, storage.Failure) {
   use count <- result.try(history.reply_count(tx, turn))
   let next = turn <> "/model-" <> int.to_string(count + 1)
-  use attempts <- result.try(usage.attempts(tx, turn, turn))
+  use attempts <- result.try(usage.attempts(tx, billed, turn))
   use <- bool.guard(
     list.any(attempts, fn(attempt) { attempt.request_id == next }),
     Ok(True),

@@ -46,7 +46,9 @@ import rights/list_scopes/handler as list_scopes_handler
 import rights/open_session/handler as open_session_handler
 import rights/ports
 import rights/remove_person/handler as remove_person_handler
+import rights/require_administrator/handler as require_administrator_handler
 import rights/restore_roles/postgres as restore_roles
+import rights/shut_out/handler as shut_out_handler
 
 /// A role in a team, or in `company`, where a lead is an administrator.
 pub type Role {
@@ -150,6 +152,15 @@ pub fn check(
       scope:,
     ),
   )
+  |> result.map_error(refusal)
+}
+
+/// `Ok(Nil)` for the lead of `company`, `Denied` for everybody else.
+pub fn require_administrator(
+  store: Store,
+  person person: String,
+) -> Result(Nil, Refusal) {
+  require_administrator_handler.handle(store, person)
   |> result.map_error(refusal)
 }
 
@@ -357,6 +368,16 @@ pub fn session_name(
   find_owner_postgres.find_name(db, session_id) |> result.map_error(refusal)
 }
 
+/// Owner and id of every conversation with an agent of the team `team/<name>`.
+/// This checks no right, and a role in a team opens none of them: it is for
+/// readers of records about them.
+pub fn team_sessions(
+  db: pog.Connection,
+  scope scope: String,
+) -> Result(List(#(String, String)), Refusal) {
+  find_owner_postgres.team_sessions(db, scope) |> result.map_error(refusal)
+}
+
 /// Takes every role of a person away, also the one of the last administrator.
 /// Their conversations stay theirs. This checks no right: only the installation
 /// itself may call it. `by` is who the record names.
@@ -369,6 +390,17 @@ pub fn remove_person(
     store,
     remove_person_handler.Command(member:, by:),
   )
+  |> result.map_error(refusal)
+}
+
+/// The same at the request of the administrator `by`. `Denied` when they are
+/// none any more, `LastAdministrator` when `member` is the only one.
+pub fn shut_out(
+  store: Store,
+  member member: String,
+  by by: String,
+) -> Result(Nil, Refusal) {
+  shut_out_handler.handle(store, shut_out_handler.Command(member:, by:))
   |> result.map_error(refusal)
 }
 

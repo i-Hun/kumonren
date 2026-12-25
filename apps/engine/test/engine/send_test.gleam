@@ -13,6 +13,7 @@ import gleam/string
 
 const claimed =
   hub_client.Turn(
+    check: None,
     vision: hub_client.TextOnly,
     agent: None,
     id: "t1",
@@ -206,7 +207,9 @@ fn call_reply(name: String, arguments: String) -> fake_hub.Reply {
 
 pub fn tools_of_servers_go_to_the_hub_as_the_model_wrote_them_test() -> Nil {
   let arguments = "{\"tool\":\"crm/drop\",\"arguments\":{\"id\":7}}"
-  use name <- list.each(["ask", "find_tools", "describe_tool", "call_tool"])
+  use name <- list.each([
+    "ask", "split_task", "find_tools", "describe_tool", "call_tool",
+  ])
   let hub =
     fake_hub.start(fn(action, call: Call) {
       case action, call.key {
@@ -236,4 +239,21 @@ pub fn a_tool_that_the_turn_does_not_have_stays_here_test() -> Nil {
   let _ = fake_hub.run(hub.send, turn)
   assert asked(hub, "send") == []
   process.kill(hub.pid)
+}
+
+pub fn the_model_may_split_only_in_parts_of_a_set_shape_test() -> Nil {
+  let hub = hub(fn() { waiting }, released)
+  let turn = hub_client.Turn(..claimed, tools: ["split_task"])
+  let _ = fake_hub.run(hub.send, turn)
+  let assert [asked, ..] = asked(hub, "model-calls")
+  list.each(
+    [
+      "independent", "only their title and instructions", "data", "parts",
+      "instructions", "wait_minutes", "minItems", "maxItems",
+      "additionalProperties",
+    ],
+    fn(word) {
+      assert string.contains(asked.body, word)
+    },
+  )
 }

@@ -14,7 +14,7 @@
 #     are read from there too, and within the hour the hub starts to copy them. When
 #     /app/entrypoint.sh run bucket   says that the bucket has all objects, remove
 #     these five and then that bucket
-#   KUMOREN_MODEL, KUMOREN_PRICE_VERSION   the one allowed model and its price
+#   KUMOREN_MODEL, KUMOREN_PRICE_VERSION   the first model and its price version
 #   KUMOREN_MODEL_PROFILE   free for a strong model, guided for a weaker or local
 #     one: more tools and earlier summaries
 #   KUMOREN_MODEL_IMAGE_TOKENS   optional: the most tokens the model takes for one
@@ -34,6 +34,29 @@
 #     start
 #   KUMOREN_CONTEXT_TOKENS   context of the model with its answer; a byte is a token
 #   KUMOREN_TURN_REQUEST_LIMIT   model requests of one turn
+#
+# More models (hub container only):
+#   Set KUMOREN_ADDITIONAL_MODELS=FAST,VISION or leave it unset or empty for
+#   just the first model. IDs are distinct, without spaces: A-Z followed by
+#   A-Z or 0-9. CACHED is reserved for the first model's cached input price.
+#   For each ID repeat the settings from KUMOREN_MODEL through
+#   KUMOREN_TURN_REQUEST_LIMIT above, replacing KUMOREN_ with KUMOREN_FAST_
+#   or KUMOREN_VISION_, except for the shared KUMOREN_BUDGET_MICRO. It must
+#   cover a minimum request on every model. Nothing is inherited. People
+#   choose by model name (e.g. the value of KUMOREN_FAST_MODEL), not by ID.
+#   Each model needs a distinct name. Use the same gateway URL and key for
+#   models it serves. With multiple models, every public client must send
+#   model on the first message. Internal automation can use KUMOREN_MODEL.
+#   On upgrade, the hub recovers an earlier choice only when the recorded
+#   turn openings and request reservations identify one model. Missing,
+#   conflicting or removed choices block new messages and pending work.
+#   History stays readable; start a new conversation to choose again.
+#   The chart passes only the first model from the release Secret. Supply
+#   the list and the extra settings in a separate Secret and add it via
+#   envFrom.secretRef on the hub container with a Helm post-renderer.
+#   In Compose use services.hub.env_file in compose.override.yaml with a
+#   separate private file. Keep it yourself; the backup does not copy it.
+#
 #   KUMOREN_CLAIM_SECONDS   optional, 3 to 900, 20 without it: how long a turn stays
 #     with a silent engine
 #   KUMOREN_UI_DIR   set by the image: the web interface under /app
@@ -112,10 +135,10 @@ migrate:
 hub:
   replicas: 1
   # The commands of the hub for people of a company, in its pod:
-  #   /app/entrypoint.sh run people              everybody who has signed in
+  #   /app/entrypoint.sh run people              everybody who signed in or waits
   #   /app/entrypoint.sh run administrator ID    names the first administrator
   #   /app/entrypoint.sh run disable ID          shuts a person out, ends their roles
-  #   /app/entrypoint.sh run enable ID           lets them sign in again
+  #   /app/entrypoint.sh run enable ID           lets a person sign in who waits or was shut out
   #   /app/entrypoint.sh run team ADMIN_ID NAME PERSON_ID   a team and its member
   # Sign-in at the OpenID Connect provider of your company. Without an issuer the
   # browser takes KUMOREN_TOKEN, the token of the one local user. Register a
@@ -138,11 +161,18 @@ hub:
     # client and the people must be allowed to use it (in Keycloak the role
     # offline_access). See docs/adr/0022-background-start-check-and-revocation.md
     scopes: []
+    # After provider and claim checks, everybody admits newcomers immediately.
+    # With approval they leave a request and wait for an administrator.
+    admission: everybody
+    # The subject (claim sub) of a person at the issuer. They enter without an
+    # approval and become the administrator at their sign-in if there is none.
+    # Always in quotes: YAML changes a long number.
+    firstAdministrator: ""
     # More parameters of the sign-in request, each as name=value. The values for
     # the usual providers: docs/adr/0081-one-provider-and-what-it-is-asked.md
     params: []
     # A claim that the ID token of each person must carry, as name=value with a
-    # text value. Without it everybody whom the provider signs in gets in.
+    # text value. Leave empty to require no additional claim.
     requiredClaim: ""
   # What agents do on their own. full: everything. Nobody is asked before a tool
   # changes, sends or deletes something, or accepts a task on a team's board. reversible: they ask a person before what
@@ -161,6 +191,13 @@ hub:
   traces:
     url: ""
     texts: false
+  # Every entry of the action log, as OTLP over HTTP for logs in JSON, such as
+  # http://collector:4318/v1/logs. Without an address nothing is sent. The first
+  # start with one sends the whole log from its beginning, and later each entry
+  # follows in order at least once: the attribute kumoren.audit.id names a
+  # repeat. A collector in between adds credentials.
+  audit:
+    url: ""
   # A ConfigMap with the two reports to compare, under the keys reportKeys names.
   # The hub reads them at start. Without reports it runs the personal agent. A
   # report is stored once under its key without .json: changed text needs a new
@@ -186,6 +223,15 @@ hub:
 # certificate of a private authority cannot be called yet.
 mcp:
   enabled: false
+  # Each Airflow 2 or 3 of your company, in which every person works with their
+  # own rights. Airflow itself does not change. Its proxy sends /kumoren/ to port
+  # 4000 of the hub (docs/adr/0082-mcp-server-for-airflow.md):
+  #   - name: airflow                       the server, http://127.0.0.1:4000/airflow/NAME/mcp
+  #     version: 3                          or 2
+  #     url: http://airflow-api:8080        where the hub reaches it
+  #     publicUrl: https://airflow.example  where people open it
+  #     loginPath: /auth/login/keycloak     where a sign-in begins
+  airflow: []
   resources:
     requests: {cpu: 50m, memory: 64Mi}
     limits: {memory: 256Mi}

@@ -33,7 +33,7 @@ export interface paths {
                         } | {
                             /** @enum {string} */
                             kind: "company";
-                            /** @description A page of the hub that leads to the provider of the company. The person comes back to /app/. */
+                            /** @description The hub redirects the browser from this path to the company provider. The person comes back to /app/. */
                             path: string;
                         };
                     };
@@ -170,7 +170,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Who is signed in, and the form key of the session. */
+        /** Who is signed in, the form key of the session, and whether the person is an administrator. */
         get: {
             parameters: {
                 query?: never;
@@ -190,10 +190,266 @@ export interface paths {
                             person: components["schemas"]["Person"];
                             /** @description For the header x-form-key. Null for the bearer token, which needs none. */
                             form_key: string | null;
+                            /** @description Whether they decide now who enters. */
+                            administrator: boolean;
                         };
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Everybody who signed in or asked to, for an administrator. Whoever waits comes first, then by name. Where a company signs in the local user is left out. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The people. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            people: components["schemas"]["PersonAccess"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/people/{id}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** An administrator lets a person in or shuts them out. Shutting out ends their sessions and keys and takes every role away; letting in gives no role back. A repeat changes nothing. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description The id of the person in the list. */
+                    id: components["parameters"]["PersonId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        admitted: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description The person as they are now. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PersonAccess"];
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description invalid_form_key, forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_form_key" | "forbidden";
+                        };
+                    };
+                };
+                /** @description unknown_person */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_person";
+                        };
+                    };
+                };
+                /** @description last_administrator, local_user */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "last_administrator" | "local_user";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The action log, the newest first: all of it for an administrator, what is of their team for a lead. It holds codes and numbers, never a secret or a text of a person. Each reading is itself written into the log. Pages that follow next miss no entry and repeat none, whatever is written meanwhile. */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Only what is of this team. A lead of a team has to name theirs. */
+                    team?: string;
+                    /** @description Who did it, or for whom it was done: the id of a person. */
+                    person?: string;
+                    /** @description The name of an action, such as role.changed. */
+                    action?: string;
+                    /** @description RFC 3339. Entries from this moment on. */
+                    from?: string;
+                    /** @description RFC 3339. Entries before this moment. */
+                    until?: string;
+                    /** @description next of the last answer. */
+                    before?: number;
+                    /** @description At most 200 entries, 50 without it; with format=jsonl at most 10000, which is also the usual number. */
+                    limit?: number;
+                    /** @description jsonl: the same entries as a file, one JSON object in a line. */
+                    format?: "json" | "jsonl";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The entries. */
+                200: {
+                    headers: {
+                        /** @description With format=jsonl, when older entries are left: the next before. */
+                        "x-next-before"?: number;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            entries: components["schemas"]["AuditEntry"][];
+                            /** @description Give it as before for older entries. null after the oldest. */
+                            next: number | null;
+                        };
+                        "application/x-ndjson": string;
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden";
+                        };
+                    };
+                };
+                /** @description unknown_team */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_team";
+                        };
+                    };
+                };
+                /** @description invalid_team, invalid_person, invalid_action, invalid_from, invalid_until, invalid_before, invalid_limit, invalid_format */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_team" | "invalid_person" | "invalid_action" | "invalid_from" | "invalid_until" | "invalid_before" | "invalid_limit" | "invalid_format";
+                        };
+                    };
+                };
                 500: components["responses"]["Failure"];
                 503: components["responses"]["Unavailable"];
             };
@@ -213,7 +469,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The teams whose agent the person may ask, and the model that the hub is set to use. The personal agent is always there. */
+        /** The teams whose agent the person may ask and the models they may choose. The personal agent is always there. */
         get: {
             parameters: {
                 query?: never;
@@ -223,7 +479,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description The teams and the model. */
+                /** @description The teams and models. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -234,8 +490,14 @@ export interface paths {
                             mattermost: boolean;
                             /** @description People sign in with their company. */
                             company_sign_in: boolean;
+                            /** @description The primary model configured by the operator. It is not a default for a choice between models. */
                             model: string;
-                            /** @enum {string} */
+                            /** @description The names the operator allows for a new conversation. */
+                            models: string[];
+                            /**
+                             * @description The profile of model, not of the other names in models.
+                             * @enum {string}
+                             */
                             profile: "free" | "guided";
                             teams: string[];
                         };
@@ -288,6 +550,7 @@ export interface paths {
                         files?: string[];
                         /** @description The agent that answers in this conversation from its next turn on, as scope/name. A conversation has one for good. */
                         agent?: string | null;
+                        model?: components["schemas"]["ModelChoice"];
                     };
                 };
             };
@@ -319,7 +582,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description idempotency_key_reused, turn_refused, other_agent, limit_reached */
+                /** @description idempotency_key_reused, turn_refused, other_agent, limit_reached, model_not_selected, model_unavailable */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -327,10 +590,11 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "idempotency_key_reused" | "turn_refused" | "other_agent" | "limit_reached";
+                            error: "idempotency_key_reused" | "turn_refused" | "other_agent" | "limit_reached" | "model_not_selected" | "model_unavailable";
                         };
                     };
                 };
+                412: components["responses"]["OtherModel"];
                 413: components["responses"]["TooLarge"];
                 415: components["responses"]["UnsupportedType"];
                 /** @description invalid_body, invalid_session_id, invalid_idempotency_key, invalid_sandbox_name, empty_text, null_character, text_too_long, too_many_files, unknown_file */
@@ -375,7 +639,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Messages and cost. */
+                /** @description Messages, model and cost. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -385,6 +649,8 @@ export interface paths {
                             session_id: string;
                             /** @description The agent that people chose, as scope/name. */
                             agent: string | null;
+                            /** @description The name fixed for this conversation, even if no longer offered. Null before the first message or if the original model is unknown. With messages and no model, history stays readable but new messages are refused (409 model_unavailable). Start a new conversation instead. */
+                            model: string | null;
                             messages: components["schemas"]["Message"][];
                             cost: components["schemas"]["Cost"];
                         };
@@ -1030,6 +1296,7 @@ export interface paths {
                         files?: string[];
                         /** @description The agent that answers in this conversation from its next turn on, as scope/name. A conversation has one for good. */
                         agent?: string | null;
+                        model?: components["schemas"]["ModelChoice"];
                     };
                 };
             };
@@ -1061,7 +1328,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description idempotency_key_reused, turn_refused, no_sandbox, other_agent, limit_reached */
+                /** @description idempotency_key_reused, turn_refused, no_sandbox, other_agent, limit_reached, model_not_selected, model_unavailable */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -1069,10 +1336,11 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "idempotency_key_reused" | "turn_refused" | "no_sandbox" | "other_agent" | "limit_reached";
+                            error: "idempotency_key_reused" | "turn_refused" | "no_sandbox" | "other_agent" | "limit_reached" | "model_not_selected" | "model_unavailable";
                         };
                     };
                 };
+                412: components["responses"]["OtherModel"];
                 413: components["responses"]["TooLarge"];
                 415: components["responses"]["UnsupportedType"];
                 /** @description invalid_body, invalid_session_id, invalid_idempotency_key, empty_text, null_character, text_too_long, too_many_files, unknown_file */
@@ -1119,7 +1387,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Messages and cost. */
+                /** @description Messages, model and cost. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -1129,6 +1397,8 @@ export interface paths {
                             session_id: string;
                             /** @description The agent that people chose, as scope/name. */
                             agent: string | null;
+                            /** @description The name fixed for this conversation, even if no longer offered. Null before the first message or if the original model is unknown. With messages and no model, history stays readable but new messages are refused (409 model_unavailable). Start a new conversation instead. */
+                            model: string | null;
                             messages: components["schemas"]["Message"][];
                             cost: components["schemas"]["Cost"];
                         };
@@ -2340,6 +2610,7 @@ export interface paths {
                         /** @description "agent" or the id of a current member. A person accepts what the agent did. */
                         assignee?: string | null;
                         waits_for?: string[];
+                        plan?: components["schemas"]["PlanRequest"] | null;
                     };
                 };
             };
@@ -2385,7 +2656,7 @@ export interface paths {
                 };
                 413: components["responses"]["TooLarge"];
                 415: components["responses"]["UnsupportedType"];
-                /** @description invalid_body, invalid_idempotency_key, invalid_title, invalid_assignee, invalid_parents */
+                /** @description invalid_body, invalid_idempotency_key, invalid_title, invalid_assignee, invalid_parents, invalid_plan, invalid_criterion, invalid_check_command, invalid_max_cycles, invalid_budget_micro, invalid_deadline */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -2393,7 +2664,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "invalid_body" | "invalid_idempotency_key" | "invalid_title" | "invalid_assignee" | "invalid_parents";
+                            error: "invalid_body" | "invalid_idempotency_key" | "invalid_title" | "invalid_assignee" | "invalid_parents" | "invalid_plan" | "invalid_criterion" | "invalid_check_command" | "invalid_max_cycles" | "invalid_budget_micro" | "invalid_deadline";
                         };
                     };
                 };
@@ -2414,7 +2685,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A task with its attempts and the latest run of the agent. */
+        /** A task with its attempts, the latest run of the agent, its plan and the cycles of its goal. */
         get: {
             parameters: {
                 query?: never;
@@ -2435,6 +2706,12 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            plan: components["schemas"]["Plan"];
+                            cycles: components["schemas"]["Cycle"][];
+                            /** @description Microdollars of the turns and judges of all cycles, settled and held. */
+                            cost_micro: number;
+                            /** @description Why the hub stopped a goal; starts with "goal:". */
+                            stop_reason: string | null;
                             task: components["schemas"]["BoardTaskWithBody"];
                             attempts: components["schemas"]["Attempt"][];
                             run: {
@@ -2494,7 +2771,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Act on a task. start, finish, release, accept, send_back, unblock and stop name the revision that the caller saw, and assign the assignment, so a repeat changes nothing.
+         * Act on a task. start, finish, release, accept, send_back, unblock and stop name the revision that the caller saw, and assign the assignment, so a repeat changes nothing. plan sets how a card of the agent runs before it starts; schedule lets the hub start it at start_at (unix seconds) as the caller. stop and cancel remove a schedule.
          * @description Any current member may release a task, also one that a person does. task_conversation_used: the caller wrote into the conversation of this attempt before the start, so the attempt is released and the next start uses the next revision.
          */
         post: {
@@ -2517,7 +2794,9 @@ export interface paths {
                 content: {
                     "application/json": {
                         /** @enum {string} */
-                        action: "assign" | "start" | "finish" | "release" | "accept" | "send_back" | "unblock" | "stop" | "cancel" | "link" | "unlink";
+                        action: "assign" | "start" | "finish" | "release" | "accept" | "send_back" | "unblock" | "stop" | "cancel" | "link" | "unlink" | "plan" | "schedule";
+                        plan?: components["schemas"]["PlanRequest"] | null;
+                        start_at?: number | null;
                         revision?: number;
                         assignee?: string | null;
                         assignment?: number;
@@ -2580,7 +2859,7 @@ export interface paths {
                 };
                 413: components["responses"]["TooLarge"];
                 415: components["responses"]["UnsupportedType"];
-                /** @description invalid_body, invalid_idempotency_key, invalid_action, invalid_revision, invalid_assignee, invalid_assignment, invalid_result, invalid_note, invalid_waits_for, invalid_task_id, invalid_parent_id */
+                /** @description invalid_body, invalid_idempotency_key, invalid_action, invalid_revision, invalid_assignee, invalid_assignment, invalid_result, invalid_note, invalid_waits_for, invalid_task_id, invalid_parent_id, invalid_plan, invalid_criterion, invalid_check_command, invalid_max_cycles, invalid_budget_micro, invalid_deadline, invalid_start_at */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -2588,7 +2867,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "invalid_body" | "invalid_idempotency_key" | "invalid_action" | "invalid_revision" | "invalid_assignee" | "invalid_assignment" | "invalid_result" | "invalid_note" | "invalid_waits_for" | "invalid_task_id" | "invalid_parent_id";
+                            error: "invalid_body" | "invalid_idempotency_key" | "invalid_action" | "invalid_revision" | "invalid_assignee" | "invalid_assignment" | "invalid_result" | "invalid_note" | "invalid_waits_for" | "invalid_task_id" | "invalid_parent_id" | "invalid_plan" | "invalid_criterion" | "invalid_check_command" | "invalid_max_cycles" | "invalid_budget_micro" | "invalid_deadline" | "invalid_start_at";
                         };
                     };
                 };
@@ -3411,6 +3690,8 @@ export interface paths {
                 header: {
                     /** @description A repeat with the same key and text is accepted once. */
                     "idempotency-key": components["parameters"]["IdempotencyKey"];
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
                 };
                 path?: never;
                 cookie?: never;
@@ -3580,7 +3861,10 @@ export interface paths {
         put: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
                 path: {
                     /** @description Id of a memory record. */
                     id: components["parameters"]["MemoryId"];
@@ -3645,7 +3929,10 @@ export interface paths {
         delete: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
                 path: {
                     /** @description Id of a memory record. */
                     id: components["parameters"]["MemoryId"];
@@ -3701,7 +3988,10 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
                 path: {
                     /** @description Id of a memory record. */
                     id: components["parameters"]["MemoryId"];
@@ -3837,7 +4127,10 @@ export interface paths {
         put: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
                 path: {
                     /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
                     team: components["parameters"]["Team"];
@@ -3915,7 +4208,10 @@ export interface paths {
         delete: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
                 path: {
                     /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
                     team: components["parameters"]["Team"];
@@ -5246,6 +5542,38 @@ export interface components {
             /** @description For the screen only. */
             name: string;
         };
+        PersonAccess: {
+            /** @description As in the scope personal/<person>. */
+            id: string;
+            /** @description For the screen only: people choose it. */
+            name: string;
+            /** @description Who they are at the provider. */
+            subject: string;
+            /**
+             * @description waiting: they asked to come in, and no administrator has answered.
+             * @enum {string}
+             */
+            access: "waiting" | "admitted" | "shut_out";
+            administrator: boolean;
+            /** @description RFC 3339: the first sign-in, so also when they asked to come in. */
+            first_seen_at: string;
+        };
+        AuditEntry: {
+            id: number;
+            /** @description RFC 3339, UTC */
+            at: string;
+            /** @description person/<id>, engine, installation or anonymous. */
+            actor: string;
+            /** @description The id of a person. */
+            on_behalf_of: string | null;
+            action: string;
+            /** @description A code or an id. */
+            target: string;
+            /** @enum {string} */
+            outcome: "allowed" | "denied" | "done" | "unconfirmed";
+            /** @description Codes and numbers by name. */
+            facts: Record<string, never>;
+        };
         /** @description Microdollars. held_micro is counted at the maximum: the price is unknown. */
         Cost: {
             settled_micro: number;
@@ -5305,6 +5633,8 @@ export interface components {
             state: "failed";
             code: string;
         } | null;
+        /** @description A name listed in models by GET /api/v1/agents. When more than one model is offered, the first message must name one for every caller, including session cookies, bearer tokens and program keys (409 model_not_selected). If only one is offered it may be omitted. Later messages may omit the model or repeat the same name. A different name is refused (412 other_model). If the original model is unknown or no longer available, start a new conversation (409 model_unavailable). */
+        ModelChoice: string;
         /** @description The models that answered in the turn, each once. */
         Models: string[];
         /** @description What the agent did, in order. A long text is cut and says so. */
@@ -5395,6 +5725,41 @@ export interface components {
                 note: string;
             } | null;
             body: string;
+        };
+        /** @description A classic card has none of the fields of a goal. */
+        PlanRequest: {
+            /** @enum {string} */
+            mode: "classic" | "goal";
+            criterion?: string | null;
+            /** @description Present: exit code 0 passes. Absent: a model judges. */
+            check_command?: string | null;
+            max_cycles?: number | null;
+            budget_micro?: number | null;
+            /** @description Unix seconds. */
+            deadline?: number | null;
+        };
+        Plan: {
+            /** @enum {string} */
+            mode: "classic" | "goal";
+            criterion: string | null;
+            check_command: string | null;
+            max_cycles: number | null;
+            budget_micro: number | null;
+            deadline: number | null;
+            start_at: number | null;
+            /** @description Why a deferred start was refused, removed or is still waiting. */
+            start_note: string | null;
+        };
+        Cycle: {
+            revision: number;
+            cycle: number;
+            turn_id: string | null;
+            /** @enum {string|null} */
+            verdict: "passed" | "failed" | "unreadable" | "judge_failed" | "check_missing" | null;
+            gaps: string | null;
+            exit_code: number | null;
+            output: string | null;
+            cost_micro: number;
         };
         Attempt: {
             revision: number;
@@ -5554,6 +5919,18 @@ export interface components {
                 "text/plain": "Bad request: Invalid JSON" | "Bad request: Invalid UTF-8";
             };
         };
+        /** @description other_model: the conversation already has a different model. Start a new conversation to use another one. */
+        OtherModel: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    error: "other_model";
+                };
+            };
+        };
         /** @description unauthorized, key_expired, key_revoked, person_not_active, not_for_keys */
         Unauthorized: {
             headers: {
@@ -5646,6 +6023,8 @@ export interface components {
         /** @description Name of the skill. */
         SkillName: string;
         Version: number;
+        /** @description The id of the person in the list. */
+        PersonId: string;
         /** @description Chosen by the one who proposes. */
         ProposalId: string;
         /** @description Id of the file. One of another conversation is answered 404 like an unknown one. */

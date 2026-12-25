@@ -16,7 +16,6 @@ import gleam/string
 import hub/config.{type Config}
 import hub/context.{type Context, Context}
 import hub/router
-import hub/steps_view
 import identity
 import mcp_hub
 import models
@@ -35,14 +34,6 @@ pub const access_token = "user-0123456789abcdef0123456789abcdef"
 pub const engine_token = "engine-0123456789abcdef0123456789abcdef"
 
 pub const model = "synthetic-model"
-
-/// The local user in a browser.
-pub const visit = people.Visit(person: people.local_user, form_key: "form-key")
-
-/// A conversation page without steps.
-pub fn nothing_shown() -> steps_view.Shown {
-  steps_view.Shown(configured: "", traces: dict.new())
-}
 
 pub fn settings() -> List(#(String, String)) {
   [
@@ -338,7 +329,7 @@ pub fn with_sandboxes(context: Context) -> Context {
 /// sandbox of this name, so that they do not wait for those of other tests.
 pub fn in_sandbox(context: Context, name: String) -> Context {
   let accept = context.accept_message
-  let accept_for_agent = context.accept_for_agent
+  let accept_with_choice = context.accept_with_choice
   let name_of = fn(person_id) {
     case person_id == people.local_user.id {
       True -> name
@@ -352,9 +343,9 @@ pub fn in_sandbox(context: Context, name: String) -> Context {
     accept_message: fn(session_id, request_key, text, person_id) {
       accept(session_id, request_key, text, name_of(person_id))
     },
-    accept_for_agent: fn(session_id, request_key, text, person_id, choose) {
+    accept_with_choice: fn(session_id, request_key, text, person_id, choice) {
       let name = name_of(person_id)
-      accept_for_agent(session_id, request_key, text, name, choose)
+      accept_with_choice(session_id, request_key, text, name, choice)
     },
   )
 }

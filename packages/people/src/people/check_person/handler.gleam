@@ -1,6 +1,6 @@
-//// Slice: may work without a browser go on for this person. Nobody and a disabled
-//// person are a no. A store without an answer is neither: the caller asks again
-//// and does nothing for the person meanwhile.
+//// Slice: may work without a browser go on for this person. Nobody, a person
+//// who waits and a disabled one are a no. A store without an answer is neither:
+//// the caller asks again and does nothing for the person meanwhile.
 
 import gleam/option.{None, Some}
 import gleam/result
@@ -14,8 +14,8 @@ pub fn handle(
 ) -> Result(Bool, ports.StoreError) {
   use known <- result.map(store.read_person(person_id))
   case known {
-    Some(ports.Known(person:, account:, vouched:)) ->
-      domain.is_active(person, account:, vouched:)
+    Some(ports.Known(person:, standing:, vouched:, ..)) ->
+      domain.is_active(person, standing:, vouched:)
     None -> False
   }
 }

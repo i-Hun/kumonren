@@ -10,6 +10,8 @@ type Status = 'unknown' | 'out' | 'in' | 'unreachable'
 export const useSessionStore = defineStore('session', () => {
   const status = ref<Status>('unknown')
   const person = ref<Person | null>(null)
+  /** Whether this person decides who enters. */
+  const administrator = ref(false)
   const formKey = ref<string | null>(null)
   const way = ref<SignInWay | null>(null)
   const problem = ref<string | null>(null)
@@ -33,11 +35,12 @@ export const useSessionStore = defineStore('session', () => {
     problem.value = problemText(me)
   }
 
-  function enter(me: { person: Person; form_key: string | null }) {
+  function enter(me: { person: Person; form_key: string | null; administrator: boolean }) {
     // What somebody else has written here is not for this person.
     if (pagesOf.value !== null && pagesOf.value !== me.person.id) useChatStore().forget()
     pagesOf.value = me.person.id
     person.value = me.person
+    administrator.value = me.administrator
     formKey.value = me.form_key
     problem.value = null
     status.value = 'in'
@@ -46,6 +49,7 @@ export const useSessionStore = defineStore('session', () => {
   /** The session is over. The address stays, so the person comes back to it. */
   async function expired() {
     person.value = null
+    administrator.value = false
     formKey.value = null
     const ways = await outcome(api().GET('/api/v1/sign-in'))
     if (ways.ok) {
@@ -60,7 +64,8 @@ export const useSessionStore = defineStore('session', () => {
 
   async function signIn(token: string) {
     const signedIn = await outcome(api().POST('/api/v1/browser-session', { body: { token } }))
-    if (signedIn.ok) return enter(signedIn.data)
+    // Its answer does not say who is an administrator.
+    if (signedIn.ok) return load()
     problem.value =
       signedIn.status === 401 ? 'This is not the token of this hub.' : problemText(signedIn)
   }
@@ -78,5 +83,17 @@ export const useSessionStore = defineStore('session', () => {
     return ended
   }
 
-  return { status, person, pagesOf, formKey, way, problem, load, expired, signIn, signOut }
+  return {
+    status,
+    person,
+    administrator,
+    pagesOf,
+    formKey,
+    way,
+    problem,
+    load,
+    expired,
+    signIn,
+    signOut,
+  }
 })

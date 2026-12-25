@@ -15,6 +15,10 @@ pub fn an_answer_is_a_key_a_no_or_nothing_test() -> Nil {
   assert read(400, "{\"error\":\"invalid_grant\"}") == Error(GrantOver)
   assert read(503, "{\"error\":\"invalid_grant\"}") == Error(ProviderSilent)
   assert read(429, "") == Error(ProviderSilent)
+  assert read(200, "{\"error\":\"bad_refresh_token\"}") == Error(GrantOver)
+  assert read(400, "{\"error\":\"invalid_refresh_token\"}") == Error(GrantOver)
+  assert read(200, "{\"error\":\"incorrect_client_credentials\"}")
+    == Error(ProviderBroken("status 200 incorrect_client_credentials"))
   assert read(401, "{\"error\":\"invalid_client\"}")
     == Error(ProviderBroken("status 401 invalid_client"))
 }

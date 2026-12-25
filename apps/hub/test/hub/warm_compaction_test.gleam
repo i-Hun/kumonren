@@ -15,11 +15,14 @@ import gleam/string
 import history
 import hub/context.{type Context, Context}
 import hub/context_plan
+import hub/delegation_support as split
 import hub/handoff
 import hub/history_wire
 import hub/model_profile
+import hub/split_guard
 import hub/status_line
 import hub/support.{type Turn}
+import hub/team_board_support as board
 import identity
 import mist
 import models
@@ -84,6 +87,15 @@ fn record(ctx: Context, turn: Turn, messages: List(history.Message)) -> Nil {
   Nil
 }
 
+/// The turn counts against its own limits.
+fn own(ctx: Context, turn: Turn) -> split_guard.Allowance {
+  split_guard.Allowance(
+    turn_id: turn.id,
+    limit_micro: ctx.turn_limit_micro,
+    request_limit: ctx.turn_request_limit,
+  )
+}
+
 fn message(row: history.Message) -> agent_loop.Message {
   case row {
     history.System(text) -> agent_loop.system_message(text)
@@ -144,11 +156,38 @@ pub fn the_paid_handoff_extends_the_last_serialized_request_test() -> Nil {
       model_profile: model_profile.Guided,
     )
   let turn = support.claimed(ctx, support.fresh("s"))
+  extends_the_last_request(ctx, sent, turn, own(ctx, turn))
+}
+
+/// A worker reserves under the turn of its lead: the line and the attempts of
+/// its requests are read there, with the limits that the split leaves.
+pub fn a_worker_handoff_extends_its_last_serialized_request_test() -> Nil {
+  use world <- board.with_world
+  let lead = split.lead(world)
+  split.splits(world.context, lead.turn, split.two())
+  let sent = process.new_subject()
+  let ctx = caching(Context(..world.context, provider: Some(provider(sent))))
+  let #(worker, _) = split.take(ctx, "Do First")
+  let assert Ok(grant) =
+    identity.verify_turn_token(ctx.turn_key, ctx.clock, worker.token, worker.id)
+  let assert Ok(allowance) =
+    split_guard.allowance(ctx, grant.session_id, worker.id)
+  assert allowance.turn_id == lead.turn.id
+  assert allowance.request_limit == ctx.turn_request_limit - 1
+  extends_the_last_request(ctx, sent, worker, allowance)
+}
+
+fn extends_the_last_request(
+  ctx: Context,
+  sent: process.Subject(String),
+  turn: Turn,
+  allowance: split_guard.Allowance,
+) -> Nil {
   let bytes = string.code_unit_size(tools())
   record(ctx, turn, opening())
   let assert Ok(plan) = context_plan.plan(ctx, turn.id, bytes)
   let assert Ok(history.Ready(rows, _)) =
-    status_line.add(ctx, turn.id, plan, ctx.input_tokens - bytes)
+    status_line.add(ctx, turn.id, allowance, plan, ctx.input_tokens - bytes)
   let _ = pay(ctx, turn, "model-3", list.map(rows, message))
   let assert Ok(previous) = process.receive(sent, 1000)
   record(ctx, turn, [history.ModelReply(recent(), "", [])])
@@ -197,7 +236,10 @@ pub fn the_paid_handoff_extends_the_last_serialized_request_test() -> Nil {
   let assert Ok(handoff) = process.receive(sent, 1000)
   assert string.starts_with(handoff, string.drop_end(previous, 2) <> ",")
   assert string.contains(previous, "\"tools\":[{\"type\":\"function\"")
-  assert string.contains(previous, "[status line")
+  assert string.contains(
+    previous,
+    " of " <> int.to_string(allowance.request_limit) <> " used.",
+  )
   assert string.contains(handoff, recent())
   assert string.contains(handoff, "Call no tool.")
   assert ready
@@ -261,7 +303,13 @@ fn previous(ctx: Context, turn: Turn, key: String) -> Nil {
   let bytes = string.code_unit_size(tools())
   let assert Ok(plan) = context_plan.plan(ctx, turn.id, bytes)
   let assert Ok(history.Ready(rows, _)) =
-    status_line.add(ctx, turn.id, plan, ctx.input_tokens - bytes)
+    status_line.add(
+      ctx,
+      turn.id,
+      own(ctx, turn),
+      plan,
+      ctx.input_tokens - bytes,
+    )
   let _ = pay(ctx, turn, key, list.map(rows, message))
   record(ctx, turn, [history.ModelReply(recent(), "", [])])
 }
@@ -854,7 +902,13 @@ pub fn real_batches_supply_only_earlier_evidence_and_the_recent_pair_stays_test(
   let bytes = string.code_unit_size(tools())
   let assert Ok(plan) = context_plan.plan(ctx, turn.id, bytes)
   let assert Ok(history.Ready(lines, _)) =
-    status_line.add(ctx, turn.id, plan, ctx.input_tokens - bytes)
+    status_line.add(
+      ctx,
+      turn.id,
+      own(ctx, turn),
+      plan,
+      ctx.input_tokens - bytes,
+    )
   let _ = pay(ctx, turn, "model-3", list.map(lines, message))
   let pair = [
     history.ModelReply(recent(), "", [latest]),

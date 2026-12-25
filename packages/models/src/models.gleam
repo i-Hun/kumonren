@@ -249,6 +249,9 @@ pub const request_digest = domain.request_digest
 
 pub const max_output_tokens = domain.max_output_tokens
 
+/// The most that a request with this input can cost: what it reserves.
+pub const maximum_micro = domain.maximum_micro
+
 /// 0 when the model sees no images.
 pub const image_tokens = domain.image_tokens
 

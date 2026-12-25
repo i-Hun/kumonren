@@ -38,7 +38,7 @@ pub type GiveGrantRow {
   GiveGrantRow(given: Bool)
 }
 
-/// Neither a disabled person nor one who withdrew it. The second check is for a
+/// Neither a waiting or disabled person nor one who withdrew it. The second check is for a
 /// withdrawal at the same moment.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
@@ -54,13 +54,14 @@ pub fn give_grant(
     decode.success(GiveGrantRow(given:))
   }
 
-  "-- Neither a disabled person nor one who withdrew it. The second check is for a
+  "-- Neither a waiting or disabled person nor one who withdrew it. The second check is for a
 -- withdrawal at the same moment.
 with vouched as (
   update people.person
   set confirmed_at = clock_timestamp()
   where id = $1
     and disabled_at is null
+    and admitted_at is not null
     and not exists (
       select 1 from people.background_grant
       where person_id = $1 and sealed is null
@@ -151,7 +152,7 @@ where person_id = $1 and sealed is not null and asking_since is not null;
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type LockPersonRow {
-  LockPersonRow(disabled: Bool)
+  LockPersonRow(closed: Bool)
 }
 
 /// Everybody who writes a grant and a person locks the person first.
@@ -164,12 +165,12 @@ pub fn lock_person(
   id: String,
 ) -> Result(pog.Returned(LockPersonRow), pog.QueryError) {
   let decoder = {
-    use disabled <- decode.field(0, decode.bool)
-    decode.success(LockPersonRow(disabled:))
+    use closed <- decode.field(0, decode.bool)
+    decode.success(LockPersonRow(closed:))
   }
 
   "-- Everybody who writes a grant and a person locks the person first.
-select disabled_at is not null as disabled
+select disabled_at is not null or admitted_at is null as closed
 from people.person
 where id = $1
 for update;
@@ -346,6 +347,7 @@ with stale as (
   from people.person
   where id = $1
     and disabled_at is null
+    and admitted_at is not null
     and (
       confirmed_at is null
       or confirmed_at < clock_timestamp() - make_interval(secs => $2)

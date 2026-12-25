@@ -12,10 +12,13 @@ import history
 import hub/context.{type Context}
 import hub/context_plan
 import hub/history_wire
+import hub/model_choice
 import hub/replay/input
 import hub/reply
+import hub/split_guard
 import hub/status_line
 import hub/turn_access
+import hub/working_copy
 import identity
 import pog
 import sessions
@@ -44,6 +47,7 @@ pub fn steering(
   use grant <- turn_access.require_turn(request, context, turn_id)
   use _ <- turn_access.require_key(request)
   use <- turn_access.require_person(context, grant)
+  use allowance <- allowed(context, grant)
   let read = {
     use tx <- storage.transaction(context.db, on_failure: unavailable)
     use inbox <- result.try(
@@ -53,7 +57,8 @@ pub fn steering(
     use messages <- result.try(inbox.pending() |> result.map_error(unavailable))
     use <- bool.guard(messages == [], Ok(messages))
     use pinned <- result.map(
-      context_plan.pinned(tx, turn_id) |> result.map_error(unavailable),
+      context_plan.pinned(tx, allowance.turn_id, turn_id)
+      |> result.map_error(unavailable),
     )
     case pinned {
       True -> []
@@ -277,59 +282,49 @@ pub fn prepare(
   use _ <- turn_access.require_turn(request, context, turn_id)
   use _ <- turn_access.require_key(request)
   use body <- wisp.require_json(request)
-  use _ <- turn_access.require_running(request, context, turn_id)
+  use grant <- turn_access.require_running(request, context, turn_id)
+  use context <- model_choice.require(context, grant)
   case decode.run(body, decode.at(["tools_bytes"], decode.int)) {
     Ok(tools_bytes) if tools_bytes >= 0 -> {
       let input_tokens = context.input_tokens - tools_bytes
       use <- bool.lazy_guard(input_tokens < input_tokens_minimum, fn() {
-        too_large(tools_bytes, context.input_tokens)
+        working_copy.too_large(tools_bytes, context.input_tokens)
       })
-      case context_plan.plan(context, turn_id, tools_bytes) {
-        Ok(prepared) ->
-          case status_line.add(context, turn_id, prepared, input_tokens) {
-            Ok(prepared) -> working_copy(prepared)
-            Error(failure) -> refuse(context_plan.refusal(failure))
-          }
-        Error(refusal) -> refuse(refusal)
-      }
+      use allowance <- allowed(context, grant)
+      planned(context, turn_id, allowance, tools_bytes, input_tokens)
     }
     Ok(_) | Error(_) -> reply.problem("invalid_body", 422)
   }
 }
 
-fn working_copy(prepared: history.Context) -> Response {
-  case prepared {
-    history.Ready(messages:, ..) ->
-      reply.ok(
-        [
-          #("state", json.string("ready")),
-          #("messages", history_wire.messages(messages)),
-        ],
-        200,
-      )
-    history.Summarize(through:, source:, summary_tokens:, summary_bytes:) ->
-      reply.ok(
-        [
-          #("state", json.string("summarize")),
-          #("through", json.int(through)),
-          #("source", history_wire.messages(source)),
-          #("summary_tokens", json.int(summary_tokens)),
-          #("summary_bytes", json.int(summary_bytes)),
-        ],
-        200,
-      )
-    history.TooLarge(tokens:, limit:) -> too_large(tokens, limit)
+fn allowed(
+  context: Context,
+  grant: identity.Grant,
+  next: fn(split_guard.Allowance) -> Response,
+) -> Response {
+  case split_guard.allowance(context, grant.session_id, grant.turn_id) {
+    Ok(allowance) -> next(allowance)
+    Error(split_guard.Unread) -> reply.problem("try_again", 503)
   }
 }
 
-fn too_large(tokens: Int, limit: Int) -> Response {
-  wisp.log_warning(
-    "context too large: "
-    <> int.to_string(tokens)
-    <> " of "
-    <> int.to_string(limit),
-  )
-  reply.problem("context_too_large", 409)
+fn planned(
+  context: Context,
+  turn_id: String,
+  allowance: split_guard.Allowance,
+  tools_bytes: Int,
+  input_tokens: Int,
+) -> Response {
+  case context_plan.plan(context, turn_id, tools_bytes) {
+    Ok(prepared) ->
+      case
+        status_line.add(context, turn_id, allowance, prepared, input_tokens)
+      {
+        Ok(prepared) -> working_copy.response(prepared)
+        Error(failure) -> refuse(context_plan.refusal(failure))
+      }
+    Error(refusal) -> refuse(refusal)
+  }
 }
 
 /// One part of a result in full, whatever the working copy shows of it.
@@ -341,7 +336,8 @@ pub fn read_result(
   use _ <- turn_access.require_turn(request, context, turn_id)
   use _ <- turn_access.require_key(request)
   use body <- wisp.require_json(request)
-  use _ <- turn_access.require_running(request, context, turn_id)
+  use grant <- turn_access.require_running(request, context, turn_id)
+  use context <- model_choice.require(context, grant)
   let decoder = {
     use result <- decode.field("result", decode.int)
     use offset <- decode.field("offset", decode.int)
