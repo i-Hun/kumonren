@@ -40,15 +40,22 @@ fn notice(
     "missed" -> Some(Missed)
     _ -> None
   }
-  case domain.read_state(row.state), delivery {
-    Some(state), Some(delivery) -> {
+  let about =
+    domain.read_about(domain.Stored(
+      state: row.state,
+      turn_id: row.turn_id,
+      conversation: row.conversation,
+      team: row.team,
+      task_id: row.task_id,
+      revision: row.revision,
+    ))
+  case about, delivery {
+    Some(about), Some(delivery) -> {
       let notice =
         domain.Notice(
           key_id:,
           number: row.number,
-          turn_id: row.turn_id,
-          conversation: row.conversation,
-          state:,
+          about:,
           created_at: row.created_at,
         )
       Ok(#(notice, delivery))

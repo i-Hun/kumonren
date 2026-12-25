@@ -24,3 +24,21 @@ pub fn add(
   |> option.from_result
   |> option.map(fn(row) { row.number })
 }
+
+/// The same for a notice about a card of a board.
+pub fn add_card(
+  tx: pog.Connection,
+  key_id: String,
+  team: String,
+  task_id: String,
+  revision: Int,
+  state: String,
+) -> Result(Option(Int), storage.Failure) {
+  use added <- result.map(
+    sql.add_card_notice(tx, key_id, team, task_id, revision, state)
+    |> result.map_error(storage.failure),
+  )
+  list.first(added.rows)
+  |> option.from_result
+  |> option.map(fn(row) { row.number })
+}

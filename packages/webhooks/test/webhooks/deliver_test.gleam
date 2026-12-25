@@ -11,9 +11,11 @@ const message =
     notice: domain.Notice(
       key_id: "k1",
       number: 7,
-      turn_id: "t1",
-      conversation: "orders",
-      state: domain.Done,
+      about: domain.Turn(
+        turn_id: "t1",
+        conversation: "orders",
+        state: domain.Done,
+      ),
       created_at: "2027-01-01T00:00:00Z",
     ),
     url: "https://hooks.example.com/in",

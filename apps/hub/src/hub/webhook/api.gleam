@@ -87,13 +87,23 @@ fn view(listed: Listed) -> Json {
     webhooks.Pending -> "pending"
     webhooks.Missed -> "missed"
   }
+  let about = case listed.about {
+    webhooks.OfTurn(turn_id:, conversation:) -> [
+      #("conversation", json.string(conversation)),
+      #("turn_id", json.string(turn_id)),
+    ]
+    webhooks.OfCard(team:, task_id:, revision:) -> [
+      #("team", json.string(team)),
+      #("task_id", json.string(task_id)),
+      #("revision", json.int(revision)),
+    ]
+  }
   json.object([
     #("number", json.int(listed.number)),
     #("type", json.string(listed.event)),
     #("timestamp", json.string(listed.created_at)),
-    #("conversation", json.string(listed.conversation)),
-    #("turn_id", json.string(listed.turn_id)),
     #("delivery", json.string(delivery)),
+    ..about
   ])
 }
 
