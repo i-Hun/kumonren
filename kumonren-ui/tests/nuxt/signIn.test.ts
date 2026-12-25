@@ -21,7 +21,7 @@ describe('returning from company sign-in', () => {
     keepReturnAddress('/teams')
     const hub = hubStandIn({
       'GET /api/v1/me': [json({ person: { id: 'ada', name: 'Ada' }, form_key: 'key' })],
-      'GET /api/v1/agents': [json({ teams: [], model: 'm', profile: 'guided' })],
+      'GET /api/v1/agents': [json({ teams: [], model: 'm', models: ['m'], profile: 'guided' })],
     })
     vi.stubGlobal('fetch', hub.fetch)
     const app = await mountSuspended(App, { route: '/?signin=refused' })

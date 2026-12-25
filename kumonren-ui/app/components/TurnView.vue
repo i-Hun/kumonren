@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import type { Turn } from '~/types/chat'
+import { modelUnavailable } from '~/utils/outcome'
 import { clock } from '~/utils/turnState'
 
 defineProps<{
   turn: Turn
+  model?: string | null
   /** The reply while it is being written. */
   liveText: string
 }>()
 </script>
 
 <template>
-  <TurnSteps :turn="turn" />
+  <TurnSteps :turn="turn" :model="model" />
   <p v-if="liveText" class="text-base wrap-anywhere whitespace-pre-wrap">{{ liveText }}</p>
   <template v-if="turn.state === 'waiting'">
     <ApprovalCard v-if="turn.approval" :approval="turn.approval" :turn-id="turn.turn_id" />
@@ -41,6 +43,6 @@ defineProps<{
     variant="subtle"
     icon="i-lucide-circle-x"
     title="The agent could not finish"
-    :description="`Failed: ${turn.code}`"
+    :description="turn.code === 'model_unavailable' ? modelUnavailable : `Failed: ${turn.code}`"
   />
 </template>

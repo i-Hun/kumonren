@@ -1,4 +1,4 @@
-//// What the configuration says about the one model of an installation beyond
+//// What the configuration says about a model beyond
 //// its name and prices: whether it sees images, and what the prompt cache of
 //// its provider costs.
 

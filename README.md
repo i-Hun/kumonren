@@ -2,7 +2,7 @@
 
 An open-source agent harness for companies. Every employee gets a personal agent with memory, teams get shared agents, and the company keeps control of rights, spending and actions. It runs on the company's own Kubernetes, or on one computer with plain Docker. Apache-2.0, no paid edition.
 
-**State: skeleton.** The hub accepts a message, opens its turn, gives it to an engine and shows the session. The hub calls a model through any OpenAI-compatible URL. Compose and kind run an engine with a stand-in for the model. Compose compares reports by default. Without reports, the Helm chart runs a personal agent, with the launcher in a sandbox. The next steps are in the [roadmap](docs/ROADMAP.md).
+**State: skeleton.** The hub assigns turns to engines and calls OpenAI-compatible models. Compose and kind use a stand-in model. Compose compares reports by default. Without reports, Helm runs a personal agent with a sandbox launcher. See the [roadmap](docs/ROADMAP.md).
 
 ## Run it
 
@@ -14,9 +14,11 @@ You need Docker 28 with Compose, on Linux 6.2 or newer.
 ./deploy/compose/sandbox-smoke.sh   # tries what a sandbox allows; needs jq
 ```
 
-The hub listens on `127.0.0.1:4000` only. The first start writes secrets and model settings to `deploy/compose/.env`.
+The hub listens on `127.0.0.1:4000` only. First start writes secrets and model settings to `deploy/compose/.env`.
 
-Open [the web UI](http://127.0.0.1:4000/app/) and sign in with `KUMONREN_TOKEN` from that file. Ask for a comparison of the two reports. The conversation shows the answer, private draft and cost. A session ends after 30 idle minutes. Company sign-in: `hub.signIn` in [values.yaml](deploy/helm/kumonren/values.yaml).
+Open [the web UI](http://127.0.0.1:4000/app/) and sign in with `KUMONREN_TOKEN`. Ask to compare the reports. A session ends after 30 idle minutes. Configuration and company sign-in (`hub.signIn`): [values.yaml](deploy/helm/kumonren/values.yaml).
+
+With multiple models, choose one on the first message, including via API. Each answer shows its model and cost. To switch, or if the model is removed or unknown, start a new conversation. History stays readable.
 
 The same in Kubernetes, in a throwaway cluster on your computer. You also need kind, kubectl, Helm and jq.
 
