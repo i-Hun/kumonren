@@ -10,9 +10,12 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import hub/answer
+import hub/autonomy
 import hub/context.{type Context}
 import hub/gateway.{type Gateway}
 import hub/held_call.{type Allowed, type Call, Call}
+import hub/mcp/approval
+import hub/mcp/free_call
 import hub/mcp/tools_api
 import hub/memory_tools
 import hub/question_api
@@ -177,6 +180,15 @@ fn run(context: Context, gateway: Gateway, call: Call) -> Response {
   case answer.personal(call.arguments) {
     Error(Nil) -> send_reply.done(arguments_text)
     Ok(text) -> {
+      // What became of the call counts also when the level has changed since, and a
+      // person who was asked decides also when nobody would be asked now.
+      use <- held_call.recorded(context, call)
+      use <- free_call.recorded(context, call)
+      use asked <- held_call.asked(context, call)
+      let asks = asked || autonomy.asks(context.autonomy, final: True)
+      use <- bool.lazy_guard(!asks, fn() {
+        send_freely(context, gateway, call, text)
+      })
       let hides = gateway.hides(text)
       use allowed <- held_call.run(context, call, hides:)
       send_once(context, gateway, call, text, allowed)
@@ -195,13 +207,39 @@ fn send_once(
   case held_call.begin(context, call, allowed) {
     Error(failure) -> held_call.not_begun(context, call, failure)
     Ok(Nil) ->
-      json.object([
-        #("tool", json.string(tool)),
-        #("arguments", json.object([#("text", json.string(text))])),
-        #("send_id", json.string(allowed.request_id)),
-      ])
-      |> json.to_string
-      |> gateway
+      post(gateway, allowed.request_id, text)
       |> held_call.finish(context, call, allowed, _)
   }
+}
+
+/// The same without a question. The record comes first here too.
+fn send_freely(
+  context: Context,
+  gateway: Gateway,
+  call: Call,
+  text: String,
+) -> Response {
+  use <- held_call.may_work(context, call.grant)
+  use <- free_call.run(context, call, address: None, limit: None)
+  case approval.free(context, call) {
+    Ok(True) -> {
+      let id = send_record.request_id(call.grant.turn_id, call.id)
+      case post(gateway, id, text) {
+        Ok(text) -> mcp_calls.Answered(text:)
+        Error(Nil) -> mcp_calls.NoAnswer
+      }
+    }
+    Ok(False) -> mcp_calls.Refused(code: "already_sent")
+    Error(_) -> mcp_calls.Refused(code: "undecided")
+  }
+}
+
+fn post(gateway: Gateway, id: String, text: String) -> Result(String, Nil) {
+  json.object([
+    #("tool", json.string(tool)),
+    #("arguments", json.object([#("text", json.string(text))])),
+    #("send_id", json.string(id)),
+  ])
+  |> json.to_string
+  |> gateway
 }

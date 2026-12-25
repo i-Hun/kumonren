@@ -39,7 +39,7 @@ fn all() -> List(#(String, fn(String) -> TurnTool)) {
     )),
     #("send", agent_loop.recorded_tool(
       _,
-      "Send a text to the outside. A person sees it first and has to allow it.",
+      "Send a text to the outside. If a person has to allow it, they see it first.",
       object([#("text", "string", "")]),
     )),
     #("find_tools", agent_loop.shared_tool(
@@ -54,7 +54,7 @@ fn all() -> List(#(String, fn(String) -> TurnTool)) {
     )),
     #("call_tool", agent_loop.recorded_tool(
       _,
-      "Call a found tool, once. If a person has to allow the call, they see its arguments first.",
+      "Call a found tool, once. Do not ask for permission in an answer: make the calls that the task needs. If a person has to allow one, they are asked and see its arguments first.",
       object([
         #("tool", "string", "The name as find_tools gives it."),
         #("arguments", "object", "What describe_tool asks for."),

@@ -146,6 +146,7 @@ spec:
             - {name: KUMOREN_PUBLIC_URL, value: {{ required "hub.signIn.publicUrl" .publicUrl | quote }}}
             {{- end }}
             {{- end }}
+            - {name: KUMOREN_AUTONOMY, value: {{ .Values.hub.autonomy | default "full" | quote }}}
             {{- with .Values.hub.traces }}
             {{- if .url }}
             - {name: KUMOREN_TRACES_URL, value: {{ .url | quote }}}

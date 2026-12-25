@@ -1,6 +1,7 @@
 //// One tool of the catalog, for those who may use it.
 
 import gleam/json
+import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import mcp_calls
@@ -95,4 +96,36 @@ pub fn a_tool_that_asks_alone_asks_test() -> Nil {
       "crm/find_customer",
     )
   assert tool.asks && tool.alone
+}
+
+/// Without questions the mark of a tool has no effect, and with all of them a tool
+/// that its text allows still asks nobody.
+pub fn a_catalog_asks_only_about_what_it_is_told_to_test() -> Nil {
+  let marked = fn(mark) {
+    string.replace(
+      catalog_support.crm,
+      "\"mode\": \"allow\"",
+      "\"mode\": \"" <> mark <> "\"",
+    )
+  }
+  use #(mark, wanted) <- list.each([
+    // With no question, with those about what stands alone, with all.
+    #("allow", [False, False, False]),
+    #("ask", [False, False, True]),
+    #("ask_alone", [False, True, True]),
+  ])
+  let store = catalog_support.store_of([#("crm", marked(mark))])
+  let asks = [fn(_) { False }, fn(alone) { alone }, fn(_) { True }]
+  let seen =
+    list.map(asks, fn(asks) {
+      let assert Ok(tool) =
+        mcp_hub.asking(store, asks)
+        |> mcp_hub.describe_tool(
+          catalog_support.everything,
+          "crm/find_customer",
+        )
+      assert tool.alone == { tool.asks && mark == "ask_alone" }
+      tool.asks
+    })
+  assert seen == wanted
 }
