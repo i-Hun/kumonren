@@ -3,7 +3,7 @@
 Status: accepted 2026-12-22.
 
 ## Context
-[Omnara](https://github.com/omnara-ai/omnara) is the closest working product: an open agent platform in Go with PostgreSQL. It works; most of Kumonren does not yet. The owner wants to be ahead of it and of the others in [References](../REFERENCES.md). "Better" needs a test. With forty decisions and little code, some design may be unnecessary.
+[Omnara](https://github.com/omnara-ai/omnara) is the closest working product: an open agent platform in Go with PostgreSQL. The owner wants to be ahead of it and of the others in [References](../REFERENCES.md). "Better" needs a test; some design may be unnecessary.
 
 Facts about Omnara are from its documentation at commit [`b125b530`](https://github.com/omnara-ai/omnara/tree/b125b530/docs), read on 22 December 2026.
 
@@ -31,6 +31,8 @@ We take the ideas of its recovery, not the code:
 | 8 | After a crash another worker continues, usually in 60 to 90 seconds | Target: at most 30 seconds | Kill the engine, measure the time to the next step | [#312](https://github.com/i-Hun/kumonren/issues/312) |
 
 A row is a claim only when its test is in CI. Until then we say "planned".
+
+In `apps/hub/test/hub`: row 1 is `spend_limits_test`; row 3 is `send_test` and `mcp/late_yes_test`.
 
 ### Against building too much
 1. **First a user, then a part.** A port, table, setting or package enters with the code that calls it, in the same pull request; the first slice of a package counts. A second adapter waits for a real need.

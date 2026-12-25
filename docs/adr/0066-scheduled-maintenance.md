@@ -24,6 +24,7 @@ Every task has its own queue. Its key is the number of the period since 1970, UT
 | `maintenance_stray_objects` | hour | Deletes objects that had no record for a day ([ADR-0071](0071-large-bytes-in-s3.md)) | A record cannot take an object that is being deleted, and one that is gone may be deleted again |
 | `maintenance_copy_objects` | hour | After a change of the bucket: copies what only the old one has, in up to ten attempts. Fails while the bucket lacks an object | It copies what is missing and deletes nothing |
 | `maintenance_old_notices` | day | Deletes notifications of programs that are older than 30 days ([ADR-0067](0067-notifications-for-programs.md)) | They are tried only for a day |
+| `maintenance_old_runs` | day | Deletes runs of triggers that ended more than 30 days ago ([ADR-0094](0094-work-that-starts-at-a-time.md)) | A run that ended is read only as history |
 
 ### Looked at and not here
 

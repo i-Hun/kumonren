@@ -1,10 +1,11 @@
 //// Bridges to packages without types. No logic of ours lives here.
 ////
-//// HTTP through `httpc`, gRPC through `grpcbox`, jobs through `Oban`.
+//// HTTP through `httpc`, gRPC through `grpcbox`, jobs and cron through `Oban`.
 
 import ffi/address
 import ffi/aes
 import ffi/clock
+import ffi/cron
 import ffi/database
 import ffi/download
 import ffi/ed25519
@@ -495,3 +496,7 @@ pub fn inflate(
     }
   })
 }
+
+/// The next time that a cron expression names, after this one, both in seconds
+/// since 1970 of one wall clock.
+pub const cron_next_after = cron.next_after

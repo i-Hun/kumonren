@@ -115,8 +115,7 @@ useWhenSignedIn(() => {
         <p v-if="!roster.history.length">No role has changed yet.</p>
         <ul v-else class="divide-y divide-default border-y border-default text-sm">
           <li v-for="(change, index) in roster.history" :key="index" class="py-2">
-            <time :datetime="change.at">{{ change.at }}</time>
-            : {{ change.by }}
+            <time :datetime="change.at">{{ dateTime(change.at) }}</time>: {{ change.by }}
             {{
               change.role ? `made ${change.member} a ${change.role}` : `removed ${change.member}`
             }}

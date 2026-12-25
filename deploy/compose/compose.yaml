@@ -157,6 +157,7 @@ services:
       # The gateway to MCP servers. The hub takes all of these or none.
       KUMONREN_MCP_CERTIFICATES: /certificates
       KUMONREN_MCP_SECRET: ${KUMONREN_MCP_SECRET:?run up.sh}
+      KUMONREN_MCP_SECRET_PREVIOUS: ${KUMONREN_MCP_SECRET_PREVIOUS:-}
       KUMONREN_MCP_GATEWAY_CONFIG: /gateway/config.json
       KUMONREN_MCP_HOST: hub
       KUMONREN_MCP_GATEWAY_URL: http://mcp-gateway:3000

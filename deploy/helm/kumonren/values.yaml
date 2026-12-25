@@ -97,6 +97,8 @@
 #   KUMONREN_MCP_SECRET, KUMONREN_MCP_SESSION_KEY   only with mcp.enabled: two more
 #     such random values, the second of 64 hexadecimal digits. The first encrypts
 #     the keys of MCP servers: without it they cannot be read again
+#   KUMONREN_MCP_SECRET_PREVIOUS   only while the first of these is changed
+#     (docs/adr/0063-keys-of-persons.md)
 # The chart never takes a secret as a value: Helm would keep it in its history.
 secret: kumonren
 

@@ -185,6 +185,10 @@ spec:
             - name: KUMONREN_MCP_SECRET
               valueFrom:
                 secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMONREN_MCP_SECRET}
+            # Only while the secret is being changed.
+            - name: KUMONREN_MCP_SECRET_PREVIOUS
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMONREN_MCP_SECRET_PREVIOUS, optional: true}
             - {name: KUMONREN_MCP_GATEWAY_CONFIG, value: /gateway/config.json}
             - {name: KUMONREN_MCP_HOST, value: localhost}
             - {name: KUMONREN_MCP_GATEWAY_URL, value: "http://127.0.0.1:3000"}

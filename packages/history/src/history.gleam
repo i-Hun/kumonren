@@ -215,6 +215,59 @@ pub fn read_history(
   })
 }
 
+/// Journal events including checkpoints, paired with the replay facts
+/// recorded by their own batch, if any.
+pub fn read_reported(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(List(#(Recorded, Option(String))), Refusal) {
+  use rows <- result.map(
+    read.fetch(read_postgres.reported(db, _), turn_id)
+    |> result.map_error(not_read),
+  )
+  list.map(rows, fn(pair) {
+    #(Recorded(pair.0.sequence, domain_event_to_public(pair.0.event)), pair.1)
+  })
+}
+
+/// Why a journal boundary cannot be used as a complete model input.
+pub type SnapshotError {
+  InvalidSnapshotLimits
+  SnapshotCallsOpen
+  SnapshotNeedsSummary
+  SnapshotTooLarge(tokens: Int, limit: Int)
+}
+
+/// Reconstruct the request at a journal boundary, with the edits known then.
+pub fn snapshot(
+  rows: List(Recorded),
+  summary: Option(String),
+  exchanges: List(#(Int, List(String), String)),
+  input_tokens: Int,
+  result_bytes: Int,
+  image_tokens: Int,
+) -> Result(#(List(Message), Int), SnapshotError) {
+  let limits = planner.Limits(input_tokens:, result_bytes:, image_tokens:)
+  use _ <- result.try(
+    planner.check(limits) |> result.replace_error(InvalidSnapshotLimits),
+  )
+  let events =
+    list.map(rows, fn(row) {
+      domain.Recorded(row.sequence, event_to_domain(row.event))
+    })
+  case domain.open_calls(events) {
+    [] ->
+      case planner.plan_session(events, limits, summary, exchanges) {
+        planner.Fits(messages, tokens) ->
+          Ok(#(list.map(messages, domain_message_to_public), tokens))
+        planner.Summarize(..) -> Error(SnapshotNeedsSummary)
+        planner.TooLarge(tokens:, limit:) ->
+          Error(SnapshotTooLarge(tokens, limit))
+      }
+    [_, ..] -> Error(SnapshotCallsOpen)
+  }
+}
+
 /// The history as the batches that were recorded, for a replay.
 pub fn read_batches(
   db: pog.Connection,
