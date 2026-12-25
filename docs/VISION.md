@@ -1,6 +1,6 @@
 # Vision
 
-Kumoren is an agent harness that a company runs itself. The model is free inside a sandbox. Rights, money and actions outside the sandbox are checked by the hub.
+Kumonren is an agent harness that a company runs itself. The model is free inside a sandbox. Rights, money and actions outside the sandbox are checked by the hub.
 
 ## For whom
 

@@ -92,7 +92,7 @@ jobs:
     runs-on: ubuntu-24.04
     defaults:
       run:
-        working-directory: kumoren-ui
+        working-directory: kumonren-ui
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -128,11 +128,11 @@ jobs:
         env:
           HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
       - run: pnpm install --frozen-lockfile
-        working-directory: kumoren-ui
+        working-directory: kumonren-ui
       - run: pnpm exec playwright install --with-deps chromium
-        working-directory: kumoren-ui
+        working-directory: kumonren-ui
       - run: pnpm e2e
-        working-directory: kumoren-ui
+        working-directory: kumonren-ui
         env:
           E2E_BASE_URL: http://127.0.0.1:4000
       - if: failure()
@@ -242,7 +242,7 @@ jobs:
       KUBERNETES: ${{ matrix.kubernetes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: helm lint --strict deploy/helm/kumoren
+      - run: helm lint --strict deploy/helm/kumonren
       - uses: ./.github/actions/restore-packages
         with:
           project: apps/hub
@@ -264,5 +264,5 @@ jobs:
         run: deploy/kind/restore-drill.sh
       - if: failure()
         run: |
-          kubectl --context kind-kumoren --namespace kumoren describe pods
-          kubectl --context kind-kumoren --namespace kumoren logs --prefix --tail 100 -l app.kubernetes.io/instance=kumoren
+          kubectl --context kind-kumonren --namespace kumonren describe pods
+          kubectl --context kind-kumonren --namespace kumonren logs --prefix --tail 100 -l app.kubernetes.io/instance=kumonren

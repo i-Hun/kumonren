@@ -6,7 +6,7 @@ import gleam/crypto
 import gleam/string
 
 /// The version keeps this use of the secret apart from any other.
-const context = "kumoren.sandbox.v1/"
+const context = "kumonren.sandbox.v1/"
 
 pub fn handle(secret: String, name: String) -> String {
   crypto.hmac(<<context:utf8, name:utf8>>, crypto.Sha256, <<secret:utf8>>)

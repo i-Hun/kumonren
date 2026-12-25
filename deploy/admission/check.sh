@@ -9,7 +9,7 @@ dry() { kube create --dry-run=server -f - --as="$sa"; }
 pod=$(kube get deploy "$release-launcher" -o json | jq -ce '
   .spec.template.spec.containers[0].env | map({key:.name,value:.value}) | from_entries as $env |
   ($env.SANDBOX_PLACEMENT | fromjson) as $p | ($env.SANDBOX_MEMORY_MB + "Mi") as $mem |
-  {apiVersion:"v1",kind:"Pod",metadata:{name:"sandbox-probe",labels:{"kumoren.dev/sandbox":"probe"}},
+  {apiVersion:"v1",kind:"Pod",metadata:{name:"sandbox-probe",labels:{"kumonren.dev/sandbox":"probe"}},
    spec:{restartPolicy:"Never",terminationGracePeriodSeconds:1,automountServiceAccountToken:false,
     enableServiceLinks:false,nodeSelector:$p.nodeSelector,tolerations:$p.tolerations,imagePullSecrets:$p.imagePullSecrets,
     securityContext:{runAsNonRoot:true,runAsUser:10001,runAsGroup:10001,fsGroup:10001,fsGroupChangePolicy:"OnRootMismatch",seccompProfile:{type:"RuntimeDefault"}},
@@ -34,7 +34,7 @@ reject 'del(.metadata.labels)' identity
 reject '.metadata.labels.other="yes"' identity
 reject '.spec.automountServiceAccountToken=true' identity
 reject '.spec.serviceAccountName="'"$release"'-launcher"' identity
-reject '.metadata.labels["kumoren.dev/sandbox"]=("x"*41) | .metadata.name=("sandbox-"+("x"*41)) | .spec.volumes[0].persistentVolumeClaim.claimName=.metadata.name' identity
+reject '.metadata.labels["kumonren.dev/sandbox"]=("x"*41) | .metadata.name=("sandbox-"+("x"*41)) | .spec.volumes[0].persistentVolumeClaim.claimName=.metadata.name' identity
 # Use valid, restricted-compatible changes; earlier gates must not mask the VAP.
 reject '.spec.securityContext.fsGroup=1234' privileges
 reject '.spec.dnsPolicy="Default"' network

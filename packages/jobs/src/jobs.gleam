@@ -93,7 +93,7 @@ pub fn supervised(
   database_url: String,
   workers: List(Worker),
 ) -> ChildSpecification(Nil) {
-  supervised_as("kumoren_jobs", database_url, workers)
+  supervised_as("kumonren_jobs", database_url, workers)
 }
 
 /// Like `supervised`, for tests with several copies of the workers in one VM:

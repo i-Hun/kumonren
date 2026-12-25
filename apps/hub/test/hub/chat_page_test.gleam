@@ -343,10 +343,10 @@ fn company_user(ctx: Context) -> #(Context, String) {
     get(
       ctx,
       "/auth/callback?code=good&state=" <> state,
-      cookie(begun, "__Host-kumoren_attempt"),
+      cookie(begun, "__Host-kumonren_attempt"),
     )
   assert back.status == 303
-  #(ctx, cookie(back, "__Host-kumoren="))
+  #(ctx, cookie(back, "__Host-kumonren="))
 }
 
 pub fn another_person_does_not_stop_the_turn_test() -> Nil {

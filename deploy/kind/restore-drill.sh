@@ -3,13 +3,13 @@
 # removes the release, the database and every sandbox, and restores them.
 set -euo pipefail
 cd "$(dirname "$0")"
-kubectl_cmd=(kubectl --context kind-kumoren --namespace kumoren)
+kubectl_cmd=(kubectl --context kind-kumonren --namespace kumonren)
 kube() { "${kubectl_cmd[@]}" "$@"; }
 . ./secrets.sh
 values="$(mktemp)"
-export KUMOREN_PLATFORM=kubernetes KUMOREN_CONTEXT=kind-kumoren
-export KUMOREN_NAMESPACE=kumoren KUMOREN_RELEASE=kumoren KUMOREN_VALUES="$values"
-KUMOREN_URL=http://127.0.0.1:4002
+export KUMONREN_PLATFORM=kubernetes KUMONREN_CONTEXT=kind-kumonren
+export KUMONREN_NAMESPACE=kumonren KUMONREN_RELEASE=kumonren KUMONREN_VALUES="$values"
+KUMONREN_URL=http://127.0.0.1:4002
 LAUNCHER_URL=http://127.0.0.1:4102
 # The stand-in is not a part of the installation and stays.
 SENDS_KEPT=yes
@@ -42,25 +42,25 @@ tunnel() { # SERVICE LOCAL_PORT PORT PATH
 }
 reach() {
   close_tunnels
-  tunnel kumoren-hub 4002 4000 /healthz
-  tunnel kumoren-launcher 4102 4100 /readyz
+  tunnel kumonren-hub 4002 4000 /healthz
+  tunnel kumonren-launcher 4102 4100 /readyz
 }
 
-secret() { kube get secret kumoren -o "go-template={{.data.$1 | base64decode}}"; }
+secret() { kube get secret kumonren -o "go-template={{.data.$1 | base64decode}}"; }
 provider_admin() {
   kube exec deployment/provider -- curl -fsS -m 15 -X "$1" "http://127.0.0.1:8080$2" \
     -H 'content-type: application/json' ${3:+-d "$3"}
 }
-hub_operator() { kube exec deployment/kumoren-hub -- /app/entrypoint.sh run "$@"; }
-sql() { kube exec deployment/postgres -- psql -U kumoren -d kumoren -XAtc "$1"; }
+hub_operator() { kube exec deployment/kumonren-hub -- /app/entrypoint.sh run "$@"; }
+sql() { kube exec deployment/postgres -- psql -U kumonren -d kumonren -XAtc "$1"; }
 pg_text() { kube exec --stdin deployment/postgres -- pg_restore --file - <"$1"; }
 gone() { # SELECTOR: waits until the last of these pods is away
   kube wait --for=delete pod -l "$1" --timeout 120s >/dev/null 2>&1 ||
     [ -z "$(kube get pods -l "$1" -o name)" ]
 }
 engines() { # COUNT
-  kube scale deployment/kumoren-engine --replicas="$1" >/dev/null
-  kube rollout status deployment/kumoren-engine --timeout 90s
+  kube scale deployment/kumonren-engine --replicas="$1" >/dev/null
+  kube rollout status deployment/kumonren-engine --timeout 90s
 }
 stop_engine() {
   engines 0
@@ -68,20 +68,20 @@ stop_engine() {
 }
 start_engine() { engines 1; }
 receive_sends() {
-  kube patch secret kumoren --type=merge \
-    -p '{"stringData":{"KUMOREN_SEND_URL":"http://provider:8080/send"}}' >/dev/null
+  kube patch secret kumonren --type=merge \
+    -p '{"stringData":{"KUMONREN_SEND_URL":"http://provider:8080/send"}}' >/dev/null
 }
 destroy() {
   close_tunnels
   # The backup met the Job of the migrations, so the restore meets the other mode.
-  helm get values kumoren --kube-context kind-kumoren --namespace kumoren -o json |
+  helm get values kumonren --kube-context kind-kumonren --namespace kumonren -o json |
     jq '.migrate.mode = "initContainer"' >"$values"
-  helm uninstall kumoren --kube-context kind-kumoren --namespace kumoren --wait --timeout 3m
-  kube delete pods,persistentvolumeclaims -l kumoren.dev/sandbox --timeout 120s
+  helm uninstall kumonren --kube-context kind-kumonren --namespace kumonren --wait --timeout 3m
+  kube delete pods,persistentvolumeclaims -l kumonren.dev/sandbox --timeout 120s
   # Its data goes with its pod.
   kube delete deployment postgres
   gone app=postgres
-  kube delete secret kumoren postgres
+  kube delete secret kumonren postgres
 }
 prepare() {
   create_secrets
@@ -92,9 +92,9 @@ prepare() {
 
 receive_sends
 # From nothing, so that the tunnel cannot lead to the old pod.
-kube scale deployment/kumoren-hub --replicas=0 >/dev/null
+kube scale deployment/kumonren-hub --replicas=0 >/dev/null
 gone app.kubernetes.io/component=hub
-kube scale deployment/kumoren-hub --replicas=1 >/dev/null
-kube rollout status deployment/kumoren-hub --timeout 120s
+kube scale deployment/kumonren-hub --replicas=1 >/dev/null
+kube rollout status deployment/kumonren-hub --timeout 120s
 reach
 . ../restore-drill.sh

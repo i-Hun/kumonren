@@ -1,4 +1,4 @@
-//// The page where a person of a company decides whether Kumoren may work for them
+//// The page where a person of a company decides whether Kumonren may work for them
 //// while no browser of theirs is open.
 
 import gleam/http.{Get, Post}
@@ -58,7 +58,7 @@ fn describe(visit: Visit, grant: people.Grant) -> List(Element(Nil)) {
   }
   case grant {
     people.Given -> [
-      paragraph("Kumoren may work for you while you are away."),
+      paragraph("Kumonren may work for you while you are away."),
       paragraph(
         "For this it keeps a token of your company sign-in, encrypted. It uses"
         <> " the token only to ask whether your account is still open.",
@@ -67,20 +67,20 @@ fn describe(visit: Visit, grant: people.Grant) -> List(Element(Nil)) {
     ]
     people.Withdrawn -> [
       paragraph(
-        "You took back the permission to work while you are away. Kumoren keeps"
+        "You took back the permission to work while you are away. Kumonren keeps"
         <> " no token of your company sign-in and will not ask for one.",
       ),
       button("allow", "Allow"),
     ]
     people.Absent -> [
       paragraph(
-        "Kumoren cannot start work for you while you are away. If you allow it,"
+        "Kumonren cannot start work for you while you are away. If you allow it,"
         <> " it keeps a token of your company sign-in, encrypted, to ask whether"
         <> " your account is still open.",
       ),
       h.p([], [
         h.a([a.href("/login/background")], [
-          h.text("Let Kumoren work while I am away"),
+          h.text("Let Kumonren work while I am away"),
         ]),
       ]),
       button("withdraw", "Do not ask at sign-in"),

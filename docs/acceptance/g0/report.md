@@ -1,4 +1,4 @@
-# G0 report — text acceptance of the Kumoren specification
+# G0 report — text acceptance of the Kumonren specification
 
 Gate: **G0 — text acceptance** (`docs/spec/16-acceptance-and-release.md` §16.2).
 Release: `1.0.0` (first distribution release). Gate file: `release/1.0.0/gates.yaml`.

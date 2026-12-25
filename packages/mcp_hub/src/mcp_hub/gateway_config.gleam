@@ -45,7 +45,7 @@ const decision_time = "30s"
 
 /// The gateway greets a server of 2025-11-25 before it asks the hub, so its key
 /// comes in this header of the request. No server gets the header as it is.
-const key_header = "x-kumoren-key"
+const key_header = "x-kumonren-key"
 
 /// The header that brings the key of a server to the gateway. The value names the
 /// address: a gateway that still sends elsewhere drops the key.

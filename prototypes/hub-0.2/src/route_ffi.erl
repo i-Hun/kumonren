@@ -75,7 +75,7 @@ system_prompt() ->
       "draft: short private summary text; do not write any sensitive field name "
       "or personal value in it.\n"
       "The final JSON must have this shape (values shown as placeholders): "
-      "{\"schema\":\"kumoren.i2.model-output/v1\",\"deltas\":[{\"id\":\"D1\","
+      "{\"schema\":\"kumonren.i2.model-output/v1\",\"deltas\":[{\"id\":\"D1\","
       "\"kind\":\"changed\",\"store\":\"S-01\",\"field\":\"sessions\","
       "\"path_a\":\"/rows/0/sessions\",\"path_b\":\"/rows/0/sessions\","
       "\"value_a\":0,\"value_b\":0,\"delta\":0,\"delta_pct\":0.0,"
@@ -83,7 +83,7 @@ system_prompt() ->
       "\"aggregates\":[{\"name\":\"total_sessions_delta\",\"unit\":\"sessions\","
       "\"value_a\":0,\"value_b\":0,\"value\":0,\"delta_pct\":0.0}],"
       "\"draft\":\"short private summary\"}.\n"
-      "schema must be exactly 'kumoren.i2.model-output/v1'.">>.
+      "schema must be exactly 'kumonren.i2.model-output/v1'.">>.
 
 request_json(Model, MessagesJson, Names) when is_binary(MessagesJson), is_list(Names) ->
     Tool = #{<<"type">> => <<"function">>,
@@ -599,7 +599,7 @@ render(TrialId, Deltas0, SumA, SumB, NameA, TextA, TextB) ->
     Agg = aggregate_map(SumA, SumB),
     Draft0 = draft_text(TrialId, Deltas0, SumA, SumB),
     {Deltas, Draft} = apply_fault(Deltas0, Draft0, NameA, TextA, TextB),
-    Output0 = json_bin(#{<<"schema">> => <<"kumoren.i2.model-output/v1">>,
+    Output0 = json_bin(#{<<"schema">> => <<"kumonren.i2.model-output/v1">>,
                          <<"deltas">> => Deltas,
                          <<"aggregates">> => [Agg],
                          <<"draft">> => Draft}),
@@ -896,7 +896,7 @@ build_answer(TrialId, OutputJson) ->
         {ok, Map} ->
             Deltas = maps:get(<<"deltas">>, Map, []),
             Aggregates = maps:get(<<"aggregates">>, Map, []),
-            {ok, json_bin(#{<<"schema">> => <<"kumoren.i2.answer/v1">>,
+            {ok, json_bin(#{<<"schema">> => <<"kumonren.i2.answer/v1">>,
                             <<"trial_id">> => TrialId,
                             <<"deltas">> => Deltas,
                             <<"aggregates">> => Aggregates})};

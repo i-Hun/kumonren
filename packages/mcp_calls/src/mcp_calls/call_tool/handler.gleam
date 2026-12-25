@@ -85,7 +85,7 @@ fn meta(call_id: String, protocol: String) -> Json {
         #(
           field("clientInfo"),
           json.object([
-            #("name", json.string("kumoren")),
+            #("name", json.string("kumonren")),
             #("version", json.string("1")),
           ]),
         ),

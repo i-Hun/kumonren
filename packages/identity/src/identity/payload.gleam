@@ -9,9 +9,9 @@ import identity/domain
 
 /// Who issues a turn token, and what it is for. A gateway in front of tools
 /// must require both: they keep a turn token apart from any other one.
-pub const issuer = "kumoren"
+pub const issuer = "kumonren"
 
-pub const audience = "kumoren.turn"
+pub const audience = "kumonren.turn"
 
 pub type Payload {
   Payload(grant: domain.Grant, expires_at: Int)

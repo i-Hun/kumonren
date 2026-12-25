@@ -3,9 +3,9 @@
 # deploy/sandbox-smoke.sh for the Kubernetes driver. Needs jq.
 set -euo pipefail
 cd "$(dirname "$0")"
-kubectl_cmd=(kubectl --context kind-kumoren --namespace kumoren)
+kubectl_cmd=(kubectl --context kind-kumonren --namespace kumonren)
 kube() { "${kubectl_cmd[@]}" "$@"; }
-secret() { kube get secret kumoren -o "go-template={{.data.$1 | base64decode}}"; }
+secret() { kube get secret kumonren -o "go-template={{.data.$1 | base64decode}}"; }
 # In a file, because a subshell opens tunnels too.
 tunnels="$(mktemp)"
 leave() {
@@ -29,17 +29,17 @@ tunnel() { # SERVICE LOCAL_PORT PORT PATH
   exit 1
 }
 
-../admission/check.sh kind-kumoren kumoren kumoren
-tunnel kumoren-hub 4001 4000 /healthz
-KUMOREN_TOKEN="$(secret KUMOREN_TOKEN)"
-KUMOREN_URL=http://127.0.0.1:4001
-( export KUMOREN_TOKEN KUMOREN_URL; ../smoke.sh )
+../admission/check.sh kind-kumonren kumonren kumonren
+tunnel kumonren-hub 4001 4000 /healthz
+KUMONREN_TOKEN="$(secret KUMONREN_TOKEN)"
+KUMONREN_URL=http://127.0.0.1:4001
+( export KUMONREN_TOKEN KUMONREN_URL; ../smoke.sh )
 
-tunnel kumoren-launcher 4101 4100 /readyz
+tunnel kumonren-launcher 4101 4100 /readyz
 LAUNCHER_URL=http://127.0.0.1:4101
 LAUNCHER_TOKEN="$(secret LAUNCHER_TOKEN)"
-hub="http://$(kube get service kumoren-hub -o 'jsonpath={.spec.clusterIP}'):4000/healthz"
-named="http://kumoren-hub.kumoren.svc.cluster.local:4000/healthz"
+hub="http://$(kube get service kumonren-hub -o 'jsonpath={.spec.clusterIP}'):4000/healthz"
+named="http://kumonren-hub.kumonren.svc.cluster.local:4000/healthz"
 cluster="https://$(kube get service kubernetes --namespace default -o 'jsonpath={.spec.clusterIP}')/version"
 node="https://$(kube get nodes -o 'jsonpath={.items[0].status.addresses[?(@.type=="InternalIP")].address}'):10250/healthz"
 FORBIDDEN="$hub $named $cluster $node http://169.254.169.254/ https://1.1.1.1/ https://example.com/"
@@ -48,15 +48,15 @@ WRITABLE="/dev/mqueue /dev/shm /sandbox /tmp"
 INSIDE=kubernetes.default.svc.cluster.local
 INSIDE_DENIED='Deny: Private Range.*kubernetes\.default'
 allow() {
-  helm upgrade kumoren ../helm/kumoren --kube-context kind-kumoren --namespace kumoren \
+  helm upgrade kumonren ../helm/kumonren --kube-context kind-kumonren --namespace kumonren \
     --reuse-values --wait --timeout 2m \
     --set-json "launcher.hosts=$(jq -nc --arg hosts "$1" '$hosts | split(",")')" >/dev/null
 }
-denials() { kube logs deployment/kumoren-egress --tail=-1; }
+denials() { kube logs deployment/kumonren-egress --tail=-1; }
 
 # A closed way proves nothing if nobody can go it. So a pod like a sandbox, but
 # without its label, must reach the addresses inside the cluster first.
-image="$(kube get deployment kumoren-launcher \
+image="$(kube get deployment kumonren-launcher \
   -o 'jsonpath={.spec.template.spec.containers[0].env[?(@.name=="SANDBOX_IMAGE")].value}')"
 kube delete pod smoke-control --ignore-not-found >/dev/null
 kube apply -f - >/dev/null <<END
@@ -96,13 +96,13 @@ crash() {
 holders() {
   kube get pods -o json | jq -r --arg claim "sandbox-$1" '.items[]
     | select(any(.spec.volumes[]?; .persistentVolumeClaim.claimName == $claim))
-    | .metadata.labels["kumoren.dev/sandbox"]'
+    | .metadata.labels["kumonren.dev/sandbox"]'
 }
 may() { # WANTED VERB RESOURCE [OPTION...]: the rights of the launcher
   local wanted="$1" answer
   shift
   # The status is an error when the answer is no.
-  answer="$(kube auth can-i "$@" --as=system:serviceaccount:kumoren:kumoren-launcher 2>/dev/null || true)"
+  answer="$(kube auth can-i "$@" --as=system:serviceaccount:kumonren:kumonren-launcher 2>/dev/null || true)"
   expect "may the launcher $*" "$wanted" "${answer%% *}"
 }
 extra() {
@@ -128,7 +128,7 @@ extra() {
   expect "the new disk is empty" '' "$(out 'cat ~/file 2>/dev/null')"
   allow pypi.org
   expect "the proxy lets it out" 200 "$(out "curl -sS -m 20 -o /dev/null -w '%{http_code}' https://pypi.org/")"
-  kube scale deployment/kumoren-egress --replicas=0 >/dev/null
+  kube scale deployment/kumonren-egress --replicas=0 >/dev/null
   kube wait --for=delete pod -l app.kubernetes.io/component=egress --timeout 60s >/dev/null
   refused "no way out without the proxy" 'curl -ksS -m 4 https://pypi.org/'
   expect "commands do not need the proxy" fine "$(out 'echo fine')"
@@ -157,20 +157,20 @@ provider_admin() {
 }
 kill_engine() {
   kube delete pod --grace-period=0 --force \
-    -l app.kubernetes.io/instance=kumoren,app.kubernetes.io/component=engine
+    -l app.kubernetes.io/instance=kumonren,app.kubernetes.io/component=engine
 }
 idle() { # [SECONDS]: starts a new launcher with this limit or the default one
   local old
   old="$(kube get pods -l app.kubernetes.io/component=launcher -o name)"
-  helm upgrade kumoren ../helm/kumoren --kube-context kind-kumoren --namespace kumoren \
+  helm upgrade kumonren ../helm/kumonren --kube-context kind-kumonren --namespace kumonren \
     --reuse-values --wait --timeout 2m --set "launcher.sandbox.idleSeconds=${1:-1800}" >/dev/null
   kube wait --for=delete "$old" --timeout 60s >/dev/null 2>&1 ||
     [ -z "$(kube get "$old" --ignore-not-found -o name)" ]
-  tunnel kumoren-launcher 4101 4100 /readyz
+  tunnel kumonren-launcher 4101 4100 /readyz
 }
-hub_operator() { kube exec deployment/kumoren-hub -- /app/entrypoint.sh run "$@"; }
-revive_engine() { kube rollout status deployment/kumoren-engine --timeout 60s; }
-kube exec deployment/kumoren-engine -- sh -ec 'test -n "$KUMOREN_HUB_URL" && test -z "${LAUNCHER_TOKEN+x}"'
+hub_operator() { kube exec deployment/kumonren-hub -- /app/entrypoint.sh run "$@"; }
+revive_engine() { kube rollout status deployment/kumonren-engine --timeout 60s; }
+kube exec deployment/kumonren-engine -- sh -ec 'test -n "$KUMONREN_HUB_URL" && test -z "${LAUNCHER_TOKEN+x}"'
 echo "ok: the engine has no launcher token"
 ( . ../agent-smoke.sh )
 ( . ./no-sandbox-smoke.sh )

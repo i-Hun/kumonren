@@ -15,7 +15,7 @@
 #     copy_settings DIRECTORY    writes config.env, if this platform has one
 #   for a restore, in this order
 #     check_clean BACKUP NAME... fails when an installation is there
-#     start_database BACKUP      nothing else of Kumoren runs
+#     start_database BACKUP      nothing else of Kumonren runs
 #     database_answer QUERY      prints one value
 #     load_database              takes the dump on stdin
 #     migrate                    may install the launcher, but no hub and engine
@@ -26,7 +26,7 @@
 #     start_rest                 the hub and the engine
 # Needs the GNU tools and curl.
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-manifest_header=$'kumoren-backup\t1'
+manifest_header=$'kumonren-backup\t1'
 LAUNCHER_URL='' LAUNCHER_TOKEN=''
 # Set while a sandbox runs only because of us.
 woken=''
@@ -34,10 +34,10 @@ woken=''
 fail() { echo "${0##*/}: $*" >&2; exit 1; }
 
 use_platform() {
-  case "${KUMOREN_PLATFORM:-}" in
+  case "${KUMONREN_PLATFORM:-}" in
     compose) . "$here/compose.sh" ;;
     kubernetes) . "$here/kubernetes.sh" ;;
-    *) fail "set KUMOREN_PLATFORM to compose or kubernetes" ;;
+    *) fail "set KUMONREN_PLATFORM to compose or kubernetes" ;;
   esac
 }
 
@@ -112,7 +112,7 @@ check_disk() { # FILE
 }
 
 check_rights() { # FILE
-  awk 'NR == 1 && $0 != "kumoren-rights\t1" {bad = 1} {last = $0}
+  awk 'NR == 1 && $0 != "kumonren-rights\t1" {bad = 1} {last = $0}
     END {exit bad || last != "end\t" (NR - 2)}' "$1" ||
     fail "$1 is not a whole rights file"
 }

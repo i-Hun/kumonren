@@ -2,7 +2,7 @@
 # Backs the stand up, destroys it, restores it and checks what came back. Only for
 # a stand that may go: deploy/compose/restore-drill.sh and
 # deploy/kind/restore-drill.sh source it after the smoke tests. They set
-# KUMOREN_PLATFORM and what its adapter needs, KUMOREN_URL, LAUNCHER_URL and
+# KUMONREN_PLATFORM and what its adapter needs, KUMONREN_URL, LAUNCHER_URL and
 # SENDS_KEPT: `yes` when the stand-in outlives the stand with its count of sends.
 # MORE_SECRETS may name secrets that only this platform has.
 # They define:
@@ -17,13 +17,13 @@
 #   prepare            what the operator does by hand before restore.sh
 #   reach              opens the ways to the hub and the launcher once more
 # Needs jq.
-: "${KUMOREN_PLATFORM:?}" "${KUMOREN_URL:?}" "${LAUNCHER_URL:?}" "${SENDS_KEPT:?}"
+: "${KUMONREN_PLATFORM:?}" "${KUMONREN_URL:?}" "${LAUNCHER_URL:?}" "${SENDS_KEPT:?}"
 backup_scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")/backup" && pwd)"
 id="$(date +%s)"
 drill="$(mktemp -d)"
-export KUMOREN_BACKUP_DIR="$drill/backups" KUMOREN_BACKUP_KEEP=2
-KUMOREN_TOKEN="$(secret KUMOREN_TOKEN)" LAUNCHER_TOKEN="$(secret LAUNCHER_TOKEN)"
-KUMOREN_ENGINE_TOKEN="$(secret KUMOREN_ENGINE_TOKEN)"
+export KUMONREN_BACKUP_DIR="$drill/backups" KUMONREN_BACKUP_KEEP=2
+KUMONREN_TOKEN="$(secret KUMONREN_TOKEN)" LAUNCHER_TOKEN="$(secret LAUNCHER_TOKEN)"
+KUMONREN_ENGINE_TOKEN="$(secret KUMONREN_ENGINE_TOKEN)"
 team="drill-$id"
 # Other people need a company to sign in, so the database gets their sessions by
 # hand. The first name is too long for OpenShell.
@@ -78,8 +78,8 @@ stub() { # QUESTION REQUIRED_TEXT [TOOL ARGUMENTS]: teaches the stand-in one rep
 api() { # PATH [CURL OPTION...]: prints the body and the status
   local path="$1"
   shift
-  curl -sS -m 20 -w ' %{http_code}' "$KUMOREN_URL/api/v1/$path" \
-    -H "authorization: Bearer $KUMOREN_TOKEN" -H 'content-type: application/json' "$@"
+  curl -sS -m 20 -w ' %{http_code}' "$KUMONREN_URL/api/v1/$path" \
+    -H "authorization: Bearer $KUMONREN_TOKEN" -H 'content-type: application/json' "$@"
 }
 session() { echo "sessions/$1-$id"; }
 ask() { # QUESTION [KEY]: a session of its own for each question
@@ -120,7 +120,7 @@ sends() {
 page() { # PATH [CURL OPTION...]
   local path="$1"
   shift
-  curl -fsS -m 20 --cookie "$drill/cookies" --cookie-jar "$drill/cookies" "$KUMOREN_URL$path" "$@"
+  curl -fsS -m 20 --cookie "$drill/cookies" --cookie-jar "$drill/cookies" "$KUMONREN_URL$path" "$@"
 }
 field() { # NAME: the first value of this hidden field on stdin
   grep -o '<input[^>]*>' | grep "name=\"$1\"" | sed -n 's/.*value="\([^"]*\)".*/\1/p' | sed -n 1p
@@ -133,7 +133,7 @@ signed_in() {
 sign_in() {
   local key
   key="$(page / | field csrf)"
-  page /login -o /dev/null --data-urlencode "csrf=$key" --data-urlencode "token=$KUMOREN_TOKEN"
+  page /login -o /dev/null --data-urlencode "csrf=$key" --data-urlencode "token=$KUMONREN_TOKEN"
 }
 leave_team() { # The local user takes their own role in the team away.
   local text
@@ -149,7 +149,7 @@ in_team() {
 other_person() { # NAME: their session, which names their sandbox
   sql "insert into sessions.session (session_id, sandbox_name) values ('$1', '$1')" >/dev/null
 }
-newest() { find "$KUMOREN_BACKUP_DIR" -maxdepth 1 -name '*Z' | sort | tail -n 1; }
+newest() { find "$KUMONREN_BACKUP_DIR" -maxdepth 1 -name '*Z' | sort | tail -n 1; }
 
 echo "== the state to keep"
 stub file '' write "{\"path\":\"kept-$id\",\"content\":\"kept $id\"}"
@@ -206,11 +206,11 @@ last="$(newest)"
 [ "$first" != "$last" ] || fail "the second backup is not there"
 pg_text "$last/db.dump" >"$drill/db.sql"
 grep -q "kept-$id" "$drill/db.sql" || fail "the dump cannot be read"
-for name in KUMOREN_TOKEN LAUNCHER_TOKEN KUMOREN_ENGINE_TOKEN KUMOREN_TURN_KEY KUMOREN_MODEL_KEY \
+for name in KUMONREN_TOKEN LAUNCHER_TOKEN KUMONREN_ENGINE_TOKEN KUMONREN_TURN_KEY KUMONREN_MODEL_KEY \
   ${MORE_SECRETS:-}; do
   word="$(secret "$name")"
   [ -n "$word" ] || fail "there is no $name"
-  ! grep -rqF -- "$word" "$KUMOREN_BACKUP_DIR" "$drill/db.sql" || fail "a backup holds $name"
+  ! grep -rqF -- "$word" "$KUMONREN_BACKUP_DIR" "$drill/db.sql" || fail "a backup holds $name"
 done
 echo "ok: no secret in the settings, rights, disks and database of a backup"
 shell local "echo lost >lost-$id" >/dev/null
@@ -229,22 +229,22 @@ bash -euc '. "$1/common.sh"; write_manifest "$2" "$(started_at "$3")"' \
   drill "$backup_scripts" "$mixed" "$first"
 
 echo "== everything is lost"
-old_token="$KUMOREN_TOKEN" old_launcher="$LAUNCHER_TOKEN" old_engine="$KUMOREN_ENGINE_TOKEN"
+old_token="$KUMONREN_TOKEN" old_launcher="$LAUNCHER_TOKEN" old_engine="$KUMONREN_ENGINE_TOKEN"
 count="$(sends)"
 [ "$SENDS_KEPT" = yes ] || count=0
 destroy
 prepare
-"$backup_scripts/restore.sh" "$mixed" --rights "$KUMOREN_BACKUP_DIR/rights.tsv" | tee "$drill/log"
+"$backup_scripts/restore.sh" "$mixed" --rights "$KUMONREN_BACKUP_DIR/rights.tsv" | tee "$drill/log"
 
 echo "== what came back"
 reach
-KUMOREN_TOKEN="$(secret KUMOREN_TOKEN)" LAUNCHER_TOKEN="$(secret LAUNCHER_TOKEN)"
+KUMONREN_TOKEN="$(secret KUMONREN_TOKEN)" LAUNCHER_TOKEN="$(secret LAUNCHER_TOKEN)"
 told() { expect "$1" 1 "$(grep -cxF -- "$2" "$drill/log" || true)"; }
 status() { curl -sS -m 20 -o /dev/null -w '%{http_code}' -H "authorization: Bearer $1" "${@:2}"; }
-expect "the old token of the user" 401 "$(status "$old_token" "$KUMOREN_URL/api/v1/$(session file)")"
+expect "the old token of the user" 401 "$(status "$old_token" "$KUMONREN_URL/api/v1/$(session file)")"
 expect "the old token of the launcher" 401 "$(status "$old_launcher" "$LAUNCHER_URL/v1/sandboxes/local")"
 expect "the old token of the engine" 401 \
-  "$(status "$old_engine" -X POST "$KUMOREN_URL/internal/v1/turns/claim")"
+  "$(status "$old_engine" -X POST "$KUMONREN_URL/internal/v1/turns/claim")"
 expect "the old browser" no "$(signed_in)"
 answered file
 answered sent

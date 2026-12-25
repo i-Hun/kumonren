@@ -60,7 +60,7 @@ pub fn the_file_follows_the_catalog_test() -> Nil {
   assert string.contains(first, "\"host\":\"" <> host <> ":80\"")
   assert string.contains(first, "\"host\":\"hub.internal:4443\"")
   assert string.contains(first, "\"key\":\"/certificates/tls.key\"")
-  assert string.contains(first, "\"issuer\":\"kumoren\"")
+  assert string.contains(first, "\"issuer\":\"kumonren\"")
   // Somebody else changed the file.
   let assert Ok(Nil) = simplifile.write("{}", to: settings.gateway_config)
   assert pass(catalog) == Ok(Nil)

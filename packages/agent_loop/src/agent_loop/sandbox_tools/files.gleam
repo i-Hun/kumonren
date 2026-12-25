@@ -131,7 +131,7 @@ pub fn write(run: Run, path: String, content: BitArray) -> Result(Nil, String) {
     |> result.replace_error("the content for " <> path <> " is not whole bytes"),
   )
   let digest = digest_of(content)
-  let side = "/tmp/kumoren-" <> digest_of(<<path:utf8, 0, digest:utf8>>)
+  let side = "/tmp/kumonren-" <> digest_of(<<path:utf8, 0, digest:utf8>>)
   write_from(run, path, side, content, digest, 0)
 }
 

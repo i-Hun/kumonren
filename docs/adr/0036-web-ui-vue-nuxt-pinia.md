@@ -6,7 +6,7 @@ Status: accepted 2026-12-20, confirmed by the owner 2026-12-24. Replaces the UI 
 The product needs a chat with live replies and images, skill screens and a team board. Dense, live screens need client code anyway, and ready-made components save work. The owner chose Vue.js, Nuxt and Pinia.
 
 ## Decision
-- `kumoren-ui`: TypeScript, Vue 3, Nuxt SPA (`ssr: false`), Pinia, Nuxt UI. It lives in this repository ([ADR-0040](0040-one-repository-gleam-only.md)) and is served from the origin of the hub.
+- `kumonren-ui`: TypeScript, Vue 3, Nuxt SPA (`ssr: false`), Pinia, Nuxt UI. It lives in this repository ([ADR-0040](0040-one-repository-gleam-only.md)) and is served from the origin of the hub.
 - [`openapi.json`](../openapi.json) alone defines `/api/v1`; the client is generated from it.
 - Event streams are read-only; mutations are HTTP with a form key against CSRF and an idempotency key.
 - The hub decides about rights, money and approvals. The UI shows its decisions and never an action as done before the hub confirms it.

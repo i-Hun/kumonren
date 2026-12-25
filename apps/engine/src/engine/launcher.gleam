@@ -153,8 +153,8 @@ fn send(
   let Call(method:, url:, key:, body:, timeout_ms:) = call
   let headers = [
     #("authorization", "Bearer " <> key),
-    #("x-kumoren-turn-id", turn_id),
-    #("x-kumoren-turn-token", token),
+    #("x-kumonren-turn-id", turn_id),
+    #("x-kumonren-turn-token", token),
     #("connection", "close"),
   ]
   let reply = case method {

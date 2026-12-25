@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 SHIPMENT = Path(__file__).resolve().parents[3] / "apps/engine/build/erlang-shipment"
-IMAGE = "kumoren-gleam-tc:1.19.2"
+IMAGE = "kumonren-gleam-tc:1.19.2"
 
 
 def check(holds, message):
@@ -35,7 +35,7 @@ class Request(BaseHTTPRequestHandler):
                 check(gate.wait(60), f"unanswered {self.path}")
             if self.path.endswith("/commands"):
                 with hub.lock:
-                    hub.running.remove(self.headers["X-Kumoren-Turn-Id"])
+                    hub.running.remove(self.headers["X-Kumonren-Turn-Id"])
             data = json.dumps(reply).encode() if reply is not None else b""
         except Exception as error:
             hub.error = error
@@ -133,8 +133,8 @@ class Hub(ThreadingHTTPServer):
         _, turn, action = path.rsplit("/", 2)
         if path == f"/v1/sandboxes/{turn}/commands":
             check(auth == "Bearer sandbox-key", "wrong sandbox key")
-            sandbox, turn = turn, headers["X-Kumoren-Turn-Id"]
-            check(turn in self.owners and headers["X-Kumoren-Turn-Token"] == self.owners[turn],
+            sandbox, turn = turn, headers["X-Kumonren-Turn-Id"]
+            check(turn in self.owners and headers["X-Kumonren-Turn-Token"] == self.owners[turn],
                   "missing or stale claim proof at launcher")
             check(sandbox == ("local" if self.shared else turn), "wrong sandbox")
             check(not self.shared or not self.running, "overlapping sessions")
@@ -199,8 +199,8 @@ class Engine:
         self.local = local
         self.name = "turn-workers-" + uuid.uuid4().hex
         settings = {
-            "KUMOREN_HUB_URL": hub.url, "KUMOREN_ENGINE_TOKEN": "test-engine",
-            "KUMOREN_ENGINE_CONCURRENCY": str(workers), "ERL_FLAGS": "+Q 65536 +S 2:2",
+            "KUMONREN_HUB_URL": hub.url, "KUMONREN_ENGINE_TOKEN": "test-engine",
+            "KUMONREN_ENGINE_CONCURRENCY": str(workers), "ERL_FLAGS": "+Q 65536 +S 2:2",
         }
         command = ["./entrypoint.sh", "run"] if local else [
             "docker", "run", "--rm", "--name", self.name, "--network=host", "--memory=512m",

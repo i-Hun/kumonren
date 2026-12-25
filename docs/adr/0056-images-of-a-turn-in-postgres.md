@@ -1,12 +1,12 @@
 # ADR-0056: Images of a turn are kept in PostgreSQL and named by digest
 
-Status: accepted 2026-12-24. Amends [ADR-0014](0014-kumoren-engine.md). Keeps [ADR-0052](0052-no-object-storage-yet.md).
+Status: accepted 2026-12-24. Amends [ADR-0014](0014-kumonren-engine.md). Keeps [ADR-0052](0052-no-object-storage-yet.md).
 
 ## Context
 The personal agent makes charts and screenshots but could not look at them: a model request held text only, because its price is bounded by bytes. An image is large, and its bytes say nothing about its tokens. A turn may move to another engine, which has to repeat a request exactly, while the file in the sandbox may have changed.
 
 ## Decision
-1. **One setting.** `KUMOREN_MODEL_IMAGE_TOKENS` is the most tokens that the model takes for one image. Without it, or with 0, the model sees no images and gets no tool. It may be at most a quarter of the input.
+1. **One setting.** `KUMONREN_MODEL_IMAGE_TOKENS` is the most tokens that the model takes for one image. Without it, or with 0, the model sees no images and gets no tool. It may be at most a quarter of the input.
 2. **The bytes are frozen once.** `view_image` reads the file in parts and compares its digest. The hub checks size and signature and keeps the bytes in `images.image` under the turn and the SHA-256. The table is append-only. The hub does not decode pixels.
 3. **Limits.** PNG, JPEG, WebP and GIF, 2 MB for one image, 10 different ones for a turn.
 4. **The history holds a name.** It is a field of the tool result, never a mark in its text: any file could contain such a mark. The engine, the journal and the input of a model request carry only the name, so the digest of the input stays the same after a crash.

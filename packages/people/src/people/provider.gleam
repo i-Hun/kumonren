@@ -20,7 +20,7 @@ const clock_skew_seconds = 10
 
 /// The process that keeps the settings and keys of the provider. It becomes an
 /// atom, so the name is fixed: one provider for an installation.
-const worker = "kumoren_people_provider"
+const worker = "kumonren_people_provider"
 
 pub fn supervised(issuer: String) -> ChildSpecification(Nil) {
   use <- supervision.worker

@@ -14,7 +14,7 @@ pub opaque type Vault {
 
 pub fn vault(secret: String) -> Vault {
   let key =
-    crypto.hmac(<<"kumoren.people.background":utf8>>, crypto.Sha256, <<
+    crypto.hmac(<<"kumonren.people.background":utf8>>, crypto.Sha256, <<
       secret:utf8,
     >>)
   Vault(fn() { key })

@@ -2,7 +2,7 @@
 # Keep the caller's EXIT trap: compose restores the hub, kind closes its tunnels.
 (
 set -euo pipefail
-: "${KUMOREN_URL:?}" "${KUMOREN_TOKEN:?}" "${LAUNCHER_URL:?}" "${LAUNCHER_TOKEN:?}"
+: "${KUMONREN_URL:?}" "${KUMONREN_TOKEN:?}" "${LAUNCHER_URL:?}" "${LAUNCHER_TOKEN:?}"
 # The caller also defines `hub_operator`: the operator commands of the hub.
 id="$(date +%s)-$RANDOM"
 proof="proof-$id"
@@ -156,8 +156,8 @@ hub_operator team local smoke local >/dev/null
 team_api() {
   local path=$1
   shift
-  curl -fsS -m 10 "$KUMOREN_URL/api/v1/teams/smoke/sessions/$session$path" \
-    -H "authorization: Bearer $KUMOREN_TOKEN" -H 'content-type: application/json' "$@"
+  curl -fsS -m 10 "$KUMONREN_URL/api/v1/teams/smoke/sessions/$session$path" \
+    -H "authorization: Bearer $KUMONREN_TOKEN" -H 'content-type: application/json' "$@"
 }
 team_ask() { # SESSION QUESTION
   session="$1-$id"

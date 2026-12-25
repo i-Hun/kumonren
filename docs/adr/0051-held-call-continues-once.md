@@ -1,9 +1,9 @@
 # ADR-0051: A held call continues once, an unknown one is never sent again
 
-Status: accepted by the owner 2026-12-23. Amends [ADR-0014](0014-kumoren-engine.md) and [ADR-0026](0026-hub-leadership-sessions-epoch.md). Needed by [#57](https://github.com/i-Hun/kumoren/issues/57).
+Status: accepted by the owner 2026-12-23. Amends [ADR-0014](0014-kumonren-engine.md) and [ADR-0026](0026-hub-leadership-sessions-epoch.md). Needed by [#57](https://github.com/i-Hun/kumonren/issues/57).
 
 ## Context
-[ADR-0014](0014-kumoren-engine.md#loop-amended-2026-12-22) settles a crash: a call that started and has no result is not run again. A call held for a person did nothing and runs when the turn continues. The code does both. Open before the first tool asks a person:
+[ADR-0014](0014-kumonren-engine.md#loop-amended-2026-12-22) settles a crash: a call that started and has no result is not run again. A call held for a person did nothing and runs when the turn continues. The code does both. Open before the first tool asks a person:
 
 - ADR-0026 allowed up to three sends after an unknown outcome. ADR-0014, [ADR-0047](0047-where-we-must-be-better.md) and #57 allow no automatic repeat.
 - No decision gives the order of the start mark, the use of the yes and the send.
