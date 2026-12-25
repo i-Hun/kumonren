@@ -103,13 +103,53 @@ pub fn a_program_hears_of_a_turn_test() -> Nil {
     == webhooks.Listed(
       number: 1,
       event: "turn.done",
-      turn_id: "t1",
-      conversation: "orders",
+      about: webhooks.OfTurn(turn_id: "t1", conversation: "orders"),
       created_at: listed.created_at,
       delivery: webhooks.Delivered,
     )
   // Another copy of the hub took the job too.
   assert attempt(db, settings(), key_id, 1, Ok(Nil)) == #(jobs.done, [])
+}
+
+pub fn a_notice_about_a_card_names_the_card_and_its_attempt_test() -> Nil {
+  use db <- with_db
+  let key_id = key(db)
+  let card = fn(key_id, state) {
+    webhooks.add_card(
+      db,
+      key_id:,
+      team: "sales",
+      task_id: "task-9",
+      revision: 2,
+      state:,
+    )
+  }
+  assert card(key_id, webhooks.CardInReview) == Ok(Nil)
+  let #(outcome, requests) = attempt(db, settings(), key_id, 1, Ok(Nil))
+  assert outcome == jobs.done
+  let assert [request] = requests
+  let assert Ok([listed]) = webhooks.after(db, key_id:, number: 0)
+  assert request.body
+    == "{\"type\":\"task.review\",\"timestamp\":\""
+    <> listed.created_at
+    <> "\",\"data\":{\"key_id\":\""
+    <> key_id
+    <> "\",\"number\":1,\"team\":\"sales\",\"task_id\":\"task-9\",\"revision\":2}}"
+  assert listed
+    == webhooks.Listed(
+      number: 1,
+      event: "task.review",
+      about: webhooks.OfCard(team: "sales", task_id: "task-9", revision: 2),
+      created_at: listed.created_at,
+      delivery: webhooks.Delivered,
+    )
+  // Turns and cards share the numbers of a key.
+  add(db, key_id, webhooks.Done)
+  assert card(key_id, webhooks.CardBlocked) == Ok(Nil)
+  assert card("never-seen", webhooks.CardDone) == Ok(Nil)
+  let assert Ok(rest) = webhooks.after(db, key_id:, number: 1)
+  assert list.map(rest, fn(one) { #(one.number, one.event) })
+    == [#(2, "turn.done"), #(3, "task.blocked")]
 }
 
 pub fn a_key_without_an_address_hears_nothing_test() -> Nil {
