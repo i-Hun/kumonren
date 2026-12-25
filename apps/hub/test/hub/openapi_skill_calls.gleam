@@ -1,13 +1,17 @@
 //// The calls of the operations on skills: success and each error.
 
+import ffi
 import gleam/http.{Get, Post, Put}
 import gleam/http/request as http_request
 import gleam/json
 import gleam/option.{None}
 import gleam/string
+import hub/context.{Context}
 import hub/openapi.{type Operation}
 import hub/openapi_broken as broken
 import hub/openapi_calls
+import hub/skill_packages
+import hub/skill_source.{Sources}
 import hub/skill_support.{type Skills, Skills}
 import hub/support
 import registry
@@ -24,6 +28,8 @@ pub fn skill_operation(of: Operation) -> Nil {
     Get, "/api/v1/skills/{name}/versions/{version}" -> version(of, skills)
     Put, "/api/v1/skills/{name}/versions/{version}" -> save(of, skills)
     Post, "/api/v1/skills/{name}/versions/{version}/steps" -> step(of, skills)
+    Get, "/api/v1/skill-imports" -> imports(of, skills)
+    Post, "/api/v1/skill-imports" -> import_package(of, skills)
     _, path -> panic as { "no calls test for " <> path }
   }
 }
@@ -421,6 +427,62 @@ fn put_in_use(of: Operation, skills: Skills) -> Nil {
     ),
     ask(415, simulate.string_body(request, "Hello")),
     ask(422, http_request.set_query(request, [])),
+    ..failures(of, skills, request)
+  ])
+}
+
+fn imports(of: Operation, skills: Skills) -> Nil {
+  let request = skill_packages.imports(skill_support.mine)
+  let ask = fn(status, request) {
+    openapi_calls.expect(skills.context, of, status, request)
+  }
+  openapi_calls.covered(of, [
+    ask(200, request),
+    ask(401, openapi_calls.without_token(request)),
+    ask(403, skill_packages.imports("company")),
+    ask(404, skill_packages.imports(skills.foreign)),
+    ask(422, http_request.set_query(request, [])),
+    ..failures(of, skills, request)
+  ])
+}
+
+fn import_package(of: Operation, skills: Skills) -> Nil {
+  let text = skill_packages.instructions(skills.name)
+  let archive = skill_packages.zip([skill_packages.item("SKILL.md", text)])
+  let request = skill_packages.upload(skill_support.mine, archive)
+  let ask = fn(status, request) {
+    openapi_calls.expect(skills.context, of, status, request)
+  }
+  let commit = "7fd1a60b01f91b314f59955a4e4d4e80d8edf11d"
+  let git =
+    skill_packages.from_git(
+      skill_support.mine,
+      "https://github.com/octo/kit",
+      commit,
+    )
+  let unreachable = fn() {
+    let sources =
+      Sources(
+        hosts: skill_source.public_hosts,
+        resolve: fn(_) { [[93, 184, 216, 34]] },
+        download: fn(_, _, _) { Error(ffi.DownloadFailed) },
+      )
+    let context = Context(..skills.context, skill_sources: sources)
+    openapi_calls.expect(context, of, 502, git)
+  }
+  openapi_calls.covered(of, [
+    ask(200, request),
+    ask(400, openapi_calls.raw(request, "{")),
+    ask(401, openapi_calls.without_token(request)),
+    ask(403, skill_packages.upload("company", archive)),
+    ask(404, skill_packages.upload(skills.foreign, archive)),
+    ask(
+      413,
+      skill_packages.upload(skill_support.mine, <<0:size({ 10_100_000 * 8 })>>),
+    ),
+    ask(415, simulate.string_body(request, "Hello")),
+    ask(422, skill_packages.upload(skill_support.mine, <<"text":utf8>>)),
+    unreachable(),
     ..failures(of, skills, request)
   ])
 }

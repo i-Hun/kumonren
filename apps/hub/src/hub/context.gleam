@@ -20,6 +20,7 @@ import hub/model_profile.{type ModelProfile}
 import hub/model_setting
 import hub/observe
 import hub/reports
+import hub/skill_source
 import hub/web_ui
 import hub/webhook/report
 import identity
@@ -179,6 +180,8 @@ pub type Context {
     /// The receiver of `send`; without it the tool is not offered.
     send: Option(Gateway),
     mcp: Option(McpTools),
+    /// Where skills can be imported from.
+    skill_sources: skill_source.Sources,
     /// MCP servers of the hub itself, which work in Airflow.
     airflow: airflow.Servers,
     /// Without one nobody searches the memory records.
@@ -313,6 +316,7 @@ pub fn build(
     memory_engine: option.map(config.memory, memory_setting.engine(_, db)),
     transcriber: config.transcriber,
     approval_seconds: config.approval_seconds,
+    skill_sources: skill_source.sources(config.skill_hosts),
     mattermost: option.map(config.mattermost, fn(settings) {
       Mattermost(mattermost.postgres(db), chat.api(db, settings))
     }),

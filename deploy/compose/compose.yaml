@@ -126,6 +126,7 @@ services:
       KUMONREN_LAUNCHER_URL: http://launcher:4100
       # Without a receiver there is no tool `send`.
       KUMONREN_SEND_URL: ${KUMONREN_SEND_URL:-}
+      KUMONREN_SKILL_GIT_HOSTS: ${KUMONREN_SKILL_GIT_HOSTS:-}
       KUMONREN_APPROVAL_SECONDS: ${KUMONREN_APPROVAL_SECONDS:-3600}
       KUMONREN_AUTONOMY: ${KUMONREN_AUTONOMY:-full}
       # Without both there is no Mattermost bot.

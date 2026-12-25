@@ -179,6 +179,9 @@ spec:
               valueFrom:
                 secretKeyRef: {name: {{ $.Values.secret | quote }}, key: {{ . }}, optional: true}
             {{- end }}
+            - name: KUMONREN_SKILL_GIT_HOSTS
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMONREN_SKILL_GIT_HOSTS, optional: true}
             {{- if .Values.hub.reportsConfigMap }}
             - {name: KUMONREN_REPORT_A, value: {{ printf "/reports/%s" (index .Values.hub.reportKeys 0) | quote }}}
             - {name: KUMONREN_REPORT_B, value: {{ printf "/reports/%s" (index .Values.hub.reportKeys 1) | quote }}}
