@@ -23,7 +23,7 @@ Companies sign in with Keycloak, Microsoft Entra ID, Okta, Google, GitLab and ot
 | GitLab, issuer `https://<your GitLab>` | none; the application needs the scopes `openid profile` | CE 19.7, by hand |
 | Dex | scopes `offline_access` | 2.44, by hand |
 
-Without a refresh token people sign in again every 15 minutes. With Google, work without a browser needs the link on `/background`, and each sign-in shows Google's consent page. Without the required claim any Google account may get in, unless the client is internal to the company.
+Without a refresh token people sign in again every 15 minutes. With Google, work without a browser needs the link on `/app/background`, and each sign-in shows Google's consent page. Without the required claim any Google account may get in, unless the client is internal to the company.
 
 ## Active Directory, LDAP and SAML
 Put Keycloak in front. Tried by hand with Keycloak 26.8:

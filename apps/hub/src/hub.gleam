@@ -319,11 +319,11 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
         |> supervisor.add(settle.supervised(context))
         |> reaper
         |> indexer
-        // Before the pages: a hub that is ready answers the gateway too.
+        // Start the gateway before the HTTP server can report the hub ready.
         |> list.fold(gateway, _, supervisor.add)
         |> supervisor.add(mist.supervised(http))
         |> second_surface
-        // The pages of the hub do not restart with this one and the next.
+        // Keep serving HTTP when the company provider or background jobs restart.
         |> company
         |> supervisor.add(jobs.supervised(
           config.database_url,

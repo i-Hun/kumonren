@@ -6,11 +6,13 @@ import audit
 import gleam/dict
 import gleam/erlang/process
 import gleam/http
+import gleam/http/response
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import hub/access
 import hub/action_log_support as log
+import hub/api_session_support as browser
 import hub/approval_api
 import hub/company_people
 import hub/context.{Context}
@@ -30,8 +32,8 @@ pub fn signing_in_and_out_is_recorded_test() -> Nil {
   use db <- support.with_database
   let context = support.hub(db, None)
   let start = log.mark(db)
-  let _ = log.sign_in_and_out(context)
-  assert log.local_login(context, "wrong").status == 401
+  let _ = browser.sign_in_and_out(context)
+  let assert #(401, _) = support.send(context, browser.sign_in_request("wrong"))
   let entries = log.after(db, start)
   let mine = log.who(log.targeting(entries, "person/local"))
   assert list.contains(mine, #(
@@ -75,7 +77,9 @@ pub fn a_refused_company_sign_in_is_recorded_test() -> Nil {
     simulate.request(http.Get, "/auth/callback?state=wrong&code=c")
     |> simulate.header("cookie", attempt)
     |> router.handle(context)
-  assert response.status != 303
+  assert response.status == 303
+  assert response.get_header(response, "location")
+    == Ok("/app/?signin=start_again")
   assert list.contains(
     log.who(log.targeting(log.after(db, start), "sign_in/company")),
     #("sign_in", audit.Anonymous, None, audit.Denied),
@@ -145,8 +149,8 @@ pub fn wrong_tokens_and_form_keys_are_recorded_without_them_test() -> Nil {
       support.post("/internal/v1/turns/abc/renew", "wrong", "k", []),
     )
   let form =
-    simulate.request(http.Post, "/login")
-    |> simulate.form_body([#("csrf", "wrong")])
+    browser.message(browser.sign_in(context), support.fresh("s"), "Hello")
+    |> browser.with_key("wrong")
     |> router.handle(context)
   assert form.status == 403
   let entries = log.after(db, start)
@@ -158,7 +162,7 @@ pub fn wrong_tokens_and_form_keys_are_recorded_without_them_test() -> Nil {
       audit.Denied,
     ))
   })
-  assert list.contains(log.who(log.targeting(entries, "form")), #(
+  assert list.contains(log.who(log.targeting(entries, "api")), #(
     "form.refused",
     audit.Anonymous,
     None,

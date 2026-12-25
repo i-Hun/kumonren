@@ -1,6 +1,7 @@
 //// Team roles and the features of a hub through the public API.
 
 import audit
+import gleam/dynamic/decode
 import gleam/http.{type Method, Get, Put}
 import gleam/json
 import gleam/list
@@ -63,8 +64,17 @@ pub fn a_key_of_a_team_is_not_listed_as_its_member_test() -> Nil {
   let key = key_support.team_key(context, admin, team)
   let assert #(200, answer) =
     support.send(context, request(Get, "teams/" <> team <> "/members"))
-  let assert Ok(#(members, _)) = string.split_once(answer, "\"candidates\":")
-  assert !string.contains(members, key.principal)
+  let person = {
+    use id <- decode.field("id", decode.string)
+    use seen <- decode.field("seen", decode.int)
+    decode.success(#(id, seen))
+  }
+  let assert Ok(members) =
+    json.parse(answer, decode.at(["members"], decode.list(person)))
+  assert members == [#(people.local_user.id, 2)]
+  let assert Ok(candidates) =
+    json.parse(answer, decode.at(["candidates"], decode.list(person)))
+  assert !list.any(candidates, fn(p) { p.0 == key.principal })
 }
 
 pub fn a_team_that_one_may_not_manage_looks_missing_test() -> Nil {

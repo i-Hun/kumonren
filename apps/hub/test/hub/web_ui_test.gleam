@@ -171,6 +171,34 @@ pub fn every_answer_carries_the_security_headers_test() -> Nil {
   assert !string.contains(policy, "unsafe-")
 }
 
+pub fn bookmarks_lead_to_the_same_screen_without_carrying_a_query_test() -> Nil {
+  let ctx = hub(built())
+  use #(old, new) <- list.each([
+    #("/", "/app/"),
+    #("/session/month-1", "/app/c/month-1"),
+    #("/teams", "/app/teams"),
+    #("/teams/ops", "/app/teams/ops"),
+    #("/mattermost", "/app/mattermost"),
+    #("/background", "/app/background"),
+  ])
+  let redirect = get(ctx, old <> "?to=https://other.example")
+  assert redirect.status == 303
+  assert header(redirect, "location") == new
+  assert simulate.read_body(get(ctx, new)) == index()
+  assert router.handle(simulate.request(Post, old), ctx).status == 405
+}
+
+pub fn the_old_forms_and_their_stylesheet_are_gone_test() -> Nil {
+  let ctx = hub(built())
+  assert get(ctx, "/style.css").status == 404
+  assert get(ctx, "/login/accounts").status == 404
+  use path <- list.each([
+    "/login", "/logout", "/ask", "/session/a/turns/t/stop",
+    "/session/a/turns/t/approvals/id", "/session/a/turns/t/questions/id",
+  ])
+  assert router.handle(simulate.request(Post, path), ctx).status == 404
+}
+
 pub fn without_the_setting_there_is_no_interface_test() -> Nil {
   let ctx =
     Context(
@@ -179,6 +207,7 @@ pub fn without_the_setting_there_is_no_interface_test() -> Nil {
       }),
       web_ui: None,
     )
+  assert get(ctx, "/").status == 404
   assert get(ctx, "/app").status == 404
   assert get(ctx, "/app/").status == 404
 }
