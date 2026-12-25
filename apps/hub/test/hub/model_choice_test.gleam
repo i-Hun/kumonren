@@ -1,4 +1,4 @@
-//// A browser chooses once. Neither a restart nor an engine picks a new route.
+//// A caller chooses once. Neither a restart nor an engine picks a new route.
 
 import gleam/dict
 import gleam/dynamic/decode
@@ -9,15 +9,18 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/api_session_support.{type Browser} as browser
+import hub/company_people
 import hub/config
 import hub/context.{type Context}
+import hub/key_support
 import hub/model_setting
 import hub/support
+import sessions
 import usage
 
 const second = "studio"
 
-fn settings() -> config.Config {
+pub fn settings() -> config.Config {
   let values =
     list.append(support.settings(), [
       #("KUMOREN_ADDITIONAL_MODELS", "STUDIO"),
@@ -71,13 +74,78 @@ pub fn only_names_are_advertised_test() -> Nil {
   assert !string.contains(body, "studio.invalid")
 }
 
+fn budget(ctx: Context) -> usage.Budget {
+  let assert Ok(Some(current)) =
+    usage.budget(ctx.db, context.account, context.period)
+  current
+}
+
+fn choose_with_token(
+  ctx: Context,
+  token: String,
+  name: String,
+  key: String,
+  model: String,
+) -> #(Int, String) {
+  let path = "/api/v1/sessions/" <> name <> "/messages"
+  support.post(path, token, key, [
+    #("text", json.string(name)),
+    #("model", json.string(model)),
+  ])
+  |> support.send(ctx, _)
+}
+
+pub fn the_local_token_cannot_skip_the_first_choice_test() -> Nil {
+  use db <- support.with_database
+  let config = settings()
+  let assert Ok(Nil) = context.set_budget(db, config)
+  let ctx = context.build(db, config, None)
+  let name = support.fresh("local")
+  let before = budget(ctx)
+  assert support.message(ctx, name, name)
+    == #(409, "{\"error\":\"model_not_selected\"}")
+  assert sessions.session_model(db, session_id: name) == Ok(None)
+  assert budget(ctx) == before
+  assert choose_with_token(ctx, support.access_token, name, "r-1", second)
+    == #(202, "{\"sequence\":1,\"replayed\":false}")
+  assert sessions.session_model(db, session_id: name) == Ok(Some(second))
+  support.drain(ctx)
+}
+
+pub fn a_program_key_cannot_skip_the_first_choice_test() -> Nil {
+  use db <- support.with_database
+  let config = settings()
+  let assert Ok(Nil) = context.set_budget(db, config)
+  let ctx = context.build(db, config, None)
+  let owner = company_people.someone(db, "Ann")
+  let key = key_support.key(ctx, owner.id)
+  let before = budget(ctx)
+  let name = support.fresh("program")
+  assert key_support.say(ctx, key, name, name)
+    == #(409, "{\"error\":\"model_not_selected\"}")
+  let id = key_support.session(ctx, key, owner.id, name)
+  assert sessions.session_model(db, session_id: id) == Ok(None)
+  assert budget(ctx) == before
+  assert choose_with_token(ctx, key.secret, name, name, second)
+    == #(202, "{\"sequence\":1,\"replayed\":false}")
+  assert sessions.session_model(db, session_id: id) == Ok(Some(second))
+  assert key_support.say(ctx, key, name, "later")
+    == #(202, "{\"sequence\":2,\"replayed\":false}")
+  support.drain(ctx)
+}
+
 pub fn a_choice_is_required_and_even_a_replay_cannot_switch_it_test() -> Nil {
   use db <- support.with_database
-  let ctx = context.build(db, settings(), None)
+  let config = settings()
+  let assert Ok(Nil) = context.set_budget(db, config)
+  let ctx = context.build(db, config, None)
   let user = browser.sign_in(ctx)
   let name = support.fresh("choice")
   let say = fn(key, model) { send(ctx, user, name, key, model) }
+  let before = budget(ctx)
   assert say("first", None) == #(409, "{\"error\":\"model_not_selected\"}")
+  assert sessions.session_model(db, session_id: name) == Ok(None)
+  assert budget(ctx) == before
   assert say("first", Some("missing"))
     == #(409, "{\"error\":\"model_unavailable\"}")
   assert say("first", Some(second))
@@ -171,15 +239,18 @@ pub fn two_routes_charge_the_budget_at_their_own_prices_test() -> Nil {
   let ctx = context.build(db, config, provider)
   let user = browser.sign_in(ctx)
   let name = support.fresh("studio")
-  let program = support.fresh("program")
-  let spent = fn() {
-    let assert Ok(Some(budget)) =
-      usage.budget(db, context.account, context.period)
-    budget.settled_micro
-  }
+  let local = support.fresh("local")
+  let spent = fn() { budget(ctx).settled_micro }
   let before = spent()
-  assert support.message(ctx, program, program).0 == 202
-  let first = claim(ctx, program, support.model)
+  assert choose_with_token(
+      ctx,
+      support.access_token,
+      local,
+      "ask",
+      support.model,
+    ).0
+    == 202
+  let first = claim(ctx, local, support.model)
   assert pay(ctx, first, support.model, "model-1").0 == 200
   assert usage.turn_cost(db, first.id) == Ok(usage.TurnCost(120, 0))
   assert send(ctx, user, name, "ask", Some(second)).0 == 202
@@ -208,4 +279,8 @@ pub fn two_routes_charge_the_budget_at_their_own_prices_test() -> Nil {
   assert string.contains(body, "\"models\":[\"studio\"]")
   assert json.parse(body, decode.at(["cost", "settled_micro"], decode.int))
     == Ok(340)
+  list.each([first, next], fn(turn) {
+    let assert Ok(_) = sessions.fail_turn(ctx.turns, turn.id, 1, "drained")
+    Nil
+  })
 }

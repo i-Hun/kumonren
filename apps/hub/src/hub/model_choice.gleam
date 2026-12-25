@@ -5,21 +5,22 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import hub/context.{type Context, Context}
 import hub/reply
+import hub/stored_model
 import identity
 import sessions
 import wisp.{type Response}
 
-/// Pending turns from before model selection first bind the operator's model.
-/// Never replace an existing name, even if it has left the catalogue.
+/// A pending turn needs a proven choice, including after an upgrade.
 pub fn at_claim(
   context: Context,
   session_id: String,
   unavailable: fn(String) -> Response,
   next: fn(Context) -> Response,
 ) -> Response {
-  case sessions.bind_model(context.db, session_id:, model: context.model) {
+  case stored_model.read(context.db, session_id) {
     Error(refusal) -> reply.refuse(refusal)
-    Ok(name) ->
+    Ok(None) -> unavailable("model_unavailable")
+    Ok(Some(name)) ->
       case scoped(context, name) {
         Some(selected) -> next(selected)
         None -> unavailable("model_unavailable")
@@ -34,14 +35,15 @@ pub fn require(
   grant: identity.Grant,
   next: fn(Context) -> Response,
 ) -> Response {
-  case sessions.session_model(context.db, session_id: grant.session_id) {
+  case stored_model.read(context.db, grant.session_id) {
     Error(refusal) -> reply.refuse(refusal)
     Ok(Some(name)) if name == grant.model ->
       case scoped(context, name) {
         Some(selected) -> next(selected)
         None -> fail(context, grant)
       }
-    Ok(Some(_)) | Ok(None) -> reply.problem("model_not_allowed", 403)
+    Ok(None) -> fail(context, grant)
+    Ok(Some(_)) -> reply.problem("model_not_allowed", 403)
   }
 }
 

@@ -6,6 +6,7 @@ const { address } = defineProps<{ address: Address }>()
 
 const chat = useChatStore()
 const agents = useAgents()
+const model = computed(() => (chat.conversation ? chat.modelFor(address) : undefined))
 const session = useSessionStore()
 const messages = computed(() =>
   (chat.conversation?.messages ?? []).map((message) => ({
@@ -139,8 +140,8 @@ watch(
         />
         <StatusLine
           :turn="chat.liveTurn"
-          :model="chat.conversation ? (chat.modelFor(address) ?? '') : ''"
-          :profile="agents?.profile ?? ''"
+          :model="chat.conversation?.model ?? model ?? ''"
+          :profile="agents && model === agents.model ? agents.profile : ''"
           :cost="chat.conversation?.cost ?? nothing"
           :connected="chat.connected"
         />

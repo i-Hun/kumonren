@@ -195,10 +195,19 @@ pub fn build(
   let person_store = people.postgres(db)
   let provider_of_company = option.map(config.company, people.provider)
   let background = people.background(person_store, provider_of_company)
-  let legacy = config.model
-  let available = model_names(legacy, config.additional_models)
+  let operator = config.model
+  let available = model_names(operator, config.additional_models)
   let accept = fn(id, key, text, sandbox, choice) {
-    message_intake.accept(db, legacy, available, id, key, text, sandbox, choice)
+    message_intake.accept(
+      db,
+      operator,
+      available,
+      id,
+      key,
+      text,
+      sandbox,
+      choice,
+    )
   }
   Context(
     access_token: config.access_token,

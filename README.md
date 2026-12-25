@@ -18,7 +18,7 @@ The hub listens on `127.0.0.1:4000` only. First start writes secrets and model s
 
 Open [the web UI](http://127.0.0.1:4000/app/) and sign in with `KUMOREN_TOKEN`. Ask to compare the reports. A session ends after 30 idle minutes. Configuration and company sign-in (`hub.signIn`): [values.yaml](deploy/helm/kumoren/values.yaml).
 
-If several models are available, choose one before sending. Each answer shows its model and cost. To change models, or if yours is removed, start a new conversation. Old answers and charges stay visible.
+With multiple models, choose one on the first message, including via API. Each answer shows its model and cost. To switch, or if the model is removed or unknown, start a new conversation. History stays readable.
 
 The same in Kubernetes, in a throwaway cluster on your computer. You also need kind, kubectl, Helm and jq.
 

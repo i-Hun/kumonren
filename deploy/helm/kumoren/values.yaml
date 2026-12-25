@@ -45,8 +45,12 @@
 #   cover a minimum request on every model. Nothing is inherited. People
 #   choose by model name (e.g. the value of KUMOREN_FAST_MODEL), not by ID.
 #   Each model needs a distinct name. Use the same gateway URL and key for
-#   models it serves. Removing a model does not switch its conversations to
-#   another model.
+#   models it serves. With multiple models, every public client must send
+#   model on the first message. Internal automation can use KUMOREN_MODEL.
+#   On upgrade, the hub recovers an earlier choice only when the recorded
+#   turn openings and request reservations identify one model. Missing,
+#   conflicting or removed choices block new messages and pending work.
+#   History stays readable; start a new conversation to choose again.
 #   The chart passes only the first model from the release Secret. Supply
 #   the list and the extra settings in a separate Secret and add it via
 #   envFrom.secretRef on the hub container with a Helm post-renderer.

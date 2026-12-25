@@ -234,11 +234,14 @@ export interface paths {
                             mattermost: boolean;
                             /** @description People sign in with their company. */
                             company_sign_in: boolean;
-                            /** @description The operator's choice for programs and conversations that predate model selection. */
+                            /** @description The primary model configured by the operator. It is not a default for a choice between models. */
                             model: string;
                             /** @description The names the operator allows for a new conversation. */
                             models: string[];
-                            /** @enum {string} */
+                            /**
+                             * @description The profile of model, not of the other names in models.
+                             * @enum {string}
+                             */
                             profile: "free" | "guided";
                             teams: string[];
                         };
@@ -390,7 +393,7 @@ export interface paths {
                             session_id: string;
                             /** @description The agent that people chose, as scope/name. */
                             agent: string | null;
-                            /** @description The name fixed for this conversation, even if no longer offered. Null before the first message. Older conversations with messages but no model take the operator's choice on next use. */
+                            /** @description The name fixed for this conversation, even if no longer offered. Null before the first message or if the original model is unknown. With messages and no model, history stays readable but new messages are refused (409 model_unavailable). Start a new conversation instead. */
                             model: string | null;
                             messages: components["schemas"]["Message"][];
                             cost: components["schemas"]["Cost"];
@@ -1138,7 +1141,7 @@ export interface paths {
                             session_id: string;
                             /** @description The agent that people chose, as scope/name. */
                             agent: string | null;
-                            /** @description The name fixed for this conversation, even if no longer offered. Null before the first message. Older conversations with messages but no model take the operator's choice on next use. */
+                            /** @description The name fixed for this conversation, even if no longer offered. Null before the first message or if the original model is unknown. With messages and no model, history stays readable but new messages are refused (409 model_unavailable). Start a new conversation instead. */
                             model: string | null;
                             messages: components["schemas"]["Message"][];
                             cost: components["schemas"]["Cost"];
@@ -5325,7 +5328,7 @@ export interface components {
             state: "failed";
             code: string;
         } | null;
-        /** @description A name from GET /api/v1/agents. With a session cookie the first message must name a model if more than one is offered (409 model_not_selected). With an authorization header, omission uses the operator's choice. Later messages may omit the model or repeat the same name. A different name is refused (412 other_model); an unavailable model is never replaced (409 model_unavailable). */
+        /** @description A name listed in models by GET /api/v1/agents. When more than one model is offered, the first message must name one for every caller, including session cookies, bearer tokens and program keys (409 model_not_selected). If only one is offered it may be omitted. Later messages may omit the model or repeat the same name. A different name is refused (412 other_model). If the original model is unknown or no longer available, start a new conversation (409 model_unavailable). */
         ModelChoice: string;
         /** @description The models that answered in the turn, each once. */
         Models: string[];

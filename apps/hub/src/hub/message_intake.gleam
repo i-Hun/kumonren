@@ -5,12 +5,13 @@ import gleam/crypto
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import hub/stored_model
 import pog
 import sessions
 import storage
 
 pub type Selection {
-  /// Programs and installations with just one model use the operator's choice.
+  /// Internal automation and installations with just one configured model.
   Operator
   Interactive(requested: Option(String))
 }
@@ -26,7 +27,7 @@ pub type Choice {
 /// has a target. A replay checks the model but never selects another agent.
 pub fn accept(
   db: pog.Connection,
-  legacy: String,
+  operator: String,
   available: List(String),
   session_id: String,
   request_key: String,
@@ -51,7 +52,7 @@ pub fn accept(
   ))
   let first = receipt == sessions.Accepted(1)
   let requested = case choice.model {
-    Operator if first -> Some(legacy)
+    Operator if first -> Some(operator)
     Operator -> None
     Interactive(requested) -> requested
   }
@@ -60,7 +61,7 @@ pub fn accept(
     session_id:,
     first:,
     requested:,
-    legacy:,
+    read: fn() { stored_model.read(tx, session_id) },
     available:,
   ))
   use _ <- result.try(case receipt, choice.agent {

@@ -1,43 +1,47 @@
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
-import sessions/refusal.{type Refusal}
 
-pub type SelectionError {
+pub type SelectionError(error) {
   ModelNotSelected
   ModelUnavailable
   OtherModel
-  BindingFailed(Refusal)
+  StoreFailed(error)
 }
 
-/// Only the first message can choose. Older sessions without a stored name
-/// used the legacy model, even if the new request asks for another one.
+/// Only a newly accepted first message can choose. A replay is a read,
+/// including when the original message predates model selection.
 pub fn handle(
-  bind: fn(String) -> Result(String, Refusal),
+  bind: fn(String) -> Result(String, error),
   first: Bool,
   requested: Option(String),
-  legacy: String,
+  read: fn() -> Result(Option(String), error),
   available: List(String),
-) -> Result(Nil, SelectionError) {
-  use candidate <- result.try(case first, requested {
+) -> Result(Nil, SelectionError(error)) {
+  use stored <- result.try(case first, requested {
     True, None -> Error(ModelNotSelected)
-    True, Some(model) -> available_model(model, available)
-    False, _ -> Ok(legacy)
+    True, Some(model) -> {
+      use _ <- result.try(check(model, available))
+      bind(model) |> result.map_error(StoreFailed)
+    }
+    False, _ -> {
+      use name <- result.try(read() |> result.map_error(StoreFailed))
+      option.to_result(name, ModelUnavailable)
+    }
   })
-  use stored <- result.try(bind(candidate) |> result.map_error(BindingFailed))
   case requested {
     Some(name) if name != stored -> Error(OtherModel)
     Some(_) if first -> Ok(Nil)
-    Some(_) | None -> available_model(stored, available) |> result.replace(Nil)
+    Some(_) | None -> check(stored, available)
   }
 }
 
-fn available_model(
+fn check(
   model: String,
   available: List(String),
-) -> Result(String, SelectionError) {
+) -> Result(Nil, SelectionError(error)) {
   case list.contains(available, model) {
-    True -> Ok(model)
+    True -> Ok(Nil)
     False -> Error(ModelUnavailable)
   }
 }

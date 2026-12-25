@@ -62,6 +62,44 @@ it.each([null, 'ops'])(
   },
 )
 
+it('shows a profile only for the model it describes, including after changing the choice', async () => {
+  const hub = hubStandIn({ 'GET /api/v1/agents': [catalogue(['operator', 'small'])] })
+  vi.stubGlobal('fetch', hub.fetch)
+  const page = await mountSuspended(NewConversation)
+  await flushPromises()
+  expect(page.get('footer').text()).not.toContain('Profile:')
+  const select = page
+    .findAllComponents({ name: 'USelect' })
+    .find((item) => item.vm.$attrs['aria-label'] === 'Model')!
+  select.vm.$emit('update:modelValue', 'operator')
+  await flushPromises()
+  expect(page.get('footer').text()).toContain('Profile: guided')
+  select.vm.$emit('update:modelValue', 'small')
+  await flushPromises()
+  expect(page.get('footer').text()).not.toContain('Profile:')
+  page.unmount()
+})
+
+it.each(['operator', 'small', 'retired'])(
+  'does not borrow a different model’s profile for a conversation using %s',
+  async (model) => {
+    const hub = hubStandIn({
+      'GET /api/v1/agents': [catalogue(['operator', 'small'])],
+      'GET /api/v1/sessions/one': [json({ ...conversation(done('Hello')), model })],
+    })
+    vi.stubGlobal('fetch', hub.fetch)
+    const page = await mountSuspended(ConversationView, {
+      props: { address: { team: null, name: 'one' } },
+    })
+    await flushPromises()
+    const footer = page.get('footer').text()
+    expect(footer).toContain(model)
+    if (model === 'operator') expect(footer).toContain('Profile: guided')
+    else expect(footer).not.toContain('Profile:')
+    page.unmount()
+  },
+)
+
 it('can read the catalogue again without sending the draft on a guess', async () => {
   const hub = hubStandIn({
     'GET /api/v1/agents': [noAnswer, catalogue(['operator', 'small'])],
@@ -118,7 +156,128 @@ it('keeps the draft and requires another choice if the only model was replaced',
   page.unmount()
 })
 
-it('uses the operator choice for conversations that predate model selection, not for empty ones', async () => {
+it('offers a fresh address after losing a reply and a model, without moving the attached file', async () => {
+  const chat = useChatStore()
+  chat.nextTeam = 'ops'
+  const name = chat.nextName
+  const path = `/api/v1/teams/ops/sessions/${name}`
+  const file = { id: 'a'.repeat(32), name: 'a.csv', bytes: 1, turn_id: null }
+  const hub = hubStandIn({
+    'GET /api/v1/agents': [catalogue(['operator']), catalogue(['new'])],
+    [`POST ${path}/files`]: [json(file)],
+    [`POST ${path}/messages`]: [noAnswer, refused('model_unavailable', 409)],
+  })
+  vi.stubGlobal('fetch', hub.fetch)
+  const page = await mountSuspended(NewConversation)
+  await flushPromises()
+  await page.get('textarea').setValue('Check this')
+  await chat.attach({ team: 'ops', name }, [new File(['a'], 'a.csv')])
+  await page.get('form').trigger('submit')
+  await flushPromises()
+  await page.get('form').trigger('submit')
+  await flushPromises()
+
+  const attempts = hub.to('POST', `${path}/messages`)
+  expect(attempts.map(({ body }) => body)).toEqual(
+    Array(2).fill({ text: 'Check this', model: 'operator', files: [file.id] }),
+  )
+  expect(attempts[1]!.headers.get('idempotency-key')).toBe(
+    attempts[0]!.headers.get('idempotency-key'),
+  )
+  expect(page.get('[role="alert"]').text()).toContain('may already')
+  expect(page.get('footer a').attributes('href')).toContain(`/t/ops/${name}`)
+  expect(page.get('button[aria-label="Send"]').attributes('disabled')).toBeDefined()
+  expect(page.get('[role="alert"] button').text()).toBe('Start a new conversation')
+  await page.get('[role="alert"] button').trigger('click')
+  await flushPromises()
+  expect(chat.nextName).not.toBe(name)
+  expect(page.get('textarea').element.value).toBe('Check this')
+  expect(page.get('footer').text()).toContain('Attach the files again')
+  expect(page.find('[aria-label="Remove a.csv"]').exists()).toBe(false)
+  expect(hub.asked.filter(({ path }) => path.endsWith('/messages'))).toHaveLength(2)
+
+  const fresh = `/api/v1/teams/ops/sessions/${chat.nextName}`
+  const next = hubStandIn({ [`POST ${fresh}/messages`]: [noAnswer] })
+  vi.stubGlobal('fetch', next.fetch)
+  await page.get('form').trigger('submit')
+  await flushPromises()
+  expect(next.to('POST', `${fresh}/messages`)[0]?.body).toEqual({
+    text: 'Check this',
+    model: 'new',
+  })
+  page.unmount()
+})
+
+it('does not retry a stale model choice at an address the hub says is already bound', async () => {
+  const chat = useChatStore()
+  const name = chat.nextName
+  const path = `/api/v1/sessions/${name}/messages`
+  const hub = hubStandIn({
+    'GET /api/v1/agents': [catalogue(['operator']), catalogue(['operator', 'small'])],
+    [`POST ${path}`]: [refused('other_model', 412)],
+  })
+  vi.stubGlobal('fetch', hub.fetch)
+  const page = await mountSuspended(NewConversation)
+  await flushPromises()
+  await page.get('textarea').setValue('Still needed')
+  await page.get('form').trigger('submit')
+  await flushPromises()
+  expect(page.get('[role="alert"]').text()).toContain('already uses another model')
+  await page.get('form').trigger('submit')
+  await flushPromises()
+  expect(hub.to('POST', path)).toHaveLength(1)
+  await page.get('[role="alert"] button').trigger('click')
+  await flushPromises()
+  expect(chat.nextName).not.toBe(name)
+  expect(page.get('[aria-label="Model"]').text()).toContain('Choose a model')
+  expect(page.get('textarea').element.value).toBe('Still needed')
+  expect(hub.asked.filter(({ method }) => method === 'POST')).toHaveLength(1)
+  page.unmount()
+})
+
+it('offers a way out when the refreshed catalogue still lists the refused model', async () => {
+  const chat = useChatStore()
+  const path = `/api/v1/sessions/${chat.nextName}/messages`
+  const hub = hubStandIn({
+    'GET /api/v1/agents': [catalogue(['operator'])],
+    [`POST ${path}`]: [refused('model_unavailable', 409)],
+  })
+  vi.stubGlobal('fetch', hub.fetch)
+  const page = await mountSuspended(NewConversation)
+  await flushPromises()
+  await page.get('textarea').setValue('Keep this')
+  await page.get('form').trigger('submit')
+  await flushPromises()
+  expect(page.get('button[aria-label="Send"]').attributes('disabled')).toBeDefined()
+  expect(page.get('[role="alert"] button').text()).toBe('Start a new conversation')
+  expect(page.get('footer').text()).not.toContain('Profile:')
+  page.unmount()
+})
+
+it('keeps a refused follow-up but not a stale profile after the primary model is removed', async () => {
+  const hub = hubStandIn({
+    'GET /api/v1/agents': [catalogue(['operator']), catalogue(['new'])],
+    'GET /api/v1/sessions/one': [json({ ...conversation(done('Hello')), model: 'operator' })],
+    'POST /api/v1/sessions/one/messages': [refused('model_unavailable', 409)],
+  })
+  vi.stubGlobal('fetch', hub.fetch)
+  const page = await mountSuspended(ConversationView, {
+    props: { address: { team: null, name: 'one' } },
+  })
+  await flushPromises()
+  expect(page.get('footer').text()).toContain('Profile: guided')
+  await page.get('textarea').setValue('Follow up')
+  await page.get('form').trigger('submit')
+  await flushPromises()
+  expect(page.get('footer').text()).not.toContain('Profile:')
+  expect(page.get('footer').text()).toContain('operator')
+  expect(page.get('textarea').element.value).toBe('Follow up')
+  expect(page.get('button[aria-label="Send"]').attributes('disabled')).toBeDefined()
+  expect(page.get('footer a').text()).toBe('Start a new conversation')
+  page.unmount()
+})
+
+it('keeps unbound history readable but only permits a model choice for an empty conversation', async () => {
   const old = { ...conversation(done('First', { models: ['historical'] })), model: null }
   const hub = hubStandIn({
     'GET /api/v1/agents': [catalogue(['operator', 'small'])],
@@ -132,15 +291,18 @@ it('uses the operator choice for conversations that predate model selection, not
   const page = await open('one')
   await flushPromises()
   expect(page.find('[aria-label="Model"]').exists()).toBe(false)
-  expect(page.get('footer').text()).toContain('operator')
+  expect(page.get('footer').text()).not.toContain('operator')
+  expect(page.get('footer').text()).not.toContain('Profile:')
   expect(page.get('summary').text()).toContain('Model: historical')
+  expect(page.get('[role="region"]').text()).toContain('First')
+  expect(page.get('footer [role="alert"]').text()).toContain('original model is unknown')
+  expect(page.get('footer a').text()).toBe('Start a new conversation')
   await page.get('textarea').setValue('Follow-up')
+  expect(page.get('button[aria-label="Send"]').attributes('disabled')).toBeDefined()
+  expect(page.get('button[aria-label="Attach files"]').attributes('disabled')).toBeDefined()
   await page.get('form').trigger('submit')
   await flushPromises()
-  expect(hub.to('POST', '/api/v1/sessions/one/messages')[0]?.body).toEqual({
-    text: 'Follow-up',
-    model: 'operator',
-  })
+  expect(hub.to('POST', '/api/v1/sessions/one/messages')).toHaveLength(0)
   page.unmount()
 
   const empty = await open('upload')
@@ -173,6 +335,12 @@ it('shows the recorded model and exact cost with each answer after removal', asy
   expect(second!.text()).toContain('$0.001999')
   expect(page.get('footer').text()).toContain('retired')
   expect(page.get('footer').text()).toContain('$0.0021')
+  expect(page.get('footer a').text()).toBe('Start a new conversation')
+  await page.get('textarea').setValue('This cannot be sent')
+  expect(page.get('button[aria-label="Send"]').attributes('disabled')).toBeDefined()
+  await page.get('form').trigger('submit')
+  await flushPromises()
+  expect(hub.asked.filter(({ method }) => method === 'POST')).toHaveLength(0)
   expect(page.find('[aria-label="Model"]').exists()).toBe(false)
   expect(page.text()).not.toContain('operator')
   expect(page.get('[role="region"]').text()).toContain('no longer available')

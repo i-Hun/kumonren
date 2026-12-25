@@ -25,6 +25,24 @@ const text = computed({
 const canStop = computed(() => turn?.state === 'running' || turn?.state === 'waiting')
 
 const choosing = computed(() => draft !== undefined || chat.conversation?.messages.length === 0)
+const conflict = computed(() => (draft === undefined ? undefined : chat.conflict(pathOf(address))))
+const conflicts = {
+  other_model:
+    'This conversation already uses another model. Check it before sending your draft again.',
+  removed:
+    'This model is unavailable. Your message may already have arrived. Check before sending again.',
+  refused: 'The hub cannot use this model. Start a new conversation to use another one.',
+}
+const readOnly = computed(() => {
+  if (choosing.value || !chat.conversation) return null
+  const fixed = chat.conversation.model
+  if (fixed === null) {
+    return 'The original model is unknown. You can read this conversation but cannot send more messages.'
+  }
+  if (chat.agents && !chat.agents.models.includes(fixed))
+    return 'This model is no longer available.'
+  return null
+})
 const model = computed(() =>
   choosing.value || chat.conversation ? chat.modelFor(address) : undefined,
 )
@@ -66,7 +84,7 @@ async function send() {
 <template>
   <div>
     <UAlert
-      v-if="chat.agentsProblem && !chat.conversation?.model"
+      v-if="chat.agentsProblem && choosing"
       role="alert"
       color="error"
       variant="subtle"
@@ -76,7 +94,28 @@ async function send() {
       :actions="[{ label: 'Read again', onClick: chat.loadAgents }]"
     />
     <UAlert
-      v-if="problem"
+      v-if="conflict"
+      role="alert"
+      color="error"
+      variant="subtle"
+      class="mb-3"
+      :description="conflicts[conflict]"
+      :actions="[
+        { label: 'Check conversation', to: pathOf(address) },
+        { label: 'Start a new conversation', onClick: chat.startNew },
+      ]"
+    />
+    <UAlert
+      v-else-if="readOnly"
+      role="alert"
+      color="error"
+      variant="subtle"
+      class="mb-3"
+      :description="readOnly"
+      :actions="[{ label: 'Start a new conversation', to: '/' }]"
+    />
+    <UAlert
+      v-else-if="problem"
       role="alert"
       color="error"
       variant="subtle"
@@ -117,12 +156,12 @@ async function send() {
           icon="i-lucide-paperclip"
           aria-label="Attach files"
           :loading="chat.busy === 'attach'"
-          :disabled="chat.busy !== null"
+          :disabled="chat.busy !== null || !!readOnly || !!conflict"
           @click="picker?.click()"
         />
         <slot />
         <USelect
-          v-if="choosing && chat.agents && (chat.agents.models.length > 1 || removed)"
+          v-if="choosing && !conflict && chat.agents && (chat.agents.models.length > 1 || removed)"
           :model-value="model"
           :items="chat.agents.models"
           aria-label="Model"
@@ -151,7 +190,7 @@ async function send() {
             icon="i-lucide-arrow-up"
             aria-label="Send"
             :loading="chat.busy === 'send'"
-            :disabled="chat.busy !== null || empty || model === undefined"
+            :disabled="chat.busy !== null || empty || !!readOnly || model === undefined"
             @click="send"
           />
         </div>

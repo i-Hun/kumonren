@@ -16,6 +16,7 @@ import hub/question_api
 import hub/reply
 import hub/steps.{type Trace}
 import hub/steps_json
+import hub/stored_model
 import hub/written_agent
 import mcp_plans
 import questions
@@ -55,14 +56,9 @@ pub fn accept_message(
     Ok(#(text, files, agent, model)) -> {
       use text <- file_api.named(context, session_id, text, files)
       use choose <- written_agent.choose(context, session_id, agent)
-      // api_caller admits a browser by cookie, programs by Authorization.
-      let selection = case
-        model,
-        context.additional_models,
-        request.get_header(request, "authorization")
-      {
-        None, [], _ | None, _, Ok(_) -> message_intake.Operator
-        _, _, _ -> message_intake.Interactive(model)
+      let selection = case model, context.additional_models {
+        None, [] -> message_intake.Operator
+        _, _ -> message_intake.Interactive(model)
       }
       let accepted = case selection, choose {
         message_intake.Operator, None ->
@@ -110,12 +106,12 @@ pub fn read_session(
   name: String,
 ) -> Response {
   use entries <- with_session(context, session_id)
-  use model <- with_model(context, session_id)
+  let turns =
+    list.map(entries, fn(priced) { priced.entry.turn }) |> option.values
+  use model <- with_model(context, session_id, turns)
   case written_agent.of_conversation(context, session_id) {
     Error(_) -> reply.problem("try_again", 503)
     Ok(agent) -> {
-      let turns =
-        list.map(entries, fn(priced) { priced.entry.turn }) |> option.values
       case steps.read(context, turns) {
         Ok(traces) -> session(name, agent, model, entries, traces)
         Error(response) -> response
@@ -128,10 +124,11 @@ pub fn read_session(
 fn with_model(
   context: Context,
   session_id: String,
+  turns: List(sessions.Turn),
   render: fn(Option(String)) -> Response,
 ) -> Response {
-  case sessions.session_model(context.db, session_id:) {
-    Ok(model) -> render(model)
+  case stored_model.with_turns(context.db, session_id, fn() { Ok(turns) }) {
+    Ok(name) -> render(name)
     Error(refusal) -> reply.refuse(refusal)
   }
 }

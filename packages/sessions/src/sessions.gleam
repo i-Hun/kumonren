@@ -267,28 +267,28 @@ pub fn bind_model(
 }
 
 /// Call after `accept_message` in the same transaction. Only `Accepted(1)`
-/// is first. Roll back the message and its choice on refusal.
+/// is first. `read` returns the stored or historically verified name under
+/// the same lock. Roll back the message and its choice on refusal.
 pub fn select_model(
   tx: pog.Connection,
   session_id session_id: String,
   first first: Bool,
   requested requested: Option(String),
-  legacy legacy: String,
+  read read: fn() -> Result(Option(String), Refusal),
   available available: List(String),
 ) -> Result(Nil, Refusal) {
-  let bind = models.bind(tx, session_id, _)
   use error <- result.map_error(selection.handle(
-    bind,
+    bind_model(tx, session_id, _),
     first,
     requested,
-    legacy,
+    read,
     available,
   ))
   case error {
     selection.ModelNotSelected -> ModelNotSelected
     selection.OtherModel -> OtherModel
     selection.ModelUnavailable -> ModelUnavailable
-    selection.BindingFailed(reason) -> refused(reason)
+    selection.StoreFailed(reason) -> reason
   }
 }
 

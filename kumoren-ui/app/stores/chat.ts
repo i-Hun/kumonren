@@ -67,6 +67,8 @@ export const useChatStore = defineStore('chat', () => {
   const agentsProblem = ref<string | null>(null)
   /** Until the hub fixes a model, keep the choice with its draft, also over a lost reply. */
   const choices = reactive(new Map<string, string>())
+  // A lost first reply can mean the hub already fixed the model at this address.
+  const firstSend = reactive(new Map<string, 'uncertain' | 'other_model' | 'removed' | 'refused'>())
   let loadingAgents: Promise<Outcome<Agents>> | null = null
   const outbox = createOutbox()
   let visit: Visit | null = null
@@ -89,16 +91,38 @@ export const useChatStore = defineStore('chat', () => {
     else if (read.status !== 401) agentsProblem.value = problemText(read)
   }
 
+  function conflict(path: string) {
+    const state = firstSend.get(path)
+    if (state !== 'uncertain') return state
+    const chosen = choices.get(path)
+    if (agents.value && chosen && !agents.value.models.includes(chosen)) return 'removed'
+  }
+
+  function startNew() {
+    const path = pathOf({ team: nextTeam.value, name: nextName.value })
+    actionProblem.value = attached.value[path]?.length
+      ? 'Files belong to the previous conversation. Attach the files again before sending.'
+      : null
+    attached.value[path] = []
+    choices.delete(path)
+    firstSend.delete(path)
+    outbox.drop(path)
+    nextName.value = randomId()
+  }
+
   function modelFor(address: Address): string | undefined {
     if (visit && visit.address.team === address.team && visit.address.name === address.name) {
       if (!conversation.value) return undefined
-      if (conversation.value.model !== null) return conversation.value.model
-      // Conversations from before model selection keep the operator's choice.
-      if (conversation.value.messages.length > 0) return agents.value?.model
+      const fixed = conversation.value.model
+      if (fixed !== null)
+        return agents.value && !agents.value.models.includes(fixed) ? undefined : fixed
+      if (conversation.value.messages.length > 0) return undefined
     }
     const models = agents.value?.models
     if (!models) return undefined
-    const chosen = choices.get(pathOf(address))
+    const path = pathOf(address)
+    if (conflict(path)) return undefined
+    const chosen = choices.get(path)
     if (chosen !== undefined) return models.includes(chosen) ? chosen : undefined
     return models.length === 1 ? models[0] : undefined
   }
@@ -138,6 +162,7 @@ export const useChatStore = defineStore('chat', () => {
     nextName.value = randomId()
     nextTeam.value = null
     choices.clear()
+    firstSend.clear()
     agents.value = null
     agentsProblem.value = null
     loadingAgents = null
@@ -281,6 +306,7 @@ export const useChatStore = defineStore('chat', () => {
     if (sent.ok) {
       outbox.drop(path)
       choices.delete(path)
+      firstSend.delete(path)
       attached.value[path] = []
       if (address.name === nextName.value) {
         nextName.value = randomId()
@@ -288,8 +314,15 @@ export const useChatStore = defineStore('chat', () => {
       }
     } else if (sent.code === 'idempotency_key_reused') {
       outbox.drop(path)
-    } else if (sent.code === 'model_unavailable' && !conversation.value?.model) {
+    } else if (sent.status === 412 || sent.code === 'model_unavailable') {
       await loadAgents()
+      if (address.name === nextName.value) {
+        if (sent.status === 412) firstSend.set(path, 'other_model')
+        else if (firstSend.get(path) === 'uncertain') firstSend.set(path, 'removed')
+        else if (agents.value?.models.includes(model)) firstSend.set(path, 'refused')
+      }
+    } else if (address.name === nextName.value && mayRepeat(sent.status)) {
+      firstSend.set(path, 'uncertain')
     }
     return sent.ok
   }
@@ -346,6 +379,8 @@ export const useChatStore = defineStore('chat', () => {
     agentsProblem,
     loadAgents,
     choices,
+    conflict,
+    startNew,
     modelFor,
     open,
     close,

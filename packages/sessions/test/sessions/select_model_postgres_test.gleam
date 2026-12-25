@@ -66,7 +66,7 @@ pub fn only_the_first_message_can_choose_a_model_test() -> Nil {
       session_id:,
       first:,
       requested:,
-      legacy: "a",
+      read: fn() { sessions.session_model(tx, session_id:) },
       available:,
     )
   }
@@ -82,19 +82,23 @@ pub fn only_the_first_message_can_choose_a_model_test() -> Nil {
   assert sessions.session_model(db, session_id:) == Ok(Some("b"))
 }
 
-pub fn an_unbound_older_session_uses_the_legacy_model_test() -> Nil {
+pub fn an_unbound_older_session_cannot_be_assigned_a_model_test() -> Nil {
   use _, messages, db <- support.with_turns
   let session_id = support.fresh("legacy")
   support.message(messages, session_id, "old")
   let choose = fn(requested) {
     use tx <- in_transaction(db)
-    sessions.select_model(tx, session_id, False, requested, "old", [
-      "old",
-      "new",
-    ])
+    sessions.select_model(
+      tx,
+      session_id,
+      False,
+      requested,
+      fn() { sessions.session_model(tx, session_id:) },
+      ["old", "new"],
+    )
   }
-  assert choose(Some("new")) == Error(sessions.OtherModel)
+  assert choose(None) == Error(sessions.ModelUnavailable)
+  assert choose(Some("old")) == Error(sessions.ModelUnavailable)
+  assert choose(Some("new")) == Error(sessions.ModelUnavailable)
   assert sessions.session_model(db, session_id:) == Ok(None)
-  assert choose(None) == Ok(Nil)
-  assert sessions.session_model(db, session_id:) == Ok(Some("old"))
 }
