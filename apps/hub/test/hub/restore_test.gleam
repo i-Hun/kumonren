@@ -341,6 +341,8 @@ pub fn the_command_is_read_whole_test() -> Nil {
   assert operator.parse(["rights-now"]) == Ok(RightsNow)
   assert operator.parse(["restored", "a.tsv"]) == Ok(Restored(Some("a.tsv")))
   assert operator.parse(["restored", "--without-rights"]) == Ok(Restored(None))
-  assert operator.parse(["restored", "--without-right"]) == Error(Nil)
-  assert operator.parse(["restored"]) == Error(Nil)
+  assert operator.parse(["restored", "--without-right"])
+    == Error(operator.UnknownCommand(["restored", "--without-right"]))
+  assert operator.parse(["restored"])
+    == Error(operator.UnknownCommand(["restored"]))
 }

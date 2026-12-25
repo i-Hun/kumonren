@@ -8,14 +8,17 @@ import gleam/string
 /// The issuer of the one local user. A provider has an address instead.
 pub const local_issuer = "local"
 
+/// What the screen shows for the one local user.
 pub const local_name = "Local user"
 
 /// ADR-0022: a session ends after 30 minutes without a request and after ten
 /// hours, and the provider confirms the person every 15 minutes.
 pub const idle_limit = 1800
 
+/// Seconds that a session lives at most, however busy it is.
 pub const age_limit = 36_000
 
+/// Seconds that the word of the provider holds in a session.
 pub const confirm_limit = 900
 
 /// Without a browser nobody asks the provider, so its last word holds as long as
@@ -45,15 +48,22 @@ pub const attempt_limit = 600
 
 const name_limit = 200
 
+/// `name` is only for the screen; `id` is what other modules keep.
 pub type Person {
   Person(id: String, issuer: String, subject: String, name: String)
+}
+
+/// Whether the installation lets the person in.
+pub type Account {
+  Enabled
+  Disabled
 }
 
 /// A session as the database has it.
 pub type Session {
   Session(
     person: Person,
-    disabled: Bool,
+    account: Account,
     age: Int,
     idle: Int,
     /// Since the provider confirmed the person.
@@ -62,6 +72,7 @@ pub type Session {
   )
 }
 
+/// What a session is worth at this moment.
 pub type Verdict {
   Good
   /// The provider has to confirm the person before the next answer.
@@ -73,7 +84,7 @@ pub type Verdict {
 /// before a change of it is over.
 pub fn judge(session: Session, issuer: String) -> Verdict {
   let over =
-    session.disabled
+    session.account == Disabled
     || session.person.issuer != issuer
     || session.age >= age_limit
     || session.idle >= idle_limit
@@ -90,14 +101,14 @@ pub fn judge(session: Session, issuer: String) -> Verdict {
 /// A person who can start or continue work without a browser.
 pub fn is_active(
   person: Person,
-  disabled disabled: Bool,
+  account account: Account,
   vouched vouched: Option(Int),
 ) -> Bool {
-  case vouched {
-    _ if disabled -> False
-    _ if person.issuer == local_issuer -> True
-    Some(age) -> age < vouched_limit
-    None -> False
+  case account, vouched {
+    Disabled, _ -> False
+    Enabled, _ if person.issuer == local_issuer -> True
+    Enabled, Some(age) -> age < vouched_limit
+    Enabled, None -> False
   }
 }
 

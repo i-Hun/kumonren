@@ -8,7 +8,7 @@ import gleam/bool
 import gleam/crypto
 import gleam/http.{Get, Post}
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/attempt_cookie
@@ -30,6 +30,7 @@ const guest_seconds = 3600
 /// to it.
 pub const app_path = "/login/company?to=app"
 
+/// Serves the paths of sign-in and sign-out that this installation has.
 pub fn handle(request: Request, ctx: Context) -> Response {
   case wisp.path_segments(request), ctx.company {
     ["login"], None -> local(request, ctx)
@@ -72,7 +73,7 @@ fn invite(request: Request, ctx: Context) -> Response {
       pages.local_login(form_key)
       |> cookies.put(
         request,
-        False,
+        cookies.LocalUser,
         guest_cookie,
         attempt_cookie.stamp(form_key, guest_seconds),
         guest_seconds,
@@ -83,11 +84,12 @@ fn invite(request: Request, ctx: Context) -> Response {
 
 fn visit(request: Request, ctx: Context) -> Result(Visit, people.Refusal) {
   case cookies.session(request, ctx) {
-    Ok(cookie) -> people.resume_session(ctx.people, ctx.company, cookie:)
-    Error(Nil) -> Error(people.NotSignedIn)
+    Some(cookie) -> people.resume_session(ctx.people, ctx.company, cookie:)
+    None -> Error(people.NotSignedIn)
   }
 }
 
+/// For a page that needs a session. Without one the person sees how to sign in.
 pub fn require_visit(
   request: Request,
   ctx: Context,
@@ -117,10 +119,10 @@ pub fn form(
 fn local(request: Request, ctx: Context) -> Response {
   let guest =
     cookies.signed(request, ctx, guest_cookie)
-    |> result.try(attempt_cookie.unstamp)
+    |> option.then(attempt_cookie.unstamp)
   case guest {
-    Error(Nil) -> bad_form(ctx)
-    Ok(form_key) -> {
+    None -> bad_form(ctx)
+    Some(form_key) -> {
       use fields <- form(request, ctx, form_key)
       let token = list.key_find(fields, "token") |> result.unwrap("")
       use <- bool.lazy_guard(!matches(token, ctx.access_token), fn() {
@@ -186,7 +188,7 @@ fn finish_sign_in(
   ctx: Context,
   provider: people.Provider,
   home: attempt_cookie.Home,
-  attempt: Result(String, Nil),
+  attempt: Option(String),
 ) -> Response {
   let outcome = {
     use #(attempt, state, code) <- result.try(attempt_cookie.returned(
@@ -233,27 +235,35 @@ fn after_sign_in(
   use <- bool.lazy_guard(option.is_none(ctx.mattermost), done)
   let background = people.background(ctx.people, ctx.company)
   ask_for_grant(request, background, person, home, background.silent_grant_url)
-  |> result.lazy_unwrap(done)
+  |> option.lazy_unwrap(done)
 }
 
 fn lead(request: Request, address: String) -> Response {
   wisp.redirect(address) |> attempt_cookie.forget(request)
 }
 
-/// Leads to the provider, unless the person has a grant or withdrew it.
+/// Leads to the provider, unless the person has a grant or withdrew it, or nobody
+/// can tell now.
 fn ask_for_grant(
   request: Request,
   background: people.Background,
   person: String,
   home: attempt_cookie.Home,
   address_of: fn(people.Attempt) -> Result(String, people.Refusal),
-) -> Result(Response, Nil) {
-  use wanted <- result.try(
-    background.wants_grant(person) |> result.map_error(log_grant),
-  )
-  use <- bool.guard(!wanted, Error(Nil))
-  attempt_cookie.lead_away(request, attempt_cookie.ForGrant, home, address_of)
-  |> result.map_error(log_grant)
+) -> Option(Response) {
+  let led_away = {
+    use wanted <- result.try(background.wants_grant(person))
+    use <- bool.guard(!wanted, Ok(None))
+    attempt_cookie.lead_away(request, attempt_cookie.ForGrant, home, address_of)
+    |> result.map(Some)
+  }
+  case led_away {
+    Ok(response) -> response
+    Error(refusal) -> {
+      log_grant(refusal)
+      None
+    }
+  }
 }
 
 /// The link of the page about work without a browser. The person chose it, so the
@@ -275,7 +285,7 @@ fn begin_grant(request: Request, ctx: Context) -> Response {
     home,
     background.grant_url,
   )
-  |> result.lazy_unwrap(fn() { wisp.redirect(page) })
+  |> option.lazy_unwrap(fn() { wisp.redirect(page) })
   // The way back ends at the first page.
   |> connect_run.clear(request, ctx)
 }
@@ -285,7 +295,7 @@ fn finish_grant(
   request: Request,
   ctx: Context,
   home: attempt_cookie.Home,
-  attempt: Result(String, Nil),
+  attempt: Option(String),
 ) -> Response {
   let kept = {
     use visit <- result.try(visit(request, ctx))
@@ -302,7 +312,7 @@ fn finish_grant(
   }
   let _ = result.map_error(kept, log_grant)
   // There is no run when the person asked for the grant alone.
-  let accounts = connect_run.read(request, ctx) |> result.is_ok
+  let accounts = connect_run.read(request, ctx) |> option.is_some
   lead(request, connect_run.after(accounts, home))
 }
 
@@ -314,8 +324,8 @@ fn log_grant(refusal: people.Refusal) -> Nil {
 /// session, and it comes from the cookie.
 fn sign_out(request: Request, ctx: Context) -> Response {
   case cookies.session(request, ctx) {
-    Error(Nil) -> wisp.redirect("/")
-    Ok(cookie) -> {
+    None -> wisp.redirect("/")
+    Some(cookie) -> {
       use _ <- form(request, ctx, people.form_key(cookie))
       case people.sign_out(ctx.people, cookie:) {
         Ok(Nil) ->

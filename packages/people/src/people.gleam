@@ -41,8 +41,11 @@ import pog
 /// Seconds after which a browser may forget its cookies.
 pub const session_seconds = domain.age_limit
 
+/// Seconds within which a browser has to come back from the provider.
 pub const attempt_seconds = domain.attempt_limit
 
+/// `id` never changes or goes to somebody else; `issuer` and `subject` are what
+/// the provider calls the person.
 pub type Person {
   Person(
     id: String,
@@ -73,6 +76,8 @@ pub type Visit {
   Visit(person: Person, form_key: String)
 }
 
+/// Why there is no answer about the person. `TryAgain` says nothing against
+/// them; `Failed` is a defect for the log.
 pub type Refusal {
   NotSignedIn
   /// The sign-in was begun in another browser, or it was used already.
@@ -88,12 +93,15 @@ pub type Refusal {
   Failed(detail: String)
 }
 
+/// Its functions are for this module; other packages only pass it on.
 pub type Store =
   ports.Store
 
+/// Where people of a company sign in. Built by `provider` or `custom_provider`.
 pub type Provider =
   ports.Provider
 
+/// One try to sign in, tied to the browser that began it.
 pub type Attempt =
   attempt.Attempt
 
@@ -119,6 +127,7 @@ pub type Settings {
   )
 }
 
+/// People and sessions in the database of the hub.
 pub const postgres = adapters.postgres
 
 /// The same store inside the open transaction of the caller, so that a person is
@@ -131,6 +140,8 @@ pub fn supervised(settings: Settings) -> ChildSpecification(Nil) {
   provider.supervised(settings.issuer)
 }
 
+/// The provider whose settings `supervised` loads. Start that first, with the
+/// same `settings`.
 pub fn provider(settings: Settings) -> Provider {
   provider.provider(
     issuer: settings.issuer,
@@ -193,12 +204,22 @@ pub fn custom_provider(
 /// The value that the provider sends back with the browser.
 pub const attempt_state = attempt.state
 
+/// Every sign-in needs a new one: it can be used once.
 pub const new_attempt = attempt.new
 
 /// For the cookie of the browser that signs in.
 pub const attempt_to_text = attempt.to_text
 
-pub const attempt_from_text = attempt.from_text
+/// The text is none that `attempt_to_text` gave.
+pub type InvalidAttempt {
+  InvalidAttempt
+}
+
+/// Reads the cookie of the browser. Whether the attempt is still open shows
+/// only in `sign_in_company`.
+pub fn attempt_from_text(text: String) -> Result(Attempt, InvalidAttempt) {
+  attempt.from_text(text) |> result.replace_error(InvalidAttempt)
+}
 
 /// The page of the provider where this attempt goes on.
 pub fn sign_in_url(
@@ -278,7 +299,7 @@ pub fn sign_out(store: Store, cookie cookie: String) -> Result(Nil, Refusal) {
   case secret.from_text(cookie) {
     Ok(secret) ->
       sign_out.handle(store, secret) |> result.map_error(store_refused)
-    Error(Nil) -> Ok(Nil)
+    Error(secret.NotASecret) -> Ok(Nil)
   }
 }
 
@@ -349,6 +370,7 @@ pub type Listed {
   Listed(person: Person, status: Status)
 }
 
+/// Whether the person may work now, for a list on the screen.
 pub type Status {
   /// `is_active` says yes.
   Active
@@ -375,7 +397,7 @@ pub fn disable(
   store: Store,
   person_id person_id: String,
 ) -> Result(Nil, Refusal) {
-  disable_person.handle(store, person_id, True)
+  disable_person.handle(store, person_id, domain.Disabled)
   |> result.map_error(fn(error) { refused(refusal.disable(error)) })
 }
 
@@ -384,7 +406,7 @@ pub fn enable(
   store: Store,
   person_id person_id: String,
 ) -> Result(Nil, Refusal) {
-  disable_person.handle(store, person_id, False)
+  disable_person.handle(store, person_id, domain.Enabled)
   |> result.map_error(fn(error) { refused(refusal.disable(error)) })
 }
 

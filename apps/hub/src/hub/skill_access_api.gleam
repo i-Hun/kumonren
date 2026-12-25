@@ -38,10 +38,14 @@ pub fn change(
     use with <- decode.field("with", decode.string)
     use given <- decode.field("given", decode.bool)
     use seen <- decode.field("seen", decode.int)
-    decode.success(#(with, given, seen))
+    let grant = case given {
+      True -> skill_hub.given
+      False -> skill_hub.not_given
+    }
+    decode.success(#(with, grant, seen))
   }
-  use #(with, given, seen) <- skill_replies.body(request, wanted)
-  skills.share(context, person.id, skill, with, given, seen)
+  use #(with, grant, seen) <- skill_replies.body(request, wanted)
+  skills.share(context, person.id, skill, with, grant, seen)
   |> skill_replies.written
 }
 
@@ -49,7 +53,7 @@ fn change_json(change: skill_hub.AccessChange) -> Json {
   json.object([
     #("with", json.string(change.with)),
     #("number", json.int(change.number)),
-    #("given", json.bool(change.given)),
+    #("given", json.bool(change.grant == skill_hub.given)),
     #("changed_by", json.string(change.changed_by)),
     #(
       "changed_at",

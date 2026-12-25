@@ -4,6 +4,7 @@
 
 import gleam/int
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleam/time/timestamp
@@ -68,47 +69,44 @@ pub fn lead_away(
   let seconds = people.attempt_seconds
   let value = stamp(errand <> home <> people.attempt_to_text(attempt), seconds)
   wisp.redirect(address)
-  |> cookies.put(request, True, name, value, seconds)
+  |> cookies.put(request, cookies.OfCompany, name, value, seconds)
 }
 
 /// What this browser left with. Without a cookie it is a sign-in of the old
 /// pages with no attempt, which is refused.
-pub fn kept(
-  request: Request,
-  ctx: Context,
-) -> #(Errand, Home, Result(String, Nil)) {
-  let value = cookies.signed(request, ctx, name) |> result.try(unstamp)
+pub fn kept(request: Request, ctx: Context) -> #(Errand, Home, Option(String)) {
+  let value = cookies.signed(request, ctx, name) |> option.then(unstamp)
   let #(errand, value) = case after(value, for_grant) {
-    Ok(rest) -> #(ForGrant, Ok(rest))
-    Error(Nil) -> #(ForSession, value)
+    Some(rest) -> #(ForGrant, Some(rest))
+    None -> #(ForSession, value)
   }
   case after(value, from_app), after(value, from_away) {
-    Ok(rest), _ -> #(errand, NewInterface, Ok(rest))
-    _, Ok(rest) -> #(errand, AwayPage, Ok(rest))
-    Error(Nil), Error(Nil) -> #(errand, OldPages, value)
+    Some(rest), _ -> #(errand, NewInterface, Some(rest))
+    None, Some(rest) -> #(errand, AwayPage, Some(rest))
+    None, None -> #(errand, OldPages, value)
   }
 }
 
-fn after(value: Result(String, Nil), mark: String) -> Result(String, Nil) {
-  case result.try(value, string.split_once(_, mark)) {
-    Ok(#("", rest)) -> Ok(rest)
-    Ok(#(_, _)) | Error(Nil) -> Error(Nil)
+fn after(value: Option(String), mark: String) -> Option(String) {
+  case option.map(value, string.split_once(_, mark)) {
+    Some(Ok(#("", rest))) -> Some(rest)
+    Some(Ok(#(_, _))) | Some(Error(Nil)) | None -> None
   }
 }
 
 /// The attempt of this browser, the state and the code, or why there is no code.
 pub fn returned(
   request: Request,
-  attempt: Result(String, Nil),
+  attempt: Option(String),
 ) -> Result(#(people.Attempt, String, String), people.Refusal) {
   let query = wisp.get_query(request)
   case
-    result.try(attempt, people.attempt_from_text),
+    option.map(attempt, people.attempt_from_text),
     list.key_find(query, "state"),
     list.key_find(query, "code")
   {
-    Ok(attempt), Ok(state), Ok(code) -> Ok(#(attempt, state, code))
-    Ok(_), Ok(_), Error(Nil) ->
+    Some(Ok(attempt)), Ok(state), Ok(code) -> Ok(#(attempt, state, code))
+    Some(Ok(_)), Ok(_), Error(Nil) ->
       list.key_find(query, "error")
       |> result.unwrap("")
       |> people.returned_error
@@ -118,7 +116,7 @@ pub fn returned(
 }
 
 pub fn forget(response: Response, request: Request) -> Response {
-  cookies.put(response, request, True, name, "", 0)
+  cookies.put(response, request, cookies.OfCompany, name, "", 0)
 }
 
 /// The end of a signed value is inside it: a browser may keep a cookie longer.
@@ -126,12 +124,16 @@ pub fn stamp(value: String, seconds: Int) -> String {
   int.to_string(now() + seconds) <> ":" <> value
 }
 
-pub fn unstamp(text: String) -> Result(String, Nil) {
-  use #(end, value) <- result.try(string.split_once(text, ":"))
-  use end <- result.try(int.parse(end))
-  case end > now() {
-    True -> Ok(value)
-    False -> Error(Nil)
+/// `None` when the value is over, or was never stamped.
+pub fn unstamp(text: String) -> Option(String) {
+  let stamped = {
+    use #(end, value) <- result.try(string.split_once(text, ":"))
+    int.parse(end) |> result.map(fn(end) { #(end, value) })
+  }
+  let now = now()
+  case stamped {
+    Ok(#(end, value)) if end > now -> Some(value)
+    Ok(_) | Error(Nil) -> None
   }
 }
 

@@ -12,6 +12,8 @@ import gleam/string
 import hub/routes
 import people
 
+/// The setting that is wrong. Its value is not told, because it may be a
+/// secret.
 pub type Problem {
   Missing(name: String)
   Invalid(name: String)
@@ -20,7 +22,7 @@ pub type Problem {
 }
 
 type Get =
-  fn(String) -> Result(String, Nil)
+  fn(String) -> Option(String)
 
 const issuer_name = "KUMOREN_OIDC_ISSUER"
 
@@ -68,19 +70,19 @@ pub fn read(get: Get) -> Result(Option(people.Settings), Problem) {
   let set =
     list.filter(
       [scopes_name, params_name, claim_name, callback_name, ..client_names],
-      fn(name) { result.is_ok(get(name)) },
+      fn(name) { option.is_some(get(name)) },
     )
   case get(issuer_name), set {
-    Error(Nil), [] -> Ok(None)
-    Error(Nil), _ -> Error(Missing(issuer_name))
-    Ok(issuer), _ -> settings(get, issuer) |> result.map(Some)
+    None, [] -> Ok(None)
+    None, _ -> Error(Missing(issuer_name))
+    Some(issuer), _ -> settings(get, issuer) |> result.map(Some)
   }
 }
 
-fn filled(get: Get, name: String) -> Result(String, Nil) {
+fn filled(get: Get, name: String) -> Option(String) {
   case get(name) {
-    Ok("") | Error(Nil) -> Error(Nil)
-    Ok(value) -> Ok(value)
+    Some("") | None -> None
+    Some(value) -> Some(value)
   }
 }
 
@@ -88,8 +90,8 @@ fn filled(get: Get, name: String) -> Result(String, Nil) {
 /// computer it may be plain HTTP.
 pub fn public_url(get: Get) -> Result(Option(String), Problem) {
   case filled(get, public_url_name) {
-    Error(Nil) -> Ok(None)
-    Ok(url) -> {
+    None -> Ok(None)
+    Some(url) -> {
       let local =
         string.starts_with(url, "http://localhost:")
         && result.is_ok(int.parse(string.drop_start(url, 17)))
@@ -105,12 +107,12 @@ fn settings(get: Get, issuer: String) -> Result(people.Settings, Problem) {
   use <- bool.guard(!is_address(issuer), Error(Invalid(issuer_name)))
   use values <- result.try(
     list.try_map(list.append(client_names, [public_url_name]), fn(name) {
-      get(name) |> result.replace_error(Missing(name))
+      get(name) |> option.to_result(Missing(name))
     }),
   )
   let scopes =
     get(scopes_name)
-    |> result.unwrap("")
+    |> option.unwrap("")
     |> string.split(" ")
     |> list.filter(fn(scope) { scope != "" })
   case values {
@@ -145,12 +147,13 @@ fn settings(get: Get, issuer: String) -> Result(people.Settings, Problem) {
 fn params(get: Get) -> Result(List(#(String, String)), Problem) {
   let given =
     get(params_name)
-    |> result.unwrap("")
+    |> option.unwrap("")
     |> string.split(" ")
     |> list.filter(fn(param) { param != "" })
-    |> list.try_map(pair)
+    |> list.map(pair)
+    |> option.all
   case given {
-    Ok(params) -> {
+    Some(params) -> {
       let names = list.map(params, fn(param) { param.0 })
       let own = list.any(names, list.contains(own_params, _))
       case own || list.unique(names) != names {
@@ -158,24 +161,24 @@ fn params(get: Get) -> Result(List(#(String, String)), Problem) {
         False -> Ok(params)
       }
     }
-    Error(Nil) -> Error(Invalid(params_name))
+    None -> Error(Invalid(params_name))
   }
 }
 
 fn required_claim(get: Get) -> Result(Option(#(String, String)), Problem) {
   case get(claim_name) {
-    Error(Nil) -> Ok(None)
-    Ok(claim) ->
+    None -> Ok(None)
+    Some(claim) ->
       pair(claim)
-      |> result.map(Some)
-      |> result.replace_error(Invalid(claim_name))
+      |> option.map(Some)
+      |> option.to_result(Invalid(claim_name))
   }
 }
 
-fn pair(text: String) -> Result(#(String, String), Nil) {
+fn pair(text: String) -> Option(#(String, String)) {
   case string.split_once(text, "=") {
-    Ok(#(name, value)) if name != "" && value != "" -> Ok(#(name, value))
-    Ok(_) | Error(Nil) -> Error(Nil)
+    Ok(#(name, value)) if name != "" && value != "" -> Some(#(name, value))
+    Ok(_) | Error(_) -> None
   }
 }
 
@@ -200,17 +203,17 @@ pub fn secrets(
 
 /// A slash at the end stays: the provider compares the whole address.
 fn callback(get: Get) -> Result(String, Problem) {
-  let path = get(callback_name) |> result.unwrap(callback_default)
+  let path = get(callback_name) |> option.unwrap(callback_default)
   use segments <- result.try(
-    plain_segments(path) |> result.replace_error(Invalid(callback_name)),
+    plain_segments(path) |> option.to_result(Invalid(callback_name)),
   )
   case routes.find(segments) {
-    Ok(_) -> Error(Served(callback_name))
-    Error(Nil) -> Ok(path)
+    Some(_) -> Error(Served(callback_name))
+    None -> Ok(path)
   }
 }
 
-fn plain_segments(path: String) -> Result(List(String), Nil) {
+fn plain_segments(path: String) -> Option(List(String)) {
   let path = case string.ends_with(path, "/") {
     True -> string.drop_end(path, 1)
     False -> path
@@ -218,10 +221,10 @@ fn plain_segments(path: String) -> Result(List(String), Nil) {
   case string.split(path, "/") {
     ["", first, ..rest] ->
       case list.all([first, ..rest], is_plain) {
-        True -> Ok([first, ..rest])
-        False -> Error(Nil)
+        True -> Some([first, ..rest])
+        False -> None
       }
-    _ -> Error(Nil)
+    _ -> None
   }
 }
 

@@ -7,9 +7,13 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
-import mcp_calls.{Again, Done, Free, Go, Later, NotAsExpected, Stopped}
+import mcp_calls
 import mcp_calls/keep_plan/handler
+import mcp_calls/plan
 import mcp_calls/ports
+import mcp_plans.{
+  Again, Answered, Done, Free, Go, Later, NoAnswer, NotAsExpected, Stopped,
+}
 import pog
 import storage
 
@@ -32,29 +36,29 @@ const send =
 /// A plan of these three lines, `next` and `finish`.
 fn planned(
   run: fn(
-    fn(Int, String) -> Result(mcp_calls.NextLine, mcp_calls.Refusal),
-    fn(Int, String, String) -> Result(mcp_calls.EndOfLine, mcp_calls.Refusal),
+    fn(Int, String) -> Result(mcp_plans.NextLine, mcp_calls.Refusal),
+    fn(Int, String, String) -> Result(mcp_plans.EndOfLine, mcp_calls.Refusal),
   ) -> Nil,
 ) -> Nil {
   use db <- with_database
   let turn_id = "turn-" <> int.to_string(int.random(1_000_000_000))
   let list_id = "c/1"
   let assert Ok(lines) =
-    mcp_calls.read_lines(string.join([save, look, send], "\n"))
-  assert mcp_calls.keep_plan(db, turn_id:, list_id:, lines:) == Ok(Nil)
+    mcp_plans.read_lines(string.join([save, look, send], "\n"))
+  assert mcp_plans.keep_plan(db, turn_id:, list_id:, lines:) == Ok(Nil)
   run(
     fn(number, text) {
-      mcp_calls.next_line(db, turn_id:, list_id:, number:, text:)
+      mcp_plans.next_line(db, turn_id:, list_id:, number:, text:)
     },
     fn(number, text, answer) {
-      mcp_calls.finish_line(
+      mcp_plans.finish_line(
         db,
         turn_id:,
         list_id:,
         number:,
         text:,
         look: None,
-        answer: Ok(answer),
+        answer: Answered(answer),
       )
     },
   )
@@ -110,15 +114,14 @@ pub fn only_the_line_of_the_plan_goes_test() -> Nil {
 const waits =
   "{\"tool\":\"code/tests\",\"arguments\":{},\"while\":{\"/status\":[\"running\"]},\"minutes\":5,\"expect\":{\"/status\":\"good\"}}"
 
-const running = Ok("{\"status\":\"running\"}")
+const running = Answered("{\"status\":\"running\"}")
 
 /// A plan of one line that waits. `hurry` moves the end of the minute, or of all
 /// five, to now.
 fn waiting(
   run: fn(
-    fn() -> Result(mcp_calls.NextLine, mcp_calls.Refusal),
-    fn(Int, Result(String, String)) ->
-      Result(mcp_calls.EndOfLine, mcp_calls.Refusal),
+    fn() -> Result(mcp_plans.NextLine, mcp_calls.Refusal),
+    fn(Int, mcp_plans.Answer) -> Result(mcp_plans.EndOfLine, mcp_calls.Refusal),
     fn(String) -> Nil,
     fn() -> Bool,
   ) -> Nil,
@@ -126,15 +129,15 @@ fn waiting(
   use db <- with_database
   let turn_id = "turn-" <> int.to_string(int.random(1_000_000_000))
   let list_id = "c"
-  let assert Ok(lines) = mcp_calls.read_lines(waits)
-  assert mcp_calls.keep_plan(db, turn_id:, list_id:, lines:) == Ok(Nil)
+  let assert Ok(lines) = mcp_plans.read_lines(waits)
+  assert mcp_plans.keep_plan(db, turn_id:, list_id:, lines:) == Ok(Nil)
   let number = 1
   let text = waits
   run(
-    fn() { mcp_calls.next_line(db, turn_id:, list_id:, number:, text:) },
+    fn() { mcp_plans.next_line(db, turn_id:, list_id:, number:, text:) },
     fn(look, answer) {
       let look = Some(look)
-      mcp_calls.finish_line(
+      mcp_plans.finish_line(
         db,
         turn_id:,
         list_id:,
@@ -156,7 +159,7 @@ fn waiting(
       Nil
     },
     fn() {
-      let assert Ok(time) = mcp_calls.next_look(db, turn_id)
+      let assert Ok(time) = mcp_plans.next_look(db, turn_id)
       time != None
     },
   )
@@ -175,10 +178,10 @@ pub fn a_line_looks_again_until_its_answer_is_another_test() -> Nil {
   assert !is_due()
   assert next() == Ok(Go("{}", Some(1)))
   // One look without an answer ends nothing.
-  assert finish(1, Error("lost")) == Ok(Again)
+  assert finish(1, NoAnswer("lost")) == Ok(Again)
   hurry("look_at")
   assert next() == Ok(Go("{}", Some(2)))
-  assert finish(2, Ok("{\"status\":\"good\"}")) == Ok(Done)
+  assert finish(2, Answered("{\"status\":\"good\"}")) == Ok(Done)
   assert !is_due()
 }
 
@@ -189,7 +192,7 @@ pub fn a_wait_ends_with_its_minutes_test() -> Nil {
   hurry("give_up_at")
   assert finish(1, running)
     == Ok(NotAsExpected("/status was still \"running\" after 5 minutes"))
-  assert finish(1, Error("lost"))
+  assert finish(1, NoAnswer("lost"))
     == Ok(NotAsExpected("there was no answer after 5 minutes"))
   assert !is_due()
 }
@@ -208,7 +211,7 @@ pub fn another_look_does_not_move_the_end_test() -> Nil {
 
 pub fn after_a_wait_the_answer_is_checked_test() -> Nil {
   use _, finish, _, _ <- waiting
-  assert finish(0, Ok("{\"status\":\"bad\"}"))
+  assert finish(0, Answered("{\"status\":\"bad\"}"))
     == Ok(NotAsExpected("/status is \"bad\" and not \"good\""))
 }
 
@@ -218,12 +221,12 @@ pub fn a_plan_is_told_as_it_was_carried_out_test() -> Nil {
   let turn_id = "turn-" <> int.to_string(int.random(1_000_000_000))
   let keep = fn(list_id) {
     let assert Ok(lines) =
-      mcp_calls.read_lines(string.join([save, look, send], "\n"))
-    let assert Ok(Nil) = mcp_calls.keep_plan(db, turn_id:, list_id:, lines:)
+      mcp_plans.read_lines(string.join([save, look, send], "\n"))
+    let assert Ok(Nil) = mcp_plans.keep_plan(db, turn_id:, list_id:, lines:)
     Nil
   }
   let finish = fn(list_id, number, text, answer) {
-    mcp_calls.finish_line(
+    mcp_plans.finish_line(
       db,
       turn_id:,
       list_id:,
@@ -233,12 +236,13 @@ pub fn a_plan_is_told_as_it_was_carried_out_test() -> Nil {
       answer:,
     )
   }
-  let ends = fn() { mcp_calls.plan_ends(db, turn_id) }
-  let saved = Ok("{\"url\":\"http://x/1\"}")
+  let ends = fn() { mcp_plans.plan_ends(db, turn_id) }
+  let saved = Answered("{\"url\":\"http://x/1\"}")
   list.each(["whole", "half", "failed"], keep)
   let assert Ok(Done) = finish("whole", 1, save, saved)
-  let assert Ok(Done) = finish("whole", 2, look, Ok("{\"status\":\"good\"}"))
-  let assert Ok(Done) = finish("whole", 3, send, Ok("sent"))
+  let assert Ok(Done) =
+    finish("whole", 2, look, Answered("{\"status\":\"good\"}"))
+  let assert Ok(Done) = finish("whole", 3, send, Answered("sent"))
   let assert Ok(Done) = finish("half", 1, save, saved)
   assert ends()
     == Ok([
@@ -247,9 +251,9 @@ pub fn a_plan_is_told_as_it_was_carried_out_test() -> Nil {
       #("failed", "The plan ended after 0 of 3 calls."),
     ])
   let assert Ok(Done) = finish("failed", 1, save, saved)
-  assert finish("failed", 2, look, Error("no\nwork"))
+  assert finish("failed", 2, look, NoAnswer("no\nwork"))
     == Ok(NotAsExpected("no work"))
-  let assert Ok(NotAsExpected(_)) = finish("failed", 2, look, Error("again"))
+  let assert Ok(NotAsExpected(_)) = finish("failed", 2, look, NoAnswer("again"))
   assert ends() |> result.map(list.last)
     == Ok(
       Ok(#(
@@ -272,6 +276,6 @@ pub fn a_store_that_is_away_lets_nothing_go_test() -> Nil {
     )
   let place = handler.Place("t", "c", 1)
   assert handler.next(steps, place, save) == Error(ports.StoreUnavailable)
-  assert handler.finish(steps, place, save, None, Ok(""))
+  assert handler.finish(steps, place, save, None, plan.Answered(""))
     == Error(ports.StoreUnavailable)
 }

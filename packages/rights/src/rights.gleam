@@ -48,11 +48,14 @@ import rights/ports
 import rights/remove_person/handler as remove_person_handler
 import rights/restore_roles/postgres as restore_roles
 
+/// A role in a team, or in `company`, where a lead is an administrator.
 pub type Role {
   Member
   Lead
 }
 
+/// What a person wants to do in a scope. Each action includes the ones before
+/// it.
 pub type Action {
   /// Find and read what is published, and work with it.
   Use
@@ -75,10 +78,16 @@ pub type RoleChange {
   )
 }
 
+/// Whether a person may create a team.
+pub type TeamCreation {
+  Permitted
+  NotPermitted
+}
+
 /// What a person may manage.
 pub type Management {
   Management(
-    creates_teams: Bool,
+    team_creation: TeamCreation,
     /// Names without `team/`, sorted.
     teams: List(String),
   )
@@ -90,6 +99,7 @@ pub type Outcome {
   Repeated
 }
 
+/// Why nothing was done or permitted. Every error is a no.
 pub type Refusal {
   /// A value refused before it reached a table. The field is named.
   Invalid(field: String)
@@ -109,9 +119,11 @@ pub type Refusal {
   Failed(detail: String)
 }
 
+/// Its functions are for this module; other packages only pass it on.
 pub type Store =
   ports.Store
 
+/// The roles and the owners of conversations in the database of the hub.
 pub fn postgres(db: pog.Connection) -> Store {
   adapters.postgres(db)
 }
@@ -175,7 +187,10 @@ pub fn management(
   list_managed_handler.handle(store, list_managed_handler.Command(person:))
   |> result.map(fn(managed) {
     Management(
-      creates_teams: managed.creates_teams,
+      team_creation: case managed.team_creation {
+        list_managed_handler.Permitted -> Permitted
+        list_managed_handler.NotPermitted -> NotPermitted
+      },
       teams: list.filter_map(managed.teams, fn(scope) {
         case scope {
           domain.Team(name:) -> Ok(name)
@@ -361,6 +376,8 @@ pub fn remove_person(
 /// and withdrawing or lowering, in a transaction, what a list to keep has not.
 pub const current_roles = restore_roles.current
 
+/// Never grants or raises a role. It gets the transaction, the roles to keep
+/// and who the record names.
 pub const limit_roles_in = restore_roles.limit
 
 fn action_to_domain(action: Action) -> domain.Action {

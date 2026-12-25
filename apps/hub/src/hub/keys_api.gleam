@@ -48,7 +48,10 @@ pub fn index(
       [
         #("works_while_away", json.bool(away)),
         #("keys", keys(own)),
-        #("makes_team_keys", json.bool(management.creates_teams)),
+        #(
+          "makes_team_keys",
+          json.bool(management.team_creation == rights.Permitted),
+        ),
         #("managed", keys(managed)),
       ],
       200,
@@ -75,9 +78,9 @@ fn visible(
   person: Person,
   management: rights.Management,
 ) -> Result(List(Listed), Response) {
-  case management.creates_teams {
-    True -> api_keys.of_everybody(db)
-    False -> {
+  case management.team_creation {
+    rights.Permitted -> api_keys.of_everybody(db)
+    rights.NotPermitted -> {
       let teams = list.map(management.teams, api_keys.Team)
       api_keys.of_owners(db, [api_keys.Person(person.id), ..teams])
     }
@@ -143,7 +146,9 @@ pub fn may_change(
     api_keys.Person(_) -> Ok(is_own(key, person))
     api_keys.Team(_) ->
       management(db, person)
-      |> result.map(fn(management) { management.creates_teams })
+      |> result.map(fn(management) {
+        management.team_creation == rights.Permitted
+      })
   })
   case may && state != api_keys.Revoked {
     True -> Ok(Nil)
@@ -195,7 +200,7 @@ fn may_revoke(
 ) -> Result(Bool, Response) {
   use <- bool.guard(is_own(key, person), Ok(True))
   use management <- result.map(management(db, person))
-  management.creates_teams
+  management.team_creation == rights.Permitted
   || case key.owner {
     api_keys.Person(_) -> False
     api_keys.Team(name:) -> list.contains(management.teams, name)
@@ -263,6 +268,7 @@ fn view(
   ])
 }
 
+/// Goes on with the one value of the address.
 pub fn only(values: List(String), next: fn(String) -> Response) -> Response {
   case values {
     [id] -> next(id)
@@ -270,6 +276,7 @@ pub fn only(values: List(String), next: fn(String) -> Response) -> Response {
   }
 }
 
+/// The answer for a key that is not there or not for this person.
 pub fn unknown_key() -> Response {
   reply.problem("unknown_key", 404)
 }

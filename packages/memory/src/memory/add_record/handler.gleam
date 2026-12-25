@@ -5,6 +5,8 @@ import gleam/result
 import memory/domain
 import memory/ports
 
+/// The same id with the same text is no error, with another text it is
+/// `IdReused`.
 pub fn handle(
   store: ports.Store,
   person person: String,

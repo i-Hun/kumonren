@@ -38,7 +38,7 @@ fn pass(
   hub: Hub,
   person: Person,
   posts: List(mattermost.Post),
-  file: Result(Option(BitArray), String),
+  file: Result(Option(BitArray), mattermost.ApiFailure),
   takes: fn(String) -> Bool,
 ) -> List(Seen) {
   let seen: Subject(Seen) = process.new_subject()
@@ -66,7 +66,7 @@ fn pass(
             process.send(seen, Uploaded(channel, name, content))
             Ok(name)
           }
-          False -> Error("status 413")
+          False -> Error(mattermost.refused(413))
         }
       },
     )
@@ -181,7 +181,13 @@ pub fn a_file_that_cannot_be_fetched_now_keeps_the_post_test() -> Nil {
   let at = fn(seconds) {
     let clock = identity.clock(now: fn() { post.create_at / 1000 + seconds })
     let context = Context(..hub.context, clock:)
-    pass(Hub(..hub, context:), person, [post], Error("timeout"), everything)
+    pass(
+      Hub(..hub, context:),
+      person,
+      [post],
+      Error(mattermost.refused(500)),
+      everything,
+    )
   }
   assert at(300) == [Fetched("f1")]
   assert mattermost.is_handled(hub.store, post.id) == Ok(False)

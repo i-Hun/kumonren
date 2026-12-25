@@ -4,9 +4,10 @@
 import gleam/int
 import gleam/json
 import gleam/list
-import gleam/result
+import gleam/option.{type Option, None}
 import gleam/string
 
+/// What has become of a turn.
 pub type State {
   Done
   Failed
@@ -29,6 +30,7 @@ pub type Notice {
 
 const states = [Done, Failed, Stopped, WaitsForPerson]
 
+/// The name in the database.
 pub fn state_name(state: State) -> String {
   case state {
     Done -> "done"
@@ -38,8 +40,10 @@ pub fn state_name(state: State) -> String {
   }
 }
 
-pub fn read_state(name: String) -> Result(State, Nil) {
+/// The state with this name, if it is one.
+pub fn read_state(name: String) -> Option(State) {
   list.find(states, fn(state) { state_name(state) == name })
+  |> option.from_result
 }
 
 /// The name of the event for programs.
@@ -52,15 +56,18 @@ pub fn id(key_id: String, number: Int) -> String {
   key_id <> "-" <> int.to_string(number)
 }
 
-/// The key and the number in such an id.
-pub fn read_id(id: String) -> Result(#(String, Int), Nil) {
+/// The key and the number in such an id, if it is one.
+pub fn read_id(id: String) -> Option(#(String, Int)) {
   case string.split(id, "-") {
     [key_id, number] ->
-      int.parse(number) |> result.map(fn(number) { #(key_id, number) })
-    _ -> Error(Nil)
+      int.parse(number)
+      |> option.from_result
+      |> option.map(fn(number) { #(key_id, number) })
+    _ -> None
   }
 }
 
+/// The message, in JSON.
 pub fn body(notice: Notice) -> String {
   json.object([
     #("type", json.string(event_type(notice.state))),

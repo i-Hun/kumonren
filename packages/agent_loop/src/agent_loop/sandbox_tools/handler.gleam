@@ -22,40 +22,78 @@ pub const report_limit = 51_200
 /// Longest command that a sandbox takes, in bytes.
 const command_limit = 100_000
 
+/// The base tools as the turn loop takes them.
 pub fn tools() -> List(Tool) {
   catalog.tools()
 }
 
+/// Always gives a report: a refusal or a lost sandbox is a text for the model.
+/// A long report loses its middle.
 pub fn run(sandbox: sandbox.Sandbox, call: ToolCall) -> ToolReport {
   case work(sandbox, call) {
     Ok(content) -> Returned(call.id, text.both_ends(content, report_limit))
-    Error(message) -> Errored(call.id, text.both_ends(message, report_limit))
+    Error(problem) -> {
+      let message = problem_to_string(problem)
+      Errored(call.id, text.both_ends(message, report_limit))
+    }
   }
 }
 
-fn work(sandbox: sandbox.Sandbox, call: ToolCall) -> Result(String, String) {
-  use request <- result.try(domain.parse(call))
+type Problem {
+  InvalidCall(domain.InvalidCall)
+  EmptyCommand
+  NotSent(CommandTooLong)
+  /// The sandbox gave no output.
+  NoOutput(sandbox.Failure)
+  NotDone(replies.Problem)
+}
+
+fn problem_to_string(problem: Problem) -> String {
+  case problem {
+    InvalidCall(invalid) -> domain.invalid_call_to_string(invalid)
+    EmptyCommand -> "the command is empty"
+    NotSent(too_long) -> too_long_to_string(too_long)
+    NoOutput(failure) -> failure_to_string(failure)
+    NotDone(problem) -> replies.problem_to_string(problem)
+  }
+}
+
+fn work(sandbox: sandbox.Sandbox, call: ToolCall) -> Result(String, Problem) {
+  use request <- result.try(domain.parse(call) |> result.map_error(InvalidCall))
   let #(command, seconds) = commands.command(request, bytes: report_limit)
   use command <- result.try(case string.trim(command) {
-    "" -> Error("the command is empty")
-    _ -> fitting(command)
+    "" -> Error(EmptyCommand)
+    _ -> fitting(command) |> result.map_error(NotSent)
   })
   use output <- result.try(
-    sandbox.run(command, seconds) |> result.map_error(failure),
+    sandbox.run(command, seconds) |> result.map_error(NoOutput),
   )
   replies.reply(request, output, seconds, report_limit)
+  |> result.map_error(NotDone)
 }
 
-/// The command, or what to tell the model when a sandbox would not take it.
-pub fn fitting(command: String) -> Result(String, String) {
-  case string.code_unit_size(command) > command_limit {
-    True ->
-      Error("the arguments are too long for one call: work in smaller parts")
-    False -> Ok(command)
+/// The command was not sent, because a sandbox would refuse it.
+pub type CommandTooLong {
+  CommandTooLong(bytes: Int)
+}
+
+/// What to tell the model.
+pub fn too_long_to_string(too_long: CommandTooLong) -> String {
+  let CommandTooLong(bytes: _) = too_long
+  "the arguments are too long for one call: work in smaller parts"
+}
+
+/// The command, unless a sandbox would not take it.
+pub fn fitting(command: String) -> Result(String, CommandTooLong) {
+  case string.code_unit_size(command) {
+    bytes if bytes > command_limit -> Error(CommandTooLong(bytes:))
+    _ -> Ok(command)
   }
 }
 
-pub fn failure(failure: sandbox.Failure) -> String {
+/// What to tell the model. The text of `Unavailable` also tells the loop that
+/// the outcome is unknown.
+pub fn failure_to_string(failure: sandbox.Failure) -> String {
   case failure {
     sandbox.Unavailable -> tools.sandbox_unavailable_text
     sandbox.NotRunning -> "the sandbox is not running: the call did not run"

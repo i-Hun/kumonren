@@ -29,13 +29,13 @@ pub fn a_key_of_a_team_acts_as_nobody_else_test() -> Nil {
   assert domain.principal(key(Person("p"))) == "p"
   let principal = domain.principal(key(Team("ops")))
   assert domain.key_of_principal(principal) == Ok("0a")
-  assert domain.key_of_principal("p") == Error(Nil)
-  assert domain.owner_from_text("ops") == Error(Nil)
+  assert domain.key_of_principal("p") == Error(domain.NotOfKey("p"))
+  assert domain.owner_from_text("ops") == Error(domain.UnknownOwner("ops"))
 }
 
 pub fn the_name_of_a_conversation_tells_its_key_test() -> Nil {
   let name = domain.conversation("0a", "orders-of-today")
   assert domain.key_of_conversation(name) == Ok("0a")
   use other <- list.each(["", "orders", "key-0a", "keys-0a-orders"])
-  assert domain.key_of_conversation(other) == Error(Nil)
+  assert domain.key_of_conversation(other) == Error(domain.NotOfKey(other))
 }

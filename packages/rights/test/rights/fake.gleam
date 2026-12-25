@@ -1,6 +1,7 @@
 //// Fake stores for handler tests. Every function that a test does not replace
 //// fails with a defect, so an unexpected call is visible in the result.
 
+import gleam/list
 import rights
 import rights/domain
 import rights/ports
@@ -37,7 +38,11 @@ pub fn people() -> ports.Store {
       }
     },
     find_scope: fn(scope) {
-      Ok(scope == domain.Company || scope == domain.Team("finance"))
+      let known = [domain.Company, domain.Team("finance")]
+      Ok(case list.contains(known, scope) {
+        True -> domain.Exists
+        False -> domain.Missing
+      })
     },
   )
 }

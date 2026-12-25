@@ -56,7 +56,7 @@ fn attempt(
   settings: Settings,
   key_id: String,
   number: Int,
-  answer: Result(Nil, String),
+  answer: Result(Nil, webhooks.SendError),
 ) -> #(jobs.Outcome, List(Request)) {
   let got = process.new_subject()
   let id = key_id <> "-" <> int.to_string(number)
@@ -129,7 +129,7 @@ pub fn an_address_that_fails_gets_a_pause_test() -> Nil {
   add(db, key_id, webhooks.Done)
   add(db, key_id, webhooks.WaitsForPerson)
   let assert #(outcome, [_]) =
-    attempt(db, settings(), key_id, 1, Error("HTTP 500"))
+    attempt(db, settings(), key_id, 1, Error(webhooks.other_status(500)))
   assert outcome == jobs.retry("HTTP 500")
   let assert Ok(Some(address)) = webhooks.address(db, key_id:)
   assert option.is_some(address.failing_since)
@@ -153,7 +153,8 @@ pub fn a_notice_is_tried_for_a_day_test() -> Nil {
   }
   age(86_300.0)
   assert deliveries(db, key_id) == [webhooks.Pending]
-  let assert #(_, [_]) = attempt(db, settings(), key_id, 1, Error("HTTP 500"))
+  let assert #(_, [_]) =
+    attempt(db, settings(), key_id, 1, Error(webhooks.other_status(500)))
   let assert Ok(_) = sql.end_pause(db, key_id)
   age(101.0)
   assert attempt(db, settings(), key_id, 1, Ok(Nil))
@@ -199,7 +200,7 @@ pub fn a_new_address_does_not_pay_for_the_old_one_test() -> Nil {
       fn(_) {
         let assert Ok(_) =
           webhooks.turn_on(db, settings(), key_id:, url: url <> "/2")
-        Error("HTTP 500")
+        Error(webhooks.other_status(500))
       },
       key_id <> "-1",
     )
@@ -308,10 +309,13 @@ fn stop(supervisor: process.Pid) -> Nil {
 }
 
 /// The first message to an address that has never failed.
-fn refuse_once(db: pog.Connection, key_id: String) -> Result(Nil, String) {
+fn refuse_once(
+  db: pog.Connection,
+  key_id: String,
+) -> Result(Nil, webhooks.SendError) {
   let assert Ok(Some(address)) = webhooks.address(db, key_id:)
   case address.failing_since {
-    None -> Error("HTTP 503")
+    None -> Error(webhooks.other_status(503))
     Some(_) -> Ok(Nil)
   }
 }

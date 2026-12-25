@@ -12,6 +12,7 @@ import sessions/ports.{type StoreError, StoreRefused}
 import sessions/store
 import storage
 
+/// Writes the answer, or nothing while a correction is unread.
 pub fn adapter(
   db: pog.Connection,
   tell: store.Tell,

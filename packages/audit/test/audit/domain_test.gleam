@@ -123,13 +123,19 @@ pub fn facts_survive_json_test() -> Nil {
 }
 
 pub fn from_json_refuses_a_float_test() -> Nil {
-  assert domain.facts_from_json("{\"count\": 1.5}") == Error(Nil)
+  let assert Error(domain.FactsNotRead(_)) =
+    domain.facts_from_json("{\"count\": 1.5}")
+  Nil
 }
 
 pub fn from_json_refuses_a_bool_test() -> Nil {
-  assert domain.facts_from_json("{\"count\": true}") == Error(Nil)
+  let assert Error(domain.FactsNotRead(_)) =
+    domain.facts_from_json("{\"count\": true}")
+  Nil
 }
 
 pub fn from_json_refuses_a_nested_object_test() -> Nil {
-  assert domain.facts_from_json("{\"count\": {\"n\": 1}}") == Error(Nil)
+  let assert Error(domain.FactsNotRead(_)) =
+    domain.facts_from_json("{\"count\": {\"n\": 1}}")
+  Nil
 }

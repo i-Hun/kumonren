@@ -251,6 +251,10 @@ pub fn principal(key: Key) -> String {
   domain.principal(key_to_domain(key))
 }
 
+/// A principal or a name that belongs to no key.
+pub type NotOfKey =
+  domain.NotOfKey
+
 /// The id of the key behind a principal, an `Error` for a person.
 pub const key_of_principal = domain.key_of_principal
 

@@ -17,7 +17,7 @@ import hub/support.{type Turn}
 import hub/webhook/post
 import hub/webhook_support
 import jobs
-import mcp_calls
+import mcp_plans
 import people
 import sessions
 import storage
@@ -157,21 +157,21 @@ pub fn a_program_hears_nothing_of_a_plan_that_looks_again_test() -> Nil {
   let turn = key_support.asked(context, key, "orders")
   let text =
     "{\"tool\":\"ci/tests\",\"arguments\":{},\"while\":{\"/status\":[\"running\"]},\"minutes\":5,\"expect\":{\"/status\":\"good\"}}"
-  let assert Ok(lines) = mcp_calls.read_lines(text)
+  let assert Ok(lines) = mcp_plans.read_lines(text)
   let turn_id = turn.id
   let assert Ok(Nil) =
-    mcp_calls.keep_plan(context.db, turn_id:, list_id: "c1", lines:)
-  let assert Ok(mcp_calls.Go(look:, ..)) =
-    mcp_calls.next_line(context.db, turn_id:, list_id: "c1", number: 1, text:)
-  let assert Ok(mcp_calls.Again) =
-    mcp_calls.finish_line(
+    mcp_plans.keep_plan(context.db, turn_id:, list_id: "c1", lines:)
+  let assert Ok(mcp_plans.Go(look:, ..)) =
+    mcp_plans.next_line(context.db, turn_id:, list_id: "c1", number: 1, text:)
+  let assert Ok(mcp_plans.Again) =
+    mcp_plans.finish_line(
       context.db,
       turn_id:,
       list_id: "c1",
       number: 1,
       text:,
       look:,
-      answer: Ok("{\"status\":\"running\"}"),
+      answer: mcp_plans.Answered("{\"status\":\"running\"}"),
     )
   assert send_support.wait(context, turn).0 == 200
   let #(_, shown) = support.read(context, key_support.full(key, "orders"))
@@ -281,7 +281,7 @@ pub fn a_redirect_is_not_followed_test() -> Nil {
   let host = webhook_support.program(got, 302)
   let request =
     webhooks.Request(url: "http://" <> host <> "/in", headers: [], body: "{}")
-  assert post.send(request) == Error("HTTP 302")
+  assert post.send(request) == Error(webhooks.other_status(302))
   let assert Ok(_) = process.receive(got, within: 5000)
   assert process.receive(got, within: 200) == Error(Nil)
 }
@@ -289,5 +289,5 @@ pub fn a_redirect_is_not_followed_test() -> Nil {
 pub fn a_program_that_is_down_is_named_test() -> Nil {
   let request =
     webhooks.Request(url: "http://127.0.0.1:1/in", headers: [], body: "{}")
-  assert post.send(request) == Error("no connection")
+  assert post.send(request) == Error(webhooks.no_connection)
 }

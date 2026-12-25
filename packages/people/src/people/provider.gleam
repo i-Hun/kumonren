@@ -22,18 +22,21 @@ const clock_skew_seconds = 10
 /// atom, so the name is fixed: one provider for an installation.
 const worker = "kumoren_people_provider"
 
+/// Starts without the provider and loads its settings in the background.
 pub fn supervised(issuer: String) -> ChildSpecification(Nil) {
   use <- supervision.worker
-  case ffi.oidc_start(worker, issuer, request_ms, clock_skew_seconds) {
-    Ok(pid) -> Ok(actor.Started(pid:, data: Nil))
-    Error(reason) -> Error(actor.InitFailed(reason))
-  }
+  ffi.oidc_start(worker, issuer, request_ms, clock_skew_seconds)
+  |> result.map(fn(pid) { actor.Started(pid:, data: Nil) })
+  |> result.map_error(fn(failure) {
+    actor.InitFailed(ffi.oidc_start_failure_to_string(failure))
+  })
 }
 
-/// `redirect_uri` is where the provider sends the browser back. `scopes` are in
-/// addition to `openid` and `profile`, `params` go with every request of a
-/// browser, `grant_secret` seals the background grants. Only a token with
-/// `required_claim` counts.
+/// Asks with the settings that the process of `supervised` keeps. Until they are
+/// there every call is `Unanswered`. `redirect_uri` is where the provider sends
+/// the browser back. `scopes` are in addition to `openid` and `profile`,
+/// `params` go with every request of a browser, `grant_secret` seals the
+/// background grants. Only a token with `required_claim` counts.
 pub fn provider(
   issuer issuer: String,
   client_id client_id: String,

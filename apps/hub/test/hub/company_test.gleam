@@ -19,7 +19,7 @@ const callback = "KUMOREN_OIDC_CALLBACK_PATH"
 fn read(
   values: List(#(String, String)),
 ) -> Result(Option(people.Settings), company.Problem) {
-  company.read(fn(name) { list.key_find(values, name) })
+  company.read(fn(name) { list.key_find(values, name) |> option.from_result })
 }
 
 pub fn nothing_set_means_one_local_user_test() -> Nil {
@@ -106,8 +106,8 @@ pub fn the_public_address_is_where_a_provider_sends_back_test() -> Nil {
   let read = fn(url) {
     company.public_url(fn(name) {
       case name {
-        "KUMOREN_PUBLIC_URL" -> Ok(url)
-        _ -> Error(Nil)
+        "KUMOREN_PUBLIC_URL" -> Some(url)
+        _ -> None
       }
     })
   }

@@ -21,8 +21,13 @@ import webhooks/list_notices/postgres as list_postgres
 import webhooks/ports
 import webhooks/signature
 
+/// The hosts that notices may go to.
 pub type Hosts =
   List(hosts.Host)
+
+/// Why a setting is no list of hosts.
+pub type HostsError =
+  hosts.HostsError
 
 /// `secret` makes the secrets of all addresses. With another one every program
 /// needs a new secret.
@@ -30,6 +35,7 @@ pub type Settings {
   Settings(hosts: Hosts, secret: String)
 }
 
+/// What has become of a turn.
 pub type State {
   Done
   Failed
@@ -38,7 +44,7 @@ pub type State {
   WaitsForPerson
 }
 
-/// Times are RFC 3339 in UTC.
+/// Where the program of a key hears of its turns. Times are RFC 3339 in UTC.
 pub type Address {
   Address(url: String, failing_since: Option(String))
 }
@@ -52,6 +58,7 @@ pub type NotSet {
   NotStored(storage.Failure)
 }
 
+/// Whether a notice has arrived.
 pub type Delivery {
   Delivered
   /// It is still tried.
@@ -60,7 +67,7 @@ pub type Delivery {
   Missed
 }
 
-/// `event` is the type that the message has, such as `turn.done`.
+/// One notice in the list. `event` is the type that the message has, such as `turn.done`.
 pub type Listed {
   Listed(
     number: Int,
@@ -76,6 +83,25 @@ pub type Listed {
 pub type Request {
   Request(url: String, headers: List(#(String, String)), body: String)
 }
+
+/// Why a program has not taken a message.
+pub type SendError =
+  ports.SendError
+
+/// The program answered with this status, which is not a 2xx one.
+pub const other_status = ports.OtherStatus
+
+/// The program took too long.
+pub const no_answer = ports.NoAnswer
+
+/// TLS failed.
+pub const certificate_refused = ports.CertificateRefused
+
+/// Nobody could be reached at the address.
+pub const no_connection = ports.NoConnection
+
+/// It ended before the answer was there.
+pub const connection_broke = ports.ConnectionBroke
 
 const queue = "webhooks"
 
@@ -93,7 +119,7 @@ const idle_ms = 1000
 pub const timeout_ms = 5000
 
 /// Hosts between commas, such as `hooks.example.com, *.example.org:8443`.
-pub fn read_hosts(setting: String) -> Result(Hosts, Nil) {
+pub fn read_hosts(setting: String) -> Result(Hosts, HostsError) {
   hosts.read(setting)
 }
 
@@ -216,7 +242,7 @@ pub fn drop_old(
 pub fn worker(
   db: pog.Connection,
   settings: Settings,
-  send: fn(Request) -> Result(Nil, String),
+  send: fn(Request) -> Result(Nil, SendError),
 ) -> jobs.Worker {
   use claim <- jobs.worker(queue:, lease_seconds:, idle_ms:)
   deliver(db, settings, send, claim.key)
@@ -226,12 +252,12 @@ pub fn worker(
 pub fn deliver(
   db: pog.Connection,
   settings: Settings,
-  send: fn(Request) -> Result(Nil, String),
+  send: fn(Request) -> Result(Nil, SendError),
   id: String,
 ) -> jobs.Outcome {
   case domain.read_id(id) {
-    Error(Nil) -> jobs.give_up("a job without a notice")
-    Ok(#(key_id, number)) -> {
+    None -> jobs.give_up("a job without a notice")
+    Some(#(key_id, number)) -> {
       let step =
         deliver_postgres.store(db, key_id, number)
         |> deliver_handler.handle(fn(message) {
@@ -251,11 +277,11 @@ fn request(
   settings: Settings,
   id: String,
   message: ports.Message,
-) -> Result(Request, String) {
+) -> Result(Request, SendError) {
   let ports.Message(notice:, url:, salt:, sent_at:) = message
   use _host <- result.map(
     hosts.check(url, settings.hosts)
-    |> result.replace_error("the host is not listed any more"),
+    |> result.replace_error(ports.HostNotListed),
   )
   let body = domain.body(notice)
   let secret = signature.secret(settings.secret, salt)

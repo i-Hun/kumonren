@@ -1,6 +1,7 @@
 //// Whoever wants to hear of the end of a turn, on a real PostgreSQL.
 
 import gleam/erlang/process
+import gleam/option.{type Option, None, Some}
 import sessions.{type Ending, type MessageStore, type TurnStore}
 import sessions/support
 import storage
@@ -8,11 +9,8 @@ import storage
 /// A store that tells the test what it tells, and answers `answer`.
 fn with_listener(
   answer: Result(Nil, storage.Failure),
-  run: fn(
-    TurnStore,
-    MessageStore,
-    fn() -> Result(#(String, String, Ending), Nil),
-  ) -> Nil,
+  run: fn(TurnStore, MessageStore, fn() -> Option(#(String, String, Ending))) ->
+    Nil,
 ) -> Nil {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
@@ -26,18 +24,20 @@ fn with_listener(
         answer
       },
     )
-  run(telling, messages, fn() { process.receive(told, within: 0) })
+  run(telling, messages, fn() {
+    process.receive(told, within: 0) |> option.from_result
+  })
 }
 
 /// Whether this is among what was told: other tests leave silent engines too.
 fn hears(
-  told: fn() -> Result(#(String, String, Ending), Nil),
+  told: fn() -> Option(#(String, String, Ending)),
   end: #(String, String, Ending),
 ) -> Bool {
   case told() {
-    Ok(other) if other == end -> True
-    Ok(_) -> hears(told, end)
-    Error(Nil) -> False
+    Some(other) if other == end -> True
+    Some(_) -> hears(told, end)
+    None -> False
   }
 }
 
@@ -59,10 +59,10 @@ pub fn every_end_is_told_once_test() -> Nil {
   let session = support.fresh("s")
   let done = support.claimed_turn(turns, messages, session, "answer me")
   assert complete(turns, done) == Ok(sessions.Completed)
-  assert told() == Ok(#(session, done, sessions.EndedDone))
+  assert told() == Some(#(session, done, sessions.EndedDone))
   // The engine did not hear the first answer.
   assert complete(turns, done) == Ok(sessions.CompletedBefore)
-  assert told() == Error(Nil)
+  assert told() == None
 
   let failed = support.claimed_turn(turns, messages, session, "fail")
   assert sessions.fail_turn(
@@ -72,7 +72,7 @@ pub fn every_end_is_told_once_test() -> Nil {
       code: "broken",
     )
     == Ok(sessions.TurnFailed)
-  assert told() == Ok(#(session, failed, sessions.EndedFailed))
+  assert told() == Some(#(session, failed, sessions.EndedFailed))
 }
 
 pub fn a_stopped_turn_is_told_when_it_ends_test() -> Nil {
@@ -83,16 +83,16 @@ pub fn a_stopped_turn_is_told_when_it_ends_test() -> Nil {
   }
   let held = support.claimed_turn(turns, messages, session, "stop me")
   assert stop(held) == Ok(sessions.StopAsked)
-  assert told() == Error(Nil)
+  assert told() == None
   assert sessions.confirm_stop(turns, turn_id: held, claim_number: 1)
     == Ok(sessions.StopConfirmed)
-  assert told() == Ok(#(session, held, sessions.EndedStopped))
+  assert told() == Some(#(session, held, sessions.EndedStopped))
 
   // Nobody holds this one.
   let sequence = support.message(messages, session, "never begun")
   let waiting = support.open_turn(turns, session, sequence)
   assert stop(waiting) == Ok(sessions.StoppedNow)
-  assert told() == Ok(#(session, waiting, sessions.EndedStopped))
+  assert told() == Some(#(session, waiting, sessions.EndedStopped))
 
   // The engine of this one is silent.
   let silent = support.fresh("s")

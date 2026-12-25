@@ -9,6 +9,7 @@ import mattermost/postgres as shared
 import pog
 import storage
 
+/// Drops the open codes of the person first: one works at a time.
 pub fn add_code(
   db: pog.Connection,
   person_id: String,
@@ -41,6 +42,7 @@ pub fn link(
   }
 }
 
+/// `None` for an account that nobody linked.
 pub fn person_of(
   db: pog.Connection,
   user_id: String,

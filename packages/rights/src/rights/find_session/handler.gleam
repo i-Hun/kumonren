@@ -5,11 +5,14 @@ import gleam/result
 import rights/domain
 import rights/ports
 
+/// The person and the name that they gave the conversation.
 pub type Command {
   /// `team` is the name of the team, none for a personal conversation.
   Command(person: String, name: String, team: Option(String))
 }
 
+/// Never starts a conversation. A name that somebody else uses is `NotFound`
+/// too.
 pub fn handle(
   store: ports.Store,
   command: Command,

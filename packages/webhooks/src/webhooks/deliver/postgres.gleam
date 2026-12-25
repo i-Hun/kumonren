@@ -8,8 +8,9 @@ import pog
 import storage
 import webhooks/deliver/sql
 import webhooks/domain
-import webhooks/ports.{type Standing, type Store}
+import webhooks/ports.{type Standing, type Store, type StoreError}
 
+/// The notice of a key with this number.
 pub fn store(db: pog.Connection, key_id: String, number: Int) -> Store {
   ports.Store(
     find: fn() { find(db, key_id, number) },
@@ -22,9 +23,9 @@ fn find(
   db: pog.Connection,
   key_id: String,
   number: Int,
-) -> Result(Standing, String) {
+) -> Result(Standing, StoreError) {
   use found <- result.try(
-    sql.find_notice(db, key_id, number) |> result.map_error(reason),
+    sql.find_notice(db, key_id, number) |> result.map_error(not_stored),
   )
   case found.rows {
     [row] ->
@@ -32,7 +33,7 @@ fn find(
         "delivered", _, _, _ -> Ok(ports.Delivered)
         "missed", _, _, _ -> Ok(ports.Missed)
         "held", _, _, _ -> Ok(ports.Held)
-        "due", Ok(state), Some(url), Some(salt) ->
+        "due", Some(state), Some(url), Some(salt) ->
           domain.Notice(
             key_id:,
             number:,
@@ -44,18 +45,18 @@ fn find(
           |> ports.Message(url:, salt:, sent_at: row.sent_at)
           |> ports.Due
           |> Ok
-        _, _, _, _ -> Error("a notice that cannot be read")
+        _, _, _, _ -> Error(ports.UnreadableNotice)
       }
-    _ -> Error("no such notice")
+    _ -> Error(ports.NoSuchNotice)
   }
 }
 
 fn kept(
   written: Result(pog.Returned(Nil), pog.QueryError),
-) -> Result(Nil, String) {
-  written |> result.replace(Nil) |> result.map_error(reason)
+) -> Result(Nil, StoreError) {
+  written |> result.replace(Nil) |> result.map_error(not_stored)
 }
 
-fn reason(error: pog.QueryError) -> String {
-  string.inspect(storage.failure(error))
+fn not_stored(error: pog.QueryError) -> StoreError {
+  ports.NotStored(string.inspect(storage.failure(error)))
 }

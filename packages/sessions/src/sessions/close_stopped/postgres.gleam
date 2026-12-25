@@ -10,6 +10,8 @@ import sessions/ports.{type StoreError}
 import sessions/store
 import storage
 
+/// Each call ends at most one turn. `None` when no stopped turn has a silent
+/// engine.
 pub fn adapter(
   db: pog.Connection,
   tell: store.Tell,

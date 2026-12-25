@@ -9,6 +9,7 @@ import history/read_result/sql
 import history/store
 import pog
 
+/// One event of any kind by its number.
 pub fn find(
   db: pog.Connection,
   turn_id: String,

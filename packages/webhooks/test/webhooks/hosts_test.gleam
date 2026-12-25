@@ -2,7 +2,7 @@
 
 import gleam/list
 import gleam/string
-import webhooks/hosts.{HostNotListed, InvalidUrl}
+import webhooks/hosts.{HostNotListed, InvalidUrl, NotAHost}
 
 fn check(url: String) -> Result(String, hosts.Refused) {
   let assert Ok(listed) =
@@ -61,5 +61,5 @@ pub fn a_wrong_list_is_refused_test() -> Nil {
     "https://hooks.example.com", "*", "*.", "a.*.com", ".example.com",
     "Hooks.example.com", "a:b", "a:1:2", "a b", ":80",
   ])
-  assert hosts.read(setting) == Error(Nil) as setting
+  assert hosts.read(setting) == Error(NotAHost(setting)) as setting
 }

@@ -5,12 +5,15 @@ import gleam/result
 import sandbox/domain.{type InvalidCommand, type Output}
 import sandbox/ports.{type Driver, type DriverError}
 
+/// Why there is no output. After an unavailable driver the command may have
+/// run.
 pub type Refusal {
   InvalidName
   InvalidCommand(InvalidCommand)
   Driver(DriverError)
 }
 
+/// The sandbox has to run: this never starts it.
 pub fn handle(
   driver: Driver,
   name: String,

@@ -18,6 +18,7 @@ import hub/spent_images
 import jobs
 import objects.{type Bucket}
 import pog
+import storage
 import usage
 import webhooks
 import wisp
@@ -45,6 +46,31 @@ const usual = 3
 /// How often a copy asks. Shorter than every period.
 const every_ms = 60_000
 
+/// Why a task did not do all of its work.
+pub type TaskFailure {
+  RequestsNotListed(storage.Failure)
+  NotReleased(usage.Refusal)
+  JobsNotDropped(jobs.Failure)
+  ImagesNotRemoved(spent_images.Failure)
+  StraysNotDeleted(objects.Failure)
+  ObjectsNotCopied(kept_objects.Failure)
+  NoticesNotDropped(storage.Failure)
+}
+
+/// For the log and the record of the job.
+pub fn task_failure_to_string(failure: TaskFailure) -> String {
+  case failure {
+    RequestsNotListed(failure) -> string.inspect(failure)
+    NotReleased(refusal) -> string.inspect(refusal)
+    JobsNotDropped(failure) -> string.inspect(failure)
+    ImagesNotRemoved(failure) -> spent_images.failure_to_string(failure)
+    StraysNotDeleted(failure) -> string.inspect(failure)
+    ObjectsNotCopied(failure) -> kept_objects.failure_to_string(failure)
+    NoticesNotDropped(failure) -> string.inspect(failure)
+  }
+}
+
+/// Work that comes back every period.
 pub type Task {
   Task(
     /// The queue of its jobs.
@@ -53,7 +79,7 @@ pub type Task {
     /// Of one period. The next period tries again anyway.
     attempts: Int,
     /// Returns how many records it changed.
-    run: fn(pog.Connection, Bucket) -> Result(Int, String),
+    run: fn(pog.Connection, Bucket) -> Result(Int, TaskFailure),
   )
 }
 
@@ -65,21 +91,23 @@ pub fn tasks() -> List(Task) {
     }),
     Task("maintenance_finished_jobs", day, usual, fn(db, _) {
       jobs.drop_finished(db, older_than_seconds: keep_jobs)
-      |> result.map_error(string.inspect)
+      |> result.map_error(JobsNotDropped)
     }),
     Task("maintenance_spent_images", hour, usual, fn(db, _) {
-      spent_images.remove(db)
+      spent_images.remove(db) |> result.map_error(ImagesNotRemoved)
     }),
     Task("maintenance_stray_objects", hour, usual, fn(db, bucket) {
       objects.sweep(db, bucket, older_than_seconds: stray_after)
-      |> result.map_error(string.inspect)
+      |> result.map_error(StraysNotDeleted)
     }),
     // After a change of the bucket one attempt may be too short for all. The next
     // one goes on where it was stopped.
-    Task("maintenance_copy_objects", hour, 10, kept_objects.copy),
+    Task("maintenance_copy_objects", hour, 10, fn(db, bucket) {
+      kept_objects.copy(db, bucket) |> result.map_error(ObjectsNotCopied)
+    }),
     Task("maintenance_old_notices", day, usual, fn(db, _) {
       webhooks.drop_old(db, older_than_seconds: keep_notices)
-      |> result.map_error(string.inspect)
+      |> result.map_error(NoticesNotDropped)
     }),
   ]
 }
@@ -88,10 +116,10 @@ pub fn tasks() -> List(Task) {
 pub fn release_unsent(
   db: pog.Connection,
   older_than_seconds older_than_seconds: Int,
-) -> Result(Int, String) {
+) -> Result(Int, TaskFailure) {
   use requests <- result.try(
     usage.unsent(db, older_than_seconds)
-    |> result.map_error(string.inspect),
+    |> result.map_error(RequestsNotListed),
   )
   let store = usage.postgres(db)
   // One bad record must not keep the money of the ones after it.
@@ -99,17 +127,17 @@ pub fn release_unsent(
     use #(released, failed), request_id <- list.fold(requests, #(0, None))
     case release(store, request_id) {
       Ok(count) -> #(released + count, failed)
-      Error(reason) -> #(released, option.or(failed, Some(reason)))
+      Error(failure) -> #(released, option.or(failed, Some(failure)))
     }
   }
   case failed {
     None -> Ok(released)
-    Some(reason) -> Error(reason)
+    Some(failure) -> Error(failure)
   }
 }
 
 /// How many holds this call returned.
-fn release(store: usage.Store, request_id: String) -> Result(Int, String) {
+fn release(store: usage.Store, request_id: String) -> Result(Int, TaskFailure) {
   case usage.release(store, request_id:) {
     Ok(usage.Done) -> Ok(1)
     // Another pass or a late sender was first.
@@ -128,7 +156,7 @@ fn release(store: usage.Store, request_id: String) -> Result(Int, String) {
     | Error(usage.UnknownRequest as refusal)
     | Error(usage.NotSent as refusal)
     | Error(usage.SettledDifferently as refusal)
-    | Error(usage.TryAgain as refusal) -> Error(string.inspect(refusal))
+    | Error(usage.TryAgain as refusal) -> Error(NotReleased(refusal))
   }
 }
 
@@ -152,7 +180,8 @@ pub fn worker(task: Task, db: pog.Connection, bucket: Bucket) -> jobs.Worker {
   use _ <- jobs.worker(queue: task.name, lease_seconds: 300, idle_ms: 5000)
   case task.run(db, bucket) {
     Ok(_) -> jobs.done
-    Error(reason) -> {
+    Error(failure) -> {
+      let reason = task_failure_to_string(failure)
       wisp.log_error(task.name <> " failed: " <> reason)
       jobs.retry(reason)
     }
@@ -167,6 +196,7 @@ pub fn supervised(
   supervision.worker(fn() { start(db, tasks, period_ms: every_ms) })
 }
 
+/// The same with another period, for tests.
 pub fn start(
   db: pog.Connection,
   tasks: List(Task),
@@ -198,13 +228,13 @@ fn ask_all(db: pog.Connection, tasks: List(Task)) -> Nil {
 }
 
 /// One line for each task: its last run and the newest error.
-pub fn report(db: pog.Connection, tasks: List(Task)) -> Result(String, String) {
+pub fn report(
+  db: pog.Connection,
+  tasks: List(Task),
+) -> Result(String, jobs.Failure) {
   use lines <- result.map(
     list.try_map(tasks, fn(task) {
-      use last <- result.map(
-        jobs.last_run(db, queue: task.name)
-        |> result.map_error(string.inspect),
-      )
+      use last <- result.map(jobs.last_run(db, queue: task.name))
       task.name
       <> case last {
         None -> ": not run"

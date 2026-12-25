@@ -10,6 +10,7 @@ import memory/ports
 import memory/postgres as shared
 import pog
 
+/// The oldest first. A record without a source is a defect.
 pub fn list(
   db: pog.Connection,
   person: String,

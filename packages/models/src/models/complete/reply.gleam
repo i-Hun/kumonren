@@ -13,14 +13,14 @@ import models/input
 /// as JSON: Erlang cannot decode huge numbers.
 pub const byte_limit = 1_000_000
 
+/// A reply with one choice. Tool names are still those of the wire.
 pub type Reply {
   Reply(
     model: String,
     content: String,
     reasoning: String,
     calls: List(input.ToolCall),
-    /// The output limit ended the reply.
-    cut: Bool,
+    finish: Finish,
     input_tokens: Int,
     output_tokens: Int,
     cache: domain.Cache,
@@ -34,17 +34,20 @@ pub type Usage {
 
 pub const no_usage = Usage(0, 0, domain.no_cache)
 
-pub fn parse(body: BitArray) -> Result(Reply, Nil) {
-  json.parse_bits(from: body, using: decoder()) |> result.replace_error(Nil)
+/// For a whole body that is no longer than `byte_limit`.
+pub fn parse(body: BitArray) -> Result(Reply, json.DecodeError) {
+  json.parse_bits(from: body, using: decoder())
 }
 
+/// The output is the JSON that `models.openai_provider` describes, with the
+/// tool names of the request.
 pub fn answer(reply: Reply, tools: List(input.Tool)) -> domain.Answer {
   let output =
     json.object([
       #("content", json.string(reply.content)),
       #("reasoning", json.string(reply.reasoning)),
       #("tool_calls", json.array(reply.calls, call_json(_, tools))),
-      #("cut", json.bool(reply.cut)),
+      #("cut", json.bool(reply.finish == Cut)),
     ])
   domain.Answer(
     model: reply.model,
@@ -80,9 +83,9 @@ fn decoder() -> Decoder(Reply) {
   )
   let Usage(input_tokens:, output_tokens:, cache:) =
     option.unwrap(usage, no_usage)
-  let #(content, reasoning, calls, cut) = case choices {
+  let #(content, reasoning, calls, finish) = case choices {
     [choice] -> choice
-    _ -> #("", "", [], False)
+    _ -> #("", "", [], Pending)
   }
   let reply =
     Reply(
@@ -90,7 +93,7 @@ fn decoder() -> Decoder(Reply) {
       content:,
       reasoning:,
       calls:,
-      cut:,
+      finish:,
       input_tokens:,
       output_tokens:,
       cache:,
@@ -101,15 +104,17 @@ fn decoder() -> Decoder(Reply) {
   }
 }
 
-fn choice_decoder() -> Decoder(#(String, String, List(input.ToolCall), Bool)) {
+fn choice_decoder() -> Decoder(#(String, String, List(input.ToolCall), Finish)) {
   use #(content, reasoning, calls) <- decode.field("message", message_decoder())
   use finish <- finish_reason()
-  decode.success(#(content, reasoning, calls, finish == Cut))
+  decode.success(#(content, reasoning, calls, finish))
 }
 
+/// Why the provider ended the reply. `Pending` means that it did not say.
 pub type Finish {
   Pending
   Stopped
+  /// The output limit ended the reply.
   Cut
 }
 

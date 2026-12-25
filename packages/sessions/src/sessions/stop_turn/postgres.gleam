@@ -10,6 +10,7 @@ import sessions/stop_turn/sql
 import sessions/store
 import storage
 
+/// From this commit on the engine can write nothing more to the turn.
 pub fn adapter(
   db: pog.Connection,
   tell: store.Tell,

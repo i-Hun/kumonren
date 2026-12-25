@@ -11,7 +11,7 @@ import people/vault
 
 fn store(calls: fake.Calls) -> ports.Store {
   ports.Store(..fake.store(calls), read_person: fn(_) {
-    Ok(Some(Known(fake.person, disabled: False, vouched: Some(0))))
+    Ok(Some(Known(fake.person, account: domain.Enabled, vouched: Some(0))))
   })
 }
 
@@ -58,7 +58,8 @@ pub fn a_foreign_or_repeated_return_goes_nowhere_test() -> Nil {
   let foreign = attempt.state(attempt.new())
   assert handler.handle(store(calls), provider, command(foreign))
     == Error(handler.NotYours)
-  let used = ports.Store(..store(calls), use_attempt: fn(_) { Ok(False) })
+  let used =
+    ports.Store(..store(calls), use_attempt: fn(_) { Ok(ports.RepeatedReturn) })
   assert keep(used, calls, Ok(fake.confirmed(Some("token-1"))))
     == Error(handler.NotYours)
   assert fake.calls(calls) == []
@@ -73,7 +74,7 @@ pub fn the_grant_of_another_person_is_refused_test() -> Nil {
   let moved = domain.Person(..fake.person, issuer: "https://old.example")
   let store =
     ports.Store(..store(calls), read_person: fn(_) {
-      Ok(Some(Known(moved, disabled: False, vouched: Some(0))))
+      Ok(Some(Known(moved, account: domain.Enabled, vouched: Some(0))))
     })
   assert keep(store, calls, Ok(fake.confirmed(Some("token-1"))))
     == Error(handler.Provider(ports.Untrusted("another person")))
@@ -94,7 +95,9 @@ pub fn nobody_disabled_or_withdrawn_keeps_none_test() -> Nil {
     |> keep(calls, answer)
   }
   assert known(None) == Error(handler.UnknownPerson)
-  assert known(Some(Known(fake.person, disabled: True, vouched: None)))
+  assert known(
+      Some(Known(fake.person, account: domain.Disabled, vouched: None)),
+    )
     == Error(handler.Disabled)
   assert !list.contains(fake.calls(calls), "give_grant")
   let store = store(calls)

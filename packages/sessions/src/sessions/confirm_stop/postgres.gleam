@@ -8,6 +8,7 @@ import sessions/ports.{type StoreError, StoreRefused}
 import sessions/store
 import storage
 
+/// Ends the turn as stopped by its engine, in one transaction.
 pub fn adapter(
   db: pog.Connection,
   tell: store.Tell,

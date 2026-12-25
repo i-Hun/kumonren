@@ -6,6 +6,7 @@ import gleam/result
 import mcp_hub/domain
 import mcp_hub/ports
 
+/// `granted_tools` are those of the token of the turn.
 pub type Command {
   Command(
     turn_id: String,
@@ -15,10 +16,13 @@ pub type Command {
   )
 }
 
+/// `content` is JSON with the allowed fields only; `sha256` is of the whole
+/// body.
 pub type Document {
   Document(name: String, sha256: String, content: String)
 }
 
+/// Why the turn did not get the document.
 pub type Refusal {
   /// Not the read tool, or the turn was not granted it.
   ToolDenied
@@ -29,6 +33,7 @@ pub type Refusal {
   Failed(detail: String)
 }
 
+/// From now on the turn may cite this document.
 pub fn handle(
   store: ports.DocumentStore,
   command: Command,

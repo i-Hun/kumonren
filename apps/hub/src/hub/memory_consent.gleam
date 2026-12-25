@@ -7,8 +7,10 @@ import gleam/json
 import gleam/list
 import history.{type Event, ModelReply, Said, ToolResult}
 
+/// The model calls the tool that searches by this name.
 pub const recall_tool = "recall"
 
+/// The model calls the tool that writes by this name.
 pub const remember_tool = "remember"
 
 /// What `recall` answers when there is no record.

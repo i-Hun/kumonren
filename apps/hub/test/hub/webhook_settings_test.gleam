@@ -16,7 +16,7 @@ fn read(
   more: List(#(String, String)),
 ) -> Result(Option(webhooks.Settings), config.ConfigError) {
   let values = dict.from_list(list.append(support.settings(), more))
-  case config.read(dict.get(values, _)) {
+  case config.read(fn(name) { dict.get(values, name) |> option.from_result }) {
     Ok(config) -> Ok(config.webhooks)
     Error(error) -> Error(error)
   }

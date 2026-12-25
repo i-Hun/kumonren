@@ -16,6 +16,7 @@ pub type Address {
   )
 }
 
+/// Replaces the address of the key, if it has one.
 pub fn turn_on(
   db: pog.Connection,
   key_id: String,
@@ -27,6 +28,7 @@ pub fn turn_on(
   |> result.map_error(storage.failure)
 }
 
+/// A repeat changes nothing.
 pub fn turn_off(
   db: pog.Connection,
   key_id: String,
@@ -43,6 +45,7 @@ pub fn turn_off_every(db: pog.Connection) -> Result(Int, storage.Failure) {
   |> result.map_error(storage.failure)
 }
 
+/// None while the address is off.
 pub fn read(
   db: pog.Connection,
   key_id: String,

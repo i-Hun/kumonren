@@ -1,6 +1,7 @@
 //// The slice with a fake store and a fake program. No database, no network.
 
 import gleam/erlang/process
+import gleam/list
 import webhooks/deliver/handler
 import webhooks/domain
 import webhooks/ports.{type Message, type Store, Message, Store}
@@ -23,7 +24,7 @@ const message =
 /// What the store and the program were asked to do, in order.
 fn asked(
   store: Store,
-  answer: Result(Nil, String),
+  answer: Result(Nil, ports.SendError),
 ) -> #(handler.Step, List(String)) {
   let calls = process.new_subject()
   let watched =
@@ -55,7 +56,7 @@ fn all(calls: process.Subject(String)) -> List(String) {
   }
 }
 
-fn store(found: Result(ports.Standing, String)) -> Store {
+fn store(found: Result(ports.Standing, ports.StoreError)) -> Store {
   Store(find: fn() { found }, delivered: fn() { Ok(Nil) }, failed: fn(_) {
     Ok(Nil)
   })
@@ -67,16 +68,22 @@ pub fn a_message_that_was_taken_is_finished_test() -> Nil {
 }
 
 pub fn a_message_that_was_not_taken_goes_again_test() -> Nil {
-  assert asked(store(Ok(ports.Due(message))), Error("HTTP 500"))
+  assert asked(store(Ok(ports.Due(message))), Error(ports.OtherStatus(500)))
     == #(handler.Later("HTTP 500"), ["sent", "failed"])
 }
 
 /// The program may get it twice, but never not at all.
 pub fn a_record_that_is_lost_sends_the_message_again_test() -> Nil {
   let due = store(Ok(ports.Due(message)))
-  assert asked(Store(..due, delivered: fn() { Error("away") }), Ok(Nil))
+  assert asked(
+      Store(..due, delivered: fn() { Error(ports.NotStored("away")) }),
+      Ok(Nil),
+    )
     == #(handler.Later("away"), ["sent", "delivered"])
-  assert asked(Store(..due, failed: fn(_) { Error("away") }), Error("HTTP 500"))
+  assert asked(
+      Store(..due, failed: fn(_) { Error(ports.NotStored("away")) }),
+      Error(ports.OtherStatus(500)),
+    )
     == #(handler.Later("HTTP 500; away"), ["sent", "failed"])
 }
 
@@ -86,5 +93,29 @@ pub fn nothing_else_is_sent_test() -> Nil {
     == #(handler.GaveUp("a day has passed"), [])
   assert asked(store(Ok(ports.Held)), Ok(Nil))
     == #(handler.Later("the address is off or has just failed"), [])
-  assert asked(store(Error("away")), Ok(Nil)) == #(handler.Later("away"), [])
+  assert asked(store(Error(ports.NotStored("away"))), Ok(Nil))
+    == #(handler.Later("away"), [])
+}
+
+/// The operator reads these with the job.
+pub fn each_reason_is_kept_in_words_test() -> Nil {
+  let due = store(Ok(ports.Due(message)))
+  list.each(
+    [
+      #(ports.HostNotListed, "the host is not listed any more"),
+      #(ports.OtherStatus(404), "HTTP 404"),
+      #(ports.NoAnswer, "no answer in time"),
+      #(ports.CertificateRefused, "the certificate was refused"),
+      #(ports.NoConnection, "no connection"),
+      #(ports.ConnectionBroke, "the connection broke"),
+    ],
+    fn(one) {
+      assert asked(due, Error(one.0))
+        == #(handler.Later(one.1), ["sent", "failed"])
+    },
+  )
+  assert asked(store(Error(ports.NoSuchNotice)), Ok(Nil))
+    == #(handler.Later("no such notice"), [])
+  assert asked(store(Error(ports.UnreadableNotice)), Ok(Nil))
+    == #(handler.Later("a notice that cannot be read"), [])
 }

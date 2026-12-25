@@ -10,6 +10,7 @@ import gleam/result
 import gleam/string
 import gleam/uri.{Uri}
 
+/// A host that notices may go to.
 pub opaque type Host {
   Host(name: String, reach: Reach, port: Option(Int))
 }
@@ -20,6 +21,13 @@ type Reach {
   NamesBelow
 }
 
+/// Why a setting is no list of hosts.
+pub type HostsError {
+  /// Such as an address with a path, or a name with odd characters.
+  NotAHost(entry: String)
+}
+
+/// Why notices may not go to an address.
 pub type Refused {
   /// Not an HTTP address that every reader understands in the same way.
   InvalidUrl
@@ -32,25 +40,30 @@ const name_characters = "abcdefghijklmnopqrstuvwxyz0123456789-."
 
 /// Hosts between commas, such as `hooks.example.com, *.example.org:8443`. One
 /// without a port stands for the usual port of HTTPS or HTTP.
-pub fn read(setting: String) -> Result(List(Host), Nil) {
+pub fn read(setting: String) -> Result(List(Host), HostsError) {
   string.split(setting, ",")
   |> list.map(string.trim)
   |> list.filter(fn(entry) { entry != "" })
   |> list.try_map(read_host)
 }
 
-fn read_host(entry: String) -> Result(Host, Nil) {
-  let #(reach, entry) = case entry {
+fn read_host(entry: String) -> Result(Host, HostsError) {
+  let #(reach, place) = case entry {
     "*." <> name -> #(NamesBelow, name)
     _ -> #(ItAlone, entry)
   }
-  use #(name, port) <- result.try(case string.split(entry, ":") {
+  use #(name, port) <- result.try(case string.split(place, ":") {
     [name] -> Ok(#(name, None))
     [name, port] ->
-      int.parse(port) |> result.map(fn(port) { #(name, Some(port)) })
-    _ -> Error(Nil)
+      int.parse(port)
+      |> result.map(fn(port) { #(name, Some(port)) })
+      |> result.replace_error(NotAHost(entry))
+    _ -> Error(NotAHost(entry))
   })
-  use <- bool.guard(!is_name(name) || string.starts_with(name, "."), Error(Nil))
+  use <- bool.guard(
+    !is_name(name) || string.starts_with(name, "."),
+    Error(NotAHost(entry)),
+  )
   Ok(Host(name:, reach:, port:))
 }
 

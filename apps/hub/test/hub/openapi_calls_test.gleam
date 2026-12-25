@@ -6,7 +6,7 @@
 import gleam/http.{Get, Post}
 import gleam/json
 import gleam/list
-import gleam/option.{None}
+import gleam/option.{None, Some}
 import gleam/string
 import hub/agent_support
 import hub/api_session_support
@@ -380,7 +380,7 @@ fn read_board(of: Operation) -> Nil {
   let title = support.fresh("Open")
   tool([#("action", "add"), #("title", title), #("body", "Text")])
   let added = tool([#("action", "add"), #("title", "Closed")])
-  let assert Ok(id) = openapi.get(openapi.parse(added), ["task", "id"])
+  let assert Some(id) = openapi.get(openapi.parse(added), ["task", "id"])
   let assert openapi.Text(id) = id
   tool([#("action", "done"), #("task", id)])
   let board = openapi_calls.get("/api/v1/board")

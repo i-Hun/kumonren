@@ -14,7 +14,7 @@ import people/vault
 type Case {
   Case(
     person: domain.Person,
-    disabled: Bool,
+    account: domain.Account,
     vouched: Option(Int),
     grant: ports.Grant,
     /// What another caller did, if one came first.
@@ -27,7 +27,7 @@ type Case {
 const ada =
   Case(
     person: fake.person,
-    disabled: False,
+    account: domain.Enabled,
     vouched: Some(5000),
     grant: ports.Given,
     before: None,
@@ -92,7 +92,7 @@ fn run(
     ports.Store(..fake.store(calls), grants:, read_person: fn(_) {
       let assert Ok(age) = process.receive(vouched, 0)
       process.send(vouched, age)
-      Ok(Some(Known(given.person, given.disabled, age)))
+      Ok(Some(Known(given.person, given.account, age)))
     })
     |> change
   let provider =
@@ -173,7 +173,7 @@ pub fn the_answer_of_somebody_else_counts_test() -> Nil {
     decide_with(Case(..ada, before: Some(ports.Busy)), fn(store) {
       ports.Store(..store, read_person: fn(_) {
         let assert Ok(age) = process.receive(words, 0)
-        Ok(Some(Known(fake.person, False, age)))
+        Ok(Some(Known(fake.person, domain.Enabled, age)))
       })
     })
   assert outcome.start == Ok(handler.MayStart)
@@ -192,7 +192,7 @@ pub fn without_a_grant_only_an_open_browser_vouches_test() -> Nil {
 
 pub fn an_administrator_wins_over_everything_test() -> Nil {
   use vouched <- list.each([Some(0), Some(5000), None])
-  assert decide(Case(..ada, disabled: True, vouched:))
+  assert decide(Case(..ada, account: domain.Disabled, vouched:))
     == Outcome(Error(handler.Disabled), Ok(False), [])
 }
 
