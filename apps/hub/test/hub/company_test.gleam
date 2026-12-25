@@ -42,7 +42,7 @@ pub fn nothing_set_means_one_local_user_test() -> Nil {
 }
 
 pub fn a_company_has_its_provider_test() -> Nil {
-  let assert Ok(Some(Company(settings: found, door: _))) =
+  let assert Ok(Some(Company(settings: found, ..))) =
     read([#("KUMONREN_OIDC_SCOPES", "offline_access email"), ..settings])
   assert found
     == people.Settings(
@@ -58,7 +58,7 @@ pub fn a_company_has_its_provider_test() -> Nil {
 }
 
 pub fn a_provider_gets_more_parameters_and_must_say_a_claim_test() -> Nil {
-  let assert Ok(Some(Company(settings: found, door:))) =
+  let assert Ok(Some(Company(settings: found, door:, ..))) =
     read([
       #("KUMONREN_ADMISSION", "approval"),
       #("KUMONREN_FIRST_ADMINISTRATOR", "subject-1"),

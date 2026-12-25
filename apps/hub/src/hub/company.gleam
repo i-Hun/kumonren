@@ -11,6 +11,7 @@ import gleam/result
 import gleam/string
 import hub/routes
 import people
+import rights
 
 /// The setting that is wrong. Its value is not told, because it may be a
 /// secret.
@@ -22,7 +23,32 @@ pub type Problem {
 }
 
 pub type Company {
-  Company(settings: people.Settings, door: people.Door)
+  Company(
+    settings: people.Settings,
+    door: people.Door,
+    /// The copy of the company directory, when it is on. `hub/scim_setting`
+    /// reads it.
+    scim: Option(Scim),
+  )
+}
+
+/// The settings of the copy of the company directory (ADR-0091).
+pub type Scim {
+  Scim(
+    /// The key of the directory, and of nothing else.
+    token: String,
+    /// The provider whose people the directory names.
+    issuer: String,
+    /// The claim of an ID token that holds what the directory sends as
+    /// `externalId`.
+    claim: String,
+    /// The role that a group gives, by the name of the group in lower case.
+    groups: List(#(String, rights.Grant)),
+  )
+}
+
+pub fn scim(company: Option(Company)) -> Option(Scim) {
+  option.then(company, fn(company) { company.scim })
 }
 
 type Get =
@@ -106,7 +132,7 @@ pub fn read(get: Get) -> Result(Option(Company), Problem) {
     Some(issuer) -> {
       use settings <- result.try(settings(get, issuer))
       use door <- result.map(admission(get))
-      Some(Company(settings:, door:))
+      Some(Company(settings:, door:, scim: None))
     }
   }
 }

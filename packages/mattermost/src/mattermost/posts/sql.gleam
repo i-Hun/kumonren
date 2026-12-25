@@ -69,6 +69,50 @@ on conflict (post_id) do nothing;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `ask_again` query
+/// defined in `./src/mattermost/posts/sql/ask_again.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type AskAgainRow {
+  AskAgainRow(channel_id: String, since_ms: Int)
+}
+
+/// The channels that were read, and from when on each is asked for what was
+/// written while nothing was delivered: from a minute before the last message
+/// that was read, and never more than a day back.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn ask_again(
+  db: pog.Connection,
+) -> Result(pog.Returned(AskAgainRow), pog.QueryError) {
+  let decoder = {
+    use channel_id <- decode.field(0, decode.string)
+    use since_ms <- decode.field(1, decode.int)
+    decode.success(AskAgainRow(channel_id:, since_ms:))
+  }
+
+  "-- The channels that were read, and from when on each is asked for what was
+-- written while nothing was delivered: from a minute before the last message
+-- that was read, and never more than a day back.
+select
+  channel_id,
+  coalesce(
+    greatest(
+      cursor_ms - 60000,
+      (extract(epoch from clock_timestamp()) * 1000)::bigint - 86400000),
+    0) as since_ms
+from mattermost.channel
+order by cursor_ms desc;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// The card that the person got last.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of

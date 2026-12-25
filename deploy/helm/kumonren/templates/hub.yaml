@@ -14,6 +14,8 @@ spec:
     metadata:
       labels:
         {{- include "kumonren.hub" . | nindent 8 }}
+        kumonren.dev/metrics: "true"
+      {{- include "kumonren.scrape" . | nindent 6 }}
     spec:
       automountServiceAccountToken: false
       {{- include "kumonren.pod" . | nindent 6 }}
@@ -115,6 +117,7 @@ spec:
           image: {{ .Values.images.hub | quote }}
           {{- include "kumonren.container" . | nindent 10 }}
           env:
+            {{- include "kumonren.metricsEnv" . | nindent 12 }}
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef: {name: {{ .Values.secret | quote }}, key: DATABASE_URL}
@@ -166,7 +169,7 @@ spec:
             - {name: KUMONREN_AUDIT_URL, value: {{ .url | quote }}}
             {{- end }}
             {{- end }}
-            {{- range list "KUMONREN_CLAIM_SECONDS" "KUMONREN_MODEL_IMAGE_TOKENS" "KUMONREN_PROMPT_CACHE" "KUMONREN_CACHED_INPUT_PRICE" "KUMONREN_CACHE_WRITE_PRICE" "KUMONREN_TURN_KEY_OTHER" "KUMONREN_SEND_URL" "KUMONREN_APPROVAL_SECONDS" "KUMONREN_MATTERMOST_URL" "KUMONREN_MATTERMOST_TOKEN" "KUMONREN_SLACK_APP_TOKEN" "KUMONREN_SLACK_BOT_TOKEN" "KUMONREN_TELEGRAM_TOKEN" "KUMONREN_WEBHOOK_HOSTS" "KUMONREN_WEBHOOK_SECRET" "KUMONREN_S3_OLD_URL" "KUMONREN_S3_OLD_REGION" "KUMONREN_S3_OLD_BUCKET" "KUMONREN_S3_OLD_ACCESS_KEY" "KUMONREN_S3_OLD_SECRET_KEY" "KUMONREN_TRANSCRIPTION_URL" "KUMONREN_TRANSCRIPTION_KEY" "KUMONREN_TRANSCRIPTION_MODEL" "KUMONREN_TRANSCRIPTION_PRICE" }}
+            {{- range list "KUMONREN_CLAIM_SECONDS" "KUMONREN_MODEL_IMAGE_TOKENS" "KUMONREN_PROMPT_CACHE" "KUMONREN_CACHED_INPUT_PRICE" "KUMONREN_CACHE_WRITE_PRICE" "KUMONREN_TURN_KEY_OTHER" "KUMONREN_SEND_URL" "KUMONREN_APPROVAL_SECONDS" "KUMONREN_MATTERMOST_URL" "KUMONREN_MATTERMOST_TOKEN" "KUMONREN_SLACK_APP_TOKEN" "KUMONREN_SLACK_BOT_TOKEN" "KUMONREN_TELEGRAM_TOKEN" "KUMONREN_DISCORD_TOKEN" "KUMONREN_WEBHOOK_HOSTS" "KUMONREN_WEBHOOK_SECRET" "KUMONREN_S3_OLD_URL" "KUMONREN_S3_OLD_REGION" "KUMONREN_S3_OLD_BUCKET" "KUMONREN_S3_OLD_ACCESS_KEY" "KUMONREN_S3_OLD_SECRET_KEY" "KUMONREN_TRANSCRIPTION_URL" "KUMONREN_TRANSCRIPTION_KEY" "KUMONREN_TRANSCRIPTION_MODEL" "KUMONREN_TRANSCRIPTION_PRICE" }}
             - name: {{ . }}
               valueFrom:
                 secretKeyRef: {name: {{ $.Values.secret | quote }}, key: {{ . }}, optional: true}
@@ -181,6 +184,9 @@ spec:
               valueFrom:
                 secretKeyRef: {name: {{ $.Values.secret | quote }}, key: {{ . }}, optional: true}
             {{- end }}
+            - name: KUMONREN_SKILL_GIT_HOSTS
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMONREN_SKILL_GIT_HOSTS, optional: true}
             {{- if .Values.hub.reportsConfigMap }}
             - {name: KUMONREN_REPORT_A, value: {{ printf "/reports/%s" (index .Values.hub.reportKeys 0) | quote }}}
             - {name: KUMONREN_REPORT_B, value: {{ printf "/reports/%s" (index .Values.hub.reportKeys 1) | quote }}}
@@ -219,8 +225,11 @@ spec:
           {{- end }}
           ports:
             - {name: http, containerPort: 4000}
+            {{- include "kumonren.metricsPort" . | nindent 12 }}
+          # Not ready without the database. A restart would not bring it back, so
+          # liveness does not ask for it.
           readinessProbe:
-            httpGet: {path: /healthz, port: http}
+            httpGet: {path: /readyz, port: metrics}
             periodSeconds: 5
           livenessProbe:
             httpGet: {path: /healthz, port: http}
@@ -298,4 +307,6 @@ spec:
   ingress:
     - ports:
         - {protocol: TCP, port: http}
+        # For the operator and the probes.
+        - {protocol: TCP, port: metrics}
 {{- end }}

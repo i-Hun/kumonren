@@ -17,7 +17,7 @@ fn shown(id: String, image: String) -> List(Event) {
 }
 
 fn limits(image_tokens: Int) -> planner.Limits {
-  Limits(10_000, 1000, image_tokens)
+  Limits(10_000, 1000, image_tokens, 10_000)
 }
 
 fn plan(events: List(Event)) -> #(List(Message), Int) {

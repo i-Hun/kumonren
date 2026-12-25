@@ -6,7 +6,9 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
-import hub/company.{type Company, type Problem, Invalid, Missing}
+import hub/company.{
+  type Company, type Problem, type Scim, Invalid, Missing, Scim,
+}
 import rights
 
 const token_name = "KUMONREN_SCIM_TOKEN"
@@ -18,22 +20,26 @@ const groups_name = "KUMONREN_SCIM_GROUPS"
 
 const token_minimum = 32
 
-pub type Scim {
-  Scim(
-    /// The key of the directory, and of nothing else.
-    token: String,
-    /// The provider whose people the directory names.
-    issuer: String,
-    /// The claim of an ID token that holds what the directory sends as
-    /// `externalId`.
-    claim: String,
-    /// The role that a group gives, by the name of the group in lower case.
-    groups: List(#(String, rights.Grant)),
-  )
+/// The directory is off without a token. The answer is the company with its
+/// settings, and `secrets` with the secrets of sign-in and of the directory:
+/// no two settings may hold the same one.
+pub fn read(
+  get: fn(String) -> Option(String),
+  company: Option(Company),
+  secrets: List(String),
+) -> Result(#(Option(Company), List(String)), Problem) {
+  use secrets <- result.try(company.secrets(company, secrets))
+  use scim <- result.map(directory(get, company, secrets))
+  case company, scim {
+    Some(company), Some(scim) -> #(
+      Some(company.Company(..company, scim: Some(scim))),
+      [scim.token, ..secrets],
+    )
+    _, _ -> #(company, secrets)
+  }
 }
 
-/// Off without a token. `secrets` may not be the token too.
-pub fn read(
+fn directory(
   get: fn(String) -> Option(String),
   company: Option(Company),
   secrets: List(String),

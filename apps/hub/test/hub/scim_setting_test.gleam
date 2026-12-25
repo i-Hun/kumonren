@@ -1,7 +1,8 @@
 import gleam/list
 import gleam/option.{type Option, None, Some}
-import hub/company.{Company, Invalid, Missing}
-import hub/scim_setting.{Scim}
+import gleam/result
+import hub/company.{Company, Invalid, Missing, Scim}
+import hub/scim_setting
 import people
 import rights
 
@@ -21,17 +22,22 @@ fn company() -> Option(company.Company) {
       required_claim: None,
       grant_secret: "0123456789abcdef0123456789abcdef",
     )
-  Some(Company(settings:, door: people.Everybody(first_administrator: None)))
+  Some(Company(
+    settings:,
+    door: people.Everybody(first_administrator: None),
+    scim: None,
+  ))
 }
 
 fn read(
   values: List(#(String, String)),
-) -> Result(Option(scim_setting.Scim), company.Problem) {
+) -> Result(Option(company.Scim), company.Problem) {
   scim_setting.read(
     fn(name) { list.key_find(values, name) |> option.from_result },
     company(),
     ["another secret of 32 characters!"],
   )
+  |> result.map(fn(read) { company.scim(read.0) })
 }
 
 pub fn the_directory_is_off_without_a_key_of_its_own_test() -> Nil {
@@ -54,6 +60,10 @@ pub fn a_directory_needs_a_company_provider_test() -> Nil {
   }
   assert scim_setting.read(get, None, [])
     == Error(Missing("KUMONREN_OIDC_ISSUER"))
+  // The key of the directory is one of the secrets that no other may repeat.
+  let assert Ok(#(Some(found), [first, ..])) =
+    scim_setting.read(get, company(), [])
+  assert first == token && option.is_some(found.scim)
 }
 
 pub fn groups_give_roles_test() -> Nil {

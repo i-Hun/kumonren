@@ -11,11 +11,11 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import hub/company.{type Scim}
 import hub/context.{type Context}
 import hub/directory_sync
 import hub/record
 import hub/scim_reply
-import hub/scim_setting.{type Scim}
 import hub/scim_wire
 import pog
 import storage

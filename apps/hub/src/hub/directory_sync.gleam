@@ -10,9 +10,8 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
-import hub/company.{type Company} as hub_company
+import hub/company.{type Company, type Scim} as hub_company
 import hub/key_revocation
-import hub/scim_setting.{type Scim}
 import mcp_hub
 import people
 import pog
@@ -67,9 +66,8 @@ pub fn release(
 pub fn provider(
   db: pog.Connection,
   company: Option(Company),
-  scim: Option(Scim),
 ) -> Option(people.Provider) {
-  case company, scim {
+  case company, hub_company.scim(company) {
     Some(company), Some(scim) if scim.claim != "sub" ->
       Some(
         people.observed_provider(

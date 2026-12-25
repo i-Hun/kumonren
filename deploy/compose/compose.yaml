@@ -131,6 +131,7 @@ services:
       KUMONREN_LAUNCHER_URL: http://launcher:4100
       # Without a receiver there is no tool `send`.
       KUMONREN_SEND_URL: ${KUMONREN_SEND_URL:-}
+      KUMONREN_SKILL_GIT_HOSTS: ${KUMONREN_SKILL_GIT_HOSTS:-}
       KUMONREN_APPROVAL_SECONDS: ${KUMONREN_APPROVAL_SECONDS:-3600}
       KUMONREN_AUTONOMY: ${KUMONREN_AUTONOMY:-full}
       # Without both there is no Mattermost bot.
@@ -141,6 +142,8 @@ services:
       KUMONREN_SLACK_BOT_TOKEN: ${KUMONREN_SLACK_BOT_TOKEN:-}
       # Or the bot of Telegram, with the token that BotFather gave.
       KUMONREN_TELEGRAM_TOKEN: ${KUMONREN_TELEGRAM_TOKEN:-}
+      # Or the bot of Discord, with the token of the bot of an application.
+      KUMONREN_DISCORD_TOKEN: ${KUMONREN_DISCORD_TOKEN:-}
       # Hosts at which programs may hear of their turns, such as
       # hooks.example.com,*.example.org:8443. Without any nobody hears. They
       # need the secret, which signs the messages.

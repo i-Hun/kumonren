@@ -13,11 +13,11 @@ import gleam/result
 import gleam/string
 import gleam/uri
 import hub/api_session_support.{Browser}
+import hub/company.{Scim}
 import hub/company_people
 import hub/context.{type Context, Context}
 import hub/directory_sync
 import hub/key_support
-import hub/scim_setting.{Scim}
 import hub/support
 import people
 import pog

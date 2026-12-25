@@ -24,6 +24,7 @@ import hub/model_setting.{type Model}
 import hub/objects_setting
 import hub/reports
 import hub/scim_setting
+import hub/skill_source
 import hub/traces/settings as traces_settings
 import hub/transcription_setting
 import hub/turn_key_setting
@@ -43,8 +44,6 @@ pub type Config {
     /// Where the people of a company sign in and who may enter. Without it the
     /// browser too takes the token of the local user.
     company: Option(company.Company),
-    /// The copy of the company directory, when it is on.
-    scim: Option(scim_setting.Scim),
     /// Bearer token with which an engine claims turns.
     engine_token: String,
     /// Signs the token of one turn, and accepts one more key while keys change.
@@ -85,6 +84,8 @@ pub type Config {
     autonomy: Autonomy,
     mattermost: Option(mattermost_settings.Settings),
     mcp: Option(mcp_settings.Settings),
+    /// Hosts besides the public ones that skills may be imported from.
+    skill_hosts: List(#(String, skill_source.Forge)),
     airflow: airflow.Servers,
     /// Where programs may hear of their turns, or nobody hears.
     webhooks: Option(webhooks.Settings),
@@ -161,16 +162,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     turn_key_setting.read(get, [access_token, engine_token])
     |> result.map_error(problem),
   )
-  use secrets <- result.try(
-    company.secrets(company, secrets) |> result.map_error(problem),
-  )
-  use scim <- result.try(
+  use #(company, secrets) <- result.try(
     scim_setting.read(get, company, secrets) |> result.map_error(problem),
   )
-  let secrets = case scim {
-    Some(scim) -> [scim.token, ..secrets]
-    None -> secrets
-  }
   use turn_seconds <- result.try(seconds(
     get,
     "KUMONREN_TURN_SECONDS",
@@ -214,6 +208,12 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   )
   use mcp <- result.try(
     mcp_settings.read(get, secrets) |> result.map_error(problem),
+  )
+  use skill_hosts <- result.try(
+    skill_source.parse_hosts(
+      get("KUMONREN_SKILL_GIT_HOSTS") |> option.unwrap(""),
+    )
+    |> result.replace_error(Invalid("KUMONREN_SKILL_GIT_HOSTS")),
   )
   use airflow <- result.try(
     airflow_setting.read(get) |> result.map_error(problem),
@@ -263,7 +263,6 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     database_url:,
     access_token:,
     company:,
-    scim:,
     engine_token:,
     turn_key:,
     turn_seconds:,
@@ -295,6 +294,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     transcriber:,
     traces:,
     audit_url:,
+    skill_hosts:,
     bind:,
     port:,
   )

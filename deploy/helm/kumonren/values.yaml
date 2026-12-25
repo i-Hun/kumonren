@@ -61,6 +61,8 @@
 #     with a silent engine
 #   KUMONREN_UI_DIR   set by the image: the web interface under /app
 #   KUMONREN_SEND_URL   optional: the receiver of the tool `send`; without it no tool
+#   KUMONREN_SKILL_GIT_HOSTS optional: `host=gitlab,other=gitea`, hosts besides
+#                      github.com and gitlab.com to import skills from
 #   KUMONREN_APPROVAL_SECONDS   optional, 1 to 604800, 3600 without it
 #   KUMONREN_TRANSCRIPTION_URL, KUMONREN_TRANSCRIPTION_KEY,
 #     KUMONREN_TRANSCRIPTION_MODEL, KUMONREN_TRANSCRIPTION_PRICE   optional, all or
@@ -75,6 +77,8 @@
 #     (docs/adr/0086-slack-direct-messages.md)
 #   KUMONREN_TELEGRAM_TOKEN   optional, without Mattermost and Slack: the token
 #     of the Telegram bot (docs/adr/0093-telegram-direct-messages.md)
+#   KUMONREN_DISCORD_TOKEN   optional, without the other chats: the token of
+#     the bot of a Discord application (docs/adr/0097-discord-direct-messages.md)
 #   KUMONREN_WEBHOOK_HOSTS, KUMONREN_WEBHOOK_SECRET   optional: the hosts
 #     at which programs may hear of their turns. They need the second, one more such
 #     random value, for the signatures (docs/adr/0067-notifications-for-programs.md).
@@ -268,6 +272,21 @@ engine:
   resources:
     requests: {cpu: 50m, memory: 128Mi}
     limits: {memory: 512Mi}
+
+# The hub, engine and launcher serve /metrics for Prometheus on port 9464, inside
+# the cluster only: nobody signs in there. No label carries anything about a
+# person. Chart and hosts of a monitoring stack are yours; these settings only
+# tell it where to look. The last two need the Prometheus Operator.
+metrics:
+  # prometheus.io/scrape annotations on the pods.
+  annotations: false
+  # A PodMonitor for the three.
+  podMonitor: false
+  # A PrometheusRule with the alerts of alerts.yaml.
+  rules: false
+  # Labels that your Prometheus selects the two objects by, such as
+  # {release: monitoring}.
+  labels: {}
 
 # Enable the launcher to give the personal agent a sandbox for commands and files.
 # Agents of teams need it. Without it the personal agent has only the tools of the

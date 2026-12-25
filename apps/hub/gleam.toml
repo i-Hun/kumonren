@@ -30,6 +30,7 @@ identity = { path = "../../packages/identity" }
 mcp_calls = { path = "../../packages/mcp_calls" }
 mcp_hub = { path = "../../packages/mcp_hub" }
 memory = { path = "../../packages/memory" }
+metrics = { path = "../../packages/metrics" }
 models = { path = "../../packages/models" }
 objects = { path = "../../packages/objects" }
 mattermost = { path = "../../packages/mattermost" }

@@ -26,8 +26,7 @@ import sandbox/stop_sandbox/handler as stop_sandbox
 pub type Driver =
   ports.Driver
 
-/// What a sandbox is now. `Changing` is on its way to another state; `Broken`
-/// comes back with `start`.
+/// `Changing` is on its way to another state; `Broken` comes back with `start`.
 pub type State {
   Absent
   Running
@@ -36,8 +35,7 @@ pub type State {
   Broken
 }
 
-/// What the command left behind. `extent` says whether the end of the text is
-/// missing.
+/// What the command left behind. `extent` tells if the end of `text` is gone.
 pub type Output {
   /// `text` holds standard output and errors together.
   Output(text: String, exit_code: Int, ending: Ending, extent: Extent)
@@ -80,8 +78,7 @@ pub fn openshell_failure_to_string(failure: OpenShellFailure) -> String {
   ffi.grpc_open_failure_to_string(reason)
 }
 
-/// How often `start` looks at the state: about a minute, a quarter of a second
-/// apart.
+/// How often `start` looks at the state: for a minute, every quarter second.
 const looks = 240
 
 /// Runs sandboxes through the gateway of OpenShell. The directory holds
@@ -209,8 +206,7 @@ pub fn start(
   }
 }
 
-/// Changes the hosts of a sandbox that runs and waits until they hold, so the
-/// next command has them without a restart.
+/// Changes the hosts of a running sandbox and waits until they hold.
 pub fn allow(
   driver: Driver,
   name name: String,
@@ -259,8 +255,14 @@ pub fn remove(driver: Driver, name name: String) -> Result(Nil, Refusal) {
   }
 }
 
-/// What the sandbox is at this moment. A name that nobody has started is
-/// `Absent`.
+/// How many sandboxes are not stopped.
+pub fn awake(driver: Driver) -> Result(Int, Refusal) {
+  driver.awake()
+  |> result.map(list.length)
+  |> result.map_error(driver_refusal)
+}
+
+/// The sandbox at this moment. A name that nobody has started is `Absent`.
 pub fn state(driver: Driver, name name: String) -> Result(State, Refusal) {
   case sandbox_state.handle(driver, name) {
     Ok(domain.Absent) -> Ok(Absent)
