@@ -15,7 +15,7 @@ async function advance() {
   // Only the hub's next provider may take the browser outside Kumoren.
   const valid =
     server === undefined
-      ? ['/app/', '/', '/app/background'].includes(address)
+      ? ['/app/', '/app/background'].includes(address)
       : URL.parse(address)?.protocol === 'https:'
   if (!valid) {
     problem.value = 'The hub gave an invalid address for this step.'
@@ -35,7 +35,7 @@ useWhenSignedIn(advance)
       <a :href="provider.address" class="underline">{{ provider.server }}</a>
     </p>
     <p v-else role="status">Loading…</p>
-    <UButton v-if="problem || provider" to="/login/accounts" external>
+    <UButton v-if="problem || provider" to="/app/accounts" external>
       {{ problem ? 'Try again' : 'Go on without it' }}
     </UButton>
   </ScrollPage>

@@ -109,9 +109,9 @@ fn enter(context: Context, subject: String) -> Browser {
   Browser(cookie, support.text_of(body, "form_key"))
 }
 
-fn is_refused(context: Context, subject: String) -> Bool {
+fn refused(context: Context, subject: String, code: String) -> Nil {
   let answer = api_session_support.through_provider(context, subject, "Zoe")
-  answer.status == 403 && api_session_support.session_of(answer) == None
+  api_session_support.sign_in_failed(answer, code)
 }
 
 fn is(person: Value, field: String, value: Value) -> Bool {
@@ -132,7 +132,7 @@ pub fn an_administrator_decides_who_enters_test() -> Nil {
   use context, admin, by <- with_company
   let start = log.mark(context.db)
   let subject = api_session_support.fresh_subject()
-  assert is_refused(context, subject)
+  refused(context, subject, "waiting")
   let people = listed(context, admin)
   // Whoever waits comes before everybody else.
   let #(waiting, others) =
@@ -161,7 +161,7 @@ pub fn an_administrator_decides_who_enters_test() -> Nil {
   assert access(openapi.parse(body)) == Text("shut_out")
   assert is(openapi.parse(body), "administrator", Flag(False))
   assert me(context, browser) == unauthorized
-  assert is_refused(context, subject)
+  refused(context, subject, "disabled")
 
   assert decide(context, admin, id, True).0 == 200
   let again = enter(context, subject)
@@ -174,7 +174,7 @@ pub fn an_administrator_decides_who_enters_test() -> Nil {
 pub fn a_repeated_decision_is_no_second_one_test() -> Nil {
   use context, admin, by <- with_company
   let subject = api_session_support.fresh_subject()
-  assert is_refused(context, subject)
+  refused(context, subject, "waiting")
   let assert Ok(zoe) =
     list.find(listed(context, admin), is(_, "subject", Text(subject)))
   let assert Text(id) = openapi.at(zoe, ["id"])
@@ -310,7 +310,7 @@ pub fn a_person_who_waits_has_no_way_in_test() -> Nil {
       api_session_support.fresh_subject(),
       "Zoe",
     )
-  assert api_session_support.session_of(answer) == None
+  api_session_support.sign_in_failed(answer, "waiting")
   let browser = Browser(log.cookie(answer), "")
   assert me(context, browser) == unauthorized
   assert send(

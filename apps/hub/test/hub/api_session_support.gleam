@@ -2,13 +2,12 @@
 
 import gleam/bit_array
 import gleam/crypto
-import gleam/http.{type Method, Get, Post}
+import gleam/http.{type Method, Delete, Get, Post}
 import gleam/http/request.{type Request as HttpRequest, Request}
 import gleam/http/response
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
-import gleam/result
 import gleam/string
 import hub/action_log_support as log
 import hub/company_people
@@ -35,6 +34,16 @@ pub fn sign_in(context: Context) -> Browser {
   let body = simulate.read_body(response)
   assert response.status == 200 as body
   Browser(log.cookie(response), support.text_of(body, "form_key"))
+}
+
+/// Return the old cookie so tests can check that it was not logged.
+pub fn sign_in_and_out(context: Context) -> String {
+  let browser = sign_in(context)
+  let request =
+    ask(browser, Delete, "/api/v1/browser-session")
+    |> with_key(browser.form_key)
+  assert router.handle(request, context).status == 204
+  browser.cookie
 }
 
 pub fn with_cookie(request: Request, cookie: String) -> Request {
@@ -93,18 +102,30 @@ pub fn through_provider(
   let assert Ok(address) = response.get_header(begun, "location")
   let assert Ok(#("", state)) =
     string.split_once(address, company_people.sign_in_page)
-  simulate.request(Get, "/auth/callback?code=good&state=" <> state)
+  let callback = "/" <> string.join(context.callback_path, "/")
+  simulate.request(Get, callback <> "?code=good&state=" <> state)
   |> simulate.header("cookie", log.cookie(begun))
   |> router.handle(context)
 }
 
 /// The header with the session that this answer gave, if it gave one.
 pub fn session_of(response: Response) -> Option(String) {
-  list.key_filter(response.headers, "set-cookie")
-  |> list.find(string.starts_with(_, "__Host-kumoren="))
-  |> result.try(string.split_once(_, ";"))
-  |> result.map(fn(parts) { parts.0 })
-  |> option.from_result
+  let headers = list.key_filter(response.headers, "set-cookie")
+  case list.find(headers, string.starts_with(_, "__Host-kumoren=")) {
+    Error(Nil) -> None
+    Ok(header) -> {
+      let assert Ok(#(cookie, _)) = string.split_once(header, ";")
+      Some(cookie)
+    }
+  }
+}
+
+/// The app gets a refusal code, never a session or provider details.
+pub fn sign_in_failed(response: Response, code: String) -> Nil {
+  assert response.status == 303
+  assert response.get_header(response, "location")
+    == Ok("/app/?signin=" <> code)
+  assert session_of(response) == None
 }
 
 /// A hub of a company, and somebody of it who has just signed in.

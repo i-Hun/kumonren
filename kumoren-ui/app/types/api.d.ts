@@ -33,7 +33,7 @@ export interface paths {
                         } | {
                             /** @enum {string} */
                             kind: "company";
-                            /** @description A page of the hub that leads to the provider of the company. The person comes back to /app/. */
+                            /** @description The hub redirects the browser from this path to the company provider. The person comes back to /app/. */
                             path: string;
                         };
                     };

@@ -22,7 +22,6 @@ import pog
 import rights
 import sessions
 import wisp.{type Response}
-import wisp/simulate
 
 fn sign_in(ctx: Context, subject: String) -> Response {
   api_session_support.through_provider(ctx, subject, "Ada")
@@ -65,13 +64,7 @@ pub fn a_person_without_an_approval_is_told_to_wait_test() -> Nil {
   use db <- support.with_database
   let ctx = Context(..support.hub(db, None), door: people.ApprovedOnly(None))
   let subject = api_session_support.fresh_subject()
-  let refused = sign_in(ctx, subject)
-  assert refused.status == 403
-  assert !has_session(refused)
-  assert string.contains(
-    simulate.read_body(refused),
-    "Your request to use Kumoren waits for an administrator. Sign in again after they let you in.",
-  )
+  api_session_support.sign_in_failed(sign_in(ctx, subject), "waiting")
   let id = found(db, subject).person.id
   let assert Ok(text) = operator.run(db, operator.ListPeople)
   assert string.contains(text, id <> "  waiting  \"Ada\"")
@@ -145,9 +138,7 @@ pub fn an_appointment_without_an_answer_ends_the_session_test() -> Nil {
   // The sign-in itself is stored.
   let ctx = Context(..broken, people: people.postgres(db))
   let start = log.mark(db)
-  let refused = sign_in(ctx, subject)
-  assert refused.status == 503
-  assert !has_session(refused)
+  api_session_support.sign_in_failed(sign_in(ctx, subject), "no_answer")
   let id = found(db, subject).person.id
   assert !administers(db, id)
   assert list.contains(
@@ -303,9 +294,7 @@ pub fn the_grant_is_asked_for_only_after_the_appointment_test() -> Nil {
   )
   let refused =
     sign_in(api(Context(..broken, people: people.postgres(db))), subject)
-  assert refused.status == 503
-  assert !has_session(refused)
-  assert response.get_header(refused, "location") == Error(Nil)
+  api_session_support.sign_in_failed(refused, "no_answer")
   let entered = sign_in(api(Context(..support.hub(db, None), door:)), subject)
   assert enters(entered)
   let assert Ok(address) = response.get_header(entered, "location")

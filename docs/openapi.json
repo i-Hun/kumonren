@@ -8,7 +8,7 @@
         "summary": "How a person signs in here: the local user with their token, a person of a company by following the link.",
         "security": [],
         "responses": {
-          "200": {"description": "The way.", "content": {"application/json": {"schema": {"oneOf": [{"type": "object", "required": ["kind"], "properties": {"kind": {"type": "string", "enum": ["token"]}}, "additionalProperties": false}, {"type": "object", "required": ["kind", "path"], "properties": {"kind": {"type": "string", "enum": ["company"]}, "path": {"type": "string", "description": "A page of the hub that leads to the provider of the company. The person comes back to /app/."}}, "additionalProperties": false}]}}}}
+          "200": {"description": "The way.", "content": {"application/json": {"schema": {"oneOf": [{"type": "object", "required": ["kind"], "properties": {"kind": {"type": "string", "enum": ["token"]}}, "additionalProperties": false}, {"type": "object", "required": ["kind", "path"], "properties": {"kind": {"type": "string", "enum": ["company"]}, "path": {"type": "string", "description": "The hub redirects the browser from this path to the company provider. The person comes back to /app/."}}, "additionalProperties": false}]}}}}
         }
       }
     },
