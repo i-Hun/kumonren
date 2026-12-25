@@ -1,6 +1,8 @@
 //// A conversation as the API returns it, read as far as the client needs.
 
+import gleam/dict
 import gleam/dynamic/decode.{type Decoder}
+import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 
@@ -124,9 +126,28 @@ fn state() -> Decoder(State) {
       )
       decode.success(Waiting(card, question))
     }
-    "done" -> decode.at(["answer"], decode.string) |> decode.map(Done)
+    "done" ->
+      decode.at(["answer"], decode.string)
+      |> decode.map(fn(answer) { Done(readable(answer)) })
     "failed" -> decode.at(["code"], decode.string) |> decode.map(Failed)
     _ -> decode.failure(Running, "a state of a turn")
+  }
+}
+
+/// The answer of the personal agent is a text in a JSON object of its own, as
+/// the event stream does not have it. An answer of another shape stays as it is.
+fn readable(answer: String) -> String {
+  case json.parse(answer, decode.dict(decode.string, decode.dynamic)) {
+    Ok(fields) ->
+      case dict.to_list(fields) {
+        [#("text", value)] ->
+          case decode.run(value, decode.string) {
+            Ok(text) -> text
+            Error(_) -> answer
+          }
+        _ -> answer
+      }
+    Error(_) -> answer
   }
 }
 

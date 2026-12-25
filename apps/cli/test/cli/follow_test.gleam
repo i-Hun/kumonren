@@ -37,7 +37,7 @@ fn conversation(turn: String) -> String {
 }
 
 const done =
-  "\"state\":\"done\",\"answer\":\"Hello there\",\"private_draft\":\"\""
+  "\"state\":\"done\",\"answer\":\"{\\\"text\\\":\\\"Hello there\\\"}\",\"private_draft\":\"\""
 
 const waiting =
   "\"state\":\"waiting\",\"approval\":{\"id\":\"a1\",\"tool\":\"send\",\"arguments\":\"{}\",\"action_digest\":\"d1\",\"expires_at\":\"t\",\"earlier_outcome_unknown\":false}"

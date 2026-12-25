@@ -3,6 +3,7 @@ import cli/conversation
 import cli/events
 import cli/sign_in
 import cli/view
+import gleam/json
 import gleam/option.{None, Some}
 import gleam/string
 
@@ -22,6 +23,41 @@ pub fn a_terminal_gets_no_control_characters_test() -> Nil {
   assert !string.contains(shown, "\u{001b}")
   assert string.contains(shown, "kumoren approve orders --team ops a1 d1")
   assert string.contains(shown, "may have been done")
+}
+
+/// A person reads the text of an answer, not the object around it.
+pub fn the_text_of_an_answer_is_read_out_test() -> Nil {
+  let answer = fn(raw) {
+    let body =
+      json.object([
+        #(
+          "messages",
+          json.preprocessed_array([
+            json.object([
+              #("sequence", json.int(1)),
+              #("text", json.string("Hi")),
+              #("correction_read", json.null()),
+              #(
+                "turn",
+                json.object([
+                  #("turn_id", json.string("u1")),
+                  #("state", json.string("done")),
+                  #("answer", json.string(raw)),
+                ]),
+              ),
+            ]),
+          ]),
+        ),
+      ])
+    let assert Ok([conversation.Message(turn: Some(turn), ..)]) =
+      json.parse(json.to_string(body), conversation.decoder())
+    turn.state
+  }
+  assert answer("{\"text\":\"Hello\\nthere\"}")
+    == conversation.Done("Hello\nthere")
+  let rows = "{\"deltas\":[],\"text\":\"x\"}"
+  assert answer(rows) == conversation.Done(rows)
+  assert answer("Hello") == conversation.Done("Hello")
 }
 
 pub fn money_is_told_in_dollars_test() -> Nil {
