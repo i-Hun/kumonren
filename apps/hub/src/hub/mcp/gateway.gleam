@@ -4,6 +4,7 @@
 
 import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
+import hub/autonomy
 import hub/context.{type Context}
 import hub/mcp/approval
 import hub/mcp/caller
@@ -18,7 +19,7 @@ pub fn supervised(
   settings: Settings,
   bind: String,
 ) -> List(ChildSpecification(Nil)) {
-  let catalog = mcp_hub.catalog(context.db)
+  let catalog = autonomy.catalog(context.db, context.autonomy)
   let keys = mcp_hub.keys(context.db, settings.vault, mcp_hub.ask_provider)
   let file = fn(name) { settings.certificates <> "/" <> name }
   let decisions =

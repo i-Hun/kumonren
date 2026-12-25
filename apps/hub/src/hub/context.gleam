@@ -2,9 +2,10 @@
 
 import audit
 import gleam/list
-import gleam/option.{type Option}
+import gleam/option.{type Option, None, Some}
 import gleam/time/timestamp
 import history
+import hub/autonomy.{type Autonomy}
 import hub/claimed_meter
 import hub/company
 import hub/config.{type Config}
@@ -16,6 +17,7 @@ import hub/message_intake
 import hub/model_profile.{type ModelProfile}
 import hub/reports
 import hub/web_ui
+import hub/webhook/report
 import identity
 import mattermost
 import mcp_calls
@@ -30,6 +32,7 @@ import sessions
 import storage
 import tasks
 import usage
+import webhooks
 
 /// The one budget of the single local user.
 pub const account = "local"
@@ -156,6 +159,8 @@ pub type Context {
     sandbox: Option(Sandbox),
     web_ui: Option(web_ui.Ui),
     turn_cost: fn(String) -> Result(usage.TurnCost, storage.Failure),
+    /// What a person is asked about before a call goes out.
+    autonomy: Autonomy,
     /// The receiver of `send`; without it the tool is not offered.
     send: Option(Gateway),
     /// Without MCP servers their tools are not offered.
@@ -166,6 +171,8 @@ pub type Context {
     approval_seconds: Int,
     /// The second surface of the personal agent, if it is configured.
     mattermost: Option(Mattermost),
+    /// Without it no program hears of its turns.
+    webhooks: Option(webhooks.Settings),
     /// The budget that all turns are paid from.
     account: String,
     period: String,
@@ -179,7 +186,12 @@ pub fn build(
   config: Config,
   provider: Option(models.Provider),
 ) -> Context {
-  let turns = sessions.postgres_turns_limited(db, config.turns_per_person)
+  let turns_per_person = config.turns_per_person
+  let turns = case config.webhooks {
+    Some(_) ->
+      sessions.postgres_turns_telling(db, turns_per_person:, tell: report.ended)
+    None -> sessions.postgres_turns_limited(db, turns_per_person)
+  }
   let person_store = people.postgres(db)
   let provider_of_company = option.map(config.company, people.provider)
   let background = people.background(person_store, provider_of_company)
@@ -250,10 +262,11 @@ pub fn build(
       )
     }),
     turn_cost: fn(turn_id) { usage.turn_cost(db, turn_id:) },
+    autonomy: config.autonomy,
     send: option.map(config.send_url, gateway.http),
     mcp: option.map(config.mcp, fn(settings) {
       McpTools(
-        catalog: mcp_hub.catalog(db),
+        catalog: autonomy.catalog(db, config.autonomy),
         keys: mcp_hub.keys(db, settings.vault, mcp_hub.ask_provider),
         gateway: mcp_calls.gateway(
           url: settings.gateway_url <> "/mcp",
@@ -268,6 +281,7 @@ pub fn build(
       let mattermost_settings.Settings(url:, token:) = settings
       Mattermost(mattermost.postgres(db), mattermost.http(url, token))
     }),
+    webhooks: config.webhooks,
     account:,
     period:,
   )

@@ -155,6 +155,7 @@ pub fn store_of(texts: List(#(String, String))) -> mcp_hub.Catalog {
     publish: fn(_, _, _) { Ok(ports.NewVersion(1)) },
     switch: fn(_, _, _) { Ok(ports.Switched) },
     offers: fn(_, _) { True },
+    asks: fn(_) { True },
     switch_all_off: fn() { Ok(4) },
   )
 }

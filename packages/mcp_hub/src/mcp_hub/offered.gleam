@@ -24,6 +24,15 @@ pub fn only(store: ports.Catalog, names: List(String)) -> ports.Catalog {
   })
 }
 
+/// The same catalog where nobody is asked about the tools for which `asks` says
+/// no. It never asks about a tool that its text allows.
+pub fn asking(
+  store: ports.Catalog,
+  asks: fn(catalog.Mode) -> Bool,
+) -> ports.Catalog {
+  ports.Catalog(..store, asks:)
+}
+
 /// The text of a server that is in use, or nothing when none was published.
 pub fn server(
   store: ports.Catalog,
@@ -34,7 +43,8 @@ pub fn server(
   case server_text.read(body) {
     Ok(server) -> {
       let offered = fn(tool: Tool) { store.offers(entry.name, tool.name) }
-      let tools = list.filter(server.tools, offered)
+      let tools =
+        list.filter(server.tools, offered) |> list.map(asked(store, _))
       Readable(catalog.Server(..server, tools:))
     }
     Error(problem) ->
@@ -44,6 +54,17 @@ pub fn server(
         <> ": "
         <> server_text.problem_to_string(problem),
       )
+  }
+}
+
+fn asked(store: ports.Catalog, tool: Tool) -> Tool {
+  let asks = case tool.mode {
+    catalog.Allow -> False
+    catalog.Ask | catalog.AskAlone -> store.asks(tool.mode)
+  }
+  case asks {
+    True -> tool
+    False -> catalog.Tool(..tool, mode: catalog.Allow)
   }
 }
 

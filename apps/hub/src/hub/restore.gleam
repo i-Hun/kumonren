@@ -26,6 +26,7 @@ import sessions
 import simplifile
 import skill_hub
 import storage
+import webhooks
 
 /// Who is written in the records.
 const installation = "installation"
@@ -61,6 +62,8 @@ pub type Failure {
   ServersNotSwitchedOff(detail: String)
   /// Those of programs.
   KeysNotRevoked(api_keys.Trouble)
+  /// Those where programs hear of their turns.
+  AddressesStillOn(storage.Failure)
   /// Those of people for MCP servers.
   PersonKeysNotDeleted(storage.Failure)
   /// The one for memory records.
@@ -96,7 +99,8 @@ pub fn failure_to_string(failure: Failure) -> String {
     MattermostNotRestored(failure) -> string.inspect(failure)
     KeysNotRevoked(trouble) -> string.inspect(trouble)
     IndexNotForgotten(refusal) -> string.inspect(refusal)
-    OperationsNotFinished(failure)
+    AddressesStillOn(failure)
+    | OperationsNotFinished(failure)
     | PersonKeysNotDeleted(failure)
     | NotCommitted(failure) -> string.inspect(failure)
   }
@@ -164,6 +168,9 @@ pub fn restored(
   use program_keys <- result.try(
     api_keys.revoke_every(db) |> result.map_error(KeysNotRevoked),
   )
+  use addresses <- result.try(
+    webhooks.turn_off_every(db) |> result.map_error(AddressesStillOn),
+  )
   use cancelled <- result.try(
     approvals.cancel_all(db) |> result.map_error(ApprovalsNotCancelled),
   )
@@ -200,6 +207,7 @@ pub fn restored(
       <> int.to_string(signed_out.people)
       <> " people have to sign in again",
     "api keys: " <> int.to_string(program_keys) <> " revoked",
+    "notifications: " <> int.to_string(addresses) <> " addresses switched off",
     "approvals: " <> int.to_string(cancelled) <> " cancelled",
     "turns: " <> int.to_string(ended) <> " ended",
     "sandbox operations: " <> int.to_string(finished) <> " finished",

@@ -7,6 +7,7 @@ import gleam/int
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import hub/autonomy.{type Autonomy}
 import hub/claim_setting
 import hub/company
 import hub/gateway
@@ -23,10 +24,12 @@ import hub/route_setting
 import hub/traces/settings as traces_settings
 import hub/turn_key_setting
 import hub/web_ui
+import hub/webhook/settings as webhook_settings
 import identity
 import models
 import objects
 import people
+import webhooks
 
 /// The settings of the hub.
 pub type Config {
@@ -72,8 +75,11 @@ pub type Config {
     /// Where the `send` tool posts, or no such tool.
     send_url: Option(String),
     approval_seconds: Int,
+    autonomy: Autonomy,
     mattermost: Option(mattermost_settings.Settings),
     mcp: Option(mcp_settings.Settings),
+    /// Where programs may hear of their turns, or nobody hears.
+    webhooks: Option(webhooks.Settings),
     memory: Option(memory_setting.Setting),
     /// Where the traces of ended turns go.
     traces: Option(traces_settings.Settings),
@@ -171,6 +177,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     from: 1,
     to: approvals.max_ttl_seconds,
   ))
+  use autonomy <- result.try(
+    autonomy.read(get) |> result.map_error(fn(error) { Invalid(error.name) }),
+  )
   use send_url <- result.try(
     gateway.url(get("KUMOREN_SEND_URL"))
     |> result.replace_error(Invalid("KUMOREN_SEND_URL")),
@@ -205,6 +214,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   )
   use mcp <- result.try(
     mcp_settings.read(get, secrets) |> result.map_error(problem),
+  )
+  use webhooks <- result.try(
+    webhook_settings.read(get, secrets) |> result.map_error(problem),
   )
   use memory <- result.try(
     memory_setting.read(get) |> result.map_error(problem),
@@ -261,8 +273,10 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     web_ui:,
     send_url:,
     approval_seconds:,
+    autonomy:,
     mattermost:,
     mcp:,
+    webhooks:,
     memory:,
     traces:,
     bind:,

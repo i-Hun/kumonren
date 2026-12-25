@@ -57,7 +57,7 @@ It checks the backup, loads and migrates the database, makes it safe, restores o
 ## What a restore ends
 
 - Browser sessions, company sign-ins and background grants.
-- Tokens of the user, engine, launcher and turns, keys of programs.
+- Tokens of the user, engine, launcher and turns; keys and addresses of programs.
 - Open or unused approvals and every link and link code of Mattermost: link again.
 - Every MCP server: it is off, because it may have been switched off since. Look at its old text and key, then switch it on with `server on`. People connect their accounts again.
 - Unfinished turns and queued messages: they fail with `restored`. Nothing is sent again. Check what was done, then ask again.

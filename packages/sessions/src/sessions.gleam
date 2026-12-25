@@ -25,6 +25,7 @@ import sessions/sandbox_operation/handler as sandbox_operation
 import sessions/sandbox_operation/postgres as operations
 import sessions/steering
 import sessions/stop_turn/handler as stop_handler
+import sessions/store
 import storage
 
 /// Where messages are accepted. Its functions are for this module; other
@@ -109,6 +110,13 @@ pub type Turn {
   Turn(turn_id: String, state: State)
 }
 
+/// How a turn has ended.
+pub type Ending {
+  EndedDone
+  EndedFailed
+  EndedStopped
+}
+
 /// One message of a session. A message without a turn waits or is a correction;
 /// only then `correction` is there and says whether the turn has taken it
 /// in.
@@ -171,6 +179,27 @@ pub const postgres_turns_limited = adapters.turns_limited
 
 /// The number that `postgres_turns` takes.
 pub const turns_per_person = domain.turns_per_person
+
+/// The same, which also tells of every turn that it ends: the session, the turn
+/// and how. `tell` runs in the transaction of the end, so what it writes is
+/// stored together with it, and its failure keeps the turn open.
+pub fn postgres_turns_telling(
+  db: pog.Connection,
+  turns_per_person turns_per_person: Int,
+  tell tell: fn(pog.Connection, String, String, Ending) ->
+    Result(Nil, storage.Failure),
+) -> TurnStore {
+  use tx, session_id, turn_id, ending <- adapters.turns_telling(
+    db,
+    turns_per_person:,
+  )
+  let ending = case ending {
+    store.EndedDone -> EndedDone
+    store.EndedFailed -> EndedFailed
+    store.EndedStopped -> EndedStopped
+  }
+  tell(tx, session_id, turn_id, ending)
+}
 
 /// Both stores inside the open transaction of the caller, so that a message and
 /// its turn are stored together or not at all.

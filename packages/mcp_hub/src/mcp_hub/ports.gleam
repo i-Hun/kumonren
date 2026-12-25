@@ -105,6 +105,9 @@ pub type Catalog {
     switch: fn(Entry, Switch, String) -> Result(Switched, StoreError),
     /// Whether this tool of a server, named last, is there for whoever asks.
     offers: fn(String, String) -> Bool,
+    /// Whether a person is asked about a tool whose text says so. It gets the mode
+    /// in the text: `Ask` or `AskAlone`.
+    asks: fn(Mode) -> Bool,
     /// For a restored database: a server may have been switched off since the
     /// backup. How many were on. The installation did it.
     switch_all_off: fn() -> Result(Int, StoreError),

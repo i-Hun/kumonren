@@ -20,6 +20,7 @@ import objects.{type Bucket}
 import pog
 import storage
 import usage
+import webhooks
 import wisp
 
 const hour = 3600
@@ -36,6 +37,9 @@ const stray_after = day
 /// How long the key and the error of a finished job are kept.
 const keep_jobs = 2_592_000
 
+/// How long a program can read what it was told.
+const keep_notices = 2_592_000
+
 /// Attempts.
 const usual = 3
 
@@ -50,6 +54,7 @@ pub type TaskFailure {
   ImagesNotRemoved(spent_images.Failure)
   StraysNotDeleted(objects.Failure)
   ObjectsNotCopied(kept_objects.Failure)
+  NoticesNotDropped(storage.Failure)
 }
 
 /// For the log and the record of the job.
@@ -61,6 +66,7 @@ pub fn task_failure_to_string(failure: TaskFailure) -> String {
     ImagesNotRemoved(failure) -> spent_images.failure_to_string(failure)
     StraysNotDeleted(failure) -> string.inspect(failure)
     ObjectsNotCopied(failure) -> kept_objects.failure_to_string(failure)
+    NoticesNotDropped(failure) -> string.inspect(failure)
   }
 }
 
@@ -98,6 +104,10 @@ pub fn tasks() -> List(Task) {
     // one goes on where it was stopped.
     Task("maintenance_copy_objects", hour, 10, fn(db, bucket) {
       kept_objects.copy(db, bucket) |> result.map_error(ObjectsNotCopied)
+    }),
+    Task("maintenance_old_notices", day, usual, fn(db, _) {
+      webhooks.drop_old(db, older_than_seconds: keep_notices)
+      |> result.map_error(NoticesNotDropped)
     }),
   ]
 }

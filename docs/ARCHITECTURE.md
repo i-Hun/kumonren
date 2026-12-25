@@ -61,7 +61,7 @@ The loop ports the oh-my-pi turn loop ([ADR-0014](adr/0014-kumoren-engine.md#loo
 1. The hub accepts a message. It opens a turn if idle, steers the running turn or queues the message while stopping.
 2. The engine sends the context to the model through the gateway.
 3. The model answers or proposes a tool call.
-4. Changes of a reply run in order; a failure [stops the rest](adr/0014-kumoren-engine.md#loop-amended-2026-12-22). A command goes to the sandbox, and so do the [base tools](adr/0014-kumoren-engine.md#base-tools-amended-2026-12-22) for files. Any other call goes to the hub, which allows it, refuses it or asks a person.
+4. Changes of a reply run in order; a failure [stops the rest](adr/0014-kumoren-engine.md#loop-amended-2026-12-22). A command goes to the sandbox, and so do the [base tools](adr/0014-kumoren-engine.md#base-tools-amended-2026-12-22) for files. Any other call goes to the hub, which allows it, refuses it or [asks a person](adr/0079-autonomy.md).
 5. The result returns to the context. The hub keeps it in full.
 6. The loop ends with an answer, Stop, an empty budget or a wait for a person.
 
@@ -93,7 +93,7 @@ A large tool result is shortened in the working copy; the model reads it back in
 
 **Files** go both ways ([0058](adr/0058-files-of-a-conversation.md), [S3](adr/0071-large-bytes-in-s3.md)).
 
-**Keys** for programs ([ADR-0065](adr/0065-keys-for-programs.md)).
+**Programs**: keys ([ADR-0065](adr/0065-keys-for-programs.md)), notifications ([ADR-0067](adr/0067-notifications-for-programs.md)).
 
 **Waiting** (*planned*). A turn waiting for a person is saved and its process ends. A new one continues it, rechecking rights and budget ([ADR-0051](adr/0051-held-call-continues-once.md)).
 

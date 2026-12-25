@@ -25,6 +25,7 @@ import hub/tasks_api
 import hub/team_board
 import hub/teams_api
 import hub/turn_events
+import hub/webhook/api as webhook_api
 import mist
 import people.{type Person}
 import wisp.{type Request, type Response}
@@ -89,6 +90,13 @@ pub fn routes() -> List(Route) {
     Route(Post, ["teams", "{team}", "keys"], Answer(new_key_api.create_of_team)),
     Route(Put, ["keys", "{id}"], Answer(keys_api.change)),
     Route(Delete, ["keys", "{id}"], Answer(keys_api.revoke)),
+    Route(Get, ["keys", "{id}", "notifications"], ForPrograms(webhook_api.read)),
+    Route(Put, ["keys", "{id}", "notifications"], Answer(webhook_api.turn_on)),
+    Route(
+      Delete,
+      ["keys", "{id}", "notifications"],
+      Answer(webhook_api.turn_off),
+    ),
     Route(Get, ["board"], Answer(read_board)),
     Route(Get, ["connections"], Answer(connections_api.index)),
     Route(Post, ["connections", "{server}"], Answer(connections_api.begin)),

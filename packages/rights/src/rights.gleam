@@ -36,6 +36,7 @@ import rights/check_right/handler as check_right_handler
 import rights/create_team/handler as create_team_handler
 import rights/domain
 import rights/find_owner/handler as find_owner_handler
+import rights/find_owner/postgres as find_owner_postgres
 import rights/find_scope/handler as find_scope_handler
 import rights/find_session/handler as find_session_handler
 import rights/first_administrator/handler as first_administrator_handler
@@ -345,6 +346,15 @@ pub fn session_owner(
   session_id session_id: String,
 ) -> Result(String, Refusal) {
   find_owner_handler.handle(store, session_id) |> result.map_error(refusal)
+}
+
+/// The name that its owner knows a conversation by, `None` for one without an
+/// owner. Works inside the transaction of the caller too.
+pub fn session_name(
+  db: pog.Connection,
+  session_id session_id: String,
+) -> Result(Option(String), Refusal) {
+  find_owner_postgres.find_name(db, session_id) |> result.map_error(refusal)
 }
 
 /// Takes every role of a person away, also the one of the last administrator.

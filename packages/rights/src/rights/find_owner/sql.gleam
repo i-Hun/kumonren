@@ -8,6 +8,42 @@ import gleam/dynamic/decode
 import gleam/option.{type Option}
 import pog
 
+/// A row you get from running the `find_name` query
+/// defined in `./src/rights/find_owner/sql/find_name.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type FindNameRow {
+  FindNameRow(name: String)
+}
+
+/// The name that the owner of a session gave it.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn find_name(
+  db: pog.Connection,
+  session_id: String,
+) -> Result(pog.Returned(FindNameRow), pog.QueryError) {
+  let decoder = {
+    use name <- decode.field(0, decode.string)
+    decode.success(FindNameRow(name:))
+  }
+
+  "-- The name that the owner of a session gave it.
+select name
+from rights.session
+where session_id = $1
+limit 1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(session_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `find_owner` query
 /// defined in `./src/rights/find_owner/sql/find_owner.sql`.
 ///

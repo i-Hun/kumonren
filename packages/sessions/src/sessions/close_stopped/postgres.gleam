@@ -14,13 +14,17 @@ import storage
 /// engine.
 pub fn adapter(
   db: pog.Connection,
+  tell: store.Tell,
 ) -> fn() -> Result(Option(String), StoreError) {
-  fn() { close(db) }
+  fn() { close(db, tell) }
 }
 
 /// The query may read the clock before it gets the lock, so the lease is read
 /// again under it.
-fn close(db: pog.Connection) -> Result(Option(String), StoreError) {
+fn close(
+  db: pog.Connection,
+  tell: store.Tell,
+) -> Result(Option(String), StoreError) {
   storage.transaction(db, on_failure: store.store_error, run: fn(tx) {
     use found <- result.try(store.query(sql.take_silent_turn(tx)))
     case found.rows {
@@ -28,7 +32,7 @@ fn close(db: pog.Connection) -> Result(Option(String), StoreError) {
         use turn <- result.try(store.locked_turn(tx, row.turn_id))
         case decisions.closes(turn) {
           True ->
-            store.end_stopped(tx, row.turn_id, store.Lease)
+            store.end_stopped(tx, tell, row.turn_id, store.Lease)
             |> result.replace(Some(row.turn_id))
           False -> Ok(None)
         }
