@@ -346,8 +346,11 @@ pub fn validate(
   use #(facts, instructions, fields) <- result.try(
     json.parse(text, decoder) |> result.replace_error(InvalidReply),
   )
-  let has_user =
-    list.any(source, fn(row) {
+  // Once anyone has spoken mid-turn, those words are in the source, as a row or
+  // inside an earlier summary that may have quoted only part of them.
+  let has_instruction =
+    user_words != []
+    && list.any(source, fn(row) {
       case row {
         history.User(_) -> True
         history.System(_) | history.ModelReply(..) | history.ToolResult(..) ->
@@ -358,7 +361,7 @@ pub fn validate(
     fields != 2
       || facts == []
       || list.length(facts) + list.length(instructions) > 32
-      || has_user
+      || has_instruction
       && instructions == [],
     Error(InvalidReply),
   )

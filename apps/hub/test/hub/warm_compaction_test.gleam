@@ -788,6 +788,48 @@ pub fn scope_changes_cannot_reuse_an_answer_or_a_prefix_test() -> Nil {
   assert process.receive(sent, 0) == Error(Nil)
 }
 
+/// The first checkpoint is a `User` row of the second source, yet nobody has
+/// said anything since the opening, so there is no instruction to repeat.
+pub fn an_unsteered_turn_accepts_a_second_warm_handoff_test() -> Nil {
+  use db <- support.with_database
+  let sent = process.new_subject()
+  let reply = "{\"facts\":[\"42\"],\"instructions\":[]}"
+  let provider =
+    models.provider(fn(request) {
+      let text = case string.contains(request.input, "Handoff.") {
+        True -> {
+          process.send(sent, "warm")
+          output(reply)
+        }
+        False ->
+          case string.contains(request.input, "Retell the work") {
+            True -> {
+              process.send(sent, "selected")
+              output("42")
+            }
+            False -> output(recent())
+          }
+      }
+      Ok(models.Answer(support.model, text, 100, 10, 0, 0))
+    })
+  let ctx = caching(support.hub(db, Some(provider)))
+  let turn = support.claimed(ctx, support.fresh("s"))
+  record(
+    ctx,
+    turn,
+    list.filter(opening(), fn(row) { row != history.User("Keep blue") }),
+  )
+  previous(ctx, turn, "model-3")
+  let assert #(200, _) = submit(ctx, turn, order(ctx, turn, tools()))
+  assert process.receive(sent, 0) == Ok("warm")
+  assert process.receive(sent, 0) == Error(Nil)
+
+  let assert #(200, body) = submit(ctx, turn, second_order(ctx, turn))
+  assert result_of(body) == "Facts: 42\nInstructions: "
+  assert process.receive(sent, 0) == Ok("warm")
+  assert process.receive(sent, 0) == Error(Nil)
+}
+
 pub fn only_grounded_handoffs_can_replace_the_selected_rows_test() -> Nil {
   let source = list.drop(opening(), 2)
   use bad <- list.each([
@@ -817,6 +859,12 @@ pub fn a_summary_can_repeat_only_instructions_from_the_journal_test() -> Nil {
     == Error(handoff.InvalidReply)
   assert handoff.validate(output(quotes), source, ["Keep blue"], 500)
     == Ok(expected)
+
+  // The earlier checkpoint quoted only part of the instruction.
+  let partial = [history.User("Facts: 42\nInstructions: blue")]
+  let dropped = output("{\"facts\":[\"42\"],\"instructions\":[]}")
+  assert handoff.validate(dropped, partial, ["Keep blue"], 500)
+    == Error(handoff.InvalidReply)
 }
 
 pub fn real_batches_supply_only_earlier_evidence_and_the_recent_pair_stays_test() -> Nil {
