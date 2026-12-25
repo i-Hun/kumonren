@@ -431,3 +431,43 @@ pub fn the_command_names_its_file_test() -> Nil {
     "nothing was imported: ",
   )
 }
+
+pub fn the_local_user_reads_and_goes_on_in_an_imported_conversation_test() -> Nil {
+  use db <- support.with_database
+  use <- forgetting_the_floor(db)
+  let name = support.fresh("notes-")
+  let local =
+    json.object([
+      #("id", json.string("me")),
+      #("issuer", json.string("local")),
+      #("subject", json.string("local")),
+    ])
+  let talk =
+    json.object([
+      #("id", json.string("c1")),
+      #("person", json.string("me")),
+      #("name", json.string(name)),
+      #(
+        "messages",
+        json.preprocessed_array([message("m1", "Remember this", "I will.")]),
+      ),
+    ])
+  let done =
+    import_file(db, support.fresh("old-"), [
+      #("people", [local]),
+      #("conversations", [talk]),
+    ])
+  assert fates(done, report.People) == #(0, 1, 0)
+  assert fates(done, report.Messages) == #(1, 0, 0)
+
+  // As the web page does: read it, then write on.
+  let context = support.hub(db, None)
+  let #(status, body) = support.read(context, name)
+  assert status == 200
+  assert string.contains(body, "I will.")
+  let assert #(202, _) = support.message(context, name, "And now?")
+  let assert [_, sessions.Entry(turn: Some(turn), ..)] = entries(db, name)
+  let assert Ok(sessions.StoppedNow) =
+    sessions.stop_turn(context.turns, session_id: name, turn_id: turn.turn_id)
+  Nil
+}
