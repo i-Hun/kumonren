@@ -10,6 +10,14 @@ import tasks/attempts/handler as attempts_handler
 import tasks/domain
 import tasks/running/handler as running_handler
 
+/// Whether the owner of a task reviews a finished attempt before it counts.
+pub type Acceptance =
+  domain.Acceptance
+
+pub const needs_review = domain.NeedsReview
+
+pub const no_review = domain.NoReview
+
 /// What the owner did with an attempt.
 pub type Answer {
   Accepted
@@ -40,11 +48,11 @@ pub fn assign(
   task_id task_id: String,
   seen seen: Int,
   assignee assignee: Option(String),
-  review_required review_required: Bool,
+  acceptance acceptance: Acceptance,
 ) -> Result(tasks.Outcome, tasks.Refusal) {
   assign_handler.handle(
     store,
-    domain.Assignment(board_id:, task_id:, seen:, assignee:, review_required:),
+    domain.Assignment(board_id:, task_id:, seen:, assignee:, acceptance:),
   )
   |> tasks.answered(tasks.outcome)
 }

@@ -6,10 +6,12 @@ import identity/domain
 import identity/jwt
 import identity/payload
 
+/// The right to sign and how long it holds.
 pub type Command {
   Command(grant: domain.Grant, lifetime_seconds: Int)
 }
 
+/// Why there is no token.
 pub type Refusal {
   InvalidGrant(field: String)
   InvalidLifetime
@@ -17,6 +19,7 @@ pub type Refusal {
   NotSigned
 }
 
+/// `now` is in Unix seconds. The token is stored nowhere.
 pub fn handle(
   key: jwt.Key,
   now: Int,

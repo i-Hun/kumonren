@@ -9,12 +9,12 @@ import gleam/http
 import gleam/option.{None, Some}
 import gleam/string
 import hub/access
+import hub/agent_powers
 import hub/context.{type Context}
 import hub/record
 import hub/reply
 import hub/sandbox_record
 import hub/turn_access
-import hub/written_agent
 import identity
 import sessions
 import storage
@@ -65,7 +65,7 @@ fn admit(
       case ctx.sandbox {
         // The store admits only the sandbox of the turn itself.
         Some(_) if grant.agent == "personal" -> {
-          use <- bool.lazy_guard(!written_agent.has_sandbox(grant), not_allowed)
+          use <- bool.lazy_guard(!agent_powers.has_sandbox(grant), not_allowed)
           use <- require_person(ctx, grant.session_id, action, not_allowed)
           store(ctx, grant, name, action, id)
         }
@@ -155,7 +155,7 @@ fn require_person(
       case access.may_work(ctx, session_id) {
         Ok(Nil) -> next()
         Error(access.Unknown) -> reply.problem("try_again", 503)
-        Error(access.NotActive) -> not_allowed()
+        Error(access.NotActive) | Error(access.KeyEnded) -> not_allowed()
       }
   }
 }

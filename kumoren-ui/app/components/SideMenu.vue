@@ -48,6 +48,10 @@ const link = 'flex min-h-10 items-center gap-2.5 rounded-lg px-2.5 py-1.5 hover:
         <UIcon name="i-lucide-square-kanban" class="size-4.5" />
         Boards
       </NuxtLink>
+      <NuxtLink to="/keys" :class="link" exact-active-class="bg-tint font-semibold text-primary">
+        <UIcon name="i-lucide-key-round" class="size-4.5" />
+        Keys for programs
+      </NuxtLink>
       <NuxtLink
         to="/connections"
         :class="link"

@@ -57,7 +57,7 @@ const texts: Record<string, string> = {
   no_sandbox: 'This hub has no sandboxes. Files and the agents of teams need them.',
   file_too_large: 'A file may have up to 10 MB.',
   empty_file: 'The file is empty.',
-  invalid_name: 'The file has no usable name.',
+  invalid_name: 'The name is empty, too long or not one line.',
   no_room_for_files: 'Your files take 1 GB, and there is no room for more.',
   too_many_files: 'A message may have up to 10 files.',
   unknown_file: 'A file of this message is not there any more. Attach it again.',
@@ -92,6 +92,12 @@ const texts: Record<string, string> = {
     'You wrote into the conversation of this attempt before. Start again for a new one.',
   turn_refused: 'The turn of the agent was refused.',
   not_assignee: 'The task is not yours.',
+  unknown_key: 'There is no such key any more.',
+  unknown_team: 'There is no such team, or you are not in it.',
+  unknown_agent: 'There is no such agent, or it is not for you.',
+  too_many_keys: 'There are 50 keys that work already. Revoke one first.',
+  invalid_days: 'A key works from 1 to 366 days.',
+  invalid_limit: 'This limit is too small or too big.',
   approval_stale: 'The question has changed. Read it again before you answer.',
 }
 

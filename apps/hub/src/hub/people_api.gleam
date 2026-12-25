@@ -2,6 +2,7 @@
 //// people, lets them in and shuts them out. `packages/rights` alone says who is
 //// an administrator.
 
+import api_keys
 import audit
 import gleam/dict
 import gleam/dynamic/decode
@@ -13,6 +14,7 @@ import gleam/string
 import gleam/time/calendar
 import gleam/time/timestamp
 import hub/context.{type Context}
+import hub/key_revocation
 import hub/person_answers
 import hub/record
 import hub/reply
@@ -87,7 +89,7 @@ fn administrators(
 }
 
 /// `{"admitted": true}` lets the person in and gives no role back; `false` shuts
-/// them out and takes every role away. A repeat changes nothing.
+/// them out, takes every role away and ends their keys. A repeat changes nothing.
 pub fn decide(
   request: Request,
   context: Context,
@@ -166,6 +168,10 @@ fn change(
       use Nil <- result.try(
         mcp_hub.person_keys.forget(tx, member) |> result.map_error(Database),
       )
+      use Nil <- result.try(
+        key_revocation.revoke_of(tx, member, by:)
+        |> result.map_error(unrevoked),
+      )
       rights.shut_out(store, member:, by: person.id)
       |> result.map_error(Rights)
     }
@@ -181,6 +187,14 @@ fn change(
     person_answers.is_administrator(store, member) |> result.map_error(Rights),
   )
   listed_fields(found, administrator)
+}
+
+fn unrevoked(failed: key_revocation.Unrevoked) -> Stop {
+  Database(case failed {
+    key_revocation.Keys(api_keys.TryAgain) -> storage.Unavailable
+    key_revocation.Keys(api_keys.Failed(detail:)) -> storage.Defect(detail:)
+    key_revocation.Unrecorded(failure) -> failure
+  })
 }
 
 fn listed_fields(

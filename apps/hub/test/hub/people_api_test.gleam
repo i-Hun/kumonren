@@ -6,11 +6,13 @@ import gleam/http.{Get, Put}
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/result
 import gleam/string
 import hub/action_log_support as log
 import hub/api_session_support.{type Browser, Browser}
 import hub/company_people
 import hub/context.{type Context, Context}
+import hub/key_support
 import hub/openapi.{type Value, Flag, Operation, Text}
 import hub/support
 import people
@@ -314,4 +316,21 @@ pub fn a_person_who_waits_has_no_way_in_test() -> Nil {
       api_session_support.message(browser, support.fresh("s"), "Hello"),
     )
     == unauthorized
+}
+
+/// Like the command `disable`: the keys of the person end for good (ADR-0065).
+pub fn whoever_is_shut_out_starts_nothing_with_a_key_of_theirs_test() -> Nil {
+  use context, admin, _ <- with_company
+  let #(_, _, zoe) = api_session_support.company(context, "Zoe")
+  let key = key_support.key(context, zoe)
+  assert key_support.say(context, key, "orders", "r-1").0 == 202
+  let ended = key_support.problem("key_revoked", 401)
+  assert decide(context, admin, zoe, False).0 == 200
+  assert key_support.say(context, key, "later", "r-2") == ended
+  assert result.is_error(context.conversations.find(
+    zoe,
+    key_support.full(key, "later"),
+  ))
+  assert decide(context, admin, zoe, True).0 == 200
+  assert key_support.say(context, key, "later", "r-3") == ended
 }

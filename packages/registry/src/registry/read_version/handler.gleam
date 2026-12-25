@@ -4,6 +4,7 @@ import gleam/result
 import registry/domain
 import registry/ports
 
+/// A number also reads drafts, so `scopes` have to fit the selector.
 pub type Command {
   Command(
     scopes: List(String),
@@ -14,6 +15,7 @@ pub type Command {
   )
 }
 
+/// The version and its text.
 pub fn handle(
   store: ports.Store,
   command: Command,

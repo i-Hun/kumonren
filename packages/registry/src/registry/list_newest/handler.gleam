@@ -6,6 +6,8 @@ import gleam/result
 import registry/domain
 import registry/ports
 
+/// The newest version in any state, so this is only for those who write in
+/// `scopes`.
 pub fn handle(
   store: ports.Store,
   scopes: List(String),
