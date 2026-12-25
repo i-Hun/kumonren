@@ -14,7 +14,7 @@ const window_ms = 5000
 
 /// The answer is paid. One that is left stays held at its maximum until a
 /// replay of the saved answer or the operator settles it. While an old hub runs
-/// beside this one a settlement can lose a deadlock (migration 0042). Settling is
+/// beside this one a settlement can lose a deadlock (migration 0061). Settling is
 /// idempotent, so it is safe to repeat.
 pub fn settle(
   meter: ports.Meter,

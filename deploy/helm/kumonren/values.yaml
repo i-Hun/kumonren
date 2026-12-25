@@ -126,7 +126,7 @@ images:
 
 # How the tables of a new version get into the database.
 #
-# For the release with migration 0042 stop the old hub before the new one
+# For the release with migration 0061 stop the old hub before the new one
 # starts: `kubectl scale deployment <release>-hub --replicas=0` (the upgrade sets
 # the count again). Or upgrade as usual and expect that a few model requests stay
 # held at their maximum: `spend` lists them as unsettled and `settle` resolves
