@@ -1,6 +1,7 @@
 //// Slice: a person makes a trigger.
 
 import gleam/bool
+import gleam/option.{type Option}
 import gleam/result
 import triggers/domain.{type Calendar, type Draft, type Invalid}
 
@@ -9,7 +10,7 @@ pub type Store(failure) {
   Store(
     /// Locks the person and counts their triggers that can still start.
     count: fn(String) -> Result(Int, failure),
-    add: fn(String, String, Draft, domain.Start) -> Result(Nil, failure),
+    add: fn(String, String, Draft, Option(domain.Start)) -> Result(Nil, failure),
   )
 }
 
@@ -26,7 +27,7 @@ pub fn handle(
   person_id person_id: String,
   draft draft: Draft,
   now now: Int,
-) -> Result(domain.Start, NotCreated(failure)) {
+) -> Result(Option(domain.Start), NotCreated(failure)) {
   use draft <- result.try(domain.checked(draft) |> result.map_error(Invalid))
   use start <- result.try(
     domain.first(calendar, draft.plan, after: now)
