@@ -68,8 +68,8 @@ pub fn a_cycle_keeps_its_first_message_and_verdict_test() -> Nil {
   let session = db.fresh("session")
   assert task_goals.open_cycle(goals, key, session) == Ok(Nil)
   assert task_goals.open_cycle(goals, key, "other") == Ok(Nil)
-  assert task_goals.sent(goals, key, 3) == Ok(Nil)
-  assert task_goals.sent(goals, key, 9) == Ok(Nil)
+  assert task_goals.sent(goals, key, 3, replaces: None) == Ok(Nil)
+  assert task_goals.sent(goals, key, 9, replaces: None) == Ok(Nil)
   let judged =
     task_goals.Judged(
       turn_id: "turn",
@@ -99,8 +99,8 @@ pub fn the_last_report_of_a_command_wins_test() -> Nil {
   assert task_goals.command_result(goals, turn) == Ok(None)
   let first = task_goals.CommandResult(1, "no")
   let second = task_goals.CommandResult(0, "yes")
-  assert task_goals.save_command(goals, turn, first) == Ok(Nil)
-  assert task_goals.save_command(goals, turn, second) == Ok(Nil)
+  assert task_goals.save_command(goals, turn, Some(first)) == Ok(Nil)
+  assert task_goals.save_command(goals, turn, Some(second)) == Ok(Nil)
   assert task_goals.command_result(goals, turn) == Ok(Some(second))
 }
 
@@ -153,4 +153,28 @@ pub fn a_card_that_was_started_since_is_not_due_test() -> Nil {
     )
   let assert Ok(due) = task_goals.due(goals, now: 100)
   assert !list.any(due, fn(due) { due.task_id == task })
+}
+
+pub fn a_start_that_failed_goes_behind_the_others_test() -> Nil {
+  use connection, goals, first, store <- with_card
+  let second = db.fresh("goal")
+  let assert Ok(_) = db.create(store, "team/" <> second, second, [])
+  assert task_goals.schedule(goals, first, at: 10, by: "bo") == Ok(Nil)
+  assert task_goals.schedule(goals, second, at: 20, by: "bo") == Ok(Nil)
+  let order = fn() {
+    let assert Ok(due) = task_goals.due(goals, now: 100)
+    list.filter_map(due, fn(due) {
+      case due.task_id == first || due.task_id == second {
+        True -> Ok(due.task_id)
+        False -> Error(Nil)
+      }
+    })
+  }
+  assert order() == [first, second]
+  assert task_goals.defer(goals, first, note: "failed", now: 100) == Ok(Nil)
+  assert order() == [second, first]
+  let assert Ok(plan) = task_goals.plan(goals, first)
+  assert plan.note == Some("failed")
+  let _ = connection
+  Nil
 }

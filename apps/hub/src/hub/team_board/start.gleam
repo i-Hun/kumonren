@@ -153,7 +153,12 @@ fn open(
   )
   use _ <- result.try(case plan.goal {
     Some(_) ->
-      task_goals.sent(shared.goals(board.context), cycle, receipt.sequence)
+      task_goals.sent(
+        shared.goals(board.context),
+        cycle,
+        receipt.sequence,
+        replaces: None,
+      )
       |> shared.refusable
     None -> Ok(Nil)
   })

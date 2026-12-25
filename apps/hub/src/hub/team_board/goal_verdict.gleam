@@ -1,12 +1,9 @@
-//// What one attempt of a goal is, whether its limits are reached, the verdict
-//// on the result of a cycle and the message that the verdict asks for.
+//// What one attempt of a goal is, the verdict on the result of a cycle and the message that the verdict asks for.
 
 import gleam/bool
 import gleam/int
-import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
-import gleam/time/timestamp
 import hub/team_board/cycles
 import hub/team_board/judge
 import hub/team_board/settle
@@ -28,34 +25,6 @@ pub type Run {
     /// Of this attempt, oldest first.
     cycles: List(Cycle),
   )
-}
-
-pub fn spent_or_late(run: Run) -> Result(Option(String), Problem) {
-  let late = case run.goal.deadline {
-    Some(deadline) -> now() >= deadline
-    None -> False
-  }
-  use <- bool.guard(late, Ok(Some("goal: the deadline has passed")))
-  case run.goal.budget_micro {
-    None -> Ok(None)
-    Some(budget) -> {
-      use spent <- result.map(
-        list.try_fold(run.cycles, 0, fn(sum, cycle) {
-          cycles.cost(run.board.context, cycle) |> result.map(int.add(sum, _))
-        }),
-      )
-      case spent >= budget {
-        True -> Some("goal: the budget of the card is used up")
-        False -> None
-      }
-    }
-  }
-}
-
-fn now() -> Int {
-  let #(at, _) =
-    timestamp.system_time() |> timestamp.to_unix_seconds_and_nanoseconds
-  at
 }
 
 pub fn by_command(
@@ -101,7 +70,11 @@ pub fn by_judge(
   answer: String,
   digest: String,
 ) -> Result(Result(Judged, Nil), Problem) {
-  use reason <- result.map(spent_or_late(run))
+  use reason <- result.map(cycles.limit_reached(
+    run.board.context,
+    run.goal,
+    run.cycles,
+  ))
   use <- bool.guard(reason != None, Error(Nil))
   let go_on = fn() {
     shared.get(run.board, run.task.task_id)

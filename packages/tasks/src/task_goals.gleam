@@ -1,10 +1,7 @@
-//// The third public file of the tasks module: how a card runs. A card is
-//// classic unless it has a goal; either may have a deferred start. This module
-//// keeps the plan, the cycles of the attempts of a goal and what the check
-//// command of a turn gave. It decides no verdict and does not authenticate
-//// anybody.
-////
-//// Every write is safe to repeat. Refusals are those of `tasks`.
+//// The third public file of the tasks module: how a card runs, classic or goal,
+//// at once or deferred. It keeps plans, cycles and results of check commands,
+//// decides no verdict and authenticates nobody. Every write is safe to repeat.
+//// Refusals are those of `tasks`.
 
 import gleam/bool
 import gleam/list
@@ -69,8 +66,9 @@ pub fn classic() -> Plan {
   Plan(goal: None, start: None, note: None)
 }
 
+/// `claim_no` is the attempts that the card had when it was scheduled.
 pub type Due {
-  Due(board_id: String, task_id: String, at: Int, by: String)
+  Due(board_id: String, task_id: String, at: Int, by: String, claim_no: Int)
 }
 
 /// One cycle of the attempt `claim_no`, the one whose conversation holds it.
@@ -147,10 +145,7 @@ pub fn set_goal(
   task_id: String,
   goal: Option(Goal),
 ) -> Result(Nil, tasks.Refusal) {
-  use _ <- result.try(case goal {
-    Some(goal) -> check_goal(goal)
-    None -> Ok(Nil)
-  })
+  use _ <- result.try(option.map(goal, check_goal) |> option.unwrap(Ok(Nil)))
   let written = case goal {
     None -> sql.set_goal(store.db, task_id, "classic", "", "", 20, 0, 0)
     Some(goal) ->
@@ -202,11 +197,20 @@ pub fn unschedule(
   task_id: String,
   note note: String,
 ) -> Result(Nil, tasks.Refusal) {
-  use _ <- query(sql.clear_start(store.db, task_id, note))
-  Nil
+  done(sql.clear_start(store.db, task_id, note))
 }
 
-/// The `ready` cards whose start is at or before `now`, at most 100.
+/// A start that did not finish keeps `note` and goes behind those that wait.
+pub fn defer(
+  store: Store,
+  task_id: String,
+  note note: String,
+  now now: Int,
+) -> Result(Nil, tasks.Refusal) {
+  done(sql.defer_start(store.db, task_id, note, now))
+}
+
+/// Due starts not done, at most 100: `ready` cards and those claimed for one.
 pub fn due(store: Store, now now: Int) -> Result(List(Due), tasks.Refusal) {
   use rows <- query(sql.list_due(store.db, now))
   list.map(rows, fn(row) {
@@ -215,6 +219,7 @@ pub fn due(store: Store, now now: Int) -> Result(List(Due), tasks.Refusal) {
       task_id: row.task_id,
       at: option.unwrap(row.start_at, 0),
       by: option.unwrap(row.start_by, ""),
+      claim_no: option.unwrap(row.start_claim, 0),
     )
   })
 }
@@ -225,29 +230,29 @@ pub fn open_cycle(
   key: Key,
   session_id: String,
 ) -> Result(Nil, tasks.Refusal) {
-  use _ <- query(sql.open_cycle(
+  done(sql.open_cycle(
     store.db,
     key.task_id,
     key.claim_no,
     key.cycle_no,
     session_id,
   ))
-  Nil
 }
 
+/// The message of a cycle: the first fills an empty place, a later `replaces`.
 pub fn sent(
   store: Store,
   key: Key,
   message_sequence: Int,
+  replaces replaces: Option(Int),
 ) -> Result(Nil, tasks.Refusal) {
-  use _ <- query(sql.set_message(
-    store.db,
-    key.task_id,
-    key.claim_no,
-    key.cycle_no,
-    message_sequence,
-  ))
-  Nil
+  let Key(task_id:, claim_no:, cycle_no:) = key
+  let db = store.db
+  done(case replaces {
+    None -> sql.set_message(db, task_id, claim_no, cycle_no, message_sequence)
+    Some(from) ->
+      sql.move_message(db, task_id, claim_no, cycle_no, from, message_sequence)
+  })
 }
 
 /// The first verdict of a cycle stays.
@@ -260,7 +265,7 @@ pub fn judge(
     Some(command) -> #(True, command.exit_code, rules.clip(command.output))
     None -> #(False, 0, "")
   }
-  use _ <- query(sql.judge_cycle(
+  done(sql.judge_cycle(
     store.db,
     key.task_id,
     key.claim_no,
@@ -274,7 +279,6 @@ pub fn judge(
     output,
     judged.judge_cost_micro,
   ))
-  Nil
 }
 
 /// The cycles of a card, oldest first.
@@ -326,20 +330,20 @@ pub fn latest_in(
   })
 }
 
-/// What the check command of this turn gave. The last report wins: the caller
-/// has to check that the reporter still holds the turn.
+/// The check result of a turn, or none. Last wins: check who holds the turn.
 pub fn save_command(
   store: Store,
   turn_id: String,
-  command: CommandResult,
+  command: Option(CommandResult),
 ) -> Result(Nil, tasks.Refusal) {
-  use _ <- query(sql.save_command(
-    store.db,
-    turn_id,
-    command.exit_code,
-    rules.clip(command.output),
-  ))
-  Nil
+  let written = case command {
+    None -> sql.delete_command(store.db, turn_id)
+    Some(command) -> {
+      let output = rules.clip(command.output)
+      sql.save_command(store.db, turn_id, command.exit_code, output)
+    }
+  }
+  done(written)
 }
 
 pub fn command_result(
@@ -363,14 +367,9 @@ pub fn verdict_name(verdict: Verdict) -> String {
 }
 
 fn verdict_of(name: String) -> Result(Verdict, tasks.Refusal) {
-  case name {
-    "passed" -> Ok(Passed)
-    "failed" -> Ok(Failed)
-    "unreadable" -> Ok(Unreadable)
-    "judge_failed" -> Ok(JudgeFailed)
-    "check_missing" -> Ok(CheckMissing)
-    _ -> Error(tasks.Failed(detail: "unknown verdict " <> name))
-  }
+  [Passed, Failed, Unreadable, JudgeFailed, CheckMissing]
+  |> list.find(fn(verdict) { verdict_name(verdict) == name })
+  |> result.replace_error(tasks.Failed(detail: "unknown verdict " <> name))
 }
 
 /// A statement that writes only a card that has not started.
@@ -382,6 +381,12 @@ fn changed(
     [] -> Error(tasks.NotAllowed)
     [_, ..] -> Ok(Nil)
   }
+}
+
+fn done(
+  returned: Result(pog.Returned(row), pog.QueryError),
+) -> Result(Nil, tasks.Refusal) {
+  query(returned, fn(_) { Nil })
 }
 
 fn query(

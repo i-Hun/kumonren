@@ -9,8 +9,11 @@ import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import hub/context.{type Context} as hub
+import hub/model_record
 import hub/team_board/cycles
+import identity
 import models
+import wisp
 
 /// The characters of a result that the judge reads.
 const result_limit = 32_000
@@ -46,16 +49,27 @@ pub fn ask(
     |> result.map(Judgement(ruling, _))
     |> result.replace_error(Nil)
   }
+  // Names the judged turn in the action log. It gives no right to anything.
+  let grant =
+    identity.Grant(
+      turn_id:,
+      session_id:,
+      claim_number: 0,
+      agent: "judge",
+      model: context.model,
+      tools: [],
+      written_agent: None,
+    )
   case context.provider {
-    None -> spent(Refused("no model provider"))
+    None -> spent(Refused("no_model_provider"))
     Some(provider) ->
       case
         models.complete(
           models.guarded_meter(
             context.db,
             hub.payers(_, session_id),
-            fn(_) { Ok(Nil) },
-            fn(_) { Nil },
+            model_record.admitted(_, grant),
+            model_record.refused(context.db, grant, _),
           ),
           context.answers,
           provider,
@@ -78,7 +92,7 @@ pub fn ask(
         Ok(completion) ->
           case completion.model == context.model {
             True -> spent(read(completion.output))
-            False -> spent(Refused("another model answered"))
+            False -> spent(Refused("model_mismatch"))
           }
         Error(models.MeterUnavailable)
         | Error(models.AnswersUnavailable(_))
@@ -97,9 +111,34 @@ pub fn ask(
         | Error(models.RequestIdReused as refusal)
         | Error(models.AlreadyReleased as refusal)
         | Error(models.MeterRefused(..) as refusal)
-        | Error(models.OutcomeUnknown(..) as refusal) ->
-          spent(Refused(string.inspect(refusal)))
+        | Error(models.OutcomeUnknown(..) as refusal) -> {
+          wisp.log_warning("goal judge refused: " <> string.inspect(refusal))
+          spent(Refused(code(refusal)))
+        }
       }
+  }
+}
+
+/// What the card and the next reader learn: never an internal detail.
+fn code(refusal: models.Refusal) -> String {
+  case refusal {
+    models.AdmissionDenied(code) -> code
+    models.RouteNotAllowed -> "model_not_allowed"
+    models.InvalidInput -> "invalid_input"
+    models.ImagesNotAllowed -> "images_not_allowed"
+    models.UnknownImage -> "unknown_image"
+    models.ImagesUnavailable(..) -> "images_unavailable"
+    models.BudgetExhausted -> "budget_exhausted"
+    models.PersonLimitReached -> "person_limit_reached"
+    models.TeamLimitReached -> "team_limit_reached"
+    models.TurnLimitReached -> "turn_limit_reached"
+    models.TurnRequestsExhausted -> "turn_request_limit_reached"
+    models.RequestIdReused -> "idempotency_key_reused"
+    models.AlreadyRequested -> "already_requested"
+    models.AlreadyReleased -> "already_released"
+    models.MeterUnavailable | models.AnswersUnavailable(..) -> "try_again"
+    models.MeterRefused(..) -> "meter_refused"
+    models.OutcomeUnknown(..) -> "outcome_unknown"
   }
 }
 

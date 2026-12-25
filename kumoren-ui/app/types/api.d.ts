@@ -4086,7 +4086,7 @@ export interface components {
             budget_micro: number | null;
             deadline: number | null;
             start_at: number | null;
-            /** @description Why a deferred start was refused. */
+            /** @description Why a deferred start was refused, removed or is still waiting. */
             start_note: string | null;
         };
         Cycle: {

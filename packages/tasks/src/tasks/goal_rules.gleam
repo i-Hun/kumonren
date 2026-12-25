@@ -14,6 +14,9 @@ pub const text_limit = 8000
 /// The characters of a criterion and of a check command.
 const source_limit = 4000
 
+/// The biggest number that a column holds.
+const biggest = 9_223_372_036_854_775_807
+
 /// `Error` names the field that is refused.
 pub fn check(
   criterion: String,
@@ -23,8 +26,14 @@ pub fn check(
   deadline: Option(Int),
 ) -> Result(Nil, String) {
   let text = fn(value, field) {
-    let size = string.length(value)
-    refuse_if(string.trim(value) == "" || size > source_limit, field)
+    // As the database counts: code points, and no null character.
+    let size = list.length(string.to_utf_codepoints(value))
+    refuse_if(
+      string.trim(value) == ""
+        || size > source_limit
+        || string.contains(value, "\u{0000}"),
+      field,
+    )
   }
   use _ <- result.try(text(criterion, "criterion"))
   use _ <- result.try(case command {
@@ -37,7 +46,7 @@ pub fn check(
   ))
   let low = fn(value: Option(Int)) {
     case value {
-      Some(value) -> value <= 0
+      Some(value) -> value <= 0 || value > biggest
       None -> False
     }
   }

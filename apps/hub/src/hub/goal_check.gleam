@@ -10,7 +10,6 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/context.{type Context}
 import hub/reply
-import hub/turn_access
 import identity
 import sessions
 import task_goals
@@ -62,10 +61,20 @@ fn command(
         sessions.read_session(context.turns, session_id:)
         |> result.replace_error(Nil),
       )
+      let mine =
+        list.find(entries, fn(entry) { sequence == Some(entry.sequence) })
       let ours =
         list.any(entries, fn(entry) {
           option.map(entry.turn, fn(turn) { turn.turn_id }) == Some(turn_id)
-          && { sequence == None || sequence == Some(entry.sequence) }
+          && {
+            sequence == None
+            || sequence == Some(entry.sequence)
+            // The same message sent again, not yet written down.
+            || result.map(mine, fn(mine) {
+              entry.sequence > mine.sequence && entry.text == mine.text
+            })
+            == Ok(True)
+          }
         })
       use goal <- option.then(plan.goal)
       use <- bool.guard(!ours, None)
@@ -90,28 +99,38 @@ pub fn reported(
 }
 
 /// Kept before the turn ends, and only from the engine that still holds it.
+/// Every `finish` of that engine replaces what an earlier one brought, also with
+/// nothing: a refused `finish` must not pass a later one.
 pub fn keep(
   context: Context,
   grant: identity.Grant,
   check: Option(task_goals.CommandResult),
   next: fn() -> Response,
 ) -> Response {
-  case check {
-    None -> next()
-    Some(check) ->
-      case turn_access.still_holds(context, grant) {
+  let held =
+    sessions.renew_claim(
+      context.turns,
+      turn_id: grant.turn_id,
+      claim_number: grant.claim_number,
+      lease_seconds: context.claim_seconds,
+    )
+  case held {
+    // Without the claim nothing is kept, and the end of the turn says why.
+    Error(refusal) ->
+      case refusal == sessions.TryAgain {
+        True -> reply.problem("try_again", 503)
         False -> next()
-        True ->
-          case
-            task_goals.save_command(
-              task_goals.postgres(context.db),
-              grant.turn_id,
-              check,
-            )
-          {
-            Ok(Nil) -> next()
-            Error(_) -> reply.problem("try_again", 503)
-          }
+      }
+    Ok(Nil) ->
+      case
+        task_goals.save_command(
+          task_goals.postgres(context.db),
+          grant.turn_id,
+          check,
+        )
+      {
+        Ok(Nil) -> next()
+        Error(_) -> reply.problem("try_again", 503)
       }
   }
 }

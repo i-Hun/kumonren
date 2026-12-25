@@ -6,16 +6,18 @@ import audit
 import gleam/erlang/process.{type Subject}
 import gleam/int
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/otp/actor
 import gleam/otp/supervision
 import gleam/result
 import gleam/string
 import hub/context.{type Context}
 import hub/guard
+import hub/team_board/cycles
 import hub/team_board/shared.{type Board, type Problem, Agent, Person}
 import sessions
 import task_assignments
+import task_goals
 import tasks
 import wisp
 
@@ -43,7 +45,7 @@ fn running(board: Board, task: tasks.Task) -> Result(Nil, Problem) {
       use found <- result.try(shared.turn(board, person, origin, task.task_id))
       case found {
         None -> Ok(Nil)
-        Some(#(_, turn)) -> follow(board, task, attempt, turn.state)
+        Some(#(_, turn)) -> follow(board, task, attempt, origin, turn.state)
       }
     }
     Ok(#(_, Person(..))) | Error(Nil) -> Ok(Nil)
@@ -54,6 +56,7 @@ fn follow(
   board: Board,
   task: tasks.Task,
   attempt: task_assignments.Attempted,
+  origin: Int,
   state: sessions.State,
 ) -> Result(Nil, Problem) {
   let board_id = shared.id(board)
@@ -93,8 +96,22 @@ fn follow(
       )
     }
     sessions.Stopped -> {
+      // A goal past its limits was stopped for them: the hub that did it may
+      // not have lived to block the card.
+      use reason <- result.try(limit_reached(board, task_id, origin))
       use claim_no <- end
-      tasks.release(board.store, board_id:, task_id:, claim_no:)
+      case reason {
+        None -> tasks.release(board.store, board_id:, task_id:, claim_no:)
+        Some(note) ->
+          tasks.block(
+            board.store,
+            board_id:,
+            task_id:,
+            claim_no:,
+            reason: tasks.NeedsInput,
+            note:,
+          )
+      }
     }
     sessions.Running | sessions.Waiting | sessions.Stopping ->
       keep_lease(board, task_id, attempt.claim_no)
@@ -122,6 +139,26 @@ fn keep_lease(
         True -> Ok(Nil)
         False -> Error(shared.Refused(refusal))
       }
+  }
+}
+
+/// Why the goal of this attempt may not go on, none for a classic card.
+fn limit_reached(
+  board: Board,
+  task_id: String,
+  origin: Int,
+) -> Result(Option(String), Problem) {
+  let goals = shared.goals(board.context)
+  use plan <- result.try(task_goals.plan(goals, task_id) |> shared.refusable)
+  case plan.goal {
+    None -> Ok(None)
+    Some(goal) -> {
+      use found <- result.try(
+        task_goals.cycles(goals, task_id) |> shared.refusable,
+      )
+      list.filter(found, fn(cycle) { cycle.key.claim_no == origin })
+      |> cycles.limit_reached(board.context, goal, _)
+    }
   }
 }
 

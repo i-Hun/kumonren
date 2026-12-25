@@ -8,5 +8,6 @@ on conflict (task_id) do update set
   start_at = excluded.start_at,
   start_by = excluded.start_by,
   start_claim = excluded.start_claim,
-  start_note = null
+  start_note = null,
+  start_tried = null
 returning p.task_id;

@@ -2,8 +2,9 @@
 //// it, if that member may still start them.
 
 import audit
+import gleam/bool
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import gleam/time/timestamp
@@ -19,18 +20,31 @@ import wisp
 pub fn pass(context: Context) -> Nil {
   let #(now, _) =
     timestamp.system_time() |> timestamp.to_unix_seconds_and_nanoseconds
-  case task_goals.due(shared.goals(context), now:) {
+  let goals = shared.goals(context)
+  case task_goals.due(goals, now:) {
     Ok(found) ->
       list.each(found, fn(due) {
+        // Kept on the card, which then waits behind the others.
+        let later = fn(note) {
+          case task_goals.defer(goals, due.task_id, note:, now:) {
+            Ok(Nil) -> Nil
+            Error(refusal) ->
+              wisp.log_warning("start not kept: " <> string.inspect(refusal))
+          }
+        }
         case run(context, due) {
-          Ok(Nil) -> Nil
-          Error(problem) ->
+          Ok(Done) -> Nil
+          Ok(Later) ->
+            later("the member could not be checked, it is tried again")
+          Error(problem) -> {
             wisp.log_warning(
               "card not started: "
               <> due.task_id
               <> ": "
               <> string.inspect(problem),
             )
+            later(why(problem))
+          }
         }
       })
     Error(refusal) ->
@@ -38,13 +52,32 @@ pub fn pass(context: Context) -> Nil {
   }
 }
 
-fn run(context: Context, due: Due) -> Result(Nil, Problem) {
+type Looked {
+  Done
+  Later
+}
+
+fn why(problem: Problem) -> String {
+  let what = case problem {
+    shared.Turn(..) -> "the message was not accepted"
+    shared.Members(..) -> "the conversation is not available"
+    shared.Refused(..) -> "the card could not be claimed"
+    shared.NotAssignee -> "the card is not theirs to start"
+    shared.NoSandbox -> "there is no sandbox"
+    shared.ConversationUsed -> "its conversation was used"
+  }
+  what <> ", it is tried again"
+}
+
+fn run(context: Context, due: Due) -> Result(Looked, Problem) {
   case due.board_id {
     "team/" <> team -> {
       let board = shared.new(context, team, audit.Person(due.by))
       let goals = shared.goals(context)
-      let refuse = fn(note) {
-        task_goals.unschedule(goals, due.task_id, note:) |> shared.refusable
+      let end = fn(note) {
+        task_goals.unschedule(goals, due.task_id, note:)
+        |> shared.refusable
+        |> result.replace(Done)
       }
       use task <- result.try(shared.get(board, due.task_id))
       // A Stop may have removed the schedule since it was listed.
@@ -52,29 +85,66 @@ fn run(context: Context, due: Due) -> Result(Nil, Problem) {
         task_goals.plan(goals, due.task_id) |> shared.refusable,
       )
       let still = plan.start == Some(task_goals.Start(due.at, due.by))
-      case still && task.status == tasks.Ready {
-        False -> Ok(Nil)
-        True ->
-          case task.assignee == Some(shared.agent), allowed(context, due) {
-            False, _ -> refuse("the card is not for the agent any more")
-            True, Ok(False) -> Ok(Nil)
-            True, Error(Nil) -> refuse("the member may not start it any more")
-            True, Ok(True) ->
-              case start.run(board, due.by, task, task.claim_no) {
-                Ok(_) -> refuse("")
-                Error(shared.NoSandbox) -> refuse("there is no sandbox")
-                Error(shared.ConversationUsed) ->
-                  refuse("its conversation was used")
-                Error(shared.Refused(..) as problem)
-                | Error(shared.Turn(..) as problem)
-                | Error(shared.Members(..) as problem)
-                | Error(shared.NotAssignee as problem) -> Error(problem)
-              }
+      let ready = task.status == tasks.Ready && task.claim_no == due.claim_no
+      // Claimed for this schedule by a hub that did not finish the start.
+      let half =
+        task.status == tasks.Running && task.claim_no == due.claim_no + 1
+      use <- bool.guard(!still || !{ ready || half }, Ok(Done))
+      use begun <- result.try(case half {
+        True -> begun(board, due)
+        False -> Ok(False)
+      })
+      use <- bool.lazy_guard(begun, fn() { end("") })
+      // Without a message there is nothing to work: the card is ready again.
+      let refuse = fn(note) {
+        use _ <- result.try(case half {
+          True ->
+            tasks.release(
+              board.store,
+              board_id: due.board_id,
+              task_id: due.task_id,
+              claim_no: task.claim_no,
+            )
+            |> shared.refusable
+            |> result.replace(Nil)
+          False -> Ok(Nil)
+        })
+        end(note)
+      }
+      case task.assignee == Some(shared.agent), allowed(context, due) {
+        False, _ -> refuse("the card is not for the agent any more")
+        True, Ok(False) -> Ok(Later)
+        True, Error(Nil) -> refuse("the member may not start it any more")
+        True, Ok(True) ->
+          case start.run(board, due.by, task, due.claim_no) {
+            Ok(_) -> end("")
+            Error(shared.NoSandbox) -> refuse("there is no sandbox")
+            // The start has released the card itself.
+            Error(shared.ConversationUsed) -> end("its conversation was used")
+            Error(shared.Refused(..) as problem)
+            | Error(shared.Turn(..) as problem)
+            | Error(shared.Members(..) as problem)
+            | Error(shared.NotAssignee as problem) -> Error(problem)
           }
       }
     }
-    _ -> Ok(Nil)
+    _ -> Ok(Done)
   }
+}
+
+/// Whether the claimed attempt needs no start: its message is there, or somebody
+/// else made it.
+fn begun(board: shared.Board, due: Due) -> Result(Bool, Problem) {
+  let origin = due.claim_no + 1
+  use attempts <- result.try(shared.attempts(board, due.task_id))
+  let ours =
+    list.any(attempts, fn(attempt) {
+      attempt.claim_no == origin
+      && attempt.worker_id == shared.agent <> "/" <> due.by
+    })
+  use <- bool.guard(!ours, Ok(True))
+  use found <- result.map(shared.turn(board, due.by, origin, due.task_id))
+  found != None
 }
 
 /// `Ok(False)` asks to look again later, `Error` refuses.

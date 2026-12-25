@@ -3,7 +3,8 @@
 -- How a card of the agent runs. A card without a row is classic and starts by
 -- hand. `start_at` and `start_by` are a deferred start, in unix seconds, and the
 -- member as whom the hub starts it; `start_claim` is the attempts it had then, so
--- that a schedule starts at most once. `start_note` says why it was refused.
+-- that a schedule starts at most once. `start_tried` is when a start last did not
+-- finish, so that such a card waits behind the others; `start_note` says why.
 create table tasks.plan (
   task_id text primary key references tasks.task (task_id),
   mode text not null check (mode in ('classic', 'goal')),
@@ -15,6 +16,7 @@ create table tasks.plan (
   start_at bigint check (start_at > 0),
   start_by text,
   start_claim int,
+  start_tried bigint,
   start_note text,
   constraint plan_criterion_only_for_goal
     check ((mode = 'goal') = (criterion is not null)),

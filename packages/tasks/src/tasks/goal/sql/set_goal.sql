@@ -1,4 +1,5 @@
--- Writes how a card runs, only before it starts.
+-- Writes how a card runs, only before it starts. Another plan removes the
+-- schedule: a member agreed to pay for the plan that they saw.
 insert into tasks.plan as p (
   task_id, mode, criterion, check_command, max_cycles, budget_micro, deadline
 )
@@ -13,5 +14,12 @@ on conflict (task_id) do update set
   check_command = excluded.check_command,
   max_cycles = excluded.max_cycles,
   budget_micro = excluded.budget_micro,
-  deadline = excluded.deadline
+  deadline = excluded.deadline,
+  start_note = case
+    when p.start_at is null then p.start_note
+    else 'the plan changed, schedule the start again'
+  end,
+  start_at = null,
+  start_by = null,
+  start_claim = null
 returning p.task_id;

@@ -11,6 +11,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/access
+import hub/team_board/cycles
 import hub/team_board/goal_verdict.{type Run, Run} as verdict
 import hub/team_board/settle
 import hub/team_board/shared.{type Problem}
@@ -32,7 +33,7 @@ pub fn step(run: Run) -> Result(Nil, Problem) {
         None, 1, _ -> adopt(run, entries)
         None, number, [previous, ..] ->
           case previous.judged {
-            Some(judged) -> send(run, entries, number, judged)
+            Some(judged) -> send(run, number, judged, None)
             None -> Ok(Nil)
           }
         None, _, [] -> Ok(Nil)
@@ -50,9 +51,10 @@ fn adopt(run: Run, entries: List(sessions.Entry)) -> Result(Nil, Problem) {
       use _ <- result.try(
         task_goals.open_cycle(goals, key, run.session_id) |> shared.refusable,
       )
-      task_goals.sent(goals, key, first.sequence) |> shared.refusable
+      task_goals.sent(goals, key, first.sequence, replaces: None)
+      |> shared.refusable
     }
-    [] -> Ok(Nil)
+    [] -> overdue(run, None)
   }
 }
 
@@ -63,7 +65,7 @@ fn follow(
   before: List(Cycle),
 ) -> Result(Nil, Problem) {
   case shared.cycle_turn(entries, current) {
-    None -> overdue(run, None)
+    None -> unanswered(run, entries, current, before)
     Some(turn) ->
       case turn.state {
         sessions.Running | sessions.Waiting -> overdue(run, Some(turn))
@@ -71,31 +73,85 @@ fn follow(
         sessions.Stopping | sessions.Stopped | sessions.Failed(..) -> Ok(Nil)
         sessions.Done(answer:, ..) ->
           case current.judged {
-            Some(judged) -> act(run, entries, current, before, judged, answer)
-            None -> check(run, entries, current, before, turn.turn_id, answer)
+            Some(judged) -> act(run, current, before, judged, answer)
+            None -> check(run, current, before, turn.turn_id, answer)
           }
       }
   }
 }
 
-/// A turn that works past the deadline or the budget is stopped.
+/// The message of the cycle has no turn of its own: a turn of the starter that
+/// worked when it arrived took it. When no turn works any more, none will come,
+/// so the message is sent again.
+fn unanswered(
+  run: Run,
+  entries: List(sessions.Entry),
+  current: Cycle,
+  before: List(Cycle),
+) -> Result(Nil, Problem) {
+  let found =
+    list.find(entries, fn(entry) {
+      Some(entry.sequence) == current.message_sequence
+    })
+  case found {
+    Error(Nil) -> overdue(run, None)
+    Ok(mine) -> {
+      let again =
+        list.filter(entries, fn(entry) {
+          entry.sequence > mine.sequence && entry.text == mine.text
+        })
+        |> list.last
+      case again, before {
+        // Sent again by a hub that did not live to write it down.
+        Ok(later), _ ->
+          task_goals.sent(
+            shared.goals(run.board.context),
+            current.key,
+            later.sequence,
+            replaces: Some(mine.sequence),
+          )
+          |> shared.refusable
+        Error(Nil), [previous, ..] ->
+          case talking(entries), previous.judged {
+            False, Some(judged) ->
+              send(run, current.key.cycle_no, judged, Some(mine.sequence))
+            True, _ | False, None -> overdue(run, None)
+          }
+        Error(Nil), [] -> overdue(run, None)
+      }
+    }
+  }
+}
+
+/// Whether a turn of the conversation works: the starter may be talking there.
+fn talking(entries: List(sessions.Entry)) -> Bool {
+  list.any(entries, fn(entry) {
+    case entry.turn {
+      Some(turn) -> shared.is_active(turn.state)
+      None -> False
+    }
+  })
+}
+
+/// A turn that works past the deadline or the budget is stopped. It is stopped
+/// first: after the death of a hub in between, `settle` blocks the card, but
+/// nothing would stop the turn of a blocked one.
 fn overdue(run: Run, turn: Option(sessions.Turn)) -> Result(Nil, Problem) {
-  use reason <- result.try(verdict.spent_or_late(run))
+  use reason <- result.try(limit_reached(run))
   case reason {
     None -> Ok(Nil)
     Some(reason) -> {
-      use _ <- result.try(block(run, tasks.NeedsInput, reason))
-      case turn {
+      use _ <- result.try(case turn {
         Some(turn) -> shared.stop_turn(run.board.context, run.session_id, turn)
         None -> Ok(Nil)
-      }
+      })
+      block(run, tasks.NeedsInput, reason)
     }
   }
 }
 
 fn check(
   run: Run,
-  entries: List(sessions.Entry),
   current: Cycle,
   before: List(Cycle),
   turn_id: String,
@@ -137,14 +193,7 @@ fn check(
         [latest, ..before] ->
           case latest.key == current.key, latest.judged {
             True, Some(judged) ->
-              act(
-                Run(..run, cycles: stored),
-                entries,
-                latest,
-                before,
-                judged,
-                answer,
-              )
+              act(Run(..run, cycles: stored), latest, before, judged, answer)
             _, _ -> Ok(Nil)
           }
         [] -> Ok(Nil)
@@ -155,7 +204,6 @@ fn check(
 
 fn act(
   run: Run,
-  entries: List(sessions.Entry),
   current: Cycle,
   before: List(Cycle),
   judged: Judged,
@@ -183,11 +231,7 @@ fn act(
       use <- bool.lazy_guard(no_progress(run.goal, before, judged), fn() {
         block(run, tasks.NeedsInput, "goal: no progress: " <> judged.gaps)
       })
-      use reason <- result.try(verdict.spent_or_late(run))
-      case reason {
-        Some(reason) -> block(run, tasks.NeedsInput, reason)
-        None -> send(run, entries, number + 1, judged)
-      }
+      send(run, number + 1, judged, None)
     }
   }
 }
@@ -243,25 +287,27 @@ fn end(
   |> result.replace(Nil)
 }
 
+fn limit_reached(run: Run) -> Result(Option(String), Problem) {
+  cycles.limit_reached(run.board.context, run.goal, run.cycles)
+}
+
 /// The message of a cycle goes into the conversation of the attempt. Its request
-/// key comes from the attempt and the cycle, so a repeat sends nothing again.
+/// key comes from the attempt, the cycle and the message that it replaces, so a
+/// repeat sends nothing again. The limits are looked at first: a hub that cannot
+/// send must not wait past them.
 fn send(
   run: Run,
-  entries: List(sessions.Entry),
   number: Int,
   judged: Judged,
+  replaces: Option(Int),
 ) -> Result(Nil, Problem) {
   let context = run.board.context
   let goals = shared.goals(context)
   let key = task_goals.Key(run.task.task_id, run.origin, number)
-  // The starter may be talking there: the cycle waits for their turn.
-  let talking =
-    list.any(entries, fn(entry) {
-      case entry.turn {
-        Some(turn) -> shared.is_active(turn.state)
-        None -> False
-      }
-    })
+  use reason <- result.try(limit_reached(run))
+  use <- bool.lazy_guard(reason != None, fn() {
+    block(run, tasks.NeedsInput, option.unwrap(reason, ""))
+  })
   case access.may_start_work(context, run.session_id) {
     Error(access.Unknown) -> Ok(Nil)
     Error(access.NotActive) ->
@@ -272,23 +318,31 @@ fn send(
       )
     Ok(Nil) -> {
       let text = verdict.message(run.goal, number, judged)
+      // Read now: the starter may have written while the judge was asked.
+      use entries <- result.try(shared.entries(context, run.session_id))
       // Our own message of this cycle, sent before a crash, has an active turn.
-      let ours = list.any(entries, fn(entry) { entry.text == text })
-      use <- bool.guard(talking && !ours, Ok(Nil))
+      let ours =
+        replaces == None && list.any(entries, fn(entry) { entry.text == text })
+      use <- bool.guard(talking(entries) && !ours, Ok(Nil))
       use _ <- result.try(
         task_goals.open_cycle(goals, key, run.session_id) |> shared.refusable,
       )
+      let request = run.name <> "-" <> int.to_string(number)
       use receipt <- result.try(
         context.accept_message(
           run.session_id,
-          run.name <> "-" <> int.to_string(number),
+          case replaces {
+            None -> request
+            Some(sequence) -> request <> "-" <> int.to_string(sequence)
+          },
           text,
           sessions.per_turn_sandbox,
         )
         |> result.map_error(shared.Turn),
       )
       use _ <- result.try(
-        task_goals.sent(goals, key, receipt.sequence) |> shared.refusable,
+        task_goals.sent(goals, key, receipt.sequence, replaces:)
+        |> shared.refusable,
       )
       // A Stop or a cancel may have won: then no cycle starts.
       use now <- result.try(shared.get(run.board, run.task.task_id))
