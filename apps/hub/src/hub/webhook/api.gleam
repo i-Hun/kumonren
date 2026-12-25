@@ -98,12 +98,12 @@ fn view(listed: Listed) -> Json {
       #("revision", json.int(revision)),
     ]
   }
+  let arrived = [#("delivery", json.string(delivery))]
   json.object([
     #("number", json.int(listed.number)),
     #("type", json.string(listed.event)),
     #("timestamp", json.string(listed.created_at)),
-    #("delivery", json.string(delivery)),
-    ..about
+    ..list.append(about, arrived)
   ])
 }
 
