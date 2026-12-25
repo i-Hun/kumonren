@@ -186,6 +186,19 @@ migrate() {
 
 hub_alone() { kube exec "$hub_pod" -- /app/entrypoint.sh run "$@" </dev/null; }
 
+# `kubectl exec` sometimes loses a short input when the command answers nothing: the
+# file is empty and the exit code is 0. So the pod answers with the size it got.
+hand_over_rights() { # FILE
+  local got size
+  size="$(wc -c <"$1")"
+  for _ in {1..5}; do
+    got="$(kube exec --stdin "$hub_pod" -- \
+      sh -c 'cat >/handover/rights.tsv && wc -c </handover/rights.tsv' <"$1")"
+    [ "$got" != "$size" ] || return 0
+  done
+  fail "the pod of the hub got $got of $size bytes of the rights file"
+}
+
 mark_restored() {
   local hub
   # Only the hub waits: the image of the gateway beside it has no `sleep`.
@@ -195,7 +208,7 @@ mark_restored() {
   if [ $# -eq 0 ]; then
     hub_alone restored --without-rights
   else
-    kube exec --stdin "$hub_pod" -- sh -c 'cat >/handover/rights.tsv' <"$1"
+    hand_over_rights "$1"
     # It refuses a file that did not come whole.
     hub_alone restored /handover/rights.tsv
   fi
