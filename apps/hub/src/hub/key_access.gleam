@@ -271,6 +271,7 @@ fn may_start(
         people.TryAgain(_)
         | people.AttemptRefused
         | people.ProviderRefused(_)
+        | people.AwaitingApproval
         | people.UnknownPerson
         | people.LocalUser
         | people.Failed(_) -> api_caller.refused(refusal, context, "api")

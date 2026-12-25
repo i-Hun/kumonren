@@ -1,17 +1,20 @@
-//// Slice: everybody who signed in at least once.
+//// Slice: everybody who signed in or asked to come in.
 
 import gleam/list
 import gleam/result
+import gleam/time/timestamp.{type Timestamp}
 import people/domain.{type Person}
 import people/ports
 
-/// Somebody who signed in at least once, and whether they may work now.
+/// Somebody who signed in or asked to, and whether they may work now.
 pub type Listed {
-  Listed(person: Person, status: Status)
+  Listed(person: Person, status: Status, created_at: Timestamp)
 }
 
 /// Being disabled comes first: such a person may not sign in either.
 pub type Status {
+  /// No administrator has let them in yet.
+  Waiting
   Active
   /// The person has to sign in first.
   MustSignIn
@@ -22,12 +25,14 @@ pub type Status {
 pub fn handle(store: ports.Store) -> Result(List(Listed), ports.StoreError) {
   use known <- result.map(store.list_people())
   list.map(known, fn(known) {
-    let ports.Known(person:, account:, vouched:) = known
-    let status = case account, domain.is_active(person, account:, vouched:) {
-      domain.Disabled, _ -> Disabled
-      domain.Enabled, True -> Active
-      domain.Enabled, False -> MustSignIn
+    let ports.Known(person:, standing:, vouched:, created_at:) = known
+    let active = domain.is_active(person, standing:, vouched:)
+    let status = case standing, active {
+      domain.ShutOut, _ -> Disabled
+      domain.Waiting, _ -> Waiting
+      domain.Admitted, True -> Active
+      domain.Admitted, False -> MustSignIn
     }
-    Listed(person:, status:)
+    Listed(person:, status:, created_at:)
   })
 }

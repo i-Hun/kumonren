@@ -272,7 +272,7 @@ pub fn failure_to_string(failure: Failure) -> String {
   case failure {
     PersonNotRead(refusal) -> string.inspect(refusal)
     PersonNotActive ->
-      "this person is unknown, disabled or has to sign in first"
+      "this person is unknown, waiting, disabled or has to sign in first"
     RightNotRead(refusal) -> string.inspect(refusal)
     NotAllowed(person:, scope:) -> not_allowed(person, scope)
     RefusalNotRecorded(person:, scope:, failure:) ->

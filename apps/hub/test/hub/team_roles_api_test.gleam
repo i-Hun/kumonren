@@ -53,6 +53,27 @@ pub fn a_role_is_given_and_taken_and_the_reading_is_recorded_test() -> Nil {
   assert !string.contains(listed, other)
 }
 
+pub fn a_waiting_person_is_not_offered_and_gets_no_role_test() -> Nil {
+  use db <- support.with_database
+  use admin <- company_people.with_administrator(db)
+  let context = support.hub(db, None)
+  let team = company_people.team_of(db, admin, people.local_user.id)
+  company_people.lead(db, admin, team, people.local_user.id)
+  let waiting = company_people.waiting(db, "Waiting").id
+  let members = "teams/" <> team <> "/members"
+  let assert #(200, before) = support.send(context, request(Get, members))
+  assert !string.contains(before, waiting)
+  let put =
+    request(Put, members <> "/" <> waiting)
+    |> simulate.json_body(
+      json.object([#("role", json.string("lead")), #("seen", json.int(0))]),
+    )
+  assert support.send(context, put)
+    == #(422, "{\"error\":\"person_not_active\"}")
+  let assert #(200, after) = support.send(context, request(Get, members))
+  assert !string.contains(after, waiting)
+}
+
 /// A key of a team has a role there and is no member of it: nobody can let it in
 /// again once it is taken out. Its keys have a page of their own.
 pub fn a_key_of_a_team_is_not_listed_as_its_member_test() -> Nil {
