@@ -157,6 +157,11 @@ spec:
               valueFrom:
                 secretKeyRef: {name: {{ $.Values.secret | quote }}, key: {{ . }}, optional: true}
             {{- end }}
+            {{- range list "KUMOREN_MEMORY_ENGINE" "KUMOREN_HINDSIGHT_URL" "KUMOREN_HINDSIGHT_KEY" "KUMOREN_EMBEDDINGS_URL" "KUMOREN_RERANKER_URL" }}
+            - name: {{ . }}
+              valueFrom:
+                secretKeyRef: {name: {{ $.Values.secret | quote }}, key: {{ . }}, optional: true}
+            {{- end }}
             {{- if .Values.hub.reportsConfigMap }}
             - {name: KUMOREN_REPORT_A, value: {{ printf "/reports/%s" (index .Values.hub.reportKeys 0) | quote }}}
             - {name: KUMOREN_REPORT_B, value: {{ printf "/reports/%s" (index .Values.hub.reportKeys 1) | quote }}}

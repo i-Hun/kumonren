@@ -13,6 +13,7 @@ import hub/access
 import hub/agent_powers
 import hub/context.{type Context}
 import hub/mcp/tools_api
+import hub/memory_tools
 import hub/model_profile
 import hub/opening
 import hub/reply
@@ -51,7 +52,7 @@ pub fn claim(request: Request, context: Context) -> Response {
       sandbox_name:,
     )) -> {
       let give_up = give_up(context, turn_id, claim_number, _)
-      let grant = fn(sandbox_name, written, splits) {
+      let grant = fn(sandbox_name, written, splits, memory) {
         grant(
           context,
           turn_id,
@@ -61,6 +62,7 @@ pub fn claim(request: Request, context: Context) -> Response {
           sandbox_name,
           written,
           splits,
+          memory,
         )
       }
       case access.may_start_work(context, session_id) {
@@ -94,7 +96,13 @@ pub fn claim(request: Request, context: Context) -> Response {
                     turn_id,
                     written,
                     give_up,
-                    fn(splits) { grant(sandbox_name, written, splits) },
+                    fn(splits) {
+                      case memory_tools.offered(context, session_id) {
+                        Ok(memory) ->
+                          grant(sandbox_name, written, splits, memory)
+                        Error(_) -> reply.problem("try_again", 503)
+                      }
+                    },
                   )
                 Error(written_agent.NotThere) -> give_up("agent_not_available")
                 Error(written_agent.Unknown) -> reply.problem("try_again", 503)
@@ -206,6 +214,7 @@ fn grant(
   sandbox_name: String,
   written: Option(Answering),
   splits: Bool,
+  memory: List(String),
 ) -> Response {
   let #(agent, tools) = case context.reports {
     [] -> #("personal", [])
@@ -214,7 +223,7 @@ fn grant(
   let tools =
     agent_powers.granted(
       option.map(written, fn(written) { written.agent }),
-      offered(context, tools, splits),
+      list.append(offered(context, tools, splits), memory),
       for_servers: tools_api.is_ours,
     )
   let grant =

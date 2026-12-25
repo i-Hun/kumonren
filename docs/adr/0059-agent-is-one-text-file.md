@@ -30,6 +30,6 @@ Look at the alert first. ...
 
 ## Consequences
 - In one scope a skill and an agent cannot have the same name.
-- A hub tool added later has to be added to the list of the check, or no agent can name it. A test compares the two.
+- A hub tool added later has to be added to the list of the check, or no agent can name it. A test compares the two; the memory tools are left out on purpose.
 - All hubs and engines have to be new before the first agent is chosen. An old engine does not know the instruction and would answer in its place, and an old hub does not know the limits.
 - An agent cannot choose its model yet, that waits for [#227](https://github.com/i-Hun/kumoren/issues/227). It has no memory, no board and no schedule of its own.

@@ -124,6 +124,13 @@ services:
       # Without both there is no Mattermost bot.
       KUMOREN_MATTERMOST_URL: ${KUMOREN_MATTERMOST_URL:-}
       KUMOREN_MATTERMOST_TOKEN: ${KUMOREN_MATTERMOST_TOKEN:-}
+      # The search engine for memory records, see memory.yaml. Without an address
+      # nobody searches them.
+      KUMOREN_MEMORY_ENGINE: ${KUMOREN_MEMORY_ENGINE:-}
+      KUMOREN_HINDSIGHT_URL: ${KUMOREN_HINDSIGHT_URL:-}
+      KUMOREN_HINDSIGHT_KEY: ${KUMOREN_HINDSIGHT_KEY:-}
+      KUMOREN_EMBEDDINGS_URL: ${KUMOREN_EMBEDDINGS_URL:-}
+      KUMOREN_RERANKER_URL: ${KUMOREN_RERANKER_URL:-}
       # Where the trace of each ended turn goes: OTLP over HTTP, such as
       # http://collector:4318/v1/traces. Its texts go only with `on`.
       KUMOREN_TRACES_URL: ${KUMOREN_TRACES_URL:-}

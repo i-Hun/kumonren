@@ -25,7 +25,7 @@ What we learn from other projects. No code is copied unless this page says so. C
 | [mcp-searxng](https://github.com/ihor-sokoliuk/mcp-searxng), [SearXNG](https://github.com/searxng/searxng) | Web search | MIT; AGPL-3.0, a separate service. Optional, not changed by us, pinned by digest ([ADR-0061](adr/0061-web-search.md)) |
 | [agentgateway](https://github.com/agentgateway/agentgateway) | Model and MCP traffic | Mutual TLS to the decision server works in 1.8.1; what the hub needs for it is in [ADR-0006](adr/0006-mcp-hub.md) |
 | [LiteLLM](https://github.com/BerriAI/litellm) | Provider keys and formats | MIT core only; routing, retries, fallback and spend database off; pinned by digest ([ADR-0042](adr/0042-models-through-agentgateway-and-litellm.md)) |
-| [Hindsight](https://github.com/vectorize-io/hindsight) | Memory | Tenant checks are Python extensions, so a small Python plugin outside this code base is needed |
+| [Hindsight](https://github.com/vectorize-io/hindsight) | Memory | MIT, used now, not changed by us, pinned by digest. No plugin is needed ([ADR-0020](adr/0020-memory-layer.md)) |
 | Mattermost | Chat | The company's own server |
 
 ## Libraries
