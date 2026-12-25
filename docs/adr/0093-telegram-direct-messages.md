@@ -24,7 +24,7 @@ A person should reach their personal agent from Telegram as from Mattermost ([AD
 - Telegram tells a bot about no deletion: a message that waits still starts after its writer deleted it. A change of it is taken.
 - A file that a person sends is at most 10 MB, as everywhere.
 - Anyone on Telegram can write to the bot. Who is not linked is told only how to link.
-- The page to link an account is `/app/mattermost` under that name, until the web interface is redesigned.
+- The page to link an account keeps the address `/app/mattermost` and is titled after the chat.
 - The tests run against a stand-in of Telegram. Nothing was tried with Telegram itself.
 
 ## Set up
@@ -32,4 +32,4 @@ A person should reach their personal agent from Telegram as from Mattermost ([AD
 2. Optional: `/setjoingroups` to `Disable`, since the bot reads no group.
 3. Set `KUMONREN_TELEGRAM_TOKEN` in the hub, and no setting of Mattermost or Slack.
 4. With company sign-in, step 3 of ADR-0055 applies.
-5. Each person opens `/app/mattermost`, gets a code and writes `link CODE` to the bot.
+5. Each person opens `/app/mattermost` (titled Telegram), gets a code and writes `link CODE` to the bot.

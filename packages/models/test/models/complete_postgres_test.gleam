@@ -7,6 +7,7 @@ import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import models
+import models/complete/retry
 import models/domain
 import models/ports
 import pog
@@ -803,6 +804,51 @@ pub fn a_turn_without_requests_left_sends_nothing_test() -> Nil {
   assert complete(meter, answers, provider, route, fresh("r"), account, turn)
     == Error(models.TurnRequestsExhausted)
   assert calls(inbox) == ["send", "send"]
+}
+
+/// Unlike a send without a settlement, this request has already been paid.
+pub fn a_settled_but_unsaved_answer_never_buys_a_second_attempt_test() -> Nil {
+  use db <- with_db
+  let store = usage.postgres(db)
+  let meter = models.meter(store)
+  let answers = models.postgres(db)
+  let unavailable =
+    ports.Answers(..answers, save: fn(_, _) { Error(ports.AnswersUnavailable) })
+  let route = allowed_route()
+  let account = fresh("a")
+  let turn = fresh("t")
+  let id = turn <> "/handoff-5"
+  let limit_micro = 10 * maximum(route)
+  assert usage.set_budget(store, account:, period:, limit_micro:) == Ok(Nil)
+  let sent = process.new_subject()
+  let provider =
+    models.provider(fn(request) {
+      process.send(sent, request.request_id)
+      Ok(answer())
+    })
+  let assert Ok(models.Completion(
+    billing: models.Charged(cost),
+    save_failure: Some(ports.AnswersUnavailable),
+    ..,
+  )) = complete(meter, unavailable, provider, route, id, account, turn)
+  assert answers.find(id) == Ok(None)
+  assert usage.turn_cost(db, turn) == Ok(usage.TurnCost(cost, 0))
+
+  // Advance only the age of the original send past the abandonment margin.
+  // Reservation, mark_sent and settlement still go through the real meter.
+  let aged =
+    ports.Meter(..meter, sent_age_ms: fn(key) {
+      case meter.sent_age_ms(key) {
+        Ok(age) if key == id -> Ok(age + retry.abandoned_after_ms(policy()) + 1)
+        other -> other
+      }
+    })
+  let replay = complete(aged, answers, provider, route, id, account, turn)
+  assert calls(sent) == [id]
+  assert usage.has_reservation(db, id <> "/2") == Ok(False)
+  assert usage.turn_cost(db, turn) == Ok(usage.TurnCost(cost, 0))
+  let assert Error(_) = replay
+  Nil
 }
 
 /// The hub died between the send and the settlement: the first reservation

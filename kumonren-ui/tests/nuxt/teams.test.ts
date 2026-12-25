@@ -74,6 +74,21 @@ describe('the members of a team', () => {
     expect(page.find('img[src="x"]').exists()).toBe(false)
   })
 
+  it('shows when a role changed in the time zone of the reader', async () => {
+    hub({ [`GET ${at}`]: [roster] })
+    const page = await open()
+    await vi.waitFor(() => expect(page.find('time').exists()).toBe(true))
+    const time = page.find('time')
+    expect(time.attributes('datetime')).toBe('2026-12-24T08:00:00Z')
+    expect(time.text()).toBe(
+      new Date('2026-12-24T08:00:00Z').toLocaleString(undefined, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }),
+    )
+    expect(page.text()).not.toContain('2026-12-24T08:00:00Z')
+  })
+
   it('are removed with what the page showed, and a stale change is told', async () => {
     const standIn = hub({
       [`GET ${at}`]: [roster],
@@ -189,7 +204,9 @@ describe('the menu', () => {
         profile: 'guided',
         teams: [],
         mattermost: on,
+        ...(on ? { chat: 'Telegram' } : {}),
         company_sign_in: on,
+        autonomy: 'full',
       }),
     ],
   })
@@ -200,7 +217,7 @@ describe('the menu', () => {
       const menu = await mountSuspended(SideMenu)
       await vi.waitFor(() => expect(standIn.asked).toHaveLength(1))
       await flushPromises()
-      expect(menu.text().includes('Mattermost')).toBe(on)
+      expect(menu.text().includes('Telegram')).toBe(on)
       expect(menu.text().includes('Work while you are away')).toBe(on)
     }
   })

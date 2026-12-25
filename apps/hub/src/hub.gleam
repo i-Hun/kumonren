@@ -1,7 +1,6 @@
 //// Composition root of the hub: reads the configuration, wires adapters into
 //// modules and starts the supervision tree.
 
-import airflow
 import argv
 import gleam/bit_array
 import gleam/bool
@@ -44,6 +43,7 @@ import hub/stop_closer
 import hub/team_board/goal_loop
 import hub/team_board/settle
 import hub/traces/exporter
+import hub/trigger_loop
 import hub/webhook/post
 import jobs
 import mist
@@ -125,7 +125,7 @@ pub fn main() -> Nil {
             config.command_setting(airflow_setting.read)
             |> result.map_error(AirflowNotSet),
           )
-          mcp_operator.run(db, vault, airflow.sign_in(servers, _), command)
+          mcp_operator.run(db, vault, mcp_operator.airflows(servers), command)
           |> result.map(io.println)
           |> result.map_error(ServerCommandFailed)
         }
@@ -339,6 +339,7 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
         |> supervisor.add(stop_closer.supervised(context.turns))
         |> supervisor.add(settle.supervised(context))
         |> supervisor.add(goal_loop.supervised(context))
+        |> supervisor.add(trigger_loop.supervised(context))
         |> reaper
         |> indexer
         // Start the gateway before the HTTP server can report the hub ready.

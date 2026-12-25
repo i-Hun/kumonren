@@ -105,11 +105,16 @@ pub fn read(get: Get, secrets: List(String)) -> Result(Model, Problem) {
     timeout_seconds > model_seconds_maximum,
     Error(Invalid(timeout)),
   )
-  use provider <- result.try(provider_setting.read(
+  use #(provider, endpoint) <- result.try(provider_setting.read(
     get,
     secrets,
     timeout_seconds,
   ))
+  // A cached answer of one endpoint says nothing about another.
+  let route = case models.cacheable(route) {
+    True -> models.scoped(route, endpoint, 0)
+    False -> route
+  }
   use retry <- result.try(
     model_retry.policy(timeout_seconds)
     |> result.replace_error(Invalid(timeout)),
@@ -151,7 +156,10 @@ fn priced_route(
   use price_version <- result.try(required(get, "KUMONREN_PRICE_VERSION"))
   use input_price <- result.try(positive(get, "KUMONREN_INPUT_PRICE"))
   use output_price <- result.try(positive(get, "KUMONREN_OUTPUT_PRICE"))
-  use max_output_tokens <- result.try(positive(get, "KUMONREN_MAX_OUTPUT_TOKENS"))
+  use max_output_tokens <- result.try(positive(
+    get,
+    "KUMONREN_MAX_OUTPUT_TOKENS",
+  ))
   models.route(
     name: model,
     price_version:,

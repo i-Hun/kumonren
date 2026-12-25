@@ -25,7 +25,7 @@ pub type Input {
 /// An input that `parse` accepted, with the text that it came in: that text is
 /// what the price and the digest count.
 pub opaque type Checked {
-  Checked(text: String, content: Input)
+  Checked(text: String, content: Input, prefix_messages: Int)
 }
 
 /// One message of the chat.
@@ -72,7 +72,20 @@ pub fn parse(text: String) -> Result(Checked, InvalidInput) {
     |> result.map_error(UnreadableInput),
   )
   use Nil <- result.map(check(input))
-  Checked(text:, content: input)
+  Checked(text:, content: input, prefix_messages: 0)
+}
+
+/// Keep cache marks within the original messages of an extended request.
+pub fn with_prefix(checked: Checked, count: Int) -> Checked {
+  Checked(..checked, prefix_messages: count)
+}
+
+/// The messages used to place cache marks, all of them by default.
+pub fn prefix_messages(checked: Checked) -> List(Message) {
+  case checked.prefix_messages {
+    0 -> checked.content.messages
+    count -> list.take(checked.content.messages, count)
+  }
 }
 
 /// The text that came in, byte for byte.

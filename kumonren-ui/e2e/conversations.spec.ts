@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import type { Page } from '@playwright/test'
-import { begin, expect, signIn, test, write } from './fixtures'
+import { begin, expect, signIn, test, write, joinNewTeam } from './fixtures'
 
 /** The hub keeps the conversations of other tests: these words are only of this one. */
 const own = (words: string) => `${words} ${randomBytes(4).toString('hex')}`
@@ -24,8 +24,8 @@ test('the list names conversations, renames them and lets them go', async ({ pag
 
   // The newest is first, and the open one is marked.
   const links = list(page).getByRole('link')
-  await expect(links.nth(0)).toHaveText(second)
-  await expect(links.nth(1)).toHaveText(first)
+  await expect(links.nth(0)).toHaveAttribute('title', second)
+  await expect(links.nth(1)).toHaveAttribute('title', first)
   await expect(links.nth(0)).toHaveAttribute('aria-current', 'page')
   await expect(list(page).getByRole('heading').first()).toHaveText('Today')
 
@@ -41,7 +41,7 @@ test('the list names conversations, renames them and lets them go', async ({ pag
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(renamed)
   await expect(page).toHaveTitle(`${renamed} · Kumonren`)
   await page.reload()
-  await expect(links.nth(0)).toHaveText(renamed)
+  await expect(links.nth(0)).toHaveAttribute('title', renamed)
 
   await list(page).getByRole('link', { name: first }).click()
   await expect(page).toHaveURL(address)
@@ -54,11 +54,11 @@ test('the list names conversations, renames them and lets them go', async ({ pag
   await expect(page).toHaveURL(address)
   await page.reload()
   await expect(page.getByText(`You wrote: ${first}`)).toBeVisible()
-  await expect(links.nth(0)).toHaveText(renamed)
+  await expect(links.nth(0)).toHaveAttribute('title', renamed)
   await expect(list(page).getByRole('link', { name: first })).toHaveCount(0)
 
   await write(page, 'Are you still there?')
-  await expect(links.nth(0)).toHaveText(first)
+  await expect(links.nth(0)).toHaveAttribute('title', first)
 })
 
 test.describe('a title that the hub refuses', () => {
@@ -75,7 +75,7 @@ test.describe('a title that the hub refuses', () => {
     await expect(dialog.getByText('Use one line of 1 to 200 characters.')).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(dialog).toBeHidden()
-    await expect(list(page).getByRole('link').first()).toHaveText(title)
+    await expect(list(page).getByRole('link').first()).toHaveAttribute('title', title)
   })
 })
 
@@ -154,15 +154,7 @@ test('a conversation with a team has the name of the team', async ({ page }) => 
   const [team, title] = [`e2e-${randomBytes(4).toString('hex')}`, own('Hello, team')]
   await page.goto('/app/')
   await signIn(page)
-  const me = (await (await page.request.get('/api/v1/me')).json()) as { person: { name: string } }
-  await page.getByRole('link', { name: 'Teams', exact: true }).click()
-  await page.getByRole('textbox', { name: 'Name of the new team' }).fill(team)
-  await page.getByRole('button', { name: 'Create the team' }).click()
-  await page.getByRole('link', { name: team, exact: true }).click()
-  await page.getByRole('combobox', { name: 'Person' }).click()
-  await page.getByRole('option', { name: me.person.name }).click()
-  await page.getByRole('button', { name: 'Add', exact: true }).click()
-  await expect(page.getByRole('combobox', { name: /^Role of / })).toHaveText('Member')
+  await joinNewTeam(page, team)
 
   await page.goto('/app/')
   await page.getByRole('combobox', { name: 'Agent' }).click()

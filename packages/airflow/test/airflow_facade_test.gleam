@@ -70,5 +70,8 @@ pub fn a_sign_in_begins_at_the_airflow_of_the_person_test() -> Nil {
     )
     |> airflow.handle(servers())
   let assert [#("location", address), ..] = response.headers
-  assert string.starts_with(address, "/data/auth/login/?next=%2Fdata%2Fkumonren")
+  assert string.starts_with(
+    address,
+    "/data/auth/login/?next=%2Fdata%2Fkumonren",
+  )
 }

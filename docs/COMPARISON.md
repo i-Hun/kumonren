@@ -12,7 +12,7 @@ Sources: Omnara [sending-input.mdx](https://github.com/omnara-ai/omnara/blob/8e0
 | List, rename and delete conversations | yes | yes | no | #224 | t_0d8df842 |
 | Files attached and handed back | yes | yes | no | #246 | t_4e15de7a |
 | Questions to the person with choices | yes | partial | no | #284 | t_7a4ca29a |
-| Voice dictation | no | partial | no | #229 | t_9f88ef5d |
+| Voice dictation | no | partial | yes | #229 | t_9f88ef5d |
 | Web UI on a phone | partial | no | no | #306 | t_edf8005e |
 | Personal instructions | yes | yes | no | #228 | t_a22a1670 |
 | Mattermost direct messages | no | no | yes | — | — |

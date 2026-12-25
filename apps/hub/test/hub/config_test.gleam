@@ -39,10 +39,11 @@ pub fn hub_listens_only_locally_by_default_test() -> Nil {
 
 pub fn keys_model_price_and_limits_have_no_default_test() -> Nil {
   use name <- list.each([
-    "DATABASE_URL", "KUMONREN_TOKEN", "KUMONREN_ENGINE_TOKEN", "KUMONREN_TURN_KEY",
-    "KUMONREN_MODEL", "KUMONREN_MODEL_PROFILE", "KUMONREN_PRICE_VERSION",
-    "KUMONREN_INPUT_PRICE", "KUMONREN_OUTPUT_PRICE", "KUMONREN_MAX_OUTPUT_TOKENS",
-    "KUMONREN_CONTEXT_TOKENS", "KUMONREN_BUDGET_MICRO", "KUMONREN_TURN_LIMIT_MICRO",
+    "DATABASE_URL", "KUMONREN_TOKEN", "KUMONREN_ENGINE_TOKEN",
+    "KUMONREN_TURN_KEY", "KUMONREN_MODEL", "KUMONREN_MODEL_PROFILE",
+    "KUMONREN_PRICE_VERSION", "KUMONREN_INPUT_PRICE", "KUMONREN_OUTPUT_PRICE",
+    "KUMONREN_MAX_OUTPUT_TOKENS", "KUMONREN_CONTEXT_TOKENS",
+    "KUMONREN_BUDGET_MICRO", "KUMONREN_TURN_LIMIT_MICRO",
     "KUMONREN_TURN_REQUEST_LIMIT", "KUMONREN_MODEL_URL", "KUMONREN_MODEL_KEY",
     "KUMONREN_MODEL_TIMEOUT_SECONDS", "KUMONREN_S3_URL", "KUMONREN_S3_REGION",
     "KUMONREN_S3_BUCKET", "KUMONREN_S3_ACCESS_KEY", "KUMONREN_S3_SECRET_KEY",
@@ -372,6 +373,14 @@ pub fn the_settings_of_mcp_servers_come_together_test() -> Nil {
   assert secret("short") == Error(Invalid(name))
   // The turn key: whoever has one of them must not have the other.
   assert secret(string.repeat("k", 32)) == Error(Invalid(name))
+  // While the secret is being changed, the one before it opens keys too.
+  let name = "KUMONREN_MCP_SECRET_PREVIOUS"
+  let previous = fn(value) { with(list.append(settings, [#(name, value)])) }
+  let assert Ok(_) = previous(string.repeat("p", 32))
+  assert previous("short") == Error(Invalid(name))
+  assert previous(string.repeat("m", 32)) == Error(Invalid(name))
+  // Nor may it be the turn key.
+  assert previous(string.repeat("k", 32)) == Error(Invalid(name))
   let name = "KUMONREN_MCP_GATEWAY_URL"
   use url <- list.each(["mcp-gateway:3000", "http://mcp-gateway:3000/"])
   assert with(list.append(settings, [#(name, url)])) == Error(Invalid(name))

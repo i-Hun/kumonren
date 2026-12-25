@@ -105,8 +105,12 @@ pub fn a_list_names_the_objects_test() -> Nil {
   let assert Ok(#(Get, "/kumonren?list-type=2&max-keys=1000", _, _)) =
     process.receive(got, 0)
   let assert Ok(_) = bucket.list("b-2")
-  let assert Ok(#(_, "/kumonren?list-type=2&max-keys=1000&start-after=b-2", _, _)) =
-    process.receive(got, 0)
+  let assert Ok(#(
+    _,
+    "/kumonren?list-type=2&max-keys=1000&start-after=b-2",
+    _,
+    _,
+  )) = process.receive(got, 0)
   Nil
 }
 

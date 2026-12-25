@@ -71,6 +71,7 @@ fn settle_failure(error: ports.MeterError) -> HoldReason {
       NotRecorded(detail: "turn requests exhausted")
     ports.RequestIdReused -> NotRecorded(detail: "request id reused")
     ports.AlreadyRequested -> NotRecorded(detail: "already requested")
+    ports.AlreadySettled -> NotRecorded(detail: "already settled")
     ports.AlreadyReleased -> NotRecorded(detail: "already released")
     ports.MeterUnavailable -> NotRecorded(detail: "meter unavailable")
     ports.MeterRefused(detail:) -> NotRecorded(detail: detail)

@@ -72,6 +72,22 @@ async function attach() {
   await chat.attach(address, picked)
 }
 
+const {
+  possible: canDictate,
+  state: dictating,
+  problem: dictationProblem,
+  start: record,
+  stop: endRecording,
+} = useDictation(
+  () => page.value,
+  (at, spoken) => {
+    // After what is written there already.
+    const written = chat.drafts[at] ?? ''
+    const space = written === '' || /\s$/.test(written) ? '' : ' '
+    if (spoken.trim() !== '') chat.drafts[at] = written + space + spoken.trim()
+  },
+)
+
 async function send() {
   const [to, message, from] = [address, text.value, page.value]
   if (empty.value) return
@@ -83,50 +99,35 @@ async function send() {
 
 <template>
   <div>
-    <UAlert
+    <ErrorNote
       v-if="chat.agentsProblem && choosing"
-      role="alert"
-      color="error"
-      variant="subtle"
       class="mb-3"
       title="Could not load the models"
-      :description="chat.agentsProblem"
+      :text="chat.agentsProblem"
       :actions="[{ label: 'Read again', onClick: chat.loadAgents }]"
     />
-    <UAlert
+    <ErrorNote
       v-if="conflict"
-      role="alert"
-      color="error"
-      variant="subtle"
       class="mb-3"
-      :description="conflicts[conflict]"
+      :text="conflicts[conflict]"
       :actions="[
         { label: 'Check conversation', to: pathOf(address) },
         { label: 'Start a new conversation', onClick: chat.startNew },
       ]"
     />
-    <UAlert
+    <ErrorNote
       v-else-if="readOnly"
-      role="alert"
-      color="error"
-      variant="subtle"
       class="mb-3"
-      :description="readOnly"
+      :text="readOnly"
       :actions="[{ label: 'Start a new conversation', to: '/' }]"
     />
-    <UAlert
-      v-else-if="problem"
-      role="alert"
-      color="error"
-      variant="subtle"
-      class="mb-3"
-      :description="problem"
-    />
+    <ErrorNote v-else-if="problem" class="mb-3" :text="problem" />
+    <ErrorNote v-if="dictationProblem" class="mb-3" :text="dictationProblem" />
     <ul v-if="files.length > 0" class="mb-3 flex flex-wrap gap-2" aria-label="Attached files">
       <li v-for="file in files" :key="file.id" class="min-w-0">
         <UButton
           color="neutral"
-          variant="subtle"
+          variant="outline"
           size="sm"
           trailing-icon="i-lucide-x"
           :aria-label="`Remove ${file.name}`"
@@ -140,6 +141,7 @@ async function send() {
     <UChatPrompt
       v-model="text"
       variant="outline"
+      class="message-box"
       aria-label="Message"
       :placeholder="placeholder"
       :disabled="chat.busy === 'send'"
@@ -159,6 +161,18 @@ async function send() {
           :disabled="chat.busy !== null || !!readOnly || !!conflict"
           @click="picker?.click()"
         />
+        <UButton
+          v-if="canDictate"
+          :color="dictating === 'recording' ? 'primary' : 'neutral'"
+          variant="ghost"
+          :icon="dictating === 'recording' ? 'i-lucide-square' : 'i-lucide-mic'"
+          :aria-label="dictating === 'recording' ? 'Stop recording' : 'Dictate'"
+          :loading="dictating === 'starting' || dictating === 'writing'"
+          :disabled="dictating !== 'recording' && (chat.busy !== null || !!readOnly || !!conflict)"
+          @click="dictating === 'recording' ? endRecording() : record()"
+        >
+          <template v-if="dictating === 'recording'">Recording, press to finish</template>
+        </UButton>
         <slot />
         <USelect
           v-if="choosing && !conflict && chat.agents && (chat.agents.models.length > 1 || removed)"
