@@ -65,18 +65,6 @@ pub fn plan(result: Result(audit.Page, audit.Refusal)) -> Plan {
   }
 }
 
-/// The route of the public API: the values of its path name the turn.
-pub fn route(
-  request: Request(mist.Connection),
-  context: Context,
-  values: List(String),
-) -> Response(mist.ResponseData) {
-  case values {
-    [turn_id] -> handle(request, context, turn_id)
-    _ -> response.new(404) |> response.set_body(mist.Bytes(bytes_tree.new()))
-  }
-}
-
 /// Answers a request for the events of a turn, whatever its method. No answer
 /// is for a cache.
 pub fn handle(
