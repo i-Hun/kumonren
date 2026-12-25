@@ -1,0 +1,109 @@
+//// Answers of Airflow as an agent reads them: the fields that say something about
+//// the work, and the end of a log. Pure.
+
+import gleam/dict
+import gleam/dynamic/decode.{type Decoder}
+import gleam/json.{type Json}
+import gleam/list
+import gleam/option.{type Option, None, Some}
+import gleam/result
+import gleam/string
+
+pub type Shape {
+  /// A list under this name, with these fields of each entry.
+  Rows(name: String, fields: List(String))
+  /// These fields of one object.
+  Fields(List(String))
+  Log
+}
+
+/// Characters of a log. Its end says why a task failed.
+const log_limit = 20_000
+
+/// Airflow leaves out some fields in some versions. An answer of another shape
+/// goes on as it is.
+pub fn read(shape: Shape, text: String) -> String {
+  case shape {
+    Rows(name:, fields:) -> parsed(text, rows(name, fields))
+    Fields(fields) -> parsed(text, entry(fields))
+    Log -> log(text)
+  }
+}
+
+fn parsed(text: String, decoder: Decoder(Json)) -> String {
+  json.parse(text, decoder) |> result.map(json.to_string) |> result.unwrap(text)
+}
+
+fn rows(name: String, fields: List(String)) -> Decoder(Json) {
+  use entries <- decode.field(name, decode.list(entry(fields)))
+  use total <- decode.optional_field(
+    "total_entries",
+    None,
+    decode.optional(decode.int),
+  )
+  let total = case total {
+    None -> []
+    Some(total) -> [#("total", json.int(total))]
+  }
+  decode.success(
+    json.object([#(name, json.preprocessed_array(entries)), ..total]),
+  )
+}
+
+fn entry(fields: List(String)) -> Decoder(Json) {
+  use found <- decode.map(decode.dict(decode.string, decode.optional(any())))
+  list.filter_map(fields, fn(name) {
+    case dict.get(found, name) {
+      Ok(Some(value)) -> Ok(#(name, value))
+      Ok(None) | Error(Nil) -> Error(Nil)
+    }
+  })
+  |> json.object
+}
+
+/// Any JSON as it is.
+pub fn any() -> Decoder(Json) {
+  use <- decode.recursive
+  decode.one_of(decode.map(decode.string, json.string), [
+    decode.map(decode.int, json.int),
+    decode.map(decode.float, json.float),
+    decode.map(decode.bool, json.bool),
+    decode.map(decode.list(any()), json.preprocessed_array),
+    decode.map(decode.dict(decode.string, any()), fn(fields) {
+      json.object(dict.to_list(fields))
+    }),
+    decode.map(decode.optional(decode.string), json.nullable(_, json.string)),
+  ])
+}
+
+/// Airflow 2 gives text. Airflow 3 gives a list of lines, or of objects with the
+/// text in `event`.
+fn log(text: String) -> String {
+  let line = {
+    use event <- decode.field("event", decode.string)
+    use time <- decode.optional_field(
+      "timestamp",
+      None,
+      decode.optional(decode.string),
+    )
+    decode.success(stamped(time, event))
+  }
+  let lines = decode.list(decode.one_of(line, [decode.string]))
+  let text =
+    json.parse(text, decode.at(["content"], lines))
+    |> result.map(string.join(_, "\n"))
+    |> result.unwrap(text)
+  case string.length(text) > log_limit {
+    True ->
+      "[the beginning is left out]\n"
+      <> string.slice(text, -log_limit, log_limit)
+    False -> text
+  }
+}
+
+fn stamped(time: Option(String), event: String) -> String {
+  case time {
+    Some(time) -> time <> " " <> event
+    None -> event
+  }
+}

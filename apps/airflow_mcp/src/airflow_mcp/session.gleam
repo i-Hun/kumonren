@@ -1,0 +1,124 @@
+//// The session of a person in Airflow: the cookies that Airflow gave to their
+//// browser. This server keeps none. It seals them, and the hub keeps the result
+//// as the key of the person.
+
+import ffi
+import gleam/bit_array
+import gleam/crypto
+import gleam/dynamic/decode.{type Decoder}
+import gleam/json
+import gleam/list
+import gleam/result
+import gleam/string
+
+pub type Cookies =
+  List(#(String, String))
+
+/// `session` in Airflow 2. In Airflow 3 `_token`, and with the auth manager for
+/// Keycloak the other two. No other cookie of the browser is looked at.
+const names = ["session", "_token", "_access_token", "_refresh_token"]
+
+pub fn pick(cookies: Cookies) -> Cookies {
+  use name <- list.filter_map(names)
+  use value <- result.map(list.key_find(cookies, name))
+  #(name, value)
+}
+
+/// What Airflow set in an answer takes the place of what was there.
+pub fn renewed(cookies: Cookies, headers: List(#(String, String))) -> Cookies {
+  let set = {
+    use #(name, value) <- list.filter_map(headers)
+    case string.lowercase(name) {
+      "set-cookie" ->
+        string.split_once(value, ";")
+        |> result.map(fn(parts) { parts.0 })
+        |> result.unwrap(value)
+        |> string.split_once("=")
+      _ -> Error(Nil)
+    }
+  }
+  pick(list.append(list.reverse(set), cookies))
+  |> list.filter(fn(cookie) { cookie.1 != "" })
+}
+
+pub fn header(cookies: Cookies) -> #(String, String) {
+  let pairs = list.map(cookies, fn(cookie) { cookie.0 <> "=" <> cookie.1 })
+  #("cookie", string.join(pairs, "; "))
+}
+
+/// Holds the key as a function, so that nothing prints it by accident.
+pub opaque type Sealer {
+  Sealer(key: fn() -> BitArray)
+}
+
+pub fn sealer(secret: String) -> Sealer {
+  let key =
+    crypto.hmac(<<"kumoren.airflow_mcp":utf8>>, crypto.Sha256, <<secret:utf8>>)
+  Sealer(fn() { key })
+}
+
+/// What a sealed session is for. One does not open as another.
+pub type Purpose {
+  /// The hub exchanges it once, soon, for the two others. Only whoever knows the
+  /// secret behind `challenge` can (PKCE).
+  Code(return_to: String, challenge: String)
+  Access
+  Refresh
+}
+
+fn about(purpose: Purpose) -> BitArray {
+  case purpose {
+    Code(return_to:, challenge:) -> <<
+      "code\n":utf8,
+      challenge:utf8,
+      "\n":utf8,
+      return_to:utf8,
+    >>
+    Access -> <<"access":utf8>>
+    Refresh -> <<"refresh":utf8>>
+  }
+}
+
+pub fn seal(
+  sealer: Sealer,
+  purpose: Purpose,
+  cookies: Cookies,
+  until until: Int,
+) -> Result(String, Nil) {
+  let pair = fn(cookie: #(String, String)) {
+    json.array([cookie.0, cookie.1], json.string)
+  }
+  let text =
+    json.object([
+      #("until", json.int(until)),
+      #("cookies", json.array(cookies, pair)),
+    ])
+    |> json.to_string
+  ffi.aes_seal(<<text:utf8>>, sealer.key(), about(purpose))
+  |> result.map(bit_array.base64_url_encode(_, False))
+}
+
+pub fn open(
+  sealer: Sealer,
+  purpose: Purpose,
+  sealed: String,
+  now now: Int,
+) -> Result(Cookies, Nil) {
+  use bytes <- result.try(bit_array.base64_url_decode(sealed))
+  use text <- result.try(ffi.aes_open(bytes, sealer.key(), about(purpose)))
+  case json.parse_bits(text, decoder()) {
+    Ok(#(until, cookies)) if until > now -> Ok(cookies)
+    Ok(#(_, _)) | Error(_) -> Error(Nil)
+  }
+}
+
+fn decoder() -> Decoder(#(Int, Cookies)) {
+  let pair = {
+    use name <- decode.field(0, decode.string)
+    use value <- decode.field(1, decode.string)
+    decode.success(#(name, value))
+  }
+  use until <- decode.field("until", decode.int)
+  use cookies <- decode.field("cookies", decode.list(pair))
+  decode.success(#(until, cookies))
+}

@@ -182,7 +182,9 @@ pub fn http_post(
 
 pub type HttpMethod {
   HttpGet
+  HttpPost(content_type: String, body: BitArray)
   HttpPut(content_type: String, body: BitArray)
+  HttpPatch(content_type: String, body: BitArray)
   HttpDelete
 }
 
@@ -195,12 +197,16 @@ pub fn http_request(
 ) -> Result(HttpReply, HttpFailure) {
   let text = charlist.from_string
   let headers = http_messages.request_headers(headers)
+  let with_body = fn(method, content_type, body) {
+    #(text(url), headers, text(content_type), body)
+    |> http_send(method, _, timeout_ms)
+  }
   case method {
     HttpGet -> http_send("get", #(text(url), headers), timeout_ms)
     HttpDelete -> http_send("delete", #(text(url), headers), timeout_ms)
-    HttpPut(content_type:, body:) ->
-      #(text(url), headers, text(content_type), body)
-      |> http_send("put", _, timeout_ms)
+    HttpPost(content_type:, body:) -> with_body("post", content_type, body)
+    HttpPut(content_type:, body:) -> with_body("put", content_type, body)
+    HttpPatch(content_type:, body:) -> with_body("patch", content_type, body)
   }
 }
 
