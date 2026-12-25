@@ -17,6 +17,8 @@ pub type Route {
   Mcp
   /// Where another program sends an event to a trigger (ADR-0094).
   Hook(trigger: String)
+  /// Where WhatsApp posts what was written to the bot (ADR-0098).
+  WhatsAppWebhook
   PublicKeys
   SandboxOperation(step: String)
   ClaimTurn
@@ -40,6 +42,7 @@ pub fn find(path: List(String)) -> Option(Route) {
     ["healthz"] -> Some(Health)
     ["mcp"] -> Some(Mcp)
     ["hooks", trigger] -> Some(Hook(trigger:))
+    ["webhooks", "whatsapp"] -> Some(WhatsAppWebhook)
     [".well-known", "jwks.json"] -> Some(PublicKeys)
     ["internal", "v1", "sandbox-operations", step]
       if step == "admit" || step == "finish" || step == "denied"

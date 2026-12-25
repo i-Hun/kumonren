@@ -187,6 +187,8 @@ pub type Context {
     approval_seconds: Int,
     /// The second surface of the personal agent, if it is configured.
     mattermost: Option(Mattermost),
+    /// Set with the bot of WhatsApp, which calls the hub.
+    whatsapp: Option(mattermost_settings.Webhook),
     /// Without it no program hears of its turns.
     webhooks: Option(webhooks.Settings),
     event_secret: Option(String),
@@ -315,10 +317,26 @@ pub fn build(
           mattermost.slack(db, bot_token)
         mattermost_settings.Telegram(token:) ->
           mattermost.telegram(db, api: mattermost.telegram_api, token:)
+        mattermost_settings.WhatsApp(token:, webhook:, template:) ->
+          mattermost.whatsapp(
+            db,
+            api: mattermost.whatsapp_api,
+            files: mattermost.whatsapp_files,
+            token:,
+            phone_id: webhook.phone_id,
+            template:,
+          )
       }
       Mattermost(mattermost.postgres(db), api)
     }),
     webhooks: config.webhooks,
+    whatsapp: case config.mattermost {
+      Some(mattermost_settings.WhatsApp(webhook:, ..)) -> Some(webhook)
+      Some(mattermost_settings.Mattermost(..))
+      | Some(mattermost_settings.Slack(..))
+      | Some(mattermost_settings.Telegram(..))
+      | None -> None
+    },
     event_secret: config.event_secret,
     account:,
     period:,

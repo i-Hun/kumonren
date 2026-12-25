@@ -30,6 +30,7 @@ pub fn account_operation(of: Operation) -> Nil {
       put_member(of, context, admin)
     Post, "/api/v1/mattermost/code" -> mattermost(of, context, 200)
     Delete, "/api/v1/mattermost" -> mattermost(of, context, 204)
+    Get, "/api/v1/mattermost" -> not_sent(of, context)
     Get, "/api/v1/background" | Put, "/api/v1/background" ->
       background(of, context)
     _, path -> panic as { "no calls test for " <> path }
@@ -191,6 +192,28 @@ fn mattermost(of: Operation, context: Context, done: Int) -> Nil {
       403,
       api_session_support.without_form_key(context, request),
     ),
+  ])
+}
+
+/// Reading it changes nothing, so it needs no form key.
+fn not_sent(of: Operation, context: Context) -> Nil {
+  let api = mattermost.http("https://chat.example", "token")
+  let configured = fn(context: Context) {
+    let store = mattermost.postgres(context.db)
+    Context(..context, mattermost: Some(Mattermost(store, api)))
+  }
+  let request = call(Get, "mattermost")
+  let browser = api_session_support.sign_in(context)
+  let from_browser = with_session(request, browser)
+  use away <- broken.database_away(context)
+  let unavailable = ask(configured(away), of, 503, request)
+  use defect <- broken.database_defect(context)
+  openapi_calls.covered(of, [
+    unavailable,
+    ask(configured(defect), of, 500, from_browser),
+    ask(configured(context), of, 200, request),
+    ask(context, of, 404, request),
+    ask(configured(context), of, 401, openapi_calls.without_token(request)),
   ])
 }
 

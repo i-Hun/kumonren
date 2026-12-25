@@ -108,6 +108,7 @@ pub fn routes() -> List(Route) {
       Answer(teams_api.put_member),
     ),
     Route(Post, ["mattermost", "code"], Answer(account_api.link_code)),
+    Route(Get, ["mattermost"], Answer(account_api.not_sent)),
     Route(Delete, ["mattermost"], Answer(account_api.unlink)),
     Route(Get, ["background"], Answer(account_api.background)),
     Route(Put, ["background"], Answer(account_api.put_background)),

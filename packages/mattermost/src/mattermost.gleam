@@ -1,29 +1,32 @@
-//// A chat as a surface of the personal agent, Mattermost, Slack or Telegram:
-//// its API, the links of accounts to people and the posts that were handled.
-//// The words of Mattermost name the parts for all.
+//// A chat as a surface of the personal agent, Mattermost, Slack, Telegram or
+//// WhatsApp: its API, the links of accounts to people and the posts that were
+//// handled. The words of Mattermost name the parts for all.
 
+import gleam/bit_array
 import gleam/dynamic/decode
 import gleam/int
-import gleam/json
 import gleam/list
 import gleam/option.{type Option, None}
 import gleam/result
 import gleam/string
 import mattermost/accounts/handler as accounts
-import mattermost/accounts/postgres as account_postgres
 import mattermost/delivered
-import mattermost/hold/postgres as hold_postgres
 import mattermost/listing
 import mattermost/ports
-import mattermost/posts/postgres as post_postgres
 import mattermost/rest
 import mattermost/restored/postgres as restored_postgres
+import mattermost/since_restore
 import mattermost/slack/receive
 import mattermost/slack/web as slack_web
+import mattermost/stores
 import mattermost/surface
 import mattermost/telegram/receive as telegram_receive
 import mattermost/telegram/web as telegram_web
 import mattermost/text
+import mattermost/whatsapp/chats
+import mattermost/whatsapp/receive as whatsapp_receive
+import mattermost/whatsapp/send as whatsapp_send
+import mattermost/whatsapp/web as whatsapp_web
 import mattermost/words
 import pog
 
@@ -64,6 +67,8 @@ pub const on_slack = surface.Slack
 
 pub const on_telegram = surface.Telegram
 
+pub const on_whatsapp = surface.WhatsApp
+
 pub const surface_name = surface.name
 
 /// The conversation of a person that the posts open.
@@ -76,35 +81,7 @@ pub const code_block = surface.code_block
 
 /// Of a link code the tables hold only the digest.
 pub fn postgres(db: pog.Connection) -> Store {
-  ports.Store(
-    add_code: fn(person, digest, ttl) {
-      account_postgres.add_code(db, person, digest, ttl)
-    },
-    link: fn(digest, user) { account_postgres.link(db, digest, user) },
-    person_of: account_postgres.person_of(db, _),
-    unlink: account_postgres.unlink(db, _),
-    is_handled: post_postgres.is_handled(db, _),
-    handled: fn(post, channel, user) {
-      post_postgres.handled(db, post, channel, user)
-    },
-    accepted: post_postgres.accepted(db, _),
-    pending: fn() { post_postgres.pending(db) },
-    cards: fn(user, channel, prefix) {
-      post_postgres.cards(db, user, channel, prefix)
-    },
-    done: post_postgres.done(db, _),
-    card_sent: fn(post, approval, digest) {
-      post_postgres.card_sent(db, post, approval, digest)
-    },
-    cursor: post_postgres.cursor(db, _),
-    move_cursor: fn(channel, ms) { post_postgres.move_cursor(db, channel, ms) },
-    floor: fn() { restored_postgres.floor(db) },
-    hold: fn(channel, reason, ms) {
-      hold_postgres.hold(db, channel, reason, ms)
-    },
-    held: hold_postgres.held(db, _),
-    release: hold_postgres.release(db, _),
-  )
+  stores.postgres(db)
 }
 
 /// A one-time code for this person. It replaces their open one.
@@ -364,6 +341,12 @@ pub type ApiFailure =
 /// The server answered with this status, which is not 2xx.
 pub const refused = rest.Refused
 
+/// Nothing goes out until the account writes again.
+pub const outside_window = rest.OutsideWindow
+
+/// The file is larger than the bot takes.
+pub const over_limit = rest.OverLimit
+
 /// Why, in words for the log.
 pub const api_failure_to_string = rest.failure_to_string
 
@@ -491,34 +474,66 @@ pub fn telegram(
   )
 }
 
+pub const whatsapp_api = whatsapp_web.api
+
+pub const whatsapp_files = whatsapp_web.files
+
+/// The bot of WhatsApp: its token, the id of its number and an approved template,
+/// name and language. It reads what `whatsapp_receive` kept. `api` and `files`
+/// are other addresses only for a stand-in of Meta in tests.
+pub fn whatsapp(
+  db: pog.Connection,
+  api api: String,
+  files files: String,
+  token token: String,
+  phone_id phone_id: String,
+  template template: Option(#(String, String)),
+) -> Api {
+  let cloud = whatsapp_web.Cloud(api:, files:, token:, phone_id:)
+  let template =
+    option.map(template, fn(found) { whatsapp_send.Template(found.0, found.1) })
+  delivering(
+    db,
+    surface.WhatsApp,
+    me: "whatsapp",
+    send: fn(account, message, files) {
+      let held = {
+        use file <- list.filter_map(files)
+        case file {
+          Held(name:, content:) -> Ok(#(name, content))
+          Stored(..) -> Error(Nil)
+        }
+      }
+      whatsapp_send.send(db, cloud, template, account, message, held)
+    },
+    file: whatsapp_web.file(cloud, _),
+    upload: fn(_, name, content) {
+      whatsapp_web.takes(name, bit_array.byte_size(content))
+      |> result.replace(Held(name:, content:))
+    },
+  )
+}
+
+/// Whether the call of the webhook carries the signature of the app.
+pub const whatsapp_signed = whatsapp_receive.signed
+
+/// Keeps what a call of the webhook says of the number with this id.
+pub const whatsapp_receive = since_restore.whatsapp_receive
+
+/// What did not arrive on WhatsApp: `why` is `reply_window` or `refused:<code>`.
+pub type NotSent =
+  chats.Held
+
+/// `None` while everything arrived at the account of this person.
+pub const whatsapp_not_sent = chats.of_person
+
 /// Why a poll did not go on.
 pub type NotPolled =
   telegram_receive.NotPolled
 
-/// Waits up to `wait_seconds` for what was written from the update `offset` on
-/// and keeps it. The answer is the offset of the next call, which confirms all
-/// before it to Telegram.
-pub fn telegram_poll(
-  db: pog.Connection,
-  api api: String,
-  token token: String,
-  offset offset: Int,
-  wait_seconds wait_seconds: Int,
-) -> Result(Int, NotPolled) {
-  use floor_ms <- result.try(
-    restored_postgres.floor(db)
-    |> result.map_error(telegram_receive.NotKept),
-  )
-  telegram_receive.poll(
-    db,
-    api,
-    token,
-    offset:,
-    wait_seconds:,
-    // The times of Telegram are whole seconds.
-    floor_ms: floor_ms - 1000,
-  )
-}
+/// Keeps what was written from `offset` on, waiting up to `wait_seconds`. The
+/// answer is the offset of the next call, which confirms all before it.
+pub const telegram_poll = since_restore.telegram_poll
 
 /// A chat that delivers what people write. It is read from the database.
 fn delivering(
@@ -533,28 +548,11 @@ fn delivering(
     surface:,
     me: fn() { Ok(me) },
     channels: fn() {
-      use found <- result.map(
-        delivered.channels(db) |> result.replace_error(rest.Unstored),
-      )
-      use #(id, user, last_post_at) <- list.map(found)
-      Channel(id:, kind: "D", name: user <> "__" <> me, last_post_at:)
+      delivered.direct(db, me, Channel) |> result.replace_error(rest.Unstored)
     },
     posts: fn(channel_id, _) {
-      use waiting <- result.map(
-        delivered.waiting(db, channel_id)
-        |> result.replace_error(rest.Unstored),
-      )
-      use post <- list.map(waiting)
-      Post(
-        id: post.post_id,
-        user_id: post.user_id,
-        message: post.message,
-        kind: "",
-        create_at: post.received_ms,
-        delete_at: 0,
-        files: json.parse(post.files, decode.list(listing.one_file(File)))
-          |> result.unwrap([]),
-      )
+      delivered.posts(db, channel_id, Post, File)
+      |> result.replace_error(rest.Unstored)
     },
     send:,
     file:,

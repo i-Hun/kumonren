@@ -31,10 +31,14 @@ pub type Failure {
   UnexpectedId(id: String)
   /// Slack refused the call with this word.
   Declined(error: String)
-  /// Slack named an address of a file that is not one of its own.
+  /// The chat named an address of a file that is not one of its own.
   UnexpectedAddress
   /// The database did not give what Slack delivered.
   Unstored
+  /// WhatsApp takes nothing more until the account writes.
+  OutsideWindow
+  /// A file that is larger than the bot takes.
+  OverLimit
 }
 
 /// Why, in words for the log.
@@ -50,8 +54,10 @@ pub fn failure_to_string(failure: Failure) -> String {
     UnexpectedFiles(count: _) -> "an unexpected number of files"
     UnexpectedId(id: _) -> "an id with unexpected characters"
     Declined(error:) -> "refused: " <> error
-    UnexpectedAddress -> "an address that is not one of Slack"
+    UnexpectedAddress -> "an address that is not one of the chat"
     Unstored -> "the database did not answer"
+    OutsideWindow -> "the account has not written for 24 hours"
+    OverLimit -> "the file is too large"
   }
 }
 

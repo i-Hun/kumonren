@@ -551,7 +551,7 @@ export interface paths {
                              * @enum {string}
                              */
                             autonomy: "full" | "reversible" | "read";
-                            /** @description A Mattermost, Slack or Telegram account can be linked. */
+                            /** @description A Mattermost, Slack, Telegram or WhatsApp account can be linked. */
                             mattermost: boolean;
                             /** @description The name of the chat whose account can be linked; absent without a chat bot. */
                             chat?: string;
@@ -2952,7 +2952,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A code that links the Mattermost, Slack or Telegram account of whoever sends it to the bot within 10 minutes. 404 without a chat bot. */
+        /** A code that links the Mattermost, Slack, Telegram or WhatsApp account of whoever sends it to the bot within 10 minutes. 404 without a chat bot. */
         post: {
             parameters: {
                 query?: never;
@@ -2999,10 +2999,47 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** What did not reach the WhatsApp account of the caller: it waits for them to write (reply_window), or WhatsApp refused it (refused:<code>). Null when everything arrived, and for the other chats. 404 without a chat bot. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The state. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            not_sent: {
+                                why: string;
+                                /** Format: date-time */
+                                since: string;
+                                conversation: string | null;
+                            } | null;
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description No chat bot is configured. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
         put?: never;
         post?: never;
-        /** Unlink the Mattermost, Slack or Telegram account. 404 without a chat bot. */
+        /** Unlink the Mattermost, Slack, Telegram or WhatsApp account. 404 without a chat bot. */
         delete: {
             parameters: {
                 query?: never;
