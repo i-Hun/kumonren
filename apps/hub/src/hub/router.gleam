@@ -1,5 +1,6 @@
 //// HTTP surface of the hub: which request goes where.
 
+import airflow
 import gleam/http
 import gleam/http/response
 import gleam/option.{None, Some}
@@ -9,11 +10,14 @@ import hub/context.{type Context}
 import hub/engine_api
 import hub/file_turn_api
 import hub/history_api
+import hub/hook_api
 import hub/image_api
+import hub/mcp_endpoint
 import hub/public_api
 import hub/record
 import hub/routes
 import hub/sandbox_operations
+import hub/scim_api
 import hub/send
 import hub/sign_in
 import hub/skill_turn_api
@@ -31,6 +35,9 @@ const engine_body_limit = 1_000_000
 
 /// Bytes of a call: long arguments, or a list of calls, as JSON inside of JSON.
 const call_body_limit = 4_000_000
+
+/// Bytes of a request of the company directory: a group with all its members.
+const directory_body_limit = 4_000_000
 
 /// Bytes of a list of events: the results of several calls at once.
 const events_body_limit = 8_000_000
@@ -55,6 +62,16 @@ pub fn handle(request: Request, context: Context) -> Response {
     Some(routes.ConnectionCallback(server:)) ->
       connections_api.finish(request, context, server)
     Some(routes.Health) -> wisp.ok()
+    Some(routes.Scim(path:)) -> {
+      let request = wisp.set_max_body_size(request, directory_body_limit)
+      scim_api.handle(request, context, path)
+    }
+    Some(routes.Mcp) -> mcp_endpoint.handle(request, context)
+    Some(routes.Hook(trigger:)) -> {
+      use <- wisp.require_method(request, http.Post)
+      let request = wisp.set_max_body_size(request, hook_api.body_limit)
+      hook_api.receive(request, context, trigger)
+    }
     // Public keys are no secret: a gateway checks turn tokens with them. It
     // asks again every minute, or a new key would stay unknown for longer.
     Some(routes.PublicKeys) -> {
@@ -110,6 +127,7 @@ pub fn handle(request: Request, context: Context) -> Response {
     }
     // The settings choose this path, and `hub/company` lets none of the above.
     None if path == context.callback_path -> sign_in.handle(request, context)
-    None -> wisp.not_found()
+    // Their paths are settings too.
+    None -> airflow.handle(request, context.airflow)
   }
 }

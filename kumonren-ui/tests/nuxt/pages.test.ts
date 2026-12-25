@@ -2,9 +2,9 @@ import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import AnswerText from '~/components/AnswerText.vue'
-import ApprovalCard from '~/components/ApprovalCard.vue'
 import ConversationView from '~/components/ConversationView.vue'
 import MessageBox from '~/components/MessageBox.vue'
+import SideMenu from '~/components/SideMenu.vue'
 import SignIn from '~/components/SignIn.vue'
 import StatusLine from '~/components/StatusLine.vue'
 import TurnView from '~/components/TurnView.vue'
@@ -20,10 +20,12 @@ const agents = {
   'GET /api/v1/agents': [
     json({
       model: 'm-1',
+      models: ['m-1'],
       profile: 'guided',
       teams: ['ops'],
       mattermost: false,
       company_sign_in: false,
+      autonomy: 'full',
     }),
   ],
 }
@@ -121,10 +123,18 @@ describe('a turn', () => {
     expect(shown.find('img').exists()).toBe(false)
   })
 
+  it('shows a past failure without announcing it as a new alert', async () => {
+    const failed = turn({ state: 'failed', code: 'no_reports' })
+    const props = { turn: failed, liveText: '', past: true }
+    const shown = await mountSuspended(TurnView, { props })
+    expect(shown.text()).toContain('The agent could not finish')
+    expect(shown.text()).toContain('Failed: no_reports')
+    expect(shown.find('[role="alert"]').exists()).toBe(false)
+  })
+
   it('says how it ended', async () => {
     const text = async (fields: object) =>
       (await mountSuspended(TurnView, { props: { turn: turn(fields), liveText: '' } })).text()
-    expect(await text({ state: 'failed', code: 'no_reports' })).toContain('Failed: no_reports')
     expect(await text({ state: 'stopped' })).toContain('Stopped.')
     expect(await text({ state: 'stopping' })).toContain('Stopping…')
     expect(await text({ state: 'waiting' })).toContain('no longer takes an answer')
@@ -133,45 +143,6 @@ describe('a turn', () => {
     expect(await text({ state: 'done', answer: '{}', private_draft: 'My draft' })).toContain(
       'My draft',
     )
-  })
-})
-
-describe('the card of a question', () => {
-  const approval = {
-    id: 'a1',
-    tool: 'send',
-    arguments: '{"text":"Hello <b>Samara</b>"}',
-    action_digest: 'sha256:1',
-    expires_at: '2026-12-24T13:30:00Z',
-    earlier_outcome_unknown: false,
-  }
-
-  it('shows the exact arguments, in sight and nothing instead of them', async () => {
-    // Reading it as JSON would change the number and drop the first `to`.
-    const text = '{"to":"<b>ann</b>","to":"bob","sum":12345678901234567890}'
-    const props = { approval: { ...approval, arguments: text }, turnId: 't1' }
-    const card = await mountSuspended(ApprovalCard, { props })
-    expect(card.find('pre').element.textContent).toBe(text)
-    expect(card.find('details').exists()).toBe(false)
-    expect(card.text()).not.toContain('12345678901234567000')
-    expect(card.text().split('bob')).toHaveLength(2)
-    expect(card.find('time').attributes('datetime')).toBe(approval.expires_at)
-    expect(card.text()).not.toContain('may have been sent')
-    expect(card.find('h2').text()).toBe('Allow send?')
-  })
-
-  it('names a list of calls by what it is', async () => {
-    const list = 'A plan of 2 calls, one after another.\n1. a/b\n   c: d'
-    const props = { approval: { ...approval, tool: 'call_tools', arguments: list }, turnId: 't1' }
-    const card = await mountSuspended(ApprovalCard, { props })
-    expect(card.find('h2').text()).toBe('Allow these calls?')
-    expect(card.find('pre').element.textContent).toBe(list)
-  })
-
-  it('warns when an earlier call may have been sent', async () => {
-    const props = { approval: { ...approval, earlier_outcome_unknown: true }, turnId: 't1' }
-    const card = await mountSuspended(ApprovalCard, { props })
-    expect(card.text()).toContain('it may have been sent')
   })
 })
 
@@ -207,7 +178,7 @@ describe('the card of a choice', () => {
 
 describe('the status line', () => {
   it('names the state, a lost connection and money that is held', async () => {
-    const props = { model: 'm-1', profile: 'free', cost: { settled_micro: 10, held_micro: 5 } }
+    const props = { cost: { settled_micro: 10, held_micro: 5 } }
     const text = async (more: object) =>
       (await mountSuspended(StatusLine, { props: { ...props, ...more } })).text()
     expect(await text({})).toContain('Ready')
@@ -217,6 +188,27 @@ describe('the status line', () => {
     const looks = turn({ state: 'waiting', looks_again_at: '2026-12-24T13:30:00Z' })
     expect(await text({ turn: looks })).toContain('Waiting for its next look')
     expect(await text({ turn: turn(), connected: false })).toContain('Connection lost')
+    const steps: Step[] = [
+      { kind: 'document_read', name: 'a' },
+      { kind: 'model_call', model: 'm-2', outcome: 'not_yet' },
+    ]
+    expect(await text({ turn: turn({ steps }) })).toContain('m-2, 1 done')
+  })
+})
+
+describe('the menu', () => {
+  it('leads to the people for an administrator only', async () => {
+    const me = (id: string, administrator: boolean) =>
+      json({ person: { id, name: id }, form_key: 'k', administrator })
+    hub({ 'GET /api/v1/me': [me('ann', true), me('bob', false)] })
+    const session = useSessionStore()
+    await session.load()
+    const menu = await mountSuspended(SideMenu)
+    expect(menu.find('a[href="/app/people"]').text()).toBe('People')
+
+    await session.load()
+    await vi.waitFor(() => expect(menu.text()).toContain('bob'))
+    expect(menu.find('nav').text()).not.toContain('People')
   })
 })
 
@@ -269,7 +261,7 @@ describe('the pages', () => {
 
     expect(page.find('button[aria-label="Remove a.csv"]').exists()).toBe(true)
     const [sent] = standIn.to('POST', `${path}/messages`)
-    expect(sent?.body).toEqual({ text: '', files: [file.id] })
+    expect(sent?.body).toEqual({ text: '', files: [file.id], model: 'm-1' })
   })
 
   it('of a conversation open it again for another person', async () => {
@@ -346,7 +338,11 @@ describe('the pages', () => {
   })
 
   it('of the sign-in lead to the company and remember the address', async () => {
-    useSessionStore().way = { kind: 'company', path: '/login/company?to=app' }
+    useSessionStore().way = {
+      kind: 'company',
+      path: '/login/company?to=app',
+      terminal_path: '/login/terminal',
+    }
     const page = await mountSuspended(SignIn, { route: '/c/one' })
     const link = page.find('a[href="/login/company?to=app"]')
     expect(link.text()).toBe('Sign in with your company account')

@@ -2,8 +2,12 @@
 //// tests pass a fake, the application passes an adapter.
 
 import gleam/option.{type Option, None, Some}
+import gleam/time/timestamp.{type Timestamp}
 import people/attempt.{type Attempt}
-import people/domain.{type Account, type Person, type Session}
+import people/domain.{
+  type Account, type Actor, type Admission, type Person, type Session,
+  type Standing,
+}
 import people/vault.{type Vault}
 
 /// Why the store did not do a step.
@@ -41,6 +45,7 @@ pub type Confirmation {
 /// Whether an account could be changed.
 pub type AccountChange {
   AccountChanged
+  AccountUnchanged
   NoSuchPerson
 }
 
@@ -50,10 +55,9 @@ pub type Store {
   Store(
     /// Spends the attempt of a sign-in that came back.
     use_attempt: fn(String) -> Result(Return, StoreError),
-    /// Writes the person and the session together. No session for a person who is
-    /// disabled: the answer is then `None`.
-    start_session: fn(NewPerson, NewSession) ->
-      Result(Option(Person), StoreError),
+    /// Writes the person and the session together. Only an admitted person gets a
+    /// session; whoever has to wait is written all the same.
+    start_session: fn(NewPerson, NewSession) -> Result(Start, StoreError),
     read_session: fn(String) -> Result(Option(Session), StoreError),
     /// Only one request at a time asks the provider.
     ask_provider: fn(String) -> Result(Asker, StoreError),
@@ -68,7 +72,8 @@ pub type Store {
     end_session: fn(String) -> Result(Nil, StoreError),
     /// Like `end_session`, when the person asked for it.
     sign_out: fn(String) -> Result(Nil, StoreError),
-    set_account: fn(String, Account) -> Result(AccountChange, StoreError),
+    /// Enabling an account admits the person too. A repeat writes nothing.
+    set_account: fn(String, Account, Actor) -> Result(AccountChange, StoreError),
     read_person: fn(String) -> Result(Option(Known), StoreError),
     list_people: fn() -> Result(List(Known), StoreError),
     grants: Grants,
@@ -102,7 +107,7 @@ pub type Grants {
     /// unless its word is younger than these seconds.
     take_turn: fn(String, Int) -> Result(Turn, StoreError),
     /// The provider said yes: its word is fresh and this grant is the next one.
-    /// Counts for nothing without the turn or for a disabled person.
+    /// Counts for nothing without the turn or for a waiting or disabled person.
     renew: fn(String, BitArray) -> Result(Nil, StoreError),
     /// The provider said no to this grant: it is gone with every older word, and
     /// each open browser that rests on one has to ask for itself. Nothing when the
@@ -112,7 +117,7 @@ pub type Grants {
     silent: fn(String) -> Result(Nil, StoreError),
     /// Nothing can open this grant.
     lose: fn(String, BitArray) -> Result(Nil, StoreError),
-    /// `False` for a person who is disabled or withdrew it.
+    /// `False` for a person who waits, is disabled or withdrew it.
     give: fn(String, BitArray) -> Result(Bool, StoreError),
     /// `False` when there is no such person.
     withdraw: fn(String) -> Result(Bool, StoreError),
@@ -121,20 +126,44 @@ pub type Grants {
   )
 }
 
-/// `id` is for a person who was never here before.
+/// `id` is for a person who was never here before. Requiring approval takes
+/// nothing away from whoever was let in earlier.
 pub type NewPerson {
-  NewPerson(id: String, issuer: String, subject: String, name: String)
+  NewPerson(
+    id: String,
+    issuer: String,
+    subject: String,
+    name: String,
+    admission: Admission,
+  )
+}
+
+pub type Start {
+  Started(person: Person)
+  Waiting
+  ShutOut
 }
 
 /// A person without a session. `vouched` is the age of the last word of the
-/// provider, and `None` after it refused them.
+/// provider, and `None` after it refused them. `created_at` is their first
+/// sign-in, so also when they asked to come in.
 pub type Known {
-  Known(person: Person, account: Account, vouched: Option(Int))
+  Known(
+    person: Person,
+    standing: Standing,
+    vouched: Option(Int),
+    created_at: Timestamp,
+  )
 }
 
 /// What the provider says after a sign-in or a refresh. `name` may be empty.
 pub type Confirmed {
   Confirmed(subject: String, name: String, refresh_token: Option(String))
+}
+
+/// What was learnt about a person could not be kept.
+pub type Unrecorded {
+  Unrecorded
 }
 
 /// Only `Denied` says something about the person.

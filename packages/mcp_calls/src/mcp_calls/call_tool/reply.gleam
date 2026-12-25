@@ -213,12 +213,19 @@ fn for_model(
   }
 }
 
+/// A text, or a file that the server puts into its answer as text.
 fn part_decoder() -> Decoder(Part) {
   use kind <- decode.field("type", decode.string)
   use text <- decode.optional_field("text", None, text_decoder())
-  decode.success(case kind, text {
-    "text", Some(text) -> Text(text)
-    _, _ -> Other
+  use embedded <- decode.then(decode.optionally_at(
+    ["resource", "text"],
+    None,
+    text_decoder(),
+  ))
+  decode.success(case kind, text, embedded {
+    "text", Some(text), _ -> Text(text)
+    "resource", _, Some(text) -> Text(text)
+    _, _, _ -> Other
   })
 }
 

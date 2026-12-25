@@ -1,0 +1,93 @@
+# Alert rules of Kumonren, in the format of a Prometheus rule file. The chart
+# makes a PrometheusRule of them with metrics.rules; without the operator, give
+# this file to rule_files. The runbook of each alert is its annotation.
+groups:
+  - name: kumonren
+    rules:
+      - alert: KumonrenMetricsMissing
+        expr: absent(kumonren_database_up)
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: No hub gives metrics.
+          runbook: >-
+            Check that a hub pod runs (kubectl get pods) and read its log. If the
+            hub runs, check that Prometheus may reach port 9464 of its pod. The
+            rule uses absent, which assumes one installation per Prometheus.
+      - alert: KumonrenDatabaseDown
+        expr: max by (namespace) (kumonren_database_up) == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: The hub cannot use PostgreSQL. Nobody can work.
+          runbook: >-
+            Check the database server, DATABASE_URL in the Secret, free disk and
+            connections. The hub recovers by itself. To restore lost data see
+            docs/BACKUP.md in the repository.
+      - alert: KumonrenTurnsWaiting
+        expr: max by (namespace) (kumonren_turn_queue_age_seconds) > 300
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: A turn has waited more than five minutes for an engine.
+          runbook: >-
+            Check the engine pods and their log for refused claims. If all turn
+            slots are busy, raise engine.replicas or engine.concurrency.
+      - alert: KumonrenTurnsFailing
+        expr: >-
+          max by (namespace) (kumonren_turns_finished_recent{state="failed"}) > 5
+        labels: {severity: warning}
+        annotations:
+          summary: More than five turns failed in 15 minutes.
+          runbook: >-
+            Read the log of the engine for the failure codes, then the logs of
+            the hub and of what the code names.
+      - alert: KumonrenModelErrors
+        expr: >-
+          sum by (namespace)
+          (increase(kumonren_model_errors_total{kind!="repeated"}[15m])) > 5
+        labels: {severity: warning}
+        annotations:
+          summary: Requests to the model fail.
+          runbook: >-
+            Read the hub log for "provider interrupted". Check the provider or
+            gateway at KUMONREN_MODEL_URL and its key. A model_mismatch means the
+            gateway answered with another model than KUMONREN_MODEL.
+      - alert: KumonrenBudgetLow
+        expr: >-
+          max by (namespace)
+          (kumonren_budget_spent_microusd + kumonren_budget_reserved_microusd)
+          > 0.9 * max by (namespace) (kumonren_budget_limit_microusd)
+        labels: {severity: warning}
+        annotations:
+          summary: More than 90% of the budget is spent or reserved.
+          runbook: >-
+            See who spends it with `/app/entrypoint.sh run spend` in the hub pod.
+            Raise KUMONREN_BUDGET_MICRO and restart the hub if that is expected.
+      - alert: KumonrenEngineCannotClaim
+        expr: kumonren_engine_hub_up == 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: An engine gets no turns from the hub.
+          runbook: >-
+            Check that the hub is ready and that both have the same
+            KUMONREN_ENGINE_TOKEN. Restart the engine after a change of it.
+      - alert: KumonrenSandboxBackendDown
+        expr: kumonren_sandbox_backend_up == 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: The launcher cannot reach what runs the sandboxes.
+          runbook: >-
+            Read the launcher log. Check the Kubernetes API, the Role of the
+            launcher and the quota of the namespace.
+      - alert: KumonrenSandboxErrors
+        expr: >-
+          sum by (namespace) (increase(kumonren_sandbox_errors_total[15m])) > 5
+        labels: {severity: warning}
+        annotations:
+          summary: Operations on sandboxes fail.
+          runbook: >-
+            Read the launcher log for the refusals. Check images, disks and the
+            quota of the namespace.

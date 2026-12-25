@@ -34,6 +34,10 @@ fn status(number: String) -> String {
 }
 
 fn sent(messages: List(String), hints: Bool) -> String {
+  append_to(messages, hints, 0)
+}
+
+fn append_to(messages: List(String), hints: Bool, prefix: Int) -> String {
   let text =
     "{\"messages\":["
     <> string.join(messages, ",")
@@ -45,13 +49,13 @@ fn sent(messages: List(String), hints: Bool) -> String {
     ports.Request(
       request_id: "r",
       route: "model-a",
-      input: checked,
+      input: input.with_prefix(checked, prefix),
       images: dict.new(),
       max_output_tokens: 100,
       cache_hints: hints,
       show: None,
     )
-  let assert Ok(body) = body.encode(request, input.content(checked))
+  let assert Ok(body) = body.encode(request, input.content(checked), effort: "")
   body
 }
 
@@ -65,6 +69,21 @@ pub fn a_step_repeats_the_bytes_of_the_one_before_it_test() -> Nil {
   assert string.contains(kept, "text 1")
   assert string.starts_with(second, kept <> ",")
   assert !string.contains(second, "cache_control")
+}
+
+pub fn appending_a_new_pair_does_not_move_the_paid_cache_marks_test() -> Nil {
+  let previous = sent([task, step("1"), status("1")], True)
+  let extended =
+    append_to(
+      [task, step("1"), status("1"), step("2"), status("handoff")],
+      True,
+      5,
+    )
+  assert string.starts_with(extended, string.drop_end(previous, 2) <> ",")
+  assert string.ends_with(
+    extended,
+    step("2") <> "," <> status("handoff") <> "]}",
+  )
 }
 
 pub fn the_marks_end_the_instructions_and_the_last_result_test() -> Nil {

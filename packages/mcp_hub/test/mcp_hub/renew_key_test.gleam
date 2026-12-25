@@ -112,6 +112,30 @@ pub fn an_old_key_is_renewed_before_the_call_test() -> Nil {
   assert grant == catalog_support.grant("at-2", Some("rt-1"))
 }
 
+pub fn a_key_is_renewed_with_the_secret_of_our_client_test() -> Nil {
+  let log = process.new_subject()
+  let without = keys(log, Some("rt-1"), ports.Old, Ok(next))
+  let assert Ok(secret) =
+    vault.seal(
+      catalog_support.vault(),
+      "crm",
+      vault.Everybody,
+      vault.client_secret_header,
+      "https://login.example/token",
+      "shh",
+    )
+  let with =
+    ports.Keys(..without, find: fn(server, owner) {
+      case owner {
+        vault.Everybody -> Ok(Some(secret))
+        vault.Person(_) -> without.find(server, owner)
+      }
+    })
+  assert ask(with) == Ok(None)
+  let assert [AskedFor(_, fields), ..] = all(log)
+  assert list.key_find(fields, "client_secret") == Ok("shh")
+}
+
 pub fn a_fresh_key_asks_nobody_test() -> Nil {
   let log = process.new_subject()
   assert ask(keys(log, Some("rt-1"), ports.Fresh, Ok(next))) == Ok(None)

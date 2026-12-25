@@ -45,6 +45,7 @@ pub fn no_secret_and_no_text_of_a_person_gets_into_the_log_test() -> Nil {
     people.sign_in_company(
       people.postgres(hub.db),
       provider,
+      door: people.Everybody(first_administrator: None),
       attempt:,
       state: people.attempt_state(attempt),
       code: "code",

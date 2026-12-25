@@ -79,6 +79,9 @@ curl -fsS -X DELETE "$keys/$key_id" -H "authorization: Bearer $KUMONREN_TOKEN" |
 admin -X POST http://127.0.0.1:8080/__admin/mappings/reset
 echo "ok: a program heard of its turn, at the second try"
 
+# Another assistant gives work over MCP, with the official client.
+../../test/scenarios/mcp_server/run.py
+
 # A person stops a turn while the provider works on its first model request.
 # About 8 s, below KUMONREN_MODEL_TIMEOUT_SECONDS, only on that request.
 read_session() {
@@ -156,8 +159,11 @@ for _ in $(seq 30); do
   sleep 1
 done
 [ "$seen" -gt "$before" ] || fail "the provider got no request before the kill"
+# `compose start` once returned with the hub it had just killed still stopped.
+hub_container="$(docker compose ps -q hub)"
 docker compose kill hub
-docker compose start hub
+docker wait "$hub_container" >/dev/null
+docker start "$hub_container" >/dev/null
 for _ in $(seq 60); do
   read_session "$hub_session" >/dev/null 2>&1 && break
   sleep 1
@@ -293,3 +299,6 @@ done
 [ "$maintained" -eq 1 ] || fail "maintenance did not run: $tasks"
 echo "ok: the scheduled tasks ran"
 echo "compose smoke: ok"
+
+# The client for people, against this hub.
+./cli-smoke.sh

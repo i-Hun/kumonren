@@ -18,17 +18,18 @@ fn call_as(
   let answer = fn(_) { outcome }
   let context =
     Context(
-      start: answer,
+      start: fn(_, _) { outcome },
       stop: answer,
       remove: answer,
       state: fn(_) { Ok(sandbox.Absent) },
-      run: fn(name, command, seconds) {
+      run: fn(name, command, seconds, _) {
         assert #(name, command, seconds) == #("a-1", "ls", 5)
         case outcome {
           Ok(Nil) -> Ok(Output("text", 1, sandbox.Exited, sandbox.Cut))
           Error(refusal) -> Error(refusal)
         }
       },
+      ready: fn() { Ok(Nil) },
       token:,
       hub_url: "http://127.0.0.1:1",
     )
@@ -103,17 +104,18 @@ fn call_with_key(
   }
   let context =
     Context(
-      start: answer,
+      start: fn(name, _) { answer(name) },
       stop: answer,
       remove: answer,
       state: fn(name) {
         let _ = answer(name)
         Ok(sandbox.Running)
       },
-      run: fn(name, _, _) {
+      run: fn(name, _, _, _) {
         let _ = answer(name)
         Ok(Output("text", 0, sandbox.Exited, sandbox.Whole))
       },
+      ready: fn() { Ok(Nil) },
       token:,
       hub_url: "http://127.0.0.1:1",
     )

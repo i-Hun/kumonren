@@ -14,6 +14,7 @@ import usage/find_drift/postgres as find_drift_postgres
 import usage/mark_sent/handler as mark_sent_handler
 import usage/mark_sent/postgres as mark_sent_postgres
 import usage/ports
+import usage/read_account/postgres as read_account_postgres
 import usage/read_budget/postgres as read_budget_postgres
 import usage/read_limits/postgres as read_limits_postgres
 import usage/read_spend/postgres as read_spend_postgres
@@ -21,6 +22,7 @@ import usage/read_turn_cost/postgres as read_turn_cost_postgres
 import usage/read_turn_used/postgres as read_turn_used_postgres
 import usage/read_unsent/postgres as read_unsent_postgres
 import usage/read_unsettled/postgres as read_unsettled_postgres
+import usage/records
 import usage/release/handler as release_handler
 import usage/reserve/handler as reserve_handler
 import usage/reserve/postgres as reserve_postgres
@@ -61,14 +63,12 @@ pub type Outcome {
 pub type Store =
   ports.Store
 
-/// The money of an account in a period, in microdollars. `reserved_micro` is
-/// held for requests without a price.
+/// An account in a period; `reserved_micro` is held for unpriced requests.
 pub type Budget {
   Budget(limit_micro: Int, reserved_micro: Int, settled_micro: Int)
 }
 
-/// What one turn cost. `held_micro` is the maximums of requests whose price is
-/// not known.
+/// What one turn cost. `held_micro` sums the maximums of unpriced requests.
 pub type TurnCost {
   TurnCost(settled_micro: Int, held_micro: Int)
 }
@@ -117,8 +117,7 @@ pub type Drift {
   )
 }
 
-/// The budgets in the database of the hub. Each step is a transaction of its
-/// own.
+/// The budgets in the database of the hub; each step is its own transaction.
 pub const postgres = adapters.postgres
 
 /// Whether this request id was ever reserved, in any state.
@@ -259,19 +258,16 @@ pub fn release(
 
 /// Budgets whose counters are not explained by their records. Empty is healthy.
 pub fn drift(db: pog.Connection) -> Result(List(Drift), storage.Failure) {
-  find_drift_postgres.drift(db)
-  |> result.map(
-    list.map(_, fn(drift) {
-      Drift(
-        account: drift.account,
-        period: drift.period,
-        settled_micro: drift.settled_micro,
-        charged_micro: drift.charged_micro,
-        reserved_micro: drift.reserved_micro,
-        held_micro: drift.held_micro,
-        mismatched_requests: drift.mismatched_requests,
-      )
-    }),
+  use rows <- result.map(find_drift_postgres.drift(db))
+  use drift <- list.map(rows)
+  Drift(
+    account: drift.account,
+    period: drift.period,
+    settled_micro: drift.settled_micro,
+    charged_micro: drift.charged_micro,
+    reserved_micro: drift.reserved_micro,
+    held_micro: drift.held_micro,
+    mismatched_requests: drift.mismatched_requests,
   )
 }
 
@@ -281,17 +277,14 @@ pub fn budget(
   account account: String,
   period period: String,
 ) -> Result(Option(Budget), storage.Failure) {
-  read_budget_postgres.budget(db, account, period)
-  |> result.map(
-    option.map(_, fn(budget) {
-      let domain.Budget(limit_micro:, reserved_micro:, settled_micro:) = budget
-      Budget(limit_micro:, reserved_micro:, settled_micro:)
-    }),
+  use found <- result.map(read_budget_postgres.budget(db, account, period))
+  use domain.Budget(limit_micro:, reserved_micro:, settled_micro:) <- option.map(
+    found,
   )
+  Budget(limit_micro:, reserved_micro:, settled_micro:)
 }
 
-/// Whether nothing is left to spend: of the budget, or of the limit of one of
-/// `shares`. A budget that does not exist has nothing left.
+/// Whether the budget, or a limit of `shares`, is used up or does not exist.
 pub fn exhausted(
   db: pog.Connection,
   account account: String,
@@ -313,22 +306,31 @@ pub fn turn_cost(
 /// `#(micro, requests)` of a turn, counted like its limits, without one request.
 pub const turn_used = read_turn_used_postgres.turn_used
 
+/// `#(micro, requests)` strictly before this reservation in the same turn.
+pub const before_request = read_turn_used_postgres.before_request
+
+pub type Attempt =
+  records.Attempt
+
+/// The request and its slash retries in reservation order, within one turn.
+pub const attempts = read_turn_used_postgres.attempts
+
+/// The largest reservation of a request that the turn made itself.
+pub const largest_own_request = read_turn_used_postgres.largest_own_request
+
 /// Every limit of a person or a team.
 pub fn limits(db: pog.Connection) -> Result(List(Limit), storage.Failure) {
-  read_limits_postgres.limits(db)
-  |> result.map(
-    list.map(_, fn(limit) {
-      Limit(limit.account, limit.period, limit.limit_micro)
-    }),
-  )
+  use rows <- result.map(read_limits_postgres.limits(db))
+  list.map(rows, fn(row) { Limit(row.account, row.period, row.limit_micro) })
 }
 
-/// `#(account, limit_micro, used_micro)` of these accounts in a period, without
-/// those that have no limit.
+/// `#(account, limit_micro, used_micro)` of those of these that have a limit.
 pub const used = read_limits_postgres.used
 
-/// What was spent, from the settled and the sent requests. By account, a
-/// request counts for each of its shares, and `not recorded` has those without.
+/// `#(limit_micro, settled_micro, held_micro)` of one account.
+pub const account_spend = read_account_postgres.account
+
+/// Settled and sent requests; by account, one without shares is `not recorded`.
 pub fn spend(
   db: pog.Connection,
   by: SpendBy,
@@ -351,17 +353,14 @@ pub const unsent = read_unsent_postgres.unsent
 pub fn unsettled(
   db: pog.Connection,
 ) -> Result(List(Unsettled), storage.Failure) {
-  read_unsettled_postgres.unsettled(db)
-  |> result.map(
-    list.map(_, fn(entry) {
-      Unsettled(
-        request_id: entry.request_id,
-        turn_id: entry.turn_id,
-        route: entry.route,
-        maximum_micro: entry.maximum_micro,
-        age_seconds: entry.age_seconds,
-      )
-    }),
+  use rows <- result.map(read_unsettled_postgres.unsettled(db))
+  use entry <- list.map(rows)
+  Unsettled(
+    request_id: entry.request_id,
+    turn_id: entry.turn_id,
+    route: entry.route,
+    maximum_micro: entry.maximum_micro,
+    age_seconds: entry.age_seconds,
   )
 }
 

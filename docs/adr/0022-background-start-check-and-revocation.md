@@ -16,11 +16,12 @@ Agents run without a live user and SCIM is after v1, so a disabled person's agen
 
 ## Browser sessions (built 2026-12-23)
 - `packages/people` keeps people by `(issuer, subject)` and the sessions of their browsers; `oidcc` speaks to the provider.
+- A person is waiting, admitted or shut out. With `KUMONREN_ADMISSION=approval` newcomers except the [first administrator](0054-rights-of-a-person.md) wait without a session or permission to work. The hub redirects them to `/app/?signin=waiting` to sign in again after approval. Changing the setting shuts nobody out. Administrators decide on `/app/people`, through the API or with `enable` and `disable`.
 - Every request reads the session. The first one after 15 minutes refreshes at the provider, the others wait for it.
 - `invalid_grant` and similar answers end the session, and so does an answer that fails a check. No answer means no access, and the session stays for later. It ends then only if the answer was lost after the provider had replaced the refresh token.
 - A person without another live session then also loses the right to work without a browser, until they sign in again or the provider confirms their background grant. Without a refusal the word of the provider holds for ten hours.
 - A session lives 15 minutes if the provider gives no refresh token or answers a refresh without an ID token.
-- Not built: groups, sign-out at the provider, and a page where an administrator shuts a person out: until then the hub has the command `disable`.
+- Not built: groups and sign-out at the provider.
 
 ## Work without a browser (built 2026-12-24)
 - The adapter is `oidc_refresh`. The hub keeps one refresh token per person, the background grant, apart from those of the browsers: providers replace a token at each use, so a shared one would sign the other holder out.

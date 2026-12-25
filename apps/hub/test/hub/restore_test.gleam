@@ -3,12 +3,14 @@
 
 import api_keys
 import approvals
+import audit
 import gleam/erlang/process
 import gleam/int
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
+import hub/action_log_support as log
 import hub/company_people
 import hub/hindsight_stub
 import hub/key_support
@@ -167,9 +169,13 @@ pub fn a_restored_database_is_safe_to_run_test() -> Nil {
   let file =
     rights_file(ended(newer, ["disabled\t" <> bob, "disabled\tnobody-known"]))
 
+  let start = log.mark(db)
   let assert Ok(report) = operator.run(db, Restored(Some(file)))
   assert string.contains(report, "2 roles withdrawn or lowered")
   assert string.contains(report, "1 people disabled")
+  let disabled = log.named(log.after(db, start), "person.disabled")
+  assert log.who(log.targeting(disabled, "person/" <> bob))
+    == [#("person.disabled", audit.Installation, None, audit.Done)]
 
   assert api_keys.admit(db, secret: key.secret) == Error(api_keys.KeyRevoked)
   assert webhooks.address(db, key_id: key.id) == Ok(None)
@@ -212,6 +218,7 @@ pub fn a_restored_database_is_safe_to_run_test() -> Nil {
       <> "sign-in: 0 browser sessions ended, 0 people have to sign in again\n"
       <> "api keys: 0 revoked\n"
       <> "notifications: 0 addresses switched off\n"
+      <> "triggers: 0 paused\n"
       <> "approvals: 0 cancelled\n"
       <> "turns: 0 ended\n"
       <> "sandbox operations: 0 finished\n"

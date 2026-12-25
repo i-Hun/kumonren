@@ -246,7 +246,8 @@ fn by_lead(
   )
 }
 
-fn agent_of(key: Key) -> Agent {
+/// The only agent that a key may ask.
+pub fn agent_of(key: Key) -> Agent {
   case key.team {
     None -> conversation_api.Personal
     Some(team) -> conversation_api.Team(team)
@@ -271,6 +272,7 @@ fn may_start(
         people.TryAgain(_)
         | people.AttemptRefused
         | people.ProviderRefused(_)
+        | people.AwaitingApproval
         | people.UnknownPerson
         | people.LocalUser
         | people.Failed(_) -> api_caller.refused(refusal, context, "api")

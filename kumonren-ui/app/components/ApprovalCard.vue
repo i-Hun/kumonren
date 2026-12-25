@@ -4,55 +4,59 @@ import type { Approval, Decision } from '~/types/chat'
 const { approval, turnId } = defineProps<{ approval: Approval; turnId: string }>()
 
 const chat = useChatStore()
+const fields = computed(() => callFields(approval.arguments))
 const title = computed(() =>
   approval.tool === 'call_tools' ? 'Allow these calls?' : `Allow ${approval.tool}?`,
 )
-const deadline = computed(() =>
-  new Date(approval.expires_at).toLocaleString(undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }),
-)
-
 function answer(decision: Decision) {
   void chat.answer({ turnId, id: approval.id, digest: approval.action_digest, decision })
 }
 </script>
 
 <template>
-  <section
-    class="overflow-hidden rounded-[0.875rem] border border-asking-line"
-    aria-labelledby="approval-title"
-  >
-    <header class="flex items-center gap-2.5 bg-asking px-4 py-3 text-asking-ink">
-      <UIcon name="i-lucide-hand" class="size-4.5 shrink-0" />
-      <h2 id="approval-title" class="text-[1.0625rem] font-semibold wrap-anywhere">
-        {{ title }}
-      </h2>
-    </header>
-    <div class="grid gap-3.5 p-4">
-      <!-- As the hub sends it: read as JSON it could look like another call. -->
-      <pre
-        class="rounded-lg bg-elevated px-3.5 py-3 text-[0.8125rem] wrap-anywhere whitespace-pre-wrap"
-        >{{ approval.arguments }}</pre>
-      <p v-if="approval.earlier_outcome_unknown" class="font-semibold text-error">
-        The outcome of an earlier call of this tool is unknown: it may have been sent.
+  <AskingPanel :title="title" icon="i-lucide-hand">
+    <dl
+      v-if="fields"
+      class="grid gap-x-4 text-sm sm:grid-cols-[minmax(0,max-content)_minmax(0,1fr)]"
+    >
+      <template v-for="field in fields" :key="field.name">
+        <dt
+          class="font-semibold wrap-anywhere whitespace-pre-wrap text-muted max-sm:mt-2"
+          :class="field.label !== field.name && 'font-mono text-xs'"
+          v-text="field.label"
+        />
+        <dd
+          class="wrap-anywhere whitespace-pre-wrap text-highlighted"
+          :class="field.written && 'font-mono text-xs'"
+          v-text="field.value"
+        />
+      </template>
+    </dl>
+    <!-- As the hub sends it: read as JSON it could look like another call. -->
+    <details v-if="fields">
+      <summary class="cursor-pointer text-sm text-muted">Exact text of the call</summary>
+      <pre class="mt-2 font-mono text-xs wrap-anywhere whitespace-pre-wrap">{{
+        approval.arguments
+      }}</pre>
+    </details>
+    <pre v-else class="font-mono text-xs wrap-anywhere whitespace-pre-wrap">{{
+      approval.arguments
+    }}</pre>
+    <ErrorNote
+      v-if="approval.earlier_outcome_unknown"
+      quiet
+      text="The outcome of an earlier call of this tool is unknown: it may have been sent."
+    />
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-3">
+      <p class="min-w-56 flex-1 text-sm text-muted">
+        Your approval allows exactly this call, once. Answer before
+        <time :datetime="approval.expires_at" class="whitespace-nowrap">{{
+          dateTime(approval.expires_at)
+        }}</time>.
       </p>
-      <p class="text-[0.8125rem] text-muted">
-        Your approval allows exactly what is shown here, once. Answer before
-        <time :datetime="approval.expires_at">{{ deadline }}</time>.
-      </p>
-      <div class="flex flex-wrap gap-2.5">
+      <div class="flex gap-2 max-sm:w-full">
         <UButton
-          class="justify-center max-sm:flex-1"
-          :loading="chat.busy === 'approve'"
-          :disabled="chat.busy !== null"
-          @click="answer('approve')"
-        >
-          Approve
-        </UButton>
-        <UButton
-          color="error"
+          color="neutral"
           variant="outline"
           class="justify-center max-sm:flex-1"
           :loading="chat.busy === 'deny'"
@@ -61,7 +65,15 @@ function answer(decision: Decision) {
         >
           Deny
         </UButton>
+        <UButton
+          class="justify-center max-sm:flex-1"
+          :loading="chat.busy === 'approve'"
+          :disabled="chat.busy !== null"
+          @click="answer('approve')"
+        >
+          Approve
+        </UButton>
       </div>
     </div>
-  </section>
+  </AskingPanel>
 </template>

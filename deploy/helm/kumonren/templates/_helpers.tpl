@@ -23,6 +23,12 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/component: launcher
 {{- end }}
 
+{{- define "kumonren.models" -}}
+app.kubernetes.io/name: kumonren
+app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/component: models
+{{- end }}
+
 {{- define "kumonren.egress" -}}
 app.kubernetes.io/name: kumonren
 app.kubernetes.io/instance: {{ .Release.Name }}
@@ -58,6 +64,24 @@ securityContext:
   allowPrivilegeEscalation: false
   readOnlyRootFilesystem: true
   capabilities: {drop: [ALL]}
+{{- end }}
+
+{{- /* The port that the operator reads, on every application of ours. */ -}}
+{{- define "kumonren.metricsEnv" -}}
+- {name: KUMONREN_METRICS_PORT, value: "9464"}
+{{- end }}
+
+{{- define "kumonren.metricsPort" -}}
+- {name: metrics, containerPort: 9464}
+{{- end }}
+
+{{- define "kumonren.scrape" -}}
+{{- if .Values.metrics.annotations }}
+annotations:
+  prometheus.io/scrape: "true"
+  prometheus.io/port: "9464"
+  prometheus.io/path: /metrics
+{{- end }}
 {{- end }}
 
 {{- /* The same container in the Job and in the pod of the hub. */ -}}

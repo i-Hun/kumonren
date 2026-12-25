@@ -11,7 +11,7 @@ fn session(secret: Secret) -> domain.Session {
   let assert Ok(sealed) = secret.seal(secret, "refresh-1")
   Session(
     person: fake.person,
-    account: domain.Enabled,
+    standing: domain.Admitted,
     age: 0,
     idle: 0,
     unconfirmed: 0,
@@ -72,7 +72,8 @@ pub fn a_session_that_is_over_ends_test() -> Nil {
   use session <- list.each([
     Session(..session, idle: domain.idle_limit),
     Session(..session, age: domain.age_limit),
-    Session(..session, account: domain.Disabled),
+    Session(..session, standing: domain.ShutOut),
+    Session(..session, standing: domain.Waiting),
     // From before the installation changed its provider.
     Session(..session, person: other),
     Session(..session, person: local),

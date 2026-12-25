@@ -10,10 +10,12 @@ import gleam/result
 import hub/api_caller.{type Caller}
 import hub/context.{type Context}
 import hub/cookies
+import hub/person_answers
 import hub/record
 import hub/reply
 import hub/sign_in
 import people.{type Person}
+import rights
 import wisp.{type Request, type Response}
 
 const target = "api"
@@ -25,6 +27,7 @@ pub fn ways(_request: Request, context: Context) -> Response {
     Some(_) -> [
       #("kind", json.string("company")),
       #("path", json.string(sign_in.app_path)),
+      #("terminal_path", json.string(sign_in.terminal_path)),
     ]
   }
   reply.ok(fields, 200)
@@ -68,20 +71,28 @@ fn start(request: Request, context: Context) -> Response {
   }
 }
 
-/// The person and the form key that their next request has to carry. Whoever
-/// comes with the token needs none.
-pub fn me(caller: Caller) -> Response {
+/// The person, whether they administer the company, and the form key for their
+/// next request. Whoever comes with the token needs no form key.
+pub fn me(context: Context, caller: Caller) -> Response {
+  let person = api_caller.person(caller)
   let form_key = case caller {
     api_caller.TokenHolder | api_caller.Program(..) -> None
     api_caller.Browser(visit:, ..) -> Some(visit.form_key)
   }
-  reply.ok(
-    [
-      #("person", person_json(api_caller.person(caller))),
-      #("form_key", json.nullable(form_key, json.string)),
-    ],
-    200,
-  )
+  case person_answers.is_administrator(rights.postgres(context.db), person.id) {
+    Error(refusal) -> person_answers.refused(refusal)
+    Ok(administrator) ->
+      reply.ok(
+        [
+          #("person", person_json(person)),
+          #("form_key", json.nullable(form_key, json.string)),
+          #("administrator", json.bool(administrator)),
+          // Without it there is no button to dictate.
+          #("dictation", json.bool(option.is_some(context.transcriber))),
+        ],
+        200,
+      )
+  }
 }
 
 /// Sign-out needs no live session or provider: the form key comes from the

@@ -1,10 +1,7 @@
 <script setup lang="ts">
-import type { components, paths } from '~/types/api'
+import type { components } from '~/types/api'
 
 type Task = components['schemas']['BoardTaskWithBody']
-type Request =
-  paths['/api/v1/teams/{team}/board/{task}/actions']['post']['requestBody']['content']['application/json']
-
 const props = defineProps<{
   team: string
   task: Task
@@ -14,11 +11,16 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ answered: [] }>()
 
-const api = useHub()
 const session = useSessionStore()
-const keys = retryKeys()
-const problem = ref('')
-const busy = ref(false)
+const {
+  act: send,
+  problem,
+  busy,
+} = useTaskAction(
+  props.team,
+  () => props.task.id,
+  () => emit('answered'),
+)
 const result = ref('')
 const note = ref('')
 const parent = ref<string>()
@@ -52,28 +54,11 @@ const parents = computed(() =>
 )
 const titleOf = (id: string) => props.others.find((other) => other.id === id)?.title ?? id
 
-async function act(request: Request) {
-  if (busy.value) return
-  busy.value = true
-  problem.value = ''
-  const press = { task: props.task.id, ...request }
-  const done = await outcome(
-    api.POST('/api/v1/teams/{team}/board/{task}/actions', {
-      params: {
-        path: { team: props.team, task: props.task.id },
-        header: { 'idempotency-key': keys.of(press) },
-      },
-      body: request,
-    }),
-  )
-  keys.answered(press, done.ok ? 200 : done.status)
-  if (done.ok) {
-    result.value = ''
-    note.value = ''
-    parent.value = undefined
-  } else problem.value = problemText(done)
-  busy.value = false
-  emit('answered')
+async function act(request: ActionRequest) {
+  if (!(await send(request))) return
+  result.value = ''
+  note.value = ''
+  parent.value = undefined
 }
 
 /** An action on the attempt that the screen shows. */
@@ -83,17 +68,24 @@ function onAttempt(action: 'start' | 'release' | 'accept' | 'unblock' | 'stop') 
 </script>
 
 <template>
-  <section class="space-y-3">
-    <p v-if="problem" role="alert" class="text-error">{{ problem }}</p>
+  <section class="space-y-4">
+    <ErrorNote v-if="problem" :text="problem" />
     <div class="flex flex-wrap gap-2">
       <UButton v-if="can('start')" :loading="busy" @click="onAttempt('start')">Start</UButton>
       <UButton v-if="can('accept')" :loading="busy" @click="onAttempt('accept')">Accept</UButton>
       <UButton v-if="can('unblock')" :loading="busy" @click="onAttempt('unblock')">Unblock</UButton>
-      <UButton v-if="can('stop')" :loading="busy" @click="onAttempt('stop')">Stop</UButton>
+      <UButton
+        v-if="can('stop')"
+        color="neutral"
+        variant="outline"
+        :loading="busy"
+        @click="onAttempt('stop')"
+        >Stop</UButton
+      >
       <UButton
         v-if="can('release')"
         color="neutral"
-        variant="subtle"
+        variant="outline"
         :loading="busy"
         @click="onAttempt('release')"
       >
@@ -102,7 +94,7 @@ function onAttempt(action: 'start' | 'release' | 'accept' | 'unblock' | 'stop') 
       <UButton
         v-if="can('cancel')"
         color="error"
-        variant="subtle"
+        variant="outline"
         :loading="busy"
         @click="act({ action: 'cancel' })"
       >
@@ -123,7 +115,7 @@ function onAttempt(action: 'start' | 'release' | 'accept' | 'unblock' | 'stop') 
       @submit.prevent="act({ action: 'send_back', revision: task.revision, note: note || null })"
     >
       <UInput v-model="note" aria-label="Note" placeholder="What to change" class="grow" />
-      <UButton type="submit" color="neutral" variant="subtle" :loading="busy">Send back</UButton>
+      <UButton type="submit" color="neutral" variant="outline" :loading="busy">Send back</UButton>
     </form>
     <form
       v-if="can('assign')"
@@ -141,15 +133,16 @@ function onAttempt(action: 'start' | 'release' | 'accept' | 'unblock' | 'stop') 
         legend="Assignee"
         orientation="horizontal"
         :items="assignees"
+        :ui="{ fieldset: 'min-h-8 items-center' }"
       />
-      <UButton type="submit" :loading="busy">Assign</UButton>
+      <UButton type="submit" color="neutral" variant="outline" :loading="busy">Assign</UButton>
     </form>
     <ul v-if="can('unlink')" class="space-y-1">
       <li v-for="id in task.waits_for" :key="id">
         <UButton
           size="xs"
           color="neutral"
-          variant="subtle"
+          variant="outline"
           :loading="busy"
           @click="act({ action: 'unlink', waits_for: [id] })"
         >
@@ -163,7 +156,9 @@ function onAttempt(action: 'start' | 'release' | 'accept' | 'unblock' | 'stop') 
       @submit.prevent="parent && act({ action: 'link', waits_for: [parent] })"
     >
       <USelect v-model="parent" aria-label="Task to wait for" :items="parents" class="min-w-48" />
-      <UButton type="submit" :loading="busy" :disabled="!parent">Wait for it</UButton>
+      <UButton type="submit" color="neutral" variant="outline" :loading="busy" :disabled="!parent"
+        >Wait for it</UButton
+      >
     </form>
   </section>
 </template>

@@ -65,7 +65,8 @@ fn prepare(ports: Ports, rounds: Int) -> Result(List(Message), PortError) {
 /// The planner keeps little room for it: no longer than this.
 pub fn instruction(tokens: Int) -> Message {
   User(
-    "Retell the work above for yourself: facts, numbers, sources, decisions, open steps. "
+    "Retell the work above for yourself: facts, instructions, numbers, sources, decisions, open steps. "
+    <> "Keep each restriction of the person word for word. "
     <> "Plain text, at most "
     <> int.to_string(tokens)
     <> " tokens. Call no tool.",

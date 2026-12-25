@@ -62,6 +62,9 @@ pub fn has_token(request: HttpRequest(body), token: String) -> Bool {
 /// to the log only.
 pub fn refuse(refusal: sessions.Refusal) -> Response {
   case refusal {
+    sessions.ModelNotSelected -> problem("model_not_selected", 409)
+    sessions.OtherModel -> problem("other_model", 412)
+    sessions.ModelUnavailable -> problem("model_unavailable", 409)
     sessions.InvalidSessionId -> problem("invalid_session_id", 422)
     sessions.InvalidRequestKey | sessions.InvalidClaimKey ->
       problem("invalid_idempotency_key", 422)

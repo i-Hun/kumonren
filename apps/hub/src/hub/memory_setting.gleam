@@ -8,6 +8,7 @@ import gleam/result
 import gleam/string
 import hub/base_url
 import hub/company.{type Problem, Invalid, Missing}
+import hub/model_setting
 import memory
 import pog
 
@@ -43,10 +44,13 @@ const key_minimum = 32
 const other_secrets = [
   "KUMONREN_TOKEN", "KUMONREN_ENGINE_TOKEN", "KUMONREN_TURN_KEY",
   "KUMONREN_TURN_KEY_OTHER", "LAUNCHER_TOKEN", "KUMONREN_MODEL_KEY",
-  "KUMONREN_MCP_SECRET", "KUMONREN_MATTERMOST_TOKEN",
-  "KUMONREN_OIDC_CLIENT_SECRET", "KUMONREN_GRANT_SECRET",
-  "KUMONREN_S3_ACCESS_KEY", "KUMONREN_S3_SECRET_KEY",
+  "KUMONREN_MCP_SECRET", "KUMONREN_MCP_SECRET_PREVIOUS",
+  "KUMONREN_MATTERMOST_TOKEN", "KUMONREN_SLACK_APP_TOKEN",
+  "KUMONREN_SLACK_BOT_TOKEN", "KUMONREN_TELEGRAM_TOKEN",
+  "KUMONREN_DISCORD_TOKEN", "KUMONREN_OIDC_CLIENT_SECRET",
+  "KUMONREN_GRANT_SECRET", "KUMONREN_S3_ACCESS_KEY", "KUMONREN_S3_SECRET_KEY",
   "KUMONREN_S3_OLD_ACCESS_KEY", "KUMONREN_S3_OLD_SECRET_KEY",
+  "KUMONREN_TRANSCRIPTION_KEY",
 ]
 
 /// The longest that a person waits for the engine.
@@ -101,7 +105,11 @@ fn hindsight(value: fn(String) -> String) -> Result(Setting, Problem) {
   use <- bool.guard(when: url == "", return: Error(Missing(url_name)))
   use _ <- result.try(base_url.check(url, or: Invalid(url_name)))
   use <- bool.guard(when: key == "", return: Error(Missing(key_name)))
-  case is_key(key) && !list.contains(list.map(other_secrets, value), key) {
+  use prefixes <- result.try(model_setting.additional_prefixes(value))
+  let shared =
+    list.any(other_secrets, fn(name) { value(name) == key })
+    || list.any(prefixes, fn(prefix) { value(prefix <> "MODEL_KEY") == key })
+  case is_key(key) && !shared {
     True -> Ok(Hindsight(url:, key:))
     False -> Error(Invalid(key_name))
   }

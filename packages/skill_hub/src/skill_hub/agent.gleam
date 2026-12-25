@@ -4,8 +4,10 @@
 
 import gleam/bool
 import gleam/list
+import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
+import sandbox
 import skill_hub/domain.{
   type Agent, type Card, type Problem, Agent, FieldInvalid, FieldUnknown,
   InstructionsTooLong, NoInstructions, ToolUnknown,
@@ -15,7 +17,7 @@ import taffy/value
 
 /// The tools of the hub that an agent can name. A name that nothing answers to
 /// would look like a right that works.
-pub const hub_tools = ["ask", "sandbox", "send"]
+pub const hub_tools = ["ask", "sandbox", "send", "split_task"]
 
 /// They are in every model request of a turn.
 const instructions_limit = 32_000
@@ -39,7 +41,10 @@ pub fn read(text: String) -> Result(#(Card, Agent), List(Problem)) {
   }
   let unknown =
     list.filter(fields, fn(field) {
-      !list.contains(["name", "description", "tools", "skills"], field.0)
+      !list.contains(
+        ["name", "description", "tools", "skills", "hosts"],
+        field.0,
+      )
     })
     |> list.map(fn(field) { FieldUnknown(field.0) })
   let card =
@@ -50,11 +55,25 @@ pub fn read(text: String) -> Result(#(Card, Agent), List(Problem)) {
     )
   let tools = entries(fields, "tools", check_tool)
   let skills = entries(fields, "skills", check_skill)
-  case card, tools, skills {
-    Ok(card), Ok(tools), Ok(skills) ->
-      Ok(#(card, Agent(tools:, skills:, instructions:)))
-    _, _, _ ->
-      Error(list.flatten([problems(card), problems(tools), problems(skills)]))
+  let named = entries(fields, "hosts", check_host)
+  case card, tools, skills, named {
+    Ok(card), Ok(tools), Ok(skills), Ok(named) -> {
+      // Without the field the agent narrows nothing; an empty one leaves no host.
+      let hosts = case list.key_find(fields, "hosts") {
+        Ok(_) -> Some(named)
+        Error(Nil) -> None
+      }
+      Ok(#(card, Agent(tools:, skills:, hosts:, instructions:)))
+    }
+    _, _, _, _ ->
+      Error(
+        list.flatten([
+          problems(card),
+          problems(tools),
+          problems(skills),
+          problems(named),
+        ]),
+      )
   }
 }
 
@@ -121,6 +140,13 @@ fn check_tool(text: String) -> Result(Nil, Problem) {
         False -> invalid
       }
     _ -> invalid
+  }
+}
+
+fn check_host(text: String) -> Result(Nil, Problem) {
+  case sandbox.host_names(text) == Ok([text]) {
+    True -> Ok(Nil)
+    False -> Error(FieldInvalid("hosts"))
   }
 }
 

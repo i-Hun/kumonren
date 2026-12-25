@@ -1,6 +1,7 @@
 //// Posts of people whose browser is away: the provider decides whether they
 //// start, wait or are turned away.
 
+import audit
 import gleam/list
 import gleam/option.{Some}
 import gleam/string
@@ -81,7 +82,12 @@ pub fn a_person_whom_an_administrator_closed_is_turned_away_test() -> Nil {
   use company <- away_support.company
   let ada = away_support.away(company)
   let hub = away_support.while(company, away_support.Yes)
-  let assert Ok(Nil) = people.disable(hub.context.people, person_id: ada.id)
+  let assert Ok(Nil) =
+    people.disable(
+      hub.context.people,
+      person_id: ada.id,
+      by: audit.Installation,
+    )
   let hello = mattermost_support.post(ada, "hello")
   assert away_support.pass(hub, ada, [hello], away_support.at)
     == ["Your access to Kumonren was closed by an administrator."]

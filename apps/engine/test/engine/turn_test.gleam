@@ -12,6 +12,8 @@ import gleam/string
 
 fn claimed(reports: List(String)) -> hub_client.Turn {
   hub_client.Turn(
+    check: None,
+    script: None,
     vision: hub_client.TextOnly,
     agent: None,
     profile: model_profile.Guided,
@@ -90,6 +92,7 @@ pub fn a_turn_reads_both_reports_and_finishes_with_the_draft_apart_test() -> Nil
   assert list.all(made, fn(call) { call.token == "turn-token" })
   let assert Ok(finish) = list.last(made)
   assert string.contains(finish.body, "\"private_draft\":\"private note\"")
+  assert !string.contains(finish.body, "\"check\"")
   let assert [_, _, _, second, _] = made
   assert string.contains(second.body, "tool_call_id")
 }

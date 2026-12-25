@@ -149,6 +149,49 @@ pub fn the_provider_gives_a_key_to_the_one_who_began_test() -> Nil {
     ))
 }
 
+/// Some providers have no client without a secret.
+pub fn the_secret_of_our_client_goes_to_its_provider_alone_test() -> Nil {
+  let #(cookie, state, _) = begun()
+  let sent = fn(endpoint) {
+    let assert Ok(sealed) =
+      vault.seal(
+        catalog_support.vault(),
+        "crm",
+        vault.Everybody,
+        vault.client_secret_header,
+        endpoint,
+        "shh",
+      )
+    let asked = process.new_subject()
+    let keys =
+      ports.Keys(
+        ..catalog_support.keys("https://crm.example/mcp"),
+        find: fn(_, _) { Ok(Some(sealed)) },
+        ask: fn(_, fields) {
+          process.send(asked, fields)
+          Ok(answer)
+        },
+      )
+    let ended =
+      mcp_hub.person_keys.finish(
+        store(crm()),
+        keys,
+        catalog_support.everything,
+        "crm",
+        "ada",
+        back,
+        True,
+        #(cookie, state, "code-1"),
+      )
+    assert ended == Ok("connected")
+    let assert Ok(fields) = process.receive(asked, 0)
+    list.key_find(fields, "client_secret")
+  }
+  assert sent("https://login.example/token") == Ok("shh")
+  // The text of the server has moved to another provider since it was kept.
+  assert sent("https://old.example/token") == Error(Nil)
+}
+
 /// The provider is not even asked.
 pub fn nobody_ends_what_another_one_began_test() -> Nil {
   let #(cookie, state, _) = begun()

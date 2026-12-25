@@ -86,5 +86,26 @@ pub fn told(
   key_id: String,
 ) -> List(#(String, String, String)) {
   let assert Ok(listed) = webhooks.after(context.db, key_id:, number: 0)
-  list.map(listed, fn(one) { #(one.event, one.conversation, one.turn_id) })
+  list.filter_map(listed, fn(one) {
+    case one.about {
+      webhooks.OfTurn(turn_id:, conversation:) ->
+        Ok(#(one.event, conversation, turn_id))
+      webhooks.OfCard(..) -> Error(Nil)
+    }
+  })
+}
+
+/// The event, the task and the attempt of each notice about a card.
+pub fn told_of_cards(
+  context: Context,
+  key_id: String,
+) -> List(#(String, String, Int)) {
+  let assert Ok(listed) = webhooks.after(context.db, key_id:, number: 0)
+  list.filter_map(listed, fn(one) {
+    case one.about {
+      webhooks.OfCard(task_id:, revision:, ..) ->
+        Ok(#(one.event, task_id, revision))
+      webhooks.OfTurn(..) -> Error(Nil)
+    }
+  })
 }

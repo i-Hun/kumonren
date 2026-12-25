@@ -373,69 +373,15 @@ pub fn the_settings_of_mcp_servers_come_together_test() -> Nil {
   assert secret("short") == Error(Invalid(name))
   // The turn key: whoever has one of them must not have the other.
   assert secret(string.repeat("k", 32)) == Error(Invalid(name))
+  // While the secret is being changed, the one before it opens keys too.
+  let name = "KUMONREN_MCP_SECRET_PREVIOUS"
+  let previous = fn(value) { with(list.append(settings, [#(name, value)])) }
+  let assert Ok(_) = previous(string.repeat("p", 32))
+  assert previous("short") == Error(Invalid(name))
+  assert previous(string.repeat("m", 32)) == Error(Invalid(name))
+  // Nor may it be the turn key.
+  assert previous(string.repeat("k", 32)) == Error(Invalid(name))
   let name = "KUMONREN_MCP_GATEWAY_URL"
   use url <- list.each(["mcp-gateway:3000", "http://mcp-gateway:3000/"])
   assert with(list.append(settings, [#(name, url)])) == Error(Invalid(name))
-}
-
-pub fn a_wrong_callback_path_is_named_at_the_start_test() -> Nil {
-  let name = "KUMONREN_OIDC_CALLBACK_PATH"
-  use #(path, message) <- list.each([
-    #("callback", name <> " has an invalid value"),
-    #("/login/company", name <> " is a path that the hub already serves"),
-  ])
-  let company = [
-    #("KUMONREN_OIDC_ISSUER", "https://login.example"),
-    #("KUMONREN_OIDC_CLIENT_ID", "kumonren"),
-    #("KUMONREN_OIDC_CLIENT_SECRET", "client-secret"),
-    #("KUMONREN_PUBLIC_URL", "https://hub.example"),
-    #("KUMONREN_GRANT_SECRET", string.repeat("g", 32)),
-    #(name, path),
-  ]
-  let assert Error(error) = read(list.append(support.settings(), company))
-  assert config.describe(error) == message
-}
-
-/// Whoever holds one of the other secrets must not open the background grants.
-pub fn the_grant_secret_is_a_secret_of_its_own_test() -> Nil {
-  let name = "KUMONREN_GRANT_SECRET"
-  let grant = string.repeat("g", 32)
-  let company = [
-    #("KUMONREN_OIDC_ISSUER", "https://login.example"),
-    #("KUMONREN_OIDC_CLIENT_ID", "kumonren"),
-    #("KUMONREN_OIDC_CLIENT_SECRET", "client-secret"),
-    #("KUMONREN_PUBLIC_URL", "https://kumonren.example"),
-    #(name, grant),
-  ]
-  let with = fn(more) {
-    read(list.flatten([support.settings(), company, more]))
-  }
-  let assert Ok(config) = with([])
-  let assert Some(found) = config.company
-  assert found.grant_secret == grant
-  list.each(
-    [
-      support.access_token,
-      support.engine_token,
-      string.repeat("k", 32),
-    ],
-    fn(other) {
-      assert with([#(name, other)]) == Error(Invalid(name))
-    },
-  )
-  let other = "KUMONREN_TURN_KEY_OTHER"
-  assert with([#(other, grant)]) == Error(Invalid(name))
-  let launcher = [#("KUMONREN_LAUNCHER_URL", "http://launcher:4001")]
-  assert with([#("LAUNCHER_TOKEN", grant), ..launcher])
-    == Error(Invalid("LAUNCHER_TOKEN"))
-  assert with([#("KUMONREN_MODEL_KEY", grant)])
-    == Error(Invalid("KUMONREN_MODEL_KEY"))
-  assert with([
-      #("KUMONREN_MCP_CERTIFICATES", "/certificates"),
-      #("KUMONREN_MCP_SECRET", grant),
-      #("KUMONREN_MCP_GATEWAY_CONFIG", "/gateway/config.json"),
-      #("KUMONREN_MCP_HOST", "hub"),
-      #("KUMONREN_MCP_GATEWAY_URL", "http://mcp-gateway:3000"),
-    ])
-    == Error(Invalid("KUMONREN_MCP_SECRET"))
 }

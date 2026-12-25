@@ -1,6 +1,8 @@
 //// A driver whose sandbox always runs, and whose stop waits for the test. So the
 //// test decides what happens during a stop.
 
+import gleam/option.{None}
+
 import gleam/erlang/process.{type Subject}
 import gleam/result
 import sandbox/domain.{type Name}
@@ -65,7 +67,7 @@ fn world(idle_ms idle_ms: Int) -> World {
           _ -> done()
         }
       },
-      refresh: fn(_) { Ok(ports.HostsInForce) },
+      refresh: fn(_, _) { Ok(ports.HostsInForce) },
       wait: fn() { process.sleep(5) },
     )
   let counter = watch.new()
@@ -133,7 +135,7 @@ pub fn a_start_waits_for_the_end_of_a_stop_test() -> Nil {
   let assert Ok(stop) = process.receive(world.stops, 1000)
   let started = process.new_subject()
   process.spawn(fn() {
-    let outcome = start_sandbox.handle(world.driver, "a-1", looks: 1000)
+    let outcome = start_sandbox.handle(world.driver, "a-1", None, looks: 1000)
     process.send(started, outcome)
   })
   assert process.receive(started, 50) == Error(Nil)

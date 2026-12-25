@@ -266,3 +266,22 @@ pub fn an_answer_for_a_program_test() -> Nil {
   )
   assert string.starts_with(answer(schema, body, False), "{\"id\":7}\n[")
 }
+
+/// A server may answer with the file that it read, and not with a text about it.
+pub fn a_text_file_in_the_answer_is_text_test() -> Nil {
+  let part = fn(resource) {
+    "{\"type\":\"resource\",\"resource\":" <> resource <> "}"
+  }
+  let result = fn(parts) {
+    answered(
+      "{\"id\":1,\"result\":{\"content\":[" <> string.join(parts, ",") <> "]}}",
+    )
+  }
+  assert result([
+      "{\"type\":\"text\",\"text\":\"read\"}",
+      part("{\"uri\":\"repo://a\",\"mimeType\":\"text/plain\",\"text\":\"b\"}"),
+    ])
+    == Answered("read\nb")
+  assert result([part("{\"uri\":\"repo://a\",\"blob\":\"AAAA\"}")])
+    == Answered("[not a text, not shown]")
+}

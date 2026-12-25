@@ -38,15 +38,19 @@ import rights/domain
 import rights/find_owner/handler as find_owner_handler
 import rights/find_owner/postgres as find_owner_postgres
 import rights/find_scope/handler as find_scope_handler
-import rights/find_session/handler as find_session_handler
+import rights/find_session/handler as finding
 import rights/first_administrator/handler as first_administrator_handler
+import rights/follow_directory/postgres as follow_directory
 import rights/list_managed/handler as list_managed_handler
 import rights/list_roles/handler as list_roles_handler
 import rights/list_scopes/handler as list_scopes_handler
+import rights/list_sessions/postgres as list_sessions
 import rights/open_session/handler as open_session_handler
 import rights/ports
 import rights/remove_person/handler as remove_person_handler
+import rights/require_administrator/handler as require_administrator_handler
 import rights/restore_roles/postgres as restore_roles
+import rights/shut_out/handler as shut_out_handler
 
 /// A role in a team, or in `company`, where a lead is an administrator.
 pub type Role {
@@ -150,6 +154,15 @@ pub fn check(
       scope:,
     ),
   )
+  |> result.map_error(refusal)
+}
+
+/// `Ok(Nil)` for the lead of `company`, `Denied` for everybody else.
+pub fn require_administrator(
+  store: Store,
+  person person: String,
+) -> Result(Nil, Refusal) {
+  require_administrator_handler.handle(store, person)
   |> result.map_error(refusal)
 }
 
@@ -295,10 +308,7 @@ pub fn find_session(
   person person: String,
   name name: String,
 ) -> Result(String, Refusal) {
-  find_session_handler.handle(
-    store,
-    find_session_handler.Command(person:, name:, team: None),
-  )
+  finding.handle(store, finding.Command(person:, name:, team: None))
   |> result.map_error(refusal)
 }
 
@@ -325,10 +335,7 @@ pub fn find_team_session(
   team team: String,
   name name: String,
 ) -> Result(String, Refusal) {
-  find_session_handler.handle(
-    store,
-    find_session_handler.Command(person:, name:, team: Some(team)),
-  )
+  finding.handle(store, finding.Command(person:, name:, team: Some(team)))
   |> result.map_error(refusal)
 }
 
@@ -348,6 +355,11 @@ pub fn session_owner(
   find_owner_handler.handle(store, session_id) |> result.map_error(refusal)
 }
 
+/// Which conversations a person has, and everybody's. These check no role.
+pub const sessions_of_person = list_sessions.of_person
+
+pub const sessions_of_all = list_sessions.of_all
+
 /// The name that its owner knows a conversation by, `None` for one without an
 /// owner. Works inside the transaction of the caller too.
 pub fn session_name(
@@ -355,6 +367,16 @@ pub fn session_name(
   session_id session_id: String,
 ) -> Result(Option(String), Refusal) {
   find_owner_postgres.find_name(db, session_id) |> result.map_error(refusal)
+}
+
+/// Owner and id of every conversation with an agent of the team `team/<name>`.
+/// This checks no right, and a role in a team opens none of them: it is for
+/// readers of records about them.
+pub fn team_sessions(
+  db: pog.Connection,
+  scope scope: String,
+) -> Result(List(#(String, String)), Refusal) {
+  find_owner_postgres.team_sessions(db, scope) |> result.map_error(refusal)
 }
 
 /// Takes every role of a person away, also the one of the last administrator.
@@ -372,6 +394,17 @@ pub fn remove_person(
   |> result.map_error(refusal)
 }
 
+/// The same at the request of the administrator `by`. `Denied` when they are
+/// none any more, `LastAdministrator` when `member` is the only one.
+pub fn shut_out(
+  store: Store,
+  member member: String,
+  by by: String,
+) -> Result(Nil, Refusal) {
+  shut_out_handler.handle(store, shut_out_handler.Command(member:, by:))
+  |> result.map_error(refusal)
+}
+
 /// For the installation only, these check no right: who has which role now,
 /// and withdrawing or lowering, in a transaction, what a list to keep has not.
 pub const current_roles = restore_roles.current
@@ -379,6 +412,59 @@ pub const current_roles = restore_roles.current
 /// Never grants or raises a role. It gets the transaction, the roles to keep
 /// and who the record names.
 pub const limit_roles_in = restore_roles.limit
+
+/// A role that the groups of a company directory give: in `team/<name>` or
+/// `company`.
+pub type Grant {
+  Grant(scope: String, role: Role)
+}
+
+/// What a company directory says about a person.
+pub type Directory {
+  /// These roles. Another role that the directory gave before is taken away;
+  /// one that somebody else gave stays.
+  Wants(List(Grant))
+  /// They left the company: every role goes.
+  Gone
+}
+
+/// For the installation only, inside the transaction of the caller: this checks
+/// no right. A team that is not there yet is made. The last administrator stays
+/// one in any case.
+pub fn follow_directory_in(
+  tx: pog.Connection,
+  member member: String,
+  directory directory: Directory,
+) -> Result(Nil, Refusal) {
+  use directory <- result.try(case directory {
+    Gone -> Ok(domain.Gone)
+    Wants(grants) ->
+      list.try_map(grants, held)
+      |> result.map(domain.Wants)
+  })
+  follow_directory.follow(tx, member, directory) |> result.map_error(refusal)
+}
+
+/// Whether a company directory may give this role: a role in a team, or the
+/// administrator of `company`.
+pub fn can_be_given(grant: Grant) -> Bool {
+  result.is_ok(held(grant))
+}
+
+fn held(grant: Grant) -> Result(domain.Held, Refusal) {
+  let Grant(scope:, role:) = grant
+  let role = role_to_domain(role)
+  use scope <- result.try(
+    domain.scope_from_text(scope) |> result.replace_error(Invalid("scope")),
+  )
+  case scope {
+    domain.Personal(_) -> Error(Invalid("scope"))
+    domain.Team(_) | domain.Company ->
+      domain.check_role(scope, Some(role))
+      |> result.replace(domain.Held(scope, role))
+      |> result.map_error(refused)
+  }
+}
 
 fn action_to_domain(action: Action) -> domain.Action {
   case action {

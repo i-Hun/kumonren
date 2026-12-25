@@ -34,9 +34,9 @@ jobs:
           echo "$TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       - name: Build the images
         run: |
-          for app in hub engine launcher airflow_mcp; do
+          for app in hub engine launcher; do
             docker build --platform linux/amd64 --label "$SOURCE" -f deploy/app.Dockerfile --build-arg "APP=$app" \
-              -t "$REGISTRY/kumonren-${app/_/-}:$VERSION" .
+              -t "$REGISTRY/kumonren-$app:$VERSION" .
           done
           for part in migrate sandbox; do
             docker build --platform linux/amd64 --label "$SOURCE" -f "deploy/$part.Dockerfile" \
@@ -44,7 +44,7 @@ jobs:
           done
       - name: Push the images
         run: |
-          for part in hub engine launcher airflow-mcp migrate sandbox; do
+          for part in hub engine launcher migrate sandbox; do
             docker push "$REGISTRY/kumonren-$part:$VERSION"
           done
       - name: Publish the chart with these images

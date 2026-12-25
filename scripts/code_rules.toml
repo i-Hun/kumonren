@@ -35,6 +35,7 @@ max_elixir_lines = 300
 [documentation]
 "AGENTS.md" = 700
 "README.md" = 500
+"DESIGN.md" = 1000
 "docs/VISION.md" = 700
 "docs/ARCHITECTURE.md" = 1600
 "docs/CODE.md" = 1200
@@ -42,5 +43,6 @@ max_elixir_lines = 300
 "docs/BACKUP.md" = 750
 "docs/REFERENCES.md" = 900
 "docs/COMPARISON.md" = 1900 # the gap matrix, one row per capability
+"docs/guide/*.md" = 1300
 "docs/adr/*.md" = 750
 "docs/acceptance/**/*" = 1200 # evidence of finished milestones

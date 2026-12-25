@@ -11,11 +11,12 @@ import gleam/option.{Some}
 import gleam/string
 import gleam/time/duration
 import gleam/time/timestamp
+import hub/collector
 import hub/support
 import hub/traces/ended_turns
 import hub/traces/exporter.{
-  Broken, Exporter, GivenUp, NoAnswer, NotTaken, NothingWaits, Pass,
-  ReceiverAway, Refused, Sent, WaitsForPrice,
+  Broken, Exporter, GivenUp, NotTaken, NothingWaits, Pass, ReceiverAway, Sent,
+  WaitsForPrice,
 }
 import hub/traces/settings.{TextsLeftOut, TextsSent}
 import hub/traces/synthetic
@@ -147,13 +148,15 @@ pub fn only_a_refusal_of_the_trace_itself_gives_it_up_test() -> Nil {
     #(fate, pass.end)
   }
   list.each([400, 413], fn(status) {
-    assert pass_with(Error(Refused(status))) == #(GivenUp(status), NothingWaits)
+    assert pass_with(Error(collector.Refused(status)))
+      == #(GivenUp(status), NothingWaits)
   })
   list.each([301, 401, 404, 429, 500, 503], fn(status) {
-    assert pass_with(Error(Refused(status)))
-      == #(NotTaken(Refused(status)), ReceiverAway)
+    assert pass_with(Error(collector.Refused(status)))
+      == #(NotTaken(collector.Refused(status)), ReceiverAway)
   })
-  assert pass_with(Error(NoAnswer)) == #(NotTaken(NoAnswer), ReceiverAway)
+  assert pass_with(Error(collector.NoAnswer))
+    == #(NotTaken(collector.NoAnswer), ReceiverAway)
 }
 
 pub fn an_unknown_price_holds_the_trace_for_five_minutes_test() -> Nil {
@@ -223,7 +226,7 @@ pub fn a_bad_receiver_delays_no_turn_and_loses_no_trace_test_() -> Limited {
   let tries = process.new_subject()
   let start = fn(url) {
     let post = fn(body) {
-      let sent = exporter.http(url, 60_000)(body)
+      let sent = collector.http(url, 60_000)(body)
       process.send(tries, sent)
       sent
     }
@@ -248,19 +251,20 @@ pub fn a_bad_receiver_delays_no_turn_and_loses_no_trace_test_() -> Limited {
   assert process.receive(requests, within: 0) == Error(Nil)
   stop(actor)
   process.send(answer, 503)
-  assert process.receive(tries, within: 5000) == Ok(Error(Refused(503)))
+  assert process.receive(tries, within: 5000)
+    == Ok(Error(collector.Refused(503)))
 
   // Nobody listens there.
   let actor = start("http://127.0.0.1:1/v1/traces")
   let unheard = run(timed)
   assert is_done(unheard)
   // `during` and `unheard`, each once: they are leased now.
-  assert process.receive(tries, within: 5000) == Ok(Error(NoAnswer))
-  assert process.receive(tries, within: 5000) == Ok(Error(NoAnswer))
+  assert process.receive(tries, within: 5000) == Ok(Error(collector.NoAnswer))
+  assert process.receive(tries, within: 5000) == Ok(Error(collector.NoAnswer))
   stop(actor)
 
   let given_up = run(direct)
-  let refuse = fn(_) { Error(Refused(400)) }
+  let refuse = fn(_) { Error(collector.Refused(400)) }
   let pass = exporter.pass(ended_turns.exporter(db, TextsLeftOut, refuse))
   assert ended_turns.fates(pass, [held, during, unheard, given_up])
     == [GivenUp(400)]

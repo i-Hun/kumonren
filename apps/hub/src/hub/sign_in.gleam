@@ -13,6 +13,7 @@ import hub/attempt_cookie
 import hub/connect_run
 import hub/context.{type Context}
 import hub/cookies
+import hub/first_administrator
 import hub/record
 import hub/reply
 import people.{type Visit}
@@ -20,6 +21,9 @@ import wisp.{type Request, type Response}
 
 /// The sign-in link advertised by the browser session API.
 pub const app_path = "/login/company?to=app"
+
+/// The same for a program in a terminal (ADR-0089).
+pub const terminal_path = "/login/terminal"
 
 const background_path = "/app/background"
 
@@ -38,7 +42,10 @@ pub fn handle(request: Request, ctx: Context) -> Response {
 fn route(request: Request, ctx: Context) -> Response {
   use <- wisp.require_method(request, Get)
   case wisp.path_segments(request), ctx.company {
-    ["login", "company"], Some(provider) -> begin(request, provider)
+    ["login", "company"], Some(provider) ->
+      begin(request, provider, attempt_cookie.ForSession)
+    ["login", "terminal"], Some(provider) ->
+      begin(request, provider, attempt_cookie.ForTerminal)
     ["login", "background"], Some(_) -> begin_grant(request, ctx)
     path, Some(provider) if path == ctx.callback_path ->
       finish(request, ctx, provider)
@@ -66,13 +73,13 @@ pub fn require_visit(
   }
 }
 
-fn begin(request: Request, provider: people.Provider) -> Response {
+fn begin(
+  request: Request,
+  provider: people.Provider,
+  errand: attempt_cookie.Errand,
+) -> Response {
   let sent =
-    attempt_cookie.lead_away(
-      request,
-      attempt_cookie.ForSession,
-      people.sign_in_url(provider, _),
-    )
+    attempt_cookie.lead_away(request, errand, people.sign_in_url(provider, _))
   case sent {
     Ok(response) -> response
     Error(refusal) -> refuse(refusal)
@@ -89,7 +96,14 @@ fn finish(
     Some(#(attempt_cookie.ForGrant(silent:), attempt)) ->
       finish_grant(request, ctx, silent, attempt)
     Some(#(attempt_cookie.ForSession, attempt)) ->
-      finish_sign_in(request, ctx, provider, attempt)
+      finish_sign_in(request, ctx, provider, attempt, fn(signed_in) {
+        after_sign_in(request, ctx, signed_in.person.id)
+        |> cookies.keep_session(request, ctx, signed_in.cookie)
+      })
+    Some(#(attempt_cookie.ForTerminal, attempt)) ->
+      finish_sign_in(request, ctx, provider, attempt, fn(signed_in) {
+        show_code(request, signed_in.cookie)
+      })
   }
 }
 
@@ -98,20 +112,49 @@ fn finish_sign_in(
   ctx: Context,
   provider: people.Provider,
   attempt: String,
+  signed: fn(people.SignedIn) -> Response,
 ) -> Response {
   let outcome = {
     use #(attempt, state, code) <- result.try(attempt_cookie.returned(
       request,
       attempt,
     ))
-    people.sign_in_company(ctx.people, provider, attempt:, state:, code:)
+    people.sign_in_company(
+      ctx.people,
+      provider,
+      door: ctx.door,
+      attempt:,
+      state:,
+      code:,
+    )
+    |> result.try(first_administrator.at_sign_in(
+      ctx.db,
+      ctx.people,
+      ctx.door,
+      _,
+    ))
   }
   case outcome {
-    Ok(signed_in) ->
-      after_sign_in(request, ctx, signed_in.person.id)
-      |> cookies.keep_session(request, ctx, signed_in.cookie)
+    Ok(signed_in) -> signed(signed_in)
     Error(refusal) -> refused_return(request, ctx, refusal)
   }
+}
+
+/// The session is for a program: this browser gets no cookie and shows the
+/// session once, for the person to copy. Nobody else sees the answer, so a link
+/// from elsewhere gives its sender nothing.
+fn show_code(request: Request, secret: String) -> Response {
+  let text =
+    "Sign-in code for Kumonren in a terminal:\n\n"
+    <> cookies.value(secret)
+    <> "\n\nPaste it only into a `kumonren login` that you started yourself."
+    <> " Whoever has this code acts as you until the sign-in ends: after 30"
+    <> " minutes without use, at the latest after ten hours. Do not send it to"
+    <> " anyone.\n"
+  wisp.response(200)
+  |> wisp.set_header("content-type", "text/plain; charset=utf-8")
+  |> wisp.string_body(text)
+  |> attempt_cookie.forget(request)
 }
 
 fn refused_return(
@@ -122,9 +165,10 @@ fn refused_return(
   case refusal {
     people.ProviderRefused(..) | people.AttemptRefused ->
       record.refused(ctx, "sign_in", "sign_in/company")
-    // The module records who was disabled; the rest is no decision.
+    // The module records who was not let in; the rest is no decision.
     people.NotSignedIn
     | people.PersonDisabled
+    | people.AwaitingApproval
     | people.UnknownPerson
     | people.LocalUser
     | people.TryAgain(_)
@@ -236,6 +280,7 @@ fn refuse(refusal: people.Refusal) -> Response {
       wisp.redirect("/app/?signin=refused")
     }
     people.PersonDisabled -> wisp.redirect("/app/?signin=disabled")
+    people.AwaitingApproval -> wisp.redirect("/app/?signin=waiting")
     people.TryAgain(detail:) -> {
       wisp.log_warning("sign-in without an answer: " <> detail)
       wisp.redirect("/app/?signin=no_answer")

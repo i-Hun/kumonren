@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { begin, expect, signIn, test, write } from './fixtures'
+import { begin, expect, signIn, test, write, joinNewTeam } from './fixtures'
 
 test.describe('sign-in', () => {
   test.use({ refusals: ['401 /api/v1/me', '401 /api/v1/browser-session'] })
@@ -40,7 +40,8 @@ test('a message gets a reply that grows while it is written', async ({ page }) =
   // The steps, the model and the money of the turn.
   await page.getByText('1 step, $0.00011').click()
   await expect(page.getByText('Model call: synthetic-model')).toBeVisible()
-  await expect(page.getByText('synthetic-model', { exact: true })).toBeVisible()
+  const header = page.getByRole('main').locator('header')
+  await expect(header.getByText('synthetic-model', { exact: true })).toBeVisible()
   await expect(page.getByTitle('Cost of the conversation')).toHaveText('$0.00011')
   await expect(page.getByText('Profile: guided')).toBeVisible()
 
@@ -78,6 +79,8 @@ test('the agent sends a letter only after a person approved it', async ({ page }
   await begin(page, 'Send a letter')
 
   const card = page.getByRole('region', { name: 'Allow send?' })
+  await expect(card.getByRole('definition')).toHaveText('Hello <b>Samara</b>')
+  await card.getByText('Exact text of the call').click()
   await expect(card.getByText('{"text":"Hello <b>Samara</b>"}')).toBeVisible()
   await expect(page.getByRole('status')).toHaveText('Waiting for your answer')
   await expect(page.getByText('Held for a person: it has not run')).toBeVisible()
@@ -177,11 +180,11 @@ test('a file goes to the agent and comes back', async ({ page }) => {
 test('Stop ends the turn', async ({ page }) => {
   await begin(page, 'An endless answer')
   await expect(page.getByText(/^Counting/)).toBeVisible()
-  await page.getByRole('button', { name: 'Stop' }).click()
+  await page.getByRole('button', { name: 'Stop', exact: true }).click()
 
   await expect(page.getByText('Stopped.')).toBeVisible()
   await expect(page.getByRole('status')).toHaveText('Ready')
-  await expect(page.getByRole('button', { name: 'Stop' })).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeHidden()
 })
 
 test('a message during a turn corrects it', async ({ page }) => {
@@ -212,7 +215,7 @@ test.describe('an ended session', () => {
     await expect(page.getByText('You wrote: Hello')).toBeVisible()
     // Nothing was stored, and the words are still there to send.
     await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('Are you there?')
-    await page.getByRole('button', { name: 'Send' }).click()
+    await page.getByRole('button', { name: 'Send', exact: true }).click()
     await expect(page.getByText('You wrote: Are you there?')).toBeVisible()
   })
 })
@@ -230,7 +233,7 @@ test.describe('a message whose answer is lost', () => {
     await write(page, 'Only once')
     await expect(page.getByRole('alert')).toContainText('Try again')
     await page.unroute('**/messages')
-    await page.getByRole('button', { name: 'Send' }).click()
+    await page.getByRole('button', { name: 'Send', exact: true }).click()
 
     await expect(page.getByText('You wrote: Only once')).toBeVisible()
     await expect(page.getByRole('article')).toHaveCount(1)
@@ -241,15 +244,7 @@ test('the agent of a team answers its members', async ({ page }) => {
   const team = `e2e-${randomBytes(4).toString('hex')}`
   await page.goto('/app/')
   await signIn(page)
-  const me = (await (await page.request.get('/api/v1/me')).json()) as { person: { name: string } }
-  await page.getByRole('link', { name: 'Teams', exact: true }).click()
-  await page.getByRole('textbox', { name: 'Name of the new team' }).fill(team)
-  await page.getByRole('button', { name: 'Create the team' }).click()
-  await page.getByRole('link', { name: team, exact: true }).click()
-  await page.getByRole('combobox', { name: 'Person' }).click()
-  await page.getByRole('option', { name: me.person.name }).click()
-  await page.getByRole('button', { name: 'Add', exact: true }).click()
-  await expect(page.getByRole('combobox', { name: /^Role of / })).toHaveText('Member')
+  await joinNewTeam(page, team)
 
   await page.goto('/app/')
   await page.getByRole('combobox', { name: 'Agent' }).click()

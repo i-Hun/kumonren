@@ -12,19 +12,19 @@ Sources: Omnara [sending-input.mdx](https://github.com/omnara-ai/omnara/blob/8e0
 | List, rename and delete conversations | yes | yes | no | #224 | t_0d8df842 |
 | Files attached and handed back | yes | yes | no | #246 | t_4e15de7a |
 | Questions to the person with choices | yes | partial | no | #284 | t_7a4ca29a |
-| Voice dictation | no | partial | no | #229 | t_9f88ef5d |
+| Voice dictation | no | partial | yes | #229 | t_9f88ef5d |
 | Web UI on a phone | partial | no | no | #306 | t_edf8005e |
 | Personal instructions | yes | yes | no | #228 | t_a22a1670 |
 | Mattermost direct messages | no | no | yes | — | — |
-| Slack | yes | yes | no | #298 | t_377d1cd6 |
+| Slack | yes | yes | yes | — | — |
 | Microsoft Teams | no | yes | no | #299 | t_7d104cfd |
-| Telegram | no | no | no | #339 | t_6aeb7422 |
-| Discord | yes | no | no | #340 | t_63cbcd63 |
+| Telegram | no | no | yes | — | — |
+| Discord | yes | no | yes | — | — |
 | WhatsApp | no | no | no | #341 | t_3e4cbb18 |
 | Command-line client | yes | yes | no | #295 | t_d1a73e06 |
 | HTTP API with event stream and idempotent retries | yes | partial | yes | — | — |
 | Personal and service API keys, request limits | yes | yes | no | #294 | t_cb548929 |
-| Kumonren offered as an MCP server | yes | no | no | #296 | t_a1ec8c17 |
+| Kumonren offered as an MCP server | yes | no | yes | — | — |
 | Outbound signed webhooks | yes | no | no | #297 | t_6975e72c |
 
 ## Agent loop, models, tools
@@ -57,10 +57,10 @@ Sources: Omnara [overview.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a
 | Agents written by teams, versioned | yes | yes | yes | — | — |
 | Agents picked and edited in the web | yes | yes | no | #304 | t_ad7153c9 |
 | Ready agent templates | yes | yes | no | #317 | t_27c01838 |
-| Subagents and delegation | yes | yes | no | #69 | t_c11f4d77 |
+| Subagents and delegation | yes | yes | yes | #69 | t_c11f4d77 |
 | One agent asks another | yes | yes | no | #310 | t_38aab493 |
 | Team board with human acceptance | no | no | partial | #68 | t_e1be5932 |
-| Goal work with an independent check | no | partial | no | #134 | t_b2153b10 |
+| Goal work with an independent check | no | partial | partial | #134 | t_b2153b10 |
 | Schedules, webhooks and wake-ups | yes | partial | no | #135 | t_d489326e |
 | Skills with versions, review, sharing | yes | partial | yes | — | — |
 | Skill and plugin package import | partial | yes | no | #292 | t_58dc5174 |
@@ -90,7 +90,7 @@ Sources: Omnara [members.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a/
 |---|---|---|---|---|---|
 | Company sign-in (OIDC), revocation | yes | yes | yes | — | — |
 | Who may enter, admin page | yes | yes | partial | #223 | t_90033a53 |
-| Directory provisioning (SCIM, groups) | no | yes | no | #307 | t_9698fcd7 |
+| Directory provisioning (SCIM, groups) | yes | yes | no | — | — |
 | Teams and roles | yes | yes | yes | — | — |
 | Spend limits per person and team | partial | no | yes | — | — |
 | Spend and limits in web and API | yes | no | partial | #300 | t_dce39c06 |

@@ -201,16 +201,14 @@ pub fn the_api_tells_which_agents_a_person_may_ask_test() -> Nil {
   let of = Operation(Get, "/api/v1/agents")
   let told =
     openapi_calls.expect(ctx, of, 200, openapi_calls.get("/api/v1/agents")).1
-  assert string.starts_with(
-    told,
-    "{\"model\":\"synthetic-model\",\"profile\":\"free\",\"teams\":[",
-  )
+  assert support.text_of(told, "model") == support.model
+  assert support.text_of(told, "profile") == "free"
   assert string.contains(told, "\"" <> own <> "\"")
   assert !string.contains(told, foreign)
   let #(company, newcomer, _) = api_session_support.company(ctx, "Ada")
   let request = api_session_support.ask(newcomer, Get, "/api/v1/agents")
   assert string.ends_with(
     openapi_calls.expect(company, of, 200, request).1,
-    "\"teams\":[],\"mattermost\":false,\"company_sign_in\":true}",
+    "\"teams\":[],\"autonomy\":\"read\",\"mattermost\":false,\"company_sign_in\":true}",
   )
 }

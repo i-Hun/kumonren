@@ -13,6 +13,7 @@ pub type Refusal {
   AttemptRefused
   ProviderRefused(detail: String)
   PersonDisabled
+  AwaitingApproval
   UnknownPerson
   LocalUser
   TryAgain(detail: String)
@@ -37,6 +38,7 @@ pub fn sign_in(refusal: sign_in_company.Refusal) -> Refusal {
   case refusal {
     sign_in_company.NotYours -> AttemptRefused
     sign_in_company.Disabled -> PersonDisabled
+    sign_in_company.AwaitingApproval -> AwaitingApproval
     sign_in_company.Provider(error) -> provider(error)
     sign_in_company.Store(error) -> store(error)
   }

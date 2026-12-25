@@ -12,6 +12,7 @@ import audit/ports
 import audit/read_turn/postgres as read_turn
 import audit/record_action/postgres as record_action_postgres
 import audit/record_event/postgres as record_event
+import audit/search_actions/postgres as search_actions
 import gleam/dict.{type Dict}
 import gleam/list
 import gleam/option.{type Option}
@@ -76,6 +77,21 @@ pub type Action {
 /// An entry as it is stored. `id` counts over the whole log.
 pub type RecordedAction {
   RecordedAction(id: Int, action: Action, created_at: Timestamp)
+}
+
+/// Which entries of the action log a reader wants. `None` filters nothing.
+pub type Filter {
+  Filter(
+    /// Who did it, or for whom it was done.
+    person: Option(String),
+    name: Option(String),
+    /// From this moment on, and before `until`.
+    from: Option(Timestamp),
+    until: Option(Timestamp),
+    /// Only one team: its scope, which is a target or a fact `board` or `team`
+    /// of its entries, its other targets, and the sessions of its turns.
+    team: Option(#(String, List(String), List(String))),
+  )
 }
 
 /// Events of a turn after a number.
@@ -172,12 +188,54 @@ pub fn actions(
   limit limit: Int,
 ) -> Result(List(RecordedAction), storage.Failure) {
   list_actions.list(db, after, limit)
-  |> result.map(
-    list.map(_, fn(recorded) {
-      let #(id, action, created_at) = recorded
-      RecordedAction(id:, action: domain_action_to_public(action), created_at:)
-    }),
-  )
+  |> result.map(list.map(_, recorded_to_public))
+}
+
+fn recorded_to_public(
+  recorded: #(Int, domain.Action, Timestamp),
+) -> RecordedAction {
+  let #(id, action, created_at) = recorded
+  RecordedAction(id:, action: domain_action_to_public(action), created_at:)
+}
+
+/// The newest entries with an id below `below`, at most `limit`, and what to
+/// give as `below` for older ones. Without `below` it starts at the newest entry
+/// that no other one can still precede, so such pages miss none and repeat none,
+/// whatever is written meanwhile; it then takes a transaction of its own.
+pub fn latest_actions(
+  db: pog.Connection,
+  filter: Filter,
+  below below: Option(Int),
+  limit limit: Int,
+) -> Result(#(List(RecordedAction), Option(Int)), storage.Failure) {
+  let Filter(person:, name:, from:, until:, team:) = filter
+  let query = search_actions.Query(person:, name:, from:, until:, team:)
+  let stored = search_actions.latest(db, query, below:, limit:)
+  use #(found, older) <- result.map(stored)
+  #(list.map(found, recorded_to_public), older)
+}
+
+/// The oldest entries that the destination of the log did not take yet, leased
+/// to the caller for a minute. Without `actions_sent` they come again.
+pub fn take_unsent_actions(
+  db: pog.Connection,
+  limit limit: Int,
+) -> Result(List(RecordedAction), storage.Failure) {
+  search_actions.unsent(db, list_actions.list(db, _, limit))
+  |> result.map(list.map(_, recorded_to_public))
+}
+
+/// The destination took every entry up to this id.
+pub fn actions_sent(
+  db: pog.Connection,
+  up_to: Int,
+) -> Result(Nil, storage.Failure) {
+  search_actions.move(db, up_to)
+}
+
+/// Whether a text can be an id or a name of an entry.
+pub fn is_code(text: String) -> Bool {
+  domain.is_code(text)
 }
 
 fn actor_to_domain(actor: Actor) -> domain.Actor {

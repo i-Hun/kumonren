@@ -1,6 +1,7 @@
 //// Sign-in of a person of a company through the routes, with a stand-in for the
 //// provider. `test/scenarios/sign_in` does the same with a real one.
 
+import audit
 import gleam/bit_array
 import gleam/crypto
 import gleam/dynamic/decode
@@ -122,6 +123,49 @@ fn browser(ctx: Context) -> Browser {
   Browser(session, support.text_of(body, "form_key"))
 }
 
+/// ADR-0089: the browser gets no session of its own, and the code that it shows
+/// is a session for a program, with a form key like any other.
+pub fn a_program_in_a_terminal_signs_in_with_a_code_test() -> Nil {
+  let ctx = company(process.new_subject())
+  let away = get(ctx, "/login/terminal", "")
+  assert away.status == 303
+  let assert Ok(address) = response.get_header(away, "location")
+  let assert Ok(#("", state)) = string.split_once(address, page)
+  let attempt = cookie(away, "__Host-kumonren_attempt")
+
+  let shown = return(ctx, attempt, state, "good")
+  assert shown.status == 200
+  assert response.get_header(shown, "cache-control") == Ok("no-store")
+  assert set_cookie(shown, "__Host-kumonren") == None
+  let assert [_, _, code, ..] = string.split(simulate.read_body(shown), "\n")
+
+  let session = "__Host-kumonren=" <> code
+  let me = get(ctx, "/api/v1/me", session)
+  assert me.status == 200
+  let form_key = support.text_of(simulate.read_body(me), "form_key")
+  let ended =
+    simulate.request(Delete, "/api/v1/browser-session")
+    |> simulate.header("cookie", session)
+    |> simulate.header("x-form-key", form_key)
+    |> router.handle(ctx)
+  assert ended.status == 204
+  assert get(ctx, "/api/v1/me", session).status == 401
+}
+
+/// The code is shown once: a second return gives none.
+pub fn a_code_for_a_terminal_comes_once_test() -> Nil {
+  let ctx = company(process.new_subject())
+  let away = get(ctx, "/login/terminal", "")
+  let assert Ok(address) = response.get_header(away, "location")
+  let assert Ok(#("", state)) = string.split_once(address, page)
+  let attempt = cookie(away, "__Host-kumonren_attempt")
+  assert return(ctx, attempt, state, "good").status == 200
+  let again = return(ctx, attempt, state, "good")
+  assert again.status == 303
+  assert response.get_header(again, "location")
+    == Ok("/app/?signin=start_again")
+}
+
 pub fn a_person_signs_in_and_out_test() -> Nil {
   let standard = company(process.new_subject())
   assert standard.callback_path == ["auth", "callback"]
@@ -137,6 +181,7 @@ pub fn a_person_signs_in_and_out_test() -> Nil {
   let body = simulate.read_body(first)
   assert support.text_of(body, "kind") == "company"
   assert support.text_of(body, "path") == "/login/company?to=app"
+  assert support.text_of(body, "terminal_path") == "/login/terminal"
   let signed_in = browser(ctx)
   let out =
     api_session_support.ask(signed_in, Delete, "/api/v1/browser-session")
@@ -171,10 +216,7 @@ pub fn only_the_callback_path_of_the_settings_is_served_test() -> Nil {
 }
 
 fn failed(response: Response, code: String) -> Nil {
-  assert response.status == 303
-  assert response.get_header(response, "location")
-    == Ok("/app/?signin=" <> code)
-  assert set_cookie(response, "__Host-kumonren") == None
+  api_session_support.sign_in_failed(response, code)
   let assert Some(spent) = set_cookie(response, "__Host-kumonren_attempt")
   assert string.contains(spent, "Max-Age=0")
 }
@@ -253,13 +295,17 @@ pub fn the_web_interface_gets_only_a_sign_in_failure_code_test() -> Nil {
   }
   failed(outcome("private detail"), "refused")
   failed(outcome("silent"), "no_answer")
+  let waiting = Context(..ctx, door: people.ApprovedOnly(None))
+  let #(attempt, state) = begin(waiting)
+  failed(return(waiting, attempt, state, "good"), "waiting")
   let me = get(ctx, "/api/v1/me", sign_in(ctx))
   let assert Ok(id) =
     json.parse(
       simulate.read_body(me),
       decode.at(["person", "id"], decode.string),
     )
-  let assert Ok(Nil) = people.disable(ctx.people, person_id: id)
+  let assert Ok(Nil) =
+    people.disable(ctx.people, person_id: id, by: audit.Installation)
   failed(outcome("good"), "disabled")
 }
 

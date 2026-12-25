@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # A job that builds images runs when an application it builds has changed.
 BUILDS = {
-    "compose": {"apps/hub", "apps/engine", "apps/launcher"},
+    "compose": {"apps/hub", "apps/engine", "apps/launcher", "apps/cli"},
     "ui-e2e": {"apps/hub", "apps/engine", "apps/launcher"},
     "kind": {"apps/hub", "apps/engine", "apps/launcher"},
     "scenario": {"apps/hub", "apps/engine"},
@@ -29,6 +29,7 @@ SCENARIOS = {
     "load": {"scenario"},
     "sign_in": {"sign-in", "kind"},
     "mcp_hub": {"mcp-hub"},
+    "mcp_server": {"compose"},
     "mcp_work": {"compose"},
     "queue_nodes": {"queue-nodes"},
     # No CI job runs these.
@@ -67,7 +68,10 @@ def outside_projects(path):
     """(jobs, projects whose tests read the file) of a path, or None for everything."""
     parts = path.split("/")
     if path == "docs/openapi.json":
-        return {"ui"}, {"apps/hub"}
+        return {"ui"}, {"apps/hub", "apps/cli"}
+    # CI runs the commands of this page.
+    if path == "docs/guide/install.md":
+        return {"compose", "kind"}, set()
     if path.startswith("test/replay/"):
         return set(), {"apps/hub"}
     if parts[0] == "kumonren-ui":

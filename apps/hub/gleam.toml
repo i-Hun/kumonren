@@ -4,12 +4,16 @@ target = "erlang"
 licences = ["Apache-2.0"]
 
 [dependencies]
+airflow = { path = "../../packages/airflow" }
 agent_loop = { path = "../../packages/agent_loop" }
 api_keys = { path = "../../packages/api_keys" }
 approvals = { path = "../../packages/approvals" }
 argv = ">= 1.1.0 and < 2.0.0"
 audit = { path = "../../packages/audit" }
+egress = { path = "../../packages/egress" }
 envoy = ">= 1.2.0 and < 2.0.0"
+delegation = { path = "../../packages/delegation" }
+directory = { path = "../../packages/directory" }
 ffi = { path = "../../packages/ffi" }
 files = { path = "../../packages/files" }
 gleam_crypto = ">= 1.6.0 and < 2.0.0"
@@ -26,6 +30,7 @@ identity = { path = "../../packages/identity" }
 mcp_calls = { path = "../../packages/mcp_calls" }
 mcp_hub = { path = "../../packages/mcp_hub" }
 memory = { path = "../../packages/memory" }
+metrics = { path = "../../packages/metrics" }
 models = { path = "../../packages/models" }
 objects = { path = "../../packages/objects" }
 mattermost = { path = "../../packages/mattermost" }
@@ -39,12 +44,15 @@ sessions = { path = "../../packages/sessions" }
 simplifile = ">= 2.7.0 and < 3.0.0"
 skill_hub = { path = "../../packages/skill_hub" }
 storage = { path = "../../packages/storage" }
+stratus = ">= 3.0.0 and < 4.0.0"
 tasks = { path = "../../packages/tasks" }
+triggers = { path = "../../packages/triggers" }
 usage = { path = "../../packages/usage" }
 webhooks = { path = "../../packages/webhooks" }
 wisp = ">= 2.2.2 and < 3.0.0"
 
 [dev_dependencies]
 gleeunit = ">= 1.11.0 and < 2.0.0"
+exception = ">= 2.1.1 and < 3.0.0"
 shellout = ">= 1.8.0 and < 2.0.0"
 squirrel = ">= 4.7.0 and < 5.0.0"

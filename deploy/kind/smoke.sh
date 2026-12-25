@@ -47,12 +47,28 @@ FORBIDDEN="$hub $named $cluster $node http://169.254.169.254/ https://1.1.1.1/ h
 WRITABLE="/dev/mqueue /dev/shm /sandbox /tmp"
 INSIDE=kubernetes.default.svc.cluster.local
 INSIDE_DENIED='Deny: Private Range.*kubernetes\.default'
-allow() {
+# Changes a value of the launcher. When that replaces its pod, waits for the old
+# one to go and opens the tunnel again.
+set_launcher_value() { # HELM OPTION...
+  local old generation
+  old="$(kube get pods -l app.kubernetes.io/component=launcher -o name)"
+  generation="$(kube get deployment kumonren-launcher -o 'jsonpath={.metadata.generation}')"
   helm upgrade kumonren ../helm/kumonren --kube-context kind-kumonren --namespace kumonren \
-    --reuse-values --wait --timeout 2m \
-    --set-json "launcher.hosts=$(jq -nc --arg hosts "$1" '$hosts | split(",")')" >/dev/null
+    --reuse-values --wait --timeout 2m "$@" >/dev/null
+  [ "$generation" != "$(kube get deployment kumonren-launcher -o 'jsonpath={.metadata.generation}')" ] ||
+    return 0
+  kube wait --for=delete "$old" --timeout 60s >/dev/null 2>&1 ||
+    [ -z "$(kube get "$old" --ignore-not-found -o name)" ]
+  tunnel kumonren-launcher 4101 4100 /readyz
 }
-denials() { kube logs deployment/kumonren-egress --tail=-1; }
+allow() {
+  set_launcher_value --set-json "launcher.hosts=$(jq -nc --arg hosts "$1" '$hosts | split(",")')"
+}
+# The proxy of the launcher refuses a host, the one behind it a private address.
+denials() {
+  kube logs deployment/kumonren-launcher --tail=-1
+  kube logs deployment/kumonren-egress --tail=-1
+}
 
 # A closed way proves nothing if nobody can go it. So a pod like a sandbox, but
 # without its label, must reach the addresses inside the cluster first.
@@ -160,13 +176,7 @@ kill_engine() {
     -l app.kubernetes.io/instance=kumonren,app.kubernetes.io/component=engine
 }
 idle() { # [SECONDS]: starts a new launcher with this limit or the default one
-  local old
-  old="$(kube get pods -l app.kubernetes.io/component=launcher -o name)"
-  helm upgrade kumonren ../helm/kumonren --kube-context kind-kumonren --namespace kumonren \
-    --reuse-values --wait --timeout 2m --set "launcher.sandbox.idleSeconds=${1:-1800}" >/dev/null
-  kube wait --for=delete "$old" --timeout 60s >/dev/null 2>&1 ||
-    [ -z "$(kube get "$old" --ignore-not-found -o name)" ]
-  tunnel kumonren-launcher 4101 4100 /readyz
+  set_launcher_value --set "launcher.sandbox.idleSeconds=${1:-1800}"
 }
 hub_operator() { kube exec deployment/kumonren-hub -- /app/entrypoint.sh run "$@"; }
 revive_engine() { kube rollout status deployment/kumonren-engine --timeout 60s; }
@@ -175,4 +185,5 @@ echo "ok: the engine has no launcher token"
 ( . ../agent-smoke.sh )
 ( . ./no-sandbox-smoke.sh )
 ( . ./mcp-smoke.sh )
+./metrics-smoke.sh
 echo "kind smoke: ok"

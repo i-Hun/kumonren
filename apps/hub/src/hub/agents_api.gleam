@@ -1,13 +1,14 @@
-//// The agents that a person may ask, the model that the hub is set to use and
-//// the features that it is configured with.
+//// The agents and model names a person may choose, never provider settings.
 
 import gleam/json
 import gleam/list
-import gleam/option
+import gleam/option.{None, Some}
 import gleam/string
+import hub/autonomy
 import hub/context.{type Context}
 import hub/model_profile
 import hub/reply
+import mattermost
 import people.{type Person}
 import rights
 import wisp.{type Request, type Response}
@@ -32,10 +33,19 @@ pub fn index(
       reply.ok(
         [
           #("model", json.string(context.model)),
+          #(
+            "models",
+            json.array(
+              context.model_names(context.model, context.additional_models),
+              json.string,
+            ),
+          ),
           #("profile", json.string(model_profile.name(context.model_profile))),
           #("teams", json.array(teams, json.string)),
+          #("autonomy", json.string(autonomy.text(context.autonomy))),
           #("mattermost", json.bool(option.is_some(context.mattermost))),
           #("company_sign_in", json.bool(option.is_some(context.company))),
+          ..chat_name(context)
         ],
         200,
       )
@@ -52,5 +62,15 @@ pub fn index(
         | rights.AdministratorExists
         | rights.Failed(_) -> reply.defect("teams: " <> string.inspect(refusal))
       }
+  }
+}
+
+/// The name of the chat whose account a person can link, absent without a bot.
+fn chat_name(context: Context) -> List(#(String, json.Json)) {
+  case context.mattermost {
+    Some(bot) -> [
+      #("chat", json.string(mattermost.surface_name(bot.api.surface))),
+    ]
+    None -> []
   }
 }

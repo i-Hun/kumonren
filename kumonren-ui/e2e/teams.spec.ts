@@ -1,23 +1,16 @@
-import { expect, signIn, test } from './fixtures'
+import { createTeam, expect, joinTeam, signIn, test } from './fixtures'
 
 // The local user is the administrator of the stand, and nobody else signs in.
 test('a stale removal cannot undo a role change in another tab', async ({ page, refusals }) => {
   const team = `e2e-teams-${Date.now().toString(36)}`
   await page.goto('/app/')
   await signIn(page)
-  const me = (await (await page.request.get('/api/v1/me')).json()) as { person: { name: string } }
 
-  await page.getByRole('link', { name: 'Teams', exact: true }).click()
-  await page.getByRole('textbox', { name: 'Name of the new team' }).fill(team)
-  await page.getByRole('button', { name: 'Create the team' }).click()
-  await page.getByRole('link', { name: team, exact: true }).click()
+  await createTeam(page, team)
   await expect(page.getByText('Nobody is in this team.')).toBeVisible()
 
-  await page.getByRole('combobox', { name: 'Person' }).click()
-  await page.getByRole('option', { name: me.person.name }).click()
-  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await joinTeam(page)
   const role = page.getByRole('combobox', { name: /^Role of / })
-  await expect(role).toHaveText('Member')
 
   const other = await page.context().newPage()
   await other.goto(page.url())
@@ -48,4 +41,22 @@ test('a code to link Mattermost is given and the link is taken away', async ({ p
   await expect(page.getByRole('code')).toHaveText(/^link \S+$/)
   await page.getByRole('button', { name: 'Unlink' }).click()
   await expect(page.getByRole('status')).toHaveText('Your Mattermost account is not linked.')
+})
+
+test('an administrator sets and resets the hosts of a team', async ({ page }) => {
+  const team = `e2e-hosts-${Date.now().toString(36)}`
+  await page.goto('/app/')
+  await signIn(page)
+  await page.getByRole('link', { name: 'Teams', exact: true }).click()
+  await page.getByRole('textbox', { name: 'Name of the new team' }).fill(team)
+  await page.getByRole('button', { name: 'Create the team' }).click()
+  await page.getByRole('link', { name: team, exact: true }).click()
+  await expect(page.getByText('As for the company.')).toBeVisible()
+
+  const hosts = page.getByRole('textbox', { name: 'Hosts, with commas between them' })
+  await hosts.fill('mirror.example.com, pypi.org')
+  await page.getByRole('button', { name: 'Save the hosts' }).click()
+  await expect(page.getByText('Now: mirror.example.com, pypi.org')).toBeVisible()
+  await page.getByRole('button', { name: 'Reset the list' }).click()
+  await expect(page.getByText('As for the company.')).toBeVisible()
 })

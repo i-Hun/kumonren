@@ -602,7 +602,8 @@ pub fn configured_reports_are_stored_and_named_to_the_engine_test() -> Nil {
       ..support.settings()
     ])
   let assert Ok(config) = config.read(support.reader(settings))
-  let context = context.build(db, config, None)
+  // The claim made here is left open: it must not come back to a later test.
+  let context = Context(..context.build(db, config, None), claim_seconds: 900)
   // A restart of the hub loads the same files again.
   assert reports.load(context.documents, files) == Ok(Nil)
   assert reports.load(context.documents, files) == Ok(Nil)

@@ -13,6 +13,12 @@ pub type Route {
   /// Where the provider of an MCP server sends the browser of a person back.
   ConnectionCallback(server: String)
   Health
+  /// What the company directory sends.
+  Scim(path: List(String))
+  /// Kumonren as an MCP server, for assistants outside it (ADR-0085).
+  Mcp
+  /// Where another program sends an event to a trigger (ADR-0094).
+  Hook(trigger: String)
   PublicKeys
   SandboxOperation(step: String)
   ClaimTurn
@@ -31,12 +37,16 @@ pub fn find(path: List(String)) -> Option(Route) {
     ["teams", team] -> Some(Bookmark("/app/teams/" <> team))
     ["mattermost"] -> Some(Bookmark("/app/mattermost"))
     ["background"] -> Some(Bookmark("/app/background"))
-    ["login", "company"] | ["login", "background"] -> Some(CompanySignIn)
+    ["login", "company"] | ["login", "background"] | ["login", "terminal"] ->
+      Some(CompanySignIn)
     ["connections", "callback", server] -> Some(ConnectionCallback(server:))
     ["healthz"] -> Some(Health)
+    ["scim", "v2", ..path] -> Some(Scim(path:))
+    ["mcp"] -> Some(Mcp)
+    ["hooks", trigger] -> Some(Hook(trigger:))
     [".well-known", "jwks.json"] -> Some(PublicKeys)
     ["internal", "v1", "sandbox-operations", step]
-      if step == "admit" || step == "finish"
+      if step == "admit" || step == "finish" || step == "denied"
     -> Some(SandboxOperation(step:))
     ["internal", "v1", "turns", "claim"] -> Some(ClaimTurn)
     ["internal", "v1", "turns", id, action] -> Some(Turn(id:, action:))

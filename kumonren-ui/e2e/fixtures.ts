@@ -56,7 +56,7 @@ export async function signIn(page: Page) {
 
 export async function write(page: Page, text: string) {
   await page.getByRole('textbox', { name: 'Message' }).fill(text)
-  await page.getByRole('button', { name: 'Send' }).click()
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
 }
 
 /** A new conversation that begins with this message. */
@@ -65,4 +65,26 @@ export async function begin(page: Page, text: string) {
   await signIn(page)
   await write(page, text)
   await expect(page).toHaveURL(/\/app\/c\/[0-9a-f]{32}$/)
+}
+
+/** A new team, open on its page. Only an administrator may make one. */
+export async function createTeam(page: Page, team: string) {
+  await page.goto('/app/teams')
+  await page.getByRole('textbox', { name: 'Name of the new team' }).fill(team)
+  await page.getByRole('button', { name: 'Create the team' }).click()
+  await page.getByRole('link', { name: team, exact: true }).click()
+}
+
+/** Adds the person who is signed in to the team whose page is open. */
+export async function joinTeam(page: Page) {
+  const me = (await (await page.request.get('/api/v1/me')).json()) as { person: { name: string } }
+  await page.getByRole('combobox', { name: 'Person' }).click()
+  await page.getByRole('option', { name: me.person.name }).click()
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(page.getByRole('combobox', { name: /^Role of / })).toHaveText('Member')
+}
+
+export async function joinNewTeam(page: Page, team: string) {
+  await createTeam(page, team)
+  await joinTeam(page)
 }

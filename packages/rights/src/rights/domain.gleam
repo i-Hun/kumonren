@@ -248,8 +248,8 @@ pub fn manages(
   }
 }
 
-/// Only an administrator does.
-pub fn creates_teams(held: List(Held)) -> Result(Nil, Refusal) {
+/// Creates teams, appoints administrators and decides who enters.
+pub fn administers(held: List(Held)) -> Result(Nil, Refusal) {
   case is_administrator(held) {
     True -> Ok(Nil)
     False -> Error(Denied)
@@ -322,4 +322,74 @@ pub fn first_administrator(
     _, True -> Ok(Repeated)
     _, False -> Error(AdministratorExists)
   }
+}
+
+/// What a company directory wants of the role of one person in one scope now.
+pub type Now {
+  Now(scope: Scope, role: Option(Role), changed_by: String, number: Int)
+}
+
+/// What a company directory says about the roles of a person.
+pub type Directory {
+  /// These roles, and no other that the directory gave before.
+  Wants(List(Held))
+  /// The person left the company: every role goes.
+  Gone
+}
+
+/// One change to write: the number that it gets in the log of its scope.
+pub type RoleWrite {
+  RoleWrite(scope: Scope, role: Option(Role), number: Int)
+}
+
+/// `by` is who the record names for the directory. Of two roles in one scope the
+/// higher one counts. A role that the directory did not give stays until it
+/// wants another one there. The last administrator stays in any case.
+pub fn follow(
+  now: List(Now),
+  directory: Directory,
+  member member: String,
+  administrators administrators: List(String),
+  by by: String,
+) -> List(RoleWrite) {
+  let wanted = case directory {
+    Wants(wanted) -> highest(wanted)
+    Gone -> []
+  }
+  let kept = fn(scope, role) {
+    keeps_administrator(administrators, scope, member, role) != Ok(Nil)
+  }
+  let given =
+    list.filter_map(wanted, fn(held) {
+      let #(scope, role) = held
+      let last = list.find(now, fn(now) { now.scope == scope })
+      case last {
+        Ok(Now(role: Some(current), ..)) if current == role -> Error(Nil)
+        Ok(Now(number:, ..)) -> Ok(RoleWrite(scope, Some(role), number + 1))
+        Error(Nil) -> Ok(RoleWrite(scope, Some(role), 1))
+      }
+    })
+  let taken =
+    list.filter_map(now, fn(now) {
+      let unwanted =
+        now.role != None
+        && !list.any(wanted, fn(held) { held.0 == now.scope })
+        && { directory == Gone || now.changed_by == by }
+      case unwanted && !kept(now.scope, None) {
+        True -> Ok(RoleWrite(now.scope, None, now.number + 1))
+        False -> Error(Nil)
+      }
+    })
+  list.append(given, taken)
+}
+
+fn highest(wanted: List(Held)) -> List(#(Scope, Role)) {
+  list.map(wanted, fn(held) { held.scope })
+  |> list.unique
+  |> list.map(fn(scope) {
+    case list.contains(wanted, Held(scope, Lead)) {
+      True -> #(scope, Lead)
+      False -> #(scope, Member)
+    }
+  })
 }

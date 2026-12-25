@@ -1,5 +1,6 @@
 //// What the routes need, and how the hub connects its modules for it.
 
+import airflow
 import audit
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -9,13 +10,17 @@ import hub/autonomy.{type Autonomy}
 import hub/claimed_meter
 import hub/company
 import hub/config.{type Config}
+import hub/directory_sync
 import hub/gateway.{type Gateway}
 import hub/key_owner
 import hub/mattermost/settings as mattermost_settings
 import hub/memory_setting
 import hub/message_intake
 import hub/model_profile.{type ModelProfile}
+import hub/model_setting
+import hub/observe
 import hub/reports
+import hub/skill_source
 import hub/web_ui
 import hub/webhook/report
 import identity
@@ -48,15 +53,10 @@ pub type AcceptMessage =
   fn(String, String, String, String) ->
     Result(sessions.Receipt, sessions.Refusal)
 
-/// For a named agent: the last function writes it down with the message.
-pub type AcceptForAgent =
-  fn(
-    String,
-    String,
-    String,
-    String,
-    fn(pog.Connection) -> Result(Nil, sessions.Refusal),
-  ) -> Result(sessions.Receipt, sessions.Refusal)
+/// A message that chooses its model or a named agent.
+pub type AcceptWithChoice =
+  fn(String, String, String, String, message_intake.Choice) ->
+    Result(sessions.Receipt, sessions.Refusal)
 
 /// The launcher of the sandboxes, one for each person.
 pub type Sandbox {
@@ -65,6 +65,7 @@ pub type Sandbox {
   Sandbox(url: String, name_of: fn(String) -> String, key: fn(String) -> String)
 }
 
+/// The chat bot, of Mattermost, Slack, Telegram or Discord; `api.surface` says which.
 pub type Mattermost {
   Mattermost(store: mattermost.Store, api: mattermost.Api)
 }
@@ -78,6 +79,11 @@ pub type McpTools {
     callback: Option(String),
   )
 }
+
+/// A conversation of a person: the id of its session, its name and the scope of
+/// its team, none for a personal one.
+pub type Owned =
+  #(String, String, Option(String))
 
 /// Whose conversation is whose: the functions of `rights` for sessions.
 pub type Conversations {
@@ -96,6 +102,14 @@ pub type Conversations {
     team: fn(String) -> Result(Option(String), rights.Refusal),
     /// Person and scope: may they work there now.
     may_use: fn(String, String) -> Result(Nil, rights.Refusal),
+    /// Every scope where the person may work now.
+    scopes: fn(String) -> Result(List(String), rights.Refusal),
+    of_person: fn(String) -> Result(List(Owned), storage.Failure),
+    /// Everybody's, each with its person.
+    of_all: fn() -> Result(List(#(String, Owned)), storage.Failure),
+    /// Adds the entry of a change to the action log, in its transaction.
+    record_change: fn(pog.Connection, audit.Action) ->
+      Result(Nil, storage.Failure),
   )
 }
 
@@ -106,6 +120,10 @@ pub type Context {
     people: people.Store,
     /// The provider of the company, or none for one local user.
     company: Option(people.Provider),
+    /// Whom the company lets in without an approval.
+    door: people.Door,
+    /// Without it the company directory has no address here.
+    scim: Option(company.Scim),
     /// Segments of the address where the provider sends the browser back.
     callback_path: List(String),
     conversations: Conversations,
@@ -120,7 +138,7 @@ pub type Context {
     /// Authority for launcher callbacks only, never included in engine grants.
     launcher_token: Option(String),
     accept_message: AcceptMessage,
-    accept_for_agent: AcceptForAgent,
+    accept_with_choice: AcceptWithChoice,
     turns: sessions.TurnStore,
     /// For a write of two modules in one transaction.
     db: pog.Connection,
@@ -129,7 +147,6 @@ pub type Context {
     history: history.HistoryStore,
     /// What a model request may hold: its messages and its tools.
     input_tokens: Int,
-    /// The journal of a turn, read by number.
     journal: audit.Journal,
     tasks: tasks.Store,
     /// The same boards for changes that go into the action log, as whose.
@@ -139,6 +156,7 @@ pub type Context {
     answers: models.Answers,
     /// Without an adapter no model call reserves or sends anything.
     provider: Option(models.Provider),
+    additional_models: List(model_setting.Model),
     model: String,
     /// Sent to the engine with a claim. No token holds it.
     model_profile: ModelProfile,
@@ -163,19 +181,27 @@ pub type Context {
     autonomy: Autonomy,
     /// The receiver of `send`; without it the tool is not offered.
     send: Option(Gateway),
-    /// Without MCP servers their tools are not offered.
     mcp: Option(McpTools),
+    /// Where skills can be imported from.
+    skill_sources: skill_source.Sources,
+    /// MCP servers of the hub itself, which work in Airflow.
+    airflow: airflow.Servers,
     /// Without one nobody searches the memory records.
     memory_engine: Option(memory.Engine),
+    /// Without one nobody dictates.
+    transcriber: Option(models.Transcriber),
     /// How long a question to a person stays open.
     approval_seconds: Int,
     /// The second surface of the personal agent, if it is configured.
     mattermost: Option(Mattermost),
     /// Without it no program hears of its turns.
     webhooks: Option(webhooks.Settings),
+    event_secret: Option(String),
     /// The budget that all turns are paid from.
     account: String,
     period: String,
+    /// Counts errors of the model for the operator.
+    model_failed: fn(observe.ModelError, Int) -> Nil,
   )
 }
 
@@ -187,18 +213,39 @@ pub fn build(
   provider: Option(models.Provider),
 ) -> Context {
   let turns_per_person = config.turns_per_person
-  let turns = case config.webhooks {
-    Some(_) ->
-      sessions.postgres_turns_telling(db, turns_per_person:, tell: report.ended)
-    None -> sessions.postgres_turns_limited(db, turns_per_person)
+  let #(turns, board_store) = case config.webhooks {
+    Some(_) -> #(
+      sessions.postgres_turns_telling(db, turns_per_person:, tell: report.ended),
+      tasks.postgres_telling(db, _, tell: report.card),
+    )
+    None -> #(
+      sessions.postgres_turns_limited(db, turns_per_person),
+      tasks.postgres_recorded(db, _),
+    )
   }
   let person_store = people.postgres(db)
-  let provider_of_company = option.map(config.company, people.provider)
+  let provider_of_company = directory_sync.provider(db, config.company)
   let background = people.background(person_store, provider_of_company)
+  let operator = config.model
+  let available = model_names(operator, config.additional_models)
+  let accept = fn(id, key, text, sandbox, choice) {
+    message_intake.accept(
+      db,
+      operator,
+      available,
+      id,
+      key,
+      text,
+      sandbox,
+      choice,
+    )
+  }
   Context(
     access_token: config.access_token,
     people: person_store,
     company: provider_of_company,
+    door: company.door(config.company),
+    scim: company.scim(config.company),
     callback_path: company.callback_path(config.company),
     conversations: conversations(db),
     record: audit.record_action(db, _),
@@ -209,26 +256,16 @@ pub fn build(
     ),
     engine_token: config.engine_token,
     launcher_token: option.map(config.launcher, fn(launcher) { launcher.token }),
-    accept_message: fn(session_id, request_key, text, sandbox_name) {
-      use _ <- message_intake.accept(
-        db,
-        session_id,
-        request_key,
+    accept_message: fn(id, key, text, sandbox) {
+      accept(
+        id,
+        key,
         text,
-        sandbox_name,
-      )
-      Ok(Nil)
-    },
-    accept_for_agent: fn(session_id, request_key, text, sandbox_name, choose) {
-      message_intake.accept(
-        db,
-        session_id,
-        request_key,
-        text,
-        sandbox_name,
-        choose,
+        sandbox,
+        message_intake.Choice(message_intake.Operator, None),
       )
     },
+    accept_with_choice: accept,
     turns:,
     db:,
     bucket: config.bucket,
@@ -236,11 +273,12 @@ pub fn build(
     input_tokens: config.input_tokens,
     journal: audit.postgres(db),
     tasks: tasks.postgres(db),
-    board_store: tasks.postgres_recorded(db, _),
+    board_store:,
     documents: mcp_hub.postgres(db),
     meter: claimed_meter.meter(db, _),
     answers: models.postgres(db),
     provider:,
+    additional_models: config.additional_models,
     model: config.model,
     model_profile: config.model_profile,
     route: config.route,
@@ -275,16 +313,37 @@ pub fn build(
         callback: settings.callback,
       )
     }),
+    airflow: config.airflow,
     memory_engine: option.map(config.memory, memory_setting.engine(_, db)),
+    transcriber: config.transcriber,
     approval_seconds: config.approval_seconds,
+    skill_sources: skill_source.sources(config.skill_hosts),
     mattermost: option.map(config.mattermost, fn(settings) {
-      let mattermost_settings.Settings(url:, token:) = settings
-      Mattermost(mattermost.postgres(db), mattermost.http(url, token))
+      let api = case settings {
+        mattermost_settings.Mattermost(url:, token:) ->
+          mattermost.http(url, token)
+        mattermost_settings.Slack(bot_token:, ..) ->
+          mattermost.slack(db, bot_token)
+        mattermost_settings.Telegram(token:) ->
+          mattermost.telegram(db, api: mattermost.telegram_api, token:)
+        mattermost_settings.Discord(token:) ->
+          mattermost.discord(db, hosts: mattermost.discord_hosts, token:)
+      }
+      Mattermost(mattermost.postgres(db), api)
     }),
     webhooks: config.webhooks,
+    event_secret: config.event_secret,
     account:,
     period:,
+    model_failed: fn(_, _) { Nil },
   )
+}
+
+pub fn model_names(
+  first: String,
+  others: List(model_setting.Model),
+) -> List(String) {
+  [first, ..list.map(others, fn(model) { model.model })]
 }
 
 fn conversations(db: pog.Connection) -> Conversations {
@@ -305,6 +364,10 @@ fn conversations(db: pog.Connection) -> Conversations {
     may_use: fn(person, scope) {
       rights.check(store, person:, action: rights.Use, scope:)
     },
+    scopes: fn(person) { rights.scopes(store, person:, action: rights.Use) },
+    of_person: rights.sessions_of_person(db, _),
+    of_all: fn() { rights.sessions_of_all(db) },
+    record_change: audit.record_action,
   )
 }
 

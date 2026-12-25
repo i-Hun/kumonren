@@ -3,6 +3,7 @@
 import gleam/list
 import gleam/option.{type Option}
 import gleam/result
+import history/authorship
 import history/domain
 import history/planner
 import history/ports
@@ -15,6 +16,7 @@ import history/record_event/handler as record
 import history/record_event/postgres as record_postgres
 import history/show_text/handler as show_text
 import history/show_text/postgres as show_postgres
+import history/size
 import pog
 
 /// Its functions are for this module; other packages only pass it on.
@@ -215,6 +217,66 @@ pub fn read_history(
   })
 }
 
+/// Journal events including checkpoints, paired with the replay facts
+/// recorded by their own batch, if any.
+pub fn read_reported(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(List(#(Recorded, Option(String))), Refusal) {
+  use rows <- result.map(
+    read.fetch(read_postgres.reported(db, _), turn_id)
+    |> result.map_error(not_read),
+  )
+  list.map(rows, fn(pair) {
+    #(Recorded(pair.0.sequence, domain_event_to_public(pair.0.event)), pair.1)
+  })
+}
+
+/// Why a journal boundary cannot be used as a complete model input.
+pub type SnapshotError {
+  InvalidSnapshotLimits
+  SnapshotCallsOpen
+  SnapshotNeedsSummary
+  SnapshotTooLarge(tokens: Int, limit: Int)
+}
+
+/// Reconstruct the request at a journal boundary, with the edits known then.
+pub fn snapshot(
+  rows: List(Recorded),
+  summary: Option(String),
+  said: List(String),
+  exchanges: List(#(Int, List(String), String)),
+  input_tokens: Int,
+  result_bytes: Int,
+  image_tokens: Int,
+) -> Result(#(List(Message), Int), SnapshotError) {
+  let limits =
+    planner.Limits(
+      input_tokens:,
+      result_bytes:,
+      image_tokens:,
+      full_tokens: input_tokens,
+    )
+  use _ <- result.try(
+    planner.check(limits) |> result.replace_error(InvalidSnapshotLimits),
+  )
+  let events =
+    list.map(rows, fn(row) {
+      domain.Recorded(row.sequence, event_to_domain(row.event))
+    })
+  case domain.open_calls(events) {
+    [] ->
+      case planner.plan_session(events, limits, summary, said, exchanges) {
+        planner.Fits(messages, tokens) ->
+          Ok(#(list.map(messages, domain_message_to_public), tokens))
+        planner.Summarize(..) -> Error(SnapshotNeedsSummary)
+        planner.TooLarge(tokens:, limit:) ->
+          Error(SnapshotTooLarge(tokens, limit))
+      }
+    [_, ..] -> Error(SnapshotCallsOpen)
+  }
+}
+
 /// The history as the batches that were recorded, for a replay.
 pub fn read_batches(
   db: pog.Connection,
@@ -246,8 +308,18 @@ fn not_read(refusal: read.Refusal) -> Refusal {
 /// The most bytes that a summary may take, whatever the context has room for.
 pub const summary_bytes_limit = planner.summary_bytes_limit
 
+/// The start of the message that sends a goal back to work. The planner does
+/// not count such a message as one of the person.
+pub const goal_notice_opening = authorship.goal_notice_opening
+
+/// What a message ends its own words with before what another program sent.
+pub const outside_data_opening = authorship.outside_data_opening
+
+/// The notice about a reply that the output limit cut.
+pub const cut_reply_notice = authorship.cut_reply_notice
+
 /// JSON bytes without quotes, also used for `summary_bytes`.
-pub const escaped_bytes = planner.escaped_bytes
+pub const escaped_bytes = size.escaped_bytes
 
 /// Input excludes tools and output. Results over `result_bytes` are shortened.
 /// An image counts `image_tokens`; with 0 the model sees none.
@@ -256,13 +328,16 @@ pub fn prepare_context(
   store: HistoryStore,
   turn_id turn_id: String,
   summary summary: Option(String),
+  said said: List(String),
   exchanges exchanges: List(#(Int, List(String), String)),
   input_tokens input_tokens: Int,
+  full_tokens full_tokens: Int,
   result_bytes result_bytes: Int,
   image_tokens image_tokens: Int,
 ) -> Result(Context, Refusal) {
-  let limits = planner.Limits(input_tokens:, result_bytes:, image_tokens:)
-  let command = prepare.Command(turn_id:, limits:, summary:, exchanges:)
+  let limits =
+    planner.Limits(input_tokens:, result_bytes:, image_tokens:, full_tokens:)
+  let command = prepare.Command(turn_id:, limits:, summary:, said:, exchanges:)
   case prepare.handle(store, command) {
     Ok(planner.Fits(messages:, tokens:)) ->
       Ok(Ready(list.map(messages, domain_message_to_public), tokens))

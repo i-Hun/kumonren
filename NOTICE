@@ -61,9 +61,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-The font Golos in kumonren-ui/app/assets/fonts/ is used under this license:
+The fonts IBM Plex Sans and IBM Plex Mono in kumonren-ui/app/assets/fonts/ are used under
+this license:
 
-Copyright 2019 The Golos Text Project Authors (https://github.com/googlefonts/golos-text)
+Copyright © 2017 IBM Corp. with Reserved Font Name "Plex"
+https://github.com/IBM/plex
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

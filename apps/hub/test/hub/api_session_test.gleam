@@ -56,7 +56,10 @@ pub fn the_api_says_how_to_sign_in_test() -> Nil {
   assert send(context, ways) == #(200, "{\"kind\":\"token\"}")
   let #(company, _, _) = api_session_support.company(context, "Ada")
   assert send(company, ways)
-    == #(200, "{\"kind\":\"company\",\"path\":\"/login/company?to=app\"}")
+    == #(
+      200,
+      "{\"kind\":\"company\",\"path\":\"/login/company?to=app\",\"terminal_path\":\"/login/terminal\"}",
+    )
 }
 
 pub fn the_token_gives_a_cookie_and_a_form_key_test() -> Nil {
@@ -80,12 +83,18 @@ pub fn the_token_gives_a_cookie_and_a_form_key_test() -> Nil {
   assert first.cookie != second.cookie
   assert first.form_key != second.form_key
   let person = "{\"person\":{\"id\":\"local\",\"name\":\"Local user\"},"
-  assert me(context, first)
-    == #(200, person <> "\"form_key\":\"" <> first.form_key <> "\"}")
+  let #(status, shown) = me(context, first)
+  assert status == 200
+  assert string.starts_with(
+    shown,
+    person <> "\"form_key\":\"" <> first.form_key <> "\",",
+  )
   let by_token =
     simulate.request(Get, "/api/v1/me")
     |> simulate.header("authorization", "Bearer " <> support.access_token)
-  assert send(context, by_token) == #(200, person <> "\"form_key\":null}")
+  let #(status, shown) = send(context, by_token)
+  assert status == 200
+  assert string.starts_with(shown, person <> "\"form_key\":null,")
 }
 
 pub fn a_wrong_token_signs_nobody_in_test() -> Nil {
@@ -159,7 +168,8 @@ pub fn a_person_of_a_company_acts_as_themselves_test() -> Nil {
   let name = support.fresh("s")
   let assert #(202, _) = support.message(context, name, "of the local user")
   assert read(context, ada, name) == #(404, "{\"error\":\"unknown_session\"}")
-  let assert Ok(Nil) = people.disable(context.people, person_id: id)
+  let assert Ok(Nil) =
+    people.disable(context.people, person_id: id, by: audit.Installation)
   assert me(context, ada) == unauthorized
 }
 

@@ -2,76 +2,179 @@
 @import '@nuxt/ui';
 @import '#build/ui-static-colors.css';
 
-/* Golos, SIL Open Font License: see NOTICE. */
+/* IBM Plex, SIL Open Font License: see NOTICE. */
 @font-face {
-  font-family: Golos;
-  src: url('../fonts/golos-latin.woff2') format('woff2');
-  font-weight: 400 900;
+  font-family: 'IBM Plex Sans';
+  src: url('../fonts/ibm-plex-sans-latin-wght-normal.woff2') format('woff2');
+  font-weight: 100 700;
   font-display: swap;
   unicode-range: U+0000-00FF, U+2000-206F, U+20AC, U+2190-21FF, U+2212;
 }
 @font-face {
-  font-family: Golos;
-  src: url('../fonts/golos-cyrillic.woff2') format('woff2');
-  font-weight: 400 900;
+  font-family: 'IBM Plex Sans';
+  src: url('../fonts/ibm-plex-sans-cyrillic-wght-normal.woff2') format('woff2');
+  font-weight: 100 700;
+  font-display: swap;
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('../fonts/ibm-plex-mono-latin-400-normal.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+2000-206F, U+20AC, U+2190-21FF, U+2212;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('../fonts/ibm-plex-mono-cyrillic-400-normal.woff2') format('woff2');
+  font-weight: 400;
   font-display: swap;
   unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
 }
 
+/* The values of DESIGN.md. `tests/unit/design.test.ts` holds the two together. */
 @theme {
-  --font-sans: Golos, system-ui, sans-serif;
-  --color-tint: var(--tint);
-  --color-asking: var(--asking);
-  --color-asking-line: var(--asking-line);
-  --color-asking-ink: var(--asking-ink);
+  --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.25rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 0.9375rem;
+  --text-base--line-height: 1.375rem;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: 1.5rem;
+  --text-xl: 1.3125rem;
+  --text-xl--line-height: 1.75rem;
+  --text-xl--letter-spacing: -0.015em;
+  --text-2xl: 1.5rem;
+  --text-2xl--line-height: 1.875rem;
+  --text-2xl--letter-spacing: -0.02em;
+  --text-3xl: 1.75rem;
+  --text-3xl--line-height: 2.125rem;
+  --text-3xl--letter-spacing: -0.02em;
+
+  --container-column: 50rem;
+  --container-talk: 45rem;
+  --container-menu: 17.5rem;
+  --container-list: 22rem;
+
+  /* Lines and grounds make the layers; nothing here casts a shadow. */
+  --shadow-*: initial;
 }
 
-/* The colors of the agreed design, in the roles of Nuxt UI. */
+/* The shades of the main color: `utils/palette.ts` sets them on the root element. */
+@theme inline {
+  --color-lead: var(--lead-ink);
+  /* Text and icons of Nuxt UI in the main color use its darker shade. */
+  --text-color-primary: var(--lead-ink);
+  /* Rings and edges of a focused field too: they have no edge of their own. */
+  --ring-color-primary: var(--lead-ink);
+  --border-color-primary: var(--lead-ink);
+  --color-selected: var(--selected);
+  --color-desk: var(--desk);
+}
+
+/* What does not follow the main color. */
 :root,
 .light {
-  --ui-primary: #0b655a;
-  --ui-error: #a92f25;
-  --ui-bg: #fff;
-  --ui-bg-muted: #f1f4f4;
-  --ui-bg-elevated: #f5f7f7;
-  --ui-bg-accented: #dbe2e1;
-  --ui-border: #dbe2e1;
-  --ui-border-muted: #dbe2e1;
-  --ui-border-accented: #84918f;
-  --ui-text: #15201f;
-  --ui-text-highlighted: #15201f;
-  --ui-text-toned: #15201f;
-  --ui-text-muted: #53615f;
-  --ui-text-dimmed: #53615f;
-  --ui-text-inverted: #fff;
-  --tint: #e0efec;
-  --asking: #fff4d9;
-  --asking-line: #d9b45a;
-  --asking-ink: #6b4700;
+  --ui-error: #c8102e;
+  --error-on: #ffffff;
 }
 
 .dark {
-  --ui-primary: #6fcbbb;
-  --ui-error: #ff9c90;
-  --ui-bg: #121918;
-  --ui-bg-muted: #0c1211;
-  --ui-bg-elevated: #1a2322;
-  --ui-bg-accented: #2c3836;
-  --ui-border: #2c3836;
-  --ui-border-muted: #2c3836;
-  --ui-border-accented: #73827f;
-  --ui-text: #e6eeec;
-  --ui-text-highlighted: #e6eeec;
-  --ui-text-toned: #e6eeec;
-  --ui-text-muted: #a0afac;
-  --ui-text-dimmed: #a0afac;
-  --ui-text-inverted: #06231f;
-  --tint: #1b3a35;
-  --asking: #30270f;
-  --asking-line: #7c6326;
-  --asking-ink: #f3d489;
+  --ui-error: #ff8078;
+  --error-on: #1a0507;
 }
 
-body {
-  font-size: 0.9375rem;
+:root {
+  --ui-secondary: var(--ui-text-highlighted);
+  --ui-success: var(--ui-text-highlighted);
+  --ui-info: var(--ui-text-highlighted);
+  --ui-warning: var(--ui-text-highlighted);
+  --ui-bg-inverted: var(--ui-text-highlighted);
+  --ui-border-inverted: var(--ui-text-highlighted);
+  --ui-radius: 0.375rem;
+}
+
+@layer base {
+  html,
+  body {
+    overscroll-behavior: none;
+  }
+  body {
+    background: var(--desk);
+    color: var(--ui-text);
+  }
+}
+
+::selection {
+  background: color-mix(in oklab, var(--lead) 24%, transparent);
+  color: var(--ui-text-highlighted);
+}
+
+/* The mark of a person or an agent. No hue is red: red means that a person has to look. */
+.face {
+  background: oklch(0.905 0.05 var(--hue));
+  color: oklch(0.4 0.095 var(--hue));
+}
+.dark .face {
+  background: oklch(0.36 0.06 var(--hue));
+  color: oklch(0.91 0.055 var(--hue));
+}
+.face[data-hue='0'] {
+  --hue: 60;
+}
+.face[data-hue='1'] {
+  --hue: 95;
+}
+.face[data-hue='2'] {
+  --hue: 135;
+}
+.face[data-hue='3'] {
+  --hue: 165;
+}
+.face[data-hue='4'] {
+  --hue: 205;
+}
+.face[data-hue='5'] {
+  --hue: 245;
+}
+.face[data-hue='6'] {
+  --hue: 285;
+}
+.face[data-hue='7'] {
+  --hue: 320;
+}
+
+/* One focus ring for everything. The rings of Nuxt UI are a quarter as strong as
+   the color they come from, too weak to see on a tinted ground. */
+:focus-visible {
+  outline: 2px solid var(--lead-ink);
+  outline-offset: 2px;
+}
+[role='region']:focus-visible,
+[role='option']:focus-visible {
+  outline-offset: -2px;
+}
+[role='dialog']:focus-visible {
+  outline: none;
+}
+/* The frame of the message box stands for the field inside it. */
+.message-box textarea:focus-visible {
+  outline: none;
+}
+.message-box:has(textarea:focus-visible) {
+  outline: 2px solid var(--lead-ink);
+  outline-offset: 0;
+}
+
+/* A field with smaller letters makes iOS zoom in. */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 1rem;
+  }
 }

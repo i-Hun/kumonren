@@ -5,8 +5,8 @@ One repository, one language, many small modules.
 ```
 apps/hub/            composition root: HTTP, configuration, supervision
 apps/engine/         fixed turn workers, supervised independently
-apps/launcher/       sandboxes and their commands
-apps/airflow_mcp/    Airflow tools
+apps/launcher/       sandboxes, their commands
+apps/cli/            terminal
 kumonren-ui/          web UI
 packages/storage/    connection pool, transactions, typed database failures
 packages/jobs/       background work, on Oban
@@ -18,16 +18,20 @@ packages/files/      files of conversations
 packages/objects/    large bytes in an S3 bucket
 packages/agent_loop/ model requests, base tools, calls and answer checks
 packages/identity/   short-lived token of a turn
-packages/people/     people, sign-in at a company provider and browser sessions
+packages/people/     people, company sign-in, browser sessions
+packages/directory/  company directory, SCIM
 packages/sandbox/    sandboxes through OpenShell or as Kubernetes pods
+packages/egress/     hosts per team
 packages/ffi/        bridges to untyped packages
 packages/mcp_hub/    documents, MCP servers and tools
 packages/mcp_calls/  MCP tool calls
+packages/airflow/    Airflow tools
 packages/protobuf/   gRPC wire format
 packages/usage/      budgets, reservations and the charge journal
 packages/models/     paid model requests: reserve, send, save, settle
 packages/api_keys/   keys of programs
 packages/webhooks/   notifications for programs
+packages/triggers/   timed work
 packages/approvals/  one yes of a person permits one action
 packages/tasks/      task boards
 packages/questions/  questions of a turn
@@ -35,7 +39,7 @@ packages/memory/     memory records of people and teams
 packages/registry/   versions and labels of skills, servers and agents
 packages/skill_hub/  skills and agents of teams: check, sharing, proposed changes
 packages/rights/     roles of people and their conversations
-packages/mattermost/ Mattermost bot
+packages/mattermost/ chat bot
 migrations/          SQL, one owner per file
 deploy/compose/      one computer with Docker
 deploy/helm/         the chart for Kubernetes
@@ -67,7 +71,7 @@ packages/sessions/
 - **Ports only at real borders:** database, model, MCP, memory, sandbox, clock. A function inside the module needs no port.
 - **Composition root:** only an application connects adapters to modules and reads the environment.
 
-A new feature starts as a new slice. A new package appears when a new owner of data appears.
+A new feature is a new slice, a new owner of data a new package.
 
 ## Rules
 
@@ -118,7 +122,7 @@ The one allowed `panic` is in the `main` of an application, when it cannot start
 
 From `apps/hub`, with dependencies installed, set `DATABASE_URL` to a
 PostgreSQL copy you may read (prefer a read-only role). Use the turn id, not
-the session id:
+session id:
 
 ```sh
 gleam run -- replay "$TURN_ID"
@@ -129,8 +133,8 @@ needs no model, sandbox or service credentials. It runs the loop from its
 opening with recorded answers and tool outcomes. It checks the loop's ordered
 requests (including full messages, tools and output limits), dispatches,
 journal writes and final answer. It does not reproduce provider formatting,
-billing, context planning or tool effects. The finish is the one the engine
-gave the loop, not a provider stop reason.
+billing, context planning or tool effects. The finish is the engine's,
+not a provider stop reason.
 
 `finished` means a matching answer. `interrupted after event N` means only
 the durable prefix matched a stopped turn; a started call without a result

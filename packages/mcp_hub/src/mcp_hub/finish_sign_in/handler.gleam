@@ -8,6 +8,7 @@ import gleam/option
 import gleam/result
 import mcp_hub/offered
 import mcp_hub/ports
+import mcp_hub/server_key
 import mcp_hub/sign_in.{type Attempt}
 import mcp_hub/vault
 
@@ -57,6 +58,10 @@ pub fn handle(
     !command.chosen && list.contains(left, name),
     Error(NotYours),
   )
+  use secret <- result.try(
+    server_key.client_secret(keys, name, provider.token_endpoint)
+    |> result.map_error(secret_not_read),
+  )
   use #(grant, seconds) <- result.try(
     sign_in.exchange(
       keys.ask,
@@ -65,6 +70,7 @@ pub fn handle(
       server.url,
       redirect_uri,
       code,
+      secret,
     )
     |> result.map_error(Provider),
   )
@@ -80,4 +86,11 @@ pub fn handle(
     |> result.replace_error(NotSealed),
   )
   keys.keep(sealed, seconds, entry, person) |> result.map_error(Store)
+}
+
+fn secret_not_read(refusal: server_key.Refusal) -> Refusal {
+  case refusal {
+    server_key.Store(error) -> Store(error)
+    server_key.NotConnected(_) -> NotYours
+  }
 }

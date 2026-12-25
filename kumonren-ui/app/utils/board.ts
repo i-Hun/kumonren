@@ -23,9 +23,22 @@ export type Action =
   | 'cancel'
   | 'link'
   | 'unlink'
+  | 'plan'
+  | 'schedule'
 
 /** The assignee of a task that the agent does. */
 export const agent = 'agent'
+
+/** The name behind the mark of an assignee; nobody has none. */
+export function markName(
+  assignee: string | null,
+  team: string,
+  me: { id: string; name: string } | null | undefined,
+): string {
+  if (assignee === null) return ''
+  if (assignee === agent) return `Team ${team}`
+  return assignee === me?.id ? me.name : assignee
+}
 
 /** What the hub takes for a task as it is shown. The hub still decides; this
  * only hides what it would refuse. `run` is the state of the latest turn of the
@@ -40,6 +53,8 @@ export function actionsFor(
     const actions: Action[] = ['assign', 'link', 'cancel']
     if (task.waits_for.length) actions.push('unlink')
     if (task.status === 'ready' && (mine || task.assignee === agent)) actions.push('start')
+    // How the agent runs a card is chosen before its start.
+    if (task.assignee === agent) actions.push('plan', 'schedule')
     return actions
   }
   if (task.status === 'running') {

@@ -1,21 +1,28 @@
-//// Mattermost as a surface of the personal agent: its API, the links of
-//// accounts to people and the posts that were handled.
+//// A chat as a surface of the personal agent, Mattermost, Slack, Telegram or
+//// Discord: its API, the links of accounts to people and the posts that were handled.
+//// The words of Mattermost name the parts for all.
 
-import gleam/dict
-import gleam/dynamic/decode.{type Decoder}
-import gleam/int
 import gleam/list
 import gleam/option.{type Option, None}
 import gleam/result
 import gleam/string
 import mattermost/accounts/handler as accounts
-import mattermost/accounts/postgres as account_postgres
-import mattermost/hold/postgres as hold_postgres
+import mattermost/delivered
+import mattermost/discord/session
+import mattermost/discord/web as discord_web
+import mattermost/listing
 import mattermost/ports
-import mattermost/posts/postgres as post_postgres
 import mattermost/rest
 import mattermost/restored/postgres as restored_postgres
+import mattermost/since_restore
+import mattermost/slack/receive
+import mattermost/slack/web as slack_web
+import mattermost/store
+import mattermost/surface
+import mattermost/telegram/receive as telegram_receive
+import mattermost/telegram/web as telegram_web
 import mattermost/text
+import mattermost/words
 import pog
 
 /// Its functions are for this module.
@@ -45,40 +52,31 @@ pub const message_limit = text.message_limit
 /// The text as Mattermost takes it.
 pub const limit = text.limit
 
+/// The chat of the installation.
+pub type Surface =
+  surface.Surface
+
+pub const on_mattermost = surface.Mattermost
+
+pub const on_slack = surface.Slack
+
+pub const on_telegram = surface.Telegram
+
+pub const on_discord = surface.Discord
+
+pub const surface_name = surface.name
+
+/// The conversation of a person that the posts open.
+pub const conversation = surface.conversation
+
+pub const strong = surface.strong
+
 /// A block that shows the text as it is: nothing in it is a link or an image.
-pub const code_block = text.code_block
+pub const code_block = surface.code_block
 
 /// Of a link code the tables hold only the digest.
 pub fn postgres(db: pog.Connection) -> Store {
-  ports.Store(
-    add_code: fn(person, digest, ttl) {
-      account_postgres.add_code(db, person, digest, ttl)
-    },
-    link: fn(digest, user) { account_postgres.link(db, digest, user) },
-    person_of: account_postgres.person_of(db, _),
-    unlink: account_postgres.unlink(db, _),
-    is_handled: post_postgres.is_handled(db, _),
-    handled: fn(post, channel, user) {
-      post_postgres.handled(db, post, channel, user)
-    },
-    accepted: post_postgres.accepted(db, _),
-    pending: fn() { post_postgres.pending(db) },
-    cards: fn(user, channel, prefix) {
-      post_postgres.cards(db, user, channel, prefix)
-    },
-    done: post_postgres.done(db, _),
-    card_sent: fn(post, approval, digest) {
-      post_postgres.card_sent(db, post, approval, digest)
-    },
-    cursor: post_postgres.cursor(db, _),
-    move_cursor: fn(channel, ms) { post_postgres.move_cursor(db, channel, ms) },
-    floor: fn() { restored_postgres.floor(db) },
-    hold: fn(channel, reason, ms) {
-      hold_postgres.hold(db, channel, reason, ms)
-    },
-    held: hold_postgres.held(db, _),
-    release: hold_postgres.release(db, _),
-  )
+  store.postgres(db)
 }
 
 /// A one-time code for this person. It replaces their open one.
@@ -262,23 +260,26 @@ pub type Command {
   Link(code: String)
   Approve(code: String)
   Deny(code: String)
+  Stop
+  /// `/start`, which Telegram sends when a person opens the bot.
+  Start
   Message
 }
 
-/// A command is its word and a code, and nothing else.
+/// A command is its word and a code, or `stop`, and nothing else.
 pub fn command(text: String) -> Command {
-  let words =
-    text
-    |> string.replace("\n", " ")
-    |> string.replace("\t", " ")
-    |> string.split(" ")
-    |> list.filter(fn(word) { word != "" })
-  case words {
+  case words.of(text) {
     [word, code] ->
       case string.lowercase(word) {
         "link" -> Link(code)
         "approve" -> Approve(code)
         "deny" -> Deny(code)
+        _ -> Message
+      }
+    [word] ->
+      case string.lowercase(word) {
+        "stop" -> Stop
+        "/start" -> Start
         _ -> Message
       }
     _ -> Message
@@ -338,19 +339,35 @@ pub const refused = rest.Refused
 /// Why, in words for the log.
 pub const api_failure_to_string = rest.failure_to_string
 
+/// The direct channel behind `<channel>:<thread>`, the id of a thread.
+pub fn direct(channel_id: String) -> String {
+  case string.split_once(channel_id, ":") {
+    Ok(#(channel, _)) -> channel
+    Error(Nil) -> channel_id
+  }
+}
+
+/// An uploaded file: its id on the chat, or the file itself, for a chat that
+/// takes a file only with the message that shows it.
+pub type Upload {
+  Stored(id: String)
+  Held(name: String, content: BitArray)
+}
+
 /// The calls of the bot.
 pub type Api {
   Api(
+    surface: Surface,
     me: fn() -> Result(String, ApiFailure),
     channels: fn() -> Result(List(Channel), ApiFailure),
     /// Posts of a channel changed since this time in milliseconds.
     posts: fn(String, Int) -> Result(List(Post), ApiFailure),
-    /// Channel, message and the ids of up to `post_files` uploaded files.
-    send: fn(String, String, List(String)) -> Result(Nil, ApiFailure),
+    /// Channel, message and up to `post_files` uploaded files.
+    send: fn(String, String, List(Upload)) -> Result(Nil, ApiFailure),
     /// The content of a file; `None` if the bot cannot have it.
     file: fn(String) -> Result(Option(BitArray), ApiFailure),
-    /// Channel, name and content; the id for `send`.
-    upload: fn(String, String, BitArray) -> Result(String, ApiFailure),
+    /// Channel, name and content; what `send` takes.
+    upload: fn(String, String, BitArray) -> Result(Upload, ApiFailure),
   )
 }
 
@@ -358,77 +375,220 @@ pub type Api {
 pub fn http(url: String, token: String) -> Api {
   let base = url <> "/api/v4"
   Api(
-    me: fn() {
-      rest.read(base <> "/users/me", token, decode.at(["id"], decode.string))
-    },
-    channels: fn() {
-      decode.list(channel_decoder())
-      |> rest.read(base <> "/users/me/channels", token, _)
-    },
-    posts: fn(channel_id, since) {
-      // The id goes into the address.
-      use id <- result.try(rest.identifier(channel_id))
-      let path = "/channels/" <> id <> "/posts?since=" <> int.to_string(since)
-      rest.read(base <> path, token, posts_decoder())
-    },
+    surface: surface.Mattermost,
+    me: listing.me(base, token),
+    channels: listing.all(base, token, Channel),
+    posts: listing.since(base, token, Post, File),
     send: fn(channel_id, message, files) {
-      rest.send(base, token, channel_id, message, files)
+      rest.send(base, token, channel_id, message, ids(files))
     },
     file: fn(file_id) {
       use id <- result.try(rest.identifier(file_id))
       rest.get_file(base <> "/files/" <> id, token)
     },
     upload: fn(channel_id, name, content) {
-      rest.upload(base, token, channel_id, name, content)
+      rest.upload(base, token, channel_id, name, content) |> result.map(Stored)
     },
   )
 }
 
-fn channel_decoder() -> Decoder(Channel) {
-  use id <- decode.field("id", decode.string)
-  use kind <- decode.field("type", decode.string)
-  use name <- decode.field("name", decode.string)
-  use last_post_at <- decode.field("last_post_at", decode.int)
-  decode.success(Channel(id:, kind:, name:, last_post_at:))
+/// The name that a direct channel of Slack gives the bot. Slack delivers only
+/// the messages of the other account, so the bot need not know its own.
+const slack_bot = "slack"
+
+/// The bot of Slack, with its token. The messages that it reads are those that
+/// `slack_receive` kept.
+pub fn slack(db: pog.Connection, token: String) -> Api {
+  slack_at(db, slack_web.slack.api, slack_web.slack.files, token)
 }
 
-fn posts_decoder() -> Decoder(List(Post)) {
-  let post = {
-    use id <- decode.field("id", decode.string)
-    use user_id <- decode.field("user_id", decode.string)
-    use message <- decode.field("message", decode.string)
-    use kind <- decode.field("type", decode.string)
-    use create_at <- decode.field("create_at", decode.int)
-    use delete_at <- decode.field("delete_at", decode.int)
-    use files <- decode.then(files_decoder())
-    decode.success(Post(
-      id:,
-      user_id:,
-      message:,
-      kind:,
-      create_at:,
-      delete_at:,
-      files:,
-    ))
-  }
-  // `posts` also holds the older roots of threads; `order` names the answer.
-  use order <- decode.field("order", decode.list(decode.string))
-  use posts <- decode.field("posts", decode.dict(decode.string, post))
-  decode.success(list.filter_map(order, dict.get(posts, _)))
-}
-
-/// A post without files has none of these fields, or null in them.
-fn files_decoder() -> Decoder(List(File)) {
-  let file = {
-    use id <- decode.field("id", decode.string)
-    use name <- decode.field("name", decode.string)
-    use bytes <- decode.field("size", decode.int)
-    decode.success(File(id:, name:, bytes:))
-  }
-  decode.optionally_at(
-    ["metadata", "files"],
-    None,
-    decode.optional(decode.list(file)),
+/// `slack` against another address, for a stand-in of Slack in tests. `files`
+/// is how every address of a file begins.
+pub fn slack_at(
+  db: pog.Connection,
+  api api: String,
+  files files: String,
+  token token: String,
+) -> Api {
+  let hosts = slack_web.Hosts(api:, files:)
+  delivering(
+    db,
+    surface.Slack,
+    me: slack_bot,
+    send: fn(channel_id, message, files) {
+      slack_web.send(hosts, token, channel_id, message, ids(files))
+    },
+    file: slack_web.file(hosts, token, _),
+    upload: fn(_, name, content) {
+      slack_web.upload(hosts, token, name, content) |> result.map(Stored)
+    },
   )
-  |> decode.map(option.unwrap(_, []))
+}
+
+pub const telegram_api = telegram_web.api
+
+/// The bot of Telegram, with its token. The messages that it reads are those
+/// that `telegram_poll` kept. `api` is another address only for a stand-in of
+/// Telegram in tests.
+pub fn telegram(
+  db: pog.Connection,
+  api api: String,
+  token token: String,
+) -> Api {
+  delivering(
+    db,
+    surface.Telegram,
+    me: "telegram",
+    send: one_by_one(
+      fn(chat, text) { telegram_web.send_message(api, token, chat, text) },
+      fn(chat, name, content) {
+        telegram_web.send_document(api, token, chat, name, content)
+      },
+    ),
+    file: telegram_web.file(api, token, _),
+    upload: fn(_, name, content) { Ok(Held(name:, content:)) },
+  )
+}
+
+/// Where Discord is, and another place only for a stand-in of it in tests.
+pub type DiscordHosts =
+  discord_web.Hosts
+
+pub const discord_hosts = discord_web.discord
+
+/// Where a stand-in of Discord is. Its Gateway may be without TLS.
+pub const discord_stand_in = discord_web.stand_in
+
+/// The bot of Discord, with its token. The messages that it reads are those
+/// that `discord_hear` kept.
+pub fn discord(
+  db: pog.Connection,
+  hosts hosts: DiscordHosts,
+  token token: String,
+) -> Api {
+  delivering(
+    db,
+    surface.Discord,
+    me: "discord",
+    send: one_by_one(
+      fn(chat, text) { discord_web.send_message(hosts, token, chat, text) },
+      fn(chat, name, content) {
+        discord_web.send_file(hosts, token, chat, name, content)
+      },
+    ),
+    file: discord_web.file(hosts, token, _),
+    upload: fn(_, name, content) { Ok(Held(name:, content:)) },
+  )
+}
+
+/// What a client of Discord has to say about itself.
+pub const discord_user_agent = discord_web.user_agent
+
+/// What one connection to the Gateway leaves for the next.
+pub type DiscordSession =
+  session.Session
+
+pub const discord_session = session.new
+
+/// Where the next connection goes: back to its session, or to a new one.
+pub const discord_address = session.address
+
+/// Keeps what a frame brought and says what to do next.
+pub const discord_hear = since_restore.discord_hear
+
+/// The frame that says that the hub is there.
+pub const discord_beat = session.beat
+
+/// Reads what was written while no session held from the history of the channels
+/// that were written in before. The answer names the channels that failed.
+pub const discord_catch_up = since_restore.discord_catch_up
+
+/// Why a poll did not go on.
+pub type NotPolled =
+  telegram_receive.NotPolled
+
+/// Waits up to `wait_seconds` for what was written from the update `offset` on
+/// and keeps it. The answer is the offset of the next call, which confirms all
+/// before it to Telegram.
+pub fn telegram_poll(
+  db: pog.Connection,
+  api api: String,
+  token token: String,
+  offset offset: Int,
+  wait_seconds wait_seconds: Int,
+) -> Result(Int, NotPolled) {
+  since_restore.telegram_poll(db, api, token, offset, wait_seconds)
+}
+
+/// A chat that delivers what people write. It is read from the database.
+fn delivering(
+  db: pog.Connection,
+  surface: Surface,
+  me me: String,
+  send send: fn(String, String, List(Upload)) -> Result(Nil, ApiFailure),
+  file file: fn(String) -> Result(Option(BitArray), ApiFailure),
+  upload upload: fn(String, String, BitArray) -> Result(Upload, ApiFailure),
+) -> Api {
+  Api(
+    surface:,
+    me: fn() { Ok(me) },
+    channels: delivered.listed(db, me, Channel),
+    posts: delivered.posts(db, Post, File),
+    send:,
+    file:,
+    upload:,
+  )
+}
+
+/// Sends a text and then each file, for a chat that takes a file only with the
+/// message that shows it.
+fn one_by_one(
+  text: fn(String, String) -> Result(Nil, ApiFailure),
+  document: fn(String, String, BitArray) -> Result(Nil, ApiFailure),
+) -> fn(String, String, List(Upload)) -> Result(Nil, ApiFailure) {
+  fn(chat, message, files) {
+    use _ <- result.try(text(chat, message))
+    use file <- list.try_each(files)
+    case file {
+      Held(name:, content:) -> document(chat, name, content)
+      // Such a chat gives no id before a file is shown.
+      Stored(id:) -> Error(rest.UnexpectedId(id))
+    }
+  }
+}
+
+/// The ids of files that a chat holds.
+fn ids(files: List(Upload)) -> List(String) {
+  use file <- list.filter_map(files)
+  case file {
+    Stored(id:) -> Ok(id)
+    Held(..) -> Error(Nil)
+  }
+}
+
+/// The address of a new websocket of Socket Mode, with the token of the app.
+pub fn slack_open(token: String) -> Result(String, ApiFailure) {
+  slack_web.open(slack_web.slack, token)
+}
+
+/// `slack_open` against another address, for a stand-in of Slack in tests.
+pub fn slack_open_at(api: String, token: String) -> Result(String, ApiFailure) {
+  slack_web.open(slack_web.Hosts(api:, files: api), token)
+}
+
+/// What to do with a frame of the websocket: what to send back, so that Slack
+/// does not send it again, and whether the connection is at its end.
+pub type Heard =
+  receive.Heard
+
+/// Why a frame was not taken. Without a reply Slack sends it again.
+pub type NotHeard =
+  receive.NotHeard
+
+/// Keeps the message of a frame before it says that it has it.
+pub fn slack_receive(
+  db: pog.Connection,
+  frame: String,
+) -> Result(Heard, NotHeard) {
+  receive.receive(db, frame)
 }

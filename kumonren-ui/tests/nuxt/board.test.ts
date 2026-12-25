@@ -61,8 +61,22 @@ const task = {
   block: null,
 }
 
+const plan = {
+  mode: 'classic',
+  criterion: null,
+  check_command: null,
+  max_cycles: null,
+  budget_micro: null,
+  deadline: null,
+  start_at: null,
+  start_note: null,
+}
+const unplanned = { plan, cycles: [], cost_micro: 0, stop_reason: null }
+
 function shown(over: Partial<typeof task> = {}, more: object = {}): Answer {
-  return { body: { task: { ...task, ...over }, attempts: [], run: null, ...more } }
+  return {
+    body: { task: { ...task, ...over }, attempts: [], run: null, ...unplanned, ...more },
+  }
 }
 
 const board = '/api/v1/teams/ops/board'
@@ -113,6 +127,44 @@ describe('the board of a team', () => {
     expect(headings).toEqual(['ready', 'review', 'New task'])
     expect(page.text()).toContain('the agent')
     expect(page.text()).toContain('nobody')
+  })
+
+  it('says the status of each task in words', async () => {
+    hub({ [`GET ${board}`]: { body: { tasks: [{ ...task, status: 'review' }] } } })
+
+    page = await mounted(BoardPage, '/teams/ops/board')
+
+    await vi.waitFor(() => expect(page!.text()).toContain('Write the report'))
+    const cells = page.findAll('tbody tr')[1]!.findAll('td')
+    expect(cells[0]!.find('.sr-only').text()).toBe('review')
+  })
+
+  it('says what holds each task', async () => {
+    hub({
+      [`GET ${board}`]: {
+        body: {
+          tasks: [
+            { ...task, status: 'todo', waits_for: ['t2'] },
+            {
+              ...task,
+              id: 't2',
+              title: 'Second',
+              status: 'blocked',
+              block: { reason: 'no_access', note: 'No login.' },
+            },
+            { ...task, id: 't3', title: 'Third', status: 'review' },
+            { ...task, id: 't4', title: 'Fourth', status: 'done', waits_for: ['t2'] },
+          ],
+        },
+      },
+    })
+
+    page = await mounted(BoardPage, '/teams/ops/board')
+
+    await vi.waitFor(() => expect(page!.text()).toContain('Waits for: Second'))
+    expect(page.text()).toContain('No login.')
+    expect(page.text()).toContain('Somebody has to accept the result')
+    expect(page.text().match(/Waits for: Second/g)).toHaveLength(1)
   })
 
   it('creates a task with the same key when the press is retried', async () => {
