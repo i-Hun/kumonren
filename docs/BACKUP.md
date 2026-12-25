@@ -6,7 +6,7 @@ The scripts of [deploy/backup](../deploy/backup) copy into a directory on the co
 
 | In `KUMOREN_BACKUP_DIR/<UTC time>/` | |
 |---|---|
-| `db.dump` | The database of the hub |
+| `db.dump` | Hub database without the memory index |
 | `objects/`, `objects.txt` | Files and images, from [S3](adr/0071-large-bytes-in-s3.md). Stored once |
 | `rights.tsv` | Roles, shared skills and disabled people |
 | `disks/<sandbox>.tar` | `/sandbox` of each personal agent |
@@ -15,7 +15,7 @@ The scripts of [deploy/backup](../deploy/backup) copy into a directory on the co
 
 **Not copied**, so keep these yourself:
 
-- secrets: the keys of your S3 bucket, of the model, of sign-in, of grants (a new one works), of Mattermost, the address of `send`;
+- secrets: the keys for S3, the model, sign-in, grants (a new one works), Mattermost and Hindsight, and the `send` address;
 - `KUMOREN_MCP_SECRET`. A restore needs the same one: it opens the keys of MCP servers in the database;
 - in Kubernetes the values file, its Secret and ConfigMaps;
 - one-time sandboxes of teams, and what OpenShell or Kubernetes know about a sandbox. The launcher makes sandboxes anew, so no old credential of one survives;
@@ -61,6 +61,7 @@ It checks the backup, loads and migrates the database, makes it safe, restores o
 - Open or unused approvals and every link and link code of Mattermost: link again.
 - Every MCP server: it is off, because it may have been switched off since. Look at its old text and key, then switch it on with `server on`. People connect their accounts again.
 - Unfinished turns and queued messages: they fail with `restored`. Nothing is sent again. Check what was done, then ask again.
+- Memory index: rebuilt.
 - Rights that the newer `rights.tsv` no longer holds. The restore gives no new ones.
 
 **The limit:** nobody can know a right that was taken away after the last `rights.tsv`, or anything that was with `--without-rights`. Check the roles before you let people in.

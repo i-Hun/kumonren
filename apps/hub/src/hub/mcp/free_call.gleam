@@ -8,6 +8,7 @@ import gleam/option.{type Option, Some}
 import gleam/result
 import gleam/string
 import hub/access
+import hub/autonomy
 import hub/context.{type Context}
 import hub/held_call.{type Call}
 import hub/record
@@ -45,7 +46,7 @@ pub fn run(
       limit:,
     ))
     use <- bool.guard(earlier != mcp_calls.New, Ok(earlier))
-    entry(person, call, "mcp.started", audit.Allowed)
+    entry(context, person, call, "mcp.started", audit.Allowed)
     |> audit.record_action(tx, _)
     |> result.map_error(unstored)
     |> result.replace(earlier)
@@ -110,7 +111,7 @@ fn finish(
 ) -> Response {
   let turn_id = call.grant.turn_id
   let log = fn(result) {
-    record.keep(context, entry(person, call, "mcp.finished", result))
+    record.keep(context, entry(context, person, call, "mcp.finished", result))
   }
   let unsent = fn(why) {
     let result = "not sent: " <> why
@@ -152,6 +153,7 @@ pub fn refused(refusal: mcp_calls.Refusal) -> Response {
 }
 
 fn entry(
+  context: Context,
   person: String,
   call: Call,
   name: String,
@@ -167,6 +169,8 @@ fn entry(
     facts: dict.from_list([
       #("turn_id", audit.Code(grant.turn_id)),
       #("tool", audit.Code(call.tool)),
+      // Under which level nobody was asked.
+      #("autonomy", audit.Code(autonomy.text(context.autonomy))),
     ]),
   )
 }

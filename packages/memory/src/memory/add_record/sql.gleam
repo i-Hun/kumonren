@@ -33,6 +33,34 @@ on conflict (record_id) do nothing;
   |> pog.execute(db)
 }
 
+/// A record that the agent of this person wrote in this turn.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn insert_remembered(
+  db: pog.Connection,
+  arg_1: String,
+  arg_2: String,
+  arg_3: String,
+  arg_4: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- A record that the agent of this person wrote in this turn.
+insert into memory.record (record_id, person, author, text, turn_id)
+values ($1, $2, $2, $3, $4)
+on conflict (record_id) do nothing;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.parameter(pog.text(arg_3))
+  |> pog.parameter(pog.text(arg_4))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `read_added` query
 /// defined in `./src/memory/add_record/sql/read_added.sql`.
 ///
@@ -64,6 +92,39 @@ select text from memory.record where record_id = $1 and person = $2;
   |> pog.query
   |> pog.parameter(pog.text(record_id))
   |> pog.parameter(pog.text(arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `was_deleted` query
+/// defined in `./src/memory/add_record/sql/was_deleted.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type WasDeletedRow {
+  WasDeletedRow(record_id: String)
+}
+
+/// Runs the `was_deleted` query
+/// defined in `./src/memory/add_record/sql/was_deleted.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn was_deleted(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(WasDeletedRow), pog.QueryError) {
+  let decoder = {
+    use record_id <- decode.field(0, decode.string)
+    decode.success(WasDeletedRow(record_id:))
+  }
+
+  "select record_id from memory.deleted_record where record_id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

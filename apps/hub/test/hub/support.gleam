@@ -43,6 +43,8 @@ pub fn settings() -> List(#(String, String)) {
     #("KUMOREN_TURN_KEY", string.repeat("k", 32)),
     #("KUMOREN_MODEL", model),
     #("KUMOREN_MODEL_PROFILE", "free"),
+    // The level that asks the most: most tests are about its questions.
+    #("KUMOREN_AUTONOMY", "read"),
     #("KUMOREN_PRICE_VERSION", "test-1"),
     #("KUMOREN_INPUT_PRICE", "1000000"),
     #("KUMOREN_OUTPUT_PRICE", "2000000"),

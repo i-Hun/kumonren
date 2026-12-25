@@ -3283,6 +3283,98 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/memories/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Find the records that fit a question: one's own and those of every team of the person. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description Not only whitespace, no null character. */
+                        query: string;
+                        /** @description Name of a team of the person: only its records. */
+                        team?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description At most five records, the best first. A record that was added or corrected a moment ago may be missing. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            memories: components["schemas"]["FoundMemory"][];
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description unknown_team, memory_search_off */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_team" | "memory_search_off";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body, invalid_query */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "invalid_query";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                /** @description try_again, memory_index_not_ready */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "try_again" | "memory_index_not_ready";
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/memories/{id}": {
         parameters: {
             query?: never;
@@ -5124,10 +5216,35 @@ export interface components {
             text: string;
             origin: {
                 author: string;
-                /** @enum {string} */
-                kind: "person" | "shared";
+                /**
+                 * @description agent: the personal agent of the author wrote it for them.
+                 * @enum {string}
+                 */
+                kind: "person" | "shared" | "agent";
                 /** @description For shared: the record that was copied. It may be gone. */
                 source_id?: string;
+                /** @description For agent: the turn in which it wrote the record. */
+                turn_id?: string;
+            };
+            created_at: string;
+            updated_at: string;
+        };
+        FoundMemory: {
+            /** @description Null for a record of one's own. */
+            team: string | null;
+            id: string;
+            text: string;
+            origin: {
+                author: string;
+                /**
+                 * @description agent: the personal agent of the author wrote it for them.
+                 * @enum {string}
+                 */
+                kind: "person" | "shared" | "agent";
+                /** @description For shared: the record that was copied. It may be gone. */
+                source_id?: string;
+                /** @description For agent: the turn in which it wrote the record. */
+                turn_id?: string;
             };
             created_at: string;
             updated_at: string;
