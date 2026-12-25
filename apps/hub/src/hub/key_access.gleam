@@ -246,7 +246,8 @@ fn by_lead(
   )
 }
 
-fn agent_of(key: Key) -> Agent {
+/// The only agent that a key may ask.
+pub fn agent_of(key: Key) -> Agent {
   case key.team {
     None -> conversation_api.Personal
     Some(team) -> conversation_api.Team(team)
