@@ -36,7 +36,7 @@ packages/memory/     memory records of people and teams
 packages/registry/   versions and labels of skills, servers and agents
 packages/skill_hub/  skills and agents of teams: check, sharing, proposed changes
 packages/rights/     roles of people and their conversations
-packages/mattermost/ Mattermost bot
+packages/mattermost/ chat bot
 migrations/          SQL, one owner per file
 deploy/compose/      one computer with Docker
 deploy/helm/         the chart for Kubernetes
