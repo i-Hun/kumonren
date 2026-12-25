@@ -41,8 +41,8 @@ pub fn a_token_without_a_written_agent_has_none_test() -> Nil {
 pub fn another_issuer_or_audience_is_refused_test() -> Nil {
   let text = payload.encode(sample())
   use #(claim, other) <- list.each([
-    #("\"iss\":\"kumoren\"", "\"iss\":\"other\""),
-    #("\"aud\":\"kumoren.turn\"", "\"aud\":\"kumoren.session\""),
+    #("\"iss\":\"kumonren\"", "\"iss\":\"other\""),
+    #("\"aud\":\"kumonren.turn\"", "\"aud\":\"kumonren.session\""),
   ])
   let changed = string.replace(text, claim, other)
   assert changed != text
@@ -66,7 +66,7 @@ pub fn missing_issuer_and_audience_are_refused_test() -> Nil {
 }
 
 pub fn wrong_shape_is_refused_test() -> Nil {
-  assert payload.decode("{\"iss\": \"kumoren\", \"aud\": \"kumoren.turn\"}")
+  assert payload.decode("{\"iss\": \"kumonren\", \"aud\": \"kumonren.turn\"}")
     == Error(Nil)
   assert payload.decode("null") == Error(Nil)
   assert payload.decode("") == Error(Nil)

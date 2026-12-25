@@ -4,7 +4,7 @@ kind: ServiceAccount
 metadata:
   name: {{ .Release.Name }}-launcher
   labels:
-    {{- include "kumoren.labels" . | nindent 4 }}
+    {{- include "kumonren.labels" . | nindent 4 }}
     app.kubernetes.io/component: launcher
 automountServiceAccountToken: false
 ---
@@ -13,7 +13,7 @@ kind: Role
 metadata:
   name: {{ .Release.Name }}-launcher
   labels:
-    {{- include "kumoren.labels" . | nindent 4 }}
+    {{- include "kumonren.labels" . | nindent 4 }}
     app.kubernetes.io/component: launcher
 rules:
   - apiGroups: [""]
@@ -34,7 +34,7 @@ kind: RoleBinding
 metadata:
   name: {{ .Release.Name }}-launcher
   labels:
-    {{- include "kumoren.labels" . | nindent 4 }}
+    {{- include "kumonren.labels" . | nindent 4 }}
     app.kubernetes.io/component: launcher
 roleRef:
   apiGroup: rbac.authorization.k8s.io
@@ -50,31 +50,31 @@ kind: Deployment
 metadata:
   name: {{ .Release.Name }}-launcher
   labels:
-    {{- include "kumoren.labels" . | nindent 4 }}
+    {{- include "kumonren.labels" . | nindent 4 }}
     app.kubernetes.io/component: launcher
 spec:
   # One: only it knows which commands run, and so which sandboxes may stop.
   replicas: 1
   selector:
     matchLabels:
-      {{- include "kumoren.launcher" . | nindent 6 }}
+      {{- include "kumonren.launcher" . | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "kumoren.launcher" . | nindent 8 }}
-        kumoren.dev/metrics: "true"
-      {{- include "kumoren.scrape" . | nindent 6 }}
+        {{- include "kumonren.launcher" . | nindent 8 }}
+        kumonren.dev/metrics: "true"
+      {{- include "kumonren.scrape" . | nindent 6 }}
     spec:
       serviceAccountName: {{ .Release.Name }}-launcher
       automountServiceAccountToken: true
-      {{- include "kumoren.pod" . | nindent 6 }}
+      {{- include "kumonren.pod" . | nindent 6 }}
       containers:
         - name: launcher
           image: {{ .Values.images.launcher | quote }}
-          {{- include "kumoren.container" . | nindent 10 }}
+          {{- include "kumonren.container" . | nindent 10 }}
           env:
-            {{- include "kumoren.metricsEnv" . | nindent 12 }}
-            - name: KUMOREN_HUB_URL
+            {{- include "kumonren.metricsEnv" . | nindent 12 }}
+            - name: KUMONREN_HUB_URL
               value: http://{{ .Release.Name }}-hub:4000
             - name: LAUNCHER_TOKEN
               valueFrom:
@@ -96,7 +96,7 @@ spec:
             {{- end }}
           ports:
             - {name: http, containerPort: 4100}
-            {{- include "kumoren.metricsPort" . | nindent 12 }}
+            {{- include "kumonren.metricsPort" . | nindent 12 }}
           readinessProbe:
             httpGet: {path: /readyz, port: http}
             periodSeconds: 5
@@ -116,11 +116,11 @@ kind: Service
 metadata:
   name: {{ .Release.Name }}-launcher
   labels:
-    {{- include "kumoren.labels" . | nindent 4 }}
+    {{- include "kumonren.labels" . | nindent 4 }}
     app.kubernetes.io/component: launcher
 spec:
   selector:
-    {{- include "kumoren.launcher" . | nindent 4 }}
+    {{- include "kumonren.launcher" . | nindent 4 }}
   ports:
     - {name: http, port: 4100, targetPort: http}
 ---
@@ -130,18 +130,18 @@ kind: NetworkPolicy
 metadata:
   name: {{ .Release.Name }}-sandboxes
   labels:
-    {{- include "kumoren.labels" . | nindent 4 }}
+    {{- include "kumonren.labels" . | nindent 4 }}
     app.kubernetes.io/component: launcher
 spec:
   podSelector:
     matchExpressions:
-      - {key: kumoren.dev/sandbox, operator: Exists}
+      - {key: kumonren.dev/sandbox, operator: Exists}
   policyTypes: [Ingress, Egress]
   egress:
     - to:
         - podSelector:
             matchLabels:
-              {{- include "kumoren.egress" . | nindent 14 }}
+              {{- include "kumonren.egress" . | nindent 14 }}
       ports:
         - {protocol: TCP, port: 4750}
 {{- end }}

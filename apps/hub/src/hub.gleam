@@ -119,7 +119,7 @@ fn serve() -> Result(Nil, String) {
 /// Signs the cookie of a sign-in that has begun. The same key in every hub and
 /// after a restart, because a person may come back from the provider to another one.
 fn cookie_key(config: Config) -> String {
-  crypto.hmac(<<"kumoren.hub.cookies":utf8>>, crypto.Sha256, <<
+  crypto.hmac(<<"kumonren.hub.cookies":utf8>>, crypto.Sha256, <<
     config.access_token:utf8,
   >>)
   |> bit_array.base16_encode
@@ -127,9 +127,9 @@ fn cookie_key(config: Config) -> String {
 
 fn start(config: Config) -> Result(Nil, String) {
   use metrics_port <- result.try(
-    config.command_setting(fn(get) { get("KUMOREN_METRICS_PORT") })
+    config.command_setting(fn(get) { get("KUMONREN_METRICS_PORT") })
     |> metrics.port
-    |> result.replace_error("KUMOREN_METRICS_PORT has an invalid value"),
+    |> result.replace_error("KUMONREN_METRICS_PORT has an invalid value"),
   )
   let tally = metrics.tally()
   let name = process.new_name("hub_database")

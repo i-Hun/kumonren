@@ -62,19 +62,19 @@ pub fn ready(counted: Dict(String, Int), draining: Bool) -> Bool {
 pub fn families(counted: Dict(String, Int)) -> List(Family) {
   [
     metrics.single(
-      "kumoren_engine_hub_up",
+      "kumonren_engine_hub_up",
       "Whether the hub answered the last claim.",
       Gauge,
       metrics.value(counted, hub),
     ),
     metrics.single(
-      "kumoren_engine_turns_running",
+      "kumonren_engine_turns_running",
       "Turns that this engine runs now.",
       Gauge,
       metrics.value(counted, running),
     ),
     Family(
-      "kumoren_engine_turns_total",
+      "kumonren_engine_turns_total",
       "Turns that this engine has given up, by how.",
       Counter,
       {
@@ -83,7 +83,7 @@ pub fn families(counted: Dict(String, Int)) -> List(Family) {
       },
     ),
     metrics.single(
-      "kumoren_engine_claim_errors_total",
+      "kumonren_engine_claim_errors_total",
       "Claims that got no turn and no empty answer.",
       Counter,
       metrics.value(counted, failures),

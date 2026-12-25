@@ -24,7 +24,7 @@ const mail = "http://mail:8080/mcp"
 pub fn the_key_of_an_older_server_names_its_address_test() -> Nil {
   // The gateway knows the server by the same digest of its address.
   assert key_for("mail/send", catalog_support.keys(mail))
-    == Ok(Some(#("x-kumoren-key", "6981a4d3052ca9d1 Bearer k")))
+    == Ok(Some(#("x-kumonren-key", "6981a4d3052ca9d1 Bearer k")))
 }
 
 pub fn a_newer_server_waits_for_the_question_of_the_gateway_test() -> Nil {

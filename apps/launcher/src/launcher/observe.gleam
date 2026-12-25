@@ -54,7 +54,7 @@ pub fn families(
     Ok(number) -> [
       up(1),
       metrics.single(
-        "kumoren_sandboxes_awake",
+        "kumonren_sandboxes_awake",
         "Sandboxes that are not stopped.",
         Gauge,
         number,
@@ -64,7 +64,7 @@ pub fn families(
   }
   let errors =
     Family(
-      "kumoren_sandbox_errors_total",
+      "kumonren_sandbox_errors_total",
       "Operations on sandboxes that failed.",
       Counter,
       {
@@ -77,7 +77,7 @@ pub fn families(
 
 fn up(value: Int) -> Family {
   metrics.single(
-    "kumoren_sandbox_backend_up",
+    "kumonren_sandbox_backend_up",
     "Whether what runs the sandboxes answers.",
     Gauge,
     value,

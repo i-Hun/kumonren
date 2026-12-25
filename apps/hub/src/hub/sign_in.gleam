@@ -21,10 +21,10 @@ import hub/reply
 import people.{type Visit}
 import wisp.{type Request, type Response}
 
-const attempt_cookie = "kumoren_attempt"
+const attempt_cookie = "kumonren_attempt"
 
 /// Holds the form key of the page where the local user signs in.
-const guest_cookie = "kumoren_guest"
+const guest_cookie = "kumonren_guest"
 
 const guest_seconds = 3600
 

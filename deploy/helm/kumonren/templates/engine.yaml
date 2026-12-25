@@ -3,40 +3,40 @@ kind: Deployment
 metadata:
   name: {{ .Release.Name }}-engine
   labels:
-    {{- include "kumoren.labels" . | nindent 4 }}
+    {{- include "kumonren.labels" . | nindent 4 }}
     app.kubernetes.io/component: engine
 spec:
   replicas: {{ .Values.engine.replicas }}
   selector:
     matchLabels:
-      {{- include "kumoren.engine" . | nindent 6 }}
+      {{- include "kumonren.engine" . | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "kumoren.engine" . | nindent 8 }}
-        kumoren.dev/metrics: "true"
-      {{- include "kumoren.scrape" . | nindent 6 }}
+        {{- include "kumonren.engine" . | nindent 8 }}
+        kumonren.dev/metrics: "true"
+      {{- include "kumonren.scrape" . | nindent 6 }}
     spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 30
-      {{- include "kumoren.pod" . | nindent 6 }}
+      {{- include "kumonren.pod" . | nindent 6 }}
       containers:
         - name: engine
           image: {{ .Values.images.engine | quote }}
-          {{- include "kumoren.container" . | nindent 10 }}
+          {{- include "kumonren.container" . | nindent 10 }}
           env:
-            {{- include "kumoren.metricsEnv" . | nindent 12 }}
-            - name: KUMOREN_HUB_URL
+            {{- include "kumonren.metricsEnv" . | nindent 12 }}
+            - name: KUMONREN_HUB_URL
               value: http://{{ .Release.Name }}-hub:4000
-            - name: KUMOREN_ENGINE_CONCURRENCY
+            - name: KUMONREN_ENGINE_CONCURRENCY
               value: {{ .Values.engine.concurrency | quote }}
-            - name: KUMOREN_ENGINE_STEER_POLICY
+            - name: KUMONREN_ENGINE_STEER_POLICY
               value: {{ .Values.engine.steerPolicy | quote }}
-            - name: KUMOREN_ENGINE_TOKEN
+            - name: KUMONREN_ENGINE_TOKEN
               valueFrom:
-                secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMOREN_ENGINE_TOKEN}
+                secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMONREN_ENGINE_TOKEN}
           ports:
-            {{- include "kumoren.metricsPort" . | nindent 12 }}
+            {{- include "kumonren.metricsPort" . | nindent 12 }}
           # Ready while the hub answers its claims.
           readinessProbe:
             httpGet: {path: /readyz, port: metrics}

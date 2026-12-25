@@ -86,7 +86,7 @@ pub fn company(context: Context, name: String) -> #(Context, Browser, String) {
       code: "code",
     )
   let header =
-    "__Host-kumoren=" <> bit_array.base64_encode(<<cookie:utf8>>, False)
+    "__Host-kumonren=" <> bit_array.base64_encode(<<cookie:utf8>>, False)
   #(
     Context(..context, company: Some(provider)),
     Browser(header, people.form_key(cookie)),

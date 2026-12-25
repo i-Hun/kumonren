@@ -1,9 +1,9 @@
 global: {scrape_interval: 2s, evaluation_interval: 2s}
 rule_files: [/config/alerts.yaml]
 scrape_configs:
-  - job_name: kumoren
+  - job_name: kumonren
     static_configs:
       - targets:
-          - kumoren-hub-metrics:9464
-          - kumoren-engine-metrics:9464
-          - kumoren-launcher-metrics:9464
+          - kumonren-hub-metrics:9464
+          - kumonren-engine-metrics:9464
+          - kumonren-launcher-metrics:9464

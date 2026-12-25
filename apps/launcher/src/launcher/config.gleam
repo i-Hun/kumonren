@@ -81,7 +81,7 @@ pub fn read(
     True -> Ok(token)
     False -> Error(Invalid("LAUNCHER_TOKEN"))
   })
-  use hub_url <- result.try(required("KUMOREN_HUB_URL"))
+  use hub_url <- result.try(required("KUMONREN_HUB_URL"))
   use _ <- result.try(check_hub_url(hub_url))
   let openshell = fn() {
     use host <- result.try(required("OPENSHELL_HOST"))
@@ -134,9 +134,9 @@ pub fn read(
   use idle_seconds <- result.try(number("SANDBOX_IDLE_SECONDS", 1800))
   use port <- result.try(number("PORT", 4100))
   use metrics_port <- result.map(
-    get("KUMOREN_METRICS_PORT")
+    get("KUMONREN_METRICS_PORT")
     |> metrics.port
-    |> result.replace_error(Invalid("KUMOREN_METRICS_PORT")),
+    |> result.replace_error(Invalid("KUMONREN_METRICS_PORT")),
   )
   let bind = get("BIND") |> result.unwrap("127.0.0.1")
   Config(
@@ -171,7 +171,7 @@ fn check_hub_url(value: String) -> Result(Nil, ConfigError) {
   }
   case valid {
     True -> Ok(Nil)
-    False -> Error(Invalid("KUMOREN_HUB_URL"))
+    False -> Error(Invalid("KUMONREN_HUB_URL"))
   }
 }
 

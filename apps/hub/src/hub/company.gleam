@@ -21,21 +21,21 @@ pub type Problem {
 type Get =
   fn(String) -> Result(String, Nil)
 
-const issuer_name = "KUMOREN_OIDC_ISSUER"
+const issuer_name = "KUMONREN_OIDC_ISSUER"
 
 const others = [
-  "KUMOREN_OIDC_CLIENT_ID", "KUMOREN_OIDC_CLIENT_SECRET", "KUMOREN_PUBLIC_URL",
-  grant_secret_name,
+  "KUMONREN_OIDC_CLIENT_ID", "KUMONREN_OIDC_CLIENT_SECRET",
+  "KUMONREN_PUBLIC_URL", grant_secret_name,
 ]
 
 /// Seals the grants with which the hub asks about people who are away.
-const grant_secret_name = "KUMOREN_GRANT_SECRET"
+const grant_secret_name = "KUMONREN_GRANT_SECRET"
 
 const secret_minimum = 32
 
-const scopes_name = "KUMOREN_OIDC_SCOPES"
+const scopes_name = "KUMONREN_OIDC_SCOPES"
 
-const callback_name = "KUMOREN_OIDC_CALLBACK_PATH"
+const callback_name = "KUMONREN_OIDC_CALLBACK_PATH"
 
 const callback_default = "/auth/callback"
 
@@ -80,7 +80,7 @@ fn settings(get: Get, issuer: String) -> Result(people.Settings, Problem) {
     [client_id, client_secret, public_url, grant_secret] -> {
       use <- bool.guard(
         !is_address(public_url) || path_of(public_url) != "",
-        Error(Invalid("KUMOREN_PUBLIC_URL")),
+        Error(Invalid("KUMONREN_PUBLIC_URL")),
       )
       use <- bool.guard(
         string.length(grant_secret) < secret_minimum

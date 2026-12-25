@@ -36,10 +36,10 @@ pub fn without_a_database_the_hub_is_alive_but_not_ready_test() -> Nil {
   // Nobody outside the cluster asks the hub whether its database answers.
   assert get(context, "/readyz") == 404
   let text = text(context)
-  assert string.contains(text, "\nkumoren_database_up 0\n")
+  assert string.contains(text, "\nkumonren_database_up 0\n")
   // Nothing old or made up stands in for what the database would say.
-  assert !string.contains(text, "kumoren_turns{")
-  assert !string.contains(text, "kumoren_budget_")
+  assert !string.contains(text, "kumonren_turns{")
+  assert !string.contains(text, "kumonren_budget_")
 }
 
 pub fn a_waiting_turn_and_the_money_are_read_from_the_database_test() -> Nil {
@@ -50,17 +50,20 @@ pub fn a_waiting_turn_and_the_money_are_read_from_the_database_test() -> Nil {
   let assert #(202, _) = support.message(context, session, "hello")
   assert observe.ready(context.db)
   let text = text(context)
-  assert string.contains(text, "\nkumoren_database_up 1\n")
-  assert string.contains(text, "kumoren_turns{state=\"queued\"} 1\n")
-  assert string.contains(text, "kumoren_turns{state=\"blocked\"} ")
-  assert string.contains(text, "kumoren_turns_finished_recent{state=\"done\"} ")
-  assert !string.contains(text, "kumoren_turns{state=\"done\"}")
-  assert string.contains(text, "in the last 15 minutes")
-  assert string.contains(text, "\nkumoren_turn_queue_age_seconds ")
-  assert string.contains(text, "\nkumoren_budget_limit_microusd 1000000000\n")
+  assert string.contains(text, "\nkumonren_database_up 1\n")
+  assert string.contains(text, "kumonren_turns{state=\"queued\"} 1\n")
+  assert string.contains(text, "kumonren_turns{state=\"blocked\"} ")
   assert string.contains(
     text,
-    "kumoren_model_errors_total{kind=\"outcome_unknown\"} 3\n",
+    "kumonren_turns_finished_recent{state=\"done\"} ",
+  )
+  assert !string.contains(text, "kumonren_turns{state=\"done\"}")
+  assert string.contains(text, "in the last 15 minutes")
+  assert string.contains(text, "\nkumonren_turn_queue_age_seconds ")
+  assert string.contains(text, "\nkumonren_budget_limit_microusd 1000000000\n")
+  assert string.contains(
+    text,
+    "kumonren_model_errors_total{kind=\"outcome_unknown\"} 3\n",
   )
   // No label carries a session, a person or a turn.
   assert !string.contains(text, session)

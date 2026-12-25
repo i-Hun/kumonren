@@ -21,14 +21,14 @@ fn read(
 }
 
 pub fn the_two_settings_come_together_or_not_at_all_test() -> Nil {
-  let url = #("KUMOREN_MATTERMOST_URL", "https://chat.example/")
-  let token = #("KUMOREN_MATTERMOST_TOKEN", "bot-token")
+  let url = #("KUMONREN_MATTERMOST_URL", "https://chat.example/")
+  let token = #("KUMONREN_MATTERMOST_TOKEN", "bot-token")
   assert read([]) == Ok(None)
   assert read([#(url.0, ""), #(token.0, "")]) == Ok(None)
   assert read([url, token])
     == Ok(Some(settings.Settings("https://chat.example", "bot-token")))
-  assert read([url]) == Error("KUMOREN_MATTERMOST_TOKEN")
-  assert read([token]) == Error("KUMOREN_MATTERMOST_URL")
+  assert read([url]) == Error("KUMONREN_MATTERMOST_TOKEN")
+  assert read([token]) == Error("KUMONREN_MATTERMOST_URL")
   list.each(
     [
       "chat.example", "http://chat.example", "https://",
@@ -36,11 +36,11 @@ pub fn the_two_settings_come_together_or_not_at_all_test() -> Nil {
       "https://chat.example#x",
     ],
     fn(bad) {
-      assert read([#(url.0, bad), token]) == Error("KUMOREN_MATTERMOST_URL")
+      assert read([#(url.0, bad), token]) == Error("KUMONREN_MATTERMOST_URL")
     },
   )
   assert config.read(dict.get(dict.from_list([token, ..support.settings()]), _))
-    == Error(config.Invalid("KUMOREN_MATTERMOST_URL"))
+    == Error(config.Invalid("KUMONREN_MATTERMOST_URL"))
 }
 
 pub fn without_mattermost_there_is_no_page_test() -> Nil {

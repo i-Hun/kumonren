@@ -133,8 +133,8 @@ fn handle(
             channel.id,
             post,
             audit.Anonymous,
-            "This account is not linked to Kumoren. Open the Mattermost page"
-              <> " (/mattermost) of Kumoren, get a link code and send it here"
+            "This account is not linked to Kumonren. Open the Mattermost page"
+              <> " (/mattermost) of Kumonren, get a link code and send it here"
               <> " as `link <code>`.",
           )
         Some(person) ->

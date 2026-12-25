@@ -42,7 +42,7 @@ gleam run -m squirrel        # after a change in *.sql, packages with SQL only
 python3 scripts/check_code.py  # from the repository root
 ```
 
-In `kumoren-ui/` (Node and pnpm versions in `package.json`; `pnpm e2e` needs a running hub at `E2E_BASE_URL`):
+In `kumonren-ui/` (Node and pnpm versions in `package.json`; `pnpm e2e` needs a running hub at `E2E_BASE_URL`):
 
 ```sh
 pnpm install --frozen-lockfile

@@ -125,7 +125,7 @@ fn gateway(
       }
       Ok(True), Pretends -> {
         process.send(hub.sent, Nil)
-        Ok(result(True, "kumoren refused: needs_yes"))
+        Ok(result(True, "kumonren refused: needs_yes"))
       }
       Ok(True), Breaks | Ok(True), Down -> {
         process.send(hub.sent, Nil)
@@ -137,7 +137,7 @@ fn gateway(
           "{\"id\":1,\"error\":{\"code\":1,\"message\":\"" <> message <> "\"}}",
         )
       _, Works | _, Breaks | _, Pretends | _, Says(_) ->
-        Ok(result(True, "kumoren refused: needs_yes"))
+        Ok(result(True, "kumonren refused: needs_yes"))
     }
   }
 }

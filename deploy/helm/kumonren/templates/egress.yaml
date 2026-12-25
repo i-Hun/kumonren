@@ -12,7 +12,7 @@ kind: ConfigMap
 metadata:
   name: {{ .Release.Name }}-egress
   labels:
-    {{- include "kumoren.labels" . | nindent 4 }}
+    {{- include "kumonren.labels" . | nindent 4 }}
     app.kubernetes.io/component: egress
 data:
   config.yaml: |
@@ -35,7 +35,7 @@ kind: Deployment
 metadata:
   name: {{ .Release.Name }}-egress
   labels:
-    {{- include "kumoren.labels" . | nindent 4 }}
+    {{- include "kumonren.labels" . | nindent 4 }}
     app.kubernetes.io/component: egress
 spec:
   replicas: 1
@@ -43,23 +43,23 @@ spec:
   strategy: {type: Recreate}
   selector:
     matchLabels:
-      {{- include "kumoren.egress" . | nindent 6 }}
+      {{- include "kumonren.egress" . | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "kumoren.egress" . | nindent 8 }}
+        {{- include "kumonren.egress" . | nindent 8 }}
       annotations:
         # The proxy reads the list only at its start.
-        kumoren.dev/hosts: {{ .Values.launcher.hosts | toJson | sha256sum }}
+        kumonren.dev/hosts: {{ .Values.launcher.hosts | toJson | sha256sum }}
     spec:
       automountServiceAccountToken: false
       # Open connections would hold it for hours.
       terminationGracePeriodSeconds: 5
-      {{- include "kumoren.pod" . | nindent 6 }}
+      {{- include "kumonren.pod" . | nindent 6 }}
       containers:
         - name: egress
           image: {{ .Values.images.egress | quote }}
-          {{- include "kumoren.container" . | nindent 10 }}
+          {{- include "kumonren.container" . | nindent 10 }}
           args: [--config-file, /config/config.yaml]
           ports:
             - {name: proxy, containerPort: 4750}
@@ -84,11 +84,11 @@ kind: Service
 metadata:
   name: {{ .Release.Name }}-egress
   labels:
-    {{- include "kumoren.labels" . | nindent 4 }}
+    {{- include "kumonren.labels" . | nindent 4 }}
     app.kubernetes.io/component: egress
 spec:
   selector:
-    {{- include "kumoren.egress" . | nindent 4 }}
+    {{- include "kumonren.egress" . | nindent 4 }}
   ports:
     - {name: proxy, port: 4750, targetPort: proxy}
 ---
@@ -99,18 +99,18 @@ kind: NetworkPolicy
 metadata:
   name: {{ .Release.Name }}-egress
   labels:
-    {{- include "kumoren.labels" . | nindent 4 }}
+    {{- include "kumonren.labels" . | nindent 4 }}
     app.kubernetes.io/component: egress
 spec:
   podSelector:
     matchLabels:
-      {{- include "kumoren.egress" . | nindent 6 }}
+      {{- include "kumonren.egress" . | nindent 6 }}
   policyTypes: [Ingress, Egress]
   ingress:
     - from:
         - podSelector:
             matchExpressions:
-              - {key: kumoren.dev/sandbox, operator: Exists}
+              - {key: kumonren.dev/sandbox, operator: Exists}
       ports:
         - {protocol: TCP, port: 4750}
   egress:

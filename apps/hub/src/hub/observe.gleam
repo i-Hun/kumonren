@@ -56,7 +56,7 @@ pub fn families(
   }
   let model =
     Family(
-      "kumoren_model_errors_total",
+      "kumonren_model_errors_total",
       "Requests to the model that did not go well.",
       Counter,
       {
@@ -85,7 +85,7 @@ fn budget(db: pog.Connection, account: String, period: String) -> List(Family) {
 
 fn up(value: Int) -> Family {
   metrics.single(
-    "kumoren_database_up",
+    "kumonren_database_up",
     "Whether the database answers.",
     Gauge,
     value,
@@ -94,14 +94,14 @@ fn up(value: Int) -> Family {
 
 fn turns(load: sessions.Load) -> List(Family) {
   [
-    by_state("kumoren_turns", "Running turns by state.", [
+    by_state("kumonren_turns", "Running turns by state.", [
       #("queued", load.queued),
       #("running", load.claimed),
       #("waiting", load.waiting),
       #("blocked", load.blocked),
     ]),
     by_state(
-      "kumoren_turns_finished_recent",
+      "kumonren_turns_finished_recent",
       "Turns that ended in the last 15 minutes.",
       [
         #("done", load.done),
@@ -110,7 +110,7 @@ fn turns(load: sessions.Load) -> List(Family) {
       ],
     ),
     metrics.single(
-      "kumoren_turn_queue_age_seconds",
+      "kumonren_turn_queue_age_seconds",
       "How long the oldest queued turn has waited for an engine.",
       Gauge,
       load.queue_age_seconds,
@@ -130,5 +130,5 @@ fn by_state(
 }
 
 fn money(name: String, help: String, micro: Int) -> Family {
-  metrics.single("kumoren_budget_" <> name <> "_microusd", help, Gauge, micro)
+  metrics.single("kumonren_budget_" <> name <> "_microusd", help, Gauge, micro)
 }

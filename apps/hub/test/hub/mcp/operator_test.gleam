@@ -44,10 +44,10 @@ pub fn a_server_is_published_keyed_and_switched_off_test() -> Nil {
   let assert Error(problem) =
     operator.run(
       db,
-      fn() { Error("KUMOREN_MCP_SECRET is not set") },
+      fn() { Error("KUMONREN_MCP_SECRET is not set") },
       Change(admin, "company", name, KeepKey("authorization", file)),
     )
-  assert problem == "KUMOREN_MCP_SECRET is not set"
+  assert problem == "KUMONREN_MCP_SECRET is not set"
   assert change(ForgetKey) == Ok(name <> " gets no key any more.")
   assert change(ForgetKey) == Ok(name <> " had no key.")
 

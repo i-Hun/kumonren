@@ -21,8 +21,8 @@ pub fn ready_while_the_hub_answers_and_nothing_drains_test() -> Nil {
   observe.note(tally, observe.Began)
   observe.note(tally, observe.Ended(turn.Failed("code")))
   let text = metrics.render(observe.families(metrics.read(tally)))
-  assert string.contains(text, "kumoren_engine_turns_running 1\n")
+  assert string.contains(text, "kumonren_engine_turns_running 1\n")
   assert string.contains(text, "{outcome=\"failed\"} 1\n")
-  assert string.contains(text, "kumoren_engine_claim_errors_total 1\n")
-  assert string.contains(text, "kumoren_engine_hub_up 0\n")
+  assert string.contains(text, "kumonren_engine_claim_errors_total 1\n")
+  assert string.contains(text, "kumonren_engine_hub_up 0\n")
 }

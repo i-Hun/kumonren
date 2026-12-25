@@ -9,19 +9,19 @@ pub fn main() -> Nil {
 
 pub fn values_are_written_as_prometheus_reads_them_test() -> Nil {
   let families = [
-    metrics.Family("kumoren_turns", "Turns.", metrics.Gauge, [
+    metrics.Family("kumonren_turns", "Turns.", metrics.Gauge, [
       metrics.Sample([#("state", "queued")], 2),
       metrics.Sample([#("state", "failed")], 0),
     ]),
-    metrics.single("kumoren_errors_total", "Errors.", metrics.Counter, 7),
+    metrics.single("kumonren_errors_total", "Errors.", metrics.Counter, 7),
   ]
-  assert metrics.render(families) == "# HELP kumoren_turns Turns.
-# TYPE kumoren_turns gauge
-kumoren_turns{state=\"queued\"} 2
-kumoren_turns{state=\"failed\"} 0
-# HELP kumoren_errors_total Errors.
-# TYPE kumoren_errors_total counter
-kumoren_errors_total 7
+  assert metrics.render(families) == "# HELP kumonren_turns Turns.
+# TYPE kumonren_turns gauge
+kumonren_turns{state=\"queued\"} 2
+kumonren_turns{state=\"failed\"} 0
+# HELP kumonren_errors_total Errors.
+# TYPE kumonren_errors_total counter
+kumonren_errors_total 7
 "
 }
 

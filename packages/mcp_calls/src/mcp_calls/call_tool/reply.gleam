@@ -98,7 +98,7 @@ fn result_decoder(schema: Schema, whole: Bool) -> Decoder(Reply) {
   decode.success(case kind, failed, text {
     // How a no of the hub begins (`mcp_hub`). A server can say the same, so only
     // the record of the call tells whether it was sent.
-    "complete", True, "kumoren refused: " <> code -> Refused(known(code))
+    "complete", True, "kumonren refused: " <> code -> Refused(known(code))
     "complete", _, _ if whole ->
       list.contains(parts, Other)
       |> for_program(schema, structured, failed, text, _)

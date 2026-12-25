@@ -13,14 +13,14 @@ set_launcher() { # true or false: installs it or removes it, and finds the new h
   local old
   old="$(kube get pods -l app.kubernetes.io/component=hub -o name)"
   launcher_enabled=false
-  helm upgrade kumoren ../helm/kumoren --kube-context kind-kumoren --namespace kumoren \
+  helm upgrade kumonren ../helm/kumonren --kube-context kind-kumonren --namespace kumonren \
     --reuse-values --wait --timeout 2m --set "launcher.enabled=$1" >/dev/null
   launcher_enabled=$1
   # The names are separate arguments.
   # shellcheck disable=SC2086
   kube wait --for=delete $old --timeout 60s >/dev/null 2>&1 ||
     [ -z "$(kube get $old --ignore-not-found -o name)" ]
-  tunnel kumoren-hub 4001 4000 /healthz
+  tunnel kumonren-hub 4001 4000 /healthz
 }
 cleanup() {
   local status=$?
@@ -38,7 +38,7 @@ requests() { # QUESTION [TEXT]: how many model requests have both
 }
 
 set_launcher false
-[[ -z "$(kube get deployment kumoren-launcher --ignore-not-found -o name)" ]] ||
+[[ -z "$(kube get deployment kumonren-launcher --ignore-not-found -o name)" ]] ||
   fail 'the launcher is still there'
 echo 'ok: the installation has no launcher'
 

@@ -51,7 +51,7 @@ pub fn both_objects_carry_the_name_of_the_agent_test() -> Nil {
   let check = fn(object, kind) {
     assert look(object, ["kind"], decode.string) == kind
     assert look(object, ["metadata", "name"], decode.string) == "sandbox-a-1"
-    let label = ["metadata", "labels", "kumoren.dev/sandbox"]
+    let label = ["metadata", "labels", "kumonren.dev/sandbox"]
     assert look(object, label, decode.string) == "a-1"
   }
   check(manifest.pod(settings(), name()), "Pod")

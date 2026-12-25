@@ -66,7 +66,7 @@ pub fn sign_in_failed(failure: Failure) -> Response {
 
 pub fn company_login() -> Response {
   page(
-    "Kumoren",
+    "Kumonren",
     [
       h.a([a.href("/login/company")], [
         h.text("Sign in with your company account"),
@@ -86,7 +86,7 @@ fn sign_out(visit: Visit) -> Element(Nil) {
 
 pub fn local_login(csrf: String) -> Response {
   page(
-    "Kumoren",
+    "Kumonren",
     [
       h.form([a.method("post"), a.action("/login")], [
         hidden("csrf", csrf),

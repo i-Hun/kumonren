@@ -126,8 +126,8 @@ fn call_with_key(
     False -> request
     True ->
       request
-      |> simulate.header("x-kumoren-turn-id", "turn-a")
-      |> simulate.header("x-kumoren-turn-token", "current")
+      |> simulate.header("x-kumonren-turn-id", "turn-a")
+      |> simulate.header("x-kumonren-turn-token", "current")
   }
   let response = router.handle(request, context)
   #(response.status, count(reached))

@@ -1,39 +1,39 @@
 # A Secret of the release namespace with these keys, made before the install:
 #   DATABASE_URL    postgres://user:password@host:5432/database, PostgreSQL 18
-#   KUMOREN_TOKEN, KUMOREN_ENGINE_TOKEN, KUMOREN_TURN_KEY
+#   KUMONREN_TOKEN, KUMONREN_ENGINE_TOKEN, KUMONREN_TURN_KEY
 #     three different random values, at least 32 characters each
-#   KUMOREN_TURN_KEY_OTHER   optional, one more turn key that is only accepted. To
+#   KUMONREN_TURN_KEY_OTHER   optional, one more turn key that is only accepted. To
 #     change keys without losing a turn: put the new key here, swap the two, then
 #     remove the old one. Restart the hub and wait 15 minutes after each step
-#   KUMOREN_MODEL, KUMOREN_PRICE_VERSION   the one allowed model and its price
-#   KUMOREN_MODEL_PROFILE   free for a strong model, guided for a weaker or local
+#   KUMONREN_MODEL, KUMONREN_PRICE_VERSION   the one allowed model and its price
+#   KUMONREN_MODEL_PROFILE   free for a strong model, guided for a weaker or local
 #     one: more tools and earlier summaries
-#   KUMOREN_MODEL_IMAGE_TOKENS   optional: the most tokens the model takes for one
+#   KUMONREN_MODEL_IMAGE_TOKENS   optional: the most tokens the model takes for one
 #     image, at most a quarter of its input; without it no images and no tool
 #     `view_image`
-#   KUMOREN_INPUT_PRICE, KUMOREN_OUTPUT_PRICE   microdollars per million tokens
-#   KUMOREN_MODEL_URL   OpenAI-compatible base URL, such as https://gateway/v1
-#   KUMOREN_MODEL_KEY, KUMOREN_MODEL_TIMEOUT_SECONDS   its key; at most 600
-#   KUMOREN_MAX_OUTPUT_TOKENS, KUMOREN_BUDGET_MICRO, KUMOREN_TURN_LIMIT_MICRO
+#   KUMONREN_INPUT_PRICE, KUMONREN_OUTPUT_PRICE   microdollars per million tokens
+#   KUMONREN_MODEL_URL   OpenAI-compatible base URL, such as https://gateway/v1
+#   KUMONREN_MODEL_KEY, KUMONREN_MODEL_TIMEOUT_SECONDS   its key; at most 600
+#   KUMONREN_MAX_OUTPUT_TOKENS, KUMONREN_BUDGET_MICRO, KUMONREN_TURN_LIMIT_MICRO
 #     each of the two limits must pay for one model request, or the hub does not
 #     start
-#   KUMOREN_CONTEXT_TOKENS   context of the model with its answer; a byte is a token
-#   KUMOREN_TURN_REQUEST_LIMIT   model requests of one turn
-#   KUMOREN_CLAIM_SECONDS   optional, 3 to 900, 60 without it: how long a turn stays
+#   KUMONREN_CONTEXT_TOKENS   context of the model with its answer; a byte is a token
+#   KUMONREN_TURN_REQUEST_LIMIT   model requests of one turn
+#   KUMONREN_CLAIM_SECONDS   optional, 3 to 900, 60 without it: how long a turn stays
 #     with a silent engine
-#   KUMOREN_UI_DIR   set by the image: the web interface under /app
-#   KUMOREN_SEND_URL   optional: the receiver of the tool `send`; without it no tool
-#   KUMOREN_APPROVAL_SECONDS   optional, 1 to 604800, 3600 without it
-#   KUMOREN_MATTERMOST_URL, KUMOREN_MATTERMOST_TOKEN   optional, both or none:
+#   KUMONREN_UI_DIR   set by the image: the web interface under /app
+#   KUMONREN_SEND_URL   optional: the receiver of the tool `send`; without it no tool
+#   KUMONREN_APPROVAL_SECONDS   optional, 1 to 604800, 3600 without it
+#   KUMONREN_MATTERMOST_URL, KUMONREN_MATTERMOST_TOKEN   optional, both or none:
 #     the https address of the company's Mattermost and the token of its bot
 #     (docs/adr/0055-mattermost-direct-messages.md)
-#   KUMOREN_OIDC_CLIENT_SECRET, KUMOREN_GRANT_SECRET   only with hub.signIn.issuer.
+#   KUMONREN_OIDC_CLIENT_SECRET, KUMONREN_GRANT_SECRET   only with hub.signIn.issuer.
 #     The second is one more such random value: it seals the tokens with which the
 #     hub asks the provider about people who are away. After a change of it each
 #     person signs in once before work starts without their browser
 #   LAUNCHER_TOKEN   only with launcher.enabled: one more such random value
 # The chart never takes a secret as a value: Helm would keep it in its history.
-secret: kumoren
+secret: kumonren
 
 # Where the hub, engine, migrate and launcher pods run. Empty: the scheduler of
 # the cluster decides. Sandboxes have their own under launcher.sandbox.
@@ -43,11 +43,11 @@ tolerations: []
 # Built by deploy/app.Dockerfile, deploy/migrate.Dockerfile and
 # deploy/sandbox.Dockerfile of the same commit.
 images:
-  hub: kumoren-hub:dev
-  engine: kumoren-engine:dev
-  migrate: kumoren-migrate:dev
-  launcher: kumoren-launcher:dev
-  sandbox: kumoren-sandbox:dev
+  hub: kumonren-hub:dev
+  engine: kumonren-engine:dev
+  migrate: kumonren-migrate:dev
+  launcher: kumonren-launcher:dev
+  sandbox: kumonren-sandbox:dev
   # Someone else's proxy, MIT: github.com/stripe/smokescreen.
   egress: ghcr.io/stripe/smokescreen:v1.0.1@sha256:e62052a184ce5ef97c32b00a32583fc5376d4ca5d9ec941cf9a4566eef0556e8
   pullPolicy: IfNotPresent
@@ -76,7 +76,7 @@ hub:
   #   /app/entrypoint.sh run enable ID           lets them sign in again
   #   /app/entrypoint.sh run team ADMIN_ID NAME PERSON_ID   a team and its member
   # Sign-in at the OpenID Connect provider of your company. Without an issuer the
-  # browser takes KUMOREN_TOKEN, the token of the one local user. Register a
+  # browser takes KUMONREN_TOKEN, the token of the one local user. Register a
   # confidential client with the redirect address <publicUrl><callbackPath>.
   signIn:
     # Exactly as in <issuer>/.well-known/openid-configuration.

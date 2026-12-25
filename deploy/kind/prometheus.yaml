@@ -1,4 +1,4 @@
-# A throwaway Prometheus for the check of metrics and alerts. Kumoren ships no
+# A throwaway Prometheus for the check of metrics and alerts. Kumonren ships no
 # monitoring stack. metrics-smoke.sh gives it the rules of the chart.
 apiVersion: apps/v1
 kind: Deployment
@@ -41,12 +41,12 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: kumoren-hub-metrics
+  name: kumonren-hub-metrics
 spec:
   clusterIP: None
   publishNotReadyAddresses: true
   selector:
-    app.kubernetes.io/instance: kumoren
+    app.kubernetes.io/instance: kumonren
     app.kubernetes.io/component: hub
   ports:
     - port: 9464
@@ -55,12 +55,12 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: kumoren-engine-metrics
+  name: kumonren-engine-metrics
 spec:
   clusterIP: None
   publishNotReadyAddresses: true
   selector:
-    app.kubernetes.io/instance: kumoren
+    app.kubernetes.io/instance: kumonren
     app.kubernetes.io/component: engine
   ports:
     - port: 9464
@@ -69,12 +69,12 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: kumoren-launcher-metrics
+  name: kumonren-launcher-metrics
 spec:
   clusterIP: None
   publishNotReadyAddresses: true
   selector:
-    app.kubernetes.io/instance: kumoren
+    app.kubernetes.io/instance: kumonren
     app.kubernetes.io/component: launcher
   ports:
     - port: 9464
