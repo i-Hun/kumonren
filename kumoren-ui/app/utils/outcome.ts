@@ -65,6 +65,8 @@ const texts: Record<string, string> = {
   not_an_approver: 'You are not among the people who may answer this question.',
   approval_expired: 'The time to answer is over.',
   approval_closed: 'This question already has an answer.',
+  question_expired: 'The time to answer is over. The agent went on with its default.',
+  question_closed: 'This question already has an answer.',
   forbidden: 'You may not do this in that scope.',
   unknown_skill: 'There is no such skill, or it is not for you.',
   unknown_proposal: 'There is no such proposal, or it is not for you.',

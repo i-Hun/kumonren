@@ -5,6 +5,15 @@
 #   KUMOREN_TURN_KEY_OTHER   optional, one more turn key that is only accepted. To
 #     change keys without losing a turn: put the new key here, swap the two, then
 #     remove the old one. Restart the hub and wait 15 minutes after each step
+#   KUMOREN_S3_URL, KUMOREN_S3_REGION, KUMOREN_S3_BUCKET, KUMOREN_S3_ACCESS_KEY,
+#     KUMOREN_S3_SECRET_KEY   the bucket for files and images: any S3 server,
+#     its address without a path, such as https://s3.eu-central-1.amazonaws.com.
+#     The bucket is empty and only for Kumoren, and the key may list, read, write
+#     and delete its objects
+#   KUMOREN_S3_OLD_URL and so on   optional: the bucket before that one. The files
+#     are read from there too, and within the hour the hub starts to copy them. When
+#     /app/entrypoint.sh run bucket   says that the bucket has all objects, remove
+#     these five and then that bucket
 #   KUMOREN_MODEL, KUMOREN_PRICE_VERSION   the one allowed model and its price
 #   KUMOREN_MODEL_PROFILE   free for a strong model, guided for a weaker or local
 #     one: more tools and earlier summaries
@@ -116,6 +125,10 @@ hub:
     # A claim that the ID token of each person must carry, as name=value with a
     # text value. Without it everybody whom the provider signs in gets in.
     requiredClaim: ""
+  # How many conversations of one person work at once, from 1 to 100: one on their
+  # disk, the others in sandboxes of one turn. Such a sandbox takes
+  # launcher.sandbox.memoryMb of a node from its first command to its end.
+  turnsPerPerson: 10
   # One trace for each ended turn, as OTLP over HTTP in JSON, such as
   # http://collector:4318/v1/traces. Without an address nothing is sent. With
   # texts the receiver also gets questions, answers, arguments and results
@@ -160,8 +173,9 @@ egress:
 
 engine:
   replicas: 1
-  # Fixed turn workers per replica, from 1 to 8.
-  concurrency: 2
+  # How many turns one replica works on at once, from 1 to 32, for all people and
+  # teams together. More than hub.turnsPerPerson, or one person can take them all.
+  concurrency: 16
   steerPolicy: skip
   resources:
     requests: {cpu: 50m, memory: 128Mi}

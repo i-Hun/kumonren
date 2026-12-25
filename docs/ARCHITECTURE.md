@@ -6,8 +6,8 @@ Parts marked *planned* do not exist yet. The [roadmap](ROADMAP.md) says when the
  Web, Mattermost
        |
  +-----v----------------------------+
- | Hub                              |        PostgreSQL
- | sessions, rights, budget, audit  | <----> all state
+ | Hub                              |        PostgreSQL: state
+ | sessions, rights, budget, audit  | <----> S3: files
  | boards, Skill Hub, MCP Hub       |
  +--+------------+------------+-----+
     |            |            |
@@ -32,9 +32,9 @@ Parts marked *planned* do not exist yet. The [roadmap](ROADMAP.md) says when the
 
 ### Shutdown
 
-`KUMOREN_ENGINE_CONCURRENCY` sets workers per replica (Helm `engine.concurrency`). The default is 2; values outside 1–8 prevent startup. On SIGTERM the engine stops claiming, saves the current model step or tool batch and releases the lease. Another engine can resume immediately. All workers share 20 seconds. Unfinished work stays leased until expiry. The engine exits nonzero even after draining; Compose and Kubernetes allow 30 seconds.
+`KUMOREN_ENGINE_CONCURRENCY` sets workers per replica (Helm `engine.concurrency`). The default is 16; values outside 1–32 prevent startup. On SIGTERM the engine stops claiming, saves the current model step or tool batch and releases the lease. Another engine can resume immediately. All workers share 20 seconds. Unfinished work stays leased until expiry. The engine exits nonzero even after draining; Compose and Kubernetes allow 30 seconds.
 
-Run `gleam export erlang-shipment` in `apps/engine`, then `python3 test/scenarios/turn_workers/run.py` from the root for the [release scenarios](../test/scenarios/turn_workers/run.py), including peak RSS with one and two workers under 512 MiB.
+Run `gleam export erlang-shipment` in `apps/engine`, then `python3 test/scenarios/turn_workers/run.py` from the root for the [release scenarios](../test/scenarios/turn_workers/run.py), including peak RSS with one and 16 workers under 512 MiB.
 
 ## Trust borders
 
@@ -89,9 +89,9 @@ A large tool result is shortened in the working copy; the model reads it back in
 
 `guided` summarises early only if a full-share summary (input/16) also plans at input/4.
 
-**Images.** `KUMOREN_MODEL_IMAGE_TOKENS`, the most tokens of one image, gives both profiles `view_image` ([ADR-0056](adr/0056-images-of-a-turn-in-postgres.md)).
+**Images.** `KUMOREN_MODEL_IMAGE_TOKENS`, the tokens of one image, gives `view_image` ([0056](adr/0056-images-of-a-turn-in-postgres.md), [0074](adr/0074-images-leave-with-their-turn.md)).
 
-**Files** go both ways ([ADR-0058](adr/0058-files-of-a-conversation.md)).
+**Files** go both ways ([0058](adr/0058-files-of-a-conversation.md), [S3](adr/0071-large-bytes-in-s3.md)).
 
 **Keys** for programs ([ADR-0065](adr/0065-keys-for-programs.md)).
 

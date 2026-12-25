@@ -1,11 +1,13 @@
 //// The images that a turn shows to its model. The engine is not trusted with
 //// what they are: the hub looks at the bytes itself.
 
+import ffi
 import gleam/bit_array
 import gleam/bool
 import gleam/dynamic/decode
+import gleam/erlang/process
 import gleam/json
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/context.{type Context}
 import hub/history_api
@@ -17,6 +19,11 @@ import wisp.{type Request, type Response}
 
 /// Bytes of a request with the largest image in base64.
 pub const body_limit = 2_700_000
+
+/// How long the images of one model request are asked for again.
+const patience_ms = 20_000
+
+const pause_ms = 1000
 
 /// Keeps an image and gives its name. A repeat of the same bytes keeps nothing
 /// new.
@@ -37,9 +44,16 @@ pub fn keep(request: Request, context: Context, turn_id: String) -> Response {
   case decode.run(body, decoder) {
     Error(_) -> reply.problem("invalid_body", 422)
     Ok(content) -> {
-      // The lock of the turn also keeps two images from passing the limit.
-      use tx, _ <- history_api.with_claim(context, grant, answer)
-      Ok(images.keep(tx, turn_id:, content:))
+      use _ <- turn_access.require_running(request, context, turn_id)
+      // The bytes are in the bucket before the turn is locked. The lock keeps two
+      // images from passing the limit, and an engine that lost the turn out.
+      case images.upload(context.db, context.bucket, turn_id:, content:) {
+        Error(refusal) -> answer(Error(refusal))
+        Ok(uploaded) -> {
+          use tx, _ <- history_api.with_claim(context, grant, answer)
+          Ok(images.keep(tx, uploaded))
+        }
+      }
     }
   }
 }
@@ -64,8 +78,9 @@ fn answer(kept: Result(images.Kept, images.Refusal)) -> Response {
 
 /// Gives the images of one turn to a model request of that turn.
 pub fn of_turn(context: Context, turn_id: String) -> models.ImageSource {
+  let deadline_ms = ffi.monotonic_ms() + patience_ms
   fn(name: String) {
-    case images.find(context.db, turn_id:, sha256: name) {
+    case find(context, turn_id, name, deadline_ms:) {
       Ok(Some(images.Image(media_type:, content:))) ->
         Ok(models.image(media_type, content))
       Ok(None) -> Error(models.unknown_image)
@@ -73,4 +88,18 @@ pub fn of_turn(context: Context, turn_id: String) -> models.ImageSource {
         Error(models.images_unavailable(string.inspect(refusal)))
     }
   }
+}
+
+/// A refusal here ends the turn, and a bucket that restarts is back in seconds.
+fn find(
+  context: Context,
+  turn_id: String,
+  name: String,
+  deadline_ms deadline_ms: Int,
+) -> Result(Option(images.Image), images.Refusal) {
+  let found = images.find(context.db, context.bucket, turn_id:, sha256: name)
+  let is_late = ffi.monotonic_ms() + pause_ms > deadline_ms
+  use <- bool.guard(is_late || found != Error(images.TryAgain), found)
+  process.sleep(pause_ms)
+  find(context, turn_id, name, deadline_ms:)
 }
