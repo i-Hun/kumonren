@@ -20,7 +20,7 @@ pub fn list(
     domain.Record(
       record_id: row.record_id,
       owner: domain.Personal(person),
-      origin: domain.Written(row.author),
+      origin: domain.written(row.author, row.turn_id),
       text: row.text,
       created_at: row.created_at,
       updated_at: row.updated_at,

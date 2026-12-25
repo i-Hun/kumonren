@@ -13,6 +13,7 @@ import hub/context.{type Context}
 import hub/gateway.{type Gateway}
 import hub/held_call.{type Allowed, type Call, Call}
 import hub/mcp/tools_api
+import hub/memory_tools
 import hub/question_api
 import hub/reply
 import hub/send_record
@@ -65,17 +66,22 @@ pub fn handle(request: Request, context: Context, turn_id: String) -> Response {
       )
       let granted = list.contains(grant.tools, name)
       let call = Call(grant:, id: call_id, tool: name, arguments:)
-      case context.send, context.mcp {
-        Some(gateway), _ if granted && name == tool -> {
+      let memory = case memory_tools.is_ours(name) {
+        True -> context.memory_engine
+        False -> None
+      }
+      case context.send, context.mcp, memory {
+        Some(gateway), _, _ if granted && name == tool -> {
           use <- holding(context, grant)
           run(context, gateway, call)
         }
-        _, _ if granted && name == question_api.tool -> {
+        _, _, Some(engine) if granted -> memory_tools.run(context, engine, call)
+        _, _, _ if granted && name == question_api.tool -> {
           use <- holding(context, grant)
           use <- held_call.may_work(context, grant)
           question_api.ask(context, call)
         }
-        _, Some(mcp) if granted -> {
+        _, Some(mcp), _ if granted -> {
           use <- bool.lazy_guard(!tools_api.is_ours(name), fn() {
             denied(context, grant)
           })
@@ -83,7 +89,7 @@ pub fn handle(request: Request, context: Context, turn_id: String) -> Response {
           let token = reply.bearer(request) |> option.unwrap("")
           tools_api.run(context, mcp, token, call, whole:)
         }
-        _, _ -> denied(context, grant)
+        _, _, _ -> denied(context, grant)
       }
     }
   }

@@ -11,6 +11,7 @@ import hub/config.{type Config}
 import hub/gateway.{type Gateway}
 import hub/key_owner
 import hub/mattermost/settings as mattermost_settings
+import hub/memory_setting
 import hub/message_intake
 import hub/model_profile.{type ModelProfile}
 import hub/reports
@@ -19,6 +20,7 @@ import identity
 import mattermost
 import mcp_calls
 import mcp_hub
+import memory
 import models
 import objects
 import people
@@ -158,6 +160,8 @@ pub type Context {
     send: Option(Gateway),
     /// Without MCP servers their tools are not offered.
     mcp: Option(McpTools),
+    /// Without one nobody searches the memory records.
+    memory_engine: Option(memory.Engine),
     /// How long a question to a person stays open.
     approval_seconds: Int,
     /// The second surface of the personal agent, if it is configured.
@@ -258,6 +262,7 @@ pub fn build(
         callback: settings.callback,
       )
     }),
+    memory_engine: option.map(config.memory, memory_setting.engine(_, db)),
     approval_seconds: config.approval_seconds,
     mattermost: option.map(config.mattermost, fn(settings) {
       let mattermost_settings.Settings(url:, token:) = settings

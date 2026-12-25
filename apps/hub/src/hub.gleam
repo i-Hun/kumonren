@@ -23,6 +23,8 @@ import hub/mattermost/poller
 import hub/mcp/gateway as mcp_gateway
 import hub/mcp/operator as mcp_operator
 import hub/mcp/settings as mcp_settings
+import hub/memory_indexer
+import hub/memory_setting
 import hub/objects_setting
 import hub/operator
 import hub/public_api
@@ -61,6 +63,9 @@ type Failure {
   BucketNotSet(company.Problem)
   /// The earlier bucket may not go.
   BucketNotComplete(kept_objects.Failure)
+  /// The settings of the search engine for memory records.
+  MemoryEngineNotSet(memory_setting.NotChosen)
+  MemoryIndexNotRebuilt(memory_indexer.NotRebuilt)
   ReplayDiffers(divergence.Divergence)
   NotServing(StartFailure)
 }
@@ -82,6 +87,24 @@ pub fn main() -> Nil {
   let outcome = case argv.load().arguments {
     [] -> serve()
     ["replay", turn_id] -> offline(turn_id)
+    ["rebuild-memory-index"] -> {
+      use setting <- result.try(
+        config.command_setting(memory_setting.required)
+        |> result.map_error(MemoryEngineNotSet),
+      )
+      use db <- result.try(one_connection())
+      let others =
+        config.command_setting(memory_setting.others(_, setting))
+        |> list.map(result.map(_, memory_setting.engine(_, db)))
+      memory_indexer.rebuild(
+        db,
+        memory_setting.engine(setting, db),
+        others,
+        patience: memory_indexer.patience,
+      )
+      |> result.map(io.println)
+      |> result.map_error(MemoryIndexNotRebuilt)
+    }
     ["server", ..arguments] ->
       case mcp_operator.parse(arguments) {
         Ok(command) -> {
@@ -127,6 +150,7 @@ fn failure_to_string(failure: Failure) -> String {
       <> " | server ..."
       <> " | settle REQUEST_ID MODEL INPUT_TOKENS OUTPUT_TOKENS COST_MICRO | audit [AFTER_ID]"
       <> " | sandboxes | objects | bucket | maintenance | rights-now | restored RIGHTS_FILE | restored --without-rights"
+      <> " | rebuild-memory-index"
     UnknownServerCommand -> "usage: gleam run -- " <> mcp_operator.usage
     SettingMissing(error) -> config.describe(error)
     InvalidDatabaseUrl -> "invalid DATABASE_URL"
@@ -135,6 +159,9 @@ fn failure_to_string(failure: Failure) -> String {
     ServerCommandFailed(failure) -> mcp_operator.failure_to_string(failure)
     BucketNotSet(problem) -> string.inspect(problem)
     BucketNotComplete(failure) -> kept_objects.failure_to_string(failure)
+    MemoryEngineNotSet(reason) -> memory_setting.not_chosen_to_string(reason)
+    MemoryIndexNotRebuilt(reason) ->
+      memory_indexer.not_rebuilt_to_string(reason)
     ReplayDiffers(difference) -> divergence.to_string(difference)
     NotServing(failure) ->
       "hub did not start: " <> start_failure_to_string(failure)
@@ -250,6 +277,13 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
           None -> tree
         }
       }
+      let indexer = fn(tree) {
+        case context.memory_engine {
+          Some(engine) ->
+            supervisor.add(tree, memory_indexer.supervised(db, engine))
+          None -> tree
+        }
+      }
       let second_surface = fn(tree) {
         case context.mattermost {
           Some(_) -> supervisor.add(tree, poller.supervised(context))
@@ -270,6 +304,7 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
         |> supervisor.add(stop_closer.supervised(context.turns))
         |> supervisor.add(settle.supervised(context))
         |> reaper
+        |> indexer
         // Before the pages: a hub that is ready answers the gateway too.
         |> list.fold(gateway, _, supervisor.add)
         |> supervisor.add(mist.supervised(http))

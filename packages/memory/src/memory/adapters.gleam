@@ -12,8 +12,8 @@ import pog
 /// Every step checks the access again, together with its change.
 pub fn postgres(db: pog.Connection) -> ports.Store {
   ports.Store(
-    add: fn(person, record_id, text) {
-      add_record.add(db, person, record_id, text)
+    add: fn(person, record_id, text, turn) {
+      add_record.add(db, person, record_id, text, turn)
     },
     list_own: list_records.list(db, _),
     list_team: fn(person, team) { list_team_records.list(db, person, team) },

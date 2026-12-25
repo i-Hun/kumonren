@@ -30,6 +30,7 @@ engine passes only if both hold:
    queries (the 50 questions 10 times), concurrency 4, on the CPU of the
    measuring host, named in the report; reference host: AMD Ryzen 7 5800H with
    Radeon Graphics, 16 threads. No language model call during recall.
+   hub.py measures this through a running hub, with its engine.
 If it does not pass, Hindsight is not taken and the decision returns to the
 owner.
 """

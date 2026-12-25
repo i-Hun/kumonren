@@ -2,8 +2,9 @@
 //// is older than the world: it holds rights that were taken away since,
 //// signed-in browsers, revoked keys of programs, unused approvals, MCP servers
 //// that were switched off since and turns that may have sent something
-//// already. `rights-now` writes down the newest rights of a running
-//// installation, and `restored` runs before any hub or engine starts.
+//// already. The index of the search engine for memory records is not in it.
+//// `rights-now` writes down the newest rights of a running installation, and
+//// `restored` runs before any hub or engine starts.
 
 import api_keys
 import approvals
@@ -16,6 +17,7 @@ import gleam/string
 import hub/mattermost/inbox
 import mattermost
 import mcp_hub
+import memory
 import people
 import pog
 import registry
@@ -61,6 +63,8 @@ pub type Failure {
   KeysNotRevoked(api_keys.Trouble)
   /// Those of people for MCP servers.
   PersonKeysNotDeleted(storage.Failure)
+  /// The one for memory records.
+  IndexNotForgotten(memory.Refusal)
   NotCommitted(storage.Failure)
 }
 
@@ -91,6 +95,7 @@ pub fn failure_to_string(failure: Failure) -> String {
     ApprovalsNotCancelled(refusal) -> string.inspect(refusal)
     MattermostNotRestored(failure) -> string.inspect(failure)
     KeysNotRevoked(trouble) -> string.inspect(trouble)
+    IndexNotForgotten(refusal) -> string.inspect(refusal)
     OperationsNotFinished(failure)
     | PersonKeysNotDeleted(failure)
     | NotCommitted(failure) -> string.inspect(failure)
@@ -180,9 +185,12 @@ pub fn restored(
       ServersNotSwitchedOff(string.inspect(error))
     }),
   )
-  use keys <- result.map(
+  use keys <- result.try(
     mcp_hub.person_keys.forget_all(db)
     |> result.map_error(PersonKeysNotDeleted),
+  )
+  use _ <- result.map(
+    memory.forget_index(db) |> result.map_error(IndexNotForgotten),
   )
   [
     withdrawn,
@@ -207,6 +215,7 @@ pub fn restored(
       <> " switched off, "
       <> int.to_string(keys)
       <> " keys of people deleted",
+    "memory index: to be built again",
   ]
   |> string.join("\n")
 }
