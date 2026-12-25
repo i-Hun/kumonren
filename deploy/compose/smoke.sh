@@ -79,6 +79,9 @@ curl -fsS -X DELETE "$keys/$key_id" -H "authorization: Bearer $KUMONREN_TOKEN" |
 admin -X POST http://127.0.0.1:8080/__admin/mappings/reset
 echo "ok: a program heard of its turn, at the second try"
 
+# Another assistant gives work over MCP, with the official client.
+../../test/scenarios/mcp_server/run.py
+
 # A person stops a turn while the provider works on its first model request.
 # About 8 s, below KUMONREN_MODEL_TIMEOUT_SECONDS, only on that request.
 read_session() {

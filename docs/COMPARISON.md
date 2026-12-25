@@ -24,7 +24,7 @@ Sources: Omnara [sending-input.mdx](https://github.com/omnara-ai/omnara/blob/8e0
 | Command-line client | yes | yes | no | #295 | t_d1a73e06 |
 | HTTP API with event stream and idempotent retries | yes | partial | yes | — | — |
 | Personal and service API keys, request limits | yes | yes | no | #294 | t_cb548929 |
-| Kumonren offered as an MCP server | yes | no | no | #296 | t_a1ec8c17 |
+| Kumonren offered as an MCP server | yes | no | yes | — | — |
 | Outbound signed webhooks | yes | no | no | #297 | t_6975e72c |
 
 ## Agent loop, models, tools

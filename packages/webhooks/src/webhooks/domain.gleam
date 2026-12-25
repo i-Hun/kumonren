@@ -1,8 +1,8 @@
-//// What a program hears about a turn: its id and its state, never its text.
-//// Pure.
+//// What a program hears about a turn, and about a card of the board of its
+//// team: ids and a state, never a text. Pure.
 
 import gleam/int
-import gleam/json
+import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option, None}
 import gleam/string
@@ -15,22 +15,43 @@ pub type State {
   WaitsForPerson
 }
 
-/// A notice of a key. `conversation` is the name that the program gave it, and
-/// `created_at` is RFC 3339 in UTC.
+/// What has become of a card of a board.
+pub type CardState {
+  CardDone
+  /// Its result waits for a person to accept it.
+  CardInReview
+  CardBlocked
+}
+
+/// What a notice tells of. `conversation` is the name that the program gave it,
+/// and `revision` the number of the attempt at the card.
+pub type About {
+  Turn(turn_id: String, conversation: String, state: State)
+  Card(team: String, task_id: String, revision: Int, state: CardState)
+}
+
+/// A notice of a key. `created_at` is RFC 3339 in UTC.
 pub type Notice {
-  Notice(
-    key_id: String,
-    number: Int,
-    turn_id: String,
-    conversation: String,
-    state: State,
-    created_at: String,
+  Notice(key_id: String, number: Int, about: About, created_at: String)
+}
+
+/// The fields of a stored notice. Those of the other subject are empty.
+pub type Stored {
+  Stored(
+    state: String,
+    turn_id: Option(String),
+    conversation: Option(String),
+    team: Option(String),
+    task_id: Option(String),
+    revision: Option(Int),
   )
 }
 
 const states = [Done, Failed, Stopped, WaitsForPerson]
 
-/// The name in the database.
+const card_states = [CardDone, CardInReview, CardBlocked]
+
+/// The name of a state of a turn in the database.
 pub fn state_name(state: State) -> String {
   case state {
     Done -> "done"
@@ -40,15 +61,47 @@ pub fn state_name(state: State) -> String {
   }
 }
 
-/// The state with this name, if it is one.
-pub fn read_state(name: String) -> Option(State) {
-  list.find(states, fn(state) { state_name(state) == name })
-  |> option.from_result
+/// The name of a state of a card in the database.
+pub fn card_state_name(state: CardState) -> String {
+  "task_" <> card_word(state)
+}
+
+fn card_word(state: CardState) -> String {
+  case state {
+    CardDone -> "done"
+    CardInReview -> "review"
+    CardBlocked -> "blocked"
+  }
+}
+
+/// What a stored notice tells of, if it is whole.
+pub fn read_about(stored: Stored) -> Option(About) {
+  let turn = fn(state) {
+    use turn_id <- option.then(stored.turn_id)
+    use conversation <- option.map(stored.conversation)
+    Turn(turn_id:, conversation:, state:)
+  }
+  let card = fn(state) {
+    use team <- option.then(stored.team)
+    use task_id <- option.then(stored.task_id)
+    use revision <- option.map(stored.revision)
+    Card(team:, task_id:, revision:, state:)
+  }
+  let named = fn(state) { state_name(state) == stored.state }
+  let of_card = fn(state) { card_state_name(state) == stored.state }
+  case list.find(states, named), list.find(card_states, of_card) {
+    Ok(state), _ -> turn(state)
+    Error(Nil), Ok(state) -> card(state)
+    Error(Nil), Error(Nil) -> None
+  }
 }
 
 /// The name of the event for programs.
-pub fn event_type(state: State) -> String {
-  "turn." <> state_name(state)
+pub fn event_type(about: About) -> String {
+  case about {
+    Turn(state:, ..) -> "turn." <> state_name(state)
+    Card(state:, ..) -> "task." <> card_word(state)
+  }
 }
 
 /// The id of a message, the same at every try, so the program can tell a repeat.
@@ -70,17 +123,30 @@ pub fn read_id(id: String) -> Option(#(String, Int)) {
 /// The message, in JSON.
 pub fn body(notice: Notice) -> String {
   json.object([
-    #("type", json.string(event_type(notice.state))),
+    #("type", json.string(event_type(notice.about))),
     #("timestamp", json.string(notice.created_at)),
     #(
       "data",
       json.object([
         #("key_id", json.string(notice.key_id)),
         #("number", json.int(notice.number)),
-        #("conversation", json.string(notice.conversation)),
-        #("turn_id", json.string(notice.turn_id)),
+        ..subject(notice.about)
       ]),
     ),
   ])
   |> json.to_string
+}
+
+fn subject(about: About) -> List(#(String, Json)) {
+  case about {
+    Turn(turn_id:, conversation:, ..) -> [
+      #("conversation", json.string(conversation)),
+      #("turn_id", json.string(turn_id)),
+    ]
+    Card(team:, task_id:, revision:, ..) -> [
+      #("team", json.string(team)),
+      #("task_id", json.string(task_id)),
+      #("revision", json.int(revision)),
+    ]
+  }
 }
