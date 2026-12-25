@@ -35,6 +35,14 @@ A skill is written instructions, with tables or templates, that agents follow fo
 - To change somebody else's skill, open it and **Propose a change**. The answer is under **Proposed changes**.
 - You can share a skill that you publish with a team.
 
+## Agents
+
+An agent is one text for one job: what to do, and the tools and skills for it. It gives you no rights beyond your own.
+
+- **New conversation:** choose it under **Written agent**. A conversation keeps its agent.
+- **Agents** (`/app/agents`) lists them and lets you write your own. The list beside the text adds tools and skills, and **Save draft** shows what the check finds.
+- Review, publishing and going back to an older version work as for a skill.
+
 ## Memory
 
 Ask your personal agent to remember something, and it can find it in later conversations. The agent of a team only reads memory. After a tool has brought outside text into the conversation, you are asked before it remembers. This works only where your operator has set up memory.

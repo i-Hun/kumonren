@@ -37,9 +37,10 @@ export function sendMessage(
   files: string[],
   model: string,
   key: string,
+  agent?: string,
 ): Promise<Outcome<unknown>> {
   const header = { 'idempotency-key': key }
-  const body = files.length > 0 ? { text, model, files } : { text, model }
+  const body = { text, model, ...(files.length > 0 && { files }), ...(agent && { agent }) }
   return team === null
     ? outcome(
         hub.POST('/api/v1/sessions/{name}/messages', { params: { path: { name }, header }, body }),

@@ -247,7 +247,7 @@ test('the agent of a team answers its members', async ({ page }) => {
   await joinNewTeam(page, team)
 
   await page.goto('/app/')
-  await page.getByRole('combobox', { name: 'Agent' }).click()
+  await page.getByRole('combobox', { name: 'Agent', exact: true }).click()
   await page.getByRole('option', { name: `Team ${team}` }).click()
   await write(page, 'Hello, team')
   await expect(page).toHaveURL(new RegExp(`/app/t/${team}/[0-9a-f]{32}$`))
