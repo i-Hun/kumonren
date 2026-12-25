@@ -17,7 +17,9 @@ import hub/memory_setting
 import hub/message_intake
 import hub/model_profile.{type ModelProfile}
 import hub/model_setting
+import hub/observe
 import hub/reports
+import hub/skill_source
 import hub/web_ui
 import hub/webhook/report
 import identity
@@ -62,7 +64,7 @@ pub type Sandbox {
   Sandbox(url: String, name_of: fn(String) -> String, key: fn(String) -> String)
 }
 
-/// The chat bot, of Mattermost, Slack or Telegram; `api.surface` says which.
+/// The chat bot, of Mattermost, Slack, Telegram or Discord; `api.surface` says which.
 pub type Mattermost {
   Mattermost(store: mattermost.Store, api: mattermost.Api)
 }
@@ -177,6 +179,8 @@ pub type Context {
     /// The receiver of `send`; without it the tool is not offered.
     send: Option(Gateway),
     mcp: Option(McpTools),
+    /// Where skills can be imported from.
+    skill_sources: skill_source.Sources,
     /// MCP servers of the hub itself, which work in Airflow.
     airflow: airflow.Servers,
     /// Without one nobody searches the memory records.
@@ -193,6 +197,8 @@ pub type Context {
     /// The budget that all turns are paid from.
     account: String,
     period: String,
+    /// Counts errors of the model for the operator.
+    model_failed: fn(observe.ModelError, Int) -> Nil,
   )
 }
 
@@ -307,6 +313,7 @@ pub fn build(
     memory_engine: option.map(config.memory, memory_setting.engine(_, db)),
     transcriber: config.transcriber,
     approval_seconds: config.approval_seconds,
+    skill_sources: skill_source.sources(config.skill_hosts),
     mattermost: option.map(config.mattermost, fn(settings) {
       let api = case settings {
         mattermost_settings.Mattermost(url:, token:) ->
@@ -315,6 +322,8 @@ pub fn build(
           mattermost.slack(db, bot_token)
         mattermost_settings.Telegram(token:) ->
           mattermost.telegram(db, api: mattermost.telegram_api, token:)
+        mattermost_settings.Discord(token:) ->
+          mattermost.discord(db, hosts: mattermost.discord_hosts, token:)
       }
       Mattermost(mattermost.postgres(db), api)
     }),
@@ -322,6 +331,7 @@ pub fn build(
     event_secret: config.event_secret,
     account:,
     period:,
+    model_failed: fn(_, _) { Nil },
   )
 }
 

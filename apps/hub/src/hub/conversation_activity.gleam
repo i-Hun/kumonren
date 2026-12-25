@@ -95,7 +95,7 @@ type Facts {
     questions: Dict(String, questions.Asked),
     tools: Dict(String, String),
     costs: Dict(String, usage.TurnCost),
-    agents: Dict(String, #(String, String)),
+    agents: Dict(String, skill_hub.ChosenAgent),
   )
 }
 
@@ -147,7 +147,7 @@ fn activity(
   let agent =
     dict.get(facts.agents, session_id)
     |> option.from_result
-    |> option.map(fn(agent) { agent.0 <> "/" <> agent.1 })
+    |> option.map(fn(agent) { agent.scope <> "/" <> agent.name })
   case session {
     None -> Activity(agent, Idle, None, usage.TurnCost(0, 0), False)
     Some(session) -> {

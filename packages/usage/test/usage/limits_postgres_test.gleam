@@ -103,6 +103,23 @@ pub fn what_a_limit_has_left_is_told_test() -> Nil {
   assert usage.used(db, [key], "another") == Ok([])
 }
 
+pub fn what_one_account_spent_is_told_test() -> Nil {
+  use db <- db.with_db
+  let store = usage.postgres(db)
+  let account = budgeted(store)
+  let person = capped(store, "person/p", 1000)
+  let without = db.fresh("person/p")
+  let id = db.fresh("r")
+  let assert Ok(usage.Done) =
+    db.reserve_shared(store, id, account, [person], 100)
+  let assert Ok(usage.Done) = spend_100(store, account, [person, without])
+  let assert Ok(Nil) = db.mark_sent(store, id)
+  let assert Ok(usage.Done) = db.settle(store, id, 30)
+  assert usage.account_spend(db, person, period) == Ok(#(Some(1000), 30, 100))
+  assert usage.account_spend(db, without, period) == Ok(#(None, 0, 100))
+  assert usage.account_spend(db, person, "another") == Ok(#(None, 0, 0))
+}
+
 /// The limit and what it is for are written together or not at all.
 pub fn a_limit_goes_with_the_transaction_of_the_caller_test() -> Nil {
   use db <- db.with_db

@@ -4,6 +4,7 @@ import gleam/bool
 import gleam/int
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import history
 import hub/team_board/cycles
 import hub/team_board/judge
 import hub/team_board/settle
@@ -129,7 +130,8 @@ pub fn message(goal: Goal, number: Int, judged: Judged) -> String {
       }
   }
   settle.clip(
-    "Your result does not meet the goal yet. This is cycle "
+    history.goal_notice_opening
+      <> " This is cycle "
       <> int.to_string(number)
       <> " of at most "
       <> int.to_string(goal.max_cycles)

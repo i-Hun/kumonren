@@ -1,7 +1,6 @@
 //// The public API. A route under `/api/v1` exists only as an entry of `routes`,
 //// and `docs/openapi.json` describes each of them; a test compares the two.
 
-import gleam/bytes_tree
 import gleam/http.{type Method, Delete, Get, Post, Put}
 import gleam/http/request.{type Request as HttpRequest} as http_request
 import gleam/http/response.{type Response as HttpResponse}
@@ -25,8 +24,10 @@ import hub/memory_api
 import hub/new_key_api
 import hub/people_api
 import hub/skill_access_api
+import hub/skill_import_api
 import hub/skill_proposals_api
 import hub/skills_api
+import hub/spend_api
 import hub/tasks_api
 import hub/team_board_api
 import hub/teams_api
@@ -124,6 +125,7 @@ pub fn routes() -> List(Route) {
       Answer(webhook_api.turn_off),
     ),
     Route(Get, ["board"], Answer(tasks_api.board)),
+    Route(Get, ["spend"], Answer(spend_api.mine)),
     Route(Post, ["dictation"], Answer(dictation_api.transcribe)),
     Route(Post, ["login", "accounts"], WithoutSession(connect_accounts.advance)),
     Route(Get, ["connections"], Answer(connections_api.index)),
@@ -164,6 +166,8 @@ pub fn routes() -> List(Route) {
     Route(Put, ["skills", "{name}", "in-use"], Answer(skills_api.put_in_use)),
     Route(Get, ["skills", "{name}", "access"], Answer(skill_access_api.list)),
     Route(Put, ["skills", "{name}", "access"], Answer(skill_access_api.change)),
+    Route(Get, ["skill-imports"], Answer(skill_import_api.index)),
+    Route(Post, ["skill-imports"], Answer(skill_import_api.create)),
     Route(Get, ["skill-proposals"], Answer(skill_proposals_api.index)),
     Route(Get, ["skill-proposals", "{id}"], Answer(skill_proposals_api.read)),
     Route(Put, ["skill-proposals", "{id}"], Answer(skill_proposals_api.propose)),
@@ -187,7 +191,7 @@ pub fn routes() -> List(Route) {
       ["skills", "{name}", "versions", "{version}", "steps"],
       Answer(skills_api.step),
     ),
-    Route(Get, ["turns", "{turn_id}", "events"], Stream(read_events)),
+    Route(Get, ["turns", "{turn_id}", "events"], Stream(turn_events.route)),
   ])
 }
 
@@ -352,16 +356,5 @@ fn values(template: List(String), path: List(String)) -> Option(List(String)) {
     [expected, ..template], [given, ..path] if expected == given ->
       values(template, path)
     _, _ -> None
-  }
-}
-
-fn read_events(
-  request: HttpRequest(mist.Connection),
-  context: Context,
-  values: List(String),
-) -> HttpResponse(mist.ResponseData) {
-  case values {
-    [turn_id] -> turn_events.handle(request, context, turn_id)
-    _ -> response.new(404) |> response.set_body(mist.Bytes(bytes_tree.new()))
   }
 }

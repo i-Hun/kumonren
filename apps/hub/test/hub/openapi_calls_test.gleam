@@ -69,7 +69,7 @@ fn area(path: String) -> Area {
     "/api/v1/teams/{team}/sandbox-hosts" -> Rest
     "/api/v1/teams/" <> _ -> Teams
     "/api/v1/skills/{name}/access" | "/api/v1/skill-proposals" <> _ -> Sharing
-    "/api/v1/skills" <> _ -> Skills
+    "/api/v1/skills" <> _ | "/api/v1/skill-imports" -> Skills
     "/api/v1/keys/{id}/notifications" -> Notifications
     "/api/v1/keys" <> _ -> Keys
     "/api/v1/triggers" <> _ -> Triggers
@@ -160,6 +160,7 @@ fn other_operation(of: Operation) -> Nil {
       openapi_question_calls.answer_question(of)
     _, "/api/v1/sessions/{name}/files" <> _ -> own_files(of)
     Get, "/api/v1/board" -> read_board(of)
+    Get, "/api/v1/spend" -> openapi_account_calls.spend(of)
     _, "/api/v1/connections" <> _ | Post, "/api/v1/login/accounts" ->
       openapi_connection_calls.connection_operation(of)
     Get, "/api/v1/turns/{turn_id}/events" -> openapi_event_calls.read_events(of)

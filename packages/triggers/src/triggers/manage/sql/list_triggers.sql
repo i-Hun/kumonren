@@ -11,7 +11,8 @@ select
   coalesce(extract(epoch from next_at)::bigint, 0) as next_at,
   paused,
   coalesce(check_kind, '') as check_kind,
-  coalesce(check_header, '') as check_header
+  coalesce(check_header, '') as check_header,
+  coalesce(script, '') as script
 from triggers.trigger
 where person_id = $1 and removed_at is null and ($2 = '' or id = $2)
 order by created_at desc, id;

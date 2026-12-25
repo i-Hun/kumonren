@@ -51,6 +51,8 @@ FROM runtime AS app-engine
 
 FROM runtime AS app-launcher
 
+FROM runtime AS app-cli
+
 FROM runtime AS app-hub
 COPY --from=ui /src/kumonren-ui/.output/public /ui
 ENV KUMONREN_UI_DIR=/ui

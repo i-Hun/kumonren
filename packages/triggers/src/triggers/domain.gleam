@@ -14,6 +14,9 @@ pub const name_limit = 100
 /// Leaves room in a message for the line that says which trigger sent it.
 pub const prompt_limit = 16_000
 
+/// Characters of a script.
+pub const script_limit = 4000
+
 /// How many a person has at once.
 pub const per_person = 100
 
@@ -56,6 +59,9 @@ pub type Draft {
     /// begins a new one.
     conversation: Option(String),
     plan: Plan,
+    /// A command that runs before the model. The model is called only when it
+    /// does not end with 0.
+    script: Option(String),
   )
 }
 
@@ -72,6 +78,7 @@ pub type Invalid {
   /// A single time that has passed, or an expression that never matches.
   NeverStarts
   InvalidHeader
+  InvalidScript
 }
 
 /// The expression gives no next time, or cannot be read.
@@ -111,6 +118,13 @@ pub fn checked(draft: Draft) -> Result(Draft, Invalid) {
       || string.length(draft.prompt) > prompt_limit
       || string.contains(draft.prompt, "\u{0}"),
     Error(InvalidPrompt),
+  )
+  let script = option.unwrap(draft.script, "-")
+  use <- bool.guard(
+    string.trim(script) == ""
+      || string.length(script) > script_limit
+      || string.contains(script, "\u{0}"),
+    Error(InvalidScript),
   )
   case draft.plan {
     Cron(expression:, ..) ->

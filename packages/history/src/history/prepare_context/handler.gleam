@@ -13,6 +13,7 @@ pub type Command {
     turn_id: String,
     limits: Limits,
     summary: Option(String),
+    said: List(String),
     exchanges: List(#(Int, List(String), String)),
   )
 }
@@ -43,6 +44,7 @@ pub fn handle(store: HistoryStore, command: Command) -> Result(Plan, Refusal) {
         events,
         command.limits,
         command.summary,
+        command.said,
         command.exchanges,
       ))
     [_, ..] -> Error(CallsOpen)
