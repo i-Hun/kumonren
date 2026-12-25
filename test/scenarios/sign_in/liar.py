@@ -131,7 +131,7 @@ def return_with(liar, browser, case):
     same(asked.get("code_challenge_method"), "S256", "PKCE")
     liar.nonce = asked["nonce"]
     return browser.open(f"{HUB}/auth/callback?" + urllib.parse.urlencode(
-        {"state": asked["state"], "code": case})).status
+        {"state": asked["state"], "code": case}))
 
 
 def scenario(stack):
@@ -139,15 +139,15 @@ def scenario(stack):
     with Liar(stack) as liar:
         stack.settings["KUMOREN_OIDC_ISSUER"] = ISSUER
         stack.compose("up", "--detach", "--wait", "hub")
-        stack.until(lambda: before.open(f"{HUB}/login/company").status == 303,
+        stack.until(lambda: before.ready(ISSUER),
                     "settings of the other provider in the hub")
         # Without this control every refusal below could have another reason.
         carol = Browser(stack)
-        same(return_with(liar, carol, "right"), 303, "a right token")
+        same(return_with(liar, carol, "right").status, 303, "a right token")
         same(carol.is_in(), True, "Carol")
         for case in WRONG:
             browser = Browser(stack)
-            same(return_with(liar, browser, case), 403, f"a wrong token: {case}")
+            return_with(liar, browser, case).sign_in_failure("refused", f"a wrong token: {case}")
             same(browser.is_in(), False, f"the browser with a wrong token: {case}")
         print(f"ok: {len(WRONG)} kinds of wrong tokens give no session")
 
