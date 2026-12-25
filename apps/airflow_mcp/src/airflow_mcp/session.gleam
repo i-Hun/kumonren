@@ -41,6 +41,26 @@ pub fn renewed(cookies: Cookies, headers: List(#(String, String))) -> Cookies {
   |> list.filter(fn(cookie) { cookie.1 != "" })
 }
 
+/// Whether Airflow 3 makes `_token` from a session of its pages. The auth manager
+/// for Keycloak has none.
+pub fn gives_tokens(cookies: Cookies) -> Bool {
+  let has = fn(name) { result.is_ok(list.key_find(cookies, name)) }
+  has("session") && !has("_access_token")
+}
+
+pub fn without_token(cookies: Cookies) -> Cookies {
+  list.filter(cookies, fn(cookie) { cookie.0 != "_token" })
+}
+
+/// How long a key made of these cookies may do without the next one. Keycloak
+/// ends a `_refresh_token` that nobody used for half an hour, unless told else.
+pub fn seconds(cookies: Cookies) -> Int {
+  case list.key_find(cookies, "_refresh_token") {
+    Ok(_) -> 600
+    Error(Nil) -> 3600
+  }
+}
+
 /// Airflow 3.0 reads `_token` only from the second header. The auth manager for
 /// Keycloak needs all its cookies, and the header would hide them.
 pub fn headers(cookies: Cookies) -> List(#(String, String)) {

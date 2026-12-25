@@ -4,6 +4,7 @@ import airflow_mcp/session.{type Cookies}
 import ffi
 import gleam/bit_array
 import gleam/bool
+import gleam/dynamic/decode
 import gleam/json.{type Json}
 import gleam/list
 import gleam/result
@@ -45,6 +46,8 @@ pub type Failure {
 
 const timeout_ms = 30_000
 
+pub const as_json = "application/json"
+
 pub fn ask(
   site: Site,
   send: Send,
@@ -52,6 +55,11 @@ pub fn ask(
   ask: Ask,
   accept: String,
 ) -> Result(#(Cookies, String), Failure) {
+  // The client would go up one level for two dots.
+  use <- bool.guard(
+    list.any(ask.path, list.contains(["", ".", ".."], _)),
+    Error(Refused(status: 404, text: "a name is empty or only dots")),
+  )
   let json = fn(body) { <<json.to_string(body):utf8>> }
   let method = case ask.method {
     Get -> ffi.HttpGet
@@ -68,8 +76,15 @@ pub fn ask(
     Ok(#(status, headers, body)) -> {
       let text = bit_array.to_string(body) |> result.unwrap("")
       case status {
-        _ if status >= 200 && status < 300 ->
-          Ok(#(session.renewed(cookies, headers), text))
+        _ if status >= 200 && status < 300 -> {
+          // The page of a sign-in in front of Airflow is no answer.
+          let is_whole =
+            accept != as_json || result.is_ok(json.parse(text, decode.dynamic))
+          case is_whole {
+            True -> Ok(#(session.renewed(cookies, headers), text))
+            False -> Error(Silent)
+          }
+        }
         401 -> Error(NotSignedIn)
         _ if status >= 500 -> Error(Silent)
         _ -> Error(Refused(status:, text:))
@@ -78,18 +93,37 @@ pub fn ask(
   }
 }
 
-/// Whether Airflow knows the session, with the cookies that it has now.
+/// The cookies that Airflow knows a person by.
+pub type Known {
+  Known(
+    now: Cookies,
+    /// What the next check needs. Without a `_token` that Airflow gives anew for
+    /// the session: it would work for the rest of its day after a sign-out.
+    later: Cookies,
+  )
+}
+
 pub fn check(
   site: Site,
   send: Send,
   cookies: Cookies,
-) -> Result(Cookies, Failure) {
+) -> Result(Known, Failure) {
   use <- bool.guard(cookies == [], Error(NotSignedIn))
-  let known = is_known(site, send, cookies)
-  use <- bool.guard(known != Error(NotSignedIn) || site.version == Two, known)
-  next_token(site, send, cookies)
-  |> result.replace_error(NotSignedIn)
-  |> result.try(is_known(site, send, _))
+  case site.version, session.gives_tokens(cookies) {
+    Three, True -> {
+      use set <- result.try(next_token(site, send, cookies))
+      let new = session.renewed([], set)
+      let gives_none = session.without_token(new) == new
+      use now <- result.map(is_known(site, send, session.renewed(cookies, set)))
+      case gives_none {
+        True -> Known(now:, later: now)
+        False -> Known(now:, later: session.without_token(now))
+      }
+    }
+    Three, False | Two, True | Two, False ->
+      is_known(site, send, cookies)
+      |> result.map(fn(now) { Known(now:, later: now) })
+  }
 }
 
 /// Airflow 2 says 403 both to somebody whom it does not know and to a person
@@ -101,7 +135,7 @@ fn is_known(
 ) -> Result(Cookies, Failure) {
   let asked =
     Ask(Get, ["dags"], [#("limit", "1")])
-    |> ask(site, send, cookies, _, "application/json")
+    |> ask(site, send, cookies, _, as_json)
   case asked {
     Ok(#(cookies, _)) -> Ok(cookies)
     Error(Refused(status: 403, ..)) | Error(NotSignedIn) -> Error(NotSignedIn)
@@ -110,23 +144,18 @@ fn is_known(
   }
 }
 
-/// The pages of Airflow 3.0 take `_token` out of the browser, and only this one
-/// gives another for the `session` that stays.
+/// In Airflow 3 `_token` lives for a day, and the pages of 3.0 take it out of the
+/// browser. For the `session` beside it this page gives another, in the headers
+/// of its answer. Where it gives none, the old one has to do.
 fn next_token(
   site: Site,
   send: Send,
   cookies: Cookies,
-) -> Result(Cookies, Nil) {
+) -> Result(List(#(String, String)), Failure) {
   let headers = [#("connection", "close"), ..session.headers(cookies)]
   case send(ffi.HttpGet, site.url <> "/auth/", headers, timeout_ms) {
-    Ok(#(_, headers, _)) -> {
-      let renewed = session.renewed(cookies, headers)
-      case renewed == cookies {
-        True -> Error(Nil)
-        False -> Ok(renewed)
-      }
-    }
-    Error(_) -> Error(Nil)
+    Ok(#(status, headers, _)) if status < 500 -> Ok(headers)
+    Ok(_) | Error(_) -> Error(Silent)
   }
 }
 

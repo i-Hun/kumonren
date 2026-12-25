@@ -110,7 +110,7 @@ fn call(
   // Airflow 3 knows a log only as JSON.
   let accept = case tool.answer == answer.Log && site.version == airflow.Two {
     True -> "text/plain"
-    False -> "application/json"
+    False -> airflow.as_json
   }
   case airflow.ask(site, send, cookies, ask, accept) {
     Ok(#(_, text)) -> Ok(answer.read(tool.answer, text))

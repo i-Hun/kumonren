@@ -1,6 +1,7 @@
 import airflow_mcp/airflow
 import airflow_mcp/router.{type Context, Context}
 import airflow_mcp/support
+import ffi
 import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/json
@@ -161,20 +162,74 @@ pub fn the_agent_hears_that_the_person_signed_out_test() -> Nil {
   assert string.contains(body, "\"isError\":true")
 }
 
-pub fn a_page_that_took_the_token_away_is_no_obstacle_test() -> Nil {
+/// Airflow 3 that knows only the token `new`, and gives it at `/auth/`.
+fn third(front: Result(ffi.HttpReply, ffi.HttpFailure)) -> Context {
   let knows = fn(_, url, headers, _) {
-    let has_token = list.key_find(headers, "authorization") == Ok("Bearer t2")
-    case string.ends_with(url, "/auth/"), has_token {
-      True, _ -> Ok(#(302, [#("set-cookie", "_token=t2; Path=/")], <<>>))
-      False, True -> Ok(#(200, [], <<"{}":utf8>>))
-      False, False -> Ok(#(401, [], <<>>))
+    let bearer = list.key_find(headers, "authorization")
+    case string.ends_with(url, "/auth/") {
+      True -> front
+      False if bearer == Ok("Bearer new") -> Ok(#(200, [], <<"{}":utf8>>))
+      False -> Ok(#(401, [], <<>>))
     }
   }
-  let context =
-    support.context(airflow.Three, process.new_subject(), dags)
-    |> fn(context) { Context(..context, send: knows) }
-  assert support.authorize(context, Some("session=ada"), [])
+  support.context(airflow.Three, process.new_subject(), dags)
+  |> fn(context) { Context(..context, send: knows) }
+}
+
+pub fn airflow_3_gives_the_next_token_for_a_session_test() -> Nil {
+  let gives = Ok(#(302, [#("set-cookie", "_token=new; Path=/")], <<>>))
+  let lead = fn(context, cookies) {
+    let #(address, query) =
+      support.authorize(context, Some(cookies), [#("signed_in", "yes")])
+      |> support.leads
+    assert address == support.hub
+    list.key_find(query, "error")
+  }
+  // The pages of 3.0 took the token away, or a day has passed.
+  assert lead(third(gives), "session=ada") == Error(Nil)
+  assert lead(third(gives), "session=ada; _token=old") == Error(Nil)
+  // Some versions give none there.
+  let nothing = Ok(#(302, [#("set-cookie", "session=ada; Path=/")], <<>>))
+  assert lead(third(nothing), "session=ada; _token=new") == Error(Nil)
+  assert lead(third(nothing), "session=ada; _token=old") == Ok("access_denied")
+  // No answer is not a sign-out: the hub would forget the key.
+  let silent = Ok("temporarily_unavailable")
+  assert lead(third(Error(ffi.HttpTimeout)), "session=ada") == silent
+  assert lead(third(Ok(#(503, [], <<>>))), "session=ada") == silent
+}
+
+pub fn a_sign_out_in_airflow_3_ends_the_key_test() -> Nil {
+  let gives = Ok(#(302, [#("set-cookie", "_token=new; Path=/")], <<>>))
+  let context = third(gives)
+  let #(_, query) =
+    support.authorize(context, Some("session=ada; _token=old"), [])
     |> support.leads
-    |> fn(leads) { leads.0 }
-    == support.hub
+  let assert Ok(code) = list.key_find(query, "code")
+  let refresh = field(support.exchange(context, code), "refresh_token")
+  let renew = fn(context) {
+    support.token(context, [
+      #("grant_type", "refresh_token"),
+      #("refresh_token", refresh),
+    ])
+  }
+  assert renew(context).0 == 200
+  // The token of the last key would still work, but it is not kept.
+  assert renew(third(Ok(#(302, [], <<>>))))
+    == #(400, "{\"error\":\"invalid_grant\"}")
+  Nil
+}
+
+pub fn a_key_of_keycloak_is_renewed_sooner_test() -> Nil {
+  let context = server()
+  let seconds = fn(cookies) {
+    let #(_, query) =
+      support.authorize(context, Some(cookies), []) |> support.leads
+    let assert Ok(code) = list.key_find(query, "code")
+    let assert #(200, body) = support.exchange(context, code)
+    let assert Ok(seconds) =
+      json.parse(body, decode.at(["expires_in"], decode.int))
+    seconds
+  }
+  assert seconds("session=ada") == 3600
+  assert seconds("_token=ada; _refresh_token=r") == 600
 }

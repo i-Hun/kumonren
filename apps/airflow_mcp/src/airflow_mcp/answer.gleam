@@ -1,6 +1,8 @@
 //// Answers of Airflow as an agent reads them: the fields that say something about
 //// the work, and the end of a log. Pure.
 
+import gleam/bit_array
+import gleam/bool
 import gleam/dict
 import gleam/dynamic/decode.{type Decoder}
 import gleam/int
@@ -18,8 +20,9 @@ pub type Shape {
   Log
 }
 
-/// Characters of a log. Its end says why a task failed.
-const log_limit = 20_000
+/// Bytes of a log. Its end says why a task failed, and the hub shows a model only
+/// the first 20000 of an answer.
+const log_limit = 19_000
 
 /// Airflow leaves out some fields in some versions. An answer of another shape
 /// goes on as it is.
@@ -93,16 +96,26 @@ fn log(text: String) -> String {
     |> decode.success
   }
   let lines = decode.list(decode.one_of(line, [decode.string]))
-  let text =
-    json.parse(text, decode.at(["content"], lines))
-    |> result.map(string.join(_, "\n"))
-    |> result.unwrap(text)
-  case string.length(text) > log_limit {
-    True ->
-      "[the beginning is left out]\n"
-      <> string.slice(text, -log_limit, log_limit)
-    False -> text
+  json.parse(text, decode.at(["content"], lines))
+  |> result.map(string.join(_, "\n"))
+  |> result.unwrap(text)
+  |> ending
+}
+
+fn ending(text: String) -> String {
+  let bytes = <<text:utf8>>
+  let size = bit_array.byte_size(bytes)
+  use <- bool.guard(size <= log_limit, text)
+  let from = fn(start) {
+    bit_array.slice(bytes, start, size - start)
+    |> result.try(bit_array.to_string)
   }
+  // A letter has up to four bytes, and the cut may be inside of one.
+  let start = size - log_limit
+  let end =
+    list.find_map([start, start + 1, start + 2, start + 3], from)
+    |> result.unwrap("")
+  "[the beginning is left out]\n" <> end
 }
 
 fn exception() -> Decoder(String) {

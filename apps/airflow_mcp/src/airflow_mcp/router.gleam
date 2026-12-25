@@ -43,8 +43,8 @@ const code_seconds = 60
 /// Of the name of a server in the hub.
 const server_characters = "abcdefghijklmnopqrstuvwxyz0123456789-"
 
-/// After it the hub asks for the next key, and the session is checked.
-const access_seconds = 3600
+/// The hub takes no longer key.
+const key_limit = 8192
 
 /// A call may begin with a key that is about to end.
 const grace_seconds = 60
@@ -99,7 +99,7 @@ fn authorize(request: Request, context: Context) -> Response {
   )
   let cookies = request.get_cookies(request) |> session.pick
   case airflow.check(context.site, context.send, cookies) {
-    Ok(cookies) -> {
+    Ok(airflow.Known(now: cookies, ..)) -> {
       let until = context.now() + code_seconds
       case
         session.seal(
@@ -127,16 +127,16 @@ fn authorize(request: Request, context: Context) -> Response {
           let next = uri.query_to_string([#("next", back)])
           wisp.redirect(context.base_path <> context.login_path <> "?" <> next)
         }
-        _ -> refused(return_to, given("state"))
+        _ -> without(return_to, given("state"), "access_denied")
       }
     Error(airflow.Refused(..)) | Error(airflow.Silent) ->
-      page(503, "Airflow gives no answer. Go back and try again.")
+      without(return_to, given("state"), "temporarily_unavailable")
   }
 }
 
 /// The hub goes on without this server.
-fn refused(return_to: String, state: String) -> Response {
-  [#("error", "access_denied"), #("state", state)]
+fn without(return_to: String, state: String, reason: String) -> Response {
+  [#("error", reason), #("state", state)]
   |> uri.query_to_string
   |> string.append(return_to <> "?", _)
   |> wisp.redirect
@@ -164,7 +164,7 @@ fn token(request: Request, context: Context) -> Response {
     Error(code) -> problem(400, code)
     Ok(cookies) ->
       case airflow.check(context.site, context.send, cookies) {
-        Ok(cookies) -> grant(context, cookies)
+        Ok(known) -> grant(context, known)
         Error(airflow.NotSignedIn) -> problem(400, "invalid_grant")
         Error(airflow.Refused(..)) | Error(airflow.Silent) ->
           problem(503, "temporarily_unavailable")
@@ -172,34 +172,43 @@ fn token(request: Request, context: Context) -> Response {
   }
 }
 
-fn grant(context: Context, cookies: Cookies) -> Response {
+fn grant(context: Context, known: airflow.Known) -> Response {
   let Context(sealer:, now:, ..) = context
+  let seconds = session.seconds(known.now)
   let sealed = {
     use access <- result.try(session.seal(
       sealer,
       session.Access,
-      cookies,
-      until: now() + access_seconds + grace_seconds,
+      known.now,
+      until: now() + seconds + grace_seconds,
     ))
     use refresh <- result.map(session.seal(
       sealer,
       session.Refresh,
-      cookies,
+      known.later,
       until: now() + refresh_seconds,
     ))
     #(access, refresh)
   }
   case sealed {
     Error(Nil) -> problem(500, "server_error")
-    Ok(#(access, refresh)) ->
+    Ok(#(access, refresh)) -> {
+      case string.length(access) > key_limit {
+        True ->
+          wisp.log_error(
+            "the cookies of a person in Airflow are too long for the hub",
+          )
+        False -> Nil
+      }
       json.object([
         #("access_token", json.string(access)),
         #("refresh_token", json.string(refresh)),
         #("token_type", json.string("Bearer")),
-        #("expires_in", json.int(access_seconds)),
+        #("expires_in", json.int(seconds)),
       ])
       |> answer(200)
       |> wisp.set_header("cache-control", "no-store")
+    }
   }
 }
 

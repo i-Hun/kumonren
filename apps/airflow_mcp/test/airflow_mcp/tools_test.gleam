@@ -1,6 +1,7 @@
 import airflow_mcp/airflow.{type Version, Three, Two}
 import airflow_mcp/session
 import airflow_mcp/support.{type Asked, Asked}
+import gleam/bit_array
 import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/json.{type Json}
@@ -138,10 +139,12 @@ pub fn a_log_is_text_and_keeps_its_end_test() -> Nil {
       "{\"content\":[{\"event\":\"Task failed\",\"error_detail\":[{\"exc_type\":\"ValueError\",\"exc_value\":\"no table\",\"frames\":[{\"filename\":\"a.py\",\"lineno\":3,\"name\":\"count\"}]}]}]}",
     )
     == "Task failed\n  a.py, line 3, in count\nValueError: no table"
-  let long = log(Two, string.repeat("x", 30_000) <> "the reason")
-  assert string.starts_with(long, "[the beginning is left out]")
-  assert string.ends_with(long, "the reason")
-  assert string.length(long) < 20_100
+  use letter <- list.each(["x", "ж", "€", "🦉"])
+  let long = log(Two, string.repeat(letter, 30_000) <> "the reason")
+  assert string.starts_with(long, "[the beginning is left out]\n" <> letter)
+  assert string.ends_with(long, letter <> "the reason")
+  // The hub cuts what is longer, at the end.
+  assert bit_array.byte_size(<<long:utf8>>) <= 20_000
 }
 
 pub fn the_agent_hears_why_nothing_happened_test() -> Nil {
@@ -152,6 +155,12 @@ pub fn the_agent_hears_why_nothing_happened_test() -> Nil {
   assert text == "Airflow refused it with status 404: no DAG a"
   let assert #(_, text, True) = call(Two, "start_run", dag, #(502, ""))
   assert string.contains(text, "may have happened")
+  let assert #(_, text, True) =
+    call(Two, "start_run", dag, #(200, "<html>Sign in</html>"))
+  assert string.contains(text, "may have happened")
+  let assert #(Error(Nil), text, True) =
+    call(Two, "read_dag", [#("dag_id", json.string(".."))], #(200, "{}"))
+  assert string.contains(text, "only dots")
   let assert #(asked, text, True) = call(Two, "read_dag", [], #(200, "{}"))
   assert asked == Error(Nil)
   assert string.starts_with(text, "Wrong arguments. ")
