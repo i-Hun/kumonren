@@ -46,7 +46,7 @@ pub fn a_text_is_checked_before_it_is_published_test() -> Nil {
   assert problem("2026-07-28", "2024-11-05")
     == "protocol: expected 2026-07-28 or 2025-11-25, found String"
   assert problem("\"ask\"", "\"never\"")
-    == "tools.1.mode: expected allow or ask, found String"
+    == "tools.1.mode: expected allow, ask or ask_alone, found String"
   let address = problem("https://crm.example/mcp", _)
   // The gateway puts its own environment in the place of a name after `$`.
   assert address("https://crm.example/$SECRET") == not_plain
