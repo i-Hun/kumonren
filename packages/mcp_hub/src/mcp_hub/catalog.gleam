@@ -29,8 +29,17 @@ pub type Protocol {
 
 pub type Mode {
   Allow
-  /// A person is asked about each call.
+  /// A person is asked about each call, or once about a list.
   Ask
+  /// For what cannot be taken back: a list holds nothing beside this tool.
+  AskAlone
+}
+
+pub fn asks(tool: Tool) -> Bool {
+  case tool.mode {
+    Allow -> False
+    Ask | AskAlone -> True
+  }
 }
 
 /// Whose key a server gets.
@@ -268,10 +277,10 @@ fn server_decoder() -> Decoder(Server) {
   use url <- decode.field("url", decode.string)
   use protocol <- decode.field(
     "protocol",
-    one_of("2026-07-28 or 2025-11-25", #("2026-07-28", Stateless), #(
-      "2025-11-25",
-      WithSession,
-    )),
+    one_of("2026-07-28 or 2025-11-25", Stateless, [
+      #("2026-07-28", Stateless),
+      #("2025-11-25", WithSession),
+    ]),
   )
   use key <- decode.field("key", key_decoder())
   use description <- decode.field("description", decode.string)
@@ -316,7 +325,11 @@ fn tool_decoder() -> Decoder(Tool) {
   use output <- decode.field("output_schema", mcp_calls.output_schema_decoder())
   use mode <- decode.field(
     "mode",
-    one_of("allow or ask", #("allow", Allow), #("ask", Ask)),
+    one_of("allow, ask or ask_alone", Ask, [
+      #("allow", Allow),
+      #("ask", Ask),
+      #("ask_alone", AskAlone),
+    ]),
   )
   use opens <- decode.optional_field(
     "opens",
@@ -342,14 +355,13 @@ fn tool_decoder() -> Decoder(Tool) {
 
 fn one_of(
   expected: String,
-  first: #(String, a),
-  second: #(String, a),
+  zero: a,
+  choices: List(#(String, a)),
 ) -> Decoder(a) {
   use text <- decode.then(decode.string)
-  case text == first.0, text == second.0 {
-    True, _ -> decode.success(first.1)
-    _, True -> decode.success(second.1)
-    _, _ -> decode.failure(first.1, expected)
+  case list.key_find(choices, text) {
+    Ok(value) -> decode.success(value)
+    Error(Nil) -> decode.failure(zero, expected)
   }
 }
 
