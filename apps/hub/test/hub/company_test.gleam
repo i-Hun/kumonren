@@ -115,13 +115,10 @@ pub fn the_callback_path_is_a_setting_test() -> Nil {
   assert redirect_uri([#(callback, ""), ..settings])
     == Ok(host <> "/auth/callback")
   use path <- list.each([
-    "/oauth2/callback",
-    "/oidc/callback/",
-    "/A-z_0.9~",
+    "/oauth2/callback", "/oidc/callback/", "/A-z_0.9~",
     // Neighbours of the paths that the hub serves.
-    "/login/oauth2/code/acme",
-    "/api/auth/callback/acme",
-    "/teams/oauth2/callback",
+    "/login/oauth2/code/acme", "/api/auth/callback/acme",
+    "/teams/oauth2/callback", "/login", "/logout", "/ask", "/login/accounts",
   ])
   assert redirect_uri([#(callback, path), ..settings]) == Ok(host <> path)
 }
@@ -153,8 +150,8 @@ pub fn a_callback_path_that_is_not_plain_is_refused_test() -> Nil {
 
 pub fn a_callback_path_that_the_hub_serves_is_refused_test() -> Nil {
   use path <- list.each([
-    "/login", "/login/", "/login/company", "/login/background", "/background",
-    "/logout", "/session/callback", "/teams/x", "/app/callback",
+    "/login/company", "/login/background", "/background", "/mattermost",
+    "/session/callback", "/teams", "/teams/x", "/app/callback",
     "/api/v1/callback", "/healthz", "/.well-known/jwks.json",
     "/internal/v1/turns/claim",
   ])

@@ -81,8 +81,8 @@ pub fn me(caller: Caller) -> Response {
   )
 }
 
-/// Like the page, it needs no session that still lives and no provider: the form
-/// key comes from the cookie, and a repeat ends nothing twice.
+/// Sign-out needs no live session or provider: the form key comes from the
+/// cookie, and a repeat ends nothing twice.
 pub fn sign_out(request: Request, context: Context) -> Response {
   let ended = {
     use shown <- result.try(api_caller.shown(request, context, target))

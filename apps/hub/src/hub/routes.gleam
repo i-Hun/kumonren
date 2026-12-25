@@ -5,8 +5,8 @@
 pub type Route {
   PublicApi(path: List(String))
   WebUi(path: List(String))
-  /// A page of `hub/ui`.
-  Page
+  Bookmark(address: String)
+  CompanySignIn
   /// Where the provider of an MCP server sends the browser of a person back.
   ConnectionCallback(server: String)
   Health
@@ -21,22 +21,13 @@ pub fn find(path: List(String)) -> Result(Route, Nil) {
     // First, so that no other clause can serve a public route.
     ["api", "v1", ..path] -> Ok(PublicApi(path:))
     ["app", ..path] -> Ok(WebUi(path:))
-    []
-    | ["login"]
-    | ["login", "company"]
-    | ["login", "accounts"]
-    | ["login", "background"]
-    | ["logout"]
-    | ["ask"]
-    | ["style.css"]
-    | ["mattermost"]
-    | ["background"]
-    | ["teams"]
-    | ["teams", _]
-    | ["session", _]
-    | ["session", _, "turns", _, "stop"]
-    | ["session", _, "turns", _, "approvals", _]
-    | ["session", _, "turns", _, "questions", _] -> Ok(Page)
+    [] -> Ok(Bookmark("/app/"))
+    ["session", name] -> Ok(Bookmark("/app/c/" <> name))
+    ["teams"] -> Ok(Bookmark("/app/teams"))
+    ["teams", team] -> Ok(Bookmark("/app/teams/" <> team))
+    ["mattermost"] -> Ok(Bookmark("/app/mattermost"))
+    ["background"] -> Ok(Bookmark("/app/background"))
+    ["login", "company"] | ["login", "background"] -> Ok(CompanySignIn)
     ["connections", "callback", server] -> Ok(ConnectionCallback(server:))
     ["healthz"] -> Ok(Health)
     [".well-known", "jwks.json"] -> Ok(PublicKeys)

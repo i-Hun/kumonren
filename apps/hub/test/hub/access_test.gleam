@@ -12,7 +12,6 @@ import hub/access
 import hub/config
 import hub/context.{type Context, Context}
 import hub/launcher_setting
-import hub/pages
 import hub/router
 import hub/session_api
 import hub/support
@@ -38,7 +37,7 @@ fn someone(name: String) -> Person {
   )
 }
 
-/// What the pages do with a message of a signed-in person.
+/// A message of a signed-in person, in their own sandbox.
 fn ask(
   ctx: Context,
   person: Person,
@@ -57,14 +56,7 @@ fn ask(
 fn read(ctx: Context, person: Person, name: String) -> #(Int, String) {
   let response = {
     use id <- access.require_conversation(ctx, person, name)
-    let visit = people.Visit(person:, form_key: "f")
-    session_api.with_session(ctx, id, pages.session(
-      visit,
-      name,
-      "k",
-      support.nothing_shown(),
-      _,
-    ))
+    session_api.read_session(ctx, id, name)
   }
   #(response.status, simulate.read_body(response))
 }
@@ -365,8 +357,7 @@ pub fn without_an_answer_the_turn_goes_on_later_test() -> Nil {
   end(ctx, id)
 }
 
-/// Every route that serves people. A new one has to be added here, and then it
-/// needs an answer for a foreign conversation.
+/// The conversation routes require a caller, even for an unsupported method.
 pub fn every_route_asks_who_it_is_test() -> Nil {
   use ctx <- with_hub
   let empty = [#("text", json.string("x"))]
@@ -374,10 +365,9 @@ pub fn every_route_asks_who_it_is_test() -> Nil {
     #(Post, "/api/v1/sessions/s-1/messages"),
     #(Get, "/api/v1/sessions/s-1"),
     #(Post, "/api/v1/sessions/s-1/turns/t-1/stop"),
+    #(Post, "/api/v1/sessions/s-1/turns/t-1/approvals/a-1"),
+    #(Post, "/api/v1/sessions/s-1/turns/t-1/questions/q-1"),
     #(Get, "/api/v1/me"),
-    #(Post, "/ask"),
-    #(Get, "/session/s-1"),
-    #(Post, "/session/s-1/turns/t-1/stop"),
   ])
   let request =
     simulate.request(method, path) |> simulate.json_body(json.object(empty))

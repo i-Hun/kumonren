@@ -15,7 +15,7 @@ import people
 pub type Problem {
   Missing(name: String)
   Invalid(name: String)
-  /// The path belongs to another page of the hub.
+  /// The path belongs to another route of the hub.
   Served(name: String)
 }
 

@@ -111,7 +111,7 @@ pub fn read_session(
   }
 }
 
-pub fn with_session(
+fn with_session(
   context: Context,
   session_id: String,
   render: fn(List(Priced)) -> Response,
@@ -132,7 +132,7 @@ pub fn with_session(
   }
 }
 
-pub type Priced {
+type Priced {
   Priced(
     entry: sessions.Entry,
     cost: usage.TurnCost,

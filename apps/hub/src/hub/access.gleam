@@ -1,7 +1,6 @@
 //// May a person use a conversation or a turn. The one place that answers it, for
-//// the pages, the API, the event stream and the engine that works for the
-//// person. Something that a person may not use looks to them as if it did not
-//// exist.
+//// the API, the event stream and the engine that works for the person.
+//// Something that a person may not use looks to them as if it did not exist.
 ////
 //// A person knows a conversation by its name in the address. Everything after
 //// the check uses the id that the check gives.

@@ -60,11 +60,12 @@ def signed_in(stack, name):
 
 def a_person_signs_in(stack):
     ada = Browser(stack)
-    first = ada.open(f"{HUB}/")
-    check('href="/login/company"' in first.text and "<form" not in first.text, "the first page")
+    same(ada.open(f"{HUB}/").location, "/app/", "the first page")
+    same(json.loads(ada.open(f"{HUB}/api/v1/sign-in").text),
+         {"kind": "company", "path": "/login/company?to=app"}, "only company sign-in")
     back = ada.sign_in("ada", PASSWORDS["ada"])
-    page = ada.open(f"{HUB}/")
-    check("Signed in as Ada Example" in page.text, "the page does not know Ada")
+    me = json.loads(ada.open(f"{HUB}/api/v1/me").text)
+    same(me["person"]["name"], "Ada Example", "the person signed in")
     same(stack.sql("select count(*) from people.person where issuer <> 'local'"), ["1"], "people")
 
     # Again from another browser: the same person, and one more session.
@@ -127,7 +128,9 @@ def a_silent_provider(stack, ada):
     # token, and the person would have to sign in again.
     stack.compose("stop", "keycloak")
     try:
-        ada.open(f"{HUB}/").sign_in_failure("no_answer", "without an answer of Keycloak")
+        reply = ada.open(f"{HUB}/api/v1/me")
+        same((reply.status, json.loads(reply.text)), (503, {"error": "try_again"}),
+             "without an answer of Keycloak")
     finally:
         stack.compose("start", "keycloak")
     stack.until(lambda: ada.is_in() is True, "session after the return of Keycloak")
@@ -135,10 +138,9 @@ def a_silent_provider(stack, ada):
 
 
 def ask(stack, person, question):
-    """Asks in a new conversation, as the form of the first page does."""
-    page = person.open(f"{HUB}/")
-    fields = {name: page.field(name) for name in ("csrf", "id", "key")}
-    same(person.open(f"{HUB}/ask", fields | {"question": question}).status, 303, question)
+    """Asks in a new conversation with the form key of this browser."""
+    keys.Person(person, "Ada").api("POST", f"sessions/{secrets.token_hex(16)}/messages",
+                                   {"text": question}, 202)
     # Older than the hub takes without a question to Keycloak.
     stack.sql("update people.person set confirmed_at = confirmed_at - interval '1 hour'")
 
@@ -183,7 +185,7 @@ def access_is_taken_away(stack, ada, other):
     same(stack.sql(GRANTS), ["0"], "the grant of Ada after the refusal")
     stack.quarter_passes()
     same(ada.is_in(), False, "Ada after Keycloak disabled the account")
-    same(ada.open(f"{HUB}/session/any").status, 401, "a page of Ada")
+    same(ada.open(f"{HUB}/api/v1/sessions/any").status, 401, "a conversation of Ada")
     same(other.is_in(), False, "the other browser of Ada")
     same(stack.sql("select confirmed_at is null from people.person where name like 'Ada%'"),
          ["t"], "the word of the provider for work without a browser")
@@ -227,10 +229,11 @@ class Keycloak:
 
 def sign_out(stack, bob):
     stolen = dict(bob.cookies["hub.test"])
-    page = bob.open(f"{HUB}/")
-    same(bob.open(f"{HUB}/logout", {"csrf": "wrong"}).status, 403, "a foreign form")
+    key = keys.Person(bob, "Bob").form_key
+    url = f"{HUB}/api/v1/browser-session"
+    same(bob.send("DELETE", url, more={"x-form-key": "wrong"}).status, 403, "a foreign form")
     same(bob.is_in(), True, "after a foreign form")
-    same(bob.open(f"{HUB}/logout", {"csrf": page.field("csrf")}).status, 303, "sign-out")
+    same(bob.send("DELETE", url, more={"x-form-key": key}).status, 204, "sign-out")
     same(bob.is_in(), False, "after the sign-out")
     bob.cookies["hub.test"] = stolen
     same(bob.is_in(), False, "the old cookie")

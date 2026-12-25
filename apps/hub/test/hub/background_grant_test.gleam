@@ -1,22 +1,24 @@
 //// The background grant in the browser: the second way to the provider right
-//// after a sign-in, and the page where a person withdraws it.
+//// after a sign-in, and the API where a person withdraws it.
 
 import gleam/bit_array
 import gleam/crypto
 import gleam/erlang/process.{type Subject}
-import gleam/http.{Get, Post}
+import gleam/http.{Get, Put}
 import gleam/http/response
+import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import gleam/uri
+import hub/api_session_support
 import hub/company_people
 import hub/context.{type Context, Context, Mattermost}
 import hub/router
 import hub/support
 import mattermost
 import people
-import wisp.{type Response}
+import wisp.{type Request, type Response}
 import wisp/simulate
 
 const session_cookie = "__Host-kumoren"
@@ -119,7 +121,7 @@ pub fn a_sign_in_brings_a_grant_without_a_question_test() -> Nil {
   let #(attempt, state) = sent(first, company_people.silent_page)
   assert grant(ctx, session) == people.Absent
   let second = return(ctx, [session, attempt], state, "good")
-  assert location(second) == "/"
+  assert location(second) == "/app/"
   assert list.any(second.headers, fn(header) {
     string.starts_with(header.1, attempt_cookie <> "=")
     && string.contains(header.1, "Max-Age=0")
@@ -129,7 +131,7 @@ pub fn a_sign_in_brings_a_grant_without_a_question_test() -> Nil {
   assert !list.any(second.headers, fn(header) {
     string.starts_with(header.1, session_cookie <> "=")
   })
-  assert location(signed_in(ctx)) == "/"
+  assert location(signed_in(ctx)) == "/app/"
 }
 
 /// A provider that needs the consent of the person refused the silent request.
@@ -149,20 +151,19 @@ pub fn a_person_who_chose_it_may_be_asked_by_the_provider_test() -> Nil {
   assert grant(ctx, session) == people.Absent
   let #(attempt, state) =
     get(ctx, "/login/background", [session]) |> sent(company_people.grant_page)
-  assert location(return(ctx, [session, attempt], state, "good")) == "/"
+  assert location(return(ctx, [session, attempt], state, "good"))
+    == "/app/background"
   assert grant(ctx, session) == people.Given
 }
 
 pub fn no_grant_is_asked_for_without_a_surface_that_needs_it_test() -> Nil {
   let ctx = Context(..company(process.new_subject()), mattermost: None)
   let response = signed_in(ctx)
-  assert location(response) == "/"
+  assert location(response) == "/app/"
   assert grant(ctx, cookie(response, session_cookie)) == people.Absent
 }
 
-/// The way to the provider for the grant does not forget where the sign-in
-/// began, whatever the provider answers there.
-pub fn a_sign_in_of_the_new_interface_ends_there_after_the_grant_test() -> Nil {
+pub fn a_sign_in_with_to_app_ends_at_home_after_the_grant_test() -> Nil {
   use #(code, granted) <- list.each([
     #("good", people.Given),
     #("denied", people.Absent),
@@ -186,9 +187,9 @@ pub fn a_failed_grant_leaves_the_person_signed_in_test() -> Nil {
   let first = signed_in(ctx)
   let session = cookie(first, session_cookie)
   let #(attempt, state) = sent(first, company_people.silent_page)
-  assert location(return(ctx, [session, attempt], state, code)) == "/"
+  assert location(return(ctx, [session, attempt], state, code)) == "/app/"
   assert grant(ctx, session) == people.Absent
-  assert get(ctx, "/", [session]).status == 200
+  assert get(ctx, "/api/v1/me", [session]).status == 200
 }
 
 pub fn an_error_of_the_provider_leaves_the_person_signed_in_test() -> Nil {
@@ -200,7 +201,7 @@ pub fn an_error_of_the_provider_leaves_the_person_signed_in_test() -> Nil {
   let query =
     uri.query_to_string([#("state", state), #("error", "login_required")])
   let second = get(ctx, callback(ctx) <> query, [session, attempt])
-  assert location(second) == "/"
+  assert location(second) == "/app/"
   assert grant(ctx, session) == people.Absent
   assert process.receive(codes, 0) == Ok("good")
   assert process.receive(codes, 0) == Error(Nil)
@@ -210,7 +211,7 @@ pub fn an_attempt_for_a_grant_is_no_sign_in_test() -> Nil {
   let ctx = company(process.new_subject())
   let #(attempt, state) = sent(signed_in(ctx), company_people.silent_page)
   let response = return(ctx, [attempt], state, "good")
-  assert location(response) == "/"
+  assert location(response) == "/app/"
   assert !list.any(response.headers, fn(header) {
     string.starts_with(header.1, session_cookie <> "=")
   })
@@ -227,23 +228,18 @@ pub fn an_attempt_to_sign_in_brings_no_grant_test() -> Nil {
   assert grant(ctx, session) == people.Absent
 }
 
-fn change(ctx: Context, session: String, action: String) -> Response {
-  let page = simulate.read_body(get(ctx, "/background", [session]))
-  let assert Ok(#(_, rest)) =
-    string.split_once(page, "name=\"csrf\" type=\"hidden\" value=\"")
-  let assert Ok(#(csrf, _)) = string.split_once(rest, "\"")
-  post(ctx, session, [#("csrf", csrf), #("action", action)])
+const background_path = "/api/v1/background"
+
+fn change(session: String, allowed: Bool) -> Request {
+  simulate.request(Put, background_path)
+  |> api_session_support.with_cookie(session)
+  |> simulate.json_body(json.object([#("allowed", json.bool(allowed))]))
 }
 
-fn post(
-  ctx: Context,
-  session: String,
-  fields: List(#(String, String)),
-) -> Response {
-  simulate.request(Post, "/background")
-  |> simulate.header("cookie", session)
-  |> simulate.form_body(fields)
-  |> router.handle(ctx)
+fn shown(ctx: Context, session: String) -> String {
+  let response = get(ctx, background_path, [session])
+  assert response.status == 200
+  support.text_of(simulate.read_body(response), "grant")
 }
 
 pub fn a_person_withdraws_the_grant_and_allows_it_again_test() -> Nil {
@@ -252,44 +248,53 @@ pub fn a_person_withdraws_the_grant_and_allows_it_again_test() -> Nil {
   let session = cookie(first, session_cookie)
   let #(attempt, state) = sent(first, company_people.silent_page)
   let _ = return(ctx, [session, attempt], state, "good")
-  let front = simulate.read_body(get(ctx, "/", [session]))
-  assert string.contains(front, "href=\"/background\"")
-  assert location(change(ctx, session, "withdraw")) == "/background"
+  let me = get(ctx, "/api/v1/me", [session])
+  let key = support.text_of(simulate.read_body(me), "form_key")
+  let allow = fn(allowed) {
+    change(session, allowed)
+    |> api_session_support.with_key(key)
+    |> router.handle(ctx)
+  }
+  assert shown(ctx, session) == "given"
+  assert allow(False).status == 204
   assert grant(ctx, session) == people.Withdrawn
   // Neither a sign-in nor a link from elsewhere brings it back.
-  assert location(signed_in(ctx)) == "/"
-  assert location(get(ctx, "/login/background", [session])) == "/background"
-  let page = simulate.read_body(get(ctx, "/background", [session]))
-  assert !string.contains(page, "/login/background")
-  assert location(change(ctx, session, "allow")) == "/background"
-  let page = simulate.read_body(get(ctx, "/background", [session]))
-  assert string.contains(page, "href=\"/login/background\"")
+  assert location(signed_in(ctx)) == "/app/"
+  assert location(get(ctx, "/login/background", [session])) == "/app/background"
+  assert shown(ctx, session) == "withdrawn"
+  assert allow(True).status == 204
+  assert shown(ctx, session) == "absent"
   let #(attempt, state) =
     get(ctx, "/login/background", [session]) |> sent(company_people.grant_page)
-  assert location(return(ctx, [session, attempt], state, "good")) == "/"
+  assert location(return(ctx, [session, attempt], state, "good"))
+    == "/app/background"
   assert grant(ctx, session) == people.Given
 }
 
 pub fn only_the_form_of_the_person_changes_the_grant_test() -> Nil {
   let ctx = company(process.new_subject())
   let session = cookie(signed_in(ctx), session_cookie)
-  use fields <- list.each([[], [#("csrf", "wrong")]])
-  let response = post(ctx, session, [#("action", "withdraw"), ..fields])
-  assert response.status == 403
+  let request = change(session, False)
+  use request <- list.each([
+    request,
+    api_session_support.with_key(request, "wrong"),
+  ])
+  assert support.send(ctx, request)
+    == #(403, "{\"error\":\"invalid_form_key\"}")
   assert grant(ctx, session) == people.Absent
 }
 
 pub fn the_grant_needs_a_session_and_a_company_test() -> Nil {
   let ctx = company(process.new_subject())
-  assert get(ctx, "/background", []).status == 401
-  assert get(ctx, "/login/background", []).status == 401
+  assert get(ctx, background_path, []).status == 401
+  assert location(get(ctx, "/login/background", [])) == "/app/"
   let local = Context(..ctx, company: None)
-  assert get(local, "/background", []).status == 404
+  let browser = api_session_support.sign_in(local)
+  assert get(local, background_path, [browser.cookie]).status == 404
   assert get(local, "/login/background", []).status == 404
 }
 
-/// Somebody who began at the page of the new interface comes back to it.
-pub fn a_grant_asked_for_in_the_new_interface_ends_there_test() -> Nil {
+pub fn a_grant_asked_for_with_to_app_ends_at_background_test() -> Nil {
   let ctx = company(process.new_subject())
   let session = cookie(signed_in(ctx), session_cookie)
   let #(attempt, state) =

@@ -2,6 +2,7 @@
 
 import gleam/http
 import gleam/http/response
+import gleam/option.{None, Some}
 import hub/claim_api
 import hub/connections_api
 import hub/context.{type Context}
@@ -14,10 +15,10 @@ import hub/record
 import hub/routes
 import hub/sandbox_operations
 import hub/send
+import hub/sign_in
 import hub/skill_turn_api
 import hub/tasks_api
 import hub/turn_end
-import hub/ui
 import hub/web_ui
 import identity
 import wisp.{type Request, type Response}
@@ -42,7 +43,14 @@ pub fn handle(request: Request, context: Context) -> Response {
   case routes.find(path) {
     Ok(routes.PublicApi(path:)) -> public_api.handle(request, context, path)
     Ok(routes.WebUi(path:)) -> web_ui.handle(request, context.web_ui, path)
-    Ok(routes.Page) -> ui.handle(request, context)
+    Ok(routes.Bookmark(address:)) -> {
+      use <- wisp.require_method(request, http.Get)
+      case context.web_ui {
+        None -> wisp.not_found()
+        Some(_) -> wisp.redirect(address)
+      }
+    }
+    Ok(routes.CompanySignIn) -> sign_in.handle(request, context)
     Ok(routes.ConnectionCallback(server:)) ->
       connections_api.finish(request, context, server)
     Ok(routes.Health) -> wisp.ok()
@@ -100,7 +108,8 @@ pub fn handle(request: Request, context: Context) -> Response {
       }
     }
     // The settings choose this path, and `hub/company` lets none of the above.
-    Error(Nil) if path == context.callback_path -> ui.handle(request, context)
+    Error(Nil) if path == context.callback_path ->
+      sign_in.handle(request, context)
     Error(Nil) -> wisp.not_found()
   }
 }

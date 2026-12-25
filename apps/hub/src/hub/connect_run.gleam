@@ -1,20 +1,20 @@
 //// After the sign-in of a company the hub connects a person to all servers that
 //// want a key of theirs, one after another. A signed cookie says that it is on the
-//// way, which servers were tried and where the browser goes in the end. Only a
-//// sign-in sets it.
+//// way and which servers were tried. Only a sign-in sets it.
 
 import gleam/bool
-import gleam/list
 import gleam/option
 import gleam/result
 import gleam/string
-import hub/attempt_cookie.{type Home, AwayPage, NewInterface, OldPages}
+import hub/attempt_cookie
 import hub/context.{type Context}
 import hub/cookies
 import wisp.{type Request, type Response}
 
 /// Where it goes on after each server.
-pub const path = "/login/accounts"
+pub const path = "/app/accounts"
+
+pub const home = "/app/"
 
 const name = "kumoren_accounts"
 
@@ -24,45 +24,40 @@ const seconds = 600
 /// So long the browser remembers where it stopped.
 const remembered_seconds = 2_592_000
 
-pub type Run {
-  Run(home: Home, tried: List(String))
-}
-
 /// The local user has no sign-in that a provider could know.
-pub fn is_possible(ctx: Context) -> Bool {
+fn is_possible(ctx: Context) -> Bool {
   let callback = option.then(ctx.mcp, fn(mcp) { mcp.callback })
   option.is_some(ctx.company) && option.is_some(callback)
 }
 
-/// The page after the sign-in.
-pub fn after(accounts: Bool, home: Home) -> String {
-  use <- bool.guard(accounts, path)
-  attempt_cookie.first_page(home)
-}
-
+/// The next page after a sign-in, possibly by way of a silent grant.
 pub fn begin(
-  response: Response,
   request: Request,
   ctx: Context,
-  home: Home,
+  next: fn(String) -> Response,
 ) -> Response {
-  use <- bool.guard(!is_possible(ctx), response)
-  // The last provider of a way without an end did not send the browser back. It
-  // may be broken, so it has no turn this time.
-  let tried = case cookies.signed(request, ctx, name) |> result.map(open) {
-    Ok(Run(tried: [last, ..], ..)) -> [last]
-    Ok(Run(tried: [], ..)) | Error(Nil) -> []
+  use <- bool.lazy_guard(!is_possible(ctx), fn() { next(home) })
+  // A provider that never sent the browser back may be broken. Skip it once,
+  // even when the previous run has expired.
+  let tried = case cookies.signed(request, ctx, name) {
+    Ok(stamped) -> {
+      let value = string.split_once(stamped, ":") |> result.unwrap(#("", ""))
+      case parse(value.1) {
+        [last, ..] -> [last]
+        [] -> []
+      }
+    }
+    Error(Nil) -> []
   }
-  keep(response, request, Run(home:, tried:))
+  keep(next(path), request, tried)
 }
 
-pub fn keep(response: Response, request: Request, run: Run) -> Response {
-  let home = case run.home {
-    OldPages -> ""
-    NewInterface -> "app"
-    AwayPage -> "away"
-  }
-  let value = string.join([home, ..run.tried], ",")
+pub fn keep(
+  response: Response,
+  request: Request,
+  tried: List(String),
+) -> Response {
+  let value = string.join(tried, ",")
   cookies.put(
     response,
     request,
@@ -73,27 +68,18 @@ pub fn keep(response: Response, request: Request, run: Run) -> Response {
   )
 }
 
-pub fn read(request: Request, ctx: Context) -> Result(Run, Nil) {
+pub fn read(request: Request, ctx: Context) -> Result(List(String), Nil) {
   cookies.signed(request, ctx, name)
   |> result.try(attempt_cookie.unstamp)
   |> result.map(parse)
 }
 
-/// Also one that is over.
-fn open(stamped: String) -> Run {
-  let value = string.split_once(stamped, ":") |> result.unwrap(#("", ""))
-  parse(value.1)
-}
-
-fn parse(value: String) -> Run {
-  // No name of a server has a comma.
-  let parts = string.split(value, ",")
-  let home = case list.first(parts) {
-    Ok("app") -> NewInterface
-    Ok("away") -> AwayPage
-    Ok(_) | Error(Nil) -> OldPages
+fn parse(value: String) -> List(String) {
+  // No name of a server is empty or has a comma.
+  case value {
+    "" -> []
+    _ -> string.split(value, ",")
   }
-  Run(home:, tried: list.drop(parts, 1))
 }
 
 pub fn clear(response: Response, request: Request, ctx: Context) -> Response {

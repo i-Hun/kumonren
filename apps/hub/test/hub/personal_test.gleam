@@ -7,13 +7,10 @@ import gleam/string
 import hub/answer
 import hub/config
 import hub/context.{Context}
-import hub/pages
-import hub/session_api
 import hub/support
 import identity
 import mcp_hub
 import sessions
-import wisp/simulate
 
 const url = "http://launcher:4001"
 
@@ -89,7 +86,7 @@ fn finish(
 
 const invalid = #(422, "{\"error\":\"invalid_answer\"}")
 
-pub fn personal_finish_stores_only_text_and_renders_it_safely_test() -> Nil {
+pub fn personal_finish_keeps_markup_as_plain_answer_text_test() -> Nil {
   let ctx = hub()
   let id = support.fresh("s")
   let turn = support.claimed(ctx, id)
@@ -111,17 +108,11 @@ pub fn personal_finish_stores_only_text_and_renders_it_safely_test() -> Nil {
   let assert #(200, _) = finish(ctx, turn, "{ \"text\" : \"<script>\\nnext\" }")
   assert support.states(ctx, id)
     == [sessions.Done("{\"text\":\"<script>\\nnext\"}", "")]
-  let html =
-    session_api.with_session(ctx, id, pages.session(
-      support.visit,
-      id,
-      "key",
-      support.nothing_shown(),
-      _,
-    ))
-    |> simulate.read_body
-  assert string.contains(html, "<pre>&lt;script&gt;\nnext</pre>")
-  assert !string.contains(html, "Cannot read citations")
+  let assert #(200, body) = support.read(ctx, id)
+  let stored = decode.at(["turn", "answer"], decode.string)
+  let assert Ok([stored]) =
+    json.parse(body, decode.at(["messages"], decode.list(stored)))
+  assert answer.personal(stored) == Ok("<script>\nnext")
 }
 
 pub fn comparison_finish_refuses_plain_text_test() -> Nil {

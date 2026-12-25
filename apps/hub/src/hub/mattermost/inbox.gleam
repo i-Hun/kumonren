@@ -136,7 +136,7 @@ fn handle(
             post,
             audit.Anonymous,
             "This account is not linked to Kumoren. Open the Mattermost page"
-              <> " (/mattermost) of Kumoren, get a link code and send it here"
+              <> " (/app/mattermost) of Kumoren, get a link code and send it here"
               <> " as `link <code>`.",
           )
         Some(person) ->
