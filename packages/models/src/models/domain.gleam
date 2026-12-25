@@ -35,6 +35,9 @@ pub opaque type Route {
     cache_write_price: Int,
     /// The route takes `cache_control` marks in a request.
     cache_hints: Bool,
+    /// Hub-only binding for replay. Neither value goes into the prompt.
+    scope: String,
+    prefix_messages: Int,
   )
 }
 
@@ -141,6 +144,8 @@ pub fn route(
     cached_input_price: input_price,
     cache_write_price: input_price,
     cache_hints: False,
+    scope: "",
+    prefix_messages: 0,
   ))
 }
 
@@ -155,6 +160,26 @@ pub fn caching(
   use _ <- result.try(check_positive(cached_input_price, "cached_input_price"))
   use Nil <- result.map(check_positive(cache_write_price, "cache_write_price"))
   Route(..route, cached_input_price:, cache_write_price:, cache_hints: hints)
+}
+
+pub fn cacheable(route: Route) -> Bool {
+  route.cache_hints || route.cached_input_price < route.input_price
+}
+
+pub fn scoped(route: Route, scope: String, prefix_messages: Int) -> Route {
+  Route(..route, scope: digest(route.scope <> ":" <> scope), prefix_messages:)
+}
+
+pub fn prefix_messages(route: Route) -> Int {
+  route.prefix_messages
+}
+
+/// Keep legacy request digests for ordinary, unscoped requests.
+pub fn request_digest(route: Route, input: String) -> String {
+  case route.scope {
+    "" -> digest(input)
+    _ -> digest(string.inspect(route) <> "\u{0000}" <> input)
+  }
 }
 
 pub fn cache_hints(route: Route) -> Bool {

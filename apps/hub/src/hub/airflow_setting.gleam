@@ -48,7 +48,16 @@ pub fn read(
     Some(url) ->
       installations
       |> airflow.servers(callback: url <> settings.callback_path, secret:)
+      |> accepting(filled(settings.previous_name))
       |> Ok
+  }
+}
+
+/// While the secret is being changed, what the one before has sealed still opens.
+fn accepting(servers: airflow.Servers, previous: String) -> airflow.Servers {
+  case previous {
+    "" -> servers
+    _ -> airflow.accepting(servers, previous)
   }
 }
 

@@ -141,8 +141,8 @@ pub type Interrupted {
   Interrupted(failure: Failure)
 }
 
-/// A complete answer. It is paid even when `save_failure` is there; then a
-/// replay has nothing to give and nothing is sent again at once.
+/// A complete answer. If saving failed but settlement succeeded, a replay
+/// returns `AlreadyRequested` instead of buying another answer.
 pub type Completion {
   Completion(
     model: String,
@@ -240,6 +240,14 @@ pub fn caching(
 
 /// Every reservation is at least this price.
 pub const smallest_request_micro = domain.smallest_request_micro
+
+pub const cacheable = domain.cacheable
+
+pub const scoped = domain.scoped
+
+pub const request_digest = domain.request_digest
+
+pub const max_output_tokens = domain.max_output_tokens
 
 /// The most that a request with this input can cost: what it reserves.
 pub const maximum_micro = domain.maximum_micro
@@ -363,7 +371,7 @@ pub fn openai_provider(
 /// followed by another send under the next request id, at most
 /// `policy.max_attempts` sends. The answer of every attempt is saved before
 /// it is settled; a replay of the caller's request id gets its saved answer.
-/// A repeat of a request that was sent, has no saved answer and is older than
+/// A repeat of an unsettled send with no saved answer that is older than
 /// `send_ms + 5000` goes on under the next id with its own reservation; the
 /// abandoned one keeps its maximum counted and takes none of `max_attempts`.
 /// `go_on` is asked after the pause, before every repeated send; `False` ends

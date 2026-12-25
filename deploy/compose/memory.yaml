@@ -58,6 +58,10 @@ services:
     networks: [memory]
     volumes:
       - memory-index:/home/hindsight/.pg0
+    # Its PostgreSQL builds a bank's vector indexes with 512 MB of
+    # maintenance_work_mem, in shared memory. With Docker's 64 MB a large
+    # index cannot be cleared or rebuilt.
+    shm_size: 1gb
     security_opt: ["no-new-privileges:true"]
     restart: on-failure
     # It ends when it finds no model at its start, and up.sh takes that for a failure.

@@ -136,8 +136,10 @@ pub type MeterError {
   TurnLimitReached
   TurnRequestsExhausted
   RequestIdReused
-  /// The request was sent, settled or released before.
+  /// The request was sent but has not been settled.
   AlreadyRequested
+  /// The request was paid for, even if its answer could not be saved.
+  AlreadySettled
   /// The reservation was released before it was sent.
   AlreadyReleased
   /// The step may or may not be stored. Repeat only with the same request key.

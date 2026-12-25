@@ -1,9 +1,11 @@
 //// What whoever runs the installation does with MCP servers from the command
-//// line: `server read` and `server list` change nothing. For `server publish`,
+//// line: `server read` and `server list` change nothing. `server reseal` changes
+//// only the secret that keys are sealed with. For `server publish`,
 //// `server on`, `server off`, `server key` and `server forget-key` a person is
 //// named, who needs the right to publish in the scope, and the action log keeps
 //// their id.
 
+import airflow
 import audit
 import gleam/bool
 import gleam/erlang/process.{type Subject}
@@ -27,6 +29,8 @@ import storage
 /// `person` is the id of whoever answers for the change.
 pub type Command {
   ListServers
+  /// Seals every stored key with the secret of now.
+  ResealKeys
   /// Prints the text for `publish` with all tools that a server has, for a person
   /// to read and to cut. `key` is a header and the file with its value.
   ReadServer(url: String, key: Option(#(String, String)))
@@ -56,6 +60,8 @@ pub type Failure {
   /// Not allowed, and the refusal is not in the action log.
   RefusalNotRecorded(person: String, scope: String, failure: storage.Failure)
   NoSecret(settings.SecretError)
+  /// Why resealing stopped.
+  NotResealed(reason: String)
   /// The text of a server has characters that nobody sees.
   TextHides
   ServerNotRead(mcp_calls.ServerNotRead)
@@ -65,7 +71,7 @@ pub type Failure {
 
 /// All commands in one line.
 pub const usage =
-  "server list | server read URL [HEADER FILE] | server publish PERSON_ID SCOPE NAME FILE | server on|off PERSON_ID SCOPE NAME | server key PERSON_ID SCOPE NAME HEADER FILE | server forget-key PERSON_ID SCOPE NAME"
+  "server list | server reseal | server read URL [HEADER FILE] | server publish PERSON_ID SCOPE NAME FILE | server on|off PERSON_ID SCOPE NAME | server key PERSON_ID SCOPE NAME HEADER FILE | server forget-key PERSON_ID SCOPE NAME"
 
 const hidden_text =
   "the text holds invisible or direction-changing characters. Take them out, or write them as \\uXXXX"
@@ -74,6 +80,7 @@ const hidden_text =
 pub fn parse(arguments: List(String)) -> Result(Command, ParseError) {
   case arguments {
     ["list"] -> Ok(ListServers)
+    ["reseal"] -> Ok(ResealKeys)
     ["read", url] -> Ok(ReadServer(url:, key: None))
     ["read", url, header, file] ->
       Ok(ReadServer(url:, key: Some(#(header, file))))
@@ -91,25 +98,47 @@ pub fn parse(arguments: List(String)) -> Result(Command, ParseError) {
   }
 }
 
+/// What the servers that the hub itself runs for Airflow know.
+pub type Airflows {
+  Airflows(
+    /// How each person signs in at the server with this address, when it is one
+    /// of them.
+    sign_in: fn(String) -> Option(Json),
+    /// Seals a token that they issued with the secret of now.
+    resealed: fn(String) -> String,
+  )
+}
+
+pub fn airflows(servers: airflow.Servers) -> Airflows {
+  Airflows(sign_in: airflow.sign_in(servers, _), resealed: airflow.resealed(
+    servers,
+    _,
+  ))
+}
+
 /// The text to print. After an `Error` nothing has changed. `vault` opens the
-/// keys of servers. `sign_in` says how each person signs in at the server with this
-/// address, when the hub knows it.
+/// keys of servers.
 pub fn run(
   db: pog.Connection,
   vault: fn() -> Result(mcp_hub.Vault, settings.SecretError),
-  sign_in: fn(String) -> Option(Json),
+  airflows: Airflows,
   command: Command,
 ) -> Result(String, Failure) {
   let catalog = mcp_hub.catalog(db)
   case command {
     ListServers -> servers(catalog)
+    ResealKeys -> {
+      use vault <- result.try(vault() |> result.map_error(NoSecret))
+      mcp_hub.rotation.reseal(db, vault, airflows.resealed)
+      |> result.map_error(fn(stopped) { NotResealed(stopped.reason) })
+    }
     ReadServer(url:, key:) -> {
       use key <- result.try(
         list.try_map(option.values([key]), fn(key) {
           key_value(key.1) |> result.map(fn(value) { #(key.0, value) })
         }),
       )
-      mcp_calls.read_server(url:, key:, sign_in: sign_in(url))
+      mcp_calls.read_server(url:, key:, sign_in: airflows.sign_in(url))
       |> result.map(visible)
       |> result.map_error(ServerNotRead)
     }
@@ -280,6 +309,7 @@ pub fn failure_to_string(failure: Failure) -> String {
       <> ", and this was not recorded: "
       <> string.inspect(failure)
     NoSecret(error) -> settings.secret_error_to_string(error)
+    NotResealed(reason:) -> "resealing stopped: " <> reason
     TextHides -> hidden_text
     ServerNotRead(problem) -> mcp_calls.server_not_read_to_string(problem)
     FileNotRead(path:, reason:) ->
