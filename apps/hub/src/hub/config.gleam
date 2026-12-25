@@ -1,5 +1,6 @@
 //// The only place in the hub that reads the environment.
 
+import airflow
 import approvals
 import envoy
 import gleam/bool
@@ -7,6 +8,7 @@ import gleam/int
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import hub/airflow_setting
 import hub/autonomy.{type Autonomy}
 import hub/claim_setting
 import hub/company
@@ -78,6 +80,7 @@ pub type Config {
     autonomy: Autonomy,
     mattermost: Option(mattermost_settings.Settings),
     mcp: Option(mcp_settings.Settings),
+    airflow: airflow.Servers,
     /// Where programs may hear of their turns, or nobody hears.
     webhooks: Option(webhooks.Settings),
     memory: Option(memory_setting.Setting),
@@ -215,6 +218,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use mcp <- result.try(
     mcp_settings.read(get, secrets) |> result.map_error(problem),
   )
+  use airflow <- result.try(
+    airflow_setting.read(get) |> result.map_error(problem),
+  )
   use webhooks <- result.try(
     webhook_settings.read(get, secrets) |> result.map_error(problem),
   )
@@ -276,6 +282,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     autonomy:,
     mattermost:,
     mcp:,
+    airflow:,
     webhooks:,
     memory:,
     traces:,

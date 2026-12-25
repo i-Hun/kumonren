@@ -149,6 +149,9 @@ services:
       KUMOREN_MCP_GATEWAY_CONFIG: /gateway/config.json
       KUMOREN_MCP_HOST: hub
       KUMOREN_MCP_GATEWAY_URL: http://mcp-gateway:3000
+      # Each Airflow of the company, a list in JSON, see mcp.airflow in
+      # deploy/helm/kumoren/values.yaml.
+      KUMOREN_AIRFLOW: ${KUMOREN_AIRFLOW:-}
       LAUNCHER_TOKEN: ${LAUNCHER_TOKEN:?run up.sh}
       KUMOREN_REPORT_A: /reports/smoke-a.json
       KUMOREN_REPORT_B: /reports/smoke-b.json

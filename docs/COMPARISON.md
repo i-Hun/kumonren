@@ -60,7 +60,7 @@ Sources: Omnara [overview.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a
 | Subagents and delegation | yes | yes | yes | #69 | t_c11f4d77 |
 | One agent asks another | yes | yes | no | #310 | t_38aab493 |
 | Team board with human acceptance | no | no | partial | #68 | t_e1be5932 |
-| Goal work with an independent check | no | partial | no | #134 | t_b2153b10 |
+| Goal work with an independent check | no | partial | partial | #134 | t_b2153b10 |
 | Schedules, webhooks and wake-ups | yes | partial | no | #135 | t_d489326e |
 | Skills with versions, review, sharing | yes | partial | yes | — | — |
 | Skill and plugin package import | partial | yes | no | #292 | t_58dc5174 |

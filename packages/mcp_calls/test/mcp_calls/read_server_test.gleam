@@ -3,6 +3,7 @@
 import gleam/dynamic/decode
 import gleam/json
 import gleam/list
+import gleam/option.{None}
 import gleam/result
 import gleam/string
 import mcp_calls
@@ -36,7 +37,7 @@ fn tool(name: String) -> String {
 
 fn read(ask: Ask) -> Result(String, handler.Refusal) {
   use #(protocol, offers) <- result.map(handler.handle(ask))
-  offer.write("https://crm.test/mcp", protocol, offers)
+  offer.write("https://crm.test/mcp", protocol, None, offers)
 }
 
 /// What the person is told when there is no list.
@@ -170,7 +171,7 @@ pub fn a_key_in_a_wrong_place_is_refused_test() -> Nil {
     #("https://me:SECRET@crm.test/mcp", []),
     #("https://crm.test/mcp", [#("x-key", "SECRET\nx-other: 1")]),
   ])
-  let assert Error(refusal) = mcp_calls.read_server(url:, key:)
+  let assert Error(refusal) = mcp_calls.read_server(url:, key:, sign_in: None)
   let problem = mcp_calls.server_not_read_to_string(refusal)
   assert string.contains(problem, "key")
   assert !string.contains(problem, "SECRET")

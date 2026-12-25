@@ -1,5 +1,6 @@
 //// What the routes need, and how the hub connects its modules for it.
 
+import airflow
 import audit
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -165,6 +166,8 @@ pub type Context {
     send: Option(Gateway),
     /// Without MCP servers their tools are not offered.
     mcp: Option(McpTools),
+    /// MCP servers of the hub itself, which work in Airflow.
+    airflow: airflow.Servers,
     /// Without one nobody searches the memory records.
     memory_engine: Option(memory.Engine),
     /// How long a question to a person stays open.
@@ -275,6 +278,7 @@ pub fn build(
         callback: settings.callback,
       )
     }),
+    airflow: config.airflow,
     memory_engine: option.map(config.memory, memory_setting.engine(_, db)),
     approval_seconds: config.approval_seconds,
     mattermost: option.map(config.mattermost, fn(settings) {

@@ -4,6 +4,7 @@ target = "erlang"
 licences = ["Apache-2.0"]
 
 [dependencies]
+airflow = { path = "../../packages/airflow" }
 agent_loop = { path = "../../packages/agent_loop" }
 api_keys = { path = "../../packages/api_keys" }
 approvals = { path = "../../packages/approvals" }
