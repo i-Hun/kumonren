@@ -3,6 +3,7 @@
 //// names. It gives no right: whatever it names is still checked for the person
 //// of the conversation.
 
+import api_keys
 import audit
 import gleam/bool
 import gleam/dict
@@ -15,6 +16,7 @@ import gleam/string
 import gleam/time/timestamp.{type Timestamp}
 import hub/access
 import hub/context.{type Context}
+import hub/key_session
 import hub/reply
 import hub/skills.{type Address, Address, Rights, Skill}
 import identity
@@ -28,9 +30,6 @@ import wisp.{type Response}
 
 /// The kind of the event that says which version answers in a turn.
 pub const kind = "agent.version"
-
-/// The tool that is a place for files and commands.
-pub const sandbox = "sandbox"
 
 pub type Stop {
   /// Gone, or not for this person: both look the same.
@@ -58,38 +57,55 @@ pub fn choose(
     None -> next(None)
     Some(wanted) ->
       case named(context, session_id, wanted) {
-        Ok(#(agent, None)) -> next(Some(keep(_, session_id, agent)))
-        Ok(#(agent, chosen)) ->
-          case chosen == Some(agent) {
-            True -> next(None)
-            False -> reply.problem("other_agent", 409)
-          }
+        Ok(New(agent)) -> next(Some(keep(_, session_id, agent)))
+        Ok(Same) -> next(None)
+        Ok(Other) -> reply.problem("other_agent", 409)
         Error(NotThere) -> reply.problem("unknown_agent", 404)
         Error(Unknown) -> reply.problem("try_again", 503)
       }
   }
 }
 
-/// The agent of this name and the one that the conversation has already. The
-/// first is looked for only when there is no second: the same message may come
-/// again after the agent is gone.
+type Choice {
+  /// The conversation had no choice yet.
+  New(agent: Address)
+  Same
+  Other
+}
+
+/// The agent of this name is looked for only when there was no choice: the same
+/// message may come again after the agent is gone. In a conversation of a
+/// program the key has chosen, also when it names no agent (ADR-0065). The key
+/// is asked for first, because both are written at once.
 fn named(
   context: Context,
   session_id: String,
   wanted: String,
-) -> Result(#(Address, Option(Address)), Stop) {
+) -> Result(Choice, Stop) {
+  use wanted <- result.try(address(context, wanted))
+  use key <- result.try(
+    api_keys.payer(context.db, session_id:)
+    |> result.map_error(fn(trouble) {
+      key_session.log(trouble)
+      Unknown
+    }),
+  )
+  use chosen <- result.try(chosen(context, session_id))
+  case chosen, key {
+    Some(#(agent, _)), _ if agent == wanted -> Ok(Same)
+    Some(_), _ | None, Some(_) -> Ok(Other)
+    None, None ->
+      in_use(context, session_id, wanted) |> result.replace(New(wanted))
+  }
+}
+
+fn address(context: Context, wanted: String) -> Result(Address, Stop) {
   // An installation that compares reports has no other agent.
   use <- bool.guard(context.reports != [], Error(NotThere))
-  use #(scope, name) <- result.try(
+  use #(scope, name) <- result.map(
     split_last(wanted, "/") |> result.replace_error(NotThere),
   )
-  let wanted = Address(scope, name)
-  use chosen <- result.try(chosen(context, session_id))
-  case chosen {
-    Some(#(agent, _)) -> Ok(#(wanted, Some(agent)))
-    None ->
-      in_use(context, session_id, wanted) |> result.replace(#(wanted, None))
-  }
+  Address(scope, name)
 }
 
 fn keep(
@@ -136,6 +152,18 @@ pub fn of_conversation(
   |> result.replace_error(Nil)
 }
 
+/// Whether a person may choose this agent, as `scope/name`, for a conversation
+/// with their own agent or with the one of a team, given as a scope.
+pub fn may_choose(
+  context: Context,
+  person_id: String,
+  team: Option(String),
+  wanted: String,
+) -> Result(Nil, Stop) {
+  use agent <- result.try(address(context, wanted))
+  published(context, person_id, team, agent) |> result.replace(Nil)
+}
+
 /// The version in use, when the person of the conversation may use the agent.
 fn in_use(
   context: Context,
@@ -148,6 +176,15 @@ fn in_use(
   use team <- result.try(
     access.team(context, session_id) |> result.replace_error(Unknown),
   )
+  published(context, owner, team, agent)
+}
+
+fn published(
+  context: Context,
+  owner: String,
+  team: Option(String),
+  agent: Address,
+) -> Result(skill_hub.Skill, Stop) {
   use found <- result.try(
     skills.read_working(context, owner, team, agent)
     |> result.map_error(fn(stop) {
@@ -304,46 +341,6 @@ fn load(context: Context, agent: Address, version: Int) -> Result(Agent, Stop) {
     wisp.log_error("written agent: the check refuses a version in use")
     NotThere
   })
-}
-
-/// Those of the `offered` tools of the hub that a turn gets. Those for MCP
-/// servers come together, and `mcp_hub` shows only what the agent names.
-pub fn granted(
-  agent: Option(Agent),
-  offered: List(String),
-  for_servers for_servers: fn(String) -> Bool,
-) -> List(String) {
-  case agent {
-    None -> offered
-    Some(agent) -> {
-      let servers = list.any(agent.tools, string.contains(_, "/"))
-      let kept =
-        list.filter(offered, fn(tool) {
-          case for_servers(tool) {
-            True -> servers
-            False -> list.contains(agent.tools, tool)
-          }
-        })
-      case list.contains(agent.tools, sandbox) {
-        True -> [sandbox, ..kept]
-        False -> kept
-      }
-    }
-  }
-}
-
-/// Whether the turn may use its sandbox.
-pub fn has_sandbox(grant: identity.Grant) -> Bool {
-  grant.written_agent == None || list.contains(grant.tools, sandbox)
-}
-
-pub fn names_skill(agent: Option(Agent)) -> fn(String, String) -> Bool {
-  fn(scope, name) {
-    case agent {
-      None -> True
-      Some(agent) -> list.contains(agent.skills, scope <> "/" <> name)
-    }
-  }
 }
 
 /// What stands before and after the last `separator`.

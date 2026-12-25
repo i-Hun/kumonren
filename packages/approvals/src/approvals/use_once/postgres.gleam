@@ -10,6 +10,7 @@ import gleam/result
 import pog
 import storage
 
+/// In a transaction of its own, so the yes is spent before the action runs.
 pub fn use_once(
   db: pog.Connection,
   request_id: String,

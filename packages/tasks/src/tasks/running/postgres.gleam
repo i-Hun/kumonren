@@ -8,6 +8,7 @@ import tasks/ports
 import tasks/postgres as shared
 import tasks/running/sql
 
+/// The board id and the task id of each, the oldest first, at most 100.
 pub fn running(
   db: pog.Connection,
   assignee: String,

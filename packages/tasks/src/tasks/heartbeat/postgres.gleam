@@ -8,6 +8,7 @@ import tasks/heartbeat/sql
 import tasks/ports
 import tasks/postgres as shared
 
+/// Never writes to the action log: a long task would fill it.
 pub fn heartbeat(
   db: pog.Connection,
   attempt: domain.Attempt,

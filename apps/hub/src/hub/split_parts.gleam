@@ -1,4 +1,4 @@
-//// The executors of a split (ADR-0073): what became of each, their end with
+//// The executors of a split (ADR-0076): what became of each, their end with
 //// that of the lead, and the wake of a lead whose parts have all ended. Every
 //// step is safe to repeat and to run in several hubs.
 
@@ -169,7 +169,7 @@ fn stop_if_over(
     False ->
       case access.may_work(context, split.lead_session_id) {
         Ok(Nil) -> Ok(False)
-        Error(access.NotActive) -> Ok(True)
+        Error(access.NotActive) | Error(access.KeyEnded) -> Ok(True)
         Error(access.Unknown) -> Error(Nil)
       }
   })

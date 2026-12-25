@@ -11,7 +11,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import pog
 
-/// A stored question and whether its deadline has passed.
+/// A stored question.
 pub type Question {
   Question(
     request_id: String,
@@ -22,7 +22,7 @@ pub type Question {
     state: domain.State,
     /// RFC 3339 in UTC.
     expires_at: String,
-    expired: Bool,
+    deadline: domain.Deadline,
   )
 }
 
@@ -96,6 +96,7 @@ pub fn find(
   }
 }
 
+/// A defect when there is no record without a result.
 pub fn store_result(
   db: pog.Connection,
   turn_id: String,
@@ -105,6 +106,7 @@ pub fn store_result(
   shared.changed(sql.store_result(db, turn_id, call_id, value))
 }
 
+/// The question in any state, `None` for an unknown id.
 pub fn question(
   db: pog.Connection,
   request_id: String,
@@ -121,11 +123,12 @@ pub fn question(
         r.action_digest,
         _,
         r.expires_at,
-        r.expired,
+        shared.deadline(r.expired),
       ))(r.state)
   }
 }
 
+/// Only a question that still takes an answer.
 pub fn open_question(
   db: pog.Connection,
   turn_id: String,
@@ -142,11 +145,13 @@ pub fn open_question(
         r.action_digest,
         _,
         r.expires_at,
-        r.expired,
+        shared.deadline(r.expired),
       ))(r.state)
   }
 }
 
+/// Looks at the sends of this turn with this tool, except the one of
+/// `request_id`.
 pub fn earlier_unknown(
   db: pog.Connection,
   turn_id: String,
@@ -168,7 +173,8 @@ fn read(
   fn(text) {
     case domain.state_from_text(text) {
       Ok(state) -> Ok(Some(make(state)))
-      Error(Nil) -> Error(ports.StoreDefect(detail: "unknown request state"))
+      Error(domain.UnknownState(_)) ->
+        Error(ports.StoreDefect(detail: "unknown request state"))
     }
   }
 }

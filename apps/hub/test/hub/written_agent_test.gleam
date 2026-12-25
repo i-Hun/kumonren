@@ -8,6 +8,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
+import hub/agent_powers
 import hub/agent_support
 import hub/context.{type Context, Context}
 import hub/mcp/tools_api
@@ -156,7 +157,7 @@ pub fn an_agent_can_name_every_tool_of_the_hub_test() -> Nil {
       !tools_api.is_ours(tool)
     })
   // A claim grants these two by the conversation, not by the installation.
-  let by_claim = [written_agent.sandbox, split_task.tool]
+  let by_claim = [agent_powers.sandbox, split_task.tool]
   assert list.sort(list.append(by_claim, others), string.compare)
     == list.sort(skill_hub.hub_tools, string.compare)
 }

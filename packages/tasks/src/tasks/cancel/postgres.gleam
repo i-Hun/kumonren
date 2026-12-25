@@ -8,6 +8,8 @@ import tasks/domain
 import tasks/ports
 import tasks/postgres as shared
 
+/// A running attempt is closed with the task, so its worker is refused from
+/// this commit on.
 pub fn cancel(
   db: pog.Connection,
   journal: shared.Journal,

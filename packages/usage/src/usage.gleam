@@ -26,6 +26,7 @@ import usage/reserve/handler as reserve_handler
 import usage/reserve/postgres as reserve_postgres
 import usage/set_budget/handler as set_budget_handler
 import usage/set_limit/handler as set_limit_handler
+import usage/set_limit/postgres as set_limit_postgres
 import usage/settle/handler as settle_handler
 
 pub type Refusal {
@@ -127,6 +128,13 @@ pub fn admission_in(store: Store, tx: pog.Connection) -> Store {
     reserve: reserve_postgres.reserve_in(tx, _),
     mark_sent: mark_sent_postgres.mark_in(tx, _),
   )
+}
+
+/// Sets a limit in the transaction of the caller, who writes the action log.
+pub fn limits_in(store: Store, tx: pog.Connection) -> Store {
+  ports.Store(..store, set_limit: fn(account, period, limit_micro) {
+    set_limit_postgres.set_in(tx, account, period, limit_micro)
+  })
 }
 
 pub fn set_budget(
@@ -273,8 +281,7 @@ pub fn budget(
   |> result.map(domain_budget_to_public)
 }
 
-/// Whether nothing is left to spend: of the budget, or of the limit of one of
-/// `shares`. A budget that does not exist has nothing left.
+/// Whether the budget, or a limit of `shares`, is used up or does not exist.
 pub fn exhausted(
   db: pog.Connection,
   account account: String,
@@ -308,8 +315,10 @@ pub fn limits(db: pog.Connection) -> Result(List(Limit), storage.Failure) {
   )
 }
 
-/// What was spent, from the settled and the sent requests. By account, a
-/// request counts for each of its shares, and `not recorded` has those without.
+/// `#(account, limit_micro, used_micro)` of those of these that have a limit.
+pub const used = read_limits_postgres.used
+
+/// Settled and sent requests; by account, one without shares is `not recorded`.
 pub fn spend(
   db: pog.Connection,
   by: SpendBy,

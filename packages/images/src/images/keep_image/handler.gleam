@@ -9,6 +9,7 @@ import gleam/result
 import images/domain.{type Image, Image}
 import images/ports.{type Store, type StoreError}
 
+/// Why the image was not kept.
 pub type Refusal {
   NotAnImage
   TooLarge
@@ -16,6 +17,7 @@ pub type Refusal {
   NotStored(StoreError)
 }
 
+/// The caller has locked the turn. The answer is the image as it is kept.
 pub fn handle(
   store: Store,
   turn_id turn_id: String,

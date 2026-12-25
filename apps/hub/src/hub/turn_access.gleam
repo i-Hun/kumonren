@@ -98,12 +98,12 @@ pub fn require_person(
   case access.may_work(context, grant.session_id) {
     Ok(Nil) -> require_open_split(context, grant, next)
     Error(access.Unknown) -> reply.problem("try_again", 503)
-    Error(access.NotActive) -> stop(context, grant)
+    Error(access.NotActive) | Error(access.KeyEnded) -> stop(context, grant)
   }
 }
 
 /// The part of a split does not outlive the lead turn, or the deadline
-/// (ADR-0073). It ends like a turn that was stopped.
+/// (ADR-0076). It ends like a turn that was stopped.
 pub fn require_open_split(
   context: Context,
   grant: identity.Grant,

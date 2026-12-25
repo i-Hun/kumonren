@@ -163,6 +163,7 @@ pub type Refusal {
   BudgetExhausted
   PersonLimitReached
   TeamLimitReached
+  KeyLimitReached
   TurnLimitReached
   TurnRequestsExhausted
   RequestIdReused
@@ -422,6 +423,7 @@ fn handler_refusal_to_public(refusal: handler.Refusal) -> Refusal {
     handler.BudgetExhausted -> BudgetExhausted
     handler.PersonLimitReached -> PersonLimitReached
     handler.TeamLimitReached -> TeamLimitReached
+    handler.KeyLimitReached -> KeyLimitReached
     handler.TurnLimitReached -> TurnLimitReached
     handler.TurnRequestsExhausted -> TurnRequestsExhausted
     handler.RequestIdReused -> RequestIdReused

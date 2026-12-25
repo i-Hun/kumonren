@@ -1,4 +1,4 @@
-//// The tool `split_task` (ADR-0073): the lead splits its work into tasks of the
+//// The tool `split_task` (ADR-0076): the lead splits its work into tasks of the
 //// board of its team, each the turn of an executor in a conversation of its
 //// own, and waits for them without an engine. A repeat of the call goes on where
 //// the last one stopped.
@@ -25,6 +25,7 @@ import hub/team_board/shared.{type Board}
 import hub/team_board/start
 import skill_hub
 import storage
+import task_assignments
 import tasks
 import wisp.{type Response}
 
@@ -246,7 +247,7 @@ fn task(
           task_id: part.task_id,
           title: work.title,
           body:,
-          review_required: False,
+          acceptance: task_assignments.no_review,
           parents: [],
           assignee: Some(shared.agent),
         )

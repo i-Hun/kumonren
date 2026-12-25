@@ -195,7 +195,8 @@ pub fn another_kind_of_key_is_another_place_test() -> Nil {
   }
   let mark = "startsWith(\\\"6981a4d3052ca9d1 "
   assert string.contains(written(Shared), mark)
-  let personal = Personal(SignIn("https://a/start", "https://a/token", "k", ""))
+  let personal =
+    Personal(SignIn("https://a/start", "https://a/token", "k", "", False))
   assert !string.contains(written(personal), mark)
   let route = "mail=personal:http://mail:8080/mcp"
   assert string.contains(written(personal), route)

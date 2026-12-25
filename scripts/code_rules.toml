@@ -9,9 +9,11 @@ max_lines = 400
 "packages/history/src/history.gleam" = 600
 "packages/models/src/models.gleam" = 600
 "packages/people/src/people.gleam" = 600
+"packages/registry/src/registry.gleam" = 600
 "packages/rights/src/rights.gleam" = 600
 "packages/sessions/src/sessions.gleam" = 600
 "packages/skill_hub/src/skill_hub.gleam" = 600
+"packages/tasks/src/tasks.gleam" = 600
 
 # Foreign source files: { path = "reason" }. Empty on purpose.
 [foreign_code]

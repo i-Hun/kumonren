@@ -1,5 +1,5 @@
 //// What ends a split before its executors answer: the shared limits, the
-//// deadline, Stop and a right that is gone (ADR-0073).
+//// deadline, Stop and a right that is gone (ADR-0076).
 
 import gleam/bit_array
 import gleam/crypto
