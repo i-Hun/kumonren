@@ -15,7 +15,7 @@ Agents work in Airflow as the person who asks ([ADR-0063](0063-keys-of-persons.m
 - Nine tools: DAGs, runs, tasks, logs, import errors, starting a run, repeating tasks, pausing a DAG. No tool shows connections or variables, because they hold passwords.
 
 ## Installation
-Image: `docker build -f deploy/app.Dockerfile --build-arg APP=airflow_mcp .`
+Image: `ghcr.io/i-hun/kumoren-airflow-mcp`, not in the chart.
 
 | Variable | Meaning |
 |---|---|
