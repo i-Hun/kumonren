@@ -12,6 +12,7 @@ import gleam/string
 import hub/access
 import hub/agent_powers
 import hub/context.{type Context}
+import hub/goal_check
 import hub/mcp/tools_api
 import hub/memory_tools
 import hub/model_profile
@@ -195,6 +196,7 @@ fn grant(
         #("home", json.string(home)),
       ])
   }
+  use check <- goal_check.of_claim(context, session_id, turn_id)
   case
     identity.issue_turn_token(
       context.turn_key,
@@ -206,22 +208,25 @@ fn grant(
     Error(refusal) -> reply.defect("turn token: " <> string.inspect(refusal))
     Ok(token) ->
       reply.ok(
-        [
-          #("turn_id", json.string(turn_id)),
-          #("question", json.string(question)),
-          #("model", json.string(context.model)),
-          #(
-            "model_profile",
-            json.string(model_profile.name(context.model_profile)),
-          ),
-          #("sees_images", json.bool(models.image_tokens(context.route) > 0)),
-          #("tools", json.array(tools, json.string)),
-          #("reports", json.array(context.reports, json.string)),
-          #("sandbox", sandbox),
-          #("agent", json.nullable(written, written_json)),
-          #("token", json.string(token)),
-          #("claim_seconds", json.int(context.claim_seconds)),
-        ],
+        list.append(
+          [
+            #("turn_id", json.string(turn_id)),
+            #("question", json.string(question)),
+            #("model", json.string(context.model)),
+            #(
+              "model_profile",
+              json.string(model_profile.name(context.model_profile)),
+            ),
+            #("sees_images", json.bool(models.image_tokens(context.route) > 0)),
+            #("tools", json.array(tools, json.string)),
+            #("reports", json.array(context.reports, json.string)),
+            #("sandbox", sandbox),
+            #("agent", json.nullable(written, written_json)),
+            #("token", json.string(token)),
+            #("claim_seconds", json.int(context.claim_seconds)),
+          ],
+          check,
+        ),
         200,
       )
   }
