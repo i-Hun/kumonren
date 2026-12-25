@@ -32,15 +32,17 @@ restore() {
   docker compose rm --stop --force model-gateway litellm
   (
     unset COMPOSE_FILE KUMONREN_MODEL KUMONREN_MODEL_IMAGE_TOKENS KUMONREN_REASONING_EFFORT
-    docker compose up --detach --wait --force-recreate hub engine
+    docker compose up --detach --wait --force-recreate hub engine provider
   )
   rm -rf -- "${files:?}"
 }
 trap restore EXIT
-export COMPOSE_FILE=compose.yaml:models.yaml:models/stub.yaml
+# The agent of personal.yaml has a sandbox to draw in, and the hub asks for the
+# text of its answers as a stream.
+export COMPOSE_FILE=compose.yaml:personal.yaml:models.yaml:models/stub.yaml
 export KUMONREN_MODEL_LIST_FILE="$files/model-list.yaml" KUMONREN_PROVIDER_KEYS_FILE="$files/keys.env"
 export KUMONREN_MODEL=stub-model KUMONREN_MODEL_IMAGE_TOKENS=2000 KUMONREN_REASONING_EFFORT=low
-docker compose up --detach --wait --force-recreate hub engine model-gateway litellm
+docker compose up --detach --wait --force-recreate hub engine provider model-gateway litellm
 
 # Answers of the stand-in in the format of Anthropic, as a stream.
 stream() { # one content block, its one delta, the reason of the end
@@ -80,6 +82,7 @@ sent() { # conditions of the request
 }
 picture=iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==
 has() { printf ',"bodyPatterns":[{"matchesJsonPath":"%s"}]' "$1"; }
+admin -X DELETE http://127.0.0.1:8080/__admin/requests
 
 mapping 1 ',"headers":{"x-api-key":{"equalTo":"wrong-key"}}' '{"status":401,
   "headers":{"content-type":"application/json"},

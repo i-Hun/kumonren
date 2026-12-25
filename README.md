@@ -16,7 +16,7 @@ You need Docker 28 with Compose, on Linux 6.2 or newer.
 
 The hub listens on `127.0.0.1:4000` only. First start writes secrets and model settings to `deploy/compose/.env`.
 
-Open [the web UI](http://127.0.0.1:4000/app/) and sign in with `KUMONREN_TOKEN`. Ask to compare the reports. A session ends after 30 idle minutes. Configuration and company sign-in (`hub.signIn`): [values.yaml](deploy/helm/kumonren/values.yaml).
+Open [the web UI](http://127.0.0.1:4000/app/) and sign in with `KUMONREN_TOKEN`. Ask to compare the reports. A session ends after 30 idle minutes. Configuration, sign-in and provider formats: [values.yaml](deploy/helm/kumonren/values.yaml), [models.yaml](deploy/compose/models.yaml).
 
 With multiple models, choose one on the first message, including via API. Each answer shows its model and cost. To switch, or if the model is removed or unknown, start a new conversation. History stays readable.
 
