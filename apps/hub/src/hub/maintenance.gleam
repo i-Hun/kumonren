@@ -13,7 +13,10 @@ import gleam/result
 import gleam/string
 import gleam/time/timestamp
 import hub/guard
+import hub/kept_objects
+import hub/spent_images
 import jobs
+import objects.{type Bucket}
 import pog
 import usage
 import webhooks
@@ -26,39 +29,55 @@ const day = 86_400
 /// A reservation is sent at once. One that waits a day has lost its hub.
 const unsent_after = day
 
+/// An object that no record names. A repeat of a slow upload has ended by then,
+/// and a backup has read the objects that its database names.
+const stray_after = day
+
 /// How long the key and the error of a finished job are kept.
 const keep_jobs = 2_592_000
 
 /// How long a program can read what it was told.
 const keep_notices = 2_592_000
 
+/// Attempts.
+const usual = 3
+
 /// How often a copy asks. Shorter than every period.
 const every_ms = 60_000
-
-/// Attempts of one period. The next period tries again anyway.
-const attempts = 3
 
 pub type Task {
   Task(
     /// The queue of its jobs.
     name: String,
     period_seconds: Int,
+    /// Of one period. The next period tries again anyway.
+    attempts: Int,
     /// Returns how many records it changed.
-    run: fn() -> Result(Int, String),
+    run: fn(pog.Connection, Bucket) -> Result(Int, String),
   )
 }
 
 /// The list of the installation, with the reasons in `docs/adr/0066-scheduled-maintenance.md`.
-pub fn tasks(db: pog.Connection) -> List(Task) {
+pub fn tasks() -> List(Task) {
   [
-    Task("maintenance_unsent_holds", hour, fn() {
+    Task("maintenance_unsent_holds", hour, usual, fn(db, _) {
       release_unsent(db, older_than_seconds: unsent_after)
     }),
-    Task("maintenance_finished_jobs", day, fn() {
+    Task("maintenance_finished_jobs", day, usual, fn(db, _) {
       jobs.drop_finished(db, older_than_seconds: keep_jobs)
       |> result.map_error(string.inspect)
     }),
-    Task("maintenance_old_notices", day, fn() {
+    Task("maintenance_spent_images", hour, usual, fn(db, _) {
+      spent_images.remove(db)
+    }),
+    Task("maintenance_stray_objects", hour, usual, fn(db, bucket) {
+      objects.sweep(db, bucket, older_than_seconds: stray_after)
+      |> result.map_error(string.inspect)
+    }),
+    // After a change of the bucket one attempt may be too short for all. The next
+    // one goes on where it was stopped.
+    Task("maintenance_copy_objects", hour, 10, kept_objects.copy),
+    Task("maintenance_old_notices", day, usual, fn(db, _) {
       webhooks.drop_old(db, older_than_seconds: keep_notices)
       |> result.map_error(string.inspect)
     }),
@@ -124,14 +143,14 @@ pub fn ask(
     queue: task.name,
     key: int.to_string(unix_seconds / task.period_seconds),
     payload: "",
-    attempts:,
+    attempts: task.attempts,
   )
 }
 
 /// Runs the jobs of one task. A failure is stored with the job and logged.
-pub fn worker(task: Task) -> jobs.Worker {
+pub fn worker(task: Task, db: pog.Connection, bucket: Bucket) -> jobs.Worker {
   use _ <- jobs.worker(queue: task.name, lease_seconds: 300, idle_ms: 5000)
-  case task.run() {
+  case task.run(db, bucket) {
     Ok(_) -> jobs.done
     Error(reason) -> {
       wisp.log_error(task.name <> " failed: " <> reason)

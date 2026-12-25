@@ -1,42 +1,40 @@
-//// The settings of the launcher of the sandboxes. `hub/config` reads the
-//// environment and calls this with its reader.
+//// The setting of the launcher of the sandboxes.
 
+import gleam/bool
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
-import hub/company.{type Problem, Invalid, Missing}
+import hub/company
 import hub/launcher_address
+
+const token_minimum = 32
 
 pub type Launcher {
   Launcher(url: String, token: String)
 }
 
-const url_name = "KUMOREN_LAUNCHER_URL"
-
-const token_name = "LAUNCHER_TOKEN"
-
-const token_minimum = 32
-
 /// Returns its secret too, before the `others`: no later one may repeat it.
 pub fn read(
   get: fn(String) -> Result(String, Nil),
   others: List(String),
-) -> Result(#(Option(Launcher), List(String)), Problem) {
-  case get(url_name) {
+) -> Result(#(Option(Launcher), List(String)), company.Problem) {
+  let name = "KUMOREN_LAUNCHER_URL"
+  case get(name) {
     Error(Nil) -> Ok(#(None, others))
     Ok(url) -> {
       use url <- result.try(
-        launcher_address.read(url) |> result.replace_error(Invalid(url_name)),
+        launcher_address.read(url)
+        |> result.replace_error(company.Invalid(name)),
       )
-      use token <- result.try(
-        get(token_name) |> result.replace_error(Missing(token_name)),
+      let name = "LAUNCHER_TOKEN"
+      use secret <- result.try(
+        get(name) |> result.replace_error(company.Missing(name)),
       )
-      let short = string.length(token) < token_minimum
-      case short || list.contains(others, token) {
-        True -> Error(Invalid(token_name))
-        False -> Ok(#(Some(Launcher(url:, token:)), [token, ..others]))
-      }
+      let is_weak =
+        string.length(secret) < token_minimum || list.contains(others, secret)
+      use <- bool.guard(is_weak, Error(company.Invalid(name)))
+      Ok(#(Some(Launcher(url, secret)), [secret, ..others]))
     }
   }
 }

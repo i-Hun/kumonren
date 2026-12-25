@@ -11,7 +11,7 @@ import gleam/string
 /// A person who keeps so many bytes and not this file.
 fn keeping(used: Int) -> Store {
   let has = fn(_) { Ok(False) }
-  let add = fn(_) { Ok(Nil) }
+  let add = fn(_, _) { Ok(Nil) }
   Store(has:, used: fn(_) { Ok(used) }, add:)
 }
 
@@ -19,7 +19,7 @@ fn keeping(used: Int) -> Store {
 fn untouched() -> Store {
   let has = fn(_) { panic as "has" }
   let used = fn(_) { panic as "used" }
-  let add = fn(_) { panic as "add" }
+  let add = fn(_, _) { panic as "add" }
   Store(has:, used:, add:)
 }
 
@@ -29,14 +29,20 @@ fn keep(
   name: String,
   content: BitArray,
 ) -> Result(domain.File, handler.Refusal) {
-  handler.handle(
-    store,
-    session_id: "s",
-    person_id: "p",
-    turn_id:,
-    name:,
-    content:,
-  )
+  let checked =
+    handler.check(
+      store,
+      session_id: "s",
+      person_id: "p",
+      turn_id:,
+      name:,
+      content:,
+    )
+  case checked {
+    Ok(handler.New(new)) -> handler.keep(store, new, "object")
+    Ok(handler.There(file)) -> Ok(file)
+    Error(refusal) -> Error(refusal)
+  }
 }
 
 fn kept_name(name: String) -> Result(String, handler.Refusal) {
@@ -92,6 +98,23 @@ pub fn a_person_has_a_limited_room_test() -> Nil {
     == Error(handler.NoRoom)
 }
 
+/// Others of the person may have written between the two steps.
+pub fn the_second_step_looks_again_test() -> Nil {
+  let assert Ok(handler.New(new)) =
+    handler.check(
+      keeping(0),
+      session_id: "s",
+      person_id: "p",
+      turn_id: None,
+      name: "a",
+      content: <<"a":utf8>>,
+    )
+  assert handler.keep(keeping(domain.person_limit), new, "object")
+    == Error(handler.NoRoom)
+  let there = Store(..untouched(), has: fn(_) { Ok(True) })
+  assert handler.keep(there, new, "object") == Ok(new.file)
+}
+
 pub fn a_file_that_is_there_needs_no_room_test() -> Nil {
   let full =
     Store(..untouched(), has: fn(new: NewFile) { Ok(new.file.name == "a") })
@@ -124,7 +147,7 @@ pub fn a_failure_of_the_store_is_named_test() -> Nil {
   use store <- list.each([
     Store(..keeping(0), has: fn(_) { Error(error) }),
     Store(..keeping(0), used: fn(_) { Error(error) }),
-    Store(..keeping(0), add: fn(_) { Error(error) }),
+    Store(..keeping(0), add: fn(_, _) { Error(error) }),
   ])
   assert keep(store, None, "a", <<"a":utf8>>) == Error(handler.NotStored(error))
 }

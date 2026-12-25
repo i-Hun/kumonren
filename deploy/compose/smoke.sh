@@ -283,7 +283,8 @@ echo "ok: the gateway reads the servers of the catalog and takes no call without
 maintained=0
 for _ in $(seq 30); do
   tasks="$(docker compose exec -T hub /app/entrypoint.sh run maintenance)"
-  if [ "$(echo "$tasks" | grep -c '^maintenance_.*: completed,')" -eq 3 ]; then
+  if echo "$tasks" | grep -q '^maintenance_' &&
+    ! echo "$tasks" | grep '^maintenance_' | grep -qv ': completed,'; then
     maintained=1
     break
   fi

@@ -14,23 +14,24 @@ packages/audit/      append-only turn events and action log, without text
 packages/history/    turn messages, model working copy and streamed text
 packages/images/     images for the model
 packages/files/      files of conversations
+packages/objects/    large bytes in an S3 bucket
 packages/agent_loop/ model requests, base tools, calls and answer checks
 packages/identity/   short-lived token of a turn
 packages/people/     people, sign-in at a company provider and browser sessions
 packages/sandbox/    sandboxes through OpenShell or as Kubernetes pods
 packages/ffi/        bridges to untyped packages
 packages/mcp_hub/    documents, MCP servers and tools
-packages/mcp_calls/  calls of MCP tools
-packages/protobuf/   wire format of gRPC messages
+packages/mcp_calls/  MCP tool calls
+packages/protobuf/   gRPC wire format
 packages/usage/      budgets, reservations and the charge journal
-packages/models/     one paid model request: reserve, send, save its answer, settle
+packages/models/     paid model requests: reserve, send, save, settle
 packages/api_keys/   keys of programs
 packages/webhooks/   notifications for programs
 packages/approvals/  one yes of a person permits one action
 packages/tasks/      task boards
 packages/questions/  questions of a turn
 packages/memory/     memory records of people and teams
-packages/registry/   versions and labels of skills, MCP servers and agent profiles
+packages/registry/   versions and labels of skills, servers and agents
 packages/skill_hub/  skills and agents of teams: check, sharing, proposed changes
 packages/rights/     roles of people and their conversations
 packages/mattermost/ Mattermost bot
