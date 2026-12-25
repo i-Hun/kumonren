@@ -86,7 +86,9 @@ class SelectTest(unittest.TestCase):
         self.assertEqual(chosen("kumonren-ui/package.json"), (set(), {"ui", "ui-e2e"}))
 
     def test_the_api_description_selects_the_ui_and_the_tests_of_the_hub(self):
-        self.assertEqual(chosen("docs/openapi.json"), ({"apps/hub"}, {"gleam", "ui"}))
+        self.assertEqual(
+            chosen("docs/openapi.json"), ({"apps/cli", "apps/hub"}, {"gleam", "ui"})
+        )
 
     def test_replay_examples_select_the_tests_of_the_hub(self):
         self.assertEqual(chosen("test/replay/a.jsonl"), ({"apps/hub"}, {"gleam"}))

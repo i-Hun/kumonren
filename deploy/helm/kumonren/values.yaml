@@ -78,6 +78,8 @@
 #   KUMONREN_SLACK_APP_TOKEN, KUMONREN_SLACK_BOT_TOKEN   optional, both or none,
 #     and without Mattermost: the two tokens of the Slack app
 #     (docs/adr/0086-slack-direct-messages.md)
+#   KUMONREN_TELEGRAM_TOKEN   optional, without Mattermost and Slack: the token
+#     of the Telegram bot (docs/adr/0093-telegram-direct-messages.md)
 #   KUMONREN_WEBHOOK_HOSTS, KUMONREN_WEBHOOK_SECRET   optional: the hosts
 #     at which programs may hear of their turns. They need the second, one more such
 #     random value, for the signatures (docs/adr/0067-notifications-for-programs.md).

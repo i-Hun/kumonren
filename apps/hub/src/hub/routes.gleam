@@ -35,7 +35,8 @@ pub fn find(path: List(String)) -> Option(Route) {
     ["teams", team] -> Some(Bookmark("/app/teams/" <> team))
     ["mattermost"] -> Some(Bookmark("/app/mattermost"))
     ["background"] -> Some(Bookmark("/app/background"))
-    ["login", "company"] | ["login", "background"] -> Some(CompanySignIn)
+    ["login", "company"] | ["login", "background"] | ["login", "terminal"] ->
+      Some(CompanySignIn)
     ["connections", "callback", server] -> Some(ConnectionCallback(server:))
     ["healthz"] -> Some(Health)
     ["mcp"] -> Some(Mcp)

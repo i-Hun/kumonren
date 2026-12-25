@@ -1,9 +1,10 @@
-//// The settings of the chat bot, of Mattermost or of Slack. `hub/config` reads
+//// The settings of the chat bot, of Mattermost, Slack or Telegram. `hub/config` reads
 //// the environment and calls this with its reader.
 
 import gleam/bool
 import gleam/http
 import gleam/http/request
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
@@ -14,6 +15,8 @@ pub type Settings {
   Mattermost(url: String, token: String)
   /// The token of the app, which opens the websocket, and that of the bot.
   Slack(app_token: String, bot_token: String)
+  /// The token that BotFather gave the bot.
+  Telegram(token: String)
 }
 
 /// `name` is the setting that is wrong or missing.
@@ -23,7 +26,7 @@ pub type SettingsError {
   NotAnAddress(name: String)
   /// A token of another kind: the two of Slack look alike.
   NotSuchToken(name: String)
-  /// Slack is set beside Mattermost.
+  /// A second chat is set beside the first.
   SecondChat(name: String)
 }
 
@@ -35,7 +38,9 @@ const app_token_name = "KUMONREN_SLACK_APP_TOKEN"
 
 const bot_token_name = "KUMONREN_SLACK_BOT_TOKEN"
 
-/// Both settings of one chat or none; an empty value counts as not set, because
+const telegram_name = "KUMONREN_TELEGRAM_TOKEN"
+
+/// All settings of one chat or none; an empty value counts as not set, because
 /// Compose passes those.
 pub fn read(
   get: fn(String) -> Option(String),
@@ -48,10 +53,14 @@ pub fn read(
   }
   use mattermost <- result.try(read_mattermost(get(url_name), get(token_name)))
   use slack <- result.try(read_slack(get(app_token_name), get(bot_token_name)))
-  case mattermost, slack {
-    Some(_), Some(_) -> Error(SecondChat(app_token_name))
-    Some(_), None -> Ok(mattermost)
-    None, _ -> Ok(slack)
+  use telegram <- result.try(read_telegram(get(telegram_name)))
+  case mattermost, slack, telegram {
+    Some(_), Some(_), _ -> Error(SecondChat(app_token_name))
+    Some(_), _, Some(_) | _, Some(_), Some(_) ->
+      Error(SecondChat(telegram_name))
+    Some(_), None, None -> Ok(mattermost)
+    None, Some(_), None -> Ok(slack)
+    None, None, _ -> Ok(telegram)
   }
 }
 
@@ -83,6 +92,32 @@ fn read_slack(
     Some("xapp-" <> _), Some(_) -> Error(NotSuchToken(bot_token_name))
     Some(_), Some(_) -> Error(NotSuchToken(app_token_name))
   }
+}
+
+/// The number of the bot, `:` and letters. It goes into the address of every
+/// call.
+fn read_telegram(
+  token: Option(String),
+) -> Result(Option(Settings), SettingsError) {
+  case token {
+    None -> Ok(None)
+    Some(token) ->
+      case string.split(token, ":") {
+        [number, secret] ->
+          case made_of(number, "0123456789") && made_of(secret, token_letters) {
+            True -> Ok(Some(Telegram(token)))
+            False -> Error(NotSuchToken(telegram_name))
+          }
+        _ -> Error(NotSuchToken(telegram_name))
+      }
+  }
+}
+
+const token_letters =
+  "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
+
+fn made_of(text: String, letters: String) -> Bool {
+  text != "" && list.all(string.to_graphemes(text), string.contains(letters, _))
 }
 
 /// HTTPS only: the token of the bot and private messages would go in the open
