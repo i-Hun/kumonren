@@ -80,6 +80,21 @@ describe('the members of a team', () => {
     expect(page.find('img[src="x"]').exists()).toBe(false)
   })
 
+  it('shows when a role changed in the time zone of the reader', async () => {
+    hub({ [`GET ${at}`]: [roster] })
+    const page = await open()
+    await vi.waitFor(() => expect(page.find('time').exists()).toBe(true))
+    const time = page.find('time')
+    expect(time.attributes('datetime')).toBe('2026-12-24T08:00:00Z')
+    expect(time.text()).toBe(
+      new Date('2026-12-24T08:00:00Z').toLocaleString(undefined, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }),
+    )
+    expect(page.text()).not.toContain('2026-12-24T08:00:00Z')
+  })
+
   it('are removed with what the page showed, and a stale change is told', async () => {
     const standIn = hub({
       [`GET ${at}`]: [roster],
@@ -257,6 +272,7 @@ describe('the menu', () => {
         teams: [],
         mattermost: on,
         company_sign_in: on,
+        autonomy: 'full',
       }),
     ],
   })

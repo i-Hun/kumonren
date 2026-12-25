@@ -153,6 +153,13 @@ services:
       # Where the entries of the action log go: OTLP over HTTP for logs, such
       # as http://collector:4318/v1/logs.
       KUMONREN_AUDIT_URL: ${KUMONREN_AUDIT_URL:-}
+      # Dictation: the OpenAI-compatible address that writes down recordings, up
+      # to the version, its key, its model and the price of a minute in
+      # microdollars. All or none.
+      KUMONREN_TRANSCRIPTION_URL: ${KUMONREN_TRANSCRIPTION_URL:-}
+      KUMONREN_TRANSCRIPTION_KEY: ${KUMONREN_TRANSCRIPTION_KEY:-}
+      KUMONREN_TRANSCRIPTION_MODEL: ${KUMONREN_TRANSCRIPTION_MODEL:-}
+      KUMONREN_TRANSCRIPTION_PRICE: ${KUMONREN_TRANSCRIPTION_PRICE:-}
       # The gateway to MCP servers. The hub takes all of these or none.
       KUMONREN_MCP_CERTIFICATES: /certificates
       KUMONREN_MCP_SECRET: ${KUMONREN_MCP_SECRET:?run up.sh}
