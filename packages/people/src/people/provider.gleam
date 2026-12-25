@@ -3,7 +3,7 @@
 import ffi
 import gleam/dict.{type Dict}
 import gleam/list
-import gleam/option.{type Option}
+import gleam/option.{type Option, None, Some}
 import gleam/otp/actor
 import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
@@ -31,13 +31,17 @@ pub fn supervised(issuer: String) -> ChildSpecification(Nil) {
 }
 
 /// `redirect_uri` is where the provider sends the browser back. `scopes` are in
-/// addition to `openid` and `profile`, `grant_secret` seals the background grants.
+/// addition to `openid` and `profile`, `params` go with every request of a
+/// browser, `grant_secret` seals the background grants. Only a token with
+/// `required_claim` counts.
 pub fn provider(
   issuer issuer: String,
   client_id client_id: String,
   client_secret client_secret: String,
   redirect_uri redirect_uri: String,
   scopes scopes: List(String),
+  params params: List(#(String, String)),
+  required_claim required_claim: Option(#(String, String)),
   grant_secret grant_secret: String,
 ) -> ports.Provider {
   let client =
@@ -62,14 +66,22 @@ pub fn provider(
       others,
     )
   }
+  let said = fn(claims, subject, refresh_token) {
+    use Nil <- result.map(admitted(claims, required_claim))
+    ports.Confirmed(subject:, name: name(claims), refresh_token:)
+  }
   ports.Provider(
     issuer:,
     fresh_seconds: domain.fresh_limit,
     vault: vault.vault(grant_secret),
-    sign_in_url: fn(attempt) { url(attempt, scopes, []) },
+    sign_in_url: fn(attempt) { url(attempt, scopes, params) },
     grant_url: fn(attempt, silent) {
       use supported <- result.try(ffi.oidc_scopes_supported(client))
-      url(attempt, grant_scopes(scopes, supported), grant_options(silent))
+      url(
+        attempt,
+        grant_scopes(scopes, supported),
+        grant_options(params, silent),
+      )
     },
     exchange: fn(code, attempt) {
       ffi.oidc_exchange(
@@ -78,33 +90,45 @@ pub fn provider(
         attempt.nonce(attempt),
         attempt.verifier(attempt),
       )
-      |> result.map(fn(confirmed) {
-        ports.Confirmed(
-          subject: confirmed.subject,
-          name: name(confirmed.claims),
-          refresh_token: confirmed.refresh_token,
-        )
+      |> result.try(fn(token) {
+        said(token.claims, token.subject, token.refresh_token)
       })
     },
     refresh: fn(refresh_token, subject) {
       ffi.oidc_refresh(client, refresh_token, subject)
-      |> result.map(fn(confirmed) {
-        ports.Confirmed(
-          subject: confirmed.subject,
-          name: name(confirmed.claims),
-          refresh_token: confirmed.refresh_token,
-        )
+      |> result.try(fn(token) {
+        said(token.claims, token.subject, token.refresh_token)
       })
     },
   )
 }
 
+/// A token without the claim that the installation asks for is one of somebody
+/// else. This counts as a no of the provider, so it also ends a session.
+pub fn admitted(
+  claims: Dict(String, String),
+  required: Option(#(String, String)),
+) -> Result(Nil, ports.ProviderError) {
+  case required {
+    None -> Ok(Nil)
+    Some(#(claim, value)) ->
+      case dict.get(claims, claim) == Ok(value) {
+        True -> Ok(Nil)
+        False -> Error(ports.Denied("required claim " <> claim))
+      }
+  }
+}
+
 /// A provider that wants the consent of the person for `offline_access` refuses a
-/// silent request, so only one that nobody chose is silent.
-pub fn grant_options(silent: Bool) -> List(#(String, String)) {
+/// silent request, so only one that nobody chose is silent. A silent request
+/// has no other `prompt`.
+pub fn grant_options(
+  params: List(#(String, String)),
+  silent: Bool,
+) -> List(#(String, String)) {
   case silent {
-    True -> [#("prompt", "none")]
-    False -> []
+    True -> list.key_set(params, "prompt", "none")
+    False -> params
   }
 }
 

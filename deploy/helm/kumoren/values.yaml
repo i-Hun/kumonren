@@ -110,6 +110,12 @@ hub:
     # client and the people must be allowed to use it (in Keycloak the role
     # offline_access). See docs/adr/0022-background-start-check-and-revocation.md
     scopes: []
+    # More parameters of the sign-in request, each as name=value. The values for
+    # the usual providers: docs/adr/0077-one-provider-and-what-it-is-asked.md
+    params: []
+    # A claim that the ID token of each person must carry, as name=value with a
+    # text value. Without it everybody whom the provider signs in gets in.
+    requiredClaim: ""
   # One trace for each ended turn, as OTLP over HTTP in JSON, such as
   # http://collector:4318/v1/traces. Without an address nothing is sent. With
   # texts the receiver also gets questions, answers, arguments and results
