@@ -45,6 +45,22 @@
 #   KUMOREN_WEBHOOK_HOSTS, KUMOREN_WEBHOOK_SECRET   optional: the hosts
 #     at which programs may hear of their turns. They need the second, one more such
 #     random value, for the signatures (docs/adr/0067-notifications-for-programs.md)
+#   KUMOREN_HINDSIGHT_URL, KUMOREN_HINDSIGHT_KEY   optional, both or none: the
+#     address of a Hindsight server for the search in memory records and its key,
+#     one more random value of at least 32 characters. The hub deletes and builds
+#     its bank `kumoren` itself. Without them and without the engine postgres
+#     nobody searches
+#   KUMOREN_EMBEDDINGS_URL, KUMOREN_RERANKER_URL   needed for the engine
+#     postgres: the addresses of two Text Embeddings Inference servers, with
+#     multilingual-e5-small and bge-reranker-v2-m3 (deploy/compose/memory.yaml
+#     has their settings: the reranker needs --max-client-batch-size 512 and
+#     --payload-limit 10000000). They may stay set with another engine
+#   KUMOREN_MEMORY_ENGINE   optional: the search engine, hindsight (default) or
+#     postgres. After a change of the engine run once in the pod of the hub:
+#     /app/entrypoint.sh run rebuild-memory-index
+#     After a switch to postgres keep the address and key of Hindsight set and
+#     its server running until the command has emptied it, or it keeps every
+#     text. Then you may stop it and delete its volume
 #   KUMOREN_OIDC_CLIENT_SECRET, KUMOREN_GRANT_SECRET   only with hub.signIn.issuer.
 #     The second is one more such random value: it seals the tokens with which the
 #     hub asks the provider about people who are away. After a change of it each

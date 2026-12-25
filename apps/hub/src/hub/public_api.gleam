@@ -109,6 +109,7 @@ pub fn routes() -> List(Route) {
     ),
     Route(Get, ["memories"], Answer(memory_api.index)),
     Route(Post, ["memories"], Answer(memory_api.add)),
+    Route(Post, ["memories", "search"], Answer(memory_api.search)),
     Route(Put, ["memories", "{id}"], Answer(memory_api.correct)),
     Route(Delete, ["memories", "{id}"], Answer(memory_api.delete)),
     Route(Post, ["memories", "{id}", "share"], Answer(memory_api.share)),

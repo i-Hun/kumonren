@@ -3,12 +3,14 @@
 
 import api_keys
 import approvals
+import gleam/erlang/process
 import gleam/int
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import hub/company_people
+import hub/hindsight_stub
 import hub/key_support
 import hub/mattermost_support
 import hub/operator.{Restored, RightsNow, Sandboxes}
@@ -16,6 +18,7 @@ import hub/support
 import hub/webhook_support
 import mattermost
 import mcp_hub
+import memory
 import people
 import pog
 import rights
@@ -213,7 +216,8 @@ pub fn a_restored_database_is_safe_to_run_test() -> Nil {
       <> "turns: 0 ended\n"
       <> "sandbox operations: 0 finished\n"
       <> "mattermost: 0 link codes deleted, 0 accounts unlinked, 0 posts closed\n"
-      <> "mcp servers: 0 switched off, 0 keys of people deleted",
+      <> "mcp servers: 0 switched off, 0 keys of people deleted\n"
+      <> "memory index: to be built again",
     )
   assert now(db) == after
   // The floor only ever moves forward.
@@ -271,6 +275,28 @@ pub fn the_rights_of_now_withdraw_nothing_test() -> Nil {
   assert now(db) == before
   let assert Ok(Nil) = simplifile.delete(file)
   Nil
+}
+
+/// The index is newer than the records that came back, or older.
+pub fn the_memory_index_is_built_again_test() -> Nil {
+  use db <- support.with_database
+  let engine = hindsight_stub.finding([], process.new_subject())
+  let search = fn() {
+    memory.search(
+      db,
+      engine,
+      person: people.local_user.id,
+      where: memory.Everywhere,
+      query: "anything",
+      limit: 5,
+    )
+  }
+  let assert Ok(Some(_)) = memory.rebuild_index(db, engine)
+  assert search() == Ok([])
+  let assert Ok(_) = operator.run(db, Restored(None))
+  assert search() == Error(memory.IndexNotReady)
+  assert memory.update_index(db, engine) == Ok(memory.Updated([]))
+  assert search() == Ok([])
 }
 
 // Mattermost lists a post again when it was edited, so the cursor alone does
