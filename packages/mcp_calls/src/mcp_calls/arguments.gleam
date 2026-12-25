@@ -18,21 +18,26 @@ pub const call_key = "kumoren.dev/call"
 pub fn read_call(text: String) -> Result(#(String, String), Nil) {
   let decoder = {
     use tool <- decode.field("tool", decode.string)
-    use arguments <- decode.field("arguments", object())
+    use arguments <- decode.field("arguments", object(json.string))
     decode.success(#(tool, json.to_string(arguments)))
   }
   json.parse(text, decoder) |> result.replace_error(Nil)
 }
 
-pub fn read_calls(text: String) -> Result(List(#(String, String)), Int) {
-  string.split(text, "\n")
-  |> list.index_map(fn(line, index) { #(index + 1, line) })
-  |> list.filter(fn(line) { string.trim(line.1) != "" })
-  |> list.try_map(fn(line) { read_call(line.1) |> result.replace_error(line.0) })
+/// The same arguments with something else in place of each text.
+pub fn map_texts(
+  text: String,
+  with: fn(String) -> Json,
+) -> Result(String, Nil) {
+  json.parse(text, object(with))
+  |> result.replace_error(Nil)
+  // A number that came in has to be exact too.
+  |> result.try(fn(arguments) { parse(json.to_string(arguments)) })
+  |> result.map(json.to_string)
 }
 
 pub fn parse(text: String) -> Result(Json, Nil) {
-  json.parse(text, object()) |> result.replace_error(Nil)
+  json.parse(text, object(json.string)) |> result.replace_error(Nil)
 }
 
 /// The gateway reads and writes numbers again. It takes the digits as one whole
@@ -77,14 +82,14 @@ fn is_exact_float(value: Float) -> Bool {
 pub fn read_params(params: String) -> Result(#(String, String), Nil) {
   let decoder = {
     use call_id <- decode.subfield(["_meta", call_key], decode.string)
-    use arguments <- decode.field("arguments", object())
+    use arguments <- decode.field("arguments", object(json.string))
     decode.success(#(call_id, json.to_string(arguments)))
   }
   json.parse(params, decoder) |> result.replace_error(Nil)
 }
 
-fn object() -> Decoder(Json) {
-  decode.map(decode.dict(decode.string, value()), sorted)
+fn object(write: fn(String) -> Json) -> Decoder(Json) {
+  decode.map(decode.dict(decode.string, value(write)), sorted)
 }
 
 fn sorted(fields: Dict(String, Json)) -> Json {
@@ -135,14 +140,15 @@ fn texts() -> Decoder(List(String)) {
   ])
 }
 
-fn value() -> Decoder(Json) {
+/// `write` gives the JSON of a text.
+fn value(write: fn(String) -> Json) -> Decoder(Json) {
   use <- decode.recursive
-  decode.one_of(decode.map(decode.string, json.string), [
+  decode.one_of(decode.map(decode.string, write), [
     decode.then(decode.int, exact(_, json.int, is_exact_int)),
     decode.then(decode.float, exact(_, json.float, is_exact_float)),
     decode.map(decode.bool, json.bool),
-    decode.map(decode.list(value()), json.preprocessed_array),
-    object(),
+    decode.map(decode.list(value(write)), json.preprocessed_array),
+    object(write),
     decode.map(decode.optional(decode.string), json.nullable(_, json.string)),
   ])
 }

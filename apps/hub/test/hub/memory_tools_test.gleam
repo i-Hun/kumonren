@@ -13,6 +13,7 @@ import hub/agent_support
 import hub/company_people
 import hub/context.{type Context, Context}
 import hub/hindsight_stub
+import hub/key_support
 import hub/send_support
 import hub/support.{type Turn}
 import memory
@@ -225,6 +226,18 @@ pub fn a_claim_lists_the_tools_only_with_an_engine_test() -> Nil {
     claim_of(support.comparing(context), support.fresh("memory"))
   assert !list.contains(tools(claim), "recall")
   assert !list.contains(tools(claim), "remember")
+}
+
+/// A copy of a key must not read what its person told their agent (ADR-0065).
+pub fn a_program_with_a_key_of_a_person_gets_no_memory_test() -> Nil {
+  use context, _db <- hub
+  let key = key_support.key(context, people.local_user.id)
+  let question = support.fresh("question")
+  let assert #(202, _) = key_support.say(context, key, "orders", question)
+  let #(_, claim) = support.claim_until(context, question, 1000)
+  let offered = tools(claim)
+  assert !list.contains(offered, "recall")
+  assert !list.contains(offered, "remember")
 }
 
 pub fn an_agent_that_people_wrote_has_no_memory_test() -> Nil {

@@ -2,6 +2,7 @@
 //// remembers for its person (ADR-0020). Rights and texts are those of
 //// `memory`.
 
+import api_keys
 import gleam/bit_array
 import gleam/bool
 import gleam/crypto
@@ -20,6 +21,7 @@ import hub/answer
 import hub/context.{type Context}
 import hub/gateway
 import hub/held_call.{type Allowed, type Call}
+import hub/key_session
 import hub/memory_consent
 import hub/reply
 import hub/send_record
@@ -51,20 +53,35 @@ pub fn is_ours(tool: String) -> Bool {
 
 /// Those that the claim of a turn of this session lists. Only with a search
 /// engine, none where reports are compared, and the agent of a team conversation
-/// only recalls.
+/// only recalls. A program with a key of a person opens no memory of that person
+/// (ADR-0065).
 pub fn offered(
   context: Context,
   session_id: String,
 ) -> Result(List(String), access.Obstacle) {
   case context.memory_engine, context.reports {
     Some(_), [] -> {
-      use team <- result.map(access.team(context, session_id))
+      use team <- result.try(access.team(context, session_id))
       case team {
-        None -> [memory_consent.recall_tool, memory_consent.remember_tool]
-        Some(_) -> [memory_consent.recall_tool]
+        None -> of_person(context, session_id)
+        Some(_) -> Ok([memory_consent.recall_tool])
       }
     }
     _, _ -> Ok([])
+  }
+}
+
+fn of_person(
+  context: Context,
+  session_id: String,
+) -> Result(List(String), access.Obstacle) {
+  case api_keys.payer(context.db, session_id:) {
+    Ok(None) -> Ok([memory_consent.recall_tool, memory_consent.remember_tool])
+    Ok(Some(_)) -> Ok([])
+    Error(trouble) -> {
+      key_session.log(trouble)
+      Error(access.Unknown)
+    }
   }
 }
 
