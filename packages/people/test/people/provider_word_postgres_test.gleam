@@ -89,9 +89,9 @@ pub fn a_request_that_died_leaves_the_question_to_the_next_test() -> Nil {
   let digest = db.digest(cookie)
   db.age(db, cookie, 1000.0, 0.0, 901.0)
   let assert Ok(_) = sql.keep_asking(db, digest, 5.0)
-  assert store.ask_provider(digest) == Ok(False)
+  assert store.ask_provider(digest) == Ok(ports.AnotherRequest)
   let assert Ok(_) = sql.keep_asking(db, digest, 31.0)
-  assert store.ask_provider(digest) == Ok(True)
+  assert store.ask_provider(digest) == Ok(ports.ThisRequest)
 }
 
 pub fn a_disabled_person_is_out_at_once_test() -> Nil {

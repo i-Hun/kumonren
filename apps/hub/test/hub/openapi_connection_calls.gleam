@@ -19,6 +19,23 @@ pub fn connection_operation(of: Operation) -> Nil {
   |> tools_support.personal
   |> tools_support.publish(hub, _)
   case of.method, of.path {
+    Post, "/api/v1/login/accounts" -> {
+      let #(context, browser, _) =
+        api_session_support.company(hub.context, "Ada")
+      let request = api_session_support.ask(browser, Post, of.path)
+      let signed = api_session_support.with_key(request, browser.form_key)
+      let token =
+        simulate.header(
+          request,
+          "authorization",
+          "Bearer " <> support.access_token,
+        )
+      let other = [
+        openapi_calls.expect(context, of, 403, request),
+        openapi_calls.expect(context, of, 409, token),
+      ]
+      assert answers(of, context, signed, other) == "{\"address\":\"/app/\"}"
+    }
     Get, "/api/v1/connections" -> {
       let request = openapi_calls.get("/api/v1/connections")
       let shown = answers(of, hub.context, request, [])

@@ -20,7 +20,7 @@ pub fn an_unlinked_account_is_refused_and_opens_no_turn_test() -> Nil {
   mattermost_support.pass(hub, person, [hello])
   let assert [reply] = mattermost_support.said(hub, person)
   assert string.contains(reply, "not linked")
-  assert string.contains(reply, "/mattermost")
+  assert string.contains(reply, "/app/mattermost")
   assert mattermost_support.entries(hub, person) == []
   mattermost_support.pass(hub, person, [hello])
   assert mattermost_support.said(hub, person) == []
@@ -201,7 +201,7 @@ pub fn a_result_that_was_not_posted_is_posted_later_test() -> Nil {
   mattermost_support.finish(hub, mattermost_support.claim(hub, text))
   poller.pass(
     mattermost_support.with_mattermost(hub, [person.channel], [], fn(_, _) {
-      Error("status 500")
+      Error(mattermost.refused(500))
     }),
   )
   mattermost_support.pass(hub, person, [])

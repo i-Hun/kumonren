@@ -5,11 +5,13 @@ import gleam/result
 import rights/domain
 import rights/ports
 
+/// `new_id` is used only when the person has no conversation of this name.
 pub type Command {
   /// `team` is the name of the team, none for a personal conversation.
   Command(person: String, name: String, new_id: String, team: Option(String))
 }
 
+/// A repeat gives the same session, also with another `new_id`.
 pub fn handle(
   store: ports.Store,
   command: Command,

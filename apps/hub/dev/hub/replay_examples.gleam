@@ -6,6 +6,7 @@ import gleam/erlang/process
 import gleam/int
 import gleam/json
 import gleam/list
+import gleam/option.{Some}
 import gleam/string
 import history
 import hub/history_wire
@@ -162,8 +163,8 @@ pub fn trace(example: Example) -> String {
         )
         case request.number {
           1 ->
-            Ok(agent_loop.completion("", "look", calls(), agent_loop.tool_use()))
-          _ -> Ok(agent_loop.completion("done", "", [], agent_loop.stopped()))
+            Ok(agent_loop.completion("", "look", calls(), agent_loop.tool_use))
+          _ -> Ok(agent_loop.completion("done", "", [], agent_loop.stopped))
         }
       },
       execute: fn(batch) {
@@ -192,7 +193,7 @@ pub fn trace(example: Example) -> String {
       },
       control: agent_loop.continue_turn,
       steering: fn() { Ok([]) },
-      finish_batches: False,
+      steer_policy: agent_loop.skip_batches,
     )
   let config =
     agent_loop.turn_config(
@@ -205,7 +206,7 @@ pub fn trace(example: Example) -> String {
   case actual.end {
     agent_loop.TurnFinished("done") -> emit("{\"end\":\"done\"}")
     agent_loop.TurnJournalLost(error) -> {
-      assert agent_loop.denied_code(error) == Ok("turn_stopped")
+      assert agent_loop.denied_code(error) == Some("turn_stopped")
       emit("{\"end\":\"interrupted\"}")
     }
     agent_loop.TurnFinished(_)

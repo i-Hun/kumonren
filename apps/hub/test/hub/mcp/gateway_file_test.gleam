@@ -76,7 +76,7 @@ pub fn the_file_follows_the_catalog_test() -> Nil {
   assert string.contains(read(), moved)
   assert simplifile.is_file(settings.gateway_config <> ".next") == Ok(False)
   let assert Ok(Nil) =
-    mcp_hub.switch_server(catalog, "company", name, False, "ada")
+    mcp_hub.switch_server(catalog, "company", name, mcp_hub.off, "ada")
   assert pass(catalog) == Ok(Nil)
   assert !string.contains(read(), moved)
 }
@@ -87,7 +87,7 @@ pub fn the_first_pass_is_over_when_the_hub_has_started_test() -> Nil {
     gateway_file.start(
       fn(_) {
         process.send(passes, Nil)
-        Error("the disk is full")
+        Error(gateway_file.NotWritten("config.json", simplifile.Enospc))
       },
       period_ms: 10,
     )

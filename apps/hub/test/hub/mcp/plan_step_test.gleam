@@ -330,16 +330,14 @@ pub fn a_finished_call_is_told_without_its_server_test() -> Nil {
   assert allow(hub, turn, lines) == ready
   let first = step(hub, turn, lines, 1)
   let second = step(hub, turn, lines, 2)
-  let switch = fn(enabled) {
+  let assert Ok(Nil) =
     mcp_hub.switch_server(
       mcp_hub.catalog(hub.db),
       scope: "company",
       name: hub.server,
-      enabled:,
+      to: mcp_hub.off,
       person: "local",
     )
-  }
-  let assert Ok(Nil) = switch(False)
   assert step(hub, turn, lines, 1) == first
   assert step(hub, turn, lines, 2) == second
   assert string.contains(step(hub, turn, lines, 3), "no such tool")

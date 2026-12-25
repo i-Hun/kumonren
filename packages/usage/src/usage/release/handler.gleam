@@ -4,10 +4,12 @@ import gleam/result
 import usage/domain
 import usage/ports
 
+/// The request that will not be sent.
 pub type Command {
   Command(request_id: String)
 }
 
+/// A repeat is no error. A sent request is refused.
 pub fn handle(
   store: ports.Store,
   command: Command,

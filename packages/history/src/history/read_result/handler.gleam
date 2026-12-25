@@ -10,16 +10,19 @@ import history/domain.{
 import history/excerpt
 import history/ports.{type HistoryStore}
 
+/// Which part of which result to read.
 pub type Command {
   /// `result` is the number of the event, `offset` and `bytes` choose the part.
   Command(turn_id: String, result: Int, offset: Int, bytes: Int)
 }
 
+/// Whole characters, so it may be a few bytes shorter than asked.
 pub type Part {
   /// `next` is the offset of the part after this one.
   Part(content: String, next: Option(Int), total_bytes: Int)
 }
 
+/// Why there is no part.
 pub type Refusal {
   Rejected(domain.Invalid)
   /// This turn has no tool result with that number.
@@ -31,6 +34,7 @@ pub type Refusal {
 /// The longest character. A smaller part could be empty and never end.
 const bytes_minimum = 4
 
+/// `offset` has to be 0 or the `next` of an earlier part.
 pub fn handle(store: HistoryStore, command: Command) -> Result(Part, Refusal) {
   use _ <- result.try(
     domain.check_turn_id(command.turn_id) |> result.map_error(Rejected),
@@ -60,7 +64,11 @@ pub fn handle(store: HistoryStore, command: Command) -> Result(Part, Refusal) {
   }
 }
 
-fn part(content: String, offset: Int, bytes: Int) -> Result(Part, Nil) {
+fn part(
+  content: String,
+  offset: Int,
+  bytes: Int,
+) -> Result(Part, excerpt.NoBorder) {
   use rest <- result.map(excerpt.from(content, offset))
   let part = excerpt.head(rest, bytes)
   let next = case part == rest {

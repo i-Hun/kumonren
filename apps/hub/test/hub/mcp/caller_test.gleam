@@ -8,6 +8,7 @@ import hub/context.{type Context, Context, McpTools}
 import hub/mcp/caller.{Caller}
 import hub/mcp/tools_support
 import hub/support
+import mcp_calls
 import mcp_hub
 import people
 import rights
@@ -39,7 +40,7 @@ fn claimed_in_team(ctx: Context, team: String) -> support.Turn {
 
 fn with_servers(ctx: Context) -> Context {
   let catalog = mcp_hub.catalog(ctx.db)
-  let gateway = fn(_, _) { Error(Nil) }
+  let gateway = fn(_, _) { Error(mcp_calls.NoReply) }
   let keys = tools_support.keys(ctx.db)
   let mcp = McpTools(catalog:, keys:, gateway:, callback: None)
   Context(..ctx, mcp: Some(mcp))

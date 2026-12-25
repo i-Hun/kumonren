@@ -16,6 +16,7 @@ import api_keys/secret
 import gleam/list
 import gleam/option.{type Option}
 import gleam/result
+import gleam/string
 import pog
 
 /// Whose key it is. The key of a person ends with their access; the one of a
@@ -250,6 +251,10 @@ pub fn principal(key: Key) -> String {
   domain.principal(key_to_domain(key))
 }
 
+/// A principal or a name that belongs to no key.
+pub type NotOfKey =
+  domain.NotOfKey
+
 /// The id of the key behind a principal, an `Error` for a person.
 pub const key_of_principal = domain.key_of_principal
 
@@ -257,6 +262,14 @@ pub const key_of_principal = domain.key_of_principal
 /// and they find the conversation by it.
 pub fn conversation(key: Key, name: String) -> String {
   domain.conversation(key.id, name)
+}
+
+/// The name that the program of this key gave a conversation of it.
+pub fn own_name(key_id: String, conversation: String) -> String {
+  string.drop_start(
+    conversation,
+    string.length(domain.conversation(key_id, "")),
+  )
 }
 
 /// The id of the key that this name of a conversation begins with. Anybody may

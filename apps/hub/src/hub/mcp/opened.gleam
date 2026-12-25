@@ -25,12 +25,12 @@ const unknown_text =
 
 /// What the model reads about such a tool before it calls it.
 pub fn rule(tool: mcp_hub.Tool) -> String {
-  case tool.opens {
-    Some(argument) if !tool.asks ->
+  case tool.opens, mcp_hub.asks(tool.mode) {
+    Some(argument), False ->
       "\nTake `"
       <> argument
       <> "` as it is from the words of the person or from an answer of this server. Any other address is refused."
-    Some(_) | None -> ""
+    Some(_), True | None, _ -> ""
   }
 }
 

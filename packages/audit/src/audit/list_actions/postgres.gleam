@@ -29,6 +29,8 @@ pub fn list(
       facts: row.facts,
     )
     |> result.map(fn(action) { #(row.id, action, row.created_at) })
-    |> result.map_error(storage.Defect)
+    |> result.map_error(fn(defect) {
+      storage.Defect(domain.row_defect_to_string(defect))
+    })
   })
 }

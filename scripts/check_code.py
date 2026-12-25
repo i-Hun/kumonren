@@ -12,7 +12,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-from gleam_rules import catch_alls, constructors, resolver, unannotated, unqualified
+from gleam_rules import catch_alls, constructors, resolver, unannotated, unqualified, vague_errors
 from sql_tables import violations
 
 # Evidence of finished milestones; deleted once the hub replaces it.
@@ -200,6 +200,8 @@ class Checker:
             self.report(path, line, f"`{name}` is imported without its module")
         for line, _ in unannotated(code):
             self.report(path, line, "an argument or the result of this function has no type")
+        for line, name in vague_errors(code):
+            self.report(path, line, f"the error of a `Result` is `{name}`, give it a type")
         for line in catch_alls(code, resolver(module, code, self.declared)):
             self.report(path, line, "`_` or a name stands for constructors of our types, list them")
 

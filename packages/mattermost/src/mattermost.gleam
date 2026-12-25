@@ -18,21 +18,28 @@ import mattermost/restored/postgres as restored_postgres
 import mattermost/text
 import pog
 
+/// Its functions are for this module.
 pub type Store =
   ports.Store
 
+/// After `Unavailable` the outcome may be unknown; every step here may be
+/// repeated.
 pub type Failure =
   ports.Failure
 
+/// A post that became a message of a session.
 pub type Message =
   ports.Message
 
+/// The question that the person saw last for a post, and the digest of the
+/// action it asks for.
 pub type Card =
   ports.Card
 
 /// How long a link code works.
 pub const code_seconds = 600
 
+/// The longest message that Mattermost takes, in characters.
 pub const message_limit = text.message_limit
 
 /// The text as Mattermost takes it.
@@ -41,6 +48,7 @@ pub const limit = text.limit
 /// A block that shows the text as it is: nothing in it is a link or an image.
 pub const code_block = text.code_block
 
+/// Of a link code the tables hold only the digest.
 pub fn postgres(db: pog.Connection) -> Store {
   ports.Store(
     add_code: fn(person, digest, ttl) {
@@ -73,10 +81,12 @@ pub fn postgres(db: pog.Connection) -> Store {
   )
 }
 
+/// A one-time code for this person. It replaces their open one.
 pub fn issue_code(store: Store, person_id: String) -> Result(String, Failure) {
   accounts.issue(store, person_id, code_seconds)
 }
 
+/// `issue_code` with a life of its own, for tests of an expired code.
 pub fn issue_code_for(
   store: Store,
   person_id: String,
@@ -85,6 +95,7 @@ pub fn issue_code_for(
   accounts.issue(store, person_id, ttl_seconds)
 }
 
+/// The person that the account belongs to now, `None` for a wrong or old code.
 pub fn link(
   store: Store,
   code: String,
@@ -93,6 +104,7 @@ pub fn link(
   accounts.link(store, code, user_id)
 }
 
+/// `None` for an account that nobody linked.
 pub fn person_of(
   store: Store,
   user_id: String,
@@ -100,10 +112,12 @@ pub fn person_of(
   store.person_of(user_id)
 }
 
+/// Also drops the open code of the person.
 pub fn unlink(store: Store, person_id: String) -> Result(Nil, Failure) {
   store.unlink(person_id)
 }
 
+/// Whether the post was seen before, with or without a result.
 pub fn is_handled(store: Store, post_id: String) -> Result(Bool, Failure) {
   store.is_handled(post_id)
 }
@@ -139,10 +153,12 @@ pub fn accepted(
   ))
 }
 
+/// Messages whose result was not delivered yet, the oldest first.
 pub fn pending(store: Store) -> Result(List(Message), Failure) {
   store.pending()
 }
 
+/// Posts whose last card has an approval id that begins with `prefix`.
 pub fn cards(
   store: Store,
   user_id: String,
@@ -152,10 +168,12 @@ pub fn cards(
   store.cards(user_id, channel_id, prefix)
 }
 
+/// Nothing is left to deliver for this post.
 pub fn done(store: Store, post_id: String) -> Result(Nil, Failure) {
   store.done(post_id)
 }
 
+/// Keeps which question the person saw last for this post.
 pub fn card_sent(
   store: Store,
   post_id: String,
@@ -165,10 +183,12 @@ pub fn card_sent(
   store.card_sent(post_id, approval_id, action_digest)
 }
 
+/// Milliseconds, 0 for a new channel; never before `floor`.
 pub fn cursor(store: Store, channel_id: String) -> Result(Int, Failure) {
   store.cursor(channel_id)
 }
 
+/// A cursor never goes back.
 pub fn move_cursor(
   store: Store,
   channel_id: String,
@@ -265,20 +285,28 @@ pub fn command(text: String) -> Command {
   }
 }
 
+/// The channel is not a direct one of the bot with another account.
+pub type NoPartner {
+  NoPartner(channel: String)
+}
+
 /// The other account of a direct channel of the bot, `<id1>__<id2>`.
-pub fn partner(name: String, bot bot: String) -> Result(String, Nil) {
+pub fn partner(name: String, bot bot: String) -> Result(String, NoPartner) {
   case string.split(name, "__") {
     [first, second] if first == bot && second != bot -> Ok(second)
     [first, second] if second == bot && first != bot -> Ok(first)
-    _ -> Error(Nil)
+    _ -> Error(NoPartner(channel: name))
   }
 }
 
+/// A channel that the bot is in. `last_post_at` is in milliseconds.
 pub type Channel {
   /// `kind` "D" is a direct channel of two accounts.
   Channel(id: String, kind: String, name: String, last_post_at: Int)
 }
 
+/// A post as Mattermost holds it now. Times are in milliseconds; `delete_at` is
+/// 0 unless it was deleted.
 pub type Post {
   /// `kind` is empty for a post of a person.
   Post(
@@ -300,19 +328,29 @@ pub type File {
 /// The most files of one post.
 pub const post_files = 10
 
-/// The calls of the bot. An error says why in words for the log.
+/// Why a call of the bot failed. It never holds the token or a body.
+pub type ApiFailure =
+  rest.Failure
+
+/// The server answered with this status, which is not 2xx.
+pub const refused = rest.Refused
+
+/// Why, in words for the log.
+pub const api_failure_to_string = rest.failure_to_string
+
+/// The calls of the bot.
 pub type Api {
   Api(
-    me: fn() -> Result(String, String),
-    channels: fn() -> Result(List(Channel), String),
+    me: fn() -> Result(String, ApiFailure),
+    channels: fn() -> Result(List(Channel), ApiFailure),
     /// Posts of a channel changed since this time in milliseconds.
-    posts: fn(String, Int) -> Result(List(Post), String),
+    posts: fn(String, Int) -> Result(List(Post), ApiFailure),
     /// Channel, message and the ids of up to `post_files` uploaded files.
-    send: fn(String, String, List(String)) -> Result(Nil, String),
+    send: fn(String, String, List(String)) -> Result(Nil, ApiFailure),
     /// The content of a file; `None` if the bot cannot have it.
-    file: fn(String) -> Result(Option(BitArray), String),
+    file: fn(String) -> Result(Option(BitArray), ApiFailure),
     /// Channel, name and content; the id for `send`.
-    upload: fn(String, String, BitArray) -> Result(String, String),
+    upload: fn(String, String, BitArray) -> Result(String, ApiFailure),
   )
 }
 

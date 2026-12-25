@@ -147,3 +147,25 @@ pub fn at_once(jobs: List(fn() -> a)) -> List(a) {
     value
   })
 }
+
+/// The person may not sign in any more and has no role.
+pub fn shut_out(
+  db: pog.Connection,
+  person: String,
+) -> Result(Nil, rights.Refusal) {
+  let assert Ok(Nil) = people.disable(people.postgres(db), person_id: person)
+  rights.remove_person(rights.postgres(db), member: person, by: "installation")
+}
+
+/// A database that does not answer.
+pub fn away(run: fn(pog.Connection) -> Nil) -> Nil {
+  let assert Ok(config) =
+    storage.pool(
+      process.new_name("closed_port"),
+      "postgres://nobody@127.0.0.1:1/none",
+      1,
+    )
+  let assert Ok(started) = pog.start(config)
+  run(started.data)
+  process.send_exit(started.pid)
+}

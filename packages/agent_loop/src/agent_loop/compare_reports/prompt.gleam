@@ -4,10 +4,12 @@ import agent_loop/domain
 import agent_loop/ports.{type Message, type Tool, System, Tool, User}
 import gleam/json
 
+/// The system message with the rules of the answer, then the task.
 pub fn messages(task: domain.Task) -> List(Message) {
   [System(system_text()), User(user_text(task))]
 }
 
+/// Its schema allows only the two reports of the task.
 pub fn tool(task: domain.Task) -> Tool {
   Tool(
     name: domain.read_tool,

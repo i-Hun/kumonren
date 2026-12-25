@@ -1,6 +1,7 @@
 // A stand-in for the outside world of the hub in the browser tests: a model
 // that streams, and the receiver of the tool `send`. It costs nothing, and the
 // words of the person choose what it does.
+import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 
 interface Message {
@@ -35,6 +36,7 @@ function script(messages: Message[]): (string | Call)[] {
   if (asked.includes('markup')) {
     return ['<img src=x onerror="document.title=1"><b>bold</b> <script>document.title=2</script>']
   }
+  if (asked.includes('blank answer')) return [' \n']
   if (asked.includes('slowly')) return [`Counting ${count(40)} and done.`]
   if (asked.includes('endless')) return [`Counting ${count(300)}`]
   if (asked.includes('letter')) {
@@ -62,9 +64,20 @@ function textOf({ content }: Message): string {
 }
 
 async function complete(request: IncomingMessage, response: ServerResponse) {
-  const { model, messages } = JSON.parse(await bodyOf(request)) as {
+  const { model, messages, tools } = JSON.parse(await bodyOf(request)) as {
     model: string
     messages: Message[]
+    tools?: { function: { name: string } }[]
+  }
+  // The same two replies as the Compose smoke test, including real calls
+  // to read both documents before a comparison can cite either one.
+  if (tools?.some((tool) => tool.function.name === 'atlas_read')) {
+    const step = messages.some(({ role }) => role === 'tool') ? 'answer' : 'read'
+    const file = new URL(`../../deploy/compose/provider/${step}.json`, import.meta.url)
+    const mapping = JSON.parse(await readFile(file, 'utf8')) as { response: { jsonBody: object } }
+    response.writeHead(200, { 'content-type': 'application/json' })
+    response.end(JSON.stringify(mapping.response.jsonBody))
+    return
   }
   response.writeHead(200, { 'content-type': 'text/event-stream' })
   const send = (chunk: object) => response.write(`data: ${JSON.stringify({ model, ...chunk })}\n\n`)

@@ -271,8 +271,11 @@ pub fn a_name_is_found_whole_and_by_its_parts_test() -> Nil {
 pub fn a_found_tool_says_whether_a_person_is_asked_test() -> Nil {
   let assert Ok(found) =
     found(catalog_support.store(), catalog_support.everything, "customer")
-  assert list.map(found, fn(tool) { #(tool.reference, tool.asks) })
-    == [#("crm/find_customer", False), #("crm/delete_customer", True)]
+  assert list.map(found, fn(tool) { #(tool.reference, tool.mode) })
+    == [
+      #("crm/find_customer", mcp_hub.allow),
+      #("crm/delete_customer", mcp_hub.ask),
+    ]
 }
 
 pub fn a_long_question_is_cut_test() -> Nil {

@@ -7,6 +7,7 @@ import gleam/string
 import skill_hub/domain
 import skill_hub/ports
 
+/// Every word of `words` has to match; without words all skills do.
 pub type Command {
   Command(scopes: List(String), label: String, words: String)
 }

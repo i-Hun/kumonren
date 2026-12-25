@@ -5,6 +5,7 @@
 ////
 
 import gleam/dynamic/decode
+import gleam/option.{type Option}
 import gleam/time/timestamp.{type Timestamp}
 import pog
 
@@ -18,6 +19,7 @@ pub type ListOwnRow {
   ListOwnRow(
     record_id: String,
     author: String,
+    turn_id: Option(String),
     text: String,
     created_at: Timestamp,
     updated_at: Timestamp,
@@ -37,19 +39,21 @@ pub fn list_own(
   let decoder = {
     use record_id <- decode.field(0, decode.string)
     use author <- decode.field(1, decode.string)
-    use text <- decode.field(2, decode.string)
-    use created_at <- decode.field(3, pog.timestamp_decoder())
-    use updated_at <- decode.field(4, pog.timestamp_decoder())
+    use turn_id <- decode.field(2, decode.optional(decode.string))
+    use text <- decode.field(3, decode.string)
+    use created_at <- decode.field(4, pog.timestamp_decoder())
+    use updated_at <- decode.field(5, pog.timestamp_decoder())
     decode.success(ListOwnRow(
       record_id:,
       author:,
+      turn_id:,
       text:,
       created_at:,
       updated_at:,
     ))
   }
 
-  "select record_id, author, text,
+  "select record_id, author, turn_id, text,
   created_at at time zone 'utc' as created_at,
   updated_at at time zone 'utc' as updated_at
 from memory.record

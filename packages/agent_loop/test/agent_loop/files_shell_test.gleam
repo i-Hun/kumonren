@@ -66,21 +66,27 @@ pub fn what_cannot_be_read_or_written_is_told_test() -> Nil {
   assert made.exit_code == 0
   let assert Error(large) =
     agent_loop.read_sandbox_file(shell(directory), "file", 5)
-  assert string.contains(large, "file has 6 bytes, the limit is 5")
+  assert string.contains(
+    files.problem_to_string(large),
+    "file has 6 bytes, the limit is 5",
+  )
   let assert Error(missing) =
     agent_loop.read_sandbox_file(shell(directory), "missing", 5)
-  assert string.contains(missing, "missing or not a regular file")
+  assert string.contains(
+    files.problem_to_string(missing),
+    "missing or not a regular file",
+  )
   let write = fn(path, content) {
     agent_loop.write_sandbox_file(shell(directory), path, content)
   }
   // Nothing else than a file is written to: a pipe would wait for a reader.
   use path <- list.each(["d", "/dev/null"])
-  assert write(path, <<"a":utf8>>)
-    == Error(path <> " is missing or not a regular file")
+  let refused = write(path, <<"a":utf8>>)
+  assert refused == Error(files.NoFile(path:))
   let assert Error(message) = write("file/below", <<"a":utf8>>)
-  assert string.contains(message, "[exit code 1]")
+  assert string.contains(files.problem_to_string(message), "[exit code 1]")
   assert write("file", <<1:size(3)>>)
-    == Error("the content for file is not whole bytes")
+    == Error(files.NotWholeBytes(path: "file"))
 }
 
 /// A sandbox that starts anew in the middle has an empty `/tmp`.
@@ -103,7 +109,10 @@ pub fn a_part_that_is_lost_leaves_the_old_file_test() -> Nil {
   assert write(shell(directory), <<"old":utf8>>) == Ok(Nil)
   let content = crypto.strong_random_bytes(files.write_bytes * 2)
   let assert Error(message) = write(run, content)
-  assert string.contains(message, "parts of the content are missing")
+  assert string.contains(
+    files.problem_to_string(message),
+    "parts of the content are missing",
+  )
   assert agent_loop.read_sandbox_file(shell(directory), "a", 5)
     == Ok(<<"old":utf8>>)
   assert write(shell(directory), content) == Ok(Nil)
@@ -160,7 +169,9 @@ pub fn nothing_follows_a_part_without_an_answer_test() -> Nil {
   let content = crypto.strong_random_bytes(files.write_bytes * 2)
   // By this very text the turn knows that a command may still run.
   assert agent_loop.write_sandbox_file(run, "a", content)
-    == Error(tools.sandbox_unavailable_text)
+    == Error(files.NoOutput(ports.Unavailable))
+  assert files.problem_to_string(files.NoOutput(ports.Unavailable))
+    == tools.sandbox_unavailable_text
   assert process.receive(commands, 0) == Ok(Nil)
   assert process.receive(commands, 0) == Error(Nil)
 }

@@ -19,6 +19,7 @@ import hub/send_record
 import hub/send_reply
 import mcp_calls
 import mcp_hub
+import mcp_plans
 import sessions
 import storage
 import wisp.{type Response}
@@ -31,7 +32,7 @@ type Row {
   Row(
     /// Its place in the list, from 1: lines that are blank do not count.
     number: Int,
-    line: mcp_calls.Line,
+    line: mcp_plans.Line,
   )
 }
 
@@ -50,8 +51,8 @@ fn row_id(call: Call, number: Int) -> String {
 /// whole plan (ADR-0070).
 pub fn run(context: Context, call: Call, known: Known) -> Response {
   let no = fn(why) { send_reply.done("not done: " <> why) }
-  case mcp_calls.read_lines(call.arguments) {
-    Error(why) -> no(why)
+  case mcp_plans.read_lines(call.arguments) {
+    Error(why) -> no(mcp_plans.unreadable_line_to_string(why))
     Ok([]) -> no("the file has no calls")
     Ok(lines) -> {
       use <- bool.lazy_guard(list.length(lines) > list_limit, fn() {
@@ -69,18 +70,21 @@ pub fn run(context: Context, call: Call, known: Known) -> Response {
       let references = list.map(lines, fn(line) { line.tool }) |> list.unique
       use tools <- known(references)
       let asks = fn(reference) {
-        list.any(tools, fn(tool) { tool.0 == reference && { tool.1 }.asks })
+        list.any(tools, fn(tool) {
+          tool.0 == reference && mcp_hub.asks({ tool.1 }.mode)
+        })
       }
-      let plan = mcp_calls.is_plan(lines)
-      let alone = list.find(tools, fn(tool) { { tool.1 }.alone })
+      let plan = mcp_plans.is_plan(lines)
+      let alone =
+        list.find(tools, fn(tool) { { tool.1 }.mode == mcp_hub.ask_alone })
       let minutes = context.approval_seconds / 60
-      case alone, mcp_calls.check_plan(lines, asks:, minutes:) {
+      case alone, mcp_plans.check_plan(lines, asks:, minutes:) {
         Ok(#(reference, _)), _ if plan || references != [reference] ->
           no(
             reference
             <> " cannot be taken back, so a person decides about it alone. Put its calls into a file of their own, without \"with\" and \"expect\"",
           )
-        _, Error(why) -> no(why)
+        _, Error(why) -> no(mcp_plans.plan_problem_to_string(why))
         _, Ok(Nil) ->
           list.filter(rows, fn(row) { asks(row.line.tool) })
           |> settle(context, call, rows, _)
@@ -90,7 +94,7 @@ pub fn run(context: Context, call: Call, known: Known) -> Response {
 }
 
 fn is_plan(rows: List(Row)) -> Bool {
-  list.map(rows, fn(row) { row.line }) |> mcp_calls.is_plan
+  list.map(rows, fn(row) { row.line }) |> mcp_plans.is_plan
 }
 
 /// Goes on with a list that came before, whatever its tools ask now.
@@ -152,7 +156,7 @@ fn settle(
     use _ <- result.try(case is_plan(rows) {
       True ->
         list.map(rows, fn(row) { row.line })
-        |> mcp_calls.keep_plan(tx, turn_id:, list_id: call_id, lines: _)
+        |> mcp_plans.keep_plan(tx, turn_id:, list_id: call_id, lines: _)
       False -> Ok(Nil)
     })
     list.map(asking, fn(row) { int.to_string(row.number) })
@@ -175,7 +179,7 @@ fn all_seen(
   next: fn() -> Response,
 ) -> Response {
   case
-    list.find(rows, fn(row) { gateway.hides(mcp_calls.show_line(row.line)) })
+    list.find(rows, fn(row) { gateway.hides(mcp_plans.show_line(row.line)) })
   {
     Error(Nil) -> next()
     Ok(row) ->
@@ -231,7 +235,7 @@ fn text(rows: List(Row), asking: List(Row)) -> String {
       True -> ""
       False -> "\n   * needs no yes"
     }
-    int.to_string(row.number) <> ". " <> mcp_calls.show_line(row.line) <> note
+    int.to_string(row.number) <> ". " <> mcp_plans.show_line(row.line) <> note
   }
   [head, ..list.map(shown(rows, asking), line)] |> string.join("\n")
 }
@@ -274,7 +278,7 @@ fn allow(
       let open = fn() { given(context, call, id, calls, ready) }
       use <- bool.lazy_guard(state == Some(approvals.Used), ready)
       use <- bool.lazy_guard(state == Some(approvals.Approved), open)
-      use _ <- held_call.run(context, call, hides: gateway.hides(text))
+      use _ <- held_call.run(context, call, view: held_call.view(text))
       open()
     }
   }

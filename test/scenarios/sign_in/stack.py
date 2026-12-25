@@ -190,14 +190,10 @@ class Reply:
         self.headers = response.headers
         self.text = response.read().decode("utf-8", "replace")
         self.location = response.headers.get("location")
-        # A page that leads on by itself, as one of the hub on the way to a provider.
-        self.refresh = (response.headers.get("refresh") or "").removeprefix("0; url=")
         self.cookies = response.headers.get_all("set-cookie") or []
 
-    def field(self, name):
-        found = re.search(rf'name="{name}"[^>]*value="([^"]*)"', self.text)
-        check(found, f"no field {name}")
-        return html.unescape(found[1])
+    def sign_in_failure(self, code, what):
+        same((self.status, self.location), (303, f"/app/?signin={code}"), what)
 
 
 class Browser:
@@ -233,6 +229,10 @@ class Browser:
             else:
                 kept[name] = value
         return reply
+
+    def ready(self, issuer=KEYCLOAK):
+        reply = self.open(f"{HUB}/login/company")
+        return reply.status == 303 and (reply.location or "").startswith(f"{issuer}/")
 
     def begin(self):
         """The address of the provider to which the hub sends this browser."""
@@ -271,28 +271,36 @@ class Browser:
             reply = self.open(silent.location)
         same(reply.status, 303, f"the return of {name}")
         # A hub without MCP servers leads straight to the first page.
-        self.accounts = self.pass_accounts(name) if reply.location != "/" else []
+        if reply.location == "/app/":
+            self.accounts = []
+        else:
+            same(reply.location, "/app/accounts", "the first account")
+            self.accounts = self.pass_accounts(name)
         return back
 
     def pass_accounts(self, name):
         """The hub leads the browser to the provider of each MCP server. Keycloak knows
         the person already, so it shows no page."""
         passed = []
+        key = json.loads(self.open(f"{HUB}/api/v1/me").text)["form_key"]
         while True:
-            page = self.open(f"{HUB}/login/accounts")
-            if page.status == 303:
-                same(page.location, "/", f"the end of the sign-in of {name}")
+            reply = self.send("POST", f"{HUB}/api/v1/login/accounts", more={"x-form-key": key})
+            same(reply.status, 200, f"the way of {name} to a provider")
+            step = json.loads(reply.text)
+            if "server" not in step:
+                same(step["address"], "/app/", f"the end of the sign-in of {name}")
                 return passed
-            same(page.status, 200, f"the way of {name} to a provider")
-            back = self.follow(self.open(page.refresh))
+            back = self.follow(self.open(step["address"]))
             check((back.location or "").startswith(f"{HUB}/connections/callback/"),
                   f"Keycloak asked {name} again: {back.status}")
             passed.append(urllib.parse.urlsplit(back.location).path.rpartition("/")[2])
-            same(self.open(back.location).location, "/login/accounts", "the way on")
+            same(self.open(back.location).location, "/app/accounts", "the way on")
 
     def is_in(self):
-        """Whether the first page knows the person, or the status of a refusal."""
-        page = self.open(f"{HUB}/")
-        if page.status != 200:
-            return page.status
-        return "Signed in as" in page.text
+        """Whether the session holds, or the status of an unexpected refusal."""
+        reply = self.open(f"{HUB}/api/v1/me")
+        if reply.status == 401:
+            return False
+        if reply.status != 200:
+            return reply.status
+        return bool(json.loads(reply.text)["person"]["id"])

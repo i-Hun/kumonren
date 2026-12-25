@@ -18,10 +18,12 @@ pub type Failure {
   Defect(detail: String)
 }
 
+/// The URL is not told, because it holds a password.
 pub type PoolError {
   InvalidDatabaseUrl
 }
 
+/// Only the settings: nothing connects before the pool is started.
 pub fn pool(
   name: Name(pog.Message),
   url: String,
@@ -32,6 +34,8 @@ pub fn pool(
   |> result.replace_error(InvalidDatabaseUrl)
 }
 
+/// A lost connection and a refusal of the moment, such as a deadlock, are
+/// `Unavailable`. Nothing else may be repeated.
 pub fn failure(error: pog.QueryError) -> Failure {
   case error {
     pog.QueryTimeout | pog.ConnectionUnavailable -> Unavailable
