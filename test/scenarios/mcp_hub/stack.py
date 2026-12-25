@@ -31,6 +31,8 @@ MODEL = {
     # The scenario renews no claim.
     "KUMOREN_CLAIM_SECONDS": "900", "KUMOREN_BUDGET_MICRO": "1000",
     "KUMOREN_TURN_LIMIT_MICRO": "100", "KUMOREN_TURN_REQUEST_LIMIT": "4",
+    # Most checks are about calls that a person has to allow.
+    "KUMOREN_AUTONOMY": "read",
 }
 
 

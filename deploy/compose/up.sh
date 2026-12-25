@@ -26,6 +26,10 @@ add KUMOREN_TURN_LIMIT_MICRO 100000
 add KUMOREN_TURN_REQUEST_LIMIT 12
 # Hosts at which programs may hear of their turns. This one is the stand-in too.
 add KUMOREN_WEBHOOK_HOSTS provider:8080
+# Agents ask nobody before they change, send or delete something through a tool.
+# `reversible`: they ask before what cannot be taken back. `read`: before each
+# change too. The marks of the tools say which is which (docs/adr/0079-autonomy.md).
+add KUMOREN_AUTONOMY full
 # Sandboxes reach nothing. To open hosts for all of them, over HTTPS and only at
 # public addresses, list them here: SANDBOX_HOSTS=pypi.org,files.pythonhosted.org
 # What was refused is in: docker compose logs launcher

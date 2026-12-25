@@ -67,7 +67,9 @@ pub fn approve(
   }
 }
 
-fn free(context: Context, call: Call) -> Result(Bool, CallerRefusal) {
+/// Lets a call through that `mcp_calls` wrote down and nobody was asked about. True
+/// once.
+pub fn free(context: Context, call: Call) -> Result(Bool, CallerRefusal) {
   let turn_id = call.grant.turn_id
   use tx <- storage.transaction(context.db, fn(failure) {
     broken(send_record.unavailable(failure))
