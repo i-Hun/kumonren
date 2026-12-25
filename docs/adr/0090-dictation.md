@@ -20,6 +20,6 @@ A person speaks instead of typing. Their recording becomes text on a server that
 - **Through agentgateway.** It checks the token of a turn and serves chat. An operator who has audio behind a gateway names its address here.
 
 ## Consequences
-- The web page has no button yet: it comes after the redesign.
+- The web page turns what it records into that WAV itself and puts the text after what is written. A browser records only on a page that came over `https` or from its own computer.
 - A server that takes no WAV, or another interface, needs an adapter.
 - Not tried on a real transcription server.
