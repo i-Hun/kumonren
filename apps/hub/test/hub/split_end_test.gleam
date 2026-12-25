@@ -1,5 +1,5 @@
 //// What ends a split before its executors answer: the shared limits, the
-//// deadline, Stop and a right that is gone (ADR-0072).
+//// deadline, Stop and a right that is gone (ADR-0073).
 
 import gleam/bit_array
 import gleam/crypto
@@ -29,6 +29,8 @@ fn with_provider(world: World, request_limit: Int) -> World {
         output: "synthetic output",
         input_tokens: 100,
         output_tokens: 10,
+        cached_input_tokens: 0,
+        cache_write_tokens: 0,
       ))
     })
   let context =

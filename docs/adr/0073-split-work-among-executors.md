@@ -1,4 +1,4 @@
-# ADR-0072: A lead agent splits work among parallel executors
+# ADR-0073: A lead agent splits work among parallel executors
 
 Status: accepted, 2026-12-24.
 
