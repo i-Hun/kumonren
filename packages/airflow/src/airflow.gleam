@@ -71,6 +71,26 @@ pub fn servers(
   })
 }
 
+/// While the secret is being changed: what `previous` has sealed opens too.
+pub fn accepting(servers: Servers, previous: String) -> Servers {
+  let Servers(servers) = servers
+  Servers({
+    use #(installation, context) <- list.map(servers)
+    let sealer = session.accepting(context.sealer, previous, installation.name)
+    #(installation, Context(..context, sealer:))
+  })
+}
+
+/// A token that the previous secret has sealed, sealed with the one of now, with
+/// the same end. Any other text comes back as it is.
+pub fn resealed(servers: Servers, token: String) -> String {
+  let Servers(servers) = servers
+  list.find_map(servers, fn(server) {
+    session.resealed({ server.1 }.sealer, token) |> option.to_result(Nil)
+  })
+  |> result.unwrap(token)
+}
+
 /// Answers 404 to all but its own paths: `/airflow/NAME/mcp` for the gateway, and
 /// `/kumonren/NAME/authorize` and `/kumonren/NAME/token` after the path at which
 /// people open that Airflow.

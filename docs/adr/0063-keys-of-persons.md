@@ -14,6 +14,7 @@ With one key for everybody an agent sees what the key sees, not what the person 
 - Before a call the hub renews a token with less than two minutes left. A refresh token works once, so one call asks and the others wait; no transaction is open meanwhile.
 - The key is that of whoever asked for the turn, also with the agent of a team. Without one the call stops, nobody is asked for a yes, and the shared key never takes its place. A list of calls ([ADR-0060](0060-calls-from-a-file.md)) stops as a whole, before the person is asked about it.
 - Disabling a person deletes their grants, a restore deletes all.
+- The secret of the vault can be changed. Give the hub the new one as `KUMONREN_MCP_SECRET` and the last as `KUMONREN_MCP_SECRET_PREVIOUS`, which only opens. Restart it, run `server reseal`, remove the previous one once the command says that nothing needs it, and restart again. Each key is replaced on its own, so an interrupted run is repeated; a key in renewal waits for the next run. The sessions of Airflow that the hub itself seals with this secret open under the previous one too, and `server reseal` seals their tokens again.
 
 ## Alternatives
 - **A pasted key:** works with more servers, but people make, copy and renew it by hand, and it often may do more than MCP needs.
