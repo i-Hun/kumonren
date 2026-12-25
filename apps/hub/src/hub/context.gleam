@@ -66,6 +66,7 @@ pub type Sandbox {
   Sandbox(url: String, name_of: fn(String) -> String, key: fn(String) -> String)
 }
 
+/// The chat bot, of Mattermost or of Slack; `api.surface` says which.
 pub type Mattermost {
   Mattermost(store: mattermost.Store, api: mattermost.Api)
 }
@@ -283,8 +284,13 @@ pub fn build(
     memory_engine: option.map(config.memory, memory_setting.engine(_, db)),
     approval_seconds: config.approval_seconds,
     mattermost: option.map(config.mattermost, fn(settings) {
-      let mattermost_settings.Settings(url:, token:) = settings
-      Mattermost(mattermost.postgres(db), mattermost.http(url, token))
+      let api = case settings {
+        mattermost_settings.Mattermost(url:, token:) ->
+          mattermost.http(url, token)
+        mattermost_settings.Slack(bot_token:, ..) ->
+          mattermost.slack(db, bot_token)
+      }
+      Mattermost(mattermost.postgres(db), api)
     }),
     webhooks: config.webhooks,
     account:,

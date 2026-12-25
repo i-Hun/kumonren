@@ -20,8 +20,6 @@ import hub/record
 import mattermost.{type Channel, type Post}
 import sessions
 
-const conversation = "mattermost"
-
 /// A post may be stored a little after a later one.
 pub const overlap_ms = 1000
 
@@ -113,7 +111,10 @@ fn links_first(posts: List(Post)) -> List(Post) {
     list.partition(posts, fn(post) {
       case mattermost.command(post.message) {
         mattermost.Link(_) -> True
-        mattermost.Approve(_) | mattermost.Deny(_) | mattermost.Message -> False
+        mattermost.Approve(_)
+        | mattermost.Deny(_)
+        | mattermost.Stop
+        | mattermost.Message -> False
       }
     })
   list.append(links, others)
@@ -132,7 +133,10 @@ fn handle(
   let command = mattermost.command(post.message)
   case command {
     mattermost.Link(code) -> link(context, bot, channel.id, post, code)
-    mattermost.Approve(_) | mattermost.Deny(_) | mattermost.Message -> {
+    mattermost.Approve(_)
+    | mattermost.Deny(_)
+    | mattermost.Stop
+    | mattermost.Message -> {
       use person <- result.try(
         mattermost.person_of(bot.store, post.user_id)
         |> log.failed("the link of an account"),
@@ -145,8 +149,8 @@ fn handle(
             channel.id,
             post,
             audit.Anonymous,
-            "This account is not linked to Kumoren. Open the Mattermost page"
-              <> " (/app/mattermost) of Kumoren, get a link code and send it here"
+            "This account is not linked to Kumoren. Open the page"
+              <> " /app/mattermost of Kumoren, get a link code and send it here"
               <> " as `link <code>`.",
           )
         Some(person) ->
@@ -169,7 +173,7 @@ fn link(
   case person {
     Some(person) -> {
       // Before the post is stored: the link exists even if that fails.
-      keep(context, audit.Person(person), "mattermost.link", audit.Done)
+      keep(context, bot, audit.Person(person), ".link", audit.Done)
       // What the bot said was for the person of the old link.
       hold.release(bot, channel)
       settle(
@@ -186,7 +190,7 @@ fn link(
         post,
         "This code is wrong or expired. Get a new one on the web page.",
       ))
-      keep(context, audit.Anonymous, "mattermost.link", audit.Denied)
+      keep(context, bot, audit.Anonymous, ".link", audit.Denied)
     }
   }
 }
@@ -201,16 +205,18 @@ fn turn_away(
   reply: String,
 ) -> Result(Nil, log.Postponed) {
   use _ <- result.map(settle(bot, channel, post, reply))
-  keep(context, actor, "mattermost.post", audit.Denied)
+  keep(context, bot, actor, ".post", audit.Denied)
 }
 
 fn keep(
   context: Context,
+  bot: Mattermost,
   actor: audit.Actor,
-  name: String,
+  what: String,
   outcome: audit.Outcome,
 ) -> Nil {
-  record.keep(context, record.action(actor, None, name, conversation, outcome))
+  let chat = mattermost.conversation(bot.api.surface)
+  record.keep(context, record.action(actor, None, chat <> what, chat, outcome))
 }
 
 fn from_person(
@@ -264,6 +270,7 @@ fn start(
           )
         mattermost.Deny(code) ->
           confirmation(context, bot, channel, post, person, confirm.Deny, code)
+        mattermost.Stop -> stop(context, bot, channel, post, person)
         mattermost.Link(_) | mattermost.Message ->
           message(context, bot, channel, post, person)
       }
@@ -291,6 +298,62 @@ fn confirmation(
   settle(bot, channel, post, said)
 }
 
+/// The conversation of the person that the chat opens.
+fn conversation(
+  context: Context,
+  bot: Mattermost,
+  person: String,
+) -> Result(String, log.Postponed) {
+  let name = mattermost.conversation(bot.api.surface)
+  let found = access.conversation(context, person, name)
+  // A permission that cannot be recorded is not given: the post is retried.
+  use _ <- result.try(
+    access_record.conversation(context, person, found)
+    |> log.failed("the access to the conversation"),
+  )
+  found |> log.failed("the conversation")
+}
+
+/// Stops what runs in the conversation of the chat, as the button of the web.
+fn stop(
+  context: Context,
+  bot: Mattermost,
+  channel: String,
+  post: Post,
+  person: String,
+) -> Result(Nil, log.Postponed) {
+  use session_id <- result.try(conversation(context, bot, person))
+  use entries <- result.try(
+    case sessions.read_session(context.turns, session_id:) {
+      // Nothing was ever written there.
+      Error(sessions.UnknownSession) -> Ok([])
+      found -> log.failed(found, "a session")
+    },
+  )
+  let running =
+    list.filter_map(entries, fn(entry) {
+      case entry.turn {
+        Some(sessions.Turn(turn_id:, state: sessions.Running))
+        | Some(sessions.Turn(turn_id:, state: sessions.Waiting))
+        | Some(sessions.Turn(turn_id:, state: sessions.Stopping)) -> Ok(turn_id)
+        _ -> Error(Nil)
+      }
+    })
+  use _ <- result.try(
+    list.try_each(running, fn(turn_id) {
+      case sessions.stop_turn(context.turns, session_id:, turn_id:) {
+        // It ended meanwhile.
+        Ok(_) | Error(sessions.TurnFinished) -> Ok(Nil)
+        Error(refusal) -> log.failed(Error(refusal), "a stop")
+      }
+    }),
+  )
+  settle(bot, channel, post, case running {
+    [] -> "Nothing is running."
+    _ -> "Stopping."
+  })
+}
+
 /// The same call as the web. The key makes a second delivery of the post, also
 /// after a crash before it was stored, the same message.
 fn message(
@@ -300,13 +363,7 @@ fn message(
   post: Post,
   person: String,
 ) -> Result(Nil, log.Postponed) {
-  let found = access.conversation(context, person, conversation)
-  // A permission that cannot be recorded is not given: the post is retried.
-  use _ <- result.try(
-    access_record.conversation(context, person, found)
-    |> log.failed("the access to the conversation"),
-  )
-  use session_id <- result.try(found |> log.failed("the conversation"))
+  use session_id <- result.try(conversation(context, bot, person))
   use received <- result.try(attachments.receive(
     context,
     bot,
