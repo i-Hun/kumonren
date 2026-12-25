@@ -1,0 +1,109 @@
+//// Sends the action log to the destination of the company, in the order of its
+//// numbers and each entry at least once. It only reads the log, so a slow or
+//// missing receiver delays nothing else. Nothing is ever given up: what the
+//// receiver did not take is sent again.
+
+import audit
+import gleam/erlang/process.{type Subject}
+import gleam/int
+import gleam/list
+import gleam/otp/actor
+import gleam/otp/supervision
+import gleam/result
+import hub/audit_export/otlp
+import hub/guard
+import hub/traces/exporter.{type Post}
+import pog
+import storage
+import wisp
+
+const every_ms = 5000
+
+/// Shorter than the lease of the position, or another hub would send too.
+const timeout_ms = 10_000
+
+/// Entries of one request.
+const batch = 200
+
+/// How one pass ended.
+pub type End {
+  /// Nothing waits, or another hub sends it.
+  NothingWaits
+  /// The entries come back when their lease ends.
+  NotTaken(exporter.SendFailure)
+  NotRead(storage.Failure)
+}
+
+pub fn supervised(
+  db: pog.Connection,
+  url: String,
+) -> supervision.ChildSpecification(Nil) {
+  let post = exporter.http(url, timeout_ms)
+  supervision.worker(fn() { start(db, post, period_ms: every_ms) })
+}
+
+pub fn start(
+  db: pog.Connection,
+  post: Post,
+  period_ms period_ms: Int,
+) -> actor.StartResult(Nil) {
+  actor.new_with_initialiser(1000, fn(tick: Subject(Nil)) {
+    process.send_after(tick, period_ms, Nil)
+    actor.initialised(tick) |> Ok
+  })
+  |> actor.on_message(fn(tick, _) {
+    guard.run("action log not sent", fn() { report(pass(db, post)) })
+    process.send_after(tick, period_ms, Nil)
+    actor.continue(tick)
+  })
+  |> actor.start
+}
+
+/// Sends batches until none waits or one is not taken. No connection of the
+/// database is held while a batch is sent.
+pub fn pass(db: pog.Connection, post: Post) -> End {
+  case send_next(db, post) {
+    Ok(True) -> pass(db, post)
+    Ok(False) -> NothingWaits
+    Error(end) -> end
+  }
+}
+
+fn send_next(db: pog.Connection, post: Post) -> Result(Bool, End) {
+  use entries <- result.try(
+    audit.take_unsent_actions(db, limit: batch) |> result.map_error(NotRead),
+  )
+  case list.last(entries) {
+    Error(Nil) -> Ok(False)
+    Ok(last) -> {
+      use Nil <- result.try(
+        post(otlp.body(entries)) |> result.map_error(NotTaken),
+      )
+      audit.actions_sent(db, last.id)
+      |> result.replace(True)
+      |> result.map_error(NotRead)
+    }
+  }
+}
+
+fn report(end: End) -> Nil {
+  case end {
+    NothingWaits -> Nil
+    NotTaken(exporter.Refused(status:)) ->
+      wisp.log_warning(
+        "action log not sent: the receiver answered "
+        <> int.to_string(status)
+        <> ", it is tried again",
+      )
+    NotTaken(exporter.NoAnswer) ->
+      wisp.log_warning(
+        "action log not sent: the receiver does not answer, it is tried again",
+      )
+    NotRead(storage.Unavailable) ->
+      wisp.log_warning("action log not sent: the database is unavailable")
+    NotRead(storage.Constraint(name:)) ->
+      wisp.log_error("action log not sent: " <> name)
+    NotRead(storage.Defect(detail:)) ->
+      wisp.log_error("action log not sent: " <> detail)
+  }
+}

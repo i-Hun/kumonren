@@ -5,16 +5,20 @@
 
 import audit/domain
 import audit/export_turn/postgres as export_turn
+import audit/find_actions/postgres as find_actions
 import audit/follow_turn/handler as follow_handler
 import audit/follow_turn/postgres as follow_postgres
+import audit/forward_actions/postgres as forward_actions
 import audit/list_actions/postgres as list_actions
 import audit/ports
 import audit/read_turn/postgres as read_turn
 import audit/record_action/postgres as record_action_postgres
 import audit/record_event/postgres as record_event
+import audit/settle_actions/postgres as settle_actions
 import gleam/dict.{type Dict}
+import gleam/int
 import gleam/list
-import gleam/option.{type Option}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/time/timestamp.{type Timestamp}
 import pog
@@ -76,6 +80,32 @@ pub type Action {
 /// An entry as it is stored. `id` counts over the whole log.
 pub type RecordedAction {
   RecordedAction(id: Int, action: Action, created_at: Timestamp)
+}
+
+/// Which entries of the action log a reader wants. `None` filters nothing.
+pub type Filter {
+  Filter(
+    /// Who did it, or for whom it was done.
+    person: Option(String),
+    name: Option(String),
+    /// From this moment on, and before `until`.
+    from: Option(Timestamp),
+    until: Option(Timestamp),
+    team: Option(TeamEntries),
+  )
+}
+
+/// What makes an entry one of a team: its target or its fact `board` or `team`
+/// is the scope; or its target is in `targets`; or it is of a turn of one of
+/// `sessions`.
+pub type TeamEntries {
+  TeamEntries(scope: String, targets: List(String), sessions: List(String))
+}
+
+/// A piece of the action log, the newest first. `older` is what to give as
+/// `below` for the next piece, `None` after the last one.
+pub type Listing {
+  Listing(entries: List(RecordedAction), older: Option(Int))
 }
 
 /// Events of a turn after a number.
@@ -172,12 +202,98 @@ pub fn actions(
   limit limit: Int,
 ) -> Result(List(RecordedAction), storage.Failure) {
   list_actions.list(db, after, limit)
-  |> result.map(
-    list.map(_, fn(recorded) {
-      let #(id, action, created_at) = recorded
-      RecordedAction(id:, action: domain_action_to_public(action), created_at:)
-    }),
-  )
+  |> result.map(list.map(_, recorded_to_public))
+}
+
+fn recorded_to_public(
+  recorded: #(Int, domain.Action, Timestamp),
+) -> RecordedAction {
+  let #(id, action, created_at) = recorded
+  RecordedAction(id:, action: domain_action_to_public(action), created_at:)
+}
+
+/// The newest entries with an id below `below`, at most `limit`. Without
+/// `below` it starts at the newest entry that no other one can still precede,
+/// so pages that follow `older` miss none and repeat none, whatever is written
+/// meanwhile. Without `below` give a pool: it takes a transaction of its own.
+pub fn latest_actions(
+  db: pog.Connection,
+  filter: Filter,
+  below below: Option(Int),
+  limit limit: Int,
+) -> Result(Listing, storage.Failure) {
+  use below <- result.try(case below {
+    Some(id) -> Ok(id)
+    None -> settle_actions.newest(db) |> result.map(int.add(_, 1))
+  })
+  let #(scope, targets, sessions) = case filter.team {
+    Some(TeamEntries(scope:, targets:, sessions:)) -> #(
+      scope,
+      targets,
+      sessions,
+    )
+    None -> #("", [], [])
+  }
+  let seconds = fn(time: Option(Timestamp), open: Float) {
+    option.map(time, timestamp.to_unix_seconds) |> option.unwrap(open)
+  }
+  use found <- result.map(find_actions.find(
+    db,
+    find_actions.Query(
+      below:,
+      person: option.unwrap(filter.person, ""),
+      name: option.unwrap(filter.name, ""),
+      from: seconds(filter.from, 0.0),
+      // Later than any entry.
+      until: seconds(filter.until, 100_000_000_000.0),
+      scope:,
+      targets:,
+      sessions:,
+      // One more tells whether there are older ones.
+      limit: limit + 1,
+    ),
+  ))
+  let entries = list.map(list.take(found, limit), recorded_to_public)
+  let older = case list.drop(found, limit), list.last(entries) {
+    [_, ..], Ok(last) -> Some(last.id)
+    _, _ -> None
+  }
+  Listing(entries:, older:)
+}
+
+/// The next entries for the destination of the log, the oldest first, leased to
+/// the caller for a minute. Empty when there is none, or another caller has
+/// them. Without `actions_sent` they come again. Give a pool.
+pub fn take_unsent_actions(
+  db: pog.Connection,
+  limit limit: Int,
+) -> Result(List(RecordedAction), storage.Failure) {
+  use position <- result.try(forward_actions.take(db))
+  case position {
+    None -> Ok([])
+    Some(sent) -> {
+      use newest <- result.try(settle_actions.newest(db))
+      use entries <- result.try(actions(db, after: sent, limit:))
+      case list.filter(entries, fn(entry) { entry.id <= newest }) {
+        // Nothing to send: the lease ends at once.
+        [] -> forward_actions.move(db, sent) |> result.replace([])
+        settled -> Ok(settled)
+      }
+    }
+  }
+}
+
+/// The destination took every entry up to this id.
+pub fn actions_sent(
+  db: pog.Connection,
+  up_to: Int,
+) -> Result(Nil, storage.Failure) {
+  forward_actions.move(db, up_to)
+}
+
+/// Whether a text can be an id or a name of an entry.
+pub fn is_code(text: String) -> Bool {
+  domain.is_code(text)
 }
 
 fn actor_to_domain(actor: Actor) -> domain.Actor {

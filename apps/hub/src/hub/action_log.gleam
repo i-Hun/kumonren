@@ -1,4 +1,5 @@
-//// The command that prints the action log, one line for each entry.
+//// The command that prints the action log, one line for each entry, and the
+//// words that every reader of the log uses for an actor and an outcome.
 
 import audit
 import gleam/dict.{type Dict}
@@ -55,7 +56,8 @@ fn facts(facts: Dict(String, audit.Fact)) -> String {
   |> string.join(" ")
 }
 
-fn actor(actor: audit.Actor) -> String {
+/// `person/<id>` or what else did it.
+pub fn actor(actor: audit.Actor) -> String {
   case actor {
     audit.Person(id) -> "person/" <> id
     audit.Engine -> "engine"
@@ -64,7 +66,8 @@ fn actor(actor: audit.Actor) -> String {
   }
 }
 
-fn outcome(outcome: audit.Outcome) -> String {
+/// How the action ended, in one word.
+pub fn outcome(outcome: audit.Outcome) -> String {
   case outcome {
     audit.Allowed -> "allowed"
     audit.Denied -> "denied"

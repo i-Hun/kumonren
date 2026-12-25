@@ -10,6 +10,7 @@ import gleam/option.{type Option, None, Some}
 import hub/account_api
 import hub/agents_api
 import hub/api_caller.{type Caller}
+import hub/audit_api
 import hub/browser_session_api
 import hub/connect_accounts
 import hub/connections_api
@@ -77,6 +78,7 @@ pub fn routes() -> List(Route) {
     Route(Get, ["people"], Answer(people_api.index)),
     Route(Put, ["people", "{id}", "access"], Answer(people_api.decide)),
     Route(Get, ["agents"], Answer(agents_api.index)),
+    Route(Get, ["audit"], Answer(audit_api.index)),
     Route(Get, ["teams"], Answer(teams_api.index)),
     Route(Post, ["teams"], Answer(teams_api.create)),
     Route(Get, ["teams", "{team}", "members"], Answer(teams_api.members)),
