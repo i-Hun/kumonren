@@ -21,6 +21,16 @@ Half of the turns come from people signed in through the provider of the company
 read the event stream of their turn with the session cookie of the browser. The other
 half are conversations with a team agent through the public API with its token.
 
+A scheduled page is timed from its due time through the `/app/` or `/app/c/…` shell,
+the identity check and the agent list or conversation history. The shell is public;
+the hub must refuse another person's request for the conversation itself. Messages
+and stops use the browser's cookie and form key. After the live stream ends the reader
+fetches the conversation again and checks the whole history, including the final answer,
+against the stream and the stored turns. The runner does not time rendering or assets.
+
+Both profiles pin eight workers per engine, not the installation default of sixteen.
+The company profile uses 24 engines and the short profile three.
+
 A personal turn asks the model six times: it adds a task to the board of the person,
 runs one command in the sandbox, finds an MCP tool, reads its description, calls it
 and answers. A team turn runs one command and answers. The answer comes as a stream of

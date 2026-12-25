@@ -148,7 +148,7 @@ def report(stack, profile, limits, facts):
     judge.stops(turns, profile.stops)
     judge.skipped(crowd.skipped["steady"],
                   sum(turn.phase == "steady" for turn in crowd.turns) + crowd.skipped["steady"])
-    judge.boards(stack.rows("select board_id, title from tasks.task"), turns, killed)
+    judge.boards(stack.rows("select board_id, title, review_required from tasks.task"), turns, killed)
     began, ended = steady_phase(crowd)
     without, withdrawn = judge.admissions(turns, launcher["lost"], lambda at: began <= at < ended)
     judge.sandboxes(turns, killed | stopped, launcher, without, killed)

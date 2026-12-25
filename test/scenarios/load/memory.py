@@ -1,6 +1,4 @@
-"""The records that people keep in the memory of the hub and share with their teams.
-
-Whether a record reaches the model of a turn is not checked: it is not part of main yet."""
+"""The records that people keep in the memory of the hub and share with their teams."""
 
 import asyncio
 import json
@@ -74,8 +72,7 @@ class Memories:
     async def twice(self, person, path, body, due, key=None):
         """The id that the hub gave. One of five sends the same again and must get it too."""
         crowd = self.crowd
-        headers = {"cookie": person.cookie, "x-form-key": person.csrf,
-                   "content-type": "application/json"}
+        headers = {**person.write_headers, "content-type": "application/json"}
         if key:
             headers["idempotency-key"] = key
         send = lambda due: crowd.insist(
@@ -108,7 +105,9 @@ class Memories:
                 crowd.broken(PRIVATE, f"{who} shows {record['text'][:80]!r}")
             elif memo.marker in there:
                 crowd.broken(MEMORY, f"{who} has {memo.marker} twice")
-            elif (record["text"], record["origin"]["author"]) != (memo.text, memo.author):
+            elif record["text"] != memo.text or record["origin"] != (
+                    {"kind": "person", "author": memo.author} if path == "/api/v1/memories" else
+                    {"kind": "shared", "author": memo.author, "source_id": memo.id}):
                 crowd.broken(MEMORY, f"{who} has {memo.marker} changed: {record}")
             else:
                 there[memo.marker] = record["id"]

@@ -6,7 +6,7 @@ import math
 from collections import Counter, defaultdict
 
 import script
-from company import COST, MODEL
+from company import COST, MODEL, TEAM
 from memory import MEMO, MEMORY
 from record import PRIVATE
 from streams import ENDINGS, MOST_ENDED, STREAMS
@@ -31,7 +31,8 @@ HUB = "the hub stays alive"
 
 
 TURNS = """
-select m.request_key, substring(m.body from 'load-[0-9a-f]{16}') as marker, t.turn_id, t.state,
+select m.request_key, m.sequence, substring(m.body from 'load-[0-9a-f]{16}') as marker,
+  t.turn_id, t.state, journal.events,
   t.failure_code, t.claim_number, t.stop_requested_at is not null as stop_asked,
   t.sandbox_name, sessions.turn_sandbox(t.turn_id) as own_sandbox,
   t.sandbox_removed_at is not null as sandbox_removed, a.body as answer,
@@ -42,7 +43,8 @@ left join sessions.turn t on t.session_id = m.session_id and t.message_sequence 
 left join sessions.answer a on a.turn_id = t.turn_id
 left join rights.session s on s.session_id = m.session_id
 left join lateral (
-  select extract(epoch from min(created_at) filter (where kind = 'turn.claimed')) as claimed_at,
+  select count(*) as events,
+    extract(epoch from min(created_at) filter (where kind = 'turn.claimed')) as claimed_at,
     extract(epoch from max(created_at)
       filter (where kind in ('turn.done', 'turn.failed', 'turn.stopped'))) as final_at
   from audit.event e where e.turn_id = t.turn_id
@@ -124,9 +126,14 @@ class Judge:
             if not row["turn_id"]:
                 self.broken(ONE_TURN, f"{marker} has no turn")
                 continue
-            if (row["person"], row["name"], row["request_key"]) != (
-                    turn.person, turn.name, turn.key):
-                self.broken(PRIVATE, f"{marker} is a message of {row['person']}")
+            team = f"team/{TEAM}" if turn.kind == "team" else None
+            if (row["person"], row["team"], row["name"], row["request_key"]) != (
+                    turn.person, team, turn.name, turn.key):
+                self.broken(PRIVATE, f"{marker} is a message of {row['person']} in {row['team']}")
+            if (turn.sequence, turn.turn_id) != (row["sequence"], row["turn_id"]):
+                self.broken(ONE_TURN, f"{marker}: history and stored turn disagree")
+            if turn.events != row["events"]:
+                self.broken(STREAMS, f"{marker}: got {turn.events} of {row['events']} events")
             if row["claim_number"] > 1:
                 if killed_at and row["claimed_at"] <= killed_at <= (row["final_at"] or math.inf):
                     killed.add(marker)
@@ -155,7 +162,8 @@ class Judge:
         if row["state"] != "done":
             return
         text, seen = answer_of(row)
-        if (text != script.answer_text(marker, seen) or len(set(seen)) != len(seen)
+        if (turn.answer != text or text != script.answer_text(marker, seen)
+                or len(set(seen)) != len(seen)
                 or not all(map(script.MARKER.fullmatch, seen))):
             self.broken(ANSWERS, f"{marker} has the answer {text[:80]!r}...{text[-80:]!r}")
         if foreign := set(script.MARKER.findall(text)) - turn.earlier:
@@ -237,6 +245,8 @@ class Judge:
         found = defaultdict(list)
         for row in rows:
             found[row["title"]].append(row["board_id"])
+            if row["review_required"]:
+                self.broken(BOARDS, f"{row['title']} unexpectedly requires review")
         for marker in found.keys() - turns.keys():
             self.broken(BOARDS, f"a task for {marker}, which has no turn")
         for marker, row in turns.items():

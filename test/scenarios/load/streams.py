@@ -40,7 +40,8 @@ async def follow(record, turn, headers, cut=None):
             phase, opened, before = record.phase, time.time(), len(events)
             record.requests[phase] += 1
             try:
-                async with record.hub.stream(path, {**headers, **after}) as (status, incoming):
+                request = {**headers, **after, "accept": "text/event-stream"}
+                async with record.hub.stream(path, request) as (status, incoming):
                     if status == 200:
                         async for event in incoming:
                             events.append(event)
@@ -85,12 +86,18 @@ async def follow(record, turn, headers, cut=None):
         record.scan("\n".join(data for _, data in events), turn.earlier, path)
 
 
-def compare(record, turn, heard, whole):
-    """`whole` says whether a text is the answer of the turn."""
+def compare(record, turn, heard):
+    """Every reader got the same journal, and its final reply matches this exact message."""
     record.checks["compared streams"] += len(heard)
     raw = heard[0]
     first = [(number, json.loads(data)) for number, data in raw]
     wrong = lambda text: record.broken(STREAMS, f"{turn.marker}: {text}")
+    turn.events = len(raw)
+    if not first or first[0][1]["kind"] != "turn.opened" or (
+            first[0][1]["facts"]["message_sequence"] != turn.sequence):
+        return wrong("the stream does not open with this message")
+    if any(event["turn_id"] != turn.turn_id for _, event in first):
+        wrong("an event belongs to a different turn")
     if [number for number, _ in raw] != [str(at) for at in range(1, len(raw) + 1)]:
         wrong(f"numbers {[number for number, _ in raw]}")
     if any(number != str(event["sequence"]) for number, event in first):
@@ -101,11 +108,15 @@ def compare(record, turn, heard, whole):
     end = first[-1][1]["kind"]
     if end != f"turn.{turn.state}":
         wrong(f"it ends with {end}, and the turn is {turn.state}")
-    if end == "turn.done":
-        # Another engine may have asked again. The answer is what came last.
-        texts = defaultdict(str)
-        for _, event in first:
-            if event["kind"] == "reply.text":
-                texts[event["facts"]["request_id"]] += event["text"] or ""
-        if not texts or not whole([*texts.values()][-1]):
-            wrong("the text of the stream is not the answer")
+    # Another engine may have asked again. Text part numbers span the entire turn.
+    texts = defaultdict(list)
+    part = 0
+    for _, event in first:
+        if event["kind"] == "reply.text":
+            part += 1
+            if event["facts"]["text_part"] != part or not event["text"]:
+                return wrong(f"missing or invalid text part {part}")
+            texts[event["facts"]["request_id"]].append(event["text"])
+    if end == "turn.done" and (
+            not texts or "".join(next(reversed(texts.values()))) != turn.answer):
+        wrong("the text of the stream is not the answer")

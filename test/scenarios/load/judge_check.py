@@ -1,15 +1,18 @@
 """The rules of judge.py and the report of proof.py by cases made by hand, each with a broken
 one."""
 
+import json
 from collections import Counter
 
 import proof
-from company import PROFILES, Turn, shown
+from company import PROFILES, Turn
 from judge import (
     ANSWERS,
+    BOARDS,
     ERRORS,
     HELD,
     LOOKUPS,
+    ONE_TURN,
     OPERATIONS,
     SANDBOXES,
     STOPS,
@@ -17,11 +20,11 @@ from judge import (
     budgets,
 )
 from memory import MEMORY, Memo
-from record import PRIVATE
+from record import PRIVATE, Record
 from script import answer_text
 from seed import seed_sql
 from stack import same
-from streams import ENDINGS
+from streams import ENDINGS, STREAMS, compare
 
 MARKER, OTHER = "load-" + "a" * 16, "load-" + "b" * 16
 THIRD = "load-" + "c" * 16
@@ -30,10 +33,8 @@ THIRD = "load-" + "c" * 16
 def check_judge():
     same(proof.percentile([4, 1, 3, 2], 50), 2, "the median")
     same(proof.percentile(range(1, 101), 99), 99, "p99")
-    page = (f"<article><h2>Work on {OTHER}.</h2><p>Stopped.</p></article><article><h2>Work on "
-            f"{MARKER}.</h2><p>Running.</p><form action=\"/session/s/turns/0af/stop\">")
-    same(shown(page, MARKER), ("open", "0af"), "a running turn on a page")
-    same(shown(page, OTHER), ("stopped", None), "a stopped turn on a page")
+    check_readers()
+    check_board()
     turn = {"state": "done"}
     for calls, looked_up, touched, broken in (
             ({MARKER: 1}, {MARKER}, set(), 0), ({}, set(), set(), 1), ({}, set(), {MARKER}, 0),
@@ -45,6 +46,7 @@ def check_judge():
     check_admissions()
     check_memories()
     check_answers()
+    check_persisted()
     check_conversations()
     check_held()
     check_open_operations()
@@ -55,6 +57,39 @@ def check_judge():
         judge = Judge([], {})
         judge.streams(Counter({"people": 10, "people, ended by the hub": ended}))
         same(len(judge.rules[ENDINGS]), broken, f"broken for {ended} of 10 ended streams")
+
+
+def check_readers():
+    turn = Turn("personal", "steady", "p", "n", {MARKER}, MARKER, state="done", turn_id="t")
+    turn.sequence, turn.answer = 1, "first second"
+    opened = {"kind": "turn.opened", "facts": {"message_sequence": 1}}
+    text = {"kind": "reply.text", "facts": {"request_id": "r", "text_part": 1}, "text": "first "}
+    last = {**text, "facts": {"request_id": "r", "text_part": 2}, "text": "second"}
+    done = {"kind": "turn.done", "facts": {}}
+
+    def events(*parts):
+        return [(str(n), json.dumps({"turn_id": "t", "sequence": n, **part}))
+                for n, part in enumerate(parts, 1)]
+
+    good = events(opened, text, last, done)
+    for first, other, broken in (
+            (good, good, False), (good, good[1:], True), (good[1:], good[1:], True),
+            (events(opened, text, done), None, True),
+            (events(opened, text, text, last, done), None, True),
+            (events(opened, text, {**last, "turn_id": "u"}, done), None, True),
+            (events(opened, text, {**last, "facts": text["facts"]}, done), None, True),
+            (events(opened, text, last, {"kind": "turn.stopped"}), None, True)):
+        record = Record(None)
+        compare(record, turn, [first, other or first])
+        same(bool(record.wrong[STREAMS]), broken, "the complete answer of the right turn")
+
+
+def check_board():
+    for review in (False, True):
+        judge = Judge([Turn("personal", "steady", "p", "n", set(), MARKER)], {})
+        judge.boards([{"board_id": "person/p", "title": MARKER, "review_required": review}],
+                     {MARKER: {"person": "p", "state": "done"}}, set())
+        same(bool(judge.rules[BOARDS]), review, "a personal task needs no review")
 
 
 def check_admissions():
@@ -93,7 +128,8 @@ def row(marker, at, state="done", text=None, seen=(), **more):
     answer = text if text is not None else answer_text(marker, seen or [marker])
     return {"marker": marker, "turn_id": marker, "state": state, "failure_code": None,
             "claim_number": 1, "stop_asked": state == "stopped", "person": "p", "name": "n",
-            "request_key": marker, "accepted_at": at, "claimed_at": at + 0.5,
+            "request_key": marker, "team": None, "sequence": 1, "events": 3,
+            "accepted_at": at, "claimed_at": at + 0.5,
             "final_at": at + 2, "answer": '{"text": "%s"}' % answer} | more
 
 
@@ -101,7 +137,9 @@ def judged(rows):
     """The answers of a conversation of these turns, in the order of the markers."""
     conversation = {found["marker"] for found in rows}
     asked = [Turn("personal", "steady", "p", "n", conversation, found["marker"],
-                  key=found["marker"], state=found["state"], stop_answered_at=1.0)
+                  key=found["marker"], state=found["state"],
+                  stop_answered_at=1.0 if found["stop_asked"] else None,
+                  turn_id=found["marker"], answer=json.loads(found["answer"])["text"], events=3)
              for found in rows]
     judge = Judge(asked, {})
     judge.turns(rows, None)
@@ -118,6 +156,14 @@ def check_answers():
             (whole.replace(f"Seen: {MARKER}", "Seen: "), 1)):
         same(bool(judged([row(MARKER, 1, text=text)]).rules[ANSWERS]), bool(broken),
              f"broken for the answer {text[:60]!r}...{text[-30:]!r}")
+
+
+def check_persisted():
+    same(any(judged([row(MARKER, 1)]).rules.values()), False, "one matching history and stream")
+    for change, rule in (({"sequence": 2}, ONE_TURN), ({"turn_id": "other"}, ONE_TURN),
+                         ({"team": "team/readers"}, PRIVATE), ({"events": 4}, STREAMS)):
+        judge = judged([row(MARKER, 1, **change)])
+        same(len(judge.rules[rule]), 1, f"stored turn disagrees with the reader: {change}")
 
 
 def check_conversations():

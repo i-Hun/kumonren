@@ -12,7 +12,7 @@ AMD Ryzen 7 5800H, 8 cores and 16 threads, 58 GiB, NVMe disk, Linux 7.0, Docker.
 
 The two columns are **not the same scenario**. "Before" is `main` of the morning with the first version: three model requests for a personal turn, four readers of a team turn, pages polled every 5 s, 4 steady minutes. "After" has six model requests, an MCP tool, memory, live streams for people, two readers of a team turn and 10 steady minutes. The runner itself was late in "before" (0.3 s at p95).
 
-The scenario changed again after "after": eight readers of each team turn instead of two, and stricter rules for answers, histories and held money. The full `company` profile has not run since, so no number here is of the scenario in this directory.
+The scenario changed again after "after": eight readers of each team turn instead of two, stricter rules for answers, histories and held money, and the web app and its JSON requests instead of server-rendered pages. See [the current page measurement](profile.md). The full `company` profile has not run since, so no number here is of the scenario in this directory.
 
 | | Before | After | Limit |
 |---|---|---|---|

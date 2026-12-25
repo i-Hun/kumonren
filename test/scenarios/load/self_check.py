@@ -20,6 +20,7 @@ from record import Record
 from script import ABOUT, PROMPT_TOKENS, STEPS
 from stack import certificates, openssl, same
 from streams import ENDINGS, follow
+from web_check import check_web
 
 
 async def served(handle, tls=None):
@@ -29,6 +30,7 @@ async def served(handle, tls=None):
 
 
 async def self_check(files):
+    await check_web()
     await check_provider()
     await check_people(files)
     await check_launcher()
@@ -67,7 +69,9 @@ async def check_provider():
         call = reply["choices"][0]["message"]["tool_calls"][0]
         same(call["function"]["name"], step, "a step")
         asked, result = json.loads(call["function"]["arguments"]), "done"
-        if step == "find_tools":
+        if step == "tasks":
+            same(asked, {"action": "add", "title": MARKER}, "the personal task")
+        elif step == "find_tools":
             result = f"other/thing: Else\ntools/lookup (a person has to allow each call): {ABOUT}"
         elif step == "describe_tool":
             same(asked, {"tool": "tools/lookup"}, "the found tool")
@@ -234,15 +238,20 @@ async def check_resumed_times():
 async def check_retries():
     """A message is timed from its first try too, and two turns of a short run are stopped."""
     statuses = [500, 202]
+    sent = []
 
     async def hub(request):
-        return wire.Reply(statuses.pop(0))
+        sent.append((request.headers["idempotency-key"], request.body))
+        return wire.json_reply(statuses.pop(0), {"sequence": 1, "replayed": True})
 
     crowd = Crowd(wire.Client("127.0.0.1", await served(hub)), PROFILES["short"], "t",
                   old_names(PROFILES["short"]))
     crowd.enter("steady", 0)
-    turn = Turn("team", "steady", "local", "n", set(), MARKER)
-    await crowd.accept(turn, crowd.now(), "/m", {}, b"{}", 202)
+    turn = Turn("personal", "steady", "person", "n", set(), MARKER)
+    await crowd.send(turn, crowd.now(), {"cookie": "session", "x-form-key": "form"})
+    same(sent, [(turn.key, json.dumps({"text": turn.question}).encode())] * 2,
+         "the same key and question after a lost receipt")
+    same(dict(crowd.wrong), {}, "replay after a lost receipt")
     whole = crowd.samples["steady", "message, with its retries"]
     tries = crowd.samples["steady", "message"]
     same((len(whole), len(tries), whole[0] > 1, max(tries) < 1), (1, 2, True, True),
@@ -280,6 +289,7 @@ def check_stack(files):
     same((str(source / "deploy/compose/compose.yaml") in built[0][0], built[0][1]),
          (True, str(stacks.HERE)), "the compose file of the source, the scenario of here")
     same(stacks.measured_code(source), "not a git checkout", "the code of a plain directory")
+    same(docker.settings["KUMOREN_ENGINE_CONCURRENCY"], "8", "workers of a load engine")
 
 
 async def check_streams():

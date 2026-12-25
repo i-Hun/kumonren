@@ -1,14 +1,12 @@
 """What the synthetic people and the readers of the API do, and what they see.
 
 The load is open: everything has its moment by a schedule that does not wait for answers,
-and a time is measured from that moment. A page of somebody else shows by its markers:
-each question has its own, and the model repeats every one that it was given."""
+and a time is measured from that moment. Each question has a marker, and the model repeats
+all the markers it was given."""
 
 import asyncio
-import html
 import json
 import random
-import re
 import secrets
 import time
 import urllib.parse
@@ -17,13 +15,12 @@ from collections import Counter
 import peers
 import stack as stacks
 import wire
-from company import TEAM, Person, Turn, shown, team_of
+from company import TEAM, Person, Turn, team_of
+from conversation import answer_of, snapshot
+from judge import BOARDS, ONE_TURN, STOPS
 from memory import Memories
 from record import ABOVE, PRIVATE, Record, pause
 from streams import compare, follow
-
-ONE_TURN = "each accepted message has one turn"
-FORM = "application/x-www-form-urlencoded"
 
 
 class Crowd(Record):
@@ -74,7 +71,13 @@ class Crowd(Record):
         stacks.check(self.online, f"nobody could sign in: {self.error_samples}")
 
     async def enter_hub(self, person):
-        answer = await self.call("page", "GET", "/login/company", self.now(), {}, wanted=(303,))
+        way = await self.call("page", "GET", "/api/v1/sign-in", self.now(), {})
+        if not way:
+            return
+        company = json.loads(way.text)
+        if company != {"kind": "company", "path": "/login/company?to=app"}:
+            return self.broken(PRIVATE, "the hub did not offer company sign-in")
+        answer = await self.call("page", "GET", company["path"], self.now(), {}, wanted=(303,))
         if not answer:
             return
         asked = dict(urllib.parse.parse_qsl(
@@ -87,22 +90,70 @@ class Crowd(Record):
                                  self.now(), {"cookie": attempt}, wanted=(303,))
         if not answer:
             return
-        person.cookie = "; ".join("=".join(cookie) for cookie in answer.cookies())
-        if page := await self.look(person, None, self.now()):
-            person.csrf = re.search(r'name="csrf"[^>]*value="([^"]*)"', page)[1]
-            self.online.append(person)
+        landing = answer.header("location")
+        cookies = dict(answer.cookies())
+        if landing not in ("/app/", "/app/accounts") or not cookies.get("__Host-kumoren"):
+            return self.broken(PRIVATE, f"no browser session for person {person.number}")
+        person.cookie = "; ".join("=".join(pair) for pair in cookies.items())
+        if not await self.shell(person, landing) or not await self.identity(person):
+            return
+        if landing == "/app/accounts":
+            # The one MCP server uses a shared key. No person should be sent to its provider.
+            step = await self.call("page", "POST", "/api/v1/login/accounts", self.now(),
+                                   person.write_headers)
+            if not step:
+                return
+            if json.loads(step.text) != {"address": "/app/"}:
+                return self.broken(PRIVATE, "the shared MCP server requested an account")
+            person.cookie = "__Host-kumoren=" + cookies["__Host-kumoren"]
+            if not await self.shell(person, "/app/"):
+                return
+        self.online.append(person)
 
-    async def look(self, person, name, due, of=None):
-        """One page of a person: a conversation or the first page."""
-        path = f"/session/{name}" if name else "/"
-        answer = await self.call("page", "GET", path, due, {"cookie": person.cookie}, of=of)
+    async def shell(self, person, path):
+        answer = await self.call("app shell", "GET", path, self.now(), {"cookie": person.cookie})
         if not answer:
-            return None
-        allowed = person.talks.get(name, set()) if name else set()
-        self.scan(answer.text, allowed, f"{path} of person {person.number}")
-        if f"Signed in as Person {person.number} " not in answer.text:
-            self.broken(PRIVATE, f"{path} is not the page of person {person.number}")
-        return answer.text
+            return False
+        self.scan(answer.text, set(), path)
+        if not (answer.header("content-type") or "").startswith("text/html") or (
+                "/app/_nuxt/" not in answer.text):
+            self.broken("the web app loads", f"{path} did not give the app shell")
+            return False
+        return True
+
+    async def identity(self, person):
+        answer = await self.call("identity", "GET", "/api/v1/me", self.now(),
+                                 {"cookie": person.cookie})
+        if not answer:
+            return False
+        self.scan(answer.text, set(), "/api/v1/me")
+        me = json.loads(answer.text)
+        key = me.get("form_key")
+        if (me.get("person") != {"id": person.id, "name": f"Person {person.number}"}
+                or not isinstance(key, str) or not key or person.form_key not in ("", key)):
+            self.broken(PRIVATE, f"wrong identity or form key for person {person.number}")
+            return False
+        person.form_key = key
+        return True
+
+    async def look(self, person, name, due):
+        """One scheduled page sample, through the shell and all the way to its data."""
+        phase = self.phase
+        try:
+            path = f"/app/c/{name}" if name else "/app/"
+            if not await self.shell(person, path) or not await self.identity(person):
+                return
+            headers = {"cookie": person.cookie}
+            if name:
+                await self.read(name, person.talks.get(name), headers)
+            else:
+                answer = await self.call("agents", "GET", "/api/v1/agents", self.now(), headers)
+                if answer:
+                    self.scan(answer.text, set(), "/api/v1/agents")
+                    if json.loads(answer.text)["teams"] != [person.team]:
+                        self.broken(PRIVATE, f"wrong teams for person {person.number}")
+        finally:
+            self.samples[phase, "page"].append(self.now() - due)
 
     async def browse(self, person):
         due = self.now() + random.uniform(0, self.profile.page_every)
@@ -117,22 +168,24 @@ class Crowd(Record):
         """Every ten seconds somebody asks for what is not theirs."""
         while True:
             await asyncio.sleep(10)
-            owners = [person for person in self.online if person.talks]
-            if not owners:
-                continue
-            owner = random.choice(owners)
-            other = random.choice([person for person in self.online if person is not owner])
-            name = random.choice(list(owner.talks))
-            self.checks["asked for a foreign conversation"] += 1
-            await self.refusal(f"/session/{name}", {"cookie": other.cookie})
-            known = [turn for turn in self.turns if turn.kind == "personal" and turn.turn_id]
-            if known:
-                turn = random.choice(known)
-                other = random.choice(
-                    [person for person in self.online if person.id != turn.person])
-                for headers in (self.api, {"cookie": other.cookie}):
-                    self.checks["asked for foreign events"] += 1
-                    await self.refusal(f"/api/v1/turns/{turn.turn_id}/events", headers)
+            await self.probe()
+
+    async def probe(self):
+        owners = [person for person in self.online if person.talks]
+        if not owners:
+            return
+        owner = random.choice(owners)
+        other = random.choice([person for person in self.online if person is not owner])
+        name = random.choice(list(owner.talks))
+        self.checks["asked for a foreign conversation"] += 1
+        await self.refusal(f"/api/v1/sessions/{name}", {"cookie": other.cookie})
+        known = [turn for turn in self.turns if turn.kind == "personal" and turn.turn_id]
+        if known:
+            turn = random.choice(known)
+            other = random.choice([person for person in self.online if person.id != turn.person])
+            for headers in (self.api, {"cookie": other.cookie}):
+                self.checks["asked for foreign events"] += 1
+                await self.refusal(f"/api/v1/turns/{turn.turn_id}/events", headers)
 
     async def boards(self):
         """Every two seconds somebody opens their board."""
@@ -148,10 +201,14 @@ class Crowd(Record):
         if not answer:
             return
         self.checks["read boards"] += 1
-        titles = {task["title"] for task in json.loads(answer.text)["tasks"]}
+        self.scan(answer.text, person.markers, path)
+        tasks = json.loads(answer.text)["tasks"]
+        titles = {task["title"] for task in tasks}
         if foreign := titles - person.markers:
             self.broken(PRIVATE, f"the board of person {person.number} has "
                                  f"{', '.join(sorted(foreign))}")
+        if len(titles) != len(tasks) or any(task["status"] != "ready" for task in tasks):
+            self.broken(BOARDS, f"duplicate or non-ready task for person {person.number}")
 
     async def refusal(self, path, headers):
         """Not through `call`: whatever else it gives, 200 is a leak and no mere error."""
@@ -181,70 +238,60 @@ class Crowd(Record):
             await self.wait(due)
             if self.rate:
                 number += 1
-                # Every second one is of a person, and half of those come from the form.
-                self.spawn(self.personal(due, by_form=number % 4 == 1) if number % 2
-                           else self.team(due))
+                self.spawn(self.personal(due) if number % 2 else self.team(due))
                 due += 1 / self.rate
 
-    async def accept(self, turn, due, path, headers, body, wanted):
+    async def accept(self, turn, due, path, headers, body):
         """Sends a message until it is taken, always with the same key."""
         self.turns.append(turn)
         first = due
         while True:
             turn.tries += 1
-            answer = await self.call("message", "POST", path, due, headers, body, (wanted,),
-                                     turn.kind)
+            answer = await self.call("message", "POST", path, due, headers, body, (202,), turn.kind)
             if answer:
                 turn.accepted = True
                 self.samples[turn.phase, "message, with its retries"].append(self.now() - first)
-                return answer
+                break
             await pause(turn.tries)
             due = self.now()
+        receipt = json.loads(answer.text)
+        if (type(receipt["sequence"]) is not int or receipt["sequence"] != turn.sequence
+                or not isinstance(receipt["replayed"], bool) or (turn.tries == 1 and receipt["replayed"])):
+            self.broken(ONE_TURN, f"unexpected receipt for {turn.marker}: {receipt}")
+        if turn.kind == "team" and random.random() < 0.05:
+            self.checks["message sent twice"] += 1
+            again = await self.insist("message", "POST", path, self.now(), headers, body,
+                                      (202,), turn.kind)
+            if json.loads(again.text) != {**receipt, "replayed": True}:
+                self.broken(ONE_TURN, f"{turn.marker} sent again gives {again.text}")
 
-    async def personal(self, due, by_form):
+    async def personal(self, due):
         free = [person for person in self.online if not person.busy]
         if not free:
             self.skipped[self.phase] += 1
             return
         person = random.choice(free)
         person.busy = True
-        name = secrets.token_hex(32).upper()
-        if person.talks and random.random() < 0.5:
-            name = random.choice(list(person.talks))
-        markers = person.talks.get(name, set())
-        turn = Turn("personal", self.phase, person.id, name, markers)
-        markers.add(turn.marker)
-        person.markers.add(turn.marker)
-        cookie = {"cookie": person.cookie}
-        path = f"/api/v1/sessions/{name}"
-        if by_form:
-            self.checks["asked by the form"] += 1
-            form = urllib.parse.urlencode(
-                {"csrf": person.csrf, "id": name, "key": turn.key, "question": turn.question})
-            answer = await self.accept(
-                turn, due, "/ask", {**cookie, "content-type": FORM}, form, 303)
-            stacks.same(answer.header("location"), f"/session/{name}", "where a question leads")
-        else:
+        try:
+            name = (random.choice(list(person.talks)) if person.talks and random.random() < 0.5
+                    else secrets.token_hex(16))
+            history = person.talks.get(name, [])
+            turn = Turn("personal", self.phase, person.id, name,
+                        {earlier.marker for earlier in history}, sequence=len(history) + 1)
+            turn.earlier.add(turn.marker)
+            history.append(turn)
+            person.markers.add(turn.marker)
             self.checks["asked through the API by cookie"] += 1
-            await self.accept(turn, due, f"{path}/messages", {
-                **cookie, "x-form-key": person.csrf, "idempotency-key": turn.key,
-                "content-type": "application/json"}, json.dumps({"text": turn.question}), 202)
-        person.talks[name] = markers
-        if self.takes_stop():
-            self.spawn(self.stop(person, turn, wanted=True))
-        elif random.random() < 0.02:
-            self.spawn(self.stop(person, turn))
-        if found := await self.read(turn, path, cookie):
-            turn.turn_id = found["turn_id"]
+            await self.send(turn, due, person.write_headers)
+            person.talks[name] = history
+            if self.takes_stop():
+                self.spawn(self.stop(person, turn, wanted=True))
+            elif random.random() < 0.02:
+                self.spawn(self.stop(person, turn))
             tabs = 2 if random.random() < 0.25 else 1
-            heard = await self.listen(turn, cookie, tabs)
-            tries = 0
-            while not (page := await self.look(person, name, self.now(), turn.kind)):
-                tries += 1
-                await pause(tries)
-            turn.state, _ = shown(page, turn.marker)
-            compare(self, turn, heard, lambda text: f"<pre>{text}</pre>" in html.unescape(page))
-        person.busy = False
+            await self.watch(turn, history, {"cookie": person.cookie}, tabs)
+        finally:
+            person.busy = False
 
     def takes_stop(self):
         """The first turns of the steady phase are stopped, as many as the profile says."""
@@ -254,60 +301,61 @@ class Crowd(Record):
         return True
 
     async def stop(self, person, turn, wanted=False):
-        # A wanted one soon, long before the turn can be over.
         await asyncio.sleep(1 if wanted else random.uniform(1, 6))
-        page = await self.look(person, turn.name, self.now(), turn.kind)
-        state, turn_id = shown(page or "", turn.marker)
-        if state != "open" or not turn_id:
-            self.stopping -= wanted  # The next turn takes its place.
+        history = person.talks[turn.name]
+        if history[-1] is not turn or turn.state != "open":
+            self.stopping -= wanted
+            return
+        found = await self.read(turn.name, history, {"cookie": person.cookie}, turn.kind)
+        if not found or found["state"] not in ("running", "waiting"):
+            self.stopping -= wanted
             return
         self.checks["stopped by a person"] += 1
-        await self.insist(
-            "stop", "POST", f"/session/{turn.name}/turns/{turn_id}/stop", self.now(),
-            {"cookie": person.cookie, "content-type": FORM},
-            urllib.parse.urlencode({"csrf": person.csrf}), (303,), turn.kind)
+        path = f"/api/v1/sessions/{turn.name}/turns/{turn.turn_id}/stop"
+        answer = await self.insist("stop", "POST", path, self.now(), person.write_headers,
+                                   wanted=(200, 409), of=turn.kind)
+        body = json.loads(answer.text)
+        if answer.status == 409 and body == {"error": "turn_finished"}:
+            self.stopping -= wanted  # The next turn takes its place.
+        elif answer.status != 200 or body.get("state") not in ("stopping", "stopped"):
+            return self.broken(STOPS, f"{turn.marker}: unexpected stop response {answer.status} {body}")
+        # Even a conflict must agree with the database: the turn had already ended.
         turn.stop_answered_at = time.time()
 
     async def team(self, due):
         turn = Turn("team", self.phase, "local", secrets.token_hex(16), set())
         turn.earlier.add(turn.marker)
-        path = f"/api/v1/teams/{TEAM}/sessions/{turn.name}"
-        headers = {**self.api, "idempotency-key": turn.key, "content-type": "application/json"}
-        body = json.dumps({"text": turn.question})
-        answer = await self.accept(turn, due, f"{path}/messages", headers, body, 202)
-        receipt = json.loads(answer.text)
-        # After a lost answer the first message may be there already.
-        if turn.tries == 1 and receipt["replayed"]:
-            self.broken(ONE_TURN, f"{turn.marker} was there before")
-        if random.random() < 0.05:
-            self.checks["message sent twice"] += 1
-            again = await self.insist("message", "POST", f"{path}/messages", self.now(),
-                                      headers, body, (202,), turn.kind)
-            if json.loads(again.text) != {**receipt, "replayed": True}:
-                self.broken(ONE_TURN,
-                            f"{turn.marker} sent again gives {again.text}")
-        if not (found := await self.read(turn, path, self.api)):
+        await self.send(turn, due, self.api)
+        await self.watch(turn, [turn], self.api, self.profile.readers)
+
+    async def send(self, turn, due, auth):
+        headers = {**auth, "idempotency-key": turn.key, "content-type": "application/json"}
+        await self.accept(turn, due, session(turn.name, turn.kind) + "/messages", headers,
+                          json.dumps({"text": turn.question}))
+
+    async def read(self, name, history, headers, kind=None, *, insist=False):
+        """The snapshot at a page visit, before a stop or on either side of the live stream."""
+        accepted = len(history) - int(not history[-1].accepted) if history else 0
+        ended = accepted - int(bool(accepted) and history[accepted - 1].state == "open")
+        send = self.insist if insist else self.call
+        answer = await send("page" if kind else "conversation", "GET", session(name, kind),
+                            self.now(), headers, of=kind)
+        if answer:
+            return snapshot(self, answer, name, history, accepted, ended)
+
+    async def watch(self, turn, history, headers, readers):
+        if not await self.read(turn.name, history, headers, turn.kind, insist=True):
             return
-        turn.turn_id = found["turn_id"]
-        heard = await self.listen(turn, self.api, self.profile.readers)
-        ended = await self.read(turn, path, self.api)
-        turn.state = ended["state"]
-        compare(self, turn, heard, lambda text: text == json.loads(ended["answer"])["text"])
-
-    async def read(self, turn, path, headers):
-        """The turn of a question as the API gives it."""
-        answer = await self.insist("page", "GET", path, self.now(), headers, of=turn.kind)
-        self.scan(answer.text, turn.earlier, path)
-        found = [message["turn"] for message in json.loads(answer.text)["messages"]
-                 if message["text"] == turn.question]
-        if len(found) != 1 or not found[0]:
-            self.broken(ONE_TURN, f"{turn.marker} has the turns {found} in its conversation")
-            return None
-        return found[0]
-
-    async def listen(self, turn, headers, readers):
-        """All readers of the events of a turn. One of twenty turns loses a reader once."""
         cut = random.randint(2, 6) if random.random() < 0.05 else None
-        return await asyncio.gather(*(
+        heard = await asyncio.gather(*(
             follow(self, turn, headers, cut if number == 0 else None)
             for number in range(readers)))
+        ended = await self.read(turn.name, history, headers, turn.kind, insist=True)
+        if ended:
+            turn.state, turn.answer = ended["state"], answer_of(ended)
+            compare(self, turn, heard)
+
+
+def session(name, kind):
+    prefix = f"/api/v1/teams/{TEAM}" if kind == "team" else "/api/v1"
+    return f"{prefix}/sessions/{name}"
