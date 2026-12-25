@@ -1,6 +1,6 @@
 # ADR-0004: Platform state in PostgreSQL
 
-Status: accepted 2026-12-23, proposed 2026-12; amended 2026-12-20 and 2026-12-21 (no longer tied to Oban and Ecto, [ADR-0044](0044-gleam-core-elixir-packages.md)). [ADR-0041](0041-launcher-and-volumes.md) replaces the workspace archives, [ADR-0052](0052-no-object-storage-yet.md) drops object storage. Not built yet: row-level security, Hindsight, export and deletion.
+Status: accepted 2026-12-23, proposed 2026-12; amended 2026-12-20 and 2026-12-21 (no longer tied to Oban and Ecto, [ADR-0044](0044-gleam-core-elixir-packages.md)). [ADR-0041](0041-launcher-and-volumes.md) replaces the workspace archives, [ADR-0052](0052-no-object-storage-yet.md) dropped object storage, [ADR-0071](0071-large-bytes-in-s3.md) brings it back for files. Not built yet: row-level security, Hindsight, export and deletion.
 
 ## Context
 Per-user files made backups and migrations fragile; a memory service trusting client ids could not isolate users.

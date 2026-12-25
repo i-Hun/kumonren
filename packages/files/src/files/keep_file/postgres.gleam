@@ -8,6 +8,7 @@ import files/store
 import gleam/list
 import gleam/option
 import gleam/result
+import objects
 import pog
 
 /// Until the end of the transaction nobody else adds a file of this person:
@@ -17,7 +18,14 @@ pub fn locked(
   person_id: String,
 ) -> Result(Store, StoreError) {
   use _ <- result.map(store.query(sql.lock_person(tx, person_id)))
-  Store(has: has(tx, _), used: used(tx, _), add: add(tx, _))
+  open(tx)
+}
+
+/// For a look at the files that others may change meanwhile.
+pub fn open(db: pog.Connection) -> Store {
+  Store(has: has(db, _), used: used(db, _), add: fn(new, object) {
+    add(db, new, object)
+  })
 }
 
 fn has(tx: pog.Connection, new: NewFile) -> Result(Bool, StoreError) {
@@ -32,7 +40,12 @@ fn used(tx: pog.Connection, person_id: String) -> Result(Int, StoreError) {
   list.fold(found.rows, 0, fn(total, row) { total + row.bytes })
 }
 
-fn add(tx: pog.Connection, new: NewFile) -> Result(Nil, StoreError) {
+fn add(
+  tx: pog.Connection,
+  new: NewFile,
+  object: String,
+) -> Result(Nil, StoreError) {
+  use _ <- result.try(store.object(objects.keep(tx, object)))
   store.query(sql.add_file(
     tx,
     new.session_id,
@@ -40,7 +53,8 @@ fn add(tx: pog.Connection, new: NewFile) -> Result(Nil, StoreError) {
     new.person_id,
     option.unwrap(new.file.turn_id, ""),
     new.file.name,
-    new.content,
+    object,
+    new.file.bytes,
   ))
   |> result.replace(Nil)
 }

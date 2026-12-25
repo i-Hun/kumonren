@@ -42,7 +42,8 @@ pub fn keys_model_price_and_limits_have_no_default_test() -> Nil {
     "KUMOREN_INPUT_PRICE", "KUMOREN_OUTPUT_PRICE", "KUMOREN_MAX_OUTPUT_TOKENS",
     "KUMOREN_CONTEXT_TOKENS", "KUMOREN_BUDGET_MICRO", "KUMOREN_TURN_LIMIT_MICRO",
     "KUMOREN_TURN_REQUEST_LIMIT", "KUMOREN_MODEL_URL", "KUMOREN_MODEL_KEY",
-    "KUMOREN_MODEL_TIMEOUT_SECONDS",
+    "KUMOREN_MODEL_TIMEOUT_SECONDS", "KUMOREN_S3_URL", "KUMOREN_S3_REGION",
+    "KUMOREN_S3_BUCKET", "KUMOREN_S3_ACCESS_KEY", "KUMOREN_S3_SECRET_KEY",
   ])
   let rest = list.filter(support.settings(), fn(entry) { entry.0 != name })
   assert read(rest) == Error(Missing(name))
@@ -56,6 +57,35 @@ pub fn the_model_profile_is_free_or_guided_test() -> Nil {
   assert guided.model_profile == Guided
   use value <- list.each(["", "Free", "strict"])
   assert with(name, value) == Error(Invalid(name))
+}
+
+pub fn a_bucket_that_no_server_could_have_is_refused_test() -> Nil {
+  use #(name, value) <- list.each([
+    #("KUMOREN_S3_URL", "s3.example.com"),
+    #("KUMOREN_S3_REGION", ""),
+    #("KUMOREN_S3_BUCKET", "a/b"),
+    #("KUMOREN_S3_ACCESS_KEY", ""),
+    #("KUMOREN_S3_SECRET_KEY", ""),
+  ])
+  assert with(name, value) == Error(Invalid(name))
+}
+
+pub fn an_earlier_bucket_is_whole_or_absent_test() -> Nil {
+  let assert Ok(_) = with("KUMOREN_S3_OLD_URL", "")
+  let url = #("KUMOREN_S3_OLD_URL", "http://garage:3900")
+  assert read([url, ..support.settings()])
+    == Error(Missing("KUMOREN_S3_OLD_REGION"))
+  let settings = [
+    url,
+    #("KUMOREN_S3_OLD_REGION", "garage"),
+    #("KUMOREN_S3_OLD_BUCKET", "kumoren"),
+    #("KUMOREN_S3_OLD_ACCESS_KEY", "key"),
+    #("KUMOREN_S3_OLD_SECRET_KEY", "secret"),
+    ..support.settings()
+  ]
+  let assert Ok(_) = read(settings)
+  assert read(list.append(settings, [#("KUMOREN_S3_OLD_URL", "garage")]))
+    == Error(Invalid("KUMOREN_S3_OLD_URL"))
 }
 
 pub fn short_secrets_are_refused_test() -> Nil {
