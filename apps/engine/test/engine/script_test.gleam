@@ -8,6 +8,7 @@ import engine/launcher
 import engine/personal_script
 import engine/turn
 import gleam/erlang/process
+import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 
@@ -31,6 +32,35 @@ pub fn a_script_that_cannot_run_is_no_sign_that_all_is_well_test() -> Nil {
   assert seen == ["check-disk", "model-1", "finish"]
   let assert [request] = asked
   assert string.contains(request, "The script could not be run.")
+}
+
+pub fn a_turn_that_is_taken_again_runs_no_script_again_test() -> Nil {
+  let seen = process.new_subject()
+  let fake =
+    fake_sandbox.start(in: launcher.Running, seen:, answer: fn(_) {
+      Now(printed("disk is full", exit_code: 2))
+    })
+  let send =
+    personal_script.hub(
+      seen,
+      model: fn(_) { personal_script.says("Done") },
+      renew: fn() { personal_script.renewed },
+    )
+  let take = fn() {
+    turn.run_with(
+      send,
+      fn(_) { fake.launcher },
+      scripted(),
+      model_pause_ms: 0,
+      stop_limit_ms: 5000,
+      steer_policy: agent_loop.skip_batches,
+      draining: fn() { False },
+    )
+  }
+  assert take() == turn.Answered
+  assert personal_script.received(seen) == ["check-disk", "model-1", "finish"]
+  assert take() == turn.Answered
+  assert !list.contains(personal_script.received(seen), "check-disk")
 }
 
 pub fn a_turn_without_a_sandbox_tells_the_model_so_test() -> Nil {

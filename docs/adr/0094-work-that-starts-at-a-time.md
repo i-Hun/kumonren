@@ -26,11 +26,10 @@ A program sends `POST /hooks/{id}` with up to 100,000 bytes of text. Each trigge
 An event is taken once. `standard` names it by its `webhook-id`; the others by the digest of the body, because nothing else is proved, so two equal bodies within 30 days are one event. The body goes into the message after the prompt, marked as data: it gives no right. At most 100 events of one trigger wait; then the answer is 429.
 
 ## Scripts
-A trigger may carry a command. The engine runs it in the sandbox of the turn before the model, for at most five minutes. If it ends with 0, its output is the answer and no model is called; otherwise, or if it cannot run, the model reads what it printed after the prompt. So an agent wakes only for a difference, and a quiet run costs nothing. It may run again when an engine dies during it, so it should only look. A message that a working turn takes in is not run first: that agent sees the command in the message.
+A trigger may carry a command. The engine runs it in the turn's sandbox before the model, for at most five minutes. If it ends with 0, its output is the answer and no model is called; otherwise, or if it cannot run, the model reads its output after the prompt. So an agent wakes only for a difference. It may run again when an engine dies during it, so it should only look. A message that a working turn takes in is not run first: that agent sees the command.
 
 ## Parts
 `packages/triggers` keeps triggers and runs, and `hub/trigger_loop` sends the messages every two seconds. A person has at most 100 that can still start. Runs are kept for 30 days.
-
 
 A day of the month and a day of the week in an expression must both match. Oban, which the queue brings, reads it. The API is `/api/v1/triggers` ([description](../openapi.json)).
 
