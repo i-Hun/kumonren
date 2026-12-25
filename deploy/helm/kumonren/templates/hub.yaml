@@ -161,6 +161,11 @@ spec:
             - {name: KUMONREN_TRACES_TEXTS, value: {{ ternary "on" "off" .texts | quote }}}
             {{- end }}
             {{- end }}
+            {{- with .Values.hub.audit }}
+            {{- if .url }}
+            - {name: KUMONREN_AUDIT_URL, value: {{ .url | quote }}}
+            {{- end }}
+            {{- end }}
             {{- range list "KUMONREN_CLAIM_SECONDS" "KUMONREN_MODEL_IMAGE_TOKENS" "KUMONREN_PROMPT_CACHE" "KUMONREN_CACHED_INPUT_PRICE" "KUMONREN_CACHE_WRITE_PRICE" "KUMONREN_TURN_KEY_OTHER" "KUMONREN_SEND_URL" "KUMONREN_APPROVAL_SECONDS" "KUMONREN_MATTERMOST_URL" "KUMONREN_MATTERMOST_TOKEN" "KUMONREN_WEBHOOK_HOSTS" "KUMONREN_WEBHOOK_SECRET" "KUMONREN_S3_OLD_URL" "KUMONREN_S3_OLD_REGION" "KUMONREN_S3_OLD_BUCKET" "KUMONREN_S3_OLD_ACCESS_KEY" "KUMONREN_S3_OLD_SECRET_KEY" }}
             - name: {{ . }}
               valueFrom:

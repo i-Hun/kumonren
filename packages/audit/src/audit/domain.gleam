@@ -330,7 +330,8 @@ fn check_fact(fact: #(String, Fact)) -> Result(Nil, Invalid) {
   }
 }
 
-fn is_code(value: String) -> Bool {
+/// Whether the value can be an id, a name, a target or a code of an entry.
+pub fn is_code(value: String) -> Bool {
   let characters = string.to_graphemes(value)
   let length = list.length(characters)
   length > 0

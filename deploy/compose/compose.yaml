@@ -147,6 +147,9 @@ services:
       # http://collector:4318/v1/traces. Its texts go only with `on`.
       KUMONREN_TRACES_URL: ${KUMONREN_TRACES_URL:-}
       KUMONREN_TRACES_TEXTS: ${KUMONREN_TRACES_TEXTS:-}
+      # Where the entries of the action log go: OTLP over HTTP for logs, such
+      # as http://collector:4318/v1/logs.
+      KUMONREN_AUDIT_URL: ${KUMONREN_AUDIT_URL:-}
       # The gateway to MCP servers. The hub takes all of these or none.
       KUMONREN_MCP_CERTIFICATES: /certificates
       KUMONREN_MCP_SECRET: ${KUMONREN_MCP_SECRET:?run up.sh}
