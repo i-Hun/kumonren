@@ -13,9 +13,12 @@ import hub/mattermost/poller
 import hub/mattermost/settings
 import hub/mattermost/socket
 import hub/mattermost_support.{type Hub}
+import hub/question_support
+import hub/send_support
 import hub/slack_stand_in.{type Stand, Acknowledged, Called, Connected}
 import hub/support
 import mattermost
+import questions
 import sessions
 
 /// A person with their direct channel, and the hub that listens to the stand-in.
@@ -201,6 +204,48 @@ pub fn stop_ends_what_runs_test() -> Nil {
     sessions.read_session(slack.context.turns, session_id: session)
   let assert Some(found) = entry.turn
   assert found.turn_id == turn.id && found.state == sessions.Stopping
+}
+
+pub fn a_confirmation_in_a_thread_is_answered_from_the_channel_test() -> Nil {
+  use slack <- with_slack
+  let _ = linked(slack)
+  let text = support.fresh("confirmation")
+  write(slack, "2.000001", text, Some("1.500000"))
+  assert pass(slack) == []
+  let turn = mattermost_support.claim(slack.hub, text)
+  let assert #(200, _) =
+    send_support.send(slack.context, turn, "c1", send_support.arguments)
+  let assert #(200, _) = send_support.wait(slack.context, turn)
+  let assert [card] = pass(slack)
+  assert string.contains(card, "\"thread_ts\":\"1.500000\"")
+  let assert Ok(#(_, rest)) = string.split_once(card, "`approve ")
+  let assert Ok(#(code, _)) = string.split_once(rest, "`")
+  write(slack, "3.000001", "approve " <> code, None)
+  let assert [reply] = pass(slack)
+  assert string.contains(reply, "Approved.")
+}
+
+pub fn a_number_in_the_channel_answers_a_question_of_a_thread_test() -> Nil {
+  use slack <- with_slack
+  let _ = linked(slack)
+  let text = support.fresh("choice")
+  write(slack, "2.000001", text, Some("1.500000"))
+  assert pass(slack) == []
+  let #(key, body) = support.claim_until(slack.context, text, 1000)
+  let turn =
+    support.Turn(
+      id: support.text_of(body, "turn_id"),
+      token: support.text_of(body, "token"),
+      claim_key: key,
+    )
+  question_support.waits(slack.context, turn, question_support.arguments)
+  let assert [_] = pass(slack)
+  let assert Ok(Some(question)) = questions.open(slack.hub.db, turn.id)
+  write(slack, "3.000001", "2", None)
+  let assert [reply] = pass(slack)
+  assert string.contains(reply, "Answered")
+  let assert Ok(Some(found)) = questions.find(slack.hub.db, question.id)
+  assert found.state == questions.Answered("December")
 }
 
 pub fn a_message_deleted_while_it_waits_never_starts_test() -> Nil {
