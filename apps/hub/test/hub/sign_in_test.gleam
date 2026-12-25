@@ -15,6 +15,7 @@ import gleam/uri
 import hub/context.{type Context, Context}
 import hub/router
 import hub/support
+import hub/web_ui
 import identity
 import people
 import wisp.{type Response}
@@ -244,6 +245,34 @@ pub fn a_refusal_of_the_provider_gives_no_session_test() -> Nil {
   }
   assert error("access_denied") == 403
   assert error("temporarily_unavailable") == 503
+}
+
+pub fn the_web_interface_gets_only_a_sign_in_failure_code_test() -> Nil {
+  let ui = web_ui.Ui("", "index", "default-src 'none'")
+  let ctx = Context(..company(process.new_subject()), web_ui: Some(ui))
+  let failed = fn(response: Response, code) {
+    assert response.status == 303
+    assert response.get_header(response, "location")
+      == Ok("/app/?signin=" <> code)
+    assert set_cookie(response, "__Host-kumoren") == None
+    let assert Some(spent) = set_cookie(response, "__Host-kumoren_attempt")
+    assert string.contains(spent, "Max-Age=0")
+  }
+  failed(get(ctx, callback(ctx) <> "?signin=refused", ""), "start_again")
+  let outcome = fn(code) {
+    let #(attempt, state) = begin(ctx)
+    return(ctx, attempt, state, code)
+  }
+  failed(outcome("private detail"), "refused")
+  failed(outcome("silent"), "no_answer")
+  let me = get(ctx, "/api/v1/me", sign_in(ctx))
+  let assert Ok(id) =
+    json.parse(
+      simulate.read_body(me),
+      decode.at(["person", "id"], decode.string),
+    )
+  let assert Ok(Nil) = people.disable(ctx.people, person_id: id)
+  failed(outcome("good"), "disabled")
 }
 
 /// Nothing in the request chooses where a fresh session goes.

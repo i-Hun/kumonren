@@ -114,6 +114,14 @@ pub type Settings {
     client_secret: String,
     redirect_uri: String,
     scopes: List(String),
+    /// More parameters of the request with which a person leaves for the
+    /// provider. Google, for one, gives a refresh token only when asked with
+    /// `access_type=offline`.
+    params: List(#(String, String)),
+    /// The name and value of a claim that the ID token of each person has to
+    /// carry. A provider that signs in more than the people of the company tells
+    /// them apart by it.
+    required_claim: Option(#(String, String)),
     /// Seals the background grants. With another one they are lost.
     grant_secret: String,
   )
@@ -141,6 +149,8 @@ pub fn provider(settings: Settings) -> Provider {
     client_secret: settings.client_secret,
     redirect_uri: settings.redirect_uri,
     scopes: settings.scopes,
+    params: settings.params,
+    required_claim: settings.required_claim,
     grant_secret: settings.grant_secret,
   )
 }

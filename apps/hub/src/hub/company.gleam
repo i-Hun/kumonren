@@ -39,6 +39,20 @@ const secret_minimum = 32
 
 const scopes_name = "KUMOREN_OIDC_SCOPES"
 
+/// `name=value` pairs, with a space between two.
+const params_name = "KUMOREN_OIDC_PARAMS"
+
+/// One `name=value`: the value may hold spaces.
+const claim_name = "KUMOREN_OIDC_REQUIRED_CLAIM"
+
+/// Parameters that the sign-in sets itself. One from a setting would replace what
+/// protects it.
+const own_params = [
+  "client_id", "client_secret", "code_challenge", "code_challenge_method",
+  "nonce", "redirect_uri", "request", "request_uri", "response_mode",
+  "response_type", "scope", "state",
+]
+
 const callback_name = "KUMOREN_OIDC_CALLBACK_PATH"
 
 const callback_default = "/auth/callback"
@@ -54,9 +68,10 @@ const unreserved =
 pub fn read(get: Get) -> Result(Option(people.Settings), Problem) {
   let get = filled(get, _)
   let set =
-    list.filter([scopes_name, callback_name, ..client_names], fn(name) {
-      option.is_some(get(name))
-    })
+    list.filter(
+      [scopes_name, params_name, claim_name, callback_name, ..client_names],
+      fn(name) { option.is_some(get(name)) },
+    )
   case get(issuer_name), set {
     None, [] -> Ok(None)
     None, _ -> Error(Missing(issuer_name))
@@ -112,16 +127,58 @@ fn settings(get: Get, issuer: String) -> Result(people.Settings, Problem) {
         Error(Invalid(grant_secret_name)),
       )
       use path <- result.try(callback(get))
+      use params <- result.try(params(get))
+      use required_claim <- result.try(required_claim(get))
       Ok(people.Settings(
         issuer:,
         client_id:,
         client_secret:,
         redirect_uri: public_url <> path,
         scopes:,
+        params:,
+        required_claim:,
         grant_secret:,
       ))
     }
     _ -> Error(Missing(issuer_name))
+  }
+}
+
+fn params(get: Get) -> Result(List(#(String, String)), Problem) {
+  let given =
+    get(params_name)
+    |> option.unwrap("")
+    |> string.split(" ")
+    |> list.filter(fn(param) { param != "" })
+    |> list.map(pair)
+    |> option.all
+  case given {
+    Some(params) -> {
+      let names = list.map(params, fn(param) { param.0 })
+      let own = list.any(names, list.contains(own_params, _))
+      case own || list.unique(names) != names {
+        True -> Error(Invalid(params_name))
+        False -> Ok(params)
+      }
+    }
+    None -> Error(Invalid(params_name))
+  }
+}
+
+fn required_claim(get: Get) -> Result(Option(#(String, String)), Problem) {
+  case get(claim_name) {
+    None -> Ok(None)
+    Some(claim) ->
+      pair(claim)
+      |> option.map(Some)
+      |> option.to_result(Invalid(claim_name))
+  }
+}
+
+fn pair(text: String) -> Option(#(String, String)) {
+  case string.split_once(text, "=") {
+    Ok(#(name, value)) if name != "" && value != "" -> Some(#(name, value))
+    Ok(_) | Error(_) -> None
   }
 }
 

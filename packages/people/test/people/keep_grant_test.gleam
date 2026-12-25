@@ -133,6 +133,10 @@ pub fn offline_access_is_asked_only_where_it_exists_test() -> Nil {
 /// A provider that needs consent refuses a silent request, so the choice of a
 /// person is not silent.
 pub fn only_a_request_that_nobody_chose_is_silent_test() -> Nil {
-  assert provider.grant_options(True) == [#("prompt", "none")]
-  assert provider.grant_options(False) == []
+  assert provider.grant_options([], True) == [#("prompt", "none")]
+  assert provider.grant_options([], False) == []
+  let params = [#("access_type", "offline"), #("prompt", "consent")]
+  assert provider.grant_options(params, False) == params
+  assert provider.grant_options(params, True)
+    == [#("access_type", "offline"), #("prompt", "none")]
 }

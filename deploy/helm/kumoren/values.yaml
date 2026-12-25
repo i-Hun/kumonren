@@ -138,6 +138,12 @@ hub:
     # client and the people must be allowed to use it (in Keycloak the role
     # offline_access). See docs/adr/0022-background-start-check-and-revocation.md
     scopes: []
+    # More parameters of the sign-in request, each as name=value. The values for
+    # the usual providers: docs/adr/0081-one-provider-and-what-it-is-asked.md
+    params: []
+    # A claim that the ID token of each person must carry, as name=value with a
+    # text value. Without it everybody whom the provider signs in gets in.
+    requiredClaim: ""
   # What agents do on their own. full: everything. Nobody is asked before a tool
   # changes, sends or deletes something, or accepts a task on a team's board. reversible: they ask a person before what
   # cannot be taken back, the tools marked ask_alone in the catalog and `send`.
