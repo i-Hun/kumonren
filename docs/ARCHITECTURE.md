@@ -32,9 +32,9 @@ Parts marked *planned* do not exist yet. The [roadmap](ROADMAP.md) says when the
 
 ### Shutdown
 
-`KUMOREN_ENGINE_CONCURRENCY` sets workers per replica (Helm `engine.concurrency`). The default is 2; values outside 1–8 prevent startup. On SIGTERM the engine stops claiming, saves the current model step or tool batch and releases the lease. Another engine can resume immediately. All workers share 20 seconds. Unfinished work stays leased until expiry. The engine exits nonzero even after draining; Compose and Kubernetes allow 30 seconds.
+`KUMOREN_ENGINE_CONCURRENCY` sets workers per replica (Helm `engine.concurrency`). The default is 16; values outside 1–32 prevent startup. On SIGTERM the engine stops claiming, saves the current model step or tool batch and releases the lease. Another engine can resume immediately. All workers share 20 seconds. Unfinished work stays leased until expiry. The engine exits nonzero even after draining; Compose and Kubernetes allow 30 seconds.
 
-Run `gleam export erlang-shipment` in `apps/engine`, then `python3 test/scenarios/turn_workers/run.py` from the root for the [release scenarios](../test/scenarios/turn_workers/run.py), including peak RSS with one and two workers under 512 MiB.
+Run `gleam export erlang-shipment` in `apps/engine`, then `python3 test/scenarios/turn_workers/run.py` from the root for the [release scenarios](../test/scenarios/turn_workers/run.py), including peak RSS with one and 16 workers under 512 MiB.
 
 ## Trust borders
 

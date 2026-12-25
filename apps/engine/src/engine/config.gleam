@@ -52,10 +52,10 @@ pub fn read(
   use finish_batches <- result.try(policy)
   let limit = "KUMOREN_ENGINE_CONCURRENCY"
   let workers = case get(limit) {
-    Error(Nil) -> Ok(2)
+    Error(Nil) -> Ok(16)
     Ok(value) ->
       case int.parse(value) {
-        Ok(n) if n >= 1 && n <= 8 -> Ok(n)
+        Ok(n) if n >= 1 && n <= 32 -> Ok(n)
         _ -> Error(Invalid(limit))
       }
   }

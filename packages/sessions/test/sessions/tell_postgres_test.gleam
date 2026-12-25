@@ -18,10 +18,14 @@ fn with_listener(
   support.drain(turns, 1)
   let told = process.new_subject()
   let telling =
-    sessions.postgres_turns_telling(db, fn(_tx, session_id, turn_id, ending) {
-      process.send(told, #(session_id, turn_id, ending))
-      answer
-    })
+    sessions.postgres_turns_telling(
+      db,
+      sessions.turns_per_person,
+      fn(_tx, session_id, turn_id, ending) {
+        process.send(told, #(session_id, turn_id, ending))
+        answer
+      },
+    )
   run(telling, messages, fn() { process.receive(told, within: 0) })
 }
 

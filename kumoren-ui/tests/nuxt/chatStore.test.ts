@@ -284,6 +284,20 @@ describe('the conversation', () => {
     expect(chat.actionProblem).toBe('The time to answer is over.')
   })
 
+  it('answers a question with the words of the person, and tells a refusal', async () => {
+    const path = '/api/v1/sessions/one/turns/t1/questions/q1'
+    const { chat, hub } = start({
+      [read]: [json(conversation(turn({ state: 'waiting' })))],
+      [events]: [openStream().answer],
+      [`POST ${path}`]: [refused('question_expired', 409)],
+    })
+    await chat.open(one)
+    await chat.answerQuestion({ turnId: 't1', id: 'q1', answer: 'December' })
+
+    expect(hub.to('POST', path)[0]?.body).toEqual({ answer: 'December' })
+    expect(chat.actionProblem).toContain('The time to answer is over')
+  })
+
   it('drops an answer that belongs to a conversation left behind', async () => {
     let late = (_: Response) => {}
     const { chat } = start({

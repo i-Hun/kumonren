@@ -178,9 +178,11 @@ pub fn build(
   config: Config,
   provider: Option(models.Provider),
 ) -> Context {
+  let turns_per_person = config.turns_per_person
   let turns = case config.webhooks {
-    Some(_) -> sessions.postgres_turns_telling(db, report.ended)
-    None -> sessions.postgres_turns(db)
+    Some(_) ->
+      sessions.postgres_turns_telling(db, turns_per_person:, tell: report.ended)
+    None -> sessions.postgres_turns_limited(db, turns_per_person)
   }
   let person_store = people.postgres(db)
   let provider_of_company = option.map(config.company, people.provider)

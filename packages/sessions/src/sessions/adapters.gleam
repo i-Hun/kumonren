@@ -6,6 +6,7 @@ import sessions/claim_turn/postgres as claim
 import sessions/close_stopped/postgres as close
 import sessions/complete_turn/postgres as complete
 import sessions/confirm_stop/postgres as confirm
+import sessions/domain
 import sessions/end_unfinished/postgres as end_unfinished
 import sessions/fail_turn/postgres as fail
 import sessions/open_turn/postgres as open
@@ -16,13 +17,24 @@ import sessions/stop_turn/postgres as stop
 import sessions/store
 
 pub fn turns(db: pog.Connection) -> ports.TurnStore {
-  turns_telling(db, store.tell_nobody)
+  turns_limited(db, turns_per_person: domain.turns_per_person)
 }
 
-pub fn turns_telling(db: pog.Connection, tell: store.Tell) -> ports.TurnStore {
+pub fn turns_limited(
+  db: pog.Connection,
+  turns_per_person turns_per_person: Int,
+) -> ports.TurnStore {
+  turns_telling(db, turns_per_person:, tell: store.tell_nobody)
+}
+
+pub fn turns_telling(
+  db: pog.Connection,
+  turns_per_person turns_per_person: Int,
+  tell tell: store.Tell,
+) -> ports.TurnStore {
   ports.TurnStore(
     open: open.adapter(db),
-    claim: claim.adapter(db),
+    claim: claim.adapter(db, turns_per_person:),
     renew: renew.adapter(db),
     complete: complete.adapter(db, tell),
     fail: fail.adapter(db, tell),
