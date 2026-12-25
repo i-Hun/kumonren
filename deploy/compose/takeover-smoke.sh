@@ -5,17 +5,17 @@
 set -eu
 cd "$(dirname "$0")"
 . ./.env
-KUMOREN_URL=http://127.0.0.1:4000
+KUMONREN_URL=http://127.0.0.1:4000
 . ./stand.sh
 
 # The default of the product is what is measured.
 hub_environment="$(docker compose exec -T hub env)"
 case "$hub_environment" in
-  *KUMOREN_MODEL_URL=*) ;;
+  *KUMONREN_MODEL_URL=*) ;;
   *) fail "no environment of the hub" ;;
 esac
 case "$hub_environment" in
-  *KUMOREN_CLAIM_SECONDS=*) fail "remove KUMOREN_CLAIM_SECONDS from .env" ;;
+  *KUMONREN_CLAIM_SECONDS=*) fail "remove KUMONREN_CLAIM_SECONDS from .env" ;;
 esac
 
 finish() {
@@ -24,12 +24,12 @@ finish() {
 trap finish EXIT
 
 read_session() {
-  curl -fsS --max-time 10 "$KUMOREN_URL/api/v1/sessions/$1" \
-    -H "authorization: Bearer $KUMOREN_TOKEN"
+  curl -fsS --max-time 10 "$KUMONREN_URL/api/v1/sessions/$1" \
+    -H "authorization: Bearer $KUMONREN_TOKEN"
 }
 send_question() {
-  curl -fsS --max-time 10 "$KUMOREN_URL/api/v1/sessions/$1/messages" -o /dev/null \
-    -H "authorization: Bearer $KUMOREN_TOKEN" -H "idempotency-key: first" \
+  curl -fsS --max-time 10 "$KUMONREN_URL/api/v1/sessions/$1/messages" -o /dev/null \
+    -H "authorization: Bearer $KUMONREN_TOKEN" -H "idempotency-key: first" \
     -H "content-type: application/json" -d '{"text":"Compare the reports"}'
 }
 # Waits until the provider has more than $1 requests, at most $2 seconds.
@@ -106,7 +106,7 @@ restore_hub() {
   finish
 }
 trap restore_hub EXIT
-KUMOREN_MODEL_TIMEOUT_SECONDS=60 docker compose up --detach --no-deps --wait hub
+KUMONREN_MODEL_TIMEOUT_SECONDS=60 docker compose up --detach --no-deps --wait hub
 slow_first_answer outlasts-the-lease 25000
 session_id="slow-$(date +%s)"
 before="$(provider_calls)"

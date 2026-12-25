@@ -227,9 +227,9 @@ pub fn an_engine_that_cannot_be_cleared_is_told_test() -> Nil {
   assert string.contains(told, "run rebuild-memory-index again")
   assert string.contains(told, "memory-index")
 
-  let told = rebuilt(db, [Error(company.Missing("KUMOREN_HINDSIGHT_KEY"))])
+  let told = rebuilt(db, [Error(company.Missing("KUMONREN_HINDSIGHT_KEY"))])
   assert string.contains(told, "WARNING")
-  assert string.contains(told, "KUMOREN_HINDSIGHT_KEY is not set")
+  assert string.contains(told, "KUMONREN_HINDSIGHT_KEY is not set")
 }
 
 /// Until the new index is ready, the old one is the only one.

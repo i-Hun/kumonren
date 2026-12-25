@@ -1,20 +1,20 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034,SC2154 # common.sh sets and reads the shared names
-# The adapter for deploy/helm/kumoren, sourced by common.sh, which says what each
+# The adapter for deploy/helm/kumonren, sourced by common.sh, which says what each
 # function does. Needs kubectl, Helm and jq. The database and the hub without a
 # server are reached through pods that only wait. They are copies of the pods of
 # the chart, so they have its images, Secret and placement.
-: "${KUMOREN_CONTEXT:?a context of kubectl}" "${KUMOREN_NAMESPACE:?}" "${KUMOREN_RELEASE:?}"
-chart="$here/../helm/kumoren"
-database_pod="$KUMOREN_RELEASE-backup-database-$$"
-hub_pod="$KUMOREN_RELEASE-backup-hub-$$"
+: "${KUMONREN_CONTEXT:?a context of kubectl}" "${KUMONREN_NAMESPACE:?}" "${KUMONREN_RELEASE:?}"
+chart="$here/../helm/kumonren"
+database_pod="$KUMONREN_RELEASE-backup-database-$$"
+hub_pod="$KUMONREN_RELEASE-backup-hub-$$"
 pods=()
 tunnels=()
 tunnel_log="$(mktemp)"
 
-kubectl_cmd=(kubectl --context "$KUMOREN_CONTEXT" --namespace "$KUMOREN_NAMESPACE")
+kubectl_cmd=(kubectl --context "$KUMONREN_CONTEXT" --namespace "$KUMONREN_NAMESPACE")
 kube() { "${kubectl_cmd[@]}" "$@"; }
-helm_cmd() { helm --kube-context "$KUMOREN_CONTEXT" --namespace "$KUMOREN_NAMESPACE" "$@"; }
+helm_cmd() { helm --kube-context "$KUMONREN_CONTEXT" --namespace "$KUMONREN_NAMESPACE" "$@"; }
 
 close_platform() {
   [ "${#tunnels[@]}" -eq 0 ] || kill "${tunnels[@]}" 2>/dev/null || true
@@ -90,13 +90,13 @@ reach_bucket() {
 
 open_launcher() {
   local deployment secret_name
-  deployment="$(kube get deployment "$KUMOREN_RELEASE-launcher" --ignore-not-found -o json)"
+  deployment="$(kube get deployment "$KUMONREN_RELEASE-launcher" --ignore-not-found -o json)"
   # launcher.enabled is off.
   [ -n "$deployment" ] || return 0
   secret_name="$(jq -er '.spec.template.spec.containers[0].env[]
     | select(.name == "LAUNCHER_TOKEN").valueFrom.secretKeyRef.name' <<<"$deployment")"
   LAUNCHER_TOKEN="$(kube get secret "$secret_name" -o json | jq -er '.data.LAUNCHER_TOKEN | @base64d')"
-  tunnel "$KUMOREN_RELEASE-launcher" 4100 /readyz
+  tunnel "$KUMONREN_RELEASE-launcher" 4100 /readyz
   LAUNCHER_URL="$forwarded"
 }
 
@@ -112,17 +112,17 @@ check_dump() { in_database_pod 'pg_restore --file /dev/null'; }
 
 open_database() {
   local hooks hub
-  hooks="$(helm_cmd get hooks "$KUMOREN_RELEASE")"
+  hooks="$(helm_cmd get hooks "$KUMONREN_RELEASE")"
   if grep -q '^kind: Job$' <<<"$hooks"; then
     database_pod_of <<<"$hooks"
     return
   fi
   # With migrate.mode initContainer the same container is in the pod of the hub.
-  hub="$(kube get deployment "$KUMOREN_RELEASE-hub" -o json | jq -e '
+  hub="$(kube get deployment "$KUMONREN_RELEASE-hub" -o json | jq -e '
     [.spec.template.spec.initContainers[]? | select(.name == "migrate")] as $migrate
     | select($migrate != [])
     | .spec.template.spec |= (.containers = $migrate | del(.initContainers))')" ||
-    fail "no migrations in the release $KUMOREN_RELEASE, neither a Job nor in the pod of the hub"
+    fail "no migrations in the release $KUMONREN_RELEASE, neither a Job nor in the pod of the hub"
   waiting_pod "$database_pod" "$hub"
 }
 
@@ -134,10 +134,10 @@ dump_database() {
 
 hub_command() {
   # With the name of the container, or kubectl tells cron which one it took.
-  kube exec "deployment/$KUMOREN_RELEASE-hub" --container hub -- /app/entrypoint.sh run "$@" </dev/null
+  kube exec "deployment/$KUMONREN_RELEASE-hub" --container hub -- /app/entrypoint.sh run "$@" </dev/null
 }
 
-hub_shell() { kube exec "deployment/$KUMOREN_RELEASE-hub" --container hub -- sh -c "$1" </dev/null; }
+hub_shell() { kube exec "deployment/$KUMONREN_RELEASE-hub" --container hub -- sh -c "$1" </dev/null; }
 
 # The values file and the Secret are kept by the operator.
 copy_settings() { :; }
@@ -146,9 +146,9 @@ copy_settings() { :; }
 
 check_clean() {
   local found name
-  : "${KUMOREN_VALUES:?the values file of the chart}"
+  : "${KUMONREN_VALUES:?the values file of the chart}"
   shift
-  found="$(helm_cmd list --all --short --filter "^$KUMOREN_RELEASE\$")"
+  found="$(helm_cmd list --all --short --filter "^$KUMONREN_RELEASE\$")"
   [ -z "$found" ] || fail "the release $found is installed already"
   for name in "$@"; do
     found="$(kube get "pod/sandbox-$name" "pvc/sandbox-$name" --ignore-not-found -o name)"
@@ -161,7 +161,7 @@ check_clean() {
 start_database() {
   local version job
   version="$(kube version -o json | jq -er .serverVersion.gitVersion)"
-  job="$(helm_cmd template "$KUMOREN_RELEASE" "$chart" --values "$KUMOREN_VALUES" \
+  job="$(helm_cmd template "$KUMONREN_RELEASE" "$chart" --values "$KUMONREN_VALUES" \
     --set migrate.mode=job --kube-version "$version" --show-only templates/migrate.yaml)"
   database_pod_of <<<"$job"
 }
@@ -180,7 +180,7 @@ load_database() {
 # of mark_restored does, before its command. The launcher starts, the hub and the
 # engine do not.
 migrate() {
-  helm_cmd install "$KUMOREN_RELEASE" "$chart" --values "$KUMOREN_VALUES" \
+  helm_cmd install "$KUMONREN_RELEASE" "$chart" --values "$KUMONREN_VALUES" \
     --set hub.replicas=0 --set engine.replicas=0 --wait --timeout 10m >/dev/null
 }
 
@@ -202,7 +202,7 @@ hand_over_rights() { # FILE
 mark_restored() {
   local hub
   # Only the hub waits: the image of the gateway beside it has no `sleep`.
-  hub="$(kube get deployment "$KUMOREN_RELEASE-hub" -o json |
+  hub="$(kube get deployment "$KUMONREN_RELEASE-hub" -o json |
     jq '.spec.template.spec.containers |= map(select(.name == "hub"))')"
   waiting_pod "$hub_pod" "$hub"
   if [ $# -eq 0 ]; then
@@ -219,6 +219,6 @@ restored_command() { hub_alone "$@"; }
 start_launcher() { open_launcher; }
 
 start_rest() {
-  helm_cmd upgrade "$KUMOREN_RELEASE" "$chart" --reset-values --values "$KUMOREN_VALUES" \
+  helm_cmd upgrade "$KUMONREN_RELEASE" "$chart" --reset-values --values "$KUMONREN_VALUES" \
     --wait --timeout 10m >/dev/null
 }

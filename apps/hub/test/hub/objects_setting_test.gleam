@@ -43,7 +43,7 @@ fn bucket(name: String, url: String) -> objects.Bucket {
 pub fn a_wrong_key_stops_the_hub_with_the_reason_test() -> Nil {
   use url <- refusing
   let assert Error(refusal) =
-    objects_setting.check(bucket("KUMOREN_S3_URL", url))
+    objects_setting.check(bucket("KUMONREN_S3_URL", url))
   assert string.contains(
     objects_setting.refusal_to_string(refusal),
     "403 AccessDenied",
@@ -52,6 +52,6 @@ pub fn a_wrong_key_stops_the_hub_with_the_reason_test() -> Nil {
 
 /// Conversations work without files.
 pub fn a_server_that_is_away_does_not_stop_the_hub_test() -> Nil {
-  assert objects_setting.check(bucket("KUMOREN_S3_URL", "http://127.0.0.1:1"))
+  assert objects_setting.check(bucket("KUMONREN_S3_URL", "http://127.0.0.1:1"))
     == Ok(Nil)
 }

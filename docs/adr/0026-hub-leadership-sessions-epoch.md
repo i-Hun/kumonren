@@ -11,7 +11,7 @@ Poolers break advisory locks, nothing fenced an old leader, blind retries duplic
 - Every mutation takes `SELECT … FOR SHARE` on the leadership row (and agent row) and checks the epoch (`stale_epoch`); a fenced leader stops taking jobs.
 - External mutations need `mutations:authorize` and `opk_…` operation keys.
 - An unknown outcome is never sent again automatically; another try is a new call ([ADR-0051](0051-held-call-continues-once.md)).
-- Contract: [§4](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/04-planes-and-contracts.md) §4.11–4.15.
+- Contract: [§4](https://github.com/i-Hun/kumonren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/04-planes-and-contracts.md) §4.11–4.15.
 
 ## Consequences
 - Pooled installs need a direct endpoint.

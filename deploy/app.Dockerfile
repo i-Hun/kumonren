@@ -6,8 +6,8 @@ ARG APP
 
 FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS ui
 RUN npm install --global pnpm@12.30.1
-COPY kumoren-ui /src/kumoren-ui
-WORKDIR /src/kumoren-ui
+COPY kumonren-ui /src/kumonren-ui
+WORKDIR /src/kumonren-ui
 RUN pnpm install --frozen-lockfile && pnpm build
 
 FROM elixir:1.20.5-otp-29-alpine@sha256:abe52639bd088d302f8ee0ffdea81cc4d4e9323394292f286f031bb42d37ddaa AS build
@@ -39,7 +39,7 @@ RUN --mount=type=cache,target=/root/.cache/gleam,sharing=locked \
 RUN gleam export erlang-shipment && mv build/erlang-shipment /app
 
 FROM erlang:29.2-alpine@sha256:463b431546b7383020e41774206aaa72b08317ed825b8c1cfc161dcaf8c4b32b AS runtime
-RUN adduser -D -u 10001 kumoren
+RUN adduser -D -u 10001 kumonren
 COPY --from=build /app /app
 USER 10001
 # Without +Q Erlang sizes its port table by the limit of open files. Kubernetes
@@ -52,7 +52,7 @@ FROM runtime AS app-engine
 FROM runtime AS app-launcher
 
 FROM runtime AS app-hub
-COPY --from=ui /src/kumoren-ui/.output/public /ui
-ENV KUMOREN_UI_DIR=/ui
+COPY --from=ui /src/kumonren-ui/.output/public /ui
+ENV KUMONREN_UI_DIR=/ui
 
 FROM app-${APP}

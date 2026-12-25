@@ -21,12 +21,12 @@ Backend: [ADR-0018](0018-hub-gleam-otp.md); UI: [ADR-0036](0036-web-ui-vue-nuxt-
 | Interactive compute sessions after v1 | Already so | They were on the "later" list |
 
 ### 8. Missing guards: accepted
-- Workspace size limit; "reset workspace, keep memory"; bounded model preview, the full result stays readable in parts ([§9](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/09-registry-skills-mcp.md)); sublimits per turn inside the root reservation, besides daily quotas ([§10](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/10-models-and-compute.md)).
+- Workspace size limit; "reset workspace, keep memory"; bounded model preview, the full result stays readable in parts ([§9](https://github.com/i-Hun/kumonren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/09-registry-skills-mcp.md)); sublimits per turn inside the root reservation, besides daily quotas ([§10](https://github.com/i-Hun/kumonren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/10-models-and-compute.md)).
 - 429: bounded wait, then terminal `model_busy`; no resend.
 - Turn timeout 15 minutes (jobs excluded); reaper; force reset. Secret scan; approval for external writes in tainted turns.
 
 ### 9. Stateless chat, pod only for code: rejected
-Chat also needs working memory, skills and a private workspace. The same engine serves every turn ([ADR-0014](0014-kumoren-engine.md)). A checkpoint is a clean end of one run, not a suspended process, so it does not bring stateless chat back.
+Chat also needs working memory, skills and a private workspace. The same engine serves every turn ([ADR-0014](0014-kumonren-engine.md)). A checkpoint is a clean end of one run, not a suspended process, so it does not bring stateless chat back.
 
 Pilot: ≥ 100 personal turns before expansion; reopen if protected context restricts ≥ 20 % of them.
 
