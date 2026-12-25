@@ -177,11 +177,11 @@ test('a file goes to the agent and comes back', async ({ page }) => {
 test('Stop ends the turn', async ({ page }) => {
   await begin(page, 'An endless answer')
   await expect(page.getByText(/^Counting/)).toBeVisible()
-  await page.getByRole('button', { name: 'Stop' }).click()
+  await page.getByRole('button', { name: 'Stop', exact: true }).click()
 
   await expect(page.getByText('Stopped.')).toBeVisible()
   await expect(page.getByRole('status')).toHaveText('Ready')
-  await expect(page.getByRole('button', { name: 'Stop' })).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeHidden()
 })
 
 test('a message during a turn corrects it', async ({ page }) => {
@@ -212,7 +212,7 @@ test.describe('an ended session', () => {
     await expect(page.getByText('You wrote: Hello')).toBeVisible()
     // Nothing was stored, and the words are still there to send.
     await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('Are you there?')
-    await page.getByRole('button', { name: 'Send' }).click()
+    await page.getByRole('button', { name: 'Send', exact: true }).click()
     await expect(page.getByText('You wrote: Are you there?')).toBeVisible()
   })
 })
@@ -230,7 +230,7 @@ test.describe('a message whose answer is lost', () => {
     await write(page, 'Only once')
     await expect(page.getByRole('alert')).toContainText('Try again')
     await page.unroute('**/messages')
-    await page.getByRole('button', { name: 'Send' }).click()
+    await page.getByRole('button', { name: 'Send', exact: true }).click()
 
     await expect(page.getByText('You wrote: Only once')).toBeVisible()
     await expect(page.getByRole('article')).toHaveCount(1)

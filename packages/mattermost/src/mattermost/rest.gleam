@@ -1,4 +1,5 @@
-//// The HTTP calls of the REST API v4 of Mattermost. A request is sent once
+//// The HTTP calls of the REST API v4 of Mattermost, and what they share with
+//// those of Slack. A request is sent once
 //// and no redirect is followed; a reply has a limit of size.
 
 import ffi
@@ -28,6 +29,12 @@ pub type Failure {
   /// One file was uploaded, and the reply names another number of them.
   UnexpectedFiles(count: Int)
   UnexpectedId(id: String)
+  /// Slack refused the call with this word.
+  Declined(error: String)
+  /// Slack named an address of a file that is not one of its own.
+  UnexpectedAddress
+  /// The database did not give what Slack delivered.
+  Unstored
 }
 
 /// Why, in words for the log.
@@ -42,6 +49,9 @@ pub fn failure_to_string(failure: Failure) -> String {
     UnexpectedReply(_) -> "an unexpected reply"
     UnexpectedFiles(count: _) -> "an unexpected number of files"
     UnexpectedId(id: _) -> "an id with unexpected characters"
+    Declined(error:) -> "refused: " <> error
+    UnexpectedAddress -> "an address that is not one of Slack"
+    Unstored -> "the database did not answer"
   }
 }
 
@@ -67,7 +77,10 @@ pub fn get_file(
   }
 }
 
-fn get(url: String, token: String) -> Result(ffi.HttpReply, ffi.HttpFailure) {
+pub fn get(
+  url: String,
+  token: String,
+) -> Result(ffi.HttpReply, ffi.HttpFailure) {
   ffi.http_request(
     method: ffi.HttpGet,
     url:,
@@ -115,7 +128,7 @@ pub fn upload(
   }
 }
 
-fn post(
+pub fn post(
   url: String,
   token: String,
   content_type: String,
@@ -135,7 +148,7 @@ fn headers(token: String) -> List(#(String, String)) {
   [#("authorization", "Bearer " <> token), #("connection", "close")]
 }
 
-fn answer(
+pub fn answer(
   reply: Result(ffi.HttpReply, ffi.HttpFailure),
 ) -> Result(BitArray, Failure) {
   case reply {
@@ -149,7 +162,7 @@ fn answer(
   }
 }
 
-fn decoded(body: BitArray, decoder: Decoder(a)) -> Result(a, Failure) {
+pub fn decoded(body: BitArray, decoder: Decoder(a)) -> Result(a, Failure) {
   json.parse_bits(body, decoder) |> result.map_error(UnexpectedReply)
 }
 

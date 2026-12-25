@@ -65,6 +65,9 @@
 #   KUMONREN_MATTERMOST_URL, KUMONREN_MATTERMOST_TOKEN   optional, both or none:
 #     the https address of the company's Mattermost and the token of its bot
 #     (docs/adr/0055-mattermost-direct-messages.md)
+#   KUMONREN_SLACK_APP_TOKEN, KUMONREN_SLACK_BOT_TOKEN   optional, both or none,
+#     and without Mattermost: the two tokens of the Slack app
+#     (docs/adr/0086-slack-direct-messages.md)
 #   KUMONREN_WEBHOOK_HOSTS, KUMONREN_WEBHOOK_SECRET   optional: the hosts
 #     at which programs may hear of their turns. They need the second, one more such
 #     random value, for the signatures (docs/adr/0067-notifications-for-programs.md)

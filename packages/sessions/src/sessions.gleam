@@ -12,6 +12,7 @@ import sessions/close_stopped/handler as close_handler
 import sessions/complete_turn/handler as complete
 import sessions/confirm_stop/handler as confirm
 import sessions/conversation
+import sessions/conversation_list/postgres as conversation_list
 import sessions/domain
 import sessions/fail_turn/handler as fail
 import sessions/open_turn/handler as open_handler
@@ -232,6 +233,9 @@ pub const operation_unchanged = sandbox_operation.Unchanged
 /// The name to pass to `accept_message` when each turn of the session gets a
 /// sandbox of its own.
 pub const per_turn_sandbox = domain.per_turn_sandbox
+
+/// The list of conversations, their titles and their removal.
+pub const conversations = conversation_list.conversations
 
 /// Stores a message once per `request_key`. The same key with another text is
 /// `RequestKeyReused`.

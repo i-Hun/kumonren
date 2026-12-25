@@ -95,7 +95,7 @@ fn turn_state(
   let finish = fn(text) { finish(context, bot, message, turn.turn_id, text) }
   case turn.state {
     sessions.Done(answer:, private_draft:) ->
-      finish(answered(answer, private_draft))
+      finish(answered(bot.api.surface, answer, private_draft))
     sessions.Stopped -> finish("stopped")
     sessions.Failed(code:) -> finish("failed: " <> code)
     sessions.Waiting -> card(context, bot, message, turn.turn_id)
@@ -105,13 +105,17 @@ fn turn_state(
 
 /// Model text goes into code blocks, as the web shows it as plain text: an
 /// image or a link in it must not make anybody's client call an address.
-fn answered(answer: String, private_draft: String) -> String {
+fn answered(
+  surface: mattermost.Surface,
+  answer: String,
+  private_draft: String,
+) -> String {
   let text = answer.personal(answer) |> result.unwrap(answer)
   let draft = case private_draft {
     "" -> ""
-    _ -> "\nPrivate draft:\n" <> mattermost.code_block(private_draft)
+    _ -> "\nPrivate draft:\n" <> mattermost.code_block(surface, private_draft)
   }
-  mattermost.code_block(text) <> draft
+  mattermost.code_block(surface, text) <> draft
 }
 
 fn finish(
@@ -155,14 +159,18 @@ fn card(
   case found {
     Some(card) -> {
       let approvals.Question(request_id:, action_digest:, ..) = card.question
-      show(bot, message, request_id, action_digest, card_text(card))
+      let text = card_text(bot.api.surface, card)
+      show(bot, message, request_id, action_digest, text)
     }
     None -> {
       use asked <- result.try(
         questions.open(context.db, turn_id) |> log.failed("a question"),
       )
       case asked {
-        Some(asked) -> show(bot, message, asked.id, "", question.text(asked))
+        Some(asked) -> {
+          let text = question.text(bot.api.surface, asked)
+          show(bot, message, asked.id, "", text)
+        }
         None -> Ok(Nil)
       }
     }
@@ -184,18 +192,22 @@ fn show(
   |> log.failed("a card")
 }
 
-fn card_text(card: approval_api.Card) -> String {
+fn card_text(surface: mattermost.Surface, card: approval_api.Card) -> String {
   let question = card.question
   let code = string.slice(question.request_id, 0, confirm.code_length)
   let warning = case card.earlier_calls {
     approval_api.OutcomeUnknown ->
-      "**The outcome of an earlier call of this tool is unknown: it may have been sent.**\n"
+      mattermost.strong(
+        surface,
+        "The outcome of an earlier call of this tool is unknown: it may have been sent.",
+      )
+      <> "\n"
     approval_api.OutcomesKnown -> ""
   }
   let text =
     approval_api.title(question)
     <> "\n"
-    <> mattermost.code_block(question.arguments)
+    <> mattermost.code_block(surface, question.arguments)
     <> "\nAnswer before "
     <> question.expires_at
     <> "\n"
@@ -209,6 +221,8 @@ fn card_text(card: approval_api.Card) -> String {
   case mattermost.limit(text) == text {
     True -> text
     False ->
-      "A confirmation is waiting that is too long to show here. Answer it on the web, in the conversation `mattermost`."
+      "A confirmation is waiting that is too long to show here. Answer it on the web, in the conversation `"
+      <> mattermost.conversation(surface)
+      <> "`."
   }
 }
