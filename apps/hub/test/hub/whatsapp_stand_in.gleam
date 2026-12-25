@@ -10,6 +10,7 @@ import gleam/int
 import gleam/json
 import gleam/list
 import gleam/result
+import gleam/string
 import mist
 
 pub const token = "stand-in-token"
@@ -54,7 +55,11 @@ fn answer(
     Ok(given) if given == "Bearer " <> token -> {
       process.send(seen, Called(incoming.path, body))
       let host = list.key_find(incoming.headers, "host") |> result.unwrap("")
-      route(incoming.path, "http://" <> host <> "/files/")
+      // Meta refuses a template that it did not approve.
+      case string.contains(body, "\"name\":\"unapproved\"") {
+        True -> reply(400, "{}")
+        False -> route(incoming.path, "http://" <> host <> "/files/")
+      }
     }
     _ -> reply(401, "{}")
   }

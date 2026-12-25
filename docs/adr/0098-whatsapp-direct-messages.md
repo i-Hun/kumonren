@@ -11,7 +11,7 @@ A person should reach their personal agent from WhatsApp as from Mattermost ([AD
 - Only messages to the number of the bot that are not of a group are read.
 - An account is the id that WhatsApp gives a person for one business (`from_user_id`), so that a phone number that passes to somebody else does not carry the link with it. Where Meta sends no id, the number stands for it.
 - The hub keeps when each account wrote last. More than 24 hours later nothing is sent: the result or the confirmation waits and goes out after the account writes. The web interface says so, on the page of the chat and in the conversation `whatsapp`.
-- With a template set, it is sent once for each such silence. The button of a template only opens the chat: it is no message to the agent. So give the template a quick reply button.
+- With a template set, it is tried once for each such silence. The button of a template only opens the chat: it is no message to the agent. So give the template a quick reply button.
 - What Meta reports later as not delivered is shown in the same place. It is not sent again.
 - Files that people send follow the file rules. Of what an agent hands over, pictures (JPEG, PNG up to 5 MB), PDF, Office and text files are sent; others stay in the conversation, and the bot says which.
 

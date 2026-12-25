@@ -84,26 +84,6 @@ returning channel_id;
   |> pog.execute(db)
 }
 
-/// The template did not go out: a later pass may send it.
-///
-/// > 🐿️ This function was generated automatically using v4.7.0 of
-/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
-///
-pub fn drop_notice(
-  db: pog.Connection,
-  arg_1: String,
-) -> Result(pog.Returned(Nil), pog.QueryError) {
-  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
-
-  "-- The template did not go out: a later pass may send it.
-update mattermost.whatsapp_chat set told_ms = 0 where channel_id = $1;
-"
-  |> pog.query
-  |> pog.parameter(pog.text(arg_1))
-  |> pog.returning(decoder)
-  |> pog.execute(db)
-}
-
 /// The account wrote: the bot may answer for 24 hours, and nothing is held back.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of

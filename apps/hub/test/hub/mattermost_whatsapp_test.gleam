@@ -238,13 +238,8 @@ pub fn a_confirmation_is_answered_the_answer_comes_and_stop_works_test() -> Nil 
   assert found.state == sessions.Stopping || found.state == sessions.Stopped
 }
 
-pub fn after_24_hours_the_answer_waits_for_the_account_test() -> Nil {
-  use whatsapp <- with_whatsapp(Some(#("waiting", "en_US")))
-  let person = linked(whatsapp)
-  let question = support.fresh("long question")
-  write(whatsapp, question)
-  assert pass(whatsapp) == []
-  // The answer takes more than a day.
+/// The account wrote last more than 24 hours ago.
+fn silent_for_a_day(whatsapp: WhatsApp) -> Nil {
   let assert Ok(_) =
     pog.query(
       "update mattermost.whatsapp_chat set written_ms = written_ms - 90000000"
@@ -252,6 +247,16 @@ pub fn after_24_hours_the_answer_waits_for_the_account_test() -> Nil {
     )
     |> pog.parameter(pog.text(whatsapp.account))
     |> pog.execute(whatsapp.hub.db)
+  Nil
+}
+
+pub fn after_24_hours_the_answer_waits_for_the_account_test() -> Nil {
+  use whatsapp <- with_whatsapp(Some(#("waiting", "en_US")))
+  let person = linked(whatsapp)
+  let question = support.fresh("long question")
+  write(whatsapp, question)
+  assert pass(whatsapp) == []
+  silent_for_a_day(whatsapp)
   mattermost_support.finish(
     whatsapp.hub,
     mattermost_support.claim(whatsapp.hub, question),
@@ -276,6 +281,21 @@ pub fn after_24_hours_the_answer_waits_for_the_account_test() -> Nil {
   let assert Ok([_]) =
     sessions.read_session(whatsapp.context.turns, session_id: session)
   Nil
+}
+
+pub fn a_template_that_meta_refuses_is_tried_once_test() -> Nil {
+  use whatsapp <- with_whatsapp(Some(#("unapproved", "en_US")))
+  let _ = linked(whatsapp)
+  let question = support.fresh("unapproved question")
+  write(whatsapp, question)
+  assert pass(whatsapp) == []
+  silent_for_a_day(whatsapp)
+  mattermost_support.finish(
+    whatsapp.hub,
+    mattermost_support.claim(whatsapp.hub, question),
+  )
+  let assert [_] = pass(whatsapp)
+  assert pass(whatsapp) == []
 }
 
 pub fn a_message_that_whatsapp_did_not_deliver_is_shown_test() -> Nil {

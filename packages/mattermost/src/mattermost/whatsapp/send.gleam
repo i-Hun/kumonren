@@ -73,16 +73,10 @@ fn wait(
         chats.claim_notice(db, account) |> result.replace_error(rest.Unstored),
       )
       use <- bool.guard(!claimed, Error(rest.OutsideWindow))
-      case web.send_template(cloud, to, name, language) {
-        Ok(Nil) -> Error(rest.OutsideWindow)
-        Error(failure) -> {
-          use _ <- result.try(
-            chats.drop_notice(db, account)
-            |> result.replace_error(rest.Unstored),
-          )
-          Error(failure)
-        }
-      }
+      // One attempt for one silence: the bot passes every two seconds, and a
+      // template that Meta refuses would be sent to it each time.
+      use _ <- result.try(web.send_template(cloud, to, name, language))
+      Error(rest.OutsideWindow)
     }
   }
 }

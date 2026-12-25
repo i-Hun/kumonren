@@ -56,13 +56,6 @@ pub fn claim_notice(
   !list.is_empty(returned.rows)
 }
 
-pub fn drop_notice(
-  db: pog.Connection,
-  account: String,
-) -> Result(Nil, Failure) {
-  shared.query(sql.drop_notice(db, account)) |> result.replace(Nil)
-}
-
 pub fn refused(
   db: pog.Connection,
   account: String,
