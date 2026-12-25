@@ -19,6 +19,8 @@ pub fn a_person_is_known_by_issuer_and_subject_test() -> Nil {
       command("https://idp", "ann"),
     )
     == Ok("ann")
+  assert handler.handle(fn(_) { Error(Away) }, command("https://idp", "ann"))
+    == Error(handler.Failed(Away))
   assert handler.handle(never, command("", "ann"))
     == Error(handler.NotIdentified)
   assert handler.handle(never, command("https://idp", " "))
