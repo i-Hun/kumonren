@@ -119,6 +119,7 @@ fn instruction(start: Int, count: Int, tokens: Int) -> agent_loop.Message {
     <> " (1-based, system first). "
     <> "Later rows stay verbatim. Return JSON {\"facts\":[...],\"instructions\":[...]} "
     <> "with short exact quotes of facts, decisions and open steps, and user instructions. "
+    <> "Quote every restriction of the user word for word. "
     <> "No reasoning, tool arguments or invented outcomes. At most "
     <> int.to_string(tokens)
     <> " tokens. Call no tool.",
@@ -175,6 +176,7 @@ pub fn build(
           let project = history.snapshot(
             _,
             past.summary,
+            past.said,
             exchanges,
             limit,
             context_plan.result_bytes(ctx),
@@ -200,7 +202,7 @@ pub fn build(
                   != saved.input_digest,
                 Ok(None),
               )
-              let start = first_local(events, past.summary, past.exchanges)
+              let start = position(previous, source, 0)
               Ok(extend(
                 ctx,
                 previous,
@@ -238,29 +240,20 @@ fn matches(output: String, reply: history.Message) -> Bool {
   json.parse(output, decoder) == Ok(reply)
 }
 
-fn first_local(
-  events: List(history.Recorded),
-  summary: Option(String),
-  exchanges: List(#(Int, List(String), String)),
+/// Where `source` begins among the messages of the request.
+fn position(
+  messages: List(history.Message),
+  source: List(history.Message),
+  before: Int,
 ) -> Int {
-  let opening =
-    list.take_while(events, fn(row) {
-      case row.event {
-        history.Said(history.System(_)) | history.Said(history.User(_)) -> True
-        history.Said(history.ModelReply(..))
-        | history.Said(history.ToolResult(..))
-        | history.Compacted(_)
-        | history.CallStarted(_)
-        | history.CallHeld(_) -> False
+  case messages {
+    [_, ..rest] ->
+      case list.take(messages, list.length(source)) == source {
+        True -> before
+        False -> position(rest, source, before + 1)
       }
-    })
-  let count = case summary {
-    None -> list.length(opening)
-    Some(_) -> list.length(opening) + 1
+    [] -> before
   }
-  list.fold(exchanges, count, fn(n, exchange) {
-    n + list.length(exchange.1) + 1
-  })
 }
 
 fn extend(

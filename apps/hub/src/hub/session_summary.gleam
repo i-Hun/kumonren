@@ -113,6 +113,7 @@ fn model_input(
   let instruction =
     history.User(
       "Retell the exchanges above: facts, instructions, numbers, sources, decisions, open steps. "
+      <> "Keep each restriction of the person word for word. "
       <> "Plain text, at most "
       <> int.to_string(tokens)
       <> " tokens. Call no tool.",

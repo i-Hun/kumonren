@@ -13,6 +13,8 @@ import storage
 pub type Conversation {
   Conversation(
     summary: Option(String),
+    /// The questions and corrections of the exchanges that the summary covers.
+    said: List(String),
     exchanges: List(#(Int, List(String), String)),
   )
 }
@@ -41,9 +43,12 @@ pub fn read(
     sql.list_exchanges(db, turn_id, through)
     |> result.map_error(storage.failure),
   )
+  let #(covered, open) =
+    list.split_while(rows.rows, fn(row) { row.sequence <= through })
   Conversation(
     summary,
-    list.map(rows.rows, fn(row) {
+    list.flat_map(covered, fn(row) { [row.question, ..row.corrections] }),
+    list.map(open, fn(row) {
       #(row.sequence, [row.question, ..row.corrections], row.answer)
     }),
   )

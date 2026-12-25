@@ -29,6 +29,7 @@ fn call_as(
           Error(refusal) -> Error(refusal)
         }
       },
+      ready: fn() { Ok(Nil) },
       token:,
       hub_url: "http://127.0.0.1:1",
     )
@@ -114,6 +115,7 @@ fn call_with_key(
         let _ = answer(name)
         Ok(Output("text", 0, sandbox.Exited, sandbox.Whole))
       },
+      ready: fn() { Ok(Nil) },
       token:,
       hub_url: "http://127.0.0.1:1",
     )

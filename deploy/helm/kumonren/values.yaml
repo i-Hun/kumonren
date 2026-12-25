@@ -271,6 +271,21 @@ engine:
     requests: {cpu: 50m, memory: 128Mi}
     limits: {memory: 512Mi}
 
+# The hub, engine and launcher serve /metrics for Prometheus on port 9464, inside
+# the cluster only: nobody signs in there. No label carries anything about a
+# person. Chart and hosts of a monitoring stack are yours; these settings only
+# tell it where to look. The last two need the Prometheus Operator.
+metrics:
+  # prometheus.io/scrape annotations on the pods.
+  annotations: false
+  # A PodMonitor for the three.
+  podMonitor: false
+  # A PrometheusRule with the alerts of alerts.yaml.
+  rules: false
+  # Labels that your Prometheus selects the two objects by, such as
+  # {release: monitoring}.
+  labels: {}
+
 # Enable the launcher to give the personal agent a sandbox for commands and files.
 # Agents of teams need it. Without it the personal agent has only the tools of the
 # hub. A turn that began without a sandbox ends without one; a turn that began with
