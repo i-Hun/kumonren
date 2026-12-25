@@ -76,15 +76,13 @@ pub fn payers(
   tx: pog.Connection,
   session_id: String,
 ) -> Result(List(String), models.MeterError) {
-  let store = rights.in_transaction(tx)
-  let found = {
-    use person <- result.try(
-      rights.session_owner(store, session_id:) |> person_answers.or_local,
-    )
-    use scopes <- result.map(rights.scopes(store, person:, action: rights.Use))
-    ["person/" <> person, ..list.filter(scopes, string.starts_with(_, "team/"))]
-  }
-  use people <- result.try(result.map_error(found, model_record.unknown_rights))
+  use owner <- result.try(
+    rights.in_transaction(tx)
+    |> rights.session_owner(session_id:)
+    |> person_answers.or_local
+    |> result.map_error(model_record.unknown_rights),
+  )
+  use people <- result.try(accounts_of(tx, owner))
   use paying <- result.try(
     paying_session.of(tx, session_id)
     |> result.replace_error(models.meter_unavailable),
@@ -95,4 +93,17 @@ pub fn payers(
     Error(api_keys.TryAgain) -> Error(models.meter_unavailable)
     Error(api_keys.Failed(detail:)) -> Error(models.meter_refused(detail))
   }
+}
+
+/// A person and each of their teams at this moment.
+pub fn accounts_of(
+  tx: pog.Connection,
+  person: String,
+) -> Result(List(String), models.MeterError) {
+  rights.in_transaction(tx)
+  |> rights.scopes(person:, action: rights.Use)
+  |> result.map(fn(scopes) {
+    ["person/" <> person, ..list.filter(scopes, string.starts_with(_, "team/"))]
+  })
+  |> result.map_error(model_record.unknown_rights)
 }
