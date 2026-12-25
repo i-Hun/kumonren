@@ -1,5 +1,4 @@
-//// The agents that a person may ask, the model that the hub is set to use and
-//// the features that it is configured with.
+//// The agents and model names a person may choose, never provider settings.
 
 import gleam/json
 import gleam/list
@@ -32,6 +31,13 @@ pub fn index(
       reply.ok(
         [
           #("model", json.string(context.model)),
+          #(
+            "models",
+            json.array(
+              context.model_names(context.model, context.additional_models),
+              json.string,
+            ),
+          ),
           #("profile", json.string(model_profile.name(context.model_profile))),
           #("teams", json.array(teams, json.string)),
           #("mattermost", json.bool(option.is_some(context.mattermost))),

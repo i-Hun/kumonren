@@ -53,6 +53,10 @@ const secret_bytes = 32
 /// Where the key of a person stands. OAuth asks for this header.
 pub const personal_header = "authorization"
 
+/// The shared key of a server with personal keys: the secret of our client, for
+/// a provider that wants one. No server gets it. The name is that of RFC 6749.
+pub const client_secret_header = "client_secret"
+
 const value_limit = 8192
 
 const header_characters = "abcdefghijklmnopqrstuvwxyz0123456789-_"

@@ -170,3 +170,14 @@ pub fn nothing_prints_the_vault_test() -> Nil {
 pub fn a_short_secret_opens_no_vault_test() -> Nil {
   assert vault.vault("short") == Error(vault.SecretTooShort)
 }
+
+/// The one thing that everybody shares there, and it is for the provider.
+pub fn the_secret_of_our_client_is_kept_for_the_token_endpoint_test() -> Nil {
+  let crm = catalog_support.personal(catalog_support.crm)
+  let assert #(Ok("https://login.example/token"), Ok(#(sealed, "ada"))) =
+    catalog_support.store_of([#("crm", crm)])
+    |> keep_with("team/sales", "crm", "client_secret", "shh")
+  assert sealed.owner == vault.Everybody
+  assert sealed.url == "https://login.example/token"
+  assert vault.open(catalog_support.vault(), sealed) == Ok("shh")
+}

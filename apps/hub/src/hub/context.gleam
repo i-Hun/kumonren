@@ -16,6 +16,7 @@ import hub/mattermost/settings as mattermost_settings
 import hub/memory_setting
 import hub/message_intake
 import hub/model_profile.{type ModelProfile}
+import hub/model_setting
 import hub/reports
 import hub/web_ui
 import hub/webhook/report
@@ -49,15 +50,10 @@ pub type AcceptMessage =
   fn(String, String, String, String) ->
     Result(sessions.Receipt, sessions.Refusal)
 
-/// For a named agent: the last function writes it down with the message.
-pub type AcceptForAgent =
-  fn(
-    String,
-    String,
-    String,
-    String,
-    fn(pog.Connection) -> Result(Nil, sessions.Refusal),
-  ) -> Result(sessions.Receipt, sessions.Refusal)
+/// A message that chooses its model or a named agent.
+pub type AcceptWithChoice =
+  fn(String, String, String, String, message_intake.Choice) ->
+    Result(sessions.Receipt, sessions.Refusal)
 
 /// The launcher of the sandboxes, one for each person.
 pub type Sandbox {
@@ -136,7 +132,7 @@ pub type Context {
     /// Authority for launcher callbacks only, never included in engine grants.
     launcher_token: Option(String),
     accept_message: AcceptMessage,
-    accept_for_agent: AcceptForAgent,
+    accept_with_choice: AcceptWithChoice,
     turns: sessions.TurnStore,
     /// For a write of two modules in one transaction.
     db: pog.Connection,
@@ -154,6 +150,7 @@ pub type Context {
     answers: models.Answers,
     /// Without an adapter no model call reserves or sends anything.
     provider: Option(models.Provider),
+    additional_models: List(model_setting.Model),
     model: String,
     /// Sent to the engine with a claim. No token holds it.
     model_profile: ModelProfile,
@@ -211,6 +208,20 @@ pub fn build(
   let person_store = people.postgres(db)
   let provider_of_company = company.provider(config.company)
   let background = people.background(person_store, provider_of_company)
+  let operator = config.model
+  let available = model_names(operator, config.additional_models)
+  let accept = fn(id, key, text, sandbox, choice) {
+    message_intake.accept(
+      db,
+      operator,
+      available,
+      id,
+      key,
+      text,
+      sandbox,
+      choice,
+    )
+  }
   Context(
     access_token: config.access_token,
     people: person_store,
@@ -226,26 +237,16 @@ pub fn build(
     ),
     engine_token: config.engine_token,
     launcher_token: option.map(config.launcher, fn(launcher) { launcher.token }),
-    accept_message: fn(session_id, request_key, text, sandbox_name) {
-      use _ <- message_intake.accept(
-        db,
-        session_id,
-        request_key,
+    accept_message: fn(id, key, text, sandbox) {
+      accept(
+        id,
+        key,
         text,
-        sandbox_name,
-      )
-      Ok(Nil)
-    },
-    accept_for_agent: fn(session_id, request_key, text, sandbox_name, choose) {
-      message_intake.accept(
-        db,
-        session_id,
-        request_key,
-        text,
-        sandbox_name,
-        choose,
+        sandbox,
+        message_intake.Choice(message_intake.Operator, None),
       )
     },
+    accept_with_choice: accept,
     turns:,
     db:,
     bucket: config.bucket,
@@ -258,6 +259,7 @@ pub fn build(
     meter: claimed_meter.meter(db, _),
     answers: models.postgres(db),
     provider:,
+    additional_models: config.additional_models,
     model: config.model,
     model_profile: config.model_profile,
     route: config.route,
@@ -303,6 +305,13 @@ pub fn build(
     account:,
     period:,
   )
+}
+
+pub fn model_names(
+  first: String,
+  others: List(model_setting.Model),
+) -> List(String) {
+  [first, ..list.map(others, fn(model) { model.model })]
 }
 
 fn conversations(db: pog.Connection) -> Conversations {

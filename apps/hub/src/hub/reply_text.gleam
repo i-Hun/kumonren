@@ -80,7 +80,10 @@ fn report(not_shown: NotShown) -> Nil {
       case refusal {
         // The turn ended or went to another engine while the model still wrote.
         sessions.TurnStopped | sessions.ClaimLost | sessions.TurnFinished -> Nil
-        sessions.InvalidSessionId
+        sessions.ModelNotSelected
+        | sessions.OtherModel
+        | sessions.ModelUnavailable
+        | sessions.InvalidSessionId
         | sessions.InvalidRequestKey
         | sessions.InvalidTurnId
         | sessions.InvalidClaimKey

@@ -153,6 +153,7 @@ fn send_message(of: Operation, team: Team) -> Nil {
     try(context, 202, with_agent("company/" <> agent)),
     try(context, 409, with_agent("company/another")),
     try(context, 202, request),
+    try(context, 412, openapi_calls.switch_model(path)),
     try(context, 409, say(session, "r-1", "Other")),
     try(
       broken.accept_fails(context, sessions.TurnIdReused),

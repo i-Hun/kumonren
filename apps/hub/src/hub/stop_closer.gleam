@@ -61,7 +61,10 @@ fn report(outcome: Result(Int, sessions.Refusal)) -> Nil {
           wisp.log_warning(
             "stopped turns not closed: the database is unavailable",
           )
-        sessions.InvalidSessionId
+        sessions.ModelNotSelected
+        | sessions.OtherModel
+        | sessions.ModelUnavailable
+        | sessions.InvalidSessionId
         | sessions.InvalidRequestKey
         | sessions.InvalidTurnId
         | sessions.InvalidClaimKey
