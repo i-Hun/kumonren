@@ -39,3 +39,12 @@ pub fn chosen(
   |> result.map(fn(row) { Chosen(row.scope, row.name, row.chosen_at) })
   |> option.from_result
 }
+
+/// Conversation, scope and name of each of these that has an agent.
+pub fn chosen_of(
+  db: pog.Connection,
+  conversations: List(String),
+) -> Result(List(#(String, String, String)), registry.Refusal) {
+  use found <- result.map(shared.query(sql.find_agents(db, conversations)))
+  list.map(found.rows, fn(row) { #(row.conversation, row.scope, row.name) })
+}

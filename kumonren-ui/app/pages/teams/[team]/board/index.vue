@@ -22,6 +22,8 @@ async function openBoard(other: string) {
 type BoardTask = components['schemas']['BoardTask']
 
 function holds(task: BoardTask): string {
+  if (task.asks === 'approval') return 'Needs your approval'
+  if (task.asks === 'question') return 'Has a question'
   if (task.block) return task.block.note
   if (task.status === 'review') return 'Somebody has to accept the result'
   if (task.status !== 'todo' || !task.waits_for.length) return ''
@@ -30,6 +32,9 @@ function holds(task: BoardTask): string {
   )
   return `Waits for: ${titles.join(', ')}`
 }
+
+/** The red hand: a person has to look. */
+const needsPerson = (task: BoardTask) => !!task.block || !!task.waits_for_person
 
 const columns =
   'grid grid-cols-[1.75rem_minmax(0,1fr)] items-center gap-x-3 px-4 md:grid-cols-[1.75rem_minmax(0,1fr)_7.5rem_minmax(0,1.1fr)] md:px-8'
@@ -127,10 +132,10 @@ useWhenSignedIn(load)
                 }}</span>
                 <span
                   class="min-w-0 wrap-anywhere max-md:col-start-2"
-                  :class="task.block ? 'text-error' : 'text-muted'"
+                  :class="needsPerson(task) ? 'text-error' : 'text-muted'"
                 >
                   <UIcon
-                    v-if="task.block"
+                    v-if="needsPerson(task)"
                     name="i-lucide-hand"
                     class="mr-1.5 inline-block size-4 align-text-bottom"
                   />{{ holds(task) }}

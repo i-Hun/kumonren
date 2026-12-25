@@ -271,4 +271,73 @@ describe('the conversations', () => {
 
     expect(names()).toEqual(['of bob'])
   })
+
+  const names2 = (found: { name: string }[] | null) => found?.map(({ name }) => name)
+  const at = (name: string, hour: number, fields = {}) =>
+    listed(name, { last_message_at: `2026-12-24T0${hour}:00:00Z`, ...fields })
+
+  it('refreshes the first page and keeps the later ones', async () => {
+    const running = at('z', 1, { state: 'working' })
+    const { conversations, names, cursors } = start({
+      [list]: [
+        page([at('d', 8), at('c', 7)], 'after-c'),
+        page([at('b', 6), at('a', 5)], 'after-a'),
+        // `a` got a message, `d` was removed elsewhere.
+        page([at('a', 9), at('c', 7)], 'after-c2', [running]),
+      ],
+    })
+    await conversations.load()
+    await conversations.more()
+    await conversations.refresh()
+
+    expect(names()).toEqual(['a', 'c', 'b'])
+    expect(names2(conversations.active)).toEqual(['z'])
+    expect(cursors()).toEqual([undefined, 'after-c', undefined])
+    expect(conversations.hasMore).toBe(true)
+  })
+
+  it('reads all again when an older row that ran is not running any more', async () => {
+    const { conversations, cursors } = start({
+      [list]: [
+        page([at('c', 7)], 'after-c'),
+        page([at('b', 6, { state: 'working' })]),
+        page([at('c', 7)], 'after-c'),
+        page([at('c', 7)], 'after-c'),
+        page([at('b', 6)]),
+      ],
+    })
+    await conversations.load()
+    await conversations.more()
+    await conversations.refresh()
+
+    expect(cursors()).toHaveLength(5)
+    expect(conversations.entries?.map(({ state }) => state)).toEqual(['idle', 'idle'])
+  })
+
+  it('drops the answer of a refresh that a rename overtook', async () => {
+    const first = later()
+    const { conversations, names } = start({
+      [list]: [page([listed('a')]), first.answer, page([listed('a', { title: 'New' })])],
+      'PUT /api/v1/sessions/a/title': [json({ title: 'New' })],
+    })
+    await conversations.load()
+    const refreshing = conversations.refresh()
+    await conversations.rename({ team: null, name: 'a' }, 'New')
+    first.give(page([listed('stale')]))
+    await refreshing
+
+    await vi.waitFor(() => expect(conversations.entries?.[0]?.title).toBe('New'))
+    expect(names()).toEqual(['a'])
+  })
+
+  it('takes the news from a row that was read', async () => {
+    const { conversations } = start({
+      [list]: [page([listed('a', { unread: true })], null, [listed('a', { unread: true })])],
+    })
+    await conversations.load()
+    conversations.seen({ team: null, name: 'a' })
+
+    expect(conversations.entries?.[0]?.unread).toBe(false)
+    expect(conversations.active[0]?.unread).toBe(false)
+  })
 })

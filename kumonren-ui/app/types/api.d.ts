@@ -32,6 +32,8 @@ export interface paths {
                     content: {
                         "application/json": {
                             sessions: components["schemas"]["Conversation"][];
+                            /** @description Those with a running turn, at most 100, newest first, wherever they are by time; they may be in sessions too. Empty on a later page. */
+                            active: components["schemas"]["Conversation"][];
                             /** @description Null on the last page. The text has no meaning for the reader. */
                             next_cursor: string | null;
                         };
@@ -5926,6 +5928,26 @@ export interface components {
             title: string;
             /** @description RFC 3339, UTC. */
             last_message_at: string;
+            /** @description scope/name of the chosen agent, null for the agent that everybody has. */
+            agent: string | null;
+            /**
+             * @description Of the running turn, else of the latest one. waiting: the person has to answer.
+             * @enum {string}
+             */
+            state: "waiting" | "working" | "failed" | "idle";
+            /** @description Only for waiting and working. */
+            step: components["schemas"]["ConversationStep"] | null;
+            cost: components["schemas"]["Cost"];
+            /** @description An end of a turn, an approval or a question that the person has not read yet. */
+            unread: boolean;
+        };
+        ConversationStep: {
+            /** @enum {string} */
+            kind: "approval" | "question" | "tool" | "model" | "paused" | "stopping";
+            /** @description Of an approval and of a tool call. */
+            tool: string | null;
+            /** @description Of a question, at most 200 characters. */
+            text: string | null;
         };
         Question: {
             id: string;
@@ -6039,6 +6061,13 @@ export interface components {
             assignment: number;
             /** @description The number of the latest attempt. */
             revision: number;
+            /** @description In the board list and the read of one task: the agent of the task waits for an approval or an answer. */
+            waits_for_person?: boolean;
+            /**
+             * @description With waits_for_person: what the agent asks.
+             * @enum {string|null}
+             */
+            asks?: "approval" | "question" | null;
             waits_for: string[];
             block: {
                 /** @enum {string} */
@@ -6057,6 +6086,13 @@ export interface components {
             assignment: number;
             /** @description The number of the latest attempt. */
             revision: number;
+            /** @description In the board list and the read of one task: the agent of the task waits for an approval or an answer. */
+            waits_for_person?: boolean;
+            /**
+             * @description With waits_for_person: what the agent asks.
+             * @enum {string|null}
+             */
+            asks?: "approval" | "question" | null;
             waits_for: string[];
             block: {
                 /** @enum {string} */

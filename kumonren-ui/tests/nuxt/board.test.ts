@@ -59,6 +59,8 @@ const task = {
   revision: 2,
   waits_for: [] as string[],
   block: null,
+  waits_for_person: false,
+  asks: null as 'approval' | 'question' | null,
 }
 
 const plan = {
@@ -108,6 +110,27 @@ afterEach(() => {
 })
 
 describe('the board of a team', () => {
+  it('marks a task whose agent waits for a person', async () => {
+    const waiting = (id: string, asks: 'approval' | 'question') => ({
+      ...task,
+      id,
+      status: 'running',
+      waits_for_person: true,
+      asks,
+    })
+    hub({
+      [`GET ${board}`]: {
+        body: { tasks: [waiting('t1', 'approval'), waiting('t2', 'question'), task] },
+      },
+    })
+    page = await mounted(BoardPage, '/teams/ops/board')
+
+    await flushPromises()
+    const rows = page.findAll('li').map((row) => row.text())
+    expect(rows.filter((row) => row.includes('Needs your approval'))).toHaveLength(1)
+    expect(rows.filter((row) => row.includes('Has a question'))).toHaveLength(1)
+  })
+
   it('groups the tasks by status and names who has them', async () => {
     hub({
       [`GET ${board}`]: {

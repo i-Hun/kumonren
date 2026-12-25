@@ -22,12 +22,13 @@ test('the list names conversations, renames them and lets them go', async ({ pag
   await write(page, second)
   await expect(page.getByText(`You wrote: ${second}`)).toBeVisible()
 
-  // The newest is first, and the open one is marked.
+  // Once nothing works there are no groups. The newest is first, and the open
+  // one is marked.
+  await expect(list(page).getByRole('heading')).toHaveCount(0)
   const links = list(page).getByRole('link')
   await expect(links.nth(0)).toHaveAttribute('title', second)
   await expect(links.nth(1)).toHaveAttribute('title', first)
   await expect(links.nth(0)).toHaveAttribute('aria-current', 'page')
-  await expect(list(page).getByRole('heading').first()).toHaveText('Today')
 
   await choose(page, second, 'Rename')
   const field = page.getByRole('dialog').getByRole('textbox', { name: 'Title' })

@@ -46,6 +46,43 @@ limit 1;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `find_agents` query
+/// defined in `./src/skill_hub/choose_agent/sql/find_agents.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type FindAgentsRow {
+  FindAgentsRow(conversation: String, scope: String, name: String)
+}
+
+/// The agents of these conversations.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn find_agents(
+  db: pog.Connection,
+  arg_1: List(String),
+) -> Result(pog.Returned(FindAgentsRow), pog.QueryError) {
+  let decoder = {
+    use conversation <- decode.field(0, decode.string)
+    use scope <- decode.field(1, decode.string)
+    use name <- decode.field(2, decode.string)
+    decode.success(FindAgentsRow(conversation:, scope:, name:))
+  }
+
+  "-- The agents of these conversations.
+select conversation, scope, name
+from skill_hub.chosen_agent
+where conversation = any($1::text[]);
+"
+  |> pog.query
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A conversation has one agent for good.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of

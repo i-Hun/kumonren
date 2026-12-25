@@ -6,6 +6,7 @@ import {
   removeConversation,
   renameConversation,
 } from '~/utils/conversationApi'
+import { mergedFirstPage } from '~/utils/conversationGroups'
 import { problemText, type Outcome } from '~/utils/outcome'
 
 /** The list of one person, so that a late answer to another is dropped. */
@@ -32,6 +33,8 @@ export const useConversationsStore = defineStore('conversations', () => {
   /** `null` until the hub has answered. */
   const entries = shallowRef<ListedConversation[] | null>(null)
   const nextCursor = ref<string | null>(null)
+  /** Those with a running turn, wherever they are by time. */
+  const active = shallowRef<ListedConversation[]>([])
   const loading = ref(false)
   /** Why the list may be old. */
   const problem = ref<string | null>(null)
@@ -42,6 +45,7 @@ export const useConversationsStore = defineStore('conversations', () => {
   function forget() {
     listing = newListing()
     entries.value = null
+    active.value = []
     nextCursor.value = null
     loading.value = false
     problem.value = null
@@ -50,6 +54,17 @@ export const useConversationsStore = defineStore('conversations', () => {
   /** Many calls at once lead to one more reading, and it starts after the last call. */
   function load(): Promise<void> {
     return read(listing, false)
+  }
+
+  /**
+   * Reads the first page only, for a list that follows the work. A reading that
+   * is under way does as well.
+   */
+  function refresh(): Promise<void> {
+    const now = listing
+    if (now.reading) return now.reading
+    if (!entries.value) return load()
+    return run(now, () => readFirst(now))
   }
 
   function more(): Promise<void> {
@@ -65,9 +80,13 @@ export const useConversationsStore = defineStore('conversations', () => {
       now.readAgain = true
       return now.reading
     }
-    const run = async () => {
+    return run(now, () => readPages(now, older))
+  }
+
+  function run(now: Listing, first: () => Promise<void>): Promise<void> {
+    const reading = async () => {
       loading.value = true
-      await readPages(now, older)
+      await first()
       while (now.readAgain && now === listing) {
         now.readAgain = false
         await readPages(now, false)
@@ -75,15 +94,16 @@ export const useConversationsStore = defineStore('conversations', () => {
       now.reading = null
       if (now === listing) loading.value = false
     }
-    now.reading = run()
+    now.reading = reading()
     return now.reading
   }
 
-  // A refresh reads as many pages as were open and shows them all at once. To
-  // merge a new first page with old ones would keep what was removed elsewhere.
+  // A full reading reads as many pages as were open and shows them all at once:
+  // unlike a refresh it also drops what was removed elsewhere from later pages.
   async function readPages(now: Listing, older: boolean) {
     const changes = now.changes
     const found = older ? [...(entries.value ?? [])] : []
+    let running = active.value
     let cursor = older ? nextCursor.value : null
     let open = older ? now.open : 0
     do {
@@ -93,43 +113,85 @@ export const useConversationsStore = defineStore('conversations', () => {
         if (page.status !== 401) problem.value = problemText(page)
         return
       }
-      found.push(...page.data.sessions)
+      // A row may have gone to an older page since the one before was read.
+      const known = new Set(found.map(pathOf))
+      found.push(...page.data.sessions.filter((entry) => !known.has(pathOf(entry))))
+      if (cursor === null) running = page.data.active
       cursor = page.data.next_cursor
       open += 1
     } while (cursor !== null && open < now.wanted)
     entries.value = found
+    active.value = running
     nextCursor.value = cursor
     problem.value = null
     now.open = now.wanted = open
   }
 
+  async function readFirst(now: Listing) {
+    const changes = now.changes
+    const page = await listConversations(useHub(), null)
+    if (now !== listing || changes !== now.changes) return
+    if (!page.ok) {
+      if (page.status !== 401) problem.value = problemText(page)
+      return
+    }
+    const { sessions, next_cursor } = page.data
+    const merged = now.open > 1 ? mergedFirstPage(entries.value ?? [], sessions, next_cursor) : null
+    entries.value = merged ?? sessions
+    active.value = page.data.active
+    if (!merged || next_cursor === null) {
+      nextCursor.value = next_cursor
+      now.open = now.wanted = 1
+    }
+    problem.value = null
+    // An older row that ran has ended: only its own page knows how.
+    const fresh = new Set([...sessions, ...page.data.active].map(pathOf))
+    const ended = entries.value.some(
+      (entry) =>
+        (entry.state === 'waiting' || entry.state === 'working') && !fresh.has(pathOf(entry)),
+    )
+    if (ended) now.readAgain = true
+  }
+
+  /** The person has read this conversation, so it has no news. */
+  function seen(address: Address) {
+    const read = (entry: ListedConversation) =>
+      entry.unread && isSame(entry, address) ? { ...entry, unread: false } : entry
+    if (entries.value?.some((entry) => entry.unread && isSame(entry, address))) {
+      entries.value = entries.value.map(read)
+    }
+    if (active.value.some((entry) => entry.unread && isSame(entry, address))) {
+      active.value = active.value.map(read)
+    }
+  }
+
   function rename(address: Address, title: string) {
     return change(
       () => renameConversation(useHub(), address, title),
-      (stored) =>
-        entries.value?.map((entry) =>
-          isSame(entry, address) ? { ...entry, title: stored.title } : entry,
-        ),
+      (stored) => (all) =>
+        all.map((entry) => (isSame(entry, address) ? { ...entry, title: stored.title } : entry)),
     )
   }
 
   function remove(address: Address) {
     return change(
       () => removeConversation(useHub(), address),
-      () => entries.value?.filter((entry) => !isSame(entry, address)),
+      () => (all) => all.filter((entry) => !isSame(entry, address)),
     )
   }
 
   async function change<T>(
     ask: () => Promise<Outcome<T>>,
-    changed: (data: T) => ListedConversation[] | undefined,
+    changed: (data: T) => (all: ListedConversation[]) => ListedConversation[],
   ): Promise<Outcome<T>> {
     const now = listing
     const done = await ask()
     if (now !== listing) return done
     if (done.ok) {
       now.changes += 1
-      entries.value = changed(done.data) ?? null
+      const apply = changed(done.data)
+      entries.value = entries.value && apply(entries.value)
+      active.value = apply(active.value)
     }
     // Also after a refusal: something was not as it looked.
     if (done.ok || done.status !== 401) void load()
@@ -138,10 +200,25 @@ export const useConversationsStore = defineStore('conversations', () => {
 
   /** `null` when the list does not have this conversation. */
   function titleOf(address: Address): string | null {
-    return entries.value?.find((entry) => isSame(entry, address))?.title ?? null
+    const all = [...(entries.value ?? []), ...active.value]
+    return all.find((entry) => isSame(entry, address))?.title ?? null
   }
 
-  return { entries, hasMore, loading, problem, load, more, rename, remove, forget, titleOf }
+  return {
+    entries,
+    active,
+    hasMore,
+    loading,
+    problem,
+    load,
+    refresh,
+    more,
+    seen,
+    rename,
+    remove,
+    forget,
+    titleOf,
+  }
 })
 
 /** The conversations of two agents may have the same name. */

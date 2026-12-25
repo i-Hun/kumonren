@@ -1,5 +1,6 @@
 //// The full history never changes. The model works with a copy made from it.
 
+import gleam/dict.{type Dict}
 import gleam/list
 import gleam/option.{type Option}
 import gleam/result
@@ -202,6 +203,22 @@ pub const reply_count = read_postgres.reply_count
 
 /// When each event was recorded, by its number. An unknown turn has none.
 pub const event_times = read_postgres.event_times
+
+/// By turn id the tool of the first call of the last reply that has no result
+/// yet. A turn without such a call is not in it.
+pub fn open_tools(
+  db: pog.Connection,
+  turn_ids: List(String),
+) -> Result(Dict(String, String), Refusal) {
+  read_postgres.open_tools(db, turn_ids)
+  |> result.map_error(fn(error) {
+    case error {
+      ports.StoreUnavailable -> TryAgain
+      ports.StoreDefect(detail) -> Failed(detail)
+      ports.StoreRefused(reason) -> refused(reason)
+    }
+  })
+}
 
 /// Every event in order, checkpoints included. An unknown turn has none.
 pub fn read_history(

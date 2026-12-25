@@ -10,4 +10,4 @@ A new decision is one file up to a page: context, decision, alternatives with re
 
 Decisions 0001–0039 were written together with a 19-chapter specification draft. Links to its chapters point to the last commit that has them. Where a chapter names Ecto as the only way to the database, [0040](0040-one-repository-gleam-only.md) replaces it. The draft is background, not a requirement: only [the current documents](../VISION.md) and accepted decisions count. Older wording is in commit `5d6d9df`.
 
-**Accepted for conversations:** [0057](0057-list-and-removal-of-conversations.md) List and removal of conversations.
+**Accepted for conversations:** [0057](0057-list-and-removal-of-conversations.md) List and removal of conversations; [0095](0095-conversation-states-in-the-list.md) Who waits and who works in the list.

@@ -1,5 +1,6 @@
 //// The agent of a conversation on a real PostgreSQL.
 
+import gleam/dict
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/order
@@ -35,4 +36,20 @@ pub fn of_two_agents_chosen_at_once_one_stays_test() -> Nil {
   let answers = db.at_once([choose("one"), choose("two")])
   assert list.count(answers, fn(answer) { answer == Ok(True) }) == 1
   assert list.count(answers, fn(answer) { answer == Ok(False) }) == 1
+}
+
+pub fn the_agents_of_many_conversations_are_read_at_once_test() -> Nil {
+  use db <- db.with_db
+  let #(one, two, none) = #(db.fresh(), db.fresh(), db.fresh())
+  let assert Ok(True) =
+    skill_hub.choose_agent(db, conversation: one, scope: "company", name: "a")
+  let assert Ok(True) =
+    skill_hub.choose_agent(db, conversation: two, scope: "team/x", name: "b")
+  assert skill_hub.chosen_agents(db, [one, two, none])
+    == Ok(
+      dict.from_list([
+        #(one, #("company", "a")),
+        #(two, #("team/x", "b")),
+      ]),
+    )
 }
