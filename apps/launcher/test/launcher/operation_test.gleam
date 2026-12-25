@@ -22,7 +22,7 @@ import wisp/simulate
 
 const token = "testtesttesttesttesttesttesttest"
 
-const output = sandbox.Output("text", 0, False, False)
+const output = sandbox.Output("text", 0, sandbox.Exited, sandbox.Whole)
 
 type Event {
   Admit(id: String, action: String, proof: String)

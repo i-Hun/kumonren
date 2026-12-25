@@ -343,7 +343,10 @@ pub fn a_file_that_the_bucket_lacks_is_told_test() -> Nil {
   let _ = attached(context, session, "a.csv", bytes(1))
   let other = objects.in_memory()
   let assert Error(lacks) = kept_objects.report(context.db, other)
-  assert string.starts_with(lacks, "The bucket lacks ")
+  assert string.starts_with(
+    kept_objects.failure_to_string(lacks),
+    "The bucket lacks ",
+  )
   assert kept_objects.copy(context.db, other) == Error(lacks)
 }
 

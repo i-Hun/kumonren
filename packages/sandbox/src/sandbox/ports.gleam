@@ -7,6 +7,7 @@ import sandbox/domain.{
   type Allowed, type Command, type Denial, type Name, type Output, type State,
 }
 
+/// Why the driver did not do a step, or why nobody knows.
 pub type DriverError {
   /// No answer, so the outcome is unknown. Everything but `run` may be repeated.
   Unavailable(detail: String)
@@ -16,6 +17,14 @@ pub type DriverError {
   Refused(detail: String)
 }
 
+/// Whether a running sandbox may reach exactly the hosts of today.
+pub type Hosts {
+  HostsInForce
+  /// The sandbox still has older ones.
+  HostsPending
+}
+
+/// What runs sandboxes. Its names and commands are checked already.
 pub type Driver {
   Driver(
     state: fn(Name) -> Result(State, DriverError),
@@ -31,9 +40,9 @@ pub type Driver {
     /// Removes the disk too. Fine if the sandbox is not there.
     remove: fn(Name) -> Result(Nil, DriverError),
     run: fn(Name, Command) -> Result(Output, DriverError),
-    /// Gives a running sandbox these hosts and tells whether they hold already.
-    /// An old sandbox may still have the list of an earlier operation.
-    refresh: fn(Name, Allowed) -> Result(Bool, DriverError),
+    /// Gives a running sandbox these hosts and tells whether they are in force
+    /// already. An old sandbox may still have the list of an earlier operation.
+    refresh: fn(Name, Allowed) -> Result(Hosts, DriverError),
     /// The sandbox that has this address, for a proxy that asks who calls.
     at: fn(String) -> Result(Option(Name), DriverError),
     /// The sandboxes whose refused connections `denials` tells. None if a proxy

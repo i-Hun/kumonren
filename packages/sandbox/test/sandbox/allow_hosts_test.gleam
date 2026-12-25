@@ -7,7 +7,12 @@ import sandbox/support
 pub fn waits_until_the_new_list_holds_test() -> Nil {
   let world = support.world(domain.Running)
   let asked = Some(["pypi.org"])
-  let refresh = fn(_, allowed) { Ok(allowed != asked) }
+  let refresh = fn(_, allowed) {
+    case allowed == asked {
+      True -> Ok(ports.HostsPending)
+      False -> Ok(ports.HostsInForce)
+    }
+  }
   let driver = ports.Driver(..world.driver, refresh:)
   assert handler.handle(driver, "a-1", None, looks: 3) == Ok(Nil)
   assert handler.handle(driver, "a-1", asked, looks: 3)

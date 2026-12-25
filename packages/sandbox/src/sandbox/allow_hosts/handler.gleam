@@ -35,12 +35,12 @@ fn hold(
   looks: Int,
 ) -> Result(Nil, Refusal) {
   case driver.refresh(name, allowed) {
-    Ok(True) -> Ok(Nil)
-    Ok(False) if looks > 1 -> {
+    Ok(ports.HostsInForce) -> Ok(Nil)
+    Ok(ports.HostsPending) if looks > 1 -> {
       driver.wait()
       hold(driver, name, allowed, looks - 1)
     }
-    Ok(False) -> Error(NotReady)
+    Ok(ports.HostsPending) -> Error(NotReady)
     Error(error) -> Error(Driver(error))
   }
 }

@@ -8,6 +8,41 @@ import gleam/dynamic/decode
 import gleam/option.{type Option}
 import pog
 
+/// A row you get from running the `ids_of_owner` query
+/// defined in `./src/api_keys/read_keys/sql/ids_of_owner.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type IdsOfOwnerRow {
+  IdsOfOwnerRow(id: String)
+}
+
+/// Also revoked and expired keys: what was done to them stays in the log.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn ids_of_owner(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(IdsOfOwnerRow), pog.QueryError) {
+  let decoder = {
+    use id <- decode.field(0, decode.string)
+    decode.success(IdsOfOwnerRow(id:))
+  }
+
+  "-- Also revoked and expired keys: what was done to them stays in the log.
+select id
+from api_keys.program_key
+where owner = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `key_of_session` query
 /// defined in `./src/api_keys/read_keys/sql/key_of_session.sql`.
 ///

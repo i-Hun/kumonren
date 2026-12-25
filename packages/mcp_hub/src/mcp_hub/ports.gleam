@@ -2,10 +2,11 @@
 //// tests pass a fake, the application passes an adapter.
 
 import gleam/option.{type Option}
-import mcp_hub/catalog.{type Entry}
+import mcp_hub/catalog.{type Entry, type Mode, type Switch}
 import mcp_hub/domain
 import mcp_hub/vault.{type Owner, type Sealed, type Vault}
 
+/// Why the store did not do a step.
 pub type StoreError {
   /// Not stored, or unknown. Safe to repeat the same request.
   StoreUnavailable
@@ -26,6 +27,8 @@ pub type Read {
   Read(name: String, sha256: String, content: String)
 }
 
+/// `add` gets name, digest and body, `read` the name and the turn, which is
+/// then recorded as a reader.
 pub type DocumentStore {
   DocumentStore(
     add: fn(String, String, String) -> Result(domain.Stored, StoreError),
@@ -45,6 +48,13 @@ pub type CallError {
   CallDefect(detail: String)
 }
 
+/// Whether a call may be sent, as far as people have a say in it.
+pub type Approval {
+  /// Nobody has to allow the call, or a person did.
+  Approved
+  NotApproved
+}
+
 /// What a decision about one call asks.
 pub type Calls {
   Calls(
@@ -53,20 +63,34 @@ pub type Calls {
     caller: fn(String) -> Result(#(String, List(String)), CallError),
     catalog: Catalog,
     keys: Keys,
-    /// Whether nobody has to allow the call with these `params` of a tool, by its
-    /// reference, or a person did; their yes is used up with that. The last
-    /// value says that the tool asks now. A person who was asked decides also
-    /// when it asks no more.
-    approve: fn(String, String, String, Bool) -> Result(Bool, CallError),
+    /// Gets the token, the reference of the tool, the `params` and the mode of
+    /// the tool now. It uses up the yes of a person. A person who was asked
+    /// decides also when the tool asks no more.
+    approve: fn(String, String, String, Mode) -> Result(Approval, CallError),
   )
 }
 
+/// Why a text did not become the version in use.
 pub type PublishError {
   /// The name belongs to a server of another scope.
   ServerNameTaken
   /// The registry holds something that whoever publishes has to settle.
   PublishBlocked(problem: String)
   PublishRefused(StoreError)
+}
+
+/// The number of the version in use.
+pub type Published {
+  NewVersion(Int)
+  SameVersion(Int)
+}
+
+/// Whether a server could be switched.
+pub type Switched {
+  /// It is so now, or was before.
+  Switched
+  /// This scope has no such server.
+  NoServer
 }
 
 /// The servers of the installation and their published texts.
@@ -76,18 +100,27 @@ pub type Catalog {
     entries: fn() -> Result(List(Entry), StoreError),
     /// The text in use, or nothing when none was published.
     body: fn(Entry) -> Result(Option(String), StoreError),
-    /// The number of the version, and whether it is a new one.
-    publish: fn(Entry, String, String) -> Result(#(Int, Bool), PublishError),
-    /// Whether this scope has such a server. Who did it comes last.
-    switch: fn(Entry, Bool, String) -> Result(Bool, StoreError),
+    publish: fn(Entry, String, String) -> Result(Published, PublishError),
+    /// Who did it comes last.
+    switch: fn(Entry, Switch, String) -> Result(Switched, StoreError),
     /// Whether this tool of a server, named last, is there for whoever asks.
     offers: fn(String, String) -> Bool,
+    /// Whether a person is asked about a tool whose text says so. It gets the mode
+    /// in the text: `Ask` or `AskAlone`.
+    asks: fn(Mode) -> Bool,
     /// For a restored database: a server may have been switched off since the
     /// backup. How many were on. The installation did it.
     switch_all_off: fn() -> Result(Int, StoreError),
   )
 }
 
+/// Whether there was a key to forget.
+pub type KeyRemoval {
+  KeyForgotten
+  NoKey
+}
+
+/// Why a provider gave no key.
 pub type ProviderError {
   /// The code or the refresh token is not good any more.
   GrantOver
@@ -133,7 +166,7 @@ pub type Keys {
     renew: fn(Sealed, Sealed, Option(Int)) -> Result(Bool, StoreError),
     /// Forgets this key of a person, which the provider does not take any more.
     drop: fn(Sealed) -> Result(Nil, StoreError),
-    /// Whether there was a shared one for a server of this scope.
-    forget: fn(Entry, String) -> Result(Bool, StoreError),
+    /// The shared one, of a server of this scope. Who did it comes last.
+    forget: fn(Entry, String) -> Result(KeyRemoval, StoreError),
   )
 }

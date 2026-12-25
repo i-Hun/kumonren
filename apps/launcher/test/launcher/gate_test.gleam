@@ -93,7 +93,7 @@ fn start(does: Behind, limits: gate.Limits) -> #(Int, Seen) {
       may: fn(name, host) {
         case hosts.current(book, name) {
           Ok(allowed) -> sandbox.may_reach(ceiling, allowed, host)
-          Error(Nil) -> False
+          Error(hosts.NoOperation) -> False
         }
       },
       refused: fn(name, what) { process.send(seen.refused, #(name, what)) },
@@ -153,8 +153,17 @@ fn read(socket: mug.Socket, seen: String) -> #(String, Bool) {
   }
 }
 
-fn refusal(seen: Seen) -> Result(#(String, String), Nil) {
-  process.receive(seen.refused, 1000)
+/// The next refusal that the gate told.
+type Heard {
+  Told(sandbox: String, what: String)
+  Silence
+}
+
+fn refusal(seen: Seen) -> Heard {
+  case process.receive(seen.refused, 1000) {
+    Ok(#(sandbox, what)) -> Told(sandbox, what)
+    Error(Nil) -> Silence
+  }
 }
 
 fn gone(pid: Pid) -> Bool {
@@ -209,7 +218,7 @@ pub fn every_refusal_of_the_gate_is_told_with_the_sandbox_test() -> Nil {
   ])
   let #(answer, _) = read(connect(port, request), "")
   assert string.starts_with(answer, "HTTP/1.1 " <> status)
-  assert refusal(seen) == Ok(#("a-1", what))
+  assert refusal(seen) == Told("a-1", what)
   assert process.receive(seen.got, 0) == Error(Nil)
 }
 
@@ -225,7 +234,7 @@ pub fn a_refusal_of_the_proxy_behind_is_passed_on_and_told_test() -> Nil {
   let #(port, seen) = start(Refuses, gate.limits)
   let answer = read(connect(port, tunnel <> "early"), "")
   assert answer == #("HTTP/1.1 407 Denied\r\n\r\nprivate address", True)
-  assert refusal(seen) == Ok(#("a-1", "mirror.example.com"))
+  assert refusal(seen) == Told("a-1", "mirror.example.com")
   let assert Ok(_) = process.receive(seen.got, 1000)
   assert process.receive(seen.got, 100) == Error(Nil)
 }
@@ -245,7 +254,7 @@ pub fn a_request_that_never_ends_is_dropped_test() -> Nil {
   let #(answer, closed) = read(connect(port, "CONNECT a"), "")
   assert string.starts_with(answer, "HTTP/1.1 408")
   assert closed
-  assert refusal(seen) == Ok(#("a-1", "head-timeout"))
+  assert refusal(seen) == Told("a-1", "head-timeout")
 }
 
 pub fn a_caller_has_so_many_connections_and_no_more_test() -> Nil {
@@ -259,7 +268,7 @@ pub fn a_caller_has_so_many_connections_and_no_more_test() -> Nil {
   assert string.starts_with(one, "HTTP/1.1 200")
   assert string.starts_with(two, "HTTP/1.1 200")
   assert string.starts_with(open().1, "HTTP/1.1 429")
-  assert refusal(seen) == Ok(#("a-1", "too-many-connections"))
+  assert refusal(seen) == Told("a-1", "too-many-connections")
   let assert Ok(Nil) = mug.shutdown(first)
   process.sleep(100)
   assert string.starts_with(open().1, "HTTP/1.1 200")
@@ -276,7 +285,7 @@ pub fn a_host_taken_off_the_list_closes_its_open_tunnel_test() -> Nil {
   let assert Ok(Nil) = mug.send(socket, <<"two":utf8>>)
   assert read(socket, "") == #("", True)
   assert process.receive(seen.got, 100) == Error(Nil)
-  assert refusal(seen) == Ok(#("a-1", "mirror.example.com"))
+  assert refusal(seen) == Told("a-1", "mirror.example.com")
 }
 
 pub fn nothing_but_a_tunnel_to_443_is_read_test() -> Nil {
@@ -284,13 +293,15 @@ pub fn nothing_but_a_tunnel_to_443_is_read_test() -> Nil {
   assert asks("CONNECT a.org:443 HTTP/1.1\r\nHost: b.org\r\n\r\nmore")
     == Some(Ok(#("a.org", bit_array.from_string("more"))))
   assert asks("CONNECT a.org:443 HTTP/1.1\r\n") == None
-  assert asks("CONNECT a.org:22 HTTP/1.1\r\n\r\n") == Some(Error("a.org"))
+  assert asks("CONNECT a.org:22 HTTP/1.1\r\n\r\n")
+    == Some(Error(connect_request.NotATunnel("a.org")))
   // Nothing of a password goes on.
   assert asks("GET http://me:secret@A.org:80/x?k=1 HTTP/1.1\r\n\r\n")
-    == Some(Error("a.org"))
-  assert asks("CONNECT :443 HTTP/1.1\r\n\r\n") == Some(Error("invalid-request"))
+    == Some(Error(connect_request.NotATunnel("a.org")))
+  assert asks("CONNECT :443 HTTP/1.1\r\n\r\n")
+    == Some(Error(connect_request.NotATunnel("invalid-request")))
   assert asks("CONNECT " <> string.repeat("a", 254) <> ":22 HTTP/1.1\r\n\r\n")
-    == Some(Error("invalid-request"))
+    == Some(Error(connect_request.NotATunnel("invalid-request")))
 }
 
 pub fn a_host_with_control_characters_is_no_tunnel_test() -> Nil {
@@ -304,5 +315,6 @@ pub fn a_host_with_control_characters_is_no_tunnel_test() -> Nil {
   ])
   let asked =
     bit_array.from_string("CONNECT " <> host <> ":443 HTTP/1.1\r\n\r\n")
-  assert connect_request.read(asked) == Some(Error(connect_request.unreadable))
+  assert connect_request.read(asked)
+    == Some(Error(connect_request.NotATunnel(connect_request.unreadable)))
 }

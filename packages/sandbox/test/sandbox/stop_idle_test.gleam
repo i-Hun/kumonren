@@ -36,7 +36,7 @@ fn command(text: String, ms ms: Int) -> domain.Command {
 }
 
 fn done() -> Result(domain.Output, ports.DriverError) {
-  Ok(domain.Output("", 0, False, False))
+  Ok(domain.Output("", 0, domain.Exited, domain.Whole))
 }
 
 fn lost() -> Result(a, ports.DriverError) {
@@ -67,7 +67,7 @@ fn world(idle_ms idle_ms: Int) -> World {
           _ -> done()
         }
       },
-      refresh: fn(_, _) { Ok(True) },
+      refresh: fn(_, _) { Ok(ports.HostsInForce) },
       wait: fn() { process.sleep(5) },
     )
   let counter = watch.new()
@@ -154,13 +154,15 @@ pub fn a_failed_stop_is_told_and_tried_again_test() -> Nil {
 }
 
 pub fn without_the_list_nothing_is_stopped_test() -> Nil {
-  let door = handler.Door(claim: fn(_) { True }, release: fn() { Nil })
+  let door =
+    handler.Door(claim: fn(_) { handler.Claimed }, release: fn() { Nil })
   assert handler.handle(support.failing(ports.Unavailable("lost")), door)
     == Error(ports.Unavailable("lost"))
 }
 
 pub fn a_sandbox_that_stopped_meanwhile_is_not_a_failure_test() -> Nil {
-  let door = handler.Door(claim: fn(_) { True }, release: fn() { Nil })
+  let door =
+    handler.Door(claim: fn(_) { handler.Claimed }, release: fn() { Nil })
   let driver =
     Driver(..support.failing(ports.NotRunning), awake: fn() { Ok([name()]) })
   assert handler.handle(driver, door) == Ok([#(name(), Ok(Nil))])

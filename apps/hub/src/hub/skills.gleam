@@ -16,6 +16,7 @@ import registry
 import rights
 import skill_hub
 
+/// The label of the version that agents get.
 pub const in_use = "production"
 
 /// Where a skill is: its owner and its name.
@@ -29,6 +30,7 @@ pub type Stop {
   Skill(skill_hub.Refusal)
 }
 
+/// Checks no right: the caller has to ask `may` for `Write` first.
 pub fn history(ctx: Context, skill: Address) -> Result(registry.History, Stop) {
   registry.read_history(
     registry.postgres(ctx.db),
@@ -48,6 +50,7 @@ pub fn moves(history: registry.History) -> Int {
   })
 }
 
+/// The version in use, `None` when the label never moved.
 pub fn current(history: registry.History) -> Option(Int) {
   let last = moves(history)
   history.moves
@@ -56,6 +59,7 @@ pub fn current(history: registry.History) -> Option(Int) {
   |> option.from_result
 }
 
+/// For whoever writes in the scope. Unfinished files are saved too.
 pub fn save(
   ctx: Context,
   person: String,
@@ -78,6 +82,8 @@ pub fn save(
   |> result.map_error(Skill)
 }
 
+/// Submitting needs the right to write, publishing and rejecting the right to
+/// publish.
 pub fn change(
   ctx: Context,
   person: String,
@@ -104,6 +110,7 @@ pub fn change(
   |> result.map_error(Skill)
 }
 
+/// Moves the label for whoever may publish. An older version is a rollback.
 pub fn put_to_use(
   ctx: Context,
   person: String,
@@ -124,6 +131,7 @@ pub fn put_to_use(
   |> in_registry
 }
 
+/// With whom the skill was shared and when, for whoever writes in its scope.
 pub fn access(
   ctx: Context,
   person: String,
@@ -146,7 +154,7 @@ pub fn share(
   person: String,
   skill: Address,
   with: String,
-  given: Bool,
+  grant: skill_hub.Grant,
   seen: Int,
 ) -> Result(registry.Outcome, Stop) {
   use Nil <- result.try(may(ctx, person, rights.Publish, skill.scope))
@@ -156,7 +164,7 @@ pub fn share(
     scope: skill.scope,
     name: skill.name,
     with:,
-    given:,
+    grant:,
     seen:,
     person:,
   )
@@ -209,6 +217,7 @@ pub fn proposals(
   |> result.map_error(Skill)
 }
 
+/// One of the same proposals with its files.
 pub fn proposal(
   ctx: Context,
   person: String,
@@ -288,6 +297,7 @@ pub fn read_working(
   |> result.map_error(Skill)
 }
 
+/// Only `Ok(Nil)` permits the action.
 pub fn may(
   ctx: Context,
   person: String,
@@ -298,6 +308,7 @@ pub fn may(
   |> result.map_error(Rights)
 }
 
+/// Every scope in which the person may do this.
 pub fn scopes(
   ctx: Context,
   person: String,
@@ -307,6 +318,7 @@ pub fn scopes(
   |> result.map_error(Rights)
 }
 
+/// A refusal of the registry in the words of this file.
 pub fn in_registry(result: Result(a, registry.Refusal)) -> Result(a, Stop) {
   result.map_error(result, fn(refusal) { Skill(skill_hub.Refused(refusal)) })
 }

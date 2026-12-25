@@ -27,10 +27,15 @@ pub type Upstream {
   Upstream(host: String, port: Int)
 }
 
+/// No sandbox has this address, or nobody can tell which.
+pub type Stranger {
+  UnknownCaller
+}
+
 pub type Rules {
   Rules(
     /// The sandbox that has this address.
-    caller: fn(String) -> Result(String, Nil),
+    caller: fn(String) -> Result(String, Stranger),
     /// Whether this sandbox may reach this host now.
     may: fn(String, String) -> Bool,
     /// Hears the sandbox and the host, or why its request was not read.
@@ -185,10 +190,11 @@ fn receive(
               )
             False -> glisten.continue(State(..state, stage: Head(head)))
           }
-        Some(Error(what)) -> turn_away(connection, rules, what, "403 Forbidden")
+        Some(Error(connect_request.NotATunnel(told:))) ->
+          turn_away(connection, rules, told, "403 Forbidden")
         Some(Ok(#(host, rest))) ->
           case rules.caller(caller(connection)) {
-            Error(Nil) -> refuse(connection, "403 Forbidden")
+            Error(UnknownCaller) -> refuse(connection, "403 Forbidden")
             Ok(sandbox) ->
               case rules.may(sandbox, host) {
                 False -> {
@@ -234,7 +240,7 @@ fn turn_away(
 ) -> Next {
   case rules.caller(caller(connection)) {
     Ok(sandbox) -> rules.refused(sandbox, what)
-    Error(Nil) -> Nil
+    Error(UnknownCaller) -> Nil
   }
   refuse(connection, status)
 }
@@ -249,7 +255,7 @@ fn open(
   rest: BitArray,
 ) -> Next {
   case behind.greet(upstream.host, upstream.port, host) {
-    Error(Nil) -> refuse(connection, "502 Bad Gateway")
+    Error(behind.NoTunnel) -> refuse(connection, "502 Bad Gateway")
     Ok(#(socket, behind.Agreed(answer))) -> {
       let tunnel = State(..state, stage: Tunnel(socket, sandbox, host))
       let sent =

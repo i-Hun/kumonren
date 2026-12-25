@@ -1,6 +1,7 @@
 //// The tools of a turn: what a call asks of the hub and what the model reads.
 
 import agent_loop
+import engine/fake_hub
 import engine/hub_client.{type Call}
 import engine/model_profile
 import engine/tools
@@ -11,7 +12,8 @@ import gleam/string
 
 const claimed =
   hub_client.Turn(
-    sees_images: False,
+    check: None,
+    vision: hub_client.TextOnly,
     agent: None,
     profile: model_profile.Guided,
     id: "t1",
@@ -28,7 +30,7 @@ const claimed =
 fn run(
   name: String,
   arguments: String,
-  reply: Result(#(Int, String), Nil),
+  reply: fake_hub.Reply,
 ) -> #(agent_loop.ToolReport, List(Call)) {
   let calls = process.new_subject()
   let send = fn(call) {

@@ -30,6 +30,7 @@ const too_late =
   "This message was not started: the sign-in service gave no "
   <> "answer. Try later: send it again."
 
+/// What becomes of a post.
 pub type Decision {
   Start
   /// The post is over; the person gets this text.
@@ -45,7 +46,7 @@ pub fn decide(
   post: Post,
   person: String,
   limit limit: Int,
-) -> Result(Decision, Nil) {
+) -> Result(Decision, log.Postponed) {
   case context.may_start(person) {
     Ok(people.MayStart) -> {
       // The next silence begins its own time.
@@ -54,7 +55,7 @@ pub fn decide(
     }
     // An engine or another hub asks the provider at this moment. The next pass
     // knows the answer, so there is nothing to say and nothing to log.
-    Ok(people.AskAgain) -> Error(Nil)
+    Ok(people.AskAgain) -> Error(log.Waiting)
     Ok(people.NoAnswer(detail:)) -> {
       let _ = log.failed(Error(detail), "the word of the provider")
       use held <- result.try(wait(bot, channel, mattermost.no_answer))
@@ -76,6 +77,7 @@ pub fn decide(
         people.TryAgain(_)
         | people.AttemptRefused
         | people.ProviderRefused(_)
+        | people.AwaitingApproval
         | people.UnknownPerson
         | people.LocalUser
         | people.Failed(_) ->
@@ -99,7 +101,7 @@ fn wait(
   bot: Mattermost,
   channel: Channel,
   reason: mattermost.Reason,
-) -> Result(mattermost.Held, Nil) {
+) -> Result(mattermost.Held, log.Postponed) {
   mattermost.hold(bot.store, channel.id, reason, seen_ms: channel.last_post_at)
   |> log.failed("a hold")
 }
@@ -110,20 +112,25 @@ fn say_once(
   channel: Channel,
   held: mattermost.Held,
   text: String,
-) -> Result(Decision, Nil) {
-  use <- bool.guard(!held.is_new, Error(Nil))
-  case bot.api.send(channel.id, text, []) |> log.failed("a reply") {
+) -> Result(Decision, log.Postponed) {
+  use <- bool.guard(!held.is_new, Error(log.Waiting))
+  let said =
+    bot.api.send(channel.id, text, [])
+    |> result.map_error(mattermost.api_failure_to_string)
+    |> log.failed("a reply")
+  case said {
     Ok(Nil) -> Nil
     // The person knows nothing yet: the next pass says it again.
-    Error(Nil) -> release(bot, channel.id)
+    Error(_) -> release(bot, channel.id)
   }
-  Error(Nil)
+  Error(log.Waiting)
 }
 
+/// What the bot said in this channel about posts that wait.
 pub fn read(
   bot: Mattermost,
   channel: String,
-) -> Result(Option(mattermost.Hold), Nil) {
+) -> Result(Option(mattermost.Hold), log.Postponed) {
   mattermost.held(bot.store, channel) |> log.failed("a hold")
 }
 

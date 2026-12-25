@@ -25,6 +25,7 @@ import sessions
 import storage
 import wisp.{type Request, type Response}
 
+/// `path` is `admit` or `finish`. Without a launcher there is no such route.
 pub fn handle(request: Request, ctx: Context, path: String) -> Response {
   case ctx.launcher_token {
     None -> wisp.not_found()
@@ -73,6 +74,7 @@ fn admit(
         Some(_) if grant.agent == "personal" -> {
           use <- bool.lazy_guard(!agent_powers.has_sandbox(grant), not_allowed)
           use <- require_person(ctx, grant.session_id, action, not_allowed)
+          use <- require_split(ctx, grant, action)
           use hosts <- require_hosts(ctx, grant, action)
           store(ctx, grant, name, action, id, hosts)
         }
@@ -95,8 +97,8 @@ fn store(
   case access.owner(ctx, grant.session_id) {
     Error(_) -> reply.problem("try_again", 503)
     Ok(owner) -> {
-      let note = fn(tx, admitted) {
-        case admitted {
+      let note = fn(tx, admission) {
+        case admission == sessions.admitted {
           True ->
             audit.record_action(
               tx,
@@ -135,7 +137,7 @@ fn store(
           note,
         )
       case outcome, hosts {
-        Ok(True), Some(hosts) ->
+        Ok(change), Some(hosts) if change == sessions.operation_changed ->
           json.object([#("hosts", json.array(hosts, json.string))])
           |> json.to_string
           |> wisp.json_response(200)
@@ -143,6 +145,29 @@ fn store(
       }
     }
   }
+}
+
+/// Nobody knows now which hosts the operation may reach.
+type NoHosts {
+  HostsUnknown
+}
+
+fn hosts_of(
+  ctx: Context,
+  grant: identity.Grant,
+) -> Result(Option(List(String)), NoHosts) {
+  use team <- result.try(
+    access.team(ctx, grant.session_id) |> result.replace_error(HostsUnknown),
+  )
+  use agent <- result.try(
+    written_agent.of(ctx, grant) |> result.replace_error(HostsUnknown),
+  )
+  let named = option.then(agent, fn(agent) { agent.hosts })
+  egress.allowed(ctx.db, team:, agent: named)
+  |> result.map_error(fn(failure) {
+    wisp.log_error("hosts of a sandbox: " <> string.inspect(failure))
+    HostsUnknown
+  })
 }
 
 /// The hosts of an operation that runs something: those of the team or the
@@ -156,20 +181,9 @@ fn require_hosts(
 ) -> Response {
   case action {
     "command" | "start" -> {
-      let found = {
-        use team <- result.try(
-          access.team(ctx, grant.session_id) |> result.replace_error(Nil),
-        )
-        use agent <- result.try(written_agent.of(ctx, grant))
-        let named = option.then(agent, fn(agent) { agent.hosts })
-        egress.allowed(ctx.db, team:, agent: named)
-        |> result.map_error(fn(failure) {
-          wisp.log_error("hosts of a sandbox: " <> string.inspect(failure))
-        })
-      }
-      case found {
+      case hosts_of(ctx, grant) {
         Ok(hosts) -> next(hosts)
-        Error(Nil) -> reply.problem("try_again", 503)
+        Error(HostsUnknown) -> reply.problem("try_again", 503)
       }
     }
     _ -> next(None)
@@ -194,9 +208,9 @@ fn denied(ctx: Context, fields: dict.Dict(String, String)) -> Response {
 /// is recorded.
 fn finish(ctx: Context, id: String) -> Response {
   let outcome = sessions.sandbox_operations.finish(ctx.db, id)
-  case outcome {
-    Ok(False) -> record.keep(ctx, sandbox_record.refused_finish(id))
-    _ -> Nil
+  case outcome == Ok(sessions.operation_unchanged) {
+    True -> record.keep(ctx, sandbox_record.refused_finish(id))
+    False -> Nil
   }
   respond(outcome)
 }
@@ -221,10 +235,28 @@ fn require_person(
   }
 }
 
-fn respond(outcome: Result(Bool, storage.Failure)) -> Response {
+/// An executor whose split is over runs nothing new either.
+fn require_split(
+  ctx: Context,
+  grant: identity.Grant,
+  action: String,
+  next: fn() -> Response,
+) -> Response {
+  case action {
+    "state" | "stop" -> next()
+    _ -> turn_access.require_open_split(ctx, grant, next)
+  }
+}
+
+fn respond(
+  outcome: Result(sessions.OperationChange, storage.Failure),
+) -> Response {
   case outcome {
-    Ok(True) -> wisp.response(204)
-    Ok(False) -> reply.problem("operation_refused", 409)
+    Ok(change) ->
+      case change == sessions.operation_changed {
+        True -> wisp.response(204)
+        False -> reply.problem("operation_refused", 409)
+      }
     Error(storage.Unavailable) -> reply.problem("try_again", 503)
     Error(storage.Constraint(detail)) | Error(storage.Defect(detail)) ->
       reply.defect("sandbox operation: " <> detail)

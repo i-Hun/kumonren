@@ -61,6 +61,7 @@ useWhenSignedIn(load)
         </UButton>
       </form>
     </section>
+    <SandboxHosts v-if="managed?.may_create" />
     <section class="space-y-3">
       <h2 class="text-lg font-semibold text-highlighted">Board of a team</h2>
       <form class="flex gap-2" @submit.prevent="show">

@@ -16,12 +16,18 @@ import pog
 /// Twice the longest call of an engine. Whoever dies holds the index so long.
 const lease_seconds = 120.0
 
+/// The index of this database.
 pub fn store(db: pog.Connection) -> ports.IndexStore {
   ports.IndexStore(
     take: fn() { take(db) },
     renew: fn(lease) {
       shared.query(sql.renew_lease(db, lease.holder, lease_seconds))
-      |> result.map(fn(renewed) { renewed.count == 1 })
+      |> result.map(fn(renewed) {
+        case renewed.count == 1 {
+          True -> ports.Held
+          False -> ports.Lost
+        }
+      })
     },
     release: fn(lease) {
       shared.query(sql.release_lease(db, lease.holder)) |> result.replace(Nil)
@@ -73,26 +79,26 @@ fn start(
   db: pog.Connection,
   lease: ports.Lease,
   engine: String,
-) -> Result(Bool, ports.StoreError) {
+) -> Result(ports.Hold, ports.StoreError) {
   use tx <- shared.transaction(db)
   use started <- result.try(
     shared.query(sql.start_build(tx, lease.holder, engine)),
   )
-  use <- bool.guard(when: started.count != 1, return: Ok(False))
-  shared.query(sql.empty_vectors(tx)) |> result.replace(True)
+  use <- bool.guard(when: started.count != 1, return: Ok(ports.Lost))
+  shared.query(sql.empty_vectors(tx)) |> result.replace(ports.Held)
 }
 
 fn fill(
   db: pog.Connection,
   lease: ports.Lease,
   engine: String,
-) -> Result(Bool, ports.StoreError) {
+) -> Result(ports.Hold, ports.StoreError) {
   use tx <- shared.transaction(db)
   use filling <- result.try(
     shared.query(sql.start_filling(tx, lease.holder, engine)),
   )
-  use <- bool.guard(when: filling.count != 1, return: Ok(False))
-  shared.query(sql.change_all(tx)) |> result.replace(True)
+  use <- bool.guard(when: filling.count != 1, return: Ok(ports.Lost))
+  shared.query(sql.change_all(tx)) |> result.replace(ports.Held)
 }
 
 fn changes(

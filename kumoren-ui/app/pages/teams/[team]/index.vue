@@ -106,6 +106,7 @@ useWhenSignedIn(() => {
           <UButton type="submit" :loading="busy" :disabled="!added">Add</UButton>
         </form>
       </section>
+      <SandboxHosts :team="team" />
       <section class="space-y-2">
         <h2 class="text-lg font-semibold text-highlighted">History</h2>
         <p v-if="!roster.history.length">No role has changed yet.</p>

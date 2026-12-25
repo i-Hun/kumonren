@@ -2,8 +2,9 @@
 
 import gleam/erlang/process
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/string
+import hub/company_people
 import hub/context.{Context}
 import hub/mattermost/poller
 import hub/mattermost_support.{type Hub, type Person, Sent}
@@ -20,7 +21,7 @@ pub fn an_unlinked_account_is_refused_and_opens_no_turn_test() -> Nil {
   mattermost_support.pass(hub, person, [hello])
   let assert [reply] = mattermost_support.said(hub, person)
   assert string.contains(reply, "not linked")
-  assert string.contains(reply, "/mattermost")
+  assert string.contains(reply, "/app/mattermost")
   assert mattermost_support.entries(hub, person) == []
   mattermost_support.pass(hub, person, [hello])
   assert mattermost_support.said(hub, person) == []
@@ -58,6 +59,23 @@ pub fn a_person_who_left_is_refused_test() -> Nil {
     mattermost_support.post(person, "hello"),
   ])
   let assert [reply] = mattermost_support.said(gone, person)
+  assert string.contains(reply, "access")
+  assert mattermost_support.entries(hub, person) == []
+}
+
+/// With the real answer of `people`.
+pub fn a_person_who_waits_for_approval_is_refused_test() -> Nil {
+  use hub <- mattermost_support.hub
+  let id = company_people.waiting(hub.db, "Ada").id
+  let person = mattermost_support.Person(..mattermost_support.person(), id:)
+  mattermost_support.link(hub, person.account, id)
+  let background = people.background(people.postgres(hub.db), None)
+  let context = Context(..hub.context, may_start: background.may_start)
+  let hub = mattermost_support.Hub(..hub, context:)
+  mattermost_support.pass(hub, person, [
+    mattermost_support.post(person, "hello"),
+  ])
+  let assert [reply] = mattermost_support.said(hub, person)
   assert string.contains(reply, "access")
   assert mattermost_support.entries(hub, person) == []
 }
@@ -103,7 +121,7 @@ pub fn a_retryable_refusal_keeps_the_post_and_the_order_test() -> Nil {
   let busy =
     mattermost_support.Hub(
       ..hub,
-      context: Context(..hub.context, accept_message: fn(_, _, _, _) {
+      context: Context(..hub.context, accept_with_choice: fn(_, _, _, _, _) {
         Error(sessions.TryAgain)
       }),
     )
@@ -201,7 +219,7 @@ pub fn a_result_that_was_not_posted_is_posted_later_test() -> Nil {
   mattermost_support.finish(hub, mattermost_support.claim(hub, text))
   poller.pass(
     mattermost_support.with_mattermost(hub, [person.channel], [], fn(_, _) {
-      Error("status 500")
+      Error(mattermost.refused(500))
     }),
   )
   mattermost_support.pass(hub, person, [])

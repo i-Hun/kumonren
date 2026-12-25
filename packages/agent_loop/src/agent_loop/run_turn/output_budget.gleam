@@ -12,16 +12,22 @@ import gleam/int
 import gleam/json
 import gleam/list
 
+/// A request asks for at least this much, also when the estimate leaves no
+/// room.
 pub const min_fitted_output_tokens = 1024
 
+/// What the wire format adds to every message.
 pub const message_framing_tokens = 16
 
+/// Kept free, because the size of the prompt is an estimate.
 pub const output_fit_headway_tokens = 64
 
 const margin_divisor = 10
 
 const bytes_per_token = 4
 
+/// What is left of the context window after the prompt, never more than the
+/// limit of the turn.
 pub fn max_output_tokens(
   config: domain.Config,
   messages: List(ports.Message),

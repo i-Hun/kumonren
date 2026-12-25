@@ -1,8 +1,8 @@
 //// The task board of a team, for its current members. Anybody else gets the
 //// answer for a team that is not there.
 ////
-//// A person accepts what the agent did: the agent has no route to this board,
-//// and `team_board/settle` only brings a task to review.
+//// The agent has no route to this board. `team_board/settle` brings a task whose turn
+//// is done to review, where a person accepts it, or with full autonomy to its end.
 
 import audit
 import gleam/bool
@@ -17,12 +17,14 @@ import hub/context.{type Context}
 import hub/reply
 import hub/task_answer
 import hub/team_board/action
+import hub/team_board/plan_body
 import hub/team_board/settle
 import hub/team_board/shared.{type Board, type Problem}
 import hub/team_board/view
 import hub/turn_access
 import people.{type Person}
 import rights
+import task_goals
 import tasks
 import wisp.{type Request, type Response}
 
@@ -50,6 +52,7 @@ type New {
     body: String,
     assignee: Option(String),
     waits_for: List(String),
+    plan: Option(Option(task_goals.Goal)),
   )
 }
 
@@ -66,7 +69,8 @@ fn new_task() -> decode.Decoder(New) {
     [],
     decode.list(decode.string),
   )
-  decode.success(New(title:, body:, assignee:, waits_for:))
+  use plan <- plan_body.field()
+  decode.success(New(title:, body:, assignee:, waits_for:, plan:))
 }
 
 pub fn create(
@@ -93,11 +97,28 @@ pub fn create(
 
 /// A repeat finds its task also when the assignee has left the team or was
 /// changed since.
-fn add(board: Board, task_id: String, wanted: New) -> Result(Bool, Problem) {
+fn add(
+  board: Board,
+  task_id: String,
+  wanted: New,
+) -> Result(tasks.Outcome, Problem) {
   use <- bool.guard(
     string.trim(wanted.title) == "",
     Error(shared.Refused(tasks.Invalid("title"))),
   )
+  use _ <- result.try(case wanted.plan {
+    None -> Ok(Nil)
+    Some(goal) -> {
+      use <- bool.guard(
+        wanted.assignee != Some(shared.agent),
+        Error(shared.Refused(tasks.Invalid("plan"))),
+      )
+      case goal {
+        Some(goal) -> task_goals.check_goal(goal) |> shared.refusable
+        None -> Ok(Nil)
+      }
+    }
+  })
   use _ <- result.try(case shared.get(board, task_id) {
     Ok(_) -> Ok(Nil)
     Error(problem) ->
@@ -112,21 +133,55 @@ fn add(board: Board, task_id: String, wanted: New) -> Result(Bool, Problem) {
     task_id:,
     title: wanted.title,
     body: wanted.body,
-    acceptance: shared.acceptance(wanted.assignee),
+    acceptance: shared.acceptance(board, wanted.assignee),
     parents: wanted.waits_for,
     assignee: wanted.assignee,
   )
-  |> result.map(fn(outcome) { outcome == tasks.Repeated })
   |> shared.refusable
+  |> result.try(fn(outcome) {
+    plan_new(board, task_id, wanted.plan, outcome) |> result.replace(outcome)
+  })
 }
 
-fn changed(board: Board, task_id: String, replayed: Bool) -> Response {
+/// A repeat writes the plan only if the first call did not, and only while the
+/// card has not started.
+fn plan_new(
+  board: Board,
+  task_id: String,
+  plan: Option(Option(task_goals.Goal)),
+  outcome: tasks.Outcome,
+) -> Result(Nil, Problem) {
+  let goals = shared.goals(board.context)
+  case plan {
+    Some(Some(goal)) -> {
+      use now <- result.try(task_goals.plan(goals, task_id) |> shared.refusable)
+      use <- bool.guard(outcome == tasks.Repeated && now.goal != None, Ok(Nil))
+      case task_goals.set_goal(goals, task_id, Some(goal)) {
+        Error(tasks.NotAllowed) if outcome == tasks.Repeated -> Ok(Nil)
+        Ok(Nil) -> Ok(Nil)
+        Error(tasks.NotAllowed as refusal)
+        | Error(tasks.Invalid(..) as refusal)
+        | Error(tasks.UnknownTask as refusal)
+        | Error(tasks.IdReused as refusal)
+        | Error(tasks.Cycle as refusal)
+        | Error(tasks.StaleClaim as refusal)
+        | Error(tasks.ClaimKeyReused as refusal)
+        | Error(tasks.TryAgain as refusal)
+        | Error(tasks.Failed(..) as refusal) -> Error(shared.Refused(refusal))
+      }
+    }
+    Some(None) | None -> Ok(Nil)
+  }
+}
+
+fn changed(board: Board, task_id: String, outcome: tasks.Outcome) -> Response {
+  let effect = case outcome {
+    tasks.Applied -> reply.Applied
+    tasks.Repeated -> reply.Replayed
+  }
   case shared.get(board, task_id) {
     Ok(task) ->
-      reply.ok(
-        [#("task", view.full(task)), #("replayed", json.bool(replayed))],
-        200,
-      )
+      reply.ok([#("task", view.full(task)), reply.replayed(effect)], 200)
     Error(problem) -> refused(problem)
   }
 }
@@ -153,7 +208,7 @@ fn shown(
   settle.task(board.context, board.team, before)
   use task <- result.try(shared.get(board, task_id))
   use attempts <- result.try(shared.attempts(board, task_id))
-  use run <- result.map(case shared.latest_run(attempts) {
+  use run <- result.try(case shared.latest_run(attempts) {
     None -> Ok(None)
     Some(#(person, origin)) -> {
       use found <- result.map(shared.turn(board, person, origin, task_id))
@@ -162,10 +217,12 @@ fn shown(
       })
     }
   })
+  use goal <- result.map(view.goal(board, task))
   [
     #("task", view.full(task)),
     #("attempts", json.array(attempts, view.attempt)),
     #("run", view.run(run)),
+    ..goal
   ]
 }
 
@@ -187,6 +244,8 @@ fn wanted() -> decode.Decoder(action.Wanted) {
     [],
     decode.list(decode.string),
   )
+  use plan <- plan_body.field()
+  use start_at <- number("start_at")
   decode.success(action.Wanted(
     action:,
     revision:,
@@ -195,6 +254,8 @@ fn wanted() -> decode.Decoder(action.Wanted) {
     result:,
     note:,
     waits_for:,
+    plan:,
+    start_at:,
   ))
 }
 

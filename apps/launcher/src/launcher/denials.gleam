@@ -10,18 +10,21 @@ import gleam/otp/supervision
 import gleam/string
 import gleam/time/calendar
 import gleam/time/timestamp
+import launcher/report
 import sandbox.{type Denial, type Refusal, type Seen}
 import wisp
 
 const every_ms = 5000
 
+/// `sandbox.denials` over the driver of the launcher. Tests pass a fake.
 pub type Read =
   fn(Seen) -> Result(#(List(Denial), Seen), Refusal)
 
 /// Sandbox and host.
 pub type Report =
-  fn(String, String) -> Result(Nil, Nil)
+  fn(String, String) -> Result(Nil, report.Failure)
 
+/// Looks every five seconds and writes warnings to the log.
 pub fn supervised(
   read: Read,
   report: Report,
@@ -31,6 +34,8 @@ pub fn supervised(
   })
 }
 
+/// The first look comes at once, every next one `period_ms` after the last has
+/// ended.
 pub fn start(
   read: Read,
   write: fn(String) -> Nil,
@@ -66,7 +71,7 @@ fn pass(
         })
       case told {
         Ok(Nil) -> next
-        Error(Nil) -> seen
+        Error(_) -> seen
       }
     }
     Error(refusal) -> {

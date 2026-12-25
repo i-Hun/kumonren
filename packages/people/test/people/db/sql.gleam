@@ -93,6 +93,41 @@ where id = $1;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `count_sessions` query
+/// defined in `./test/people/db/sql/count_sessions.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type CountSessionsRow {
+  CountSessionsRow(sessions: Int)
+}
+
+/// Runs the `count_sessions` query
+/// defined in `./test/people/db/sql/count_sessions.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn count_sessions(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(CountSessionsRow), pog.QueryError) {
+  let decoder = {
+    use sessions <- decode.field(0, decode.int)
+    decode.success(CountSessionsRow(sessions:))
+  }
+
+  "select count(*)::integer as sessions
+from people.browser_session
+where person_id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// The silence that another test left would keep every question back.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
@@ -224,6 +259,55 @@ select s::text as content from people.browser_session s where id = $1;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `save_person_before_admission` query
+/// defined in `./test/people/db/sql/save_person_before_admission.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type SavePersonBeforeAdmissionRow {
+  SavePersonBeforeAdmissionRow(id: String, name: String)
+}
+
+/// How a hub from before the column `admitted_at` writes a person. It runs next to
+/// this one during an update.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn save_person_before_admission(
+  db: pog.Connection,
+  arg_1: String,
+  arg_2: String,
+  arg_3: String,
+  arg_4: String,
+) -> Result(pog.Returned(SavePersonBeforeAdmissionRow), pog.QueryError) {
+  let decoder = {
+    use id <- decode.field(0, decode.string)
+    use name <- decode.field(1, decode.string)
+    decode.success(SavePersonBeforeAdmissionRow(id:, name:))
+  }
+
+  "-- How a hub from before the column `admitted_at` writes a person. It runs next to
+-- this one during an update.
+insert into people.person (id, issuer, subject, name, confirmed_at)
+values ($1, $2, $3, $4, clock_timestamp())
+on conflict (issuer, subject) do update
+set
+  name = excluded.name,
+  confirmed_at = clock_timestamp()
+where people.person.disabled_at is null
+returning id, name;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.parameter(pog.text(arg_3))
+  |> pog.parameter(pog.text(arg_4))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

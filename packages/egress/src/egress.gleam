@@ -12,9 +12,13 @@ import storage
 /// The scope of everyone who has no list of their own.
 pub const company = "company"
 
+/// Why a text is no list of hosts.
+pub type InvalidHost =
+  sandbox.InvalidHost
+
 /// Reads names of hosts with commas between them, such as those of a form. No
 /// address and no wildcard.
-pub fn names(text: String) -> Result(List(String), Nil) {
+pub fn names(text: String) -> Result(List(String), InvalidHost) {
   sandbox.host_names(text)
 }
 

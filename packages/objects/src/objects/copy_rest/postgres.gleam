@@ -8,6 +8,7 @@ import objects/ports.{type Failure}
 import objects/store
 import pog
 
+/// Whether the object may be deleted soon.
 pub fn is_stray(db: pog.Connection, name: String) -> Result(Bool, Failure) {
   use counted <- result.map(store.query(sql.count_stray(db, name)))
   list.any(counted.rows, fn(row) { row.found > 0 })

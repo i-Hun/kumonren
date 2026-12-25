@@ -11,10 +11,15 @@ import gleam/option.{type Option, None, Some}
 import gleam/string
 import identity
 
+/// The reason when the turn may use no sandbox, or its person may not work any
+/// more.
 pub const not_allowed = "sandbox_not_allowed"
 
+/// The reason when the store did not admit the operation: the claim is lost, or
+/// the sandbox is not the one of the turn.
 pub const operation_refused = "operation_refused"
 
+/// The entry of an operation that may begin.
 pub fn admitted(
   turn_id: String,
   owner: String,
@@ -31,6 +36,8 @@ pub fn admitted(
   )
 }
 
+/// `reason` is one of the fixed words of this file. `owner` is `None` when
+/// nobody knows whose turn it is.
 pub fn refused_admission(
   grant: identity.Grant,
   owner: Option(String),

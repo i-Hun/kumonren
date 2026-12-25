@@ -11,6 +11,7 @@ import gleam/list
 import gleam/result
 import gleam/string
 
+/// Checks the shape against the task, not the arithmetic.
 pub fn parse(
   text: String,
   task: domain.Task,

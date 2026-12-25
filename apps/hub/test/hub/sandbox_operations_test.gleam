@@ -7,7 +7,7 @@ import gleam/dict
 import gleam/http
 import gleam/json
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/action_log_support
 import hub/agent_support
@@ -254,8 +254,8 @@ pub fn a_person_who_left_gets_no_operation_admitted_test() -> Nil {
 
 const local = "local"
 
-fn facts(entry: audit.RecordedAction, name: String) -> Result(audit.Fact, Nil) {
-  dict.get(entry.action.facts, name)
+fn facts(entry: audit.RecordedAction, name: String) -> Option(audit.Fact) {
+  dict.get(entry.action.facts, name) |> option.from_result
 }
 
 pub fn an_admission_is_recorded_once_with_codes_only_test() -> Nil {
@@ -278,8 +278,8 @@ pub fn an_admission_is_recorded_once_with_codes_only_test() -> Nil {
   assert action_log_support.who(admitted)
     == [#("sandbox.admit", audit.Engine, Some(local), audit.Allowed)]
   let assert [entry] = admitted
-  assert facts(entry, "operation") == Ok(audit.Code("command"))
-  assert facts(entry, "turn_id") == Ok(audit.Code(turn.id))
+  assert facts(entry, "operation") == Some(audit.Code("command"))
+  assert facts(entry, "turn_id") == Some(audit.Code(turn.id))
   assert action_log_support.named(entries, "sandbox.finish")
     |> list.filter(fn(entry) { entry.action.target == "turn/" <> turn.id })
     == []
@@ -321,18 +321,18 @@ pub fn a_refused_operation_is_recorded_with_its_reason_test() -> Nil {
     == [
       #(
         audit.Denied,
-        Ok(audit.Code("sandbox_not_allowed")),
-        Ok(audit.Code("command")),
+        Some(audit.Code("sandbox_not_allowed")),
+        Some(audit.Code("command")),
       ),
       #(
         audit.Denied,
-        Ok(audit.Code("operation_refused")),
-        Ok(audit.Code("start")),
+        Some(audit.Code("operation_refused")),
+        Some(audit.Code("start")),
       ),
       #(
         audit.Denied,
-        Ok(audit.Code("operation_refused")),
-        Ok(audit.Code("other")),
+        Some(audit.Code("operation_refused")),
+        Some(audit.Code("other")),
       ),
     ]
 }

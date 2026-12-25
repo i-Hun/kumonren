@@ -7,14 +7,16 @@ import gleam/dict
 import gleam/erlang/process
 import gleam/int
 import gleam/list
+import gleam/option.{Some}
 import gleam/string
 import gleam/time/duration
 import gleam/time/timestamp
+import hub/collector
 import hub/support
 import hub/traces/ended_turns
 import hub/traces/exporter.{
-  Broken, Exporter, GivenUp, NoAnswer, NotTaken, NothingWaits, Pass,
-  ReceiverAway, Refused, Sent, WaitsForPrice,
+  Broken, Exporter, GivenUp, NotTaken, NothingWaits, Pass, ReceiverAway, Sent,
+  WaitsForPrice,
 }
 import hub/traces/settings.{TextsLeftOut, TextsSent}
 import hub/traces/synthetic
@@ -36,23 +38,25 @@ pub fn one_turn_gives_one_trace_test() -> Nil {
   let assert [[root, first, second, tool, invented]] =
     ended_turns.traces_of(bodies, turn)
   assert root.name == "invoke_agent"
-  assert synthetic.attribute(root, "kumoren.outcome") == Ok("done")
-  assert synthetic.attribute(root, "kumoren.turn.input_tokens") == Ok("#200")
-  assert synthetic.attribute(root, "kumoren.turn.output_tokens") == Ok("#20")
+  assert synthetic.attribute(root, "kumoren.outcome") == Some("done")
+  assert synthetic.attribute(root, "kumoren.turn.input_tokens") == Some("#200")
+  assert synthetic.attribute(root, "kumoren.turn.output_tokens") == Some("#20")
   let assert Ok(cost) = context.turn_cost(turn.id)
   assert cost.settled_micro == 240
   assert synthetic.attribute(root, "kumoren.turn.cost_micro")
-    == Ok("#" <> int.to_string(cost.settled_micro))
+    == Some("#" <> int.to_string(cost.settled_micro))
   list.each([first, second], fn(call) {
     assert call.name == "chat " <> support.model
-    assert synthetic.attribute(call, "kumoren.outcome") == Ok("answered")
-    assert synthetic.attribute(call, "gen_ai.usage.input_tokens") == Ok("#100")
-    assert synthetic.attribute(call, "gen_ai.usage.output_tokens") == Ok("#10")
-    assert synthetic.attribute(call, "kumoren.cost_micro") == Ok("#120")
+    assert synthetic.attribute(call, "kumoren.outcome") == Some("answered")
+    assert synthetic.attribute(call, "gen_ai.usage.input_tokens")
+      == Some("#100")
+    assert synthetic.attribute(call, "gen_ai.usage.output_tokens")
+      == Some("#10")
+    assert synthetic.attribute(call, "kumoren.cost_micro") == Some("#120")
   })
   assert tool.name == "execute_tool atlas.read"
-  assert synthetic.attribute(tool, "kumoren.outcome") == Ok("returned")
-  assert synthetic.attribute(invented, "kumoren.outcome") == Ok("skipped")
+  assert synthetic.attribute(tool, "kumoren.outcome") == Some("returned")
+  assert synthetic.attribute(invented, "kumoren.outcome") == Some("skipped")
   // In the order in which it happened, inside the turn.
   let times = [
     root.started,
@@ -106,9 +110,9 @@ pub fn texts_leave_only_with_the_setting_test() -> Nil {
   assert synthetic.messages(last, "gen_ai.output.messages")
     == [#("assistant", "marker-answer")]
   assert synthetic.attribute(tool, "gen_ai.tool.call.arguments")
-    == Ok("{\"q\":\"marker-arguments\"}")
+    == Some("{\"q\":\"marker-arguments\"}")
   assert synthetic.attribute(tool, "gen_ai.tool.call.result")
-    == Ok("marker-result")
+    == Some("marker-result")
   use hidden <- list.each([
     "marker-system", "marker-reasoning", "marker-draft", "marker-tool",
   ])
@@ -144,13 +148,15 @@ pub fn only_a_refusal_of_the_trace_itself_gives_it_up_test() -> Nil {
     #(fate, pass.end)
   }
   list.each([400, 413], fn(status) {
-    assert pass_with(Error(Refused(status))) == #(GivenUp(status), NothingWaits)
+    assert pass_with(Error(collector.Refused(status)))
+      == #(GivenUp(status), NothingWaits)
   })
   list.each([301, 401, 404, 429, 500, 503], fn(status) {
-    assert pass_with(Error(Refused(status)))
-      == #(NotTaken(Refused(status)), ReceiverAway)
+    assert pass_with(Error(collector.Refused(status)))
+      == #(NotTaken(collector.Refused(status)), ReceiverAway)
   })
-  assert pass_with(Error(NoAnswer)) == #(NotTaken(NoAnswer), ReceiverAway)
+  assert pass_with(Error(collector.NoAnswer))
+    == #(NotTaken(collector.NoAnswer), ReceiverAway)
 }
 
 pub fn an_unknown_price_holds_the_trace_for_five_minutes_test() -> Nil {
@@ -173,9 +179,9 @@ pub fn an_unknown_price_holds_the_trace_for_five_minutes_test() -> Nil {
   assert fates == [Sent]
   let assert Ok(body) = process.receive(bodies, within: 0)
   let assert [[root, call]] = ended_turns.traces_of([body], turn)
-  assert synthetic.attribute(root, "kumoren.outcome") == Ok("failed")
-  assert synthetic.attribute(root, "error.type") == Ok("model_unknown")
-  assert synthetic.attribute(call, "kumoren.outcome") == Ok("unknown")
+  assert synthetic.attribute(root, "kumoren.outcome") == Some("failed")
+  assert synthetic.attribute(root, "error.type") == Some("model_unknown")
+  assert synthetic.attribute(call, "kumoren.outcome") == Some("unknown")
 }
 
 pub fn a_pass_without_a_database_ends_test() -> Nil {
@@ -220,7 +226,7 @@ pub fn a_bad_receiver_delays_no_turn_and_loses_no_trace_test_() -> Limited {
   let tries = process.new_subject()
   let start = fn(url) {
     let post = fn(body) {
-      let sent = exporter.http(url, 60_000)(body)
+      let sent = collector.http(url, 60_000)(body)
       process.send(tries, sent)
       sent
     }
@@ -245,19 +251,20 @@ pub fn a_bad_receiver_delays_no_turn_and_loses_no_trace_test_() -> Limited {
   assert process.receive(requests, within: 0) == Error(Nil)
   stop(actor)
   process.send(answer, 503)
-  assert process.receive(tries, within: 5000) == Ok(Error(Refused(503)))
+  assert process.receive(tries, within: 5000)
+    == Ok(Error(collector.Refused(503)))
 
   // Nobody listens there.
   let actor = start("http://127.0.0.1:1/v1/traces")
   let unheard = run(timed)
   assert is_done(unheard)
   // `during` and `unheard`, each once: they are leased now.
-  assert process.receive(tries, within: 5000) == Ok(Error(NoAnswer))
-  assert process.receive(tries, within: 5000) == Ok(Error(NoAnswer))
+  assert process.receive(tries, within: 5000) == Ok(Error(collector.NoAnswer))
+  assert process.receive(tries, within: 5000) == Ok(Error(collector.NoAnswer))
   stop(actor)
 
   let given_up = run(direct)
-  let refuse = fn(_) { Error(Refused(400)) }
+  let refuse = fn(_) { Error(collector.Refused(400)) }
   let pass = exporter.pass(ended_turns.exporter(db, TextsLeftOut, refuse))
   assert ended_turns.fates(pass, [held, during, unheard, given_up])
     == [GivenUp(400)]

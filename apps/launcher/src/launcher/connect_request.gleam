@@ -12,10 +12,14 @@ const host_limit = 253
 
 pub const unreadable = "invalid-request"
 
-/// `None` until the headers are all there. `Error` is anything but a tunnel to
-/// port 443: the host it names, or that it names none. The rest is what came
-/// after them.
-pub fn read(head: BitArray) -> Option(Result(#(String, BitArray), String)) {
+/// Anything but a tunnel to port 443: the host it names, or `unreadable`.
+pub type Refused {
+  NotATunnel(told: String)
+}
+
+/// `None` until the headers are all there. With a tunnel comes what came after
+/// them.
+pub fn read(head: BitArray) -> Option(Result(#(String, BitArray), Refused)) {
   case split(head, <<>>) {
     None -> None
     Some(#(line, rest)) -> Some(target(line, rest))
@@ -34,9 +38,9 @@ pub fn split(left: BitArray, seen: BitArray) -> Option(#(BitArray, BitArray)) {
 fn target(
   head: BitArray,
   rest: BitArray,
-) -> Result(#(String, BitArray), String) {
+) -> Result(#(String, BitArray), Refused) {
   use text <- result.try(
-    bit_array.to_string(head) |> result.replace_error(unreadable),
+    bit_array.to_string(head) |> result.replace_error(NotATunnel(unreadable)),
   )
   let line = before(text, "\r\n")
   case string.split(line, " ") {
@@ -44,11 +48,11 @@ fn target(
       case string.split(authority, ":") {
         [host, "443"] if host != "" ->
           case named(host) == unreadable {
-            True -> Error(unreadable)
+            True -> Error(NotATunnel(unreadable))
             False -> Ok(#(string.lowercase(host), rest))
           }
-        [host, _] -> Error(named(host))
-        _ -> Error(unreadable)
+        [host, _] -> Error(NotATunnel(named(host)))
+        _ -> Error(NotATunnel(unreadable))
       }
     [_, address, "HTTP/1." <> _] ->
       case string.split_once(address, "://") {
@@ -59,11 +63,11 @@ fn target(
             [_, host] -> host
             _ -> authority
           }
-          Error(named(before(host, ":")))
+          Error(NotATunnel(named(before(host, ":"))))
         }
-        Error(Nil) -> Error(unreadable)
+        Error(Nil) -> Error(NotATunnel(unreadable))
       }
-    _ -> Error(unreadable)
+    _ -> Error(NotATunnel(unreadable))
   }
 }
 

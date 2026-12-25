@@ -11,6 +11,7 @@ import usage/ports
 import usage/postgres as shared
 import usage/set_limit/sql
 
+/// Every written change leaves an entry in the action log.
 pub fn set_limit(
   db: pog.Connection,
   account: String,

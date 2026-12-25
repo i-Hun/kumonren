@@ -10,7 +10,9 @@ import gleam/otp/actor
 import gleam/otp/supervision
 import gleam/result
 import gleam/string
+import hub/company
 import hub/guard
+import hub/memory_setting
 import memory
 import pog
 import wisp
@@ -38,6 +40,7 @@ pub type News {
   Fault(text: String)
 }
 
+/// For the tree of the hub.
 pub fn supervised(
   db: pog.Connection,
   engine: memory.Engine,
@@ -45,6 +48,7 @@ pub fn supervised(
   supervision.worker(fn() { start(db, engine, period_ms: every_ms) })
 }
 
+/// The first pass comes after one period.
 pub fn start(
   db: pog.Connection,
   engine: memory.Engine,
@@ -145,6 +149,25 @@ fn reason(refusal: memory.Refusal) -> String {
   }
 }
 
+/// Why the command `rebuild-memory-index` did not end with a complete index.
+pub type NotRebuilt {
+  NotComplete(memory.Refusal)
+  /// Somebody else worked on the index all the time.
+  HubAtWork
+}
+
+/// For the terminal.
+pub fn not_rebuilt_to_string(failure: NotRebuilt) -> String {
+  case failure {
+    NotComplete(refusal) ->
+      "the memory index is not complete, run the command again, also when search"
+      <> " works by then: another engine may still hold texts of records: "
+      <> reason(refusal)
+    HubAtWork ->
+      "a hub is working on the memory index, run the command again later"
+  }
+}
+
 /// The command `rebuild-memory-index`: gives the index to this engine, and then
 /// clears the `others`, so that there is never a second index. `Error` is an
 /// engine whose settings are wrong. While someone else works on the index it
@@ -152,16 +175,12 @@ fn reason(refusal: memory.Refusal) -> String {
 pub fn rebuild(
   db: pog.Connection,
   engine: memory.Engine,
-  others: List(Result(memory.Engine, String)),
+  others: List(Result(memory.Engine, company.Problem)),
   patience patience: Int,
-) -> Result(String, String) {
+) -> Result(String, NotRebuilt) {
   use built <- result.try(
     memory.rebuild_index(db, engine)
-    |> result.map_error(fn(refusal) {
-      "the memory index is not complete, run the command again, also when search"
-      <> " works by then: another engine may still hold texts of records: "
-      <> reason(refusal)
-    }),
+    |> result.map_error(NotComplete),
   )
   case built {
     Some(memory.Rebuilt(records:, refused:)) ->
@@ -185,15 +204,14 @@ pub fn rebuild(
       process.sleep(pause_ms)
       rebuild(db, engine, others, patience: patience - 1)
     }
-    None ->
-      Error("a hub is working on the memory index, run the command again later")
+    None -> Error(HubAtWork)
   }
 }
 
 /// The new index works whatever happens here, so a failure is no `Error`, but it
 /// is never silent: that engine keeps the texts, also of records deleted later.
-fn cleared(other: Result(memory.Engine, String)) -> String {
-  let kept = fn(engine, why) {
+fn cleared(other: Result(memory.Engine, company.Problem)) -> String {
+  let kept = fn(engine: String, why: String) -> String {
     "WARNING: "
     <> engine
     <> " may still hold texts of records, it was not cleared: "
@@ -202,7 +220,8 @@ fn cleared(other: Result(memory.Engine, String)) -> String {
     <> " or delete its data (in Compose the volume memory-index)."
   }
   case other {
-    Error(why) -> kept("the other engine", why)
+    Error(problem) ->
+      kept("the other engine", memory_setting.problem_to_string(problem))
     Ok(engine) ->
       case memory.clear_index(engine) {
         Ok(Nil) -> "memory index: " <> engine.name <> " holds no records now"

@@ -9,14 +9,17 @@ import gleam/dict
 import gleam/dynamic/decode
 import gleam/json
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
 import hub/context.{type Context} as hub
 import hub/image_api
+import hub/model_choice
 import hub/model_record
 import hub/refused_call
 import hub/reply
 import hub/reply_text
 import hub/session_summary
+import hub/split_guard
 import hub/turn_access
 import identity
 import mcp_hub
@@ -37,6 +40,7 @@ pub fn model_call(
   use key <- turn_access.require_key(request)
   use body <- wisp.require_json(request)
   use grant <- turn_access.require_running(request, context, turn_id)
+  use context <- model_choice.require(context, grant)
   let decoder = {
     use model <- decode.field("model", decode.string)
     case key {
@@ -52,7 +56,11 @@ pub fn model_call(
       _ -> {
         use input <- decode.field("input", decode.string)
         use show <- decode.optional_field("show_text", False, decode.bool)
-        decode.success(#(model, ModelInput(input, show)))
+        let visibility = case show {
+          True -> Shown
+          False -> Hidden
+        }
+        decode.success(#(model, ModelInput(input, visibility)))
       }
     }
   }
@@ -71,11 +79,12 @@ pub fn model_call(
           use output, _ <- ask(context, provider, grant, id, input, None)
           publish(output)
         }
-        ModelInput(input, show_text) -> {
-          let show = case show_text && reply_text.may_show(grant) {
+        ModelInput(input, visibility) -> {
+          let show = case visibility == Shown && reply_text.may_show(grant) {
             True ->
               Some(fn(request_id, text) {
                 reply_text.show(context, grant, request_id, text)
+                |> result.replace_error(models.not_shown)
               })
             False -> None
           }
@@ -99,7 +108,13 @@ fn configured(
 
 type Call {
   SessionSummary(tools_bytes: Int)
-  ModelInput(input: String, show_text: Bool)
+  ModelInput(input: String, visibility: Visibility)
+}
+
+/// Whether the turn wants to show the text while the model writes it.
+type Visibility {
+  Shown
+  Hidden
 }
 
 fn ask(
@@ -108,9 +123,11 @@ fn ask(
   grant: identity.Grant,
   request_id: String,
   input: String,
-  show: Option(fn(String, String) -> Result(Nil, Nil)),
+  show: Option(fn(String, String) -> Result(Nil, models.NotShown)),
   respond: fn(String, #(String, json.Json)) -> Response,
 ) -> Response {
+  // The requests of an executor count against the limits of the lead's turn.
+  use allowance <- billed(context, grant)
   let completion =
     models.complete(
       context.meter(grant),
@@ -120,14 +137,14 @@ fn ask(
       context.timer,
       context.route,
       request_id:,
-      turn_id: grant.turn_id,
+      turn_id: allowance.turn_id,
       account: hub.account,
       period: hub.period,
       route: grant.model,
       input:,
       image: image_api.of_turn(context, grant.turn_id),
-      turn_limit_micro: context.turn_limit_micro,
-      turn_request_limit: context.turn_request_limit,
+      turn_limit_micro: allowance.limit_micro,
+      turn_request_limit: allowance.request_limit,
       show:,
       go_on: fn() { turn_access.still_holds(context, grant) },
     )
@@ -161,6 +178,17 @@ fn ask(
       }
       respond(output, reply.billed(billing))
     }
+  }
+}
+
+fn billed(
+  context: Context,
+  grant: identity.Grant,
+  next: fn(split_guard.Allowance) -> Response,
+) -> Response {
+  case split_guard.allowance(context, grant.session_id, grant.turn_id) {
+    Ok(allowance) -> next(allowance)
+    Error(split_guard.Unread) -> reply.problem("try_again", 503)
   }
 }
 

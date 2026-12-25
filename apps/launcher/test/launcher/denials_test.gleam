@@ -1,9 +1,10 @@
 import gleam/dict
 import gleam/erlang/process
 import launcher/denials
+import launcher/report
 import sandbox.{Denial}
 
-fn told(_: String, _: String) -> Result(Nil, Nil) {
+fn told(_: String, _: String) -> Result(Nil, report.Failure) {
   Ok(Nil)
 }
 
@@ -17,7 +18,7 @@ pub fn a_report_that_the_hub_did_not_take_is_made_again_test() -> Nil {
   }
   let report = fn(sandbox, host) {
     process.send(reports, #(sandbox, host))
-    Error(Nil)
+    Error(report.NotReached)
   }
   let assert Ok(_) = denials.start(read, fn(_) { Nil }, report, period_ms: 5)
   assert process.receive(reports, 1000) == Ok(#("one", "mirror.example.com"))

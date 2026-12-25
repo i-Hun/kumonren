@@ -20,8 +20,8 @@ fn records(answers: List(ports.Shown)) -> ports.Records {
   ports.Records(
     start: fn(_) { broken },
     find: fn(_, _) { Error(ports.StoreDefect("not in this test")) },
-    allow: fn(_, _, _) { broken },
-    close: fn(_, _, _) { broken },
+    allow: fn(_, _, _) { Error(ports.StoreDefect("not in this test")) },
+    close: fn(_, _, _) { Error(ports.StoreDefect("not in this test")) },
     store_result: fn(_, _, _) { Error(ports.StoreDefect("not in this test")) },
     keep_answer: fn(_, _) { Error(ports.StoreDefect("not in this test")) },
     answers: fn(session_id, server) {
@@ -198,9 +198,9 @@ fn after(
         address:,
         limit: None,
       )
-    let assert Ok(True) = case sent {
+    let assert Ok(mcp_calls.LetThrough) = case sent {
       True -> mcp_calls.allow_call(db, turn_id:, call_id:, tool:, arguments:)
-      False -> Ok(True)
+      False -> Ok(mcp_calls.LetThrough)
     }
     let assert Ok(Nil) = mcp_calls.finish_call(db, turn_id:, call_id:, result:)
     Nil

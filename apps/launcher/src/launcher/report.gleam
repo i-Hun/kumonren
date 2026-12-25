@@ -7,12 +7,18 @@ import gleam/json
 
 const timeout_ms = 2000
 
+/// Why the hub did not take a report. It is made again.
+pub type Failure {
+  NotReached
+  Refused(status: Int)
+}
+
 pub fn refused(
   hub_url: String,
   token: String,
   sandbox: String,
   host: String,
-) -> Result(Nil, Nil) {
+) -> Result(Nil, Failure) {
   let body =
     json.object([
       #("sandbox", json.string(sandbox)),
@@ -31,6 +37,7 @@ pub fn refused(
     )
   case reply {
     Ok(#(204, _, _)) -> Ok(Nil)
-    Ok(_) | Error(_) -> Error(Nil)
+    Ok(#(status, _, _)) -> Error(Refused(status))
+    Error(_) -> Error(NotReached)
   }
 }

@@ -59,7 +59,10 @@ pub fn change_by_another_caller_is_not_a_failure_test() -> Nil {
 pub fn start_waits_until_the_hosts_of_today_hold_test() -> Nil {
   let world = support.world(domain.Running)
   let answers = process.new_subject()
-  list.each([Ok(False), Ok(False), Ok(True)], process.send(answers, _))
+  list.each(
+    [Ok(ports.HostsPending), Ok(ports.HostsPending), Ok(ports.HostsInForce)],
+    process.send(answers, _),
+  )
   let refresh = fn(_, _) {
     let assert Ok(answer) = process.receive(answers, 0)
     answer
@@ -71,7 +74,8 @@ pub fn start_waits_until_the_hosts_of_today_hold_test() -> Nil {
 
 pub fn a_sandbox_with_old_hosts_is_not_ready_test() -> Nil {
   let world = support.world(domain.Running)
-  let old = ports.Driver(..world.driver, refresh: fn(_, _) { Ok(False) })
+  let old =
+    ports.Driver(..world.driver, refresh: fn(_, _) { Ok(ports.HostsPending) })
   assert handler.handle(old, "a-1", None, looks: 5) == Error(handler.NotReady)
   let lost = Error(ports.Unavailable("lost"))
   let silent = ports.Driver(..world.driver, refresh: fn(_, _) { lost })

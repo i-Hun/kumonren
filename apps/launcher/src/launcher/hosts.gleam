@@ -21,6 +21,11 @@ import sandbox
 pub type Allowed =
   Option(List(String))
 
+/// No operation has named this sandbox since the start of the launcher.
+pub type NoList {
+  NoOperation
+}
+
 pub opaque type Book {
   Book(name: process.Name(Message), turn_ms: Int)
 }
@@ -30,7 +35,7 @@ pub opaque type Message {
   Given(sandbox: String, turn: Turn)
   Leave(sandbox: String, turn: Turn)
   Gone(process.Down)
-  Current(sandbox: String, reply: Subject(Result(Allowed, Nil)))
+  Current(sandbox: String, reply: Subject(Result(Allowed, NoList)))
 }
 
 /// An operation is known by the subject on which it waits.
@@ -130,7 +135,7 @@ pub fn start_with(
 }
 
 /// What a sandbox may reach now. An error for one that no operation has named.
-pub fn current(book: Book, name: String) -> Result(Allowed, Nil) {
+pub fn current(book: Book, name: String) -> Result(Allowed, NoList) {
   process.call(inbox(book), answer_ms, Current(name, _))
 }
 
@@ -183,6 +188,7 @@ fn answer(state: State, message: Message) -> State {
       let found =
         dict.get(state.entries, sandbox)
         |> result.map(fn(entry) { entry.current })
+        |> result.replace_error(NoOperation)
       process.send(reply, found)
       state
     }
