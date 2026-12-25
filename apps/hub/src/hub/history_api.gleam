@@ -4,6 +4,7 @@ import gleam/bool
 import gleam/dynamic/decode
 import gleam/int
 import gleam/json
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
@@ -17,12 +18,11 @@ import hub/reply
 import hub/split_guard
 import hub/status_line
 import hub/turn_access
+import hub/working_copy
 import identity
-import models
 import pog
 import sessions
 import storage
-import usage
 import wisp.{type Request, type Response}
 
 /// Room for what the engine writes around a part of a result.
@@ -47,6 +47,7 @@ pub fn steering(
   use grant <- turn_access.require_turn(request, context, turn_id)
   use _ <- turn_access.require_key(request)
   use _ <- turn_access.require_person(context, grant)
+  use allowance <- allowed(context, grant)
   let read = {
     use tx <- storage.transaction(context.db, on_failure: unavailable)
     use inbox <- result.try(
@@ -55,20 +56,14 @@ pub fn steering(
     )
     use messages <- result.try(inbox.pending() |> result.map_error(unavailable))
     use <- bool.guard(messages == [], Ok(messages))
-    // The next input is fixed at reservation, even before the provider returns.
-    use count <- result.try(
-      history.reply_count(tx, turn_id) |> result.map_error(unavailable),
+    use pinned <- result.map(
+      context_plan.pinned(tx, allowance.turn_id, turn_id)
+      |> result.map_error(unavailable),
     )
-    let key = turn_id <> "/model-" <> int.to_string(count + 1)
-    use reserved <- result.try(
-      usage.has_reservation(tx, key) |> result.map_error(unavailable),
-    )
-    use <- bool.guard(reserved, Ok([]))
-    use saved <- result.try(
-      models.has_answer(tx, key) |> result.map_error(unavailable),
-    )
-    use <- bool.guard(saved, Ok([]))
-    Ok(messages)
+    case pinned {
+      True -> []
+      False -> messages
+    }
   }
   case read {
     Error(ClaimRefused(reason)) -> reply.refuse(reason)
@@ -148,7 +143,13 @@ fn store(
         None -> Error(EventRefused(history.UnsafeCut))
       }
     }
+    [history.Compacted(history.Summarized(through, text))] ->
+      echo_summary(tx, turn_id, request_key, through, text)
     _ -> {
+      use <- bool.guard(
+        list.any(events, history_wire.is_summary),
+        Error(EventRefused(history.UnsafeCut)),
+      )
       use saved <- result.try(
         sessions.find_summary(tx, turn_id, request_key)
         |> result.map_error(unavailable),
@@ -173,6 +174,26 @@ fn store(
         False -> Error(EventRefused(history.RequestKeyReused))
       }
     }
+  }
+}
+
+fn echo_summary(
+  tx: pog.Connection,
+  id: String,
+  key: String,
+  cut: Int,
+  text: String,
+) -> Result(Nil, NotRecorded) {
+  use <- bool.guard(
+    key != "summary-" <> int.to_string(cut),
+    Error(EventRefused(history.UnsafeCut)),
+  )
+  use rows <- result.try(
+    history.read_reported(tx, id) |> result.map_error(EventRefused),
+  )
+  case history_wire.has_receipt(rows, cut, text) {
+    True -> Ok(Nil)
+    False -> Error(EventRefused(history.UnsafeCut))
   }
 }
 
@@ -268,15 +289,23 @@ pub fn prepare(
     Ok(tools_bytes) if tools_bytes >= 0 -> {
       let input_tokens = context.input_tokens - tools_bytes
       use <- bool.lazy_guard(input_tokens < input_tokens_minimum, fn() {
-        too_large(tools_bytes, context.input_tokens)
+        working_copy.too_large(tools_bytes, context.input_tokens)
       })
-      case split_guard.allowance(context, grant.session_id, turn_id) {
-        Error(split_guard.Unread) -> reply.problem("try_again", 503)
-        Ok(allowance) ->
-          planned(context, turn_id, allowance, tools_bytes, input_tokens)
-      }
+      use allowance <- allowed(context, grant)
+      planned(context, turn_id, allowance, tools_bytes, input_tokens)
     }
     Ok(_) | Error(_) -> reply.problem("invalid_body", 422)
+  }
+}
+
+fn allowed(
+  context: Context,
+  grant: identity.Grant,
+  next: fn(split_guard.Allowance) -> Response,
+) -> Response {
+  case split_guard.allowance(context, grant.session_id, grant.turn_id) {
+    Ok(allowance) -> next(allowance)
+    Error(split_guard.Unread) -> reply.problem("try_again", 503)
   }
 }
 
@@ -292,46 +321,11 @@ fn planned(
       case
         status_line.add(context, turn_id, allowance, prepared, input_tokens)
       {
-        Ok(prepared) -> working_copy(prepared)
+        Ok(prepared) -> working_copy.response(prepared)
         Error(failure) -> refuse(context_plan.refusal(failure))
       }
     Error(refusal) -> refuse(refusal)
   }
-}
-
-fn working_copy(prepared: history.Context) -> Response {
-  case prepared {
-    history.Ready(messages:, ..) ->
-      reply.ok(
-        [
-          #("state", json.string("ready")),
-          #("messages", history_wire.messages(messages)),
-        ],
-        200,
-      )
-    history.Summarize(through:, source:, summary_tokens:, summary_bytes:) ->
-      reply.ok(
-        [
-          #("state", json.string("summarize")),
-          #("through", json.int(through)),
-          #("source", history_wire.messages(source)),
-          #("summary_tokens", json.int(summary_tokens)),
-          #("summary_bytes", json.int(summary_bytes)),
-        ],
-        200,
-      )
-    history.TooLarge(tokens:, limit:) -> too_large(tokens, limit)
-  }
-}
-
-fn too_large(tokens: Int, limit: Int) -> Response {
-  wisp.log_warning(
-    "context too large: "
-    <> int.to_string(tokens)
-    <> " of "
-    <> int.to_string(limit),
-  )
-  reply.problem("context_too_large", 409)
 }
 
 /// One part of a result in full, whatever the working copy shows of it.

@@ -51,6 +51,48 @@ pub fn read(
   })
 }
 
+/// Only the first member carries replay metadata. Never carry it into
+/// another batch or a legacy event.
+pub fn reported(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(List(#(Recorded, Option(String))), StoreError) {
+  use found <- result.try(store.query(sql.list_events(db, turn_id)))
+  let initial = #(None, [])
+  use #(_, rows) <- result.map(
+    list.try_fold(found.rows, initial, fn(state, row) {
+      let #(expected, rows) = state
+      use #(event, member) <- result.try(
+        codec.stored(row.kind, row.body, codec.Reading)
+        |> result.replace_error(ports.StoreDefect("invalid journal member")),
+      )
+      let recorded = domain.Recorded(row.sequence, event)
+      case member {
+        None -> Ok(#(None, [#(recorded, None), ..rows]))
+        Some(current) -> {
+          let replay = case current.position, expected {
+            1, _ -> current.replay
+            _, Some(#(next, replay)) if current == next -> replay
+            _, _ -> None
+          }
+          let next =
+            domain.Member(
+              ..current,
+              position: current.position + 1,
+              replay: None,
+            )
+          let pending = case current.position < current.size {
+            True -> Some(#(next, replay))
+            False -> None
+          }
+          Ok(#(pending, [#(recorded, replay), ..rows]))
+        }
+      }
+    }),
+  )
+  list.reverse(rows)
+}
+
 /// The replay input of the first batch. An older journal has none.
 pub fn opening(
   db: pog.Connection,

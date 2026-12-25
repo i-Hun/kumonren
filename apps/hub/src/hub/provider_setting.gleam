@@ -12,7 +12,7 @@ pub fn read(
   get: fn(String) -> Option(String),
   other_secrets: List(String),
   timeout_seconds: Int,
-) -> Result(models.Provider, Problem) {
+) -> Result(#(models.Provider, String), Problem) {
   let required = fn(name: String) -> Result(String, Problem) {
     get(name) |> option.to_result(Missing(name))
   }
@@ -22,12 +22,15 @@ pub fn read(
     when: list.contains(other_secrets, key),
     return: Error(Invalid("KUMONREN_MODEL_KEY")),
   )
-  models.openai_provider(url:, key:, timeout_ms: timeout_seconds * 1000)
-  |> result.map_error(fn(invalid) {
-    case invalid.field {
-      "url" -> Invalid("KUMONREN_MODEL_URL")
-      "key" -> Invalid("KUMONREN_MODEL_KEY")
-      _ -> Invalid("KUMONREN_MODEL_TIMEOUT_SECONDS")
-    }
-  })
+  use provider <- result.map(
+    models.openai_provider(url:, key:, timeout_ms: timeout_seconds * 1000)
+    |> result.map_error(fn(invalid) {
+      case invalid.field {
+        "url" -> Invalid("KUMONREN_MODEL_URL")
+        "key" -> Invalid("KUMONREN_MODEL_KEY")
+        _ -> Invalid("KUMONREN_MODEL_TIMEOUT_SECONDS")
+      }
+    }),
+  )
+  #(provider, url)
 }

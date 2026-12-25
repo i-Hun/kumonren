@@ -80,6 +80,7 @@ pub fn guarded_meter(
         | Error(ports.RequestIdReused)
         | Error(ports.AlreadyRequested)
         | Error(ports.AlreadyReleased)
+        | Error(ports.AlreadySettled)
         | Error(ports.MeterUnavailable)
         | Error(ports.MeterRefused(..)) -> Nil
       }
@@ -129,6 +130,7 @@ fn cap_code(error: ports.MeterError) -> Option(String) {
     ports.AdmissionDenied(..)
     | ports.RequestIdReused
     | ports.AlreadyRequested
+    | ports.AlreadySettled
     | ports.AlreadyReleased
     | ports.MeterUnavailable
     | ports.MeterRefused(..) -> None
@@ -225,7 +227,7 @@ fn meter_error(refusal: usage.Refusal) -> ports.MeterError {
     usage.UnknownRequest -> ports.MeterRefused(detail: "unknown request")
     usage.NotSent -> ports.MeterRefused(detail: "not sent")
     usage.AlreadySent -> ports.AlreadyRequested
-    usage.AlreadySettled -> ports.AlreadyRequested
+    usage.AlreadySettled -> ports.AlreadySettled
     usage.AlreadyReleased -> ports.AlreadyReleased
     usage.SettledDifferently ->
       ports.MeterRefused(detail: "settled differently")

@@ -1,5 +1,17 @@
 //// What the reports of the operator read. Pure data.
 
+import gleam/option.{type Option}
+
+/// Measurements of one reservation. A missing charge is not a zero price.
+pub type Attempt {
+  Attempt(
+    request_id: String,
+    latency_ms: Option(Int),
+    cached_input_tokens: Option(Int),
+    cost_micro: Option(Int),
+  )
+}
+
 /// The sent and settled requests under one key.
 pub type Spend {
   Spend(key: String, requests: Int, settled_micro: Int, unsettled_micro: Int)

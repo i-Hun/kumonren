@@ -82,6 +82,9 @@ pub fn denied_code(error: PortError) -> Option(String) {
 /// The messages as the hub takes them. An image is only its name.
 pub const messages_json = wire.messages_json
 
+/// The same instruction when the hub reconstructs the selected request.
+pub const summary_instruction = prepare_request.instruction
+
 /// The definitions in the function format of OpenAI. The mode of a tool is not
 /// in it.
 pub fn tools_json(tools: List(TurnTool)) -> String {
