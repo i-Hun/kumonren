@@ -10,3 +10,11 @@ test/scenarios/mcp_hub/run.py:generic-api-key:258
 apps/airflow_mcp/test/airflow_mcp/config_test.gleam:generic-api-key:12
 apps/hub/test/hub/company_test.gleam:generic-api-key:11
 packages/airflow/test/airflow_facade_test.gleam:generic-api-key:28
+# KUMONREN_S3_* environment variable names, not credential values.
+deploy/kind/restore-drill.sh:generic-api-key:16
+apps/hub/test/hub/config_test.gleam:generic-api-key:49
+apps/hub/test/hub/memory_setting_test.gleam:generic-api-key:101
+apps/hub/src/hub/memory_setting.gleam:generic-api-key:48
+apps/hub/src/hub/memory_setting.gleam:generic-api-key:49
+# Deterministic turn token derived from the public test fixture.
+packages/identity/test/identity/turn_keys_test.gleam:jwt:41

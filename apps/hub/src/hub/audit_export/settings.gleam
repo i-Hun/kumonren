@@ -6,7 +6,7 @@ import gleam/result
 import hub/company.{type Problem, Invalid}
 import hub/gateway
 
-const url_name = "KUMOREN_AUDIT_URL"
+const url_name = "KUMONREN_AUDIT_URL"
 
 /// Where the entries of the action log go. Without an address there is no
 /// export. An error names the setting.

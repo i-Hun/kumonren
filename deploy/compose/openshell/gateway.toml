@@ -10,15 +10,15 @@ health_bind_address = "0.0.0.0:8081"
 compute_driver = "docker"
 # At "info" the log holds the beginning of every command.
 log_level = "warn"
-guest_tls_ca = "/var/lib/kumoren-openshell/tls/ca.crt"
+guest_tls_ca = "/var/lib/kumonren-openshell/tls/ca.crt"
 enable_gateway_service_routing = false
 
 # Programs on this computer can reach the port, so only a client certificate
 # lets a caller in. The launcher has the only one.
 [openshell.gateway.tls]
-cert_path = "/var/lib/kumoren-openshell/tls/server/tls.crt"
-key_path = "/var/lib/kumoren-openshell/tls/server/tls.key"
-client_ca_path = "/var/lib/kumoren-openshell/tls/ca.crt"
+cert_path = "/var/lib/kumonren-openshell/tls/server/tls.crt"
+key_path = "/var/lib/kumonren-openshell/tls/server/tls.key"
+client_ca_path = "/var/lib/kumonren-openshell/tls/ca.crt"
 
 [openshell.gateway.mtls_auth]
 enabled = true
@@ -28,13 +28,13 @@ allow_unauthenticated_users = false
 
 # Sandboxes prove who they are with tokens signed by this key.
 [openshell.gateway.gateway_jwt]
-signing_key_path = "/var/lib/kumoren-openshell/tls/jwt/signing.pem"
-public_key_path = "/var/lib/kumoren-openshell/tls/jwt/public.pem"
-kid_path = "/var/lib/kumoren-openshell/tls/jwt/kid"
-gateway_id = "kumoren"
+signing_key_path = "/var/lib/kumonren-openshell/tls/jwt/signing.pem"
+public_key_path = "/var/lib/kumonren-openshell/tls/jwt/public.pem"
+kid_path = "/var/lib/kumonren-openshell/tls/jwt/kid"
+gateway_id = "kumonren"
 
 [openshell.drivers.docker]
-sandbox_label = "kumoren"
+sandbox_label = "kumonren"
 grpc_endpoint = "https://127.0.0.1:17670"
 sandbox_runtime_image = "quay.io/ai-openshell/sandbox:0.1.11"
 supervisor_image = "quay.io/ai-openshell/supervisor:0.1.11"

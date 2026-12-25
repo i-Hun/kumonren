@@ -42,14 +42,14 @@ pub fn another_issuer_or_audience_is_refused_test() -> Nil {
   let text = payload.encode(sample())
   use #(claim, other, refusal) <- list.each([
     #(
-      "\"iss\":\"kumoren\"",
+      "\"iss\":\"kumonren\"",
       "\"iss\":\"other\"",
       payload.OtherOrigin(issuer: "other", audience: payload.audience),
     ),
     #(
-      "\"aud\":\"kumoren.turn\"",
-      "\"aud\":\"kumoren.session\"",
-      payload.OtherOrigin(issuer: payload.issuer, audience: "kumoren.session"),
+      "\"aud\":\"kumonren.turn\"",
+      "\"aud\":\"kumonren.session\"",
+      payload.OtherOrigin(issuer: payload.issuer, audience: "kumonren.session"),
     ),
   ])
   let changed = string.replace(text, claim, other)
@@ -76,7 +76,7 @@ pub fn missing_issuer_and_audience_are_refused_test() -> Nil {
 
 pub fn wrong_shape_is_refused_test() -> Nil {
   use text <- list.each([
-    "{\"iss\": \"kumoren\", \"aud\": \"kumoren.turn\"}",
+    "{\"iss\": \"kumonren\", \"aud\": \"kumonren.turn\"}",
     "null",
     "",
   ])

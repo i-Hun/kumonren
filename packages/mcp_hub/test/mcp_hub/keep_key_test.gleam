@@ -125,7 +125,7 @@ pub fn what_could_change_the_request_is_no_key_test() -> Nil {
   assert refused(string.repeat("x", 65), "k") == bad_header
   assert refused("content-length", "k") == bad_header
   assert refused("Mcp-Method", "k") == bad_header
-  assert refused("X-Kumoren-Key", "k") == bad_header
+  assert refused("X-Kumonren-Key", "k") == bad_header
   let bad_key = #(Error(mcp_hub.BadKey), Error(NothingKept))
   assert refused("x-key", "") == bad_key
   assert refused("x-key", "a\r\nhost: evil") == bad_key

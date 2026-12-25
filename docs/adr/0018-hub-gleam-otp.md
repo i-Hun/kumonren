@@ -13,4 +13,4 @@ A committed job without dispatch strands a checkpoint; dispatch before commit st
 - Delivery can repeat: recheck epochs, keys, permissions ([ADR-0026](0026-hub-leadership-sessions-epoch.md)).
 
 ## Consequences
-- Tests cover enqueue failure, duplicates, leader loss. Measurements: [§3](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/03-components.md).
+- Tests cover enqueue failure, duplicates, leader loss. Measurements: [§3](https://github.com/i-Hun/kumonren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/03-components.md).

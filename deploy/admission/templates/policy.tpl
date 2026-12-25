@@ -31,8 +31,8 @@ spec:
     - message: sandbox identity
       expression: >-
         has(object.metadata.labels) && size(object.metadata.labels) == 1 &&
-        'kumoren.dev/sandbox' in object.metadata.labels &&
-        object.metadata.name == 'sandbox-' + object.metadata.labels['kumoren.dev/sandbox'] &&
+        'kumonren.dev/sandbox' in object.metadata.labels &&
+        object.metadata.name == 'sandbox-' + object.metadata.labels['kumonren.dev/sandbox'] &&
         object.metadata.name.matches('^sandbox-[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$') &&
         !has(object.metadata.annotations) && variables.p.serviceAccountName == 'default' &&
         has(variables.p.automountServiceAccountToken) && !variables.p.automountServiceAccountToken &&

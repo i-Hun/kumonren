@@ -19,7 +19,7 @@ import rights
 import storage
 import wisp.{type Request, type Response}
 
-const cookie_name = "kumoren_connect"
+const cookie_name = "kumonren_connect"
 
 /// Time to sign in at the provider.
 const attempt_seconds = 600

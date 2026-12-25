@@ -126,7 +126,7 @@ pub fn refuse(requests: Subject(Subject(Answer)), status: Int) -> Nil {
 pub fn personal(db: pog.Connection, provider: models.Provider) -> Context {
   let settings =
     dict.from_list([
-      #("KUMOREN_LAUNCHER_URL", "http://launcher:4001"),
+      #("KUMONREN_LAUNCHER_URL", "http://launcher:4001"),
       #("LAUNCHER_TOKEN", "launcher-0123456789abcdef0123456789abcdef"),
       ..support.settings()
     ])

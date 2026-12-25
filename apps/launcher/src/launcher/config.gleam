@@ -80,7 +80,7 @@ pub fn read(get: fn(String) -> Option(String)) -> Result(Config, ConfigError) {
     True -> Ok(token)
     False -> Error(Invalid("LAUNCHER_TOKEN"))
   })
-  use hub_url <- result.try(required("KUMOREN_HUB_URL"))
+  use hub_url <- result.try(required("KUMONREN_HUB_URL"))
   use _ <- result.try(check_hub_url(hub_url))
   let openshell = fn() {
     use host <- result.try(required("OPENSHELL_HOST"))
@@ -164,7 +164,7 @@ fn check_hub_url(value: String) -> Result(Nil, ConfigError) {
   }
   case valid {
     True -> Ok(Nil)
-    False -> Error(Invalid("KUMOREN_HUB_URL"))
+    False -> Error(Invalid("KUMONREN_HUB_URL"))
   }
 }
 
