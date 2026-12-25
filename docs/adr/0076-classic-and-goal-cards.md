@@ -40,4 +40,4 @@ A turn that runs or waits for a person gets no message and no retry. A failed tu
 
 - An engine without this change brings no result, so a command goal is blocked, never passed.
 - The command sees files that the agent wrote: it checks the work, not an adversary.
-- The web UI does not show or set plans yet.
+- The web UI shows and sets plans on the board of a team.
