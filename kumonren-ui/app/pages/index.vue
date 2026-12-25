@@ -23,6 +23,13 @@ const fixed = computed(
 )
 useHead({ title: 'New conversation · Kumonren' })
 
+/** What the setting of this installation means for the person (ADR-0079). */
+const asking = {
+  full: 'It sends and changes things without asking you first.',
+  reversible: 'It asks you before it does what cannot be taken back, such as sending.',
+  read: 'It asks you before it sends or changes anything.',
+}
+
 // The store gives the next conversation a new name as soon as this one is stored.
 async function open(sent: Address) {
   await navigateTo(pathOf(sent))
@@ -35,7 +42,7 @@ async function open(sent: Address) {
       <div class="w-full max-w-talk">
         <BrandMark large class="mb-6" />
         <h1 class="text-3xl font-bold text-balance text-highlighted">What should the agent do?</h1>
-        <p class="mt-2 text-muted">It asks you before it sends anything.</p>
+        <p v-if="agents" class="mt-2 text-muted">{{ asking[agents.autonomy] }}</p>
       </div>
     </div>
     <footer class="px-3 pb-3 md:px-8 md:pb-5">

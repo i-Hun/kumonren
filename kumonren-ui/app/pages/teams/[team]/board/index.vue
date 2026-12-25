@@ -31,14 +31,28 @@ function holds(task: BoardTask): string {
   return `Waits for: ${titles.join(', ')}`
 }
 
-const columns =
-  'grid grid-cols-[1.75rem_minmax(0,1fr)] items-center gap-x-3 px-4 md:grid-cols-[1.75rem_minmax(0,1fr)_7.5rem_minmax(0,1.1fr)] md:px-8'
+/** The head of a status, or one of its tasks. */
+type Row = { status: BoardTask['status']; count: number; task?: BoardTask }
 
-const groups = computed(() =>
-  statuses
-    .map((status) => ({ status, tasks: tasks.value?.filter((t) => t.status === status) ?? [] }))
-    .filter((group) => group.tasks.length),
+const rows = computed<Row[]>(() =>
+  statuses.flatMap((status) => {
+    const group = tasks.value?.filter((task) => task.status === status) ?? []
+    if (!group.length) return []
+    const count = group.length
+    return [{ status, count }, ...group.map((task) => ({ status, count, task }))]
+  }),
 )
+
+const columns = [
+  { id: 'status', header: 'Status' },
+  { id: 'task', header: 'Task' },
+  { id: 'assignee', header: 'Assignee' },
+  { id: 'holds', header: 'What holds it' },
+]
+
+// Each row is a grid of its own, so that a narrow screen can put it on two lines.
+const grid =
+  'grid grid-cols-[1.75rem_minmax(0,1fr)] items-center gap-x-3 px-4 md:grid-cols-[1.75rem_minmax(0,1fr)_10rem_minmax(0,1.1fr)] md:px-8'
 
 async function load() {
   const mine = ++asked
@@ -75,70 +89,88 @@ useWhenSignedIn(load)
       <ErrorNote v-if="problem" class="mx-4 mt-4 md:mx-8" :text="problem" />
       <template v-if="tasks">
         <p v-if="!tasks.length" class="px-4 py-6 md:px-8">No task yet.</p>
-        <div
+        <UTable
           v-else
-          :class="columns"
-          class="border-b border-default py-2 text-sm text-muted max-md:hidden"
-          aria-hidden="true"
+          :data="rows"
+          :columns="columns"
+          :get-row-id="(row: Row) => row.task?.id ?? row.status"
+          :ui="{
+            root: 'overflow-visible',
+            base: 'block min-w-0',
+            thead: 'block max-md:hidden',
+            tbody: 'block',
+            separator: 'hidden',
+            tr: ['relative', grid],
+            th: 'px-0 py-2 text-sm font-normal text-muted',
+            td: 'min-w-0 p-0 py-2 text-sm whitespace-normal text-default max-md:py-1 max-md:nth-[n+3]:col-start-2',
+          }"
+          :meta="{
+            class: {
+              tr: (row) =>
+                row.original.task
+                  ? 'border-b border-default hover:bg-elevated'
+                  : 'border-b border-default bg-elevated !flex',
+            },
+          }"
         >
-          <span />
-          <span>Task</span>
-          <span>Assignee</span>
-          <span>What holds it</span>
-        </div>
-        <section v-for="group in groups" :key="group.status">
-          <div
-            class="flex items-center gap-2 border-b border-default bg-elevated px-4 py-1.5 text-sm font-semibold md:px-8"
-            :class="group.status === 'blocked' ? 'text-error' : 'text-highlighted'"
-          >
-            <TaskMark :status="group.status" class="mx-1" />
-            <h2 class="ml-1.5">{{ group.status }}</h2>
-            <span
-              class="font-normal tabular-nums"
-              :class="group.status !== 'blocked' && 'text-muted'"
-              aria-hidden="true"
-              >{{ group.tasks.length }}</span
+          <template #status-header>
+            <span class="sr-only">Status</span>
+          </template>
+          <template #status-cell="{ row }">
+            <TaskMark :status="row.original.status" class="mx-1 block" />
+          </template>
+          <template #task-cell="{ row }">
+            <NuxtLink
+              v-if="row.original.task"
+              :to="`/teams/${team}/board/${encodeURIComponent(row.original.task.id)}`"
+              class="text-base wrap-anywhere after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2"
+              :class="[
+                row.original.status === 'blocked' || row.original.status === 'review'
+                  ? 'font-semibold'
+                  : 'font-medium',
+                row.original.status === 'cancelled'
+                  ? 'text-muted line-through'
+                  : 'text-highlighted',
+              ]"
+              >{{ row.original.task.title }}</NuxtLink
             >
-          </div>
-          <ul>
-            <li v-for="task in group.tasks" :key="task.id" class="border-b border-default">
-              <NuxtLink
-                :to="`/teams/${team}/board/${encodeURIComponent(task.id)}`"
-                :class="columns"
-                class="py-2 text-sm hover:bg-elevated focus-visible:-outline-offset-2"
+            <div v-else class="flex items-center gap-2 font-semibold">
+              <h2 :class="row.original.status === 'blocked' ? 'text-error' : 'text-highlighted'">
+                {{ row.original.status }}
+              </h2>
+              <UBadge
+                :color="row.original.status === 'blocked' ? 'error' : 'neutral'"
+                class="tabular-nums"
+                aria-hidden="true"
+                >{{ row.original.count }}</UBadge
               >
-                <FaceMark
-                  :name="markName(task.assignee, team, session.person)"
-                  size="sm"
-                  class="max-md:row-span-2 max-md:self-start"
-                />
-                <span
-                  class="min-w-0 text-base wrap-anywhere"
-                  :class="[
-                    group.status === 'blocked' || group.status === 'review'
-                      ? 'font-semibold'
-                      : 'font-medium',
-                    group.status === 'cancelled' ? 'text-muted line-through' : 'text-highlighted',
-                  ]"
-                  >{{ task.title }}</span
-                >
-                <span class="min-w-0 truncate text-muted max-md:col-start-2">{{
-                  assigneeName(task.assignee, session.person?.id)
-                }}</span>
-                <span
-                  class="min-w-0 wrap-anywhere max-md:col-start-2"
-                  :class="task.block ? 'text-error' : 'text-muted'"
-                >
-                  <UIcon
-                    v-if="task.block"
-                    name="i-lucide-hand"
-                    class="mr-1.5 inline-block size-4 align-text-bottom"
-                  />{{ holds(task) }}
-                </span>
-              </NuxtLink>
-            </li>
-          </ul>
-        </section>
+            </div>
+          </template>
+          <template #assignee-cell="{ row }">
+            <span v-if="row.original.task" class="flex items-center gap-2">
+              <FaceMark
+                :name="markName(row.original.task.assignee, team, session.person)"
+                size="xs"
+              />
+              <span class="truncate" :class="row.original.task.assignee === null && 'text-muted'">{{
+                assigneeName(row.original.task.assignee, session.person?.id)
+              }}</span>
+            </span>
+          </template>
+          <template #holds-cell="{ row }">
+            <span
+              v-if="row.original.task"
+              class="wrap-anywhere"
+              :class="row.original.task.block ? 'text-error' : 'text-muted'"
+            >
+              <UIcon
+                v-if="row.original.task.block"
+                name="i-lucide-hand"
+                class="mr-1.5 inline-block size-4 align-text-bottom"
+              />{{ holds(row.original.task) }}
+            </span>
+          </template>
+        </UTable>
         <div class="max-w-column px-4 py-6 md:px-8">
           <TaskCreate :team="team" :tasks="tasks" @answered="load" />
         </div>

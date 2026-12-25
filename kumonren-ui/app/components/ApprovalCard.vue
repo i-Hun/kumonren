@@ -4,16 +4,10 @@ import type { Approval, Decision } from '~/types/chat'
 const { approval, turnId } = defineProps<{ approval: Approval; turnId: string }>()
 
 const chat = useChatStore()
+const fields = computed(() => callFields(approval.arguments))
 const title = computed(() =>
   approval.tool === 'call_tools' ? 'Allow these calls?' : `Allow ${approval.tool}?`,
 )
-const deadline = computed(() =>
-  new Date(approval.expires_at).toLocaleString(undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }),
-)
-
 function answer(decision: Decision) {
   void chat.answer({ turnId, id: approval.id, digest: approval.action_digest, decision })
 }
@@ -21,8 +15,29 @@ function answer(decision: Decision) {
 
 <template>
   <AskingPanel :title="title" icon="i-lucide-hand">
+    <dl
+      v-if="fields"
+      class="grid gap-x-4 text-sm sm:grid-cols-[minmax(0,max-content)_minmax(0,1fr)]"
+    >
+      <template v-for="field in fields" :key="field.name">
+        <dt class="font-semibold wrap-anywhere text-muted max-sm:mt-2">{{ field.name }}</dt>
+        <dd
+          class="wrap-anywhere whitespace-pre-wrap text-highlighted"
+          :class="field.written && 'font-mono text-xs'"
+          v-text="field.value"
+        />
+      </template>
+    </dl>
     <!-- As the hub sends it: read as JSON it could look like another call. -->
-    <pre class="font-mono text-xs wrap-anywhere whitespace-pre-wrap">{{ approval.arguments }}</pre>
+    <details v-if="fields">
+      <summary class="cursor-pointer text-sm text-muted">Exact text of the call</summary>
+      <pre class="mt-2 font-mono text-xs wrap-anywhere whitespace-pre-wrap">{{
+        approval.arguments
+      }}</pre>
+    </details>
+    <pre v-else class="font-mono text-xs wrap-anywhere whitespace-pre-wrap">{{
+      approval.arguments
+    }}</pre>
     <ErrorNote
       v-if="approval.earlier_outcome_unknown"
       quiet
@@ -30,8 +45,10 @@ function answer(decision: Decision) {
     />
     <div class="flex flex-wrap items-center gap-x-4 gap-y-3">
       <p class="min-w-56 flex-1 text-sm text-muted">
-        Your approval allows exactly what is shown here, once. Answer before
-        <time :datetime="approval.expires_at">{{ deadline }}</time>.
+        Your approval allows exactly this call, once. Answer before
+        <time :datetime="approval.expires_at" class="whitespace-nowrap">{{
+          dateTime(approval.expires_at)
+        }}</time>.
       </p>
       <div class="flex gap-2 max-sm:w-full">
         <UButton
