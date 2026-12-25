@@ -14,6 +14,7 @@ import tasks/postgres as shared
 pub fn end_attempt(
   db: pog.Connection,
   journal: shared.Journal,
+  tell: shared.Tell,
   attempt: domain.Attempt,
   ending: domain.Ending,
   result: Option(String),
@@ -39,6 +40,7 @@ pub fn end_attempt(
         None -> Ok(Nil)
       })
       use _ <- result.try(shared.after_move(tx, task_id, status))
+      use _ <- result.try(shared.told(tx, tell, attempt, status))
       let name = case ending {
         domain.Finished -> "task.finish"
         domain.BlockedBy(..) -> "task.block"

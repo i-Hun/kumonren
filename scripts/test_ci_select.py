@@ -105,6 +105,7 @@ class SelectTest(unittest.TestCase):
             ("sign_in", {"sign-in", "kind"}),
             ("mcp_hub", {"mcp-hub"}),
             ("mcp_work", {"compose"}),
+            ("mcp_server", {"compose"}),
             ("queue_nodes", {"queue-nodes"}),
         ):
             self.assertEqual(chosen(f"test/scenarios/{directory}/run.py"), (set(), job))

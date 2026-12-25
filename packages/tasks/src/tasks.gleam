@@ -26,6 +26,7 @@ import audit
 import gleam/list
 import gleam/option.{type Option, None}
 import pog
+import storage
 import tasks/adapters
 import tasks/answer/handler as answer
 import tasks/cancel/handler as cancel_handler
@@ -120,7 +121,7 @@ pub type Store =
 
 /// Records nothing in the action log.
 pub fn postgres(db: pog.Connection) -> Store {
-  adapters.store(db, shared.Unrecorded)
+  adapters.store(db, shared.Unrecorded, fn(_, _, _, _, _) { Ok(Nil) })
 }
 
 /// Every applied change but a heartbeat writes one `audit.action` of `actor` in
@@ -129,7 +130,38 @@ pub fn postgres_recorded(
   db: pog.Connection,
   actor actor: audit.Actor,
 ) -> Store {
-  adapters.store(db, shared.Recorded(actor))
+  adapters.store(db, shared.Recorded(actor), fn(_, _, _, _, _) { Ok(Nil) })
+}
+
+/// Where an attempt has brought its card, when somebody waits for that.
+pub type Reached {
+  ReachedDone
+  /// The result waits for `accept` or `send_back`.
+  ReachedReview
+  ReachedBlocked
+}
+
+/// `postgres_recorded`, which also tells of every attempt that makes its card
+/// `done`, `review` or `blocked`: the board, the task, the attempt and which of
+/// the three. `tell` runs in the transaction of the change, so what it writes is
+/// stored together with it, and its failure keeps the card as it was.
+pub fn postgres_telling(
+  db: pog.Connection,
+  actor actor: audit.Actor,
+  tell tell: fn(pog.Connection, String, String, Int, Reached) ->
+    Result(Nil, storage.Failure),
+) -> Store {
+  use tx, board_id, task_id, claim_no, status <- adapters.store(
+    db,
+    shared.Recorded(actor),
+  )
+  let call = fn(reached) { tell(tx, board_id, task_id, claim_no, reached) }
+  case status {
+    domain.Done -> call(ReachedDone)
+    domain.Review -> call(ReachedReview)
+    domain.Blocked -> call(ReachedBlocked)
+    domain.Todo | domain.Ready | domain.Running | domain.Cancelled -> Ok(Nil)
+  }
 }
 
 /// `task_id` is the request key: the same call again is `Repeated`, other
