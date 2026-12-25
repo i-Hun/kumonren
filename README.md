@@ -35,9 +35,9 @@ helm install kumoren oci://ghcr.io/i-hun/charts/kumoren --version 0.1.0 --namesp
 
 Without `hub.reportsConfigMap` the personal agent answers. Only `launcher.enabled` gives it commands and files.
 
-GitHub makes a new package private. After the first release, the owner makes the chart and the five image packages public, or the cluster needs registry credentials.
+GitHub makes a new package private. After the first release, the owner makes the chart and the six image packages public, or the cluster needs registry credentials.
 
-Every tag `v*.*.*` publishes this chart and its images, `ghcr.io/i-hun/kumoren-{hub,engine,launcher,migrate,sandbox}`, for linux/amd64. For `launcher.enabled`, use a dedicated namespace, install the administrator policy first and [check admission](deploy/dev.example.yaml). They need a network plugin that enforces NetworkPolicy, and only the cluster can limit their processes, with `podPidsLimit` of the kubelet.
+Every tag `v*.*.*` publishes this chart and its images, `ghcr.io/i-hun/kumoren-{hub,engine,launcher,migrate,sandbox}`, for linux/amd64. `kumoren-airflow-mcp` comes with them and is [installed apart](docs/adr/0082-mcp-server-for-airflow.md#installation). For `launcher.enabled`, use a dedicated namespace, install the administrator policy first and [check admission](deploy/dev.example.yaml). They need a network plugin that enforces NetworkPolicy, and only the cluster can limit their processes, with `podPidsLimit` of the kubelet.
 
 ## Develop
 
