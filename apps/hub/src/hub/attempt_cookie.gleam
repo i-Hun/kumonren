@@ -21,6 +21,9 @@ const for_grant = "grant:"
 /// Before the attempt, after `for_grant`: the new interface began it.
 const from_app = "app:"
 
+/// The same, when the new interface began at its page about work while away.
+const from_away = "away:"
+
 pub type Errand {
   ForSession
   ForGrant
@@ -30,6 +33,8 @@ pub type Errand {
 pub type Home {
   OldPages
   NewInterface
+  /// The page of the new interface about work while the person is away.
+  AwayPage
 }
 
 /// The first page of an interface. An address from the request would let another
@@ -38,6 +43,7 @@ pub fn first_page(home: Home) -> String {
   case home {
     OldPages -> "/"
     NewInterface -> "/app/"
+    AwayPage -> "/app/background"
   }
 }
 
@@ -57,6 +63,7 @@ pub fn lead_away(
   let home = case home {
     OldPages -> ""
     NewInterface -> from_app
+    AwayPage -> from_away
   }
   let seconds = people.attempt_seconds
   let value = stamp(errand <> home <> people.attempt_to_text(attempt), seconds)
@@ -75,9 +82,10 @@ pub fn kept(
     Ok(rest) -> #(ForGrant, Ok(rest))
     Error(Nil) -> #(ForSession, value)
   }
-  case after(value, from_app) {
-    Ok(rest) -> #(errand, NewInterface, Ok(rest))
-    Error(Nil) -> #(errand, OldPages, value)
+  case after(value, from_app), after(value, from_away) {
+    Ok(rest), _ -> #(errand, NewInterface, Ok(rest))
+    _, Ok(rest) -> #(errand, AwayPage, Ok(rest))
+    Error(Nil), Error(Nil) -> #(errand, OldPages, value)
   }
 }
 

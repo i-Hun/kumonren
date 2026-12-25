@@ -1,0 +1,39 @@
+import { expect, signIn, test } from './fixtures'
+
+// The local user is the administrator of the stand, and nobody else signs in.
+test('a team is created and its roles are given, changed and taken away', async ({ page }) => {
+  const team = `e2e-teams-${Date.now().toString(36)}`
+  await page.goto('/app/')
+  await signIn(page)
+  const me = (await (await page.request.get('/api/v1/me')).json()) as { person: { name: string } }
+
+  await page.getByRole('link', { name: 'Teams', exact: true }).click()
+  await page.getByRole('textbox', { name: 'Name of the new team' }).fill(team)
+  await page.getByRole('button', { name: 'Create the team' }).click()
+  await page.getByRole('link', { name: team, exact: true }).click()
+  await expect(page.getByText('Nobody is in this team.')).toBeVisible()
+
+  await page.getByRole('combobox', { name: 'Person' }).click()
+  await page.getByRole('option', { name: me.person.name }).click()
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  const role = page.getByRole('combobox', { name: /^Role of / })
+  await expect(role).toHaveText('Member')
+  await role.click()
+  await page.getByRole('option', { name: 'Lead' }).click()
+  await expect(role).toHaveText('Lead')
+  await expect(page.getByText(/ a lead$/)).toBeVisible()
+  await page.getByRole('button', { name: /^Remove / }).click()
+  await expect(page.getByText('Nobody is in this team.')).toBeVisible()
+  await expect(page.getByText(/ removed /)).toBeVisible()
+})
+
+// compose.yaml gives the hub the settings of a Mattermost that nobody answers.
+test('a code to link Mattermost is given and the link is taken away', async ({ page }) => {
+  await page.goto('/app/')
+  await signIn(page)
+  await page.getByRole('link', { name: 'Mattermost' }).click()
+  await page.getByRole('button', { name: 'Get a code' }).click()
+  await expect(page.getByRole('code')).toHaveText(/^link \S+$/)
+  await page.getByRole('button', { name: 'Unlink' }).click()
+  await expect(page.getByRole('status')).toHaveText('Your Mattermost account is not linked.')
+})
