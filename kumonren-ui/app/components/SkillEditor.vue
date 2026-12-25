@@ -31,6 +31,6 @@ function remove(index: number) {
         class="w-full font-mono"
       />
     </fieldset>
-    <UButton color="neutral" variant="subtle" @click="add">Add a file</UButton>
+    <UButton color="neutral" variant="outline" @click="add">Add a file</UButton>
   </div>
 </template>

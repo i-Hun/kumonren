@@ -23,7 +23,7 @@ fn add(
 }
 
 fn citation(document: String, value: Int) -> mcp_hub.Citation {
-  mcp_hub.Citation(document:, pointer:, value:)
+  mcp_hub.citation(document, pointer, value)
 }
 
 fn reads(
@@ -127,7 +127,7 @@ pub fn only_white_listed_values_are_read_and_cited_test() -> Nil {
       assert support.scan(read.content, forbidden) == []
       let citations =
         list.map(expected, fn(entry) {
-          mcp_hub.Citation(document:, pointer: entry.0, value: entry.1)
+          mcp_hub.citation(document, entry.0, entry.1)
         })
       assert mcp_hub.verify_citations(store, turn_id: turn, citations:)
         == Ok(Nil)

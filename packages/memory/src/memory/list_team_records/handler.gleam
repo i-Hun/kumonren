@@ -3,6 +3,7 @@
 import memory/domain
 import memory/ports
 
+/// A team of which the person is no member is `NotFound`.
 pub fn handle(
   store: ports.Store,
   person person: String,

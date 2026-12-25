@@ -5,33 +5,41 @@ One repository, one language, many small modules.
 ```
 apps/hub/            composition root: HTTP, configuration, supervision
 apps/engine/         fixed turn workers, supervised independently
-apps/launcher/       starts sandboxes and runs commands in them
+apps/launcher/       sandboxes, their commands
+apps/cli/            terminal
 kumonren-ui/          web UI
 packages/storage/    connection pool, transactions, typed database failures
-packages/jobs/       queue of background work, on Oban
-packages/sessions/   session inbox, turns, checked exchanges and session summaries
+packages/jobs/       background work, on Oban
+packages/sessions/   inbox, turns, checked exchanges and summaries
 packages/audit/      append-only turn events and action log, without text
 packages/history/    turn messages, model working copy and streamed text
-packages/images/     images shown to the model
+packages/images/     images for the model
 packages/files/      files of conversations
+packages/objects/    large bytes in an S3 bucket
 packages/agent_loop/ model requests, base tools, calls and answer checks
 packages/identity/   short-lived token of a turn
 packages/people/     people, sign-in at a company provider and browser sessions
 packages/sandbox/    sandboxes through OpenShell or as Kubernetes pods
 packages/egress/     hosts per team
-packages/ffi/        bridges to packages without types
+packages/offers/     images, sizes
+packages/ffi/        bridges to untyped packages
 packages/mcp_hub/    documents, MCP servers and tools
-packages/mcp_calls/  calls of MCP tools
-packages/protobuf/   the wire format of our gRPC messages
+packages/mcp_calls/  MCP tool calls
+packages/airflow/    Airflow tools
+packages/protobuf/   gRPC wire format
 packages/usage/      budgets, reservations and the charge journal
-packages/models/     one paid model request: reserve, send, save its answer, settle
+packages/models/     paid model requests: reserve, send, save, settle
+packages/api_keys/   keys of programs
+packages/webhooks/   notifications for programs
+packages/triggers/   timed work
 packages/approvals/  one yes of a person permits one action
 packages/tasks/      task boards
+packages/questions/  questions of a turn
 packages/memory/     memory records of people and teams
-packages/registry/   versions and labels of skills, MCP servers and agent profiles
+packages/registry/   versions and labels of skills, servers and agents
 packages/skill_hub/  skills and agents of teams: check, sharing, proposed changes
 packages/rights/     roles of people and their conversations
-packages/mattermost/ Mattermost bot
+packages/mattermost/ chat bot
 migrations/          SQL, one owner per file
 deploy/compose/      one computer with Docker
 deploy/helm/         the chart for Kubernetes
@@ -63,11 +71,11 @@ packages/sessions/
 - **Ports only at real borders:** database, model, MCP, memory, sandbox, clock. A function inside the module needs no port.
 - **Composition root:** only an application connects adapters to modules and reads the environment.
 
-A new feature starts as a new slice. A new package appears when a new owner of data appears.
+A new feature is a new slice, a new owner of data a new package.
 
 ## Rules
 
-`scripts/check_code.py` checks the table below. Its limits are in `scripts/code_rules.toml`, and `scripts/test_check_code.py` proves that each rule can fail. The checker reads text, not meaning, so a review still looks at borders between modules.
+`scripts/check_code.py` checks the table below. Its limits are in `scripts/code_rules.toml`, and `scripts/test_check_code.py` proves that each rule can fail. The checker reads text, not meaning, so a review still looks at module borders.
 
 | Rule | Why |
 |---|---|
@@ -81,11 +89,11 @@ A new feature starts as a new slice. A new package appears when a new owner of d
 | `domain`, `ports`, `handler` import no adapter, database, HTTP or OTP | Rules can be tested without infrastructure |
 | The environment is read only in `config.gleam` of an application | No hidden switches |
 | A dependency comes from Hex, in Gleam, Erlang or Elixir, or from `packages/` | `manifest.toml` pins its version and checksum, so a new one shows in the diff |
-| Typed functions, qualified calls, no `_` on our types, tests too | Gleam allows them |
+| Typed functions, named error types, qualified calls, no `_` on types | Gleam allows them |
 | A slice has a test | A sample without a test is not a sample |
 | Files up to 400 lines, listed ones 600, documents up to a word limit, new ones too | Both people and agents can read them |
 
-CI runs `gleam format --check`, a build with warnings as errors, all tests on a real PostgreSQL and `squirrel check`. It then starts Compose, sends a message and runs the scenarios.
+CI runs what a change needs, and everything on `main`: `gleam format --check`, a build with warnings as errors, tests on real PostgreSQL, `squirrel check`, Compose and scenarios.
 
 The one allowed `panic` is in the `main` of an application, when it cannot start.
 

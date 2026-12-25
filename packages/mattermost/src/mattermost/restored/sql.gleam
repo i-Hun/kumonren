@@ -61,6 +61,26 @@ pub fn drop_every_code(
   |> pog.execute(db)
 }
 
+/// The chat delivered them to the database of the backup: some were handled
+/// since.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn drop_every_delivered_post(
+  db: pog.Connection,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- The chat delivered them to the database of the backup: some were handled
+-- since.
+delete from mattermost.delivered_post;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// The posts that waited are older than the floor.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of

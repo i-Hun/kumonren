@@ -1,7 +1,7 @@
 //// The calls of the operations on a conversation with the agent of a team:
 //// success and each error.
 
-import gleam/http.{Get, Post}
+import gleam/http.{Delete, Get, Post, Put}
 import gleam/json
 import gleam/option.{None, Some}
 import gleam/string
@@ -13,7 +13,9 @@ import hub/openapi.{type Operation}
 import hub/openapi_broken as broken
 import hub/openapi_calls
 import hub/openapi_card_calls.{Agent}
+import hub/openapi_conversation_calls as conversation_calls
 import hub/openapi_file_calls
+import hub/openapi_question_calls
 import hub/support
 import people
 import rights
@@ -37,23 +39,32 @@ pub fn team_operation(of: Operation) -> Nil {
     company_people.team_of(db, admin, company_people.someone(db, "Stranger").id)
   let root = fn(team) { "/api/v1/teams/" <> team <> "/sessions/" }
   let team = Team(context, root(name), name, root(other))
+  let check_fails = broken.member_check_fails(context, _)
+  let agent = Agent(context, team.root, fn() { claimed(team) }, check_fails)
   case of.method, of.path {
     Post, "/api/v1/teams/{team}/sessions/{name}/messages" ->
       send_message(of, team)
     Get, "/api/v1/teams/{team}/sessions/{name}" -> read_session(of, team)
+    Delete, "/api/v1/teams/{team}/sessions/{name}"
+    | Put, "/api/v1/teams/{team}/sessions/{name}/title"
+    -> {
+      let start = fn(name) {
+        let assert #(202, _) =
+          support.send(context, message(team.root, name, "r-1", "Hello"))
+        Nil
+      }
+      let foreign = team.foreign <> support.fresh("s")
+      conversation_calls.change(
+        of,
+        conversation_calls.Agent(context, team.root, foreign, start),
+      )
+    }
     Post, "/api/v1/teams/{team}/sessions/{name}/turns/{turn_id}/stop" ->
       stop_turn(of, team)
     Post, "/api/v1/teams/{team}/sessions/{name}/turns/{turn_id}/approvals/{id}"
-    ->
-      openapi_card_calls.card_calls(
-        of,
-        Agent(
-          context,
-          team.root,
-          fn() { claimed(team) },
-          broken.member_check_fails(context, _),
-        ),
-      )
+    -> openapi_card_calls.card_calls(of, agent)
+    Post, "/api/v1/teams/{team}/sessions/{name}/turns/{turn_id}/questions/{id}"
+    -> openapi_question_calls.question_calls(of, agent)
     _, "/api/v1/teams/{team}/sessions/{name}/files" <> _ ->
       openapi_file_calls.file_calls(
         of,
@@ -142,6 +153,7 @@ fn send_message(of: Operation, team: Team) -> Nil {
     try(context, 202, with_agent("company/" <> agent)),
     try(context, 409, with_agent("company/another")),
     try(context, 202, request),
+    try(context, 412, openapi_calls.switch_model(path)),
     try(context, 409, say(session, "r-1", "Other")),
     try(
       broken.accept_fails(context, sessions.TurnIdReused),

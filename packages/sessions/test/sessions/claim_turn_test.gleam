@@ -17,7 +17,11 @@ fn unreachable() -> ports.TurnStore {
 }
 
 const command =
-  handler.Command(claim_key: "worker-1", lease_seconds: 60, per_session: True)
+  handler.Command(
+    claim_key: "worker-1",
+    lease_seconds: 60,
+    sandboxes: domain.WithSandboxes,
+  )
 
 fn refused(command: handler.Command) -> domain.Invalid {
   let assert Error(refusal.Rejected(invalid)) =
@@ -27,7 +31,8 @@ fn refused(command: handler.Command) -> domain.Invalid {
 
 pub fn the_waiting_turn_is_claimed_with_its_question_test() -> Nil {
   let seen = fn(request) {
-    let assert #("worker-1", 60, True) = domain.claim_parts(request)
+    let assert #("worker-1", 60, domain.WithSandboxes) =
+      domain.claim_parts(request)
     Ok(domain.Claimed(
       turn_id: "t-1",
       session_id: "s-1",

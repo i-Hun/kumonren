@@ -31,33 +31,27 @@ shell() {
   launcher POST /commands "$(jq -nc --arg c "$1" '{command:$c, timeout_seconds:10}')" |
     jq -er 'select(.exit_code == 0 and .timed_out == false and .cut == false) | .output'
 }
-# The pages of teams in the browser of the local user, who is the administrator.
-jar="$(mktemp)"
-csrf=''
+# The lists of hosts, as the local user, who is the administrator.
 hosts_changed=''
-web() { curl -sS -m 15 -b "$jar" -c "$jar" "$@"; }
-form_key() { # PATH
-  web "$KUMONREN_URL$1" | grep -o '<input[^>]*name="csrf"[^>]*>' | head -n 1 |
-    sed 's/.*value="\([^"]*\)".*/\1/'
+hosts_api() { # METHOD PATH [CURL ARGUMENTS]
+  curl -fsS -m 15 -o /dev/null -X "$1" "$KUMONREN_URL/api/v1$2" \
+    -H "authorization: Bearer $KUMONREN_TOKEN" "${@:3}"
 }
-post_form() { # PATH FIELD: a form that the hub accepts redirects
-  local status
-  status=$(web -o /dev/null -w '%{http_code}' --data-urlencode "csrf=$csrf" \
-    --data-urlencode "$2" "$KUMONREN_URL$1")
-  [[ $status == 303 ]] || { echo "agent smoke: POST $1 $2: $status" >&2; return 1; }
+set_hosts() { # PATH [HOST...]
+  hosts_api PUT "$1" -H 'content-type: application/json' \
+    -d "$(jq -nc '{hosts: $ARGS.positional}' --args "${@:2}")"
 }
 cleanup() {
   local status=$?
   # The lists and the ceiling go back to what they were: none.
   if [[ $hosts_changed ]]; then
-    post_form /teams/smoke reset_hosts=yes || status=1
-    post_form /teams reset_hosts=yes || status=1
+    hosts_api DELETE /teams/smoke/sandbox-hosts || status=1
+    hosts_api DELETE /sandbox-hosts || status=1
   fi
   provider_admin POST /__admin/mappings/reset "{}" >/dev/null || status=1
   start_sandbox && shell "rm -f $proof runs-$id ticks-$id went-on-$id busy-$id" >/dev/null || status=1
   launcher POST /stop >/dev/null || status=1
   [[ ! $hosts_changed ]] || allow '' || status=1
-  rm -f "$jar"
   exit "$status"
 }
 trap cleanup EXIT
@@ -327,11 +321,8 @@ born() { shell "cut -d ' ' -f 22 /proc/1/stat"; }
 
 hosts_changed=yes
 allow pypi.org
-csrf=$(form_key /)
-post_form /login "token=$KUMONREN_TOKEN"
-csrf=$(form_key /teams)
-post_form /teams/smoke hosts=pypi.org
-post_form /teams hosts=
+set_hosts /teams/smoke/sandbox-hosts pypi.org
+set_hosts /sandbox-hosts
 start_sandbox
 since=$(born)
 mark=$(last_action)
@@ -343,12 +334,12 @@ logged "$mark" 'sandbox\.network  sandbox/local  denied  host=pypi\.org' ||
   fail 'the refusal is not in the action log'
 echo 'ok: the refusal is in the action log'
 
-post_form /teams hosts=pypi.org
-post_form /teams/smoke hosts=
+set_hosts /sandbox-hosts pypi.org
+set_hosts /teams/smoke/sandbox-hosts
 reach personal mine-second reached
 reach team team-second refused
 echo 'ok: the next turn got the changed list'
-post_form /teams hosts=
+set_hosts /sandbox-hosts
 reach personal mine-third refused
 [[ $(born) == "$since" ]] || fail 'the personal sandbox restarted'
 echo 'ok: a host taken off the list was closed, without a restart of the sandbox'

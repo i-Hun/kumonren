@@ -165,11 +165,15 @@ pub fn the_longest_scope_and_name_fit_test() -> Nil {
 
 pub fn only_the_file_of_an_agent_is_read_as_one_test() -> Nil {
   let assert Ok(#(_, agent)) = agent.read(fake.agent)
-  assert skill_hub.agent([skill_hub.File("AGENT.md", fake.agent)]) == Ok(agent)
-  assert skill_hub.agent([skill_hub.File("SKILL.md", fake.agent)]) == Error(Nil)
-  assert skill_hub.agent([skill_hub.File("AGENT.md", "No fields.")])
-    == Error(Nil)
-  assert skill_hub.agent([]) == Error(Nil)
+  assert skill_hub.agent([skill_hub.File("AGENT.md", fake.agent)])
+    == Some(agent)
+  assert skill_hub.agent([skill_hub.File("SKILL.md", fake.agent)]) == None
+  assert skill_hub.agent([skill_hub.File("AGENT.md", "No fields.")]) == None
+  assert skill_hub.agent([]) == None
+}
+
+pub fn an_agent_can_name_the_tool_that_splits_work_test() -> Nil {
+  assert problems("tools: [split_task]") == []
 }
 
 fn agent_file(fields: String) -> List(domain.File) {
@@ -180,7 +184,7 @@ fn agent_file(fields: String) -> List(domain.File) {
 
 pub fn an_agent_may_name_an_image_and_a_size_of_the_operator_test() -> Nil {
   let assert Ok(_) = checked(agent_file("image: data\nsize: large"))
-  let assert Ok(found) =
+  let assert Some(found) =
     skill_hub.agent([
       skill_hub.File(
         "AGENT.md",

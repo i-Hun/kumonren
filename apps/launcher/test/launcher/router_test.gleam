@@ -25,10 +25,11 @@ fn call_as(
       run: fn(name, command, seconds, _) {
         assert #(name, command, seconds) == #("a-1", "ls", 5)
         case outcome {
-          Ok(Nil) -> Ok(Output("text", 1, False, True))
+          Ok(Nil) -> Ok(Output("text", 1, sandbox.Exited, sandbox.Cut))
           Error(refusal) -> Error(refusal)
         }
       },
+      ready: fn() { Ok(Nil) },
       token:,
       hub_url: "http://127.0.0.1:1",
     )
@@ -81,13 +82,19 @@ pub fn refusals_keep_details_inside_test() -> Nil {
     == #(503, "{\"error\":\"outcome_unknown\"}")
 }
 
+/// Whether a request carries the header of a proof that belongs to its key.
+type Proof {
+  WithProof
+  WithoutProof
+}
+
 /// The answer to a request about `name`, and how often it reached the driver.
 fn call_with_key(
   key: String,
   method: Method,
   name: String,
   path: String,
-  with_proof: Bool,
+  proof: Proof,
 ) -> #(Int, Int) {
   let reached = process.new_subject()
   let answer = fn(given) {
@@ -106,8 +113,9 @@ fn call_with_key(
       },
       run: fn(name, _, _, _) {
         let _ = answer(name)
-        Ok(Output("text", 0, False, False))
+        Ok(Output("text", 0, sandbox.Exited, sandbox.Whole))
       },
+      ready: fn() { Ok(Nil) },
       token:,
       hub_url: "http://127.0.0.1:1",
     )
@@ -120,9 +128,9 @@ fn call_with_key(
     simulate.request(method, "/v1/sandboxes/" <> name <> path)
     |> simulate.header("authorization", "Bearer " <> key)
     |> simulate.json_body(body)
-  let request = case with_proof {
-    False -> request
-    True ->
+  let request = case proof {
+    WithoutProof -> request
+    WithProof ->
       request
       |> simulate.header("x-kumonren-turn-id", "turn-a")
       |> simulate.header("x-kumonren-turn-token", "current")
@@ -148,17 +156,17 @@ const with_a_key = [
 pub fn the_key_of_a_sandbox_alone_is_not_a_claim_test() -> Nil {
   let key = identity.sandbox_key(secret: token, name: "a-1")
   use #(method, path) <- list.each(with_a_key)
-  assert call_with_key(key, method, "a-1", path, False) == #(401, 0)
+  assert call_with_key(key, method, "a-1", path, WithoutProof) == #(401, 0)
 }
 
 pub fn the_key_of_a_sandbox_opens_no_other_test() -> Nil {
   let key = identity.sandbox_key(secret: token, name: "a-1")
   use #(method, path) <- list.each([#(Delete, ""), ..with_a_key])
-  assert call_with_key(key, method, "b-1", path, True) == #(401, 0)
+  assert call_with_key(key, method, "b-1", path, WithProof) == #(401, 0)
 }
 
 pub fn the_key_of_a_sandbox_does_not_remove_it_test() -> Nil {
   let key = identity.sandbox_key(secret: token, name: "a-1")
-  assert call_with_key(key, Delete, "a-1", "", True) == #(401, 0)
-  assert call_with_key(token, Delete, "a-1", "", False) == #(204, 1)
+  assert call_with_key(key, Delete, "a-1", "", WithProof) == #(401, 0)
+  assert call_with_key(token, Delete, "a-1", "", WithoutProof) == #(204, 1)
 }

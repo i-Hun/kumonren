@@ -77,9 +77,11 @@ pub fn the_client_speaks_the_api_of_mattermost_test() -> Nil {
         mattermost.File("f1", "a.csv", 3),
       ]),
     ])
-  assert api.send("c1", "answer", ["f2"]) == Ok(Nil)
+  assert api.send("c1", "answer", [mattermost.Stored("f2")]) == Ok(Nil)
   assert api.posts("../users", 0) |> result.is_error
-  assert api.posts("c2", 0) == Error("status 403")
+  assert api.posts("c2", 0) == Error(mattermost.refused(403))
+  assert mattermost.api_failure_to_string(mattermost.refused(403))
+    == "status 403"
   let auth = " Bearer bot-token "
   assert process.receive(seen, 0) == Ok("/chat/api/v4/users/me " <> auth)
   assert process.receive(seen, 0)
@@ -99,7 +101,8 @@ pub fn files_go_both_ways_test() -> Nil {
   use url <- serve(seen)
   let api = mattermost.http(url, "bot-token")
   assert api.file("f1") == Ok(Some(<<"a;b":utf8>>))
-  assert api.upload("c1", "a & b.csv", <<"1;2":utf8>>) == Ok("f2")
+  assert api.upload("c1", "a & b.csv", <<"1;2":utf8>>)
+    == Ok(mattermost.Stored("f2"))
   // The bot may not have it, and asking again would not help.
   assert api.file("f3") == Ok(None)
   assert api.file("f4") == Ok(None)

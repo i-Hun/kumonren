@@ -13,6 +13,8 @@ import gleam/string
 import sandbox.{type Refusal}
 import wisp
 
+/// Who asks. A turn has to be admitted by the hub for every operation, an
+/// administrator does not.
 pub type Access {
   Administrator
   Turn(
@@ -24,6 +26,7 @@ pub type Access {
   )
 }
 
+/// What is asked of the sandbox. The hub gets its name.
 pub type Action {
   Command
   Start
@@ -31,6 +34,8 @@ pub type Action {
   State
 }
 
+/// Why there is no result. `Denied` and `Unavailable` come from the hub: the
+/// driver was not called, or the hub did not take its end.
 pub type Failure {
   Denied
   Unavailable
@@ -68,6 +73,8 @@ pub fn anything() -> Allowance {
   Allowance(None, None, None)
 }
 
+/// Calls `driver` once, after the hub has admitted it. The operation stays open
+/// at the hub while the work may still go on, also when the caller is gone.
 /// `driver` gets what the hub allows this operation.
 pub fn run(
   access: Access,

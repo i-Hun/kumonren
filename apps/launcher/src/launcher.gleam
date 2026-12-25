@@ -6,45 +6,67 @@
 
 import gleam/erlang/process
 import gleam/option.{None, Some}
+import gleam/otp/actor
 import gleam/otp/static_supervisor as supervisor
 import gleam/result
 import gleam/string
+import launcher/asked
 import launcher/config.{type Config}
 import launcher/denials
 import launcher/gate
 import launcher/hosts
+import launcher/observe
 import launcher/refusals
 import launcher/report
 import launcher/router.{Context}
+import metrics
 import mist
 import sandbox
 import wisp
 import wisp/wisp_mist
 
-pub fn main() -> Nil {
-  wisp.configure_logger()
-  let started =
-    config.load() |> result.map_error(config.describe) |> result.try(start)
-  case started {
-    Ok(Nil) -> process.sleep_forever()
-    // The one allowed panic: the process must stop with an error status.
-    Error(reason) -> panic as { "launcher did not start: " <> reason }
+/// Why the launcher did not start.
+type StartFailure {
+  InvalidConfig(config.ConfigError)
+  NoDriver(sandbox.OpenShellFailure)
+  NotSupervised(actor.StartError)
+}
+
+fn start_failure_to_string(failure: StartFailure) -> String {
+  case failure {
+    InvalidConfig(error) -> config.describe(error)
+    NoDriver(failure) -> sandbox.openshell_failure_to_string(failure)
+    NotSupervised(error) -> string.inspect(error)
   }
 }
 
-fn start(config: Config) -> Result(Nil, String) {
-  use driver <- result.try(driver(config))
+/// Serves until the process is killed. It panics when it cannot start.
+pub fn main() -> Nil {
+  wisp.configure_logger()
+  let started =
+    config.load() |> result.map_error(InvalidConfig) |> result.try(start)
+  case started {
+    Ok(Nil) -> process.sleep_forever()
+    // The one allowed panic: the process must stop with an error status.
+    Error(failure) ->
+      panic as { "launcher did not start: " <> start_failure_to_string(failure) }
+  }
+}
+
+fn start(config: Config) -> Result(Nil, StartFailure) {
+  use driver <- result.try(driver(config) |> result.map_error(NoDriver))
   let #(driver, idle) =
     sandbox.stop_idle(
       driver,
       after_seconds: config.idle_seconds,
       report: log_idle,
     )
+  let tally = metrics.tally()
   let book = hosts.new()
   let context =
     Context(
       start: fn(name, allowance) {
-        use asked <- result.try(sandbox.resolve(
+        use asked <- result.try(asked.resolve(
           config.offered,
           image: allowance.image,
           size: allowance.size,
@@ -63,7 +85,7 @@ fn start(config: Config) -> Result(Nil, String) {
       remove: sandbox.remove(driver, _),
       state: sandbox.state(driver, _),
       run: fn(name, command, seconds, allowance) {
-        use asked <- result.try(sandbox.resolve(
+        use asked <- result.try(asked.resolve(
           config.offered,
           image: allowance.image,
           size: allowance.size,
@@ -79,9 +101,30 @@ fn start(config: Config) -> Result(Nil, String) {
           work: fn() { sandbox.run(driver, name:, command:, seconds:) },
         )
       },
+      // For any name. A failed probe is no failed operation: not counted.
+      ready: fn() { sandbox.state(driver, "ready") |> result.replace(Nil) },
       token: config.token,
       hub_url: config.hub_url,
     )
+    |> observe.counted(tally)
+  let listener = fn(tree) {
+    case config.metrics_port {
+      Some(port) ->
+        supervisor.add(
+          tree,
+          metrics.listener(
+            bind: config.bind,
+            port:,
+            collect: fn() {
+              observe.families(sandbox.awake(driver), metrics.read(tally))
+            },
+            // The same question as `/readyz` of the API.
+            ready: fn() { result.is_ok(context.ready()) },
+          ),
+        )
+      None -> tree
+    }
+  }
   let http =
     wisp_mist.handler(router.handle(_, context), wisp.random_string(64))
     |> mist.new
@@ -91,14 +134,16 @@ fn start(config: Config) -> Result(Nil, String) {
     report.refused(config.hub_url, config.token, name, host)
   }
   supervisor.new(supervisor.OneForOne)
+  |> supervisor.add(metrics.supervised(tally))
   |> supervisor.add(hosts.supervised(book))
   |> supervisor.add(idle)
   |> supervisor.add(mist.supervised(http))
   |> supervisor.add(denials.supervised(sandbox.denials(driver, _), report))
   |> with_gate(config, driver, book, report)
+  |> listener
   |> supervisor.start
   |> result.replace(Nil)
-  |> result.map_error(string.inspect)
+  |> result.map_error(NotSupervised)
 }
 
 /// Whether a start makes the sandbox anew, whatever it was made with.
@@ -118,7 +163,7 @@ fn with_gate(
   config: Config,
   driver: sandbox.Driver,
   book: hosts.Book,
-  report: fn(String, String) -> Result(Nil, Nil),
+  report: fn(String, String) -> Result(Nil, report.Failure),
 ) -> supervisor.Builder {
   case config.driver {
     config.OpenShell(..) -> tree
@@ -137,7 +182,7 @@ fn with_gate(
               Ok(Some(name)) -> Ok(name)
               Ok(None) | Error(_) -> {
                 wisp.log_warning("proxy: unknown caller " <> address)
-                Error(Nil)
+                Error(gate.UnknownCaller)
               }
             }
           },
@@ -145,7 +190,7 @@ fn with_gate(
           may: fn(name, host) {
             case hosts.current(book, name) {
               Ok(allowed) -> sandbox.may_reach(ceiling, allowed, host)
-              Error(Nil) -> False
+              Error(hosts.NoOperation) -> False
             }
           },
           refused: fn(name, what) { refusals.add(queue, name, what) },
@@ -176,7 +221,7 @@ fn log_idle(idle: sandbox.Idle) -> Nil {
   }
 }
 
-fn driver(config: Config) -> Result(sandbox.Driver, String) {
+fn driver(config: Config) -> Result(sandbox.Driver, sandbox.OpenShellFailure) {
   let config.Config(image:, memory_mb:, cpus:, ..) = config
   case config.driver {
     config.OpenShell(host:, port:, certificates:, hosts:) ->

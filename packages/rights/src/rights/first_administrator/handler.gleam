@@ -4,6 +4,7 @@ import gleam/result
 import rights/domain
 import rights/ports
 
+/// Refused when somebody else is an administrator already. It checks no right.
 pub fn handle(
   store: ports.Store,
   person: String,

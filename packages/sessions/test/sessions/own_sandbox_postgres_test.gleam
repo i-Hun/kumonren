@@ -29,7 +29,7 @@ fn claim(
   turns: sessions.TurnStore,
   key: String,
 ) -> Result(sessions.Claim, sessions.Refusal) {
-  sessions.claim_turn(turns, key, 60, True)
+  sessions.claim_turn(turns, key, 60, sessions.with_sandboxes)
 }
 
 fn next(turns: sessions.TurnStore) -> Result(sessions.Claim, sessions.Refusal) {
@@ -52,6 +52,7 @@ pub fn a_busy_sandbox_holds_back_only_its_own_turns_test() -> Nil {
   support.drain(turns, 1)
   let #(a, first, one) = open(turns, messages)
   assert next(turns) == Ok(sessions.Claimed(first, a, "task", 1, one))
+  support.crowd(turns, messages, one)
   // The older waiting turn needs the busy sandbox.
   let c = support.fresh("session")
   let held = open_in(turns, messages, c, one)
@@ -78,14 +79,15 @@ pub fn an_open_operation_blocks_only_its_sandbox_test() -> Nil {
       1,
       fn(_, _) { Ok(Nil) },
     )
-    == Ok(True)
+    == Ok(sessions.operation_changed)
   let assert Ok(_) = sessions.fail_turn(turns, first, 1, "failed")
   let c = support.fresh("session")
   let held = open_in(turns, messages, c, one)
   let #(b, second, two) = open(turns, messages)
   assert next(turns) == Ok(sessions.Claimed(second, b, "task", 1, two))
   assert next(turns) == Ok(sessions.NothingToClaim)
-  assert sessions.sandbox_operations.finish(db, operation) == Ok(True)
+  assert sessions.sandbox_operations.finish(db, operation)
+    == Ok(sessions.operation_changed)
   assert next(turns) == Ok(sessions.Claimed(held, c, "task", 1, one))
 }
 
@@ -97,7 +99,7 @@ pub fn a_replay_returns_the_same_turn_and_name_test() -> Nil {
   let claimed = Ok(sessions.Claimed(first, a, "task", 1, one))
   assert claim(turns, key) == claimed
   assert claim(turns, key) == claimed
-  assert sessions.claim_turn(turns, key, 60, False)
+  assert sessions.claim_turn(turns, key, 60, sessions.without_sandboxes)
     == Error(sessions.ClaimFinished)
 }
 
@@ -107,9 +109,11 @@ pub fn a_claim_without_a_sandbox_is_replayed_without_one_test() -> Nil {
   let #(a, first, _) = open(turns, messages)
   let key = support.fresh("claim")
   let claimed = Ok(sessions.Claimed(first, a, "task", 1, ""))
-  assert sessions.claim_turn(turns, key, 60, False) == claimed
+  assert sessions.claim_turn(turns, key, 60, sessions.without_sandboxes)
+    == claimed
   assert claim(turns, key) == claimed
-  assert sessions.claim_turn(turns, key, 60, False) == claimed
+  assert sessions.claim_turn(turns, key, 60, sessions.without_sandboxes)
+    == claimed
   // Its lease must not end while the other tests claim turns.
   let assert Ok(_) = sessions.fail_turn(turns, first, 1, "failed")
   Nil
@@ -123,7 +127,12 @@ pub fn a_turn_without_a_sandbox_goes_on_without_one_test() -> Nil {
   let #(a, first, one) = open(turns, messages)
   let #(b, second, _) = open(turns, messages)
   let without = fn() {
-    sessions.claim_turn(turns, support.fresh("claim"), 60, False)
+    sessions.claim_turn(
+      turns,
+      support.fresh("claim"),
+      60,
+      sessions.without_sandboxes,
+    )
   }
   assert without() == Ok(sessions.Claimed(first, a, "task", 1, ""))
   assert without() == Ok(sessions.Claimed(second, b, "task", 1, ""))
@@ -154,7 +163,12 @@ fn left_until_there_are_sandboxes(
   put_down(db, first)
   let #(b, second, _) = open(turns, messages)
   let without = fn() {
-    sessions.claim_turn(turns, support.fresh("claim"), 600, False)
+    sessions.claim_turn(
+      turns,
+      support.fresh("claim"),
+      600,
+      sessions.without_sandboxes,
+    )
   }
   assert without() == Ok(sessions.Claimed(second, b, "task", 1, ""))
   assert without() == Ok(sessions.NothingToClaim)

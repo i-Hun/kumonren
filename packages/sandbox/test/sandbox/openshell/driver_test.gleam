@@ -4,6 +4,7 @@ import gleam/string
 import protobuf as wire
 import sandbox/domain
 import sandbox/openshell/driver
+import sandbox/openshell/listing
 import sandbox/ports
 
 /// A `ListSandboxesResponse` of sandboxes with a name and a phase.
@@ -32,10 +33,10 @@ pub fn only_stopped_sandboxes_are_not_awake_test() -> Nil {
     #("failed", 3),
     #("Not_Ours", 2),
   ]
-  let awake = fn(fields) { driver.read_names(fields, driver.is_awake) }
+  let awake = fn(fields) { listing.read_names(fields, listing.is_awake) }
   assert awake(listed(sandboxes)) == Ok([ready, failed])
   assert awake(listed([])) == Ok([])
-  assert driver.read_names(listed(sandboxes), fn(_) { True })
+  assert listing.read_names(listed(sandboxes), fn(_) { True })
     == Ok([ready, stopped, failed])
 }
 
@@ -54,7 +55,7 @@ fn labelled(short: String, whole: String) -> wire.Fields {
 
 fn called(value: String) -> String {
   let assert Ok(name) = domain.name(value)
-  driver.called(name)
+  listing.called(name)
 }
 
 pub fn a_name_that_openshell_takes_is_unchanged_test() -> Nil {
@@ -75,20 +76,21 @@ pub fn a_longer_name_is_shortened_with_its_hash_test() -> Nil {
 /// name in a label, and idle stops and denials must hear it back.
 pub fn a_long_name_comes_back_from_its_label_test() -> Nil {
   let assert Ok(name) = domain.name(long)
-  assert driver.read_names(labelled(called(long), long), driver.is_awake)
+  assert listing.read_names(labelled(called(long), long), listing.is_awake)
     == Ok([name])
 }
 
 /// Or a foreign label would make us act on another sandbox.
 pub fn a_label_that_does_not_fit_the_name_is_ignored_test() -> Nil {
   let assert Ok(name) = domain.name("other")
-  assert driver.read_names(labelled("other", long), driver.is_awake)
+  assert listing.read_names(labelled("other", long), listing.is_awake)
     == Ok([name])
 }
 
 pub fn unreadable_sandbox_is_not_skipped_test() -> Nil {
   let fields = [#(1, wire.Bytes(<<0x12, 0x07>>))]
-  assert driver.read_names(fields, driver.is_awake) == Error(Nil)
+  assert listing.read_names(fields, listing.is_awake)
+    == Error(wire.FieldCut(field: 2, bytes: 7))
 }
 
 /// gRPC status 5 is NOT_FOUND: what is not there is removed.

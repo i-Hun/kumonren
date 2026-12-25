@@ -9,16 +9,21 @@ import rights/list_roles/sql
 import rights/ports
 import rights/postgres as shared
 
+/// Whether the scope is in the table of scopes.
 pub fn find_scope(
   db: pog.Connection,
   scope: domain.Scope,
-) -> Result(Bool, ports.StoreError) {
+) -> Result(domain.Presence, ports.StoreError) {
   use found <- result.map(
     shared.query(sql.find_scope(db, domain.scope_to_text(scope))),
   )
-  found.rows != []
+  case found.rows {
+    [] -> domain.Missing
+    [_, ..] -> domain.Exists
+  }
 }
 
+/// By member and number, from the first change to the last.
 pub fn list(
   db: pog.Connection,
   scope: domain.Scope,

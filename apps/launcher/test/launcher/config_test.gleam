@@ -3,6 +3,7 @@ import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import launcher/config.{Config, Invalid, Kubernetes, Missing, OpenShell}
+import offers
 import sandbox
 
 const token = "0123456789abcdef0123456789abcdef"
@@ -20,11 +21,11 @@ fn read(
     ])
     |> dict.merge(dict.from_list(changes))
     |> dict.filter(fn(_, value) { value != "" })
-  config.read(dict.get(values, _))
+  config.read(fn(name) { dict.get(values, name) |> option.from_result })
 }
 
 pub fn defaults_test() -> Nil {
-  let assert Ok(empty) = sandbox.offered("", "")
+  let assert Ok(empty) = offers.read("", "")
   assert read([])
     == Ok(Config(
       token:,
@@ -42,6 +43,7 @@ pub fn defaults_test() -> Nil {
       idle_seconds: 1800,
       bind: "127.0.0.1",
       port: 4100,
+      metrics_port: None,
     ))
 }
 
@@ -173,15 +175,23 @@ pub fn the_operator_offers_images_by_digest_and_sizes_test() -> Nil {
       #("SANDBOX_SIZES", "large=4:8192"),
     ])
   let data = Some("data")
-  assert result.is_ok(sandbox.resolve(
+  assert result.is_ok(offers.resolve(
     config.offered,
-    image: data,
-    size: Some("large"),
+    offers.Choice(data, Some("large")),
   ))
-  assert sandbox.resolve(config.offered, image: Some("ops"), size: None)
-    == Error(sandbox.UnknownImage)
+  assert offers.resolve(config.offered, offers.Choice(Some("ops"), None))
+    == Error(offers.UnknownImage)
   assert read([#("SANDBOX_IMAGES", "data=tools:latest")])
     == Error(Invalid("SANDBOX_IMAGES"))
   assert read([#("SANDBOX_SIZES", "large=4")])
     == Error(Invalid("SANDBOX_SIZES"))
+}
+
+pub fn the_metrics_port_is_off_without_the_variable_test() -> Nil {
+  let name = "KUMONREN_METRICS_PORT"
+  let assert Ok(off) = read([])
+  let assert Ok(on) = read([#(name, "9464")])
+  assert off.metrics_port == None
+  assert on.metrics_port == Some(9464)
+  assert read([#(name, "70000")]) == Error(config.Invalid(name))
 }

@@ -41,13 +41,25 @@ done
 
 if ! kube get secret kumonren >/dev/null 2>&1; then
   create_secrets
+elif ! kube get secret garage >/dev/null 2>&1; then
+  echo "This cluster is older than its S3 server. Remove it: kind delete cluster --name kumonren" >&2
+  exit 1
 else
   kube patch secret kumonren --type=merge -p '{"stringData":{"KUMONREN_MODEL_URL":"http://provider:8080/v1","KUMONREN_CONTEXT_TOKENS":"32000","KUMONREN_TURN_REQUEST_LIMIT":"12","KUMONREN_MODEL_PROFILE":"guided"}}'
 fi
+# A cluster of an earlier run has no keys for MCP servers yet.
+if [ -z "$(kube get secret kumonren -o 'jsonpath={.data.KUMONREN_MCP_SECRET}')" ]; then
+  key() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
+  kube patch secret kumonren --type=merge \
+    -p "{\"stringData\":{\"KUMONREN_MCP_SECRET\":\"$(key)\",\"KUMONREN_MCP_SESSION_KEY\":\"$(key)\"}}"
+fi
 kube apply -f deploy/kind/provider.yaml
 kube apply -f deploy/kind/postgres.yaml
+kube apply -f deploy/kind/garage.yaml
 kube rollout status deployment/provider --timeout 180s
 kube rollout status deployment/postgres --timeout 180s
+kube rollout status deployment/garage --timeout 180s
+# The restore drill answers questions of the agent, so this level asks them.
 # Here the operator is also the cluster administrator. Keep the two installs separate.
 helm template kumonren deploy/admission --namespace kumonren --kube-version "$version" \
   -f deploy/helm/kumonren/values.yaml --set "images.sandbox=kumonren-sandbox:$tag" |
@@ -57,5 +69,7 @@ helm upgrade --install kumonren deploy/helm/kumonren \
   --set "images.hub=kumonren-hub:$tag" --set "images.migrate=kumonren-migrate:$tag" \
   --set "images.engine=kumonren-engine:$tag" \
   --set launcher.enabled=true --set "images.launcher=kumonren-launcher:$tag" \
+  --set mcp.enabled=true \
+  --set hub.autonomy=read \
   --set "images.sandbox=kumonren-sandbox:$tag"
 echo "Kumonren runs in kind. Check it: deploy/kind/smoke.sh. Remove it: kind delete cluster --name kumonren"

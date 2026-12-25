@@ -1,15 +1,11 @@
 //// Public entry of the sandbox module. Other packages import only this file.
 
-import ffi
-import gleam/bool
 import gleam/dict
-import gleam/int
 import gleam/list
-import gleam/option.{type Option, None}
+import gleam/option.{type Option}
 import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
 import sandbox/allow_hosts/handler as allow_hosts
-import sandbox/catalog as offers
 import sandbox/domain
 import sandbox/kubernetes/api
 import sandbox/kubernetes/driver as kubernetes_driver
@@ -17,6 +13,7 @@ import sandbox/kubernetes/manifest
 import sandbox/openshell/driver as openshell_driver
 import sandbox/ports
 import sandbox/read_denials/handler as read_denials
+import sandbox/refusals
 import sandbox/remove_sandbox/handler as remove_sandbox
 import sandbox/run_command/handler as run_command
 import sandbox/sandbox_state/handler as sandbox_state
@@ -24,9 +21,11 @@ import sandbox/start_sandbox/handler as start_sandbox
 import sandbox/stop_idle/watch
 import sandbox/stop_sandbox/handler as stop_sandbox
 
+/// What runs the sandboxes. Built by `openshell` or `kubernetes`.
 pub type Driver =
   ports.Driver
 
+/// `Changing` is on its way to another state; `Broken` comes back with `start`.
 pub type State {
   Absent
   Running
@@ -35,11 +34,26 @@ pub type State {
   Broken
 }
 
+/// What the command left behind. `extent` tells if the end of `text` is gone.
 pub type Output {
   /// `text` holds standard output and errors together.
-  Output(text: String, exit_code: Int, timed_out: Bool, cut: Bool)
+  Output(text: String, exit_code: Int, ending: Ending, extent: Extent)
 }
 
+/// How a command came to its end.
+pub type Ending {
+  Exited
+  /// Its time was over.
+  TimedOut
+}
+
+/// Whether an output holds all that the command printed.
+pub type Extent {
+  Whole
+  Cut
+}
+
+/// Why nothing was done, or why nobody knows.
 pub type Refusal {
   InvalidName
   InvalidCommand
@@ -59,32 +73,17 @@ pub type Refusal {
   Failed(detail: String)
 }
 
-pub type Catalog =
-  offers.Catalog
-
-/// A choice that the catalog holds.
+/// The image and size that a sandbox is asked to be made with.
 pub type Asked =
-  offers.Asked
+  domain.Asked
 
-/// Reads `name=image@sha256:…` and `name=cpus:megabytes`, with commas between
-/// them. The error names the wrong list: `images` or `sizes`.
-pub fn offered(images: String, sizes: String) -> Result(Catalog, String) {
-  offers.read(images, sizes)
-}
-
-/// The names of the images and of the sizes, for whoever checks them.
-pub fn names(catalog: Catalog) -> #(List(String), List(String)) {
-  offers.names(catalog)
-}
-
-/// The image and size of these names. There is no other one to fall back on.
-pub fn resolve(
-  catalog: Catalog,
-  image image: Option(String),
-  size size: Option(String),
-) -> Result(Asked, Refusal) {
-  offers.resolve(catalog, offers.Choice(image:, size:))
-  |> result.map_error(misfit)
+/// An image by its name and reference, a size by its name, processors and
+/// megabytes of memory. `None` asks for nothing.
+pub fn asked(
+  image image: Option(#(String, String)),
+  size size: Option(#(String, Int, Int)),
+) -> Asked {
+  domain.asked(image, size)
 }
 
 /// Refuses when the sandbox exists with another image or size than asked for.
@@ -93,23 +92,19 @@ pub fn fits(
   name name: String,
   asked asked: Asked,
 ) -> Result(Nil, Refusal) {
-  use <- bool.guard(asked == offers.Asked(None, None), Ok(Nil))
-  use name <- result.try(domain.name(name) |> result.replace_error(InvalidName))
-  use made <- result.try(driver.made(name) |> result.map_error(driver_refusal))
-  offers.fits(made, asked) |> result.map_error(misfit)
+  refusals.fits(driver, name, asked) |> result.map_error(refusal)
 }
 
-fn misfit(misfit: offers.Misfit) -> Refusal {
-  case misfit {
-    offers.UnknownImage -> UnknownImage
-    offers.UnknownSize -> UnknownSize
-    offers.OtherImage -> OtherImage
-    offers.OtherSize -> OtherSize
-  }
+/// Why there is no driver. A gateway that does not answer is no such failure.
+pub type OpenShellFailure =
+  openshell_driver.Failure
+
+/// For the log of a start that failed.
+pub fn openshell_failure_to_string(failure: OpenShellFailure) -> String {
+  openshell_driver.failure_to_string(failure)
 }
 
-/// How often `start` looks at the state: about a minute, a quarter of a second
-/// apart.
+/// How often `start` looks at the state: for a minute, every quarter second.
 const looks = 240
 
 /// Runs sandboxes through the gateway of OpenShell. The directory holds
@@ -123,22 +118,12 @@ pub fn openshell(
   memory_mb memory_mb: Int,
   cpus cpus: Int,
   hosts hosts: List(Host),
-) -> Result(Driver, String) {
-  let certificates =
-    ffi.Certificates(
-      authority: directory <> "/ca.crt",
-      certificate: directory <> "/tls.crt",
-      key: directory <> "/tls.key",
-    )
-  use channel <- result.map(ffi.open_grpc(
-    name: "openshell",
+) -> Result(Driver, OpenShellFailure) {
+  openshell_driver.connect(
     host:,
     port:,
-    certificates:,
-  ))
-  openshell_driver.driver(
-    channel,
-    openshell_driver.Settings(image:, memory_mb:, cpus:, hosts:),
+    certificates: directory,
+    settings: openshell_driver.Settings(image:, memory_mb:, cpus:, hosts:),
   )
 }
 
@@ -191,17 +176,8 @@ pub fn stop_idle(
   after_seconds after_seconds: Int,
   report report: fn(Idle) -> Nil,
 ) -> #(Driver, ChildSpecification(Nil)) {
-  let counter = watch.new()
-  let idle_ms = after_seconds * 1000
-  let child =
-    watch.supervised(
-      counter,
-      driver,
-      idle_ms:,
-      every_ms: int.clamp(idle_ms / 4, min: 1000, max: 60_000),
-      report: fn(outcome) { idle(outcome) |> list.each(report) },
-    )
-  #(watch.counted(counter, driver), child)
+  use outcome <- watch.stopping(driver, after_seconds:)
+  idle(outcome) |> list.each(report)
 }
 
 fn idle(outcome: watch.Report) -> List(Idle) {
@@ -218,47 +194,27 @@ fn idle(outcome: watch.Report) -> List(Idle) {
   }
 }
 
-/// Starts the sandbox with those of the operator's hosts that `allowed` names,
-/// all of them for `None`.
+/// Returns when the sandbox takes commands, whatever state it was in. A new one
+/// gets an empty disk, any other keeps its files. It reaches those of the
+/// operator's hosts that `allowed` names, all of them for `None`.
 pub fn start(
   driver: Driver,
   name name: String,
   allowed allowed: Option(List(String)),
   asked asked: Asked,
 ) -> Result(Nil, Refusal) {
-  use refusal <- result.map_error(start_sandbox.handle(
-    driver,
-    name,
-    allowed,
-    asked,
-    looks:,
-  ))
-  case refusal {
-    start_sandbox.InvalidName -> InvalidName
-    start_sandbox.NotReady -> NotReady
-    start_sandbox.Misfit(found) -> misfit(found)
-    start_sandbox.Driver(error) -> driver_refusal(error)
-  }
+  start_sandbox.handle(driver, name, allowed, asked, looks:)
+  |> result.map_error(fn(found) { refusal(refusals.start(found)) })
 }
 
-/// Changes the hosts of a sandbox that runs and waits until they hold, so the
-/// next command has them without a restart.
+/// Changes the hosts of a running sandbox and waits until they hold.
 pub fn allow(
   driver: Driver,
   name name: String,
   allowed allowed: Option(List(String)),
 ) -> Result(Nil, Refusal) {
-  use refusal <- result.map_error(allow_hosts.handle(
-    driver,
-    name,
-    allowed,
-    looks:,
-  ))
-  case refusal {
-    allow_hosts.InvalidName -> InvalidName
-    allow_hosts.NotReady -> NotReady
-    allow_hosts.Driver(error) -> driver_refusal(error)
-  }
+  allow_hosts.handle(driver, name, allowed, looks:)
+  |> result.map_error(fn(found) { refusal(refusals.allow(found)) })
 }
 
 /// The name of the sandbox that has this address, on Kubernetes.
@@ -275,22 +231,24 @@ pub fn at(
 /// program it left behind, and its caller gets `Unavailable`. The stop only
 /// begins here: they may still write for a moment, until `state` is `Stopped`.
 pub fn stop(driver: Driver, name name: String) -> Result(Nil, Refusal) {
-  use refusal <- result.map_error(stop_sandbox.handle(driver, name))
-  case refusal {
-    stop_sandbox.InvalidName -> InvalidName
-    stop_sandbox.Driver(error) -> driver_refusal(error)
-  }
+  stop_sandbox.handle(driver, name)
+  |> result.map_error(fn(found) { refusal(refusals.stop(found)) })
 }
 
 /// Removes the files of the agent too.
 pub fn remove(driver: Driver, name name: String) -> Result(Nil, Refusal) {
-  use refusal <- result.map_error(remove_sandbox.handle(driver, name))
-  case refusal {
-    remove_sandbox.InvalidName -> InvalidName
-    remove_sandbox.Driver(error) -> driver_refusal(error)
-  }
+  remove_sandbox.handle(driver, name)
+  |> result.map_error(fn(found) { refusal(refusals.remove(found)) })
 }
 
+/// How many sandboxes are not stopped.
+pub fn awake(driver: Driver) -> Result(Int, Refusal) {
+  driver.awake()
+  |> result.map(list.length)
+  |> result.map_error(driver_refusal)
+}
+
+/// The sandbox at this moment. A name that nobody has started is `Absent`.
 pub fn state(driver: Driver, name name: String) -> Result(State, Refusal) {
   case sandbox_state.handle(driver, name) {
     Ok(domain.Absent) -> Ok(Absent)
@@ -298,11 +256,12 @@ pub fn state(driver: Driver, name name: String) -> Result(State, Refusal) {
     Ok(domain.Changing) -> Ok(Changing)
     Ok(domain.Stopped) -> Ok(Stopped)
     Ok(domain.Broken) -> Ok(Broken)
-    Error(sandbox_state.InvalidName) -> Error(InvalidName)
-    Error(sandbox_state.Driver(error)) -> Error(driver_refusal(error))
+    Error(found) -> Error(refusal(refusals.state(found)))
   }
 }
 
+/// Runs a text in bash. It is never repeated here: after `Unavailable` the
+/// command may have run.
 pub fn run(
   driver: Driver,
   name name: String,
@@ -310,11 +269,22 @@ pub fn run(
   seconds seconds: Int,
 ) -> Result(Output, Refusal) {
   case run_command.handle(driver, name, text: command, seconds:) {
-    Ok(domain.Output(text:, exit_code:, timed_out:, cut:)) ->
-      Ok(Output(text:, exit_code:, timed_out:, cut:))
-    Error(run_command.InvalidName) -> Error(InvalidName)
-    Error(run_command.InvalidCommand(_)) -> Error(InvalidCommand)
-    Error(run_command.Driver(error)) -> Error(driver_refusal(error))
+    Ok(domain.Output(text:, exit_code:, ending:, extent:)) ->
+      Ok(
+        Output(
+          text:,
+          exit_code:,
+          ending: case ending {
+            domain.Exited -> Exited
+            domain.TimedOut -> TimedOut
+          },
+          extent: case extent {
+            domain.Whole -> Whole
+            domain.Cut -> Cut
+          },
+        ),
+      )
+    Error(found) -> Error(refusal(refusals.run(found)))
   }
 }
 
@@ -328,6 +298,7 @@ pub type Denial {
 pub type Seen =
   read_denials.Seen
 
+/// For the first look.
 pub fn nothing_seen() -> Seen {
   dict.new()
 }
@@ -349,6 +320,17 @@ pub fn denials(
   #(told, seen)
 }
 
+fn refusal(refused: refusals.Refused) -> Refusal {
+  case refused {
+    refusals.BadName -> InvalidName
+    refusals.BadCommand -> InvalidCommand
+    refusals.StillChanging -> NotReady
+    refusals.Mismatch(domain.OtherImage) -> OtherImage
+    refusals.Mismatch(domain.OtherSize) -> OtherSize
+    refusals.Broke(error) -> driver_refusal(error)
+  }
+}
+
 fn driver_refusal(error: ports.DriverError) -> Refusal {
   case error {
     ports.Unavailable(detail:) -> Unavailable(detail)
@@ -357,11 +339,16 @@ fn driver_refusal(error: ports.DriverError) -> Refusal {
   }
 }
 
+/// A host that sandboxes may reach. Built by `hosts`.
 pub type Host =
   domain.Host
 
+/// The first name in the list that cannot be used, and why.
+pub type InvalidHost =
+  domain.InvalidHost
+
 /// Reads names of hosts with commas between them.
-pub fn hosts(text: String) -> Result(List(Host), Nil) {
+pub fn hosts(text: String) -> Result(List(Host), InvalidHost) {
   domain.hosts(text)
 }
 
@@ -374,7 +361,7 @@ pub fn both(
 }
 
 /// The same rule for a list that is kept as text, sorted as written.
-pub fn host_names(text: String) -> Result(List(String), Nil) {
+pub fn host_names(text: String) -> Result(List(String), InvalidHost) {
   domain.hosts(text) |> result.map(list.map(_, domain.host_name))
 }
 
@@ -384,17 +371,23 @@ pub fn may_reach(
   allowed: Option(List(String)),
   host: String,
 ) -> Bool {
-  domain.narrow(ceiling, allowed)
-  |> list.any(fn(one) { domain.host_name(one) == host })
+  domain.may_reach(ceiling, allowed, host)
 }
 
+/// On which nodes the pods run and how they get their image.
 pub type Placement =
   manifest.Placement
 
+/// Any node, and an image that needs no secret.
 pub fn default_placement() -> Placement {
   manifest.defaults()
 }
 
-pub fn placement(text: String) -> Result(Placement, Nil) {
+/// Why a text is no placement.
+pub type InvalidPlacement =
+  manifest.InvalidPlacement
+
+/// Reads the JSON that the Helm chart writes. All four fields have to be there.
+pub fn placement(text: String) -> Result(Placement, InvalidPlacement) {
   manifest.placement(text)
 }

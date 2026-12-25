@@ -18,17 +18,3 @@ pub fn limit(text: String) -> String {
     }
   }
 }
-
-/// A block that shows the text as it is: no links, images or mentions of it
-/// work. Its fence is longer than any run of backticks inside.
-pub fn code_block(text: String) -> String {
-  let fence = string.repeat("`", longer_than(text, "```"))
-  fence <> "\n" <> text <> "\n" <> fence
-}
-
-fn longer_than(text: String, run: String) -> Int {
-  case string.contains(text, run) {
-    True -> longer_than(text, run <> "`")
-    False -> string.length(run)
-  }
-}

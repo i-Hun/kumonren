@@ -19,6 +19,7 @@ import models/input
 /// The first text is shown at once, more of it not more often than this.
 const show_every_ms = 500
 
+/// What has arrived of one reply, and what of it was shown.
 pub opaque type Stream {
   Stream(
     /// The model that was asked. The text of another one is never shown.
@@ -35,10 +36,9 @@ pub opaque type Stream {
     calls: Dict(Int, Call),
     /// Bytes of the content, reasoning and arguments.
     bytes: Int,
-    usage: #(Int, Int),
-    chosen: Bool,
-    ended: Bool,
-    cut: Bool,
+    usage: reply.Usage,
+    choice: ChoiceState,
+    finish: reply.Finish,
     failure: Option(domain.Failure),
     /// Text that nobody saw yet, the newest piece first.
     hidden: List(String),
@@ -46,10 +46,23 @@ pub opaque type Stream {
   )
 }
 
+type ChoiceState {
+  NoChoiceYet
+  ChoiceCame
+}
+
+/// What ends a line.
+type LineEnd {
+  LineBreak
+  EndOfStream
+}
+
 type Call {
   Call(id: String, name: String, arguments: List(String))
 }
 
+/// `route` is the model that was asked; a reply may take `byte_limit` bytes at
+/// most.
 pub fn new(route: String, byte_limit: Int) -> Stream {
   Stream(
     route:,
@@ -61,10 +74,9 @@ pub fn new(route: String, byte_limit: Int) -> Stream {
     reasoning: [],
     calls: dict.new(),
     bytes: 0,
-    usage: #(0, 0),
-    chosen: False,
-    ended: False,
-    cut: False,
+    usage: reply.no_usage,
+    choice: NoChoiceYet,
+    finish: reply.Pending,
     failure: None,
     hidden: [],
     shown_ms: None,
@@ -92,14 +104,16 @@ pub fn push(
 /// looks like the end of a reply, so the reply must have said that it ended.
 pub fn finish(stream: Stream) -> Result(#(Reply, String), domain.Failure) {
   // Only a truncated JSON suffix may be ignored after the end mark.
-  let stream = end_line(stream, eof: True)
+  let stream = end_line(stream, at: EndOfStream)
   let invalid = domain.Lost("invalid_reply")
   use Nil <- result.try(case stream.failure {
     Some(failure) -> Error(failure)
     None -> Ok(Nil)
   })
   use <- bool.guard(
-    !stream.ended || !stream.chosen || stream.model == "",
+    stream.finish == reply.Pending
+      || stream.choice == NoChoiceYet
+      || stream.model == "",
     Error(invalid),
   )
   use calls <- result.map(
@@ -108,7 +122,7 @@ pub fn finish(stream: Stream) -> Result(#(Reply, String), domain.Failure) {
     |> list.try_map(fn(entry) { complete_call(entry.1) })
     |> result.replace_error(invalid),
   )
-  let #(input_tokens, output_tokens) = stream.usage
+  let reply.Usage(input_tokens:, output_tokens:, cache:) = stream.usage
   let content = joined(stream.content)
   #(
     Reply(
@@ -116,17 +130,24 @@ pub fn finish(stream: Stream) -> Result(#(Reply, String), domain.Failure) {
       content:,
       reasoning: joined(stream.reasoning),
       calls:,
-      cut: stream.cut,
+      finish: stream.finish,
       input_tokens:,
       output_tokens:,
+      cache:,
     ),
     visible(stream),
   )
 }
 
-fn complete_call(call: Call) -> Result(input.ToolCall, Nil) {
+type IncompleteCall {
+  WithoutId
+  WithoutName
+}
+
+fn complete_call(call: Call) -> Result(input.ToolCall, IncompleteCall) {
   case call {
-    Call(id: "", ..) | Call(name: "", ..) -> Error(Nil)
+    Call(id: "", ..) -> Error(WithoutId)
+    Call(name: "", ..) -> Error(WithoutName)
     Call(id:, name:, arguments:) ->
       Ok(input.ToolCall(id:, name:, arguments: joined(arguments)))
   }
@@ -148,26 +169,26 @@ fn joined(pieces: List(String)) -> String {
 fn read_lines(stream: Stream, bytes: BitArray) -> Stream {
   use <- bool.guard(stream.failure != None, stream)
   case split_line(bytes) {
-    Ok(#(head, rest)) ->
-      keep(stream, head) |> end_line(eof: False) |> read_lines(rest)
-    Error(Nil) -> keep(stream, bytes)
+    Some(#(head, rest)) ->
+      keep(stream, head) |> end_line(at: LineBreak) |> read_lines(rest)
+    None -> keep(stream, bytes)
   }
 }
 
-/// The bytes before the first line end and those after it.
-fn split_line(bytes: BitArray) -> Result(#(BitArray, BitArray), Nil) {
-  use at <- result.try(line_end(bytes, 0))
-  let size = bit_array.byte_size(bytes)
-  use head <- result.try(bit_array.slice(bytes, 0, at))
-  use rest <- result.map(bit_array.slice(bytes, at + 1, size - at - 1))
-  #(head, rest)
+/// The bytes before the first line end and those after it, if one came.
+fn split_line(bytes: BitArray) -> Option(#(BitArray, BitArray)) {
+  use at <- option.then(line_end(bytes, 0))
+  case bytes {
+    <<head:bytes-size(at), "\n":utf8, rest:bytes>> -> Some(#(head, rest))
+    _ -> None
+  }
 }
 
-fn line_end(bytes: BitArray, at: Int) -> Result(Int, Nil) {
+fn line_end(bytes: BitArray, at: Int) -> Option(Int) {
   case bytes {
-    <<"\n":utf8, _:bytes>> -> Ok(at)
+    <<"\n":utf8, _:bytes>> -> Some(at)
     <<_, rest:bytes>> -> line_end(rest, at + 1)
-    _ -> Error(Nil)
+    _ -> None
   }
 }
 
@@ -181,23 +202,26 @@ fn keep(stream: Stream, bytes: BitArray) -> Stream {
 }
 
 /// Everything but data is skipped: comments, empty lines and other fields.
-fn end_line(stream: Stream, eof eof: Bool) -> Stream {
+fn end_line(stream: Stream, at end: LineEnd) -> Stream {
   let line = stream.line |> list.reverse |> bit_array.concat
   let stream = Stream(..stream, line: [], line_bytes: 0)
   case line {
-    <<"data:":utf8, payload:bytes>> -> read_data(stream, payload, eof)
+    <<"data:":utf8, payload:bytes>> -> read_data(stream, payload, end)
     _ -> stream
   }
 }
 
-fn read_data(stream: Stream, payload: BitArray, eof: Bool) -> Stream {
+fn read_data(stream: Stream, payload: BitArray, end: LineEnd) -> Stream {
   case bit_array.to_string(payload) |> result.map(string.trim) {
     Ok("") -> stream
-    Ok("[DONE]") -> Stream(..stream, ended: True)
+    Ok("[DONE]") ->
+      Stream(..stream, finish: later(stream.finish, reply.Stopped))
     Ok(text) ->
       case json.parse(from: text, using: chunk_decoder()) {
         Ok(chunk) -> add(stream, chunk)
-        Error(json.UnexpectedEndOfInput) if eof && stream.ended -> stream
+        Error(json.UnexpectedEndOfInput)
+          if end == EndOfStream && stream.finish != reply.Pending
+        -> stream
         Error(_) -> fail(stream, "invalid_reply")
       }
     Error(Nil) -> fail(stream, "invalid_reply")
@@ -223,10 +247,10 @@ fn add(stream: Stream, chunk: Chunk) -> Stream {
       model: named,
       usage: option.unwrap(chunk.usage, stream.usage),
     )
-  case chunk.broken, chunk.choices {
-    False, [] -> stream
-    False, [Choice(index: 0, ..) as choice] -> choose(stream, choice)
-    _, _ -> fail(stream, "invalid_reply")
+  case chunk.report, chunk.choices {
+    NoError, [] -> stream
+    NoError, [Choice(index: 0, ..) as choice] -> choose(stream, choice)
+    NoError, _ | ErrorReported, _ -> fail(stream, "invalid_reply")
   }
 }
 
@@ -241,9 +265,8 @@ fn choose(stream: Stream, choice: Choice) -> Stream {
   let stream =
     Stream(
       ..stream,
-      chosen: True,
-      ended: stream.ended || choice.finish != reply.Pending,
-      cut: stream.cut || choice.finish == reply.Cut,
+      choice: ChoiceCame,
+      finish: later(stream.finish, choice.finish),
       bytes: stream.bytes + bytes,
       calls: list.fold(choice.pieces, stream.calls, add_piece),
       content: [choice.content, ..stream.content],
@@ -253,6 +276,20 @@ fn choose(stream: Stream, choice: Choice) -> Stream {
   case stream.bytes > stream.byte_limit {
     True -> fail(stream, "reply_too_large")
     False -> stream
+  }
+}
+
+/// What the reply has said of its end after one more word about it. A reply that
+/// was cut stays so.
+fn later(before: reply.Finish, now: reply.Finish) -> reply.Finish {
+  case before {
+    reply.Pending -> now
+    reply.Cut -> reply.Cut
+    reply.Stopped ->
+      case now {
+        reply.Cut -> reply.Cut
+        reply.Pending | reply.Stopped -> reply.Stopped
+      }
   }
 }
 
@@ -275,10 +312,15 @@ type Chunk {
   Chunk(
     model: String,
     choices: List(Choice),
-    usage: Option(#(Int, Int)),
-    /// The provider reports an error in the middle of the reply.
-    broken: Bool,
+    usage: Option(reply.Usage),
+    report: Report,
   )
+}
+
+/// Whether the provider reports an error in the middle of the reply.
+type Report {
+  NoError
+  ErrorReported
 }
 
 type Choice {
@@ -300,12 +342,12 @@ fn chunk_decoder() -> Decoder(Chunk) {
   use model <- maybe("model", "", decode.string)
   use choices <- maybe("choices", [], decode.list(choice_decoder()))
   use usage <- maybe("usage", None, decode.map(reply.usage_decoder(), Some))
-  use broken <- maybe(
+  use report <- maybe(
     "error",
-    False,
-    decode.map(decode.dynamic, fn(_) { True }),
+    NoError,
+    decode.map(decode.dynamic, fn(_) { ErrorReported }),
   )
-  decode.success(Chunk(model:, choices:, usage:, broken:))
+  decode.success(Chunk(model:, choices:, usage:, report:))
 }
 
 fn choice_decoder() -> Decoder(Choice) {

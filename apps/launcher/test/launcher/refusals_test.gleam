@@ -3,10 +3,15 @@ import gleam/int
 import gleam/list
 import gleam/result
 import launcher/refusals
+import launcher/report
 
 /// A report that waits for the answer of the test.
 type Asked {
-  Asked(sandbox: String, host: String, reply: Subject(Result(Nil, Nil)))
+  Asked(
+    sandbox: String,
+    host: String,
+    reply: Subject(Result(Nil, report.Failure)),
+  )
 }
 
 fn queue(
@@ -16,18 +21,20 @@ fn queue(
   let asked = process.new_subject()
   let log = process.new_subject()
   let queue = refusals.new()
-  let report = fn(sandbox, host) {
+  let told = fn(sandbox, host) {
     let reply = process.new_subject()
     process.send(asked, Asked(sandbox, host, reply))
-    process.receive(reply, 1000) |> result.unwrap(Error(Nil))
+    process.receive(reply, 1000) |> result.unwrap(Error(report.NotReached))
   }
   let settings = refusals.Settings(window_ms:, retry_ms: 5, capacity:)
-  let assert Ok(_) =
-    refusals.start(queue, settings, report, process.send(log, _))
+  let assert Ok(_) = refusals.start(queue, settings, told, process.send(log, _))
   #(queue, asked, log)
 }
 
-fn take(asked: Subject(Asked), answer: Result(Nil, Nil)) -> #(String, String) {
+fn take(
+  asked: Subject(Asked),
+  answer: Result(Nil, report.Failure),
+) -> #(String, String) {
   let assert Ok(Asked(sandbox:, host:, reply:)) = process.receive(asked, 1000)
   process.send(reply, answer)
   #(sandbox, host)
@@ -38,8 +45,8 @@ pub fn a_refusal_is_reported_until_the_hub_takes_it_test() -> Nil {
   refusals.add(queue, "a-1", "evil.example.com")
   assert process.receive(log, 1000)
     == Ok("sandbox a-1 denied: evil.example.com")
-  assert take(asked, Error(Nil)) == #("a-1", "evil.example.com")
-  assert take(asked, Error(Nil)) == #("a-1", "evil.example.com")
+  assert take(asked, Error(report.NotReached)) == #("a-1", "evil.example.com")
+  assert take(asked, Error(report.NotReached)) == #("a-1", "evil.example.com")
   assert take(asked, Ok(Nil)) == #("a-1", "evil.example.com")
   assert process.receive(asked, 100) == Error(Nil)
 }

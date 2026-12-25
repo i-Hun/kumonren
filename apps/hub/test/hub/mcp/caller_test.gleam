@@ -3,11 +3,12 @@
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
-import gleam/string
 import hub/company_people
 import hub/context.{type Context, Context, McpTools}
-import hub/mcp/caller
+import hub/mcp/caller.{Caller}
+import hub/mcp/tools_support
 import hub/support
+import mcp_calls
 import mcp_hub
 import people
 import rights
@@ -39,10 +40,10 @@ fn claimed_in_team(ctx: Context, team: String) -> support.Turn {
 
 fn with_servers(ctx: Context) -> Context {
   let catalog = mcp_hub.catalog(ctx.db)
-  let gateway = fn(_, _) { Error(Nil) }
-  let assert Ok(vault) = mcp_hub.vault(string.repeat("s", 32))
-  let keys = mcp_hub.keys(ctx.db, vault)
-  Context(..ctx, mcp: Some(McpTools(catalog:, keys:, gateway:)))
+  let gateway = fn(_, _) { Error(mcp_calls.NoReply) }
+  let keys = tools_support.keys(ctx.db)
+  let mcp = McpTools(catalog:, keys:, gateway:, callback: None)
+  Context(..ctx, mcp: Some(mcp))
 }
 
 pub fn a_turn_uses_the_servers_of_its_person_or_its_team_test() -> Nil {
@@ -57,7 +58,8 @@ pub fn a_turn_uses_the_servers_of_its_person_or_its_team_test() -> Nil {
   support.drain(ctx)
 
   let personal = support.claimed(ctx, support.fresh("s"))
-  let assert Ok(scopes) = caller.scopes(ctx, personal.token)
+  let assert Ok(Caller(person:, scopes:)) = caller.of_token(ctx, personal.token)
+  assert person == member
   assert list.contains(scopes, local)
   assert list.contains(scopes, "company")
   assert list.contains(scopes, "team/" <> team)
@@ -65,7 +67,9 @@ pub fn a_turn_uses_the_servers_of_its_person_or_its_team_test() -> Nil {
 
   // Others in the team did not give their own servers to it.
   let shared = claimed_in_team(ctx, team)
-  assert caller.scopes(ctx, shared.token) == Ok(["company", "team/" <> team])
+  // The agent of a team calls with the keys of the person who asked it.
+  assert caller.of_token(ctx, shared.token)
+    == Ok(Caller(person: member, scopes: ["company", "team/" <> team]))
 
   // Whoever leaves the team has no agent in it.
   let assert Ok(_) =
@@ -77,8 +81,8 @@ pub fn a_turn_uses_the_servers_of_its_person_or_its_team_test() -> Nil {
       seen: 1,
       person: admin,
     )
-  assert caller.scopes(ctx, shared.token) == Error(mcp_hub.TurnOver)
-  let assert Ok(scopes) = caller.scopes(ctx, personal.token)
+  assert caller.of_token(ctx, shared.token) == Error(mcp_hub.TurnOver)
+  let assert Ok(Caller(scopes:, ..)) = caller.of_token(ctx, personal.token)
   assert !list.contains(scopes, "team/" <> team)
 }
 
@@ -87,14 +91,16 @@ pub fn a_turn_that_has_ended_calls_nothing_test() -> Nil {
   let ctx = support.hub(db, None)
   support.drain(ctx)
   let plain = support.claimed(ctx, support.fresh("s"))
-  assert caller.scopes(ctx, plain.token) == Ok([])
+  assert caller.of_token(ctx, plain.token)
+    == Ok(Caller(person: people.local_user.id, scopes: []))
   let ctx = with_servers(ctx)
   let session_id = support.fresh("s")
   let turn = support.claimed(ctx, session_id)
-  let assert Ok(_) = caller.scopes(ctx, turn.token)
-  assert caller.scopes(ctx, turn.token <> "A") == Error(mcp_hub.NotSignedIn)
-  assert caller.scopes(ctx, support.engine_token) == Error(mcp_hub.NotSignedIn)
+  let assert Ok(_) = caller.of_token(ctx, turn.token)
+  assert caller.of_token(ctx, turn.token <> "A") == Error(mcp_hub.NotSignedIn)
+  assert caller.of_token(ctx, support.engine_token)
+    == Error(mcp_hub.NotSignedIn)
   let assert Ok(_) =
     sessions.stop_turn(ctx.turns, session_id:, turn_id: turn.id)
-  assert caller.scopes(ctx, turn.token) == Error(mcp_hub.TurnOver)
+  assert caller.of_token(ctx, turn.token) == Error(mcp_hub.TurnOver)
 }

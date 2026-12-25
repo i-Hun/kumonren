@@ -10,6 +10,8 @@ import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{None, Some}
 
+/// Every entry since the turn began, also those of earlier engines. Empty for a
+/// new turn.
 pub fn read(send: Send, turn: Turn) -> Result(List(TurnEntry), PortError) {
   hub_client.post(
     send,
@@ -200,6 +202,7 @@ fn entry_decoder() -> Decoder(TurnEntry) {
   }
 }
 
+/// A message as the hub writes it in the journal and in the working copy.
 pub fn message_decoder() -> Decoder(Message) {
   use kind <- decode.field("kind", decode.string)
   let text = decode.at(["text"], decode.string)

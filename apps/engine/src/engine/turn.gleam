@@ -12,13 +12,15 @@ import engine/model
 import engine/personal
 import engine/renewal
 import engine/sandbox
+import engine/script
 import engine/sending
 import gleam/bool
 import gleam/erlang/process
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 
+/// How this engine's part of the turn ended.
 pub type End {
   Answered
   /// The last step is durable. Relinquish the lease outside the renewal loop.
@@ -38,7 +40,15 @@ pub type End {
 }
 
 type Settings {
-  Settings(model_pause_ms: Int, finish_batches: Bool, draining: fn() -> Bool)
+  Settings(
+    model_pause_ms: Int,
+    steer_policy: agent_loop.SteerPolicy,
+    draining: fn() -> Bool,
+    /// Runs the check command of a goal, after the model is done.
+    check: fn() -> Option(hub_client.Checked),
+    /// Runs the script of a trigger, before a new turn begins.
+    script: fn() -> script.Scripted,
+  )
 }
 
 /// The hub holds the limit of a turn; this one only ends a loop without it.
@@ -50,11 +60,13 @@ const poll_ms = 1000
 /// How long a person waits at most until the commands of a stopped turn end.
 const stop_limit_ms = 30_000
 
+/// Works on the turn until it ends or this engine has to let it go. `Answered`,
+/// `Failed` and `Stopped` mean that the hub has confirmed the end.
 pub fn run(
   send: Send,
   turn: Turn,
   model_pause_ms: Int,
-  finish_batches finish_batches: Bool,
+  steer_policy steer_policy: agent_loop.SteerPolicy,
   draining draining: fn() -> Bool,
 ) -> End {
   run_with(
@@ -63,7 +75,7 @@ pub fn run(
     turn,
     model_pause_ms:,
     stop_limit_ms:,
-    finish_batches:,
+    steer_policy:,
     draining:,
   )
 }
@@ -75,10 +87,17 @@ pub fn run_with(
   turn: Turn,
   model_pause_ms model_pause_ms: Int,
   stop_limit_ms stop_limit_ms: Int,
-  finish_batches finish_batches: Bool,
+  steer_policy steer_policy: agent_loop.SteerPolicy,
   draining draining: fn() -> Bool,
 ) -> End {
-  let settings = Settings(model_pause_ms:, finish_batches:, draining:)
+  let settings =
+    Settings(
+      model_pause_ms:,
+      steer_policy:,
+      draining:,
+      check: fn() { None },
+      script: fn() { script.without_sandbox(turn) },
+    )
   let nothing_runs = fn() { Ok(Nil) }
   case turn.reports, turn.sandbox {
     [report_a, report_b], _ -> {
@@ -96,11 +115,15 @@ pub fn run_with(
         use tool_send <- conduct(send, turn, fn() {
           sandbox.silence(launcher, door, stop_limit_ms)
         })
+        let check = fn() {
+          option.then(turn.check, script.command(_, launcher, door))
+        }
+        let script = fn() { script.run(turn, launcher, door) }
         work(
           send,
           turn,
           personal.assignment(tool_send, turn, launcher, door),
-          settings,
+          Settings(..settings, check:, script:),
         )
       }
       commands.end(door)
@@ -125,7 +148,7 @@ pub fn run_with(
 fn conduct(
   send: Send,
   turn: Turn,
-  silence: fn() -> Result(Nil, Nil),
+  silence: fn() -> Result(Nil, sandbox.NotSilent),
   work: fn(Send) -> End,
 ) -> End {
   let gives_up_claim = fn(end) { end == Handoff || end == Waiting }
@@ -144,7 +167,7 @@ fn conduct(
     Stopped ->
       case silence() {
         Ok(Nil) -> confirm(send, turn)
-        Error(Nil) -> Unconfirmed
+        Error(_) -> Unconfirmed
       }
     Answered | Handoff | Waiting | Failed(_) | ClaimLost | Unconfirmed -> end
   }
@@ -182,28 +205,43 @@ fn work(
       context_window: 0,
       max_output_tokens: 0,
     )
-  case opened(send, turn, assignment, config) {
-    Ok(entries) -> continue(send, turn, assignment, config, entries, settings)
+  case opened(send, turn, assignment, config, settings.script) {
+    Ok(#(entries, None)) ->
+      continue(send, turn, assignment, config, entries, settings)
+    Ok(#(entries, Some(text))) -> {
+      use <- answer(send, turn, assignment, entries, text, settings.check)
+      // A correction came while the script ran: the model reads it.
+      continue(send, turn, assignment, config, entries, settings)
+    }
     Error(error) -> without_journal(send, turn, error)
   }
 }
 
-/// The journal of the turn. A new turn gets its first messages.
+/// The journal of the turn. A new turn gets its first messages, and runs its
+/// script before them. With them comes the answer of a script that leaves the
+/// model nothing to do.
 fn opened(
   send: Send,
   turn: Turn,
   assignment: Assignment,
   config: agent_loop.TurnConfig,
-) -> Result(List(TurnEntry), PortError) {
+  script: fn() -> script.Scripted,
+) -> Result(#(List(TurnEntry), Option(String)), PortError) {
   use entries <- result.try(journal.read(send, turn))
   assignment.journal_read(entries)
   case entries {
     [] -> {
-      let opening = list.map(assignment.opening, agent_loop.said)
+      let #(more, answer) = case script() {
+        script.NoScript -> #([], None)
+        script.Nothing(answer:) -> #([], Some(answer))
+        script.Something(note:) -> #([agent_loop.user_message(note)], None)
+      }
+      let opening =
+        list.map(list.append(assignment.opening, more), agent_loop.said)
       journal.record(send, turn, 0, opening, journal.Opening(config), [])
-      |> result.replace(opening)
+      |> result.replace(#(opening, answer))
     }
-    [_, ..] -> Ok(entries)
+    [_, ..] -> Ok(#(entries, None))
   }
 }
 
@@ -262,13 +300,20 @@ fn continue(
         }
       },
       steering: fn() { journal.steering(send, turn) },
-      finish_batches: settings.finish_batches,
+      steer_policy: settings.steer_policy,
     )
   let result = agent_loop.run_turn(ports, config, entries)
   case result.end {
     agent_loop.TurnFinished(text) -> {
       use <- bool.guard(settings.draining(), Handoff)
-      use <- answer(send, turn, assignment, result.entries, text)
+      use <- answer(
+        send,
+        turn,
+        assignment,
+        result.entries,
+        text,
+        settings.check,
+      )
       continue(send, turn, assignment, config, result.entries, settings)
     }
     agent_loop.TurnBudgetExhausted(code) -> give_up(send, turn, code)
@@ -298,13 +343,15 @@ fn answer(
   assignment: Assignment,
   entries: List(TurnEntry),
   text: String,
+  check: fn() -> Option(hub_client.Checked),
   resume: fn() -> End,
 ) -> End {
   let pending = agent_loop.denied("steering_pending")
   case assignment.answer(entries, text) {
-    Error(code) -> give_up(send, turn, code)
+    Error(no_answer) ->
+      give_up(send, turn, assignment.no_answer_code(no_answer))
     Ok(answer) ->
-      case hub_client.finish(send, turn, answer) {
+      case hub_client.finish(send, turn, answer, check: check()) {
         Ok(Nil) -> Answered
         // A correction arrived between the last poll and the finish.
         Error(error) if error == pending -> resume()
@@ -331,9 +378,9 @@ fn give_up(send: Send, turn: Turn, code: String) -> End {
 /// The end of a turn whose report did not succeed.
 fn ended_without(error: PortError, otherwise refused: fn() -> End) -> End {
   case agent_loop.denied_code(error) {
-    Error(Nil) -> Unconfirmed
-    Ok("claim_lost") -> ClaimLost
-    Ok("turn_stopped") -> Stopped
-    Ok(_) -> refused()
+    None -> Unconfirmed
+    Some("claim_lost") -> ClaimLost
+    Some("turn_stopped") -> Stopped
+    Some(_) -> refused()
   }
 }

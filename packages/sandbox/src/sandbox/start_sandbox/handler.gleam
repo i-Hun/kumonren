@@ -4,10 +4,10 @@
 
 import gleam/option.{None}
 import gleam/result
-import sandbox/catalog.{type Asked, type Misfit, Asked}
-import sandbox/domain.{type Allowed, type Name}
+import sandbox/domain.{type Allowed, type Asked, type Misfit, type Name, Asked}
 import sandbox/ports.{type Driver, type DriverError}
 
+/// Why the sandbox does not take commands yet.
 pub type Refusal {
   InvalidName
   /// It is still starting. Ask again.
@@ -30,6 +30,12 @@ pub fn handle(
   advance(driver, name, allowed, asked, looks)
 }
 
+/// How far one look at the sandbox came.
+type Progress {
+  Ready
+  Underway
+}
+
 fn advance(
   driver: Driver,
   name: Name,
@@ -47,27 +53,34 @@ fn advance(
     False -> Ok(Nil)
     True -> {
       use made <- result.try(driver.made(name) |> result.map_error(Driver))
-      catalog.fits(made, asked) |> result.map_error(Misfit)
+      domain.fits(made, asked) |> result.map_error(Misfit)
     }
   })
-  let done = fn(change) { result.replace(change, False) }
-  let ready = case state {
-    domain.Running -> driver.refresh(name, allowed)
-    domain.Changing -> Ok(False)
+  let done = fn(change) { result.replace(change, Underway) }
+  let progress = case state {
+    domain.Running ->
+      driver.refresh(name, allowed)
+      |> result.map(fn(hosts) {
+        case hosts {
+          ports.HostsInForce -> Ready
+          ports.HostsPending -> Underway
+        }
+      })
+    domain.Changing -> Ok(Underway)
     domain.Absent -> driver.create(name, allowed, asked) |> done
     domain.Stopped -> driver.start(name, asked) |> done
     domain.Broken -> driver.stop(name) |> done
   }
-  use ready <- result.try(case ready {
+  use progress <- result.try(case progress {
     // Someone else changed it after the look, so this change no longer fits.
-    Error(ports.NotRunning) -> Ok(False)
+    Error(ports.NotRunning) -> Ok(Underway)
     Ok(_) | Error(ports.Unavailable(_)) | Error(ports.Refused(_)) ->
-      ready |> result.map_error(Driver)
+      progress |> result.map_error(Driver)
   })
-  case ready {
-    True -> Ok(Nil)
-    False if looks <= 1 -> Error(NotReady)
-    False -> {
+  case progress {
+    Ready -> Ok(Nil)
+    Underway if looks <= 1 -> Error(NotReady)
+    Underway -> {
       driver.wait()
       advance(driver, name, allowed, asked, looks - 1)
     }

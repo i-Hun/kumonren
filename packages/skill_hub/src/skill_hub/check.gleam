@@ -8,7 +8,7 @@
 import gleam/bool
 import gleam/dict
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import skill_hub/agent
@@ -34,21 +34,32 @@ const path_characters =
 
 /// A list of what is allowed, not of what is dangerous: nobody can name every
 /// format that some program would run.
-const formats = ["md", "txt", "csv", "tsv", "json", "yaml", "yml", "toml", "xml"]
+pub const formats = [
+  "md",
+  "txt",
+  "csv",
+  "tsv",
+  "json",
+  "yaml",
+  "yml",
+  "toml",
+  "xml",
+]
 
 /// The files of a stored version. A text that is not a skill has no files.
 pub fn files(text: String) -> List(File) {
   bundle.decode(text) |> result.unwrap([])
 }
 
-/// The agent in the files of a version that passed the check.
-pub fn agent_of(files: List(File)) -> Result(Agent, Nil) {
+/// The agent in the files of a version that passed the check, unless it is a
+/// skill.
+pub fn agent_of(files: List(File)) -> Option(Agent) {
   case files {
     [file] if file.path == agent_file ->
       agent.read(file.text)
       |> result.map(fn(found) { found.1 })
-      |> result.replace_error(Nil)
-    _ -> Error(Nil)
+      |> option.from_result
+    _ -> None
   }
 }
 
@@ -68,15 +79,16 @@ pub fn text(
         Error(findings), _ -> Error(list.append(findings, unknown))
       }
     }
-    Error(Nil) -> Error([Finding("", NotASkill)])
+    Error(bundle.NotABundle(_)) | Error(bundle.OtherFormat(_)) ->
+      Error([Finding("", NotASkill)])
   }
 }
 
 /// Nothing for a skill, or for a file that is no agent for another reason.
 fn not_offered(files: List(File), offered: Offered) -> List(Finding) {
   case agent_of(files) {
-    Error(Nil) -> []
-    Ok(agent) -> {
+    None -> []
+    Some(agent) -> {
       let unknown = fn(name, known, problem) {
         case name {
           Some(name) ->
@@ -158,11 +170,16 @@ fn taken(files: List(File)) -> List(Finding) {
 }
 
 fn file(file: File) -> List(Finding) {
+  list.map(problems(file), Finding(file.path, _))
+}
+
+/// What is wrong with one file, whatever else there is.
+pub fn problems(file: File) -> List(Problem) {
   [path(file.path), format(file.path), content(file.text)]
   |> list.filter_map(fn(checked) {
     case checked {
       Ok(Nil) -> Error(Nil)
-      Error(problem) -> Ok(Finding(file.path, problem))
+      Error(problem) -> Ok(problem)
     }
   })
 }

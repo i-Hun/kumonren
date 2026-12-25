@@ -22,10 +22,18 @@ fn turn(
   ))
 }
 
-fn claimed(state: domain.State, live: Bool) -> Option(decisions.TurnContent) {
+fn claimed(
+  state: domain.State,
+  lease: decisions.Lease,
+) -> Option(decisions.TurnContent) {
   turn(
     state,
-    Some(Current(key: "worker-2", number: 2, live:, may_interrupt: True)),
+    Some(Current(
+      key: "worker-2",
+      number: 2,
+      lease:,
+      interruption: decisions.InTime,
+    )),
   )
 }
 
@@ -45,8 +53,8 @@ pub fn after_stop_the_engine_may_write_nothing_test() -> Nil {
   let assert Ok(fail) = domain.fail("t-1", 2, "engine_crashed")
   let assert Ok(renew) = domain.renew("t-1", 2, 60)
   use state <- list.each([domain.Stopping, domain.Stopped])
-  use live <- list.each([True, False])
-  let content = claimed(state, live)
+  use lease <- list.each([decisions.Live, decisions.Expired])
+  let content = claimed(state, lease)
   assert decisions.standing(content, 2) == Error(domain.TurnStopped)
   assert decisions.decide_complete(complete, content)
     == decisions.CompleteRefuse(domain.TurnStopped)
@@ -59,28 +67,28 @@ pub fn after_stop_the_engine_may_write_nothing_test() -> Nil {
 pub fn an_engine_without_the_claim_is_not_told_about_stop_test() -> Nil {
   assert decisions.standing(turn(domain.Stopped, None), 2)
     == Error(domain.NotClaimed)
-  assert decisions.standing(claimed(domain.Stopping, True), 1)
+  assert decisions.standing(claimed(domain.Stopping, decisions.Live), 1)
     == Error(domain.ClaimLost)
 }
 
 pub fn stop_waits_only_for_a_live_engine_test() -> Nil {
   let decide = fn(content) { decisions.decide_stop(stop("s-1"), content) }
-  assert decide(claimed(domain.Running, True)) == decisions.StopAsk
-  assert decide(claimed(domain.Stopping, True))
+  assert decide(claimed(domain.Running, decisions.Live)) == decisions.StopAsk
+  assert decide(claimed(domain.Stopping, decisions.Live))
     == decisions.StopReplay(domain.StopAsked)
   use state <- list.each([domain.Running, domain.Stopping])
-  assert decide(claimed(state, False)) == decisions.StopNow
+  assert decide(claimed(state, decisions.Expired)) == decisions.StopNow
   assert decide(turn(state, None)) == decisions.StopNow
 }
 
 pub fn stop_of_an_ended_turn_changes_nothing_test() -> Nil {
   let decide = fn(content) { decisions.decide_stop(stop("s-1"), content) }
-  use live <- list.each([True, False])
-  assert decide(claimed(domain.Stopped, live))
+  use lease <- list.each([decisions.Live, decisions.Expired])
+  assert decide(claimed(domain.Stopped, lease))
     == decisions.StopReplay(domain.StoppedNow)
-  assert decide(claimed(done, live))
+  assert decide(claimed(done, lease))
     == decisions.StopRefuse(domain.TurnFinished)
-  assert decide(claimed(failed, live))
+  assert decide(claimed(failed, lease))
     == decisions.StopRefuse(domain.TurnFinished)
 }
 
@@ -94,7 +102,8 @@ pub fn a_turn_of_another_session_is_unknown_test() -> Nil {
     done,
     failed,
   ])
-  assert decisions.decide_stop(stop("s-2"), claimed(state, True)) == unknown
+  assert decisions.decide_stop(stop("s-2"), claimed(state, decisions.Live))
+    == unknown
 }
 
 pub fn the_engine_confirms_only_a_stop_of_its_own_claim_test() -> Nil {
@@ -106,16 +115,16 @@ pub fn the_engine_confirms_only_a_stop_of_its_own_claim_test() -> Nil {
   assert decisions.decide_confirm(confirm(2), turn(domain.Stopped, None))
     == refuse(domain.NotClaimed)
   // The engine says that it stopped, so its lease does not matter.
-  use live <- list.each([True, False])
-  assert decisions.decide_confirm(confirm(2), claimed(domain.Stopping, live))
+  use lease <- list.each([decisions.Live, decisions.Expired])
+  assert decisions.decide_confirm(confirm(2), claimed(domain.Stopping, lease))
     == decisions.ConfirmWrite
-  assert decisions.decide_confirm(confirm(2), claimed(domain.Stopped, live))
+  assert decisions.decide_confirm(confirm(2), claimed(domain.Stopped, lease))
     == decisions.ConfirmReplay
-  assert decisions.decide_confirm(confirm(2), claimed(domain.Running, live))
+  assert decisions.decide_confirm(confirm(2), claimed(domain.Running, lease))
     == refuse(domain.StopNotRequested)
-  assert decisions.decide_confirm(confirm(2), claimed(done, live))
+  assert decisions.decide_confirm(confirm(2), claimed(done, lease))
     == refuse(domain.TurnFinished)
-  assert decisions.decide_confirm(confirm(2), claimed(failed, live))
+  assert decisions.decide_confirm(confirm(2), claimed(failed, lease))
     == refuse(domain.TurnFinished)
   use state <- list.each([
     domain.Running,
@@ -124,16 +133,16 @@ pub fn the_engine_confirms_only_a_stop_of_its_own_claim_test() -> Nil {
     done,
     failed,
   ])
-  assert decisions.decide_confirm(confirm(1), claimed(state, live))
+  assert decisions.decide_confirm(confirm(1), claimed(state, lease))
     == refuse(domain.ClaimLost)
 }
 
 pub fn only_a_silent_engine_is_closed_for_test() -> Nil {
-  assert decisions.closes(claimed(domain.Stopping, False))
+  assert decisions.closes(claimed(domain.Stopping, decisions.Expired))
   assert decisions.closes(turn(domain.Stopping, None))
   assert !decisions.closes(None)
-  assert !decisions.closes(claimed(domain.Stopping, True))
+  assert !decisions.closes(claimed(domain.Stopping, decisions.Live))
   use state <- list.each([domain.Running, domain.Stopped, done, failed])
-  use live <- list.each([True, False])
-  assert !decisions.closes(claimed(state, live))
+  use lease <- list.each([decisions.Live, decisions.Expired])
+  assert !decisions.closes(claimed(state, lease))
 }

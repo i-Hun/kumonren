@@ -7,6 +7,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import sandbox/domain.{type Name}
 
+/// The books of one launcher, which it loses with a restart.
 pub opaque type Ledger {
   Ledger(
     idle_ms: Int,
@@ -27,9 +28,21 @@ type Usage {
   )
 }
 
+/// Why no command may begin.
+pub type NoEntry {
+  BeingStopped(Name)
+}
+
+/// Why a sandbox may not be stopped.
+pub type NotIdle {
+  NeededUntil(ms: Int)
+}
+
 /// Stands for all commands of a sandbox that an earlier launcher may have left.
 const inherited_command = 0
 
+/// Until `longest_ms` have passed, every sandbox may still run a command of an
+/// earlier launcher.
 pub fn new(
   idle_ms idle_ms: Int,
   longest_ms longest_ms: Int,
@@ -65,9 +78,9 @@ pub fn begin(
   ledger: Ledger,
   name: Name,
   latest latest: Int,
-) -> Result(#(Ledger, Int), Nil) {
+) -> Result(#(Ledger, Int), NoEntry) {
   case is_stopping(ledger, name) {
-    True -> Error(Nil)
+    True -> Error(BeingStopped(name))
     False -> {
       let usage = usage(ledger, name)
       let open = dict.insert(usage.open, ledger.next, latest)
@@ -77,6 +90,7 @@ pub fn begin(
   }
 }
 
+/// The command with this number has ended, so the idle time begins now.
 pub fn finish(ledger: Ledger, name: Name, number: Int, now now: Int) -> Ledger {
   let usage = usage(ledger, name)
   // The command ran, so what was reserved for a start is not needed.
@@ -85,10 +99,15 @@ pub fn finish(ledger: Ledger, name: Name, number: Int, now now: Int) -> Ledger {
 
 /// Takes the sandbox for a stop if nobody has needed it for long enough. Until
 /// `release` it lets no command in.
-pub fn claim(ledger: Ledger, name: Name, now now: Int) -> Result(Ledger, Nil) {
+pub fn claim(
+  ledger: Ledger,
+  name: Name,
+  now now: Int,
+) -> Result(Ledger, NotIdle) {
   let idle = fn(usage) { needed_until(usage) + ledger.idle_ms <= now }
-  case idle(usage(ledger, name)) {
-    False -> Error(Nil)
+  let usage = usage(ledger, name)
+  case idle(usage) {
+    False -> Error(NeededUntil(needed_until(usage)))
     True ->
       Ok(Ledger(..ledger, sandboxes: kept(ledger, idle), stopping: Some(name)))
   }
@@ -103,10 +122,12 @@ fn kept(ledger: Ledger, idle: fn(Usage) -> Bool) -> Dict(Name, Usage) {
   }
 }
 
+/// The stop was made or failed. Commands are let in again.
 pub fn release(ledger: Ledger) -> Ledger {
   Ledger(..ledger, stopping: None)
 }
 
+/// Whether the sandbox is claimed for a stop at this moment.
 pub fn is_stopping(ledger: Ledger, name: Name) -> Bool {
   ledger.stopping == Some(name)
 }

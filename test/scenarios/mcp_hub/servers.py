@@ -12,7 +12,8 @@ HOST = "http://mcp-servers:8080"
 def server(path, protocol, tools):
     """The text to publish. `tools` are names and modes."""
     return json.dumps({
-        "url": f"{HOST}/{path}", "protocol": protocol, "description": "Customers",
+        "url": f"{HOST}/{path}", "protocol": protocol, "key": "shared",
+        "description": "Customers",
         "tools": [{"name": name, "description": f"The tool {name} for customers",
                    "input_schema": {"type": "object"}, "mode": mode,
                    "output_schema": OUTPUT if name in NAMES else {"type": "string"}}

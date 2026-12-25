@@ -20,7 +20,7 @@ pub fn confirm_refusals_test() -> Nil {
       turns,
       claim_key: support.fresh("worker"),
       lease_seconds: 60,
-      sandboxed: False,
+      sandboxes: sessions.without_sandboxes,
     )
   // An engine cannot end the turn as stopped on its own.
   assert confirm(turn_id, 1) == Error(sessions.StopNotRequested)

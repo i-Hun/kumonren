@@ -4,6 +4,8 @@ insert into usage.charge (
   model_actual,
   input_tokens,
   output_tokens,
-  cost_micro
+  cost_micro,
+  cached_input_tokens,
+  cache_write_tokens
 )
-values ($1, $2, $3, $4, $5);
+values ($1, $2, $3, $4, $5, $6, $7);

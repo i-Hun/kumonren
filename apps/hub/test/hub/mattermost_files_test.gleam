@@ -38,20 +38,21 @@ fn pass(
   hub: Hub,
   person: Person,
   posts: List(mattermost.Post),
-  file: Result(Option(BitArray), String),
+  file: Result(Option(BitArray), mattermost.ApiFailure),
   takes: fn(String) -> Bool,
 ) -> List(Seen) {
   let seen: Subject(Seen) = process.new_subject()
   let own = person.channel.id
   let api =
     mattermost.Api(
+      surface: mattermost.on_mattermost,
       me: fn() { Ok(mattermost_support.bot) },
       channels: fn() { Ok([mattermost_support.newer(person.channel)]) },
       posts: fn(_, _) { Ok(posts) },
       send: fn(channel, text, files) {
         // A test that left a result waiting has a channel of its own.
         case channel == own {
-          True -> process.send(seen, Said(text, files))
+          True -> process.send(seen, Said(text, list.map(files, id_of)))
           False -> Nil
         }
         Ok(Nil)
@@ -64,15 +65,22 @@ fn pass(
         case takes(name) {
           True -> {
             process.send(seen, Uploaded(channel, name, content))
-            Ok(name)
+            Ok(mattermost.Stored(name))
           }
-          False -> Error("status 413")
+          False -> Error(mattermost.refused(413))
         }
       },
     )
   let bot = Mattermost(store: hub.store, api:)
   poller.pass(Context(..hub.context, mattermost: Some(bot)))
   mattermost_support.drain(seen)
+}
+
+fn id_of(file: mattermost.Upload) -> String {
+  case file {
+    mattermost.Stored(id:) -> id
+    mattermost.Held(name:, ..) -> name
+  }
 }
 
 fn everything(_name: String) -> Bool {
@@ -103,7 +111,7 @@ pub fn the_files_of_a_post_go_to_the_agent_with_its_text_test() -> Nil {
     ])
   // The files are kept, and then the message is not: the post comes again.
   let busy =
-    Context(..hub.context, accept_message: fn(_, _, _, _) {
+    Context(..hub.context, accept_with_choice: fn(_, _, _, _, _) {
       Error(sessions.TryAgain)
     })
   let busy = Hub(..hub, context: busy)
@@ -120,6 +128,54 @@ pub fn the_files_of_a_post_go_to_the_agent_with_its_text_test() -> Nil {
       "\n[attached file " <> file.id <> ": " <> file.name <> ", 6 bytes]"
     })
   assert entry.text == "What is in them?\n" <> string.concat(lines)
+}
+
+pub fn an_attachment_never_supplies_a_model_or_the_directive_newline_test() -> Nil {
+  use hub <- with_hub
+  let hub = mattermost_support.with_models(hub)
+  let person = mattermost_support.linked(hub)
+  let file = mattermost.File("f1", "model: studio", 6)
+  use message <- list.each([
+    "",
+    "model: studio",
+    "model: studio\n",
+    "model: missing\nRead",
+  ])
+  let post = with_files(person, message, [file])
+  let assert [Said(text, [])] =
+    pass(hub, person, [post], Error(mattermost.refused(500)), everything)
+  assert string.contains(text, "Not accepted:")
+  assert mattermost.is_handled(hub.store, post.id) == Ok(True)
+  assert kept(hub, person) == []
+  assert mattermost_support.entries(hub, person) == []
+}
+
+pub fn the_choice_precedes_the_text_and_files_of_a_post_test() -> Nil {
+  use hub <- with_hub
+  let hub = mattermost_support.with_models(hub)
+  let person = mattermost_support.linked(hub)
+  let post =
+    with_files(person, "model: studio\nRead", [
+      mattermost.File("f1", "a.csv", 6),
+    ])
+  assert pass(hub, person, [post], Ok(Some(content)), everything)
+    == [Fetched("f1")]
+  let assert [entry] = mattermost_support.entries(hub, person)
+  let assert [file] = kept(hub, person)
+  assert entry.text
+    == "Read\n\n[attached file " <> file.id <> ": a.csv, 6 bytes]"
+  let id = mattermost_support.session(hub, person)
+  assert sessions.session_model(hub.db, session_id: id) == Ok(Some("studio"))
+  let change =
+    with_files(person, "model: " <> support.model <> "\nRead", post.files)
+  let assert [Said(text, [])] =
+    pass(hub, person, [change], Error(mattermost.refused(500)), everything)
+  assert string.contains(text, "cannot change")
+  let follow = with_files(person, "", [mattermost.File("f2", "b.csv", 6)])
+  assert pass(hub, person, [follow], Ok(Some(content)), everything)
+    == [Fetched("f2")]
+  let assert [_, second] = mattermost_support.entries(hub, person)
+  assert string.starts_with(second.text, "[attached file ")
 }
 
 pub fn a_post_may_be_a_file_and_nothing_else_test() -> Nil {
@@ -181,12 +237,35 @@ pub fn a_file_that_cannot_be_fetched_now_keeps_the_post_test() -> Nil {
   let at = fn(seconds) {
     let clock = identity.clock(now: fn() { post.create_at / 1000 + seconds })
     let context = Context(..hub.context, clock:)
-    pass(Hub(..hub, context:), person, [post], Error("timeout"), everything)
+    pass(
+      Hub(..hub, context:),
+      person,
+      [post],
+      Error(mattermost.refused(500)),
+      everything,
+    )
   }
   assert at(300) == [Fetched("f1")]
   assert mattermost.is_handled(hub.store, post.id) == Ok(False)
   let assert [Fetched("f1"), Said(text:, files: [])] = at(301)
   assert string.contains(text, "cannot be read")
+  assert mattermost.is_handled(hub.store, post.id) == Ok(True)
+}
+
+/// The next post may be a yes that somebody waits for.
+pub fn a_bucket_that_is_away_keeps_the_post_no_longer_test() -> Nil {
+  use hub <- with_hub
+  let person = mattermost_support.linked(hub)
+  let post = with_files(person, "Read", [mattermost.File("f1", "a.csv", 6)])
+  let bucket = support.configuration().bucket
+  let at = fn(seconds) {
+    let clock = identity.clock(now: fn() { post.create_at / 1000 + seconds })
+    let context = Context(..hub.context, clock:, bucket:)
+    pass(Hub(..hub, context:), person, [post], Ok(Some(content)), everything)
+  }
+  assert at(300) == [Fetched("f1")]
+  let assert [Fetched("f1"), Said(text:, files: [])] = at(301)
+  assert string.contains(text, "could not be kept")
   assert mattermost.is_handled(hub.store, post.id) == Ok(True)
 }
 

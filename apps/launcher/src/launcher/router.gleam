@@ -12,6 +12,8 @@ import launcher/operation.{type Access, type Action, type Allowance}
 import sandbox.{type Output, type Refusal, type State}
 import wisp.{type Request, type Response}
 
+/// The operations of the driver by the name of a sandbox. `token` is that of
+/// the hub.
 pub type Context {
   Context(
     start: fn(String, Allowance) -> Result(Nil, Refusal),
@@ -19,6 +21,8 @@ pub type Context {
     remove: fn(String) -> Result(Nil, Refusal),
     state: fn(String) -> Result(State, Refusal),
     run: fn(String, String, Int, Allowance) -> Result(Output, Refusal),
+    /// Whether whoever runs the sandboxes answers, for the probes.
+    ready: fn() -> Result(Nil, Refusal),
     token: String,
     hub_url: String,
   )
@@ -26,6 +30,8 @@ pub type Context {
 
 const body_limit = 1_000_000
 
+/// Every route but `readyz` needs a token. Only the one of the hub may delete a
+/// sandbox.
 pub fn handle(request: Request, context: Context) -> Response {
   use <- wisp.log_request(request)
   use <- wisp.rescue_crashes
@@ -103,9 +109,8 @@ fn carries(request: Request, token: String) -> Bool {
   )
 }
 
-/// Ready means that whoever runs the sandboxes answers, for any name.
 fn ready(context: Context) -> Response {
-  case context.state("ready") {
+  case context.ready() {
     Ok(_) -> wisp.ok()
     Error(refusal) -> refuse(refusal)
   }
@@ -155,8 +160,8 @@ fn run(
       use output <- execute(context, access, operation.Command, driver)
       answer(200, [
         #("exit_code", json.int(output.exit_code)),
-        #("timed_out", json.bool(output.timed_out)),
-        #("cut", json.bool(output.cut)),
+        #("timed_out", json.bool(output.ending == sandbox.TimedOut)),
+        #("cut", json.bool(output.extent == sandbox.Cut)),
         #("output", json.string(output.text)),
       ])
     }

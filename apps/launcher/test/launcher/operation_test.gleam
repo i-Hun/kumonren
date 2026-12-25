@@ -23,7 +23,7 @@ import wisp/simulate
 
 const token = "testtesttesttesttesttesttesttest"
 
-const output = sandbox.Output("text", 0, False, False)
+const output = sandbox.Output("text", 0, sandbox.Exited, sandbox.Whole)
 
 type Event {
   Admit(id: String, action: String, proof: String)
@@ -114,6 +114,7 @@ fn context(events: Subject(Event), admit: Int, finish: Int) -> Context {
     remove: fn(_) { driver(events, "remove", Nil) },
     state: fn(_) { driver(events, "state", sandbox.Running) },
     run: fn(_, _, _, _) { driver(events, "command", output) },
+    ready: fn() { driver(events, "state", Nil) },
   )
 }
 

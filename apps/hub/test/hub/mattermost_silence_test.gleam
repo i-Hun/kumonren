@@ -8,6 +8,7 @@ import hub/away_support
 import hub/company_people
 import hub/context.{Context}
 import hub/mattermost/hold
+import hub/mattermost/log
 import hub/mattermost_support.{type Hub, Hub, Sent}
 import mattermost
 import people
@@ -133,11 +134,11 @@ pub fn a_message_that_waited_too_long_is_turned_away_test() -> Nil {
     let assert Some(bot) = hub.mattermost
     hold.decide(hub, bot, ada.channel, hello, ada.id, limit: 1)
   }
-  assert decide(away_support.later(hub, day)) == Error(Nil)
+  assert decide(away_support.later(hub, day)) == Error(log.Waiting)
   let assert [_] = mattermost_support.said(hub, ada)
   process.sleep(2100)
   // The silence is long, and this message is new.
-  assert decide(away_support.later(hub, 1)) == Error(Nil)
+  assert decide(away_support.later(hub, 1)) == Error(log.Waiting)
   let assert Ok(hold.TurnAway(reply:)) = decide(away_support.later(hub, day))
   assert string.contains(reply, "was not started")
   assert mattermost_support.said(hub, ada) == []
@@ -149,7 +150,7 @@ pub fn a_message_that_waited_too_long_is_turned_away_test() -> Nil {
     ))
     == Ok(hold.Start)
   away_support.time_passes()
-  assert decide(away_support.later(hub, day)) == Error(Nil)
+  assert decide(away_support.later(hub, day)) == Error(log.Waiting)
   away_support.give_grant(company, ada.id)
 }
 

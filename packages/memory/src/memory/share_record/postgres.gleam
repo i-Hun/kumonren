@@ -28,10 +28,11 @@ pub fn share(
       case found.rows {
         [row, ..] -> Ok(ports.Copy(row.record_id, domain.Repeated))
         // It was deleted in between.
-        [] -> Error(ports.StoreUnavailable)
+        [] -> Error(shared.no_answer())
       }
     }
     _ -> {
+      use _ <- result.try(shared.mark_changed(tx, copy_id))
       use _ <- result.map(
         shared.log(tx, "memory.shared", by: person, record: copy_id, facts: [
           #("team", scope),

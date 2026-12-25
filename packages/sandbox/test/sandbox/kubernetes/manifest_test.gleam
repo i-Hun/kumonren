@@ -6,7 +6,6 @@ import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
-import sandbox/catalog
 import sandbox/domain
 import sandbox/kubernetes/manifest.{Settings}
 
@@ -34,7 +33,7 @@ fn look(object: Json, path: List(String), decoder: Decoder(a)) -> a {
 
 fn pod(path: List(String), decoder: Decoder(a)) -> a {
   look(
-    manifest.pod(settings(), name(), catalog.Asked(None, None)),
+    manifest.pod(settings(), name(), domain.Asked(None, None)),
     path,
     decoder,
   )
@@ -59,7 +58,7 @@ pub fn both_objects_carry_the_name_of_the_agent_test() -> Nil {
     let label = ["metadata", "labels", "kumonren.dev/sandbox"]
     assert look(object, label, decode.string) == "a-1"
   }
-  check(manifest.pod(settings(), name(), catalog.Asked(None, None)), "Pod")
+  check(manifest.pod(settings(), name(), domain.Asked(None, None)), "Pod")
   check(manifest.claim(settings(), name()), "PersistentVolumeClaim")
 }
 
@@ -163,10 +162,10 @@ pub fn claim_holds_the_disk_test() -> Nil {
 }
 
 pub fn a_named_image_and_size_replace_those_of_the_installation_test() -> Nil {
-  let data = catalog.Image("data", "registry/data@sha256:1")
-  let large = catalog.Size("large", 4, 8192)
+  let data = domain.AskedImage("data", "registry/data@sha256:1")
+  let large = domain.AskedSize("large", 4, 8192)
   let object =
-    manifest.pod(settings(), name(), catalog.Asked(Some(data), Some(large)))
+    manifest.pod(settings(), name(), domain.Asked(Some(data), Some(large)))
   let labelled = fn(key) {
     look(object, ["metadata", "labels", key], decode.string)
   }

@@ -6,10 +6,12 @@ import skill_hub/check
 import skill_hub/domain
 import skill_hub/ports
 
+/// A version in any state. Only the owner of the skill gets it.
 pub type Command {
   Command(skill: domain.Key, version: Int)
 }
 
+/// Without findings the version may be submitted.
 pub type Inspection {
   Inspection(
     sha256: String,
@@ -18,6 +20,7 @@ pub type Inspection {
   )
 }
 
+/// A text that this module did not write has no files here, only a finding.
 pub fn handle(
   store: ports.Store(refusal),
   command: Command,

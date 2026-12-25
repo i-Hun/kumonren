@@ -8,14 +8,15 @@
 
 import ffi
 import gleam/erlang/process.{type Subject}
+import gleam/int
 import gleam/otp/actor
 import gleam/otp/supervision.{type ChildSpecification}
-import gleam/result
 import sandbox/domain.{type Name}
 import sandbox/ports.{type Driver, type DriverError, Driver}
-import sandbox/stop_idle/handler.{Door}
-import sandbox/stop_idle/ledger.{type Ledger}
+import sandbox/stop_idle/handler.{Claimed, Door, InUse}
+import sandbox/stop_idle/ledger.{type Ledger, type NoEntry, BeingStopped}
 
+/// The name of the process that keeps the ledger.
 pub opaque type Watch {
   Watch(name: process.Name(Message))
 }
@@ -23,13 +24,21 @@ pub opaque type Watch {
 type Message {
   Need(Name)
   Starting(Name)
-  Begin(Name, latest_ms: Int, reply: Subject(Result(Int, Nil)))
+  Begin(Name, latest_ms: Int, reply: Subject(Result(Int, NoEntry)))
   Finish(Name, Int)
-  IsStopping(Name, reply: Subject(Bool))
-  Claim(Name, reply: Subject(Bool))
+  AskStop(Name, reply: Subject(Stop))
+  Claim(Name, reply: Subject(handler.Claim))
   Release
 }
 
+/// Whether the look for idle sandboxes is stopping one just now.
+type Stop {
+  UnderWay
+  NoStop
+}
+
+/// What one look did: each sandbox that it tried to stop, or why it could not
+/// look.
 pub type Report =
   Result(List(#(Name, Result(Nil, DriverError))), DriverError)
 
@@ -42,6 +51,7 @@ const spare_ms = 60_000
 /// How long a start may take. Until then nobody expects a command.
 const start_ms = 90_000
 
+/// Makes an atom, so call it once for a driver and never in a loop.
 pub fn new() -> Watch {
   Watch(process.new_name("sandbox_watch"))
 }
@@ -52,10 +62,10 @@ pub fn counted(watch: Watch, driver: Driver) -> Driver {
   Driver(
     ..driver,
     state: fn(name) {
-      case process.call(inbox(watch), answer_ms, IsStopping(name, _)) {
+      case process.call(inbox(watch), answer_ms, AskStop(name, _)) {
         // So a start waits for the end of this stop.
-        True -> Ok(domain.Changing)
-        False -> driver.state(name)
+        UnderWay -> Ok(domain.Changing)
+        NoStop -> driver.state(name)
       }
     },
     need: fn(name) { process.send(inbox(watch), Need(name)) },
@@ -70,7 +80,7 @@ pub fn counted(watch: Watch, driver: Driver) -> Driver {
     run: fn(name, command) {
       let latest_ms = domain.seconds(command) * 1000 + spare_ms
       case process.call(inbox(watch), answer_ms, Begin(name, latest_ms, _)) {
-        Error(Nil) -> Error(ports.NotRunning)
+        Error(BeingStopped(_)) -> Error(ports.NotRunning)
         Ok(number) -> {
           let outcome = driver.run(name, command)
           case outcome {
@@ -86,6 +96,7 @@ pub fn counted(watch: Watch, driver: Driver) -> Driver {
   )
 }
 
+/// Give it the plain driver, not the one from `counted`.
 pub fn supervised(
   watch: Watch,
   driver: Driver,
@@ -97,6 +108,22 @@ pub fn supervised(
   start(watch, driver, idle_ms:, every_ms:, report:)
 }
 
+/// Stops what was idle for so many seconds. Returns the driver that counts and
+/// the child to supervise.
+pub fn stopping(
+  driver: Driver,
+  after_seconds after_seconds: Int,
+  report report: fn(Report) -> Nil,
+) -> #(Driver, ChildSpecification(Nil)) {
+  let watch = new()
+  let idle_ms = after_seconds * 1000
+  let every_ms = int.clamp(idle_ms / 4, min: 1000, max: 60_000)
+  let child = supervised(watch, driver, idle_ms:, every_ms:, report:)
+  #(counted(watch, driver), child)
+}
+
+/// Linked to the caller, together with the process that looks for idle
+/// sandboxes.
 pub fn start(
   watch: Watch,
   driver: Driver,
@@ -148,21 +175,30 @@ fn answer(book: Ledger, message: Message, now: Int) -> Ledger {
           process.send(reply, Ok(number))
           book
         }
-        Error(Nil) -> {
-          process.send(reply, Error(Nil))
+        Error(BeingStopped(_) as reason) -> {
+          process.send(reply, Error(reason))
           book
         }
       }
     Finish(name, number) -> ledger.finish(book, name, number, now:)
-    IsStopping(name, reply:) -> {
-      process.send(reply, ledger.is_stopping(book, name))
+    AskStop(name, reply:) -> {
+      process.send(reply, case ledger.is_stopping(book, name) {
+        True -> UnderWay
+        False -> NoStop
+      })
       book
     }
-    Claim(name, reply:) -> {
-      let claimed = ledger.claim(book, name, now:)
-      process.send(reply, result.is_ok(claimed))
-      result.unwrap(claimed, book)
-    }
+    Claim(name, reply:) ->
+      case ledger.claim(book, name, now:) {
+        Ok(book) -> {
+          process.send(reply, Claimed)
+          book
+        }
+        Error(_) -> {
+          process.send(reply, InUse)
+          book
+        }
+      }
     Release -> ledger.release(book)
   }
 }

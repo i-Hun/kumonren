@@ -16,6 +16,7 @@ COMPOSE = HERE.parents[2] / "deploy/compose/compose.yaml"
 SECRETS = (
     "POSTGRES_PASSWORD", "KUMONREN_TOKEN", "LAUNCHER_TOKEN", "KUMONREN_ENGINE_TOKEN",
     "KUMONREN_TURN_KEY", "KUMONREN_MODEL_KEY", "KUMONREN_MCP_SECRET", "KUMONREN_MCP_SESSION_KEY",
+    "KUMONREN_GARAGE_KEY",
 )
 # A proxy of this computer must not get requests for 127.0.0.1.
 HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))

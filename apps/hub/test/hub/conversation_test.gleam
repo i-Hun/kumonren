@@ -211,6 +211,8 @@ pub fn a_paid_session_summary_survives_the_next_turn_test() -> Nil {
         output: "{\"content\":\"Blue\",\"reasoning\":\"private\",\"tool_calls\":[]}",
         input_tokens: 100,
         output_tokens: 10,
+        cached_input_tokens: 0,
+        cache_write_tokens: 0,
       ))
     })
   let ctx = Context(..personal(), input_tokens: 3000, provider: Some(provider))
@@ -286,6 +288,8 @@ pub fn a_paid_session_summary_survives_the_next_turn_test() -> Nil {
   assert messages(ready, "messages")
     == [
       history.Said(history.System("rules")),
+      history.Said(history.User("Read " <> session)),
+      history.Said(history.User("Only the colour")),
       history.Said(history.User("Summary of the earlier work:\nBlue")),
       history.Said(history.User(question)),
       history.Said(history.ModelReply("Because", "", [])),
@@ -307,6 +311,8 @@ pub fn a_paid_retry_after_a_later_cut_does_not_rewind_or_charge_test() -> Nil {
         output: "{\"content\":\"" <> text <> "\",\"tool_calls\":[]}",
         input_tokens: 100,
         output_tokens: 10,
+        cached_input_tokens: 0,
+        cache_write_tokens: 0,
       ))
     })
   let ctx = Context(..personal(), input_tokens: 3000, provider: Some(provider))

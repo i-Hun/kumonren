@@ -4,6 +4,7 @@ import gleam/result
 import memory/domain
 import memory/ports
 
+/// The original stays with the person. A repeat gives the copy that is there.
 pub fn handle(
   store: ports.Store,
   share: ports.NewShare,

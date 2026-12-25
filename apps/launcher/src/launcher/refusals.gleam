@@ -9,6 +9,7 @@ import gleam/list
 import gleam/otp/actor
 import gleam/otp/supervision.{type ChildSpecification}
 import gleam/time/timestamp
+import launcher/report
 import wisp
 
 /// `capacity` bounds what waits and what was told within the window.
@@ -23,7 +24,7 @@ const per_sandbox = 32
 
 /// Sandbox and host.
 pub type Report =
-  fn(String, String) -> Result(Nil, Nil)
+  fn(String, String) -> Result(Nil, report.Failure)
 
 pub opaque type Queue {
   Queue(name: process.Name(Message))
@@ -31,7 +32,7 @@ pub opaque type Queue {
 
 pub opaque type Message {
   Add(Key)
-  Sent(Result(Nil, Nil))
+  Sent(Result(Nil, report.Failure))
   Retry
 }
 
@@ -94,7 +95,7 @@ fn answer(
     Sent(Ok(Nil)) ->
       send(State(..state, pending: list.drop(state.pending, 1)), report)
     // To the back, so that one which the hub never takes does not hold the rest.
-    Sent(Error(Nil)) -> {
+    Sent(Error(_)) -> {
       let pending = case state.pending {
         [first, ..rest] -> list.append(rest, [first])
         [] -> []

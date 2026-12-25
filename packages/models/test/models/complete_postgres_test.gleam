@@ -7,6 +7,7 @@ import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import models
+import models/complete/retry
 import models/domain
 import models/ports
 import pog
@@ -80,6 +81,8 @@ fn answer() -> models.Answer {
     output: "hi",
     input_tokens: 5,
     output_tokens: 7,
+    cached_input_tokens: 0,
+    cache_write_tokens: 0,
   )
 }
 
@@ -181,6 +184,7 @@ fn saved_answer(answer: models.Answer) -> ports.SavedAnswer {
     output: answer.output,
     input_tokens: answer.input_tokens,
     output_tokens: answer.output_tokens,
+    cache: domain.no_cache,
   )
 }
 
@@ -272,7 +276,7 @@ pub fn answer_with_usage_is_charged_test() -> Nil {
     == Ok(Nil)
   let inbox: Subject(String) = process.new_subject()
   let provider = scripted(inbox, Ok(answer()))
-  let expected = domain.cost_micro(route, 5, 7)
+  let expected = domain.cost_micro(route, 5, 7, domain.no_cache)
   assert complete(meter, answers, provider, route, id, account, fresh("t"))
     == Ok(
       models.Completion(
@@ -294,6 +298,56 @@ pub fn answer_with_usage_is_charged_test() -> Nil {
   assert drift_of(db, account) == []
 }
 
+/// The replay reads the cached tokens from the saved answer and compares them
+/// with the stored charge, so one that lost them would be refused.
+pub fn a_replay_of_a_cached_call_settles_the_same_charge_test() -> Nil {
+  use db <- with_db
+  let store = usage.postgres(db)
+  let meter = models.meter(store)
+  let answers = models.postgres(db)
+  let assert Ok(route) =
+    models.caching(
+      allowed_route(),
+      cached_input_price: 1,
+      cache_write_price: 900_000,
+      hints: False,
+    )
+  let account = fresh("a")
+  assert usage.set_budget(
+      store,
+      account: account,
+      period: period,
+      limit_micro: 10 * maximum(route),
+    )
+    == Ok(Nil)
+  let inbox: Subject(String) = process.new_subject()
+  let cached =
+    models.Answer(
+      model: "model-a",
+      output: "hi",
+      input_tokens: 500,
+      output_tokens: 7,
+      cached_input_tokens: 300,
+      cache_write_tokens: 100,
+    )
+  let provider = scripted(inbox, Ok(cached))
+  let cost =
+    domain.cost_micro(
+      route,
+      500,
+      7,
+      domain.Cache(read_tokens: 300, write_tokens: 100),
+    )
+  let id = fresh("r")
+  let turn = fresh("t")
+  let first = complete(meter, answers, provider, route, id, account, turn)
+  let assert Ok(models.Completion(billing: models.Charged(charged), ..)) = first
+  assert charged == cost
+  assert complete(meter, answers, provider, route, id, account, turn) == first
+  assert calls(inbox) == ["send"]
+  assert drift_of(db, account) == []
+}
+
 pub fn a_saved_answer_is_replayed_without_another_send_test() -> Nil {
   use db <- with_db
   let store = usage.postgres(db)
@@ -304,7 +358,7 @@ pub fn a_saved_answer_is_replayed_without_another_send_test() -> Nil {
   let limit_micro = 10 * maximum(route)
   let id = fresh("r")
   let turn = fresh("t")
-  let expected = domain.cost_micro(route, 5, 7)
+  let expected = domain.cost_micro(route, 5, 7, domain.no_cache)
   assert usage.set_budget(
       store,
       account: account,
@@ -357,7 +411,9 @@ pub fn replaying_paid_answers_preserves_the_remaining_budget_test() -> Nil {
   let turn = fresh("t")
   let prefix = fresh("r") <> "-"
   let sent = process.new_subject()
-  let price = fn(tokens) { domain.cost_micro(route, 5, tokens) }
+  let price = fn(tokens) {
+    domain.cost_micro(route, 5, tokens, domain.no_cache)
+  }
   // The second reservation fits exactly.
   let limit = maximum(route) + price(1)
   assert usage.set_budget(store, account:, period:, limit_micro: limit)
@@ -418,7 +474,7 @@ pub fn an_answer_saved_before_settlement_is_settled_at_the_replay_test() -> Nil 
   let limit_micro = 10 * maximum(route)
   let id = fresh("r")
   let turn = fresh("t")
-  let expected = domain.cost_micro(route, 5, 7)
+  let expected = domain.cost_micro(route, 5, 7, domain.no_cache)
   assert usage.set_budget(
       store,
       account: account,
@@ -479,7 +535,7 @@ pub fn another_input_under_the_same_request_id_is_reused_test() -> Nil {
   let limit_micro = 10 * maximum(route)
   let id = fresh("r")
   let turn = fresh("t")
-  let expected = domain.cost_micro(route, 5, 7)
+  let expected = domain.cost_micro(route, 5, 7, domain.no_cache)
   assert usage.set_budget(
       store,
       account: account,
@@ -543,6 +599,8 @@ pub fn an_answer_without_usage_is_saved_and_stays_held_test() -> Nil {
       output: "hi",
       input_tokens: 0,
       output_tokens: 0,
+      cached_input_tokens: 0,
+      cache_write_tokens: 0,
     )
   let provider = scripted(inbox, Ok(made))
   let held =
@@ -580,7 +638,7 @@ pub fn a_wrong_model_answer_is_saved_and_mismatches_again_test() -> Nil {
   let limit_micro = 10 * maximum(route)
   let id = fresh("r")
   let turn = fresh("t")
-  let expected = domain.cost_micro(route, 5, 7)
+  let expected = domain.cost_micro(route, 5, 7, domain.no_cache)
   assert usage.set_budget(
       store,
       account: account,
@@ -595,6 +653,8 @@ pub fn a_wrong_model_answer_is_saved_and_mismatches_again_test() -> Nil {
       output: "hi",
       input_tokens: 5,
       output_tokens: 7,
+      cached_input_tokens: 0,
+      cache_write_tokens: 0,
     )
   let provider = scripted(inbox, Ok(wrong))
   let completed =
@@ -625,7 +685,7 @@ pub fn equal_requests_send_once_test() -> Nil {
   let limit_micro = 10 * maximum(route)
   let id = fresh("r")
   let turn = fresh("t")
-  let expected = domain.cost_micro(route, 5, 7)
+  let expected = domain.cost_micro(route, 5, 7, domain.no_cache)
   assert usage.set_budget(
       store,
       account: account,
@@ -746,6 +806,51 @@ pub fn a_turn_without_requests_left_sends_nothing_test() -> Nil {
   assert calls(inbox) == ["send", "send"]
 }
 
+/// Unlike a send without a settlement, this request has already been paid.
+pub fn a_settled_but_unsaved_answer_never_buys_a_second_attempt_test() -> Nil {
+  use db <- with_db
+  let store = usage.postgres(db)
+  let meter = models.meter(store)
+  let answers = models.postgres(db)
+  let unavailable =
+    ports.Answers(..answers, save: fn(_, _) { Error(ports.AnswersUnavailable) })
+  let route = allowed_route()
+  let account = fresh("a")
+  let turn = fresh("t")
+  let id = turn <> "/handoff-5"
+  let limit_micro = 10 * maximum(route)
+  assert usage.set_budget(store, account:, period:, limit_micro:) == Ok(Nil)
+  let sent = process.new_subject()
+  let provider =
+    models.provider(fn(request) {
+      process.send(sent, request.request_id)
+      Ok(answer())
+    })
+  let assert Ok(models.Completion(
+    billing: models.Charged(cost),
+    save_failure: Some(ports.AnswersUnavailable),
+    ..,
+  )) = complete(meter, unavailable, provider, route, id, account, turn)
+  assert answers.find(id) == Ok(None)
+  assert usage.turn_cost(db, turn) == Ok(usage.TurnCost(cost, 0))
+
+  // Advance only the age of the original send past the abandonment margin.
+  // Reservation, mark_sent and settlement still go through the real meter.
+  let aged =
+    ports.Meter(..meter, sent_age_ms: fn(key) {
+      case meter.sent_age_ms(key) {
+        Ok(age) if key == id -> Ok(age + retry.abandoned_after_ms(policy()) + 1)
+        other -> other
+      }
+    })
+  let replay = complete(aged, answers, provider, route, id, account, turn)
+  assert calls(sent) == [id]
+  assert usage.has_reservation(db, id <> "/2") == Ok(False)
+  assert usage.turn_cost(db, turn) == Ok(usage.TurnCost(cost, 0))
+  let assert Error(_) = replay
+  Nil
+}
+
 /// The hub died between the send and the settlement: the first reservation
 /// stays `sent` with its maximum, and the repeat pays under its own.
 pub fn a_repeat_of_an_abandoned_send_has_its_own_reservation_test() -> Nil {
@@ -784,7 +889,7 @@ pub fn a_repeat_of_an_abandoned_send_has_its_own_reservation_test() -> Nil {
   process.sleep(5100)
   let inbox: Subject(String) = process.new_subject()
   let provider = scripted(inbox, Ok(answer()))
-  let expected = domain.cost_micro(route, 5, 7)
+  let expected = domain.cost_micro(route, 5, 7, domain.no_cache)
   assert models.complete(
       meter,
       answers,

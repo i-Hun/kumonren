@@ -5,10 +5,13 @@ import sessions/domain
 import sessions/ports.{type StoreError, type TurnStore}
 import sessions/refusal.{type Refusal}
 
+/// The request as it came. `code` is a short word, never a text of the model.
 pub type Command {
   Command(turn_id: String, claim_number: Int, code: String)
 }
 
+/// Ends the turn while the claim is live. A repeat with the same code is no
+/// error.
 pub fn handle(
   store: TurnStore,
   command: Command,

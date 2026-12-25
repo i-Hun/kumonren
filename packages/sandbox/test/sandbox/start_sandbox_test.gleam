@@ -1,7 +1,6 @@
 import gleam/erlang/process
 import gleam/list
 import gleam/option.{None, Some}
-import sandbox/catalog
 import sandbox/domain.{type State}
 import sandbox/ports
 import sandbox/start_sandbox/handler
@@ -63,7 +62,10 @@ pub fn change_by_another_caller_is_not_a_failure_test() -> Nil {
 pub fn start_waits_until_the_hosts_of_today_hold_test() -> Nil {
   let world = support.world(domain.Running)
   let answers = process.new_subject()
-  list.each([Ok(False), Ok(False), Ok(True)], process.send(answers, _))
+  list.each(
+    [Ok(ports.HostsPending), Ok(ports.HostsPending), Ok(ports.HostsInForce)],
+    process.send(answers, _),
+  )
   let refresh = fn(_, _) {
     let assert Ok(answer) = process.receive(answers, 0)
     answer
@@ -76,7 +78,8 @@ pub fn start_waits_until_the_hosts_of_today_hold_test() -> Nil {
 
 pub fn a_sandbox_with_old_hosts_is_not_ready_test() -> Nil {
   let world = support.world(domain.Running)
-  let old = ports.Driver(..world.driver, refresh: fn(_, _) { Ok(False) })
+  let old =
+    ports.Driver(..world.driver, refresh: fn(_, _) { Ok(ports.HostsPending) })
   assert handler.handle(old, "a-1", None, support.nothing(), looks: 5)
     == Error(handler.NotReady)
   let lost = Error(ports.Unavailable("lost"))
@@ -116,13 +119,13 @@ pub fn driver_error_stays_typed_test() -> Nil {
     == Error(handler.Driver(ports.Unavailable("lost")))
 }
 
-fn asked(image: String) -> catalog.Asked {
-  catalog.Asked(Some(catalog.Image(image, "repository@sha256:1")), None)
+fn asked(image: String) -> domain.Asked {
+  domain.Asked(Some(domain.AskedImage(image, "repository@sha256:1")), None)
 }
 
 fn made_with(image: String, state: State) -> support.World {
   let world = support.world(state)
-  let made = fn(_) { Ok(Some(catalog.Made(Some(image), None))) }
+  let made = fn(_) { Ok(Some(domain.Made(Some(image), None))) }
   support.World(..world, driver: ports.Driver(..world.driver, made:))
 }
 
@@ -130,7 +133,7 @@ pub fn a_sandbox_of_another_image_is_refused_and_left_alone_test() -> Nil {
   use state <- list.each([domain.Running, domain.Stopped, domain.Changing])
   let world = made_with("data", state)
   assert handler.handle(world.driver, "a-1", None, asked("ops"), looks: 9)
-    == Error(handler.Misfit(catalog.OtherImage))
+    == Error(handler.Misfit(domain.OtherImage))
   assert support.calls(world) == []
 }
 
@@ -145,6 +148,6 @@ pub fn a_sandbox_of_the_image_asked_for_starts_test() -> Nil {
 pub fn what_another_caller_made_in_between_is_refused_test() -> Nil {
   let world = made_with("data", domain.Absent)
   assert handler.handle(world.driver, "a-1", None, asked("ops"), looks: 9)
-    == Error(handler.Misfit(catalog.OtherImage))
+    == Error(handler.Misfit(domain.OtherImage))
   assert support.calls(world) == ["create", "wait"]
 }

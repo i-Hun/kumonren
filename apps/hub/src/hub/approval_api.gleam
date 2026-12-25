@@ -16,8 +16,17 @@ import sessions
 import storage
 import wisp.{type Request, type Response}
 
+/// A question and a warning: an earlier send of the same tool in this turn may
+/// have arrived.
 pub type Card {
-  Card(question: approvals.Question, earlier_unknown: Bool)
+  Card(question: approvals.Question, earlier_calls: EarlierCalls)
+}
+
+/// The earlier calls of the same tool in the turn.
+pub type EarlierCalls {
+  /// One of them may have been sent.
+  OutcomeUnknown
+  OutcomesKnown
 }
 
 /// The question that this waiting turn shows, if it still takes an answer.
@@ -29,14 +38,26 @@ pub fn card(
   case question {
     None -> Ok(None)
     Some(question) -> {
-      use earlier <- result.map(approvals.earlier_unknown(
+      use unknown <- result.map(approvals.earlier_unknown(
         context.db,
         turn_id,
         tools(question),
         question.request_id,
       ))
-      Some(Card(question, earlier))
+      let earlier_calls = case unknown {
+        True -> OutcomeUnknown
+        False -> OutcomesKnown
+      }
+      Some(Card(question:, earlier_calls:))
     }
+  }
+}
+
+/// What the card asks, above the text that says it whole.
+pub fn title(question: approvals.Question) -> String {
+  case question.tool == caller.call_tools {
+    True -> "Allow these calls?"
+    False -> "Allow " <> question.tool <> "?"
   }
 }
 
@@ -48,6 +69,7 @@ fn tools(question: approvals.Question) -> List(String) {
   }
 }
 
+/// The arguments are the exact text that the yes is for, not JSON inside JSON.
 pub fn to_json(card: Card) -> json.Json {
   let question = card.question
   json.object([
@@ -56,7 +78,10 @@ pub fn to_json(card: Card) -> json.Json {
     #("arguments", json.string(question.arguments)),
     #("action_digest", json.string(question.action_digest)),
     #("expires_at", json.string(question.expires_at)),
-    #("earlier_outcome_unknown", json.bool(card.earlier_unknown)),
+    #(
+      "earlier_outcome_unknown",
+      json.bool(card.earlier_calls == OutcomeUnknown),
+    ),
   ])
 }
 
@@ -70,6 +95,7 @@ pub type Answer {
   )
 }
 
+/// The body has to name the action that the person saw by its digest.
 pub fn answer(request: Request, context: Context, to: Answer) -> Response {
   use body <- wisp.require_json(request)
   let decoder = {
@@ -79,16 +105,7 @@ pub fn answer(request: Request, context: Context, to: Answer) -> Response {
   }
   case decode.run(body, decoder) {
     Error(_) -> reply.problem("invalid_body", 422)
-    Ok(#(decision, digest)) ->
-      decide(context, to, decision, digest, fn(state, replayed) {
-        reply.ok(
-          [
-            #("state", json.string(state)),
-            #("replayed", json.bool(replayed)),
-          ],
-          200,
-        )
-      })
+    Ok(#(decision, digest)) -> decide(context, to, decision, digest)
   }
 }
 
@@ -98,13 +115,11 @@ pub type Failure {
   Question(approvals.Refusal)
 }
 
-/// The route and the page end here.
-pub fn decide(
+fn decide(
   context: Context,
   to: Answer,
   decision: String,
   digest: String,
-  done: fn(String, Bool) -> Response,
 ) -> Response {
   let chosen = case decision {
     "approve" -> Ok(#(approvals.Approve, "approved"))
@@ -115,7 +130,11 @@ pub fn decide(
     Error(Nil) -> reply.problem("invalid_body", 422)
     Ok(#(decision, state)) ->
       case settle(context, to, decision, digest) {
-        Ok(replayed) -> done(state, replayed)
+        Ok(effect) ->
+          reply.ok(
+            [#("state", json.string(state)), reply.replayed(effect)],
+            200,
+          )
         Error(Turn(refusal)) -> reply.refuse(refusal)
         Error(Question(refusal)) -> refused(refusal)
       }
@@ -124,13 +143,13 @@ pub fn decide(
 
 /// The answer of a person, from the web or from Mattermost. The answer and the
 /// end of the wait are stored together. A repeat of an answer changes nothing
-/// and gives `Ok(True)`.
+/// and gives `Ok(reply.Replayed)`.
 pub fn settle(
   context: Context,
   to: Answer,
   decision: approvals.Decision,
   digest: String,
-) -> Result(Bool, Failure) {
+) -> Result(reply.Effect, Failure) {
   let stored = {
     use tx <- storage.transaction(context.db, fn(failure) {
       NotStored(Question(unavailable(failure)))
@@ -155,8 +174,8 @@ pub fn settle(
     }
   }
   case stored {
-    Ok(Nil) -> Ok(False)
-    Error(Replayed) -> Ok(True)
+    Ok(Nil) -> Ok(reply.Applied)
+    Error(Replayed) -> Ok(reply.Replayed)
     Error(NotStored(failure)) -> {
       record_refusal(context, to, failure)
       Error(failure)

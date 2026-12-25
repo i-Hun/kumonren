@@ -4,28 +4,57 @@
 
 import ffi.{type Channel}
 import gleam/bit_array
-import gleam/bool
-import gleam/crypto
 import gleam/erlang/process
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None}
 import gleam/result
-import gleam/string
 import protobuf.{type Fields} as wire
-import sandbox/catalog.{type Asked, type Made}
 import sandbox/domain.{
-  type Allowed, type Command, type Denial, type Host, type Name, type Output,
-  type State,
+  type Allowed, type Asked, type Command, type Denial, type Host, type Made,
+  type Name, type Output, type State,
 }
 import sandbox/openshell/journal
+import sandbox/openshell/listing
 import sandbox/openshell/offers
 import sandbox/openshell/policy
 import sandbox/ports.{type Driver, type DriverError, Driver}
 import sandbox/script
 
+/// What all sandboxes have in common. They may reach `hosts` and nothing else.
 pub type Settings {
   Settings(image: String, memory_mb: Int, cpus: Int, hosts: List(Host))
+}
+
+/// Why there is no driver.
+pub type Failure {
+  ChannelNotOpened(ffi.GrpcOpenFailure)
+}
+
+pub fn failure_to_string(failure: Failure) -> String {
+  let ChannelNotOpened(reason) = failure
+  ffi.grpc_open_failure_to_string(reason)
+}
+
+/// The driver of the gateway at this address. The directory holds `ca.crt`,
+/// `tls.crt` and `tls.key`.
+pub fn connect(
+  host host: String,
+  port port: Int,
+  certificates directory: String,
+  settings settings: Settings,
+) -> Result(Driver, Failure) {
+  let certificates =
+    ffi.Certificates(
+      authority: directory <> "/ca.crt",
+      certificate: directory <> "/tls.crt",
+      key: directory <> "/tls.key",
+    )
+  use channel <- result.map(
+    ffi.open_grpc(name: "openshell", host:, port:, certificates:)
+    |> result.map_error(ChannelNotOpened),
+  )
+  driver(channel, settings)
 }
 
 const service = "/openshell.v1.OpenShell/"
@@ -37,32 +66,19 @@ const answer_ms = 30_000
 /// Added to the time of a command, for the way there and back.
 const spare_ms = 20_000
 
-/// OpenShell takes no longer name of a sandbox.
-const name_limit = 19
-
-/// Keeps the whole name of a sandbox whose name OpenShell cannot take.
-const name_label = "kumonren.dev/name"
-
-/// What OpenShell calls the sandbox of this name: the name itself, or the
-/// beginning of its hash when it is too long.
-pub fn called(name: Name) -> String {
-  let value = domain.value(name)
-  use <- bool.guard(string.length(value) <= name_limit, value)
-  let hash =
-    crypto.hash(crypto.Sha256, bit_array.from_string(value))
-    |> bit_array.base16_encode
-    |> string.lowercase
-  "h-" <> string.slice(hash, 0, name_limit - 2)
-}
-
+/// Nothing is sent before the first operation.
 pub fn driver(channel: Channel, settings: Settings) -> Driver {
   let change = fn(method, name, fields) {
-    ask(channel, method, [about(2), wire.text(1, called(name)), ..fields])
+    ask(channel, method, [
+      about(2),
+      wire.text(1, listing.called(name)),
+      ..fields
+    ])
     |> result.replace(Nil)
   }
   Driver(
     state: state(channel, _),
-    awake: fn() { names(channel, is_awake, <<>>, []) },
+    awake: fn() { names(channel, listing.is_awake, <<>>, []) },
     need: fn(_) { Nil },
     create: fn(name, allowed, asked) {
       create(channel, settings, name, allowed, asked)
@@ -72,7 +88,7 @@ pub fn driver(channel: Channel, settings: Settings) -> Driver {
     remove: fn(name) {
       let message = [
         about(2),
-        wire.text(1, called(name)),
+        wire.text(1, listing.called(name)),
         wire.flag(3, True),
       ]
       removal(send(channel, "DeleteSandbox", message))
@@ -116,24 +132,18 @@ fn about(field: Int) -> BitArray {
 }
 
 fn state(channel: Channel, name: Name) -> Result(State, DriverError) {
-  let message = [about(2), wire.text(1, called(name))]
+  let message = [about(2), wire.text(1, listing.called(name))]
   case send(channel, "GetSandbox", message) {
     Error(failure) -> expected(failure, status: 5, means: domain.Absent)
     Ok(fields) -> {
       // SandboxResponse.sandbox
       use sandbox <- result.try(inner(fields, 1))
-      observed(sandbox) |> result.replace_error(unreadable)
+      listing.observed(sandbox) |> result.replace_error(unreadable)
     }
   }
 }
 
 const unreadable = ports.Refused("unreadable sandbox")
-
-/// `Sandbox.status.phase`
-fn observed(sandbox: Fields) -> Result(State, Nil) {
-  use status <- result.map(wire.read(wire.get_bytes(sandbox, 3)))
-  phase(wire.get_number(status, 6))
-}
 
 /// The sandboxes in these states. `page` is the token of the page, empty for the
 /// first one.
@@ -146,71 +156,13 @@ fn names(
   let message = [about(4), wire.number(1, 1000), wire.bytes(2, page)]
   use fields <- result.try(ask(channel, "ListSandboxes", message))
   use found <- result.try(
-    read_names(fields, wanted) |> result.replace_error(unreadable),
+    listing.read_names(fields, wanted) |> result.replace_error(unreadable),
   )
   let found = list.append(before, found)
   // ListSandboxesResponse.next_page_token
   case wire.get_bytes(fields, 2) {
     <<>> -> Ok(found)
     page -> names(channel, wanted, page, found)
-  }
-}
-
-pub fn is_awake(state: State) -> Bool {
-  state != domain.Stopped
-}
-
-/// The names of the sandboxes in a `ListSandboxesResponse` that are in these
-/// states. One with a name that is not ours is none of our business.
-pub fn read_names(
-  fields: Fields,
-  wanted: fn(State) -> Bool,
-) -> Result(List(Name), Nil) {
-  let read = fn(sandbox) {
-    use sandbox <- result.try(wire.read(sandbox))
-    use metadata <- result.try(wire.read(wire.get_bytes(sandbox, 1)))
-    use state <- result.try(observed(sandbox))
-    use whole <- result.map(labelled(metadata))
-    #(whole, state)
-  }
-  use sandboxes <- result.map(wire.get_all(fields, 1) |> list.try_map(read))
-  use #(name, state) <- list.filter_map(sandboxes)
-  case wanted(state) {
-    True -> name
-    False -> Error(Nil)
-  }
-}
-
-/// The name of a sandbox from its `ObjectMeta`: the one in our label when its
-/// short form is the name of the sandbox, else the name of the sandbox. An
-/// inner error is a name that is not ours.
-fn labelled(metadata: Fields) -> Result(Result(Name, Nil), Nil) {
-  // ObjectMeta.labels
-  use labels <- result.map(wire.get_all(metadata, 4) |> list.try_map(wire.read))
-  let short = bit_array.to_string(wire.get_bytes(metadata, 2))
-  let whole = {
-    use label <- result.try(
-      list.find(labels, fn(label) {
-        wire.get_bytes(label, 1) == bit_array.from_string(name_label)
-      }),
-    )
-    use value <- result.try(bit_array.to_string(wire.get_bytes(label, 2)))
-    use name <- result.try(domain.name(value))
-    case Ok(called(name)) == short {
-      True -> Ok(name)
-      False -> Error(Nil)
-    }
-  }
-  result.lazy_or(whole, fn() { result.try(short, domain.name) })
-}
-
-/// `SandboxPhase`. The main process only sleeps, so its end is a failure too.
-fn phase(number: Int) -> State {
-  case number {
-    2 -> domain.Running
-    3 | 9 -> domain.Broken
-    7 | 12 -> domain.Stopped
-    _ -> domain.Changing
   }
 }
 
@@ -232,10 +184,10 @@ fn create(
     wire.bytes(7, policy.policy(domain.narrow(settings.hosts, allowed))),
     wire.texts(12, ["sleep", "infinity"]),
   ]
-  let short = called(name)
+  let short = listing.called(name)
   let whole = case short == domain.value(name) {
     True -> []
-    False -> [#(name_label, domain.value(name))]
+    False -> [#(listing.name_label, domain.value(name))]
   }
   let labels = case list.append(whole, offers.labels(asked)) {
     [] -> []
@@ -255,7 +207,7 @@ fn create(
 }
 
 fn made(channel: Channel, name: Name) -> Result(Option(Made), DriverError) {
-  let message = [about(2), wire.text(1, called(name))]
+  let message = [about(2), wire.text(1, listing.called(name))]
   case send(channel, "GetSandbox", message) {
     Error(failure) -> expected(failure, status: 5, means: None)
     Ok(fields) -> {
@@ -272,22 +224,25 @@ fn refresh(
   settings: Settings,
   name: Name,
   allowed: Allowed,
-) -> Result(Bool, DriverError) {
+) -> Result(ports.Hosts, DriverError) {
   let message = [
     about(10),
-    wire.text(1, called(name)),
+    wire.text(1, listing.called(name)),
     wire.bytes(2, policy.policy(domain.narrow(settings.hosts, allowed))),
   ]
   case send(channel, "UpdateConfig", message) {
     // Another caller changed it at the same time.
-    Error(failure) -> expected(failure, status: 10, means: False)
+    Error(failure) -> expected(failure, status: 10, means: ports.HostsPending)
     Ok(answer) -> {
-      let message = [about(2), wire.text(1, called(name))]
+      let message = [about(2), wire.text(1, listing.called(name))]
       use fields <- result.try(ask(channel, "GetSandbox", message))
       use sandbox <- result.try(inner(fields, 1))
       use status <- result.map(inner(sandbox, 3))
       // SandboxStatus.current_policy_version
-      wire.get_number(status, 7) >= wire.get_number(answer, 1)
+      case wire.get_number(status, 7) >= wire.get_number(answer, 1) {
+        True -> ports.HostsInForce
+        False -> ports.HostsPending
+      }
     }
   }
 }
@@ -299,7 +254,7 @@ fn denials(
 ) -> Result(List(Denial), DriverError) {
   let message = [
     about(6),
-    wire.text(1, called(name)),
+    wire.text(1, listing.called(name)),
     wire.bytes(103, journal.time(since)),
     // Not what the gateway itself writes about the sandbox.
     wire.text(4, "sandbox"),
@@ -319,7 +274,7 @@ fn run(
   let limit = seconds + 10
   let message = [
     about(12),
-    wire.text(1, called(name)),
+    wire.text(1, listing.called(name)),
     wire.texts(2, script.arguments(command, script: script.path)),
     wire.text(6, domain.text(command)),
     wire.bytes(105, wire.number(1, limit)),
@@ -335,12 +290,12 @@ fn run(
       with: journal.printed,
     )
   use printed <- result.try(printed |> result.map_error(driver_error))
-  bit_array.to_string(printed)
-  |> result.try(domain.read_output)
   // The sandbox died in the middle, so nobody knows what the command did.
-  |> result.replace_error(ports.Unavailable(
-    "the command ended without a result",
-  ))
+  let lost = ports.Unavailable("the command ended without a result")
+  use text <- result.try(
+    bit_array.to_string(printed) |> result.replace_error(lost),
+  )
+  domain.read_output(text) |> result.replace_error(lost)
 }
 
 fn ask(

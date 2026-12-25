@@ -3,7 +3,7 @@
 
 import gleam/dynamic/decode
 import gleam/erlang/process
-import gleam/http.{Delete, Get, Post}
+import gleam/http.{Delete, Get, Post, Put}
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
@@ -11,8 +11,7 @@ import gleam/string
 import hub/access
 import hub/config
 import hub/context.{type Context, Context}
-import hub/launcher_settings
-import hub/pages
+import hub/launcher_setting
 import hub/router
 import hub/session_api
 import hub/support
@@ -38,7 +37,7 @@ fn someone(name: String) -> Person {
   )
 }
 
-/// What the pages do with a message of a signed-in person.
+/// A message of a signed-in person, in their own sandbox.
 fn ask(
   ctx: Context,
   person: Person,
@@ -57,14 +56,7 @@ fn ask(
 fn read(ctx: Context, person: Person, name: String) -> #(Int, String) {
   let response = {
     use id <- access.require_conversation(ctx, person, name)
-    let visit = people.Visit(person:, form_key: "f")
-    session_api.with_session(ctx, id, pages.session(
-      visit,
-      name,
-      "k",
-      support.nothing_shown(),
-      _,
-    ))
+    session_api.read_session(ctx, id, name)
   }
   #(response.status, simulate.read_body(response))
 }
@@ -210,6 +202,35 @@ pub fn each_person_works_in_their_own_sandbox_test() -> Nil {
   assert of_bob.1 != of_local.1
 }
 
+/// The engine tells the agent whose files it finds there.
+fn home_in(body: String) -> String {
+  let home = decode.at(["sandbox", "home"], decode.string)
+  let assert Ok(home) = json.parse(body, home)
+  home
+}
+
+pub fn a_second_conversation_works_beside_the_first_test() -> Nil {
+  use free <- with_hub
+  let ctx = support.with_sandboxes(free)
+  support.drain(ctx)
+  let bob = someone("bob")
+  let claim_for = fn(text) {
+    let assert #(200, _) = ask(ctx, bob, support.fresh("s"), text)
+    support.claim_until(ctx, text, 1).1
+  }
+  let first = claim_for("count for an hour")
+  assert sandbox_of(first).0 == bob.id
+  assert home_in(first) == "kept"
+
+  let second = claim_for("what is in the letter")
+  let turn = support.text_of(second, "turn_id")
+  let own = sessions.sandbox_operations.turn_name(turn)
+  // The key opens this sandbox and not the disk of the person.
+  assert sandbox_of(second)
+    == #(own, identity.sandbox_key(secret: "test", name: own))
+  assert home_in(second) == "main_busy"
+}
+
 /// A conversation of a second person whose stored sandbox is the one of the
 /// local user: an old hub or an installation without sandboxes wrote it.
 fn stored_in_the_local_sandbox(ctx: Context) -> #(Context, String) {
@@ -244,7 +265,7 @@ pub fn a_replayed_claim_gets_no_key_of_the_local_sandbox_test() -> Nil {
       ctx.turns,
       claim_key: key,
       lease_seconds: 900,
-      sandboxed: True,
+      sandboxes: sessions.with_sandboxes,
     )
   assert support.claim(ctx, key) == #(204, "")
   assert support.states(ctx, id) == [sessions.Failed("no_own_sandbox")]
@@ -257,10 +278,10 @@ pub fn the_key_of_a_claim_opens_the_sandbox_of_the_person_test() -> Nil {
   let config =
     config.Config(
       ..support.configuration(),
-      launcher: Some(config.Launcher(
+      launcher: Some(launcher_setting.Launcher(
         "http://launcher",
         token,
-        launcher_settings.nothing(),
+        launcher_setting.nothing(),
       )),
     )
   let ctx =
@@ -334,25 +355,26 @@ pub fn without_an_answer_the_turn_goes_on_later_test() -> Nil {
   assert support.call(broken, turn, turn.token, "renew", "k", []) == again
   assert read(broken, bob, name) == again
   assert support.read(broken, name) == again
-  assert access.may_read_turn(broken, bob, turn.id) == Error(Nil)
+  assert access.may_read_turn(broken, bob, turn.id)
+    == Error(access.RightsNotRead(rights.TryAgain))
   let id = stored_id(ctx, bob, name)
   assert support.states(ctx, id) == [sessions.Running]
   end(ctx, id)
 }
 
-/// Every route that serves people. A new one has to be added here, and then it
-/// needs an answer for a foreign conversation.
+/// The conversation routes require a caller, even for an unsupported method.
 pub fn every_route_asks_who_it_is_test() -> Nil {
   use ctx <- with_hub
   let empty = [#("text", json.string("x"))]
   use #(method, path) <- list.each([
+    #(Get, "/api/v1/sessions"),
+    #(Put, "/api/v1/sessions/s-1/title"),
     #(Post, "/api/v1/sessions/s-1/messages"),
     #(Get, "/api/v1/sessions/s-1"),
     #(Post, "/api/v1/sessions/s-1/turns/t-1/stop"),
+    #(Post, "/api/v1/sessions/s-1/turns/t-1/approvals/a-1"),
+    #(Post, "/api/v1/sessions/s-1/turns/t-1/questions/q-1"),
     #(Get, "/api/v1/me"),
-    #(Post, "/ask"),
-    #(Get, "/session/s-1"),
-    #(Post, "/session/s-1/turns/t-1/stop"),
   ])
   let request =
     simulate.request(method, path) |> simulate.json_body(json.object(empty))

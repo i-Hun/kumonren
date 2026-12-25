@@ -1,12 +1,14 @@
 //// Adapter from the usage module to the meter port. The slice decides; this
 //// file only converts its types.
 
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import models/ports
 import pog
 import storage
 import usage
 
+/// Checks budgets only. Nothing asks whether the turn may still spend.
 pub fn meter(store: usage.Store) -> ports.Meter {
   ports.Meter(
     reserve: fn(request) { reserve(store, request, []) },
@@ -39,8 +41,8 @@ pub fn guarded_meter(
       case outcome {
         Error(error) ->
           case cap_code(error) {
-            Ok(code) -> refused(code)
-            Error(Nil) -> Nil
+            Some(code) -> refused(code)
+            None -> Nil
           }
         Ok(Nil) -> Nil
       }
@@ -57,19 +59,22 @@ pub fn guarded_meter(
   )
 }
 
-fn cap_code(error: ports.MeterError) -> Result(String, Nil) {
+/// The fixed code of a refusal by money or a cap. None for any other error.
+fn cap_code(error: ports.MeterError) -> Option(String) {
   case error {
-    ports.BudgetExhausted -> Ok("budget_exhausted")
-    ports.PersonLimitReached -> Ok("person_limit_reached")
-    ports.TeamLimitReached -> Ok("team_limit_reached")
-    ports.TurnLimitReached -> Ok("turn_limit_reached")
-    ports.TurnRequestsExhausted -> Ok("turn_request_limit_reached")
+    ports.BudgetExhausted -> Some("budget_exhausted")
+    ports.PersonLimitReached -> Some("person_limit_reached")
+    ports.TeamLimitReached -> Some("team_limit_reached")
+    ports.KeyLimitReached -> Some("key_limit_reached")
+    ports.TurnLimitReached -> Some("turn_limit_reached")
+    ports.TurnRequestsExhausted -> Some("turn_request_limit_reached")
     ports.AdmissionDenied(..)
     | ports.RequestIdReused
     | ports.AlreadyRequested
+    | ports.AlreadySettled
     | ports.AlreadyReleased
     | ports.MeterUnavailable
-    | ports.MeterRefused(..) -> Error(Nil)
+    | ports.MeterRefused(..) -> None
   }
 }
 
@@ -131,6 +136,8 @@ fn settle(
     model_actual: measured.model_actual,
     input_tokens: measured.input_tokens,
     output_tokens: measured.output_tokens,
+    cached_input_tokens: measured.cache.read_tokens,
+    cache_write_tokens: measured.cache.write_tokens,
     cost_micro: measured.cost_micro,
   )
   |> result.map(step)
@@ -152,6 +159,7 @@ fn meter_error(refusal: usage.Refusal) -> ports.MeterError {
     usage.BudgetExhausted -> ports.BudgetExhausted
     usage.LimitReached(account: "person/" <> _) -> ports.PersonLimitReached
     usage.LimitReached(account: "team/" <> _) -> ports.TeamLimitReached
+    usage.LimitReached(account: "key/" <> _) -> ports.KeyLimitReached
     usage.LimitReached(account:) ->
       ports.MeterRefused(detail: "limit of " <> account)
     usage.TurnLimitReached -> ports.TurnLimitReached
@@ -160,7 +168,7 @@ fn meter_error(refusal: usage.Refusal) -> ports.MeterError {
     usage.UnknownRequest -> ports.MeterRefused(detail: "unknown request")
     usage.NotSent -> ports.MeterRefused(detail: "not sent")
     usage.AlreadySent -> ports.AlreadyRequested
-    usage.AlreadySettled -> ports.AlreadyRequested
+    usage.AlreadySettled -> ports.AlreadySettled
     usage.AlreadyReleased -> ports.AlreadyReleased
     usage.SettledDifferently ->
       ports.MeterRefused(detail: "settled differently")

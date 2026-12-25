@@ -37,7 +37,7 @@ fn operate(
 /// Two conversations of one person at the same time, one with a narrow agent.
 pub fn operations_at_the_same_time_get_what_all_allow_test() -> Nil {
   let book = book()
-  assert hosts.current(book, "a-1") == Error(Nil)
+  assert hosts.current(book, "a-1") == Error(hosts.NoOperation)
   let inner = process.new_subject()
   let outer =
     operate(book, Some(["pypi.org", "mirror.example.com"]), fn() {

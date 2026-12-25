@@ -1,5 +1,6 @@
 //// The only place in the hub that reads the environment.
 
+import airflow
 import approvals
 import envoy
 import gleam/bool
@@ -8,33 +9,40 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import hub/airflow_setting
+import hub/audit_export/settings as audit_settings
+import hub/autonomy.{type Autonomy}
+import hub/claim_setting
 import hub/company
 import hub/gateway
-import hub/image_setting
-import hub/launcher_settings
+import hub/launcher_setting
 import hub/mattermost/settings as mattermost_settings
 import hub/mcp/settings as mcp_settings
+import hub/memory_setting
 import hub/model_profile.{type ModelProfile}
-import hub/model_retry
+import hub/model_setting.{type Model}
+import hub/objects_setting
 import hub/reports
+import hub/skill_source
+import hub/traces/settings as traces_settings
+import hub/transcription_setting
 import hub/turn_key_setting
 import hub/web_ui
+import hub/webhook/settings as webhook_settings
 import identity
 import models
-import people
+import objects
+import webhooks
 
-pub type Launcher {
-  Launcher(url: String, token: String, offered: launcher_settings.Offered)
-}
-
+/// The settings of the hub.
 pub type Config {
   Config(
     database_url: String,
     /// Bearer token of the local user.
     access_token: String,
-    /// Where the people of a company sign in. Without it the browser too takes
-    /// the token of the local user.
-    company: Option(people.Settings),
+    /// Where the people of a company sign in and who may enter. Without it the
+    /// browser too takes the token of the local user.
+    company: Option(company.Company),
     /// Bearer token with which an engine claims turns.
     engine_token: String,
     /// Signs the token of one turn, and accepts one more key while keys change.
@@ -42,7 +50,11 @@ pub type Config {
     turn_seconds: Int,
     /// How long a claimed turn stays with an engine that is silent.
     claim_seconds: Int,
-    /// The one allowed model and its price.
+    /// How many turns of one person work at once.
+    turns_per_person: Int,
+    /// Models beside the one chosen by the operator for existing clients.
+    additional_models: List(Model),
+    /// The operator's model and its price.
     model: String,
     /// How much the personal agent guides that model.
     model_profile: ModelProfile,
@@ -61,18 +73,36 @@ pub type Config {
     retry: models.Policy,
     /// The files of the two reports to compare, or none.
     report_files: List(String),
-    launcher: Option(Launcher),
+    launcher: Option(launcher_setting.Launcher),
+    /// Where the content of files is.
+    bucket: objects.Bucket,
     web_ui: Option(web_ui.Ui),
     /// Where the `send` tool posts, or no such tool.
     send_url: Option(String),
     approval_seconds: Int,
+    autonomy: Autonomy,
     mattermost: Option(mattermost_settings.Settings),
     mcp: Option(mcp_settings.Settings),
+    /// Hosts besides the public ones that skills may be imported from.
+    skill_hosts: List(#(String, skill_source.Forge)),
+    airflow: airflow.Servers,
+    /// Where programs may hear of their turns, or nobody hears.
+    webhooks: Option(webhooks.Settings),
+    /// Triggers take events of other programs only with it.
+    event_secret: Option(String),
+    memory: Option(memory_setting.Setting),
+    /// Who writes down a recording, or no dictation.
+    transcriber: Option(models.Transcriber),
+    /// Where the traces of ended turns go.
+    traces: Option(traces_settings.Settings),
+    /// Where the entries of the action log go.
+    audit_url: Option(String),
     bind: String,
     port: Int,
   )
 }
 
+/// The setting that is wrong. Its value is not told.
 pub type ConfigError {
   Missing(name: String)
   Invalid(name: String)
@@ -85,34 +115,22 @@ const token_minimum = 32
 /// The longest lifetime that `identity` issues.
 const turn_seconds_maximum = 900
 
-const claim_seconds_default = 60
-
-/// A renewal comes every third of it, and that takes at least a second.
-const claim_seconds_minimum = 3
-
-const claim_seconds_maximum = 900
-
-/// Room for the tools, the task and a few steps beside the answer.
-const input_tokens_minimum = 8192
-
-/// A request is JSON inside JSON, at most twice as long, and has to stay under
-/// the body limit of the engine routes.
-const context_tokens_maximum = 450_000
-
-/// The engine waits longer than this for the answer of the hub.
-const model_seconds_maximum = 600
-
 type Get =
-  fn(String) -> Result(String, Nil)
+  fn(String) -> Option(String)
 
 /// A command that does its work and ends needs no service credentials or current
 /// model settings.
-pub fn command_database() -> Result(String, String) {
-  required(envoy.get, "DATABASE_URL") |> result.map_error(describe)
+pub fn command_database() -> Result(String, ConfigError) {
+  required(environment, "DATABASE_URL")
 }
 
+/// Reads what a command needs beside the database, with the reader of its module.
 pub fn command_setting(read: fn(Get) -> value) -> value {
-  read(envoy.get)
+  read(environment)
+}
+
+fn environment(name: String) -> Option(String) {
+  envoy.get(name) |> option.from_result
 }
 
 fn problem(problem: company.Problem) -> ConfigError {
@@ -123,10 +141,12 @@ fn problem(problem: company.Problem) -> ConfigError {
   }
 }
 
+/// Reads the environment of the process.
 pub fn load() -> Result(Config, ConfigError) {
-  read(envoy.get)
+  read(environment)
 }
 
+/// Gives the first setting that is missing or wrong.
 pub fn read(get: Get) -> Result(Config, ConfigError) {
   use database_url <- result.try(required(get, "DATABASE_URL"))
   use access_token <- result.try(token(get, "KUMONREN_TOKEN"))
@@ -151,13 +171,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     from: 1,
     to: turn_seconds_maximum,
   ))
-  use claim_seconds <- result.try(seconds(
-    get,
-    "KUMONREN_CLAIM_SECONDS",
-    default: claim_seconds_default,
-    from: claim_seconds_minimum,
-    to: claim_seconds_maximum,
-  ))
+  use claim_setting.Claims(seconds: claim_seconds, turns_per_person:) <- result.try(
+    claim_setting.read(get) |> result.map_error(problem),
+  )
   use approval_seconds <- result.try(seconds(
     get,
     "KUMONREN_APPROVAL_SECONDS",
@@ -165,37 +181,61 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     from: 1,
     to: approvals.max_ttl_seconds,
   ))
+  use autonomy <- result.try(
+    autonomy.read(get) |> result.map_error(fn(error) { Invalid(error.name) }),
+  )
   use send_url <- result.try(
     gateway.url(get("KUMONREN_SEND_URL"))
     |> result.replace_error(Invalid("KUMONREN_SEND_URL")),
   )
-  use model <- result.try(required(get, "KUMONREN_MODEL"))
-  use model_profile <- result.try(profile(get))
-  use route <- result.try(route(get, model))
-  use input_tokens <- result.try(input_tokens(get))
-  use route <- result.try(
-    image_setting.read(get("KUMONREN_MODEL_IMAGE_TOKENS"), route, input_tokens)
-    |> result.replace_error(Invalid("KUMONREN_MODEL_IMAGE_TOKENS")),
+  use #(launcher, secrets) <- result.try(
+    launcher_setting.read(get, secrets, token_minimum)
+    |> result.map_error(problem),
   )
-  use timeout_seconds <- result.try(model_timeout_seconds(get))
-  use #(launcher, secrets) <- result.try(launcher(get, secrets))
-  use provider <- result.try(provider(get, secrets, timeout_seconds))
-  use retry <- result.try(
-    model_retry.policy(timeout_seconds)
-    |> result.replace_error(Invalid("KUMONREN_MODEL_TIMEOUT_SECONDS")),
+  use first <- result.try(
+    model_setting.read(get, secrets) |> result.map_error(problem),
   )
   use mattermost <- result.try(
-    mattermost_settings.read(get) |> result.map_error(Invalid),
+    mattermost_settings.read(get)
+    |> result.map_error(fn(error) { Invalid(error.name) }),
+  )
+  use traces <- result.try(
+    traces_settings.read(get) |> result.map_error(problem),
+  )
+  use audit_url <- result.try(
+    audit_settings.read(get) |> result.map_error(problem),
   )
   use mcp <- result.try(
     mcp_settings.read(get, secrets) |> result.map_error(problem),
   )
-  let limit = limit(get, _, models.smallest_request_micro(route))
-  use budget_micro <- result.try(limit("KUMONREN_BUDGET_MICRO"))
-  use turn_limit_micro <- result.try(limit("KUMONREN_TURN_LIMIT_MICRO"))
-  use turn_request_limit <- result.try(positive(
+  use skill_hosts <- result.try(
+    skill_source.parse_hosts(
+      get("KUMONREN_SKILL_GIT_HOSTS") |> option.unwrap(""),
+    )
+    |> result.replace_error(Invalid("KUMONREN_SKILL_GIT_HOSTS")),
+  )
+  use airflow <- result.try(
+    airflow_setting.read(get) |> result.map_error(problem),
+  )
+  use webhooks <- result.try(
+    webhook_settings.read(get, secrets) |> result.map_error(problem),
+  )
+  use event_secret <- result.try(
+    webhook_settings.event_secret(get, secrets) |> result.map_error(problem),
+  )
+  use memory <- result.try(
+    memory_setting.read(get) |> result.map_error(problem),
+  )
+  use transcriber <- result.try(
+    transcription_setting.read(get, secrets) |> result.map_error(problem),
+  )
+  use budget_micro <- result.try(positive(get, "KUMONREN_BUDGET_MICRO"))
+  use _ <- result.try(limits(first, "KUMONREN_", budget_micro))
+  use additional_models <- result.try(additional_models(
     get,
-    "KUMONREN_TURN_REQUEST_LIMIT",
+    secrets,
+    first.model,
+    budget_micro,
   ))
   use report_files <- result.try(
     reports.pair(get, "KUMONREN_REPORT_A", "KUMONREN_REPORT_B")
@@ -206,15 +246,18 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
       }
     }),
   )
+  use bucket <- result.try(
+    objects_setting.read(get) |> result.map_error(problem),
+  )
   use web_ui <- result.try(
     web_ui.setting(get("KUMONREN_UI_DIR"))
     |> result.replace_error(Invalid("KUMONREN_UI_DIR")),
   )
   use port <- result.map(case get("PORT") {
-    Ok(port) -> int.parse(port) |> result.replace_error(Invalid("PORT"))
-    Error(Nil) -> Ok(4000)
+    Some(port) -> int.parse(port) |> result.replace_error(Invalid("PORT"))
+    None -> Ok(4000)
   })
-  let bind = get("BIND") |> result.unwrap("127.0.0.1")
+  let bind = get("BIND") |> option.unwrap("127.0.0.1")
   Config(
     database_url:,
     access_token:,
@@ -223,50 +266,41 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     turn_key:,
     turn_seconds:,
     claim_seconds:,
-    model:,
-    model_profile:,
-    route:,
-    input_tokens:,
-    provider:,
+    turns_per_person:,
+    additional_models:,
+    model: first.model,
+    model_profile: first.model_profile,
+    route: first.route,
+    input_tokens: first.input_tokens,
+    provider: first.provider,
     budget_micro:,
-    turn_limit_micro:,
-    turn_request_limit:,
-    retry:,
+    turn_limit_micro: first.turn_limit_micro,
+    turn_request_limit: first.turn_request_limit,
+    retry: first.retry,
     report_files:,
     launcher:,
+    bucket:,
     web_ui:,
     send_url:,
     approval_seconds:,
+    autonomy:,
     mattermost:,
     mcp:,
+    airflow:,
+    webhooks:,
+    event_secret:,
+    memory:,
+    transcriber:,
+    traces:,
+    audit_url:,
+    skill_hosts:,
     bind:,
     port:,
   )
 }
 
-/// Returns its secret too, before the `others`: no later one may repeat it.
-fn launcher(
-  get: Get,
-  others: List(String),
-) -> Result(#(Option(Launcher), List(String)), ConfigError) {
-  let name = "KUMONREN_LAUNCHER_URL"
-  case get(name) {
-    Error(Nil) -> Ok(#(None, others))
-    Ok(url) -> {
-      use offered <- result.try(
-        launcher_settings.read(get, url) |> result.map_error(Invalid),
-      )
-      use secret <- result.try(token(get, "LAUNCHER_TOKEN"))
-      case list.contains(others, secret) {
-        True -> Error(Invalid("LAUNCHER_TOKEN"))
-        False -> Ok(#(Some(Launcher(url, secret, offered)), [secret, ..others]))
-      }
-    }
-  }
-}
-
 fn required(get: Get, name: String) -> Result(String, ConfigError) {
-  get(name) |> result.replace_error(Missing(name))
+  get(name) |> option.to_result(Missing(name))
 }
 
 fn token(get: Get, name: String) -> Result(String, ConfigError) {
@@ -285,11 +319,50 @@ fn positive(get: Get, name: String) -> Result(Int, ConfigError) {
   }
 }
 
-/// A lower limit would refuse the first model request of every turn.
-fn limit(get: Get, name: String, needed: Int) -> Result(Int, ConfigError) {
-  use value <- result.try(positive(get, name))
-  use <- bool.guard(value < needed, Error(TooLow(name:, needed:)))
-  Ok(value)
+fn additional_models(
+  get: Get,
+  secrets: List(String),
+  first: String,
+  budget_micro: Int,
+) -> Result(List(Model), ConfigError) {
+  use prefixes <- result.try(
+    model_setting.additional_prefixes(fn(name) {
+      get(name) |> option.unwrap("")
+    })
+    |> result.map_error(problem),
+  )
+  list.try_fold(prefixes, [], fn(others, prefix) {
+    use model <- result.try(
+      model_setting.additional(get, prefix, secrets)
+      |> result.map_error(problem),
+    )
+    use <- bool.guard(
+      model.model == first
+        || list.any(others, fn(other: Model) { other.model == model.model }),
+      Error(Invalid(prefix <> "MODEL")),
+    )
+    use _ <- result.map(limits(model, prefix, budget_micro))
+    [model, ..others]
+  })
+  |> result.map(list.reverse)
+}
+
+/// A lower limit would refuse every turn of this model.
+fn limits(
+  model: Model,
+  prefix: String,
+  budget_micro: Int,
+) -> Result(Nil, ConfigError) {
+  let needed = models.smallest_request_micro(model.route)
+  use <- bool.guard(
+    budget_micro < needed,
+    Error(TooLow("KUMONREN_BUDGET_MICRO", needed)),
+  )
+  use <- bool.guard(
+    model.turn_limit_micro < needed,
+    Error(TooLow(prefix <> "TURN_LIMIT_MICRO", needed)),
+  )
+  Ok(Nil)
 }
 
 fn seconds(
@@ -300,8 +373,8 @@ fn seconds(
   to maximum: Int,
 ) -> Result(Int, ConfigError) {
   case get(name) {
-    Error(Nil) -> Ok(default)
-    Ok(_) -> {
+    None -> Ok(default)
+    Some(_) -> {
       use seconds <- result.try(positive(get, name))
       case seconds >= minimum && seconds <= maximum {
         True -> Ok(seconds)
@@ -311,77 +384,7 @@ fn seconds(
   }
 }
 
-fn profile(get: Get) -> Result(ModelProfile, ConfigError) {
-  let name = "KUMONREN_MODEL_PROFILE"
-  use value <- result.try(required(get, name))
-  model_profile.read(value) |> result.replace_error(Invalid(name))
-}
-
-/// Prices are microdollars per million tokens. None of them has a default.
-fn route(get: Get, model: String) -> Result(models.Route, ConfigError) {
-  use price_version <- result.try(required(get, "KUMONREN_PRICE_VERSION"))
-  use input_price <- result.try(positive(get, "KUMONREN_INPUT_PRICE"))
-  use output_price <- result.try(positive(get, "KUMONREN_OUTPUT_PRICE"))
-  use max_output_tokens <- result.try(positive(
-    get,
-    "KUMONREN_MAX_OUTPUT_TOKENS",
-  ))
-  models.route(
-    name: model,
-    price_version:,
-    input_price:,
-    output_price:,
-    max_output_tokens:,
-  )
-  |> result.map_error(fn(invalid) {
-    case invalid.field {
-      "price_version" -> Invalid("KUMONREN_PRICE_VERSION")
-      _ -> Invalid("KUMONREN_MODEL")
-    }
-  })
-}
-
-fn input_tokens(get: Get) -> Result(Int, ConfigError) {
-  use context <- result.try(positive(get, "KUMONREN_CONTEXT_TOKENS"))
-  use output <- result.try(positive(get, "KUMONREN_MAX_OUTPUT_TOKENS"))
-  let input = context - output
-  case input >= input_tokens_minimum && context <= context_tokens_maximum {
-    True -> Ok(input)
-    False -> Error(Invalid("KUMONREN_CONTEXT_TOKENS"))
-  }
-}
-
-fn model_timeout_seconds(get: Get) -> Result(Int, ConfigError) {
-  use seconds <- result.try(positive(get, "KUMONREN_MODEL_TIMEOUT_SECONDS"))
-  use <- bool.guard(
-    when: seconds > model_seconds_maximum,
-    return: Error(Invalid("KUMONREN_MODEL_TIMEOUT_SECONDS")),
-  )
-  Ok(seconds)
-}
-
-/// The key of the provider is its own secret: the engine must not hold it.
-fn provider(
-  get: Get,
-  other_secrets: List(String),
-  timeout_seconds: Int,
-) -> Result(models.Provider, ConfigError) {
-  use url <- result.try(required(get, "KUMONREN_MODEL_URL"))
-  use key <- result.try(required(get, "KUMONREN_MODEL_KEY"))
-  use <- bool.guard(
-    when: list.contains(other_secrets, key),
-    return: Error(Invalid("KUMONREN_MODEL_KEY")),
-  )
-  models.openai_provider(url:, key:, timeout_ms: timeout_seconds * 1000)
-  |> result.map_error(fn(invalid) {
-    case invalid.field {
-      "url" -> Invalid("KUMONREN_MODEL_URL")
-      "key" -> Invalid("KUMONREN_MODEL_KEY")
-      _ -> Invalid("KUMONREN_MODEL_TIMEOUT_SECONDS")
-    }
-  })
-}
-
+/// For the log of a start that failed.
 pub fn describe(error: ConfigError) -> String {
   case error {
     Missing(name:) -> name <> " is not set"

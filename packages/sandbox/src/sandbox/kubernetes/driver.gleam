@@ -8,8 +8,9 @@ import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
-import sandbox/catalog.{type Made}
-import sandbox/domain.{type Command, type Name, type Output, type State}
+import sandbox/domain.{
+  type Command, type Made, type Name, type Output, type State,
+}
 import sandbox/kubernetes/api.{type Answer, type Api, type Failure}
 import sandbox/kubernetes/manifest.{type Settings}
 import sandbox/kubernetes/status.{Claim}
@@ -31,6 +32,8 @@ pub type Proxy {
   Proxy(host: String, port: Int)
 }
 
+/// Nothing is sent before the first operation. The proxy, not the driver, knows
+/// the allowed hosts.
 pub fn driver(api: Api, settings: Settings, proxy: Proxy) -> Driver {
   let start = fn(name, asked) {
     create(api, pods, manifest.pod(settings, name, asked))
@@ -53,9 +56,9 @@ pub fn driver(api: Api, settings: Settings, proxy: Proxy) -> Driver {
       delete(api, claims, name)
     },
     run: fn(name, command) { run(api, proxy, name, command) },
-    // The proxy in front of the sandboxes has the list of each and asks who
-    // calls, so there is nothing to change here.
-    refresh: fn(_, _) { Ok(True) },
+    // The proxy in front of the sandboxes has the list of each, asks who calls
+    // and writes down what it refuses, so there is nothing to change here.
+    refresh: fn(_, _) { Ok(ports.HostsInForce) },
     at: at(api, _),
     recorded: fn() { Ok([]) },
     denials: fn(_, _) { Ok([]) },
@@ -81,8 +84,8 @@ fn made(api: Api, name: Name) -> Result(Option(Made), DriverError) {
     Some(made) -> {
       use claim <- result.map(find(api, claims, name, status.read_claim))
       case claim {
-        None | Some(Claim(deleting: True)) -> None
-        Some(Claim(deleting: False)) -> Some(made)
+        None | Some(Claim(deletion: status.Deleting)) -> None
+        Some(Claim(deletion: status.NotDeleted)) -> Some(made)
       }
     }
   }
@@ -103,7 +106,7 @@ fn at(api: Api, address: String) -> Result(Option(Name), DriverError) {
   case status.read_awake(answer.body) {
     Ok([name]) -> Ok(Some(name))
     Ok(_) -> Ok(None)
-    Error(Nil) -> Error(ports.Refused("Kubernetes: unreadable list of pods"))
+    Error(_) -> Error(ports.Refused("Kubernetes: unreadable list of pods"))
   }
 }
 
@@ -123,7 +126,7 @@ fn run(
 ) -> Result(Output, DriverError) {
   use pod <- result.try(find(api, pods, name, status.read_pod))
   use printed <- result.try(
-    case status.state(pod, Some(Claim(deleting: False))) {
+    case status.state(pod, Some(Claim(deletion: status.NotDeleted))) {
       domain.Running ->
         api.exec(
           api,
@@ -138,9 +141,11 @@ fn run(
         Error(ports.NotRunning)
     },
   )
-  bit_array.to_string(printed)
-  |> result.try(domain.read_output)
-  |> result.replace_error(status.command_failure(api.Lost))
+  let lost = status.command_failure(api.Lost)
+  use text <- result.try(
+    bit_array.to_string(printed) |> result.replace_error(lost),
+  )
+  domain.read_output(text) |> result.replace_error(lost)
 }
 
 /// A sandbox cannot look up names, so it gets the address. Without one it gets
@@ -154,7 +159,7 @@ fn find(
   api: Api,
   kind: String,
   name: Name,
-  read: fn(String) -> Result(a, Nil),
+  read: fn(String) -> Result(a, json.DecodeError),
 ) -> Result(Option(a), DriverError) {
   let answer = api.get(api, path(kind, name))
   use answer <- result.try(expect(answer, [200, 404]))

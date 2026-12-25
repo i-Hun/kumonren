@@ -74,7 +74,7 @@ fn run(
       personal_script.claimed,
       model_pause_ms: 0,
       stop_limit_ms: 0,
-      finish_batches: False,
+      steer_policy: agent_loop.skip_batches,
       draining: fn() { False },
     )
   assert end == turn.Answered
@@ -184,10 +184,10 @@ pub fn an_attached_image_reaches_the_model_test() -> Nil {
     turn.run_with(
       hub.send,
       fn(_) { fake.launcher },
-      Turn(..personal_script.claimed, sees_images: True),
+      Turn(..personal_script.claimed, vision: hub_client.SeesImages),
       model_pause_ms: 0,
       stop_limit_ms: 0,
-      finish_batches: False,
+      steer_policy: agent_loop.skip_batches,
       draining: fn() { False },
     )
   assert end == turn.Answered
@@ -203,7 +203,7 @@ pub fn an_attached_image_reaches_the_model_test() -> Nil {
 /// The turn counts a command without an answer as one that may still run, and
 /// it knows it by this text.
 pub fn a_lost_answer_of_the_sandbox_stays_unknown_test() -> Nil {
-  let lost = fn(_) { fake_sandbox.Now(Error(agent_loop.sandbox_unavailable())) }
+  let lost = fn(_) { fake_sandbox.Now(Error(agent_loop.sandbox_unavailable)) }
   use #(name, argument) <- list.each([
     #("get_file", #("file", id)),
     #("send_file", #("path", "a.csv")),

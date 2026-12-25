@@ -7,12 +7,14 @@ import engine/turn
 import gleam/erlang/process.{type Subject}
 import gleam/json
 import gleam/list
-import gleam/option.{None}
+import gleam/option.{None, Some}
 import gleam/string
 
 fn claimed(reports: List(String)) -> hub_client.Turn {
   hub_client.Turn(
-    sees_images: False,
+    check: None,
+    script: None,
+    vision: hub_client.TextOnly,
     agent: None,
     profile: model_profile.Guided,
     id: "t1",
@@ -30,9 +32,9 @@ fn claimed(reports: List(String)) -> hub_client.Turn {
 /// those about the journal: they are tested in `recovery_test`.
 fn hub(
   calls: Subject(Call),
-  reply: fn(String, Call) -> Result(#(Int, String), Nil),
+  reply: fn(String, Call) -> fake_hub.Reply,
 ) -> hub_client.Send {
-  let kept = fake_hub.start(fn(_, _) { Error(Nil) })
+  let kept = fake_hub.start(fn(_, _) { fake_hub.no_reply })
   fn(call: Call) {
     case fake_hub.action(call) {
       "events" | "history" | "context" | "steering" -> kept.send(call)
@@ -55,7 +57,7 @@ fn keys(calls: List(Call)) -> List(String) {
   list.map(calls, fn(call) { call.key })
 }
 
-fn output(content: String, names: List(String)) -> Result(#(Int, String), Nil) {
+fn output(content: String, names: List(String)) -> fake_hub.Reply {
   let calls =
     json.array(names, fn(name) {
       json.object([
@@ -73,7 +75,7 @@ fn output(content: String, names: List(String)) -> Result(#(Int, String), Nil) {
 const answer =
   "{\"deltas\":[],\"aggregates\":[{\"name\":\"total_sessions_delta\",\"unit\":\"sessions\",\"value_a\":1,\"value_b\":1,\"value\":0,\"delta_pct\":0}],\"draft\":\"private note\"}"
 
-fn honest(action: String, call: Call) -> Result(#(Int, String), Nil) {
+fn honest(action: String, call: Call) -> fake_hub.Reply {
   case action, call.key {
     "model-calls", "model-1" -> output("", ["a", "b"])
     "model-calls", _ -> output(answer, [])
@@ -90,6 +92,7 @@ pub fn a_turn_reads_both_reports_and_finishes_with_the_draft_apart_test() -> Nil
   assert list.all(made, fn(call) { call.token == "turn-token" })
   let assert Ok(finish) = list.last(made)
   assert string.contains(finish.body, "\"private_draft\":\"private note\"")
+  assert !string.contains(finish.body, "\"check\"")
   let assert [_, _, _, second, _] = made
   assert string.contains(second.body, "tool_call_id")
 }
@@ -165,7 +168,7 @@ pub fn a_lost_finish_is_repeated_with_the_same_key_test() -> Nil {
   let send =
     hub(calls, fn(action, call) {
       case action {
-        "finish" -> Error(Nil)
+        "finish" -> fake_hub.no_reply
         _ -> honest(action, call)
       }
     })
@@ -180,9 +183,7 @@ pub fn a_turn_with_one_report_asks_no_model_test() -> Nil {
   assert keys(received(calls)) == ["fail"]
 }
 
-fn then(
-  replies: List(Result(#(Int, String), Nil)),
-) -> fn() -> Result(#(Int, String), Nil) {
+fn then(replies: List(fake_hub.Reply)) -> fn() -> fake_hub.Reply {
   let ready = process.new_subject()
   process.spawn(fn() {
     let requests = process.new_subject()
@@ -199,8 +200,8 @@ fn then(
 }
 
 fn answer_next(
-  requests: Subject(Subject(Result(#(Int, String), Nil))),
-  replies: List(Result(#(Int, String), Nil)),
+  requests: Subject(Subject(fake_hub.Reply)),
+  replies: List(fake_hub.Reply),
 ) -> Nil {
   case process.receive(requests, within: 5000) {
     Ok(reply) ->
@@ -210,7 +211,7 @@ fn answer_next(
           answer_next(requests, rest)
         }
         [] -> {
-          process.send(reply, Error(Nil))
+          process.send(reply, fake_hub.no_reply)
           answer_next(requests, [])
         }
       }
@@ -287,7 +288,8 @@ pub fn an_already_requested_model_call_gives_up_at_the_timeout_test() -> Nil {
 /// The hub was killed while the call waited: the same key and body go again.
 pub fn a_model_call_without_a_reply_is_repeated_with_the_same_key_and_body_test() -> Nil {
   let calls = process.new_subject()
-  let replies = then([Error(Nil), Error(Nil), output("", ["a", "b"])])
+  let replies =
+    then([fake_hub.no_reply, fake_hub.no_reply, output("", ["a", "b"])])
   let send =
     hub(calls, fn(action, call) {
       case action, call.key {
@@ -338,7 +340,29 @@ pub fn claim_tells_apart_a_turn_nothing_and_no_reply_test() -> Nil {
   assert claim(Ok(#(200, string.replace(body, "guided", "careful"))))
     == hub_client.Unknown
   assert claim(Ok(#(204, ""))) == hub_client.NothingToClaim
-  assert claim(Error(Nil)) == hub_client.Unknown
+  assert claim(fake_hub.no_reply) == hub_client.Unknown
   assert claim(Ok(#(401, "{\"error\":\"unauthorized\"}")))
     == hub_client.ClaimRefused("unauthorized")
+}
+
+pub fn a_claim_says_whose_files_are_in_the_sandbox_test() -> Nil {
+  let claim = fn(home) {
+    let body =
+      "{\"turn_id\":\"t1\",\"question\":\"q\",\"model\":\"m\",\"tools\":[],\"token\":\"k\",\"reports\":[],\"claim_seconds\":60,\"model_profile\":\"free\",\"sandbox\":{\"url\":\"http://launcher\",\"name\":\"t-t1\",\"key\":\"s\",\"home\":\""
+      <> home
+      <> "\"}}"
+    case hub_client.claim(fn(_) { Ok(#(200, body)) }, "token", "k") {
+      hub_client.Claimed(hub_client.Turn(sandbox: Some(sandbox), ..)) ->
+        Some(sandbox.home)
+      hub_client.Claimed(hub_client.Turn(sandbox: None, ..))
+      | hub_client.NothingToClaim
+      | hub_client.Unknown
+      | hub_client.ClaimRefused(_) -> None
+    }
+  }
+  assert claim("kept") == Some(hub_client.Kept)
+  assert claim("one_turn") == Some(hub_client.OneTurn)
+  assert claim("main_busy") == Some(hub_client.MainBusy)
+  // An engine that does not know what it finds there must not guess.
+  assert claim("other") == None
 }

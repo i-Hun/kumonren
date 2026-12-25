@@ -7,15 +7,18 @@ import history/domain
 import history/planner.{type Limits, type Plan}
 import history/ports.{type HistoryStore}
 
+/// `summary` and `exchanges` are of the session before this turn.
 pub type Command {
   Command(
     turn_id: String,
     limits: Limits,
     summary: Option(String),
+    said: List(String),
     exchanges: List(#(Int, List(String), String)),
   )
 }
 
+/// Why there is no plan.
 pub type Refusal {
   Rejected(domain.Invalid)
   /// The last reply still waits for tool results; no model accepts that.
@@ -24,6 +27,7 @@ pub type Refusal {
   Failed(detail: String)
 }
 
+/// Only plans: it neither asks a model nor records a summary.
 pub fn handle(store: HistoryStore, command: Command) -> Result(Plan, Refusal) {
   use _ <- result.try(
     domain.check_turn_id(command.turn_id) |> result.map_error(Rejected),
@@ -40,6 +44,7 @@ pub fn handle(store: HistoryStore, command: Command) -> Result(Plan, Refusal) {
         events,
         command.limits,
         command.summary,
+        command.said,
         command.exchanges,
       ))
     [_, ..] -> Error(CallsOpen)

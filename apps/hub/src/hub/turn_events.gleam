@@ -9,10 +9,13 @@ import gleam/http/request.{type Request}
 import gleam/http/response.{type Response}
 import gleam/int
 import gleam/json
+import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
 import hub/access
 import hub/api_caller.{type Caller}
 import hub/context.{type Context}
+import hub/key_access
 import hub/turn_events/stream
 import mist
 import wisp
@@ -32,10 +35,11 @@ pub type Plan {
   Fail(status: Int, code: String)
 }
 
-pub fn cursor(header: Result(String, Nil)) -> Cursor {
+/// Reads the header `Last-Event-ID`.
+pub fn cursor(header: Option(String)) -> Cursor {
   case header {
-    Error(Nil) -> Start
-    Ok(raw) ->
+    None -> Start
+    Some(raw) ->
       case int.parse(string.trim(raw)) {
         Ok(after) if after >= 0 -> From(after)
         _ -> Invalid
@@ -61,6 +65,18 @@ pub fn plan(result: Result(audit.Page, audit.Refusal)) -> Plan {
   }
 }
 
+/// The streaming route of `public_api`: `values` holds the turn id of the path.
+pub fn route(
+  request: Request(mist.Connection),
+  context: Context,
+  values: List(String),
+) -> Response(mist.ResponseData) {
+  case values {
+    [turn_id] -> handle(request, context, turn_id)
+    _ -> response.new(404) |> response.set_body(mist.Bytes(bytes_tree.new()))
+  }
+}
+
 /// Answers a request for the events of a turn, whatever its method. No answer
 /// is for a cache.
 pub fn handle(
@@ -82,16 +98,31 @@ fn read(
   caller: Caller,
   turn_id: String,
 ) -> Response(mist.ResponseData) {
-  case access.may_open_stream(context, api_caller.person(caller), turn_id) {
-    Error(Nil) -> fail(503, "try_again")
+  let may = {
+    use reader <- result.try(key_access.reader(context, caller, turn_id))
+    case reader {
+      None -> Ok(False)
+      Some(reader) -> {
+        let person = api_caller.person(caller)
+        use Nil <- result.try(key_access.recorded(context, person, reader))
+        access.may_open_stream(context, reader, turn_id)
+      }
+    }
+  }
+  case may {
+    Error(_) -> fail(503, "try_again")
     Ok(False) -> fail(404, "unknown_turn")
     Ok(True) ->
-      case cursor(request.get_header(request, "last-event-id")) {
+      case cursor(header(request, "last-event-id")) {
         Invalid -> fail(422, "invalid_last_event_id")
         Start -> serve(request, context, caller, turn_id, 0)
         From(after) -> serve(request, context, caller, turn_id, after)
       }
   }
+}
+
+fn header(request: Request(mist.Connection), name: String) -> Option(String) {
+  request.get_header(request, name) |> option.from_result
 }
 
 fn serve(

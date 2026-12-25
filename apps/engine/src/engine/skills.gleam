@@ -15,6 +15,7 @@ const name = "skills"
 const description =
   "Instructions for kinds of work that your people wrote and published. list shows those you may use and what each is for; words narrows the list. read gives one, named by its scope and name from the list."
 
+/// Shared, because it only reads.
 pub fn tool() -> agent_loop.TurnTool {
   agent_loop.shared_tool(
     name,
@@ -59,17 +60,18 @@ pub fn run_or(
   case call.name == name {
     False -> otherwise()
     True ->
-      case run(send, turn, call) {
-        Ok(content) -> agent_loop.returned(call.id, content)
-        Error(message) -> agent_loop.errored(call.id, message)
-      }
+      run(send, turn, call) |> tools.reported(call, tools.problem_to_string)
   }
 }
 
-fn run(send: Send, turn: Turn, call: ToolCall) -> Result(String, String) {
+fn run(
+  send: Send,
+  turn: Turn,
+  call: ToolCall,
+) -> Result(String, tools.Problem) {
   use body <- result.try(
     json.parse(call.arguments, arguments())
-    |> result.replace_error("error: invalid arguments"),
+    |> result.map_error(tools.InvalidArguments),
   )
   hub_client.post(
     send,
@@ -79,7 +81,7 @@ fn run(send: Send, turn: Turn, call: ToolCall) -> Result(String, String) {
     body,
     decode.at(["content"], decode.string),
   )
-  |> tools.described
+  |> result.map_error(tools.HubRefused)
 }
 
 /// The fields that the model gave, as the hub takes them.

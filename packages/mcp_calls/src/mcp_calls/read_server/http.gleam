@@ -28,11 +28,11 @@ pub fn ask(url: String, key: List(#(String, String))) -> Ask {
       Ok(#(status, headers, body)) ->
         bit_array.to_string(body)
         |> result.map(fn(text) { #(status, headers, text) })
-        |> result.replace_error("the answer is not a text")
-      Error(ffi.HttpTimeout) -> Error("the server did not answer in time")
-      Error(ffi.HttpTls) -> Error("the certificate of the server is not valid")
-      Error(ffi.HttpUnreachable) -> Error("no connection to the server")
-      Error(ffi.HttpBroken) -> Error("the server did not answer with HTTP")
+        |> result.replace_error(ports.AnswerNotText)
+      Error(ffi.HttpTimeout) -> Error(ports.TimedOut)
+      Error(ffi.HttpTls) -> Error(ports.CertificateRefused)
+      Error(ffi.HttpUnreachable) -> Error(ports.Unreachable)
+      Error(ffi.HttpBroken) -> Error(ports.NotHttp)
     }
   }
 }

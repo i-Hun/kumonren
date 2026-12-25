@@ -59,13 +59,19 @@ pub type Listed {
   Listed(scope: String, name: String, version: Int, sha256: String)
 }
 
+/// Whether another scope may use a skill.
+pub type Grant {
+  Given
+  NotGiven
+}
+
 /// The owner gives another scope the use of a skill, or takes it back. Changes
 /// for one scope are numbered from 1 without gaps, and the last one decides.
 pub type AccessChange {
   AccessChange(
     with: String,
     number: Int,
-    given: Bool,
+    grant: Grant,
     changed_by: String,
     changed_at: Timestamp,
   )
@@ -73,13 +79,18 @@ pub type AccessChange {
 
 /// What the last change of the access says.
 pub type Access {
-  Access(number: Int, given: Bool, changed_by: String)
+  Access(number: Int, grant: Grant, changed_by: String)
+}
+
+/// The owner said no, with the answer why not.
+pub type Declined {
+  Declined(answer: String)
 }
 
 /// What the owner of a skill said to a proposal: `Ok` with the number of the
-/// draft that it became, or `Error` with the answer why not.
+/// draft that it became, or why not.
 pub type Decided {
-  Decided(result: Result(Int, String), by: String)
+  Decided(result: Result(Int, Declined), by: String)
 }
 
 /// A change proposed from a scope to a skill that another scope owns.
@@ -101,6 +112,7 @@ pub type Proposal {
   )
 }
 
+/// What moves a version on: into review, out of it to everybody, or back.
 pub type Step {
   Submit
   Publish
@@ -113,6 +125,8 @@ pub type Outcome {
   Repeated
 }
 
+/// One problem and the file that has it. `file` is empty when it is about the
+/// skill as a whole.
 pub type Finding {
   Finding(file: String, problem: Problem)
 }
@@ -158,6 +172,8 @@ pub type Problem {
   InstructionsTooLong(limit: Int)
 }
 
+/// `refusal` is the type of the store, so the rules do not depend on the
+/// registry.
 pub type Refusal(refusal) {
   /// A value refused before it reached a table. The field is named.
   Invalid(field: String)
@@ -244,15 +260,15 @@ fn is_hidden(code: Int) -> Bool {
 /// was none: a late repeat must not give back what somebody took away since.
 pub fn change_access(
   last: Option(Access),
-  given given: Bool,
+  grant grant: Grant,
   seen seen: Int,
   person person: String,
 ) -> Result(Outcome, Refusal(refusal)) {
   let last = case last {
     Some(last) -> last
-    None -> Access(number: 0, given: False, changed_by: "")
+    None -> Access(number: 0, grant: NotGiven, changed_by: "")
   }
-  let same = last.given == given
+  let same = last.grant == grant
   // The same person sends the same change again after a lost answer.
   let repeated = last.number == seen + 1 && last.changed_by == person
   use <- bool.guard(
@@ -291,7 +307,7 @@ pub fn check_identifier(
 /// lost answer.
 pub fn decide(
   last: Option(Decided),
-  result result: Result(Int, String),
+  result result: Result(Int, Declined),
   person person: String,
 ) -> Result(Outcome, Refusal(refusal)) {
   case last {
@@ -304,6 +320,7 @@ pub fn decide(
 /// The limit of the registry for one version, where a proposal ends up.
 const body_byte_limit = 1_000_000
 
+/// Whether the registry would take the files, all of them as one text.
 pub fn check_size(body: String) -> Result(Nil, Refusal(refusal)) {
   case bit_array.byte_size(bit_array.from_string(body)) <= body_byte_limit {
     True -> Ok(Nil)

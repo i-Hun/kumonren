@@ -28,41 +28,82 @@ type Page {
   )
 }
 
-type Problem {
-  /// No other request would help.
-  Closed(String)
+/// Why one revision gave no list of tools.
+pub type Problem {
+  NoAnswer(ports.AskFailure)
+  /// The server wants a key, or another one.
+  KeyRefused(status: Int)
+  EndlessList
   /// Perhaps the server speaks the other revision.
-  Strange(String)
+  NotMcp(method: String, status: Int, error: json.DecodeError)
 }
 
-/// The revision to call the server with and its tools, or what is wrong.
-pub fn handle(ask: Ask) -> Result(#(String, List(Offer)), String) {
+/// Why there is no list of tools.
+pub type Refusal {
+  /// Another revision would not help, or it was the only one to try.
+  Closed(Problem)
+  /// Neither revision gave a list.
+  NeitherRevision(newer: Problem, older: Problem)
+}
+
+/// What to tell the person who asked for the tools.
+pub fn refusal_to_string(refusal: Refusal) -> String {
+  case refusal {
+    Closed(problem) -> problem_to_string(problem)
+    NeitherRevision(newer: first, older: second) ->
+      "as "
+      <> newer
+      <> ": "
+      <> problem_to_string(first)
+      <> "; as "
+      <> older
+      <> ": "
+      <> problem_to_string(second)
+  }
+}
+
+fn problem_to_string(problem: Problem) -> String {
+  case problem {
+    NoAnswer(ports.AnswerNotText) -> "the answer is not a text"
+    NoAnswer(ports.TimedOut) -> "the server did not answer in time"
+    NoAnswer(ports.CertificateRefused) ->
+      "the certificate of the server is not valid"
+    NoAnswer(ports.Unreachable) -> "no connection to the server"
+    NoAnswer(ports.NotHttp) -> "the server did not answer with HTTP"
+    KeyRefused(status:) ->
+      "the server wants a key, or another one: status " <> int.to_string(status)
+    EndlessList -> "the list of tools has no end"
+    NotMcp(method:, status:, error: _) ->
+      "the answer to "
+      <> method
+      <> " is not what MCP asks for: status "
+      <> int.to_string(status)
+  }
+}
+
+/// The revision to call the server with and its tools.
+pub fn handle(ask: Ask) -> Result(#(String, List(Offer)), Refusal) {
   let with_session = fn() {
     with_session(ask) |> result.map(fn(offers) { #(older, offers) })
   }
   case pages(ask, version_header(newer), meta(), None, [], pages_limit) {
-    Ok(#(True, offers)) -> Ok(#(newer, offers))
-    Error(Closed(problem)) -> Error(problem)
+    // Kumonren repeats no argument in a header, and a server that wants one in the
+    // newer revision refuses the call without it.
+    Ok(#(True, offers)) ->
+      case list.any(offers, offer.wants_headers) {
+        False -> Ok(#(newer, offers))
+        True -> with_session() |> result.map_error(Closed)
+      }
     // An older server may answer too, as if it had been greeted.
-    Ok(#(False, _)) -> with_session() |> result.map_error(told)
-    Error(Strange(problem)) ->
+    Ok(#(False, _)) -> with_session() |> result.map_error(Closed)
+    Error(NotMcp(..) as first) ->
       with_session()
       |> result.map_error(fn(second) {
-        "as "
-        <> newer
-        <> ": "
-        <> problem
-        <> "; as "
-        <> older
-        <> ": "
-        <> told(second)
+        NeitherRevision(newer: first, older: second)
       })
-  }
-}
-
-fn told(problem: Problem) -> String {
-  case problem {
-    Closed(problem) | Strange(problem) -> problem
+    Error(NoAnswer(_) as problem)
+    | Error(KeyRefused(..) as problem)
+    | Error(EndlessList as problem) -> Error(Closed(problem))
   }
 }
 
@@ -118,7 +159,7 @@ fn with_session(ask: Ask) -> Result(List(Offer), Problem) {
     ])
   // A notification has no answer that says anything.
   use _ <- result.try(
-    ask(headers, json.to_string(greeted)) |> result.map_error(Closed),
+    ask(headers, json.to_string(greeted)) |> result.map_error(NoAnswer),
   )
   pages(ask, headers, [], None, [], pages_limit)
   |> result.map(fn(found) { found.1 })
@@ -133,7 +174,7 @@ fn pages(
   found: List(Offer),
   left: Int,
 ) -> Result(#(Bool, List(Offer)), Problem) {
-  use <- bool.guard(left == 0, Error(Closed("the list of tools has no end")))
+  use <- bool.guard(left == 0, Error(EndlessList))
   let more = case cursor {
     Some(cursor) -> [#("cursor", json.string(cursor)), ..params]
     None -> params
@@ -183,20 +224,12 @@ fn request(
     ])
     |> json.to_string
   case ask([#("mcp-method", method), ..headers], body) {
-    Error(problem) -> Error(Closed(problem))
+    Error(failure) -> Error(NoAnswer(failure))
     Ok(#(status, _, _)) if status == 401 || status == 403 ->
-      Error(Closed(
-        "the server wants a key, or another one: status "
-        <> int.to_string(status),
-      ))
+      Error(KeyRefused(status:))
     Ok(#(status, headers, text)) ->
       envelope.read(text, decoder)
       |> result.map(fn(value) { #(headers, value) })
-      |> result.replace_error(Strange(
-        "the answer to "
-        <> method
-        <> " is not what MCP asks for: status "
-        <> int.to_string(status),
-      ))
+      |> result.map_error(NotMcp(method:, status:, error: _))
   }
 }

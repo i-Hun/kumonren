@@ -14,7 +14,6 @@ import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import mist
-import sandbox/catalog
 import sandbox/domain
 import sandbox/kubernetes/api
 import sandbox/kubernetes/driver
@@ -47,7 +46,7 @@ pub fn a_pod_whose_disk_is_gone_was_made_with_nothing_test() -> Nil {
   use #(answer_claim, expected) <- list.each([
     #(gone, None),
     #(answer(_, 200, going), None),
-    #(answer(_, 200, claim), Some(catalog.Made(None, None))),
+    #(answer(_, 200, claim), Some(domain.Made(None, None))),
   ])
   use server <- exercise(fn(driver, name) { driver.made(name) })
   expect(server, Get, pod_path) |> answer(200, pod)
@@ -104,7 +103,7 @@ pub fn a_forbidden_list_is_not_an_empty_one_test() -> Nil {
 
 pub fn create_posts_the_claim_before_the_pod_test() -> Nil {
   use server <- exercise(fn(driver, name) {
-    driver.create(name, None, catalog.Asked(None, None))
+    driver.create(name, None, domain.Asked(None, None))
   })
   expect_post(server, "persistentvolumeclaims", "PersistentVolumeClaim")
   |> answer(201, claim)
@@ -114,7 +113,7 @@ pub fn create_posts_the_claim_before_the_pod_test() -> Nil {
 
 pub fn another_caller_already_created_both_objects_test() -> Nil {
   use server <- exercise(fn(driver, name) {
-    driver.create(name, None, catalog.Asked(None, None))
+    driver.create(name, None, domain.Asked(None, None))
   })
   expect_post(server, "persistentvolumeclaims", "PersistentVolumeClaim")
   |> failure(409, "AlreadyExists", "claim already exists")
@@ -174,7 +173,7 @@ pub fn rejected_pods_keep_the_status_and_message_test() -> Nil {
     ),
   ])
   use server <- exercise(fn(driver, name) {
-    driver.start(name, catalog.Asked(None, None))
+    driver.start(name, domain.Asked(None, None))
   })
   expect_post(server, "pods", "Pod") |> failure(code, reason, message)
   assert finish(server) == Error(expected)
@@ -188,7 +187,7 @@ pub fn malformed_pod_is_not_an_absent_pod_test() -> Nil {
 
 pub fn disconnect_after_receiving_the_pod_leaves_the_outcome_unknown_test() -> Nil {
   use server <- exercise(fn(driver, name) {
-    driver.start(name, catalog.Asked(None, None))
+    driver.start(name, domain.Asked(None, None))
   })
   let _ = expect_post(server, "pods", "Pod")
   process.send_exit(server.pid)

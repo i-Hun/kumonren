@@ -1,7 +1,9 @@
 //// The files of a skill as one text, the way the registry stores a version:
 //// one digest covers every file, and a version is saved whole or not at all.
 
+import gleam/bit_array
 import gleam/bool
+import gleam/crypto
 import gleam/dynamic/decode
 import gleam/json
 import gleam/list
@@ -31,7 +33,21 @@ pub fn encode(files: List(File)) -> String {
   |> json.to_string
 }
 
-pub fn decode(text: String) -> Result(List(File), Nil) {
+/// The digest of a stored text, as the registry counts it.
+pub fn sha256(text: String) -> String {
+  crypto.hash(crypto.Sha256, bit_array.from_string(text))
+  |> bit_array.base16_encode
+  |> string.lowercase
+}
+
+/// Why a stored text is no bundle of files.
+pub type DecodeError {
+  NotABundle(error: json.DecodeError)
+  OtherFormat(number: Int)
+}
+
+/// The files as they were saved. They are not checked here.
+pub fn decode(text: String) -> Result(List(File), DecodeError) {
   let file = {
     use path <- decode.field("path", decode.string)
     use text <- decode.field("text", decode.string)
@@ -43,8 +59,8 @@ pub fn decode(text: String) -> Result(List(File), Nil) {
     decode.success(#(found, files))
   }
   use #(found, files) <- result.try(
-    json.parse(text, bundle) |> result.replace_error(Nil),
+    json.parse(text, bundle) |> result.map_error(NotABundle),
   )
-  use <- bool.guard(when: found != format, return: Error(Nil))
+  use <- bool.guard(when: found != format, return: Error(OtherFormat(found)))
   Ok(files)
 }

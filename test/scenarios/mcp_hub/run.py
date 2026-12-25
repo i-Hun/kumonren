@@ -31,11 +31,11 @@ class Turn:
 
     count = 0
 
-    def __init__(self, stack):
+    def __init__(self, stack, message="hello"):
         Turn.count += 1
         self.stack = stack
         self.session = f"mcp-{Turn.count}"
-        status, text = self.person("POST", "/messages", {"text": "hello"})
+        status, text = self.person("POST", "/messages", {"text": message})
         same(status, 202, f"a message: {text}")
         self.claim()
 
@@ -293,6 +293,20 @@ def certificates_of_others(stack):
     turn.end()
 
 
+def a_new_secret(stack):
+    """The secret that seals the keys is changed, and the previous one removed."""
+    stack.change_secret()
+    report = stack.operator("reseal")
+    check("Sealed again: 2. No key needs the previous secret" in report, report)
+    check("Sealed again: 0. " in stack.operator("reseal"), "a second run")
+    stack.forget_previous_secret()
+    turn = Turn(stack)
+    same(turn.call("new/find", id=8), ("done", "find worked"), "a call")
+    [call] = sent(1, "a call with the new secret alone")
+    same(header(call, "x-key"), KEY, "the key of the server")
+    turn.end()
+
+
 def a_secret_of_a_server(stack):
     """The real engine and a model that calls three tools whose answers hold what no
     schema allows. Looks into what the hub sent to the provider (ADR-0047, row 6)."""
@@ -344,6 +358,7 @@ def main():
         an_unknown_outcome(stack)
         an_older_server(stack)
         certificates_of_others(stack)
+        a_new_secret(stack)
         # Last: from here on the engine takes every turn.
         a_secret_of_a_server(stack)
     print("mcp hub: ok")

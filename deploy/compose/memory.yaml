@@ -1,0 +1,135 @@
+# The search in memory records, with Hindsight as its engine unless you choose
+# PostgreSQL. Put both of these into deploy/compose/.env and run ./up.sh:
+#   COMPOSE_FILE=compose.yaml:memory.yaml
+#   KUMONREN_HINDSIGHT_KEY=a random value of at least 32 characters
+# The key is used for nothing else. Without the first line the hub has a key and
+# no address, and does not start. PostgreSQL holds the records. The index here is
+# made from them, and the hub builds it.
+#
+# The other engine is `postgres`: the hub keeps the index in its own database
+# and asks the two model servers itself. To switch, set
+# KUMONREN_MEMORY_ENGINE=postgres (or hindsight again) in .env, then
+#   docker compose up -d hub
+#   docker compose exec hub /app/entrypoint.sh run rebuild-memory-index
+# Until that has ended nobody searches. After a switch to postgres the command
+# also empties the index of Hindsight: keep this file, the key and that server
+# until it has said so. If it warns instead, do as it says. This file still asks
+# for the key then, and `up` and ./up.sh start the server again. After the
+# command you may remove it and its index:
+#   docker compose rm --stop --force hindsight
+#   docker volume rm kumonren_memory-index
+#
+# The two model servers have no authentication. They publish no port, so only
+# the containers in their networks reach them. Keep it so.
+services:
+  hub:
+    environment:
+      KUMONREN_MEMORY_ENGINE: ${KUMONREN_MEMORY_ENGINE:-hindsight}
+      KUMONREN_EMBEDDINGS_URL: http://embeddings:80
+      KUMONREN_RERANKER_URL: http://reranker:80
+      KUMONREN_HINDSIGHT_URL: http://hindsight:8888
+      KUMONREN_HINDSIGHT_KEY: ${KUMONREN_HINDSIGHT_KEY:?a random value of at least 32 characters}
+    networks: [memory]
+    # Started, not healthy: everything but the search works without it.
+    depends_on:
+      hindsight:
+        condition: service_started
+
+  # Someone else's service, MIT: github.com/vectorize-io/hindsight. It keeps the
+  # index in a PostgreSQL of its own. After that volume is lost the index is
+  # empty, and the hub does not see it: run
+  #   docker compose exec hub /app/entrypoint.sh run rebuild-memory-index
+  hindsight:
+    image: ghcr.io/vectorize-io/hindsight-api:1.4.0-slim@sha256:a12132e2f284e70db28cd90302e27fd4fc0735f813586ec8bfb13aa1568fcd6b
+    environment:
+      # It stores the records as they are and calls no language model.
+      HINDSIGHT_API_LLM_PROVIDER: none
+      HINDSIGHT_API_EMBEDDINGS_PROVIDER: tei
+      HINDSIGHT_API_EMBEDDINGS_TEI_URL: http://embeddings:80
+      # The model was trained with these two.
+      HINDSIGHT_API_EMBEDDINGS_QUERY_PREFIX: "query: "
+      HINDSIGHT_API_EMBEDDINGS_PASSAGE_PREFIX: "passage: "
+      HINDSIGHT_API_RERANKER_PROVIDER: tei
+      HINDSIGHT_API_RERANKER_TEI_URL: http://reranker:80
+      HINDSIGHT_API_TENANT_EXTENSION: hindsight_api.extensions.builtin.tenant:ApiKeyTenantExtension
+      HINDSIGHT_API_TENANT_API_KEY: ${KUMONREN_HINDSIGHT_KEY:?a random value of at least 32 characters}
+      HINDSIGHT_API_MCP_ENABLED: "false"
+      HINDSIGHT_API_WORKER_ID: hindsight
+    networks: [memory]
+    volumes:
+      - memory-index:/home/hindsight/.pg0
+    # Its PostgreSQL builds a bank's vector indexes with 512 MB of
+    # maintenance_work_mem, in shared memory. With Docker's 64 MB a large
+    # index cannot be cleared or rebuilt.
+    shm_size: 1gb
+    security_opt: ["no-new-privileges:true"]
+    restart: on-failure
+    # It ends when it finds no model at its start, and up.sh takes that for a failure.
+    depends_on:
+      embeddings:
+        condition: service_healthy
+      reranker:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8888/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 120
+
+  # Someone else's service, Apache-2.0:
+  # github.com/huggingface/text-embeddings-inference. The first start downloads
+  # the model.
+  embeddings:
+    healthcheck: &model
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:80/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 120
+      # up.sh waits for every service. The first start downloads the model.
+      start_period: 30m
+    image: &tei ghcr.io/huggingface/text-embeddings-inference:cpu-1.8@sha256:8de25e75ce39617f17f2f6c77d60a4f75b65e779ed5005420eb1400072a15c1c
+    command:
+      - --model-id
+      - intfloat/multilingual-e5-small
+      - --revision
+      - 614241f622f53c4eeff9890bdc4f31cfecc418b3
+      - --max-client-batch-size
+      - "128"
+      - --auto-truncate
+    networks: [default, memory]
+    volumes:
+      - memory-models:/data
+    security_opt: ["no-new-privileges:true"]
+    restart: on-failure
+
+  # On a CPU this model takes many seconds for one question, longer than the hub
+  # waits. With a GPU take the image tag 1.8
+  # (sha256:274104f179b88e2fdfc20e4d1e5273098f1cbcc2385fdef1687558413af85639), give
+  # the service the GPU and add --dtype float16.
+  reranker:
+    healthcheck: *model
+    image: *tei
+    command:
+      - --model-id
+      - BAAI/bge-reranker-v2-m3
+      - --revision
+      - 953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e
+      - --max-client-batch-size
+      - "512"
+      # The hub sends 300 records at once with the engine postgres, up to 7.3 MB.
+      - --payload-limit
+      - "10000000"
+      - --auto-truncate
+    networks: [default, memory]
+    volumes:
+      - memory-models:/data
+    security_opt: ["no-new-privileges:true"]
+    restart: on-failure
+
+networks:
+  memory:
+    internal: true
+
+volumes:
+  memory-index:
+  memory-models:

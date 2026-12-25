@@ -5,6 +5,7 @@ import tasks/checks
 import tasks/domain
 import tasks/ports
 
+/// The same values again are no error, whatever the task does now.
 pub fn handle(
   store: ports.Store,
   assignment: domain.Assignment,

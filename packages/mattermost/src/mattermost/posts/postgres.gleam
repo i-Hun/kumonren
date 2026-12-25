@@ -9,6 +9,7 @@ import mattermost/postgres as shared
 import mattermost/posts/sql
 import pog
 
+/// Whether the post was seen before, with or without a result.
 pub fn is_handled(
   db: pog.Connection,
   post_id: String,
@@ -17,6 +18,8 @@ pub fn is_handled(
   list.any(returned.rows, fn(row) { row.handled })
 }
 
+/// Adds a post with nothing left to do. One that is there already stays as it
+/// is.
 pub fn handled(
   db: pog.Connection,
   post_id: String,
@@ -27,6 +30,8 @@ pub fn handled(
   |> result.replace(Nil)
 }
 
+/// Adds a post that waits for its result. One that is there already stays as it
+/// is.
 pub fn accepted(db: pog.Connection, post: Message) -> Result(Nil, Failure) {
   shared.query(sql.add_message(
     db,
@@ -40,6 +45,7 @@ pub fn accepted(db: pog.Connection, post: Message) -> Result(Nil, Failure) {
   |> result.replace(Nil)
 }
 
+/// The oldest first.
 pub fn pending(db: pog.Connection) -> Result(List(Message), Failure) {
   use returned <- result.map(shared.query(sql.pending(db)))
   use row <- list.map(returned.rows)
@@ -54,6 +60,7 @@ pub fn pending(db: pog.Connection) -> Result(List(Message), Failure) {
   )
 }
 
+/// Only cards that this account saw in this channel.
 pub fn cards(
   db: pog.Connection,
   user_id: String,
@@ -87,10 +94,12 @@ fn card(
   }
 }
 
+/// A repeat changes nothing.
 pub fn done(db: pog.Connection, post_id: String) -> Result(Nil, Failure) {
   shared.query(sql.mark_done(db, post_id)) |> result.replace(Nil)
 }
 
+/// Replaces the card that was there before.
 pub fn card_sent(
   db: pog.Connection,
   post_id: String,
@@ -101,6 +110,7 @@ pub fn card_sent(
   |> result.replace(Nil)
 }
 
+/// 0 for a new channel, and never before the floor of a restore.
 pub fn cursor(db: pog.Connection, channel_id: String) -> Result(Int, Failure) {
   use returned <- result.map(shared.query(sql.read_cursor(db, channel_id)))
   case returned.rows {
@@ -109,6 +119,7 @@ pub fn cursor(db: pog.Connection, channel_id: String) -> Result(Int, Failure) {
   }
 }
 
+/// A cursor never goes back.
 pub fn move_cursor(
   db: pog.Connection,
   channel_id: String,
@@ -116,4 +127,11 @@ pub fn move_cursor(
 ) -> Result(Nil, Failure) {
   shared.query(sql.move_cursor(db, channel_id, cursor_ms))
   |> result.replace(Nil)
+}
+
+/// The channels, and from which time in milliseconds each is asked again.
+pub fn ask_again(db: pog.Connection) -> Result(List(#(String, Int)), Failure) {
+  use returned <- result.map(shared.query(sql.ask_again(db)))
+  use row <- list.map(returned.rows)
+  #(row.channel_id, row.since_ms)
 }

@@ -43,9 +43,15 @@ skills_api GET "$version" | jq -e '.findings == [{file:"AGENT.md",code:"image_un
 echo 'ok: an image that is not listed stops the check of the agent file'
 
 # Publishing takes a lead, and an administrator may give that role to himself.
-member=$(web "$KUMONREN_URL/teams/smoke" | grep -o 'value="[0-9]*:local"' | head -n 1 | cut -d '"' -f 2)
-[[ $(web -o /dev/null -w '%{http_code}' --data-urlencode "csrf=$csrf" --data-urlencode "member=$member" \
-  -d role=lead "$KUMONREN_URL/teams/smoke") == 303 ]] || fail 'no lead of the team'
+members_api() { # [PATH CURL ARGUMENTS]
+  curl -fsS -m 30 "$KUMONREN_URL/api/v1/teams/smoke/members${1:-}" \
+    -H "authorization: Bearer $KUMONREN_TOKEN" -H 'content-type: application/json' "${@:2}"
+}
+# The local user is in the team already, or can still be added.
+person=$(members_api | jq -ce '[.members[], .candidates[]] | map(select(.id == "local"))[0] // empty')
+[[ $(jq -r '.role // empty' <<<"$person") == lead ]] ||
+  members_api /local -X PUT \
+    -d "$(jq -c '{role:"lead", seen}' <<<"$person")" >/dev/null || fail 'no lead of the team'
 
 publish_agent "data-$id" $'image: data\nsize: large'
 publish_agent "ops-$id" 'image: ops'

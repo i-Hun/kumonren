@@ -14,11 +14,13 @@ spec:
     metadata:
       labels:
         {{- include "kumonren.hub" . | nindent 8 }}
+        kumonren.dev/metrics: "true"
+      {{- include "kumonren.scrape" . | nindent 6 }}
     spec:
       automountServiceAccountToken: false
       {{- include "kumonren.pod" . | nindent 6 }}
       {{- $migrates := eq (toString .Values.migrate.mode) "initContainer" }}
-      {{- if or .Values.hub.extraCertificates $migrates }}
+      {{- if or .Values.hub.extraCertificates $migrates (.Values.mcp).enabled }}
       initContainers:
         {{- if .Values.hub.extraCertificates }}
         # Erlang reads one file, so the usual authorities and yours go into one.
@@ -72,16 +74,54 @@ spec:
         {{- if $migrates }}
         {{- include "kumonren.migrate" . | nindent 8 }}
         {{- end }}
+        {{- if (.Values.mcp).enabled }}
+        # An authority for this hub and its gateway alone, new with every pod.
+        - name: mcp-keys
+          image: {{ .Values.images.mcpCertificates | quote }}
+          {{- include "kumonren.container" . | nindent 10 }}
+            runAsUser: 10001
+          # The volume root belongs to root; generate-certs can set permissions only
+          # on a directory it creates.
+          args: [generate-certs, --output-dir, /keys/pki, --server-san, localhost]
+          env:
+            - {name: HOME, value: /keys}
+            - {name: OPENSHELL_TELEMETRY_ENABLED, value: "false"}
+          volumeMounts:
+            - {name: mcp-keys, mountPath: /keys}
+          resources:
+            {{- toYaml .Values.mcp.resources | nindent 12 }}
+        # Each of the two sees its own key and no other. The gateway starts with
+        # an empty configuration and reads the file of the hub once it is there.
+        - name: mcp-certificates
+          image: {{ .Values.images.hub | quote }}
+          {{- include "kumonren.container" . | nindent 10 }}
+          command:
+            - sh
+            - -ec
+            - |
+              cd /keys/pki
+              install -m 0400 ca.crt server/tls.crt server/tls.key /hub/
+              install -m 0400 ca.crt client/tls.crt client/tls.key /gateway/
+              echo '{}' > /config/config.json
+          volumeMounts:
+            - {name: mcp-keys, mountPath: /keys, readOnly: true}
+            - {name: mcp-hub-certificates, mountPath: /hub}
+            - {name: mcp-gateway-certificates, mountPath: /gateway}
+            - {name: mcp-gateway-config, mountPath: /config}
+          resources:
+            {{- toYaml .Values.mcp.resources | nindent 12 }}
+        {{- end }}
       {{- end }}
       containers:
         - name: hub
           image: {{ .Values.images.hub | quote }}
           {{- include "kumonren.container" . | nindent 10 }}
           env:
+            {{- include "kumonren.metricsEnv" . | nindent 12 }}
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef: {name: {{ .Values.secret | quote }}, key: DATABASE_URL}
-            {{- range list "KUMONREN_TOKEN" "KUMONREN_ENGINE_TOKEN" "KUMONREN_TURN_KEY" "KUMONREN_MODEL" "KUMONREN_MODEL_PROFILE" "KUMONREN_PRICE_VERSION" "KUMONREN_INPUT_PRICE" "KUMONREN_OUTPUT_PRICE" "KUMONREN_MAX_OUTPUT_TOKENS" "KUMONREN_CONTEXT_TOKENS" "KUMONREN_MODEL_URL" "KUMONREN_MODEL_KEY" "KUMONREN_MODEL_TIMEOUT_SECONDS" "KUMONREN_BUDGET_MICRO" "KUMONREN_TURN_LIMIT_MICRO" "KUMONREN_TURN_REQUEST_LIMIT" }}
+            {{- range list "KUMONREN_TOKEN" "KUMONREN_ENGINE_TOKEN" "KUMONREN_TURN_KEY" "KUMONREN_MODEL" "KUMONREN_MODEL_PROFILE" "KUMONREN_PRICE_VERSION" "KUMONREN_INPUT_PRICE" "KUMONREN_OUTPUT_PRICE" "KUMONREN_MAX_OUTPUT_TOKENS" "KUMONREN_CONTEXT_TOKENS" "KUMONREN_MODEL_URL" "KUMONREN_MODEL_KEY" "KUMONREN_MODEL_TIMEOUT_SECONDS" "KUMONREN_BUDGET_MICRO" "KUMONREN_TURN_LIMIT_MICRO" "KUMONREN_TURN_REQUEST_LIMIT" "KUMONREN_S3_URL" "KUMONREN_S3_REGION" "KUMONREN_S3_BUCKET" "KUMONREN_S3_ACCESS_KEY" "KUMONREN_S3_SECRET_KEY" }}
             - name: {{ . }}
               valueFrom:
                 secretKeyRef: {name: {{ $.Values.secret | quote }}, key: {{ . }}}
@@ -94,8 +134,13 @@ spec:
                 secretKeyRef: {name: {{ .Values.secret | quote }}, key: LAUNCHER_TOKEN}
             {{- include "kumonren.offered" . | nindent 12 }}
             {{- end }}
+            - {name: KUMONREN_TURNS_PER_PERSON, value: {{ .Values.hub.turnsPerPerson | quote }}}
             {{- with .Values.hub.signIn }}
-            {{- if or .issuer .clientId .publicUrl }}
+            {{- if not (kindIs "string" .firstAdministrator) }}
+            {{- fail "hub.signIn.firstAdministrator must be a string: put it in quotes, or use --set-string" }}
+            {{- end }}
+            {{- $admission := required "hub.signIn.admission" .admission }}
+            {{- if or .issuer .clientId .publicUrl .callbackPath .scopes .params .requiredClaim .firstAdministrator (ne $admission "everybody") }}
             - {name: KUMONREN_OIDC_ISSUER, value: {{ required "hub.signIn.issuer" .issuer | quote }}}
             - {name: KUMONREN_OIDC_CLIENT_ID, value: {{ required "hub.signIn.clientId" .clientId | quote }}}
             - name: KUMONREN_OIDC_CLIENT_SECRET
@@ -105,20 +150,60 @@ spec:
               valueFrom:
                 secretKeyRef: {name: {{ $.Values.secret | quote }}, key: KUMONREN_GRANT_SECRET}
             - {name: KUMONREN_OIDC_SCOPES, value: {{ join " " .scopes | quote }}}
+            - {name: KUMONREN_OIDC_PARAMS, value: {{ join " " .params | quote }}}
+            - {name: KUMONREN_OIDC_REQUIRED_CLAIM, value: {{ .requiredClaim | quote }}}
             - {name: KUMONREN_OIDC_CALLBACK_PATH, value: {{ .callbackPath | quote }}}
             - {name: KUMONREN_PUBLIC_URL, value: {{ required "hub.signIn.publicUrl" .publicUrl | quote }}}
+            - {name: KUMONREN_ADMISSION, value: {{ $admission | quote }}}
+            - {name: KUMONREN_FIRST_ADMINISTRATOR, value: {{ .firstAdministrator | quote }}}
             {{- end }}
             {{- end }}
-            {{- range list "KUMONREN_CLAIM_SECONDS" "KUMONREN_MODEL_IMAGE_TOKENS" "KUMONREN_TURN_KEY_OTHER" "KUMONREN_SEND_URL" "KUMONREN_APPROVAL_SECONDS" "KUMONREN_MATTERMOST_URL" "KUMONREN_MATTERMOST_TOKEN" }}
+            - {name: KUMONREN_AUTONOMY, value: {{ .Values.hub.autonomy | default "full" | quote }}}
+            {{- with .Values.hub.traces }}
+            {{- if .url }}
+            - {name: KUMONREN_TRACES_URL, value: {{ .url | quote }}}
+            - {name: KUMONREN_TRACES_TEXTS, value: {{ ternary "on" "off" .texts | quote }}}
+            {{- end }}
+            {{- end }}
+            {{- with .Values.hub.audit }}
+            {{- if .url }}
+            - {name: KUMONREN_AUDIT_URL, value: {{ .url | quote }}}
+            {{- end }}
+            {{- end }}
+            {{- range list "KUMONREN_CLAIM_SECONDS" "KUMONREN_MODEL_IMAGE_TOKENS" "KUMONREN_PROMPT_CACHE" "KUMONREN_CACHED_INPUT_PRICE" "KUMONREN_CACHE_WRITE_PRICE" "KUMONREN_TURN_KEY_OTHER" "KUMONREN_SEND_URL" "KUMONREN_APPROVAL_SECONDS" "KUMONREN_MATTERMOST_URL" "KUMONREN_MATTERMOST_TOKEN" "KUMONREN_SLACK_APP_TOKEN" "KUMONREN_SLACK_BOT_TOKEN" "KUMONREN_TELEGRAM_TOKEN" "KUMONREN_DISCORD_TOKEN" "KUMONREN_WEBHOOK_HOSTS" "KUMONREN_WEBHOOK_SECRET" "KUMONREN_S3_OLD_URL" "KUMONREN_S3_OLD_REGION" "KUMONREN_S3_OLD_BUCKET" "KUMONREN_S3_OLD_ACCESS_KEY" "KUMONREN_S3_OLD_SECRET_KEY" "KUMONREN_TRANSCRIPTION_URL" "KUMONREN_TRANSCRIPTION_KEY" "KUMONREN_TRANSCRIPTION_MODEL" "KUMONREN_TRANSCRIPTION_PRICE" }}
             - name: {{ . }}
               valueFrom:
                 secretKeyRef: {name: {{ $.Values.secret | quote }}, key: {{ . }}, optional: true}
             {{- end }}
+            {{- range list "KUMONREN_MEMORY_ENGINE" "KUMONREN_HINDSIGHT_URL" "KUMONREN_HINDSIGHT_KEY" "KUMONREN_EMBEDDINGS_URL" "KUMONREN_RERANKER_URL" }}
+            - name: {{ . }}
+              valueFrom:
+                secretKeyRef: {name: {{ $.Values.secret | quote }}, key: {{ . }}, optional: true}
+            {{- end }}
+            - name: KUMONREN_SKILL_GIT_HOSTS
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMONREN_SKILL_GIT_HOSTS, optional: true}
             {{- if .Values.hub.reportsConfigMap }}
             - {name: KUMONREN_REPORT_A, value: {{ printf "/reports/%s" (index .Values.hub.reportKeys 0) | quote }}}
             - {name: KUMONREN_REPORT_B, value: {{ printf "/reports/%s" (index .Values.hub.reportKeys 1) | quote }}}
             {{- end }}
-          {{- if or .Values.hub.reportsConfigMap .Values.hub.extraCertificates }}
+            {{- if (.Values.mcp).enabled }}
+            - {name: KUMONREN_MCP_CERTIFICATES, value: /certificates}
+            - name: KUMONREN_MCP_SECRET
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMONREN_MCP_SECRET}
+            # Only while the secret is being changed.
+            - name: KUMONREN_MCP_SECRET_PREVIOUS
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMONREN_MCP_SECRET_PREVIOUS, optional: true}
+            - {name: KUMONREN_MCP_GATEWAY_CONFIG, value: /gateway/config.json}
+            - {name: KUMONREN_MCP_HOST, value: localhost}
+            - {name: KUMONREN_MCP_GATEWAY_URL, value: "http://127.0.0.1:3000"}
+            {{- with .Values.mcp.airflow }}
+            - {name: KUMONREN_AIRFLOW, value: {{ toJson . | quote }}}
+            {{- end }}
+            {{- end }}
+          {{- if or .Values.hub.reportsConfigMap .Values.hub.extraCertificates (.Values.mcp).enabled }}
           volumeMounts:
             {{- if .Values.hub.reportsConfigMap }}
             - {name: reports, mountPath: /reports, readOnly: true}
@@ -129,11 +214,18 @@ spec:
               subPath: ca-certificates.crt
               readOnly: true
             {{- end }}
+            {{- if (.Values.mcp).enabled }}
+            - {name: mcp-hub-certificates, mountPath: /certificates, readOnly: true}
+            - {name: mcp-gateway-config, mountPath: /gateway}
+            {{- end }}
           {{- end }}
           ports:
             - {name: http, containerPort: 4000}
+            {{- include "kumonren.metricsPort" . | nindent 12 }}
+          # Not ready without the database. A restart would not bring it back, so
+          # liveness does not ask for it.
           readinessProbe:
-            httpGet: {path: /healthz, port: http}
+            httpGet: {path: /readyz, port: metrics}
             periodSeconds: 5
           livenessProbe:
             httpGet: {path: /healthz, port: http}
@@ -142,7 +234,26 @@ spec:
             failureThreshold: 6
           resources:
             {{- toYaml .Values.hub.resources | nindent 12 }}
-      {{- if or .Values.hub.reportsConfigMap .Values.hub.extraCertificates }}
+        {{- if (.Values.mcp).enabled }}
+        # Sends the calls of MCP tools to their servers, only after a yes of the hub.
+        - name: mcp-gateway
+          image: {{ .Values.images.mcpGateway | quote }}
+          {{- include "kumonren.container" . | nindent 10 }}
+            runAsUser: 10001
+          args: [-f, /gateway/config.json]
+          env:
+            # Without one the gateway makes a key and writes it into its configuration.
+            - name: SESSION_KEY
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMONREN_MCP_SESSION_KEY}
+            - {name: IPV6_ENABLED, value: "false"}
+          volumeMounts:
+            - {name: mcp-gateway-certificates, mountPath: /certificates, readOnly: true}
+            - {name: mcp-gateway-config, mountPath: /gateway, readOnly: true}
+          resources:
+            {{- toYaml .Values.mcp.resources | nindent 12 }}
+        {{- end }}
+      {{- if or .Values.hub.reportsConfigMap .Values.hub.extraCertificates (.Values.mcp).enabled }}
       volumes:
         {{- with .Values.hub.reportsConfigMap }}
         - name: reports
@@ -153,6 +264,12 @@ spec:
           configMap: {name: {{ . | quote }}}
         - name: certificates
           emptyDir: {}
+        {{- end }}
+        {{- if (.Values.mcp).enabled }}
+        - {name: mcp-keys, emptyDir: {medium: Memory}}
+        - {name: mcp-hub-certificates, emptyDir: {medium: Memory}}
+        - {name: mcp-gateway-certificates, emptyDir: {medium: Memory}}
+        - {name: mcp-gateway-config, emptyDir: {}}
         {{- end }}
       {{- end }}
 ---
@@ -168,3 +285,24 @@ spec:
     {{- include "kumonren.hub" . | nindent 4 }}
   ports:
     - {name: http, port: 4000, targetPort: http}
+{{- if (.Values.mcp).enabled }}
+---
+# The gateway takes calls of the hub beside it and of nobody else.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-hub
+  labels:
+    {{- include "kumonren.labels" . | nindent 4 }}
+    app.kubernetes.io/component: hub
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "kumonren.hub" . | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - {protocol: TCP, port: http}
+        # For the operator and the probes.
+        - {protocol: TCP, port: metrics}
+{{- end }}

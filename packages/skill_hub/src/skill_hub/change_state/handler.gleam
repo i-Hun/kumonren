@@ -7,6 +7,8 @@ import skill_hub/check
 import skill_hub/domain
 import skill_hub/ports
 
+/// `sha256` is the text that the person saw, so nobody publishes another one by
+/// mistake.
 pub type Command {
   Command(
     skill: domain.Key,
@@ -17,6 +19,8 @@ pub type Command {
   )
 }
 
+/// Submit and publish check the text once more. Reject never does, so that a
+/// bad text can always leave the review.
 pub fn handle(
   store: ports.Store(refusal),
   command: Command,

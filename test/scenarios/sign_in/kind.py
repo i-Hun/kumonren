@@ -91,7 +91,12 @@ class Cluster(Stack):
                     # The hub refuses a Mattermost token without an address.
                     if name not in ("POSTGRES_PASSWORD", "SCENARIO_ADMIN_PASSWORD",
                                     "KUMONREN_MATTERMOST_TOKEN")
-                } | {"DATABASE_URL": f"postgres://kumonren:{password}@postgres:5432/kumonren"}),
+                } | {
+                    "DATABASE_URL": f"postgres://kumonren:{password}@postgres:5432/kumonren",
+                    # Nobody sends a file here, and the hub starts without an answer.
+                    "KUMONREN_S3_URL": "http://bucket.invalid", "KUMONREN_S3_REGION": "unused",
+                    "KUMONREN_S3_BUCKET": "unused", "KUMONREN_S3_ACCESS_KEY": "unused",
+                    "KUMONREN_S3_SECRET_KEY": given["KUMONREN_GARAGE_KEY"]}),
                 secret("keycloak", {
                     "server.crt": file("server.crt"), "server.key": file("server.key"),
                     "realm.json": json.dumps(self.realm(given["KUMONREN_OIDC_CLIENT_SECRET"])),
@@ -273,8 +278,8 @@ def an_unknown_authority_is_refused(cluster):
         cluster.until(lambda: "UnknownCa" in cluster.logs(pod, "hub"),
                       "refused certificate in the log of a hub")
     tunnel = cluster.tunnel("kumonren-hub", HUB_PORT, 4000, f"{HUB}/healthz")
-    status = Browser(cluster).open(f"{HUB}/login/company").status
-    check(status != 303, "a hub trusts an authority that nobody gave it")
+    Browser(cluster).open(f"{HUB}/login/company").sign_in_failure(
+        "no_answer", "a hub without the authority of Keycloak")
     cluster.stop(tunnel)
     print("ok: without its authority the hub does not trust Keycloak")
 
@@ -318,7 +323,7 @@ def a_given_authority_is_trusted(cluster):
     cluster.tunnel("kumonren-hub", HUB_PORT, 4000, f"{HUB}/healthz")
     cluster.tunnel("keycloak", KEYCLOAK_PORT, KEYCLOAK_PORT, f"{KEYCLOAK}/realms/acme")
     ada = Browser(cluster)
-    cluster.until(lambda: ada.open(f"{HUB}/login/company").status == 303,
+    cluster.until(ada.ready,
                   "settings of Keycloak in the hub")
     ada.sign_in("ada", PASSWORDS["ada"])
     same(ada.is_in(), True, "Ada in the browser")
