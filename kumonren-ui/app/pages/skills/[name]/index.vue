@@ -69,33 +69,37 @@ useWhenSignedIn(() => {
 <template>
   <ScrollPage :title="name">
     <p class="text-sm text-muted">{{ scope }}</p>
-    <p v-if="problem" role="alert" class="text-error">{{ problem }}</p>
-    <section v-if="inUse" class="space-y-3">
-      <h2 class="text-lg font-semibold text-highlighted">In use: version {{ inUse.version }}</h2>
-      <p>{{ inUse.description }}</p>
+    <ErrorNote v-if="problem" :text="problem" />
+    <PageSection v-if="inUse" :title="`In use: version ${inUse.version}`">
+      <p class="max-w-prose">{{ inUse.description }}</p>
       <SkillFiles :files="inUse.files" />
       <UButton
         v-if="!own"
         :to="skillPage(scope, name, '/propose')"
         color="neutral"
-        variant="subtle"
+        variant="outline"
       >
         Propose a change
       </UButton>
-    </section>
+    </PageSection>
     <p v-else-if="history">No version is in use.</p>
-    <section v-if="history" class="space-y-2">
-      <h2 class="text-lg font-semibold text-highlighted">Versions</h2>
-      <ul class="space-y-1">
-        <li v-for="v in history.versions" :key="v.version" class="flex items-center gap-2">
+    <PageSection v-if="history" title="Versions">
+      <ul class="divide-y divide-default border-y border-default">
+        <li
+          v-for="v in history.versions"
+          :key="v.version"
+          class="flex items-center gap-2 py-2 text-sm"
+        >
           <ULink :to="skillPage(scope, name, `/versions/${v.version}`)">
             Version {{ v.version }}
           </ULink>
-          <UBadge color="neutral" variant="subtle">{{ stateWords(v.state) }}</UBadge>
+          <UBadge>{{ stateWords(v.state) }}</UBadge>
           <UBadge v-if="v.version === history.in_use">in use</UBadge>
           <UButton
             v-else-if="v.state === 'published' && history.may_publish"
             size="xs"
+            color="neutral"
+            variant="outline"
             :loading="busy"
             @click="putInUse(v.version)"
           >
@@ -106,7 +110,7 @@ useWhenSignedIn(() => {
       <UButton v-if="!open" :to="skillPage(scope, name, `/versions/${next}`)">
         Write version {{ next }}
       </UButton>
-    </section>
+    </PageSection>
     <SkillAccess v-if="history" :scope="scope" :name="name" :may-publish="history.may_publish" />
   </ScrollPage>
 </template>

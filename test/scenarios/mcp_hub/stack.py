@@ -22,6 +22,8 @@ SECRETS = (
     "KUMONREN_TURN_KEY", "KUMONREN_MODEL_KEY", "KUMONREN_MCP_SECRET",
     "KUMONREN_MCP_SESSION_KEY", "KUMONREN_GARAGE_KEY",
 )
+# Set only by the step that changes the secret of the keys.
+PREVIOUS = "KUMONREN_MCP_SECRET_PREVIOUS"
 MODEL = {
     "KUMONREN_MODEL": "unused", "KUMONREN_MODEL_PROFILE": "guided",
     "KUMONREN_PRICE_VERSION": "unused",
@@ -122,8 +124,9 @@ class Stack:
         return done.stdout
 
     def hidden(self, text):
-        for name in SECRETS:
-            text = text.replace(self.settings[name], f"<{name}>")
+        for name in (*SECRETS, PREVIOUS):
+            if value := self.settings.get(name):
+                text = text.replace(value, f"<{name}>")
         return text
 
     def gateway_answers(self):
@@ -143,6 +146,16 @@ class Stack:
     def start_hub(self):
         # Without the services before it, which would write its certificates again.
         self.compose("up", "--detach", "--no-deps", "--wait", "hub")
+
+    def change_secret(self):
+        """Starts the hub with a new secret for the keys, and the last one beside it."""
+        self.settings[PREVIOUS] = self.settings["KUMONREN_MCP_SECRET"]
+        self.settings["KUMONREN_MCP_SECRET"] = secrets.token_hex(32)
+        self.start_hub()
+
+    def forget_previous_secret(self):
+        del self.settings[PREVIOUS]
+        self.start_hub()
 
     def start_engine(self):
         self.compose("up", "--build", "--detach", "--no-deps", "engine")

@@ -70,6 +70,18 @@ pub fn conversation(
   }
 }
 
+/// The session behind a conversation that the person has already.
+pub fn existing_conversation(
+  context: Context,
+  person_id: String,
+  name: String,
+) -> Result(String, rights.Refusal) {
+  case is_local(person_id) {
+    True -> local_id(context, name)
+    False -> context.conversations.find(person_id, name)
+  }
+}
+
 /// For everything else: the conversation is there already.
 pub fn require_conversation(
   context: Context,
@@ -77,10 +89,7 @@ pub fn require_conversation(
   name: String,
   next: fn(String) -> Response,
 ) -> Response {
-  case is_local(person.id) {
-    True -> local_id(context, name)
-    False -> context.conversations.find(person.id, name)
-  }
+  existing_conversation(context, person.id, name)
   |> answer(context, person, next)
 }
 

@@ -41,33 +41,37 @@ useWhenSignedIn(load)
 
 <template>
   <ScrollPage title="Teams">
-    <p v-if="problem" role="alert" class="text-error">{{ problem }}</p>
-    <section v-if="managed" class="space-y-2">
-      <h2 class="text-lg font-semibold text-highlighted">Teams you manage</h2>
+    <ErrorNote v-if="problem" :text="problem" />
+    <PageSection v-if="managed" title="Teams you manage">
       <p v-if="!managed.teams.length">You manage no team.</p>
-      <ul v-else class="space-y-1">
-        <li v-for="name in managed.teams" :key="name" class="flex gap-3">
-          <ULink :to="`/teams/${name}`" class="font-semibold">{{ name }}</ULink>
+      <ul v-else class="divide-y divide-default border-y border-default">
+        <li v-for="name in managed.teams" :key="name" class="flex items-center gap-3 py-2 text-sm">
+          <FaceMark :name="`Team ${name}`" size="sm" />
+          <ULink :to="`/teams/${name}`" class="mr-auto font-semibold">{{ name }}</ULink>
           <ULink :to="`/teams/${name}/board`">Board of {{ name }}</ULink>
         </li>
       </ul>
-    </section>
-    <section v-if="managed?.may_create" class="space-y-2">
-      <h2 class="text-lg font-semibold text-highlighted">New team</h2>
+    </PageSection>
+    <PageSection v-if="managed?.may_create" title="New team">
       <form class="flex gap-2" @submit.prevent="create">
         <UInput v-model="made" aria-label="Name of the new team" placeholder="name" />
         <UButton type="submit" :loading="busy" :disabled="!isTeamName(made.trim())">
           Create the team
         </UButton>
       </form>
-    </section>
-    <section class="space-y-3">
-      <h2 class="text-lg font-semibold text-highlighted">Board of a team</h2>
+    </PageSection>
+    <PageSection title="Board of a team">
       <form class="flex gap-2" @submit.prevent="show">
         <UInput v-model="team" aria-label="Name of the team" placeholder="name" />
-        <UButton type="submit" :disabled="!isTeamName(team.trim())">Open the board</UButton>
+        <UButton
+          type="submit"
+          color="neutral"
+          variant="outline"
+          :disabled="!isTeamName(team.trim())"
+          >Open the board</UButton
+        >
       </form>
       <p class="text-sm text-muted">Lowercase letters, digits and hyphens.</p>
-    </section>
+    </PageSection>
   </ScrollPage>
 </template>

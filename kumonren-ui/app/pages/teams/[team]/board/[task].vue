@@ -62,6 +62,8 @@ async function reload() {
 const answers = { accepted: 'accepted', sent_back: 'sent back', unblocked: 'unblocked' }
 const reasons = { needs_input: 'needs input', no_access: 'no access', transient: 'a passing fault' }
 
+useHead({ title: () => `${task.value?.title ?? 'Task'} · Kumonren` })
+
 // Not while the session is over: every question would end it again.
 useRefreshWhile(() => session.status === 'in' && task.value?.status === 'running', load)
 useWhenSignedIn(reload)
@@ -69,66 +71,95 @@ useWhenSignedIn(reload)
 
 <template>
   <NotFound v-if="missing" />
-  <ScrollPage v-else :title="task?.title ?? 'Task'">
-    <ULink :to="`/teams/${team}/board`">Board of {{ team }}</ULink>
-    <p v-if="problem" role="alert" class="text-error">{{ problem }}</p>
-    <template v-if="task">
-      <header class="space-y-2">
-        <p class="flex items-center gap-2 text-sm text-muted">
-          <UBadge color="neutral" variant="subtle">{{ task.status }}</UBadge>
-          Assignee: {{ assigneeName(task.assignee, session.person?.id) }}
-        </p>
-        <p class="whitespace-pre-wrap">{{ task.body }}</p>
-        <p v-if="task.block" class="whitespace-pre-wrap text-warning">
-          Blocked, {{ reasons[task.block.reason] }}: {{ task.block.note }}
-        </p>
-        <p v-if="task.status === 'running' && run?.state === 'waiting'" class="text-warning">
-          The turn of the agent waits for an approval of an action. It is answered
-          <ULink :to="pathOf({ team, name: run.conversation })" class="underline">
-            in its conversation</ULink
-          >. Approving an action is not accepting the result.
-        </p>
-        <p v-if="run" class="text-sm text-muted">
-          Latest run of the agent: {{ run.state }}, conversation {{ run.conversation }}, started by
-          {{ assigneeName(run.started_by, session.person?.id) }}
-        </p>
-      </header>
-      <TaskActions
-        :team="team"
-        :task="task"
-        :others="others"
-        :run="run?.state ?? null"
-        @answered="reload"
-      />
-      <template v-if="goal">
-        <TaskPlan
-          v-if="task.assignee === agent || goal.plan.mode === 'goal'"
-          :team="team"
-          :task="task"
-          :plan="goal.plan"
-          @answered="reload"
-        />
-        <TaskCycles
-          v-if="goal.plan.mode === 'goal' || goal.cycles.length"
-          :cycles="goal.cycles"
-          :cost="goal.cost"
-        />
-      </template>
-      <section v-if="attempts.length" class="space-y-3">
-        <h2 class="text-lg font-semibold text-highlighted">Attempts</h2>
-        <article v-for="attempt in attempts" :key="attempt.revision" class="space-y-1">
-          <h3 class="font-semibold">
-            Revision {{ attempt.revision }} by {{ assigneeName(attempt.who, session.person?.id) }}
-            <UBadge v-if="attempt.answer" color="neutral" variant="subtle">
-              {{ answers[attempt.answer] }}
-            </UBadge>
-          </h3>
-          <p v-if="attempt.result !== null" class="whitespace-pre-wrap">{{ attempt.result }}</p>
-          <p v-if="attempt.note !== null" class="whitespace-pre-wrap text-muted">
-            Note: {{ attempt.note }}
-          </p>
-        </article>
-      </section>
-    </template>
-  </ScrollPage>
+  <PageFrame v-else :title="task?.title ?? 'Task'">
+    <div class="overflow-y-auto px-4 py-5 md:px-8">
+      <div class="grid max-w-talk grid-cols-1 gap-7">
+        <ULink :to="`/teams/${team}/board`" class="justify-self-start">Board of {{ team }}</ULink>
+        <ErrorNote v-if="problem" :text="problem" />
+        <template v-if="task">
+          <header class="space-y-2">
+            <p class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+              <span
+                class="flex items-center gap-2 font-medium"
+                :class="task.status === 'blocked' ? 'text-error' : 'text-highlighted'"
+              >
+                <TaskMark :status="task.status" />{{ task.status }}
+              </span>
+              <span class="flex items-center gap-2 text-muted">
+                Assignee:
+                <FaceMark :name="markName(task.assignee, team, session.person)" size="xs" />
+                <span class="font-semibold text-highlighted">{{
+                  assigneeName(task.assignee, session.person?.id)
+                }}</span>
+              </span>
+            </p>
+            <p class="max-w-prose wrap-anywhere whitespace-pre-wrap">{{ task.body }}</p>
+            <p v-if="run" class="text-sm text-muted">
+              Latest run of the agent: {{ run.state }}, conversation {{ run.conversation }}, started
+              by
+              {{ assigneeName(run.started_by, session.person?.id) }}
+            </p>
+          </header>
+          <AskingPanel
+            v-if="task.block"
+            icon="i-lucide-hand"
+            :title="`Blocked, ${reasons[task.block.reason]}`"
+          >
+            <p class="whitespace-pre-wrap">{{ task.block.note }}</p>
+          </AskingPanel>
+          <AskingPanel
+            v-if="task.status === 'running' && run?.state === 'waiting'"
+            icon="i-lucide-hand"
+            title="Waiting for an answer"
+          >
+            <p>
+              The turn of the agent waits for an approval of an action. It is answered
+              <ULink :to="pathOf({ team, name: run.conversation })"> in its conversation</ULink>.
+              Approving an action is not accepting the result.
+            </p>
+          </AskingPanel>
+          <TaskActions
+            :team="team"
+            :task="task"
+            :others="others"
+            :run="run?.state ?? null"
+            @answered="reload"
+          />
+          <template v-if="goal">
+            <TaskPlan
+              v-if="task.assignee === agent || goal.plan.mode === 'goal'"
+              :team="team"
+              :task="task"
+              :plan="goal.plan"
+              @answered="reload"
+            />
+            <TaskCycles
+              v-if="goal.plan.mode === 'goal' || goal.cycles.length"
+              :cycles="goal.cycles"
+              :cost="goal.cost"
+            />
+          </template>
+          <PageSection v-if="attempts.length" title="Attempts">
+            <div class="divide-y divide-default border-y border-default">
+              <article v-for="attempt in attempts" :key="attempt.revision" class="space-y-1 py-2.5">
+                <h3 class="font-semibold">
+                  Revision {{ attempt.revision }} by
+                  {{ assigneeName(attempt.who, session.person?.id) }}
+                  <UBadge v-if="attempt.answer">
+                    {{ answers[attempt.answer] }}
+                  </UBadge>
+                </h3>
+                <p v-if="attempt.result !== null" class="whitespace-pre-wrap">
+                  {{ attempt.result }}
+                </p>
+                <p v-if="attempt.note !== null" class="whitespace-pre-wrap text-muted">
+                  Note: {{ attempt.note }}
+                </p>
+              </article>
+            </div>
+          </PageSection>
+        </template>
+      </div>
+    </div>
+  </PageFrame>
 </template>

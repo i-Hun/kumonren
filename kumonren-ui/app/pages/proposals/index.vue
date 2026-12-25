@@ -21,16 +21,16 @@ useWhenSignedIn(() => {
 
 <template>
   <ScrollPage title="Proposed changes">
-    <p v-if="problem" role="alert" class="text-error">{{ problem }}</p>
+    <ErrorNote v-if="problem" :text="problem" />
     <p v-else-if="proposals && !proposals.length">No change was proposed.</p>
-    <ul v-else class="space-y-2">
-      <li v-for="proposal in proposals" :key="proposal.id">
+    <ul v-else class="divide-y divide-default border-y border-default">
+      <li v-for="proposal in proposals" :key="proposal.id" class="py-2.5 text-sm">
         <ULink :to="`/proposals/${proposal.id}`" class="font-semibold">
           {{ proposal.name }}
         </ULink>
-        <UBadge color="neutral" variant="subtle" class="ml-2">{{ proposal.state }}</UBadge>
+        <UBadge class="ml-2">{{ proposal.state }}</UBadge>
         <p class="text-sm text-muted">From {{ proposal.from }} to {{ proposal.scope }}</p>
-        <p>{{ proposal.note }}</p>
+        <p class="max-w-prose">{{ proposal.note }}</p>
       </li>
     </ul>
   </ScrollPage>

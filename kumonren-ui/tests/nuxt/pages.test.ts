@@ -123,10 +123,18 @@ describe('a turn', () => {
     expect(shown.find('img').exists()).toBe(false)
   })
 
+  it('shows a past failure without announcing it as a new alert', async () => {
+    const failed = turn({ state: 'failed', code: 'no_reports' })
+    const props = { turn: failed, liveText: '', past: true }
+    const shown = await mountSuspended(TurnView, { props })
+    expect(shown.text()).toContain('The agent could not finish')
+    expect(shown.text()).toContain('Failed: no_reports')
+    expect(shown.find('[role="alert"]').exists()).toBe(false)
+  })
+
   it('says how it ended', async () => {
     const text = async (fields: object) =>
       (await mountSuspended(TurnView, { props: { turn: turn(fields), liveText: '' } })).text()
-    expect(await text({ state: 'failed', code: 'no_reports' })).toContain('Failed: no_reports')
     expect(await text({ state: 'stopped' })).toContain('Stopped.')
     expect(await text({ state: 'stopping' })).toContain('Stopping…')
     expect(await text({ state: 'waiting' })).toContain('no longer takes an answer')
@@ -174,6 +182,7 @@ describe('the card of a question', () => {
     const props = { approval: { ...approval, earlier_outcome_unknown: true }, turnId: 't1' }
     const card = await mountSuspended(ApprovalCard, { props })
     expect(card.text()).toContain('it may have been sent')
+    expect(card.find('[role="alert"]').exists()).toBe(false)
   })
 })
 
@@ -209,7 +218,7 @@ describe('the card of a choice', () => {
 
 describe('the status line', () => {
   it('names the state, a lost connection and money that is held', async () => {
-    const props = { model: 'm-1', profile: 'free', cost: { settled_micro: 10, held_micro: 5 } }
+    const props = { cost: { settled_micro: 10, held_micro: 5 } }
     const text = async (more: object) =>
       (await mountSuspended(StatusLine, { props: { ...props, ...more } })).text()
     expect(await text({})).toContain('Ready')
@@ -219,6 +228,11 @@ describe('the status line', () => {
     const looks = turn({ state: 'waiting', looks_again_at: '2026-12-24T13:30:00Z' })
     expect(await text({ turn: looks })).toContain('Waiting for its next look')
     expect(await text({ turn: turn(), connected: false })).toContain('Connection lost')
+    const steps: Step[] = [
+      { kind: 'document_read', name: 'a' },
+      { kind: 'model_call', model: 'm-2', outcome: 'not_yet' },
+    ]
+    expect(await text({ turn: turn({ steps }) })).toContain('m-2, 1 done')
   })
 })
 

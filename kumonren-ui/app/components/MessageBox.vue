@@ -83,50 +83,34 @@ async function send() {
 
 <template>
   <div>
-    <UAlert
+    <ErrorNote
       v-if="chat.agentsProblem && choosing"
-      role="alert"
-      color="error"
-      variant="subtle"
       class="mb-3"
       title="Could not load the models"
-      :description="chat.agentsProblem"
+      :text="chat.agentsProblem"
       :actions="[{ label: 'Read again', onClick: chat.loadAgents }]"
     />
-    <UAlert
+    <ErrorNote
       v-if="conflict"
-      role="alert"
-      color="error"
-      variant="subtle"
       class="mb-3"
-      :description="conflicts[conflict]"
+      :text="conflicts[conflict]"
       :actions="[
         { label: 'Check conversation', to: pathOf(address) },
         { label: 'Start a new conversation', onClick: chat.startNew },
       ]"
     />
-    <UAlert
+    <ErrorNote
       v-else-if="readOnly"
-      role="alert"
-      color="error"
-      variant="subtle"
       class="mb-3"
-      :description="readOnly"
+      :text="readOnly"
       :actions="[{ label: 'Start a new conversation', to: '/' }]"
     />
-    <UAlert
-      v-else-if="problem"
-      role="alert"
-      color="error"
-      variant="subtle"
-      class="mb-3"
-      :description="problem"
-    />
+    <ErrorNote v-else-if="problem" class="mb-3" :text="problem" />
     <ul v-if="files.length > 0" class="mb-3 flex flex-wrap gap-2" aria-label="Attached files">
       <li v-for="file in files" :key="file.id" class="min-w-0">
         <UButton
           color="neutral"
-          variant="subtle"
+          variant="outline"
           size="sm"
           trailing-icon="i-lucide-x"
           :aria-label="`Remove ${file.name}`"
@@ -140,6 +124,7 @@ async function send() {
     <UChatPrompt
       v-model="text"
       variant="outline"
+      class="message-box"
       aria-label="Message"
       :placeholder="placeholder"
       :disabled="chat.busy === 'send'"

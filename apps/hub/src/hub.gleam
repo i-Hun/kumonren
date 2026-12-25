@@ -1,9 +1,7 @@
 //// Composition root of the hub: reads the configuration, wires adapters into
 //// modules and starts the supervision tree.
 
-import airflow
 import argv
-import ffi
 import gleam/bit_array
 import gleam/bool
 import gleam/crypto
@@ -40,10 +38,12 @@ import hub/replay/run
 import hub/reports
 import hub/router
 import hub/sandbox_reaper
+import hub/serving_memory
 import hub/stop_closer
 import hub/team_board/goal_loop
 import hub/team_board/settle
 import hub/traces/exporter
+import hub/trigger_loop
 import hub/turn_events/watcher
 import hub/webhook/post
 import jobs
@@ -124,7 +124,7 @@ pub fn main() -> Nil {
             config.command_setting(airflow_setting.read)
             |> result.map_error(AirflowNotSet),
           )
-          mcp_operator.run(db, vault, airflow.sign_in(servers, _), command)
+          mcp_operator.run(db, vault, mcp_operator.airflows(servers), command)
           |> result.map(io.println)
           |> result.map_error(ServerCommandFailed)
         }
@@ -251,9 +251,6 @@ fn cookie_key(config: Config) -> String {
   |> bit_array.base16_encode
 }
 
-/// Per connection, doubled by Linux. A silent stream keeps the default 128 kB.
-const receive_buffer_bytes = 8192
-
 fn start(config: Config) -> Result(Nil, StartFailure) {
   let name = process.new_name("hub_database")
   use _ <- result.try(
@@ -263,8 +260,8 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
     Error(storage.InvalidDatabaseUrl) -> Error(BadDatabaseUrl)
     Ok(pool) -> {
       let db = pog.named_connection(name)
-      ffi.set_receive_buffer(receive_buffer_bytes)
-      let context = ffi.share(context.build(db, config, Some(config.provider)))
+      let context =
+        serving_memory.prepare(context.build(db, config, Some(config.provider)))
       let gateway = case config.mcp {
         Some(settings) -> mcp_gateway.supervised(context, settings, config.bind)
         None -> []
@@ -340,6 +337,7 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
         |> supervisor.add(stop_closer.supervised(context.turns))
         |> supervisor.add(settle.supervised(context))
         |> supervisor.add(goal_loop.supervised(context))
+        |> supervisor.add(trigger_loop.supervised(context))
         |> reaper
         |> indexer
         // Start the gateway before the HTTP server can report the hub ready.
