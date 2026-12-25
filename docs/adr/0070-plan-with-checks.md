@@ -1,6 +1,6 @@
 # ADR-0070: One yes covers a plan with checks
 
-Status: proposed 2026-12-25. The owner read the design and asked to build it. Extends [ADR-0060](0060-calls-from-a-file.md) and [ADR-0051](0051-held-call-continues-once.md).
+Status: accepted by the owner 2026-12-25. Extends [ADR-0060](0060-calls-from-a-file.md) and [ADR-0051](0051-held-call-continues-once.md).
 
 ## Context
 One yes covers a list of calls when each stands for itself. Most tasks end differently: open a merge request, wait for its tests, then put its address on a card and write to a colleague. The address is not known when the person is asked, and the last two calls are right only after good tests. So the agent asks twice, and the second question comes when the person may be away.
