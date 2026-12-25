@@ -37,7 +37,7 @@ Without `hub.reportsConfigMap` the personal agent answers. Only `launcher.enable
 
 GitHub makes a new package private. After the first release, the owner makes the chart and the six image packages public, or the cluster needs registry credentials.
 
-Every tag `v*.*.*` publishes this chart and its images, `ghcr.io/i-hun/kumoren-{hub,engine,launcher,migrate,sandbox}`, for linux/amd64. `kumoren-airflow-mcp` comes with them and is [installed apart](docs/adr/0082-mcp-server-for-airflow.md#installation). For `launcher.enabled`, use a dedicated namespace, install the administrator policy first and [check admission](deploy/dev.example.yaml). They need a network plugin that enforces NetworkPolicy, and only the cluster can limit their processes, with `podPidsLimit` of the kubelet.
+Every tag `v*.*.*` publishes this chart and its images, `ghcr.io/i-hun/kumoren-{hub,engine,launcher,migrate,sandbox}`, for linux/amd64. `kumoren-airflow-mcp` is [installed apart](docs/adr/0082-mcp-server-for-airflow.md#installation). For `launcher.enabled`, use a dedicated namespace, install the administrator policy first and [check admission](deploy/dev.example.yaml). They need a network plugin that enforces NetworkPolicy, and only the cluster can limit their processes, with `podPidsLimit` of the kubelet.
 
 ## Develop
 
