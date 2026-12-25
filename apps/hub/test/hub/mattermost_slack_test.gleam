@@ -280,8 +280,12 @@ pub fn files_go_both_ways_test() -> Nil {
   assert api.file("gone") == Ok(None)
   // The token goes to no other address.
   let assert Error(_) = api.file("elsewhere")
-  assert api.upload(slack.channel, "a.csv", <<"1;2":utf8>>) == Ok("F9")
-  assert api.send(slack.channel <> ":1.5", "<!channel>", ["F9"]) == Ok(Nil)
+  assert api.upload(slack.channel, "a.csv", <<"1;2":utf8>>)
+    == Ok(mattermost.Stored("F9"))
+  assert api.send(slack.channel <> ":1.5", "<!channel>", [
+      mattermost.Stored("F9"),
+    ])
+    == Ok(Nil)
   let calls = called(slack)
   let assert Ok(uploaded) =
     list.find(calls, fn(call) { call.0 == "/files/upload" })

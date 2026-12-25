@@ -22,6 +22,7 @@ import hub/config.{type Config}
 import hub/context
 import hub/kept_objects
 import hub/maintenance
+import hub/mattermost/long_poll
 import hub/mattermost/poller
 import hub/mattermost/settings as mattermost_settings
 import hub/mattermost/socket
@@ -305,10 +306,12 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
           None -> tree
         }
       }
-      let slack = fn(tree) {
+      let chat_listener = fn(tree) {
         case config.mattermost {
           Some(mattermost_settings.Slack(app_token:, ..)) ->
             supervisor.add(tree, socket.supervised(db, app_token))
+          Some(mattermost_settings.Telegram(token:)) ->
+            supervisor.add(tree, long_poll.supervised(db, token))
           Some(mattermost_settings.Mattermost(..)) | None -> tree
         }
       }
@@ -342,7 +345,7 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
         |> list.fold(gateway, _, supervisor.add)
         |> supervisor.add(mist.supervised(http))
         |> second_surface
-        |> slack
+        |> chat_listener
         // Keep serving HTTP when the company provider or background jobs restart.
         |> company
         |> supervisor.add(jobs.supervised(

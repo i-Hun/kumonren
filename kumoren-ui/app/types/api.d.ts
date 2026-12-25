@@ -544,7 +544,7 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            /** @description A Mattermost or Slack account can be linked. */
+                            /** @description A Mattermost, Slack or Telegram account can be linked. */
                             mattermost: boolean;
                             /** @description People sign in with their company. */
                             company_sign_in: boolean;
@@ -2642,7 +2642,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A code that links the Mattermost or Slack account of whoever sends it to the bot within 10 minutes. 404 without a chat bot. */
+        /** A code that links the Mattermost, Slack or Telegram account of whoever sends it to the bot within 10 minutes. 404 without a chat bot. */
         post: {
             parameters: {
                 query?: never;
@@ -2692,7 +2692,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Unlink the Mattermost or Slack account. 404 without a chat bot. */
+        /** Unlink the Mattermost, Slack or Telegram account. 404 without a chat bot. */
         delete: {
             parameters: {
                 query?: never;
