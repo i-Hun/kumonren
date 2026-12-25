@@ -34,22 +34,20 @@ describe('connecting accounts at sign-in', () => {
     expect(steps[0]?.headers.get('x-form-key')).toBe('key-1')
     expect(steps[0]?.body).toBeNull()
     expect(page.get(`a[href="${address}"]`).text()).toBe('mail')
-    expect(page.get('a[href="/login/accounts"]').text()).toBe('Go on without it')
+    expect(page.get('a[href="/app/accounts"]').text()).toBe('Go on without it')
   })
 
-  it.each(['/app/', '/', '/app/background'])(
-    'finishes at %s, not a query address',
-    async (address) => {
-      hub(json({ address }))
-      await mountSuspended(NuxtPage, { route: '/accounts?address=https://other.example/' })
+  it.each(['/app/', '/app/background'])('finishes at %s, not a query address', async (address) => {
+    hub(json({ address }))
+    await mountSuspended(NuxtPage, { route: '/accounts?address=https://other.example/' })
 
-      await vi.waitFor(() =>
-        expect(navigate).toHaveBeenCalledWith(address, { external: true, replace: true }),
-      )
-    },
-  )
+    await vi.waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith(address, { external: true, replace: true }),
+    )
+  })
 
   it.each([
+    { address: '/' },
     { address: 'https://other.example/' },
     { address: '//other.example/' },
     { server: 'mail', address: 'javascript:alert(1)' },
@@ -67,7 +65,7 @@ describe('connecting accounts at sign-in', () => {
     const page = await mountSuspended(NuxtPage, { route: '/accounts' })
 
     await vi.waitFor(() => expect(page.get('[role="alert"]').text()).toContain('No answer'))
-    expect(page.get('a[href="/login/accounts"]').text()).toBe('Try again')
+    expect(page.get('a[href="/app/accounts"]').text()).toBe('Try again')
     expect(navigate).not.toHaveBeenCalled()
   })
 })
