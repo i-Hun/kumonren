@@ -14,7 +14,7 @@
 
 import gleam/erlang/process
 import gleam/list
-import gleam/option.{type Option}
+import gleam/option.{type Option, None, Some}
 import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
 import gleam/string
@@ -320,6 +320,18 @@ pub fn is_active(
   person_id person_id: String,
 ) -> Result(Bool, Refusal) {
   check_person.handle(store, person_id) |> result.map_error(store_refused)
+}
+
+/// Somebody who signed in at least once, whether or not they may still work.
+pub fn find_person(
+  store: Store,
+  person_id person_id: String,
+) -> Result(Person, Refusal) {
+  case store.read_person(person_id) {
+    Ok(Some(known)) -> Ok(domain_person_to_public(known.person))
+    Ok(None) -> Error(UnknownPerson)
+    Error(error) -> Error(store_refused(error))
+  }
 }
 
 /// Somebody who signed in at least once.

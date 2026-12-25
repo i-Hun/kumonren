@@ -10,10 +10,14 @@ import gleam/result
 import hub/agents_api
 import hub/api_caller.{type Caller}
 import hub/browser_session_api
+import hub/connections_api
 import hub/context.{type Context}
-import hub/conversation_api.{type Operation}
+import hub/conversation_api
 import hub/conversation_list_api
+import hub/key_access
+import hub/keys_api
 import hub/memory_api
+import hub/new_key_api
 import hub/skill_access_api
 import hub/skill_proposals_api
 import hub/skills_api
@@ -35,12 +39,13 @@ pub type Route {
 
 /// Who serves a route. `run` gets the values of the braces, in path order.
 pub type Run {
-  /// Wisp. `api_caller` lets the request in before `run`.
+  /// Wisp. `api_caller` lets the person in before `run`, and no program.
   Answer(run: fn(Request, Context, Person, List(String)) -> Response)
   /// The same, for an answer about the caller.
   AboutCaller(run: fn(Caller) -> Response)
-  /// Wisp, for a browser without a session that lives. `run` checks what it
-  /// needs.
+  /// For a person or a program with a key: `run` checks what the key opens.
+  ForPrograms(run: fn(Request, Context, Caller, List(String)) -> Response)
+  /// Wisp, for a browser without a living session. `run` checks what it needs.
   WithoutSession(run: fn(Request, Context) -> Response)
   /// Mist, because Wisp cannot stream. `run` checks the caller and the method.
   Stream(
@@ -65,7 +70,15 @@ pub fn routes() -> List(Route) {
     Route(Get, ["me"], AboutCaller(browser_session_api.me)),
     Route(Get, ["sessions"], Answer(conversation_list_api.index)),
     Route(Get, ["agents"], Answer(agents_api.index)),
+    Route(Get, ["keys"], Answer(keys_api.index)),
+    Route(Post, ["keys"], Answer(new_key_api.create)),
+    Route(Post, ["teams", "{team}", "keys"], Answer(new_key_api.create_of_team)),
+    Route(Put, ["keys", "{id}"], Answer(keys_api.change)),
+    Route(Delete, ["keys", "{id}"], Answer(keys_api.revoke)),
     Route(Get, ["board"], Answer(read_board)),
+    Route(Get, ["connections"], Answer(connections_api.index)),
+    Route(Post, ["connections", "{server}"], Answer(connections_api.begin)),
+    Route(Delete, ["connections", "{server}"], Answer(connections_api.forget)),
     Route(Get, ["teams", "{team}", "board"], Answer(team_tasks)),
     Route(Post, ["teams", "{team}", "board"], Answer(add_team_task)),
     Route(Get, ["teams", "{team}", "board", "{task}"], Answer(team_task)),
@@ -125,30 +138,63 @@ pub fn routes() -> List(Route) {
 
 /// Each operation of a conversation is there for either agent.
 fn conversation_routes() -> List(Route) {
-  use #(method, path, serve) <- list.flat_map(conversation_api.operations())
-  let path = ["sessions", "{name}", ..path]
-  [
-    Route(method, path, personal(serve)),
-    Route(method, ["teams", "{team}", ..path], of_team(serve)),
-  ]
+  list.append(list_change_routes(), key_checked_routes())
 }
 
-fn personal(serve: Operation) -> Run {
-  Answer(fn(request, context, person, values) {
+fn list_change_routes() -> List(Route) {
+  use #(method, path, serve) <- list.flat_map(conversation_api.list_changes())
+  let personal = fn(request, context, person, values) {
     serve(request, context, person, conversation_api.Personal, values)
-  })
+  }
+  let of_team = fn(request, context, person, values) {
+    case values {
+      [team, ..values] ->
+        serve(request, context, person, conversation_api.Team(team), values)
+      [] -> wisp.not_found()
+    }
+  }
+  both_agents(method, path, Answer(personal), Answer(of_team))
 }
 
-fn of_team(serve: Operation) -> Run {
-  Answer(fn(request, context, person, values) {
+fn key_checked_routes() -> List(Route) {
+  use #(method, path, reach, serve) <- list.flat_map(
+    conversation_api.operations(),
+  )
+  let personal = fn(request, context, caller, values) {
+    let agent = conversation_api.Personal
+    key_access.converse(request, context, caller, agent, reach, serve, values)
+  }
+  let of_team = fn(request, context, caller, values) {
     case values {
       [team, ..values] -> {
         let agent = conversation_api.Team(team)
-        serve(request, context, person, agent, values)
+        key_access.converse(
+          request,
+          context,
+          caller,
+          agent,
+          reach,
+          serve,
+          values,
+        )
       }
       [] -> wisp.not_found()
     }
-  })
+  }
+  both_agents(method, path, ForPrograms(personal), ForPrograms(of_team))
+}
+
+fn both_agents(
+  method: Method,
+  path: List(String),
+  personal: Run,
+  of_team: Run,
+) -> List(Route) {
+  let path = ["sessions", "{name}", ..path]
+  [
+    Route(method, path, personal),
+    Route(method, ["teams", "{team}", ..path], of_team),
+  ]
 }
 
 /// The handler of the server: a streaming route goes to Mist, every other
@@ -183,15 +229,15 @@ fn stream(
           Stream(run) ->
             values(route.path, path)
             |> result.map(fn(values) { #(run, values) })
-          Answer(_) | AboutCaller(_) | WithoutSession(_) -> Error(Nil)
+          Answer(_) | AboutCaller(_) | ForPrograms(_) | WithoutSession(_) ->
+            Error(Nil)
         }
       })
     _ -> Error(Nil)
   }
 }
 
-/// `path` is what follows `/api/v1`. No answer is for a cache: almost each has
-/// data of a person.
+/// `path` is what follows `/api/v1`. No answer is for a cache.
 pub fn handle(
   request: Request,
   context: Context,
@@ -200,7 +246,7 @@ pub fn handle(
   let found =
     list.filter_map(routes(), fn(route) {
       case route.run {
-        Answer(_) | AboutCaller(_) | WithoutSession(_) ->
+        Answer(_) | AboutCaller(_) | ForPrograms(_) | WithoutSession(_) ->
           values(route.path, path)
           |> result.map(fn(values) { #(route.method, route.run, values) })
         Stream(_) -> Error(Nil)
@@ -226,10 +272,14 @@ fn serve(
 ) -> Response {
   case run {
     Answer(run) -> {
-      use caller <- api_caller.require(request, context)
+      use caller <- api_caller.require_person(request, context)
       run(request, context, api_caller.person(caller), values)
     }
-    AboutCaller(run) -> api_caller.require(request, context, run)
+    AboutCaller(run) -> api_caller.require_person(request, context, run)
+    ForPrograms(run) -> {
+      use caller <- api_caller.require(request, context)
+      run(request, context, caller, values)
+    }
     WithoutSession(run) -> run(request, context)
     Stream(_) -> wisp.not_found()
   }

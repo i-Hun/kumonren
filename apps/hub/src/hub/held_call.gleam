@@ -268,7 +268,8 @@ pub fn may_work(
 ) -> Response {
   case access.may_work(context, grant.session_id) {
     Ok(Nil) -> next()
-    Error(access.NotActive) -> send_reply.done(rights_text)
+    Error(access.NotActive) | Error(access.KeyEnded) ->
+      send_reply.done(rights_text)
     Error(access.Unknown) -> reply.problem("try_again", 503)
   }
 }

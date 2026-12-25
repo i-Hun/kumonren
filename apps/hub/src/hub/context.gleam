@@ -13,6 +13,7 @@ import hub/claimed_meter
 import hub/company
 import hub/config.{type Config}
 import hub/gateway.{type Gateway}
+import hub/key_owner
 import hub/mattermost/settings as mattermost_settings
 import hub/model_profile.{type ModelProfile}
 import hub/reports
@@ -43,8 +44,7 @@ pub type AcceptMessage =
   fn(String, String, String, String) ->
     Result(sessions.Receipt, sessions.Refusal)
 
-/// The same for a message that names its agent. The last function writes that
-/// down in the transaction of the message, before its turn opens.
+/// For a named agent: the last function writes it down with the message.
 pub type AcceptForAgent =
   fn(
     String,
@@ -61,7 +61,6 @@ pub type Sandbox {
   Sandbox(url: String, name_of: fn(String) -> String, key: fn(String) -> String)
 }
 
-/// The bot of the company's Mattermost and what the hub keeps about it.
 pub type Mattermost {
   Mattermost(store: mattermost.Store, api: mattermost.Api)
 }
@@ -72,6 +71,7 @@ pub type McpTools {
     catalog: mcp_hub.Catalog,
     keys: mcp_hub.Keys,
     gateway: mcp_calls.Gateway,
+    callback: Option(String),
   )
 }
 
@@ -119,8 +119,8 @@ pub type Context {
     conversations: Conversations,
     /// Adds an entry to the action log that describes no change of its own.
     record: fn(audit.Action) -> Result(Nil, storage.Failure),
-    /// May work go on for a person who is not here. This and `may_start` can ask
-    /// the provider: never inside a transaction.
+    /// This and `may_start` can ask the provider: not inside a transaction.
+    /// May work go on for a person who is not here.
     is_active: fn(String) -> Result(Bool, people.Refusal),
     /// May new work start for a person who is not here.
     may_start: fn(String) -> Result(people.Start, people.Refusal),
@@ -195,8 +195,11 @@ pub fn build(
     callback_path: company.callback_path(config.company),
     conversations: conversations(db),
     record: audit.record_action(db, _),
-    is_active: background.may_go_on,
-    may_start: background.may_start,
+    is_active: key_owner.or_service(background.may_go_on, service: True),
+    may_start: key_owner.or_service(
+      background.may_start,
+      service: people.MayStart,
+    ),
     engine_token: config.engine_token,
     launcher_token: option.map(config.launcher, fn(launcher) { launcher.token }),
     accept_message: fn(session_id, request_key, text, sandbox_name) {
@@ -242,11 +245,12 @@ pub fn build(
     mcp: option.map(config.mcp, fn(settings) {
       McpTools(
         catalog: mcp_hub.catalog(db),
-        keys: mcp_hub.keys(db, settings.vault),
+        keys: mcp_hub.keys(db, settings.vault, mcp_hub.ask_provider),
         gateway: mcp_calls.gateway(
           url: settings.gateway_url <> "/mcp",
           timeout_ms: mcp_timeout_ms,
         ),
+        callback: settings.callback,
       )
     }),
     approval_seconds: config.approval_seconds,

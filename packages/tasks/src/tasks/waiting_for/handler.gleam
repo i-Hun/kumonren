@@ -4,6 +4,7 @@ import gleam/result
 import tasks/checks
 import tasks/ports
 
+/// Only tasks that have not started, because later a parent holds nobody up.
 pub fn handle(
   store: ports.Store,
   board_id: String,

@@ -12,3 +12,9 @@ export function costText(cost: Cost): string {
   const settled = dollars(cost.settled_micro)
   return cost.held_micro === 0 ? settled : `${settled} + ${dollars(cost.held_micro)} held`
 }
+
+/** What the person typed in dollars, or nothing when it is no limit. */
+export function microdollars(typed: string): number | undefined {
+  const micro = Math.round(Number(typed) * 1_000_000)
+  return micro >= 1 && micro <= 1_000_000_000_000 ? micro : undefined
+}
