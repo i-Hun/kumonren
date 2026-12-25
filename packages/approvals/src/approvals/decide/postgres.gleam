@@ -11,6 +11,7 @@ import gleam/result
 import pog
 import storage
 
+/// In a transaction of its own.
 pub fn decide(
   db: pog.Connection,
   answer: domain.Answer,

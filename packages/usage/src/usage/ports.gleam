@@ -4,6 +4,7 @@
 import gleam/option.{type Option}
 import usage/domain
 
+/// Why the store did not do a step.
 pub type StoreError {
   /// A rule refused the request. Nothing was written.
   Refused(domain.Refusal)
@@ -15,6 +16,8 @@ pub type StoreError {
   StoreDefect(detail: String)
 }
 
+/// Limits by account and period, everything else by request id. Each step
+/// decides under a lock.
 pub type Store {
   Store(
     set_budget: fn(String, String, Int) -> Result(Nil, StoreError),

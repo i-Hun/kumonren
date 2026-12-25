@@ -1,0 +1,180 @@
+//// The files of a conversation: what its person attached and what its agent gave
+//// them. A file belongs to one session and is never changed, only removed. Its
+//// content is an object of the bucket. Who may use a session is the question of
+//// the caller.
+
+import files/domain.{type NewFile}
+import files/keep_file/handler as keep_file
+import files/keep_file/postgres as keep_postgres
+import files/list_objects/postgres as objects_postgres
+import files/ports
+import files/read_file/postgres as read_postgres
+import files/remove_file/postgres as remove_postgres
+import files/store
+import gleam/option.{type Option, None}
+import gleam/result
+import objects.{type Bucket}
+import pog
+import storage
+
+/// A file without its content. `turn_id` says which turn gave it to the person;
+/// without one the person attached it.
+pub type File =
+  domain.File
+
+/// The name of a file and its content.
+pub type Whole =
+  read_postgres.Whole
+
+pub type Refusal {
+  InvalidName
+  Empty
+  TooLarge
+  /// The person keeps as much as they may.
+  NoRoom
+  TryAgain
+  Failed(detail: String)
+}
+
+/// Bytes of one file.
+pub const byte_limit = domain.byte_limit
+
+/// Bytes of all files of one person.
+pub const person_limit = domain.person_limit
+
+/// Files of one message.
+pub const message_limit = domain.message_limit
+
+/// A file whose content is in the bucket and which no conversation has yet.
+pub opaque type Uploaded {
+  Uploaded(new: NewFile, object: String)
+  AlreadyKept(File)
+}
+
+/// Keeps a file that the person attached. Not inside a transaction.
+pub fn attach(
+  db: pog.Connection,
+  bucket: Bucket,
+  session_id session_id: String,
+  person_id person_id: String,
+  name name: String,
+  content content: BitArray,
+) -> Result(File, Refusal) {
+  use uploaded <- result.try(upload(
+    db,
+    bucket,
+    session_id:,
+    person_id:,
+    turn_id: None,
+    name:,
+    content:,
+  ))
+  use tx <- storage.transaction(db, on_failure: failure)
+  keep(tx, uploaded)
+}
+
+/// The first half of keeping a file: whether it may be kept, and its content into
+/// the bucket. Not inside a transaction. Without a `keep` the content is deleted
+/// again after a day. With a turn it is a file that the agent gives to the
+/// person, and its name may be a path.
+pub fn upload(
+  db: pog.Connection,
+  bucket: Bucket,
+  session_id session_id: String,
+  person_id person_id: String,
+  turn_id turn_id: Option(String),
+  name name: String,
+  content content: BitArray,
+) -> Result(Uploaded, Refusal) {
+  use checked <- result.try(
+    keep_postgres.open(db)
+    |> keep_file.check(session_id:, person_id:, turn_id:, name:, content:)
+    |> result.map_error(keep_refusal),
+  )
+  case checked {
+    keep_file.There(file) -> Ok(AlreadyKept(file))
+    keep_file.New(new) ->
+      objects.upload(db, bucket, content)
+      |> store.object
+      |> result.map(Uploaded(new, _))
+      |> result.map_error(store_refusal)
+  }
+}
+
+/// The second half. The caller of a file with a turn has locked the turn in this
+/// transaction.
+pub fn keep(tx: pog.Connection, uploaded: Uploaded) -> Result(File, Refusal) {
+  case uploaded {
+    AlreadyKept(file) -> Ok(file)
+    Uploaded(new:, object:) -> {
+      use store <- result.try(
+        keep_postgres.locked(tx, new.person_id)
+        |> result.map_error(store_refusal),
+      )
+      keep_file.keep(store, new, object) |> result.map_error(keep_refusal)
+    }
+  }
+}
+
+/// The files of a conversation, the oldest first.
+pub fn list(
+  db: pog.Connection,
+  session_id session_id: String,
+) -> Result(List(File), Refusal) {
+  read_postgres.list(db, session_id) |> result.map_error(store_refusal)
+}
+
+/// `None` when the conversation has no such file, whatever other conversations
+/// have.
+pub fn read(
+  db: pog.Connection,
+  bucket: Bucket,
+  session_id session_id: String,
+  file_id file_id: String,
+) -> Result(Option(Whole), Refusal) {
+  read_postgres.whole(db, bucket, session_id, file_id)
+  |> result.map_error(store_refusal)
+}
+
+/// Deletes a file and leaves its content to `objects.sweep`. `False` when there
+/// was none.
+pub fn remove(
+  db: pog.Connection,
+  session_id session_id: String,
+  file_id file_id: String,
+) -> Result(Bool, Refusal) {
+  use tx <- storage.transaction(db, on_failure: failure)
+  remove_postgres.remove(tx, session_id, file_id)
+  |> result.map_error(store_refusal)
+}
+
+/// The names of the objects that hold the content of all files, for a copy of
+/// the bucket.
+pub fn object_names(db: pog.Connection) -> Result(List(String), Refusal) {
+  objects_postgres.names(db) |> result.map_error(store_refusal)
+}
+
+fn keep_refusal(refusal: keep_file.Refusal) -> Refusal {
+  case refusal {
+    keep_file.Rejected(domain.InvalidName) -> InvalidName
+    keep_file.Rejected(domain.Empty) -> Empty
+    keep_file.Rejected(domain.TooLarge) -> TooLarge
+    keep_file.NoRoom -> NoRoom
+    keep_file.NotStored(error) -> store_refusal(error)
+  }
+}
+
+fn store_refusal(error: ports.StoreError) -> Refusal {
+  case error {
+    ports.StoreUnavailable -> TryAgain
+    ports.StoreDefect(detail:) -> Failed(detail)
+  }
+}
+
+fn failure(failure: storage.Failure) -> Refusal {
+  case failure {
+    storage.Unavailable -> TryAgain
+    storage.Constraint(name:) -> Failed("constraint " <> name)
+    storage.Defect(detail:) -> Failed(detail)
+  }
+}

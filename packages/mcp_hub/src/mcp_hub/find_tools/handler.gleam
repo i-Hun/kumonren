@@ -3,6 +3,7 @@
 
 import gleam/int
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/order
 import gleam/result
 import gleam/string
@@ -11,19 +12,22 @@ import mcp_hub/find_tools/ranking
 import mcp_hub/offered
 import mcp_hub/ports
 
+/// `text` is the question of the model in its own words.
 pub type Command {
   /// `scopes` are those whose records the person may use.
-  Command(scopes: List(String), text: String)
+  Command(scopes: List(String), person: String, text: String)
 }
 
+/// A tool in the list, without its schema.
 pub type Found {
   Found(
     /// `server/tool`, the way the model names it.
     reference: String,
     /// Its beginning, when it is long.
     description: String,
-    /// Whether a person is asked about each call.
-    asks: Bool,
+    mode: catalog.Mode,
+    /// The name of its server, when it wants a key of the person and has none.
+    not_connected: Option(String),
   )
 }
 
@@ -32,8 +36,11 @@ const found_limit = 8
 /// Characters of a description. The whole one comes with the schema.
 const description_limit = 300
 
+/// At most eight tools. A server whose text cannot be read is reported and left
+/// out.
 pub fn handle(
   store: ports.Catalog,
+  keys: ports.Keys,
   command: Command,
   report: fn(String) -> Nil,
 ) -> Result(List(Found), ports.StoreError) {
@@ -41,14 +48,22 @@ pub fn handle(
   let which = fn(entry: catalog.Entry) {
     list.contains(command.scopes, entry.scope)
   }
-  use servers <- result.map(offered.servers(store, which, report))
+  use servers <- result.try(offered.servers(store, which, report))
+  use connected <- result.map(keys.connected(command.person))
   let answers =
     list.flat_map(servers, fn(found) {
       let #(entry, server) = found
+      let not_connected = case
+        server.key == catalog.Shared
+        || list.contains(connected, #(entry.name, server.url))
+      {
+        True -> None
+        False -> Some(entry.name)
+      }
       use tool <- list.map(server.tools)
       #(
         ranking.scores(words, entry, server, tool),
-        #(string.length(tool.name), describe(entry, tool)),
+        #(string.length(tool.name), describe(entry, tool, not_connected)),
       )
     })
   let weights = weights(list.map(answers, fn(answer) { answer.0 }))
@@ -76,7 +91,11 @@ fn weights(scores: List(List(Int))) -> List(Int) {
   |> list.map(fn(of_word) { total + 1 - list.count(of_word, fn(s) { s > 0 }) })
 }
 
-fn describe(entry: catalog.Entry, tool: catalog.Tool) -> Found {
+fn describe(
+  entry: catalog.Entry,
+  tool: catalog.Tool,
+  not_connected: Option(String),
+) -> Found {
   let description = case string.length(tool.description) > description_limit {
     True -> string.slice(tool.description, 0, description_limit) <> "…"
     False -> tool.description
@@ -84,6 +103,7 @@ fn describe(entry: catalog.Entry, tool: catalog.Tool) -> Found {
   Found(
     reference: catalog.reference(entry.name, tool.name),
     description:,
-    asks: tool.mode == catalog.Ask,
+    mode: tool.mode,
+    not_connected:,
   )
 }

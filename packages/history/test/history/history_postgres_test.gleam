@@ -2,11 +2,15 @@
 //// must point at a disposable database with every migration applied; without
 //// it the tests fail.
 
+import gleam/dict
 import gleam/erlang/process.{type Subject}
 import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/order
 import gleam/string
+import gleam/time/duration
+import gleam/time/timestamp
 import history.{
   type HistoryStore, Added, AlreadyThere, CallHeld, CallStarted, Compacted,
   ModelReply, Ready, Recorded, ResultRemoved, ResultRetold, ResultShortened,
@@ -72,6 +76,32 @@ pub fn every_kind_of_event_is_read_back_unchanged_test() -> Nil {
     == Ok(
       list.index_map(events, fn(event, index) { Recorded(index + 1, event) }),
     )
+}
+
+pub fn every_event_has_the_time_of_its_record_test() -> Nil {
+  use store, db <- support.with_store
+  let turn_id = support.fresh_turn()
+  // The clock of the database may differ a little from the one of the test.
+  let before = timestamp.add(timestamp.system_time(), duration.seconds(-60))
+  record_all(store, turn_id, [Said(User("task")), call("a"), CallStarted("a")])
+  let after = timestamp.add(timestamp.system_time(), duration.seconds(60))
+  let assert Ok(times) = history.event_times(db, turn_id)
+  assert dict.size(times) == 3
+  let assert Ok(first) = dict.get(times, 1)
+  let assert Ok(second) = dict.get(times, 2)
+  let assert Ok(third) = dict.get(times, 3)
+  use #(earlier, later) <- list.each([
+    #(before, first),
+    #(first, second),
+    #(second, third),
+    #(third, after),
+  ])
+  assert timestamp.compare(earlier, later) != order.Gt
+}
+
+pub fn an_unknown_turn_has_no_times_test() -> Nil {
+  use _, db <- support.with_store
+  assert history.event_times(db, support.fresh_turn()) == Ok(dict.new())
 }
 
 pub fn a_repeat_writes_nothing_test() -> Nil {
@@ -277,13 +307,18 @@ pub fn parts_of_a_text_are_numbered_within_their_turn_test() -> Nil {
     == Error(history.InvalidNumber)
 }
 
+type NotStored {
+  StoreFailed(storage.Failure)
+  LaterStepFailed
+}
+
 pub fn a_part_is_rolled_back_with_its_transaction_test() -> Nil {
   use store, db <- support.with_store
   let turn_id = support.fresh_turn()
-  let assert Error("later step") =
-    storage.transaction(db, on_failure: string.inspect, run: fn(tx) {
+  let assert Error(LaterStepFailed) =
+    storage.transaction(db, on_failure: StoreFailed, run: fn(tx) {
       assert history.add_text_part(tx, turn_id:, text: "a") == Ok(1)
-      Error("later step")
+      Error(LaterStepFailed)
     })
   assert history.text_parts(store, turn_id:, from: 1, to: 1) == Ok([])
 }

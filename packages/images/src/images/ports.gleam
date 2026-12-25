@@ -3,6 +3,7 @@
 
 import images/domain.{type Image}
 
+/// Why the store did not do a step.
 pub type StoreError {
   /// Not stored, or unknown. Safe to send again.
   StoreUnavailable
@@ -10,10 +11,11 @@ pub type StoreError {
   StoreDefect(detail: String)
 }
 
-/// The images of a turn that the caller has locked.
+/// The images of a turn.
 pub type Store {
   Store(
     names: fn(String) -> Result(List(String), StoreError),
-    add: fn(String, Image) -> Result(Nil, StoreError),
+    /// With the name of the object that holds the content.
+    add: fn(String, Image, String) -> Result(Nil, StoreError),
   )
 }

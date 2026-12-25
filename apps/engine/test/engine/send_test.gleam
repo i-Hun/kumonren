@@ -13,7 +13,8 @@ import gleam/string
 
 const claimed =
   hub_client.Turn(
-    sees_images: False,
+    check: None,
+    vision: hub_client.TextOnly,
     agent: None,
     id: "t1",
     token: "turn-token",
@@ -59,7 +60,7 @@ fn hub(send: fn() -> fake_hub.Reply, wait: fake_hub.Reply) -> Hub {
       "send", _ -> send()
       "wait", _ -> wait
       "finish", _ | "stopped", _ | "fail", _ -> Ok(#(200, "{}"))
-      _, _ -> Error(Nil)
+      _, _ -> fake_hub.no_reply
     }
   })
 }
@@ -126,7 +127,7 @@ pub fn a_started_call_is_looked_up_without_a_second_mark_test() -> Nil {
       "send" -> {
         process.send(gate, Nil)
         process.sleep_forever()
-        Error(Nil)
+        fake_hub.no_reply
       }
       _ -> hub.send(call)
     }
@@ -161,7 +162,7 @@ pub fn the_tool_is_there_only_when_the_claim_lists_it_test() -> Nil {
 }
 
 pub fn a_hub_that_does_not_answer_leaves_the_outcome_unknown_test() -> Nil {
-  let hub = hub(fn() { Error(Nil) }, released)
+  let hub = hub(fn() { fake_hub.no_reply }, released)
   let _ = fake_hub.run(hub.send, claimed)
   assert string.contains(journal(hub), "outcome unknown")
   process.kill(hub.pid)
@@ -185,7 +186,7 @@ pub fn an_unknown_outcome_stops_the_calls_after_it_test() -> Nil {
         "send", _ ->
           Ok(#(200, "{\"state\":\"unknown\",\"content\":\"outcome unknown\"}"))
         "finish", _ | "stopped", _ | "fail", _ -> Ok(#(200, "{}"))
-        _, _ -> Error(Nil)
+        _, _ -> fake_hub.no_reply
       }
     })
   let _ = fake_hub.run(hub.send, claimed)
@@ -206,7 +207,9 @@ fn call_reply(name: String, arguments: String) -> fake_hub.Reply {
 
 pub fn tools_of_servers_go_to_the_hub_as_the_model_wrote_them_test() -> Nil {
   let arguments = "{\"tool\":\"crm/drop\",\"arguments\":{\"id\":7}}"
-  use name <- list.each(["find_tools", "describe_tool", "call_tool"])
+  use name <- list.each([
+    "ask", "split_task", "find_tools", "describe_tool", "call_tool",
+  ])
   let hub =
     fake_hub.start(fn(action, call: Call) {
       case action, call.key {
@@ -214,7 +217,7 @@ pub fn tools_of_servers_go_to_the_hub_as_the_model_wrote_them_test() -> Nil {
         "model-calls", _ -> reply("finished", [])
         "send", _ -> Ok(#(200, "{\"state\":\"done\",\"content\":\"dropped\"}"))
         "finish", _ | "fail", _ -> Ok(#(200, "{}"))
-        _, _ -> Error(Nil)
+        _, _ -> fake_hub.no_reply
       }
     })
   let turn = hub_client.Turn(..claimed, tools: ["atlas.read", name])
@@ -236,4 +239,21 @@ pub fn a_tool_that_the_turn_does_not_have_stays_here_test() -> Nil {
   let _ = fake_hub.run(hub.send, turn)
   assert asked(hub, "send") == []
   process.kill(hub.pid)
+}
+
+pub fn the_model_may_split_only_in_parts_of_a_set_shape_test() -> Nil {
+  let hub = hub(fn() { waiting }, released)
+  let turn = hub_client.Turn(..claimed, tools: ["split_task"])
+  let _ = fake_hub.run(hub.send, turn)
+  let assert [asked, ..] = asked(hub, "model-calls")
+  list.each(
+    [
+      "independent", "only their title and instructions", "data", "parts",
+      "instructions", "wait_minutes", "minItems", "maxItems",
+      "additionalProperties",
+    ],
+    fn(word) {
+      assert string.contains(asked.body, word)
+    },
+  )
 }

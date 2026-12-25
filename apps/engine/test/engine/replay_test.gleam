@@ -4,6 +4,7 @@ import agent_loop
 import engine/board
 import engine/fake_hub
 import engine/fake_sandbox
+import engine/files
 import engine/hub_client.{type Call}
 import engine/launcher
 import engine/model_profile
@@ -38,6 +39,7 @@ pub fn opening_saves_only_the_model_profile_limits_and_tools_test() -> Nil {
   let personal =
     list.flatten([
       agent_loop.sandbox_tools(),
+      files.offered(),
       [board.tool()],
       [skills.tool()],
       read_result,
@@ -47,7 +49,13 @@ pub fn opening_saves_only_the_model_profile_limits_and_tools_test() -> Nil {
     #(["a", "b"], "compare_reports", tools.all(task)),
   ])
   let hub = fake_hub.start(fn(_, _) { personal_script.says("done") })
-  let sandbox = hub_client.Sandbox("http://launcher", "local", "sandbox-secret")
+  let sandbox =
+    hub_client.Sandbox(
+      "http://launcher",
+      "local",
+      "sandbox-secret",
+      hub_client.Kept,
+    )
   let _ =
     turn.run_with(
       hub.send,
@@ -59,7 +67,7 @@ pub fn opening_saves_only_the_model_profile_limits_and_tools_test() -> Nil {
       ),
       model_pause_ms: 0,
       stop_limit_ms: 0,
-      finish_batches: False,
+      steer_policy: agent_loop.skip_batches,
       draining: fn() { False },
     )
   let assert [opening, ..] = records(hub)
@@ -99,7 +107,10 @@ pub fn opening_saves_only_the_model_profile_limits_and_tools_test() -> Nil {
         tool.name,
         tool.description,
         json.to_string(tool.parameters),
-        list.contains(["write", "edit", "bash", "tasks"], tool.name),
+        list.contains(
+          ["write", "edit", "bash", "get_file", "send_file", "tasks"],
+          tool.name,
+        ),
       )
     })
   assert json.parse(opening.body, decode.at(["replay"], snapshot))
@@ -137,7 +148,7 @@ pub fn completions_and_reports_belong_to_their_own_journal_batches_test() -> Nil
       hub_client.Turn(..personal_script.claimed, profile: model_profile.Free),
       model_pause_ms: 0,
       stop_limit_ms: 5000,
-      finish_batches: False,
+      steer_policy: agent_loop.skip_batches,
       draining: fn() { False },
     )
   assert end == turn.Answered

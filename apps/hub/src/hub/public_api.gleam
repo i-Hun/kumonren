@@ -6,22 +6,36 @@ import gleam/http.{type Method, Delete, Get, Post, Put}
 import gleam/http/request.{type Request as HttpRequest} as http_request
 import gleam/http/response.{type Response as HttpResponse}
 import gleam/list
-import gleam/result
+import gleam/option.{type Option, None, Some}
+import hub/account_api
+import hub/agents_api
 import hub/api_caller.{type Caller}
+import hub/audit_api
 import hub/browser_session_api
+import hub/connect_accounts
+import hub/connections_api
 import hub/context.{type Context}
 import hub/conversation_api
+import hub/conversation_list_api
+import hub/key_access
+import hub/keys_api
 import hub/memory_api
+import hub/new_key_api
+import hub/people_api
 import hub/skill_access_api
 import hub/skill_proposals_api
 import hub/skills_api
 import hub/tasks_api
 import hub/team_board
+import hub/teams_api
+import hub/triggers_api
 import hub/turn_events
+import hub/webhook/api as webhook_api
 import mist
 import people.{type Person}
 import wisp.{type Request, type Response}
 
+/// One route and who serves it.
 pub type Route {
   Route(
     method: Method,
@@ -33,12 +47,13 @@ pub type Route {
 
 /// Who serves a route. `run` gets the values of the braces, in path order.
 pub type Run {
-  /// Wisp. `api_caller` lets the request in before `run`.
+  /// Wisp. `api_caller` lets the person in before `run`, and no program.
   Answer(run: fn(Request, Context, Person, List(String)) -> Response)
   /// The same, for an answer about the caller.
-  AboutCaller(run: fn(Caller) -> Response)
-  /// Wisp, for a browser without a session that lives. `run` checks what it
-  /// needs.
+  AboutCaller(run: fn(Context, Caller) -> Response)
+  /// For a person or a program with a key: `run` checks what the key opens.
+  ForPrograms(run: fn(Request, Context, Caller, List(String)) -> Response)
+  /// Wisp, for browser operations that check their own session requirements.
   WithoutSession(run: fn(Request, Context) -> Response)
   /// Mist, because Wisp cannot stream. `run` checks the caller and the method.
   Stream(
@@ -47,8 +62,9 @@ pub type Run {
   )
 }
 
+/// The whole public API.
 pub fn routes() -> List(Route) {
-  [
+  list.append(conversation_routes(), [
     Route(Get, ["sign-in"], WithoutSession(browser_session_api.ways)),
     Route(
       Post,
@@ -61,45 +77,45 @@ pub fn routes() -> List(Route) {
       WithoutSession(browser_session_api.sign_out),
     ),
     Route(Get, ["me"], AboutCaller(browser_session_api.me)),
+    Route(Get, ["people"], Answer(people_api.index)),
+    Route(Put, ["people", "{id}", "access"], Answer(people_api.decide)),
+    Route(Get, ["sessions"], Answer(conversation_list_api.index)),
+    Route(Get, ["agents"], Answer(agents_api.index)),
+    Route(Get, ["audit"], Answer(audit_api.index)),
+    Route(Get, ["triggers"], Answer(triggers_api.index)),
+    Route(Post, ["triggers"], Answer(triggers_api.create)),
+    Route(Delete, ["triggers", "{id}"], Answer(triggers_api.remove)),
+    Route(Put, ["triggers", "{id}", "paused"], Answer(triggers_api.pause)),
+    Route(Get, ["triggers", "{id}", "runs"], Answer(triggers_api.runs)),
+    Route(Get, ["teams"], Answer(teams_api.index)),
+    Route(Post, ["teams"], Answer(teams_api.create)),
+    Route(Get, ["teams", "{team}", "members"], Answer(teams_api.members)),
     Route(
-      Post,
-      ["sessions", "{name}", "messages"],
-      Answer(conversation_api.personal(conversation_api.send_message)),
+      Put,
+      ["teams", "{team}", "members", "{person_id}"],
+      Answer(teams_api.put_member),
     ),
+    Route(Post, ["mattermost", "code"], Answer(account_api.link_code)),
+    Route(Delete, ["mattermost"], Answer(account_api.unlink)),
+    Route(Get, ["background"], Answer(account_api.background)),
+    Route(Put, ["background"], Answer(account_api.put_background)),
+    Route(Get, ["keys"], Answer(keys_api.index)),
+    Route(Post, ["keys"], Answer(new_key_api.create)),
+    Route(Post, ["teams", "{team}", "keys"], Answer(new_key_api.create_of_team)),
+    Route(Put, ["keys", "{id}"], Answer(keys_api.change)),
+    Route(Delete, ["keys", "{id}"], Answer(keys_api.revoke)),
+    Route(Get, ["keys", "{id}", "notifications"], ForPrograms(webhook_api.read)),
+    Route(Put, ["keys", "{id}", "notifications"], Answer(webhook_api.turn_on)),
     Route(
-      Get,
-      ["sessions", "{name}"],
-      Answer(conversation_api.personal(conversation_api.read_session)),
+      Delete,
+      ["keys", "{id}", "notifications"],
+      Answer(webhook_api.turn_off),
     ),
-    Route(
-      Post,
-      ["sessions", "{name}", "turns", "{turn_id}", "stop"],
-      Answer(conversation_api.personal(conversation_api.stop_turn)),
-    ),
-    Route(
-      Post,
-      ["teams", "{team}", "sessions", "{name}", "messages"],
-      Answer(conversation_api.of_team(conversation_api.send_message)),
-    ),
-    Route(
-      Get,
-      ["teams", "{team}", "sessions", "{name}"],
-      Answer(conversation_api.of_team(conversation_api.read_session)),
-    ),
-    Route(
-      Post,
-      ["teams", "{team}", "sessions", "{name}", "turns", "{turn_id}", "stop"],
-      Answer(conversation_api.of_team(conversation_api.stop_turn)),
-    ),
-    Route(
-      Post,
-      [
-        "teams", "{team}", "sessions", "{name}", "turns", "{turn_id}",
-        "approvals", "{id}",
-      ],
-      Answer(conversation_api.of_team(conversation_api.answer_card)),
-    ),
-    Route(Get, ["board"], Answer(read_board)),
+    Route(Get, ["board"], Answer(tasks_api.board)),
+    Route(Post, ["login", "accounts"], WithoutSession(connect_accounts.advance)),
+    Route(Get, ["connections"], Answer(connections_api.index)),
+    Route(Post, ["connections", "{server}"], Answer(connections_api.begin)),
+    Route(Delete, ["connections", "{server}"], Answer(connections_api.forget)),
     Route(Get, ["teams", "{team}", "board"], Answer(team_tasks)),
     Route(Post, ["teams", "{team}", "board"], Answer(add_team_task)),
     Route(Get, ["teams", "{team}", "board", "{task}"], Answer(team_task)),
@@ -110,6 +126,7 @@ pub fn routes() -> List(Route) {
     ),
     Route(Get, ["memories"], Answer(memory_api.index)),
     Route(Post, ["memories"], Answer(memory_api.add)),
+    Route(Post, ["memories", "search"], Answer(memory_api.search)),
     Route(Put, ["memories", "{id}"], Answer(memory_api.correct)),
     Route(Delete, ["memories", "{id}"], Answer(memory_api.delete)),
     Route(Post, ["memories", "{id}", "share"], Answer(memory_api.share)),
@@ -153,12 +170,68 @@ pub fn routes() -> List(Route) {
       ["skills", "{name}", "versions", "{version}", "steps"],
       Answer(skills_api.step),
     ),
-    Route(
-      Post,
-      ["sessions", "{name}", "turns", "{turn_id}", "approvals", "{id}"],
-      Answer(conversation_api.personal(conversation_api.answer_card)),
-    ),
     Route(Get, ["turns", "{turn_id}", "events"], Stream(read_events)),
+  ])
+}
+
+/// Each operation of a conversation is there for either agent.
+fn conversation_routes() -> List(Route) {
+  list.append(list_change_routes(), key_checked_routes())
+}
+
+fn list_change_routes() -> List(Route) {
+  use #(method, path, serve) <- list.flat_map(conversation_api.list_changes())
+  let personal = fn(request, context, person, values) {
+    serve(request, context, person, conversation_api.Personal, values)
+  }
+  let of_team = fn(request, context, person, values) {
+    case values {
+      [team, ..values] ->
+        serve(request, context, person, conversation_api.Team(team), values)
+      [] -> wisp.not_found()
+    }
+  }
+  both_agents(method, path, Answer(personal), Answer(of_team))
+}
+
+fn key_checked_routes() -> List(Route) {
+  use #(method, path, reach, serve) <- list.flat_map(
+    conversation_api.operations(),
+  )
+  let personal = fn(request, context, caller, values) {
+    let agent = conversation_api.Personal
+    key_access.converse(request, context, caller, agent, reach, serve, values)
+  }
+  let of_team = fn(request, context, caller, values) {
+    case values {
+      [team, ..values] -> {
+        let agent = conversation_api.Team(team)
+        key_access.converse(
+          request,
+          context,
+          caller,
+          agent,
+          reach,
+          serve,
+          values,
+        )
+      }
+      [] -> wisp.not_found()
+    }
+  }
+  both_agents(method, path, ForPrograms(personal), ForPrograms(of_team))
+}
+
+fn both_agents(
+  method: Method,
+  path: List(String),
+  personal: Run,
+  of_team: Run,
+) -> List(Route) {
+  let path = ["sessions", "{name}", ..path]
+  [
+    Route(method, path, personal),
+    Route(method, ["teams", "{team}", ..path], of_team),
   ]
 }
 
@@ -171,21 +244,20 @@ pub fn mist_handler(
 ) -> fn(HttpRequest(mist.Connection)) -> HttpResponse(mist.ResponseData) {
   fn(request) {
     case stream(http_request.path_segments(request)) {
-      Ok(#(run, values)) -> run(request, context, values)
-      Error(Nil) -> wisp_handler(request)
+      Some(#(run, values)) -> run(request, context, values)
+      None -> wisp_handler(request)
     }
   }
 }
 
 fn stream(
   segments: List(String),
-) -> Result(
+) -> Option(
   #(
     fn(HttpRequest(mist.Connection), Context, List(String)) ->
       HttpResponse(mist.ResponseData),
     List(String),
   ),
-  Nil,
 ) {
   case segments {
     ["api", "v1", ..path] ->
@@ -193,30 +265,33 @@ fn stream(
         case route.run {
           Stream(run) ->
             values(route.path, path)
-            |> result.map(fn(values) { #(run, values) })
-          Answer(_) | AboutCaller(_) | WithoutSession(_) -> Error(Nil)
+            |> option.map(fn(values) { #(run, values) })
+            |> option.to_result(Nil)
+          Answer(_) | AboutCaller(_) | ForPrograms(_) | WithoutSession(_) ->
+            Error(Nil)
         }
       })
-    _ -> Error(Nil)
+      |> option.from_result
+    _ -> None
   }
 }
 
-/// `path` is what follows `/api/v1`. No answer is for a cache: almost each has
-/// data of a person.
+/// `path` is what follows `/api/v1`. No answer is for a cache.
 pub fn handle(
   request: Request,
   context: Context,
   path: List(String),
 ) -> Response {
   let found =
-    list.filter_map(routes(), fn(route) {
+    list.map(routes(), fn(route) {
       case route.run {
-        Answer(_) | AboutCaller(_) | WithoutSession(_) ->
+        Answer(_) | AboutCaller(_) | ForPrograms(_) | WithoutSession(_) ->
           values(route.path, path)
-          |> result.map(fn(values) { #(route.method, route.run, values) })
-        Stream(_) -> Error(Nil)
+          |> option.map(fn(values) { #(route.method, route.run, values) })
+        Stream(_) -> None
       }
     })
+    |> option.values
   let asked = list.find(found, fn(match) { match.0 == request.method })
   case found, asked {
     [], _ -> wisp.not_found()
@@ -237,36 +312,30 @@ fn serve(
 ) -> Response {
   case run {
     Answer(run) -> {
-      use caller <- api_caller.require(request, context)
+      use caller <- api_caller.require_person(request, context)
       run(request, context, api_caller.person(caller), values)
     }
-    AboutCaller(run) -> api_caller.require(request, context, run)
+    AboutCaller(run) ->
+      api_caller.require_person(request, context, run(context, _))
+    ForPrograms(run) -> {
+      use caller <- api_caller.require(request, context)
+      run(request, context, caller, values)
+    }
     WithoutSession(run) -> run(request, context)
     Stream(_) -> wisp.not_found()
   }
 }
 
-fn values(
-  template: List(String),
-  path: List(String),
-) -> Result(List(String), Nil) {
+/// What the path has in the places of the template, if it fits.
+fn values(template: List(String), path: List(String)) -> Option(List(String)) {
   case template, path {
-    [], [] -> Ok([])
+    [], [] -> Some([])
     ["{" <> _, ..template], [value, ..path] ->
-      values(template, path) |> result.map(list.prepend(_, value))
+      values(template, path) |> option.map(list.prepend(_, value))
     [expected, ..template], [given, ..path] if expected == given ->
       values(template, path)
-    _, _ -> Error(Nil)
+    _, _ -> None
   }
-}
-
-fn read_board(
-  _request: Request,
-  context: Context,
-  person: Person,
-  _values: List(String),
-) -> Response {
-  tasks_api.board(context, person.id)
 }
 
 fn team_tasks(

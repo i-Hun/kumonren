@@ -7,13 +7,15 @@ compose_dir="$(cd "$here/../compose" && pwd)"
 gateway_dir=/var/lib/kumonren-openshell
 shared=''
 # The settings that a backup copies. Only these: a new setting may be a secret.
-settings="KUMONREN_MODEL_URL KUMONREN_MODEL_TIMEOUT_SECONDS KUMONREN_CLAIM_SECONDS
-  KUMONREN_MODEL KUMONREN_MODEL_PROFILE KUMONREN_MODEL_IMAGE_TOKENS KUMONREN_PRICE_VERSION
+settings="KUMONREN_MODEL_URL KUMONREN_MODEL_TIMEOUT_SECONDS KUMONREN_CLAIM_SECONDS KUMONREN_TURNS_PER_PERSON
+  KUMONREN_MODEL KUMONREN_MODEL_PROFILE KUMONREN_MODEL_IMAGE_TOKENS KUMONREN_PROMPT_CACHE KUMONREN_CACHED_INPUT_PRICE KUMONREN_CACHE_WRITE_PRICE KUMONREN_PRICE_VERSION
   KUMONREN_INPUT_PRICE KUMONREN_OUTPUT_PRICE KUMONREN_MAX_OUTPUT_TOKENS KUMONREN_CONTEXT_TOKENS
   KUMONREN_BUDGET_MICRO KUMONREN_TURN_LIMIT_MICRO KUMONREN_TURN_REQUEST_LIMIT
   KUMONREN_APPROVAL_SECONDS KUMONREN_ENGINE_CONCURRENCY KUMONREN_ENGINE_STEER_POLICY
   KUMONREN_OIDC_ISSUER KUMONREN_OIDC_CLIENT_ID KUMONREN_OIDC_SCOPES KUMONREN_PUBLIC_URL
-  KUMONREN_MATTERMOST_URL SANDBOX_HOSTS SANDBOX_IDLE_SECONDS"
+  KUMONREN_OIDC_PARAMS KUMONREN_OIDC_REQUIRED_CLAIM
+  KUMONREN_MATTERMOST_URL KUMONREN_WEBHOOK_HOSTS SANDBOX_HOSTS SANDBOX_IDLE_SECONDS COMPOSE_FILE
+  KUMONREN_MEMORY_ENGINE KUMONREN_HINDSIGHT_URL KUMONREN_EMBEDDINGS_URL KUMONREN_RERANKER_URL"
 # shellcheck source=../compose/secrets.sh
 . "$compose_dir/secrets.sh"
 # The key that is only accepted while keys change is as old as the others.
@@ -43,6 +45,16 @@ open_launcher() {
   [ -n "$LAUNCHER_TOKEN" ] || fail "no LAUNCHER_TOKEN in $compose_dir/.env"
 }
 
+# Only the containers know the name of the service, and it has no port outside.
+reach_bucket() {
+  local container address
+  [ "$S3_URL" = http://garage:3900 ] || return 0
+  container="$(compose ps --quiet garage)"
+  address="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' \
+    "${container:?garage does not run}")"
+  S3_URL="http://$address:3900"
+}
+
 in_sandbox() {
   local called="$1" container
   shift
@@ -59,8 +71,12 @@ check_dump() { compose exec -T postgres pg_restore --file /dev/null; }
 # Backup
 
 open_database() { :; }
-dump_database() { compose exec -T postgres pg_dump -U kumonren -Fc kumonren </dev/null; }
+# The index of the memory engine `postgres` is built again from the records.
+dump_database() {
+  compose exec -T postgres pg_dump -U kumonren -Fc --exclude-table-data=memory.vector kumonren </dev/null
+}
 hub_command() { compose exec -T hub /app/entrypoint.sh run "$@" </dev/null; }
+hub_shell() { compose exec -T hub sh -c "$1" </dev/null; }
 
 copy_settings() {
   local line name
@@ -145,7 +161,12 @@ mark_restored() {
   fi
 }
 
-restored_sandboxes() { hub_alone hub sandboxes; }
+restored_shell() {
+  compose up --detach --wait garage
+  hub_alone --entrypoint sh hub -c "$1"
+}
+
+restored_command() { hub_alone hub "$@"; }
 
 start_launcher() {
   compose up --detach --wait launcher

@@ -152,3 +152,21 @@ defmodule Ffi.Queue.Worker do
 
   defp options(job), do: Application.fetch_env!(:ffi, job.conf.name)
 end
+
+defmodule Ffi.Cron do
+  @moduledoc false
+  # The cron expressions of Oban, over seconds since 1970 read as a wall clock.
+
+  def next_after(expression, seconds) do
+    case Oban.Cron.Expression.parse(expression) do
+      {:ok, %{reboot?: false} = cron} ->
+        from = DateTime.from_unix!(seconds)
+        {:ok, DateTime.to_unix(Oban.Cron.Expression.next_at(cron, from))}
+
+      _ ->
+        {:error, nil}
+    end
+  rescue
+    _ -> {:error, nil}
+  end
+end

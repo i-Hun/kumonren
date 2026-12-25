@@ -69,6 +69,19 @@ pub fn found(
   query(returned) |> result.map(fn(returned) { returned.count > 0 })
 }
 
+/// `yes` when the statement changed a row.
+pub fn changed(
+  returned: Result(pog.Returned(row), pog.QueryError),
+  yes yes: outcome,
+  no no: outcome,
+) -> Result(outcome, StoreError) {
+  use returned <- result.map(query(returned))
+  case returned.count > 0 {
+    True -> yes
+    False -> no
+  }
+}
+
 pub fn store_error(failure: storage.Failure) -> StoreError {
   case failure {
     storage.Unavailable -> ports.StoreUnavailable

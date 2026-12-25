@@ -13,7 +13,8 @@ import storage
 
 /// The number of turns that ended. Ending a turn opens the next queued message
 /// of its session, so this goes on until none is left. Every turn is a
-/// transaction of its own, and a repeat goes on where this one stopped.
+/// transaction of its own, and a repeat goes on where this one stopped. Nobody is
+/// told: whoever waited for these turns belongs to the time before the restore.
 pub fn end_all(db: pog.Connection) -> Result(Int, StoreError) {
   end_from(db, 0)
 }
@@ -47,9 +48,15 @@ fn end(db: pog.Connection, turn_id: String) -> Result(Int, StoreError) {
     case failed.rows, content {
       [row], _ -> {
         use _ <- result.try(store.reroute(tx, turn_id))
-        store.record_final(tx, row.session_id, turn_id, "turn.failed", [
-          #("code", audit.Code("restored")),
-        ])
+        let facts = [#("code", audit.Code("restored"))]
+        store.record_final(
+          tx,
+          store.tell_nobody,
+          row.session_id,
+          turn_id,
+          store.EndedFailed,
+          facts,
+        )
         |> result.replace(1)
       }
       // Still running, so somebody asked it to stop.
@@ -63,7 +70,9 @@ fn end_stop(tx: pog.Connection, turn_id: String) -> Result(Int, StoreError) {
   use running <- result.try(store.query(sql.still_running(tx, turn_id)))
   case running.rows {
     [] -> Ok(0)
-    _ -> store.end_stopped(tx, turn_id, store.Installation) |> result.replace(1)
+    _ ->
+      store.end_stopped(tx, store.tell_nobody, turn_id, store.Installation)
+      |> result.replace(1)
   }
 }
 

@@ -28,7 +28,7 @@ We take the ideas of its recovery, not the code:
 | 5 | Secrets can be given to a machine as environment values | A sandbox has no keys and no network | From the sandbox: no key in the environment, no connection | [#47](https://github.com/i-Hun/kumonren/issues/47) |
 | 6 | We found no filter of personal fields before the model | A tool gives the model only the fields its schema allows | A forbidden field is absent from the request to the provider | [#62](https://github.com/i-Hun/kumonren/issues/62) |
 | 7 | Backups are left to the operator | CI restores a copy; old tokens and approvals stop working | Restore, then use an old token and an old approval: both refused | [#72](https://github.com/i-Hun/kumonren/issues/72) |
-| 8 | After a crash another worker continues, usually in 60 to 90 seconds | Target: at most 30 seconds | Kill the engine, measure the time to the next step | [#38](https://github.com/i-Hun/kumonren/issues/38) |
+| 8 | After a crash another worker continues, usually in 60 to 90 seconds | Target: at most 30 seconds | Kill the engine, measure the time to the next step | [#312](https://github.com/i-Hun/kumonren/issues/312) |
 
 A row is a claim only when its test is in CI. Until then we say "planned".
 

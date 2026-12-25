@@ -12,10 +12,12 @@ import hub/mattermost/inbox
 
 const every_ms = 2000
 
+/// Two seconds pass between the end of a pass and the next one.
 pub fn supervised(context: Context) -> supervision.ChildSpecification(Nil) {
   supervision.worker(fn() { start(context, period_ms: every_ms) })
 }
 
+/// The first pass comes after `period_ms`. A crash costs one pass.
 pub fn start(
   context: Context,
   period_ms period_ms: Int,
@@ -32,6 +34,8 @@ pub fn start(
   |> actor.start
 }
 
+/// Reads first, so that an answer given in a post counts at once. Nothing
+/// happens without a bot.
 pub fn pass(context: Context) -> Nil {
   case context.mattermost {
     None -> Nil

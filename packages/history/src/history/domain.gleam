@@ -24,6 +24,7 @@ pub type ToolCall {
   ToolCall(id: String, name: String, arguments: String)
 }
 
+/// One message of the turn, in full.
 pub type Message {
   System(text: String)
   User(text: String)
@@ -48,6 +49,7 @@ pub type Checkpoint {
   ResultRetold(result: Int, text: String)
 }
 
+/// One line of the history.
 pub type Event {
   Said(Message)
   Compacted(Checkpoint)
@@ -58,6 +60,7 @@ pub type Event {
   CallHeld(call_id: String)
 }
 
+/// An event and its number within the turn, from 1.
 pub type Recorded {
   Recorded(sequence: Int, event: Event)
 }
@@ -67,6 +70,7 @@ pub type TextPart {
   TextPart(number: Int, text: String)
 }
 
+/// What is wrong with a value itself, whatever the turn holds.
 pub type Invalid {
   InvalidTurnId
   InvalidRequestKey
@@ -98,6 +102,7 @@ pub opaque type Entry {
   )
 }
 
+/// An event that is recorded alone.
 pub fn entry(
   turn_id turn_id: String,
   request_key request_key: String,
@@ -106,6 +111,7 @@ pub fn entry(
   marked_entry(turn_id:, request_key:, event:, member: None)
 }
 
+/// An event that belongs to a batch. Gives the first rule that it breaks.
 pub fn marked_entry(
   turn_id turn_id: String,
   request_key request_key: String,
@@ -122,22 +128,27 @@ pub fn marked_entry(
   Entry(turn_id:, request_key:, event:, member:)
 }
 
+/// The place of the event in its batch, `None` when it was recorded alone.
 pub fn member(entry: Entry) -> Option(Member) {
   entry.member
 }
 
+/// Checked: see `check_turn_id`.
 pub fn turn_id(entry: Entry) -> String {
   entry.turn_id
 }
 
+/// What makes a repeat of the event known.
 pub fn request_key(entry: Entry) -> String {
   entry.request_key
 }
 
+/// Checked by itself only. Whether it fits the turn, `decide` says.
 pub fn event(entry: Entry) -> Event {
   entry.event
 }
 
+/// 1 to 64 letters, digits, `-` and `_`.
 pub fn check_turn_id(turn_id: String) -> Result(Nil, Invalid) {
   case is_id(turn_id) {
     True -> Ok(Nil)
@@ -145,6 +156,7 @@ pub fn check_turn_id(turn_id: String) -> Result(Nil, Invalid) {
   }
 }
 
+/// A part has at least one byte and no null character.
 pub fn check_part_text(text: String) -> Result(Nil, Invalid) {
   use <- bool.guard(text == "", Error(EmptyText))
   use <- bool.guard(string.contains(text, "\u{0000}"), Error(NullCharacter))
@@ -183,6 +195,7 @@ fn byte_size(event: Event) -> Int {
   }
 }
 
+/// Bytes of all its texts, without the JSON around them.
 pub fn message_bytes(message: Message) -> Int {
   case message {
     System(text) | User(text) -> excerpt.size(text)
@@ -219,6 +232,7 @@ pub type Refusal {
   UnknownResult
 }
 
+/// What to do with an event under the lock of the turn.
 pub type Decision {
   Write
   Replay(sequence: Int)

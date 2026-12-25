@@ -4,9 +4,10 @@
 
 import ffi
 import gleam/bit_array
-import gleam/erlang/process.{type Pid}
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/otp/actor
+import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
 import gleam/string
 import mcp_hub/decide_call/handler
@@ -37,21 +38,45 @@ pub type Channel {
   )
 }
 
-pub fn start(
+/// Why a message is no question of the gateway.
+type QuestionError {
+  NotProtobuf
+  NotText(field: String)
+  NoMetadata(key: String)
+}
+
+/// Listens until the process ends. A gateway without a certificate of the
+/// authority gets no connection.
+pub fn supervised(
   channel: Channel,
   calls: ports.Calls,
   report: fn(String) -> Nil,
-) -> Result(Pid, String) {
+) -> ChildSpecification(Nil) {
+  use <- supervision.supervisor
+  start(channel, calls, report)
+}
+
+fn start(
+  channel: Channel,
+  calls: ports.Calls,
+  report: fn(String) -> Nil,
+) -> actor.StartResult(Nil) {
   let Channel(bind:, port:, authority:, certificate:, key:) = channel
-  use path, message <- ffi.serve_grpc(
-    "mcp_decisions",
-    bind,
-    port,
-    authority,
-    certificate,
-    key,
-  )
-  answer(calls, report, path, message)
+  {
+    use path, message <- ffi.serve_grpc(
+      "mcp_decisions",
+      bind,
+      port,
+      authority,
+      certificate,
+      key,
+    )
+    answer(calls, report, path, message)
+  }
+  |> result.map(fn(pid) { actor.Started(pid:, data: Nil) })
+  |> result.map_error(fn(failure) {
+    actor.InitFailed(ffi.grpc_serve_failure_to_string(failure))
+  })
 }
 
 /// The answer to one question, or a status that is not OK.
@@ -78,33 +103,43 @@ pub fn answer(
   }
 }
 
-fn question(message: BitArray) -> Result(handler.Command, Nil) {
-  use fields <- result.try(protobuf.read(message))
-  let text = fn(bytes) { bit_array.to_string(bytes) }
-  use servers <- result.try(list.try_map(protobuf.get_all(fields, 1), text))
-  use method <- result.try(text(protobuf.get_bytes(fields, 2)))
+fn question(message: BitArray) -> Result(handler.Command, QuestionError) {
+  use fields <- result.try(read(message))
+  use servers <- result.try(
+    list.try_map(protobuf.get_all(fields, 1), text(_, "server")),
+  )
+  use method <- result.try(text(protobuf.get_bytes(fields, 2), "method"))
   let metadata = metadata(protobuf.get_bytes(fields, 3), _)
   use token <- result.try(metadata("token"))
   use routes <- result.try(metadata("routes"))
   let routes =
     string.split(routes, " ") |> list.filter_map(string.split_once(_, "="))
-  use params <- result.map(text(protobuf.get_bytes(fields, 4)))
+  use params <- result.map(text(protobuf.get_bytes(fields, 4), "params"))
   handler.Command(servers:, method:, params:, token:, routes:)
 }
 
 /// A text in a `google.protobuf.Struct`.
-fn metadata(message: BitArray, key: String) -> Result(String, Nil) {
-  use fields <- result.try(protobuf.read(message))
+fn metadata(message: BitArray, key: String) -> Result(String, QuestionError) {
+  use fields <- result.try(read(message))
   list.find_map(protobuf.get_all(fields, 1), fn(entry) {
-    use entry <- result.try(protobuf.read(entry))
+    use entry <- result.try(read(entry))
     case protobuf.get_bytes(entry, 1) == bit_array.from_string(key) {
-      False -> Error(Nil)
+      False -> Error(NoMetadata(key))
       True -> {
-        use value <- result.try(protobuf.read(protobuf.get_bytes(entry, 2)))
-        bit_array.to_string(protobuf.get_bytes(value, 3))
+        use value <- result.try(read(protobuf.get_bytes(entry, 2)))
+        text(protobuf.get_bytes(value, 3), key)
       }
     }
   })
+  |> result.replace_error(NoMetadata(key))
+}
+
+fn read(message: BitArray) -> Result(protobuf.Fields, QuestionError) {
+  protobuf.read(message) |> result.replace_error(NotProtobuf)
+}
+
+fn text(bytes: BitArray, field: String) -> Result(String, QuestionError) {
+  bit_array.to_string(bytes) |> result.replace_error(NotText(field))
 }
 
 fn pass() -> BitArray {
@@ -131,6 +166,7 @@ fn refuse(refusal: handler.Refusal, report: fn(String) -> Nil) -> BitArray {
     handler.Caller(ports.TurnOver) -> "turn_over"
     handler.Offer(offered.NoSuchTool) -> "unknown_tool"
     handler.NeedsYes -> "needs_yes"
+    handler.NotConnected -> "not_connected"
     handler.Caller(ports.CallUndecided)
     | handler.Offer(offered.Store(ports.StoreUnavailable)) -> "try_again"
     handler.Moved(server:) -> {

@@ -5,17 +5,18 @@ import gleam/list
 import gleam/result
 import pog
 import storage
-import usage/domain
 import usage/read_unsettled/sql
+import usage/records
 
+/// The oldest first.
 pub fn unsettled(
   db: pog.Connection,
-) -> Result(List(domain.Unsettled), storage.Failure) {
+) -> Result(List(records.Unsettled), storage.Failure) {
   use returned <- result.map(
     sql.list_unsettled(db) |> result.map_error(storage.failure),
   )
   list.map(returned.rows, fn(row) {
-    domain.Unsettled(
+    records.Unsettled(
       request_id: row.request_id,
       turn_id: row.turn_id,
       route: row.route,

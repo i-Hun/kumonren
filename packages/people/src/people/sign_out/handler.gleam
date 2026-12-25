@@ -4,6 +4,7 @@
 import people/ports
 import people/secret.{type Secret}
 
+/// Any secret is fine: without a session nothing happens.
 pub fn handle(
   store: ports.Store,
   secret: Secret,

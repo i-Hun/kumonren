@@ -5,19 +5,32 @@ import gleam/bit_array
 import gleam/crypto
 import gleam/http/request.{type Request as HttpRequest}
 import gleam/json
-import gleam/result
+import gleam/option.{type Option, None, Some}
 import gleam/string
 import mcp_hub
 import models
 import sessions
 import wisp.{type Response}
 
+/// A JSON object with these fields. The name says nothing about `status`.
 pub fn ok(fields: List(#(String, json.Json)), status: Int) -> Response {
   json.object(fields)
   |> json.to_string
   |> wisp.json_response(status)
 }
 
+/// Whether this request did the work, or an earlier one with the same content.
+pub type Effect {
+  Applied
+  Replayed
+}
+
+/// The field that tells it.
+pub fn replayed(effect: Effect) -> #(String, json.Json) {
+  #("replayed", json.bool(effect == Replayed))
+}
+
+/// The form of every error of the API: one field `error` with a fixed code.
 pub fn problem(code: String, status: Int) -> Response {
   ok([#("error", json.string(code))], status)
 }
@@ -28,23 +41,30 @@ pub fn defect(detail: String) -> Response {
   problem("internal", 500)
 }
 
-pub fn bearer(request: HttpRequest(body)) -> Result(String, Nil) {
+/// The token of the header `authorization`. Any other scheme is no token.
+pub fn bearer(request: HttpRequest(body)) -> Option(String) {
   case request.get_header(request, "authorization") {
-    Ok("Bearer " <> token) -> Ok(token)
-    _ -> Error(Nil)
+    Ok("Bearer " <> token) -> Some(token)
+    _ -> None
   }
 }
 
+/// Compares in constant time.
 pub fn has_token(request: HttpRequest(body), token: String) -> Bool {
-  let given = bearer(request) |> result.unwrap("")
+  let given = bearer(request) |> option.unwrap("")
   crypto.secure_compare(
     bit_array.from_string(given),
     bit_array.from_string(token),
   )
 }
 
+/// The status and the code for a refusal of `sessions`. Details of a defect go
+/// to the log only.
 pub fn refuse(refusal: sessions.Refusal) -> Response {
   case refusal {
+    sessions.ModelNotSelected -> problem("model_not_selected", 409)
+    sessions.OtherModel -> problem("other_model", 412)
+    sessions.ModelUnavailable -> problem("model_unavailable", 409)
     sessions.InvalidSessionId -> problem("invalid_session_id", 422)
     sessions.InvalidRequestKey | sessions.InvalidClaimKey ->
       problem("invalid_idempotency_key", 422)
@@ -95,6 +115,7 @@ pub fn approvals_failed(refusal: approvals.Refusal) -> Response {
   }
 }
 
+/// The status and the code for a refusal about documents.
 pub fn refused_document(refusal: mcp_hub.Refusal) -> Response {
   case refusal {
     mcp_hub.ToolDenied -> problem("tool_denied", 403)

@@ -3,11 +3,13 @@
 
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import models/domain
 import models/find_answer/sql
 import models/ports
 import pog
 import storage
 
+/// Runs in the transaction of the caller and does not read the text.
 pub fn has_answer(
   tx: pog.Connection,
   request_id: String,
@@ -18,6 +20,8 @@ pub fn has_answer(
   found.rows != []
 }
 
+/// The caller compares `input_digest`: the id may have been used for another
+/// input.
 pub fn find(
   db: pog.Connection,
   request_id: String,
@@ -36,12 +40,17 @@ pub fn find(
           output: row.output,
           input_tokens: row.input_tokens,
           output_tokens: row.output_tokens,
+          cache: domain.Cache(
+            read_tokens: row.cached_input_tokens,
+            write_tokens: row.cache_write_tokens,
+          ),
         )),
       )
     _ -> Error(ports.AnswersFailed(detail: "expected at most one answer"))
   }
 }
 
+/// The failure of the database in the words of the port.
 pub fn answer_error(failure: storage.Failure) -> ports.AnswerError {
   case failure {
     storage.Unavailable -> ports.AnswersUnavailable

@@ -4,6 +4,8 @@ select
   model,
   output,
   input_tokens,
-  output_tokens
+  output_tokens,
+  cached_input_tokens,
+  cache_write_tokens
 from models.answer
 where request_id = $1;

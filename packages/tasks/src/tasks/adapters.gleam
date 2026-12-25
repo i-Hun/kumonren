@@ -17,7 +17,13 @@ import tasks/postgres as shared
 import tasks/running/postgres as running_postgres
 import tasks/waiting_for/postgres as waiting_for_postgres
 
-pub fn store(db: pog.Connection, journal: shared.Journal) -> ports.Store {
+/// Every change is one transaction, with its entry in the action log when
+/// `journal` asks for one, and with what `tell` writes when an attempt ends.
+pub fn store(
+  db: pog.Connection,
+  journal: shared.Journal,
+  tell: shared.Tell,
+) -> ports.Store {
   ports.Store(
     create: fn(task) { create_postgres.create(db, journal, task) },
     get: fn(board_id, task_id) { get_postgres.get(db, board_id, task_id) },
@@ -33,10 +39,17 @@ pub fn store(db: pog.Connection, journal: shared.Journal) -> ports.Store {
       heartbeat_postgres.heartbeat(db, attempt, ttl_seconds)
     },
     end_attempt: fn(attempt, ending, result) {
-      end_attempt_postgres.end_attempt(db, journal, attempt, ending, result)
+      end_attempt_postgres.end_attempt(
+        db,
+        journal,
+        tell,
+        attempt,
+        ending,
+        result,
+      )
     },
     answer: fn(attempt, answer, note) {
-      answer_postgres.answer(db, journal, attempt, answer, note)
+      answer_postgres.answer(db, journal, tell, attempt, answer, note)
     },
     assign: fn(assignment) { assign_postgres.assign(db, journal, assignment) },
     attempts: fn(board_id, task_id) {

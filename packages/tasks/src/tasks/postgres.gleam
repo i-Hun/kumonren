@@ -21,12 +21,15 @@ import tasks/domain
 import tasks/ports
 import tasks/sql
 
+/// The error of the driver as one of this module.
 pub fn query(
   result: Result(value, pog.QueryError),
 ) -> Result(value, ports.StoreError) {
   result.map_error(result, fn(error) { store_error(storage.failure(error)) })
 }
 
+/// A constraint is a defect here: the rules are checked under the lock before
+/// the write.
 pub fn store_error(failure: storage.Failure) -> ports.StoreError {
   case failure {
     storage.Unavailable -> ports.StoreUnavailable
@@ -36,6 +39,7 @@ pub fn store_error(failure: storage.Failure) -> ports.StoreError {
   }
 }
 
+/// The answer of a rule as an answer of the store.
 pub fn rule(
   result: Result(value, domain.Refusal),
 ) -> Result(value, ports.StoreError) {
@@ -53,6 +57,7 @@ pub fn changed(
   }
 }
 
+/// An `Error` rolls everything back, a refusal too.
 pub fn transaction(
   db: pog.Connection,
   run: fn(pog.Connection) -> Result(value, ports.StoreError),
@@ -79,6 +84,7 @@ pub fn lock(
   read(tx, board_id, task_id)
 }
 
+/// Without a lock: take it first when a decision follows.
 pub fn read(
   db: pog.Connection,
   board_id: String,
@@ -96,13 +102,27 @@ pub fn read(
         domain.Current(
           status:,
           claim_no: row.claim_no,
-          lease_expired: row.lease_expired,
-          unfinished_parents: row.unfinished_parents,
-          review_required: row.review_required,
+          lease: case row.lease_expired {
+            True -> domain.AfterLease
+            False -> domain.WithinLease
+          },
+          parents: case row.unfinished_parents {
+            True -> domain.SomeUnfinished
+            False -> domain.AllDone
+          },
+          acceptance: acceptance(row.review_required),
         )
       #(row, current)
     }
     _ -> Error(ports.StoreDefect(detail: "expected at most one task"))
+  }
+}
+
+/// The column `review_required` as our type.
+pub fn acceptance(review_required: Bool) -> domain.Acceptance {
+  case review_required {
+    True -> domain.NeedsReview
+    False -> domain.NoReview
   }
 }
 
@@ -197,6 +217,29 @@ pub fn close_claim(
   note note: String,
 ) -> Result(Nil, ports.StoreError) {
   changed(sql.close_claim(tx, task_id, claim_no, outcome, reason, note))
+}
+
+/// Told of an attempt whose card became done, waits in review or is blocked, in
+/// the transaction of the change: the board, the task, the attempt and where the
+/// card is now. Its failure keeps the card as it was.
+pub type Tell =
+  fn(pog.Connection, String, String, Int, domain.Status) ->
+    Result(Nil, storage.Failure)
+
+/// Calls `tell` if a person or a program waits for this move.
+pub fn told(
+  tx: pog.Connection,
+  tell: Tell,
+  attempt: domain.Attempt,
+  status: domain.Status,
+) -> Result(Nil, ports.StoreError) {
+  let domain.Attempt(board_id:, task_id:, claim_no:) = attempt
+  case status {
+    domain.Done | domain.Review | domain.Blocked ->
+      tell(tx, board_id, task_id, claim_no, status)
+      |> result.map_error(store_error)
+    domain.Todo | domain.Ready | domain.Running | domain.Cancelled -> Ok(Nil)
+  }
 }
 
 /// Whether a change is written to the action log, and as whose.

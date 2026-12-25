@@ -4,18 +4,27 @@ import gleam/bool
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import people/attempt.{type Attempt}
-import people/domain.{type Person}
+import people/domain.{type Door, type Person}
 import people/ports
 import people/secret.{type Secret}
 
+/// `person_id` is used only when the person is new.
 pub type Command {
-  Command(attempt: Attempt, state: String, code: String, person_id: String)
+  Command(
+    attempt: Attempt,
+    state: String,
+    code: String,
+    person_id: String,
+    door: Door,
+  )
 }
 
+/// Why no session was started.
 pub type Refusal {
   /// Another browser began this sign-in, or it came back before.
   NotYours
   Disabled
+  AwaitingApproval
   Provider(ports.ProviderError)
   Store(ports.StoreError)
 }
@@ -28,15 +37,15 @@ pub fn handle(
   secret: Secret,
   command: Command,
 ) -> Result(Person, Refusal) {
-  let Command(attempt:, state:, code:, person_id:) = command
+  let Command(attempt:, state:, code:, person_id:, door:) = command
   use <- bool.guard(
     !secret.same(state, attempt.state(attempt)),
     Error(NotYours),
   )
-  use first <- result.try(
+  use return <- result.try(
     store.use_attempt(attempt.id(attempt)) |> result.map_error(Store),
   )
-  use <- bool.guard(!first, Error(NotYours))
+  use <- bool.guard(return == ports.RepeatedReturn, Error(NotYours))
   use confirmed <- result.try(
     provider.exchange(code, attempt) |> result.map_error(Provider),
   )
@@ -48,12 +57,17 @@ pub fn handle(
       issuer: provider.issuer,
       subject:,
       name: domain.shown_name(name, subject),
+      admission: domain.admission(door, subject),
     )
   let session = ports.NewSession(id: secret.digest(secret), refresh_token:)
   use started <- result.try(
     store.start_session(person, session) |> result.map_error(Store),
   )
-  option.to_result(started, Disabled)
+  case started {
+    ports.Started(person:) -> Ok(person)
+    ports.Waiting -> Error(AwaitingApproval)
+    ports.ShutOut -> Error(Disabled)
+  }
 }
 
 fn sealed(

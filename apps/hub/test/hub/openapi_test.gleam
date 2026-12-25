@@ -6,7 +6,6 @@ import gleam/json
 import gleam/list
 import gleam/option.{None}
 import gleam/order
-import gleam/result
 import gleam/string
 import hub/openapi.{type Operation, Operation}
 import hub/public_api
@@ -39,8 +38,8 @@ pub fn every_operation_declares_the_parameters_of_its_path_test() -> Nil {
   let operation = openapi.operation(doc, Operation(route.method, path))
   let declared =
     openapi.get(operation, ["parameters"])
-    |> result.try(openapi.items)
-    |> result.unwrap([])
+    |> option.then(openapi.items)
+    |> option.unwrap([])
     |> list.filter_map(fn(parameter) {
       let parameter = openapi.resolve(doc, parameter)
       case openapi.at(parameter, ["in"]) == openapi.Text("path") {

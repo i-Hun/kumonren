@@ -1,6 +1,7 @@
 //// The `skills` tool of the personal agent: what it sends to the hub and what
 //// the model reads.
 
+import agent_loop
 import engine/fake_hub
 import engine/fake_sandbox
 import engine/hub_client.{type Call}
@@ -67,7 +68,7 @@ fn ask(
       hub_client.Turn(..personal_script.claimed, profile:),
       model_pause_ms: 0,
       stop_limit_ms: 5000,
-      finish_batches: False,
+      steer_policy: agent_loop.skip_batches,
       draining: fn() { False },
     )
   assert end == turn.Answered

@@ -111,7 +111,7 @@ fn run(hub: fake_hub.Hub, fake: fake_sandbox.Fake) -> turn.End {
     Turn(..personal_script.claimed, tools: ["call_tool", "call_tools"]),
     model_pause_ms: 0,
     stop_limit_ms: 0,
-    finish_batches: False,
+    steer_policy: agent_loop.skip_batches,
     draining: fn() { False },
   )
 }
@@ -142,7 +142,7 @@ pub fn the_calls_of_a_file_are_made_after_one_question_test() -> Nil {
         "call/2" ->
           Ok(#(200, "{\"state\":\"unknown\",\"content\":\"nobody knows\"}"))
         "call/3" -> done("not sent: the budget is used up")
-        _ -> Error(Nil)
+        _ -> fake_hub.no_reply
       }
     })
   assert run(hub, fake) == turn.Answered
@@ -207,8 +207,8 @@ pub fn nothing_is_called_without_a_place_for_the_answers_test() -> Nil {
       Ok(agent_loop.sandbox_output(
         text: "",
         exit_code: 80,
-        timed_out: False,
-        cut: False,
+        ending: agent_loop.exited,
+        extent: agent_loop.whole,
       )),
     )
   }
@@ -257,6 +257,23 @@ pub fn nothing_follows_an_error_in_order_test() -> Nil {
   assert list.map(sent(hub, "call_tool"), field(_, "call_id"))
     == ["call/1", "call/2"]
   assert string.contains(told(hub), "3 calls, 2 of them with an error, 0 with")
+}
+
+/// The hub says that the calls depend on each other, whatever the model asked.
+pub fn a_plan_is_made_in_order_test() -> Nil {
+  let written = process.new_subject()
+  let fake = sandbox(three_calls, written)
+  let hub =
+    hub(fn(call) {
+      case field(call, "call_id") {
+        "call" -> Ok(#(200, "{\"state\":\"ready\",\"content\":\"in_order\"}"))
+        "call/1" -> done("{\"answer\":\"made\"}")
+        _ -> done("{\"error\":\"the check of the plan failed\"}")
+      }
+    })
+  assert run(hub, fake) == turn.Answered
+  assert list.map(sent(hub, "call_tool"), field(_, "call_id"))
+    == ["call/1", "call/2"]
 }
 
 pub fn a_long_list_is_made_in_its_order_test() -> Nil {

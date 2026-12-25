@@ -6,6 +6,7 @@ import gleam/erlang/process.{type Subject}
 import gleam/int
 import gleam/list
 import gleam/option.{None}
+import models/complete/billing
 import models/complete/handler
 import models/complete/retry
 import models/domain
@@ -34,6 +35,7 @@ fn answer() -> domain.Answer {
     output: "hi",
     input_tokens: 5,
     output_tokens: 7,
+    cache: domain.no_cache,
   )
 }
 
@@ -87,6 +89,7 @@ fn saved(digest: String) -> ports.SavedAnswer {
     output: "hi",
     input_tokens: 5,
     output_tokens: 7,
+    cache: domain.no_cache,
   )
 }
 
@@ -148,10 +151,11 @@ fn completion(retries: List(String)) -> handler.Completion {
   handler.Completion(
     model: "model-a",
     output: "hi",
-    billing: handler.Charged(cost_micro: domain.cost_micro(
+    billing: billing.Charged(cost_micro: domain.cost_micro(
       allowed_route(),
       5,
       7,
+      domain.no_cache,
     )),
     save_failure: None,
     retries:,
@@ -171,6 +175,26 @@ pub fn a_young_send_without_an_answer_may_still_answer_test() -> Nil {
   assert complete(inbox, meter, answers(inbox, []), 0)
     == Error(handler.AlreadyRequested)
   assert calls(inbox) == ["find r", "reserve r", "mark_sent r"]
+}
+
+/// Maintenance returned the money of `r`, which was never sent.
+pub fn a_released_request_is_sent_under_the_next_id_test() -> Nil {
+  let inbox = process.new_subject()
+  let new = meter(inbox, [])
+  let meter =
+    ports.Meter(..new, mark_sent: fn(id) {
+      case id {
+        "r" -> Error(ports.AlreadyReleased)
+        _ -> new.mark_sent(id)
+      }
+    })
+  assert complete(inbox, meter, answers(inbox, []), 0)
+    == Ok(completion(["released"]))
+  assert calls(inbox)
+    == [
+      "find r", "reserve r", "find r/2", "reserve r/2", "mark_sent r/2",
+      "send r/2", "save r/2", "settle r/2",
+    ]
 }
 
 /// The first reservation is neither settled nor released.

@@ -54,6 +54,26 @@ restore_disks() { # NAME...: the sandboxes of the restored database
   done
 }
 
+# Only what the restored database knows, and only into an empty bucket: anything
+# else would stay there for ever.
+restore_objects() {
+  local name names found count=0
+  open_bucket restored_shell
+  found="$(bucket "$S3_URL/$S3_BUCKET?list-type=2&max-keys=1")" || fail "the bucket does not answer"
+  [[ $found != *'<Key>'* ]] || fail "the bucket $S3_BUCKET holds objects already: give an empty one"
+  names="$(restored_command objects)" || fail "the hub does not name the objects"
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    check_object_names <<<"$name"
+    [ -f "$backup/objects/$name" ] || fail "object $name is not in the backup"
+    # The server compares the digest.
+    bucket -o /dev/null -T "$backup/objects/$name" -H "x-amz-content-sha256: ${name%%-*}" \
+      "$S3_URL/$S3_BUCKET/$name" </dev/null || fail "object $name was not restored"
+    count=$((count + 1))
+  done <<<"$names"
+  echo "objects: $count restored"
+}
+
 use_platform
 trap leave EXIT
 now="$(date +%s)"
@@ -74,7 +94,8 @@ start_database "$backup"
 load_database <"$backup/db.dump" || fail "the database was not restored"
 migrate
 mark_restored ${rights:+"$rights"}
-names="$(restored_sandboxes)" || fail "the hub does not name the sandboxes"
+restore_objects
+names="$(restored_command sandboxes)" || fail "the hub does not name the sandboxes"
 names="$(read_names <<<"$names")"
 start_launcher
 # shellcheck disable=SC2086 # names without spaces

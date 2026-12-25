@@ -10,7 +10,7 @@ fn run(text: String, seconds: Int) -> Result(domain.Output, handler.Refusal) {
 
 pub fn command_reaches_the_driver_as_it_is_test() -> Nil {
   assert run(" echo 'a b' ", 5)
-    == Ok(domain.Output(" echo 'a b' ", 0, False, False))
+    == Ok(domain.Output(" echo 'a b' ", 0, domain.Exited, domain.Whole))
 }
 
 pub fn invalid_command_never_reaches_the_driver_test() -> Nil {

@@ -37,16 +37,22 @@ pub fn malformed_replay_input_is_not_silently_dropped_test() -> Nil {
 }
 
 pub fn paid_answers_and_production_journal_round_trip_test() -> Nil {
-  round_trip(False)
+  round_trip(Answered)
 }
 
 /// The first send of every request has no answer, as after a killed hub or a
 /// refusal of the provider; the next id of the series has it.
 pub fn replay_skips_the_attempts_that_another_one_followed_test() -> Nil {
-  round_trip(True)
+  round_trip(Refused)
 }
 
-fn round_trip(refuse_first: Bool) -> Nil {
+/// What the provider says to the first send of every request.
+type FirstSend {
+  Answered
+  Refused
+}
+
+fn round_trip(first_send: FirstSend) -> Nil {
   let db = support.database()
   use example <- list.each([
     examples.ToolError,
@@ -63,7 +69,7 @@ fn round_trip(refuse_first: Bool) -> Nil {
         False -> string.drop_end(request.request_id, 2)
       }
       use <- bool.guard(
-        refuse_first && first,
+        first_send == Refused && first,
         Error(models.Interrupted(failure: models.Refused(429, models.NotAsked))),
       )
       case string.ends_with(id, "/summary--1-100") {
@@ -73,6 +79,8 @@ fn round_trip(refuse_first: Bool) -> Nil {
             "{\"content\":\"Blue\",\"reasoning\":\"\",\"tool_calls\":[]}",
             10,
             1,
+            cached_input_tokens: 0,
+            cache_write_tokens: 0,
           ))
         False -> {
           let assert Ok(reply) =
@@ -80,7 +88,14 @@ fn round_trip(refuse_first: Bool) -> Nil {
               string.ends_with(id, string.drop_start(reply.key, 4))
             })
           process.send(sends, request.request_id)
-          Ok(models.Answer(reply.model, reply.output, 10, 1))
+          Ok(models.Answer(
+            reply.model,
+            reply.output,
+            10,
+            1,
+            cached_input_tokens: 0,
+            cache_write_tokens: 0,
+          ))
         }
       }
     })

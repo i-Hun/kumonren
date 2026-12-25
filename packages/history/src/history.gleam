@@ -17,6 +17,7 @@ import history/show_text/handler as show_text
 import history/show_text/postgres as show_postgres
 import pog
 
+/// Its functions are for this module; other packages only pass it on.
 pub type HistoryStore =
   ports.HistoryStore
 
@@ -25,6 +26,7 @@ pub type ToolCall {
   ToolCall(id: String, name: String, arguments: String)
 }
 
+/// One message of the turn, in full.
 pub type Message {
   System(text: String)
   User(text: String)
@@ -44,6 +46,7 @@ pub type Checkpoint {
   ResultRetold(result: Int, text: String)
 }
 
+/// One line of the history.
 pub type Event {
   Said(Message)
   Compacted(Checkpoint)
@@ -53,20 +56,25 @@ pub type Event {
   CallHeld(call_id: String)
 }
 
+/// An event and its number within the turn.
 pub type Recorded {
   Recorded(sequence: Int, event: Event)
 }
 
+/// The events of one `record_batch`. `replay` is the text that was recorded
+/// with them.
 pub type Batch {
   Batch(replay: String, events: List(Event))
 }
 
+/// The number of the event within its turn.
 pub type Receipt {
   Added(sequence: Int)
   /// The same request came again. Nothing was written.
   AlreadyThere(sequence: Int)
 }
 
+/// What the next model request is, or what has to happen before it.
 pub type Context {
   Ready(messages: List(Message), tokens: Int)
   /// Summarise within `summary_tokens`, store at most `summary_bytes`
@@ -81,15 +89,20 @@ pub type Context {
   TooLarge(tokens: Int, limit: Int)
 }
 
+/// A part of a tool result, in whole characters, so it may be a few bytes
+/// shorter than asked.
 pub type Part {
   /// `next` is the offset of the part after this one.
   Part(content: String, next: Option(Int), total_bytes: Int)
 }
 
+/// A piece of the text of a reply, numbered within its turn from 1.
 pub type TextPart {
   TextPart(number: Int, text: String)
 }
 
+/// Why nothing was written or read. After `TryAgain` repeat with the same
+/// request key.
 pub type Refusal {
   InvalidTurnId
   InvalidRequestKey
@@ -114,6 +127,7 @@ pub type Refusal {
   Failed(detail: String)
 }
 
+/// Each `record_event` is a transaction of its own.
 pub fn postgres(db: pog.Connection) -> HistoryStore {
   ports.HistoryStore(
     record: record_postgres.record(db, _),
@@ -144,6 +158,7 @@ pub fn record_event(
 /// A committed batch always has a first event, including a one-result edit.
 pub const has_batch = record_postgres.has_batch
 
+/// Whether `record_batch` wrote its events. An empty list is `Replayed` too.
 pub type WriteResult {
   Written
   Replayed
@@ -182,7 +197,11 @@ fn not_recorded(refusal: record.Refusal) -> Refusal {
   }
 }
 
+/// How many replies of the model the turn has.
 pub const reply_count = read_postgres.reply_count
+
+/// When each event was recorded, by its number. An unknown turn has none.
+pub const event_times = read_postgres.event_times
 
 /// Every event in order, checkpoints included. An unknown turn has none.
 pub fn read_history(
@@ -196,6 +215,7 @@ pub fn read_history(
   })
 }
 
+/// The history as the batches that were recorded, for a replay.
 pub fn read_batches(
   db: pog.Connection,
   turn_id turn_id: String,
@@ -223,6 +243,7 @@ fn not_read(refusal: read.Refusal) -> Refusal {
   }
 }
 
+/// The most bytes that a summary may take, whatever the context has room for.
 pub const summary_bytes_limit = planner.summary_bytes_limit
 
 /// JSON bytes without quotes, also used for `summary_bytes`.
@@ -260,6 +281,9 @@ pub fn prepare_context(
   }
 }
 
+/// One part of a tool result in full, also when the working copy holds only an
+/// excerpt. `result` is the number of its event, `offset` 0 or the `next` of an
+/// earlier part, and `bytes` 4 or more.
 pub fn read_result(
   store: HistoryStore,
   turn_id turn_id: String,
@@ -268,15 +292,12 @@ pub fn read_result(
   bytes bytes: Int,
 ) -> Result(Part, Refusal) {
   let command = read_result.Command(turn_id:, result:, offset:, bytes:)
-  use refusal <- result.map_error(
-    read_result.handle(store, command)
-    |> result.map(fn(part) { Part(part.content, part.next, part.total_bytes) }),
-  )
-  case refusal {
-    read_result.Rejected(invalid) -> rejected(invalid)
-    read_result.UnknownResult -> UnknownResult
-    read_result.TryAgain -> TryAgain
-    read_result.Failed(detail:) -> Failed(detail)
+  case read_result.handle(store, command) {
+    Ok(part) -> Ok(Part(part.content, part.next, part.total_bytes))
+    Error(read_result.Rejected(invalid)) -> Error(rejected(invalid))
+    Error(read_result.UnknownResult) -> Error(UnknownResult)
+    Error(read_result.TryAgain) -> Error(TryAgain)
+    Error(read_result.Failed(detail:)) -> Error(Failed(detail))
   }
 }
 
@@ -362,16 +383,14 @@ fn domain_message_to_public(message: domain.Message) -> Message {
     domain.System(text) -> System(text)
     domain.User(text) -> User(text)
     domain.ModelReply(text:, reasoning:, tool_calls:) ->
-      ModelReply(
-        text:,
-        reasoning:,
-        tool_calls: list.map(tool_calls, fn(call) {
-          ToolCall(call.id, call.name, call.arguments)
-        }),
-      )
+      ModelReply(text, reasoning, list.map(tool_calls, domain_call_to_public))
     domain.ToolResult(call_id:, content:, image:) ->
       ToolResult(call_id:, content:, image:)
   }
+}
+
+fn domain_call_to_public(call: domain.ToolCall) -> ToolCall {
+  ToolCall(call.id, call.name, call.arguments)
 }
 
 fn rejected(invalid: domain.Invalid) -> Refusal {

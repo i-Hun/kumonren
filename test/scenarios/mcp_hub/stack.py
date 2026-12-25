@@ -20,8 +20,10 @@ PORTS = {name: int(os.environ.get(name, default)) for name, default in (
 SECRETS = (
     "POSTGRES_PASSWORD", "KUMONREN_TOKEN", "LAUNCHER_TOKEN", "KUMONREN_ENGINE_TOKEN",
     "KUMONREN_TURN_KEY", "KUMONREN_MODEL_KEY", "KUMONREN_MCP_SECRET",
-    "KUMONREN_MCP_SESSION_KEY",
+    "KUMONREN_MCP_SESSION_KEY", "KUMONREN_GARAGE_KEY",
 )
+# Set only by the step that changes the secret of the keys.
+PREVIOUS = "KUMONREN_MCP_SECRET_PREVIOUS"
 MODEL = {
     "KUMONREN_MODEL": "unused", "KUMONREN_MODEL_PROFILE": "guided",
     "KUMONREN_PRICE_VERSION": "unused",
@@ -31,6 +33,8 @@ MODEL = {
     # The scenario renews no claim.
     "KUMONREN_CLAIM_SECONDS": "900", "KUMONREN_BUDGET_MICRO": "1000",
     "KUMONREN_TURN_LIMIT_MICRO": "100", "KUMONREN_TURN_REQUEST_LIMIT": "4",
+    # Most checks are about calls that a person has to allow.
+    "KUMONREN_AUTONOMY": "read",
 }
 
 
@@ -66,7 +70,12 @@ def ask(port, method, path, body=None, headers=None, timeout=60):
 
 
 class Stack:
-    def __init__(self):
+    """`over` is the file that is laid over the one of deploy/compose. It finds
+    `texts`, names and contents, in the directory SCENARIO_FILES."""
+
+    def __init__(self, over="compose.yaml", services=("hub", "mcp-servers", "provider"),
+                 texts=()):
+        self.over, self.services, self.texts = over, services, texts
         self.settings = {name: secrets.token_hex(32) for name in SECRETS} | MODEL
         self.settings |= {name: str(port) for name, port in PORTS.items()}
 
@@ -76,10 +85,13 @@ class Stack:
         self.files.chmod(0o755)
         # Without its own file Compose would read deploy/compose/.env.
         (self.files / "empty.env").touch()
+        for name, text in self.texts:
+            (self.files / name).write_text(text)
+            (self.files / name).chmod(0o644)
+        self.settings["SCENARIO_FILES"] = str(self.files)
         try:
             self.remove()
-            self.compose("up", "--build", "--detach", "--wait", "hub", "mcp-servers",
-                         "provider")
+            self.compose("up", "--build", "--detach", "--wait", *self.services)
             self.compose("up", "--detach", "mcp-gateway")
             until(self.gateway_answers, "gateway")
         except BaseException:
@@ -103,7 +115,7 @@ class Stack:
         command = [
             "docker", "compose", "--project-name", "kumonren-mcp-hub",
             "--env-file", str(self.files / "empty.env"),
-            "--file", str(COMPOSE), "--file", str(HERE / "compose.yaml"), *arguments,
+            "--file", str(COMPOSE), "--file", str(HERE / self.over), *arguments,
         ]
         done = subprocess.run(command, env=os.environ | self.settings, input=text, text=True,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -112,8 +124,9 @@ class Stack:
         return done.stdout
 
     def hidden(self, text):
-        for name in SECRETS:
-            text = text.replace(self.settings[name], f"<{name}>")
+        for name in (*SECRETS, PREVIOUS):
+            if value := self.settings.get(name):
+                text = text.replace(value, f"<{name}>")
         return text
 
     def gateway_answers(self):
@@ -133,6 +146,16 @@ class Stack:
     def start_hub(self):
         # Without the services before it, which would write its certificates again.
         self.compose("up", "--detach", "--no-deps", "--wait", "hub")
+
+    def change_secret(self):
+        """Starts the hub with a new secret for the keys, and the last one beside it."""
+        self.settings[PREVIOUS] = self.settings["KUMONREN_MCP_SECRET"]
+        self.settings["KUMONREN_MCP_SECRET"] = secrets.token_hex(32)
+        self.start_hub()
+
+    def forget_previous_secret(self):
+        del self.settings[PREVIOUS]
+        self.start_hub()
 
     def start_engine(self):
         self.compose("up", "--build", "--detach", "--no-deps", "engine")

@@ -3,6 +3,7 @@
 
 import gleam/int
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import models/complete/retry
 import models/domain
 import qcheck.{type Generator}
@@ -199,12 +200,12 @@ fn repeatable(failure: domain.Failure) -> Bool {
   }
 }
 
-fn ask(failure: domain.Failure) -> Result(Int, Nil) {
+fn ask(failure: domain.Failure) -> Option(Int) {
   case failure {
-    domain.Refused(wait: domain.AskedMs(ms), ..) -> Ok(ms)
-    domain.Refused(wait: domain.Unreadable, ..) -> Error(Nil)
-    domain.Refused(wait: domain.NotAsked, ..) | domain.NotConnected -> Ok(0)
-    domain.Lost(_) | domain.Unusable(_) -> Ok(0)
+    domain.Refused(wait: domain.AskedMs(ms), ..) -> Some(ms)
+    domain.Refused(wait: domain.Unreadable, ..) -> None
+    domain.Refused(wait: domain.NotAsked, ..) | domain.NotConnected -> Some(0)
+    domain.Lost(_) | domain.Unusable(_) -> Some(0)
   }
 }
 
@@ -217,7 +218,7 @@ fn own_pause(first_pause_ms: Int, attempt: Int) -> Int {
 
 fn expected(c: Case) -> retry.Decision {
   case repeatable(c.failure), ask(c.failure) {
-    True, Ok(asked) -> {
+    True, Some(asked) -> {
       let pause = int.max(own_pause(c.first_pause_ms, c.attempt), asked)
       case
         c.attempt < c.max_attempts

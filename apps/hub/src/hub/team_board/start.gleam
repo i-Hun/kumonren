@@ -12,17 +12,19 @@ import gleam/result
 import gleam/string
 import hub/access
 import hub/access_record
+import hub/previous_result
 import hub/team_board/shared.{type Board, type Problem}
 import rights
 import sessions
 import task_assignments
+import task_goals
 import tasks
 
 /// The characters that a message may have.
 const message_limit = 32_000
 
 /// Leaves room for the note and the result of an earlier attempt.
-const body_limit = 20_000
+const body_limit = 21_000
 
 /// `seen` is the attempt that the caller saw. The answer says whether this was
 /// a repeat.
@@ -31,7 +33,7 @@ pub fn run(
   person_id: String,
   task: tasks.Task,
   seen: Int,
-) -> Result(Bool, Problem) {
+) -> Result(tasks.Outcome, Problem) {
   let by_agent = task.assignee == Some(shared.agent)
   use <- bool.guard(
     !by_agent && task.assignee != Some(person_id),
@@ -56,8 +58,8 @@ pub fn run(
       case by_agent && task.status == tasks.Running {
         True ->
           open(board, person_id, task, seen + 1, attempts)
-          |> result.replace(True)
-        False -> Ok(True)
+          |> result.replace(tasks.Repeated)
+        False -> Ok(tasks.Repeated)
       }
     False -> {
       use <- bool.guard(
@@ -74,8 +76,8 @@ pub fn run(
       case by_agent {
         True ->
           open(board, person_id, task, lease.claim_no, attempts)
-          |> result.replace(False)
-        False -> Ok(False)
+          |> result.replace(tasks.Applied)
+        False -> Ok(tasks.Applied)
       }
     }
   }
@@ -119,7 +121,12 @@ fn open(
     conversation(board, person_id, name)
     |> result.map_error(shared.Members),
   )
-  let text = message(task, revision, attempts)
+  use plan <- result.try(
+    task_goals.plan(shared.goals(board.context), task.task_id)
+    |> shared.refusable,
+  )
+  let text = message(task, plan, revision, attempts)
+  let cycle = task_goals.Key(task.task_id, claim_no: revision, cycle_no: 1)
   let refuse = fn() { abandon(board, person_id, task.task_id, revision) }
   // Looked at first, so that nothing is sent into a conversation that is used.
   use before <- result.try(shared.entries(board.context, session_id))
@@ -128,6 +135,13 @@ fn open(
     [] -> False
   }
   use <- bool.lazy_guard(used, refuse)
+  // Before the message: the engine may claim its turn at once.
+  use _ <- result.try(case plan.goal {
+    Some(_) ->
+      task_goals.open_cycle(shared.goals(board.context), cycle, session_id)
+      |> shared.refusable
+    None -> Ok(Nil)
+  })
   use receipt <- result.try(
     board.context.accept_message(
       session_id,
@@ -137,6 +151,17 @@ fn open(
     )
     |> result.map_error(shared.Turn),
   )
+  use _ <- result.try(case plan.goal {
+    Some(_) ->
+      task_goals.sent(
+        shared.goals(board.context),
+        cycle,
+        receipt.sequence,
+        replaces: None,
+      )
+      |> shared.refusable
+    None -> Ok(Nil)
+  })
   use after <- result.try(shared.entries(board.context, session_id))
   let overtaken = case after {
     [first, ..] -> first.sequence != receipt.sequence
@@ -190,7 +215,7 @@ fn stop_message(
 
 /// The caller's conversation of this name with the agent, a new one if they
 /// had none. The route has checked the membership.
-fn conversation(
+pub fn conversation(
   board: Board,
   person_id: String,
   name: String,
@@ -212,6 +237,7 @@ fn conversation(
 /// The same for every repeat of one attempt: it reads only what was before it.
 fn message(
   task: tasks.Task,
+  plan: task_goals.Plan,
   revision: Int,
   attempts: List(task_assignments.Attempted),
 ) -> String {
@@ -224,11 +250,16 @@ fn message(
         True ->
           "\n\nYour result was sent back."
           <> section("Note", attempt.note)
-          <> section("Previous result", attempt.result)
+          <> previous_result.section(attempt.result)
         False -> found
       }
     })
-  { task.title <> "\n\n" <> clip(task.body, body_limit) <> sent_back }
+  let goal = case plan.goal {
+    Some(goal) ->
+      "\n\nThe result is checked against this criterion:\n" <> goal.criterion
+    None -> ""
+  }
+  { task.title <> "\n\n" <> clip(task.body, body_limit) <> goal <> sent_back }
   |> clip(message_limit)
 }
 

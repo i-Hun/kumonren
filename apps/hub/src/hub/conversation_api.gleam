@@ -1,10 +1,14 @@
-//// The routes of a conversation, the same for the personal agent and for the
-//// agent of a team.
+//// What a person does in a conversation, the same with their own agent and with
+//// the agent of a team.
 
+import gleam/http.{type Method, Delete, Get, Post, Put}
 import gleam/option.{None, Some}
 import hub/access
 import hub/approval_api
 import hub/context.{type Context}
+import hub/conversation_list_api
+import hub/file_api
+import hub/question_api
 import hub/reply
 import hub/session_api
 import people.{type Person}
@@ -12,91 +16,75 @@ import sessions
 import wisp.{type Request, type Response}
 
 /// Whose agent a conversation is with.
-pub opaque type Agent {
+pub type Agent {
   Personal
   Team(name: String)
 }
 
-/// A route of a conversation, the same for both agents. `values` start with the
-/// name of the conversation.
-pub type Conversation =
+/// The values start with the name of the conversation.
+pub type Operation =
   fn(Request, Context, Person, Agent, List(String)) -> Response
 
-pub fn personal(
-  serve: Conversation,
-) -> fn(Request, Context, Person, List(String)) -> Response {
-  fn(request, context, person, values) {
-    serve(request, context, person, Personal, values)
-  }
+/// What a program with a key may do with an operation, always in
+/// a conversation of its key.
+pub type Reach {
+  /// The agent waits for a word of a person, and a program has none to give.
+  PersonOnly
+  /// It works with a conversation that is there.
+  InPlace
+  /// It may open the conversation.
+  Opening
 }
 
-pub fn of_team(
-  serve: Conversation,
-) -> fn(Request, Context, Person, List(String)) -> Response {
-  fn(request, context, person, values) {
-    case values {
-      [team, ..values] -> serve(request, context, person, Team(team), values)
-      [] -> wisp.not_found()
-    }
-  }
+/// Only the person whose list it is may change it.
+pub fn list_changes() -> List(#(Method, List(String), Operation)) {
+  [#(Delete, [], remove_session), #(Put, ["title"], rename_session)]
 }
 
-/// A turn of a team gets a sandbox of its own, so without sandboxes its
-/// message is refused before anything is stored.
-pub fn send_message(
+/// Each with its path below the conversation.
+pub fn operations() -> List(#(Method, List(String), Reach, Operation)) {
+  let card = ["turns", "{turn_id}", "approvals", "{id}"]
+  let question = ["turns", "{turn_id}", "questions", "{id}"]
+  let file = ["files", "{id}"]
+  [
+    #(Get, [], InPlace, read_session),
+    #(Post, ["messages"], Opening, send_message),
+    #(Post, ["turns", "{turn_id}", "stop"], InPlace, stop_turn),
+    #(Post, card, PersonOnly, answer_card),
+    #(Post, question, PersonOnly, answer_question),
+    #(Post, ["files"], Opening, upload_file),
+    #(Get, ["files"], InPlace, of_session(file_api.index)),
+    #(Get, file, InPlace, of_session(file_api.download)),
+    #(Delete, file, InPlace, of_session(file_api.remove)),
+  ]
+}
+
+fn send_message(
   request: Request,
   context: Context,
   person: Person,
   agent: Agent,
   values: List(String),
 ) -> Response {
-  let accept = fn(sandbox_name) {
-    session_api.accept_message(request, context, _, sandbox_name)
-  }
   use name <- only(values)
-  case agent {
-    Personal ->
-      access.open_conversation(context, person, name, accept(person.id))
-    Team(team) -> {
-      use <- access.require_member(context, person, team)
-      case access.sandbox(context) {
-        None -> reply.problem("no_sandbox", 409)
-        Some(_) ->
-          access.open_team_conversation(
-            context,
-            person,
-            team,
-            name,
-            accept(sessions.per_turn_sandbox),
-          )
-      }
-    }
-  }
+  use session_id, sandbox_name <- opened(context, person, agent, name)
+  session_api.accept_message(request, context, session_id, sandbox_name)
 }
 
-fn only(values: List(String), next: fn(String) -> Response) -> Response {
-  case values {
-    [value] -> next(value)
-    _ -> wisp.not_found()
-  }
-}
-
-/// The conversation that is there already.
-fn found(
+/// A file may come before the first message.
+fn upload_file(
+  request: Request,
   context: Context,
   person: Person,
   agent: Agent,
-  name: String,
-  next: fn(String) -> Response,
+  values: List(String),
 ) -> Response {
-  case agent {
-    Personal -> access.require_conversation(context, person, name, next)
-    Team(team) ->
-      access.require_team_conversation(context, person, team, name, next)
-  }
+  use name <- only(values)
+  use session_id, _ <- opened(context, person, agent, name)
+  file_api.upload(request, context, person, session_id)
 }
 
-pub fn read_session(
+fn read_session(
   _request: Request,
   context: Context,
   person: Person,
@@ -110,6 +98,35 @@ pub fn read_session(
     }
     _ -> wisp.not_found()
   }
+}
+
+fn rename_session(
+  request: Request,
+  context: Context,
+  person: Person,
+  agent: Agent,
+  values: List(String),
+) -> Response {
+  use name <- only(values)
+  conversation_list_api.rename(request, context, person, found(
+    context,
+    person,
+    agent,
+    name,
+    _,
+  ))
+}
+
+fn remove_session(
+  _request: Request,
+  context: Context,
+  person: Person,
+  agent: Agent,
+  values: List(String),
+) -> Response {
+  use name <- only(values)
+  use session_id <- found(context, person, agent, name)
+  conversation_list_api.remove(context, person, session_id)
 }
 
 pub fn stop_turn(
@@ -128,7 +145,7 @@ pub fn stop_turn(
   }
 }
 
-pub fn answer_card(
+fn answer_card(
   request: Request,
   context: Context,
   person: Person,
@@ -144,6 +161,89 @@ pub fn answer_card(
         approval_api.Answer(person.id, session_id, turn_id, id),
       )
     }
+    _ -> wisp.not_found()
+  }
+}
+
+fn answer_question(
+  request: Request,
+  context: Context,
+  person: Person,
+  agent: Agent,
+  values: List(String),
+) -> Response {
+  case values {
+    [name, turn_id, id] -> {
+      use session_id <- found(context, person, agent, name)
+      question_api.answer(
+        request,
+        context,
+        question_api.Target(person.id, session_id, turn_id, id),
+      )
+    }
+    _ -> wisp.not_found()
+  }
+}
+
+/// The conversation, a new one if there was none, and the name of its sandbox.
+/// A turn of a team gets a sandbox of its own, so without sandboxes nothing is
+/// stored for it.
+pub fn opened(
+  context: Context,
+  person: Person,
+  agent: Agent,
+  name: String,
+  next: fn(String, String) -> Response,
+) -> Response {
+  case agent {
+    Personal ->
+      access.open_conversation(context, person, name, next(_, person.id))
+    Team(team) -> {
+      use <- access.require_member(context, person, team)
+      case access.sandbox(context) {
+        None -> reply.problem("no_sandbox", 409)
+        Some(_) -> {
+          let next = next(_, sessions.per_turn_sandbox)
+          access.open_team_conversation(context, person, team, name, next)
+        }
+      }
+    }
+  }
+}
+
+/// The conversation that is there already.
+pub fn found(
+  context: Context,
+  person: Person,
+  agent: Agent,
+  name: String,
+  next: fn(String) -> Response,
+) -> Response {
+  case agent {
+    Personal -> access.require_conversation(context, person, name, next)
+    Team(team) ->
+      access.require_team_conversation(context, person, team, name, next)
+  }
+}
+
+/// `serve` gets the session and the rest of the values.
+fn of_session(
+  serve: fn(Context, Person, String, List(String)) -> Response,
+) -> Operation {
+  fn(_request, context, person, agent, values) {
+    case values {
+      [name, ..rest] -> {
+        use session_id <- found(context, person, agent, name)
+        serve(context, person, session_id, rest)
+      }
+      [] -> wisp.not_found()
+    }
+  }
+}
+
+fn only(values: List(String), next: fn(String) -> Response) -> Response {
+  case values {
+    [value] -> next(value)
     _ -> wisp.not_found()
   }
 }

@@ -34,6 +34,8 @@ pub fn a_text_is_checked_before_it_is_published_test() -> Nil {
       | Error(mcp_hub.NoSuchServer)
       | Error(mcp_hub.BadHeader)
       | Error(mcp_hub.BadKey)
+      | Error(mcp_hub.PersonalKeys)
+      | Error(mcp_hub.NotConnected(_))
       | Error(mcp_hub.CatalogUnavailable)
       | Error(mcp_hub.CatalogBroken(_)) ->
         "not refused: " <> string.inspect(outcome)
@@ -44,7 +46,7 @@ pub fn a_text_is_checked_before_it_is_published_test() -> Nil {
   assert problem("2026-07-28", "2024-11-05")
     == "protocol: expected 2026-07-28 or 2025-11-25, found String"
   assert problem("\"ask\"", "\"never\"")
-    == "tools.1.mode: expected allow or ask, found String"
+    == "tools.1.mode: expected allow, ask or ask_alone, found String"
   let address = problem("https://crm.example/mcp", _)
   // The gateway puts its own environment in the place of a name after `$`.
   assert address("https://crm.example/$SECRET") == not_plain
@@ -68,11 +70,35 @@ pub fn a_text_is_checked_before_it_is_published_test() -> Nil {
   // No mode has no default.
   assert problem(",\n      \"mode\": \"ask\"", "")
     == "tools.1.mode: expected Field, found Nothing"
+  // Nobody may share a key by mistake.
+  assert problem("\"key\": \"shared\",", "")
+    == "key: expected Field, found Nothing"
+  assert problem("\"shared\"", "\"mine\"")
+    == "key: expected shared or the client of a provider, found String"
+  let client = fn(from, to) {
+    let personal = catalog_support.personal(catalog_support.crm)
+    let assert Error(mcp_hub.BadServer(problem:)) =
+      publish("crm", string.replace(personal, from, to))
+    problem
+  }
+  assert client("\"scope\": \"mcp\"", "\"scopes\": []")
+    == "key.scope: expected Field, found Nothing"
+  let bad_client = "key: an address without HTTPS or no client_id"
+  assert client("https://login.example/token", "http://login.example/token")
+    == bad_client
+  assert client("https://login.example/auth", "http://login.example/auth")
+    == bad_client
+  assert client("\"kumonren\"", "\"\"") == bad_client
   // Nobody may forget to say what the model sees of an answer.
   assert problem("\"output_schema\": {\"type\": \"string\"},", "")
     == "tools.1.output_schema: expected Field, found Nothing"
   assert problem("{\"type\": \"string\"}", "{\"$ref\": \"#/a\"}")
     == "tools.1.output_schema: expected a schema without \"$ref\", found Dict"
+  let ask = problem("\"mode\": \"ask\"", _)
+  assert ask("\"mode\": \"ask\", \"opens\": \"url\"")
+    == "tool delete_customer: opens is not a property of its input_schema"
+  assert ask("\"mode\": \"ask\", \"turn_limit\": 0")
+    == "tool delete_customer: turn_limit is not above 0"
   assert problem("delete_customer", "find_customer")
     == "tool find_customer: it is there twice"
   assert problem("delete_customer", "delete customer")

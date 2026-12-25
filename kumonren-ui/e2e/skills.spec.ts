@@ -1,21 +1,15 @@
-import { readFileSync } from 'node:fs'
-import { expect, test } from './clean'
+import { expect, signIn, test } from './fixtures'
 
-// A skill that is not in use yet is not found.
-test.use({ mayBeMissing: true })
-
-/** The token of the hub that `deploy/compose/up.sh` started. */
-function token(): string {
-  const env = readFileSync(new URL('../../deploy/compose/.env', import.meta.url), 'utf8')
-  return /^KUMONREN_TOKEN=(.+)$/m.exec(env)![1]!
-}
+const name = `e2e-${Date.now().toString(36)}`
+// The skill is not there before its first draft, and not in use before the end.
+test.use({
+  refusals: ['401 /api/v1/me', `404 /api/v1/skills/${name}`, `404 /api/v1/skills/${name}/history`],
+})
 
 test('a person writes a skill, reviews it and puts it in use', async ({ page }) => {
-  const signedIn = await page.request.post('/api/v1/browser-session', { data: { token: token() } })
-  expect(signedIn.ok()).toBe(true)
-  const name = `e2e-${Date.now().toString(36)}`
-
-  await page.goto('/app/skills')
+  await page.goto('/app/')
+  await signIn(page)
+  await page.getByRole('link', { name: 'Skills', exact: true }).click()
   await page.getByRole('textbox', { name: 'Name of the new skill' }).fill(name)
   await page.getByRole('button', { name: 'Write it' }).click()
   await page.getByRole('button', { name: 'Save draft' }).click()

@@ -21,11 +21,11 @@ type Seen {
 }
 
 fn cut(text: String) -> Completion {
-  agent_loop.completion(text, "long thoughts", [], agent_loop.length_limit())
+  agent_loop.completion(text, "long thoughts", [], agent_loop.length_limit)
 }
 
 fn done() -> Completion {
-  agent_loop.completion("done", "", [], agent_loop.stopped())
+  agent_loop.completion("done", "", [], agent_loop.stopped)
 }
 
 fn calls(number: Int, finish: agent_loop.Finish) -> Completion {
@@ -56,7 +56,7 @@ fn run(entries: List(TurnEntry), reply: fn(Int) -> Completion) -> Seen {
       }),
       control: agent_loop.continue_turn,
       steering: fn() { Ok([]) },
-      finish_batches: False,
+      steer_policy: agent_loop.skip_batches,
     )
   let config =
     agent_loop.turn_config(
@@ -150,7 +150,7 @@ pub fn a_restart_does_not_count_from_the_beginning_test() -> Nil {
 }
 
 pub fn a_reply_with_calls_starts_the_count_again_test() -> Nil {
-  use finish <- list.each([agent_loop.tool_use(), agent_loop.length_limit()])
+  use finish <- list.each([agent_loop.tool_use, agent_loop.length_limit])
   let seen =
     run(start(), fn(number) {
       case number {
