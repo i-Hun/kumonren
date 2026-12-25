@@ -17,10 +17,13 @@ import hub/action_log
 import hub/first_administrator
 import hub/kept_objects
 import hub/maintenance
+import hub/mattermost/inbox
 import hub/people_list
+import hub/platform_import/run as platform_import
 import hub/restore
 import hub/shut_out
 import hub/spending
+import hub/team_board/shared
 import jobs
 import people
 import pog
@@ -59,6 +62,8 @@ pub type Command {
   RightsNow
   /// Makes a restored database safe to run. `None`: without a rights file.
   Restored(rights_file: Option(String))
+  /// Takes over another platform from a file, `hub/platform_import/run`.
+  Import(file: String)
 }
 
 /// What `spend` prints: the totals, or a line for each turn.
@@ -93,6 +98,7 @@ pub type Failure {
   /// The last runs of the scheduled tasks.
   RunsNotRead(jobs.Failure)
   RestoreFailed(restore.Failure)
+  ImportFailed(platform_import.Failure)
 }
 
 /// The arguments after the name of the program. Nothing is read or written.
@@ -123,6 +129,7 @@ pub fn parse(arguments: List(String)) -> Result(Command, ParseError) {
     ["objects"] -> Ok(Objects)
     ["maintenance"] -> Ok(Maintenance)
     ["rights-now"] -> Ok(RightsNow)
+    ["import", file] -> Ok(Import(file))
     ["restored", "--without-rights"] -> Ok(Restored(None))
     // A mistyped option is not the name of a file.
     ["restored", "-" <> _] -> Error(UnknownCommand(arguments))
@@ -194,6 +201,16 @@ pub fn run(db: pog.Connection, command: Command) -> Result(String, Failure) {
     RightsNow -> restore.rights_now(db) |> result.map_error(RestoreFailed)
     Restored(rights_file:) ->
       restore.restored(db, rights_file) |> result.map_error(RestoreFailed)
+    Import(file:) ->
+      platform_import.command(
+        db,
+        file,
+        platform_import.Hub(
+          agent: shared.agent,
+          chat_overlap_ms: inbox.overlap_ms,
+        ),
+      )
+      |> result.map_error(ImportFailed)
   }
 }
 
@@ -337,5 +354,6 @@ pub fn failure_to_string(failure: Failure) -> String {
     ObjectsNotListed(failure) -> kept_objects.failure_to_string(failure)
     RunsNotRead(failure) -> string.inspect(failure)
     RestoreFailed(failure) -> restore.failure_to_string(failure)
+    ImportFailed(failure) -> platform_import.failure_to_string(failure)
   }
 }

@@ -99,6 +99,12 @@ pub const aes_open = aes.open
 /// Convert only lost sockets that pog 4.1 cannot represent as a QueryError.
 pub const connected = database.connected
 
+/// Whether a connection of `pog` belongs to an open transaction.
+pub const joined = database.joined
+
+/// One connection of a pool of `pog` for work that may take long.
+pub const held = database.held
+
 /// The connections to one gRPC server.
 pub type Channel =
   grpc.Channel
