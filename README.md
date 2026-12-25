@@ -62,4 +62,4 @@ python3 scripts/check_code.py
 6. [Decisions](docs/adr/README.md): why it is so.
 7. [Backup](docs/BACKUP.md) and restore.
 
-`prototypes/` is evidence of the first experiments. Do not extend or copy it. Acceptance reports are in [`docs/acceptance/`](docs/acceptance/README.md).
+Acceptance reports are in [`docs/acceptance/`](docs/acceptance/README.md).
