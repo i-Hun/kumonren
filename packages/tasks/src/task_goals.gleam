@@ -178,7 +178,6 @@ pub fn check_goal(goal: Goal) -> Result(Nil, tasks.Refusal) {
     goal.budget_micro,
     goal.deadline,
   )
-  |> result.map_error(tasks.Invalid)
 }
 
 pub fn schedule(

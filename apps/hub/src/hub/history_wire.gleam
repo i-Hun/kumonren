@@ -14,6 +14,7 @@ import history.{
 }
 import images
 
+/// Every event but the checkpoints.
 pub fn journal(events: List(Recorded)) -> Json {
   list.filter_map(events, fn(recorded) {
     case recorded.event {
@@ -26,6 +27,7 @@ pub fn journal(events: List(Recorded)) -> Json {
   |> json.preprocessed_array
 }
 
+/// The messages of a working copy, in the form that the journal has.
 pub fn messages(messages: List(Message)) -> Json {
   json.array(messages, message_json)
 }
@@ -168,6 +170,7 @@ fn call_decoder() -> Decoder(ToolCall) {
   decode.success(ToolCall(id:, name:, arguments:))
 }
 
+/// What the model may do with one result. It gives the event to record.
 pub fn edit_decoder() -> Decoder(Event) {
   use result <- decode.field("result", decode.int)
   use action <- decode.field("action", decode.string)

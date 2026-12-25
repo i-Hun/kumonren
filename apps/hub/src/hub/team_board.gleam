@@ -1,8 +1,8 @@
 //// The task board of a team, for its current members. Anybody else gets the
 //// answer for a team that is not there.
 ////
-//// A person accepts what the agent did: the agent has no route to this board,
-//// and `team_board/settle` only brings a task to review.
+//// The agent has no route to this board. `team_board/settle` brings a task whose turn
+//// is done to review, where a person accepts it, or with full autonomy to its end.
 
 import audit
 import gleam/bool
@@ -97,7 +97,11 @@ pub fn create(
 
 /// A repeat finds its task also when the assignee has left the team or was
 /// changed since.
-fn add(board: Board, task_id: String, wanted: New) -> Result(Bool, Problem) {
+fn add(
+  board: Board,
+  task_id: String,
+  wanted: New,
+) -> Result(tasks.Outcome, Problem) {
   use <- bool.guard(
     string.trim(wanted.title) == "",
     Error(shared.Refused(tasks.Invalid("title"))),
@@ -129,14 +133,13 @@ fn add(board: Board, task_id: String, wanted: New) -> Result(Bool, Problem) {
     task_id:,
     title: wanted.title,
     body: wanted.body,
-    acceptance: shared.acceptance(wanted.assignee),
+    acceptance: shared.acceptance(board, wanted.assignee),
     parents: wanted.waits_for,
     assignee: wanted.assignee,
   )
   |> shared.refusable
   |> result.try(fn(outcome) {
-    let repeat = outcome == tasks.Repeated
-    plan_new(board, task_id, wanted.plan, repeat) |> result.replace(repeat)
+    plan_new(board, task_id, wanted.plan, outcome) |> result.replace(outcome)
   })
 }
 
@@ -146,15 +149,15 @@ fn plan_new(
   board: Board,
   task_id: String,
   plan: Option(Option(task_goals.Goal)),
-  repeat: Bool,
+  outcome: tasks.Outcome,
 ) -> Result(Nil, Problem) {
   let goals = shared.goals(board.context)
   case plan {
     Some(Some(goal)) -> {
       use now <- result.try(task_goals.plan(goals, task_id) |> shared.refusable)
-      use <- bool.guard(repeat && now.goal != None, Ok(Nil))
+      use <- bool.guard(outcome == tasks.Repeated && now.goal != None, Ok(Nil))
       case task_goals.set_goal(goals, task_id, Some(goal)) {
-        Error(tasks.NotAllowed) if repeat -> Ok(Nil)
+        Error(tasks.NotAllowed) if outcome == tasks.Repeated -> Ok(Nil)
         Ok(Nil) -> Ok(Nil)
         Error(tasks.NotAllowed as refusal)
         | Error(tasks.Invalid(..) as refusal)
@@ -171,13 +174,14 @@ fn plan_new(
   }
 }
 
-fn changed(board: Board, task_id: String, replayed: Bool) -> Response {
+fn changed(board: Board, task_id: String, outcome: tasks.Outcome) -> Response {
+  let effect = case outcome {
+    tasks.Applied -> reply.Applied
+    tasks.Repeated -> reply.Replayed
+  }
   case shared.get(board, task_id) {
     Ok(task) ->
-      reply.ok(
-        [#("task", view.full(task)), #("replayed", json.bool(replayed))],
-        200,
-      )
+      reply.ok([#("task", view.full(task)), reply.replayed(effect)], 200)
     Error(problem) -> refused(problem)
   }
 }

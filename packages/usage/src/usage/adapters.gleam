@@ -9,6 +9,7 @@ import usage/set_budget/postgres as set_budget_postgres
 import usage/set_limit/postgres as set_limit_postgres
 import usage/settle/postgres as settle_postgres
 
+/// Each step is a transaction of its own.
 pub fn postgres(db: pog.Connection) -> ports.Store {
   ports.Store(
     set_budget: fn(account, period, limit_micro) {

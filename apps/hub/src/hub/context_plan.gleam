@@ -27,7 +27,7 @@ pub fn plan(
       // A comparison is itself structured content with checked citations.
       let text = case answer.personal(stored) {
         Ok(text) -> text
-        Error(Nil) -> stored
+        Error(_) -> stored
       }
       #(sequence, question, text)
     })
@@ -46,10 +46,12 @@ pub fn plan(
   )
 }
 
+/// The longest tool result that the model sees in full.
 pub fn result_bytes(context: Context) -> Int {
   model_profile.result_bytes(context.model_profile, context.input_tokens)
 }
 
+/// A failure of the database in the words of the history.
 pub fn refusal(failure: storage.Failure) -> history.Refusal {
   case failure {
     storage.Unavailable -> history.TryAgain

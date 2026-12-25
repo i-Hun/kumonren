@@ -44,7 +44,7 @@ fn answered(
   case grant.agent == "personal" {
     True ->
       case answer.personal(sent) {
-        Error(Nil) -> reply.problem("invalid_answer", 422)
+        Error(_) -> reply.problem("invalid_answer", 422)
         Ok(text) -> {
           let stored =
             json.object([#("text", json.string(text))]) |> json.to_string
@@ -53,7 +53,7 @@ fn answered(
       }
     False ->
       case checked(sent) {
-        Error(Nil) -> reply.problem("invalid_answer", 422)
+        Error(_) -> reply.problem("invalid_answer", 422)
         Ok(#(text, citations)) ->
           case
             mcp_hub.verify_citations(context.documents, turn_id:, citations:)
@@ -66,7 +66,9 @@ fn answered(
 }
 
 /// The text to store and the citations of exactly that text.
-fn checked(sent: String) -> Result(#(String, List(mcp_hub.Citation)), Nil) {
+fn checked(
+  sent: String,
+) -> Result(#(String, List(mcp_hub.Citation)), answer.AnswerError) {
   use text <- result.try(answer.normalize(sent))
   use citations <- result.map(answer.citations(text))
   #(text, citations)
@@ -101,13 +103,15 @@ fn store(
       private_draft:,
     )
   {
-    Ok(sessions.Completed) -> finished("done", False)
-    Ok(sessions.CompletedBefore) -> finished("done", True)
+    Ok(sessions.Completed) -> finished("done", reply.Applied)
+    Ok(sessions.CompletedBefore) -> finished("done", reply.Replayed)
     Ok(sessions.SteeringPending) -> reply.problem("steering_pending", 409)
     Error(refusal) -> reply.refuse(refusal)
   }
 }
 
+/// The engine gives the turn up with a code. A repeat with the same code is no
+/// error.
 pub fn fail(request: Request, context: Context, turn_id: String) -> Response {
   use grant <- turn_access.require_turn(request, context, turn_id)
   use _ <- turn_access.require_key(request)
@@ -123,8 +127,8 @@ pub fn fail(request: Request, context: Context, turn_id: String) -> Response {
           code:,
         )
       {
-        Ok(sessions.TurnFailed) -> finished("failed", False)
-        Ok(sessions.TurnFailedBefore) -> finished("failed", True)
+        Ok(sessions.TurnFailed) -> finished("failed", reply.Applied)
+        Ok(sessions.TurnFailedBefore) -> finished("failed", reply.Replayed)
         Error(refusal) -> reply.refuse(refusal)
       }
   }
@@ -145,15 +149,12 @@ pub fn stopped(
       claim_number: grant.claim_number,
     )
   {
-    Ok(sessions.StopConfirmed) -> finished("stopped", False)
-    Ok(sessions.StopConfirmedBefore) -> finished("stopped", True)
+    Ok(sessions.StopConfirmed) -> finished("stopped", reply.Applied)
+    Ok(sessions.StopConfirmedBefore) -> finished("stopped", reply.Replayed)
     Error(refusal) -> reply.refuse(refusal)
   }
 }
 
-fn finished(state: String, replayed: Bool) -> Response {
-  reply.ok(
-    [#("state", json.string(state)), #("replayed", json.bool(replayed))],
-    200,
-  )
+fn finished(state: String, effect: reply.Effect) -> Response {
+  reply.ok([#("state", json.string(state)), reply.replayed(effect)], 200)
 }

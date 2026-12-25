@@ -2,6 +2,7 @@
 //// rule in the prompt, and run by the hub. A fake hub.
 
 import engine/fake_hub.{type Hub}
+import engine/http_reply
 import engine/hub_client.{type Call}
 import engine/model_profile
 import gleam/dynamic/decode
@@ -13,7 +14,7 @@ import gleam/string
 
 fn claimed(tools: List(String)) -> hub_client.Turn {
   hub_client.Turn(
-    sees_images: False,
+    vision: hub_client.TextOnly,
     agent: None,
     check: None,
     id: "t1",
@@ -53,7 +54,7 @@ fn hub(name: String, arguments: String) -> Hub {
       "model-calls", _ -> reply("finished", [])
       "send", _ -> Ok(#(200, "{\"state\":\"done\",\"content\":\"kept\"}"))
       "finish", _ | "fail", _ -> Ok(#(200, "{}"))
-      _, _ -> Error(Nil)
+      _, _ -> Error(http_reply.NotText)
     }
   })
 }

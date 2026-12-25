@@ -9,6 +9,7 @@ import sessions/ports.{type MessageStore, type StoreError, MessageStore}
 import sessions/store
 import storage
 
+/// Every message is stored in a transaction of its own.
 pub fn store(db: pog.Connection) -> MessageStore {
   MessageStore(append: fn(message) {
     use tx <- storage.transaction(db, on_failure: store.store_error)

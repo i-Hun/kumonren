@@ -5,6 +5,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import tasks
 
 pub const most_cycles = 100
 
@@ -24,7 +25,7 @@ pub fn check(
   max_cycles: Int,
   budget_micro: Option(Int),
   deadline: Option(Int),
-) -> Result(Nil, String) {
+) -> Result(Nil, tasks.Refusal) {
   let text = fn(value, field) {
     // As the database counts: code points, and no null character.
     let size = list.length(string.to_utf_codepoints(value))
@@ -54,8 +55,8 @@ pub fn check(
   refuse_if(low(deadline), "deadline")
 }
 
-fn refuse_if(refused: Bool, field: String) -> Result(Nil, String) {
-  bool.guard(refused, Error(field), fn() { Ok(Nil) })
+fn refuse_if(refused: Bool, field: String) -> Result(Nil, tasks.Refusal) {
+  bool.guard(refused, Error(tasks.Invalid(field)), fn() { Ok(Nil) })
 }
 
 /// PostgreSQL counts code points, and its text holds no null character. The end

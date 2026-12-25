@@ -10,6 +10,7 @@ import memory/postgres as shared
 import memory/search_records/sql
 import pog
 
+/// What a search reads in this database.
 pub fn store(db: pog.Connection) -> ports.SearchStore {
   ports.SearchStore(
     scopes: fn(person, where) { shared.scopes(db, person, where) },

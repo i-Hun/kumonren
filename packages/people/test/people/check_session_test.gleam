@@ -10,7 +10,7 @@ import people/secret
 const session =
   Session(
     person: fake.person,
-    disabled: False,
+    account: domain.Enabled,
     age: 0,
     idle: 0,
     unconfirmed: 0,
@@ -44,7 +44,7 @@ pub fn a_session_that_is_over_or_unconfirmed_does_not_hold_test() -> Nil {
   use session <- list.each([
     Session(..session, idle: domain.idle_limit),
     Session(..session, age: domain.age_limit),
-    Session(..session, disabled: True),
+    Session(..session, account: domain.Disabled),
     Session(..session, unconfirmed: domain.confirm_limit),
   ])
   assert check(Ok(Some(session))) == #(Ok(False), [])

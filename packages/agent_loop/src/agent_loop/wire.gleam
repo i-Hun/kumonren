@@ -7,6 +7,7 @@ import agent_loop/tools
 import gleam/json
 import gleam/option.{None, Some}
 
+/// The name of a finish in the events that the hub gets.
 pub fn finish_reason(finish: turn.Finish) -> String {
   case finish {
     turn.Stop -> "stop"
@@ -15,6 +16,8 @@ pub fn finish_reason(finish: turn.Finish) -> String {
   }
 }
 
+/// The name of an outcome in the events that the hub gets. It says nothing of
+/// the content.
 pub fn report_outcome(report: tools.ToolReport) -> String {
   case report {
     tools.Returned(..) | tools.Showed(..) -> "returned"
@@ -24,10 +27,12 @@ pub fn report_outcome(report: tools.ToolReport) -> String {
   }
 }
 
+/// The messages as the hub takes them. An image is only its name.
 pub fn messages_json(messages: List(ports.Message)) -> String {
   json.to_string(json.array(from: messages, of: message_json))
 }
 
+/// The definitions in the function format that OpenAI introduced.
 pub fn tools_json(tools: List(ports.Tool)) -> String {
   json.to_string(json.array(from: tools, of: tool_json))
 }

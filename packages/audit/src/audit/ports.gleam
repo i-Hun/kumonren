@@ -4,6 +4,7 @@
 import audit/domain
 import gleam/option.{type Option}
 
+/// Why the journal could not be read.
 pub type ReadError {
   JournalUnavailable
   /// A defect. Reading again will not help.
@@ -21,6 +22,7 @@ pub type Tail {
   )
 }
 
+/// What the reader of a turn needs. Writing goes through the adapters.
 pub type Journal {
   Journal(
     /// Turn id, a number and a limit: up to that many events after the number,

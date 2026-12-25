@@ -5,14 +5,23 @@ import gleam/result
 import rights/domain
 import rights/ports
 
+/// The person who asks about themselves.
 pub type Command {
   Command(person: String)
 }
 
-pub type Managed {
-  Managed(creates_teams: Bool, teams: List(domain.Scope))
+/// Whether the person may create a team.
+pub type TeamCreation {
+  Permitted
+  NotPermitted
 }
 
+/// What the person may manage at this moment.
+pub type Managed {
+  Managed(team_creation: TeamCreation, teams: List(domain.Scope))
+}
+
+/// An administrator gets every team, a lead only their own.
 pub fn handle(
   store: ports.Store,
   command: Command,
@@ -24,9 +33,12 @@ pub fn handle(
   use held <- result.try(store.held(person))
   use teams <- result.map(store.list_teams())
   Managed(
-    creates_teams: domain.creates_teams(held) == Ok(Nil),
+    team_creation: case domain.creates_teams(held) {
+      Ok(Nil) -> Permitted
+      Error(_) -> NotPermitted
+    },
     teams: list.filter(teams, fn(team) {
-      domain.manages(held, team, known: True) == Ok(Nil)
+      domain.manages(held, team, presence: domain.Exists) == Ok(Nil)
     }),
   )
 }

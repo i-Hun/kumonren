@@ -12,6 +12,7 @@ import task_assignments
 import task_goals.{type Cycle, type Goal, type Judged}
 import tasks
 
+/// The attempt that owns this conversation and all its cycles.
 pub type Run {
   Run(
     board: Board,
@@ -27,6 +28,7 @@ pub type Run {
   )
 }
 
+/// Only a reported zero exit code passes.
 pub fn by_command(
   turn_id: String,
   found: Option(task_goals.CommandResult),
@@ -64,24 +66,25 @@ pub fn by_command(
   }
 }
 
+/// No verdict yet if a limit intervened or the judge needs another pass.
 pub fn by_judge(
   run: Run,
   turn_id: String,
   answer: String,
   digest: String,
-) -> Result(Result(Judged, Nil), Problem) {
+) -> Result(Option(Judged), Problem) {
   use reason <- result.map(cycles.limit_reached(
     run.board.context,
     run.goal,
     run.cycles,
   ))
-  use <- bool.guard(reason != None, Error(Nil))
+  use <- bool.guard(reason != None, None)
   let go_on = fn() {
     shared.get(run.board, run.task.task_id)
     |> result.map(fn(task) { task.status == tasks.Running })
     == Ok(True)
   }
-  use judgement <- result.map(judge.ask(
+  use judgement <- option.map(judge.ask(
     run.board.context,
     run.session_id,
     turn_id,
@@ -108,6 +111,7 @@ pub fn by_judge(
   )
 }
 
+/// What the next cycle needs to correct.
 pub fn message(goal: Goal, number: Int, judged: Judged) -> String {
   let gaps = "Gaps:\n" <> judged.gaps
   let evidence = case goal.check {

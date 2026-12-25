@@ -33,7 +33,7 @@ pub fn run(
   person_id: String,
   task: tasks.Task,
   seen: Int,
-) -> Result(Bool, Problem) {
+) -> Result(tasks.Outcome, Problem) {
   let by_agent = task.assignee == Some(shared.agent)
   use <- bool.guard(
     !by_agent && task.assignee != Some(person_id),
@@ -58,8 +58,8 @@ pub fn run(
       case by_agent && task.status == tasks.Running {
         True ->
           open(board, person_id, task, seen + 1, attempts)
-          |> result.replace(True)
-        False -> Ok(True)
+          |> result.replace(tasks.Repeated)
+        False -> Ok(tasks.Repeated)
       }
     False -> {
       use <- bool.guard(
@@ -76,8 +76,8 @@ pub fn run(
       case by_agent {
         True ->
           open(board, person_id, task, lease.claim_no, attempts)
-          |> result.replace(False)
-        False -> Ok(False)
+          |> result.replace(tasks.Applied)
+        False -> Ok(tasks.Applied)
       }
     }
   }

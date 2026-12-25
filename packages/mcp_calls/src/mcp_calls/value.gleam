@@ -53,17 +53,24 @@ pub fn one_line(text: String) -> Bool {
   !list.any(["\n", "\r", "\t"], string.contains(text, _))
 }
 
+/// Why there is no value at a place.
+pub type NoValue {
+  NothingThere
+  /// An object, a list, a fraction or null.
+  NotSimple
+}
+
 /// The value at a place in the answer of a tool. The answer is a text, and any
 /// place but the empty one is inside of the JSON in it.
-pub fn at(answer: String, place: String) -> Result(Value, Nil) {
+pub fn at(answer: String, place: String) -> Result(Value, NoValue) {
   let parsed =
     json.parse(answer, decode.dynamic)
-    |> result.replace_error(Nil)
+    |> result.replace_error(NothingThere)
     |> result.try(walk(_, steps(place)))
     |> result.try(fn(found) {
-      decode.run(found, decoder()) |> result.replace_error(Nil)
+      decode.run(found, decoder()) |> result.replace_error(NotSimple)
     })
-  use <- bool.guard(parsed == Error(Nil) && place == "", Ok(Text(answer)))
+  use <- bool.guard(result.is_error(parsed) && place == "", Ok(Text(answer)))
   parsed
 }
 
@@ -75,7 +82,7 @@ fn steps(place: String) -> List(String) {
   })
 }
 
-fn walk(data: Dynamic, steps: List(String)) -> Result(Dynamic, Nil) {
+fn walk(data: Dynamic, steps: List(String)) -> Result(Dynamic, NoValue) {
   case steps {
     [] -> Ok(data)
     [step, ..rest] -> {
@@ -92,6 +99,7 @@ fn walk(data: Dynamic, steps: List(String)) -> Result(Dynamic, Nil) {
       field
       |> result.replace_error(Nil)
       |> result.or(item)
+      |> result.replace_error(NothingThere)
       |> result.try(walk(_, rest))
     }
   }

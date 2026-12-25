@@ -7,6 +7,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import people/domain
 import people/ports
+import people/secret
 import people/vault
 
 pub type Refusal {
@@ -47,7 +48,7 @@ pub fn may_start(
   use #(known, asked) <- result.try(ask(store, provider, person_id))
   case known {
     None -> Error(NotSignedIn)
-    Some(ports.Known(disabled: True, ..)) -> Error(Disabled)
+    Some(ports.Known(account: domain.Disabled, ..)) -> Error(Disabled)
     Some(ports.Known(person:, vouched:, ..)) -> {
       let fresh = is_fresh(vouched, provider)
       case vouched, asked {
@@ -72,8 +73,8 @@ pub fn may_go_on(
 ) -> Result(Bool, Refusal) {
   use #(known, _) <- result.map(ask(store, provider, person_id))
   case known {
-    Some(ports.Known(person:, disabled:, vouched:)) ->
-      domain.is_active(person, disabled:, vouched:)
+    Some(ports.Known(person:, account:, vouched:)) ->
+      domain.is_active(person, account:, vouched:)
     None -> False
   }
 }
@@ -87,7 +88,7 @@ fn ask(
   let read = fn() { store.read_person(person_id) |> result.map_error(Store) }
   use known <- result.try(read())
   case known {
-    Some(ports.Known(person:, disabled: False, vouched:)) ->
+    Some(ports.Known(person:, account: domain.Enabled, vouched:)) ->
       case is_fresh(vouched, provider) || person.issuer == domain.local_issuer {
         True -> Ok(#(known, NothingToAsk))
         False -> {
@@ -102,7 +103,8 @@ fn ask(
           }
         }
       }
-    Some(ports.Known(disabled: True, ..)) | None -> Ok(#(known, NothingToAsk))
+    Some(ports.Known(account: domain.Disabled, ..)) | None ->
+      Ok(#(known, NothingToAsk))
   }
 }
 
@@ -151,7 +153,7 @@ fn open(
   case vault.open(provider.vault, person.id, sealed) {
     Ok(token) -> refresh(grants, provider, person, sealed, token)
     // The secret of the hub changed.
-    Error(Nil) ->
+    Error(secret.NotOpened) | Error(secret.NotText) ->
       grants.lose(person.id, sealed)
       |> result.replace(WithoutGrant)
       |> result.map_error(Store)

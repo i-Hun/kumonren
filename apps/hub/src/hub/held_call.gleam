@@ -5,12 +5,13 @@ import approvals
 import audit
 import gleam/bit_array
 import gleam/bool
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/access
 import hub/claimed_meter
 import hub/context.{type Context}
+import hub/gateway
 import hub/record
 import hub/reply
 import hub/send_record
@@ -32,12 +33,15 @@ const rights_text = "not sent: the right to do this is gone"
 
 const budget_text = "not sent: the budget is used up"
 
+/// What the model reads when it uses the id of another call.
 pub const reused_text =
   "not sent: this call was made before with other arguments. Make a new call"
 
 const hidden_text =
   "not sent: the text holds invisible or direction-changing characters, and the person could not see what they allow"
 
+/// A call of a tool that reaches the outside. `arguments` are what the yes is
+/// for, letter by letter.
 pub type Call {
   Call(
     grant: identity.Grant,
@@ -52,6 +56,7 @@ pub type Call {
 /// Bytes of the id: it is a key of the send record.
 const id_limit = 256
 
+/// 1 to 256 bytes without the zero character. Models choose these ids.
 pub fn valid_id(id: String) -> Bool {
   id != ""
   && bit_array.byte_size(<<id:utf8>>) <= id_limit
@@ -63,21 +68,36 @@ pub type Allowed {
   Allowed(request_id: String, person: String)
 }
 
+/// Why the yes was not used up: the engine lost the turn, or the approval does
+/// not permit it.
 pub type Failure {
   Claim(sessions.Refusal)
   Stored(approvals.Refusal)
 }
 
-/// Runs `send` when the person allows the call, or answers without it. `hides`
-/// says that the person could not see all of the call.
+/// What the person sees of a call.
+pub type View {
+  ShowsAll
+  HidesPart
+}
+
+/// Of a call with these arguments.
+pub fn view(arguments: String) -> View {
+  case gateway.hides(arguments) {
+    True -> HidesPart
+    False -> ShowsAll
+  }
+}
+
+/// Runs `send` when the person allows the call, or answers without it.
 pub fn run(
   context: Context,
   call: Call,
-  hides hides: Bool,
+  view view: View,
   send send: fn(Allowed) -> Response,
 ) -> Response {
   use <- recorded(context, call)
-  use <- bool.lazy_guard(hides, fn() {
+  use <- bool.lazy_guard(view == HidesPart, fn() {
     refuse(context, call, "hidden_characters", hidden_text)
   })
   use <- may_work(context, call.grant)
@@ -139,20 +159,20 @@ fn use_up(
   )
 }
 
-/// What became of a call that was sent: its result, or nobody knows.
+/// What became of a call that was sent: its result, or `None` when nobody knows.
 pub fn finish(
   context: Context,
   call: Call,
   allowed: Allowed,
-  outcome: Result(String, Nil),
+  outcome: Option(String),
 ) -> Response {
   let entry = entry(call, allowed, "send.finished", _)
   case outcome {
-    Error(Nil) -> {
+    None -> {
       record.keep(context, entry(audit.Unconfirmed))
       send_reply.unknown()
     }
-    Ok(text) -> {
+    Some(text) -> {
       let stored =
         send_record.store_result(
           context,
@@ -186,6 +206,7 @@ fn entry(
   )
 }
 
+/// The refusal as an answer to the engine.
 pub fn failed(failure: Failure) -> Response {
   case failure {
     Claim(refusal) -> reply.refuse(refusal)
@@ -204,6 +225,8 @@ pub fn not_begun(context: Context, call: Call, failure: Failure) -> Response {
   failed(failure)
 }
 
+/// Nothing was sent. The model reads `text`, and the action log gets the fixed
+/// code `reason`.
 pub fn refuse(
   context: Context,
   call: Call,
@@ -224,20 +247,26 @@ fn read(
   }
 }
 
+/// Whether a person has to be asked about a call, or was asked.
+pub type Question {
+  Asked
+  NotAsked
+}
+
 /// Whether a person was asked about this call. The id of another call gives an
 /// answer without `next`.
 pub fn asked(
   context: Context,
   call: Call,
-  next: fn(Bool) -> Response,
+  next: fn(Question) -> Response,
 ) -> Response {
   let id = send_record.request_id(call.grant.turn_id, call.id)
   use question <- read(approvals.find_question(context.db, id))
   case question {
-    None -> next(False)
+    None -> next(NotAsked)
     Some(question)
       if question.tool == call.tool && question.arguments == call.arguments
-    -> next(True)
+    -> next(Asked)
     Some(_) -> refuse(context, call, "reused_call_id", reused_text)
   }
 }
@@ -260,6 +289,8 @@ pub fn recorded(
   }
 }
 
+/// Whether the person may still act. If not, the model reads that nothing was
+/// sent.
 pub fn may_work(
   context: Context,
   grant: identity.Grant,

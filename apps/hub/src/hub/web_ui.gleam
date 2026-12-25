@@ -19,6 +19,12 @@ pub type Ui {
   Ui(directory: String, index: String, policy: String)
 }
 
+/// Why a directory holds no interface.
+pub type LoadError {
+  NoDirectory
+  IndexNotRead(path: String, reason: simplifile.FileError)
+}
+
 /// Vite puts a hash of the content into the name of every file here.
 const assets = "_nuxt"
 
@@ -26,22 +32,24 @@ const name_characters =
   "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~@+"
 
 /// `Error` when the directory holds no `index.html` that can be read.
-pub fn load(directory: String) -> Result(Ui, Nil) {
+pub fn load(directory: String) -> Result(Ui, LoadError) {
   // An empty value would read `/index.html`.
   case directory {
-    "" -> Error(Nil)
-    _ ->
-      simplifile.read(directory <> "/index.html")
-      |> result.replace_error(Nil)
+    "" -> Error(NoDirectory)
+    _ -> {
+      let path = directory <> "/index.html"
+      simplifile.read(path)
+      |> result.map_error(IndexNotRead(path, _))
       |> result.map(fn(index) { Ui(directory:, index:, policy: policy(index)) })
+    }
   }
 }
 
 /// The interface is optional; a named directory has to hold one.
-pub fn setting(directory: Result(String, Nil)) -> Result(Option(Ui), Nil) {
+pub fn setting(directory: Option(String)) -> Result(Option(Ui), LoadError) {
   case directory {
-    Error(Nil) -> Ok(None)
-    Ok(directory) -> load(directory) |> result.map(Some)
+    None -> Ok(None)
+    Some(directory) -> load(directory) |> result.map(Some)
   }
 }
 

@@ -35,7 +35,7 @@ pub fn plan(
   task: tasks.Task,
   revision: Int,
   wanted: Option(Option(task_goals.Goal)),
-) -> Result(Bool, Problem) {
+) -> Result(tasks.Outcome, Problem) {
   use goal <- result.try(option.to_result(
     wanted,
     shared.Refused(tasks.Invalid("plan")),
@@ -45,9 +45,9 @@ pub fn plan(
   use now <- result.try(
     task_goals.plan(goals, task.task_id) |> shared.refusable,
   )
-  use <- bool.guard(now.goal == goal, Ok(True))
+  use <- bool.guard(now.goal == goal, Ok(tasks.Repeated))
   task_goals.set_goal(goals, task.task_id, goal)
-  |> result.replace(False)
+  |> result.replace(tasks.Applied)
   |> shared.refusable
 }
 
@@ -58,7 +58,7 @@ pub fn schedule(
   task: tasks.Task,
   revision: Int,
   start_at: Option(Int),
-) -> Result(Bool, Problem) {
+) -> Result(tasks.Outcome, Problem) {
   use at <- result.try(option.to_result(
     start_at,
     shared.Refused(tasks.Invalid("start_at")),
@@ -78,8 +78,8 @@ pub fn schedule(
   }
   use <- bool.guard(too_late, Error(shared.Refused(tasks.Invalid("start_at"))))
   let wanted = Some(task_goals.Start(at:, by: person_id))
-  use <- bool.guard(now.start == wanted, Ok(True))
+  use <- bool.guard(now.start == wanted, Ok(tasks.Repeated))
   task_goals.schedule(goals, task.task_id, at:, by: person_id)
-  |> result.replace(False)
+  |> result.replace(tasks.Applied)
   |> shared.refusable
 }

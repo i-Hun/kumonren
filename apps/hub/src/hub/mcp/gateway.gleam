@@ -4,6 +4,7 @@
 
 import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
+import hub/autonomy
 import hub/context.{type Context}
 import hub/mcp/approval
 import hub/mcp/caller
@@ -12,12 +13,13 @@ import hub/mcp/settings.{type Settings} as mcp_settings
 import mcp_hub
 import wisp
 
+/// The channel of decisions and the writer of the configuration file.
 pub fn supervised(
   context: Context,
   settings: Settings,
   bind: String,
 ) -> List(ChildSpecification(Nil)) {
-  let catalog = mcp_hub.catalog(context.db)
+  let catalog = autonomy.catalog(context.db, context.autonomy)
   let keys = mcp_hub.keys(context.db, settings.vault, mcp_hub.ask_provider)
   let file = fn(name) { settings.certificates <> "/" <> name }
   let decisions =
@@ -33,8 +35,8 @@ pub fn supervised(
         caller.of_token(context, token)
         |> result.map(fn(caller) { #(caller.person, caller.scopes) })
       },
-      approve: fn(token, reference, params, asks) {
-        approval.approve(context, token, reference, params, asks)
+      approve: fn(token, reference, params, mode) {
+        approval.approve(context, token, reference, params, mode)
       },
       report: fn(detail) { wisp.log_error("mcp call: " <> detail) },
     )

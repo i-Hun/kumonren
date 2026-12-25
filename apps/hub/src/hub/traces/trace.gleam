@@ -122,7 +122,7 @@ pub fn build(
   )
   Trace(
     turn_id:,
-    session_id: option.from_result(steps.code(first.event, "session_id")),
+    session_id: steps.code(first.event, "session_id"),
     started:,
     ended:,
     outcome:,
@@ -160,15 +160,15 @@ fn turn_outcome(event: audit.Event) -> Result(TurnOutcome, Problem) {
 fn fact(
   event: audit.Event,
   name: String,
-  read: fn(audit.Event, String) -> Result(a, Nil),
+  read: fn(audit.Event, String) -> Option(a),
 ) -> Result(a, Problem) {
-  read(event, name) |> result.replace_error(NoFact(event.kind, name))
+  read(event, name) |> option.to_result(NoFact(event.kind, name))
 }
 
-fn number(event: audit.Event, name: String) -> Result(Int, Nil) {
+fn number(event: audit.Event, name: String) -> Option(Int) {
   case dict.get(event.facts, name) {
-    Ok(audit.Number(value)) -> Ok(value)
-    Ok(audit.Code(_)) | Error(Nil) -> Error(Nil)
+    Ok(audit.Number(value)) -> Some(value)
+    Ok(audit.Code(_)) | Error(Nil) -> None
   }
 }
 
@@ -198,7 +198,8 @@ fn model_calls(
   )
   let shown =
     list.filter(journal, fn(item) { item.event.kind == reply_text.kind })
-    |> list.filter_map(fn(item) { steps.code(item.event, "request_id") })
+    |> list.map(fn(item) { steps.code(item.event, "request_id") })
+    |> option.values
   list.filter(journal, fn(item) { item.event.kind == "usage.reserved" })
   |> list.try_map(fn(item) {
     use id <- result.try(fact(item.event, "request_id", steps.code))

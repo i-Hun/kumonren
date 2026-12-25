@@ -10,6 +10,8 @@ import gleam/list
 import gleam/result
 import gleam/string
 
+/// What the hub planned: messages that fit, or steps that have to be retold
+/// first.
 pub type Prepared {
   Ready(messages: List(Message))
   /// `source` has to be retold within `tokens`; at most `bytes` of the text in
@@ -17,6 +19,7 @@ pub type Prepared {
   Summarize(through: Int, source: List(Message), tokens: Int, bytes: Int)
 }
 
+/// The hub, which plans and records, and the model, which retells.
 pub type Ports {
   Ports(
     /// `Denied("context_too_large")` when no summary can help.
@@ -31,6 +34,8 @@ pub type Ports {
 /// Every round covers more of the history, so this many mean a defect.
 pub const round_limit = 8
 
+/// Retells and records until the copy fits. `Denied` when it still does not fit
+/// after `round_limit` rounds, or when the model gives an empty summary.
 pub fn handle(ports: Ports) -> Result(List(Message), PortError) {
   prepare(ports, round_limit)
 }

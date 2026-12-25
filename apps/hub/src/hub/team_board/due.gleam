@@ -17,6 +17,7 @@ import task_goals.{type Due}
 import tasks
 import wisp
 
+/// Try each start that is due once, leaving transient failures for a later pass.
 pub fn pass(context: Context) -> Nil {
   let #(now, _) =
     timestamp.system_time() |> timestamp.to_unix_seconds_and_nanoseconds
@@ -111,11 +112,13 @@ fn run(context: Context, due: Due) -> Result(Looked, Problem) {
         })
         end(note)
       }
-      case task.assignee == Some(shared.agent), allowed(context, due) {
-        False, _ -> refuse("the card is not for the agent any more")
-        True, Ok(False) -> Ok(Later)
-        True, Error(Nil) -> refuse("the member may not start it any more")
-        True, Ok(True) ->
+      use <- bool.lazy_guard(task.assignee != Some(shared.agent), fn() {
+        refuse("the card is not for the agent any more")
+      })
+      case permission(context, due) {
+        Unknown -> Ok(Later)
+        Denied -> refuse("the member may not start it any more")
+        Allowed ->
           case start.run(board, due.by, task, due.claim_no) {
             Ok(_) -> end("")
             Error(shared.NoSandbox) -> refuse("there is no sandbox")
@@ -147,13 +150,19 @@ fn begun(board: shared.Board, due: Due) -> Result(Bool, Problem) {
   found != None
 }
 
-/// `Ok(False)` asks to look again later, `Error` refuses.
-fn allowed(context: Context, due: Due) -> Result(Bool, Nil) {
+type Permission {
+  Allowed
+  Denied
+  Unknown
+}
+
+/// An unanswered membership check is not a refusal.
+fn permission(context: Context, due: Due) -> Permission {
   case context.may_start(due.by) {
     Ok(people.MayStart) ->
       case context.conversations.may_use(due.by, due.board_id) {
-        Ok(Nil) -> Ok(True)
-        Error(rights.TryAgain) -> Ok(False)
+        Ok(Nil) -> Allowed
+        Error(rights.TryAgain) -> Unknown
         Error(rights.Invalid(..))
         | Error(rights.NotFound)
         | Error(rights.Denied)
@@ -161,16 +170,16 @@ fn allowed(context: Context, due: Due) -> Result(Bool, Nil) {
         | Error(rights.RoleChanged)
         | Error(rights.LastAdministrator)
         | Error(rights.AdministratorExists)
-        | Error(rights.Failed(..)) -> Error(Nil)
+        | Error(rights.Failed(..)) -> Denied
       }
-    Ok(people.AskAgain) | Ok(people.NoAnswer(..)) -> Ok(False)
-    Error(people.TryAgain(..)) -> Ok(False)
+    Ok(people.AskAgain) | Ok(people.NoAnswer(..)) -> Unknown
+    Error(people.TryAgain(..)) -> Unknown
     Error(people.NotSignedIn)
     | Error(people.AttemptRefused)
     | Error(people.ProviderRefused(..))
     | Error(people.PersonDisabled)
     | Error(people.UnknownPerson)
     | Error(people.LocalUser)
-    | Error(people.Failed(..)) -> Error(Nil)
+    | Error(people.Failed(..)) -> Denied
   }
 }

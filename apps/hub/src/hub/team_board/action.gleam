@@ -37,10 +37,10 @@ pub fn run(
   person_id: String,
   task: tasks.Task,
   wanted: Wanted,
-) -> Result(Bool, Problem) {
+) -> Result(tasks.Outcome, Problem) {
   let task_id = task.task_id
   let board_id = shared.id(board)
-  let seen = fn(next: fn(Int) -> Result(Bool, Problem)) {
+  let seen = fn(next: fn(Int) -> Result(tasks.Outcome, Problem)) {
     case wanted.revision {
       Some(revision) -> next(revision)
       None -> Error(shared.Refused(tasks.Invalid("revision")))
@@ -55,8 +55,9 @@ pub fn run(
         wanted.assignment,
       ))
       case repeat {
-        True -> Ok(True)
-        False -> planning.unschedule(board, task_id) |> result.replace(False)
+        tasks.Repeated -> Ok(tasks.Repeated)
+        tasks.Applied ->
+          planning.unschedule(board, task_id) |> result.replace(tasks.Applied)
       }
     }
     "start" ->
@@ -71,7 +72,8 @@ pub fn run(
     "release" -> seen(release(board, task, _))
     "accept" -> {
       use claim_no <- seen
-      tasks.accept(board.store, board_id:, task_id:, claim_no:) |> repeated
+      tasks.accept(board.store, board_id:, task_id:, claim_no:)
+      |> shared.refusable
     }
     "send_back" -> {
       use claim_no <- seen
@@ -82,11 +84,12 @@ pub fn run(
         claim_no:,
         note: wanted.note,
       )
-      |> repeated
+      |> shared.refusable
     }
     "unblock" -> {
       use claim_no <- seen
-      tasks.unblock(board.store, board_id:, task_id:, claim_no:) |> repeated
+      tasks.unblock(board.store, board_id:, task_id:, claim_no:)
+      |> shared.refusable
     }
     "stop" ->
       seen(fn(revision) {
@@ -104,14 +107,6 @@ pub fn run(
     "unlink" -> links(board, task_id, wanted.waits_for, tasks.unlink)
     _ -> Error(shared.Refused(tasks.Invalid("action")))
   }
-}
-
-fn repeated(
-  outcome: Result(tasks.Outcome, tasks.Refusal),
-) -> Result(Bool, Problem) {
-  outcome
-  |> result.map(fn(outcome) { outcome == tasks.Repeated })
-  |> shared.refusable
 }
 
 /// Nobody, the agent or a current member of the team.
@@ -157,7 +152,7 @@ fn assign(
   task_id: String,
   assignee: Option(String),
   assignment: Option(Int),
-) -> Result(Bool, Problem) {
+) -> Result(tasks.Outcome, Problem) {
   use seen <- result.try(option.to_result(
     assignment,
     shared.Refused(tasks.Invalid("assignment")),
@@ -169,9 +164,9 @@ fn assign(
     task_id:,
     seen:,
     assignee:,
-    acceptance: shared.acceptance(assignee),
+    acceptance: shared.acceptance(board, assignee),
   )
-  |> repeated
+  |> shared.refusable
 }
 
 /// Looked at before the first link, so that an unknown task leaves none.
@@ -192,15 +187,20 @@ fn links(
   parents: List(String),
   change: fn(tasks.Store, String, String, String) ->
     Result(tasks.Outcome, tasks.Refusal),
-) -> Result(Bool, Problem) {
+) -> Result(tasks.Outcome, Problem) {
   use <- bool.guard(
     parents == [],
     Error(shared.Refused(tasks.Invalid("waits_for"))),
   )
-  list.try_fold(parents, True, fn(all, parent_id) {
-    change(board.store, shared.id(board), parent_id, task_id)
-    |> repeated
-    |> result.map(fn(repeat) { all && repeat })
+  list.try_fold(parents, tasks.Repeated, fn(previous, parent_id) {
+    use outcome <- result.map(
+      change(board.store, shared.id(board), parent_id, task_id)
+      |> shared.refusable,
+    )
+    case outcome {
+      tasks.Applied -> tasks.Applied
+      tasks.Repeated -> previous
+    }
   })
 }
 
@@ -221,7 +221,7 @@ fn finish(
   task: tasks.Task,
   revision: Int,
   text: Option(String),
-) -> Result(Bool, Problem) {
+) -> Result(tasks.Outcome, Problem) {
   use <- bool.guard(task.assignee != Some(person_id), Error(shared.NotAssignee))
   let end = fn(claim_no) {
     tasks.finish(
@@ -240,10 +240,8 @@ fn finish(
       if task.status == tasks.Done
       && later.result == text
       && task.claim_no == revision + 1
-    -> Ok(True)
-    Some(attempt), _ ->
-      settle.end_attempt(board, task, attempt, end)
-      |> result.map(fn(outcome) { outcome == tasks.Repeated })
+    -> Ok(tasks.Repeated)
+    Some(attempt), _ -> settle.end_attempt(board, task, attempt, end)
     None, _ -> Error(shared.Refused(tasks.StaleClaim))
   }
 }
@@ -255,7 +253,7 @@ fn release(
   board: Board,
   task: tasks.Task,
   revision: Int,
-) -> Result(Bool, Problem) {
+) -> Result(tasks.Outcome, Problem) {
   use attempts <- result.try(shared.attempts(board, task.task_id))
   use active <- result.try(shared.has_active_turn(board, task.task_id, attempts))
   use <- bool.guard(
@@ -278,7 +276,7 @@ fn release(
           shared.stop(board, person, origin, task.task_id)
         shared.Person(..) -> Ok(Nil)
       })
-      outcome == tasks.Repeated
+      outcome
     }
     Error(Nil) -> Error(shared.Refused(tasks.StaleClaim))
   }
@@ -291,13 +289,13 @@ fn stop(
   person_id: String,
   task: tasks.Task,
   revision: Int,
-) -> Result(Bool, Problem) {
+) -> Result(tasks.Outcome, Problem) {
   use <- bool.guard(
     task.claim_no != revision,
     Error(shared.Refused(tasks.StaleClaim)),
   )
   case task.status {
-    tasks.Todo | tasks.Ready -> Ok(True)
+    tasks.Todo | tasks.Ready -> Ok(tasks.Repeated)
     tasks.Running if task.assignee == Some(shared.agent) -> {
       use attempts <- result.try(shared.attempts(board, task.task_id))
       case shared.latest_run(attempts) {
@@ -335,7 +333,7 @@ fn stop(
                 ),
               )
               settle.task(board.context, board.team, task)
-              False
+              tasks.Applied
             }
             Some(False) | None -> release(board, task, revision)
           }
@@ -354,7 +352,7 @@ fn stop(
 /// A cancelled parent is never done, so the tasks that wait for it are unlinked.
 /// The task is cancelled before its turn is stopped: a start at the same time
 /// then sees the cancel and stops the turn itself.
-fn cancel(board: Board, task: tasks.Task) -> Result(Bool, Problem) {
+fn cancel(board: Board, task: tasks.Task) -> Result(tasks.Outcome, Problem) {
   let task_id = task.task_id
   let board_id = shared.id(board)
   use <- bool.guard(
@@ -371,7 +369,7 @@ fn cancel(board: Board, task: tasks.Task) -> Result(Bool, Problem) {
     }),
   )
   use repeat <- result.try(
-    tasks.cancel(board.store, board_id:, task_id:) |> repeated,
+    tasks.cancel(board.store, board_id:, task_id:) |> shared.refusable,
   )
   use attempts <- result.try(shared.attempts(board, task_id))
   case shared.latest_run(attempts) {

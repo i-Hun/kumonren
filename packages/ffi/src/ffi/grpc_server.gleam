@@ -22,6 +22,26 @@ const message_ms = 10_000
 /// Longer than clients keep an idle connection, so that they close it first.
 const idle_ms = 600_000
 
+/// Why the server does not listen.
+pub type StartFailure {
+  ServerNotStarted(application.Failure)
+  /// `bind` is not an address of a computer.
+  InvalidAddress(bind: String, reason: Dynamic)
+  /// `ranch` described the listener in a form that we do not know.
+  UnknownListener(List(decode.DecodeError))
+  NotListening(reason: Dynamic)
+}
+
+/// The reason alone, without the address.
+pub fn start_failure_to_string(failure: StartFailure) -> String {
+  case failure {
+    ServerNotStarted(failure) -> application.failure_to_string(failure)
+    InvalidAddress(bind: _, reason:) | NotListening(reason:) ->
+      string.inspect(reason)
+    UnknownListener(errors) -> string.inspect(errors)
+  }
+}
+
 /// Gets the path of a call and its message. Gives the message to answer, or a
 /// gRPC status other than 0.
 pub type Answer =
@@ -40,11 +60,13 @@ pub fn start(
   certificate: String,
   key: String,
   answer: Answer,
-) -> Result(Pid, String) {
-  use _ <- result.try(application.start(["cowboy"]))
+) -> Result(Pid, StartFailure) {
+  use _ <- result.try(
+    application.start(["cowboy"]) |> result.map_error(ServerNotStarted),
+  )
   use ip <- result.try(
     parse_address(charlist.from_string(bind))
-    |> result.map_error(string.inspect),
+    |> result.map_error(InvalidAddress(bind:, reason: _)),
   )
   let file = fn(path) { charlist_to_dynamic(charlist.from_string(path)) }
   let socket = [
@@ -84,9 +106,9 @@ pub fn start(
   }
   use #(module, function, arguments) <- result.try(
     decode.run(child, decode.at([atom.create("start")], start))
-    |> result.map_error(string.inspect),
+    |> result.map_error(UnknownListener),
   )
-  apply(module, function, arguments) |> result.map_error(string.inspect)
+  apply(module, function, arguments) |> result.map_error(NotListening)
 }
 
 /// Every path goes to `init` of this module, which finds `answer` as its state.

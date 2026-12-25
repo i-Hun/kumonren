@@ -36,7 +36,10 @@ pub fn claim(request: Request, context: Context) -> Response {
       context.turns,
       claim_key: key,
       lease_seconds: context.claim_seconds,
-      sandboxed: option.is_some(access.sandbox(context)),
+      sandboxes: case access.sandbox(context) {
+        Some(_) -> sessions.with_sandboxes
+        None -> sessions.without_sandboxes
+      },
     )
   case claim {
     Error(refusal) -> reply.refuse(refusal)
@@ -110,7 +113,7 @@ fn with_its_reports(
   case opening.has_reports_of_now(context, turn_id, claim_number) {
     Ok(True) -> next()
     Ok(False) -> give_up(context, turn_id, claim_number, "reports_changed")
-    Error(Nil) -> reply.problem("try_again", 503)
+    Error(_) -> reply.problem("try_again", 503)
   }
 }
 

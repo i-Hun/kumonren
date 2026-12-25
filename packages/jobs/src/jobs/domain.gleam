@@ -23,6 +23,7 @@ pub opaque type NewJob {
   NewJob(queue: String, key: String, payload: String, attempts: Int)
 }
 
+/// The part of a job that a queue cannot take.
 pub type Invalid {
   InvalidQueue
   InvalidKey
@@ -73,6 +74,8 @@ pub type Timing {
   Timing(rescue_after_ms: Int, rescue_every_ms: Int, look_every_ms: Int)
 }
 
+/// Why no worker is started. It is a mistake in the code, not in the
+/// configuration.
 pub type InvalidWorkers {
   NoWorkers
   WrongQueueName
@@ -81,6 +84,7 @@ pub type InvalidWorkers {
   NoPause(queue: String)
 }
 
+/// Gives the first part that is not valid.
 pub fn new_job(
   queue queue: String,
   key key: String,
@@ -94,18 +98,22 @@ pub fn new_job(
   Ok(NewJob(queue:, key:, payload:, attempts:))
 }
 
+/// A name that Oban takes.
 pub fn queue(job: NewJob) -> String {
   job.queue
 }
 
+/// What makes a repeat of the job known.
 pub fn key(job: NewJob) -> String {
   job.key
 }
 
+/// The text for the worker; the queue never reads it.
 pub fn payload(job: NewJob) -> String {
   job.payload
 }
 
+/// How often the job may be tried, at least once.
 pub fn attempts(job: NewJob) -> Int {
   job.attempts
 }
@@ -145,6 +153,7 @@ fn add_queue(
   Ok([queue, ..known])
 }
 
+/// For the log of a start that failed.
 pub fn describe(invalid: InvalidWorkers) -> String {
   case invalid {
     NoWorkers -> "there is no worker to start"

@@ -35,10 +35,10 @@ pub fn read(
       )
       let content = report.to_json(parsed)
       let bytes = bit_array.byte_size(bit_array.from_string(content))
-      use first <- result.try(record_read(tx, turn_id, row.name))
-      use _ <- result.try(case first {
-        False -> Ok(Nil)
-        True ->
+      use reading <- result.try(record_read(tx, turn_id, row.name))
+      use _ <- result.try(case reading {
+        ReadBefore -> Ok(Nil)
+        FirstRead ->
           audit.record(
             tx,
             audit.Event(
@@ -54,13 +54,24 @@ pub fn read(
   }
 }
 
+/// Whether the turn has read this document before.
+type Reading {
+  FirstRead
+  ReadBefore
+}
+
 fn record_read(
   tx: pog.Connection,
   turn_id: String,
   name: String,
-) -> Result(Bool, ports.StoreError) {
+) -> Result(Reading, ports.StoreError) {
   sql.record_read(tx, turn_id, name)
-  |> result.map(fn(returned) { returned.count > 0 })
+  |> result.map(fn(returned) {
+    case returned.count > 0 {
+      True -> FirstRead
+      False -> ReadBefore
+    }
+  })
   |> result.map_error(fn(error) { store.failure(storage.failure(error)) })
 }
 

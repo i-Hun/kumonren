@@ -6,6 +6,7 @@ import gleam/int
 import gleam/json
 import gleam/list
 import gleam/string
+import hub/approval_api
 import hub/context.{type Context}
 import hub/mcp/tools_support.{type Hub, Breaks, Works}
 import hub/send_support
@@ -186,7 +187,7 @@ pub fn a_second_list_tells_of_an_unknown_call_test() -> Nil {
     == send_support.waiting
   let assert #(200, _) = send_support.wait(hub.context, turn)
   let assert [card] = send_support.cards(hub.context, session)
-  assert card.earlier_unknown
+  assert card.earlier_calls == approval_api.OutcomeUnknown
 }
 
 pub fn a_list_that_needs_nobody_is_ready_at_once_test() -> Nil {

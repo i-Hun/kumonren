@@ -5,11 +5,15 @@ import gleam/erlang/process
 import gleam/json
 import gleam/option.{None, Some}
 import gleam/string
+import hub/autonomy
 import hub/context.{Context}
 import hub/goal_support as goal
+import hub/key_support
 import hub/support
 import hub/team_board_support.{type World, World} as board
+import hub/webhook_support
 import models
+import people
 import sessions
 
 pub fn a_command_goal_fails_is_fixed_and_passes_test() -> Nil {
@@ -32,6 +36,29 @@ pub fn a_command_goal_fails_is_fixed_and_passes_test() -> Nil {
   assert goal.verdicts(world, id) == ["failed", "passed"]
   assert string.contains(board.read(world, id), "\"cost_micro\":")
   assert goal.messages(world, id) == 2
+}
+
+pub fn a_persons_goal_with_full_autonomy_ends_only_on_pass_and_tells_no_program_test() -> Nil {
+  use world <- board.with_world
+  let context = webhook_support.hub(world.db, "hooks.example.com")
+  let context =
+    Context(..support.with_sandboxes(context), autonomy: autonomy.Full)
+  let world = World(..world, context:)
+  let key = key_support.key(context, people.local_user.id)
+  let assert #(200, _) =
+    support.send(context, webhook_support.turn_on(key.id, webhook_support.url))
+  let #(id, criterion) = goal.started(world, [goal.command()])
+  let #(first, _) = goal.take(world, criterion)
+  goal.finish(world, first, "Draft", goal.exited(1, "red"))
+  assert board.status(world, id) == "running"
+  goal.pass(world)
+  let #(second, _) = goal.take(world, criterion)
+  assert first.id != second.id
+  goal.finish(world, second, "Fixed", goal.exited(0, "green"))
+  goal.pass(world)
+  assert board.status(world, id) == "done"
+  assert webhook_support.told(context, key.id) == []
+  key_support.revoke(context, key)
 }
 
 pub fn a_judged_goal_fails_is_fixed_and_passes_test() -> Nil {

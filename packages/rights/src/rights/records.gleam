@@ -14,8 +14,10 @@ import storage
 /// Who is written as the actor of a change that no person made.
 pub const installation = "installation"
 
+/// The name of the entry for a new team.
 pub const team_created = "team.created"
 
+/// The name of the entry for a role that was given, changed or taken away.
 pub const role_changed = "role.changed"
 
 /// In the transaction of the change.

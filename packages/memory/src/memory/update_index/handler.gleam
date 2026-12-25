@@ -7,6 +7,7 @@ import memory/domain
 import memory/indexing
 import memory/ports
 
+/// One pass, under the lease of the index.
 pub fn handle(
   store: ports.IndexStore,
   engine: ports.Engine,

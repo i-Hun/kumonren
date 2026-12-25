@@ -145,7 +145,7 @@ pub fn complete_refusals_test() -> Nil {
       turns,
       claim_key: support.fresh("worker"),
       lease_seconds: 60,
-      sandboxed: False,
+      sandboxes: sessions.without_sandboxes,
     )
   assert failed_id == turn_id
   assert sessions.fail_turn(
@@ -317,7 +317,7 @@ pub fn fresh_agent_second_trial_test() -> Nil {
       turns,
       claim_key: support.fresh("worker"),
       lease_seconds: 60,
-      sandboxed: False,
+      sandboxes: sessions.without_sandboxes,
     )
   assert claimed == first_turn
   assert sessions.complete_turn(
@@ -335,7 +335,7 @@ pub fn fresh_agent_second_trial_test() -> Nil {
       turns,
       claim_key: support.fresh("worker"),
       lease_seconds: 60,
-      sandboxed: False,
+      sandboxes: sessions.without_sandboxes,
     )
   assert claimed == second_turn
   assert asked == "second question"

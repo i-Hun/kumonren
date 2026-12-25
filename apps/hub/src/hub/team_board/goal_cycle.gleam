@@ -24,6 +24,7 @@ const same_outputs = 3
 
 const result_limit = 100_000
 
+/// Advance the current cycle using the messages and verdicts already stored.
 pub fn step(run: Run) -> Result(Nil, Problem) {
   use entries <- result.try(shared.entries(run.board.context, run.session_id))
   case list.reverse(run.cycles) {
@@ -163,7 +164,7 @@ fn check(
       use found <- result.map(
         task_goals.command_result(goals, turn_id) |> shared.refusable,
       )
-      Ok(verdict.by_command(turn_id, found))
+      Some(verdict.by_command(turn_id, found))
     }
     task_goals.Judge -> {
       let digest = shared.digest([answer])
@@ -171,15 +172,15 @@ fn check(
       case option.then(previous, fn(cycle) { cycle.judged }) {
         // The same result again: it is not judged twice.
         Some(last) if last.evidence_digest == digest ->
-          Ok(Ok(task_goals.Judged(..last, turn_id:, judge_cost_micro: 0)))
+          Ok(Some(task_goals.Judged(..last, turn_id:, judge_cost_micro: 0)))
         Some(_) | None -> verdict.by_judge(run, turn_id, answer, digest)
       }
     }
   })
   case judged {
     // Nothing is known yet: the next pass asks again.
-    Error(Nil) -> overdue(run, None)
-    Ok(judged) -> {
+    None -> overdue(run, None)
+    Some(judged) -> {
       use _ <- result.try(
         task_goals.judge(goals, current.key, judged) |> shared.refusable,
       )

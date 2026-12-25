@@ -68,7 +68,7 @@ pub fn a_checked_proposal_reaches_the_store_test() -> Nil {
           note: "Adds the rates of May.",
           person: "eve",
         )
-      Ok(True)
+      Ok(ports.ProposalWritten)
     })
   assert propose(store, files()) == Ok(registry.Done)
 }
@@ -78,7 +78,7 @@ pub fn a_known_id_is_a_repeat_or_another_proposal_test() -> Nil {
   let store = fn(found) {
     ports.Store(
       ..using(Some("old")),
-      add_proposal: fn(_) { Ok(False) },
+      add_proposal: fn(_) { Ok(ports.IdTaken) },
       find_proposal: fn(scopes, using, id) {
         assert scopes == ["person/eve", "team/sales"]
         assert using == ["company", "team/sales"]
@@ -121,7 +121,7 @@ pub fn a_skill_of_the_company_takes_proposals_test() -> Nil {
       },
       add_proposal: fn(new: ports.NewProposal) {
         assert #(new.scope, new.from) == #("company", "personal/eve")
-        Ok(True)
+        Ok(ports.ProposalWritten)
       },
     )
   assert skill_hub.propose(

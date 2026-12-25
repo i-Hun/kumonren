@@ -10,6 +10,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/context.{type Context}
 import hub/reply
+import hub/team_board/shared
 import identity
 import sessions
 import task_goals
@@ -27,7 +28,7 @@ pub fn of_claim(
   next: fn(List(#(String, Json))) -> Response,
 ) -> Response {
   case command(context, session_id, turn_id) {
-    Error(Nil) -> reply.problem("try_again", 503)
+    Error(_) -> reply.problem("try_again", 503)
     Ok(None) -> next([])
     Ok(Some(command)) ->
       next([
@@ -46,20 +47,20 @@ fn command(
   context: Context,
   session_id: String,
   turn_id: String,
-) -> Result(Option(String), Nil) {
-  let goals = task_goals.postgres(context.db)
+) -> Result(Option(String), shared.Problem) {
+  let goals = shared.goals(context)
   use latest <- result.try(
-    task_goals.latest_in(goals, session_id) |> result.replace_error(Nil),
+    task_goals.latest_in(goals, session_id) |> shared.refusable,
   )
   case latest {
     None -> Ok(None)
     Some(#(key, sequence)) -> {
       use plan <- result.try(
-        task_goals.plan(goals, key.task_id) |> result.replace_error(Nil),
+        task_goals.plan(goals, key.task_id) |> shared.refusable,
       )
       use entries <- result.map(
         sessions.read_session(context.turns, session_id:)
-        |> result.replace_error(Nil),
+        |> result.map_error(shared.Turn),
       )
       let mine =
         list.find(entries, fn(entry) { sequence == Some(entry.sequence) })

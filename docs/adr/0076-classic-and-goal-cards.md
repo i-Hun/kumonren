@@ -17,7 +17,7 @@ One attempt is one claim and one conversation. Each further cycle is a message o
 - With a command, the claim of the turn names it. The engine runs it in the sandbox of the turn after the model loop, outside the model, and `finish` brings exit code and output. Exit code 0 passes.
 - Without a command, one model call without any tool judges the result, which it gets as data. It answers strictly `{"met": bool, "gaps": string}`. It is paid by the budgets of the person and their teams, and its saved answer makes a repeat free.
 
-Only `passed` finishes the card, and a person still accepts it. An unreadable or failed judge and a missing command result are not success.
+Only `passed` finishes the work. Whether a person must accept it follows the [autonomy rule at assignment](0079-autonomy.md). An unreadable or failed judge and a missing command result are not success.
 
 ### When the loop stops
 

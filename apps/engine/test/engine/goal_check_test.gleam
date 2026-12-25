@@ -21,8 +21,8 @@ pub fn the_check_runs_after_the_answer_and_goes_with_finish_test() -> Nil {
       Ok(agent_loop.sandbox_output(
         text: "one test is red",
         exit_code: 1,
-        timed_out: False,
-        cut: False,
+        ending: agent_loop.exited,
+        extent: agent_loop.whole,
       )),
     )
   assert seen == ["model-1", "make test", "finish"]
@@ -41,8 +41,8 @@ pub fn a_check_that_timed_out_does_not_pass_test() -> Nil {
       Ok(agent_loop.sandbox_output(
         text: "",
         exit_code: 0,
-        timed_out: True,
-        cut: False,
+        ending: agent_loop.timed_out,
+        extent: agent_loop.whole,
       )),
     )
   assert json.parse(finished, decode.at(["check", "exit_code"], decode.int))
@@ -50,7 +50,7 @@ pub fn a_check_that_timed_out_does_not_pass_test() -> Nil {
 }
 
 pub fn a_sandbox_that_fails_brings_no_check_test() -> Nil {
-  let #(_, finished) = checked(Error(agent_loop.sandbox_unavailable()))
+  let #(_, finished) = checked(Error(agent_loop.sandbox_unavailable))
   assert !string.contains(finished, "\"check\"")
 }
 
@@ -112,18 +112,23 @@ fn checked(outcome: fake_sandbox.Outcome) -> #(List(String), String) {
     }
     send(call)
   }
-  let turn =
-    hub_client.Turn(
-      ..personal_script.claimed,
-      check: Some(hub_client.Check("make test", 300)),
-    )
+  let body =
+    "{\"turn_id\":\"t1\",\"token\":\"turn-token\",\"model\":\"m\",\"reports\":[],
+      \"claim_seconds\":3,\"question\":\"Prove it\",\"tools\":[],
+      \"sandbox\":{\"url\":\"http://launcher\",\"name\":\"local\",\"key\":\"key\",\"home\":\"kept\"},
+      \"model_profile\":\"guided\",\"sees_images\":true,
+      \"check\":{\"command\":\"make test\",\"timeout_seconds\":300}}"
+  let assert hub_client.Claimed(turn) =
+    hub_client.claim(fn(_) { Ok(#(200, body)) }, "token", "claim")
+  assert turn.vision == hub_client.SeesImages
+  assert turn.check == Some(hub_client.Check("make test", 300))
   assert turn.run_with(
       send,
       fn(_) { fake.launcher },
       turn,
       model_pause_ms: 0,
       stop_limit_ms: 5000,
-      finish_batches: False,
+      steer_policy: agent_loop.skip_batches,
       draining: fn() { False },
     )
     == turn.Answered

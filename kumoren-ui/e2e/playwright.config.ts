@@ -6,6 +6,8 @@ const executablePath = process.env.E2E_CHROMIUM
 
 export default defineConfig({
   testDir: '.',
+  // Only an external hub supplies a token before stack.ts prepares the local stack.
+  testIgnore: process.env.E2E_TOKEN ? ['**/company.spec.ts'] : [],
   globalSetup: './stack.ts',
   workers: 1,
   timeout: 60_000,

@@ -16,7 +16,7 @@ import gleam/string
 const claimed =
   hub_client.Turn(
     check: None,
-    sees_images: False,
+    vision: hub_client.TextOnly,
     agent: None,
     profile: model_profile.Guided,
     id: "t1",
@@ -173,7 +173,7 @@ pub fn a_reclaimed_turn_is_stopped_too_test() -> Nil {
             "tool-calls" -> {
               process.send(reached, Nil)
               process.sleep_forever()
-              Error(Nil)
+              fake_hub.no_reply
             }
             _ -> hub.send(call)
           }
@@ -209,7 +209,7 @@ fn hanging(hub: Hub, key: String) -> hub_client.Send {
       "renew", _ -> turn_stopped
       "model-calls", asked if asked == key -> {
         process.sleep_forever()
-        Error(Nil)
+        fake_hub.no_reply
       }
       _, _ -> hub.send(call)
     }
@@ -241,7 +241,7 @@ pub fn a_stop_after_a_lost_reply_of_the_journal_test() -> Nil {
         case number() {
           1 -> {
             let _ = hub.send(call)
-            Error(Nil)
+            fake_hub.no_reply
           }
           _ -> turn_stopped
         }
