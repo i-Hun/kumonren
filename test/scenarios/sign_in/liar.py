@@ -16,7 +16,7 @@ from stack import HUB, Browser, openssl, same
 
 PORT = 4322
 ISSUER = f"https://liar.test:{PORT}"
-CLIENT = "kumoren"
+CLIENT = "kumonren"
 
 
 def text(raw):
@@ -26,7 +26,7 @@ def text(raw):
 class Liar:
     def __init__(self, stack):
         self.files = stack.files
-        self.client_secret = stack.settings["KUMOREN_OIDC_CLIENT_SECRET"]
+        self.client_secret = stack.settings["KUMONREN_OIDC_CLIENT_SECRET"]
         for name in ("liar", "stranger"):
             openssl("genrsa", "-out", str(self.files / f"{name}.key"), "2048")
         modulus = openssl("rsa", "-in", str(self.files / "liar.key"), "-noout", "-modulus")
@@ -140,7 +140,7 @@ def return_with(liar, browser, case):
 def scenario(stack):
     before = Browser(stack)
     with Liar(stack) as liar:
-        stack.settings["KUMOREN_OIDC_ISSUER"] = ISSUER
+        stack.settings["KUMONREN_OIDC_ISSUER"] = ISSUER
         stack.compose("up", "--detach", "--wait", "hub")
         stack.until(lambda: before.ready(ISSUER),
                     "settings of the other provider in the hub")
@@ -165,8 +165,8 @@ def scenario(stack):
 
 def only_people_of_the_company(stack, liar):
     """With the settings for a provider that signs in anybody, such as Google."""
-    stack.settings["KUMOREN_OIDC_PARAMS"] = "access_type=offline prompt=consent"
-    stack.settings["KUMOREN_OIDC_REQUIRED_CLAIM"] = "hd=acme.test"
+    stack.settings["KUMONREN_OIDC_PARAMS"] = "access_type=offline prompt=consent"
+    stack.settings["KUMONREN_OIDC_REQUIRED_CLAIM"] = "hd=acme.test"
     stack.compose("up", "--detach", "--wait", "hub")
     probe = Browser(stack)
     stack.until(lambda: probe.ready(ISSUER), "settings of the provider in the hub")

@@ -90,7 +90,7 @@ pub fn a_person_whom_an_administrator_closed_is_turned_away_test() -> Nil {
     )
   let hello = mattermost_support.post(ada, "hello")
   assert away_support.pass(hub, ada, [hello], away_support.at)
-    == ["Your access to Kumoren was closed by an administrator."]
+    == ["Your access to Kumonren was closed by an administrator."]
   assert away_support.questions(company) == 0
   assert mattermost.is_handled(hub.store, hello.id) == Ok(True)
   assert away_support.texts(hub, ada) == []

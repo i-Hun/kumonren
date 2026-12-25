@@ -6,7 +6,7 @@ Status: accepted 2026-12-25. The owner decided that every level of autonomy is a
 The catalog marks each tool with `allow`, `ask` or `ask_alone`, and an agent stopped at each of the last two. `send` always stopped. On the board of a team a person had to accept each result of an agent before the next task could start. No setting could change that.
 
 ## Decision
-1. **One setting, `KUMOREN_AUTONOMY`** (`hub.autonomy` in the chart), for all agents of the installation:
+1. **One setting, `KUMONREN_AUTONOMY`** (`hub.autonomy` in the chart), for all agents of the installation:
 
 | Level | A person is asked about | A task of the agent on a team's board ends |
 |---|---|---|

@@ -69,7 +69,7 @@ pub fn the_token_gives_a_cookie_and_a_form_key_test() -> Nil {
   assert signed_in.status == 200
   let assert Ok(header) = response.get_header(signed_in, "set-cookie")
   let lower = string.lowercase(header)
-  assert string.starts_with(lower, "kumoren=")
+  assert string.starts_with(lower, "kumonren=")
   assert string.contains(lower, "; httponly")
   assert string.contains(lower, "; samesite=lax")
   assert string.contains(lower, "; secure")
@@ -258,11 +258,11 @@ pub fn a_cookie_that_we_never_gave_is_nobody_test() -> Nil {
   let start = action_log_support.mark(db)
   let tampered = [
     "",
-    "kumoren=",
-    "kumoren=%%",
-    "kumoren=" <> encoded,
+    "kumonren=",
+    "kumonren=%%",
+    "kumonren=" <> encoded,
     real.cookie <> "x",
-    string.replace(real.cookie, "kumoren=", "kumoren=A"),
+    string.replace(real.cookie, "kumonren=", "kumonren=A"),
     // The name of a company's cookie means nothing here.
     "__Host-" <> real.cookie,
   ]
@@ -304,7 +304,7 @@ pub fn a_signed_out_session_opens_nothing_test() -> Nil {
   let out = api_session_support.answer(context, request)
   assert out.status == 204
   let assert Ok(cleared) = response.get_header(out, "set-cookie")
-  assert string.starts_with(cleared, "kumoren=;")
+  assert string.starts_with(cleared, "kumonren=;")
   assert string.contains(cleared, "Max-Age=0")
   // The browser forgets the cookie, a thief does not.
   assert me(context, gone) == unauthorized

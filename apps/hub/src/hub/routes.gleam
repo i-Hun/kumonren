@@ -13,7 +13,7 @@ pub type Route {
   /// Where the provider of an MCP server sends the browser of a person back.
   ConnectionCallback(server: String)
   Health
-  /// Kumoren as an MCP server, for assistants outside it (ADR-0085).
+  /// Kumonren as an MCP server, for assistants outside it (ADR-0085).
   Mcp
   PublicKeys
   SandboxOperation(step: String)

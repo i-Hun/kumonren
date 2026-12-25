@@ -309,20 +309,20 @@ pub fn slack_takes_the_place_of_mattermost_test() -> Nil {
   let read = fn(values) {
     settings.read(support.reader(dict.from_list(values)))
   }
-  let app = #("KUMOREN_SLACK_APP_TOKEN", "xapp-1")
-  let bot = #("KUMOREN_SLACK_BOT_TOKEN", "xoxb-1")
+  let app = #("KUMONREN_SLACK_APP_TOKEN", "xapp-1")
+  let bot = #("KUMONREN_SLACK_BOT_TOKEN", "xoxb-1")
   assert read([app, bot]) == Ok(Some(settings.Slack("xapp-1", "xoxb-1")))
-  assert read([app]) == Error(settings.NotSet("KUMOREN_SLACK_BOT_TOKEN"))
-  assert read([bot]) == Error(settings.NotSet("KUMOREN_SLACK_APP_TOKEN"))
+  assert read([app]) == Error(settings.NotSet("KUMONREN_SLACK_BOT_TOKEN"))
+  assert read([bot]) == Error(settings.NotSet("KUMONREN_SLACK_APP_TOKEN"))
   assert read([#(app.0, bot.1), #(bot.0, app.1)])
-    == Error(settings.NotSuchToken("KUMOREN_SLACK_APP_TOKEN"))
+    == Error(settings.NotSuchToken("KUMONREN_SLACK_APP_TOKEN"))
   assert read([app, #(bot.0, "xoxp-1")])
-    == Error(settings.NotSuchToken("KUMOREN_SLACK_BOT_TOKEN"))
+    == Error(settings.NotSuchToken("KUMONREN_SLACK_BOT_TOKEN"))
   assert read([
       app,
       bot,
-      #("KUMOREN_MATTERMOST_URL", "https://chat.example"),
-      #("KUMOREN_MATTERMOST_TOKEN", "t"),
+      #("KUMONREN_MATTERMOST_URL", "https://chat.example"),
+      #("KUMONREN_MATTERMOST_TOKEN", "t"),
     ])
-    == Error(settings.SecondChat("KUMOREN_SLACK_APP_TOKEN"))
+    == Error(settings.SecondChat("KUMONREN_SLACK_APP_TOKEN"))
 }

@@ -15,15 +15,15 @@ import people
 /// The longest that a start waits for a provider that gives no answer.
 pub const limit_seconds = 21_600
 
-const closed = "Your access to Kumoren was closed by an administrator."
+const closed = "Your access to Kumonren was closed by an administrator."
 
 const sign_in_once =
-  "Open Kumoren in your browser and sign in once, to confirm "
+  "Open Kumonren in your browser and sign in once, to confirm "
   <> "your access. Your message waits and starts then: you need not send it "
   <> "again. To cancel it, delete it here."
 
 const no_answer =
-  "Kumoren cannot confirm your access now: the sign-in service "
+  "Kumonren cannot confirm your access now: the sign-in service "
   <> "does not answer. Your message waits up to six hours and starts as soon as "
   <> "there is an answer."
 

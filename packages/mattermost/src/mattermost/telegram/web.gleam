@@ -74,7 +74,7 @@ pub fn send_document(
   content: BitArray,
 ) -> Result(Nil, Failure) {
   let boundary =
-    "kumoren-" <> bit_array.base16_encode(crypto.strong_random_bytes(16))
+    "kumonren-" <> bit_array.base16_encode(crypto.strong_random_bytes(16))
   // The name stands in a quoted header.
   let name =
     list.fold(["\"", "\\", "\r", "\n"], name, fn(name, letter) {

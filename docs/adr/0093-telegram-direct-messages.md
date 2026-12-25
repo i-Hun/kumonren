@@ -1,6 +1,6 @@
 # ADR-0093: Telegram is the same bot with a long poll
 
-Status: proposed 2026-12-25. For [#339](https://github.com/i-Hun/kumoren/issues/339).
+Status: proposed 2026-12-25. For [#339](https://github.com/i-Hun/kumonren/issues/339).
 
 ## Context
 A person should reach their personal agent from Telegram as from Mattermost ([ADR-0055](0055-mattermost-direct-messages.md)). Telegram is a service outside the company. A bot reads no history: it gets what is written as updates, over a webhook or from `getUpdates`, and Telegram keeps an update for up to 24 hours until the bot confirms it.
@@ -30,6 +30,6 @@ A person should reach their personal agent from Telegram as from Mattermost ([AD
 ## Set up
 1. In Telegram write `/newbot` to [@BotFather](https://t.me/BotFather), give a name and a user name that ends in `bot`, and copy the token.
 2. Optional: `/setjoingroups` to `Disable`, since the bot reads no group.
-3. Set `KUMOREN_TELEGRAM_TOKEN` in the hub, and no setting of Mattermost or Slack.
+3. Set `KUMONREN_TELEGRAM_TOKEN` in the hub, and no setting of Mattermost or Slack.
 4. With company sign-in, step 3 of ADR-0055 applies.
 5. Each person opens `/app/mattermost`, gets a code and writes `link CODE` to the bot.

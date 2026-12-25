@@ -290,7 +290,7 @@ pub fn telegram_takes_the_place_of_another_chat_test() -> Nil {
   let read = fn(values) {
     settings.read(support.reader(dict.from_list(values)))
   }
-  let own = #("KUMOREN_TELEGRAM_TOKEN", "123:AbC_d-e")
+  let own = #("KUMONREN_TELEGRAM_TOKEN", "123:AbC_d-e")
   assert read([own]) == Ok(Some(settings.Telegram("123:AbC_d-e")))
   assert read([#(own.0, "")]) == Ok(None)
   // The token goes into the address of every call.
@@ -298,14 +298,14 @@ pub fn telegram_takes_the_place_of_another_chat_test() -> Nil {
   assert read([#(own.0, wrong)]) == Error(settings.NotSuchToken(own.0))
   assert read([
       own,
-      #("KUMOREN_MATTERMOST_URL", "https://chat.example"),
-      #("KUMOREN_MATTERMOST_TOKEN", "t"),
+      #("KUMONREN_MATTERMOST_URL", "https://chat.example"),
+      #("KUMONREN_MATTERMOST_TOKEN", "t"),
     ])
     == Error(settings.SecondChat(own.0))
   assert read([
       own,
-      #("KUMOREN_SLACK_APP_TOKEN", "xapp-1"),
-      #("KUMOREN_SLACK_BOT_TOKEN", "xoxb-1"),
+      #("KUMONREN_SLACK_APP_TOKEN", "xapp-1"),
+      #("KUMONREN_SLACK_BOT_TOKEN", "xoxb-1"),
     ])
     == Error(settings.SecondChat(own.0))
 }

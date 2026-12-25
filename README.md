@@ -1,4 +1,4 @@
-# Kumoren
+# Kumonren
 
 An open-source agent harness for companies. Every employee gets a personal agent with memory, teams get shared agents, and the company keeps control of rights, spending and actions. It runs on the company's own Kubernetes, or on one computer with plain Docker. Apache-2.0, no paid edition.
 
@@ -16,7 +16,7 @@ You need Docker 28 with Compose, on Linux 6.2 or newer.
 
 The hub listens on `127.0.0.1:4000` only. First start writes secrets and model settings to `deploy/compose/.env`.
 
-Open [the web UI](http://127.0.0.1:4000/app/) and sign in with `KUMOREN_TOKEN`. Ask to compare the reports. A session ends after 30 idle minutes. Configuration and company sign-in (`hub.signIn`): [values.yaml](deploy/helm/kumoren/values.yaml).
+Open [the web UI](http://127.0.0.1:4000/app/) and sign in with `KUMONREN_TOKEN`. Ask to compare the reports. A session ends after 30 idle minutes. Configuration and company sign-in (`hub.signIn`): [values.yaml](deploy/helm/kumonren/values.yaml).
 
 With multiple models, choose one on the first message, including via API. Each answer shows its model and cost. To switch, or if the model is removed or unknown, start a new conversation. History stays readable.
 
@@ -27,11 +27,11 @@ The same in Kubernetes, in a throwaway cluster on your computer. You also need k
 ./deploy/kind/smoke.sh      # checks the hub and the sandboxes
 ```
 
-A real cluster needs PostgreSQL 18 and an S3 bucket. Make the namespace and the Secret that [values.yaml](deploy/helm/kumoren/values.yaml) describes, then install a release with two reports to compare, in the format of [these examples](deploy/compose/reports):
+A real cluster needs PostgreSQL 18 and an S3 bucket. Make the namespace and the Secret that [values.yaml](deploy/helm/kumonren/values.yaml) describes, then install a release with two reports to compare, in the format of [these examples](deploy/compose/reports):
 
 ```sh
-kubectl --namespace kumoren create configmap reports --from-file=a.json --from-file=b.json
-helm install kumoren oci://ghcr.io/i-hun/charts/kumoren --version 0.1.0 --namespace kumoren \
+kubectl --namespace kumonren create configmap reports --from-file=a.json --from-file=b.json
+helm install kumonren oci://ghcr.io/i-hun/charts/kumonren --version 0.1.0 --namespace kumonren \
   --set hub.reportsConfigMap=reports
 ```
 
@@ -39,7 +39,7 @@ Without `hub.reportsConfigMap` the personal agent answers. Only `launcher.enable
 
 GitHub makes a new package private. After the first release, the owner makes the chart and the five image packages public, or the cluster needs registry credentials.
 
-Every tag `v*.*.*` publishes this chart and its images, `ghcr.io/i-hun/kumoren-{hub,engine,launcher,migrate,sandbox}`, for linux/amd64. For `launcher.enabled`, use a dedicated namespace, install the administrator policy first and [check admission](deploy/dev.example.yaml). They need a network plugin that enforces NetworkPolicy, and only the cluster can limit their processes, with `podPidsLimit` of the kubelet.
+Every tag `v*.*.*` publishes this chart and its images, `ghcr.io/i-hun/kumonren-{hub,engine,launcher,migrate,sandbox}`, for linux/amd64. For `launcher.enabled`, use a dedicated namespace, install the administrator policy first and [check admission](deploy/dev.example.yaml). They need a network plugin that enforces NetworkPolicy, and only the cluster can limit their processes, with `podPidsLimit` of the kubelet.
 
 ## Develop
 

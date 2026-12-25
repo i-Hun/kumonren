@@ -170,7 +170,7 @@ pub fn send(
         "Files that could not be posted here. They are in the conversation"
           <> " `"
           <> mattermost.conversation(bot.api.surface)
-          <> "` of Kumoren:\n"
+          <> "` of Kumonren:\n"
           <> mattermost.code_block(bot.api.surface, string.join(missing, "\n")),
         [],
       )
