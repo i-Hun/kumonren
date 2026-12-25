@@ -66,9 +66,9 @@ The hub calls an OpenAI-compatible endpoint. A new installation on one computer 
 | `KUMONREN_INPUT_PRICE`, `KUMONREN_OUTPUT_PRICE` | microdollars per million tokens |
 | `KUMONREN_PRICE_VERSION` | a name for these prices; give it a new one when they change |
 | `KUMONREN_MODEL_IMAGE_TOKENS` | set it if the model takes images |
-| `KUMONREN_REASONING_EFFORT` | optional: how hard it thinks, such as `low` or `high`; counts as output |
+| `KUMONREN_REASONING_EFFORT` | how hard it thinks, such as `low`; optional |
 
-For a provider with its own format, or several keys of one model, the installation can run agentgateway and LiteLLM itself, which holds the keys: [models.yaml](../../deploy/compose/models.yaml), in Kubernetes `modelGateway` in values.yaml. A second key is asked when the provider refuses the first; the model never changes.
+Other formats and several keys of one model: [models.yaml](../../deploy/compose/models.yaml), Helm `modelGateway`.
 
 Several models, the prompt cache and timeouts: [values.yaml](../../deploy/helm/kumonren/values.yaml).
 Dictation needs a transcription server: `KUMONREN_TRANSCRIPTION_*` ([ADR-0090](../adr/0090-dictation.md)).
