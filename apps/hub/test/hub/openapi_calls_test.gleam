@@ -32,6 +32,7 @@ import hub/openapi_question_calls
 import hub/openapi_skill_calls
 import hub/openapi_skill_sharing_calls
 import hub/openapi_team_calls
+import hub/openapi_trigger_calls
 import hub/openapi_webhook_calls
 import hub/send_support
 import hub/support
@@ -50,6 +51,7 @@ type Area {
   Skills
   Keys
   Notifications
+  Triggers
   /// Whatever no other area takes, so also an operation that nobody calls.
   Rest
 }
@@ -68,6 +70,7 @@ fn area(path: String) -> Area {
     "/api/v1/skills" <> _ -> Skills
     "/api/v1/keys/{id}/notifications" -> Notifications
     "/api/v1/keys" <> _ -> Keys
+    "/api/v1/triggers" <> _ -> Triggers
     _ -> Rest
   }
 }
@@ -104,6 +107,10 @@ pub fn every_operation_on_notifications_answers_as_described_test() -> Nil {
   walk(Notifications)
 }
 
+pub fn every_operation_on_triggers_answers_as_described_test() -> Nil {
+  walk(Triggers)
+}
+
 pub fn every_other_operation_answers_as_described_test() -> Nil {
   walk(Rest)
 }
@@ -123,6 +130,7 @@ fn walk(wanted: Area) -> Nil {
     Skills -> openapi_skill_calls.skill_operation(of)
     Keys -> openapi_key_calls.key_operation(of)
     Notifications -> openapi_webhook_calls.webhook_operation(of)
+    Triggers -> openapi_trigger_calls.trigger_operation(of)
     Rest -> other_operation(of)
   }
 }

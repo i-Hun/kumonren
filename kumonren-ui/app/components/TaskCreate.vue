@@ -65,14 +65,20 @@ async function add() {
 </script>
 
 <template>
-  <form class="space-y-3" @submit.prevent="add">
-    <h2 class="text-lg font-semibold text-highlighted">New task</h2>
-    <UInput v-model="title" aria-label="Title" placeholder="Title" class="w-full" />
-    <UTextarea v-model="body" aria-label="Body" placeholder="What to do" class="w-full" />
-    <URadioGroup v-model="assignee" legend="Assignee" orientation="horizontal" :items="assignees" />
-    <PlanFields v-if="assignee === agent" v-model="plan" />
-    <UCheckboxGroup v-if="open.length" v-model="waitsFor" legend="Waits for" :items="open" />
-    <UButton type="submit" :loading="busy" :disabled="!title.trim()">Add task</UButton>
-    <p v-if="problem" role="alert" class="text-error">{{ problem }}</p>
-  </form>
+  <PageSection title="New task">
+    <form class="space-y-4" @submit.prevent="add">
+      <UInput v-model="title" aria-label="Title" placeholder="Title" class="w-full" />
+      <UTextarea v-model="body" aria-label="Body" placeholder="What to do" class="w-full" />
+      <URadioGroup
+        v-model="assignee"
+        legend="Assignee"
+        orientation="horizontal"
+        :items="assignees"
+      />
+      <PlanFields v-if="assignee === agent" v-model="plan" />
+      <UCheckboxGroup v-if="open.length" v-model="waitsFor" legend="Waits for" :items="open" />
+      <UButton type="submit" :loading="busy" :disabled="!title.trim()">Add task</UButton>
+      <ErrorNote v-if="problem" :text="problem" />
+    </form>
+  </PageSection>
 </template>

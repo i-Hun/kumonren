@@ -21,8 +21,7 @@ const asking = ref(false)
 const agreed = ref(false)
 const doneLine = ref<HTMLElement>()
 const problemLine = ref<HTMLElement>()
-const line = 'rounded-md outline-primary/25 focus-visible:outline-3'
-const pinned = `${line} sticky top-0 z-10 bg-default py-2`
+const pinned = 'sticky top-0 z-10 bg-default py-2'
 
 const decides = computed(() => session.administrator && !refused.value)
 const many = computed(() => (people.value?.length ?? 0) > 10)
@@ -137,7 +136,7 @@ useWhenSignedIn(open)
     >
       {{ done }}
     </p>
-    <p v-if="!decides && refused" ref="problemLine" role="alert" tabindex="-1" :class="line">
+    <p v-if="!decides && refused" ref="problemLine" role="alert" tabindex="-1">
       {{ onlyAdministrators }}
     </p>
     <p v-else-if="!decides">{{ onlyAdministrators }}</p>
@@ -157,20 +156,24 @@ useWhenSignedIn(open)
         tabindex="-1"
         :class="[pinned, 'text-error']"
       >
-        {{ problem }}
+        <UIcon
+          name="i-lucide-circle-alert"
+          class="mr-1.5 inline-block size-5 align-text-bottom"
+        />{{ problem }}
       </p>
       <template v-if="!people">
-        <UButton v-if="problem" color="neutral" variant="subtle" @click="tryAgain">
+        <UButton v-if="problem" color="neutral" variant="outline" @click="tryAgain">
           Try again
         </UButton>
         <p v-else role="status" class="text-center text-muted">Loading…</p>
       </template>
       <p v-if="people && !found.length">Nobody was found.</p>
-      <section v-if="waiting.length">
-        <h2 class="text-lg font-semibold text-highlighted">
+      <PageSection v-if="waiting.length">
+        <h2 class="flex items-center gap-2 text-lg font-semibold text-highlighted">
+          <UIcon name="i-lucide-hand" class="size-5 shrink-0 text-error" />
           Waiting for you ({{ waiting.length }})
         </h2>
-        <ul class="divide-y divide-default">
+        <ul class="divide-y divide-default border-y border-default">
           <PersonRow
             v-for="person in waiting"
             :key="person.id"
@@ -181,10 +184,9 @@ useWhenSignedIn(open)
             @shut-out="ask(person)"
           />
         </ul>
-      </section>
-      <section v-if="others.length">
-        <h2 v-if="waiting.length" class="text-lg font-semibold text-highlighted">Everybody else</h2>
-        <ul class="divide-y divide-default">
+      </PageSection>
+      <PageSection v-if="others.length" :title="waiting.length ? 'Everybody else' : undefined">
+        <ul class="divide-y divide-default border-y border-default">
           <PersonRow
             v-for="person in others"
             :key="person.id"
@@ -195,7 +197,7 @@ useWhenSignedIn(open)
             @shut-out="ask(person)"
           />
         </ul>
-      </section>
+      </PageSection>
       <UModal
         v-model:open="asking"
         :title="`Shut out ${asked?.name}?`"
@@ -205,7 +207,7 @@ useWhenSignedIn(open)
         :ui="{ title: 'wrap-anywhere', footer: 'justify-end' }"
       >
         <template #footer>
-          <UButton color="neutral" variant="subtle" @click="asking = false">Cancel</UButton>
+          <UButton color="neutral" variant="outline" @click="asking = false">Cancel</UButton>
           <UButton color="error" @click="shutOut">Shut out</UButton>
         </template>
       </UModal>

@@ -91,6 +91,7 @@ pub fn a_wrong_address_or_key_stops_the_hub_test() -> Nil {
 pub fn the_key_is_no_other_secret_test() -> Nil {
   use other <- list.each([
     "KUMONREN_TURN_KEY_OTHER", "LAUNCHER_TOKEN", "KUMONREN_MODEL_KEY",
+    "KUMONREN_MCP_SECRET_PREVIOUS",
   ])
   assert read([#(url, address), #(key, secret), #(other, secret)])
     == Error(Invalid(key))
