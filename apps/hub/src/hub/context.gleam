@@ -17,6 +17,7 @@ import hub/memory_setting
 import hub/message_intake
 import hub/model_profile.{type ModelProfile}
 import hub/model_setting
+import hub/observe
 import hub/reports
 import hub/web_ui
 import hub/webhook/report
@@ -193,6 +194,8 @@ pub type Context {
     /// The budget that all turns are paid from.
     account: String,
     period: String,
+    /// Counts errors of the model for the operator.
+    model_failed: fn(observe.ModelError, Int) -> Nil,
   )
 }
 
@@ -322,6 +325,7 @@ pub fn build(
     event_secret: config.event_secret,
     account:,
     period:,
+    model_failed: fn(_, _) { Nil },
   )
 }
 
