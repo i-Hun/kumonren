@@ -45,6 +45,11 @@ pub fn asks(autonomy: Autonomy, final final: Bool) -> Bool {
   }
 }
 
+/// Whether a person accepts what the agent did for a task of a team.
+pub fn needs_acceptance(autonomy: Autonomy) -> Bool {
+  autonomy != Full
+}
+
 /// The catalog of MCP servers with the questions of this level.
 pub fn catalog(db: pog.Connection, autonomy: Autonomy) -> mcp_hub.Catalog {
   mcp_hub.catalog(db) |> mcp_hub.asking(asks(autonomy, final: _))
