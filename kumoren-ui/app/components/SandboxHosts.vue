@@ -84,6 +84,9 @@ useWhenSignedIn(() => {
         <UButton color="neutral" variant="subtle" :disabled="busy" @click="save(null)">
           Reset the list
         </UButton>
+        <p class="w-full text-sm text-muted">
+          Saving an empty field closes the network: no host is allowed. Reset the list to remove it.
+        </p>
       </form>
     </template>
   </section>

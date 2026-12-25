@@ -19,6 +19,8 @@ import storage
 
 const changed = "sandbox.hosts.changed"
 
+const read_action = "sandbox.hosts.read"
+
 /// Whose list it is.
 pub type Scope {
   Company
@@ -44,11 +46,18 @@ pub type Failure {
   Database(storage.Failure)
 }
 
+/// A refused reading is recorded.
 pub fn read(
   ctx: Context,
   person: Person,
   scope: Scope,
 ) -> Result(Shown, Failure) {
+  let outcome = find(ctx, person, scope)
+  record_refusal(ctx, person, read_action, scope, outcome)
+  outcome
+}
+
+fn find(ctx: Context, person: Person, scope: Scope) -> Result(Shown, Failure) {
   let store = rights.postgres(ctx.db)
   use editing <- result.try(editing(store, person))
   use _ <- result.try(case scope, editing {
@@ -65,8 +74,7 @@ pub fn read(
   |> result.map(Shown(_, editing))
 }
 
-/// `None` takes the list away. A refusal is recorded without the name that the
-/// caller sent.
+/// `None` takes the list away. A refusal is recorded.
 pub fn change(
   ctx: Context,
   person: Person,
@@ -74,26 +82,39 @@ pub fn change(
   hosts: Option(List(String)),
 ) -> Result(Nil, Failure) {
   let outcome = store(ctx, person, scope, hosts)
+  record_refusal(ctx, person, changed, scope, outcome)
+  outcome
+}
+
+/// The name in the path is the text of the caller and is not kept.
+fn record_refusal(
+  ctx: Context,
+  person: Person,
+  action: String,
+  scope: Scope,
+  outcome: Result(value, Failure),
+) -> Nil {
   case outcome {
-    Error(NotAllowed) -> {
+    Error(NotAllowed)
+    | Error(Rights(rights.NotFound))
+    | Error(Rights(rights.Denied))
+    | Error(Rights(rights.Invalid(_))) -> {
       let target = case scope {
         Company -> "company"
         Team(_) -> "team"
       }
-      record.keep(
-        ctx,
-        record.action(
-          audit.Person(person.id),
-          None,
-          changed,
-          target,
-          audit.Denied,
-        ),
-      )
+      let who = audit.Person(person.id)
+      record.keep(ctx, record.action(who, None, action, target, audit.Denied))
     }
-    Ok(Nil) | Error(Rights(_)) | Error(Database(_)) -> Nil
+    Ok(_)
+    | Error(Rights(rights.TeamExists))
+    | Error(Rights(rights.RoleChanged))
+    | Error(Rights(rights.LastAdministrator))
+    | Error(Rights(rights.AdministratorExists))
+    | Error(Rights(rights.TryAgain))
+    | Error(Rights(rights.Failed(_)))
+    | Error(Database(_)) -> Nil
   }
-  outcome
 }
 
 fn key(scope: Scope) -> String {

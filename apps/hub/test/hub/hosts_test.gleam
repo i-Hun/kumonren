@@ -194,6 +194,8 @@ pub fn only_an_administrator_changes_a_list_test() -> Nil {
   assert put(context, path, ["pypi.org"]) == unknown
   assert reset(path) == unknown
   assert read("sandbox-hosts") == unknown
+  assert read("teams/no-such-team/sandbox-hosts") == unknown
+  assert read("teams/Not%20a%20team/sandbox-hosts") == unknown
   assert put(context, "sandbox-hosts", ["pypi.org"]) == unknown
   assert egress.find(db, scope) == Ok(None)
   assert egress.find(db, egress.company) == Ok(None)
@@ -219,6 +221,18 @@ pub fn only_an_administrator_changes_a_list_test() -> Nil {
     assert egress.find(db, egress.company) == Ok(None)
     assert put(context, "teams/no-such-team/sandbox-hosts", names) == unknown
   })
+  // A refused reading is recorded too, without the name that was sent.
+  let readings =
+    action_log_support.after(db, start)
+    |> action_log_support.named("sandbox.hosts.read")
+  assert list.map(readings, fn(entry) {
+      #(entry.action.target, entry.action.outcome)
+    })
+    == [
+      #("company", audit.Denied),
+      #("team", audit.Denied),
+      #("team", audit.Denied),
+    ]
   let entries =
     action_log_support.after(db, start)
     |> action_log_support.named("sandbox.hosts.changed")

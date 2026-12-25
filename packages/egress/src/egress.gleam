@@ -3,6 +3,7 @@
 //// is read anew for every operation of a sandbox, so a change needs no restart.
 
 import egress/lists/postgres as lists
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import pog
@@ -42,12 +43,12 @@ pub fn set(
 }
 
 /// What one operation may reach: the list of the team of the conversation, or
-/// that of the company, narrowed by what the agent names. `None` is the whole
-/// ceiling of the operator.
+/// that of the company, narrowed by what each of the agents names. `None` is the
+/// whole ceiling of the operator.
 pub fn allowed(
   db: pog.Connection,
   team team: Option(String),
-  agent agent: Option(List(String)),
+  agents agents: List(Option(List(String))),
 ) -> Result(Option(List(String)), storage.Failure) {
   use of_team <- result.try(case team {
     Some(team) -> find(db, team)
@@ -57,5 +58,5 @@ pub fn allowed(
     Some(_) -> Ok(of_team)
     None -> find(db, company)
   })
-  sandbox.both(of_scope, agent)
+  list.fold(agents, of_scope, sandbox.both)
 }

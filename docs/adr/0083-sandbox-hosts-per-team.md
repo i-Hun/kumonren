@@ -8,7 +8,7 @@ One list for the installation is too wide for most teams and too narrow for one.
 ## Decision
 - **The list of the operator is the ceiling.** `SANDBOX_HOSTS` and `launcher.hosts` stay, and nothing else adds to it.
 - **An administrator narrows it**, for a team or for the company, through the public API; the web UI has it on the pages of teams. Whoever manages a team sees its list. A team with a list has that one, any other conversation has the list of the company, and without either the ceiling holds. The lists are in `egress.list`, stored together with their entry in the action log.
-- **An agent may only narrow further**, with `hosts` in its file.
+- **An agent may only narrow further**, with `hosts` in its file. A part of a split ([ADR-0080](0080-split-work-among-executors.md)) reaches no host that the agent version of its lead does not name.
 - **The hub tells the launcher at every admission** of a command or a start, so a change holds for the next one. If the hub cannot read the list or the agent, nothing runs.
 - **One sandbox, several operations:** it gets only what all that run allow. Conversations of one person share a sandbox.
 - **Docker:** the launcher gives OpenShell a new policy and waits until the sandbox has loaded it.

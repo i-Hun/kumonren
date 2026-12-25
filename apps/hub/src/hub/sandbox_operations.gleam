@@ -18,6 +18,7 @@ import hub/context.{type Context}
 import hub/record
 import hub/reply
 import hub/sandbox_record
+import hub/split_rights
 import hub/turn_access
 import hub/written_agent
 import identity
@@ -163,7 +164,11 @@ fn hosts_of(
     written_agent.of(ctx, grant) |> result.replace_error(HostsUnknown),
   )
   let named = option.then(agent, fn(agent) { agent.hosts })
-  egress.allowed(ctx.db, team:, agent: named)
+  use lead <- result.try(
+    split_rights.hosts_of_lead(ctx, grant.session_id, grant.turn_id)
+    |> result.replace_error(HostsUnknown),
+  )
+  egress.allowed(ctx.db, team:, agents: [named, lead])
   |> result.map_error(fn(failure) {
     wisp.log_error("hosts of a sandbox: " <> string.inspect(failure))
     HostsUnknown
@@ -171,7 +176,7 @@ fn hosts_of(
 }
 
 /// The hosts of an operation that runs something: those of the team or the
-/// company, narrowed by the agent. Read at every operation, so a change holds
+/// company, narrowed by the agent and by that of its lead. Read at every operation, so a change holds
 /// for the next one. Without them nothing runs.
 fn require_hosts(
   ctx: Context,
