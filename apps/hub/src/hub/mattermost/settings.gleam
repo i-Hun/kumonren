@@ -1,5 +1,5 @@
-//// The settings of the chat bot, of Mattermost, Slack or Telegram. `hub/config` reads
-//// the environment and calls this with its reader.
+//// The settings of the chat bot, of Mattermost, Slack, Telegram or Discord.
+//// `hub/config` reads the environment and calls this with its reader.
 
 import gleam/bool
 import gleam/http
@@ -17,6 +17,8 @@ pub type Settings {
   Slack(app_token: String, bot_token: String)
   /// The token that BotFather gave the bot.
   Telegram(token: String)
+  /// The token of the bot of a Discord application.
+  Discord(token: String)
 }
 
 /// `name` is the setting that is wrong or missing.
@@ -40,6 +42,8 @@ const bot_token_name = "KUMONREN_SLACK_BOT_TOKEN"
 
 const telegram_name = "KUMONREN_TELEGRAM_TOKEN"
 
+const discord_name = "KUMONREN_DISCORD_TOKEN"
+
 /// All settings of one chat or none; an empty value counts as not set, because
 /// Compose passes those.
 pub fn read(
@@ -54,13 +58,18 @@ pub fn read(
   use mattermost <- result.try(read_mattermost(get(url_name), get(token_name)))
   use slack <- result.try(read_slack(get(app_token_name), get(bot_token_name)))
   use telegram <- result.try(read_telegram(get(telegram_name)))
-  case mattermost, slack, telegram {
-    Some(_), Some(_), _ -> Error(SecondChat(app_token_name))
-    Some(_), _, Some(_) | _, Some(_), Some(_) ->
-      Error(SecondChat(telegram_name))
-    Some(_), None, None -> Ok(mattermost)
-    None, Some(_), None -> Ok(slack)
-    None, None, _ -> Ok(telegram)
+  use discord <- result.try(read_discord(get(discord_name)))
+  let found =
+    option.values([
+      option.map(mattermost, fn(chat) { #(url_name, chat) }),
+      option.map(slack, fn(chat) { #(app_token_name, chat) }),
+      option.map(telegram, fn(chat) { #(telegram_name, chat) }),
+      option.map(discord, fn(chat) { #(discord_name, chat) }),
+    ])
+  case found {
+    [] -> Ok(None)
+    [#(_, chat)] -> Ok(Some(chat))
+    [_, #(name, _), ..] -> Error(SecondChat(name))
   }
 }
 
@@ -110,6 +119,24 @@ fn read_telegram(
           }
         _ -> Error(NotSuchToken(telegram_name))
       }
+  }
+}
+
+/// Three words with dots between them. It goes into a header of every call.
+fn read_discord(
+  token: Option(String),
+) -> Result(Option(Settings), SettingsError) {
+  case token {
+    None -> Ok(None)
+    Some(token) -> {
+      let parts = string.split(token, ".")
+      let usual =
+        list.length(parts) == 3 && list.all(parts, made_of(_, token_letters))
+      case usual {
+        True -> Ok(Some(Discord(token)))
+        False -> Error(NotSuchToken(discord_name))
+      }
+    }
   }
 }
 

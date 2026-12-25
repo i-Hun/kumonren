@@ -1,0 +1,12 @@
+-- The channels that were read, and from when on each is asked for what was
+-- written while nothing was delivered: from a minute before the last message
+-- that was read, and never more than a day back.
+select
+  channel_id,
+  coalesce(
+    greatest(
+      cursor_ms - 60000,
+      (extract(epoch from clock_timestamp()) * 1000)::bigint - 86400000),
+    0) as since_ms
+from mattermost.channel
+order by cursor_ms desc;
