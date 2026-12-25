@@ -45,4 +45,4 @@ docker run --rm -d -p 127.0.0.1:18888:8888 -e HINDSIGHT_API_LLM_PROVIDER=none \
 
 ## Consequences
 - Back up the records, not either derived index. After restore, rebuild before search. When switching away from Hindsight keep it reachable until the command confirms removal of the old index. See [backup](../BACKUP.md).
-- Re-embedding: new bank behind an alias. Recall latency budgets: [§8](https://github.com/i-Hun/kumonren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/08-memory-and-knowledge.md).
+- Re-embedding: new bank behind an alias. Recall latency: the 5 s bound above supersedes the recall budgets of §8.

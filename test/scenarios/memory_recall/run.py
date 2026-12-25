@@ -6,10 +6,10 @@ Usage: run.py check | fts [--json] | dense [--json]
 Protocol: the top 5 results for a question are compared with its `relevant`.
 Each item an engine returns maps to its source record, duplicates are dropped
 and the first 5 distinct records count.
-Metric: issue #70 and ADR-0020 propose precision@5. This set replaces it with
-recall@5 (hits / min(5, number of relevant)), because with 1 to 3 relevant
-records strict precision@5 cannot exceed 0.28 here. The owner accepts the
-replacement together with the threshold. A result is the mean over questions,
+Metric: recall@5 (hits / min(5, number of relevant)). It replaced precision@5
+of the first proposal, because with 1 to 3 relevant records strict precision@5
+cannot exceed 0.28 here. The owner accepted it in ADR-0020 with the threshold.
+A result is the mean over questions,
 overall and per question language, with p50 and p95 latency per query.
 In q06, q08, q21, q26, q33, q35, q44 and q47 every relevant record is in the
 other language than the question; full-text search can hardly match those.
