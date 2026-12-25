@@ -9,7 +9,7 @@ With [ADR-0063](0063-keys-of-persons.md) a person presses "Connect" once for eac
 - After the sign-in the hub leads the browser to the provider of each server that wants a key of this person, one after another. It is the flow of ADR-0063 with nobody pressing anything. A provider that trusts the company knows the browser already and sends it back at once.
 - This is the default. `"connect_at_sign_in": false` in the `key` of a server leaves it to the button.
 - Each server keeps its buttons. What a person disconnected stays so at later sign-ins until they connect it themselves.
-- Every sign-in passes all of them again: a key may end with the last session at the provider.
+- A key that still holds needs no browser: the hub renews it during the sign-in. When its provider refuses, as after the end of the last session there, the browser goes once more.
 - Each step is a page that leads on by itself, because browsers stop after some twenty redirects in a row. It has a link to go on without the server. A refusal or an error leads to the next one, and the session begins before the first step, so no provider keeps a person out.
 - Only a sign-in starts it: a signed cookie, which a link of another site cannot set.
 - Nothing knows about one product. A server whose own provider is the company's names it in its text, and gets a token of the company for this person and this client.
@@ -17,7 +17,7 @@ With [ADR-0063](0063-keys-of-persons.md) a person presses "Connect" once for eac
 ## What a provider needs
 - **GitLab:** `omniauth_auto_sign_in_with_provider` with the company's provider, and the application marked as trusted. Without the mark GitLab asks each person.
 - **A server that takes tokens of Keycloak:** a public client with S256 and the address of ADR-0063, and a mapper that puts the server into the audience. With `offline_access` in `scope` the key outlives the browser session.
-- **A provider that does not know the company** shows its own page at each sign-in. Such a server gets `"connect_at_sign_in": false`.
+- **A provider that does not know the company** shows its own page, at each sign-in until the person allows it or leaves the server out. `"connect_at_sign_in": false` spares them that.
 
 ## Alternatives
 - **Token exchange at the company's provider** (RFC 8693): no browser needed, but only servers that take its tokens gain from it. GitLab does not.
@@ -25,5 +25,5 @@ With [ADR-0063](0063-keys-of-persons.md) a person presses "Connect" once for eac
 - **Hidden frames:** sign-in pages refuse to be framed, and browsers keep cookies of other sites out.
 
 ## Consequences
-- A sign-in takes a moment longer with each server.
+- The first sign-in takes a moment longer with each server, a later one only when a key has ended.
 - A server published later is connected at the next sign-in, or with the button.

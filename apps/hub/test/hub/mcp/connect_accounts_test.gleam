@@ -137,11 +137,11 @@ fn connected(context: Context, cookies: Cookies) -> List(String) {
 }
 
 pub fn one_sign_in_connects_every_account_test() -> Nil {
-  use context, #(first, second, _) <- with_servers
   use #(begin, home) <- list.each([
     #("/login/company", "/"),
     #("/login/company?to=app", "/app/"),
   ])
+  use context, #(first, second, _) <- with_servers
   let #(next, cookies) = sign_in(context, begin)
   assert next == "/login/accounts"
   let #(page, cookies) = open(context, cookies, next)
@@ -161,6 +161,10 @@ pub fn one_sign_in_connects_every_account_test() -> Nil {
   // It is over: the same address does nothing more.
   let #(done, _) = open(context, cookies, "/login/accounts")
   assert location(done) == "/"
+  // The keys still hold, so the next sign-in leads to no provider.
+  let #(next, cookies) = sign_in(context, begin)
+  let #(done, _) = open(context, cookies, next)
+  assert location(done) == home
 }
 
 /// Its provider says no, or gives no answer and the person goes on.
@@ -254,7 +258,7 @@ pub fn a_sign_in_leaves_out_what_the_person_disconnected_test() -> Nil {
   let #(server, cookies) = first_of_sign_in()
   assert server == second
   connect(context, cookies, first)
-  assert first_of_sign_in().0 == first
+  assert connected(context, cookies) == [first]
 }
 
 pub fn without_servers_a_sign_in_ends_at_home_test() -> Nil {

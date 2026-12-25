@@ -27,7 +27,7 @@ pub fn a_person_sees_which_servers_want_their_key_test() -> Nil {
     "crm",
     "Customers and deals",
     connected: _,
-    at_sign_in: False,
+    at_sign_in: True,
   )
   let everything = catalog_support.everything
   // The other one has a key of the person that it does not use now.

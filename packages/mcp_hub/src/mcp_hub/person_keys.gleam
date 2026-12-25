@@ -3,6 +3,7 @@
 import gleam/option.{type Option}
 import gleam/result
 import mcp_hub/begin_sign_in/handler as begin_sign_in
+import mcp_hub/connect_next/handler as connect_next
 import mcp_hub/finish_sign_in/handler as finish_sign_in
 import mcp_hub/key_store/postgres
 import mcp_hub/list_connections/handler as list_connections
@@ -10,6 +11,12 @@ import mcp_hub/ports
 import mcp_hub/sign_in
 import pog
 import storage
+
+/// A server that a person passes right after their sign-in. `attempt` is for the
+/// cookie of the browser.
+pub type Next {
+  Next(server: String, attempt: String, address: String, tried: List(String))
+}
 
 pub type Operations {
   Operations(
@@ -22,6 +29,18 @@ pub type Operations {
     /// browser back. What the cookie of the browser keeps, and where it goes on.
     begin: fn(ports.Catalog, List(String), String, String, String) ->
       Result(Option(#(String, String)), storage.Failure),
+    /// The same for the next server after the sign-in to the hub: scopes, person,
+    /// the servers that had their turn, and the address up to the name of a server.
+    /// Problems of other servers go to the last argument.
+    next: fn(
+      ports.Catalog,
+      ports.Keys,
+      List(String),
+      String,
+      List(String),
+      String,
+      fn(String) -> Nil,
+    ) -> Result(Option(Next), storage.Failure),
     /// Ends it: scopes, server, person and address as before, then what the browser
     /// brought back, which is the cookie, `state` and `code`. A word for the screen:
     /// `connected`, `attempt_refused`, `provider_refused` or `provider_silent`.
@@ -45,7 +64,7 @@ pub type Operations {
 }
 
 pub const operations =
-  Operations(list:, begin:, finish:, disconnect:, forget:, forget_all:)
+  Operations(list:, begin:, next:, finish:, disconnect:, forget:, forget_all:)
 
 fn list(
   store: ports.Catalog,
@@ -70,6 +89,26 @@ fn begin(
   |> begin_sign_in.handle(store, _)
   |> result.map(
     option.map(_, fn(begun) { #(sign_in.to_text(begun.0), begun.1) }),
+  )
+  |> result.map_error(failure)
+}
+
+fn next(
+  store: ports.Catalog,
+  keys: ports.Keys,
+  scopes: List(String),
+  person: String,
+  tried: List(String),
+  callback: String,
+  report: fn(String) -> Nil,
+) -> Result(Option(Next), storage.Failure) {
+  connect_next.Command(scopes:, person:, tried:, callback:)
+  |> connect_next.handle(store, keys, _, report)
+  |> result.map(
+    option.map(_, fn(next) {
+      let connect_next.Next(server:, attempt:, address:, tried:) = next
+      Next(server:, attempt: sign_in.to_text(attempt), address:, tried:)
+    }),
   )
   |> result.map_error(failure)
 }
