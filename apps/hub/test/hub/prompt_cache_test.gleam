@@ -61,7 +61,7 @@ fn caching_hub(db: pog.Connection, counts: String) -> Context {
     ])
   let assert Ok(route) =
     route_setting.read(
-      dict.get(settings, _),
+      fn(name) { dict.get(settings, name) |> option.from_result },
       context.route,
       input_tokens: context.input_tokens,
     )

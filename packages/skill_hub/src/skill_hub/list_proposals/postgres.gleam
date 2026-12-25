@@ -9,6 +9,7 @@ import skill_hub/domain
 import skill_hub/list_proposals/sql
 import skill_hub/postgres as shared
 
+/// The oldest first, decided ones too.
 pub fn list(
   db: pog.Connection,
   scopes: List(String),

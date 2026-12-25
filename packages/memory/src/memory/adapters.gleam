@@ -9,6 +9,7 @@ import memory/ports
 import memory/share_record/postgres as share_record
 import pog
 
+/// Every step checks the access again, together with its change.
 pub fn postgres(db: pog.Connection) -> ports.Store {
   ports.Store(
     add: fn(person, record_id, text, turn) {

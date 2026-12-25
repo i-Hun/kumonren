@@ -46,14 +46,14 @@ pub fn advance(request: Request, ctx: Context) -> Response {
 
 fn next(request: Request, ctx: Context, person: Person) -> Response {
   case connect_run.read(request, ctx) {
-    Error(Nil) -> {
+    None -> {
       let home = case request.method == Post {
         True -> attempt_cookie.NewInterface
         False -> attempt_cookie.OldPages
       }
       destination(request, None, attempt_cookie.first_page(home))
     }
-    Ok(run) ->
+    Some(run) ->
       case ctx.mcp {
         Some(McpTools(callback: Some(callback), catalog:, keys:, ..)) ->
           go_on(request, ctx, person, run, #(catalog, keys, callback))

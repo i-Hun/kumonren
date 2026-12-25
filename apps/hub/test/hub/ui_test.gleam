@@ -179,7 +179,7 @@ pub fn comparison_test() -> Nil {
   let assert Ok([_, delivered]) =
     sessions.read_session(ctx.turns, session_id: id)
   assert delivered.turn == option.None
-    && delivered.correction_read == option.Some(True)
+    && delivered.correction == option.Some(sessions.Read)
   let page = get(path, user)
   let assert Ok(csp) = response.get_header(page, "content-security-policy")
   assert csp

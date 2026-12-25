@@ -28,7 +28,7 @@ pub type Received {
 type Trouble {
   Refuse(reason: String)
   /// A later pass may have more luck.
-  Later
+  Later(log.Postponed)
 }
 
 /// Keeps the files of a post in its conversation. A repeat keeps nothing twice,
@@ -39,7 +39,7 @@ pub fn receive(
   post: Post,
   session_id: String,
   person: String,
-) -> Result(Received, Nil) {
+) -> Result(Received, log.Postponed) {
   let received = case post.files, access.sandbox(context) {
     [], _ -> Ok(post.message)
     _, None -> Error(Refuse("the agent has no sandbox here to open files."))
@@ -53,7 +53,7 @@ pub fn receive(
   case received {
     Ok(text) -> Ok(Received(text))
     Error(Refuse(reason:)) -> Ok(Refused(reason))
-    Error(Later) -> Error(Nil)
+    Error(Later(postponed)) -> Error(postponed)
   }
 }
 
@@ -79,16 +79,17 @@ fn keep(
 ) -> Result(files.File, Trouble) {
   let unreadable = refuse(file, "cannot be read")
   let waited_ms = context.clock.now() * 1000 - post.create_at
-  let in_time = fn(trouble) {
+  let in_time = fn(trouble, postponed) {
     case waited_ms > patience_ms {
       True -> trouble
-      False -> Later
+      False -> Later(postponed)
     }
   }
   use found <- result.try(
     bot.api.file(file.id)
+    |> result.map_error(mattermost.api_failure_to_string)
     |> log.failed("a file")
-    |> result.replace_error(in_time(unreadable)),
+    |> result.map_error(in_time(unreadable, _)),
   )
   use content <- result.try(option.to_result(found, unreadable))
   files.attach(
@@ -106,7 +107,7 @@ fn keep(
       files.InvalidName -> refuse(file, "has no usable name")
       files.NoRoom ->
         refuse(file, "has no room, because your files take 1 GB: delete some")
-      files.TryAgain -> in_time(refuse(file, "could not be kept"))
+      files.TryAgain -> in_time(refuse(file, "could not be kept"), log.Waiting)
       files.Failed(_) -> {
         let _ = log.failed(Error(refusal), "a file")
         refuse(file, "could not be kept")
@@ -132,7 +133,9 @@ pub fn send(
     |> list.filter(fn(file) { file.turn_id == Some(turn_id) })
   let post = fn(text, ids) {
     case allowed() {
-      True -> bot.api.send(message.channel_id, text, ids)
+      True ->
+        bot.api.send(message.channel_id, text, ids)
+        |> result.map_error(mattermost.api_failure_to_string)
       False -> Error("the account is no longer theirs")
     }
     |> log.failed("the files of a result")
@@ -146,7 +149,7 @@ pub fn send(
       // `partition` turns the order around.
       let posted = ids == [] || post("", list.reverse(ids)) == Ok(Nil)
       case posted {
-        True -> list.reverse(missing)
+        True -> list.reverse(missing) |> list.map(fn(file) { file.name })
         False -> list.map(chunk, fn(file) { file.name })
       }
     })
@@ -163,26 +166,32 @@ pub fn send(
   Nil
 }
 
-/// The id that a post takes, or the name of a file that has none.
+/// A file that did not get to Mattermost.
+type NotUploaded {
+  NotUploaded(name: String)
+}
+
+/// The id that a post takes.
 fn upload(
   context: Context,
   bot: Mattermost,
   message: Message,
   file: files.File,
-) -> Result(String, String) {
-  let id = {
-    use found <- result.try(
-      files.read(
-        context.db,
-        context.bucket,
-        session_id: message.session_id,
-        file_id: file.id,
-      )
-      |> log.failed("a file"),
+) -> Result(String, NotUploaded) {
+  let missing = NotUploaded(name: file.name)
+  use found <- result.try(
+    files.read(
+      context.db,
+      context.bucket,
+      session_id: message.session_id,
+      file_id: file.id,
     )
-    use whole <- result.try(option.to_result(found, Nil))
-    bot.api.upload(message.channel_id, whole.name, whole.content)
     |> log.failed("a file")
-  }
-  result.replace_error(id, file.name)
+    |> result.replace_error(missing),
+  )
+  use whole <- result.try(option.to_result(found, missing))
+  bot.api.upload(message.channel_id, whole.name, whole.content)
+  |> result.map_error(mattermost.api_failure_to_string)
+  |> log.failed("a file")
+  |> result.replace_error(missing)
 }

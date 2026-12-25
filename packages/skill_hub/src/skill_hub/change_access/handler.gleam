@@ -5,16 +5,19 @@ import gleam/result
 import skill_hub/domain
 import skill_hub/ports
 
+/// `seen` is the number of the last change that the person saw, 0 without one.
 pub type Command {
   Command(
     skill: domain.Key,
     with: String,
-    given: Bool,
+    grant: domain.Grant,
     seen: Int,
     person: String,
   )
 }
 
+/// Only the owner may do it. The same change of the same person again is
+/// `Repeated`.
 pub fn handle(
   store: ports.Store(refusal),
   command: Command,
@@ -25,7 +28,7 @@ pub fn handle(
   use _ <- result.try(
     store.owned(command.skill) |> result.map_error(domain.Refused),
   )
-  change(store, command, again: True)
+  change(store, command, FirstLook)
 }
 
 fn checked(command: Command) -> Result(Nil, domain.Refusal(refusal)) {
@@ -42,29 +45,35 @@ fn checked(command: Command) -> Result(Nil, domain.Refusal(refusal)) {
   domain.check_identifier(person, "person")
 }
 
+type Look {
+  FirstLook
+  SecondLook
+}
+
 /// Two people may write the same number at once. The slower one looks again:
 /// now the last change is there, so the second look always decides.
 fn change(
   store: ports.Store(refusal),
   command: Command,
-  again again: Bool,
+  look: Look,
 ) -> Result(domain.Outcome, domain.Refusal(refusal)) {
-  let Command(skill:, with:, given:, seen:, person:) = command
+  let Command(skill:, with:, grant:, seen:, person:) = command
   use last <- result.try(
     store.last_access(skill, with) |> result.map_error(domain.Refused),
   )
-  use outcome <- result.try(domain.change_access(last, given:, seen:, person:))
+  use outcome <- result.try(domain.change_access(last, grant:, seen:, person:))
   use <- bool.guard(when: outcome == domain.Repeated, return: Ok(outcome))
   use written <- result.try(
     store.add_access(
       skill,
-      ports.NewAccess(with:, number: seen + 1, given:, person:),
+      ports.NewAccess(with:, number: seen + 1, grant:, person:),
     )
     |> result.map_error(domain.Refused),
   )
-  case written, again {
-    True, _ -> Ok(domain.Done)
-    False, True -> change(store, command, again: False)
-    False, False -> Error(domain.AccessChanged)
+  case written, look {
+    ports.AccessWritten, FirstLook | ports.AccessWritten, SecondLook ->
+      Ok(domain.Done)
+    ports.NumberTaken, FirstLook -> change(store, command, SecondLook)
+    ports.NumberTaken, SecondLook -> Error(domain.AccessChanged)
   }
 }

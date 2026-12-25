@@ -5,6 +5,7 @@
 import gleam/option.{type Option}
 import memory/domain
 
+/// Why the store did not do a step.
 pub type StoreError {
   /// A rule refused the call. Nothing was written.
   Refused(domain.Refusal)
@@ -19,14 +20,17 @@ pub type Named {
   Named(person: String, place: domain.Place, record_id: String)
 }
 
+/// `copy_id` becomes the id of the copy, unless the team has one already.
 pub type NewShare {
   NewShare(person: String, record_id: String, team: String, copy_id: String)
 }
 
+/// The id of the copy that the team has now.
 pub type Copy {
   Copy(record_id: String, step: domain.Step)
 }
 
+/// The person comes first in every call: the store checks their access itself.
 pub type Store {
   Store(
     /// Person, id, text and the turn in which their agent wrote it, if it did.
@@ -83,6 +87,7 @@ pub type Engine {
   )
 }
 
+/// The error of an engine as one of the store, with the name of the engine.
 pub fn engine_failed(engine: Engine, error: EngineError) -> StoreError {
   let name = "engine " <> engine.name <> ": "
   case error {
@@ -97,6 +102,7 @@ pub type IndexState {
   IndexState(engine: Option(String), stage: domain.Stage)
 }
 
+/// What a search reads beside the engine.
 pub type SearchStore {
   SearchStore(
     /// The scopes that the person may search at this moment.
@@ -114,23 +120,30 @@ pub type Lease {
   Lease(holder: String, state: IndexState)
 }
 
+/// Whether the lease was still held when a step was asked for. Nothing was done
+/// when it was lost.
+pub type Hold {
+  Held
+  Lost
+}
+
 /// A record whose entry is out of date. `document` is `None` when the record is
 /// gone.
 pub type Change {
   Change(record_id: String, version: Int, document: Option(Document))
 }
 
+/// What keeps the state of the index and the list of changes.
 pub type IndexStore {
   IndexStore(
     /// `None`: somebody else has the lease.
     take: fn() -> Result(Option(Lease), StoreError),
-    /// `False`, here, in `start` and in `fill`: the lease was lost.
-    renew: fn(Lease) -> Result(Bool, StoreError),
+    renew: fn(Lease) -> Result(Hold, StoreError),
     release: fn(Lease) -> Result(Nil, StoreError),
     /// Gives the index to the engine with this name, `Empty`.
-    start: fn(Lease, String) -> Result(Bool, StoreError),
+    start: fn(Lease, String) -> Result(Hold, StoreError),
     /// From `Empty` to `Filling`: marks every record as changed.
-    fill: fn(Lease, String) -> Result(Bool, StoreError),
+    fill: fn(Lease, String) -> Result(Hold, StoreError),
     /// At most so many changes that were not refused: first those of deleted
     /// records, then the oldest.
     changes: fn(Int) -> Result(List(Change), StoreError),

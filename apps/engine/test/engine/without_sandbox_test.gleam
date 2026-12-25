@@ -1,6 +1,7 @@
 //// A turn of the personal agent on an installation without a launcher: it has
 //// the tools that the hub serves and no others.
 
+import agent_loop
 import engine/fake_hub
 import engine/hub_client.{type Call}
 import engine/launcher
@@ -76,12 +77,12 @@ fn run(
         ..personal_script.claimed,
         profile:,
         sandbox: None,
-        sees_images: True,
+        vision: hub_client.SeesImages,
         tools: hub_tools,
       ),
       model_pause_ms: 0,
       stop_limit_ms: 0,
-      finish_batches: False,
+      steer_policy: agent_loop.skip_batches,
       draining: fn() { False },
     )
   assert personal_script.received(connected) == []
@@ -94,7 +95,7 @@ fn run(
 
 fn no_launcher() -> launcher.Launcher {
   launcher.over(
-    fn(_) { Error(Nil) },
+    fn(_) { fake_hub.no_reply },
     hub_client.Sandbox("", "", "", hub_client.Kept),
   )
 }

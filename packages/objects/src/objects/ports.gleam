@@ -3,6 +3,7 @@
 
 import gleam/option.{type Option}
 
+/// Why a step was not done.
 pub type Failure {
   /// Not done, or the outcome is unknown. Safe to try again.
   Unavailable
@@ -10,6 +11,7 @@ pub type Failure {
   Defect(detail: String)
 }
 
+/// Where the objects are.
 pub type Bucket {
   Bucket(
     put: fn(String, BitArray) -> Result(Nil, Failure),

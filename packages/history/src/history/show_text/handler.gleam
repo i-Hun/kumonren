@@ -6,6 +6,7 @@ import gleam/result
 import history/domain.{type TextPart}
 import history/ports.{type HistoryStore}
 
+/// Why no part was added or read.
 pub type Refusal {
   Rejected(domain.Invalid)
   TryAgain

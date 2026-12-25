@@ -24,6 +24,8 @@ add KUMOREN_CONTEXT_TOKENS 32000
 add KUMOREN_BUDGET_MICRO 1000000
 add KUMOREN_TURN_LIMIT_MICRO 100000
 add KUMOREN_TURN_REQUEST_LIMIT 12
+# Hosts at which programs may hear of their turns. This one is the stand-in too.
+add KUMOREN_WEBHOOK_HOSTS provider:8080
 # Agents ask nobody before they change, send or delete something through a tool.
 # `reversible`: they ask before what cannot be taken back. `read`: before each
 # change too. The marks of the tools say which is which (docs/adr/0079-autonomy.md).

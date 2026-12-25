@@ -5,10 +5,12 @@ import sessions/domain
 import sessions/ports.{type StoreError, type TurnStore}
 import sessions/refusal.{type Refusal}
 
+/// The session comes along, so nobody stops a turn of another one by its id.
 pub type Command {
   Command(session_id: String, turn_id: String)
 }
 
+/// Stops a turn that nobody holds at once and asks the engine of any other.
 pub fn handle(
   store: TurnStore,
   command: Command,

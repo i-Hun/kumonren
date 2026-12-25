@@ -43,6 +43,7 @@ type Work {
   Work(
     through: Int,
     source: List(history.Message),
+    user_words: List(String),
     bytes: Int,
     evidence: String,
     sequence: Int,
@@ -61,7 +62,7 @@ pub fn run(
   ask: Ask,
 ) -> Response {
   case handoff.tools(input) {
-    Error(Nil) -> reply.problem("invalid_input", 422)
+    Error(_) -> reply.problem("invalid_input", 422)
     Ok(tools) -> {
       let route = handoff.route(ctx, grant)
       let receipt =
@@ -86,7 +87,7 @@ pub fn run(
                     work,
                     session_summary.fit(text, work.bytes),
                   )
-                Error(Nil) -> reply.problem("invalid_reply", 422)
+                Error(_) -> reply.problem("invalid_reply", 422)
               }
             }
             case work.warm {
@@ -94,9 +95,16 @@ pub fn run(
               Some(request) -> {
                 let warm = models.scoped(route, scope, request.prefix)
                 use output <- ask(warm_key(work.through), request.input, warm)
-                case handoff.validate(output, work.source, work.bytes) {
+                case
+                  handoff.validate(
+                    output,
+                    work.source,
+                    work.user_words,
+                    work.bytes,
+                  )
+                {
                   Ok(text) -> publish(ctx, order, work, text)
-                  Error(Nil) -> fallback()
+                  Error(_) -> fallback()
                 }
               }
             }
@@ -210,10 +218,52 @@ fn prepare(
           |> result.map_error(EventRefused)
       })
       use <- bool.guard(warm == None && sent, unsafe)
-      Ok(Pay(Work(through, source, room, evidence, list.length(rows), warm)))
+      let words = case warm {
+        None -> []
+        Some(_) -> user_words(events, through)
+      }
+      Ok(
+        Pay(Work(
+          through,
+          source,
+          words,
+          room,
+          evidence,
+          list.length(rows),
+          warm,
+        )),
+      )
     }
     history.Ready(..) | history.Summarize(..) | history.TooLarge(..) -> unsafe
   }
+}
+
+/// The opening stays verbatim. Look through earlier checkpoints to the
+/// original journal, never treating a generated retelling as a correction.
+fn user_words(events: List(history.Recorded), through: Int) -> List(String) {
+  let later =
+    list.drop_while(events, fn(row) {
+      case row.event {
+        history.Said(history.System(_)) | history.Said(history.User(_)) -> True
+        history.Said(history.ModelReply(..))
+        | history.Said(history.ToolResult(..))
+        | history.Compacted(_)
+        | history.CallStarted(_)
+        | history.CallHeld(_) -> False
+      }
+    })
+  list.fold_until(later, [], fn(words, row) {
+    use <- bool.guard(row.sequence > through, list.Stop(words))
+    case row.event {
+      history.Said(history.User(text)) -> list.Continue([text, ..words])
+      history.Said(history.System(_))
+      | history.Said(history.ModelReply(..))
+      | history.Said(history.ToolResult(..))
+      | history.Compacted(_)
+      | history.CallStarted(_)
+      | history.CallHeld(_) -> list.Continue(words)
+    }
+  })
 }
 
 fn unavailable(reason: storage.Failure) -> NotRecorded {

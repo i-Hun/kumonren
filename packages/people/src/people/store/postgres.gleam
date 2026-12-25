@@ -37,13 +37,13 @@ pub fn store(
         database.seconds(asking_limit),
         database.seconds(domain.confirm_limit),
       )
-      |> database.found
+      |> database.changed(yes: ports.ThisRequest, no: ports.AnotherRequest)
     },
     stop_asking: fn(id) { sql.stop_asking(db, id) |> database.done },
     confirm: fn(session, name) {
       let ports.NewSession(id:, refresh_token:) = session
       sql.confirm_session(db, id, option.unwrap(refresh_token, <<>>), name)
-      |> database.found
+      |> database.changed(yes: ports.Kept, no: ports.SessionGone)
     },
     refuse: fn(id) {
       use tx <- database.together(scope)
@@ -58,24 +58,25 @@ pub fn store(
       use tx <- database.together(scope)
       sign_out(tx, id)
     },
-    set_disabled: fn(person_id, disabled) {
+    set_account: fn(person_id, account) {
       use tx <- database.together(scope)
-      use known <- result.try(
-        sql.set_disabled(tx, person_id, disabled) |> database.found,
+      use change <- result.try(
+        sql.set_disabled(tx, person_id, account == domain.Disabled)
+        |> database.changed(yes: ports.AccountChanged, no: ports.NoSuchPerson),
       )
       use _ <- result.try(sql.end_sessions_of(tx, person_id) |> database.done)
       use _ <- result.try(sql.forget_grant_of(tx, person_id) |> database.done)
-      use _ <- result.map(case known {
-        True -> {
-          let name = case disabled {
-            True -> "person.disabled"
-            False -> "person.enabled"
+      use _ <- result.map(case change {
+        ports.AccountChanged -> {
+          let name = case account {
+            domain.Disabled -> "person.disabled"
+            domain.Enabled -> "person.enabled"
           }
           database.record(tx, audit.Installation, name, person_id, audit.Done)
         }
-        False -> Ok(Nil)
+        ports.NoSuchPerson -> Ok(Nil)
       })
-      known
+      change
     },
     read_person: read_person(db, _),
     list_people: fn() { list_people(db) },
@@ -83,11 +84,15 @@ pub fn store(
   )
 }
 
-fn use_attempt(db: pog.Connection, id: String) -> Result(Bool, StoreError) {
+fn use_attempt(
+  db: pog.Connection,
+  id: String,
+) -> Result(ports.Return, StoreError) {
   // Twice the life of its cookie, so a row outlives every copy of the cookie.
   let old = database.seconds(2 * domain.attempt_limit)
   use _ <- result.try(sql.forget_attempts(db, old) |> database.done)
-  sql.use_attempt(db, id) |> database.found
+  sql.use_attempt(db, id)
+  |> database.changed(yes: ports.FirstReturn, no: ports.RepeatedReturn)
 }
 
 /// Sessions that are over and that no request will end any more.
@@ -163,7 +168,7 @@ fn read_session(
           subject: row.subject,
           name: row.name,
         ),
-        disabled: row.disabled,
+        account: account(row.disabled),
         age: row.age,
         idle: row.idle,
         unconfirmed: row.unconfirmed,
@@ -249,7 +254,7 @@ fn read_person(
             subject: row.subject,
             name: row.name,
           ),
-          disabled: row.disabled,
+          account: account(row.disabled),
           vouched: case row.refused {
             True -> None
             False -> Some(row.vouched)
@@ -270,11 +275,18 @@ fn list_people(db: pog.Connection) -> Result(List(ports.Known), StoreError) {
         subject: row.subject,
         name: row.name,
       ),
-      disabled: row.disabled,
+      account: account(row.disabled),
       vouched: case row.refused {
         True -> None
         False -> Some(row.vouched)
       },
     )
   })
+}
+
+fn account(disabled: Bool) -> domain.Account {
+  case disabled {
+    True -> domain.Disabled
+    False -> domain.Enabled
+  }
 }

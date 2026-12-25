@@ -15,11 +15,16 @@ import models/ports.{type Image}
 /// tool result shows them too.
 const label_characters = 12
 
-/// `Error(Nil)` when an image that the input names is missing.
+/// The request brings no image of a name that its input has.
+pub type MissingImage {
+  MissingImage(name: String)
+}
+
+/// A stream is asked for only when somebody watches the text.
 pub fn encode(
   wanted: ports.Request,
   asked: input.Input,
-) -> Result(String, Nil) {
+) -> Result(String, MissingImage) {
   let marked = case wanted.cache_hints {
     // An appended handoff must not move an existing cache marker.
     True -> marks(input.prefix_messages(wanted.input))
@@ -93,7 +98,7 @@ fn marks(asked: List(input.Message)) -> List(Int) {
 fn messages(
   asked: List(#(input.Message, Bool)),
   images: Dict(String, Image),
-) -> Result(List(Json), Nil) {
+) -> Result(List(Json), MissingImage) {
   let #(results, rest) =
     list.split_while(asked, fn(pair) {
       case pair.0 {
@@ -106,7 +111,9 @@ fn messages(
       input.Input(messages: list.map(results, fn(pair) { pair.0 }), tools: []),
     )
     |> list.try_map(fn(name) {
-      dict.get(images, name) |> result.map(image_parts(name, _))
+      dict.get(images, name)
+      |> result.map(image_parts(name, _))
+      |> result.replace_error(MissingImage(name:))
     }),
   )
   let shown = case shown {

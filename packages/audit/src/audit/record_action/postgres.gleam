@@ -8,6 +8,8 @@ import gleam/result
 import pog
 import storage
 
+/// Adds one row. Through a transaction it is stored with the change of the
+/// caller.
 pub fn insert(
   db: pog.Connection,
   action: domain.Action,

@@ -28,6 +28,8 @@ type Plan {
   Pay(through: Int, input: String, bytes: Int)
 }
 
+/// `ask` sends the paid request. It runs without a lock, so the plan is checked
+/// again before the summary is saved.
 pub fn run(
   context: Context,
   grant: identity.Grant,

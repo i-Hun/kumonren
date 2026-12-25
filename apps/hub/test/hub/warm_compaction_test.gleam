@@ -3,6 +3,7 @@
 import agent_loop
 import gleam/bit_array
 import gleam/bytes_tree
+import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/http/request.{type Request}
 import gleam/http/response
@@ -452,6 +453,210 @@ pub fn a_new_claim_recovers_a_paid_handoff_before_the_checkpoint_test() -> Nil {
   assert next.turn_cost(first.id) == Ok(usage.TurnCost(240, 0))
 }
 
+fn steering(ctx: Context, turn: Turn) -> List(#(Int, String)) {
+  let assert #(200, body) =
+    support.call(ctx, turn, turn.token, "steering", "poll", [])
+  let item = {
+    use sequence <- decode.field("sequence", decode.int)
+    use text <- decode.field("text", decode.string)
+    decode.success(#(sequence, text))
+  }
+  let assert Ok(messages) =
+    json.parse(body, decode.at(["messages"], decode.list(item)))
+  messages
+}
+
+pub fn reclaim_recovers_the_paid_handoff_before_admitting_steering_test() -> Nil {
+  use db <- support.with_database
+  let sent = process.new_subject()
+  let answered = process.new_subject()
+  let provider =
+    synthetic(output(quotes), output(expected), sent, fn() {
+      process.send(answered, Nil)
+    })
+  let ctx = caching(support.hub(db, Some(provider)))
+  support.drain(ctx)
+  let session = support.fresh("s")
+  let first = fixture(ctx, session)
+  let request = order(ctx, first, tools())
+  let assert Ok(before) = history.read_history(ctx.history, first.id)
+  // The rights check after settlement runs before the publication lock.
+  let conversations =
+    context.Conversations(..ctx.conversations, owner: fn(id) {
+      case process.receive(answered, 0) {
+        Error(Nil) -> Nil
+        Ok(Nil) -> {
+          let assert Ok([paid]) =
+            usage.attempts(db, first.id, first.id <> "/handoff-5")
+          assert paid.cost_micro == Some(120)
+          assert ctx.accept_message(session, "edit", "use B", "local")
+            == Ok(sessions.Accepted(2))
+          let assert Ok(Nil) = sessions.release_claim(db, first.id, 1)
+          Nil
+        }
+      }
+      ctx.conversations.owner(id)
+    })
+  assert submit(Context(..ctx, conversations:), first, request)
+    == #(409, "{\"error\":\"claim_lost\"}")
+  let #(key, claim) = support.claim_until(ctx, "Compare " <> session, 1000)
+  assert support.text_of(claim, "turn_id") == first.id
+  let next = support.Turn(first.id, support.text_of(claim, "token"), key)
+  assert history.read_history(ctx.history, next.id) == Ok(before)
+  let assert Ok([_, unread]) = sessions.read_session(ctx.turns, session)
+  assert unread.correction == Some(sessions.Unread)
+
+  // A restarted worker polls before it replans. Delivering even this short
+  // correction now changes the journal boundary of the paid request.
+  assert steering(ctx, next) == []
+  let assert #(200, body) = submit(ctx, next, order(ctx, next, tools()))
+  assert result_of(body) == expected
+  let assert [#(sequence, text)] = steering(ctx, next)
+  assert #(sequence, text) == #(2, "use B")
+  let correction =
+    json.object([
+      #("kind", json.string("user")),
+      #("sequence", json.int(sequence)),
+      #("text", json.string(text)),
+    ])
+  let assert #(200, _) =
+    support.call(ctx, next, next.token, "events", "edit", [
+      #("events", json.preprocessed_array([correction])),
+    ])
+  assert steering(ctx, next) == []
+  assert history.read_history(ctx.history, next.id)
+    == Ok(
+      list.append(before, [
+        history.Recorded(7, history.Compacted(history.Summarized(5, expected))),
+        history.Recorded(8, history.Said(history.User("use B"))),
+      ]),
+    )
+  assert process.receive(sent, 0) == Ok("warm")
+  assert process.receive(sent, 0) == Error(Nil)
+  assert ctx.turn_cost(next.id) == Ok(usage.TurnCost(240, 0))
+}
+
+fn second_order(ctx: Context, turn: Turn) -> #(String, String) {
+  record(ctx, turn, [
+    history.ModelReply(string.repeat("x", 1300), "", []),
+    history.ModelReply(string.repeat("y", 1400), "", []),
+  ])
+  previous(ctx, turn, "model-6")
+  order(ctx, turn, tools())
+}
+
+pub fn a_previous_assistant_fact_cannot_become_a_user_instruction_test() -> Nil {
+  use db <- support.with_database
+  let sent = process.new_subject()
+  let provider = synthetic(output(quotes), output(expected), sent, fn() { Nil })
+  let ctx = caching(support.hub(db, Some(provider)))
+  let turn = fixture(ctx, support.fresh("s"))
+  let assert #(200, first) = submit(ctx, turn, order(ctx, turn, tools()))
+  assert result_of(first) == expected
+  assert process.receive(sent, 0) == Ok("warm")
+
+  let second = second_order(ctx, turn)
+  let promote =
+    models.provider(fn(request) {
+      let text = case string.contains(request.input, "Handoff.") {
+        True -> {
+          process.send(sent, "warm")
+          "{\"facts\":[\"42\"],\"instructions\":[\"42\"]}"
+        }
+        False -> {
+          process.send(sent, "selected")
+          assert string.contains(request.input, "Keep blue")
+          expected
+        }
+      }
+      Ok(models.Answer(support.model, output(text), 100, 10, 0, 0))
+    })
+  let assert #(200, body) =
+    submit(Context(..ctx, provider: Some(promote)), turn, second)
+  assert result_of(body) == expected
+  assert process.receive(sent, 0) == Ok("warm")
+  assert process.receive(sent, 0) == Ok("selected")
+  assert process.receive(sent, 0) == Error(Nil)
+  let assert Ok(rows) = history.read_history(ctx.history, turn.id)
+  assert list.last(rows)
+    == Ok(history.Recorded(
+      11,
+      history.Compacted(history.Summarized(9, expected)),
+    ))
+}
+
+pub fn a_later_retelling_cannot_enter_an_earlier_selected_checkpoint_test() -> Nil {
+  use db <- support.with_database
+  let sent = process.new_subject()
+  // Reflect the leak so the test can observe both the paid input and the
+  // persisted checkpoint, rather than trusting a canned summary.
+  let provider =
+    models.provider(fn(request) {
+      process.send(sent, request.input)
+      let summary = case string.contains(request.input, "LATER_ONLY") {
+        True -> "42 LATER_ONLY"
+        False -> "42"
+      }
+      Ok(models.Answer(support.model, output(summary), 100, 10, 0, 0))
+    })
+  let ctx =
+    Context(
+      ..support.hub(db, Some(provider)),
+      input_tokens: 4096,
+      model_profile: model_profile.Free,
+    )
+  let turn = support.claimed(ctx, support.fresh("s"))
+  record(ctx, turn, [
+    history.System("Rules"),
+    history.User("Task"),
+    history.ModelReply("42" <> string.repeat("a", 2900), "", [
+      history.ToolCall("read", "atlas.read", "{}"),
+    ]),
+  ])
+  let start =
+    json.object([
+      #("kind", json.string("started")),
+      #("call_id", json.string("read")),
+    ])
+  let assert #(200, _) =
+    support.call(ctx, turn, turn.token, "events", "start", [
+      #("events", json.preprocessed_array([start])),
+    ])
+  record(ctx, turn, [
+    history.ToolResult("read", string.repeat("original", 24), None),
+    history.ModelReply(string.repeat("recent", 180), "", []),
+  ])
+  let assert #(200, _) =
+    support.call(ctx, turn, turn.token, "edit-result", "edit", [
+      #("result", json.int(5)),
+      #("action", json.string("retell")),
+      #("text", json.string("LATER_ONLY")),
+    ])
+  let assert Ok(before) = history.read_history(ctx.history, turn.id)
+  assert list.last(before)
+    == Ok(history.Recorded(
+      7,
+      history.Compacted(history.ResultRetold(5, "LATER_ONLY")),
+    ))
+  let request = order(ctx, turn, tools())
+  assert request.0 == "summary-5"
+  let assert #(200, _) = submit(ctx, turn, request)
+  let assert Ok(input) = process.receive(sent, 0)
+  assert string.contains(input, "Retell the work")
+  let assert Ok(after) = history.read_history(ctx.history, turn.id)
+  let assert Ok(history.Recorded(
+    8,
+    history.Compacted(history.Summarized(5, text)),
+  )) = list.last(after)
+  assert list.take(after, 7) == before
+  assert string.contains(text, "42")
+  assert #(
+      string.contains(input, "LATER_ONLY"),
+      string.contains(text, "LATER_ONLY"),
+    )
+    == #(False, False)
+}
+
 pub fn repeated_compactions_across_restart_keep_one_receipt_per_cut_test() -> Nil {
   use db <- support.with_database
   let sent = process.new_subject()
@@ -462,12 +667,7 @@ pub fn repeated_compactions_across_restart_keep_one_receipt_per_cut_test() -> Ni
   let assert #(200, original) = submit(ctx, turn, first)
   let next =
     Context(..ctx, answers: models.postgres(db), history: history.postgres(db))
-  record(next, turn, [
-    history.ModelReply(string.repeat("x", 1300), "", []),
-    history.ModelReply(string.repeat("y", 1400), "", []),
-  ])
-  previous(next, turn, "model-6")
-  let second = order(next, turn, tools())
+  let second = second_order(next, turn)
   assert first.0 != second.0
   let assert #(200, body) = submit(next, turn, second)
   assert result_of(body) == expected
@@ -554,9 +754,21 @@ pub fn only_grounded_handoffs_can_replace_the_selected_rows_test() -> Nil {
     string.replace(output(quotes), "\"cut\":false", "\"cut\":true"),
     string.replace(output(quotes), "\"tool_calls\":[]", "\"tool_calls\":[{}]"),
   ])
-  assert handoff.validate(bad, source, 500) == Error(Nil)
-  assert handoff.validate(output(quotes), source, 8) == Error(Nil)
-  assert handoff.validate(output(quotes), source, 500) == Ok(expected)
+  assert handoff.validate(bad, source, ["Keep blue"], 500)
+    == Error(handoff.InvalidReply)
+  assert handoff.validate(output(quotes), source, ["Keep blue"], 8)
+    == Error(handoff.InvalidReply)
+  assert handoff.validate(output(quotes), source, ["Keep blue"], 500)
+    == Ok(expected)
+}
+
+pub fn a_summary_can_repeat_only_instructions_from_the_journal_test() -> Nil {
+  let source = [history.User("Summary of the earlier work:\n" <> expected)]
+  let promoted = output("{\"facts\":[\"42\"],\"instructions\":[\"42\"]}")
+  assert handoff.validate(promoted, source, ["Keep blue"], 500)
+    == Error(handoff.InvalidReply)
+  assert handoff.validate(output(quotes), source, ["Keep blue"], 500)
+    == Ok(expected)
 }
 
 pub fn real_batches_supply_only_earlier_evidence_and_the_recent_pair_stays_test() -> Nil {

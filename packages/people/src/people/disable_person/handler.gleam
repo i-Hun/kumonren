@@ -5,6 +5,7 @@ import gleam/result
 import people/domain
 import people/ports
 
+/// Why nothing was changed.
 pub type Refusal {
   UnknownPerson
   /// The one local user has nobody who could let them in again.
@@ -12,17 +13,19 @@ pub type Refusal {
   Store(ports.StoreError)
 }
 
+/// A repeat is no error. Letting a person in again brings back none of their
+/// sessions.
 pub fn handle(
   store: ports.Store,
   person_id: String,
-  disabled: Bool,
+  account: domain.Account,
 ) -> Result(Nil, Refusal) {
   use <- bool.guard(person_id == domain.local_issuer, Error(LocalUser))
-  use found <- result.try(
-    store.set_disabled(person_id, disabled) |> result.map_error(Store),
+  use change <- result.try(
+    store.set_account(person_id, account) |> result.map_error(Store),
   )
-  case found {
-    True -> Ok(Nil)
-    False -> Error(UnknownPerson)
+  case change {
+    ports.AccountChanged -> Ok(Nil)
+    ports.NoSuchPerson -> Error(UnknownPerson)
   }
 }

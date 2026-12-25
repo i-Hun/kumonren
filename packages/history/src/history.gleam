@@ -17,6 +17,7 @@ import history/show_text/handler as show_text
 import history/show_text/postgres as show_postgres
 import pog
 
+/// Its functions are for this module; other packages only pass it on.
 pub type HistoryStore =
   ports.HistoryStore
 
@@ -25,6 +26,7 @@ pub type ToolCall {
   ToolCall(id: String, name: String, arguments: String)
 }
 
+/// One message of the turn, in full.
 pub type Message {
   System(text: String)
   User(text: String)
@@ -44,6 +46,7 @@ pub type Checkpoint {
   ResultRetold(result: Int, text: String)
 }
 
+/// One line of the history.
 pub type Event {
   Said(Message)
   Compacted(Checkpoint)
@@ -53,20 +56,25 @@ pub type Event {
   CallHeld(call_id: String)
 }
 
+/// An event and its number within the turn.
 pub type Recorded {
   Recorded(sequence: Int, event: Event)
 }
 
+/// The events of one `record_batch`. `replay` is the text that was recorded
+/// with them.
 pub type Batch {
   Batch(replay: String, events: List(Event))
 }
 
+/// The number of the event within its turn.
 pub type Receipt {
   Added(sequence: Int)
   /// The same request came again. Nothing was written.
   AlreadyThere(sequence: Int)
 }
 
+/// What the next model request is, or what has to happen before it.
 pub type Context {
   Ready(messages: List(Message), tokens: Int)
   /// Summarise within `summary_tokens`, store at most `summary_bytes`
@@ -81,15 +89,20 @@ pub type Context {
   TooLarge(tokens: Int, limit: Int)
 }
 
+/// A part of a tool result, in whole characters, so it may be a few bytes
+/// shorter than asked.
 pub type Part {
   /// `next` is the offset of the part after this one.
   Part(content: String, next: Option(Int), total_bytes: Int)
 }
 
+/// A piece of the text of a reply, numbered within its turn from 1.
 pub type TextPart {
   TextPart(number: Int, text: String)
 }
 
+/// Why nothing was written or read. After `TryAgain` repeat with the same
+/// request key.
 pub type Refusal {
   InvalidTurnId
   InvalidRequestKey
@@ -114,6 +127,7 @@ pub type Refusal {
   Failed(detail: String)
 }
 
+/// Each `record_event` is a transaction of its own.
 pub fn postgres(db: pog.Connection) -> HistoryStore {
   ports.HistoryStore(
     record: record_postgres.record(db, _),
@@ -144,6 +158,7 @@ pub fn record_event(
 /// A committed batch always has a first event, including a one-result edit.
 pub const has_batch = record_postgres.has_batch
 
+/// Whether `record_batch` wrote its events. An empty list is `Replayed` too.
 pub type WriteResult {
   Written
   Replayed
@@ -182,6 +197,7 @@ fn not_recorded(refusal: record.Refusal) -> Refusal {
   }
 }
 
+/// How many replies of the model the turn has.
 pub const reply_count = read_postgres.reply_count
 
 /// When each event was recorded, by its number. An unknown turn has none.
@@ -214,8 +230,15 @@ pub fn read_reported(
   })
 }
 
-/// Reconstruct the unabridged request at a journal boundary. A cut across
-/// open calls or a projection needing further compaction has no such copy.
+/// Why a journal boundary cannot be used as a complete model input.
+pub type SnapshotError {
+  InvalidSnapshotLimits
+  SnapshotCallsOpen
+  SnapshotNeedsSummary
+  SnapshotTooLarge(tokens: Int, limit: Int)
+}
+
+/// Reconstruct the request at a journal boundary, with the edits known then.
 pub fn snapshot(
   rows: List(Recorded),
   summary: Option(String),
@@ -223,23 +246,29 @@ pub fn snapshot(
   input_tokens: Int,
   result_bytes: Int,
   image_tokens: Int,
-) -> Result(#(List(Message), Int), Nil) {
+) -> Result(#(List(Message), Int), SnapshotError) {
+  let limits = planner.Limits(input_tokens:, result_bytes:, image_tokens:)
+  use _ <- result.try(
+    planner.check(limits) |> result.replace_error(InvalidSnapshotLimits),
+  )
   let events =
     list.map(rows, fn(row) {
       domain.Recorded(row.sequence, event_to_domain(row.event))
     })
-  let limits = planner.Limits(input_tokens:, result_bytes:, image_tokens:)
   case domain.open_calls(events) {
     [] ->
       case planner.plan_session(events, limits, summary, exchanges) {
         planner.Fits(messages, tokens) ->
           Ok(#(list.map(messages, domain_message_to_public), tokens))
-        planner.Summarize(..) | planner.TooLarge(..) -> Error(Nil)
+        planner.Summarize(..) -> Error(SnapshotNeedsSummary)
+        planner.TooLarge(tokens:, limit:) ->
+          Error(SnapshotTooLarge(tokens, limit))
       }
-    [_, ..] -> Error(Nil)
+    [_, ..] -> Error(SnapshotCallsOpen)
   }
 }
 
+/// The history as the batches that were recorded, for a replay.
 pub fn read_batches(
   db: pog.Connection,
   turn_id turn_id: String,
@@ -267,6 +296,7 @@ fn not_read(refusal: read.Refusal) -> Refusal {
   }
 }
 
+/// The most bytes that a summary may take, whatever the context has room for.
 pub const summary_bytes_limit = planner.summary_bytes_limit
 
 /// JSON bytes without quotes, also used for `summary_bytes`.
@@ -304,6 +334,9 @@ pub fn prepare_context(
   }
 }
 
+/// One part of a tool result in full, also when the working copy holds only an
+/// excerpt. `result` is the number of its event, `offset` 0 or the `next` of an
+/// earlier part, and `bytes` 4 or more.
 pub fn read_result(
   store: HistoryStore,
   turn_id turn_id: String,

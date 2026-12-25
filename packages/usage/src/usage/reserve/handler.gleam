@@ -4,6 +4,7 @@ import gleam/result
 import usage/domain
 import usage/ports
 
+/// The most that a request may cost, and the limits that the hub sets for it.
 pub type Command {
   Command(
     request_id: String,
@@ -20,6 +21,7 @@ pub type Command {
   )
 }
 
+/// The same request again is no error, whatever became of it since.
 pub fn handle(
   store: ports.Store,
   command: Command,

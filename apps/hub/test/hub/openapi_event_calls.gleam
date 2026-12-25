@@ -51,6 +51,7 @@ fn expect(
         Error(Nil) -> Error(Nil)
       }
     })
+    |> option.from_result
   openapi.check_answer(of, found, content_type, body)
 }
 

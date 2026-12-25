@@ -6,6 +6,7 @@ import gleam/erlang/process.{type Subject}
 import gleam/int
 import gleam/list
 import gleam/option.{None}
+import models/complete/billing
 import models/complete/handler
 import models/complete/retry
 import models/domain
@@ -150,7 +151,7 @@ fn completion(retries: List(String)) -> handler.Completion {
   handler.Completion(
     model: "model-a",
     output: "hi",
-    billing: handler.Charged(cost_micro: domain.cost_micro(
+    billing: billing.Charged(cost_micro: domain.cost_micro(
       allowed_route(),
       5,
       7,
@@ -194,6 +195,21 @@ pub fn a_released_request_is_sent_under_the_next_id_test() -> Nil {
       "find r", "reserve r", "find r/2", "reserve r/2", "mark_sent r/2",
       "send r/2", "save r/2", "settle r/2",
     ]
+}
+
+pub fn an_old_settled_send_without_a_saved_answer_is_not_abandoned_test() -> Nil {
+  let inbox = process.new_subject()
+  let original = meter(inbox, [#("r", longest_send_ms + 1)])
+  let settled =
+    ports.Meter(..original, mark_sent: fn(id) {
+      case id {
+        "r" -> Error(ports.AlreadySettled)
+        _ -> original.mark_sent(id)
+      }
+    })
+  assert complete(inbox, settled, answers(inbox, []), 0)
+    == Error(handler.AlreadyRequested)
+  assert !list.contains(calls(inbox), "reserve r/2")
 }
 
 /// The first reservation is neither settled nor released.

@@ -24,6 +24,11 @@ pub type Request {
   Request(input: String, prefix: Int)
 }
 
+pub type Invalid {
+  InvalidTools
+  InvalidReply
+}
+
 /// The claim number changes on recovery, not the permissions. Each send and
 /// publication checks the current claim separately.
 pub fn route(ctx: Context, grant: identity.Grant) -> models.Route {
@@ -85,19 +90,22 @@ pub fn cold(
 
 /// The engine's canonical JSON ends in the tool array. The entire input is
 /// checked against the planner before the suffix can be used.
-pub fn tools(input: String) -> Result(String, Nil) {
-  use #(_, suffix) <- result.try(string.split_once(input, "],\"tools\":"))
+pub fn tools(input: String) -> Result(String, Invalid) {
+  use #(_, suffix) <- result.try(
+    string.split_once(input, "],\"tools\":")
+    |> result.replace_error(InvalidTools),
+  )
   case string.ends_with(suffix, "]}") {
     True -> {
       // A duplicate top-level messages field must not replace the slice.
       let array = string.drop_end(suffix, 1)
       use _ <- result.map(
         json.parse(array, decode.list(decode.dynamic))
-        |> result.replace_error(Nil),
+        |> result.replace_error(InvalidTools),
       )
       array
     }
-    False -> Error(Nil)
+    False -> Error(InvalidTools)
   }
 }
 
@@ -296,7 +304,7 @@ fn has_image(row: history.Message) -> Bool {
   }
 }
 
-pub fn content(output: String) -> Result(String, Nil) {
+pub fn content(output: String) -> Result(String, Invalid) {
   let decoder = {
     use text <- decode.field("content", decode.string)
     use calls <- decode.field("tool_calls", decode.list(decode.dynamic))
@@ -312,17 +320,20 @@ pub fn content(output: String) -> Result(String, Nil) {
         && !string.contains(text, "Tool outcomes:")
       {
         True -> Ok(text)
-        False -> Error(Nil)
+        False -> Error(InvalidReply)
       }
-    _ -> Error(Nil)
+    _ -> Error(InvalidReply)
   }
 }
 
+/// The working copy presents earlier summaries as user messages. An instruction
+/// must occur both in the selected copy and in a person's original words.
 pub fn validate(
   output: String,
   source: List(history.Message),
+  user_words: List(String),
   bytes: Int,
-) -> Result(String, Nil) {
+) -> Result(String, Invalid) {
   use text <- result.try(content(output))
   let decoder = {
     use facts <- decode.field("facts", decode.list(decode.string))
@@ -331,9 +342,8 @@ pub fn validate(
     decode.success(#(facts, instructions, dict.size(fields)))
   }
   use #(facts, instructions, fields) <- result.try(
-    json.parse(text, decoder) |> result.replace_error(Nil),
+    json.parse(text, decoder) |> result.replace_error(InvalidReply),
   )
-  let quotes = list.append(facts, instructions)
   let has_user =
     list.any(source, fn(row) {
       case row {
@@ -345,10 +355,10 @@ pub fn validate(
   use <- bool.guard(
     fields != 2
       || facts == []
-      || list.length(quotes) > 32
+      || list.length(facts) + list.length(instructions) > 32
       || has_user
       && instructions == [],
-    Error(Nil),
+    Error(InvalidReply),
   )
   let summary =
     "Facts: "
@@ -360,7 +370,7 @@ pub fn validate(
       || string.contains(summary, "\u{0000}")
       || string.contains(summary, "Journal confirmed file changes:")
       || string.contains(summary, "Tool outcomes:"),
-    Error(Nil),
+    Error(InvalidReply),
   )
   let grounded = fn(quote, instruction) {
     string.trim(quote) != ""
@@ -375,9 +385,11 @@ pub fn validate(
   }
   case
     list.all(facts, grounded(_, False))
-    && list.all(instructions, grounded(_, True))
+    && list.all(instructions, fn(quote) {
+      grounded(quote, True) && list.any(user_words, string.contains(_, quote))
+    })
   {
     True -> Ok(summary)
-    False -> Error(Nil)
+    False -> Error(InvalidReply)
   }
 }

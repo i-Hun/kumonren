@@ -9,6 +9,7 @@ import gleam/dict
 import gleam/dynamic/decode
 import gleam/json
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
 import hub/context.{type Context} as hub
 import hub/handoff
@@ -55,7 +56,11 @@ pub fn model_call(
       _ -> {
         use input <- decode.field("input", decode.string)
         use show <- decode.optional_field("show_text", False, decode.bool)
-        decode.success(#(model, ModelInput(input, show)))
+        let visibility = case show {
+          True -> Shown
+          False -> Hidden
+        }
+        decode.success(#(model, ModelInput(input, visibility)))
       }
     }
   }
@@ -109,11 +114,12 @@ pub fn model_call(
           )
           publish(output)
         }
-        ModelInput(input, show_text), _ -> {
-          let show = case show_text && reply_text.may_show(grant) {
+        ModelInput(input, visibility), _ -> {
+          let show = case visibility == Shown && reply_text.may_show(grant) {
             True ->
               Some(fn(request_id, text) {
                 reply_text.show(context, grant, request_id, text)
+                |> result.replace_error(models.not_shown)
               })
             False -> None
           }
@@ -146,7 +152,13 @@ fn configured(
 
 type Call {
   SessionSummary(tools_bytes: Int)
-  ModelInput(input: String, show_text: Bool)
+  ModelInput(input: String, visibility: Visibility)
+}
+
+/// Whether the turn wants to show the text while the model writes it.
+type Visibility {
+  Shown
+  Hidden
 }
 
 fn ask(
@@ -155,7 +167,7 @@ fn ask(
   grant: identity.Grant,
   request_id: String,
   input: String,
-  show: Option(fn(String, String) -> Result(Nil, Nil)),
+  show: Option(fn(String, String) -> Result(Nil, models.NotShown)),
   route: models.Route,
   summary: String,
   respond: fn(String, #(String, json.Json)) -> Response,

@@ -5,6 +5,7 @@ import objects/ports.{type Failure}
 import pog
 import storage
 
+/// Turns an error of the driver into ours.
 pub fn query(result: Result(value, pog.QueryError)) -> Result(value, Failure) {
   use error <- result.map_error(result)
   case storage.failure(error) {

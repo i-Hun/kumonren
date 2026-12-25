@@ -66,6 +66,7 @@ pub fn cache(
   }
 }
 
+/// Why there is no route.
 pub type Invalid {
   /// A configuration value no request can use. The field is named.
   InvalidField(field: String)
@@ -100,6 +101,7 @@ pub type Failure {
   Unusable(code: String)
 }
 
+/// What `Retry-After` asked for.
 pub type Wait {
   NotAsked
   AskedMs(Int)
@@ -191,26 +193,33 @@ pub fn seeing(route: Route, image_tokens: Int) -> Result(Route, Invalid) {
   Route(..route, image_tokens:)
 }
 
+/// The most tokens of one image, 0 when the model sees none.
 pub fn image_tokens(route: Route) -> Int {
   route.image_tokens
 }
 
+/// What the provider calls the model.
 pub fn name(route: Route) -> String {
   route.name
 }
 
+/// Kept with every reservation, so an old charge can be explained after a
+/// change of prices.
 pub fn price_version(route: Route) -> String {
   route.price_version
 }
 
+/// Microdollars per million tokens.
 pub fn input_price(route: Route) -> Int {
   route.input_price
 }
 
+/// Microdollars per million tokens.
 pub fn output_price(route: Route) -> Int {
   route.output_price
 }
 
+/// The most that a request on this route may ask for.
 pub fn max_output_tokens(route: Route) -> Int {
   route.max_output_tokens
 }

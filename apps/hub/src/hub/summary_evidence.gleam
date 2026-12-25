@@ -233,7 +233,7 @@ fn reports(replay: Option(String)) -> Dict(String, Outcome) {
         Ok(input.Opening(..))
         | Ok(input.Completion(..))
         | Ok(input.Record)
-        | Error(Nil) -> dict.new()
+        | Error(_) -> dict.new()
       }
   }
 }

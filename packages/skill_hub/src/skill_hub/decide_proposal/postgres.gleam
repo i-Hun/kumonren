@@ -34,7 +34,8 @@ pub fn decide(
   ))
   use <- bool.guard(when: outcome == domain.Repeated, return: Ok(outcome))
   case decided {
-    Error(answer) -> sql.decline_proposal(tx, id, answer, person) |> written
+    Error(domain.Declined(answer:)) ->
+      sql.decline_proposal(tx, id, answer, person) |> written
     Ok(version) -> {
       use _ <- result.try(
         versions.save_draft(

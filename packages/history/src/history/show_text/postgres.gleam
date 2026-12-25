@@ -23,6 +23,7 @@ pub fn append(
   }
 }
 
+/// In the order of their numbers. A deleted part is absent.
 pub fn read(
   db: pog.Connection,
   turn_id: String,

@@ -8,6 +8,7 @@ import jobs/failure
 import jobs/ports.{type JobInserter, type StoreError, JobInserter}
 import pog
 
+/// The job is there only after the caller commits.
 pub fn inserter(transaction: pog.Connection) -> JobInserter {
   JobInserter(insert: insert(transaction, _))
 }

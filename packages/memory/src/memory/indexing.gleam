@@ -36,10 +36,10 @@ pub fn build(
   lease: ports.Lease,
 ) -> Result(Option(domain.Built), ports.StoreError) {
   use started <- result.try(store.start(lease, engine.name))
-  use <- bool.guard(when: !started, return: Ok(None))
+  use <- bool.guard(when: started == ports.Lost, return: Ok(None))
   use _ <- result.try(asked(engine, engine.clear()))
   use filling <- result.try(store.fill(lease, engine.name))
-  use <- bool.guard(when: !filling, return: Ok(None))
+  use <- bool.guard(when: filling == ports.Lost, return: Ok(None))
   fill(store, engine, lease)
 }
 
@@ -179,8 +179,8 @@ fn holding(
 ) -> Outcome {
   use held <- attempt(work.store.renew(work.lease), refused)
   case held {
-    True -> next()
-    False -> Ok(None)
+    ports.Held -> next()
+    ports.Lost -> Ok(None)
   }
 }
 
