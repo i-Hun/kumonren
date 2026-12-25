@@ -11,6 +11,7 @@ import hub/engine_api
 import hub/file_turn_api
 import hub/history_api
 import hub/image_api
+import hub/mcp_endpoint
 import hub/public_api
 import hub/record
 import hub/routes
@@ -56,6 +57,7 @@ pub fn handle(request: Request, context: Context) -> Response {
     Some(routes.ConnectionCallback(server:)) ->
       connections_api.finish(request, context, server)
     Some(routes.Health) -> wisp.ok()
+    Some(routes.Mcp) -> mcp_endpoint.handle(request, context)
     // Public keys are no secret: a gateway checks turn tokens with them. It
     // asks again every minute, or a new key would stay unknown for longer.
     Some(routes.PublicKeys) -> {
