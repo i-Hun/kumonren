@@ -40,8 +40,37 @@ pub fn a_company_has_its_provider_test() -> Nil {
       client_secret: "client-secret",
       redirect_uri: "https://kumoren.acme.example/auth/callback",
       scopes: ["offline_access", "email"],
+      params: [],
+      required_claim: None,
       grant_secret:,
     )
+}
+
+pub fn a_provider_gets_more_parameters_and_must_say_a_claim_test() -> Nil {
+  let assert Ok(Some(found)) =
+    read([
+      #("KUMOREN_OIDC_PARAMS", " access_type=offline  prompt=consent "),
+      #("KUMOREN_OIDC_REQUIRED_CLAIM", "department=Sales and=support"),
+      ..settings
+    ])
+  assert found.params == [#("access_type", "offline"), #("prompt", "consent")]
+  assert found.required_claim == Some(#("department", "Sales and=support"))
+}
+
+pub fn a_setting_that_says_nothing_clear_is_refused_test() -> Nil {
+  use #(name, value) <- list.each([
+    #("KUMOREN_OIDC_PARAMS", "prompt"),
+    #("KUMOREN_OIDC_PARAMS", "prompt="),
+    #("KUMOREN_OIDC_PARAMS", "=consent"),
+    #("KUMOREN_OIDC_PARAMS", "prompt=consent prompt=login"),
+    #("KUMOREN_OIDC_PARAMS", "state=mine"),
+    #("KUMOREN_OIDC_PARAMS", "code_challenge_method=plain"),
+    #("KUMOREN_OIDC_PARAMS", "redirect_uri=https://other.example"),
+    #("KUMOREN_OIDC_REQUIRED_CLAIM", "hd"),
+    #("KUMOREN_OIDC_REQUIRED_CLAIM", "hd="),
+    #("KUMOREN_OIDC_REQUIRED_CLAIM", "=acme.example"),
+  ])
+  assert read([#(name, value), ..settings]) == Error(Invalid(name))
 }
 
 pub fn a_part_of_the_settings_is_not_the_local_user_test() -> Nil {
