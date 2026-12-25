@@ -81,11 +81,14 @@ fn at(template: String, place: Place) -> String {
   }
 }
 
-/// A value never adds a segment: a slash and a dot alone are escaped too.
+/// A value never adds a segment: a slash and a dot alone are escaped too. A
+/// colon stays, as the ids of cards and questions have one and the hub compares a
+/// path as it is written.
 fn fill(template: String, name: String, value: String) -> String {
   let escaped =
     uri.percent_encode(value)
     |> string.replace("/", "%2F")
     |> string.replace(".", "%2E")
+    |> string.replace("%3A", ":")
   string.replace(template, name, escaped)
 }

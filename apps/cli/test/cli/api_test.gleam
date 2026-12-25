@@ -45,3 +45,12 @@ pub fn a_value_adds_no_segment_test() -> Nil {
   assert api.path(api.Events("../people?x=1"))
     == "/api/v1/turns/%2E%2E%2Fpeople%3Fx%3D1/events"
 }
+
+/// The hub does not decode a path, and these ids have a colon.
+pub fn the_id_of_a_card_keeps_its_colon_test() -> Nil {
+  let place = command.Place(None, "c")
+  assert api.path(api.DecideCard(place, "u", "send:ab"))
+    |> string.ends_with("/approvals/send:ab")
+  assert api.path(api.AnswerQuestion(place, "u", "ask:ab"))
+    |> string.ends_with("/questions/ask:ab")
+}
