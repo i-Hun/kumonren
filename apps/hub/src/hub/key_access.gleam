@@ -11,6 +11,7 @@ import gleam/dict
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import hub/access
 import hub/access_record
 import hub/api_caller.{type Caller, Browser, Program, TokenHolder}
 import hub/claimed_meter
@@ -99,7 +100,8 @@ fn as_lead(
     conversation_api.Team(team), [name, ..] ->
       api_keys.key_of_conversation(name)
       |> result.map(fn(key_id) { #(team, name, key_id) })
-    conversation_api.Team(_), [] | conversation_api.Personal, _ -> Error(Nil)
+      |> option.from_result
+    conversation_api.Team(_), [] | conversation_api.Personal, _ -> None
   }
   let acting = {
     use #(team, name, key_id) <- given(named, or: person)
@@ -117,18 +119,18 @@ fn as_lead(
   case acting {
     Ok(Some(acting)) -> next(acting)
     Ok(None) -> reply.refuse(sessions.UnknownSession)
-    Error(Nil) -> reply.problem("try_again", 503)
+    Error(_) -> reply.problem("try_again", 503)
   }
 }
 
 fn given(
-  named: Result(named, Nil),
+  named: Option(named),
   or person: Person,
-  next next: fn(named) -> Result(Option(Person), Nil),
-) -> Result(Option(Person), Nil) {
+  next next: fn(named) -> Result(Option(Person), access.Undecided),
+) -> Result(Option(Person), access.Undecided) {
   case named {
-    Ok(named) -> next(named)
-    Error(Nil) -> Ok(Some(person))
+    Some(named) -> next(named)
+    None -> Ok(Some(person))
   }
 }
 
@@ -138,12 +140,12 @@ fn begun(
   service: Person,
   team: String,
   name: String,
-) -> Result(Bool, Nil) {
+) -> Result(Bool, access.Undecided) {
   case context.conversations.find_team(service.id, team, name) {
     Ok(session_id) ->
       api_keys.payer(context.db, session_id:)
       |> result.map(option.is_some)
-      |> result.map_error(key_session.log)
+      |> result.map_error(no_key)
     Error(refusal) ->
       case refusal {
         rights.NotFound | rights.Invalid(_) -> Ok(False)
@@ -153,9 +155,19 @@ fn begun(
         | rights.LastAdministrator
         | rights.AdministratorExists
         | rights.TryAgain
-        | rights.Failed(_) -> Error(person_answers.log_rights(refusal))
+        | rights.Failed(_) -> Error(no_right(refusal))
       }
   }
+}
+
+fn no_key(trouble: api_keys.Trouble) -> access.Undecided {
+  key_session.log(trouble)
+  access.KeyNotRead(trouble)
+}
+
+fn no_right(refusal: rights.Refusal) -> access.Undecided {
+  person_answers.log_rights(refusal)
+  access.RightsNotRead(refusal)
 }
 
 /// The principal of a key and its team, when this person leads the team now.
@@ -163,9 +175,9 @@ fn led(
   context: Context,
   person: Person,
   key_id: String,
-) -> Result(Option(#(Person, String)), Nil) {
+) -> Result(Option(#(Person, String)), access.Undecided) {
   use found <- result.try(
-    api_keys.find(context.db, key_id:) |> result.map_error(key_session.log),
+    api_keys.find(context.db, key_id:) |> result.map_error(no_key),
   )
   case found {
     Some(#(api_keys.Key(owner: api_keys.Team(team), ..) as key, _)) ->
@@ -185,8 +197,7 @@ fn led(
         | Error(rights.LastAdministrator as refusal)
         | Error(rights.AdministratorExists as refusal)
         | Error(rights.TryAgain as refusal)
-        | Error(rights.Failed(_) as refusal) ->
-          Error(person_answers.log_rights(refusal))
+        | Error(rights.Failed(_) as refusal) -> Error(no_right(refusal))
       }
     Some(#(api_keys.Key(owner: api_keys.Person(_), ..), _)) | None -> Ok(None)
   }
@@ -198,10 +209,11 @@ pub fn recorded(
   context: Context,
   person: Person,
   acting: Person,
-) -> Result(Nil, Nil) {
+) -> Result(Nil, access.Undecided) {
   use <- bool.guard(person.id == acting.id, Ok(Nil))
   context.record(by_lead(person, acting, "key.led", "key/" <> acting.subject))
-  |> result.map_error(access_record.not_recorded)
+  |> access_record.logged
+  |> result.map_error(access.NotRecorded)
 }
 
 /// The operation has just found the id at the end of the path, so it is one that
@@ -357,13 +369,13 @@ pub fn reader(
   context: Context,
   caller: Caller,
   session_id: Option(String),
-) -> Result(Option(Person), Nil) {
+) -> Result(Option(Person), access.Undecided) {
   use payer <- result.try(case session_id {
     None -> Ok(None)
     Some(session_id) ->
       api_keys.payer(context.db, session_id:)
       |> result.map(option.map(_, fn(payer) { payer.key_id }))
-      |> result.map_error(key_session.log)
+      |> result.map_error(no_key)
   })
   case caller, payer {
     Program(person:, key:), Some(id) if id == key.id -> Ok(Some(person))

@@ -168,7 +168,7 @@ fn loop_with(
       CheckSession ->
         case api_caller.still_admitted(context, reader) {
           Ok(False) -> actor.stop()
-          Ok(True) | Error(Nil) -> {
+          Ok(True) | Error(_) -> {
             process.send_after(
               state.subject,
               session_milliseconds,
@@ -298,11 +298,11 @@ fn allowed(
       case may {
         Ok(True) -> Send(page, texts)
         Ok(False) -> Stop
-        Error(Nil) -> Retry
+        Error(_) -> Retry
       }
     }
     Ok(False) -> Stop
-    Error(Nil) -> Retry
+    Error(_) -> Retry
   }
 }
 
@@ -340,12 +340,18 @@ fn texts(
   turn_id: String,
   events: List(audit.Recorded),
 ) -> Result(frame.Texts, history.Refusal) {
-  let numbers = list.filter_map(events, frame.part_number)
-  case numbers {
-    [] -> Ok(dict.new())
-    [first, ..rest] -> {
-      let from = list.fold(rest, first, int.min)
-      let to = list.fold(rest, first, int.max)
+  let range =
+    list.fold(events, None, fn(range, event) {
+      case frame.part_number(event), range {
+        None, _ -> range
+        Some(number), None -> Some(#(number, number))
+        Some(number), Some(#(low, high)) ->
+          Some(#(int.min(number, low), int.max(number, high)))
+      }
+    })
+  case range {
+    None -> Ok(dict.new())
+    Some(#(from, to)) -> {
       use parts <- result.map(history.text_parts(store, turn_id:, from:, to:))
       list.map(parts, fn(part) { #(part.number, part.text) })
       |> dict.from_list

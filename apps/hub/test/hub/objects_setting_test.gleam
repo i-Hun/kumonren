@@ -5,6 +5,7 @@ import gleam/dict
 import gleam/erlang/process
 import gleam/http/response
 import gleam/int
+import gleam/option
 import gleam/string
 import hub/objects_setting
 import hub/support
@@ -31,17 +32,22 @@ fn refusing(run: fn(String) -> Nil) -> Nil {
 }
 
 fn bucket(name: String, url: String) -> objects.Bucket {
-  let values = dict.from_list(support.settings())
+  let values = dict.from_list(support.settings()) |> dict.insert(name, url)
   let assert Ok(bucket) =
-    objects_setting.read(dict.get(dict.insert(values, name, url), _))
+    objects_setting.read(fn(name) {
+      dict.get(values, name) |> option.from_result
+    })
   bucket
 }
 
 pub fn a_wrong_key_stops_the_hub_with_the_reason_test() -> Nil {
   use url <- refusing
-  let assert Error(reason) =
+  let assert Error(refusal) =
     objects_setting.check(bucket("KUMOREN_S3_URL", url))
-  assert string.contains(reason, "403 AccessDenied")
+  assert string.contains(
+    objects_setting.refusal_to_string(refusal),
+    "403 AccessDenied",
+  )
 }
 
 /// Conversations work without files.

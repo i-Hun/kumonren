@@ -16,13 +16,15 @@ import hub/reply
 import hub/steps.{type Trace}
 import hub/steps_json
 import hub/written_agent
-import mcp_calls
+import mcp_plans
 import questions
 import sessions
 import storage
 import usage
 import wisp.{type Request, type Response}
 
+/// The route has found the session of the person. The header `idempotency-key`
+/// makes a repeat known.
 pub fn accept_message(
   request: Request,
   context: Context,
@@ -60,19 +62,16 @@ pub fn accept_message(
           )
       }
       case accepted {
-        Ok(sessions.Accepted(sequence:)) -> receipt(sequence, False)
-        Ok(sessions.Replayed(sequence:)) -> receipt(sequence, True)
+        Ok(sessions.Accepted(sequence:)) -> receipt(sequence, reply.Applied)
+        Ok(sessions.Replayed(sequence:)) -> receipt(sequence, reply.Replayed)
         Error(refusal) -> reply.refuse(refusal)
       }
     }
   }
 }
 
-fn receipt(sequence: Int, replayed: Bool) -> Response {
-  reply.ok(
-    [#("sequence", json.int(sequence)), #("replayed", json.bool(replayed))],
-    202,
-  )
+fn receipt(sequence: Int, effect: reply.Effect) -> Response {
+  reply.ok([#("sequence", json.int(sequence)), reply.replayed(effect)], 202)
 }
 
 /// It needs no idempotency key: a repeat changes nothing.
@@ -97,12 +96,10 @@ pub fn read_session(
 ) -> Response {
   use entries <- with_session(context, session_id)
   case written_agent.of_conversation(context, session_id) {
-    Error(Nil) -> reply.problem("try_again", 503)
+    Error(_) -> reply.problem("try_again", 503)
     Ok(agent) -> {
       let turns =
-        list.filter_map(entries, fn(priced) {
-          option.to_result(priced.entry.turn, Nil)
-        })
+        list.map(entries, fn(priced) { priced.entry.turn }) |> option.values
       case steps.read(context, turns) {
         Ok(traces) -> session(name, agent, entries, traces)
         Error(response) -> response
@@ -111,7 +108,9 @@ pub fn read_session(
   }
 }
 
-pub fn with_session(
+/// Reads the messages with their costs and cards for `render`, or answers why
+/// it cannot.
+fn with_session(
   context: Context,
   session_id: String,
   render: fn(List(Priced)) -> Response,
@@ -132,7 +131,9 @@ pub fn with_session(
   }
 }
 
-pub type Priced {
+/// A message with what its turn cost and the question that waits for the
+/// person.
+type Priced {
   Priced(
     entry: sessions.Entry,
     cost: usage.TurnCost,
@@ -179,7 +180,7 @@ fn with_card(context: Context, priced: Priced) -> Result(Priced, Response) {
             questions.open(context.db, turn_id)
             |> result.map_error(question_api.failed),
           )
-          mcp_calls.next_look(context.db, turn_id)
+          mcp_plans.next_look(context.db, turn_id)
           |> result.map(fn(look) { Priced(..priced, card:, question:, look:) })
           |> result.map_error(free_call.refused)
         }
@@ -229,7 +230,12 @@ fn message(priced: Priced, traces: Dict(String, Trace)) -> json.Json {
   json.object([
     #("sequence", json.int(entry.sequence)),
     #("text", json.string(entry.text)),
-    #("correction_read", json.nullable(entry.correction_read, json.bool)),
+    #(
+      "correction_read",
+      json.nullable(entry.correction, fn(correction) {
+        json.bool(correction == sessions.Read)
+      }),
+    ),
     #(
       "turn",
       json.nullable(entry.turn, fn(turn) {

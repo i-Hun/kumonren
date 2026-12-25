@@ -85,7 +85,7 @@ pub fn a_waiting_stream_reads_only_when_it_is_woken_test() -> Nil {
   let reader = registered(messages, 1000)
   assert reader.after == after + 1
   let _ = confirm(messages, reader, 0)
-  let assert Ok(live.Read(events: [event], timed_out: True, ..)) =
+  let assert Ok(live.Read(events: [event], ended_by: live.Reader, ..)) =
     process.receive(read, 15_000)
   assert event.id == after + 1
   let assert Ok(_) = process.unregister(ctx.watcher)
@@ -115,7 +115,8 @@ pub fn a_waiting_stream_holds_little_memory_test() -> Nil {
   let assert Ok(bytes) = ffi.memory_of(reader.stream)
   assert bytes < 30_000
   let _ = confirm(messages, reader, 0)
-  let assert Ok(live.Read(timed_out: True, ..)) = process.receive(read, 10_000)
+  let assert Ok(live.Read(ended_by: live.Reader, ..)) =
+    process.receive(read, 10_000)
   let assert Ok(_) = process.unregister(ctx.watcher)
   Nil
 }
@@ -134,7 +135,7 @@ pub fn a_silent_stream_ends_when_its_client_leaves_test() -> Nil {
     |> process.selector_receive(within)
   }
   assert ended(0) == Error(Nil)
-  let assert Ok(live.Read(events: [], timed_out: True, ..)) =
+  let assert Ok(live.Read(events: [], ended_by: live.Reader, ..)) =
     process.receive(read, 10_000)
   assert ended(3000) == Ok(Nil)
   let assert Ok(_) = process.unregister(ctx.watcher)

@@ -29,6 +29,8 @@ const part_room = 256
 /// A smaller input holds no message and no summary.
 const input_tokens_minimum = 8
 
+/// Why nothing was written: the engine lost the turn, or the history refused
+/// the events.
 pub type NotRecorded {
   ClaimRefused(sessions.Refusal)
   EventRefused(history.Refusal)
@@ -82,6 +84,8 @@ pub fn steering(
   }
 }
 
+/// Stores all events and takes the corrections among them out of the inbox, or
+/// does neither.
 pub fn record(request: Request, context: Context, turn_id: String) -> Response {
   use grant <- turn_access.require_turn(request, context, turn_id)
   use key <- turn_access.require_key(request)
@@ -155,11 +159,14 @@ fn store(
         history.record_batch(tx, turn_id:, request_key:, events:, replay:)
         |> result.map_error(EventRefused),
       )
-      use matches <- result.try(
-        inbox.acknowledge(request_key, corrections, batch == history.Replayed)
+      use acknowledgement <- result.try(
+        inbox.acknowledge(request_key, corrections, case batch {
+          history.Written -> sessions.first_write
+          history.Replayed -> sessions.repeated_write
+        })
         |> result.map_error(unavailable),
       )
-      case matches {
+      case acknowledgement == sessions.acknowledged {
         True -> Ok(Nil)
         False -> Error(EventRefused(history.RequestKeyReused))
       }
@@ -167,6 +174,8 @@ fn store(
   }
 }
 
+/// The summary that this key has written already. A key that belongs to a batch
+/// of events is refused.
 pub fn summary_receipt(
   tx: pog.Connection,
   turn_id: String,
@@ -212,11 +221,13 @@ fn unavailable(failure: storage.Failure) -> NotRecorded {
   EventRefused(context_plan.refusal(failure))
 }
 
+/// The whole journal, for an engine that takes the turn over.
 pub fn read(request: Request, context: Context, turn_id: String) -> Response {
   use events <- events(request, context, turn_id)
   reply.ok([#("entries", history_wire.journal(events))], 200)
 }
 
+/// The tool results of the turn without their texts.
 pub fn list_results(
   request: Request,
   context: Context,
@@ -304,6 +315,7 @@ fn too_large(tokens: Int, limit: Int) -> Response {
   reply.problem("context_too_large", 409)
 }
 
+/// One part of a result in full, whatever the working copy shows of it.
 pub fn read_result(
   request: Request,
   context: Context,

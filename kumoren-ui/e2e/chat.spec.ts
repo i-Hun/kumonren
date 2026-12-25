@@ -21,6 +21,15 @@ test.describe('sign-in', () => {
   })
 })
 
+test('a new conversation shows the model, profile and starting cost', async ({ page }) => {
+  await page.goto('/app/')
+  await signIn(page)
+
+  await expect(page.getByText('synthetic-model', { exact: true })).toBeVisible()
+  await expect(page.getByText('Profile: guided')).toBeVisible()
+  await expect(page.getByTitle('Cost of the conversation')).toHaveText('$0.00')
+})
+
 test('a message gets a reply that grows while it is written', async ({ page }) => {
   await begin(page, 'Answer slowly')
 
@@ -31,6 +40,7 @@ test('a message gets a reply that grows while it is written', async ({ page }) =
   // The steps, the model and the money of the turn.
   await page.getByText('1 step, $0.00011').click()
   await expect(page.getByText('Model call: synthetic-model')).toBeVisible()
+  await expect(page.getByText('synthetic-model', { exact: true })).toBeVisible()
   await expect(page.getByTitle('Cost of the conversation')).toHaveText('$0.00011')
   await expect(page.getByText('Profile: guided')).toBeVisible()
 
@@ -40,6 +50,7 @@ test('a message gets a reply that grows while it is written', async ({ page }) =
   await write(page, 'And one more')
   await expect(page.getByText('You wrote: And one more')).toBeVisible()
   await expect(page.getByTitle('Cost of the conversation')).toHaveText('$0.00022')
+  await expect(page.getByText('1 step, $0.00011', { exact: true })).toHaveCount(2)
 })
 
 test('the reply goes on after the page was opened again in the middle', async ({ page }) => {
@@ -88,6 +99,45 @@ test('the agent goes on with the choice of the person', async ({ page }) => {
 
   await expect(page.getByText('The tool said: The person answered: December')).toBeVisible()
   await expect(card).toBeHidden()
+})
+
+test('the agent goes on with an answer in the person’s own words', async ({ page }) => {
+  await begin(page, 'Ask me first')
+
+  const card = page.getByRole('region', { name: 'Which month?' })
+  await card.getByRole('textbox', { name: 'Your own answer' }).fill('Early January')
+  await card.getByRole('button', { name: 'Answer', exact: true }).click()
+
+  await expect(page.getByText('The tool said: The person answered: Early January')).toBeVisible()
+  await expect(page.getByRole('status')).toHaveText('Ready')
+  await expect(card).toBeHidden()
+})
+
+test('a message while the agent waits for a person gets its own turn', async ({ page }) => {
+  await begin(page, 'Ask me first')
+  await expect(page.getByRole('status')).toHaveText('Waiting for your answer')
+  await write(page, 'Now list the dates')
+
+  const queued = page.getByText('Queued: the agent takes it after this turn.')
+  await expect(queued).toBeVisible()
+  await page.reload()
+  await expect(queued).toBeVisible()
+  await page.getByRole('button', { name: 'December' }).click()
+
+  await expect(page.getByText('The tool said: The person answered: December')).toBeVisible()
+  await expect(page.getByText('You wrote: Now list the dates')).toBeVisible()
+  await expect(queued).toBeHidden()
+  await expect(page.getByRole('status')).toHaveText('Ready')
+})
+
+test('a failed turn shows its reason and the conversation can continue', async ({ page }) => {
+  await begin(page, 'Give a blank answer')
+
+  await expect(page.getByText('The agent could not finish')).toBeVisible()
+  await expect(page.getByText('Failed: empty_answer')).toBeVisible()
+  await expect(page.getByRole('status')).toHaveText('Ready')
+  await write(page, 'Try once more')
+  await expect(page.getByText('You wrote: Try once more')).toBeVisible()
 })
 
 test('a refused letter is not sent', async ({ page }) => {

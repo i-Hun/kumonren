@@ -105,17 +105,22 @@ pub fn who_changes_roles_test() -> Nil {
   let member = [Held(Team("a"), Member)]
   let administrator = [Held(Company, Lead)]
   let both = [Held(Team("a"), Member), Held(Company, Lead)]
-  assert domain.manages(lead, Team("a"), known: True) == Ok(Nil)
-  assert domain.manages(administrator, Team("a"), known: True) == Ok(Nil)
-  assert domain.manages(both, Team("a"), known: True) == Ok(Nil)
-  assert domain.manages(administrator, Company, known: True) == Ok(Nil)
-  assert domain.manages(member, Team("a"), known: True) == Error(Denied)
-  assert domain.manages(lead, Company, known: True) == Error(Denied)
-  assert domain.manages(lead, Team("b"), known: True) == Error(NotFound)
-  assert domain.manages([], Team("a"), known: True) == Error(NotFound)
-  assert domain.manages(administrator, Team("b"), known: False)
+  assert domain.manages(lead, Team("a"), presence: domain.Exists) == Ok(Nil)
+  assert domain.manages(administrator, Team("a"), presence: domain.Exists)
+    == Ok(Nil)
+  assert domain.manages(both, Team("a"), presence: domain.Exists) == Ok(Nil)
+  assert domain.manages(administrator, Company, presence: domain.Exists)
+    == Ok(Nil)
+  assert domain.manages(member, Team("a"), presence: domain.Exists)
+    == Error(Denied)
+  assert domain.manages(lead, Company, presence: domain.Exists) == Error(Denied)
+  assert domain.manages(lead, Team("b"), presence: domain.Exists)
     == Error(NotFound)
-  assert domain.manages(administrator, Personal("ann"), known: True)
+  assert domain.manages([], Team("a"), presence: domain.Exists)
+    == Error(NotFound)
+  assert domain.manages(administrator, Team("b"), presence: domain.Missing)
+    == Error(NotFound)
+  assert domain.manages(administrator, Personal("ann"), presence: domain.Exists)
     == Error(NotFound)
 }
 

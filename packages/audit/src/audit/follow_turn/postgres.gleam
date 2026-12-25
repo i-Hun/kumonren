@@ -34,6 +34,7 @@ pub fn adapter(
   }
 }
 
+/// The opening event, or `None` if the turn has no journal.
 pub fn first(
   db: pog.Connection,
   turn_id: String,
@@ -53,7 +54,7 @@ pub fn first(
         created_at: row.created_at,
       )
       |> result.map(Some)
-      |> result.map_error(ports.JournalDefect)
+      |> result.map_error(row_defect)
   }
 }
 
@@ -80,9 +81,13 @@ fn event(
         facts:,
         created_at: row.created_at,
       )
-      |> result.map_error(ports.JournalDefect)
+      |> result.map_error(row_defect)
     _, _, _ -> Error(ports.JournalDefect("an audit event without its columns"))
   }
+}
+
+fn row_defect(defect: domain.RowDefect) -> ports.ReadError {
+  ports.JournalDefect(domain.row_defect_to_string(defect))
 }
 
 fn read_error(failure: storage.Failure) -> ports.ReadError {

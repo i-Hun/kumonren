@@ -10,14 +10,17 @@ import gleam/result
 /// A reader holds at most this many events.
 pub const page_limit = 100
 
+/// `after` is the last number that the reader has, 0 at the start.
 pub type Command {
   Command(turn_id: String, after: Int)
 }
 
+/// The next events and what to do after them.
 pub type Page {
   Page(events: List(domain.Recorded), next: Next)
 }
 
+/// What the reader does after this page.
 pub type Next {
   /// More events are already stored.
   ReadOn(after: Int)
@@ -27,6 +30,7 @@ pub type Next {
   Ended
 }
 
+/// Why there is no page.
 pub type Refusal {
   UnknownTurn
   /// No event of this turn has this number.
@@ -35,6 +39,7 @@ pub type Refusal {
   Failed(detail: String)
 }
 
+/// At most `page_limit` events, without a gap after `after`.
 pub fn handle(journal: Journal, command: Command) -> Result(Page, Refusal) {
   let Command(turn_id:, after:) = command
   use <- bool.guard(after < 0, Error(UnknownSequence))

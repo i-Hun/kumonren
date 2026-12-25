@@ -27,6 +27,7 @@ pub fn has_batch(
   found.rows != []
 }
 
+/// One event in a transaction of its own.
 pub fn record(db: pog.Connection, entry: Entry) -> Result(Receipt, StoreError) {
   use tx <- storage.transaction(db, on_failure: store.store_error)
   append(tx, entry)
@@ -95,7 +96,12 @@ fn append_after(
   use same_key <- result.try(case same_key {
     [row, ..] -> {
       let expected = domain.member(entry)
-      case codec.stored(row.kind, row.body, expected != None) {
+      case
+        codec.stored(row.kind, row.body, case expected {
+          Some(_) -> codec.Replaying
+          None -> codec.Reading
+        })
+      {
         Ok(#(event, actual)) if actual == expected ->
           Ok(Some(domain.Recorded(row.sequence, event)))
         Ok(_) -> Error(ports.StoreRefused(domain.RequestKeyReused))

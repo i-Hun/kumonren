@@ -1,6 +1,7 @@
 //// How long the engine goes on asking a hub that gives no clear answer.
 
 import agent_loop
+import engine/fake_hub
 import engine/hub_client.{type Call, type Send}
 import engine/model_profile
 import ffi
@@ -21,17 +22,13 @@ fn claimed(claim_seconds: Int) -> hub_client.Turn {
     tools: [],
     sandbox: None,
     profile: model_profile.Guided,
-    sees_images: False,
+    vision: hub_client.TextOnly,
     agent: None,
   )
 }
 
 /// A hub that is busy for some time and reports every call.
-fn busy_for(
-  ms: Int,
-  calls: Subject(Call),
-  answer: Result(#(Int, String), Nil),
-) -> Send {
+fn busy_for(ms: Int, calls: Subject(Call), answer: fake_hub.Reply) -> Send {
   let until = ffi.monotonic_ms() + ms
   fn(call) {
     process.send(calls, call)

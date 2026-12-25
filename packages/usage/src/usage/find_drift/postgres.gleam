@@ -8,7 +8,7 @@ import pog
 import storage
 import usage/find_drift/sql
 
-/// First the budgets, then the shares.
+/// Checks all budgets, then all shares. An empty list is healthy.
 pub fn drift(
   db: pog.Connection,
   budget: fn(String, String, Int, Int, Int, Int, Int) -> drift,

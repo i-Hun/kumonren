@@ -4,6 +4,7 @@ import gleam/result
 import rights/domain
 import rights/ports
 
+/// The person who started the conversation. It checks nobody's right to ask.
 pub fn handle(
   store: ports.Store,
   session_id: String,

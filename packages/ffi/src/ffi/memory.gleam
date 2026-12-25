@@ -31,12 +31,16 @@ pub fn collect_garbage() -> Nil {
 @external(erlang, "erlang", "garbage_collect")
 fn garbage_collect() -> Bool
 
-/// The bytes that a process holds, without its large binaries. An ended process
-/// has none.
-pub fn memory_of(pid: Pid) -> Result(Int, Nil) {
+/// The process has ended and no longer holds memory.
+pub type Failure {
+  ProcessEnded
+}
+
+/// The bytes that a process holds, without its large binaries.
+pub fn memory_of(pid: Pid) -> Result(Int, Failure) {
   process_info(pid, atom.create("memory"))
   |> decode.run(decode.at([1], decode.int))
-  |> result.replace_error(Nil)
+  |> result.replace_error(ProcessEnded)
 }
 
 @external(erlang, "erlang", "process_info")

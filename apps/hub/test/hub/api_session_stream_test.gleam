@@ -16,8 +16,7 @@ import people
 import shellout
 
 type Read {
-  /// `open` when the reader hung up and not the hub.
-  Read(status: Int, head: String, body: String, open: Bool)
+  Read(status: Int, head: String, body: String, ended_by: live.EndedBy)
 }
 
 fn read(server: String, turn_id: String, headers: List(String)) -> Read {
@@ -30,7 +29,7 @@ fn read_for(
   headers: List(String),
   seconds: String,
 ) -> Read {
-  let #(output, open) = case
+  let #(output, ended_by) = case
     shellout.command(
       run: "curl",
       with: list.flatten([
@@ -42,8 +41,8 @@ fn read_for(
       opt: [],
     )
   {
-    Ok(output) -> #(output, False)
-    Error(#(28, output)) -> #(output, True)
+    Ok(output) -> #(output, live.Hub)
+    Error(#(28, output)) -> #(output, live.Reader)
     Error(#(code, output)) ->
       panic as { "curl " <> int.to_string(code) <> ": " <> output }
   }
@@ -52,7 +51,7 @@ fn read_for(
   let assert Ok(status) = int.parse(string.slice(rest, 0, 3))
   let head = string.lowercase(head)
   assert string.contains(head, "no-store") as head
-  Read(status:, head:, body:, open:)
+  Read(status:, head:, body:, ended_by:)
 }
 
 fn header(name: String, value: String) -> List(String) {
@@ -78,7 +77,7 @@ pub fn a_browser_opens_the_stream_with_its_session_test() -> Nil {
   let browser = api_session_support.sign_in(context)
   let shown = read(server, turn.id, cookie(browser))
   assert shown.status == 200
-  assert shown.open
+  assert shown.ended_by == live.Reader
   assert string.contains(shown.body, "\"turn_id\":\"" <> turn.id <> "\"")
   let start = action_log_support.mark(db)
   let refused = fn(headers) {
@@ -142,7 +141,7 @@ fn ends_after(
   let assert Ok(read) = process.receive(reads, within: 15_000)
   assert read.status == 200
   assert string.contains(read.body, turn.id)
-  assert !read.open
+  assert read.ended_by == live.Hub
 }
 
 pub fn an_open_stream_ends_when_the_person_signs_out_test() -> Nil {

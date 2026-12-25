@@ -3,7 +3,7 @@
 import gleam/option.{None, Some}
 import registry
 import skill_hub
-import skill_hub/domain.{Decided}
+import skill_hub/domain.{Decided, Declined}
 import skill_hub/fake
 import skill_hub/ports
 
@@ -37,7 +37,12 @@ pub fn both_decisions_reach_the_store_test() -> Nil {
   }
   assert decide(store(Ok(4)), "p1", skill_hub.Take(4), "ann")
     == Ok(registry.Done)
-  assert decide(store(Error("No.")), "p1", skill_hub.Decline("No."), "ann")
+  assert decide(
+      store(Error(Declined("No."))),
+      "p1",
+      skill_hub.Decline("No."),
+      "ann",
+    )
     == Ok(registry.Done)
 }
 
@@ -55,9 +60,9 @@ pub fn a_decision_is_final_test() -> Nil {
   let taken = Some(Decided(Ok(4), "ann"))
   assert decide(taken, Ok(4)) == Ok(domain.Repeated)
   assert decide(taken, Ok(5)) == Error(domain.AlreadyDecided)
-  assert decide(taken, Error("No.")) == Error(domain.AlreadyDecided)
-  let declined = Some(Decided(Error("No."), "ann"))
-  assert decide(declined, Error("No.")) == Ok(domain.Repeated)
+  assert decide(taken, Error(Declined("No."))) == Error(domain.AlreadyDecided)
+  let declined = Some(Decided(Error(Declined("No.")), "ann"))
+  assert decide(declined, Error(Declined("No."))) == Ok(domain.Repeated)
   assert decide(declined, Ok(4)) == Error(domain.AlreadyDecided)
   assert decide(Some(Decided(Ok(4), "bob")), Ok(4))
     == Error(domain.AlreadyDecided)

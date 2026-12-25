@@ -36,6 +36,7 @@ import rights/check_right/handler as check_right_handler
 import rights/create_team/handler as create_team_handler
 import rights/domain
 import rights/find_owner/handler as find_owner_handler
+import rights/find_owner/postgres as find_owner_postgres
 import rights/find_scope/handler as find_scope_handler
 import rights/find_session/handler as find_session_handler
 import rights/first_administrator/handler as first_administrator_handler
@@ -47,11 +48,14 @@ import rights/ports
 import rights/remove_person/handler as remove_person_handler
 import rights/restore_roles/postgres as restore_roles
 
+/// A role in a team, or in `company`, where a lead is an administrator.
 pub type Role {
   Member
   Lead
 }
 
+/// What a person wants to do in a scope. Each action includes the ones before
+/// it.
 pub type Action {
   /// Find and read what is published, and work with it.
   Use
@@ -85,10 +89,16 @@ pub type SessionRight {
   )
 }
 
+/// Whether a person may create a team.
+pub type TeamCreation {
+  Permitted
+  NotPermitted
+}
+
 /// What a person may manage.
 pub type Management {
   Management(
-    creates_teams: Bool,
+    team_creation: TeamCreation,
     /// Names without `team/`, sorted.
     teams: List(String),
   )
@@ -100,6 +110,7 @@ pub type Outcome {
   Repeated
 }
 
+/// Why nothing was done or permitted. Every error is a no.
 pub type Refusal {
   /// A value refused before it reached a table. The field is named.
   Invalid(field: String)
@@ -119,9 +130,11 @@ pub type Refusal {
   Failed(detail: String)
 }
 
+/// Its functions are for this module; other packages only pass it on.
 pub type Store =
   ports.Store
 
+/// The roles and the owners of conversations in the database of the hub.
 pub fn postgres(db: pog.Connection) -> Store {
   adapters.postgres(db)
 }
@@ -185,7 +198,10 @@ pub fn management(
   list_managed_handler.handle(store, list_managed_handler.Command(person:))
   |> result.map(fn(managed) {
     Management(
-      creates_teams: managed.creates_teams,
+      team_creation: case managed.team_creation {
+        list_managed_handler.Permitted -> Permitted
+        list_managed_handler.NotPermitted -> NotPermitted
+      },
       teams: list.filter_map(managed.teams, fn(scope) {
         case scope {
           domain.Team(name:) -> Ok(name)
@@ -355,6 +371,15 @@ pub fn session_owner(
   find_owner_handler.handle(store, session_id) |> result.map_error(refusal)
 }
 
+/// The name that its owner knows a conversation by, `None` for one without an
+/// owner. Works inside the transaction of the caller too.
+pub fn session_name(
+  db: pog.Connection,
+  session_id session_id: String,
+) -> Result(Option(String), Refusal) {
+  find_owner_postgres.find_name(db, session_id) |> result.map_error(refusal)
+}
+
 /// Takes every role of a person away, also the one of the last administrator.
 /// Their conversations stay theirs. This checks no right: only the installation
 /// itself may call it. `by` is who the record names.
@@ -374,6 +399,8 @@ pub fn remove_person(
 /// and withdrawing or lowering, in a transaction, what a list to keep has not.
 pub const current_roles = restore_roles.current
 
+/// Never grants or raises a role. It gets the transaction, the roles to keep
+/// and who the record names.
 pub const limit_roles_in = restore_roles.limit
 
 fn action_to_domain(action: Action) -> domain.Action {

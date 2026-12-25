@@ -195,16 +195,26 @@ fn deltas_from_b(b_index: Int, row: Row, a: List(Row)) -> List(domain.Delta) {
   }
 }
 
-fn row_position(rows: List(Row), store: String) -> Result(#(Int, Row), Nil) {
+type NotFound {
+  NoRow(store: String)
+  NoField(name: String)
+}
+
+fn row_position(
+  rows: List(Row),
+  store: String,
+) -> Result(#(Int, Row), NotFound) {
   rows
   |> list.index_map(fn(row, index) { #(index, row) })
   |> list.find(fn(entry) { entry.1.store == store })
+  |> result.replace_error(NoRow(store:))
 }
 
-fn field_value(row: Row, name: String) -> Result(Int, Nil) {
+fn field_value(row: Row, name: String) -> Result(Int, NotFound) {
   row.fields
   |> list.find(fn(field) { field.0 == name })
   |> result.map(fn(field) { field.1 })
+  |> result.replace_error(NoField(name:))
 }
 
 fn pointer(index: Int, field: String) -> String {

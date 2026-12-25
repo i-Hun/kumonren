@@ -45,7 +45,12 @@ fn open(
 fn claim(
   turns: sessions.TurnStore,
 ) -> Result(sessions.Claim, sessions.Refusal) {
-  sessions.claim_turn(turns, support.fresh("engine"), 60, True)
+  sessions.claim_turn(
+    turns,
+    support.fresh("engine"),
+    60,
+    sessions.with_sandboxes,
+  )
 }
 
 fn personal(run: fn(Lease, sessions.MessageStore) -> Nil) -> Nil {
@@ -61,7 +66,7 @@ fn admit(
   lease: Lease,
   action: String,
   id: String,
-) -> Result(Bool, storage.Failure) {
+) -> Result(sessions.OperationChange, storage.Failure) {
   sessions.sandbox_operations.admit(
     lease.db,
     id,
@@ -78,7 +83,7 @@ fn withdraw(
   lease: Lease,
   action: String,
   id: String,
-) -> Result(Bool, storage.Failure) {
+) -> Result(sessions.Withdrawal, storage.Failure) {
   sessions.sandbox_operations.withdraw(
     lease.db,
     id,
@@ -116,31 +121,34 @@ pub fn a_stop_delayed_until_after_reaping_cannot_interrupt_the_successor_test() 
   reap(old)
   let #(id, next) = open(old.turns, messages, old.name)
   assert claim(old.turns) == Ok(sessions.Claimed(next, id, "task", 1, old.name))
-  assert admit(old, "stop", operation()) == Ok(False)
-  assert admit(old, "state", operation()) == Ok(False)
+  assert admit(old, "stop", operation()) == Ok(sessions.operation_unchanged)
+  assert admit(old, "state", operation()) == Ok(sessions.operation_unchanged)
   let current = Lease(..old, turn: next, session_id: id)
   let command = operation()
-  assert admit(current, "command", command) == Ok(True)
-  assert admit(old, "stop", operation()) == Ok(False)
-  assert sessions.sandbox_operations.finish(old.db, command) == Ok(True)
+  assert admit(current, "command", command) == Ok(sessions.operation_changed)
+  assert admit(old, "stop", operation()) == Ok(sessions.operation_unchanged)
+  assert sessions.sandbox_operations.finish(old.db, command)
+    == Ok(sessions.operation_changed)
 }
 
 pub fn a_stop_admitted_before_the_pause_survives_reaping_test() -> Nil {
   use old, messages <- personal
   let #(id, next) = open(old.turns, messages, old.name)
   let stop = operation()
-  assert admit(old, "stop", stop) == Ok(False)
+  assert admit(old, "stop", stop) == Ok(sessions.operation_unchanged)
   ask_stop(old)
-  assert admit(old, "stop", stop) == Ok(True)
-  assert admit(old, "command", operation()) == Ok(False)
-  assert admit(old, "start", operation()) == Ok(False)
+  assert admit(old, "stop", stop) == Ok(sessions.operation_changed)
+  assert admit(old, "command", operation()) == Ok(sessions.operation_unchanged)
+  assert admit(old, "start", operation()) == Ok(sessions.operation_unchanged)
   expire(old)
-  assert admit(old, "stop", operation()) == Ok(False)
+  assert admit(old, "stop", operation()) == Ok(sessions.operation_unchanged)
   reap(old)
   assert claim(old.turns) == Ok(sessions.NothingToClaim)
-  assert sessions.sandbox_operations.finish(old.db, operation()) == Ok(False)
+  assert sessions.sandbox_operations.finish(old.db, operation())
+    == Ok(sessions.operation_unchanged)
   assert claim(old.turns) == Ok(sessions.NothingToClaim)
-  assert sessions.sandbox_operations.finish(old.db, stop) == Ok(True)
+  assert sessions.sandbox_operations.finish(old.db, stop)
+    == Ok(sessions.operation_changed)
   assert claim(old.turns) == Ok(sessions.Claimed(next, id, "task", 1, old.name))
 }
 
@@ -150,9 +158,9 @@ fn parallel_commands(lease: Lease) -> #(String, String) {
   let requests =
     list.map([a, b, a], fn(id) { fn() { #(id, admit(lease, "command", id)) } })
   let results = support.at_once(requests)
-  assert list.contains(results, #(a, Ok(True)))
-  assert list.contains(results, #(a, Ok(False)))
-  assert list.contains(results, #(b, Ok(True)))
+  assert list.contains(results, #(a, Ok(sessions.operation_changed)))
+  assert list.contains(results, #(a, Ok(sessions.operation_unchanged)))
+  assert list.contains(results, #(b, Ok(sessions.operation_changed)))
   #(a, b)
 }
 
@@ -171,12 +179,17 @@ fn wait_for_both(
 ) -> Nil {
   let #(id, next) = open(old.turns, messages, old.name)
   let key = support.fresh("next")
-  let try_claim = fn() { sessions.claim_turn(old.turns, key, 60, True) }
+  let try_claim = fn() {
+    sessions.claim_turn(old.turns, key, 60, sessions.with_sandboxes)
+  }
   assert try_claim() == Ok(sessions.NothingToClaim)
-  assert sessions.sandbox_operations.finish(old.db, a) == Ok(True)
-  assert sessions.sandbox_operations.finish(old.db, a) == Ok(False)
+  assert sessions.sandbox_operations.finish(old.db, a)
+    == Ok(sessions.operation_changed)
+  assert sessions.sandbox_operations.finish(old.db, a)
+    == Ok(sessions.operation_unchanged)
   assert try_claim() == Ok(sessions.NothingToClaim)
-  assert sessions.sandbox_operations.finish(old.db, b) == Ok(True)
+  assert sessions.sandbox_operations.finish(old.db, b)
+    == Ok(sessions.operation_changed)
   assert try_claim() == Ok(sessions.Claimed(next, id, "task", 1, old.name))
 }
 
@@ -186,7 +199,8 @@ pub fn failure_after_takeover_does_not_free_orphan_commands_test() -> Nil {
   let current = resume(old)
   assert sessions.fail_turn(old.turns, old.turn, current.number, "failed")
     == Ok(sessions.TurnFailed)
-  assert admit(current, "state", operation()) == Ok(False)
+  assert admit(current, "state", operation())
+    == Ok(sessions.operation_unchanged)
   let name = support.fresh("independent")
   let #(id, other) = open(old.turns, messages, name)
   assert claim(old.turns) == Ok(sessions.Claimed(other, id, "task", 1, name))
@@ -198,11 +212,12 @@ pub fn silent_stop_does_not_free_orphan_commands_even_if_interruption_finished_t
   let #(a, b) = parallel_commands(old)
   let current = resume(old)
   ask_stop(current)
-  assert admit(old, "stop", operation()) == Ok(False)
+  assert admit(old, "stop", operation()) == Ok(sessions.operation_unchanged)
   list.each(["state", "stop"], fn(action) {
     let id = operation()
-    assert admit(current, action, id) == Ok(True)
-    assert sessions.sandbox_operations.finish(old.db, id) == Ok(True)
+    assert admit(current, action, id) == Ok(sessions.operation_changed)
+    assert sessions.sandbox_operations.finish(old.db, id)
+      == Ok(sessions.operation_changed)
   })
   expire(current)
   reap(current)
@@ -214,30 +229,36 @@ pub fn new_generation_can_inspect_but_not_launch_until_old_work_finishes_test() 
   let #(a, b) = parallel_commands(old)
   let current = resume(old)
   list.each(["command", "start", "state", "stop"], fn(action) {
-    assert admit(old, action, operation()) == Ok(False)
+    assert admit(old, action, operation()) == Ok(sessions.operation_unchanged)
   })
   let state = operation()
-  assert admit(current, "state", state) == Ok(True)
-  assert sessions.sandbox_operations.finish(old.db, state) == Ok(True)
-  assert sessions.sandbox_operations.finish(old.db, b) == Ok(True)
+  assert admit(current, "state", state) == Ok(sessions.operation_changed)
+  assert sessions.sandbox_operations.finish(old.db, state)
+    == Ok(sessions.operation_changed)
+  assert sessions.sandbox_operations.finish(old.db, b)
+    == Ok(sessions.operation_changed)
   list.each(["command", "start"], fn(action) {
-    assert admit(current, action, operation()) == Ok(False)
+    assert admit(current, action, operation())
+      == Ok(sessions.operation_unchanged)
   })
-  assert sessions.sandbox_operations.finish(old.db, a) == Ok(True)
-  assert admit(current, "command", a) == Ok(False)
+  assert sessions.sandbox_operations.finish(old.db, a)
+    == Ok(sessions.operation_changed)
+  assert admit(current, "command", a) == Ok(sessions.operation_unchanged)
   list.each(["start", "command"], fn(action) {
     let id = operation()
-    assert admit(current, action, id) == Ok(True)
-    assert sessions.sandbox_operations.finish(old.db, id) == Ok(True)
+    assert admit(current, action, id) == Ok(sessions.operation_changed)
+    assert sessions.sandbox_operations.finish(old.db, id)
+      == Ok(sessions.operation_changed)
   })
 }
 
 pub fn admission_rechecks_the_binding_and_lease_after_waiting_for_the_lock_test() -> Nil {
   use old, _ <- personal
   let command = operation()
-  assert admit(Lease(..old, name: "other"), "command", command) == Ok(False)
+  assert admit(Lease(..old, name: "other"), "command", command)
+    == Ok(sessions.operation_unchanged)
   assert admit(Lease(..old, session_id: "other"), "command", command)
-    == Ok(False)
+    == Ok(sessions.operation_unchanged)
   let reply = process.new_subject()
   let assert Ok(Nil) =
     storage.transaction(old.db, fn(_) { Nil }, fn(tx) {
@@ -247,8 +268,10 @@ pub fn admission_rechecks_the_binding_and_lease_after_waiting_for_the_lock_test(
       let assert Ok(_) = forced.expire_lease(tx, old.turn)
       Ok(Nil)
     })
-  assert process.receive(reply, within: 5000) == Ok(Ok(False))
-  assert sessions.sandbox_operations.finish(old.db, command) == Ok(False)
+  assert process.receive(reply, within: 5000)
+    == Ok(Ok(sessions.operation_unchanged))
+  assert sessions.sandbox_operations.finish(old.db, command)
+    == Ok(sessions.operation_unchanged)
 }
 
 pub fn winning_the_running_index_rechecks_operations_hidden_from_the_candidate_snapshot_test() -> Nil {
@@ -259,7 +282,9 @@ pub fn winning_the_running_index_rechecks_operations_hidden_from_the_candidate_s
   let #(other, next) = open(turns, messages, name)
   let pending = string.lowercase(operation())
   let key = support.fresh("candidate")
-  let candidate = fn() { sessions.claim_turn(turns, key, 60, True) }
+  let candidate = fn() {
+    sessions.claim_turn(turns, key, 60, sessions.with_sandboxes)
+  }
   let reply = process.new_subject()
   let assert Ok(Nil) =
     storage.transaction(db, fn(_) { Nil }, fn(tx) {
@@ -277,7 +302,8 @@ pub fn winning_the_running_index_rechecks_operations_hidden_from_the_candidate_s
       Ok(Nil)
     })
   assert process.receive(reply, within: 5000) == Ok(Ok(sessions.NothingToClaim))
-  assert sessions.sandbox_operations.finish(db, pending) == Ok(True)
+  assert sessions.sandbox_operations.finish(db, pending)
+    == Ok(sessions.operation_changed)
   assert candidate() == Ok(sessions.Claimed(next, other, "task", 1, name))
 }
 
@@ -285,40 +311,49 @@ pub fn a_withdrawn_admission_blocks_nobody_test() -> Nil {
   use old, messages <- personal
   let #(id, next) = open(old.turns, messages, old.name)
   let command = operation()
-  assert admit(old, "command", command) == Ok(True)
+  assert admit(old, "command", command) == Ok(sessions.operation_changed)
   // The launcher asks late: the turn has ended and another one waits.
   assert sessions.fail_turn(old.turns, old.turn, old.number, "failed")
     == Ok(sessions.TurnFailed)
   assert claim(old.turns) == Ok(sessions.NothingToClaim)
-  assert withdraw(Lease(..old, name: "other"), "command", command) == Ok(False)
-  assert withdraw(old, "start", command) == Ok(False)
-  assert withdraw(old, "command", command) == Ok(True)
-  assert withdraw(old, "command", command) == Ok(True)
-  assert sessions.sandbox_operations.finish(old.db, command) == Ok(False)
+  assert withdraw(Lease(..old, name: "other"), "command", command)
+    == Ok(sessions.withdrawal_refused)
+  assert withdraw(old, "start", command) == Ok(sessions.withdrawal_refused)
+  assert withdraw(old, "command", command) == Ok(sessions.withdrawn)
+  assert withdraw(old, "command", command) == Ok(sessions.withdrawn)
+  assert sessions.sandbox_operations.finish(old.db, command)
+    == Ok(sessions.operation_unchanged)
   assert claim(old.turns) == Ok(sessions.Claimed(next, id, "task", 1, old.name))
 }
 
 pub fn an_admission_after_its_withdrawal_is_refused_test() -> Nil {
   use old, _ <- personal
   let command = operation()
-  assert withdraw(old, "command", command) == Ok(True)
-  assert admit(old, "command", command) == Ok(False)
-  assert withdraw(old, "command", command) == Ok(True)
-  assert sessions.sandbox_operations.finish(old.db, command) == Ok(False)
+  assert withdraw(old, "command", command) == Ok(sessions.withdrawn)
+  assert admit(old, "command", command) == Ok(sessions.operation_unchanged)
+  assert withdraw(old, "command", command) == Ok(sessions.withdrawn)
+  assert sessions.sandbox_operations.finish(old.db, command)
+    == Ok(sessions.operation_unchanged)
   // Only this operation is spent.
   let other = operation()
-  assert admit(old, "command", other) == Ok(True)
-  assert sessions.sandbox_operations.finish(old.db, other) == Ok(True)
+  assert admit(old, "command", other) == Ok(sessions.operation_changed)
+  assert sessions.sandbox_operations.finish(old.db, other)
+    == Ok(sessions.operation_changed)
 }
 
 pub fn a_withdrawal_for_no_operation_of_a_turn_is_refused_test() -> Nil {
   use old, _ <- personal
-  assert withdraw(old, "command", "ab") == Ok(False)
-  assert withdraw(old, "remove", operation()) == Ok(False)
+  assert withdraw(old, "command", "ab") == Ok(sessions.withdrawal_refused)
+  assert withdraw(old, "remove", operation()) == Ok(sessions.withdrawal_refused)
   assert withdraw(Lease(..old, turn: "nobody"), "command", operation())
-    == Ok(False)
+    == Ok(sessions.withdrawal_refused)
   assert withdraw(Lease(..old, session_id: "other"), "command", operation())
-    == Ok(False)
+    == Ok(sessions.withdrawal_refused)
+}
+
+type Reply {
+  Admission(Result(sessions.OperationChange, storage.Failure))
+  Withdrawal(Result(sessions.Withdrawal, storage.Failure))
 }
 
 pub fn a_withdrawal_and_its_admission_at_once_leave_nothing_open_test() -> Nil {
@@ -327,9 +362,10 @@ pub fn a_withdrawal_and_its_admission_at_once_leave_nothing_open_test() -> Nil {
   let id = operation()
   let results =
     support.at_once([
-      fn() { #("admit", admit(old, "command", id)) },
-      fn() { #("withdraw", withdraw(old, "command", id)) },
+      fn() { Admission(admit(old, "command", id)) },
+      fn() { Withdrawal(withdraw(old, "command", id)) },
     ])
-  assert list.contains(results, #("withdraw", Ok(True)))
-  assert sessions.sandbox_operations.finish(old.db, id) == Ok(False)
+  assert list.contains(results, Withdrawal(Ok(sessions.withdrawn)))
+  assert sessions.sandbox_operations.finish(old.db, id)
+    == Ok(sessions.operation_unchanged)
 }

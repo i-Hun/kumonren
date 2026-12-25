@@ -35,6 +35,7 @@ type Wanted {
   Read(scope: String, name: String)
 }
 
+/// The route of the `skills` tool. The answer is the text that the model reads.
 pub fn call(request: Request, context: Context, turn_id: String) -> Response {
   use _ <- turn_access.require_turn(request, context, turn_id)
   use body <- wisp.require_json(request)
@@ -51,7 +52,8 @@ pub fn call(request: Request, context: Context, turn_id: String) -> Response {
           |> result.map(content)
           |> skill_replies.answer
         }
-        Error(Nil) -> reply.problem("try_again", 503)
+        Error(written_agent.NotThere) | Error(written_agent.Unknown) ->
+          reply.problem("try_again", 503)
       }
   }
 }

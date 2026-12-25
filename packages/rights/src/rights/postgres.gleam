@@ -11,12 +11,14 @@ import rights/ports
 import rights/sql
 import storage
 
+/// The error of the driver as one of this module.
 pub fn query(
   result: Result(value, pog.QueryError),
 ) -> Result(value, ports.StoreError) {
   result.map_error(result, fn(error) { store_error(storage.failure(error)) })
 }
 
+/// A constraint is a defect here: every rule is checked before the write.
 pub fn store_error(failure: storage.Failure) -> ports.StoreError {
   case failure {
     storage.Unavailable -> ports.StoreUnavailable
@@ -26,6 +28,8 @@ pub fn store_error(failure: storage.Failure) -> ports.StoreError {
   }
 }
 
+/// Only the roles that are in force. A row that names no scope or role is a
+/// defect.
 pub fn held(
   db: pog.Connection,
   person: String,
@@ -50,6 +54,7 @@ pub fn held_in(
   option.map(role, domain.Held(scope, _))
 }
 
+/// `None` is a role that was taken away. An unknown word is a defect.
 pub fn role(
   text: Option(String),
 ) -> Result(Option(domain.Role), ports.StoreError) {
@@ -68,12 +73,16 @@ pub fn role(
 pub fn lock(
   tx: pog.Connection,
   scope: domain.Scope,
-) -> Result(Bool, ports.StoreError) {
+) -> Result(domain.Presence, ports.StoreError) {
   let name = domain.scope_to_text(scope)
   use locked <- result.map(query(sql.lock_scopes(tx, name)))
-  list.any(locked.rows, fn(row) { row.scope == name })
+  case list.any(locked.rows, fn(row) { row.scope == name }) {
+    True -> domain.Exists
+    False -> domain.Missing
+  }
 }
 
+/// The conversations of a team and the personal ones have separate names.
 pub fn find_session(
   db: pog.Connection,
   person: String,
@@ -98,6 +107,7 @@ pub fn find_session(
   }
 }
 
+/// Read it under the lock of `company` when a decision depends on it.
 pub fn administrators(
   tx: pog.Connection,
 ) -> Result(List(String), ports.StoreError) {
@@ -105,6 +115,7 @@ pub fn administrators(
   list.map(found.rows, fn(row) { row.person })
 }
 
+/// `None` when this person never had a role in the scope.
 pub fn last_change(
   tx: pog.Connection,
   scope: domain.Scope,
@@ -122,6 +133,8 @@ pub fn last_change(
   }
 }
 
+/// The caller holds the lock and has decided. `number` is the last one plus
+/// one.
 pub fn add_change(
   tx: pog.Connection,
   scope: domain.Scope,

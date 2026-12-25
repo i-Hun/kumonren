@@ -22,7 +22,10 @@ fn fresh(prefix: String) -> String {
   prefix <> "-" <> int.to_string(int.random(1_000_000_000))
 }
 
-fn answering(name: String, answer: Result(Int, String)) -> Task {
+fn answering(
+  name: String,
+  answer: Result(Int, maintenance.TaskFailure),
+) -> Task {
   Task(name, 3600, 3, fn(_, _) { answer })
 }
 
@@ -79,7 +82,11 @@ pub fn two_copies_of_the_hub_ask_for_one_run_of_a_period_test() -> Nil {
 pub fn the_asking_process_leads_to_a_run_and_a_visible_error_test() -> Nil {
   let db = support.database()
   let good = answering(fresh("good"), Ok(1))
-  let bad = answering(fresh("bad"), Error("the disk is full"))
+  let bad =
+    answering(
+      fresh("bad"),
+      Error(maintenance.JobsNotDropped(jobs.Failed("the disk is full"))),
+    )
   let running = workers(db, [good, bad])
   let assert Ok(asking) = maintenance.start(db, [good, bad], period_ms: 100)
   assert eventually(fn() { state(db, good) == "completed" }, 150)

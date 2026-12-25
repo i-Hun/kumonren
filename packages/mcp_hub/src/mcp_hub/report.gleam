@@ -13,6 +13,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 
+/// The largest number of a report, positive or negative.
 pub const value_limit = 1_000_000_000_000_000
 
 /// Bytes. A larger body is refused before parsing, because the VM crashes on a
@@ -24,10 +25,12 @@ pub opaque type Report {
   Report(report_id: String, period: Period, unit: String, rows: List(Row))
 }
 
+/// The first and the last day, as the report writes them.
 pub type Period {
   Period(from: String, to: String)
 }
 
+/// The numbers of one store. `None` is a field that the report does not have.
 pub type Row {
   Row(
     store: String,
@@ -38,12 +41,21 @@ pub type Row {
   )
 }
 
+/// Why a body is no report.
+pub type ParseError {
+  BodyTooLong
+  NotAReport(error: json.DecodeError)
+}
+
 /// Everything outside the white list is dropped here. A white-listed field with
 /// a wrong type refuses the whole document instead of copying or skipping it.
-pub fn parse(body: String) -> Result(Report, Nil) {
-  use <- bool.guard(string.code_unit_size(body) > body_limit, Error(Nil))
+pub fn parse(body: String) -> Result(Report, ParseError) {
+  use <- bool.guard(
+    string.code_unit_size(body) > body_limit,
+    Error(BodyTooLong),
+  )
   json.parse(from: body, using: report_decoder())
-  |> result.replace_error(Nil)
+  |> result.map_error(NotAReport)
 }
 
 /// The white list only. An absent optional field stays absent.

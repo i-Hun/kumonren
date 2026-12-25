@@ -21,6 +21,7 @@ import gleam/time/timestamp.{type Timestamp}
 import pog
 import storage
 
+/// What an entry may say. Neither kind has room for a text of a person.
 pub type Fact {
   /// A count, a size or an amount in microdollars.
   Number(Int)
@@ -29,14 +30,17 @@ pub type Fact {
   Code(String)
 }
 
+/// One step of a turn. The names in `facts` follow the rule of `Code`.
 pub type Event {
   Event(turn_id: String, kind: String, facts: Dict(String, Fact))
 }
 
+/// An event as it is stored. `sequence` counts from 1 within its turn.
 pub type Recorded {
   Recorded(sequence: Int, event: Event, created_at: Timestamp)
 }
 
+/// The events of a turn as a reader follows them. Built by `postgres`.
 pub type Journal =
   ports.Journal
 
@@ -48,6 +52,7 @@ pub type Actor {
   Anonymous
 }
 
+/// How the action ended, as far as the hub knows.
 pub type Outcome {
   Allowed
   Denied
@@ -69,6 +74,7 @@ pub type Action {
   )
 }
 
+/// An entry as it is stored. `id` counts over the whole log.
 pub type RecordedAction {
   RecordedAction(id: Int, action: Action, created_at: Timestamp)
 }
@@ -78,6 +84,7 @@ pub type Page {
   Page(events: List(Recorded), next: Next)
 }
 
+/// What a reader does after a page.
 pub type Next {
   /// More events are already stored.
   ReadOn(after: Int)
@@ -93,6 +100,7 @@ pub type Position {
   Position(turn_id: String, last_sequence: Int, final_sequence: Option(Int))
 }
 
+/// Why the requested event or page could not be read.
 pub type Refusal {
   UnknownTurn
   /// No event of this turn has this number.
@@ -101,6 +109,7 @@ pub type Refusal {
   Failed(detail: String)
 }
 
+/// Only for reading. The writing functions take the connection themselves.
 pub fn postgres(db: pog.Connection) -> Journal {
   ports.Journal(
     read_after: follow_postgres.adapter(db),

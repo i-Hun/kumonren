@@ -6,8 +6,7 @@ import gleam/dict.{type Dict}
 import gleam/int
 import gleam/json
 import gleam/list
-import gleam/option
-import gleam/result
+import gleam/option.{type Option, None, Some}
 import gleam/string
 import gleam/string_tree
 import gleam/time/calendar
@@ -40,8 +39,11 @@ pub fn payload(recorded: audit.Recorded, texts: Texts) -> String {
   let text = case kind == reply_text.kind {
     False -> []
     True -> {
-      let text = part_number(recorded) |> result.try(dict.get(texts, _))
-      [#("text", json.nullable(option.from_result(text), json.string))]
+      let text = {
+        use number <- option.then(part_number(recorded))
+        dict.get(texts, number) |> option.from_result
+      }
+      [#("text", json.nullable(text, json.string))]
     }
   }
   json.object([
@@ -74,11 +76,11 @@ fn fact_json(fact: audit.Fact) -> json.Json {
 }
 
 /// The number of the part of a reply that an event announces.
-pub fn part_number(recorded: audit.Recorded) -> Result(Int, Nil) {
+pub fn part_number(recorded: audit.Recorded) -> Option(Int) {
   let audit.Event(kind:, facts:, ..) = recorded.event
-  use <- bool.guard(kind != reply_text.kind, Error(Nil))
+  use <- bool.guard(kind != reply_text.kind, None)
   case dict.get(facts, reply_text.part_fact) {
-    Ok(audit.Number(number)) -> Ok(number)
-    Ok(audit.Code(_)) | Error(Nil) -> Error(Nil)
+    Ok(audit.Number(number)) -> Some(number)
+    Ok(audit.Code(_)) | Error(Nil) -> None
   }
 }

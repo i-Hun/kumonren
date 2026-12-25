@@ -127,6 +127,8 @@ pub fn wait(
   end_lease(tx, turn_id, number)
 }
 
+/// Lets an engine claim the turn again before its deadline. A turn that is not
+/// waiting stays as it is.
 pub fn wake(
   tx: pog.Connection,
   session_id: String,
@@ -152,7 +154,8 @@ pub fn wake(
   }
 }
 
-/// It writes no audit event: a long turn would fill the journal with them.
+/// Every renewal is a transaction of its own. It writes no audit event: a long
+/// turn would fill the journal with them.
 pub fn adapter(
   db: pog.Connection,
 ) -> fn(domain.Renew) -> Result(Nil, StoreError) {

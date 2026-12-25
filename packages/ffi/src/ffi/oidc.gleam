@@ -5,6 +5,7 @@
 
 import exception
 import ffi/application
+import ffi/oidc_options
 import gleam/bit_array
 import gleam/bool
 import gleam/dict.{type Dict}
@@ -43,6 +44,21 @@ pub type Confirmed {
   )
 }
 
+/// Why nothing keeps the settings of the provider. A provider that does not
+/// answer is no such failure.
+pub type StartFailure {
+  LibraryNotStarted(application.Failure)
+  WorkerNotStarted(reason: Dynamic)
+}
+
+/// The reason as Erlang wrote it, for the log.
+pub fn start_failure_to_string(failure: StartFailure) -> String {
+  case failure {
+    LibraryNotStarted(failure) -> application.failure_to_string(failure)
+    WorkerNotStarted(reason:) -> string.inspect(reason)
+  }
+}
+
 /// `name` is the one that `start` got; it becomes an atom.
 ///
 /// - `refused`: the provider answered with an error of OAuth, such as
@@ -78,15 +94,17 @@ pub fn start(
   issuer issuer: String,
   timeout_ms timeout_ms: Int,
   clock_skew_seconds clock_skew_seconds: Int,
-) -> Result(Pid, String) {
-  use _ <- result.try(application.start(["oidcc"]))
+) -> Result(Pid, StartFailure) {
+  use _ <- result.try(
+    application.start(["oidcc"]) |> result.map_error(LibraryNotStarted),
+  )
   set_env(
     atom.create("oidcc"),
     atom.create("max_clock_skew"),
     clock_skew_seconds,
   )
   start_worker(
-    named([
+    oidc_options.named([
       #(
         "name",
         dynamic.array([
@@ -98,14 +116,19 @@ pub fn start(
       #("backoff_type", atom.to_dynamic(atom.create("random_exponential"))),
       #(
         "provider_configuration_opts",
-        named([
-          #("request_opts", request_options(timeout_ms)),
-          #("quirks", named([#("document_overrides", always_known())])),
+        oidc_options.named([
+          #("request_opts", oidc_options.request_options(timeout_ms)),
+          #(
+            "quirks",
+            oidc_options.named([
+              #("document_overrides", oidc_options.always_known()),
+            ]),
+          ),
         ]),
       ),
     ]),
   )
-  |> result.map_error(string.inspect)
+  |> result.map_error(WorkerNotStarted)
 }
 
 /// The address of the provider where the person signs in. The provider has to
@@ -125,7 +148,7 @@ pub fn sign_in_url(
     atom.create(client.name),
     client.id,
     client.secret,
-    named([
+    oidc_options.named([
       #("redirect_uri", dynamic.string(client.redirect_uri)),
       #("scopes", dynamic.list(list.map(scopes, dynamic.string))),
       #("state", dynamic.string(state)),
@@ -139,8 +162,8 @@ pub fn sign_in_url(
           }),
         ),
       ),
-      #("preferred_auth_methods", secret_methods()),
-      #("request_opts", request_options(client.timeout_ms)),
+      #("preferred_auth_methods", oidc_options.secret_methods()),
+      #("request_opts", oidc_options.request_options(client.timeout_ms)),
     ]),
   )
   |> result.map_error(failure(client, _))
@@ -184,13 +207,13 @@ pub fn exchange(
     atom.create(client.name),
     client.id,
     client.secret,
-    named([
+    oidc_options.named([
       #("redirect_uri", dynamic.string(client.redirect_uri)),
       #("nonce", dynamic.string(nonce)),
       #("pkce_verifier", dynamic.string(verifier)),
       #("trusted_audiences", dynamic.list([])),
-      #("preferred_auth_methods", secret_methods()),
-      #("request_opts", request_options(client.timeout_ms)),
+      #("preferred_auth_methods", oidc_options.secret_methods()),
+      #("request_opts", oidc_options.request_options(client.timeout_ms)),
     ]),
   )
   |> confirmed(client, _)
@@ -208,11 +231,11 @@ pub fn refresh(
     atom.create(client.name),
     client.id,
     client.secret,
-    named([
+    oidc_options.named([
       #("expected_subject", dynamic.string(subject)),
       #("trusted_audiences", dynamic.list([])),
-      #("preferred_auth_methods", secret_methods()),
-      #("request_opts", request_options(client.timeout_ms)),
+      #("preferred_auth_methods", oidc_options.secret_methods()),
+      #("request_opts", oidc_options.request_options(client.timeout_ms)),
     ]),
   )
   |> confirmed(client, _)
@@ -287,41 +310,6 @@ fn failure(client: Client(failure), reason: Dynamic) -> failure {
     | "invalid_property" -> client.untrusted(name)
     _ -> client.unanswered(name)
   }
-}
-
-/// Some providers do what we need and do not say it: Microsoft Entra ID names
-/// neither refresh tokens nor PKCE, and `oidcc` would then use neither. A provider
-/// that really has no PKCE ignores its fields, as OAuth demands.
-fn always_known() -> Dynamic {
-  let texts = fn(values) { dynamic.list(list.map(values, dynamic.string)) }
-  dynamic.properties([
-    #(
-      dynamic.string("grant_types_supported"),
-      texts(["authorization_code", "refresh_token"]),
-    ),
-    #(dynamic.string("code_challenge_methods_supported"), texts(["S256"])),
-  ])
-}
-
-/// How the client proves its secret. By itself `oidcc` prefers a token signed
-/// with the secret when the provider knows how to read one, and a provider such as
-/// Keycloak refuses it from a client that has only a secret.
-fn secret_methods() -> Dynamic {
-  list.map(["client_secret_post", "client_secret_basic"], fn(method) {
-    atom.to_dynamic(atom.create(method))
-  })
-  |> dynamic.list
-}
-
-fn request_options(timeout_ms: Int) -> Dynamic {
-  named([#("timeout", dynamic.int(timeout_ms))])
-}
-
-fn named(options: List(#(String, Dynamic))) -> Dynamic {
-  list.map(options, fn(option) {
-    #(atom.to_dynamic(atom.create(option.0)), option.1)
-  })
-  |> dynamic.properties
 }
 
 /// Runs a call, at most two requests, in a process of its own: a late answer never

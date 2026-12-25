@@ -41,7 +41,12 @@ pub fn a_claim_locks_only_the_session_it_takes_test() -> Nil {
   let busy = support.fresh("sandbox")
   let #(_, running) = waiting(turns, messages, busy)
   let claim = fn() {
-    sessions.claim_turn(turns, support.fresh("engine"), minute, True)
+    sessions.claim_turn(
+      turns,
+      support.fresh("engine"),
+      minute,
+      sessions.with_sandboxes,
+    )
   }
   let assert Ok(sessions.Claimed(turn_id:, ..)) = claim()
   assert turn_id == running

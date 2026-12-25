@@ -1,3 +1,4 @@
+import agent_loop
 import engine/config
 import engine/fake_hub
 import engine/hub_client.{type Call}
@@ -33,7 +34,8 @@ fn start_until(
       _ -> serve(call)
     }
   }
-  let settings = config.Config("http://hub", "secret", False, count)
+  let settings =
+    config.Config("http://hub", "secret", agent_loop.skip_batches, count)
   let assert Ok(tree) = workers.start(settings, send, draining)
   process.unlink(tree.pid)
   #(tree.pid, claims)
@@ -45,11 +47,11 @@ fn next(claims: Subject(Attempt)) -> Attempt {
 }
 
 pub fn ordinary_empty_polls_and_terminal_refusals_rotate_the_key_test() -> Nil {
-  let #(tree, claims) = start(1, fn(_) { Error(Nil) })
+  let #(tree, claims) = start(1, fn(_) { fake_hub.no_reply })
   let empty = next(claims)
   process.send(empty.reply, Ok(#(204, "")))
   let first = next(claims)
-  process.send(first.reply, Error(Nil))
+  process.send(first.reply, fake_hub.no_reply)
   let retry = next(claims)
   process.send(retry.reply, Ok(#(503, "{\"error\":\"try_again\"}")))
   let busy = next(claims)
@@ -141,7 +143,7 @@ fn grant(attempt: Attempt, id: String, token: String) -> Nil {
 
 /// Nothing to claim costs the hub one question a second, not one for each worker.
 pub fn one_idle_worker_asks_for_the_whole_engine_test() -> Nil {
-  let #(tree, claims) = start(4, fn(_) { Error(Nil) })
+  let #(tree, claims) = start(4, fn(_) { fake_hub.no_reply })
   let first = next(claims)
   assert process.receive(claims, 300) == Error(Nil)
   process.send(first.reply, Ok(#(204, "")))
@@ -149,7 +151,7 @@ pub fn one_idle_worker_asks_for_the_whole_engine_test() -> Nil {
   let again = next(claims)
   assert again.worker == first.worker
   // An unknown outcome belongs to the worker whose key it is.
-  process.send(again.reply, Error(Nil))
+  process.send(again.reply, fake_hub.no_reply)
   let retry = next(claims)
   assert #(retry.worker, retry.key) == #(again.worker, again.key)
   assert process.receive(claims, 300) == Error(Nil)
@@ -173,7 +175,7 @@ pub fn a_full_queue_fills_all_workers_without_a_pause_test() -> Nil {
 }
 
 pub fn a_dead_worker_does_not_hold_up_the_others_test() -> Nil {
-  let #(tree, claims) = start(2, fn(_) { Error(Nil) })
+  let #(tree, claims) = start(2, fn(_) { fake_hub.no_reply })
   let first = next(claims)
   process.kill(first.worker)
   let second = next(claims)
@@ -187,7 +189,7 @@ pub fn waiting_workers_end_when_the_engine_drains_test() -> Nil {
   let gate = process.new_name("test_admission")
   let assert Ok(Nil) = process.register(process.self(), gate)
   let #(tree, claims) =
-    start_until(3, fn(_) { Error(Nil) }, fn() {
+    start_until(3, fn(_) { fake_hub.no_reply }, fn() {
       process.named(gate) == Error(Nil)
     })
   let monitor = process.monitor(tree)
@@ -207,8 +209,8 @@ pub fn a_killed_worker_does_not_restart_its_turn_or_its_sibling_test() -> Nil {
   let dispatched = process.new_subject()
   let resumed = process.new_subject()
   let finished = process.new_subject()
-  let journal = fake_hub.start(fn(_, _) { Error(Nil) })
-  let other = fake_hub.start(fn(_, _) { Error(Nil) })
+  let journal = fake_hub.start(fn(_, _) { fake_hub.no_reply })
+  let other = fake_hub.start(fn(_, _) { fake_hub.no_reply })
   let send = fn(call: Call) {
     case fake_hub.action(call), call.token {
       "renew", _ -> personal.renewed
@@ -256,7 +258,7 @@ pub fn a_killed_worker_does_not_restart_its_turn_or_its_sibling_test() -> Nil {
 }
 
 pub fn repeatedly_killed_workers_exhaust_the_supervisor_test() -> Nil {
-  let #(tree, claims) = start(1, fn(_) { Error(Nil) })
+  let #(tree, claims) = start(1, fn(_) { fake_hub.no_reply })
   let monitor = process.monitor(tree)
   process.kill(next(claims).worker)
   process.kill(next(claims).worker)
@@ -277,7 +279,8 @@ pub fn the_death_of_the_line_does_not_end_the_engine_test() -> Nil {
     process.call_forever(claims, Attempt(process.self(), call.key, _))
   }
   let line = process.new_name("test_line")
-  let settings = config.Config("http://hub", "secret", False, 8)
+  let settings =
+    config.Config("http://hub", "secret", agent_loop.skip_batches, 8)
   let assert Ok(tree) =
     workers.start_with_line(settings, send, fn() { False }, line)
   process.unlink(tree.pid)

@@ -16,7 +16,7 @@ import gleam/string
 
 const claimed =
   hub_client.Turn(
-    sees_images: False,
+    vision: hub_client.TextOnly,
     agent: None,
     profile: model_profile.Guided,
     id: "t1",
@@ -85,9 +85,14 @@ fn serve(action: String, call: Call) -> fake_hub.Reply {
   }
 }
 
+/// The engine died before the turn ended.
+type Died {
+  Died
+}
+
 /// Runs the turn in an engine that dies at its request number `at`. Reads of
 /// one batch run at once, so the number is taken from one place.
-fn run_until(hub: Hub, at: Int, cut: Cut) -> Result(turn.End, Nil) {
+fn run_until(hub: Hub, at: Int, cut: Cut) -> Result(turn.End, Died) {
   let died = process.new_subject()
   let ended = process.new_subject()
   let counter = fake_hub.counter()
@@ -100,12 +105,12 @@ fn run_until(hub: Hub, at: Int, cut: Cut) -> Result(turn.End, Nil) {
             let _ = hub.send(call)
             process.send(died, Nil)
             process.sleep_forever()
-            Error(Nil)
+            fake_hub.no_reply
           }
           True, Before | True, After -> {
             process.send(died, Nil)
             process.sleep_forever()
-            Error(Nil)
+            fake_hub.no_reply
           }
           False, Before | False, After -> hub.send(call)
         }
@@ -115,7 +120,7 @@ fn run_until(hub: Hub, at: Int, cut: Cut) -> Result(turn.End, Nil) {
   let selector =
     process.new_selector()
     |> process.select_map(ended, Ok)
-    |> process.select_map(died, fn(_) { Error(Nil) })
+    |> process.select_map(died, fn(_) { Error(Died) })
   let assert Ok(outcome) = process.selector_receive(selector, within: 5000)
   // The other read of the batch may still run and finish, as in life.
   process.sleep(5)
@@ -163,7 +168,7 @@ pub fn a_turn_continues_wherever_the_engine_died_test() -> Nil {
   use at <- list.each(points)
   use cut <- list.each([Before, After])
   let hub = fake_hub.start(serve)
-  assert run_until(hub, at, cut) == Error(Nil)
+  assert run_until(hub, at, cut) == Error(Died)
   let before = hub.calls()
   assert fake_hub.run(hub.send, claimed) == turn.Answered
   let journal = journal(hub)
@@ -204,10 +209,10 @@ pub fn a_turn_continues_wherever_the_engine_died_test() -> Nil {
 /// Two crashes in one turn, each in the middle of its reads.
 pub fn a_turn_survives_a_second_crash_test() -> Nil {
   let hub = fake_hub.start(serve)
-  assert run_until(hub, 9, Before) == Error(Nil)
+  assert run_until(hub, 9, Before) == Error(Died)
   // Journal, unknown results, steering, context, model, reply, steering,
   // marks, read.
-  assert run_until(hub, 9, Before) == Error(Nil)
+  assert run_until(hub, 9, Before) == Error(Died)
   assert fake_hub.run(hub.send, claimed) == turn.Answered
   assert times(journal(hub), unknown) == 4
 }
@@ -364,7 +369,7 @@ pub fn a_silent_hub_leaves_the_turn_open_test() -> Nil {
   let hub = fake_hub.start(serve)
   let send = fn(call: Call) {
     case call.key == silent {
-      True -> Error(Nil)
+      True -> fake_hub.no_reply
       False -> hub.send(call)
     }
   }

@@ -6,3 +6,5 @@ apps/launcher/test/launcher/router_test.gleam:generic-api-key:10
 test/scenarios/mcp_hub/provider.py:generic-api-key:7
 # A made-up key that must reach no server, not a secret.
 test/scenarios/mcp_hub/run.py:generic-api-key:258
+# A made-up signing secret of a test that must pass the length check, not a secret.
+apps/airflow_mcp/test/airflow_mcp/config_test.gleam:generic-api-key:12

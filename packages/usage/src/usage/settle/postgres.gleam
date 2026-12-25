@@ -19,6 +19,7 @@ pub type Settler {
   Operator
 }
 
+/// Records the operator's settlement and its action log entry together.
 pub fn settle_by_operator(
   db: pog.Connection,
   request_id: String,

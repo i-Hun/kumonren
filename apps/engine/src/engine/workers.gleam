@@ -19,6 +19,8 @@ import gleam/string
 
 const pause_ms = 1000
 
+/// One worker for each turn that may run at once. The tree ends when all of
+/// them have drained.
 pub fn start(
   config: Config,
   send: Send,
@@ -73,15 +75,15 @@ fn serve(
   idle_workers.enter(line)
   case ask(config, send, draining, None) {
     // This process ends, which lets the next idle worker see the same.
-    Error(Nil) -> Nil
-    Ok(claimed) -> {
+    None -> Nil
+    Some(claimed) -> {
       idle_workers.leave(line)
       let end =
         turn.run(
           send,
           claimed,
           pause_ms,
-          finish_batches: config.finish_batches,
+          steer_policy: config.steer_policy,
           draining:,
         )
       io.println("turn " <> claimed.id <> ": " <> string.inspect(end))
@@ -98,15 +100,15 @@ fn ask(
   send: Send,
   draining: fn() -> Bool,
   unresolved: Option(String),
-) -> Result(Turn, Nil) {
-  use <- bool.guard(draining(), Error(Nil))
+) -> Option(Turn) {
+  use <- bool.guard(draining(), None)
   let key = option.lazy_unwrap(unresolved, new_key)
   let again = fn(unresolved) {
     process.sleep(pause_ms)
     ask(config, send, draining, unresolved)
   }
   case hub_client.claim(send, config.engine_token, key) {
-    hub_client.Claimed(claimed) -> Ok(claimed)
+    hub_client.Claimed(claimed) -> Some(claimed)
     // An empty retry can overtake the original request at the hub.
     hub_client.NothingToClaim -> again(unresolved)
     hub_client.Unknown -> again(Some(key))

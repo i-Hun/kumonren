@@ -4,15 +4,17 @@ import approvals
 import envoy
 import gleam/bool
 import gleam/int
-import gleam/option.{type Option}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import hub/autonomy.{type Autonomy}
 import hub/claim_setting
 import hub/company
 import hub/gateway
 import hub/launcher_setting
 import hub/mattermost/settings as mattermost_settings
 import hub/mcp/settings as mcp_settings
+import hub/memory_setting
 import hub/model_profile.{type ModelProfile}
 import hub/model_retry
 import hub/objects_setting
@@ -22,11 +24,14 @@ import hub/route_setting
 import hub/traces/settings as traces_settings
 import hub/turn_key_setting
 import hub/web_ui
+import hub/webhook/settings as webhook_settings
 import identity
 import models
 import objects
 import people
+import webhooks
 
+/// The settings of the hub.
 pub type Config {
   Config(
     database_url: String,
@@ -72,8 +77,12 @@ pub type Config {
     /// Where the `send` tool posts, or no such tool.
     send_url: Option(String),
     approval_seconds: Int,
+    autonomy: Autonomy,
     mattermost: Option(mattermost_settings.Settings),
     mcp: Option(mcp_settings.Settings),
+    /// Where programs may hear of their turns, or nobody hears.
+    webhooks: Option(webhooks.Settings),
+    memory: Option(memory_setting.Setting),
     /// Where the traces of ended turns go.
     traces: Option(traces_settings.Settings),
     bind: String,
@@ -81,6 +90,7 @@ pub type Config {
   )
 }
 
+/// The setting that is wrong. Its value is not told.
 pub type ConfigError {
   Missing(name: String)
   Invalid(name: String)
@@ -104,16 +114,21 @@ const context_tokens_maximum = 450_000
 const model_seconds_maximum = 600
 
 type Get =
-  fn(String) -> Result(String, Nil)
+  fn(String) -> Option(String)
 
 /// A command that does its work and ends needs no service credentials or current
 /// model settings.
-pub fn command_database() -> Result(String, String) {
-  required(envoy.get, "DATABASE_URL") |> result.map_error(describe)
+pub fn command_database() -> Result(String, ConfigError) {
+  required(environment, "DATABASE_URL")
 }
 
+/// Reads what a command needs beside the database, with the reader of its module.
 pub fn command_setting(read: fn(Get) -> value) -> value {
-  read(envoy.get)
+  read(environment)
+}
+
+fn environment(name: String) -> Option(String) {
+  envoy.get(name) |> option.from_result
 }
 
 fn problem(problem: company.Problem) -> ConfigError {
@@ -124,10 +139,12 @@ fn problem(problem: company.Problem) -> ConfigError {
   }
 }
 
+/// Reads the environment of the process.
 pub fn load() -> Result(Config, ConfigError) {
-  read(envoy.get)
+  read(environment)
 }
 
+/// Gives the first setting that is missing or wrong.
 pub fn read(get: Get) -> Result(Config, ConfigError) {
   use database_url <- result.try(required(get, "DATABASE_URL"))
   use database_connections <- result.try(within(
@@ -160,7 +177,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     to: turn_seconds_maximum,
   ))
   use claim_setting.Claims(seconds: claim_seconds, turns_per_person:) <- result.try(
-    claim_setting.read(get) |> result.map_error(Invalid),
+    claim_setting.read(get) |> result.map_error(problem),
   )
   use approval_seconds <- result.try(within(
     get,
@@ -169,6 +186,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     from: 1,
     to: approvals.max_ttl_seconds,
   ))
+  use autonomy <- result.try(
+    autonomy.read(get) |> result.map_error(fn(error) { Invalid(error.name) }),
+  )
   use send_url <- result.try(
     gateway.url(get("KUMOREN_SEND_URL"))
     |> result.replace_error(Invalid("KUMOREN_SEND_URL")),
@@ -179,11 +199,12 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use input_tokens <- result.try(input_tokens(get))
   use route <- result.try(
     route_setting.read(get, route, input_tokens:)
-    |> result.map_error(Invalid),
+    |> result.map_error(problem),
   )
   use timeout_seconds <- result.try(model_timeout_seconds(get))
   use #(launcher, secrets) <- result.try(
-    launcher_setting.read(get, secrets) |> result.map_error(problem),
+    launcher_setting.read(get, secrets, token_minimum)
+    |> result.map_error(problem),
   )
   use provider <- result.try(
     provider_setting.read(get, secrets, timeout_seconds)
@@ -194,13 +215,20 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     |> result.replace_error(Invalid("KUMOREN_MODEL_TIMEOUT_SECONDS")),
   )
   use mattermost <- result.try(
-    mattermost_settings.read(get) |> result.map_error(Invalid),
+    mattermost_settings.read(get)
+    |> result.map_error(fn(error) { Invalid(error.name) }),
   )
   use traces <- result.try(
-    traces_settings.read(get) |> result.map_error(Invalid),
+    traces_settings.read(get) |> result.map_error(problem),
   )
   use mcp <- result.try(
     mcp_settings.read(get, secrets) |> result.map_error(problem),
+  )
+  use webhooks <- result.try(
+    webhook_settings.read(get, secrets) |> result.map_error(problem),
+  )
+  use memory <- result.try(
+    memory_setting.read(get) |> result.map_error(problem),
   )
   let limit = limit(get, _, models.smallest_request_micro(route))
   use budget_micro <- result.try(limit("KUMOREN_BUDGET_MICRO"))
@@ -226,10 +254,10 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     |> result.replace_error(Invalid("KUMOREN_UI_DIR")),
   )
   use port <- result.map(case get("PORT") {
-    Ok(port) -> int.parse(port) |> result.replace_error(Invalid("PORT"))
-    Error(Nil) -> Ok(4000)
+    Some(port) -> int.parse(port) |> result.replace_error(Invalid("PORT"))
+    None -> Ok(4000)
   })
-  let bind = get("BIND") |> result.unwrap("127.0.0.1")
+  let bind = get("BIND") |> option.unwrap("127.0.0.1")
   Config(
     database_url:,
     database_connections:,
@@ -255,8 +283,11 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     web_ui:,
     send_url:,
     approval_seconds:,
+    autonomy:,
     mattermost:,
     mcp:,
+    webhooks:,
+    memory:,
     traces:,
     bind:,
     port:,
@@ -264,7 +295,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
 }
 
 fn required(get: Get, name: String) -> Result(String, ConfigError) {
-  get(name) |> result.replace_error(Missing(name))
+  get(name) |> option.to_result(Missing(name))
 }
 
 fn token(get: Get, name: String) -> Result(String, ConfigError) {
@@ -298,14 +329,12 @@ fn within(
   to maximum: Int,
 ) -> Result(Int, ConfigError) {
   case get(name) {
-    Error(Nil) -> Ok(default)
-    Ok(_) -> {
-      use value <- result.try(positive(get, name))
-      case value >= minimum && value <= maximum {
-        True -> Ok(value)
-        False -> Error(Invalid(name))
+    None -> Ok(default)
+    Some(raw) ->
+      case int.parse(raw) {
+        Ok(value) if value >= minimum && value <= maximum -> Ok(value)
+        _ -> Error(Invalid(name))
       }
-    }
   }
 }
 
@@ -355,6 +384,7 @@ fn model_timeout_seconds(get: Get) -> Result(Int, ConfigError) {
   Ok(seconds)
 }
 
+/// For the log of a start that failed.
 pub fn describe(error: ConfigError) -> String {
   case error {
     Missing(name:) -> name <> " is not set"

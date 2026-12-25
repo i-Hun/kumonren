@@ -1,13 +1,16 @@
 //// Whether the end of a replayed run fits the end that the hub saved.
 
 import agent_loop.{type TurnEntry}
+import gleam/option.{Some}
+import hub/replay/divergence
 import hub/replay/final_answer
 import sessions
 
+/// Whether the replay ended as the turn did.
 pub type Verdict {
   SameAnswer
   SameStop
-  Differs(expected: String, actual: String)
+  Differs(divergence.Cause)
 }
 
 /// The two ends after which a run goes on when it took a correction.
@@ -27,25 +30,32 @@ pub fn may_resume(end: agent_loop.TurnEnd) -> Bool {
   }
 }
 
-/// `stopped` says that the replay met the stop of the hub.
+/// Whether the replay met the stop of the hub.
+pub type Stop {
+  Met
+  NotMet
+}
+
+/// Compares the replayed end of a turn with the recorded one and says whether
+/// they agree.
 pub fn judge(
   terminal: sessions.State,
   end: agent_loop.TurnEnd,
-  stopped: Bool,
+  met: Stop,
   reports: List(String),
   entries: List(TurnEntry),
 ) -> Verdict {
   case terminal {
-    sessions.Stopped -> stop(end, stopped)
+    sessions.Stopped -> stop(end, met)
     sessions.Done(answer:, private_draft:) ->
       case end {
-        agent_loop.TurnFinished(text:) if !stopped ->
+        agent_loop.TurnFinished(text:) if met == NotMet ->
           case
             final_answer.check(reports, entries, text)
             == Ok(#(answer, private_draft))
           {
             True -> SameAnswer
-            False -> Differs("saved answer", "different final result")
+            False -> Differs(divergence.OtherResult)
           }
         agent_loop.TurnFinished(_)
         | agent_loop.TurnStopped
@@ -57,25 +67,25 @@ pub fn judge(
         | agent_loop.TurnOutputLimitReached
         | agent_loop.TurnModelUnavailable
         | agent_loop.TurnModelDenied(_)
-        | agent_loop.TurnJournalLost(_) -> Differs("finished", "other result")
+        | agent_loop.TurnJournalLost(_) -> Differs(divergence.NotFinished)
       }
     sessions.Running
     | sessions.Waiting
     | sessions.Stopping
-    | sessions.Failed(_) -> Differs("finished", "other result")
+    | sessions.Failed(_) -> Differs(divergence.NotFinished)
   }
 }
 
-fn stop(end: agent_loop.TurnEnd, stopped: Bool) -> Verdict {
+fn stop(end: agent_loop.TurnEnd, met: Stop) -> Verdict {
   case end {
-    agent_loop.TurnStopped if stopped -> SameStop
-    agent_loop.TurnJournalLost(error) if stopped ->
+    agent_loop.TurnStopped if met == Met -> SameStop
+    agent_loop.TurnJournalLost(error) if met == Met ->
       case agent_loop.denied_code(error) {
-        Ok("turn_stopped") -> SameStop
-        _ -> Differs("stop", "journal failure")
+        Some("turn_stopped") -> SameStop
+        _ -> Differs(divergence.StopNotJournaled)
       }
     // A stop can reach the hub after the last journal write but before finish.
-    agent_loop.TurnFinished(_) if !stopped -> SameStop
+    agent_loop.TurnFinished(_) if met == NotMet -> SameStop
     agent_loop.TurnFinished(_)
     | agent_loop.TurnStopped
     | agent_loop.TurnPaused
@@ -86,6 +96,6 @@ fn stop(end: agent_loop.TurnEnd, stopped: Bool) -> Verdict {
     | agent_loop.TurnOutputLimitReached
     | agent_loop.TurnModelUnavailable
     | agent_loop.TurnModelDenied(_)
-    | agent_loop.TurnJournalLost(_) -> Differs("stop", "other result")
+    | agent_loop.TurnJournalLost(_) -> Differs(divergence.NotStopped)
   }
 }

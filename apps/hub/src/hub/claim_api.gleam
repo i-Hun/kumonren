@@ -5,12 +5,14 @@
 //// returns.
 
 import gleam/json
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/access
 import hub/agent_powers
 import hub/context.{type Context}
 import hub/mcp/tools_api
+import hub/memory_tools
 import hub/model_profile
 import hub/opening
 import hub/reply
@@ -32,7 +34,10 @@ pub fn claim(request: Request, context: Context) -> Response {
       context.turns,
       claim_key: key,
       lease_seconds: context.claim_seconds,
-      sandboxed: option.is_some(access.sandbox(context)),
+      sandboxes: case access.sandbox(context) {
+        Some(_) -> sessions.with_sandboxes
+        None -> sessions.without_sandboxes
+      },
     )
   case claim {
     Error(refusal) -> reply.refuse(refusal)
@@ -69,16 +74,21 @@ pub fn claim(request: Request, context: Context) -> Response {
                 )
               {
                 Ok(written) ->
-                  grant(
-                    context,
-                    turn_id,
-                    session_id,
-                    claim_number,
-                    question,
-                    sandbox_name,
-                    right.team,
-                    written,
-                  )
+                  case memory_tools.offered(context, session_id, right.team) {
+                    Ok(memory) ->
+                      grant(
+                        context,
+                        turn_id,
+                        session_id,
+                        claim_number,
+                        question,
+                        sandbox_name,
+                        right.team,
+                        written,
+                        memory,
+                      )
+                    Error(_) -> reply.problem("try_again", 503)
+                  }
                 Error(written_agent.NotThere) -> give_up("agent_not_available")
                 Error(written_agent.Unknown) -> reply.problem("try_again", 503)
               }
@@ -99,7 +109,7 @@ fn with_its_reports(
   case opening.has_reports_of_now(context, turn_id, claim_number) {
     Ok(True) -> next()
     Ok(False) -> give_up(context, turn_id, claim_number, "reports_changed")
-    Error(Nil) -> reply.problem("try_again", 503)
+    Error(_) -> reply.problem("try_again", 503)
   }
 }
 
@@ -142,6 +152,7 @@ fn grant(
   sandbox_name: String,
   team: Option(String),
   written: Option(Answering),
+  memory: List(String),
 ) -> Response {
   let #(agent, tools) = case context.reports {
     [] -> #("personal", [])
@@ -150,7 +161,7 @@ fn grant(
   let tools =
     agent_powers.granted(
       option.map(written, fn(written) { written.agent }),
-      send.granted(context, tools),
+      list.append(send.granted(context, tools), memory),
       for_servers: tools_api.is_ours,
     )
   let grant =

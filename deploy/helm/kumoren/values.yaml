@@ -42,6 +42,25 @@
 #   KUMOREN_MATTERMOST_URL, KUMOREN_MATTERMOST_TOKEN   optional, both or none:
 #     the https address of the company's Mattermost and the token of its bot
 #     (docs/adr/0055-mattermost-direct-messages.md)
+#   KUMOREN_WEBHOOK_HOSTS, KUMOREN_WEBHOOK_SECRET   optional: the hosts
+#     at which programs may hear of their turns. They need the second, one more such
+#     random value, for the signatures (docs/adr/0067-notifications-for-programs.md)
+#   KUMOREN_HINDSIGHT_URL, KUMOREN_HINDSIGHT_KEY   optional, both or none: the
+#     address of a Hindsight server for the search in memory records and its key,
+#     one more random value of at least 32 characters. The hub deletes and builds
+#     its bank `kumoren` itself. Without them and without the engine postgres
+#     nobody searches
+#   KUMOREN_EMBEDDINGS_URL, KUMOREN_RERANKER_URL   needed for the engine
+#     postgres: the addresses of two Text Embeddings Inference servers, with
+#     multilingual-e5-small and bge-reranker-v2-m3 (deploy/compose/memory.yaml
+#     has their settings: the reranker needs --max-client-batch-size 512 and
+#     --payload-limit 10000000). They may stay set with another engine
+#   KUMOREN_MEMORY_ENGINE   optional: the search engine, hindsight (default) or
+#     postgres. After a change of the engine run once in the pod of the hub:
+#     /app/entrypoint.sh run rebuild-memory-index
+#     After a switch to postgres keep the address and key of Hindsight set and
+#     its server running until the command has emptied it, or it keeps every
+#     text. Then you may stop it and delete its volume
 #   KUMOREN_OIDC_CLIENT_SECRET, KUMOREN_GRANT_SECRET   only with hub.signIn.issuer.
 #     The second is one more such random value: it seals the tokens with which the
 #     hub asks the provider about people who are away. After a change of it each
@@ -130,6 +149,18 @@ hub:
     # client and the people must be allowed to use it (in Keycloak the role
     # offline_access). See docs/adr/0022-background-start-check-and-revocation.md
     scopes: []
+    # More parameters of the sign-in request, each as name=value. The values for
+    # the usual providers: docs/adr/0081-one-provider-and-what-it-is-asked.md
+    params: []
+    # A claim that the ID token of each person must carry, as name=value with a
+    # text value. Without it everybody whom the provider signs in gets in.
+    requiredClaim: ""
+  # What agents do on their own. full: everything. Nobody is asked before a tool
+  # changes, sends or deletes something, or accepts a task on a team's board. reversible: they ask a person before what
+  # cannot be taken back, the tools marked ask_alone in the catalog and `send`.
+  # read: before the tools marked ask too. Rights, budgets, limits and the action log
+  # are the same at each level (docs/adr/0079-autonomy.md).
+  autonomy: full
   # How many conversations of one person work at once, from 1 to 100: one on their
   # disk, the others in sandboxes of one turn. Such a sandbox takes
   # launcher.sandbox.memoryMb of a node from its first command to its end.

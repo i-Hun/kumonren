@@ -93,6 +93,8 @@ pub fn nobody_unknown_is_named_or_shut_out_test() -> Nil {
 pub fn a_command_is_read_whole_test() -> Nil {
   assert operator.parse(["people"]) == Ok(ListPeople)
   assert operator.parse(["disable", "ann"]) == Ok(Disable("ann"))
-  assert operator.parse(["disable"]) == Error(Nil)
-  assert operator.parse(["disable", "ann", "bob"]) == Error(Nil)
+  assert operator.parse(["disable"])
+    == Error(operator.UnknownCommand(["disable"]))
+  assert operator.parse(["disable", "ann", "bob"])
+    == Error(operator.UnknownCommand(["disable", "ann", "bob"]))
 }

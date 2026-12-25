@@ -16,7 +16,7 @@ You need Docker 28 with Compose, on Linux 6.2 or newer.
 
 The hub listens on `127.0.0.1:4000` only. The first start writes secrets and model settings to `deploy/compose/.env`.
 
-Open [the hub](http://127.0.0.1:4000/) and sign in with `KUMOREN_TOKEN` from that file. Ask for a comparison of the two reports. Reload the page to see the answer, private draft and cost. A session ends after 30 idle minutes. Company sign-in: `hub.signIn` in [values.yaml](deploy/helm/kumoren/values.yaml).
+Open [the web UI](http://127.0.0.1:4000/app/) and sign in with `KUMOREN_TOKEN` from that file. Ask for a comparison of the two reports. The conversation shows the answer, private draft and cost. A session ends after 30 idle minutes. Company sign-in: `hub.signIn` in [values.yaml](deploy/helm/kumoren/values.yaml).
 
 The same in Kubernetes, in a throwaway cluster on your computer. You also need kind, kubectl, Helm and jq.
 
@@ -35,13 +35,15 @@ helm install kumoren oci://ghcr.io/i-hun/charts/kumoren --version 0.1.0 --namesp
 
 Without `hub.reportsConfigMap` the personal agent answers. Only `launcher.enabled` gives it commands and files.
 
-GitHub makes a new package private. After the first release, the owner makes the chart and the five image packages public, or the cluster needs registry credentials.
+GitHub makes a new package private. After the first release, the owner makes the chart and the six image packages public, or the cluster needs registry credentials.
 
-Every tag `v*.*.*` publishes this chart and its images, `ghcr.io/i-hun/kumoren-{hub,engine,launcher,migrate,sandbox}`, for linux/amd64. For `launcher.enabled`, use a dedicated namespace, install the administrator policy first and [check admission](deploy/dev.example.yaml). They need a network plugin that enforces NetworkPolicy, and only the cluster can limit their processes, with `podPidsLimit` of the kubelet.
+Every tag `v*.*.*` publishes this chart and its images, `ghcr.io/i-hun/kumoren-{hub,engine,launcher,migrate,sandbox}`, for linux/amd64. `kumoren-airflow-mcp` is [installed apart](docs/adr/0082-mcp-server-for-airflow.md#installation). For `launcher.enabled`, use a dedicated namespace, install the administrator policy first and [check admission](deploy/dev.example.yaml). They need a network plugin that enforces NetworkPolicy, and only the cluster can limit their processes, with `podPidsLimit` of the kubelet.
 
 ## Develop
 
 You need Gleam 1.19.2, Erlang/OTP 29, Elixir 1.20, rebar3, Python 3.11+ and a disposable PostgreSQL 18.
+
+[Web UI settings](docs/adr/0036-web-ui-vue-nuxt-pinia.md#consequences).
 
 ```sh
 export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/postgres

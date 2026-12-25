@@ -130,7 +130,7 @@ pub fn personal(db: pog.Connection, provider: models.Provider) -> Context {
       #("LAUNCHER_TOKEN", "launcher-0123456789abcdef0123456789abcdef"),
       ..support.settings()
     ])
-  let assert Ok(config) = config.read(dict.get(settings, _))
+  let assert Ok(config) = config.read(support.reader(settings))
   let assert Ok(retry) =
     models.retry_policy(
       max_attempts: 3,
@@ -165,7 +165,14 @@ pub fn serve(context: Context) -> String {
   |> start
 }
 
-fn curl(arguments: List(String)) -> #(String, Bool) {
+/// Who ended an answer.
+pub type EndedBy {
+  Hub
+  /// The reader hung up when its time was over.
+  Reader
+}
+
+fn curl(arguments: List(String)) -> #(String, EndedBy) {
   let result =
     shellout.command(
       run: "curl",
@@ -174,9 +181,9 @@ fn curl(arguments: List(String)) -> #(String, Bool) {
       opt: [],
     )
   case result {
-    Ok(output) -> #(output, False)
+    Ok(output) -> #(output, Hub)
     // The time given by `--max-time` is over: the reader hung up.
-    Error(#(28, output)) -> #(output, True)
+    Error(#(28, output)) -> #(output, Reader)
     Error(#(code, output)) ->
       panic as { "curl " <> int.to_string(code) <> ": " <> output }
   }
@@ -188,7 +195,7 @@ pub fn post(
   key: String,
   body: String,
 ) -> #(Int, String) {
-  let assert #(output, False) =
+  let assert #(output, Hub) =
     curl([
       "--max-time",
       "30",
@@ -245,7 +252,7 @@ pub type Event {
 }
 
 pub type Read {
-  Read(status: Int, events: List(Event), timed_out: Bool)
+  Read(status: Int, events: List(Event), ended_by: EndedBy)
 }
 
 /// Reads the events after a number until the hub ends the stream or the time is
@@ -261,7 +268,7 @@ pub fn read(
     None -> []
     Some(id) -> ["--header", "last-event-id: " <> int.to_string(id)]
   }
-  let #(output, timed_out) =
+  let #(output, ended_by) =
     curl(
       list.append(resumed, [
         "--max-time",
@@ -289,7 +296,7 @@ pub fn read(
       let assert Ok(event) = json.parse(data, event_decoder(id))
       event
     })
-  Read(status:, events:, timed_out:)
+  Read(status:, events:, ended_by:)
 }
 
 fn event_decoder(id: Int) -> decode.Decoder(Event) {

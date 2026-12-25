@@ -1,6 +1,7 @@
 //// How the hub reads what `rights` and `people` answer about a person and their
 //// sessions.
 
+import gleam/result
 import gleam/string
 import hub/reply
 import people
@@ -59,7 +60,25 @@ pub fn log_rights(refusal: rights.Refusal) -> Nil {
   }
 }
 
-pub fn log_people(refusal: people.Refusal) -> Nil {
+/// Passes the answer on. Every refusal but `TryAgain` also goes to the log.
+pub fn logged_rights(
+  found: Result(a, rights.Refusal),
+) -> Result(a, rights.Refusal) {
+  use refusal <- result.map_error(found)
+  log_rights(refusal)
+  refusal
+}
+
+/// Passes the answer on. Every refusal but `TryAgain` also goes to the log.
+pub fn logged_people(
+  found: Result(a, people.Refusal),
+) -> Result(a, people.Refusal) {
+  use refusal <- result.map_error(found)
+  log_people(refusal)
+  refusal
+}
+
+fn log_people(refusal: people.Refusal) -> Nil {
   case refusal {
     // A database that is away does not say that the person left.
     people.TryAgain(..) -> Nil

@@ -44,6 +44,7 @@ pub fn has_reservation(
   found.rows != []
 }
 
+/// In the transaction of the caller, with the locks of `reserve`.
 pub fn reserve_in(
   tx: pog.Connection,
   request: domain.Request,

@@ -20,6 +20,7 @@ import sandbox/domain.{type Command}
 import sandbox/kubernetes/command
 import simplifile
 
+/// Where the API is and as whom to ask.
 pub type Api {
   Api(
     host: String,
@@ -30,16 +31,19 @@ pub type Api {
   )
 }
 
+/// An answer with any status, a refusal too.
 pub type Answer {
   Answer(status: Int, body: String)
 }
 
+/// Why there is no answer. After `NoToken` nothing was sent.
 pub type Failure {
   /// The outcome is unknown.
   NoAnswer(detail: String)
   NoToken
 }
 
+/// Why a command gave no result.
 pub type ExecFailure {
   /// These two mean that the command did not run.
   NotConnected(Failure)
@@ -56,14 +60,18 @@ const answer_ms = 7000
 /// Proxies on the way close a connection that is silent for long.
 const ping_ms = 15_000
 
+/// One object, or a list with a label in the query of `path`.
 pub fn get(api: Api, path: String) -> Result(Answer, Failure) {
   call(api, http.Get, path, <<>>)
 }
 
+/// A 409 is an `Answer` too: the object is there already.
 pub fn create(api: Api, path: String, object: Json) -> Result(Answer, Failure) {
   call(api, http.Post, path, bit_array.from_string(json.to_string(object)))
 }
 
+/// Kubernetes only begins the deletion: the object may still be there for a
+/// while.
 pub fn delete(api: Api, path: String) -> Result(Answer, Failure) {
   call(api, http.Delete, path, <<>>)
 }

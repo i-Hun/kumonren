@@ -21,6 +21,7 @@ import sessions
 import storage
 import wisp.{type Request, type Response}
 
+/// Without a launcher there is no such route.
 pub fn handle(request: Request, ctx: Context, path: String) -> Response {
   case ctx.launcher_token {
     None -> wisp.not_found()
@@ -101,23 +102,27 @@ fn withdraw(
   use Asked(sandbox: name, action:, turn_id:, token:) <- asked(fields)
   use grant <- turn_access.require_past_proof(ctx, token, turn_id)
   let owner = option.from_result(access.owner(ctx, grant.session_id))
-  let note = fn(tx, closed) {
+  let note = fn(tx, withdrawal) {
+    let closed = withdrawal == sessions.withdrawn
     let entry = sandbox_record.withdrawn(grant, owner, action, id, closed)
     case closed {
       True -> audit.record_action(tx, entry)
       False -> Ok(keep_refusal(tx, entry))
     }
   }
-  respond(sessions.sandbox_operations.withdraw(
-    ctx.db,
-    id,
-    name,
-    action,
-    grant.turn_id,
-    grant.session_id,
-    grant.claim_number,
-    note,
-  ))
+  respond(
+    sessions.withdrawn,
+    sessions.sandbox_operations.withdraw(
+      ctx.db,
+      id,
+      name,
+      action,
+      grant.turn_id,
+      grant.session_id,
+      grant.claim_number,
+      note,
+    ),
+  )
 }
 
 /// The refusal stands also when its entry cannot be written.
@@ -138,8 +143,8 @@ fn store(
   action: String,
   id: String,
 ) -> Response {
-  let note = fn(tx, admitted) {
-    case admitted {
+  let note = fn(tx, admission) {
+    case admission == sessions.admitted {
       True ->
         audit.record_action(
           tx,
@@ -157,27 +162,30 @@ fn store(
         |> Ok
     }
   }
-  respond(sessions.sandbox_operations.admit(
-    ctx.db,
-    id,
-    name,
-    action,
-    grant.turn_id,
-    grant.session_id,
-    grant.claim_number,
-    note,
-  ))
+  respond(
+    sessions.operation_changed,
+    sessions.sandbox_operations.admit(
+      ctx.db,
+      id,
+      name,
+      action,
+      grant.turn_id,
+      grant.session_id,
+      grant.claim_number,
+      note,
+    ),
+  )
 }
 
 /// A finish says nothing about the outcome of the work, so only a refused one
 /// is recorded.
 fn finish(ctx: Context, id: String) -> Response {
   let outcome = sessions.sandbox_operations.finish(ctx.db, id)
-  case outcome {
-    Ok(False) -> record.keep(ctx, sandbox_record.refused_finish(id))
-    _ -> Nil
+  case outcome == Ok(sessions.operation_unchanged) {
+    True -> record.keep(ctx, sandbox_record.refused_finish(id))
+    False -> Nil
   }
-  respond(outcome)
+  respond(sessions.operation_changed, outcome)
 }
 
 /// Nothing new runs for a person who may not work any more. What already runs
@@ -204,10 +212,16 @@ fn require_person(
   }
 }
 
-fn respond(outcome: Result(Bool, storage.Failure)) -> Response {
+fn respond(
+  success: change,
+  outcome: Result(change, storage.Failure),
+) -> Response {
   case outcome {
-    Ok(True) -> wisp.response(204)
-    Ok(False) -> reply.problem("operation_refused", 409)
+    Ok(change) ->
+      case change == success {
+        True -> wisp.response(204)
+        False -> reply.problem("operation_refused", 409)
+      }
     Error(storage.Unavailable) -> reply.problem("try_again", 503)
     Error(storage.Constraint(detail)) | Error(storage.Defect(detail)) ->
       reply.defect("sandbox operation: " <> detail)

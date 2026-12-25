@@ -26,6 +26,8 @@ import identity
 import models
 import wisp.{type Response}
 
+/// The code tells the engine whether to go on. Only after `try_again` the same
+/// request may be sent again.
 pub fn response(
   context: Context,
   grant: identity.Grant,

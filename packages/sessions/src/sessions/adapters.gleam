@@ -14,7 +14,9 @@ import sessions/ports
 import sessions/read_session/postgres as read
 import sessions/renew_claim/postgres as renew
 import sessions/stop_turn/postgres as stop
+import sessions/store
 
+/// Every step runs in a transaction of its own.
 pub fn turns(db: pog.Connection) -> ports.TurnStore {
   turns_limited(db, turns_per_person: domain.turns_per_person)
 }
@@ -23,16 +25,25 @@ pub fn turns_limited(
   db: pog.Connection,
   turns_per_person turns_per_person: Int,
 ) -> ports.TurnStore {
+  turns_telling(db, turns_per_person:, tell: store.tell_nobody)
+}
+
+/// The same, and `tell` hears of every turn that ends.
+pub fn turns_telling(
+  db: pog.Connection,
+  turns_per_person turns_per_person: Int,
+  tell tell: store.Tell,
+) -> ports.TurnStore {
   ports.TurnStore(
     open: open.adapter(db),
     claim: claim.adapter(db, turns_per_person:),
     renew: renew.adapter(db),
-    complete: complete.adapter(db),
-    fail: fail.adapter(db),
+    complete: complete.adapter(db, tell),
+    fail: fail.adapter(db, tell),
     read: read.adapter(db),
-    stop: stop.adapter(db),
-    confirm_stop: confirm.adapter(db),
-    close_stopped: close.adapter(db),
+    stop: stop.adapter(db, tell),
+    confirm_stop: confirm.adapter(db, tell),
+    close_stopped: close.adapter(db, tell),
     end_unfinished: fn() { end_unfinished.end_all(db) },
   )
 }

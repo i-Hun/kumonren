@@ -184,7 +184,7 @@ pub fn reclaim_keeps_the_input_of_an_in_flight_request_test() -> Nil {
   assert pending(ctx, b) == []
   assert ask(ctx, b) == #(409, "{\"error\":\"already_requested\"}")
   let assert Ok([_, unread]) = sessions.read_session(ctx.turns, id)
-  assert unread.correction_read == Some(False)
+  assert unread.correction == Some(sessions.Unread)
   process.send(release, Nil)
   let assert Ok(#(200, paid)) = process.receive(done, within: 5000)
   assert pending(ctx, b) == []
@@ -288,7 +288,7 @@ pub fn an_unsent_reservation_already_pins_the_input_test() -> Nil {
   let b = reclaim(ctx, id, a)
   assert pending(ctx, b) == []
   let assert Ok([_, unread]) = sessions.read_session(ctx.turns, id)
-  assert unread.correction_read == Some(False)
+  assert unread.correction == Some(sessions.Unread)
   assert journal(ctx, b) == []
   assert old.mark_sent(key) == Error(models.admission_denied("claim_lost"))
   // Nothing went out under the id, so its money is back. The new owner sends
@@ -385,7 +385,8 @@ pub fn only_the_matching_journal_batch_acknowledges_the_read_prefix_test() -> Ni
     == 200
   assert correct(ctx, id, "a", "same").0 == 202
   let assert Ok([_, a, b]) = sessions.read_session(ctx.turns, id)
-  assert a.correction_read == Some(True) && b.correction_read == Some(True)
+  assert a.correction == Some(sessions.Read)
+    && b.correction == Some(sessions.Read)
 }
 
 pub fn stop_and_failure_pass_only_unread_corrections_to_the_next_turn_test() -> Nil {
@@ -405,7 +406,7 @@ pub fn stop_and_failure_pass_only_unread_corrections_to_the_next_turn_test() -> 
       assert support.call(ctx, turn, turn.token, "steering", "read", []).0
         == 409
       let assert Ok([_, _, queued]) = sessions.read_session(ctx.turns, id)
-      assert queued.correction_read == None && queued.turn == None
+      assert queued.correction == None && queued.turn == None
       assert sessions.confirm_stop(ctx.turns, turn.id, 1)
         == Ok(sessions.StopConfirmed)
       assert sessions.confirm_stop(ctx.turns, turn.id, 1)
@@ -420,7 +421,7 @@ pub fn stop_and_failure_pass_only_unread_corrections_to_the_next_turn_test() -> 
   }
   assert correct(ctx, id, "b", question).0 == 202
   let assert Ok([_, delivered, next]) = sessions.read_session(ctx.turns, id)
-  assert delivered.correction_read == Some(True) && delivered.turn == None
+  assert delivered.correction == Some(sessions.Read) && delivered.turn == None
   let assert Some(active) = next.turn
   let #(_, body) = support.claim_until(ctx, question, 1000)
   assert active.turn_id == support.text_of(body, "turn_id")

@@ -13,7 +13,7 @@ import gleam/string
 
 const claimed =
   hub_client.Turn(
-    sees_images: False,
+    vision: hub_client.TextOnly,
     agent: None,
     id: "t1",
     token: "turn-token",
@@ -59,7 +59,7 @@ fn hub(send: fn() -> fake_hub.Reply, wait: fake_hub.Reply) -> Hub {
       "send", _ -> send()
       "wait", _ -> wait
       "finish", _ | "stopped", _ | "fail", _ -> Ok(#(200, "{}"))
-      _, _ -> Error(Nil)
+      _, _ -> fake_hub.no_reply
     }
   })
 }
@@ -126,7 +126,7 @@ pub fn a_started_call_is_looked_up_without_a_second_mark_test() -> Nil {
       "send" -> {
         process.send(gate, Nil)
         process.sleep_forever()
-        Error(Nil)
+        fake_hub.no_reply
       }
       _ -> hub.send(call)
     }
@@ -161,7 +161,7 @@ pub fn the_tool_is_there_only_when_the_claim_lists_it_test() -> Nil {
 }
 
 pub fn a_hub_that_does_not_answer_leaves_the_outcome_unknown_test() -> Nil {
-  let hub = hub(fn() { Error(Nil) }, released)
+  let hub = hub(fn() { fake_hub.no_reply }, released)
   // The hub is asked again for as long as a lease lasts.
   let claimed = hub_client.Turn(..claimed, claim_seconds: 3)
   let _ = fake_hub.run(hub.send, claimed)
@@ -187,7 +187,7 @@ pub fn an_unknown_outcome_stops_the_calls_after_it_test() -> Nil {
         "send", _ ->
           Ok(#(200, "{\"state\":\"unknown\",\"content\":\"outcome unknown\"}"))
         "finish", _ | "stopped", _ | "fail", _ -> Ok(#(200, "{}"))
-        _, _ -> Error(Nil)
+        _, _ -> fake_hub.no_reply
       }
     })
   let _ = fake_hub.run(hub.send, claimed)
@@ -216,7 +216,7 @@ pub fn tools_of_servers_go_to_the_hub_as_the_model_wrote_them_test() -> Nil {
         "model-calls", _ -> reply("finished", [])
         "send", _ -> Ok(#(200, "{\"state\":\"done\",\"content\":\"dropped\"}"))
         "finish", _ | "fail", _ -> Ok(#(200, "{}"))
-        _, _ -> Error(Nil)
+        _, _ -> fake_hub.no_reply
       }
     })
   let turn = hub_client.Turn(..claimed, tools: ["atlas.read", name])
