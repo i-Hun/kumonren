@@ -4,7 +4,7 @@ import airflow_mcp/airflow.{type Version}
 import envoy
 import gleam/bool
 import gleam/int
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleam/uri
@@ -35,18 +35,17 @@ pub type ConfigError {
 const secret_minimum = 32
 
 pub fn load() -> Result(Config, ConfigError) {
-  read(envoy.get)
+  read(fn(name) { envoy.get(name) |> option.from_result })
 }
 
-pub fn read(
-  get: fn(String) -> Result(String, Nil),
-) -> Result(Config, ConfigError) {
-  let required = fn(name) { get(name) |> result.replace_error(Missing(name)) }
+/// `get` gives the value of a variable, or none when it is not set.
+pub fn read(get: fn(String) -> Option(String)) -> Result(Config, ConfigError) {
+  let required = fn(name) { get(name) |> option.to_result(Missing(name)) }
   let address = fn(name) {
     use value <- result.try(required(name))
     path_of(value)
-    |> result.map(fn(path) { #(value, path) })
-    |> result.replace_error(Invalid(name))
+    |> option.map(fn(path) { #(value, path) })
+    |> option.to_result(Invalid(name))
   }
   use version <- result.try(required("AIRFLOW_VERSION"))
   use #(version, login) <- result.try(case version {
@@ -57,7 +56,7 @@ pub fn read(
   use #(airflow_url, _) <- result.try(address("AIRFLOW_URL"))
   use #(_, base_path) <- result.try(address("AIRFLOW_PUBLIC_URL"))
   use #(hub_url, _) <- result.try(address("KUMOREN_PUBLIC_URL"))
-  let login_path = get("AIRFLOW_LOGIN_PATH") |> result.unwrap(login)
+  let login_path = get("AIRFLOW_LOGIN_PATH") |> option.unwrap(login)
   use <- bool.guard(
     !string.starts_with(login_path, "/"),
     Error(Invalid("AIRFLOW_LOGIN_PATH")),
@@ -68,12 +67,12 @@ pub fn read(
     Error(Invalid("AIRFLOW_MCP_SECRET")),
   )
   use port <- result.map(
-    case get("PORT") |> result.unwrap("4200") |> int.parse {
+    case get("PORT") |> option.unwrap("4200") |> int.parse {
       Ok(port) if port > 0 -> Ok(port)
       _ -> Error(Invalid("PORT"))
     },
   )
-  let bind = get("BIND") |> result.unwrap("127.0.0.1")
+  let bind = get("BIND") |> option.unwrap("127.0.0.1")
   Config(
     version:,
     airflow_url:,
@@ -87,7 +86,7 @@ pub fn read(
 }
 
 /// Paths are appended to these addresses.
-fn path_of(url: String) -> Result(String, Nil) {
+fn path_of(url: String) -> Option(String) {
   case uri.parse(url) {
     Ok(uri.Uri(
       scheme: Some(scheme),
@@ -100,10 +99,10 @@ fn path_of(url: String) -> Result(String, Nil) {
     ))
       if scheme == "http" || scheme == "https"
     -> {
-      use <- bool.guard(host == "" || string.ends_with(url, "/"), Error(Nil))
-      Ok(path)
+      use <- bool.guard(host == "" || string.ends_with(url, "/"), None)
+      Some(path)
     }
-    _ -> Error(Nil)
+    _ -> None
   }
 }
 

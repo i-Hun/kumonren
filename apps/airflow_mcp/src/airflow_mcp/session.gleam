@@ -8,6 +8,7 @@ import gleam/crypto
 import gleam/dynamic/decode.{type Decoder}
 import gleam/json
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 
@@ -111,7 +112,7 @@ pub fn seal(
   purpose: Purpose,
   cookies: Cookies,
   until until: Int,
-) -> Result(String, Nil) {
+) -> Option(String) {
   let pair = fn(cookie: #(String, String)) {
     json.array([cookie.0, cookie.1], json.string)
   }
@@ -122,20 +123,26 @@ pub fn seal(
     ])
     |> json.to_string
   ffi.aes_seal(<<text:utf8>>, sealer.key(), about(purpose))
-  |> result.map(bit_array.base64_url_encode(_, False))
+  |> option.from_result
+  |> option.map(bit_array.base64_url_encode(_, False))
 }
 
+/// The cookies, or none when the text is sealed otherwise or too old.
 pub fn open(
   sealer: Sealer,
   purpose: Purpose,
   sealed: String,
   now now: Int,
-) -> Result(Cookies, Nil) {
-  use bytes <- result.try(bit_array.base64_url_decode(sealed))
-  use text <- result.try(ffi.aes_open(bytes, sealer.key(), about(purpose)))
+) -> Option(Cookies) {
+  use bytes <- option.then(
+    bit_array.base64_url_decode(sealed) |> option.from_result,
+  )
+  use text <- option.then(
+    ffi.aes_open(bytes, sealer.key(), about(purpose)) |> option.from_result,
+  )
   case json.parse_bits(text, decoder()) {
-    Ok(#(until, cookies)) if until > now -> Ok(cookies)
-    Ok(#(_, _)) | Error(_) -> Error(Nil)
+    Ok(#(until, cookies)) if until > now -> Some(cookies)
+    Ok(#(_, _)) | Error(_) -> None
   }
 }
 

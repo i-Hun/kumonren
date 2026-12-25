@@ -109,12 +109,12 @@ fn authorize(request: Request, context: Context) -> Response {
           until:,
         )
       {
-        Ok(code) ->
+        Some(code) ->
           [#("code", code), #("state", given("state"))]
           |> uri.query_to_string
           |> string.append(return_to <> "?", _)
           |> wisp.redirect
-        Error(Nil) -> page(500, "Kumoren cannot keep this sign-in.")
+        None -> page(500, "Kumoren cannot keep this sign-in.")
       }
     }
     Error(airflow.NotSignedIn) ->
@@ -153,11 +153,11 @@ fn token(request: Request, context: Context) -> Response {
         |> bit_array.base64_url_encode(False)
       session.Code(return_to: given("redirect_uri"), challenge:)
       |> session.open(sealer, _, given("code"), now: now())
-      |> result.replace_error("invalid_grant")
+      |> option.to_result("invalid_grant")
     }
     "refresh_token" ->
       session.open(sealer, session.Refresh, given("refresh_token"), now: now())
-      |> result.replace_error("invalid_grant")
+      |> option.to_result("invalid_grant")
     _ -> Error("unsupported_grant_type")
   }
   case opened {
@@ -176,13 +176,13 @@ fn grant(context: Context, known: airflow.Known) -> Response {
   let Context(sealer:, now:, ..) = context
   let seconds = session.seconds(known.now)
   let sealed = {
-    use access <- result.try(session.seal(
+    use access <- option.then(session.seal(
       sealer,
       session.Access,
       known.now,
       until: now() + seconds + grace_seconds,
     ))
-    use refresh <- result.map(session.seal(
+    use refresh <- option.map(session.seal(
       sealer,
       session.Refresh,
       known.later,
@@ -191,8 +191,8 @@ fn grant(context: Context, known: airflow.Known) -> Response {
     #(access, refresh)
   }
   case sealed {
-    Error(Nil) -> problem(500, "server_error")
-    Ok(#(access, refresh)) -> {
+    None -> problem(500, "server_error")
+    Some(#(access, refresh)) -> {
       case string.length(access) > key_limit {
         True ->
           wisp.log_error(
@@ -234,14 +234,21 @@ fn mcp(request: Request, context: Context) -> Response {
 }
 
 fn cookies(request: Request, context: Context) -> Option(Cookies) {
-  let opened = {
-    use given <- result.try(request.get_header(request, "authorization"))
-    use #(kind, sealed) <- result.try(string.split_once(given, " "))
-    use <- bool.guard(string.lowercase(kind) != "bearer", Error(Nil))
-    session.open(context.sealer, session.Access, sealed, now: context.now())
-  }
-  case opened {
-    Ok(cookies) -> Some(cookies)
+  let given =
+    request.get_header(request, "authorization")
+    |> result.try(string.split_once(_, " "))
+  case given {
+    Ok(#(kind, sealed)) ->
+      case string.lowercase(kind) == "bearer" {
+        True ->
+          session.open(
+            context.sealer,
+            session.Access,
+            sealed,
+            now: context.now(),
+          )
+        False -> None
+      }
     Error(Nil) -> None
   }
 }

@@ -1,6 +1,7 @@
 import airflow_mcp/airflow
 import airflow_mcp/config.{Invalid, Missing}
 import gleam/list
+import gleam/option.{None}
 import gleam/result
 
 const whole = [
@@ -18,7 +19,7 @@ fn read(
     list.fold(changes, whole, fn(settings, change) {
       list.key_set(settings, change.0, change.1)
     })
-  config.read(list.key_find(settings, _))
+  config.read(fn(name) { list.key_find(settings, name) |> option.from_result })
 }
 
 pub fn the_settings_of_an_installation_test() -> Nil {
@@ -46,6 +47,6 @@ pub fn a_wrong_setting_is_named_test() -> Nil {
   assert wrong("AIRFLOW_MCP_SECRET", "short")
     == Error(Invalid("AIRFLOW_MCP_SECRET"))
   assert wrong("PORT", "none") == Error(Invalid("PORT"))
-  assert config.read(fn(_) { Error(Nil) }) |> result.replace(Nil)
+  assert config.read(fn(_) { None }) |> result.replace(Nil)
     == Error(Missing("AIRFLOW_VERSION"))
 }
