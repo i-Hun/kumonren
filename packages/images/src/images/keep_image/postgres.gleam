@@ -9,6 +9,7 @@ import images/ports.{type StoreError}
 import images/store
 import pog
 
+/// The digests of the images that the turn has.
 pub fn names(
   tx: pog.Connection,
   turn_id: String,
