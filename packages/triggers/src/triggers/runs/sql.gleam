@@ -124,6 +124,7 @@ pub type ListDueRow {
     name: String,
     prompt: String,
     conversation: String,
+    event: String,
   )
 }
 
@@ -147,6 +148,7 @@ pub fn list_due(
     use name <- decode.field(8, decode.string)
     use prompt <- decode.field(9, decode.string)
     use conversation <- decode.field(10, decode.string)
+    use event <- decode.field(11, decode.string)
     decode.success(ListDueRow(
       trigger_id:,
       slot:,
@@ -159,6 +161,7 @@ pub fn list_due(
       name:,
       prompt:,
       conversation:,
+      event:,
     ))
   }
 
@@ -176,7 +179,7 @@ looked as (
   set looked_at = now()
   from found
   where r.trigger_id = found.trigger_id and r.slot = found.slot
-  returning r.trigger_id, r.slot, r.planned_at
+  returning r.trigger_id, r.slot, r.planned_at, r.event
 )
 select
   l.trigger_id,
@@ -191,7 +194,8 @@ select
   coalesce(t.team, '') as team,
   t.name,
   t.prompt,
-  coalesce(t.conversation, '') as conversation
+  coalesce(t.conversation, '') as conversation,
+  coalesce(l.event, '') as event
 from looked l
 join triggers.trigger t on t.id = l.trigger_id;
 "

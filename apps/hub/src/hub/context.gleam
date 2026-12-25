@@ -190,6 +190,7 @@ pub type Context {
     mattermost: Option(Mattermost),
     /// Without it no program hears of its turns.
     webhooks: Option(webhooks.Settings),
+    event_secret: Option(String),
     /// The budget that all turns are paid from.
     account: String,
     period: String,
@@ -319,6 +320,7 @@ pub fn build(
       Mattermost(mattermost.postgres(db), api)
     }),
     webhooks: config.webhooks,
+    event_secret: config.event_secret,
     account:,
     period:,
     model_failed: fn(_, _) { Nil },

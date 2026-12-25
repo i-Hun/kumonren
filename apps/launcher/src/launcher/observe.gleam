@@ -23,12 +23,14 @@ pub fn counted(context: Context, tally: Tally) -> Context {
   }
   Context(
     ..context,
-    start: fn(name) { result.map_error(context.start(name), note("start")) },
+    start: fn(name, allowed) {
+      context.start(name, allowed) |> result.map_error(note("start"))
+    },
     stop: fn(name) { result.map_error(context.stop(name), note("stop")) },
     remove: fn(name) { result.map_error(context.remove(name), note("remove")) },
     state: fn(name) { result.map_error(context.state(name), note("state")) },
-    run: fn(name, command, seconds) {
-      context.run(name, command, seconds)
+    run: fn(name, command, seconds, allowed) {
+      context.run(name, command, seconds, allowed)
       |> result.map_error(note("command"))
     },
   )

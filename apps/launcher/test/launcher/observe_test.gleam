@@ -1,4 +1,5 @@
 import gleam/http
+import gleam/option.{None}
 import gleam/otp/static_supervisor as supervisor
 import gleam/string
 import launcher/observe
@@ -10,11 +11,11 @@ import wisp/simulate
 fn context(refusal: Refusal) -> Context {
   let answer = fn(_) { Error(refusal) }
   Context(
-    start: answer,
+    start: fn(_, _) { Error(refusal) },
     stop: answer,
     remove: answer,
     state: fn(_) { Error(refusal) },
-    run: fn(_, _, _) { Error(refusal) },
+    run: fn(_, _, _, _) { Error(refusal) },
     ready: fn() { Error(refusal) },
     token: "token",
     hub_url: "http://hub",
@@ -42,9 +43,9 @@ pub fn only_faults_of_the_installation_are_counted_test() -> Nil {
     |> supervisor.start
   let broken =
     observe.counted(context(sandbox.Unavailable("secret-name")), tally)
-  let assert Error(_) = broken.start("secret-name")
-  let assert Error(_) = broken.start("secret-name")
-  let assert Error(_) = broken.run("secret-name", "ls", 1)
+  let assert Error(_) = broken.start("secret-name", None)
+  let assert Error(_) = broken.start("secret-name", None)
+  let assert Error(_) = broken.run("secret-name", "ls", 1, None)
   let refused = observe.counted(context(sandbox.InvalidName), tally)
   let assert Error(_) = refused.stop("?")
   let text = metrics.render(observe.families(Ok(2), metrics.read(tally)))

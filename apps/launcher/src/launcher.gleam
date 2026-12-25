@@ -1,7 +1,8 @@
 //// Starts sandboxes and runs commands in them. Only it may ask for one, from
 //// the OpenShell gateway, which owns the Docker socket, or from Kubernetes. So
-//// it offers little and takes no image, limit, path or network rule from a
-//// caller. It copies what OpenShell refused to sandboxes into its own log.
+//// it offers little and takes no image, limit or path from a caller, and of the
+//// network only a list that narrows the one of the operator. What a sandbox was
+//// refused goes into its own log and into the action log of the hub.
 
 import gleam/erlang/process
 import gleam/option.{None, Some}
@@ -11,7 +12,11 @@ import gleam/result
 import gleam/string
 import launcher/config.{type Config}
 import launcher/denials
+import launcher/gate
+import launcher/hosts
 import launcher/observe
+import launcher/refusals
+import launcher/report
 import launcher/router.{Context}
 import metrics
 import mist
@@ -56,14 +61,31 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
       report: log_idle,
     )
   let tally = metrics.tally()
+  let book = hosts.new()
   let context =
     Context(
-      start: sandbox.start(driver, _),
+      start: fn(name, allowed) {
+        hosts.start_with(
+          book,
+          name,
+          allowed,
+          busy: sandbox.NotReady,
+          start: fn(allowed) { sandbox.start(driver, name:, allowed:) },
+        )
+      },
       stop: sandbox.stop(driver, _),
       remove: sandbox.remove(driver, _),
       state: sandbox.state(driver, _),
-      run: fn(name, command, seconds) {
-        sandbox.run(driver, name:, command:, seconds:)
+      run: fn(name, command, seconds, allowed) {
+        hosts.with(
+          book,
+          name,
+          allowed,
+          // The command did not run, as for a sandbox that does not.
+          busy: sandbox.NotRunning,
+          give: fn(allowed) { sandbox.allow(driver, name:, allowed:) },
+          work: fn() { sandbox.run(driver, name:, command:, seconds:) },
+        )
       },
       // For any name. A failed probe is no failed operation: not counted.
       ready: fn() { sandbox.state(driver, "ready") |> result.replace(Nil) },
@@ -94,15 +116,72 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
     |> mist.new
     |> mist.bind(config.bind)
     |> mist.port(config.port)
+  let report = fn(name, host) {
+    report.refused(config.hub_url, config.token, name, host)
+  }
   supervisor.new(supervisor.OneForOne)
   |> supervisor.add(metrics.supervised(tally))
+  |> supervisor.add(hosts.supervised(book))
   |> supervisor.add(idle)
   |> supervisor.add(mist.supervised(http))
-  |> supervisor.add(denials.supervised(sandbox.denials(driver, _)))
+  |> supervisor.add(denials.supervised(sandbox.denials(driver, _), report))
+  |> with_gate(config, driver, book, report)
   |> listener
   |> supervisor.start
   |> result.replace(Nil)
   |> result.map_error(NotSupervised)
+}
+
+/// On Kubernetes the launcher is the proxy of the sandboxes. OpenShell has a
+/// proxy of its own in each of them.
+fn with_gate(
+  tree: supervisor.Builder,
+  config: Config,
+  driver: sandbox.Driver,
+  book: hosts.Book,
+  report: fn(String, String) -> Result(Nil, report.Failure),
+) -> supervisor.Builder {
+  case config.driver {
+    config.OpenShell(..) -> tree
+    config.Kubernetes(
+      proxy_port:,
+      upstream_host:,
+      upstream_port:,
+      hosts: ceiling,
+      ..,
+    ) -> {
+      let queue = refusals.new()
+      let rules =
+        gate.Rules(
+          caller: fn(address) {
+            case sandbox.at(driver, address:) {
+              Ok(Some(name)) -> Ok(name)
+              Ok(None) | Error(_) -> {
+                wisp.log_warning("proxy: unknown caller " <> address)
+                Error(gate.UnknownCaller)
+              }
+            }
+          },
+          // One that no operation has named since the start has no list.
+          may: fn(name, host) {
+            case hosts.current(book, name) {
+              Ok(allowed) -> sandbox.may_reach(ceiling, allowed, host)
+              Error(hosts.NoOperation) -> False
+            }
+          },
+          refused: fn(name, what) { refusals.add(queue, name, what) },
+        )
+      let upstream = gate.Upstream(upstream_host, upstream_port)
+      tree
+      |> supervisor.add(refusals.supervised(queue, report))
+      |> supervisor.add(gate.supervised(
+        rules,
+        upstream,
+        bind: config.bind,
+        listen: proxy_port,
+      ))
+    }
+  }
 }
 
 fn log_idle(idle: sandbox.Idle) -> Nil {
@@ -141,6 +220,7 @@ fn driver(config: Config) -> Result(sandbox.Driver, sandbox.OpenShellFailure) {
       storage_class:,
       proxy_host:,
       proxy_port:,
+      ..,
     ) ->
       Ok(sandbox.kubernetes(
         host:,
