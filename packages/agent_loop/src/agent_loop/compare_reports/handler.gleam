@@ -11,22 +11,37 @@ import gleam/json
 import gleam/list
 import gleam/result
 
-/// The report that the call asks for, or what to tell the model.
+/// Why a call asks for no report of the task.
+pub type InvalidRequest {
+  ArgumentsTooLong(bytes: Int)
+  UnreadableArguments(json.DecodeError)
+  /// There are others than `report`, or none.
+  OtherArguments
+  UnknownReport(report: String, task: domain.Task)
+}
+
+/// What to tell the model.
+pub fn invalid_request_to_string(invalid: InvalidRequest) -> String {
+  case invalid {
+    ArgumentsTooLong(_) | UnreadableArguments(_) | OtherArguments ->
+      "error: the only argument is \"report\", a name"
+    UnknownReport(task:, ..) ->
+      "error: unknown report; the task has "
+      <> task.report_a
+      <> " and "
+      <> task.report_b
+  }
+}
+
+/// The report that the call asks for.
 pub fn requested(
   task: domain.Task,
   call: ports.ToolCall,
-) -> Result(String, String) {
-  case read_report(call.arguments) {
-    Error(Nil) -> Error("error: the only argument is \"report\", a name")
-    Ok(report) if report == task.report_a || report == task.report_b ->
-      Ok(report)
-    Ok(_) ->
-      Error(
-        "error: unknown report; the task has "
-        <> task.report_a
-        <> " and "
-        <> task.report_b,
-      )
+) -> Result(String, InvalidRequest) {
+  use report <- result.try(read_report(call.arguments))
+  case report == task.report_a || report == task.report_b {
+    True -> Ok(report)
+    False -> Error(UnknownReport(report:, task:))
   }
 }
 
@@ -76,24 +91,22 @@ fn read_reports(
   read
 }
 
-fn read_report(arguments: String) -> Result(String, Nil) {
-  case
-    bit_array.byte_size(bit_array.from_string(arguments))
-    > domain.arguments_byte_limit
-  {
-    True -> Error(Nil)
-    False -> parse_arguments(arguments)
+fn read_report(arguments: String) -> Result(String, InvalidRequest) {
+  case bit_array.byte_size(bit_array.from_string(arguments)) {
+    bytes if bytes > domain.arguments_byte_limit ->
+      Error(ArgumentsTooLong(bytes:))
+    _ -> parse_arguments(arguments)
   }
 }
 
-fn parse_arguments(arguments: String) -> Result(String, Nil) {
+fn parse_arguments(arguments: String) -> Result(String, InvalidRequest) {
   let fields = decode.dict(decode.string, decode.string)
-  case json.parse(from: arguments, using: fields) {
-    Ok(fields) ->
-      case dict.to_list(fields) {
-        [#("report", report)] -> Ok(report)
-        _ -> Error(Nil)
-      }
-    Error(_) -> Error(Nil)
+  use fields <- result.try(
+    json.parse(from: arguments, using: fields)
+    |> result.map_error(UnreadableArguments),
+  )
+  case dict.to_list(fields) {
+    [#("report", report)] -> Ok(report)
+    _ -> Error(OtherArguments)
   }
 }

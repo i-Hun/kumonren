@@ -2,14 +2,16 @@ import { expect, test as base, type Page } from '@playwright/test'
 
 /**
  * Every test fails on a violation of the content security policy, on a console
- * error and on a request that leaves the origin of the hub.
+ * error and on a request that leaves the origin of the hub, except for
+ * navigation to the company sign-in in the tests that use it.
  */
-export const test = base.extend<{ clean: null; refusals: string[] }>({
+export const test = base.extend<{ clean: null; refusals: string[]; company: string }>({
+  company: ['', { option: true }],
   // Refused requests that a test expects, as `401 /api/v1/me`. The browser
   // writes each of them to the console.
   refusals: [['401 /api/v1/me'], { option: true }],
   clean: [
-    async ({ page, baseURL, refusals }, use) => {
+    async ({ page, baseURL, refusals, company }, use) => {
       const problems: string[] = []
       const origin = new URL(baseURL!).origin
       await page.exposeFunction('reportViolation', (text: string) => problems.push(text))
@@ -33,6 +35,7 @@ export const test = base.extend<{ clean: null; refusals: string[] }>({
       page.on('pageerror', (error) => problems.push(`error: ${error.message}`))
       page.on('request', (request) => {
         const url = new URL(request.url())
+        if (request.isNavigationRequest() && url.origin + url.pathname === company) return
         if (url.protocol !== 'data:' && url.origin !== origin) problems.push(`foreign: ${url}`)
       })
       await use(null)

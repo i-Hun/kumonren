@@ -17,11 +17,40 @@ const timeout_ms = 15_000
 /// Bytes of a reply. A thousand posts of the longest text are less.
 const reply_limit = 20_000_000
 
+/// Why there is no reply that can be used. It never holds the token or a body.
+pub type Failure {
+  /// Any status that is not 2xx.
+  Refused(status: Int)
+  /// After a sent post the server may still have done the work.
+  NoReply(ffi.HttpFailure)
+  ReplyTooLong(bytes: Int)
+  UnexpectedReply(json.DecodeError)
+  /// One file was uploaded, and the reply names another number of them.
+  UnexpectedFiles(count: Int)
+  UnexpectedId(id: String)
+}
+
+/// Why, in words for the log.
+pub fn failure_to_string(failure: Failure) -> String {
+  case failure {
+    Refused(status:) -> "status " <> int.to_string(status)
+    NoReply(ffi.HttpTimeout) -> "timeout"
+    NoReply(ffi.HttpTls) -> "TLS was refused"
+    NoReply(ffi.HttpUnreachable) -> "unreachable"
+    NoReply(ffi.HttpBroken) -> "broken connection"
+    ReplyTooLong(bytes: _) -> "the reply is too long"
+    UnexpectedReply(_) -> "an unexpected reply"
+    UnexpectedFiles(count: _) -> "an unexpected number of files"
+    UnexpectedId(id: _) -> "an id with unexpected characters"
+  }
+}
+
+/// What the decoder finds in the reply. `url` is the whole address.
 pub fn read(
   url: String,
   token: String,
   decoder: Decoder(a),
-) -> Result(a, String) {
+) -> Result(a, Failure) {
   use body <- result.try(get(url, token) |> answer)
   decoded(body, decoder)
 }
@@ -31,7 +60,7 @@ pub fn read(
 pub fn get_file(
   url: String,
   token: String,
-) -> Result(Option(BitArray), String) {
+) -> Result(Option(BitArray), Failure) {
   case get(url, token) {
     Ok(#(403, _, _)) | Ok(#(404, _, _)) -> Ok(None)
     reply -> answer(reply) |> result.map(Some)
@@ -54,7 +83,7 @@ pub fn send(
   channel_id: String,
   message: String,
   files: List(String),
-) -> Result(Nil, String) {
+) -> Result(Nil, Failure) {
   json.object([
     #("channel_id", json.string(channel_id)),
     #("message", json.string(message)),
@@ -73,7 +102,7 @@ pub fn upload(
   channel_id: String,
   name: String,
   content: BitArray,
-) -> Result(String, String) {
+) -> Result(String, Failure) {
   let query =
     uri.query_to_string([#("channel_id", channel_id), #("filename", name)])
   let url = base <> "/files?" <> query
@@ -81,8 +110,8 @@ pub fn upload(
   let ids = decode.list(decode.at(["id"], decode.string))
   case decoded(body, decode.at(["file_infos"], ids)) {
     Ok([id]) -> Ok(id)
-    Ok(_) -> Error("an unexpected number of files")
-    Error(detail) -> Error(detail)
+    Ok(ids) -> Error(UnexpectedFiles(count: list.length(ids)))
+    Error(failure) -> Error(failure)
   }
 }
 
@@ -91,7 +120,7 @@ fn post(
   token: String,
   content_type: String,
   body: BitArray,
-) -> Result(BitArray, String) {
+) -> Result(BitArray, Failure) {
   ffi.http_post(
     url:,
     headers: headers(token),
@@ -106,31 +135,26 @@ fn headers(token: String) -> List(#(String, String)) {
   [#("authorization", "Bearer " <> token), #("connection", "close")]
 }
 
-/// The words of a failure never hold the token or a body.
 fn answer(
   reply: Result(ffi.HttpReply, ffi.HttpFailure),
-) -> Result(BitArray, String) {
+) -> Result(BitArray, Failure) {
   case reply {
     Ok(#(status, _, body)) if status >= 200 && status < 300 ->
-      case bit_array.byte_size(body) <= reply_limit {
-        True -> Ok(body)
-        False -> Error("the reply is too long")
+      case bit_array.byte_size(body) {
+        bytes if bytes > reply_limit -> Error(ReplyTooLong(bytes:))
+        _ -> Ok(body)
       }
-    Ok(#(status, _, _)) -> Error("status " <> int.to_string(status))
-    Error(ffi.HttpTimeout) -> Error("timeout")
-    Error(ffi.HttpTls) -> Error("TLS was refused")
-    Error(ffi.HttpUnreachable) -> Error("unreachable")
-    Error(ffi.HttpBroken) -> Error("broken connection")
+    Ok(#(status, _, _)) -> Error(Refused(status:))
+    Error(failure) -> Error(NoReply(failure))
   }
 }
 
-fn decoded(body: BitArray, decoder: Decoder(a)) -> Result(a, String) {
-  json.parse_bits(body, decoder)
-  |> result.replace_error("an unexpected reply")
+fn decoded(body: BitArray, decoder: Decoder(a)) -> Result(a, Failure) {
+  json.parse_bits(body, decoder) |> result.map_error(UnexpectedReply)
 }
 
 /// An id that goes into an address.
-pub fn identifier(id: String) -> Result(String, String) {
+pub fn identifier(id: String) -> Result(String, Failure) {
   let safe =
     string.to_graphemes(id)
     |> list.all(fn(letter) {
@@ -138,6 +162,6 @@ pub fn identifier(id: String) -> Result(String, String) {
     })
   case safe && id != "" {
     True -> Ok(id)
-    False -> Error("an id with unexpected characters")
+    False -> Error(UnexpectedId(id:))
   }
 }

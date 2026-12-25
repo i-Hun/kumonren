@@ -7,14 +7,15 @@ import gleam/result
 import people/domain
 import people/ports
 
+/// A failure of the store is no answer: neither go on nor end the work.
 pub fn handle(
   store: ports.Store,
   person_id: String,
 ) -> Result(Bool, ports.StoreError) {
   use known <- result.map(store.read_person(person_id))
   case known {
-    Some(ports.Known(person:, disabled:, vouched:)) ->
-      domain.is_active(person, disabled:, vouched:)
+    Some(ports.Known(person:, account:, vouched:)) ->
+      domain.is_active(person, account:, vouched:)
     None -> False
   }
 }

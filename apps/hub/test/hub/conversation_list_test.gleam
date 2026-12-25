@@ -102,7 +102,7 @@ pub fn the_time_of_the_last_message_is_shown_test() -> Nil {
   let id = lists.say(ctx, ann, None, name, "Hello")
   let shown = fn() {
     let answer = openapi.parse(lists.page(ctx, ann, None).body)
-    let assert Ok([entry]) = openapi.items(openapi.at(answer, ["sessions"]))
+    let assert Some([entry]) = openapi.items(openapi.at(answer, ["sessions"]))
     let assert openapi.Text(time) = openapi.at(entry, ["last_message_at"])
     assert string.ends_with(time, "Z")
     let assert Ok(time) = timestamp.parse_rfc3339(time)

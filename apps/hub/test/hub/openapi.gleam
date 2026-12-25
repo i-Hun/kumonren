@@ -2,6 +2,7 @@
 //// validator knows only the keywords that the document uses, and fails on any
 //// other, so that nothing in the document is silently unchecked.
 
+import gleam/bool
 import gleam/dict.{type Dict}
 import gleam/dynamic/decode
 import gleam/float
@@ -10,8 +11,7 @@ import gleam/http/response
 import gleam/int
 import gleam/json
 import gleam/list
-import gleam/option
-import gleam/result
+import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/context.{type Context}
 import hub/router
@@ -53,39 +53,42 @@ pub fn document() -> Value {
   parse(text)
 }
 
-pub fn get(node: Value, path: List(String)) -> Result(Value, Nil) {
+pub fn get(node: Value, path: List(String)) -> Option(Value) {
   case path {
-    [] -> Ok(node)
-    [key, ..rest] ->
-      object(node) |> result.try(dict.get(_, key)) |> result.try(get(_, rest))
+    [] -> Some(node)
+    [key, ..rest] -> {
+      use fields <- option.then(object(node))
+      use found <- option.then(dict.get(fields, key) |> option.from_result)
+      get(found, rest)
+    }
   }
 }
 
-fn object(node: Value) -> Result(Dict(String, Value), Nil) {
+fn object(node: Value) -> Option(Dict(String, Value)) {
   case node {
-    Object(found) -> Ok(found)
-    Array(_) | Text(_) | Integer(_) | Number(_) | Flag(_) | Null -> Error(Nil)
+    Object(found) -> Some(found)
+    Array(_) | Text(_) | Integer(_) | Number(_) | Flag(_) | Null -> None
   }
 }
 
-pub fn items(node: Value) -> Result(List(Value), Nil) {
+pub fn items(node: Value) -> Option(List(Value)) {
   case node {
-    Array(found) -> Ok(found)
-    Object(_) | Text(_) | Integer(_) | Number(_) | Flag(_) | Null -> Error(Nil)
+    Array(found) -> Some(found)
+    Object(_) | Text(_) | Integer(_) | Number(_) | Flag(_) | Null -> None
   }
 }
 
-fn text(node: Value) -> Result(String, Nil) {
+fn text(node: Value) -> Option(String) {
   case node {
-    Text(found) -> Ok(found)
-    Object(_) | Array(_) | Integer(_) | Number(_) | Flag(_) | Null -> Error(Nil)
+    Text(found) -> Some(found)
+    Object(_) | Array(_) | Integer(_) | Number(_) | Flag(_) | Null -> None
   }
 }
 
 pub fn at(node: Value, path: List(String)) -> Value {
   case get(node, path) {
-    Ok(found) -> found
-    Error(Nil) -> panic as { "not in the value: " <> string.join(path, " ") }
+    Some(found) -> found
+    None -> panic as { "not in the value: " <> string.join(path, " ") }
   }
 }
 
@@ -109,9 +112,9 @@ pub fn number(node: Value) -> Int {
 
 /// Follows `$ref` to the part of the document that it names.
 pub fn resolve(doc: Value, node: Value) -> Value {
-  case get(node, ["$ref"]) |> result.try(text) {
-    Ok("#/" <> path) -> resolve(doc, at(doc, string.split(path, "/")))
-    Ok(_) | Error(Nil) -> node
+  case get(node, ["$ref"]) |> option.then(text) {
+    Some("#/" <> path) -> resolve(doc, at(doc, string.split(path, "/")))
+    Some(_) | None -> node
   }
 }
 
@@ -123,19 +126,21 @@ pub fn errors(doc: Value, schema: Value, data: Value) -> List(String) {
       "type" -> has_type(keyword.1, data)
       "enum" -> {
         let assert Array(allowed) = keyword.1
-        check(list.contains(allowed, data), "not in enum: " <> show(data))
+        use <- bool.guard(list.contains(allowed, data), [])
+        ["not in enum: " <> show(data)]
       }
       "required" ->
         case object(data) {
-          Ok(given) ->
+          Some(given) ->
             list.flat_map(texts(keyword.1), fn(name) {
-              check(dict.has_key(given, name), "missing: " <> name)
+              use <- bool.guard(dict.has_key(given, name), [])
+              ["missing: " <> name]
             })
-          Error(Nil) -> []
+          None -> []
         }
       "properties" ->
         case object(data) {
-          Ok(given) ->
+          Some(given) ->
             list.flat_map(fields(keyword.1), fn(property) {
               case dict.get(given, property.0) {
                 Ok(found) ->
@@ -144,55 +149,53 @@ pub fn errors(doc: Value, schema: Value, data: Value) -> List(String) {
                 Error(Nil) -> []
               }
             })
-          Error(Nil) -> []
+          None -> []
         }
       "additionalProperties" -> {
         assert keyword.1 == Flag(False)
         case object(data) {
-          Ok(given) ->
+          Some(given) ->
             list.flat_map(dict.keys(given), fn(name) {
-              check(
-                result.is_ok(get(schema, ["properties", name])),
-                "undeclared: " <> name,
-              )
+              case get(schema, ["properties", name]) {
+                Some(_) -> []
+                None -> ["undeclared: " <> name]
+              }
             })
-          Error(Nil) -> []
+          None -> []
         }
       }
       "items" ->
         case items(data) {
-          Ok(items) -> list.flat_map(items, errors(doc, keyword.1, _))
-          Error(Nil) -> []
+          Some(items) -> list.flat_map(items, errors(doc, keyword.1, _))
+          None -> []
         }
       "oneOf" -> {
         let assert Array(choices) = keyword.1
         let fitting =
           list.count(choices, fn(choice) { errors(doc, choice, data) == [] })
-        check(fitting == 1, "fits not exactly one choice: " <> show(data))
+        use <- bool.guard(fitting == 1, [])
+        ["fits not exactly one choice: " <> show(data)]
       }
       "minLength" ->
         case text(data) {
-          Ok(text) ->
-            check(string.length(text) >= number(keyword.1), "too short")
-          Error(Nil) -> []
+          Some(text) -> {
+            use <- bool.guard(string.length(text) >= number(keyword.1), [])
+            ["too short"]
+          }
+          None -> []
         }
       "maxLength" ->
         case text(data) {
-          Ok(text) ->
-            check(string.length(text) <= number(keyword.1), "too long")
-          Error(Nil) -> []
+          Some(text) -> {
+            use <- bool.guard(string.length(text) <= number(keyword.1), [])
+            ["too long"]
+          }
+          None -> []
         }
       "description" | "pattern" -> []
       other -> ["unknown keyword: " <> other]
     }
   })
-}
-
-fn check(holds: Bool, message: String) -> List(String) {
-  case holds {
-    True -> []
-    False -> [message]
-  }
 }
 
 fn show(data: Value) -> String {
@@ -220,7 +223,8 @@ fn has_type(expected: Value, data: Value) -> List(String) {
     Array(any) -> list.any(any, fn(one) { has_type(one, data) == [] })
     Object(_) | Integer(_) | Number(_) | Flag(_) | Null -> False
   }
-  check(fits, "wrong type: " <> show(data))
+  use <- bool.guard(fits, [])
+  ["wrong type: " <> show(data)]
 }
 
 /// One operation of the document: its method and path template.
@@ -252,7 +256,7 @@ pub fn call(
   check_answer(
     of,
     answer.status,
-    response.get_header(answer, "content-type"),
+    response.get_header(answer, "content-type") |> option.from_result,
     simulate.read_body(answer),
   )
 }
@@ -262,18 +266,18 @@ pub fn call(
 pub fn check_answer(
   of: Operation,
   status: Int,
-  content_type: Result(String, Nil),
+  content_type: Option(String),
   body: String,
 ) -> #(Int, String) {
   let doc = document()
   let name = of.path <> " " <> int.to_string(status) <> " " <> body <> ": "
   let listed = get(operation(doc, of), ["responses", int.to_string(status)])
-  let assert Ok(listed) = listed as { name <> "status is not documented" }
+  let assert Some(listed) = listed as { name <> "status is not documented" }
   case get(resolve(doc, listed), ["content"]) {
-    Error(Nil) -> {
+    None -> {
       assert body == "" as { name <> "no body is documented" }
     }
-    Ok(content) -> check_content(doc, content, content_type, body, name)
+    Some(content) -> check_content(doc, content, content_type, body, name)
   }
   #(status, body)
 }
@@ -281,16 +285,16 @@ pub fn check_answer(
 fn check_content(
   doc: Value,
   content: Value,
-  content_type: Result(String, Nil),
+  content_type: Option(String),
   body: String,
   name: String,
 ) -> Nil {
-  let assert Ok(content_type) = content_type
+  let assert Some(content_type) = content_type
   let content_type = case string.split_once(content_type, ";") {
     Ok(#(plain, _)) -> plain
     Error(Nil) -> content_type
   }
-  let assert Ok(media) = get(content, [content_type])
+  let assert Some(media) = get(content, [content_type])
     as { name <> "content type is not documented: " <> content_type }
   let data = case content_type {
     "application/json" -> parse(body)

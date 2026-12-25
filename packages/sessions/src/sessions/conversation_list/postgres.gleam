@@ -36,9 +36,9 @@ pub type Page {
 pub type Conversations {
   Conversations(
     /// One line of 1 to 200 characters, trimmed.
-    title: fn(String) -> Result(Title, Nil),
+    title: fn(String) -> Option(Title),
     title_text: fn(Title) -> String,
-    position: fn(Int, String) -> Result(Position, Nil),
+    position: fn(Int, String) -> Option(Position),
     /// The newest of these sessions after a position, at most so many.
     page_of: fn(pog.Connection, List(String), Option(Position), Int) ->
       Result(Page, storage.Failure),
@@ -63,10 +63,10 @@ pub const conversations =
     remove:,
   )
 
-fn position(micros: Int, session_id: String) -> Result(Position, Nil) {
+fn position(micros: Int, session_id: String) -> Option(Position) {
   let valid = micros >= 0 && micros <= end_of_time && values.is_id(session_id)
-  use <- bool.guard(!valid, Error(Nil))
-  Ok(#(micros, session_id))
+  use <- bool.guard(!valid, None)
+  Some(#(micros, session_id))
 }
 
 fn page_of(

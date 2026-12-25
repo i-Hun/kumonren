@@ -18,6 +18,7 @@ import wisp.{type Request, type Response}
 
 const target = "api"
 
+/// How a person signs in at this installation. It needs no sign-in.
 pub fn ways(_request: Request, context: Context) -> Response {
   let fields = case context.company {
     None -> [#("kind", json.string("token"))]
@@ -67,6 +68,8 @@ fn start(request: Request, context: Context) -> Response {
   }
 }
 
+/// The person and the form key that their next request has to carry. Whoever
+/// comes with the token needs none.
 pub fn me(caller: Caller) -> Response {
   let form_key = case caller {
     api_caller.TokenHolder | api_caller.Program(..) -> None
@@ -81,8 +84,8 @@ pub fn me(caller: Caller) -> Response {
   )
 }
 
-/// Like the page, it needs no session that still lives and no provider: the form
-/// key comes from the cookie, and a repeat ends nothing twice.
+/// Sign-out needs no live session or provider: the form key comes from the
+/// cookie, and a repeat ends nothing twice.
 pub fn sign_out(request: Request, context: Context) -> Response {
   let ended = {
     use shown <- result.try(api_caller.shown(request, context, target))

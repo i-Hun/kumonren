@@ -41,8 +41,8 @@ skill_hub = { path = "../../packages/skill_hub" }
 storage = { path = "../../packages/storage" }
 tasks = { path = "../../packages/tasks" }
 usage = { path = "../../packages/usage" }
+webhooks = { path = "../../packages/webhooks" }
 wisp = ">= 2.2.2 and < 3.0.0"
-lustre = ">= 5.8.0 and < 6.0.0"
 
 [dev_dependencies]
 gleeunit = ">= 1.11.0 and < 2.0.0"

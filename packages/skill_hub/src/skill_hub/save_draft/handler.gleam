@@ -8,6 +8,8 @@ import skill_hub/domain
 import skill_hub/front_matter
 import skill_hub/ports
 
+/// `seen` is the digest of the draft that the person changed, `None` for a new
+/// version.
 pub type Command {
   Command(
     skill: domain.Key,

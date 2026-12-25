@@ -63,10 +63,10 @@ pub fn index(
   _values: List(String),
 ) -> Response {
   let cursor = wisp.get_query(request) |> list.key_find("cursor")
-  case option.from_result(cursor) |> option.map(read_cursor) {
-    Some(Error(Nil)) -> reply.problem("invalid_cursor", 422)
-    Some(Ok(after)) -> page(context, person, Some(after)) |> answer
-    None -> page(context, person, None) |> answer
+  case result.map(cursor, read_cursor) {
+    Ok(None) -> reply.problem("invalid_cursor", 422)
+    Ok(Some(after)) -> page(context, person, Some(after)) |> answer
+    Error(Nil) -> page(context, person, None) |> answer
   }
 }
 
@@ -181,11 +181,15 @@ fn is_local(row: #(String, Owned), scopes: List(String)) -> Bool {
   row.0 == people.local_user.id && may_use(row.1, scopes)
 }
 
-fn read_cursor(cursor: String) -> Result(#(Int, String), Nil) {
-  use bytes <- result.try(bit_array.base64_url_decode(cursor))
-  use text <- result.try(bit_array.to_string(bytes))
-  use #(micros, session_id) <- result.try(string.split_once(text, "."))
-  use micros <- result.try(int.parse(micros))
+fn read_cursor(cursor: String) -> Option(#(Int, String)) {
+  use bytes <- option.then(
+    bit_array.base64_url_decode(cursor) |> option.from_result,
+  )
+  use text <- option.then(bit_array.to_string(bytes) |> option.from_result)
+  use #(micros, session_id) <- option.then(
+    string.split_once(text, ".") |> option.from_result,
+  )
+  use micros <- option.then(int.parse(micros) |> option.from_result)
   sessions.conversations.position(micros, session_id)
 }
 
@@ -247,8 +251,8 @@ pub fn rename(
     |> result.map(sessions.conversations.title)
   case given {
     Error(_) -> reply.problem("invalid_body", 422)
-    Ok(Error(Nil)) -> reply.problem("invalid_title", 422)
-    Ok(Ok(title)) -> {
+    Ok(None) -> reply.problem("invalid_title", 422)
+    Ok(Some(title)) -> {
       use session_id <- find
       let write = sessions.conversations.rename(_, session_id, title)
       use <- change(context, person, session_id, "conversation.renamed", write)

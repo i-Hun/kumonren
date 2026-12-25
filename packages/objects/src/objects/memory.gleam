@@ -3,7 +3,7 @@
 import gleam/dict.{type Dict}
 import gleam/erlang/process.{type Subject}
 import gleam/list
-import gleam/option.{type Option, None}
+import gleam/option.{type Option, None, Some}
 import gleam/order
 import gleam/result
 import gleam/string
@@ -26,7 +26,7 @@ pub fn bucket() -> Bucket {
     process.send(started, inbox)
     serve(inbox, dict.new())
   })
-  let inbox = process.receive(started, timeout_ms)
+  let inbox = process.receive(started, timeout_ms) |> option.from_result
   Bucket(
     put: fn(name, content) { ask(inbox, Put(name, content, _)) },
     get: fn(name) { ask(inbox, Get(name, _)) },
@@ -38,16 +38,18 @@ pub fn bucket() -> Bucket {
 }
 
 fn ask(
-  inbox: Result(Subject(Message), Nil),
+  inbox: Option(Subject(Message)),
   message: fn(Subject(answer)) -> Message,
 ) -> Result(answer, Failure) {
-  let reply = process.new_subject()
-  {
-    use inbox <- result.try(inbox)
-    process.send(inbox, message(reply))
-    process.receive(reply, timeout_ms)
+  case inbox {
+    None -> Error(ports.Unavailable)
+    Some(inbox) -> {
+      let reply = process.new_subject()
+      process.send(inbox, message(reply))
+      process.receive(reply, timeout_ms)
+      |> result.replace_error(ports.Unavailable)
+    }
   }
-  |> result.replace_error(ports.Unavailable)
 }
 
 fn serve(inbox: Subject(Message), kept: Dict(String, BitArray)) -> Nil {

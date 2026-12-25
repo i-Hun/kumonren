@@ -25,7 +25,7 @@ fn holding() -> skill_hub.Store {
       domain.AccessChange(
         with: "team/sales",
         number: 1,
-        given: True,
+        grant: skill_hub.given,
         changed_by: "ann",
         changed_at: timestamp.from_unix_seconds(0),
       ),
@@ -40,7 +40,7 @@ pub fn the_owner_sees_every_change_test() -> Nil {
       domain.AccessChange(
         with: "team/sales",
         number: 1,
-        given: True,
+        grant: skill_hub.given,
         changed_by: "ann",
         changed_at: timestamp.from_unix_seconds(0),
       ),

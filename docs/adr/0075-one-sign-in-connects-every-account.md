@@ -16,7 +16,8 @@ With [ADR-0063](0063-keys-of-persons.md) a person presses "Connect" once for eac
 
 ## What a provider needs
 - **GitLab:** `omniauth_auto_sign_in_with_provider` with the company's provider, and the application marked as trusted. Without the mark GitLab asks each person. Tried with GitLab CE 19.7 and Keycloak 26.8: one password, and `get_user` answers with the name of the person.
-- **A server that takes tokens of Keycloak:** a public client with S256 and the address of ADR-0063, and a mapper that puts the server into the audience. With `offline_access` in `scope` the key outlives the browser session. Airflow is not such a server yet: its API wants a token of its own, which it gives for one of Keycloak, so the MCP server in front of it has to change one for the other.
+- **A server that takes tokens of Keycloak:** a public client with S256 and the address of ADR-0063, and a mapper that puts the server into the audience. With `offline_access` in `scope` the key outlives the browser session.
+- **Airflow:** our own server in front of it is its provider ([ADR-0082](0082-mcp-server-for-airflow.md)).
 - **An authority of the company's own:** the hub and the MCP gateway both need its certificate.
 - **A provider that does not know the company** shows its own page, at each sign-in until the person allows it or leaves the server out. `"connect_at_sign_in": false` spares them that.
 

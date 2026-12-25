@@ -11,6 +11,7 @@ import agent_loop/support
 import gleam/int
 import gleam/list
 import gleam/option.{None}
+import gleam/result
 import gleam/string
 
 const first_draft = "Sessions rose in boreal."
@@ -67,6 +68,7 @@ pub fn a_call_names_a_report_of_the_task_test() -> Nil {
   let requested = fn(arguments) {
     ports.ToolCall(id: "c1", name: domain.read_tool, arguments:)
     |> handler.requested(support.task(), _)
+    |> result.map_error(handler.invalid_request_to_string)
   }
   assert requested("{\"report\":\"report-a\"}") == Ok("report-a")
   let assert Error("error: unknown report" <> _) =

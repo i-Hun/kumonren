@@ -174,7 +174,7 @@ pub fn settle(
   }
 }
 
-pub fn refused(failure: Failure) -> Response {
+fn refused(failure: Failure) -> Response {
   case failure {
     Turn(refusal) -> reply.refuse(refusal)
     Question(refusal) ->

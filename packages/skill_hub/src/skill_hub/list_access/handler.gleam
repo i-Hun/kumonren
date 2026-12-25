@@ -4,6 +4,7 @@ import gleam/result
 import skill_hub/domain
 import skill_hub/ports
 
+/// Refused for anybody who does not act for the owner.
 pub fn handle(
   store: ports.Store(refusal),
   skill: domain.Key,

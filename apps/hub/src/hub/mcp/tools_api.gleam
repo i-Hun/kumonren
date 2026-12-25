@@ -10,7 +10,6 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/context.{type Context, type McpTools, McpTools}
-import hub/gateway
 import hub/held_call.{type Allowed, type Call, Call}
 import hub/mcp/call_list
 import hub/mcp/caller.{type Caller}
@@ -61,6 +60,7 @@ fn ours() -> List(String) {
   [find_tool, describe_tool, caller.call_tool, caller.call_tools]
 }
 
+/// Whether `run` serves the tool of this name.
 pub fn is_ours(tool: String) -> Bool {
   list.contains(ours(), tool)
 }
@@ -153,7 +153,7 @@ fn find(asker: Asker, text: String) -> Response {
     Ok(tools) ->
       list.map(tools, fn(tool) {
         tool.reference
-        <> about(tool.asks)
+        <> about(tool.mode)
         <> connection(tool.not_connected)
         <> ": "
         <> tool.description
@@ -163,15 +163,15 @@ fn find(asker: Asker, text: String) -> Response {
   }
 }
 
-fn about(asks: Bool) -> String {
-  case asks {
+fn about(mode: mcp_hub.Mode) -> String {
+  case mcp_hub.asks(mode) {
     True -> " (a person has to allow each call)"
     False -> ""
   }
 }
 
-fn alone(alone: Bool) -> String {
-  case alone {
+fn alone(mode: mcp_hub.Mode) -> String {
+  case mode == mcp_hub.ask_alone {
     True -> " (in call_tools, a file with it may hold no other tool)"
     False -> ""
   }
@@ -189,8 +189,8 @@ fn describe(asker: Asker, reference: String) -> Response {
   use tool <- known(asker, reference, no_such_tool)
   send_reply.done(
     reference
-    <> about(tool.asks)
-    <> alone(tool.alone)
+    <> about(tool.mode)
+    <> alone(tool.mode)
     <> ": "
     <> tool.description
     <> opened.rule(tool)
@@ -240,10 +240,13 @@ fn all_known(
 }
 
 /// Nobody is asked about a list with a call that cannot go out.
-fn without_key(key: Result(value, String), next: fn() -> Response) -> Response {
+fn without_key(
+  key: Result(value, person_key.NoKey),
+  next: fn() -> Response,
+) -> Response {
   case key {
     Ok(_) -> next()
-    Error(text) -> send_reply.done(text)
+    Error(why) -> send_reply.done(person_key.no_key_to_string(why))
   }
 }
 
@@ -258,10 +261,12 @@ fn call_once(asker: Asker, call: Call) -> Response {
   use <- free_call.recorded(context, call)
   use about <- known(asker, call.tool, "not sent: " <> no_such_tool)
   use key <- person_key.with(asker.mcp.keys, about, asker.caller.person)
-  let hides = gateway.hides(call.arguments)
+  let view = held_call.view(call.arguments)
+  let was_asked = asked == held_call.Asked
+  let needs_yes = was_asked || mcp_hub.asks(about.mode)
   case key {
-    Ok(key) if asked || about.asks -> {
-      use allowed <- held_call.run(context, call, hides:)
+    Ok(key) if needs_yes -> {
+      use allowed <- held_call.run(context, call, view:)
       let outcome = send(asker, about, key, call)
       opened.shown(context, call, about, outcome)
       settle(context, call, allowed, outcome)
@@ -272,13 +277,13 @@ fn call_once(asker: Asker, call: Call) -> Response {
       send(asker, about, key, call)
     }
     // A yes may be there already, and no later call may use it.
-    Error(text) if asked -> {
-      use allowed <- held_call.run(context, call, hides:)
-      use <- unsent(context, call, allowed, text)
+    Error(why) if was_asked -> {
+      use allowed <- held_call.run(context, call, view:)
+      use <- unsent(context, call, allowed, person_key.no_key_to_string(why))
       held_call.recorded(context, call, used_without_record)
     }
     // Nobody is asked about a call that cannot go out.
-    Error(text) -> send_reply.done(text)
+    Error(why) -> send_reply.done(person_key.no_key_to_string(why))
   }
 }
 
@@ -316,14 +321,14 @@ fn settle(
     unsent(context, call, allowed, text, otherwise)
   }
   case outcome {
-    mcp_calls.Answered(text:) -> finish(Ok(text))
+    mcp_calls.Answered(text:) -> finish(Some(text))
     mcp_calls.Failed -> {
       use <- unsent("not sent: the gateway failed")
-      finish(Error(Nil))
+      finish(None)
     }
     mcp_calls.NoAnswer -> {
       use <- unsent("not sent: the gateway gave no clear answer")
-      finish(Error(Nil))
+      finish(None)
     }
     // The same call was sent twice to us, and the other one got the yes.
     mcp_calls.Refused(code:) -> {

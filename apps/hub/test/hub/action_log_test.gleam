@@ -6,13 +6,17 @@ import audit
 import gleam/dict
 import gleam/erlang/process
 import gleam/http
+import gleam/http/response
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import hub/access
 import hub/action_log_support as log
+import hub/api_session_support as browser
+import hub/approval_api
 import hub/company_people
 import hub/context.{Context}
+import hub/gateway
 import hub/operator
 import hub/router
 import hub/send_support
@@ -28,8 +32,8 @@ pub fn signing_in_and_out_is_recorded_test() -> Nil {
   use db <- support.with_database
   let context = support.hub(db, None)
   let start = log.mark(db)
-  let _ = log.sign_in_and_out(context)
-  assert log.local_login(context, "wrong").status == 401
+  let _ = browser.sign_in_and_out(context)
+  let assert #(401, _) = support.send(context, browser.sign_in_request("wrong"))
   let entries = log.after(db, start)
   let mine = log.who(log.targeting(entries, "person/local"))
   assert list.contains(mine, #(
@@ -73,7 +77,9 @@ pub fn a_refused_company_sign_in_is_recorded_test() -> Nil {
     simulate.request(http.Get, "/auth/callback?state=wrong&code=c")
     |> simulate.header("cookie", attempt)
     |> router.handle(context)
-  assert response.status != 303
+  assert response.status == 303
+  assert response.get_header(response, "location")
+    == Ok("/app/?signin=start_again")
   assert list.contains(
     log.who(log.targeting(log.after(db, start), "sign_in/company")),
     #("sign_in", audit.Anonymous, None, audit.Denied),
@@ -143,8 +149,8 @@ pub fn wrong_tokens_and_form_keys_are_recorded_without_them_test() -> Nil {
       support.post("/internal/v1/turns/abc/renew", "wrong", "k", []),
     )
   let form =
-    simulate.request(http.Post, "/login")
-    |> simulate.form_body([#("csrf", "wrong")])
+    browser.message(browser.sign_in(context), support.fresh("s"), "Hello")
+    |> browser.with_key("wrong")
     |> router.handle(context)
   assert form.status == 403
   let entries = log.after(db, start)
@@ -156,7 +162,7 @@ pub fn wrong_tokens_and_form_keys_are_recorded_without_them_test() -> Nil {
       audit.Denied,
     ))
   })
-  assert list.contains(log.who(log.targeting(entries, "form")), #(
+  assert list.contains(log.who(log.targeting(entries, "api")), #(
     "form.refused",
     audit.Anonymous,
     None,
@@ -214,7 +220,7 @@ pub fn an_approval_and_the_send_it_permits_are_recorded_test() -> Nil {
 }
 
 pub fn a_send_without_an_answer_is_recorded_as_unconfirmed_test() -> Nil {
-  use hub <- send_support.hub(Error(Nil))
+  use hub <- send_support.hub(Error(gateway.OtherStatus(500)))
   let context = hub.context
   let #(session, turn, card) = send_support.asked(context)
   let assert #(200, _) =
@@ -245,7 +251,8 @@ pub fn an_answer_of_a_stranger_and_a_refused_tool_are_recorded_test() -> Nil {
       ttl_seconds: 600,
     )
   let assert #(200, _) = send_support.wait(context, turn)
-  let card = send_support.Card(id, "{}", action_digest, "", False)
+  let card =
+    send_support.Card(id, "{}", action_digest, "", approval_api.OutcomesKnown)
   let assert #(403, _) =
     send_support.answer(context, session, turn.id, card, "approve")
   assert log.who(log.named(

@@ -14,13 +14,15 @@ import gleam/option.{type Option, None}
 import gleam/result
 import gleam/string
 
+/// A checked call. Every default is filled in and every number is within its
+/// limits.
 pub type Request {
   Read(path: String, offset: Int, limit: Int)
   Search(
     pattern: String,
     path: String,
     glob: Option(String),
-    ignore_case: Bool,
+    letter_case: LetterCase,
     limit: Int,
   )
   Write(path: String, content: String)
@@ -28,35 +30,62 @@ pub type Request {
   Bash(command: String, seconds: Int)
 }
 
+/// Whether a search tells capital letters from small ones.
+pub type LetterCase {
+  MatchCase
+  IgnoreCase
+}
+
+/// Lines that one read gives, unless the call says otherwise.
 pub const read_lines = 3000
 
+/// Matches that one search gives, unless the call says otherwise.
 pub const search_matches = 100
 
+/// A call may not ask for more matches.
 pub const search_matches_limit = 1000
 
+/// Time limit of a bash command, unless the call says otherwise.
 pub const bash_seconds = 300
 
+/// A call may not ask for more time.
 pub const bash_seconds_limit = 600
 
 /// The largest number a shell can count with.
 const offset_limit = 1_000_000_000
 
-/// The error text is for the model.
-pub fn parse(call: ToolCall) -> Result(Request, String) {
+/// Why a call asks for nothing that a sandbox could do.
+pub type InvalidCall {
+  UnknownTool(name: String)
+  InvalidArguments(json.DecodeError)
+  /// An edit whose old and new texts are equal.
+  NothingToChange
+}
+
+/// What to tell the model.
+pub fn invalid_call_to_string(invalid: InvalidCall) -> String {
+  case invalid {
+    UnknownTool(name:) -> "unknown tool \"" <> name <> "\""
+    InvalidArguments(error) -> problem(error)
+    NothingToChange -> "old_text and new_text are equal: nothing to change"
+  }
+}
+
+/// Checks the arguments that the model wrote. Nothing has run when it fails.
+pub fn parse(call: ToolCall) -> Result(Request, InvalidCall) {
   use decoder <- result.try(case call.name {
     "read" -> Ok(read())
     "search" -> Ok(search())
     "write" -> Ok(write())
     "edit" -> Ok(edit())
     "bash" -> Ok(bash())
-    name -> Error("unknown tool \"" <> name <> "\"")
+    name -> Error(UnknownTool(name:))
   })
   use request <- result.try(
-    json.parse(call.arguments, decoder) |> result.map_error(problem),
+    json.parse(call.arguments, decoder) |> result.map_error(InvalidArguments),
   )
   case request {
-    Edit(old:, new:, ..) if old == new ->
-      Error("old_text and new_text are equal: nothing to change")
+    Edit(old:, new:, ..) if old == new -> Error(NothingToChange)
     Read(..) | Search(..) | Write(..) | Edit(..) | Bash(..) -> Ok(request)
   }
 }
@@ -91,13 +120,22 @@ fn search() -> Decoder(Request) {
   use pattern <- decode.field("pattern", filled())
   use path <- optional("path", ".", filled())
   use glob <- optional("glob", None, decode.map(filled(), option.Some))
-  use ignore_case <- optional("ignore_case", False, decode.bool)
+  use letter_case <- optional(
+    "ignore_case",
+    MatchCase,
+    decode.map(decode.bool, fn(ignore) {
+      case ignore {
+        True -> IgnoreCase
+        False -> MatchCase
+      }
+    }),
+  )
   use limit <- optional(
     "limit",
     search_matches,
     between(1, search_matches_limit),
   )
-  decode.success(Search(pattern:, path:, glob:, ignore_case:, limit:))
+  decode.success(Search(pattern:, path:, glob:, letter_case:, limit:))
 }
 
 fn write() -> Decoder(Request) {
@@ -135,13 +173,13 @@ fn optional(
   decode.optional_field(name, default, decoder, next)
 }
 
-/// The path that a call of `view_image` names, or what to tell the model.
-pub fn parse_path(call: ToolCall) -> Result(String, String) {
+/// The path that a call of `view_image` names.
+pub fn parse_path(call: ToolCall) -> Result(String, InvalidCall) {
   json.parse(call.arguments, {
     use path <- decode.field("path", filled())
     decode.success(path)
   })
-  |> result.map_error(problem)
+  |> result.map_error(InvalidArguments)
 }
 
 /// No argument of a program can hold the null character.

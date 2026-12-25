@@ -21,14 +21,21 @@ pub type Request {
     /// Gets the text of the answer in parts while the model writes it, all of it
     /// before `send` returns. After an `Error` it is not called again; the
     /// answer is not affected. `None` asks for the answer as a whole.
-    show: Option(fn(String) -> Result(Nil, Nil)),
+    show: Option(fn(String) -> Result(Nil, NotShown)),
   )
 }
 
+/// No more of the text can be shown.
+pub type NotShown {
+  NotShown
+}
+
+/// An image as its provider gets it: the media type and the bytes.
 pub type Image {
   Image(media_type: String, content: BitArray)
 }
 
+/// Why the request cannot bring its image.
 pub type ImageError {
   /// The turn of the request has no such image.
   UnknownImage
@@ -48,12 +55,15 @@ pub type Timer {
   Timer(now_ms: fn() -> Int, sleep: fn(Int) -> Nil)
 }
 
+/// One paid request to a model.
 pub type Provider {
   /// The adapter must send `max_output_tokens` from the request. It must not
   /// retry by itself: a second send under a new key could pay twice.
   Provider(send: fn(Request) -> Result(domain.Answer, Interrupted))
 }
 
+/// A paid answer as it is stored. `input_digest` tells whether it answers the
+/// same input.
 pub type SavedAnswer {
   SavedAnswer(
     input_digest: String,
@@ -65,6 +75,7 @@ pub type SavedAnswer {
   )
 }
 
+/// Why the store of answers did not do a step.
 pub type AnswerError {
   /// The store is not reachable; the outcome may be unknown.
   AnswersUnavailable
@@ -80,6 +91,7 @@ pub fn answer_error(error: AnswerError) -> String {
   }
 }
 
+/// Saved answers by request id. An answer is saved before it is settled.
 pub type Answers {
   Answers(
     find: fn(String) -> Result(Option(SavedAnswer), AnswerError),
@@ -87,6 +99,7 @@ pub type Answers {
   )
 }
 
+/// The most that a request may cost, and whom and what it counts for.
 pub type Reserve {
   Reserve(
     request_id: String,
@@ -102,6 +115,7 @@ pub type Reserve {
   )
 }
 
+/// What the provider reported and what it costs.
 pub type Usage {
   Usage(
     model_actual: String,
@@ -112,6 +126,7 @@ pub type Usage {
   )
 }
 
+/// Why the meter did not do a step.
 pub type MeterError {
   AdmissionDenied(code: String)
   BudgetExhausted
@@ -131,6 +146,8 @@ pub type MeterError {
   MeterRefused(detail: String)
 }
 
+/// The steps of the money of one request: reserve, mark as sent, settle. Each
+/// may be repeated.
 pub type Meter {
   Meter(
     reserve: fn(Reserve) -> Result(Nil, MeterError),

@@ -14,7 +14,7 @@ import hub/held_call
 import hub/mcp/free_call
 import hub/question_api
 import hub/send_record
-import mcp_calls
+import mcp_plans
 import pog
 import questions
 import sessions
@@ -30,7 +30,7 @@ pub fn lines(
     questions.lapsed(db, turn_id) |> result.map_error(question_api.failed),
   )
   use ends <- result.try(
-    mcp_calls.plan_ends(db, turn_id) |> result.map_error(free_call.refused),
+    mcp_plans.plan_ends(db, turn_id) |> result.map_error(free_call.refused),
   )
   // Of a plan that asked nobody the person knows nothing.
   use allowed <- result.map(
@@ -58,8 +58,8 @@ fn lapse(lapse: questions.Lapse) -> String {
   <> "."
 }
 
-/// The stored answer with these lines. A personal answer starts with them, so that a cut of a long answer keeps them. Another answer
-/// gets the field `note`.
+/// The stored answer with these lines. A personal answer starts with them, so that
+/// a cut of a long answer keeps them. Another answer gets the field `note`.
 pub fn add(stored: String, lines: List(String)) -> String {
   case lines {
     [] -> stored
@@ -67,7 +67,7 @@ pub fn add(stored: String, lines: List(String)) -> String {
       let note = string.join(lines, "\n")
       case answer.personal(stored) {
         Ok(text) -> personal(note <> "\n\n" <> text)
-        Error(Nil) -> set(stored, dict.insert(_, "note", json.string(note)))
+        Error(_) -> set(stored, dict.insert(_, "note", json.string(note)))
       }
     }
   }
@@ -86,7 +86,7 @@ pub fn remove(stored: String, lines: List(String)) -> String {
             False -> stored
           }
         }
-        Error(Nil) -> set(stored, dict.delete(_, "note"))
+        Error(_) -> set(stored, dict.delete(_, "note"))
       }
   }
 }

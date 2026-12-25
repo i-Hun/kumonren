@@ -18,15 +18,18 @@ const max_attempts_maximum = 3
 /// are not among them: the answer may have been made and paid for.
 const repeatable_statuses = [429, 500, 503, 529]
 
+/// Checked limits of a series. Only `policy` can build one.
 pub opaque type Policy {
   Policy(max_attempts: Int, first_pause_ms: Int, send_ms: Int, window_ms: Int)
 }
 
+/// Why there is no policy.
 pub type Invalid {
   /// A configuration value no request can use. The field is named.
   InvalidField(field: String)
 }
 
+/// What follows a failed attempt.
 pub type Decision {
   /// Send the request again under the next request id after the pause.
   Repeat(after_ms: Int)
@@ -70,7 +73,7 @@ pub fn decide(
   use <- bool.guard(when: !repeatable(failure), return: Stop)
   use <- bool.guard(when: attempt >= policy.max_attempts, return: Stop)
   case asked_ms(failure) {
-    Error(Nil) -> Stop
+    Error(UnreadableWait) -> Stop
     Ok(asked) -> {
       let pause = int.max(first_pause(policy.first_pause_ms, attempt), asked)
       case elapsed_ms + pause + policy.send_ms > policy.window_ms {
@@ -89,12 +92,16 @@ fn repeatable(failure: domain.Failure) -> Bool {
   }
 }
 
+type NoPause {
+  UnreadableWait
+}
+
 /// What the provider asked to wait. Without an ask our own pause holds;
 /// an ask that cannot be read stops the series.
-fn asked_ms(failure: domain.Failure) -> Result(Int, Nil) {
+fn asked_ms(failure: domain.Failure) -> Result(Int, NoPause) {
   case failure {
     domain.Refused(wait: domain.AskedMs(ms), ..) -> Ok(ms)
-    domain.Refused(wait: domain.Unreadable, ..) -> Error(Nil)
+    domain.Refused(wait: domain.Unreadable, ..) -> Error(UnreadableWait)
     domain.Refused(wait: domain.NotAsked, ..) | domain.NotConnected -> Ok(0)
     domain.Lost(_) | domain.Unusable(_) -> Ok(0)
   }

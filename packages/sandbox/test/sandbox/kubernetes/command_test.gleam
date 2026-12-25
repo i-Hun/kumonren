@@ -31,13 +31,19 @@ fn run(text: String, sent: String) -> Result(String, #(Int, String)) {
   )
 }
 
-fn output(text: String) -> Result(domain.Output, Nil) {
-  run(text, text) |> result.replace_error(Nil) |> result.try(domain.read_output)
+type NoOutput {
+  NotRun(#(Int, String))
+  Unreadable(domain.UnreadableOutput)
+}
+
+fn output(text: String) -> Result(domain.Output, NoOutput) {
+  use printed <- result.try(run(text, text) |> result.map_error(NotRun))
+  domain.read_output(printed) |> result.map_error(Unreadable)
 }
 
 pub fn command_arrives_as_it_is_test() -> Nil {
   assert output("printf '%s|' \"привет\" '$HOME' `echo \\\\`; exit 3")
-    == Ok(Output("привет|$HOME|\\|", 3, False, False))
+    == Ok(Output("привет|$HOME|\\|", 3, domain.Exited, domain.Whole))
 }
 
 pub fn programs_learn_the_way_out_test() -> Nil {
@@ -45,8 +51,8 @@ pub fn programs_learn_the_way_out_test() -> Nil {
     == Ok(Output(
       "http://10.0.0.7:4750 http://10.0.0.7:4750\nlocalhost,127.0.0.1,::1\n",
       0,
-      False,
-      False,
+      domain.Exited,
+      domain.Whole,
     ))
 }
 
@@ -54,12 +60,17 @@ pub fn trailing_newlines_survive_test() -> Nil {
   // The last line of the text is the length of the text that bash got.
   let text = "printf %s \"$BASH_EXECUTION_STRING\" | wc -c\n\n\n"
   assert output(text)
-    == Ok(Output(string.inspect(string.length(text)) <> "\n", 0, False, False))
+    == Ok(Output(
+      string.inspect(string.length(text)) <> "\n",
+      0,
+      domain.Exited,
+      domain.Whole,
+    ))
 }
 
 pub fn long_command_fits_test() -> Nil {
   let text = "echo fine #" <> string.repeat("ж", 49_990)
-  assert output(text) == Ok(Output("fine\n", 0, False, False))
+  assert output(text) == Ok(Output("fine\n", 0, domain.Exited, domain.Whole))
 }
 
 pub fn half_a_command_never_runs_test() -> Nil {

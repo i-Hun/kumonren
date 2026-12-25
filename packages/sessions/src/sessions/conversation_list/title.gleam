@@ -2,6 +2,7 @@
 
 import gleam/bool
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/string
 
 /// In characters of the database, so that one on the screen cannot be long.
@@ -17,13 +18,13 @@ pub opaque type Title {
   Title(text: String)
 }
 
-pub fn new(text: String) -> Result(Title, Nil) {
+pub fn new(text: String) -> Option(Title) {
   let text = string.trim(text)
   let characters = codes(text)
-  use <- bool.guard(list.length(characters) > limit, Error(Nil))
-  use <- bool.guard(list.any(characters, is_control), Error(Nil))
-  use <- bool.guard(!list.any(characters, is_visible), Error(Nil))
-  Ok(Title(text))
+  use <- bool.guard(list.length(characters) > limit, None)
+  use <- bool.guard(list.any(characters, is_control), None)
+  use <- bool.guard(!list.any(characters, is_visible), None)
+  Some(Title(text))
 }
 
 pub fn text(title: Title) -> String {

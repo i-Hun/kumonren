@@ -20,7 +20,7 @@ import hub/access
 import hub/answer
 import hub/context.{type Context}
 import hub/gateway
-import hub/held_call.{type Allowed, type Call}
+import hub/held_call.{type Allowed, type Call, Asked, NotAsked}
 import hub/key_session
 import hub/memory_consent
 import hub/reply
@@ -47,6 +47,7 @@ const gone_text = "not remembered: the right to do this is gone"
 
 const deleted_text = "not remembered again: the person deleted it"
 
+/// Whether this module runs the tool.
 pub fn is_ours(tool: String) -> Bool {
   tool == memory_consent.recall_tool || tool == memory_consent.remember_tool
 }
@@ -172,7 +173,7 @@ fn shown(record: memory.Record) -> json.Json {
 /// that was put to the person stays theirs to decide.
 fn remember(context: Context, person: String, call: Call) -> Response {
   case answer.personal(call.arguments) {
-    Error(Nil) -> send_reply.done(text_shape)
+    Error(_) -> send_reply.done(text_shape)
     Ok(text) -> {
       // Nobody is asked about a text that cannot be stored.
       use <- bool.guard(
@@ -180,21 +181,27 @@ fn remember(context: Context, person: String, call: Call) -> Response {
         send_reply.done(text_rules),
       )
       use asked <- held_call.asked(context, call)
-      let needs_yes = case asked {
-        True -> Ok(True)
-        False -> from_outside(context, call.grant.session_id)
+      let consent = case asked {
+        Asked -> Ok(NeedsYes)
+        NotAsked -> of_session(context, call.grant.session_id)
       }
-      case needs_yes {
-        Error(Nil) -> reply.problem("try_again", 503)
+      case consent {
+        Error(unread) -> {
+          log_unread(unread)
+          reply.problem("try_again", 503)
+        }
         // As `held_call` refuses it where a person is asked.
-        Ok(False) ->
+        Ok(Free) ->
           case gateway.hides(text) {
             True -> send_reply.done(hidden_text)
             False -> at_once(context, person, call, text)
           }
-        Ok(True) -> {
-          let hides = gateway.hides(text)
-          use allowed <- held_call.run(context, call, hides:)
+        Ok(NeedsYes) -> {
+          use allowed <- held_call.run(
+            context,
+            call,
+            view: held_call.view(text),
+          )
           once_allowed(context, person, call, text, allowed)
         }
       }
@@ -202,34 +209,50 @@ fn remember(context: Context, person: String, call: Call) -> Response {
   }
 }
 
+/// Whether the person has to allow what their agent wants to remember.
+type Consent {
+  Free
+  NeedsYes
+}
+
+/// The history that says whether a session is clean was not read.
+type Unread {
+  SessionUnread(sessions.Refusal)
+  TurnUnread(history.Refusal)
+}
+
+fn log_unread(unread: Unread) -> Nil {
+  let detail = case unread {
+    SessionUnread(refusal) -> string.inspect(refusal)
+    TurnUnread(refusal) -> string.inspect(refusal)
+  }
+  wisp.log_warning("remember: " <> detail)
+}
+
 /// Every turn of the session so far. A history that cannot be read is never
 /// clean.
-fn from_outside(context: Context, session_id: String) -> Result(Bool, Nil) {
+fn of_session(context: Context, session_id: String) -> Result(Consent, Unread) {
   use entries <- result.try(
     sessions.read_session(context.turns, session_id:)
-    |> result.map_error(fn(refusal) {
-      wisp.log_warning("remember: " <> string.inspect(refusal))
-    }),
+    |> result.map_error(SessionUnread),
   )
   list.filter_map(entries, fn(entry) {
     option.to_result(entry.turn, Nil) |> result.map(fn(turn) { turn.turn_id })
   })
-  |> any_outside(context, _)
+  |> of_turns(context, _)
 }
 
-fn any_outside(context: Context, turns: List(String)) -> Result(Bool, Nil) {
+fn of_turns(context: Context, turns: List(String)) -> Result(Consent, Unread) {
   case turns {
-    [] -> Ok(False)
+    [] -> Ok(Free)
     [turn_id, ..rest] -> {
       use events <- result.try(
         history.read_history(context.history, turn_id:)
-        |> result.map_error(fn(refusal) {
-          wisp.log_warning("remember: " <> string.inspect(refusal))
-        }),
+        |> result.map_error(TurnUnread),
       )
       case memory_consent.outside(list.map(events, fn(one) { one.event })) {
-        True -> Ok(True)
-        False -> any_outside(context, rest)
+        True -> Ok(NeedsYes)
+        False -> of_turns(context, rest)
       }
     }
   }
@@ -299,10 +322,10 @@ fn once_allowed(
         call,
         allowed,
         case store(context, person, call, text) {
-          Answered(answer) -> Ok(answer)
+          Answered(answer) -> Some(answer)
           NoAnswer(detail:) | Broken(detail:) -> {
             wisp.log_error("remember: " <> detail)
-            Error(Nil)
+            None
           }
         },
       )

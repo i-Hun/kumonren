@@ -29,6 +29,7 @@ pub fn index(
   |> listed(missing: "unknown_memory")
 }
 
+/// The records of a team, for a member.
 pub fn of_team(
   _request: Request,
   context: Context,
@@ -61,6 +62,7 @@ pub fn add(
   }
 }
 
+/// Replaces the text of an own record.
 pub fn correct(
   request: Request,
   context: Context,
@@ -73,6 +75,8 @@ pub fn correct(
   }
 }
 
+/// Replaces the text of a team record, for whoever shared it or manages the
+/// team.
 pub fn correct_of_team(
   request: Request,
   context: Context,
@@ -85,6 +89,7 @@ pub fn correct_of_team(
   }
 }
 
+/// Removes an own record for good. Copies in teams stay.
 pub fn delete(
   _request: Request,
   context: Context,
@@ -97,6 +102,7 @@ pub fn delete(
   }
 }
 
+/// Removes the copy of a team. The original stays with its owner.
 pub fn delete_of_team(
   _request: Request,
   context: Context,

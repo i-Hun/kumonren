@@ -180,6 +180,8 @@ pub fn with_a_company_the_api_conversation_is_still_the_local_users_test() -> Ni
       client_secret: "secret",
       redirect_uri: "https://hub.example/auth/callback",
       scopes: [],
+      params: [],
+      required_claim: None,
       grant_secret: "grant",
     )
   let config = Config(..support.configuration(), company: Some(company))

@@ -8,7 +8,7 @@ A person should reach their personal agent from the company's Mattermost. Person
 ## Decision
 The hub asks the REST API v4 every two seconds with the token of a bot. It reads and writes only direct channels of the bot and one account. Channels and group messages are never read or written.
 
-- A person links their account with a one-time code from the web page `/mattermost`: `link <code>`. An account and a person have at most one link.
+- A person links their account with a one-time code from the web page `/app/mattermost`: `link <code>`. An account and a person have at most one link.
 - A message opens a turn in the person's conversation `mattermost`, which the web shows too. The post id is the request key.
 - A message starts only if the provider confirms the person ([ADR-0022](0022-background-start-check-and-revocation.md#work-without-a-browser-built-2026-12-24)). Otherwise the bot gives one of three answers:
   - An administrator closed the access: the message is refused.
@@ -33,4 +33,4 @@ The hub asks the REST API v4 every two seconds with the token of a bot. It reads
 1. In the System Console allow bot accounts, create a bot and copy its access token. It needs no role beyond posting direct messages, and no team or channel.
 2. Set `KUMOREN_MATTERMOST_URL` (https) and `KUMOREN_MATTERMOST_TOKEN`, both or none.
 3. With company sign-in, let the client and its people use `offline_access`. Without a refresh token work starts only within 15 minutes of a sign-in or a confirmed page.
-4. Each person opens `/mattermost`, gets a code and sends it to the bot. Whoever signed in before the bot was set up signs in once more, or follows the link on `/background`.
+4. Each person opens `/app/mattermost`, gets a code and sends it to the bot. Whoever signed in before the bot was set up signs in once more, or follows the link on `/app/background`.

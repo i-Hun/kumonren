@@ -1,10 +1,26 @@
-//// The steps and the models of a turn for the public API. Long texts are cut as
-//// on the pages.
+//// The steps and the models of a turn for the public API.
 
+import gleam/int
 import gleam/json.{type Json}
 import gleam/option.{type Option, None, Some}
+import gleam/string
 import hub/steps.{type Step, type Trace}
-import hub/steps_view
+
+const shown_characters = 500
+
+fn cut(text: String) -> String {
+  let length = string.length(text)
+  case length > shown_characters {
+    False -> text
+    True ->
+      string.slice(text, 0, shown_characters)
+      <> "… (cut: "
+      <> int.to_string(shown_characters)
+      <> " of "
+      <> int.to_string(length)
+      <> " characters shown)"
+  }
+}
 
 pub fn fields(trace: Trace) -> List(#(String, Json)) {
   [
@@ -20,20 +36,20 @@ fn step(step: Step) -> Json {
       let #(outcome, result) = tool_outcome(outcome)
       [
         #("kind", json.string("tool_call")),
-        #("name", json.string(steps_view.cut(name))),
-        #("arguments", json.string(steps_view.cut(arguments))),
+        #("name", json.string(cut(name))),
+        #("arguments", json.string(cut(arguments))),
         #("outcome", json.string(outcome)),
         #("result", json.nullable(result, json.string)),
       ]
     }
     steps.DocumentRead(name:) -> [
       #("kind", json.string("document_read")),
-      #("name", json.string(steps_view.cut(name))),
+      #("name", json.string(cut(name))),
     ]
     steps.Approval(kind:, tool:, person:) -> [
       #("kind", json.string("approval")),
       #("event", json.string(approval(kind))),
-      #("tool", json.string(steps_view.cut(tool))),
+      #("tool", json.string(cut(tool))),
       #("person", json.nullable(person, json.string)),
     ]
   }
@@ -57,7 +73,7 @@ fn model_call(outcome: steps.ModelOutcome) -> List(#(String, Json)) {
 
 fn tool_outcome(outcome: steps.ToolOutcome) -> #(String, Option(String)) {
   case outcome {
-    steps.Returned(content:) -> #("returned", Some(steps_view.cut(content)))
+    steps.Returned(content:) -> #("returned", Some(cut(content)))
     steps.StartedNoResult -> #("started", None)
     steps.NoResultYet -> #("not_yet", None)
     steps.Held -> #("held", None)
