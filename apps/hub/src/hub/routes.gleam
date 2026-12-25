@@ -13,6 +13,8 @@ pub type Route {
   /// Where the provider of an MCP server sends the browser of a person back.
   ConnectionCallback(server: String)
   Health
+  /// Kumoren as an MCP server, for assistants outside it (ADR-0085).
+  Mcp
   PublicKeys
   SandboxOperation(step: String)
   ClaimTurn
@@ -34,6 +36,7 @@ pub fn find(path: List(String)) -> Option(Route) {
     ["login", "company"] | ["login", "background"] -> Some(CompanySignIn)
     ["connections", "callback", server] -> Some(ConnectionCallback(server:))
     ["healthz"] -> Some(Health)
+    ["mcp"] -> Some(Mcp)
     [".well-known", "jwks.json"] -> Some(PublicKeys)
     ["internal", "v1", "sandbox-operations", step]
       if step == "admit" || step == "finish"
