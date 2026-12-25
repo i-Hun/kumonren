@@ -54,32 +54,35 @@ pub fn a_request_of_an_engine_costs_no_more_statements_than_before_test() -> Nil
     Nil
   }
 
-  // The person's right (2), the key of the session (1), the claim (1).
-  assert cost("renew", "r", []) == 4
+  // The person's right (2), whose key pays (1), that key (1), whether a part of
+  // a split may go on (1) and the claim (1).
+  assert cost("renew", "r", []) == 6
   // The right, the key, the locked claim and the messages in one transaction.
-  assert cost("steering", "s", []) == 7
+  assert cost("steering", "s", []) == 9
   assert cost("events", "e-1", events(["hello"])) == 7
   // Each further event is one read and one write.
   assert cost("events", "e-2", events(["a", "b", "c"])) == 11
-  assert cost("context", "c", [#("tools_bytes", json.int(10))]) == 7
+  // It also reads the model of the session and whose key pays for it (2).
+  assert cost("context", "c", [#("tools_bytes", json.int(10))]) == 11
   // Eight parts of the reply are 40 of them.
   let shown = [
     #("show_text", json.bool(True)),
     ..support.model_body(support.model)
   ]
   // One waits for the disk after the settlement, outside of its transaction.
-  // The key is checked for access and counted again at reservation.
-  assert cost("model-calls", "model-1", shown) == 75
+  // The key is checked for access and counted again at reservation, which asks
+  // once more whose key pays. The model of the session is read first (2).
+  assert cost("model-calls", "model-1", shown) == 80
 
   // The right and key are asked once, then the claim, scopes and list.
-  assert cost("skills", "k", [#("action", json.string("list"))]) == 8
+  assert cost("skills", "k", [#("action", json.string("list"))]) == 10
   // Check the claim before upload, then lock it again to keep the file.
   let file = [
     #("action", json.string("send")),
     #("name", json.string("a.txt")),
     #("content", json.string("aGVsbG8=")),
   ]
-  assert cost("files", "f", file) == 15
+  assert cost("files", "f", file) == 17
 
   let id = int.to_string(int.random(1_000_000_000)) |> string.pad_start(32, "0")
   let launch = fn(path: String, fields: List(#(String, Json))) -> Int {
@@ -98,7 +101,7 @@ pub fn a_request_of_an_engine_costs_no_more_statements_than_before_test() -> Nil
       #("sandbox", json.string(sandbox)),
       #("action", json.string("command")),
     ])
-  assert admitted == 8
+  assert admitted == 10
   assert launch("finish", [#("operation_id", json.string(id))]) == 1
 
   let page = {
