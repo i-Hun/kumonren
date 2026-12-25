@@ -12,6 +12,7 @@ import hub/company
 import hub/config.{type Config}
 import hub/gateway.{type Gateway}
 import hub/key_owner
+import hub/mattermost/chat
 import hub/mattermost/settings as mattermost_settings
 import hub/memory_setting
 import hub/message_intake
@@ -313,36 +314,10 @@ pub fn build(
     transcriber: config.transcriber,
     approval_seconds: config.approval_seconds,
     mattermost: option.map(config.mattermost, fn(settings) {
-      let api = case settings {
-        mattermost_settings.Mattermost(url:, token:) ->
-          mattermost.http(url, token)
-        mattermost_settings.Slack(bot_token:, ..) ->
-          mattermost.slack(db, bot_token)
-        mattermost_settings.Telegram(token:) ->
-          mattermost.telegram(db, api: mattermost.telegram_api, token:)
-        mattermost_settings.Discord(token:) ->
-          mattermost.discord(db, hosts: mattermost.discord_hosts, token:)
-        mattermost_settings.WhatsApp(token:, webhook:, template:) ->
-          mattermost.whatsapp(
-            db,
-            api: mattermost.whatsapp_api,
-            files: mattermost.whatsapp_files,
-            token:,
-            phone_id: webhook.phone_id,
-            template:,
-          )
-      }
-      Mattermost(mattermost.postgres(db), api)
+      Mattermost(mattermost.postgres(db), chat.api(db, settings))
     }),
     webhooks: config.webhooks,
-    whatsapp: case config.mattermost {
-      Some(mattermost_settings.WhatsApp(webhook:, ..)) -> Some(webhook)
-      Some(mattermost_settings.Mattermost(..))
-      | Some(mattermost_settings.Slack(..))
-      | Some(mattermost_settings.Telegram(..))
-      | Some(mattermost_settings.Discord(..))
-      | None -> None
-    },
+    whatsapp: chat.webhook(config.mattermost),
     event_secret: config.event_secret,
     account:,
     period:,
