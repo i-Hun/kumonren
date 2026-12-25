@@ -18,9 +18,9 @@ pub type Missing {
   NotKept(path: String, why: simplifile.FileError)
 }
 
-/// `KUMOREN_URL` with `KUMOREN_TOKEN` (the local token or a key) needs no file.
+/// `KUMONREN_URL` with `KUMONREN_TOKEN` (the local token or a key) needs no file.
 pub fn load() -> Result(Hub, Missing) {
-  case envoy.get("KUMOREN_URL"), envoy.get("KUMOREN_TOKEN") {
+  case envoy.get("KUMONREN_URL"), envoy.get("KUMONREN_TOKEN") {
     Ok(url), Ok(token) if url != "" && token != "" ->
       Ok(Hub(without_slash(url), hub.Bearer(token)))
     _, _ -> {
@@ -77,13 +77,13 @@ pub fn forget() -> Result(Nil, Missing) {
 
 fn path() -> Result(String, Missing) {
   case
-    envoy.get("KUMOREN_CONFIG"),
+    envoy.get("KUMONREN_CONFIG"),
     envoy.get("XDG_CONFIG_HOME"),
     envoy.get("HOME")
   {
     Ok(path), _, _ if path != "" -> Ok(path)
-    _, Ok(base), _ if base != "" -> Ok(base <> "/kumoren/client.json")
-    _, _, Ok(home) if home != "" -> Ok(home <> "/.config/kumoren/client.json")
+    _, Ok(base), _ if base != "" -> Ok(base <> "/kumonren/client.json")
+    _, _, Ok(home) if home != "" -> Ok(home <> "/.config/kumonren/client.json")
     _, _, _ -> Error(NoHome)
   }
 }

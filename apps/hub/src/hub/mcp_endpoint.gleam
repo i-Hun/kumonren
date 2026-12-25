@@ -1,4 +1,4 @@
-//// Kumoren as an MCP server, for an assistant outside it (ADR-0085): JSON-RPC
+//// Kumonren as an MCP server, for an assistant outside it (ADR-0085): JSON-RPC
 //// over one POST, answered with JSON. No session is kept, so every request shows
 //// its caller again. It speaks the revision without a handshake and the ones
 //// with `initialize`, because the hub does not choose the client.
@@ -141,7 +141,7 @@ fn capabilities() -> Json {
 
 fn server_info() -> Json {
   json.object([
-    #("name", json.string("kumoren")),
+    #("name", json.string("kumonren")),
     #("version", json.string("1")),
   ])
 }

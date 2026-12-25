@@ -20,7 +20,7 @@ pub fn read(
   input_tokens input_tokens: Int,
 ) -> Result(models.Route, Problem) {
   use route <- result.try(images(get, route, input_tokens))
-  use input_price <- result.try(price(get, "KUMOREN_INPUT_PRICE", 0, True))
+  use input_price <- result.try(price(get, "KUMONREN_INPUT_PRICE", 0, True))
   cache(get, route, input_price)
 }
 
@@ -30,7 +30,7 @@ fn images(
   route: models.Route,
   input_tokens: Int,
 ) -> Result(models.Route, Problem) {
-  let name = "KUMOREN_MODEL_IMAGE_TOKENS"
+  let name = "KUMONREN_MODEL_IMAGE_TOKENS"
   case get(name) {
     None | Some("") -> Ok(route)
     Some(text) ->
@@ -44,7 +44,7 @@ fn images(
 }
 
 /// A cached token costs as much as any other until its price is set.
-/// `KUMOREN_PROMPT_CACHE=cache_control` says that the route takes such marks,
+/// `KUMONREN_PROMPT_CACHE=cache_control` says that the route takes such marks,
 /// as those to Anthropic do; then both cache prices must be set, because the
 /// marks make the provider write its cache and charge for it. A provider that
 /// caches by itself needs no marks.
@@ -53,14 +53,14 @@ fn cache(
   route: models.Route,
   input_price: Int,
 ) -> Result(models.Route, Problem) {
-  let mode = "KUMOREN_PROMPT_CACHE"
+  let mode = "KUMONREN_PROMPT_CACHE"
   use hints <- result.try(case get(mode) {
     None | Some("") -> Ok(False)
     Some("cache_control") -> Ok(True)
     Some(_) -> Error(Invalid(mode))
   })
-  let cached = "KUMOREN_CACHED_INPUT_PRICE"
-  let written = "KUMOREN_CACHE_WRITE_PRICE"
+  let cached = "KUMONREN_CACHED_INPUT_PRICE"
+  let written = "KUMONREN_CACHE_WRITE_PRICE"
   use cached_price <- result.try(price(get, cached, input_price, hints))
   use write_price <- result.try(price(get, written, input_price, hints))
   models.caching(

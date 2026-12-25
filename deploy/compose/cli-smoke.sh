@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 . ./stand.sh
 
 docker build --quiet -f ../app.Dockerfile --build-arg APP=cli \
-  -t kumoren-cli ../.. >/dev/null || fail "the client was not built"
+  -t kumonren-cli ../.. >/dev/null || fail "the client was not built"
 state="$(mktemp -d)"
 trap 'rm -rf "$state"; admin -X POST http://127.0.0.1:8080/__admin/mappings/reset' EXIT
 # Whatever a check before this one left in the stand-in.
@@ -15,9 +15,9 @@ admin -X POST http://127.0.0.1:8080/__admin/mappings/reset
 # The client as this person, with a place of its own for the sign-in.
 run() {
   docker run --rm -i --network host --user "$(id -u):$(id -g)" \
-    -v "$state:/state" -e HOME=/state -e KUMOREN_CONFIG=/state/client.json "$@"
+    -v "$state:/state" -e HOME=/state -e KUMONREN_CONFIG=/state/client.json "$@"
 }
-cli() { run kumoren-cli "$@"; }
+cli() { run kumonren-cli "$@"; }
 # The command that follows $1 must end with that exit code.
 exits() {
   want="$1"
@@ -30,7 +30,7 @@ exits() {
 exits 6 cli send nobody Hello
 echo "wrong" | cli login http://127.0.0.1:4000 >/dev/null 2>&1 &&
   fail "a wrong token signed in"
-echo "$KUMOREN_TOKEN" | cli login http://127.0.0.1:4000 >/dev/null ||
+echo "$KUMONREN_TOKEN" | cli login http://127.0.0.1:4000 >/dev/null ||
   fail "the client did not sign in"
 
 session="cli-$(date +%s)"
@@ -74,14 +74,14 @@ exits 5 cli follow "$session-stop"
 admin -X POST http://127.0.0.1:8080/__admin/mappings/reset
 
 key="$(curl -fsS http://127.0.0.1:4000/api/v1/keys \
-  -H "authorization: Bearer $KUMOREN_TOKEN" \
+  -H "authorization: Bearer $KUMONREN_TOKEN" \
   -H "idempotency-key: cli-$(date +%s)" -H "content-type: application/json" \
   -d '{"name":"Client","days":1,"limit_micro":1000000}')" || fail "no key was made"
 key_id="$(echo "$key" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')"
 # A script signs in with its environment alone.
 with_key() {
-  KUMOREN_TOKEN="$(echo "$key" | sed -n 's/.*"secret":"\([^"]*\)".*/\1/p')" \
-    run -e KUMOREN_TOKEN -e KUMOREN_URL=http://127.0.0.1:4000 kumoren-cli "$@"
+  KUMONREN_TOKEN="$(echo "$key" | sed -n 's/.*"secret":"\([^"]*\)".*/\1/p')" \
+    run -e KUMONREN_TOKEN -e KUMONREN_URL=http://127.0.0.1:4000 kumonren-cli "$@"
 }
 exits 0 with_key send "$session" "Compare the reports"
 exits 1 with_key spend
@@ -95,7 +95,7 @@ case "$out" in
   *) fail "a key read the list of conversations: $out" ;;
 esac
 curl -fsS -X DELETE "http://127.0.0.1:4000/api/v1/keys/$key_id" \
-  -H "authorization: Bearer $KUMOREN_TOKEN" || fail "the key was not revoked"
+  -H "authorization: Bearer $KUMONREN_TOKEN" || fail "the key was not revoked"
 exits 6 with_key send "$session" "Compare the reports"
 exits 0 cli logout
 exits 6 cli show "$session"

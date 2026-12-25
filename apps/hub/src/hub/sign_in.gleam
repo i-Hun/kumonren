@@ -145,9 +145,9 @@ fn finish_sign_in(
 /// from elsewhere gives its sender nothing.
 fn show_code(request: Request, secret: String) -> Response {
   let text =
-    "Sign-in code for Kumoren in a terminal:\n\n"
+    "Sign-in code for Kumonren in a terminal:\n\n"
     <> cookies.value(secret)
-    <> "\n\nPaste it only into a `kumoren login` that you started yourself."
+    <> "\n\nPaste it only into a `kumonren login` that you started yourself."
     <> " Whoever has this code acts as you until the sign-in ends: after 30"
     <> " minutes without use, at the latest after ten hours. Do not send it to"
     <> " anyone.\n"

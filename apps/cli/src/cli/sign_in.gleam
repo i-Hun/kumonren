@@ -40,7 +40,7 @@ pub fn run(url: String, with: command.With) -> Result(String, Failure) {
     command.Key, LocalToken | command.Key, Company(_) ->
       bearer(url, "Key for programs: ")
     command.OwnSignIn, LocalToken ->
-      bearer(url, "Token of the local user (KUMOREN_TOKEN): ")
+      bearer(url, "Token of the local user (KUMONREN_TOKEN): ")
     command.OwnSignIn, Company(path) -> in_browser(url, path)
   })
   config.save(signed) |> result.map_error(Kept)

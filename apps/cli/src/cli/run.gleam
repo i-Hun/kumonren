@@ -86,10 +86,10 @@ fn connected(next: fn(Hub) -> Result(exit.Code, hub.Failure)) -> exit.Code {
   case config.load() {
     Error(missing) -> {
       io.println_error(case missing {
-        config.NeverSignedIn -> "Not signed in. Run `kumoren login URL`."
+        config.NeverSignedIn -> "Not signed in. Run `kumonren login URL`."
         config.Unusable(path) -> "This file cannot be used: " <> path
         config.NoHome | config.NotKept(..) ->
-          "No place for the sign-in: set KUMOREN_CONFIG."
+          "No place for the sign-in: set KUMONREN_CONFIG."
       })
       exit.NotSignedIn
     }
@@ -192,7 +192,7 @@ fn conversations(
       list.each(found, fn(one) { io.println(view.listed(one)) })
       case next {
         Some(cursor) ->
-          io.println("More: kumoren list --cursor " <> view.clean(cursor))
+          io.println("More: kumonren list --cursor " <> view.clean(cursor))
         None -> Nil
       }
     }

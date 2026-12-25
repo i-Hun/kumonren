@@ -5,19 +5,19 @@
 set -eu
 cd "$(dirname "$0")"
 . ./.env
-KUMOREN_URL=http://127.0.0.1:4000
-export KUMOREN_TOKEN KUMOREN_URL
+KUMONREN_URL=http://127.0.0.1:4000
+export KUMONREN_TOKEN KUMONREN_URL
 ../smoke.sh
 
 . ./stand.sh
 # Sends a question to a new session and prints it when its turn has ended.
 ask() {
-  curl -fsS "$KUMOREN_URL/api/v1/sessions/$1/messages" -o /dev/null \
-    -H "authorization: Bearer $KUMOREN_TOKEN" -H "idempotency-key: first" \
+  curl -fsS "$KUMONREN_URL/api/v1/sessions/$1/messages" -o /dev/null \
+    -H "authorization: Bearer $KUMONREN_TOKEN" -H "idempotency-key: first" \
     -H "content-type: application/json" -d '{"text":"Compare the reports"}'
   for _ in $(seq 60); do
-    session="$(curl -fsS "$KUMOREN_URL/api/v1/sessions/$1" \
-      -H "authorization: Bearer $KUMOREN_TOKEN")"
+    session="$(curl -fsS "$KUMONREN_URL/api/v1/sessions/$1" \
+      -H "authorization: Bearer $KUMONREN_TOKEN")"
     case "$session" in
       *'"state":"running"'*) sleep 1 ;;
       *) echo "$session"; return ;;
@@ -45,16 +45,16 @@ hears() { # state, next state, status
 }
 hears Started up 503
 hears up up 204
-keys="$KUMOREN_URL/api/v1/keys"
-key="$(curl -fsS "$keys" -H "authorization: Bearer $KUMOREN_TOKEN" \
+keys="$KUMONREN_URL/api/v1/keys"
+key="$(curl -fsS "$keys" -H "authorization: Bearer $KUMONREN_TOKEN" \
   -H "idempotency-key: key-$(date +%s)" -H "content-type: application/json" \
   -d '{"name":"Smoke","days":1,"limit_micro":1000000}')" || fail "no key was made"
 key_id="$(echo "$key" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')"
 key="$(echo "$key" | sed -n 's/.*"secret":"\([^"]*\)".*/\1/p')"
 curl -fsS -X PUT "$keys/$key_id/notifications" -o /dev/null \
-  -H "authorization: Bearer $KUMOREN_TOKEN" -H "content-type: application/json" \
+  -H "authorization: Bearer $KUMONREN_TOKEN" -H "content-type: application/json" \
   -d '{"url":"http://provider:8080/heard"}' || fail "no address was set"
-curl -fsS "$KUMOREN_URL/api/v1/sessions/heard/messages" -o /dev/null \
+curl -fsS "$KUMONREN_URL/api/v1/sessions/heard/messages" -o /dev/null \
   -H "authorization: Bearer $key" -H "idempotency-key: first" \
   -H "content-type: application/json" -d '{"text":"Compare the reports"}' ||
   fail "the question of the program was not accepted"
@@ -74,7 +74,7 @@ messages="$(docker compose exec -T provider curl -fsS -X POST \
   -d '{"method":"POST","urlPath":"/heard","headers":{
     "webhook-id":{"equalTo":"'"$key_id"'-1"},"webhook-signature":{"matches":"v1,.+"}}}')"
 echo "$messages" | grep -Eq '"count"[[:space:]]*:[[:space:]]*2' || fail "not two messages: $messages"
-curl -fsS -X DELETE "$keys/$key_id" -H "authorization: Bearer $KUMOREN_TOKEN" ||
+curl -fsS -X DELETE "$keys/$key_id" -H "authorization: Bearer $KUMONREN_TOKEN" ||
   fail "the key was not revoked"
 admin -X POST http://127.0.0.1:8080/__admin/mappings/reset
 echo "ok: a program heard of its turn, at the second try"
@@ -83,20 +83,20 @@ echo "ok: a program heard of its turn, at the second try"
 ../../test/scenarios/mcp_server/run.py
 
 # A person stops a turn while the provider works on its first model request.
-# About 8 s, below KUMOREN_MODEL_TIMEOUT_SECONDS, only on that request.
+# About 8 s, below KUMONREN_MODEL_TIMEOUT_SECONDS, only on that request.
 read_session() {
-  curl -fsS --max-time 10 "$KUMOREN_URL/api/v1/sessions/$1" \
-    -H "authorization: Bearer $KUMOREN_TOKEN"
+  curl -fsS --max-time 10 "$KUMONREN_URL/api/v1/sessions/$1" \
+    -H "authorization: Bearer $KUMONREN_TOKEN"
 }
 send_question() {
-  curl -fsS --max-time 10 "$KUMOREN_URL/api/v1/sessions/$1/messages" -o /dev/null \
-    -H "authorization: Bearer $KUMOREN_TOKEN" -H "idempotency-key: $2" \
+  curl -fsS --max-time 10 "$KUMONREN_URL/api/v1/sessions/$1/messages" -o /dev/null \
+    -H "authorization: Bearer $KUMONREN_TOKEN" -H "idempotency-key: $2" \
     -H "content-type: application/json" -d '{"text":"Compare the reports"}'
 }
 stop_turn() {
   curl -fsS --max-time 10 -X POST \
-    "$KUMOREN_URL/api/v1/sessions/$1/turns/$2/stop" \
-    -H "authorization: Bearer $KUMOREN_TOKEN"
+    "$KUMONREN_URL/api/v1/sessions/$1/turns/$2/stop" \
+    -H "authorization: Bearer $KUMONREN_TOKEN"
 }
 first_turn_id() { printf '%s' "$1" | sed -n 's/.*"turn_id":"\([^"]*\)".*/\1/p'; }
 # Reads the session $1 until it has the text $2, at most $3 times, and prints it.
@@ -136,8 +136,8 @@ after="$(provider_calls)"
 reply="$(stop_turn "$stop_session" "$turn_id")" || fail "the second stop was refused"
 [ "$reply" = '{"state":"stopped"}' ] || fail "the second stop: $reply"
 # The stream of an ended turn closes by itself, before the limit of curl.
-events="$(curl -fsS --max-time 10 "$KUMOREN_URL/api/v1/turns/$turn_id/events" \
-  -H "authorization: Bearer $KUMOREN_TOKEN")" ||
+events="$(curl -fsS --max-time 10 "$KUMONREN_URL/api/v1/turns/$turn_id/events" \
+  -H "authorization: Bearer $KUMONREN_TOKEN")" ||
   fail "the events of the stopped turn did not end"
 echo "$events" | grep -q 'turn\.stopped' || fail "no event of the stop: $events"
 send_question "$stop_session" second || fail "the next question was not accepted"
@@ -168,9 +168,9 @@ for _ in $(seq 60); do
   read_session "$hub_session" >/dev/null 2>&1 && break
   sleep 1
 done
-# The repeat waits for KUMOREN_MODEL_TIMEOUT_SECONDS and 6 s more.
+# The repeat waits for KUMONREN_MODEL_TIMEOUT_SECONDS and 6 s more.
 orphaned="$(wait_for "$hub_session" '"state":"done"' \
-  "$((KUMOREN_MODEL_TIMEOUT_SECONDS + 70))")"
+  "$((KUMONREN_MODEL_TIMEOUT_SECONDS + 70))")"
 echo "$orphaned" | grep -q '"settled_micro":220,"held_micro":[1-9]' ||
   fail "the cost of the turn of a killed hub: $orphaned"
 answer_count="$(printf '%s' "$orphaned" | grep -o '"answer":' | wc -l | tr -d ' ')"
@@ -191,8 +191,8 @@ send_question "$cut_session" first || fail "the question was not accepted"
 turn_id="$(first_turn_id "$(read_session "$cut_session")")"
 [ -n "$turn_id" ] || fail "the turn of the cut stream has no turn id"
 events() { # [curl options]
-  curl -fsS -N "$KUMOREN_URL/api/v1/turns/$turn_id/events" \
-    -H "authorization: Bearer $KUMOREN_TOKEN" "$@"
+  curl -fsS -N "$KUMONREN_URL/api/v1/turns/$turn_id/events" \
+    -H "authorization: Bearer $KUMONREN_TOKEN" "$@"
 }
 # The first model request is slower than this reader waits.
 cut_code=0
@@ -224,10 +224,10 @@ reply="$(stop_turn "$idle_session" "$turn_id")" || fail "stop was refused"
 docker compose start engine
 echo "ok: a turn that no engine holds stops at once"
 
-# Later than KUMOREN_MODEL_TIMEOUT_SECONDS.
+# Later than KUMONREN_MODEL_TIMEOUT_SECONDS.
 admin -X POST http://127.0.0.1:8080/__admin/mappings -d '{"priority":1,
   "request":{"method":"POST","urlPath":"/v1/chat/completions"},
-  "response":{"status":200,"fixedDelayMilliseconds":'$((KUMOREN_MODEL_TIMEOUT_SECONDS * 1000 + 5000))'}}'
+  "response":{"status":200,"fixedDelayMilliseconds":'$((KUMONREN_MODEL_TIMEOUT_SECONDS * 1000 + 5000))'}}'
 late="$(ask "timeout-$(date +%s)")"
 echo "$late" | grep -q '"state":"failed","code":"model_unavailable"' || fail "timeout: $late"
 echo "$late" | grep -q '"settled_micro":0,"held_micro":[1-9]' || fail "held: $late"
@@ -235,10 +235,10 @@ echo "ok: a provider timeout keeps the maximum counted"
 
 environment="$(docker compose exec -T engine env)"
 case "$environment" in
-  *KUMOREN_HUB_URL=*) ;;
+  *KUMONREN_HUB_URL=*) ;;
   *) fail "no environment of the engine" ;;
 esac
-if echo "$environment" | grep -E '^(DATABASE_URL|POSTGRES_PASSWORD|KUMOREN_MODEL_KEY)=' >/dev/null; then
+if echo "$environment" | grep -E '^(DATABASE_URL|POSTGRES_PASSWORD|KUMONREN_MODEL_KEY)=' >/dev/null; then
   fail "the engine holds a secret"
 fi
 if docker compose exec -T engine nslookup postgres >/dev/null 2>&1; then

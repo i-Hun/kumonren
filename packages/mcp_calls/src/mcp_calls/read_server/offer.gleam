@@ -145,7 +145,7 @@ fn tool(offer: Offer) -> Json {
       #(
         "remark",
         json.string(
-          "The tool describes its answers with a schema that Kumoren cannot obey. This one shows the model all of an answer.",
+          "The tool describes its answers with a schema that Kumonren cannot obey. This one shows the model all of an answer.",
         ),
       ),
     ])

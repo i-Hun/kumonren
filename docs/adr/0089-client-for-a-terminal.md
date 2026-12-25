@@ -8,7 +8,7 @@ A person wants to chat, follow a turn and answer it from a terminal or a script.
 ## Decision
 1. **`apps/cli` is a client of the public API and nothing else.** A test compares its operations with `docs/openapi.json`. `gleam run -- help` in `apps/cli` lists the commands and the exit codes.
 2. **A person of a company signs in in any browser.** `/login/terminal` is the sign-in of the web UI, but the browser gets no cookie: it shows the value of a session cookie once, and the person pastes it into the client. So the client holds a browser session, with its form key, its ends after 30 idle minutes or ten hours and the check at the provider.
-3. **Elsewhere the client takes a token:** the one of the local user, or a key. A script sets `KUMOREN_URL` and `KUMOREN_TOKEN`.
+3. **Elsewhere the client takes a token:** the one of the local user, or a key. A script sets `KUMONREN_URL` and `KUMONREN_TOKEN`.
 4. **The state comes from the conversation, the live text from the event stream,** so a part of the stream that arrives late hides nothing.
 5. **A yes names what was seen:** the card and the digest of its call. Characters that could change what the terminal shows are written out.
 6. **A person reads their own spend** at `GET /api/v1/spend`.

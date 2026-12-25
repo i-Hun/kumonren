@@ -189,16 +189,16 @@ class RunnerTest(unittest.TestCase):
         _, rows, _ = self.compare()
         self.assertEqual((rows[0]["model"], rows[0]["profile"]), ("deepseek-flash", None))
 
-    def test_rows_record_the_profile_of_kumoren(self):
-        kumoren = self.enterContext(patch.dict(run.AGENTS, {"kumoren": self.agent}))["kumoren"]
-        kumoren.name = "kumoren"
-        self.options.agent, self.options.profile, self.options.task = "kumoren", "free", ["first"]
+    def test_rows_record_the_profile_of_kumonren(self):
+        kumonren = self.enterContext(patch.dict(run.AGENTS, {"kumonren": self.agent}))["kumonren"]
+        kumonren.name = "kumonren"
+        self.options.agent, self.options.profile, self.options.task = "kumonren", "free", ["first"]
         _, rows, _ = self.compare()
         self.assertEqual((rows[0]["model"], rows[0]["profile"]), ("deepseek-flash", "free"))
-        self.assertEqual(kumoren.call_args.args[2:], ("free",))
+        self.assertEqual(kumonren.call_args.args[2:], ("free",))
 
-    def test_profile_is_for_kumoren_and_required_there(self):
-        for agent, profile in (("kumoren", None), ("omp", "free"), ("omp", "guided")):
+    def test_profile_is_for_kumonren_and_required_there(self):
+        for agent, profile in (("kumonren", None), ("omp", "free"), ("omp", "guided")):
             self.options.agent, self.options.profile = agent, profile
             with self.subTest(agent=agent, profile=profile):
                 with self.assertRaisesRegex(SystemExit, "--profile"):
@@ -208,7 +208,7 @@ class RunnerTest(unittest.TestCase):
 
     def test_the_profile_sets_the_stack(self):
         for profile in ("free", "guided"):
-            self.assertEqual(run.stack.Stack(profile).settings["KUMOREN_MODEL_PROFILE"], profile)
+            self.assertEqual(run.stack.Stack(profile).settings["KUMONREN_MODEL_PROFILE"], profile)
 
     def test_duplicate_tasks_rejected_before_startup(self):
         self.options.task = ["first", "second", "first"]
@@ -381,8 +381,8 @@ class TimeoutTest(unittest.TestCase):
                 self.fail("meter should not have started")
         self.docker.assert_called_with("rm", "--force", "meter-omp")
 
-    def test_kumoren_still_stopping_cannot_be_checked(self):
-        agent = agents.Kumoren(MagicMock(), self.logs)
+    def test_kumonren_still_stopping_cannot_be_checked(self):
+        agent = agents.Kumonren(MagicMock(), self.logs)
         agent.stack = MagicMock()
         agent.ended = MagicMock(side_effect=[{"state": "running", "turn_id": "turn"}, {"state": "stopping"}])
         agent.fresh = agent.must = agent.with_task = agent.restart = MagicMock()
@@ -394,8 +394,8 @@ class TimeoutTest(unittest.TestCase):
         self.assertEqual(json.loads((self.logs / "first.json").read_text())["state"], "stopping")
 
     def restarting(self, *answers):
-        """A Kumoren whose database gives these pending operations, and what it did."""
-        agent = agents.Kumoren(MagicMock(), self.logs)
+        """A Kumonren whose database gives these pending operations, and what it did."""
+        agent = agents.Kumonren(MagicMock(), self.logs)
         agent.stack = MagicMock()
         done = []
         rows = iter(answers)
@@ -410,14 +410,14 @@ class TimeoutTest(unittest.TestCase):
         agent.must = MagicMock()
         return agent, done
 
-    def test_kumoren_starts_only_after_the_pending_operation_is_gone(self):
+    def test_kumonren_starts_only_after_the_pending_operation_is_gone(self):
         agent, done = self.restarting([{"operation_id": "one"}], [])
         with patch.object(agents, "time") as clock:
             clock.monotonic.return_value = 0
             agent.restart()
         self.assertEqual(done, ["POST /stop", "pending", "settled", "PUT"])
 
-    def test_kumoren_never_starts_while_an_operation_stays_unsettled(self):
+    def test_kumonren_never_starts_while_an_operation_stays_unsettled(self):
         agent, done = self.restarting(*[[{"operation_id": "one"}]] * 200)
         with patch.object(agents, "time") as clock:
             now = [0]

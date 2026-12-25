@@ -81,7 +81,7 @@ pub opaque type Sealer {
 
 /// What one sealed for the server `name` opens for no other.
 pub fn sealer(secret: String, name: String) -> Sealer {
-  let use_for = <<"kumoren.airflow\n":utf8, name:utf8>>
+  let use_for = <<"kumonren.airflow\n":utf8, name:utf8>>
   let key = crypto.hmac(use_for, crypto.Sha256, <<secret:utf8>>)
   Sealer(fn() { key })
 }

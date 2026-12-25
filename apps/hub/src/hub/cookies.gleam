@@ -10,7 +10,7 @@ import hub/context.{type Context}
 import people
 import wisp.{type Request, type Response}
 
-const session_cookie = "kumoren"
+const session_cookie = "kumonren"
 
 /// Who signs in at this hub.
 pub type Users {

@@ -69,9 +69,9 @@ fn state(state: State) -> String {
     conversation.Stopping -> "(stopping)"
     conversation.Stopped -> "(stopped)"
     conversation.Waiting(card: Some(_), ..) ->
-      "(waits for your yes: `kumoren follow`)"
+      "(waits for your yes: `kumonren follow`)"
     conversation.Waiting(question: Some(_), ..) ->
-      "(asks you something: `kumoren follow`)"
+      "(asks you something: `kumonren follow`)"
     conversation.Waiting(..) -> "(waits, and goes on by itself)"
     conversation.Done(answer) -> clean(answer)
     conversation.Failed(code) -> "(failed: " <> clean(code) <> ")"
@@ -95,9 +95,9 @@ pub fn card(card: Card, place: Place) -> String {
     ],
     earlier,
     [
-      "Allow once: kumoren approve " <> words(place) <> " " <> target,
-      "Refuse:     kumoren deny " <> words(place) <> " " <> target,
-      "Then:       kumoren follow " <> words(place),
+      "Allow once: kumonren approve " <> words(place) <> " " <> target,
+      "Refuse:     kumonren deny " <> words(place) <> " " <> target,
+      "Then:       kumonren follow " <> words(place),
     ],
   ])
   |> string.join("\n")
@@ -115,12 +115,12 @@ pub fn question(question: Question, place: Place) -> String {
         <> "\" at "
         <> line(question.expires_at)
         <> ".",
-      "Answer: kumoren answer "
+      "Answer: kumonren answer "
         <> words(place)
         <> " "
         <> line(question.id)
         <> " \"your answer\"",
-      "Then:   kumoren follow " <> words(place),
+      "Then:   kumonren follow " <> words(place),
     ],
   ])
   |> string.join("\n")

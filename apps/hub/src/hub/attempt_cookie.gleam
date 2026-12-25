@@ -12,7 +12,7 @@ import hub/cookies
 import people
 import wisp.{type Request, type Response}
 
-const name = "kumoren_attempt"
+const name = "kumonren_attempt"
 
 pub type Errand {
   ForSession

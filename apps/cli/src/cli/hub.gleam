@@ -76,7 +76,7 @@ pub fn headers(auth: Auth) -> List(#(String, String)) {
   case auth {
     Bearer(token) -> [#("authorization", "Bearer " <> token)]
     Session(cookie, form_key) -> [
-      #("cookie", "__Host-kumoren=" <> cookie),
+      #("cookie", "__Host-kumonren=" <> cookie),
       #("x-form-key", form_key),
     ]
     Nobody -> []
@@ -127,10 +127,10 @@ pub fn describe(failure: Failure) -> String {
   case failure {
     Denied(status, "not_for_keys" as code) ->
       refused(status, code)
-      <> ". A key for programs cannot do this: sign in with `kumoren login`."
+      <> ". A key for programs cannot do this: sign in with `kumonren login`."
     Denied(status, code) -> refused(status, code)
     SignedOut ->
-      "Not signed in, or the sign-in is over. Run `kumoren login URL`."
+      "Not signed in, or the sign-in is over. Run `kumonren login URL`."
     Unanswered(failure) ->
       "No answer from the hub (" <> string.inspect(failure) <> ")."
     Unreadable(what) -> "The hub answered in an unknown way: " <> what <> "."

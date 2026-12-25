@@ -153,8 +153,8 @@ pub fn every_operation_goes_over_http_test() -> Nil {
       read.path,
       #(
         request.get_header(read, "authorization"),
-        request.get_header(read, "x-kumoren-turn-id"),
-        request.get_header(read, "x-kumoren-turn-token"),
+        request.get_header(read, "x-kumonren-turn-id"),
+        request.get_header(read, "x-kumonren-turn-token"),
       ),
       body,
     ))

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The search of a running hub measured against the threshold in run.py.
 
-Usage: KUMOREN_TOKEN=... hub.py quality|latency --rebuild COMMAND [--url URL]
+Usage: KUMONREN_TOKEN=... hub.py quality|latency --rebuild COMMAND [--url URL]
                               [--queries N] [--concurrency N] [--json]
 
 It measures whatever engine the hub is set to, with its reranker, its rights
@@ -99,7 +99,7 @@ def main():
         raise SystemExit("\n".join(problems))
     if args.command == "latency":
         records = pad(records)
-    hub = Hub(args.url, os.environ["KUMOREN_TOKEN"])
+    hub = Hub(args.url, os.environ["KUMONREN_TOKEN"])
     try:
         with ThreadPoolExecutor(8) as pool:
             names = dict(zip(pool.map(hub.add, records), (r["id"] for r in records)))

@@ -120,8 +120,8 @@ pub fn a_key_on_a_route_for_people_is_no_sign_out_test() -> Nil {
 /// One test, because the environment is that of the whole run.
 pub fn commands_send_what_the_api_asks_for_test() -> Nil {
   let asked = process.new_subject()
-  envoy.set("KUMOREN_URL", serve(waiting, asked) <> "/")
-  envoy.set("KUMOREN_TOKEN", "secret")
+  envoy.set("KUMONREN_URL", serve(waiting, asked) <> "/")
+  envoy.set("KUMONREN_TOKEN", "secret")
   let place = command.Place(None, "c")
 
   let send =
@@ -153,6 +153,6 @@ pub fn commands_send_what_the_api_asks_for_test() -> Nil {
   let assert [_, Asked(Post, path, _, "")] = received(asked)
   assert string.ends_with(path, "/turns/u1/stop")
 
-  envoy.unset("KUMOREN_URL")
-  envoy.unset("KUMOREN_TOKEN")
+  envoy.unset("KUMONREN_URL")
+  envoy.unset("KUMONREN_TOKEN")
 }
