@@ -51,6 +51,14 @@ describe('the conversations that are refreshed by a timer', () => {
     expect(unattended(hub)).toEqual([null, null, '1', '1', '1', null])
   })
 
+  it('stays unattended while the first reading keeps failing', async () => {
+    const { hub, conversations } = start({ [list]: [refused('try_again', 503), page([])] })
+    await conversations.load()
+    await conversations.refresh()
+
+    expect(unattended(hub)).toEqual([null, '1'])
+  })
+
   it('shows older ones that were asked for during a refresh', async () => {
     const first = later()
     const { hub, conversations, names } = start({

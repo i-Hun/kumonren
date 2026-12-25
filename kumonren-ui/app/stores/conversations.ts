@@ -67,7 +67,7 @@ export const useConversationsStore = defineStore('conversations', () => {
   function refresh(): Promise<void> {
     const now = listing
     if (now.reading) return now.reading
-    if (!entries.value) return load()
+    if (!entries.value) return run(now, () => readPages(now, false, true), true)
     // Forgets older pages that failed to come, so that a new call for them shows.
     now.wanted = now.open
     return run(now, () => readFirst(now), true)
