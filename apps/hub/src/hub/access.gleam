@@ -9,6 +9,7 @@
 //// A session without an owner in `rights` belongs to the local user: it is older
 //// than the people of a company, or the local user started it.
 
+import api_keys
 import audit
 import gleam/bit_array
 import gleam/bool
@@ -20,6 +21,7 @@ import gleam/result
 import gleam/string
 import hub/access_record
 import hub/context.{type Context, type Sandbox}
+import hub/key_session
 import hub/person_answers
 import hub/record
 import hub/reply
@@ -32,7 +34,8 @@ import wisp.{type Response}
 /// Why nobody can say now whether a person may read a turn.
 pub type Undecided {
   JournalNotRead(audit.Refusal)
-  OwnerNotRead(rights.Refusal)
+  RightsNotRead(rights.Refusal)
+  KeyNotRead(api_keys.Trouble)
   PersonNotChecked
   NotRecorded(storage.Failure)
 }
@@ -165,34 +168,41 @@ pub fn require_team_conversation(
   |> answer(context, person, next)
 }
 
-/// Their own turn, they have not left and, for a team, are still a member. A
-/// plain answer, because the event stream has a response type of its own.
+/// Their own turn, and they may still work there.
 pub fn may_read_turn(
   context: Context,
   person: Person,
   turn_id: String,
 ) -> Result(Bool, Undecided) {
-  case audit.events_after(context.journal, turn_id:, after: 0) {
-    Ok(page) ->
-      case session_of(page.events) {
-        Some(session_id) -> {
-          use owner <- result.try(
-            owner_of(context, session_id) |> result.map_error(OwnerNotRead),
-          )
-          case owner == person.id {
-            True ->
-              case may_go_on(context, session_id, owner) {
-                Ok(Nil) -> Ok(True)
-                Error(NotActive) -> Ok(False)
-                Error(Unknown) -> Error(PersonNotChecked)
-              }
-            False -> Ok(False)
+  use found <- result.try(session_of_turn(context, turn_id))
+  case found {
+    None -> Ok(False)
+    Some(session_id) -> {
+      use owner <- result.try(
+        owner_of(context, session_id) |> result.map_error(RightsNotRead),
+      )
+      case owner == person.id {
+        True ->
+          case may_go_on(context, session_id, owner) {
+            Ok(Nil) -> Ok(True)
+            Error(NotActive) | Error(KeyEnded) -> Ok(False)
+            Error(Unknown) -> Error(PersonNotChecked)
           }
-        }
-        // Every turn begins with the event that names its session.
-        None -> Ok(False)
+        False -> Ok(False)
       }
-    Error(audit.UnknownTurn) | Error(audit.UnknownSequence) -> Ok(False)
+    }
+  }
+}
+
+/// `None` when there is no such turn.
+pub fn session_of_turn(
+  context: Context,
+  turn_id: String,
+) -> Result(Option(String), Undecided) {
+  case audit.events_after(context.journal, turn_id:, after: 0) {
+    // Every turn begins with the event that names its session.
+    Ok(page) -> Ok(session_of(page.events))
+    Error(audit.UnknownTurn) | Error(audit.UnknownSequence) -> Ok(None)
     Error(audit.TryAgain as refusal) -> Error(JournalNotRead(refusal))
     Error(audit.Failed(detail:) as refusal) -> {
       wisp.log_error("audit: " <> detail)
@@ -220,13 +230,14 @@ pub fn owner_of(
 /// Why no engine may work for the person of a session.
 pub type Obstacle {
   NotActive
+  KeyEnded
   /// Nobody knows now.
   Unknown
 }
 
-/// Asked at every step of a turn. The person may be gone since they asked, or
-/// may have left the team of the session. A refusal is recorded here; a
-/// permission is recorded once, by `may_start_work`.
+/// Asked at every step of a turn. The person may be gone since they asked, may
+/// have left the team of the session or have revoked the key of the program that
+/// asked. A refusal is recorded here; a permission once, by `may_start_work`.
 pub fn may_work(context: Context, session_id: String) -> Result(Nil, Obstacle) {
   work(context, session_id) |> result.replace(Nil)
 }
@@ -248,12 +259,15 @@ fn work(context: Context, session_id: String) -> Result(String, Obstacle) {
   use owner <- result.try(
     owner_of(context, session_id) |> result.replace_error(Unknown),
   )
-  case may_go_on(context, session_id, owner) {
+  let may = {
+    use Nil <- result.try(may_go_on(context, session_id, owner))
+    key_session.works(context, session_id, ended: KeyEnded, unknown: Unknown)
+  }
+  case may {
     Ok(Nil) -> Ok(owner)
-    Error(NotActive) -> {
-      let entry = access_record.work(owner, session_id, audit.Denied)
-      record.keep(context, entry)
-      Error(NotActive)
+    Error(NotActive as reason) | Error(KeyEnded as reason) -> {
+      record.keep(context, access_record.work(owner, session_id, audit.Denied))
+      Error(reason)
     }
     Error(Unknown) -> Error(Unknown)
   }
@@ -306,10 +320,9 @@ pub fn team(
 }
 
 /// A key opens all files of a sandbox, so a turn gets one only for the sandbox
-/// of the owner of its session, and a turn of a team only for its own. The
-/// stored name may be another one: an old hub wrote the one of the local user.
-/// The empty name is no sandbox: a person's own agent works without one too, the
-/// agent of a team does not.
+/// of its owner or, in a team and while the disk of the person is busy, for its
+/// own. An old hub may have stored the name of the local user. The empty name is
+/// no sandbox: only a person's own agent works without one.
 pub fn is_own_sandbox(
   context: Context,
   session_id: String,
@@ -317,33 +330,16 @@ pub fn is_own_sandbox(
   name: String,
 ) -> Result(Bool, Obstacle) {
   use team <- result.try(team(context, session_id))
+  let of_turn = name == sessions.sandbox_operations.turn_name(turn_id)
   case team {
-    Some(_) -> Ok(name == sessions.sandbox_operations.turn_name(turn_id))
+    Some(_) -> Ok(of_turn)
     None ->
       owner_of(context, session_id)
       |> result.map(fn(owner) {
         let own = option.map(context.sandbox, fn(all) { all.name_of(owner) })
-        name == "" || own == Some(name)
+        name == "" || of_turn || own == Some(name)
       })
       |> result.replace_error(Unknown)
-  }
-}
-
-/// For what belongs to the person's own agent, as their board: a turn of a team
-/// agent may neither read nor change it. `next` gets the owner.
-pub fn require_own_agent(
-  context: Context,
-  session_id: String,
-  refused: fn() -> Nil,
-  next: fn(String) -> Response,
-) -> Response {
-  case team(context, session_id), owner_of(context, session_id) {
-    Ok(Some(_)), _ -> {
-      refused()
-      reply.problem("tool_denied", 403)
-    }
-    Ok(None), Ok(owner) -> next(owner)
-    _, _ -> reply.problem("try_again", 503)
   }
 }
 

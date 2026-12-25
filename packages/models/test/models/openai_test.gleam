@@ -115,6 +115,7 @@ fn ask_with(
     images:,
     max_output_tokens: 100,
     show:,
+    cache_hints: False,
   ))
 }
 
@@ -459,6 +460,7 @@ pub fn a_watched_reply_is_shown_while_it_is_written_test() -> Nil {
         output: "{\"content\":\"Привет 😀\",\"reasoning\":\"\",\"tool_calls\":[],\"cut\":false}",
         input_tokens: 5,
         output_tokens: 7,
+        cache: domain.no_cache,
       )),
     )
   assert process.receive(shown, within: 0) == Ok(" 😀")

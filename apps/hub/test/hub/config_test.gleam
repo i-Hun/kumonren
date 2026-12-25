@@ -2,10 +2,12 @@ import gleam/dict
 import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/result
 import gleam/string
 import hub/config.{Invalid, Missing}
 import hub/model_profile.{Free, Guided}
 import hub/support
+import hub/traces/settings.{Settings, TextsLeftOut, TextsSent}
 import models
 
 fn read(
@@ -28,7 +30,7 @@ pub fn hub_listens_only_locally_by_default_test() -> Nil {
   assert config.bind == "127.0.0.1"
   assert config.port == 4000
   assert config.turn_seconds == 900
-  assert config.claim_seconds == 60
+  assert config.claim_seconds == 20
   assert config.turn_request_limit == 12
   assert config.input_tokens == 99_000
 }
@@ -234,6 +236,47 @@ pub fn images_are_off_until_their_tokens_are_set_test() -> Nil {
   assert with(name, value) == Error(Invalid(name))
 }
 
+pub fn traces_go_out_only_with_an_address_and_texts_only_when_on_test() -> Nil {
+  let url = "KUMOREN_TRACES_URL"
+  let texts = "KUMOREN_TRACES_TEXTS"
+  let address = "http://collector:4318/v1/traces"
+  let traces = fn(extra) {
+    read(list.append(support.settings(), extra))
+    |> result.map(fn(config) { config.traces })
+  }
+  assert traces([]) == Ok(None)
+  // Compose passes an unset variable as an empty one.
+  assert traces([#(url, ""), #(texts, "")]) == Ok(None)
+  assert traces([#(texts, "on")]) == Ok(None)
+  assert traces([#(url, address)]) == Ok(Some(Settings(address, TextsLeftOut)))
+  list.each(
+    [#("", TextsLeftOut), #("off", TextsLeftOut), #("on", TextsSent)],
+    fn(set) {
+      assert traces([#(url, address), #(texts, set.0)])
+        == Ok(Some(Settings(address, set.1)))
+    },
+  )
+  list.each(["collector:4318", "ftp://collector", address <> "?a=b"], fn(bad) {
+    assert traces([#(url, bad)]) == Error(Invalid(url))
+  })
+  // A wrong word is an error also while nothing is sent.
+  use bad <- list.each(["true", "ON", "1", " on"])
+  assert traces([#(texts, bad)]) == Error(Invalid(texts))
+  assert traces([#(url, address), #(texts, bad)]) == Error(Invalid(texts))
+}
+
+pub fn marks_for_the_prompt_cache_need_both_of_its_prices_test() -> Nil {
+  let mode = "KUMOREN_PROMPT_CACHE"
+  let cached = "KUMOREN_CACHED_INPUT_PRICE"
+  let written = "KUMOREN_CACHE_WRITE_PRICE"
+  let assert Ok(_) = with(mode, "")
+  let assert Ok(_) = with(cached, "1")
+  assert with(mode, "always") == Error(Invalid(mode))
+  assert with(cached, "0") == Error(Invalid(cached))
+  assert with(written, "cheap") == Error(Invalid(written))
+  assert with(mode, "cache_control") == Error(Invalid(cached))
+}
+
 /// A part of them would leave the hub without servers in silence.
 pub fn the_settings_of_mcp_servers_come_together_test() -> Nil {
   let settings = [
@@ -257,6 +300,10 @@ pub fn the_settings_of_mcp_servers_come_together_test() -> Nil {
     let rest = list.filter(settings, fn(other) { other != setting })
     assert with(rest) == Error(Missing(setting.0))
   })
+  assert mcp.callback == None
+  let public = [#("KUMOREN_PUBLIC_URL", "http://localhost:4000"), ..settings]
+  let assert Ok(config.Config(mcp: Some(mcp), ..)) = with(public)
+  assert mcp.callback == Some("http://localhost:4000/connections/callback/")
   let name = "KUMOREN_MCP_SECRET"
   let secret = fn(value) { with(list.append(settings, [#(name, value)])) }
   assert secret("short") == Error(Invalid(name))

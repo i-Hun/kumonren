@@ -105,6 +105,11 @@ pub type Card {
 /// The cards that the person sees in the session.
 pub fn cards(context: Context, session: String) -> List(Card) {
   let assert #(200, body) = support.read(context, session)
+  cards_of(body)
+}
+
+/// The same from the answer to whoever read the conversation.
+pub fn cards_of(body: String) -> List(Card) {
   let card = {
     use id <- decode.field("id", decode.string)
     use arguments <- decode.field("arguments", decode.string)

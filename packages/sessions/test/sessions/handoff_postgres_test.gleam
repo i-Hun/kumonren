@@ -133,6 +133,7 @@ pub fn a_stop_racing_release_never_reopens_the_turn_test() -> Nil {
   }
   let #(id, turn) = open_in(turns, messages, name)
   assert claim() == Ok(sessions.Claimed(turn, id, "task", 1, name))
+  support.crowd(turns, messages, name)
   let #(other, waiting) = open_in(turns, messages, name)
   let results =
     support.at_once([

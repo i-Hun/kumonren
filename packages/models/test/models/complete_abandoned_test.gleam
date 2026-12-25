@@ -6,6 +6,7 @@ import gleam/erlang/process.{type Subject}
 import gleam/int
 import gleam/list
 import gleam/option.{None}
+import models/complete/billing
 import models/complete/handler
 import models/complete/retry
 import models/domain
@@ -34,6 +35,7 @@ fn answer() -> domain.Answer {
     output: "hi",
     input_tokens: 5,
     output_tokens: 7,
+    cache: domain.no_cache,
   )
 }
 
@@ -87,6 +89,7 @@ fn saved(digest: String) -> ports.SavedAnswer {
     output: "hi",
     input_tokens: 5,
     output_tokens: 7,
+    cache: domain.no_cache,
   )
 }
 
@@ -148,10 +151,11 @@ fn completion(retries: List(String)) -> handler.Completion {
   handler.Completion(
     model: "model-a",
     output: "hi",
-    billing: handler.Charged(cost_micro: domain.cost_micro(
+    billing: billing.Charged(cost_micro: domain.cost_micro(
       allowed_route(),
       5,
       7,
+      domain.no_cache,
     )),
     save_failure: None,
     retries:,

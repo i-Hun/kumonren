@@ -250,7 +250,9 @@ fn keys(
   db: pog.Connection,
   vault: fn() -> Result(mcp_hub.Vault, settings.SecretError),
 ) -> Result(mcp_hub.Keys, Failure) {
-  vault() |> result.map(mcp_hub.keys(db, _)) |> result.map_error(NoSecret)
+  vault()
+  |> result.map(mcp_hub.keys(db, _, mcp_hub.ask_provider))
+  |> result.map_error(NoSecret)
 }
 
 /// Editors and `echo` end a file with a line break.
@@ -297,6 +299,8 @@ fn refusal_to_string(refusal: mcp_hub.CatalogRefusal) -> String {
       "this scope has no such server, or it is off"
     mcp_hub.BadHeader -> "this header cannot carry a key"
     mcp_hub.BadKey -> "a key has visible ASCII characters, up to 8 KB"
+    mcp_hub.PersonalKeys | mcp_hub.NotConnected(_) ->
+      "each person gives this server a key of their own"
     mcp_hub.CatalogUnavailable -> "the database does not answer"
     mcp_hub.CatalogBroken(detail:) -> detail
   }

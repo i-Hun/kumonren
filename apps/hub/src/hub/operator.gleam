@@ -17,6 +17,7 @@ import hub/action_log
 import hub/maintenance
 import hub/people_list
 import hub/restore
+import hub/shut_out
 import hub/spending
 import jobs
 import people
@@ -75,6 +76,7 @@ pub type ParseError {
 pub type Failure {
   NotStored(storage.Failure)
   PersonRefused(people.Refusal)
+  NotShutOut(shut_out.Failure)
   /// The person is unknown, disabled or has to sign in first.
   PersonNotActive
   RightsRefused(rights.Refusal)
@@ -142,7 +144,8 @@ pub fn run(db: pog.Connection, command: Command) -> Result(String, Failure) {
   case command {
     ListPeople -> people_list.list(db) |> result.map_error(PersonRefused)
     NameAdministrator(person_id:) -> name_administrator(db, person_id)
-    Disable(person_id:) -> disable(db, person_id)
+    Disable(person_id:) ->
+      shut_out.disable(db, person_id) |> result.map_error(NotShutOut)
     Enable(person_id:) ->
       people.enable(people.postgres(db), person_id:)
       |> result.replace(
@@ -321,28 +324,13 @@ fn name_administrator(
   |> result.map_error(AdministratorNotNamed)
 }
 
-/// Access and roles go in one step or in none.
-fn disable(db: pog.Connection, person_id: String) -> Result(String, Failure) {
-  use tx <- storage.transaction(db, on_failure: NotStored)
-  use _ <- result.try(
-    people.disable(people.in_transaction(tx), person_id:)
-    |> result.map_error(PersonRefused),
-  )
-  rights.remove_person(
-    rights.in_transaction(tx),
-    member: person_id,
-    by: installation,
-  )
-  |> result.replace(person_id <> " is shut out and has no role any more.")
-  |> result.map_error(RightsRefused)
-}
-
 /// For the terminal.
 pub fn failure_to_string(failure: Failure) -> String {
   case failure {
     NotStored(failure) | LogNotRead(failure) | SandboxesNotListed(failure) ->
       string.inspect(failure)
-    PersonRefused(refusal) -> person_refusal(refusal)
+    PersonRefused(refusal) -> shut_out.person_refusal(refusal)
+    NotShutOut(failure) -> shut_out.failure_to_string(failure)
     PersonNotActive ->
       "this person is unknown, disabled or has to sign in first"
     RightsRefused(refusal) -> string.inspect(refusal)
@@ -368,18 +356,5 @@ fn not_named(refusal: rights.Refusal) -> String {
     | rights.LastAdministrator
     | rights.TryAgain
     | rights.Failed(_) -> string.inspect(refusal)
-  }
-}
-
-fn person_refusal(refusal: people.Refusal) -> String {
-  case refusal {
-    people.UnknownPerson -> "no such person"
-    people.LocalUser -> "the local user cannot be shut out"
-    people.TryAgain(detail:) -> "no answer: " <> detail
-    people.NotSignedIn
-    | people.AttemptRefused
-    | people.ProviderRefused(_)
-    | people.PersonDisabled
-    | people.Failed(_) -> string.inspect(refusal)
   }
 }

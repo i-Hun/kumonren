@@ -52,6 +52,7 @@ pub fn a_busy_sandbox_holds_back_only_its_own_turns_test() -> Nil {
   support.drain(turns, 1)
   let #(a, first, one) = open(turns, messages)
   assert next(turns) == Ok(sessions.Claimed(first, a, "task", 1, one))
+  support.crowd(turns, messages, one)
   // The older waiting turn needs the busy sandbox.
   let c = support.fresh("session")
   let held = open_in(turns, messages, c, one)

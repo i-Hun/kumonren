@@ -19,3 +19,17 @@ pub fn limits(
     domain.Limit(row.account, row.period, row.limit_micro)
   })
 }
+
+/// The limits of these accounts in a period and what is used of each.
+pub fn used(
+  db: pog.Connection,
+  accounts: List(String),
+  period: String,
+) -> Result(List(#(String, Int, Int)), storage.Failure) {
+  use returned <- result.map(
+    sql.used_caps(db, accounts, period) |> result.map_error(storage.failure),
+  )
+  list.map(returned.rows, fn(row) {
+    #(row.account, row.limit_micro, row.used_micro)
+  })
+}

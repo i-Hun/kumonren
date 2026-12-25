@@ -3,18 +3,16 @@
 import audit
 import gleam/list
 import gleam/option.{type Option}
-import gleam/result
-import gleam/string
 import gleam/time/timestamp
 import history
+import hub/claimed_meter
 import hub/company
 import hub/config.{type Config}
 import hub/gateway.{type Gateway}
+import hub/key_owner
 import hub/mattermost/settings as mattermost_settings
 import hub/message_intake
 import hub/model_profile.{type ModelProfile}
-import hub/model_record
-import hub/person_answers
 import hub/reports
 import hub/web_ui
 import identity
@@ -39,14 +37,12 @@ pub const period = "all"
 /// The longest that a model waits for a tool of an MCP server.
 const mcp_timeout_ms = 120_000
 
-/// The use case behind the message route: session id, request key, text and the
-/// name of the sandbox of the person.
+/// The message route: session id, request key, text, name of person's sandbox.
 pub type AcceptMessage =
   fn(String, String, String, String) ->
     Result(sessions.Receipt, sessions.Refusal)
 
-/// The same for a message that names its agent. The last function writes that
-/// down in the transaction of the message, before its turn opens.
+/// For a named agent: the last function writes it down with the message.
 pub type AcceptForAgent =
   fn(
     String,
@@ -63,7 +59,6 @@ pub type Sandbox {
   Sandbox(url: String, name_of: fn(String) -> String, key: fn(String) -> String)
 }
 
-/// The bot of the company's Mattermost and what the hub keeps about it.
 pub type Mattermost {
   Mattermost(store: mattermost.Store, api: mattermost.Api)
 }
@@ -74,6 +69,7 @@ pub type McpTools {
     catalog: mcp_hub.Catalog,
     keys: mcp_hub.Keys,
     gateway: mcp_calls.Gateway,
+    callback: Option(String),
   )
 }
 
@@ -109,8 +105,8 @@ pub type Context {
     conversations: Conversations,
     /// Adds an entry to the action log that describes no change of its own.
     record: fn(audit.Action) -> Result(Nil, storage.Failure),
-    /// May work go on for a person who is not here. This and `may_start` can ask
-    /// the provider: never inside a transaction.
+    /// This and `may_start` can ask the provider: not inside a transaction.
+    /// May work go on for a person who is not here.
     is_active: fn(String) -> Result(Bool, people.Refusal),
     /// May new work start for a person who is not here.
     may_start: fn(String) -> Result(people.Start, people.Refusal),
@@ -187,8 +183,11 @@ pub fn build(
     callback_path: company.callback_path(config.company),
     conversations: conversations(db),
     record: audit.record_action(db, _),
-    is_active: background.may_go_on,
-    may_start: background.may_start,
+    is_active: key_owner.or_service(background.may_go_on, service: True),
+    may_start: key_owner.or_service(
+      background.may_start,
+      service: people.MayStart,
+    ),
     engine_token: config.engine_token,
     launcher_token: option.map(config.launcher, fn(launcher) { launcher.token }),
     accept_message: fn(session_id, request_key, text, sandbox_name) {
@@ -219,7 +218,7 @@ pub fn build(
     tasks: tasks.postgres(db),
     board_store: tasks.postgres_recorded(db, _),
     documents: mcp_hub.postgres(db),
-    meter: claimed_meter(db, _),
+    meter: claimed_meter.meter(db, _),
     answers: models.postgres(db),
     provider:,
     model: config.model,
@@ -247,11 +246,12 @@ pub fn build(
     mcp: option.map(config.mcp, fn(settings) {
       McpTools(
         catalog: mcp_hub.catalog(db),
-        keys: mcp_hub.keys(db, settings.vault),
+        keys: mcp_hub.keys(db, settings.vault, mcp_hub.ask_provider),
         gateway: mcp_calls.gateway(
           url: settings.gateway_url <> "/mcp",
           timeout_ms: mcp_timeout_ms,
         ),
+        callback: settings.callback,
       )
     }),
     approval_seconds: config.approval_seconds,
@@ -283,73 +283,6 @@ fn conversations(db: pog.Connection) -> Conversations {
       rights.check(store, person:, action: rights.Use, scope:)
     },
   )
-}
-
-fn claimed_meter(db: pog.Connection, grant: identity.Grant) -> models.Meter {
-  let lock = fn(tx) { lock_for_model(tx, grant) }
-  models.guarded_meter(
-    db,
-    lock,
-    model_record.admitted(_, grant),
-    model_record.refused(db, grant, _),
-  )
-}
-
-fn lock_for_model(
-  tx: pog.Connection,
-  grant: identity.Grant,
-) -> Result(List(String), models.MeterError) {
-  case sessions.lock_claim(tx, grant.turn_id, grant.claim_number) {
-    Ok(_) -> payers(tx, grant.session_id)
-    Error(refusal) ->
-      Error(case refusal {
-        sessions.ClaimLost -> models.admission_denied("claim_lost")
-        sessions.TurnStopped -> models.admission_denied("turn_stopped")
-        sessions.TurnFinished -> models.admission_denied("turn_finished")
-        sessions.TryAgain -> models.meter_unavailable
-        sessions.InvalidSessionId
-        | sessions.InvalidRequestKey
-        | sessions.InvalidTurnId
-        | sessions.InvalidClaimKey
-        | sessions.InvalidCode
-        | sessions.InvalidSandboxName
-        | sessions.InvalidClaimNumber
-        | sessions.InvalidLease
-        | sessions.InvalidSequence
-        | sessions.EmptyText
-        | sessions.EmptyAnswer
-        | sessions.NullCharacter
-        | sessions.TextTooLong(_)
-        | sessions.RequestKeyReused
-        | sessions.TurnIdReused
-        | sessions.UnknownMessage
-        | sessions.UnknownTurn
-        | sessions.UnknownSession
-        | sessions.NotClaimed
-        | sessions.StopNotRequested
-        | sessions.ClaimFinished
-        | sessions.StoreDefect(_) ->
-          models.meter_refused(string.inspect(refusal))
-      })
-  }
-}
-
-/// The accounts that a request of this session counts for: its owner and each
-/// of their teams at this moment. A session without an owner is the local
-/// user's, as in `hub/access`.
-pub fn payers(
-  tx: pog.Connection,
-  session_id: String,
-) -> Result(List(String), models.MeterError) {
-  let store = rights.in_transaction(tx)
-  let found = {
-    use person <- result.try(
-      rights.session_owner(store, session_id:) |> person_answers.or_local,
-    )
-    use scopes <- result.map(rights.scopes(store, person:, action: rights.Use))
-    ["person/" <> person, ..list.filter(scopes, string.starts_with(_, "team/"))]
-  }
-  result.map_error(found, model_record.unknown_rights)
 }
 
 /// Writes the configured limit of the budget.

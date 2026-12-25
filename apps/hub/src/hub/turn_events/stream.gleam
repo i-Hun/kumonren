@@ -24,6 +24,7 @@ import history
 import hub/access
 import hub/api_caller.{type Caller}
 import hub/context.{type Context}
+import hub/key_access
 import hub/reply_text
 import mist
 import wisp
@@ -165,7 +166,14 @@ fn allowed(
   case api_caller.still_admitted(context, reader) {
     Ok(True) -> {
       use <- bool.guard(page.events == [], Send(page, texts))
-      case access.may_read_turn(context, api_caller.person(reader), turn_id) {
+      let may = {
+        use reader <- result.try(key_access.reader(context, reader, turn_id))
+        case reader {
+          None -> Ok(False)
+          Some(reader) -> access.may_read_turn(context, reader, turn_id)
+        }
+      }
+      case may {
         Ok(True) -> Send(page, texts)
         Ok(False) -> Stop
         Error(_) -> Retry

@@ -19,6 +19,8 @@ pub fn charge_reservation(
   arg_3: Int,
   arg_4: Int,
   arg_5: Int,
+  arg_6: Int,
+  arg_7: Int,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
@@ -28,9 +30,11 @@ insert into usage.charge (
   model_actual,
   input_tokens,
   output_tokens,
-  cost_micro
+  cost_micro,
+  cached_input_tokens,
+  cache_write_tokens
 )
-values ($1, $2, $3, $4, $5);
+values ($1, $2, $3, $4, $5, $6, $7);
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
@@ -38,6 +42,8 @@ values ($1, $2, $3, $4, $5);
   |> pog.parameter(pog.int(arg_3))
   |> pog.parameter(pog.int(arg_4))
   |> pog.parameter(pog.int(arg_5))
+  |> pog.parameter(pog.int(arg_6))
+  |> pog.parameter(pog.int(arg_7))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -54,6 +60,8 @@ pub type FindChargeRow {
     input_tokens: Int,
     output_tokens: Int,
     cost_micro: Int,
+    cached_input_tokens: Int,
+    cache_write_tokens: Int,
   )
 }
 
@@ -71,16 +79,26 @@ pub fn find_charge(
     use input_tokens <- decode.field(1, decode.int)
     use output_tokens <- decode.field(2, decode.int)
     use cost_micro <- decode.field(3, decode.int)
+    use cached_input_tokens <- decode.field(4, decode.int)
+    use cache_write_tokens <- decode.field(5, decode.int)
     decode.success(FindChargeRow(
       model_actual:,
       input_tokens:,
       output_tokens:,
       cost_micro:,
+      cached_input_tokens:,
+      cache_write_tokens:,
     ))
   }
 
   "-- The charge of an earlier settlement, read in its own statement.
-select model_actual, input_tokens, output_tokens, cost_micro
+select
+  model_actual,
+  input_tokens,
+  output_tokens,
+  cost_micro,
+  cached_input_tokens,
+  cache_write_tokens
 from usage.charge
 where request_id = $1;
 "

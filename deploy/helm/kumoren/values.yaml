@@ -12,6 +12,12 @@
 #     image, at most a quarter of its input; without it no images and no tool
 #     `view_image`
 #   KUMOREN_INPUT_PRICE, KUMOREN_OUTPUT_PRICE   microdollars per million tokens
+#   KUMOREN_CACHED_INPUT_PRICE, KUMOREN_CACHE_WRITE_PRICE   optional: the prices
+#     of input that the provider read from its prompt cache and wrote into it;
+#     without one that input costs KUMOREN_INPUT_PRICE
+#   KUMOREN_PROMPT_CACHE   optional: cache_control for a route that takes such
+#     marks, as Anthropic does; both cache prices are then required. A provider
+#     that caches by itself needs none
 #   KUMOREN_MODEL_URL   OpenAI-compatible base URL, such as https://gateway/v1
 #   KUMOREN_MODEL_KEY, KUMOREN_MODEL_TIMEOUT_SECONDS   its key; at most 600
 #   KUMOREN_MAX_OUTPUT_TOKENS, KUMOREN_BUDGET_MICRO, KUMOREN_TURN_LIMIT_MICRO
@@ -19,7 +25,7 @@
 #     start
 #   KUMOREN_CONTEXT_TOKENS   context of the model with its answer; a byte is a token
 #   KUMOREN_TURN_REQUEST_LIMIT   model requests of one turn
-#   KUMOREN_CLAIM_SECONDS   optional, 3 to 900, 60 without it: how long a turn stays
+#   KUMOREN_CLAIM_SECONDS   optional, 3 to 900, 20 without it: how long a turn stays
 #     with a silent engine
 #   KUMOREN_UI_DIR   set by the image: the web interface under /app
 #   KUMOREN_SEND_URL   optional: the receiver of the tool `send`; without it no tool
@@ -32,6 +38,9 @@
 #     hub asks the provider about people who are away. After a change of it each
 #     person signs in once before work starts without their browser
 #   LAUNCHER_TOKEN   only with launcher.enabled: one more such random value
+#   KUMOREN_MCP_SECRET, KUMOREN_MCP_SESSION_KEY   only with mcp.enabled: two more
+#     such random values, the second of 64 hexadecimal digits. The first encrypts
+#     the keys of MCP servers: without it they cannot be read again
 # The chart never takes a secret as a value: Helm would keep it in its history.
 secret: kumoren
 
@@ -50,6 +59,11 @@ images:
   sandbox: kumoren-sandbox:dev
   # Someone else's proxy, MIT: github.com/stripe/smokescreen.
   egress: ghcr.io/stripe/smokescreen:v1.0.1@sha256:e62052a184ce5ef97c32b00a32583fc5376d4ca5d9ec941cf9a4566eef0556e8
+  # With mcp.enabled. Someone else's gateway to MCP servers, Apache-2.0:
+  # github.com/agentgateway/agentgateway. The second makes its certificates, it is
+  # the image of OpenShell, Apache-2.0: github.com/ai-openshell/openshell.
+  mcpGateway: ghcr.io/agentgateway/agentgateway:v1.8.1@sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695
+  mcpCertificates: quay.io/ai-openshell/gateway:0.1.11@sha256:bd9d96fe8c9dd178028e74a99f9212fc00098123bae238a25d340ad9426b646e
   pullPolicy: IfNotPresent
   # Names of Secrets with registry passwords.
   pullSecrets: []
@@ -96,6 +110,13 @@ hub:
     # client and the people must be allowed to use it (in Keycloak the role
     # offline_access). See docs/adr/0022-background-start-check-and-revocation.md
     scopes: []
+  # One trace for each ended turn, as OTLP over HTTP in JSON, such as
+  # http://collector:4318/v1/traces. Without an address nothing is sent. With
+  # texts the receiver also gets questions, answers, arguments and results
+  # (docs/adr/0009-observability-and-evals.md).
+  traces:
+    url: ""
+    texts: false
   # A ConfigMap with the two reports to compare, under the keys reportKeys names.
   # The hub reads them at start. Without reports it runs the personal agent. A
   # report is stored once under its key without .json: changed text needs a new
@@ -110,6 +131,20 @@ hub:
   resources:
     requests: {cpu: 100m, memory: 128Mi}
     limits: {memory: 512Mi}
+
+# Calls of MCP servers (docs/adr/0006-mcp-hub.md). The gateway runs
+# in the pod of each hub and talks to it over mutual TLS with certificates that
+# the pod makes for itself when it starts. A NetworkPolicy then lets other pods
+# reach only the HTTP port of the hub, so the network plugin must enforce it.
+# Publish servers in the pod of the hub:
+#   /app/entrypoint.sh run server publish local company NAME FILE
+# hub.extraCertificates does not apply to the gateway, so an MCP server with a
+# certificate of a private authority cannot be called yet.
+mcp:
+  enabled: false
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {memory: 256Mi}
 
 # The proxy of the sandboxes. It runs with launcher.enabled.
 egress:

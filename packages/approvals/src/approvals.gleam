@@ -146,9 +146,7 @@ pub fn request(
 /// Stores the first valid answer. `action_digest` names the action that the
 /// person saw.
 ///
-/// `person` is an identity that the hub has already verified. This module only
-/// checks that they are among the approvers of the request; the full rights of
-/// users are issue #56 and are not checked here.
+/// The hub has verified `person`. Here they only have to be one of the approvers.
 pub fn decide(
   store: Store,
   request_id request_id: String,
@@ -216,10 +214,9 @@ pub fn use_for_send(
   use_once(store, request_id:, turn_id:, tool:, arguments:)
 }
 
-/// Uses the yes for a list of calls and gives each of them a yes of its own, of
-/// the same person, which `use_for_send` takes and which lasts as long as the
-/// question could. In the transaction of the caller, as there. A call is the id
-/// of its request, its tool and its arguments.
+/// Uses the yes for a list of calls and gives each of them one of the same person,
+/// which `use_for_send` takes and which lasts as long as the question could, in the
+/// transaction of the caller. A call is its request id, tool and arguments.
 pub fn use_for_list(
   tx: pog.Connection,
   request_id: String,
@@ -230,6 +227,18 @@ pub fn use_for_list(
 ) -> Result(Nil, Refusal) {
   let store = adapters.allowing(tx, turn_id, calls)
   use_once(store, request_id:, turn_id:, tool:, arguments:)
+}
+
+/// Gives one call of a plan such a yes. The one for the plan was used up as for a
+/// list without calls. When it is too old, nothing is written: look for the question.
+pub fn allow_step(
+  db: pog.Connection,
+  plan_id: String,
+  turn_id: String,
+  call: #(String, String, String),
+) -> Result(Nil, Refusal) {
+  send_postgres.allow_step(db, plan_id, turn_id, call)
+  |> result.map_error(store_error_to_refusal)
 }
 
 /// `None` when the yes for this call was never used, so nothing was sent.
@@ -323,9 +332,8 @@ pub fn cancel(
   |> result.map_error(store_error_to_refusal)
 }
 
-/// Takes back every question that is open or approved and unused, so that no
-/// later yes and no `use_once` permits anything. The answer is how many. For a
-/// restored database, by the installation itself: this checks no turn.
+/// Takes back every question that is open or approved and unused, for a restored
+/// database: this checks no turn. The answer is how many.
 pub fn cancel_all(db: pog.Connection) -> Result(Int, Refusal) {
   cancel_all_postgres.cancel_all(db) |> result.map_error(store_error_to_refusal)
 }

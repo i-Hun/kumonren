@@ -1,4 +1,4 @@
-//// Slice: keeps the key of a server for the address that it has now.
+//// Slice: keeps the shared key of a server for the address that it has now.
 
 import gleam/bool
 import gleam/list
@@ -27,6 +27,8 @@ pub type Refusal {
   InvalidValue
   /// It is not in this scope, is switched off or has no published text.
   NoSuchServer
+  /// Its text says that each person has a key of their own.
+  PersonalKeys
   NotSealed
   Store(ports.StoreError)
 }
@@ -54,11 +56,22 @@ pub fn handle(
     Some(offered.Readable(server)) -> Ok(server)
     Some(offered.Unreadable(_)) | None -> Error(NoSuchServer)
   })
+  use _ <- result.try(case server.key {
+    catalog.Shared -> Ok(Nil)
+    catalog.Personal(_) -> Error(PersonalKeys)
+  })
   use sealed <- result.try(
-    vault.seal(keys.vault, command.server, header, server.url, command.value)
+    vault.seal(
+      keys.vault,
+      command.server,
+      vault.Everybody,
+      header,
+      server.url,
+      command.value,
+    )
     |> result.replace_error(NotSealed),
   )
-  keys.keep(sealed, entry, command.person)
+  keys.keep(sealed, None, entry, command.person)
   |> result.replace(sealed.url)
   |> result.map_error(Store)
 }

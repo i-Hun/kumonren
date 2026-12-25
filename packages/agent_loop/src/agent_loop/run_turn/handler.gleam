@@ -165,7 +165,8 @@ fn send_request(
     Error(ports.Denied("budget_exhausted" as code))
     | Error(ports.Denied("turn_limit_reached" as code))
     | Error(ports.Denied("person_limit_reached" as code))
-    | Error(ports.Denied("team_limit_reached" as code)) -> #(
+    | Error(ports.Denied("team_limit_reached" as code))
+    | Error(ports.Denied("key_limit_reached" as code)) -> #(
       domain.BudgetExhausted(code),
       state,
     )

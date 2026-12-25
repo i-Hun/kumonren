@@ -1,0 +1,25 @@
+import type { components, paths } from '~/types/api'
+
+type Schemas = components['schemas']
+
+export type Conversation =
+  paths['/api/v1/sessions/{name}']['get']['responses'][200]['content']['application/json']
+export type Agents = paths['/api/v1/agents']['get']['responses'][200]['content']['application/json']
+export type SignInWay =
+  paths['/api/v1/sign-in']['get']['responses'][200]['content']['application/json']
+export type Person = Schemas['Person']
+export type Message = Schemas['Message']
+export type Turn = NonNullable<Schemas['Turn']>
+export type Step = Schemas['Step']
+export type Cost = Schemas['Cost']
+export type Approval = Schemas['Approval']
+export type Question = Schemas['Question']
+export type TurnEvent = Schemas['TurnEvent']
+export type ChatFile = Schemas['File']
+export type Decision = 'approve' | 'deny'
+
+/** Which conversation: with the personal agent, or with the agent of a team. */
+export interface Address {
+  team: string | null
+  name: string
+}

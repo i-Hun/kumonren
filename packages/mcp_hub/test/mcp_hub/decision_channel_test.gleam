@@ -20,7 +20,7 @@ const check_request = "/agentgateway.dev.ext_mcp.ExtMcp/CheckRequest"
 
 fn channel(
   files: String,
-  scopes: fn(String) -> Result(List(String), mcp_hub.CallerRefusal),
+  caller: fn(String) -> Result(#(String, List(String)), mcp_hub.CallerRefusal),
 ) -> ChildSpecification(Nil) {
   mcp_hub.decision_channel(
     catalog_support.store(),
@@ -30,7 +30,7 @@ fn channel(
     authority: files <> "/ca.crt",
     certificate: files <> "/hub.crt",
     key: files <> "/hub.key",
-    scopes:,
+    caller:,
     approve: fn(_, _, _, _) { Ok(ports.NotApproved) },
     report: fn(_) { Nil },
   )
@@ -49,7 +49,7 @@ fn started(
   let child =
     channel(files, fn(token) {
       process.send(seen, token)
-      Ok([])
+      Ok(#("ada", []))
     })
   let assert Ok(tree) =
     supervisor.new(supervisor.OneForOne)
@@ -144,7 +144,7 @@ fn without_a_certificate() -> String {
 }
 
 pub fn without_its_files_the_channel_does_not_start_test() -> Nil {
-  let child = channel("/nowhere", fn(_) { Ok([]) })
+  let child = channel("/nowhere", fn(_) { Ok(#("ada", [])) })
   process.trap_exits(True)
   let assert Error(_) =
     supervisor.new(supervisor.OneForOne)

@@ -4,8 +4,9 @@ import gleam/bool
 import gleam/result
 import mcp_hub/catalog
 import mcp_hub/ports
+import mcp_hub/server_text
 
-/// `body` is the text that `catalog.read` takes. The caller has checked the
+/// `body` is the text that `server_text.read` takes. The caller has checked the
 /// right of the person.
 pub type Command {
   Command(scope: String, name: String, body: String, person: String)
@@ -28,9 +29,9 @@ pub fn handle(
   use <- bool.guard(!catalog.valid_name(name), Error(InvalidServerName))
   use <- bool.guard(scope == "", Error(InvalidServer("scope is empty")))
   use _ <- result.try(
-    catalog.read(body)
+    server_text.read(body)
     |> result.map_error(fn(problem) {
-      InvalidServer(catalog.problem_to_string(problem))
+      InvalidServer(server_text.problem_to_string(problem))
     }),
   )
   store.publish(catalog.Entry(name:, scope:), body, person)

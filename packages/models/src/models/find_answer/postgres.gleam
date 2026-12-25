@@ -3,6 +3,7 @@
 
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import models/domain
 import models/find_answer/sql
 import models/ports
 import pog
@@ -39,6 +40,10 @@ pub fn find(
           output: row.output,
           input_tokens: row.input_tokens,
           output_tokens: row.output_tokens,
+          cache: domain.Cache(
+            read_tokens: row.cached_input_tokens,
+            write_tokens: row.cache_write_tokens,
+          ),
         )),
       )
     _ -> Error(ports.AnswersFailed(detail: "expected at most one answer"))

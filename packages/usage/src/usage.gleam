@@ -4,7 +4,7 @@
 //// cannot import this file.
 
 import gleam/list
-import gleam/option.{type Option, None, Some}
+import gleam/option.{type Option}
 import gleam/result
 import pog
 import storage
@@ -26,6 +26,7 @@ import usage/reserve/handler as reserve_handler
 import usage/reserve/postgres as reserve_postgres
 import usage/set_budget/handler as set_budget_handler
 import usage/set_limit/handler as set_limit_handler
+import usage/set_limit/postgres as set_limit_postgres
 import usage/settle/handler as settle_handler
 
 /// Why nothing was written or permitted.
@@ -136,6 +137,13 @@ pub fn admission_in(store: Store, tx: pog.Connection) -> Store {
   )
 }
 
+/// Sets a limit in the transaction of the caller, who writes the action log.
+pub fn limits_in(store: Store, tx: pog.Connection) -> Store {
+  ports.Store(..store, set_limit: fn(account, period, limit_micro) {
+    set_limit_postgres.set_in(tx, account, period, limit_micro)
+  })
+}
+
 /// Creates the budget or changes its limit. What is spent stays.
 pub fn set_budget(
   store: Store,
@@ -143,10 +151,8 @@ pub fn set_budget(
   period period: String,
   limit_micro limit_micro: Int,
 ) -> Result(Nil, Refusal) {
-  set_budget_handler.handle(
-    store,
-    set_budget_handler.Command(account:, period:, limit_micro:),
-  )
+  set_budget_handler.Command(account:, period:, limit_micro:)
+  |> set_budget_handler.handle(store, _)
   |> result.map_error(store_error_to_refusal)
 }
 
@@ -157,10 +163,8 @@ pub fn set_limit(
   period period: String,
   limit_micro limit_micro: Option(Int),
 ) -> Result(Nil, Refusal) {
-  set_limit_handler.handle(
-    store,
-    set_limit_handler.Command(account:, period:, limit_micro:),
-  )
+  set_limit_handler.Command(account:, period:, limit_micro:)
+  |> set_limit_handler.handle(store, _)
   |> result.map_error(store_error_to_refusal)
 }
 
@@ -180,22 +184,20 @@ pub fn reserve(
   turn_request_limit turn_request_limit: Int,
   shares shares: List(String),
 ) -> Result(Outcome, Refusal) {
-  reserve_handler.handle(
-    store,
-    reserve_handler.Command(
-      request_id:,
-      turn_id:,
-      account:,
-      period:,
-      route:,
-      request_digest:,
-      price_version:,
-      maximum_micro:,
-      turn_limit_micro:,
-      turn_request_limit:,
-      shares:,
-    ),
+  reserve_handler.Command(
+    request_id:,
+    turn_id:,
+    account:,
+    period:,
+    route:,
+    request_digest:,
+    price_version:,
+    maximum_micro:,
+    turn_limit_micro:,
+    turn_request_limit:,
+    shares:,
   )
+  |> reserve_handler.handle(store, _)
   |> result.map(outcome)
   |> result.map_error(store_error_to_refusal)
 }
@@ -227,18 +229,20 @@ pub fn settle(
   model_actual model_actual: String,
   input_tokens input_tokens: Int,
   output_tokens output_tokens: Int,
+  cached_input_tokens cached_input_tokens: Int,
+  cache_write_tokens cache_write_tokens: Int,
   cost_micro cost_micro: Int,
 ) -> Result(Outcome, Refusal) {
-  settle_handler.handle(
-    store,
-    settle_handler.Command(
-      request_id:,
-      model_actual:,
-      input_tokens:,
-      output_tokens:,
-      cost_micro:,
-    ),
+  settle_handler.Command(
+    request_id:,
+    model_actual:,
+    input_tokens:,
+    output_tokens:,
+    cached_input_tokens:,
+    cache_write_tokens:,
+    cost_micro:,
   )
+  |> settle_handler.handle(store, _)
   |> result.map(outcome)
   |> result.map_error(store_error_to_refusal)
 }
@@ -278,7 +282,12 @@ pub fn budget(
   period period: String,
 ) -> Result(Option(Budget), storage.Failure) {
   read_budget_postgres.budget(db, account, period)
-  |> result.map(domain_budget_to_public)
+  |> result.map(
+    option.map(_, fn(budget) {
+      let domain.Budget(limit_micro:, reserved_micro:, settled_micro:) = budget
+      Budget(limit_micro:, reserved_micro:, settled_micro:)
+    }),
+  )
 }
 
 /// Whether nothing is left to spend: of the budget, or of the limit of one of
@@ -314,6 +323,10 @@ pub fn limits(db: pog.Connection) -> Result(List(Limit), storage.Failure) {
   )
 }
 
+/// `#(account, limit_micro, used_micro)` of these accounts in a period, without
+/// those that have no limit.
+pub const used = read_limits_postgres.used
+
 /// What was spent, from the settled and the sent requests. By account, a
 /// request counts for each of its shares, and `not recorded` has those without.
 pub fn spend(
@@ -325,12 +338,9 @@ pub fn spend(
     ByModel -> read_spend_postgres.by_model(db)
     ByTurn -> read_spend_postgres.by_turn(db)
   }
-  result.map(
-    rows,
-    list.map(_, fn(row) {
-      Spend(row.key, row.requests, row.settled_micro, row.unsettled_micro)
-    }),
-  )
+  use rows <- result.map(rows)
+  use row <- list.map(rows)
+  Spend(row.key, row.requests, row.settled_micro, row.unsettled_micro)
 }
 
 /// Requests that hold money and were not sent for this long, oldest first.
@@ -353,14 +363,6 @@ pub fn unsettled(
       )
     }),
   )
-}
-
-fn domain_budget_to_public(budget: Option(domain.Budget)) -> Option(Budget) {
-  case budget {
-    Some(domain.Budget(limit_micro:, reserved_micro:, settled_micro:)) ->
-      Some(Budget(limit_micro:, reserved_micro:, settled_micro:))
-    None -> None
-  }
 }
 
 fn outcome(step: domain.Step) -> Outcome {

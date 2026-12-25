@@ -22,6 +22,7 @@ fn with_file(run: fn(settings.Settings, identity.SigningKey) -> Nil) -> Nil {
       gateway_config: directory <> "/config.json",
       host: "hub.internal",
       gateway_url: "http://gateway:3000",
+      callback: None,
     ),
     key,
   )
@@ -32,14 +33,14 @@ fn with_file(run: fn(settings.Settings, identity.SigningKey) -> Nil) -> Nil {
 fn body(host: String) -> String {
   "{\"url\":\"http://"
   <> host
-  <> "/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"d\",\"tools\":[{\"name\":\"find\",\"description\":\"d\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"}]}"
+  <> "/mcp\",\"protocol\":\"2026-07-28\",\"key\":\"shared\",\"description\":\"d\",\"tools\":[{\"name\":\"find\",\"description\":\"d\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"}]}"
 }
 
 pub fn the_file_follows_the_catalog_test() -> Nil {
   use db <- support.with_database
   use settings, key <- with_file
   let catalog = mcp_hub.catalog(db)
-  let keys = mcp_hub.keys(db, settings.vault)
+  let keys = mcp_hub.keys(db, settings.vault, mcp_hub.ask_provider)
   let pass = fn(catalog) {
     gateway_file.pass(settings, key, catalog, keys, fn(_) { Nil })
   }

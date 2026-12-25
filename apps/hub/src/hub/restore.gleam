@@ -1,10 +1,11 @@
 //// What the operator does so that a restored database is safe to run. A backup
 //// is older than the world: it holds rights that were taken away since,
-//// signed-in browsers, unused approvals, MCP servers that were switched off since
-//// and turns that may have sent something already. `rights-now` writes down the
-//// newest rights of a running installation, and `restored` runs before any hub or
-//// engine starts.
+//// signed-in browsers, revoked keys of programs, unused approvals, MCP servers
+//// that were switched off since and turns that may have sent something
+//// already. `rights-now` writes down the newest rights of a running
+//// installation, and `restored` runs before any hub or engine starts.
 
+import api_keys
 import approvals
 import gleam/int
 import gleam/list
@@ -56,6 +57,10 @@ pub type Failure {
   MattermostNotRestored(mattermost.Failure)
   /// `mcp_hub` has no public type for what its store says here.
   ServersNotSwitchedOff(detail: String)
+  /// Those of programs.
+  KeysNotRevoked(api_keys.Trouble)
+  /// Those of people for MCP servers.
+  PersonKeysNotDeleted(storage.Failure)
   NotCommitted(storage.Failure)
 }
 
@@ -85,8 +90,10 @@ pub fn failure_to_string(failure: Failure) -> String {
     PeopleNotReached(refusal) -> string.inspect(refusal)
     ApprovalsNotCancelled(refusal) -> string.inspect(refusal)
     MattermostNotRestored(failure) -> string.inspect(failure)
-    OperationsNotFinished(failure) | NotCommitted(failure) ->
-      string.inspect(failure)
+    KeysNotRevoked(trouble) -> string.inspect(trouble)
+    OperationsNotFinished(failure)
+    | PersonKeysNotDeleted(failure)
+    | NotCommitted(failure) -> string.inspect(failure)
   }
 }
 
@@ -148,6 +155,10 @@ pub fn restored(
   use signed_out <- result.try(
     people.sign_everyone_out(db) |> result.map_error(PeopleNotReached),
   )
+  // Nobody knows which of them their owners revoked since the backup.
+  use program_keys <- result.try(
+    api_keys.revoke_every(db) |> result.map_error(KeysNotRevoked),
+  )
   use cancelled <- result.try(
     approvals.cancel_all(db) |> result.map_error(ApprovalsNotCancelled),
   )
@@ -163,11 +174,15 @@ pub fn restored(
     mattermost.restored(db, overlap_ms: inbox.overlap_ms)
     |> result.map_error(MattermostNotRestored),
   )
-  use servers <- result.map(
+  use servers <- result.try(
     mcp_hub.catalog(db).switch_all_off()
     |> result.map_error(fn(error) {
       ServersNotSwitchedOff(string.inspect(error))
     }),
+  )
+  use keys <- result.map(
+    mcp_hub.person_keys.forget_all(db)
+    |> result.map_error(PersonKeysNotDeleted),
   )
   [
     withdrawn,
@@ -176,6 +191,7 @@ pub fn restored(
       <> " browser sessions ended, "
       <> int.to_string(signed_out.people)
       <> " people have to sign in again",
+    "api keys: " <> int.to_string(program_keys) <> " revoked",
     "approvals: " <> int.to_string(cancelled) <> " cancelled",
     "turns: " <> int.to_string(ended) <> " ended",
     "sandbox operations: " <> int.to_string(finished) <> " finished",
@@ -186,7 +202,11 @@ pub fn restored(
       <> " accounts unlinked, "
       <> int.to_string(bot.posts)
       <> " posts closed",
-    "mcp servers: " <> int.to_string(servers) <> " switched off",
+    "mcp servers: "
+      <> int.to_string(servers)
+      <> " switched off, "
+      <> int.to_string(keys)
+      <> " keys of people deleted",
   ]
   |> string.join("\n")
 }

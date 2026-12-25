@@ -538,8 +538,7 @@ pub fn without_the_store_of_keys_nothing_is_sent_test() -> Nil {
   use hub, seen <- with_older_server
   let #(_, turn) = send_support.claimed(hub.context)
   let assert option.Some(tools) = hub.context.mcp
-  let assert Ok(vault) = mcp_hub.vault(string.repeat("s", 32))
-  let keys = mcp_hub.keys(support.nowhere(), vault)
+  let keys = tools_support.keys(support.nowhere())
   let mcp = option.Some(McpTools(..tools, keys:))
   let hub = tools_support.Hub(..hub, context: Context(..hub.context, mcp:))
   assert tools_support.call(hub, turn, "c1", "find", "{}")

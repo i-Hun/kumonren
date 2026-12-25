@@ -15,7 +15,12 @@ import gleam/list
 import mist
 
 const sandbox =
-  hub_client.Sandbox(url: "http://launcher", name: "local", key: "sandbox-key")
+  hub_client.Sandbox(
+    url: "http://launcher",
+    name: "local",
+    key: "sandbox-key",
+    home: hub_client.Kept,
+  )
 
 /// Gives the replies one after another and keeps the calls.
 fn replying(

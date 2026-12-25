@@ -65,6 +65,7 @@ fn cap_code(error: ports.MeterError) -> Option(String) {
     ports.BudgetExhausted -> Some("budget_exhausted")
     ports.PersonLimitReached -> Some("person_limit_reached")
     ports.TeamLimitReached -> Some("team_limit_reached")
+    ports.KeyLimitReached -> Some("key_limit_reached")
     ports.TurnLimitReached -> Some("turn_limit_reached")
     ports.TurnRequestsExhausted -> Some("turn_request_limit_reached")
     ports.AdmissionDenied(..)
@@ -134,6 +135,8 @@ fn settle(
     model_actual: measured.model_actual,
     input_tokens: measured.input_tokens,
     output_tokens: measured.output_tokens,
+    cached_input_tokens: measured.cache.read_tokens,
+    cache_write_tokens: measured.cache.write_tokens,
     cost_micro: measured.cost_micro,
   )
   |> result.map(step)
@@ -155,6 +158,7 @@ fn meter_error(refusal: usage.Refusal) -> ports.MeterError {
     usage.BudgetExhausted -> ports.BudgetExhausted
     usage.LimitReached(account: "person/" <> _) -> ports.PersonLimitReached
     usage.LimitReached(account: "team/" <> _) -> ports.TeamLimitReached
+    usage.LimitReached(account: "key/" <> _) -> ports.KeyLimitReached
     usage.LimitReached(account:) ->
       ports.MeterRefused(detail: "limit of " <> account)
     usage.TurnLimitReached -> ports.TurnLimitReached

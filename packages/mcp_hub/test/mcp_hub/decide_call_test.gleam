@@ -32,13 +32,13 @@ fn bytes(hex: String) -> BitArray {
   bytes
 }
 
-/// The holder of `tok` works for the sales team and the company.
+/// `ada`, who holds `tok`, is in the sales team and the company.
 fn calls() -> ports.Calls {
   ports.Calls(
-    scopes: fn(token) {
+    caller: fn(token) {
       case token {
-        "tok" -> Ok(catalog_support.everything)
-        "bob" -> Ok(["installation"])
+        "tok" -> Ok(#("ada", catalog_support.everything))
+        "bob" -> Ok(#("bob", ["installation"]))
         "old" -> Error(ports.TurnOver)
         "db down" -> Error(ports.CallUndecided)
         "defect" -> Error(ports.CallDefect("secret detail"))
@@ -50,7 +50,7 @@ fn calls() -> ports.Calls {
     approve: fn(_, _, _, mode) {
       case mode {
         catalog.Allow -> Ok(ports.Approved)
-        catalog.Ask -> Ok(ports.NotApproved)
+        catalog.Ask | catalog.AskAlone -> Ok(ports.NotApproved)
       }
     },
   )
@@ -74,6 +74,16 @@ fn question(
     protobuf.texts(1, servers),
     protobuf.text(2, method),
     protobuf.bytes(3, metadata([#("token", token), #("routes", routes)])),
+    protobuf.text(4, params),
+  ])
+}
+
+/// The same from a gateway with these places.
+fn call_of_crm(params: String, routes: String) -> BitArray {
+  protobuf.message([
+    protobuf.text(1, "crm"),
+    protobuf.text(2, "tools/call"),
+    protobuf.bytes(3, metadata([#("token", "tok"), #("routes", routes)])),
     protobuf.text(4, params),
   ])
 }
@@ -111,7 +121,7 @@ const yes_with_key =
   "0a00221b0a190a0d617574686f72697a6174696f6e1208426561726572206b"
 
 const notes =
-  "{\"url\":\"http://notes/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"d\",\"tools\":[{\"name\":\"find\",\"description\":\"d\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"}]}"
+  "{\"url\":\"http://notes/mcp\",\"protocol\":\"2026-07-28\",\"key\":\"shared\",\"description\":\"d\",\"tools\":[{\"name\":\"find\",\"description\":\"d\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"}]}"
 
 pub fn a_free_tool_passes_with_the_key_of_its_server_test() -> Nil {
   assert question(["crm"], "tools/call", find, "tok") |> ask
@@ -123,7 +133,7 @@ pub fn a_free_tool_passes_with_the_key_of_its_server_test() -> Nil {
       entries: fn() { Ok([Entry("crm", "installation")]) },
       body: fn(_) { Ok(Some(notes)) },
     )
-  let keys = ports.Keys(..calls().keys, find: fn(_) { Ok(None) })
+  let keys = ports.Keys(..calls().keys, find: fn(_, _) { Ok(None) })
   assert ask_with(
       ports.Calls(..calls(), catalog:, keys:),
       bytes(known_question),
@@ -215,7 +225,7 @@ pub fn a_token_that_proves_nothing_is_a_no_test() -> Nil {
 /// A key that cannot be read now is not "no key".
 pub fn without_the_store_of_keys_nothing_passes_test() -> Nil {
   let keys =
-    ports.Keys(..calls().keys, find: fn(_) { Error(ports.StoreUnavailable) })
+    ports.Keys(..calls().keys, find: fn(_, _) { Error(ports.StoreUnavailable) })
   assert ask_with(
       ports.Calls(..calls(), keys:),
       question(["crm"], "tools/call", find, "tok"),
@@ -226,15 +236,7 @@ pub fn without_the_store_of_keys_nothing_passes_test() -> Nil {
 /// The catalog has a new address and the gateway still sends to the last one:
 /// neither the key nor the arguments may go there.
 pub fn a_gateway_with_an_old_address_gets_a_no_test() -> Nil {
-  let with = fn(routes) {
-    protobuf.message([
-      protobuf.text(1, "crm"),
-      protobuf.text(2, "tools/call"),
-      protobuf.bytes(3, metadata([#("token", "tok"), #("routes", routes)])),
-      protobuf.text(4, find),
-    ])
-    |> ask
-  }
+  let with = fn(routes) { ask(call_of_crm(find, routes)) }
   assert with(routes) == Ok(bytes(yes_with_key))
   assert with("crm=https://old.example/mcp") == no("try_again")
   assert with("crm=https://crm.example/old") == no("try_again")
@@ -276,7 +278,7 @@ pub fn a_server_with_sessions_gets_no_key_with_the_yes_test() -> Nil {
     == #(Ok(yes), Error(Nil))
   assert with(catalog_support.keys("http://mail:8080/old"))
     == #(no("internal"), Ok("the key of server mail is for another address"))
-  let none = ports.Keys(..calls().keys, find: fn(_) { Ok(None) })
+  let none = ports.Keys(..calls().keys, find: fn(_, _) { Ok(None) })
   assert with(none) == #(Ok(yes), Error(Nil))
 }
 
@@ -317,4 +319,42 @@ pub fn a_result_passes_and_other_procedures_do_not_exist_test() -> Nil {
   let other = fn(path) { ext_mcp.answer(calls(), fn(_) { Nil }, path, <<>>) }
   assert other(check_response) == Ok(yes)
   assert other("/agentgateway.dev.ext_mcp.ExtMcp/Other") == Error(12)
+}
+
+/// The shared key of `crm` is there too.
+pub fn a_person_calls_with_their_own_key_or_not_at_all_test() -> Nil {
+  let asked = process.new_subject()
+  let personal = catalog_support.personal(catalog_support.crm)
+  let at = fn(person, routes) {
+    let calls =
+      ports.Calls(
+        ..calls(),
+        caller: fn(_) { Ok(#(person, catalog_support.everything)) },
+        catalog: catalog_support.store_of([#("crm", personal)]),
+        approve: fn(_, _, _, _) {
+          process.send(asked, person)
+          Ok(ports.Approved)
+        },
+      )
+    ask_with(calls, call_of_crm(delete, routes))
+  }
+  let as_ = at(_, "crm=personal:https://crm.example/mcp")
+  let key = fn(value) {
+    protobuf.message([
+      protobuf.text(1, "authorization"),
+      protobuf.text(2, value),
+    ])
+    |> protobuf.bytes(1, _)
+    |> protobuf.bytes(4, _)
+  }
+  let with = fn(value) { Ok(<<yes:bits, key(value):bits>>) }
+  assert as_("ada") == with("Bearer ada")
+  assert as_("bob") == with("Bearer bob")
+  assert process.receive(asked, 0) == Ok("ada")
+  assert process.receive(asked, 0) == Ok("bob")
+  // The yes of a person is not used up for a call that cannot go out.
+  assert as_("eve") == no("not_connected")
+  // This gateway still sends the shared key.
+  assert at("ada", routes) == no("try_again")
+  assert process.receive(asked, 0) == Error(Nil)
 }

@@ -1,5 +1,5 @@
 //// How the key of a server is kept: encrypted with a secret that only the hub
-//// has, and bound to its server, its header and the address it is for.
+//// has, and bound to its server, its owner, its header and the address it is for.
 
 import ffi
 import gleam/bit_array
@@ -15,9 +15,20 @@ pub opaque type Vault {
   Vault(key: fn() -> BitArray)
 }
 
+pub type Owner {
+  Everybody
+  Person(id: String)
+}
+
 /// What stands in the table.
 pub type Sealed {
-  Sealed(server: String, header: String, url: String, bytes: BitArray)
+  Sealed(
+    server: String,
+    owner: Owner,
+    header: String,
+    url: String,
+    bytes: BitArray,
+  )
 }
 
 /// Why there is no vault.
@@ -38,6 +49,9 @@ pub type OpenError {
 }
 
 const secret_bytes = 32
+
+/// Where the key of a person stands. OAuth asks for this header.
+pub const personal_header = "authorization"
 
 const value_limit = 8192
 
@@ -66,34 +80,44 @@ pub fn vault(secret: String) -> Result(Vault, VaultError) {
   Ok(Vault(fn() { key }))
 }
 
-/// Bound to all three texts: with another server, header or address it does not
+/// Bound to its server, owner, header and address: with another one it does not
 /// open.
 pub fn seal(
   vault: Vault,
   server: String,
+  owner: Owner,
   header: String,
   url: String,
   value: String,
 ) -> Result(Sealed, SealError) {
-  ffi.aes_seal(<<value:utf8>>, vault.key(), about(server, header, url))
-  |> result.replace_error(Nil)
-  |> result.map(Sealed(server:, header:, url:, bytes: _))
+  ffi.aes_seal(<<value:utf8>>, vault.key(), about(server, owner, header, url))
+  |> result.map(Sealed(server:, owner:, header:, url:, bytes: _))
   |> result.replace_error(NotSealed)
 }
 
-/// Fails for another secret, and for a row that was changed by hand.
+/// Fails for another secret, and for a row that was changed by hand: the key of
+/// one person does not open as that of another one.
 pub fn open(vault: Vault, sealed: Sealed) -> Result(String, OpenError) {
-  let Sealed(server:, header:, url:, bytes:) = sealed
-  ffi.aes_open(bytes, vault.key(), about(server, header, url))
+  let Sealed(server:, owner:, header:, url:, bytes:) = sealed
+  ffi.aes_open(bytes, vault.key(), about(server, owner, header, url))
   |> result.replace_error(NotOpened)
   |> result.try(fn(value) {
     bit_array.to_string(value) |> result.replace_error(NotText)
   })
 }
 
-/// None of the three has a line break.
-fn about(server: String, header: String, url: String) -> BitArray {
-  <<server:utf8, "\n":utf8, header:utf8, "\n":utf8, url:utf8>>
+/// Only the id of a person, the last part, could have a line break.
+fn about(
+  server: String,
+  owner: Owner,
+  header: String,
+  url: String,
+) -> BitArray {
+  let place = server <> "\n" <> header <> "\n" <> url
+  case owner {
+    Everybody -> <<place:utf8>>
+    Person(id:) -> <<place:utf8, "\n":utf8, id:utf8>>
+  }
 }
 
 /// Lower-case letters, digits, `-` and `_`, and no header that HTTP or MCP

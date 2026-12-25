@@ -102,7 +102,16 @@ pub fn a_reply_cut_at_any_byte_is_the_same_test() -> Nil {
     <> chunk(route, "", usage)
     <> done
   let expected =
-    Ok(Reply(route, "Привет, мир 😀", "private", [], reply.Stopped, 5, 7))
+    Ok(Reply(
+      route,
+      "Привет, мир 😀",
+      "private",
+      [],
+      reply.Stopped,
+      5,
+      7,
+      domain.no_cache,
+    ))
   let bytes = <<source:utf8>>
   let size = bit_array.byte_size(bytes)
   list.each(list.repeat(Nil, size) |> list.index_map(fn(_, at) { at }), fn(at) {
@@ -164,9 +173,10 @@ pub fn usage_may_come_in_any_chunk_or_not_at_all_test() -> Nil {
 }
 
 pub fn either_mark_ends_a_reply_test() -> Nil {
-  let expected = Ok(Reply(route, "a", "", [], reply.Stopped, 0, 0))
+  let expected =
+    Ok(Reply(route, "a", "", [], reply.Stopped, 0, 0, domain.no_cache))
   assert read_text(said("a") <> finished("length")).outcome
-    == Ok(Reply(route, "a", "", [], reply.Cut, 0, 0))
+    == Ok(Reply(route, "a", "", [], reply.Cut, 0, 0, domain.no_cache))
   assert read_text(said("a") <> done).outcome == expected
   assert read_text(said("a") <> "data: [DONE]").outcome == expected
   // What was cut off after the mark is not a part of the text.
@@ -206,7 +216,7 @@ pub fn a_broken_chunk_loses_the_reply_test() -> Nil {
 pub fn an_absent_error_is_no_error_test() -> Nil {
   let source = said("a") <> chunk(route, "", ",\"error\":null") <> done
   assert read_text(source).outcome
-    == Ok(Reply(route, "a", "", [], reply.Stopped, 0, 0))
+    == Ok(Reply(route, "a", "", [], reply.Stopped, 0, 0, domain.no_cache))
 }
 
 pub fn content_reasoning_and_arguments_count_against_the_limit_test() -> Nil {
@@ -227,6 +237,7 @@ pub fn content_reasoning_and_arguments_count_against_the_limit_test() -> Nil {
       reply.Stopped,
       0,
       0,
+      domain.no_cache,
     ))
   assert read_text(said(half) <> arguments <> said("a") <> done).outcome
     == Error(domain.Lost("reply_too_large"))

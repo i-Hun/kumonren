@@ -38,6 +38,7 @@ pub fn permit(
         | ports.BudgetExhausted
         | ports.PersonLimitReached
         | ports.TeamLimitReached
+        | ports.KeyLimitReached
         | ports.TurnLimitReached
         | ports.TurnRequestsExhausted
         | ports.RequestIdReused

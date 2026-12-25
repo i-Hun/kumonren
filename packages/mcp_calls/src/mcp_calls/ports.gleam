@@ -2,6 +2,7 @@
 //// passes an adapter.
 
 import gleam/option.{type Option}
+import mcp_calls/value.{type Value}
 
 /// Sends headers and a body once: no retry, no redirect. The body of the reply, or
 /// an error when none came.
@@ -47,7 +48,8 @@ pub type Record {
 /// Whether a call was written down now.
 pub type Started {
   StartedNow
-  StartedBefore
+  /// It was started before, or the limit does not allow it.
+  NotStarted
 }
 
 /// Whether the gateway may send a call.
@@ -64,17 +66,76 @@ pub type Closing {
   NotClosed
 }
 
+/// A call to write down.
+pub type Start {
+  Start(
+    turn_id: String,
+    call_id: String,
+    digest: String,
+    /// `None` when its answer must not count as something that the server showed.
+    session_id: Option(String),
+    /// `server/tool`.
+    tool: String,
+    /// The one that the call opens.
+    address: Option(String),
+    /// How many calls of this tool the turn may make.
+    limit: Option(Int),
+  )
+}
+
+/// What a tool answered, and the address that it opened.
+pub type Shown {
+  Shown(address: Option(String), text: String)
+}
+
 /// The records of calls that need no yes. The first texts are the turn and the
 /// call.
 pub type Records {
   Records(
-    /// Writes down a new call. The third text is its digest.
-    start: fn(String, String, String) -> Result(Started, StoreError),
+    /// Writes down a new call that the limit allows.
+    start: fn(Start) -> Result(Started, StoreError),
     find: fn(String, String) -> Result(Option(Record), StoreError),
     /// Whether the gateway may send this call now. The third text is its digest.
     allow: fn(String, String, String) -> Result(Passage, StoreError),
     /// Stores a result in place of a permission.
     close: fn(String, String, String) -> Result(Closing, StoreError),
     store_result: fn(String, String, String) -> Result(Nil, StoreError),
+    /// Keeps the answer to a call that has its record elsewhere.
+    keep_answer: fn(Start, String) -> Result(Nil, StoreError),
+    /// The last answers in a session of the tools of a server.
+    answers: fn(String, String) -> Result(List(Shown), StoreError),
+  )
+}
+
+/// A line of a plan to write down.
+pub type NewStep {
+  NewStep(
+    number: Int,
+    digest: String,
+    /// The places in its answer from which later lines take values.
+    wanted: List(String),
+  )
+}
+
+pub type Step {
+  Step(
+    digest: String,
+    wanted: List(String),
+    /// The line before it is done, or there is none.
+    may_go: Bool,
+  )
+}
+
+/// The lines of plans. The first texts are the turn and the list.
+pub type Steps {
+  Steps(
+    keep: fn(String, String, List(NewStep)) -> Result(Nil, StoreError),
+    find: fn(String, String, Int) -> Result(Option(Step), StoreError),
+    /// The values that were found in the answers of these lines.
+    values: fn(String, String, List(Int)) ->
+      Result(List(#(Int, List(#(String, Value)))), StoreError),
+    /// Ends a line. Whatever ended it first stays.
+    finish: fn(String, String, Int, List(#(String, Value))) ->
+      Result(Nil, StoreError),
   )
 }

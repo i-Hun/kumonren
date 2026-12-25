@@ -238,6 +238,8 @@ pub fn the_texts_of_two_attempts_stay_apart_test() -> Nil {
             output: "{}",
             input_tokens: 1,
             output_tokens: 1,
+            cached_input_tokens: 0,
+            cache_write_tokens: 0,
           ))
         }
       }
@@ -267,6 +269,8 @@ pub fn only_an_answer_of_the_personal_agent_is_shown_test() -> Nil {
         output: "{}",
         input_tokens: 1,
         output_tokens: 1,
+        cached_input_tokens: 0,
+        cache_write_tokens: 0,
       ))
     })
   use database <- support.with_database

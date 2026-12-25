@@ -28,7 +28,8 @@ pub type Failure {
   NotSettled(usage.Refusal)
 }
 
-/// By person, by team and by model, then the unsettled requests.
+/// By person, by team, by key of a program and by model, then the unsettled
+/// requests.
 pub fn report(db: pog.Connection) -> Result(String, Failure) {
   use accounts <- result.try(spend(db, usage.ByAccount))
   use models <- result.try(spend(db, usage.ByModel))
@@ -36,15 +37,24 @@ pub fn report(db: pog.Connection) -> Result(String, Failure) {
     usage.unsettled(db) |> result.map_error(SpendNotRead),
   )
   use names <- result.map(names(db))
-  let teams =
-    list.filter(accounts, fn(row) { string.starts_with(row.key, "team/") })
-  let persons =
-    list.filter(accounts, fn(row) { !string.starts_with(row.key, "team/") })
+  let of = fn(kind) {
+    list.filter(accounts, fn(row) { string.starts_with(row.key, kind) })
+  }
+  let others =
+    list.filter(accounts, fn(row) {
+      !string.starts_with(row.key, "team/")
+      && !string.starts_with(row.key, "key/")
+    })
+  let named = fn(kind) {
+    list.map(of(kind), fn(row) { line(string.replace(row.key, kind, ""), row) })
+  }
   [
     ["by person: id  name  " <> columns],
-    list.map(persons, person_line(names, _)),
+    list.map(others, person_line(names, _)),
     ["", "by team: name  " <> columns],
-    list.map(teams, fn(row) { line(string.replace(row.key, "team/", ""), row) }),
+    named("team/"),
+    ["", "by key: id  " <> columns],
+    named("key/"),
     ["", "by model: name  " <> columns],
     list.map(models, fn(row) { line(row.key, row) }),
     ["", "unsettled: request  turn  route  maximum_micro  age_seconds"],
@@ -115,6 +125,9 @@ pub fn settle(
     model_actual: model,
     input_tokens:,
     output_tokens:,
+    // The operator states the cost, so no part of the input counts as cached.
+    cached_input_tokens: 0,
+    cache_write_tokens: 0,
     cost_micro:,
   )
   |> result.map(fn(outcome) {

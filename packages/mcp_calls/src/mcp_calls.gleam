@@ -17,6 +17,7 @@ import mcp_calls/call_tool/handler as call_tool
 import mcp_calls/call_tool/reply
 import mcp_calls/keep_call/handler as keep_call
 import mcp_calls/keep_call/postgres
+import mcp_calls/open_address/handler as open_address
 import mcp_calls/output_schema
 import mcp_calls/ports
 import mcp_calls/read_server/handler as read_server
@@ -94,12 +95,6 @@ pub fn read_call(text: String) -> Result(#(String, String), UnreadableCall) {
   arguments.read_call(text) |> result.map_error(UnreadableCall)
 }
 
-/// Reads a list of calls, one on each line that is not blank, each as `read_call`
-/// does. An error is the number of the first line that is not a call.
-pub fn read_calls(text: String) -> Result(List(#(String, String)), Int) {
-  arguments.read_calls(text)
-}
-
 /// The id of a call that `call_tool` made and its arguments, as `read_call`
 /// writes them, from what the gateway is about to send.
 pub fn read_params(
@@ -166,7 +161,8 @@ pub fn server_not_read_to_string(problem: ServerNotRead) -> String {
 
 /// Asks a server for its tools and writes the text that would offer them, which
 /// a person reads and then publishes. A tool asks a person each time unless the
-/// server says that it only reads. `key` is the header with its key.
+/// server says that it only reads, and alone when it says that it destroys. `key`
+/// is the header with its key.
 pub fn read_server(
   url url: String,
   key key: List(#(String, String)),
@@ -195,6 +191,8 @@ pub type Earlier {
   Unfinished
   /// The id belongs to a call of another tool or with other arguments.
   Reused
+  /// The turn has made as many calls of this tool as it may.
+  TooMany
 }
 
 /// Why the record of a call could not be read or written.
@@ -216,17 +214,60 @@ pub fn find_call(
   |> earlier
 }
 
-/// Writes down a call before it is sent. Only `New` permits it.
+/// Whether a tool of `server` may open this address without asking a person: only
+/// one that is in `written`, the words of people in the conversation, or that a tool
+/// of the same server showed in the session.
+pub fn may_open(
+  db: pog.Connection,
+  session_id session_id: String,
+  server server: String,
+  address address: String,
+  written written: List(String),
+) -> Result(Bool, Refusal) {
+  open_address.Command(session_id:, server:, address:, written:)
+  |> open_address.handle(postgres.records(db), _)
+  |> result.map_error(refusal)
+}
+
+/// Writes down a call before it is sent. Only `New` permits it. `tool` is
+/// `server/tool`, `address` the one that the call opens and `limit` how many calls
+/// of this tool the turn may make.
 pub fn start_call(
   db: pog.Connection,
   turn_id turn_id: String,
   call_id call_id: String,
   tool tool: String,
   arguments arguments: String,
+  session_id session_id: String,
+  address address: Option(String),
+  limit limit: Option(Int),
 ) -> Result(Earlier, Refusal) {
   keep_call.Command(turn_id:, call_id:, tool:, arguments:)
-  |> keep_call.start(postgres.records(db), _)
+  |> keep_call.start(postgres.records(db), _, session_id:, address:, limit:)
   |> earlier
+}
+
+/// Keeps what a server answered to a call that a person allowed: `may_open` counts
+/// it as shown. The record of the call itself is not here.
+pub fn keep_answer(
+  db: pog.Connection,
+  turn_id turn_id: String,
+  call_id call_id: String,
+  tool tool: String,
+  arguments arguments: String,
+  session_id session_id: String,
+  address address: Option(String),
+  result result: String,
+) -> Result(Nil, Refusal) {
+  keep_call.Command(turn_id:, call_id:, tool:, arguments:)
+  |> keep_call.keep_answer(
+    postgres.records(db),
+    _,
+    session_id:,
+    address:,
+    result:,
+  )
+  |> result.map_error(refusal)
 }
 
 fn earlier(
@@ -239,6 +280,7 @@ fn earlier(
       keep_call.Finished(result:) -> Finished(result:)
       keep_call.Unfinished -> Unfinished
       keep_call.Reused -> Reused
+      keep_call.TooMany -> TooMany
     }
   })
   |> result.map_error(refusal)

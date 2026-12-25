@@ -7,12 +7,12 @@ import gleam/bit_array
 import gleam/bool
 import gleam/crypto
 import gleam/http.{Get, Post}
-import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
-import gleam/time/timestamp
+import hub/attempt_cookie
+import hub/connect_run
 import hub/context.{type Context}
 import hub/cookies
 import hub/pages
@@ -21,16 +21,14 @@ import hub/reply
 import people.{type Visit}
 import wisp.{type Request, type Response}
 
-const attempt_cookie = "kumoren_attempt"
-
 /// Holds the form key of the page where the local user signs in.
 const guest_cookie = "kumoren_guest"
 
 const guest_seconds = 3600
 
-/// Begins the value of the attempt cookie when the browser was sent for the
-/// background grant and not for a session.
-const for_grant = "grant:"
+/// Where the new interface sends a person of a company. The return leads back
+/// to it.
+pub const app_path = "/login/company?to=app"
 
 /// Serves the paths of sign-in and sign-out that this installation has.
 pub fn handle(request: Request, ctx: Context) -> Response {
@@ -77,7 +75,7 @@ fn invite(request: Request, ctx: Context) -> Response {
         request,
         cookies.LocalUser,
         guest_cookie,
-        stamp(form_key, guest_seconds),
+        attempt_cookie.stamp(form_key, guest_seconds),
         guest_seconds,
       )
     }
@@ -119,7 +117,9 @@ pub fn form(
 }
 
 fn local(request: Request, ctx: Context) -> Response {
-  let guest = cookies.signed(request, ctx, guest_cookie) |> option.then(unstamp)
+  let guest =
+    cookies.signed(request, ctx, guest_cookie)
+    |> option.then(attempt_cookie.unstamp)
   case guest {
     None -> bad_form(ctx)
     Some(form_key) -> {
@@ -147,41 +147,35 @@ fn bad_form(ctx: Context) -> Response {
 /// A link and not a form: the policy of our pages lets no form lead away.
 fn begin(request: Request, provider: people.Provider) -> Response {
   use <- wisp.require_method(request, Get)
-  case lead_away(request, "", people.sign_in_url(provider, _)) {
+  let home = case list.key_find(wisp.get_query(request), "to") {
+    Ok("app") -> attempt_cookie.NewInterface
+    Ok(_) | Error(Nil) -> attempt_cookie.OldPages
+  }
+  let sent =
+    attempt_cookie.lead_away(
+      request,
+      attempt_cookie.ForSession,
+      home,
+      people.sign_in_url(provider, _),
+    )
+  case sent {
     Ok(response) -> response
     Error(refusal) -> refuse(refusal)
   }
 }
 
-/// Sends the browser to the provider with a new attempt, which waits in a cookie
-/// behind `mark`.
-fn lead_away(
-  request: Request,
-  mark: String,
-  address_of: fn(people.Attempt) -> Result(String, people.Refusal),
-) -> Result(Response, people.Refusal) {
-  let attempt = people.new_attempt()
-  use address <- result.map(address_of(attempt))
-  let seconds = people.attempt_seconds
-  let value = stamp(mark <> people.attempt_to_text(attempt), seconds)
-  wisp.redirect(address)
-  |> cookies.put(request, cookies.OfCompany, attempt_cookie, value, seconds)
-}
-
-/// It always leads to the first page: an address from the request would let
-/// another site choose where a fresh session goes.
+/// It leads to the first page of the interface that began.
 fn finish(
   request: Request,
   ctx: Context,
   provider: people.Provider,
 ) -> Response {
   use <- wisp.require_method(request, Get)
-  let kept =
-    cookies.signed(request, ctx, attempt_cookie) |> option.then(unstamp)
-  case option.map(kept, string.split_once(_, for_grant)) {
-    Some(Ok(#("", attempt))) -> finish_grant(request, ctx, attempt)
-    Some(Ok(#(_, _))) | Some(Error(Nil)) | None ->
-      finish_sign_in(request, ctx, provider, kept)
+  case attempt_cookie.kept(request, ctx) {
+    #(attempt_cookie.ForGrant, home, attempt) ->
+      finish_grant(request, ctx, home, attempt)
+    #(attempt_cookie.ForSession, home, attempt) ->
+      finish_sign_in(request, ctx, provider, home, attempt)
   }
 }
 
@@ -189,15 +183,20 @@ fn finish_sign_in(
   request: Request,
   ctx: Context,
   provider: people.Provider,
+  home: attempt_cookie.Home,
   attempt: Option(String),
 ) -> Response {
   let outcome = {
-    use #(attempt, state, code) <- result.try(returned(request, attempt))
+    use #(attempt, state, code) <- result.try(attempt_cookie.returned(
+      request,
+      attempt,
+    ))
     people.sign_in_company(ctx.people, provider, attempt:, state:, code:)
   }
   case outcome {
     Ok(signed_in) ->
-      after_sign_in(request, ctx, signed_in.person.id)
+      after_sign_in(request, ctx, home, signed_in.person.id)
+      |> connect_run.begin(request, ctx, home)
       |> cookies.keep_session(request, ctx, signed_in.cookie)
     Error(refusal) -> {
       case refusal {
@@ -211,45 +210,32 @@ fn finish_sign_in(
         | people.TryAgain(_)
         | people.Failed(_) -> Nil
       }
-      refuse(refusal) |> forget_attempt(request)
+      refuse(refusal) |> attempt_cookie.forget(request)
     }
   }
-}
-
-/// The attempt of this browser, the state and the code, or why there is no code.
-fn returned(
-  request: Request,
-  attempt: Option(String),
-) -> Result(#(people.Attempt, String, String), people.Refusal) {
-  let query = wisp.get_query(request)
-  case
-    option.map(attempt, people.attempt_from_text),
-    list.key_find(query, "state"),
-    list.key_find(query, "code")
-  {
-    Some(Ok(attempt)), Ok(state), Ok(code) -> Ok(#(attempt, state, code))
-    Some(Ok(_)), Ok(_), Error(Nil) ->
-      list.key_find(query, "error")
-      |> result.unwrap("")
-      |> people.returned_error
-      |> Error
-    _, _, _ -> Error(people.AttemptRefused)
-  }
-}
-
-fn forget_attempt(response: Response, request: Request) -> Response {
-  cookies.put(response, request, cookies.OfCompany, attempt_cookie, "", 0)
 }
 
 /// A surface that works without a browser needs a grant. It is asked for here,
 /// where the provider answers without a word to the person, and nowhere else by
 /// itself: so a provider that gives none is not asked in a circle.
-fn after_sign_in(request: Request, ctx: Context, person: String) -> Response {
-  let home = fn() { wisp.redirect("/") |> forget_attempt(request) }
-  use <- bool.lazy_guard(option.is_none(ctx.mattermost), home)
+fn after_sign_in(
+  request: Request,
+  ctx: Context,
+  home: attempt_cookie.Home,
+  person: String,
+) -> Response {
+  let done = fn() {
+    let accounts = connect_run.is_possible(ctx)
+    lead(request, connect_run.after(accounts, home))
+  }
+  use <- bool.lazy_guard(option.is_none(ctx.mattermost), done)
   let background = people.background(ctx.people, ctx.company)
-  ask_for_grant(request, background, person, background.silent_grant_url)
-  |> option.lazy_unwrap(home)
+  ask_for_grant(request, background, person, home, background.silent_grant_url)
+  |> option.lazy_unwrap(done)
+}
+
+fn lead(request: Request, address: String) -> Response {
+  wisp.redirect(address) |> attempt_cookie.forget(request)
 }
 
 /// Leads to the provider, unless the person has a grant or withdrew it, or nobody
@@ -258,12 +244,14 @@ fn ask_for_grant(
   request: Request,
   background: people.Background,
   person: String,
+  home: attempt_cookie.Home,
   address_of: fn(people.Attempt) -> Result(String, people.Refusal),
 ) -> Option(Response) {
   let led_away = {
     use wanted <- result.try(background.wants_grant(person))
     use <- bool.guard(!wanted, Ok(None))
-    lead_away(request, for_grant, address_of) |> result.map(Some)
+    attempt_cookie.lead_away(request, attempt_cookie.ForGrant, home, address_of)
+    |> result.map(Some)
   }
   case led_away {
     Ok(response) -> response
@@ -281,15 +269,31 @@ fn begin_grant(request: Request, ctx: Context) -> Response {
   use <- wisp.require_method(request, Get)
   use visit <- require_visit(request, ctx)
   let background = people.background(ctx.people, ctx.company)
-  ask_for_grant(request, background, visit.person.id, background.grant_url)
+  ask_for_grant(
+    request,
+    background,
+    visit.person.id,
+    attempt_cookie.OldPages,
+    background.grant_url,
+  )
   |> option.lazy_unwrap(fn() { wisp.redirect("/background") })
+  // The way back ends at the first page.
+  |> connect_run.clear(request, ctx)
 }
 
 /// The person is signed in, whatever became of the grant.
-fn finish_grant(request: Request, ctx: Context, attempt: String) -> Response {
+fn finish_grant(
+  request: Request,
+  ctx: Context,
+  home: attempt_cookie.Home,
+  attempt: Option(String),
+) -> Response {
   let kept = {
     use visit <- result.try(visit(request, ctx))
-    use #(attempt, state, code) <- result.try(returned(request, Some(attempt)))
+    use #(attempt, state, code) <- result.try(attempt_cookie.returned(
+      request,
+      attempt,
+    ))
     people.background(ctx.people, ctx.company).keep_grant(
       visit.person.id,
       attempt,
@@ -298,7 +302,9 @@ fn finish_grant(request: Request, ctx: Context, attempt: String) -> Response {
     )
   }
   let _ = result.map_error(kept, log_grant)
-  wisp.redirect("/") |> forget_attempt(request)
+  // There is no run when the person asked for the grant alone.
+  let accounts = connect_run.read(request, ctx) |> option.is_some
+  lead(request, connect_run.after(accounts, home))
 }
 
 fn log_grant(refusal: people.Refusal) -> Nil {
@@ -340,30 +346,6 @@ fn refuse(refusal: people.Refusal) -> Response {
       reply.defect("people: unexpected refusal")
     people.Failed(detail:) -> reply.defect("people: " <> detail)
   }
-}
-
-/// The end of a signed value is inside it: a browser may keep a cookie longer.
-fn stamp(value: String, seconds: Int) -> String {
-  int.to_string(now() + seconds) <> ":" <> value
-}
-
-/// `None` when the value is over, or was never stamped.
-fn unstamp(text: String) -> Option(String) {
-  let stamped = {
-    use #(end, value) <- result.try(string.split_once(text, ":"))
-    int.parse(end) |> result.map(fn(end) { #(end, value) })
-  }
-  let now = now()
-  case stamped {
-    Ok(#(end, value)) if end > now -> Some(value)
-    Ok(_) | Error(Nil) -> None
-  }
-}
-
-fn now() -> Int {
-  let #(seconds, _) =
-    timestamp.system_time() |> timestamp.to_unix_seconds_and_nanoseconds
-  seconds
 }
 
 fn matches(a: String, b: String) -> Bool {

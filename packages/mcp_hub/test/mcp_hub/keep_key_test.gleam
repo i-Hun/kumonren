@@ -39,20 +39,32 @@ fn keep_in(
   Result(String, mcp_hub.CatalogRefusal),
   Result(#(Sealed, String), NothingKept),
 ) {
+  keep_with(catalog_support.store(), scope, server, header, value)
+}
+
+fn keep_with(
+  store: mcp_hub.Catalog,
+  scope: String,
+  server: String,
+  header: String,
+  value: String,
+) -> #(
+  Result(String, mcp_hub.CatalogRefusal),
+  Result(#(Sealed, String), NothingKept),
+) {
   let kept = process.new_subject()
   let keys =
     ports.Keys(
-      vault: catalog_support.vault(),
-      find: fn(_) { Error(ports.StoreUnavailable) },
-      keep: fn(sealed, _, person) {
+      ..catalog_support.keys("http://not-used"),
+      find: fn(_, _) { Error(ports.StoreUnavailable) },
+      keep: fn(sealed, _, _, person) {
         process.send(kept, #(sealed, person))
         Ok(Nil)
       },
-      forget: fn(_, _) { Ok(ports.NoKey) },
     )
   let outcome =
     mcp_hub.keep_server_key(
-      catalog_support.store(),
+      store,
       keys,
       scope:,
       server:,
@@ -78,6 +90,30 @@ pub fn a_key_is_encrypted_for_its_server_and_address_test() -> Nil {
     == Error(vault.NotOpened)
   assert open(Sealed(..sealed, server: "mail")) == Error(vault.NotOpened)
   assert open(Sealed(..sealed, header: "x-key")) == Error(vault.NotOpened)
+  assert open(Sealed(..sealed, owner: vault.Person("ada")))
+    == Error(vault.NotOpened)
+}
+
+pub fn the_key_of_one_person_opens_for_nobody_else_test() -> Nil {
+  let seal = fn(owner) {
+    let url = "https://crm.example/mcp"
+    vault.seal(catalog_support.vault(), "crm", owner, "authorization", url, "k")
+  }
+  let assert Ok(sealed) = seal(vault.Person("ada"))
+  let open = vault.open(catalog_support.vault(), _)
+  assert open(sealed) == Ok("k")
+  assert open(Sealed(..sealed, owner: vault.Person("bob")))
+    == Error(vault.NotOpened)
+  assert open(Sealed(..sealed, owner: vault.Everybody))
+    == Error(vault.NotOpened)
+}
+
+/// Else everybody would think that this key is used.
+pub fn a_server_with_personal_keys_gets_no_shared_one_test() -> Nil {
+  let crm = catalog_support.personal(catalog_support.crm)
+  assert catalog_support.store_of([#("crm", crm)])
+    |> keep_with("team/sales", "crm", "x-key", "k")
+    == #(Error(mcp_hub.PersonalKeys), Error(NothingKept))
 }
 
 pub fn what_could_change_the_request_is_no_key_test() -> Nil {

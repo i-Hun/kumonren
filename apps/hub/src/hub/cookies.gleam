@@ -18,7 +18,8 @@ pub type Users {
   LocalUser
 }
 
-fn users(ctx: Context) -> Users {
+/// Whose cookies this hub sets.
+pub fn users(ctx: Context) -> Users {
   case ctx.company {
     Some(_) -> OfCompany
     None -> LocalUser

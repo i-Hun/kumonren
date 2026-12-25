@@ -13,6 +13,7 @@ import gleam/result
 import gleam/string
 import pog
 import sessions
+import sessions/domain
 import storage
 
 pub fn with_turns(
@@ -148,6 +149,21 @@ fn drain_of(
     Ok(sessions.Claimed(..)) -> drain_of(turns, sandboxes, attempt + 1)
     Ok(sessions.NothingToClaim) | Error(_) -> Nil
   }
+}
+
+/// Fills the places beside the busy sandbox of this name, so that the next new
+/// conversation of the person waits for it. Nothing else may be waiting.
+pub fn crowd(
+  turns: sessions.TurnStore,
+  messages: sessions.MessageStore,
+  sandbox_name: String,
+) -> Nil {
+  use session_id <- list.each(ids("beside", domain.beside_main))
+  let sequence = message_in(messages, session_id, sandbox_name, "beside")
+  let turn_id = open_turn(turns, session_id, sequence)
+  let name = domain.turn_sandbox_name(turn_id)
+  assert sessions.claim_turn(turns, fresh("claim"), 3600, domain.WithSandboxes)
+    == Ok(sessions.Claimed(turn_id, session_id, "beside", 1, name))
 }
 
 /// A new id of a sandbox operation.

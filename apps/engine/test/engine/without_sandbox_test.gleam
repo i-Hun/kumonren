@@ -94,7 +94,10 @@ fn run(
 }
 
 fn no_launcher() -> launcher.Launcher {
-  launcher.over(fn(_) { fake_hub.no_reply }, hub_client.Sandbox("", "", ""))
+  launcher.over(
+    fn(_) { fake_hub.no_reply },
+    hub_client.Sandbox("", "", "", hub_client.Kept),
+  )
 }
 
 fn input(call: Call, decoder: decode.Decoder(a)) -> a {

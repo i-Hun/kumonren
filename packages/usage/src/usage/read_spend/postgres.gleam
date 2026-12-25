@@ -5,42 +5,42 @@ import gleam/list
 import gleam/result
 import pog
 import storage
-import usage/domain
 import usage/read_spend/sql
+import usage/records
 
 /// A request counts for each of its shares, so the sum may be more than was
 /// spent.
 pub fn by_account(
   db: pog.Connection,
-) -> Result(List(domain.Spend), storage.Failure) {
+) -> Result(List(records.Spend), storage.Failure) {
   use returned <- result.map(
     sql.spend_by_account(db) |> result.map_error(storage.failure),
   )
   list.map(returned.rows, fn(row) {
-    domain.Spend(row.key, row.requests, row.settled_micro, row.unsettled_micro)
+    records.Spend(row.key, row.requests, row.settled_micro, row.unsettled_micro)
   })
 }
 
 /// By the model that answered, or the route while it is not known.
 pub fn by_model(
   db: pog.Connection,
-) -> Result(List(domain.Spend), storage.Failure) {
+) -> Result(List(records.Spend), storage.Failure) {
   use returned <- result.map(
     sql.spend_by_model(db) |> result.map_error(storage.failure),
   )
   list.map(returned.rows, fn(row) {
-    domain.Spend(row.key, row.requests, row.settled_micro, row.unsettled_micro)
+    records.Spend(row.key, row.requests, row.settled_micro, row.unsettled_micro)
   })
 }
 
 /// Turns without a sent request are not in the list.
 pub fn by_turn(
   db: pog.Connection,
-) -> Result(List(domain.Spend), storage.Failure) {
+) -> Result(List(records.Spend), storage.Failure) {
   use returned <- result.map(
     sql.spend_by_turn(db) |> result.map_error(storage.failure),
   )
   list.map(returned.rows, fn(row) {
-    domain.Spend(row.key, row.requests, row.settled_micro, row.unsettled_micro)
+    records.Spend(row.key, row.requests, row.settled_micro, row.unsettled_micro)
   })
 }

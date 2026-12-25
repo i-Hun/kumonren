@@ -4,7 +4,7 @@
 import agent_loop.{type TurnTool}
 import engine/board
 import engine/files
-import engine/hub_client.{type Turn}
+import engine/hub_client.{type Home, type Turn}
 import engine/images
 import engine/model_profile.{type ModelProfile}
 import engine/skills
@@ -26,6 +26,10 @@ const kept_home = "Its home directory is kept between turns."
 
 const one_time_home =
   "Its home directory is empty at the start of this turn and is deleted when the turn ends, so give the results in your answer or with send_file."
+
+const busy_disk_rule =
+  "
+The person you work for has a disk with files of their own. Another conversation of theirs works on it right now, so you got this empty sandbox instead of making them wait. You see neither those files nor the ones that earlier turns made. Say so in the first sentence of your answer, in one short sentence. When the task needs those files, do not guess or make them again: do the rest, and say that they can ask for it here once the other conversation has finished."
 
 const data_rule =
   "
@@ -115,19 +119,10 @@ const change_rules =
 - Fix the cause, not the symptom.
 - Check once, after the last change, with the cheapest command that covers it and every case the task names. If the check fails, continue. Do not run checks between edits or read a file again only to confirm an edit."
 
-/// The home directory of a sandbox.
-type Home {
-  /// Of a person's own agent.
-  Kept
-  /// Of a team agent: its sandbox is named after the turn and removed with it.
-  OneTime
-}
-
 fn home(turn: Turn) -> Home {
-  let one_time = "t-" <> string.slice(turn.id, at_index: 0, length: 17)
   case turn.sandbox {
-    Some(sandbox) if sandbox.name == one_time -> OneTime
-    Some(_) | None -> Kept
+    Some(sandbox) -> sandbox.home
+    None -> hub_client.Kept
   }
 }
 
@@ -144,13 +139,15 @@ pub fn with_sandbox(turn: Turn) -> Guidance {
     <> question_rule
     <> change_rules
     <> answer_rules
-  let #(about_home, team) = case home {
-    OneTime -> #(one_time_home, True)
-    Kept -> #(kept_home, False)
+  let about_home = case home {
+    hub_client.Kept -> kept_home
+    hub_client.OneTurn -> one_time_home
+    hub_client.MainBusy -> one_time_home <> busy_disk_rule
   }
-  let rules = case team || turn.agent != None {
-    True -> string.replace(rules, "bash, tasks)", "bash)")
-    False -> rules
+  let rules = case home, turn.agent {
+    hub_client.Kept, None -> rules
+    hub_client.Kept, Some(_) | hub_client.OneTurn, _ | hub_client.MainBusy, _ ->
+      string.replace(rules, "bash, tasks)", "bash)")
   }
   let #(about, own) = means(turn, home)
   let #(view_image, about_images) = images.offered(turn)
@@ -178,7 +175,7 @@ pub fn without_sandbox(turn: Turn) -> Guidance {
   let rules =
     results_rule <> wait_rule <> retry_rule <> question_rule <> answer_rules
   // There is no home that could go with the turn.
-  let #(about, own) = means(turn, Kept)
+  let #(about, own) = means(turn, hub_client.Kept)
   Guidance(
     prompt: prompt(turn, "", no_sandbox_rule <> about, rules),
     tools: list.append(own, results(turn.profile)),
@@ -187,11 +184,15 @@ pub fn without_sandbox(turn: Turn) -> Guidance {
 
 /// The board and the skills, and what the prompt says about them. The board
 /// belongs to the agent that a person has anyway, so the agent of a team and one
-/// that people wrote have none.
+/// that people wrote have none. Nor has a turn beside the disk of the person: it
+/// would take up the work that the other conversation has on the board.
 fn means(turn: Turn, home: Home) -> #(String, List(TurnTool)) {
   let #(about_board, board) = case home, turn.agent {
-    Kept, None -> #(board_rule, [board.tool()])
-    Kept, Some(_) | OneTime, _ -> #("", [])
+    hub_client.Kept, None -> #(board_rule, [board.tool()])
+    hub_client.Kept, Some(_) | hub_client.OneTurn, _ | hub_client.MainBusy, _ -> #(
+      "",
+      [],
+    )
   }
   case turn.agent {
     Some(hub_client.WrittenAgent(skills: False, ..)) -> #(about_board, board)

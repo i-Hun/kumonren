@@ -23,8 +23,16 @@ pub type Reply {
     finish: Finish,
     input_tokens: Int,
     output_tokens: Int,
+    cache: domain.Cache,
   )
 }
+
+/// The token counts of a reply.
+pub type Usage {
+  Usage(input_tokens: Int, output_tokens: Int, cache: domain.Cache)
+}
+
+pub const no_usage = Usage(0, 0, domain.no_cache)
 
 /// For a whole body that is no longer than `byte_limit`.
 pub fn parse(body: BitArray) -> Result(Reply, json.DecodeError) {
@@ -46,6 +54,7 @@ pub fn answer(reply: Reply, tools: List(input.Tool)) -> domain.Answer {
     output: json.to_string(output),
     input_tokens: reply.input_tokens,
     output_tokens: reply.output_tokens,
+    cache: reply.cache,
   )
 }
 
@@ -72,7 +81,8 @@ fn decoder() -> Decoder(Reply) {
     None,
     decode.optional(usage_decoder()),
   )
-  let #(input_tokens, output_tokens) = option.unwrap(usage, #(0, 0))
+  let Usage(input_tokens:, output_tokens:, cache:) =
+    option.unwrap(usage, no_usage)
   let #(content, reasoning, calls, finish) = case choices {
     [choice] -> choice
     _ -> #("", "", [], Pending)
@@ -86,6 +96,7 @@ fn decoder() -> Decoder(Reply) {
       finish:,
       input_tokens:,
       output_tokens:,
+      cache:,
     )
   case choices {
     [_] -> decode.success(reply)
@@ -151,9 +162,35 @@ fn call_decoder() -> Decoder(input.ToolCall) {
   decode.success(input.ToolCall(id:, name:, arguments:))
 }
 
-/// Tokens of the input and of the output.
-pub fn usage_decoder() -> Decoder(#(Int, Int)) {
+/// The counts of the OpenAI format as LiteLLM fills it: `prompt_tokens` holds
+/// all input, `cached_tokens` the part read from the cache of the provider and
+/// `cache_creation_input_tokens` the part written into it. A provider without a
+/// cache leaves the last two out.
+pub fn usage_decoder() -> Decoder(Usage) {
   use input_tokens <- decode.field("prompt_tokens", decode.int)
   use output_tokens <- decode.field("completion_tokens", decode.int)
-  decode.success(#(input_tokens, output_tokens))
+  use read <- decode.optional_field(
+    "prompt_tokens_details",
+    0,
+    decode.one_of(cached_decoder(), [decode.success(0)]),
+  )
+  use written <- decode.optional_field(
+    "cache_creation_input_tokens",
+    0,
+    count_or_zero(),
+  )
+  let cache =
+    domain.cache(input_tokens, read_tokens: read, write_tokens: written)
+  decode.success(Usage(input_tokens:, output_tokens:, cache:))
+}
+
+fn cached_decoder() -> Decoder(Int) {
+  use cached <- decode.optional_field("cached_tokens", 0, count_or_zero())
+  decode.success(cached)
+}
+
+/// The reply is paid for, so a count of the cache that cannot be read is no
+/// reason to refuse it.
+fn count_or_zero() -> Decoder(Int) {
+  decode.one_of(decode.int, [decode.success(0)])
 }

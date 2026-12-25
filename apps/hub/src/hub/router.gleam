@@ -4,6 +4,7 @@ import gleam/http
 import gleam/http/response
 import gleam/option.{None, Some}
 import hub/claim_api
+import hub/connections_api
 import hub/context.{type Context}
 import hub/engine_api
 import hub/file_turn_api
@@ -44,6 +45,8 @@ pub fn handle(request: Request, context: Context) -> Response {
     Some(routes.PublicApi(path:)) -> public_api.handle(request, context, path)
     Some(routes.WebUi(path:)) -> web_ui.handle(request, context.web_ui, path)
     Some(routes.Page) -> ui.handle(request, context)
+    Some(routes.ConnectionCallback(server:)) ->
+      connections_api.finish(request, context, server)
     Some(routes.Health) -> wisp.ok()
     // Public keys are no secret: a gateway checks turn tokens with them. It
     // asks again every minute, or a new key would stay unknown for longer.

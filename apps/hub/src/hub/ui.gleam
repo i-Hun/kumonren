@@ -9,6 +9,7 @@ import gleam/option.{type Option, None, Some}
 import hub/access
 import hub/approval_api
 import hub/background_page
+import hub/connect_accounts
 import hub/context.{type Context}
 import hub/mattermost/page as account_page
 import hub/model_profile
@@ -143,6 +144,7 @@ fn route(request: Request, ctx: Context) -> Response {
         Error(Nil) -> wisp.bad_request("Missing answer")
       }
     }
+    ["login", "accounts"] -> connect_accounts.step(request, ctx)
     ["teams", ..path] -> teams_ui.handle(request, ctx, path)
     _ -> sign_in.handle(request, ctx)
   }
