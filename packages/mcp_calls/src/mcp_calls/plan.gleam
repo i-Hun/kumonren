@@ -7,9 +7,11 @@ import gleam/dynamic/decode.{type Decoder}
 import gleam/int
 import gleam/json
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import mcp_calls/arguments
+import mcp_calls/readable
 import mcp_calls/value.{type Value}
 
 pub type Line {
@@ -20,6 +22,7 @@ pub type Line {
     arguments: String,
     takes: List(Take),
     expects: List(Expect),
+    wait: Option(Wait),
   )
 }
 
@@ -33,10 +36,16 @@ pub type Expect {
   Expect(place: String, value: Value)
 }
 
-const shape =
-  "{\"tool\": string, \"arguments\": object}, with numbers of up to 15 digits and no large exponent, and for a plan \"with\": {\"MARK\": \"LINE/place\"} and \"expect\": {\"/place\": value}"
+/// The call is made again while the value at `place` is one of these, but not for
+/// more than so many minutes.
+pub type Wait {
+  Wait(place: String, values: List(Value), minutes: Int)
+}
 
-const fields = ["tool", "arguments", "with", "expect"]
+const shape =
+  "{\"tool\": string, \"arguments\": object}, with numbers of up to 15 digits and no large exponent, and for a plan \"with\": {\"MARK\": \"LINE/place\"} \"expect\": {\"/place\": value} and \"while\": {\"/place\": [value, ...]} with \"minutes\": number"
+
+const fields = ["tool", "arguments", "with", "expect", "while", "minutes"]
 
 /// Reads a list of calls, one on each line that is not blank. The error says
 /// which line is wrong.
@@ -59,22 +68,35 @@ pub fn read_line(text: String) -> Result(Line, Nil) {
     use names <- decode.then(decode.dict(decode.string, decode.dynamic))
     use takes <- decode.optional_field("with", [], pairs(take()))
     use expects <- decode.optional_field("expect", [], pairs(value.decoder()))
+    use wait <- decode.optional_field(
+      "while",
+      [],
+      pairs(decode.list(value.decoder())),
+    )
+    use minutes <- decode.optional_field("minutes", 0, decode.int)
     let known = list.all(dict.keys(names), list.contains(fields, _))
-    decode.success(#(known, takes, expects))
+    decode.success(#(known, takes, expects, #(wait, minutes)))
   }
-  use #(known, takes, expects) <- result.try(
+  use #(known, takes, expects, wait) <- result.try(
     json.parse(text, decoder) |> result.replace_error(Nil),
   )
   let takes = list.map(takes, fn(take) { Take(take.0, take.1.0, take.1.1) })
   let expects = list.map(expects, fn(expect) { Expect(expect.0, expect.1) })
+  use wait <- result.try(case wait {
+    #([], 0) -> Ok(None)
+    #([#(place, [_, ..] as values)], minutes) if minutes > 0 ->
+      Ok(Some(Wait(place:, values:, minutes:)))
+    _ -> Error(Nil)
+  })
   let places =
-    list.append(
+    list.flatten([
       list.map(takes, fn(take) { take.place }),
       list.map(expects, fn(expect) { expect.place }),
-    )
+      option.map(wait, fn(wait) { [wait.place] }) |> option.unwrap([]),
+    ])
   let marks = list.map(takes, fn(take) { take.mark })
   case known && list.all(places, value.is_place) && list.all(marks, is_mark) {
-    True -> Ok(Line(text:, tool:, arguments:, takes:, expects:))
+    True -> Ok(Line(text:, tool:, arguments:, takes:, expects:, wait:))
     False -> Error(Nil)
   }
 }
@@ -109,21 +131,38 @@ fn is_mark(mark: String) -> Bool {
 
 /// Whether the calls depend on each other.
 pub fn is_plan(lines: List(Line)) -> Bool {
-  list.any(lines, fn(line) { line.takes != [] || line.expects != [] })
+  list.any(lines, fn(line) {
+    line.takes != [] || line.expects != [] || line.wait != None
+  })
 }
 
 /// Why a plan cannot be carried out as a person would read it. `asks` says which
-/// tools ask a person.
+/// tools ask a person. A yes lasts for so many minutes.
 pub fn check(
   lines: List(Line),
   asks: fn(String) -> Bool,
+  minutes: Int,
 ) -> Result(Nil, String) {
+  let waits = list.map(lines, minutes_of) |> int.sum
+  use <- bool.guard(
+    waits > 0 && waits >= minutes,
+    Error(
+      "the plan may wait for "
+      <> int.to_string(waits)
+      <> " minutes in all, which must be less than the "
+      <> int.to_string(minutes)
+      <> " that a yes lasts",
+    ),
+  )
   let numbered = list.index_map(lines, fn(line, index) { #(index + 1, line) })
   use #(number, line) <- list.try_each(numbered)
+  let at = "line " <> int.to_string(number) <> ": "
+  use <- bool.guard(
+    line.wait != None && asks(line.tool),
+    Error(at <> "a call that a person allows is not made again and again"),
+  )
   use take <- list.try_each(line.takes)
-  let bad = fn(why) {
-    Error("line " <> int.to_string(number) <> ": " <> take.mark <> " " <> why)
-  }
+  let bad = fn(why) { Error(at <> take.mark <> " " <> why) }
   let inside =
     list.any(line.takes, fn(other) {
       other.mark != take.mark && string.contains(other.mark, take.mark)
@@ -144,6 +183,13 @@ pub fn check(
         False -> Ok(Nil)
       }
     _ -> bad("must come from an earlier line")
+  }
+}
+
+fn minutes_of(line: Line) -> Int {
+  case line.wait {
+    Some(wait) -> wait.minutes
+    None -> 0
   }
 }
 
@@ -177,7 +223,8 @@ fn put(text: String, values: List(#(String, Value))) -> String {
   }
 }
 
-/// What the person reads of a line, beside its number.
+/// What the person reads of a line, beside its number. Only its first line begins
+/// without spaces.
 pub fn show(line: Line) -> String {
   let of = fn(place, whole) {
     case place {
@@ -197,7 +244,29 @@ pub fn show(line: Line) -> String {
       <> " is "
       <> json.to_string(value.to_json(expect.value))
     })
-  [line.tool <> " " <> line.arguments, ..list.append(takes, expects)]
+  let waits = case line.wait {
+    None -> []
+    Some(wait) -> [
+      "looks again each minute, for up to "
+      <> int.to_string(wait.minutes)
+      <> " minutes, while "
+      <> of(wait.place, "the answer")
+      <> " is "
+      <> {
+        list.map(wait.values, fn(value) { json.to_string(value.to_json(value)) })
+        |> string.join(" or ")
+      },
+    ]
+  }
+  // No argument begins with a star.
+  let notes =
+    list.flatten([takes, waits, expects])
+    |> list.map(fn(note) { "* " <> note })
+  let arguments = case line.arguments {
+    "{}" -> []
+    arguments -> readable.lines(arguments)
+  }
+  [line.tool, ..list.append(arguments, notes)]
   |> string.join("\n   ")
 }
 
@@ -217,15 +286,37 @@ pub fn found(answer: String, wanted: List(String)) -> List(#(String, Value)) {
   })
 }
 
+/// Why the line has to look again after this answer, if it has to. Without an
+/// answer nobody knows more than before.
+pub fn still(
+  wait: Option(Wait),
+  answer: Result(String, String),
+) -> Option(String) {
+  use wait <- option.then(wait)
+  let found =
+    result.replace_error(answer, Nil) |> result.try(value.at(_, wait.place))
+  case answer, found {
+    Error(_), _ -> Some("there was no answer")
+    Ok(_), Ok(value) ->
+      case list.contains(wait.values, value) {
+        True ->
+          Some(
+            place_name(wait.place)
+            <> " was still "
+            <> json.to_string(value.to_json(value)),
+          )
+        False -> None
+      }
+    Ok(_), Error(Nil) -> None
+  }
+}
+
 /// What the answer does not hold, although the line expects it.
 pub fn failed(answer: String, expects: List(Expect)) -> Result(Nil, String) {
   use expect <- list.try_each(expects)
   let found = value.at(answer, expect.place)
   use <- bool.guard(found == Ok(expect.value), Ok(Nil))
-  let place = case expect.place {
-    "" -> "the answer"
-    place -> place
-  }
+  let place = place_name(expect.place)
   let instead = case found {
     Ok(value) ->
       " is "
@@ -234,4 +325,11 @@ pub fn failed(answer: String, expects: List(Expect)) -> Result(Nil, String) {
     Error(Nil) -> " is not there or no simple value. Expected "
   }
   Error(place <> instead <> json.to_string(value.to_json(expect.value)))
+}
+
+fn place_name(place: String) -> String {
+  case place {
+    "" -> "the answer"
+    place -> place
+  }
 }
