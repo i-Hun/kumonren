@@ -1,0 +1,47 @@
+//// Every operation of the client is one of `docs/openapi.json`.
+
+import cli/api
+import cli/command
+import gleam/dynamic/decode
+import gleam/json
+import gleam/list
+import gleam/option.{None, Some}
+import gleam/string
+import simplifile
+
+pub fn every_operation_is_described_test() -> Nil {
+  let assert Ok(document) = simplifile.read("../../docs/openapi.json")
+  use place <- list.each([
+    command.Place(None, "c"),
+    command.Place(Some("t"), "c"),
+  ])
+  use operation <- list.each([
+    api.Ways,
+    api.Me,
+    api.SignOut,
+    api.Spend,
+    api.Events("u"),
+    api.Read(place),
+    api.Send(place),
+    api.StopTurn(place, "u"),
+    api.DecideCard(place, "u", "a"),
+    api.AnswerQuestion(place, "u", "q"),
+  ])
+  let method = case api.method(operation) {
+    api.Get -> "get"
+    api.Post -> "post"
+    api.Delete -> "delete"
+  }
+  let summary =
+    decode.at(
+      ["paths", api.template(operation), method, "summary"],
+      decode.string,
+    )
+  let assert Ok(_) = json.parse(document, summary)
+  assert !string.contains(api.path(operation), "{")
+}
+
+pub fn a_value_adds_no_segment_test() -> Nil {
+  assert api.path(api.Events("../people?x=1"))
+    == "/api/v1/turns/%2E%2E%2Fpeople%3Fx%3D1/events"
+}

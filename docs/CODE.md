@@ -5,7 +5,8 @@ One repository, one language, many small modules.
 ```
 apps/hub/            composition root: HTTP, configuration, supervision
 apps/engine/         fixed turn workers, supervised independently
-apps/launcher/       sandboxes and their commands
+apps/launcher/       sandboxes, their commands
+apps/cli/            terminal
 kumoren-ui/          web UI
 packages/storage/    connection pool, transactions, typed database failures
 packages/jobs/       background work, on Oban

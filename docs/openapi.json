@@ -8,7 +8,7 @@
         "summary": "How a person signs in here: the local user with their token, a person of a company by following the link.",
         "security": [],
         "responses": {
-          "200": {"description": "The way.", "content": {"application/json": {"schema": {"oneOf": [{"type": "object", "required": ["kind"], "properties": {"kind": {"type": "string", "enum": ["token"]}}, "additionalProperties": false}, {"type": "object", "required": ["kind", "path"], "properties": {"kind": {"type": "string", "enum": ["company"]}, "path": {"type": "string", "description": "The hub redirects the browser from this path to the company provider. The person comes back to /app/."}}, "additionalProperties": false}]}}}}
+          "200": {"description": "The way.", "content": {"application/json": {"schema": {"oneOf": [{"type": "object", "required": ["kind"], "properties": {"kind": {"type": "string", "enum": ["token"]}}, "additionalProperties": false}, {"type": "object", "required": ["kind", "path", "terminal_path"], "properties": {"kind": {"type": "string", "enum": ["company"]}, "path": {"type": "string", "description": "The hub redirects the browser from this path to the company provider. The person comes back to /app/."}, "terminal_path": {"type": "string", "description": "For a program in a terminal. After the same sign-in the browser gets no cookie: it shows the value of a session cookie once, and the person pastes it into the program, which sends it in the cookie __Host-kumoren. Such a session is that of a browser: it has a form key (GET /api/v1/me) and ends in the same way."}}, "additionalProperties": false}]}}}}
         }
       }
     },
@@ -424,6 +424,17 @@
     "/api/v1/background": {
       "get": {"summary": "May Kumoren work for the person while they are away. 404 without a company sign-in, also for the local user.", "responses": {"200": {"description": "The grant.", "content": {"application/json": {"schema": {"type": "object", "required": ["grant"], "properties": {"grant": {"type": "string", "enum": ["absent", "given", "withdrawn"]}}, "additionalProperties": false}}}}, "404": {"description": "The person has no company sign-in."}, "401": {"$ref": "#/components/responses/Unauthorized"}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}},
       "put": {"summary": "Withdraw the grant, or allow to ask for it again. The grant itself is given at GET /login/background.", "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["allowed"], "properties": {"allowed": {"type": "boolean"}}, "additionalProperties": false}}}}, "responses": {"204": {"description": "Stored."}, "400": {"$ref": "#/components/responses/BadRequest"}, "413": {"$ref": "#/components/responses/TooLarge"}, "415": {"$ref": "#/components/responses/UnsupportedType"}, "403": {"$ref": "#/components/responses/InvalidFormKey"}, "404": {"description": "The person has no company sign-in."}, "422": {"description": "invalid_body", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body"]}}, "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}}
+    },
+    "/api/v1/spend": {
+      "get": {
+        "summary": "What the person spent: every model request that counts for their own limit. Microdollars.",
+        "responses": {
+          "200": {"description": "The spend.", "content": {"application/json": {"schema": {"type": "object", "required": ["limit_micro", "settled_micro", "held_micro"], "properties": {"limit_micro": {"type": ["integer", "null"], "description": "Null while the operator has set no limit."}, "settled_micro": {"type": "integer"}, "held_micro": {"type": "integer", "description": "Held at the maximum for requests whose price is not known."}}, "additionalProperties": false}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
     },
     "/api/v1/board": {
       "get": {

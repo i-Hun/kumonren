@@ -22,6 +22,9 @@ import wisp.{type Request, type Response}
 /// The sign-in link advertised by the browser session API.
 pub const app_path = "/login/company?to=app"
 
+/// The same for a program in a terminal (ADR-0089).
+pub const terminal_path = "/login/terminal"
+
 const background_path = "/app/background"
 
 /// Serves company sign-in, background grants and the provider callback.
@@ -39,7 +42,10 @@ pub fn handle(request: Request, ctx: Context) -> Response {
 fn route(request: Request, ctx: Context) -> Response {
   use <- wisp.require_method(request, Get)
   case wisp.path_segments(request), ctx.company {
-    ["login", "company"], Some(provider) -> begin(request, provider)
+    ["login", "company"], Some(provider) ->
+      begin(request, provider, attempt_cookie.ForSession)
+    ["login", "terminal"], Some(provider) ->
+      begin(request, provider, attempt_cookie.ForTerminal)
     ["login", "background"], Some(_) -> begin_grant(request, ctx)
     path, Some(provider) if path == ctx.callback_path ->
       finish(request, ctx, provider)
@@ -67,13 +73,13 @@ pub fn require_visit(
   }
 }
 
-fn begin(request: Request, provider: people.Provider) -> Response {
+fn begin(
+  request: Request,
+  provider: people.Provider,
+  errand: attempt_cookie.Errand,
+) -> Response {
   let sent =
-    attempt_cookie.lead_away(
-      request,
-      attempt_cookie.ForSession,
-      people.sign_in_url(provider, _),
-    )
+    attempt_cookie.lead_away(request, errand, people.sign_in_url(provider, _))
   case sent {
     Ok(response) -> response
     Error(refusal) -> refuse(refusal)
@@ -90,7 +96,14 @@ fn finish(
     Some(#(attempt_cookie.ForGrant(silent:), attempt)) ->
       finish_grant(request, ctx, silent, attempt)
     Some(#(attempt_cookie.ForSession, attempt)) ->
-      finish_sign_in(request, ctx, provider, attempt)
+      finish_sign_in(request, ctx, provider, attempt, fn(signed_in) {
+        after_sign_in(request, ctx, signed_in.person.id)
+        |> cookies.keep_session(request, ctx, signed_in.cookie)
+      })
+    Some(#(attempt_cookie.ForTerminal, attempt)) ->
+      finish_sign_in(request, ctx, provider, attempt, fn(signed_in) {
+        show_code(request, signed_in.cookie)
+      })
   }
 }
 
@@ -99,6 +112,7 @@ fn finish_sign_in(
   ctx: Context,
   provider: people.Provider,
   attempt: String,
+  signed: fn(people.SignedIn) -> Response,
 ) -> Response {
   let outcome = {
     use #(attempt, state, code) <- result.try(attempt_cookie.returned(
@@ -121,11 +135,26 @@ fn finish_sign_in(
     ))
   }
   case outcome {
-    Ok(signed_in) ->
-      after_sign_in(request, ctx, signed_in.person.id)
-      |> cookies.keep_session(request, ctx, signed_in.cookie)
+    Ok(signed_in) -> signed(signed_in)
     Error(refusal) -> refused_return(request, ctx, refusal)
   }
+}
+
+/// The session is for a program: this browser gets no cookie and shows the
+/// session once, for the person to copy. Nobody else sees the answer, so a link
+/// from elsewhere gives its sender nothing.
+fn show_code(request: Request, secret: String) -> Response {
+  let text =
+    "Sign-in code for Kumoren in a terminal:\n\n"
+    <> cookies.value(secret)
+    <> "\n\nPaste it only into a `kumoren login` that you started yourself."
+    <> " Whoever has this code acts as you until the sign-in ends: after 30"
+    <> " minutes without use, at the latest after ten hours. Do not send it to"
+    <> " anyone.\n"
+  wisp.response(200)
+  |> wisp.set_header("content-type", "text/plain; charset=utf-8")
+  |> wisp.string_body(text)
+  |> attempt_cookie.forget(request)
 }
 
 fn refused_return(

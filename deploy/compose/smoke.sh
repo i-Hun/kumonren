@@ -296,3 +296,6 @@ done
 [ "$maintained" -eq 1 ] || fail "maintenance did not run: $tasks"
 echo "ok: the scheduled tasks ran"
 echo "compose smoke: ok"
+
+# The client for people, against this hub.
+./cli-smoke.sh

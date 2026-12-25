@@ -1,0 +1,91 @@
+//// The operations of the public API that this client uses, each as
+//// `docs/openapi.json` describes it; a test compares the two.
+
+import cli/command.{type Place}
+import gleam/option.{None, Some}
+import gleam/string
+import gleam/uri
+
+pub type Method {
+  Get
+  Post
+  Delete
+}
+
+pub type Operation {
+  Ways
+  Me
+  SignOut
+  Spend
+  Events(turn: String)
+  Read(place: Place)
+  Send(place: Place)
+  StopTurn(place: Place, turn: String)
+  DecideCard(place: Place, turn: String, card: String)
+  AnswerQuestion(place: Place, turn: String, question: String)
+}
+
+pub fn method(operation: Operation) -> Method {
+  case operation {
+    Ways | Me | Spend | Events(..) | Read(..) -> Get
+    Send(..) | StopTurn(..) | DecideCard(..) | AnswerQuestion(..) -> Post
+    SignOut -> Delete
+  }
+}
+
+/// The path as the description writes it, with names in braces.
+pub fn template(operation: Operation) -> String {
+  case operation {
+    Ways -> "/api/v1/sign-in"
+    Me -> "/api/v1/me"
+    SignOut -> "/api/v1/browser-session"
+    Spend -> "/api/v1/spend"
+    Events(..) -> "/api/v1/turns/{turn_id}/events"
+    Read(place) -> conversation(place)
+    Send(place) -> conversation(place) <> "/messages"
+    StopTurn(place, _) -> conversation(place) <> "/turns/{turn_id}/stop"
+    DecideCard(place, _, _) ->
+      conversation(place) <> "/turns/{turn_id}/approvals/{id}"
+    AnswerQuestion(place, _, _) ->
+      conversation(place) <> "/turns/{turn_id}/questions/{id}"
+  }
+}
+
+fn conversation(place: Place) -> String {
+  case place.team {
+    None -> "/api/v1/sessions/{name}"
+    Some(_) -> "/api/v1/teams/{team}/sessions/{name}"
+  }
+}
+
+/// The template with its names filled in.
+pub fn path(operation: Operation) -> String {
+  let template = template(operation)
+  case operation {
+    Ways | Me | SignOut | Spend -> template
+    Events(turn) -> fill(template, "{turn_id}", turn)
+    Read(place) | Send(place) -> at(template, place)
+    StopTurn(place, turn) -> fill(at(template, place), "{turn_id}", turn)
+    DecideCard(place, turn, id) | AnswerQuestion(place, turn, id) ->
+      at(template, place)
+      |> fill("{turn_id}", turn)
+      |> fill("{id}", id)
+  }
+}
+
+fn at(template: String, place: Place) -> String {
+  let named = fill(template, "{name}", place.name)
+  case place.team {
+    None -> named
+    Some(team) -> fill(named, "{team}", team)
+  }
+}
+
+/// A value never adds a segment: a slash and a dot alone are escaped too.
+fn fill(template: String, name: String, value: String) -> String {
+  let escaped =
+    uri.percent_encode(value)
+    |> string.replace("/", "%2F")
+    |> string.replace(".", "%2E")
+  string.replace(template, name, escaped)
+}
