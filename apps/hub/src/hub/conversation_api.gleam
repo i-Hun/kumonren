@@ -1,11 +1,12 @@
 //// What a person does in a conversation, the same with their own agent and with
 //// the agent of a team.
 
-import gleam/http.{type Method, Delete, Get, Post}
+import gleam/http.{type Method, Delete, Get, Post, Put}
 import gleam/option.{None, Some}
 import hub/access
 import hub/approval_api
 import hub/context.{type Context}
+import hub/conversation_list_api
 import hub/file_api
 import hub/question_api
 import hub/reply
@@ -33,6 +34,11 @@ pub type Reach {
   InPlace
   /// It may open the conversation.
   Opening
+}
+
+/// Only the person whose list it is may change it.
+pub fn list_changes() -> List(#(Method, List(String), Operation)) {
+  [#(Delete, [], remove_session), #(Put, ["title"], rename_session)]
 }
 
 /// Each with its path below the conversation.
@@ -92,6 +98,35 @@ fn read_session(
     }
     _ -> wisp.not_found()
   }
+}
+
+fn rename_session(
+  request: Request,
+  context: Context,
+  person: Person,
+  agent: Agent,
+  values: List(String),
+) -> Response {
+  use name <- only(values)
+  conversation_list_api.rename(request, context, person, found(
+    context,
+    person,
+    agent,
+    name,
+    _,
+  ))
+}
+
+fn remove_session(
+  _request: Request,
+  context: Context,
+  person: Person,
+  agent: Agent,
+  values: List(String),
+) -> Response {
+  use name <- only(values)
+  use session_id <- found(context, person, agent, name)
+  conversation_list_api.remove(context, person, session_id)
 }
 
 pub fn stop_turn(

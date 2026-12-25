@@ -8,7 +8,7 @@ import gleam/dynamic/decode
 import gleam/option.{type Option}
 import pog
 
-/// A post with nothing left to do.
+/// A post with nothing left to do. What Slack delivered of it is not needed now.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -21,7 +21,8 @@ pub fn add_handled(
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
-  "-- A post with nothing left to do.
+  "-- A post with nothing left to do. What Slack delivered of it is not needed now.
+with forgotten as (delete from mattermost.slack_post where post_id = $1)
 insert into mattermost.post (post_id, channel_id, mattermost_user_id, done_at)
 values ($1, $2, $3, clock_timestamp())
 on conflict (post_id) do nothing;
@@ -51,6 +52,7 @@ pub fn add_message(
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- A post that became a message and waits for its result.
+with forgotten as (delete from mattermost.slack_post where post_id = $1)
 insert into mattermost.post
   (post_id, channel_id, mattermost_user_id, person_id, session_id, sequence)
 values ($1, $2, $3, $4, $5, $6)
@@ -111,7 +113,8 @@ pub type CardsRow {
   )
 }
 
-/// The cards shown to this account in this channel whose id starts so.
+/// The cards shown to this account in this channel whose id starts so. A thread
+/// `<channel>:<thread>` counts as its channel.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -119,7 +122,7 @@ pub type CardsRow {
 pub fn cards(
   db: pog.Connection,
   mattermost_user_id: String,
-  channel_id: String,
+  arg_2: String,
   arg_3: String,
 ) -> Result(pog.Returned(CardsRow), pog.QueryError) {
   let decoder = {
@@ -143,7 +146,8 @@ pub fn cards(
     ))
   }
 
-  "-- The cards shown to this account in this channel whose id starts so.
+  "-- The cards shown to this account in this channel whose id starts so. A thread
+-- `<channel>:<thread>` counts as its channel.
 select
   post_id,
   channel_id,
@@ -155,14 +159,14 @@ select
   action_digest
 from mattermost.post
 where mattermost_user_id = $1
-  and channel_id = $2
+  and split_part(channel_id, ':', 1) = split_part($2, ':', 1)
   and approval_id is not null
   and sequence is not null
   and starts_with(approval_id, $3);
 "
   |> pog.query
   |> pog.parameter(pog.text(mattermost_user_id))
-  |> pog.parameter(pog.text(channel_id))
+  |> pog.parameter(pog.text(arg_2))
   |> pog.parameter(pog.text(arg_3))
   |> pog.returning(decoder)
   |> pog.execute(db)

@@ -24,7 +24,7 @@ pub fn the_two_settings_come_together_or_not_at_all_test() -> Nil {
   assert read([]) == Ok(None)
   assert read([#(url.0, ""), #(token.0, "")]) == Ok(None)
   assert read([url, token])
-    == Ok(Some(settings.Settings("https://chat.example", "bot-token")))
+    == Ok(Some(settings.Mattermost("https://chat.example", "bot-token")))
   assert read([url]) == Error(settings.NotSet("KUMOREN_MATTERMOST_TOKEN"))
   assert read([token]) == Error(settings.NotSet("KUMOREN_MATTERMOST_URL"))
   list.each(

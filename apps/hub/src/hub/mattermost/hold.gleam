@@ -4,6 +4,7 @@
 
 import gleam/bool
 import gleam/int
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/context.{type Context, type Mattermost}
@@ -159,4 +160,20 @@ pub fn is_quiet(
       }
     Some(_) | None -> False
   }
+}
+
+/// Whose account is linked to a person who can never sign in must be able to
+/// link it anew, so a link does not wait behind the posts that wait for that.
+pub fn links_first(posts: List(Post)) -> List(Post) {
+  let #(links, others) =
+    list.partition(posts, fn(post) {
+      case mattermost.command(post.message) {
+        mattermost.Link(_) -> True
+        mattermost.Approve(_)
+        | mattermost.Deny(_)
+        | mattermost.Stop
+        | mattermost.Message -> False
+      }
+    })
+  list.append(links, others)
 }

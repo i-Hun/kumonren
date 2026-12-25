@@ -29,7 +29,8 @@ fn personal(run: fn(Context, String) -> Nil) -> Nil {
       ..support.configuration(),
       launcher: Some(launcher_setting.Launcher("http://launcher", launcher)),
     )
-  let ctx = context.build(db, config, None)
+  // Turns that a test leaves behind must not come back while others run.
+  let ctx = Context(..context.build(db, config, None), claim_seconds: 900)
   support.drain(ctx)
   let name = support.fresh("sandbox")
   run(support.in_sandbox(ctx, name), name)

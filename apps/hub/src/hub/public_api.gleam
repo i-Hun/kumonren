@@ -16,6 +16,7 @@ import hub/connect_accounts
 import hub/connections_api
 import hub/context.{type Context}
 import hub/conversation_api
+import hub/conversation_list_api
 import hub/key_access
 import hub/keys_api
 import hub/memory_api
@@ -78,6 +79,7 @@ pub fn routes() -> List(Route) {
     Route(Get, ["me"], AboutCaller(browser_session_api.me)),
     Route(Get, ["people"], Answer(people_api.index)),
     Route(Put, ["people", "{id}", "access"], Answer(people_api.decide)),
+    Route(Get, ["sessions"], Answer(conversation_list_api.index)),
     Route(Get, ["agents"], Answer(agents_api.index)),
     Route(Get, ["audit"], Answer(audit_api.index)),
     Route(Get, ["teams"], Answer(teams_api.index)),
@@ -170,10 +172,28 @@ pub fn routes() -> List(Route) {
 
 /// Each operation of a conversation is there for either agent.
 fn conversation_routes() -> List(Route) {
+  list.append(list_change_routes(), key_checked_routes())
+}
+
+fn list_change_routes() -> List(Route) {
+  use #(method, path, serve) <- list.flat_map(conversation_api.list_changes())
+  let personal = fn(request, context, person, values) {
+    serve(request, context, person, conversation_api.Personal, values)
+  }
+  let of_team = fn(request, context, person, values) {
+    case values {
+      [team, ..values] ->
+        serve(request, context, person, conversation_api.Team(team), values)
+      [] -> wisp.not_found()
+    }
+  }
+  both_agents(method, path, Answer(personal), Answer(of_team))
+}
+
+fn key_checked_routes() -> List(Route) {
   use #(method, path, reach, serve) <- list.flat_map(
     conversation_api.operations(),
   )
-  let path = ["sessions", "{name}", ..path]
   let personal = fn(request, context, caller, values) {
     let agent = conversation_api.Personal
     key_access.converse(request, context, caller, agent, reach, serve, values)
@@ -195,9 +215,19 @@ fn conversation_routes() -> List(Route) {
       [] -> wisp.not_found()
     }
   }
+  both_agents(method, path, ForPrograms(personal), ForPrograms(of_team))
+}
+
+fn both_agents(
+  method: Method,
+  path: List(String),
+  personal: Run,
+  of_team: Run,
+) -> List(Route) {
+  let path = ["sessions", "{name}", ..path]
   [
-    Route(method, path, ForPrograms(personal)),
-    Route(method, ["teams", "{team}", ..path], ForPrograms(of_team)),
+    Route(method, path, personal),
+    Route(method, ["teams", "{team}", ..path], of_team),
   ]
 }
 

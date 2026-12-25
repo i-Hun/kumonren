@@ -1,9 +1,11 @@
-//// Mattermost as a surface of the personal agent: its API, the links of
-//// accounts to people and the posts that were handled.
+//// A chat as a surface of the personal agent, Mattermost or Slack: its API,
+//// the links of accounts to people and the posts that were handled. The words
+//// of Mattermost name the parts for both.
 
 import gleam/dict
 import gleam/dynamic/decode.{type Decoder}
 import gleam/int
+import gleam/json
 import gleam/list
 import gleam/option.{type Option, None}
 import gleam/result
@@ -15,6 +17,11 @@ import mattermost/ports
 import mattermost/posts/postgres as post_postgres
 import mattermost/rest
 import mattermost/restored/postgres as restored_postgres
+import mattermost/slack/postgres as slack_postgres
+import mattermost/slack/receive
+import mattermost/slack/text as slack_text
+import mattermost/slack/web as slack_web
+import mattermost/surface
 import mattermost/text
 import pog
 
@@ -45,8 +52,23 @@ pub const message_limit = text.message_limit
 /// The text as Mattermost takes it.
 pub const limit = text.limit
 
+/// The chat of the installation.
+pub type Surface =
+  surface.Surface
+
+pub const on_mattermost = surface.Mattermost
+
+pub const on_slack = surface.Slack
+
+pub const surface_name = surface.name
+
+/// The conversation of a person that the posts open.
+pub const conversation = surface.conversation
+
+pub const strong = surface.strong
+
 /// A block that shows the text as it is: nothing in it is a link or an image.
-pub const code_block = text.code_block
+pub const code_block = surface.code_block
 
 /// Of a link code the tables hold only the digest.
 pub fn postgres(db: pog.Connection) -> Store {
@@ -262,10 +284,11 @@ pub type Command {
   Link(code: String)
   Approve(code: String)
   Deny(code: String)
+  Stop
   Message
 }
 
-/// A command is its word and a code, and nothing else.
+/// A command is its word and a code, or `stop`, and nothing else.
 pub fn command(text: String) -> Command {
   let words =
     text
@@ -279,6 +302,11 @@ pub fn command(text: String) -> Command {
         "link" -> Link(code)
         "approve" -> Approve(code)
         "deny" -> Deny(code)
+        _ -> Message
+      }
+    [word] ->
+      case string.lowercase(word) {
+        "stop" -> Stop
         _ -> Message
       }
     _ -> Message
@@ -338,9 +366,18 @@ pub const refused = rest.Refused
 /// Why, in words for the log.
 pub const api_failure_to_string = rest.failure_to_string
 
+/// The direct channel behind `<channel>:<thread>`, the id of a thread.
+pub fn direct(channel_id: String) -> String {
+  case string.split_once(channel_id, ":") {
+    Ok(#(channel, _)) -> channel
+    Error(Nil) -> channel_id
+  }
+}
+
 /// The calls of the bot.
 pub type Api {
   Api(
+    surface: Surface,
     me: fn() -> Result(String, ApiFailure),
     channels: fn() -> Result(List(Channel), ApiFailure),
     /// Posts of a channel changed since this time in milliseconds.
@@ -358,6 +395,7 @@ pub type Api {
 pub fn http(url: String, token: String) -> Api {
   let base = url <> "/api/v4"
   Api(
+    surface: surface.Mattermost,
     me: fn() {
       rest.read(base <> "/users/me", token, decode.at(["id"], decode.string))
     },
@@ -382,6 +420,102 @@ pub fn http(url: String, token: String) -> Api {
       rest.upload(base, token, channel_id, name, content)
     },
   )
+}
+
+/// The name that a direct channel of Slack gives the bot. Slack delivers only
+/// the messages of the other account, so the bot need not know its own.
+const slack_bot = "slack"
+
+/// The bot of Slack, with its token. The messages that it reads are those that
+/// `slack_receive` kept.
+pub fn slack(db: pog.Connection, token: String) -> Api {
+  slack_at(db, slack_web.slack.api, slack_web.slack.files, token)
+}
+
+/// `slack` against another address, for a stand-in of Slack in tests. `files`
+/// is how every address of a file begins.
+pub fn slack_at(
+  db: pog.Connection,
+  api api: String,
+  files files: String,
+  token token: String,
+) -> Api {
+  let hosts = slack_web.Hosts(api:, files:)
+  Api(
+    surface: surface.Slack,
+    me: fn() { Ok(slack_bot) },
+    channels: fn() {
+      use found <- result.map(
+        slack_postgres.channels(db) |> result.replace_error(rest.Unstored),
+      )
+      use #(id, user, last_post_at) <- list.map(found)
+      Channel(id:, kind: "D", name: user <> "__" <> slack_bot, last_post_at:)
+    },
+    posts: fn(channel_id, _) {
+      use waiting <- result.map(
+        slack_postgres.waiting(db, channel_id)
+        |> result.replace_error(rest.Unstored),
+      )
+      use post <- list.map(waiting)
+      Post(
+        id: post.post_id,
+        user_id: post.user_id,
+        message: post.message,
+        kind: "",
+        create_at: post.received_ms,
+        delete_at: 0,
+        files: json.parse(post.files, decode.list(file_decoder()))
+          |> result.unwrap([]),
+      )
+    },
+    send: fn(channel_id, message, files) {
+      let #(channel, thread) =
+        string.split_once(channel_id, ":") |> result.unwrap(#(channel_id, ""))
+      case files {
+        [] ->
+          slack_text.parts(message)
+          |> list.try_each(slack_web.post_message(
+            hosts,
+            token,
+            channel,
+            thread,
+            _,
+          ))
+        _ -> slack_web.share(hosts, token, channel, thread, files, message)
+      }
+    },
+    file: slack_web.file(hosts, token, _),
+    upload: fn(_, name, content) {
+      slack_web.upload(hosts, token, name, content)
+    },
+  )
+}
+
+/// The address of a new websocket of Socket Mode, with the token of the app.
+pub fn slack_open(token: String) -> Result(String, ApiFailure) {
+  slack_web.open(slack_web.slack, token)
+}
+
+/// `slack_open` against another address, for a stand-in of Slack in tests.
+pub fn slack_open_at(api: String, token: String) -> Result(String, ApiFailure) {
+  slack_web.open(slack_web.Hosts(api:, files: api), token)
+}
+
+/// What to do with a frame of the websocket: what to send back, so that Slack
+/// does not send it again, and whether the connection is at its end.
+pub type Heard =
+  receive.Heard
+
+/// Why a frame was not taken. Without a reply Slack sends it again.
+pub type NotHeard =
+  receive.NotHeard
+
+/// Keeps the message of a frame before it says that it has it.
+pub fn slack_receive(
+  db: pog.Connection,
+  frame: String,
+) -> Result(Heard, NotHeard) {
+  receive.receive(db, frame)
 }
 
 fn channel_decoder() -> Decoder(Channel) {
@@ -419,16 +553,17 @@ fn posts_decoder() -> Decoder(List(Post)) {
 
 /// A post without files has none of these fields, or null in them.
 fn files_decoder() -> Decoder(List(File)) {
-  let file = {
-    use id <- decode.field("id", decode.string)
-    use name <- decode.field("name", decode.string)
-    use bytes <- decode.field("size", decode.int)
-    decode.success(File(id:, name:, bytes:))
-  }
   decode.optionally_at(
     ["metadata", "files"],
     None,
-    decode.optional(decode.list(file)),
+    decode.optional(decode.list(file_decoder())),
   )
   |> decode.map(option.unwrap(_, []))
+}
+
+fn file_decoder() -> Decoder(File) {
+  use id <- decode.field("id", decode.string)
+  use name <- decode.field("name", decode.string)
+  use bytes <- decode.field("size", decode.int)
+  decode.success(File(id:, name:, bytes:))
 }

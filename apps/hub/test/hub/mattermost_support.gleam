@@ -121,6 +121,7 @@ pub fn with_mattermost(
 ) -> Context {
   let api =
     mattermost.Api(
+      surface: mattermost.on_mattermost,
       me: fn() { Ok(bot) },
       channels: fn() { Ok(channels) },
       posts: fn(channel, _) {
