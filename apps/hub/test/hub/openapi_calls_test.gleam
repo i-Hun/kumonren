@@ -3,7 +3,7 @@
 //// Each test walks one area of the document, because a test has 50 seconds.
 //// `area` puts every operation into one, so an operation without calls fails.
 
-import gleam/http.{Get, Post}
+import gleam/http.{Delete, Get, Post, Put}
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
@@ -21,6 +21,7 @@ import hub/openapi_browser_session_calls
 import hub/openapi_calls
 import hub/openapi_card_calls
 import hub/openapi_connection_calls
+import hub/openapi_conversation_calls
 import hub/openapi_event_calls
 import hub/openapi_file_calls
 import hub/openapi_key_calls
@@ -130,6 +131,10 @@ fn other_operation(of: Operation) -> Nil {
     _, "/api/v1/people" <> _ -> openapi_people_calls.people_operation(of)
     _, "/api/v1/sign-in" | _, "/api/v1/browser-session" | _, "/api/v1/me" ->
       openapi_browser_session_calls.session_operation(of)
+    Get, "/api/v1/sessions"
+    | Delete, "/api/v1/sessions/{name}"
+    | Put, "/api/v1/sessions/{name}/title"
+    -> openapi_conversation_calls.personal(of, foreign)
     _, "/api/v1/agents" -> openapi_browser_session_calls.agents(of)
     Get, "/api/v1/audit" -> openapi_audit_calls.audit_operation(of)
     Post, "/api/v1/sessions/{name}/messages" -> send_message(of)

@@ -77,6 +77,11 @@ pub type McpTools {
   )
 }
 
+/// A conversation of a person: the id of its session, its name and the scope of
+/// its team, none for a personal one.
+pub type Owned =
+  #(String, String, Option(String))
+
 /// Whose conversation is whose: the functions of `rights` for sessions.
 pub type Conversations {
   Conversations(
@@ -94,6 +99,14 @@ pub type Conversations {
     team: fn(String) -> Result(Option(String), rights.Refusal),
     /// Person and scope: may they work there now.
     may_use: fn(String, String) -> Result(Nil, rights.Refusal),
+    /// Every scope where the person may work now.
+    scopes: fn(String) -> Result(List(String), rights.Refusal),
+    of_person: fn(String) -> Result(List(Owned), storage.Failure),
+    /// Everybody's, each with its person.
+    of_all: fn() -> Result(List(#(String, Owned)), storage.Failure),
+    /// Adds the entry of a change to the action log, in its transaction.
+    record_change: fn(pog.Connection, audit.Action) ->
+      Result(Nil, storage.Failure),
   )
 }
 
@@ -330,6 +343,10 @@ fn conversations(db: pog.Connection) -> Conversations {
     may_use: fn(person, scope) {
       rights.check(store, person:, action: rights.Use, scope:)
     },
+    scopes: fn(person) { rights.scopes(store, person:, action: rights.Use) },
+    of_person: rights.sessions_of_person(db, _),
+    of_all: fn() { rights.sessions_of_all(db) },
+    record_change: audit.record_action,
   )
 }
 

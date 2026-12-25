@@ -17,6 +17,7 @@ import { createOutbox } from '~/utils/outbox'
 import { mayRepeat, outcome, problemText, type Outcome } from '~/utils/outcome'
 import { randomId } from '~/utils/randomId'
 import { isLive } from '~/utils/turnState'
+import { useConversationsStore } from '~/stores/conversations'
 import { useSessionStore } from '~/stores/session'
 
 const readAgainMs = 3000
@@ -304,6 +305,8 @@ export const useChatStore = defineStore('chat', () => {
     const key = outbox.keyFor(path, JSON.stringify([model, text, ...ids]))
     const sent = await act('send', () => sendMessage(useHub(), address, text, ids, model, key))
     if (sent.ok) {
+      // It is now the newest of the list, also when it was new or removed.
+      void useConversationsStore().load()
       outbox.drop(path)
       choices.delete(path)
       firstSend.delete(path)
