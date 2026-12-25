@@ -78,11 +78,11 @@ pub fn a_turn_is_a_span_with_its_requests_and_calls_under_it_test() -> Nil {
       attributes: dict.from_list([
         #("gen_ai.operation.name", "invoke_agent"),
         #("gen_ai.conversation.id", session_id),
-        #("kumoren.turn.id", "turn-1"),
-        #("kumoren.outcome", "done"),
-        #("kumoren.turn.input_tokens", "#100"),
-        #("kumoren.turn.output_tokens", "#10"),
-        #("kumoren.turn.cost_micro", "#120"),
+        #("kumonren.turn.id", "turn-1"),
+        #("kumonren.outcome", "done"),
+        #("kumonren.turn.input_tokens", "#100"),
+        #("kumonren.turn.output_tokens", "#10"),
+        #("kumonren.turn.cost_micro", "#120"),
       ]),
       status: None,
     )
@@ -110,21 +110,21 @@ pub fn a_model_request_has_its_tokens_and_cost_test() -> Nil {
       kind: 3,
       started: seconds(10),
       ended: seconds(11),
-      attributes: dict.from_list([#("kumoren.outcome", "released"), ..asked]),
+      attributes: dict.from_list([#("kumonren.outcome", "released"), ..asked]),
       status: Some(2),
     )
   assert answered.attributes
     == dict.from_list([
-      #("kumoren.outcome", "answered"),
+      #("kumonren.outcome", "answered"),
       #("gen_ai.response.model", "model-a"),
       #("gen_ai.usage.input_tokens", "#100"),
       #("gen_ai.usage.output_tokens", "#10"),
-      #("kumoren.cost_micro", "#120"),
+      #("kumonren.cost_micro", "#120"),
       ..asked
     ])
   assert answered.status == None
   assert unknown.attributes
-    == dict.from_list([#("kumoren.outcome", "unknown"), ..asked])
+    == dict.from_list([#("kumonren.outcome", "unknown"), ..asked])
   assert unknown.status == Some(2)
   assert unknown.ended == seconds(200)
 }
@@ -144,17 +144,17 @@ pub fn a_tool_call_has_its_outcome_test() -> Nil {
       attributes: dict.from_list([
         #("gen_ai.operation.name", "execute_tool"),
         #("gen_ai.tool.name", "tool.a"),
-        #("kumoren.outcome", "returned"),
+        #("kumonren.outcome", "returned"),
       ]),
       status: None,
     )
-  assert synthetic.attribute(skipped, "kumoren.outcome") == Some("skipped")
+  assert synthetic.attribute(skipped, "kumonren.outcome") == Some("skipped")
   // It never started, so the tool may not exist.
   assert skipped.name == "execute_tool other"
   assert skipped.status == None
-  assert synthetic.attribute(unknown, "kumoren.outcome") == Some("unknown")
+  assert synthetic.attribute(unknown, "kumonren.outcome") == Some("unknown")
   assert unknown.status == Some(2)
-  assert synthetic.attribute(not_run, "kumoren.outcome") == Some("not_run")
+  assert synthetic.attribute(not_run, "kumonren.outcome") == Some("not_run")
   assert not_run.status == None
 }
 
@@ -162,12 +162,12 @@ pub fn a_failed_turn_is_an_error_and_a_stopped_one_is_not_test() -> Nil {
   let failed =
     synthetic.event(200, "turn.failed", [#("code", audit.Code("no_budget"))])
   let assert [root, ..] = sent(failed, TextsLeftOut)
-  assert synthetic.attribute(root, "kumoren.outcome") == Some("failed")
+  assert synthetic.attribute(root, "kumonren.outcome") == Some("failed")
   assert synthetic.attribute(root, "error.type") == Some("no_budget")
   assert root.status == Some(2)
   let assert [root, ..] =
     sent(synthetic.event(200, "turn.stopped", []), TextsLeftOut)
-  assert synthetic.attribute(root, "kumoren.outcome") == Some("stopped")
+  assert synthetic.attribute(root, "kumonren.outcome") == Some("stopped")
   assert synthetic.attribute(root, "error.type") == None
   assert root.status == None
 }

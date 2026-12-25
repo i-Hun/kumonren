@@ -19,9 +19,9 @@ pub type SettingsError {
   NotAnAddress(name: String)
 }
 
-const url_name = "KUMOREN_MATTERMOST_URL"
+const url_name = "KUMONREN_MATTERMOST_URL"
 
-const token_name = "KUMOREN_MATTERMOST_TOKEN"
+const token_name = "KUMONREN_MATTERMOST_TOKEN"
 
 /// Both or none; an empty value counts as not set, because Compose passes
 /// those.

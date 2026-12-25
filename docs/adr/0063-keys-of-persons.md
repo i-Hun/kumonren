@@ -7,7 +7,7 @@ With one key for everybody an agent sees what the key sees, not what the person 
 
 ## Decision
 - The published text of a server says whose key it takes: `"key": "shared"`, or the OAuth client with which each person signs in (`authorization_endpoint`, `token_endpoint`, `client_id`, `scope`).
-- The person presses "Connect", allows Kumoren at the provider and comes back. Nobody copies a key.
+- The person presses "Connect", allows Kumonren at the provider and comes back. Nobody copies a key.
 - The flow is the one of MCP: authorization code, PKCE with S256, `resource`. The client is registered beforehand and has no secret (where a provider gives no other, see [ADR-0088](0088-servers-as-they-are.md)), with `https://HUB/connections/callback/SERVER` as its address. MCP names this way first. An address for each server keeps one provider from getting a code of another.
 - Both addresses of a provider need HTTPS. The attempt lives in a signed cookie for ten minutes. `state` is computed from its secret, the person and all addresses of the server, so another browser, another person or a changed text ends it.
 - The vault holds one encrypted grant for a server and a person: access token, refresh token and the place that gave them. A refresh token goes only there, whatever the text says later.
@@ -21,6 +21,6 @@ With one key for everybody an agent sees what the key sees, not what the person 
 - **Finding the provider and registering by itself** (RFC 9728, 8414, 7591): less to write into the text. It needs more requests to addresses that a server chooses, and an administrator can switch it off. It may come later and fill in the same fields.
 
 ## Consequences
-- Whoever runs Kumoren creates one client for each server and sets `KUMOREN_PUBLIC_URL`. At GitLab that is an application with the scope `mcp`, not confidential. Atlassian lets only listed domains come back.
-- Taking an account back in Kumoren deletes our copy; the provider keeps its own list.
+- Whoever runs Kumonren creates one client for each server and sets `KUMONREN_PUBLIC_URL`. At GitLab that is an application with the scope `mcp`, not confidential. Atlassian lets only listed domains come back.
+- Taking an account back in Kumonren deletes our copy; the provider keeps its own list.
 - When a provider ends a grant early, the server refuses the call, and the person connects again. So it is when the database is lost between the answer of the provider and the new grant.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The MCP server of a running hub with the official MCP client (ADR-0085).
 
-Needs KUMOREN_URL and KUMOREN_TOKEN, as `deploy/compose/smoke.sh` sets them. It
+Needs KUMONREN_URL and KUMONREN_TOKEN, as `deploy/compose/smoke.sh` sets them. It
 makes a key, and with it the client gives work and reads the answer, once as a
 client of 2026-07-28 and once as one that begins with `initialize`.
 """
@@ -31,11 +31,11 @@ def install_and_run():
 
 def api(method, path, body=None, headers=None):
     request = urllib.request.Request(
-        os.environ["KUMOREN_URL"] + "/api/v1/" + path,
+        os.environ["KUMONREN_URL"] + "/api/v1/" + path,
         method=method,
         data=None if body is None else json.dumps(body).encode(),
         headers={
-            "authorization": "Bearer " + os.environ["KUMOREN_TOKEN"],
+            "authorization": "Bearer " + os.environ["KUMONREN_TOKEN"],
             "content-type": "application/json",
             **(headers or {}),
         },
@@ -53,7 +53,7 @@ async def ask(key, mode, revision):
 
     headers = {"authorization": "Bearer " + key}
     async with httpx2.AsyncClient(headers=headers, timeout=90) as http:
-        address = os.environ["KUMOREN_URL"] + "/mcp"
+        address = os.environ["KUMONREN_URL"] + "/mcp"
         transport = streamable_http_client(address, http_client=http)
         async with Client(transport, mode=mode) as client:
             assert client.protocol_version == revision, client.protocol_version

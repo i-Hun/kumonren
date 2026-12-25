@@ -34,7 +34,7 @@ pub opaque type Settings {
 }
 
 /// Always one name, so a crash leaves one small object at most.
-const check_name = "kumoren-check"
+const check_name = "kumonren-check"
 
 /// The field that no server could take.
 pub type Invalid {

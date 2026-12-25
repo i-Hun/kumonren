@@ -28,25 +28,26 @@ pub type NotChosen {
   Wrong(Problem)
 }
 
-const engine_name = "KUMOREN_MEMORY_ENGINE"
+const engine_name = "KUMONREN_MEMORY_ENGINE"
 
-const url_name = "KUMOREN_HINDSIGHT_URL"
+const url_name = "KUMONREN_HINDSIGHT_URL"
 
-const key_name = "KUMOREN_HINDSIGHT_KEY"
+const key_name = "KUMONREN_HINDSIGHT_KEY"
 
-const embeddings_name = "KUMOREN_EMBEDDINGS_URL"
+const embeddings_name = "KUMONREN_EMBEDDINGS_URL"
 
-const reranker_name = "KUMOREN_RERANKER_URL"
+const reranker_name = "KUMONREN_RERANKER_URL"
 
 const key_minimum = 32
 
 /// Whoever has one of these must not have the key too, or the other way round.
 const other_secrets = [
-  "KUMOREN_TOKEN", "KUMOREN_ENGINE_TOKEN", "KUMOREN_TURN_KEY",
-  "KUMOREN_TURN_KEY_OTHER", "LAUNCHER_TOKEN", "KUMOREN_MODEL_KEY",
-  "KUMOREN_MCP_SECRET", "KUMOREN_MATTERMOST_TOKEN", "KUMOREN_OIDC_CLIENT_SECRET",
-  "KUMOREN_GRANT_SECRET", "KUMOREN_S3_ACCESS_KEY", "KUMOREN_S3_SECRET_KEY",
-  "KUMOREN_S3_OLD_ACCESS_KEY", "KUMOREN_S3_OLD_SECRET_KEY",
+  "KUMONREN_TOKEN", "KUMONREN_ENGINE_TOKEN", "KUMONREN_TURN_KEY",
+  "KUMONREN_TURN_KEY_OTHER", "LAUNCHER_TOKEN", "KUMONREN_MODEL_KEY",
+  "KUMONREN_MCP_SECRET", "KUMONREN_MATTERMOST_TOKEN",
+  "KUMONREN_OIDC_CLIENT_SECRET", "KUMONREN_GRANT_SECRET",
+  "KUMONREN_S3_ACCESS_KEY", "KUMONREN_S3_SECRET_KEY",
+  "KUMONREN_S3_OLD_ACCESS_KEY", "KUMONREN_S3_OLD_SECRET_KEY",
 ]
 
 /// The longest that a person waits for the engine.

@@ -15,8 +15,8 @@ A nightly script wants a report from an agent. Until now only a browser of a per
 7. **At most 120 requests of one owner in a minute**, with all their keys and hubs together, then `429`. A key that ended does not count. A body that is too large is answered `413`.
 
 ```sh
-curl https://kumoren.example/api/v1/sessions/orders/messages \
-  -H "authorization: Bearer $KUMOREN_KEY" \
+curl https://kumonren.example/api/v1/sessions/orders/messages \
+  -H "authorization: Bearer $KUMONREN_KEY" \
   -H "idempotency-key: 2026-12-24" \
   -H "content-type: application/json" \
   -d '{"text": "Which orders are late?"}'
@@ -29,7 +29,7 @@ curl https://kumoren.example/api/v1/sessions/orders/messages \
 - **A limit for each month.** A script that goes wrong would spend it again every month. Now a person has to look before it goes on.
 
 ## Consequences
-- A person who has not let Kumoren work while they are away has keys that work only while they are signed in.
+- A person who has not let Kumonren work while they are away has keys that work only while they are signed in.
 - The program can be told that an approval waits ([ADR-0067](0067-notifications-for-programs.md)). A team without a lead has nobody to answer.
 - Whoever made a key of a team may have kept its secret, so revoke it when they leave.
 - Whoever writes into such a conversation spends from the key. After it ended they can only read it.

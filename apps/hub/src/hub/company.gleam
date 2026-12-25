@@ -28,30 +28,30 @@ pub type Company {
 type Get =
   fn(String) -> Option(String)
 
-const issuer_name = "KUMOREN_OIDC_ISSUER"
+const issuer_name = "KUMONREN_OIDC_ISSUER"
 
-pub const public_url_name = "KUMOREN_PUBLIC_URL"
+pub const public_url_name = "KUMONREN_PUBLIC_URL"
 
 const client_names = [
-  "KUMOREN_OIDC_CLIENT_ID", "KUMOREN_OIDC_CLIENT_SECRET", grant_secret_name,
+  "KUMONREN_OIDC_CLIENT_ID", "KUMONREN_OIDC_CLIENT_SECRET", grant_secret_name,
 ]
 
 /// Seals the grants with which the hub asks about people who are away.
-const grant_secret_name = "KUMOREN_GRANT_SECRET"
+const grant_secret_name = "KUMONREN_GRANT_SECRET"
 
 const secret_minimum = 32
 
-const scopes_name = "KUMOREN_OIDC_SCOPES"
+const scopes_name = "KUMONREN_OIDC_SCOPES"
 
-const admission_name = "KUMOREN_ADMISSION"
+const admission_name = "KUMONREN_ADMISSION"
 
-const first_administrator_name = "KUMOREN_FIRST_ADMINISTRATOR"
+const first_administrator_name = "KUMONREN_FIRST_ADMINISTRATOR"
 
 /// `name=value` pairs, with a space between two.
-const params_name = "KUMOREN_OIDC_PARAMS"
+const params_name = "KUMONREN_OIDC_PARAMS"
 
 /// One `name=value`: the value may hold spaces.
-const claim_name = "KUMOREN_OIDC_REQUIRED_CLAIM"
+const claim_name = "KUMONREN_OIDC_REQUIRED_CLAIM"
 
 /// Parameters that the sign-in sets itself. One from a setting would replace what
 /// protects it.
@@ -61,7 +61,7 @@ const own_params = [
   "response_type", "scope", "state",
 ]
 
-const callback_name = "KUMOREN_OIDC_CALLBACK_PATH"
+const callback_name = "KUMONREN_OIDC_CALLBACK_PATH"
 
 const callback_default = "/auth/callback"
 
@@ -83,7 +83,7 @@ pub fn door(company: Option(Company)) -> people.Door {
 
 /// Nothing set means one local user. With a part of the settings the hub does not
 /// start: it must not fall back to the local user in silence. An empty value
-/// counts as not set, because Compose passes those. `KUMOREN_PUBLIC_URL` alone is
+/// counts as not set, because Compose passes those. `KUMONREN_PUBLIC_URL` alone is
 /// no part of them: the local user needs it too, to connect accounts.
 pub fn read(get: Get) -> Result(Option(Company), Problem) {
   let get = filled(get, _)

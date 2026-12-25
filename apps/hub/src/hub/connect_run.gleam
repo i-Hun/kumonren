@@ -16,7 +16,7 @@ pub const path = "/app/accounts"
 
 pub const home = "/app/"
 
-const name = "kumoren_accounts"
+const name = "kumonren_accounts"
 
 /// A person who left in the middle is not led on much later.
 const seconds = 600

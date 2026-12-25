@@ -41,7 +41,7 @@ gleam run -m squirrel        # after a change in *.sql, packages with SQL only
 python3 scripts/check_code.py  # from the repository root
 ```
 
-In `kumoren-ui/` (Node and pnpm versions in `package.json`):
+In `kumonren-ui/` (Node and pnpm versions in `package.json`):
 
 For `pnpm e2e`, run `deploy/compose/up.sh` first, as `ui-e2e` does. Company sign-in tests need OpenSSL and free port 4461. They reuse the local images in a separate Compose project. With `E2E_BASE_URL` and `E2E_TOKEN` for an existing hub using `e2e/provider.ts`, Playwright excludes those tests because they need a separate hub with its own provider and database.
 
