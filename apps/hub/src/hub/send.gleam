@@ -9,10 +9,14 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import hub/answer
+import hub/autonomy
 import hub/context.{type Context}
 import hub/gateway.{type Gateway}
 import hub/held_call.{type Allowed, type Call, Call}
+import hub/mcp/approval
+import hub/mcp/free_call
 import hub/mcp/tools_api
+import hub/memory_tools
 import hub/question_api
 import hub/reply
 import hub/send_record
@@ -62,17 +66,22 @@ pub fn handle(request: Request, context: Context, turn_id: String) -> Response {
       )
       let granted = list.contains(grant.tools, name)
       let call = Call(grant:, id: call_id, tool: name, arguments:)
-      case context.send, context.mcp {
-        Some(gateway), _ if granted && name == tool -> {
+      let memory = case memory_tools.is_ours(name) {
+        True -> context.memory_engine
+        False -> None
+      }
+      case context.send, context.mcp, memory {
+        Some(gateway), _, _ if granted && name == tool -> {
           use <- holding(context, grant)
           run(context, gateway, call)
         }
-        _, _ if granted && name == question_api.tool -> {
+        _, _, Some(engine) if granted -> memory_tools.run(context, engine, call)
+        _, _, _ if granted && name == question_api.tool -> {
           use <- holding(context, grant)
           use <- held_call.may_work(context, grant)
           question_api.ask(context, call)
         }
-        _, Some(mcp) if granted -> {
+        _, Some(mcp), _ if granted -> {
           use <- bool.lazy_guard(!tools_api.is_ours(name), fn() {
             denied(context, grant)
           })
@@ -80,7 +89,7 @@ pub fn handle(request: Request, context: Context, turn_id: String) -> Response {
           let token = reply.bearer(request) |> result.unwrap("")
           tools_api.run(context, mcp, token, call, whole:)
         }
-        _, _ -> denied(context, grant)
+        _, _, _ -> denied(context, grant)
       }
     }
   }
@@ -154,6 +163,15 @@ fn run(context: Context, gateway: Gateway, call: Call) -> Response {
   case answer.personal(call.arguments) {
     Error(Nil) -> send_reply.done(arguments_text)
     Ok(text) -> {
+      // What became of the call counts also when the level has changed since, and a
+      // person who was asked decides also when nobody would be asked now.
+      use <- held_call.recorded(context, call)
+      use <- free_call.recorded(context, call)
+      use asked <- held_call.asked(context, call)
+      let asks = asked || autonomy.asks(context.autonomy, final: True)
+      use <- bool.lazy_guard(!asks, fn() {
+        send_freely(context, gateway, call, text)
+      })
       let hides = gateway.hides(text)
       use allowed <- held_call.run(context, call, hides:)
       send_once(context, gateway, call, text, allowed)
@@ -172,13 +190,39 @@ fn send_once(
   case held_call.begin(context, call, allowed) {
     Error(failure) -> held_call.not_begun(context, call, failure)
     Ok(Nil) ->
-      json.object([
-        #("tool", json.string(tool)),
-        #("arguments", json.object([#("text", json.string(text))])),
-        #("send_id", json.string(allowed.request_id)),
-      ])
-      |> json.to_string
-      |> gateway
+      post(gateway, allowed.request_id, text)
       |> held_call.finish(context, call, allowed, _)
   }
+}
+
+/// The same without a question. The record comes first here too.
+fn send_freely(
+  context: Context,
+  gateway: Gateway,
+  call: Call,
+  text: String,
+) -> Response {
+  use <- held_call.may_work(context, call.grant)
+  use <- free_call.run(context, call, address: None, limit: None)
+  case approval.free(context, call) {
+    Ok(True) -> {
+      let id = send_record.request_id(call.grant.turn_id, call.id)
+      case post(gateway, id, text) {
+        Ok(text) -> mcp_calls.Answered(text:)
+        Error(Nil) -> mcp_calls.NoAnswer
+      }
+    }
+    Ok(False) -> mcp_calls.Refused(code: "already_sent")
+    Error(_) -> mcp_calls.Refused(code: "undecided")
+  }
+}
+
+fn post(gateway: Gateway, id: String, text: String) -> Result(String, Nil) {
+  json.object([
+    #("tool", json.string(tool)),
+    #("arguments", json.object([#("text", json.string(text))])),
+    #("send_id", json.string(id)),
+  ])
+  |> json.to_string
+  |> gateway
 }

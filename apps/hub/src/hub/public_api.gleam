@@ -11,6 +11,7 @@ import hub/account_api
 import hub/agents_api
 import hub/api_caller.{type Caller}
 import hub/browser_session_api
+import hub/connect_accounts
 import hub/connections_api
 import hub/context.{type Context}
 import hub/conversation_api
@@ -46,7 +47,7 @@ pub type Run {
   AboutCaller(run: fn(Caller) -> Response)
   /// For a person or a program with a key: `run` checks what the key opens.
   ForPrograms(run: fn(Request, Context, Caller, List(String)) -> Response)
-  /// Wisp, for a browser without a living session. `run` checks what it needs.
+  /// Wisp, for browser operations that check their own session requirements.
   WithoutSession(run: fn(Request, Context) -> Response)
   /// Mist, because Wisp cannot stream. `run` checks the caller and the method.
   Stream(
@@ -88,6 +89,7 @@ pub fn routes() -> List(Route) {
     Route(Put, ["keys", "{id}"], Answer(keys_api.change)),
     Route(Delete, ["keys", "{id}"], Answer(keys_api.revoke)),
     Route(Get, ["board"], Answer(read_board)),
+    Route(Post, ["login", "accounts"], WithoutSession(connect_accounts.advance)),
     Route(Get, ["connections"], Answer(connections_api.index)),
     Route(Post, ["connections", "{server}"], Answer(connections_api.begin)),
     Route(Delete, ["connections", "{server}"], Answer(connections_api.forget)),
@@ -101,6 +103,7 @@ pub fn routes() -> List(Route) {
     ),
     Route(Get, ["memories"], Answer(memory_api.index)),
     Route(Post, ["memories"], Answer(memory_api.add)),
+    Route(Post, ["memories", "search"], Answer(memory_api.search)),
     Route(Put, ["memories", "{id}"], Answer(memory_api.correct)),
     Route(Delete, ["memories", "{id}"], Answer(memory_api.delete)),
     Route(Post, ["memories", "{id}", "share"], Answer(memory_api.share)),

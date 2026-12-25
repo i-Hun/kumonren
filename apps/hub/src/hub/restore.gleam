@@ -2,8 +2,9 @@
 //// is older than the world: it holds rights that were taken away since,
 //// signed-in browsers, revoked keys of programs, unused approvals, MCP servers
 //// that were switched off since and turns that may have sent something
-//// already. `rights-now` writes down the newest rights of a running
-//// installation, and `restored` runs before any hub or engine starts.
+//// already. The index of the search engine for memory records is not in it.
+//// `rights-now` writes down the newest rights of a running installation, and
+//// `restored` runs before any hub or engine starts.
 
 import api_keys
 import approvals
@@ -16,6 +17,7 @@ import gleam/string
 import hub/mattermost/inbox
 import mattermost
 import mcp_hub
+import memory
 import people
 import pog
 import rights
@@ -86,7 +88,8 @@ pub fn restored(
     told(mattermost.restored(db, overlap_ms: inbox.overlap_ms)),
   )
   use servers <- result.try(told(mcp_hub.catalog(db).switch_all_off()))
-  use keys <- result.map(told(mcp_hub.person_keys.forget_all(db)))
+  use keys <- result.try(told(mcp_hub.person_keys.forget_all(db)))
+  use _ <- result.map(told(memory.forget_index(db)))
   [
     withdrawn,
     "sign-in: "
@@ -110,6 +113,7 @@ pub fn restored(
       <> " switched off, "
       <> int.to_string(keys)
       <> " keys of people deleted",
+    "memory index: to be built again",
   ]
   |> string.join("\n")
 }
