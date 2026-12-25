@@ -6,7 +6,7 @@ import gleam/crypto
 import gleam/list
 import gleam/string
 
-/// The table has the same limit.
+/// Bytes of one image.
 pub const byte_limit = 2_000_000
 
 /// Every request sends all images that the model still sees. A provider may

@@ -128,6 +128,8 @@ describe('a turn', () => {
     expect(await text({ state: 'stopped' })).toContain('Stopped.')
     expect(await text({ state: 'stopping' })).toContain('Stopping…')
     expect(await text({ state: 'waiting' })).toContain('no longer takes an answer')
+    const looks = { state: 'waiting', looks_again_at: '2026-12-24T13:30:00Z' }
+    expect(await text(looks)).toContain('the plan looks again at')
     expect(await text({ state: 'done', answer: '{}', private_draft: 'My draft' })).toContain(
       'My draft',
     )
@@ -155,6 +157,15 @@ describe('the card of a question', () => {
     expect(card.text().split('bob')).toHaveLength(2)
     expect(card.find('time').attributes('datetime')).toBe(approval.expires_at)
     expect(card.text()).not.toContain('may have been sent')
+    expect(card.find('h2').text()).toBe('Allow send?')
+  })
+
+  it('names a list of calls by what it is', async () => {
+    const list = 'A plan of 2 calls, one after another.\n1. a/b\n   c: d'
+    const props = { approval: { ...approval, tool: 'call_tools', arguments: list }, turnId: 't1' }
+    const card = await mountSuspended(ApprovalCard, { props })
+    expect(card.find('h2').text()).toBe('Allow these calls?')
+    expect(card.find('pre').element.textContent).toBe(list)
   })
 
   it('warns when an earlier call may have been sent', async () => {
@@ -203,6 +214,8 @@ describe('the status line', () => {
     expect(await text({})).toContain('$0.00001 + $0.000005 held')
     expect(await text({ turn: turn() })).toContain('Working')
     expect(await text({ turn: turn({ state: 'waiting' }) })).toContain('Waiting for your answer')
+    const looks = turn({ state: 'waiting', looks_again_at: '2026-12-24T13:30:00Z' })
+    expect(await text({ turn: looks })).toContain('Waiting for its next look')
     expect(await text({ turn: turn(), connected: false })).toContain('Connection lost')
   })
 })

@@ -1,6 +1,6 @@
 # ADR-0062: The agent asks a question with a default and a deadline
 
-Status: proposed 2026-12-24. Uses the wait of [ADR-0051](0051-held-call-continues-once.md).
+Status: accepted by the owner 2026-12-25. Uses the wait of [ADR-0051](0051-held-call-continues-once.md).
 
 ## Context
 "Make the report" may mean November or December. The agent could only guess, or end its turn with a question in plain text and lose the thread of the work. Other platforms show a choice, but then the agent stands still until somebody comes back.

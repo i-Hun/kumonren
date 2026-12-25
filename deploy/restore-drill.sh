@@ -103,6 +103,11 @@ wait_turn() { # QUESTION STATE: waits for it and prints the turn
   done
   fail "question $1 is not $2: $turn"
 }
+attach() { # QUESTION NAME: a file into its session, and prints the id
+  curl -sS -m 20 "$KUMOREN_URL/api/v1/$(session "$1")/files?name=$2" --data-binary "$2 $id" \
+    -H "authorization: Bearer $KUMOREN_TOKEN" -H 'content-type: application/octet-stream' |
+    jq -er .id || fail "$2 was not attached"
+}
 answered() { # QUESTION
   local turn
   turn="$(wait_turn "$1" "done")"
@@ -156,6 +161,7 @@ stub file '' write "{\"path\":\"kept-$id\",\"content\":\"kept $id\"}"
 stub file "bytes to kept-$id"
 ask file
 answered file
+attached="$(attach file attached)"
 provider_admin POST /__admin/mappings \
   '{"priority":1,"request":{"method":"POST","urlPath":"/send"},"response":{"status":200,"body":"received"}}' >/dev/null
 for question in sent asked; do
@@ -199,11 +205,18 @@ stub newer '' write "{\"path\":\"newer-$id\",\"content\":\"newer $id\"}"
 stub newer "bytes to newer-$id"
 ask newer
 answered newer
+# This one goes, but the first backup knows it.
+expect "a removed file" ' 204' "$(api "$(session file)/files/$attached" -X DELETE)"
+late_file="$(attach file late)"
 other_person "$late"
 shell "$late" "echo late >mine" >/dev/null
 "$backup_scripts/backup.sh" full
 last="$(newest)"
 [ "$first" != "$last" ] || fail "the second backup is not there"
+object="$(sed -n 1p "$first/objects.txt")"
+[ "$first/objects/$object" -ef "$last/objects/$object" ] || fail "the second backup copied an object again"
+expect "the second backup has one object more" 1 \
+  "$(comm -13 "$first/objects.txt" "$last/objects.txt" | wc -l)"
 pg_text "$last/db.dump" >"$drill/db.sql"
 grep -q "kept-$id" "$drill/db.sql" || fail "the dump cannot be read"
 for name in KUMOREN_TOKEN LAUNCHER_TOKEN KUMOREN_ENGINE_TOKEN KUMOREN_TURN_KEY KUMOREN_MODEL_KEY \
@@ -248,6 +261,9 @@ expect "the old token of the engine" 401 \
 expect "the old browser" no "$(signed_in)"
 answered file
 answered sent
+expect "an attached file" "attached $id 200" "$(api "$(session file)/files/$attached")"
+expect "an attached file from after the backup" ' 404' \
+  "$(api "$(session file)/files/$late_file" | tail -c 4)"
 expect "a file" "kept $id" "$(shell local "cat kept-$id")"
 expect "a file that is newer than the database" "newer $id" "$(shell local "cat newer-$id")"
 expect "its session is unknown" ' 404' "$(api "$(session newer)" | tail -c 4)"
