@@ -2,6 +2,7 @@
 
 import gleam/bool
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/company
 import identity
@@ -10,23 +11,21 @@ import identity
 /// `bearers` may be a turn key. Returns all these secrets too: no later one may
 /// repeat them.
 pub fn read(
-  get: fn(String) -> Result(String, Nil),
+  get: fn(String) -> Option(String),
   bearers: List(String),
 ) -> Result(#(identity.SigningKey, List(String)), company.Problem) {
-  let name = "KUMOREN_TURN_KEY"
-  use secret <- result.try(
-    get(name) |> result.replace_error(company.Missing(name)),
-  )
+  let name = "KUMONREN_TURN_KEY"
+  use secret <- result.try(get(name) |> option.to_result(company.Missing(name)))
   let invalid = company.Invalid(name)
   use <- bool.guard(list.contains(bearers, secret), Error(invalid))
   use key <- result.try(
     identity.signing_key(secret) |> result.replace_error(invalid),
   )
   let secrets = [secret, ..bearers]
-  let name = "KUMOREN_TURN_KEY_OTHER"
+  let name = "KUMONREN_TURN_KEY_OTHER"
   case get(name) {
-    Error(Nil) | Ok("") -> Ok(#(key, secrets))
-    Ok(other) -> {
+    None | Some("") -> Ok(#(key, secrets))
+    Some(other) -> {
       let invalid = company.Invalid(name)
       use <- bool.guard(list.contains(secrets, other), Error(invalid))
       identity.accept_other(key, other)

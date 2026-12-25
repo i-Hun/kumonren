@@ -8,6 +8,8 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import sandbox/domain.{type Name}
 
+/// What an operator says about nodes and images. `pull` is the pull policy of
+/// the image.
 pub type Placement {
   Placement(
     selector: Dict(String, String),
@@ -17,11 +19,19 @@ pub type Placement {
   )
 }
 
+/// Any node, and an image that needs no secret.
 pub fn defaults() -> Placement {
   Placement(dict.new(), [], [], "IfNotPresent")
 }
 
-pub fn placement(text: String) -> Result(Placement, Nil) {
+/// Why a text is no placement.
+pub type InvalidPlacement {
+  UnreadablePlacement(json.DecodeError)
+  UnknownPullPolicy(policy: String)
+}
+
+/// Reads JSON with the field names of a pod. All four have to be there.
+pub fn placement(text: String) -> Result(Placement, InvalidPlacement) {
   let strings = decode.dict(decode.string, decode.string)
   let decoder = {
     use selector <- decode.field("nodeSelector", strings)
@@ -34,11 +44,11 @@ pub fn placement(text: String) -> Result(Placement, Nil) {
     decode.success(Placement(selector, tolerations, secrets, pull))
   }
   use settings <- result.try(
-    json.parse(text, decoder) |> result.replace_error(Nil),
+    json.parse(text, decoder) |> result.map_error(UnreadablePlacement),
   )
   case settings.pull {
     "Always" | "IfNotPresent" | "Never" -> Ok(settings)
-    _ -> Error(Nil)
+    policy -> Error(UnknownPullPolicy(policy:))
   }
 }
 
@@ -46,6 +56,7 @@ fn labels(values: Dict(String, String)) -> Json {
   json.dict(values, fn(key) { key }, json.string)
 }
 
+/// What all sandboxes of the installation have in common.
 pub type Settings {
   Settings(
     placement: Placement,
@@ -75,13 +86,15 @@ const main_process = ["bash", "-c", "trap 'exit 0' TERM; sleep infinity & wait"]
 const termination_message = "/root/termination-log"
 
 /// Its value is the name of the agent.
-pub const label = "kumoren.dev/sandbox"
+pub const label = "kumonren.dev/sandbox"
 
 /// The pod and its claim have the same name.
 pub fn object_name(name: Name) -> String {
   "sandbox-" <> domain.value(name)
 }
 
+/// It runs as a user without rights, has no token of the cluster and never
+/// restarts by itself.
 pub fn pod(settings: Settings, name: Name) -> Json {
   object("Pod", name, [
     #("nodeSelector", labels(settings.placement.selector)),
@@ -186,6 +199,7 @@ fn main_container(settings: Settings) -> Json {
   ])
 }
 
+/// The disk outlives the pod: only `remove` deletes it.
 pub fn claim(settings: Settings, name: Name) -> Json {
   let size = json.string(int.to_string(settings.disk_gb) <> "Gi")
   let class = case settings.storage_class {

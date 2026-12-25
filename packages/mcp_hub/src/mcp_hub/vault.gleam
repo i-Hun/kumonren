@@ -31,10 +31,31 @@ pub type Sealed {
   )
 }
 
+/// Why there is no vault.
+pub type VaultError {
+  SecretTooShort
+}
+
+/// The encryption failed. The key is not in the error.
+pub type SealError {
+  NotSealed
+}
+
+/// Why a sealed key cannot be used.
+pub type OpenError {
+  /// Another secret, or a row that was changed by hand.
+  NotOpened
+  NotText
+}
+
 const secret_bytes = 32
 
 /// Where the key of a person stands. OAuth asks for this header.
 pub const personal_header = "authorization"
+
+/// The shared key of a server with personal keys: the secret of our client, for
+/// a provider that wants one. No server gets it. The name is that of RFC 6749.
+pub const client_secret_header = "client_secret"
 
 const value_limit = 8192
 
@@ -49,18 +70,22 @@ const taken_headers = [
   "traceparent", "tracestate", "baggage",
 ]
 
-pub fn vault(secret: String) -> Result(Vault, Nil) {
+/// The secret has 32 bytes at least. The same secret opens what it sealed
+/// before.
+pub fn vault(secret: String) -> Result(Vault, VaultError) {
   use <- bool.guard(
     bit_array.byte_size(<<secret:utf8>>) < secret_bytes,
-    Error(Nil),
+    Error(SecretTooShort),
   )
   let key =
-    crypto.hmac(<<"kumoren.mcp_hub.vault":utf8>>, crypto.Sha256, <<
+    crypto.hmac(<<"kumonren.mcp_hub.vault":utf8>>, crypto.Sha256, <<
       secret:utf8,
     >>)
   Ok(Vault(fn() { key }))
 }
 
+/// Bound to its server, owner, header and address: with another one it does not
+/// open.
 pub fn seal(
   vault: Vault,
   server: String,
@@ -68,17 +93,21 @@ pub fn seal(
   header: String,
   url: String,
   value: String,
-) -> Result(Sealed, Nil) {
+) -> Result(Sealed, SealError) {
   ffi.aes_seal(<<value:utf8>>, vault.key(), about(server, owner, header, url))
   |> result.map(Sealed(server:, owner:, header:, url:, bytes: _))
+  |> result.replace_error(NotSealed)
 }
 
 /// Fails for another secret, and for a row that was changed by hand: the key of
 /// one person does not open as that of another one.
-pub fn open(vault: Vault, sealed: Sealed) -> Result(String, Nil) {
+pub fn open(vault: Vault, sealed: Sealed) -> Result(String, OpenError) {
   let Sealed(server:, owner:, header:, url:, bytes:) = sealed
   ffi.aes_open(bytes, vault.key(), about(server, owner, header, url))
-  |> result.try(bit_array.to_string)
+  |> result.replace_error(NotOpened)
+  |> result.try(fn(value) {
+    bit_array.to_string(value) |> result.replace_error(NotText)
+  })
 }
 
 /// Only the id of a person, the last part, could have a line break.
@@ -95,13 +124,15 @@ fn about(
   }
 }
 
+/// Lower-case letters, digits, `-` and `_`, and no header that HTTP or MCP
+/// needs itself.
 pub fn valid_header(header: String) -> Bool {
   header != ""
   && string.length(header) <= 64
   && list.all(string.to_graphemes(header), string.contains(header_characters, _))
   && !list.contains(taken_headers, header)
   && !string.starts_with(header, "mcp-")
-  && !string.starts_with(header, "x-kumoren-")
+  && !string.starts_with(header, "x-kumonren-")
   && !string.starts_with(header, "content-")
 }
 

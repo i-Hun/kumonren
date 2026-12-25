@@ -6,7 +6,7 @@ Status: accepted 2026-12-20, confirmed by the owner 2026-12-24. Replaces the UI 
 The product needs a chat with live replies and images, skill screens and a team board. Dense, live screens need client code anyway, and ready-made components save work. The owner chose Vue.js, Nuxt and Pinia.
 
 ## Decision
-- `kumoren-ui`: TypeScript, Vue 3, Nuxt SPA (`ssr: false`), Pinia, Nuxt UI. It lives in this repository ([ADR-0040](0040-one-repository-gleam-only.md)) and is served from the origin of the hub.
+- `kumonren-ui`: TypeScript, Vue 3, Nuxt SPA (`ssr: false`), Pinia, Nuxt UI. It lives in this repository ([ADR-0040](0040-one-repository-gleam-only.md)) and is served from the origin of the hub.
 - [`openapi.json`](../openapi.json) alone defines `/api/v1`; the client is generated from it.
 - Event streams are read-only; mutations are HTTP with a form key against CSRF and an idempotency key.
 - The hub decides about rights, money and approvals. The UI shows its decisions and never an action as done before the hub confirms it.
@@ -18,5 +18,6 @@ The product needs a chat with live replies and images, skill screens and a team 
 
 ## Consequences
 - Two toolchains and a second build in CI.
-- Every screen needs its operation in `/api/v1` first. Today the API does not cover all that the pages do. It takes the session of a browser besides the bearer token of the local user.
-- The hub serves its present pages until the SPA replaces them; they get no new screens. They are removed with their dependencies in the same change that replaces the last one.
+- Every screen needs its operation in `/api/v1` first. The API takes the session of a browser besides the bearer token of the local user.
+- The hub serves the built SPA under `/app/` and renders no pages. Old bookmarks redirect to the corresponding screen.
+- The image sets `KUMONREN_UI_DIR=/ui`. A configured directory must contain a readable `index.html` or the hub will not start. From source, point it at `kumonren-ui/.output/public` after `pnpm build`, or leave it unset for API-only use. Without it, `/app/` and old bookmarks such as `/` return 404.

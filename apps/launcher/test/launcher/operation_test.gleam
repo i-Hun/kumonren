@@ -21,7 +21,7 @@ import wisp/simulate
 
 const token = "testtesttesttesttesttesttesttest"
 
-const output = sandbox.Output("text", 0, False, False)
+const output = sandbox.Output("text", 0, sandbox.Exited, sandbox.Whole)
 
 type Event {
   Admit(id: String, action: String, proof: String)
@@ -105,8 +105,8 @@ fn scoped(method: Method, path: String, proof: String) -> wisp.Request {
   let key = identity.sandbox_key(secret: token, name: "a-1")
   simulate.request(method, "/v1/sandboxes/a-1" <> path)
   |> simulate.header("authorization", "Bearer " <> key)
-  |> simulate.header("x-kumoren-turn-id", "turn-" <> proof)
-  |> simulate.header("x-kumoren-turn-token", proof)
+  |> simulate.header("x-kumonren-turn-id", "turn-" <> proof)
+  |> simulate.header("x-kumonren-turn-token", proof)
 }
 
 fn call(context: Context, method: Method, path: String) -> Int {

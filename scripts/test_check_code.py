@@ -23,7 +23,7 @@ GOOD = {
     "packages/b/gleam.toml": 'name = "b"\n[dependencies]\na = { path = "../a" }\n',
     "packages/b/src/b.gleam": "import a\n",
     "packages/ffi/gleam.toml": 'name = "ffi"\n[dependencies]\noban = "2"\n',
-    "packages/ffi/src/ffi.gleam": '@external(erlang, "Elixir.Bridge", "start")\npub fn start() -> Nil\n',
+    "packages/ffi/src/ffi.gleam": '@external(erlang, "Elixir.Bridge", "start")\npub fn start() -> Nil\n\n@external(erlang, "Elixir.Bridge", "stop")\nfn stop() -> Result(Nil, Nil)\n',
     "packages/ffi/src/bridge.ex": "defmodule Bridge do\nend\n",
     "apps/hub/gleam.toml": 'name = "hub"\n[dependencies]\n',
     "apps/hub/src/hub.gleam": 'pub fn main() -> Nil { panic as "stop" }\n',
@@ -57,6 +57,9 @@ BROKEN = [
     ("unqualified constant", "packages/a/src/a/x.gleam", "import a/kind.{type Kind, limit}\n", "without its module"),
     ("result without a type", "packages/a/src/a/x.gleam", "pub fn f(a: Int) {\n  a\n}\n", "has no type"),
     ("argument without a type", "packages/a/src/a/x.gleam", "fn f(a, b: Int) -> Int {\n  a + b\n}\n", "has no type"),
+    ("error without a type", "packages/a/src/a/x.gleam", "fn f() -> Result(Int, Nil) {\n  g()\n}\n", "give it a type"),
+    ("error as text", "packages/a/src/a/x.gleam", "type Run =\n  fn(Int) -> Result(List(Int), String)\n", "give it a type"),
+    ("error without a type in a test", "packages/a/test/a/x_test.gleam", "fn f() -> Result(#(Int, Int), Nil) {\n  g()\n}\n", "give it a type"),
     ("catch-all", "packages/a/src/a/x.gleam", WHOLE.format("kind.Kind", "    kind.One -> 1\n    _ -> 2\n"), "constructors of our types"),
     ("catch-all by name", "packages/a/src/a/x.gleam", WHOLE.format("kind.Kind", "    kind.One -> 1\n    other -> g(other)\n"), "constructors of our types"),
     ("catch-all inside a result", "packages/a/src/a/x.gleam", WHOLE.format("Result(kind.Kind, Nil)", "    Ok(kind.One) -> 1\n    _ -> 2\n"), "constructors of our types"),
@@ -226,23 +229,23 @@ class CheckerTest(unittest.TestCase):
 
     def test_the_web_interface_may_hold_typescript_and_vue(self):
         for name in ("app/pages/index.vue", "nuxt.config.ts", "eslint.config.mjs"):
-            self.write(f"kumoren-ui/{name}", "export default {}\n")
+            self.write(f"kumonren-ui/{name}", "export default {}\n")
         for directory in ("node_modules", ".nuxt", ".output", ".data", "test-results", "playwright-report"):
-            self.write(f"kumoren-ui/{directory}/x/dependency.js", "")
-            self.write(f"kumoren-ui/{directory}/x/README.md", "not ours")
+            self.write(f"kumonren-ui/{directory}/x/dependency.js", "")
+            self.write(f"kumonren-ui/{directory}/x/README.md", "not ours")
         self.assertEqual(Checker(self.root).run(), [])
 
     def test_the_web_interface_holds_no_other_code(self):
         for name, expected in (
-            ("kumoren-ui/a.gleam", "Gleam code lives in"),
-            ("kumoren-ui/a/sql/find.sql", "SQL lives in"),
-            ("kumoren-ui/a.ex", "our code is Gleam"),
-            ("kumoren-ui/a.js", "our code is Gleam"),
-            ("kumoren-ui/app/other.mjs", "our code is Gleam"),
-            ("kumoren-ui.ts", "our code is Gleam"),
+            ("kumonren-ui/a.gleam", "Gleam code lives in"),
+            ("kumonren-ui/a/sql/find.sql", "SQL lives in"),
+            ("kumonren-ui/a.ex", "our code is Gleam"),
+            ("kumonren-ui/a.js", "our code is Gleam"),
+            ("kumonren-ui/app/other.mjs", "our code is Gleam"),
+            ("kumonren-ui.ts", "our code is Gleam"),
             ("web/a.ts", "our code is Gleam"),
             ("web/a.vue", "our code is Gleam"),
-            ("web/kumoren-ui/a.ts", "our code is Gleam"),
+            ("web/kumonren-ui/a.ts", "our code is Gleam"),
             ("packages/a/src/a/a.ts", "our code is Gleam"),
             ("web/node_modules/x.js", "our code is Gleam"),
         ):

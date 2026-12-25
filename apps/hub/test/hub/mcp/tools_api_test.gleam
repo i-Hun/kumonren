@@ -192,10 +192,16 @@ pub fn a_call_without_a_question_that_was_not_sent_is_over_test() -> Nil {
     == text
   assert send_support.content(tools_support.call(hub, turn, "c1", "find", "{}"))
     == text
-  let params = "{\"_meta\":{\"kumoren.dev/call\":\"c1\"},\"arguments\":{}}"
+  let params = "{\"_meta\":{\"kumonren.dev/call\":\"c1\"},\"arguments\":{}}"
   let reference = hub.server <> "/find"
-  assert tools_support.approve(hub, turn.token, reference, params, False)
-    == Ok(False)
+  assert tools_support.approve(
+      hub,
+      turn.token,
+      reference,
+      params,
+      mcp_hub.allow,
+    )
+    == Ok(mcp_hub.not_approved)
 }
 
 pub fn a_server_cannot_pretend_that_the_hub_refused_test() -> Nil {
@@ -298,7 +304,7 @@ pub fn a_late_question_of_the_gateway_gets_a_no_test() -> Nil {
   let #(_, turn) = tools_support.allowed(hub, "c1", "{}")
   let ask = fn(tool, arguments) {
     let params =
-      "{\"_meta\":{\"kumoren.dev/call\":\"c1\"},\"arguments\":"
+      "{\"_meta\":{\"kumonren.dev/call\":\"c1\"},\"arguments\":"
       <> arguments
       <> "}"
     tools_support.approve(
@@ -306,15 +312,15 @@ pub fn a_late_question_of_the_gateway_gets_a_no_test() -> Nil {
       turn.token,
       hub.server <> "/" <> tool,
       params,
-      False,
+      mcp_hub.allow,
     )
   }
   // Neither for something else than the person allowed, nor for a call that the
   // hub did not make.
-  assert ask("drop", "{\"id\":8}") == Ok(False)
-  assert ask("find", "{}") == Ok(False)
+  assert ask("drop", "{\"id\":8}") == Ok(mcp_hub.not_approved)
+  assert ask("find", "{}") == Ok(mcp_hub.not_approved)
   let _ = tools_support.call(hub, turn, "c1", "drop", "{}")
-  assert ask("drop", "{}") == Ok(False)
+  assert ask("drop", "{}") == Ok(mcp_hub.not_approved)
 }
 
 /// Whoever was asked decides, also when the tool asks nobody any more.
@@ -480,7 +486,7 @@ pub fn a_key_goes_to_the_gateway_and_nowhere_else_test() -> Nil {
   let assert #(200, reply) = tools_support.call(hub, turn, id, tool, "{}")
   assert !string.contains(reply, "s3cret")
   let assert Ok(headers) = process.receive(seen, 0)
-  let assert Ok(key) = list.key_find(headers, "x-kumoren-key")
+  let assert Ok(key) = list.key_find(headers, "x-kumonren-key")
   assert string.ends_with(key, " s3cret")
   let log = action_log_support.after(hub.db, before) |> string.inspect
   assert !string.contains(log, "s3cret")

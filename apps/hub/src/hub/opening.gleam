@@ -9,12 +9,12 @@ import hub/replay/input
 import wisp
 
 /// A first claim has no journal yet. An opening that is absent or cannot be read
-/// says nothing, so the turn goes on. An `Error` says that nobody knows now.
+/// says nothing, so the turn goes on. After an error nobody knows now.
 pub fn has_reports_of_now(
   context: Context,
   turn_id: String,
   claim_number: Int,
-) -> Result(Bool, Nil) {
+) -> Result(Bool, history.Refusal) {
   case claim_number > 1 {
     False -> Ok(True)
     True ->
@@ -26,11 +26,11 @@ pub fn has_reports_of_now(
             Ok(input.Completion(..))
             | Ok(input.Reports(_))
             | Ok(input.Record)
-            | Error(Nil) -> Ok(True)
+            | Error(_) -> Ok(True)
           }
         Error(refusal) -> {
           wisp.log_error("opening of a turn: " <> string.inspect(refusal))
-          Error(Nil)
+          Error(refusal)
         }
       }
   }

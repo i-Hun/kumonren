@@ -10,16 +10,22 @@ import gleam/option.{None, Some}
 import gleam/string
 import mcp_hub
 import mcp_hub/catalog.{Personal, Shared, SignIn}
-import mcp_hub/gateway_config.{Server}
+import mcp_hub/gateway_config.{
+  AddressNotAllowed, NameNotAllowed, NameTwice, Server,
+}
 
-fn config(servers: List(#(String, String))) -> Result(String, String) {
+fn config(
+  servers: List(#(String, String)),
+) -> Result(String, mcp_hub.GatewayConfigRefusal) {
   list.map(servers, fn(server) {
     Server(server.0, server.1, key: Shared, key_header: None)
   })
   |> config_of
 }
 
-fn config_of(servers: List(mcp_hub.Route)) -> Result(String, String) {
+fn config_of(
+  servers: List(mcp_hub.Route),
+) -> Result(String, mcp_hub.GatewayConfigRefusal) {
   mcp_hub.gateway_config(
     port: 3000,
     hub: "hub:4443",
@@ -28,8 +34,8 @@ fn config_of(servers: List(mcp_hub.Route)) -> Result(String, String) {
     certificate: "/certificates/gateway.crt",
     key: "/certificates/gateway.key",
     public_keys: "{\"keys\":[]}",
-    issuer: "kumoren",
-    audience: "kumoren.turn",
+    issuer: "kumonren",
+    audience: "kumonren.turn",
     servers:,
   )
 }
@@ -46,14 +52,14 @@ pub fn the_guards_are_as_decided_test() -> Nil {
 
 const decided =
   "{
-  \"config\": {\"sensitiveHeaders\": [\"x-kumoren-key\"]},
+  \"config\": {\"sensitiveHeaders\": [\"x-kumonren-key\"]},
   \"backends\": [
     {
       \"name\": \"crm-e8ad9f978387f8f4\",
       \"host\": \"crm.example:443\",
       \"policies\": {
         \"backendTLS\": {},
-        \"transformations\": {\"request\": {\"remove\": [\"x-kumoren-key\"]}}
+        \"transformations\": {\"request\": {\"remove\": [\"x-kumonren-key\"]}}
       }
     },
     {
@@ -62,9 +68,9 @@ const decided =
       \"policies\": {
         \"transformations\": {
           \"request\": {
-            \"remove\": [\"x-kumoren-key\"],
+            \"remove\": [\"x-kumonren-key\"],
             \"set\": {
-              \"x-key\": \"request.headers[\\\"x-kumoren-key\\\"].startsWith(\\\"6981a4d3052ca9d1 \\\") ? request.headers[\\\"x-kumoren-key\\\"].stripPrefix(\\\"6981a4d3052ca9d1 \\\") : null\"
+              \"x-key\": \"request.headers[\\\"x-kumonren-key\\\"].startsWith(\\\"6981a4d3052ca9d1 \\\") ? request.headers[\\\"x-kumonren-key\\\"].stripPrefix(\\\"6981a4d3052ca9d1 \\\") : null\"
             }
           }
         }
@@ -88,8 +94,8 @@ const decided =
     \"policies\": {
       \"jwtAuth\": {
         \"mode\": \"strict\",
-        \"issuer\": \"kumoren\",
-        \"audiences\": [\"kumoren.turn\"],
+        \"issuer\": \"kumonren\",
+        \"audiences\": [\"kumonren.turn\"],
         \"jwks\": \"{\\\"keys\\\":[]}\"
       },
       \"authorization\": {
@@ -125,7 +131,7 @@ pub fn a_name_that_would_stop_the_gateway_is_refused_test() -> Nil {
     list.map(names, fn(name) { #(name, "http://server/mcp") }) |> config
   }
   let assert Ok(_) = with(["a", "crm-2", string.repeat("a", 63)])
-  assert with(["crm", "mail", "crm"]) == Error("crm")
+  assert with(["crm", "mail", "crm"]) == Error(NameTwice("crm"))
   let bad = [
     "",
     "crm_eu",
@@ -136,7 +142,7 @@ pub fn a_name_that_would_stop_the_gateway_is_refused_test() -> Nil {
     string.repeat("a", 64),
   ]
   use name <- list.each(bad)
-  assert with(["crm", name]) == Error(name)
+  assert with(["crm", name]) == Error(NameNotAllowed(name))
 }
 
 /// The gateway reads `$$` as `$` and `$NAME` as a variable of its environment.
@@ -158,8 +164,10 @@ pub fn nothing_is_filled_in_from_the_environment_test() -> Nil {
 }
 
 pub fn an_address_that_the_gateway_reads_differently_is_refused_test() -> Nil {
-  assert config([#("crm", "http://crm/$HOME")]) == Error("crm")
-  assert config([#("crm", "http://crm/' + '")]) == Error("crm")
+  assert config([#("crm", "http://crm/$HOME")])
+    == Error(AddressNotAllowed("crm"))
+  assert config([#("crm", "http://crm/' + '")])
+    == Error(AddressNotAllowed("crm"))
 }
 
 pub fn an_address_keeps_its_port_and_path_test() -> Nil {

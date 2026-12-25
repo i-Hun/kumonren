@@ -6,7 +6,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
-import mcp_calls.{Answered, Failed, NoAnswer, Refused}
+import mcp_calls.{Answered, Failed, NoAnswer, NoReply, Refused}
 
 const any_text = "{\"type\":\"string\"}"
 
@@ -72,7 +72,7 @@ pub fn a_call_is_sent_once_with_the_token_and_its_id_test() -> Nil {
   let sent = process.new_subject()
   let gateway = fn(headers, body) {
     process.send(sent, #(headers, body))
-    Error(Nil)
+    Error(NoReply)
   }
   assert call(gateway, "2026-07-28", "{\"id\":7}") == NoAnswer
   let assert Ok(#(headers, body)) = process.receive(sent, 0)
@@ -85,7 +85,7 @@ pub fn a_call_is_sent_once_with_the_token_and_its_id_test() -> Nil {
   let text = fn(path) { json.parse(body, decode.at(path, decode.string)) }
   assert text(["method"]) == Ok("tools/call")
   assert text(["params", "name"]) == Ok("crm_find")
-  assert text(["params", "_meta", "kumoren.dev/call"]) == Ok("c1")
+  assert text(["params", "_meta", "kumonren.dev/call"]) == Ok("c1")
   assert text(["params", "_meta", "io.modelcontextprotocol/protocolVersion"])
     == Ok("2026-07-28")
   assert json.parse(body, decode.at(["params", "arguments", "id"], decode.int))
@@ -98,11 +98,11 @@ pub fn an_older_server_gets_no_newer_fields_test() -> Nil {
   let sent = process.new_subject()
   let gateway = fn(headers, body) {
     process.send(sent, #(headers, body))
-    Error(Nil)
+    Error(NoReply)
   }
   let _ = call(gateway, "2025-11-25", "{}")
   let assert Ok(#(_, body)) = process.receive(sent, 0)
-  assert string.contains(body, "kumoren.dev/call")
+  assert string.contains(body, "kumonren.dev/call")
   assert !string.contains(body, "io.modelcontextprotocol")
 }
 
@@ -110,15 +110,15 @@ pub fn a_key_is_one_more_header_and_not_in_the_body_test() -> Nil {
   let sent = process.new_subject()
   let gateway = fn(headers, body) {
     process.send(sent, #(headers, body))
-    Error(Nil)
+    Error(NoReply)
   }
   let with = fn(key) {
     let _ = call_with(gateway, "2025-11-25", "{}", any_text, key)
     let assert Ok(request) = process.receive(sent, 0)
     request
   }
-  let #(headers, body) = with(Some(#("x-kumoren-key", "s3cret")))
-  assert list.key_find(headers, "x-kumoren-key") == Ok("s3cret")
+  let #(headers, body) = with(Some(#("x-kumonren-key", "s3cret")))
+  assert list.key_find(headers, "x-kumonren-key") == Ok("s3cret")
   assert !string.contains(body, "s3cret")
   let #(without, _) = with(None)
   assert list.length(without) == list.length(headers) - 1
@@ -158,12 +158,12 @@ pub fn a_no_of_the_hub_is_not_an_answer_of_the_tool_test() -> Nil {
     <> text
     <> "\"}]}}"
   }
-  let text = "kumoren refused: needs_yes"
+  let text = "kumonren refused: needs_yes"
   assert answered(body("true", text)) == Refused("needs_yes")
   assert answered(body("false", text)) == Answered(text)
-  assert answered(body("true", "kumoren refused: customer SECRET"))
+  assert answered(body("true", "kumonren refused: customer SECRET"))
     == Refused("unknown")
-  assert answered(body("true", "kumoren refused: " <> string.repeat("a", 41)))
+  assert answered(body("true", "kumonren refused: " <> string.repeat("a", 41)))
     == Refused("unknown")
 }
 
@@ -265,4 +265,23 @@ pub fn an_answer_for_a_program_test() -> Nil {
     "{\"error\":\"done. The answer is not shown",
   )
   assert string.starts_with(answer(schema, body, False), "{\"id\":7}\n[")
+}
+
+/// A server may answer with the file that it read, and not with a text about it.
+pub fn a_text_file_in_the_answer_is_text_test() -> Nil {
+  let part = fn(resource) {
+    "{\"type\":\"resource\",\"resource\":" <> resource <> "}"
+  }
+  let result = fn(parts) {
+    answered(
+      "{\"id\":1,\"result\":{\"content\":[" <> string.join(parts, ",") <> "]}}",
+    )
+  }
+  assert result([
+      "{\"type\":\"text\",\"text\":\"read\"}",
+      part("{\"uri\":\"repo://a\",\"mimeType\":\"text/plain\",\"text\":\"b\"}"),
+    ])
+    == Answered("read\nb")
+  assert result([part("{\"uri\":\"repo://a\",\"blob\":\"AAAA\"}")])
+    == Answered("[not a text, not shown]")
 }

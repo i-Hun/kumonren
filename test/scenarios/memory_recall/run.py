@@ -21,15 +21,16 @@ rerank: the best 300 records of dense, reordered by bge-reranker-v2-m3 on
 --device (cpu by default); run it like dense. It is a REFERENCE row, not the
 frozen baseline: the threshold is not recomputed from it.
 
-PROPOSED threshold, not in force until the owner accepts ADR-0020. A candidate
-engine passes only if both hold:
+Threshold of ADR-0020, accepted by the owner. A candidate engine passes only if
+both hold:
 1. SCORE, measured on the 200 records of this set only: at least 0.84
    (1.15 x the dense baseline 0.730, frozen).
-2. LATENCY, recall p95 through the hub port at most 300 ms, measured on a bank
+2. LATENCY, recall p95 through the hub port at most 5 s, measured on a bank
    of 10,000 records, pad(records): the 200 plus generated distractors. 500
-   queries (the 50 questions 10 times), concurrency 4, on the CPU of the
-   measuring host, named in the report; reference host: AMD Ryzen 7 5800H with
-   Radeon Graphics, 16 threads. No language model call during recall.
+   queries (the 50 questions 10 times), concurrency 4; the report names the
+   host and the device; reference host: AMD Ryzen 7 5800H, 16 threads, with an
+   RTX 3080 Laptop GPU for embeddings and reranking. No language model call
+   during recall.
    hub.py measures this through a running hub, with its engine.
 If it does not pass, Hindsight is not taken and the decision returns to the
 owner.

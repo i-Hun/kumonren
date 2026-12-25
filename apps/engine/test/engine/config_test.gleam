@@ -1,25 +1,28 @@
+import agent_loop
 import engine/config
 import gleam/dict
 import gleam/list
+import gleam/option
 
 fn read(
   values: List(#(String, String)),
 ) -> Result(config.Config, config.ConfigError) {
-  config.read(dict.get(dict.from_list(values), _))
+  let values = dict.from_list(values)
+  config.read(fn(name) { dict.get(values, name) |> option.from_result })
 }
 
-const url = #("KUMOREN_HUB_URL", "http://hub:4000")
+const url = #("KUMONREN_HUB_URL", "http://hub:4000")
 
-const token = #("KUMOREN_ENGINE_TOKEN", "synthetic")
+const token = #("KUMONREN_ENGINE_TOKEN", "synthetic")
 
 pub fn invalid_worker_limits_prevent_startup_test() -> Nil {
-  let name = "KUMOREN_ENGINE_CONCURRENCY"
+  let name = "KUMONREN_ENGINE_CONCURRENCY"
   use value <- list.each(["", "0", "-1", "33", "1.5", "many", " 2"])
   assert read([url, token, #(name, value)]) == Error(config.Invalid(name))
 }
 
 pub fn bounded_workers_test() -> Nil {
-  let name = "KUMOREN_ENGINE_CONCURRENCY"
+  let name = "KUMONREN_ENGINE_CONCURRENCY"
   let assert Ok(defaults) = read([url, token])
   let assert Ok(one) = read([url, token, #(name, "1")])
   let assert Ok(most) = read([url, token, #(name, "32")])
@@ -32,20 +35,20 @@ pub fn both_settings_are_needed_test() -> Nil {
   let assert Ok(settings) = read([url, token])
   assert settings.hub_url == "http://hub:4000"
   assert settings.engine_token == "synthetic"
-  assert !settings.finish_batches
-  assert read([token]) == Error(config.Missing("KUMOREN_HUB_URL"))
-  assert read([url]) == Error(config.Missing("KUMOREN_ENGINE_TOKEN"))
-  assert read([#("KUMOREN_HUB_URL", "http://hub:4000/"), token])
-    == Error(config.Invalid("KUMOREN_HUB_URL"))
+  assert settings.steer_policy == agent_loop.skip_batches
+  assert read([token]) == Error(config.Missing("KUMONREN_HUB_URL"))
+  assert read([url]) == Error(config.Missing("KUMONREN_ENGINE_TOKEN"))
+  assert read([#("KUMONREN_HUB_URL", "http://hub:4000/"), token])
+    == Error(config.Invalid("KUMONREN_HUB_URL"))
 }
 
 pub fn only_skip_and_finish_are_steering_policies_test() -> Nil {
-  let name = "KUMOREN_ENGINE_STEER_POLICY"
+  let name = "KUMONREN_ENGINE_STEER_POLICY"
   let policy = fn(value) { read([url, token, #(name, value)]) }
   let assert Ok(skip) = policy("skip")
   let assert Ok(finish) = policy("finish")
-  assert !skip.finish_batches
-  assert finish.finish_batches
+  assert skip.steer_policy == agent_loop.skip_batches
+  assert finish.steer_policy == agent_loop.finish_batches
   assert policy("") == Error(config.Invalid(name))
   assert policy("Finish") == Error(config.Invalid(name))
 }

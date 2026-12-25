@@ -36,9 +36,9 @@ fn with_other(key: identity.SigningKey, secret: String) -> identity.SigningKey {
 /// agree on it across versions, and so does a gateway that saved the keys.
 pub fn the_pair_and_the_token_of_a_secret_are_fixed_test() -> Nil {
   assert identity.public_keys(fixtures.key())
-    == "{\"keys\":[{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"Geyr59-w6wH7TdxL0p0Dnm277xxD3QPU6hZA-4-FTr4\",\"kid\":\"1DueJWKXvFk2vcBL5SLItEP3HdkAmiEzeNBoj77KeIM\",\"alg\":\"EdDSA\",\"use\":\"sig\"}]}"
+    == "{\"keys\":[{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"xuNud-jkzji3Ikz00fm1sdG7o_Gk-ZzrN-3cGlefgHc\",\"kid\":\"AVsYIIui86LGUAsdqPwGLu9GKfAELq2Sng5ldqZ2HTA\",\"alg\":\"EdDSA\",\"use\":\"sig\"}]}"
   assert issue(fixtures.key())
-    == "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6IjFEdWVKV0tYdkZrMnZjQkw1U0xJdEVQM0hka0FtaUV6ZU5Cb2o3N0tlSU0ifQ.eyJpc3MiOiJrdW1vcmVuIiwiYXVkIjoia3Vtb3Jlbi50dXJuIiwidHVybiI6InR1cm4tMSIsInNlc3Npb24iOiJzZXNzaW9uLTEiLCJjbGFpbSI6MywiYWdlbnQiOiJhZ2VudC0xIiwibW9kZWwiOiJtb2RlbC0xIiwidG9vbHMiOlsiYXRsYXMucmVhZCJdLCJleHAiOjEwNjB9.uxPN0C_EK-kWL8qbptT0C_Dktn8LLIjhFTec5PQU3Su3v9VHtPEpR3rQB7MvlswurP0XgCq79GZqOiyZbzEvBw"
+    == "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6IkFWc1lJSXVpODZMR1VBc2RxUHdHTHU5R0tmQUVMcTJTbmc1bGRxWjJIVEEifQ.eyJpc3MiOiJrdW1vbnJlbiIsImF1ZCI6Imt1bW9ucmVuLnR1cm4iLCJ0dXJuIjoidHVybi0xIiwic2Vzc2lvbiI6InNlc3Npb24tMSIsImNsYWltIjozLCJhZ2VudCI6ImFnZW50LTEiLCJtb2RlbCI6Im1vZGVsLTEiLCJ0b29scyI6WyJhdGxhcy5yZWFkIl0sImV4cCI6MTA2MH0.KLuG_X35x4xk1wIjUVFgylmk2vhBWYR3DzT4m5_2LOV8M4QdMQJS0BAi499CPnJ--tBnKD1A8NOseVkKrsugCw"
 }
 
 pub fn public_keys_hold_no_secret_test() -> Nil {

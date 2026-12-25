@@ -14,6 +14,7 @@ import tasks/postgres as shared
 pub fn answer(
   db: pog.Connection,
   journal: shared.Journal,
+  tell: shared.Tell,
   attempt: domain.Attempt,
   answer: domain.Answer,
   note: Option(String),
@@ -46,6 +47,7 @@ pub fn answer(
         None -> Ok(Nil)
       })
       use _ <- result.try(shared.after_move(tx, task_id, status))
+      use _ <- result.try(shared.told(tx, tell, attempt, status))
       let name = case answer {
         domain.Unblocked -> "task.unblock"
         domain.Accepted -> "task.accept"

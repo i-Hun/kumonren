@@ -12,6 +12,7 @@ import audit/ports
 import audit/read_turn/postgres as read_turn
 import audit/record_action/postgres as record_action_postgres
 import audit/record_event/postgres as record_event
+import audit/search_actions/postgres as search_actions
 import gleam/dict.{type Dict}
 import gleam/list
 import gleam/option.{type Option}
@@ -20,6 +21,7 @@ import gleam/time/timestamp.{type Timestamp}
 import pog
 import storage
 
+/// What an entry may say. Neither kind has room for a text of a person.
 pub type Fact {
   /// A count, a size or an amount in microdollars.
   Number(Int)
@@ -28,14 +30,17 @@ pub type Fact {
   Code(String)
 }
 
+/// One step of a turn. The names in `facts` follow the rule of `Code`.
 pub type Event {
   Event(turn_id: String, kind: String, facts: Dict(String, Fact))
 }
 
+/// An event as it is stored. `sequence` counts from 1 within its turn.
 pub type Recorded {
   Recorded(sequence: Int, event: Event, created_at: Timestamp)
 }
 
+/// The events of a turn as a reader follows them. Built by `postgres`.
 pub type Journal =
   ports.Journal
 
@@ -47,6 +52,7 @@ pub type Actor {
   Anonymous
 }
 
+/// How the action ended, as far as the hub knows.
 pub type Outcome {
   Allowed
   Denied
@@ -68,8 +74,24 @@ pub type Action {
   )
 }
 
+/// An entry as it is stored. `id` counts over the whole log.
 pub type RecordedAction {
   RecordedAction(id: Int, action: Action, created_at: Timestamp)
+}
+
+/// Which entries of the action log a reader wants. `None` filters nothing.
+pub type Filter {
+  Filter(
+    /// Who did it, or for whom it was done.
+    person: Option(String),
+    name: Option(String),
+    /// From this moment on, and before `until`.
+    from: Option(Timestamp),
+    until: Option(Timestamp),
+    /// Only one team: its scope, which is a target or a fact `board` or `team`
+    /// of its entries, its other targets, and the sessions of its turns.
+    team: Option(#(String, List(String), List(String))),
+  )
 }
 
 /// Events of a turn after a number.
@@ -77,6 +99,7 @@ pub type Page {
   Page(events: List(Recorded), next: Next)
 }
 
+/// What a reader does after a page.
 pub type Next {
   /// More events are already stored.
   ReadOn(after: Int)
@@ -86,6 +109,7 @@ pub type Next {
   Ended
 }
 
+/// Why there is no page.
 pub type Refusal {
   UnknownTurn
   /// No event of this turn has this number.
@@ -94,6 +118,7 @@ pub type Refusal {
   Failed(detail: String)
 }
 
+/// Only for reading. The writing functions take the connection themselves.
 pub fn postgres(db: pog.Connection) -> Journal {
   ports.Journal(read_after: follow_postgres.adapter(db))
 }
@@ -163,12 +188,54 @@ pub fn actions(
   limit limit: Int,
 ) -> Result(List(RecordedAction), storage.Failure) {
   list_actions.list(db, after, limit)
-  |> result.map(
-    list.map(_, fn(recorded) {
-      let #(id, action, created_at) = recorded
-      RecordedAction(id:, action: domain_action_to_public(action), created_at:)
-    }),
-  )
+  |> result.map(list.map(_, recorded_to_public))
+}
+
+fn recorded_to_public(
+  recorded: #(Int, domain.Action, Timestamp),
+) -> RecordedAction {
+  let #(id, action, created_at) = recorded
+  RecordedAction(id:, action: domain_action_to_public(action), created_at:)
+}
+
+/// The newest entries with an id below `below`, at most `limit`, and what to
+/// give as `below` for older ones. Without `below` it starts at the newest entry
+/// that no other one can still precede, so such pages miss none and repeat none,
+/// whatever is written meanwhile; it then takes a transaction of its own.
+pub fn latest_actions(
+  db: pog.Connection,
+  filter: Filter,
+  below below: Option(Int),
+  limit limit: Int,
+) -> Result(#(List(RecordedAction), Option(Int)), storage.Failure) {
+  let Filter(person:, name:, from:, until:, team:) = filter
+  let query = search_actions.Query(person:, name:, from:, until:, team:)
+  let stored = search_actions.latest(db, query, below:, limit:)
+  use #(found, older) <- result.map(stored)
+  #(list.map(found, recorded_to_public), older)
+}
+
+/// The oldest entries that the destination of the log did not take yet, leased
+/// to the caller for a minute. Without `actions_sent` they come again.
+pub fn take_unsent_actions(
+  db: pog.Connection,
+  limit limit: Int,
+) -> Result(List(RecordedAction), storage.Failure) {
+  search_actions.unsent(db, list_actions.list(db, _, limit))
+  |> result.map(list.map(_, recorded_to_public))
+}
+
+/// The destination took every entry up to this id.
+pub fn actions_sent(
+  db: pog.Connection,
+  up_to: Int,
+) -> Result(Nil, storage.Failure) {
+  search_actions.move(db, up_to)
+}
+
+/// Whether a text can be an id or a name of an entry.
+pub fn is_code(text: String) -> Bool {
+  domain.is_code(text)
 }
 
 fn actor_to_domain(actor: Actor) -> domain.Actor {

@@ -79,7 +79,7 @@ class SelectTest(unittest.TestCase):
         self.assertEqual(everything(ROOT), (projects, jobs))
 
     def test_the_web_ui_selects_its_own_jobs(self):
-        self.assertEqual(chosen("kumoren-ui/package.json"), (set(), {"ui", "ui-e2e"}))
+        self.assertEqual(chosen("kumonren-ui/package.json"), (set(), {"ui", "ui-e2e"}))
 
     def test_the_api_description_selects_the_ui_and_the_tests_of_the_hub(self):
         self.assertEqual(chosen("docs/openapi.json"), ({"apps/hub"}, {"gleam", "ui"}))
@@ -88,7 +88,7 @@ class SelectTest(unittest.TestCase):
         self.assertEqual(chosen("test/replay/a.jsonl"), ({"apps/hub"}, {"gleam"}))
 
     def test_the_chart_selects_the_cluster_and_sign_in(self):
-        self.assertEqual(chosen("deploy/helm/kumoren/Chart.yaml"), (set(), {"kind", "sign-in"}))
+        self.assertEqual(chosen("deploy/helm/kumonren/Chart.yaml"), (set(), {"kind", "sign-in"}))
 
     def test_other_deploy_files(self):
         compose = {"compose", "ui-e2e", "scenario", "sign-in", "mcp-hub"}
@@ -103,6 +103,7 @@ class SelectTest(unittest.TestCase):
             ("sign_in", {"sign-in", "kind"}),
             ("mcp_hub", {"mcp-hub"}),
             ("mcp_work", {"compose"}),
+            ("mcp_server", {"compose"}),
             ("queue_nodes", {"queue-nodes"}),
         ):
             self.assertEqual(chosen(f"test/scenarios/{directory}/run.py"), (set(), job))

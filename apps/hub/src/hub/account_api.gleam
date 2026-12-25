@@ -6,49 +6,51 @@ import gleam/dynamic/decode
 import gleam/json
 import gleam/option.{None, Some}
 import gleam/string
-import hub/context.{type Context}
+import hub/context.{type Context, type Mattermost}
 import hub/mattermost/account
 import hub/reply
-import mattermost
 import people.{type Person}
 import wisp.{type Request, type Response}
 
+/// A code that links the account of the caller when they send it to the bot.
 pub fn link_code(
   _request: Request,
   context: Context,
   person: Person,
   _values: List(String),
 ) -> Response {
-  use store <- with_mattermost(context)
-  case account.code(context, store, person) {
+  use bot <- with_mattermost(context)
+  case account.code(context, bot, person) {
     Ok(code) -> reply.ok([#("code", json.string(code))], 200)
-    Error(Nil) -> reply.problem("try_again", 503)
+    Error(account.NotChanged) -> reply.problem("try_again", 503)
   }
 }
 
+/// The bot does not know the caller after this.
 pub fn unlink(
   _request: Request,
   context: Context,
   person: Person,
   _values: List(String),
 ) -> Response {
-  use store <- with_mattermost(context)
-  case account.unlink(context, store, person) {
+  use bot <- with_mattermost(context)
+  case account.unlink(context, bot, person) {
     Ok(Nil) -> wisp.response(204)
-    Error(Nil) -> reply.problem("try_again", 503)
+    Error(account.NotChanged) -> reply.problem("try_again", 503)
   }
 }
 
 fn with_mattermost(
   context: Context,
-  next: fn(mattermost.Store) -> Response,
+  next: fn(Mattermost) -> Response,
 ) -> Response {
   case context.mattermost {
-    Some(configured) -> next(configured.store)
+    Some(bot) -> next(bot)
     None -> wisp.response(404)
   }
 }
 
+/// Whether the caller let the agent work for them while they are away.
 pub fn background(
   _request: Request,
   context: Context,

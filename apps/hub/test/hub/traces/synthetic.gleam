@@ -6,8 +6,7 @@ import gleam/dynamic/decode.{type Decoder}
 import gleam/int
 import gleam/json
 import gleam/list
-import gleam/option.{type Option, None}
-import gleam/result
+import gleam/option.{type Option, None, Some}
 import gleam/time/timestamp.{type Timestamp}
 import history
 import hub/traces/trace
@@ -116,7 +115,7 @@ pub fn spans(body: String) -> List(Span) {
   let scope = {
     use name <- decode.subfield(["scope", "name"], decode.string)
     use spans <- decode.field("spans", decode.list(span_decoder()))
-    assert name == "kumoren"
+    assert name == "kumonren"
     decode.success(spans)
   }
   let resource = {
@@ -125,7 +124,7 @@ pub fn spans(body: String) -> List(Span) {
       attributes_decoder(),
     )
     use scopes <- decode.field("scopeSpans", decode.list(scope))
-    assert attributes == dict.from_list([#("service.name", "kumoren-hub")])
+    assert attributes == dict.from_list([#("service.name", "kumonren-hub")])
     decode.success(list.flatten(scopes))
   }
   let decoder = decode.at(["resourceSpans"], decode.list(resource))
@@ -186,8 +185,8 @@ fn attributes_decoder() -> Decoder(Dict(String, String)) {
   decode.list(attribute) |> decode.map(dict.from_list)
 }
 
-pub fn attribute(span: Span, name: String) -> Result(String, Nil) {
-  dict.get(span.attributes, name)
+pub fn attribute(span: Span, name: String) -> Option(String) {
+  dict.get(span.attributes, name) |> option.from_result
 }
 
 /// The role and the text of each message in an attribute.
@@ -204,9 +203,7 @@ pub fn messages(span: Span, name: String) -> List(#(String, String)) {
     let assert [content] = parts
     decode.success(#(role, content))
   }
-  let assert Ok(messages) =
-    attribute(span, name)
-    |> result.map(json.parse(_, decode.list(message)))
-  let assert Ok(messages) = messages
+  let assert Some(text) = attribute(span, name)
+  let assert Ok(messages) = json.parse(text, decode.list(message))
   messages
 }

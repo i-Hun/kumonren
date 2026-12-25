@@ -1,9 +1,11 @@
-//// Mattermost as a surface of the personal agent: its API, the links of
-//// accounts to people and the posts that were handled.
+//// A chat as a surface of the personal agent, Mattermost or Slack: its API,
+//// the links of accounts to people and the posts that were handled. The words
+//// of Mattermost name the parts for both.
 
 import gleam/dict
 import gleam/dynamic/decode.{type Decoder}
 import gleam/int
+import gleam/json
 import gleam/list
 import gleam/option.{type Option, None}
 import gleam/result
@@ -15,32 +17,60 @@ import mattermost/ports
 import mattermost/posts/postgres as post_postgres
 import mattermost/rest
 import mattermost/restored/postgres as restored_postgres
+import mattermost/slack/postgres as slack_postgres
+import mattermost/slack/receive
+import mattermost/slack/text as slack_text
+import mattermost/slack/web as slack_web
+import mattermost/surface
 import mattermost/text
 import pog
 
+/// Its functions are for this module.
 pub type Store =
   ports.Store
 
+/// After `Unavailable` the outcome may be unknown; every step here may be
+/// repeated.
 pub type Failure =
   ports.Failure
 
+/// A post that became a message of a session.
 pub type Message =
   ports.Message
 
+/// The question that the person saw last for a post, and the digest of the
+/// action it asks for.
 pub type Card =
   ports.Card
 
 /// How long a link code works.
 pub const code_seconds = 600
 
+/// The longest message that Mattermost takes, in characters.
 pub const message_limit = text.message_limit
 
 /// The text as Mattermost takes it.
 pub const limit = text.limit
 
-/// A block that shows the text as it is: nothing in it is a link or an image.
-pub const code_block = text.code_block
+/// The chat of the installation.
+pub type Surface =
+  surface.Surface
 
+pub const on_mattermost = surface.Mattermost
+
+pub const on_slack = surface.Slack
+
+pub const surface_name = surface.name
+
+/// The conversation of a person that the posts open.
+pub const conversation = surface.conversation
+
+pub const strong = surface.strong
+
+/// A block that shows the text as it is: nothing in it is a link or an image.
+pub const code_block = surface.code_block
+
+/// Of a link code the tables hold only the digest.
 pub fn postgres(db: pog.Connection) -> Store {
   ports.Store(
     add_code: fn(person, digest, ttl) {
@@ -73,10 +103,12 @@ pub fn postgres(db: pog.Connection) -> Store {
   )
 }
 
+/// A one-time code for this person. It replaces their open one.
 pub fn issue_code(store: Store, person_id: String) -> Result(String, Failure) {
   accounts.issue(store, person_id, code_seconds)
 }
 
+/// `issue_code` with a life of its own, for tests of an expired code.
 pub fn issue_code_for(
   store: Store,
   person_id: String,
@@ -85,6 +117,7 @@ pub fn issue_code_for(
   accounts.issue(store, person_id, ttl_seconds)
 }
 
+/// The person that the account belongs to now, `None` for a wrong or old code.
 pub fn link(
   store: Store,
   code: String,
@@ -93,6 +126,7 @@ pub fn link(
   accounts.link(store, code, user_id)
 }
 
+/// `None` for an account that nobody linked.
 pub fn person_of(
   store: Store,
   user_id: String,
@@ -100,10 +134,12 @@ pub fn person_of(
   store.person_of(user_id)
 }
 
+/// Also drops the open code of the person.
 pub fn unlink(store: Store, person_id: String) -> Result(Nil, Failure) {
   store.unlink(person_id)
 }
 
+/// Whether the post was seen before, with or without a result.
 pub fn is_handled(store: Store, post_id: String) -> Result(Bool, Failure) {
   store.is_handled(post_id)
 }
@@ -139,10 +175,12 @@ pub fn accepted(
   ))
 }
 
+/// Messages whose result was not delivered yet, the oldest first.
 pub fn pending(store: Store) -> Result(List(Message), Failure) {
   store.pending()
 }
 
+/// Posts whose last card has an approval id that begins with `prefix`.
 pub fn cards(
   store: Store,
   user_id: String,
@@ -152,10 +190,12 @@ pub fn cards(
   store.cards(user_id, channel_id, prefix)
 }
 
+/// Nothing is left to deliver for this post.
 pub fn done(store: Store, post_id: String) -> Result(Nil, Failure) {
   store.done(post_id)
 }
 
+/// Keeps which question the person saw last for this post.
 pub fn card_sent(
   store: Store,
   post_id: String,
@@ -165,10 +205,12 @@ pub fn card_sent(
   store.card_sent(post_id, approval_id, action_digest)
 }
 
+/// Milliseconds, 0 for a new channel; never before `floor`.
 pub fn cursor(store: Store, channel_id: String) -> Result(Int, Failure) {
   store.cursor(channel_id)
 }
 
+/// A cursor never goes back.
 pub fn move_cursor(
   store: Store,
   channel_id: String,
@@ -242,10 +284,11 @@ pub type Command {
   Link(code: String)
   Approve(code: String)
   Deny(code: String)
+  Stop
   Message
 }
 
-/// A command is its word and a code, and nothing else.
+/// A command is its word and a code, or `stop`, and nothing else.
 pub fn command(text: String) -> Command {
   let words =
     text
@@ -261,24 +304,37 @@ pub fn command(text: String) -> Command {
         "deny" -> Deny(code)
         _ -> Message
       }
+    [word] ->
+      case string.lowercase(word) {
+        "stop" -> Stop
+        _ -> Message
+      }
     _ -> Message
   }
 }
 
+/// The channel is not a direct one of the bot with another account.
+pub type NoPartner {
+  NoPartner(channel: String)
+}
+
 /// The other account of a direct channel of the bot, `<id1>__<id2>`.
-pub fn partner(name: String, bot bot: String) -> Result(String, Nil) {
+pub fn partner(name: String, bot bot: String) -> Result(String, NoPartner) {
   case string.split(name, "__") {
     [first, second] if first == bot && second != bot -> Ok(second)
     [first, second] if second == bot && first != bot -> Ok(first)
-    _ -> Error(Nil)
+    _ -> Error(NoPartner(channel: name))
   }
 }
 
+/// A channel that the bot is in. `last_post_at` is in milliseconds.
 pub type Channel {
   /// `kind` "D" is a direct channel of two accounts.
   Channel(id: String, kind: String, name: String, last_post_at: Int)
 }
 
+/// A post as Mattermost holds it now. Times are in milliseconds; `delete_at` is
+/// 0 unless it was deleted.
 pub type Post {
   /// `kind` is empty for a post of a person.
   Post(
@@ -300,19 +356,38 @@ pub type File {
 /// The most files of one post.
 pub const post_files = 10
 
-/// The calls of the bot. An error says why in words for the log.
+/// Why a call of the bot failed. It never holds the token or a body.
+pub type ApiFailure =
+  rest.Failure
+
+/// The server answered with this status, which is not 2xx.
+pub const refused = rest.Refused
+
+/// Why, in words for the log.
+pub const api_failure_to_string = rest.failure_to_string
+
+/// The direct channel behind `<channel>:<thread>`, the id of a thread.
+pub fn direct(channel_id: String) -> String {
+  case string.split_once(channel_id, ":") {
+    Ok(#(channel, _)) -> channel
+    Error(Nil) -> channel_id
+  }
+}
+
+/// The calls of the bot.
 pub type Api {
   Api(
-    me: fn() -> Result(String, String),
-    channels: fn() -> Result(List(Channel), String),
+    surface: Surface,
+    me: fn() -> Result(String, ApiFailure),
+    channels: fn() -> Result(List(Channel), ApiFailure),
     /// Posts of a channel changed since this time in milliseconds.
-    posts: fn(String, Int) -> Result(List(Post), String),
+    posts: fn(String, Int) -> Result(List(Post), ApiFailure),
     /// Channel, message and the ids of up to `post_files` uploaded files.
-    send: fn(String, String, List(String)) -> Result(Nil, String),
+    send: fn(String, String, List(String)) -> Result(Nil, ApiFailure),
     /// The content of a file; `None` if the bot cannot have it.
-    file: fn(String) -> Result(Option(BitArray), String),
+    file: fn(String) -> Result(Option(BitArray), ApiFailure),
     /// Channel, name and content; the id for `send`.
-    upload: fn(String, String, BitArray) -> Result(String, String),
+    upload: fn(String, String, BitArray) -> Result(String, ApiFailure),
   )
 }
 
@@ -320,6 +395,7 @@ pub type Api {
 pub fn http(url: String, token: String) -> Api {
   let base = url <> "/api/v4"
   Api(
+    surface: surface.Mattermost,
     me: fn() {
       rest.read(base <> "/users/me", token, decode.at(["id"], decode.string))
     },
@@ -344,6 +420,102 @@ pub fn http(url: String, token: String) -> Api {
       rest.upload(base, token, channel_id, name, content)
     },
   )
+}
+
+/// The name that a direct channel of Slack gives the bot. Slack delivers only
+/// the messages of the other account, so the bot need not know its own.
+const slack_bot = "slack"
+
+/// The bot of Slack, with its token. The messages that it reads are those that
+/// `slack_receive` kept.
+pub fn slack(db: pog.Connection, token: String) -> Api {
+  slack_at(db, slack_web.slack.api, slack_web.slack.files, token)
+}
+
+/// `slack` against another address, for a stand-in of Slack in tests. `files`
+/// is how every address of a file begins.
+pub fn slack_at(
+  db: pog.Connection,
+  api api: String,
+  files files: String,
+  token token: String,
+) -> Api {
+  let hosts = slack_web.Hosts(api:, files:)
+  Api(
+    surface: surface.Slack,
+    me: fn() { Ok(slack_bot) },
+    channels: fn() {
+      use found <- result.map(
+        slack_postgres.channels(db) |> result.replace_error(rest.Unstored),
+      )
+      use #(id, user, last_post_at) <- list.map(found)
+      Channel(id:, kind: "D", name: user <> "__" <> slack_bot, last_post_at:)
+    },
+    posts: fn(channel_id, _) {
+      use waiting <- result.map(
+        slack_postgres.waiting(db, channel_id)
+        |> result.replace_error(rest.Unstored),
+      )
+      use post <- list.map(waiting)
+      Post(
+        id: post.post_id,
+        user_id: post.user_id,
+        message: post.message,
+        kind: "",
+        create_at: post.received_ms,
+        delete_at: 0,
+        files: json.parse(post.files, decode.list(file_decoder()))
+          |> result.unwrap([]),
+      )
+    },
+    send: fn(channel_id, message, files) {
+      let #(channel, thread) =
+        string.split_once(channel_id, ":") |> result.unwrap(#(channel_id, ""))
+      case files {
+        [] ->
+          slack_text.parts(message)
+          |> list.try_each(slack_web.post_message(
+            hosts,
+            token,
+            channel,
+            thread,
+            _,
+          ))
+        _ -> slack_web.share(hosts, token, channel, thread, files, message)
+      }
+    },
+    file: slack_web.file(hosts, token, _),
+    upload: fn(_, name, content) {
+      slack_web.upload(hosts, token, name, content)
+    },
+  )
+}
+
+/// The address of a new websocket of Socket Mode, with the token of the app.
+pub fn slack_open(token: String) -> Result(String, ApiFailure) {
+  slack_web.open(slack_web.slack, token)
+}
+
+/// `slack_open` against another address, for a stand-in of Slack in tests.
+pub fn slack_open_at(api: String, token: String) -> Result(String, ApiFailure) {
+  slack_web.open(slack_web.Hosts(api:, files: api), token)
+}
+
+/// What to do with a frame of the websocket: what to send back, so that Slack
+/// does not send it again, and whether the connection is at its end.
+pub type Heard =
+  receive.Heard
+
+/// Why a frame was not taken. Without a reply Slack sends it again.
+pub type NotHeard =
+  receive.NotHeard
+
+/// Keeps the message of a frame before it says that it has it.
+pub fn slack_receive(
+  db: pog.Connection,
+  frame: String,
+) -> Result(Heard, NotHeard) {
+  receive.receive(db, frame)
 }
 
 fn channel_decoder() -> Decoder(Channel) {
@@ -381,16 +553,17 @@ fn posts_decoder() -> Decoder(List(Post)) {
 
 /// A post without files has none of these fields, or null in them.
 fn files_decoder() -> Decoder(List(File)) {
-  let file = {
-    use id <- decode.field("id", decode.string)
-    use name <- decode.field("name", decode.string)
-    use bytes <- decode.field("size", decode.int)
-    decode.success(File(id:, name:, bytes:))
-  }
   decode.optionally_at(
     ["metadata", "files"],
     None,
-    decode.optional(decode.list(file)),
+    decode.optional(decode.list(file_decoder())),
   )
   |> decode.map(option.unwrap(_, []))
+}
+
+fn file_decoder() -> Decoder(File) {
+  use id <- decode.field("id", decode.string)
+  use name <- decode.field("name", decode.string)
+  use bytes <- decode.field("size", decode.int)
+  decode.success(File(id:, name:, bytes:))
 }

@@ -28,7 +28,7 @@ pub type Received {
 type Trouble {
   Refuse(reason: String)
   /// A later pass may have more luck.
-  Later
+  Later(log.Postponed)
 }
 
 /// Keeps the files of a post in its conversation. A repeat keeps nothing twice,
@@ -39,13 +39,14 @@ pub fn receive(
   post: Post,
   session_id: String,
   person: String,
-) -> Result(Received, Nil) {
+) -> Result(Received, log.Postponed) {
   let received = case post.files, access.sandbox(context) {
     [], _ -> Ok(post.message)
     _, None -> Error(Refuse("the agent has no sandbox here to open files."))
     attached, Some(_) -> {
       // Before the first fetch: Mattermost may take far larger files.
-      use _ <- result.try(list.try_each(attached, within_limit))
+      let surface = bot.api.surface
+      use _ <- result.try(list.try_each(attached, within_limit(surface, _)))
       list.try_map(attached, keep(context, bot, post, session_id, person, _))
       |> result.map(file_api.with_files(post.message, _))
     }
@@ -53,20 +54,23 @@ pub fn receive(
   case received {
     Ok(text) -> Ok(Received(text))
     Error(Refuse(reason:)) -> Ok(Refused(reason))
-    Error(Later) -> Error(Nil)
+    Error(Later(postponed)) -> Error(postponed)
   }
 }
 
-fn within_limit(file: File) -> Result(Nil, Trouble) {
+fn within_limit(
+  surface: mattermost.Surface,
+  file: File,
+) -> Result(Nil, Trouble) {
   case file.bytes > files.byte_limit {
-    True -> Error(refuse(file, "is over 10 MB"))
+    True -> Error(refuse(surface, file, "is over 10 MB"))
     False -> Ok(Nil)
   }
 }
 
 /// The name is the text of whoever made the file.
-fn refuse(file: File, why: String) -> Trouble {
-  Refuse("a file " <> why <> ".\n" <> mattermost.code_block(file.name))
+fn refuse(surface: mattermost.Surface, file: File, why: String) -> Trouble {
+  Refuse("a file " <> why <> ".\n" <> mattermost.code_block(surface, file.name))
 }
 
 fn keep(
@@ -77,18 +81,20 @@ fn keep(
   person: String,
   file: File,
 ) -> Result(files.File, Trouble) {
-  let unreadable = refuse(file, "cannot be read")
+  let surface = bot.api.surface
+  let unreadable = refuse(surface, file, "cannot be read")
   let waited_ms = context.clock.now() * 1000 - post.create_at
-  let in_time = fn(trouble) {
+  let in_time = fn(trouble, postponed) {
     case waited_ms > patience_ms {
       True -> trouble
-      False -> Later
+      False -> Later(postponed)
     }
   }
   use found <- result.try(
     bot.api.file(file.id)
+    |> result.map_error(mattermost.api_failure_to_string)
     |> log.failed("a file")
-    |> result.replace_error(in_time(unreadable)),
+    |> result.map_error(in_time(unreadable, _)),
   )
   use content <- result.try(option.to_result(found, unreadable))
   files.attach(
@@ -101,15 +107,20 @@ fn keep(
   )
   |> result.map_error(fn(refusal) {
     case refusal {
-      files.TooLarge -> refuse(file, "is over 10 MB")
-      files.Empty -> refuse(file, "is empty")
-      files.InvalidName -> refuse(file, "has no usable name")
+      files.TooLarge -> refuse(surface, file, "is over 10 MB")
+      files.Empty -> refuse(surface, file, "is empty")
+      files.InvalidName -> refuse(surface, file, "has no usable name")
       files.NoRoom ->
-        refuse(file, "has no room, because your files take 1 GB: delete some")
-      files.TryAgain -> in_time(refuse(file, "could not be kept"))
+        refuse(
+          surface,
+          file,
+          "has no room, because your files take 1 GB: delete some",
+        )
+      files.TryAgain ->
+        in_time(refuse(surface, file, "could not be kept"), log.Waiting)
       files.Failed(_) -> {
         let _ = log.failed(Error(refusal), "a file")
-        refuse(file, "could not be kept")
+        refuse(surface, file, "could not be kept")
       }
     }
   })
@@ -132,7 +143,9 @@ pub fn send(
     |> list.filter(fn(file) { file.turn_id == Some(turn_id) })
   let post = fn(text, ids) {
     case allowed() {
-      True -> bot.api.send(message.channel_id, text, ids)
+      True ->
+        bot.api.send(message.channel_id, text, ids)
+        |> result.map_error(mattermost.api_failure_to_string)
       False -> Error("the account is no longer theirs")
     }
     |> log.failed("the files of a result")
@@ -146,7 +159,7 @@ pub fn send(
       // `partition` turns the order around.
       let posted = ids == [] || post("", list.reverse(ids)) == Ok(Nil)
       case posted {
-        True -> list.reverse(missing)
+        True -> list.reverse(missing) |> list.map(fn(file) { file.name })
         False -> list.map(chunk, fn(file) { file.name })
       }
     })
@@ -155,34 +168,42 @@ pub fn send(
     _ ->
       post(
         "Files that could not be posted here. They are in the conversation"
-          <> " `mattermost` of Kumoren:\n"
-          <> mattermost.code_block(string.join(missing, "\n")),
+          <> " `"
+          <> mattermost.conversation(bot.api.surface)
+          <> "` of Kumonren:\n"
+          <> mattermost.code_block(bot.api.surface, string.join(missing, "\n")),
         [],
       )
   }
   Nil
 }
 
-/// The id that a post takes, or the name of a file that has none.
+/// A file that did not get to Mattermost.
+type NotUploaded {
+  NotUploaded(name: String)
+}
+
+/// The id that a post takes.
 fn upload(
   context: Context,
   bot: Mattermost,
   message: Message,
   file: files.File,
-) -> Result(String, String) {
-  let id = {
-    use found <- result.try(
-      files.read(
-        context.db,
-        context.bucket,
-        session_id: message.session_id,
-        file_id: file.id,
-      )
-      |> log.failed("a file"),
+) -> Result(String, NotUploaded) {
+  let missing = NotUploaded(name: file.name)
+  use found <- result.try(
+    files.read(
+      context.db,
+      context.bucket,
+      session_id: message.session_id,
+      file_id: file.id,
     )
-    use whole <- result.try(option.to_result(found, Nil))
-    bot.api.upload(message.channel_id, whole.name, whole.content)
     |> log.failed("a file")
-  }
-  result.replace_error(id, file.name)
+    |> result.replace_error(missing),
+  )
+  use whole <- result.try(option.to_result(found, missing))
+  bot.api.upload(message.channel_id, whole.name, whole.content)
+  |> result.map_error(mattermost.api_failure_to_string)
+  |> log.failed("a file")
+  |> result.replace_error(missing)
 }

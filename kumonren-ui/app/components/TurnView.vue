@@ -1,0 +1,48 @@
+<script setup lang="ts">
+import type { Turn } from '~/types/chat'
+import { modelUnavailable } from '~/utils/outcome'
+import { clock } from '~/utils/turnState'
+
+defineProps<{
+  turn: Turn
+  model?: string | null
+  /** The reply while it is being written. */
+  liveText: string
+}>()
+</script>
+
+<template>
+  <TurnSteps :turn="turn" :model="model" />
+  <p v-if="liveText" class="text-base wrap-anywhere whitespace-pre-wrap">{{ liveText }}</p>
+  <template v-if="turn.state === 'waiting'">
+    <ApprovalCard v-if="turn.approval" :approval="turn.approval" :turn-id="turn.turn_id" />
+    <QuestionCard
+      v-else-if="turn.question"
+      :key="turn.question.id"
+      :question="turn.question"
+      :turn-id="turn.turn_id"
+    />
+    <p v-else-if="turn.looks_again_at" class="text-muted">
+      Nothing to do for you: the plan looks again at
+      <time :datetime="turn.looks_again_at">{{ clock(turn.looks_again_at) }}</time>.
+    </p>
+    <p v-else class="text-muted">The question no longer takes an answer.</p>
+  </template>
+  <template v-else-if="turn.state === 'done'">
+    <AnswerText :answer="turn.answer" />
+    <details v-if="turn.private_draft">
+      <summary class="cursor-pointer text-sm text-muted">Private draft</summary>
+      <p class="mt-2 wrap-anywhere whitespace-pre-wrap">{{ turn.private_draft }}</p>
+    </details>
+  </template>
+  <p v-else-if="turn.state === 'stopping'" class="text-muted">Stopping…</p>
+  <p v-else-if="turn.state === 'stopped'" class="text-muted">Stopped.</p>
+  <UAlert
+    v-else-if="turn.state === 'failed'"
+    color="error"
+    variant="subtle"
+    icon="i-lucide-circle-x"
+    title="The agent could not finish"
+    :description="turn.code === 'model_unavailable' ? modelUnavailable : `Failed: ${turn.code}`"
+  />
+</template>

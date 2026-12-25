@@ -12,32 +12,33 @@ import gleam/result
 import gleam/string
 
 /// The field of `_meta` that names the call to our hub. The server sees it too.
-pub const call_key = "kumoren.dev/call"
+pub const call_key = "kumonren.dev/call"
 
 /// The arguments have sorted keys, no spaces and no key twice.
-pub fn read_call(text: String) -> Result(#(String, String), Nil) {
+pub fn read_call(text: String) -> Result(#(String, String), json.DecodeError) {
   let decoder = {
     use tool <- decode.field("tool", decode.string)
     use arguments <- decode.field("arguments", object(json.string))
     decode.success(#(tool, json.to_string(arguments)))
   }
-  json.parse(text, decoder) |> result.replace_error(Nil)
+  json.parse(text, decoder)
 }
 
 /// The same arguments with something else in place of each text.
 pub fn map_texts(
   text: String,
   with: fn(String) -> Json,
-) -> Result(String, Nil) {
+) -> Result(String, json.DecodeError) {
   json.parse(text, object(with))
-  |> result.replace_error(Nil)
   // A number that came in has to be exact too.
   |> result.try(fn(arguments) { parse(json.to_string(arguments)) })
   |> result.map(json.to_string)
 }
 
-pub fn parse(text: String) -> Result(Json, Nil) {
-  json.parse(text, object(json.string)) |> result.replace_error(Nil)
+/// An object with sorted keys. It refuses a number that the gateway would
+/// change.
+pub fn parse(text: String) -> Result(Json, json.DecodeError) {
+  json.parse(text, object(json.string))
 }
 
 /// The gateway reads and writes numbers again. It takes the digits as one whole
@@ -79,13 +80,15 @@ fn is_exact_float(value: Float) -> Bool {
 }
 
 /// The id of the call and its arguments in the `params` of `tools/call`.
-pub fn read_params(params: String) -> Result(#(String, String), Nil) {
+pub fn read_params(
+  params: String,
+) -> Result(#(String, String), json.DecodeError) {
   let decoder = {
     use call_id <- decode.subfield(["_meta", call_key], decode.string)
     use arguments <- decode.field("arguments", object(json.string))
     decode.success(#(call_id, json.to_string(arguments)))
   }
-  json.parse(params, decoder) |> result.replace_error(Nil)
+  json.parse(params, decoder)
 }
 
 fn object(write: fn(String) -> Json) -> Decoder(Json) {

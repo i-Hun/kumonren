@@ -34,7 +34,7 @@ fn index() -> String {
 
 /// A built interface beside a file that must never be served.
 fn built() -> String {
-  let root = "/tmp/" <> support.fresh("kumoren-web-ui")
+  let root = "/tmp/" <> support.fresh("kumonren-web-ui")
   let directory = root <> "/public"
   let assert Ok(Nil) = simplifile.create_directory_all(directory <> "/_nuxt")
   let write = fn(name, body) {
@@ -171,6 +171,34 @@ pub fn every_answer_carries_the_security_headers_test() -> Nil {
   assert !string.contains(policy, "unsafe-")
 }
 
+pub fn bookmarks_lead_to_the_same_screen_without_carrying_a_query_test() -> Nil {
+  let ctx = hub(built())
+  use #(old, new) <- list.each([
+    #("/", "/app/"),
+    #("/session/month-1", "/app/c/month-1"),
+    #("/teams", "/app/teams"),
+    #("/teams/ops", "/app/teams/ops"),
+    #("/mattermost", "/app/mattermost"),
+    #("/background", "/app/background"),
+  ])
+  let redirect = get(ctx, old <> "?to=https://other.example")
+  assert redirect.status == 303
+  assert header(redirect, "location") == new
+  assert simulate.read_body(get(ctx, new)) == index()
+  assert router.handle(simulate.request(Post, old), ctx).status == 405
+}
+
+pub fn the_old_forms_and_their_stylesheet_are_gone_test() -> Nil {
+  let ctx = hub(built())
+  assert get(ctx, "/style.css").status == 404
+  assert get(ctx, "/login/accounts").status == 404
+  use path <- list.each([
+    "/login", "/logout", "/ask", "/session/a/turns/t/stop",
+    "/session/a/turns/t/approvals/id", "/session/a/turns/t/questions/id",
+  ])
+  assert router.handle(simulate.request(Post, path), ctx).status == 404
+}
+
 pub fn without_the_setting_there_is_no_interface_test() -> Nil {
   let ctx =
     Context(
@@ -179,6 +207,7 @@ pub fn without_the_setting_there_is_no_interface_test() -> Nil {
       }),
       web_ui: None,
     )
+  assert get(ctx, "/").status == 404
   assert get(ctx, "/app").status == 404
   assert get(ctx, "/app/").status == 404
 }
@@ -186,13 +215,13 @@ pub fn without_the_setting_there_is_no_interface_test() -> Nil {
 pub fn the_setting_needs_a_built_interface_test() -> Nil {
   let read = fn(value) {
     let values =
-      dict.from_list([#("KUMOREN_UI_DIR", value), ..support.settings()])
-    config.read(dict.get(values, _))
+      dict.from_list([#("KUMONREN_UI_DIR", value), ..support.settings()])
+    config.read(support.reader(values))
   }
   let assert Ok(config) = read(built())
   assert option.is_some(config.web_ui)
   assert support.configuration().web_ui == None
-  let invalid = Error(config.Invalid("KUMOREN_UI_DIR"))
-  assert read("/tmp/" <> support.fresh("kumoren-no-such")) == invalid
+  let invalid = Error(config.Invalid("KUMONREN_UI_DIR"))
+  assert read("/tmp/" <> support.fresh("kumonren-no-such")) == invalid
   assert read("") == invalid
 }

@@ -9,22 +9,16 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import hub/autonomy
 import hub/context.{type Context}
 import rights
 import sessions
 import task_assignments
+import task_goals
 import tasks
 
 /// The assignee of a task that the agent does.
 pub const agent = "agent"
-
-/// A person accepts what the agent did, and nobody what a person did.
-pub fn acceptance(assignee: Option(String)) -> task_assignments.Acceptance {
-  case assignee == Some(agent) {
-    True -> task_assignments.needs_review
-    False -> task_assignments.no_review
-  }
-}
 
 /// One day, the longest lease of a task.
 pub const lease_seconds = 86_400
@@ -46,6 +40,20 @@ pub type Problem {
 
 pub fn new(context: Context, team: String, actor: audit.Actor) -> Board {
   Board(context:, team:, store: context.board_store(actor))
+}
+
+/// Nobody accepts what a person did, and with full autonomy nobody accepts what the
+/// agent did either. The task keeps what held when it got its assignee.
+pub fn acceptance(
+  board: Board,
+  assignee: Option(String),
+) -> task_assignments.Acceptance {
+  case
+    assignee == Some(agent) && autonomy.needs_acceptance(board.context.autonomy)
+  {
+    True -> task_assignments.needs_review
+    False -> task_assignments.no_review
+  }
 }
 
 pub fn id(board: Board) -> String {
@@ -117,8 +125,9 @@ pub fn conversation_name(revision: Int, task_id: String) -> String {
 }
 
 /// The turn of an attempt and its session: the first one of the conversation,
-/// which the message of the board opened. The starter may write more there, and
-/// that is not the work of the task. It asks no membership: a run is settled and
+/// which the message of the board opened, or the one of the message of its
+/// current cycle, for a goal. The starter may write more there, and that is not
+/// the work of the task. It asks no membership: a run is settled and
 /// stopped also after its starter left the team.
 pub fn turn(
   board: Board,
@@ -134,12 +143,45 @@ pub fn turn(
         False -> Error(Members(refusal))
       }
     Ok(session_id) -> {
+      use cycles <- result.try(
+        task_goals.cycles(goals(board.context), task_id) |> refusable,
+      )
       use entries <- result.map(entries(board.context, session_id))
-      list.find_map(entries, fn(entry) { option.to_result(entry.turn, Nil) })
-      |> option.from_result
+      let current =
+        list.filter(cycles, fn(cycle) { cycle.key.claim_no == origin })
+        |> list.last
+      case current {
+        Ok(cycle) if cycle.key.cycle_no > 1 -> cycle_turn(entries, cycle)
+        Ok(_) | Error(Nil) ->
+          list.find_map(entries, fn(entry) { option.to_result(entry.turn, Nil) })
+          |> option.from_result
+      }
       |> option.map(fn(turn) { #(session_id, turn) })
     }
   }
+}
+
+pub fn goals(context: Context) -> task_goals.Store {
+  task_goals.postgres(context.db)
+}
+
+/// The turn of the message of a cycle, none while it is not sent or waits.
+pub fn cycle_turn(
+  entries: List(sessions.Entry),
+  cycle: task_goals.Cycle,
+) -> Option(sessions.Turn) {
+  list.find(entries, fn(entry) {
+    Some(entry.sequence) == cycle.message_sequence
+  })
+  |> option.from_result
+  |> option.then(fn(entry) { entry.turn })
+}
+
+/// Whether the card has a criterion that the hub checks.
+pub fn is_goal(board: Board, task_id: String) -> Result(Bool, Problem) {
+  task_goals.plan(goals(board.context), task_id)
+  |> result.map(fn(plan) { option.is_some(plan.goal) })
+  |> refusable
 }
 
 /// The messages of a conversation, none when nobody has written yet.

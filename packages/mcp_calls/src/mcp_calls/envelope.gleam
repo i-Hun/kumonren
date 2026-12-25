@@ -7,11 +7,12 @@ import gleam/list
 import gleam/result
 import gleam/string
 
-/// The first message that the decoder takes.
-pub fn read(body: String, decoder: Decoder(a)) -> Result(a, Nil) {
+/// The first message that the decoder takes. The error is that of the whole body
+/// as JSON.
+pub fn read(body: String, decoder: Decoder(a)) -> Result(a, json.DecodeError) {
   case json.parse(body, decoder) {
     Ok(value) -> Ok(value)
-    Error(_) ->
+    Error(error) ->
       string.replace(body, "\r\n", "\n")
       |> string.split("\n\n")
       |> list.find_map(fn(event) {
@@ -25,6 +26,6 @@ pub fn read(body: String, decoder: Decoder(a)) -> Result(a, Nil) {
         |> string.join("\n")
         |> json.parse(decoder)
       })
-      |> result.replace_error(Nil)
+      |> result.replace_error(error)
   }
 }

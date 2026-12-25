@@ -10,7 +10,7 @@ import skill_hub/ports
 
 fn change(
   store: skill_hub.Store,
-  given: Bool,
+  grant: skill_hub.Grant,
   seen: Int,
 ) -> Result(registry.Outcome, skill_hub.Refusal) {
   skill_hub.change_access(
@@ -19,7 +19,7 @@ fn change(
     scope: "team/finance",
     name: "month-report",
     with: "team/sales",
-    given:,
+    grant:,
     seen:,
     person: "ann",
   )
@@ -43,51 +43,71 @@ fn holding(last: Option(domain.Access)) -> skill_hub.Store {
 fn writing(
   store: skill_hub.Store,
   number: Int,
-  given: Bool,
+  grant: skill_hub.Grant,
 ) -> skill_hub.Store {
   ports.Store(..store, add_access: fn(key, access) {
     assert key == fake.key
     assert access
-      == ports.NewAccess(with: "team/sales", number:, given:, person: "ann")
-    Ok(True)
+      == ports.NewAccess(with: "team/sales", number:, grant:, person: "ann")
+    Ok(ports.AccessWritten)
   })
 }
 
 pub fn a_change_gets_the_next_number_test() -> Nil {
-  assert change(holding(None) |> writing(1, True), True, 0) == Ok(registry.Done)
-  let given = holding(Some(Access(1, True, "bob")))
-  assert change(given |> writing(2, False), False, 1) == Ok(registry.Done)
-  let taken = holding(Some(Access(2, False, "bob")))
-  assert change(taken |> writing(3, True), True, 2) == Ok(registry.Done)
+  assert change(
+      holding(None) |> writing(1, skill_hub.given),
+      skill_hub.given,
+      0,
+    )
+    == Ok(registry.Done)
+  let given = holding(Some(Access(1, skill_hub.given, "bob")))
+  assert change(
+      given |> writing(2, skill_hub.not_given),
+      skill_hub.not_given,
+      1,
+    )
+    == Ok(registry.Done)
+  let taken = holding(Some(Access(2, skill_hub.not_given, "bob")))
+  assert change(taken |> writing(3, skill_hub.given), skill_hub.given, 2)
+    == Ok(registry.Done)
 }
 
 pub fn a_repeat_writes_nothing_test() -> Nil {
   // The store of these cases has no place to write.
-  assert change(holding(Some(Access(1, True, "ann"))), True, 0)
+  assert change(
+      holding(Some(Access(1, skill_hub.given, "ann"))),
+      skill_hub.given,
+      0,
+    )
     == Ok(registry.Repeated)
-  assert change(holding(Some(Access(1, True, "bob"))), True, 1)
+  assert change(
+      holding(Some(Access(1, skill_hub.given, "bob"))),
+      skill_hub.given,
+      1,
+    )
     == Ok(registry.Repeated)
-  assert change(holding(None), False, 0) == Ok(registry.Repeated)
+  assert change(holding(None), skill_hub.not_given, 0) == Ok(registry.Repeated)
 }
 
 pub fn a_late_change_is_refused_test() -> Nil {
-  use #(last, given, seen) <- list.each([
+  use #(last, grant, seen) <- list.each([
     // Taken back since: the old yes must not come again.
-    #(Access(2, False, "ann"), True, 0),
-    #(Access(2, False, "ann"), True, 1),
+    #(Access(2, skill_hub.not_given, "ann"), skill_hub.given, 0),
+    #(Access(2, skill_hub.not_given, "ann"), skill_hub.given, 1),
     // Somebody else was faster, even with the same wish.
-    #(Access(1, True, "bob"), True, 0),
-    #(Access(3, True, "ann"), True, 1),
-    #(Access(1, True, "ann"), False, 0),
-    #(Access(1, True, "ann"), False, 2),
+    #(Access(1, skill_hub.given, "bob"), skill_hub.given, 0),
+    #(Access(3, skill_hub.given, "ann"), skill_hub.given, 1),
+    #(Access(1, skill_hub.given, "ann"), skill_hub.not_given, 0),
+    #(Access(1, skill_hub.given, "ann"), skill_hub.not_given, 2),
   ])
-  assert change(holding(Some(last)), given, seen)
+  assert change(holding(Some(last)), grant, seen)
     == Error(skill_hub.AccessChanged)
 }
 
 pub fn a_lost_race_is_never_a_success_test() -> Nil {
-  let store = ports.Store(..holding(None), add_access: fn(_, _) { Ok(False) })
-  assert change(store, True, 0) == Error(skill_hub.AccessChanged)
+  let store =
+    ports.Store(..holding(None), add_access: fn(_, _) { Ok(ports.NumberTaken) })
+  assert change(store, skill_hub.given, 0) == Error(skill_hub.AccessChanged)
 }
 
 pub fn invalid_input_never_reaches_the_store_test() -> Nil {
@@ -98,7 +118,7 @@ pub fn invalid_input_never_reaches_the_store_test() -> Nil {
       scope: "team/finance",
       name: "month-report",
       with:,
-      given: True,
+      grant: skill_hub.given,
       seen:,
       person:,
     )
@@ -113,8 +133,9 @@ pub fn invalid_input_never_reaches_the_store_test() -> Nil {
 
 pub fn only_the_owner_changes_the_access_test() -> Nil {
   let store =
-    ports.Store(..holding(None) |> writing(1, True), owned: fn(_) {
+    ports.Store(..holding(None) |> writing(1, skill_hub.given), owned: fn(_) {
       Error(registry.NotFound)
     })
-  assert change(store, True, 0) == Error(skill_hub.Refused(registry.NotFound))
+  assert change(store, skill_hub.given, 0)
+    == Error(skill_hub.Refused(registry.NotFound))
 }

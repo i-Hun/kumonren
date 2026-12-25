@@ -98,7 +98,10 @@ pub fn a_correction_racing_finish_continues_the_same_turn_test() -> Nil {
 
 /// Resume after the first tool result, with a command not yet started.
 pub fn the_policy_decides_whether_the_remaining_command_runs_test() -> Nil {
-  use finish_batches <- list.each([False, True])
+  use steer_policy <- list.each([
+    agent_loop.skip_batches,
+    agent_loop.finish_batches,
+  ])
   let hub =
     fake_hub.start(fn(action, _) {
       case action {
@@ -157,11 +160,11 @@ pub fn the_policy_decides_whether_the_remaining_command_runs_test() -> Nil {
       personal_script.claimed,
       model_pause_ms: 0,
       stop_limit_ms: 0,
-      finish_batches:,
+      steer_policy:,
       draining: fn() { False },
     )
   assert end == turn.Answered
-  case finish_batches {
+  case steer_policy == agent_loop.finish_batches {
     True -> {
       assert fake_sandbox.received(commands) == ["work"]
       assert events(hub, "journal-5") == [#("tool_result", 0, "", "b")]

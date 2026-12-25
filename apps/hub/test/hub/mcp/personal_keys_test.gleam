@@ -1,7 +1,7 @@
 //// Servers that want the key of the person who asks.
 
 import approvals
-import gleam/http.{Get, Post}
+import gleam/http.{Get, Post, Put}
 import gleam/http/response
 import gleam/json
 import gleam/list
@@ -10,6 +10,7 @@ import gleam/result
 import gleam/string
 import gleam/uri
 import hub/api_session_support.{type Browser}
+import hub/company_people
 import hub/context.{type Context, Context, McpTools}
 import hub/mcp/tools_support.{type Hub, Hub, Works}
 import hub/router
@@ -32,7 +33,7 @@ pub fn without_a_key_of_the_person_nothing_is_sent_test() -> Nil {
   let connects =
     "the person who asks connects their own account of "
     <> hub.server
-    <> " in Kumoren"
+    <> " in Kumonren"
   let words = json.to_string(json.string(hub.server <> "/find"))
   let found =
     tools_support.ask(hub, turn, "q", "find_tools", [#("text", words)])
@@ -157,4 +158,28 @@ pub fn people_with_different_rights_get_different_results_test() -> Nil {
   }
   assert found(ann) == "every customer"
   assert found(bob) == "own customers"
+}
+
+pub fn a_person_who_is_shut_out_leaves_no_key_test() -> Nil {
+  use hub <- tools_support.hub(Works)
+  let #(_, ann, ann_id) = api_session_support.company(hub.context, "Ann")
+  let #(context, admin, admin_id) =
+    api_session_support.company(hub.context, "Admin")
+  let hub = server_of_rights(Hub(..hub, context:))
+  connect(hub, ann, "manager")
+  let assert Some(mcp) = hub.context.mcp
+  let assert Ok([#(server, _)]) = mcp.keys.connected(ann_id)
+  assert server == hub.server
+  use <- company_people.appointed(hub.db, admin_id)
+  let response =
+    api_session_support.ask(
+      admin,
+      Put,
+      "/api/v1/people/" <> ann_id <> "/access",
+    )
+    |> simulate.json_body(json.object([#("admitted", json.bool(False))]))
+    |> api_session_support.with_key(admin.form_key)
+    |> router.handle(hub.context)
+  assert response.status == 200
+  assert mcp.keys.connected(ann_id) == Ok([])
 }

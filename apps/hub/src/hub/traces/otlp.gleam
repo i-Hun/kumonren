@@ -1,6 +1,6 @@
 //// A trace as the JSON of OTLP over HTTP. Pure, and the only file that knows
 //// the attribute names: they follow the OpenTelemetry conventions for
-//// generative AI, which still change, and what those lack is under `kumoren.`.
+//// generative AI, which still change, and what those lack is under `kumonren.`.
 ////
 //// Ids are digests of our own ids, so a trace that is sent twice is the same
 //// trace. They are hex, and 64-bit numbers are strings: the JSON of OTLP
@@ -64,12 +64,12 @@ pub fn body(turn: Trace, texts: Texts) -> String {
     |> json.array(span(turn.turn_id, _))
   let scope =
     json.object([
-      #("scope", json.object([#("name", json.string("kumoren"))])),
+      #("scope", json.object([#("name", json.string("kumonren"))])),
       #("spans", spans),
     ])
   let resource =
     json.object([
-      #("attributes", attributes([text("service.name", "kumoren-hub")])),
+      #("attributes", attributes([text("service.name", "kumonren-hub")])),
     ])
   json.object([
     #(
@@ -108,13 +108,13 @@ fn turn_span(turn: Trace, texts: Texts) -> Span {
       [text("gen_ai.operation.name", "invoke_agent")],
       session,
       [
-        text("kumoren.turn.id", turn.turn_id),
-        text("kumoren.outcome", outcome),
+        text("kumonren.turn.id", turn.turn_id),
+        text("kumonren.outcome", outcome),
         // Not `gen_ai.usage.*`: a backend that sums up spans would count the
         // tokens of the model requests twice.
-        number("kumoren.turn.input_tokens", input_tokens),
-        number("kumoren.turn.output_tokens", output_tokens),
-        number("kumoren.turn.cost_micro", cost_micro),
+        number("kumonren.turn.input_tokens", input_tokens),
+        number("kumonren.turn.output_tokens", output_tokens),
+        number("kumonren.turn.cost_micro", cost_micro),
       ],
       error,
       private(texts, fn() {
@@ -133,7 +133,7 @@ fn model_span(call: ModelCall, texts: Texts) -> Span {
         text("gen_ai.response.model", model),
         number("gen_ai.usage.input_tokens", input_tokens),
         number("gen_ai.usage.output_tokens", output_tokens),
-        number("kumoren.cost_micro", cost_micro),
+        number("kumonren.cost_micro", cost_micro),
       ],
       False,
     )
@@ -151,7 +151,7 @@ fn model_span(call: ModelCall, texts: Texts) -> Span {
       [
         text("gen_ai.operation.name", "chat"),
         text("gen_ai.request.model", call.asked),
-        text("kumoren.outcome", outcome),
+        text("kumonren.outcome", outcome),
       ],
       usage,
       private(texts, fn() {
@@ -186,7 +186,7 @@ fn tool_span(call: ToolCall, texts: Texts) -> Span {
       [
         text("gen_ai.operation.name", "execute_tool"),
         text("gen_ai.tool.name", name),
-        text("kumoren.outcome", outcome),
+        text("kumonren.outcome", outcome),
       ],
       private(texts, fn() {
         let arguments =

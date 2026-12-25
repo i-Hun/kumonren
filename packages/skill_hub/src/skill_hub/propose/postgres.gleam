@@ -8,10 +8,11 @@ import skill_hub/ports
 import skill_hub/postgres as shared
 import skill_hub/propose/sql
 
+/// The id decides whether the proposal is new.
 pub fn add(
   db: pog.Connection,
   new: ports.NewProposal,
-) -> Result(Bool, registry.Refusal) {
+) -> Result(ports.ProposalWrite, registry.Refusal) {
   use written <- result.map(
     shared.query(sql.insert_proposal(
       db,
@@ -26,5 +27,8 @@ pub fn add(
       new.person,
     )),
   )
-  written.count == 1
+  case written.count == 1 {
+    True -> ports.ProposalWritten
+    False -> ports.IdTaken
+  }
 }

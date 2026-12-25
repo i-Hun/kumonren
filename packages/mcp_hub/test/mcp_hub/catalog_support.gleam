@@ -82,7 +82,7 @@ pub fn keys(url: String) -> mcp_hub.Keys {
     pause: fn() { Nil },
     renew: fn(_, _, _) { Ok(True) },
     drop: fn(_) { Ok(Nil) },
-    forget: fn(_, _) { Ok(True) },
+    forget: fn(_, _) { Ok(ports.KeyForgotten) },
   )
 }
 
@@ -92,7 +92,7 @@ pub fn grant(access: String, refresh: Option(String)) -> sign_in.Grant {
     access:,
     refresh:,
     token_endpoint: "https://login.example/token",
-    client_id: "kumoren",
+    client_id: "kumonren",
   )
 }
 
@@ -104,7 +104,7 @@ pub fn personal(text: String) -> String {
     "{
     \"authorization_endpoint\": \"https://login.example/authorize\",
     \"token_endpoint\": \"https://login.example/token\",
-    \"client_id\": \"kumoren\",
+    \"client_id\": \"kumonren\",
     \"scope\": \"mcp\"
   }",
   )
@@ -152,9 +152,10 @@ pub fn store_of(texts: List(#(String, String))) -> mcp_hub.Catalog {
       ])
     },
     body: fn(entry) { Ok(dict.get(bodies, entry.name) |> option.from_result) },
-    publish: fn(_, _, _) { Ok(#(1, True)) },
-    switch: fn(_, _, _) { Ok(True) },
+    publish: fn(_, _, _) { Ok(ports.NewVersion(1)) },
+    switch: fn(_, _, _) { Ok(ports.Switched) },
     offers: fn(_, _) { True },
+    asks: fn(_) { True },
     switch_all_off: fn() { Ok(4) },
   )
 }

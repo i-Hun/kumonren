@@ -5,27 +5,29 @@ One repository, one language, many small modules.
 ```
 apps/hub/            composition root: HTTP, configuration, supervision
 apps/engine/         fixed turn workers, supervised independently
-apps/launcher/       starts sandboxes and runs commands in them
-kumoren-ui/          web UI
+apps/launcher/       sandboxes and their commands
+kumonren-ui/          web UI
 packages/storage/    connection pool, transactions, typed database failures
 packages/jobs/       background work, on Oban
 packages/sessions/   inbox, turns, checked exchanges and summaries
 packages/audit/      append-only turn events and action log, without text
 packages/history/    turn messages, model working copy and streamed text
-packages/images/     images shown to the model
+packages/images/     images for the model
 packages/files/      files of conversations
 packages/objects/    large bytes in an S3 bucket
 packages/agent_loop/ model requests, base tools, calls and answer checks
 packages/identity/   short-lived token of a turn
 packages/people/     people, sign-in at a company provider and browser sessions
 packages/sandbox/    sandboxes through OpenShell or as Kubernetes pods
-packages/ffi/        bridges to packages without types
+packages/ffi/        bridges to untyped packages
 packages/mcp_hub/    documents, MCP servers and tools
-packages/mcp_calls/  calls of MCP tools
-packages/protobuf/   wire format of gRPC messages
+packages/mcp_calls/  MCP tool calls
+packages/airflow/    Airflow tools
+packages/protobuf/   gRPC wire format
 packages/usage/      budgets, reservations and the charge journal
 packages/models/     paid model requests: reserve, send, save, settle
 packages/api_keys/   keys of programs
+packages/webhooks/   notifications for programs
 packages/approvals/  one yes of a person permits one action
 packages/tasks/      task boards
 packages/questions/  questions of a turn
@@ -33,7 +35,7 @@ packages/memory/     memory records of people and teams
 packages/registry/   versions and labels of skills, servers and agents
 packages/skill_hub/  skills and agents of teams: check, sharing, proposed changes
 packages/rights/     roles of people and their conversations
-packages/mattermost/ Mattermost bot
+packages/mattermost/ chat bot
 migrations/          SQL, one owner per file
 deploy/compose/      one computer with Docker
 deploy/helm/         the chart for Kubernetes
@@ -73,7 +75,7 @@ A new feature starts as a new slice. A new package appears when a new owner of d
 
 | Rule | Why |
 |---|---|
-| Gleam in `apps/`, `packages/`; TypeScript in `kumoren-ui/` | Types do not protect code in another language |
+| Gleam in `apps/`, `packages/`; TypeScript in `kumonren-ui/` | Types do not protect code in another language |
 | `@external` and Elixir files only in `packages/ffi`, together up to 300 lines of Elixir | A bridge to a package is fine, logic behind it is not, and every hole in the types is in one place |
 | No `let assert`, `assert`, `panic`, `todo`, `echo` in `src/` | Errors stay visible in types |
 | SQL only in `.sql` files, `sql.gleam` only from squirrel | squirrel checks it against a real database and generates the types |
@@ -83,7 +85,7 @@ A new feature starts as a new slice. A new package appears when a new owner of d
 | `domain`, `ports`, `handler` import no adapter, database, HTTP or OTP | Rules can be tested without infrastructure |
 | The environment is read only in `config.gleam` of an application | No hidden switches |
 | A dependency comes from Hex, in Gleam, Erlang or Elixir, or from `packages/` | `manifest.toml` pins its version and checksum, so a new one shows in the diff |
-| Typed functions, qualified calls, no `_` on our types, tests too | Gleam allows them |
+| Typed functions, named error types, qualified calls, no `_` on types | Gleam allows them |
 | A slice has a test | A sample without a test is not a sample |
 | Files up to 400 lines, listed ones 600, documents up to a word limit, new ones too | Both people and agents can read them |
 
@@ -100,7 +102,7 @@ The one allowed `panic` is in the `main` of an application, when it cannot start
 ## Database
 
 - Every write that can be repeated has a request key and a unique constraint.
-- Lock session before turn, including claim, reclaim, release and Stop. Recheck the lease after waiting. Serialize claims per [sandbox](adr/0014-kumoren-engine.md#workers).
+- Lock session before turn, including claim, reclaim, release and Stop. Recheck the lease after waiting. Serialize claims per [sandbox](adr/0014-kumonren-engine.md#workers).
 - `sessions.message` is the sole inbox. Accept and schedule atomically. Bind `current` to the running turn; preserve `next` order. Replay by key and text, not target.
 - Poll without consuming under a live claim. Atomically journal and acknowledge the exact ordered prefix. Check for unread corrections under both locks before success. Stop and failure move only unread rows to `next`. Commit terminal event and next opening together.
 - One transaction is one decision. No model, tool or network call inside it.

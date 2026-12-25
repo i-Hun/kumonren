@@ -14,21 +14,27 @@ import jobs/read_last/postgres as last_postgres
 import jobs/worker
 import pog
 
+/// One attempt at a job. It may be repeated even when it succeeded, if its
+/// outcome was not stored.
 pub type Claim =
   domain.Claim
 
+/// What a worker says about its attempt: `done`, `retry` or `give_up`.
 pub type Outcome =
   domain.Outcome
 
+/// Who runs the jobs of one queue. Built by `worker`.
 pub type Worker =
   domain.Worker
 
+/// The job is stored, by this call or by an earlier one.
 pub type Receipt {
   Enqueued
   /// The same job is already there, open or finished. Nothing was written.
   Repeated
 }
 
+/// Why the database did not take the job.
 pub type Failure {
   /// Not executed, or the outcome is unknown. Safe to call again.
   TryAgain
@@ -36,6 +42,7 @@ pub type Failure {
   Failed(detail: String)
 }
 
+/// Why the job was not added.
 pub type EnqueueRefusal {
   /// A name is empty or too long, there is a null character or no attempt.
   InvalidJob
@@ -147,7 +154,7 @@ pub fn supervised(
   database_url: String,
   workers: List(Worker),
 ) -> ChildSpecification(Nil) {
-  supervised_as("kumoren_jobs", database_url, workers)
+  supervised_as("kumonren_jobs", database_url, workers)
 }
 
 /// Like `supervised`, for tests with several copies of the workers in one VM:

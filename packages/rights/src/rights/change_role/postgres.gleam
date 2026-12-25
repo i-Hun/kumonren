@@ -15,10 +15,10 @@ pub fn change(
   new: ports.NewRole,
 ) -> Result(domain.Outcome, ports.StoreError) {
   let ports.NewRole(scope:, member:, role:, seen:, person:) = new
-  use known <- result.try(shared.lock(tx, scope))
+  use presence <- result.try(shared.lock(tx, scope))
   use held <- result.try(shared.held(tx, person))
   use _ <- result.try(
-    domain.manages(held, scope, known:) |> result.map_error(ports.Refused),
+    domain.manages(held, scope, presence:) |> result.map_error(ports.Refused),
   )
   use last <- result.try(shared.last_change(tx, scope, member))
   use outcome <- result.try(

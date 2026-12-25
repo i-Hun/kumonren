@@ -20,7 +20,10 @@ import storage
 const word = "answer "
 
 /// The post that asks. The text of the model is in a code block, as always.
-pub fn text(question: questions.Question) -> String {
+pub fn text(
+  surface: mattermost.Surface,
+  question: questions.Question,
+) -> String {
   let options =
     list.index_map(question.options, fn(option, index) {
       let taken = case option == question.fallback {
@@ -30,7 +33,10 @@ pub fn text(question: questions.Question) -> String {
       int.to_string(index + 1) <> ". " <> option <> taken
     })
   "The agent asks:\n"
-  <> mattermost.code_block(string.join([question.text, "", ..options], "\n"))
+  <> mattermost.code_block(
+    surface,
+    string.join([question.text, "", ..options], "\n"),
+  )
   <> "\nReply with a number, or with `answer` and your own words, before "
   <> question.expires_at
 }
@@ -45,7 +51,7 @@ pub fn answer(
   channel: String,
   person: String,
   post: Post,
-) -> Result(Option(String), Nil) {
+) -> Result(Option(String), log.Postponed) {
   use <- bool.guard(post.files != [], Ok(None))
   use messages <- result.try(
     mattermost.pending(bot.store) |> log.failed("the pending results"),
@@ -53,7 +59,7 @@ pub fn answer(
   let asked =
     list.filter_map(messages, fn(message) {
       let theirs =
-        message.channel_id == channel
+        mattermost.direct(message.channel_id) == mattermost.direct(channel)
         && message.user_id == post.user_id
         && message.person_id == person
       case message.card {
@@ -65,15 +71,16 @@ pub fn answer(
         _ -> Error(Nil)
       }
     })
-  first_answered(context, person, asked, post.message)
+  first_answered(context, bot.api.surface, person, asked, post.message)
 }
 
 fn first_answered(
   context: Context,
+  surface: mattermost.Surface,
   person: String,
   asked: List(#(String, String)),
   post: String,
-) -> Result(Option(String), Nil) {
+) -> Result(Option(String), log.Postponed) {
   case asked {
     [] -> Ok(None)
     [#(session_id, id), ..rest] -> {
@@ -88,14 +95,14 @@ fn first_answered(
         Some(question) if owner == person ->
           case meant(question, post) {
             Some(answer) ->
-              settle(context, person, session_id, question, answer)
+              settle(context, surface, person, session_id, question, answer)
             None -> Ok(None)
           }
         _ -> Ok(None)
       }
       case said {
-        Ok(None) -> first_answered(context, person, rest, post)
-        Ok(Some(_)) | Error(Nil) -> said
+        Ok(None) -> first_answered(context, surface, person, rest, post)
+        Ok(Some(_)) | Error(_) -> said
       }
     }
   }
@@ -117,15 +124,16 @@ fn meant(question: questions.Question, post: String) -> Option(String) {
 
 fn settle(
   context: Context,
+  surface: mattermost.Surface,
   person: String,
   session_id: String,
   question: questions.Question,
   answer: String,
-) -> Result(Option(String), Nil) {
+) -> Result(Option(String), log.Postponed) {
   let to =
     question_api.Target(person, session_id, question.turn_id, question.id)
   case question_api.settle(context, to, answer) {
-    Ok(_) -> Ok(Some("Answered:\n" <> mattermost.code_block(answer)))
+    Ok(_) -> Ok(Some("Answered:\n" <> mattermost.code_block(surface, answer)))
     // The turn ended, so the post is a message of its own.
     Error(question_api.Turn(refusal)) if refusal == sessions.TurnFinished ->
       Ok(None)

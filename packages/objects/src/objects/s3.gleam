@@ -22,6 +22,7 @@ const timeout_ms = 30_000
 /// The start of the hub waits for these answers.
 const check_timeout_ms = 3000
 
+/// Checked settings of one bucket.
 pub opaque type Settings {
   Settings(
     url: String,
@@ -33,7 +34,7 @@ pub opaque type Settings {
 }
 
 /// Always one name, so a crash leaves one small object at most.
-const check_name = "kumoren-check"
+const check_name = "kumonren-check"
 
 /// The field that no server could take.
 pub type Invalid {
@@ -44,6 +45,7 @@ pub type Invalid {
   InvalidSecretKey
 }
 
+/// Gives the first setting that no server could take.
 pub fn settings(
   url url: String,
   region region: String,
@@ -100,6 +102,7 @@ pub fn is_same(one: Settings, other: Settings) -> Bool {
   one.url == other.url && one.bucket == other.bucket
 }
 
+/// The bucket behind these settings.
 pub fn bucket(settings: Settings) -> Bucket {
   Bucket(
     put: fn(name, content) { put(settings, name, content) },

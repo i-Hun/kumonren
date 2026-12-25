@@ -93,7 +93,7 @@ fn all(log: Subject(Happened)) -> List(Happened) {
 const question = [
   #("grant_type", "refresh_token"),
   #("refresh_token", "rt-1"),
-  #("client_id", "kumoren"),
+  #("client_id", "kumonren"),
   #("resource", url),
 ]
 
@@ -110,6 +110,30 @@ pub fn an_old_key_is_renewed_before_the_call_test() -> Nil {
   assert ask(keys(log, Some("rt-1"), ports.Old, Ok(same))) == Ok(None)
   let assert [_, Renewed(grant, None)] = all(log)
   assert grant == catalog_support.grant("at-2", Some("rt-1"))
+}
+
+pub fn a_key_is_renewed_with_the_secret_of_our_client_test() -> Nil {
+  let log = process.new_subject()
+  let without = keys(log, Some("rt-1"), ports.Old, Ok(next))
+  let assert Ok(secret) =
+    vault.seal(
+      catalog_support.vault(),
+      "crm",
+      vault.Everybody,
+      vault.client_secret_header,
+      "https://login.example/token",
+      "shh",
+    )
+  let with =
+    ports.Keys(..without, find: fn(server, owner) {
+      case owner {
+        vault.Everybody -> Ok(Some(secret))
+        vault.Person(_) -> without.find(server, owner)
+      }
+    })
+  assert ask(with) == Ok(None)
+  let assert [AskedFor(_, fields), ..] = all(log)
+  assert list.key_find(fields, "client_secret") == Ok("shh")
 }
 
 pub fn a_fresh_key_asks_nobody_test() -> Nil {
@@ -216,5 +240,5 @@ pub fn an_older_server_gets_the_new_key_test() -> Nil {
   let assert Ok(tool) =
     mcp_hub.describe_tool(store, catalog_support.everything, "mail/send")
   assert mcp_hub.key_for_gateway(keys, tool, person: "ada")
-    == Ok(Some(#("x-kumoren-key", "080de6913e258669 Bearer at-2")))
+    == Ok(Some(#("x-kumonren-key", "080de6913e258669 Bearer at-2")))
 }

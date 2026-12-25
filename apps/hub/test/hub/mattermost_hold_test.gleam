@@ -1,6 +1,7 @@
 //// Posts of people whose browser is away: the provider decides whether they
 //// start, wait or are turned away.
 
+import audit
 import gleam/list
 import gleam/option.{Some}
 import gleam/string
@@ -81,10 +82,15 @@ pub fn a_person_whom_an_administrator_closed_is_turned_away_test() -> Nil {
   use company <- away_support.company
   let ada = away_support.away(company)
   let hub = away_support.while(company, away_support.Yes)
-  let assert Ok(Nil) = people.disable(hub.context.people, person_id: ada.id)
+  let assert Ok(Nil) =
+    people.disable(
+      hub.context.people,
+      person_id: ada.id,
+      by: audit.Installation,
+    )
   let hello = mattermost_support.post(ada, "hello")
   assert away_support.pass(hub, ada, [hello], away_support.at)
-    == ["Your access to Kumoren was closed by an administrator."]
+    == ["Your access to Kumonren was closed by an administrator."]
   assert away_support.questions(company) == 0
   assert mattermost.is_handled(hub.store, hello.id) == Ok(True)
   assert away_support.texts(hub, ada) == []
@@ -147,7 +153,7 @@ pub fn a_reason_that_was_not_delivered_is_said_later_test() -> Nil {
       hub,
       [channel],
       [#(channel.id, hello)],
-      fn(_, _) { Error("status 500") },
+      fn(_, _) { Error(mattermost.refused(500)) },
     ),
   )
   let assert [said] = away_support.pass(hub, ada, [hello], away_support.at)

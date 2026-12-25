@@ -8,10 +8,12 @@ import skill_hub/check
 import skill_hub/domain
 import skill_hub/ports
 
+/// In `skill`, `scopes` are those where the person may use skills.
 pub type Command {
   Command(skill: domain.Key, label: String)
 }
 
+/// A text that passed the check, ready for a turn.
 pub type Skill {
   Skill(
     card: domain.Card,

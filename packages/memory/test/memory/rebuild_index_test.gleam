@@ -131,9 +131,9 @@ pub fn only_the_holder_of_the_lease_finishes_a_build_test() -> Nil {
     ports.IndexStore(..store, finish: fn(lease, engine) {
       let assert Ok(_) = sql.expire_lease(conn)
       let assert Ok(Some(other)) = store.take()
-      assert store.start(other, engine) == Ok(True)
-      assert store.fill(lease, engine) == Ok(False)
-      assert store.fill(other, engine) == Ok(True)
+      assert store.start(other, engine) == Ok(ports.Held)
+      assert store.fill(lease, engine) == Ok(ports.Lost)
+      assert store.fill(other, engine) == Ok(ports.Held)
       let answer = store.finish(lease, engine)
       assert store.release(other) == Ok(Nil)
       answer

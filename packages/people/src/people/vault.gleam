@@ -5,6 +5,7 @@ import ffi
 import gleam/bit_array
 import gleam/crypto
 import gleam/result
+import people/secret
 
 /// Opens the grants. It never appears in an error or a log.
 pub opaque type Vault {
@@ -14,7 +15,7 @@ pub opaque type Vault {
 
 pub fn vault(secret: String) -> Vault {
   let key =
-    crypto.hmac(<<"kumoren.people.background":utf8>>, crypto.Sha256, <<
+    crypto.hmac(<<"kumonren.people.background":utf8>>, crypto.Sha256, <<
       secret:utf8,
     >>)
   Vault(fn() { key })
@@ -24,8 +25,9 @@ pub fn seal(
   vault: Vault,
   person_id: String,
   token: String,
-) -> Result(BitArray, Nil) {
+) -> Result(BitArray, secret.SealError) {
   ffi.aes_seal(<<token:utf8>>, vault.key(), <<person_id:utf8>>)
+  |> result.replace_error(secret.NotSealed)
 }
 
 /// Fails for another secret and for the row of another person.
@@ -33,7 +35,10 @@ pub fn open(
   vault: Vault,
   person_id: String,
   sealed: BitArray,
-) -> Result(String, Nil) {
+) -> Result(String, secret.UnsealError) {
   ffi.aes_open(sealed, vault.key(), <<person_id:utf8>>)
-  |> result.try(bit_array.to_string)
+  |> result.replace_error(secret.NotOpened)
+  |> result.try(fn(bytes) {
+    bit_array.to_string(bytes) |> result.replace_error(secret.NotText)
+  })
 }

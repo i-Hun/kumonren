@@ -11,6 +11,7 @@ import sessions/ports.{type StoreError, StoreRefused}
 import sessions/store
 import storage
 
+/// Every opening is a transaction of its own.
 pub fn adapter(
   db: pog.Connection,
 ) -> fn(domain.Open) -> Result(domain.Opened, StoreError) {

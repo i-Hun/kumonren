@@ -44,11 +44,13 @@ import memory/text_models
 import memory/update_index/handler as update_handler
 import pog
 
+/// Whose record it is. `Team` holds the name without `team/`.
 pub type Owner {
   Personal(person: String)
   Team(name: String)
 }
 
+/// How the record came to be. The author stays the same after a correction.
 pub type Origin {
   Written(author: String)
   /// A copy that its author shared. `source_id` is the personal record.
@@ -57,6 +59,7 @@ pub type Origin {
   ByAgent(author: String, turn_id: String)
 }
 
+/// One record with its whole text.
 pub type Record {
   Record(
     record_id: String,
@@ -79,6 +82,7 @@ pub type Copy {
   Copy(record_id: String, outcome: Outcome)
 }
 
+/// Why nothing was read or written.
 pub type Refusal {
   /// A value refused before it reached a table. The field is named.
   Invalid(field: String)
@@ -99,12 +103,14 @@ pub type Refusal {
   Failed(detail: String)
 }
 
+/// Which records a person searches.
 pub type Where {
   /// The own records and those of every team that the person belongs to.
   Everywhere
   InTeam(name: String)
 }
 
+/// What became of one pass over the index.
 pub type IndexPass {
   /// The engine will never take these records as they are. Nobody finds them
   /// until they are corrected.
@@ -120,6 +126,7 @@ pub type Rebuilt {
   Rebuilt(records: Int, refused: List(String))
 }
 
+/// Its functions are for this module; other packages only pass it on.
 pub type Store =
   ports.Store
 
@@ -127,6 +134,8 @@ pub type Store =
 pub type Engine =
   ports.Engine
 
+/// The records in the database of the hub. Access is read from the tables of
+/// people and rights there.
 pub fn postgres(db: pog.Connection) -> Store {
   adapters.postgres(db)
 }
@@ -224,7 +233,7 @@ pub fn share(
 }
 
 /// The engine Hindsight at `url`, without a slash at its end. It uses the bank
-/// `kumoren` for itself. `timeout_ms` is for a search.
+/// `kumonren` for itself. `timeout_ms` is for a search.
 pub fn hindsight(
   url url: String,
   key key: String,

@@ -11,6 +11,7 @@ import hub/company.{type Problem, Invalid, Missing}
 import hub/gateway
 import mcp_hub
 
+/// What the hub and the gateway have to agree on.
 pub type Settings {
   Settings(
     /// A directory with `ca.crt`, `tls.crt` and `tls.key`. The gateway sees its
@@ -26,15 +27,22 @@ pub type Settings {
     /// Where the hub reaches the gateway, without a path.
     gateway_url: String,
     /// Where the provider of a server sends the browser of a person back, before the
-    /// name of the server. Without `KUMOREN_PUBLIC_URL` nobody can connect an account.
+    /// name of the server. Without `KUMONREN_PUBLIC_URL` nobody can connect an account.
     callback: Option(String),
   )
 }
 
-const callback_path = "/connections/callback/"
+/// After `KUMONREN_PUBLIC_URL`, before the name of a server.
+pub const callback_path = "/connections/callback/"
 
 type Get =
-  fn(String) -> Result(String, Nil)
+  fn(String) -> Option(String)
+
+/// Why the keys of servers cannot be opened. The value is not told.
+pub type SecretError {
+  /// The setting with this name is not set, or its value is too short.
+  NoGoodSecret(name: String)
+}
 
 /// Where the hub answers the gateway.
 pub const decision_port = 4443
@@ -42,15 +50,15 @@ pub const decision_port = 4443
 /// Where the gateway takes calls.
 pub const gateway_port = 3000
 
-const secret_name = "KUMOREN_MCP_SECRET"
+pub const secret_name = "KUMONREN_MCP_SECRET"
 
-const url_name = "KUMOREN_MCP_GATEWAY_URL"
+const url_name = "KUMONREN_MCP_GATEWAY_URL"
 
 const names = [
-  "KUMOREN_MCP_CERTIFICATES",
+  "KUMONREN_MCP_CERTIFICATES",
   secret_name,
-  "KUMOREN_MCP_GATEWAY_CONFIG",
-  "KUMOREN_MCP_HOST",
+  "KUMONREN_MCP_GATEWAY_CONFIG",
+  "KUMONREN_MCP_HOST",
   url_name,
 ]
 
@@ -61,7 +69,7 @@ pub fn read(
   get: Get,
   others: List(String),
 ) -> Result(Option(Settings), Problem) {
-  let values = list.map(names, fn(name) { get(name) |> result.unwrap("") })
+  let values = list.map(names, fn(name) { get(name) |> option.unwrap("") })
   use <- bool.guard(list.all(values, string.is_empty), Ok(None))
   use _ <- result.try(
     list.zip(names, values)
@@ -79,9 +87,10 @@ pub fn read(
       case
         vault_of(secret, others),
         result.map(uri.parse(gateway_url), fn(url) { url.path }),
-        gateway.url(Ok(gateway_url))
+        gateway.url(Some(gateway_url))
       {
-        Error(Nil), _, _ -> Error(Invalid(secret_name))
+        Error(Repeated), _, _ | Error(TooShort), _, _ ->
+          Error(Invalid(secret_name))
         Ok(vault), Ok(""), Ok(_) ->
           Ok(
             Some(Settings(
@@ -100,17 +109,31 @@ pub fn read(
 }
 
 /// For a command that needs the keys and no other setting.
-pub fn vault(get: Get) -> Result(mcp_hub.Vault, String) {
+pub fn vault(get: Get) -> Result(mcp_hub.Vault, SecretError) {
   get(secret_name)
-  |> result.unwrap("")
+  |> option.unwrap("")
   |> vault_of([])
-  |> result.replace_error(secret_name <> " is not set or too short")
+  |> result.replace_error(NoGoodSecret(secret_name))
+}
+
+/// For the terminal or the log.
+pub fn secret_error_to_string(error: SecretError) -> String {
+  case error {
+    NoGoodSecret(name:) -> name <> " is not set or too short"
+  }
+}
+
+/// Why a secret opens no vault.
+type VaultRefusal {
+  /// It is one of the other secrets of the hub.
+  Repeated
+  TooShort
 }
 
 fn vault_of(
   secret: String,
   others: List(String),
-) -> Result(mcp_hub.Vault, Nil) {
-  use <- bool.guard(list.contains(others, secret), Error(Nil))
-  mcp_hub.vault(secret)
+) -> Result(mcp_hub.Vault, VaultRefusal) {
+  use <- bool.guard(list.contains(others, secret), Error(Repeated))
+  mcp_hub.vault(secret) |> result.replace_error(TooShort)
 }

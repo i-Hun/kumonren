@@ -15,6 +15,7 @@ import hub/company_people
 import hub/context.{type Context}
 import hub/mcp/tools_support.{type Hub, Hub, Works}
 import hub/router
+import hub/support
 import mcp_hub
 import people
 import wisp.{type Request, type Response}
@@ -48,7 +49,7 @@ fn switch_off(hub: Hub, name: String) -> Nil {
       mcp_hub.catalog(hub.db),
       scope: "company",
       name:,
-      enabled: False,
+      to: mcp_hub.off,
       person: "local",
     )
   Nil
@@ -94,8 +95,10 @@ fn location(response: Response) -> String {
   address
 }
 
-fn sign_in(context: Context, begin: String) -> #(String, Cookies) {
-  sign_in_again(context, dict.new(), begin)
+fn sign_in(context: Context, begin: String) -> Cookies {
+  let #(next, cookies) = sign_in_again(context, dict.new(), begin)
+  assert next == "/app/accounts"
+  cookies
 }
 
 fn sign_in_again(
@@ -111,10 +114,45 @@ fn sign_in_again(
   #(location(back), cookies)
 }
 
-/// Where the page leads the browser by itself: the server and the state.
-fn passes(response: Response) -> #(String, String) {
-  assert response.status == 200
-  let assert Ok("0; url=" <> address) = response.get_header(response, "refresh")
+const advance_path = "/api/v1/login/accounts"
+
+fn form_key(context: Context, cookies: Cookies) -> String {
+  let #(me, _) = open(context, cookies, "/api/v1/me")
+  assert me.status == 200
+  support.text_of(simulate.read_body(me), "form_key")
+}
+
+fn advance(context: Context, cookies: Cookies) -> #(String, Cookies) {
+  let request =
+    simulate.request(Post, advance_path <> "?address=//evil.example")
+    |> api_session_support.with_key(form_key(context, cookies))
+  let #(answer, after) = send(context, cookies, request)
+  assert answer.status == 200
+  assert response.get_header(answer, "cache-control") == Ok("no-store")
+  #(simulate.read_body(answer), after)
+}
+
+/// The app leads the browser to this provider with this state.
+fn step(
+  context: Context,
+  cookies: Cookies,
+  server: String,
+) -> #(String, Cookies) {
+  let #(body, cookies) = advance(context, cookies)
+  assert support.text_of(body, "server") == server
+  let #(destination, state) = provider(support.text_of(body, "address"))
+  assert destination == server
+  #(state, cookies)
+}
+
+fn done(context: Context, cookies: Cookies) -> Cookies {
+  let #(body, cookies) = advance(context, cookies)
+  assert body == "{\"address\":\"/app/\"}"
+  assert !dict.has_key(cookies, "__Host-kumonren_accounts")
+  cookies
+}
+
+fn provider(address: String) -> #(String, String) {
   let assert Ok(address) = uri.parse(address)
   assert address.host == Some("login.example")
   let assert Some(query) = address.query
@@ -144,59 +182,66 @@ fn connected(context: Context, cookies: Cookies) -> List(String) {
   list.map(kept, fn(one) { one.0 }) |> list.sort(string.compare)
 }
 
-pub fn one_sign_in_connects_every_account_test() -> Nil {
-  use #(begin, home) <- list.each([
-    #("/login/company", "/"),
-    #("/login/company?to=app", "/app/"),
-  ])
+pub fn the_web_interface_advances_only_a_signed_run_test() -> Nil {
   use context, #(first, second, _) <- with_servers
-  let #(next, cookies) = sign_in(context, begin)
-  assert next == "/login/accounts"
-  let #(page, cookies) = open(context, cookies, next)
-  let #(server, state) = passes(page)
-  assert server == first
+  let cookies = sign_in(context, "/login/company?to=app")
+  let request = simulate.request(Post, advance_path)
+  let #(refused, after) = send(context, cookies, request)
+  assert refused.status == 403
+  assert after == cookies
+  let request =
+    api_session_support.with_key(request, form_key(context, cookies))
+  let nobody = dict.delete(cookies, "__Host-kumonren")
+  let #(refused, after) = send(context, nobody, request)
+  assert refused.status == 401
+  assert response.get_header(refused, "refresh") == Error(Nil)
+  assert after == nobody
+  let #(_, cookies) = step(context, cookies, first)
+  // Go on without the first provider.
+  let #(state, cookies) = step(context, cookies, second)
   let #(back, cookies) =
-    open(context, cookies, return(server, state, "code=good"))
-  assert location(back) == "/login/accounts"
-  let #(page, cookies) = open(context, cookies, "/login/accounts")
-  let #(server, state) = passes(page)
-  assert server == second
+    open(context, cookies, return(second, state, "code=good"))
+  assert location(back) == "/app/accounts"
+  let cookies = done(context, cookies)
+  assert connected(context, cookies) == [second]
+}
+
+pub fn one_sign_in_connects_every_account_test() -> Nil {
+  use begin <- list.each(["/login/company", "/login/company?to=app"])
+  use context, #(first, second, _) <- with_servers
+  let cookies = sign_in(context, begin)
+  let #(state, cookies) = step(context, cookies, first)
   let #(back, cookies) =
-    open(context, cookies, return(server, state, "code=good"))
-  let #(done, cookies) = open(context, cookies, location(back))
-  assert location(done) == home
+    open(context, cookies, return(first, state, "code=good"))
+  assert location(back) == "/app/accounts"
+  let #(state, cookies) = step(context, cookies, second)
+  let #(back, cookies) =
+    open(context, cookies, return(second, state, "code=good"))
+  assert location(back) == "/app/accounts"
+  let cookies = done(context, cookies)
   assert connected(context, cookies) == [first, second]
-  // It is over: the same address does nothing more.
-  let #(done, _) = open(context, cookies, "/login/accounts")
-  assert location(done) == "/"
+  // It is over: the same request does nothing more.
+  assert done(context, cookies) == cookies
   // The keys still hold, so the next sign-in leads to no provider.
-  let #(next, cookies) = sign_in(context, begin)
-  let #(done, _) = open(context, cookies, next)
-  assert location(done) == home
+  let _ = done(context, sign_in(context, begin))
+  Nil
 }
 
 /// Its provider says no, or gives no answer and the person goes on.
 pub fn a_server_that_fails_keeps_nobody_out_test() -> Nil {
   use context, #(first, second, _) <- with_servers
-  let #(next, cookies) = sign_in(context, "/login/company")
-  let #(page, cookies) = open(context, cookies, next)
-  assert string.contains(
-    simulate.read_body(page),
-    "<a href=\"/login/accounts\">Go on without it</a>",
-  )
-  let #(home, _) = open(context, cookies, "/")
-  assert string.contains(simulate.read_body(home), "Signed in as Ann")
-  let #(server, state) = passes(page)
-  assert server == first
+  let cookies = sign_in(context, "/login/company")
+  let #(state, cookies) = step(context, cookies, first)
+  let #(me, _) = open(context, cookies, "/api/v1/me")
+  assert string.contains(simulate.read_body(me), "\"name\":\"Ann\"")
   let #(back, cookies) =
-    open(context, cookies, return(server, state, "error=access_denied"))
-  let #(page, cookies) = open(context, cookies, location(back))
-  let #(server, state) = passes(page)
-  assert server == second
+    open(context, cookies, return(first, state, "error=access_denied"))
+  assert location(back) == "/app/accounts"
+  let #(state, cookies) = step(context, cookies, second)
   let #(back, cookies) =
-    open(context, cookies, return(server, state, "code=good"))
-  let #(done, cookies) = open(context, cookies, location(back))
-  assert location(done) == "/"
+    open(context, cookies, return(second, state, "code=good"))
+  assert location(back) == "/app/accounts"
+  let cookies = done(context, cookies)
   assert connected(context, cookies) == [second]
 }
 
@@ -204,48 +249,45 @@ pub fn a_server_that_fails_keeps_nobody_out_test() -> Nil {
 pub fn a_provider_that_kept_the_browser_has_no_turn_next_time_test() -> Nil {
   use context, #(first, second, _) <- with_servers
   let begin = "/login/company"
-  let #(next, cookies) = sign_in(context, begin)
-  let #(page, cookies) = open(context, cookies, next)
-  assert passes(page).0 == first
+  let cookies = sign_in(context, begin)
+  let #(_, cookies) = step(context, cookies, first)
   let #(next, cookies) = sign_in_again(context, cookies, begin)
-  let #(page, cookies) = open(context, cookies, next)
-  let #(server, state) = passes(page)
-  assert server == second
+  assert next == "/app/accounts"
+  let #(state, cookies) = step(context, cookies, second)
   let #(back, cookies) =
-    open(context, cookies, return(server, state, "code=good"))
-  let #(done, cookies) = open(context, cookies, location(back))
-  assert location(done) == "/"
+    open(context, cookies, return(second, state, "code=good"))
+  assert location(back) == "/app/accounts"
+  let cookies = done(context, cookies)
   // Once: it may work again.
   let #(next, cookies) = sign_in_again(context, cookies, begin)
-  let #(page, _) = open(context, cookies, next)
-  assert passes(page).0 == first
+  assert next == "/app/accounts"
+  let _ = step(context, cookies, first)
+  Nil
 }
 
 /// The person disconnects the server while its provider asks for a password.
 pub fn a_way_that_goes_on_brings_nothing_back_test() -> Nil {
   use context, #(first, _, _) <- with_servers
-  let #(next, cookies) = sign_in(context, "/login/company")
-  let #(page, cookies) = open(context, cookies, next)
-  let #(server, state) = passes(page)
+  let cookies = sign_in(context, "/login/company")
+  let #(state, cookies) = step(context, cookies, first)
   let #(_, cookies) = press(context, cookies, Delete, first)
   let #(back, cookies) =
-    open(context, cookies, return(server, state, "code=good"))
-  assert location(back) == "/login/accounts"
+    open(context, cookies, return(first, state, "code=good"))
+  assert location(back) == "/app/accounts"
   assert connected(context, cookies) == []
 }
 
 /// Another site can lead a browser to any address of the hub.
 pub fn only_a_sign_in_starts_it_test() -> Nil {
   use context, _ <- with_servers
-  let #(_, cookies) = sign_in(context, "/login/company")
-  let without = dict.delete(cookies, "__Host-kumoren_accounts")
-  let #(led, after) = open(context, without, "/login/accounts")
-  assert location(led) == "/"
-  assert after == without
-  let nobody = dict.delete(cookies, "__Host-kumoren")
-  let #(led, _) = open(context, nobody, "/login/accounts")
-  assert led.status == 401
-  assert response.get_header(led, "refresh") == Error(Nil)
+  let cookies = sign_in(context, "/login/company")
+  let name = "__Host-kumonren_accounts"
+  let assert Ok(run) = dict.get(cookies, name)
+  use cookies <- list.each([
+    dict.delete(cookies, name),
+    dict.insert(cookies, name, run <> "x"),
+  ])
+  assert advance(context, cookies) == #("{\"address\":\"/app/\"}", cookies)
 }
 
 /// A button of the page of the connections.
@@ -255,10 +297,7 @@ fn press(
   method: Method,
   server: String,
 ) -> #(String, Cookies) {
-  let #(me, _) = open(context, cookies, "/api/v1/me")
-  let assert Ok(#(_, rest)) =
-    string.split_once(simulate.read_body(me), "\"form_key\":\"")
-  let assert Ok(#(key, _)) = string.split_once(rest, "\"")
+  let key = form_key(context, cookies)
   let #(response, cookies) =
     simulate.request(method, "/api/v1/connections/" <> server)
     |> api_session_support.with_key(key)
@@ -278,8 +317,8 @@ fn connect(context: Context, cookies: Cookies, server: String) -> Nil {
 /// The person left the way in the middle and pressed a button on the page.
 pub fn a_button_leads_back_to_its_page_test() -> Nil {
   use context, #(_, _, pressed) <- with_servers
-  let #(next, cookies) = sign_in(context, "/login/company")
-  let #(_, cookies) = open(context, cookies, next)
+  let cookies = sign_in(context, "/login/company")
+  let #(_, cookies) = advance(context, cookies)
   connect(context, cookies, pressed)
   assert connected(context, cookies) == [pressed]
 }
@@ -287,18 +326,15 @@ pub fn a_button_leads_back_to_its_page_test() -> Nil {
 /// Only the person connects again what they disconnected.
 pub fn a_sign_in_leaves_out_what_the_person_disconnected_test() -> Nil {
   use context, #(first, second, _) <- with_servers
-  let first_of_sign_in = fn() {
-    let #(next, cookies) = sign_in(context, "/login/company")
-    let #(page, cookies) = open(context, cookies, next)
-    #(passes(page).0, cookies)
+  let first_of_sign_in = fn(server) {
+    let cookies = sign_in(context, "/login/company")
+    step(context, cookies, server).1
   }
-  let #(server, cookies) = first_of_sign_in()
-  assert server == first
+  let cookies = first_of_sign_in(first)
   connect(context, cookies, first)
   let #(_, cookies) = press(context, cookies, Delete, first)
   assert connected(context, cookies) == []
-  let #(server, cookies) = first_of_sign_in()
-  assert server == second
+  let cookies = first_of_sign_in(second)
   connect(context, cookies, first)
   assert connected(context, cookies) == [first]
 }
@@ -306,10 +342,9 @@ pub fn a_sign_in_leaves_out_what_the_person_disconnected_test() -> Nil {
 pub fn without_servers_a_sign_in_ends_at_home_test() -> Nil {
   use hub <- tools_support.hub(Works)
   let #(context, _, _) = api_session_support.company(hub.context, "Ann")
-  let #(next, cookies) = sign_in(context, "/login/company?to=app")
-  let #(done, _) = open(context, cookies, next)
-  assert location(done) == "/app/"
+  let cookies = sign_in(context, "/login/company?to=app")
+  let _ = done(context, cookies)
   let without = context.Context(..context, mcp: None)
-  let #(next, _) = sign_in(without, "/login/company?to=app")
+  let #(next, _) = sign_in_again(without, dict.new(), "/login/company?to=app")
   assert next == "/app/"
 }

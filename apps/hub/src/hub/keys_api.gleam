@@ -22,6 +22,7 @@ import pog
 import rights
 import storage
 import usage
+import webhooks
 import wisp.{type Request, type Response}
 
 pub fn index(
@@ -47,7 +48,10 @@ pub fn index(
       [
         #("works_while_away", json.bool(away)),
         #("keys", keys(own)),
-        #("makes_team_keys", json.bool(management.creates_teams)),
+        #(
+          "makes_team_keys",
+          json.bool(management.team_creation == rights.Permitted),
+        ),
         #("managed", keys(managed)),
       ],
       200,
@@ -74,9 +78,9 @@ fn visible(
   person: Person,
   management: rights.Management,
 ) -> Result(List(Listed), Response) {
-  case management.creates_teams {
-    True -> api_keys.of_everybody(db)
-    False -> {
+  case management.team_creation {
+    rights.Permitted -> api_keys.of_everybody(db)
+    rights.NotPermitted -> {
       let teams = list.map(management.teams, api_keys.Team)
       api_keys.of_owners(db, [api_keys.Person(person.id), ..teams])
     }
@@ -122,25 +126,33 @@ pub fn change(
       context.db,
       on_failure: key_answers.not_stored,
     )
-    use #(key, state) <- result.try(find(tx, id))
-    use may <- result.try(may_limit(tx, person, key))
-    use <- bool.guard(!may || state == api_keys.Revoked, Error(unknown_key()))
+    use Nil <- result.try(may_change(tx, person, id))
     key_answers.set_limit(tx, context, person, id, "key.limit", limit)
     |> result.replace(wisp.no_content())
   }
   key_answers.either(changed)
 }
 
-fn may_limit(
+/// An error unless this person may change the limit and the notifications of a
+/// key: the person of their own, an administrator those of a team. Nobody
+/// changes a revoked one.
+pub fn may_change(
   db: pog.Connection,
   person: Person,
-  key: api_keys.Key,
-) -> Result(Bool, Response) {
-  case key.owner {
+  id: String,
+) -> Result(Nil, Response) {
+  use #(key, state) <- result.try(find(db, id))
+  use may <- result.try(case key.owner {
     api_keys.Person(_) -> Ok(is_own(key, person))
     api_keys.Team(_) ->
       management(db, person)
-      |> result.map(fn(management) { management.creates_teams })
+      |> result.map(fn(management) {
+        management.team_creation == rights.Permitted
+      })
+  })
+  case may && state != api_keys.Revoked {
+    True -> Ok(Nil)
+    False -> Error(unknown_key())
   }
 }
 
@@ -166,11 +178,16 @@ pub fn revoke(
     case revoked {
       None -> Error(unknown_key())
       Some(api_keys.RevokedBefore) -> Ok(wisp.no_content())
-      Some(api_keys.RevokedNow) ->
+      Some(api_keys.RevokedNow) -> {
+        use Nil <- result.try(
+          webhooks.turn_off(tx, key_id: id)
+          |> result.map_error(key_answers.not_stored),
+        )
         key_answers.action(person, id, "key.revoked")
         |> audit.record_action(tx, _)
         |> result.replace(wisp.no_content())
         |> result.map_error(key_answers.not_stored)
+      }
     }
   }
   key_answers.either(revoked)
@@ -183,7 +200,7 @@ fn may_revoke(
 ) -> Result(Bool, Response) {
   use <- bool.guard(is_own(key, person), Ok(True))
   use management <- result.map(management(db, person))
-  management.creates_teams
+  management.team_creation == rights.Permitted
   || case key.owner {
     api_keys.Person(_) -> False
     api_keys.Team(name:) -> list.contains(management.teams, name)
@@ -251,14 +268,16 @@ fn view(
   ])
 }
 
-fn only(values: List(String), next: fn(String) -> Response) -> Response {
+/// Goes on with the one value of the address.
+pub fn only(values: List(String), next: fn(String) -> Response) -> Response {
   case values {
     [id] -> next(id)
     _ -> wisp.not_found()
   }
 }
 
-fn unknown_key() -> Response {
+/// The answer for a key that is not there or not for this person.
+pub fn unknown_key() -> Response {
   reply.problem("unknown_key", 404)
 }
 

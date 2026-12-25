@@ -8,6 +8,7 @@ import gleam/string
 import gleam/uri
 import sandbox
 
+/// The settings of the launcher.
 pub type Config {
   Config(
     /// Bearer token of the hub. The keys of single sandboxes come from it.
@@ -49,6 +50,7 @@ pub type Driver {
   )
 }
 
+/// The setting by its name. Its value is not told, because it may be a secret.
 pub type ConfigError {
   Missing(name: String)
   Invalid(name: String)
@@ -59,16 +61,16 @@ const token_minimum = 32
 /// Where Kubernetes puts the token of a pod.
 const account = "/var/run/secrets/kubernetes.io/serviceaccount"
 
+/// Reads the environment of the process.
 pub fn load() -> Result(Config, ConfigError) {
-  read(envoy.get)
+  read(fn(name) { envoy.get(name) |> option.from_result })
 }
 
-pub fn read(
-  get: fn(String) -> Result(String, Nil),
-) -> Result(Config, ConfigError) {
-  let required = fn(name) { get(name) |> result.replace_error(Missing(name)) }
+/// `get` gives the value of a variable, or none when it is not set.
+pub fn read(get: fn(String) -> Option(String)) -> Result(Config, ConfigError) {
+  let required = fn(name) { get(name) |> option.to_result(Missing(name)) }
   let number = fn(name, default) {
-    case get(name) |> result.unwrap(int.to_string(default)) |> int.parse {
+    case get(name) |> option.unwrap(int.to_string(default)) |> int.parse {
       Ok(number) if number > 0 -> Ok(number)
       _ -> Error(Invalid(name))
     }
@@ -78,7 +80,7 @@ pub fn read(
     True -> Ok(token)
     False -> Error(Invalid("LAUNCHER_TOKEN"))
   })
-  use hub_url <- result.try(required("KUMOREN_HUB_URL"))
+  use hub_url <- result.try(required("KUMONREN_HUB_URL"))
   use _ <- result.try(check_hub_url(hub_url))
   let openshell = fn() {
     use host <- result.try(required("OPENSHELL_HOST"))
@@ -87,7 +89,7 @@ pub fn read(
     // Without the variable a sandbox reaches nothing.
     use hosts <- result.map(
       get("SANDBOX_HOSTS")
-      |> result.unwrap("")
+      |> option.unwrap("")
       |> sandbox.hosts
       |> result.replace_error(Invalid("SANDBOX_HOSTS")),
     )
@@ -98,16 +100,16 @@ pub fn read(
     use port <- result.try(number("KUBERNETES_SERVICE_PORT", 443))
     use namespace <- result.try(required("SANDBOX_NAMESPACE"))
     use placement <- result.try(case get("SANDBOX_PLACEMENT") {
-      Error(_) -> Ok(sandbox.default_placement())
-      Ok(text) ->
+      None -> Ok(sandbox.default_placement())
+      Some(text) ->
         sandbox.placement(text)
         |> result.replace_error(Invalid("SANDBOX_PLACEMENT"))
     })
     use disk_gb <- result.try(number("SANDBOX_DISK_GB", 2))
     use proxy_host <- result.try(required("SANDBOX_PROXY_HOST"))
     use proxy_port <- result.map(number("SANDBOX_PROXY_PORT", 4750))
-    let account = get("KUBERNETES_ACCOUNT") |> result.unwrap(account)
-    let storage_class = get("SANDBOX_STORAGE_CLASS") |> option.from_result
+    let account = get("KUBERNETES_ACCOUNT") |> option.unwrap(account)
+    let storage_class = get("SANDBOX_STORAGE_CLASS")
     Kubernetes(
       host:,
       port:,
@@ -121,16 +123,16 @@ pub fn read(
     )
   }
   use driver <- result.try(case get("SANDBOX_DRIVER") {
-    Error(Nil) | Ok("openshell") -> openshell()
-    Ok("kubernetes") -> kubernetes()
-    Ok(_) -> Error(Invalid("SANDBOX_DRIVER"))
+    None | Some("openshell") -> openshell()
+    Some("kubernetes") -> kubernetes()
+    Some(_) -> Error(Invalid("SANDBOX_DRIVER"))
   })
   use image <- result.try(required("SANDBOX_IMAGE"))
   use memory_mb <- result.try(number("SANDBOX_MEMORY_MB", 1024))
   use cpus <- result.try(number("SANDBOX_CPUS", 1))
   use idle_seconds <- result.try(number("SANDBOX_IDLE_SECONDS", 1800))
   use port <- result.map(number("PORT", 4100))
-  let bind = get("BIND") |> result.unwrap("127.0.0.1")
+  let bind = get("BIND") |> option.unwrap("127.0.0.1")
   Config(
     token:,
     hub_url:,
@@ -162,10 +164,11 @@ fn check_hub_url(value: String) -> Result(Nil, ConfigError) {
   }
   case valid {
     True -> Ok(Nil)
-    False -> Error(Invalid("KUMOREN_HUB_URL"))
+    False -> Error(Invalid("KUMONREN_HUB_URL"))
   }
 }
 
+/// For the log of a start that failed.
 pub fn describe(error: ConfigError) -> String {
   case error {
     Missing(name:) -> name <> " is not set"

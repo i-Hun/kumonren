@@ -2,6 +2,7 @@
 //// an installation only gives addresses, files and servers.
 
 import gleam/bit_array
+import gleam/bool
 import gleam/crypto
 import gleam/int
 import gleam/json.{type Json}
@@ -11,6 +12,7 @@ import gleam/result
 import gleam/string
 import mcp_hub/catalog.{type KeyOwner}
 
+/// A server that the gateway can reach. Both texts are checked in `render`.
 pub type Server {
   Server(
     name: String,
@@ -21,6 +23,7 @@ pub type Server {
   )
 }
 
+/// What an installation chooses. The files are only named, not read.
 pub type Settings {
   Settings(
     port: Int,
@@ -46,7 +49,7 @@ const decision_time = "30s"
 
 /// The gateway greets a server of 2025-11-25 before it asks the hub, so its key
 /// comes in this header of the request. No server gets the header as it is.
-const key_header = "x-kumoren-key"
+const key_header = "x-kumonren-key"
 
 /// The header that brings the key of a server to the gateway. The value names the
 /// place: a gateway that still sends elsewhere, or for another kind of key, drops it.
@@ -57,19 +60,30 @@ pub fn key_for_gateway(
   #(key_header, digest(server.url, server.key) <> " " <> value)
 }
 
-/// Or the name of a server that is not allowed: its name, its address, or a name
-/// that stands twice. The gateway would refuse the whole file for one of them.
-pub fn render(settings: Settings) -> Result(String, String) {
+/// A server that is not allowed. The gateway would refuse the whole file for it.
+pub type Refusal {
+  NameNotAllowed(server: String)
+  AddressNotAllowed(server: String)
+  NameTwice(server: String)
+}
+
+/// Names the server and never its address, which may hold a password.
+pub fn refusal_to_string(refusal: Refusal) -> String {
+  case refusal {
+    NameNotAllowed(server:) | AddressNotAllowed(server:) | NameTwice(server:) ->
+      "server " <> server <> " is not allowed"
+  }
+}
+
+/// JSON text. One server that is not allowed refuses the whole file.
+pub fn render(settings: Settings) -> Result(String, Refusal) {
   use _ <- result.try(
     list.try_fold(settings.servers, [], fn(before, server) {
-      case
-        catalog.valid_name(server.name)
-        && catalog.valid_url(server.url)
-        && !list.contains(before, server.name)
-      {
-        True -> Ok([server.name, ..before])
-        False -> Error(server.name)
-      }
+      let Server(name:, url:, ..) = server
+      use <- bool.guard(!catalog.valid_name(name), Error(NameNotAllowed(name)))
+      use <- bool.guard(!catalog.valid_url(url), Error(AddressNotAllowed(name)))
+      use <- bool.guard(list.contains(before, name), Error(NameTwice(name)))
+      Ok([name, ..before])
     }),
   )
   Ok(write(settings))
@@ -118,12 +132,12 @@ fn digest(url: String, key: KeyOwner) -> String {
 }
 
 fn backend(server: Server) -> Json {
-  let catalog.Address(encrypted:, host:, port:, ..) =
+  let catalog.Address(transport:, host:, port:, ..) =
     catalog.address(server.url)
   let transformations = #("transformations", key_change(server))
-  let policies = case encrypted {
-    True -> [#("backendTLS", json.object([])), transformations]
-    False -> [transformations]
+  let policies = case transport {
+    catalog.Encrypted -> [#("backendTLS", json.object([])), transformations]
+    catalog.Plain -> [transformations]
   }
   json.object([
     #("name", json.string(backend_name(server))),

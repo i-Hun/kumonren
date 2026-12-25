@@ -597,12 +597,13 @@ pub fn configured_reports_are_stored_and_named_to_the_engine_test() -> Nil {
   ]
   let settings =
     dict.from_list([
-      #("KUMOREN_REPORT_A", "/reports/smoke-a.json"),
-      #("KUMOREN_REPORT_B", "/reports/smoke-b.json"),
+      #("KUMONREN_REPORT_A", "/reports/smoke-a.json"),
+      #("KUMONREN_REPORT_B", "/reports/smoke-b.json"),
       ..support.settings()
     ])
-  let assert Ok(config) = config.read(dict.get(settings, _))
-  let context = context.build(db, config, None)
+  let assert Ok(config) = config.read(support.reader(settings))
+  // The claim made here is left open: it must not come back to a later test.
+  let context = Context(..context.build(db, config, None), claim_seconds: 900)
   // A restart of the hub loads the same files again.
   assert reports.load(context.documents, files) == Ok(Nil)
   assert reports.load(context.documents, files) == Ok(Nil)
@@ -613,9 +614,9 @@ pub fn configured_reports_are_stored_and_named_to_the_engine_test() -> Nil {
 pub fn one_report_alone_is_refused_test() -> Nil {
   let settings =
     dict.from_list([
-      #("KUMOREN_REPORT_A", "/reports/smoke-a.json"),
+      #("KUMONREN_REPORT_A", "/reports/smoke-a.json"),
       ..support.settings()
     ])
-  assert config.read(dict.get(settings, _))
-    == Error(config.Missing("KUMOREN_REPORT_B"))
+  assert config.read(support.reader(settings))
+    == Error(config.Missing("KUMONREN_REPORT_B"))
 }

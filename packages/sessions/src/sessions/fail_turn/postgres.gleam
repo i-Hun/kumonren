@@ -11,14 +11,17 @@ import sessions/ports.{type StoreError, StoreRefused}
 import sessions/store
 import storage
 
+/// The failure, its event and the next turn are stored together.
 pub fn adapter(
   db: pog.Connection,
+  tell: store.Tell,
 ) -> fn(domain.Fail) -> Result(domain.Failed, StoreError) {
-  fail(db, _)
+  fail(db, tell, _)
 }
 
 fn fail(
   db: pog.Connection,
+  tell: store.Tell,
   request: domain.Fail,
 ) -> Result(domain.Failed, StoreError) {
   let #(turn_id, _, code) = domain.fail_parts(request)
@@ -34,11 +37,15 @@ fn fail(
             row.session_id
           }),
         )
-        use _ <- result.try(
-          store.record_final(tx, session_id, turn_id, "turn.failed", [
-            #("code", audit.Code(code)),
-          ]),
-        )
+        let facts = [#("code", audit.Code(code))]
+        use _ <- result.try(store.record_final(
+          tx,
+          tell,
+          session_id,
+          turn_id,
+          store.EndedFailed,
+          facts,
+        ))
         Ok(domain.TurnFailed)
       }
     }

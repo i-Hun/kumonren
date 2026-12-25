@@ -9,7 +9,6 @@ import gleam/int
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
-import gleam/result
 import gleam/string
 import hub/context.{type Context}
 import hub/held_call.{type Call, Call}
@@ -19,6 +18,7 @@ import hub/send_record
 import hub/send_reply
 import mcp_calls
 import mcp_hub
+import mcp_plans
 import wisp.{type Response}
 
 /// The yes is too old, or it was a no.
@@ -38,20 +38,19 @@ pub fn run(
   otherwise: fn() -> Response,
 ) -> Response {
   case place(call.id) {
-    Error(Nil) -> otherwise()
-    Ok(#(list_id, number)) -> {
+    None -> otherwise()
+    Some(#(list_id, number)) -> {
       let turn_id = call.grant.turn_id
       let text = call.arguments
       let next =
-        mcp_calls.next_line(context.db, turn_id:, list_id:, number:, text:)
+        mcp_plans.next_line(context.db, turn_id:, list_id:, number:, text:)
       case next, mcp_calls.read_call(text) {
         Error(refusal), _ -> free_call.refused(refusal)
-        Ok(mcp_calls.Free), _ -> otherwise()
-        Ok(mcp_calls.Stopped(why:)), _ -> send_reply.done("not made: " <> why)
-        Ok(mcp_calls.Later), _ -> send_reply.waiting()
-        Ok(mcp_calls.Go(..)), Error(Nil) ->
-          reply.defect("a line without a call")
-        Ok(mcp_calls.Go(arguments:, look:)), Ok(#(tool, _)) -> {
+        Ok(mcp_plans.Free), _ -> otherwise()
+        Ok(mcp_plans.Stopped(why:)), _ -> send_reply.done("not made: " <> why)
+        Ok(mcp_plans.Later), _ -> send_reply.waiting()
+        Ok(mcp_plans.Go(..)), Error(_) -> reply.defect("a line without a call")
+        Ok(mcp_plans.Go(arguments:, look:)), Ok(#(tool, _)) -> {
           // Every look is a call of its own.
           let id = case look {
             None | Some(0) -> call.id
@@ -61,9 +60,12 @@ pub fn run(
           use <- allowed(context, made, list_id, known)
           let response = call_once(made)
           use look, answer <- answered(context, made, response, look)
-          let answer_is_missing = result.is_error(answer) && look == None
+          let answer_is_missing = case answer {
+            mcp_plans.NoAnswer(_) -> look == None
+            mcp_plans.Answered(_) -> False
+          }
           let finished =
-            mcp_calls.finish_line(
+            mcp_plans.finish_line(
               context.db,
               turn_id:,
               list_id:,
@@ -73,11 +75,11 @@ pub fn run(
               answer:,
             )
           case finished {
-            Ok(mcp_calls.Done) -> response
-            Ok(mcp_calls.Again) -> send_reply.waiting()
+            Ok(mcp_plans.Done) -> response
+            Ok(mcp_plans.Again) -> send_reply.waiting()
             // It says itself what went wrong.
-            Ok(mcp_calls.NotAsExpected(_)) if answer_is_missing -> response
-            Ok(mcp_calls.NotAsExpected(why:)) ->
+            Ok(mcp_plans.NotAsExpected(_)) if answer_is_missing -> response
+            Ok(mcp_plans.NotAsExpected(why:)) ->
               json.object([
                 #("error", json.string("the check of the plan failed: " <> why)),
               ])
@@ -92,13 +94,13 @@ pub fn run(
 }
 
 /// The list and the number in the id of a call, as the engine makes it.
-fn place(id: String) -> Result(#(String, Int), Nil) {
+fn place(id: String) -> Option(#(String, Int)) {
   case string.split(id, "/") |> list.reverse {
     [number, first, ..rest] -> {
-      use number <- result.map(int.parse(number))
+      use number <- option.map(int.parse(number) |> option.from_result)
       #(list.reverse([first, ..rest]) |> string.join("/"), number)
     }
-    _ -> Error(Nil)
+    _ -> None
   }
 }
 
@@ -118,7 +120,7 @@ fn allowed(
   use <- bool.lazy_guard(before, next)
   use <- bool.lazy_guard(result_of(context, call) != Ok(NoRecord), next)
   use tool <- known(call.tool)
-  use <- bool.lazy_guard(!tool.asks || tool.alone, next)
+  use <- bool.lazy_guard(tool.mode != mcp_hub.ask, next)
   let plan_id = send_record.request_id(turn_id, list_id)
   // Stop may pass here: the send locks the claim before it uses the yes.
   let step = #(id, call.tool, call.arguments)
@@ -153,7 +155,7 @@ fn answered(
   call: Call,
   response: Response,
   look: Option(Int),
-  next: fn(Option(Int), Result(String, String)) -> Response,
+  next: fn(Option(Int), mcp_plans.Answer) -> Response,
 ) -> Response {
   let part = fn(text, name) {
     json.parse(text, decode.at([name], decode.string))
@@ -161,17 +163,19 @@ fn answered(
   case result_of(context, call) {
     Error(problem) -> problem
     Ok(NoRecord) -> response
-    Ok(NoResult) -> next(look, Error("nobody knows whether it was made"))
+    Ok(NoResult) ->
+      next(look, mcp_plans.NoAnswer("nobody knows whether it was made"))
     Ok(Known(text)) ->
       case part(text, "answer"), part(text, "error") {
-        Ok(answer), _ -> next(look, Ok(answer))
+        Ok(answer), _ -> next(look, mcp_plans.Answered(answer))
         // The tool says no, and it will say so again.
-        _, Ok(why) -> next(None, Error(why))
-        _, _ -> next(look, Error(text))
+        _, Ok(why) -> next(None, mcp_plans.NoAnswer(why))
+        _, _ -> next(look, mcp_plans.NoAnswer(text))
       }
   }
 }
 
+/// What the hub wrote down about a call.
 type Record {
   NoRecord
   /// It may have been made.

@@ -22,18 +22,18 @@ from stack import (HUB, HUB_PORT, KEYCLOAK, KEYCLOAK_PORT, MODEL, SECRETS, Brows
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-CHART = str(ROOT / "deploy/helm/kumoren")
+CHART = str(ROOT / "deploy/helm/kumonren")
 MIGRATIONS = sorted(path.name for path in (ROOT / "migrations").glob("*.sql"))
-CONTEXT = "kind-kumoren"
+CONTEXT = "kind-kumonren"
 # With the Service `keycloak` it makes the name keycloak.test for a pod.
 NAMESPACE = "test"
 INSTALLER = f"system:serviceaccount:{NAMESPACE}:installer"
 AUTHORITIES = "/etc/ssl/certs/ca-certificates.crt"
-PSQL = ("exec", "-i", "deployment/postgres", "--", "psql", "--username=kumoren",
-        "--dbname=kumoren", "--no-psqlrc", "--quiet", "--tuples-only", "--no-align",
+PSQL = ("exec", "-i", "deployment/postgres", "--", "psql", "--username=kumonren",
+        "--dbname=kumonren", "--no-psqlrc", "--quiet", "--tuples-only", "--no-align",
         "--set=ON_ERROR_STOP=1")
 # The lock of scripts/migrate.sh.
-LOCK = "select pg_advisory_xact_lock(hashtextextended('kumoren.migrations', 0));"
+LOCK = "select pg_advisory_xact_lock(hashtextextended('kumonren.migrations', 0));"
 
 
 class Cluster(Stack):
@@ -47,8 +47,8 @@ class Cluster(Stack):
             self.certificates()
             self.tls = ssl.create_default_context(cafile=self.files / "ca.crt")
             values = json.loads(self.run([
-                "helm", "get", "values", "kumoren", "--kube-context", CONTEXT,
-                "-n", "kumoren", "-o", "json"]))
+                "helm", "get", "values", "kumonren", "--kube-context", CONTEXT,
+                "-n", "kumonren", "-o", "json"]))
             self.images = [f"--set=images.{name}={values['images'][name]}"
                            for name in ("hub", "engine", "migrate")]
             self.remove()
@@ -86,20 +86,20 @@ class Cluster(Stack):
         self.kubectl("create", "-f", "-", text=json.dumps({
             "apiVersion": "v1", "kind": "List", "items": [
                 secret("postgres", {"POSTGRES_PASSWORD": password}),
-                secret("kumoren", {
+                secret("kumonren", {
                     name: given[name] for name in (*SECRETS, *MODEL)
                     # The hub refuses a Mattermost token without an address.
                     if name not in ("POSTGRES_PASSWORD", "SCENARIO_ADMIN_PASSWORD",
-                                    "KUMOREN_MATTERMOST_TOKEN")
+                                    "KUMONREN_MATTERMOST_TOKEN")
                 } | {
-                    "DATABASE_URL": f"postgres://kumoren:{password}@postgres:5432/kumoren",
+                    "DATABASE_URL": f"postgres://kumonren:{password}@postgres:5432/kumonren",
                     # Nobody sends a file here, and the hub starts without an answer.
-                    "KUMOREN_S3_URL": "http://bucket.invalid", "KUMOREN_S3_REGION": "unused",
-                    "KUMOREN_S3_BUCKET": "unused", "KUMOREN_S3_ACCESS_KEY": "unused",
-                    "KUMOREN_S3_SECRET_KEY": given["KUMOREN_GARAGE_KEY"]}),
+                    "KUMONREN_S3_URL": "http://bucket.invalid", "KUMONREN_S3_REGION": "unused",
+                    "KUMONREN_S3_BUCKET": "unused", "KUMONREN_S3_ACCESS_KEY": "unused",
+                    "KUMONREN_S3_SECRET_KEY": given["KUMONREN_GARAGE_KEY"]}),
                 secret("keycloak", {
                     "server.crt": file("server.crt"), "server.key": file("server.key"),
-                    "realm.json": json.dumps(self.realm(given["KUMOREN_OIDC_CLIENT_SECRET"])),
+                    "realm.json": json.dumps(self.realm(given["KUMONREN_OIDC_CLIENT_SECRET"])),
                     "password": given["SCENARIO_ADMIN_PASSWORD"]}),
                 {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "authorities"},
                  "data": {"ca.crt": file("ca.crt")}},
@@ -236,9 +236,9 @@ def one_of_several_hubs_migrates(cluster):
     cluster.until(lambda: locks(True) == ["1"], "lock of this check")
 
     install = cluster.start(cluster.helm_command(
-        "upgrade", "--install", "kumoren", CHART, *cluster.images, "--wait", "--timeout", "5m",
+        "upgrade", "--install", "kumonren", CHART, *cluster.images, "--wait", "--timeout", "5m",
         "--set=migrate.mode=initContainer", "--set=hub.replicas=3",
-        f"--set=hub.signIn.issuer={KEYCLOAK}/realms/acme", "--set=hub.signIn.clientId=kumoren",
+        f"--set=hub.signIn.issuer={KEYCLOAK}/realms/acme", "--set=hub.signIn.clientId=kumonren",
         f"--set=hub.signIn.publicUrl={HUB}"), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
     def all_wait():
@@ -277,16 +277,16 @@ def an_unknown_authority_is_refused(cluster):
     for pod in cluster.hubs():
         cluster.until(lambda: "UnknownCa" in cluster.logs(pod, "hub"),
                       "refused certificate in the log of a hub")
-    tunnel = cluster.tunnel("kumoren-hub", HUB_PORT, 4000, f"{HUB}/healthz")
-    status = Browser(cluster).open(f"{HUB}/login/company").status
-    check(status != 303, "a hub trusts an authority that nobody gave it")
+    tunnel = cluster.tunnel("kumonren-hub", HUB_PORT, 4000, f"{HUB}/healthz")
+    Browser(cluster).open(f"{HUB}/login/company").sign_in_failure(
+        "no_answer", "a hub without the authority of Keycloak")
     cluster.stop(tunnel)
     print("ok: without its authority the hub does not trust Keycloak")
 
 
 def a_broken_authority_stops_only_the_new_hub(cluster):
     cluster.run(cluster.helm_command(
-        "upgrade", "kumoren", CHART, "--reuse-values", "--set=hub.extraCertificates=broken"))
+        "upgrade", "kumonren", CHART, "--reuse-values", "--set=hub.extraCertificates=broken"))
     reason = "hub.extraCertificates: Erlang cannot read ca.crt"
 
     def refused():
@@ -307,7 +307,7 @@ def a_given_authority_is_trusted(cluster):
     # The pod with the broken certificate is still there and has no running hub.
     before = cluster.authorities(cluster.ready_hubs()[0])
     cluster.run(cluster.helm_command(
-        "upgrade", "kumoren", CHART, "--reuse-values", "--set=hub.extraCertificates=authorities",
+        "upgrade", "kumonren", CHART, "--reuse-values", "--set=hub.extraCertificates=authorities",
         "--set=hub.replicas=2", "--wait", "--timeout", "5m"))
 
     def only_new():
@@ -320,10 +320,10 @@ def a_given_authority_is_trusted(cluster):
         same(cluster.authorities(pod), before + 1, "authorities of the hub")
     print("ok: the hub has one authority more, and the migrations had nothing to do")
 
-    cluster.tunnel("kumoren-hub", HUB_PORT, 4000, f"{HUB}/healthz")
+    cluster.tunnel("kumonren-hub", HUB_PORT, 4000, f"{HUB}/healthz")
     cluster.tunnel("keycloak", KEYCLOAK_PORT, KEYCLOAK_PORT, f"{KEYCLOAK}/realms/acme")
     ada = Browser(cluster)
-    cluster.until(lambda: ada.open(f"{HUB}/login/company").status == 303,
+    cluster.until(ada.ready,
                   "settings of Keycloak in the hub")
     ada.sign_in("ada", PASSWORDS["ada"])
     same(ada.is_in(), True, "Ada in the browser")
@@ -335,9 +335,9 @@ def a_given_authority_is_trusted(cluster):
 def a_backup_holds_the_migrations(cluster):
     """docs/BACKUP.md, where no Job shows the way to the database."""
     directory = cluster.files / "backups"
-    cluster.run(["env", "KUMOREN_PLATFORM=kubernetes", f"KUMOREN_CONTEXT={CONTEXT}",
-                 f"KUMOREN_NAMESPACE={NAMESPACE}", "KUMOREN_RELEASE=kumoren",
-                 f"KUMOREN_BACKUP_DIR={directory}", "KUMOREN_BACKUP_KEEP=1",
+    cluster.run(["env", "KUMONREN_PLATFORM=kubernetes", f"KUMONREN_CONTEXT={CONTEXT}",
+                 f"KUMONREN_NAMESPACE={NAMESPACE}", "KUMONREN_RELEASE=kumonren",
+                 f"KUMONREN_BACKUP_DIR={directory}", "KUMONREN_BACKUP_KEEP=1",
                  str(ROOT / "deploy/backup/backup.sh"), "full"])
     [dump] = directory.glob("*/db.dump")
     with dump.open("rb") as file:

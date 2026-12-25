@@ -2,7 +2,7 @@
 //// requests of the user and of the engine.
 
 import envoy
-import gleam/dict
+import gleam/dict.{type Dict}
 import gleam/dynamic/decode
 import gleam/erlang/process.{type Subject}
 import gleam/http
@@ -16,7 +16,6 @@ import gleam/string
 import hub/config.{type Config}
 import hub/context.{type Context, Context}
 import hub/router
-import hub/steps_view
 import identity
 import mcp_hub
 import models
@@ -36,44 +35,38 @@ pub const engine_token = "engine-0123456789abcdef0123456789abcdef"
 
 pub const model = "synthetic-model"
 
-/// The local user in a browser.
-pub const visit = people.Visit(person: people.local_user, form_key: "form-key")
-
-/// A conversation page without steps.
-pub fn nothing_shown() -> steps_view.Shown {
-  steps_view.Shown(configured: "", traces: dict.new())
-}
-
 pub fn settings() -> List(#(String, String)) {
   [
-    #("DATABASE_URL", "postgres://localhost/kumoren"),
-    #("KUMOREN_TOKEN", access_token),
-    #("KUMOREN_ENGINE_TOKEN", engine_token),
-    #("KUMOREN_TURN_KEY", string.repeat("k", 32)),
-    #("KUMOREN_MODEL", model),
-    #("KUMOREN_MODEL_PROFILE", "free"),
-    #("KUMOREN_PRICE_VERSION", "test-1"),
-    #("KUMOREN_INPUT_PRICE", "1000000"),
-    #("KUMOREN_OUTPUT_PRICE", "2000000"),
-    #("KUMOREN_MAX_OUTPUT_TOKENS", "1000"),
-    #("KUMOREN_CONTEXT_TOKENS", "100000"),
-    #("KUMOREN_MODEL_URL", "http://provider.invalid/v1"),
-    #("KUMOREN_MODEL_KEY", "provider-key"),
-    #("KUMOREN_MODEL_TIMEOUT_SECONDS", "30"),
-    #("KUMOREN_BUDGET_MICRO", "1000000000"),
-    #("KUMOREN_TURN_LIMIT_MICRO", "1000000"),
-    #("KUMOREN_TURN_REQUEST_LIMIT", "12"),
-    #("KUMOREN_S3_URL", "http://127.0.0.1:1"),
-    #("KUMOREN_S3_REGION", "garage"),
-    #("KUMOREN_S3_BUCKET", "kumoren"),
-    #("KUMOREN_S3_ACCESS_KEY", "key"),
-    #("KUMOREN_S3_SECRET_KEY", "secret"),
+    #("DATABASE_URL", "postgres://localhost/kumonren"),
+    #("KUMONREN_TOKEN", access_token),
+    #("KUMONREN_ENGINE_TOKEN", engine_token),
+    #("KUMONREN_TURN_KEY", string.repeat("k", 32)),
+    #("KUMONREN_MODEL", model),
+    #("KUMONREN_MODEL_PROFILE", "free"),
+    // The level that asks the most: most tests are about its questions.
+    #("KUMONREN_AUTONOMY", "read"),
+    #("KUMONREN_PRICE_VERSION", "test-1"),
+    #("KUMONREN_INPUT_PRICE", "1000000"),
+    #("KUMONREN_OUTPUT_PRICE", "2000000"),
+    #("KUMONREN_MAX_OUTPUT_TOKENS", "1000"),
+    #("KUMONREN_CONTEXT_TOKENS", "100000"),
+    #("KUMONREN_MODEL_URL", "http://provider.invalid/v1"),
+    #("KUMONREN_MODEL_KEY", "provider-key"),
+    #("KUMONREN_MODEL_TIMEOUT_SECONDS", "30"),
+    #("KUMONREN_BUDGET_MICRO", "1000000000"),
+    #("KUMONREN_TURN_LIMIT_MICRO", "1000000"),
+    #("KUMONREN_TURN_REQUEST_LIMIT", "12"),
+    #("KUMONREN_S3_URL", "http://127.0.0.1:1"),
+    #("KUMONREN_S3_REGION", "garage"),
+    #("KUMONREN_S3_BUCKET", "kumonren"),
+    #("KUMONREN_S3_ACCESS_KEY", "key"),
+    #("KUMONREN_S3_SECRET_KEY", "secret"),
   ]
 }
 
 pub fn configuration() -> Config {
   let values = dict.from_list(settings())
-  let assert Ok(config) = config.read(dict.get(values, _))
+  let assert Ok(config) = config.read(reader(values))
   config
 }
 
@@ -102,6 +95,10 @@ fn nobody_owns() -> context.Conversations {
     find_team: fn(_, _, _) { Error(rights.TryAgain) },
     team: fn(_) { Error(rights.NotFound) },
     may_use: fn(_, _) { Error(rights.TryAgain) },
+    scopes: fn(_) { Error(rights.TryAgain) },
+    of_person: fn(_) { Error(storage.Unavailable) },
+    of_all: fn() { Error(storage.Unavailable) },
+    record_change: fn(_, _) { Error(storage.Unavailable) },
   )
 }
 
@@ -117,6 +114,11 @@ pub fn database() -> pog.Connection {
 }
 
 /// Give the connection back when a test starts its own replicas.
+/// Reads the settings as the hub reads its environment.
+pub fn reader(settings: Dict(String, String)) -> fn(String) -> Option(String) {
+  fn(name) { dict.get(settings, name) |> option.from_result }
+}
+
 pub fn with_database(run: fn(pog.Connection) -> Nil) -> Nil {
   let started = start_database()
   run(started.data)
@@ -295,16 +297,16 @@ pub fn first_sessions(source: String) -> Int {
 /// Ends every turn that other tests left waiting, so the next claim gets a new
 /// one and no sandbox is busy with an old one.
 pub fn drain(context: Context) -> Nil {
-  drain_of(context.turns, False)
-  drain_of(context.turns, True)
+  drain_of(context.turns, sessions.without_sandboxes)
+  drain_of(context.turns, sessions.with_sandboxes)
 }
 
-fn drain_of(turns: sessions.TurnStore, sandboxed: Bool) -> Nil {
-  case sessions.claim_turn(turns, fresh("drain"), 900, sandboxed) {
+fn drain_of(turns: sessions.TurnStore, sandboxes: sessions.Sandboxes) -> Nil {
+  case sessions.claim_turn(turns, fresh("drain"), 900, sandboxes) {
     Ok(sessions.Claimed(turn_id:, claim_number:, ..)) -> {
       let assert Ok(_) =
         sessions.fail_turn(turns, turn_id:, claim_number:, code: "drained")
-      drain_of(turns, sandboxed)
+      drain_of(turns, sandboxes)
     }
     Ok(sessions.NothingToClaim) | Error(_) -> Nil
   }
@@ -331,7 +333,7 @@ pub fn with_sandboxes(context: Context) -> Context {
 /// sandbox of this name, so that they do not wait for those of other tests.
 pub fn in_sandbox(context: Context, name: String) -> Context {
   let accept = context.accept_message
-  let accept_for_agent = context.accept_for_agent
+  let accept_with_choice = context.accept_with_choice
   let name_of = fn(person_id) {
     case person_id == people.local_user.id {
       True -> name
@@ -345,9 +347,9 @@ pub fn in_sandbox(context: Context, name: String) -> Context {
     accept_message: fn(session_id, request_key, text, person_id) {
       accept(session_id, request_key, text, name_of(person_id))
     },
-    accept_for_agent: fn(session_id, request_key, text, person_id, choose) {
+    accept_with_choice: fn(session_id, request_key, text, person_id, choice) {
       let name = name_of(person_id)
-      accept_for_agent(session_id, request_key, text, name, choose)
+      accept_with_choice(session_id, request_key, text, name, choice)
     },
   )
 }

@@ -9,6 +9,7 @@ import mcp_calls/call_tool/reply.{type Reply}
 import mcp_calls/output_schema.{type Schema}
 import mcp_calls/ports.{type Gateway}
 
+/// One call. Its permission and its record are the matter of the caller.
 pub type Command {
   Command(
     /// Of the turn: the gateway and the hub check it.
@@ -29,8 +30,18 @@ pub type Command {
   )
 }
 
-/// An error when nobody knows what became of the call.
-pub fn handle(gateway: Gateway, command: Command) -> Result(Reply, Nil) {
+/// Why there is no answer.
+pub type CallError {
+  /// Not sent.
+  ArgumentsNotRead(error: json.DecodeError)
+  /// Nobody knows what became of the call.
+  NotAnswered(error: ports.GatewayError)
+  /// Nobody knows either. The error is that of the whole body as JSON.
+  ReplyNotRead(error: json.DecodeError)
+}
+
+/// Sends once and never repeats, whatever comes back.
+pub fn handle(gateway: Gateway, command: Command) -> Result(Reply, CallError) {
   let Command(
     token:,
     call_id:,
@@ -42,7 +53,9 @@ pub fn handle(gateway: Gateway, command: Command) -> Result(Reply, Nil) {
     output:,
     whole:,
   ) = command
-  use values <- result.try(arguments.parse(arguments))
+  use values <- result.try(
+    arguments.parse(arguments) |> result.map_error(ArgumentsNotRead),
+  )
   // How the gateway names a tool of one of its servers.
   let name = server <> "_" <> tool
   let body =
@@ -66,9 +79,12 @@ pub fn handle(gateway: Gateway, command: Command) -> Result(Reply, Nil) {
     #("mcp-method", "tools/call"),
     #("mcp-name", name),
   ]
-  list.append(headers, option.values([key]))
-  |> gateway(json.to_string(body))
-  |> result.try(reply.read(_, output, whole))
+  use body <- result.try(
+    list.append(headers, option.values([key]))
+    |> gateway(json.to_string(body))
+    |> result.map_error(NotAnswered),
+  )
+  reply.read(body, output, whole) |> result.map_error(ReplyNotRead)
 }
 
 /// Since 2026-07-28 each request says what `initialize` said before.
@@ -85,7 +101,7 @@ fn meta(call_id: String, protocol: String) -> Json {
         #(
           field("clientInfo"),
           json.object([
-            #("name", json.string("kumoren")),
+            #("name", json.string("kumonren")),
             #("version", json.string("1")),
           ]),
         ),
