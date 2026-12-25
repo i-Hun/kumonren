@@ -44,6 +44,9 @@ export function mayRepeat(status: number): boolean {
   return status === 0 || status >= 500
 }
 
+export const modelUnavailable =
+  'This model is no longer available. Start a new conversation to use another model.'
+
 const texts: Record<string, string> = {
   no_answer: 'No answer from the hub. It is not known if it got this. Try again.',
   try_again: 'The hub cannot do this right now. Try again.',
@@ -62,6 +65,10 @@ const texts: Record<string, string> = {
   too_many_files: 'A message may have up to 10 files.',
   unknown_file: 'A file of this message is not there any more. Attach it again.',
   unknown_session: 'There is no such conversation.',
+  model_not_selected: 'Choose a model before sending the first message.',
+  model_unavailable: modelUnavailable,
+  other_model:
+    'This conversation already uses another model. Start a new conversation to change it.',
   not_an_approver: 'You are not among the people who may answer this question.',
   approval_expired: 'The time to answer is over.',
   approval_closed: 'This question already has an answer.',

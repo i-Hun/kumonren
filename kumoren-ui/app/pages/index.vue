@@ -15,6 +15,7 @@ const chosen = computed({
   set: (value) => (chat.nextTeam = value === personal ? null : value),
 })
 const address = computed<Address>(() => ({ team: chat.nextTeam, name: chat.nextName }))
+const model = computed(() => chat.modelFor(address.value))
 /** The files are already with the agent that they were attached for. */
 const fixed = computed(
   () => chat.busy !== null || (chat.attached[pathOf(address.value)] ?? []).length > 0,
@@ -50,9 +51,14 @@ async function open(sent: Address) {
             variant="ghost"
             color="neutral"
             aria-label="Agent"
+            class="max-w-full min-w-0"
           />
         </MessageBox>
-        <StatusLine :model="agents?.model ?? ''" :profile="agents?.profile ?? ''" :cost="nothing" />
+        <StatusLine
+          :model="agents?.models.length === 1 ? (model ?? '') : ''"
+          :profile="agents && model === agents.model ? agents.profile : ''"
+          :cost="nothing"
+        />
       </div>
     </footer>
   </PageFrame>
