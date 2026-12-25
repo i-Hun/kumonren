@@ -3,13 +3,16 @@
 //// the person writes there later is an ordinary turn.
 
 import delegation
+import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/context.{type Context}
+import models
 import sessions
 import storage
+import usage
 import wisp
 
 /// The split that the conversation of an executor works for. An `Error` says
@@ -116,16 +119,45 @@ pub fn may_work(
   }
 }
 
-/// The turn whose limits a paid request of this turn counts against: the one
-/// that split the work, or itself.
-pub fn billed_turn(
+/// The turn whose limits a paid request counts against, and how much of them it
+/// may use.
+pub type Allowance {
+  Allowance(turn_id: String, limit_micro: Int, request_limit: Int)
+}
+
+/// The requests of an executor count against the turn that split the work. They
+/// leave that turn one request to take the answers in: its largest request so
+/// far and a byte of input for every character of the longest answers.
+pub fn allowance(
   context: Context,
   session_id: String,
   turn_id: String,
-) -> Result(String, Nil) {
-  use split <- result.map(part_of(context, session_id, turn_id))
+) -> Result(Allowance, Nil) {
+  use split <- result.try(part_of(context, session_id, turn_id))
   case split {
-    Some(split) -> split.lead_turn_id
-    None -> turn_id
+    None ->
+      Ok(Allowance(
+        turn_id:,
+        limit_micro: context.turn_limit_micro,
+        request_limit: context.turn_request_limit,
+      ))
+    Some(split) -> {
+      let lead = split.lead_turn_id
+      use largest <- result.map(
+        usage.largest_own_request(context.db, lead) |> result.map_error(log),
+      )
+      let answers =
+        string.repeat("x", list.length(split.parts) * delegation.answer_limit)
+      let room =
+        largest
+        + models.maximum_micro(context.route, answers, 0)
+        - models.smallest_request_micro(context.route)
+      Allowance(
+        turn_id: lead,
+        limit_micro: int.max(0, context.turn_limit_micro - room),
+        // A turn that split has made a request: a limit of one is used up.
+        request_limit: int.max(1, context.turn_request_limit - 1),
+      )
+    }
   }
 }

@@ -93,9 +93,17 @@ fn admit(context: Context, turn: Turn, claim: String) -> Int {
   support.send(context, request).0
 }
 
+/// The turn of the lead, taken again after both executors have answered.
+fn answered(world: World, lead: Lead, a: Turn, b: Turn) -> Turn {
+  split.finish(world.context, a, "One")
+  split.finish(world.context, b, "Two")
+  split_parts.pass(world.context)
+  split.take(world.context, lead.title).0
+}
+
 pub fn the_executors_spend_the_limit_of_the_lead_turn_test() -> Nil {
   use world <- board.with_world
-  let world = with_provider(world, 3)
+  let world = with_provider(world, 4)
   let lead = split.lead(world)
   let assert #(200, _) = ask_model(world.context, lead.turn)
   let assert #(200, _) = ask_model(world.context, lead.turn)
@@ -118,11 +126,36 @@ pub fn the_executors_spend_the_limit_of_the_lead_turn_test() -> Nil {
   assert string.contains(copy, "Model requests: 3 of 3 used.")
   assert ask_model(world.context, b)
     == #(409, "{\"error\":\"turn_request_limit_reached\"}")
+  // One request is left for the lead to take the answers in.
+  let assert #(200, _) = ask_model(world.context, answered(world, lead, a, b))
   // The lead's turn shows what all of them cost.
   let assert Ok(cost) = world.context.turn_cost(lead.turn.id)
   assert cost.settled_micro > 0
   let assert Ok(own) = world.context.turn_cost(a.id)
   assert own.settled_micro == 0
+}
+
+pub fn the_executors_leave_the_lead_money_for_the_answers_test() -> Nil {
+  use world <- board.with_world
+  let world = with_provider(world, 12)
+  // Room for the largest request of the lead and the two longest answers,
+  // and not a whole request of an executor on top.
+  let route = world.context.route
+  let answers =
+    models.maximum_micro(route, string.repeat("x", 20_000), 0)
+    - models.smallest_request_micro(route)
+  let context =
+    Context(..world.context, turn_limit_micro: 2 * maximum_micro + answers)
+  let lead = split.lead(World(..world, context:))
+  let assert #(200, _) = ask_model(context, lead.turn)
+  let assert [first, second] as parts = split.two()
+  split.splits(context, lead.turn, parts)
+  let #(a, _) = split.take(context, first.title)
+  let #(b, _) = split.take(context, second.title)
+  assert ask_model(context, a) == #(409, "{\"error\":\"turn_limit_reached\"}")
+  let assert #(200, _) =
+    ask_model(context, answered(World(..world, context:), lead, a, b))
+  Nil
 }
 
 pub fn the_person_of_the_lead_pays_for_the_executors_test() -> Nil {

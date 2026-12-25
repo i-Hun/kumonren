@@ -295,6 +295,9 @@ pub fn turn_cost(
 /// `#(micro, requests)` of a turn, counted like its limits, without one request.
 pub const turn_used = read_turn_used_postgres.turn_used
 
+/// The largest reservation of a request that the turn made itself.
+pub const largest_own_request = read_turn_used_postgres.largest_own_request
+
 /// Every limit of a person or a team.
 pub fn limits(db: pog.Connection) -> Result(List(Limit), storage.Failure) {
   read_limits_postgres.limits(db)

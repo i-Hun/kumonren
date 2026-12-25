@@ -17,9 +17,6 @@ import sessions
 import storage
 import wisp
 
-/// The characters of an answer that the lead reads.
-const answer_limit = 10_000
-
 /// The code of a turn that the claim gave up because its split was over.
 pub const over_code = "split_over"
 
@@ -104,10 +101,10 @@ fn outcome(expired: Bool, turn: Option(sessions.Turn)) -> String {
 
 fn clip(text: String) -> String {
   let points = string.to_utf_codepoints(text)
-  case list.drop(points, answer_limit) {
+  case list.drop(points, delegation.answer_limit) {
     [] -> text
     _ ->
-      string.from_utf_codepoints(list.take(points, answer_limit))
+      string.from_utf_codepoints(list.take(points, delegation.answer_limit))
       <> "\n(cut here)"
   }
 }

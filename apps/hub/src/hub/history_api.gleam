@@ -256,10 +256,10 @@ pub fn prepare(
       use <- bool.lazy_guard(input_tokens < input_tokens_minimum, fn() {
         too_large(tools_bytes, context.input_tokens)
       })
-      case split_guard.billed_turn(context, grant.session_id, turn_id) {
+      case split_guard.allowance(context, grant.session_id, turn_id) {
         Error(Nil) -> reply.problem("try_again", 503)
-        Ok(billed) ->
-          planned(context, turn_id, billed, tools_bytes, input_tokens)
+        Ok(allowance) ->
+          planned(context, turn_id, allowance, tools_bytes, input_tokens)
       }
     }
     Ok(_) | Error(_) -> reply.problem("invalid_body", 422)
@@ -269,13 +269,15 @@ pub fn prepare(
 fn planned(
   context: Context,
   turn_id: String,
-  billed: String,
+  allowance: split_guard.Allowance,
   tools_bytes: Int,
   input_tokens: Int,
 ) -> Response {
   case context_plan.plan(context, turn_id, tools_bytes) {
     Ok(prepared) ->
-      case status_line.add(context, turn_id, billed, prepared, input_tokens) {
+      case
+        status_line.add(context, turn_id, allowance, prepared, input_tokens)
+      {
         Ok(prepared) -> working_copy(prepared)
         Error(failure) -> refuse(context_plan.refusal(failure))
       }

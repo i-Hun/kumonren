@@ -13,6 +13,9 @@ import gleam/result
 import pog
 import storage
 
+/// The characters of the answer of one part that the lead reads.
+pub const answer_limit = 10_000
+
 /// One part as the turn asks for it. `agent` is "" or `scope/name`.
 pub type Work {
   Work(title: String, instructions: String, agent: String)

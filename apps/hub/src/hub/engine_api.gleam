@@ -113,7 +113,7 @@ fn ask(
   respond: fn(String, #(String, json.Json)) -> Response,
 ) -> Response {
   // The requests of an executor count against the limits of the lead's turn.
-  use turn_id <- billed(context, grant)
+  use allowance <- billed(context, grant)
   let completion =
     models.complete(
       context.meter(grant),
@@ -123,14 +123,14 @@ fn ask(
       context.timer,
       context.route,
       request_id:,
-      turn_id:,
+      turn_id: allowance.turn_id,
       account: hub.account,
       period: hub.period,
       route: grant.model,
       input:,
       image: image_api.of_turn(context, grant.turn_id),
-      turn_limit_micro: context.turn_limit_micro,
-      turn_request_limit: context.turn_request_limit,
+      turn_limit_micro: allowance.limit_micro,
+      turn_request_limit: allowance.request_limit,
       show:,
       go_on: fn() { turn_access.still_holds(context, grant) },
     )
@@ -170,10 +170,10 @@ fn ask(
 fn billed(
   context: Context,
   grant: identity.Grant,
-  next: fn(String) -> Response,
+  next: fn(split_guard.Allowance) -> Response,
 ) -> Response {
-  case split_guard.billed_turn(context, grant.session_id, grant.turn_id) {
-    Ok(turn_id) -> next(turn_id)
+  case split_guard.allowance(context, grant.session_id, grant.turn_id) {
+    Ok(allowance) -> next(allowance)
     Error(Nil) -> reply.problem("try_again", 503)
   }
 }
