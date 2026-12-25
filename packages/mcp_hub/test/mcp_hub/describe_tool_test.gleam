@@ -5,6 +5,7 @@ import gleam/option.{None, Some}
 import gleam/string
 import mcp_calls
 import mcp_hub
+import mcp_hub/catalog
 import mcp_hub/catalog_support
 import mcp_hub/describe_tool/handler
 import mcp_hub/ports
@@ -34,6 +35,7 @@ pub fn a_description_has_the_whole_schema_test() -> Nil {
       "{\"type\":\"object\",\"properties\":{}}",
       mcp_calls.output_schema_decoder(),
     )
+  let assert Ok(about) = catalog.read(catalog_support.crm)
   assert tool
     == handler.Description(
       server: "crm",
@@ -43,7 +45,7 @@ pub fn a_description_has_the_whole_schema_test() -> Nil {
       output:,
       asks: False,
       protocol: "2026-07-28",
-      url: "https://crm.example/mcp",
+      about:,
       opens: None,
       turn_limit: None,
     )

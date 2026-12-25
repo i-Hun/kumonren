@@ -7,6 +7,8 @@ pub type Route {
   WebUi(path: List(String))
   /// A page of `hub/ui`.
   Page
+  /// Where the provider of an MCP server sends the browser of a person back.
+  ConnectionCallback(server: String)
   Health
   PublicKeys
   SandboxOperation(step: String)
@@ -34,6 +36,7 @@ pub fn find(path: List(String)) -> Result(Route, Nil) {
     | ["session", _, "turns", _, "stop"]
     | ["session", _, "turns", _, "approvals", _]
     | ["session", _, "turns", _, "questions", _] -> Ok(Page)
+    ["connections", "callback", server] -> Ok(ConnectionCallback(server:))
     ["healthz"] -> Ok(Health)
     [".well-known", "jwks.json"] -> Ok(PublicKeys)
     ["internal", "v1", "sandbox-operations", step]
