@@ -16,13 +16,16 @@ import storage
 /// Claims in one transaction. Two engines never get the same turn.
 pub fn adapter(
   db: pog.Connection,
+  turns_per_person turns_per_person: Int,
 ) -> fn(domain.Claim) -> Result(domain.Claimed, StoreError) {
-  claim(db, _)
+  // One of them has the disk of the person.
+  claim(db, turns_per_person - 1, _)
 }
 
 /// Lock the session before the turn, including replay and takeover.
 fn claim(
   db: pog.Connection,
+  beside_limit: Int,
   request: domain.Claim,
 ) -> Result(domain.Claimed, StoreError) {
   let #(key, lease_seconds, sandboxes) = domain.claim_parts(request)
@@ -34,7 +37,7 @@ fn claim(
     use claimed <- result.try(claimed_turn(tx, key, sandboxes))
     use found <- result.try(case claimed {
       Some(_) -> Ok(claimed)
-      None -> waiting_turn(tx, sandboxes)
+      None -> waiting_turn(tx, sandboxes, beside_limit)
     })
     let #(waiting, name) = case claimed, found {
       Some(#(_, name)), _ -> #(None, name)
@@ -145,6 +148,7 @@ type Place {
 fn place(
   tx: pog.Connection,
   row: sql.TakeWaitingTurnRow,
+  beside_limit: Int,
 ) -> Result(Place, StoreError) {
   let sql.TakeWaitingTurnRow(turn_id:, main_sandbox:, sandbox_name:) = row
   let beside =
@@ -162,7 +166,7 @@ fn place(
       row.working
     }),
   )
-  case working < domain.beside_main {
+  case working < beside_limit {
     True -> Free
     False -> Taken
   }
@@ -172,18 +176,19 @@ fn place(
 fn waiting_turn(
   tx: pog.Connection,
   sandboxes: domain.Sandboxes,
+  beside_limit: Int,
 ) -> Result(Option(#(decisions.TurnContent, String)), StoreError) {
   use found <- result.try(
     store.query(sql.take_waiting_turn(
       tx,
       sandboxes == domain.WithSandboxes,
-      domain.beside_main,
+      beside_limit,
     )),
   )
   case found.rows {
     [row] -> {
       let name = row.sandbox_name
-      use place <- result.try(place(tx, row))
+      use place <- result.try(place(tx, row, beside_limit))
       use <- bool.guard(place == Taken, Ok(None))
       use locked <- result.try(
         store.query(sql.lock_waiting_turn(tx, row.turn_id, name)),

@@ -166,6 +166,12 @@ pub const postgres = message_postgres.store
 /// The turn store. Each step is a transaction of its own.
 pub const postgres_turns = adapters.turns
 
+/// The same with another number of turns of one person that work at once.
+pub const postgres_turns_limited = adapters.turns_limited
+
+/// The number that `postgres_turns` takes.
+pub const turns_per_person = domain.turns_per_person
+
 /// Both stores inside the open transaction of the caller, so that a message and
 /// its turn are stored together or not at all.
 pub const in_transaction = adapters.inbox

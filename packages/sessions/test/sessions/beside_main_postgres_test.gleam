@@ -123,15 +123,17 @@ pub fn a_new_conversation_does_not_wait_for_the_busy_disk_test() -> Nil {
   assert claim(person) == on_disk(person, session, third, 1)
 }
 
-pub fn only_so_many_conversations_work_at_once_test() -> Nil {
+pub fn one_person_has_ten_conversations_at_once_test() -> Nil {
   use person, _, _ <- at_work
-  let #(b, c) = #(support.fresh("second"), support.fresh("third"))
-  let second = ask(person, b)
-  let third = ask(person, c)
-  assert claim(person) == beside(b, second, 1)
-  assert claim(person) == beside(c, third, 1)
-  let d = support.fresh("fourth")
-  let fourth = ask(person, d)
+  let nine =
+    list.map(support.ids("more", 9), fn(session) {
+      #(session, ask(person, session))
+    })
+  list.each(nine, fn(asked) {
+    assert claim(person) == beside(asked.0, asked.1, 1)
+  })
+  let d = support.fresh("eleventh")
+  let eleventh = ask(person, d)
   assert claim(person) == Ok(sessions.NothingToClaim)
 
   // Neither another person nor a team waits behind it.
@@ -145,8 +147,27 @@ pub fn only_so_many_conversations_work_at_once_test() -> Nil {
   assert claim(person) == beside(f, turn, 1)
 
   assert claim(person) == Ok(sessions.NothingToClaim)
+  let assert [#(_, second), ..] = nine
   fail(person, second, 1)
-  assert claim(person) == beside(d, fourth, 1)
+  assert claim(person) == beside(d, eleventh, 1)
+}
+
+fn limited(person: Person, turns_per_person: Int) -> Person {
+  let turns = sessions.postgres_turns_limited(person.db, turns_per_person)
+  Person(..person, turns:)
+}
+
+pub fn the_installation_sets_the_number_test() -> Nil {
+  use person, _, first <- at_work
+  let #(b, c) = #(support.fresh("second"), support.fresh("third"))
+  let second = ask(person, b)
+  let third = ask(person, c)
+  assert claim(limited(person, 1)) == Ok(sessions.NothingToClaim)
+  assert claim(limited(person, 2)) == beside(b, second, 1)
+  assert claim(limited(person, 2)) == Ok(sessions.NothingToClaim)
+  // With one turn at a time each of them still gets the disk.
+  fail(person, first, 1)
+  assert claim(limited(person, 1)) == on_disk(person, c, third, 1)
 }
 
 pub fn a_conversation_with_files_on_the_disk_waits_for_it_test() -> Nil {
@@ -168,6 +189,7 @@ pub fn a_conversation_with_files_on_the_disk_waits_for_it_test() -> Nil {
 
 pub fn a_turn_that_waits_for_its_person_gives_up_its_place_test() -> Nil {
   use person, _, first <- at_work
+  let person = limited(person, 3)
   let #(b, c, d) = #(
     support.fresh("second"),
     support.fresh("third"),
@@ -212,11 +234,11 @@ fn is_claimed(answer: Result(sessions.Claim, sessions.Refusal)) -> Bool {
 /// places.
 pub fn the_number_holds_when_many_engines_ask_at_once_test() -> Nil {
   use person, _, _ <- at_work
-  list.each(support.ids("rival", 8), ask(person, _))
-  let engines = list.repeat(fn() { claim(person) }, 8)
+  list.each(support.ids("rival", 16), ask(person, _))
+  let engines = list.repeat(fn() { claim(person) }, 16)
   let at_once = list.count(support.at_once(engines), is_claimed)
-  assert at_once <= 2
+  assert at_once <= 9
   // An engine that came too late found nothing, so ask for the rest in a row.
   let after = list.count(list.map(engines, fn(ask) { ask() }), is_claimed)
-  assert at_once + after == 2
+  assert at_once + after == 9
 }

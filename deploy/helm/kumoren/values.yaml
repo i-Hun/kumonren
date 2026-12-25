@@ -119,6 +119,10 @@ hub:
     # client and the people must be allowed to use it (in Keycloak the role
     # offline_access). See docs/adr/0022-background-start-check-and-revocation.md
     scopes: []
+  # How many conversations of one person work at once, from 1 to 100: one on their
+  # disk, the others in sandboxes of one turn. Such a sandbox takes
+  # launcher.sandbox.memoryMb of a node from its first command to its end.
+  turnsPerPerson: 10
   # One trace for each ended turn, as OTLP over HTTP in JSON, such as
   # http://collector:4318/v1/traces. Without an address nothing is sent. With
   # texts the receiver also gets questions, answers, arguments and results
@@ -163,8 +167,9 @@ egress:
 
 engine:
   replicas: 1
-  # Fixed turn workers per replica, from 1 to 8.
-  concurrency: 2
+  # How many turns one replica works on at once, from 1 to 32, for all people and
+  # teams together. More than hub.turnsPerPerson, or one person can take them all.
+  concurrency: 16
   steerPolicy: skip
   resources:
     requests: {cpu: 50m, memory: 128Mi}

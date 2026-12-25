@@ -11,6 +11,7 @@ import hub/live
 import hub/stop_closer
 import hub/support.{type Turn}
 import identity
+import pog
 import sessions
 
 const lost = #(409, "{\"error\":\"claim_lost\"}")
@@ -36,8 +37,8 @@ fn take(ctx: Context) -> Turn {
 /// Fills the places beside the busy sandbox of the person, so that their next
 /// conversation waits for it. Nothing else may be waiting.
 fn crowd(ctx: Context) -> Nil {
-  use session <- list.each([support.fresh("b"), support.fresh("c")])
-  support.claimed(ctx, session)
+  use _ <- list.each(list.repeat(Nil, sessions.turns_per_person - 1))
+  support.claimed(ctx, support.fresh("beside"))
 }
 
 fn sandbox_of(body: String) -> String {
@@ -109,14 +110,22 @@ pub fn handoff_replays_the_paid_answer_without_restoring_the_request_budget_test
   assert support.count(sends) == 1
 }
 
+/// A hub that lets a person have three turns at once.
+fn three_at_once(db: pog.Connection) -> Context {
+  Context(
+    ..support.hub(db, None),
+    turns: sessions.postgres_turns_limited(db, 3),
+  )
+}
+
 pub fn personal_claims_serialize_across_hubs_until_stop_is_confirmed_test() -> Nil {
   use db <- support.with_database
-  let ctx = support.hub(db, None)
+  let ctx = three_at_once(db)
   support.drain(ctx)
   let sandbox = support.fresh("sandbox")
   let a = support.in_sandbox(ctx, sandbox)
   use replica <- support.with_database
-  let b = support.in_sandbox(support.hub(replica, None), sandbox)
+  let b = support.in_sandbox(three_at_once(replica), sandbox)
   let reports = Context(..a, reports: ["a", "b"])
   let other = support.in_sandbox(ctx, support.fresh("other"))
   list.each(["one", "two", "three", "four", "five"], fn(question) {

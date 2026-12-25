@@ -175,7 +175,7 @@ pub fn build(
   config: Config,
   provider: Option(models.Provider),
 ) -> Context {
-  let turns = sessions.postgres_turns(db)
+  let turns = sessions.postgres_turns_limited(db, config.turns_per_person)
   let person_store = people.postgres(db)
   let provider_of_company = option.map(config.company, people.provider)
   let background = people.background(person_store, provider_of_company)
