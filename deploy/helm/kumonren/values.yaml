@@ -27,7 +27,12 @@
 #   KUMONREN_PROMPT_CACHE   optional: cache_control for a route that takes such
 #     marks, as Anthropic does; both cache prices are then required. A provider
 #     that caches by itself needs none
-#   KUMONREN_MODEL_URL   OpenAI-compatible base URL, such as https://gateway/v1
+#   KUMONREN_REASONING_EFFORT   optional: how hard the model thinks, one word such
+#     as low or high. The thinking is part of KUMONREN_MAX_OUTPUT_TOKENS and costs
+#     as output. Without it the model does as it does by itself
+#   KUMONREN_MODEL_URL   OpenAI-compatible base URL, such as https://gateway/v1.
+#     Not with modelGateway.enabled
+#   KUMONREN_LITELLM_KEY   only with modelGateway.enabled: one more such random value
 #   KUMONREN_MODEL_KEY, KUMONREN_MODEL_TIMEOUT_SECONDS   its key; at most 600
 #   KUMONREN_MAX_OUTPUT_TOKENS, KUMONREN_BUDGET_MICRO, KUMONREN_TURN_LIMIT_MICRO
 #     each of the two limits must pay for one model request, or the hub does not
@@ -112,7 +117,7 @@
 # The chart never takes a secret as a value: Helm would keep it in its history.
 secret: kumonren
 
-# Where the hub, engine, migrate and launcher pods run. Empty: the scheduler of
+# Where the hub, engine, migrate, models and launcher pods run. Empty: the scheduler of
 # the cluster decides. Sandboxes have their own under launcher.sandbox.
 nodeSelector: {}
 tolerations: []
@@ -132,6 +137,11 @@ images:
   # the image of OpenShell, Apache-2.0: github.com/ai-openshell/openshell.
   mcpGateway: ghcr.io/agentgateway/agentgateway:v1.8.1@sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695
   mcpCertificates: quay.io/ai-openshell/gateway:0.1.11@sha256:bd9d96fe8c9dd178028e74a99f9212fc00098123bae238a25d340ad9426b646e
+  # With modelGateway.enabled: the same gateway as above, and the service that
+  # holds the keys of providers, MIT without its enterprise directory:
+  # github.com/BerriAI/litellm.
+  modelGateway: ghcr.io/agentgateway/agentgateway:v1.8.1@sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695
+  liteLlm: ghcr.io/berriai/litellm:v1.115.0@sha256:985c86adab944dc7d8dc88ff8a1b8d325c221b196c965ab1747f29eb5a33fc07
   pullPolicy: IfNotPresent
   # Names of Secrets with registry passwords.
   pullSecrets: []
@@ -148,6 +158,26 @@ migrate:
   resources:
     requests: {cpu: 50m, memory: 64Mi}
     limits: {memory: 128Mi}
+
+# The model path of ADR-0042 in this installation, for providers with their own
+# formats and for several keys of one model. Without it KUMONREN_MODEL_URL points
+# at your own OpenAI-compatible server or gateway.
+modelGateway:
+  enabled: false
+  # A ConfigMap of the release namespace with the key model-list.yaml: who serves
+  # each model (deploy/compose/models/model-list.example.yaml).
+  modelList: ""
+  # A Secret whose every entry becomes a variable of LiteLLM: the keys of the
+  # providers, under the names of the list.
+  providerKeys: ""
+  replicas: 1
+  resources:
+    gateway:
+      requests: {cpu: 50m, memory: 64Mi}
+      limits: {memory: 256Mi}
+    liteLlm:
+      requests: {cpu: 100m, memory: 768Mi}
+      limits: {memory: 2Gi}
 
 hub:
   replicas: 1

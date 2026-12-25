@@ -104,6 +104,8 @@ services:
       KUMONREN_MODEL_PROFILE: ${KUMONREN_MODEL_PROFILE:?run up.sh}
       # Without it the model gets no images and no tool `view_image`.
       KUMONREN_MODEL_IMAGE_TOKENS: ${KUMONREN_MODEL_IMAGE_TOKENS:-}
+      # How hard the model thinks, such as low or high. Without it, its own choice.
+      KUMONREN_REASONING_EFFORT: ${KUMONREN_REASONING_EFFORT:-}
       KUMONREN_PRICE_VERSION: ${KUMONREN_PRICE_VERSION:?run up.sh}
       KUMONREN_INPUT_PRICE: ${KUMONREN_INPUT_PRICE:?run up.sh}
       KUMONREN_OUTPUT_PRICE: ${KUMONREN_OUTPUT_PRICE:?run up.sh}
