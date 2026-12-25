@@ -36,6 +36,7 @@ pub fn a_long_message_is_cut_with_a_note_test() -> Nil {
 }
 
 pub fn a_code_block_cannot_be_closed_from_inside_test() -> Nil {
-  assert mattermost.code_block("a") == "```\na\n```"
-  assert mattermost.code_block("````x") == "`````\n````x\n`````"
+  assert mattermost.code_block(mattermost.on_mattermost, "a") == "```\na\n```"
+  assert mattermost.code_block(mattermost.on_mattermost, "````x")
+    == "`````\n````x\n`````"
 }

@@ -3,6 +3,19 @@
   "info": {"title": "Kumoren API", "version": "1", "description": "The public API of the hub. A request with an authorization header is judged by its token alone, any other one by the session cookie. With the cookie every method but GET and HEAD needs the form key of the session in x-form-key, or it is answered 403 invalid_form_key and changes nothing. A client that got no answer may repeat any request: a repeat of a mutation stores nothing twice, and one that comes after a later change is answered 409. Only a repeated sign-in starts another session. A program sends its key, one of a person or of a team, as its bearer token. It is served only where programKey is listed, only in conversations of its key and only with the one agent of the key; anywhere else it is answered 401 not_for_keys. The name of such a conversation is key-, the id of the key, - and the name that the program gave, so that has at most 43 characters. More than 120 requests of one owner in a minute, with all their keys together, are answered 429 too_many_requests with retry-after. Another method on a known path is answered 405 after the caller was checked, another path 404. No answer may be cached."},
   "security": [{"bearer": []}, {"session": []}, {"localSession": []}],
   "paths": {
+    "/api/v1/sessions": {
+      "get": {
+        "summary": "The conversations of the person, those with a team while they are a member. The newest last message comes first, 50 a page.",
+        "parameters": [{"name": "cursor", "in": "query", "required": false, "schema": {"type": "string"}, "description": "The next_cursor of the page before. Without it the first page."}],
+        "responses": {
+          "200": {"description": "One page.", "content": {"application/json": {"schema": {"type": "object", "required": ["sessions", "next_cursor"], "properties": {"sessions": {"type": "array", "items": {"$ref": "#/components/schemas/Conversation"}}, "next_cursor": {"type": ["string", "null"], "description": "Null on the last page. The text has no meaning for the reader."}}, "additionalProperties": false}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "422": {"description": "invalid_cursor", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_cursor"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/v1/sign-in": {
       "get": {
         "summary": "How a person signs in here: the local user with their token, a person of a company by following the link.",
@@ -105,7 +118,7 @@
       "get": {
         "summary": "The teams whose agent the person may ask and the models they may choose. The personal agent is always there.",
         "responses": {
-          "200": {"description": "The teams and models.", "content": {"application/json": {"schema": {"type": "object", "required": ["model", "models", "profile", "teams", "mattermost", "company_sign_in"], "properties": {"mattermost": {"type": "boolean", "description": "A Mattermost account can be linked."}, "company_sign_in": {"type": "boolean", "description": "People sign in with their company."}, "model": {"type": "string", "description": "The primary model configured by the operator. It is not a default for a choice between models."}, "models": {"type": "array", "items": {"type": "string"}, "description": "The names the operator allows for a new conversation."}, "profile": {"type": "string", "enum": ["free", "guided"], "description": "The profile of model, not of the other names in models."}, "teams": {"type": "array", "items": {"type": "string"}}}, "additionalProperties": false}}}},
+          "200": {"description": "The teams and models.", "content": {"application/json": {"schema": {"type": "object", "required": ["model", "models", "profile", "teams", "mattermost", "company_sign_in"], "properties": {"mattermost": {"type": "boolean", "description": "A Mattermost or Slack account can be linked."}, "company_sign_in": {"type": "boolean", "description": "People sign in with their company."}, "model": {"type": "string", "description": "The primary model configured by the operator. It is not a default for a choice between models."}, "models": {"type": "array", "items": {"type": "string"}, "description": "The names the operator allows for a new conversation."}, "profile": {"type": "string", "enum": ["free", "guided"], "description": "The profile of model, not of the other names in models."}, "teams": {"type": "array", "items": {"type": "string"}}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "500": {"$ref": "#/components/responses/Failure"},
           "503": {"$ref": "#/components/responses/Unavailable"}
@@ -144,6 +157,38 @@
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "404": {"description": "unknown_session", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session"]}}, "additionalProperties": false}}}},
           "422": {"description": "invalid_session_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_session_id"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "delete": {
+        "summary": "Remove a conversation from the list. Nothing is deleted: it still opens by its name, and a new message lists it again. A repeat changes nothing.",
+        "parameters": [{"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/FormKey"}],
+        "responses": {
+          "204": {"description": "Removed."},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
+          "404": {"description": "unknown_session", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session"]}}, "additionalProperties": false}}}},
+          "422": {"description": "invalid_session_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_session_id"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/sessions/{name}/title": {
+      "put": {
+        "summary": "Give a conversation a title.",
+        "parameters": [{"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/FormKey"}],
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["title"], "properties": {"title": {"type": "string", "minLength": 1, "maxLength": 200, "description": "One line without control characters and marks that turn the direction of text, not only whitespace. Spaces around it are cut."}}}}}},
+        "responses": {
+          "200": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["title"], "properties": {"title": {"type": "string"}}, "additionalProperties": false}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
+          "404": {"description": "unknown_session", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session"]}}, "additionalProperties": false}}}},
+          "413": {"$ref": "#/components/responses/TooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedType"},
+          "422": {"description": "invalid_session_id, invalid_body, invalid_title", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_session_id", "invalid_body", "invalid_title"]}}, "additionalProperties": false}}}},
           "500": {"$ref": "#/components/responses/Failure"},
           "503": {"$ref": "#/components/responses/Unavailable"}
         }
@@ -302,6 +347,38 @@
           "500": {"$ref": "#/components/responses/Failure"},
           "503": {"$ref": "#/components/responses/Unavailable"}
         }
+      },
+      "delete": {
+        "summary": "Remove a conversation with the agent of a team from the list. Nothing is deleted: it still opens by its name, and a new message lists it again. A repeat changes nothing.",
+        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/FormKey"}],
+        "responses": {
+          "204": {"description": "Removed."},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
+          "404": {"description": "unknown_session", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session"]}}, "additionalProperties": false}}}},
+          "422": {"description": "invalid_session_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_session_id"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/teams/{team}/sessions/{name}/title": {
+      "put": {
+        "summary": "Give a conversation with the agent of a team a title.",
+        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/FormKey"}],
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["title"], "properties": {"title": {"type": "string", "minLength": 1, "maxLength": 200, "description": "One line without control characters and marks that turn the direction of text, not only whitespace. Spaces around it are cut."}}}}}},
+        "responses": {
+          "200": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["title"], "properties": {"title": {"type": "string"}}, "additionalProperties": false}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
+          "404": {"description": "unknown_session", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session"]}}, "additionalProperties": false}}}},
+          "413": {"$ref": "#/components/responses/TooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedType"},
+          "422": {"description": "invalid_session_id, invalid_body, invalid_title", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_session_id", "invalid_body", "invalid_title"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
       }
     },
     "/api/v1/teams/{team}/sessions/{name}/files": {
@@ -433,10 +510,10 @@
       "put": {"summary": "Give a person a role in a team, or take it away with null. seen is the number of their last change that the caller was shown.", "parameters": [{"$ref": "#/components/parameters/Team"}, {"name": "person_id", "in": "path", "required": true, "schema": {"type": "string"}, "description": "Id of a person."}], "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["role", "seen"], "properties": {"role": {"type": ["string", "null"], "enum": ["member", "lead", null]}, "seen": {"type": "integer"}}, "additionalProperties": false}}}}, "responses": {"204": {"description": "Stored."}, "400": {"$ref": "#/components/responses/BadRequest"}, "413": {"$ref": "#/components/responses/TooLarge"}, "415": {"$ref": "#/components/responses/UnsupportedType"}, "403": {"$ref": "#/components/responses/InvalidFormKey"}, "404": {"description": "unknown_team", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_team"]}}, "additionalProperties": false}}}}, "409": {"description": "role_changed", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["role_changed"]}}, "additionalProperties": false}}}}, "422": {"description": "invalid_body, invalid, person_not_active", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid", "person_not_active"]}, "field": {"type": "string"}}, "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}}
     },
     "/api/v1/mattermost/code": {
-      "post": {"summary": "A code that links the Mattermost account of whoever sends it to the bot within 10 minutes. 404 without Mattermost.", "responses": {"200": {"description": "The code.", "content": {"application/json": {"schema": {"type": "object", "required": ["code"], "properties": {"code": {"type": "string"}}, "additionalProperties": false}}}}, "403": {"$ref": "#/components/responses/InvalidFormKey"}, "404": {"description": "Mattermost is not configured."}, "401": {"$ref": "#/components/responses/Unauthorized"}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}}
+      "post": {"summary": "A code that links the Mattermost or Slack account of whoever sends it to the bot within 10 minutes. 404 without a chat bot.", "responses": {"200": {"description": "The code.", "content": {"application/json": {"schema": {"type": "object", "required": ["code"], "properties": {"code": {"type": "string"}}, "additionalProperties": false}}}}, "403": {"$ref": "#/components/responses/InvalidFormKey"}, "404": {"description": "No chat bot is configured."}, "401": {"$ref": "#/components/responses/Unauthorized"}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}}
     },
     "/api/v1/mattermost": {
-      "delete": {"summary": "Unlink the Mattermost account. 404 without Mattermost.", "responses": {"204": {"description": "Not linked now."}, "403": {"$ref": "#/components/responses/InvalidFormKey"}, "404": {"description": "Mattermost is not configured."}, "401": {"$ref": "#/components/responses/Unauthorized"}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}}
+      "delete": {"summary": "Unlink the Mattermost or Slack account. 404 without a chat bot.", "responses": {"204": {"description": "Not linked now."}, "403": {"$ref": "#/components/responses/InvalidFormKey"}, "404": {"description": "No chat bot is configured."}, "401": {"$ref": "#/components/responses/Unauthorized"}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}}
     },
     "/api/v1/background": {
       "get": {"summary": "May Kumoren work for the person while they are away. 404 without a company sign-in, also for the local user.", "responses": {"200": {"description": "The grant.", "content": {"application/json": {"schema": {"type": "object", "required": ["grant"], "properties": {"grant": {"type": "string", "enum": ["absent", "given", "withdrawn"]}}, "additionalProperties": false}}}}, "404": {"description": "The person has no company sign-in."}, "401": {"$ref": "#/components/responses/Unauthorized"}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}},
@@ -1009,6 +1086,7 @@
       "AuditEntry": {"type": "object", "required": ["id", "at", "actor", "on_behalf_of", "action", "target", "outcome", "facts"], "properties": {"id": {"type": "integer"}, "at": {"type": "string", "description": "RFC 3339, UTC"}, "actor": {"type": "string", "description": "person/<id>, engine, installation or anonymous."}, "on_behalf_of": {"type": ["string", "null"], "description": "The id of a person."}, "action": {"type": "string"}, "target": {"type": "string", "description": "A code or an id."}, "outcome": {"type": "string", "enum": ["allowed", "denied", "done", "unconfirmed"]}, "facts": {"type": "object", "description": "Codes and numbers by name."}}, "additionalProperties": false},
       "Cost": {"type": "object", "required": ["settled_micro", "held_micro"], "properties": {"settled_micro": {"type": "integer"}, "held_micro": {"type": "integer"}}, "additionalProperties": false, "description": "Microdollars. held_micro is counted at the maximum: the price is unknown."},
       "Approval": {"type": "object", "required": ["id", "tool", "arguments", "action_digest", "expires_at", "earlier_outcome_unknown"], "properties": {"id": {"type": "string"}, "tool": {"type": "string"}, "arguments": {"type": "string"}, "action_digest": {"type": "string"}, "expires_at": {"type": "string", "description": "RFC 3339, UTC"}, "earlier_outcome_unknown": {"type": "boolean"}}, "additionalProperties": false},
+      "Conversation": {"type": "object", "required": ["name", "team", "title", "last_message_at"], "properties": {"name": {"type": "string"}, "team": {"type": ["string", "null"], "description": "Name of the team whose agent it is with, null for the personal agent."}, "title": {"type": "string", "description": "What the person called it, else the beginning of the first message."}, "last_message_at": {"type": "string", "description": "RFC 3339, UTC."}}, "additionalProperties": false},
       "Question": {"type": "object", "required": ["id", "text", "options", "default", "expires_at"], "properties": {"id": {"type": "string"}, "text": {"type": "string"}, "options": {"type": "array", "items": {"type": "string"}}, "default": {"type": "string", "description": "The option that the agent takes without an answer."}, "expires_at": {"type": "string", "description": "RFC 3339, UTC"}}, "additionalProperties": false},
       "Turn": {"oneOf": [{"type": "object", "required": ["turn_id", "cost", "models", "steps", "state"], "properties": {"turn_id": {"type": "string"}, "cost": {"$ref": "#/components/schemas/Cost"}, "models": {"$ref": "#/components/schemas/Models"}, "steps": {"$ref": "#/components/schemas/Steps"}, "state": {"type": "string", "enum": ["running", "stopping", "stopped"]}}, "additionalProperties": false}, {"type": "object", "required": ["turn_id", "cost", "models", "steps", "state"], "properties": {"turn_id": {"type": "string"}, "cost": {"$ref": "#/components/schemas/Cost"}, "models": {"$ref": "#/components/schemas/Models"}, "steps": {"$ref": "#/components/schemas/Steps"}, "state": {"type": "string", "enum": ["waiting"]}, "approval": {"$ref": "#/components/schemas/Approval"}, "question": {"$ref": "#/components/schemas/Question"}, "looks_again_at": {"type": "string", "description": "RFC 3339, UTC. When the plan of the turn looks again. The person has nothing to do."}}, "additionalProperties": false}, {"type": "object", "required": ["turn_id", "cost", "models", "steps", "state", "answer", "private_draft"], "properties": {"turn_id": {"type": "string"}, "cost": {"$ref": "#/components/schemas/Cost"}, "models": {"$ref": "#/components/schemas/Models"}, "steps": {"$ref": "#/components/schemas/Steps"}, "state": {"type": "string", "enum": ["done"]}, "answer": {"type": "string"}, "private_draft": {"type": "string"}}, "additionalProperties": false}, {"type": "object", "required": ["turn_id", "cost", "models", "steps", "state", "code"], "properties": {"turn_id": {"type": "string"}, "cost": {"$ref": "#/components/schemas/Cost"}, "models": {"$ref": "#/components/schemas/Models"}, "steps": {"$ref": "#/components/schemas/Steps"}, "state": {"type": "string", "enum": ["failed"]}, "code": {"type": "string"}}, "additionalProperties": false}, {"type": "null"}]},
       "ModelChoice": {"type": "string", "description": "A name listed in models by GET /api/v1/agents. When more than one model is offered, the first message must name one for every caller, including session cookies, bearer tokens and program keys (409 model_not_selected). If only one is offered it may be omitted. Later messages may omit the model or repeat the same name. A different name is refused (412 other_model). If the original model is unknown or no longer available, start a new conversation (409 model_unavailable)."},

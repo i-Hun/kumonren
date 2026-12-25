@@ -29,14 +29,14 @@ pub fn accept(
   let #(requested, post) = directive(post)
   use <- bool.lazy_guard(
     requested != None && string.trim(post.message) == "",
-    fn() { refused(context, sessions.EmptyText) },
+    fn() { refused(context, bot.api.surface, sessions.EmptyText) },
   )
   let check = case post.files {
     [] -> Ok(Nil)
     _ -> before_download(context, session_id, requested)
   }
   case check {
-    Error(reason) -> refused(context, reason)
+    Error(reason) -> refused(context, bot.api.surface, reason)
     Ok(Nil) -> submit(context, bot, post, session_id, person, requested)
   }
 }
@@ -71,7 +71,7 @@ fn submit(
         )
       {
         Ok(receipt) -> Ok(Accepted(receipt.sequence))
-        Error(reason) -> refused(context, reason)
+        Error(reason) -> refused(context, bot.api.surface, reason)
       }
     }
   }
@@ -127,14 +127,15 @@ fn before_download(
   }
 }
 
-fn choices(context: Context) -> String {
+fn choices(context: Context, surface: mattermost.Surface) -> String {
   let names = context.model_names(context.model, context.additional_models)
   "Put `model: NAME` on the first line and your message on the next line. Available models:\n"
-  <> mattermost.code_block(string.join(names, "\n"))
+  <> mattermost.code_block(surface, string.join(names, "\n"))
 }
 
 fn refused(
   context: Context,
+  surface: mattermost.Surface,
   reason: sessions.Refusal,
 ) -> Result(Outcome, log.Postponed) {
   case reason {
@@ -143,7 +144,7 @@ fn refused(
     sessions.NullCharacter -> Ok(Refused("a null character."))
     sessions.RequestKeyReused -> Ok(Refused("this post was already received."))
     sessions.ModelNotSelected ->
-      Ok(Refused("choose a model. " <> choices(context)))
+      Ok(Refused("choose a model. " <> choices(context, surface)))
     sessions.OtherModel ->
       Ok(Refused(
         "you cannot change this conversation's model. Omit the model line to continue or start a new conversation on the web.",
@@ -151,7 +152,7 @@ fn refused(
     sessions.ModelUnavailable ->
       Ok(Refused(
         "the model is unavailable. If this conversation already has a model, ask an administrator or start a new conversation on the web. For a first message: "
-        <> choices(context),
+        <> choices(context, surface),
       ))
     sessions.InvalidSessionId
     | sessions.InvalidRequestKey

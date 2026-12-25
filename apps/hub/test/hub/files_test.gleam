@@ -160,6 +160,17 @@ pub fn a_file_of_the_person_reaches_the_agent_byte_for_byte_test() -> Nil {
     == Ok(bytes(1))
 }
 
+pub fn a_conversation_opened_by_a_file_alone_is_listed_by_its_name_test() -> Nil {
+  use context <- with_hub
+  let session = support.fresh("s")
+  let id = attached(context, session, "may.csv", bytes(1))
+  let assert #(202, _) = say(context, session, "r-1", "", [id])
+
+  let assert #(200, body) =
+    support.send(context, request(Get, "/api/v1/sessions"))
+  assert string.contains(body, "\"title\":\"may.csv\"")
+}
+
 pub fn a_file_of_the_agent_is_downloaded_as_it_was_sent_test() -> Nil {
   use context <- with_hub
   let session = support.fresh("s")

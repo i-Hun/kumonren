@@ -5,6 +5,7 @@ import { splitMessage } from '~/utils/attached'
 const { address } = defineProps<{ address: Address }>()
 
 const chat = useChatStore()
+const conversations = useConversationsStore()
 const agents = useAgents()
 const model = computed(() => (chat.conversation ? chat.modelFor(address) : undefined))
 const session = useSessionStore()
@@ -16,6 +17,8 @@ const messages = computed(() =>
   })),
 )
 const title = computed(() => {
+  const listed = conversations.titleOf(address)
+  if (listed !== null) return listed
   const first = messages.value[0]
   return first?.text || first?.files[0]?.name || 'Conversation'
 })
