@@ -160,7 +160,7 @@ fn team_entries(
     scope: scope(name),
     targets: list.append(
       conversations,
-      list.map(keys, string.append("nokey/", _)),
+      list.map(keys, string.append("key/", _)),
     ),
     sessions: list.map(sessions, pair.second),
   )
