@@ -11,6 +11,7 @@ import gleam/time/timestamp
 import hub/approval_api
 import hub/context.{type Context, Context, Mattermost}
 import hub/mattermost/poller
+import hub/model_choice_test
 import hub/send_support
 import hub/support
 import mattermost
@@ -54,6 +55,18 @@ pub fn hub(run: fn(Hub) -> Nil) -> Nil {
     sent: process.new_subject(),
     reads: process.new_subject(),
   ))
+}
+
+pub fn with_models(hub: Hub) -> Hub {
+  let configured = context.build(hub.db, model_choice_test.settings(), None)
+  let context =
+    Context(
+      ..hub.context,
+      additional_models: configured.additional_models,
+      accept_message: configured.accept_message,
+      accept_with_choice: configured.accept_with_choice,
+    )
+  Hub(..hub, context:)
 }
 
 pub fn person() -> Person {

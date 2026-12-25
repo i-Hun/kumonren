@@ -183,7 +183,14 @@ describe('work while you are away', () => {
 describe('the menu', () => {
   const agents = (on: boolean) => ({
     'GET /api/v1/agents': [
-      json({ model: 'm', profile: 'guided', teams: [], mattermost: on, company_sign_in: on }),
+      json({
+        model: 'm',
+        models: ['m'],
+        profile: 'guided',
+        teams: [],
+        mattermost: on,
+        company_sign_in: on,
+      }),
     ],
   })
 

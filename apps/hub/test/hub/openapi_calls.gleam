@@ -43,6 +43,13 @@ pub fn post(
   support.post(path, support.access_token, key, body)
 }
 
+pub fn switch_model(path: String) -> Request {
+  post(path, "switch", [
+    #("text", json.string("Hello")),
+    #("model", json.string("another")),
+  ])
+}
+
 pub fn without_token(request: Request) -> Request {
   simulate.header(request, "authorization", "Bearer wrong")
 }
