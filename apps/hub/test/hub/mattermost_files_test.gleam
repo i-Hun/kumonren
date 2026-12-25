@@ -45,6 +45,7 @@ fn pass(
   let own = person.channel.id
   let api =
     mattermost.Api(
+      surface: mattermost.on_mattermost,
       me: fn() { Ok(mattermost_support.bot) },
       channels: fn() { Ok([mattermost_support.newer(person.channel)]) },
       posts: fn(_, _) { Ok(posts) },
