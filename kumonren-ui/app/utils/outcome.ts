@@ -115,6 +115,10 @@ const texts: Record<string, string> = {
   invalid_url: 'This is not a complete http or https address.',
   host_not_listed: 'The operator has not allowed this host.',
   approval_stale: 'The question has changed. Read it again before you answer.',
+  limit_reached: 'The spending limit is used up. Tell your administrator.',
+  no_dictation: 'This hub has no dictation.',
+  invalid_recording: 'The recording could not be read.',
+  transcription_failed: 'The recording could not be written down. Try again.',
 }
 
 export function problemText(failure: Omit<Failure, 'ok'>): string {

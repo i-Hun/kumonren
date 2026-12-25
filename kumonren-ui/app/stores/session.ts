@@ -13,6 +13,8 @@ export const useSessionStore = defineStore('session', () => {
   const person = ref<Person | null>(null)
   /** Whether this person decides who enters. */
   const administrator = ref(false)
+  /** Whether the hub writes down recordings. */
+  const dictation = ref(false)
   const formKey = ref<string | null>(null)
   const way = ref<SignInWay | null>(null)
   const problem = ref<string | null>(null)
@@ -36,12 +38,18 @@ export const useSessionStore = defineStore('session', () => {
     problem.value = problemText(me)
   }
 
-  function enter(me: { person: Person; form_key: string | null; administrator: boolean }) {
+  function enter(me: {
+    person: Person
+    form_key: string | null
+    administrator: boolean
+    dictation?: boolean
+  }) {
     // What somebody else has written here is not for this person.
     if (pagesOf.value !== null && pagesOf.value !== me.person.id) forget()
     pagesOf.value = me.person.id
     person.value = me.person
     administrator.value = me.administrator
+    dictation.value = me.dictation === true
     formKey.value = me.form_key
     problem.value = null
     status.value = 'in'
@@ -93,6 +101,7 @@ export const useSessionStore = defineStore('session', () => {
     status,
     person,
     administrator,
+    dictation,
     pagesOf,
     formKey,
     way,

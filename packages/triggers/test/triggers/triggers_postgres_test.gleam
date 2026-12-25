@@ -216,3 +216,29 @@ pub fn hubs_that_fire_at_once_add_one_run_test() -> Nil {
   let assert [_] = waiting(db, id)
   clear(db, person)
 }
+
+pub fn an_event_is_taken_once_and_not_while_paused_test() -> Nil {
+  use db <- with_db
+  let person = person()
+  let plan = triggers.event(triggers.token("x-token"))
+  let assert Ok(id) = triggers.create(db, person, draft(plan), now: new_year)
+  let master = "a secret of the installation, long enough"
+  let headers = [#("x-token", triggers.secret(master, id))]
+  let send = fn(body: String) {
+    let event = triggers.incoming(id, headers, <<body:utf8>>)
+    triggers.receive(db, master:, event:, now: new_year)
+  }
+  assert send("disk full") == Ok(triggers.Accepted)
+  assert send("disk full") == Ok(triggers.Repeated)
+  let assert [run] = waiting(db, id)
+  assert run.event == Some("disk full")
+  // A pass of the clock adds nothing to a trigger of events.
+  fire(db, new_year + 100 * hour)
+  let assert Ok([_]) = triggers.history(db, person, id)
+  assert triggers.pause(db, person, id) == Ok(True)
+  assert send("disk empty") == Error(triggers.TriggerPaused)
+  assert triggers.resume(db, person, id, now: new_year) == Ok(Nil)
+  assert send("disk empty") == Ok(triggers.Accepted)
+  assert triggers.remove(db, person, id) == Ok(True)
+  assert send("disk gone") == Error(triggers.Unauthorized)
+}

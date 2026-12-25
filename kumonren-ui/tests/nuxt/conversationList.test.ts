@@ -339,6 +339,7 @@ describe('the header of a conversation', () => {
           profile: 'guided',
           mattermost: false,
           company_sign_in: false,
+          autonomy: 'full',
         }),
       ],
       'GET /api/v1/sessions/one': [json(conversation(done('Hello')))],

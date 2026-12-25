@@ -181,12 +181,15 @@ pub type Context {
     airflow: airflow.Servers,
     /// Without one nobody searches the memory records.
     memory_engine: Option(memory.Engine),
+    /// Without one nobody dictates.
+    transcriber: Option(models.Transcriber),
     /// How long a question to a person stays open.
     approval_seconds: Int,
     /// The second surface of the personal agent, if it is configured.
     mattermost: Option(Mattermost),
     /// Without it no program hears of its turns.
     webhooks: Option(webhooks.Settings),
+    event_secret: Option(String),
     /// The budget that all turns are paid from.
     account: String,
     period: String,
@@ -302,6 +305,7 @@ pub fn build(
     }),
     airflow: config.airflow,
     memory_engine: option.map(config.memory, memory_setting.engine(_, db)),
+    transcriber: config.transcriber,
     approval_seconds: config.approval_seconds,
     mattermost: option.map(config.mattermost, fn(settings) {
       let api = case settings {
@@ -313,6 +317,7 @@ pub fn build(
       Mattermost(mattermost.postgres(db), api)
     }),
     webhooks: config.webhooks,
+    event_secret: config.event_secret,
     account:,
     period:,
   )

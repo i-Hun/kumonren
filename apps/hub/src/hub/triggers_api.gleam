@@ -9,6 +9,7 @@ import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import gleam/string
 import gleam/time/timestamp
 import hub/access
 import hub/context.{type Context}
@@ -63,13 +64,19 @@ pub fn create(
     use at <- optional("at")
     use cron <- optional("cron")
     use zone <- optional("zone")
-    decode.success(#(name, prompt, team, conversation, at, cron, zone))
+    use event <- decode.optional_field(
+      "event",
+      None,
+      decode.optional(event_decoder()),
+    )
+    decode.success(#(name, prompt, team, conversation, at, cron, zone, event))
   }
   use body <- key_answers.body(request, decoder)
-  let #(name, prompt, team, conversation, at, cron, zone) = body
-  case plan(at, cron, zone) {
-    Error(NoPlan(code)) -> reply.problem(code, 422)
-    Ok(plan) -> {
+  let #(name, prompt, team, conversation, at, cron, zone, event) = body
+  case plan(at, cron, zone, event), event, context.event_secret {
+    Error(NoPlan(code)), _, _ -> reply.problem(code, 422)
+    Ok(_), Some(_), None -> reply.problem("events_off", 409)
+    Ok(plan), _, _ -> {
       let draft = triggers.draft(team, name, prompt, conversation, plan)
       let made = {
         use Nil <- result.try(may_use(context, person, team))
@@ -82,7 +89,7 @@ pub fn create(
           |> result.map_error(not_created),
         )
         log(context, person, id, "trigger.create")
-        reply.ok([#("id", json.string(id))], 200)
+        reply.ok(made_view(context, id, plan), 200)
       }
       key_answers.either(made)
     }
@@ -94,8 +101,67 @@ type NoPlan {
   NoPlan(code: String)
 }
 
-/// One time, or an expression with its zone.
+/// The id, and for events where to send them and the secret, which only this
+/// answer holds.
+fn made_view(
+  context: Context,
+  id: String,
+  plan: triggers.Plan,
+) -> List(#(String, Json)) {
+  let of_events = case triggers.checked_by(plan), context.event_secret {
+    Some(_), Some(master) -> [
+      #("path", json.string("/hooks/" <> id)),
+      #("secret", json.string(triggers.secret(master, id))),
+    ]
+    _, _ -> []
+  }
+  [#("id", json.string(id)), ..of_events]
+}
+
+fn event_decoder() -> decode.Decoder(Event) {
+  use check <- decode.field("check", decode.string)
+  use header <- decode.optional_field("header", "", decode.string)
+  decode.success(Event(check:, header: string.lowercase(header)))
+}
+
+/// What the body says about the events of another program.
+type Event {
+  Event(check: String, header: String)
+}
+
+/// One time, an expression with its zone, or events.
 fn plan(
+  at: Option(String),
+  cron: Option(String),
+  zone: Option(String),
+  event: Option(Event),
+) -> Result(triggers.Plan, NoPlan) {
+  case event {
+    Some(event) -> event_plan(event, at, cron, zone)
+    None -> time_plan(at, cron, zone)
+  }
+}
+
+/// Events come without a time.
+fn event_plan(
+  event: Event,
+  at: Option(String),
+  cron: Option(String),
+  zone: Option(String),
+) -> Result(triggers.Plan, NoPlan) {
+  use <- bool.guard(
+    option.is_some(at) || option.is_some(cron) || option.is_some(zone),
+    Error(NoPlan("invalid_event")),
+  )
+  case event.check, event.header {
+    "standard", "" -> Ok(triggers.event(triggers.standard))
+    "signed", header -> Ok(triggers.event(triggers.signed(header)))
+    "token", header -> Ok(triggers.event(triggers.token(header)))
+    _, _ -> Error(NoPlan("invalid_event"))
+  }
+}
+
+fn time_plan(
   at: Option(String),
   cron: Option(String),
   zone: Option(String),
@@ -275,6 +341,19 @@ fn view(trigger: triggers.Trigger) -> Json {
     ]
     None -> []
   }
+  let event = case triggers.checked_by(trigger.plan) {
+    Some(#(check, header)) -> [
+      #(
+        "event",
+        json.object([
+          #("check", json.string(check)),
+          #("header", json.string(header)),
+          #("path", json.string("/hooks/" <> trigger.id)),
+        ]),
+      ),
+    ]
+    None -> []
+  }
   json.object(
     list.flatten([
       [
@@ -287,6 +366,7 @@ fn view(trigger: triggers.Trigger) -> Json {
         #("paused", json.bool(trigger.paused)),
       ],
       plan,
+      event,
     ]),
   )
 }

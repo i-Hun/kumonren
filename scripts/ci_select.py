@@ -68,6 +68,9 @@ def outside_projects(path):
     parts = path.split("/")
     if path == "docs/openapi.json":
         return {"ui"}, {"apps/hub"}
+    # CI runs the commands of this page.
+    if path == "docs/guide/install.md":
+        return {"compose", "kind"}, set()
     if path.startswith("test/replay/"):
         return set(), {"apps/hub"}
     if parts[0] == "kumonren-ui":

@@ -22,8 +22,10 @@ import hub/openapi_calls
 import hub/openapi_card_calls
 import hub/openapi_connection_calls
 import hub/openapi_conversation_calls
+import hub/openapi_dictation_calls
 import hub/openapi_event_calls
 import hub/openapi_file_calls
+import hub/openapi_host_calls
 import hub/openapi_key_calls
 import hub/openapi_memory_calls
 import hub/openapi_people_calls
@@ -64,6 +66,7 @@ fn area(path: String) -> Area {
     | "/api/v1/mattermost" <> _
     | "/api/v1/background" -> Roles
     "/api/v1/teams/{team}/keys" -> Keys
+    "/api/v1/teams/{team}/sandbox-hosts" -> Rest
     "/api/v1/teams/" <> _ -> Teams
     "/api/v1/skills/{name}/access" | "/api/v1/skill-proposals" <> _ -> Sharing
     "/api/v1/skills" <> _ -> Skills
@@ -136,6 +139,8 @@ fn walk(wanted: Area) -> Nil {
 
 fn other_operation(of: Operation) -> Nil {
   case of.method, of.path {
+    _, "/api/v1/sandbox-hosts" | _, "/api/v1/teams/{team}/sandbox-hosts" ->
+      openapi_host_calls.host_operation(of)
     _, "/api/v1/people" <> _ -> openapi_people_calls.people_operation(of)
     _, "/api/v1/sign-in" | _, "/api/v1/browser-session" | _, "/api/v1/me" ->
       openapi_browser_session_calls.session_operation(of)
@@ -144,6 +149,7 @@ fn other_operation(of: Operation) -> Nil {
     | Put, "/api/v1/sessions/{name}/title"
     -> openapi_conversation_calls.personal(of, foreign)
     _, "/api/v1/agents" -> openapi_browser_session_calls.agents(of)
+    Post, "/api/v1/dictation" -> openapi_dictation_calls.dictation_operation(of)
     Get, "/api/v1/audit" -> openapi_audit_calls.audit_operation(of)
     Post, "/api/v1/sessions/{name}/messages" -> send_message(of)
     Get, "/api/v1/sessions/{name}" -> read_session(of)

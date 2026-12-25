@@ -25,6 +25,8 @@ pub type Waiting {
     name: String,
     prompt: String,
     conversation: Option(String),
+    /// What another program sent, none for a run of a time.
+    event: Option(String),
   )
 }
 
@@ -50,6 +52,7 @@ pub fn waiting(db: pog.Connection) -> Result(List(Waiting), storage.Failure) {
     name: row.name,
     prompt: row.prompt,
     conversation: given(row.conversation),
+    event: given(row.event),
   )
 }
 

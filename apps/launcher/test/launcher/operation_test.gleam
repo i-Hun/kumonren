@@ -11,6 +11,7 @@ import gleam/http/response
 import gleam/int
 import gleam/json
 import gleam/list
+import gleam/option.{Some}
 import gleam/string
 import identity
 import launcher/router.{type Context, Context}
@@ -35,6 +36,15 @@ fn take(from: Subject(a)) -> a {
 }
 
 fn hub(events: Subject(Event), admit: Int, finish: Int) -> String {
+  hub_answering(events, admit, finish, "")
+}
+
+fn hub_answering(
+  events: Subject(Event),
+  admit: Int,
+  finish: Int,
+  admitted: String,
+) -> String {
   let port = process.new_subject()
   let handle = fn(received: request.Request(mist.Connection)) {
     let assert Ok(read) = mist.read_body(received, 2000)
@@ -69,7 +79,12 @@ fn hub(events: Subject(Event), admit: Int, finish: Int) -> String {
       }
       _ -> 404
     }
-    response.new(status) |> response.set_body(mist.Bytes(bytes_tree.new()))
+    let text = case status {
+      200 -> admitted
+      _ -> ""
+    }
+    response.new(status)
+    |> response.set_body(mist.Bytes(bytes_tree.from_string(text)))
   }
   let assert Ok(_) =
     mist.new(handle)
@@ -93,11 +108,11 @@ fn context(events: Subject(Event), admit: Int, finish: Int) -> Context {
   Context(
     token:,
     hub_url: hub(events, admit, finish),
-    start: fn(_) { driver(events, "start", Nil) },
+    start: fn(_, _) { driver(events, "start", Nil) },
     stop: fn(_) { driver(events, "stop", Nil) },
     remove: fn(_) { driver(events, "remove", Nil) },
     state: fn(_) { driver(events, "state", sandbox.Running) },
-    run: fn(_, _, _) { driver(events, "command", output) },
+    run: fn(_, _, _, _) { driver(events, "command", output) },
   )
 }
 
@@ -184,7 +199,7 @@ pub fn a_lost_finish_is_not_success_or_a_reason_to_repeat_the_command_test() -> 
 pub fn a_slow_start_then_success_leaves_no_hold_for_the_next_session_test() -> Nil {
   let events = process.new_subject()
   let ready = context(events, 204, 204)
-  let changing = Context(..ready, start: fn(_) { Error(sandbox.NotReady) })
+  let changing = Context(..ready, start: fn(_, _) { Error(sandbox.NotReady) })
   let retry = router.handle(scoped(Put, "", "current"), changing)
   assert retry.status == 503
   assert simulate.read_body(retry) == "{\"error\":\"not_ready\"}"
@@ -209,9 +224,12 @@ pub fn an_uncertain_start_or_stop_stays_held_even_after_another_state_read_test(
   let events = process.new_subject()
   let lost = fn(_) { Error(sandbox.Unavailable("lost")) }
   let context =
-    Context(..context(events, 204, 204), start: lost, stop: lost, state: fn(_) {
-      Ok(sandbox.Stopped)
-    })
+    Context(
+      ..context(events, 204, 204),
+      start: fn(name, _) { lost(name) },
+      stop: lost,
+      state: fn(_) { Ok(sandbox.Stopped) },
+    )
   assert call(context, Put, "") == 503
   let assert Admit(_, "start", "current") = take(events)
   assert call(context, Post, "/stop") == 503
@@ -226,7 +244,7 @@ fn blocked(
   context: Context,
   started: Subject(Subject(Result(sandbox.Output, sandbox.Refusal))),
 ) -> Context {
-  Context(..context, run: fn(_, _, _) {
+  Context(..context, run: fn(_, _, _, _) {
     let reply = process.new_subject()
     process.send(started, reply)
     take(reply)
@@ -274,7 +292,7 @@ pub fn a_dead_driver_leaves_its_admission_held_and_admin_access_independent_test
 pub fn a_command_that_did_not_run_can_be_followed_by_a_start_test() -> Nil {
   let events = process.new_subject()
   let context =
-    Context(..context(events, 204, 204), run: fn(_, _, _) {
+    Context(..context(events, 204, 204), run: fn(_, _, _, _) {
       Error(sandbox.NotRunning)
     })
   assert call(context, Post, "/commands") == 409
@@ -326,4 +344,19 @@ pub fn parallel_commands_and_stop_wait_for_their_own_quiescence_test() -> Nil {
   assert process.receive(events, within: 0) == Error(Nil)
   process.send(absent, Ok(sandbox.Absent))
   assert take(events) == Finish(first)
+}
+
+pub fn the_hosts_of_the_hub_reach_the_driver_test() -> Nil {
+  let events = process.new_subject()
+  let given = process.new_subject()
+  let url =
+    hub_answering(events, 200, 204, "{\"hosts\":[\"mirror.example.com\"]}")
+  let base = context(events, 204, 204)
+  let context =
+    Context(..base, hub_url: url, run: fn(_, _, _, allowed) {
+      process.send(given, allowed)
+      Ok(output)
+    })
+  assert call(context, Post, "/commands") == 200
+  assert take(given) == Some(["mirror.example.com"])
 }

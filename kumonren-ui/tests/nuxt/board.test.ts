@@ -152,6 +152,16 @@ describe('the board of a team', () => {
     expect(page.text()).toContain('nobody')
   })
 
+  it('says the status of each task in words', async () => {
+    hub({ [`GET ${board}`]: { body: { tasks: [{ ...task, status: 'review' }] } } })
+
+    page = await mounted(BoardPage, '/teams/ops/board')
+
+    await vi.waitFor(() => expect(page!.text()).toContain('Write the report'))
+    const cells = page.findAll('tbody tr')[1]!.findAll('td')
+    expect(cells[0]!.find('.sr-only').text()).toBe('review')
+  })
+
   it('says what holds each task', async () => {
     hub({
       [`GET ${board}`]: {

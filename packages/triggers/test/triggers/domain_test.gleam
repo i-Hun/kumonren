@@ -37,7 +37,8 @@ pub fn a_draft_needs_a_name_and_a_prompt_test() -> Nil {
 }
 
 pub fn a_single_time_has_to_be_still_to_come_test() -> Nil {
-  assert domain.first(calendar(), Once(100), after: 99) == Ok(Start(100, 100))
+  assert domain.first(calendar(), Once(100), after: 99)
+    == Ok(Some(Start(100, 100)))
   assert domain.first(calendar(), Once(100), after: 100)
     == Error(domain.Refused(domain.NeverStarts))
 }

@@ -119,6 +119,7 @@ describe('the conversations', () => {
       profile: 'guided',
       mattermost: false,
       company_sign_in: false,
+      autonomy: 'full' as const,
     }
     const to = { team: null, name: chat.nextName }
     const { conversations, names } = start({
