@@ -9,6 +9,7 @@ import SideMenu from '~/components/SideMenu.vue'
 import SignIn from '~/components/SignIn.vue'
 import StatusLine from '~/components/StatusLine.vue'
 import TurnView from '~/components/TurnView.vue'
+import QuestionCard from '~/components/QuestionCard.vue'
 import NewConversation from '~/pages/index.vue'
 import NotFound from '~/pages/[...path].vue'
 import { useChatStore } from '~/stores/chat'
@@ -153,6 +154,36 @@ describe('the card of a question', () => {
     const props = { approval: { ...approval, earlier_outcome_unknown: true }, turnId: 't1' }
     const card = await mountSuspended(ApprovalCard, { props })
     expect(card.text()).toContain('it may have been sent')
+  })
+})
+
+describe('the card of a choice', () => {
+  const question = {
+    id: 'q1',
+    text: 'Which <b>month</b>?',
+    options: ['November', 'December'],
+    default: 'November',
+    expires_at: '2026-12-24T13:30:00Z',
+  }
+
+  it('has a button for each option, own words and what happens without an answer', async () => {
+    const chat = useChatStore()
+    const answer = vi.spyOn(chat, 'answerQuestion').mockResolvedValue()
+    const card = await mountSuspended(QuestionCard, { props: { question, turnId: 't1' } })
+    expect(card.find('h2').text()).toBe('Which <b>month</b>?')
+    expect(card.text().replace(/\s+/g, ' ')).toContain('the agent goes on with “November”')
+    expect(card.find('time').attributes('datetime')).toBe(question.expires_at)
+
+    const buttons = card.findAll('button')
+    expect(buttons.map((button) => button.text())).toEqual(['November', 'December', 'Answer'])
+    await buttons[1]!.trigger('click')
+    await card.find('input').setValue('January')
+    await card.find('form').trigger('submit')
+    expect(answer.mock.calls.map(([given]) => given)).toEqual([
+      { turnId: 't1', id: 'q1', answer: 'December' },
+      { turnId: 't1', id: 'q1', answer: 'January' },
+    ])
+    answer.mockRestore()
   })
 })
 
