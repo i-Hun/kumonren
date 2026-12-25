@@ -322,7 +322,7 @@ fn image_refusal(error: ports.ImageError) -> Refusal {
   }
 }
 
-fn meter_refusal(error: ports.MeterError) -> Refusal {
+pub fn meter_refusal(error: ports.MeterError) -> Refusal {
   case error {
     ports.AdmissionDenied(code) -> AdmissionDenied(code)
     ports.BudgetExhausted -> BudgetExhausted

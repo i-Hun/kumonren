@@ -72,6 +72,22 @@ async function attach() {
   await chat.attach(address, picked)
 }
 
+const {
+  possible: canDictate,
+  state: dictating,
+  problem: dictationProblem,
+  start: record,
+  stop: endRecording,
+} = useDictation(
+  () => page.value,
+  (at, spoken) => {
+    // After what is written there already.
+    const written = chat.drafts[at] ?? ''
+    const space = written === '' || /\s$/.test(written) ? '' : ' '
+    if (spoken.trim() !== '') chat.drafts[at] = written + space + spoken.trim()
+  },
+)
+
 async function send() {
   const [to, message, from] = [address, text.value, page.value]
   if (empty.value) return
@@ -106,6 +122,7 @@ async function send() {
       :actions="[{ label: 'Start a new conversation', to: '/' }]"
     />
     <ErrorNote v-else-if="problem" class="mb-3" :text="problem" />
+    <ErrorNote v-if="dictationProblem" class="mb-3" :text="dictationProblem" />
     <ul v-if="files.length > 0" class="mb-3 flex flex-wrap gap-2" aria-label="Attached files">
       <li v-for="file in files" :key="file.id" class="min-w-0">
         <UButton
@@ -144,6 +161,18 @@ async function send() {
           :disabled="chat.busy !== null || !!readOnly || !!conflict"
           @click="picker?.click()"
         />
+        <UButton
+          v-if="canDictate"
+          :color="dictating === 'recording' ? 'primary' : 'neutral'"
+          variant="ghost"
+          :icon="dictating === 'recording' ? 'i-lucide-square' : 'i-lucide-mic'"
+          :aria-label="dictating === 'recording' ? 'Stop recording' : 'Dictate'"
+          :loading="dictating === 'starting' || dictating === 'writing'"
+          :disabled="dictating !== 'recording' && (chat.busy !== null || !!readOnly || !!conflict)"
+          @click="dictating === 'recording' ? endRecording() : record()"
+        >
+          <template v-if="dictating === 'recording'">Recording, press to finish</template>
+        </UButton>
         <slot />
         <USelect
           v-if="choosing && !conflict && chat.agents && (chat.agents.models.length > 1 || removed)"

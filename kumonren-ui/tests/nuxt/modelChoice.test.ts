@@ -14,6 +14,7 @@ const catalogue = (models: string[]) =>
     teams: ['ops'],
     mattermost: false,
     company_sign_in: false,
+    autonomy: 'full',
   })
 
 afterEach(() => {

@@ -43,3 +43,16 @@ pub fn payers(
     Error(api_keys.Failed(detail:)) -> Error(models.meter_refused(detail))
   }
 }
+
+/// A person and each of their teams at this moment.
+pub fn accounts_of(
+  tx: pog.Connection,
+  person: String,
+) -> Result(List(String), models.MeterError) {
+  rights.in_transaction(tx)
+  |> rights.scopes(person:, action: rights.Use)
+  |> result.map(fn(scopes) {
+    ["person/" <> person, ..list.filter(scopes, string.starts_with(_, "team/"))]
+  })
+  |> result.map_error(model_record.unknown_rights)
+}
