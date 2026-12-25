@@ -8,7 +8,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
-import hub/attempt_cookie.{type Home, NewInterface, OldPages}
+import hub/attempt_cookie.{type Home, AwayPage, NewInterface, OldPages}
 import hub/context.{type Context}
 import hub/cookies
 import wisp.{type Request, type Response}
@@ -60,6 +60,7 @@ pub fn keep(response: Response, request: Request, run: Run) -> Response {
   let home = case run.home {
     OldPages -> ""
     NewInterface -> "app"
+    AwayPage -> "away"
   }
   let value = string.join([home, ..run.tried], ",")
   cookies.put(
@@ -89,6 +90,7 @@ fn parse(value: String) -> Run {
   let parts = string.split(value, ",")
   let home = case list.first(parts) {
     Ok("app") -> NewInterface
+    Ok("away") -> AwayPage
     Ok(_) | Error(Nil) -> OldPages
   }
   Run(home:, tried: list.drop(parts, 1))

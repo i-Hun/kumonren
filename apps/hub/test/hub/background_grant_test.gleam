@@ -287,3 +287,17 @@ pub fn the_grant_needs_a_session_and_a_company_test() -> Nil {
   assert get(local, "/background", []).status == 404
   assert get(local, "/login/background", []).status == 404
 }
+
+/// Somebody who began at the page of the new interface comes back to it.
+pub fn a_grant_asked_for_in_the_new_interface_ends_there_test() -> Nil {
+  let ctx = company(process.new_subject())
+  let session = cookie(signed_in(ctx), session_cookie)
+  let #(attempt, state) =
+    get(ctx, "/login/background?to=app", [session])
+    |> sent(company_people.grant_page)
+  assert location(return(ctx, [session, attempt], state, "good"))
+    == "/app/background"
+  // With the grant there is nothing to ask for.
+  assert location(get(ctx, "/login/background?to=app", [session]))
+    == "/app/background"
+}

@@ -1,12 +1,10 @@
 //// The page where a signed-in person links or unlinks their Mattermost account.
 
-import audit
 import gleam/http.{Post}
 import gleam/list
-import gleam/option.{None}
 import hub/context.{type Context}
+import hub/mattermost/account
 import hub/pages
-import hub/record
 import hub/sign_in
 import lustre/attribute as a
 import lustre/element.{type Element}
@@ -38,23 +36,9 @@ pub fn handle(
   }
 }
 
-fn changed(context: Context, visit: Visit, name: String) -> Nil {
-  record.keep(
-    context,
-    record.action(
-      audit.Person(visit.person.id),
-      None,
-      name,
-      "mattermost",
-      audit.Done,
-    ),
-  )
-}
-
 fn code(context: Context, store: mattermost.Store, visit: Visit) -> Response {
-  case mattermost.issue_code(store, visit.person.id) {
-    Ok(code) -> {
-      changed(context, visit, "mattermost.code")
+  case account.code(context, store, visit.person) {
+    Ok(code) ->
       page(
         visit,
         [
@@ -67,23 +51,19 @@ fn code(context: Context, store: mattermost.Store, visit: Visit) -> Response {
         ],
         200,
       )
-    }
-    Error(_) -> failed(visit)
+    Error(account.NotChanged) -> failed(visit)
   }
 }
 
 fn unlink(context: Context, store: mattermost.Store, visit: Visit) -> Response {
-  case mattermost.unlink(store, visit.person.id) {
-    Ok(Nil) -> {
-      changed(context, visit, "mattermost.unlink")
+  case account.unlink(context, store, visit.person) {
+    Ok(Nil) ->
       page(visit, [h.p([], [h.text("Your account is not linked now.")])], 200)
-    }
-    Error(_) -> failed(visit)
+    Error(account.NotChanged) -> failed(visit)
   }
 }
 
 fn failed(visit: Visit) -> Response {
-  wisp.log_warning("mattermost: the link was not changed")
   page(visit, [h.p([], [h.text("That did not work. Please try again.")])], 503)
 }
 
