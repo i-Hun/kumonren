@@ -131,6 +131,8 @@ fn settle(
     model_actual: measured.model_actual,
     input_tokens: measured.input_tokens,
     output_tokens: measured.output_tokens,
+    cached_input_tokens: measured.cache.read_tokens,
+    cache_write_tokens: measured.cache.write_tokens,
     cost_micro: measured.cost_micro,
   )
   |> result.map(step)

@@ -28,7 +28,7 @@ pub fn hub_listens_only_locally_by_default_test() -> Nil {
   assert config.bind == "127.0.0.1"
   assert config.port == 4000
   assert config.turn_seconds == 900
-  assert config.claim_seconds == 60
+  assert config.claim_seconds == 20
   assert config.turn_request_limit == 12
   assert config.input_tokens == 99_000
 }
@@ -234,6 +234,18 @@ pub fn images_are_off_until_their_tokens_are_set_test() -> Nil {
   assert with(name, value) == Error(Invalid(name))
 }
 
+pub fn marks_for_the_prompt_cache_need_both_of_its_prices_test() -> Nil {
+  let mode = "KUMOREN_PROMPT_CACHE"
+  let cached = "KUMOREN_CACHED_INPUT_PRICE"
+  let written = "KUMOREN_CACHE_WRITE_PRICE"
+  let assert Ok(_) = with(mode, "")
+  let assert Ok(_) = with(cached, "1")
+  assert with(mode, "always") == Error(Invalid(mode))
+  assert with(cached, "0") == Error(Invalid(cached))
+  assert with(written, "cheap") == Error(Invalid(written))
+  assert with(mode, "cache_control") == Error(Invalid(cached))
+}
+
 /// A part of them would leave the hub without servers in silence.
 pub fn the_settings_of_mcp_servers_come_together_test() -> Nil {
   let settings = [
@@ -257,6 +269,10 @@ pub fn the_settings_of_mcp_servers_come_together_test() -> Nil {
     let rest = list.filter(settings, fn(other) { other != setting })
     assert with(rest) == Error(Missing(setting.0))
   })
+  assert mcp.callback == None
+  let public = [#("KUMOREN_PUBLIC_URL", "http://localhost:4000"), ..settings]
+  let assert Ok(config.Config(mcp: Some(mcp), ..)) = with(public)
+  assert mcp.callback == Some("http://localhost:4000/connections/callback/")
   let name = "KUMOREN_MCP_SECRET"
   let secret = fn(value) { with(list.append(settings, [#(name, value)])) }
   assert secret("short") == Error(Invalid(name))

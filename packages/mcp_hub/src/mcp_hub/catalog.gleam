@@ -8,7 +8,7 @@ import gleam/dict
 import gleam/dynamic/decode.{type Decoder}
 import gleam/json.{type Json}
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleam/uri
@@ -33,6 +33,26 @@ pub type Mode {
   Ask
 }
 
+/// Whose key a server gets.
+pub type KeyOwner {
+  /// One for everybody, when there is one.
+  Shared
+  /// That of the person who asked, and never another one.
+  Personal(SignIn)
+}
+
+/// The OAuth client that whoever runs the installation has made at the provider. It
+/// has no secret. The names are those of RFC 8414 and RFC 6749.
+pub type SignIn {
+  SignIn(
+    authorization_endpoint: String,
+    token_endpoint: String,
+    client_id: String,
+    /// Empty to ask for none.
+    scope: String,
+  )
+}
+
 pub type Output =
   mcp_calls.OutputSchema
 
@@ -45,6 +65,11 @@ pub type Tool {
     /// What of an answer the model may see.
     output: Output,
     mode: Mode,
+    /// The argument that is an address which the tool opens. Without a person's yes
+    /// it is only one that they wrote or that this server showed (`mcp_calls`).
+    opens: Option(String),
+    /// How many calls one turn may make without a person's yes.
+    turn_limit: Option(Int),
   )
 }
 
@@ -52,9 +77,19 @@ pub type Server {
   Server(
     url: String,
     protocol: Protocol,
+    key: KeyOwner,
     description: String,
     tools: List(Tool),
   )
+}
+
+/// Where the calls of a server go and whose key goes with them. A gateway that
+/// still knows another place gets no key and no yes.
+pub fn place(url: String, key: KeyOwner) -> String {
+  case key {
+    Shared -> url
+    Personal(_) -> "personal:" <> url
+  }
 }
 
 /// Stricter than the gateway: it takes dots too. It ends the name with an
@@ -108,6 +143,7 @@ pub fn read(body: String) -> Result(Server, String) {
     !valid_url(server.url),
     Error("url is not a plain HTTP address"),
   )
+  use _ <- result.try(check_sign_in(server.key))
   use <- bool.guard(server.description == "", Error("description is empty"))
   use <- bool.guard(server.tools == [], Error("there are no tools"))
   use _ <- result.map(
@@ -119,12 +155,45 @@ pub fn read(body: String) -> Result(Server, String) {
           case list.contains(before, tool.name), tool.description {
             True, _ -> bad("it is there twice")
             _, "" -> bad("description is empty")
-            _, _ -> Ok([tool.name, ..before])
+            _, _ ->
+              case opens_an_argument(tool), tool.turn_limit {
+                False, _ -> bad("opens is not a property of its input_schema")
+                _, Some(limit) if limit < 1 -> bad("turn_limit is not above 0")
+                _, _ -> Ok([tool.name, ..before])
+              }
           }
       }
     }),
   )
   server
+}
+
+fn check_sign_in(key: KeyOwner) -> Result(Nil, String) {
+  case key {
+    Shared -> Ok(Nil)
+    Personal(sign_in) -> {
+      // A code and a refresh token go there.
+      let plain =
+        address(sign_in.authorization_endpoint).encrypted
+        && address(sign_in.token_endpoint).encrypted
+        && sign_in.client_id != ""
+      case plain {
+        True -> Ok(Nil)
+        False -> Error("key: an address without HTTPS or no client_id")
+      }
+    }
+  }
+}
+
+/// A name with a typing error would leave every address open.
+fn opens_an_argument(tool: Tool) -> Bool {
+  case tool.opens {
+    None -> True
+    Some(argument) -> {
+      let property = decode.at(["properties", argument], decode.dynamic)
+      json.parse(tool.input_schema, property) |> result.is_ok
+    }
+  }
 }
 
 /// The parts of a `url`. The path has a slash at least.
@@ -204,9 +273,37 @@ fn server_decoder() -> Decoder(Server) {
       WithSession,
     )),
   )
+  use key <- decode.field("key", key_decoder())
   use description <- decode.field("description", decode.string)
   use tools <- decode.field("tools", decode.list(tool_decoder()))
-  decode.success(Server(url:, protocol:, description:, tools:))
+  decode.success(Server(url:, protocol:, key:, description:, tools:))
+}
+
+fn key_decoder() -> Decoder(KeyOwner) {
+  use word <- decode.then(
+    decode.one_of(decode.map(decode.string, Some), [decode.success(None)]),
+  )
+  case word {
+    Some("shared") -> decode.success(Shared)
+    Some(_) -> decode.failure(Shared, "shared or the client of a provider")
+    None -> decode.map(sign_in_decoder(), Personal)
+  }
+}
+
+fn sign_in_decoder() -> Decoder(SignIn) {
+  use authorization_endpoint <- decode.field(
+    "authorization_endpoint",
+    decode.string,
+  )
+  use token_endpoint <- decode.field("token_endpoint", decode.string)
+  use client_id <- decode.field("client_id", decode.string)
+  use scope <- decode.field("scope", decode.string)
+  decode.success(SignIn(
+    authorization_endpoint:,
+    token_endpoint:,
+    client_id:,
+    scope:,
+  ))
 }
 
 fn tool_decoder() -> Decoder(Tool) {
@@ -221,8 +318,26 @@ fn tool_decoder() -> Decoder(Tool) {
     "mode",
     one_of("allow or ask", #("allow", Allow), #("ask", Ask)),
   )
+  use opens <- decode.optional_field(
+    "opens",
+    None,
+    decode.map(decode.string, Some),
+  )
+  use turn_limit <- decode.optional_field(
+    "turn_limit",
+    None,
+    decode.map(decode.int, Some),
+  )
   let input_schema = json.object(dict.to_list(input_schema)) |> json.to_string
-  decode.success(Tool(name:, description:, input_schema:, output:, mode:))
+  decode.success(Tool(
+    name:,
+    description:,
+    input_schema:,
+    output:,
+    mode:,
+    opens:,
+    turn_limit:,
+  ))
 }
 
 fn one_of(

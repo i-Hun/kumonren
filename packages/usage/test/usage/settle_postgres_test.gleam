@@ -40,6 +40,8 @@ pub fn settle_idempotent_and_conflict_test() -> Nil {
       input_tokens: 10,
       output_tokens: 20,
       cost_micro: 121,
+      cached_input_tokens: 0,
+      cache_write_tokens: 0,
     )
     == Error(usage.SettledDifferently)
   assert usage.settle(
@@ -49,6 +51,8 @@ pub fn settle_idempotent_and_conflict_test() -> Nil {
       input_tokens: 11,
       output_tokens: 20,
       cost_micro: 120,
+      cached_input_tokens: 0,
+      cache_write_tokens: 0,
     )
     == Error(usage.SettledDifferently)
   assert usage.settle(
@@ -58,6 +62,8 @@ pub fn settle_idempotent_and_conflict_test() -> Nil {
       input_tokens: 10,
       output_tokens: 21,
       cost_micro: 120,
+      cached_input_tokens: 0,
+      cache_write_tokens: 0,
     )
     == Error(usage.SettledDifferently)
   assert usage.settle(
@@ -67,6 +73,8 @@ pub fn settle_idempotent_and_conflict_test() -> Nil {
       input_tokens: 10,
       output_tokens: 20,
       cost_micro: 120,
+      cached_input_tokens: 0,
+      cache_write_tokens: 0,
     )
     == Error(usage.SettledDifferently)
   assert db.budget(db, account, period)

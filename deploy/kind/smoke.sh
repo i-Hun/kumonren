@@ -174,4 +174,5 @@ kube exec deployment/kumoren-engine -- sh -ec 'test -n "$KUMOREN_HUB_URL" && tes
 echo "ok: the engine has no launcher token"
 ( . ../agent-smoke.sh )
 ( . ./no-sandbox-smoke.sh )
+( . ./mcp-smoke.sh )
 echo "kind smoke: ok"
