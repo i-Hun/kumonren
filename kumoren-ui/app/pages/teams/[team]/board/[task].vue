@@ -14,6 +14,11 @@ const task = ref<Schemas['BoardTaskWithBody']>()
 const attempts = ref<Schemas['Attempt'][]>([])
 const run = ref<{ conversation: string; state: string; started_by: string } | null>(null)
 const others = ref<Schemas['BoardTask'][]>([])
+const goal = ref<{
+  plan: Schemas['Plan']
+  cycles: Schemas['Cycle'][]
+  cost: number
+}>()
 const missing = ref(false)
 const problem = ref('')
 let asked = 0
@@ -31,11 +36,14 @@ async function load() {
     attempts.value = []
     run.value = null
     others.value = []
+    goal.value = undefined
   }
   if (read.ok) {
     task.value = read.data.task
     attempts.value = read.data.attempts
     run.value = read.data.run
+    const { plan, cycles, cost_micro: cost } = read.data
+    goal.value = { plan, cycles, cost }
   }
   problem.value = read.ok || missing.value ? '' : problemText(read)
 }
@@ -92,6 +100,20 @@ useWhenSignedIn(reload)
         :run="run?.state ?? null"
         @answered="reload"
       />
+      <template v-if="goal">
+        <TaskPlan
+          v-if="task.assignee === agent || goal.plan.mode === 'goal'"
+          :team="team"
+          :task="task"
+          :plan="goal.plan"
+          @answered="reload"
+        />
+        <TaskCycles
+          v-if="goal.plan.mode === 'goal' || goal.cycles.length"
+          :cycles="goal.cycles"
+          :cost="goal.cost"
+        />
+      </template>
       <section v-if="attempts.length" class="space-y-3">
         <h2 class="text-lg font-semibold text-highlighted">Attempts</h2>
         <article v-for="attempt in attempts" :key="attempt.revision" class="space-y-1">

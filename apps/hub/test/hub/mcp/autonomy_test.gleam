@@ -10,6 +10,7 @@ import gleam/string
 import hub/action_log_support
 import hub/autonomy.{type Autonomy, Full, Read, Reversible}
 import hub/context.{Context, McpTools}
+import hub/gateway
 import hub/mcp/tools_support.{type Hub, Breaks, Hub, Works}
 import hub/send_record
 import hub/send_support
@@ -163,7 +164,7 @@ pub fn a_text_cannot_be_taken_back_so_the_middle_level_asks_test() -> Nil {
 }
 
 pub fn a_lost_reply_is_unknown_and_not_sent_again_test() -> Nil {
-  use hub <- send_support.hub(Error(Nil))
+  use hub <- send_support.hub(Error(gateway.OtherStatus(500)))
   let context = Context(..hub.context, autonomy: Full)
   let #(_, turn) = send_support.claimed(context)
   let send = fn() {

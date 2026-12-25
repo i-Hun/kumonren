@@ -44,6 +44,9 @@ export function mayRepeat(status: number): boolean {
   return status === 0 || status >= 500
 }
 
+export const modelUnavailable =
+  'This model is no longer available. Start a new conversation to use another model.'
+
 const texts: Record<string, string> = {
   no_answer: 'No answer from the hub. It is not known if it got this. Try again.',
   try_again: 'The hub cannot do this right now. Try again.',
@@ -62,6 +65,10 @@ const texts: Record<string, string> = {
   too_many_files: 'A message may have up to 10 files.',
   unknown_file: 'A file of this message is not there any more. Attach it again.',
   unknown_session: 'There is no such conversation.',
+  model_not_selected: 'Choose a model before sending the first message.',
+  model_unavailable: modelUnavailable,
+  other_model:
+    'This conversation already uses another model. Start a new conversation to change it.',
   not_an_approver: 'You are not among the people who may answer this question.',
   approval_expired: 'The time to answer is over.',
   approval_closed: 'This question already has an answer.',
@@ -81,6 +88,9 @@ const texts: Record<string, string> = {
   id_reused: 'An earlier try with other words arrived. Send again to propose these too.',
   already_decided: 'Somebody decided about it before.',
   check_failed: 'The text did not pass the check.',
+  last_administrator: 'You are the only administrator. Appoint another one first.',
+  local_user: 'The local user cannot be shut out.',
+  unknown_person: 'There is no such person any more. Reload the page.',
   unknown_team: 'There is no such team, or it is not for you.',
   team_exists: 'There is a team with this name already.',
   role_changed: 'Somebody changed this role meanwhile. Look again, then repeat your change.',
@@ -100,6 +110,9 @@ const texts: Record<string, string> = {
   too_many_keys: 'There are 50 keys that work already. Revoke one first.',
   invalid_days: 'A key works from 1 to 366 days.',
   invalid_limit: 'This limit is too small or too big.',
+  notifications_off: 'The operator has not switched notifications on.',
+  invalid_url: 'This is not a complete http or https address.',
+  host_not_listed: 'The operator has not allowed this host.',
   approval_stale: 'The question has changed. Read it again before you answer.',
 }
 

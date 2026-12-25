@@ -2,6 +2,7 @@
 //// restart of the hub or of the engine. One answer and one recorded cost.
 
 import audit
+import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/json
 import gleam/list
@@ -67,7 +68,11 @@ pub fn a_lapsed_question_is_named_once_in_the_answer_test() -> Nil {
   let assert #(200, body) = support.read(context, session)
   assert occurrences(body, note) == 1
   assert string.contains(body, "Here is the report.")
-  assert occurrences(send_support.page(context, session), note) == 1
+  let answer = decode.at(["turn", "answer"], decode.string)
+  let assert Ok([answer]) =
+    json.parse(body, decode.at(["messages"], decode.list(answer)))
+  assert support.text_of(answer, "text")
+    == "No answer to \"Which month?\" " <> note <> "\n\nHere is the report."
 }
 
 pub fn stop_while_a_question_waits_ends_the_turn_once_test() -> Nil {

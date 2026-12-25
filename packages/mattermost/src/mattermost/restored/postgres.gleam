@@ -25,6 +25,7 @@ pub fn restored(
   #(codes.count, links.count, posts.count)
 }
 
+/// Milliseconds, 0 when the database was never restored.
 pub fn floor(db: pog.Connection) -> Result(Int, Failure) {
   use returned <- result.map(shared.query(sql.read_floor(db)))
   case returned.rows {

@@ -35,11 +35,14 @@ class Liar:
                     "n": text(number), "e": "AQAB"}
         self.nonce = None
         self.refresh = "right"
+        # The domain that Google names for an account of a company.
+        self.hd = None
 
     def claims(self):
         now = int(time.time())
         return {"iss": ISSUER, "sub": "carol", "aud": CLIENT, "exp": now + 300, "iat": now,
-                "nonce": self.nonce, "name": "Carol Example"}
+                "nonce": self.nonce, "name": "Carol Example"} | (
+                    {"hd": self.hd} if self.hd else {})
 
     def sign(self, claims, key="liar", algorithm="RS256"):
         head = {"alg": algorithm, "typ": "JWT", "kid": "liar"}
@@ -157,3 +160,34 @@ def scenario(stack):
         stack.quarter_passes()
         same(carol.is_in(), False, "Carol after a token of somebody else")
         print("ok: a token of somebody else ends the session")
+        only_people_of_the_company(stack, liar)
+
+
+def only_people_of_the_company(stack, liar):
+    """With the settings for a provider that signs in anybody, such as Google."""
+    stack.settings["KUMOREN_OIDC_PARAMS"] = "access_type=offline prompt=consent"
+    stack.settings["KUMOREN_OIDC_REQUIRED_CLAIM"] = "hd=acme.test"
+    stack.compose("up", "--detach", "--wait", "hub")
+    probe = Browser(stack)
+    stack.until(lambda: probe.ready(ISSUER), "settings of the provider in the hub")
+    asked = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(probe.begin()).query))
+    same((asked.get("access_type"), asked.get("prompt")), ("offline", "consent"),
+         "the parameters of the installation")
+
+    liar.refresh = "right"
+    for domain in (None, "other.test"):
+        liar.hd = domain
+        stranger = Browser(stack)
+        return_with(liar, stranger, "right").sign_in_failure(
+            "refused", f"a sign-in with the domain {domain}")
+        same(stranger.is_in(), False, f"the browser with the domain {domain}")
+    liar.hd = "acme.test"
+    carol = Browser(stack)
+    same(return_with(liar, carol, "right").status, 303,
+         "a sign-in with the domain of the company")
+    stack.quarter_passes()
+    same(carol.is_in(), True, "Carol while the provider names the domain")
+    liar.hd = None
+    stack.quarter_passes()
+    same(carol.is_in(), False, "Carol after the provider names no domain")
+    print("ok: only an account with the required claim gets in and stays in")

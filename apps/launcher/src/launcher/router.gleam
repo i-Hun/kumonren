@@ -12,6 +12,8 @@ import launcher/operation.{type Access, type Action}
 import sandbox.{type Output, type Refusal, type State}
 import wisp.{type Request, type Response}
 
+/// The operations of the driver by the name of a sandbox. `token` is that of
+/// the hub.
 pub type Context {
   Context(
     start: fn(String) -> Result(Nil, Refusal),
@@ -26,6 +28,8 @@ pub type Context {
 
 const body_limit = 1_000_000
 
+/// Every route but `readyz` needs a token. Only the one of the hub may delete a
+/// sandbox.
 pub fn handle(request: Request, context: Context) -> Response {
   use <- wisp.log_request(request)
   use <- wisp.rescue_crashes
@@ -155,8 +159,8 @@ fn run(
       use output <- execute(context, access, operation.Command, driver)
       answer(200, [
         #("exit_code", json.int(output.exit_code)),
-        #("timed_out", json.bool(output.timed_out)),
-        #("cut", json.bool(output.cut)),
+        #("timed_out", json.bool(output.ending == sandbox.TimedOut)),
+        #("cut", json.bool(output.extent == sandbox.Cut)),
         #("output", json.string(output.text)),
       ])
     }

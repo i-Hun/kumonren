@@ -6,10 +6,13 @@ import mcp_hub/catalog
 import mcp_hub/offered
 import mcp_hub/ports
 
+/// `scopes` are those whose records the person may use, `reference` is
+/// `server/tool`.
 pub type Command {
   Command(scopes: List(String), reference: String)
 }
 
+/// All that a model and a call need to know of a tool.
 pub type Description {
   Description(
     server: String,
@@ -18,9 +21,7 @@ pub type Description {
     /// JSON.
     input_schema: String,
     output: catalog.Output,
-    asks: Bool,
-    /// It asks, and no other tool may stand in a list with it.
-    alone: Bool,
+    mode: catalog.Mode,
     /// The version of MCP that the server speaks.
     protocol: String,
     /// What its text says of it, for its key.
@@ -32,6 +33,7 @@ pub type Description {
   )
 }
 
+/// A tool outside of `scopes` is `NoSuchTool`, as one that does not exist.
 pub fn handle(
   store: ports.Catalog,
   command: Command,
@@ -52,8 +54,7 @@ pub fn handle(
     description: tool.description,
     input_schema: tool.input_schema,
     output: tool.output,
-    asks: catalog.asks(tool),
-    alone: tool.mode == catalog.AskAlone,
+    mode: tool.mode,
     protocol: catalog.protocol_text(about.protocol),
     about:,
     opens: tool.opens,

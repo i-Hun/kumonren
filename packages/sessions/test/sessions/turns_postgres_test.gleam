@@ -8,30 +8,38 @@ import gleam/string
 import sessions
 import sessions/support
 
+type OtherOutcome {
+  NotOpened
+  NotReplayed
+  NotTaken
+}
+
 fn opened(
   result: Result(sessions.Opened, sessions.Refusal),
-) -> Result(String, Nil) {
+) -> Result(String, OtherOutcome) {
   case result {
     Ok(sessions.Opened(turn_id:)) -> Ok(turn_id)
-    Ok(sessions.AlreadyOpen(_)) | Ok(sessions.Queued) | Error(_) -> Error(Nil)
+    Ok(sessions.AlreadyOpen(_)) | Ok(sessions.Queued) | Error(_) ->
+      Error(NotOpened)
   }
 }
 
 fn replayed(
   result: Result(sessions.Opened, sessions.Refusal),
-) -> Result(String, Nil) {
+) -> Result(String, OtherOutcome) {
   case result {
     Ok(sessions.AlreadyOpen(turn_id:)) -> Ok(turn_id)
-    Ok(sessions.Opened(_)) | Ok(sessions.Queued) | Error(_) -> Error(Nil)
+    Ok(sessions.Opened(_)) | Ok(sessions.Queued) | Error(_) ->
+      Error(NotReplayed)
   }
 }
 
 fn taken(
   result: Result(sessions.Claim, sessions.Refusal),
-) -> Result(String, Nil) {
+) -> Result(String, OtherOutcome) {
   case result {
     Ok(sessions.Claimed(turn_id:, ..)) -> Ok(turn_id)
-    Ok(sessions.NothingToClaim) | Error(_) -> Error(Nil)
+    Ok(sessions.NothingToClaim) | Error(_) -> Error(NotTaken)
   }
 }
 
@@ -111,7 +119,9 @@ pub fn concurrent_claims_give_a_turn_to_one_engine_test() -> Nil {
   let turn_id = support.open_turn(turns, session_id, sequence)
   let jobs =
     support.ids("worker", 20)
-    |> list.map(fn(key) { fn() { sessions.claim_turn(turns, key, 60, False) } })
+    |> list.map(fn(key) {
+      fn() { sessions.claim_turn(turns, key, 60, sessions.without_sandboxes) }
+    })
   let results = support.at_once(jobs)
   let winners = list.filter_map(results, taken)
   assert list.length(winners) == 1
@@ -131,7 +141,9 @@ pub fn concurrent_claims_give_a_turn_to_one_engine_test() -> Nil {
     })
   let jobs =
     support.ids("worker", 20)
-    |> list.map(fn(key) { fn() { sessions.claim_turn(turns, key, 60, False) } })
+    |> list.map(fn(key) {
+      fn() { sessions.claim_turn(turns, key, 60, sessions.without_sandboxes) }
+    })
   let results = support.at_once(jobs)
   assert claimed_turns(results) == 5
   let winners = list.filter_map(results, taken)
@@ -153,7 +165,7 @@ pub fn oldest_turn_waits_first_test() -> Nil {
       turns,
       claim_key: support.fresh("worker"),
       lease_seconds: 60,
-      sandboxed: False,
+      sandboxes: sessions.without_sandboxes,
     )
   assert claimed == first_turn
   assert asked == "first question"
@@ -162,7 +174,7 @@ pub fn oldest_turn_waits_first_test() -> Nil {
       turns,
       claim_key: support.fresh("worker"),
       lease_seconds: 60,
-      sandboxed: False,
+      sandboxes: sessions.without_sandboxes,
     )
   assert next == second_turn
   assert next_asked == "second question"
@@ -176,11 +188,11 @@ pub fn a_repeat_claim_returns_the_same_turn_test() -> Nil {
   let turn_id = support.open_turn(turns, session_id, sequence)
   let key = support.fresh("worker")
   let assert Ok(sessions.Claimed(turn_id: claimed, question: asked, ..)) =
-    sessions.claim_turn(turns, key, 60, False)
+    sessions.claim_turn(turns, key, 60, sessions.without_sandboxes)
   assert claimed == turn_id
   assert asked == "one question"
   let assert Ok(sessions.Claimed(turn_id: again, ..)) =
-    sessions.claim_turn(turns, key, 60, False)
+    sessions.claim_turn(turns, key, 60, sessions.without_sandboxes)
   assert again == turn_id
   assert support.kinds(support.events(db, turn_id))
     == ["turn.opened", "turn.claimed"]
@@ -192,7 +204,7 @@ pub fn a_repeat_claim_returns_the_same_turn_test() -> Nil {
       private_draft: "",
     )
     == Ok(sessions.Completed)
-  assert sessions.claim_turn(turns, key, 60, False)
+  assert sessions.claim_turn(turns, key, 60, sessions.without_sandboxes)
     == Error(sessions.ClaimFinished)
 }
 
@@ -208,10 +220,13 @@ pub fn equal_claims_never_take_two_turns_test() -> Nil {
     })
   let key = support.fresh("worker")
   let jobs =
-    list.repeat(fn() { sessions.claim_turn(turns, key, 60, False) }, 20)
+    list.repeat(
+      fn() { sessions.claim_turn(turns, key, 60, sessions.without_sandboxes) },
+      20,
+    )
   let results = support.at_once(jobs)
   assert list.all(results, fn(result) {
-    taken(result) != Error(Nil) || result == Error(sessions.TryAgain)
+    taken(result) != Error(NotTaken) || result == Error(sessions.TryAgain)
   })
   let winners = list.filter_map(results, taken)
   assert !list.is_empty(winners)
@@ -256,7 +271,7 @@ pub fn read_session_shows_the_states_test() -> Nil {
   assert list.length(entries) == 4
   let assert Ok(first) = support.entry_at(entries, without_turn)
   assert first.turn == None
-  assert first.correction_read == Some(False)
+  assert first.correction == Some(sessions.Unread)
   let assert Ok(second) = support.entry_at(entries, 1)
   let assert Some(sessions.Turn(
     turn_id: second_turn,

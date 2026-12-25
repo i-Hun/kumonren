@@ -7,8 +7,18 @@ import objects/ports.{type Failure}
 import objects/store
 import pog
 
-/// Whether the object was still free to take.
-pub fn take(tx: pog.Connection, name: String) -> Result(Bool, Failure) {
+/// What became of an object that a record wants.
+pub type Outcome {
+  Taken
+  /// It is no longer free.
+  Gone
+}
+
+/// Takes the object for a record if it is still free.
+pub fn take(tx: pog.Connection, name: String) -> Result(Outcome, Failure) {
   use taken <- result.map(store.query(sql.take_upload(tx, name)))
-  taken.rows != []
+  case taken.rows {
+    [] -> Gone
+    [_, ..] -> Taken
+  }
 }

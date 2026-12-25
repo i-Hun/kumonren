@@ -20,7 +20,7 @@ pub fn create(
   use _ <- result.try(shared.lock(tx, team))
   use held <- result.try(shared.held(tx, person))
   use _ <- result.try(
-    domain.creates_teams(held) |> result.map_error(ports.Refused),
+    domain.administers(held) |> result.map_error(ports.Refused),
   )
   use written <- result.try(shared.query(sql.insert_scope(tx, name, person)))
   case written.count {

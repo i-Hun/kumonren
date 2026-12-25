@@ -1,4 +1,4 @@
-//// Team roles as a person manages them, for the old pages and the public API.
+//// Team roles as a person manages them through the public API.
 //// `packages/rights` alone decides who may see and change them: the signed-in
 //// person is passed on as the actor, and whoever may not manage a team gets the
 //// answer of a team that does not exist.
@@ -31,10 +31,12 @@ pub type Candidate {
   Candidate(id: String, name: String, seen: Int)
 }
 
+/// A role that was given or changed. `role` is `None` when it was taken away.
 pub type Change {
   Change(at: Timestamp, by: String, member: String, role: Option(rights.Role))
 }
 
+/// The people of a team, whom it may add, and every change so far.
 pub type Roster {
   Roster(
     members: List(Member),
@@ -55,11 +57,12 @@ pub type Unread {
 pub type Unchanged {
   Rights(rights.Refusal)
   People(people.Refusal)
-  /// Unknown, disabled or has to sign in first.
+  /// Unknown, waiting, disabled or has to sign in first.
   NotActive
   Database(storage.Failure)
 }
 
+/// The teams that the person may manage, and whether they may create one.
 pub fn management(
   ctx: Context,
   person: Person,
@@ -67,6 +70,7 @@ pub fn management(
   rights.management(rights.postgres(ctx.db), person: person.id)
 }
 
+/// The new team starts empty, also for its creator.
 pub fn create(
   ctx: Context,
   person: Person,
@@ -76,6 +80,7 @@ pub fn create(
   |> result.replace(Nil)
 }
 
+/// The reading is recorded, a refused one too.
 pub fn read(
   ctx: Context,
   person: Person,
@@ -175,7 +180,7 @@ fn roster(
   let members =
     dict.values(last)
     |> list.filter(fn(change) {
-      api_keys.key_of_principal(change.member) == Error(Nil)
+      result.is_error(api_keys.key_of_principal(change.member))
     })
     |> list.filter_map(fn(change) {
       case change.role {

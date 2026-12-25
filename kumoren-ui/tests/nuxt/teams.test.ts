@@ -58,6 +58,22 @@ describe('the members of a team', () => {
   })
   const open = () => mountSuspended(MembersPage, { route: '/teams/ops' })
 
+  it('show names as text even when they contain markup', async () => {
+    const name = '<img src=x onerror=alert(1)>'
+    hub({
+      [`GET ${at}`]: [
+        json({
+          members: [{ id: 'p2', name, role: 'member', seen: 4 }],
+          candidates: [],
+          history: [],
+        }),
+      ],
+    })
+    const page = await open()
+    await vi.waitFor(() => expect(page.text()).toContain(name))
+    expect(page.find('img[src="x"]').exists()).toBe(false)
+  })
+
   it('are removed with what the page showed, and a stale change is told', async () => {
     const standIn = hub({
       [`GET ${at}`]: [roster],
@@ -167,7 +183,14 @@ describe('work while you are away', () => {
 describe('the menu', () => {
   const agents = (on: boolean) => ({
     'GET /api/v1/agents': [
-      json({ model: 'm', profile: 'guided', teams: [], mattermost: on, company_sign_in: on }),
+      json({
+        model: 'm',
+        models: ['m'],
+        profile: 'guided',
+        teams: [],
+        mattermost: on,
+        company_sign_in: on,
+      }),
     ],
   })
 

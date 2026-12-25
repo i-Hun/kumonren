@@ -5,6 +5,7 @@ import gleam/erlang/process.{type Subject}
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
+import hub/company
 import hub/hindsight_stub
 import hub/memory_indexer.{Fault, Note, Trouble}
 import hub/support
@@ -126,9 +127,7 @@ pub fn the_command_waits_for_a_hub_that_works_test() -> Nil {
   let assert Ok(_) = process.receive(asked, within: 5000)
   let engine = hindsight_stub.finding([], process.new_subject())
   assert memory_indexer.rebuild(db, engine, [], patience: 0)
-    == Error(
-      "a hub is working on the memory index, run the command again later",
-    )
+    == Error(memory_indexer.HubAtWork)
   let assert Ok(_) = memory_indexer.rebuild(db, engine, [], patience: 60)
   Nil
 }
@@ -168,17 +167,19 @@ pub fn the_command_builds_the_index_test() -> Nil {
 
 pub fn a_command_that_failed_says_why_test() -> Nil {
   use db <- support.with_database
-  let assert Error(told) =
+  let assert Error(failure) =
     memory_indexer.rebuild(db, hindsight_stub.refusing(401), [], patience: 0)
+  let told = memory_indexer.not_rebuilt_to_string(failure)
   assert string.contains(told, "clear: status 401")
-  let assert Error(told) =
+  let assert Error(failure) =
     memory_indexer.rebuild(db, hindsight_stub.refusing(503), [], patience: 0)
+  let told = memory_indexer.not_rebuilt_to_string(failure)
   assert string.contains(told, "clear: status 503")
 }
 
 fn rebuilt(
   db: pog.Connection,
-  others: List(Result(memory.Engine, String)),
+  others: List(Result(memory.Engine, company.Problem)),
 ) -> String {
   let engine = hindsight_stub.finding([], process.new_subject())
   let assert Ok(told) = memory_indexer.rebuild(db, engine, others, patience: 60)
@@ -226,7 +227,7 @@ pub fn an_engine_that_cannot_be_cleared_is_told_test() -> Nil {
   assert string.contains(told, "run rebuild-memory-index again")
   assert string.contains(told, "memory-index")
 
-  let told = rebuilt(db, [Error("KUMOREN_HINDSIGHT_KEY is not set")])
+  let told = rebuilt(db, [Error(company.Missing("KUMOREN_HINDSIGHT_KEY"))])
   assert string.contains(told, "WARNING")
   assert string.contains(told, "KUMOREN_HINDSIGHT_KEY is not set")
 }

@@ -3,6 +3,7 @@
 import memory/domain
 import memory/ports
 
+/// Only the records of the person, none of a team.
 pub fn handle(
   store: ports.Store,
   person: String,

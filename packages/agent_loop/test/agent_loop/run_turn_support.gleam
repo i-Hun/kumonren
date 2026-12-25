@@ -26,7 +26,7 @@ pub type Script {
     reports: fn(List(ports.ToolCall)) -> List(tools.ToolReport),
     control: fn() -> domain.Control,
     steering: fn() -> Result(List(#(Int, String)), ports.PortError),
-    finish_batches: Bool,
+    steer_policy: domain.SteerPolicy,
     config: domain.Config,
   )
 }
@@ -84,7 +84,7 @@ pub fn base(entries: List(domain.Entry)) -> Script {
     },
     control: fn() { domain.Continue },
     steering: fn() { Ok([]) },
-    finish_batches: False,
+    steer_policy: domain.SkipBatches,
     config: config(5),
   )
 }
@@ -159,7 +159,7 @@ fn recording_ports(log: process.Subject(Log), script: Script) -> domain.Ports {
       process.send(log, SteeringRead)
       script.steering()
     },
-    finish_batches: script.finish_batches,
+    steer_policy: script.steer_policy,
   )
 }
 

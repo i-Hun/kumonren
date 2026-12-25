@@ -15,6 +15,7 @@ import history/store
 import pog
 import storage
 
+/// Counts the replies of the model, whatever a summary covers.
 pub fn reply_count(
   tx: pog.Connection,
   turn_id: String,
@@ -39,6 +40,7 @@ pub fn event_times(
   |> dict.from_list
 }
 
+/// Every event in order. A row that cannot be read fails the whole list.
 pub fn read(
   db: pog.Connection,
   turn_id: String,
@@ -58,21 +60,23 @@ pub fn opening(
   case found.rows {
     [] -> Ok(None)
     [row, ..] ->
-      case codec.stored(row.kind, row.body, False) {
+      case codec.stored(row.kind, row.body, codec.Reading) {
         Ok(#(_, Some(member))) -> Ok(member.replay)
         Ok(#(_, None)) -> Ok(None)
-        Error(Nil) -> Error(ports.StoreDefect("the first event cannot be read"))
+        Error(codec.UnknownKind(kind: _)) | Error(codec.UnreadableBody(_)) ->
+          Error(ports.StoreDefect("the first event cannot be read"))
       }
   }
 }
 
+/// Like `read`, but an event outside of a batch is a defect.
 pub fn members(
   db: pog.Connection,
   turn_id: String,
 ) -> Result(List(#(Recorded, domain.Member)), StoreError) {
   use found <- result.try(store.query(sql.list_events(db, turn_id)))
   list.try_map(found.rows, fn(row) {
-    case codec.stored(row.kind, row.body, True) {
+    case codec.stored(row.kind, row.body, codec.Replaying) {
       Ok(#(event, Some(member))) ->
         Ok(#(domain.Recorded(row.sequence, event), member))
       _ ->

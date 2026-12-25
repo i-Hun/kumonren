@@ -10,6 +10,7 @@ import history/domain.{
   Summarized, System, ToolCall, ToolResult, User,
 }
 
+/// The kind and the JSON text. `member` puts the event into its batch.
 pub fn encode(event: Event, member: Option(Member)) -> #(String, String) {
   let #(kind, fields) = case event {
     Said(System(text)) -> #("system", [#("text", json.string(text))])
@@ -97,18 +98,32 @@ fn tool_call_json(call: ToolCall) -> Json {
   ])
 }
 
-/// An error means a defect: only `encode` writes these rows.
-pub fn decode(kind: String, body: String) -> Result(Event, Nil) {
-  use decoder <- result.try(event_decoder(kind, False))
-  json.parse(body, decoder) |> result.replace_error(Nil)
+/// Why a row is not an event.
+pub type Unreadable {
+  UnknownKind(kind: String)
+  UnreadableBody(json.DecodeError)
 }
 
+/// What a row is read for. A replay needs all that the model got.
+pub type Purpose {
+  Reading
+  Replaying
+}
+
+/// An error means a defect: only `encode` writes these rows.
+pub fn decode(kind: String, body: String) -> Result(Event, Unreadable) {
+  use decoder <- result.try(event_decoder(kind, Reading))
+  json.parse(body, decoder) |> result.map_error(UnreadableBody)
+}
+
+/// The event and its place in a batch. When `Replaying`, a reply without the field
+/// `reasoning` is refused.
 pub fn stored(
   kind: String,
   body: String,
-  replay: Bool,
-) -> Result(#(Event, Option(Member)), Nil) {
-  use event <- result.try(event_decoder(kind, replay))
+  purpose: Purpose,
+) -> Result(#(Event, Option(Member)), Unreadable) {
+  use event <- result.try(event_decoder(kind, purpose))
   let decoder = {
     use batch <- decode.optional_field(
       "batch",
@@ -117,19 +132,22 @@ pub fn stored(
     )
     decode.map(event, fn(event) { #(event, batch) })
   }
-  json.parse(body, decoder) |> result.replace_error(Nil)
+  json.parse(body, decoder) |> result.map_error(UnreadableBody)
 }
 
-fn event_decoder(kind: String, replay: Bool) -> Result(Decoder(Event), Nil) {
+fn event_decoder(
+  kind: String,
+  purpose: Purpose,
+) -> Result(Decoder(Event), Unreadable) {
   case kind {
     "system" -> Ok(text() |> decode.map(fn(text) { Said(System(text)) }))
     "user" -> Ok(text() |> decode.map(fn(text) { Said(User(text)) }))
-    "model_reply" -> Ok(reply(replay))
+    "model_reply" -> Ok(reply(purpose))
     "tool_result" -> Ok(tool_result())
     "checkpoint" -> Ok(change())
     "call_started" -> Ok(call_id() |> decode.map(CallStarted))
     "call_held" -> Ok(call_id() |> decode.map(CallHeld))
-    _ -> Error(Nil)
+    _ -> Error(UnknownKind(kind:))
   }
 }
 
@@ -141,7 +159,7 @@ fn call_id() -> Decoder(String) {
   decode.at(["call_id"], decode.string)
 }
 
-fn reply(replay: Bool) -> Decoder(Event) {
+fn reply(purpose: Purpose) -> Decoder(Event) {
   let call = {
     use id <- decode.field("id", decode.string)
     use name <- decode.field("name", decode.string)
@@ -150,9 +168,9 @@ fn reply(replay: Bool) -> Decoder(Event) {
   }
   use text <- decode.field("text", decode.string)
   // Old rows without reasoning can still be read, but not replayed.
-  let reasoning = case replay {
-    True -> decode.at(["reasoning"], decode.string)
-    False -> decode.optionally_at(["reasoning"], "", decode.string)
+  let reasoning = case purpose {
+    Replaying -> decode.at(["reasoning"], decode.string)
+    Reading -> decode.optionally_at(["reasoning"], "", decode.string)
   }
   use reasoning <- decode.then(reasoning)
   use tool_calls <- decode.field("tool_calls", decode.list(call))

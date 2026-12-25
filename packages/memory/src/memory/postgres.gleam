@@ -20,12 +20,15 @@ import pog
 import rights
 import storage
 
+/// The error of the driver as one of this module.
 pub fn query(
   result: Result(value, pog.QueryError),
 ) -> Result(value, ports.StoreError) {
   result.map_error(result, fn(error) { store_error(storage.failure(error)) })
 }
 
+/// A constraint is a defect here. Expected conflicts are handled by the
+/// queries.
 pub fn store_error(failure: storage.Failure) -> ports.StoreError {
   case failure {
     storage.Unavailable -> no_answer()
@@ -35,10 +38,12 @@ pub fn store_error(failure: storage.Failure) -> ports.StoreError {
   }
 }
 
+/// The database did not say whether it did its work.
 pub fn no_answer() -> ports.StoreError {
   ports.StoreUnavailable(detail: "no answer from the database")
 }
 
+/// The stage as its column holds it.
 pub fn stage(text: String) -> Result(domain.Stage, ports.StoreError) {
   case text {
     "empty" -> Ok(domain.Empty)
@@ -48,6 +53,7 @@ pub fn stage(text: String) -> Result(domain.Stage, ports.StoreError) {
   }
 }
 
+/// An `Error` rolls everything back.
 pub fn transaction(
   db: pog.Connection,
   run: fn(pog.Connection) -> Result(value, ports.StoreError),
@@ -55,6 +61,7 @@ pub fn transaction(
   storage.transaction(db, on_failure: store_error, run:)
 }
 
+/// The one answer for what does not exist and what the person may not see.
 pub fn not_found() -> ports.StoreError {
   ports.Refused(domain.NotFound)
 }
@@ -75,6 +82,7 @@ pub fn require_person(
     | Error(people.AttemptRefused)
     | Error(people.ProviderRefused(..))
     | Error(people.PersonDisabled)
+    | Error(people.AwaitingApproval)
     | Error(people.UnknownPerson)
     | Error(people.LocalUser) ->
       Error(ports.StoreDefect(detail: "unexpected refusal of people"))
@@ -97,14 +105,18 @@ pub fn require_member(
   |> result.map_error(rights_error)
 }
 
-/// Whether the rights let this person manage the team.
-pub fn manages(
+fn standing(
   db: pog.Connection,
   person: String,
   team: String,
-) -> Result(Bool, ports.StoreError) {
+) -> Result(domain.Standing, ports.StoreError) {
   rights.management(rights.in_transaction(db), person:)
-  |> result.map(fn(managed) { list.contains(managed.teams, team) })
+  |> result.map(fn(managed) {
+    case list.contains(managed.teams, team) {
+      True -> domain.Manager
+      False -> domain.PlainMember
+    }
+  })
   |> result.map_error(rights_error)
 }
 
@@ -141,8 +153,8 @@ pub fn lock_to_change(
       case found.rows {
         [] -> Error(not_found())
         [row, ..] -> {
-          use manages <- result.try(manages(tx, person, team))
-          domain.may_change(person, domain.Written(row.author), manages:)
+          use standing <- result.try(standing(tx, person, team))
+          domain.may_change(person, domain.Written(row.author), standing)
           |> result.map_error(ports.Refused)
           |> result.replace(row.text)
         }
@@ -151,6 +163,7 @@ pub fn lock_to_change(
   }
 }
 
+/// Holds a record of this person until the end of the transaction.
 pub fn lock_own(
   tx: pog.Connection,
   person: String,
@@ -232,6 +245,7 @@ pub fn log(
   |> result.map_error(store_error)
 }
 
+/// What the action log says about the place of a record.
 pub fn place_facts(place: domain.Place) -> List(#(String, String)) {
   case place {
     Some(team) -> [#("team", "team/" <> team)]

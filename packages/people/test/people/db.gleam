@@ -6,7 +6,7 @@ import gleam/bit_array
 import gleam/crypto
 import gleam/erlang/process.{type Subject}
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import people
 import people/attempt
 import people/db/sql
@@ -63,9 +63,17 @@ pub fn sign_in(
   store: people.Store,
   provider: people.Provider,
 ) -> Result(people.SignedIn, people.Refusal) {
+  sign_in_at(store, provider, people.Everybody(first_administrator: None))
+}
+
+pub fn sign_in_at(
+  store: people.Store,
+  provider: people.Provider,
+  door: people.Door,
+) -> Result(people.SignedIn, people.Refusal) {
   let attempt = people.new_attempt()
   let state = attempt.state(attempt)
-  people.sign_in_company(store, provider, attempt:, state:, code: "code")
+  people.sign_in_company(store, provider, door:, attempt:, state:, code: "code")
 }
 
 /// The browser of a signed-in person comes back with a background grant.

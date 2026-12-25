@@ -15,6 +15,7 @@ import rights
 import storage
 import wisp.{type Request, type Response}
 
+/// The teams that the caller may manage.
 pub fn index(
   _request: Request,
   context: Context,
@@ -22,18 +23,24 @@ pub fn index(
   _values: List(String),
 ) -> Response {
   case team_roles.management(context, person) {
-    Ok(rights.Management(teams:, creates_teams:)) ->
+    Ok(rights.Management(teams:, team_creation:)) -> {
+      let may_create = case team_creation {
+        rights.Permitted -> True
+        rights.NotPermitted -> False
+      }
       reply.ok(
         [
           #("teams", json.array(teams, json.string)),
-          #("may_create", json.bool(creates_teams)),
+          #("may_create", json.bool(may_create)),
         ],
         200,
       )
+    }
     Error(refusal) -> refuse(refusal)
   }
 }
 
+/// A new team under the name in the body.
 pub fn create(
   request: Request,
   context: Context,
@@ -51,6 +58,7 @@ pub fn create(
   }
 }
 
+/// The members of a team, whom it may add, and the changes of its roles.
 pub fn members(
   _request: Request,
   context: Context,
@@ -188,6 +196,7 @@ fn refuse_people(refusal: people.Refusal) -> Response {
     | people.AttemptRefused
     | people.ProviderRefused(_)
     | people.PersonDisabled
+    | people.AwaitingApproval
     | people.UnknownPerson
     | people.LocalUser
     | people.Failed(_) -> reply.defect("people: " <> string.inspect(refusal))

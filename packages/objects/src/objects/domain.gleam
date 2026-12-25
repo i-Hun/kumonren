@@ -26,14 +26,17 @@ pub fn is_name(text: String) -> Bool {
   }
 }
 
+/// Whether the content is the one that was named so.
 pub fn is_content(name: String, content: BitArray) -> Bool {
   string.starts_with(name, digest(content) <> "-")
 }
 
+/// SHA-256 as text.
 pub fn digest(content: BitArray) -> String {
   crypto.hash(crypto.Sha256, content) |> hex
 }
 
+/// In small letters.
 pub fn hex(bytes: BitArray) -> String {
   bit_array.base16_encode(bytes) |> string.lowercase
 }

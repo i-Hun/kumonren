@@ -6,7 +6,7 @@
 import gleam/http.{Get, Post}
 import gleam/json
 import gleam/list
-import gleam/option.{None}
+import gleam/option.{None, Some}
 import gleam/string
 import hub/agent_support
 import hub/api_session_support
@@ -24,10 +24,12 @@ import hub/openapi_event_calls
 import hub/openapi_file_calls
 import hub/openapi_key_calls
 import hub/openapi_memory_calls
+import hub/openapi_people_calls
 import hub/openapi_question_calls
 import hub/openapi_skill_calls
 import hub/openapi_skill_sharing_calls
 import hub/openapi_team_calls
+import hub/openapi_webhook_calls
 import hub/send_support
 import hub/support
 import rights
@@ -44,6 +46,7 @@ type Area {
   Sharing
   Skills
   Keys
+  Notifications
   /// Whatever no other area takes, so also an operation that nobody calls.
   Rest
 }
@@ -60,6 +63,7 @@ fn area(path: String) -> Area {
     "/api/v1/teams/" <> _ -> Teams
     "/api/v1/skills/{name}/access" | "/api/v1/skill-proposals" <> _ -> Sharing
     "/api/v1/skills" <> _ -> Skills
+    "/api/v1/keys/{id}/notifications" -> Notifications
     "/api/v1/keys" <> _ -> Keys
     _ -> Rest
   }
@@ -93,6 +97,10 @@ pub fn every_operation_on_keys_answers_as_described_test() -> Nil {
   walk(Keys)
 }
 
+pub fn every_operation_on_notifications_answers_as_described_test() -> Nil {
+  walk(Notifications)
+}
+
 pub fn every_other_operation_answers_as_described_test() -> Nil {
   walk(Rest)
 }
@@ -111,12 +119,14 @@ fn walk(wanted: Area) -> Nil {
     Sharing -> openapi_skill_sharing_calls.sharing_operation(of)
     Skills -> openapi_skill_calls.skill_operation(of)
     Keys -> openapi_key_calls.key_operation(of)
+    Notifications -> openapi_webhook_calls.webhook_operation(of)
     Rest -> other_operation(of)
   }
 }
 
 fn other_operation(of: Operation) -> Nil {
   case of.method, of.path {
+    _, "/api/v1/people" <> _ -> openapi_people_calls.people_operation(of)
     _, "/api/v1/sign-in" | _, "/api/v1/browser-session" | _, "/api/v1/me" ->
       openapi_browser_session_calls.session_operation(of)
     _, "/api/v1/agents" -> openapi_browser_session_calls.agents(of)
@@ -182,6 +192,7 @@ fn send_message(of: Operation) -> Nil {
     try(context, 404, with_agent(support.fresh("s"), "company/another")),
     try(context, 202, request),
     try(context, 202, request),
+    try(context, 412, openapi_calls.switch_model(path(session))),
     try(context, 409, message(session, "r-1", "Other")),
     try(
       broken.accept_fails(context, sessions.TurnIdReused),
@@ -198,7 +209,6 @@ fn send_message(of: Operation) -> Nil {
     ),
     try(context, 413, message(session, "r-3", string.repeat("a", 200_000))),
     try(context, 415, simulate.string_body(request, "Hello")),
-    // Without the required field of the schema.
     try(context, 422, openapi_calls.post(path(session), "r-3", [])),
     try(context, 422, message("a.b", "r-3", "Hello")),
     try(context, 422, message(session, "a.b", "Hello")),
@@ -372,7 +382,7 @@ fn read_board(of: Operation) -> Nil {
   let title = support.fresh("Open")
   tool([#("action", "add"), #("title", title), #("body", "Text")])
   let added = tool([#("action", "add"), #("title", "Closed")])
-  let assert Ok(id) = openapi.get(openapi.parse(added), ["task", "id"])
+  let assert Some(id) = openapi.get(openapi.parse(added), ["task", "id"])
   let assert openapi.Text(id) = id
   tool([#("action", "done"), #("task", id)])
   let board = openapi_calls.get("/api/v1/board")

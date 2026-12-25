@@ -7,6 +7,7 @@ import gleam/list
 import gleam/string
 import objects/domain
 
+/// A key of S3 and its region.
 pub type Key {
   Key(region: String, id: String, secret: String)
 }

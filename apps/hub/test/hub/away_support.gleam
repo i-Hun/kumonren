@@ -5,7 +5,7 @@ import gleam/bit_array
 import gleam/crypto
 import gleam/erlang/process.{type Subject}
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import hub/company_people
 import hub/context.{Context}
 import hub/mattermost/poller
@@ -73,6 +73,7 @@ pub fn sign_in(company: Company) -> String {
     people.sign_in_company(
       company.hub.context.people,
       provider(company, Yes),
+      door: people.Everybody(first_administrator: None),
       attempt:,
       state: people.attempt_state(attempt),
       code: "code",

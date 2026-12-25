@@ -1,0 +1,3 @@
+update delegation.split
+set closed_at = clock_timestamp()
+where lead_turn_id = $1 and closed_at is null;

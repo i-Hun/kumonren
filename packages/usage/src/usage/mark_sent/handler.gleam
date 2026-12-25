@@ -5,10 +5,12 @@ import gleam/result
 import usage/domain
 import usage/ports
 
+/// The request that is about to be sent.
 pub type Command {
   Command(request_id: String)
 }
 
+/// Only `Ok(Nil)` permits sending.
 pub fn handle(
   store: ports.Store,
   command: Command,

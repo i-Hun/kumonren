@@ -94,8 +94,7 @@ fn ask(
   openapi_calls.expect(memories.context, of, status, request)
 }
 
-/// No token, a browser without its form key where something changes, a database
-/// that is away and one without tables.
+/// No token, a database that is away and one without tables.
 fn failures(
   of: Operation,
   memories: Memories,
@@ -109,20 +108,21 @@ fn failures(
     use context <- broken.database_defect(memories.context)
     openapi_calls.expect(context, of, 500, request)
   }
-  let no_form_key = case of.method {
-    Get -> []
-    _ -> {
-      let request =
-        api_session_support.without_form_key(memories.context, request)
-      [ask(memories, of, 403, request)]
-    }
-  }
-  [
-    ask(memories, of, 401, openapi_calls.without_token(request)),
-    away,
-    defect,
-    ..no_form_key
-  ]
+  [ask(memories, of, 401, openapi_calls.without_token(request)), away, defect]
+}
+
+/// The same for an operation that changes something: a browser also needs the
+/// form key.
+fn changing(
+  of: Operation,
+  memories: Memories,
+  request: Request,
+) -> List(#(Int, String)) {
+  let without_key =
+    api_session_support.without_form_key(memories.context, request)
+  let refused = ask(memories, of, 403, without_key)
+  assert refused.1 == "{\"error\":\"invalid_form_key\"}"
+  [refused, ..failures(of, memories, request)]
 }
 
 /// The refusals of a body that every writing operation shares.
@@ -178,7 +178,7 @@ fn add(of: Operation, memories: Memories) -> Nil {
         ask(memories, of, 422, request(support.fresh("k"), " ")),
       ],
       bad_bodies(of, memories, request(key, "x"), "text"),
-      failures(of, memories, request(key, "x")),
+      changing(of, memories, request(key, "x")),
     ]),
   )
 }
@@ -198,14 +198,14 @@ fn correct(of: Operation, memories: Memories) -> Nil {
       [stored, hidden],
       [ask(memories, of, 422, with(mine, "text", ""))],
       bad_bodies(of, memories, mine, "text"),
-      failures(of, memories, mine),
+      changing(of, memories, mine),
     ]),
   )
 }
 
 fn delete(of: Operation, memories: Memories) -> Nil {
   let request = call(Delete, "memories/" <> memories.mine)
-  let failed = failures(of, memories, request)
+  let failed = changing(of, memories, request)
   let done = ask(memories, of, 200, request)
   let gone = ask(memories, of, 404, request)
   openapi_calls.covered(of, [done, gone, ..failed])
@@ -223,7 +223,7 @@ fn share(of: Operation, memories: Memories) -> Nil {
       [first, again],
       [ask(memories, of, 404, with(request, "team", support.fresh("t")))],
       bad_bodies(of, memories, request, "team"),
-      failures(of, memories, request),
+      changing(of, memories, request),
     ]),
   )
 }
@@ -345,14 +345,14 @@ fn correct_of_team(of: Operation, memories: Memories) -> Nil {
         ask(memories, of, 422, with(mine, "text", "")),
       ],
       bad_bodies(of, memories, mine, "text"),
-      failures(of, memories, mine),
+      changing(of, memories, mine),
     ]),
   )
 }
 
 fn delete_of_team(of: Operation, memories: Memories) -> Nil {
   let request = team_record(Delete, memories, own_copy(memories))
-  let failed = failures(of, memories, request)
+  let failed = changing(of, memories, request)
   let done = ask(memories, of, 200, request)
   openapi_calls.covered(of, [
     done,
