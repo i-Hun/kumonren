@@ -99,6 +99,21 @@
         }
       }
     },
+    "/api/v1/people/{id}/content": {
+      "delete": {
+        "summary": "An administrator deletes the content of a person for good: their conversations, memory, triggers, board, own skills, keys for MCP servers and, once no turn runs on it, their disk. The account, costs, the action log and cards of team boards stay. Shut them out first. A repeat finishes what was not done.",
+        "parameters": [{"$ref": "#/components/parameters/PersonId"}, {"$ref": "#/components/parameters/FormKey"}],
+        "responses": {
+          "200": {"description": "How many conversations were deleted now.", "content": {"application/json": {"schema": {"type": "object", "required": ["conversations"], "properties": {"conversations": {"type": "integer"}}, "additionalProperties": false}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"description": "invalid_form_key, forbidden", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_form_key", "forbidden"]}}, "additionalProperties": false}}}},
+          "404": {"description": "unknown_person", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_person"]}}, "additionalProperties": false}}}},
+          "409": {"description": "turns_running", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["turns_running"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/v1/audit": {
       "get": {
         "summary": "The action log, the newest first: all of it for an administrator, what is of their team for a lead. It holds codes and numbers, never a secret or a text of a person. Each reading is itself written into the log. Pages that follow next miss no entry and repeat none, whatever is written meanwhile.",
@@ -169,6 +184,22 @@
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "403": {"$ref": "#/components/responses/InvalidFormKey"},
           "404": {"description": "unknown_session", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session"]}}, "additionalProperties": false}}}},
+          "422": {"description": "invalid_session_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_session_id"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/sessions/{name}/content": {
+      "delete": {
+        "summary": "Delete the content of a conversation with the own agent for good: messages, answers, the journal, files, images, cards, questions and what the agent remembered in it. Costs and the action log stay. Running turns are asked to stop first. A repeat changes nothing.",
+        "parameters": [{"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/FormKey"}],
+        "responses": {
+          "204": {"description": "Deleted."},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
+          "404": {"description": "unknown_session", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session"]}}, "additionalProperties": false}}}},
+          "409": {"description": "turns_running", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["turns_running"]}}, "additionalProperties": false}}}},
           "422": {"description": "invalid_session_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_session_id"]}}, "additionalProperties": false}}}},
           "500": {"$ref": "#/components/responses/Failure"},
           "503": {"$ref": "#/components/responses/Unavailable"}
@@ -356,6 +387,22 @@
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "403": {"$ref": "#/components/responses/InvalidFormKey"},
           "404": {"description": "unknown_session", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session"]}}, "additionalProperties": false}}}},
+          "422": {"description": "invalid_session_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_session_id"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/teams/{team}/sessions/{name}/content": {
+      "delete": {
+        "summary": "Delete the content of a conversation with the agent of a team for good: messages, answers, the journal, files, images, cards, questions and what the agent remembered in it. Costs and the action log stay. Running turns are asked to stop first. A repeat changes nothing.",
+        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/FormKey"}],
+        "responses": {
+          "204": {"description": "Deleted."},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
+          "404": {"description": "unknown_session", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session"]}}, "additionalProperties": false}}}},
+          "409": {"description": "turns_running", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["turns_running"]}}, "additionalProperties": false}}}},
           "422": {"description": "invalid_session_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_session_id"]}}, "additionalProperties": false}}}},
           "500": {"$ref": "#/components/responses/Failure"},
           "503": {"$ref": "#/components/responses/Unavailable"}

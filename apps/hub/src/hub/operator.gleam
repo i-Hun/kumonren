@@ -1,7 +1,8 @@
 //// What whoever runs the installation does from the command line: to its people
 //// (`people`, `administrator ID`, `disable ID`, `enable ID`, `team ...`) and,
 //// through `hub/spending`, to their limits and spend; `audit [AFTER_ID]`
-//// prints the action log. `sandboxes` names the disks that a backup copies and
+//// prints the action log. `erase ID` deletes the content of a person
+//// (ADR-0103). `sandboxes` names the disks that a backup copies and
 //// `objects` its objects;
 //// `rights-now` and `restored` are those of `hub/restore`. The database password is
 //// the only right that is asked for.
@@ -14,11 +15,13 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/action_log
+import hub/erase
 import hub/first_administrator
 import hub/kept_objects
 import hub/maintenance
 import hub/people_list
 import hub/restore
+import hub/retention_setting
 import hub/shut_out
 import hub/spending
 import jobs
@@ -34,6 +37,8 @@ pub type Command {
   NameAdministrator(person_id: String)
   Disable(person_id: String)
   Enable(person_id: String)
+  /// The content of this person goes for good.
+  Erase(person_id: String)
   Spend(detail: SpendDetail)
   Limits
   /// `None` removes the limit.
@@ -78,6 +83,8 @@ pub type Failure {
   NotStored(storage.Failure)
   PersonRefused(people.Refusal)
   NotShutOut(shut_out.Failure)
+  /// Some of it may be erased already.
+  NotErased(erase.Failure)
   /// The person is unknown, waiting, disabled or has to sign in first.
   PersonNotActive
   RightsRefused(rights.Refusal)
@@ -102,6 +109,7 @@ pub fn parse(arguments: List(String)) -> Result(Command, ParseError) {
     ["administrator", person_id] -> Ok(NameAdministrator(person_id:))
     ["disable", person_id] -> Ok(Disable(person_id:))
     ["enable", person_id] -> Ok(Enable(person_id:))
+    ["erase", person_id] -> Ok(Erase(person_id:))
     ["spend"] -> Ok(Spend(detail: Totals))
     ["spend", "turns"] -> Ok(Spend(detail: EachTurn))
     ["limits"] -> Ok(Limits)
@@ -142,7 +150,8 @@ fn number(text: String) -> Result(Int, ParseError) {
   int.parse(text) |> result.replace_error(NotANumber(text))
 }
 
-/// The text to print. After an `Error` nothing has changed.
+/// The text to print. After an `Error` nothing has changed, except that `erase`
+/// may have done a part.
 pub fn run(db: pog.Connection, command: Command) -> Result(String, Failure) {
   case command {
     ListPeople -> people_list.list(db) |> result.map_error(PersonRefused)
@@ -158,6 +167,18 @@ pub fn run(db: pog.Connection, command: Command) -> Result(String, Failure) {
         person_id <> " may sign in now. This gives no role back.",
       )
       |> result.map_error(PersonRefused)
+    Erase(person_id:) -> {
+      let turns = sessions.postgres_turns(db)
+      erase.person(db, turns, person_id, by: audit.Installation)
+      |> result.map(fn(count) {
+        "erased "
+        <> person_id
+        <> ": "
+        <> int.to_string(count)
+        <> " conversations. A running hub removes their disk."
+      })
+      |> result.map_error(NotErased)
+    }
     Spend(detail: Totals) ->
       spending.report(db) |> result.map_error(SpendingFailed)
     Spend(detail: EachTurn) ->
@@ -189,7 +210,7 @@ pub fn run(db: pog.Connection, command: Command) -> Result(String, Failure) {
       |> result.map_error(SandboxesNotListed)
     Objects -> kept_objects.for_copy(db) |> result.map_error(ObjectsNotListed)
     Maintenance ->
-      maintenance.report(db, maintenance.tasks())
+      maintenance.report(db, maintenance.tasks(retention_setting.keep_all))
       |> result.map_error(RunsNotRead)
     RightsNow -> restore.rights_now(db) |> result.map_error(RestoreFailed)
     Restored(rights_file:) ->
@@ -322,6 +343,7 @@ pub fn failure_to_string(failure: Failure) -> String {
       string.inspect(failure)
     PersonRefused(refusal) -> shut_out.person_refusal(refusal)
     NotShutOut(failure) -> shut_out.failure_to_string(failure)
+    NotErased(failure) -> erase.failure_to_string(failure)
     PersonNotActive | AdministratorNotNamed(first_administrator.NotActive) ->
       "this person is unknown, waiting, disabled or has to sign in first"
     RightsRefused(refusal) -> string.inspect(refusal)

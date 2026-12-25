@@ -11,6 +11,7 @@ import gleam/result
 import pog
 import questions/domain
 import questions/postgres
+import questions/sql
 import storage
 
 /// What a turn wants to ask.
@@ -191,4 +192,14 @@ fn question(row: postgres.Stored) -> Question {
 
 fn invalid(rule: domain.Rule) -> Refusal {
   Invalid(rule.text)
+}
+
+/// Deletes the questions of these turns and their answers (ADR-0103).
+pub fn erase(
+  tx: pog.Connection,
+  turn_ids: List(String),
+) -> Result(Nil, storage.Failure) {
+  sql.erase_questions(tx, turn_ids)
+  |> result.replace(Nil)
+  |> result.map_error(storage.failure)
 }

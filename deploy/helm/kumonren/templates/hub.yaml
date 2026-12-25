@@ -141,6 +141,8 @@ spec:
                 secretKeyRef: {name: {{ .Values.secret | quote }}, key: LAUNCHER_TOKEN}
             {{- end }}
             - {name: KUMONREN_TURNS_PER_PERSON, value: {{ .Values.hub.turnsPerPerson | quote }}}
+            - {name: KUMONREN_KEEP_CONVERSATIONS_DAYS, value: {{ .Values.hub.keepConversationsDays | quote }}}
+            - {name: KUMONREN_KEEP_MEMORY_DAYS, value: {{ .Values.hub.keepMemoryDays | quote }}}
             {{- with .Values.hub.signIn }}
             {{- if not (kindIs "string" .firstAdministrator) }}
             {{- fail "hub.signIn.firstAdministrator must be a string: put it in quotes, or use --set-string" }}
