@@ -52,7 +52,7 @@ Personal fields are removed where data enters the model request, not in the answ
 
 ## Sign-in
 
-Company sign-in uses OIDC ([ADR-0081](adr/0081-one-provider-and-what-it-is-asked.md): `KUMONREN_OIDC_*`, `KUMONREN_GRANT_SECRET`, Helm `hub.signIn`). With `KUMONREN_ADMISSION=approval` newcomers wait for an administrator. Without a provider the browser takes `KUMONREN_TOKEN`. The browser holds a random secret, the database its digest. Sessions, provider checks and [work without a browser](adr/0022-background-start-check-and-revocation.md#work-without-a-browser-built-2026-12-24): [ADR-0022](adr/0022-background-start-check-and-revocation.md#browser-sessions-built-2026-12-23). People see only their own conversations ([ADR-0054](adr/0054-rights-of-a-person.md)).
+Company sign-in uses OIDC ([ADR-0081](adr/0081-one-provider-and-what-it-is-asked.md): `KUMONREN_OIDC_*`, `KUMONREN_GRANT_SECRET`, Helm `hub.signIn`). With `KUMONREN_ADMISSION=approval` newcomers wait for an administrator. SCIM directory: [ADR-0091](adr/0091-company-directory.md). Without a provider the browser takes `KUMONREN_TOKEN`. The browser holds a random secret, the database its digest. Sessions, provider checks and [work without a browser](adr/0022-background-start-check-and-revocation.md#work-without-a-browser-built-2026-12-24): [ADR-0022](adr/0022-background-start-check-and-revocation.md#browser-sessions-built-2026-12-23). People see only their own conversations ([ADR-0054](adr/0054-rights-of-a-person.md)).
 
 ## Agent loop
 

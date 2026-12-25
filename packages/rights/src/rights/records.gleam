@@ -14,6 +14,10 @@ import storage
 /// Who is written as the actor of a change that no person made.
 pub const installation = "installation"
 
+/// Who is written as the one who changed a role as the company directory says.
+/// In the action log it is the installation.
+pub const directory = "directory"
+
 /// The name of the entry for a new team.
 pub const team_created = "team.created"
 
@@ -82,7 +86,7 @@ fn entry(
   role: Option(domain.Role),
   outcome: audit.Outcome,
 ) -> audit.Action {
-  let actor = case by == installation {
+  let actor = case by == installation || by == directory {
     True -> audit.Installation
     False -> audit.Person(by)
   }

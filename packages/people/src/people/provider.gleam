@@ -46,6 +46,7 @@ pub fn provider(
   params params: List(#(String, String)),
   required_claim required_claim: Option(#(String, String)),
   grant_secret grant_secret: String,
+  seen seen: fn(Dict(String, String), String) -> Result(Nil, ports.Unrecorded),
 ) -> ports.Provider {
   let client =
     ffi.oidc_client(
@@ -70,7 +71,12 @@ pub fn provider(
     )
   }
   let said = fn(claims, subject, refresh_token) {
-    use Nil <- result.map(admitted(claims, required_claim))
+    use Nil <- result.try(admitted(claims, required_claim))
+    // Before the person is written: what is learnt here may shut them out.
+    use Nil <- result.map(
+      seen(claims, subject)
+      |> result.replace_error(ports.Unanswered("sign-in not recorded")),
+    )
     ports.Confirmed(subject:, name: name(claims), refresh_token:)
   }
   ports.Provider(
@@ -104,6 +110,19 @@ pub fn provider(
       })
     },
   )
+}
+
+/// What a company directory knows this person by: the value of `claim`, which
+/// for `sub` is the subject itself.
+pub fn directory_key(
+  claims: Dict(String, String),
+  claim: String,
+  subject: String,
+) -> Option(String) {
+  case claim {
+    "sub" -> Some(subject)
+    _ -> dict.get(claims, claim) |> option.from_result
+  }
 }
 
 /// A token without the claim that the installation asks for is one of somebody

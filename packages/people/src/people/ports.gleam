@@ -161,6 +161,11 @@ pub type Confirmed {
   Confirmed(subject: String, name: String, refresh_token: Option(String))
 }
 
+/// What was learnt about a person could not be kept.
+pub type Unrecorded {
+  Unrecorded
+}
+
 /// Only `Denied` says something about the person.
 pub type ProviderError {
   /// The provider said no.
