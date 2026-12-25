@@ -11,6 +11,7 @@ import tasks/domain
 import tasks/ports
 import tasks/postgres as shared
 
+/// By the number of the attempt.
 pub fn attempts(
   db: pog.Connection,
   board_id: String,

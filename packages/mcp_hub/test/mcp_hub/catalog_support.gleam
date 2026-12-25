@@ -76,6 +76,7 @@ pub fn keys(url: String) -> mcp_hub.Keys {
         False -> Ok([])
       }
     },
+    left: fn(_) { Ok([]) },
     keep: fn(_, _, _, _) { Ok(Nil) },
     age: fn(_) { Ok(ports.Fresh) },
     pause: fn() { Nil },
@@ -107,6 +108,12 @@ pub fn personal(text: String) -> String {
     \"scope\": \"mcp\"
   }",
   )
+}
+
+/// The same for people who press a button.
+pub fn by_button(text: String) -> String {
+  personal(text)
+  |> string.replace("\"scope\"", "\"connect_at_sign_in\": false, \"scope\"")
 }
 
 pub const mail =

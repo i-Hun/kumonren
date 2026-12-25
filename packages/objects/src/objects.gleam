@@ -134,7 +134,8 @@ pub fn read(bucket: Bucket, name: String) -> Result(BitArray, Failure) {
 }
 
 /// Which of these objects the bucket does not hold, whatever an earlier one does.
-/// Without any the earlier one may go, unless a hub still writes there.
+/// Without any the earlier one may go, unless it is this one, see
+/// `is_its_earlier`, or a hub still writes there.
 pub fn missing(
   bucket: Bucket,
   names: List(String),

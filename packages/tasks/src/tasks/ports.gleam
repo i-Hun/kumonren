@@ -4,6 +4,7 @@
 import gleam/option.{type Option}
 import tasks/domain
 
+/// Why the store did not do a step.
 pub type StoreError {
   /// A rule refused the call. Nothing was written.
   Refused(domain.Refusal)
@@ -13,6 +14,7 @@ pub type StoreError {
   StoreDefect(detail: String)
 }
 
+/// Each change decides under the lock of the task, by the rules of `domain`.
 pub type Store {
   Store(
     create: fn(domain.NewTask) -> Result(domain.Step, StoreError),

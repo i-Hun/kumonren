@@ -23,10 +23,12 @@ pub type Kept {
   Kept(sha256: String, media_type: String)
 }
 
+/// The media type comes from the bytes, not from the model.
 pub type Image {
   Image(media_type: String, content: BitArray)
 }
 
+/// Why no image was kept or found.
 pub type Refusal {
   /// Not a PNG, JPEG, WebP or GIF by its first bytes.
   NotAnImage
@@ -40,6 +42,7 @@ pub type Refusal {
 /// Bytes of one image.
 pub const byte_limit = domain.byte_limit
 
+/// Images of one turn.
 pub const turn_limit = domain.turn_limit
 
 /// Whether a text can be the name of an image.

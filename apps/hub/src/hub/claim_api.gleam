@@ -9,6 +9,7 @@ import gleam/json
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/access
+import hub/agent_powers
 import hub/context.{type Context}
 import hub/mcp/tools_api
 import hub/model_profile
@@ -59,6 +60,7 @@ pub fn claim(request: Request, context: Context) -> Response {
       case access.may_start_work(context, session_id) {
         Error(access.Unknown) -> reply.problem("try_again", 503)
         Error(access.NotActive) -> give_up("person_not_active")
+        Error(access.KeyEnded) -> give_up("key_ended")
         Ok(Nil) -> {
           use <- with_its_reports(context, turn_id, claim_number)
           // Without sandboxes, as with reports, the name is empty.
@@ -152,7 +154,7 @@ fn grant(
     [_, ..] -> #("compare_reports", [mcp_hub.read_tool])
   }
   let tools =
-    written_agent.granted(
+    agent_powers.granted(
       option.map(written, fn(written) { written.agent }),
       send.granted(context, tools),
       for_servers: tools_api.is_ours,
@@ -167,7 +169,7 @@ fn grant(
       tools:,
       written_agent: option.map(written, fn(written) { written.version }),
     )
-  let sandbox_name = case written_agent.has_sandbox(grant) {
+  let sandbox_name = case agent_powers.has_sandbox(grant) {
     True -> sandbox_name
     False -> ""
   }

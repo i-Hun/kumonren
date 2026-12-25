@@ -190,6 +190,8 @@ class Reply:
         self.headers = response.headers
         self.text = response.read().decode("utf-8", "replace")
         self.location = response.headers.get("location")
+        # A page that leads on by itself, as one of the hub on the way to a provider.
+        self.refresh = (response.headers.get("refresh") or "").removeprefix("0; url=")
         self.cookies = response.headers.get_all("set-cookie") or []
 
     def field(self, name):
@@ -267,8 +269,26 @@ class Browser:
             check((silent.location or "").startswith(f"{HUB}{path}?"),
                   f"the grant of {name} stopped at Keycloak: {silent.status}")
             reply = self.open(silent.location)
-        same((reply.status, reply.location), (303, "/"), f"the return of {name}")
+        same(reply.status, 303, f"the return of {name}")
+        # A hub without MCP servers leads straight to the first page.
+        self.accounts = self.pass_accounts(name) if reply.location != "/" else []
         return back
+
+    def pass_accounts(self, name):
+        """The hub leads the browser to the provider of each MCP server. Keycloak knows
+        the person already, so it shows no page."""
+        passed = []
+        while True:
+            page = self.open(f"{HUB}/login/accounts")
+            if page.status == 303:
+                same(page.location, "/", f"the end of the sign-in of {name}")
+                return passed
+            same(page.status, 200, f"the way of {name} to a provider")
+            back = self.follow(self.open(page.refresh))
+            check((back.location or "").startswith(f"{HUB}/connections/callback/"),
+                  f"Keycloak asked {name} again: {back.status}")
+            passed.append(urllib.parse.urlsplit(back.location).path.rpartition("/")[2])
+            same(self.open(back.location).location, "/login/accounts", "the way on")
 
     def is_in(self):
         """Whether the first page knows the person, or the status of a refusal."""

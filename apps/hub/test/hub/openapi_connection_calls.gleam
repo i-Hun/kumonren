@@ -26,7 +26,7 @@ pub fn connection_operation(of: Operation) -> Nil {
         shown,
         "{\"server\":\""
           <> hub.server
-          <> "\",\"description\":\"Customers\",\"connected\":false}",
+          <> "\",\"description\":\"Customers\",\"connected\":false,\"at_sign_in\":false}",
       )
     }
     Post, "/api/v1/connections/{server}" -> {

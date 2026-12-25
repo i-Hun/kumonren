@@ -11,6 +11,7 @@ import images/store
 import objects
 import pog
 
+/// Another turn with the same image does not count.
 pub fn find(
   db: pog.Connection,
   bucket: objects.Bucket,

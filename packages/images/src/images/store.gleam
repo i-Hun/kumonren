@@ -6,6 +6,7 @@ import objects
 import pog
 import storage
 
+/// The error of the driver as one of this module.
 pub fn query(
   result: Result(value, pog.QueryError),
 ) -> Result(value, StoreError) {

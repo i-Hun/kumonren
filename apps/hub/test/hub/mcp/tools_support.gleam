@@ -52,6 +52,12 @@ pub fn personal(text: String) -> String {
   )
 }
 
+/// The same for people who press a button.
+pub fn by_button(text: String) -> String {
+  personal(text)
+  |> string.replace("\"scope\":", "\"connect_at_sign_in\":false,\"scope\":")
+}
+
 /// The provider gives every person a key that holds for an hour.
 pub fn keys(db: pog.Connection) -> mcp_hub.Keys {
   let assert Ok(vault) = mcp_hub.vault(string.repeat("s", 32))

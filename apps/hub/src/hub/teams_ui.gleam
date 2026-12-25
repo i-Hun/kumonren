@@ -5,6 +5,7 @@
 //// One local user is the administrator that the hub names at its start: they see
 //// every team and may create one, and the only person to add is themself.
 
+import api_keys
 import audit
 import gleam/bool
 import gleam/dict
@@ -145,8 +146,13 @@ fn show(
     changes
     |> list.map(fn(change) { #(change.member, change) })
     |> dict.from_list
+  // The principal of a key is no person whom a lead could let in again. Their
+  // keys are on a page of their own.
   let members =
     dict.values(last)
+    |> list.filter(fn(change) {
+      api_keys.key_of_principal(change.member) == Error(Nil)
+    })
     |> list.filter_map(fn(change) {
       case change.role {
         Some(role) ->

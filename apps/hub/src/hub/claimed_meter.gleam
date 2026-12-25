@@ -1,6 +1,10 @@
-//// The meter of the model requests of a claimed turn, and who pays for them.
+//// The meter of a claimed turn: a model request is paid only while the claim
+//// lives, and counts for the owner of the session and their teams, and for the
+//// key of a program when one asked.
 
+import api_keys
 import gleam/list
+import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import hub/model_record
@@ -11,8 +15,7 @@ import pog
 import rights
 import sessions
 
-/// Admits a request only while the claim of the grant is the newest one.
-pub fn build(db: pog.Connection, grant: identity.Grant) -> models.Meter {
+pub fn meter(db: pog.Connection, grant: identity.Grant) -> models.Meter {
   let lock = fn(tx) { lock_for_model(tx, grant) }
   models.guarded_meter(
     db,
@@ -62,8 +65,9 @@ fn lock_for_model(
 }
 
 /// The accounts that a request of this session counts for: its owner and each
-/// of their teams at this moment. A session without an owner is the local
-/// user's, as in `hub/access`.
+/// of their teams at this moment, and the key of the program that has this
+/// conversation. A session without an owner is the local user's, as in
+/// `hub/access`.
 pub fn payers(
   tx: pog.Connection,
   session_id: String,
@@ -76,5 +80,11 @@ pub fn payers(
     use scopes <- result.map(rights.scopes(store, person:, action: rights.Use))
     ["person/" <> person, ..list.filter(scopes, string.starts_with(_, "team/"))]
   }
-  result.map_error(found, model_record.unknown_rights)
+  use people <- result.try(result.map_error(found, model_record.unknown_rights))
+  case api_keys.payer(tx, session_id:) {
+    Ok(None) -> Ok(people)
+    Ok(Some(payer)) -> Ok([api_keys.account(payer.key_id), ..people])
+    Error(api_keys.TryAgain) -> Error(models.meter_unavailable)
+    Error(api_keys.Failed(detail:)) -> Error(models.meter_refused(detail))
+  }
 }

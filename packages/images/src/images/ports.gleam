@@ -3,6 +3,7 @@
 
 import images/domain.{type Image}
 
+/// Why the store did not do a step.
 pub type StoreError {
   /// Not stored, or unknown. Safe to send again.
   StoreUnavailable

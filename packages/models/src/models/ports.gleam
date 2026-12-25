@@ -117,6 +117,7 @@ pub type MeterError {
   BudgetExhausted
   PersonLimitReached
   TeamLimitReached
+  KeyLimitReached
   TurnLimitReached
   TurnRequestsExhausted
   RequestIdReused
