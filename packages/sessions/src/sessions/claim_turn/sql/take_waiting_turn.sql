@@ -3,14 +3,37 @@
 -- its first claim, before that it is the one of its session. Without sandboxes
 -- ($1 is false) every turn has the empty name. A turn that began with it keeps
 -- it: sandboxes switched on later are for the next turn.
+--
+-- A conversation that has no files in the busy sandbox of its person does not
+-- wait for it: its new turn gets a sandbox of its own, while fewer than $2
+-- others of the person work so.
 select
   t.turn_id,
-  case when $1::bool
-    then coalesce(t.sandbox_name, s.sandbox_name)
-    else ''
-  end as sandbox_name
+  s.sandbox_name as main_sandbox,
+  chosen.name as sandbox_name
 from sessions.session s
 join sessions.turn t on t.session_id = s.session_id
+cross join lateral (
+  select case
+    when not $1::bool then ''
+    when t.sandbox_name is null and t.claim_key is null
+      and exists (
+        select 1 from sessions.turn busy
+        where busy.sandbox_name = s.sandbox_name and busy.sandbox_name <> ''
+          and busy.state = 'running' and busy.turn_id <> t.turn_id
+      )
+      and not exists (
+        select 1 from sessions.turn earlier
+        join sessions.sandbox_operation used on used.turn_id = earlier.turn_id
+        where earlier.session_id = t.session_id
+          and used.sandbox_name = s.sandbox_name and used.action = 'command'
+      )
+    then sessions.turn_sandbox(t.turn_id)
+    else coalesce(t.sandbox_name, s.sandbox_name)
+  end as name
+  -- Without this the planner would choose anew at every use of the name.
+  offset 0
+) chosen
 where t.state = 'running'
   and t.stop_requested_at is null
   and (t.claim_key is null or t.lease_expires_at <= clock_timestamp())
@@ -24,7 +47,7 @@ where t.state = 'running'
   -- Nothing blocks a turn without a sandbox.
   and (not $1::bool or t.sandbox_name = '' or not exists (
     select 1 from sessions.sandbox_operation pending
-    where pending.sandbox_name = coalesce(t.sandbox_name, s.sandbox_name)
+    where pending.sandbox_name = chosen.name
       and pending.finished_at is null
       and pending.turn_id <> t.turn_id
   ))
@@ -34,12 +57,16 @@ where t.state = 'running'
   and (not $1::bool or t.sandbox_name = '' or not exists (
     select 1 from sessions.turn busy
     where busy.state = 'running' and busy.turn_id <> t.turn_id
-      and (busy.sandbox_name = coalesce(t.sandbox_name, s.sandbox_name)
-        or (coalesce(t.sandbox_name, s.sandbox_name) = 'local'
+      and (busy.sandbox_name = chosen.name
+        or (chosen.name = 'local'
           and busy.sandbox_name is null and busy.claim_key is not null
           and busy.waiting_until is null
           and (t.claim_key is null or busy.lease_expires_at > clock_timestamp())))
   ))
+  -- The turns of a team have no person whose sandbox they stand beside.
+  and (chosen.name <> sessions.turn_sandbox(t.turn_id)
+    or s.sandbox_name = ':turn'
+    or sessions.turns_beside(s.sandbox_name, t.turn_id) < $2::int)
 order by t.created_at, t.turn_id
 limit 1
 for update of s skip locked;

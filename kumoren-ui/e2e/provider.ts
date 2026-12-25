@@ -45,6 +45,14 @@ function script(messages: Message[]): (string | Call)[] {
     if (results.length === 0) return [{ name: 'ask', arguments: choice }]
     return [`The tool said: ${textOf(results.at(-1)!)}`]
   }
+  // Fetches the file of the message and gives it back.
+  const file = /\[attached file (\w+): ([^,]+), /.exec(asked)
+  if (file && results.length === 0) return [{ name: 'get_file', arguments: { file: file[1]! } }]
+  if (file && results.length === 1) {
+    const path = `files/${file[1]!.slice(0, 12)}/${file[2]!}`
+    return [{ name: 'send_file', arguments: { path } }]
+  }
+  if (file) return ['Here is your file.']
   return [`You wrote: ${asked}`]
 }
 

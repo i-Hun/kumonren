@@ -259,6 +259,23 @@ pub fn nothing_follows_an_error_in_order_test() -> Nil {
   assert string.contains(told(hub), "3 calls, 2 of them with an error, 0 with")
 }
 
+/// The hub says that the calls depend on each other, whatever the model asked.
+pub fn a_plan_is_made_in_order_test() -> Nil {
+  let written = process.new_subject()
+  let fake = sandbox(three_calls, written)
+  let hub =
+    hub(fn(call) {
+      case field(call, "call_id") {
+        "call" -> Ok(#(200, "{\"state\":\"ready\",\"content\":\"in_order\"}"))
+        "call/1" -> done("{\"answer\":\"made\"}")
+        _ -> done("{\"error\":\"the check of the plan failed\"}")
+      }
+    })
+  assert run(hub, fake) == turn.Answered
+  assert list.map(sent(hub, "call_tool"), field(_, "call_id"))
+    == ["call/1", "call/2"]
+}
+
 pub fn a_long_list_is_made_in_its_order_test() -> Nil {
   let written = process.new_subject()
   let line = fn(number) {

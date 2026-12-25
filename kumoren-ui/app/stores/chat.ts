@@ -1,12 +1,14 @@
 import { defineStore } from 'pinia'
-import type { Address, Conversation, TurnEvent } from '~/types/chat'
+import type { Address, ChatFile, Conversation, TurnEvent } from '~/types/chat'
 import {
   answerCard,
   answerQuestion as sendAnswer,
+  listFiles,
   pathOf,
   readConversation,
   sendMessage,
   stopTurn,
+  uploadFile,
   type CardAnswer,
   type QuestionAnswer,
 } from '~/utils/conversationApi'
@@ -18,6 +20,12 @@ import { isLive } from '~/utils/turnState'
 import { useSessionStore } from '~/stores/session'
 
 const readAgainMs = 3000
+
+/** The hub has the same limit, but it may close the connection before it says so. */
+const maxFileBytes = 10_000_000
+const tooLarge = { ok: false, status: 413, code: 'file_too_large' } as const
+
+type Action = 'send' | 'attach' | 'stop' | 'approve' | 'deny' | 'answer'
 
 /** What belongs to one opened conversation, so that a late answer to another is dropped. */
 interface Visit {
@@ -37,6 +45,8 @@ interface Visit {
  */
 export const useChatStore = defineStore('chat', () => {
   const conversation = shallowRef<Conversation | null>(null)
+  /** All files of the open conversation. */
+  const files = shallowRef<ChatFile[]>([])
   /** The text of the reply that is being written. */
   const liveText = ref('')
   const connected = ref(true)
@@ -44,11 +54,15 @@ export const useChatStore = defineStore('chat', () => {
   /** Why the conversation shown may be old, and why the last action was not done. */
   const readProblem = ref<string | null>(null)
   const actionProblem = ref<string | null>(null)
-  const busy = ref<'send' | 'stop' | 'approve' | 'deny' | 'answer' | null>(null)
+  const busy = ref<Action | null>(null)
   /** Unsent texts, by the page they were written on. */
   const drafts = ref<Record<string, string>>({})
+  /** The files that go with the next message, by the conversation that keeps them. */
+  const attached = ref<Record<string, ChatFile[]>>({})
   /** The name that the next new conversation gets. */
   const nextName = ref(randomId())
+  /** The team whose agent gets it. Its words and files are kept too. */
+  const nextTeam = ref<string | null>(null)
   const outbox = createOutbox()
   let visit: Visit | null = null
   let liveRequest = ''
@@ -76,6 +90,7 @@ export const useChatStore = defineStore('chat', () => {
     clearTimeout(visit?.timer)
     visit = null
     conversation.value = null
+    files.value = []
     liveText.value = ''
     connected.value = true
     missing.value = false
@@ -87,7 +102,9 @@ export const useChatStore = defineStore('chat', () => {
   function forget() {
     close()
     drafts.value = {}
+    attached.value = {}
     nextName.value = randomId()
+    nextTeam.value = null
     outbox.clear()
   }
 
@@ -119,6 +136,7 @@ export const useChatStore = defineStore('chat', () => {
       missing.value = false
       readProblem.value = null
       follow(now)
+      await readFiles(now)
       return
     }
     if (read.status === 401) return
@@ -127,11 +145,22 @@ export const useChatStore = defineStore('chat', () => {
       readProblem.value = null
       // What was shown is not for this person any more.
       conversation.value = null
+      files.value = []
       follow(now)
     } else {
       readProblem.value = problemText(read)
     }
     if (mayRepeat(read.status)) readLater(now)
+  }
+
+  async function readFiles(now: Visit) {
+    const read = await listFiles(useHub(), now.address)
+    if (now !== visit) return
+    if (read.ok) files.value = read.data.files
+    else if (read.status !== 401) {
+      readProblem.value = problemText(read)
+      if (mayRepeat(read.status)) readLater(now)
+    }
   }
 
   function readLater(now: Visit) {
@@ -175,16 +204,48 @@ export const useChatStore = defineStore('chat', () => {
     liveText.value += event.text ?? ''
   }
 
+  /** The hub keeps the files at once. The next message names them. */
+  async function attach(address: Address, picked: File[]) {
+    if (busy.value !== null) return
+    const path = pathOf(address)
+    const [ofPerson, now] = [attached.value, visit]
+    for (const file of picked) {
+      if (visit !== now) return
+      const kept = await act<ChatFile>('attach', async () =>
+        file.size > maxFileBytes ? tooLarge : uploadFile(useHub(), address, file),
+      )
+      // After a sign-out the rest may not go in the name of the next person.
+      if (attached.value !== ofPerson) return
+      if (!kept.ok) {
+        // The files after it were not sent either.
+        if (actionProblem.value) actionProblem.value = `${file.name}: ${actionProblem.value}`
+        return
+      }
+      detach(address, kept.data.id)
+      attached.value[path] = [...(attached.value[path] ?? []), kept.data]
+    }
+  }
+
+  /** The next message goes without this file. */
+  function detach(address: Address, id: string) {
+    const path = pathOf(address)
+    attached.value[path] = (attached.value[path] ?? []).filter((file) => file.id !== id)
+  }
+
   /** `true` when the hub has stored the message. The text stays until then. */
   async function send(address: Address, text: string): Promise<boolean> {
     if (busy.value !== null) return false
     const path = pathOf(address)
-    const sent = await act('send', () =>
-      sendMessage(useHub(), address, text, outbox.keyFor(path, text)),
-    )
+    const ids = (attached.value[path] ?? []).map(({ id }) => id)
+    const key = outbox.keyFor(path, JSON.stringify([text, ...ids]))
+    const sent = await act('send', () => sendMessage(useHub(), address, text, ids, key))
     if (sent.ok) {
       outbox.drop(path)
-      if (address.name === nextName.value) nextName.value = randomId()
+      attached.value[path] = []
+      if (address.name === nextName.value) {
+        nextName.value = randomId()
+        nextTeam.value = null
+      }
     } else if (sent.code === 'idempotency_key_reused') {
       outbox.drop(path)
     }
@@ -211,10 +272,7 @@ export const useChatStore = defineStore('chat', () => {
     await act('answer', () => sendAnswer(useHub(), address, question))
   }
 
-  async function act(
-    what: 'send' | 'stop' | 'approve' | 'deny' | 'answer',
-    ask: () => Promise<Outcome<unknown>>,
-  ): Promise<Outcome<unknown>> {
+  async function act<T>(what: Action, ask: () => Promise<Outcome<T>>): Promise<Outcome<T>> {
     const now = visit
     busy.value = what
     actionProblem.value = null
@@ -230,6 +288,7 @@ export const useChatStore = defineStore('chat', () => {
 
   return {
     conversation,
+    files,
     liveText,
     liveTurn,
     connected,
@@ -238,11 +297,15 @@ export const useChatStore = defineStore('chat', () => {
     actionProblem,
     busy,
     drafts,
+    attached,
     nextName,
+    nextTeam,
     open,
     close,
     forget,
     refresh,
+    attach,
+    detach,
     send,
     stop,
     answer,

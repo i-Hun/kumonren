@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { begin, expect, signIn, test, write } from './fixtures'
 
 test.describe('sign-in', () => {
@@ -97,6 +98,30 @@ test('a refused letter is not sent', async ({ page }) => {
   await page.getByText(/\d+ steps, /).click()
   await expect(page.getByText('Denied by you: send')).toBeVisible()
   await expect(page.getByText('Approval used: send')).toHaveCount(0)
+})
+
+test('a file goes to the agent and comes back', async ({ page }) => {
+  // The first sandbox of the stack waits for its images.
+  test.setTimeout(300_000)
+  const content = Buffer.from([0, 255, 10, 13, 60, 98, 62])
+  await page.goto('/app/')
+  await signIn(page)
+  const choosing = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Attach files' }).click()
+  const chooser = await choosing
+  await chooser.setFiles({ name: 'отчёт.csv', mimeType: 'text/csv', buffer: content })
+  await expect(page.getByRole('button', { name: 'Remove отчёт.csv' })).toBeVisible()
+  await write(page, 'Look at this')
+
+  await expect(page.getByText('Here is your file.')).toBeVisible({ timeout: 240_000 })
+  await expect(page.getByRole('article').getByText('Look at this')).toBeVisible()
+  for (const side of ['Files of the message', 'Files from the agent']) {
+    const downloading = page.waitForEvent('download')
+    await page.getByRole('list', { name: side }).getByRole('link').click()
+    const download = await downloading
+    expect(download.suggestedFilename()).toBe('отчёт.csv')
+    expect(await readFile(await download.path())).toEqual(content)
+  }
 })
 
 test('Stop ends the turn', async ({ page }) => {

@@ -137,6 +137,55 @@ where turn_id = $1;
   |> pog.execute(db)
 }
 
+/// Lets the lease of an export run out.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn end_lease(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Lets the lease of an export run out.
+update audit.turn_export
+set next_at = now() - interval '1 second'
+where turn_id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A turn that ended so many minutes ago. The journal itself stamps only now.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn insert_ended_turn(
+  db: pog.Connection,
+  arg_1: String,
+  arg_2: Int,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- A turn that ended so many minutes ago. The journal itself stamps only now.
+with counter as (
+  insert into audit.turn_counter (turn_id, last_sequence, final_sequence)
+  values ($1, 1, 1)
+)
+insert into audit.event (turn_id, sequence, kind, facts, created_at)
+values ($1, 1, 'turn.done', '{}', now() - make_interval(mins => $2));
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.int(arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `read_counter` query
 /// defined in `./test/audit/sql/read_counter.sql`.
 ///
