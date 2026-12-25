@@ -24,6 +24,7 @@ pub fn find(path: List(String)) -> Result(Route, Nil) {
     []
     | ["login"]
     | ["login", "company"]
+    | ["login", "accounts"]
     | ["login", "background"]
     | ["logout"]
     | ["ask"]

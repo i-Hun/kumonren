@@ -3,6 +3,7 @@
 
 import approvals/domain
 
+/// Why the store did not do a step. None of them permits an action.
 pub type StoreError {
   /// A rule refused the call. Nothing was written.
   Refused(domain.Refusal)
@@ -13,6 +14,7 @@ pub type StoreError {
   StoreDefect(detail: String)
 }
 
+/// Each function decides and writes under the lock of the request.
 pub type Store {
   Store(
     request: fn(domain.Request) -> Result(Nil, StoreError),

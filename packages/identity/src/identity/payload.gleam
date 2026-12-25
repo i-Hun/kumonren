@@ -11,12 +11,21 @@ import identity/domain
 /// must require both: they keep a turn token apart from any other one.
 pub const issuer = "kumoren"
 
+/// What a turn token is for.
 pub const audience = "kumoren.turn"
 
+/// `expires_at` is in Unix seconds.
 pub type Payload {
   Payload(grant: domain.Grant, expires_at: Int)
 }
 
+/// Why the claims of a signed text are no payload of a turn token.
+pub type DecodeError {
+  NotAPayload(error: json.DecodeError)
+  OtherOrigin(issuer: String, audience: String)
+}
+
+/// JSON text that is still to be signed.
 pub fn encode(payload: Payload) -> String {
   let written_agent = case payload.grant.written_agent {
     Some(agent) -> [#("written_agent", json.string(agent))]
@@ -37,7 +46,8 @@ pub fn encode(payload: Payload) -> String {
   |> json.to_string
 }
 
-pub fn decode(text: String) -> Result(Payload, Nil) {
+/// Checks issuer and audience, not the time and not the fields of the grant.
+pub fn decode(text: String) -> Result(Payload, DecodeError) {
   let decoder = {
     use issued_by <- decode.field("iss", decode.string)
     use meant_for <- decode.field("aud", decode.string)
@@ -66,9 +76,13 @@ pub fn decode(text: String) -> Result(Payload, Nil) {
     ))
   }
   use #(origin, turn, session, claim, agent, model, use_of, expires_at) <- result.try(
-    json.parse(from: text, using: decoder) |> result.replace_error(Nil),
+    json.parse(from: text, using: decoder) |> result.map_error(NotAPayload),
   )
-  use <- bool.guard(origin != #(issuer, audience), Error(Nil))
+  let #(issued_by, meant_for) = origin
+  use <- bool.guard(
+    origin != #(issuer, audience),
+    Error(OtherOrigin(issuer: issued_by, audience: meant_for)),
+  )
   let grant =
     domain.Grant(
       turn_id: turn,

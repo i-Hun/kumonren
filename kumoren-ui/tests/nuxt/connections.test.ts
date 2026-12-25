@@ -7,8 +7,9 @@ import { hubStandIn, json, refused } from '../hubStandIn'
 const { navigate } = vi.hoisted(() => ({ navigate: vi.fn() }))
 mockNuxtImport('navigateTo', () => navigate)
 
-const crm = { server: 'crm', description: 'Customers', connected: false }
-const mail = { server: 'mail', description: 'Mail', connected: true }
+const crm = { server: 'crm', description: 'Customers', connected: false, at_sign_in: false }
+const mail = { server: 'mail', description: 'Mail', connected: true, at_sign_in: false }
+const git = { server: 'git', description: 'Code', connected: true, at_sign_in: true }
 
 /** A hub with these connections, for a person who is signed in. */
 function hub(connections: unknown[], begun = json({ address: 'https://login.example/allow' })) {
@@ -52,6 +53,17 @@ describe('connections', () => {
     await vi.waitFor(() => expect(to('DELETE', '/api/v1/connections/mail')).toHaveLength(1))
     // The page asks what is left.
     await vi.waitFor(() => expect(to('GET', '/api/v1/connections')).toHaveLength(2))
+  })
+
+  it('lets the person leave out what the next sign-in would connect', async () => {
+    hub([crm, { ...git, connected: false }])
+    const page = await mountSuspended(ConnectionsPage)
+    await vi.waitFor(() => expect(page.text()).toContain('Code'))
+
+    expect(page.text().match(/when you sign in the next time/g)).toHaveLength(1)
+    expect(page.find('button[aria-label="Connect git"]').exists()).toBe(true)
+    expect(page.find('button[aria-label="Leave out git"]').exists()).toBe(true)
+    expect(page.find('button[aria-label="Leave out crm"]').exists()).toBe(false)
   })
 
   it('says why nobody can connect', async () => {

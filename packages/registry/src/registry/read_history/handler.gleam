@@ -4,10 +4,12 @@ import gleam/result
 import registry/domain
 import registry/ports
 
+/// `scopes` are those in which the person may write.
 pub type Command {
   Command(scopes: List(String), scope: String, kind: domain.Kind, name: String)
 }
 
+/// A record that the caller may not see is `NotFound`.
 pub fn handle(
   store: ports.Store,
   command: Command,

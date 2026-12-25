@@ -1,6 +1,6 @@
 # ADR-0063: A person connects their account at an MCP server
 
-Status: accepted by the owner 2026-12-24.
+Status: accepted by the owner 2026-12-24. Since [ADR-0075](0075-one-sign-in-connects-every-account.md) a sign-in presses the button.
 
 ## Context
 With one key for everybody an agent sees what the key sees, not what the person may see, and a change carries no name. GitLab, Atlassian and others let each person allow an MCP client through OAuth.

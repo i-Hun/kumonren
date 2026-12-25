@@ -2599,7 +2599,7 @@ export interface paths {
                 503: components["responses"]["Unavailable"];
             };
         };
-        /** Forget the key of the person for an MCP server. The agent cannot call it for them any more. */
+        /** Forget the key of the person for an MCP server. The agent cannot call it for them until they connect it again. */
         delete: {
             parameters: {
                 query?: never;
@@ -4743,6 +4743,8 @@ export interface components {
             description: string;
             /** @description The person has given a key for it. False also when the server has moved since. */
             connected: boolean;
+            /** @description The hub connects the person each time they sign in. False after DELETE, until the person connects it again. */
+            at_sign_in: boolean;
         };
         SkillFile: {
             /** @description Relative to the skill. */

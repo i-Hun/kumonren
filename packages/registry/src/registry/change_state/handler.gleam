@@ -4,6 +4,8 @@ import gleam/result
 import registry/domain
 import registry/ports
 
+/// `sha256` is the text that the person saw, `scopes` where they may take this
+/// step.
 pub type Command {
   Command(
     scopes: List(String),
@@ -17,6 +19,7 @@ pub type Command {
   )
 }
 
+/// A repeat by the same person is `Repeated` and writes nothing.
 pub fn handle(
   store: ports.Store,
   command: Command,
