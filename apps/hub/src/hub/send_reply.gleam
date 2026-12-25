@@ -4,7 +4,7 @@ import gleam/json
 import hub/reply
 import wisp.{type Response}
 
-const unknown_text =
+pub const unknown_text =
   "outcome unknown: it may or may not have been done, and this call will not be sent again. Check what happened before you make a new one"
 
 /// The result of the call, which the model reads.
