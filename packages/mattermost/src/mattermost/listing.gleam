@@ -3,8 +3,42 @@
 
 import gleam/dict
 import gleam/dynamic/decode.{type Decoder}
+import gleam/int
 import gleam/list
 import gleam/option.{None}
+import gleam/result
+import mattermost/rest
+
+/// Asks who the bot is.
+pub fn me(base: String, token: String) -> fn() -> Result(String, rest.Failure) {
+  fn() {
+    rest.read(base <> "/users/me", token, decode.at(["id"], decode.string))
+  }
+}
+
+/// Lists the channels of the bot.
+pub fn all(
+  base: String,
+  token: String,
+  channel: fn(String, String, String, Int) -> c,
+) -> fn() -> Result(List(c), rest.Failure) {
+  fn() { rest.read(base <> "/users/me/channels", token, channels(channel)) }
+}
+
+/// Reads the posts of a channel changed since a time in milliseconds.
+pub fn since(
+  base: String,
+  token: String,
+  post: fn(String, String, String, String, Int, Int, List(f)) -> p,
+  file: fn(String, String, Int) -> f,
+) -> fn(String, Int) -> Result(List(p), rest.Failure) {
+  fn(channel_id, since_ms) {
+    // The id goes into the address.
+    use id <- result.try(rest.identifier(channel_id))
+    let path = "/channels/" <> id <> "/posts?since=" <> int.to_string(since_ms)
+    rest.read(base <> path, token, posts(post, file))
+  }
+}
 
 pub fn channels(
   channel: fn(String, String, String, Int) -> channel,

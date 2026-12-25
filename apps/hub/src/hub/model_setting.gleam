@@ -40,6 +40,25 @@ const context_tokens_maximum = 450_000
 /// The engine waits longer than this for the answer of the hub.
 const model_seconds_maximum = 600
 
+/// A lower limit would refuse every turn of this model. Gives the name of the
+/// setting that is too low and what it needs.
+pub fn limits(
+  model: Model,
+  prefix: String,
+  budget_micro: Int,
+) -> Result(Nil, #(String, Int)) {
+  let needed = models.smallest_request_micro(model.route)
+  use <- bool.guard(
+    budget_micro < needed,
+    Error(#("KUMONREN_BUDGET_MICRO", needed)),
+  )
+  use <- bool.guard(
+    model.turn_limit_micro < needed,
+    Error(#(prefix <> "TURN_LIMIT_MICRO", needed)),
+  )
+  Ok(Nil)
+}
+
 /// The memory service also needs to know which provider keys not to share.
 pub fn additional_prefixes(
   value: fn(String) -> String,

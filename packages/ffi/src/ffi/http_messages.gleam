@@ -47,7 +47,7 @@ pub type Answer(state) {
 }
 
 /// Time on top of the timeout for a fold that still works on the last bytes.
-const fold_grace_ms = 1000
+pub const fold_grace_ms = 1000
 
 /// Starts what `httpc` needs. Safe to call before every request.
 pub fn start() -> Result(Nil, application.Failure) {

@@ -23,6 +23,7 @@ import hub/model_profile.{type ModelProfile}
 import hub/model_setting.{type Model}
 import hub/objects_setting
 import hub/reports
+import hub/skill_source
 import hub/traces/settings as traces_settings
 import hub/transcription_setting
 import hub/turn_key_setting
@@ -84,6 +85,8 @@ pub type Config {
     autonomy: Autonomy,
     mattermost: Option(mattermost_settings.Settings),
     mcp: Option(mcp_settings.Settings),
+    /// Hosts besides the public ones that skills may be imported from.
+    skill_hosts: List(#(String, skill_source.Forge)),
     airflow: airflow.Servers,
     /// Where programs may hear of their turns, or nobody hears.
     webhooks: Option(webhooks.Settings),
@@ -214,6 +217,12 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use mcp <- result.try(
     mcp_settings.read(get, secrets) |> result.map_error(problem),
   )
+  use skill_hosts <- result.try(
+    skill_source.parse_hosts(
+      get("KUMONREN_SKILL_GIT_HOSTS") |> option.unwrap(""),
+    )
+    |> result.replace_error(Invalid("KUMONREN_SKILL_GIT_HOSTS")),
+  )
   use airflow <- result.try(
     airflow_setting.read(get) |> result.map_error(problem),
   )
@@ -294,6 +303,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     transcriber:,
     traces:,
     audit_url:,
+    skill_hosts:,
     bind:,
     port:,
   )
@@ -347,22 +357,13 @@ fn additional_models(
   |> result.map(list.reverse)
 }
 
-/// A lower limit would refuse every turn of this model.
 fn limits(
   model: Model,
   prefix: String,
   budget_micro: Int,
 ) -> Result(Nil, ConfigError) {
-  let needed = models.smallest_request_micro(model.route)
-  use <- bool.guard(
-    budget_micro < needed,
-    Error(TooLow("KUMONREN_BUDGET_MICRO", needed)),
-  )
-  use <- bool.guard(
-    model.turn_limit_micro < needed,
-    Error(TooLow(prefix <> "TURN_LIMIT_MICRO", needed)),
-  )
-  Ok(Nil)
+  model_setting.limits(model, prefix, budget_micro)
+  |> result.map_error(fn(low) { TooLow(low.0, low.1) })
 }
 
 fn within(
