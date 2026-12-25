@@ -11,8 +11,10 @@ import ffi/ed25519
 import ffi/grpc
 import ffi/grpc_server
 import ffi/http_messages
+import ffi/kept
 import ffi/oidc
 import ffi/queue
+import ffi/rsa
 import ffi/signal
 import gleam/dynamic
 import gleam/erlang/atom
@@ -49,6 +51,21 @@ pub const ed25519_sign = ed25519.sign
 /// Takes the message, the signature and the public key. A key of another length
 /// than 32 bytes verifies nothing.
 pub const ed25519_verify = ed25519.verify
+
+/// Takes the message, the signature, and the modulus and exponent of an RSA key
+/// as big-endian bytes. Whether the signature is `RS256` of the message.
+pub const rsa_verify_sha256 = rsa.verify_sha256
+
+/// Why `kept` has no text.
+pub type NotKept =
+  kept.NotKept
+
+/// Keeps a text in memory under a name, for all processes, until a time in
+/// milliseconds.
+pub const keep = kept.keep
+
+/// The text kept under a name and until when, unless that is over.
+pub const kept = kept.kept
 
 /// Sign-in at an OpenID Connect provider through `oidcc`.
 pub const oidc_start = oidc.start

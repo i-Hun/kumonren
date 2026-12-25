@@ -77,6 +77,10 @@
 #     of the Telegram bot (docs/adr/0093-telegram-direct-messages.md)
 #   KUMONREN_DISCORD_TOKEN   optional, without the other chats: the token of
 #     the bot of a Discord application (docs/adr/0097-discord-direct-messages.md)
+#   KUMONREN_TEAMS_APP_ID, KUMONREN_TEAMS_APP_PASSWORD,
+#     KUMONREN_TEAMS_TENANT_ID   optional, without the other chats, all three:
+#     the application of the bot of Teams (docs/adr/0099-teams-personal-chat.md).
+#     Microsoft has to reach the hub at /webhooks/teams over HTTPS.
 #   KUMONREN_WEBHOOK_HOSTS, KUMONREN_WEBHOOK_SECRET   optional: the hosts
 #     at which programs may hear of their turns. They need the second, one more such
 #     random value, for the signatures (docs/adr/0067-notifications-for-programs.md).
