@@ -1,0 +1,324 @@
+//// One yes for a plan: its calls go one by one, with the values of earlier
+//// answers, and only while every answer is what the plan expects.
+
+import approvals
+import gleam/erlang/process
+import gleam/int
+import gleam/json
+import gleam/list
+import gleam/option.{None, Some}
+import gleam/string
+import hub/context.{type Context, Context}
+import hub/mcp/tools_support.{type Hub, Breaks, Fails, Hub, Says}
+import hub/send_record
+import hub/send_support
+import hub/support.{type Turn}
+import mcp_hub
+import sessions
+
+const ready = #(200, "{\"state\":\"ready\",\"content\":\"in_order\"}")
+
+/// Every tool answers with this address and status.
+fn says(status: String) -> tools_support.Answers {
+  let text = "{\"url\":\"http://x/1\",\"status\":\"" <> status <> "\"}"
+  Says(
+    "\"result\":{\"content\":[{\"type\":\"text\",\"text\":"
+    <> json.to_string(json.string(text))
+    <> "}]}",
+  )
+}
+
+/// `drop` asks a person and `find` asks nobody.
+fn line(hub: Hub, tool: String, note: String, rest: String) -> String {
+  "{\"tool\":\""
+  <> hub.server
+  <> "/"
+  <> tool
+  <> "\",\"arguments\":{\"note\":\""
+  <> note
+  <> "\"}"
+  <> rest
+  <> "}"
+}
+
+/// A change, a check of what came of it and a message with the address.
+fn plan(hub: Hub) -> List(String) {
+  [
+    line(hub, "drop", "save", ""),
+    line(hub, "find", "tests", ",\"expect\":{\"/status\":\"good\"}"),
+    line(hub, "drop", "see LINK", ",\"with\":{\"LINK\":\"1/url\"}"),
+  ]
+}
+
+fn send(
+  context: Context,
+  turn: Turn,
+  id: String,
+  tool: String,
+  text: String,
+) -> #(Int, String) {
+  support.call(context, turn, turn.token, "send", "call", [
+    #("call_id", json.string(id)),
+    #("tool", json.string(tool)),
+    #("arguments", json.string(text)),
+    #("whole", json.bool(True)),
+  ])
+}
+
+fn allow(hub: Hub, turn: Turn, lines: List(String)) -> #(Int, String) {
+  send(hub.context, turn, "c1", "call_tools", string.join(lines, "\n"))
+}
+
+/// The call of one line, as the engine makes it.
+fn step(hub: Hub, turn: Turn, lines: List(String), number: Int) -> String {
+  let assert Ok(text) = list.drop(lines, number - 1) |> list.first
+  let id = "c1/" <> int.to_string(number)
+  send(hub.context, turn, id, "call_tool", text) |> send_support.content
+}
+
+/// The person answers the one question about this plan.
+fn decided(
+  hub: Hub,
+  lines: List(String),
+  decision: String,
+) -> #(String, Turn, String) {
+  let #(session, turn) = send_support.claimed(hub.context)
+  assert allow(hub, turn, lines) == send_support.waiting
+  let assert #(200, _) = send_support.wait(hub.context, turn)
+  let assert [card] = send_support.cards(hub.context, session)
+  let assert #(200, _) =
+    send_support.answer(hub.context, session, turn.id, card, decision)
+  #(session, send_support.resume(hub.context, session), card.arguments)
+}
+
+/// What the person allowed for one call, letter by letter.
+fn allowed(hub: Hub, turn: Turn, number: Int) -> option.Option(String) {
+  let id = send_record.request_id(turn.id, "c1/" <> int.to_string(number))
+  let assert Ok(found) = approvals.find_question(hub.db, id)
+  option.map(found, fn(question) { question.arguments })
+}
+
+const too_early = "not made: the call before it did not succeed"
+
+pub fn one_yes_carries_a_plan_to_its_end_test() -> Nil {
+  use hub <- tools_support.hub(says("good"))
+  let lines = plan(hub)
+  let #(session, turn, shown) = decided(hub, lines, "approve")
+  let drop = hub.server <> "/drop {\"note\":"
+  // The person sees the checks too, and where the address comes from.
+  assert shown
+    == "1. "
+    <> drop
+    <> "\"save\"}\n2. "
+    <> hub.server
+    <> "/find {\"note\":\"tests\"}\n   goes on only if /status of the answer is \"good\"\n3. "
+    <> drop
+    <> "\"see LINK\"}\n   LINK is /url of the answer to 1"
+  assert allow(hub, turn, lines) == ready
+  // The yes for the plan alone lets nothing go, and nothing goes before its turn.
+  assert allowed(hub, turn, 1) == None
+  assert step(hub, turn, lines, 3) == too_early
+  assert step(hub, turn, lines, 2) == too_early
+  assert tools_support.sends(hub) == 0
+  let first = step(hub, turn, lines, 1)
+  assert string.contains(first, "\"answer\"")
+  assert step(hub, turn, lines, 3) == too_early
+  assert string.contains(step(hub, turn, lines, 2), "\"answer\"")
+  let last = step(hub, turn, lines, 3)
+  assert string.contains(last, "\"answer\"")
+  assert allowed(hub, turn, 3) == Some("{\"note\":\"see http://x/1\"}")
+  assert tools_support.sends(hub) == 3
+  // An engine that starts again finds what was done and sends nothing.
+  assert allow(hub, turn, lines) == ready
+  assert step(hub, turn, lines, 1) == first
+  assert step(hub, turn, lines, 3) == last
+  assert tools_support.sends(hub) == 0
+  assert send_support.cards(hub.context, session) == []
+}
+
+pub fn a_failed_check_stops_the_plan_test() -> Nil {
+  use hub <- tools_support.hub(says("bad"))
+  let lines = plan(hub)
+  let #(_, turn, _) = decided(hub, lines, "approve")
+  assert allow(hub, turn, lines) == ready
+  let _ = step(hub, turn, lines, 1)
+  assert step(hub, turn, lines, 2)
+    == "{\"error\":\"the check of the plan failed: /status is \\\"bad\\\" and not \\\"good\\\"\"}"
+  assert step(hub, turn, lines, 3) == too_early
+  assert allowed(hub, turn, 3) == None
+  assert tools_support.sends(hub) == 2
+}
+
+pub fn an_error_of_a_tool_stops_the_plan_test() -> Nil {
+  use hub <- tools_support.hub(Says(
+    "\"result\":{\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"no\"}]}",
+  ))
+  let lines = plan(hub)
+  let #(_, turn, _) = decided(hub, lines, "approve")
+  assert allow(hub, turn, lines) == ready
+  assert step(hub, turn, lines, 1) == "{\"error\":\"the tool failed: no\"}"
+  assert step(hub, turn, lines, 2) == too_early
+}
+
+/// Nobody knows whether the first call was made, so the second one waits for a
+/// new plan.
+pub fn an_unknown_outcome_stops_the_plan_test() -> Nil {
+  use hub <- tools_support.hub(Breaks)
+  let lines = plan(hub)
+  let #(_, turn, _) = decided(hub, lines, "approve")
+  assert allow(hub, turn, lines) == ready
+  assert string.starts_with(step(hub, turn, lines, 1), "outcome unknown")
+  assert step(hub, turn, lines, 2) == too_early
+  assert string.starts_with(step(hub, turn, lines, 1), "outcome unknown")
+  assert tools_support.sends(hub) == 1
+}
+
+pub fn a_call_that_was_not_sent_stops_the_plan_test() -> Nil {
+  use hub <- tools_support.hub(Fails("no"))
+  let lines = plan(hub)
+  let #(_, turn, _) = decided(hub, lines, "approve")
+  assert allow(hub, turn, lines) == ready
+  assert string.starts_with(step(hub, turn, lines, 1), "not sent")
+  assert step(hub, turn, lines, 2) == too_early
+}
+
+pub fn a_no_lets_nothing_of_the_plan_go_test() -> Nil {
+  use hub <- tools_support.hub(says("good"))
+  let lines = plan(hub)
+  let #(_, turn, _) = decided(hub, lines, "deny")
+  assert string.contains(
+    send_support.content(allow(hub, turn, lines)),
+    "the person denied",
+  )
+  // Nor for an engine that goes on.
+  assert string.contains(step(hub, turn, lines, 1), "no yes that still counts")
+  assert tools_support.sends(hub) == 0
+}
+
+fn step_waits(hub: Hub, turn: Turn, lines: List(String), number: Int) -> Bool {
+  let assert Ok(text) = list.drop(lines, number - 1) |> list.first
+  let id = "c1/" <> int.to_string(number)
+  send(hub.context, turn, id, "call_tool", text) == send_support.waiting
+}
+
+pub fn another_line_gets_no_yes_test() -> Nil {
+  use hub <- tools_support.hub(says("good"))
+  let lines = plan(hub)
+  let #(_, turn, _) = decided(hub, lines, "approve")
+  assert allow(hub, turn, lines) == ready
+  let other = [line(hub, "drop", "all", "")]
+  assert step(hub, turn, other, 1)
+    == "not made: the file has changed since the plan was made"
+  assert tools_support.sends(hub) == 0
+}
+
+pub fn a_stopped_turn_makes_no_more_of_the_plan_test() -> Nil {
+  use hub <- tools_support.hub(says("good"))
+  let lines = plan(hub)
+  let #(session_id, turn, _) = decided(hub, lines, "approve")
+  assert allow(hub, turn, lines) == ready
+  assert string.contains(step(hub, turn, lines, 1), "good")
+  assert string.contains(step(hub, turn, lines, 2), "good")
+  let assert Ok(_) =
+    sessions.stop_turn(hub.context.turns, session_id:, turn_id: turn.id)
+  let assert Ok(text) = list.last(lines)
+  let assert #(409, _) = send(hub.context, turn, "c1/3", "call_tool", text)
+  assert tools_support.sends(hub) == 2
+}
+
+/// The yes lasts as long as the question could, from the answer on.
+pub fn an_old_yes_stops_the_plan_test() -> Nil {
+  use whole <- tools_support.hub(says("good"))
+  let hub = Hub(..whole, context: Context(..whole.context, approval_seconds: 1))
+  let lines = plan(hub)
+  let #(_, turn, _) = decided(hub, lines, "approve")
+  assert allow(hub, turn, lines) == ready
+  process.sleep(1100)
+  assert string.contains(step(hub, turn, lines, 1), "no yes that still counts")
+  assert tools_support.sends(hub) == 0
+}
+
+pub fn a_plan_that_cannot_be_made_asks_nobody_test() -> Nil {
+  use hub <- tools_support.hub(says("good"))
+  let #(_, turn) = send_support.claimed(hub.context)
+  let said = fn(lines) { send_support.content(allow(hub, turn, lines)) }
+  assert string.contains(
+    said([
+      line(hub, "find", "page", ""),
+      line(hub, "drop", "to LINK", ",\"with\":{\"LINK\":\"1/url\"}"),
+    ]),
+    "comes from a call that asks nobody",
+  )
+  assert string.contains(
+    said([line(hub, "drop", "a", ",\"expects\":{\"/status\":\"good\"}")]),
+    "line 1 must be",
+  )
+  // What a person cannot see in a check is not shown to them.
+  assert string.contains(
+    said([line(hub, "drop", "a", ",\"expect\":{\"/a\\u200b\":\"good\"}")]),
+    "invisible",
+  )
+}
+
+/// What cannot be taken back is no part of a plan, not even alone.
+pub fn a_tool_that_asks_alone_is_in_no_plan_test() -> Nil {
+  use hub <- tools_support.hub(says("good"))
+  tools_support.publish(hub, tools_support.text("ask_alone"))
+  let #(_, turn) = send_support.claimed(hub.context)
+  assert string.contains(
+    send_support.content(
+      allow(hub, turn, [
+        line(hub, "drop", "a", ",\"expect\":{\"/status\":\"good\"}"),
+      ]),
+    ),
+    "/drop cannot be taken back",
+  )
+}
+
+/// A tool that begins to ask alone while the plan runs asks for itself.
+pub fn a_yes_for_a_plan_is_none_for_a_tool_that_asks_alone_now_test() -> Nil {
+  use hub <- tools_support.hub(says("good"))
+  let lines = plan(hub)
+  let #(_, turn, _) = decided(hub, lines, "approve")
+  assert allow(hub, turn, lines) == ready
+  tools_support.publish(hub, tools_support.text("ask_alone"))
+  assert step_waits(hub, turn, lines, 1)
+  assert tools_support.sends(hub) == 0
+}
+
+/// What was done counts also when the server is gone.
+pub fn a_finished_call_is_told_without_its_server_test() -> Nil {
+  use hub <- tools_support.hub(says("good"))
+  let lines = plan(hub)
+  let #(_, turn, _) = decided(hub, lines, "approve")
+  assert allow(hub, turn, lines) == ready
+  let first = step(hub, turn, lines, 1)
+  let second = step(hub, turn, lines, 2)
+  let switch = fn(enabled) {
+    mcp_hub.switch_server(
+      mcp_hub.catalog(hub.db),
+      scope: "company",
+      name: hub.server,
+      enabled:,
+      person: "local",
+    )
+  }
+  let assert Ok(Nil) = switch(False)
+  assert step(hub, turn, lines, 1) == first
+  assert step(hub, turn, lines, 2) == second
+  assert string.contains(step(hub, turn, lines, 3), "no such tool")
+}
+
+pub fn a_plan_that_only_reads_needs_nobody_test() -> Nil {
+  use hub <- tools_support.hub(says("good"))
+  let #(_, turn) = send_support.claimed(hub.context)
+  let lines = [
+    line(hub, "find", "a", ""),
+    line(hub, "find", "b LINK", ",\"with\":{\"LINK\":\"1/url\"}"),
+  ]
+  assert allow(hub, turn, lines) == ready
+  assert step(hub, turn, lines, 2) == too_early
+  assert string.contains(step(hub, turn, lines, 1), "\"answer\"")
+  assert string.contains(step(hub, turn, lines, 2), "\"answer\"")
+  assert tools_support.sends(hub) == 2
+}

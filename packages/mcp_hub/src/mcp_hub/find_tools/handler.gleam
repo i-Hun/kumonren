@@ -100,7 +100,7 @@ fn describe(
   Found(
     reference: catalog.reference(entry.name, tool.name),
     description:,
-    asks: tool.mode == catalog.Ask,
+    asks: catalog.asks(tool),
     not_connected:,
   )
 }

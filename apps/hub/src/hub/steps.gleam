@@ -152,7 +152,8 @@ fn not_read(failure: storage.Failure) -> Response {
   }
 }
 
-fn code(event: audit.Event, name: String) -> Result(String, Nil) {
+/// A fact that is an identifier or a code.
+pub fn code(event: audit.Event, name: String) -> Result(String, Nil) {
   case dict.get(event.facts, name) {
     Ok(audit.Code(value)) -> Ok(value)
     Ok(audit.Number(_)) | Error(Nil) -> Error(Nil)
@@ -220,7 +221,7 @@ fn tool_outcome(
 }
 
 /// The request number in `TURN/model-N` or in a later attempt `TURN/model-N/K`.
-fn reply_number(request_id: String) -> Option(Int) {
+pub fn reply_number(request_id: String) -> Option(Int) {
   case string.split(request_id, "/") {
     [_, "model-" <> number, ..] -> option.from_result(int.parse(number))
     _ -> None

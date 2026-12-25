@@ -107,7 +107,7 @@ fn is_connected(hub: Hub, person: Person) -> Bool {
         <> server
         <> ",\"description\":\"Customers\",\"connected\":"
         <> connected
-        <> "}",
+        <> ",",
     )
   }
   assert with("true") != with("false") as shown

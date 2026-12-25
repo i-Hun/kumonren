@@ -41,7 +41,7 @@ Sources: Omnara [built-in.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a
 | Tool definitions loaded on demand | yes | partial | no | #293 | t_43223d61 |
 | Many tool calls from a script with one approval | partial | no | no | #316 | t_3ad30a05 |
 | Remote MCP servers with access control | yes | yes | yes | — | — |
-| MCP call in the person's own name | no | yes | no | #226 | t_b92957a0 |
+| MCP call in the person's own name | no | yes | yes | #226 | t_b92957a0 |
 | Work with code in GitLab | no | no | no | #247 | t_22a05e10 |
 | Work with code on GitHub | yes | yes | no | #291 | t_1a0c17e2 |
 

@@ -75,6 +75,7 @@ pub type Refusal {
   BudgetExhausted
   PersonLimitReached
   TeamLimitReached
+  KeyLimitReached
   TurnLimitReached
   TurnRequestsExhausted
   RequestIdReused
@@ -361,6 +362,7 @@ fn meter_refusal(error: ports.MeterError) -> Refusal {
     ports.BudgetExhausted -> BudgetExhausted
     ports.PersonLimitReached -> PersonLimitReached
     ports.TeamLimitReached -> TeamLimitReached
+    ports.KeyLimitReached -> KeyLimitReached
     ports.TurnLimitReached -> TurnLimitReached
     ports.TurnRequestsExhausted -> TurnRequestsExhausted
     ports.RequestIdReused -> RequestIdReused
@@ -379,6 +381,7 @@ fn settle_failure(error: ports.MeterError) -> HoldReason {
     ports.BudgetExhausted -> NotRecorded(detail: "budget exhausted")
     ports.PersonLimitReached -> NotRecorded(detail: "person limit reached")
     ports.TeamLimitReached -> NotRecorded(detail: "team limit reached")
+    ports.KeyLimitReached -> NotRecorded(detail: "key limit reached")
     ports.TurnLimitReached -> NotRecorded(detail: "turn limit reached")
     ports.TurnRequestsExhausted ->
       NotRecorded(detail: "turn requests exhausted")

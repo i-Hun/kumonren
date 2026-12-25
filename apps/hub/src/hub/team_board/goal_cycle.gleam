@@ -1,7 +1,7 @@
 //// One step of a goal: wait for the turn of the current cycle, check its
 //// result, then finish the card, block it or send the next cycle.
 ////
-//// No progress, written down in advance (ADR-0072): a command gives the same
+//// No progress, written down in advance (ADR-0076): a command gives the same
 //// exit code and output in 3 cycles in a row; without a command the result of
 //// the executor is the same as that of the cycle before.
 
@@ -316,6 +316,8 @@ fn send(
         tasks.NeedsInput,
         "goal: the member who started it may not work here any more",
       )
+    Error(access.KeyEnded) ->
+      block(run, tasks.NeedsInput, "goal: the key of its program has ended")
     Ok(Nil) -> {
       let text = verdict.message(run.goal, number, judged)
       // Read now: the starter may have written while the judge was asked.

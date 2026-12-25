@@ -4,6 +4,7 @@ import approvals/domain
 import approvals/ports
 import gleam/result
 
+/// The question as it came. `handle` checks it when there is somebody to ask.
 pub type Command {
   Command(
     mode: domain.Mode,

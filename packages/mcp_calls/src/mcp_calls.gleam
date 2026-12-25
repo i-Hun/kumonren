@@ -16,8 +16,11 @@ import mcp_calls/call_tool/handler as call_tool
 import mcp_calls/call_tool/reply
 import mcp_calls/keep_call/handler as keep_call
 import mcp_calls/keep_call/postgres
+import mcp_calls/keep_plan/handler as keep_plan
+import mcp_calls/keep_plan/postgres as steps
 import mcp_calls/open_address/handler as open_address
 import mcp_calls/output_schema
+import mcp_calls/plan
 import mcp_calls/ports
 import mcp_calls/read_server/handler as read_server
 import mcp_calls/read_server/http
@@ -62,10 +65,88 @@ pub fn read_call(text: String) -> Result(#(String, String), Nil) {
   arguments.read_call(text)
 }
 
+/// A line of a list of calls. In a plan it may take values from the answers of
+/// earlier lines and say what its own answer must hold.
+pub type Line =
+  plan.Line
+
 /// Reads a list of calls, one on each line that is not blank, each as `read_call`
-/// does. An error is the number of the first line that is not a call.
-pub fn read_calls(text: String) -> Result(List(#(String, String)), Int) {
-  arguments.read_calls(text)
+/// does. The error says which line is wrong.
+pub fn read_lines(text: String) -> Result(List(Line), String) {
+  plan.read(text)
+}
+
+/// Whether the lines depend on each other. Then they go one at a time.
+pub fn is_plan(lines: List(Line)) -> Bool {
+  plan.is_plan(lines)
+}
+
+/// Says why a plan cannot be made. `asks` tells which tools ask a person.
+pub fn check_plan(
+  lines: List(Line),
+  asks asks: fn(String) -> Bool,
+) -> Result(Nil, String) {
+  plan.check(lines, asks)
+}
+
+/// What a person reads of a line: the call, where its values come from and what
+/// it expects.
+pub fn show_line(line: Line) -> String {
+  plan.show(line)
+}
+
+pub fn keep_plan(
+  db: pog.Connection,
+  turn_id turn_id: String,
+  list_id list_id: String,
+  lines lines: List(Line),
+) -> Result(Nil, Refusal) {
+  keep_plan.keep(steps.steps(db), turn_id, list_id, lines)
+  |> result.map_error(refusal)
+}
+
+/// What may be done now with a line, whose `text` is the one of the file.
+pub type NextLine {
+  /// It belongs to no plan.
+  Free
+  /// It may go with these arguments, every value in its place.
+  Go(arguments: String)
+  /// It may not go any more.
+  Stopped(why: String)
+}
+
+pub fn next_line(
+  db: pog.Connection,
+  turn_id turn_id: String,
+  list_id list_id: String,
+  number number: Int,
+  text text: String,
+) -> Result(NextLine, Refusal) {
+  keep_plan.Place(turn_id:, list_id:, number:)
+  |> keep_plan.next(steps.steps(db), _, text)
+  |> result.map(fn(next) {
+    case next {
+      keep_plan.Free -> Free
+      keep_plan.Go(arguments:) -> Go(arguments:)
+      keep_plan.Stopped(why:) -> Stopped(why:)
+    }
+  })
+  |> result.map_error(refusal)
+}
+
+/// Ends a line with the answer of its tool, so that the next one may go. The inner
+/// error says what the answer does not hold, and then none may.
+pub fn finish_line(
+  db: pog.Connection,
+  turn_id turn_id: String,
+  list_id list_id: String,
+  number number: Int,
+  text text: String,
+  answer answer: String,
+) -> Result(Result(Nil, String), Refusal) {
+  keep_plan.Place(turn_id:, list_id:, number:)
+  |> keep_plan.finish(steps.steps(db), _, text, answer)
+  |> result.map_error(refusal)
 }
 
 /// The id of a call that `call_tool` made and its arguments, as `read_call`
@@ -115,8 +196,8 @@ pub fn call_tool(
 
 /// Asks a server for its tools and writes the text that would offer them, which
 /// a person reads and then publishes. A tool asks a person each time unless the
-/// server says that it only reads. `key` is the header with its key. The error
-/// says what is wrong.
+/// server says that it only reads, and alone when it says that it destroys. `key`
+/// is the header with its key. The error says what is wrong.
 pub fn read_server(
   url url: String,
   key key: List(#(String, String)),

@@ -8,6 +8,7 @@ import gleam/json
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
+import hub/claimed_meter
 import hub/context.{type Context} as hub
 import hub/model_record
 import hub/team_board/cycles
@@ -67,7 +68,7 @@ pub fn ask(
         models.complete(
           models.guarded_meter(
             context.db,
-            hub.payers(_, session_id),
+            claimed_meter.payers(_, session_id),
             model_record.admitted(_, grant),
             model_record.refused(context.db, grant, _),
           ),
@@ -106,6 +107,7 @@ pub fn ask(
         | Error(models.BudgetExhausted as refusal)
         | Error(models.PersonLimitReached as refusal)
         | Error(models.TeamLimitReached as refusal)
+        | Error(models.KeyLimitReached as refusal)
         | Error(models.TurnLimitReached as refusal)
         | Error(models.TurnRequestsExhausted as refusal)
         | Error(models.RequestIdReused as refusal)
@@ -131,6 +133,7 @@ fn code(refusal: models.Refusal) -> String {
     models.BudgetExhausted -> "budget_exhausted"
     models.PersonLimitReached -> "person_limit_reached"
     models.TeamLimitReached -> "team_limit_reached"
+    models.KeyLimitReached -> "key_limit_reached"
     models.TurnLimitReached -> "turn_limit_reached"
     models.TurnRequestsExhausted -> "turn_request_limit_reached"
     models.RequestIdReused -> "idempotency_key_reused"

@@ -4,11 +4,13 @@
 //// No transaction is open here: each call of a module ends its own before it
 //// returns.
 
+import gleam/bool
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/access
+import hub/agent_powers
 import hub/context.{type Context}
 import hub/goal_check
 import hub/mcp/tools_api
@@ -60,6 +62,7 @@ pub fn claim(request: Request, context: Context) -> Response {
       case access.may_start_work(context, session_id) {
         Error(access.Unknown) -> reply.problem("try_again", 503)
         Error(access.NotActive) -> give_up("person_not_active")
+        Error(access.KeyEnded) -> give_up("key_ended")
         Ok(Nil) -> {
           use <- with_its_reports(context, turn_id, claim_number)
           // Without sandboxes, as with reports, the name is empty.
@@ -119,6 +122,25 @@ fn give_up(
   }
 }
 
+/// Whose files the turn finds in its sandbox. The engine tells the model: `kept`
+/// is the disk of the person, `one_turn` the empty one of a team agent, and with
+/// `main_busy` another conversation works on the disk of the person.
+fn home_of(
+  context: Context,
+  session_id: String,
+  turn_id: String,
+  sandbox_name: String,
+  next: fn(String) -> Response,
+) -> Response {
+  let of_turn = sessions.sandbox_operations.turn_name(turn_id)
+  use <- bool.lazy_guard(sandbox_name != of_turn, fn() { next("kept") })
+  case access.team(context, session_id) {
+    Ok(Some(_)) -> next("one_turn")
+    Ok(None) -> next("main_busy")
+    Error(_) -> reply.problem("try_again", 503)
+  }
+}
+
 /// An empty `sandbox_name` grants no sandbox.
 fn grant(
   context: Context,
@@ -134,7 +156,7 @@ fn grant(
     [_, ..] -> #("compare_reports", [mcp_hub.read_tool])
   }
   let tools =
-    written_agent.granted(
+    agent_powers.granted(
       option.map(written, fn(written) { written.agent }),
       send.granted(context, tools),
       for_servers: tools_api.is_ours,
@@ -149,10 +171,11 @@ fn grant(
       tools:,
       written_agent: option.map(written, fn(written) { written.version }),
     )
-  let sandbox_name = case written_agent.has_sandbox(grant) {
+  let sandbox_name = case agent_powers.has_sandbox(grant) {
     True -> sandbox_name
     False -> ""
   }
+  use home <- home_of(context, session_id, turn_id, sandbox_name)
   let sandbox = case access.sandbox(context), sandbox_name {
     None, _ | Some(_), "" -> json.null()
     Some(launcher), name ->
@@ -160,6 +183,7 @@ fn grant(
         #("url", json.string(launcher.url)),
         #("name", json.string(name)),
         #("key", json.string(launcher.key(name))),
+        #("home", json.string(home)),
       ])
   }
   use check <- goal_check.of_claim(context, session_id, turn_id)

@@ -1,5 +1,6 @@
 //// Handoff over HTTP, with real leases on the database shared by two hubs.
 
+import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/json
 import gleam/list
@@ -30,6 +31,19 @@ fn take(ctx: Context) -> Turn {
     support.text_of(body, "token"),
     key,
   )
+}
+
+/// Fills the places beside the busy sandbox of the person, so that their next
+/// conversation waits for it. Nothing else may be waiting.
+fn crowd(ctx: Context) -> Nil {
+  use session <- list.each([support.fresh("b"), support.fresh("c")])
+  support.claimed(ctx, session)
+}
+
+fn sandbox_of(body: String) -> String {
+  let name = decode.at(["sandbox", "name"], decode.string)
+  let assert Ok(name) = json.parse(body, name)
+  name
 }
 
 pub fn only_the_live_signed_owner_can_hand_off_the_turn_test() -> Nil {
@@ -105,7 +119,7 @@ pub fn personal_claims_serialize_across_hubs_until_stop_is_confirmed_test() -> N
   let b = support.in_sandbox(support.hub(replica, None), sandbox)
   let reports = Context(..a, reports: ["a", "b"])
   let other = support.in_sandbox(ctx, support.fresh("other"))
-  list.each(["one", "two", "three", "four"], fn(question) {
+  list.each(["one", "two", "three", "four", "five"], fn(question) {
     let assert #(202, _) = support.message(a, support.fresh("s"), question)
   })
   let results = process.new_subject()
@@ -125,7 +139,11 @@ pub fn personal_claims_serialize_across_hubs_until_stop_is_confirmed_test() -> N
         _ -> panic as "unexpected claim response"
       }
     })
-  let assert [#(key, body)] = winners
+  // One works in the sandbox of the person and the others beside it.
+  let assert #([#(key, body)], beside) =
+    list.partition(winners, fn(won) { sandbox_of(won.1) == sandbox })
+  let more = list.repeat(b, 2 - list.length(beside)) |> list.map(take)
+  assert list.length(more) + list.length(beside) == 2
   let turn =
     support.Turn(
       support.text_of(body, "turn_id"),
@@ -174,6 +192,7 @@ pub fn a_short_lease_keeps_the_sandbox_during_stop_but_not_the_right_to_interrup
   let a = support.in_sandbox(ctx, support.fresh("sandbox"))
   let id = support.fresh("session")
   let turn = support.claimed(Context(..a, claim_seconds: 1), id)
+  crowd(a)
   let assert #(202, _) = support.message(a, support.fresh("session"), "waiting")
   assert sessions.stop_turn(a.turns, id, turn.id) == Ok(sessions.StopAsked)
   process.sleep(1100)

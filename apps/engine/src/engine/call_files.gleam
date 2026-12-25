@@ -38,7 +38,7 @@ const poll_ms = 1000
 const shown = 1000
 
 const description =
-  "Call found tools from a file: many calls, or one with long arguments, such as the contents of files. Write a script that makes the file, instead of writing the calls yourself. Each line of it is {\"tool\": ..., \"arguments\": {...}}. The answers go to another file, a line for each call in the same order: {\"answer\": \"...\"} or {\"error\": \"...\"}, where an answer is the text of the tool, often JSON itself, with \"left_out\": true if you may not see all of it. Keep both files in your home directory: /tmp may be empty after a person has answered. Up to 1000 calls. Several run at the same time unless you ask for the order of the file. A call that needs the answer of another goes into a later file. If a person has to allow some of them, they see all of those first and answer once."
+  "Call found tools from a file: many calls, or one with long arguments, such as the contents of files. Write a script that makes the file, instead of writing the calls yourself. Each line of it is {\"tool\": ..., \"arguments\": {...}}. The answers go to another file, a line for each call in the same order: {\"answer\": \"...\"} or {\"error\": \"...\"}, where an answer is the text of the tool, often JSON itself, with \"left_out\": true if you may not see all of it. Keep both files in your home directory: /tmp may be empty after a person has answered. Up to 1000 calls. Several run at the same time unless you ask for the order of the file. If a person has to allow some of them, they see all of those first and answer once. When calls depend on each other, make a plan, so that the person answers once for all of it: a line may also have \"with\": {\"LINK\": \"1/web_url\"}, which puts the value at /web_url in the answer to line 1 wherever LINK stands in its arguments, and \"expect\": {\"/status\": \"success\"}, which ends the plan when its own answer says something else. Check before a change what may have moved since you read it, and after a change what came of it. A plan runs in the order of the file. Write out in it whatever you can read before."
 
 /// Offered when the hub knows it, to an agent with a sandbox.
 pub fn offered(turn: Turn) -> List(TurnTool) {
@@ -84,8 +84,8 @@ pub fn run_or(
             Waiting -> agent_loop.needs_human(call.id)
             Done(content) -> agent_loop.returned(call.id, content)
             Failed(message) -> agent_loop.errored(call.id, message)
-            Ready ->
-              case make(send, turn, batch, in_order) {
+            Ready(plan:) ->
+              case make(send, turn, batch, in_order || plan) {
                 Ok(lines) -> save(run, call, path, lines)
                 Error(Nil) -> agent_loop.needs_human(call.id)
               }
@@ -237,7 +237,7 @@ fn line(answer: Answer) -> Result(Line, Nil) {
   }
   case answer {
     Waiting -> Error(Nil)
-    Ready -> Ok(Unknown(error(sending.unknown_text)))
+    Ready(_) -> Ok(Unknown(error(sending.unknown_text)))
     Failed(message) -> Ok(Unknown(error(message)))
     Done(content) ->
       case from_tool(content, "answer"), from_tool(content, "error") {

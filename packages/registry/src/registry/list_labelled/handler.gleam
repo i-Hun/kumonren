@@ -6,6 +6,7 @@ import gleam/result
 import registry/domain
 import registry/ports
 
+/// Whoever fills in `singles` answers for them: nobody checks them here.
 pub type Command {
   Command(
     scopes: List(String),
@@ -16,6 +17,7 @@ pub type Command {
   )
 }
 
+/// Records without the label are not in the list.
 pub fn handle(
   store: ports.Store,
   command: Command,

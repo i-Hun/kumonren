@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
+import { setTimeout } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 
 const deploy = fileURLToPath(new URL('../../deploy/compose/', import.meta.url))
@@ -14,7 +15,7 @@ function compose(...rest: string[]) {
  * stream. For the tests its hub becomes one with the personal agent and
  * `provider.ts`. With `E2E_TOKEN` the hub is ready and nothing is changed.
  */
-export default function prepare() {
+export default async function prepare() {
   if (process.env.E2E_TOKEN) return
   const settings = readFileSync(`${deploy}.env`, 'utf8')
   const token = /^KUMOREN_TOKEN=(.+)$/m.exec(settings)?.[1]
@@ -23,6 +24,9 @@ export default function prepare() {
   const files = ['-f', `${deploy}compose.yaml`, '-f', overlay]
   const up = ['up', '--detach', '--wait', '--no-deps']
   compose(...files, ...up, 'e2e-provider', 'hub', 'engine')
+  // Linux confirms the addresses of new containers after a second or two, and
+  // Chromium drops its requests when the addresses of the computer change.
+  await setTimeout(5000)
   // CI reads the logs of this hub after a failure and drops the stack anyway.
   if (process.env.CI) return
   return () => {

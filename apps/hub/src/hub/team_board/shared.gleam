@@ -19,6 +19,14 @@ import tasks
 /// The assignee of a task that the agent does.
 pub const agent = "agent"
 
+/// A person accepts what the agent did, and nobody what a person did.
+pub fn acceptance(assignee: Option(String)) -> task_assignments.Acceptance {
+  case assignee == Some(agent) {
+    True -> task_assignments.needs_review
+    False -> task_assignments.no_review
+  }
+}
+
 /// One day, the longest lease of a task.
 pub const lease_seconds = 86_400
 
