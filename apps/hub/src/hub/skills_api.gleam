@@ -9,6 +9,7 @@ import gleam/list
 import gleam/option.{None}
 import gleam/result
 import hub/context.{type Context}
+import hub/skill_import_api
 import hub/skill_replies
 import hub/skills.{Skill}
 import people.{type Person}
@@ -134,6 +135,15 @@ pub fn version(
       rights.Write,
       skill.scope,
     ))
+    use origin <- result.try(
+      skill_hub.origin(
+        skill_hub.postgres(context.db),
+        scope: skill.scope,
+        name: skill.name,
+        version: number,
+      )
+      |> result.map_error(Skill),
+    )
     use found <- result.map(
       skill_hub.inspect(
         skill_hub.postgres(context.db),
@@ -149,6 +159,7 @@ pub fn version(
       #("sha256", json.string(found.sha256)),
       #("files", json.array(found.files, skill_replies.file_json)),
       #("findings", json.array(found.findings, skill_replies.finding_json)),
+      #("imported_from", skill_import_api.origin_json(origin)),
     ]
   })
 }

@@ -6039,6 +6039,194 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/skill-imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The newest imports into a scope, for whoever writes there. */
+        get: {
+            parameters: {
+                query: {
+                    /** @description Owner of the skill: personal/<person>, team/<name> or company. One that the person may not use is answered 404 like an unknown skill. */
+                    scope: components["parameters"]["Scope"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The imports. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            imports: components["schemas"]["SkillImport"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden";
+                        };
+                    };
+                };
+                /** @description unknown_scope */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_scope";
+                        };
+                    };
+                };
+                /** @description missing_scope */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "missing_scope";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        /** Import skills from a commit of a repository on an allowed host, or from an uploaded ZIP or tar.gz archive. Each skill becomes a draft, checked and reviewed as usual; nothing of the package is run or put in use. Give url and commit, or archive. A repeat makes no second draft: the skills that have one are left out. */
+        post: {
+            parameters: {
+                query: {
+                    /** @description Owner of the skill: personal/<person>, team/<name> or company. One that the person may not use is answered 404 like an unknown skill. */
+                    scope: components["parameters"]["Scope"];
+                };
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description https://github.com/owner/repository, or another allowed host. */
+                        url?: string;
+                        /** @description The full commit id. */
+                        commit?: string;
+                        /** @description The archive in Base64, at most 10 MB before encoding. */
+                        archive?: string;
+                        /** @description Read only this directory of the package. */
+                        path?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description What was imported and what was left out. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SkillImport"];
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden, invalid_form_key */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden" | "invalid_form_key";
+                        };
+                    };
+                };
+                /** @description unknown_scope */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_scope";
+                        };
+                    };
+                };
+                /** @description too_large: the archive or what it holds. Or the body is over 14000000 bytes. */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "too_large";
+                        };
+                        "text/plain": "Content too large";
+                    };
+                };
+                415: components["responses"]["UnsupportedType"];
+                /** @description The request or the package is refused. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid" | "missing_scope" | "commit_required" | "invalid_url" | "host_not_allowed" | "private_address" | "not_found_at_source" | "invalid_archive" | "unsupported_archive" | "corrupt_archive" | "too_many_files" | "path_escape" | "same_path" | "unreadable_path" | "too_many_skills" | "nothing_to_import";
+                            field?: string;
+                            path?: string;
+                            left_out?: components["schemas"]["SkillLeftOut"][];
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                /** @description source_unreachable, source_refused */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "source_unreachable" | "source_refused";
+                        };
+                    };
+                };
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/skill-proposals": {
         parameters: {
             query?: never;
@@ -6396,6 +6584,18 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            /** @description Set for a version that an import made; sha256 is the text as imported. */
+                            imported_from: {
+                                sha256: string;
+                                /** @enum {string} */
+                                kind: "git" | "archive";
+                                url: string;
+                                commit: string;
+                                /** @description The directory of the package that was read, empty for all. */
+                                path: string;
+                                /** @description The digest of the archive as received. */
+                                package_sha256: string;
+                            } | null;
                             version: number;
                             sha256: string;
                             files: components["schemas"]["SkillFile"][];
@@ -7026,6 +7226,39 @@ export interface components {
             file: string;
             code: string;
             detail: string;
+        };
+        SkillLeftOut: {
+            path: string;
+            /** @enum {string} */
+            reason: "script" | "hook" | "local_server" | "unreadable_server" | "unreadable_manifest" | "too_many_servers" | "report_cut" | "link" | "not_text" | "bad_path" | "format" | "empty" | "outside_skill" | "unreadable_instructions" | "no_name" | "same_name" | "too_many_files" | "too_large" | "draft_exists";
+        };
+        SkillImport: {
+            id: string;
+            scope: string;
+            source: {
+                /** @enum {string} */
+                kind: "git" | "archive";
+                url: string;
+                commit: string;
+                /** @description The directory of the package that was read, empty for all. */
+                path: string;
+                /** @description The digest of the archive as received. */
+                package_sha256: string;
+            };
+            skills: {
+                name: string;
+                version: number;
+                sha256: string;
+            }[];
+            left_out: components["schemas"]["SkillLeftOut"][];
+            /** @description Listed for an administrator, who connects them by the usual steps. */
+            mcp_servers: {
+                name: string;
+                url: string;
+                transport: string;
+            }[];
+            imported_by: string;
+            imported_at: string;
         };
         SkillInUse: {
             scope: string;

@@ -61,6 +61,8 @@
 #     with a silent engine
 #   KUMONREN_UI_DIR   set by the image: the web interface under /app
 #   KUMONREN_SEND_URL   optional: the receiver of the tool `send`; without it no tool
+#   KUMONREN_SKILL_GIT_HOSTS optional: `host=gitlab,other=gitea`, hosts besides
+#                      github.com and gitlab.com to import skills from
 #   KUMONREN_APPROVAL_SECONDS   optional, 1 to 604800, 3600 without it
 #   KUMONREN_TRANSCRIPTION_URL, KUMONREN_TRANSCRIPTION_KEY,
 #     KUMONREN_TRANSCRIPTION_MODEL, KUMONREN_TRANSCRIPTION_PRICE   optional, all or

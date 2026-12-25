@@ -1,10 +1,12 @@
 //// The part of the gRPC bridge that speaks the language of `grpcbox`.
 
 import ffi/application
+import ffi/clock
 import gleam/dynamic.{type Dynamic}
 import gleam/dynamic/decode
 import gleam/erlang/atom.{type Atom}
 import gleam/erlang/charlist.{type Charlist}
+import gleam/erlang/process
 import gleam/int
 import gleam/result
 import gleam/string
@@ -151,3 +153,32 @@ fn start_child(
 
 @external(erlang, "gleam_stdlib", "identity")
 fn charlist_to_dynamic(text: Charlist) -> Dynamic
+
+/// How a call ended other than well.
+pub type End {
+  Expired
+  Failed(status: Int, message: String)
+  NoStatus
+}
+
+/// Folds over the messages of an answer until its end or the deadline.
+pub fn collect(
+  selector: process.Selector(Event),
+  deadline: Int,
+  state: state,
+  fold: fn(state, BitArray) -> state,
+) -> Result(state, End) {
+  case
+    process.selector_receive(
+      selector,
+      int.max(0, deadline - clock.monotonic_ms()),
+    )
+  {
+    Ok(Data(bytes)) -> collect(selector, deadline, fold(state, bytes), fold)
+    Ok(Ended(status: 0, ..)) -> Ok(state)
+    Ok(Ended(status: 4, ..)) | Error(Nil) -> Error(Expired)
+    Ok(Ended(status:, message:)) -> Error(Failed(status:, message:))
+    Ok(Lost) -> Error(NoStatus)
+    Ok(Other) -> collect(selector, deadline, state, fold)
+  }
+}
