@@ -3,16 +3,18 @@ import { expect, signIn, test } from './fixtures'
 test('a person creates a task, takes it, starts and finishes it', async ({ page }) => {
   await page.goto('/app/')
   await signIn(page)
-  const me = (await (await page.request.get('/api/v1/me')).json()) as { person: { id: string } }
+  const me = (await (await page.request.get('/api/v1/me')).json()) as { person: { name: string } }
   const team = `e2e-${Date.now().toString(36)}`
 
-  // Teams are made on the current pages. The local user is the administrator.
-  await page.goto('/teams')
-  await page.getByRole('textbox', { name: /New team/ }).fill(team)
-  await page.getByRole('button', { name: 'Create team' }).click()
-  await page.getByLabel('Person').selectOption(`0:${me.person.id}`)
+  // The local user is the administrator.
+  await page.goto('/app/teams')
+  await page.getByRole('textbox', { name: 'Name of the new team' }).fill(team)
+  await page.getByRole('button', { name: 'Create the team' }).click()
+  await page.getByRole('link', { name: team, exact: true }).click()
+  await page.getByRole('combobox', { name: 'Person' }).click()
+  await page.getByRole('option', { name: me.person.name }).click()
   await page.getByRole('button', { name: 'Add', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Remove' })).toBeVisible()
+  await expect(page.getByRole('combobox', { name: /^Role of / })).toBeVisible()
 
   await page.goto('/app/teams')
   await page.getByRole('textbox', { name: 'Name of the team' }).fill(team)
