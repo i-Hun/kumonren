@@ -27,11 +27,12 @@ commit = {{"project_id": "{PROJECT}", "branch": "fix-total", "start_branch": "ma
 request = {{"project_id": "{PROJECT}", "source_branch": "fix-total", "target_branch": "main",
            "title": "Count every price"}}
 tests = {{"project_id": "{PROJECT}", "ref": "fix-total"}}
+slow = {{"while": {{"/status": ["running"]}}, "minutes": 5, "expect": {{"/status": "success"}}}}
 note = {{"project_id": "{PROJECT}", "merge_request_iid": "IID", "body": "Ready: URL"}}
 with open("change.jsonl", "w") as calls:
     for tool, arguments, more in (
             ("add_commit", commit, {{}}), ("save_merge_request", request, {{}}),
-            ("get_pipeline", tests, {{"expect": {{"/status": "success"}}}}),
+            ("get_pipeline", tests, slow),
             ("create_note", note, {{"with": {{"IID": "2/iid", "URL": "2/web_url"}}}})):
         calls.write(json.dumps({{"tool": "code/" + tool, "arguments": arguments, **more}}) + "\\n")
 print("repaired and", "tested")
