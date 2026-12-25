@@ -196,6 +196,7 @@ fn refuse_people(refusal: people.Refusal) -> Response {
     | people.AttemptRefused
     | people.ProviderRefused(_)
     | people.PersonDisabled
+    | people.AwaitingApproval
     | people.UnknownPerson
     | people.LocalUser
     | people.Failed(_) -> reply.defect("people: " <> string.inspect(refusal))

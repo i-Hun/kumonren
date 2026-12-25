@@ -77,6 +77,7 @@ pub fn decide(
         people.TryAgain(_)
         | people.AttemptRefused
         | people.ProviderRefused(_)
+        | people.AwaitingApproval
         | people.UnknownPerson
         | people.LocalUser
         | people.Failed(_) ->

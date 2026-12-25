@@ -132,7 +132,11 @@ spec:
             {{- end }}
             - {name: KUMOREN_TURNS_PER_PERSON, value: {{ .Values.hub.turnsPerPerson | quote }}}
             {{- with .Values.hub.signIn }}
-            {{- if or .issuer .clientId .publicUrl }}
+            {{- if not (kindIs "string" .firstAdministrator) }}
+            {{- fail "hub.signIn.firstAdministrator must be a string: put it in quotes, or use --set-string" }}
+            {{- end }}
+            {{- $admission := required "hub.signIn.admission" .admission }}
+            {{- if or .issuer .clientId .publicUrl .callbackPath .scopes .params .requiredClaim .firstAdministrator (ne $admission "everybody") }}
             - {name: KUMOREN_OIDC_ISSUER, value: {{ required "hub.signIn.issuer" .issuer | quote }}}
             - {name: KUMOREN_OIDC_CLIENT_ID, value: {{ required "hub.signIn.clientId" .clientId | quote }}}
             - name: KUMOREN_OIDC_CLIENT_SECRET
@@ -146,6 +150,8 @@ spec:
             - {name: KUMOREN_OIDC_REQUIRED_CLAIM, value: {{ .requiredClaim | quote }}}
             - {name: KUMOREN_OIDC_CALLBACK_PATH, value: {{ .callbackPath | quote }}}
             - {name: KUMOREN_PUBLIC_URL, value: {{ required "hub.signIn.publicUrl" .publicUrl | quote }}}
+            - {name: KUMOREN_ADMISSION, value: {{ $admission | quote }}}
+            - {name: KUMOREN_FIRST_ADMINISTRATOR, value: {{ .firstAdministrator | quote }}}
             {{- end }}
             {{- end }}
             - {name: KUMOREN_AUTONOMY, value: {{ .Values.hub.autonomy | default "full" | quote }}}

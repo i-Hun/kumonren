@@ -107,6 +107,8 @@ pub type Context {
     people: people.Store,
     /// The provider of the company, or none for one local user.
     company: Option(people.Provider),
+    /// Whom the company lets in without an approval.
+    door: people.Door,
     /// Segments of the address where the provider sends the browser back.
     callback_path: List(String),
     conversations: Conversations,
@@ -130,7 +132,6 @@ pub type Context {
     history: history.HistoryStore,
     /// What a model request may hold: its messages and its tools.
     input_tokens: Int,
-    /// The journal of a turn, read by number.
     journal: audit.Journal,
     tasks: tasks.Store,
     /// The same boards for changes that go into the action log, as whose.
@@ -164,7 +165,6 @@ pub type Context {
     autonomy: Autonomy,
     /// The receiver of `send`; without it the tool is not offered.
     send: Option(Gateway),
-    /// Without MCP servers their tools are not offered.
     mcp: Option(McpTools),
     /// MCP servers of the hub itself, which work in Airflow.
     airflow: airflow.Servers,
@@ -196,12 +196,13 @@ pub fn build(
     None -> sessions.postgres_turns_limited(db, turns_per_person)
   }
   let person_store = people.postgres(db)
-  let provider_of_company = option.map(config.company, people.provider)
+  let provider_of_company = company.provider(config.company)
   let background = people.background(person_store, provider_of_company)
   Context(
     access_token: config.access_token,
     people: person_store,
     company: provider_of_company,
+    door: company.door(config.company),
     callback_path: company.callback_path(config.company),
     conversations: conversations(db),
     record: audit.record_action(db, _),

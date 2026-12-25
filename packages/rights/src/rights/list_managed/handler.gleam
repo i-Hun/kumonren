@@ -33,7 +33,7 @@ pub fn handle(
   use held <- result.try(store.held(person))
   use teams <- result.map(store.list_teams())
   Managed(
-    team_creation: case domain.creates_teams(held) {
+    team_creation: case domain.administers(held) {
       Ok(Nil) -> Permitted
       Error(_) -> NotPermitted
     },

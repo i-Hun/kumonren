@@ -78,6 +78,10 @@ services:
       KUMOREN_OIDC_REQUIRED_CLAIM: ${KUMOREN_OIDC_REQUIRED_CLAIM:-}
       KUMOREN_OIDC_CALLBACK_PATH: ${KUMOREN_OIDC_CALLBACK_PATH:-}
       KUMOREN_PUBLIC_URL: ${KUMOREN_PUBLIC_URL:-}
+      # `everybody` whom the provider knows may enter, or only after `approval`.
+      KUMOREN_ADMISSION: ${KUMOREN_ADMISSION:-}
+      # The subject at the provider of the first administrator.
+      KUMOREN_FIRST_ADMINISTRATOR: ${KUMOREN_FIRST_ADMINISTRATOR:-}
       # At least 32 random characters. Seals the tokens with which the hub asks the
       # provider about people who are away.
       KUMOREN_GRANT_SECRET: ${KUMOREN_GRANT_SECRET:-}

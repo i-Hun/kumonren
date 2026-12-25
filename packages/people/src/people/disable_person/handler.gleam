@@ -1,4 +1,5 @@
-//// Slice: shut a person out, or let them in again. Their sessions end with it.
+//// Slice: shut a person out, or let them in, for the first time or again. Their
+//// sessions end with it.
 
 import gleam/bool
 import gleam/result
@@ -19,13 +20,14 @@ pub fn handle(
   store: ports.Store,
   person_id: String,
   account: domain.Account,
+  by: domain.Actor,
 ) -> Result(Nil, Refusal) {
   use <- bool.guard(person_id == domain.local_issuer, Error(LocalUser))
   use change <- result.try(
-    store.set_account(person_id, account) |> result.map_error(Store),
+    store.set_account(person_id, account, by) |> result.map_error(Store),
   )
   case change {
-    ports.AccountChanged -> Ok(Nil)
+    ports.AccountChanged | ports.AccountUnchanged -> Ok(Nil)
     ports.NoSuchPerson -> Error(UnknownPerson)
   }
 }
