@@ -2,7 +2,7 @@
 # Keep the caller's EXIT trap: compose restores the hub, kind closes its tunnels.
 (
 set -euo pipefail
-: "${KUMOREN_URL:?}" "${KUMOREN_TOKEN:?}" "${LAUNCHER_URL:?}" "${LAUNCHER_TOKEN:?}"
+: "${KUMONREN_URL:?}" "${KUMONREN_TOKEN:?}" "${LAUNCHER_URL:?}" "${LAUNCHER_TOKEN:?}"
 # The caller also defines `hub_operator`, the operator commands of the hub, and
 # `allow HOSTS`, which sets the ceiling of the hosts of sandboxes.
 id="$(date +%s)-$RANDOM"
@@ -37,13 +37,13 @@ csrf=''
 hosts_changed=''
 web() { curl -sS -m 15 -b "$jar" -c "$jar" "$@"; }
 form_key() { # PATH
-  web "$KUMOREN_URL$1" | grep -o '<input[^>]*name="csrf"[^>]*>' | head -n 1 |
+  web "$KUMONREN_URL$1" | grep -o '<input[^>]*name="csrf"[^>]*>' | head -n 1 |
     sed 's/.*value="\([^"]*\)".*/\1/'
 }
 post_form() { # PATH FIELD: a form that the hub accepts redirects
   local status
   status=$(web -o /dev/null -w '%{http_code}' --data-urlencode "csrf=$csrf" \
-    --data-urlencode "$2" "$KUMOREN_URL$1")
+    --data-urlencode "$2" "$KUMONREN_URL$1")
   [[ $status == 303 ]] || { echo "agent smoke: POST $1 $2: $status" >&2; return 1; }
 }
 cleanup() {
@@ -97,13 +97,13 @@ echo 'ok: another session read the same file'
 # A table goes in with the question, and the agent gives a changed copy back.
 # The bytes that are no text show that nothing on the way takes them for one.
 files() { # PATH [CURL ARGUMENTS]
-  curl -sS -m 30 "$KUMOREN_URL/api/v1/sessions/$session/files$1" \
-    -H "authorization: Bearer $KUMOREN_TOKEN" "${@:2}"
+  curl -sS -m 30 "$KUMONREN_URL/api/v1/sessions/$session/files$1" \
+    -H "authorization: Bearer $KUMONREN_TOKEN" "${@:2}"
 }
 session="files-$id"
 # A body that ends early is no file.
-curl -sS -m 3 "$KUMOREN_URL/api/v1/sessions/$session/files?name=cut" -o /dev/null \
-  -H "authorization: Bearer $KUMOREN_TOKEN" -H 'content-length: 500' -d cut 2>/dev/null || true
+curl -sS -m 3 "$KUMONREN_URL/api/v1/sessions/$session/files?name=cut" -o /dev/null \
+  -H "authorization: Bearer $KUMONREN_TOKEN" -H 'content-length: 500' -d cut 2>/dev/null || true
 sent=$(mktemp) got=$(mktemp)
 { printf 'a;b\n\000\377'; head -c 200000 /dev/urandom; } > "$sent"
 file=$(files '?name=table.csv' --data-binary "@$sent" -H 'content-type: application/octet-stream' | jq -er .id)
@@ -213,8 +213,8 @@ hub_operator team local smoke local >/dev/null
 team_api() {
   local path=$1
   shift
-  curl -fsS -m 10 "$KUMOREN_URL/api/v1/teams/smoke/sessions/$session$path" \
-    -H "authorization: Bearer $KUMOREN_TOKEN" -H 'content-type: application/json' "$@"
+  curl -fsS -m 10 "$KUMONREN_URL/api/v1/teams/smoke/sessions/$session$path" \
+    -H "authorization: Bearer $KUMONREN_TOKEN" -H 'content-type: application/json' "$@"
 }
 team_ask() { # SESSION QUESTION
   session="$1-$id"
@@ -328,7 +328,7 @@ born() { shell "cut -d ' ' -f 22 /proc/1/stat"; }
 hosts_changed=yes
 allow pypi.org
 csrf=$(form_key /)
-post_form /login "token=$KUMOREN_TOKEN"
+post_form /login "token=$KUMONREN_TOKEN"
 csrf=$(form_key /teams)
 post_form /teams/smoke hosts=pypi.org
 post_form /teams hosts=

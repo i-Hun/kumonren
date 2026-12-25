@@ -59,7 +59,7 @@ pub fn with_hub(run: fn(Context, pog.Connection) -> Nil) -> Nil {
 fn send(ctx: Context, who: Signed, request: wisp.Request) -> #(Int, String) {
   let response =
     request
-    |> simulate.cookie("__Host-kumoren", who.cookie, wisp.PlainText)
+    |> simulate.cookie("__Host-kumonren", who.cookie, wisp.PlainText)
     |> router.handle(ctx)
   #(response.status, simulate.read_body(response))
 }
@@ -301,7 +301,7 @@ pub fn the_pages_need_a_session_and_keep_the_headers_test() -> Nil {
   assert anonymous.status == 401
   let page =
     simulate.request(Get, "/teams")
-    |> simulate.cookie("__Host-kumoren", who.cookie, wisp.PlainText)
+    |> simulate.cookie("__Host-kumonren", who.cookie, wisp.PlainText)
     |> router.handle(ctx)
   assert response.get_header(page, "cache-control") == Ok("no-store")
   assert response.get_header(page, "content-security-policy")

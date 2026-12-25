@@ -77,7 +77,7 @@ const main_process = ["bash", "-c", "trap 'exit 0' TERM; sleep infinity & wait"]
 const termination_message = "/root/termination-log"
 
 /// Its value is the name of the agent.
-pub const label = "kumoren.dev/sandbox"
+pub const label = "kumonren.dev/sandbox"
 
 /// The pod and its claim have the same name.
 pub fn object_name(name: Name) -> String {

@@ -1,6 +1,6 @@
 # ADR-0058: Files of a conversation are in PostgreSQL and named in the message
 
-Status: proposed 2026-12-24. For [#246](https://github.com/i-Hun/kumoren/issues/246). Keeps [ADR-0052](0052-no-object-storage-yet.md) and extends [ADR-0056](0056-images-of-a-turn-in-postgres.md).
+Status: proposed 2026-12-24. For [#246](https://github.com/i-Hun/kumonren/issues/246). Keeps [ADR-0052](0052-no-object-storage-yet.md) and extends [ADR-0056](0056-images-of-a-turn-in-postgres.md).
 
 ## Context
 A person wants to attach a table to a question and to download the finished report. A message is text of up to 32000 characters. The agent works with files in a sandbox: a person's own agent has a lasting disk, a turn of a team agent an empty one that is deleted at its end. A download from a disk would have to start its sandbox. Attachments are the first reason to decide about object storage again.

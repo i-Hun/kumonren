@@ -41,7 +41,7 @@ const spare_ms = 20_000
 const name_limit = 19
 
 /// Keeps the whole name of a sandbox whose name OpenShell cannot take.
-const name_label = "kumoren.dev/name"
+const name_label = "kumonren.dev/name"
 
 /// What OpenShell calls the sandbox of this name: the name itself, or the
 /// beginning of its hash when it is too long.

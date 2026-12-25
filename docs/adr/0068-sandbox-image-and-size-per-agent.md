@@ -1,6 +1,6 @@
 # ADR-0068: Sandbox image and size per agent of a team
 
-Status: proposed 2026-12-24, together with its code. Builds on [ADR-0059](0059-agent-is-one-text-file.md). Needed by [#287](https://github.com/i-Hun/kumoren/issues/287).
+Status: proposed 2026-12-24, together with its code. Builds on [ADR-0059](0059-agent-is-one-text-file.md). Needed by [#287](https://github.com/i-Hun/kumonren/issues/287).
 
 ## Context
 

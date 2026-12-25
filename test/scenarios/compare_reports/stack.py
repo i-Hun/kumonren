@@ -1,4 +1,4 @@
-"""One Kumoren in Compose, started from nothing and removed afterwards."""
+"""One Kumonren in Compose, started from nothing and removed afterwards."""
 
 import json
 import os
@@ -14,8 +14,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 COMPOSE = HERE.parents[2] / "deploy/compose/compose.yaml"
 SECRETS = (
-    "POSTGRES_PASSWORD", "KUMOREN_TOKEN", "LAUNCHER_TOKEN", "KUMOREN_ENGINE_TOKEN",
-    "KUMOREN_TURN_KEY", "KUMOREN_MODEL_KEY", "KUMOREN_MCP_SECRET", "KUMOREN_MCP_SESSION_KEY",
+    "POSTGRES_PASSWORD", "KUMONREN_TOKEN", "LAUNCHER_TOKEN", "KUMONREN_ENGINE_TOKEN",
+    "KUMONREN_TURN_KEY", "KUMONREN_MODEL_KEY", "KUMONREN_MCP_SECRET", "KUMONREN_MCP_SESSION_KEY",
 )
 # A proxy of this computer must not get requests for 127.0.0.1.
 HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -67,7 +67,7 @@ class Stack:
     def compose(self, *arguments, text=None):
         """Runs `docker compose` and returns what it printed."""
         command = [
-            "docker", "compose", "--project-name", "kumoren-scenario",
+            "docker", "compose", "--project-name", "kumonren-scenario",
             "--env-file", str(self.env_file),
             "--file", str(COMPOSE), "--file", str(HERE / "compose.yaml"), *arguments,
         ]
@@ -95,7 +95,7 @@ class Stack:
         """The rows of a query. `:'name'` in it is the variable `name`."""
         assignments = [f"--set={name}={value}" for name, value in variables.items()]
         printed = self.compose(
-            "exec", "-T", "postgres", "psql", "--username=kumoren", "--dbname=kumoren",
+            "exec", "-T", "postgres", "psql", "--username=kumonren", "--dbname=kumonren",
             "--no-psqlrc", "--quiet", "--tuples-only", "--no-align",
             "--set=ON_ERROR_STOP=1", *assignments,
             text=f"select coalesce(json_agg(found), '[]') from ({sql}) found;\n",
@@ -123,7 +123,7 @@ class Stack:
             time.sleep(0.2)
 
     def hub_call(self, path, body=None, headers=None):
-        token = {"authorization": f"Bearer {self.settings['KUMOREN_TOKEN']}"}
+        token = {"authorization": f"Bearer {self.settings['KUMONREN_TOKEN']}"}
         return call(f"{self.hub}/{path}", body, token | (headers or {}))
 
     def script_provider(self, mappings):

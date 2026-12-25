@@ -151,7 +151,7 @@ pub fn send(
     _ ->
       post(
         "Files that could not be posted here. They are in the conversation"
-          <> " `mattermost` of Kumoren:\n"
+          <> " `mattermost` of Kumonren:\n"
           <> mattermost.code_block(string.join(missing, "\n")),
         [],
       )

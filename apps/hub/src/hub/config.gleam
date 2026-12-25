@@ -129,12 +129,12 @@ pub fn load() -> Result(Config, ConfigError) {
 
 pub fn read(get: Get) -> Result(Config, ConfigError) {
   use database_url <- result.try(required(get, "DATABASE_URL"))
-  use access_token <- result.try(token(get, "KUMOREN_TOKEN"))
+  use access_token <- result.try(token(get, "KUMONREN_TOKEN"))
   use company <- result.try(company.read(get) |> result.map_error(problem))
-  use engine_token <- result.try(token(get, "KUMOREN_ENGINE_TOKEN"))
+  use engine_token <- result.try(token(get, "KUMONREN_ENGINE_TOKEN"))
   // One secret for both would let the user act as an engine.
   use _ <- result.try(case engine_token == access_token {
-    True -> Error(Invalid("KUMOREN_ENGINE_TOKEN"))
+    True -> Error(Invalid("KUMONREN_ENGINE_TOKEN"))
     False -> Ok(Nil)
   })
   use #(turn_key, secrets) <- result.try(
@@ -146,43 +146,43 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   )
   use turn_seconds <- result.try(seconds(
     get,
-    "KUMOREN_TURN_SECONDS",
+    "KUMONREN_TURN_SECONDS",
     default: turn_seconds_maximum,
     from: 1,
     to: turn_seconds_maximum,
   ))
   use claim_seconds <- result.try(seconds(
     get,
-    "KUMOREN_CLAIM_SECONDS",
+    "KUMONREN_CLAIM_SECONDS",
     default: claim_seconds_default,
     from: claim_seconds_minimum,
     to: claim_seconds_maximum,
   ))
   use approval_seconds <- result.try(seconds(
     get,
-    "KUMOREN_APPROVAL_SECONDS",
+    "KUMONREN_APPROVAL_SECONDS",
     default: 3600,
     from: 1,
     to: approvals.max_ttl_seconds,
   ))
   use send_url <- result.try(
-    gateway.url(get("KUMOREN_SEND_URL"))
-    |> result.replace_error(Invalid("KUMOREN_SEND_URL")),
+    gateway.url(get("KUMONREN_SEND_URL"))
+    |> result.replace_error(Invalid("KUMONREN_SEND_URL")),
   )
-  use model <- result.try(required(get, "KUMOREN_MODEL"))
+  use model <- result.try(required(get, "KUMONREN_MODEL"))
   use model_profile <- result.try(profile(get))
   use route <- result.try(route(get, model))
   use input_tokens <- result.try(input_tokens(get))
   use route <- result.try(
-    image_setting.read(get("KUMOREN_MODEL_IMAGE_TOKENS"), route, input_tokens)
-    |> result.replace_error(Invalid("KUMOREN_MODEL_IMAGE_TOKENS")),
+    image_setting.read(get("KUMONREN_MODEL_IMAGE_TOKENS"), route, input_tokens)
+    |> result.replace_error(Invalid("KUMONREN_MODEL_IMAGE_TOKENS")),
   )
   use timeout_seconds <- result.try(model_timeout_seconds(get))
   use #(launcher, secrets) <- result.try(launcher(get, secrets))
   use provider <- result.try(provider(get, secrets, timeout_seconds))
   use retry <- result.try(
     model_retry.policy(timeout_seconds)
-    |> result.replace_error(Invalid("KUMOREN_MODEL_TIMEOUT_SECONDS")),
+    |> result.replace_error(Invalid("KUMONREN_MODEL_TIMEOUT_SECONDS")),
   )
   use mattermost <- result.try(
     mattermost_settings.read(get) |> result.map_error(Invalid),
@@ -191,14 +191,14 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     mcp_settings.read(get, secrets) |> result.map_error(problem),
   )
   let limit = limit(get, _, models.smallest_request_micro(route))
-  use budget_micro <- result.try(limit("KUMOREN_BUDGET_MICRO"))
-  use turn_limit_micro <- result.try(limit("KUMOREN_TURN_LIMIT_MICRO"))
+  use budget_micro <- result.try(limit("KUMONREN_BUDGET_MICRO"))
+  use turn_limit_micro <- result.try(limit("KUMONREN_TURN_LIMIT_MICRO"))
   use turn_request_limit <- result.try(positive(
     get,
-    "KUMOREN_TURN_REQUEST_LIMIT",
+    "KUMONREN_TURN_REQUEST_LIMIT",
   ))
   use report_files <- result.try(
-    reports.pair(get, "KUMOREN_REPORT_A", "KUMOREN_REPORT_B")
+    reports.pair(get, "KUMONREN_REPORT_A", "KUMONREN_REPORT_B")
     |> result.map_error(fn(problem) {
       case problem {
         reports.NotSet(name) -> Missing(name)
@@ -207,8 +207,8 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     }),
   )
   use web_ui <- result.try(
-    web_ui.setting(get("KUMOREN_UI_DIR"))
-    |> result.replace_error(Invalid("KUMOREN_UI_DIR")),
+    web_ui.setting(get("KUMONREN_UI_DIR"))
+    |> result.replace_error(Invalid("KUMONREN_UI_DIR")),
   )
   use port <- result.map(case get("PORT") {
     Ok(port) -> int.parse(port) |> result.replace_error(Invalid("PORT"))
@@ -249,7 +249,7 @@ fn launcher(
   get: Get,
   others: List(String),
 ) -> Result(#(Option(Launcher), List(String)), ConfigError) {
-  let name = "KUMOREN_LAUNCHER_URL"
+  let name = "KUMONREN_LAUNCHER_URL"
   case get(name) {
     Error(Nil) -> Ok(#(None, others))
     Ok(url) -> {
@@ -312,17 +312,20 @@ fn seconds(
 }
 
 fn profile(get: Get) -> Result(ModelProfile, ConfigError) {
-  let name = "KUMOREN_MODEL_PROFILE"
+  let name = "KUMONREN_MODEL_PROFILE"
   use value <- result.try(required(get, name))
   model_profile.read(value) |> result.replace_error(Invalid(name))
 }
 
 /// Prices are microdollars per million tokens. None of them has a default.
 fn route(get: Get, model: String) -> Result(models.Route, ConfigError) {
-  use price_version <- result.try(required(get, "KUMOREN_PRICE_VERSION"))
-  use input_price <- result.try(positive(get, "KUMOREN_INPUT_PRICE"))
-  use output_price <- result.try(positive(get, "KUMOREN_OUTPUT_PRICE"))
-  use max_output_tokens <- result.try(positive(get, "KUMOREN_MAX_OUTPUT_TOKENS"))
+  use price_version <- result.try(required(get, "KUMONREN_PRICE_VERSION"))
+  use input_price <- result.try(positive(get, "KUMONREN_INPUT_PRICE"))
+  use output_price <- result.try(positive(get, "KUMONREN_OUTPUT_PRICE"))
+  use max_output_tokens <- result.try(positive(
+    get,
+    "KUMONREN_MAX_OUTPUT_TOKENS",
+  ))
   models.route(
     name: model,
     price_version:,
@@ -332,27 +335,27 @@ fn route(get: Get, model: String) -> Result(models.Route, ConfigError) {
   )
   |> result.map_error(fn(invalid) {
     case invalid.field {
-      "price_version" -> Invalid("KUMOREN_PRICE_VERSION")
-      _ -> Invalid("KUMOREN_MODEL")
+      "price_version" -> Invalid("KUMONREN_PRICE_VERSION")
+      _ -> Invalid("KUMONREN_MODEL")
     }
   })
 }
 
 fn input_tokens(get: Get) -> Result(Int, ConfigError) {
-  use context <- result.try(positive(get, "KUMOREN_CONTEXT_TOKENS"))
-  use output <- result.try(positive(get, "KUMOREN_MAX_OUTPUT_TOKENS"))
+  use context <- result.try(positive(get, "KUMONREN_CONTEXT_TOKENS"))
+  use output <- result.try(positive(get, "KUMONREN_MAX_OUTPUT_TOKENS"))
   let input = context - output
   case input >= input_tokens_minimum && context <= context_tokens_maximum {
     True -> Ok(input)
-    False -> Error(Invalid("KUMOREN_CONTEXT_TOKENS"))
+    False -> Error(Invalid("KUMONREN_CONTEXT_TOKENS"))
   }
 }
 
 fn model_timeout_seconds(get: Get) -> Result(Int, ConfigError) {
-  use seconds <- result.try(positive(get, "KUMOREN_MODEL_TIMEOUT_SECONDS"))
+  use seconds <- result.try(positive(get, "KUMONREN_MODEL_TIMEOUT_SECONDS"))
   use <- bool.guard(
     when: seconds > model_seconds_maximum,
-    return: Error(Invalid("KUMOREN_MODEL_TIMEOUT_SECONDS")),
+    return: Error(Invalid("KUMONREN_MODEL_TIMEOUT_SECONDS")),
   )
   Ok(seconds)
 }
@@ -363,18 +366,18 @@ fn provider(
   other_secrets: List(String),
   timeout_seconds: Int,
 ) -> Result(models.Provider, ConfigError) {
-  use url <- result.try(required(get, "KUMOREN_MODEL_URL"))
-  use key <- result.try(required(get, "KUMOREN_MODEL_KEY"))
+  use url <- result.try(required(get, "KUMONREN_MODEL_URL"))
+  use key <- result.try(required(get, "KUMONREN_MODEL_KEY"))
   use <- bool.guard(
     when: list.contains(other_secrets, key),
-    return: Error(Invalid("KUMOREN_MODEL_KEY")),
+    return: Error(Invalid("KUMONREN_MODEL_KEY")),
   )
   models.openai_provider(url:, key:, timeout_ms: timeout_seconds * 1000)
   |> result.map_error(fn(invalid) {
     case invalid.field {
-      "url" -> Invalid("KUMOREN_MODEL_URL")
-      "key" -> Invalid("KUMOREN_MODEL_KEY")
-      _ -> Invalid("KUMOREN_MODEL_TIMEOUT_SECONDS")
+      "url" -> Invalid("KUMONREN_MODEL_URL")
+      "key" -> Invalid("KUMONREN_MODEL_KEY")
+      _ -> Invalid("KUMONREN_MODEL_TIMEOUT_SECONDS")
     }
   })
 }

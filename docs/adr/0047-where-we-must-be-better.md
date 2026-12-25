@@ -1,9 +1,9 @@
-# ADR-0047: Where Kumoren must be better, and how we avoid building too much
+# ADR-0047: Where Kumonren must be better, and how we avoid building too much
 
 Status: accepted 2026-12-22.
 
 ## Context
-[Omnara](https://github.com/omnara-ai/omnara) is the closest working product: an open agent platform in Go with PostgreSQL. It works; most of Kumoren does not yet. The owner wants to be ahead of it and of the others in [References](../REFERENCES.md). "Better" needs a test. With forty decisions and little code, some design may be unnecessary.
+[Omnara](https://github.com/omnara-ai/omnara) is the closest working product: an open agent platform in Go with PostgreSQL. It works; most of Kumonren does not yet. The owner wants to be ahead of it and of the others in [References](../REFERENCES.md). "Better" needs a test. With forty decisions and little code, some design may be unnecessary.
 
 Facts about Omnara are from its documentation at commit [`b125b530`](https://github.com/omnara-ai/omnara/tree/b125b530/docs), read on 22 December 2026.
 
@@ -19,16 +19,16 @@ We take the ideas of its recovery, not the code:
 
 ### Better, and how we prove it
 
-| # | Omnara | Kumoren | Test | Issue |
+| # | Omnara | Kumonren | Test | Issue |
 |---|---|---|---|---|
-| 1 | Checks the budget before a call, but running calls may exceed it, one per agent | The maximum price is reserved first, so parallel calls cannot exceed the limit together | Ten parallel calls, money for three, replies held: three are sent | [#50](https://github.com/i-Hun/kumoren/issues/50), [#59](https://github.com/i-Hun/kumoren/issues/59) |
-| 2 | A model call cut off by a crash is retried; the provider may bill both | The first call stays counted at its maximum until reconciled; a retry needs its own reservation | Kill the hub between sending and settling: the first reservation stays, a retry has its own | [#50](https://github.com/i-Hun/kumoren/issues/50) |
-| 3 | An approval waits without a deadline | No answer in time is a refusal. After the wait, rights and budget are checked again | Approve after the deadline, or after the right was removed: no action | [#57](https://github.com/i-Hun/kumoren/issues/57) |
-| 4 | A subagent may start from another profile, with its tools, except integrations | Rights are the intersection of person, parent and target ([ADR-0023](0023-synchronous-delegation-v1.md)) | A worker with a wider profile is refused what the person may not do | [#69](https://github.com/i-Hun/kumoren/issues/69) |
-| 5 | Secrets can be given to a machine as environment values | A sandbox has no keys and no network | From the sandbox: no key in the environment, no connection | [#47](https://github.com/i-Hun/kumoren/issues/47) |
-| 6 | We found no filter of personal fields before the model | A tool gives the model only the fields its schema allows | A forbidden field is absent from the request to the provider | [#62](https://github.com/i-Hun/kumoren/issues/62) |
-| 7 | Backups are left to the operator | CI restores a copy; old tokens and approvals stop working | Restore, then use an old token and an old approval: both refused | [#72](https://github.com/i-Hun/kumoren/issues/72) |
-| 8 | After a crash another worker continues, usually in 60 to 90 seconds | Target: at most 30 seconds | Kill the engine, measure the time to the next step | [#38](https://github.com/i-Hun/kumoren/issues/38) |
+| 1 | Checks the budget before a call, but running calls may exceed it, one per agent | The maximum price is reserved first, so parallel calls cannot exceed the limit together | Ten parallel calls, money for three, replies held: three are sent | [#50](https://github.com/i-Hun/kumonren/issues/50), [#59](https://github.com/i-Hun/kumonren/issues/59) |
+| 2 | A model call cut off by a crash is retried; the provider may bill both | The first call stays counted at its maximum until reconciled; a retry needs its own reservation | Kill the hub between sending and settling: the first reservation stays, a retry has its own | [#50](https://github.com/i-Hun/kumonren/issues/50) |
+| 3 | An approval waits without a deadline | No answer in time is a refusal. After the wait, rights and budget are checked again | Approve after the deadline, or after the right was removed: no action | [#57](https://github.com/i-Hun/kumonren/issues/57) |
+| 4 | A subagent may start from another profile, with its tools, except integrations | Rights are the intersection of person, parent and target ([ADR-0023](0023-synchronous-delegation-v1.md)) | A worker with a wider profile is refused what the person may not do | [#69](https://github.com/i-Hun/kumonren/issues/69) |
+| 5 | Secrets can be given to a machine as environment values | A sandbox has no keys and no network | From the sandbox: no key in the environment, no connection | [#47](https://github.com/i-Hun/kumonren/issues/47) |
+| 6 | We found no filter of personal fields before the model | A tool gives the model only the fields its schema allows | A forbidden field is absent from the request to the provider | [#62](https://github.com/i-Hun/kumonren/issues/62) |
+| 7 | Backups are left to the operator | CI restores a copy; old tokens and approvals stop working | Restore, then use an old token and an old approval: both refused | [#72](https://github.com/i-Hun/kumonren/issues/72) |
+| 8 | After a crash another worker continues, usually in 60 to 90 seconds | Target: at most 30 seconds | Kill the engine, measure the time to the next step | [#38](https://github.com/i-Hun/kumonren/issues/38) |
 
 A row is a claim only when its test is in CI. Until then we say "planned".
 

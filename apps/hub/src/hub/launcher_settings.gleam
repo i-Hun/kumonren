@@ -24,7 +24,7 @@ pub fn read(
   get: fn(String) -> Result(String, Nil),
   url: String,
 ) -> Result(Offered, String) {
-  let name = "KUMOREN_LAUNCHER_URL"
+  let name = "KUMONREN_LAUNCHER_URL"
   use base <- result.try(request.to(url) |> result.replace_error(name))
   use <- bool.guard(
     when: base.host == ""

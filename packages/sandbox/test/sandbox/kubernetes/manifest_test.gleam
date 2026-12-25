@@ -56,7 +56,7 @@ pub fn both_objects_carry_the_name_of_the_agent_test() -> Nil {
   let check = fn(object, kind) {
     assert look(object, ["kind"], decode.string) == kind
     assert look(object, ["metadata", "name"], decode.string) == "sandbox-a-1"
-    let label = ["metadata", "labels", "kumoren.dev/sandbox"]
+    let label = ["metadata", "labels", "kumonren.dev/sandbox"]
     assert look(object, label, decode.string) == "a-1"
   }
   check(manifest.pod(settings(), name(), catalog.Asked(None, None)), "Pod")
@@ -170,8 +170,8 @@ pub fn a_named_image_and_size_replace_those_of_the_installation_test() -> Nil {
   let labelled = fn(key) {
     look(object, ["metadata", "labels", key], decode.string)
   }
-  assert labelled("kumoren.dev/image") == "data"
-  assert labelled("kumoren.dev/size") == "large"
+  assert labelled("kumonren.dev/image") == "data"
+  assert labelled("kumonren.dev/size") == "large"
   let limits = {
     use image <- decode.field("image", decode.string)
     use cpus <- decode.subfield(["resources", "limits", "cpu"], decode.string)

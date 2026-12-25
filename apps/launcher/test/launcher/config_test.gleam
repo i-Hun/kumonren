@@ -13,7 +13,7 @@ fn read(
   let values =
     dict.from_list([
       #("LAUNCHER_TOKEN", token),
-      #("KUMOREN_HUB_URL", "http://hub:4000"),
+      #("KUMONREN_HUB_URL", "http://hub:4000"),
       #("OPENSHELL_HOST", "openshell"),
       #("OPENSHELL_CERTIFICATES", "/keys"),
       #("SANDBOX_IMAGE", "sandbox:1"),
@@ -46,15 +46,15 @@ pub fn defaults_test() -> Nil {
 }
 
 pub fn the_hub_address_is_required_for_admission_test() -> Nil {
-  assert read([#("KUMOREN_HUB_URL", "")]) == Error(Missing("KUMOREN_HUB_URL"))
-  assert read([#("KUMOREN_HUB_URL", "hub")])
-    == Error(Invalid("KUMOREN_HUB_URL"))
-  assert read([#("KUMOREN_HUB_URL", "http://hub/")])
-    == Error(Invalid("KUMOREN_HUB_URL"))
-  assert read([#("KUMOREN_HUB_URL", "https://hub?x=1")])
-    == Error(Invalid("KUMOREN_HUB_URL"))
-  assert read([#("KUMOREN_HUB_URL", "http://hub#path")])
-    == Error(Invalid("KUMOREN_HUB_URL"))
+  assert read([#("KUMONREN_HUB_URL", "")]) == Error(Missing("KUMONREN_HUB_URL"))
+  assert read([#("KUMONREN_HUB_URL", "hub")])
+    == Error(Invalid("KUMONREN_HUB_URL"))
+  assert read([#("KUMONREN_HUB_URL", "http://hub/")])
+    == Error(Invalid("KUMONREN_HUB_URL"))
+  assert read([#("KUMONREN_HUB_URL", "https://hub?x=1")])
+    == Error(Invalid("KUMONREN_HUB_URL"))
+  assert read([#("KUMONREN_HUB_URL", "http://hub#path")])
+    == Error(Invalid("KUMONREN_HUB_URL"))
 }
 
 pub fn every_problem_names_its_variable_test() -> Nil {

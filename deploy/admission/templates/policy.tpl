@@ -31,9 +31,9 @@ spec:
     - message: sandbox identity
       expression: >-
         has(object.metadata.labels) && object.metadata.labels.all(k,
-          k in ['kumoren.dev/sandbox', 'kumoren.dev/image', 'kumoren.dev/size']) &&
-        'kumoren.dev/sandbox' in object.metadata.labels &&
-        object.metadata.name == 'sandbox-' + object.metadata.labels['kumoren.dev/sandbox'] &&
+          k in ['kumonren.dev/sandbox', 'kumonren.dev/image', 'kumonren.dev/size']) &&
+        'kumonren.dev/sandbox' in object.metadata.labels &&
+        object.metadata.name == 'sandbox-' + object.metadata.labels['kumonren.dev/sandbox'] &&
         object.metadata.name.matches('^sandbox-[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$') &&
         !has(object.metadata.annotations) && variables.p.serviceAccountName == 'default' &&
         has(variables.p.automountServiceAccountToken) && !variables.p.automountServiceAccountToken &&
@@ -43,9 +43,9 @@ spec:
       expression: >-
         size(variables.p.containers) == 1 && !has(variables.p.initContainers) &&
         !has(variables.p.ephemeralContainers) && variables.c.name == 'sandbox' &&
-        (has(object.metadata.labels) && 'kumoren.dev/image' in object.metadata.labels ?
+        (has(object.metadata.labels) && 'kumonren.dev/image' in object.metadata.labels ?
           false{{ range $name, $image := $s.images }} ||
-          (object.metadata.labels['kumoren.dev/image'] == {{ $name | mustToJson }} && variables.c.image == {{ $image | mustToJson }}){{ end }} :
+          (object.metadata.labels['kumonren.dev/image'] == {{ $name | mustToJson }} && variables.c.image == {{ $image | mustToJson }}){{ end }} :
           variables.c.image == {{ .Values.images.sandbox | mustToJson }}) &&
         variables.c.imagePullPolicy == {{ $s.imagePullPolicy | mustToJson }} &&
         variables.c.command == ["bash", "-c", "trap 'exit 0' TERM; sleep infinity & wait"] &&
@@ -74,9 +74,9 @@ spec:
       expression: >-
         !has(variables.p.resources) && !has(variables.p.resourceClaims) && !has(variables.c.resources.claims) &&
         size(variables.limits) == 3 &&
-        (has(object.metadata.labels) && 'kumoren.dev/size' in object.metadata.labels ?
+        (has(object.metadata.labels) && 'kumonren.dev/size' in object.metadata.labels ?
           false{{ range $name, $size := $s.sizes }} ||
-          (object.metadata.labels['kumoren.dev/size'] == {{ $name | mustToJson }} && variables.limits.cpu == '{{ $size.cpus }}' &&
+          (object.metadata.labels['kumonren.dev/size'] == {{ $name | mustToJson }} && variables.limits.cpu == '{{ $size.cpus }}' &&
            quantity(variables.limits.memory) == quantity('{{ $size.memoryMb }}Mi')){{ end }} :
           variables.limits.cpu == '{{ $s.cpus }}' &&
           quantity(variables.limits.memory) == quantity('{{ $s.memoryMb }}Mi')) &&

@@ -41,7 +41,7 @@ pub fn vault(secret: String) -> Result(Vault, Nil) {
     Error(Nil),
   )
   let key =
-    crypto.hmac(<<"kumoren.mcp_hub.vault":utf8>>, crypto.Sha256, <<
+    crypto.hmac(<<"kumonren.mcp_hub.vault":utf8>>, crypto.Sha256, <<
       secret:utf8,
     >>)
   Ok(Vault(fn() { key }))
@@ -76,7 +76,7 @@ pub fn valid_header(header: String) -> Bool {
   && list.all(string.to_graphemes(header), string.contains(header_characters, _))
   && !list.contains(taken_headers, header)
   && !string.starts_with(header, "mcp-")
-  && !string.starts_with(header, "x-kumoren-")
+  && !string.starts_with(header, "x-kumonren-")
   && !string.starts_with(header, "content-")
 }
 

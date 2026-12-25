@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 . ./.env
-KUMOREN_URL=http://127.0.0.1:4000
+KUMONREN_URL=http://127.0.0.1:4000
 LAUNCHER_URL=http://127.0.0.1:4100
 personal() { docker compose -f compose.yaml -f personal.yaml "$@"; }
 provider_admin() {
@@ -27,7 +27,7 @@ pinned() { # NAME
     docker run --detach --name smoke-registry -p "$registry:5000" \
       registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373 >/dev/null ||
     return 1
-  printf 'FROM kumoren-sandbox\nUSER root\nRUN echo made-of-%s > /etc/kumoren-image\nUSER 10001:10001\n' "$1" |
+  printf 'FROM kumonren-sandbox\nUSER root\nRUN echo made-of-%s > /etc/kumonren-image\nUSER 10001:10001\n' "$1" |
     docker build --quiet --tag "$registry/$1:smoke" - >/dev/null || return 1
   for _ in {1..10}; do
     if docker push --quiet "$registry/$1:smoke" >/dev/null; then
@@ -47,6 +47,6 @@ OTHER_DISK=refused
 
 trap 'docker rm --force smoke-registry >/dev/null 2>&1; docker compose up --detach --no-deps --force-recreate --wait hub engine launcher' EXIT
 personal up --detach --no-deps --force-recreate --wait hub engine
-personal exec -T engine sh -ec 'test -n "$KUMOREN_HUB_URL" && test -z "${LAUNCHER_TOKEN+x}"'
+personal exec -T engine sh -ec 'test -n "$KUMONREN_HUB_URL" && test -z "${LAUNCHER_TOKEN+x}"'
 echo "ok: the engine has no launcher token"
 ( . ../agent-smoke.sh )

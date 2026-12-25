@@ -24,7 +24,7 @@ FOREIGN = {
     ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".vue",
 }
 # The web interface (ADR-0036) is the one place for TypeScript and Vue.
-UI = "kumoren-ui"
+UI = "kumonren-ui"
 UI_CODE = {".ts", ".vue"}
 # The one file of its setup that is JavaScript.
 UI_FILES = {f"{UI}/eslint.config.mjs"}

@@ -2,7 +2,7 @@
 # Two agents of a team with images of their own, and a disk that meets another
 # image (ADR-0068). deploy/agent-smoke.sh sources it after its other checks and
 # uses their functions. The caller of that also defines:
-#   pinned NAME         builds the sandbox image with /etc/kumoren-image saying
+#   pinned NAME         builds the sandbox image with /etc/kumonren-image saying
 #                       made-of-NAME and prints its reference by digest
 #   offer IMAGES SIZES  restarts hub and launcher with these lists
 # and sets OTHER_DISK to what a stopped disk of the default image does with an
@@ -16,8 +16,8 @@ images="data=$data_image,ops=$ops_image"
 offer "$images" large=1:1536
 
 skills_api() { # METHOD PATH [BODY]: in the scope of the team
-  curl -fsS -m 30 -X "$1" "$KUMOREN_URL/api/v1$2?scope=team/smoke" \
-    -H "authorization: Bearer $KUMOREN_TOKEN" -H 'content-type: application/json' ${3:+-d "$3"}
+  curl -fsS -m 30 -X "$1" "$KUMONREN_URL/api/v1$2?scope=team/smoke" \
+    -H "authorization: Bearer $KUMONREN_TOKEN" -H 'content-type: application/json' ${3:+-d "$3"}
 }
 save_agent() { # NAME FIELDS: a draft of version 1, sets version and sha256
   local file
@@ -43,9 +43,9 @@ skills_api GET "$version" | jq -e '.findings == [{file:"AGENT.md",code:"image_un
 echo 'ok: an image that is not listed stops the check of the agent file'
 
 # Publishing takes a lead, and an administrator may give that role to himself.
-member=$(web "$KUMOREN_URL/teams/smoke" | grep -o 'value="[0-9]*:local"' | head -n 1 | cut -d '"' -f 2)
+member=$(web "$KUMONREN_URL/teams/smoke" | grep -o 'value="[0-9]*:local"' | head -n 1 | cut -d '"' -f 2)
 [[ $(web -o /dev/null -w '%{http_code}' --data-urlencode "csrf=$csrf" --data-urlencode "member=$member" \
-  -d role=lead "$KUMOREN_URL/teams/smoke") == 303 ]] || fail 'no lead of the team'
+  -d role=lead "$KUMONREN_URL/teams/smoke") == 303 ]] || fail 'no lead of the team'
 
 publish_agent "data-$id" $'image: data\nsize: large'
 publish_agent "ops-$id" 'image: ops'
@@ -59,7 +59,7 @@ message() { # QUESTION AGENT
   jq -nc --arg text "$1-$id" --arg agent "team/smoke/$2" '{text:$text,agent:$agent}'
 }
 # The text that the command prints is not part of its own words.
-looks="printf '%s:%s' \"\$(cat /etc/kumoren-image)\" $id"
+looks="printf '%s:%s' \"\$(cat /etc/kumonren-image)\" $id"
 for name in data ops; do
   command_of "made-$name" "$looks" "made-of-$name:$id"
   session="made-$name-$id"
@@ -73,7 +73,7 @@ echo 'ok: two agents of the team worked in images of their own'
 start_sandbox
 shell "echo kept-$id > disk-$id" >/dev/null
 personal_ask() { # QUESTION EXPECTED: of the data agent in a new conversation
-  command_of "$1" "printf '%s:' \"\$(cat /etc/kumoren-image)\"; cat disk-$id" "$2"
+  command_of "$1" "printf '%s:' \"\$(cat /etc/kumonren-image)\"; cat disk-$id" "$2"
   session="$1-$id"
   hub_api /messages -H "idempotency-key: $1-$id" -d "$(message "$1" "data-$id")" >/dev/null
   answered "$1"

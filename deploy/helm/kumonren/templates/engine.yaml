@@ -3,34 +3,34 @@ kind: Deployment
 metadata:
   name: {{ .Release.Name }}-engine
   labels:
-    {{- include "kumoren.labels" . | nindent 4 }}
+    {{- include "kumonren.labels" . | nindent 4 }}
     app.kubernetes.io/component: engine
 spec:
   replicas: {{ .Values.engine.replicas }}
   selector:
     matchLabels:
-      {{- include "kumoren.engine" . | nindent 6 }}
+      {{- include "kumonren.engine" . | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "kumoren.engine" . | nindent 8 }}
+        {{- include "kumonren.engine" . | nindent 8 }}
     spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 30
-      {{- include "kumoren.pod" . | nindent 6 }}
+      {{- include "kumonren.pod" . | nindent 6 }}
       containers:
         - name: engine
           image: {{ .Values.images.engine | quote }}
-          {{- include "kumoren.container" . | nindent 10 }}
+          {{- include "kumonren.container" . | nindent 10 }}
           env:
-            - name: KUMOREN_HUB_URL
+            - name: KUMONREN_HUB_URL
               value: http://{{ .Release.Name }}-hub:4000
-            - name: KUMOREN_ENGINE_CONCURRENCY
+            - name: KUMONREN_ENGINE_CONCURRENCY
               value: {{ .Values.engine.concurrency | quote }}
-            - name: KUMOREN_ENGINE_STEER_POLICY
+            - name: KUMONREN_ENGINE_STEER_POLICY
               value: {{ .Values.engine.steerPolicy | quote }}
-            - name: KUMOREN_ENGINE_TOKEN
+            - name: KUMONREN_ENGINE_TOKEN
               valueFrom:
-                secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMOREN_ENGINE_TOKEN}
+                secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMONREN_ENGINE_TOKEN}
           resources:
             {{- toYaml .Values.engine.resources | nindent 12 }}

@@ -37,20 +37,20 @@ pub fn read(
       _ -> Error(Missing(name))
     }
   }
-  use url <- result.try(required("KUMOREN_HUB_URL"))
+  use url <- result.try(required("KUMONREN_HUB_URL"))
   use _ <- result.try(
-    request.to(url) |> result.replace_error(Invalid("KUMOREN_HUB_URL")),
+    request.to(url) |> result.replace_error(Invalid("KUMONREN_HUB_URL")),
   )
   use <- reject_slash(url)
-  use engine_token <- result.try(required("KUMOREN_ENGINE_TOKEN"))
-  let name = "KUMOREN_ENGINE_STEER_POLICY"
+  use engine_token <- result.try(required("KUMONREN_ENGINE_TOKEN"))
+  let name = "KUMONREN_ENGINE_STEER_POLICY"
   let policy = case get(name) {
     Error(Nil) | Ok("skip") -> Ok(False)
     Ok("finish") -> Ok(True)
     Ok(_) -> Error(Invalid(name))
   }
   use finish_batches <- result.try(policy)
-  let limit = "KUMOREN_ENGINE_CONCURRENCY"
+  let limit = "KUMONREN_ENGINE_CONCURRENCY"
   let workers = case get(limit) {
     Error(Nil) -> Ok(2)
     Ok(value) ->
@@ -68,7 +68,7 @@ fn reject_slash(
   next: fn() -> Result(Config, ConfigError),
 ) -> Result(Config, ConfigError) {
   case string.ends_with(url, "/") {
-    True -> Error(Invalid("KUMOREN_HUB_URL"))
+    True -> Error(Invalid("KUMONREN_HUB_URL"))
     False -> next()
   }
 }

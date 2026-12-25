@@ -288,7 +288,7 @@ fn keyed(
     Error(refusal) -> {
       wisp.log_error("mcp key: " <> string.inspect(refusal))
       next(Error(
-        "not sent: the key of this server cannot be used, and only who runs Kumoren can change that",
+        "not sent: the key of this server cannot be used, and only who runs Kumonren can change that",
       ))
     }
   }

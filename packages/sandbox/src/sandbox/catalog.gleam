@@ -43,9 +43,9 @@ pub type Misfit {
 }
 
 /// The labels of a sandbox that keep the names it was made with.
-pub const image_label = "kumoren.dev/image"
+pub const image_label = "kumonren.dev/image"
 
-pub const size_label = "kumoren.dev/size"
+pub const size_label = "kumonren.dev/size"
 
 const name_characters = "abcdefghijklmnopqrstuvwxyz0123456789-"
 

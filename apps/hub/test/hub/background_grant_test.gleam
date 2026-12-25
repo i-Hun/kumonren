@@ -19,9 +19,9 @@ import people
 import wisp.{type Response}
 import wisp/simulate
 
-const session_cookie = "__Host-kumoren"
+const session_cookie = "__Host-kumonren"
 
-const attempt_cookie = "__Host-kumoren_attempt"
+const attempt_cookie = "__Host-kumonren_attempt"
 
 /// A hub of a company with a bot in Mattermost. Codes that reach the provider
 /// are written down.

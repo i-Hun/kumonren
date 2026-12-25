@@ -161,7 +161,7 @@ pub fn listed_pods_are_awake_until_they_are_deleted_test() -> Nil {
   let pod = fn(name, more) {
     "{\"metadata\":{\"name\":\"sandbox-"
     <> name
-    <> "\",\"labels\":{\"kumoren.dev/sandbox\":\""
+    <> "\",\"labels\":{\"kumonren.dev/sandbox\":\""
     <> name
     <> "\"}"
     <> more
@@ -181,7 +181,7 @@ pub fn a_pod_tells_what_it_was_made_with_test() -> Nil {
   let read = fn(metadata) {
     status.read_made(answer(metadata, security, "\"phase\":\"Pending\""))
   }
-  assert read("\"labels\":{\"kumoren.dev/image\":\"data\"}")
+  assert read("\"labels\":{\"kumonren.dev/image\":\"data\"}")
     == Ok(Some(catalog.Made(Some("data"), None)))
   assert read("") == Ok(Some(catalog.Made(None, None)))
   assert read("\"deletionTimestamp\":\"2026-01-01T00:00:00Z\"") == Ok(None)
@@ -191,7 +191,7 @@ pub fn a_pod_tells_what_it_was_made_with_test() -> Nil {
 /// The next start replaces it, so it must not refuse another image.
 pub fn a_dead_pod_was_made_with_nothing_test() -> Nil {
   let read_only = ",\"securityContext\":{\"readOnlyRootFilesystem\":true}"
-  let labels = "\"labels\":{\"kumoren.dev/image\":\"data\"}"
+  let labels = "\"labels\":{\"kumonren.dev/image\":\"data\"}"
   let terminated =
     "\"phase\":\"Running\",\"containerStatuses\":[{\"ready\":false,"
     <> "\"state\":{\"terminated\":{}}}]"

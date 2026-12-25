@@ -10,7 +10,7 @@ export default defineNuxtConfig({
     // The hub keeps its own pages at `/` until this interface replaces them.
     baseURL: '/app/',
     head: {
-      title: 'Kumoren',
+      title: 'Kumonren',
       htmlAttrs: { lang: 'en' },
       // Without it the browser asks the hub for `/favicon.ico`, which it has not.
       link: [{ rel: 'icon', href: 'data:,' }],
