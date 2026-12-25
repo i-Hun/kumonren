@@ -2,6 +2,7 @@
 //// PostgreSQL and a receiver that the test plays.
 
 import audit
+import gleam/bool
 import gleam/dict
 import gleam/erlang/process.{type Subject}
 import gleam/int
@@ -9,10 +10,10 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import hub/audit_export/sender
+import hub/collector
 import hub/config
 import hub/openapi.{Text}
 import hub/support
-import hub/traces/exporter
 import pog
 
 fn fresh() -> String {
@@ -38,8 +39,8 @@ fn record(db: pog.Connection, name: String, target: String) -> Nil {
 /// A receiver that answers `answer` and hands every body to the test.
 fn receiver(
   bodies: Subject(String),
-  answer: Result(Nil, exporter.SendFailure),
-) -> exporter.Post {
+  answer: Result(Nil, collector.SendFailure),
+) -> collector.Post {
   fn(body) {
     process.send(bodies, body)
     answer
@@ -67,14 +68,13 @@ fn targets(bodies: List(String), name: String) -> List(String) {
       let assert Some(attributes) =
         openapi.items(openapi.at(record, ["attributes"]))
       list.find_map(attributes, fn(attribute) {
-        case openapi.at(attribute, ["key"]) {
-          Text("kumoren.audit.target") -> {
-            let assert Text(target) =
-              openapi.at(attribute, ["value", "stringValue"])
-            Ok(target)
-          }
-          _ -> Error(Nil)
-        }
+        use <- bool.guard(
+          openapi.at(attribute, ["key"]) != Text("kumoren.audit.target"),
+          Error(Nil),
+        )
+        let assert Text(target) =
+          openapi.at(attribute, ["value", "stringValue"])
+        Ok(target)
       })
     }
   }
@@ -89,8 +89,8 @@ pub fn entries_go_out_once_the_receiver_takes_them_test() -> Nil {
   let name = fresh()
   record(db, name, "first")
   record(db, name, "second")
-  let away = receiver(bodies, Error(exporter.Refused(503)))
-  assert sender.pass(db, away) == sender.NotTaken(exporter.Refused(503))
+  let away = receiver(bodies, Error(collector.Refused(503)))
+  assert sender.pass(db, away) == sender.NotTaken(collector.Refused(503))
   assert targets(received(bodies), name) == ["first", "second"]
   // The lease of the failed pass holds them for a minute.
   assert sender.pass(db, receiver(bodies, Ok(Nil))) == sender.NothingWaits

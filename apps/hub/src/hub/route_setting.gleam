@@ -6,12 +6,42 @@ import gleam/bool
 import gleam/int
 import gleam/option.{type Option, None, Some}
 import gleam/result
-import hub/company.{type Problem, Invalid}
+import hub/company.{type Problem, Invalid, Missing}
 import models
 
 /// One image may take the same share of the input as one tool result: a larger
 /// one could end a turn that did nothing wrong.
 const input_share = 4
+
+/// Room for the tools, the task and a few steps beside the answer.
+const input_tokens_minimum = 8192
+
+/// A request is JSON inside JSON, at most twice as long, and has to stay under
+/// the body limit of the engine routes.
+const context_tokens_maximum = 450_000
+
+/// What a model request may hold: the context of the model without the room for
+/// its answer. An error names the variable.
+pub fn input_tokens(get: fn(String) -> Option(String)) -> Result(Int, Problem) {
+  use context <- result.try(tokens(get, "KUMOREN_CONTEXT_TOKENS"))
+  use output <- result.try(tokens(get, "KUMOREN_MAX_OUTPUT_TOKENS"))
+  let input = context - output
+  case input >= input_tokens_minimum && context <= context_tokens_maximum {
+    True -> Ok(input)
+    False -> Error(Invalid("KUMOREN_CONTEXT_TOKENS"))
+  }
+}
+
+fn tokens(
+  get: fn(String) -> Option(String),
+  name: String,
+) -> Result(Int, Problem) {
+  use text <- result.try(get(name) |> option.to_result(Missing(name)))
+  case int.parse(text) {
+    Ok(number) if number > 0 -> Ok(number)
+    Ok(_) | Error(Nil) -> Error(Invalid(name))
+  }
+}
 
 /// The route with these settings. An error names the variable.
 pub fn read(

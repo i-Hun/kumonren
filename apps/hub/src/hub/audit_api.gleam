@@ -36,6 +36,11 @@ type Format {
   Lines
 }
 
+/// The entries of one answer and, when older ones are left, where they start.
+type Listing {
+  Listing(entries: List(audit.RecordedAction), older: Option(Int))
+}
+
 type Asked {
   Asked(
     team: Option(String),
@@ -66,7 +71,7 @@ pub fn index(
   _values: List(String),
 ) -> Response {
   case asked(wisp.get_query(request)) {
-    Error(field) -> reply.problem("invalid_" <> field, 422)
+    Error(BadField(name:)) -> reply.problem("invalid_" <> name, 422)
     Ok(asked) ->
       case read(context, person, asked) {
         Ok(listing) -> answer(listing, asked.format)
@@ -79,13 +84,13 @@ fn read(
   context: Context,
   person: Person,
   asked: Asked,
-) -> Result(audit.Listing, Stop) {
+) -> Result(Listing, Stop) {
   use Nil <- result.try(allow(context, person, asked.team))
   use team <- result.try(case asked.team {
     Some(name) -> team_entries(context, name) |> result.map(Some)
     None -> Ok(None)
   })
-  use listing <- result.try(
+  use #(entries, older) <- result.try(
     audit.latest_actions(
       context.db,
       audit.Filter(
@@ -100,6 +105,7 @@ fn read(
     )
     |> result.map_error(Database),
   )
+  let listing = Listing(entries:, older:)
   use Nil <- result.map(
     context.record(reading(person, asked, listing))
     |> result.map_error(Database),
@@ -122,7 +128,7 @@ fn allow(
         Ok(False) -> Error(Rights(rights.NotFound))
         Error(refusal) -> Error(Rights(refusal))
       }
-    Error(rights.Denied), Some(name) ->
+    Error(refusal), Some(name) if refusal == rights.Denied ->
       rights.check(
         store,
         person: person.id,
@@ -143,7 +149,7 @@ fn scope(team: String) -> String {
 fn team_entries(
   context: Context,
   name: String,
-) -> Result(audit.TeamEntries, Stop) {
+) -> Result(#(String, List(String), List(String)), Stop) {
   use sessions <- result.try(
     rights.team_sessions(context.db, scope: scope(name))
     |> result.map_error(Rights),
@@ -156,24 +162,17 @@ fn team_entries(
     list.map(sessions, fn(session) {
       record.session_target(session.0, session.1)
     })
-  audit.TeamEntries(
-    scope: scope(name),
-    targets: list.append(
-      conversations,
-      list.map(keys, string.append("key/", _)),
-    ),
-    sessions: list.map(sessions, pair.second),
+  #(
+    scope(name),
+    list.append(conversations, list.map(keys, string.append("key/", _))),
+    list.map(sessions, pair.second),
   )
 }
 
 /// The entry of a reading. A person or an action is written only when the
 /// answer holds entries: then it is a word that the log already has, and no
 /// other text of the request.
-fn reading(
-  person: Person,
-  asked: Asked,
-  listing: audit.Listing,
-) -> audit.Action {
+fn reading(person: Person, asked: Asked, listing: Listing) -> audit.Action {
   let found = listing.entries != []
   let word = fn(name, value: Option(String)) {
     case value {
@@ -260,7 +259,7 @@ fn refuse(
   }
 }
 
-fn answer(listing: audit.Listing, format: Format) -> Response {
+fn answer(listing: Listing, format: Format) -> Response {
   case format {
     Page ->
       reply.ok(
@@ -313,33 +312,43 @@ fn entry(recorded: audit.RecordedAction) -> Json {
   ])
 }
 
+/// The field of a query that is no good.
+type BadField {
+  BadField(name: String)
+}
+
 /// What the query asks for, or the name of the field that is no good. An empty
 /// field is not asked.
-fn asked(query: List(#(String, String))) -> Result(Asked, String) {
-  let field = fn(name, read: fn(String) -> Result(value, Nil)) {
+fn asked(query: List(#(String, String))) -> Result(Asked, BadField) {
+  let field = fn(name, read: fn(String) -> Option(value)) {
     case list.key_find(query, name) {
       Error(Nil) | Ok("") -> Ok(None)
-      Ok(text) -> read(text) |> result.map(Some) |> result.replace_error(name)
+      Ok(text) ->
+        case read(text) {
+          Some(value) -> Ok(Some(value))
+          None -> Error(BadField(name))
+        }
     }
   }
   let code = fn(text) {
     case audit.is_code(text) {
-      True -> Ok(text)
-      False -> Error(Nil)
+      True -> Some(text)
+      False -> None
     }
   }
   let positive = fn(text) {
     case int.parse(text) {
-      Ok(number) if number > 0 -> Ok(number)
-      Ok(_) | Error(Nil) -> Error(Nil)
+      Ok(number) if number > 0 -> Some(number)
+      Ok(_) | Error(Nil) -> None
     }
   }
+  let time = fn(text) { timestamp.parse_rfc3339(text) |> option.from_result }
   use format <- result.try(
     field("format", fn(text) {
       case text {
-        "json" -> Ok(Page)
-        "jsonl" -> Ok(Lines)
-        _ -> Error(Nil)
+        "json" -> Some(Page)
+        "jsonl" -> Some(Lines)
+        _ -> None
       }
     }),
   )
@@ -351,8 +360,8 @@ fn asked(query: List(#(String, String))) -> Result(Asked, String) {
   use team <- result.try(field("team", code))
   use person <- result.try(field("person", code))
   use action <- result.try(field("action", code))
-  use from <- result.try(field("from", timestamp.parse_rfc3339))
-  use until <- result.try(field("until", timestamp.parse_rfc3339))
+  use from <- result.try(field("from", time))
+  use until <- result.try(field("until", time))
   use before <- result.try(field("before", positive))
   use limit <- result.map(field("limit", positive))
   Asked(

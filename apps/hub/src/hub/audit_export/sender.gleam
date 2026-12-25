@@ -11,8 +11,8 @@ import gleam/otp/actor
 import gleam/otp/supervision
 import gleam/result
 import hub/audit_export/otlp
+import hub/collector
 import hub/guard
-import hub/traces/exporter.{type Post}
 import pog
 import storage
 import wisp
@@ -30,7 +30,7 @@ pub type End {
   /// Nothing waits, or another hub sends it.
   NothingWaits
   /// The entries come back when their lease ends.
-  NotTaken(exporter.SendFailure)
+  NotTaken(collector.SendFailure)
   NotRead(storage.Failure)
 }
 
@@ -38,13 +38,13 @@ pub fn supervised(
   db: pog.Connection,
   url: String,
 ) -> supervision.ChildSpecification(Nil) {
-  let post = exporter.http(url, timeout_ms)
+  let post = collector.http(url, timeout_ms)
   supervision.worker(fn() { start(db, post, period_ms: every_ms) })
 }
 
 pub fn start(
   db: pog.Connection,
-  post: Post,
+  post: collector.Post,
   period_ms period_ms: Int,
 ) -> actor.StartResult(Nil) {
   actor.new_with_initialiser(1000, fn(tick: Subject(Nil)) {
@@ -61,7 +61,7 @@ pub fn start(
 
 /// Sends batches until none waits or one is not taken. No connection of the
 /// database is held while a batch is sent.
-pub fn pass(db: pog.Connection, post: Post) -> End {
+pub fn pass(db: pog.Connection, post: collector.Post) -> End {
   case send_next(db, post) {
     Ok(True) -> pass(db, post)
     Ok(False) -> NothingWaits
@@ -69,7 +69,7 @@ pub fn pass(db: pog.Connection, post: Post) -> End {
   }
 }
 
-fn send_next(db: pog.Connection, post: Post) -> Result(Bool, End) {
+fn send_next(db: pog.Connection, post: collector.Post) -> Result(Bool, End) {
   use entries <- result.try(
     audit.take_unsent_actions(db, limit: batch) |> result.map_error(NotRead),
   )
@@ -89,13 +89,13 @@ fn send_next(db: pog.Connection, post: Post) -> Result(Bool, End) {
 fn report(end: End) -> Nil {
   case end {
     NothingWaits -> Nil
-    NotTaken(exporter.Refused(status:)) ->
+    NotTaken(collector.Refused(status:)) ->
       wisp.log_warning(
         "action log not sent: the receiver answered "
         <> int.to_string(status)
         <> ", it is tried again",
       )
-    NotTaken(exporter.NoAnswer) ->
+    NotTaken(collector.NoAnswer) ->
       wisp.log_warning(
         "action log not sent: the receiver does not answer, it is tried again",
       )

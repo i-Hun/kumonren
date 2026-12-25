@@ -89,14 +89,14 @@ pub fn a_page_waits_for_an_entry_with_a_lower_number_test() -> Nil {
   process.send(commit, Nil)
   let assert Ok(Nil) = process.receive(ended, 4000)
   let assert Ok(Ok(page)) = process.receive(read, 4000)
-  assert targets(page.entries) == ["second"]
-  let assert Some(older) = page.older
+  assert targets(page.0) == ["second"]
+  let assert Some(older) = page.1
   // What is written after the first page is above it and in no later page.
   let assert Ok(Nil) = audit.record_action(db, action(name, "third"))
   let assert Ok(rest) =
     audit.latest_actions(db, named(name), below: Some(older), limit: 1)
-  assert targets(rest.entries) == ["first"]
-  assert rest.older == None
+  assert targets(rest.0) == ["first"]
+  assert rest.1 == None
 }
 
 pub fn pages_hold_every_entry_once_under_many_writers_test() -> Nil {
@@ -136,10 +136,10 @@ fn read_below(
   below: option.Option(Int),
 ) -> List(String) {
   let assert Ok(page) = audit.latest_actions(db, named(name), below:, limit: 4)
-  case page.older {
+  case page.1 {
     Some(older) ->
-      list.append(targets(page.entries), read_below(db, name, Some(older)))
-    None -> targets(page.entries)
+      list.append(targets(page.0), read_below(db, name, Some(older)))
+    None -> targets(page.0)
   }
 }
 

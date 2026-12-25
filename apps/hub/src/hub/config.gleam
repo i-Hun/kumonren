@@ -106,13 +106,6 @@ const token_minimum = 32
 /// The longest lifetime that `identity` issues.
 const turn_seconds_maximum = 900
 
-/// Room for the tools, the task and a few steps beside the answer.
-const input_tokens_minimum = 8192
-
-/// A request is JSON inside JSON, at most twice as long, and has to stay under
-/// the body limit of the engine routes.
-const context_tokens_maximum = 450_000
-
 /// The engine waits longer than this for the answer of the hub.
 const model_seconds_maximum = 600
 
@@ -192,7 +185,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use model <- result.try(required(get, "KUMOREN_MODEL"))
   use model_profile <- result.try(profile(get))
   use route <- result.try(route(get, model))
-  use input_tokens <- result.try(input_tokens(get))
+  use input_tokens <- result.try(
+    route_setting.input_tokens(get) |> result.map_error(problem),
+  )
   use route <- result.try(
     route_setting.read(get, route, input_tokens:)
     |> result.map_error(problem),
@@ -368,16 +363,6 @@ fn route(get: Get, model: String) -> Result(models.Route, ConfigError) {
       _ -> Invalid("KUMOREN_MODEL")
     }
   })
-}
-
-fn input_tokens(get: Get) -> Result(Int, ConfigError) {
-  use context <- result.try(positive(get, "KUMOREN_CONTEXT_TOKENS"))
-  use output <- result.try(positive(get, "KUMOREN_MAX_OUTPUT_TOKENS"))
-  let input = context - output
-  case input >= input_tokens_minimum && context <= context_tokens_maximum {
-    True -> Ok(input)
-    False -> Error(Invalid("KUMOREN_CONTEXT_TOKENS"))
-  }
 }
 
 fn model_timeout_seconds(get: Get) -> Result(Int, ConfigError) {
