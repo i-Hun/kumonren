@@ -1,12 +1,12 @@
 //// The bot on Slack, against a stand-in: its websocket, its Web API and the
 //// same rules as on Mattermost.
 
-import gleam/bool
 import gleam/dict
 import gleam/erlang/process
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
 import hub/context.{type Context, Context, Mattermost}
 import hub/mattermost/poller
@@ -44,7 +44,7 @@ fn with_slack(run: fn(Slack) -> Nil) -> Nil {
     Context(..hub.context, mattermost: Some(Mattermost(hub.store, api)))
   let open = fn() {
     mattermost.slack_open_at(stand.url <> "/api", slack_stand_in.app_token)
-    |> result_text
+    |> opened
   }
   let assert Ok(listener) =
     socket.start(hub.db, open, max_age_ms: 600_000, again_ms: 100)
@@ -61,18 +61,19 @@ fn with_slack(run: fn(Slack) -> Nil) -> Nil {
   process.send_abnormal_exit(listener.pid, "shutdown")
 }
 
-fn result_text(found) {
-  case found {
-    Ok(url) -> Ok(url)
-    Error(failure) -> Error(mattermost.api_failure_to_string(failure))
-  }
+fn opened(
+  found: Result(String, mattermost.ApiFailure),
+) -> Result(String, socket.NotOpened) {
+  result.map_error(found, fn(failure) {
+    socket.NotOpened(mattermost.api_failure_to_string(failure))
+  })
 }
 
 /// The next websocket that the hub opens.
 fn connected(stand: Stand) -> process.Subject(String) {
   case process.receive(stand.seen, 5000) {
     Ok(Connected(link)) -> link
-    Ok(_) -> connected(stand)
+    Ok(Called(..)) | Ok(Acknowledged(..)) -> connected(stand)
     Error(Nil) -> panic as "no websocket"
   }
 }
@@ -96,7 +97,7 @@ fn acknowledged(slack: Slack, id: String) -> Nil {
       assert text == "{\"envelope_id\":\"" <> id <> "\"}"
       Nil
     }
-    Ok(_) -> acknowledged(slack, id)
+    Ok(Called(..)) | Ok(Connected(..)) -> acknowledged(slack, id)
     Error(Nil) -> panic as "no acknowledgement"
   }
 }
@@ -125,13 +126,15 @@ fn write(
 /// The bodies of what the bot posted in this channel since the last look.
 fn said(slack: Slack) -> List(String) {
   case process.receive(slack.stand.seen, 0) {
-    Ok(Called("/api/chat.postMessage", _, body)) -> {
-      use <- bool.lazy_guard(!string.contains(body, slack.channel), fn() {
-        said(slack)
-      })
-      [body, ..said(slack)]
+    Ok(Called(path, _, body)) -> {
+      let posted =
+        path == "/api/chat.postMessage" && string.contains(body, slack.channel)
+      case posted {
+        True -> [body, ..said(slack)]
+        False -> said(slack)
+      }
     }
-    Ok(_) -> said(slack)
+    Ok(Connected(..)) | Ok(Acknowledged(..)) -> said(slack)
     Error(Nil) -> []
   }
 }
@@ -248,7 +251,7 @@ pub fn files_go_both_ways_test() -> Nil {
 fn called(slack: Slack) -> List(#(String, String)) {
   case process.receive(slack.stand.seen, 0) {
     Ok(Called(path, _, body)) -> [#(path, body), ..called(slack)]
-    Ok(_) -> called(slack)
+    Ok(Connected(..)) | Ok(Acknowledged(..)) -> called(slack)
     Error(Nil) -> []
   }
 }

@@ -5,6 +5,7 @@ import mattermost
 import mattermost/database
 import mattermost/slack/event
 import mattermost/slack/text
+import pog
 
 fn frame(event: String) -> String {
   "{\"type\":\"events_api\",\"envelope_id\":\"e1\",\"payload\":{\"event\":"
@@ -31,7 +32,7 @@ fn news(found: String) -> event.News {
 
 /// The api of Slack over this database. It calls nobody: only what was
 /// delivered is read.
-fn api(db) -> mattermost.Api {
+fn api(db: pog.Connection) -> mattermost.Api {
   mattermost.slack_at(db, api: "http://127.0.0.1:1", files: "x:", token: "t")
 }
 
@@ -71,6 +72,10 @@ pub fn a_change_a_deletion_and_the_end_are_read_test() -> Nil {
   let changed =
     "{\"type\":\"message\",\"channel_type\":\"im\",\"subtype\":\"message_changed\",\"channel\":\"D1\",\"message\":{\"ts\":\"1.1\",\"text\":\"new\"}}"
   assert news(frame(changed)) == event.Edited("D1-1_1", "new")
+  // Deleted, but it has replies.
+  let buried =
+    string.replace(changed, "\"text\":\"new\"", "\"subtype\":\"tombstone\"")
+  assert news(frame(buried)) == event.Deleted("D1-1_1")
   let deleted =
     "{\"type\":\"message\",\"channel_type\":\"im\",\"subtype\":\"message_deleted\",\"channel\":\"D1\",\"deleted_ts\":\"1.1\"}"
   assert news(frame(deleted)) == event.Deleted("D1-1_1")

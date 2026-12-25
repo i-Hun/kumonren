@@ -3,7 +3,7 @@
 Parts marked *planned* do not exist yet. The [roadmap](ROADMAP.md) says when they come.
 
 ```
- Web, Mattermost
+ Web, chat
        |
  +-----v----------------------------+
  | Hub                              |        PostgreSQL: state

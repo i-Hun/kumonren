@@ -28,16 +28,23 @@ pub fn supervised(
 ) -> supervision.ChildSpecification(Nil) {
   let open = fn() {
     mattermost.slack_open(app_token)
-    |> result.map_error(mattermost.api_failure_to_string)
+    |> result.map_error(fn(failure) {
+      NotOpened(mattermost.api_failure_to_string(failure))
+    })
   }
   supervision.worker(fn() { start(db, open, max_age_ms:, again_ms:) })
+}
+
+/// Why there is no websocket, in words for the log.
+pub type NotOpened {
+  NotOpened(reason: String)
 }
 
 /// What a connection needs; `open` gives the address of a new websocket.
 type Link {
   Link(
     db: pog.Connection,
-    open: fn() -> Result(String, String),
+    open: fn() -> Result(String, NotOpened),
     parent: Pid,
     exits: Selector(ExitMessage),
     max_age_ms: Int,
@@ -48,7 +55,7 @@ type Link {
 /// Runs until the process that started it ends it.
 pub fn start(
   db: pog.Connection,
-  open: fn() -> Result(String, String),
+  open: fn() -> Result(String, NotOpened),
   max_age_ms max_age_ms: Int,
   again_ms again_ms: Int,
 ) -> actor.StartResult(Nil) {
@@ -68,7 +75,7 @@ pub fn start(
 fn connect(link: Link) -> Nil {
   case dial(link) {
     Ok(connection) -> hold(link, connection)
-    Error(reason) -> {
+    Error(NotOpened(reason:)) -> {
       wisp.log_warning("slack: no connection: " <> reason)
       pause(link)
     }
@@ -97,7 +104,7 @@ fn hold(link: Link, connection: Pid) -> Nil {
           process.kill(connection)
           hold(link, next)
         }
-        Error(reason) -> {
+        Error(NotOpened(reason:)) -> {
           wisp.log_warning("slack: no new connection: " <> reason)
           hold(link, connection)
         }
@@ -105,7 +112,7 @@ fn hold(link: Link, connection: Pid) -> Nil {
   }
 }
 
-fn dial(link: Link) -> Result(Pid, String) {
+fn dial(link: Link) -> Result(Pid, NotOpened) {
   use address <- result.try(link.open())
   // `request` reads the schemes of HTTP only.
   let address = case address {
@@ -114,7 +121,8 @@ fn dial(link: Link) -> Result(Pid, String) {
     _ -> address
   }
   use request <- result.try(
-    request.to(address) |> result.replace_error("an unexpected address"),
+    request.to(address)
+    |> result.replace_error(NotOpened("an unexpected address")),
   )
   stratus.new(request:, state: Nil)
   |> stratus.on_message(fn(state, message, connection) {
@@ -125,7 +133,7 @@ fn dial(link: Link) -> Result(Pid, String) {
   })
   |> stratus.start
   |> result.map(fn(started) { started.pid })
-  |> result.replace_error("the websocket was not opened")
+  |> result.replace_error(NotOpened("the websocket was not opened"))
 }
 
 /// The acknowledgement goes out after the message is stored.

@@ -8,11 +8,10 @@ import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
-import hub/access
-import hub/access_record
 import hub/context.{type Context, type Mattermost}
 import hub/mattermost/attachments
 import hub/mattermost/confirm
+import hub/mattermost/conversation
 import hub/mattermost/hold
 import hub/mattermost/log
 import hub/mattermost/question
@@ -85,7 +84,7 @@ fn read_channel(
         })
         |> list.sort(fn(a, b) { int.compare(a.create_at, b.create_at) })
       let ordered = case held {
-        Some(_) -> links_first(posts)
+        Some(_) -> hold.links_first(posts)
         None -> posts
       }
       use _ <- result.try(
@@ -102,22 +101,6 @@ fn read_channel(
       bool.guard(held == None, Nil, fn() { hold.release(bot, channel.id) })
     }
   }
-}
-
-/// Whose account is linked to a person who can never sign in must be able to
-/// link it anew, so a link does not wait behind the posts that wait for that.
-fn links_first(posts: List(Post)) -> List(Post) {
-  let #(links, others) =
-    list.partition(posts, fn(post) {
-      case mattermost.command(post.message) {
-        mattermost.Link(_) -> True
-        mattermost.Approve(_)
-        | mattermost.Deny(_)
-        | mattermost.Stop
-        | mattermost.Message -> False
-      }
-    })
-  list.append(links, others)
 }
 
 fn handle(
@@ -270,7 +253,10 @@ fn start(
           )
         mattermost.Deny(code) ->
           confirmation(context, bot, channel, post, person, confirm.Deny, code)
-        mattermost.Stop -> stop(context, bot, channel, post, person)
+        mattermost.Stop -> {
+          use said <- result.try(conversation.stop(context, bot, person))
+          settle(bot, channel, post, said)
+        }
         mattermost.Link(_) | mattermost.Message ->
           message(context, bot, channel, post, person)
       }
@@ -298,62 +284,6 @@ fn confirmation(
   settle(bot, channel, post, said)
 }
 
-/// The conversation of the person that the chat opens.
-fn conversation(
-  context: Context,
-  bot: Mattermost,
-  person: String,
-) -> Result(String, log.Postponed) {
-  let name = mattermost.conversation(bot.api.surface)
-  let found = access.conversation(context, person, name)
-  // A permission that cannot be recorded is not given: the post is retried.
-  use _ <- result.try(
-    access_record.conversation(context, person, found)
-    |> log.failed("the access to the conversation"),
-  )
-  found |> log.failed("the conversation")
-}
-
-/// Stops what runs in the conversation of the chat, as the button of the web.
-fn stop(
-  context: Context,
-  bot: Mattermost,
-  channel: String,
-  post: Post,
-  person: String,
-) -> Result(Nil, log.Postponed) {
-  use session_id <- result.try(conversation(context, bot, person))
-  use entries <- result.try(
-    case sessions.read_session(context.turns, session_id:) {
-      // Nothing was ever written there.
-      Error(sessions.UnknownSession) -> Ok([])
-      found -> log.failed(found, "a session")
-    },
-  )
-  let running =
-    list.filter_map(entries, fn(entry) {
-      case entry.turn {
-        Some(sessions.Turn(turn_id:, state: sessions.Running))
-        | Some(sessions.Turn(turn_id:, state: sessions.Waiting))
-        | Some(sessions.Turn(turn_id:, state: sessions.Stopping)) -> Ok(turn_id)
-        _ -> Error(Nil)
-      }
-    })
-  use _ <- result.try(
-    list.try_each(running, fn(turn_id) {
-      case sessions.stop_turn(context.turns, session_id:, turn_id:) {
-        // It ended meanwhile.
-        Ok(_) | Error(sessions.TurnFinished) -> Ok(Nil)
-        Error(refusal) -> log.failed(Error(refusal), "a stop")
-      }
-    }),
-  )
-  settle(bot, channel, post, case running {
-    [] -> "Nothing is running."
-    _ -> "Stopping."
-  })
-}
-
 /// The same call as the web. The key makes a second delivery of the post, also
 /// after a crash before it was stored, the same message.
 fn message(
@@ -363,7 +293,7 @@ fn message(
   post: Post,
   person: String,
 ) -> Result(Nil, log.Postponed) {
-  use session_id <- result.try(conversation(context, bot, person))
+  use session_id <- result.try(conversation.open(context, bot, person))
   use received <- result.try(attachments.receive(
     context,
     bot,

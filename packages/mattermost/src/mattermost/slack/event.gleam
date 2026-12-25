@@ -97,8 +97,17 @@ fn posted() -> Decoder(News) {
 fn edited() -> Decoder(News) {
   use channel <- decode.field("channel", decode.string)
   use ts <- decode.subfield(["message", "ts"], decode.string)
-  use message <- decode.subfield(["message", "text"], decode.string)
-  decode.success(Edited(post_id(channel, ts), text.plain(message)))
+  use message <- decode.subfield(["message"], {
+    use written <- optional_text("text")
+    use subtype <- optional_text("subtype")
+    decode.success(#(written, subtype))
+  })
+  let id = post_id(channel, ts)
+  decode.success(case message {
+    // A deleted message that has replies stays as a "tombstone".
+    #(_, "tombstone") -> Deleted(id)
+    #(written, _) -> Edited(id, text.plain(written))
+  })
 }
 
 fn deleted() -> Decoder(News) {

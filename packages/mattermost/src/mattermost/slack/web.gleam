@@ -2,9 +2,11 @@
 //// redirect is followed; a reply has a limit of size.
 
 import gleam/bit_array
+import gleam/bool
 import gleam/dynamic/decode.{type Decoder}
 import gleam/int
 import gleam/json
+import gleam/list
 import gleam/option.{type Option, None}
 import gleam/result
 import gleam/string
@@ -56,17 +58,15 @@ pub fn file(
     use body <- result.try(rest.get(url, token) |> rest.answer)
     decoded(body, decode.at(["file", "url_private_download"], decode.string))
   }
-  case address {
-    Ok(address) -> {
-      use address <- result.try(trusted(hosts, address))
-      rest.get_file(address, token)
-    }
-    // A file that was deleted, or one that the bot was not given.
-    Error(rest.Declined("file_not_found"))
-    | Error(rest.Declined("file_deleted"))
-    | Error(rest.Declined("access_denied")) -> Ok(None)
-    Error(failure) -> Error(failure)
-  }
+  // A file that was deleted, or one that the bot was not given.
+  let gone =
+    list.map(["file_not_found", "file_deleted", "access_denied"], fn(word) {
+      Error(rest.Declined(word))
+    })
+  use <- bool.guard(list.contains(gone, address), Ok(None))
+  use address <- result.try(address)
+  use address <- result.try(trusted(hosts, address))
+  rest.get_file(address, token)
 }
 
 /// Uploads a file that no channel shows yet. Gives the id for `share`.
