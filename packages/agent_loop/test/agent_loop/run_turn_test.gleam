@@ -61,8 +61,12 @@ pub fn spent_turn_money_is_an_exhausted_budget_test() -> Nil {
   assert list.length(support.requested(logs)) == 1
 }
 
-pub fn a_spent_limit_of_a_person_or_team_is_an_exhausted_budget_test() -> Nil {
-  use code <- list.each(["person_limit_reached", "team_limit_reached"])
+pub fn a_spent_limit_of_whoever_pays_is_an_exhausted_budget_test() -> Nil {
+  use code <- list.each([
+    "person_limit_reached",
+    "team_limit_reached",
+    "key_limit_reached",
+  ])
   let #(result, logs) =
     support.run(
       support.Script(
