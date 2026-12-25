@@ -25,8 +25,11 @@ async function load() {
   const read = await outcome(
     api.GET('/api/v1/teams/{team}/members', { params: { path: { team } } }),
   )
-  if (read.ok) roster.value = read.data
-  else {
+  if (read.ok) {
+    roster.value = read.data
+    // Who can no longer be added is not left as the choice.
+    if (!read.data.candidates.some((one) => one.id === added.value)) added.value = ''
+  } else {
     roster.value = null
     problem.value = problemText(read)
   }

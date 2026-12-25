@@ -36,13 +36,22 @@ useWhenSignedIn(() => {
 <template>
   <ScrollPage title="Work while you are away">
     <p v-if="grant">{{ states[grant] }}</p>
+    <p v-if="grant === 'absent' || grant === 'given'" class="text-sm text-muted">
+      For this Kumoren keeps a token of your company sign-in, encrypted. It uses the token only to
+      ask whether your account is still open.
+    </p>
     <div class="flex gap-2">
       <UButton v-if="grant === 'given'" :loading="busy" @click="set(false)">Withdraw</UButton>
       <UButton v-else-if="grant === 'withdrawn'" :loading="busy" @click="set(true)">
         Allow again
       </UButton>
       <!-- A page of the hub: it goes to the company sign-in and comes back here. -->
-      <UButton v-if="grant === 'absent'" to="/login/background?to=app" external>Allow</UButton>
+      <template v-if="grant === 'absent'">
+        <UButton to="/login/background?to=app" external>Allow</UButton>
+        <UButton color="neutral" variant="outline" :loading="busy" @click="set(false)">
+          Do not ask at sign-in
+        </UButton>
+      </template>
     </div>
     <p v-if="problem" role="alert" class="text-error">{{ problem }}</p>
   </ScrollPage>

@@ -91,6 +91,23 @@ describe('the members of a team', () => {
     expect(standIn.to('PUT', `${at}/p3`)[0]!.body).toEqual({ role: 'member', seen: 0 })
   })
 
+  it('leave no choice of a person who can no longer be added', async () => {
+    const candidates = (...ids: string[]) =>
+      json({ members: [], candidates: ids.map((id) => ({ id, name: id, seen: 0 })), history: [] })
+    hub({
+      [`GET ${at}`]: [candidates('p3', 'p4'), candidates('p4')],
+      [`PUT ${at}/p3`]: [refused('person_not_active', 422)],
+    })
+    const page = await open()
+    await vi.waitFor(() => expect(page.text()).toContain('Add a person'))
+    const person = () => page.findAllComponents({ name: 'USelect' })[0]!
+    person().vm.$emit('update:modelValue', 'p3')
+    await flushPromises()
+    await page.get('form').trigger('submit')
+    await vi.waitFor(() => expect(person().props('modelValue')).toBe(''))
+    expect(button(page, 'Add').attributes('disabled')).toBeDefined()
+  })
+
   it('are not shown to who may not manage the team', async () => {
     hub({ [`GET ${at}`]: [refused('unknown_team', 404)] })
     const page = await open()
@@ -131,6 +148,19 @@ describe('work while you are away', () => {
       { allowed: true },
     ])
     expect(page.get('a[href="/login/background?to=app"]').text()).toBe('Allow')
+  })
+  it('can be refused before it was ever asked, with what is kept told first', async () => {
+    const standIn = hub({
+      'GET /api/v1/background': [grant('absent'), grant('withdrawn')],
+      'PUT /api/v1/background': [() => new Response(null, { status: 204 })],
+    })
+    const page = await mountSuspended(BackgroundPage)
+    await vi.waitFor(() => expect(button(page, 'Do not ask at sign-in')).toBeDefined())
+    expect(page.text()).toContain('keeps a token of your company sign-in, encrypted')
+    expect(page.text()).toContain('only to ask whether your account is still open')
+    await click(page, 'Do not ask at sign-in')
+    expect(standIn.to('PUT', '/api/v1/background')[0]!.body).toEqual({ allowed: false })
+    expect(page.text()).toContain('You have withdrawn the permission.')
   })
 })
 

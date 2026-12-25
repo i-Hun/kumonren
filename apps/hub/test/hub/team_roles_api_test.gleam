@@ -7,6 +7,7 @@ import gleam/list
 import gleam/option.{None}
 import gleam/string
 import hub/action_log_support as log
+import hub/api_session_support
 import hub/company_people
 import hub/support
 import people
@@ -45,6 +46,9 @@ pub fn a_role_is_given_and_taken_and_the_reading_is_recorded_test() -> Nil {
   assert put(json.null(), 1) == #(204, "")
   let assert #(200, after) = support.send(context, request(Get, members))
   assert string.contains(after, "\"role\":null")
+  // The history names the person still, the members do not.
+  let assert Ok(#(listed, _)) = string.split_once(after, "\"candidates\":")
+  assert !string.contains(listed, other)
 }
 
 pub fn a_team_that_one_may_not_manage_looks_missing_test() -> Nil {
@@ -63,6 +67,27 @@ pub fn a_team_that_one_may_not_manage_looks_missing_test() -> Nil {
   assert refused != []
   let assert #(200, listed) = support.send(context, request(Get, "teams"))
   assert !string.contains(listed, team)
+}
+
+/// The grant itself comes from the provider only, so no request gives it.
+pub fn a_grant_is_withdrawn_and_allowed_to_be_asked_for_again_test() -> Nil {
+  use db <- support.with_database
+  let #(context, browser, _) =
+    api_session_support.company(support.hub(db, None), "Ada")
+  let grant = fn() {
+    api_session_support.ask(browser, Get, "/api/v1/background")
+    |> support.send(context, _)
+  }
+  let allow = fn(allowed) {
+    api_session_support.ask(browser, Put, "/api/v1/background")
+    |> api_session_support.with_key(browser.form_key)
+    |> simulate.json_body(json.object([#("allowed", json.bool(allowed))]))
+    |> support.send(context, _)
+  }
+  assert allow(False) == #(204, "")
+  assert grant() == #(200, "{\"grant\":\"withdrawn\"}")
+  assert allow(True) == #(204, "")
+  assert grant() == #(200, "{\"grant\":\"absent\"}")
 }
 
 pub fn the_agents_answer_says_which_features_are_configured_test() -> Nil {
