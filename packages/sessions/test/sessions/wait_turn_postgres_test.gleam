@@ -18,7 +18,7 @@ type Claimed {
 /// Claims until the turn of this session comes; others end on the way.
 fn claim_of(turns: sessions.TurnStore, session: String) -> Option(Claimed) {
   let key = support.fresh("claim")
-  case sessions.claim_turn(turns, key, 600, False) {
+  case sessions.claim_turn(turns, key, 600, sessions.without_sandboxes) {
     Ok(sessions.Claimed(turn_id:, session_id:, claim_number:, ..))
       if session_id == session
     -> Some(Claimed(turn_id, claim_number, key))
@@ -47,7 +47,7 @@ fn waiting(
     })
   assert sessions.renew_claim(turns, claimed.turn_id, claimed.number, 60)
     == Error(sessions.ClaimLost)
-  assert sessions.claim_turn(turns, claimed.key, 60, False)
+  assert sessions.claim_turn(turns, claimed.key, 60, sessions.without_sandboxes)
     == Error(sessions.ClaimFinished)
   run(turns, messages, db, session)
 }
@@ -81,7 +81,7 @@ pub fn a_waiting_turn_is_given_to_nobody_until_an_answer_test() -> Nil {
   assert claim_of(turns, session) == None
   assert states(turns, session) == [sessions.Waiting]
   let _ = support.message(messages, session, "and another thing")
-  let assert Ok([_, sessions.Entry(correction_read: None, turn: None, ..)]) =
+  let assert Ok([_, sessions.Entry(correction: None, turn: None, ..)]) =
     sessions.read_session(turns, session_id: session)
   let id = turn_id(turns, session)
   assert wake(db, support.fresh("other"), id)
@@ -122,7 +122,12 @@ pub fn a_waiting_turn_leaves_the_sandbox_of_its_person_free_test() -> Nil {
     )
   }
   let claim = fn() {
-    sessions.claim_turn(turns, support.fresh("claim"), 600, True)
+    sessions.claim_turn(
+      turns,
+      support.fresh("claim"),
+      600,
+      sessions.with_sandboxes,
+    )
   }
   support.drain(turns, 0)
   let held = ask(first)

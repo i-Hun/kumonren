@@ -1,6 +1,6 @@
 //// How a person signs in at the provider of an MCP server: OAuth 2.1 with PKCE,
-//// for a client without a secret, as MCP asks. The provider gives a grant, and it
-//// is the key of this person.
+//// for a client without a secret, as MCP asks, or with one where the provider
+//// gives no other. The provider gives a grant, and it is the key of this person.
 
 import gleam/bit_array
 import gleam/bool
@@ -107,10 +107,11 @@ pub fn exchange(
   url: String,
   redirect_uri: String,
   code: String,
+  secret: Option(String),
 ) -> Result(#(Grant, Option(Int)), ports.ProviderError) {
   let catalog.SignIn(token_endpoint:, client_id:, ..) = sign_in
   Grant(access: "", refresh: None, token_endpoint:, client_id:)
-  |> granted(ask, _, url, [
+  |> granted(ask, _, url, secret, [
     #("grant_type", "authorization_code"),
     #("code", code),
     #("redirect_uri", redirect_uri),
@@ -124,8 +125,9 @@ pub fn renew(
   grant: Grant,
   refresh: String,
   url: String,
+  secret: Option(String),
 ) -> Result(#(Grant, Option(Int)), ports.ProviderError) {
-  granted(ask, grant, url, [
+  granted(ask, grant, url, secret, [
     #("grant_type", "refresh_token"),
     #("refresh_token", refresh),
   ])
@@ -135,9 +137,16 @@ fn granted(
   ask: Ask,
   grant: Grant,
   url: String,
+  secret: Option(String),
   fields: List(#(String, String)),
 ) -> Result(#(Grant, Option(Int)), ports.ProviderError) {
-  let client = [#("client_id", grant.client_id), #("resource", url)]
+  let secret =
+    option.map(secret, fn(value) { #(vault.client_secret_header, value) })
+  let client = [
+    #("client_id", grant.client_id),
+    #("resource", url),
+    ..option.values([secret])
+  ]
   use body <- result.try(ask(grant.token_endpoint, list.append(fields, client)))
   use #(access, refresh, seconds) <- result.try(
     json.parse(body, answer_decoder())
@@ -183,7 +192,8 @@ pub fn grant_to_text(grant: Grant) -> String {
   |> json.to_string
 }
 
-pub fn grant_from_text(text: String) -> Result(Grant, Nil) {
+/// What `grant_to_text` wrote.
+pub fn grant_from_text(text: String) -> Result(Grant, json.DecodeError) {
   json.parse(text, {
     use access <- decode.field("access", decode.string)
     use refresh <- decode.field("refresh", decode.optional(decode.string))
@@ -191,7 +201,6 @@ pub fn grant_from_text(text: String) -> Result(Grant, Nil) {
     use client_id <- decode.field("client_id", decode.string)
     decode.success(Grant(access:, refresh:, token_endpoint:, client_id:))
   })
-  |> result.replace_error(Nil)
 }
 
 /// The provider gives the grant only to the one who knows it (PKCE).

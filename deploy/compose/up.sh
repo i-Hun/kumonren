@@ -13,7 +13,6 @@ add KUMOREN_MCP_SECRET "$(secret)"
 add KUMOREN_MODEL_URL http://provider:8080/v1
 add KUMOREN_MODEL_KEY "$(secret)"
 add KUMOREN_MODEL_TIMEOUT_SECONDS 20
-add KUMOREN_CLAIM_SECONDS 10
 add KUMOREN_MODEL synthetic-model
 # `free` for a strong model, `guided` for a weaker or local one.
 add KUMOREN_MODEL_PROFILE guided
@@ -25,6 +24,12 @@ add KUMOREN_CONTEXT_TOKENS 32000
 add KUMOREN_BUDGET_MICRO 1000000
 add KUMOREN_TURN_LIMIT_MICRO 100000
 add KUMOREN_TURN_REQUEST_LIMIT 12
+# Hosts at which programs may hear of their turns. This one is the stand-in too.
+add KUMOREN_WEBHOOK_HOSTS provider:8080
+# Agents ask nobody before they change, send or delete something through a tool.
+# `reversible`: they ask before what cannot be taken back. `read`: before each
+# change too. The marks of the tools say which is which (docs/adr/0079-autonomy.md).
+add KUMOREN_AUTONOMY full
 # Sandboxes reach nothing. To open hosts for all of them, over HTTPS and only at
 # public addresses, list them here: SANDBOX_HOSTS=pypi.org,files.pythonhosted.org
 # What was refused is in: docker compose logs launcher
@@ -32,3 +37,4 @@ add SANDBOX_HOSTS ""
 docker build -f ../sandbox.Dockerfile -t kumoren-sandbox ../..
 docker compose up --build --detach --wait hub engine provider launcher mcp-gateway
 echo "Kumoren hub: http://127.0.0.1:4000 (token: KUMOREN_TOKEN in $(pwd)/.env)"
+echo "Web search for agents: ./deploy/compose/web.sh on"

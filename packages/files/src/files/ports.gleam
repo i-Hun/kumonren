@@ -10,12 +10,13 @@ pub type StoreError {
   StoreDefect(detail: String)
 }
 
-/// The files of a person whom no other writer holds now.
+/// The files of a person.
 pub type Store {
   Store(
     has: fn(NewFile) -> Result(Bool, StoreError),
     /// Bytes of all files of the person.
     used: fn(String) -> Result(Int, StoreError),
-    add: fn(NewFile) -> Result(Nil, StoreError),
+    /// With the name of the object that holds the content.
+    add: fn(NewFile, String) -> Result(Nil, StoreError),
   )
 }

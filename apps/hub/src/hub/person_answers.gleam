@@ -2,6 +2,7 @@
 //// sessions.
 
 import gleam/option.{type Option, None}
+import gleam/result
 import gleam/string
 import hub/reply
 import people
@@ -66,6 +67,27 @@ pub fn refused(refusal: rights.Refusal) -> Response {
   }
 }
 
+pub fn is_administrator(
+  store: rights.Store,
+  person_id: String,
+) -> Result(Bool, rights.Refusal) {
+  case rights.require_administrator(store, person: person_id) {
+    Ok(Nil) -> Ok(True)
+    Error(refusal) ->
+      case refusal {
+        rights.Denied -> Ok(False)
+        rights.Invalid(_)
+        | rights.NotFound
+        | rights.TeamExists
+        | rights.RoleChanged
+        | rights.LastAdministrator
+        | rights.AdministratorExists
+        | rights.TryAgain
+        | rights.Failed(_) -> Error(refusal)
+      }
+  }
+}
+
 /// A database that is away is no defect.
 pub fn log_rights(refusal: rights.Refusal) -> Nil {
   case refusal {
@@ -81,7 +103,25 @@ pub fn log_rights(refusal: rights.Refusal) -> Nil {
   }
 }
 
-pub fn log_people(refusal: people.Refusal) -> Nil {
+/// Passes the answer on. Every refusal but `TryAgain` also goes to the log.
+pub fn logged_rights(
+  found: Result(a, rights.Refusal),
+) -> Result(a, rights.Refusal) {
+  use refusal <- result.map_error(found)
+  log_rights(refusal)
+  refusal
+}
+
+/// Passes the answer on. Every refusal but `TryAgain` also goes to the log.
+pub fn logged_people(
+  found: Result(a, people.Refusal),
+) -> Result(a, people.Refusal) {
+  use refusal <- result.map_error(found)
+  log_people(refusal)
+  refusal
+}
+
+fn log_people(refusal: people.Refusal) -> Nil {
   case refusal {
     // A database that is away does not say that the person left.
     people.TryAgain(..) -> Nil
@@ -89,6 +129,7 @@ pub fn log_people(refusal: people.Refusal) -> Nil {
     | people.AttemptRefused
     | people.ProviderRefused(_)
     | people.PersonDisabled
+    | people.AwaitingApproval
     | people.UnknownPerson
     | people.LocalUser
     | people.Failed(_) -> wisp.log_error("people: " <> string.inspect(refusal))

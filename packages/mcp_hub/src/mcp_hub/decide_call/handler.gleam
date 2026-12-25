@@ -24,6 +24,7 @@ pub type Command {
   )
 }
 
+/// Why the gateway may not send the request.
 pub type Refusal {
   /// Only a call of a tool can be allowed.
   OtherMethod
@@ -79,18 +80,20 @@ pub fn handle(
     }),
   )
   // Last: after a yes that is used up nothing may refuse the call.
-  use approved <- result.try(
+  use approval <- result.try(
     calls.approve(
       command.token,
       catalog.reference(name, tool_name),
       command.params,
-      tool.mode == catalog.Ask,
+      tool.mode,
     )
     |> result.map_error(Caller),
   )
-  use <- bool.guard(!approved, Error(NeedsYes))
-  case server.protocol {
-    catalog.Stateless -> Ok(key)
-    catalog.WithSession -> Ok(None)
+  case approval, server.protocol {
+    ports.NotApproved, catalog.Stateless
+    | ports.NotApproved, catalog.WithSession
+    -> Error(NeedsYes)
+    ports.Approved, catalog.Stateless -> Ok(key)
+    ports.Approved, catalog.WithSession -> Ok(None)
   }
 }

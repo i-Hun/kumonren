@@ -7,6 +7,7 @@ import gleam/json
 import gleam/list
 import gleam/option
 import gleam/string
+import hub/autonomy.{type Autonomy}
 import hub/context.{type Context, Context, McpTools}
 import hub/mcp/approval
 import hub/send_support
@@ -52,6 +53,12 @@ pub fn personal(text: String) -> String {
   )
 }
 
+/// The same for people who press a button.
+pub fn by_button(text: String) -> String {
+  personal(text)
+  |> string.replace("\"scope\":", "\"connect_at_sign_in\":false,\"scope\":")
+}
+
 /// The provider gives every person a key that holds for an hour.
 pub fn keys(db: pog.Connection) -> mcp_hub.Keys {
   let assert Ok(vault) = mcp_hub.vault(string.repeat("s", 32))
@@ -84,15 +91,26 @@ pub fn hub_that(
   meanwhile: fn(Hub) -> Nil,
   run: fn(Hub) -> Nil,
 ) -> Nil {
+  hub_at(autonomy.Read, answers, meanwhile, run)
+}
+
+/// The same where agents have this autonomy.
+pub fn hub_at(
+  autonomy: Autonomy,
+  answers: Answers,
+  meanwhile: fn(Hub) -> Nil,
+  run: fn(Hub) -> Nil,
+) -> Nil {
   use plain <- send_support.hub(Ok("delivered"))
+  let context = Context(..plain.context, autonomy:)
   let sent = process.new_subject()
   let server = support.fresh("crm")
-  let catalog = mcp_hub.catalog(plain.db)
-  let hub = Hub(context: plain.context, db: plain.db, server:, sent:)
+  let catalog = autonomy.catalog(plain.db, autonomy)
+  let hub = Hub(context:, db: plain.db, server:, sent:)
   let gateway = gateway(hub, answers, meanwhile)
   let callback = option.Some("https://hub.example/connections/callback/")
   let tools = McpTools(catalog:, keys: keys(plain.db), gateway:, callback:)
-  let context = Context(..plain.context, mcp: option.Some(tools))
+  let context = Context(..context, mcp: option.Some(tools))
   let hub = Hub(context:, db: plain.db, server:, sent:)
   publish(hub, text("ask"))
   run(hub)
@@ -101,10 +119,18 @@ pub fn hub_that(
       catalog,
       scope: "company",
       name: server,
-      enabled: False,
+      to: mcp_hub.off,
       person: "local",
     )
   Nil
+}
+
+/// The same hub, whose server answers like this from now on.
+pub fn answering(hub: Hub, answers: Answers) -> Hub {
+  let assert option.Some(tools) = hub.context.mcp
+  let gateway = gateway(hub, answers, fn(_) { Nil })
+  let tools = McpTools(..tools, gateway:)
+  Hub(..hub, context: Context(..hub.context, mcp: option.Some(tools)))
 }
 
 fn gateway(
@@ -119,42 +145,42 @@ fn gateway(
     let tool = string.replace(name, hub.server <> "_", hub.server <> "/")
     meanwhile(hub)
     let allowed = case answers {
-      Down | Fails(_) -> Ok(False)
+      Down | Fails(_) -> Ok(mcp_hub.not_approved)
       Works | Breaks | Pretends | Says(_) -> {
         let assert Ok(about) =
           mcp_hub.describe_tool(
-            mcp_hub.catalog(hub.db),
+            autonomy.catalog(hub.db, hub.context.autonomy),
             scopes: ["company"],
             reference: tool,
           )
         let token = string.drop_start(token, 7)
-        approve(hub, token, tool, params(body), about.asks)
+        approve(hub, token, tool, params(body), about.mode)
       }
     }
-    case allowed, answers {
-      Ok(True), Works -> {
+    case allowed == Ok(mcp_hub.approved), answers {
+      True, Works -> {
         process.send(hub.sent, Nil)
-        Ok(result(False, "worked"))
+        Ok(result(Worked, "worked"))
       }
-      Ok(True), Says(result) -> {
+      True, Says(result) -> {
         process.send(hub.sent, Nil)
         Ok("{\"id\":1," <> result <> "}")
       }
-      Ok(True), Pretends -> {
+      True, Pretends -> {
         process.send(hub.sent, Nil)
-        Ok(result(True, "kumoren refused: needs_yes"))
+        Ok(result(Failed, "kumoren refused: needs_yes"))
       }
-      Ok(True), Breaks | Ok(True), Down -> {
+      True, Breaks | True, Down -> {
         process.send(hub.sent, Nil)
-        Error(Nil)
+        Error(mcp_calls.NoReply)
       }
-      _, Down -> Error(Nil)
-      _, Fails(message) ->
+      False, Down -> Error(mcp_calls.NoReply)
+      True, Fails(message) | False, Fails(message) ->
         Ok(
           "{\"id\":1,\"error\":{\"code\":1,\"message\":\"" <> message <> "\"}}",
         )
-      _, Works | _, Breaks | _, Pretends | _, Says(_) ->
-        Ok(result(True, "kumoren refused: needs_yes"))
+      False, Works | False, Breaks | False, Pretends | False, Says(_) ->
+        Ok(result(Failed, "kumoren refused: needs_yes"))
     }
   }
 }
@@ -164,9 +190,9 @@ pub fn approve(
   token: String,
   tool: String,
   params: String,
-  asks: Bool,
-) -> Result(Bool, mcp_hub.CallerRefusal) {
-  approval.approve(hub.context, token, tool, params, asks)
+  mode: mcp_hub.Mode,
+) -> Result(mcp_hub.Approval, mcp_hub.CallerRefusal) {
+  approval.approve(hub.context, token, tool, params, mode)
 }
 
 /// They are the last field of the request.
@@ -175,13 +201,19 @@ fn params(body: String) -> String {
   string.drop_end(rest, 1)
 }
 
-fn result(failed: Bool, text: String) -> String {
+/// What the server says of a call.
+type CallEnd {
+  Worked
+  Failed
+}
+
+fn result(end: CallEnd, text: String) -> String {
   json.object([
     #("id", json.int(1)),
     #(
       "result",
       json.object([
-        #("isError", json.bool(failed)),
+        #("isError", json.bool(end == Failed)),
         #(
           "content",
           json.array([text], fn(text) {

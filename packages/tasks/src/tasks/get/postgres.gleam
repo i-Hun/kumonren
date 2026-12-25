@@ -6,6 +6,7 @@ import tasks/domain
 import tasks/ports
 import tasks/postgres as shared
 
+/// Without a lock: the task may change before the caller acts.
 pub fn get(
   db: pog.Connection,
   board_id: String,
@@ -17,7 +18,7 @@ pub fn get(
     task_id:,
     title: row.title,
     body: row.body,
-    review_required: row.review_required,
+    acceptance: current.acceptance,
     status: current.status,
     claim_no: row.claim_no,
     block:,

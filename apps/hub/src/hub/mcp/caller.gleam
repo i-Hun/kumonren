@@ -64,7 +64,7 @@ pub fn of_grant(
     access.may_work(context, session_id)
     |> result.map_error(fn(obstacle) {
       case obstacle {
-        access.NotActive -> mcp_hub.TurnOver
+        access.NotActive | access.KeyEnded -> mcp_hub.TurnOver
         access.Unknown -> mcp_hub.Undecided
       }
     }),
@@ -111,6 +111,7 @@ fn holds(
   |> result.map_error(claim_refused)
 }
 
+/// Why the turn may not call: it is over, nobody knows now, or a defect.
 pub fn claim_refused(refusal: sessions.Refusal) -> CallerRefusal {
   use <- bool.guard(refusal == sessions.TryAgain, mcp_hub.Undecided)
   case list.contains(over, refusal) {

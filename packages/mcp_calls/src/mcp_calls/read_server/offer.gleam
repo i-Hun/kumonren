@@ -17,9 +17,16 @@ pub type Offer {
     description: String,
     input_schema: Json,
     output_schema: Output,
-    /// The server says that it changes nothing.
-    only_reads: Bool,
+    mode: Mode,
   )
+}
+
+/// How much the server says that a tool can do.
+pub type Mode {
+  Reads
+  Changes
+  /// It cannot be taken back.
+  Destroys
 }
 
 /// What the tool says of its answers.
@@ -29,6 +36,12 @@ pub type Output {
   /// It has a keyword that nobody would check.
   NotObeyed
   Silent
+}
+
+/// Whether the server wants an argument of a call repeated in a header
+/// (`x-mcp-header` of MCP 2026-07-28).
+pub fn wants_headers(offer: Offer) -> Bool {
+  json.to_string(offer.input_schema) |> string.contains("\"x-mcp-header\":")
 }
 
 pub fn decoder() -> Decoder(Offer) {
@@ -41,10 +54,10 @@ pub fn decoder() -> Decoder(Offer) {
     Silent,
     decode.map(decode.optional(decode.dynamic), output),
   )
-  use only_reads <- decode.optional_field(
+  use mode <- decode.optional_field(
     "annotations",
-    False,
-    decode.map(decode.optional(only_reads()), option.unwrap(_, False)),
+    Changes,
+    decode.map(decode.optional(mode()), option.unwrap(_, Changes)),
   )
   let description =
     [description, title]
@@ -56,7 +69,7 @@ pub fn decoder() -> Decoder(Offer) {
     description:,
     input_schema:,
     output_schema:,
-    only_reads:,
+    mode:,
   ))
 }
 
@@ -64,12 +77,17 @@ fn text() -> Decoder(Option(String)) {
   decode.optional(decode.string)
 }
 
-/// Hints of the server. One that contradicts itself gets no trust.
-fn only_reads() -> Decoder(Bool) {
+/// Hints of the server. MCP takes a tool without any for a destroying one, which
+/// would make one of every tool of most servers.
+fn mode() -> Decoder(Mode) {
   let hint = decode.map(decode.optional(decode.bool), option.unwrap(_, False))
   use reads <- decode.optional_field("readOnlyHint", False, hint)
   use destroys <- decode.optional_field("destructiveHint", False, hint)
-  decode.success(reads && !destroys)
+  decode.success(case destroys, reads {
+    True, _ -> Destroys
+    False, True -> Reads
+    False, False -> Changes
+  })
 }
 
 fn output(schema: Option(Dynamic)) -> Output {
@@ -89,14 +107,20 @@ fn any() -> Decoder(Json) {
 }
 
 /// The text of a server, one tool on a line. A tool asks a person unless the
-/// server says that it only reads. A `remark` is for whoever reads the text, who
-/// also decides whether each person signs in instead of the shared key.
-pub fn write(url: String, protocol: String, offers: List(Offer)) -> String {
+/// server says that it only reads, and alone when it says that it destroys. A
+/// `remark` is for whoever reads the text. Without `sign_in` they also decide
+/// whether each person signs in instead of the shared key.
+pub fn write(
+  url: String,
+  protocol: String,
+  sign_in: Option(Json),
+  offers: List(Offer),
+) -> String {
   let head =
     json.object([
       #("url", json.string(url)),
       #("protocol", json.string(protocol)),
-      #("key", json.string("shared")),
+      #("key", option.unwrap(sign_in, json.string("shared"))),
       #("description", json.string("Tools of " <> url)),
     ])
     |> json.to_string
@@ -108,9 +132,10 @@ pub fn write(url: String, protocol: String, offers: List(Offer)) -> String {
 }
 
 fn tool(offer: Offer) -> Json {
-  let mode = case offer.only_reads {
-    True -> "allow"
-    False -> "ask"
+  let mode = case offer.mode {
+    Reads -> "allow"
+    Changes -> "ask"
+    Destroys -> "ask_alone"
   }
   let every_text = json.object([#("type", json.string("string"))])
   let #(output, remark) = case offer.output_schema {

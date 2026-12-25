@@ -14,6 +14,7 @@ import gleam/int
 import gleam/json.{type Json}
 import gleam/list
 
+/// The tools that every model with a sandbox gets.
 pub fn tools() -> List(Tool) {
   [
     Tool(

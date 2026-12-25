@@ -11,61 +11,75 @@ import sandbox/kubernetes/api.{type Answer, type ExecFailure, type Failure}
 import sandbox/kubernetes/manifest
 import sandbox/ports.{type DriverError}
 
+/// What matters of a pod. `phase` is the word of Kubernetes.
 pub type Pod {
-  Pod(
-    deleting: Bool,
-    phase: String,
-    container: Container,
-    /// Whether its root is read-only. An older launcher made pods without it.
-    read_only: Bool,
-  )
+  Pod(deletion: Deletion, phase: String, container: Container, root: Root)
 }
 
+/// Whether Kubernetes is on its way to remove an object.
+pub type Deletion {
+  NotDeleted
+  Deleting
+}
+
+/// Whether the container may write to its root file system.
+pub type Root {
+  ReadOnlyRoot
+  /// An older launcher made such pods.
+  WritableRoot
+}
+
+/// What the one container of the pod does. `Waiting` also when it is not listed
+/// yet.
 pub type Container {
   Ready
   Terminated
   Waiting
 }
 
+/// What matters of the claim of a disk.
 pub type Claim {
-  Claim(deleting: Bool)
+  Claim(deletion: Deletion)
 }
 
+/// Decides from both objects. `None` is an object that is not there.
 pub fn state(pod: Option(Pod), claim: Option(Claim)) -> State {
   case pod {
     None ->
       case claim {
         None -> domain.Absent
-        Some(Claim(deleting: True)) -> domain.Changing
-        Some(Claim(deleting: False)) -> domain.Stopped
+        Some(Claim(deletion: Deleting)) -> domain.Changing
+        Some(Claim(deletion: NotDeleted)) -> domain.Stopped
       }
-    Some(Pod(deleting: True, ..)) -> domain.Changing
-    Some(Pod(deleting: False, ..) as pod) ->
+    Some(Pod(deletion: Deleting, ..)) -> domain.Changing
+    Some(Pod(deletion: NotDeleted, ..) as pod) ->
       case claim {
         // Its disk is gone, or goes as soon as the pod does: a removal that
         // meets a start leaves that. A stop and a start make both again.
-        None | Some(Claim(deleting: True)) -> domain.Broken
-        Some(Claim(deleting: False)) -> pod_state(pod)
+        None | Some(Claim(deletion: Deleting)) -> domain.Broken
+        Some(Claim(deletion: NotDeleted)) -> pod_state(pod)
       }
   }
 }
 
 fn pod_state(pod: Pod) -> State {
-  case pod.read_only, pod.phase {
-    False, _ | True, "Succeeded" | True, "Failed" -> domain.Broken
-    True, "Running" ->
+  case pod.root, pod.phase {
+    WritableRoot, _ | ReadOnlyRoot, "Succeeded" | ReadOnlyRoot, "Failed" ->
+      domain.Broken
+    ReadOnlyRoot, "Running" ->
       case pod.container {
         Terminated -> domain.Broken
         Ready -> domain.Running
         Waiting -> domain.Changing
       }
-    True, _ -> domain.Changing
+    ReadOnlyRoot, _ -> domain.Changing
   }
 }
 
-pub fn read_pod(body: String) -> Result(Pod, Nil) {
+/// Reads the JSON of a pod.
+pub fn read_pod(body: String) -> Result(Pod, json.DecodeError) {
   let decoder = {
-    use deleting <- decode.field("metadata", deleting())
+    use deletion <- decode.field("metadata", deletion())
     use read_only <- decode.subfield(
       ["spec", "containers"],
       // Kubernetes leaves out what nobody set.
@@ -89,10 +103,13 @@ pub fn read_pod(body: String) -> Result(Pod, Nil) {
       [container] -> container
       _ -> Waiting
     }
-    let read_only = read_only == [True]
-    decode.success(Pod(deleting:, phase:, container:, read_only:))
+    let root = case read_only {
+      [True] -> ReadOnlyRoot
+      _ -> WritableRoot
+    }
+    decode.success(Pod(deletion:, phase:, container:, root:))
   }
-  json.parse(body, decoder) |> result.replace_error(Nil)
+  json.parse(body, decoder)
 }
 
 fn container() -> Decoder(Container) {
@@ -113,41 +130,45 @@ fn container() -> Decoder(Container) {
 }
 
 /// The agents of the listed pods, without those that are on their way out.
-pub fn read_awake(body: String) -> Result(List(Name), Nil) {
+pub fn read_awake(body: String) -> Result(List(Name), json.DecodeError) {
   let pod = {
-    use deleting <- decode.field("metadata", deleting())
+    use deletion <- decode.field("metadata", deletion())
     use name <- decode.subfield(
       ["metadata", "labels", manifest.label],
       decode.string,
     )
-    decode.success(#(name, deleting))
+    decode.success(#(name, deletion))
   }
-  use pods <- result.map(
-    json.parse(body, decode.at(["items"], decode.list(pod)))
-    |> result.replace_error(Nil),
-  )
-  use #(name, deleting) <- list.filter_map(pods)
-  case deleting {
-    True -> Error(Nil)
-    False -> domain.name(name)
+  use pods <- result.map(json.parse(
+    body,
+    decode.at(["items"], decode.list(pod)),
+  ))
+  use #(name, deletion) <- list.filter_map(pods)
+  case deletion {
+    Deleting -> Error(Nil)
+    NotDeleted -> domain.name(name) |> result.replace_error(Nil)
   }
 }
 
-pub fn read_claim(body: String) -> Result(Claim, Nil) {
+/// Reads the JSON of a claim.
+pub fn read_claim(body: String) -> Result(Claim, json.DecodeError) {
   let decoder = {
-    use deleting <- decode.field("metadata", deleting())
-    decode.success(Claim(deleting:))
+    use deletion <- decode.field("metadata", deletion())
+    decode.success(Claim(deletion:))
   }
-  json.parse(body, decoder) |> result.replace_error(Nil)
+  json.parse(body, decoder)
 }
 
-fn deleting() -> Decoder(Bool) {
+fn deletion() -> Decoder(Deletion) {
   use time <- decode.optional_field(
     "deletionTimestamp",
     None,
     decode.optional(decode.string),
   )
-  decode.success(option.is_some(time))
+  decode.success(case time {
+    Some(_) -> Deleting
+    None -> NotDeleted
+  })
 }
 
 /// The meaning of an answer that is not the wanted one. A quota that is used up
@@ -164,6 +185,8 @@ pub fn refusal(answer: Answer) -> DriverError {
   }
 }
 
+/// A call without an answer may be repeated. One without a token was never
+/// sent.
 pub fn failure(failure: Failure) -> DriverError {
   case failure {
     api.NoAnswer(detail:) -> ports.Unavailable("Kubernetes: " <> detail)
@@ -172,6 +195,7 @@ pub fn failure(failure: Failure) -> DriverError {
   }
 }
 
+/// A pod that is not there means that the command did not run.
 pub fn command_failure(problem: ExecFailure) -> DriverError {
   case problem {
     api.NotConnected(reason) -> failure(reason)

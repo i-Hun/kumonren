@@ -92,8 +92,8 @@ fn check(scenario: #(List(Step), Last)) -> Nil {
             Ok(agent_loop.sandbox_output(
               text: "",
               exit_code: 124,
-              timed_out: True,
-              cut: False,
+              ending: agent_loop.timed_out,
+              extent: agent_loop.whole,
             )),
           )
         Ok(Work)
@@ -114,7 +114,7 @@ fn check(scenario: #(List(Step), Last)) -> Nil {
               case last {
                 LoseAtModel -> Ok(#(409, "{\"error\":\"claim_lost\"}"))
                 Answer -> personal_script.says("done")
-                Disconnect -> Error(Nil)
+                Disconnect -> fake_hub.no_reply
                 Exhausted ->
                   Ok(#(409, "{\"error\":\"turn_request_limit_reached\"}"))
                 Stop | LoseClaim -> personal_script.bash("run-" <> call.key)
@@ -244,7 +244,7 @@ fn crash(
             }
             process.send(reached, True)
             process.sleep_forever()
-            Error(Nil)
+            fake_hub.no_reply
           }
         }
       }
@@ -331,17 +331,22 @@ fn check_end(last: Last, i: Int, end: turn.End, tail: List(String)) -> Nil {
   }
 }
 
-fn tool_result(entry: agent_loop.TurnEntry) -> Result(String, Nil) {
+/// The entry is not the result of a call.
+type NoResult {
+  NoResult
+}
+
+fn tool_result(entry: agent_loop.TurnEntry) -> Result(String, NoResult) {
   agent_loop.read_entry(
     entry,
     said: agent_loop.read_message(
       _,
-      system: fn(_) { Error(Nil) },
-      user: fn(_) { Error(Nil) },
-      assistant: fn(_, _, _) { Error(Nil) },
+      system: fn(_) { Error(NoResult) },
+      user: fn(_) { Error(NoResult) },
+      assistant: fn(_, _, _) { Error(NoResult) },
       tool_result: fn(_, content, _) { Ok(content) },
     ),
-    dispatched: fn(_) { Error(Nil) },
-    held: fn(_) { Error(Nil) },
+    dispatched: fn(_) { Error(NoResult) },
+    held: fn(_) { Error(NoResult) },
   )
 }

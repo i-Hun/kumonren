@@ -3,13 +3,14 @@
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import sessions/domain
+import sessions/stored_state
 
 /// The turn of a read row, or the defect of an impossible row.
 pub type TurnRow {
   TurnRow(
     turn_id: String,
     state: String,
-    stop_requested: Bool,
+    stop: stored_state.Stop,
     claim_key: Option(String),
     failure_code: Option(String),
     answer: Option(String),
@@ -17,18 +18,19 @@ pub type TurnRow {
   )
 }
 
+/// The entry without `correction`, which the adapter fills in. The row is
+/// refused when its columns contradict each other.
 pub fn entry(
   sequence: Int,
   text: String,
   row: Option(TurnRow),
-) -> Result(domain.Entry, String) {
+) -> Result(domain.Entry, stored_state.Defect) {
   case row {
-    None ->
-      Ok(domain.Entry(sequence:, text:, turn: None, correction_read: None))
+    None -> Ok(domain.Entry(sequence:, text:, turn: None, correction: None))
     Some(row) -> {
-      use state <- result.try(domain.state(
+      use state <- result.try(stored_state.read(
         row.state,
-        row.stop_requested,
+        row.stop,
         row.failure_code,
         row.answer,
         row.private_draft,
@@ -37,7 +39,7 @@ pub fn entry(
         sequence:,
         text:,
         turn: Some(domain.Turn(row.turn_id, state)),
-        correction_read: None,
+        correction: None,
       ))
     }
   }

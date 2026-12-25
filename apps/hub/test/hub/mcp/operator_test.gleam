@@ -7,6 +7,7 @@ import gleam/erlang/process
 import gleam/http/request.{type Request}
 import gleam/http/response
 import gleam/int
+import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
@@ -17,6 +18,7 @@ import hub/mcp/operator.{
   Change, ForgetKey, KeepKey, ListServers, PublishServer, ReadServer, ResealKeys,
   SwitchServer,
 }
+import hub/mcp/settings
 import hub/support
 import mcp_hub
 import mist
@@ -25,14 +27,15 @@ import simplifile
 const body =
   "{\"url\":\"http://crm/mcp\",\"protocol\":\"2026-07-28\",\"key\":\"shared\",\"description\":\"Customers\",\"tools\":[{\"name\":\"find\",\"description\":\"d\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"}]}"
 
-fn vault() -> Result(mcp_hub.Vault, String) {
-  mcp_hub.vault(string.repeat("s", 32)) |> result.replace_error("short")
+fn vault() -> Result(mcp_hub.Vault, settings.SecretError) {
+  mcp_hub.vault(string.repeat("s", 32))
+  |> result.replace_error(settings.NoGoodSecret("short"))
 }
 
 pub fn a_server_is_published_keyed_and_switched_off_test() -> Nil {
   use db <- support.with_database
   use admin <- company_people.with_administrator(db)
-  let run = operator.run(db, vault, _)
+  let run = operator.run(db, vault, no_airflow(), _)
   let file = "/tmp/" <> support.fresh("server")
   let name = support.fresh("crm")
   let change = fn(change) { run(Change(admin, "company", name, change)) }
@@ -52,26 +55,28 @@ pub fn a_server_is_published_keyed_and_switched_off_test() -> Nil {
   let assert Error(problem) =
     operator.run(
       db,
-      fn() { Error("KUMOREN_MCP_SECRET is not set") },
+      fn() { Error(settings.NoGoodSecret("KUMOREN_MCP_SECRET")) },
+      no_airflow(),
       Change(admin, "company", name, KeepKey("authorization", file)),
     )
-  assert problem == "KUMOREN_MCP_SECRET is not set"
+  assert operator.failure_to_string(problem)
+    == "KUMOREN_MCP_SECRET is not set or too short"
   // Under a new secret the same key is sealed again, once.
   let changed = fn() {
     mcp_hub.vault(string.repeat("n", 32))
     |> result.try(mcp_hub.rotation.accepting(_, string.repeat("s", 32)))
-    |> result.replace_error("short")
+    |> result.replace_error(settings.NoGoodSecret("KUMOREN_MCP_SECRET"))
   }
-  let assert Ok(report) = operator.run(db, changed, ResealKeys)
+  let assert Ok(report) = operator.run(db, changed, no_airflow(), ResealKeys)
   assert string.starts_with(report, "Sealed again: ")
   assert !string.contains(report, name)
-  let assert Ok(report) = operator.run(db, changed, ResealKeys)
+  let assert Ok(report) = operator.run(db, changed, no_airflow(), ResealKeys)
   assert string.starts_with(report, "Sealed again: 0. ")
   assert operator.parse(["reseal"]) == Ok(ResealKeys)
   assert change(ForgetKey) == Ok(name <> " gets no key any more.")
   assert change(ForgetKey) == Ok(name <> " had no key.")
 
-  assert change(SwitchServer(on: False)) == Ok(name <> " is off.")
+  assert change(SwitchServer(to: mcp_hub.off)) == Ok(name <> " is off.")
   let assert Ok(servers) = run(ListServers)
   assert !string.contains(servers, line)
   let assert Ok(Nil) = simplifile.delete(file)
@@ -116,15 +121,27 @@ fn serve() -> String {
 pub fn what_was_read_from_a_server_can_be_published_test() -> Nil {
   use db <- support.with_database
   use admin <- company_people.with_administrator(db)
-  let run = operator.run(db, vault, _)
+  let run = operator.run(db, vault, no_airflow(), _)
   let url = serve()
   let file = "/tmp/" <> support.fresh("server")
   let assert Error(problem) = run(ReadServer(url, None))
-  assert string.contains(problem, "wants a key")
+  assert string.contains(operator.failure_to_string(problem), "wants a key")
   let assert Error(_) = run(ReadServer(url, Some(#("x-key", file))))
   let assert Ok(Nil) = simplifile.write("k\n", to: file)
   let assert Ok(text) = run(ReadServer(url, Some(#("x-key", file))))
   assert string.contains(text, "\"protocol\":\"2025-11-25\"")
+  assert string.contains(text, "\"key\":\"shared\"")
+  let assert Ok(signed) =
+    operator.run(
+      db,
+      vault,
+      operator.Airflows(..no_airflow(), sign_in: fn(address) {
+        assert address == url
+        Some(json.object([#("client_id", json.string("kumoren"))]))
+      }),
+      ReadServer(url, Some(#("x-key", file))),
+    )
+  assert string.contains(signed, "\"key\":{\"client_id\":\"kumoren\"}")
   // What the server hides shows.
   assert string.contains(
     text,
@@ -139,7 +156,7 @@ pub fn what_was_read_from_a_server_can_be_published_test() -> Nil {
   let assert Ok(Nil) = simplifile.write(hidden, to: file)
   let assert Error(problem) =
     run(Change(admin, "company", name, PublishServer(file)))
-  assert string.contains(problem, "invisible")
+  assert string.contains(operator.failure_to_string(problem), "invisible")
   let assert Ok(Nil) = simplifile.delete(file)
   Nil
 }
@@ -153,12 +170,14 @@ pub fn only_who_may_publish_changes_a_server_test() -> Nil {
   let assert Ok(Nil) = simplifile.write(body, to: file)
   let name = support.fresh("crm")
   let run = fn(person, scope, change) {
-    operator.run(db, vault, Change(person, scope, name, change))
+    operator.run(db, vault, no_airflow(), Change(person, scope, name, change))
   }
   let before = action_log_support.mark(db)
-  let refused = Error(member <> " may not publish in " <> team)
+  let refused = Error(operator.NotAllowed(member, team))
+  assert operator.failure_to_string(operator.NotAllowed(member, team))
+    == member <> " may not publish in " <> team
   assert run(member, team, PublishServer(file)) == refused
-  assert run(member, team, SwitchServer(on: False)) == refused
+  assert run(member, team, SwitchServer(to: mcp_hub.off)) == refused
   assert run(member, team, KeepKey("x-key", file)) == refused
   assert run(member, team, ForgetKey) == refused
   let entries =
@@ -193,12 +212,27 @@ pub fn a_command_is_read_whole_test() -> Nil {
   assert operator.parse(["publish", "ada", "company", "crm", "f"])
     == Ok(Change("ada", "company", "crm", PublishServer("f")))
   assert operator.parse(["off", "ada", "company", "crm"])
-    == Ok(Change("ada", "company", "crm", SwitchServer(on: False)))
+    == Ok(Change("ada", "company", "crm", SwitchServer(to: mcp_hub.off)))
   assert operator.parse(["key", "ada", "company", "crm", "x-key", "f"])
     == Ok(Change("ada", "company", "crm", KeepKey("x-key", "f")))
   // A key as an argument is no way to give it.
   assert operator.parse(["key", "ada", "company", "crm", "x-key", "f", "k"])
-    == Error(Nil)
-  assert operator.parse(["on", "ada", "company"]) == Error(Nil)
-  assert operator.parse([]) == Error(Nil)
+    == Error(
+      operator.UnknownCommand([
+        "key",
+        "ada",
+        "company",
+        "crm",
+        "x-key",
+        "f",
+        "k",
+      ]),
+    )
+  assert operator.parse(["on", "ada", "company"])
+    == Error(operator.UnknownCommand(["on", "ada", "company"]))
+  assert operator.parse([]) == Error(operator.UnknownCommand([]))
+}
+
+fn no_airflow() -> operator.Airflows {
+  operator.Airflows(sign_in: fn(_) { None }, resealed: fn(token) { token })
 }

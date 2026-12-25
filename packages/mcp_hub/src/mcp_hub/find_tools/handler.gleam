@@ -12,19 +12,20 @@ import mcp_hub/find_tools/ranking
 import mcp_hub/offered
 import mcp_hub/ports
 
+/// `text` is the question of the model in its own words.
 pub type Command {
   /// `scopes` are those whose records the person may use.
   Command(scopes: List(String), person: String, text: String)
 }
 
+/// A tool in the list, without its schema.
 pub type Found {
   Found(
     /// `server/tool`, the way the model names it.
     reference: String,
     /// Its beginning, when it is long.
     description: String,
-    /// Whether a person is asked about each call.
-    asks: Bool,
+    mode: catalog.Mode,
     /// The name of its server, when it wants a key of the person and has none.
     not_connected: Option(String),
   )
@@ -35,6 +36,8 @@ const found_limit = 8
 /// Characters of a description. The whole one comes with the schema.
 const description_limit = 300
 
+/// At most eight tools. A server whose text cannot be read is reported and left
+/// out.
 pub fn handle(
   store: ports.Catalog,
   keys: ports.Keys,
@@ -100,7 +103,7 @@ fn describe(
   Found(
     reference: catalog.reference(entry.name, tool.name),
     description:,
-    asks: tool.mode == catalog.Ask,
+    mode: tool.mode,
     not_connected:,
   )
 }

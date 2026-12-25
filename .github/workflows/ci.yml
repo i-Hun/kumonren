@@ -10,26 +10,34 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A new push cancels the run of the pull request. On main the running one finishes, or with
+  # frequent merges none would; GitHub keeps only the newest of the runs waiting behind it.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   rules:
     runs-on: ubuntu-24.04
     outputs:
-      projects: ${{ steps.projects.outputs.list }}
+      projects: ${{ steps.select.outputs.projects }}
+      jobs: ${{ steps.select.outputs.jobs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
       - run: python3 scripts/test_check_code.py
+      - run: python3 scripts/test_ci_select.py
       - run: python3 scripts/check_code.py
       - run: python3 scripts/link_check.py
-      - name: Every Gleam project is built and tested
-        id: projects
-        run: |
-          list="$(find apps packages -mindepth 2 -maxdepth 2 -name gleam.toml -printf '%h\n' | sort | jq -Rnc '[inputs]')"
-          echo "list=$list" | tee -a "$GITHUB_OUTPUT"
+      - id: select
+        env:
+          EVENT: ${{ github.event_name }}
+        run: python3 scripts/ci_select.py select
 
   gleam:
     needs: rules
+    # Runs on a change to a Gleam project, to one it depends on, or to a file its tests read.
+    # Shared and unknown files, and a push to main, run it too.
+    if: contains(fromJSON(needs.rules.outputs.jobs), 'gleam')
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -89,6 +97,10 @@ jobs:
         run: git diff --exit-code
 
   ui:
+    needs: rules
+    # Runs on a change to the web UI or to the API description.
+    # Shared and unknown files, and a push to main, run it too.
+    if: contains(fromJSON(needs.rules.outputs.jobs), 'ui')
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -108,6 +120,10 @@ jobs:
       - run: pnpm build
 
   ui-e2e:
+    needs: rules
+    # Runs on a change to what goes into the images of the hub, engine or launcher, to Compose or to the web UI.
+    # Shared and unknown files, and a push to main, run it too.
+    if: contains(fromJSON(needs.rules.outputs.jobs), 'ui-e2e')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -139,6 +155,10 @@ jobs:
         run: docker compose --project-directory deploy/compose logs hub
 
   compose:
+    needs: rules
+    # Runs on a change to what goes into the images of the hub, engine or launcher, or to Compose.
+    # Shared and unknown files, and a push to main, run it too.
+    if: contains(fromJSON(needs.rules.outputs.jobs), 'compose')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -155,7 +175,9 @@ jobs:
         env:
           HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
       - run: deploy/compose/smoke.sh
+      - run: deploy/compose/takeover-smoke.sh
       - run: deploy/compose/sandbox-smoke.sh
+      - run: deploy/compose/web.sh on && deploy/compose/web.sh off
       # The last one: it destroys the installation and restores it.
       - run: deploy/compose/restore-drill.sh
       - if: failure()
@@ -167,6 +189,10 @@ jobs:
           done
 
   scenario:
+    needs: rules
+    # Runs on a change to the hub or engine, to Compose or to this scenario.
+    # Shared and unknown files, and a push to main, run it too.
+    if: contains(fromJSON(needs.rules.outputs.jobs), 'scenario')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -184,6 +210,10 @@ jobs:
           HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
 
   sign-in:
+    needs: rules
+    # Runs on a change to the hub, to Compose, to the chart or to this scenario.
+    # Shared and unknown files, and a push to main, run it too.
+    if: contains(fromJSON(needs.rules.outputs.jobs), 'sign-in')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -195,6 +225,10 @@ jobs:
           HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
 
   mcp-hub:
+    needs: rules
+    # Runs on a change to the hub or engine, to Compose or to this scenario.
+    # Shared and unknown files, and a push to main, run it too.
+    if: contains(fromJSON(needs.rules.outputs.jobs), 'mcp-hub')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -204,8 +238,15 @@ jobs:
       - run: python3 test/scenarios/mcp_hub/run.py
         env:
           HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
+      - run: python3 test/scenarios/mcp_hub/web.py
+        env:
+          HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
 
   queue-nodes:
+    needs: rules
+    # Runs on a change to packages/jobs, to one it depends on, or to this scenario.
+    # Shared and unknown files, and a push to main, run it too.
+    if: contains(fromJSON(needs.rules.outputs.jobs), 'queue-nodes')
     runs-on: ubuntu-24.04
     services:
       postgres:
@@ -233,6 +274,12 @@ jobs:
       - run: python3 test/scenarios/queue_nodes/run.py
 
   kind:
+    # Almost half of the machine time of a run, so it starts last and only when no other job failed.
+    needs: [rules, gleam, ui, ui-e2e, compose, scenario, sign-in, mcp-hub, queue-nodes]
+    # Runs on a change to what goes into the images of the hub, engine or launcher, to the deployment to Kubernetes
+    # or to the sign-in scenario. Shared and unknown files, and a push to main, run it too.
+    # Without !failure() and !cancelled() a job that was not selected would skip this one.
+    if: ${{ !failure() && !cancelled() && contains(fromJSON(needs.rules.outputs.jobs), 'kind') }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -266,3 +313,16 @@ jobs:
         run: |
           kubectl --context kind-kumoren --namespace kumoren describe pods
           kubectl --context kind-kumoren --namespace kumoren logs --prefix --tail 100 -l app.kubernetes.io/instance=kumoren
+
+  ci:
+    needs: [rules, gleam, ui, ui-e2e, compose, scenario, sign-in, mcp-hub, queue-nodes, kind]
+    # Not always(): that job would still wait for a runner in a cancelled run, and the run of the
+    # newer push waits behind it.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 scripts/ci_select.py verdict
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          JOBS: ${{ needs.rules.outputs.jobs }}

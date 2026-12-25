@@ -1,6 +1,5 @@
 //// How often a refused model request is sent again.
 
-import gleam/result
 import models
 
 /// The wait of the engine for one model request is 630 s (`timeout_ms` in
@@ -18,12 +17,11 @@ const retry_pause_ms = 1000
 /// `Retry-After` longer than that is obeyed. One send may last the model
 /// timeout plus the adapter grace, and the series must end inside the wait of
 /// the engine.
-pub fn policy(timeout_seconds: Int) -> Result(models.Policy, Nil) {
+pub fn policy(timeout_seconds: Int) -> Result(models.Policy, models.Invalid) {
   models.retry_policy(
     max_attempts: retry_attempts_maximum,
     first_pause_ms: retry_pause_ms,
     send_ms: timeout_seconds * 1000 + models.send_grace_ms,
     window_ms: model_wait_ms,
   )
-  |> result.replace_error(Nil)
 }

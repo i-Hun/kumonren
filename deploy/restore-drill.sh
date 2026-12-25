@@ -103,6 +103,11 @@ wait_turn() { # QUESTION STATE: waits for it and prints the turn
   done
   fail "question $1 is not $2: $turn"
 }
+attach() { # QUESTION NAME: a file into its session, and prints the id
+  curl -sS -m 20 "$KUMOREN_URL/api/v1/$(session "$1")/files?name=$2" --data-binary "$2 $id" \
+    -H "authorization: Bearer $KUMOREN_TOKEN" -H 'content-type: application/octet-stream' |
+    jq -er .id || fail "$2 was not attached"
+}
 answered() { # QUESTION
   local turn
   turn="$(wait_turn "$1" "done")"
@@ -116,30 +121,26 @@ sends() {
   provider_admin POST /__admin/requests/count '{"method":"POST","urlPath":"/send"}' | jq -er .count
 }
 
-# A browser of the local user.
-page() { # PATH [CURL OPTION...]
+# The same browser before and after the restore. Never send the bearer token here.
+browser() { # PATH [CURL OPTION...]
   local path="$1"
   shift
-  curl -fsS -m 20 --cookie "$drill/cookies" --cookie-jar "$drill/cookies" "$KUMOREN_URL$path" "$@"
+  curl -sS -m 20 --cookie "$drill/cookies" -H 'content-type: application/json' \
+    "$KUMOREN_URL/api/v1/$path" "$@"
 }
-field() { # NAME: the first value of this hidden field on stdin
-  grep -o '<input[^>]*>' | grep "name=\"$1\"" | sed -n 's/.*value="\([^"]*\)".*/\1/p' | sed -n 1p
+browser_status() {
+  browser me -o /dev/null -w '%{http_code}'
 }
-signed_in() {
-  local text
-  text="$(page /)"
-  if grep -q 'Sign out' <<<"$text"; then echo yes; else echo no; fi
+sign_in() { # Keeps the cookie and prints the form key.
+  jq -Rc '{token: .}' <<<"$KUMOREN_TOKEN" |
+    browser browser-session -f --cookie-jar "$drill/cookies" -d @- | jq -er .form_key
 }
-sign_in() {
-  local key
-  key="$(page / | field csrf)"
-  page /login -o /dev/null --data-urlencode "csrf=$key" --data-urlencode "token=$KUMOREN_TOKEN"
-}
-leave_team() { # The local user takes their own role in the team away.
-  local text
-  text="$(page "/teams/$team")"
-  page "/teams/$team" -o /dev/null --data-urlencode "csrf=$(field csrf <<<"$text")" \
-    --data-urlencode "member=$(field member <<<"$text")" --data-urlencode role=none
+leave_team() { # FORM_KEY: the local user takes their own role in the team away.
+  local members="teams/$team/members" change
+  change="$(browser "$members" -f |
+    jq -ec '.members[] | select(.id == "local" and .role == "member") | {role: null, seen}')"
+  expect "removing the role" 204 "$(browser "$members/local" -X PUT -H "x-form-key: $1" \
+    -d "$change" -o /dev/null -w '%{http_code}')"
 }
 in_team() {
   local rights
@@ -156,6 +157,7 @@ stub file '' write "{\"path\":\"kept-$id\",\"content\":\"kept $id\"}"
 stub file "bytes to kept-$id"
 ask file
 answered file
+attached="$(attach file attached)"
 provider_admin POST /__admin/mappings \
   '{"priority":1,"request":{"method":"POST","urlPath":"/send"},"response":{"status":200,"body":"received"}}' >/dev/null
 for question in sent asked; do
@@ -169,8 +171,8 @@ expect "a yes to the first send" '{"state":"approved","replayed":false} 200' "$(
 answered sent
 expect "the receiver got it" "$((before_sends + 1))" "$(sends)"
 open_card="$(wait_turn asked waiting)"
-sign_in
-expect "a browser is signed in" yes "$(signed_in)"
+form_key="$(sign_in)"
+expect "a browser is signed in" 200 "$(browser_status)"
 hub_operator team local "$team" local >/dev/null
 expect "the local user is in a team" yes "$(in_team)"
 other_person "$second"
@@ -199,11 +201,18 @@ stub newer '' write "{\"path\":\"newer-$id\",\"content\":\"newer $id\"}"
 stub newer "bytes to newer-$id"
 ask newer
 answered newer
+# This one goes, but the first backup knows it.
+expect "a removed file" ' 204' "$(api "$(session file)/files/$attached" -X DELETE)"
+late_file="$(attach file late)"
 other_person "$late"
 shell "$late" "echo late >mine" >/dev/null
 "$backup_scripts/backup.sh" full
 last="$(newest)"
 [ "$first" != "$last" ] || fail "the second backup is not there"
+object="$(sed -n 1p "$first/objects.txt")"
+[ "$first/objects/$object" -ef "$last/objects/$object" ] || fail "the second backup copied an object again"
+expect "the second backup has one object more" 1 \
+  "$(comm -13 "$first/objects.txt" "$last/objects.txt" | wc -l)"
 pg_text "$last/db.dump" >"$drill/db.sql"
 grep -q "kept-$id" "$drill/db.sql" || fail "the dump cannot be read"
 for name in KUMOREN_TOKEN LAUNCHER_TOKEN KUMOREN_ENGINE_TOKEN KUMOREN_TURN_KEY KUMOREN_MODEL_KEY \
@@ -214,7 +223,7 @@ for name in KUMOREN_TOKEN LAUNCHER_TOKEN KUMOREN_ENGINE_TOKEN KUMOREN_TURN_KEY K
 done
 echo "ok: no secret in the settings, rights, disks and database of a backup"
 shell local "echo lost >lost-$id" >/dev/null
-leave_team
+leave_team "$form_key"
 expect "the local user left the team" no "$(in_team)"
 "$backup_scripts/backup.sh" rights
 
@@ -245,9 +254,12 @@ expect "the old token of the user" 401 "$(status "$old_token" "$KUMOREN_URL/api/
 expect "the old token of the launcher" 401 "$(status "$old_launcher" "$LAUNCHER_URL/v1/sandboxes/local")"
 expect "the old token of the engine" 401 \
   "$(status "$old_engine" -X POST "$KUMOREN_URL/internal/v1/turns/claim")"
-expect "the old browser" no "$(signed_in)"
+expect "the old browser" 401 "$(browser_status)"
 answered file
 answered sent
+expect "an attached file" "attached $id 200" "$(api "$(session file)/files/$attached")"
+expect "an attached file from after the backup" ' 404' \
+  "$(api "$(session file)/files/$late_file" | tail -c 4)"
 expect "a file" "kept $id" "$(shell local "cat kept-$id")"
 expect "a file that is newer than the database" "newer $id" "$(shell local "cat newer-$id")"
 expect "its session is unknown" ' 404' "$(api "$(session newer)" | tail -c 4)"

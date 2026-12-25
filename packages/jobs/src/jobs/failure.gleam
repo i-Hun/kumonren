@@ -5,6 +5,7 @@ import jobs/ports.{type StoreError, StoreDefect, StoreUnavailable}
 import pog
 import storage
 
+/// A constraint is a defect here.
 pub fn typed(
   result: Result(value, pog.QueryError),
 ) -> Result(value, StoreError) {

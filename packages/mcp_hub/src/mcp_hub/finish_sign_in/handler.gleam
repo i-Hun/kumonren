@@ -3,10 +3,12 @@
 
 import gleam/bool
 import gleam/crypto
+import gleam/list
 import gleam/option
 import gleam/result
 import mcp_hub/offered
 import mcp_hub/ports
+import mcp_hub/server_key
 import mcp_hub/sign_in.{type Attempt}
 import mcp_hub/vault
 
@@ -18,6 +20,8 @@ pub type Command {
     server: String,
     person: String,
     redirect_uri: String,
+    /// The person pressed a button for it, and did not only sign in to the hub.
+    chosen: Bool,
     attempt: Attempt,
     state: String,
     code: String,
@@ -25,7 +29,8 @@ pub type Command {
 }
 
 pub type Refusal {
-  /// Begun by somebody else, or the server has changed or is gone since.
+  /// Begun by somebody else, or the server has changed or is gone since, or the
+  /// person left it meanwhile and has not chosen it again.
   NotYours
   Provider(ports.ProviderError)
   NotSealed
@@ -48,6 +53,15 @@ pub fn handle(
     !crypto.secure_compare(<<state:utf8>>, <<expected:utf8>>),
     Error(NotYours),
   )
+  use left <- result.try(keys.left(person) |> result.map_error(Store))
+  use <- bool.guard(
+    !command.chosen && list.contains(left, name),
+    Error(NotYours),
+  )
+  use secret <- result.try(
+    server_key.client_secret(keys, name, provider.token_endpoint)
+    |> result.map_error(secret_not_read),
+  )
   use #(grant, seconds) <- result.try(
     sign_in.exchange(
       keys.ask,
@@ -56,6 +70,7 @@ pub fn handle(
       server.url,
       redirect_uri,
       code,
+      secret,
     )
     |> result.map_error(Provider),
   )
@@ -71,4 +86,11 @@ pub fn handle(
     |> result.replace_error(NotSealed),
   )
   keys.keep(sealed, seconds, entry, person) |> result.map_error(Store)
+}
+
+fn secret_not_read(refusal: server_key.Refusal) -> Refusal {
+  case refusal {
+    server_key.Store(error) -> Store(error)
+    server_key.NotConnected(_) -> NotYours
+  }
 }

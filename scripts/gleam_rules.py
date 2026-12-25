@@ -1,4 +1,4 @@
-"""Three rules of the Gleam conventions that the compiler does not enforce.
+"""Four rules of the Gleam conventions that the compiler does not enforce.
 
 https://gleam.run/documentation/conventions-patterns-and-anti-patterns/
 
@@ -33,6 +33,23 @@ def unqualified(code: str) -> Iterator[tuple[int, str]]:
             words = item.split()
             if words and words[0] != "type" and not words[0][0].isupper():
                 yield line, words[0]
+
+
+def vague_errors(code: str) -> Iterator[tuple[int, str]]:
+    """`Result` types whose error says nothing: `Nil` or `String`."""
+    # An external function has the type of what the other language returns.
+    code = re.sub(
+        r"^@external\b.*?(?:\n\s*\n|\Z)",
+        lambda match: "\n" * match[0].count("\n"),
+        code,
+        flags=re.M | re.S,
+    )
+    for match in re.finditer(r"\bResult\(", code):
+        inside = code[match.end() : closing(code, match.end())]
+        words = split(TOKEN.findall(inside), ",")
+        words = [part for part in words if part]
+        if len(words) == 2 and words[1] in (["Nil"], ["String"]):
+            yield code.count("\n", 0, match.start()) + 1, words[1][0]
 
 
 def closing(code: str, start: int) -> int:

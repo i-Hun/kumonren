@@ -1,12 +1,14 @@
 //// What a person does in a conversation, the same with their own agent and with
 //// the agent of a team.
 
-import gleam/http.{type Method, Delete, Get, Post}
+import gleam/http.{type Method, Delete, Get, Post, Put}
 import gleam/option.{None, Some}
 import hub/access
 import hub/approval_api
 import hub/context.{type Context}
+import hub/conversation_list_api
 import hub/file_api
+import hub/question_api
 import hub/reply
 import hub/session_api
 import people.{type Person}
@@ -23,17 +25,37 @@ pub type Agent {
 pub type Operation =
   fn(Request, Context, Person, Agent, List(String)) -> Response
 
+/// What a program with a key may do with an operation, always in
+/// a conversation of its key.
+pub type Reach {
+  /// The agent waits for a word of a person, and a program has none to give.
+  PersonOnly
+  /// It works with a conversation that is there.
+  InPlace
+  /// It may open the conversation.
+  Opening
+}
+
+/// Only the person whose list it is may change it.
+pub fn list_changes() -> List(#(Method, List(String), Operation)) {
+  [#(Delete, [], remove_session), #(Put, ["title"], rename_session)]
+}
+
 /// Each with its path below the conversation.
-pub fn operations() -> List(#(Method, List(String), Operation)) {
+pub fn operations() -> List(#(Method, List(String), Reach, Operation)) {
+  let card = ["turns", "{turn_id}", "approvals", "{id}"]
+  let question = ["turns", "{turn_id}", "questions", "{id}"]
+  let file = ["files", "{id}"]
   [
-    #(Get, [], read_session),
-    #(Post, ["messages"], send_message),
-    #(Post, ["turns", "{turn_id}", "stop"], stop_turn),
-    #(Post, ["turns", "{turn_id}", "approvals", "{id}"], answer_card),
-    #(Post, ["files"], upload_file),
-    #(Get, ["files"], of_session(file_api.index)),
-    #(Get, ["files", "{id}"], of_session(file_api.download)),
-    #(Delete, ["files", "{id}"], of_session(file_api.remove)),
+    #(Get, [], InPlace, read_session),
+    #(Post, ["messages"], Opening, send_message),
+    #(Post, ["turns", "{turn_id}", "stop"], InPlace, stop_turn),
+    #(Post, card, PersonOnly, answer_card),
+    #(Post, question, PersonOnly, answer_question),
+    #(Post, ["files"], Opening, upload_file),
+    #(Get, ["files"], InPlace, of_session(file_api.index)),
+    #(Get, file, InPlace, of_session(file_api.download)),
+    #(Delete, file, InPlace, of_session(file_api.remove)),
   ]
 }
 
@@ -78,7 +100,36 @@ fn read_session(
   }
 }
 
-fn stop_turn(
+fn rename_session(
+  request: Request,
+  context: Context,
+  person: Person,
+  agent: Agent,
+  values: List(String),
+) -> Response {
+  use name <- only(values)
+  conversation_list_api.rename(request, context, person, found(
+    context,
+    person,
+    agent,
+    name,
+    _,
+  ))
+}
+
+fn remove_session(
+  _request: Request,
+  context: Context,
+  person: Person,
+  agent: Agent,
+  values: List(String),
+) -> Response {
+  use name <- only(values)
+  use session_id <- found(context, person, agent, name)
+  conversation_list_api.remove(context, person, session_id)
+}
+
+pub fn stop_turn(
   _request: Request,
   context: Context,
   person: Person,
@@ -114,10 +165,30 @@ fn answer_card(
   }
 }
 
+fn answer_question(
+  request: Request,
+  context: Context,
+  person: Person,
+  agent: Agent,
+  values: List(String),
+) -> Response {
+  case values {
+    [name, turn_id, id] -> {
+      use session_id <- found(context, person, agent, name)
+      question_api.answer(
+        request,
+        context,
+        question_api.Target(person.id, session_id, turn_id, id),
+      )
+    }
+    _ -> wisp.not_found()
+  }
+}
+
 /// The conversation, a new one if there was none, and the name of its sandbox.
 /// A turn of a team gets a sandbox of its own, so without sandboxes nothing is
 /// stored for it.
-fn opened(
+pub fn opened(
   context: Context,
   person: Person,
   agent: Agent,
@@ -141,7 +212,7 @@ fn opened(
 }
 
 /// The conversation that is there already.
-fn found(
+pub fn found(
   context: Context,
   person: Person,
   agent: Agent,

@@ -3,7 +3,7 @@ import type { components } from '~/types/api'
 
 type Connection = components['schemas']['Connection']
 
-const api = useHubApi()
+const api = useHub()
 const connections = ref<Connection[]>()
 const problem = ref('')
 const busy = ref(false)
@@ -12,9 +12,9 @@ const busy = ref(false)
 const ended = ref(connectionEnded(useRoute().query.result))
 
 async function load() {
-  const { data, error, response } = await api.GET('/api/v1/connections')
-  if (data) connections.value = data.connections
-  else problem.value = problemText(error, response.status)
+  const read = await outcome(api.GET('/api/v1/connections'))
+  if (read.ok) connections.value = read.data.connections
+  else problem.value = problemText(read)
 }
 
 function start() {
@@ -25,33 +25,32 @@ function start() {
 
 async function connect(server: string) {
   start()
-  const { data, error, response } = await api.POST('/api/v1/connections/{server}', {
-    params: { path: { server } },
-  })
-  if (data) await navigateTo(data.address, { external: true })
+  const begun = await outcome(
+    api.POST('/api/v1/connections/{server}', { params: { path: { server } } }),
+  )
+  if (begun.ok) await navigateTo(begun.data.address, { external: true })
   else {
-    problem.value = problemText(error, response.status)
+    problem.value = problemText(begun)
     busy.value = false
   }
 }
 
 async function disconnect(server: string) {
   start()
-  const { error, response } = await api.DELETE('/api/v1/connections/{server}', {
-    params: { path: { server } },
-  })
-  if (error) problem.value = problemText(error, response.status)
-  else await load()
+  const gone = await outcome(
+    api.DELETE('/api/v1/connections/{server}', { params: { path: { server } } }),
+  )
+  if (gone.ok) await load()
+  else problem.value = problemText(gone)
   busy.value = false
 }
 
-onMounted(load)
+useWhenSignedIn(load)
 </script>
 
 <template>
-  <SignedIn>
-    <div class="space-y-3">
-      <h1 class="text-2xl font-semibold text-highlighted">Your accounts</h1>
+  <ScrollPage title="Your accounts">
+    <section class="space-y-3">
       <p>The agent works in these services as you, and sees only what you may see there.</p>
       <p v-if="ended" :role="ended.good ? 'status' : 'alert'">{{ ended.text }}</p>
       <p v-if="problem" role="alert" class="text-error">{{ problem }}</p>
@@ -61,6 +60,9 @@ onMounted(load)
           <div class="grow">
             <span class="font-semibold">{{ one.server }}</span>
             <p class="text-sm text-muted">{{ one.description || 'Not for you any more.' }}</p>
+            <p v-if="one.at_sign_in && !one.connected" class="text-sm text-muted">
+              Kumoren connects it when you sign in the next time.
+            </p>
           </div>
           <UButton
             v-if="one.description"
@@ -72,17 +74,17 @@ onMounted(load)
             {{ one.connected ? 'Connect again' : 'Connect' }}
           </UButton>
           <UButton
-            v-if="one.connected"
-            :aria-label="`Disconnect ${one.server}`"
+            v-if="one.connected || one.at_sign_in"
+            :aria-label="`${one.connected ? 'Disconnect' : 'Leave out'} ${one.server}`"
             color="neutral"
             variant="subtle"
             :disabled="busy"
             @click="disconnect(one.server)"
           >
-            Disconnect
+            {{ one.connected ? 'Disconnect' : 'Leave out' }}
           </UButton>
         </li>
       </ul>
-    </div>
-  </SignedIn>
+    </section>
+  </ScrollPage>
 </template>

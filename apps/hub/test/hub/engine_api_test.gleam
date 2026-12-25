@@ -35,7 +35,7 @@ pub fn claim_gives_the_turn_once_and_repeats_with_the_same_key_test() -> Nil {
   let #(claim_key, first) = support.open_and_claim(context, session)
   assert support.text_of(first, "question") == "Compare " <> session
   assert support.text_of(first, "model") == support.model
-  assert string.contains(first, "\"tools\":[\"atlas.read\"]")
+  assert string.contains(first, "\"tools\":[\"atlas.read\",\"ask\"]")
   assert string.contains(first, "\"reports\":[\"a\",\"b\"]")
 
   let assert #(200, second) = support.claim(context, claim_key)
@@ -264,6 +264,8 @@ pub fn a_saved_answer_that_cannot_be_saved_still_answers_and_charges_once_test()
         output: "synthetic output",
         input_tokens: 100,
         output_tokens: 10,
+        cached_input_tokens: 0,
+        cache_write_tokens: 0,
       ))
     })
   let context = support.hub(db, Some(provider))
@@ -376,6 +378,8 @@ pub fn a_temporary_refusal_is_sent_once_more_test() -> Nil {
             output: "synthetic output",
             input_tokens: 100,
             output_tokens: 10,
+            cached_input_tokens: 0,
+            cache_write_tokens: 0,
           ))
       }
     })
@@ -597,8 +601,9 @@ pub fn configured_reports_are_stored_and_named_to_the_engine_test() -> Nil {
       #("KUMOREN_REPORT_B", "/reports/smoke-b.json"),
       ..support.settings()
     ])
-  let assert Ok(config) = config.read(dict.get(settings, _))
-  let context = context.build(db, config, None)
+  let assert Ok(config) = config.read(support.reader(settings))
+  // The claim made here is left open: it must not come back to a later test.
+  let context = Context(..context.build(db, config, None), claim_seconds: 900)
   // A restart of the hub loads the same files again.
   assert reports.load(context.documents, files) == Ok(Nil)
   assert reports.load(context.documents, files) == Ok(Nil)
@@ -612,6 +617,6 @@ pub fn one_report_alone_is_refused_test() -> Nil {
       #("KUMOREN_REPORT_A", "/reports/smoke-a.json"),
       ..support.settings()
     ])
-  assert config.read(dict.get(settings, _))
+  assert config.read(support.reader(settings))
     == Error(config.Missing("KUMOREN_REPORT_B"))
 }

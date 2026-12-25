@@ -14,31 +14,46 @@ import pog
 pub type Report =
   handler.Report
 
+/// Why sealing again stopped, in words for the operator.
+pub type Stopped {
+  Stopped(reason: String)
+}
+
 pub type Operations {
   Operations(
     /// The same vault, which opens what the previous secret has sealed too.
-    accepting: fn(Vault, String) -> Result(Vault, Nil),
+    accepting: fn(Vault, String) -> Result(Vault, vault.VaultError),
     /// Seals every key with the secret of now and words what is left, for the
-    /// operator. The `Error` says why it stopped.
-    reseal: fn(pog.Connection, Vault) -> Result(String, String),
+    /// operator.
+    /// The last argument seals a token of the hub's own again.
+    reseal: fn(pog.Connection, Vault, fn(String) -> String) ->
+      Result(String, Stopped),
   )
 }
 
 pub const operations = Operations(accepting: vault.accepting, reseal: run)
 
-fn run(db: pog.Connection, vault: Vault) -> Result(String, String) {
-  reseal(db, vault) |> result.map(words)
+fn run(
+  db: pog.Connection,
+  vault: Vault,
+  token: fn(String) -> String,
+) -> Result(String, Stopped) {
+  reseal(db, vault, token) |> result.map(words)
 }
 
-/// Seals every key with the secret of now. The `Error` says why it stopped.
-pub fn reseal(db: pog.Connection, vault: Vault) -> Result(Report, String) {
-  handler.handle(postgres.store(db), vault)
+/// Seals every key with the secret of now.
+pub fn reseal(
+  db: pog.Connection,
+  vault: Vault,
+  token: fn(String) -> String,
+) -> Result(Report, Stopped) {
+  handler.handle(postgres.store(db), vault, token)
   |> result.map_error(fn(refusal) {
-    case refusal {
+    Stopped(case refusal {
       handler.NotSealed -> "not encrypted"
       handler.Failed(ports.StoreUnavailable) -> "the database does not answer"
       handler.Failed(ports.StoreDefect(detail:)) -> detail
-    }
+    })
   })
 }
 

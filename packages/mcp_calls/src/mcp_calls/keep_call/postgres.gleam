@@ -10,13 +10,39 @@ import mcp_calls/ports.{type Records, type StoreError}
 import pog
 import storage
 
+/// Each step is one statement, so two engines cannot both start a call.
 pub fn records(db: pog.Connection) -> Records {
   ports.Records(
-    start: fn(turn_id, call_id, digest) {
+    start: fn(start) {
+      let ports.Start(
+        turn_id:,
+        call_id:,
+        digest:,
+        session_id:,
+        tool:,
+        address:,
+        limit:,
+      ) = start
+      use _ <- result.try(case limit {
+        Some(_) -> query(sql.lock_turn(db, turn_id)) |> result.replace(Nil)
+        None -> Ok(Nil)
+      })
       use started <- result.map(
-        query(sql.start_call(db, turn_id, call_id, digest)),
+        query(sql.start_call(
+          db,
+          turn_id,
+          call_id,
+          digest,
+          option.unwrap(session_id, ""),
+          tool,
+          option.unwrap(address, ""),
+          option.unwrap(limit, 0),
+        )),
       )
-      started.rows != []
+      case started.rows {
+        [] -> ports.NotStarted
+        _ -> ports.StartedNow
+      }
     },
     find: fn(turn_id, call_id) {
       use found <- result.map(query(sql.find_call(db, turn_id, call_id)))
@@ -30,13 +56,19 @@ pub fn records(db: pog.Connection) -> Records {
       use allowed <- result.map(
         query(sql.allow_call(db, turn_id, call_id, digest)),
       )
-      allowed.rows != []
+      case allowed.rows {
+        [] -> ports.HeldBack
+        _ -> ports.LetThrough
+      }
     },
     close: fn(turn_id, call_id, text) {
       use closed <- result.map(
         query(sql.close_call(db, turn_id, call_id, text)),
       )
-      closed.rows != []
+      case closed.rows {
+        [] -> ports.NotClosed
+        _ -> ports.Closed
+      }
     },
     store_result: fn(turn_id, call_id, text) {
       use stored <- result.try(
@@ -44,6 +76,28 @@ pub fn records(db: pog.Connection) -> Records {
       )
       use <- bool.guard(stored.count == 1, Ok(Nil))
       Error(ports.StoreDefect("expected to change exactly one call"))
+    },
+    keep_answer: fn(start, text) {
+      let ports.Start(turn_id:, call_id:, digest:, tool:, ..) = start
+      query(sql.keep_answer(
+        db,
+        turn_id,
+        call_id,
+        digest,
+        option.unwrap(start.session_id, ""),
+        tool,
+        option.unwrap(start.address, ""),
+        text,
+      ))
+      |> result.replace(Nil)
+    },
+    answers: fn(session_id, server) {
+      use found <- result.map(query(sql.list_answers(db, session_id, server)))
+      list.filter_map(found.rows, fn(row) {
+        let sql.ListAnswersRow(address:, result: text) = row
+        option.to_result(text, Nil)
+        |> result.map(ports.Shown(address:, text: _))
+      })
     },
   )
 }

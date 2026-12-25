@@ -11,7 +11,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import pog
 
-/// A stored question and whether its deadline has passed.
+/// A stored question.
 pub type Question {
   Question(
     request_id: String,
@@ -22,7 +22,7 @@ pub type Question {
     state: domain.State,
     /// RFC 3339 in UTC.
     expires_at: String,
-    expired: Bool,
+    deadline: domain.Deadline,
   )
 }
 
@@ -44,14 +44,7 @@ pub fn allow_calls(
   turn_id: String,
   calls: List(#(String, String, String)),
 ) -> Result(Nil, ports.StoreError) {
-  use digests <- result.try(
-    list.try_map(calls, fn(call) {
-      let #(request_id, tool, arguments) = call
-      use _ <- result.try(domain.check_identifier(request_id, "request_id"))
-      domain.action(turn_id:, tool:, arguments:) |> result.map(domain.digest)
-    })
-    |> result.map_error(ports.Refused),
-  )
+  use digests <- result.try(list.try_map(calls, digest(turn_id, _)))
   let ids = list.map(calls, fn(call) { call.0 })
   let tools = list.map(calls, fn(call) { call.1 })
   let inputs = list.map(calls, fn(call) { call.2 })
@@ -62,6 +55,32 @@ pub fn allow_calls(
     True -> Ok(Nil)
     False -> Error(ports.StoreDefect(detail: "a call of the list has no yes"))
   }
+}
+
+/// A yes for one call of a plan whose yes is used up and not too old. A call that
+/// has one keeps it.
+pub fn allow_step(
+  db: pog.Connection,
+  plan_id: String,
+  turn_id: String,
+  call: #(String, String, String),
+) -> Result(Nil, ports.StoreError) {
+  let #(id, tool, arguments) = call
+  use digest <- result.try(digest(turn_id, call))
+  sql.allow_step(db, plan_id, turn_id, id, tool, arguments, digest)
+  |> shared.query
+  |> result.replace(Nil)
+}
+
+fn digest(
+  turn_id: String,
+  call: #(String, String, String),
+) -> Result(String, ports.StoreError) {
+  let #(request_id, tool, arguments) = call
+  domain.check_identifier(request_id, "request_id")
+  |> result.try(fn(_) { domain.action(turn_id:, tool:, arguments:) })
+  |> result.map(domain.digest)
+  |> result.map_error(ports.Refused)
 }
 
 /// `None` without a record, `Some(None)` for a record without a result.
@@ -77,6 +96,7 @@ pub fn find(
   }
 }
 
+/// A defect when there is no record without a result.
 pub fn store_result(
   db: pog.Connection,
   turn_id: String,
@@ -86,6 +106,7 @@ pub fn store_result(
   shared.changed(sql.store_result(db, turn_id, call_id, value))
 }
 
+/// The question in any state, `None` for an unknown id.
 pub fn question(
   db: pog.Connection,
   request_id: String,
@@ -102,11 +123,12 @@ pub fn question(
         r.action_digest,
         _,
         r.expires_at,
-        r.expired,
+        shared.deadline(r.expired),
       ))(r.state)
   }
 }
 
+/// Only a question that still takes an answer.
 pub fn open_question(
   db: pog.Connection,
   turn_id: String,
@@ -123,11 +145,13 @@ pub fn open_question(
         r.action_digest,
         _,
         r.expires_at,
-        r.expired,
+        shared.deadline(r.expired),
       ))(r.state)
   }
 }
 
+/// Looks at the sends of this turn with this tool, except the one of
+/// `request_id`.
 pub fn earlier_unknown(
   db: pog.Connection,
   turn_id: String,
@@ -149,7 +173,8 @@ fn read(
   fn(text) {
     case domain.state_from_text(text) {
       Ok(state) -> Ok(Some(make(state)))
-      Error(Nil) -> Error(ports.StoreDefect(detail: "unknown request state"))
+      Error(domain.UnknownState(_)) ->
+        Error(ports.StoreDefect(detail: "unknown request state"))
     }
   }
 }

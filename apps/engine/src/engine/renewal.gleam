@@ -7,6 +7,8 @@ import ffi
 import gleam/erlang/process.{type Pid, type Subject}
 import gleam/option.{Some}
 
+/// How the work ended. After `Interrupted` and `ClaimLost` it was killed
+/// wherever it was.
 pub type Outcome(a) {
   Finished(a)
   /// A person stopped the turn before the work ended.
@@ -17,6 +19,12 @@ pub type Outcome(a) {
 type Signal(a) {
   Done(Outcome(a))
   Extended(until: Int)
+}
+
+/// Where the work of a turn runs commands, if it does.
+type Place {
+  InSandbox
+  NoSandbox
 }
 
 /// Runs the work in a process of its own, because only that can be interrupted
@@ -42,14 +50,14 @@ pub fn during(
     process.spawn(fn() {
       let cancel = process.new_subject()
       process.send(ready, cancel)
-      renew(send, turn, signals, cancel)
+      renew(send, turn, signals, cancel, hub_client.renew_period_ms(turn))
     })
   let cancel = process.receive_forever(ready)
-  let sandbox = case turn.reports, turn.sandbox {
-    [], Some(_) -> True
-    _, _ -> False
+  let place = case turn.reports, turn.sandbox {
+    [], Some(_) -> InSandbox
+    _, _ -> NoSandbox
   }
-  let outcome = await(signals, sandbox, deadline)
+  let outcome = await(signals, place, deadline)
   stop(working)
   // Before handing off, join any outstanding renewal rather than abandoning
   // its HTTP request. The hub also rejects late packets under the turn lock.
@@ -93,19 +101,19 @@ fn tool_send(send: Send, signals: Subject(Signal(a))) -> Send {
 // The launcher independently fences requests already on the wire.
 fn await(
   signals: Subject(Signal(a)),
-  sandbox: Bool,
+  place: Place,
   deadline: Int,
 ) -> Outcome(a) {
   let remaining = deadline - ffi.monotonic_ms()
-  let signal = case sandbox {
-    False -> Ok(process.receive_forever(signals))
-    True if remaining <= 0 -> Error(Nil)
-    True -> process.receive(signals, within: remaining)
+  let signal = case place {
+    NoSandbox -> Ok(process.receive_forever(signals))
+    InSandbox if remaining <= 0 -> Error(Nil)
+    InSandbox -> process.receive(signals, within: remaining)
   }
   case signal {
     Error(Nil) -> ClaimLost
     Ok(Done(outcome)) -> outcome
-    Ok(Extended(until)) -> await(signals, sandbox, until)
+    Ok(Extended(until)) -> await(signals, place, until)
   }
 }
 
@@ -121,17 +129,21 @@ fn renew(
   turn: Turn,
   signals: Subject(Signal(a)),
   cancel: Subject(Nil),
+  wait: Int,
 ) -> Nil {
-  case process.receive(cancel, within: hub_client.renew_period_ms(turn)) {
+  case process.receive(cancel, within: wait) {
     Ok(Nil) -> Nil
     Error(Nil) -> {
       let until = ffi.monotonic_ms() + turn.claim_seconds * 1000
+      let period = hub_client.renew_period_ms(turn)
       case hub_client.renew(send, turn) {
         hub_client.Renewed -> {
           process.send(signals, Extended(until))
-          renew(send, turn, signals, cancel)
+          renew(send, turn, signals, cancel, period)
         }
-        hub_client.RenewalUnknown -> renew(send, turn, signals, cancel)
+        // A lease that runs out cannot be taken back, so ask again soon.
+        hub_client.RenewalUnknown ->
+          renew(send, turn, signals, cancel, hub_client.renew_retry_ms)
         hub_client.Stopped -> process.send(signals, Done(Interrupted))
         hub_client.Lost -> process.send(signals, Done(ClaimLost))
       }

@@ -11,6 +11,7 @@ import hub/company.{type Problem, Invalid, Missing}
 import hub/gateway
 import mcp_hub
 
+/// What the hub and the gateway have to agree on.
 pub type Settings {
   Settings(
     /// A directory with `ca.crt`, `tls.crt` and `tls.key`. The gateway sees its
@@ -31,10 +32,18 @@ pub type Settings {
   )
 }
 
-const callback_path = "/connections/callback/"
+/// After `KUMOREN_PUBLIC_URL`, before the name of a server.
+pub const callback_path = "/connections/callback/"
 
 type Get =
-  fn(String) -> Result(String, Nil)
+  fn(String) -> Option(String)
+
+/// Why the keys of servers cannot be opened. The value is not told.
+pub type SecretError {
+  /// The setting with this name is not set, or its value is too short.
+  NoGoodSecret(name: String)
+  SameSecret(name: String)
+}
 
 /// Where the hub answers the gateway.
 pub const decision_port = 4443
@@ -42,10 +51,10 @@ pub const decision_port = 4443
 /// Where the gateway takes calls.
 pub const gateway_port = 3000
 
-const secret_name = "KUMOREN_MCP_SECRET"
+pub const secret_name = "KUMOREN_MCP_SECRET"
 
 /// Set only while the secret is being changed: it opens what it has sealed.
-const previous_name = "KUMOREN_MCP_SECRET_PREVIOUS"
+pub const previous_name = "KUMOREN_MCP_SECRET_PREVIOUS"
 
 const url_name = "KUMOREN_MCP_GATEWAY_URL"
 
@@ -64,7 +73,7 @@ pub fn read(
   get: Get,
   others: List(String),
 ) -> Result(Option(Settings), Problem) {
-  let values = list.map(names, fn(name) { get(name) |> result.unwrap("") })
+  let values = list.map(names, fn(name) { get(name) |> option.unwrap("") })
   use <- bool.guard(list.all(values, string.is_empty), Ok(None))
   use _ <- result.try(
     list.zip(names, values)
@@ -82,9 +91,12 @@ pub fn read(
       case
         vault_of(get, secret, others),
         result.map(uri.parse(gateway_url), fn(url) { url.path }),
-        gateway.url(Ok(gateway_url))
+        gateway.url(Some(gateway_url))
       {
-        Error(name), _, _ -> Error(Invalid(name))
+        Error(Repeated), _, _ | Error(TooShort), _, _ ->
+          Error(Invalid(secret_name))
+        Error(SamePrevious), _, _ | Error(PreviousTooShort), _, _ ->
+          Error(Invalid(previous_name))
         Ok(vault), Ok(""), Ok(_) ->
           Ok(
             Some(Settings(
@@ -103,10 +115,33 @@ pub fn read(
 }
 
 /// For a command that needs the keys and no other setting.
-pub fn vault(get: Get) -> Result(mcp_hub.Vault, String) {
-  let secret = get(secret_name) |> result.unwrap("")
+pub fn vault(get: Get) -> Result(mcp_hub.Vault, SecretError) {
+  let secret = get(secret_name) |> option.unwrap("")
   vault_of(get, secret, [])
-  |> result.map_error(fn(name) { name <> " is not set or not valid" })
+  |> result.map_error(fn(refusal) {
+    case refusal {
+      Repeated | TooShort -> NoGoodSecret(secret_name)
+      PreviousTooShort -> NoGoodSecret(previous_name)
+      SamePrevious -> SameSecret(previous_name)
+    }
+  })
+}
+
+/// For the terminal or the log.
+pub fn secret_error_to_string(error: SecretError) -> String {
+  case error {
+    NoGoodSecret(name:) -> name <> " is not set or too short"
+    SameSecret(name:) -> name <> " is the same as " <> secret_name
+  }
+}
+
+/// Why a secret opens no vault.
+type VaultRefusal {
+  /// It is one of the other secrets of the hub.
+  Repeated
+  TooShort
+  PreviousTooShort
+  SamePrevious
 }
 
 /// The `Error` names the setting that is wrong.
@@ -114,17 +149,17 @@ fn vault_of(
   get: Get,
   secret: String,
   others: List(String),
-) -> Result(mcp_hub.Vault, String) {
-  use <- bool.guard(list.contains(others, secret), Error(secret_name))
+) -> Result(mcp_hub.Vault, VaultRefusal) {
+  use <- bool.guard(list.contains(others, secret), Error(Repeated))
   use vault <- result.try(
-    mcp_hub.vault(secret) |> result.replace_error(secret_name),
+    mcp_hub.vault(secret) |> result.replace_error(TooShort),
   )
-  case get(previous_name) |> result.unwrap("") {
+  case get(previous_name) |> option.unwrap("") {
     "" -> Ok(vault)
     // The same secret twice changes nothing and hides a mistake.
-    previous if previous == secret -> Error(previous_name)
+    previous if previous == secret -> Error(SamePrevious)
     previous ->
       mcp_hub.rotation.accepting(vault, previous)
-      |> result.replace_error(previous_name)
+      |> result.replace_error(PreviousTooShort)
   }
 }

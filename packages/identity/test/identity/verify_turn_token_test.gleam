@@ -64,10 +64,16 @@ fn replaced(text: String, index: Int) -> String {
   |> string.concat
 }
 
-fn signature_bytes(token: String) -> Result(BitArray, Nil) {
+type NoSignature {
+  NoSignature
+}
+
+fn signature_bytes(token: String) -> Result(BitArray, NoSignature) {
   case string.split(token, on: ".") {
-    [_, _, signature] -> bit_array.base64_url_decode(signature)
-    _ -> Error(Nil)
+    [_, _, signature] ->
+      bit_array.base64_url_decode(signature)
+      |> result.replace_error(NoSignature)
+    _ -> Error(NoSignature)
   }
 }
 

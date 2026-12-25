@@ -21,14 +21,19 @@ pub const arguments_byte_limit = 10_000
 
 const percent_tolerance = 0.005_000_001
 
+/// The names of the two reports. A change is counted from the first to the
+/// second.
 pub type Task {
   Task(report_a: String, report_b: String)
 }
 
+/// Where a number comes from: the report and the JSON pointer to it.
 pub type Citation {
   Citation(report: String, pointer: String, value: Int)
 }
 
+/// One field of one store that differs between the reports. A store that only
+/// one report has is added or removed.
 pub type Delta {
   Changed(
     store: String,
@@ -42,10 +47,13 @@ pub type Delta {
   Removed(store: String, field: String, before: Citation)
 }
 
+/// A sum over all stores. `percent` is relative to `value_a`.
 pub type Aggregate {
   Aggregate(value_a: Int, value_b: Int, difference: Int, percent: Float)
 }
 
+/// The checked answer. `draft` is private text for a person and never goes into
+/// the public part.
 pub type Answer {
   Answer(deltas: List(Delta), total_sessions_delta: Aggregate, draft: String)
 }
@@ -59,6 +67,7 @@ pub type Refusal {
   WrongArithmetic
 }
 
+/// A stable code for logs and the hub. It holds no model text.
 pub fn refusal_code(refusal: Refusal) -> String {
   case refusal {
     ReportsNotRead -> "reports_not_read"

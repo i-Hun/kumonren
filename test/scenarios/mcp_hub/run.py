@@ -31,11 +31,11 @@ class Turn:
 
     count = 0
 
-    def __init__(self, stack):
+    def __init__(self, stack, message="hello"):
         Turn.count += 1
         self.stack = stack
         self.session = f"mcp-{Turn.count}"
-        status, text = self.person("POST", "/messages", {"text": "hello"})
+        status, text = self.person("POST", "/messages", {"text": message})
         same(status, 202, f"a message: {text}")
         self.claim()
 

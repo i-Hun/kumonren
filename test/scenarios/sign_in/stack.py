@@ -24,7 +24,7 @@ KEYCLOAK = f"https://keycloak.test:{KEYCLOAK_PORT}"
 SECRETS = (
     "POSTGRES_PASSWORD", "KUMOREN_TOKEN", "LAUNCHER_TOKEN", "KUMOREN_ENGINE_TOKEN",
     "KUMOREN_TURN_KEY", "KUMOREN_MODEL_KEY", "KUMOREN_MCP_SECRET",
-    "KUMOREN_MCP_SESSION_KEY", "KUMOREN_OIDC_CLIENT_SECRET",
+    "KUMOREN_MCP_SESSION_KEY", "KUMOREN_GARAGE_KEY", "KUMOREN_OIDC_CLIENT_SECRET",
     "KUMOREN_GRANT_SECRET", "KUMOREN_MATTERMOST_TOKEN", "SCENARIO_ADMIN_PASSWORD",
 )
 MODEL = {
@@ -192,10 +192,8 @@ class Reply:
         self.location = response.headers.get("location")
         self.cookies = response.headers.get_all("set-cookie") or []
 
-    def field(self, name):
-        found = re.search(rf'name="{name}"[^>]*value="([^"]*)"', self.text)
-        check(found, f"no field {name}")
-        return html.unescape(found[1])
+    def sign_in_failure(self, code, what):
+        same((self.status, self.location), (303, f"/app/?signin={code}"), what)
 
 
 class Browser:
@@ -232,6 +230,10 @@ class Browser:
                 kept[name] = value
         return reply
 
+    def ready(self, issuer=KEYCLOAK):
+        reply = self.open(f"{HUB}/login/company")
+        return reply.status == 303 and (reply.location or "").startswith(f"{issuer}/")
+
     def begin(self):
         """The address of the provider to which the hub sends this browser."""
         reply = self.open(f"{HUB}/login/company")
@@ -267,12 +269,38 @@ class Browser:
             check((silent.location or "").startswith(f"{HUB}{path}?"),
                   f"the grant of {name} stopped at Keycloak: {silent.status}")
             reply = self.open(silent.location)
-        same((reply.status, reply.location), (303, "/"), f"the return of {name}")
+        same(reply.status, 303, f"the return of {name}")
+        # A hub without MCP servers leads straight to the first page.
+        if reply.location == "/app/":
+            self.accounts = []
+        else:
+            same(reply.location, "/app/accounts", "the first account")
+            self.accounts = self.pass_accounts(name)
         return back
 
+    def pass_accounts(self, name):
+        """The hub leads the browser to the provider of each MCP server. Keycloak knows
+        the person already, so it shows no page."""
+        passed = []
+        key = json.loads(self.open(f"{HUB}/api/v1/me").text)["form_key"]
+        while True:
+            reply = self.send("POST", f"{HUB}/api/v1/login/accounts", more={"x-form-key": key})
+            same(reply.status, 200, f"the way of {name} to a provider")
+            step = json.loads(reply.text)
+            if "server" not in step:
+                same(step["address"], "/app/", f"the end of the sign-in of {name}")
+                return passed
+            back = self.follow(self.open(step["address"]))
+            check((back.location or "").startswith(f"{HUB}/connections/callback/"),
+                  f"Keycloak asked {name} again: {back.status}")
+            passed.append(urllib.parse.urlsplit(back.location).path.rpartition("/")[2])
+            same(self.open(back.location).location, "/app/accounts", "the way on")
+
     def is_in(self):
-        """Whether the first page knows the person, or the status of a refusal."""
-        page = self.open(f"{HUB}/")
-        if page.status != 200:
-            return page.status
-        return "Signed in as" in page.text
+        """Whether the session holds, or the status of an unexpected refusal."""
+        reply = self.open(f"{HUB}/api/v1/me")
+        if reply.status == 401:
+            return False
+        if reply.status != 200:
+            return reply.status
+        return bool(json.loads(reply.text)["person"]["id"])

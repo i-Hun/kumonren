@@ -35,7 +35,7 @@ fn run(
   let ports =
     agent_loop.turn_ports(
       complete: fn(_) {
-        Ok(agent_loop.completion("done", "", [], agent_loop.stopped()))
+        Ok(agent_loop.completion("done", "", [], agent_loop.stopped))
       },
       record: fn(_, entries, _) {
         list.each(entries, process.send(written, _))
@@ -47,7 +47,7 @@ fn run(
       },
       control: agent_loop.continue_turn,
       steering: fn() { Ok(corrections) },
-      finish_batches: False,
+      steer_policy: agent_loop.skip_batches,
     )
   let config =
     agent_loop.turn_config(

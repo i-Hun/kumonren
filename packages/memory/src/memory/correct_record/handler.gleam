@@ -4,6 +4,7 @@ import gleam/result
 import memory/domain
 import memory/ports
 
+/// The old text is not kept.
 pub fn handle(
   store: ports.Store,
   named: ports.Named,

@@ -76,12 +76,13 @@ pub fn keys(url: String) -> mcp_hub.Keys {
         False -> Ok([])
       }
     },
+    left: fn(_) { Ok([]) },
     keep: fn(_, _, _, _) { Ok(Nil) },
     age: fn(_) { Ok(ports.Fresh) },
     pause: fn() { Nil },
     renew: fn(_, _, _) { Ok(True) },
     drop: fn(_) { Ok(Nil) },
-    forget: fn(_, _) { Ok(True) },
+    forget: fn(_, _) { Ok(ports.KeyForgotten) },
   )
 }
 
@@ -107,6 +108,12 @@ pub fn personal(text: String) -> String {
     \"scope\": \"mcp\"
   }",
   )
+}
+
+/// The same for people who press a button.
+pub fn by_button(text: String) -> String {
+  personal(text)
+  |> string.replace("\"scope\"", "\"connect_at_sign_in\": false, \"scope\"")
 }
 
 pub const mail =
@@ -145,9 +152,10 @@ pub fn store_of(texts: List(#(String, String))) -> mcp_hub.Catalog {
       ])
     },
     body: fn(entry) { Ok(dict.get(bodies, entry.name) |> option.from_result) },
-    publish: fn(_, _, _) { Ok(#(1, True)) },
-    switch: fn(_, _, _) { Ok(True) },
+    publish: fn(_, _, _) { Ok(ports.NewVersion(1)) },
+    switch: fn(_, _, _) { Ok(ports.Switched) },
     offers: fn(_, _) { True },
+    asks: fn(_) { True },
     switch_all_off: fn() { Ok(4) },
   )
 }

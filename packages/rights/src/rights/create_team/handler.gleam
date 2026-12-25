@@ -5,10 +5,12 @@ import gleam/result
 import rights/domain
 import rights/ports
 
+/// `team` is the name without `team/`.
 pub type Command {
   Command(team: String, person: String)
 }
 
+/// The same person may repeat it; for anybody else the team exists already.
 pub fn handle(
   store: ports.Store,
   command: Command,

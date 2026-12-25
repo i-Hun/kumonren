@@ -70,11 +70,25 @@ fn finish(
   returned: #(String, String),
   given: Result(String, ports.ProviderError),
 ) -> Seen {
+  finish_after(text, scopes, person, returned, given, chosen: True, left: [])
+}
+
+/// `left` are the servers that the person has disconnected.
+fn finish_after(
+  text: String,
+  scopes: List(String),
+  person: String,
+  returned: #(String, String),
+  given: Result(String, ports.ProviderError),
+  chosen chosen: Bool,
+  left left: List(String),
+) -> Seen {
   let asked = process.new_subject()
   let kept = process.new_subject()
   let keys =
     ports.Keys(
       ..catalog_support.keys("https://crm.example/mcp"),
+      left: fn(_) { Ok(left) },
       ask: fn(url, fields) {
         process.send(asked, #(url, fields))
         given
@@ -98,6 +112,7 @@ fn finish(
       "crm",
       person,
       back,
+      chosen,
       brought,
     )
   Seen(
@@ -134,6 +149,49 @@ pub fn the_provider_gives_a_key_to_the_one_who_began_test() -> Nil {
     ))
 }
 
+/// Some providers have no client without a secret.
+pub fn the_secret_of_our_client_goes_to_its_provider_alone_test() -> Nil {
+  let #(cookie, state, _) = begun()
+  let sent = fn(endpoint) {
+    let assert Ok(sealed) =
+      vault.seal(
+        catalog_support.vault(),
+        "crm",
+        vault.Everybody,
+        vault.client_secret_header,
+        endpoint,
+        "shh",
+      )
+    let asked = process.new_subject()
+    let keys =
+      ports.Keys(
+        ..catalog_support.keys("https://crm.example/mcp"),
+        find: fn(_, _) { Ok(Some(sealed)) },
+        ask: fn(_, fields) {
+          process.send(asked, fields)
+          Ok(answer)
+        },
+      )
+    let ended =
+      mcp_hub.person_keys.finish(
+        store(crm()),
+        keys,
+        catalog_support.everything,
+        "crm",
+        "ada",
+        back,
+        True,
+        #(cookie, state, "code-1"),
+      )
+    assert ended == Ok("connected")
+    let assert Ok(fields) = process.receive(asked, 0)
+    list.key_find(fields, "client_secret")
+  }
+  assert sent("https://login.example/token") == Ok("shh")
+  // The text of the server has moved to another provider since it was kept.
+  assert sent("https://old.example/token") == Error(Nil)
+}
+
 /// The provider is not even asked.
 pub fn nobody_ends_what_another_one_began_test() -> Nil {
   let #(cookie, state, _) = begun()
@@ -160,6 +218,21 @@ pub fn nobody_ends_what_another_one_began_test() -> Nil {
   ])
   let moved = string.replace(crm(), from, to)
   assert with(moved, everything, "ada", #(cookie, state)) == refused
+}
+
+/// The person left it in another window while the provider asked for a password.
+pub fn a_sign_in_to_the_hub_brings_nothing_back_test() -> Nil {
+  let #(cookie, state, _) = begun()
+  let ended = fn(chosen, left) {
+    let scopes = catalog_support.everything
+    let returned = #(cookie, state)
+    let given = Ok(answer)
+    finish_after(crm(), scopes, "ada", returned, given, chosen:, left:).ended
+  }
+  assert ended(False, []) == Ok("connected")
+  assert ended(False, ["mail"]) == Ok("connected")
+  assert ended(False, ["crm"]) == Ok("attempt_refused")
+  assert ended(True, ["crm"]) == Ok("connected")
 }
 
 pub fn an_answer_without_a_key_connects_nobody_test() -> Nil {

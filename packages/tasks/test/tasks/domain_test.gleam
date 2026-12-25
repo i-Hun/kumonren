@@ -28,20 +28,20 @@ const events = [
 ]
 
 fn all_facts() -> List(Facts) {
-  use unfinished_parents <- list.flat_map([True, False])
-  use review_required <- list.map([True, False])
-  Facts(unfinished_parents:, review_required:)
+  use parents <- list.flat_map([domain.SomeUnfinished, domain.AllDone])
+  use acceptance <- list.map([domain.NeedsReview, domain.NoReview])
+  Facts(parents:, acceptance:)
 }
 
 /// Every allowed move, written out. What is not here is refused.
 fn moves(facts: Facts) -> List(#(#(Status, Actor, Event), Status)) {
-  let #(parents_change, waiting) = case facts.unfinished_parents {
-    True -> #(#(#(Ready, System, ParentAdded), Todo), Todo)
-    False -> #(#(#(Todo, System, ParentsFinished), Ready), Ready)
+  let #(parents_change, waiting) = case facts.parents {
+    domain.SomeUnfinished -> #(#(#(Ready, System, ParentAdded), Todo), Todo)
+    domain.AllDone -> #(#(#(Todo, System, ParentsFinished), Ready), Ready)
   }
-  let finished = case facts.review_required {
-    True -> Review
-    False -> Done
+  let finished = case facts.acceptance {
+    domain.NeedsReview -> Review
+    domain.NoReview -> Done
   }
   [
     parents_change,

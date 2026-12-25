@@ -3,6 +3,7 @@
 
 import gleam/dict
 import gleam/list
+import gleam/result
 import gleam/string
 import mcp_hub/report
 import mcp_hub/support
@@ -32,7 +33,7 @@ fn one_row(fields: List(String)) -> String {
 }
 
 fn refused(body: String) -> Bool {
-  report.parse(body) == Error(Nil)
+  result.is_error(report.parse(body))
 }
 
 fn parsed(body: String) -> report.Report {
@@ -178,7 +179,9 @@ fn assert_pointers(name: String) -> Nil {
   assert dict.size(values) > 0
 }
 
-fn result_values(result: Result(report.Report, Nil)) -> dict.Dict(String, Int) {
+fn result_values(
+  result: Result(report.Report, report.ParseError),
+) -> dict.Dict(String, Int) {
   let assert Ok(parsed) = result
   report.values(parsed)
 }

@@ -5,16 +5,22 @@ import files/ports.{type StoreError}
 import files/remove_file/sql
 import files/store
 import gleam/result
+import objects
 import pog
 
-/// Whether the conversation had the file.
+/// Whether the conversation had the file. In one transaction, or the bucket
+/// would keep an object that nobody knows.
 pub fn remove(
-  db: pog.Connection,
+  tx: pog.Connection,
   session_id: String,
   file_id: String,
 ) -> Result(Bool, StoreError) {
-  use removed <- result.map(
-    store.query(sql.remove_file(db, session_id, file_id)),
+  use removed <- result.try(
+    store.query(sql.remove_file(tx, session_id, file_id)),
   )
-  removed.rows != []
+  case removed.rows {
+    [row, ..] ->
+      store.object(objects.drop(tx, row.object)) |> result.replace(True)
+    [] -> Ok(False)
+  }
 }

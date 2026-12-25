@@ -1,6 +1,7 @@
 //// What the model profile of the hub changes in the personal agent, and what
 //// it does not.
 
+import agent_loop
 import engine/fake_sandbox
 import engine/hub_client.{type Call}
 import engine/launcher
@@ -57,7 +58,7 @@ fn run_in(
       hub_client.Turn(..personal_script.claimed, sandbox:, profile:, reports:),
       model_pause_ms: 0,
       stop_limit_ms: 0,
-      finish_batches: False,
+      steer_policy: agent_loop.skip_batches,
       draining: fn() { False },
     )
   #(
@@ -191,14 +192,17 @@ pub fn the_comparison_is_the_same_in_both_profiles_test() -> Nil {
 }
 
 pub fn a_one_time_sandbox_is_not_said_to_keep_its_files_test() -> Nil {
-  let sandbox =
-    Some(hub_client.Sandbox(url: "http://launcher", name: "t-t1", key: "k"))
-  use profile <- list.each([Free, Guided])
-  let #(_, requests, _, _) = run_in(sandbox, profile, [], "bash")
-  let assert [first, ..] = requests
+  use #(profile, home) <- list.each([
+    #(Free, hub_client.OneTurn),
+    #(Guided, hub_client.OneTurn),
+    #(Free, hub_client.MainBusy),
+    #(Guided, hub_client.MainBusy),
+  ])
+  let first = first_request(profile, home)
   let prompt = system(first)
   assert !string.contains(prompt, "is kept")
-  // The board is the person's own, not the team's.
+  // The board is the person's own, not the team's, and the conversation on the
+  // disk of the person may be at work on it.
   assert !list.contains(tools(first), "tasks")
   assert !string.contains(prompt, "board")
   assert !string.contains(prompt, "tasks)")
@@ -207,4 +211,29 @@ pub fn a_one_time_sandbox_is_not_said_to_keep_its_files_test() -> Nil {
     prompt,
     "Its home directory is empty at the start of this turn and is deleted when the turn ends, so give the results in your answer or with send_file.",
   )
+}
+
+fn first_request(profile: ModelProfile, home: hub_client.Home) -> Call {
+  let sandbox =
+    hub_client.Sandbox(url: "http://launcher", name: "t-t1", key: "k", home:)
+  let #(_, requests, _, _) = run_in(Some(sandbox), profile, [], "bash")
+  let assert [first, ..] = requests
+  first
+}
+
+/// Only an agent beside the busy disk of its person has something to tell them.
+pub fn the_agent_says_that_the_files_of_the_person_are_out_of_reach_test() -> Nil {
+  use profile <- list.each([Free, Guided])
+  let tells = fn(home) {
+    let prompt = system(first_request(profile, home))
+    use rule <- list.map([
+      "Another conversation of theirs works on it right now",
+      "Say so in the first sentence of your answer",
+      "do not guess or make them again",
+    ])
+    string.contains(prompt, rule)
+  }
+  assert tells(hub_client.MainBusy) == [True, True, True]
+  assert tells(hub_client.OneTurn) == [False, False, False]
+  assert tells(hub_client.Kept) == [False, False, False]
 }

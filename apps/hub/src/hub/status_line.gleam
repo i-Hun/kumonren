@@ -13,6 +13,7 @@ import gleam/list
 import gleam/result
 import history
 import hub/context.{type Context}
+import hub/split_guard
 import storage
 import usage
 
@@ -20,11 +21,13 @@ import usage
 /// the room that the planner counts for a message.
 const line_room = 512
 
-/// The working copy with the line behind it. The first request of a turn has
+/// The working copy with the line behind it. `allowance` says which turn this
+/// one counts against and how much it may use. The first request of a turn has
 /// nothing to report, and a copy that leaves no room for the line goes without.
 pub fn add(
   context: Context,
   turn_id: String,
+  allowance: split_guard.Allowance,
   prepared: history.Context,
   input_tokens: Int,
 ) -> Result(history.Context, storage.Failure) {
@@ -38,14 +41,14 @@ pub fn add(
       let request = turn_id <> "/model-" <> int.to_string(replies + 1)
       use #(micro, requests) <- result.map(usage.turn_used(
         context.db,
-        turn_id,
+        allowance.turn_id,
         request,
       ))
       let line =
         text(
           requests:,
-          request_limit: context.turn_request_limit,
-          cost: percent(micro, context.turn_limit_micro),
+          request_limit: allowance.request_limit,
+          cost: percent(micro, allowance.limit_micro),
           context: percent(tokens, input_tokens),
         )
       let messages = list.append(messages, [history.User(line)])

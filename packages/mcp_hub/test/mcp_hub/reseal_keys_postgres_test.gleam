@@ -88,15 +88,16 @@ pub fn a_run_seals_everything_again_and_may_be_repeated_test() -> Nil {
   let other = publish(db, catalog_support.crm)
   keep(during, other, vault.Everybody, "three", None)
 
-  let assert Ok(report) = rotation.reseal(db, both)
+  let assert Ok(report) = rotation.reseal(db, both, fn(token) { token })
   assert report.resealed == 2
   assert left(report, [shared, personal, other]) == []
   // The previous secret is gone, and every key opens.
   assert vault.open(new, stored(during, shared, vault.Everybody)) == Ok("one")
   assert vault.open(new, stored(during, personal, ada)) == Ok("two")
   assert vault.open(new, stored(during, other, vault.Everybody)) == Ok("three")
-  assert vault.open(old, stored(during, shared, vault.Everybody)) == Error(Nil)
-  let assert Ok(again) = rotation.reseal(db, both)
+  assert vault.open(old, stored(during, shared, vault.Everybody))
+    == Error(vault.NotOpened)
+  let assert Ok(again) = rotation.reseal(db, both, fn(token) { token })
   assert again.resealed == 0
 }
 
@@ -116,7 +117,7 @@ pub fn a_run_says_what_is_left_test() -> Nil {
   mcp_hub.keys(db, lost, mcp_hub.ask_provider)
   |> keep(server, vault.Person(gone), "two", None)
 
-  let assert Ok(report) = rotation.reseal(db, both)
+  let assert Ok(report) = rotation.reseal(db, both, fn(token) { token })
   assert report.resealed == 0
   let found = left(report, [server])
   assert list.length(found) == 2
@@ -124,7 +125,7 @@ pub fn a_run_says_what_is_left_test() -> Nil {
   assert list.contains(found, #(server, Some(gone), False))
   // The call that was renewing still finds the key that it has read.
   assert before.renew(renewed, renewed, None) == Ok(True)
-  let assert Ok(report) = rotation.reseal(db, both)
+  let assert Ok(report) = rotation.reseal(db, both, fn(token) { token })
   assert report.resealed == 1
   assert left(report, [server]) == [#(server, Some(gone), False)]
 }

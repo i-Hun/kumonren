@@ -7,14 +7,17 @@ import mcp_hub/domain
 import mcp_hub/ports
 import mcp_hub/report
 
+/// A number that the answer quotes and where it says it is from.
 pub type Citation {
   Citation(document: String, pointer: String, value: Int)
 }
 
+/// All citations of one answer.
 pub type Command {
   Command(turn_id: String, citations: List(Citation))
 }
 
+/// Why the answer cannot be accepted, or not be checked now.
 pub type Refusal {
   InvalidTurnId
   /// Zero-based index of the first bad citation. It never holds the text of
