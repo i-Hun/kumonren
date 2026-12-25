@@ -544,6 +544,11 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            /**
+                             * @description How much an agent does without asking: the setting of the installation.
+                             * @enum {string}
+                             */
+                            autonomy: "full" | "reversible" | "read";
                             /** @description A Mattermost or Slack account can be linked. */
                             mattermost: boolean;
                             /** @description People sign in with their company. */

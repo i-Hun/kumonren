@@ -36,6 +36,7 @@ function start(routes: Parameters<typeof hubStandIn>[0]) {
     profile: 'guided',
     mattermost: false,
     company_sign_in: false,
+    autonomy: 'full' as const,
   }
   return { hub, session, chat }
 }
