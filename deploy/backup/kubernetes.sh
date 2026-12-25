@@ -9,16 +9,16 @@ chart="$here/../helm/kumoren"
 database_pod="$KUMOREN_RELEASE-backup-database-$$"
 hub_pod="$KUMOREN_RELEASE-backup-hub-$$"
 pods=()
-tunnel=''
-tunnel_log=''
+tunnels=()
+tunnel_log="$(mktemp)"
 
 kubectl_cmd=(kubectl --context "$KUMOREN_CONTEXT" --namespace "$KUMOREN_NAMESPACE")
 kube() { "${kubectl_cmd[@]}" "$@"; }
 helm_cmd() { helm --kube-context "$KUMOREN_CONTEXT" --namespace "$KUMOREN_NAMESPACE" "$@"; }
 
 close_platform() {
-  [ -z "$tunnel" ] || kill "$tunnel" 2>/dev/null || true
-  [ -z "$tunnel_log" ] || rm -f -- "$tunnel_log"
+  [ "${#tunnels[@]}" -eq 0 ] || kill "${tunnels[@]}" 2>/dev/null || true
+  rm -f -- "$tunnel_log"
   [ "${#pods[@]}" -eq 0 ] ||
     kube delete pod --ignore-not-found --wait=false "${pods[@]}" >/dev/null
 }
@@ -61,26 +61,43 @@ database_pod_of() {
 
 in_database_pod() { kube exec --stdin "$database_pod" -- sh -c "$1"; }
 
+# Not in a pipe: the process has to stay in `tunnels`. A refusal is an answer too.
+tunnel() { # SERVICE PORT PATH: sets `forwarded`, its address on this computer
+  local port
+  # Here and not in the background, or the address of the last one is read again.
+  : >"$tunnel_log"
+  "${kubectl_cmd[@]}" port-forward "service/$1" ":$2" >>"$tunnel_log" 2>&1 &
+  tunnels+=("$!")
+  for _ in {1..30}; do
+    port="$(sed -n 's/^Forwarding from 127\.0\.0\.1:\([0-9]*\) .*/\1/p' "$tunnel_log")"
+    forwarded="http://127.0.0.1:$port"
+    if [ -n "$port" ] &&
+      [[ $(curl -sS -m 10 -o /dev/null -w '%{http_code}' "$forwarded$3") == [1-4]* ]]; then
+      return
+    fi
+    sleep 1
+  done
+  fail "the service $1 does not answer: $(cat "$tunnel_log")"
+}
+
+# A host without a dot is a Service of this namespace.
+reach_bucket() {
+  if [[ $S3_URL =~ ^http://([a-z0-9-]+)(:([0-9]+))?$ ]] && [ "${BASH_REMATCH[1]}" != localhost ]; then
+    tunnel "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]:-80}" /
+    S3_URL="$forwarded"
+  fi
+}
+
 open_launcher() {
-  local deployment secret_name port
+  local deployment secret_name
   deployment="$(kube get deployment "$KUMOREN_RELEASE-launcher" --ignore-not-found -o json)"
   # launcher.enabled is off.
   [ -n "$deployment" ] || return 0
   secret_name="$(jq -er '.spec.template.spec.containers[0].env[]
     | select(.name == "LAUNCHER_TOKEN").valueFrom.secretKeyRef.name' <<<"$deployment")"
   LAUNCHER_TOKEN="$(kube get secret "$secret_name" -o json | jq -er '.data.LAUNCHER_TOKEN | @base64d')"
-  tunnel_log="$(mktemp)"
-  "${kubectl_cmd[@]}" port-forward "service/$KUMOREN_RELEASE-launcher" :4100 >"$tunnel_log" 2>&1 &
-  tunnel=$!
-  for _ in {1..30}; do
-    port="$(sed -n 's/^Forwarding from 127\.0\.0\.1:\([0-9]*\) .*/\1/p' "$tunnel_log")"
-    if [ -n "$port" ] && curl -fsS -m 10 -o /dev/null "http://127.0.0.1:$port/readyz"; then
-      LAUNCHER_URL="http://127.0.0.1:$port"
-      return
-    fi
-    sleep 1
-  done
-  fail "the launcher does not answer: $(cat "$tunnel_log")"
+  tunnel "$KUMOREN_RELEASE-launcher" 4100 /readyz
+  LAUNCHER_URL="$forwarded"
 }
 
 in_sandbox() {
@@ -116,6 +133,8 @@ hub_command() {
   # With the name of the container, or kubectl tells cron which one it took.
   kube exec "deployment/$KUMOREN_RELEASE-hub" --container hub -- /app/entrypoint.sh run "$@" </dev/null
 }
+
+hub_shell() { kube exec "deployment/$KUMOREN_RELEASE-hub" --container hub -- sh -c "$1" </dev/null; }
 
 # The values file and the Secret are kept by the operator.
 copy_settings() { :; }
@@ -179,7 +198,8 @@ mark_restored() {
   fi
 }
 
-restored_sandboxes() { hub_alone sandboxes; }
+restored_shell() { kube exec "$hub_pod" -- sh -c "$1" </dev/null; }
+restored_command() { hub_alone "$@"; }
 start_launcher() { open_launcher; }
 
 start_rest() {

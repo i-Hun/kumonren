@@ -91,7 +91,12 @@ class Cluster(Stack):
                     # The hub refuses a Mattermost token without an address.
                     if name not in ("POSTGRES_PASSWORD", "SCENARIO_ADMIN_PASSWORD",
                                     "KUMOREN_MATTERMOST_TOKEN")
-                } | {"DATABASE_URL": f"postgres://kumoren:{password}@postgres:5432/kumoren"}),
+                } | {
+                    "DATABASE_URL": f"postgres://kumoren:{password}@postgres:5432/kumoren",
+                    # Nobody sends a file here, and the hub starts without an answer.
+                    "KUMOREN_S3_URL": "http://bucket.invalid", "KUMOREN_S3_REGION": "unused",
+                    "KUMOREN_S3_BUCKET": "unused", "KUMOREN_S3_ACCESS_KEY": "unused",
+                    "KUMOREN_S3_SECRET_KEY": given["KUMOREN_GARAGE_KEY"]}),
                 secret("keycloak", {
                     "server.crt": file("server.crt"), "server.key": file("server.key"),
                     "realm.json": json.dumps(self.realm(given["KUMOREN_OIDC_CLIENT_SECRET"])),
