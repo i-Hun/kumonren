@@ -4460,6 +4460,8 @@ export interface components {
             state: "waiting";
             approval?: components["schemas"]["Approval"];
             question?: components["schemas"]["Question"];
+            /** @description RFC 3339, UTC. When the plan of the turn looks again. The person has nothing to do. */
+            looks_again_at?: string;
         } | {
             turn_id: string;
             cost: components["schemas"]["Cost"];

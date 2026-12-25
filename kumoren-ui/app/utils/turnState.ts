@@ -25,3 +25,8 @@ export function stepsTitle(turn: Turn, cost: string): string {
   if (isLive(turn)) return `${count(turn.steps.length)} so far, ${cost}`
   return `${count(turn.steps.length)}, ${cost}`
 }
+
+/** The time of day, as this person writes it. */
+export function clock(time: string): string {
+  return new Date(time).toLocaleTimeString(undefined, { timeStyle: 'short' })
+}
