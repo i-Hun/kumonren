@@ -44,6 +44,11 @@ case "$out" in
   "> Compare the reports"*/rows/0/returns*) ;;
   *) fail "the conversation: $out" ;;
 esac
+exits 0 cli list
+case "$out" in
+  *"$session  "*"Compare the reports"*) ;;
+  *) fail "the list of conversations: $out" ;;
+esac
 exits 0 cli follow "$session" --json
 case "$out" in
   *'"state":"done"'*) ;;
@@ -83,6 +88,11 @@ exits 1 with_key spend
 case "$out" in
   *not_for_keys*) ;;
   *) fail "a key read the spend: $out" ;;
+esac
+exits 1 with_key list
+case "$out" in
+  *not_for_keys*) ;;
+  *) fail "a key read the list of conversations: $out" ;;
 esac
 curl -fsS -X DELETE "http://127.0.0.1:4000/api/v1/keys/$key_id" \
   -H "authorization: Bearer $KUMOREN_TOKEN" || fail "the key was not revoked"

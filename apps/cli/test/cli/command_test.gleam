@@ -47,3 +47,12 @@ pub fn what_says_nothing_is_refused_test() -> Nil {
     == Error(command.UnknownOption("--yes"))
   assert command.parse([]) == Ok(command.Help)
 }
+
+pub fn the_list_takes_a_cursor_test() -> Nil {
+  assert command.parse(["list"])
+    == Ok(command.Conversations(None, command.Text))
+  assert command.parse(["list", "--cursor", "n1", "--json"])
+    == Ok(command.Conversations(Some("n1"), command.Json))
+  assert command.parse(["list", "--cursor"])
+    == Error(command.MissingValue("--cursor"))
+}

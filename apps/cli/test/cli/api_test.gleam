@@ -20,6 +20,7 @@ pub fn every_operation_is_described_test() -> Nil {
     api.Me,
     api.SignOut,
     api.Spend,
+    api.Conversations(None),
     api.Events("u"),
     api.Read(place),
     api.Send(place),

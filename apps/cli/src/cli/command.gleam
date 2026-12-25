@@ -47,6 +47,8 @@ pub type Command {
   )
   Watch(place: Place, output: Output)
   Show(place: Place, output: Output)
+  /// One page of the person's conversations. `None`: the first one.
+  Conversations(cursor: Option(String), output: Output)
   Stop(place: Place, output: Output)
   Decide(
     place: Place,
@@ -72,6 +74,7 @@ type Options {
   Options(
     team: Option(String),
     request_key: Option(String),
+    cursor: Option(String),
     follow: Follow,
     output: Output,
     with: With,
@@ -80,7 +83,7 @@ type Options {
 
 /// Options may stand anywhere; after `--` everything is an argument.
 pub fn parse(arguments: List(String)) -> Result(Command, Misuse) {
-  let start = Options(None, None, Follow, Text, OwnSignIn)
+  let start = Options(None, None, None, Follow, Text, OwnSignIn)
   use #(words, options) <- result.try(split(arguments, [], start))
   case words {
     [] | ["help"] -> Ok(Help)
@@ -105,8 +108,11 @@ fn split(
       split(rest, words, Options(..options, team: Some(value)))
     ["--idempotency-key", value, ..rest] ->
       split(rest, words, Options(..options, request_key: Some(value)))
-    ["--team" as option] | ["--idempotency-key" as option] ->
-      Error(MissingValue(option))
+    ["--cursor", value, ..rest] ->
+      split(rest, words, Options(..options, cursor: Some(value)))
+    ["--team" as option]
+    | ["--idempotency-key" as option]
+    | ["--cursor" as option] -> Error(MissingValue(option))
     [word, ..rest] ->
       case string.starts_with(word, "--") {
         True -> Error(UnknownOption(word))
@@ -120,7 +126,7 @@ fn command(
   rest: List(String),
   options: Options,
 ) -> Result(Command, Misuse) {
-  let Options(team:, request_key:, follow:, output:, with:) = options
+  let Options(team:, request_key:, cursor:, follow:, output:, with:) = options
   let place = fn(conversation, next: fn(Place) -> Command) {
     use conversation <- result.try(valid(conversation))
     use team <- result.map(case team {
@@ -132,6 +138,7 @@ fn command(
   case name, rest {
     "login", [url] -> Ok(Login(url, with))
     "logout", [] -> Ok(Logout)
+    "list", [] -> Ok(Conversations(cursor, output))
     "send", [conversation, first, ..more] -> {
       let text = string.join([first, ..more], " ")
       use place <- place(conversation)
@@ -153,6 +160,7 @@ fn command(
     "help", _
     | "login", _
     | "logout", _
+    | "list", _
     | "send", _
     | "follow", _
     | "show", _

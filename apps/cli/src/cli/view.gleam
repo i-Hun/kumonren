@@ -2,7 +2,9 @@
 //// tool, so no character of it may move the cursor or hide what is shown.
 
 import cli/command.{type Place}
-import cli/conversation.{type Card, type Message, type Question, type State}
+import cli/conversation.{
+  type Card, type Listed, type Message, type Question, type State,
+}
 import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
@@ -36,6 +38,15 @@ fn is_shown(code: Int) -> Bool {
     _ if code >= 0x2066 && code <= 0x2069 -> False
     _ -> True
   }
+}
+
+/// A conversation of a list: what a command needs to name it, then its title.
+pub fn listed(found: Listed) -> String {
+  let place = case found.team {
+    Some(team) -> line(found.name) <> " --team " <> line(team)
+    None -> line(found.name)
+  }
+  string.join([place, line(found.last_message_at), line(found.title)], "  ")
 }
 
 /// What one line of the history says.

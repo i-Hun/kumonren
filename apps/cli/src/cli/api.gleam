@@ -2,7 +2,7 @@
 //// `docs/openapi.json` describes it; a test compares the two.
 
 import cli/command.{type Place}
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/string
 import gleam/uri
 
@@ -17,6 +17,7 @@ pub type Operation {
   Me
   SignOut
   Spend
+  Conversations(cursor: Option(String))
   Events(turn: String)
   Read(place: Place)
   Send(place: Place)
@@ -27,7 +28,7 @@ pub type Operation {
 
 pub fn method(operation: Operation) -> Method {
   case operation {
-    Ways | Me | Spend | Events(..) | Read(..) -> Get
+    Ways | Me | Spend | Conversations(..) | Events(..) | Read(..) -> Get
     Send(..) | StopTurn(..) | DecideCard(..) | AnswerQuestion(..) -> Post
     SignOut -> Delete
   }
@@ -40,6 +41,7 @@ pub fn template(operation: Operation) -> String {
     Me -> "/api/v1/me"
     SignOut -> "/api/v1/browser-session"
     Spend -> "/api/v1/spend"
+    Conversations(..) -> "/api/v1/sessions"
     Events(..) -> "/api/v1/turns/{turn_id}/events"
     Read(place) -> conversation(place)
     Send(place) -> conversation(place) <> "/messages"
@@ -62,7 +64,9 @@ fn conversation(place: Place) -> String {
 pub fn path(operation: Operation) -> String {
   let template = template(operation)
   case operation {
-    Ways | Me | SignOut | Spend -> template
+    Ways | Me | SignOut | Spend | Conversations(None) -> template
+    Conversations(Some(cursor)) ->
+      template <> "?cursor=" <> uri.percent_encode(cursor)
     Events(turn) -> fill(template, "{turn_id}", turn)
     Read(place) | Send(place) -> at(template, place)
     StopTurn(place, turn) -> fill(at(template, place), "{turn_id}", turn)

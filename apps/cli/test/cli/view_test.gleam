@@ -90,3 +90,12 @@ pub fn a_secret_goes_only_over_https_or_to_this_computer_test() -> Nil {
   assert sign_in.safe("hub.example")
     == Error(sign_in.NotAnAddress("hub.example"))
 }
+
+/// A title is text of a person or a model, so it stays on its own line.
+pub fn a_listed_conversation_is_one_line_test() -> Nil {
+  let body =
+    "{\"sessions\":[{\"name\":\"orders\",\"team\":\"ops\",\"title\":\"a\\nb\\u001b[2K\",\"last_message_at\":\"t\"}],\"next_cursor\":\"n1\"}"
+  let assert Ok(#([found], Some("n1"))) =
+    json.parse(body, conversation.list_decoder())
+  assert view.listed(found) == "orders --team ops  t  a\\nb\\u{1B}[2K"
+}

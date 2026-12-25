@@ -51,6 +51,30 @@ pub type Message {
   )
 }
 
+/// A conversation as the list of them names it.
+pub type Listed {
+  Listed(
+    name: String,
+    team: Option(String),
+    title: String,
+    last_message_at: String,
+  )
+}
+
+/// A page of the list, and the cursor of the page after it.
+pub fn list_decoder() -> Decoder(#(List(Listed), Option(String))) {
+  let listed = {
+    use name <- decode.field("name", decode.string)
+    use team <- decode.field("team", decode.optional(decode.string))
+    use title <- decode.field("title", decode.string)
+    use at <- decode.field("last_message_at", decode.string)
+    decode.success(Listed(name, team, title, at))
+  }
+  use found <- decode.field("sessions", decode.list(listed))
+  use next <- decode.field("next_cursor", decode.optional(decode.string))
+  decode.success(#(found, next))
+}
+
 pub fn decoder() -> Decoder(List(Message)) {
   decode.at(["messages"], decode.list(message()))
 }

@@ -54,6 +54,10 @@ pub fn run(command: Command) -> exit.Code {
       use hub <- connected
       show(hub, place, output)
     }
+    command.Conversations(cursor, output) -> {
+      use hub <- connected
+      conversations(hub, cursor, output)
+    }
     command.Stop(place, output) -> {
       use hub <- connected
       stop(hub, place, output)
@@ -167,6 +171,31 @@ fn show(
     command.Json -> io.println(body)
     command.Text ->
       list.each(messages, fn(message) { io.println(view.message(message)) })
+  }
+  exit.Success
+}
+
+fn conversations(
+  hub: Hub,
+  cursor: Option(String),
+  output: Output,
+) -> Result(exit.Code, hub.Failure) {
+  use body <- result.try(hub.call(hub, api.Conversations(cursor), "", []))
+  use #(found, next) <- result.map(hub.read(
+    body,
+    conversation.list_decoder(),
+    "the conversations",
+  ))
+  case output {
+    command.Json -> io.println(body)
+    command.Text -> {
+      list.each(found, fn(one) { io.println(view.listed(one)) })
+      case next {
+        Some(cursor) ->
+          io.println("More: kumoren list --cursor " <> view.clean(cursor))
+        None -> Nil
+      }
+    }
   }
   exit.Success
 }

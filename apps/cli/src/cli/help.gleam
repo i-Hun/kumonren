@@ -9,6 +9,7 @@ pub const text =
   kumoren send CONVERSATION TEXT      send a message and show the reply as it comes
   kumoren follow CONVERSATION         show the turn of the latest message
   kumoren show CONVERSATION           the whole conversation
+  kumoren list                        your conversations, the latest first
   kumoren stop CONVERSATION           stop what runs
   kumoren approve CONVERSATION CARD DIGEST    allow the call of a card, once
   kumoren deny CONVERSATION CARD DIGEST       refuse it
@@ -17,6 +18,7 @@ pub const text =
 
 Options
   --team NAME            ask the agent of this team
+  --cursor TEXT          the next page of `list`
   --json                 print the answers of the API, one JSON value a line
   --no-wait              send, and do not wait for the reply
   --idempotency-key KEY  a repeat of `send` with the same key stores nothing twice
@@ -24,7 +26,7 @@ Options
 
 A script needs no `login`: set KUMOREN_URL and KUMOREN_TOKEN (the local token or
 a key). A key sends, reads and stops in its own conversations; it answers no card
-and no question and reads no spend.
+and no question, lists no conversations and reads no spend.
 
 Exit codes
   0  done; after send and follow, the turn has an answer
