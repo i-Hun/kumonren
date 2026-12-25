@@ -27,6 +27,7 @@ fn make(
       prompt: "Do it",
       conversation: None,
       plan: Once(at),
+      script: None,
     )
   handler.handle(store, calendar(), id: "t1", person_id: "p1", draft:, now: 100)
 }
