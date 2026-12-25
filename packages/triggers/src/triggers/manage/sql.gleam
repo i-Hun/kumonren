@@ -24,6 +24,8 @@ pub type ListTriggersRow {
     zone: String,
     next_at: Int,
     paused: Bool,
+    check_kind: String,
+    check_header: String,
   )
 }
 
@@ -48,6 +50,8 @@ pub fn list_triggers(
     use zone <- decode.field(6, decode.string)
     use next_at <- decode.field(7, decode.int)
     use paused <- decode.field(8, decode.bool)
+    use check_kind <- decode.field(9, decode.string)
+    use check_header <- decode.field(10, decode.string)
     decode.success(ListTriggersRow(
       id:,
       team:,
@@ -58,6 +62,8 @@ pub fn list_triggers(
       zone:,
       next_at:,
       paused:,
+      check_kind:,
+      check_header:,
     ))
   }
 
@@ -72,7 +78,9 @@ select
   coalesce(cron, '') as cron,
   coalesce(zone, '') as zone,
   coalesce(extract(epoch from next_at)::bigint, 0) as next_at,
-  paused
+  paused,
+  coalesce(check_kind, '') as check_kind,
+  coalesce(check_header, '') as check_header
 from triggers.trigger
 where person_id = $1 and removed_at is null and ($2 = '' or id = $2)
 order by created_at desc, id;
@@ -97,7 +105,8 @@ pub fn pause_every(
 
   "update triggers.trigger
 set paused = true
-where not paused and removed_at is null and next_at is not null;
+where not paused and removed_at is null
+  and (next_at is not null or check_kind is not null);
 "
   |> pog.query
   |> pog.returning(decoder)
@@ -175,6 +184,7 @@ where id = $1 and person_id = $2;
 }
 
 /// Goes on from the next time after now: what passed while paused does not start.
+/// A time of 0 is for one that waits for events.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -184,20 +194,23 @@ pub fn resume_trigger(
   id: String,
   person_id: String,
   arg_3: Int,
-  next_wall: Int,
+  arg_4: Int,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- Goes on from the next time after now: what passed while paused does not start.
+-- A time of 0 is for one that waits for events.
 update triggers.trigger
-set paused = false, next_at = to_timestamp($3::bigint), next_wall = $4
-where id = $1 and person_id = $2 and removed_at is null and next_at is not null;
+set paused = false, next_at = to_timestamp(nullif($3::bigint, 0)),
+  next_wall = nullif($4::bigint, 0)
+where id = $1 and person_id = $2 and removed_at is null
+  and (next_at is not null or check_kind is not null);
 "
   |> pog.query
   |> pog.parameter(pog.text(id))
   |> pog.parameter(pog.text(person_id))
   |> pog.parameter(pog.int(arg_3))
-  |> pog.parameter(pog.int(next_wall))
+  |> pog.parameter(pog.int(arg_4))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
