@@ -77,21 +77,17 @@ pub fn run(context: Context, call: Call, known: Known) -> Response {
       let plan = mcp_plans.is_plan(lines)
       let alone =
         list.find(tools, fn(tool) { { tool.1 }.mode == mcp_hub.ask_alone })
-      case alone, mcp_plans.check_plan(lines, asks:) {
+      let minutes = context.approval_seconds / 60
+      case alone, mcp_plans.check_plan(lines, asks:, minutes:) {
         Ok(#(reference, _)), _ if plan || references != [reference] ->
           no(
             reference
             <> " cannot be taken back, so a person decides about it alone. Put its calls into a file of their own, without \"with\" and \"expect\"",
           )
         _, Error(why) -> no(mcp_plans.plan_problem_to_string(why))
-        _, Ok(Nil) -> {
-          let asking = list.filter(rows, fn(row) { asks(row.line.tool) })
-          let shown = case plan && asking != [] {
-            True -> rows
-            False -> asking
-          }
-          settle(context, call, rows, shown)
-        }
+        _, Ok(Nil) ->
+          list.filter(rows, fn(row) { asks(row.line.tool) })
+          |> settle(context, call, rows, _)
       }
     }
   }
@@ -123,7 +119,7 @@ fn settled(
       list.filter(rows, fn(row) {
         list.contains(numbers, int.to_string(row.number))
       })
-      |> allow(context, call, _, is_plan(rows))
+      |> allow(context, call, rows, _)
     }
     Ok(mcp_calls.Reused) ->
       held_call.refuse(context, call, "reused_call_id", changed_text)
@@ -142,7 +138,7 @@ fn settle(
 ) -> Response {
   let Call(grant:, id: call_id, tool:, arguments:) = call
   let turn_id = grant.turn_id
-  use <- all_seen(context, call, asking)
+  use <- all_seen(context, call, shown(rows, asking))
   let kept = {
     use tx <- storage.transaction(context.db, free_call.unstored)
     use earlier <- result.try(mcp_calls.start_call(
@@ -203,11 +199,52 @@ pub fn tools(text: String) -> List(String) {
   string.split(text, "\n")
   |> list.filter_map(fn(line) {
     case string.split(line, " ") {
-      [_, tool, ..] -> Ok(tool)
+      ["", ..] -> Error(Nil)
+      [_, tool] -> Ok(tool)
       _ -> Error(Nil)
     }
   })
   |> list.unique
+}
+
+/// The calls that the person reads: all of a plan, or those that need a yes.
+fn shown(rows: List(Row), asking: List(Row)) -> List(Row) {
+  case is_plan(rows) && asking != [] {
+    True -> rows
+    False -> asking
+  }
+}
+
+/// What the yes is for, letter by letter.
+fn text(rows: List(Row), asking: List(Row)) -> String {
+  let plan = is_plan(rows)
+  let head = case plan, list.length(rows) - list.length(asking) {
+    True, _ ->
+      "A plan of "
+      <> count(rows)
+      <> ", one after another. It ends when one of them fails."
+    False, 0 -> count(rows) <> "."
+    False, others ->
+      count(asking)
+      <> ". The file has "
+      <> int.to_string(others)
+      <> " more that no person has to allow."
+  }
+  let line = fn(row: Row) {
+    let note = case list.contains(asking, row) {
+      True -> ""
+      False -> "\n   * needs no yes"
+    }
+    int.to_string(row.number) <> ". " <> mcp_plans.show_line(row.line) <> note
+  }
+  [head, ..list.map(shown(rows, asking), line)] |> string.join("\n")
+}
+
+fn count(rows: List(Row)) -> String {
+  case list.length(rows) {
+    1 -> "1 call"
+    calls -> int.to_string(calls) <> " calls"
+  }
 }
 
 /// Asks about the calls that need a yes, and answers `ready` when there is
@@ -216,15 +253,12 @@ fn allow(
   context: Context,
   call: Call,
   rows: List(Row),
-  plan: Bool,
+  asking: List(Row),
 ) -> Response {
+  let plan = is_plan(rows)
   let ready = fn() { send_reply.ready(plan) }
-  use <- bool.lazy_guard(rows == [], ready)
-  let text =
-    list.map(rows, fn(row) {
-      int.to_string(row.number) <> ". " <> mcp_plans.show_line(row.line)
-    })
-    |> string.join("\n")
+  use <- bool.lazy_guard(asking == [], ready)
+  let text = text(rows, asking)
   let call = Call(..call, arguments: text)
   let id = send_record.request_id(call.grant.turn_id, call.id)
   case approvals.find_question(context.db, id) {
@@ -239,7 +273,7 @@ fn allow(
       // The calls of a plan get their yes one by one, when they go.
       let calls = case plan {
         True -> []
-        False -> rows
+        False -> asking
       }
       let open = fn() { given(context, call, id, calls, ready) }
       use <- bool.lazy_guard(state == Some(approvals.Used), ready)

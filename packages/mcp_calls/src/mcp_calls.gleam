@@ -229,9 +229,8 @@ pub fn may_open(
   |> result.map_error(refusal)
 }
 
-/// Writes down a call before it is sent. Only `New` permits it. `tool` is
-/// `server/tool`, `address` the one that the call opens and `limit` how many calls
-/// of this tool the turn may make.
+/// Writes down a call before it is sent. Only `New` permits it. It opens `address`,
+/// and the turn may make `limit` calls of this tool, a `server/tool`.
 pub fn start_call(
   db: pog.Connection,
   turn_id turn_id: String,
@@ -247,8 +246,7 @@ pub fn start_call(
   |> earlier
 }
 
-/// Keeps what a server answered to a call that a person allowed: `may_open` counts
-/// it as shown. The record of the call itself is not here.
+/// Keeps the answer to a call that a person allowed, for `may_open`.
 pub fn keep_answer(
   db: pog.Connection,
   turn_id turn_id: String,

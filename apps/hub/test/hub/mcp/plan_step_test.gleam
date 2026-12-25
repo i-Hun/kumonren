@@ -8,12 +8,14 @@ import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
+import hub/answer
 import hub/context.{type Context, Context}
 import hub/mcp/tools_support.{type Hub, Breaks, Fails, Hub, Says}
 import hub/send_record
 import hub/send_support
 import hub/support.{type Turn}
 import mcp_hub
+import pog
 import sessions
 
 const ready = #(200, "{\"state\":\"ready\",\"content\":\"in_order\"}")
@@ -104,16 +106,18 @@ pub fn one_yes_carries_a_plan_to_its_end_test() -> Nil {
   use hub <- tools_support.hub(says("good"))
   let lines = plan(hub)
   let #(session, turn, shown) = decided(hub, lines, "approve")
-  let drop = hub.server <> "/drop {\"note\":"
   // The person sees the checks too, and where the address comes from.
-  assert shown
-    == "1. "
-    <> drop
-    <> "\"save\"}\n2. "
-    <> hub.server
-    <> "/find {\"note\":\"tests\"}\n   goes on only if /status of the answer is \"good\"\n3. "
-    <> drop
-    <> "\"see LINK\"}\n   LINK is /url of the answer to 1"
+  assert string.replace(shown, hub.server, "crm")
+    == "A plan of 3 calls, one after another. It ends when one of them fails.
+1. crm/drop
+   note: save
+2. crm/find
+   note: tests
+   * goes on only if /status of the answer is \"good\"
+   * needs no yes
+3. crm/drop
+   note: see LINK
+   * LINK is /url of the answer to 1"
   assert allow(hub, turn, lines) == ready
   // The yes for the plan alone lets nothing go, and nothing goes before its turn.
   assert allowed(hub, turn, 1) == None
@@ -134,6 +138,30 @@ pub fn one_yes_carries_a_plan_to_its_end_test() -> Nil {
   assert step(hub, turn, lines, 3) == last
   assert tools_support.sends(hub) == 0
   assert send_support.cards(hub.context, session) == []
+  assert finish(hub, turn) == "The plan was carried out: 3 of 3 calls."
+}
+
+/// The agent says that all is done. The person reads that too, after this line of
+/// the hub.
+fn finish(hub: Hub, turn: Turn) -> String {
+  let assert Ok(#(line, "All is done.")) =
+    string.split_once(finish_as_said(hub, turn), "\n\n")
+  string.replace(line, hub.server, "crm")
+}
+
+fn finish_as_said(hub: Hub, turn: Turn) -> String {
+  let end = fn() {
+    support.call(hub.context, turn, turn.token, "finish", "f", [
+      #("answer", json.string("{\"text\":\"All is done.\"}")),
+      #("private_draft", json.string("")),
+    ])
+  }
+  assert end() == #(200, "{\"state\":\"done\",\"replayed\":false}")
+  assert end() == #(200, "{\"state\":\"done\",\"replayed\":true}")
+  let assert Ok(sessions.Done(answer:, ..)) =
+    sessions.read_turn(hub.db, turn_id: turn.id)
+  let assert Ok(text) = answer.personal(answer)
+  text
 }
 
 pub fn a_failed_check_stops_the_plan_test() -> Nil {
@@ -147,6 +175,8 @@ pub fn a_failed_check_stops_the_plan_test() -> Nil {
   assert step(hub, turn, lines, 3) == too_early
   assert allowed(hub, turn, 3) == None
   assert tools_support.sends(hub) == 2
+  assert finish(hub, turn)
+    == "The plan ended at call 2 of 3, crm/find: /status is \"bad\" and not \"good\". No later call was made."
 }
 
 pub fn an_error_of_a_tool_stops_the_plan_test() -> Nil {
@@ -158,6 +188,8 @@ pub fn an_error_of_a_tool_stops_the_plan_test() -> Nil {
   assert allow(hub, turn, lines) == ready
   assert step(hub, turn, lines, 1) == "{\"error\":\"the tool failed: no\"}"
   assert step(hub, turn, lines, 2) == too_early
+  assert finish(hub, turn)
+    == "The plan ended at call 1 of 3, crm/drop: the tool failed: no. No later call was made."
 }
 
 /// Nobody knows whether the first call was made, so the second one waits for a
@@ -171,6 +203,8 @@ pub fn an_unknown_outcome_stops_the_plan_test() -> Nil {
   assert step(hub, turn, lines, 2) == too_early
   assert string.starts_with(step(hub, turn, lines, 1), "outcome unknown")
   assert tools_support.sends(hub) == 1
+  assert finish(hub, turn)
+    == "The plan ended at call 1 of 3, crm/drop: nobody knows whether it was made. No later call was made."
 }
 
 pub fn a_call_that_was_not_sent_stops_the_plan_test() -> Nil {
@@ -192,6 +226,7 @@ pub fn a_no_lets_nothing_of_the_plan_go_test() -> Nil {
   )
   // Nor for an engine that goes on.
   assert string.contains(step(hub, turn, lines, 1), "no yes that still counts")
+  assert finish_as_said(hub, turn) == "All is done."
   assert tools_support.sends(hub) == 0
 }
 
@@ -236,6 +271,7 @@ pub fn an_old_yes_stops_the_plan_test() -> Nil {
   process.sleep(1100)
   assert string.contains(step(hub, turn, lines, 1), "no yes that still counts")
   assert tools_support.sends(hub) == 0
+  assert finish(hub, turn) == "The plan ended after 0 of 3 calls."
 }
 
 pub fn a_plan_that_cannot_be_made_asks_nobody_test() -> Nil {
@@ -319,4 +355,95 @@ pub fn a_plan_that_only_reads_needs_nobody_test() -> Nil {
   assert string.contains(step(hub, turn, lines, 1), "\"answer\"")
   assert string.contains(step(hub, turn, lines, 2), "\"answer\"")
   assert tools_support.sends(hub) == 2
+}
+
+/// The minute until the next look is over, or, with `give_up_at` too, all of them.
+fn hurry(hub: Hub, turn: Turn, columns: List(String)) -> Nil {
+  use column <- list.each(columns)
+  let assert Ok(_) =
+    pog.query(
+      "update mcp_calls.step set "
+      <> column
+      <> " = clock_timestamp() where turn_id = $1 and look_at is not null",
+    )
+    |> pog.parameter(pog.text(turn.id))
+    |> pog.execute(hub.db)
+  let assert Ok(_) =
+    pog.query(
+      "update sessions.turn set waiting_until = clock_timestamp() where turn_id = $1",
+    )
+    |> pog.parameter(pog.text(turn.id))
+    |> pog.execute(hub.db)
+  Nil
+}
+
+/// A change, tests that take a while and a message.
+fn slow_plan(hub: Hub) -> List(String) {
+  let assert [save, _, tell] = plan(hub)
+  let while =
+    ",\"while\":{\"/status\":[\"running\"]},\"minutes\":5,\"expect\":{\"/status\":\"good\"}"
+  [save, line(hub, "find", "tests", while), tell]
+}
+
+/// No engine holds the turn between two looks, and nobody is asked again.
+pub fn a_plan_waits_for_slow_tests_test() -> Nil {
+  use slow <- tools_support.hub(says("running"))
+  let lines = slow_plan(slow)
+  let #(session, turn, _) = decided(slow, lines, "approve")
+  assert allow(slow, turn, lines) == ready
+  assert string.contains(step(slow, turn, lines, 1), "\"answer\"")
+  assert step_waits(slow, turn, lines, 2)
+  // The engine may ask again too early, and the server hears nothing.
+  assert step_waits(slow, turn, lines, 2)
+  assert tools_support.sends(slow) == 2
+  let assert #(200, _) = send_support.wait(slow.context, turn)
+  let #(_, shown) = support.read(slow.context, session)
+  assert string.contains(shown, "\"state\":\"waiting\"")
+  assert string.contains(shown, "\"looks_again_at\":\"")
+  assert send_support.cards(slow.context, session) == []
+
+  hurry(slow, turn, ["look_at"])
+  let quiet = tools_support.answering(slow, Breaks)
+  let turn = send_support.resume(quiet.context, session)
+  assert allow(quiet, turn, lines) == ready
+  assert string.contains(step(quiet, turn, lines, 1), "\"answer\"")
+  assert step_waits(quiet, turn, lines, 2)
+  let assert #(200, _) = send_support.wait(quiet.context, turn)
+
+  hurry(slow, turn, ["look_at"])
+  let good = tools_support.answering(slow, says("good"))
+  let turn = send_support.resume(good.context, session)
+  assert allow(good, turn, lines) == ready
+  assert string.contains(step(good, turn, lines, 2), "good")
+  assert string.contains(step(good, turn, lines, 3), "\"answer\"")
+  assert tools_support.sends(slow) == 3
+}
+
+pub fn a_wait_that_is_over_stops_the_plan_test() -> Nil {
+  use hub <- tools_support.hub(says("running"))
+  let lines = slow_plan(hub)
+  let #(_, turn, _) = decided(hub, lines, "approve")
+  assert allow(hub, turn, lines) == ready
+  let _ = step(hub, turn, lines, 1)
+  assert step_waits(hub, turn, lines, 2)
+  hurry(hub, turn, ["look_at", "give_up_at"])
+  assert string.contains(
+    step(hub, turn, lines, 2),
+    "/status was still \\\"running\\\" after 5 minutes",
+  )
+  assert step(hub, turn, lines, 3) == too_early
+}
+
+/// A tool that says no will say it again.
+pub fn an_error_of_a_tool_ends_the_wait_test() -> Nil {
+  use whole <- tools_support.hub(says("running"))
+  let lines = slow_plan(whole)
+  let #(_, turn, _) = decided(whole, lines, "approve")
+  assert allow(whole, turn, lines) == ready
+  let _ = step(whole, turn, lines, 1)
+  let no =
+    "\"result\":{\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"no\"}]}"
+  let hub = tools_support.answering(whole, Says(no))
+  assert string.contains(step(hub, turn, lines, 2), "\"error\"")
+  assert step(hub, turn, lines, 3) == too_early
 }

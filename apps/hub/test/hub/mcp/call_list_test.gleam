@@ -85,12 +85,12 @@ pub fn one_yes_lets_every_call_of_the_list_go_once_test() -> Nil {
   let lines = [line(hub, "find", 1), line(hub, "drop", 2), line(hub, "drop", 3)]
   let #(session, turn, shown) = decided(hub, lines, "approve")
   // The person sees what needs them, with the place in the list.
-  assert shown
-    == "2. "
-    <> hub.server
-    <> "/drop {\"id\":2}\n3. "
-    <> hub.server
-    <> "/drop {\"id\":3}"
+  assert string.replace(shown, hub.server, "crm")
+    == "2 calls. The file has 1 more that no person has to allow.
+2. crm/drop
+   id: 2
+3. crm/drop
+   id: 3"
   assert tools_support.sends(hub) == 0
   assert allow(hub, turn, lines) == ready
   let made =

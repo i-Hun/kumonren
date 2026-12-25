@@ -145,7 +145,7 @@ pub fn run_or(
 
 /// What the hub says about one call.
 pub type Answer {
-  /// Nothing was done: the call needs a person.
+  /// The call needs a person, or a plan looks again later.
   Waiting
   /// The calls of a list may be made now, those of a plan one after another.
   Ready(plan: Bool)

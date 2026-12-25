@@ -1,6 +1,6 @@
 # ADR-0064: A new conversation does not wait for the busy disk
 
-Status: proposed 2026-12-24, together with its code. The owner asked for the function; this page says how it works. Builds on [ADR-0041](0041-launcher-and-volumes.md).
+Status: accepted by the owner 2026-12-25. Builds on [ADR-0041](0041-launcher-and-volumes.md).
 
 ## Context
 A person has one disk, and it runs one turn at a time. While one conversation computes for an hour, a question about a letter in another one waits for that hour. Turns of a team agent already have sandboxes of one turn, with their creation, key and removal.

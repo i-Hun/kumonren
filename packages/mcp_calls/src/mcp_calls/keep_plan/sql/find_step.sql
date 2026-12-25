@@ -2,7 +2,9 @@
 select
   step.digest,
   step.wanted,
-  coalesce(step.number = 1 or before.done_at is not null, false) as may_go
+  coalesce(step.number = 1 or before.done_at is not null, false) as may_go,
+  step.looks,
+  coalesce(step.look_at > clock_timestamp(), false) as waits
 from mcp_calls.step
 left join mcp_calls.step before
   on before.turn_id = step.turn_id

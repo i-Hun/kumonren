@@ -53,6 +53,14 @@ pub fn card(
   }
 }
 
+/// What the card asks, above the text that says it whole.
+pub fn title(question: approvals.Question) -> String {
+  case question.tool == caller.call_tools {
+    True -> "Allow these calls?"
+    False -> "Allow " <> question.tool <> "?"
+  }
+}
+
 /// Whose earlier calls the person should know of.
 fn tools(question: approvals.Question) -> List(String) {
   case question.tool == caller.call_tools {

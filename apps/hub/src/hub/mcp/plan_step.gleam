@@ -48,12 +48,22 @@ pub fn run(
         Error(refusal), _ -> free_call.refused(refusal)
         Ok(mcp_plans.Free), _ -> otherwise()
         Ok(mcp_plans.Stopped(why:)), _ -> send_reply.done("not made: " <> why)
-        Ok(mcp_plans.Go(_)), Error(_) -> reply.defect("a line without a call")
-        Ok(mcp_plans.Go(arguments:)), Ok(#(tool, _)) -> {
-          let made = Call(..call, tool:, arguments:)
+        Ok(mcp_plans.Later), _ -> send_reply.waiting()
+        Ok(mcp_plans.Go(..)), Error(_) -> reply.defect("a line without a call")
+        Ok(mcp_plans.Go(arguments:, look:)), Ok(#(tool, _)) -> {
+          // Every look is a call of its own.
+          let id = case look {
+            None | Some(0) -> call.id
+            Some(look) -> call.id <> "/" <> int.to_string(look)
+          }
+          let made = Call(..call, id:, tool:, arguments:)
           use <- allowed(context, made, list_id, known)
           let response = call_once(made)
-          use answer <- answered(context, made, response)
+          use look, answer <- answered(context, made, response, look)
+          let answer_is_missing = case answer {
+            mcp_plans.NoAnswer(_) -> look == None
+            mcp_plans.Answered(_) -> False
+          }
           let finished =
             mcp_plans.finish_line(
               context.db,
@@ -61,19 +71,17 @@ pub fn run(
               list_id:,
               number:,
               text:,
+              look:,
               answer:,
             )
           case finished {
-            Ok(Ok(Nil)) -> response
-            Ok(Error(why)) ->
+            Ok(mcp_plans.Done) -> response
+            Ok(mcp_plans.Again) -> send_reply.waiting()
+            // It says itself what went wrong.
+            Ok(mcp_plans.NotAsExpected(_)) if answer_is_missing -> response
+            Ok(mcp_plans.NotAsExpected(why:)) ->
               json.object([
-                #(
-                  "error",
-                  json.string(
-                    "the check of the plan failed: "
-                    <> mcp_plans.unmet_to_string(why),
-                  ),
-                ),
+                #("error", json.string("the check of the plan failed: " <> why)),
               ])
               |> json.to_string
               |> send_reply.done
@@ -110,7 +118,7 @@ fn allowed(
   use before <- question(context, id)
   // What became of a call counts also when its tool is gone.
   use <- bool.lazy_guard(before, next)
-  use <- bool.lazy_guard(result_of(context, call) != Ok(None), next)
+  use <- bool.lazy_guard(result_of(context, call) != Ok(NoRecord), next)
   use tool <- known(call.tool)
   use <- bool.lazy_guard(tool.mode != mcp_hub.ask, next)
   let plan_id = send_record.request_id(turn_id, list_id)
@@ -139,31 +147,51 @@ fn question(
   }
 }
 
-/// `next` gets what the tool answered. Anything else ends the plan with the
-/// response that is there: an error, a refusal, an unknown outcome or a wait.
+/// `next` gets what the tool answered, or why there is no answer. A line that waits
+/// keeps its `look` when another one may help. A call without a record is not over:
+/// it was refused, or it waits for a person.
 fn answered(
   context: Context,
   call: Call,
   response: Response,
-  next: fn(String) -> Response,
+  look: Option(Int),
+  next: fn(Option(Int), mcp_plans.Answer) -> Response,
 ) -> Response {
+  let part = fn(text, name) {
+    json.parse(text, decode.at([name], decode.string))
+  }
   case result_of(context, call) {
     Error(problem) -> problem
-    Ok(None) -> response
-    Ok(Some(text)) ->
-      case json.parse(text, decode.at(["answer"], decode.string)) {
-        Ok(answer) -> next(answer)
-        Error(_) -> response
+    Ok(NoRecord) -> response
+    Ok(NoResult) ->
+      next(look, mcp_plans.NoAnswer("nobody knows whether it was made"))
+    Ok(Known(text)) ->
+      case part(text, "answer"), part(text, "error") {
+        Ok(answer), _ -> next(look, mcp_plans.Answered(answer))
+        // The tool says no, and it will say so again.
+        _, Ok(why) -> next(None, mcp_plans.NoAnswer(why))
+        _, _ -> next(look, mcp_plans.NoAnswer(text))
       }
   }
 }
 
+/// What the hub wrote down about a call.
+type Record {
+  NoRecord
+  /// It may have been made.
+  NoResult
+  Known(text: String)
+}
+
 /// The record of the call, which the engine cannot change.
-fn result_of(context: Context, call: Call) -> Result(Option(String), Response) {
+fn result_of(context: Context, call: Call) -> Result(Record, Response) {
+  let known = fn(result) {
+    option.map(result, Known) |> option.unwrap(NoResult) |> Ok
+  }
   let turn_id = call.grant.turn_id
   case approvals.find_send(context.db, turn_id, call.id) {
     Error(refusal) -> Error(held_call.failed(held_call.Stored(refusal)))
-    Ok(Some(approvals.Send(result:))) -> Ok(result)
+    Ok(Some(approvals.Send(result:))) -> known(result)
     Ok(None) -> {
       let found =
         mcp_calls.find_call(
@@ -174,11 +202,10 @@ fn result_of(context: Context, call: Call) -> Result(Option(String), Response) {
           arguments: call.arguments,
         )
       case found {
-        Ok(mcp_calls.Finished(result:)) -> Ok(Some(result))
-        Ok(mcp_calls.New)
-        | Ok(mcp_calls.Unfinished)
-        | Ok(mcp_calls.Reused)
-        | Ok(mcp_calls.TooMany) -> Ok(None)
+        Ok(mcp_calls.Finished(result:)) -> known(Some(result))
+        Ok(mcp_calls.Unfinished) -> known(None)
+        Ok(mcp_calls.New) | Ok(mcp_calls.Reused) | Ok(mcp_calls.TooMany) ->
+          Ok(NoRecord)
         Error(refusal) -> Error(free_call.refused(refusal))
       }
     }

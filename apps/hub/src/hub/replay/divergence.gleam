@@ -14,7 +14,7 @@ pub type Cause {
   TurnNotRead
   JournalNotRead
   SendsNotRead
-  QuestionsNotRead
+  NotesNotRead
   NoPaidAnswer
   TurnNotEnded
   NoOpening
@@ -87,7 +87,7 @@ fn sides(cause: Cause) -> #(String, String) {
     TurnNotRead -> #("saved turn", "missing or unreadable")
     JournalNotRead -> #("replay journal", "missing, legacy or incomplete")
     SendsNotRead -> #("model sends", "unreadable audit")
-    QuestionsNotRead -> #("questions", "unreadable")
+    NotesNotRead -> #("notes", "unreadable")
     NoPaidAnswer -> #("paid answer", "missing or unsupported")
     TurnNotEnded -> #("done or stopped", "unsupported turn state")
     NoOpening -> #("saved opening", "missing or unsupported")

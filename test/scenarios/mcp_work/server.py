@@ -72,7 +72,11 @@ def stubs():
         stub("tools/call", says('{"id":"c0ffee"}'), name="add_commit"),
         stub("tools/call", says('{"iid":7,"web_url":"http://code/7"}'),
              name="save_merge_request"),
-        stub("tools/call", says('{"status":"success"}'), name="get_pipeline"),
+        # The tests are not over when the agent looks for the first time.
+        {**stub("tools/call", says('{"status":"running"}'), name="get_pipeline"),
+         "scenarioName": "tests", "requiredScenarioState": "Started", "newScenarioState": "over"},
+        {**stub("tools/call", says('{"status":"success"}'), name="get_pipeline"),
+         "scenarioName": "tests", "requiredScenarioState": "over"},
         stub("tools/call", says('{"id":1}'), name="create_note"),
         {"priority": 9, "request": {"method": "ANY", "urlPath": "/mcp"},
          "response": {"status": 401}},

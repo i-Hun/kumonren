@@ -2,9 +2,10 @@
 //// reads them.
 
 import gleam/list
+import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
-import mcp_calls/plan.{Expect, Line, Take}
+import mcp_calls/plan.{Expect, Line, Take, Wait}
 import mcp_calls/value.{NotSimple, NothingThere, Text, Truth, Whole}
 import mcp_plans
 
@@ -43,10 +44,22 @@ pub fn a_line_says_what_it_takes_and_expects_test() -> Nil {
         Expect("/n", Whole(3)),
         Expect("/ok", Truth(True)),
       ],
+      wait: None,
     )
   assert mcp_plans.is_plan(lines)
   assert mcp_plans.show_line(read)
-    == "code/save {\"text\":\"see LINK\"}\n   ID is the answer to 2\n   LINK is /web_url of the answer to 4\n   goes on only if the answer is \"done\"\n   goes on only if /n of the answer is 3\n   goes on only if /ok of the answer is true"
+    == "code/save\n   text: see LINK\n   * ID is the answer to 2\n   * LINK is /web_url of the answer to 4\n   * goes on only if the answer is \"done\"\n   * goes on only if /n of the answer is 3\n   * goes on only if /ok of the answer is true"
+}
+
+const while = ",\"while\":{\"/status\":[\"running\",\"pending\"]},\"minutes\":30"
+
+pub fn a_line_says_how_long_it_waits_test() -> Nil {
+  let assert Ok([read] as lines) = mcp_plans.read_lines(line(while))
+  assert read.wait
+    == Some(Wait("/status", [Text("running"), Text("pending")], 30))
+  assert mcp_plans.is_plan(lines)
+  assert mcp_plans.show_line(read)
+    == "code/save\n   text: see LINK\n   * looks again each minute, for up to 30 minutes, while /status of the answer is \"running\" or \"pending\""
 }
 
 /// A check with a typing error would be no check, and a place with a line break
@@ -62,6 +75,13 @@ pub fn a_line_that_nobody_can_read_right_is_refused_test() -> Nil {
     ",\"with\":{\"LINK\":\"/a\"}",
     ",\"with\":{\"LINK\":\"1/a\\nb\"}",
     ",\"with\":{\"LINK\":1}",
+    ",\"while\":{\"/a\":[1]}",
+    ",\"minutes\":5",
+    ",\"while\":{\"/a\":[1]},\"minutes\":0",
+    ",\"while\":{\"/a\":[1]},\"minutes\":-5",
+    ",\"while\":{\"/a\":[]},\"minutes\":5",
+    ",\"while\":{\"a\":[1]},\"minutes\":5",
+    ",\"while\":{\"/a\":[1],\"/b\":[1]},\"minutes\":5",
   ])
   assert mcp_plans.read_lines(line(rest)) |> result.is_error
 }
@@ -82,7 +102,7 @@ fn checked(lines: List(#(String, String))) -> Result(Nil, Told) {
     })
     |> string.join("\n")
   let assert Ok(lines) = mcp_plans.read_lines(text)
-  mcp_plans.check_plan(lines, asks: fn(tool) { tool != "read" })
+  mcp_plans.check_plan(lines, asks: fn(tool) { tool != "read" }, minutes: 60)
   |> result.map_error(fn(problem) {
     Told(mcp_plans.plan_problem_to_string(problem))
   })
@@ -109,6 +129,16 @@ pub fn a_call_that_asks_takes_nothing_from_one_that_reads_test() -> Nil {
     why,
     "line 2: LINK comes from a call that asks nobody",
   )
+}
+
+/// A yes would be over before the plan is, and nobody allows a call "for as often
+/// as it takes".
+pub fn a_plan_waits_within_its_yes_test() -> Nil {
+  assert checked([#("read", while), #("save", "")]) == Ok(Nil)
+  let assert Error(Told(why)) = checked([#("read", while), #("read", while)])
+  assert string.starts_with(why, "the plan may wait for 60 minutes in all")
+  let assert Error(Told(why)) = checked([#("save", while)])
+  assert string.starts_with(why, "line 1: a call that a person allows")
 }
 
 pub fn a_mark_has_one_meaning_test() -> Nil {

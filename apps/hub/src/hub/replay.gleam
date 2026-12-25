@@ -13,13 +13,12 @@ import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import history.{type Batch, CallStarted, ModelReply, Said, ToolResult}
-import hub/lapsed_note
+import hub/answer_note
 import hub/replay/divergence.{type Divergence, Divergence}
 import hub/replay/input
 import hub/replay/run.{type Step, Ask, Execute, Save}
 import models
 import pog
-import questions
 import sessions
 
 /// A paid answer that was saved. `key` is the request id, `output` the text as
@@ -93,11 +92,11 @@ pub fn saved(
       }
     }),
   )
-  use lapses <- result.try(
-    questions.lapsed(db, turn_id)
-    |> result.replace_error(Divergence(0, divergence.QuestionsNotRead)),
+  use lines <- result.try(
+    answer_note.lines(db, turn_id)
+    |> result.replace_error(Divergence(0, divergence.NotesNotRead)),
   )
-  let terminal = lapsed_note.as_the_engine_ended(terminal, lapses)
+  let terminal = answer_note.as_the_engine_ended(terminal, lines)
   check(turn_id, batches, list.flatten(replies), terminal)
 }
 
