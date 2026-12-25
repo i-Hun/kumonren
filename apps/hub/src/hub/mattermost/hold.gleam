@@ -172,6 +172,7 @@ pub fn links_first(posts: List(Post)) -> List(Post) {
         mattermost.Approve(_)
         | mattermost.Deny(_)
         | mattermost.Stop
+        | mattermost.Start
         | mattermost.Message -> False
       }
     })

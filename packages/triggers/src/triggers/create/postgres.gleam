@@ -75,6 +75,7 @@ fn add(
       // The secret of this trigger is derived from it.
       _ -> id
     },
+    text(draft.script),
   )
   |> result.replace(Nil)
   |> result.map_error(storage.failure)

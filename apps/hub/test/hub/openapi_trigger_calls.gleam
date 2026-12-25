@@ -74,6 +74,7 @@ fn index(of: Operation, context: Context) -> Nil {
         "Look",
         None,
         triggers.event(triggers.standard),
+        None,
       ),
       now: 0,
     )
@@ -118,6 +119,15 @@ fn create(of: Operation, context: Context) -> Nil {
         with(context, 200, [at]),
         with(context, 404, [at, missing]),
         with(context, 404, [at, unknown]),
+        with(context, 409, [at, #("script", json.string("df -h"))]),
+        with(support.with_sandboxes(context), 200, [
+          at,
+          #("script", json.string("df -h")),
+        ]),
+        with(support.with_sandboxes(context), 422, [
+          at,
+          #("script", json.string(" ")),
+        ]),
         refused([#("at", json.string("tomorrow"))]),
         refused([#("at", json.string("2020-01-01T09:00:00Z"))]),
         refused([

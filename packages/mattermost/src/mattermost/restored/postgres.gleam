@@ -21,7 +21,7 @@ pub fn restored(
   use links <- result.try(shared.query(sql.drop_every_account(tx)))
   use posts <- result.try(shared.query(sql.close_posts(tx)))
   use _ <- result.try(shared.query(sql.drop_every_hold(tx)))
-  use _ <- result.try(shared.query(sql.drop_every_slack_post(tx)))
+  use _ <- result.try(shared.query(sql.drop_every_delivered_post(tx)))
   use _ <- result.map(shared.query(sql.set_floor(tx, overlap_ms)))
   #(codes.count, links.count, posts.count)
 }

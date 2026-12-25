@@ -551,8 +551,10 @@ export interface paths {
                              * @enum {string}
                              */
                             autonomy: "full" | "reversible" | "read";
-                            /** @description A Mattermost or Slack account can be linked. */
+                            /** @description A Mattermost, Slack or Telegram account can be linked. */
                             mattermost: boolean;
+                            /** @description The name of the chat whose account can be linked; absent without a chat bot. */
+                            chat?: string;
                             /** @description People sign in with their company. */
                             company_sign_in: boolean;
                             /** @description The primary model configured by the operator. It is not a default for a choice between models. */
@@ -2950,7 +2952,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A code that links the Mattermost or Slack account of whoever sends it to the bot within 10 minutes. 404 without a chat bot. */
+        /** A code that links the Mattermost, Slack or Telegram account of whoever sends it to the bot within 10 minutes. 404 without a chat bot. */
         post: {
             parameters: {
                 query?: never;
@@ -3000,7 +3002,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Unlink the Mattermost or Slack account. 404 without a chat bot. */
+        /** Unlink the Mattermost, Slack or Telegram account. 404 without a chat bot. */
         delete: {
             parameters: {
                 query?: never;
@@ -3648,6 +3650,7 @@ export interface paths {
                                 /** @description Null when nothing is left to start. */
                                 next_at: string | null;
                                 paused: boolean;
+                                script: string | null;
                                 cron?: string;
                                 zone?: string;
                                 event?: {
@@ -3688,6 +3691,8 @@ export interface paths {
                         team?: string | null;
                         /** @description A conversation that is there and hears each run. Without it each run begins a new one. */
                         conversation?: string | null;
+                        /** @description A command of up to 4000 characters that runs in a sandbox before the model. The model is called only when it does not end with 0. */
+                        script?: string | null;
                         /** @description One time, RFC 3339. Give this, cron or event. */
                         at?: string | null;
                         /** @description Events of another program, checked with the secret of the answer. */
@@ -3750,7 +3755,7 @@ export interface paths {
                 };
                 413: components["responses"]["TooLarge"];
                 415: components["responses"]["UnsupportedType"];
-                /** @description invalid_body, invalid_name, invalid_prompt, invalid_time, invalid_expression, unknown_zone, never_starts, invalid_event, invalid_header */
+                /** @description invalid_body, invalid_name, invalid_prompt, invalid_time, invalid_expression, unknown_zone, never_starts, invalid_event, invalid_header, invalid_script */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -3758,7 +3763,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "invalid_body" | "invalid_name" | "invalid_prompt" | "invalid_time" | "invalid_expression" | "unknown_zone" | "never_starts" | "invalid_event" | "invalid_header";
+                            error: "invalid_body" | "invalid_name" | "invalid_prompt" | "invalid_time" | "invalid_expression" | "unknown_zone" | "never_starts" | "invalid_event" | "invalid_header" | "invalid_script";
                         };
                     };
                 };

@@ -17,6 +17,7 @@ fn claimed(tools: List(String)) -> hub_client.Turn {
     vision: hub_client.TextOnly,
     agent: None,
     check: None,
+    script: None,
     id: "t1",
     token: "turn-token",
     model: "m",

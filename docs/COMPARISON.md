@@ -18,7 +18,7 @@ Sources: Omnara [sending-input.mdx](https://github.com/omnara-ai/omnara/blob/8e0
 | Mattermost direct messages | no | no | yes | — | — |
 | Slack | yes | yes | yes | — | — |
 | Microsoft Teams | no | yes | no | #299 | t_7d104cfd |
-| Telegram | no | no | no | #339 | t_6aeb7422 |
+| Telegram | no | no | yes | — | — |
 | Discord | yes | no | no | #340 | t_63cbcd63 |
 | WhatsApp | no | no | no | #341 | t_3e4cbb18 |
 | Command-line client | yes | yes | no | #295 | t_d1a73e06 |
