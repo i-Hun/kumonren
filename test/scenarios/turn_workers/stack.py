@@ -53,6 +53,9 @@ class Request(BaseHTTPRequestHandler):
 
 
 class Hub(ThreadingHTTPServer):
+    # All workers connect in the same moment when the engine starts.
+    request_queue_size = 64
+
     def __init__(self, turns, *, output=None, lease=30, rounds=1, shared=False):
         super().__init__(("127.0.0.1", 0), Request)
         self.url = f"http://127.0.0.1:{self.server_port}"
@@ -125,7 +128,8 @@ class Hub(ThreadingHTTPServer):
             self.expiry[turn] = time.monotonic() + self.lease
             return {
                 "turn_id": turn, "token": token, "claim_seconds": self.lease,
-                "model": "synthetic", "model_profile": "guided", "reports": [], "question": turn,
+                "model": "synthetic", "model_profile": "guided", "reports": [], "tools": [],
+                "question": turn,
                 "sandbox": {"url": self.url, "name": "local" if self.shared else turn,
                             "key": "sandbox-key", "home": "kept"},
             }, None

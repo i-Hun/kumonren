@@ -130,6 +130,7 @@ spec:
               valueFrom:
                 secretKeyRef: {name: {{ .Values.secret | quote }}, key: LAUNCHER_TOKEN}
             {{- end }}
+            - {name: KUMOREN_TURNS_PER_PERSON, value: {{ .Values.hub.turnsPerPerson | quote }}}
             {{- with .Values.hub.signIn }}
             {{- if or .issuer .clientId .publicUrl }}
             - {name: KUMOREN_OIDC_ISSUER, value: {{ required "hub.signIn.issuer" .issuer | quote }}}
