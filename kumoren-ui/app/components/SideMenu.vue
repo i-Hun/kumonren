@@ -36,8 +36,8 @@ const pages = computed(() => [
   <div class="flex h-full flex-col gap-6 bg-muted px-3 py-4">
     <BrandMark class="px-2" />
     <UNavigationMenu aria-label="Main" orientation="vertical" :items="pages" />
-    <!-- The list of conversations goes here. -->
-    <div class="min-h-0 flex-1 overflow-y-auto" />
+    <!-- A new one for another person: an open dialog has the words of the last. -->
+    <ConversationList :key="session.person?.id" class="min-h-0 flex-1 overflow-y-auto" />
     <div class="flex items-center justify-between gap-2 border-t border-default px-2.5 pt-2">
       <span class="min-w-0 truncate">{{ session.person?.name }}</span>
       <UButton color="neutral" variant="ghost" size="sm" :loading="leaving" @click="signOut">

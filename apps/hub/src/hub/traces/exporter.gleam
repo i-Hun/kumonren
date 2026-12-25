@@ -3,8 +3,6 @@
 //// delays no turn.
 
 import audit
-import ffi
-import gleam/bit_array
 import gleam/erlang/process.{type Subject}
 import gleam/int
 import gleam/list
@@ -17,6 +15,7 @@ import gleam/string
 import gleam/time/duration
 import gleam/time/timestamp.{type Timestamp}
 import history
+import hub/collector
 import hub/guard
 import hub/traces/otlp
 import hub/traces/settings.{type Settings, type Texts}
@@ -34,19 +33,15 @@ const timeout_ms = 10_000
 const price_seconds = 300
 
 pub type Exporter {
-  Exporter(db: pog.Connection, texts: Texts, post: Post, now: fn() -> Timestamp)
+  Exporter(
+    db: pog.Connection,
+    texts: Texts,
+    post: collector.Post,
+    now: fn() -> Timestamp,
+  )
 }
 
 /// Sends the JSON of one trace. `Ok` means that the receiver took it.
-pub type Post =
-  fn(String) -> Result(Nil, SendFailure)
-
-pub type SendFailure {
-  /// No connection, or nobody knows whether the trace arrived.
-  NoAnswer
-  Refused(status: Int)
-}
-
 /// What one pass did with each turn it took, in order, and why it ended.
 pub type Pass {
   Pass(turns: List(#(String, Fate)), end: End)
@@ -57,7 +52,7 @@ pub type Fate {
   /// The receiver will never take this trace.
   GivenUp(status: Int)
   /// It comes back after its lease.
-  NotTaken(SendFailure)
+  NotTaken(collector.SendFailure)
   /// It comes back after its lease: the price of a request is not known yet.
   WaitsForPrice
   /// The records do not make a trace, and they never change.
@@ -83,7 +78,7 @@ pub fn supervised(
     Exporter(
       db:,
       texts: settings.texts,
-      post: http(settings.url, timeout_ms),
+      post: collector.http(settings.url, timeout_ms),
       now: timestamp.system_time,
     )
   supervision.worker(fn() { start(exporter, period_ms: every_ms) })
@@ -103,28 +98,6 @@ pub fn start(
     actor.continue(tick)
   })
   |> actor.start
-}
-
-/// One POST request without a redirect or a repeat.
-pub fn http(url: String, timeout_ms: Int) -> Post {
-  fn(body) {
-    case
-      ffi.http_post(
-        url:,
-        headers: [#("connection", "close")],
-        content_type: "application/json",
-        body: bit_array.from_string(body),
-        timeout_ms:,
-      )
-    {
-      Ok(#(status, _, _)) if status >= 200 && status < 300 -> Ok(Nil)
-      Ok(#(status, _, _)) -> Error(Refused(status))
-      Error(ffi.HttpTimeout)
-      | Error(ffi.HttpTls)
-      | Error(ffi.HttpUnreachable)
-      | Error(ffi.HttpBroken) -> Error(NoAnswer)
-    }
-  }
 }
 
 /// Sends the traces of the turns that wait until none is left or the receiver
@@ -195,14 +168,14 @@ fn waits_for_price(turn: Trace, now: Timestamp) -> Bool {
 fn settle(
   db: pog.Connection,
   turn_id: String,
-  sent: Result(Nil, SendFailure),
+  sent: Result(Nil, collector.SendFailure),
 ) -> Result(Fate, Unreached) {
   case sent {
     Ok(Nil) -> mark(db, turn_id, Sent)
-    Error(NoAnswer) -> Ok(NotTaken(NoAnswer))
+    Error(collector.NoAnswer) -> Ok(NotTaken(collector.NoAnswer))
     // Only these are about the trace itself. Any other, such as 401 or 404, is
     // about the receiver or its address, and somebody may put that right.
-    Error(Refused(status:)) if status == 400 || status == 413 -> {
+    Error(collector.Refused(status:)) if status == 400 || status == 413 -> {
       wisp.log_error(
         "trace of turn "
         <> turn_id
@@ -211,7 +184,7 @@ fn settle(
       )
       mark(db, turn_id, GivenUp(status))
     }
-    Error(Refused(status:)) -> Ok(NotTaken(Refused(status)))
+    Error(collector.Refused(status:)) -> Ok(NotTaken(collector.Refused(status)))
   }
 }
 
@@ -297,9 +270,9 @@ fn report(pass: Pass) -> Nil {
 
 fn reason(turns: List(#(String, Fate))) -> String {
   case list.last(turns) {
-    Ok(#(_, NotTaken(Refused(status:)))) ->
+    Ok(#(_, NotTaken(collector.Refused(status:)))) ->
       "the receiver answered " <> int.to_string(status)
-    Ok(#(_, NotTaken(NoAnswer)))
+    Ok(#(_, NotTaken(collector.NoAnswer)))
     | Ok(#(_, Sent))
     | Ok(#(_, GivenUp(_)))
     | Ok(#(_, WaitsForPrice))

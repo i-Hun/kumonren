@@ -121,7 +121,7 @@ pub fn a_retryable_refusal_keeps_the_post_and_the_order_test() -> Nil {
   let busy =
     mattermost_support.Hub(
       ..hub,
-      context: Context(..hub.context, accept_message: fn(_, _, _, _) {
+      context: Context(..hub.context, accept_with_choice: fn(_, _, _, _, _) {
         Error(sessions.TryAgain)
       }),
     )

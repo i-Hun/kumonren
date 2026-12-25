@@ -24,9 +24,45 @@ const text = computed({
 })
 const canStop = computed(() => turn?.state === 'running' || turn?.state === 'waiting')
 
+const choosing = computed(() => draft !== undefined || chat.conversation?.messages.length === 0)
+const conflict = computed(() => (draft === undefined ? undefined : chat.conflict(pathOf(address))))
+const conflicts = {
+  other_model:
+    'This conversation already uses another model. Check it before sending your draft again.',
+  removed:
+    'This model is unavailable. Your message may already have arrived. Check before sending again.',
+  refused: 'The hub cannot use this model. Start a new conversation to use another one.',
+}
+const readOnly = computed(() => {
+  if (choosing.value || !chat.conversation) return null
+  const fixed = chat.conversation.model
+  if (fixed === null) {
+    return 'The original model is unknown. You can read this conversation but cannot send more messages.'
+  }
+  if (chat.agents && !chat.agents.models.includes(fixed))
+    return 'This model is no longer available.'
+  return null
+})
+const model = computed(() =>
+  choosing.value || chat.conversation ? chat.modelFor(address) : undefined,
+)
+const removed = computed(
+  () =>
+    choosing.value && chat.agents && chat.choices.has(pathOf(address)) && model.value === undefined,
+)
+const problem = computed(() =>
+  removed.value
+    ? 'The chosen model is no longer available. Choose another model to send this message.'
+    : chat.actionProblem,
+)
 const files = computed(() => chat.attached[pathOf(address)] ?? [])
 const empty = computed(() => text.value.trim() === '' && files.value.length === 0)
 const picker = useTemplateRef<HTMLInputElement>('picker')
+
+function chooseModel(name: string) {
+  if (removed.value) chat.actionProblem = null
+  chat.choices.set(pathOf(address), name)
+}
 
 async function attach() {
   const input = picker.value!
@@ -47,7 +83,29 @@ async function send() {
 
 <template>
   <div>
-    <ErrorNote v-if="chat.actionProblem" class="mb-3" :text="chat.actionProblem" />
+    <ErrorNote
+      v-if="chat.agentsProblem && choosing"
+      class="mb-3"
+      title="Could not load the models"
+      :text="chat.agentsProblem"
+      :actions="[{ label: 'Read again', onClick: chat.loadAgents }]"
+    />
+    <ErrorNote
+      v-if="conflict"
+      class="mb-3"
+      :text="conflicts[conflict]"
+      :actions="[
+        { label: 'Check conversation', to: pathOf(address) },
+        { label: 'Start a new conversation', onClick: chat.startNew },
+      ]"
+    />
+    <ErrorNote
+      v-else-if="readOnly"
+      class="mb-3"
+      :text="readOnly"
+      :actions="[{ label: 'Start a new conversation', to: '/' }]"
+    />
+    <ErrorNote v-else-if="problem" class="mb-3" :text="problem" />
     <ul v-if="files.length > 0" class="mb-3 flex flex-wrap gap-2" aria-label="Attached files">
       <li v-for="file in files" :key="file.id" class="min-w-0">
         <UButton
@@ -71,6 +129,7 @@ async function send() {
       :placeholder="placeholder"
       :disabled="chat.busy === 'send'"
       :maxrows="8"
+      :ui="{ footer: 'flex-wrap' }"
       autofocus
       @submit="send"
     >
@@ -82,10 +141,23 @@ async function send() {
           icon="i-lucide-paperclip"
           aria-label="Attach files"
           :loading="chat.busy === 'attach'"
-          :disabled="chat.busy !== null"
+          :disabled="chat.busy !== null || !!readOnly || !!conflict"
           @click="picker?.click()"
         />
         <slot />
+        <USelect
+          v-if="choosing && !conflict && chat.agents && (chat.agents.models.length > 1 || removed)"
+          :model-value="model"
+          :items="chat.agents.models"
+          aria-label="Model"
+          aria-required="true"
+          placeholder="Choose a model"
+          variant="ghost"
+          color="neutral"
+          class="max-w-full min-w-0"
+          :disabled="chat.busy !== null"
+          @update:model-value="chooseModel"
+        />
         <div class="ml-auto flex items-center gap-2.5">
           <UButton
             v-if="turn && canStop"
@@ -103,7 +175,7 @@ async function send() {
             icon="i-lucide-arrow-up"
             aria-label="Send"
             :loading="chat.busy === 'send'"
-            :disabled="chat.busy !== null || empty"
+            :disabled="chat.busy !== null || empty || !!readOnly || model === undefined"
             @click="send"
           />
         </div>

@@ -131,6 +131,9 @@ services:
       # Without both there is no Mattermost bot.
       KUMOREN_MATTERMOST_URL: ${KUMOREN_MATTERMOST_URL:-}
       KUMOREN_MATTERMOST_TOKEN: ${KUMOREN_MATTERMOST_TOKEN:-}
+      # Or the bot of Slack, with both of its tokens: one chat for a hub.
+      KUMOREN_SLACK_APP_TOKEN: ${KUMOREN_SLACK_APP_TOKEN:-}
+      KUMOREN_SLACK_BOT_TOKEN: ${KUMOREN_SLACK_BOT_TOKEN:-}
       # Hosts at which programs may hear of their turns, such as
       # hooks.example.com,*.example.org:8443. Without any nobody hears. They
       # need the secret, which signs the messages.
@@ -147,6 +150,9 @@ services:
       # http://collector:4318/v1/traces. Its texts go only with `on`.
       KUMOREN_TRACES_URL: ${KUMOREN_TRACES_URL:-}
       KUMOREN_TRACES_TEXTS: ${KUMOREN_TRACES_TEXTS:-}
+      # Where the entries of the action log go: OTLP over HTTP for logs, such
+      # as http://collector:4318/v1/logs.
+      KUMOREN_AUDIT_URL: ${KUMOREN_AUDIT_URL:-}
       # The gateway to MCP servers. The hub takes all of these or none.
       KUMOREN_MCP_CERTIFICATES: /certificates
       KUMOREN_MCP_SECRET: ${KUMOREN_MCP_SECRET:?run up.sh}

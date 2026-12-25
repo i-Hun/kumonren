@@ -10,6 +10,10 @@ watch(
   () => route.fullPath,
   () => (menu.value = false),
 )
+/** Also when the page of the link is the open one, and the address does not change. */
+function closeAfterChoice({ target }: MouseEvent) {
+  if ((target as Element).closest('a')) menu.value = false
+}
 </script>
 
 <template>
@@ -34,7 +38,7 @@ watch(
             class="-ml-1.5 md:hidden"
           />
           <template #content>
-            <SideMenu />
+            <SideMenu @click="closeAfterChoice" />
           </template>
         </USlideover>
         <h1

@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import type { Address, ChatFile, Conversation, TurnEvent } from '~/types/chat'
+import type { Address, Agents, ChatFile, Conversation, TurnEvent } from '~/types/chat'
 import {
   answerCard,
   answerQuestion as sendAnswer,
@@ -14,9 +14,10 @@ import {
 } from '~/utils/conversationApi'
 import { followTurn } from '~/utils/followTurn'
 import { createOutbox } from '~/utils/outbox'
-import { mayRepeat, problemText, type Outcome } from '~/utils/outcome'
+import { mayRepeat, outcome, problemText, type Outcome } from '~/utils/outcome'
 import { randomId } from '~/utils/randomId'
 import { isLive } from '~/utils/turnState'
+import { useConversationsStore } from '~/stores/conversations'
 import { useSessionStore } from '~/stores/session'
 
 const readAgainMs = 3000
@@ -63,6 +64,13 @@ export const useChatStore = defineStore('chat', () => {
   const nextName = ref(randomId())
   /** The team whose agent gets it. Its words and files are kept too. */
   const nextTeam = ref<string | null>(null)
+  const agents = shallowRef<Agents | null>(null)
+  const agentsProblem = ref<string | null>(null)
+  /** Until the hub fixes a model, keep the choice with its draft, also over a lost reply. */
+  const choices = reactive(new Map<string, string>())
+  // A lost first reply can mean the hub already fixed the model at this address.
+  const firstSend = reactive(new Map<string, 'uncertain' | 'other_model' | 'removed' | 'refused'>())
+  let loadingAgents: Promise<Outcome<Agents>> | null = null
   const outbox = createOutbox()
   let visit: Visit | null = null
   let liveRequest = ''
@@ -70,6 +78,55 @@ export const useChatStore = defineStore('chat', () => {
   const liveTurn = computed(
     () => conversation.value?.messages.find(({ turn }) => turn && isLive(turn))?.turn ?? null,
   )
+
+  async function loadAgents() {
+    if (loadingAgents) return
+    agents.value = null
+    agentsProblem.value = null
+    const request = outcome(useHub().GET('/api/v1/agents'))
+    loadingAgents = request
+    const read = await request
+    if (loadingAgents !== request) return
+    loadingAgents = null
+    if (read.ok) agents.value = read.data
+    else if (read.status !== 401) agentsProblem.value = problemText(read)
+  }
+
+  function conflict(path: string) {
+    const state = firstSend.get(path)
+    if (state !== 'uncertain') return state
+    const chosen = choices.get(path)
+    if (agents.value && chosen && !agents.value.models.includes(chosen)) return 'removed'
+  }
+
+  function startNew() {
+    const path = pathOf({ team: nextTeam.value, name: nextName.value })
+    actionProblem.value = attached.value[path]?.length
+      ? 'Files belong to the previous conversation. Attach the files again before sending.'
+      : null
+    attached.value[path] = []
+    choices.delete(path)
+    firstSend.delete(path)
+    outbox.drop(path)
+    nextName.value = randomId()
+  }
+
+  function modelFor(address: Address): string | undefined {
+    if (visit && visit.address.team === address.team && visit.address.name === address.name) {
+      if (!conversation.value) return undefined
+      const fixed = conversation.value.model
+      if (fixed !== null)
+        return agents.value && !agents.value.models.includes(fixed) ? undefined : fixed
+      if (conversation.value.messages.length > 0) return undefined
+    }
+    const models = agents.value?.models
+    if (!models) return undefined
+    const path = pathOf(address)
+    if (conflict(path)) return undefined
+    const chosen = choices.get(path)
+    if (chosen !== undefined) return models.includes(chosen) ? chosen : undefined
+    return models.length === 1 ? models[0] : undefined
+  }
 
   function open(address: Address) {
     close()
@@ -105,6 +162,11 @@ export const useChatStore = defineStore('chat', () => {
     attached.value = {}
     nextName.value = randomId()
     nextTeam.value = null
+    choices.clear()
+    firstSend.clear()
+    agents.value = null
+    agentsProblem.value = null
+    loadingAgents = null
     outbox.clear()
   }
 
@@ -236,11 +298,18 @@ export const useChatStore = defineStore('chat', () => {
   async function send(address: Address, text: string): Promise<boolean> {
     if (busy.value !== null) return false
     const path = pathOf(address)
+    const model = modelFor(address)
+    if (model === undefined) return false
+    choices.set(path, model)
     const ids = (attached.value[path] ?? []).map(({ id }) => id)
-    const key = outbox.keyFor(path, JSON.stringify([text, ...ids]))
-    const sent = await act('send', () => sendMessage(useHub(), address, text, ids, key))
+    const key = outbox.keyFor(path, JSON.stringify([model, text, ...ids]))
+    const sent = await act('send', () => sendMessage(useHub(), address, text, ids, model, key))
     if (sent.ok) {
+      // It is now the newest of the list, also when it was new or removed.
+      void useConversationsStore().load()
       outbox.drop(path)
+      choices.delete(path)
+      firstSend.delete(path)
       attached.value[path] = []
       if (address.name === nextName.value) {
         nextName.value = randomId()
@@ -248,6 +317,15 @@ export const useChatStore = defineStore('chat', () => {
       }
     } else if (sent.code === 'idempotency_key_reused') {
       outbox.drop(path)
+    } else if (sent.status === 412 || sent.code === 'model_unavailable') {
+      await loadAgents()
+      if (address.name === nextName.value) {
+        if (sent.status === 412) firstSend.set(path, 'other_model')
+        else if (firstSend.get(path) === 'uncertain') firstSend.set(path, 'removed')
+        else if (agents.value?.models.includes(model)) firstSend.set(path, 'refused')
+      }
+    } else if (address.name === nextName.value && mayRepeat(sent.status)) {
+      firstSend.set(path, 'uncertain')
     }
     return sent.ok
   }
@@ -300,6 +378,13 @@ export const useChatStore = defineStore('chat', () => {
     attached,
     nextName,
     nextTeam,
+    agents,
+    agentsProblem,
+    loadAgents,
+    choices,
+    conflict,
+    startNew,
+    modelFor,
     open,
     close,
     forget,

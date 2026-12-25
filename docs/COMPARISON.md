@@ -16,7 +16,7 @@ Sources: Omnara [sending-input.mdx](https://github.com/omnara-ai/omnara/blob/8e0
 | Web UI on a phone | partial | no | no | #306 | t_edf8005e |
 | Personal instructions | yes | yes | no | #228 | t_a22a1670 |
 | Mattermost direct messages | no | no | yes | — | — |
-| Slack | yes | yes | no | #298 | t_377d1cd6 |
+| Slack | yes | yes | yes | — | — |
 | Microsoft Teams | no | yes | no | #299 | t_7d104cfd |
 | Telegram | no | no | no | #339 | t_6aeb7422 |
 | Discord | yes | no | no | #340 | t_63cbcd63 |
@@ -24,7 +24,7 @@ Sources: Omnara [sending-input.mdx](https://github.com/omnara-ai/omnara/blob/8e0
 | Command-line client | yes | yes | no | #295 | t_d1a73e06 |
 | HTTP API with event stream and idempotent retries | yes | partial | yes | — | — |
 | Personal and service API keys, request limits | yes | yes | no | #294 | t_cb548929 |
-| Kumoren offered as an MCP server | yes | no | no | #296 | t_a1ec8c17 |
+| Kumoren offered as an MCP server | yes | no | yes | — | — |
 | Outbound signed webhooks | yes | no | no | #297 | t_6975e72c |
 
 ## Agent loop, models, tools

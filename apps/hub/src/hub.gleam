@@ -16,12 +16,15 @@ import gleam/otp/static_supervisor as supervisor
 import gleam/result
 import gleam/string
 import hub/airflow_setting
+import hub/audit_export/sender as audit_sender
 import hub/company
 import hub/config.{type Config}
 import hub/context
 import hub/kept_objects
 import hub/maintenance
 import hub/mattermost/poller
+import hub/mattermost/settings as mattermost_settings
+import hub/mattermost/socket
 import hub/mcp/gateway as mcp_gateway
 import hub/mcp/operator as mcp_operator
 import hub/mcp/settings as mcp_settings
@@ -302,10 +305,23 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
           None -> tree
         }
       }
+      let slack = fn(tree) {
+        case config.mattermost {
+          Some(mattermost_settings.Slack(app_token:, ..)) ->
+            supervisor.add(tree, socket.supervised(db, app_token))
+          Some(mattermost_settings.Mattermost(..)) | None -> tree
+        }
+      }
       let traces = fn(tree) {
         case config.traces {
           Some(settings) ->
             supervisor.add(tree, exporter.supervised(db, settings))
+          None -> tree
+        }
+      }
+      let action_log_export = fn(tree) {
+        case config.audit_url {
+          Some(url) -> supervisor.add(tree, audit_sender.supervised(db, url))
           None -> tree
         }
       }
@@ -326,6 +342,7 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
         |> list.fold(gateway, _, supervisor.add)
         |> supervisor.add(mist.supervised(http))
         |> second_surface
+        |> slack
         // Keep serving HTTP when the company provider or background jobs restart.
         |> company
         |> supervisor.add(jobs.supervised(
@@ -336,7 +353,8 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
           ),
         ))
         |> supervisor.add(maintenance.supervised(db, tasks))
-        // The last one: nothing restarts with it.
+        // The last ones: nothing restarts with them.
+        |> action_log_export
         |> traces
         |> supervisor.start
       case tree {

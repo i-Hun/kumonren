@@ -3,7 +3,7 @@
 
 import gleam/dynamic/decode
 import gleam/erlang/process
-import gleam/http.{Delete, Get, Post}
+import gleam/http.{Delete, Get, Post, Put}
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
@@ -363,6 +363,8 @@ pub fn every_route_asks_who_it_is_test() -> Nil {
   use ctx <- with_hub
   let empty = [#("text", json.string("x"))]
   use #(method, path) <- list.each([
+    #(Get, "/api/v1/sessions"),
+    #(Put, "/api/v1/sessions/s-1/title"),
     #(Post, "/api/v1/sessions/s-1/messages"),
     #(Get, "/api/v1/sessions/s-1"),
     #(Post, "/api/v1/sessions/s-1/turns/t-1/stop"),

@@ -3,7 +3,7 @@
 Parts marked *planned* do not exist yet. The [roadmap](ROADMAP.md) says when they come.
 
 ```
- Web, Mattermost
+ Web, chat
        |
  +-----v----------------------------+
  | Hub                              |        PostgreSQL: state
@@ -93,7 +93,7 @@ A large tool result is shortened in the working copy; the model reads it back in
 
 **Files** go both ways ([0058](adr/0058-files-of-a-conversation.md), [S3](adr/0071-large-bytes-in-s3.md)).
 
-**Programs**: keys ([ADR-0065](adr/0065-keys-for-programs.md)), notifications ([ADR-0067](adr/0067-notifications-for-programs.md)).
+**Programs**: keys ([ADR-0065](adr/0065-keys-for-programs.md)), notifications ([ADR-0067](adr/0067-notifications-for-programs.md)), an MCP server ([ADR-0085](adr/0085-kumoren-as-an-mcp-server.md)).
 
 **Waiting** (*planned*). A turn waiting for a person is saved and its process ends. A new one continues it, rechecking rights and budget ([ADR-0051](adr/0051-held-call-continues-once.md)).
 

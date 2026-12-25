@@ -12,6 +12,7 @@ import sessions/close_stopped/handler as close_handler
 import sessions/complete_turn/handler as complete
 import sessions/confirm_stop/handler as confirm
 import sessions/conversation
+import sessions/conversation_list/postgres as conversation_list
 import sessions/domain
 import sessions/fail_turn/handler as fail
 import sessions/open_turn/handler as open_handler
@@ -23,6 +24,8 @@ import sessions/renew_claim/handler as renew
 import sessions/renew_claim/postgres as renewal
 import sessions/sandbox_operation/handler as sandbox_operation
 import sessions/sandbox_operation/postgres as operations
+import sessions/select_model/handler as selection
+import sessions/select_model/postgres as models
 import sessions/steering
 import sessions/stop_turn/handler as stop_handler
 import sessions/store
@@ -153,6 +156,9 @@ pub type Refusal {
   NullCharacter
   TextTooLong(limit: Int)
   RequestKeyReused
+  ModelNotSelected
+  OtherModel
+  ModelUnavailable
   TurnIdReused
   UnknownMessage
   UnknownTurn
@@ -228,6 +234,9 @@ pub const operation_unchanged = sandbox_operation.Unchanged
 /// sandbox of its own.
 pub const per_turn_sandbox = domain.per_turn_sandbox
 
+/// The list of conversations, their titles and their removal.
+pub const conversations = conversation_list.conversations
+
 /// Stores a message once per `request_key`. The same key with another text is
 /// `RequestKeyReused`.
 pub fn accept_message(
@@ -241,6 +250,49 @@ pub fn accept_message(
     Ok(domain.Accepted(sequence:)) -> Ok(Accepted(sequence))
     Ok(domain.Replayed(sequence:)) -> Ok(Replayed(sequence))
     Error(reason) -> Error(refused(reason))
+  }
+}
+
+/// No choice yet for an older session or before the first message.
+pub fn session_model(
+  db: pog.Connection,
+  session_id session_id: String,
+) -> Result(Option(String), Refusal) {
+  models.read(db, session_id) |> result.map_error(refused)
+}
+
+/// Set the model only if absent. Return the actual choice under the row lock.
+pub fn bind_model(
+  tx: pog.Connection,
+  session_id session_id: String,
+  model model: String,
+) -> Result(String, Refusal) {
+  models.bind(tx, session_id, model) |> result.map_error(refused)
+}
+
+/// Call after `accept_message` in the same transaction. Only `Accepted(1)`
+/// is first. `read` returns the stored or historically verified name under
+/// the same lock. Roll back the message and its choice on refusal.
+pub fn select_model(
+  tx: pog.Connection,
+  session_id session_id: String,
+  first first: Bool,
+  requested requested: Option(String),
+  read read: fn() -> Result(Option(String), Refusal),
+  available available: List(String),
+) -> Result(Nil, Refusal) {
+  use error <- result.map_error(selection.handle(
+    bind_model(tx, session_id, _),
+    first,
+    requested,
+    read,
+    available,
+  ))
+  case error {
+    selection.ModelNotSelected -> ModelNotSelected
+    selection.OtherModel -> OtherModel
+    selection.ModelUnavailable -> ModelUnavailable
+    selection.StoreFailed(reason) -> reason
   }
 }
 

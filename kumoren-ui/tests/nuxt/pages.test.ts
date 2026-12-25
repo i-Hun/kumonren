@@ -21,6 +21,7 @@ const agents = {
   'GET /api/v1/agents': [
     json({
       model: 'm-1',
+      models: ['m-1'],
       profile: 'guided',
       teams: ['ops'],
       mattermost: false,
@@ -294,7 +295,7 @@ describe('the pages', () => {
 
     expect(page.find('button[aria-label="Remove a.csv"]').exists()).toBe(true)
     const [sent] = standIn.to('POST', `${path}/messages`)
-    expect(sent?.body).toEqual({ text: '', files: [file.id] })
+    expect(sent?.body).toEqual({ text: '', files: [file.id], model: 'm-1' })
   })
 
   it('of a conversation open it again for another person', async () => {
