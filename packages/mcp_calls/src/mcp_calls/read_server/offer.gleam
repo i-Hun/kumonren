@@ -38,6 +38,12 @@ pub type Output {
   Silent
 }
 
+/// Whether the server wants an argument of a call repeated in a header
+/// (`x-mcp-header` of MCP 2026-07-28).
+pub fn wants_headers(offer: Offer) -> Bool {
+  json.to_string(offer.input_schema) |> string.contains("\"x-mcp-header\":")
+}
+
 pub fn decoder() -> Decoder(Offer) {
   use name <- decode.field("name", decode.string)
   use title <- decode.optional_field("title", None, text())
