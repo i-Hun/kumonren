@@ -4,12 +4,16 @@ target = "erlang"
 licences = ["Apache-2.0"]
 
 [dependencies]
+airflow = { path = "../../packages/airflow" }
 agent_loop = { path = "../../packages/agent_loop" }
+api_keys = { path = "../../packages/api_keys" }
 approvals = { path = "../../packages/approvals" }
 argv = ">= 1.1.0 and < 2.0.0"
 audit = { path = "../../packages/audit" }
 envoy = ">= 1.2.0 and < 2.0.0"
+delegation = { path = "../../packages/delegation" }
 ffi = { path = "../../packages/ffi" }
+files = { path = "../../packages/files" }
 gleam_crypto = ">= 1.6.0 and < 2.0.0"
 gleam_erlang = ">= 1.3.0 and < 2.0.0"
 gleam_http = ">= 4.5.0 and < 5.0.0"
@@ -19,26 +23,31 @@ gleam_stdlib = ">= 1.0.0 and < 2.0.0"
 gleam_time = ">= 1.0.0 and < 2.0.0"
 history = { path = "../../packages/history" }
 images = { path = "../../packages/images" }
+jobs = { path = "../../packages/jobs" }
 identity = { path = "../../packages/identity" }
 mcp_calls = { path = "../../packages/mcp_calls" }
 mcp_hub = { path = "../../packages/mcp_hub" }
 memory = { path = "../../packages/memory" }
 metrics = { path = "../../packages/metrics" }
 models = { path = "../../packages/models" }
+objects = { path = "../../packages/objects" }
 mattermost = { path = "../../packages/mattermost" }
 mist = ">= 6.0.3 and < 7.0.0"
 people = { path = "../../packages/people" }
 rights = { path = "../../packages/rights" }
 pog = ">= 4.1.0 and < 5.0.0"
+questions = { path = "../../packages/questions" }
 registry = { path = "../../packages/registry" }
 sessions = { path = "../../packages/sessions" }
 simplifile = ">= 2.7.0 and < 3.0.0"
 skill_hub = { path = "../../packages/skill_hub" }
 storage = { path = "../../packages/storage" }
+stratus = ">= 3.0.0 and < 4.0.0"
 tasks = { path = "../../packages/tasks" }
+triggers = { path = "../../packages/triggers" }
 usage = { path = "../../packages/usage" }
+webhooks = { path = "../../packages/webhooks" }
 wisp = ">= 2.2.2 and < 3.0.0"
-lustre = ">= 5.8.0 and < 6.0.0"
 
 [dev_dependencies]
 gleeunit = ">= 1.11.0 and < 2.0.0"

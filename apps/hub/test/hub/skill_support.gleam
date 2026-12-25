@@ -177,7 +177,7 @@ pub fn shared_with_me(skills: Skills, scope: String) -> Nil {
       scope:,
       name: skills.name,
       with: mine,
-      given: True,
+      grant: skill_hub.given,
       seen: 0,
       person: "other",
     )
@@ -188,13 +188,13 @@ pub fn access_request(
   skills: Skills,
   scope: String,
   with: String,
-  given: Bool,
+  grant: skill_hub.Grant,
   seen: Int,
 ) -> Request {
   call(Put, "/" <> skills.name <> "/access", scope)
   |> with_json([
     #("with", json.string(with)),
-    #("given", json.bool(given)),
+    #("given", json.bool(grant == skill_hub.given)),
     #("seen", json.int(seen)),
   ])
 }

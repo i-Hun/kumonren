@@ -5,6 +5,7 @@ import gleam/erlang/process.{type Subject}
 import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
+import hub/company
 import hub/company_people
 import hub/config.{Config}
 import hub/context.{type Context, Context}
@@ -71,6 +72,8 @@ fn gated(arrived: Subject(Subject(Nil))) -> models.Provider {
       output: "synthetic output",
       input_tokens: 100,
       output_tokens: 10,
+      cached_input_tokens: 0,
+      cache_write_tokens: 0,
     ))
   })
 }
@@ -171,16 +174,25 @@ pub fn with_a_company_the_api_conversation_is_still_the_local_users_test() -> Ni
   use db <- support.with_database
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
-  let company =
+  let settings =
     people.Settings(
       issuer: "https://login.example",
       client_id: "id",
       client_secret: "secret",
       redirect_uri: "https://hub.example/auth/callback",
       scopes: [],
+      params: [],
+      required_claim: None,
       grant_secret: "grant",
     )
-  let config = Config(..support.configuration(), company: Some(company))
+  let config =
+    Config(
+      ..support.configuration(),
+      company: Some(company.Company(
+        settings:,
+        door: people.Everybody(first_administrator: None),
+      )),
+    )
   let meter = context.build(db, config, Some(provider)).meter
   let context = Context(..support.hub(db, Some(provider)), meter:)
   let session = support.fresh("s")

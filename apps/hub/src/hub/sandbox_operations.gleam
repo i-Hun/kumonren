@@ -9,17 +9,18 @@ import gleam/http
 import gleam/option.{None, Some}
 import gleam/string
 import hub/access
+import hub/agent_powers
 import hub/context.{type Context}
 import hub/record
 import hub/reply
 import hub/sandbox_record
 import hub/turn_access
-import hub/written_agent
 import identity
 import sessions
 import storage
 import wisp.{type Request, type Response}
 
+/// `path` is `admit` or `finish`. Without a launcher there is no such route.
 pub fn handle(request: Request, ctx: Context, path: String) -> Response {
   case ctx.launcher_token {
     None -> wisp.not_found()
@@ -65,8 +66,9 @@ fn admit(
       case ctx.sandbox {
         // The store admits only the sandbox of the turn itself.
         Some(_) if grant.agent == "personal" -> {
-          use <- bool.lazy_guard(!written_agent.has_sandbox(grant), not_allowed)
+          use <- bool.lazy_guard(!agent_powers.has_sandbox(grant), not_allowed)
           use <- require_person(ctx, grant.session_id, action, not_allowed)
+          use <- require_split(ctx, grant, action)
           store(ctx, grant, name, action, id)
         }
         _ -> not_allowed()
@@ -87,8 +89,8 @@ fn store(
   case access.owner(ctx, grant.session_id) {
     Error(_) -> reply.problem("try_again", 503)
     Ok(owner) -> {
-      let note = fn(tx, admitted) {
-        case admitted {
+      let note = fn(tx, admission) {
+        case admission == sessions.admitted {
           True ->
             audit.record_action(
               tx,
@@ -133,9 +135,9 @@ fn store(
 /// is recorded.
 fn finish(ctx: Context, id: String) -> Response {
   let outcome = sessions.sandbox_operations.finish(ctx.db, id)
-  case outcome {
-    Ok(False) -> record.keep(ctx, sandbox_record.refused_finish(id))
-    _ -> Nil
+  case outcome == Ok(sessions.operation_unchanged) {
+    True -> record.keep(ctx, sandbox_record.refused_finish(id))
+    False -> Nil
   }
   respond(outcome)
 }
@@ -155,15 +157,33 @@ fn require_person(
       case access.may_work(ctx, session_id) {
         Ok(Nil) -> next()
         Error(access.Unknown) -> reply.problem("try_again", 503)
-        Error(access.NotActive) -> not_allowed()
+        Error(access.NotActive) | Error(access.KeyEnded) -> not_allowed()
       }
   }
 }
 
-fn respond(outcome: Result(Bool, storage.Failure)) -> Response {
+/// An executor whose split is over runs nothing new either.
+fn require_split(
+  ctx: Context,
+  grant: identity.Grant,
+  action: String,
+  next: fn() -> Response,
+) -> Response {
+  case action {
+    "state" | "stop" -> next()
+    _ -> turn_access.require_open_split(ctx, grant, next)
+  }
+}
+
+fn respond(
+  outcome: Result(sessions.OperationChange, storage.Failure),
+) -> Response {
   case outcome {
-    Ok(True) -> wisp.response(204)
-    Ok(False) -> reply.problem("operation_refused", 409)
+    Ok(change) ->
+      case change == sessions.operation_changed {
+        True -> wisp.response(204)
+        False -> reply.problem("operation_refused", 409)
+      }
     Error(storage.Unavailable) -> reply.problem("try_again", 503)
     Error(storage.Constraint(detail)) | Error(storage.Defect(detail)) ->
       reply.defect("sandbox operation: " <> detail)

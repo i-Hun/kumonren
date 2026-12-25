@@ -1,3 +1,4 @@
+import agent_loop
 import engine/config
 import engine/fake_hub
 import engine/hub_client.{type Call}
@@ -5,7 +6,7 @@ import engine/personal_script as personal
 import engine/renewal
 import engine/workers
 import gleam/erlang/process.{type Pid, type Subject}
-import gleam/option.{None}
+import gleam/option
 import gleam/string
 
 // Keep claim replies in the test process. A worker can only learn of an
@@ -26,7 +27,14 @@ fn start(count: Int, serve: hub_client.Send) -> #(Pid, Subject(Attempt)) {
     }
   }
   let settings =
-    config.Config("http://hub", "secret", False, count, None, "127.0.0.1")
+    config.Config(
+      "http://hub",
+      "secret",
+      agent_loop.skip_batches,
+      count,
+      option.None,
+      "127.0.0.1",
+    )
   let assert Ok(tree) =
     workers.start(settings, send, fn() { False }, fn(_) { Nil })
   process.unlink(tree.pid)
@@ -39,11 +47,11 @@ fn next(claims: Subject(Attempt)) -> Attempt {
 }
 
 pub fn ordinary_empty_polls_and_terminal_refusals_rotate_the_key_test() -> Nil {
-  let #(tree, claims) = start(1, fn(_) { Error(Nil) })
+  let #(tree, claims) = start(1, fn(_) { fake_hub.no_reply })
   let empty = next(claims)
   process.send(empty.reply, Ok(#(204, "")))
   let first = next(claims)
-  process.send(first.reply, Error(Nil))
+  process.send(first.reply, fake_hub.no_reply)
   let retry = next(claims)
   process.send(retry.reply, Ok(#(503, "{\"error\":\"try_again\"}")))
   let busy = next(claims)
@@ -137,8 +145,8 @@ pub fn a_killed_worker_does_not_restart_its_turn_or_its_sibling_test() -> Nil {
   let dispatched = process.new_subject()
   let resumed = process.new_subject()
   let finished = process.new_subject()
-  let journal = fake_hub.start(fn(_, _) { Error(Nil) })
-  let other = fake_hub.start(fn(_, _) { Error(Nil) })
+  let journal = fake_hub.start(fn(_, _) { fake_hub.no_reply })
+  let other = fake_hub.start(fn(_, _) { fake_hub.no_reply })
   let send = fn(call: Call) {
     case fake_hub.action(call), call.token {
       "renew", _ -> personal.renewed
@@ -185,7 +193,7 @@ pub fn a_killed_worker_does_not_restart_its_turn_or_its_sibling_test() -> Nil {
 }
 
 pub fn repeatedly_killed_workers_exhaust_the_supervisor_test() -> Nil {
-  let #(tree, claims) = start(1, fn(_) { Error(Nil) })
+  let #(tree, claims) = start(1, fn(_) { fake_hub.no_reply })
   let monitor = process.monitor(tree)
   process.kill(next(claims).worker)
   process.kill(next(claims).worker)

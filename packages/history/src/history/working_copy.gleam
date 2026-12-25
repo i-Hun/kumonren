@@ -1,6 +1,7 @@
 //// The messages that the model sees, computed from the history alone. Nothing
 //// stores the copy, so nothing is lost with it. Pure.
 
+import gleam/dict.{type Dict}
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -17,6 +18,7 @@ pub type Line {
   Line(sequence: Int, message: Message)
 }
 
+/// What the model sees, before the limits of the model are known.
 pub type WorkingCopy {
   WorkingCopy(
     /// The messages before the first reply: the task. They always stay as is.
@@ -80,6 +82,7 @@ fn images_once(lines: List(Line)) -> List(Line) {
   lines
 }
 
+/// Keeps the text of a result. Any other line stays as it is.
 pub fn without_image(line: Line) -> Line {
   case line.message {
     ToolResult(call_id:, content:, ..) ->
@@ -88,6 +91,7 @@ pub fn without_image(line: Line) -> Line {
   }
 }
 
+/// The copy in the order in which the model reads it.
 pub fn messages(copy: WorkingCopy) -> List(Message) {
   list.append(copy.opening, copy.rest) |> list.map(fn(line) { line.message })
 }
@@ -103,13 +107,18 @@ fn is_opening(recorded: Recorded) -> Bool {
   }
 }
 
-fn edit(recorded: Recorded) -> Result(#(Int, Checkpoint), Nil) {
+/// The event changes no single result.
+type NoEdit {
+  NoEdit
+}
+
+fn edit(recorded: Recorded) -> Result(#(Int, Checkpoint), NoEdit) {
   case recorded.event {
     Compacted(ResultRemoved(result:) as edit)
     | Compacted(ResultShortened(result:, ..) as edit)
     | Compacted(ResultRetold(result:, ..) as edit) -> Ok(#(result, edit))
     Compacted(Summarized(..)) | Said(_) | CallStarted(_) | CallHeld(_) ->
-      Error(Nil)
+      Error(NoEdit)
   }
 }
 
@@ -135,6 +144,135 @@ fn lines(
       | Said(User(_) as message)
       | Said(ModelReply(..) as message) -> Ok(Line(sequence, message))
       Compacted(_) | CallStarted(_) | CallHeld(_) -> Error(Nil)
+    }
+  })
+}
+
+/// Between a result and an edit of it, a summary must use the earlier text.
+/// `extra` is the difference in request cost, without images.
+type Revision {
+  Revision(at: Int, before: Line, extra: Int)
+}
+
+pub opaque type SummaryEdits {
+  SummaryEdits(initial: Dict(Int, Int), revisions: List(Revision))
+}
+
+pub fn no_edits() -> SummaryEdits {
+  SummaryEdits(dict.new(), [])
+}
+
+/// Only needed when planning a turn summary. Keep the changes in journal
+/// order so all candidate cuts can be priced in one pass.
+pub fn summary_edits(
+  events: List(Recorded),
+  result_bytes: Int,
+  estimate: fn(Message) -> Int,
+) -> SummaryEdits {
+  let covered = domain.summarized_through(events)
+  let edits =
+    list.filter_map(events, fn(row) {
+      case edit(row) {
+        Ok(#(result, change)) if result > covered ->
+          Ok(#(row.sequence, result, change))
+        Ok(_) | Error(NoEdit) -> Error(NoEdit)
+      }
+    })
+  case edits {
+    [] -> no_edits()
+    _ -> {
+      let results =
+        list.fold(events, dict.new(), fn(results, row) {
+          case row.event {
+            Said(ToolResult(id, text, image)) if row.sequence > covered ->
+              dict.insert(results, row.sequence, #(id, text, image, None))
+            Said(System(_))
+            | Said(User(_))
+            | Said(ModelReply(..))
+            | Said(ToolResult(..))
+            | Compacted(_)
+            | CallStarted(_)
+            | CallHeld(_) -> results
+          }
+        })
+      let #(_, initial, revisions) =
+        list.fold(edits, #(results, dict.new(), []), fn(state, edit) {
+          let #(at, sequence, change) = edit
+          let #(results, initial, revisions) = state
+          case dict.get(results, sequence) {
+            Error(Nil) -> state
+            Ok(#(id, text, image, prior)) -> {
+              let before = case prior {
+                None ->
+                  ToolResult(id, shortened(sequence, text, result_bytes), None)
+                Some(message) -> message
+              }
+              let #(content, _) =
+                edited_result(sequence, text, image, change, result_bytes)
+              let after = ToolResult(id, content, None)
+              let extra = estimate(before) - estimate(after)
+              let total = case dict.get(initial, sequence) {
+                Ok(previous) -> previous + extra
+                Error(Nil) -> extra
+              }
+              #(
+                dict.insert(results, sequence, #(id, text, image, Some(after))),
+                dict.insert(initial, sequence, total),
+                [Revision(at, Line(sequence, before), extra), ..revisions],
+              )
+            }
+          }
+        })
+      SummaryEdits(initial, list.reverse(revisions))
+    }
+  }
+}
+
+/// Start with the difference between the original and the current result.
+/// Each edit ends its own contribution when the cut reaches that edit.
+pub fn advance(
+  edits: SummaryEdits,
+  batch: List(Line),
+  cut: Int,
+) -> #(Int, SummaryEdits) {
+  case edits.revisions {
+    [] -> #(0, edits)
+    revisions -> {
+      let added =
+        list.fold(batch, 0, fn(tokens, line) {
+          case dict.get(edits.initial, line.sequence) {
+            Ok(extra) -> tokens + extra
+            Error(Nil) -> tokens
+          }
+        })
+      let #(reached, pending) =
+        list.split_while(revisions, fn(revision) { revision.at <= cut })
+      let extra =
+        list.fold(reached, added, fn(cost, revision) { cost - revision.extra })
+      #(extra, SummaryEdits(edits.initial, pending))
+    }
+  }
+}
+
+/// Undo only edits after the chosen cut, newest first. Previously stored
+/// summaries keep their place at the last event they cover.
+pub fn summary_source(
+  lines: List(Line),
+  edits: SummaryEdits,
+  cut: Int,
+) -> List(Message) {
+  let earlier =
+    list.fold_right(edits.revisions, dict.new(), fn(earlier, revision) {
+      case revision.at > cut && revision.before.sequence <= cut {
+        True -> dict.insert(earlier, revision.before.sequence, revision.before)
+        False -> earlier
+      }
+    })
+  list.take_while(lines, fn(line) { line.sequence <= cut })
+  |> list.map(fn(line) {
+    case dict.get(earlier, line.sequence) {
+      Ok(before) -> before.message
+      Error(Nil) -> without_image(line).message
     }
   })
 }

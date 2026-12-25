@@ -9,9 +9,11 @@ import gleam/erlang/process.{type Subject}
 import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/result
 import gleam/string
 import pog
 import sessions
+import sessions/domain
 import storage
 
 pub fn with_turns(
@@ -89,7 +91,7 @@ pub fn claimed_turn(
   let sequence = message(messages, session_id, question)
   let turn_id = open_turn(turns, session_id, sequence)
   let assert Ok(sessions.Claimed(turn_id: claimed, ..)) =
-    sessions.claim_turn(turns, fresh("worker"), 60, False)
+    sessions.claim_turn(turns, fresh("worker"), 60, sessions.without_sandboxes)
   assert claimed == turn_id
   turn_id
 }
@@ -103,7 +105,7 @@ pub fn claimed_briefly(
   let sequence = message(messages, session_id, "the question")
   let turn_id = open_turn(turns, session_id, sequence)
   let assert Ok(sessions.Claimed(turn_id: claimed, claim_number: 1, ..)) =
-    sessions.claim_turn(turns, fresh("worker"), 1, False)
+    sessions.claim_turn(turns, fresh("worker"), 1, sessions.without_sandboxes)
   assert claimed == turn_id
   turn_id
 }
@@ -133,16 +135,35 @@ pub fn state(turns: sessions.TurnStore, session_id: String) -> sessions.State {
 /// waits. A test then starts from a known waiting queue. The long lease keeps
 /// them away from the test.
 pub fn drain(turns: sessions.TurnStore, attempt: Int) -> Nil {
-  drain_of(turns, True, attempt)
-  drain_of(turns, False, attempt)
+  drain_of(turns, sessions.with_sandboxes, attempt)
+  drain_of(turns, sessions.without_sandboxes, attempt)
 }
 
-fn drain_of(turns: sessions.TurnStore, sandboxed: Bool, attempt: Int) -> Nil {
+fn drain_of(
+  turns: sessions.TurnStore,
+  sandboxes: sessions.Sandboxes,
+  attempt: Int,
+) -> Nil {
   let key = fresh("drain") <> "-" <> int.to_string(attempt)
-  case sessions.claim_turn(turns, key, 3600, sandboxed) {
-    Ok(sessions.Claimed(..)) -> drain_of(turns, sandboxed, attempt + 1)
+  case sessions.claim_turn(turns, key, 3600, sandboxes) {
+    Ok(sessions.Claimed(..)) -> drain_of(turns, sandboxes, attempt + 1)
     Ok(sessions.NothingToClaim) | Error(_) -> Nil
   }
+}
+
+/// Fills the places beside the busy sandbox of this name, so that the next new
+/// conversation of the person waits for it. Nothing else may be waiting.
+pub fn crowd(
+  turns: sessions.TurnStore,
+  messages: sessions.MessageStore,
+  sandbox_name: String,
+) -> Nil {
+  use session_id <- list.each(ids("beside", domain.turns_per_person - 1))
+  let sequence = message_in(messages, session_id, sandbox_name, "beside")
+  let turn_id = open_turn(turns, session_id, sequence)
+  let name = domain.turn_sandbox_name(turn_id)
+  assert sessions.claim_turn(turns, fresh("claim"), 3600, domain.WithSandboxes)
+    == Ok(sessions.Claimed(turn_id, session_id, "beside", 1, name))
 }
 
 /// A new id of a sandbox operation.
@@ -171,29 +192,45 @@ pub fn kinds(events: List(audit.Recorded)) -> List(String) {
   list.map(events, fn(event) { event.event.kind })
 }
 
-pub fn code_fact(event: audit.Recorded, name: String) -> Result(String, Nil) {
-  case dict_get(event, name) {
-    Ok(audit.Code(value)) -> Ok(value)
-    Ok(audit.Number(_)) | Error(Nil) -> Error(Nil)
+/// Why an event has no such fact.
+pub type NoFact {
+  FactMissing(name: String)
+  FactOfOtherKind(name: String)
+}
+
+pub fn code_fact(
+  event: audit.Recorded,
+  name: String,
+) -> Result(String, NoFact) {
+  use fact <- result.try(dict_get(event, name))
+  case fact {
+    audit.Code(value) -> Ok(value)
+    audit.Number(_) -> Error(FactOfOtherKind(name))
   }
 }
 
-pub fn number_fact(event: audit.Recorded, name: String) -> Result(Int, Nil) {
-  case dict_get(event, name) {
-    Ok(audit.Number(value)) -> Ok(value)
-    Ok(audit.Code(_)) | Error(Nil) -> Error(Nil)
+pub fn number_fact(event: audit.Recorded, name: String) -> Result(Int, NoFact) {
+  use fact <- result.try(dict_get(event, name))
+  case fact {
+    audit.Number(value) -> Ok(value)
+    audit.Code(_) -> Error(FactOfOtherKind(name))
   }
 }
 
-fn dict_get(event: audit.Recorded, name: String) -> Result(audit.Fact, Nil) {
-  dict.get(event.event.facts, name)
+fn dict_get(event: audit.Recorded, name: String) -> Result(audit.Fact, NoFact) {
+  dict.get(event.event.facts, name) |> result.replace_error(FactMissing(name))
+}
+
+pub type NoEntry {
+  NoEntry(sequence: Int)
 }
 
 pub fn entry_at(
   entries: List(sessions.Entry),
   sequence: Int,
-) -> Result(sessions.Entry, Nil) {
+) -> Result(sessions.Entry, NoEntry) {
   list.find(entries, fn(entry) { entry.sequence == sequence })
+  |> result.replace_error(NoEntry(sequence))
 }
 
 /// An event of another module that reaches the journal of the turn.

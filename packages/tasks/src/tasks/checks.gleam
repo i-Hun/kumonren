@@ -49,6 +49,7 @@ fn check_filled(value: String, field: String) -> Result(Nil, Refusal) {
   }
 }
 
+/// Checks the two ids. Whether the task exists is for the store to say.
 pub fn check_task(board_id: String, task_id: String) -> Result(Nil, Refusal) {
   use _ <- result.try(check_identifier(board_id, "board_id"))
   check_identifier(task_id, "task_id")
@@ -72,6 +73,7 @@ pub fn check_new_task(task: NewTask) -> Result(NewTask, Refusal) {
   Ok(NewTask(..task, parents:))
 }
 
+/// A task cannot wait for itself. A longer cycle is found by the store.
 pub fn check_link(link: Link) -> Result(Nil, Refusal) {
   use _ <- result.try(check_identifier(link.board_id, "board_id"))
   use _ <- result.try(check_identifier(link.parent_id, "parent_id"))
@@ -82,10 +84,13 @@ pub fn check_link(link: Link) -> Result(Nil, Refusal) {
   }
 }
 
+/// Checks the two ids. Any number passes: the store knows which attempts there
+/// are.
 pub fn check_attempt(attempt: Attempt) -> Result(Nil, Refusal) {
   check_task(attempt.board_id, attempt.task_id)
 }
 
+/// From one second to one day.
 pub fn check_ttl(ttl_seconds: Int) -> Result(Nil, Refusal) {
   case ttl_seconds >= 1 && ttl_seconds <= max_ttl_seconds {
     True -> Ok(Nil)
@@ -93,6 +98,7 @@ pub fn check_ttl(ttl_seconds: Int) -> Result(Nil, Refusal) {
   }
 }
 
+/// Gives the first value that is not valid.
 pub fn check_claim(request: ClaimRequest) -> Result(Nil, Refusal) {
   use _ <- result.try(check_task(request.board_id, request.task_id))
   use _ <- result.try(check_identifier(request.worker_id, "worker_id"))
@@ -101,6 +107,7 @@ pub fn check_claim(request: ClaimRequest) -> Result(Nil, Refusal) {
   check_ttl(request.ttl_seconds)
 }
 
+/// A worker that blocks a task has to say why.
 pub fn check_ending(ending: Ending) -> Result(Nil, Refusal) {
   case ending {
     BlockedBy(note:, ..) -> check_filled(note, "note")
@@ -117,11 +124,13 @@ pub fn check_assignee(assignee: Option(String)) -> Result(Nil, Refusal) {
   }
 }
 
+/// Gives the first value that is not valid.
 pub fn check_assignment(assignment: Assignment) -> Result(Nil, Refusal) {
   use _ <- result.try(check_task(assignment.board_id, assignment.task_id))
   check_assignee(assignment.assignee)
 }
 
+/// Up to 100,000 characters, or none.
 pub fn check_result(value: Option(String)) -> Result(Nil, Refusal) {
   case value {
     None -> Ok(Nil)
@@ -129,6 +138,7 @@ pub fn check_result(value: Option(String)) -> Result(Nil, Refusal) {
   }
 }
 
+/// Up to 4000 characters, or none.
 pub fn check_note(value: Option(String)) -> Result(Nil, Refusal) {
   case value {
     None -> Ok(Nil)

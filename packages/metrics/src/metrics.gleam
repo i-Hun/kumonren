@@ -117,14 +117,19 @@ pub fn value(values: Dict(String, Int), key: String) -> Int {
   dict.get(values, key) |> result.unwrap(0)
 }
 
+/// The variable of the port holds no port number.
+pub type PortError {
+  InvalidPort
+}
+
 /// The port of the variable that turns the listener on: none without it.
-pub fn port(setting: Result(String, Nil)) -> Result(Option(Int), Nil) {
+pub fn port(setting: Option(String)) -> Result(Option(Int), PortError) {
   case setting {
-    Error(Nil) | Ok("") -> Ok(None)
-    Ok(text) ->
+    None | Some("") -> Ok(None)
+    Some(text) ->
       case int.parse(text) {
         Ok(port) if port > 0 && port < 65_536 -> Ok(Some(port))
-        _ -> Error(Nil)
+        _ -> Error(InvalidPort)
       }
   }
 }

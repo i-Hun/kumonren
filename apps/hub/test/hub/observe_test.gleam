@@ -11,6 +11,7 @@ import hub/observe
 import hub/support
 import metrics
 import models
+import sessions
 import wisp/simulate
 
 fn get(context: Context, path: String) -> Int {
@@ -22,7 +23,8 @@ fn text(context: Context) -> String {
     context.db,
     account: context.account,
     period: context.period,
-    sandboxes: True,
+    sandboxes: sessions.with_sandboxes,
+    turns_per_person: sessions.turns_per_person,
     counted: dict.from_list([#("outcome_unknown", 3)]),
   )
   |> metrics.render

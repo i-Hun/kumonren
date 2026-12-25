@@ -32,7 +32,7 @@ pub fn one_engine_releases_and_one_reclaims_test() -> Nil {
   support.drain(turns, 1)
   let #(id, turn) = open(turns, messages)
   let old = support.fresh("claim")
-  assert sessions.claim_turn(turns, old, 60, False)
+  assert sessions.claim_turn(turns, old, 60, sessions.without_sandboxes)
     == Ok(sessions.Claimed(turn, id, "task", 1, ""))
   let _ = support.message(messages, id, "edit")
   let releases =
@@ -43,11 +43,13 @@ pub fn one_engine_releases_and_one_reclaims_test() -> Nil {
   assert list.count(releases, fn(result) { result == Ok(Nil) }) == 1
   assert list.count(releases, fn(result) { result == Error(sessions.ClaimLost) })
     == 9
-  assert sessions.claim_turn(turns, old, 60, False)
+  assert sessions.claim_turn(turns, old, 60, sessions.without_sandboxes)
     == Error(sessions.ClaimFinished)
   let results =
     support.ids("new", 10)
-    |> list.map(fn(key) { fn() { sessions.claim_turn(turns, key, 60, False) } })
+    |> list.map(fn(key) {
+      fn() { sessions.claim_turn(turns, key, 60, sessions.without_sandboxes) }
+    })
     |> support.at_once
   assert list.count(results, fn(result) {
       result == Ok(sessions.Claimed(turn, id, "task", 2, ""))
@@ -84,7 +86,12 @@ pub fn release_waits_for_a_held_renewal_then_fences_late_packets_test() -> Nil {
   assert process.receive(reply, within: 5000) == Ok(Ok(Nil))
   assert sessions.renew_claim(turns, turn, 1, 60) == Error(sessions.ClaimLost)
   let assert Ok(sessions.Claimed(turn_id:, claim_number: 2, ..)) =
-    sessions.claim_turn(turns, support.fresh("claim"), 60, False)
+    sessions.claim_turn(
+      turns,
+      support.fresh("claim"),
+      60,
+      sessions.without_sandboxes,
+    )
   assert turn_id == turn
 }
 
@@ -117,10 +124,16 @@ pub fn a_stop_racing_release_never_reopens_the_turn_test() -> Nil {
   support.drain(turns, 1)
   let name = support.fresh("sandbox")
   let claim = fn() {
-    sessions.claim_turn(turns, support.fresh("claim"), 60, True)
+    sessions.claim_turn(
+      turns,
+      support.fresh("claim"),
+      60,
+      sessions.with_sandboxes,
+    )
   }
   let #(id, turn) = open_in(turns, messages, name)
   assert claim() == Ok(sessions.Claimed(turn, id, "task", 1, name))
+  support.crowd(turns, messages, name)
   let #(other, waiting) = open_in(turns, messages, name)
   let results =
     support.at_once([

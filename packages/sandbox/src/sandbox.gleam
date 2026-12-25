@@ -21,9 +21,12 @@ import sandbox/start_sandbox/handler as start_sandbox
 import sandbox/stop_idle/watch
 import sandbox/stop_sandbox/handler as stop_sandbox
 
+/// What runs the sandboxes. Built by `openshell` or `kubernetes`.
 pub type Driver =
   ports.Driver
 
+/// What a sandbox is now. `Changing` is on its way to another state; `Broken`
+/// comes back with `start`.
 pub type State {
   Absent
   Running
@@ -32,11 +35,27 @@ pub type State {
   Broken
 }
 
+/// What the command left behind. `extent` says whether the end of the text is
+/// missing.
 pub type Output {
   /// `text` holds standard output and errors together.
-  Output(text: String, exit_code: Int, timed_out: Bool, cut: Bool)
+  Output(text: String, exit_code: Int, ending: Ending, extent: Extent)
 }
 
+/// How a command came to its end.
+pub type Ending {
+  Exited
+  /// Its time was over.
+  TimedOut
+}
+
+/// Whether an output holds all that the command printed.
+pub type Extent {
+  Whole
+  Cut
+}
+
+/// Why nothing was done, or why nobody knows.
 pub type Refusal {
   InvalidName
   InvalidCommand
@@ -47,6 +66,17 @@ pub type Refusal {
   /// The start takes longer than usual. Ask again.
   NotReady
   Failed(detail: String)
+}
+
+/// Why there is no driver. A gateway that does not answer is no such failure.
+pub type OpenShellFailure {
+  ChannelNotOpened(ffi.GrpcOpenFailure)
+}
+
+/// For the log of a start that failed.
+pub fn openshell_failure_to_string(failure: OpenShellFailure) -> String {
+  let ChannelNotOpened(reason) = failure
+  ffi.grpc_open_failure_to_string(reason)
 }
 
 /// How often `start` looks at the state: about a minute, a quarter of a second
@@ -64,19 +94,17 @@ pub fn openshell(
   memory_mb memory_mb: Int,
   cpus cpus: Int,
   hosts hosts: List(Host),
-) -> Result(Driver, String) {
+) -> Result(Driver, OpenShellFailure) {
   let certificates =
     ffi.Certificates(
       authority: directory <> "/ca.crt",
       certificate: directory <> "/tls.crt",
       key: directory <> "/tls.key",
     )
-  use channel <- result.map(ffi.open_grpc(
-    name: "openshell",
-    host:,
-    port:,
-    certificates:,
-  ))
+  use channel <- result.map(
+    ffi.open_grpc(name: "openshell", host:, port:, certificates:)
+    |> result.map_error(ChannelNotOpened),
+  )
   openshell_driver.driver(
     channel,
     openshell_driver.Settings(image:, memory_mb:, cpus:, hosts:),
@@ -159,6 +187,8 @@ fn idle(outcome: watch.Report) -> List(Idle) {
   }
 }
 
+/// Returns when the sandbox takes commands, whatever state it was in. A new one
+/// gets an empty disk, any other keeps its files.
 pub fn start(driver: Driver, name name: String) -> Result(Nil, Refusal) {
   use refusal <- result.map_error(start_sandbox.handle(driver, name, looks:))
   case refusal {
@@ -195,6 +225,8 @@ pub fn awake(driver: Driver) -> Result(Int, Refusal) {
   |> result.map_error(driver_refusal)
 }
 
+/// What the sandbox is at this moment. A name that nobody has started is
+/// `Absent`.
 pub fn state(driver: Driver, name name: String) -> Result(State, Refusal) {
   case sandbox_state.handle(driver, name) {
     Ok(domain.Absent) -> Ok(Absent)
@@ -207,6 +239,8 @@ pub fn state(driver: Driver, name name: String) -> Result(State, Refusal) {
   }
 }
 
+/// Runs a text in bash. It is never repeated here: after `Unavailable` the
+/// command may have run.
 pub fn run(
   driver: Driver,
   name name: String,
@@ -214,8 +248,21 @@ pub fn run(
   seconds seconds: Int,
 ) -> Result(Output, Refusal) {
   case run_command.handle(driver, name, text: command, seconds:) {
-    Ok(domain.Output(text:, exit_code:, timed_out:, cut:)) ->
-      Ok(Output(text:, exit_code:, timed_out:, cut:))
+    Ok(domain.Output(text:, exit_code:, ending:, extent:)) ->
+      Ok(
+        Output(
+          text:,
+          exit_code:,
+          ending: case ending {
+            domain.Exited -> Exited
+            domain.TimedOut -> TimedOut
+          },
+          extent: case extent {
+            domain.Whole -> Whole
+            domain.Cut -> Cut
+          },
+        ),
+      )
     Error(run_command.InvalidName) -> Error(InvalidName)
     Error(run_command.InvalidCommand(_)) -> Error(InvalidCommand)
     Error(run_command.Driver(error)) -> Error(driver_refusal(error))
@@ -232,6 +279,7 @@ pub type Denial {
 pub type Seen =
   read_denials.Seen
 
+/// For the first look.
 pub fn nothing_seen() -> Seen {
   dict.new()
 }
@@ -261,21 +309,33 @@ fn driver_refusal(error: ports.DriverError) -> Refusal {
   }
 }
 
+/// A host that sandboxes may reach. Built by `hosts`.
 pub type Host =
   domain.Host
 
+/// The first name in the list that cannot be used, and why.
+pub type InvalidHost =
+  domain.InvalidHost
+
 /// Reads names of hosts with commas between them.
-pub fn hosts(text: String) -> Result(List(Host), Nil) {
+pub fn hosts(text: String) -> Result(List(Host), InvalidHost) {
   domain.hosts(text)
 }
 
+/// On which nodes the pods run and how they get their image.
 pub type Placement =
   manifest.Placement
 
+/// Any node, and an image that needs no secret.
 pub fn default_placement() -> Placement {
   manifest.defaults()
 }
 
-pub fn placement(text: String) -> Result(Placement, Nil) {
+/// Why a text is no placement.
+pub type InvalidPlacement =
+  manifest.InvalidPlacement
+
+/// Reads the JSON that the Helm chart writes. All four fields have to be there.
+pub fn placement(text: String) -> Result(Placement, InvalidPlacement) {
   manifest.placement(text)
 }

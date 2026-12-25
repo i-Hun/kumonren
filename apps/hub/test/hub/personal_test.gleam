@@ -7,13 +7,10 @@ import gleam/string
 import hub/answer
 import hub/config
 import hub/context.{Context}
-import hub/pages
-import hub/session_api
 import hub/support
 import identity
 import mcp_hub
 import sessions
-import wisp/simulate
 
 const url = "http://launcher:4001"
 
@@ -26,7 +23,7 @@ fn hub() -> context.Context {
       #("LAUNCHER_TOKEN", secret),
       ..support.settings()
     ])
-  let assert Ok(config) = config.read(dict.get(settings, _))
+  let assert Ok(config) = config.read(support.reader(settings))
   let ctx = context.build(support.database(), config, None)
   support.drain(ctx)
   Context(..ctx, claim_seconds: 900)
@@ -48,8 +45,8 @@ pub fn personal_claim_only_grants_the_local_sandbox_test() -> Nil {
   let #(_, body) = support.open_and_claim(ctx, support.fresh("s"))
   let signed = grant(ctx, body)
   assert signed.agent == "personal"
-  assert signed.tools == []
-  assert string.contains(body, "\"tools\":[]")
+  assert signed.tools == ["ask"]
+  assert string.contains(body, "\"tools\":[\"ask\"]")
   assert !string.contains(body, secret)
   let field = fn(name) {
     json.parse(body, decode.at(["sandbox", name], decode.string))
@@ -68,7 +65,7 @@ pub fn comparison_claim_has_no_sandbox_test() -> Nil {
   let #(_, body) = support.open_and_claim(reports, support.fresh("s"))
   let signed = grant(reports, body)
   assert signed.agent == "compare_reports"
-  assert signed.tools == [mcp_hub.read_tool]
+  assert signed.tools == [mcp_hub.read_tool, "ask"]
   assert string.contains(body, "\"sandbox\":null")
   let disabled = Context(..support.hub(ctx.db, None), reports: ["a", "b"])
   let #(_, plain) = support.open_and_claim(disabled, support.fresh("s"))
@@ -89,7 +86,7 @@ fn finish(
 
 const invalid = #(422, "{\"error\":\"invalid_answer\"}")
 
-pub fn personal_finish_stores_only_text_and_renders_it_safely_test() -> Nil {
+pub fn personal_finish_keeps_markup_as_plain_answer_text_test() -> Nil {
   let ctx = hub()
   let id = support.fresh("s")
   let turn = support.claimed(ctx, id)
@@ -111,17 +108,11 @@ pub fn personal_finish_stores_only_text_and_renders_it_safely_test() -> Nil {
   let assert #(200, _) = finish(ctx, turn, "{ \"text\" : \"<script>\\nnext\" }")
   assert support.states(ctx, id)
     == [sessions.Done("{\"text\":\"<script>\\nnext\"}", "")]
-  let html =
-    session_api.with_session(ctx, id, pages.session(
-      support.visit,
-      id,
-      "key",
-      support.nothing_shown(),
-      _,
-    ))
-    |> simulate.read_body
-  assert string.contains(html, "<pre>&lt;script&gt;\nnext</pre>")
-  assert !string.contains(html, "Cannot read citations")
+  let assert #(200, body) = support.read(ctx, id)
+  let stored = decode.at(["turn", "answer"], decode.string)
+  let assert Ok([stored]) =
+    json.parse(body, decode.at(["messages"], decode.list(stored)))
+  assert answer.personal(stored) == Ok("<script>\nnext")
 }
 
 pub fn comparison_finish_refuses_plain_text_test() -> Nil {
@@ -133,7 +124,8 @@ pub fn comparison_finish_refuses_plain_text_test() -> Nil {
 }
 
 pub fn personal_text_may_contain_json_but_not_two_text_fields_test() -> Nil {
-  assert answer.personal("{\"text\":\"a\",\"text\":\"b\"}") == Error(Nil)
+  assert answer.personal("{\"text\":\"a\",\"text\":\"b\"}")
+    == Error(answer.NotOneField)
   let value = "{\"text\":\"a\",\"text\":\"b\"}\\"
   let sent = json.object([#("text", json.string(value))]) |> json.to_string
   assert answer.personal(sent) == Ok(value)

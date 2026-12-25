@@ -10,19 +10,23 @@ import gleam/result
 import hub/api_caller.{type Caller}
 import hub/context.{type Context}
 import hub/cookies
+import hub/person_answers
 import hub/record
 import hub/reply
+import hub/sign_in
 import people.{type Person}
+import rights
 import wisp.{type Request, type Response}
 
 const target = "api"
 
+/// How a person signs in at this installation. It needs no sign-in.
 pub fn ways(_request: Request, context: Context) -> Response {
   let fields = case context.company {
     None -> [#("kind", json.string("token"))]
     Some(_) -> [
       #("kind", json.string("company")),
-      #("path", json.string("/login/company")),
+      #("path", json.string(sign_in.app_path)),
     ]
   }
   reply.ok(fields, 200)
@@ -66,27 +70,38 @@ fn start(request: Request, context: Context) -> Response {
   }
 }
 
-pub fn me(caller: Caller) -> Response {
+/// The person, whether they administer the company, and the form key for their
+/// next request. Whoever comes with the token needs no form key.
+pub fn me(context: Context, caller: Caller) -> Response {
+  let person = api_caller.person(caller)
   let form_key = case caller {
-    api_caller.TokenHolder -> None
+    api_caller.TokenHolder | api_caller.Program(..) -> None
     api_caller.Browser(visit:, ..) -> Some(visit.form_key)
   }
-  reply.ok(
-    [
-      #("person", person_json(api_caller.person(caller))),
-      #("form_key", json.nullable(form_key, json.string)),
-    ],
-    200,
-  )
+  case person_answers.is_administrator(rights.postgres(context.db), person.id) {
+    Error(refusal) -> person_answers.refused(refusal)
+    Ok(administrator) ->
+      reply.ok(
+        [
+          #("person", person_json(person)),
+          #("form_key", json.nullable(form_key, json.string)),
+          #("administrator", json.bool(administrator)),
+          // Without it there is no button to dictate.
+          #("dictation", json.bool(option.is_some(context.transcriber))),
+        ],
+        200,
+      )
+  }
 }
 
-/// Like the page, it needs no session that still lives and no provider: the form
-/// key comes from the cookie, and a repeat ends nothing twice.
+/// Sign-out needs no live session or provider: the form key comes from the
+/// cookie, and a repeat ends nothing twice.
 pub fn sign_out(request: Request, context: Context) -> Response {
   let ended = {
     use shown <- result.try(api_caller.shown(request, context, target))
     case shown {
-      api_caller.Token -> Error(api_caller.Refused(409, "no_browser_session"))
+      api_caller.Token | api_caller.Secret(_) ->
+        Error(api_caller.Refused(409, "no_browser_session"))
       api_caller.Cookie(cookie:) -> {
         use Nil <- result.try(api_caller.check_form_key(
           request,

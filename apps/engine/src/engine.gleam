@@ -8,6 +8,7 @@ import ffi
 import gleam/erlang/process
 import gleam/io
 import gleam/option.{None, Some}
+import gleam/otp/actor
 import gleam/otp/static_supervisor as supervisor
 import gleam/result
 import gleam/string
@@ -16,21 +17,42 @@ import metrics
 
 const drain_ms = 20_000
 
+/// Why the engine did not start.
+type StartFailure {
+  InvalidConfig(config.ConfigError)
+  GateNotRegistered
+  SignalNotTrapped(ffi.SignalFailure)
+  NotListening(actor.StartError)
+  WorkersNotStarted(actor.StartError)
+}
+
+fn start_failure_to_string(failure: StartFailure) -> String {
+  case failure {
+    InvalidConfig(error) -> config.describe(error)
+    GateNotRegistered -> "cannot register admission gate"
+    SignalNotTrapped(failure) -> ffi.signal_failure_to_string(failure)
+    NotListening(error) | WorkersNotStarted(error) -> string.inspect(error)
+  }
+}
+
+/// Serves turns until its workers have stopped, after a signal or a defect.
+/// Both end with exit status 1.
 pub fn main() -> Nil {
   logging.configure()
-  case config.load() |> result.map_error(config.describe) |> result.try(serve) {
-    Error(reason) -> panic as { "engine did not start: " <> reason }
+  case config.load() |> result.map_error(InvalidConfig) |> result.try(serve) {
+    Error(failure) ->
+      panic as { "engine did not start: " <> start_failure_to_string(failure) }
     Ok(Nil) -> ffi.halt(1)
   }
 }
 
-fn serve(config: config.Config) -> Result(Nil, String) {
+fn serve(config: config.Config) -> Result(Nil, StartFailure) {
   // A name is visible to every worker, including replacements and the linked
   // processes running a step. Closing it needs no worker to read its mailbox.
   let gate = process.new_name("engine_admission")
   use Nil <- result.try(
     process.register(process.self(), gate)
-    |> result.replace_error("cannot register admission gate"),
+    |> result.replace_error(GateNotRegistered),
   )
   use Nil <- result.try(
     ffi.on_sigterm(fn() {
@@ -40,7 +62,8 @@ fn serve(config: config.Config) -> Result(Nil, String) {
       let _ = process.unregister(gate)
       process.sleep(drain_ms)
       ffi.halt(1)
-    }),
+    })
+    |> result.map_error(SignalNotTrapped),
   )
   process.trap_exits(True)
   let draining = fn() { process.named(gate) == Error(Nil) }
@@ -49,7 +72,7 @@ fn serve(config: config.Config) -> Result(Nil, String) {
   use Nil <- result.try(listen(config, tally, draining))
   use tree <- result.map(
     workers.start(config, send, draining, observe.note(tally, _))
-    |> result.map_error(string.inspect),
+    |> result.map_error(WorkersNotStarted),
   )
   let reason =
     process.new_selector()
@@ -65,7 +88,7 @@ fn listen(
   config: config.Config,
   tally: metrics.Tally,
   draining: fn() -> Bool,
-) -> Result(Nil, String) {
+) -> Result(Nil, StartFailure) {
   let listener = fn(tree) {
     case config.metrics_port {
       Some(port) ->
@@ -86,5 +109,5 @@ fn listen(
   |> listener
   |> supervisor.start
   |> result.replace(Nil)
-  |> result.map_error(string.inspect)
+  |> result.map_error(NotListening)
 }

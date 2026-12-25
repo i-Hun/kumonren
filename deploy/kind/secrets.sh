@@ -6,6 +6,7 @@ create_secrets() {
   (
   secret() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
   password="$(secret)"
+  garage="$(secret)"
   kube apply -f - <<END
 apiVersion: v1
 kind: Namespace
@@ -24,6 +25,13 @@ stringData:
 apiVersion: v1
 kind: Secret
 metadata:
+  name: garage
+stringData:
+  KEY: $garage
+---
+apiVersion: v1
+kind: Secret
+metadata:
   name: kumonren
 stringData:
   DATABASE_URL: postgres://kumonren:$password@postgres:5432/kumonren
@@ -31,6 +39,13 @@ stringData:
   KUMONREN_ENGINE_TOKEN: $(secret)
   KUMONREN_TURN_KEY: $(secret)
   LAUNCHER_TOKEN: $(secret)
+  KUMONREN_S3_URL: "http://garage:3900"
+  KUMONREN_S3_REGION: "garage"
+  KUMONREN_S3_BUCKET: "kumonren"
+  KUMONREN_S3_ACCESS_KEY: "GK6b756d6f6e72656e2d67617261676531"
+  KUMONREN_S3_SECRET_KEY: $garage
+  KUMONREN_MCP_SECRET: $(secret)
+  KUMONREN_MCP_SESSION_KEY: $(secret)
   KUMONREN_MODEL_URL: "http://provider:8080/v1"
   KUMONREN_MODEL_KEY: $(secret)
   KUMONREN_MODEL_TIMEOUT_SECONDS: "30"

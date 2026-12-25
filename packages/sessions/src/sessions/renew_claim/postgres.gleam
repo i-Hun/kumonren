@@ -82,6 +82,8 @@ pub fn wait(
   release_within(tx, turn_id, number)
 }
 
+/// Lets an engine claim the turn again before its deadline. A turn that is not
+/// waiting stays as it is.
 pub fn wake(
   tx: pog.Connection,
   session_id: String,
@@ -107,6 +109,7 @@ pub fn wake(
   }
 }
 
+/// Every renewal is a transaction of its own.
 pub fn adapter(
   db: pog.Connection,
 ) -> fn(domain.Renew) -> Result(Nil, StoreError) {

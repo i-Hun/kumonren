@@ -93,7 +93,7 @@ fn ask(
   url: String,
   timeout_ms: Int,
   input: String,
-  show: Option(fn(String) -> Result(Nil, Nil)),
+  show: Option(fn(String) -> Result(Nil, ports.NotShown)),
 ) -> Result(domain.Answer, ports.Interrupted) {
   ask_with(url, timeout_ms, input, dict.new(), show)
 }
@@ -103,7 +103,7 @@ fn ask_with(
   timeout_ms: Int,
   input: String,
   images: Dict(String, ports.Image),
-  show: Option(fn(String) -> Result(Nil, Nil)),
+  show: Option(fn(String) -> Result(Nil, ports.NotShown)),
 ) -> Result(domain.Answer, ports.Interrupted) {
   let assert Ok(provider) =
     models.openai_provider(url:, key: "secret-key", timeout_ms:)
@@ -115,6 +115,7 @@ fn ask_with(
     images:,
     max_output_tokens: 100,
     show:,
+    cache_hints: False,
   ))
 }
 
@@ -459,6 +460,7 @@ pub fn a_watched_reply_is_shown_while_it_is_written_test() -> Nil {
         output: "{\"content\":\"Привет 😀\",\"reasoning\":\"\",\"tool_calls\":[],\"cut\":false}",
         input_tokens: 5,
         output_tokens: 7,
+        cache: domain.no_cache,
       )),
     )
   assert process.receive(shown, within: 0) == Ok(" 😀")
@@ -536,7 +538,7 @@ pub fn a_text_that_cannot_be_shown_does_not_cost_the_answer_test() -> Nil {
   let shown = process.new_subject()
   let show = fn(text) {
     process.send(shown, text)
-    Error(Nil)
+    Error(ports.NotShown)
   }
   let answers =
     in_background(fn() { ask(local(port), 5000, input, Some(show)) })

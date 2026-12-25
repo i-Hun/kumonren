@@ -2,8 +2,9 @@
 
 import gleam/erlang/process
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/string
+import hub/company_people
 import hub/context.{Context}
 import hub/mattermost/poller
 import hub/mattermost_support.{type Hub, type Person, Sent}
@@ -13,49 +14,6 @@ import mattermost
 import people
 import sessions
 
-fn session(hub: Hub, person: Person) -> String {
-  let assert Ok(id) =
-    hub.context.conversations.open(
-      person.id,
-      "mattermost",
-      support.fresh("unused"),
-    )
-  id
-}
-
-fn entries(hub: Hub, person: Person) -> List(sessions.Entry) {
-  let read = sessions.read_session(hub.context.turns, session(hub, person))
-  case read == Error(sessions.UnknownSession) {
-    True -> []
-    False -> {
-      let assert Ok(entries) = read
-      entries
-    }
-  }
-}
-
-/// The engine takes the turn of this message.
-fn claim(hub: Hub, text: String) -> support.Turn {
-  let #(key, body) = support.claim_until(hub.context, text, 1000)
-  support.Turn(
-    id: support.text_of(body, "turn_id"),
-    token: support.text_of(body, "token"),
-    claim_key: key,
-  )
-}
-
-fn finish(hub: Hub, turn: support.Turn) -> Nil {
-  let assert Ok(_) =
-    sessions.complete_turn(
-      hub.context.turns,
-      turn_id: turn.id,
-      claim_number: 1,
-      answer: "{\"text\":\"the answer\"}",
-      private_draft: "the draft",
-    )
-  Nil
-}
-
 pub fn an_unlinked_account_is_refused_and_opens_no_turn_test() -> Nil {
   use hub <- mattermost_support.hub
   let person = mattermost_support.person()
@@ -63,8 +21,8 @@ pub fn an_unlinked_account_is_refused_and_opens_no_turn_test() -> Nil {
   mattermost_support.pass(hub, person, [hello])
   let assert [reply] = mattermost_support.said(hub, person)
   assert string.contains(reply, "not linked")
-  assert string.contains(reply, "/mattermost")
-  assert entries(hub, person) == []
+  assert string.contains(reply, "/app/mattermost")
+  assert mattermost_support.entries(hub, person) == []
   mattermost_support.pass(hub, person, [hello])
   assert mattermost_support.said(hub, person) == []
 }
@@ -84,7 +42,7 @@ pub fn a_link_code_links_the_account_test() -> Nil {
   ])
   let assert [again] = mattermost_support.said(hub, person)
   assert string.contains(again, "expired")
-  assert entries(hub, person) == []
+  assert mattermost_support.entries(hub, person) == []
 }
 
 pub fn a_person_who_left_is_refused_test() -> Nil {
@@ -102,7 +60,24 @@ pub fn a_person_who_left_is_refused_test() -> Nil {
   ])
   let assert [reply] = mattermost_support.said(gone, person)
   assert string.contains(reply, "access")
-  assert entries(hub, person) == []
+  assert mattermost_support.entries(hub, person) == []
+}
+
+/// With the real answer of `people`.
+pub fn a_person_who_waits_for_approval_is_refused_test() -> Nil {
+  use hub <- mattermost_support.hub
+  let id = company_people.waiting(hub.db, "Ada").id
+  let person = mattermost_support.Person(..mattermost_support.person(), id:)
+  mattermost_support.link(hub, person.account, id)
+  let background = people.background(people.postgres(hub.db), None)
+  let context = Context(..hub.context, may_start: background.may_start)
+  let hub = mattermost_support.Hub(..hub, context:)
+  mattermost_support.pass(hub, person, [
+    mattermost_support.post(person, "hello"),
+  ])
+  let assert [reply] = mattermost_support.said(hub, person)
+  assert string.contains(reply, "access")
+  assert mattermost_support.entries(hub, person) == []
 }
 
 pub fn a_message_opens_a_turn_of_the_person_and_gets_its_answer_once_test() -> Nil {
@@ -111,17 +86,17 @@ pub fn a_message_opens_a_turn_of_the_person_and_gets_its_answer_once_test() -> N
   let text = support.fresh("question")
   let question = mattermost_support.post(person, text)
   mattermost_support.pass(hub, person, [question])
-  let assert [entry] = entries(hub, person)
+  let assert [entry] = mattermost_support.entries(hub, person)
   assert entry.text == text
   assert mattermost_support.said(hub, person) == []
-  finish(hub, claim(hub, text))
+  mattermost_support.finish(hub, mattermost_support.claim(hub, text))
   mattermost_support.pass(hub, person, [question])
   let assert [result] = mattermost_support.said(hub, person)
   assert string.contains(result, "the answer")
   assert string.contains(result, "the draft")
   mattermost_support.pass(hub, person, [question])
   assert mattermost_support.said(hub, person) == []
-  assert list.length(entries(hub, person)) == 1
+  assert list.length(mattermost_support.entries(hub, person)) == 1
 }
 
 pub fn a_crash_between_accept_and_store_opens_no_second_turn_test() -> Nil {
@@ -130,13 +105,13 @@ pub fn a_crash_between_accept_and_store_opens_no_second_turn_test() -> Nil {
   let question = mattermost_support.post(person, support.fresh("question"))
   let assert Ok(_) =
     hub.context.accept_message(
-      session(hub, person),
+      mattermost_support.session(hub, person),
       "mm-" <> question.id,
       question.message,
       person.id,
     )
   mattermost_support.pass(hub, person, [question])
-  assert list.length(entries(hub, person)) == 1
+  assert list.length(mattermost_support.entries(hub, person)) == 1
   assert mattermost.is_handled(hub.store, question.id) == Ok(True)
 }
 
@@ -146,7 +121,7 @@ pub fn a_retryable_refusal_keeps_the_post_and_the_order_test() -> Nil {
   let busy =
     mattermost_support.Hub(
       ..hub,
-      context: Context(..hub.context, accept_message: fn(_, _, _, _) {
+      context: Context(..hub.context, accept_with_choice: fn(_, _, _, _, _) {
         Error(sessions.TryAgain)
       }),
     )
@@ -160,8 +135,8 @@ pub fn a_retryable_refusal_keeps_the_post_and_the_order_test() -> Nil {
   assert mattermost.is_handled(hub.store, first.id) == Ok(False)
   assert mattermost.cursor(hub.store, person.channel.id) == Ok(0)
   mattermost_support.pass(hub, person, [second, first])
-  assert list.map(entries(hub, person), fn(entry) { entry.text })
-    == ["first", "second"]
+  let entries = mattermost_support.entries(hub, person)
+  assert list.map(entries, fn(entry) { entry.text }) == ["first", "second"]
 }
 
 pub fn a_final_refusal_is_answered_and_handled_test() -> Nil {
@@ -209,7 +184,7 @@ pub fn channels_that_others_see_are_never_read_or_written_test() -> Nil {
       list.contains(ids, sent.channel)
     })
     == []
-  assert entries(hub, person) == []
+  assert mattermost_support.entries(hub, person) == []
 }
 
 pub fn a_post_of_another_account_or_of_the_system_is_ignored_test() -> Nil {
@@ -232,7 +207,7 @@ pub fn a_post_of_another_account_or_of_the_system_is_ignored_test() -> Nil {
   ]
   mattermost_support.pass(hub, person, posts)
   assert mattermost_support.said(hub, person) == []
-  assert entries(hub, person) == []
+  assert mattermost_support.entries(hub, person) == []
 }
 
 pub fn a_result_that_was_not_posted_is_posted_later_test() -> Nil {
@@ -241,10 +216,10 @@ pub fn a_result_that_was_not_posted_is_posted_later_test() -> Nil {
   let text = support.fresh("question")
   let question = mattermost_support.post(person, text)
   mattermost_support.pass(hub, person, [question])
-  finish(hub, claim(hub, text))
+  mattermost_support.finish(hub, mattermost_support.claim(hub, text))
   poller.pass(
     mattermost_support.with_mattermost(hub, [person.channel], [], fn(_, _) {
-      Error("status 500")
+      Error(mattermost.refused(500))
     }),
   )
   mattermost_support.pass(hub, person, [])
@@ -263,8 +238,9 @@ pub fn a_result_is_not_delivered_after_unlink_or_relink_test() -> Nil {
   mattermost_support.pass(hub, relinked, [
     mattermost_support.post(relinked, second),
   ])
-  let turns = [claim(hub, first), claim(hub, second)]
-  list.each(turns, finish(hub, _))
+  [first, second]
+  |> list.map(mattermost_support.claim(hub, _))
+  |> list.each(mattermost_support.finish(hub, _))
   let assert Ok(Nil) = mattermost.unlink(hub.store, unlinked.id)
   mattermost_support.link(hub, relinked.account, support.fresh("other"))
   mattermost_support.pass(hub, unlinked, [])
@@ -283,7 +259,7 @@ pub fn a_stopped_turn_is_reported_test() -> Nil {
   let person = mattermost_support.linked(hub)
   let text = support.fresh("question")
   mattermost_support.pass(hub, person, [mattermost_support.post(person, text)])
-  let turn = claim(hub, text)
+  let turn = mattermost_support.claim(hub, text)
   let assert Ok(_) =
     sessions.fail_turn(
       hub.context.turns,
@@ -300,7 +276,7 @@ fn asked(hub: Hub) -> #(Person, support.Turn, String) {
   let person = mattermost_support.linked(hub)
   let text = support.fresh("question")
   mattermost_support.pass(hub, person, [mattermost_support.post(person, text)])
-  let turn = claim(hub, text)
+  let turn = mattermost_support.claim(hub, text)
   let assert #(200, _) =
     send_support.send(hub.context, turn, "c1", send_support.arguments)
   let assert #(200, _) = send_support.wait(hub.context, turn)
@@ -327,7 +303,7 @@ pub fn the_answer_from_mattermost_is_the_record_that_the_web_sees_test() -> Nil 
   assert mattermost_support.answer_web(
       hub,
       person.id,
-      session(hub, person),
+      mattermost_support.session(hub, person),
       turn.id,
       card,
       "deny",
@@ -338,7 +314,7 @@ pub fn the_answer_from_mattermost_is_the_record_that_the_web_sees_test() -> Nil 
   ])
   let assert [again] = mattermost_support.said(hub, person)
   assert string.contains(again, "already answered")
-  assert entries(hub, person) |> list.length == 1
+  assert mattermost_support.entries(hub, person) |> list.length == 1
 }
 
 pub fn the_web_answers_first_and_mattermost_is_too_late_test() -> Nil {
@@ -348,7 +324,7 @@ pub fn the_web_answers_first_and_mattermost_is_too_late_test() -> Nil {
   assert mattermost_support.answer_web(
       hub,
       person.id,
-      session(hub, person),
+      mattermost_support.session(hub, person),
       turn.id,
       card,
       "deny",

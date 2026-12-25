@@ -24,6 +24,8 @@ import hub/task_answer.{
 }
 import hub/turn_access
 import identity
+import people.{type Person}
+import task_assignments
 import tasks
 import wisp.{type Request, type Response}
 
@@ -42,6 +44,8 @@ type Wanted {
   )
 }
 
+/// The route of the `tasks` tool. An agent of a team has no board and is
+/// refused.
 pub fn call(request: Request, context: Context, turn_id: String) -> Response {
   use _ <- turn_access.require_turn(request, context, turn_id)
   use key <- turn_access.require_key(request)
@@ -56,7 +60,7 @@ pub fn call(request: Request, context: Context, turn_id: String) -> Response {
         refused()
         reply.problem("tool_denied", 403)
       })
-      use owner <- access.require_own_agent(context, grant.session_id, refused)
+      use owner <- require_own_agent(context, grant.session_id, refused)
       Call(context:, grant:, key:, board_id: board_of(owner))
       |> act(wanted)
       |> task_answer.respond
@@ -65,8 +69,13 @@ pub fn call(request: Request, context: Context, turn_id: String) -> Response {
 }
 
 /// The board of a signed-in person.
-pub fn board(context: Context, person_id: String) -> Response {
-  tasks.list(context.tasks, board_id: board_of(person_id))
+pub fn board(
+  _request: Request,
+  context: Context,
+  person: Person,
+  _values: List(String),
+) -> Response {
+  tasks.list(context.tasks, board_id: board_of(person.id))
   |> result.map(All)
   |> result.map_error(Refused)
   |> task_answer.respond
@@ -145,7 +154,7 @@ fn add(call: Call, wanted: Wanted) -> Result(tasks.Task, Problem) {
       task_id: id,
       title: wanted.title,
       body: wanted.body,
-      review_required: False,
+      acceptance: task_assignments.no_review,
       parents: [],
       assignee: None,
     )
@@ -363,4 +372,22 @@ fn drop(call: Call, task_id: String) -> Result(tasks.Task, Problem) {
     |> task_answer.refusable,
   )
   get(call, task_id)
+}
+
+/// For what belongs to the person's own agent, as their board: a turn of a team
+/// agent may neither read nor change it. `next` gets the owner.
+fn require_own_agent(
+  context: Context,
+  session_id: String,
+  refused: fn() -> Nil,
+  next: fn(String) -> Response,
+) -> Response {
+  case access.team(context, session_id), access.owner_of(context, session_id) {
+    Ok(Some(_)), _ -> {
+      refused()
+      reply.problem("tool_denied", 403)
+    }
+    Ok(None), Ok(owner) -> next(owner)
+    _, _ -> reply.problem("try_again", 503)
+  }
 }

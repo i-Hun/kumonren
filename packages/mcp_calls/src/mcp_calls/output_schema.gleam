@@ -12,6 +12,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 
+/// A JSON schema that this module can fully obey. Only `decoder` builds one.
 pub opaque type Schema {
   Schema(
     kinds: List(Kind),
@@ -131,6 +132,7 @@ pub opaque type Value {
   Items(List(Value))
 }
 
+/// Takes any JSON.
 pub fn value() -> Decoder(Value) {
   use <- decode.recursive
   let single = {
@@ -141,6 +143,19 @@ pub fn value() -> Decoder(Value) {
     decode.map(decode.list(value()), Items),
     decode.map(decode.dict(decode.string, value()), Fields),
   ])
+}
+
+/// The value as it came, with sorted keys.
+pub fn to_json(value: Value) -> Json {
+  case value {
+    Scalar(json:, ..) -> json
+    Items(values) -> json.preprocessed_array(list.map(values, to_json))
+    Fields(fields) ->
+      dict.map_values(fields, fn(_, value) { to_json(value) })
+      |> dict.to_list
+      |> list.sort(fn(a, b) { string.compare(a.0, b.0) })
+      |> json.object
+  }
 }
 
 fn scalar() -> Decoder(#(List(Kind), Json)) {
@@ -173,11 +188,27 @@ fn null() -> Decoder(Nil) {
 /// digits, and the gateway does not look into a text.
 const text_limit = 262_144
 
+/// What the model gets of an answer.
 pub type Shown {
-  /// `left_out` says that there was more.
-  Shown(text: String, left_out: Bool)
+  Shown(text: String, extent: Extent)
   /// Nothing in the answer is what the schema describes.
   Hidden
+}
+
+/// Whether something of an answer is not shown.
+pub type Extent {
+  Complete
+  Partial
+}
+
+/// Why the model may not see a value.
+type NotShown {
+  TextTooLong
+  NotJson(error: json.DecodeError)
+  NotInEnum
+  OtherType
+  FieldAbsent(name: String)
+  ItemsNotDescribed
 }
 
 /// What the model may see of an answer. `structured` counts; without one the
@@ -189,58 +220,70 @@ pub fn show(
   text text: String,
 ) -> Shown {
   let plain = schema.kinds == [Text] && schema.only == None
-  use <- bool.guard(plain, Shown(text:, left_out: False))
+  use <- bool.guard(plain, Shown(text:, extent: Complete))
   let answer = case structured {
     Some(value) -> Ok(value)
     None ->
       case bit_array.byte_size(<<text:utf8>>) > text_limit {
-        True -> Error(Nil)
-        False -> json.parse(text, value()) |> result.replace_error(Nil)
+        True -> Error(TextTooLong)
+        False -> json.parse(text, value()) |> result.map_error(NotJson)
       }
   }
-  case result.try(answer, allowed(schema, _)) {
-    Ok(#(json, left_out)) -> Shown(text: json.to_string(json), left_out:)
-    Error(Nil) -> Hidden
-  }
+  result.try(answer, allowed(schema, _))
+  |> result.map(fn(part) { Shown(json.to_string(part.0), extent: part.1) })
+  |> result.unwrap(Hidden)
 }
 
-/// The allowed part of a value and whether there was more, or an error when the
-/// value is not one that the schema describes.
-fn allowed(schema: Schema, value: Value) -> Result(#(Json, Bool), Nil) {
+/// The allowed part of a value and whether that is all of it, or an error when
+/// the value is not one that the schema describes.
+fn allowed(schema: Schema, value: Value) -> Result(#(Json, Extent), NotShown) {
   case value, schema.only {
     Scalar(kinds:, json:), only -> {
       let listed = case only {
         Some(values) -> list.contains(values, json.to_string(json))
         None -> True
       }
-      case listed && list.any(kinds, list.contains(schema.kinds, _)) {
-        True -> Ok(#(json, False))
-        False -> Error(Nil)
-      }
+      use <- bool.guard(!listed, Error(NotInEnum))
+      let described = list.any(kinds, list.contains(schema.kinds, _))
+      use <- bool.guard(!described, Error(OtherType))
+      Ok(#(json, Complete))
     }
     // An `enum` names no objects and no arrays.
-    Fields(_), Some(_) | Items(_), Some(_) -> Error(Nil)
+    Fields(_), Some(_) | Items(_), Some(_) -> Error(NotInEnum)
     Fields(fields), None -> {
-      use <- bool.guard(!list.contains(schema.kinds, Object), Error(Nil))
+      use <- bool.guard(!list.contains(schema.kinds, Object), Error(OtherType))
       let shown =
         dict.to_list(schema.properties)
         |> list.sort(fn(a, b) { string.compare(a.0, b.0) })
         |> list.filter_map(fn(property) {
-          use value <- result.try(dict.get(fields, property.0))
-          use #(json, left_out) <- result.map(allowed(property.1, value))
-          #(#(property.0, json), left_out)
+          use value <- result.try(
+            dict.get(fields, property.0)
+            |> result.replace_error(FieldAbsent(property.0)),
+          )
+          use #(json, extent) <- result.map(allowed(property.1, value))
+          #(#(property.0, json), extent)
         })
-      let left_out = list.length(shown) < dict.size(fields)
+      let extent =
+        extent(dict.size(fields), shown: list.map(shown, fn(field) { field.1 }))
       let json = json.object(list.map(shown, fn(field) { field.0 }))
-      Ok(#(json, left_out || list.any(shown, fn(field) { field.1 })))
+      Ok(#(json, extent))
     }
     Items(values), None -> {
-      use <- bool.guard(!list.contains(schema.kinds, Array), Error(Nil))
-      use items <- result.map(option.to_result(schema.items, Nil))
+      use <- bool.guard(!list.contains(schema.kinds, Array), Error(OtherType))
+      use items <- result.map(option.to_result(schema.items, ItemsNotDescribed))
       let shown = list.filter_map(values, allowed(items, _))
-      let left_out = list.length(shown) < list.length(values)
+      let extent =
+        extent(list.length(values), shown: list.map(shown, fn(item) { item.1 }))
       let json = json.preprocessed_array(list.map(shown, fn(item) { item.0 }))
-      #(json, left_out || list.any(shown, fn(item) { item.1 }))
+      #(json, extent)
     }
+  }
+}
+
+/// Of a value with so many parts, when these are the shown ones.
+fn extent(parts: Int, shown shown: List(Extent)) -> Extent {
+  case list.length(shown) < parts || list.contains(shown, Partial) {
+    True -> Partial
+    False -> Complete
   }
 }

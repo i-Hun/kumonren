@@ -17,6 +17,8 @@ import gleam/string
 
 const pause_ms = 1000
 
+/// One worker for each turn that may run at once. The tree ends when all of
+/// them have drained.
 pub fn start(
   config: Config,
   send: Send,
@@ -61,7 +63,7 @@ fn serve(
               send,
               claimed,
               pause_ms,
-              finish_batches: config.finish_batches,
+              steer_policy: config.steer_policy,
               draining:,
             )
           note(observe.Ended(end))

@@ -1,8 +1,10 @@
 -- Turns by what happens to them now: the running ones and those that ended in
 -- the last 15 minutes, so the history is not read. A turn is queued when no
--- engine holds it and one may take it; its age counts from the moment it became
--- free. A free turn that no engine may take is blocked: the rules are those of
--- claim_turn/sql/take_waiting_turn.sql. Without sandboxes $1 is false.
+-- engine holds it and one would take it now; its age counts from the moment it
+-- became free. A free turn that no engine may take is blocked. The rules and the
+-- choice of the sandbox are those of claim_turn/sql/take_waiting_turn.sql:
+-- without sandboxes $1 is false, and $2 turns of a person may work beside the
+-- disk that is busy.
 with turns as (
   select
     case
@@ -10,31 +12,53 @@ with turns as (
       when t.stop_requested_at is not null
         or (t.claim_key is not null and t.lease_expires_at > clock_timestamp())
         then 'claimed'
-      -- A turn that began in a sandbox needs sandboxes.
       when ($1::bool or t.sandbox_name = ''
           or (t.sandbox_name is null and t.claim_key is null))
         and (not $1::bool or t.sandbox_name = '' or not exists (
           select 1 from sessions.sandbox_operation pending
-          where pending.sandbox_name = coalesce(t.sandbox_name, s.sandbox_name)
+          where pending.sandbox_name = chosen.name
             and pending.finished_at is null
             and pending.turn_id <> t.turn_id
         ))
         and (not $1::bool or t.sandbox_name = '' or not exists (
           select 1 from sessions.turn busy
           where busy.state = 'running' and busy.turn_id <> t.turn_id
-            and (busy.sandbox_name = coalesce(t.sandbox_name, s.sandbox_name)
-              or (coalesce(t.sandbox_name, s.sandbox_name) = 'local'
+            and (busy.sandbox_name = chosen.name
+              or (chosen.name = 'local'
                 and busy.sandbox_name is null and busy.claim_key is not null
                 and busy.waiting_until is null
                 and (t.claim_key is null
                   or busy.lease_expires_at > clock_timestamp())))
         ))
+        and (chosen.name <> sessions.turn_sandbox(t.turn_id)
+          or s.sandbox_name = ':turn'
+          or sessions.turns_beside(s.sandbox_name, t.turn_id) < $2::int)
         then 'queued'
       else 'blocked'
     end as phase,
     greatest(t.created_at, t.lease_expires_at, t.waiting_until) as free_since
   from sessions.turn t
   join sessions.session s on s.session_id = t.session_id
+  cross join lateral (
+    select case
+      when not $1::bool then ''
+      when t.sandbox_name is null and t.claim_key is null
+        and exists (
+          select 1 from sessions.turn busy
+          where busy.sandbox_name = s.sandbox_name and busy.sandbox_name <> ''
+            and busy.state = 'running' and busy.turn_id <> t.turn_id
+        )
+        and not exists (
+          select 1 from sessions.turn earlier
+          join sessions.sandbox_operation used on used.turn_id = earlier.turn_id
+          where earlier.session_id = t.session_id
+            and used.sandbox_name = s.sandbox_name and used.action = 'command'
+        )
+      then sessions.turn_sandbox(t.turn_id)
+      else coalesce(t.sandbox_name, s.sandbox_name)
+    end as name
+    offset 0
+  ) chosen
   where t.state = 'running'
   union all
   -- now() and not clock_timestamp(): only a stable time can use the index.

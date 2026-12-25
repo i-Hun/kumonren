@@ -43,6 +43,13 @@ pub fn post(
   support.post(path, support.access_token, key, body)
 }
 
+pub fn switch_model(path: String) -> Request {
+  post(path, "switch", [
+    #("text", json.string("Hello")),
+    #("model", json.string("another")),
+  ])
+}
+
 pub fn without_token(request: Request) -> Request {
   simulate.header(request, "authorization", "Bearer wrong")
 }
@@ -50,4 +57,15 @@ pub fn without_token(request: Request) -> Request {
 pub fn raw(request: Request, text: String) -> Request {
   simulate.string_body(request, text)
   |> simulate.header("content-type", "application/json")
+}
+
+/// A message with so many files that the conversation does not have.
+pub fn with_unknown_file(path: String, count: Int) -> Request {
+  let ids =
+    list.repeat(Nil, count)
+    |> list.index_map(fn(_, index) { "file-" <> int.to_string(index) })
+  post(path, "r-3", [
+    #("text", json.string("Hello")),
+    #("files", json.array(ids, json.string)),
+  ])
 }

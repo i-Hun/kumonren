@@ -2,10 +2,11 @@
 //// tests pass a fake, the application passes an adapter.
 
 import gleam/option.{type Option}
-import mcp_hub/catalog.{type Entry}
+import mcp_hub/catalog.{type Entry, type Mode, type Switch}
 import mcp_hub/domain
-import mcp_hub/vault.{type Sealed, type Vault}
+import mcp_hub/vault.{type Owner, type Sealed, type Vault}
 
+/// Why the store did not do a step.
 pub type StoreError {
   /// Not stored, or unknown. Safe to repeat the same request.
   StoreUnavailable
@@ -26,6 +27,8 @@ pub type Read {
   Read(name: String, sha256: String, content: String)
 }
 
+/// `add` gets name, digest and body, `read` the name and the turn, which is
+/// then recorded as a reader.
 pub type DocumentStore {
   DocumentStore(
     add: fn(String, String, String) -> Result(domain.Stored, StoreError),
@@ -45,27 +48,49 @@ pub type CallError {
   CallDefect(detail: String)
 }
 
+/// Whether a call may be sent, as far as people have a say in it.
+pub type Approval {
+  /// Nobody has to allow the call, or a person did.
+  Approved
+  NotApproved
+}
+
 /// What a decision about one call asks.
 pub type Calls {
   Calls(
-    /// The scopes whose records the holder of a token may use now.
-    scopes: fn(String) -> Result(List(String), CallError),
+    /// For whom the holder of a token works now, and the scopes whose records may
+    /// be used. The agent of a team works for the person who asked it.
+    caller: fn(String) -> Result(#(String, List(String)), CallError),
     catalog: Catalog,
     keys: Keys,
-    /// Whether nobody has to allow the call with these `params` of a tool, by its
-    /// reference, or a person did; their yes is used up with that. The last
-    /// value says that the tool asks now. A person who was asked decides also
-    /// when it asks no more.
-    approve: fn(String, String, String, Bool) -> Result(Bool, CallError),
+    /// Gets the token, the reference of the tool, the `params` and the mode of
+    /// the tool now. It uses up the yes of a person. A person who was asked
+    /// decides also when the tool asks no more.
+    approve: fn(String, String, String, Mode) -> Result(Approval, CallError),
   )
 }
 
+/// Why a text did not become the version in use.
 pub type PublishError {
   /// The name belongs to a server of another scope.
   ServerNameTaken
   /// The registry holds something that whoever publishes has to settle.
   PublishBlocked(problem: String)
   PublishRefused(StoreError)
+}
+
+/// The number of the version in use.
+pub type Published {
+  NewVersion(Int)
+  SameVersion(Int)
+}
+
+/// Whether a server could be switched.
+pub type Switched {
+  /// It is so now, or was before.
+  Switched
+  /// This scope has no such server.
+  NoServer
 }
 
 /// The servers of the installation and their published texts.
@@ -75,27 +100,73 @@ pub type Catalog {
     entries: fn() -> Result(List(Entry), StoreError),
     /// The text in use, or nothing when none was published.
     body: fn(Entry) -> Result(Option(String), StoreError),
-    /// The number of the version, and whether it is a new one.
-    publish: fn(Entry, String, String) -> Result(#(Int, Bool), PublishError),
-    /// Whether this scope has such a server. Who did it comes last.
-    switch: fn(Entry, Bool, String) -> Result(Bool, StoreError),
+    publish: fn(Entry, String, String) -> Result(Published, PublishError),
+    /// Who did it comes last.
+    switch: fn(Entry, Switch, String) -> Result(Switched, StoreError),
     /// Whether this tool of a server, named last, is there for whoever asks.
     offers: fn(String, String) -> Bool,
+    /// Whether a person is asked about a tool whose text says so. It gets the mode
+    /// in the text: `Ask` or `AskAlone`.
+    asks: fn(Mode) -> Bool,
     /// For a restored database: a server may have been switched off since the
     /// backup. How many were on. The installation did it.
     switch_all_off: fn() -> Result(Int, StoreError),
   )
 }
 
-/// The encrypted keys of servers, one for a server.
+/// Whether there was a key to forget.
+pub type KeyRemoval {
+  KeyForgotten
+  NoKey
+}
+
+/// Why a provider gave no key.
+pub type ProviderError {
+  /// The code or the refresh token is not good any more.
+  GrantOver
+  /// No answer. Nobody knows what became of the request.
+  ProviderSilent
+  /// Its answer does not fit our settings. Repeating will not help.
+  ProviderBroken(detail: String)
+}
+
+/// Whether a key of a person has to be renewed.
+pub type Age {
+  Fresh
+  /// Too old, and nobody else asks for the next one now.
+  Old
+  /// Too old, and somebody else asks.
+  Asked
+  /// This one is not kept any more.
+  Replaced
+}
+
+/// The encrypted keys of servers: one for everybody, and one for each person.
 pub type Keys {
   Keys(
     /// Opens and closes them.
     vault: Vault,
-    find: fn(String) -> Result(Option(Sealed), StoreError),
-    /// Replaces the last one. Who did it comes last.
-    keep: fn(Sealed, Entry, String) -> Result(Nil, StoreError),
-    /// Whether there was one for a server of this scope.
-    forget: fn(Entry, String) -> Result(Bool, StoreError),
+    /// Sends a form to the token endpoint of a provider, once, and gives the body
+    /// of a success.
+    ask: fn(String, List(#(String, String))) -> Result(String, ProviderError),
+    /// The key of this server and this owner.
+    find: fn(String, Owner) -> Result(Option(Sealed), StoreError),
+    /// The servers for which this person has a key, with the address it is for.
+    connected: fn(String) -> Result(List(#(String, String)), StoreError),
+    /// The servers that this person disconnected and has not connected since.
+    left: fn(String) -> Result(List(String), StoreError),
+    /// Replaces the last one of the same owner. The number is for how many seconds
+    /// it holds, if anybody knows. Who did it comes last.
+    keep: fn(Sealed, Option(Int), Entry, String) -> Result(Nil, StoreError),
+    /// After `Old` everybody else gets `Asked` for half a minute.
+    age: fn(Sealed) -> Result(Age, StoreError),
+    /// Half a second.
+    pause: fn() -> Nil,
+    /// Puts the second in the place of the first, which must still be there.
+    renew: fn(Sealed, Sealed, Option(Int)) -> Result(Bool, StoreError),
+    /// Forgets this key of a person, which the provider does not take any more.
+    drop: fn(Sealed) -> Result(Nil, StoreError),
+    /// The shared one, of a server of this scope. Who did it comes last.
+    forget: fn(Entry, String) -> Result(KeyRemoval, StoreError),
   )
 }

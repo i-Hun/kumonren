@@ -6,12 +6,15 @@ import gleam/erlang/process
 import gleam/int
 import gleam/json.{type Json}
 import gleam/list
-import gleam/option.{None}
+import gleam/option.{None, Some}
 import gleam/string
 import history
 import hub/context.{type Context, Context}
+import hub/context_plan
+import hub/handoff
 import hub/history_wire
 import hub/support.{type Turn}
+import models
 import storage
 
 const claim_lost = #(409, "{\"error\":\"claim_lost\"}")
@@ -86,7 +89,7 @@ fn journal(context: Context, turn: Turn) -> String {
 }
 
 fn prepare(context: Context, turn: Turn) -> #(Int, String) {
-  ask(context, turn, "context", "c", [#("tools_bytes", json.int(100))])
+  ask(context, turn, "context", "c", [#("tools_bytes", json.int(2))])
 }
 
 fn new_turn() -> #(Context, Turn) {
@@ -356,7 +359,36 @@ pub fn a_long_history_is_summarised_and_the_open_call_stays_test() -> Nil {
   assert record(context, turn, "s", [summary(2, "cut")])
     == error(409, "unsafe_cut")
   assert record(context, turn, "s", [summary(through, "eight reads")])
-    == recorded
+    == error(409, "unsafe_cut")
+  let provider =
+    models.provider(fn(_) {
+      Ok(models.Answer(
+        support.model,
+        "{\"content\":\"eight reads\",\"tool_calls\":[]}",
+        100,
+        10,
+        0,
+        0,
+      ))
+    })
+  let context = Context(..context, provider: Some(provider))
+  let assert Ok(history.Summarize(cut, source, tokens, _)) =
+    context_plan.plan(context, turn.id, 2)
+  assert cut == through
+  let key = "summary-" <> int.to_string(cut)
+  let input = handoff.cold(source, tokens, "[]")
+  let assert #(200, paid) =
+    ask(
+      context,
+      turn,
+      "model-calls",
+      key,
+      support.model_body_with(support.model, input),
+    )
+  let text = support.text_of(support.text_of(paid, "output"), "content")
+  assert record(context, turn, key, [summary(through, text)]) == recorded
+  assert record(context, turn, key, [summary(through, "forged")])
+    == error(409, "unsafe_cut")
   let assert #(200, body) = prepare(context, turn)
   assert state(body) == "ready"
   assert string.contains(body, "Summary of the earlier work:\\neight reads")

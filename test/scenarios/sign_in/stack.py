@@ -18,12 +18,13 @@ HERE = Path(__file__).resolve().parent
 COMPOSE = HERE.parents[2] / "deploy/compose/compose.yaml"
 HUB_PORT = int(os.environ.get("SCENARIO_HUB_PORT", "4320"))
 KEYCLOAK_PORT = int(os.environ.get("SCENARIO_KEYCLOAK_PORT", "4321"))
+SERVERS_PORT = int(os.environ.get("SCENARIO_SERVERS_PORT", "4323"))
 HUB = "https://hub.test"
 KEYCLOAK = f"https://keycloak.test:{KEYCLOAK_PORT}"
 SECRETS = (
     "POSTGRES_PASSWORD", "KUMONREN_TOKEN", "LAUNCHER_TOKEN", "KUMONREN_ENGINE_TOKEN",
     "KUMONREN_TURN_KEY", "KUMONREN_MODEL_KEY", "KUMONREN_MCP_SECRET",
-    "KUMONREN_MCP_SESSION_KEY", "KUMONREN_OIDC_CLIENT_SECRET",
+    "KUMONREN_MCP_SESSION_KEY", "KUMONREN_GARAGE_KEY", "KUMONREN_OIDC_CLIENT_SECRET",
     "KUMONREN_GRANT_SECRET", "KUMONREN_MATTERMOST_TOKEN", "SCENARIO_ADMIN_PASSWORD",
 )
 MODEL = {
@@ -32,8 +33,9 @@ MODEL = {
     "KUMONREN_INPUT_PRICE": "1", "KUMONREN_OUTPUT_PRICE": "1",
     "KUMONREN_MAX_OUTPUT_TOKENS": "1000", "KUMONREN_CONTEXT_TOKENS": "32000",
     "KUMONREN_MODEL_URL": "http://provider:8080/v1", "KUMONREN_MODEL_TIMEOUT_SECONDS": "20",
-    "KUMONREN_CLAIM_SECONDS": "10", "KUMONREN_BUDGET_MICRO": "1",
-    "KUMONREN_TURN_LIMIT_MICRO": "1", "KUMONREN_TURN_REQUEST_LIMIT": "1",
+    # The scenario renews no claim.
+    "KUMONREN_CLAIM_SECONDS": "900", "KUMONREN_BUDGET_MICRO": "1000",
+    "KUMONREN_TURN_LIMIT_MICRO": "100", "KUMONREN_TURN_REQUEST_LIMIT": "4",
 }
 
 
@@ -58,6 +60,7 @@ class Stack:
         self.settings = {name: secrets.token_hex(32) for name in SECRETS} | MODEL | {
             "SCENARIO_HUB_PORT": str(HUB_PORT),
             "SCENARIO_KEYCLOAK_PORT": str(KEYCLOAK_PORT),
+            "SCENARIO_SERVERS_PORT": str(SERVERS_PORT),
             "KUMONREN_OIDC_ISSUER": f"{KEYCLOAK}/realms/acme",
             "KUMONREN_OIDC_CLIENT_ID": "kumonren",
             "KUMONREN_PUBLIC_URL": HUB,
@@ -189,10 +192,8 @@ class Reply:
         self.location = response.headers.get("location")
         self.cookies = response.headers.get_all("set-cookie") or []
 
-    def field(self, name):
-        found = re.search(rf'name="{name}"[^>]*value="([^"]*)"', self.text)
-        check(found, f"no field {name}")
-        return html.unescape(found[1])
+    def sign_in_failure(self, code, what):
+        same((self.status, self.location), (303, f"/app/?signin={code}"), what)
 
 
 class Browser:
@@ -203,18 +204,20 @@ class Browser:
         self.cookies = {}
 
     def open(self, url, form=None):
+        if form is None:
+            return self.send("GET", url)
+        return self.send("POST", url, urllib.parse.urlencode(form),
+                         {"content-type": "application/x-www-form-urlencoded"})
+
+    def send(self, method, url, body=None, more=None):
         parts = urllib.parse.urlsplit(url)
         kept = self.cookies.setdefault(parts.hostname, {})
-        headers = {"host": parts.netloc,
+        headers = {"host": parts.netloc, **(more or {}),
                    "cookie": "; ".join(f"{name}={value}" for name, value in kept.items())}
-        body = None
-        if form is not None:
-            body = urllib.parse.urlencode(form)
-            headers["content-type"] = "application/x-www-form-urlencoded"
         connection = self.stack.connect(parts.hostname)
         try:
             target = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
-            connection.request("GET" if form is None else "POST", target, body, headers)
+            connection.request(method, target, body, headers)
             reply = Reply(connection.getresponse())
         finally:
             connection.close()
@@ -226,6 +229,10 @@ class Browser:
             else:
                 kept[name] = value
         return reply
+
+    def ready(self, issuer=KEYCLOAK):
+        reply = self.open(f"{HUB}/login/company")
+        return reply.status == 303 and (reply.location or "").startswith(f"{issuer}/")
 
     def begin(self):
         """The address of the provider to which the hub sends this browser."""
@@ -262,12 +269,38 @@ class Browser:
             check((silent.location or "").startswith(f"{HUB}{path}?"),
                   f"the grant of {name} stopped at Keycloak: {silent.status}")
             reply = self.open(silent.location)
-        same((reply.status, reply.location), (303, "/"), f"the return of {name}")
+        same(reply.status, 303, f"the return of {name}")
+        # A hub without MCP servers leads straight to the first page.
+        if reply.location == "/app/":
+            self.accounts = []
+        else:
+            same(reply.location, "/app/accounts", "the first account")
+            self.accounts = self.pass_accounts(name)
         return back
 
+    def pass_accounts(self, name):
+        """The hub leads the browser to the provider of each MCP server. Keycloak knows
+        the person already, so it shows no page."""
+        passed = []
+        key = json.loads(self.open(f"{HUB}/api/v1/me").text)["form_key"]
+        while True:
+            reply = self.send("POST", f"{HUB}/api/v1/login/accounts", more={"x-form-key": key})
+            same(reply.status, 200, f"the way of {name} to a provider")
+            step = json.loads(reply.text)
+            if "server" not in step:
+                same(step["address"], "/app/", f"the end of the sign-in of {name}")
+                return passed
+            back = self.follow(self.open(step["address"]))
+            check((back.location or "").startswith(f"{HUB}/connections/callback/"),
+                  f"Keycloak asked {name} again: {back.status}")
+            passed.append(urllib.parse.urlsplit(back.location).path.rpartition("/")[2])
+            same(self.open(back.location).location, "/app/accounts", "the way on")
+
     def is_in(self):
-        """Whether the first page knows the person, or the status of a refusal."""
-        page = self.open(f"{HUB}/")
-        if page.status != 200:
-            return page.status
-        return "Signed in as" in page.text
+        """Whether the session holds, or the status of an unexpected refusal."""
+        reply = self.open(f"{HUB}/api/v1/me")
+        if reply.status == 401:
+            return False
+        if reply.status != 200:
+            return reply.status
+        return bool(json.loads(reply.text)["person"]["id"])

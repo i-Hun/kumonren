@@ -1,6 +1,6 @@
 # ADR-0019: External review of the December design: v1 scope cuts, guards, and the rejected stateless chat agent
 
-Status: accepted 2026-12-23, proposed 2026-12-20. Reasons restored 2026-12-23 from commit `5d6d9df`. Replaced since: the archives of item 7 and the pod of item 9 by [ADR-0041](0041-launcher-and-volumes.md).
+Status: accepted 2026-12-23, proposed 2026-12-20. Reasons restored 2026-12-23 from commit `5d6d9df`. Replaced since: the archives of item 7 and the pod of item 9 by [ADR-0041](0041-launcher-and-volumes.md), the approval for external writes of item 8 by [ADR-0079](0079-autonomy.md).
 
 ## Context
 An external review of commit `24e71e2` made four groups of proposals; the numbers are its own. The owner asked for a verdict and a reason for each, and decided item 9 himself.

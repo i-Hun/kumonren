@@ -2,6 +2,7 @@
 //// a person may have to allow first, and a turn that waits for them.
 
 import approvals
+import delegation
 import gleam/bool
 import gleam/dynamic/decode
 import gleam/json
@@ -9,19 +10,31 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import hub/answer
+import hub/autonomy
 import hub/context.{type Context}
 import hub/gateway.{type Gateway}
 import hub/held_call.{type Allowed, type Call, Call}
+import hub/mcp/approval
+import hub/mcp/free_call
 import hub/mcp/tools_api
+import hub/memory_tools
+import hub/question_api
 import hub/reply
 import hub/send_record
 import hub/send_reply
+import hub/split_task
 import hub/turn_access
+import hub/webhook/report
 import identity
+import mcp_calls
+import mcp_hub
+import mcp_plans
+import questions
 import sessions
 import storage
 import wisp.{type Request, type Response}
 
+/// The model calls the tool by this name.
 pub const tool = "send"
 
 const arguments_text =
@@ -29,13 +42,16 @@ const arguments_text =
 
 /// The tools of a grant: `send` only when there is a receiver.
 pub fn granted(context: Context, tools: List(String)) -> List(String) {
-  let tools = tools_api.granted(context, tools)
+  let tools =
+    tools_api.granted(context, list.append(tools, [question_api.tool]))
   case context.send {
     Some(_) -> list.append(tools, [tool])
     None -> tools
   }
 }
 
+/// The answer is what the model reads, whether the call was sent, waits or was
+/// refused.
 pub fn handle(request: Request, context: Context, turn_id: String) -> Response {
   use _ <- turn_access.require_turn(request, context, turn_id)
   use _ <- turn_access.require_key(request)
@@ -58,20 +74,36 @@ pub fn handle(request: Request, context: Context, turn_id: String) -> Response {
       )
       let granted = list.contains(grant.tools, name)
       let call = Call(grant:, id: call_id, tool: name, arguments:)
-      case context.send, context.mcp {
-        Some(gateway), _ if granted && name == tool -> {
+      use <- turn_access.require_open_split(context, grant)
+      let memory = case memory_tools.is_ours(name) {
+        True -> context.memory_engine
+        False -> None
+      }
+      case context.send, context.mcp, memory {
+        Some(gateway), _, _ if granted && name == tool -> {
           use <- holding(context, grant)
           run(context, gateway, call)
         }
-        _, Some(mcp) if granted -> {
+        _, _, Some(engine) if granted -> memory_tools.run(context, engine, call)
+        _, _, _ if granted && name == question_api.tool -> {
+          use <- holding(context, grant)
+          use <- held_call.may_work(context, grant)
+          question_api.ask(context, call)
+        }
+        _, _, _ if granted && name == split_task.tool -> {
+          use <- holding(context, grant)
+          use <- held_call.may_work(context, grant)
+          split_task.run(context, call)
+        }
+        _, Some(mcp), _ if granted -> {
           use <- bool.lazy_guard(!tools_api.is_ours(name), fn() {
             denied(context, grant)
           })
           use <- holding(context, grant)
-          let token = reply.bearer(request) |> result.unwrap("")
+          let token = reply.bearer(request) |> option.unwrap("")
           tools_api.run(context, mcp, token, call, whole:)
         }
-        _, _ -> denied(context, grant)
+        _, _, _ -> denied(context, grant)
       }
     }
   }
@@ -82,8 +114,8 @@ fn denied(context: Context, grant: identity.Grant) -> Response {
   reply.problem("tool_denied", 403)
 }
 
-/// Stores the deadline of the open question, if there still is one, and ends
-/// the claim.
+/// Stores the deadline of the open question, or the next look of a plan
+/// (ADR-0070), if there still is one, and ends the claim.
 pub fn wait(request: Request, context: Context, turn_id: String) -> Response {
   use grant <- turn_access.require_turn(request, context, turn_id)
   use _ <- turn_access.require_key(request)
@@ -96,12 +128,44 @@ pub fn wait(request: Request, context: Context, turn_id: String) -> Response {
       sessions.lock_claim(tx, turn_id, grant.claim_number)
       |> result.map_error(held_call.Claim),
     )
-    use question <- result.try(
+    use asks <- result.try(
       approvals.open_question(tx, turn_id) |> result.map_error(held_call.Stored),
     )
-    let until = option.map(question, fn(question) { question.expires_at })
-    sessions.wait_claim(tx, turn_id, grant.claim_number, until)
-    |> result.map_error(held_call.Claim)
+    use question <- result.try(
+      questions.open(tx, turn_id)
+      |> result.map_error(fn(failure) {
+        held_call.Stored(send_record.unavailable(failure))
+      }),
+    )
+    use parts <- result.try(
+      delegation.open_deadline(tx, turn_id)
+      |> result.map_error(fn(failure) {
+        held_call.Stored(send_record.unavailable(failure))
+      }),
+    )
+    use look <- result.try(
+      mcp_plans.next_look(tx, turn_id)
+      |> result.map_error(fn(_) { held_call.Claim(sessions.TryAgain) }),
+    )
+    // A question to a person comes first, then the next look at slow work; the
+    // parts of a split wait behind both.
+    let answer_until =
+      option.map(asks, fn(asks) { asks.expires_at })
+      |> option.or(option.map(question, fn(question) { question.expires_at }))
+    let until = answer_until |> option.or(look) |> option.or(parts)
+    use Nil <- result.try(
+      sessions.wait_claim(tx, turn_id, grant.claim_number, until)
+      |> result.map_error(held_call.Claim),
+    )
+    // A plan that looks again and the parts of a split wait for no person.
+    case answer_until, context.webhooks {
+      Some(_), Some(_) ->
+        report.waits(tx, grant.session_id, turn_id)
+        |> result.map_error(fn(failure) {
+          held_call.Stored(send_record.unavailable(failure))
+        })
+      Some(_), None | None, _ -> Ok(Nil)
+    }
   }
   case done {
     Ok(Nil) -> reply.ok([#("state", json.string("released"))], 200)
@@ -130,10 +194,20 @@ fn holding(
 
 fn run(context: Context, gateway: Gateway, call: Call) -> Response {
   case answer.personal(call.arguments) {
-    Error(Nil) -> send_reply.done(arguments_text)
+    Error(_) -> send_reply.done(arguments_text)
     Ok(text) -> {
-      let hides = gateway.hides(text)
-      use allowed <- held_call.run(context, call, hides:)
+      // What became of the call counts also when the level has changed since, and a
+      // person who was asked decides also when nobody would be asked now.
+      use <- held_call.recorded(context, call)
+      use <- free_call.recorded(context, call)
+      use question <- held_call.asked(context, call)
+      let asks =
+        question == held_call.Asked
+        || autonomy.asks(context.autonomy, undo: autonomy.CannotBeTakenBack)
+      use <- bool.lazy_guard(!asks, fn() {
+        send_freely(context, gateway, call, text)
+      })
+      use allowed <- held_call.run(context, call, view: held_call.view(text))
       send_once(context, gateway, call, text, allowed)
     }
   }
@@ -150,13 +224,44 @@ fn send_once(
   case held_call.begin(context, call, allowed) {
     Error(failure) -> held_call.not_begun(context, call, failure)
     Ok(Nil) ->
-      json.object([
-        #("tool", json.string(tool)),
-        #("arguments", json.object([#("text", json.string(text))])),
-        #("send_id", json.string(allowed.request_id)),
-      ])
-      |> json.to_string
-      |> gateway
+      post(gateway, allowed.request_id, text)
+      |> option.from_result
       |> held_call.finish(context, call, allowed, _)
   }
+}
+
+/// The same without a question. The record comes first here too.
+fn send_freely(
+  context: Context,
+  gateway: Gateway,
+  call: Call,
+  text: String,
+) -> Response {
+  use <- held_call.may_work(context, call.grant)
+  use <- free_call.run(context, call, address: None, limit: None)
+  case approval.free(context, call) {
+    Ok(approval) if approval == mcp_hub.approved -> {
+      let id = send_record.request_id(call.grant.turn_id, call.id)
+      case post(gateway, id, text) {
+        Ok(text) -> mcp_calls.Answered(text:)
+        Error(_) -> mcp_calls.NoAnswer
+      }
+    }
+    Ok(_) -> mcp_calls.Refused(code: "already_sent")
+    Error(_) -> mcp_calls.Refused(code: "undecided")
+  }
+}
+
+fn post(
+  receiver: Gateway,
+  id: String,
+  text: String,
+) -> Result(String, gateway.SendError) {
+  json.object([
+    #("tool", json.string(tool)),
+    #("arguments", json.object([#("text", json.string(text))])),
+    #("send_id", json.string(id)),
+  ])
+  |> json.to_string
+  |> receiver
 }

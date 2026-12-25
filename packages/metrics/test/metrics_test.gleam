@@ -51,8 +51,8 @@ pub fn a_tally_adds_and_sets_test() -> Nil {
 }
 
 pub fn the_port_is_off_without_the_variable_test() -> Nil {
-  assert metrics.port(Error(Nil)) == Ok(None)
-  assert metrics.port(Ok("9464")) == Ok(Some(9464))
-  assert metrics.port(Ok("70000")) == Error(Nil)
-  assert metrics.port(Ok("metrics")) == Error(Nil)
+  assert metrics.port(None) == Ok(None)
+  assert metrics.port(Some("9464")) == Ok(Some(9464))
+  assert metrics.port(Some("70000")) == Error(metrics.InvalidPort)
+  assert metrics.port(Some("metrics")) == Error(metrics.InvalidPort)
 }

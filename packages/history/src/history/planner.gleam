@@ -15,6 +15,7 @@ import history/domain.{
 }
 import history/working_copy.{type Line, Line}
 
+/// What the model of this turn can take.
 pub type Limits {
   Limits(
     /// What the model accepts, without the tools and the room for its answer.
@@ -27,6 +28,7 @@ pub type Limits {
   )
 }
 
+/// The next request, or the summary that has to come before it.
 pub type Plan {
   Fits(messages: List(Message), tokens: Int)
   /// Summarise `source` within `summary_tokens`, record the text, at most
@@ -81,6 +83,7 @@ pub fn instruction_tokens(limit: Int) -> Int {
   int.min(limit / instruction_share, instruction_limit)
 }
 
+/// Whether anything could ever fit into these limits.
 pub fn check(limits: Limits) -> Result(Nil, domain.Invalid) {
   // Below eight tokens neither a message nor a summary has room.
   case
@@ -109,6 +112,7 @@ type Offer {
   )
 }
 
+/// The plan of a turn without earlier exchanges.
 pub fn plan(events: List(Recorded), limits: Limits) -> Plan {
   plan_session(events, limits, None, [])
 }
@@ -150,7 +154,8 @@ pub fn plan_session(
   let opening = tokens(copy.opening)
   let previous = tokens(past)
   let steps = tokens(copy.rest)
-  let total = opening + previous + steps
+  let fixed = opening + previous
+  let total = fixed + steps
   use <- bool.lazy_guard(total <= limit, fn() {
     use <- bool.lazy_guard(past == [], fn() {
       Fits(working_copy.messages(copy), total)
@@ -172,22 +177,31 @@ pub fn plan_session(
     + minimum(past, cuts, previous, tokens)
     + minimum(copy.rest, local, steps, tokens)
   use <- bool.guard(smallest > limit, TooLarge(smallest, limit))
-  case compact(past, cuts, opening + steps, previous, limit, tokens) {
-    Ok(#(cut, bytes)) -> summarize(past, cut, 0 - cut, bytes)
-    Error(Nil) ->
-      case compact(copy.rest, local, opening + previous, steps, limit, tokens) {
-        Ok(#(cut, bytes)) -> summarize(copy.rest, cut, cut, bytes)
-        Error(Nil) -> TooLarge(total, limit)
+  let none = working_copy.no_edits()
+  case compact(past, cuts, opening + steps, previous, limit, tokens, none) {
+    Ok(#(cut, bytes)) -> summarize(past, none, cut, 0 - cut, bytes)
+    Error(NoCut) | Error(NothingFits) -> {
+      use <- bool.guard(local == [], TooLarge(total, limit))
+      let edits =
+        working_copy.summary_edits(events, limits.result_bytes, estimate)
+      case compact(copy.rest, local, fixed, steps, limit, tokens, edits) {
+        Ok(#(cut, bytes)) -> summarize(copy.rest, edits, cut, cut, bytes)
+        Error(NoCut) | Error(NothingFits) -> TooLarge(total, limit)
       }
+    }
   }
 }
 
-fn summarize(lines: List(Line), cut: Int, through: Int, bytes: Int) -> Plan {
+fn summarize(
+  lines: List(Line),
+  edits: working_copy.SummaryEdits,
+  cut: Int,
+  through: Int,
+  bytes: Int,
+) -> Plan {
   Summarize(
     through:,
-    source: list.map(up_to(lines, cut), fn(line) {
-      working_copy.without_image(line).message
-    }),
+    source: working_copy.summary_source(lines, edits, cut),
     summary_tokens: bytes / summary_bytes_per_token,
     summary_bytes: bytes,
   )
@@ -211,6 +225,14 @@ fn minimum(
   }
 }
 
+/// Why no part of the lines can become a summary.
+type NoSummary {
+  /// There is no safe place to cut.
+  NoCut
+  /// No summary fits into its request and makes the copy smaller.
+  NothingFits
+}
+
 fn compact(
   lines: List(Line),
   cuts: List(Int),
@@ -218,20 +240,25 @@ fn compact(
   size: Int,
   limit: Int,
   tokens: fn(List(Line)) -> Int,
-) -> Result(#(Int, Int), Nil) {
-  use <- bool.guard(cuts == [], Error(Nil))
+  edits: working_copy.SummaryEdits,
+) -> Result(#(Int, Int), NoSummary) {
+  use <- bool.guard(cuts == [], Error(NoCut))
   // The summary message is the prefix, the text of the reserved size and the
   // room around the message.
   let prefix = estimate(User(working_copy.summary_prefix))
   let share = int.min(limit / summary_share, summary_bytes_limit)
   let instruction = instruction_tokens(limit)
-  let #(offers, _, _, _) =
-    list.fold(cuts, #([], lines, 0, 0), fn(state, cut) {
-      let #(offers, remaining, source, asked) = state
+  let #(offers, _, _, _, _) =
+    list.fold(cuts, #([], lines, 0, 0, edits), fn(state, cut) {
+      let #(offers, remaining, source, asked, edits) = state
       let #(batch, remaining) =
         list.split_while(remaining, fn(line) { line.sequence <= cut })
       let source = source + tokens(batch)
-      let asked = asked + tokens(list.map(batch, working_copy.without_image))
+      let #(extra, edits) = working_copy.advance(edits, batch, cut)
+      let asked =
+        list.fold(batch, asked + extra, fn(cost, line) {
+          cost + estimate(line.message)
+        })
       let kept = size - source
       let offer =
         Offer(
@@ -242,7 +269,7 @@ fn compact(
           request: { limit - instruction - asked } * summary_bytes_per_token,
           share:,
         )
-      #([offer, ..offers], remaining, source, asked)
+      #([offer, ..offers], remaining, source, asked, edits)
     })
   let offers = list.reverse(offers)
   let verbatim = int.min(limit / 4, verbatim_limit)
@@ -268,6 +295,7 @@ fn compact(
       })
       |> list.last
       |> result.map(fn(offer) { #(offer.through, step(offer)) })
+      |> result.replace_error(NothingFits)
   }
 }
 
@@ -283,10 +311,6 @@ fn step(offer: Offer) -> Int {
     True -> int.min(offer.share, int.min(offer.room, offer.request))
     False -> int.min(offer.share, offer.request)
   }
-}
-
-fn up_to(lines: List(Line), cut: Int) -> List(Line) {
-  list.take_while(lines, fn(line) { line.sequence <= cut })
 }
 
 fn after(lines: List(Line), cut: Int) -> List(Line) {

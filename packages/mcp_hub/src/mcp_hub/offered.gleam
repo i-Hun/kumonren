@@ -3,8 +3,9 @@
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
-import mcp_hub/catalog.{type Entry, type Server, type Tool}
+import mcp_hub/catalog.{type Entry, type Server, type SignIn, type Tool}
 import mcp_hub/ports
+import mcp_hub/server_text
 
 /// `unreadable` names the server and what is wrong with its text.
 pub type Text {
@@ -23,6 +24,15 @@ pub fn only(store: ports.Catalog, names: List(String)) -> ports.Catalog {
   })
 }
 
+/// The same catalog where nobody is asked about the tools for which `asks` says
+/// no. It never asks about a tool that its text allows.
+pub fn asking(
+  store: ports.Catalog,
+  asks: fn(catalog.Mode) -> Bool,
+) -> ports.Catalog {
+  ports.Catalog(..store, asks:)
+}
+
 /// The text of a server that is in use, or nothing when none was published.
 pub fn server(
   store: ports.Catalog,
@@ -30,13 +40,31 @@ pub fn server(
 ) -> Result(Option(Text), ports.StoreError) {
   use body <- result.map(store.body(entry))
   use body <- option.map(body)
-  case catalog.read(body) {
+  case server_text.read(body) {
     Ok(server) -> {
       let offered = fn(tool: Tool) { store.offers(entry.name, tool.name) }
-      let tools = list.filter(server.tools, offered)
+      let tools =
+        list.filter(server.tools, offered) |> list.map(asked(store, _))
       Readable(catalog.Server(..server, tools:))
     }
-    Error(problem) -> Unreadable("server " <> entry.name <> ": " <> problem)
+    Error(problem) ->
+      Unreadable(
+        "server "
+        <> entry.name
+        <> ": "
+        <> server_text.problem_to_string(problem),
+      )
+  }
+}
+
+fn asked(store: ports.Catalog, tool: Tool) -> Tool {
+  let asks = case tool.mode {
+    catalog.Allow -> False
+    catalog.Ask | catalog.AskAlone -> store.asks(tool.mode)
+  }
+  case asks {
+    True -> tool
+    False -> catalog.Tool(..tool, mode: catalog.Allow)
   }
 }
 
@@ -63,6 +91,35 @@ pub fn servers(
   |> result.map(list.flatten)
 }
 
+/// A server that wants the key of each person, and how they give it. One outside of
+/// `scopes` does not exist.
+pub fn with_sign_in(
+  store: ports.Catalog,
+  scopes: List(String),
+  name: String,
+) -> Result(Option(#(Entry, Server, SignIn)), ports.StoreError) {
+  use entries <- result.try(store.entries())
+  let entry =
+    list.find(entries, fn(entry) {
+      entry.name == name && list.contains(scopes, entry.scope)
+    })
+  case entry {
+    Error(Nil) -> Ok(None)
+    Ok(entry) -> {
+      use text <- result.map(server(store, entry))
+      case text {
+        Some(Readable(server)) ->
+          case server.key {
+            catalog.Personal(sign_in) -> Some(#(entry, server, sign_in))
+            catalog.Shared -> None
+          }
+        Some(Unreadable(_)) | None -> None
+      }
+    }
+  }
+}
+
+/// Why there is no tool.
 pub type Refusal {
   NoSuchTool
   Broken(detail: String)

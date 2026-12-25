@@ -5,13 +5,13 @@ import people/attempt
 import people/domain
 import people/fake
 import people/keep_grant/handler.{Command}
-import people/ports.{Known}
+import people/ports
 import people/provider
 import people/vault
 
 fn store(calls: fake.Calls) -> ports.Store {
   ports.Store(..fake.store(calls), read_person: fn(_) {
-    Ok(Some(Known(fake.person, disabled: False, vouched: Some(0))))
+    Ok(Some(fake.known(fake.person, domain.Admitted, Some(0))))
   })
 }
 
@@ -58,7 +58,8 @@ pub fn a_foreign_or_repeated_return_goes_nowhere_test() -> Nil {
   let foreign = attempt.state(attempt.new())
   assert handler.handle(store(calls), provider, command(foreign))
     == Error(handler.NotYours)
-  let used = ports.Store(..store(calls), use_attempt: fn(_) { Ok(False) })
+  let used =
+    ports.Store(..store(calls), use_attempt: fn(_) { Ok(ports.RepeatedReturn) })
   assert keep(used, calls, Ok(fake.confirmed(Some("token-1"))))
     == Error(handler.NotYours)
   assert fake.calls(calls) == []
@@ -73,7 +74,7 @@ pub fn the_grant_of_another_person_is_refused_test() -> Nil {
   let moved = domain.Person(..fake.person, issuer: "https://old.example")
   let store =
     ports.Store(..store(calls), read_person: fn(_) {
-      Ok(Some(Known(moved, disabled: False, vouched: Some(0))))
+      Ok(Some(fake.known(moved, domain.Admitted, Some(0))))
     })
   assert keep(store, calls, Ok(fake.confirmed(Some("token-1"))))
     == Error(handler.Provider(ports.Untrusted("another person")))
@@ -94,7 +95,10 @@ pub fn nobody_disabled_or_withdrawn_keeps_none_test() -> Nil {
     |> keep(calls, answer)
   }
   assert known(None) == Error(handler.UnknownPerson)
-  assert known(Some(Known(fake.person, disabled: True, vouched: None)))
+  assert known(Some(fake.known(fake.person, domain.ShutOut, None)))
+    == Error(handler.Disabled)
+  // Who waits for an administrator counts like somebody shut out.
+  assert known(Some(fake.known(fake.person, domain.Waiting, Some(0))))
     == Error(handler.Disabled)
   assert !list.contains(fake.calls(calls), "give_grant")
   let store = store(calls)
@@ -130,6 +134,10 @@ pub fn offline_access_is_asked_only_where_it_exists_test() -> Nil {
 /// A provider that needs consent refuses a silent request, so the choice of a
 /// person is not silent.
 pub fn only_a_request_that_nobody_chose_is_silent_test() -> Nil {
-  assert provider.grant_options(True) == [#("prompt", "none")]
-  assert provider.grant_options(False) == []
+  assert provider.grant_options([], True) == [#("prompt", "none")]
+  assert provider.grant_options([], False) == []
+  let params = [#("access_type", "offline"), #("prompt", "consent")]
+  assert provider.grant_options(params, False) == params
+  assert provider.grant_options(params, True)
+    == [#("access_type", "offline"), #("prompt", "none")]
 }

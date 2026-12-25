@@ -11,6 +11,7 @@ import gleam/result
 import gleam/string
 import hub/answer
 
+/// What one batch of the journal keeps for a replay.
 pub type Input {
   Opening(model: String, reports: List(String), config: agent_loop.TurnConfig)
   Completion(number: Int, maximum: Int, finish: agent_loop.Finish)
@@ -18,10 +19,12 @@ pub type Input {
   Record
 }
 
+/// How a call ended. Its text is in the journal already.
 pub type Report {
   Report(call_id: String, outcome: String)
 }
 
+/// The text to store. An opening that does not fit the claimed turn is refused.
 pub fn metadata(
   model: String,
   agent: String,
@@ -47,10 +50,18 @@ fn encoded() -> Decoder(Option(String)) {
   Some("v1:" <> json.to_string(tree))
 }
 
-pub fn read(text: String) -> Result(Input, Nil) {
+/// Why a stored text cannot be replayed.
+pub type InputError {
+  /// Another version wrote it, or none.
+  OtherVersion
+  NotDecoded(json.DecodeError)
+}
+
+/// Reads only what `metadata` of this version has written.
+pub fn read(text: String) -> Result(Input, InputError) {
   case text {
-    "v1:" <> body -> json.parse(body, decoder()) |> result.replace_error(Nil)
-    _ -> Error(Nil)
+    "v1:" <> body -> json.parse(body, decoder()) |> result.map_error(NotDecoded)
+    _ -> Error(OtherVersion)
   }
 }
 
@@ -72,11 +83,10 @@ fn decoder() -> Decoder(Input) {
       use maximum <- decode.field("max_output_tokens", decode.int)
       use finish <- decode.field("finish", decode.string)
       case finish {
-        "stop" -> exact(4, Completion(number, maximum, agent_loop.stopped()))
-        "tool_use" ->
-          exact(4, Completion(number, maximum, agent_loop.tool_use()))
+        "stop" -> exact(4, Completion(number, maximum, agent_loop.stopped))
+        "tool_use" -> exact(4, Completion(number, maximum, agent_loop.tool_use))
         "length" ->
-          exact(4, Completion(number, maximum, agent_loop.length_limit()))
+          exact(4, Completion(number, maximum, agent_loop.length_limit))
         _ -> decode.failure(Record, "a completion finish")
       }
     }

@@ -130,6 +130,8 @@ pub fn settle(
     input_tokens: 10,
     output_tokens: 20,
     cost_micro:,
+    cached_input_tokens: 0,
+    cache_write_tokens: 0,
   )
 }
 

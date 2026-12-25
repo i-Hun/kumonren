@@ -3,6 +3,7 @@
 
 import gleam/result
 import pog
+import sessions/domain
 import sessions/measure/sql
 import storage
 
@@ -13,7 +14,8 @@ pub type Load {
     queued: Int,
     claimed: Int,
     waiting: Int,
-    /// Free, but no engine may take it now: its sandbox is busy or off.
+    /// Free, but no engine may take it now: its sandbox is busy or off, or its
+    /// person has too many turns at work.
     blocked: Int,
     done: Int,
     failed: Int,
@@ -23,13 +25,34 @@ pub type Load {
   )
 }
 
-/// Without `sandboxes` no engine may take a turn that needs one.
+/// What the public file offers of this slice.
+pub type Reads {
+  Reads(
+    /// Takes the sandboxes and the turns of a person, as the claims do.
+    load: fn(pog.Connection, domain.Sandboxes, Int) ->
+      Result(Load, storage.Failure),
+    /// Whether the database answers and holds the tables.
+    reachable: fn(pog.Connection) -> Result(Nil, storage.Failure),
+  )
+}
+
+pub const reads = Reads(load:, reachable:)
+
+/// Both arguments are those of the claims: without sandboxes no engine may take
+/// a turn that needs one, and only so many turns of a person work at once.
 pub fn load(
   db: pog.Connection,
-  sandboxes sandboxes: Bool,
+  sandboxes sandboxes: domain.Sandboxes,
+  turns_per_person turns_per_person: Int,
 ) -> Result(Load, storage.Failure) {
   use returned <- result.try(
-    sql.turn_load(db, sandboxes) |> result.map_error(storage.failure),
+    sql.turn_load(
+      db,
+      sandboxes == domain.WithSandboxes,
+      // One of them has the disk of the person.
+      turns_per_person - 1,
+    )
+    |> result.map_error(storage.failure),
   )
   case returned.rows {
     [row] ->

@@ -1,6 +1,7 @@
 //// Helpers of the postgres tests: a pool, people who signed in, teams and
 //// records, all through public entries.
 
+import audit
 import envoy
 import gleam/bit_array
 import gleam/crypto
@@ -47,6 +48,7 @@ pub fn someone(db: pog.Connection) -> String {
     people.sign_in_company(
       people.postgres(db),
       provider,
+      door: people.Everybody(first_administrator: None),
       attempt:,
       state: people.attempt_state(attempt),
       code: "code",
@@ -146,4 +148,31 @@ pub fn at_once(jobs: List(fn() -> a)) -> List(a) {
     let assert Ok(value) = process.receive(inbox, within: 20_000)
     value
   })
+}
+
+/// The person may not sign in any more and has no role.
+pub fn shut_out(
+  db: pog.Connection,
+  person: String,
+) -> Result(Nil, rights.Refusal) {
+  let assert Ok(Nil) =
+    people.disable(
+      people.postgres(db),
+      person_id: person,
+      by: audit.Installation,
+    )
+  rights.remove_person(rights.postgres(db), member: person, by: "installation")
+}
+
+/// A database that does not answer.
+pub fn away(run: fn(pog.Connection) -> Nil) -> Nil {
+  let assert Ok(config) =
+    storage.pool(
+      process.new_name("closed_port"),
+      "postgres://nobody@127.0.0.1:1/none",
+      1,
+    )
+  let assert Ok(started) = pog.start(config)
+  run(started.data)
+  process.send_exit(started.pid)
 }

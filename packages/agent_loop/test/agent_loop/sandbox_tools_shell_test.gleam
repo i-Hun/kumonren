@@ -10,6 +10,7 @@ import gleam/int
 import gleam/json.{type Json}
 import gleam/list
 import gleam/string
+import shellout
 
 fn use_tool(
   directory: String,
@@ -128,12 +129,23 @@ pub fn read_stops_at_whole_lines_within_its_limit_test() -> Nil {
 
 pub fn read_shows_the_start_of_a_line_that_is_too_long_test() -> Nil {
   use directory <- real_shell.in_directory
-  let _ =
-    bash(
-      directory,
-      "head -c 90000 /dev/zero | tr '\\0' x > l; echo >> l; echo b >> l",
+  // Under load, run-command.sh can stop waiting before its pipe drains.
+  // Capture the whole response synchronously to test the read tool's own limit.
+  let run = fn(command: String) {
+    shellout.command(run: "bash", with: ["-c", command], in: directory, opt: [])
+  }
+  let assert Ok("90003\n") =
+    run(
+      "set -eo pipefail; head -c 90000 /dev/zero | tr '\\0' x > l; echo >> l; echo b >> l; stat -c %s l",
     )
-  let assert Returned(_, content) = read(directory, "l")
+  let assert Returned(_, content) =
+    handler.run(
+      sandbox.Sandbox(run: fn(command, _seconds) {
+        let assert Ok(text) = run(command)
+        Ok(sandbox.Output(text, 0, sandbox.Exited, sandbox.Whole))
+      }),
+      ToolCall("c", "read", "{\"path\":\"l\"}"),
+    )
   assert string.code_unit_size(content) <= handler.report_limit
   assert string.starts_with(content, "1|xxx")
   assert string.contains(content, "line 1 is cut")

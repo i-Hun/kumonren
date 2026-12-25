@@ -26,6 +26,7 @@ import audit
 import gleam/list
 import gleam/option.{type Option, None}
 import pog
+import storage
 import tasks/adapters
 import tasks/answer/handler as answer
 import tasks/cancel/handler as cancel_handler
@@ -41,6 +42,7 @@ import tasks/ports
 import tasks/postgres as shared
 import tasks/waiting_for/handler as waiting_for_handler
 
+/// What a task is now. The head of this file says what each status means.
 pub type Status {
   Todo
   Ready
@@ -51,22 +53,26 @@ pub type Status {
   Cancelled
 }
 
+/// Why a worker cannot go on: a person has to say something, a right or a
+/// credential is missing, or something outside failed and may work later.
 pub type BlockReason {
   NeedsInput
   NoAccess
   Transient
 }
 
+/// What the worker said when it blocked the task.
 pub type Block {
   Block(reason: BlockReason, note: String)
 }
 
+/// One task with all that a board shows of it.
 pub type Task {
   Task(
     task_id: String,
     title: String,
     body: String,
-    review_required: Bool,
+    acceptance: domain.Acceptance,
     status: Status,
     /// The number of the newest attempt, 0 before the first claim.
     claim_no: Int,
@@ -89,6 +95,7 @@ pub type Outcome {
   Repeated
 }
 
+/// Why nothing was done. After `TryAgain` the outcome may be unknown.
 pub type Refusal {
   /// A value refused before it reached a table. The field is named.
   Invalid(field: String)
@@ -108,12 +115,13 @@ pub type Refusal {
   Failed(detail: String)
 }
 
+/// Its functions are for this module; other packages only pass it on.
 pub type Store =
   ports.Store
 
 /// Records nothing in the action log.
 pub fn postgres(db: pog.Connection) -> Store {
-  adapters.store(db, shared.Unrecorded)
+  adapters.store(db, shared.Unrecorded, fn(_, _, _, _, _) { Ok(Nil) })
 }
 
 /// Every applied change but a heartbeat writes one `audit.action` of `actor` in
@@ -122,7 +130,38 @@ pub fn postgres_recorded(
   db: pog.Connection,
   actor actor: audit.Actor,
 ) -> Store {
-  adapters.store(db, shared.Recorded(actor))
+  adapters.store(db, shared.Recorded(actor), fn(_, _, _, _, _) { Ok(Nil) })
+}
+
+/// Where an attempt has brought its card, when somebody waits for that.
+pub type Reached {
+  ReachedDone
+  /// The result waits for `accept` or `send_back`.
+  ReachedReview
+  ReachedBlocked
+}
+
+/// `postgres_recorded`, which also tells of every attempt that makes its card
+/// `done`, `review` or `blocked`: the board, the task, the attempt and which of
+/// the three. `tell` runs in the transaction of the change, so what it writes is
+/// stored together with it, and its failure keeps the card as it was.
+pub fn postgres_telling(
+  db: pog.Connection,
+  actor actor: audit.Actor,
+  tell tell: fn(pog.Connection, String, String, Int, Reached) ->
+    Result(Nil, storage.Failure),
+) -> Store {
+  use tx, board_id, task_id, claim_no, status <- adapters.store(
+    db,
+    shared.Recorded(actor),
+  )
+  let call = fn(reached) { tell(tx, board_id, task_id, claim_no, reached) }
+  case status {
+    domain.Done -> call(ReachedDone)
+    domain.Review -> call(ReachedReview)
+    domain.Blocked -> call(ReachedBlocked)
+    domain.Todo | domain.Ready | domain.Running | domain.Cancelled -> Ok(Nil)
+  }
 }
 
 /// `task_id` is the request key: the same call again is `Repeated`, other
@@ -134,7 +173,7 @@ pub fn create(
   task_id task_id: String,
   title title: String,
   body body: String,
-  review_required review_required: Bool,
+  acceptance acceptance: domain.Acceptance,
   parents parents: List(String),
   assignee assignee: Option(String),
 ) -> Result(Outcome, Refusal) {
@@ -145,7 +184,7 @@ pub fn create(
       task_id:,
       title:,
       body:,
-      review_required:,
+      acceptance:,
       parents:,
       assignee:,
     ),
@@ -153,6 +192,7 @@ pub fn create(
   |> answered(outcome)
 }
 
+/// A task of another board is `UnknownTask`.
 pub fn get(
   store: Store,
   board_id board_id: String,
@@ -227,6 +267,9 @@ pub fn claim(
   |> answered(lease)
 }
 
+/// Sets the end of the lease to `ttl_seconds` from now, at most a day, also
+/// when that is earlier. After `StaleClaim` the worker has to stop: the task
+/// may be with another one.
 pub fn heartbeat(
   store: Store,
   board_id board_id: String,
@@ -251,6 +294,8 @@ pub fn finish(
   |> answered(outcome)
 }
 
+/// The attempt ends, and the task waits for `unblock`. `note` must not be
+/// empty. The same reason and note again are `Repeated`.
 pub fn block(
   store: Store,
   board_id board_id: String,
@@ -265,6 +310,8 @@ pub fn block(
   |> answered(outcome)
 }
 
+/// Gives the task back as `ready` without a result, so that it can be claimed
+/// again.
 pub fn release(
   store: Store,
   board_id board_id: String,
@@ -276,6 +323,8 @@ pub fn release(
   |> answered(outcome)
 }
 
+/// The owner lets a blocked task go on: it needs a new claim, and waits as
+/// `todo` while a parent is not done.
 pub fn unblock(
   store: Store,
   board_id board_id: String,
@@ -286,6 +335,8 @@ pub fn unblock(
   answer.handle(store, attempt, domain.Unblocked, None) |> answered(outcome)
 }
 
+/// The owner takes the result of a task in `review`, which is then `done`.
+/// Tasks that waited only for it become `ready`.
 pub fn accept(
   store: Store,
   board_id board_id: String,
@@ -317,6 +368,7 @@ pub fn cancel(
   cancel_handler.handle(store, board_id, task_id) |> answered(outcome)
 }
 
+/// Turns the answer of a slice into the public one, for the two public files.
 @internal
 pub fn answered(
   result: Result(a, ports.StoreError),
@@ -359,7 +411,7 @@ fn task(task: domain.Task) -> Task {
     task_id: task.task_id,
     title: task.title,
     body: task.body,
-    review_required: task.review_required,
+    acceptance: task.acceptance,
     status: status(task.status),
     claim_no: task.claim_no,
     block: option.map(task.block, fn(block) {

@@ -38,11 +38,14 @@ pub type Grant {
 /// What a gateway requires of each token.
 pub const issuer = payload.issuer
 
+/// What a gateway requires in the field `aud`.
 pub const audience = payload.audience
 
+/// The time as Unix seconds. Built by `clock`.
 pub type Clock =
   ports.Clock
 
+/// Why a secret gives no key.
 pub type KeyRefusal {
   KeyTooShort
   /// `crypto` gave no pair for the secret.
@@ -55,12 +58,15 @@ pub opaque type SigningKey {
   SigningKey(current: jwt.Key, other: Option(jwt.Key))
 }
 
+/// Why there is no token. `InvalidGrant` names the field, not its value.
 pub type IssueRefusal {
   InvalidGrant(field: String)
   InvalidLifetime
   NotSigned
 }
 
+/// Why a token gives no right. `Forged` is any token that our keys did not sign
+/// as it is.
 pub type TokenRefusal {
   Forged
   Expired
@@ -111,6 +117,8 @@ pub fn clock(now now: fn() -> Int) -> Clock {
   ports.Clock(now:)
 }
 
+/// Whoever has the token has the right, until it expires. The lifetime is 1 to
+/// 900 seconds.
 pub fn issue_turn_token(
   key: SigningKey,
   clock: Clock,
@@ -152,10 +160,12 @@ pub fn read_turn_token(
   |> result.map_error(token_refusal)
 }
 
+/// The names have to be equal, without patterns.
 pub fn allows_model(grant: Grant, model: String) -> Bool {
   grant.model == model
 }
 
+/// The names have to be equal, without patterns.
 pub fn allows_tool(grant: Grant, tool: String) -> Bool {
   list.contains(grant.tools, tool)
 }

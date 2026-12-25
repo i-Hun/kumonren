@@ -1,3 +1,4 @@
+import audit
 import gleam/list
 import gleam/option.{None, Some}
 import memory
@@ -30,7 +31,12 @@ pub fn a_person_who_was_shut_out_reads_and_changes_nothing_test() -> Nil {
   let ann = db.member(conn, team)
   let id = db.added(conn, ann, "mine")
   let copy = db.shared(conn, ann, id, team)
-  let assert Ok(Nil) = people.disable(people.postgres(conn), person_id: ann)
+  let assert Ok(Nil) =
+    people.disable(
+      people.postgres(conn),
+      person_id: ann,
+      by: audit.Installation,
+    )
   let assert Ok(Nil) =
     rights.remove_person(rights.postgres(conn), member: ann, by: "installation")
   let store = memory.postgres(conn)

@@ -40,13 +40,21 @@ pub fn a_token_without_a_written_agent_has_none_test() -> Nil {
 
 pub fn another_issuer_or_audience_is_refused_test() -> Nil {
   let text = payload.encode(sample())
-  use #(claim, other) <- list.each([
-    #("\"iss\":\"kumonren\"", "\"iss\":\"other\""),
-    #("\"aud\":\"kumonren.turn\"", "\"aud\":\"kumonren.session\""),
+  use #(claim, other, refusal) <- list.each([
+    #(
+      "\"iss\":\"kumonren\"",
+      "\"iss\":\"other\"",
+      payload.OtherOrigin(issuer: "other", audience: payload.audience),
+    ),
+    #(
+      "\"aud\":\"kumonren.turn\"",
+      "\"aud\":\"kumonren.session\"",
+      payload.OtherOrigin(issuer: payload.issuer, audience: "kumonren.session"),
+    ),
   ])
   let changed = string.replace(text, claim, other)
   assert changed != text
-  assert payload.decode(changed) == Error(Nil)
+  assert payload.decode(changed) == Error(refusal)
 }
 
 pub fn missing_issuer_and_audience_are_refused_test() -> Nil {
@@ -62,12 +70,16 @@ pub fn missing_issuer_and_audience_are_refused_test() -> Nil {
       #("exp", json.int(1065)),
     ])
     |> json.to_string
-  assert payload.decode(text) == Error(Nil)
+  let assert Error(payload.NotAPayload(_)) = payload.decode(text)
+  Nil
 }
 
 pub fn wrong_shape_is_refused_test() -> Nil {
-  assert payload.decode("{\"iss\": \"kumonren\", \"aud\": \"kumonren.turn\"}")
-    == Error(Nil)
-  assert payload.decode("null") == Error(Nil)
-  assert payload.decode("") == Error(Nil)
+  use text <- list.each([
+    "{\"iss\": \"kumonren\", \"aud\": \"kumonren.turn\"}",
+    "null",
+    "",
+  ])
+  let assert Error(payload.NotAPayload(_)) = payload.decode(text)
+  Nil
 }

@@ -10,6 +10,8 @@ import identity
 import models
 import wisp.{type Response}
 
+/// The code tells the engine whether to go on. Only after `try_again` the same
+/// request may be sent again.
 pub fn response(
   context: Context,
   grant: identity.Grant,
@@ -32,6 +34,7 @@ pub fn response(
     models.BudgetExhausted -> reply.problem("budget_exhausted", 409)
     models.PersonLimitReached -> reply.problem("person_limit_reached", 409)
     models.TeamLimitReached -> reply.problem("team_limit_reached", 409)
+    models.KeyLimitReached -> reply.problem("key_limit_reached", 409)
     models.TurnLimitReached -> reply.problem("turn_limit_reached", 409)
     models.TurnRequestsExhausted ->
       reply.problem("turn_request_limit_reached", 409)
