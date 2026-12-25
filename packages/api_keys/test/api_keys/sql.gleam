@@ -33,6 +33,28 @@ where id = $1;
   |> pog.execute(db)
 }
 
+/// As if the last requests of an owner had come a minute earlier.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn age_minute(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- As if the last requests of an owner had come a minute earlier.
+update api_keys.owner_minute
+set minute = minute - interval '1 minute'
+where owner = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `read_row` query
 /// defined in `./test/api_keys/sql/read_row.sql`.
 ///

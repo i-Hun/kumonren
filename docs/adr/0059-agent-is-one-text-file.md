@@ -7,7 +7,7 @@ A team wants an agent for one job, for example "on-call": its own instruction, a
 
 ## Decision
 1. **An agent is `AGENT.md`**: `name`, `description`, `tools` and `skills` at the top, the instruction below. A record of the Skill Hub whose text has `AGENT.md` and no `SKILL.md` is an agent. Draft, review, publishing, the version in use, rollback, sharing and proposals are the same steps, routes and tables as for skills.
-2. **It has only what it names.** `send` is a tool of the hub, `sandbox` its place for files and commands, `jira/create_issue` one tool of an MCP server, `jira/*` all that the server offers. `company/tone` is a skill. A tool that the hub does not have stops the check.
+2. **It has only what it names.** `send` and `ask` are tools of the hub, `sandbox` its place for files and commands, `jira/create_issue` one tool of an MCP server, `jira/*` all that the server offers. `company/tone` is a skill. A tool that the hub does not have stops the check.
 3. **It gives no right.** A turn gets what the agent names and the person who asked may use, whichever is less. An MCP tool that asks a person still asks.
 4. **A person names the agent in a message**, and it answers there from the next turn on. The conversation keeps it for good. A turn that runs already goes on without it, and the message corrects that turn as any other does. In a conversation of a team it works with the servers and skills of that team and of the company, in a personal one with those of the person.
 5. **A turn keeps its version.** The hub takes the version in use when the turn starts, writes it into the journal of the turn and signs it into the token. A new version answers the next message.

@@ -8,7 +8,7 @@ import gleam/dict
 import gleam/dynamic/decode.{type Decoder}
 import gleam/json.{type Json}
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleam/uri
@@ -45,6 +45,11 @@ pub type Tool {
     /// What of an answer the model may see.
     output: Output,
     mode: Mode,
+    /// The argument that is an address which the tool opens. Without a person's yes
+    /// it is only one that they wrote or that this server showed (`mcp_calls`).
+    opens: Option(String),
+    /// How many calls one turn may make without a person's yes.
+    turn_limit: Option(Int),
   )
 }
 
@@ -119,12 +124,28 @@ pub fn read(body: String) -> Result(Server, String) {
           case list.contains(before, tool.name), tool.description {
             True, _ -> bad("it is there twice")
             _, "" -> bad("description is empty")
-            _, _ -> Ok([tool.name, ..before])
+            _, _ ->
+              case opens_an_argument(tool), tool.turn_limit {
+                False, _ -> bad("opens is not a property of its input_schema")
+                _, Some(limit) if limit < 1 -> bad("turn_limit is not above 0")
+                _, _ -> Ok([tool.name, ..before])
+              }
           }
       }
     }),
   )
   server
+}
+
+/// A name with a typing error would leave every address open.
+fn opens_an_argument(tool: Tool) -> Bool {
+  case tool.opens {
+    None -> True
+    Some(argument) -> {
+      let property = decode.at(["properties", argument], decode.dynamic)
+      json.parse(tool.input_schema, property) |> result.is_ok
+    }
+  }
 }
 
 /// The parts of a `url`. The path has a slash at least.
@@ -221,8 +242,26 @@ fn tool_decoder() -> Decoder(Tool) {
     "mode",
     one_of("allow or ask", #("allow", Allow), #("ask", Ask)),
   )
+  use opens <- decode.optional_field(
+    "opens",
+    None,
+    decode.map(decode.string, Some),
+  )
+  use turn_limit <- decode.optional_field(
+    "turn_limit",
+    None,
+    decode.map(decode.int, Some),
+  )
   let input_schema = json.object(dict.to_list(input_schema)) |> json.to_string
-  decode.success(Tool(name:, description:, input_schema:, output:, mode:))
+  decode.success(Tool(
+    name:,
+    description:,
+    input_schema:,
+    output:,
+    mode:,
+    opens:,
+    turn_limit:,
+  ))
 }
 
 fn one_of(

@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import type { Outcome } from '~/utils/outcome'
+
 /** Where the program of one key hears that a turn has ended or waits. */
 const props = defineProps<{ keyId: string; name: string }>()
 
-const api = useHubApi()
+const api = useHub()
 const path = { path: { id: props.keyId } }
 
 /** The address that is stored. Undefined until the hub has answered. */
@@ -13,36 +15,32 @@ const problem = ref('')
 const busy = ref(false)
 
 async function load() {
-  const { data, error, response } = await api.GET('/api/v1/keys/{id}/notifications', {
-    params: path,
-  })
-  if (data) stored.value = data
-  else problem.value = problemText(error, response.status)
+  const read = await outcome(api.GET('/api/v1/keys/{id}/notifications', { params: path }))
+  if (read.ok) stored.value = read.data
+  else problem.value = problemText(read)
 }
 
-async function change(send: () => Promise<{ error?: unknown; response: Response }>) {
+async function change<T>(send: Promise<Outcome<T>>): Promise<T | undefined> {
   busy.value = true
   problem.value = ''
   secret.value = ''
-  const { error, response } = await send()
-  if (!response.ok) problem.value = problemText(error, response.status)
+  const answer = await send
+  if (!answer.ok) problem.value = problemText(answer)
   await load()
   busy.value = false
+  return answer.ok ? answer.data : undefined
 }
 
-function save() {
-  return change(async () => {
-    const answer = await api.PUT('/api/v1/keys/{id}/notifications', {
-      params: path,
-      body: { url: url.value.trim() },
-    })
-    if (answer.data) secret.value = answer.data.secret
-    return answer
-  })
+async function save() {
+  const body = { url: url.value.trim() }
+  const made = await change(
+    outcome(api.PUT('/api/v1/keys/{id}/notifications', { params: path, body })),
+  )
+  if (made) secret.value = made.secret
 }
 
 function switchOff() {
-  return change(() => api.DELETE('/api/v1/keys/{id}/notifications', { params: path }))
+  return change(outcome(api.DELETE('/api/v1/keys/{id}/notifications', { params: path })))
 }
 
 onMounted(async () => {
@@ -54,8 +52,8 @@ onMounted(async () => {
 <template>
   <div class="space-y-2">
     <p class="text-sm">
-      Kumoren posts a short message there when a turn of this key ends or waits for you. It holds
-      ids and no text: the program reads the rest with its key.
+      Kumoren posts a short message there when a turn of this key ends or waits for a person. It
+      holds ids and no text: the program reads the rest with its key.
     </p>
     <p v-if="problem" role="alert" class="text-error">{{ problem }}</p>
     <p v-if="stored?.failing_since" role="status">

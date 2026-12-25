@@ -1,8 +1,8 @@
-//// Keys with which programs of a person ask one agent of theirs. A key acts with
-//// what its owner may do at that moment, only in conversations of its own, until
-//// it ends or the owner revokes it. Whether the owner is still there and what
-//// they may use is the question of the caller. So is the money: `account` names
-//// the one that a key spends from.
+//// Keys with which programs ask one agent, for a person or for a team. A key acts
+//// with what its principal may do at that moment, only in conversations of its
+//// own, until it ends or somebody revokes it. Who may make and revoke keys, and
+//// what a principal may use, is the question of the caller. So is the money:
+//// `account` names the one that a key spends from.
 
 import api_keys/admit_key/postgres as admit_postgres
 import api_keys/create_key/handler as create_key
@@ -19,12 +19,20 @@ import gleam/result
 import gleam/string
 import pog
 
+/// Whose key it is. The key of a person ends with their access; the one of a
+/// team depends on nobody.
+pub type Owner {
+  Person(id: String)
+  Team(name: String)
+}
+
 /// What a program may ask. `team` is the name of the team whose agent it is,
 /// none for the person's own; `agent` is one that people wrote, as `scope/name`.
+/// A key of a team asks the agent of this team.
 pub type Key {
   Key(
     id: String,
-    person_id: String,
+    owner: Owner,
     name: String,
     team: Option(String),
     agent: Option(String),
@@ -37,12 +45,13 @@ pub type State {
   Revoked
 }
 
-/// Nobody can ask for `secret` again. Times are Unix seconds.
+/// Nobody can ask for `secret` again. Times are Unix seconds. `principal` is the
+/// one of `principal`.
 pub type Created {
-  Created(id: String, secret: String, expires_at: Int)
+  Created(id: String, principal: String, secret: String, expires_at: Int)
 }
 
-/// A key as its owner sees it.
+/// A key as people see it.
 pub type Listed {
   Listed(
     key: Key,
@@ -56,7 +65,7 @@ pub type Listed {
 
 /// The key that a conversation belongs to.
 pub type Payer {
-  Payer(key_id: String, state: State)
+  Payer(key_id: String, owner: Owner, state: State)
 }
 
 pub type RevokeOutcome {
@@ -77,7 +86,7 @@ pub type NotCreated {
   InvalidName
   /// It is over at once or lasts longer than a year.
   InvalidPeriod
-  /// The person has as many keys as they may.
+  /// The owner has as many keys as they may.
   TooMany
   /// The same request made another key, or one that a program has used.
   RequestKeyReused
@@ -89,16 +98,16 @@ pub type NotAdmitted {
   UnknownKey
   KeyExpired
   KeyRevoked
-  /// More requests in a minute than `minute_limit`.
+  /// The owner sent more requests in a minute than `minute_limit`.
   TooFast
   AdmitTrouble(Trouble)
 }
 
-/// Requests of one key in a minute.
+/// Requests of one owner in a minute, with all their keys together.
 pub const minute_limit = domain.minute_limit
 
-/// Keys of one person that work at the same time.
-pub const person_limit = domain.person_limit
+/// Keys of one owner that work at the same time.
+pub const owner_limit = domain.owner_limit
 
 /// Whether a token claims to be the secret of a key.
 pub const is_secret = secret.is_secret
@@ -107,23 +116,27 @@ pub const is_secret = secret.is_secret
 /// with a new secret, and the one before it is worth nothing.
 pub fn create(
   tx: pog.Connection,
-  person_id person_id: String,
+  owner owner: Owner,
   request_key request_key: String,
   name name: String,
   team team: Option(String),
   agent agent: Option(String),
   seconds seconds: Int,
 ) -> Result(Created, NotCreated) {
+  let owner = owner_to_domain(owner)
   use store <- result.try(
-    create_postgres.locked(tx, person_id)
+    create_postgres.locked(tx, owner)
     |> result.map_error(fn(error) { CreateTrouble(trouble(error)) }),
   )
   let new = secret.new()
-  let key = domain.Key(id: secret.new_id(), person_id:, name:, team:, agent:)
+  let key = domain.Key(id: secret.new_id(), owner:, name:, team:, agent:)
   let digest = secret.digest(new)
   create_key.handle(store, key, digest:, request_key:, seconds:)
   |> result.map(fn(stored) {
-    Created(id: stored.id, secret: new, expires_at: stored.expires_at)
+    // A repeat gives the id of the key that was there.
+    let principal = domain.principal(domain.Key(..key, id: stored.id))
+    let expires_at = stored.expires_at
+    Created(id: stored.id, principal:, secret: new, expires_at:)
   })
   |> result.map_error(fn(refusal) {
     case refusal {
@@ -157,25 +170,38 @@ pub fn admit(
   })
 }
 
-/// The state of a key now, for an answer that stays open. `None` when there is
-/// no such key.
-pub fn state(
+/// A key and its state now. `None` when there is no such key.
+pub fn find(
   db: pog.Connection,
   key_id key_id: String,
-) -> Result(Option(State), Trouble) {
-  read_postgres.state(db, key_id)
-  |> result.map(option.map(_, domain_state_to_public))
+) -> Result(Option(#(Key, State)), Trouble) {
+  read_postgres.key(db, key_id)
+  |> result.map(
+    option.map(_, fn(found) {
+      let #(key, state) = found
+      #(domain_key_to_public(key), domain_state_to_public(state))
+    }),
+  )
   |> result.map_error(trouble)
 }
 
-/// The keys of a person that nobody revoked, the newest first.
-pub fn of_person(
+/// The keys of these owners that nobody revoked, the newest first.
+pub fn of_owners(
   db: pog.Connection,
-  person_id person_id: String,
+  owners owners: List(Owner),
 ) -> Result(List(Listed), Trouble) {
-  use found <- result.map(
-    read_postgres.of_person(db, person_id) |> result.map_error(trouble),
-  )
+  read_postgres.of_owners(db, list.map(owners, owner_to_domain)) |> listed
+}
+
+/// The keys of everybody that nobody revoked, the newest first.
+pub fn of_everybody(db: pog.Connection) -> Result(List(Listed), Trouble) {
+  read_postgres.of_everybody(db) |> listed
+}
+
+fn listed(
+  found: Result(List(read_postgres.Listed), ports.StoreError),
+) -> Result(List(Listed), Trouble) {
+  use found <- result.map(result.map_error(found, trouble))
   use row <- list.map(found)
   Listed(
     key: domain_key_to_public(row.key),
@@ -186,14 +212,13 @@ pub fn of_person(
   )
 }
 
-/// Ends a key of this person for good. A repeat changes nothing. `None` when
-/// they have no such key.
+/// Ends a key for good. A repeat changes nothing. `None` when there is no such
+/// key.
 pub fn revoke(
   db: pog.Connection,
-  person_id person_id: String,
   key_id key_id: String,
 ) -> Result(Option(RevokeOutcome), Trouble) {
-  revoke_postgres.revoke(db, person_id, key_id)
+  revoke_postgres.revoke(db, key_id)
   |> result.map(
     option.map(_, fn(revoked) {
       case revoked {
@@ -205,25 +230,47 @@ pub fn revoke(
   |> result.map_error(trouble)
 }
 
-/// Ends the keys of everybody and says how many. For a restore; checks no right.
+/// Ends every key of an owner for good and gives the ids of those that were not
+/// revoked before.
+pub fn revoke_of(
+  db: pog.Connection,
+  owner owner: Owner,
+) -> Result(List(String), Trouble) {
+  revoke_postgres.revoke_of(db, owner_to_domain(owner))
+  |> result.map_error(trouble)
+}
+
+/// Ends the keys of everybody and says how many. For a restore.
 pub fn revoke_every(db: pog.Connection) -> Result(Int, Trouble) {
   revoke_postgres.revoke_every(db) |> result.map_error(trouble)
 }
 
-/// The name that a conversation of a key has for its owner. No other key has
-/// it, and the owner finds the conversation by it.
+/// Who acts for a program, as the id of a person: the owner, or for a key of a
+/// team somebody of its own, who is in no list of people.
+pub fn principal(key: Key) -> String {
+  domain.principal(key_to_domain(key))
+}
+
+/// The id of the key behind a principal, an `Error` for a person.
+pub const key_of_principal = domain.key_of_principal
+
+/// The name that a conversation of a key has for people. No other key has it,
+/// and they find the conversation by it.
 pub fn conversation(key: Key, name: String) -> String {
-  prefix(key.id) <> name
+  domain.conversation(key.id, name)
 }
 
 /// The name that the program of this key gave a conversation of it.
 pub fn own_name(key_id: String, conversation: String) -> String {
-  string.drop_start(conversation, string.length(prefix(key_id)))
+  string.drop_start(
+    conversation,
+    string.length(domain.conversation(key_id, "")),
+  )
 }
 
-fn prefix(key_id: String) -> String {
-  "key-" <> key_id <> "-"
-}
+/// The id of the key that this name of a conversation begins with. Anybody may
+/// name a conversation so: it says nothing about whose it is.
+pub const key_of_conversation = domain.key_of_conversation
 
 /// Says that a conversation belongs to a key: the key pays for its turns, and
 /// they stop when it ends.
@@ -243,7 +290,11 @@ pub fn payer(
   read_postgres.payer(db, session_id)
   |> result.map(
     option.map(_, fn(payer) {
-      Payer(key_id: payer.key_id, state: domain_state_to_public(payer.state))
+      Payer(
+        key_id: payer.key_id,
+        owner: owner(payer.owner),
+        state: domain_state_to_public(payer.state),
+      )
     }),
   )
   |> result.map_error(trouble)
@@ -255,8 +306,27 @@ pub fn account(key_id: String) -> String {
 }
 
 fn domain_key_to_public(key: domain.Key) -> Key {
-  let domain.Key(id:, person_id:, name:, team:, agent:) = key
-  Key(id:, person_id:, name:, team:, agent:)
+  let domain.Key(id:, owner: whose, name:, team:, agent:) = key
+  Key(id:, owner: owner(whose), name:, team:, agent:)
+}
+
+fn key_to_domain(key: Key) -> domain.Key {
+  let Key(id:, owner:, name:, team:, agent:) = key
+  domain.Key(id:, owner: owner_to_domain(owner), name:, team:, agent:)
+}
+
+fn owner(owner: domain.Owner) -> Owner {
+  case owner {
+    domain.Person(id:) -> Person(id:)
+    domain.Team(name:) -> Team(name:)
+  }
+}
+
+fn owner_to_domain(owner: Owner) -> domain.Owner {
+  case owner {
+    Person(id:) -> domain.Person(id:)
+    Team(name:) -> domain.Team(name:)
+  }
 }
 
 fn domain_state_to_public(state: domain.State) -> State {

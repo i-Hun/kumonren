@@ -15,6 +15,7 @@ import webhooks/address/postgres as address_postgres
 import webhooks/deliver/handler as deliver_handler
 import webhooks/deliver/postgres as deliver_postgres
 import webhooks/domain
+import webhooks/drop_old/postgres as drop_postgres
 import webhooks/hosts
 import webhooks/list_notices/postgres as list_postgres
 import webhooks/ports
@@ -198,6 +199,15 @@ pub fn after(
       list_postgres.Missed -> Missed
     },
   )
+}
+
+/// Deletes the notices that are older than this and says how many. Longer than
+/// the day in which they are tried.
+pub fn drop_old(
+  db: pog.Connection,
+  older_than_seconds older_than_seconds: Int,
+) -> Result(Int, storage.Failure) {
+  drop_postgres.drop(db, older_than_seconds)
 }
 
 /// Brings the notices to their programs, one by one. `send` makes one request,

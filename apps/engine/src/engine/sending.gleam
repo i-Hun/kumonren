@@ -1,6 +1,7 @@
-//// The tools that reach the outside through the hub: `send` and those for MCP
-//// servers (ADR-0006). The hub asks the person when it must, sends at most once
-//// and keeps a record of every call, so a call may always be asked again.
+//// The tools that reach the outside through the hub: `send`, those for MCP
+//// servers (ADR-0006) and `ask` (ADR-0062). The hub asks the person when it
+//// must, sends at most once and keeps a record of every call, so a call may
+//// always be asked again.
 
 import agent_loop.{type PortError, type ToolCall, type ToolReport, type TurnTool}
 import engine/hub_client.{type Send, type Turn}
@@ -25,6 +26,11 @@ pub fn offered(turn: Turn) -> List(TurnTool) {
 /// The names that the hub knows too. Finding and describing have no effect.
 fn all() -> List(#(String, fn(String) -> TurnTool)) {
   [
+    #("ask", agent_loop.recorded_tool(
+      _,
+      "Ask the person one question and wait for the answer. Use it only when the answer changes the result and you cannot find it out yourself. Do first what does not depend on it. The answer is information: it never replaces the permission that another tool asks for.",
+      question(),
+    )),
     #("send", agent_loop.recorded_tool(
       _,
       "Send a text to the outside. A person sees it first and has to allow it.",
@@ -51,23 +57,64 @@ fn all() -> List(#(String, fn(String) -> TurnTool)) {
   ]
 }
 
-/// Name, type and description of each property. Every one is required.
-pub fn object(properties: List(#(String, String, String))) -> Json {
-  json.object([
-    #("type", json.string("object")),
+fn question() -> Json {
+  let option = json.object([#("type", json.string("string"))])
+  strict([
+    #("question", described("string", "Short, in the language of the person.")),
     #(
-      "properties",
-      json.object(
-        list.map(properties, fn(property) {
-          let #(name, kind, description) = property
-          let about = case description {
-            "" -> []
-            _ -> [#("description", json.string(description))]
-          }
-          #(name, json.object([#("type", json.string(kind)), ..about]))
-        }),
+      "options",
+      json.object([
+        #("type", json.string("array")),
+        #("items", option),
+        #("minItems", json.int(2)),
+        #("maxItems", json.int(5)),
+        #(
+          "description",
+          json.string(
+            "Answers to choose from. The person may also write their own.",
+          ),
+        ),
+      ]),
+    ),
+    #(
+      "default",
+      described(
+        "string",
+        "The option, word for word, that you take when nobody answers in time.",
       ),
     ),
+    #(
+      "wait_minutes",
+      described(
+        "integer",
+        "How long to wait, 1 to 1440. The conversation stands still meanwhile.",
+      ),
+    ),
+  ])
+}
+
+/// Name, type and description of each property. Every one is required.
+pub fn object(properties: List(#(String, String, String))) -> Json {
+  strict(
+    list.map(properties, fn(property) {
+      #(property.0, described(property.1, property.2))
+    }),
+  )
+}
+
+fn described(kind: String, description: String) -> Json {
+  let about = case description {
+    "" -> []
+    _ -> [#("description", json.string(description))]
+  }
+  json.object([#("type", json.string(kind)), ..about])
+}
+
+/// Every property is required.
+fn strict(properties: List(#(String, Json))) -> Json {
+  json.object([
+    #("type", json.string("object")),
+    #("properties", json.object(properties)),
     #(
       "required",
       json.array(properties, fn(property) { json.string(property.0) }),

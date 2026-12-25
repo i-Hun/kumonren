@@ -16,6 +16,8 @@ pub type Request {
     /// Every image that the input names.
     images: Dict(String, Image),
     max_output_tokens: Int,
+    /// The route takes `cache_control` marks.
+    cache_hints: Bool,
     /// Gets the text of the answer in parts while the model writes it, all of it
     /// before `send` returns. After an `Error` it is not called again; the
     /// answer is not affected. `None` asks for the answer as a whole.
@@ -59,6 +61,7 @@ pub type SavedAnswer {
     output: String,
     input_tokens: Int,
     output_tokens: Int,
+    cache: domain.Cache,
   )
 }
 
@@ -104,6 +107,7 @@ pub type Usage {
     model_actual: String,
     input_tokens: Int,
     output_tokens: Int,
+    cache: domain.Cache,
     cost_micro: Int,
   )
 }

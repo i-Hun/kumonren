@@ -44,7 +44,7 @@ The targets are those of [ADR-0029](adr/0029-backup-and-restore-topology.md): lo
 
 Only into a clean installation, with the code of the backup or newer. The scripts refuse a database in use and sandboxes that exist.
 
-**Compose.** Move the old `deploy/compose/.env` away, run `docker compose down --volumes`, and as root remove the containers of sandboxes and `/var/lib/kumoren-openshell`. Write the secrets that were not copied into a new `.env`; the restore names a missing one. It makes the other secrets itself.
+**Compose.** Move the old `deploy/compose/.env` away, run `docker compose --profile web down --volumes`, and as root remove the containers of sandboxes and `/var/lib/kumoren-openshell`. Write the secrets that were not copied into a new `.env`; the restore names a missing one. It makes the other secrets itself.
 
 **Kubernetes.** Make the namespace, an empty database, the admission policy, your ConfigMaps and a Secret with **new** random values. Never take the old tokens, only a `KUMOREN_MCP_SECRET` if you had one. Set `KUMOREN_VALUES` to your values file.
 
@@ -59,7 +59,7 @@ It checks the backup, loads and migrates the database, makes it safe, restores t
 
 - Browser sessions, company sign-ins and background grants.
 - Tokens of the user, engine, launcher and turns; keys and addresses of programs.
-- Approvals, open or not used yet, and every link and link code of Mattermost: link again.
+- Open or unused approvals and every link and link code of Mattermost: link again.
 - Every MCP server: it is off, because it may have been switched off since. Check its text and key, also old, and switch it on with `server on`.
 - Unfinished turns and queued messages: they fail with `restored`. Nothing is sent again. Ask again, but first check what was done.
 - Rights that the newer `rights.tsv` no longer holds. The restore gives no new ones.

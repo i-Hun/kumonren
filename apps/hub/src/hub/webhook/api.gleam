@@ -1,6 +1,6 @@
 //// Where the program of a key hears of its turns, and what it was told, in the
-//// public API (ADR-0067). The owner of the key sets the address. The program may
-//// read the list, so it finds what it missed.
+//// public API (ADR-0067). Whoever may change the key sets the address. The program
+//// may read the list, so it finds what it missed.
 
 import audit
 import gleam/dynamic/decode
@@ -11,6 +11,7 @@ import gleam/option.{None, Some}
 import gleam/result
 import hub/api_caller.{type Caller, Browser, Program, TokenHolder}
 import hub/context.{type Context}
+import hub/key_answers
 import hub/keys_api
 import hub/reply
 import people.{type Person}
@@ -35,11 +36,11 @@ pub fn read(
     use number <- result.try(after(request))
     use address <- result.try(
       webhooks.address(context.db, key_id:)
-      |> result.map_error(keys_api.not_stored),
+      |> result.map_error(key_answers.not_stored),
     )
     use listed <- result.map(
       webhooks.after(context.db, key_id:, number:)
-      |> result.map_error(keys_api.not_stored),
+      |> result.map_error(key_answers.not_stored),
     )
     let url = option.map(address, fn(address) { address.url })
     let failing = option.then(address, fn(address) { address.failing_since })
@@ -52,7 +53,7 @@ pub fn read(
       200,
     )
   }
-  keys_api.either(answer)
+  key_answers.either(answer)
 }
 
 fn may_read(
@@ -64,7 +65,7 @@ fn may_read(
     Program(key:, ..) if key.id == key_id -> Ok(Nil)
     Program(..) -> Error(keys_api.unknown_key())
     TokenHolder | Browser(..) ->
-      keys_api.owns(context.db, api_caller.person(caller), key_id)
+      keys_api.may_change(context.db, api_caller.person(caller), key_id)
   }
 }
 
@@ -104,7 +105,7 @@ pub fn turn_on(
   values: List(String),
 ) -> Response {
   use key_id <- keys_api.only(values)
-  use url <- keys_api.body(request, decode.at(["url"], decode.string))
+  use url <- key_answers.body(request, decode.at(["url"], decode.string))
   case context.webhooks {
     None -> reply.problem("notifications_off", 409)
     Some(settings) -> {
@@ -129,10 +130,11 @@ pub fn turn_off(
   use tx <- changing(context, person, key_id, "key.address_removed")
   webhooks.turn_off(tx, key_id:)
   |> result.replace(wisp.no_content())
-  |> result.map_error(keys_api.not_stored)
+  |> result.map_error(key_answers.not_stored)
 }
 
-/// The change and its entry in the action log, for a key of this person. The
+/// The change and its entry in the action log, for a key that this person may
+/// change. The
 /// address is not in the entry: a part of it may be a secret of the program.
 fn changing(
   context: Context,
@@ -142,23 +144,26 @@ fn changing(
   change: fn(pog.Connection) -> Result(Response, Response),
 ) -> Response {
   let answer = {
-    use tx <- storage.transaction(context.db, on_failure: keys_api.not_stored)
-    use Nil <- result.try(keys_api.owns(tx, person, key_id))
+    use tx <- storage.transaction(
+      context.db,
+      on_failure: key_answers.not_stored,
+    )
+    use Nil <- result.try(keys_api.may_change(tx, person, key_id))
     use response <- result.try(change(tx))
     // Asked again: the key may have been revoked before the change took the row.
-    use Nil <- result.try(keys_api.owns(tx, person, key_id))
-    keys_api.action(person, key_id, name)
+    use Nil <- result.try(keys_api.may_change(tx, person, key_id))
+    key_answers.action(person, key_id, name)
     |> audit.record_action(tx, _)
     |> result.replace(response)
-    |> result.map_error(keys_api.not_stored)
+    |> result.map_error(key_answers.not_stored)
   }
-  keys_api.either(answer)
+  key_answers.either(answer)
 }
 
 fn not_set(reason: webhooks.NotSet) -> Response {
   case reason {
     webhooks.InvalidUrl -> reply.problem("invalid_url", 422)
     webhooks.HostNotListed -> reply.problem("host_not_listed", 422)
-    webhooks.NotStored(failure) -> keys_api.not_stored(failure)
+    webhooks.NotStored(failure) -> key_answers.not_stored(failure)
   }
 }

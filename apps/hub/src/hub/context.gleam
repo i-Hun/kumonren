@@ -13,6 +13,7 @@ import hub/claimed_meter
 import hub/company
 import hub/config.{type Config}
 import hub/gateway.{type Gateway}
+import hub/key_owner
 import hub/mattermost/settings as mattermost_settings
 import hub/model_profile.{type ModelProfile}
 import hub/reports
@@ -40,8 +41,7 @@ pub const period = "all"
 /// The longest that a model waits for a tool of an MCP server.
 const mcp_timeout_ms = 120_000
 
-/// The use case behind the message route: session id, request key, text and the
-/// name of the sandbox of the person.
+/// The message route: session id, request key, text, name of person's sandbox.
 pub type AcceptMessage =
   fn(String, String, String, String) ->
     Result(sessions.Receipt, sessions.Refusal)
@@ -190,8 +190,11 @@ pub fn build(
     callback_path: company.callback_path(config.company),
     conversations: conversations(db),
     record: audit.record_action(db, _),
-    is_active: background.may_go_on,
-    may_start: background.may_start,
+    is_active: key_owner.or_service(background.may_go_on, service: True),
+    may_start: key_owner.or_service(
+      background.may_start,
+      service: people.MayStart,
+    ),
     engine_token: config.engine_token,
     launcher_token: option.map(config.launcher, fn(launcher) { launcher.token }),
     accept_message: fn(session_id, request_key, text, sandbox_name) {

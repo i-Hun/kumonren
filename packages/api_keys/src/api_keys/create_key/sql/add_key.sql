@@ -3,7 +3,7 @@
 insert into api_keys.program_key as k (
   id,
   digest,
-  person_id,
+  owner,
   request_key,
   name,
   team,
@@ -20,7 +20,7 @@ values (
   nullif($7::text, ''),
   now() + make_interval(secs => $8)
 )
-on conflict (person_id, request_key) do update
+on conflict (owner, request_key) do update
 set
   digest = excluded.digest,
   expires_at = excluded.expires_at

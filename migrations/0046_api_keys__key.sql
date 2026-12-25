@@ -1,13 +1,14 @@
 -- Owner: packages/api_keys. Applied migrations are never edited; add a new file.
 create schema api_keys;
 
--- A key with which a program asks one agent of a person. The hub shows its
--- secret once and keeps only the digest. No team means the person's own agent,
--- and no agent, as `scope/name`, the one that everybody has.
+-- A key with which a program asks one agent, for a person or for a team. The hub
+-- shows its secret once and keeps only the digest. `owner` is `person/<id>` or
+-- `team/<name>`. `team` says whose agent it asks: none for the person's own.
+-- `agent` is a written one, as `scope/name`, none for the one everybody has.
 create table api_keys.program_key (
   id text primary key check (id ~ '^[0-9a-f]{16}$'),
   digest text not null unique check (digest ~ '^[0-9a-f]{64}$'),
-  person_id text not null,
+  owner text not null check (owner ~ '^(person|team)/.+$'),
   -- The request that made the key, so that a repeat makes no second one.
   request_key text not null,
   name text not null,
@@ -16,10 +17,18 @@ create table api_keys.program_key (
   created_at timestamptz not null default now(),
   expires_at timestamptz not null,
   revoked_at timestamptz,
-  -- The last request, and how many there were in the same minute.
+  -- The last request.
   used_at timestamptz,
-  requests integer not null default 0,
-  constraint request_key_once_per_person unique (person_id, request_key)
+  constraint request_key_once_per_owner unique (owner, request_key),
+  constraint key_of_a_team_asks_its_agent
+    check (owner not like 'team/%' or team is not distinct from substr(owner, 6))
+);
+
+-- The requests of an owner in one minute, with all their keys together.
+create table api_keys.owner_minute (
+  owner text primary key,
+  minute timestamptz not null,
+  requests integer not null
 );
 
 -- The conversations of a key. It pays for them, and their turns end with it.

@@ -33,7 +33,7 @@ export interface paths {
                         } | {
                             /** @enum {string} */
                             kind: "company";
-                            /** @description A page of the hub that leads to the provider of the company. */
+                            /** @description A page of the hub that leads to the provider of the company. The person comes back to /app/. */
                             path: string;
                         };
                     };
@@ -190,6 +190,50 @@ export interface paths {
                             person: components["schemas"]["Person"];
                             /** @description For the header x-form-key. Null for the bearer token, which needs none. */
                             form_key: string | null;
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The teams whose agent the person may ask, and the model that the hub is set to use. The personal agent is always there. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The teams and the model. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            model: string;
+                            /** @enum {string} */
+                            profile: "free" | "guided";
+                            teams: string[];
                         };
                     };
                 };
@@ -821,6 +865,104 @@ export interface paths {
                         "application/json": {
                             /** @enum {string} */
                             error: "turn_finished" | "approval_stale" | "approval_expired" | "approval_closed";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body, invalid_session_id */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "invalid_session_id";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{name}/turns/{turn_id}/questions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Answer the question of a waiting turn. The answer permits no action. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description Name of the conversation. */
+                    name: components["parameters"]["Name"];
+                    turn_id: components["parameters"]["TurnId"];
+                    id: components["parameters"]["QuestionId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description The text of an option, or own words of up to 2000 characters. */
+                        answer: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Stored. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            state: "answered";
+                            replayed: boolean;
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description unknown_session, unknown_turn, unknown_question */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_session" | "unknown_turn" | "unknown_question";
+                        };
+                    };
+                };
+                /** @description turn_finished, question_expired, question_closed */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "turn_finished" | "question_expired" | "question_closed";
                         };
                     };
                 };
@@ -1506,6 +1648,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{team}/sessions/{name}/turns/{turn_id}/questions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Answer the question of a waiting turn of the agent of a team. The answer permits no action. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
+                    team: components["parameters"]["Team"];
+                    /** @description Name of the conversation. */
+                    name: components["parameters"]["Name"];
+                    turn_id: components["parameters"]["TurnId"];
+                    id: components["parameters"]["QuestionId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description The text of an option, or own words of up to 2000 characters. */
+                        answer: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Stored. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            state: "answered";
+                            replayed: boolean;
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description unknown_session, unknown_turn, unknown_question */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_session" | "unknown_turn" | "unknown_question";
+                        };
+                    };
+                };
+                /** @description turn_finished, question_expired, question_closed */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "turn_finished" | "question_expired" | "question_closed";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body, invalid_session_id */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "invalid_session_id";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/board": {
         parameters: {
             query?: never;
@@ -1889,7 +2131,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The keys of the person that they did not revoke, the newest first. A secret is not among them. */
+        /** The keys of the person and those they manage, the newest first and without the revoked ones. Whoever manages a team manages its keys, an administrator those of everybody. A secret is not among them. */
         get: {
             parameters: {
                 query?: never;
@@ -1906,9 +2148,14 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            /** @description False: a program is answered 503 or 401 person_not_active while the person has no browser signed in, until they let Kumoren work while they are away. */
+                            /** @description False: a program is answered 503 or 401 person_not_active while the person has no browser signed in, until they let Kumoren work while they are away. A key of a team needs nobody. */
                             works_while_away: boolean;
+                            /** @description Their own. */
                             keys: components["schemas"]["Key"][];
+                            /** @description Whether they are an administrator, who also changes the limits of keys of teams. */
+                            makes_team_keys: boolean;
+                            /** @description Keys of teams and of other people, which they may revoke. */
+                            managed: components["schemas"]["Key"][];
                         };
                     };
                 };
@@ -2012,6 +2259,121 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{team}/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make a key that belongs to a team and to no person, as an administrator. It asks the agent of the team, and a lead of the team answers what that agent asks. The secret is only in this answer. A repeat gives the same key a new secret, as long as no program has used it. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description A repeat with the same key and text is accepted once. */
+                    "idempotency-key": components["parameters"]["IdempotencyKey"];
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
+                    team: components["parameters"]["Team"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description For people, one line of up to 100 characters. */
+                        name: string;
+                        /** @description The one written agent that answers, as scope/name. */
+                        agent?: string | null;
+                        /** @description From 1 to 366. */
+                        days: number;
+                        /** @description From 1 to 1000000000000 microdollars. */
+                        limit_micro: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description The key. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            secret: string;
+                            expires_at: string;
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description invalid_form_key, forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_form_key" | "forbidden";
+                        };
+                    };
+                };
+                /** @description unknown_team, unknown_agent */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_team" | "unknown_agent";
+                        };
+                    };
+                };
+                /** @description too_many_keys, idempotency_key_reused */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "too_many_keys" | "idempotency_key_reused";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body, invalid_idempotency_key, invalid_name, invalid_days, invalid_limit */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "invalid_idempotency_key" | "invalid_name" | "invalid_days" | "invalid_limit";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/keys/{id}": {
         parameters: {
             query?: never;
@@ -2020,7 +2382,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Change the limit of a key. What it has spent already still counts. */
+        /** Change the limit of an own key, or as an administrator that of a key of a team. What it has spent already still counts. */
         put: {
             parameters: {
                 query?: never;
@@ -2084,7 +2446,7 @@ export interface paths {
             };
         };
         post?: never;
-        /** Revoke a key for good. A turn that its program started stops at its next step. */
+        /** Revoke a key for good: an own one, one of a team they manage, or as an administrator any. A turn that its program started stops at its next step. */
         delete: {
             parameters: {
                 query?: never;
@@ -2137,7 +2499,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Where the program of a key hears of its turns, and what it was told, the oldest first and at most 100 after a number. A program may ask this about its own key, and so finds what it missed. */
+        /** Where the program of a key hears of its turns, and what it was told in the last 30 days, the oldest first and at most 100 after a number. A program may ask this about its own key, and so finds what it missed. */
         get: {
             parameters: {
                 query?: {
@@ -2197,7 +2559,7 @@ export interface paths {
                 503: components["responses"]["Unavailable"];
             };
         };
-        /** Send the notifications of a key to this address, also those of the last day that did not arrive. Each time there is a new secret for their signatures, and it is only in this answer. */
+        /** Send the notifications of a key to this address: the person of their own key, an administrator of a key of a team. It gets also those of the last day that did not arrive. Each time there is a new secret for their signatures, and it is only in this answer. */
         put: {
             parameters: {
                 query?: never;
@@ -4121,20 +4483,36 @@ export interface components {
             expires_at: string;
             earlier_outcome_unknown: boolean;
         };
+        Question: {
+            id: string;
+            text: string;
+            options: string[];
+            /** @description The option that the agent takes without an answer. */
+            default: string;
+            /** @description RFC 3339, UTC */
+            expires_at: string;
+        };
         Turn: {
             turn_id: string;
             cost: components["schemas"]["Cost"];
+            models: components["schemas"]["Models"];
+            steps: components["schemas"]["Steps"];
             /** @enum {string} */
             state: "running" | "stopping" | "stopped";
         } | {
             turn_id: string;
             cost: components["schemas"]["Cost"];
+            models: components["schemas"]["Models"];
+            steps: components["schemas"]["Steps"];
             /** @enum {string} */
             state: "waiting";
             approval?: components["schemas"]["Approval"];
+            question?: components["schemas"]["Question"];
         } | {
             turn_id: string;
             cost: components["schemas"]["Cost"];
+            models: components["schemas"]["Models"];
+            steps: components["schemas"]["Steps"];
             /** @enum {string} */
             state: "done";
             answer: string;
@@ -4142,10 +4520,42 @@ export interface components {
         } | {
             turn_id: string;
             cost: components["schemas"]["Cost"];
+            models: components["schemas"]["Models"];
+            steps: components["schemas"]["Steps"];
             /** @enum {string} */
             state: "failed";
             code: string;
         } | null;
+        /** @description The models that answered in the turn, each once. */
+        Models: string[];
+        /** @description What the agent did, in order. A long text is cut and says so. */
+        Steps: components["schemas"]["Step"][];
+        Step: {
+            /** @enum {string} */
+            kind: "model_call";
+            model: string;
+            /** @enum {string} */
+            outcome: "answered" | "not_yet" | "unknown" | "not_sent";
+        } | {
+            /** @enum {string} */
+            kind: "tool_call";
+            name: string;
+            arguments: string;
+            /** @enum {string} */
+            outcome: "returned" | "started" | "not_yet" | "held" | "unknown" | "none";
+            result: string | null;
+        } | {
+            /** @enum {string} */
+            kind: "document_read";
+            name: string;
+        } | {
+            /** @enum {string} */
+            kind: "approval";
+            /** @enum {string} */
+            event: "asked" | "approved" | "denied" | "used" | "cancelled";
+            tool: string;
+            person: string | null;
+        };
         Message: {
             sequence: number;
             text: string;
@@ -4231,6 +4641,9 @@ export interface components {
         Key: {
             id: string;
             name: string;
+            /** @description person/ and an id, or team/ and a name. */
+            owner: string;
+            owner_name: string;
             /** @description The team whose agent it asks. Null for the person's own. */
             team: string | null;
             /** @description The one written agent that answers it, as scope/name. */
@@ -4250,7 +4663,7 @@ export interface components {
             /** @description Counts the notifications of one key without a gap. */
             number: number;
             /**
-             * @description turn.waiting: the agent asked its person something.
+             * @description turn.waiting: the agent asked a person something.
              * @enum {string}
              */
             type: "turn.done" | "turn.failed" | "turn.stopped" | "turn.waiting";
@@ -4408,6 +4821,7 @@ export interface components {
         KeyId: string;
         TurnId: string;
         ApprovalId: string;
+        QuestionId: string;
         /** @description A repeat with the same key and text is accepted once. */
         IdempotencyKey: string;
         /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */

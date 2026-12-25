@@ -14,6 +14,7 @@ import hub/openapi_broken as broken
 import hub/openapi_calls
 import hub/support
 import people
+import rights
 import wisp.{type Request}
 import wisp/simulate
 
@@ -23,6 +24,7 @@ pub fn key_operation(of: Operation) -> Nil {
   case of.method, of.path {
     Get, "/api/v1/keys" -> index(of, context)
     Post, "/api/v1/keys" -> create(of, context)
+    Post, "/api/v1/teams/{team}/keys" -> create_of_team(of, context)
     Put, "/api/v1/keys/{id}" -> change(of, context)
     Delete, "/api/v1/keys/{id}" -> revoke(of, context)
     _, path -> panic as { "no calls test for " <> path }
@@ -95,7 +97,7 @@ fn index(of: Operation, context: Context) -> Nil {
   assert key_support.read(context, key, "sessions/orders").0 == 404
   let shown = ask(context, of, 200, call(Get, ""))
   assert string.contains(shown.1, "\"works_while_away\":true")
-  key_support.revoke(context, key, people.local_user.id)
+  key_support.revoke(context, key)
   let after = ask(context, of, 200, call(Get, ""))
   assert !string.contains(after.1, key.id)
   openapi_calls.covered(of, [shown, ..failures(of, context, call(Get, ""))])
@@ -155,6 +157,57 @@ fn create(of: Operation, context: Context) -> Nil {
   )
 }
 
+/// The local user is an administrator only after the first request.
+fn create_of_team(of: Operation, context: Context) -> Nil {
+  let store = rights.postgres(context.db)
+  let local = people.local_user.id
+  let assert Ok(Nil) =
+    rights.remove_person(store, member: local, by: "installation")
+  let request = fn(team, key, more) {
+    simulate.request(Post, "/api/v1/teams/" <> team <> "/keys")
+    |> simulate.header("authorization", "Bearer " <> support.access_token)
+    |> simulate.header("idempotency-key", key)
+    |> simulate.json_body(wanted(more))
+  }
+  let forbidden = ask(context, of, 403, request("ops", "k", []))
+  let assert Ok(_) = rights.first_administrator(store, person: local)
+  let team = company_people.team_of(context.db, local, local)
+  let once = support.fresh("k")
+  let first = ask(context, of, 200, request(team, once, []))
+  let again = ask(context, of, 200, request(team, once, []))
+  assert support.text_of(again.1, "id") == support.text_of(first.1, "id")
+  let new = fn(status, name, value) {
+    let key = support.fresh("k")
+    ask(context, of, status, request(team, key, [#(name, value)]))
+  }
+  let any = request(team, support.fresh("k"), [])
+  let other = [#("name", json.string("Another"))]
+  let answers = [
+    forbidden,
+    first,
+    again,
+    ask(context, of, 404, request("no-such-team", "k", [])),
+    ask(context, of, 409, request(team, once, other)),
+    ask(context, of, 422, request(team, "a.b", [])),
+    new(404, "agent", json.string("company/" <> support.fresh("a"))),
+    new(422, "agent", json.string("a\u{0000}")),
+    new(422, "name", json.string(" ")),
+    new(422, "days", json.int(367)),
+    new(422, "limit_micro", json.int(0)),
+  ]
+  openapi_calls.covered(
+    of,
+    list.flatten([
+      answers,
+      bad_bodies(of, context, any),
+      failures(of, context, any),
+    ]),
+  )
+  let assert Ok(Nil) =
+    rights.remove_person(store, member: local, by: "installation")
+  Nil
+}
+
 fn change(of: Operation, context: Context) -> Nil {
   let key = key_support.key(context, people.local_user.id)
   let theirs = company_people.someone(context.db, "Stranger").id
@@ -179,7 +232,7 @@ fn change(of: Operation, context: Context) -> Nil {
       failures(of, context, request(key.id, 1)),
     ]),
   )
-  key_support.revoke(context, key, people.local_user.id)
+  key_support.revoke(context, key)
 }
 
 fn revoke(of: Operation, context: Context) -> Nil {

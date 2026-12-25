@@ -10,7 +10,7 @@ import gleam/result
 
 pub type Refusal {
   Rejected(Invalid)
-  /// The person has as many keys as they may.
+  /// The owner has as many keys as they may.
   TooMany
   RequestKeyReused
   NotStored(StoreError)
@@ -28,7 +28,7 @@ pub fn handle(
     |> result.map_error(Rejected),
   )
   use others <- result.try(store.others(new) |> result.map_error(NotStored))
-  use <- bool.guard(others >= domain.person_limit, Error(TooMany))
+  use <- bool.guard(others >= domain.owner_limit, Error(TooMany))
   use stored <- result.try(store.add(new) |> result.map_error(NotStored))
   option.to_result(stored, RequestKeyReused)
 }

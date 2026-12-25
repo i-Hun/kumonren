@@ -89,8 +89,8 @@ pub fn route_names_follow_the_identifier_rule_test() -> Nil {
 
 pub fn rounding_charges_at_least_one_test() -> Nil {
   let cheap = valid_route(1, 1, 100)
-  assert domain.cost_micro(cheap, 1, 0) == 1
-  assert domain.cost_micro(cheap, 0, 1) == 1
+  assert domain.cost_micro(cheap, 1, 0, domain.no_cache) == 1
+  assert domain.cost_micro(cheap, 0, 1, domain.no_cache) == 1
 }
 
 pub fn prototype_prices_round_once_test() -> Nil {
@@ -98,7 +98,7 @@ pub fn prototype_prices_round_once_test() -> Nil {
   list.each([#(1, 1), #(2, 0), #(3, 2), #(100, 100)], fn(pair) {
     let input_tokens = pair.0
     let output_tokens = pair.1
-    assert domain.cost_micro(chat, input_tokens, output_tokens)
+    assert domain.cost_micro(chat, input_tokens, output_tokens, domain.no_cache)
       == { input_tokens + 1 } / 2 + output_tokens * 2
   })
 }
@@ -108,16 +108,16 @@ pub fn maximum_covers_any_usage_within_bounds_test() -> Nil {
   let input = "hello"
   let maximum = domain.maximum_micro(chat, input, images: 0)
   // The bound counts every byte of the input and the room for the template.
-  assert maximum == domain.cost_micro(chat, 5 + 1024, 100)
-  assert maximum >= domain.cost_micro(chat, 1, 0)
-  assert maximum >= domain.cost_micro(chat, 5 + 1024, 0)
-  assert maximum >= domain.cost_micro(chat, 0, 100)
+  assert maximum == domain.cost_micro(chat, 5 + 1024, 100, domain.no_cache)
+  assert maximum >= domain.cost_micro(chat, 1, 0, domain.no_cache)
+  assert maximum >= domain.cost_micro(chat, 5 + 1024, 0, domain.no_cache)
+  assert maximum >= domain.cost_micro(chat, 0, 100, domain.no_cache)
 }
 
 pub fn no_request_costs_less_than_the_smallest_one_test() -> Nil {
   let chat = valid_route(500_000, 2_000_000, 100)
   let smallest = models.smallest_request_micro(chat)
-  assert smallest == domain.cost_micro(chat, 1024, 100)
+  assert smallest == domain.cost_micro(chat, 1024, 100, domain.no_cache)
   assert smallest == domain.maximum_micro(chat, "", images: 0)
 }
 

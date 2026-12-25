@@ -210,6 +210,8 @@ pub fn spend_is_reported_by_account_model_and_turn_test() -> Nil {
       input_tokens: 1,
       output_tokens: 1,
       cost_micro: 40,
+      cached_input_tokens: 0,
+      cache_write_tokens: 0,
     )
   let assert Ok(usage.Repeated) =
     usage.settle(
@@ -219,6 +221,8 @@ pub fn spend_is_reported_by_account_model_and_turn_test() -> Nil {
       input_tokens: 1,
       output_tokens: 1,
       cost_micro: 40,
+      cached_input_tokens: 0,
+      cache_write_tokens: 0,
     )
   let assert Ok(Nil) = db.mark_sent(store, sent)
   let assert Ok(usage.Done) = db.release(store, released)

@@ -161,6 +161,18 @@ pub fn a_notice_is_tried_for_a_day_test() -> Nil {
   assert deliveries(db, key_id) == [webhooks.Missed]
 }
 
+pub fn old_notices_are_forgotten_test() -> Nil {
+  use db <- with_db
+  let key_id = key(db)
+  add(db, key_id, webhooks.Done)
+  add(db, key_id, webhooks.Done)
+  let assert Ok(_) = sql.age_notice(db, key_id, 1, 200_000.0)
+  let assert Ok(dropped) = webhooks.drop_old(db, older_than_seconds: 190_000)
+  assert dropped >= 1
+  let assert Ok([kept]) = webhooks.after(db, key_id:, number: 0)
+  assert kept.number == 2
+}
+
 /// Whoever sets another address gets what the old one did not take.
 pub fn a_new_address_gets_the_notices_of_the_day_test() -> Nil {
   use db <- with_db

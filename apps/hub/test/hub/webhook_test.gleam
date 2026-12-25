@@ -78,7 +78,7 @@ pub fn a_program_hears_that_the_agent_has_finished_test() -> Nil {
   assert string.contains(list, "\"delivery\":\"delivered\"")
   let last = key_support.read(context, key, path <> "?after=1").1
   assert string.contains(last, "\"notifications\":[]")
-  key_support.revoke(context, key, people.local_user.id)
+  key_support.revoke(context, key)
 }
 
 /// As a library of the standard checks it.
@@ -124,7 +124,7 @@ pub fn a_program_hears_of_a_failure_and_of_a_stop_test() -> Nil {
       #("turn.failed", "orders", failed.id),
       #("turn.stopped", "invoices", stopped.id),
     ]
-  key_support.revoke(context, key, people.local_user.id)
+  key_support.revoke(context, key)
 }
 
 pub fn a_program_hears_that_the_agent_waits_for_a_person_test() -> Nil {
@@ -143,7 +143,7 @@ pub fn a_program_hears_that_the_agent_waits_for_a_person_test() -> Nil {
   assert send_support.wait(context, turn).0 == 200
   assert webhook_support.told(context, key.id)
     == [#("turn.waiting", "orders", turn.id)]
-  key_support.revoke(context, key, people.local_user.id)
+  key_support.revoke(context, key)
 }
 
 /// The next engine of a turn that was given back.
@@ -171,7 +171,7 @@ pub fn a_program_of_somebody_else_hears_the_name_that_it_gave_test() -> Nil {
   complete(context, turn)
   assert webhook_support.told(context, key.id)
     == [#("turn.done", "orders", turn.id)]
-  key_support.revoke(context, key, ann.id)
+  key_support.revoke(context, key)
 }
 
 pub fn only_the_turns_of_a_key_are_told_test() -> Nil {
@@ -182,7 +182,7 @@ pub fn only_the_turns_of_a_key_are_told_test() -> Nil {
   complete(context, key_support.asked(context, other, "orders"))
   assert webhook_support.told(context, key.id) == []
   assert webhook_support.told(context, other.id) == []
-  list.each([key, other], key_support.revoke(context, _, people.local_user.id))
+  list.each([key, other], key_support.revoke(context, _))
 }
 
 pub fn nobody_reads_or_changes_the_address_of_another_key_test() -> Nil {
@@ -201,7 +201,7 @@ pub fn nobody_reads_or_changes_the_address_of_another_key_test() -> Nil {
   let path = "keys/" <> mine.id <> "/notifications"
   assert support.send(context, key_support.request(mine, Put, path))
     == key_support.problem("not_for_keys", 401)
-  key_support.revoke(context, mine, people.local_user.id)
+  key_support.revoke(context, mine)
 }
 
 pub fn a_revoked_key_is_told_nothing_test() -> Nil {
@@ -229,7 +229,7 @@ pub fn a_key_that_is_revoked_meanwhile_gets_no_address_test() -> Nil {
   let revoked = {
     use tx <- storage.transaction(other, on_failure: fn(_) { Nil })
     let assert Ok(Some(api_keys.RevokedNow)) =
-      api_keys.revoke(tx, person_id: people.local_user.id, key_id: key.id)
+      api_keys.revoke(tx, key_id: key.id)
     let assert Ok(Nil) = webhooks.turn_off(tx, key_id: key.id)
     process.spawn(fn() { process.send(done, support.send(context, request)) })
     assert process.receive(done, within: 500) == Error(Nil)

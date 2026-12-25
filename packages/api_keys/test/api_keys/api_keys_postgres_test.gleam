@@ -1,13 +1,13 @@
 //// The module through its public file on a real PostgreSQL. `DATABASE_URL`
 //// must point at a disposable database with every migration applied.
 
-import api_keys.{type Created, type Key, type NotCreated, Key}
+import api_keys.{type Created, type Key, type NotCreated, Key, Person, Team}
 import api_keys/sql
 import envoy
 import gleam/erlang/process
 import gleam/int
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import pog
@@ -36,7 +36,7 @@ fn create(
   })
   api_keys.create(
     tx,
-    person_id:,
+    owner: Person(person_id),
     request_key:,
     name:,
     team: Some("ops"),
@@ -53,7 +53,7 @@ fn created(db: pog.Connection, person_id: String) -> Created {
 fn key(created: Created, person_id: String) -> Key {
   Key(
     id: created.id,
-    person_id:,
+    owner: Person(person_id),
     name: "Night",
     team: Some("ops"),
     agent: Some("team/ops/night"),
@@ -77,7 +77,7 @@ pub fn a_program_shows_the_secret_and_gets_its_key_test() -> Nil {
   let assert Ok(returned) = sql.read_row(db, created.id)
   let assert [row] = returned.rows
   assert !string.contains(row.content, created.secret)
-  let assert Ok([listed]) = api_keys.of_person(db, person_id: person)
+  let assert Ok([listed]) = api_keys.of_owners(db, [Person(person)])
   assert listed.key == key(created, person)
   assert listed.expires_at == created.expires_at
   assert listed.expires_at - listed.created_at == 3600
@@ -98,7 +98,7 @@ pub fn a_repeat_gives_the_same_key_a_new_secret_test() -> Nil {
   // A program has it now: a repeat must not take it away.
   assert create(db, person, "r-1", "Night") == Error(api_keys.RequestKeyReused)
   let assert Ok(_) = api_keys.admit(db, secret: again.secret)
-  let assert Ok([_]) = api_keys.of_person(db, person_id: person)
+  let assert Ok([_]) = api_keys.of_owners(db, [Person(person)])
   // The request keys of other people are their own.
   let assert Ok(_) = create(db, fresh("p-"), "r-1", "Other")
   Nil
@@ -114,32 +114,35 @@ pub fn a_key_ends_by_itself_test() -> Nil {
   age(db, created, 3590.0)
   let assert Ok(_) = api_keys.admit(db, secret: created.secret)
   assert api_keys.payer(db, session_id: session)
-    == Ok(Some(api_keys.Payer(created.id, api_keys.Works)))
+    == Ok(Some(api_keys.Payer(created.id, Person(person), api_keys.Works)))
   age(db, created, 11.0)
   assert api_keys.admit(db, secret: created.secret)
     == Error(api_keys.KeyExpired)
-  assert api_keys.state(db, key_id: created.id) == Ok(Some(api_keys.Expired))
+  assert state(db, created) == Some(api_keys.Expired)
   assert api_keys.payer(db, session_id: session)
-    == Ok(Some(api_keys.Payer(created.id, api_keys.Expired)))
-  let assert Ok([listed]) = api_keys.of_person(db, person_id: person)
+    == Ok(Some(api_keys.Payer(created.id, Person(person), api_keys.Expired)))
+  let assert Ok([listed]) = api_keys.of_owners(db, [Person(person)])
   assert listed.state == api_keys.Expired
 }
 
-pub fn only_its_owner_revokes_a_key_test() -> Nil {
+fn state(db: pog.Connection, created: Created) -> Option(api_keys.State) {
+  let assert Ok(found) = api_keys.find(db, key_id: created.id)
+  option.map(found, fn(found) { found.1 })
+}
+
+pub fn a_revoked_key_opens_nothing_test() -> Nil {
   use db <- with_db
   let person = fresh("p-")
   let created = created(db, person)
-  let revoke = fn(person_id) {
-    api_keys.revoke(db, person_id:, key_id: created.id)
-  }
-  assert revoke(fresh("p-")) == Ok(None)
+  let revoke = fn(key_id) { api_keys.revoke(db, key_id:) }
+  assert revoke("unknown") == Ok(None)
   let assert Ok(_) = api_keys.admit(db, secret: created.secret)
-  assert revoke(person) == Ok(Some(api_keys.RevokedNow))
-  assert revoke(person) == Ok(Some(api_keys.RevokedBefore))
+  assert revoke(created.id) == Ok(Some(api_keys.RevokedNow))
+  assert revoke(created.id) == Ok(Some(api_keys.RevokedBefore))
   assert api_keys.admit(db, secret: created.secret)
     == Error(api_keys.KeyRevoked)
-  assert api_keys.state(db, key_id: created.id) == Ok(Some(api_keys.Revoked))
-  assert api_keys.of_person(db, person_id: person) == Ok([])
+  assert state(db, created) == Some(api_keys.Revoked)
+  assert api_keys.of_owners(db, [Person(person)]) == Ok([])
 }
 
 pub fn a_conversation_keeps_its_first_key_test() -> Nil {
@@ -154,15 +157,15 @@ pub fn a_conversation_keeps_its_first_key_test() -> Nil {
   assert keep(first) == Ok(Nil)
   assert keep(created(db, person)) == Ok(Nil)
   assert api_keys.payer(db, session_id: session)
-    == Ok(Some(api_keys.Payer(first.id, api_keys.Works)))
+    == Ok(Some(api_keys.Payer(first.id, Person(person), api_keys.Works)))
 }
 
 /// How many of a few more requests than a minute allows get through, all at the
-/// same time.
-fn hurried(db: pog.Connection, created: Created) -> Int {
+/// same time and half of them with another key of the same person.
+fn hurried(db: pog.Connection, person: String) -> Int {
   let answers = process.new_subject()
-  list.repeat(Nil, 4)
-  |> list.each(fn(_) {
+  let #(one, two) = #(created(db, person), created(db, person))
+  list.each([one, two, one, two], fn(created) {
     process.spawn(fn() {
       list.repeat(Nil, api_keys.minute_limit / 4 + 5)
       |> list.each(fn(_) {
@@ -185,26 +188,72 @@ fn hurried(db: pog.Connection, created: Created) -> Int {
 pub fn a_program_in_a_hurry_waits_for_the_next_minute_test() -> Nil {
   use db <- with_db
   let person = fresh("p-")
-  let first = created(db, person)
   // A new minute can begin during the first try, but not during both.
-  let #(used, passed) = case hurried(db, first) {
-    passed if passed == api_keys.minute_limit -> #(first, passed)
+  let #(used, passed) = case hurried(db, person) {
+    passed if passed == api_keys.minute_limit -> #(person, passed)
     _ -> {
-      let second = created(db, person)
-      #(second, hurried(db, second))
+      let other = fresh("p-")
+      #(other, hurried(db, other))
     }
   }
   assert passed == api_keys.minute_limit
-  age(db, used, 60.0)
-  let assert Ok(_) = api_keys.admit(db, secret: used.secret)
+  let assert Ok(aged) = sql.age_minute(db, "person/" <> used)
+  assert aged.count == 1
+  let assert Ok(_) = api_keys.admit(db, secret: created(db, used).secret)
   Nil
 }
 
-/// Without the lock of the person several of them would see the last place.
+/// Whoever found an old key could otherwise stop every program of its owner.
+pub fn a_key_that_ended_takes_no_room_of_the_others_test() -> Nil {
+  use db <- with_db
+  let person = fresh("p-")
+  let ended = created(db, person)
+  let assert Ok(_) = api_keys.revoke(db, key_id: ended.id)
+  list.repeat(Nil, 2 * api_keys.minute_limit + 1)
+  |> list.each(fn(_) {
+    assert api_keys.admit(db, secret: ended.secret)
+      == Error(api_keys.KeyRevoked)
+  })
+  let assert Ok(_) = api_keys.admit(db, secret: created(db, person).secret)
+  Nil
+}
+
+/// A key of a team is found by its team, and goes on without any person.
+pub fn an_owner_loses_every_key_at_once_test() -> Nil {
+  use db <- with_db
+  let #(person, team) = #(fresh("p-"), fresh("t-"))
+  let #(first, second) = #(created(db, person), created(db, person))
+  let assert Ok(service) =
+    pog.transaction(db, fn(tx) {
+      api_keys.create(
+        tx,
+        owner: Team(team),
+        request_key: "r",
+        name: "Alerts",
+        team: None,
+        agent: None,
+        seconds: 60,
+      )
+    })
+  let assert Ok(ended) = api_keys.revoke_of(db, owner: Person(person))
+  assert list.sort(ended, string.compare)
+    == list.sort([first.id, second.id], string.compare)
+  assert api_keys.revoke_of(db, owner: Person(person)) == Ok([])
+  assert state(db, first) == Some(api_keys.Revoked)
+  assert api_keys.of_owners(db, [Person(person)]) == Ok([])
+  let assert Ok(key) = api_keys.admit(db, secret: service.secret)
+  assert #(key.owner, key.team) == #(Team(team), Some(team))
+  let assert Ok([listed]) = api_keys.of_owners(db, [Person(person), Team(team)])
+  assert listed.key == key
+  let assert Ok(all) = api_keys.of_everybody(db)
+  assert list.contains(all, listed)
+}
+
+/// Without the lock of the owner several of them would see the last place.
 pub fn keys_made_at_the_same_time_keep_the_limit_test() -> Nil {
   use db <- with_db
   let person = fresh("p-")
-  list.repeat(Nil, api_keys.person_limit - 1)
+  list.repeat(Nil, api_keys.owner_limit - 1)
   |> list.each(fn(_) { created(db, person) })
   let answers = process.new_subject()
   list.repeat(Nil, 6)
@@ -222,9 +271,8 @@ pub fn keys_made_at_the_same_time_keep_the_limit_test() -> Nil {
   assert list.count(got, result.is_ok) == 1
   assert list.count(got, fn(answer) { answer == Error(api_keys.TooMany) }) == 5
   // One that is gone makes room, and other people have their own.
-  let assert Ok([listed, ..]) = api_keys.of_person(db, person_id: person)
-  let assert Ok(_) =
-    api_keys.revoke(db, person_id: person, key_id: listed.key.id)
+  let assert Ok([listed, ..]) = api_keys.of_owners(db, [Person(person)])
+  let assert Ok(_) = api_keys.revoke(db, key_id: listed.key.id)
   let assert Ok(_) = create(db, person, fresh("r-"), "Night")
   let assert Ok(_) = create(db, fresh("p-"), fresh("r-"), "Night")
   Nil
@@ -238,8 +286,8 @@ pub fn after_a_restore_no_key_works_test() -> Nil {
     pog.transaction(db, fn(tx) {
       let assert Ok(ended) = api_keys.revoke_every(tx)
       assert ended >= 1
-      Error(api_keys.state(tx, key_id: created.id))
+      Error(state(tx, created))
     })
-  assert found == Ok(Some(api_keys.Revoked))
-  assert api_keys.state(db, key_id: created.id) == Ok(Some(api_keys.Works))
+  assert found == Some(api_keys.Revoked)
+  assert state(db, created) == Some(api_keys.Works)
 }

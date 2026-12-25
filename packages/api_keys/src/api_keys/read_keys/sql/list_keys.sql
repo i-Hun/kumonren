@@ -1,6 +1,7 @@
--- The keys of a person that nobody revoked, the newest first.
+-- The keys that nobody revoked, the newest first: of these owners, or of all.
 select
   id,
+  owner,
   name,
   team,
   agent,
@@ -9,5 +10,5 @@ select
   coalesce(extract(epoch from used_at), 0)::bigint as used_at,
   expires_at <= now() as expired
 from api_keys.program_key
-where person_id = $1 and revoked_at is null
+where (owner = any($1::text[]) or $2) and revoked_at is null
 order by created_at desc, id;
