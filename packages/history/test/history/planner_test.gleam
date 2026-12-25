@@ -48,6 +48,37 @@ pub fn the_oldest_steps_are_summarised_and_the_last_ones_kept_test() -> Nil {
   assert first < 17
 }
 
+pub fn a_cut_prices_the_result_before_a_later_edit_test() -> Nil {
+  let events = fn(bytes) {
+    support.numbered([
+      Said(System("rules")),
+      Said(User("task")),
+      support.reply(["a"]),
+      domain.CallStarted("a"),
+      Said(ToolResult("a", string.repeat("x", bytes), None)),
+      Said(ModelReply(string.repeat("y", 700), "", [])),
+      Compacted(domain.ResultRetold(5, "LATER_ONLY")),
+    ])
+  }
+  let assert Fits(messages:, ..) =
+    planner.plan(events(720), Limits(2000, 1000, 0))
+  let assert [_, _, _, ToolResult("a", edited, None), _] = messages
+  assert string.contains(edited, "LATER_ONLY")
+
+  let limits = Limits(1000, 1000, 0)
+  let assert Summarize(
+    5,
+    [ModelReply(..), ToolResult("a", text, None)],
+    tokens,
+    _,
+  ) = planner.plan(events(720), limits)
+  assert text == string.repeat("x", 720)
+  // 148 for the reply, 783 for the result, 62 for the instruction.
+  assert tokens == 7
+  let assert TooLarge(..) = planner.plan(events(727), limits)
+  Nil
+}
+
 pub fn a_summary_is_sized_under_the_event_limit_test() -> Nil {
   let big = string.repeat("x", 900_000)
   let step = [support.reply(["a"]), Said(ToolResult("a", big, None))]

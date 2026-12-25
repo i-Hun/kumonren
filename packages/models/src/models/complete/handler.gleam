@@ -2,7 +2,7 @@
 //// temporary refusal of the provider may be followed by another send under the
 //// next request id; every interrupted attempt keeps its maximum counted. The
 //// answer of each attempt is stored before it is settled, so a replay repeats
-//// the charge, never the call. A send that is too old to be in flight and has
+//// the charge, never the call. An unsettled send too old to be in flight with
 //// no saved answer was abandoned: the next id takes its place (ADR-0047).
 
 import gleam/bool
@@ -130,14 +130,14 @@ pub fn handle(
       timer:,
       route: allowed_route,
       command:,
-      input: asked,
+      input: input.with_prefix(asked, domain.prefix_messages(allowed_route)),
       images: dict.new(),
       maximum_micro: domain.maximum_micro(
         allowed_route,
         command.input,
         images: list.length(names),
       ),
-      digest: domain.digest(command.input),
+      digest: domain.request_digest(allowed_route, command.input),
       go_on:,
     )
   use found <- result.try(
@@ -331,7 +331,7 @@ fn meter_refusal(error: ports.MeterError) -> Refusal {
     ports.TurnLimitReached -> TurnLimitReached
     ports.TurnRequestsExhausted -> TurnRequestsExhausted
     ports.RequestIdReused -> RequestIdReused
-    ports.AlreadyRequested -> AlreadyRequested
+    ports.AlreadyRequested | ports.AlreadySettled -> AlreadyRequested
     ports.AlreadyReleased -> AlreadyReleased
     ports.MeterUnavailable -> MeterUnavailable
     ports.MeterRefused(detail:) -> MeterRefused(detail: detail)
