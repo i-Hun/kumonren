@@ -208,7 +208,7 @@ def pack(value):
 class People:
     """An OpenID provider without memory: a code and a refresh token say who it is."""
 
-    CLIENT = "kumoren"
+    CLIENT = "kumonren"
     # The DigestInfo of SHA-256 in RFC 8017.
     DIGEST = bytes.fromhex("3031300d060960864801650304020105000420")
 
@@ -276,17 +276,17 @@ def measured(peer, lag):
 async def main(role):
     tls = None
     if role == "provider":
-        port, peer = 8080, Provider(os.environ["KUMOREN_MODEL_KEY"])
+        port, peer = 8080, Provider(os.environ["KUMONREN_MODEL_KEY"])
     elif role == "tools":
         port, peer = 8080, Tools()
     elif role == "launcher":
-        host, _, hub_port = os.environ["KUMOREN_HUB_URL"].removeprefix("http://").partition(":")
+        host, _, hub_port = os.environ["KUMONREN_HUB_URL"].removeprefix("http://").partition(":")
         # No kept connection, as in apps/launcher.
         hub = wire.Client(host, int(hub_port), keep=False)
         port, peer = 4100, Launcher(os.environ["LAUNCHER_TOKEN"], hub)
     elif role == "people":
         files = Path("/files")
-        port, peer = 8443, People(files / "signing.json", os.environ["KUMOREN_OIDC_ISSUER"])
+        port, peer = 8443, People(files / "signing.json", os.environ["KUMONREN_OIDC_ISSUER"])
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.load_cert_chain(files / "server.crt", files / "server.key")
     else:

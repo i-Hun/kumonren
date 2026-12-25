@@ -1,4 +1,4 @@
-# ADR-0067: Kumoren tells a program that a turn has ended or waits
+# ADR-0067: Kumonren tells a program that a turn has ended or waits
 
 Status: proposed 2026-12-24, together with its code. The owner asked for the function; this page says how it works. Builds on [ADR-0065](0065-keys-for-programs.md) and [ADR-0043](0043-job-queue-in-postgres.md).
 
@@ -12,8 +12,8 @@ A program that asks an agent with a key had to ask again and again whether the a
 4. **It is stored with the change.** The end of the turn, the notification and its job in the queue are one transaction, so a hub that dies loses none.
 5. **It is tried for a day.** Any answer but a 2xx within five seconds counts as a failure, a redirect too. After a failure the address gets a pause that grows from five seconds to five minutes, so a program that is down does not hold up the others.
 6. **What was missed can be read.** `GET` on the same path lists the notifications after a number, also for the program. Numbers have no gap, and none appears after a higher one. After 30 days [maintenance](0066-scheduled-maintenance.md) deletes them.
-7. **Signatures follow [Standard Webhooks](https://www.standardwebhooks.com)**, for which most languages have a library. The secret is shown once. The hub makes it from `KUMOREN_WEBHOOK_SECRET` and a random part in the database, so the database alone signs nothing.
-8. **The operator lists the hosts** in `KUMOREN_WEBHOOK_HOSTS`, such as `hooks.example.com, *.example.org:8443`. Without a port only the usual one of HTTPS or HTTP is open. They need `KUMOREN_WEBHOOK_SECRET` too. The list is checked again before each send. Without hosts nobody can set an address.
+7. **Signatures follow [Standard Webhooks](https://www.standardwebhooks.com)**, for which most languages have a library. The secret is shown once. The hub makes it from `KUMONREN_WEBHOOK_SECRET` and a random part in the database, so the database alone signs nothing.
+8. **The operator lists the hosts** in `KUMONREN_WEBHOOK_HOSTS`, such as `hooks.example.com, *.example.org:8443`. Without a port only the usual one of HTTPS or HTTP is open. They need `KUMONREN_WEBHOOK_SECRET` too. The list is checked again before each send. Without hosts nobody can set an address.
 
 ```json
 {
@@ -40,6 +40,6 @@ With this the program reads `/api/v1/sessions/orders`, for a key of a team `/api
 - A program can get a notification twice, with the same `webhook-id`, and in another order than the turns ended. It should answer first and work later.
 - Each hub sends one after another. An address that answers slowly delays the others. About sixty that are down and take the whole five seconds keep one hub busy.
 - While an address is off or down, its notifications come up in the queue every few minutes and wait again.
-- Another `KUMOREN_WEBHOOK_SECRET` ends all secrets: each address has to be set again.
-- There is no event for work that waits for acceptance, because nothing in Kumoren reports that yet.
+- Another `KUMONREN_WEBHOOK_SECRET` ends all secrets: each address has to be set again.
+- There is no event for work that waits for acceptance, because nothing in Kumonren reports that yet.
 - A restore switches every address off.

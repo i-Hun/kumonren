@@ -1,4 +1,4 @@
-"""One Kumoren in Compose for the comparison, beside any other on this computer."""
+"""One Kumonren in Compose for the comparison, beside any other on this computer."""
 
 import importlib.util
 import os
@@ -11,34 +11,34 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPOSITORY = HERE.parents[2]
 DEPLOY = REPOSITORY / "deploy/compose"
-IMAGE = "kumoren-sandbox"
-PROJECT = NETWORK = LABEL = "kumoren-compare"
-DATA = "/var/lib/kumoren-compare-openshell"
+IMAGE = "kumonren-sandbox"
+PROJECT = NETWORK = LABEL = "kumonren-compare"
+DATA = "/var/lib/kumonren-compare-openshell"
 HUB, LAUNCHER = "http://127.0.0.1:4320", "http://127.0.0.1:4321"
 PORT = ("17670", "17690")
-FOLDER = ("/var/lib/kumoren-openshell", DATA)
+FOLDER = ("/var/lib/kumonren-openshell", DATA)
 RENDERED = {
     "compose.yaml": (PORT, FOLDER),
-    "openshell/gateway.toml": (PORT, FOLDER, ('sandbox_label = "kumoren"', f'sandbox_label = "{LABEL}"')),
+    "openshell/gateway.toml": (PORT, FOLDER, ('sandbox_label = "kumonren"', f'sandbox_label = "{LABEL}"')),
 }
 SETTINGS = {
     "SANDBOX_HOSTS": "",
     "SANDBOX_IDLE_SECONDS": "1800",
-    "KUMOREN_MODEL": "deepseek-flash",
-    "KUMOREN_MODEL_URL": "http://meter-kumoren:8080/v1",
-    "KUMOREN_MODEL_TIMEOUT_SECONDS": "200",
-    "KUMOREN_CLAIM_SECONDS": "30",
-    "KUMOREN_PRICE_VERSION": "deepseek-2026-12-22",
-    "KUMOREN_INPUT_PRICE": "150000",
-    "KUMOREN_OUTPUT_PRICE": "600000",
-    "KUMOREN_MAX_OUTPUT_TOKENS": "16384",
-    "KUMOREN_CONTEXT_TOKENS": "200000",
-    "KUMOREN_TURN_REQUEST_LIMIT": "60",
-    # Much more than the meter allows, on purpose. Before a call Kumoren counts a
+    "KUMONREN_MODEL": "deepseek-flash",
+    "KUMONREN_MODEL_URL": "http://meter-kumonren:8080/v1",
+    "KUMONREN_MODEL_TIMEOUT_SECONDS": "200",
+    "KUMONREN_CLAIM_SECONDS": "30",
+    "KUMONREN_PRICE_VERSION": "deepseek-2026-12-22",
+    "KUMONREN_INPUT_PRICE": "150000",
+    "KUMONREN_OUTPUT_PRICE": "600000",
+    "KUMONREN_MAX_OUTPUT_TOKENS": "16384",
+    "KUMONREN_CONTEXT_TOKENS": "200000",
+    "KUMONREN_TURN_REQUEST_LIMIT": "60",
+    # Much more than the meter allows, on purpose. Before a call Kumonren counts a
     # byte as a token, and it has no price for cached input, so its own limit
     # would stop a task earlier than the limit that both agents share.
-    "KUMOREN_BUDGET_MICRO": "100000000",
-    "KUMOREN_TURN_LIMIT_MICRO": "20000000",
+    "KUMONREN_BUDGET_MICRO": "100000000",
+    "KUMONREN_TURN_LIMIT_MICRO": "20000000",
 }
 
 
@@ -73,7 +73,7 @@ def render(name, folder):
     text = (DEPLOY / name).read_text(encoding="utf-8")
     for old, new in RENDERED[name]:
         if old not in text:
-            raise RuntimeError(f"{name} does not have {old} any more, so this project could touch another Kumoren")
+            raise RuntimeError(f"{name} does not have {old} any more, so this project could touch another Kumonren")
         text = text.replace(old, new)
     path = Path(folder) / Path(name).name
     path.write_text(text, encoding="utf-8")
@@ -100,7 +100,7 @@ class Stack(reports.Stack):
 
     def __init__(self, profile):
         self.settings = {name: secrets.token_hex(32) for name in reports.SECRETS} | SETTINGS
-        self.settings["KUMOREN_MODEL_PROFILE"] = profile
+        self.settings["KUMONREN_MODEL_PROFILE"] = profile
         self.hub = f"{HUB}/api/v1/sessions"
 
     def __enter__(self):
@@ -143,7 +143,7 @@ class Stack(reports.Stack):
             docker("volume", "rm", "--force", *ours)
         left = mounted.intersection(docker("volume", "ls", "--quiet").split())
         if left:
-            # Without our label they may belong to another Kumoren too.
+            # Without our label they may belong to another Kumonren too.
             print(f"volumes without the label {LABEL} are left: {' '.join(sorted(left))}", file=sys.stderr)
         # The files belong to root, so a container removes them.
         docker("run", "--rm", "--user", "0", "--network", "none", "--volume", "/var/lib:/host", IMAGE,

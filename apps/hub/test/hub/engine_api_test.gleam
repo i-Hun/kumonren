@@ -597,8 +597,8 @@ pub fn configured_reports_are_stored_and_named_to_the_engine_test() -> Nil {
   ]
   let settings =
     dict.from_list([
-      #("KUMOREN_REPORT_A", "/reports/smoke-a.json"),
-      #("KUMOREN_REPORT_B", "/reports/smoke-b.json"),
+      #("KUMONREN_REPORT_A", "/reports/smoke-a.json"),
+      #("KUMONREN_REPORT_B", "/reports/smoke-b.json"),
       ..support.settings()
     ])
   let assert Ok(config) = config.read(support.reader(settings))
@@ -613,9 +613,9 @@ pub fn configured_reports_are_stored_and_named_to_the_engine_test() -> Nil {
 pub fn one_report_alone_is_refused_test() -> Nil {
   let settings =
     dict.from_list([
-      #("KUMOREN_REPORT_A", "/reports/smoke-a.json"),
+      #("KUMONREN_REPORT_A", "/reports/smoke-a.json"),
       ..support.settings()
     ])
   assert config.read(support.reader(settings))
-    == Error(config.Missing("KUMOREN_REPORT_B"))
+    == Error(config.Missing("KUMONREN_REPORT_B"))
 }

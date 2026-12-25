@@ -32,7 +32,7 @@ pub fn without_a_key_of_the_person_nothing_is_sent_test() -> Nil {
   let connects =
     "the person who asks connects their own account of "
     <> hub.server
-    <> " in Kumoren"
+    <> " in Kumonren"
   let words = json.to_string(json.string(hub.server <> "/find"))
   let found =
     tools_support.ask(hub, turn, "q", "find_tools", [#("text", words)])

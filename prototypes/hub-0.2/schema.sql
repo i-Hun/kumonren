@@ -1,4 +1,4 @@
--- Kumoren I2 slice schema: I1 state plus turn_events, cancellations, hub_state
+-- Kumonren I2 slice schema: I1 state plus turn_events, cancellations, hub_state
 -- (leader epoch); SQL is append-only.
 CREATE TABLE principals (
     principal text PRIMARY KEY,

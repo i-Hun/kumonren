@@ -92,7 +92,7 @@ class Crowd(Record):
             return
         landing = answer.header("location")
         cookies = dict(answer.cookies())
-        if landing not in ("/app/", "/app/accounts") or not cookies.get("__Host-kumoren"):
+        if landing not in ("/app/", "/app/accounts") or not cookies.get("__Host-kumonren"):
             return self.broken(PRIVATE, f"no browser session for person {person.number}")
         person.cookie = "; ".join("=".join(pair) for pair in cookies.items())
         if not await self.shell(person, landing) or not await self.identity(person):
@@ -105,7 +105,7 @@ class Crowd(Record):
                 return
             if json.loads(step.text) != {"address": "/app/"}:
                 return self.broken(PRIVATE, "the shared MCP server requested an account")
-            person.cookie = "__Host-kumoren=" + cookies["__Host-kumoren"]
+            person.cookie = "__Host-kumonren=" + cookies["__Host-kumonren"]
             if not await self.shell(person, "/app/"):
                 return
         self.online.append(person)

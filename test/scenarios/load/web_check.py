@@ -17,7 +17,7 @@ from record import PRIVATE
 from script import MARKER, answer_text
 from stack import check, same
 
-COOKIE = "__Host-kumoren=session"
+COOKIE = "__Host-kumonren=session"
 WRITE = {"cookie": COOKIE, "x-form-key": "form"}
 TOKEN = {"authorization": "Bearer token"}
 
@@ -50,17 +50,17 @@ class Hub:
             return reply(200, {"kind": "company", "path": "/login/company?to=app"})
         if path == "/login/company?to=app":
             return reply(303, None, ("location", "https://people.test:8443/authorize?state=s&nonce=n"),
-                         ("set-cookie", "__Host-kumoren_attempt=attempt; Secure"))
+                         ("set-cookie", "__Host-kumonren_attempt=attempt; Secure"))
         if path.startswith("/auth/callback?"):
-            same(headers["cookie"], "__Host-kumoren_attempt=attempt", "attempt cookie")
+            same(headers["cookie"], "__Host-kumonren_attempt=attempt", "attempt cookie")
             query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(path).query))
             same(query["state"], "s", "returned state")
             same(json.loads(peers.unbase64(query["code"])),
                  {"sub": "person-1", "name": "Person 1", "nonce": "n"}, "returned person")
             cookies = [("set-cookie", COOKIE + "; Secure"),
-                       ("set-cookie", "__Host-kumoren_attempt=; Max-Age=0")]
+                       ("set-cookie", "__Host-kumonren_attempt=; Max-Age=0")]
             if self.landing == "/app/accounts":
-                cookies.append(("set-cookie", "__Host-kumoren_accounts=next; Secure"))
+                cookies.append(("set-cookie", "__Host-kumonren_accounts=next; Secure"))
             return reply(303, None, ("location", self.landing), *cookies)
         if path.startswith("/app/"):
             self.shells.append(path)
@@ -71,8 +71,8 @@ class Hub:
             return reply(200, self.me)
         if path == "/api/v1/login/accounts":
             same((method, headers["x-form-key"], set(headers["cookie"].split("; "))),
-                 ("POST", "form", {COOKIE, "__Host-kumoren_accounts=next"}), "account step")
-            return reply(200, {"address": "/app/"}, ("set-cookie", "__Host-kumoren_accounts=; Max-Age=0"))
+                 ("POST", "form", {COOKIE, "__Host-kumonren_accounts=next"}), "account step")
+            return reply(200, {"address": "/app/"}, ("set-cookie", "__Host-kumonren_accounts=; Max-Age=0"))
         if path == "/api/v1/agents":
             same(headers, {"cookie": COOKIE}, "agent list")
             return reply(200, {"teams": ["t-1"], "company_sign_in": True})

@@ -140,7 +140,7 @@ async def check_launcher():
     launcher = peers.Launcher("secret", wire.Client("127.0.0.1", await served(hub)))
     engine = wire.Client("127.0.0.1", await served(launcher.handle))
     keys = {"authorization": "Bearer " + sandbox_key("secret", "one"),
-            "x-kumoren-turn-id": "t", "x-kumoren-turn-token": "p"}
+            "x-kumonren-turn-id": "t", "x-kumonren-turn-token": "p"}
     command = json.dumps({"command": f"echo {MARKER}", "timeout_seconds": 5})
     run = lambda: engine.request("POST", "/v1/sandboxes/one/commands", keys, command)
     same((await run()).status, 409, "a command in a sandbox that is absent")
@@ -171,7 +171,7 @@ async def check_withdrawals():
     launcher = peers.Launcher("secret", client, pause=0.01)
     engine = wire.Client("127.0.0.1", await served(launcher.handle))
     keys = {"authorization": "Bearer " + sandbox_key("secret", "one"),
-            "x-kumoren-turn-id": "t", "x-kumoren-turn-token": "p"}
+            "x-kumonren-turn-id": "t", "x-kumonren-turn-token": "p"}
     for status in (503, 503, 401):
         same((await engine.request("PUT", "/v1/sandboxes/one", keys)).status, status, "a start")
         await asyncio.sleep(0.2)
@@ -289,7 +289,7 @@ def check_stack(files):
     same((str(source / "deploy/compose/compose.yaml") in built[0][0], built[0][1]),
          (True, str(stacks.HERE)), "the compose file of the source, the scenario of here")
     same(stacks.measured_code(source), "not a git checkout", "the code of a plain directory")
-    same(docker.settings["KUMOREN_ENGINE_CONCURRENCY"], "8", "workers of a load engine")
+    same(docker.settings["KUMONREN_ENGINE_CONCURRENCY"], "8", "workers of a load engine")
 
 
 async def check_streams():

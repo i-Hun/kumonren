@@ -122,7 +122,7 @@ fn meta() -> List(#(String, Json)) {
 
 fn client() -> Json {
   json.object([
-    #("name", json.string("kumoren")),
+    #("name", json.string("kumonren")),
     #("version", json.string("1")),
   ])
 }

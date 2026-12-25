@@ -235,7 +235,7 @@ pub fn a_broken_rights_file_changes_nothing_test() -> Nil {
   let assert Ok(people.SignedIn(cookie:, ..)) =
     people.sign_in_local(people.postgres(db))
   let before = now(db)
-  let header = "kumoren-rights\t1"
+  let header = "kumonren-rights\t1"
   let broken = [
     "",
     header,
@@ -246,7 +246,7 @@ pub fn a_broken_rights_file_changes_nothing_test() -> Nil {
     header <> "\nrole\t" <> team <> "\t" <> ann <> "\nend\t1",
     header <> "\nrole\t\t" <> ann <> "\tlead\nend\t1",
     header <> "\ngrant\t" <> ann <> "\nend\t1",
-    "kumoren-rights\t2\nend\t0",
+    "kumonren-rights\t2\nend\t0",
     header <> "\nend\t0\ndisabled\t" <> ann,
   ]
   list.each(broken, fn(text) {

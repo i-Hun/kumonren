@@ -137,7 +137,7 @@ pub fn the_provider_gives_a_key_to_the_one_who_began_test() -> Nil {
       #("grant_type", "authorization_code"),
       #("code", "code-1"),
       #("redirect_uri", back),
-      #("client_id", "kumoren"),
+      #("client_id", "kumonren"),
       #("resource", "https://crm.example/mcp"),
     ]
   assert seen.kept
@@ -171,7 +171,7 @@ pub fn nobody_ends_what_another_one_began_test() -> Nil {
     #("https://login.example/token", "https://evil.example/token"),
     #("https://login.example/authorize", "https://evil.example/authorize"),
     #("https://crm.example/mcp", "https://evil.example/mcp"),
-    #("\"kumoren\"", "\"other\""),
+    #("\"kumonren\"", "\"other\""),
   ])
   let moved = string.replace(crm(), from, to)
   assert with(moved, everything, "ada", #(cookie, state)) == refused

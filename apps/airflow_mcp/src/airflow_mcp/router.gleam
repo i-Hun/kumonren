@@ -36,7 +36,7 @@ pub type Context {
 }
 
 /// The name of the hub as a client. It has no secret (ADR-0063).
-const client = "kumoren"
+const client = "kumonren"
 
 const code_seconds = 60
 
@@ -60,7 +60,7 @@ const returned = "signed_in"
 pub fn handle(request: Request, context: Context) -> Response {
   use <- wisp.rescue_crashes
   let request = wisp.set_max_body_size(request, body_limit)
-  let base = uri.path_segments(context.base_path) |> list.append(["kumoren"])
+  let base = uri.path_segments(context.base_path) |> list.append(["kumonren"])
   case wisp.path_segments(request), request.method {
     ["healthz"], Get -> wisp.ok()
     ["mcp"], Post -> mcp(request, context)
@@ -95,7 +95,7 @@ fn authorize(request: Request, context: Context) -> Response {
     && string.length(challenge) == 43
   use <- bool.guard(
     !is_ours || !is_whole,
-    page(400, "This is not a request of Kumoren."),
+    page(400, "This is not a request of Kumonren."),
   )
   let cookies = request.get_cookies(request) |> session.pick
   case airflow.check(context.site, context.send, cookies) {
@@ -114,7 +114,7 @@ fn authorize(request: Request, context: Context) -> Response {
           |> uri.query_to_string
           |> string.append(return_to <> "?", _)
           |> wisp.redirect
-        None -> page(500, "Kumoren cannot keep this sign-in.")
+        None -> page(500, "Kumonren cannot keep this sign-in.")
       }
     }
     Error(airflow.NotSignedIn) ->
@@ -122,7 +122,7 @@ fn authorize(request: Request, context: Context) -> Response {
         "" -> {
           let back =
             context.base_path
-            <> "/kumoren/authorize?"
+            <> "/kumonren/authorize?"
             <> uri.query_to_string([#(returned, "yes"), ..query])
           let next = uri.query_to_string([#("next", back)])
           wisp.redirect(context.base_path <> context.login_path <> "?" <> next)

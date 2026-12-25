@@ -51,7 +51,7 @@ fn begin(hub: Hub, person: Person) -> #(String, String) {
   let assert Ok(query) = uri.parse_query(query)
   let assert Ok(state) = list.key_find(query, "state")
   let assert Ok(header) = response.get_header(response, "set-cookie")
-  assert string.starts_with(header, "__Host-kumoren_connect=")
+  assert string.starts_with(header, "__Host-kumonren_connect=")
   let assert Ok(#(cookie, _)) = string.split_once(header, ";")
   #(cookie, state)
 }

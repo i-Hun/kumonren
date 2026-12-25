@@ -7,7 +7,7 @@ import gleam/int
 
 /// The secret of one address. Another salt gives another secret.
 pub fn secret(master: String, salt: String) -> BitArray {
-  <<"kumoren.webhook/":utf8, salt:utf8>>
+  <<"kumonren.webhook/":utf8, salt:utf8>>
   |> crypto.hmac(crypto.Sha256, <<master:utf8>>)
 }
 

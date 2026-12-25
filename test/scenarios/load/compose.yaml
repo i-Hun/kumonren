@@ -17,8 +17,8 @@ services:
   hub:
     environment:
       # Without reports a turn is one of the personal or the team agent.
-      KUMOREN_REPORT_A: !reset null
-      KUMOREN_REPORT_B: !reset null
+      KUMONREN_REPORT_A: !reset null
+      KUMONREN_REPORT_B: !reset null
     volumes:
       # The hub trusts the authority of this run, as an installation trusts its own.
       - ${LOAD_FILES:?run run.py}/ca.crt:/etc/ssl/certs/ca-certificates.crt:ro
@@ -45,7 +45,7 @@ services:
     image: python:3.14-alpine
     command: ["python3", "/load/peers.py", "provider"]
     environment:
-      KUMOREN_MODEL_KEY: ${KUMOREN_MODEL_KEY:?run run.py}
+      KUMONREN_MODEL_KEY: ${KUMONREN_MODEL_KEY:?run run.py}
       PYTHONDONTWRITEBYTECODE: "1"
     volumes: !override
       - ${LOAD_SCENARIO:?run run.py}:/load:ro
@@ -74,7 +74,7 @@ services:
     command: ["python3", "/load/peers.py", "launcher"]
     environment: !override
       LAUNCHER_TOKEN: ${LAUNCHER_TOKEN:?run run.py}
-      KUMOREN_HUB_URL: http://hub:4000
+      KUMONREN_HUB_URL: http://hub:4000
       PYTHONDONTWRITEBYTECODE: "1"
     networks: !override [default, engine]
     ports: !reset []
@@ -91,7 +91,7 @@ services:
     <<: *peer
     command: ["python3", "/load/peers.py", "people"]
     environment:
-      KUMOREN_OIDC_ISSUER: ${KUMOREN_OIDC_ISSUER:?run run.py}
+      KUMONREN_OIDC_ISSUER: ${KUMONREN_OIDC_ISSUER:?run run.py}
       PYTHONDONTWRITEBYTECODE: "1"
     volumes:
       - ${LOAD_SCENARIO:?run run.py}:/load:ro

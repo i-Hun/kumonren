@@ -82,7 +82,7 @@ fn begin(ctx: Context) -> #(String, String) {
   assert response.status == 303
   let assert Ok(address) = response.get_header(response, "location")
   let assert Ok(#("", state)) = string.split_once(address, page)
-  #(cookie(response, "__Host-kumoren_attempt"), state)
+  #(cookie(response, "__Host-kumonren_attempt"), state)
 }
 
 /// The address where the provider sends the browser back.
@@ -107,7 +107,7 @@ fn sign_in(ctx: Context) -> String {
   assert response.get_header(response, "location") == Ok("/app/")
   assert response.get_header(response, "cache-control") == Ok("no-store")
   assert response.get_header(response, "referrer-policy") == Ok("no-referrer")
-  cookie(response, "__Host-kumoren")
+  cookie(response, "__Host-kumonren")
 }
 
 fn browser(ctx: Context) -> Browser {
@@ -149,7 +149,7 @@ pub fn a_person_signs_in_and_out_test() -> Nil {
   assert get(ctx, "/api/v1/me", signed_in.cookie).status == 200
   let out = sign_out(signed_in.form_key)
   assert out.status == 204
-  let assert Some(cleared) = set_cookie(out, "__Host-kumoren")
+  let assert Some(cleared) = set_cookie(out, "__Host-kumonren")
   assert string.contains(cleared, "Max-Age=0")
   // The old cookie opens nothing, also when a browser or a thief kept it.
   assert get(ctx, "/api/v1/me", signed_in.cookie).status == 401
@@ -166,7 +166,7 @@ pub fn only_the_callback_path_of_the_settings_is_served_test() -> Nil {
   // Neither of them has spent the attempt.
   let back = return(other, attempt, state, "good")
   assert response.get_header(back, "location") == Ok("/app/")
-  let _ = cookie(back, "__Host-kumoren")
+  let _ = cookie(back, "__Host-kumonren")
   Nil
 }
 
@@ -174,8 +174,8 @@ fn failed(response: Response, code: String) -> Nil {
   assert response.status == 303
   assert response.get_header(response, "location")
     == Ok("/app/?signin=" <> code)
-  assert set_cookie(response, "__Host-kumoren") == None
-  let assert Some(spent) = set_cookie(response, "__Host-kumoren_attempt")
+  assert set_cookie(response, "__Host-kumonren") == None
+  let assert Some(spent) = set_cookie(response, "__Host-kumonren_attempt")
   assert string.contains(spent, "Max-Age=0")
 }
 
@@ -199,7 +199,7 @@ pub fn a_return_that_comes_too_late_is_refused_test() -> Nil {
   let ctx = company(process.new_subject())
   let attempt = people.new_attempt()
   let return_with_end = fn(end) {
-    let name = "__Host-kumoren_attempt"
+    let name = "__Host-kumonren_attempt"
     let value = end <> ":app:" <> people.attempt_to_text(attempt)
     let kept =
       wisp.ok()
@@ -216,7 +216,7 @@ pub fn a_return_that_comes_too_late_is_refused_test() -> Nil {
   failed(return_with_end("1700000000"), "start_again")
   let valid = return_with_end("99999999999")
   assert response.get_header(valid, "location") == Ok("/app/")
-  assert option.is_some(set_cookie(valid, "__Host-kumoren"))
+  assert option.is_some(set_cookie(valid, "__Host-kumonren"))
 }
 
 pub fn a_return_works_once_test() -> Nil {
@@ -225,7 +225,7 @@ pub fn a_return_works_once_test() -> Nil {
   let #(attempt, state) = begin(ctx)
   let first = return(ctx, attempt, state, "good")
   assert first.status == 303
-  let assert Some(spent) = set_cookie(first, "__Host-kumoren_attempt")
+  let assert Some(spent) = set_cookie(first, "__Host-kumonren_attempt")
   assert string.contains(spent, "Max-Age=0")
   // The browser forgets the cookie, a thief does not.
   failed(return(ctx, attempt, state, "good"), "start_again")
@@ -284,7 +284,7 @@ pub fn a_sign_in_always_returns_to_the_app_test() -> Nil {
     let begun = get(ctx, "/login/company" <> query, "")
     let assert Ok(address) = response.get_header(begun, "location")
     let assert Ok(#("", state)) = string.split_once(address, page)
-    let attempt = cookie(begun, "__Host-kumoren_attempt")
+    let attempt = cookie(begun, "__Host-kumonren_attempt")
     let response = return(ctx, attempt, state, "good")
     response.get_header(response, "location")
   }
@@ -353,7 +353,7 @@ pub fn each_kind_of_installation_has_its_own_way_in_test() -> Nil {
   assert response.get_header(post, "set-cookie") == Error(Nil)
   // A cookie without the prefix may come from a neighbour host.
   let assert Ok(#(_, value)) = string.split_once(sign_in(company), "=")
-  let planted = get(company, "/api/v1/me", "kumoren=" <> value)
+  let planted = get(company, "/api/v1/me", "kumonren=" <> value)
   assert planted.status == 401
 }
 
@@ -362,17 +362,17 @@ pub fn a_cookie_that_we_never_gave_is_nobody_test() -> Nil {
   let made_up =
     crypto.strong_random_bytes(32) |> bit_array.base64_url_encode(False)
   let as_cookie =
-    "__Host-kumoren=" <> bit_array.base64_encode(<<made_up:utf8>>, False)
+    "__Host-kumonren=" <> bit_array.base64_encode(<<made_up:utf8>>, False)
   let real = browser(ctx)
   use cookie <- list.each([
     as_cookie,
-    "__Host-kumoren=",
-    "__Host-kumoren=%%",
+    "__Host-kumonren=",
+    "__Host-kumonren=%%",
     real.cookie <> "x",
   ])
   let me = get(ctx, "/api/v1/me", cookie)
   assert me.status == 401
-  assert set_cookie(me, "__Host-kumoren") == None
+  assert set_cookie(me, "__Host-kumonren") == None
   assert ask(ctx, Browser(..real, cookie:), support.fresh("tampered")).status
     == 401
 }

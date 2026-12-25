@@ -88,7 +88,7 @@ async def hub_end(stack):
 async def load(stack, profile, limits, facts):
     """The course of the run, or its part until the hub is gone."""
     crowd = Crowd(wire.Client("127.0.0.1", stacks.HUB_PORT), profile,
-                  stack.settings["KUMOREN_TOKEN"], old_names(profile))
+                  stack.settings["KUMONREN_TOKEN"], old_names(profile))
     facts["crowd"] = crowd
     sampling = asyncio.create_task(sampler(stack, facts["samples"]))
     steps = asyncio.create_task(course(stack, crowd, profile, limits, facts))

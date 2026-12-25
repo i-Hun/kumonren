@@ -8,7 +8,7 @@ const whole = [
   #("AIRFLOW_VERSION", "3"),
   #("AIRFLOW_URL", "http://airflow:8080/data"),
   #("AIRFLOW_PUBLIC_URL", "https://company.test/data"),
-  #("KUMOREN_PUBLIC_URL", "https://hub.test"),
+  #("KUMONREN_PUBLIC_URL", "https://hub.test"),
   #("AIRFLOW_MCP_SECRET", "0123456789abcdef0123456789abcdef"),
 ]
 
@@ -40,8 +40,8 @@ pub fn a_wrong_setting_is_named_test() -> Nil {
   assert wrong("AIRFLOW_URL", "airflow:8080") == Error(Invalid("AIRFLOW_URL"))
   assert wrong("AIRFLOW_PUBLIC_URL", "https://company.test/")
     == Error(Invalid("AIRFLOW_PUBLIC_URL"))
-  assert wrong("KUMOREN_PUBLIC_URL", "https://hub.test?a=b")
-    == Error(Invalid("KUMOREN_PUBLIC_URL"))
+  assert wrong("KUMONREN_PUBLIC_URL", "https://hub.test?a=b")
+    == Error(Invalid("KUMONREN_PUBLIC_URL"))
   assert wrong("AIRFLOW_LOGIN_PATH", "https://evil.test")
     == Error(Invalid("AIRFLOW_LOGIN_PATH"))
   assert wrong("AIRFLOW_MCP_SECRET", "short")

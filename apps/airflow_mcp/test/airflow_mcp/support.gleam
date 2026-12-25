@@ -65,7 +65,7 @@ pub fn authorize(
   let query =
     [
       #("response_type", "code"),
-      #("client_id", "kumoren"),
+      #("client_id", "kumonren"),
       #("redirect_uri", hub),
       #("state", "s1"),
       #("code_challenge", challenge),
@@ -76,7 +76,7 @@ pub fn authorize(
       list.key_set(query, change.0, change.1)
     })
     |> uri.query_to_string
-  let request = simulate.browser_request(Get, "/kumoren/authorize?" <> query)
+  let request = simulate.browser_request(Get, "/kumonren/authorize?" <> query)
   case cookie {
     Some(cookie) -> simulate.header(request, "cookie", cookie)
     None -> request
@@ -98,7 +98,7 @@ pub fn token(
   fields: List(#(String, String)),
 ) -> #(Int, String) {
   let response =
-    simulate.request(Post, "/kumoren/token")
+    simulate.request(Post, "/kumonren/token")
     |> simulate.form_body(fields)
     |> router.handle(context)
   #(response.status, simulate.read_body(response))
@@ -110,7 +110,7 @@ pub fn exchange(context: Context, code: String) -> #(Int, String) {
     #("code", code),
     #("redirect_uri", hub),
     #("code_verifier", verifier),
-    #("client_id", "kumoren"),
+    #("client_id", "kumonren"),
   ])
 }
 

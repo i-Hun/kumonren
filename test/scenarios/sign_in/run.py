@@ -21,8 +21,8 @@ import liar
 from stack import HUB, KEYCLOAK, Browser, Stack, check, same
 
 PASSWORDS = {name: secrets.token_hex(16) for name in ("ada", "bob", "eve")}
-CHART = Path(__file__).resolve().parents[3] / "deploy/helm/kumoren"
-CALLBACK = "KUMOREN_OIDC_CALLBACK_PATH"
+CHART = Path(__file__).resolve().parents[3] / "deploy/helm/kumonren"
+CALLBACK = "KUMONREN_OIDC_CALLBACK_PATH"
 
 
 def realm(client_secret):
@@ -39,7 +39,7 @@ def realm(client_secret):
         # The strictest setting: each refresh token works once.
         "revokeRefreshToken": True, "refreshTokenMaxReuse": 0,
         "clients": [{
-            "clientId": "kumoren", "secret": client_secret, "publicClient": False,
+            "clientId": "kumonren", "secret": client_secret, "publicClient": False,
             "standardFlowEnabled": True, "directAccessGrantsEnabled": False,
             "redirectUris": [f"{HUB}/auth/callback", f"{HUB}/oauth2/callback"],
             "attributes": {"pkce.code.challenge.method": "S256"},
@@ -244,7 +244,7 @@ def nothing_secret_is_logged(stack, backs):
     logs = stack.compose("logs", "--no-color", "hub")
     check("sign-in refused by the provider" in logs, "the log does not name the refusals")
     words = [stack.settings[name] for name in (
-        "KUMOREN_OIDC_CLIENT_SECRET", "KUMOREN_GRANT_SECRET", "KUMOREN_MATTERMOST_TOKEN")]
+        "KUMONREN_OIDC_CLIENT_SECRET", "KUMONREN_GRANT_SECRET", "KUMONREN_MATTERMOST_TOKEN")]
     words += ["eyJ", "set-cookie"]
     words += [query(back)["code"] for back in backs]
     for number, word in enumerate(words):
@@ -271,12 +271,12 @@ def the_installation_shuts_a_person_out(stack, bob):
 def callback_path_in_the_chart(stack, path):
     """What the chart gives the hub for this `hub.signIn.callbackPath`."""
     values = {
-        "issuer": stack.settings["KUMOREN_OIDC_ISSUER"],
-        "clientId": stack.settings["KUMOREN_OIDC_CLIENT_ID"],
-        "publicUrl": stack.settings["KUMOREN_PUBLIC_URL"],
+        "issuer": stack.settings["KUMONREN_OIDC_ISSUER"],
+        "clientId": stack.settings["KUMONREN_OIDC_CLIENT_ID"],
+        "publicUrl": stack.settings["KUMONREN_PUBLIC_URL"],
         "callbackPath": path,
     }
-    command = ["helm", "template", "kumoren", str(CHART), "--kube-version", "1.32.1",
+    command = ["helm", "template", "kumonren", str(CHART), "--kube-version", "1.32.1",
                "--show-only", "templates/hub.yaml"]
     for name, value in values.items():
         command += ["--set", f"hub.signIn.{name}={value}"]

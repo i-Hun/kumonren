@@ -64,7 +64,7 @@ pub fn answer(
         #(
           "serverInfo",
           json.object([
-            #("name", json.string("kumoren-airflow")),
+            #("name", json.string("kumonren-airflow")),
             #("version", json.string("1")),
           ]),
         ),
@@ -135,7 +135,7 @@ fn wrong_arguments(errors: List(decode.DecodeError)) -> String {
 
 /// Not a status 401: after one the hub cannot tell whether the call was made.
 const signed_out =
-  "Nothing was done: the person has signed out of Airflow. It works again after they connect their account of this server in Kumoren."
+  "Nothing was done: the person has signed out of Airflow. It works again after they connect their account of this server in Kumonren."
 
 const no_answer =
   "Airflow gave no usable answer. A change may have happened all the same: look before you repeat it."

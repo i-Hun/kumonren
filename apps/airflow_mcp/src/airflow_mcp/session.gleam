@@ -81,7 +81,7 @@ pub opaque type Sealer {
 
 pub fn sealer(secret: String) -> Sealer {
   let key =
-    crypto.hmac(<<"kumoren.airflow_mcp":utf8>>, crypto.Sha256, <<secret:utf8>>)
+    crypto.hmac(<<"kumonren.airflow_mcp":utf8>>, crypto.Sha256, <<secret:utf8>>)
   Sealer(fn() { key })
 }
 

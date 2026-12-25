@@ -22,7 +22,7 @@ REFUSED = (401, 403, 409, 422)
 
 def sandbox_key(secret, name):
     """As packages/identity derives it."""
-    return hmac.new(secret.encode(), f"kumoren.sandbox.v1/{name}".encode(),
+    return hmac.new(secret.encode(), f"kumonren.sandbox.v1/{name}".encode(),
                     hashlib.sha256).hexdigest()
 
 
@@ -60,8 +60,8 @@ class Launcher:
         given = request.headers.get("authorization")
         turn = None
         if not same_secret(given, f"Bearer {self.token}"):
-            turn = {"turn_id": request.headers.get("x-kumoren-turn-id"),
-                    "token": request.headers.get("x-kumoren-turn-token")}
+            turn = {"turn_id": request.headers.get("x-kumonren-turn-id"),
+                    "token": request.headers.get("x-kumonren-turn-token")}
             opens = same_secret(given, f"Bearer {sandbox_key(self.token, name)}")
             if request.method == "DELETE" or not opens or not all(turn.values()):
                 return json_reply(401, {"error": "unauthorized"})

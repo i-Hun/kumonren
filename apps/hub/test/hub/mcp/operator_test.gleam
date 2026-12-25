@@ -54,11 +54,11 @@ pub fn a_server_is_published_keyed_and_switched_off_test() -> Nil {
   let assert Error(problem) =
     operator.run(
       db,
-      fn() { Error(settings.NoGoodSecret("KUMOREN_MCP_SECRET")) },
+      fn() { Error(settings.NoGoodSecret("KUMONREN_MCP_SECRET")) },
       Change(admin, "company", name, KeepKey("authorization", file)),
     )
   assert operator.failure_to_string(problem)
-    == "KUMOREN_MCP_SECRET is not set or too short"
+    == "KUMONREN_MCP_SECRET is not set or too short"
   assert change(ForgetKey) == Ok(name <> " gets no key any more.")
   assert change(ForgetKey) == Ok(name <> " had no key.")
 

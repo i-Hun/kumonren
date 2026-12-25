@@ -5,7 +5,7 @@ import gleam/crypto
 import gleam/string
 
 /// People and scanners of leaked secrets see what it is.
-const prefix = "kumoren_"
+const prefix = "kumonren_"
 
 pub fn new() -> String {
   prefix <> bit_array.base64_url_encode(crypto.strong_random_bytes(32), False)

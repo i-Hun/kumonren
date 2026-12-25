@@ -1,6 +1,6 @@
 # ADR-0054: Rights come from a role in a scope
 
-Status: accepted 2026-12-23. Narrows the authorization part of [ADR-0005](0005-access-layer-and-policy-engine.md) to what [#56](https://github.com/i-Hun/kumoren/issues/56) needs.
+Status: accepted 2026-12-23. Narrows the authorization part of [ADR-0005](0005-access-layer-and-policy-engine.md) to what [#56](https://github.com/i-Hun/kumonren/issues/56) needs.
 
 ## Context
 The registry, the skills and the approvals ask the caller what a person may do and check no rights themselves. ADR-0005 lists about sixty actions and six roles for a company of a thousand. The pilot has ten people.
@@ -27,10 +27,10 @@ The registry, the skills and the approvals ask the caller what a person may do a
 
 | Issue | Question |
 |---|---|
-| [#57](https://github.com/i-Hun/kumoren/issues/57) | Does the person who asked still have the right, after the wait? |
-| [#61](https://github.com/i-Hun/kumoren/issues/61) | May this person use the server of this tool? |
-| [#63](https://github.com/i-Hun/kumoren/issues/63) | Whose skills do they see, edit, publish and share? |
-| [#64](https://github.com/i-Hun/kumoren/issues/64) | Does the person who asked belong to the team of the agent? |
+| [#57](https://github.com/i-Hun/kumonren/issues/57) | Does the person who asked still have the right, after the wait? |
+| [#61](https://github.com/i-Hun/kumonren/issues/61) | May this person use the server of this tool? |
+| [#63](https://github.com/i-Hun/kumonren/issues/63) | Whose skills do they see, edit, publish and share? |
+| [#64](https://github.com/i-Hun/kumonren/issues/64) | Does the person who asked belong to the team of the agent? |
 
 ## Ready packages
 Compared by their source on 23 December 2026; none was run.
@@ -50,4 +50,4 @@ What is left for us is one `case` that the compiler checks for gaps, and two tab
 - One role covers all skills, tools and agents of a team. A right to a single tool needs a new decision.
 - A role is not enough: the caller also asks sign-in whether the person is active. So a turn that outlives the last sign-in by ten hours gets no further right. After a wait for an approval the person has just answered, so they are active.
 - Whoever is disabled loses their roles in the same transaction ([ADR-0022](0022-background-start-check-and-revocation.md)). The hub has the command `disable`, no page.
-- Refused steps are not recorded yet: [#58](https://github.com/i-Hun/kumoren/issues/58).
+- Refused steps are not recorded yet: [#58](https://github.com/i-Hun/kumonren/issues/58).

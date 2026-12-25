@@ -93,7 +93,7 @@ fn all(log: Subject(Happened)) -> List(Happened) {
 const question = [
   #("grant_type", "refresh_token"),
   #("refresh_token", "rt-1"),
-  #("client_id", "kumoren"),
+  #("client_id", "kumonren"),
   #("resource", url),
 ]
 
@@ -216,5 +216,5 @@ pub fn an_older_server_gets_the_new_key_test() -> Nil {
   let assert Ok(tool) =
     mcp_hub.describe_tool(store, catalog_support.everything, "mail/send")
   assert mcp_hub.key_for_gateway(keys, tool, person: "ada")
-    == Ok(Some(#("x-kumoren-key", "080de6913e258669 Bearer at-2")))
+    == Ok(Some(#("x-kumonren-key", "080de6913e258669 Bearer at-2")))
 }

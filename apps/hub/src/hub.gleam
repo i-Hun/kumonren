@@ -233,7 +233,7 @@ fn serve() -> Result(Nil, Failure) {
 /// Signs the cookie of a sign-in that has begun. The same key in every hub and
 /// after a restart, because a person may come back from the provider to another one.
 fn cookie_key(config: Config) -> String {
-  crypto.hmac(<<"kumoren.hub.cookies":utf8>>, crypto.Sha256, <<
+  crypto.hmac(<<"kumonren.hub.cookies":utf8>>, crypto.Sha256, <<
     config.access_token:utf8,
   >>)
   |> bit_array.base16_encode

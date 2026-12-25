@@ -55,7 +55,7 @@ pub fn read(get: fn(String) -> Option(String)) -> Result(Config, ConfigError) {
   })
   use #(airflow_url, _) <- result.try(address("AIRFLOW_URL"))
   use #(_, base_path) <- result.try(address("AIRFLOW_PUBLIC_URL"))
-  use #(hub_url, _) <- result.try(address("KUMOREN_PUBLIC_URL"))
+  use #(hub_url, _) <- result.try(address("KUMONREN_PUBLIC_URL"))
   let login_path = get("AIRFLOW_LOGIN_PATH") |> option.unwrap(login)
   use <- bool.guard(
     !string.starts_with(login_path, "/"),

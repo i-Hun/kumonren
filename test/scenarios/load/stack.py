@@ -21,26 +21,26 @@ from seed import ADMINISTRATOR, seed_sql
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-PROJECT = "kumoren-load"
+PROJECT = "kumonren-load"
 HUB_PORT = int(os.environ.get("LOAD_HUB_PORT", "4330"))
 HUB = "https://hub.test"
 # Where the synthetic services tell what they saw.
 PEERS = {"provider": "http://127.0.0.1:8080", "launcher": "http://127.0.0.1:4100",
          "tools": "http://127.0.0.1:8080", "people": "https://127.0.0.1:8443"}
 SECRETS = (
-    "KUMOREN_GARAGE_KEY", "POSTGRES_PASSWORD", "KUMOREN_TOKEN", "LAUNCHER_TOKEN", "KUMOREN_ENGINE_TOKEN",
-    "KUMOREN_TURN_KEY", "KUMOREN_MODEL_KEY", "KUMOREN_MCP_SECRET",
-    "KUMOREN_MCP_SESSION_KEY", "KUMOREN_OIDC_CLIENT_SECRET", "KUMOREN_GRANT_SECRET",
+    "KUMONREN_GARAGE_KEY", "POSTGRES_PASSWORD", "KUMONREN_TOKEN", "LAUNCHER_TOKEN", "KUMONREN_ENGINE_TOKEN",
+    "KUMONREN_TURN_KEY", "KUMONREN_MODEL_KEY", "KUMONREN_MCP_SECRET",
+    "KUMONREN_MCP_SESSION_KEY", "KUMONREN_OIDC_CLIENT_SECRET", "KUMONREN_GRANT_SECRET",
 )
 SETTINGS = {
-    "KUMOREN_MODEL": MODEL, "KUMOREN_MODEL_PROFILE": "guided", "KUMOREN_PRICE_VERSION": "load",
-    "KUMOREN_INPUT_PRICE": str(INPUT_PRICE), "KUMOREN_OUTPUT_PRICE": str(OUTPUT_PRICE),
-    "KUMOREN_MAX_OUTPUT_TOKENS": "4000", "KUMOREN_CONTEXT_TOKENS": "128000",
-    "KUMOREN_MODEL_URL": "http://provider:8080/v1", "KUMOREN_MODEL_TIMEOUT_SECONDS": "60",
-    "KUMOREN_CLAIM_SECONDS": "30", "KUMOREN_BUDGET_MICRO": str(BUDGET),
-    "KUMOREN_TURN_LIMIT_MICRO": str(BUDGET), "KUMOREN_TURN_REQUEST_LIMIT": "20",
-    "KUMOREN_OIDC_ISSUER": ISSUER, "KUMOREN_OIDC_CLIENT_ID": peers.People.CLIENT,
-    "KUMOREN_PUBLIC_URL": HUB, "LOAD_HUB_PORT": str(HUB_PORT),
+    "KUMONREN_MODEL": MODEL, "KUMONREN_MODEL_PROFILE": "guided", "KUMONREN_PRICE_VERSION": "load",
+    "KUMONREN_INPUT_PRICE": str(INPUT_PRICE), "KUMONREN_OUTPUT_PRICE": str(OUTPUT_PRICE),
+    "KUMONREN_MAX_OUTPUT_TOKENS": "4000", "KUMONREN_CONTEXT_TOKENS": "128000",
+    "KUMONREN_MODEL_URL": "http://provider:8080/v1", "KUMONREN_MODEL_TIMEOUT_SECONDS": "60",
+    "KUMONREN_CLAIM_SECONDS": "30", "KUMONREN_BUDGET_MICRO": str(BUDGET),
+    "KUMONREN_TURN_LIMIT_MICRO": str(BUDGET), "KUMONREN_TURN_REQUEST_LIMIT": "20",
+    "KUMONREN_OIDC_ISSUER": ISSUER, "KUMONREN_OIDC_CLIENT_ID": peers.People.CLIENT,
+    "KUMONREN_PUBLIC_URL": HUB, "LOAD_HUB_PORT": str(HUB_PORT),
 }
 
 
@@ -111,7 +111,7 @@ class Stack:
             raise SystemExit(f"no {self.compose_file}")
         self.measured = measured_code(source)
         self.settings = {name: secrets.token_hex(32) for name in SECRETS} | SETTINGS | {
-            "KUMOREN_ENGINE_CONCURRENCY": str(profile.concurrency)}
+            "KUMONREN_ENGINE_CONCURRENCY": str(profile.concurrency)}
         self.settings["LOAD_SCENARIO"] = str(HERE)
         self.computer = machine.Machine()
 
@@ -120,7 +120,7 @@ class Stack:
         if not self.replace and self.containers():
             raise SystemExit(f"containers of the project {PROJECT} run already, perhaps of "
                              "another run; --replace removes them")
-        self.files = Path(tempfile.mkdtemp(prefix="kumoren-load-"))
+        self.files = Path(tempfile.mkdtemp(prefix="kumonren-load-"))
         self.files.chmod(0o755)
         self.settings["LOAD_FILES"] = str(self.files)
         # Without its own file Compose would read deploy/compose/.env.
@@ -220,7 +220,7 @@ class Stack:
 
     def sql(self, statements):
         return self.compose(
-            "exec", "-T", "postgres", "psql", "--username=kumoren", "--dbname=kumoren",
+            "exec", "-T", "postgres", "psql", "--username=kumonren", "--dbname=kumonren",
             "--no-psqlrc", "--quiet", "--tuples-only", "--no-align",
             "--set=ON_ERROR_STOP=1", text=statements + ";\n")
 

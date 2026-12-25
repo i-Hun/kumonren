@@ -2,7 +2,7 @@
 """An agent repairs a project that is behind an MCP server: it reads the files,
 changes and tests them in its sandbox, and after one yes of the person it opens a
 merge request, waits for its tests and writes under it (ADR-0070). Then it does the
-same with full autonomy and asks nobody (ADR-0079). Everything of Kumoren is real.
+same with full autonomy and asks nobody (ADR-0079). Everything of Kumonren is real.
 deploy/compose/up.sh has to run first; sandbox-smoke.sh starts this after its own
 checks."""
 
@@ -63,7 +63,7 @@ class Session:
     def __init__(self, name):
         self.name = f"mcp-work-{name}-{RUN}"
         lines = (DEPLOY / ".env").read_text().splitlines()
-        self.token = dict(line.split("=", 1) for line in lines if "=" in line)["KUMOREN_TOKEN"]
+        self.token = dict(line.split("=", 1) for line in lines if "=" in line)["KUMONREN_TOKEN"]
         self.url = f"http://127.0.0.1:4000/api/v1/sessions/{self.name}"
 
     def ask(self, method, path="", body=None):
@@ -132,7 +132,7 @@ def work():
                 {"decision": "approve", "action_digest": card["action_digest"]})
     check("approval" not in session.turn("waiting"), "the person is asked twice")
     # A minute is too long for a check.
-    compose("exec", "-T", "postgres", "psql", "--username=kumoren", "--dbname=kumoren",
+    compose("exec", "-T", "postgres", "psql", "--username=kumonren", "--dbname=kumonren",
             "--set=ON_ERROR_STOP=1", "--command", f"""
         update mcp_calls.step set look_at = now()
             where turn_id = '{turn['turn_id']}' and look_at is not null;
@@ -151,7 +151,7 @@ def work():
 
 
 def work_alone():
-    os.environ["KUMOREN_AUTONOMY"] = "full"
+    os.environ["KUMONREN_AUTONOMY"] = "full"
     compose("up", "--detach", "--no-deps", "--wait", "hub")
     before = len(calls())
     session = Session("alone")
@@ -167,7 +167,7 @@ def work_alone():
 def main():
     services = ("hub", "engine", "provider")
     # A variable of the environment counts more than the .env of up.sh.
-    os.environ["KUMOREN_AUTONOMY"] = "read"
+    os.environ["KUMONREN_AUTONOMY"] = "read"
     try:
         compose("up", "--detach", "--no-deps", "--force-recreate", "--wait", *services)
         wiremock("POST", "/mappings/import",
@@ -180,7 +180,7 @@ def main():
         print(compose("logs", "--no-color", "--tail", "60", *services), file=sys.stderr)
         raise
     finally:
-        del os.environ["KUMOREN_AUTONOMY"]
+        del os.environ["KUMONREN_AUTONOMY"]
         compose("up", "--detach", "--no-deps", "--force-recreate", "--wait", *services,
                 files=("compose.yaml",))
     print("work through an MCP server: ok")
