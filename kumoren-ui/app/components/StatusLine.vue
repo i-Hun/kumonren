@@ -4,7 +4,7 @@ import { costText } from '~/utils/money'
 
 const { turn = null, connected = true } = defineProps<{
   turn?: Turn | null
-  /** The model of the conversation, or the one the hub is set to. */
+  /** The model fixed for the conversation, or the only one offered. */
   model: string
   profile: string
   cost: Cost
@@ -32,7 +32,7 @@ const dot = computed(() => {
     <span role="status" class="mr-auto font-medium text-highlighted">
       <span class="mr-1.5 inline-block size-2 rounded-full" :class="dot" />{{ state }}
     </span>
-    <span v-if="model">{{ model }}</span>
+    <span v-if="model" class="wrap-anywhere">{{ model }}</span>
     <span v-if="profile" class="hidden sm:inline">Profile: {{ profile }}</span>
     <span title="Cost of the conversation">{{ costText(cost) }}</span>
   </div>

@@ -5,6 +5,7 @@ import approvals
 import envoy
 import gleam/bool
 import gleam/int
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
@@ -19,11 +20,9 @@ import hub/mattermost/settings as mattermost_settings
 import hub/mcp/settings as mcp_settings
 import hub/memory_setting
 import hub/model_profile.{type ModelProfile}
-import hub/model_retry
+import hub/model_setting.{type Model}
 import hub/objects_setting
-import hub/provider_setting
 import hub/reports
-import hub/route_setting
 import hub/traces/settings as traces_settings
 import hub/turn_key_setting
 import hub/web_ui
@@ -51,7 +50,9 @@ pub type Config {
     claim_seconds: Int,
     /// How many turns of one person work at once.
     turns_per_person: Int,
-    /// The one allowed model and its price.
+    /// Models beside the one chosen by the operator for existing clients.
+    additional_models: List(Model),
+    /// The operator's model and its price.
     model: String,
     /// How much the personal agent guides that model.
     model_profile: ModelProfile,
@@ -105,9 +106,6 @@ const token_minimum = 32
 
 /// The longest lifetime that `identity` issues.
 const turn_seconds_maximum = 900
-
-/// The engine waits longer than this for the answer of the hub.
-const model_seconds_maximum = 600
 
 type Get =
   fn(String) -> Option(String)
@@ -182,28 +180,12 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     gateway.url(get("KUMOREN_SEND_URL"))
     |> result.replace_error(Invalid("KUMOREN_SEND_URL")),
   )
-  use model <- result.try(required(get, "KUMOREN_MODEL"))
-  use model_profile <- result.try(profile(get))
-  use route <- result.try(route(get, model))
-  use input_tokens <- result.try(
-    route_setting.input_tokens(get) |> result.map_error(problem),
-  )
-  use route <- result.try(
-    route_setting.read(get, route, input_tokens:)
-    |> result.map_error(problem),
-  )
-  use timeout_seconds <- result.try(model_timeout_seconds(get))
   use #(launcher, secrets) <- result.try(
     launcher_setting.read(get, secrets, token_minimum)
     |> result.map_error(problem),
   )
-  use provider <- result.try(
-    provider_setting.read(get, secrets, timeout_seconds)
-    |> result.map_error(problem),
-  )
-  use retry <- result.try(
-    model_retry.policy(timeout_seconds)
-    |> result.replace_error(Invalid("KUMOREN_MODEL_TIMEOUT_SECONDS")),
+  use first <- result.try(
+    model_setting.read(get, secrets) |> result.map_error(problem),
   )
   use mattermost <- result.try(
     mattermost_settings.read(get)
@@ -227,12 +209,13 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use memory <- result.try(
     memory_setting.read(get) |> result.map_error(problem),
   )
-  let limit = limit(get, _, models.smallest_request_micro(route))
-  use budget_micro <- result.try(limit("KUMOREN_BUDGET_MICRO"))
-  use turn_limit_micro <- result.try(limit("KUMOREN_TURN_LIMIT_MICRO"))
-  use turn_request_limit <- result.try(positive(
+  use budget_micro <- result.try(positive(get, "KUMOREN_BUDGET_MICRO"))
+  use _ <- result.try(limits(first, "KUMOREN_", budget_micro))
+  use additional_models <- result.try(additional_models(
     get,
-    "KUMOREN_TURN_REQUEST_LIMIT",
+    secrets,
+    first.model,
+    budget_micro,
   ))
   use report_files <- result.try(
     reports.pair(get, "KUMOREN_REPORT_A", "KUMOREN_REPORT_B")
@@ -264,15 +247,16 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     turn_seconds:,
     claim_seconds:,
     turns_per_person:,
-    model:,
-    model_profile:,
-    route:,
-    input_tokens:,
-    provider:,
+    additional_models:,
+    model: first.model,
+    model_profile: first.model_profile,
+    route: first.route,
+    input_tokens: first.input_tokens,
+    provider: first.provider,
     budget_micro:,
-    turn_limit_micro:,
-    turn_request_limit:,
-    retry:,
+    turn_limit_micro: first.turn_limit_micro,
+    turn_request_limit: first.turn_request_limit,
+    retry: first.retry,
     report_files:,
     launcher:,
     bucket:,
@@ -312,11 +296,50 @@ fn positive(get: Get, name: String) -> Result(Int, ConfigError) {
   }
 }
 
-/// A lower limit would refuse the first model request of every turn.
-fn limit(get: Get, name: String, needed: Int) -> Result(Int, ConfigError) {
-  use value <- result.try(positive(get, name))
-  use <- bool.guard(value < needed, Error(TooLow(name:, needed:)))
-  Ok(value)
+fn additional_models(
+  get: Get,
+  secrets: List(String),
+  first: String,
+  budget_micro: Int,
+) -> Result(List(Model), ConfigError) {
+  use prefixes <- result.try(
+    model_setting.additional_prefixes(fn(name) {
+      get(name) |> option.unwrap("")
+    })
+    |> result.map_error(problem),
+  )
+  list.try_fold(prefixes, [], fn(others, prefix) {
+    use model <- result.try(
+      model_setting.additional(get, prefix, secrets)
+      |> result.map_error(problem),
+    )
+    use <- bool.guard(
+      model.model == first
+        || list.any(others, fn(other: Model) { other.model == model.model }),
+      Error(Invalid(prefix <> "MODEL")),
+    )
+    use _ <- result.map(limits(model, prefix, budget_micro))
+    [model, ..others]
+  })
+  |> result.map(list.reverse)
+}
+
+/// A lower limit would refuse every turn of this model.
+fn limits(
+  model: Model,
+  prefix: String,
+  budget_micro: Int,
+) -> Result(Nil, ConfigError) {
+  let needed = models.smallest_request_micro(model.route)
+  use <- bool.guard(
+    budget_micro < needed,
+    Error(TooLow("KUMOREN_BUDGET_MICRO", needed)),
+  )
+  use <- bool.guard(
+    model.turn_limit_micro < needed,
+    Error(TooLow(prefix <> "TURN_LIMIT_MICRO", needed)),
+  )
+  Ok(Nil)
 }
 
 fn seconds(
@@ -336,42 +359,6 @@ fn seconds(
       }
     }
   }
-}
-
-fn profile(get: Get) -> Result(ModelProfile, ConfigError) {
-  let name = "KUMOREN_MODEL_PROFILE"
-  use value <- result.try(required(get, name))
-  model_profile.read(value) |> result.replace_error(Invalid(name))
-}
-
-/// Prices are microdollars per million tokens. None of them has a default.
-fn route(get: Get, model: String) -> Result(models.Route, ConfigError) {
-  use price_version <- result.try(required(get, "KUMOREN_PRICE_VERSION"))
-  use input_price <- result.try(positive(get, "KUMOREN_INPUT_PRICE"))
-  use output_price <- result.try(positive(get, "KUMOREN_OUTPUT_PRICE"))
-  use max_output_tokens <- result.try(positive(get, "KUMOREN_MAX_OUTPUT_TOKENS"))
-  models.route(
-    name: model,
-    price_version:,
-    input_price:,
-    output_price:,
-    max_output_tokens:,
-  )
-  |> result.map_error(fn(invalid) {
-    case invalid.field {
-      "price_version" -> Invalid("KUMOREN_PRICE_VERSION")
-      _ -> Invalid("KUMOREN_MODEL")
-    }
-  })
-}
-
-fn model_timeout_seconds(get: Get) -> Result(Int, ConfigError) {
-  use seconds <- result.try(positive(get, "KUMOREN_MODEL_TIMEOUT_SECONDS"))
-  use <- bool.guard(
-    when: seconds > model_seconds_maximum,
-    return: Error(Invalid("KUMOREN_MODEL_TIMEOUT_SECONDS")),
-  )
-  Ok(seconds)
 }
 
 /// For the log of a start that failed.

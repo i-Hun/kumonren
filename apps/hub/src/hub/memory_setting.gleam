@@ -8,6 +8,7 @@ import gleam/result
 import gleam/string
 import hub/base_url
 import hub/company.{type Problem, Invalid, Missing}
+import hub/model_setting
 import memory
 import pog
 
@@ -100,7 +101,11 @@ fn hindsight(value: fn(String) -> String) -> Result(Setting, Problem) {
   use <- bool.guard(when: url == "", return: Error(Missing(url_name)))
   use _ <- result.try(base_url.check(url, or: Invalid(url_name)))
   use <- bool.guard(when: key == "", return: Error(Missing(key_name)))
-  case is_key(key) && !list.contains(list.map(other_secrets, value), key) {
+  use prefixes <- result.try(model_setting.additional_prefixes(value))
+  let shared =
+    list.any(other_secrets, fn(name) { value(name) == key })
+    || list.any(prefixes, fn(prefix) { value(prefix <> "MODEL_KEY") == key })
+  case is_key(key) && !shared {
     True -> Ok(Hindsight(url:, key:))
     False -> Error(Invalid(key_name))
   }

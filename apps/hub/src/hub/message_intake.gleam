@@ -2,21 +2,38 @@
 
 import gleam/bit_array
 import gleam/crypto
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import hub/stored_model
 import pog
 import sessions
 import storage
 
-/// Commit receipt and scheduling together. A correction already has a target.
-/// `choose` runs only for a new message.
+pub type Selection {
+  /// Internal automation and installations with just one configured model.
+  Operator
+  Interactive(requested: Option(String))
+}
+
+pub type Choice {
+  Choice(
+    model: Selection,
+    agent: Option(fn(pog.Connection) -> Result(Nil, sessions.Refusal)),
+  )
+}
+
+/// Commit the choice, receipt and scheduling together. A correction already
+/// has a target. A replay checks the model but never selects another agent.
 pub fn accept(
   db: pog.Connection,
+  operator: String,
+  available: List(String),
   session_id: String,
   request_key: String,
   text: String,
   sandbox_name: String,
-  choose: fn(pog.Connection) -> Result(Nil, sessions.Refusal),
+  choice: Choice,
 ) -> Result(sessions.Receipt, sessions.Refusal) {
   use tx <- storage.transaction(db, fn(failure) {
     case failure {
@@ -33,9 +50,24 @@ pub fn accept(
     text:,
     sandbox_name:,
   ))
-  use _ <- result.try(case receipt {
-    sessions.Accepted(..) -> choose(tx)
-    sessions.Replayed(..) -> Ok(Nil)
+  let first = receipt == sessions.Accepted(1)
+  let requested = case choice.model, first, available {
+    Operator, True, _ -> Some(operator)
+    Operator, False, _ -> None
+    Interactive(None), True, [only] -> Some(only)
+    Interactive(requested), _, _ -> requested
+  }
+  use _ <- result.try(sessions.select_model(
+    tx,
+    session_id:,
+    first:,
+    requested:,
+    read: fn() { stored_model.read(tx, session_id) },
+    available:,
+  ))
+  use _ <- result.try(case receipt, choice.agent {
+    sessions.Accepted(..), Some(choose) -> choose(tx)
+    sessions.Replayed(..), _ | sessions.Accepted(..), None -> Ok(Nil)
   })
   sessions.open_turn(
     turns,

@@ -87,7 +87,13 @@ pub fn handle(ask: Ask) -> Result(#(String, List(Offer)), Refusal) {
     with_session(ask) |> result.map(fn(offers) { #(older, offers) })
   }
   case pages(ask, version_header(newer), meta(), None, [], pages_limit) {
-    Ok(#(True, offers)) -> Ok(#(newer, offers))
+    // Kumoren repeats no argument in a header, and a server that wants one in the
+    // newer revision refuses the call without it.
+    Ok(#(True, offers)) ->
+      case list.any(offers, offer.wants_headers) {
+        False -> Ok(#(newer, offers))
+        True -> with_session() |> result.map_error(Closed)
+      }
     // An older server may answer too, as if it had been greeted.
     Ok(#(False, _)) -> with_session() |> result.map_error(Closed)
     Error(NotMcp(..) as first) ->

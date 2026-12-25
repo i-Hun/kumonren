@@ -49,23 +49,38 @@ pub fn read(
     Error(ports.ProviderBroken("a long answer")),
   )
   case status {
+    // Some providers report a refusal as a success.
     200 ->
-      bit_array.to_string(body)
-      |> result.replace_error(ports.ProviderBroken("no text"))
+      case is_refusal(body) {
+        True -> Error(refused(status, body))
+        False ->
+          bit_array.to_string(body)
+          |> result.replace_error(ports.ProviderBroken("no text"))
+      }
     408 | 429 -> Error(ports.ProviderSilent)
     _ if status >= 500 -> Error(ports.ProviderSilent)
     _ -> Error(refused(status, body))
   }
 }
 
-/// `invalid_grant` is about the code or the refresh token. Any other word is about
+/// An error and no token.
+fn is_refusal(body: BitArray) -> Bool {
+  let has = fn(field) {
+    json.parse_bits(body, decode.at([field], decode.string)) |> result.is_ok
+  }
+  has("error") && !has("access_token")
+}
+
+/// `invalid_grant` is about the code or the refresh token. Some providers have a
+/// word of their own for a refresh token that has ended. Any other word is about
 /// our client.
 fn refused(status: Int, body: BitArray) -> ports.ProviderError {
   let code =
     json.parse_bits(body, decode.at(["error"], decode.string))
     |> result.unwrap("")
   case code {
-    "invalid_grant" -> ports.GrantOver
+    "invalid_grant" | "bad_refresh_token" | "invalid_refresh_token" ->
+      ports.GrantOver
     _ -> ports.ProviderBroken("status " <> int.to_string(status) <> word(code))
   }
 }
