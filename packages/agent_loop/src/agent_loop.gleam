@@ -68,6 +68,8 @@ pub fn denied_code(error: PortError) -> Result(String, Nil) {
 
 pub const messages_json = wire.messages_json
 
+pub const summary_instruction = prepare_request.instruction
+
 pub fn tools_json(tools: List(TurnTool)) -> String {
   list.map(tools, fn(tool) {
     ports.Tool(tool.name, tool.description, tool.parameters)
@@ -102,9 +104,7 @@ pub const answer_json = wire.answer_json
 pub type Prepared =
   prepare_request.Prepared
 
-pub fn ready(messages: List(Message)) -> Prepared {
-  prepare_request.Ready(messages)
-}
+pub const ready = prepare_request.Ready
 
 pub fn summarize(
   through through: Int,

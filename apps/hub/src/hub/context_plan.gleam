@@ -21,29 +21,49 @@ pub fn plan(
     sessions.prior_exchanges(context.db, turn_id)
     |> result.map_error(refusal),
   )
-  let exchanges =
-    list.map(prior.exchanges, fn(exchange) {
-      let #(sequence, question, stored) = exchange
-      // A comparison is itself structured content with checked citations.
-      let text = case answer.personal(stored) {
-        Ok(text) -> text
-        Error(Nil) -> stored
+  let exchanges = checked(prior.exchanges)
+  let limit = context.input_tokens - tools_bytes
+  let within = fn(input_tokens) {
+    history.prepare_context(
+      context.history,
+      turn_id:,
+      summary: prior.summary,
+      exchanges:,
+      input_tokens:,
+      result_bytes: result_bytes(context),
+      image_tokens: models.image_tokens(context.route),
+    )
+  }
+  // The configured input already excludes the maximum output. Leave room
+  // for another batch, the previous status line and the handoff as well.
+  case
+    models.cacheable(context.route)
+    && context.model_profile == model_profile.Free
+    && limit >= 4096
+  {
+    True ->
+      case within(limit * 2 / 3) {
+        Ok(history.Summarize(through:, ..)) as early if through > 0 -> early
+        Ok(history.Ready(..)) as ready -> ready
+        Ok(history.TooLarge(..)) | Ok(history.Summarize(..)) -> within(limit)
+        Error(reason) -> Error(reason)
       }
-      #(sequence, question, text)
-    })
-  use input_tokens <- model_profile.plan(
-    context.model_profile,
-    context.input_tokens - tools_bytes,
-  )
-  history.prepare_context(
-    context.history,
-    turn_id:,
-    summary: prior.summary,
-    exchanges:,
-    input_tokens:,
-    result_bytes: result_bytes(context),
-    image_tokens: models.image_tokens(context.route),
-  )
+    False -> model_profile.plan(context.model_profile, limit, within)
+  }
+}
+
+pub fn checked(
+  exchanges: List(#(Int, List(String), String)),
+) -> List(#(Int, List(String), String)) {
+  list.map(exchanges, fn(exchange) {
+    let #(sequence, question, stored) = exchange
+    // A comparison is itself structured content with checked citations.
+    let text = case answer.personal(stored) {
+      Ok(text) -> text
+      Error(Nil) -> stored
+    }
+    #(sequence, question, text)
+  })
 }
 
 pub fn result_bytes(context: Context) -> Int {

@@ -4,7 +4,7 @@
 //// cannot import this file.
 
 import gleam/list
-import gleam/option.{type Option, None, Some}
+import gleam/option.{type Option}
 import gleam/result
 import pog
 import storage
@@ -21,6 +21,7 @@ import usage/read_turn_cost/postgres as read_turn_cost_postgres
 import usage/read_turn_used/postgres as read_turn_used_postgres
 import usage/read_unsent/postgres as read_unsent_postgres
 import usage/read_unsettled/postgres as read_unsettled_postgres
+import usage/records
 import usage/release/handler as release_handler
 import usage/reserve/handler as reserve_handler
 import usage/reserve/postgres as reserve_postgres
@@ -277,8 +278,9 @@ pub fn budget(
   account account: String,
   period period: String,
 ) -> Result(Option(Budget), storage.Failure) {
-  read_budget_postgres.budget(db, account, period)
-  |> result.map(domain_budget_to_public)
+  use found <- result.map(read_budget_postgres.budget(db, account, period))
+  use row <- option.map(found)
+  Budget(row.limit_micro, row.reserved_micro, row.settled_micro)
 }
 
 /// Whether nothing is left to spend: of the budget, or of the limit of one of
@@ -303,14 +305,19 @@ pub fn turn_cost(
 /// `#(micro, requests)` of a turn, counted like its limits, without one request.
 pub const turn_used = read_turn_used_postgres.turn_used
 
+/// `#(micro, requests)` strictly before this reservation in the same turn.
+pub const before_request = read_turn_used_postgres.before_request
+
+pub type Attempt =
+  records.Attempt
+
+/// The request and its slash retries in reservation order, within one turn.
+pub const attempts = read_turn_used_postgres.attempts
+
 /// Every limit of a person or a team.
 pub fn limits(db: pog.Connection) -> Result(List(Limit), storage.Failure) {
-  read_limits_postgres.limits(db)
-  |> result.map(
-    list.map(_, fn(limit) {
-      Limit(limit.account, limit.period, limit.limit_micro)
-    }),
-  )
+  use rows <- result.map(read_limits_postgres.limits(db))
+  list.map(rows, fn(row) { Limit(row.account, row.period, row.limit_micro) })
 }
 
 /// `#(account, limit_micro, used_micro)` of these accounts in a period, without
@@ -356,14 +363,6 @@ pub fn unsettled(
       )
     }),
   )
-}
-
-fn domain_budget_to_public(budget: Option(domain.Budget)) -> Option(Budget) {
-  case budget {
-    Some(domain.Budget(limit_micro:, reserved_micro:, settled_micro:)) ->
-      Some(Budget(limit_micro:, reserved_micro:, settled_micro:))
-    None -> None
-  }
 }
 
 fn outcome(step: domain.Step) -> Outcome {

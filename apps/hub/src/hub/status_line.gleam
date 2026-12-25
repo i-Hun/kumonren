@@ -41,17 +41,52 @@ pub fn add(
         turn_id,
         request,
       ))
-      let line =
-        text(
-          requests:,
-          request_limit: context.turn_request_limit,
-          cost: percent(micro, context.turn_limit_micro),
-          context: percent(tokens, input_tokens),
-        )
-      let messages = list.append(messages, [history.User(line)])
+      let messages =
+        with_line(context, messages, tokens, input_tokens, micro, requests)
       history.Ready(messages:, tokens: tokens + line_room)
     }
   }
+}
+
+/// Rebuild the transient message using only reservations that preceded
+/// this request. Later summary attempts must not change it on restart.
+pub fn previous(
+  context: Context,
+  turn_id: String,
+  request: String,
+  number: Int,
+  messages: List(history.Message),
+  tokens: Int,
+  input_tokens: Int,
+) -> Result(List(history.Message), storage.Failure) {
+  use <- bool.guard(
+    number == 1 || tokens + line_room > input_tokens,
+    Ok(messages),
+  )
+  use #(micro, requests) <- result.map(usage.before_request(
+    context.db,
+    turn_id,
+    request,
+  ))
+  with_line(context, messages, tokens, input_tokens, micro, requests)
+}
+
+fn with_line(
+  context: Context,
+  messages: List(history.Message),
+  tokens: Int,
+  input_tokens: Int,
+  micro: Int,
+  requests: Int,
+) -> List(history.Message) {
+  let line =
+    text(
+      requests:,
+      request_limit: context.turn_request_limit,
+      cost: percent(micro, context.turn_limit_micro),
+      context: percent(tokens, input_tokens),
+    )
+  list.append(messages, [history.User(line)])
 }
 
 fn text(

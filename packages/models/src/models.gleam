@@ -218,6 +218,14 @@ pub fn caching(
 /// Every reservation is at least this price.
 pub const smallest_request_micro = domain.smallest_request_micro
 
+pub const cacheable = domain.cacheable
+
+pub const scoped = domain.scoped
+
+pub const request_digest = domain.request_digest
+
+pub const max_output_tokens = domain.max_output_tokens
+
 /// 0 when the model sees no images.
 pub const image_tokens = domain.image_tokens
 

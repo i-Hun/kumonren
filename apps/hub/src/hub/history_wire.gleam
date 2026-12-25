@@ -6,7 +6,7 @@ import gleam/bit_array
 import gleam/dynamic/decode.{type Decoder}
 import gleam/json.{type Json}
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 
 import history.{
   type Event, type Message, type Recorded, type ToolCall, CallHeld, CallStarted,
@@ -107,6 +107,32 @@ pub fn batch_decoder() -> Decoder(#(List(Event), List(#(Int, String)))) {
     Ok(#(events, corrections)) ->
       decode.success(#(list.reverse(events), list.reverse(corrections)))
     Error(Nil) -> decode.failure(#([], []), "corrections at the end of a batch")
+  }
+}
+
+pub fn has_receipt(
+  rows: List(#(Recorded, Option(String))),
+  cut: Int,
+  text: String,
+) -> Bool {
+  let expected = Compacted(Summarized(cut, text))
+  list.any(rows, fn(pair) {
+    case pair.1 {
+      Some("handoff:" <> _) -> pair.0.event == expected
+      Some(_) | None -> False
+    }
+  })
+}
+
+pub fn is_summary(event: Event) -> Bool {
+  case event {
+    Compacted(Summarized(..)) -> True
+    Compacted(history.ResultRemoved(..))
+    | Compacted(history.ResultShortened(..))
+    | Compacted(history.ResultRetold(..))
+    | Said(_)
+    | CallStarted(_)
+    | CallHeld(_) -> False
   }
 }
 

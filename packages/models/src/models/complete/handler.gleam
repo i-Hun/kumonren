@@ -139,14 +139,14 @@ pub fn handle(
       timer:,
       route: allowed_route,
       command:,
-      input: asked,
+      input: input.with_prefix(asked, domain.prefix_messages(allowed_route)),
       images: dict.new(),
       maximum_micro: domain.maximum_micro(
         allowed_route,
         command.input,
         images: list.length(names),
       ),
-      digest: domain.digest(command.input),
+      digest: domain.request_digest(allowed_route, command.input),
       go_on:,
     )
   use found <- result.try(

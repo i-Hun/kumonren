@@ -21,7 +21,8 @@ pub fn encode(
   asked: input.Input,
 ) -> Result(String, Nil) {
   let marked = case wanted.cache_hints {
-    True -> marks(asked.messages)
+    // An appended handoff must not move an existing cache marker.
+    True -> marks(input.prefix_messages(wanted.input))
     False -> []
   }
   use messages <- result.map(messages(

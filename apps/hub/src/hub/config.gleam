@@ -181,10 +181,14 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use #(launcher, secrets) <- result.try(
     launcher_setting.read(get, secrets) |> result.map_error(problem),
   )
-  use provider <- result.try(
+  use #(provider, endpoint) <- result.try(
     provider_setting.read(get, secrets, timeout_seconds)
     |> result.map_error(problem),
   )
+  let route = case models.cacheable(route) {
+    True -> models.scoped(route, endpoint, 0)
+    False -> route
+  }
   use retry <- result.try(
     model_retry.policy(timeout_seconds)
     |> result.replace_error(Invalid("KUMOREN_MODEL_TIMEOUT_SECONDS")),

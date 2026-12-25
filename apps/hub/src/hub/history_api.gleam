@@ -4,6 +4,7 @@ import gleam/bool
 import gleam/dynamic/decode
 import gleam/int
 import gleam/json
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
@@ -142,7 +143,13 @@ fn store(
         None -> Error(EventRefused(history.UnsafeCut))
       }
     }
+    [history.Compacted(history.Summarized(through, text))] ->
+      echo_summary(tx, turn_id, request_key, through, text)
     _ -> {
+      use <- bool.guard(
+        list.any(events, history_wire.is_summary),
+        Error(EventRefused(history.UnsafeCut)),
+      )
       use saved <- result.try(
         sessions.find_summary(tx, turn_id, request_key)
         |> result.map_error(unavailable),
@@ -164,6 +171,26 @@ fn store(
         False -> Error(EventRefused(history.RequestKeyReused))
       }
     }
+  }
+}
+
+fn echo_summary(
+  tx: pog.Connection,
+  id: String,
+  key: String,
+  cut: Int,
+  text: String,
+) -> Result(Nil, NotRecorded) {
+  use <- bool.guard(
+    key != "summary-" <> int.to_string(cut),
+    Error(EventRefused(history.UnsafeCut)),
+  )
+  use rows <- result.try(
+    history.read_reported(tx, id) |> result.map_error(EventRefused),
+  )
+  case history_wire.has_receipt(rows, cut, text) {
+    True -> Ok(Nil)
+    False -> Error(EventRefused(history.UnsafeCut))
   }
 }
 

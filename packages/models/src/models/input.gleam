@@ -22,7 +22,7 @@ pub type Input {
 /// An input that `parse` accepted, with the text that it came in: that text is
 /// what the price and the digest count.
 pub opaque type Checked {
-  Checked(text: String, content: Input)
+  Checked(text: String, content: Input, prefix_messages: Int)
 }
 
 pub type Message {
@@ -52,10 +52,21 @@ pub fn parse(text: String) -> Result(Checked, Nil) {
   case json.parse(from: text, using: input_decoder()) {
     Ok(input) ->
       case is_allowed(input) {
-        True -> Ok(Checked(text:, content: input))
+        True -> Ok(Checked(text:, content: input, prefix_messages: 0))
         False -> Error(Nil)
       }
     Error(_) -> Error(Nil)
+  }
+}
+
+pub fn with_prefix(checked: Checked, count: Int) -> Checked {
+  Checked(..checked, prefix_messages: count)
+}
+
+pub fn prefix_messages(checked: Checked) -> List(Message) {
+  case checked.prefix_messages {
+    0 -> checked.content.messages
+    count -> list.take(checked.content.messages, count)
   }
 }
 
