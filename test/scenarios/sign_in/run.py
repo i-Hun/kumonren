@@ -117,7 +117,7 @@ def a_program_signs_in(stack):
     same(json.loads(program.open(f"{HUB}/api/v1/me").text)["person"]["name"],
          "Eve Example", "the person of the code")
     person = keys.Person(program, "Eve")
-    person.api("POST", f"sessions/{secrets.token_hex(16)}/messages", {"text": "Hello"}, 202)
+    # No message here: a turn that nobody claims would be claimed by a later check.
     person.api("GET", "spend")
     same(program.send("DELETE", f"{HUB}/api/v1/browser-session",
                       more={"x-form-key": person.form_key}).status, 204,
