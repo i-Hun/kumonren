@@ -1,6 +1,7 @@
 //// Composition root of the hub: reads the configuration, wires adapters into
 //// modules and starts the supervision tree.
 
+import airflow
 import argv
 import gleam/bit_array
 import gleam/bool
@@ -14,6 +15,7 @@ import gleam/otp/actor
 import gleam/otp/static_supervisor as supervisor
 import gleam/result
 import gleam/string
+import hub/airflow_setting
 import hub/company
 import hub/config.{type Config}
 import hub/context
@@ -61,6 +63,8 @@ type Failure {
   DatabaseNotStarted(actor.StartError)
   CommandFailed(operator.Failure)
   ServerCommandFailed(mcp_operator.Failure)
+  /// The settings of the Airflows.
+  AirflowNotSet(company.Problem)
   /// The settings of the bucket.
   BucketNotSet(company.Problem)
   /// The earlier bucket may not go.
@@ -112,7 +116,11 @@ pub fn main() -> Nil {
         Ok(command) -> {
           use db <- result.try(one_connection())
           let vault = fn() { config.command_setting(mcp_settings.vault) }
-          mcp_operator.run(db, vault, command)
+          use servers <- result.try(
+            config.command_setting(airflow_setting.read)
+            |> result.map_error(AirflowNotSet),
+          )
+          mcp_operator.run(db, vault, airflow.sign_in(servers, _), command)
           |> result.map(io.println)
           |> result.map_error(ServerCommandFailed)
         }
@@ -159,7 +167,7 @@ fn failure_to_string(failure: Failure) -> String {
     DatabaseNotStarted(_) -> "database unavailable"
     CommandFailed(failure) -> operator.failure_to_string(failure)
     ServerCommandFailed(failure) -> mcp_operator.failure_to_string(failure)
-    BucketNotSet(problem) -> string.inspect(problem)
+    AirflowNotSet(problem) | BucketNotSet(problem) -> string.inspect(problem)
     BucketNotComplete(failure) -> kept_objects.failure_to_string(failure)
     MemoryEngineNotSet(reason) -> memory_setting.not_chosen_to_string(reason)
     MemoryIndexNotRebuilt(reason) ->

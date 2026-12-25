@@ -186,6 +186,15 @@ hub:
 # certificate of a private authority cannot be called yet.
 mcp:
   enabled: false
+  # Each Airflow 2 or 3 of your company, in which every person works with their
+  # own rights. Airflow itself does not change. Its proxy sends /kumoren/ to port
+  # 4000 of the hub (docs/adr/0082-mcp-server-for-airflow.md):
+  #   - name: airflow                       the server, http://127.0.0.1:4000/airflow/NAME/mcp
+  #     version: 3                          or 2
+  #     url: http://airflow-api:8080        where the hub reaches it
+  #     publicUrl: https://airflow.example  where people open it
+  #     loginPath: /auth/login/keycloak     where a sign-in begins
+  airflow: []
   resources:
     requests: {cpu: 50m, memory: 64Mi}
     limits: {memory: 256Mi}

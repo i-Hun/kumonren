@@ -1,5 +1,6 @@
 //// HTTP surface of the hub: which request goes where.
 
+import airflow
 import gleam/http
 import gleam/http/response
 import gleam/option.{None, Some}
@@ -103,6 +104,7 @@ pub fn handle(request: Request, context: Context) -> Response {
     }
     // The settings choose this path, and `hub/company` lets none of the above.
     None if path == context.callback_path -> ui.handle(request, context)
-    None -> wisp.not_found()
+    // Their paths are settings too.
+    None -> airflow.handle(request, context.airflow)
   }
 }

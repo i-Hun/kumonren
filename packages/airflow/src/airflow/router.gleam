@@ -4,9 +4,9 @@
 //// cookies that Airflow gave it. A person who is not signed in there goes to the
 //// sign-in of Airflow first, whatever that is, and comes back.
 
-import airflow_mcp/airflow.{type Site}
-import airflow_mcp/protocol
-import airflow_mcp/session.{type Cookies, type Sealer}
+import airflow/api.{type Site}
+import airflow/protocol
+import airflow/session.{type Cookies, type Sealer}
 import gleam/bit_array
 import gleam/bool
 import gleam/crypto
@@ -23,25 +23,26 @@ import wisp.{type Request, type Response}
 
 pub type Context {
   Context(
+    /// The name of the MCP server.
+    name: String,
     site: Site,
-    send: airflow.Send,
+    send: api.Send,
     sealer: Sealer,
     /// Seconds since 1970.
     now: fn() -> Int,
+    /// The path of Airflow at the address that people open, or nothing.
     base_path: String,
+    /// Where Airflow begins a sign-in, without `base_path`.
     login_path: String,
-    /// The address of the hub to which codes go. The name of the server follows.
+    /// The address of the hub to which codes go, and nowhere else.
     return_to: String,
   )
 }
 
 /// The name of the hub as a client. It has no secret (ADR-0063).
-const client = "kumoren"
+pub const client = "kumoren"
 
 const code_seconds = 60
-
-/// Of the name of a server in the hub.
-const server_characters = "abcdefghijklmnopqrstuvwxyz0123456789-"
 
 /// The hub takes no longer key.
 const key_limit = 8192
@@ -57,22 +58,44 @@ const body_limit = 1_000_000
 /// In the address after the sign-in at Airflow, so that nobody goes there twice.
 const returned = "signed_in"
 
-pub fn handle(request: Request, context: Context) -> Response {
-  use <- wisp.rescue_crashes
+type Page {
+  Authorize
+  Token
+  Mcp
+}
+
+/// Where the gateway calls the server with this name.
+pub fn mcp_path(name: String) -> List(String) {
+  ["airflow", name, "mcp"]
+}
+
+pub fn handle(request: Request, contexts: List(Context)) -> Response {
   let request = wisp.set_max_body_size(request, body_limit)
-  let base = uri.path_segments(context.base_path) |> list.append(["kumoren"])
-  case wisp.path_segments(request), request.method {
-    ["healthz"], Get -> wisp.ok()
-    ["mcp"], Post -> mcp(request, context)
-    path, method ->
-      case
-        path == list.append(base, ["authorize"]),
-        path == list.append(base, ["token"]),
-        method
-      {
-        True, _, Get -> authorize(request, context)
-        _, True, Post -> token(request, context)
-        _, _, _ -> wisp.not_found()
+  let path = wisp.path_segments(request)
+  let found = {
+    use context <- list.find_map(contexts)
+    let ours =
+      list.append(uri.path_segments(context.base_path), [
+        "kumoren",
+        context.name,
+      ])
+    [
+      #(list.append(ours, ["authorize"]), Authorize),
+      #(list.append(ours, ["token"]), Token),
+      #(mcp_path(context.name), Mcp),
+    ]
+    |> list.key_find(path)
+    |> result.map(fn(page) { #(page, context) })
+  }
+  case found {
+    Error(Nil) -> wisp.not_found()
+    Ok(#(page, context)) ->
+      case page, request.method {
+        Authorize, Get -> authorize(request, context)
+        Token, Post -> token(request, context)
+        Mcp, Post -> mcp(request, context)
+        Authorize, _ -> wisp.method_not_allowed([Get])
+        Token, _ | Mcp, _ -> wisp.method_not_allowed([Post])
       }
   }
 }
@@ -80,26 +103,18 @@ pub fn handle(request: Request, context: Context) -> Response {
 fn authorize(request: Request, context: Context) -> Response {
   let query = wisp.get_query(request)
   let given = fn(name) { list.key_find(query, name) |> result.unwrap("") }
-  let return_to = given("redirect_uri")
+  let return_to = context.return_to
   let challenge = given("code_challenge")
-  // Never lead a browser to an address that is not the hub's.
-  let is_ours =
-    string.starts_with(return_to, context.return_to)
-    && string.drop_start(return_to, string.length(context.return_to))
-    |> string.to_graphemes
-    |> list.all(string.contains(server_characters, _))
   let is_whole =
     given("response_type") == "code"
+    && given("redirect_uri") == return_to
     && given("client_id") == client
     && given("code_challenge_method") == "S256"
     && string.length(challenge) == 43
-  use <- bool.guard(
-    !is_ours || !is_whole,
-    page(400, "This is not a request of Kumoren."),
-  )
+  use <- bool.guard(!is_whole, page(400, "This is not a request of Kumoren."))
   let cookies = request.get_cookies(request) |> session.pick
-  case airflow.check(context.site, context.send, cookies) {
-    Ok(airflow.Known(now: cookies, ..)) -> {
+  case api.check(context.site, context.send, cookies) {
+    Ok(api.Known(now: cookies, ..)) -> {
       let until = context.now() + code_seconds
       case
         session.seal(
@@ -117,19 +132,21 @@ fn authorize(request: Request, context: Context) -> Response {
         None -> page(500, "Kumoren cannot keep this sign-in.")
       }
     }
-    Error(airflow.NotSignedIn) ->
+    Error(api.NotSignedIn) ->
       case given(returned) {
         "" -> {
           let back =
             context.base_path
-            <> "/kumoren/authorize?"
+            <> "/kumoren/"
+            <> context.name
+            <> "/authorize?"
             <> uri.query_to_string([#(returned, "yes"), ..query])
           let next = uri.query_to_string([#("next", back)])
           wisp.redirect(context.base_path <> context.login_path <> "?" <> next)
         }
         _ -> without(return_to, given("state"), "access_denied")
       }
-    Error(airflow.Refused(..)) | Error(airflow.Silent) ->
+    Error(api.Refused(..)) | Error(api.Silent) ->
       without(return_to, given("state"), "temporarily_unavailable")
   }
 }
@@ -163,16 +180,16 @@ fn token(request: Request, context: Context) -> Response {
   case opened {
     Error(code) -> problem(400, code)
     Ok(cookies) ->
-      case airflow.check(context.site, context.send, cookies) {
+      case api.check(context.site, context.send, cookies) {
         Ok(known) -> grant(context, known)
-        Error(airflow.NotSignedIn) -> problem(400, "invalid_grant")
-        Error(airflow.Refused(..)) | Error(airflow.Silent) ->
+        Error(api.NotSignedIn) -> problem(400, "invalid_grant")
+        Error(api.Refused(..)) | Error(api.Silent) ->
           problem(503, "temporarily_unavailable")
       }
   }
 }
 
-fn grant(context: Context, known: airflow.Known) -> Response {
+fn grant(context: Context, known: api.Known) -> Response {
   let Context(sealer:, now:, ..) = context
   let seconds = session.seconds(known.now)
   let sealed = {

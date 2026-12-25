@@ -32,7 +32,8 @@ pub type Settings {
   )
 }
 
-const callback_path = "/connections/callback/"
+/// After `KUMOREN_PUBLIC_URL`, before the name of a server.
+pub const callback_path = "/connections/callback/"
 
 type Get =
   fn(String) -> Option(String)
@@ -49,7 +50,7 @@ pub const decision_port = 4443
 /// Where the gateway takes calls.
 pub const gateway_port = 3000
 
-const secret_name = "KUMOREN_MCP_SECRET"
+pub const secret_name = "KUMOREN_MCP_SECRET"
 
 const url_name = "KUMOREN_MCP_GATEWAY_URL"
 

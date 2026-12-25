@@ -1,6 +1,6 @@
 //// The API of Airflow, asked with the session of a person.
 
-import airflow_mcp/session.{type Cookies}
+import airflow/session.{type Cookies}
 import ffi
 import gleam/bit_array
 import gleam/bool

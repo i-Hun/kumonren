@@ -1,6 +1,6 @@
-import airflow_mcp/airflow.{type Version, Three, Two}
-import airflow_mcp/session
-import airflow_mcp/support.{type Asked, Asked}
+import airflow/api.{type Version, Three, Two}
+import airflow/session
+import airflow/support.{type Asked, Asked}
 import gleam/bit_array
 import gleam/dynamic/decode
 import gleam/erlang/process

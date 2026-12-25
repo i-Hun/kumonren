@@ -1,9 +1,9 @@
 //// MCP of 2026-07-28: each request stands alone, with the key of its person.
 
-import airflow_mcp/airflow.{type Failure, type Site}
-import airflow_mcp/answer
-import airflow_mcp/session.{type Cookies}
-import airflow_mcp/tools.{type Tool}
+import airflow/answer
+import airflow/api.{type Failure, type Site}
+import airflow/session.{type Cookies}
+import airflow/tools.{type Tool}
 import gleam/dynamic.{type Dynamic}
 import gleam/dynamic/decode.{type Decoder}
 import gleam/int
@@ -51,7 +51,7 @@ pub fn decoder() -> Decoder(Request) {
 pub fn answer(
   request: Request,
   site: Site,
-  send: airflow.Send,
+  send: api.Send,
   cookies: Option(Cookies),
 ) -> Reply {
   let done = fn(fields) { Reply(outcome_of(request, fields)) }
@@ -81,9 +81,9 @@ pub fn answer(
             Ok(ask) ->
               case call(site, send, cookies, tool, ask) {
                 Ok(text) -> done(said(text, False))
-                Error(airflow.NotSignedIn) -> done(said(signed_out, True))
-                Error(airflow.Silent) -> done(said(no_answer, True))
-                Error(airflow.Refused(status:, text:)) ->
+                Error(api.NotSignedIn) -> done(said(signed_out, True))
+                Error(api.Silent) -> done(said(no_answer, True))
+                Error(api.Refused(status:, text:)) ->
                   done(said(refused(status, text), True))
               }
           }
@@ -102,26 +102,25 @@ fn with_key(cookies: Option(Cookies), next: fn(Cookies) -> Reply) -> Reply {
 
 fn call(
   site: Site,
-  send: airflow.Send,
+  send: api.Send,
   cookies: Cookies,
   tool: Tool,
-  ask: airflow.Ask,
+  ask: api.Ask,
 ) -> Result(String, Failure) {
   // Airflow 3 knows a log only as JSON.
-  let accept = case tool.answer == answer.Log && site.version == airflow.Two {
+  let accept = case tool.answer == answer.Log && site.version == api.Two {
     True -> "text/plain"
-    False -> airflow.as_json
+    False -> api.as_json
   }
-  case airflow.ask(site, send, cookies, ask, accept) {
+  case api.ask(site, send, cookies, ask, accept) {
     Ok(#(_, text)) -> Ok(answer.read(tool.answer, text))
     // Airflow 2 says it to whoever signed out, too.
-    Error(airflow.Refused(status: 403, text:)) ->
-      airflow.check(site, send, cookies)
-      |> result.try(fn(_) { Error(airflow.Refused(status: 403, text:)) })
-    Error(airflow.Refused(status:, text:)) ->
-      Error(airflow.Refused(status:, text:))
-    Error(airflow.NotSignedIn) -> Error(airflow.NotSignedIn)
-    Error(airflow.Silent) -> Error(airflow.Silent)
+    Error(api.Refused(status: 403, text:)) ->
+      api.check(site, send, cookies)
+      |> result.try(fn(_) { Error(api.Refused(status: 403, text:)) })
+    Error(api.Refused(status:, text:)) -> Error(api.Refused(status:, text:))
+    Error(api.NotSignedIn) -> Error(api.NotSignedIn)
+    Error(api.Silent) -> Error(api.Silent)
   }
 }
 

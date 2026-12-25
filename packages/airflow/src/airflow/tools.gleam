@@ -1,10 +1,8 @@
 //// What an agent can do in Airflow: the tools and the requests that they become.
 //// The rights are those of the person, so no tool is left out for its danger.
 
-import airflow_mcp/airflow.{
-  type Ask, type Version, Ask, Get, Patch, Post, Three, Two,
-}
-import airflow_mcp/answer.{type Shape}
+import airflow/answer.{type Shape}
+import airflow/api.{type Ask, type Version, Ask, Get, Patch, Post, Three, Two}
 import gleam/dynamic/decode.{type Decoder}
 import gleam/int
 import gleam/json.{type Json}
