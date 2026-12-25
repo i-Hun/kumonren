@@ -47,7 +47,7 @@
       "get": {
         "summary": "Who is signed in, the form key of the session, and whether the person is an administrator.",
         "responses": {
-          "200": {"description": "The person.", "content": {"application/json": {"schema": {"type": "object", "required": ["person", "form_key", "administrator"], "properties": {"person": {"$ref": "#/components/schemas/Person"}, "form_key": {"type": ["string", "null"], "description": "For the header x-form-key. Null for the bearer token, which needs none."}, "administrator": {"type": "boolean", "description": "Whether they decide now who enters."}}, "additionalProperties": false}}}},
+          "200": {"description": "The person.", "content": {"application/json": {"schema": {"type": "object", "required": ["person", "form_key", "administrator"], "properties": {"person": {"$ref": "#/components/schemas/Person"}, "form_key": {"type": ["string", "null"], "description": "For the header x-form-key. Null for the bearer token, which needs none."}, "administrator": {"type": "boolean", "description": "Whether they decide now who enters."}, "dictation": {"type": "boolean", "description": "Whether POST /api/v1/dictation takes a recording here. Without it there is no button."}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "500": {"$ref": "#/components/responses/Failure"},
           "503": {"$ref": "#/components/responses/Unavailable"}
@@ -441,6 +441,24 @@
     "/api/v1/background": {
       "get": {"summary": "May Kumoren work for the person while they are away. 404 without a company sign-in, also for the local user.", "responses": {"200": {"description": "The grant.", "content": {"application/json": {"schema": {"type": "object", "required": ["grant"], "properties": {"grant": {"type": "string", "enum": ["absent", "given", "withdrawn"]}}, "additionalProperties": false}}}}, "404": {"description": "The person has no company sign-in."}, "401": {"$ref": "#/components/responses/Unauthorized"}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}},
       "put": {"summary": "Withdraw the grant, or allow to ask for it again. The grant itself is given at GET /login/background.", "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["allowed"], "properties": {"allowed": {"type": "boolean"}}, "additionalProperties": false}}}}, "responses": {"204": {"description": "Stored."}, "400": {"$ref": "#/components/responses/BadRequest"}, "413": {"$ref": "#/components/responses/TooLarge"}, "415": {"$ref": "#/components/responses/UnsupportedType"}, "403": {"$ref": "#/components/responses/InvalidFormKey"}, "404": {"description": "The person has no company sign-in."}, "422": {"description": "invalid_body", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body"]}}, "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}}
+    },
+    "/api/v1/dictation": {
+      "post": {
+        "summary": "Write down a recording, for the person to send as a message themselves. The body is the recording: a WAV file with the plain header of 44 bytes, 16000 samples a second, mono, 16 bits, so at most five minutes. It goes to the transcription server of the company and is not kept, nor is its text. Its price, by the minute, counts for the person and their teams like a model request. Every request is paid anew, also a repeated one.",
+        "parameters": [{"$ref": "#/components/parameters/FormKey"}],
+        "requestBody": {"required": true, "x-max-body-bytes": 9600044, "content": {"audio/wav": {"schema": {"type": "string"}}}},
+        "responses": {
+          "200": {"description": "The text. It can be empty.", "content": {"application/json": {"schema": {"type": "object", "required": ["text"], "properties": {"text": {"type": "string"}}, "additionalProperties": false}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
+          "409": {"description": "no_dictation, limit_reached", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["no_dictation", "limit_reached"]}}, "additionalProperties": false}}}},
+          "413": {"description": "The recording is over 9600044 bytes or did not arrive whole. Nothing is sent.", "content": {"text/plain": {"schema": {"type": "string", "enum": ["Content too large"]}}}},
+          "422": {"description": "invalid_recording", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_recording"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "502": {"description": "transcription_failed", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["transcription_failed"]}}, "additionalProperties": false}}}},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
     },
     "/api/v1/board": {
       "get": {

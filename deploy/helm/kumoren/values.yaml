@@ -62,6 +62,11 @@
 #   KUMOREN_UI_DIR   set by the image: the web interface under /app
 #   KUMOREN_SEND_URL   optional: the receiver of the tool `send`; without it no tool
 #   KUMOREN_APPROVAL_SECONDS   optional, 1 to 604800, 3600 without it
+#   KUMOREN_TRANSCRIPTION_URL, KUMOREN_TRANSCRIPTION_KEY,
+#     KUMOREN_TRANSCRIPTION_MODEL, KUMOREN_TRANSCRIPTION_PRICE   optional, all or
+#     none: dictation. The OpenAI-compatible base URL of a server that writes down
+#     recordings, its key, its model and the price of a minute in microdollars
+#     (docs/adr/0090-dictation.md)
 #   KUMOREN_MATTERMOST_URL, KUMOREN_MATTERMOST_TOKEN   optional, both or none:
 #     the https address of the company's Mattermost and the token of its bot
 #     (docs/adr/0055-mattermost-direct-messages.md)

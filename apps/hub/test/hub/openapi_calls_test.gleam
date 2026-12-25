@@ -21,6 +21,7 @@ import hub/openapi_browser_session_calls
 import hub/openapi_calls
 import hub/openapi_card_calls
 import hub/openapi_connection_calls
+import hub/openapi_dictation_calls
 import hub/openapi_event_calls
 import hub/openapi_file_calls
 import hub/openapi_key_calls
@@ -131,6 +132,7 @@ fn other_operation(of: Operation) -> Nil {
     _, "/api/v1/sign-in" | _, "/api/v1/browser-session" | _, "/api/v1/me" ->
       openapi_browser_session_calls.session_operation(of)
     _, "/api/v1/agents" -> openapi_browser_session_calls.agents(of)
+    Post, "/api/v1/dictation" -> openapi_dictation_calls.dictation_operation(of)
     Get, "/api/v1/audit" -> openapi_audit_calls.audit_operation(of)
     Post, "/api/v1/sessions/{name}/messages" -> send_message(of)
     Get, "/api/v1/sessions/{name}" -> read_session(of)

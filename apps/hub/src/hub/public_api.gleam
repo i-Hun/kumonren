@@ -16,6 +16,7 @@ import hub/connect_accounts
 import hub/connections_api
 import hub/context.{type Context}
 import hub/conversation_api
+import hub/dictation_api
 import hub/key_access
 import hub/keys_api
 import hub/memory_api
@@ -104,6 +105,7 @@ pub fn routes() -> List(Route) {
       Answer(webhook_api.turn_off),
     ),
     Route(Get, ["board"], Answer(tasks_api.board)),
+    Route(Post, ["dictation"], Answer(dictation_api.transcribe)),
     Route(Post, ["login", "accounts"], WithoutSession(connect_accounts.advance)),
     Route(Get, ["connections"], Answer(connections_api.index)),
     Route(Post, ["connections", "{server}"], Answer(connections_api.begin)),

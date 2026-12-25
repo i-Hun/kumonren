@@ -24,6 +24,7 @@ import hub/model_setting.{type Model}
 import hub/objects_setting
 import hub/reports
 import hub/traces/settings as traces_settings
+import hub/transcription_setting
 import hub/turn_key_setting
 import hub/web_ui
 import hub/webhook/settings as webhook_settings
@@ -85,6 +86,8 @@ pub type Config {
     /// Where programs may hear of their turns, or nobody hears.
     webhooks: Option(webhooks.Settings),
     memory: Option(memory_setting.Setting),
+    /// Who writes down a recording, or no dictation.
+    transcriber: Option(models.Transcriber),
     /// Where the traces of ended turns go.
     traces: Option(traces_settings.Settings),
     /// Where the entries of the action log go.
@@ -209,6 +212,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use memory <- result.try(
     memory_setting.read(get) |> result.map_error(problem),
   )
+  use transcriber <- result.try(
+    transcription_setting.read(get, secrets) |> result.map_error(problem),
+  )
   use budget_micro <- result.try(positive(get, "KUMOREN_BUDGET_MICRO"))
   use _ <- result.try(limits(first, "KUMOREN_", budget_micro))
   use additional_models <- result.try(additional_models(
@@ -269,6 +275,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     airflow:,
     webhooks:,
     memory:,
+    transcriber:,
     traces:,
     audit_url:,
     bind:,
