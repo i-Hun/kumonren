@@ -4,15 +4,13 @@ import gleam/dynamic/decode
 import gleam/json
 import gleam/result
 import hub/answer
+import hub/answer_note
 import hub/context.{type Context}
 import hub/goal_check
-import hub/lapsed_note
-import hub/question_api
 import hub/reply
 import hub/turn_access
 import identity
 import mcp_hub
-import questions
 import sessions
 import wisp.{type Request, type Response}
 
@@ -74,18 +72,17 @@ fn checked(sent: String) -> Result(#(String, List(mcp_hub.Citation)), Nil) {
   #(text, citations)
 }
 
-/// The one place that stores a final answer. A lapse is marked only while the
-/// turn is claimed, so a repeated `finish` stores the same text.
+/// The one place that stores a final answer.
 fn complete(
   context: Context,
   grant: identity.Grant,
   text: String,
   private_draft: String,
 ) -> Response {
-  case questions.lapsed(context.db, grant.turn_id) {
-    Error(failure) -> question_api.failed(failure)
-    Ok(lapses) ->
-      store(context, grant, lapsed_note.add(text, lapses), private_draft)
+  case answer_note.lines(context.db, grant.turn_id) {
+    Error(response) -> response
+    Ok(lines) ->
+      store(context, grant, answer_note.add(text, lines), private_draft)
   }
 }
 

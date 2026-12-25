@@ -1,5 +1,6 @@
 //// The calls of the operations on memory records: success and each error.
 
+import gleam/erlang/process
 import gleam/http.{type Method, Delete, Get, Post, Put}
 import gleam/json
 import gleam/list
@@ -7,7 +8,8 @@ import gleam/option.{Some}
 import gleam/string
 import hub/api_session_support
 import hub/company_people
-import hub/context.{type Context}
+import hub/context.{type Context, Context}
+import hub/hindsight_stub
 import hub/openapi.{type Operation}
 import hub/openapi_broken as broken
 import hub/openapi_calls
@@ -63,6 +65,7 @@ pub fn memory_operation(of: Operation) -> Nil {
   case of.method, of.path {
     Get, "/api/v1/memories" -> index(of, memories)
     Post, "/api/v1/memories" -> add(of, memories)
+    Post, "/api/v1/memories/search" -> search(of, memories)
     Put, "/api/v1/memories/{id}" -> correct(of, memories)
     Delete, "/api/v1/memories/{id}" -> delete(of, memories)
     Post, "/api/v1/memories/{id}/share" -> share(of, memories)
@@ -138,8 +141,17 @@ fn bad_bodies(
 }
 
 fn index(of: Operation, memories: Memories) -> Nil {
+  let assert Ok(_) =
+    memory.remember(
+      memory.postgres(memories.context.db),
+      person: people.local_user.id,
+      record_id: support.fresh("m"),
+      turn_id: support.fresh("turn"),
+      text: "Written by the agent.",
+    )
   let request = call(Get, "memories")
   let shown = ask(memories, of, 200, request)
+  assert string.contains(shown.1, "\"kind\":\"agent\",\"turn_id\":\"turn-")
   assert string.contains(shown.1, "\"id\":\"" <> memories.mine <> "\"")
   assert !string.contains(shown.1, "Theirs.")
   openapi_calls.covered(of, [shown, ..failures(of, memories, request)])
@@ -227,6 +239,78 @@ fn of_team(of: Operation, memories: Memories) -> Nil {
     ask(memories, of, 404, unknown),
     ..failures(of, memories, request)
   ])
+}
+
+/// The engine names a record that nobody has, then the one of the team and the
+/// own one, for every question.
+fn search(of: Operation, memories: Memories) -> Nil {
+  let off = memories
+  let db = memories.context.db
+  let with_engine = fn(engine) {
+    Memories(
+      ..memories,
+      context: Context(..memories.context, memory_engine: Some(engine)),
+    )
+  }
+  let engine =
+    hindsight_stub.finding(
+      ["m-gone", memories.theirs, memories.mine],
+      process.new_subject(),
+    )
+  let assert Ok(Some(_)) = memory.rebuild_index(db, engine)
+  let memories = with_engine(engine)
+  let request = call(Post, "memories/search") |> with("query", "Whose?")
+  let in_team = fn(team) {
+    simulate.json_body(
+      request,
+      json.object([
+        #("query", json.string("Whose?")),
+        #("team", json.string(team)),
+      ]),
+    )
+  }
+  let everywhere = ask(memories, of, 200, request)
+  let assert [_, first, second] = string.split(everywhere.1, "\"id\":\"")
+  assert string.starts_with(first, memories.theirs)
+  assert string.contains(first, "\"team\":\"" <> memories.team <> "\"")
+  assert string.starts_with(second, memories.mine)
+  assert string.contains(second, "\"team\":null")
+  let of_team = ask(memories, of, 200, in_team(memories.team))
+  assert !string.contains(of_team.1, memories.mine)
+
+  let unknown = ask(memories, of, 404, in_team(support.fresh("t")))
+  assert unknown.1 == "{\"error\":\"unknown_team\"}"
+  let no_engine = ask(off, of, 404, request)
+  assert no_engine.1 == "{\"error\":\"memory_search_off\"}"
+  let silent = ask(with_engine(hindsight_stub.refusing(500)), of, 503, request)
+  assert silent.1 == "{\"error\":\"try_again\"}"
+  let refused = ask(with_engine(hindsight_stub.refusing(401)), of, 500, request)
+  let failed = failures(of, memories, request)
+  let without_key =
+    api_session_support.without_form_key(memories.context, request)
+  let team_is_a_number =
+    simulate.json_body(
+      request,
+      json.object([#("query", json.string("x")), #("team", json.int(1))]),
+    )
+  let wrong = [
+    ask(memories, of, 403, without_key),
+    ask(memories, of, 422, with(request, "query", " ")),
+    ask(memories, of, 422, with(request, "query", string.repeat("a", 1001))),
+    ask(memories, of, 422, team_is_a_number),
+    ..bad_bodies(of, memories, request, "query")
+  ]
+  let assert Ok(Nil) = memory.forget_index(db)
+  let not_ready = ask(memories, of, 503, request)
+  assert not_ready.1 == "{\"error\":\"memory_index_not_ready\"}"
+  openapi_calls.covered(
+    of,
+    list.flatten([
+      [everywhere, of_team, unknown, no_engine, silent, refused, not_ready],
+      wrong,
+      failed,
+    ]),
+  )
 }
 
 /// A copy of the own record of the local user in the team.

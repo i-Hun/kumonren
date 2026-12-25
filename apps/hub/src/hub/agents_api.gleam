@@ -1,7 +1,9 @@
-//// The agents that a person may ask, and the model that the hub is set to use.
+//// The agents that a person may ask, the model that the hub is set to use and
+//// the features that it is configured with.
 
 import gleam/json
 import gleam/list
+import gleam/option
 import gleam/string
 import hub/context.{type Context}
 import hub/model_profile
@@ -32,6 +34,8 @@ pub fn index(
           #("model", json.string(context.model)),
           #("profile", json.string(model_profile.name(context.model_profile))),
           #("teams", json.array(teams, json.string)),
+          #("mattermost", json.bool(option.is_some(context.mattermost))),
+          #("company_sign_in", json.bool(option.is_some(context.company))),
         ],
         200,
       )

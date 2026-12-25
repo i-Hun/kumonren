@@ -1,5 +1,6 @@
-//// Slice: a person adds a record of their own.
+//// Slice: a person adds a record of their own, or their agent does it for them.
 
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import memory/domain
 import memory/ports
@@ -9,11 +10,18 @@ pub fn handle(
   person person: String,
   record_id record_id: String,
   text text: String,
+  turn turn: Option(String),
 ) -> Result(domain.Step, ports.StoreError) {
   use _ <- result.try(
     domain.check_id(record_id, "record_id")
     |> result.try(fn(_) { domain.check_text(text) })
+    |> result.try(fn(_) {
+      case turn {
+        Some(turn_id) -> domain.check_id(turn_id, "turn_id")
+        None -> Ok(Nil)
+      }
+    })
     |> result.map_error(ports.Refused),
   )
-  store.add(person, record_id, text)
+  store.add(person, record_id, text, turn)
 }

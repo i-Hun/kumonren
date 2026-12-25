@@ -14,6 +14,7 @@ import hub/agent_powers
 import hub/context.{type Context}
 import hub/goal_check
 import hub/mcp/tools_api
+import hub/memory_tools
 import hub/model_profile
 import hub/opening
 import hub/reply
@@ -48,7 +49,7 @@ pub fn claim(request: Request, context: Context) -> Response {
       sandbox_name:,
     )) -> {
       let give_up = give_up(context, turn_id, claim_number, _)
-      let grant = fn(sandbox_name, written) {
+      let grant = fn(sandbox_name, written, memory) {
         grant(
           context,
           turn_id,
@@ -57,6 +58,7 @@ pub fn claim(request: Request, context: Context) -> Response {
           question,
           sandbox_name,
           written,
+          memory,
         )
       }
       case access.may_start_work(context, session_id) {
@@ -83,7 +85,11 @@ pub fn claim(request: Request, context: Context) -> Response {
                   claim_number,
                 )
               {
-                Ok(written) -> grant(sandbox_name, written)
+                Ok(written) ->
+                  case memory_tools.offered(context, session_id) {
+                    Ok(memory) -> grant(sandbox_name, written, memory)
+                    Error(_) -> reply.problem("try_again", 503)
+                  }
                 Error(written_agent.NotThere) -> give_up("agent_not_available")
                 Error(written_agent.Unknown) -> reply.problem("try_again", 503)
               }
@@ -150,6 +156,7 @@ fn grant(
   question: String,
   sandbox_name: String,
   written: Option(Answering),
+  memory: List(String),
 ) -> Response {
   let #(agent, tools) = case context.reports {
     [] -> #("personal", [])
@@ -158,7 +165,7 @@ fn grant(
   let tools =
     agent_powers.granted(
       option.map(written, fn(written) { written.agent }),
-      send.granted(context, tools),
+      list.append(send.granted(context, tools), memory),
       for_servers: tools_api.is_ours,
     )
   let grant =

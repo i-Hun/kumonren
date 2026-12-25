@@ -18,6 +18,7 @@ pub fn correct(
   use current <- result.try(shared.lock_to_change(tx, named))
   use <- bool.guard(when: current == text, return: Ok(Nil))
   use _ <- result.try(shared.query(sql.set_text(tx, named.record_id, text)))
+  use _ <- result.try(shared.mark_changed(tx, named.record_id))
   shared.log(
     tx,
     "memory.corrected",
