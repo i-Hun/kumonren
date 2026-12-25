@@ -154,13 +154,15 @@ test('a conversation with a team has the name of the team', async ({ page }) => 
   const [team, title] = [`e2e-${randomBytes(4).toString('hex')}`, own('Hello, team')]
   await page.goto('/app/')
   await signIn(page)
-  // The teams are still managed on the page of the hub.
-  await page.getByRole('link', { name: 'Teams' }).click()
-  await page.locator('input[name=team]').fill(team)
-  await page.locator('form:has(input[name=team]) button').click()
-  await expect(page).toHaveURL(`/teams/${team}`)
-  await page.getByRole('button', { name: 'Add' }).click()
-  await expect(page.getByRole('button', { name: 'Remove' })).toBeVisible()
+  const me = (await (await page.request.get('/api/v1/me')).json()) as { person: { name: string } }
+  await page.getByRole('link', { name: 'Teams', exact: true }).click()
+  await page.getByRole('textbox', { name: 'Name of the new team' }).fill(team)
+  await page.getByRole('button', { name: 'Create the team' }).click()
+  await page.getByRole('link', { name: team, exact: true }).click()
+  await page.getByRole('combobox', { name: 'Person' }).click()
+  await page.getByRole('option', { name: me.person.name }).click()
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(page.getByRole('combobox', { name: /^Role of / })).toHaveText('Member')
 
   await page.goto('/app/')
   await page.getByRole('combobox', { name: 'Agent' }).click()
