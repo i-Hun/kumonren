@@ -21,6 +21,7 @@ import hub/openapi_card_calls
 import hub/openapi_connection_calls
 import hub/openapi_event_calls
 import hub/openapi_file_calls
+import hub/openapi_key_calls
 import hub/openapi_memory_calls
 import hub/openapi_question_calls
 import hub/openapi_skill_calls
@@ -40,6 +41,7 @@ type Area {
   Teams
   Sharing
   Skills
+  Keys
   /// Whatever no other area takes, so also an operation that nobody calls.
   Rest
 }
@@ -48,9 +50,11 @@ fn area(path: String) -> Area {
   case path {
     "/api/v1/memories" <> _ | "/api/v1/teams/{team}/memories" <> _ -> Memories
     "/api/v1/teams/{team}/board" <> _ -> Board
+    "/api/v1/teams/{team}/keys" -> Keys
     "/api/v1/teams/" <> _ -> Teams
     "/api/v1/skills/{name}/access" | "/api/v1/skill-proposals" <> _ -> Sharing
     "/api/v1/skills" <> _ -> Skills
+    "/api/v1/keys" <> _ -> Keys
     _ -> Rest
   }
 }
@@ -75,6 +79,10 @@ pub fn every_operation_on_skills_answers_as_described_test() -> Nil {
   walk(Skills)
 }
 
+pub fn every_operation_on_keys_answers_as_described_test() -> Nil {
+  walk(Keys)
+}
+
 pub fn every_other_operation_answers_as_described_test() -> Nil {
   walk(Rest)
 }
@@ -91,6 +99,7 @@ fn walk(wanted: Area) -> Nil {
     Teams -> openapi_team_calls.team_operation(of)
     Sharing -> openapi_skill_sharing_calls.sharing_operation(of)
     Skills -> openapi_skill_calls.skill_operation(of)
+    Keys -> openapi_key_calls.key_operation(of)
     Rest -> other_operation(of)
   }
 }

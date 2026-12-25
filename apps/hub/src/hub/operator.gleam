@@ -5,6 +5,7 @@
 //// `rights-now` and `restored` are those of `hub/restore`. The database password is
 //// the only right that is asked for.
 
+import api_keys
 import audit
 import gleam/bool
 import gleam/dict
@@ -15,6 +16,7 @@ import gleam/result
 import gleam/string
 import hub/action_log
 import hub/maintenance
+import hub/record
 import hub/restore
 import hub/spending
 import mcp_hub
@@ -315,7 +317,8 @@ fn name_administrator(
   })
 }
 
-/// Access, roles and the keys of the person go in one step or in none.
+/// Access, roles and keys go in one step or in none: those of programs and those
+/// that the person has at MCP servers.
 fn disable(db: pog.Connection, person_id: String) -> Result(String, String) {
   use done <- result.try(shut_out(db, person_id))
   // Once more: whoever came back from a provider before the commit still counted
@@ -331,6 +334,7 @@ fn shut_out(db: pog.Connection, person_id: String) -> Result(String, String) {
     people.disable(people.in_transaction(tx), person_id:)
     |> result.map_error(person_refusal),
   )
+  use _ <- result.try(revoke_keys(tx, person_id))
   use _ <- result.try(
     mcp_hub.person_keys.forget(tx, person_id)
     |> result.map_error(string.inspect),
@@ -340,8 +344,29 @@ fn shut_out(db: pog.Connection, person_id: String) -> Result(String, String) {
     member: person_id,
     by: installation,
   )
-  |> result.replace(person_id <> " is shut out and has no role any more.")
+  |> result.replace(
+    person_id
+    <> " is shut out and has no role or key any more. Keys of teams that they made still work.",
+  )
   |> result.map_error(string.inspect)
+}
+
+/// Enabling the person again brings no key back.
+fn revoke_keys(tx: pog.Connection, person_id: String) -> Result(Nil, String) {
+  use revoked <- result.try(
+    api_keys.revoke_of(tx, owner: api_keys.Person(person_id))
+    |> result.map_error(string.inspect),
+  )
+  use id <- list.try_each(revoked)
+  let entry =
+    record.action(
+      audit.Installation,
+      Some(person_id),
+      "key.revoked",
+      "key/" <> id,
+      audit.Allowed,
+    )
+  audit.record_action(tx, entry) |> result.map_error(string.inspect)
 }
 
 fn person_refusal(refusal: people.Refusal) -> String {

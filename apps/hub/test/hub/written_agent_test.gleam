@@ -8,6 +8,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
+import hub/agent_powers
 import hub/agent_support
 import hub/context.{type Context, Context}
 import hub/mcp/tools_api
@@ -154,7 +155,7 @@ pub fn an_agent_can_name_every_tool_of_the_hub_test() -> Nil {
     list.filter(send.granted(hub.context, []), fn(tool) {
       !tools_api.is_ours(tool)
     })
-  assert list.sort([written_agent.sandbox, ..others], string.compare)
+  assert list.sort([agent_powers.sandbox, ..others], string.compare)
     == list.sort(skill_hub.hub_tools, string.compare)
 }
 
