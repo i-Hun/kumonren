@@ -13,6 +13,7 @@ import hub/api_session_support
 import hub/company_people
 import hub/context.{type Context}
 import hub/openapi.{type Operation, Operation}
+import hub/openapi_account_calls
 import hub/openapi_board_calls
 import hub/openapi_broken as broken
 import hub/openapi_browser_session_calls
@@ -40,6 +41,7 @@ type Area {
   Memories
   Board
   Teams
+  Roles
   Sharing
   Skills
   Keys
@@ -51,6 +53,10 @@ fn area(path: String) -> Area {
   case path {
     "/api/v1/memories" <> _ | "/api/v1/teams/{team}/memories" <> _ -> Memories
     "/api/v1/teams/{team}/board" <> _ -> Board
+    "/api/v1/teams"
+    | "/api/v1/teams/{team}/members" <> _
+    | "/api/v1/mattermost" <> _
+    | "/api/v1/background" -> Roles
     "/api/v1/teams/{team}/keys" -> Keys
     "/api/v1/teams/" <> _ -> Teams
     "/api/v1/skills/{name}/access" | "/api/v1/skill-proposals" <> _ -> Sharing
@@ -70,6 +76,10 @@ pub fn every_operation_on_the_board_answers_as_described_test() -> Nil {
 
 pub fn every_operation_on_teams_answers_as_described_test() -> Nil {
   walk(Teams)
+}
+
+pub fn every_operation_on_roles_and_accounts_answers_as_described_test() -> Nil {
+  walk(Roles)
 }
 
 pub fn every_operation_on_skill_sharing_answers_as_described_test() -> Nil {
@@ -98,6 +108,7 @@ fn walk(wanted: Area) -> Nil {
     Memories -> openapi_memory_calls.memory_operation(of)
     Board -> openapi_board_calls.board_operation(of)
     Teams -> openapi_team_calls.team_operation(of)
+    Roles -> openapi_account_calls.account_operation(of)
     Sharing -> openapi_skill_sharing_calls.sharing_operation(of)
     Skills -> openapi_skill_calls.skill_operation(of)
     Keys -> openapi_key_calls.key_operation(of)

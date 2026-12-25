@@ -21,6 +21,11 @@ pub fn ready(plan: Bool) -> Response {
   })
 }
 
+/// Nothing can be told yet. The engine puts the turn down (ADR-0051).
+pub fn waiting() -> Response {
+  reply.ok([#("state", json.string("waiting"))], 200)
+}
+
 /// Nobody knows whether the call reached the receiver. The engine must not take
 /// this for a result: it stops the calls that follow.
 pub fn unknown() -> Response {
