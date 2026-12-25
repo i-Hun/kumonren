@@ -20,6 +20,7 @@ packages = [
   { name = "ctx", version = "0.6.0", build_tools = ["rebar3"], requirements = [], otp_app = "ctx", source = "hex", outer_checksum = "A14ED2D1B67723DBEBBE423B28D7615EB0BDCBA6FF28F2D1F1B0A7E1D4AA5FC2" },
   { name = "db_connection", version = "2.10.3", build_tools = ["mix"], requirements = ["telemetry"], otp_app = "db_connection", source = "hex", outer_checksum = "FF441940BFD9EF5CCED632E0E36D4AC823ABEB9CAE2767203FB9B4CCD1BD83CB" },
   { name = "decimal", version = "3.2.1", build_tools = ["mix"], requirements = [], otp_app = "decimal", source = "hex", outer_checksum = "D965B1477E3265351FA10F545C318B057254873BEE9B86B26E9ED5C474483C75" },
+  { name = "delegation", version = "0.1.0", build_tools = ["gleam"], requirements = ["gleam_crypto", "gleam_stdlib", "pog", "storage"], source = "local", path = "../../packages/delegation" },
   { name = "directories", version = "1.2.0", build_tools = ["gleam"], requirements = ["envoy", "gleam_stdlib", "platform", "simplifile"], otp_app = "directories", source = "hex", outer_checksum = "D13090CFCDF6759B87217E8DDD73A75903A700148A82C1D33799F333E249BF9E" },
   { name = "ecto", version = "3.15.0", build_tools = ["mix"], requirements = ["decimal", "jason", "telemetry"], otp_app = "ecto", source = "hex", outer_checksum = "96B5880C69C37E842E0F7AB2DFDC971C60B80A499DA8A7B335BD00D09CF74BB9" },
   { name = "ecto_sql", version = "3.15.0", build_tools = ["mix"], requirements = ["db_connection", "decimal", "ecto", "myxql", "postgrex", "tds", "telemetry"], otp_app = "ecto_sql", source = "hex", outer_checksum = "8F9A72453DF35A68A94B1DBC3666DA392197ACCD5C9008F5E3DCB2B15707098D" },
@@ -108,6 +109,7 @@ api_keys = { path = "../../packages/api_keys" }
 approvals = { path = "../../packages/approvals" }
 argv = { version = ">= 1.1.0 and < 2.0.0" }
 audit = { path = "../../packages/audit" }
+delegation = { path = "../../packages/delegation" }
 envoy = { version = ">= 1.2.0 and < 2.0.0" }
 ffi = { path = "../../packages/ffi" }
 files = { path = "../../packages/files" }

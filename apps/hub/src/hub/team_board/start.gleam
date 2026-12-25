@@ -24,7 +24,7 @@ import tasks
 const message_limit = 32_000
 
 /// Leaves room for the note and the result of an earlier attempt.
-const body_limit = 20_000
+const body_limit = 21_000
 
 /// `seen` is the attempt that the caller saw. The answer says whether this was
 /// a repeat.
@@ -215,7 +215,7 @@ fn stop_message(
 
 /// The caller's conversation of this name with the agent, a new one if they
 /// had none. The route has checked the membership.
-fn conversation(
+pub fn conversation(
   board: Board,
   person_id: String,
   name: String,

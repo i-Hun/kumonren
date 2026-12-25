@@ -241,6 +241,9 @@ pub fn caching(
 /// Every reservation is at least this price.
 pub const smallest_request_micro = domain.smallest_request_micro
 
+/// The most that a request with this input can cost: what it reserves.
+pub const maximum_micro = domain.maximum_micro
+
 /// 0 when the model sees no images.
 pub const image_tokens = domain.image_tokens
 

@@ -8,7 +8,7 @@ case "$mode" in
   *) echo "usage: $0 test|trial|reset|trials|mutations [N]" >&2; exit 2 ;;
 esac
 
-# Every tool version below is pinned; see docs/STACK.md and prototypes/delegation-handoff/run.sh.
+# Every tool version below is pinned; see docs/STACK.md.
 # Base image: erlang:29.2-alpine on Docker Hub, pinned by digest.
 OTP_IMAGE='erlang:29.2-alpine@sha256:463b431546b7383020e41774206aaa72b08317ed825b8c1cfc161dcaf8c4b32b'
 # Gleam release tarball from github.com/gleam-lang/gleam (vX.Y.Z-<arch>-unknown-linux-musl.tar.gz).
