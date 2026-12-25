@@ -62,7 +62,8 @@ def a_person_signs_in(stack):
     ada = Browser(stack)
     same(ada.open(f"{HUB}/").location, "/app/", "the first page")
     same(json.loads(ada.open(f"{HUB}/api/v1/sign-in").text),
-         {"kind": "company", "path": "/login/company?to=app"}, "only company sign-in")
+         {"kind": "company", "path": "/login/company?to=app",
+          "terminal_path": "/login/terminal"}, "only company sign-in")
     back = ada.sign_in("ada", PASSWORDS["ada"])
     me = json.loads(ada.open(f"{HUB}/api/v1/me").text)
     same(me["person"]["name"], "Ada Example", "the person signed in")
@@ -100,6 +101,29 @@ def a_stolen_code(stack):
     same(mallory.is_in(), True, "the control")
     print("ok: a stolen code gives no session")
     return mallory
+
+
+def a_program_signs_in(stack):
+    """ADR-0089: the browser shows the session of a program and keeps none."""
+    browser = Browser(stack)
+    start = browser.open(f"{HUB}/login/terminal")
+    same(start.status, 303, "the start of a sign-in for a terminal")
+    shown = browser.open(browser.pass_keycloak(start.location, "eve", PASSWORDS["eve"]))
+    same(shown.status, 200, "the page with the code")
+    same(browser.is_in(), False, "the browser that signed a program in")
+
+    program = Browser(stack)
+    program.cookies["hub.test"] = {"__Host-kumonren": shown.text.split("\n")[2]}
+    same(json.loads(program.open(f"{HUB}/api/v1/me").text)["person"]["name"],
+         "Eve Example", "the person of the code")
+    person = keys.Person(program, "Eve")
+    # No message here: a turn that nobody claims would be claimed by a later check.
+    person.api("GET", "spend")
+    same(program.send("DELETE", f"{HUB}/api/v1/browser-session",
+                      more={"x-form-key": person.form_key}).status, 204,
+         "the sign-out of the program")
+    same(program.is_in(), False, "the program after its sign-out")
+    print("ok: a program in a terminal signs in with a code from a browser")
 
 
 def the_provider_confirms(stack, ada, other):
@@ -324,6 +348,7 @@ def main():
                     "settings of Keycloak in the hub")
         ada, other = a_person_signs_in(stack)
         bob = a_stolen_code(stack)
+        a_program_signs_in(stack)
         the_provider_confirms(stack, ada, other)
         a_silent_provider(stack, ada)
         keys.scenario(stack, ada, bob, lambda: signed_in(stack, "eve"),

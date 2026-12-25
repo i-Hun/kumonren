@@ -128,3 +128,10 @@ pub fn move_cursor(
   shared.query(sql.move_cursor(db, channel_id, cursor_ms))
   |> result.replace(Nil)
 }
+
+/// The channels, and from which time in milliseconds each is asked again.
+pub fn ask_again(db: pog.Connection) -> Result(List(#(String, Int)), Failure) {
+  use returned <- result.map(shared.query(sql.ask_again(db)))
+  use row <- list.map(returned.rows)
+  #(row.channel_id, row.since_ms)
+}

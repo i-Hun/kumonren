@@ -500,3 +500,6 @@ pub const sandbox_not_running = sandbox.NotRunning
 
 /// Takes the reason, which the model reads.
 pub const sandbox_refused = sandbox.Refused
+
+/// The notice about a cut reply, journaled as a message of the user.
+pub const cut_reply_text = turn.cut_reply_text

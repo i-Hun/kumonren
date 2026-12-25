@@ -1,4 +1,9 @@
 build/
 erl_crash.dump
 .env
+# The providers of a model path in Compose, see deploy/compose/models.yaml.
+deploy/compose/model-list.yaml
+deploy/compose/provider-keys.env
 __pycache__/
+kumonren.env
+kumonren.yaml

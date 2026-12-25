@@ -23,6 +23,8 @@ import hub/model_profile.{type ModelProfile}
 import hub/model_setting.{type Model}
 import hub/objects_setting
 import hub/reports
+import hub/scim_setting
+import hub/skill_source
 import hub/traces/settings as traces_settings
 import hub/transcription_setting
 import hub/turn_key_setting
@@ -82,9 +84,13 @@ pub type Config {
     autonomy: Autonomy,
     mattermost: Option(mattermost_settings.Settings),
     mcp: Option(mcp_settings.Settings),
+    /// Hosts besides the public ones that skills may be imported from.
+    skill_hosts: List(#(String, skill_source.Forge)),
     airflow: airflow.Servers,
     /// Where programs may hear of their turns, or nobody hears.
     webhooks: Option(webhooks.Settings),
+    /// Triggers take events of other programs only with it.
+    event_secret: Option(String),
     memory: Option(memory_setting.Setting),
     /// Who writes down a recording, or no dictation.
     transcriber: Option(models.Transcriber),
@@ -156,8 +162,8 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     turn_key_setting.read(get, [access_token, engine_token])
     |> result.map_error(problem),
   )
-  use secrets <- result.try(
-    company.secrets(company, secrets) |> result.map_error(problem),
+  use #(company, secrets) <- result.try(
+    scim_setting.read(get, company, secrets) |> result.map_error(problem),
   )
   use turn_seconds <- result.try(seconds(
     get,
@@ -203,11 +209,20 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use mcp <- result.try(
     mcp_settings.read(get, secrets) |> result.map_error(problem),
   )
+  use skill_hosts <- result.try(
+    skill_source.parse_hosts(
+      get("KUMONREN_SKILL_GIT_HOSTS") |> option.unwrap(""),
+    )
+    |> result.replace_error(Invalid("KUMONREN_SKILL_GIT_HOSTS")),
+  )
   use airflow <- result.try(
     airflow_setting.read(get) |> result.map_error(problem),
   )
   use webhooks <- result.try(
     webhook_settings.read(get, secrets) |> result.map_error(problem),
+  )
+  use event_secret <- result.try(
+    webhook_settings.event_secret(get, secrets) |> result.map_error(problem),
   )
   use memory <- result.try(
     memory_setting.read(get) |> result.map_error(problem),
@@ -274,10 +289,12 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     mcp:,
     airflow:,
     webhooks:,
+    event_secret:,
     memory:,
     transcriber:,
     traces:,
     audit_url:,
+    skill_hosts:,
     bind:,
     port:,
   )

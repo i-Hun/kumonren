@@ -85,6 +85,11 @@ services:
       # At least 32 random characters. Seals the tokens with which the hub asks the
       # provider about people who are away.
       KUMONREN_GRANT_SECRET: ${KUMONREN_GRANT_SECRET:-}
+      # The key of the company directory: with it the hub serves SCIM at /scim/v2.
+      # The groups and the claim: docs/adr/0091-company-directory.md
+      KUMONREN_SCIM_TOKEN: ${KUMONREN_SCIM_TOKEN:-}
+      KUMONREN_SCIM_GROUPS: ${KUMONREN_SCIM_GROUPS:-}
+      KUMONREN_SCIM_CLAIM: ${KUMONREN_SCIM_CLAIM:-}
       KUMONREN_ENGINE_TOKEN: ${KUMONREN_ENGINE_TOKEN:?run up.sh}
       KUMONREN_TURN_KEY: ${KUMONREN_TURN_KEY:?run up.sh}
       KUMONREN_TURN_KEY_OTHER: ${KUMONREN_TURN_KEY_OTHER:-}
@@ -104,6 +109,8 @@ services:
       KUMONREN_MODEL_PROFILE: ${KUMONREN_MODEL_PROFILE:?run up.sh}
       # Without it the model gets no images and no tool `view_image`.
       KUMONREN_MODEL_IMAGE_TOKENS: ${KUMONREN_MODEL_IMAGE_TOKENS:-}
+      # How hard the model thinks, such as low or high. Without it, its own choice.
+      KUMONREN_REASONING_EFFORT: ${KUMONREN_REASONING_EFFORT:-}
       KUMONREN_PRICE_VERSION: ${KUMONREN_PRICE_VERSION:?run up.sh}
       KUMONREN_INPUT_PRICE: ${KUMONREN_INPUT_PRICE:?run up.sh}
       KUMONREN_OUTPUT_PRICE: ${KUMONREN_OUTPUT_PRICE:?run up.sh}
@@ -126,6 +133,7 @@ services:
       KUMONREN_LAUNCHER_URL: http://launcher:4100
       # Without a receiver there is no tool `send`.
       KUMONREN_SEND_URL: ${KUMONREN_SEND_URL:-}
+      KUMONREN_SKILL_GIT_HOSTS: ${KUMONREN_SKILL_GIT_HOSTS:-}
       KUMONREN_APPROVAL_SECONDS: ${KUMONREN_APPROVAL_SECONDS:-3600}
       KUMONREN_AUTONOMY: ${KUMONREN_AUTONOMY:-full}
       # Without both there is no Mattermost bot.
@@ -134,6 +142,10 @@ services:
       # Or the bot of Slack, with both of its tokens: one chat for a hub.
       KUMONREN_SLACK_APP_TOKEN: ${KUMONREN_SLACK_APP_TOKEN:-}
       KUMONREN_SLACK_BOT_TOKEN: ${KUMONREN_SLACK_BOT_TOKEN:-}
+      # Or the bot of Telegram, with the token that BotFather gave.
+      KUMONREN_TELEGRAM_TOKEN: ${KUMONREN_TELEGRAM_TOKEN:-}
+      # Or the bot of Discord, with the token of the bot of an application.
+      KUMONREN_DISCORD_TOKEN: ${KUMONREN_DISCORD_TOKEN:-}
       # Hosts at which programs may hear of their turns, such as
       # hooks.example.com,*.example.org:8443. Without any nobody hears. They
       # need the secret, which signs the messages.
@@ -248,7 +260,8 @@ services:
       SANDBOX_CPUS: 1
       # A sandbox that nobody has used for so long stops. Its files stay.
       SANDBOX_IDLE_SECONDS: ${SANDBOX_IDLE_SECONDS:-1800}
-      # Hosts that sandboxes may reach over HTTPS, with commas between them.
+      # The most that sandboxes may reach over HTTPS, with commas between them.
+      # Administrators narrow it for teams on the pages of teams.
       SANDBOX_HOSTS: ${SANDBOX_HOSTS:-}
     networks: [default, openshell, engine]
     ports:

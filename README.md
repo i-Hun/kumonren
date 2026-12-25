@@ -6,7 +6,7 @@ An open-source agent harness for companies. Every employee gets a personal agent
 
 ## Run it
 
-You need Docker 28 with Compose, on Linux 6.2 or newer.
+The [guide](docs/guide/README.md) says how to install, run and use it. To try it on one computer you need Docker 28 with Compose, on Linux 6.2 or newer:
 
 ```sh
 ./deploy/compose/up.sh      # builds and starts everything
@@ -16,9 +16,7 @@ You need Docker 28 with Compose, on Linux 6.2 or newer.
 
 The hub listens on `127.0.0.1:4000` only. First start writes secrets and model settings to `deploy/compose/.env`.
 
-Open [the web UI](http://127.0.0.1:4000/app/) and sign in with `KUMONREN_TOKEN`. Ask to compare the reports. A session ends after 30 idle minutes. Configuration and company sign-in (`hub.signIn`): [values.yaml](deploy/helm/kumonren/values.yaml).
-
-With multiple models, choose one on the first message, including via API. Each answer shows its model and cost. To switch, or if the model is removed or unknown, start a new conversation. History stays readable.
+Open [the web UI](http://127.0.0.1:4000/app/) and sign in with `KUMONREN_TOKEN`. Ask to compare the reports. A session ends after 30 idle minutes.
 
 The same in Kubernetes, in a throwaway cluster on your computer. You also need kind, kubectl, Helm and jq.
 
@@ -27,7 +25,7 @@ The same in Kubernetes, in a throwaway cluster on your computer. You also need k
 ./deploy/kind/smoke.sh      # checks the hub and the sandboxes
 ```
 
-A real cluster needs PostgreSQL 18 and an S3 bucket. Make the namespace and the Secret that [values.yaml](deploy/helm/kumonren/values.yaml) describes, then install the chart with two reports to compare, in the format of [these examples](deploy/compose/reports):
+To install your own code see [the guide](docs/guide/install.md#in-kubernetes). A real cluster needs PostgreSQL 18 and an S3 bucket. Make the namespace and the Secret that [values.yaml](deploy/helm/kumonren/values.yaml) describes, then install the chart with two reports to compare, in the format of [these examples](deploy/compose/reports):
 
 No release under the Kumonren name is published yet. From the first one on, set `VERSION` to its number:
 

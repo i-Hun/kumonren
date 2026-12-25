@@ -1,0 +1,159 @@
+import gleam/erlang/process
+import gleam/list
+import gleam/option.{type Option, None, Some}
+import launcher/hosts
+
+fn book() -> hosts.Book {
+  let book = hosts.new()
+  let assert Ok(_) = hosts.start(book)
+  book
+}
+
+fn operate(
+  book: hosts.Book,
+  allowed: Option(List(String)),
+  work: fn() -> Nil,
+) -> Option(List(String)) {
+  let given = process.new_subject()
+  let assert Ok(Nil) =
+    hosts.with(
+      book,
+      "a-1",
+      allowed,
+      busy: Nil,
+      give: fn(in_force) {
+        process.send(given, in_force)
+        Ok(Nil)
+      },
+      work: fn() {
+        work()
+        Ok(Nil)
+      },
+    )
+  let assert Ok(in_force) = process.receive(given, 1000)
+  in_force
+}
+
+/// Two conversations of one person at the same time, one with a narrow agent.
+pub fn operations_at_the_same_time_get_what_all_allow_test() -> Nil {
+  let book = book()
+  assert hosts.current(book, "a-1") == Error(hosts.NoOperation)
+  let inner = process.new_subject()
+  let outer =
+    operate(book, Some(["pypi.org", "mirror.example.com"]), fn() {
+      process.send(inner, operate(book, Some(["pypi.org"]), fn() { Nil }))
+      process.send(inner, operate(book, None, fn() { Nil }))
+    })
+  assert outer == Some(["pypi.org", "mirror.example.com"])
+  assert process.receive(inner, 1000) == Ok(Some(["pypi.org"]))
+  assert process.receive(inner, 1000)
+    == Ok(Some(["pypi.org", "mirror.example.com"]))
+  // Alone again, the next operation gets its own list.
+  assert operate(book, None, fn() { Nil }) == None
+  assert hosts.current(book, "a-1") == Ok(None)
+}
+
+pub fn a_list_that_was_not_given_runs_nothing_test() -> Nil {
+  let book = book()
+  assert hosts.with(
+      book,
+      "a-1",
+      Some([]),
+      busy: "busy",
+      give: fn(_) { Error("refused") },
+      work: fn() { Ok("ran") },
+    )
+    == Error("refused")
+  assert operate(book, None, fn() { Nil }) == None
+}
+
+/// A start takes long, and a command with a narrower list comes meanwhile.
+pub fn a_start_cannot_write_its_list_over_a_narrower_one_test() -> Nil {
+  let book = book()
+  // What the sandbox was given, in the order in which it arrived.
+  let written = process.new_subject()
+  let entered = process.new_subject()
+  let done = process.new_subject()
+  process.spawn(fn() {
+    let assert Ok(Nil) =
+      hosts.start_with(book, "a-1", None, busy: Nil, start: fn(in_force) {
+        process.send(entered, Nil)
+        process.sleep(150)
+        process.send(written, in_force)
+        Ok(Nil)
+      })
+    process.send(done, Nil)
+  })
+  let assert Ok(Nil) = process.receive(entered, 1000)
+  let assert Ok(Nil) =
+    hosts.with(
+      book,
+      "a-1",
+      Some(["pypi.org"]),
+      busy: Nil,
+      give: fn(in_force) {
+        process.send(written, in_force)
+        Ok(Nil)
+      },
+      work: fn() { Ok(Nil) },
+    )
+  let assert Ok(Nil) = process.receive(done, 1000)
+  assert process.receive(written, 1000) == Ok(None)
+  assert process.receive(written, 1000) == Ok(Some(["pypi.org"]))
+}
+
+/// Holds the turn of the sandbox, or the work after it, until it is killed.
+fn stuck(book: hosts.Book, in_give: Bool) -> process.Pid {
+  let held = process.new_subject()
+  let hold = fn() {
+    process.send(held, Nil)
+    process.sleep_forever()
+    Ok(Nil)
+  }
+  let pid =
+    process.spawn_unlinked(fn() {
+      hosts.with(
+        book,
+        "a-1",
+        Some([]),
+        busy: Nil,
+        give: fn(_) {
+          case in_give {
+            True -> hold()
+            False -> Ok(Nil)
+          }
+        },
+        work: hold,
+      )
+    })
+  let assert Ok(Nil) = process.receive(held, 1000)
+  pid
+}
+
+pub fn an_operation_without_a_turn_does_not_run_test() -> Nil {
+  let book = hosts.new_waiting(100)
+  let assert Ok(_) = hosts.start(book)
+  let holder = stuck(book, True)
+  let ran = process.new_subject()
+  assert hosts.with(
+      book,
+      "a-1",
+      None,
+      busy: "busy",
+      give: fn(_) { Ok(process.send(ran, "give")) },
+      work: fn() { Ok(process.send(ran, "work")) },
+    )
+    == Error("busy")
+  assert process.receive(ran, 0) == Error(Nil)
+  process.kill(holder)
+}
+
+pub fn a_killed_caller_leaves_neither_the_queue_nor_its_list_test() -> Nil {
+  use in_give <- list.each([True, False])
+  let book = hosts.new_waiting(500)
+  let assert Ok(_) = hosts.start(book)
+  process.kill(stuck(book, in_give))
+  // The book learns of it a moment later.
+  process.sleep(50)
+  assert operate(book, None, fn() { Nil }) == None
+}

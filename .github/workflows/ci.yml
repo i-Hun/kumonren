@@ -171,13 +171,14 @@ jobs:
       - uses: ./.github/actions/restore-packages
         with:
           project: apps/launcher
-      - run: deploy/compose/up.sh
+      # up.sh and smoke.sh, as the install guide says.
+      - run: python3 scripts/guide.py compose
         env:
           HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
-      - run: deploy/compose/smoke.sh
       - run: deploy/compose/takeover-smoke.sh
       - run: deploy/compose/sandbox-smoke.sh
       - run: deploy/compose/web.sh on && deploy/compose/web.sh off
+      - run: deploy/compose/models-smoke.sh
       # The last one: it destroys the installation and restores it.
       - run: deploy/compose/restore-drill.sh
       - if: failure()
@@ -309,10 +310,17 @@ jobs:
       - name: A backup restores a destroyed installation
         if: matrix.kubernetes == '1.35.8'
         run: deploy/kind/restore-drill.sh
+      - name: The commands of the install guide install it
+        if: matrix.kubernetes == '1.35.8'
+        run: deploy/kind/guide.sh
+        env:
+          HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
       - if: failure()
         run: |
           kubectl --context kind-kumonren --namespace kumonren describe pods
           kubectl --context kind-kumonren --namespace kumonren logs --prefix --tail 100 -l app.kubernetes.io/instance=kumonren
+          kubectl --context kind-kumonren --namespace guide describe pods || true
+          kubectl --context kind-kumonren --namespace guide logs --prefix --tail 100 -l app.kubernetes.io/instance=kumonren || true
 
   ci:
     needs: [rules, gleam, ui, ui-e2e, compose, scenario, sign-in, mcp-hub, queue-nodes, kind]

@@ -93,6 +93,8 @@ export interface paths {
                             kind: "company";
                             /** @description The hub redirects the browser from this path to the company provider. The person comes back to /app/. */
                             path: string;
+                            /** @description For a program in a terminal. After the same sign-in the browser gets no cookie: it shows the value of a session cookie once, and the person pastes it into the program, which sends it in the cookie __Host-kumonren. Such a session is that of a browser: it has a form key (GET /api/v1/me) and ends in the same way. */
+                            terminal_path: string;
                         };
                     };
                 };
@@ -551,8 +553,10 @@ export interface paths {
                              * @enum {string}
                              */
                             autonomy: "full" | "reversible" | "read";
-                            /** @description A Mattermost or Slack account can be linked. */
+                            /** @description A Mattermost, Slack, Telegram or Discord account can be linked. */
                             mattermost: boolean;
+                            /** @description The name of the chat whose account can be linked; absent without a chat bot. */
+                            chat?: string;
                             /** @description People sign in with their company. */
                             company_sign_in: boolean;
                             /** @description The primary model configured by the operator. It is not a default for a choice between models. */
@@ -2473,6 +2477,307 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sandbox-hosts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The hosts that sandboxes of teams without a list of their own may reach, for an administrator. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The list. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description null without a list of its own. */
+                            hosts: string[] | null;
+                            /** @description Whether the person is an administrator. */
+                            may_change: boolean;
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description unknown_team */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_team";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        /** Set the company list. An empty array allows no host. The operator's ceiling still holds. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        hosts: string[];
+                    };
+                };
+            };
+            responses: {
+                /** @description Stored. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description unknown_team */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_team";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body, invalid */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "invalid";
+                            field?: string;
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        post?: never;
+        /** Remove the company list: all that the operator allows. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No list now. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description unknown_team */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_team";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{team}/sandbox-hosts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The hosts that sandboxes of the team may reach, for whoever manages it. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
+                    team: components["parameters"]["Team"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The list. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description null without a list of its own. */
+                            hosts: string[] | null;
+                            /** @description Whether the person is an administrator. */
+                            may_change: boolean;
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description unknown_team */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_team";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        /** Set the list of the team, which replaces the company list. Only an administrator may; anybody else gets the answer of a team that does not exist. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
+                    team: components["parameters"]["Team"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        hosts: string[];
+                    };
+                };
+            };
+            responses: {
+                /** @description Stored. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description unknown_team */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_team";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body, invalid */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "invalid";
+                            field?: string;
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        post?: never;
+        /** Remove the list of the team: as for the company. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
+                    team: components["parameters"]["Team"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No list now. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description unknown_team */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_team";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{team}/members": {
         parameters: {
             query?: never;
@@ -2649,7 +2954,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A code that links the Mattermost or Slack account of whoever sends it to the bot within 10 minutes. 404 without a chat bot. */
+        /** A code that links the Mattermost, Slack, Telegram or Discord account of whoever sends it to the bot within 10 minutes. 404 without a chat bot. */
         post: {
             parameters: {
                 query?: never;
@@ -2699,7 +3004,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Unlink the Mattermost or Slack account. 404 without a chat bot. */
+        /** Unlink the Mattermost, Slack, Telegram or Discord account. 404 without a chat bot. */
         delete: {
             parameters: {
                 query?: never;
@@ -2826,6 +3131,51 @@ export interface paths {
                 503: components["responses"]["Unavailable"];
             };
         };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the person spent: every model request that counts for their own limit. Microdollars. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The spend. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description Null while the operator has set no limit. */
+                            limit_micro: number | null;
+                            settled_micro: number;
+                            /** @description Held at the maximum for requests whose price is not known. */
+                            held_micro: number;
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -3347,8 +3697,15 @@ export interface paths {
                                 /** @description Null when nothing is left to start. */
                                 next_at: string | null;
                                 paused: boolean;
+                                script: string | null;
                                 cron?: string;
                                 zone?: string;
+                                event?: {
+                                    /** @enum {string} */
+                                    check: "standard" | "signed" | "token";
+                                    header: string;
+                                    path: string;
+                                };
                             }[];
                         };
                     };
@@ -3359,7 +3716,7 @@ export interface paths {
             };
         };
         put?: never;
-        /** Make a trigger: once, or each time a cron expression matches. Each run is a message of the person, and their rights and budgets are asked again every time. */
+        /** Make a trigger: once, each time a cron expression matches, or each time another program sends an event to POST /hooks/{id}. Each run is a message of the person, and their rights and budgets are asked again every time. */
         post: {
             parameters: {
                 query?: never;
@@ -3381,8 +3738,20 @@ export interface paths {
                         team?: string | null;
                         /** @description A conversation that is there and hears each run. Without it each run begins a new one. */
                         conversation?: string | null;
-                        /** @description One time, RFC 3339. Give this or cron. */
+                        /** @description A command of up to 4000 characters that runs in a sandbox before the model. The model is called only when it does not end with 0. */
+                        script?: string | null;
+                        /** @description One time, RFC 3339. Give this, cron or event. */
                         at?: string | null;
+                        /** @description Events of another program, checked with the secret of the answer. */
+                        event?: {
+                            /**
+                             * @description standard: the headers of Standard Webhooks. signed: the HMAC-SHA256 of the body in hex in the header, with or without sha256= before it. token: the secret itself in the header.
+                             * @enum {string}
+                             */
+                            check: "standard" | "signed" | "token";
+                            /** @description For signed and token. */
+                            header?: string;
+                        } | null;
                         /** @description Five fields of cron, or a word such as @daily. A day of the month and a day of the week that are both given must both match. */
                         cron?: string | null;
                         /** @description The IANA zone of the clock of cron, such as Europe/Berlin. */
@@ -3391,7 +3760,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description The trigger. */
+                /** @description The trigger. For events also where to send them and the secret, which only this answer holds. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -3399,6 +3768,8 @@ export interface paths {
                     content: {
                         "application/json": {
                             id: string;
+                            path?: string;
+                            secret?: string;
                         };
                     };
                 };
@@ -3417,7 +3788,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description too_many_triggers, no_sandbox */
+                /** @description too_many_triggers, no_sandbox, events_off */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -3425,13 +3796,13 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "too_many_triggers" | "no_sandbox";
+                            error: "too_many_triggers" | "no_sandbox" | "events_off";
                         };
                     };
                 };
                 413: components["responses"]["TooLarge"];
                 415: components["responses"]["UnsupportedType"];
-                /** @description invalid_body, invalid_name, invalid_prompt, invalid_time, invalid_expression, unknown_zone, never_starts */
+                /** @description invalid_body, invalid_name, invalid_prompt, invalid_time, invalid_expression, unknown_zone, never_starts, invalid_event, invalid_header, invalid_script */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -3439,7 +3810,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "invalid_body" | "invalid_name" | "invalid_prompt" | "invalid_time" | "invalid_expression" | "unknown_zone" | "never_starts";
+                            error: "invalid_body" | "invalid_name" | "invalid_prompt" | "invalid_time" | "invalid_expression" | "unknown_zone" | "never_starts" | "invalid_event" | "invalid_header" | "invalid_script";
                         };
                     };
                 };
@@ -5668,6 +6039,194 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/skill-imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The newest imports into a scope, for whoever writes there. */
+        get: {
+            parameters: {
+                query: {
+                    /** @description Owner of the skill: personal/<person>, team/<name> or company. One that the person may not use is answered 404 like an unknown skill. */
+                    scope: components["parameters"]["Scope"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The imports. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            imports: components["schemas"]["SkillImport"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden";
+                        };
+                    };
+                };
+                /** @description unknown_scope */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_scope";
+                        };
+                    };
+                };
+                /** @description missing_scope */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "missing_scope";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        /** Import skills from a commit of a repository on an allowed host, or from an uploaded ZIP or tar.gz archive. Each skill becomes a draft, checked and reviewed as usual; nothing of the package is run or put in use. Give url and commit, or archive. A repeat makes no second draft: the skills that have one are left out. */
+        post: {
+            parameters: {
+                query: {
+                    /** @description Owner of the skill: personal/<person>, team/<name> or company. One that the person may not use is answered 404 like an unknown skill. */
+                    scope: components["parameters"]["Scope"];
+                };
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description https://github.com/owner/repository, or another allowed host. */
+                        url?: string;
+                        /** @description The full commit id. */
+                        commit?: string;
+                        /** @description The archive in Base64, at most 10 MB before encoding. */
+                        archive?: string;
+                        /** @description Read only this directory of the package. */
+                        path?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description What was imported and what was left out. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SkillImport"];
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden, invalid_form_key */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden" | "invalid_form_key";
+                        };
+                    };
+                };
+                /** @description unknown_scope */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_scope";
+                        };
+                    };
+                };
+                /** @description too_large: the archive or what it holds. Or the body is over 14000000 bytes. */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "too_large";
+                        };
+                        "text/plain": "Content too large";
+                    };
+                };
+                415: components["responses"]["UnsupportedType"];
+                /** @description The request or the package is refused. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid" | "missing_scope" | "commit_required" | "invalid_url" | "host_not_allowed" | "private_address" | "not_found_at_source" | "invalid_archive" | "unsupported_archive" | "corrupt_archive" | "too_many_files" | "path_escape" | "same_path" | "unreadable_path" | "too_many_skills" | "nothing_to_import";
+                            field?: string;
+                            path?: string;
+                            left_out?: components["schemas"]["SkillLeftOut"][];
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                /** @description source_unreachable, source_refused */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "source_unreachable" | "source_refused";
+                        };
+                    };
+                };
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/skill-proposals": {
         parameters: {
             query?: never;
@@ -6025,6 +6584,18 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            /** @description Set for a version that an import made; sha256 is the text as imported. */
+                            imported_from: {
+                                sha256: string;
+                                /** @enum {string} */
+                                kind: "git" | "archive";
+                                url: string;
+                                commit: string;
+                                /** @description The directory of the package that was read, empty for all. */
+                                path: string;
+                                /** @description The digest of the archive as received. */
+                                package_sha256: string;
+                            } | null;
                             version: number;
                             sha256: string;
                             files: components["schemas"]["SkillFile"][];
@@ -6655,6 +7226,39 @@ export interface components {
             file: string;
             code: string;
             detail: string;
+        };
+        SkillLeftOut: {
+            path: string;
+            /** @enum {string} */
+            reason: "script" | "hook" | "local_server" | "unreadable_server" | "unreadable_manifest" | "too_many_servers" | "report_cut" | "link" | "not_text" | "bad_path" | "format" | "empty" | "outside_skill" | "unreadable_instructions" | "no_name" | "same_name" | "too_many_files" | "too_large" | "draft_exists";
+        };
+        SkillImport: {
+            id: string;
+            scope: string;
+            source: {
+                /** @enum {string} */
+                kind: "git" | "archive";
+                url: string;
+                commit: string;
+                /** @description The directory of the package that was read, empty for all. */
+                path: string;
+                /** @description The digest of the archive as received. */
+                package_sha256: string;
+            };
+            skills: {
+                name: string;
+                version: number;
+                sha256: string;
+            }[];
+            left_out: components["schemas"]["SkillLeftOut"][];
+            /** @description Listed for an administrator, who connects them by the usual steps. */
+            mcp_servers: {
+                name: string;
+                url: string;
+                transport: string;
+            }[];
+            imported_by: string;
+            imported_at: string;
         };
         SkillInUse: {
             scope: string;

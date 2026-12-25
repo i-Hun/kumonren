@@ -16,6 +16,7 @@ import hub/key_answers
 import hub/keys_api
 import hub/record
 import hub/reply
+import hub/trigger_body
 import hub/trigger_loop
 import people.{type Person}
 import rights
@@ -52,26 +53,25 @@ pub fn create(
   person: Person,
   _values: List(String),
 ) -> Response {
-  let optional = fn(name, next) {
-    decode.optional_field(name, None, decode.optional(decode.string), next)
-  }
-  let decoder = {
-    use name <- decode.field("name", decode.string)
-    use prompt <- decode.field("prompt", decode.string)
-    use team <- optional("team")
-    use conversation <- optional("conversation")
-    use at <- optional("at")
-    use cron <- optional("cron")
-    use zone <- optional("zone")
-    decode.success(#(name, prompt, team, conversation, at, cron, zone))
-  }
-  use body <- key_answers.body(request, decoder)
-  let #(name, prompt, team, conversation, at, cron, zone) = body
-  case plan(at, cron, zone) {
-    Error(NoPlan(code)) -> reply.problem(code, 422)
-    Ok(plan) -> {
-      let draft = triggers.draft(team, name, prompt, conversation, plan)
+  use body <- key_answers.body(request, trigger_body.decoder())
+  let trigger_body.Body(
+    name:,
+    prompt:,
+    team:,
+    conversation:,
+    script:,
+    at:,
+    cron:,
+    zone:,
+    event:,
+  ) = body
+  case trigger_body.plan(at, cron, zone, event), event, context.event_secret {
+    Error(trigger_body.NoPlan(code)), _, _ -> reply.problem(code, 422)
+    Ok(_), Some(_), None -> reply.problem("events_off", 409)
+    Ok(plan), _, _ -> {
+      let draft = triggers.draft(team, name, prompt, conversation, plan, script)
       let made = {
+        use Nil <- result.try(has_sandbox(context, script))
         use Nil <- result.try(may_use(context, person, team))
         use Nil <- result.try(is_there(context, person, team, conversation))
         let #(now, _) =
@@ -82,36 +82,28 @@ pub fn create(
           |> result.map_error(not_created),
         )
         log(context, person, id, "trigger.create")
-        reply.ok([#("id", json.string(id))], 200)
+        reply.ok(made_view(context, id, plan), 200)
       }
       key_answers.either(made)
     }
   }
 }
 
-/// The code of why the body names no time.
-type NoPlan {
-  NoPlan(code: String)
-}
-
-/// One time, or an expression with its zone.
-fn plan(
-  at: Option(String),
-  cron: Option(String),
-  zone: Option(String),
-) -> Result(triggers.Plan, NoPlan) {
-  case at, cron, zone {
-    Some(at), None, None ->
-      timestamp.parse_rfc3339(at)
-      |> result.map(fn(at) {
-        let #(seconds, _) = timestamp.to_unix_seconds_and_nanoseconds(at)
-        triggers.once(seconds)
-      })
-      |> result.replace_error(NoPlan("invalid_time"))
-    None, Some(expression), Some(zone) -> Ok(triggers.cron(expression, zone))
-    None, Some(_), None -> Error(NoPlan("unknown_zone"))
-    _, _, _ -> Error(NoPlan("invalid_time"))
+/// The id, and for events where to send them and the secret, which only this
+/// answer holds.
+fn made_view(
+  context: Context,
+  id: String,
+  plan: triggers.Plan,
+) -> List(#(String, Json)) {
+  let of_events = case triggers.checked_by(plan), context.event_secret {
+    Some(_), Some(master) -> [
+      #("path", json.string("/hooks/" <> id)),
+      #("secret", json.string(triggers.secret(master, id))),
+    ]
+    _, _ -> []
   }
+  [#("id", json.string(id)), ..of_events]
 }
 
 fn may_use(
@@ -132,6 +124,17 @@ fn may_use(
       )
       Ok(Nil)
     }
+  }
+}
+
+/// A script runs in a sandbox.
+fn has_sandbox(
+  context: Context,
+  script: Option(String),
+) -> Result(Nil, Response) {
+  case script, access.sandbox(context) {
+    Some(_), None -> Error(reply.problem("no_sandbox", 409))
+    Some(_), Some(_) | None, Some(_) | None, None -> Ok(Nil)
   }
 }
 
@@ -275,6 +278,19 @@ fn view(trigger: triggers.Trigger) -> Json {
     ]
     None -> []
   }
+  let event = case triggers.checked_by(trigger.plan) {
+    Some(#(check, header)) -> [
+      #(
+        "event",
+        json.object([
+          #("check", json.string(check)),
+          #("header", json.string(header)),
+          #("path", json.string("/hooks/" <> trigger.id)),
+        ]),
+      ),
+    ]
+    None -> []
+  }
   json.object(
     list.flatten([
       [
@@ -285,8 +301,10 @@ fn view(trigger: triggers.Trigger) -> Json {
         #("conversation", json.nullable(trigger.conversation, json.string)),
         #("next_at", json.nullable(trigger.next_at, key_answers.time)),
         #("paused", json.bool(trigger.paused)),
+        #("script", json.nullable(trigger.script, json.string)),
       ],
       plan,
+      event,
     ]),
   )
 }

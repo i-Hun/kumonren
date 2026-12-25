@@ -148,3 +148,15 @@ pub fn both_limits_must_cover_the_extra_models_minimum_request_test() -> Nil {
   assert fast([#(name, int.to_string(needed - 1))])
     == Error(TooLow(name:, needed:))
 }
+
+pub fn each_model_has_its_own_reasoning_effort_test() -> Nil {
+  // Compose passes an unset variable as an empty one.
+  list.each(["", "low", "xhigh"], fn(value) {
+    let assert Ok(_) = read([#("KUMONREN_REASONING_EFFORT", value)])
+    let assert Ok(_) = fast([#("KUMONREN_FAST_REASONING_EFFORT", value)])
+  })
+  assert read([#("KUMONREN_REASONING_EFFORT", "a lot")])
+    == Error(Invalid("KUMONREN_REASONING_EFFORT"))
+  assert fast([#("KUMONREN_FAST_REASONING_EFFORT", "HIGH")])
+    == Error(Invalid("KUMONREN_FAST_REASONING_EFFORT"))
+}

@@ -1,6 +1,7 @@
-//// Public entry of the triggers: work that starts at a time, without a person at
-//// that moment (ADR-0094). Other packages import only this file. It keeps what
-//// is to start and what has started; the hub sends the message.
+//// Public entry of the triggers: work that starts at a time or on an event of
+//// another program, without a person at that moment (ADR-0094). Other packages
+//// import only this file. It keeps what is to start and what has started; the
+//// hub sends the message.
 
 import ffi
 import gleam/bit_array
@@ -18,9 +19,13 @@ import triggers/domain
 import triggers/fire/handler as firing
 import triggers/fire/postgres as fire_postgres
 import triggers/manage/postgres as manage
+import triggers/receive/handler as receiving
+import triggers/receive/postgres as receive_postgres
 import triggers/runs/postgres as runs
 
 pub const prompt_limit = domain.prompt_limit
+
+pub const script_limit = domain.script_limit
 
 pub const per_person = domain.per_person
 
@@ -30,6 +35,17 @@ pub type Plan =
 pub const once = domain.Once
 
 pub const cron = domain.Cron
+
+pub const event = domain.Event
+
+pub type Check =
+  domain.Check
+
+pub const standard = domain.Standard
+
+pub const signed = domain.Signed
+
+pub const token = domain.Token
 
 pub type Draft =
   domain.Draft
@@ -57,6 +73,8 @@ pub fn code(invalid: Invalid) -> String {
     domain.InvalidExpression -> "invalid_expression"
     domain.UnknownZone -> "unknown_zone"
     domain.NeverStarts -> "never_starts"
+    domain.InvalidHeader -> "invalid_header"
+    domain.InvalidScript -> "invalid_script"
   }
 }
 
@@ -82,7 +100,20 @@ pub type Run {
 pub fn expression(plan: Plan) -> Option(#(String, String)) {
   case plan {
     domain.Cron(expression:, zone:) -> Some(#(expression, zone))
-    domain.Once(_) -> None
+    domain.Once(_) | domain.Event(_) -> None
+  }
+}
+
+/// How the events of a plan are checked, and in which header; none of a time.
+pub fn checked_by(plan: Plan) -> Option(#(String, String)) {
+  case plan {
+    domain.Event(check:) ->
+      case check {
+        domain.Standard -> Some(#("standard", "webhook-signature"))
+        domain.Signed(header:) -> Some(#("signed", header))
+        domain.Token(header:) -> Some(#("token", header))
+      }
+    domain.Once(_) | domain.Cron(..) -> None
   }
 }
 
@@ -176,19 +207,24 @@ pub fn resume(
   )
   case found {
     [] -> Error(Unknown)
-    [manage.Stored(paused: False, ..), ..]
-    | [manage.Stored(next_at: None, ..), ..] -> Ok(Nil)
-    [manage.Stored(plan:, next_at: Some(at), ..), ..] -> {
+    [manage.Stored(paused: False, ..), ..] -> Ok(Nil)
+    [manage.Stored(plan:, next_at:, ..), ..] -> {
       use start <- result.try(case plan {
-        domain.Once(_) -> {
-          let at = case at > now {
-            True -> at
-            False -> now
-          }
-          Ok(domain.Start(at:, wall: at))
-        }
+        domain.Event(_) -> Ok(None)
+        // A single time that has run has nothing to go on with.
+        domain.Once(_) ->
+          Ok(
+            option.map(next_at, fn(at) {
+              let at = case at > now {
+                True -> at
+                False -> now
+              }
+              domain.Start(at:, wall: at)
+            }),
+          )
         domain.Cron(expression:, zone:) ->
           domain.following(calendar(tx), expression, zone, now)
+          |> result.map(Some)
           |> result.map_error(fn(unplanned) {
             case unplanned {
               domain.ClockFailed(failure) -> NotWritten(failure)
@@ -232,6 +268,81 @@ pub fn end(
     Refused(note:) -> #("refused", note, "")
   }
   runs.end(db, run.trigger_id, run.slot, state, note, conversation)
+}
+
+/// An event that another program sent to a trigger.
+pub type Event =
+  receiving.Event
+
+pub const incoming = receiving.Event
+
+/// How many events of one trigger wait to be sent.
+pub const waiting_limit = receiving.waiting_limit
+
+pub type Received {
+  Accepted
+  /// Taken before.
+  Repeated
+}
+
+pub type NotReceived {
+  /// No such trigger, or its check did not pass.
+  Unauthorized
+  TriggerPaused
+  /// The body is not text.
+  NotText
+  /// `waiting_limit` of its events wait.
+  Busy
+  NotTaken(storage.Failure)
+}
+
+/// The secret that the program of a trigger shows. `master` is a secret of the
+/// installation: the same one gives the same answer again.
+pub fn secret(master: String, id: String) -> String {
+  receiving.secret(master, id)
+}
+
+/// Takes an event and adds its run, once. `now` is in seconds since 1970.
+pub fn receive(
+  db: pog.Connection,
+  master master: String,
+  event event: Event,
+  now now: Int,
+) -> Result(Received, NotReceived) {
+  receiving.handle(receive_postgres.store(db), master, event, now:)
+  |> result.map(fn(received) {
+    case received {
+      receiving.Accepted -> Accepted
+      receiving.Repeated -> Repeated
+    }
+  })
+  |> result.map_error(fn(reason) {
+    case reason {
+      receiving.Unauthorized -> Unauthorized
+      receiving.TriggerPaused -> TriggerPaused
+      receiving.NotText -> NotText
+      receiving.TooMany -> Busy
+      receiving.NotStored(failure) -> NotTaken(failure)
+    }
+  })
+}
+
+/// Says where a run with a script goes, before its message is stored.
+pub fn bind(
+  db: pog.Connection,
+  run: Waiting,
+  session_id session_id: String,
+  message message: String,
+) -> Result(Nil, storage.Failure) {
+  runs.bind(db, run.trigger_id, run.slot, session_id, message)
+}
+
+/// The messages of runs with a script in this session, each with its script.
+pub fn scripts(
+  db: pog.Connection,
+  session_id: String,
+) -> Result(List(#(String, String)), storage.Failure) {
+  runs.scripts(db, session_id)
 }
 
 /// The newest runs of a trigger of this person.

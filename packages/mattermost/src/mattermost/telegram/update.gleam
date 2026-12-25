@@ -1,0 +1,181 @@
+//// What `getUpdates` of the Bot API answers. Only messages that people write in
+//// private chats with the bot are taken: never those of groups or channels.
+
+import gleam/dict
+import gleam/dynamic/decode.{type Decoder}
+import gleam/int
+import gleam/json
+import gleam/list
+import gleam/option.{type Option, None, Some}
+import gleam/string
+
+pub type Update {
+  Update(id: Int, news: News)
+}
+
+pub type News {
+  /// A message, or one part of a message with several files. The parts have the
+  /// same `post_id`, and `parts` is true.
+  Posted(
+    post_id: String,
+    channel_id: String,
+    user_id: String,
+    message: String,
+    files: List(File),
+    parts: Bool,
+    written_ms: Int,
+  )
+  Edited(post_id: String, message: String)
+  Nothing
+}
+
+/// A file of a message.
+pub type File {
+  File(id: String, name: String, bytes: Int)
+}
+
+pub fn read(body: BitArray) -> Result(List(Update), json.DecodeError) {
+  json.parse_bits(body, decode.at(["result"], decode.list(update())))
+}
+
+/// One that cannot be read is passed over, or it would be asked for again and
+/// again.
+fn update() -> Decoder(Update) {
+  use id <- decode.field("update_id", decode.int)
+  use news <- decode.then(
+    decode.one_of(under("message", posted()), [
+      under("edited_message", edited()),
+      decode.success(Nothing),
+    ]),
+  )
+  decode.success(Update(id:, news:))
+}
+
+fn under(name: String, news: Decoder(News)) -> Decoder(News) {
+  use found <- decode.field(name, news)
+  decode.success(found)
+}
+
+/// Where a message is, `None` outside a private chat with a person.
+fn place(
+  next: fn(Option(#(String, String, String))) -> Decoder(a),
+) -> Decoder(a) {
+  use kind <- decode.subfield(["chat", "type"], decode.string)
+  use chat <- decode.subfield(["chat", "id"], decode.int)
+  use user <- decode.subfield(["from", "id"], decode.int)
+  use is_bot <- decode.subfield(["from", "is_bot"], decode.bool)
+  use message <- decode.field("message_id", decode.int)
+  use group <- decode.optional_field("media_group_id", "", decode.string)
+  let chat = int.to_string(chat)
+  // A number of a message is unique in its chat only.
+  let post = case group {
+    "" -> chat <> "-" <> int.to_string(message)
+    _ -> chat <> "-g" <> group
+  }
+  case kind, is_bot {
+    "private", False -> next(Some(#(post, chat, int.to_string(user))))
+    _, _ -> next(None)
+  }
+}
+
+/// The text of a message, or what is written under its files.
+fn words(next: fn(String) -> Decoder(a)) -> Decoder(a) {
+  use text <- decode.optional_field("text", "", decode.string)
+  use caption <- decode.optional_field("caption", "", decode.string)
+  next(
+    storable(case text {
+      "" -> caption
+      _ -> text
+    }),
+  )
+}
+
+/// PostgreSQL takes no null character, and a message that cannot be kept would
+/// hold up every later one.
+fn storable(text: String) -> String {
+  string.replace(text, "\u{0000}", "")
+}
+
+fn posted() -> Decoder(News) {
+  use found <- place
+  use message <- words
+  use files <- decode.then(files())
+  use content <- decode.then(content())
+  use group <- decode.optional_field("media_group_id", "", decode.string)
+  use written <- decode.field("date", decode.int)
+  case found {
+    // Telegram also reports what nobody wrote, such as a pinned message.
+    Some(#(post_id, channel_id, user_id))
+      if message != "" || files != [] || content
+    ->
+      decode.success(Posted(
+        post_id:,
+        channel_id:,
+        user_id:,
+        message:,
+        files:,
+        parts: group != "",
+        written_ms: written * 1000,
+      ))
+    _ -> decode.success(Nothing)
+  }
+}
+
+fn edited() -> Decoder(News) {
+  use found <- place
+  use message <- words
+  use group <- decode.optional_field("media_group_id", "", decode.string)
+  case found {
+    // Of several files only one has the text under it.
+    Some(#(post_id, _, _)) if group == "" || message != "" ->
+      decode.success(Edited(post_id:, message:))
+    _ -> decode.success(Nothing)
+  }
+}
+
+/// Something that a person sends and that is neither text nor a file.
+fn content() -> Decoder(Bool) {
+  let kinds = ["sticker", "location", "contact", "poll", "dice", "venue"]
+  use found <- decode.then(decode.dict(decode.string, decode.dynamic))
+  decode.success(list.any(kinds, dict.has_key(found, _)))
+}
+
+/// The files of a message. A picture comes in several sizes, the largest last.
+/// An animation is also given as a document.
+fn files() -> Decoder(List(File)) {
+  use document <- one("document", "file")
+  use audio <- one("audio", "audio.mp3")
+  use video <- one("video", "video.mp4")
+  use voice <- one("voice", "voice.ogg")
+  use round <- one("video_note", "video-note.mp4")
+  use sizes <- decode.optional_field(
+    "photo",
+    [],
+    decode.list(file("photo.jpg")),
+  )
+  let photo = case list.last(sizes) {
+    Ok(largest) -> [largest]
+    Error(Nil) -> []
+  }
+  decode.success(list.flatten([document, audio, video, voice, round, photo]))
+}
+
+fn one(
+  name: String,
+  called: String,
+  next: fn(List(File)) -> Decoder(a),
+) -> Decoder(a) {
+  decode.optional_field(
+    name,
+    [],
+    decode.map(file(called), fn(found) { [found] }),
+    next,
+  )
+}
+
+fn file(called: String) -> Decoder(File) {
+  use id <- decode.field("file_id", decode.string)
+  use name <- decode.optional_field("file_name", called, decode.string)
+  use bytes <- decode.optional_field("file_size", 0, decode.int)
+  decode.success(File(id:, name: storable(name), bytes:))
+}

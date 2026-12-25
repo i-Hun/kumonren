@@ -38,6 +38,7 @@ pub fn defaults_test() -> Nil {
       idle_seconds: 1800,
       bind: "127.0.0.1",
       port: 4100,
+      metrics_port: None,
     ))
 }
 
@@ -77,7 +78,8 @@ fn read_kubernetes(
     #("OPENSHELL_CERTIFICATES", ""),
     #("KUBERNETES_SERVICE_HOST", "10.96.0.1"),
     #("SANDBOX_NAMESPACE", "agents"),
-    #("SANDBOX_PROXY_HOST", "egress"),
+    #("SANDBOX_PROXY_HOST", "launcher"),
+    #("SANDBOX_UPSTREAM_HOST", "egress"),
     ..changes
   ])
 }
@@ -98,8 +100,11 @@ pub fn kubernetes_defaults_test() -> Nil {
       disk_gb: 2,
       placement: sandbox.default_placement(),
       storage_class: None,
-      proxy_host: "egress",
+      proxy_host: "launcher",
       proxy_port: 4750,
+      upstream_host: "egress",
+      upstream_port: 4750,
+      hosts: [],
     )
 }
 
@@ -121,8 +126,11 @@ pub fn kubernetes_settings_test() -> Nil {
       disk_gb: 5,
       placement: sandbox.default_placement(),
       storage_class: Some("fast"),
-      proxy_host: "egress",
+      proxy_host: "launcher",
       proxy_port: 4751,
+      upstream_host: "egress",
+      upstream_port: 4750,
+      hosts: [],
     )
 }
 
@@ -152,4 +160,13 @@ pub fn every_problem_of_kubernetes_names_its_variable_test() -> Nil {
     == Error(Invalid("KUBERNETES_SERVICE_PORT"))
   assert read_kubernetes([#("SANDBOX_DISK_GB", "0")])
     == Error(Invalid("SANDBOX_DISK_GB"))
+}
+
+pub fn the_metrics_port_is_off_without_the_variable_test() -> Nil {
+  let name = "KUMONREN_METRICS_PORT"
+  let assert Ok(off) = read([])
+  let assert Ok(on) = read([#(name, "9464")])
+  assert off.metrics_port == None
+  assert on.metrics_port == Some(9464)
+  assert read([#(name, "70000")]) == Error(config.Invalid(name))
 }

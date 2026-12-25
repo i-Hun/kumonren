@@ -29,7 +29,7 @@ pub fn open(hosts: Hosts, token: String) -> Result(String, Failure) {
 }
 
 /// `thread` is empty for a message in the channel itself.
-pub fn post_message(
+fn post_message(
   hosts: Hosts,
   token: String,
   channel: String,
@@ -69,6 +69,25 @@ pub fn file(
   rest.get_file(address, token)
 }
 
+/// Posts a text, or the uploaded files with the text beside them, in the
+/// channel or the thread that `channel_id` names, `<channel>:<thread>`.
+pub fn send(
+  hosts: Hosts,
+  token: String,
+  channel_id: String,
+  message: String,
+  files: List(String),
+) -> Result(Nil, Failure) {
+  let #(channel, thread) =
+    string.split_once(channel_id, ":") |> result.unwrap(#(channel_id, ""))
+  case files {
+    [] ->
+      text.parts(message)
+      |> list.try_each(post_message(hosts, token, channel, thread, _))
+    _ -> share(hosts, token, channel, thread, files, message)
+  }
+}
+
 /// Uploads a file that no channel shows yet. Gives the id for `share`.
 pub fn upload(
   hosts: Hosts,
@@ -99,7 +118,7 @@ pub fn upload(
 }
 
 /// Shows uploaded files in a channel.
-pub fn share(
+fn share(
   hosts: Hosts,
   token: String,
   channel: String,

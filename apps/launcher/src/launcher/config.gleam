@@ -6,6 +6,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleam/uri
+import metrics
 import sandbox
 
 /// The settings of the launcher.
@@ -22,6 +23,8 @@ pub type Config {
     idle_seconds: Int,
     bind: String,
     port: Int,
+    /// Where the operator reads the metrics, or nowhere.
+    metrics_port: Option(Int),
   )
 }
 
@@ -32,7 +35,7 @@ pub type Driver {
     port: Int,
     /// Directory with `ca.crt`, `tls.crt` and `tls.key`.
     certificates: String,
-    /// What a sandbox may reach. The operator lists it.
+    /// What a sandbox may reach at most. The operator lists it.
     hosts: List(sandbox.Host),
   )
   Kubernetes(
@@ -44,9 +47,14 @@ pub type Driver {
     disk_gb: Int,
     placement: sandbox.Placement,
     storage_class: Option(String),
-    /// The proxy that knows what a sandbox may reach.
+    /// Where sandboxes find their proxy, which is this launcher.
     proxy_host: String,
     proxy_port: Int,
+    /// The proxy behind it, which looks up names.
+    upstream_host: String,
+    upstream_port: Int,
+    /// What a sandbox may reach. The operator lists it.
+    hosts: List(sandbox.Host),
   )
 }
 
@@ -82,17 +90,18 @@ pub fn read(get: fn(String) -> Option(String)) -> Result(Config, ConfigError) {
   })
   use hub_url <- result.try(required("KUMONREN_HUB_URL"))
   use _ <- result.try(check_hub_url(hub_url))
+  // Without the variable a sandbox reaches nothing.
+  let listed = fn() {
+    get("SANDBOX_HOSTS")
+    |> option.unwrap("")
+    |> sandbox.hosts
+    |> result.replace_error(Invalid("SANDBOX_HOSTS"))
+  }
   let openshell = fn() {
     use host <- result.try(required("OPENSHELL_HOST"))
     use port <- result.try(number("OPENSHELL_PORT", 8080))
     use certificates <- result.try(required("OPENSHELL_CERTIFICATES"))
-    // Without the variable a sandbox reaches nothing.
-    use hosts <- result.map(
-      get("SANDBOX_HOSTS")
-      |> option.unwrap("")
-      |> sandbox.hosts
-      |> result.replace_error(Invalid("SANDBOX_HOSTS")),
-    )
+    use hosts <- result.map(listed())
     OpenShell(host:, port:, certificates:, hosts:)
   }
   let kubernetes = fn() {
@@ -107,7 +116,10 @@ pub fn read(get: fn(String) -> Option(String)) -> Result(Config, ConfigError) {
     })
     use disk_gb <- result.try(number("SANDBOX_DISK_GB", 2))
     use proxy_host <- result.try(required("SANDBOX_PROXY_HOST"))
-    use proxy_port <- result.map(number("SANDBOX_PROXY_PORT", 4750))
+    use proxy_port <- result.try(number("SANDBOX_PROXY_PORT", 4750))
+    use upstream_host <- result.try(required("SANDBOX_UPSTREAM_HOST"))
+    use upstream_port <- result.try(number("SANDBOX_UPSTREAM_PORT", 4750))
+    use hosts <- result.map(listed())
     let account = get("KUBERNETES_ACCOUNT") |> option.unwrap(account)
     let storage_class = get("SANDBOX_STORAGE_CLASS")
     Kubernetes(
@@ -120,6 +132,9 @@ pub fn read(get: fn(String) -> Option(String)) -> Result(Config, ConfigError) {
       storage_class:,
       proxy_host:,
       proxy_port:,
+      upstream_host:,
+      upstream_port:,
+      hosts:,
     )
   }
   use driver <- result.try(case get("SANDBOX_DRIVER") {
@@ -131,7 +146,12 @@ pub fn read(get: fn(String) -> Option(String)) -> Result(Config, ConfigError) {
   use memory_mb <- result.try(number("SANDBOX_MEMORY_MB", 1024))
   use cpus <- result.try(number("SANDBOX_CPUS", 1))
   use idle_seconds <- result.try(number("SANDBOX_IDLE_SECONDS", 1800))
-  use port <- result.map(number("PORT", 4100))
+  use port <- result.try(number("PORT", 4100))
+  use metrics_port <- result.map(
+    get("KUMONREN_METRICS_PORT")
+    |> metrics.port
+    |> result.replace_error(Invalid("KUMONREN_METRICS_PORT")),
+  )
   let bind = get("BIND") |> option.unwrap("127.0.0.1")
   Config(
     token:,
@@ -143,6 +163,7 @@ pub fn read(get: fn(String) -> Option(String)) -> Result(Config, ConfigError) {
     idle_seconds:,
     bind:,
     port:,
+    metrics_port:,
   )
 }
 

@@ -21,6 +21,7 @@ pub type Stored {
     /// None when nothing is left to start.
     next_at: Option(Int),
     paused: Bool,
+    script: Option(String),
   )
 }
 
@@ -38,9 +39,10 @@ pub fn list(
     0 -> None
     at -> Some(at)
   }
-  let plan = case row.cron {
-    "" -> domain.Once(option.unwrap(next_at, 0))
-    expression -> domain.Cron(expression:, zone: row.zone)
+  let plan = case row.check_kind, row.cron {
+    "", "" -> domain.Once(option.unwrap(next_at, 0))
+    "", expression -> domain.Cron(expression:, zone: row.zone)
+    kind, _ -> domain.Event(check(kind, row.check_header))
   }
   Stored(
     id: row.id,
@@ -51,6 +53,7 @@ pub fn list(
     plan:,
     next_at:,
     paused: row.paused,
+    script: given(row.script),
   )
 }
 
@@ -83,9 +86,22 @@ pub fn resume(
   db: pog.Connection,
   person_id: String,
   id: String,
-  start: domain.Start,
+  start: Option(domain.Start),
 ) -> Result(Bool, storage.Failure) {
-  changed(sql.resume_trigger(db, id, person_id, start.at, start.wall))
+  let #(at, wall) = case start {
+    Some(start) -> #(start.at, start.wall)
+    None -> #(0, 0)
+  }
+  changed(sql.resume_trigger(db, id, person_id, at, wall))
+}
+
+/// The check as it is stored.
+pub fn check(kind: String, header: String) -> domain.Check {
+  case kind {
+    "standard" -> domain.Standard
+    "signed" -> domain.Signed(header)
+    _ -> domain.Token(header)
+  }
 }
 
 /// Every trigger of everybody. Returns how many were running.

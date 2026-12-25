@@ -18,8 +18,8 @@ Sources: Omnara [sending-input.mdx](https://github.com/omnara-ai/omnara/blob/8e0
 | Mattermost direct messages | no | no | yes | — | — |
 | Slack | yes | yes | yes | — | — |
 | Microsoft Teams | no | yes | no | #299 | t_7d104cfd |
-| Telegram | no | no | no | #339 | t_6aeb7422 |
-| Discord | yes | no | no | #340 | t_63cbcd63 |
+| Telegram | no | no | yes | — | — |
+| Discord | yes | no | yes | — | — |
 | WhatsApp | no | no | no | #341 | t_3e4cbb18 |
 | Command-line client | yes | yes | no | #295 | t_d1a73e06 |
 | HTTP API with event stream and idempotent retries | yes | partial | yes | — | — |
@@ -90,7 +90,7 @@ Sources: Omnara [members.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a/
 |---|---|---|---|---|---|
 | Company sign-in (OIDC), revocation | yes | yes | yes | — | — |
 | Who may enter, admin page | yes | yes | partial | #223 | t_90033a53 |
-| Directory provisioning (SCIM, groups) | no | yes | no | #307 | t_9698fcd7 |
+| Directory provisioning (SCIM, groups) | yes | yes | no | — | — |
 | Teams and roles | yes | yes | yes | — | — |
 | Spend limits per person and team | partial | no | yes | — | — |
 | Spend and limits in web and API | yes | no | partial | #300 | t_dce39c06 |

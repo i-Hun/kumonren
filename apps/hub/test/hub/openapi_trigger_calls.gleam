@@ -3,8 +3,8 @@
 import gleam/http.{type Method, Delete, Get, Post, Put}
 import gleam/json.{type Json}
 import gleam/list
-import gleam/option.{None}
-import hub/context.{type Context}
+import gleam/option.{None, Some}
+import hub/context.{type Context, Context}
 import hub/openapi.{type Operation}
 import hub/openapi_calls
 import hub/openapi_key_calls
@@ -64,6 +64,20 @@ fn made(context: Context) -> String {
 fn index(of: Operation, context: Context) -> Nil {
   let request = call(Get, "")
   let _ = made(context)
+  let _ =
+    triggers.create(
+      context.db,
+      person_id: "local",
+      draft: triggers.draft(
+        None,
+        "Alarm",
+        "Look",
+        None,
+        triggers.event(triggers.standard),
+        None,
+      ),
+      now: 0,
+    )
   openapi_calls.covered(of, [
     ask(context, of, 200, request),
     ..openapi_key_calls.failures(of, context, request)
@@ -79,6 +93,20 @@ fn create(of: Operation, context: Context) -> Nil {
   let unknown = #("conversation", json.string(support.fresh("c")))
   let at = #("at", json.string("2030-01-01T09:00:00Z"))
   let refused = fn(fields) { with(context, 422, fields) }
+  let events = fn(check, header) {
+    #(
+      "event",
+      json.object([
+        #("check", json.string(check)),
+        #("header", json.string(header)),
+      ]),
+    )
+  }
+  let taking =
+    Context(
+      ..context,
+      event_secret: Some("a secret of the installation, long enough"),
+    )
   list.repeat(Nil, triggers.per_person)
   |> list.each(fn(_) {
     let _ = triggers.remove(context.db, person_id: "local", id: made(context))
@@ -91,6 +119,15 @@ fn create(of: Operation, context: Context) -> Nil {
         with(context, 200, [at]),
         with(context, 404, [at, missing]),
         with(context, 404, [at, unknown]),
+        with(context, 409, [at, #("script", json.string("df -h"))]),
+        with(support.with_sandboxes(context), 200, [
+          at,
+          #("script", json.string("df -h")),
+        ]),
+        with(support.with_sandboxes(context), 422, [
+          at,
+          #("script", json.string(" ")),
+        ]),
         refused([#("at", json.string("tomorrow"))]),
         refused([#("at", json.string("2020-01-01T09:00:00Z"))]),
         refused([
@@ -98,6 +135,13 @@ fn create(of: Operation, context: Context) -> Nil {
           #("zone", json.string("UTC")),
         ]),
         refused([#("cron", json.string("@daily"))]),
+        with(taking, 200, [events("signed", "x-signature")]),
+        with(taking, 422, [events("token", "X Token")]),
+        with(taking, 422, [events("md5", "x-token")]),
+        with(taking, 422, [events("standard", ""), at]),
+        with(Context(..context, event_secret: None), 409, [
+          events("standard", ""),
+        ]),
       ],
       openapi_key_calls.bad_bodies(of, context, request),
       openapi_key_calls.failures(of, context, request),

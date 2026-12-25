@@ -4,6 +4,7 @@
 //// that clock. An instant is seconds since 1970 in UTC.
 
 import gleam/bool
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
@@ -12,6 +13,9 @@ pub const name_limit = 100
 
 /// Leaves room in a message for the line that says which trigger sent it.
 pub const prompt_limit = 16_000
+
+/// Characters of a script.
+pub const script_limit = 4000
 
 /// How many a person has at once.
 pub const per_person = 100
@@ -28,6 +32,19 @@ pub type Plan {
   /// zone. A day of the month and a day of the week that are both given must
   /// both match.
   Cron(expression: String, zone: String)
+  /// Each time another program sends an event that passes this check.
+  Event(check: Check)
+}
+
+/// How a program shows that an event is its own. Header names are lower case.
+pub type Check {
+  /// The signature of Standard Webhooks, over the id, the time and the body.
+  Standard
+  /// The HMAC-SHA256 of the body in hex in this header, with or without
+  /// `sha256=` before it.
+  Signed(header: String)
+  /// The secret itself in this header.
+  Token(header: String)
 }
 
 /// What a person asks for.
@@ -42,6 +59,9 @@ pub type Draft {
     /// begins a new one.
     conversation: Option(String),
     plan: Plan,
+    /// A command that runs before the model. The model is called only when it
+    /// does not end with 0.
+    script: Option(String),
   )
 }
 
@@ -57,6 +77,8 @@ pub type Invalid {
   UnknownZone
   /// A single time that has passed, or an expression that never matches.
   NeverStarts
+  InvalidHeader
+  InvalidScript
 }
 
 /// The expression gives no next time, or cannot be read.
@@ -97,6 +119,13 @@ pub fn checked(draft: Draft) -> Result(Draft, Invalid) {
       || string.contains(draft.prompt, "\u{0}"),
     Error(InvalidPrompt),
   )
+  let script = option.unwrap(draft.script, "-")
+  use <- bool.guard(
+    string.trim(script) == ""
+      || string.length(script) > script_limit
+      || string.contains(script, "\u{0}"),
+    Error(InvalidScript),
+  )
   case draft.plan {
     Cron(expression:, ..) ->
       case string.length(expression) > expression_limit {
@@ -104,20 +133,38 @@ pub fn checked(draft: Draft) -> Result(Draft, Invalid) {
         False -> Ok(Draft(..draft, name:))
       }
     Once(_) -> Ok(Draft(..draft, name:))
+    Event(check:) ->
+      case check {
+        Standard -> Ok(Draft(..draft, name:))
+        Signed(header:) | Token(header:) ->
+          case is_header(header) {
+            True -> Ok(Draft(..draft, name:))
+            False -> Error(InvalidHeader)
+          }
+      }
   }
 }
 
-/// The first start after `after`. A single time starts only if it is still to
-/// come.
+/// A lower-case name, as the server gives the headers of a request.
+fn is_header(name: String) -> Bool {
+  let letters = "abcdefghijklmnopqrstuvwxyz0123456789-_"
+  name != ""
+  && string.length(name) <= 100
+  && list.all(string.to_graphemes(name), string.contains(letters, _))
+}
+
+/// The first start after `after`, none for a trigger that waits for events. A
+/// single time starts only if it is still to come.
 pub fn first(
   calendar: Calendar(failure),
   plan: Plan,
   after after: Int,
-) -> Result(Start, Unplanned(failure)) {
+) -> Result(Option(Start), Unplanned(failure)) {
   case plan {
+    Event(_) -> Ok(None)
     Once(at:) ->
       case at > after {
-        True -> Ok(Start(at:, wall: at))
+        True -> Ok(Some(Start(at:, wall: at)))
         False -> Error(Refused(NeverStarts))
       }
     Cron(expression:, zone:) -> {
@@ -125,7 +172,7 @@ pub fn first(
         calendar.known(zone) |> result.map_error(ClockFailed),
       )
       use <- bool.guard(!known, Error(Refused(UnknownZone)))
-      following(calendar, expression, zone, after)
+      following(calendar, expression, zone, after) |> result.map(Some)
     }
   }
 }
@@ -174,7 +221,7 @@ pub fn after_run(
   now: Int,
 ) -> Result(Option(Start), Unplanned(failure)) {
   case plan {
-    Once(_) -> Ok(None)
+    Once(_) | Event(_) -> Ok(None)
     Cron(expression:, zone:) ->
       following(calendar, expression, zone, now) |> result.map(Some)
   }

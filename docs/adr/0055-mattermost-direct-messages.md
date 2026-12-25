@@ -18,7 +18,7 @@ The hub asks the REST API v4 every two seconds with the token of a bot. It reads
 - A waiting message stops its channel, so the order stays, and the bot says the reason once. Only `link <code>` passes. A message that is deleted in Mattermost does not start.
 - The answer, the private draft, a stop, a failure and a confirmation card go back to that channel, only while the account is linked to the same active person. A card is answered with `approve <code>` or `deny <code>`; the first answer on either surface wins.
 - The files of a post are attached to the message, and the files that the agent hands over follow the answer ([ADR-0058](0058-files-of-a-conversation.md)). A post whose file cannot be kept is refused, and one whose file Mattermost does not give waits until it is five minutes old. The files of an answer are posted in one attempt: the bot names what did not get there, and it stays in the conversation.
-- `stop` stops what runs in the conversation `mattermost`. Slack is the same bot ([ADR-0086](0086-slack-direct-messages.md)).
+- `stop` stops what runs in the conversation `mattermost`. Slack ([ADR-0086](0086-slack-direct-messages.md)), Telegram ([ADR-0093](0093-telegram-direct-messages.md)) and Discord ([ADR-0097](0097-discord-direct-messages.md)) are the same bot.
 - Text of the model is posted in code blocks, so no link or image in it is fetched.
 
 ## Alternatives

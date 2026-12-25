@@ -191,6 +191,7 @@ pub fn with_a_company_the_api_conversation_is_still_the_local_users_test() -> Ni
       company: Some(company.Company(
         settings:,
         door: people.Everybody(first_administrator: None),
+        scim: None,
       )),
     )
   let meter = context.build(db, config, Some(provider)).meter

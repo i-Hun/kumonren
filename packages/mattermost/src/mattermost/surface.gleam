@@ -6,12 +6,16 @@ import gleam/string
 pub type Surface {
   Mattermost
   Slack
+  Telegram
+  Discord
 }
 
 pub fn name(surface: Surface) -> String {
   case surface {
     Mattermost -> "Mattermost"
     Slack -> "Slack"
+    Telegram -> "Telegram"
+    Discord -> "Discord"
   }
 }
 
@@ -21,13 +25,15 @@ pub fn conversation(surface: Surface) -> String {
   case surface {
     Mattermost -> "mattermost"
     Slack -> "slack"
+    Telegram -> "telegram"
+    Discord -> "discord"
   }
 }
 
 /// A warning in bold.
 pub fn strong(surface: Surface, text: String) -> String {
   case surface {
-    Mattermost -> "**" <> text <> "**"
+    Mattermost | Telegram | Discord -> "**" <> text <> "**"
     Slack -> "*" <> text <> "*"
   }
 }
@@ -38,8 +44,9 @@ pub fn code_block(surface: Surface, text: String) -> String {
   case surface {
     // The fence is longer than any run of backticks inside.
     Mattermost -> fenced(text, string.repeat("`", longer_than(text, "```")))
-    // Slack ends a block at any three backticks, so none may stand together.
-    Slack ->
+    // Slack and Discord end a block at any three backticks, so none may stand
+    // together. The blocks of Telegram are read back from the fences likewise.
+    Slack | Telegram | Discord ->
       case string.contains(text, "```") {
         True -> fenced(string.replace(text, "`", "`\u{200B}"), "```")
         False -> fenced(text, "```")

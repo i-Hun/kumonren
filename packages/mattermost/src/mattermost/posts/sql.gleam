@@ -8,7 +8,7 @@ import gleam/dynamic/decode
 import gleam/option.{type Option}
 import pog
 
-/// A post with nothing left to do. What Slack delivered of it is not needed now.
+/// A post with nothing left to do. What the chat delivered of it is not needed now.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -21,8 +21,8 @@ pub fn add_handled(
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
-  "-- A post with nothing left to do. What Slack delivered of it is not needed now.
-with forgotten as (delete from mattermost.slack_post where post_id = $1)
+  "-- A post with nothing left to do. What the chat delivered of it is not needed now.
+with forgotten as (delete from mattermost.delivered_post where post_id = $1)
 insert into mattermost.post (post_id, channel_id, mattermost_user_id, done_at)
 values ($1, $2, $3, clock_timestamp())
 on conflict (post_id) do nothing;
@@ -52,7 +52,7 @@ pub fn add_message(
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- A post that became a message and waits for its result.
-with forgotten as (delete from mattermost.slack_post where post_id = $1)
+with forgotten as (delete from mattermost.delivered_post where post_id = $1)
 insert into mattermost.post
   (post_id, channel_id, mattermost_user_id, person_id, session_id, sequence)
 values ($1, $2, $3, $4, $5, $6)
@@ -65,6 +65,50 @@ on conflict (post_id) do nothing;
   |> pog.parameter(pog.text(arg_4))
   |> pog.parameter(pog.text(arg_5))
   |> pog.parameter(pog.int(arg_6))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `ask_again` query
+/// defined in `./src/mattermost/posts/sql/ask_again.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type AskAgainRow {
+  AskAgainRow(channel_id: String, since_ms: Int)
+}
+
+/// The channels that were read, and from when on each is asked for what was
+/// written while nothing was delivered: from a minute before the last message
+/// that was read, and never more than a day back.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn ask_again(
+  db: pog.Connection,
+) -> Result(pog.Returned(AskAgainRow), pog.QueryError) {
+  let decoder = {
+    use channel_id <- decode.field(0, decode.string)
+    use since_ms <- decode.field(1, decode.int)
+    decode.success(AskAgainRow(channel_id:, since_ms:))
+  }
+
+  "-- The channels that were read, and from when on each is asked for what was
+-- written while nothing was delivered: from a minute before the last message
+-- that was read, and never more than a day back.
+select
+  channel_id,
+  coalesce(
+    greatest(
+      cursor_ms - 60000,
+      (extract(epoch from clock_timestamp()) * 1000)::bigint - 86400000),
+    0) as since_ms
+from mattermost.channel
+order by cursor_ms desc;
+"
+  |> pog.query
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

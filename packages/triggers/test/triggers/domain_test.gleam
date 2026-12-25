@@ -1,4 +1,6 @@
 import gleam/option.{None, Some}
+import gleam/result
+import gleam/string
 import triggers/domain.{Calendar, Cron, Draft, Once, Start}
 
 /// Hourly wall times, on a clock that skips hour 2 and shows hour 3 then.
@@ -22,7 +24,7 @@ fn calendar() -> domain.Calendar(Nil) {
 }
 
 fn draft(name: String, prompt: String, plan: domain.Plan) -> domain.Draft {
-  Draft(team: None, name:, prompt:, conversation: None, plan:)
+  Draft(team: None, name:, prompt:, conversation: None, plan:, script: None)
 }
 
 pub fn a_draft_needs_a_name_and_a_prompt_test() -> Nil {
@@ -37,7 +39,8 @@ pub fn a_draft_needs_a_name_and_a_prompt_test() -> Nil {
 }
 
 pub fn a_single_time_has_to_be_still_to_come_test() -> Nil {
-  assert domain.first(calendar(), Once(100), after: 99) == Ok(Start(100, 100))
+  assert domain.first(calendar(), Once(100), after: 99)
+    == Ok(Some(Start(100, 100)))
   assert domain.first(calendar(), Once(100), after: 100)
     == Error(domain.Refused(domain.NeverStarts))
 }
@@ -69,4 +72,16 @@ pub fn a_wall_time_that_is_not_later_is_passed_over_test() -> Nil {
     })
   assert domain.following(jumped, "hourly", "UTC", 10_800)
     == Ok(Start(18_000, 18_000))
+}
+
+pub fn a_script_is_some_text_of_a_bounded_length_test() -> Nil {
+  let with = fn(script) {
+    let base = draft("Report", "Do it", Once(10))
+    domain.checked(domain.Draft(..base, script: Some(script)))
+    |> result.replace(Nil)
+  }
+  assert with("df -h") == Ok(Nil)
+  assert with("  ") == Error(domain.InvalidScript)
+  assert with(string.repeat("a", domain.script_limit + 1))
+    == Error(domain.InvalidScript)
 }

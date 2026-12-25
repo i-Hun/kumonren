@@ -24,9 +24,9 @@ Parts marked *planned* do not exist yet. The [roadmap](ROADMAP.md) says when the
 
 - **Hub.** The only writer to PostgreSQL. It decides what is allowed and records what happened. One copy runs; a standby comes later.
 - **Engine**. Runs the agent loop and keeps nothing important. When a claim expires, another engine takes the turn over. It continues from the records of the hub. Every step is written to the history there before the next one, in the transaction that checks the claim, so an engine that lost the turn writes nothing. A finished step is not repeated: a saved model answer comes back without another provider call, and the charge is recorded once. A tool call that started and has no result is not run again: the model is told that its outcome is unknown. The engine has no database access.
-- **Sandbox**. A container for the model's commands. It has no keys and reaches only [the hosts that the operator lists](adr/0050-sandbox-egress.md), none at first. On Docker [OpenShell](adr/0045-openshell-sandbox.md) runs it, on Kubernetes it is [a pod of its own](adr/0046-kubernetes-sandbox-pod-per-agent.md).
+- **Sandbox**. A container for the model's commands. It has no keys and reaches only [listed hosts](adr/0083-sandbox-hosts-per-team.md), none at first. On Docker [OpenShell](adr/0045-openshell-sandbox.md) runs it, on Kubernetes it is [a pod of its own](adr/0046-kubernetes-sandbox-pod-per-agent.md).
 - **Launcher**. A small service: start, stop, remove, status, one command. Only it talks to OpenShell, which owns the Docker socket, or creates pods in Kubernetes, and it starts only the approved image.
-- **Gateway**. agentgateway is the single exit for calls of MCP servers and, *planned*, for models: it checks the hub token and asks the hub about each. Behind it LiteLLM holds provider keys. Money stays in the hub ([ADR-0042](adr/0042-models-through-agentgateway-and-litellm.md)).
+- **Gateway**. agentgateway is the single exit for calls of MCP servers: it checks the hub token and asks the hub about each. For models it may stand before LiteLLM, which holds provider keys ([ADR-0096](adr/0096-second-key-and-reasoning-effort.md)). Money stays in the hub ([ADR-0042](adr/0042-models-through-agentgateway-and-litellm.md)).
 
 **Stop.** A person may stop a turn before it ends; from then on it can get no answer. The engine learns of it at its next request or renewal, which comes within five seconds, interrupts its model call, summary or tool and confirms. The hub ends a turn without an engine at once, and one with a silent engine when the claim expires. A model request that was already sent is paid at its true price. If a command may still run or the turn started [a background process](adr/0096-background-processes.md), the engine stops the sandbox, waiting up to 30 seconds. Files remain. If the engine dies, the command may run until its timeout (at most ten minutes for bash).
 
@@ -45,14 +45,14 @@ Run `gleam export erlang-shipment` in `apps/engine`, then `python3 test/scenario
 | Model | Tools | A proposal, never a permission |
 | Engine | Launcher | A sandbox key and the signed turn token, never the administrator token |
 | Launcher | Hub | `LAUNCHER_TOKEN` to [admit and finish sandbox operations](adr/0041-launcher-and-volumes.md#turn-access-and-recovery) |
-| Sandbox | Anything | Nothing by default. Hosts on the list of the operator, through a proxy |
+| Sandbox | Anything | Nothing by default. Listed hosts, narrowed per team, through a proxy |
 | Tool result, page, file | Model | Data that may be hostile; it can never widen rights |
 
 Personal fields are removed where data enters the model request, not in the answer. Once a provider has the data, a check of the answer protects nothing.
 
 ## Sign-in
 
-Company sign-in uses OIDC ([ADR-0081](adr/0081-one-provider-and-what-it-is-asked.md): `KUMONREN_OIDC_*`, `KUMONREN_GRANT_SECRET`, Helm `hub.signIn`). With `KUMONREN_ADMISSION=approval` newcomers wait for an administrator. Without a provider the browser takes `KUMONREN_TOKEN`. The browser holds a random secret, the database its digest. Sessions, provider checks and [work without a browser](adr/0022-background-start-check-and-revocation.md#work-without-a-browser-built-2026-12-24): [ADR-0022](adr/0022-background-start-check-and-revocation.md#browser-sessions-built-2026-12-23). People see only their own conversations ([ADR-0054](adr/0054-rights-of-a-person.md)).
+Company sign-in uses OIDC ([ADR-0081](adr/0081-one-provider-and-what-it-is-asked.md): `KUMONREN_OIDC_*`, `KUMONREN_GRANT_SECRET`, Helm `hub.signIn`). With `KUMONREN_ADMISSION=approval` newcomers wait for an administrator. SCIM directory: [ADR-0091](adr/0091-company-directory.md). Without a provider the browser takes `KUMONREN_TOKEN`. The browser holds a random secret, the database its digest. Sessions, provider checks and [work without a browser](adr/0022-background-start-check-and-revocation.md#work-without-a-browser-built-2026-12-24): [ADR-0022](adr/0022-background-start-check-and-revocation.md#browser-sessions-built-2026-12-23). People see only their own conversations ([ADR-0054](adr/0054-rights-of-a-person.md)).
 
 ## Agent loop
 
@@ -75,7 +75,7 @@ Approvals: [ADR-0051](adr/0051-held-call-continues-once.md).
 
 **Context.** Each model request carries earlier successful exchanges. An exchange includes the opening question, its read corrections in order and the checked answer. Nothing else from earlier turns enters; full journals stay.
 
-A large tool result is shortened in the working copy; the model reads it back in parts and, with `edit_result`, may remove, shorten or retell it. A long copy gets older work summarised, a paid request. The [session summary](adr/0014-kumonren-engine.md#conversation) carries forward. A context that cannot fit ends the turn with `context_too_large`, and nothing is sent. `KUMONREN_CONTEXT_TOKENS` limits it, counting a byte as a token, above real counts.
+A large tool result is shortened in the working copy; the model reads it back in parts and, with `edit_result`, may remove, shorten or retell it. A long copy gets older work summarised, [keeping people's words](adr/0014-kumonren-engine.md#conversation), a paid request. The [session summary](adr/0014-kumonren-engine.md#conversation) carries forward. A context that cannot fit ends the turn with `context_too_large`, and nothing is sent. `KUMONREN_CONTEXT_TOKENS` limits it, counting a byte as a token, above real counts.
 
 **Two profiles.** Required `KUMONREN_MODEL_PROFILE`: `free` for strong models, `guided` for weaker or local ones. It changes no right or limit. The comparison agent keeps prompt and tools; shortening and summaries still follow the profile. Upgrade the hub first. Finish running turns before upgrading or switching.
 

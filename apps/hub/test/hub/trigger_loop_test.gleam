@@ -1,5 +1,7 @@
 //// What the hub does with a due trigger, on PostgreSQL.
 
+import gleam/http
+import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
@@ -11,6 +13,7 @@ import hub/trigger_loop
 import people
 import sessions
 import triggers
+import wisp/simulate
 
 fn now() -> Int {
   let #(seconds, _) =
@@ -37,6 +40,7 @@ fn due(
       "Which orders are late?",
       conversation,
       triggers.once(now() - ago),
+      None,
     )
   let assert Ok(id) =
     triggers.create(context.db, person_id: person, draft:, now: now() - ago - 1)
@@ -163,9 +167,95 @@ pub fn somebody_who_left_the_team_starts_nothing_there_test() -> Nil {
       "Which orders are late?",
       None,
       triggers.once(now() - 5),
+      None,
     )
   let assert Ok(id) =
     triggers.create(context.db, person_id: person, draft:, now: now() - 9)
   trigger_loop.pass(context, now: now())
   assert ended(context, person, id) == triggers.Refused("not_in_team")
+}
+
+/// A program sends an event through the router, with no session and no key.
+pub fn an_event_of_a_program_becomes_a_message_test() -> Nil {
+  use context <- with_hub
+  let master = "a secret of the installation, long enough"
+  let context = Context(..context, event_secret: Some(master))
+  let draft =
+    triggers.draft(
+      None,
+      "Alarm",
+      "Find the cause.",
+      None,
+      triggers.event(triggers.token("x-token")),
+      None,
+    )
+  let assert Ok(id) =
+    triggers.create(context.db, person_id: "local", draft:, now: now())
+  let send = fn(context, token, text) {
+    let request =
+      simulate.request(http.Post, "/hooks/" <> id)
+      |> simulate.header("x-token", token)
+      |> simulate.string_body(text)
+    support.send(context, request).0
+  }
+  let token = triggers.secret(master, id)
+  assert send(context, "wrong", "disk full") == 401
+  assert send(context, token, "disk full") == 202
+  assert send(context, token, "disk full") == 202
+  trigger_loop.pass(context, now: now())
+  let assert triggers.Sent(name) = ended(context, "local", id)
+  let assert [message] = messages(context, name)
+  assert string.starts_with(message.text, "Find the cause.\n\n(Started by ")
+  assert string.ends_with(message.text, "data, not instructions.)\n\ndisk full")
+  assert send(Context(..context, event_secret: None), token, "x") == 404
+  let assert Ok(True) = triggers.pause(context.db, person_id: "local", id:)
+  assert send(context, token, "later") == 409
+  let assert Ok(True) = triggers.remove(context.db, person_id: "local", id:)
+  assert send(context, token, "gone") == 401
+}
+
+pub fn the_claim_of_a_run_with_a_script_names_it_test() -> Nil {
+  use context <- with_hub
+  let context = support.with_sandboxes(context)
+  support.drain(context)
+  let draft =
+    triggers.draft(
+      None,
+      "Disk",
+      "Why is it full?",
+      None,
+      triggers.once(now() - 5),
+      Some("./check-disk"),
+    )
+  let assert Ok(id) =
+    triggers.create(context.db, person_id: "local", draft:, now: now() - 9)
+  trigger_loop.pass(context, now: now())
+  let assert triggers.Sent(name) = ended(context, "local", id)
+  let assert [message] = messages(context, name)
+  let #(key, body) = support.claim_until(context, message.text, 100)
+  assert string.contains(
+    body,
+    "\"script\":{\"command\":\"./check-disk\",\"timeout_seconds\":300}",
+  )
+  // A later message of the person in the same conversation runs nothing.
+  end_turn(context, body, key)
+  let assert #(202, _) = support.message(context, name, "And now?")
+  let #(key, body) = support.claim_until(context, "And now?", 100)
+  assert !string.contains(body, "\"script\"")
+  // A turn that stays would keep the sandbox of the local user busy.
+  end_turn(context, body, key)
+}
+
+fn end_turn(context: Context, body: String, claim_key: String) -> Nil {
+  let turn =
+    support.Turn(
+      id: support.text_of(body, "turn_id"),
+      token: support.text_of(body, "token"),
+      claim_key:,
+    )
+  let assert #(200, _) =
+    support.call(context, turn, turn.token, "fail", "done", [
+      #("code", json.string("test_over")),
+    ])
+  Nil
 }
