@@ -6,11 +6,15 @@ import pog
 import registry
 import registry/db
 
+type Decision {
+  ChangedMind
+}
+
 pub fn the_caller_decides_whether_it_counts_test() -> Nil {
   use db <- db.with_db
   let store = registry.postgres(db)
   let record = db.fresh()
-  let work = fn(end: Result(Nil, String)) {
+  let work = fn(end: Result(Nil, Decision)) {
     pog.transaction(db, fn(tx) {
       let inside = registry.in_transaction(tx)
       db.publish(inside, record, 1, "a")
@@ -19,8 +23,8 @@ pub fn the_caller_decides_whether_it_counts_test() -> Nil {
       end
     })
   }
-  assert work(Error("changed my mind"))
-    == Error(pog.TransactionRolledBack("changed my mind"))
+  assert work(Error(ChangedMind))
+    == Error(pog.TransactionRolledBack(ChangedMind))
   assert registry.read_history(store, scopes: [record.scope], record:)
     == Error(registry.NotFound)
   assert work(Ok(Nil)) == Ok(Nil)

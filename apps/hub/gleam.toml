@@ -5,6 +5,7 @@ licences = ["Apache-2.0"]
 
 [dependencies]
 agent_loop = { path = "../../packages/agent_loop" }
+api_keys = { path = "../../packages/api_keys" }
 approvals = { path = "../../packages/approvals" }
 argv = ">= 1.1.0 and < 2.0.0"
 audit = { path = "../../packages/audit" }

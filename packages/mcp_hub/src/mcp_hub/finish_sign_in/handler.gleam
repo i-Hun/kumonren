@@ -3,6 +3,7 @@
 
 import gleam/bool
 import gleam/crypto
+import gleam/list
 import gleam/option
 import gleam/result
 import mcp_hub/offered
@@ -18,6 +19,8 @@ pub type Command {
     server: String,
     person: String,
     redirect_uri: String,
+    /// The person pressed a button for it, and did not only sign in to the hub.
+    chosen: Bool,
     attempt: Attempt,
     state: String,
     code: String,
@@ -25,7 +28,8 @@ pub type Command {
 }
 
 pub type Refusal {
-  /// Begun by somebody else, or the server has changed or is gone since.
+  /// Begun by somebody else, or the server has changed or is gone since, or the
+  /// person left it meanwhile and has not chosen it again.
   NotYours
   Provider(ports.ProviderError)
   NotSealed
@@ -46,6 +50,11 @@ pub fn handle(
   let expected = sign_in.state(attempt, name, person, server.url, provider)
   use <- bool.guard(
     !crypto.secure_compare(<<state:utf8>>, <<expected:utf8>>),
+    Error(NotYours),
+  )
+  use left <- result.try(keys.left(person) |> result.map_error(Store))
+  use <- bool.guard(
+    !command.chosen && list.contains(left, name),
     Error(NotYours),
   )
   use #(grant, seconds) <- result.try(

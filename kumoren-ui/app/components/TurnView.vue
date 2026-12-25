@@ -14,6 +14,12 @@ defineProps<{
   <p v-if="liveText" class="text-base wrap-anywhere whitespace-pre-wrap">{{ liveText }}</p>
   <template v-if="turn.state === 'waiting'">
     <ApprovalCard v-if="turn.approval" :approval="turn.approval" :turn-id="turn.turn_id" />
+    <QuestionCard
+      v-else-if="turn.question"
+      :key="turn.question.id"
+      :question="turn.question"
+      :turn-id="turn.turn_id"
+    />
     <p v-else-if="turn.looks_again_at" class="text-muted">
       Nothing to do for you: the plan looks again at
       <time :datetime="turn.looks_again_at">{{ clock(turn.looks_again_at) }}</time>.

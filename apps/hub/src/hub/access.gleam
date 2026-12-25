@@ -20,6 +20,7 @@ import gleam/result
 import gleam/string
 import hub/access_record
 import hub/context.{type Context, type Sandbox}
+import hub/key_session
 import hub/person_answers
 import hub/record
 import hub/reply
@@ -154,35 +155,39 @@ pub fn require_team_conversation(
   |> answer(context, person, next)
 }
 
-/// Their own turn, they have not left and, for a team, are still a member. A plain answer, because the event
-/// stream has a response type of its own. An `Error` says that nobody knows now.
+/// Their own turn, and they may still work there. An `Error`: nobody knows now.
 pub fn may_read_turn(
   context: Context,
   person: Person,
   turn_id: String,
 ) -> Result(Bool, Nil) {
-  case audit.events_after(context.journal, turn_id:, after: 0) {
-    Ok(page) ->
-      case session_of(page.events) {
-        Ok(session_id) -> {
-          use owner <- result.try(
-            owner(context, session_id)
-            |> result.map_error(person_answers.log_rights),
-          )
-          case owner == person.id {
-            True ->
-              case may_go_on(context, session_id, owner) {
-                Ok(Nil) -> Ok(True)
-                Error(NotActive) -> Ok(False)
-                Error(Unknown) -> Error(Nil)
-              }
-            False -> Ok(False)
+  use found <- result.try(session_of_turn(context, turn_id))
+  case found {
+    None -> Ok(False)
+    Some(session_id) -> {
+      use owner <- result.try(owner_of(context, session_id))
+      case owner == person.id {
+        True ->
+          case may_go_on(context, session_id, owner) {
+            Ok(Nil) -> Ok(True)
+            Error(NotActive) | Error(KeyEnded) -> Ok(False)
+            Error(Unknown) -> Error(Nil)
           }
-        }
-        // Every turn begins with the event that names its session.
-        Error(Nil) -> Ok(False)
+        False -> Ok(False)
       }
-    Error(audit.UnknownTurn) | Error(audit.UnknownSequence) -> Ok(False)
+    }
+  }
+}
+
+/// `None` when there is no such turn.
+pub fn session_of_turn(
+  context: Context,
+  turn_id: String,
+) -> Result(Option(String), Nil) {
+  case audit.events_after(context.journal, turn_id:, after: 0) {
+    // Every turn begins with the event that names its session.
+    Ok(page) -> Ok(option.from_result(session_of(page.events)))
+    Error(audit.UnknownTurn) | Error(audit.UnknownSequence) -> Ok(None)
     Error(audit.TryAgain) -> Error(Nil)
     Error(audit.Failed(detail:)) -> {
       wisp.log_error("audit: " <> detail)
@@ -207,13 +212,14 @@ pub fn owner_of(context: Context, session_id: String) -> Result(String, Nil) {
 /// Why no engine may work for the person of a session.
 pub type Obstacle {
   NotActive
+  KeyEnded
   /// Nobody knows now.
   Unknown
 }
 
-/// Asked at every step of a turn. The person may be gone since they asked, or
-/// may have left the team of the session. A refusal is recorded here; a
-/// permission is recorded once, by `may_start_work`.
+/// Asked at every step of a turn. The person may be gone since they asked, may
+/// have left the team of the session or have revoked the key of the program that
+/// asked. A refusal is recorded here; a permission once, by `may_start_work`.
 pub fn may_work(context: Context, session_id: String) -> Result(Nil, Obstacle) {
   work(context, session_id) |> result.replace(Nil)
 }
@@ -235,18 +241,17 @@ pub fn may_start_work(
 /// The owner of the session, when an engine may work for them.
 fn work(context: Context, session_id: String) -> Result(String, Obstacle) {
   use owner <- result.try(
-    owner(context, session_id)
-    |> result.map_error(fn(refusal) {
-      person_answers.log_rights(refusal)
-      Unknown
-    }),
+    owner_of(context, session_id) |> result.replace_error(Unknown),
   )
-  case may_go_on(context, session_id, owner) {
+  let may = {
+    use Nil <- result.try(may_go_on(context, session_id, owner))
+    key_session.works(context, session_id, ended: KeyEnded, unknown: Unknown)
+  }
+  case may {
     Ok(Nil) -> Ok(owner)
-    Error(NotActive) -> {
-      let entry = access_record.work(owner, session_id, audit.Denied)
-      record.keep(context, entry)
-      Error(NotActive)
+    Error(NotActive as reason) | Error(KeyEnded as reason) -> {
+      record.keep(context, access_record.work(owner, session_id, audit.Denied))
+      Error(reason)
     }
     Error(Unknown) -> Error(Unknown)
   }
@@ -305,11 +310,9 @@ fn is_active(context: Context, person_id: String) -> Result(Bool, Nil) {
 }
 
 /// A key opens all files of a sandbox, so a turn gets one only for the sandbox
-/// of the owner of its session, and a turn of a team only for its own. The
-/// stored name may be another one: an old hub wrote the one of the local user.
-/// The empty name is no sandbox: a person's own agent works without one too, the
-/// agent of a team does not. While the disk of the person is busy, a turn of
-/// theirs has a sandbox of its own as well.
+/// of its owner or, in a team and while the disk of the person is busy, for its
+/// own. An old hub may have stored the name of the local user. The empty name is
+/// no sandbox: only a person's own agent works without one.
 pub fn is_own_sandbox(
   context: Context,
   session_id: String,
