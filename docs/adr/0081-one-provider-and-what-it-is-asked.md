@@ -1,4 +1,4 @@
-# ADR-0079: One provider, and what it is asked
+# ADR-0081: One provider, and what it is asked
 
 Status: proposed 2026-12-25, together with its code. The owner asked to support other ways to sign in; this page says how. Builds on [ADR-0022](0022-background-start-check-and-revocation.md).
 
