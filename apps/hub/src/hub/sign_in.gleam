@@ -12,6 +12,7 @@ import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import hub/attempt_cookie
+import hub/connect_run
 import hub/context.{type Context}
 import hub/cookies
 import hub/pages
@@ -193,6 +194,7 @@ fn finish_sign_in(
   case outcome {
     Ok(signed_in) ->
       after_sign_in(request, ctx, home, signed_in.person.id)
+      |> connect_run.begin(request, ctx, home)
       |> cookies.keep_session(request, ctx, signed_in.cookie)
     Error(refusal) -> {
       case refusal {
@@ -220,16 +222,18 @@ fn after_sign_in(
   home: attempt_cookie.Home,
   person: String,
 ) -> Response {
-  let done = fn() { go_home(request, home) }
+  let done = fn() {
+    let accounts = connect_run.is_possible(ctx)
+    lead(request, connect_run.after(accounts, home))
+  }
   use <- bool.lazy_guard(option.is_none(ctx.mattermost), done)
   let background = people.background(ctx.people, ctx.company)
   ask_for_grant(request, background, person, home, background.silent_grant_url)
   |> result.lazy_unwrap(done)
 }
 
-fn go_home(request: Request, home: attempt_cookie.Home) -> Response {
-  wisp.redirect(attempt_cookie.first_page(home))
-  |> attempt_cookie.forget(request)
+fn lead(request: Request, address: String) -> Response {
+  wisp.redirect(address) |> attempt_cookie.forget(request)
 }
 
 /// Leads to the provider, unless the person has a grant or withdrew it.
@@ -255,14 +259,21 @@ fn begin_grant(request: Request, ctx: Context) -> Response {
   use <- wisp.require_method(request, Get)
   use visit <- require_visit(request, ctx)
   let background = people.background(ctx.people, ctx.company)
+  // The page that the person chose this on, where they return.
+  let #(home, page) = case list.key_find(wisp.get_query(request), "to") {
+    Ok("app") -> #(attempt_cookie.AwayPage, "/app/background")
+    Ok(_) | Error(Nil) -> #(attempt_cookie.OldPages, "/background")
+  }
   ask_for_grant(
     request,
     background,
     visit.person.id,
-    attempt_cookie.OldPages,
+    home,
     background.grant_url,
   )
-  |> result.lazy_unwrap(fn() { wisp.redirect("/background") })
+  |> result.lazy_unwrap(fn() { wisp.redirect(page) })
+  // The way back ends at the first page.
+  |> connect_run.clear(request, ctx)
 }
 
 /// The person is signed in, whatever became of the grant.
@@ -286,7 +297,9 @@ fn finish_grant(
     )
   }
   let _ = result.map_error(kept, log_grant)
-  go_home(request, home)
+  // There is no run when the person asked for the grant alone.
+  let accounts = connect_run.read(request, ctx) |> result.is_ok
+  lead(request, connect_run.after(accounts, home))
 }
 
 fn log_grant(refusal: people.Refusal) -> Nil {

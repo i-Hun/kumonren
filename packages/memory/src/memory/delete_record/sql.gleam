@@ -7,22 +7,26 @@
 import gleam/dynamic/decode
 import pog
 
-/// Runs the `delete_record` query
-/// defined in `./src/memory/delete_record/sql/delete_record.sql`.
+/// The id of a record that an agent wrote is kept: it is not written again.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub fn delete_record(
   db: pog.Connection,
-  arg_1: String,
+  record_id: String,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
-  "delete from memory.record where record_id = $1;
+  "-- The id of a record that an agent wrote is kept: it is not written again.
+with gone as (
+  delete from memory.record where record_id = $1 returning record_id, turn_id
+)
+insert into memory.deleted_record (record_id)
+select record_id from gone where turn_id is not null;
 "
   |> pog.query
-  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(record_id))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

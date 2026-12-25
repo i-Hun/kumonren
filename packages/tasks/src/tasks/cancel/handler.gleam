@@ -5,6 +5,7 @@ import tasks/checks
 import tasks/domain
 import tasks/ports
 
+/// A repeat is no error. A task that is done cannot be cancelled.
 pub fn handle(
   store: ports.Store,
   board_id: String,

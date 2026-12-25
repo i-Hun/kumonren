@@ -6,8 +6,10 @@ import gleam/erlang/process
 import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
-import images.{Image, Kept}
+import gleam/result
+import images.{type Kept, type Refusal, Image, Kept}
 import images/sql
+import objects.{type Bucket}
 import pog
 import storage
 
@@ -31,42 +33,84 @@ fn gif(number: Int) -> BitArray {
   <<"GIF89a":utf8, number:32, bytes:bits>>
 }
 
+fn keep(
+  db: pog.Connection,
+  bucket: Bucket,
+  turn_id: String,
+  content: BitArray,
+) -> Result(Kept, Refusal) {
+  use uploaded <- result.try(images.upload(db, bucket, turn_id:, content:))
+  images.keep(db, uploaded)
+}
+
 pub fn an_image_comes_back_byte_for_byte_and_is_kept_once_test() -> Nil {
   use db <- with_db
+  let bucket = objects.in_memory()
   let turn_id = fresh_turn()
   let content = gif(1)
   let assert Ok(Kept(sha256:, media_type: "image/gif") as kept) =
-    images.keep(db, turn_id:, content:)
-  assert images.keep(db, turn_id:, content:) == Ok(kept)
-  assert images.find(db, turn_id:, sha256:)
+    keep(db, bucket, turn_id, content)
+  assert keep(db, bucket, turn_id, content) == Ok(kept)
+  let assert Ok([_]) = bucket.list("")
+  assert images.find(db, bucket, turn_id:, sha256:)
     == Ok(Some(Image("image/gif", content)))
 }
 
 pub fn an_image_of_another_turn_is_unknown_test() -> Nil {
   use db <- with_db
-  let assert Ok(Kept(sha256:, ..)) =
-    images.keep(db, turn_id: fresh_turn(), content: gif(1))
-  assert images.find(db, turn_id: fresh_turn(), sha256:) == Ok(None)
+  let bucket = objects.in_memory()
+  let assert Ok(Kept(sha256:, ..)) = keep(db, bucket, fresh_turn(), gif(1))
+  assert images.find(db, bucket, turn_id: fresh_turn(), sha256:) == Ok(None)
 }
 
 pub fn a_turn_keeps_a_limited_number_test() -> Nil {
   use db <- with_db
+  let bucket = objects.in_memory()
   let turn_id = fresh_turn()
+  // The first look lets it pass, the turn is full before the second one.
+  let assert Ok(late) = images.upload(db, bucket, turn_id:, content: gif(-1))
   list.repeat(Nil, images.turn_limit)
   |> list.index_map(fn(_, index) {
-    let assert Ok(_) = images.keep(db, turn_id:, content: gif(index))
+    let assert Ok(_) = keep(db, bucket, turn_id, gif(index))
   })
-  assert images.keep(db, turn_id:, content: gif(-1)) == Error(images.TooMany)
-  let assert Ok(_) = images.keep(db, turn_id:, content: gif(0))
-  let assert Ok(_) = images.keep(db, turn_id: fresh_turn(), content: gif(-1))
+  assert images.keep(db, late) == Error(images.TooMany)
+  assert keep(db, bucket, turn_id, gif(-1)) == Error(images.TooMany)
+  let assert Ok(_) = keep(db, bucket, turn_id, gif(0))
+  let assert Ok(_) = keep(db, bucket, fresh_turn(), gif(-1))
   Nil
 }
 
 pub fn a_kept_image_never_changes_test() -> Nil {
   use db <- with_db
   let turn_id = fresh_turn()
-  let assert Ok(_) = images.keep(db, turn_id:, content: gif(1))
+  let assert Ok(_) = keep(db, objects.in_memory(), turn_id, gif(1))
   let assert Error(_) = sql.change_image(db, turn_id)
-  let assert Error(_) = sql.delete_image(db, turn_id)
+  Nil
+}
+
+pub fn a_forgotten_turn_leaves_nothing_test() -> Nil {
+  use db <- with_db
+  let bucket = objects.in_memory()
+  let turn_id = fresh_turn()
+  let other = fresh_turn()
+  let assert Ok(Kept(sha256:, ..)) = keep(db, bucket, turn_id, gif(1))
+  let assert Ok(_) = keep(db, bucket, turn_id, gif(2))
+  let assert Ok(_) = keep(db, bucket, other, gif(1))
+  let assert Ok(turns) = images.turns(db)
+  assert list.contains(turns, turn_id)
+  let assert Ok(names) = bucket.list("")
+  let assert Ok(kept) = images.object_names(db)
+  assert list.all(names, list.contains(kept, _))
+
+  assert images.forget(db, turn_id:) == Ok(2)
+  assert images.forget(db, turn_id:) == Ok(0)
+  assert images.find(db, bucket, turn_id:, sha256:) == Ok(None)
+  let assert Ok(turns) = images.turns(db)
+  assert !list.contains(turns, turn_id)
+  // The bytes go too, and the other turn keeps its own.
+  process.sleep(1100)
+  let assert Ok(_) = objects.sweep(db, bucket, older_than_seconds: 1)
+  let assert Ok([_]) = bucket.list("")
+  let assert Ok(Some(_)) = images.find(db, bucket, turn_id: other, sha256:)
   Nil
 }

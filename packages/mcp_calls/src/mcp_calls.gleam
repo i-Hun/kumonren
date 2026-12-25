@@ -16,8 +16,11 @@ import mcp_calls/call_tool/handler as call_tool
 import mcp_calls/call_tool/reply
 import mcp_calls/keep_call/handler as keep_call
 import mcp_calls/keep_call/postgres
+import mcp_calls/keep_plan/handler as keep_plan
+import mcp_calls/keep_plan/postgres as steps
 import mcp_calls/open_address/handler as open_address
 import mcp_calls/output_schema
+import mcp_calls/plan
 import mcp_calls/ports
 import mcp_calls/read_server/handler as read_server
 import mcp_calls/read_server/http
@@ -56,16 +59,129 @@ pub fn output_schema_decoder() -> Decoder(OutputSchema) {
   output_schema.decoder()
 }
 
-/// The `tool` that a model wants to call and the `arguments`, an object, as the
-/// text that a person sees and a yes is for.
+/// The `tool` that a model wants to call and the `arguments`, which a yes is for.
 pub fn read_call(text: String) -> Result(#(String, String), Nil) {
   arguments.read_call(text)
 }
 
-/// Reads a list of calls, one on each line that is not blank, each as `read_call`
-/// does. An error is the number of the first line that is not a call.
-pub fn read_calls(text: String) -> Result(List(#(String, String)), Int) {
-  arguments.read_calls(text)
+/// A line of a list of calls. In a plan it may depend on the answers of others.
+pub type Line =
+  plan.Line
+
+/// Reads the lines that are not blank. The error says which one is wrong.
+pub fn read_lines(text: String) -> Result(List(Line), String) {
+  plan.read(text)
+}
+
+/// Whether the lines depend on each other. Then they go one at a time.
+pub fn is_plan(lines: List(Line)) -> Bool {
+  plan.is_plan(lines)
+}
+
+/// Says why a plan cannot be made. `asks` tells which tools ask a person, and
+/// `minutes` how long a yes lasts.
+pub fn check_plan(
+  lines: List(Line),
+  asks asks: fn(String) -> Bool,
+  minutes minutes: Int,
+) -> Result(Nil, String) {
+  plan.check(lines, asks, minutes)
+}
+
+/// What a person reads of a line.
+pub fn show_line(line: Line) -> String {
+  plan.show(line)
+}
+
+pub fn keep_plan(
+  db: pog.Connection,
+  turn_id turn_id: String,
+  list_id list_id: String,
+  lines lines: List(Line),
+) -> Result(Nil, Refusal) {
+  keep_plan.keep(steps.steps(db), turn_id, list_id, lines)
+  |> result.map_error(refusal)
+}
+
+/// What may be done now with a line, whose `text` is the one of the file.
+pub type NextLine {
+  /// It belongs to no plan.
+  Free
+  /// It may go with these arguments. One that waits has a `look`: how often it went.
+  Go(arguments: String, look: Option(Int))
+  /// It waits, and its next look comes later.
+  Later
+  /// It may not go any more.
+  Stopped(why: String)
+}
+
+pub fn next_line(
+  db: pog.Connection,
+  turn_id turn_id: String,
+  list_id list_id: String,
+  number number: Int,
+  text text: String,
+) -> Result(NextLine, Refusal) {
+  keep_plan.Place(turn_id:, list_id:, number:)
+  |> keep_plan.next(steps.steps(db), _, text)
+  |> result.map(fn(next) {
+    case next {
+      keep_plan.Free -> Free
+      keep_plan.Go(arguments:, look:) -> Go(arguments:, look:)
+      keep_plan.Later -> Later
+      keep_plan.Stopped(why:) -> Stopped(why:)
+    }
+  })
+  |> result.map_error(refusal)
+}
+
+/// What became of a line whose call was made.
+pub type EndOfLine {
+  /// The next one may go.
+  Done
+  /// It has to look again, later.
+  Again
+  /// The answer is not what it expects, and no later line may go.
+  NotAsExpected(why: String)
+}
+
+/// Ends a line with its answer or the reason why there is none. With a `look` a
+/// line that waits may go on waiting.
+pub fn finish_line(
+  db: pog.Connection,
+  turn_id turn_id: String,
+  list_id list_id: String,
+  number number: Int,
+  text text: String,
+  look look: Option(Int),
+  answer answer: Result(String, String),
+) -> Result(EndOfLine, Refusal) {
+  keep_plan.Place(turn_id:, list_id:, number:)
+  |> keep_plan.finish(steps.steps(db), _, text, look, answer)
+  |> result.map(fn(end) {
+    case end {
+      keep_plan.Done -> Done
+      keep_plan.Again -> Again
+      keep_plan.Failed(why:) -> NotAsExpected(why:)
+    }
+  })
+  |> result.map_error(refusal)
+}
+
+/// When a plan of the turn looks again, in RFC 3339.
+pub fn next_look(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(Option(String), Refusal) {
+  steps.next_look(db, turn_id) |> result.map_error(refusal)
+}
+
+/// How the plans of a turn ended: the id of the list and a sentence for the person.
+pub fn plan_ends(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(List(#(String, String)), Refusal) {
+  keep_plan.ends(steps.steps(db), turn_id) |> result.map_error(refusal)
 }
 
 /// The id of a call that `call_tool` made and its arguments, as `read_call`
@@ -115,8 +231,8 @@ pub fn call_tool(
 
 /// Asks a server for its tools and writes the text that would offer them, which
 /// a person reads and then publishes. A tool asks a person each time unless the
-/// server says that it only reads. `key` is the header with its key. The error
-/// says what is wrong.
+/// server says that it only reads, and alone when it says that it destroys. `key`
+/// is the header with its key. The error says what is wrong.
 pub fn read_server(
   url url: String,
   key key: List(#(String, String)),
@@ -186,9 +302,8 @@ pub fn may_open(
   |> result.map_error(refusal)
 }
 
-/// Writes down a call before it is sent. Only `New` permits it. `tool` is
-/// `server/tool`, `address` the one that the call opens and `limit` how many calls
-/// of this tool the turn may make.
+/// Writes down a call before it is sent. Only `New` permits it. It opens `address`,
+/// and the turn may make `limit` calls of this tool, a `server/tool`.
 pub fn start_call(
   db: pog.Connection,
   turn_id turn_id: String,
@@ -204,8 +319,7 @@ pub fn start_call(
   |> earlier
 }
 
-/// Keeps what a server answered to a call that a person allowed: `may_open` counts
-/// it as shown. The record of the call itself is not here.
+/// Keeps the answer to a call that a person allowed, for `may_open`.
 pub fn keep_answer(
   db: pog.Connection,
   turn_id turn_id: String,
@@ -243,8 +357,7 @@ fn earlier(
   |> result.map_error(refusal)
 }
 
-/// Whether the gateway may send this call: once, when `start_call` wrote it down
-/// and nobody closed it.
+/// Whether the gateway may send this call: once, after `start_call`.
 pub fn allow_call(
   db: pog.Connection,
   turn_id turn_id: String,
@@ -257,8 +370,7 @@ pub fn allow_call(
   |> result.map_error(refusal)
 }
 
-/// Ends a call that was not sent, so that nothing can send it later. `False` when
-/// the hub had let it through.
+/// Ends a call that nothing may send later. `False` when it was let through.
 pub fn close_call(
   db: pog.Connection,
   turn_id turn_id: String,

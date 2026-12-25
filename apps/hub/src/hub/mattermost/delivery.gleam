@@ -186,9 +186,8 @@ fn card_text(card: approval_api.Card) -> String {
     False -> ""
   }
   let text =
-    "Allow "
-    <> question.tool
-    <> "?\n"
+    approval_api.title(question)
+    <> "\n"
     <> mattermost.code_block(question.arguments)
     <> "\nAnswer before "
     <> question.expires_at

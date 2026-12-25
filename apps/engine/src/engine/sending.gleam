@@ -1,7 +1,7 @@
-//// The tools that reach the outside through the hub: `send`, those for MCP
-//// servers (ADR-0006) and `ask` (ADR-0062). The hub asks the person when it
-//// must, sends at most once and keeps a record of every call, so a call may
-//// always be asked again.
+//// The tools that the hub runs: `send` and those for MCP servers (ADR-0006),
+//// which reach the outside, `ask` (ADR-0062) and those for memory (ADR-0020).
+//// The hub asks the person when it must, sends at most once and keeps a record
+//// of every call, so a call may always be asked again.
 
 import agent_loop.{type PortError, type ToolCall, type ToolReport, type TurnTool}
 import engine/hub_client.{type Send, type Turn}
@@ -23,7 +23,8 @@ pub fn offered(turn: Turn) -> List(TurnTool) {
   })
 }
 
-/// The names that the hub knows too. Finding and describing have no effect.
+/// The names that the hub knows too. Finding, describing and recalling have no
+/// effect.
 fn all() -> List(#(String, fn(String) -> TurnTool)) {
   [
     #("ask", agent_loop.recorded_tool(
@@ -53,6 +54,16 @@ fn all() -> List(#(String, fn(String) -> TurnTool)) {
         #("tool", "string", "The name as find_tools gives it."),
         #("arguments", "object", "What describe_tool asks for."),
       ]),
+    )),
+    #("recall", agent_loop.shared_tool(
+      _,
+      "Search the memory of earlier conversations: facts, preferences and decisions.",
+      object([#("query", "string", "What to look for.")]),
+    )),
+    #("remember", agent_loop.recorded_tool(
+      _,
+      "Remember a durable fact for your person, for later conversations.",
+      object([#("text", "string", "The fact, so that it can be read alone.")]),
     )),
   ]
 }
@@ -136,17 +147,17 @@ pub fn run_or(
         Waiting -> agent_loop.needs_human(call.id)
         Done(content) -> agent_loop.returned(call.id, content)
         Failed(message) -> agent_loop.errored(call.id, message)
-        Ready -> agent_loop.errored(call.id, "error: invalid_reply")
+        Ready(_) -> agent_loop.errored(call.id, "error: invalid_reply")
       }
     Error(Nil) -> otherwise()
   }
 }
 
 pub type Answer {
-  /// Nothing was done: the call needs a person.
+  /// The call needs a person, or a plan looks again later.
   Waiting
-  /// The calls of a list may be made now.
-  Ready
+  /// The calls of a list may be made now, those of a plan one after another.
+  Ready(plan: Bool)
   Done(content: String)
   /// A refusal, or nobody can tell whether the call reached the receiver.
   Failed(message: String)
@@ -156,7 +167,10 @@ fn answer() -> Decoder(Answer) {
   use state <- decode.field("state", decode.string)
   case state {
     "waiting" -> decode.success(Waiting)
-    "ready" -> decode.success(Ready)
+    "ready" -> {
+      use content <- decode.field("content", decode.string)
+      decode.success(Ready(plan: content == "in_order"))
+    }
     _ -> {
       use content <- decode.field("content", decode.string)
       decode.success(case state {

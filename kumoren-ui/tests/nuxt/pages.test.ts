@@ -8,6 +8,7 @@ import MessageBox from '~/components/MessageBox.vue'
 import SignIn from '~/components/SignIn.vue'
 import StatusLine from '~/components/StatusLine.vue'
 import TurnView from '~/components/TurnView.vue'
+import QuestionCard from '~/components/QuestionCard.vue'
 import NewConversation from '~/pages/index.vue'
 import NotFound from '~/pages/[...path].vue'
 import { useChatStore } from '~/stores/chat'
@@ -16,7 +17,15 @@ import type { Step } from '~/types/chat'
 import { conversation, done, hubStandIn, json, noAnswer, refused, turn } from '../hubStandIn'
 
 const agents = {
-  'GET /api/v1/agents': [json({ model: 'm-1', profile: 'guided', teams: ['ops'] })],
+  'GET /api/v1/agents': [
+    json({
+      model: 'm-1',
+      profile: 'guided',
+      teams: ['ops'],
+      mattermost: false,
+      company_sign_in: false,
+    }),
+  ],
 }
 const hub = (routes: Parameters<typeof hubStandIn>[0]) => {
   const standIn = hubStandIn({ ...agents, ...routes })
@@ -119,6 +128,8 @@ describe('a turn', () => {
     expect(await text({ state: 'stopped' })).toContain('Stopped.')
     expect(await text({ state: 'stopping' })).toContain('Stopping…')
     expect(await text({ state: 'waiting' })).toContain('no longer takes an answer')
+    const looks = { state: 'waiting', looks_again_at: '2026-12-24T13:30:00Z' }
+    expect(await text(looks)).toContain('the plan looks again at')
     expect(await text({ state: 'done', answer: '{}', private_draft: 'My draft' })).toContain(
       'My draft',
     )
@@ -146,12 +157,51 @@ describe('the card of a question', () => {
     expect(card.text().split('bob')).toHaveLength(2)
     expect(card.find('time').attributes('datetime')).toBe(approval.expires_at)
     expect(card.text()).not.toContain('may have been sent')
+    expect(card.find('h2').text()).toBe('Allow send?')
+  })
+
+  it('names a list of calls by what it is', async () => {
+    const list = 'A plan of 2 calls, one after another.\n1. a/b\n   c: d'
+    const props = { approval: { ...approval, tool: 'call_tools', arguments: list }, turnId: 't1' }
+    const card = await mountSuspended(ApprovalCard, { props })
+    expect(card.find('h2').text()).toBe('Allow these calls?')
+    expect(card.find('pre').element.textContent).toBe(list)
   })
 
   it('warns when an earlier call may have been sent', async () => {
     const props = { approval: { ...approval, earlier_outcome_unknown: true }, turnId: 't1' }
     const card = await mountSuspended(ApprovalCard, { props })
     expect(card.text()).toContain('it may have been sent')
+  })
+})
+
+describe('the card of a choice', () => {
+  const question = {
+    id: 'q1',
+    text: 'Which <b>month</b>?',
+    options: ['November', 'December'],
+    default: 'November',
+    expires_at: '2026-12-24T13:30:00Z',
+  }
+
+  it('has a button for each option, own words and what happens without an answer', async () => {
+    const chat = useChatStore()
+    const answer = vi.spyOn(chat, 'answerQuestion').mockResolvedValue()
+    const card = await mountSuspended(QuestionCard, { props: { question, turnId: 't1' } })
+    expect(card.find('h2').text()).toBe('Which <b>month</b>?')
+    expect(card.text().replace(/\s+/g, ' ')).toContain('the agent goes on with “November”')
+    expect(card.find('time').attributes('datetime')).toBe(question.expires_at)
+
+    const buttons = card.findAll('button')
+    expect(buttons.map((button) => button.text())).toEqual(['November', 'December', 'Answer'])
+    await buttons[1]!.trigger('click')
+    await card.find('input').setValue('January')
+    await card.find('form').trigger('submit')
+    expect(answer.mock.calls.map(([given]) => given)).toEqual([
+      { turnId: 't1', id: 'q1', answer: 'December' },
+      { turnId: 't1', id: 'q1', answer: 'January' },
+    ])
+    answer.mockRestore()
   })
 })
 
@@ -164,6 +214,8 @@ describe('the status line', () => {
     expect(await text({})).toContain('$0.00001 + $0.000005 held')
     expect(await text({ turn: turn() })).toContain('Working')
     expect(await text({ turn: turn({ state: 'waiting' }) })).toContain('Waiting for your answer')
+    const looks = turn({ state: 'waiting', looks_again_at: '2026-12-24T13:30:00Z' })
+    expect(await text({ turn: looks })).toContain('Waiting for its next look')
     expect(await text({ turn: turn(), connected: false })).toContain('Connection lost')
   })
 })
@@ -195,6 +247,29 @@ describe('the pages', () => {
 
     expect(page.findComponent(MessageBox).props('address').team).toBe('ops')
     expect(page.find('textarea').element.value).toBe('Compare the weeks')
+  })
+
+  it('of a new conversation keep the agent of a file, which may go without words', async () => {
+    const chat = useChatStore()
+    const path = `/api/v1/teams/ops/sessions/${chat.nextName}`
+    const file = { id: 'a'.repeat(32), name: 'a.csv', bytes: 1, turn_id: null }
+    const standIn = hub({
+      [`POST ${path}/files`]: [json(file)],
+      [`POST ${path}/messages`]: [refused('no_sandbox', 409)],
+    })
+    const before = await mountSuspended(NewConversation)
+    await flushPromises()
+    before.findComponent({ name: 'USelect' }).vm.$emit('update:modelValue', 'ops')
+    await chat.attach({ team: 'ops', name: chat.nextName }, [new File(['a'], 'a.csv')])
+    before.unmount()
+    const page = await mountSuspended(NewConversation)
+    await flushPromises()
+    await page.find('button[aria-label="Send"]').trigger('click')
+    await flushPromises()
+
+    expect(page.find('button[aria-label="Remove a.csv"]').exists()).toBe(true)
+    const [sent] = standIn.to('POST', `${path}/messages`)
+    expect(sent?.body).toEqual({ text: '', files: [file.id] })
   })
 
   it('of a conversation open it again for another person', async () => {
@@ -240,6 +315,29 @@ describe('the pages', () => {
     expect(page.text()).toContain('Queued: the agent takes it after this turn.')
     expect(page.text()).toContain('$0.0021')
     expect(page.find('textarea').attributes('placeholder')).toBe('Ask a follow-up')
+  })
+
+  it('of a conversation give the files of both sides to download', async () => {
+    const read = conversation(done('Here it is'))
+    const [asked, made] = ['a'.repeat(32), 'b'.repeat(32)]
+    read.messages[0]!.text = `Read\n\n[attached file ${asked}: <b>.csv, 1200 bytes]`
+    const file = { id: made, name: 'report.csv', bytes: 3, turn_id: 't1' }
+    hub({
+      'GET /api/v1/teams/ops/sessions/one': [json(read)],
+      'GET /api/v1/teams/ops/sessions/one/files': [json({ files: [file] })],
+    })
+    const page = await mountSuspended(ConversationView, {
+      props: { address: { team: 'ops', name: 'one' } },
+    })
+    await flushPromises()
+
+    expect(page.find('h1').text()).toBe('Read')
+    expect(page.text()).not.toContain('attached file')
+    const links = page.findAll('a[download]')
+    expect(links.map((link) => link.text())).toEqual(['<b>.csv1 KB', 'report.csv3 B'])
+    expect(links.map((link) => link.attributes('href'))).toEqual(
+      [asked, made].map((id) => `/api/v1/teams/ops/sessions/one/files/${id}`),
+    )
   })
 
   it('say that there is no such page', async () => {

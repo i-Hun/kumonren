@@ -1,5 +1,5 @@
 //// Which hosts an operation of a sandbox may reach, from the page of a team to
-//// the answer that the launcher gets (ADR-0070).
+//// the answer that the launcher gets (ADR-0083).
 
 import audit
 import egress
@@ -17,6 +17,7 @@ import hub/agent_support
 import hub/company_people
 import hub/config
 import hub/context.{type Context, Context, Conversations}
+import hub/launcher_setting
 import hub/support.{type Turn}
 import hub/teams_ui_test
 import identity
@@ -30,7 +31,7 @@ fn personal(run: fn(Context, String) -> Nil) -> Nil {
   let config =
     config.Config(
       ..support.configuration(),
-      launcher: Some(config.Launcher("http://launcher", launcher)),
+      launcher: Some(launcher_setting.Launcher("http://launcher", launcher)),
     )
   let ctx = context.build(db, config, None)
   support.drain(ctx)

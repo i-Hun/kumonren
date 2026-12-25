@@ -26,9 +26,15 @@ commit = {{"project_id": "{PROJECT}", "branch": "fix-total", "start_branch": "ma
               {{"action": "update", "file_path": "price.py", "content": source.read_text()}}]}}
 request = {{"project_id": "{PROJECT}", "source_branch": "fix-total", "target_branch": "main",
            "title": "Count every price"}}
+tests = {{"project_id": "{PROJECT}", "ref": "fix-total"}}
+slow = {{"while": {{"/status": ["running"]}}, "minutes": 5, "expect": {{"/status": "success"}}}}
+note = {{"project_id": "{PROJECT}", "merge_request_iid": "IID", "body": "Ready: URL"}}
 with open("change.jsonl", "w") as calls:
-    for tool, arguments in (("add_commit", commit), ("save_merge_request", request)):
-        calls.write(json.dumps({{"tool": "code/" + tool, "arguments": arguments}}) + "\\n")
+    for tool, arguments, more in (
+            ("add_commit", commit, {{}}), ("save_merge_request", request, {{}}),
+            ("get_pipeline", tests, slow),
+            ("create_note", note, {{"with": {{"IID": "2/iid", "URL": "2/web_url"}}}})):
+        calls.write(json.dumps({{"tool": "code/" + tool, "arguments": arguments, **more}}) + "\\n")
 print("repaired and", "tested")
 """
 
@@ -50,9 +56,9 @@ STEPS = [
     ("", *many("read.jsonl", "files.jsonl", False)),
     ("2 calls, 0 of them with an error, 0 with an unknown outcome. The answers are in files.jsonl",
      *python(REPAIR)),
-    ("repaired and tested", *many("change.jsonl", "changed.jsonl", True)),
+    ("repaired and tested", *many("change.jsonl", "changed.jsonl", False)),
 ]
-END = "2 calls, 0 of them with an error, 0 with an unknown outcome. The answers are in changed.jsonl"
+END = "4 calls, 0 of them with an error, 0 with an unknown outcome. The answers are in changed.jsonl"
 
 
 def script(question):

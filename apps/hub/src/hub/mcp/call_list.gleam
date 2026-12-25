@@ -18,29 +18,83 @@ import hub/reply
 import hub/send_record
 import hub/send_reply
 import mcp_calls
+import mcp_hub
 import sessions
 import storage
 import wisp.{type Response}
 
-pub type Row {
+/// Finds the tools with these names, or answers without `next`.
+pub type Known =
+  fn(List(String), fn(List(#(String, mcp_hub.Tool))) -> Response) -> Response
+
+type Row {
   Row(
-    /// Its place in the list, from 1.
+    /// Its place in the list, from 1: lines that are blank do not count.
     number: Int,
-    tool: String,
-    arguments: String,
+    line: mcp_calls.Line,
   )
 }
+
+/// A person can look through so many calls at the most.
+const list_limit = 1000
 
 const changed_text =
   "not done: the file has changed since this list first came, and some of its calls may have been made. Check what happened before you make a new list"
 
 /// The id of a call of the list, as the engine makes it.
-pub fn row_id(call: Call, number: Int) -> String {
+fn row_id(call: Call, number: Int) -> String {
   call.id <> "/" <> int.to_string(number)
 }
 
+/// Asks the person once about all calls of a list that need a yes, or about a
+/// whole plan (ADR-0070).
+pub fn run(context: Context, call: Call, known: Known) -> Response {
+  let no = fn(why) { send_reply.done("not done: " <> why) }
+  case mcp_calls.read_lines(call.arguments) {
+    Error(why) -> no(why)
+    Ok([]) -> no("the file has no calls")
+    Ok(lines) -> {
+      use <- bool.lazy_guard(list.length(lines) > list_limit, fn() {
+        no("a file may have up to 1000 calls")
+      })
+      use <- bool.lazy_guard(
+        !held_call.valid_id(row_id(call, list_limit)),
+        fn() { reply.problem("invalid_body", 422) },
+      )
+      let rows =
+        list.index_map(lines, fn(line, index) { Row(number: index + 1, line:) })
+      // What a list asks for is settled once: the catalog may change while the
+      // person decides, or after some of the calls were made.
+      use <- settled(context, call, rows)
+      let references = list.map(lines, fn(line) { line.tool }) |> list.unique
+      use tools <- known(references)
+      let asks = fn(reference) {
+        list.any(tools, fn(tool) { tool.0 == reference && { tool.1 }.asks })
+      }
+      let plan = mcp_calls.is_plan(lines)
+      let alone = list.find(tools, fn(tool) { { tool.1 }.alone })
+      let minutes = context.approval_seconds / 60
+      case alone, mcp_calls.check_plan(lines, asks:, minutes:) {
+        Ok(#(reference, _)), _ if plan || references != [reference] ->
+          no(
+            reference
+            <> " cannot be taken back, so a person decides about it alone. Put its calls into a file of their own, without \"with\" and \"expect\"",
+          )
+        _, Error(why) -> no(why)
+        _, Ok(Nil) ->
+          list.filter(rows, fn(row) { asks(row.line.tool) })
+          |> settle(context, call, rows, _)
+      }
+    }
+  }
+}
+
+fn is_plan(rows: List(Row)) -> Bool {
+  list.map(rows, fn(row) { row.line }) |> mcp_calls.is_plan
+}
+
 /// Goes on with a list that came before, whatever its tools ask now.
-pub fn settled(
+fn settled(
   context: Context,
   call: Call,
   rows: List(Row),
@@ -61,7 +115,7 @@ pub fn settled(
       list.filter(rows, fn(row) {
         list.contains(numbers, int.to_string(row.number))
       })
-      |> allow(context, call, _)
+      |> allow(context, call, rows, _)
     }
     Ok(mcp_calls.Reused) ->
       held_call.refuse(context, call, "reused_call_id", changed_text)
@@ -72,7 +126,7 @@ pub fn settled(
 }
 
 /// Writes down which calls of a new list the person is asked about, and asks.
-pub fn settle(
+fn settle(
   context: Context,
   call: Call,
   rows: List(Row),
@@ -80,7 +134,7 @@ pub fn settle(
 ) -> Response {
   let Call(grant:, id: call_id, tool:, arguments:) = call
   let turn_id = grant.turn_id
-  use <- all_seen(context, call, asking)
+  use <- all_seen(context, call, shown(rows, asking))
   let kept = {
     use tx <- storage.transaction(context.db, free_call.unstored)
     use earlier <- result.try(mcp_calls.start_call(
@@ -95,6 +149,12 @@ pub fn settle(
     ))
     // The same list was sent twice to us, and the other one was faster.
     use <- bool.guard(earlier != mcp_calls.New, Ok(Nil))
+    use _ <- result.try(case is_plan(rows) {
+      True ->
+        list.map(rows, fn(row) { row.line })
+        |> mcp_calls.keep_plan(tx, turn_id:, list_id: call_id, lines: _)
+      False -> Ok(Nil)
+    })
     list.map(asking, fn(row) { int.to_string(row.number) })
     |> string.join(",")
     |> mcp_calls.finish_call(tx, turn_id:, call_id:, result: _)
@@ -114,7 +174,9 @@ fn all_seen(
   rows: List(Row),
   next: fn() -> Response,
 ) -> Response {
-  case list.find(rows, fn(row) { gateway.hides(row.arguments) }) {
+  case
+    list.find(rows, fn(row) { gateway.hides(mcp_calls.show_line(row.line)) })
+  {
     Error(Nil) -> next()
     Ok(row) ->
       held_call.refuse(
@@ -133,22 +195,66 @@ pub fn tools(text: String) -> List(String) {
   string.split(text, "\n")
   |> list.filter_map(fn(line) {
     case string.split(line, " ") {
-      [_, tool, ..] -> Ok(tool)
+      ["", ..] -> Error(Nil)
+      [_, tool] -> Ok(tool)
       _ -> Error(Nil)
     }
   })
   |> list.unique
 }
 
+/// The calls that the person reads: all of a plan, or those that need a yes.
+fn shown(rows: List(Row), asking: List(Row)) -> List(Row) {
+  case is_plan(rows) && asking != [] {
+    True -> rows
+    False -> asking
+  }
+}
+
+/// What the yes is for, letter by letter.
+fn text(rows: List(Row), asking: List(Row)) -> String {
+  let plan = is_plan(rows)
+  let head = case plan, list.length(rows) - list.length(asking) {
+    True, _ ->
+      "A plan of "
+      <> count(rows)
+      <> ", one after another. It ends when one of them fails."
+    False, 0 -> count(rows) <> "."
+    False, others ->
+      count(asking)
+      <> ". The file has "
+      <> int.to_string(others)
+      <> " more that no person has to allow."
+  }
+  let line = fn(row: Row) {
+    let note = case list.contains(asking, row) {
+      True -> ""
+      False -> "\n   * needs no yes"
+    }
+    int.to_string(row.number) <> ". " <> mcp_calls.show_line(row.line) <> note
+  }
+  [head, ..list.map(shown(rows, asking), line)] |> string.join("\n")
+}
+
+fn count(rows: List(Row)) -> String {
+  case list.length(rows) {
+    1 -> "1 call"
+    calls -> int.to_string(calls) <> " calls"
+  }
+}
+
 /// Asks about the calls that need a yes, and answers `ready` when there is
 /// nothing more to ask. The same list again gives the same answer.
-fn allow(context: Context, call: Call, rows: List(Row)) -> Response {
-  use <- bool.lazy_guard(rows == [], send_reply.ready)
-  let text =
-    list.map(rows, fn(row) {
-      int.to_string(row.number) <> ". " <> row.tool <> " " <> row.arguments
-    })
-    |> string.join("\n")
+fn allow(
+  context: Context,
+  call: Call,
+  rows: List(Row),
+  asking: List(Row),
+) -> Response {
+  let plan = is_plan(rows)
+  let ready = fn() { send_reply.ready(plan) }
+  use <- bool.lazy_guard(asking == [], ready)
+  let text = text(rows, asking)
   let call = Call(..call, arguments: text)
   let id = send_record.request_id(call.grant.turn_id, call.id)
   case approvals.find_question(context.db, id) {
@@ -160,8 +266,13 @@ fn allow(context: Context, call: Call, rows: List(Row)) -> Response {
         -> Some(question.state)
         _ -> None
       }
-      let open = fn() { given(context, call, id, rows) }
-      use <- bool.lazy_guard(state == Some(approvals.Used), send_reply.ready)
+      // The calls of a plan get their yes one by one, when they go.
+      let calls = case plan {
+        True -> []
+        False -> asking
+      }
+      let open = fn() { given(context, call, id, calls, ready) }
+      use <- bool.lazy_guard(state == Some(approvals.Used), ready)
       use <- bool.lazy_guard(state == Some(approvals.Approved), open)
       use _ <- held_call.run(context, call, hides: gateway.hides(text))
       open()
@@ -174,13 +285,14 @@ fn given(
   call: Call,
   request_id: String,
   rows: List(Row),
+  ready: fn() -> Response,
 ) -> Response {
   let outcome = give(context, call, request_id, rows)
   // The same list was sent twice to us, and the other one was faster.
   let used = Error(held_call.Stored(approvals.AlreadyUsed))
-  use <- bool.lazy_guard(outcome == used, send_reply.ready)
+  use <- bool.lazy_guard(outcome == used, ready)
   case outcome {
-    Ok(Nil) -> send_reply.ready()
+    Ok(Nil) -> ready()
     Error(failure) -> held_call.not_begun(context, call, failure)
   }
 }
@@ -204,7 +316,7 @@ fn give(
   let calls =
     list.map(rows, fn(row) {
       let id = send_record.request_id(turn_id, row_id(call, row.number))
-      #(id, row.tool, row.arguments)
+      #(id, row.line.tool, row.line.arguments)
     })
   approvals.use_for_list(
     tx,

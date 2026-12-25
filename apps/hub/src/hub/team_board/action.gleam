@@ -139,7 +139,7 @@ fn assign(
     task_id:,
     seen:,
     assignee:,
-    review_required: assignee == Some(shared.agent),
+    acceptance: shared.acceptance(assignee),
   )
   |> repeated
 }

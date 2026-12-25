@@ -2,30 +2,17 @@
 
 import gleam/int
 import gleam/list
-import gleam/option.{type Option, None, Some}
+import gleam/option.{None, Some}
 import gleam/time/calendar
-import gleam/time/timestamp.{type Timestamp}
+import gleam/time/timestamp
 import hub/pages
+import hub/team_roles.{type Candidate, type Change, type Member}
 import lustre/attribute as a
 import lustre/element.{type Element}
 import lustre/element/html as h
 import people.{type Visit}
 import rights
 import wisp.{type Response}
-
-/// `seen` is the number of the last change of this person, for the form.
-pub type Member {
-  Member(id: String, name: String, role: rights.Role, seen: Int)
-}
-
-/// An active person without a role in the team.
-pub type Candidate {
-  Candidate(id: String, name: String, seen: Int)
-}
-
-pub type Change {
-  Change(at: Timestamp, by: String, member: String, role: Option(rights.Role))
-}
 
 /// `hosts` is the section about the hosts of sandboxes, for an administrator.
 pub fn index(

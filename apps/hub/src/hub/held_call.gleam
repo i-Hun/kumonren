@@ -5,12 +5,12 @@ import approvals
 import audit
 import gleam/bit_array
 import gleam/bool
-import gleam/json
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import hub/access
-import hub/context.{type Context} as hub
+import hub/claimed_meter
+import hub/context.{type Context}
 import hub/record
 import hub/reply
 import hub/send_record
@@ -267,7 +267,8 @@ pub fn may_work(
 ) -> Response {
   case access.may_work(context, grant.session_id) {
     Ok(Nil) -> next()
-    Error(access.NotActive) -> send_reply.done(rights_text)
+    Error(access.NotActive) | Error(access.KeyEnded) ->
+      send_reply.done(rights_text)
     Error(access.Unknown) -> reply.problem("try_again", 503)
   }
 }
@@ -311,7 +312,7 @@ fn answered(
 ) -> Response {
   use question <- read(approvals.find_question(context.db, allowed.request_id))
   case option.map(question, fn(question) { question.state }) {
-    Some(approvals.Open) -> reply.ok([#("state", json.string("waiting"))], 200)
+    Some(approvals.Open) -> send_reply.waiting()
     Some(approvals.Approved) -> {
       use <- within_budget(context, call)
       send(allowed)
@@ -334,7 +335,7 @@ pub fn within_budget(
   call: Call,
   next: fn() -> Response,
 ) -> Response {
-  case hub.payers(context.db, call.grant.session_id) {
+  case claimed_meter.payers(context.db, call.grant.session_id) {
     Error(_) -> reply.problem("try_again", 503)
     Ok(payers) ->
       case

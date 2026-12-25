@@ -1,4 +1,4 @@
-//// The hosts that sandboxes may reach, on the pages of teams (ADR-0070). Only an
+//// The hosts that sandboxes may reach, on the pages of teams (ADR-0083). Only an
 //// administrator changes them; whoever sees a team sees its list. The list and
 //// its entry in the action log are stored together.
 
@@ -74,7 +74,7 @@ pub fn section(ctx: Context, visit: Visit, scope: String) -> Element(Nil) {
       ]),
       form(visit, path, [
         pages.hidden("reset_hosts", "yes"),
-        h.button([], [h.text("Remove this list")]),
+        h.button([], [h.text("Reset host list")]),
       ]),
     ]
     _, _ -> []

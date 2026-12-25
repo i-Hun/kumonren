@@ -4,7 +4,7 @@ Checked on 24 December 2026 against [Omnara `8e09e96a`](https://github.com/omnar
 
 ## Chat and clients
 
-Sources: Omnara [sending-input.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a/docs/events/sending-input.mdx), [overview.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a/docs/api/overview.mdx), [overview.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a/docs/integrations/overview.mdx), [mcp-server.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a/docs/mcp-server.mdx), [webhooks.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a/docs/events/webhooks.mdx); OCE [console.md](https://github.com/openclaw/openclaw-enterprise/blob/eef0ea3/docs/reference/console.md), [channels.md](https://github.com/openclaw/openclaw-enterprise/blob/eef0ea3/docs/guides/integrations/channels.md), [cli.md](https://github.com/openclaw/openclaw-enterprise/blob/eef0ea3/docs/reference/cli.md), [agent-http-chat.md](https://github.com/openclaw/openclaw-enterprise/blob/eef0ea3/docs/reference/agent-http-chat.md).
+Sources: Omnara [sending-input.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a/docs/events/sending-input.mdx), [overview.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a/docs/api/overview.mdx), [overview.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a/docs/integrations/overview.mdx), [discord.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a/docs/integrations/discord.mdx), [mcp-server.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a/docs/mcp-server.mdx), [webhooks.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a/docs/events/webhooks.mdx); OCE [console.md](https://github.com/openclaw/openclaw-enterprise/blob/eef0ea3/docs/reference/console.md), [channels.md](https://github.com/openclaw/openclaw-enterprise/blob/eef0ea3/docs/guides/integrations/channels.md), [cli.md](https://github.com/openclaw/openclaw-enterprise/blob/eef0ea3/docs/reference/cli.md), [agent-http-chat.md](https://github.com/openclaw/openclaw-enterprise/blob/eef0ea3/docs/reference/agent-http-chat.md), [channel drivers](https://github.com/openclaw/openclaw-enterprise/tree/eef0ea3/apps/controller/src/drivers/channel). Omnara answers in Discord server channels and threads, not in direct messages.
 
 | Capability | Omnara | OCE | Kumoren | Issue | Card |
 |---|---|---|---|---|---|
@@ -18,6 +18,9 @@ Sources: Omnara [sending-input.mdx](https://github.com/omnara-ai/omnara/blob/8e0
 | Mattermost direct messages | no | no | yes | — | — |
 | Slack | yes | yes | no | #298 | t_377d1cd6 |
 | Microsoft Teams | no | yes | no | #299 | t_7d104cfd |
+| Telegram | no | no | no | #339 | t_6aeb7422 |
+| Discord | yes | no | no | #340 | t_63cbcd63 |
+| WhatsApp | no | no | no | #341 | t_3e4cbb18 |
 | Command-line client | yes | yes | no | #295 | t_d1a73e06 |
 | HTTP API with event stream and idempotent retries | yes | partial | yes | — | — |
 | Personal and service API keys, request limits | yes | yes | no | #294 | t_cb548929 |
@@ -41,7 +44,7 @@ Sources: Omnara [built-in.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a
 | Tool definitions loaded on demand | yes | partial | no | #293 | t_43223d61 |
 | Many tool calls from a script with one approval | partial | no | no | #316 | t_3ad30a05 |
 | Remote MCP servers with access control | yes | yes | yes | — | — |
-| MCP call in the person's own name | no | yes | no | #226 | t_b92957a0 |
+| MCP call in the person's own name | no | yes | yes | #226 | t_b92957a0 |
 | Work with code in GitLab | no | no | no | #247 | t_22a05e10 |
 | Work with code on GitHub | yes | yes | no | #291 | t_1a0c17e2 |
 
@@ -128,7 +131,7 @@ Change a line here by a decision of the owner, then open an issue.
 - Many tenants in one installation and custom roles: one installation serves one company.
 - Passwords, social sign-in and SAML: the company provider signs people in.
 - Cloud sandbox providers and machine pools, Windows hosts: two drivers and a connected machine (#290) cover the need.
-- Discord, Telegram, WhatsApp and other consumer messengers: a company chats in Mattermost, Slack or Teams.
+- Other consumer messengers: the matrix lists the chat channels.
 - Client-side custom tools and a TypeScript SDK: an application offers tools as an MCP server and uses the OpenAPI file.
 - Image generation, browser and computer use: outside both products' default set.
 - Product theming and an in-app assistant that clicks the interface.

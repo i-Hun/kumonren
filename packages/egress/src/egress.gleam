@@ -1,4 +1,4 @@
-//// Which hosts the sandboxes of a team may reach (ADR-0070). The operator sets
+//// Which hosts the sandboxes of a team may reach (ADR-0083). The operator sets
 //// the ceiling where the sandboxes run; everything here only narrows it. A list
 //// is read anew for every operation of a sandbox, so a change needs no restart.
 

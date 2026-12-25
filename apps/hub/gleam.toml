@@ -5,6 +5,7 @@ licences = ["Apache-2.0"]
 
 [dependencies]
 agent_loop = { path = "../../packages/agent_loop" }
+api_keys = { path = "../../packages/api_keys" }
 approvals = { path = "../../packages/approvals" }
 argv = ">= 1.1.0 and < 2.0.0"
 audit = { path = "../../packages/audit" }
@@ -27,6 +28,7 @@ mcp_calls = { path = "../../packages/mcp_calls" }
 mcp_hub = { path = "../../packages/mcp_hub" }
 memory = { path = "../../packages/memory" }
 models = { path = "../../packages/models" }
+objects = { path = "../../packages/objects" }
 mattermost = { path = "../../packages/mattermost" }
 mist = ">= 6.0.3 and < 7.0.0"
 people = { path = "../../packages/people" }

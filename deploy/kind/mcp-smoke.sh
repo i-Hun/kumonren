@@ -11,6 +11,7 @@ echo "$refused" | grep -q 'HTTP/1.1 401' || fail "a call without a token: $refus
 loads() { kube logs deployment/kumoren-hub -c mcp-gateway | grep -c 'loaded config from' || true; }
 before="$(loads)"
 published="$(echo '{"url":"http://smoke.invalid/mcp","protocol":"2026-07-28",
+  "key":"shared",
   "description":"Smoke","tools":[{"name":"find","description":"Finds",
   "input_schema":{},"output_schema":{"type":"string"},"mode":"allow"}]}' |
   server publish local company smoke /dev/stdin)" || fail "no server was published"

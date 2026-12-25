@@ -84,12 +84,12 @@ pub fn one_yes_lets_every_call_of_the_list_go_once_test() -> Nil {
   let lines = [line(hub, "find", 1), line(hub, "drop", 2), line(hub, "drop", 3)]
   let #(session, turn, shown) = decided(hub, lines, "approve")
   // The person sees what needs them, with the place in the list.
-  assert shown
-    == "2. "
-    <> hub.server
-    <> "/drop {\"id\":2}\n3. "
-    <> hub.server
-    <> "/drop {\"id\":3}"
+  assert string.replace(shown, hub.server, "crm")
+    == "2 calls. The file has 1 more that no person has to allow.
+2. crm/drop
+   id: 2
+3. crm/drop
+   id: 3"
   assert tools_support.sends(hub) == 0
   assert allow(hub, turn, lines) == ready
   let made =
@@ -194,6 +194,25 @@ pub fn a_list_that_needs_nobody_is_ready_at_once_test() -> Nil {
   let #(_, turn) = send_support.claimed(hub.context)
   assert allow(hub, turn, [line(hub, "find", 1), "", line(hub, "find", 2)])
     == ready
+}
+
+/// What cannot be taken back is not hidden in a list of other calls.
+pub fn a_tool_that_asks_alone_shares_no_list_test() -> Nil {
+  use hub <- tools_support.hub(Works)
+  tools_support.publish(hub, tools_support.text("ask_alone"))
+  let #(_, turn) = send_support.claimed(hub.context)
+  let mixed = [line(hub, "drop", 1), line(hub, "find", 2)]
+  assert string.contains(
+    send_support.content(allow(hub, turn, mixed)),
+    "/drop cannot be taken back",
+  )
+  let lines = [line(hub, "drop", 1), line(hub, "drop", 2)]
+  let #(_, turn, _) = decided(hub, lines, "approve")
+  assert allow(hub, turn, lines) == ready
+  let made =
+    list.index_map(lines, fn(text, index) { row(hub, turn, index + 1, text) })
+  assert list.map(made, send_support.content) == [worked, worked]
+  assert tools_support.sends(hub) == 2
 }
 
 pub fn a_list_that_cannot_be_made_asks_nobody_test() -> Nil {

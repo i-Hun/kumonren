@@ -1,18 +1,23 @@
 //// A restored database on a real PostgreSQL: the state of an old backup, and
 //// what `restored` leaves of it.
 
+import api_keys
 import approvals
+import gleam/erlang/process
 import gleam/int
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import hub/company_people
+import hub/hindsight_stub
+import hub/key_support
 import hub/mattermost_support
 import hub/operator.{Restored, RightsNow, Sandboxes}
 import hub/support
 import mattermost
 import mcp_hub
+import memory
 import people
 import pog
 import rights
@@ -141,9 +146,12 @@ pub fn a_restored_database_is_safe_to_run_test() -> Nil {
       servers,
       scope: "installation",
       name: server,
-      body: "{\"url\":\"http://server/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"d\",\"tools\":[{\"name\":\"find\",\"description\":\"d\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"}]}",
+      body: "{\"url\":\"http://server/mcp\",\"protocol\":\"2026-07-28\",\"key\":\"shared\",\"description\":\"d\",\"tools\":[{\"name\":\"find\",\"description\":\"d\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"}]}",
       person: ann,
     )
+
+  // The key of a program, which its owner may have revoked since.
+  let key = key_support.key(context, people.local_user.id)
 
   // Since the backup: Ann left the team and Bob was disabled.
   let newer =
@@ -158,6 +166,7 @@ pub fn a_restored_database_is_safe_to_run_test() -> Nil {
   assert string.contains(report, "2 roles withdrawn or lowered")
   assert string.contains(report, "1 people disabled")
 
+  assert api_keys.admit(db, secret: key.secret) == Error(api_keys.KeyRevoked)
   assert people.resume_session(persons, None, cookie:)
     == Error(people.NotSignedIn)
   assert people.is_active(persons, person_id: ann) == Ok(False)
@@ -195,11 +204,13 @@ pub fn a_restored_database_is_safe_to_run_test() -> Nil {
     == Ok(
       "rights: 0 roles withdrawn or lowered, 0 shares taken back, 0 people disabled\n"
       <> "sign-in: 0 browser sessions ended, 0 people have to sign in again\n"
+      <> "api keys: 0 revoked\n"
       <> "approvals: 0 cancelled\n"
       <> "turns: 0 ended\n"
       <> "sandbox operations: 0 finished\n"
       <> "mattermost: 0 link codes deleted, 0 accounts unlinked, 0 posts closed\n"
-      <> "mcp servers: 0 switched off",
+      <> "mcp servers: 0 switched off, 0 keys of people deleted\n"
+      <> "memory index: to be built again",
     )
   assert now(db) == after
   // The floor only ever moves forward.
@@ -257,6 +268,28 @@ pub fn the_rights_of_now_withdraw_nothing_test() -> Nil {
   assert now(db) == before
   let assert Ok(Nil) = simplifile.delete(file)
   Nil
+}
+
+/// The index is newer than the records that came back, or older.
+pub fn the_memory_index_is_built_again_test() -> Nil {
+  use db <- support.with_database
+  let engine = hindsight_stub.finding([], process.new_subject())
+  let search = fn() {
+    memory.search(
+      db,
+      engine,
+      person: people.local_user.id,
+      where: memory.Everywhere,
+      query: "anything",
+      limit: 5,
+    )
+  }
+  let assert Ok(Some(_)) = memory.rebuild_index(db, engine)
+  assert search() == Ok([])
+  let assert Ok(_) = operator.run(db, Restored(None))
+  assert search() == Error(memory.IndexNotReady)
+  assert memory.update_index(db, engine) == Ok(memory.Updated([]))
+  assert search() == Ok([])
 }
 
 // Mattermost lists a post again when it was edited, so the cursor alone does

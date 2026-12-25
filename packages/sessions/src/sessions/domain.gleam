@@ -29,6 +29,10 @@ pub fn turn_sandbox_name(turn_id: String) -> String {
   "t-" <> string.slice(turn_id, at_index: 0, length: 17)
 }
 
+/// How many turns of a person may work at once unless the installation says
+/// otherwise: one on their disk, the others in sandboxes of their own.
+pub const turns_per_person = 10
+
 pub type Invalid {
   InvalidSessionId
   InvalidRequestKey
