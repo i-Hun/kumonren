@@ -153,7 +153,7 @@ pub fn crowd(
   messages: sessions.MessageStore,
   sandbox_name: String,
 ) -> Nil {
-  use session_id <- list.each(ids("beside", domain.beside_main))
+  use session_id <- list.each(ids("beside", domain.turns_per_person - 1))
   let sequence = message_in(messages, session_id, sandbox_name, "beside")
   let turn_id = open_turn(turns, session_id, sequence)
   let name = domain.turn_sandbox_name(turn_id)

@@ -31,6 +31,7 @@ pub fn hub_listens_only_locally_by_default_test() -> Nil {
   assert config.port == 4000
   assert config.turn_seconds == 900
   assert config.claim_seconds == 20
+  assert config.turns_per_person == 10
   assert config.turn_request_limit == 12
   assert config.input_tokens == 99_000
 }
@@ -118,6 +119,12 @@ pub fn a_claim_lasts_from_three_seconds_to_fifteen_minutes_test() -> Nil {
   assert config.claim_seconds == seconds
 }
 
+pub fn the_installation_says_how_many_turns_a_person_has_at_once_test() -> Nil {
+  use #(value, number) <- list.each([#("1", 1), #("100", 100)])
+  let assert Ok(config) = with("KUMOREN_TURNS_PER_PERSON", value)
+  assert config.turns_per_person == number
+}
+
 pub fn broken_numbers_are_refused_test() -> Nil {
   use #(name, value) <- list.each([
     #("PORT", "http"),
@@ -128,6 +135,8 @@ pub fn broken_numbers_are_refused_test() -> Nil {
     #("KUMOREN_CLAIM_SECONDS", "2"),
     #("KUMOREN_CLAIM_SECONDS", "901"),
     #("KUMOREN_CLAIM_SECONDS", "one"),
+    #("KUMOREN_TURNS_PER_PERSON", "0"),
+    #("KUMOREN_TURNS_PER_PERSON", "101"),
     #("KUMOREN_TURN_REQUEST_LIMIT", "0"),
     #("KUMOREN_CONTEXT_TOKENS", "9191"),
     #("KUMOREN_CONTEXT_TOKENS", "450001"),

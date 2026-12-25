@@ -8,6 +8,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import hub/claim_setting
 import hub/company
 import hub/gateway
 import hub/launcher_address
@@ -43,6 +44,8 @@ pub type Config {
     turn_seconds: Int,
     /// How long a claimed turn stays with an engine that is silent.
     claim_seconds: Int,
+    /// How many turns of one person work at once.
+    turns_per_person: Int,
     /// The one allowed model and its price.
     model: String,
     /// How much the personal agent guides that model.
@@ -87,13 +90,6 @@ const token_minimum = 32
 
 /// The longest lifetime that `identity` issues.
 const turn_seconds_maximum = 900
-
-const claim_seconds_default = 20
-
-/// A renewal comes every third of it, and that takes at least a second.
-const claim_seconds_minimum = 3
-
-const claim_seconds_maximum = 900
 
 /// Room for the tools, the task and a few steps beside the answer.
 const input_tokens_minimum = 8192
@@ -154,13 +150,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     from: 1,
     to: turn_seconds_maximum,
   ))
-  use claim_seconds <- result.try(seconds(
-    get,
-    "KUMOREN_CLAIM_SECONDS",
-    default: claim_seconds_default,
-    from: claim_seconds_minimum,
-    to: claim_seconds_maximum,
-  ))
+  use claim_setting.Claims(seconds: claim_seconds, turns_per_person:) <- result.try(
+    claim_setting.read(get) |> result.map_error(Invalid),
+  )
   use approval_seconds <- result.try(seconds(
     get,
     "KUMOREN_APPROVAL_SECONDS",
@@ -229,6 +221,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     turn_key:,
     turn_seconds:,
     claim_seconds:,
+    turns_per_person:,
     model:,
     model_profile:,
     route:,
