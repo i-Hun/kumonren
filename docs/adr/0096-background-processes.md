@@ -1,4 +1,4 @@
-# ADR-0068: Background processes in the sandbox
+# ADR-0096: Background processes in the sandbox
 
 Status: accepted 2026-12-24. Extends the base tools of [ADR-0014](0014-kumonren-engine.md#base-tools-amended-2026-12-22) and the stop rule of [ADR-0041](0041-launcher-and-volumes.md).
 
@@ -7,7 +7,7 @@ A `bash` call ends with its command, after ten minutes at most. A server or a lo
 
 ## Decision
 - `bash` with `background` starts a command and returns its number. The tool `process` lists the processes, reads new output, waits for an end and stops one with its children.
-- A process is a session of its own inside the sandbox, with a directory under `.kumonren/jobs`. It is made of ordinary commands, so the drivers and the launcher need no change.
+- A process is a session of its own inside the sandbox, with a directory under `.kumonren/jobs`. It is made of ordinary commands, so the drivers and the launcher need no change. The sandbox refuses group signals, so members are found in `/proc` and signalled one by one.
 - At most 8 run at once. The latest 500 KB to 1 MB of output of each are kept, and one reading shows up to 40 KB.
 - It lasts until it ends, the agent stops it, a person stops the turn that started it, or the sandbox stops. A turn that the hub ends without an engine, such as one that waits for approval, leaves its processes until the sandbox stops. It does not keep an idle sandbox running.
 - After a restart of the sandbox, the next `bash` call says once which processes were lost.

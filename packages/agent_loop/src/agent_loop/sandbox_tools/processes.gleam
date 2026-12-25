@@ -19,18 +19,36 @@ pub const too_many = 90
 pub const no_process = 91
 
 /// A restart of the sandbox gives its first process a new start time.
+///
+/// The sandbox refuses a signal to a process group, so `members` finds the live
+/// processes of a group in /proc. The name of a program in `stat` may hold
+/// spaces, brackets and new lines, so the fields are read after the last `) `.
 const library =
   "root=.kumonren/jobs
 boot() { printf '%s %s' \"$(cat /proc/sys/kernel/random/boot_id)\" \"$(sed 's/.*) //' /proc/1/stat | cut -d ' ' -f 20)\"; }
+members() {
+  local file line state parent group rest
+  live=()
+  for file in /proc/[0-9]*/stat; do
+    line=
+    IFS= read -r -d '' line 2>/dev/null <\"$file\"
+    read -r state parent group rest <<<\"${line##*') '}\"
+    [ \"$group\" = \"$1\" ] && [ \"$state\" != Z ] || continue
+    file=\"${file%/stat}\"
+    live+=(\"${file#/proc/}\")
+  done
+  [ \"${#live[@]}\" -gt 0 ]
+}
 running() {
   [ \"$(cat \"$1/boot\" 2>/dev/null)\" = \"$(boot)\" ] &&
-    kill -0 -- \"-$(cat \"$1/pid\" 2>/dev/null)\" 2>/dev/null
+    members \"$(cat \"$1/pid\" 2>/dev/null)\"
 }
 status() {
   if running \"$1\"; then echo running
   elif [ -f \"$1/stopped\" ]; then echo stopped
   elif [ -f \"$1/exit\" ]; then echo \"ended with exit code $(cat \"$1/exit\")\"
   elif [ \"$(cat \"$1/boot\")\" != \"$(boot)\" ]; then echo 'lost: the sandbox restarted'
+  elif [ -f \"$1/exit_after_term\" ]; then echo \"ended with exit code $(cat \"$1/exit_after_term\")\"
   else echo killed
   fi
 }
@@ -50,10 +68,15 @@ done
 
 /// Runs the command and keeps the latest of its output. It goes on reading
 /// whatever the command prints, so the limit never stops the process.
+///
+/// A stop of the sandbox sends TERM to the supervisor too. It then writes the
+/// code to `exit_after_term`, not `exit`, so that after the restart the process
+/// reads as lost.
 const supervisor =
   "dir=\"$1\" segment=\"$2\" base=0
 echo $$ > \"$dir/pid\"
-trap : TERM
+result=exit
+trap 'result=exit_after_term' TERM
 bash -c \"$(cat \"$dir/command\")\" </dev/null 2>&1 | {
   trap '' TERM
   while :; do
@@ -68,7 +91,8 @@ bash -c \"$(cat \"$dir/command\")\" </dev/null 2>&1 | {
     } 9>\"$dir/lock\"
   done
 }
-echo \"${PIPESTATUS[0]}\" > \"$dir/exit\""
+code=\"${PIPESTATUS[0]}\"
+echo \"$code\" > \"$dir/$result\""
 
 /// Arguments: the command, the running limit, the size of a segment and the
 /// supervisor. Prints the number of the new process.
@@ -133,14 +157,17 @@ while running \"$dir\" && [ \"$SECONDS\" -lt \"$3\" ]; do sleep 0.2; done
 
 const end =
   "if running \"$dir\"; then
-  group=\"-$(cat \"$dir/pid\")\"
   : > \"$dir/stopped\"
-  kill -TERM -- \"$group\" 2>/dev/null
+  for pid in \"${live[@]}\"; do kill -TERM \"$pid\" 2>/dev/null; done
   for _ in {1..30}; do
     running \"$dir\" || break
     sleep 0.1
   done
-  kill -KILL -- \"$group\" 2>/dev/null
+  for _ in {1..30}; do
+    running \"$dir\" || break
+    for pid in \"${live[@]}\"; do kill -KILL \"$pid\" 2>/dev/null; done
+    sleep 0.1
+  done
 fi
 "
 

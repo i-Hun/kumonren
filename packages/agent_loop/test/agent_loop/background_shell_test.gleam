@@ -148,3 +148,90 @@ pub fn a_restart_is_told_once_test() -> Nil {
     "lost: the sandbox restarted",
   )
 }
+
+/// The policy of the real sandbox refuses a signal to a process group. This
+/// `kill` refuses a negative target in every bash that the command starts.
+const no_group_signals =
+  "kill() {
+  local target
+  for target; do
+    case $target in -[1-9]*) return 1 ;; esac
+  done
+  builtin kill \"$@\"
+}
+export -f kill
+"
+
+fn use_refusing_group_signals(
+  directory: String,
+  name: String,
+  arguments: List(#(String, Json)),
+) -> ToolReport {
+  handler.run(
+    sandbox.Sandbox(run: fn(command, seconds) {
+      Ok(real_shell.shell(directory, no_group_signals <> command, seconds))
+    }),
+    ToolCall("c", name, json.to_string(json.object(arguments))),
+  )
+}
+
+pub fn without_group_signals_a_process_is_followed_and_stopped_test() -> Nil {
+  use directory <- real_shell.in_directory
+  let process = fn(action) {
+    let assert Returned(_, content) =
+      use_refusing_group_signals(directory, "process", [
+        #("action", json.string(action)),
+        #("id", json.int(1)),
+      ])
+    content
+  }
+  // The child of the trap is born after TERM was sent.
+  let assert Returned(_, _) =
+    use_refusing_group_signals(directory, "bash", [
+      #(
+        "command",
+        json.string(
+          "trap 'sleep 60 & echo $! > late; wait' TERM; sleep 60 & echo $! > child; wait",
+        ),
+      ),
+      #("background", json.bool(True)),
+    ])
+  let _ =
+    real_shell.shell(directory, "until [ -s child ]; do sleep 0.05; done", 5)
+  assert string.contains(process("read"), "[process 1: running]")
+  assert string.contains(process("stop"), "[process 1: stopped]")
+  assert real_shell.shell(
+      directory,
+      "[ -s child ] && [ -s late ] && ! kill -0 $(cat child) 2>/dev/null && ! kill -0 $(cat late) 2>/dev/null",
+      5,
+    ).exit_code
+    == 0
+}
+
+/// A stop of the sandbox sends TERM to every process before it restarts.
+pub fn a_process_ended_by_a_sandbox_stop_is_told_as_lost_test() -> Nil {
+  use directory <- real_shell.in_directory
+  let assert Returned(_, _) = start(directory, "sleep 60")
+  let _ =
+    real_shell.shell(
+      directory,
+      "group=-$(cat .kumonren/jobs/1/pid); kill -TERM -- $group; while kill -0 -- $group 2>/dev/null; do sleep 0.05; done",
+      5,
+    )
+  // Without a restart it says how the command ended.
+  assert string.contains(
+    follow(directory, "read", 1),
+    "[process 1: ended with exit code 143]",
+  )
+  let _ = real_shell.shell(directory, "echo old > .kumonren/jobs/1/boot", 5)
+  let assert Returned(_, told) =
+    use_tool(directory, "bash", [#("command", json.string("echo hi"))])
+  assert string.contains(
+    told,
+    "[the sandbox restarted: process 1 was lost: sleep 60]",
+  )
+  assert string.contains(
+    follow(directory, "read", 1),
+    "[process 1: lost: the sandbox restarted]",
+  )
+}
