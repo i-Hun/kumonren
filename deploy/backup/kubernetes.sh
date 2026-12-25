@@ -126,8 +126,11 @@ open_database() {
   waiting_pod "$database_pod" "$hub"
 }
 
+# The index of the memory engine `postgres` is built again from the records.
 # shellcheck disable=SC2016 # the pod knows the address
-dump_database() { in_database_pod 'pg_dump -Fc "$DATABASE_URL"' </dev/null; }
+dump_database() {
+  in_database_pod 'pg_dump -Fc --exclude-table-data=memory.vector "$DATABASE_URL"' </dev/null
+}
 
 hub_command() {
   # With the name of the container, or kubectl tells cron which one it took.
