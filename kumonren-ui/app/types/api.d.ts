@@ -250,6 +250,8 @@ export interface paths {
                             form_key: string | null;
                             /** @description Whether they decide now who enters. */
                             administrator: boolean;
+                            /** @description Whether POST /api/v1/dictation takes a recording here. Without it there is no button. */
+                            dictation?: boolean;
                         };
                     };
                 };
@@ -544,6 +546,11 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            /**
+                             * @description How much an agent does without asking: the setting of the installation.
+                             * @enum {string}
+                             */
+                            autonomy: "full" | "reversible" | "read";
                             /** @description A Mattermost or Slack account can be linked. */
                             mattermost: boolean;
                             /** @description People sign in with their company. */
@@ -2820,6 +2827,100 @@ export interface paths {
             };
         };
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dictation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Write down a recording, for the person to send as a message themselves. The body is the recording: a WAV file with the plain header of 44 bytes, 16000 samples a second, mono, 16 bits, so at most five minutes. It goes to the transcription server of the company and is not kept, nor is its text. Its price, by the minute, counts for the person and their teams like a model request. Every request is paid anew, also a repeated one. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "audio/wav": string;
+                };
+            };
+            responses: {
+                /** @description The text. It can be empty. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            text: string;
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description no_dictation, limit_reached */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_dictation" | "limit_reached";
+                        };
+                    };
+                };
+                /** @description The recording is over 9600044 bytes or did not arrive whole. Nothing is sent. */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": "Content too large";
+                    };
+                };
+                /** @description invalid_recording */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_recording";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                /** @description transcription_failed */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "transcription_failed";
+                        };
+                    };
+                };
+                503: components["responses"]["Unavailable"];
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;

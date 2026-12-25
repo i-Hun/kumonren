@@ -24,6 +24,7 @@ import hub/model_setting.{type Model}
 import hub/objects_setting
 import hub/reports
 import hub/traces/settings as traces_settings
+import hub/transcription_setting
 import hub/turn_key_setting
 import hub/web_ui
 import hub/webhook/settings as webhook_settings
@@ -87,6 +88,8 @@ pub type Config {
     /// Triggers take events of other programs only with it.
     event_secret: Option(String),
     memory: Option(memory_setting.Setting),
+    /// Who writes down a recording, or no dictation.
+    transcriber: Option(models.Transcriber),
     /// Where the traces of ended turns go.
     traces: Option(traces_settings.Settings),
     /// Where the entries of the action log go.
@@ -214,6 +217,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use memory <- result.try(
     memory_setting.read(get) |> result.map_error(problem),
   )
+  use transcriber <- result.try(
+    transcription_setting.read(get, secrets) |> result.map_error(problem),
+  )
   use budget_micro <- result.try(positive(get, "KUMONREN_BUDGET_MICRO"))
   use _ <- result.try(limits(first, "KUMONREN_", budget_micro))
   use additional_models <- result.try(additional_models(
@@ -275,6 +281,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     webhooks:,
     event_secret:,
     memory:,
+    transcriber:,
     traces:,
     audit_url:,
     bind:,
