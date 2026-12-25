@@ -186,3 +186,21 @@ pub fn a_list_without_an_end_is_left_test() -> Nil {
   }
   assert problem(ask) == "the list of tools has no end"
 }
+
+/// A call of the newer revision without the header would be refused.
+pub fn a_server_that_wants_arguments_in_headers_is_read_as_older_test() -> Nil {
+  let owner =
+    "{\"name\":\"find\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"owner\":{\"type\":\"string\",\"x-mcp-header\":\"owner\"}}}}"
+  let ask = fn(headers, body) {
+    case asked(body).0, list.key_find(headers, "mcp-protocol-version") {
+      "tools/list", Ok("2026-07-28") ->
+        result("{\"resultType\":\"complete\",\"tools\":[" <> owner <> "]}")
+      "initialize", _ -> result("{\"protocolVersion\":\"2025-11-25\"}")
+      "notifications/initialized", _ -> Ok(#(202, [], ""))
+      "tools/list", _ -> result("{\"tools\":[" <> owner <> "]}")
+      _, _ -> Error(ports.AnswerNotText)
+    }
+  }
+  let assert Ok(text) = read(ask)
+  assert string.contains(text, "\"protocol\":\"2025-11-25\"")
+}

@@ -37,8 +37,13 @@ pub fn fresh(
     // Somebody else asks the provider, or has put another key in its place.
     ports.Asked, _ | ports.Replaced, _ -> again()
     ports.Old, None -> over()
-    ports.Old, Some(refresh) ->
-      case sign_in.renew(keys.ask, grant, refresh, url) {
+    ports.Old, Some(refresh) -> {
+      use secret <- result.try(server_key.client_secret(
+        keys,
+        name,
+        grant.token_endpoint,
+      ))
+      case sign_in.renew(keys.ask, grant, refresh, url, secret) {
         Ok(#(next, seconds)) -> {
           use next <- result.try(
             vault.seal(
@@ -65,5 +70,6 @@ pub fn fresh(
         Error(ports.ProviderBroken(detail:)) ->
           Error(server_key.defect(name, "got no next one: " <> detail))
       }
+    }
   }
 }

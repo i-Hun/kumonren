@@ -45,6 +45,24 @@ pub fn read(
   }
 }
 
+/// The secret of our client, when the provider at this address wants one.
+pub fn client_secret(
+  keys: ports.Keys,
+  name: String,
+  token_endpoint: String,
+) -> Result(Option(String), Refusal) {
+  use sealed <- result.try(
+    keys.find(name, vault.Everybody) |> result.map_error(Store),
+  )
+  case sealed {
+    Some(sealed)
+      if sealed.header == vault.client_secret_header
+      && sealed.url == token_endpoint
+    -> open(keys, sealed) |> result.map(Some)
+    Some(_) | None -> Ok(None)
+  }
+}
+
 /// What the provider gave for this person.
 pub fn grant(
   keys: ports.Keys,

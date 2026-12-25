@@ -121,6 +121,8 @@ export function turn(fields: Partial<Turn> = {}): Turn {
 export function conversation(...turns: (Turn | null)[]) {
   return {
     session_id: 'one',
+    agent: null,
+    model: turns.length > 0 ? 'm-1' : null,
     cost: { settled_micro: 2100, held_micro: 0 },
     messages: turns.map((turn, index) => ({
       sequence: index + 1,

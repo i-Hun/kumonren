@@ -7,6 +7,7 @@ const { address } = defineProps<{ address: Address }>()
 const chat = useChatStore()
 const conversations = useConversationsStore()
 const agents = useAgents()
+const model = computed(() => (chat.conversation ? chat.modelFor(address) : undefined))
 const session = useSessionStore()
 const messages = computed(() =>
   (chat.conversation?.messages ?? []).map((message) => ({
@@ -35,10 +36,6 @@ watch(
   },
 )
 useHead({ title: () => `${title.value.slice(0, 80)} · Kumoren` })
-
-const lastModel = computed(
-  () => messages.value.findLast(({ turn }) => turn?.models.length)?.turn?.models.at(-1) ?? null,
-)
 
 /** A message without a turn of its own waits or corrects the turn before it. */
 function note(message: Message): string {
@@ -124,6 +121,7 @@ watch(
           <TurnView
             v-else
             :turn="message.turn"
+            :model="chat.conversation?.model"
             :live-text="message.turn.turn_id === chat.liveTurn?.turn_id ? chat.liveText : ''"
           />
           <FileLinks
@@ -145,8 +143,8 @@ watch(
         />
         <StatusLine
           :turn="chat.liveTurn"
-          :model="lastModel ?? agents?.model ?? ''"
-          :profile="agents?.profile ?? ''"
+          :model="chat.conversation?.model ?? model ?? ''"
+          :profile="agents && model === agents.model ? agents.profile : ''"
           :cost="chat.conversation?.cost ?? nothing"
           :connected="chat.connected"
         />

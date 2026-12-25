@@ -197,6 +197,7 @@ fn send_message(of: Operation) -> Nil {
     try(context, 404, with_agent(support.fresh("s"), "company/another")),
     try(context, 202, request),
     try(context, 202, request),
+    try(context, 412, openapi_calls.switch_model(path(session))),
     try(context, 409, message(session, "r-1", "Other")),
     try(
       broken.accept_fails(context, sessions.TurnIdReused),
@@ -213,7 +214,6 @@ fn send_message(of: Operation) -> Nil {
     ),
     try(context, 413, message(session, "r-3", string.repeat("a", 200_000))),
     try(context, 415, simulate.string_body(request, "Hello")),
-    // Without the required field of the schema.
     try(context, 422, openapi_calls.post(path(session), "r-3", [])),
     try(context, 422, message("a.b", "r-3", "Hello")),
     try(context, 422, message(session, "a.b", "Hello")),

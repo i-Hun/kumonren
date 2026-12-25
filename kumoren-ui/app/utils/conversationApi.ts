@@ -35,10 +35,11 @@ export function sendMessage(
   { team, name }: Address,
   text: string,
   files: string[],
+  model: string,
   key: string,
 ): Promise<Outcome<unknown>> {
   const header = { 'idempotency-key': key }
-  const body = files.length > 0 ? { text, files } : { text }
+  const body = files.length > 0 ? { text, model, files } : { text, model }
   return team === null
     ? outcome(
         hub.POST('/api/v1/sessions/{name}/messages', { params: { path: { name }, header }, body }),

@@ -361,7 +361,16 @@ describe('the header of a conversation', () => {
         page([listed('one', { title: 'Weeks' })]),
         page([listed('one', { title: 'Months' })]),
       ],
-      'GET /api/v1/agents': [json({ model: 'm-1', profile: 'guided', teams: [] })],
+      'GET /api/v1/agents': [
+        json({
+          model: 'm-1',
+          models: ['m-1'],
+          teams: [],
+          profile: 'guided',
+          mattermost: false,
+          company_sign_in: false,
+        }),
+      ],
       'GET /api/v1/sessions/one': [json(conversation(done('Hello')))],
       'PUT /api/v1/sessions/one/title': [json({ title: 'Months' })],
     })

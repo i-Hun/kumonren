@@ -1,4 +1,6 @@
-//// Slice: keeps the shared key of a server for the address that it has now.
+//// Slice: keeps the shared key of a server for the address that it has now. A
+//// server with personal keys has one only for the secret of our client, and that
+//// is for the token endpoint of its provider.
 
 import gleam/bool
 import gleam/list
@@ -56,8 +58,10 @@ pub fn handle(
     Some(offered.Readable(server)) -> Ok(server)
     Some(offered.Unreadable(_)) | None -> Error(NoSuchServer)
   })
-  use _ <- result.try(case server.key {
-    catalog.Shared -> Ok(Nil)
+  use url <- result.try(case server.key {
+    catalog.Shared -> Ok(server.url)
+    catalog.Personal(sign_in) if header == vault.client_secret_header ->
+      Ok(sign_in.token_endpoint)
     catalog.Personal(_) -> Error(PersonalKeys)
   })
   use sealed <- result.try(
@@ -66,7 +70,7 @@ pub fn handle(
       command.server,
       vault.Everybody,
       header,
-      server.url,
+      url,
       command.value,
     )
     |> result.replace_error(NotSealed),

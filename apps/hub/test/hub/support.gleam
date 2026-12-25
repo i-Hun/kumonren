@@ -333,7 +333,7 @@ pub fn with_sandboxes(context: Context) -> Context {
 /// sandbox of this name, so that they do not wait for those of other tests.
 pub fn in_sandbox(context: Context, name: String) -> Context {
   let accept = context.accept_message
-  let accept_for_agent = context.accept_for_agent
+  let accept_with_choice = context.accept_with_choice
   let name_of = fn(person_id) {
     case person_id == people.local_user.id {
       True -> name
@@ -347,9 +347,9 @@ pub fn in_sandbox(context: Context, name: String) -> Context {
     accept_message: fn(session_id, request_key, text, person_id) {
       accept(session_id, request_key, text, name_of(person_id))
     },
-    accept_for_agent: fn(session_id, request_key, text, person_id, choose) {
+    accept_with_choice: fn(session_id, request_key, text, person_id, choice) {
       let name = name_of(person_id)
-      accept_for_agent(session_id, request_key, text, name, choose)
+      accept_with_choice(session_id, request_key, text, name, choice)
     },
   )
 }

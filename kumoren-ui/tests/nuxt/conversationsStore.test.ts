@@ -112,6 +112,14 @@ describe('the conversations', () => {
 
   it('have a new one at the top as soon as its message is stored', async () => {
     const chat = useChatStore()
+    chat.agents = {
+      model: 'm-1',
+      models: ['m-1'],
+      teams: [],
+      profile: 'guided',
+      mattermost: false,
+      company_sign_in: false,
+    }
     const to = { team: null, name: chat.nextName }
     const { conversations, names } = start({
       [list]: [page([listed('one')]), page([listed(to.name), listed('one')])],
