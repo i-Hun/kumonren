@@ -95,8 +95,10 @@ pub fn read(
       {
         Error(Repeated), _, _ | Error(TooShort), _, _ ->
           Error(Invalid(secret_name))
-        Error(SamePrevious), _, _ | Error(PreviousTooShort), _, _ ->
-          Error(Invalid(previous_name))
+        Error(SamePrevious), _, _
+        | Error(RepeatedPrevious), _, _
+        | Error(PreviousTooShort), _, _
+        -> Error(Invalid(previous_name))
         Ok(vault), Ok(""), Ok(_) ->
           Ok(
             Some(Settings(
@@ -122,7 +124,7 @@ pub fn vault(get: Get) -> Result(mcp_hub.Vault, SecretError) {
     case refusal {
       Repeated | TooShort -> NoGoodSecret(secret_name)
       PreviousTooShort -> NoGoodSecret(previous_name)
-      SamePrevious -> SameSecret(previous_name)
+      SamePrevious | RepeatedPrevious -> SameSecret(previous_name)
     }
   })
 }
@@ -142,6 +144,8 @@ type VaultRefusal {
   TooShort
   PreviousTooShort
   SamePrevious
+  /// The previous secret is one of the other secrets of the hub.
+  RepeatedPrevious
 }
 
 /// The `Error` names the setting that is wrong.
@@ -158,8 +162,13 @@ fn vault_of(
     "" -> Ok(vault)
     // The same secret twice changes nothing and hides a mistake.
     previous if previous == secret -> Error(SamePrevious)
-    previous ->
+    previous -> {
+      use <- bool.guard(
+        list.contains(others, previous),
+        Error(RepeatedPrevious),
+      )
       mcp_hub.rotation.accepting(vault, previous)
       |> result.replace_error(PreviousTooShort)
+    }
   }
 }

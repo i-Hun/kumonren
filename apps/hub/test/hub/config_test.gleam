@@ -379,6 +379,8 @@ pub fn the_settings_of_mcp_servers_come_together_test() -> Nil {
   let assert Ok(_) = previous(string.repeat("p", 32))
   assert previous("short") == Error(Invalid(name))
   assert previous(string.repeat("m", 32)) == Error(Invalid(name))
+  // Nor may it be the turn key.
+  assert previous(string.repeat("k", 32)) == Error(Invalid(name))
   let name = "KUMONREN_MCP_GATEWAY_URL"
   use url <- list.each(["mcp-gateway:3000", "http://mcp-gateway:3000/"])
   assert with(list.append(settings, [#(name, url)])) == Error(Invalid(name))
