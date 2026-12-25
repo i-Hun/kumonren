@@ -23,6 +23,18 @@ import pog
 /// A reranker without a GPU is slow, and this check is not about speed.
 const timeout_ms = 120_000
 
+type NotRun {
+  NotSet(name: String)
+  UnknownEngine(name: String)
+}
+
+fn to_string(reason: NotRun) -> String {
+  case reason {
+    NotSet(name:) -> name <> " is not set"
+    UnknownEngine(name:) -> "no engine is called " <> name
+  }
+}
+
 pub fn main() -> Nil {
   let checked = {
     use _ <- result.try(setting("DATABASE_URL"))
@@ -34,13 +46,13 @@ pub fn main() -> Nil {
   case checked {
     Ok(name) -> io.println("engine contract: ok, " <> name)
     Error(reason) -> {
-      io.println_error("engine contract: not run, " <> reason)
+      io.println_error("engine contract: not run, " <> to_string(reason))
       ffi.halt(1)
     }
   }
 }
 
-fn chosen(name: String) -> Result(fn(pog.Connection) -> Nil, String) {
+fn chosen(name: String) -> Result(fn(pog.Connection) -> Nil, NotRun) {
   case name {
     "hindsight" -> {
       use engine <- result.map(hindsight())
@@ -69,17 +81,17 @@ fn chosen(name: String) -> Result(fn(pog.Connection) -> Nil, String) {
         Nil
       }
     }
-    _ -> Error("no engine is called " <> name)
+    _ -> Error(UnknownEngine(name))
   }
 }
 
-fn hindsight() -> Result(Engine, String) {
+fn hindsight() -> Result(Engine, NotRun) {
   use url <- result.try(setting("KUMOREN_TEST_HINDSIGHT_URL"))
   use key <- result.map(setting("KUMOREN_TEST_HINDSIGHT_KEY"))
   memory.hindsight(url:, key:, timeout_ms:)
 }
 
-fn postgres() -> Result(fn(pog.Connection) -> Engine, String) {
+fn postgres() -> Result(fn(pog.Connection) -> Engine, NotRun) {
   use embeddings_url <- result.try(setting("KUMOREN_TEST_EMBEDDINGS_URL"))
   use reranker_url <- result.map(setting("KUMOREN_TEST_RERANKER_URL"))
   fn(db) {
@@ -87,6 +99,6 @@ fn postgres() -> Result(fn(pog.Connection) -> Engine, String) {
   }
 }
 
-fn setting(name: String) -> Result(String, String) {
-  envoy.get(name) |> result.replace_error(name <> " is not set")
+fn setting(name: String) -> Result(String, NotRun) {
+  envoy.get(name) |> result.replace_error(NotSet(name))
 }

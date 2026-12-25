@@ -38,11 +38,16 @@ fn drain(subject: process.Subject(a)) -> List(a) {
 }
 
 fn printed(text: String) -> Result(Output, sandbox.Failure) {
-  Ok(Output(text:, exit_code: 0, timed_out: False, cut: False))
+  Ok(Output(text:, exit_code: 0, ending: sandbox.Exited, extent: sandbox.Whole))
 }
 
 fn exited(text: String, code: Int) -> Result(Output, sandbox.Failure) {
-  Ok(Output(text:, exit_code: code, timed_out: False, cut: False))
+  Ok(Output(
+    text:,
+    exit_code: code,
+    ending: sandbox.Exited,
+    extent: sandbox.Whole,
+  ))
 }
 
 fn bash(command: String) -> ToolCall {
@@ -125,7 +130,12 @@ pub fn bash_reports_the_exit_code_test() -> Nil {
 
 pub fn bash_reports_a_timeout_test() -> Nil {
   let answer =
-    Ok(Output(text: "half", exit_code: 124, timed_out: True, cut: False))
+    Ok(Output(
+      text: "half",
+      exit_code: 124,
+      ending: sandbox.TimedOut,
+      extent: sandbox.Whole,
+    ))
   assert run(bash("x"), answer).0
     == tools.Errored("c1", "half\n[stopped after 300 seconds]")
 }
@@ -142,7 +152,12 @@ pub fn long_output_keeps_both_ends_and_whole_characters_test() -> Nil {
 
 pub fn output_cut_by_the_sandbox_says_that_its_end_is_missing_test() -> Nil {
   let answer =
-    Ok(Output(text: "y\n", exit_code: 141, timed_out: False, cut: True))
+    Ok(Output(
+      text: "y\n",
+      exit_code: 141,
+      ending: sandbox.Exited,
+      extent: sandbox.Cut,
+    ))
   let assert #(tools.Returned(_, content), _) = run(bash("x"), answer)
   assert string.contains(content, "end is missing")
 }

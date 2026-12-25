@@ -28,7 +28,7 @@ pub type Found {
 pub fn found(
   context: Context,
   split: delegation.Split,
-) -> Result(List(Found), Nil) {
+) -> Result(List(Found), split_guard.Unread) {
   list.try_map(split.parts, fn(part) {
     use turn <- result.map(split_guard.first_turn(context, part.session_id))
     Found(part, turn)
@@ -49,7 +49,10 @@ pub fn all_ended(found: List(Found)) -> Bool {
 }
 
 /// Asks every executor that still works to stop.
-pub fn stop(context: Context, found: List(Found)) -> Result(Nil, Nil) {
+pub fn stop(
+  context: Context,
+  found: List(Found),
+) -> Result(Nil, split_guard.Unread) {
   list.try_each(found, fn(found) {
     case found.turn {
       None -> Ok(Nil)
@@ -57,6 +60,7 @@ pub fn stop(context: Context, found: List(Found)) -> Result(Nil, Nil) {
         shared.stop_turn(context, found.part.session_id, turn)
         |> result.map_error(fn(problem) {
           wisp.log_warning("split: not stopped: " <> string.inspect(problem))
+          split_guard.Unread
         })
     }
   })
@@ -116,7 +120,7 @@ pub fn pass(context: Context) -> Nil {
       list.each(splits, fn(split) {
         case settle(context, split) {
           Ok(Nil) -> Nil
-          Error(Nil) ->
+          Error(split_guard.Unread) ->
             wisp.log_warning("split not settled: " <> split.lead_turn_id)
         }
       })
@@ -124,7 +128,10 @@ pub fn pass(context: Context) -> Nil {
   }
 }
 
-fn settle(context: Context, split: delegation.Split) -> Result(Nil, Nil) {
+fn settle(
+  context: Context,
+  split: delegation.Split,
+) -> Result(Nil, split_guard.Unread) {
   use lead <- result.try(split_guard.lead_turn(context, split))
   use seen <- result.try(found(context, split))
   case option.map(lead, fn(turn) { turn.state }) {
@@ -152,7 +159,7 @@ fn settle(context: Context, split: delegation.Split) -> Result(Nil, Nil) {
     | None -> {
       use _ <- result.try(stop(context, seen))
       delegation.close(context.db, split.lead_turn_id)
-      |> result.map_error(split_guard.log)
+      |> result.map_error(split_guard.unread)
     }
   }
 }
@@ -163,14 +170,14 @@ fn stop_if_over(
   context: Context,
   split: delegation.Split,
   found: List(Found),
-) -> Result(Bool, Nil) {
+) -> Result(Bool, split_guard.Unread) {
   use over <- result.try(case split.expired {
     True -> Ok(True)
     False ->
       case access.may_work(context, split.lead_session_id) {
         Ok(Nil) -> Ok(False)
         Error(access.NotActive) | Error(access.KeyEnded) -> Ok(True)
-        Error(access.Unknown) -> Error(Nil)
+        Error(access.Unknown) -> Error(split_guard.Unread)
       }
   })
   case over {
@@ -179,7 +186,10 @@ fn stop_if_over(
   }
 }
 
-fn wake(context: Context, split: delegation.Split) -> Result(Nil, Nil) {
+fn wake(
+  context: Context,
+  split: delegation.Split,
+) -> Result(Nil, split_guard.Unread) {
   let woken = {
     use tx <- storage.transaction(context.db, fn(_) { sessions.TryAgain })
     sessions.wake_turn(tx, split.lead_session_id, split.lead_turn_id)
@@ -192,7 +202,7 @@ fn wake(context: Context, split: delegation.Split) -> Result(Nil, Nil) {
         True -> Ok(Nil)
         False -> {
           wisp.log_warning("split: not woken: " <> string.inspect(refusal))
-          Error(Nil)
+          Error(split_guard.Unread)
         }
       }
   }

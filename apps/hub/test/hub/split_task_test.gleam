@@ -60,7 +60,7 @@ pub fn a_repeated_call_starts_nothing_twice_test() -> Nil {
   let refused =
     send_support.content(split.split(world.context, lead.turn, other))
   assert string.starts_with(refused, "not split:")
-  assert split.tasks_named(world, { list.last(other) |> title }) == 0
+  assert split.tasks_named(world, title(other)) == 0
   let #(a, _) = split.take(world.context, first.title)
   let #(b, _) = split.take(world.context, second.title)
   split.finish(world.context, a, "One")
@@ -71,8 +71,9 @@ pub fn a_repeated_call_starts_nothing_twice_test() -> Nil {
   assert_one_of_each(world, lead, [first, second])
 }
 
-fn title(found: Result(delegation.Work, Nil)) -> String {
-  let assert Ok(work) = found
+/// The title of the last part.
+fn title(parts: List(delegation.Work)) -> String {
+  let assert Ok(work) = list.last(parts)
   work.title
 }
 

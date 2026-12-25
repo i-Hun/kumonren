@@ -9,7 +9,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
-import mcp_calls/plan.{type Line}
+import mcp_calls/plan.{type Answer, type Line}
 import mcp_calls/ports.{type Steps, type StoreError}
 
 /// Where a line stands: the turn, the id of its list and its number.
@@ -88,7 +88,7 @@ pub fn next(
               let look = option.map(line.wait, fn(_) { step.looks })
               Ok(Go(arguments:, look:))
             }
-            Error(Nil) -> stopped("a value does not fit into the arguments")
+            Error(_) -> stopped("a value does not fit into the arguments")
           }
       }
     }
@@ -112,7 +112,7 @@ pub fn finish(
   place: Place,
   text: String,
   look: Option(Int),
-  answer: Result(String, String),
+  answer: Answer,
 ) -> Result(End, StoreError) {
   let Place(turn_id:, list_id:, number:) = place
   let find = fn() {
@@ -132,8 +132,8 @@ pub fn finish(
     option.then(look, fn(look) {
       option.map(line.wait, fn(wait) { #(wait, look) })
     })
-  case plan.still(option.map(wait, fn(wait) { wait.0 }), answer), wait, answer {
-    Some(why), Some(#(wait, look)), _ -> {
+  case plan.still(option.map(wait, fn(wait) { wait.0 }), answer), wait {
+    Some(why), Some(#(wait, look)) -> {
       let minutes = wait.minutes
       use _ <- result.try(steps.look_again(
         turn_id,
@@ -149,15 +149,18 @@ pub fn finish(
           failed(why <> " after " <> int.to_string(minutes) <> " minutes")
       }
     }
-    _, _, Ok(answer) ->
-      case plan.failed(answer, line.expects) {
-        Error(why) -> failed(why)
-        Ok(Nil) ->
-          plan.found(answer, step.wanted)
-          |> steps.finish(turn_id, list_id, number, _)
-          |> result.replace(Done)
+    None, _ | Some(_), None ->
+      case answer {
+        plan.NoAnswer(why:) -> failed(why)
+        plan.Answered(text:) ->
+          case plan.meets(text, line.expects) {
+            Error(unmet) -> failed(plan.unmet_to_string(unmet))
+            Ok(Nil) ->
+              plan.found(text, step.wanted)
+              |> steps.finish(turn_id, list_id, number, _)
+              |> result.replace(Done)
+          }
       }
-    _, _, Error(why) -> failed(why)
   }
 }
 

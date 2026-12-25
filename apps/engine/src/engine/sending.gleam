@@ -9,6 +9,7 @@ import engine/tools
 import gleam/dynamic/decode.{type Decoder}
 import gleam/json.{type Json}
 import gleam/list
+import gleam/option.{None, Some}
 
 pub const unknown_text =
   "outcome unknown: the hub did not answer, so it may or may not have been done. Check what happened before you make a new call"
@@ -186,6 +187,7 @@ pub fn run_or(
   }
 }
 
+/// What the hub says about one call.
 pub type Answer {
   /// The call needs a person, or a plan looks again later.
   Waiting
@@ -241,8 +243,8 @@ pub fn request(
     Ok(answer) -> answer
     Error(error) ->
       case agent_loop.denied_code(error) {
-        Ok(code) -> Failed("error: " <> code)
-        Error(Nil) -> Failed(unknown_text)
+        Some(code) -> Failed("error: " <> code)
+        None -> Failed(unknown_text)
       }
   }
 }

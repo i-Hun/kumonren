@@ -9,6 +9,7 @@ import people/domain
 import people/ports
 import people/secret.{type Secret}
 
+/// `True` holds only for the moment of the call.
 pub fn handle(
   store: ports.Store,
   provider: Option(ports.Provider),

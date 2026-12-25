@@ -2,6 +2,7 @@
 //// engine, and only the tools that the hub gave it.
 
 import agent_loop
+import engine/fake_hub
 import engine/fake_sandbox
 import engine/hub_client.{type Turn, type WrittenAgent, Turn, WrittenAgent}
 import engine/launcher
@@ -25,7 +26,10 @@ fn on_call(skills: Bool) -> WrittenAgent {
 /// The prompt and the names of the tools without a sandbox.
 fn given(turn: Turn) -> #(String, List(String)) {
   let assignment =
-    personal.without_sandbox(fn(_) { Error(Nil) }, Turn(..turn, sandbox: None))
+    personal.without_sandbox(
+      fn(_) { fake_hub.no_reply },
+      Turn(..turn, sandbox: None),
+    )
   let assert [system, _] = assignment.opening
   let prompt =
     agent_loop.read_message(
@@ -82,7 +86,7 @@ pub fn an_agent_with_a_sandbox_works_there_test() -> Nil {
       Turn(..personal_script.claimed, agent: Some(on_call(False))),
       model_pause_ms: 0,
       stop_limit_ms: 0,
-      finish_batches: False,
+      steer_policy: agent_loop.skip_batches,
       draining: fn() { False },
     )
   assert end == turn.Answered

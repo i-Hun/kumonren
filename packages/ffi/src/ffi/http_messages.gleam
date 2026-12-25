@@ -2,15 +2,19 @@
 //// values. The public names are in `ffi`, which this file cannot import.
 
 import ffi/application
+import ffi/clock
 import gleam/dynamic.{type Dynamic}
 import gleam/dynamic/decode.{type Decoder}
 import gleam/erlang/atom.{type Atom}
 import gleam/erlang/charlist.{type Charlist}
-import gleam/erlang/process.{type Pid}
+import gleam/erlang/process.{type Pid, type Selector}
+import gleam/int
 import gleam/list
 import gleam/result
 import gleam/string
 
+/// Why there is no whole reply. Only after `TlsRefused` and `NotConnected` it is
+/// sure that the server got no request.
 pub type Failure {
   TimedOut
   TlsRefused
@@ -36,18 +40,27 @@ pub type Event {
   Unknown
 }
 
+/// The end of an asynchronous request whose body may be streamed.
+pub type Answer(state) {
+  Unfolded(Reply)
+  Folded(state)
+}
+
 /// Time on top of the timeout for a fold that still works on the last bytes.
 pub const fold_grace_ms = 1000
 
-pub fn start() -> Result(Nil, String) {
+/// Starts what `httpc` needs. Safe to call before every request.
+pub fn start() -> Result(Nil, application.Failure) {
   application.start(["inets", "ssl"])
 }
 
+/// Header names and values as `httpc` takes them.
 pub fn request_headers(headers: Headers) -> List(#(Charlist, Charlist)) {
   use header <- list.map(headers)
   #(charlist.from_string(header.0), charlist.from_string(header.1))
 }
 
+/// One attempt: no redirect is followed and nothing is sent again.
 pub fn request_options(timeout_ms: Int) -> List(#(Atom, Dynamic)) {
   named([
     #("timeout", dynamic.int(timeout_ms)),
@@ -56,6 +69,7 @@ pub fn request_options(timeout_ms: Int) -> List(#(Atom, Dynamic)) {
   ])
 }
 
+/// Bodies as binaries and IPv6 before IPv4, with `more` on top.
 pub fn client_options(
   more: List(#(String, Dynamic)),
 ) -> List(#(Atom, Dynamic)) {
@@ -129,6 +143,29 @@ pub fn event(message: Dynamic) -> Event {
   |> result.unwrap(Unknown)
 }
 
+/// Reads the messages of one request until its end, with `fold` over the bytes.
+pub fn read_stream(
+  selector: Selector(Event),
+  deadline: Int,
+  headers: Headers,
+  state: state,
+  fold: fn(state, Headers, BitArray) -> state,
+) -> Result(Answer(state), Failure) {
+  let left = int.max(0, deadline - clock.monotonic_ms())
+  case process.selector_receive(selector, left) {
+    Error(Nil) -> Error(TimedOut)
+    Ok(Whole(reply)) -> Ok(Unfolded(reply))
+    Ok(Started(headers)) ->
+      read_stream(selector, deadline, headers, state, fold)
+    Ok(Part(bytes)) ->
+      fold(state, headers, bytes)
+      |> read_stream(selector, deadline, headers, _, fold)
+    Ok(Finished) -> Ok(Folded(state))
+    Ok(Failed(failure)) -> Error(failure)
+    Ok(Unknown) -> read_stream(selector, deadline, headers, state, fold)
+  }
+}
+
 fn reply_decoder() -> Decoder(Reply) {
   use status <- decode.subfield([0, 1], decode.int)
   use found <- decode.field(1, decode.dynamic)
@@ -185,9 +222,12 @@ fn connect_failure(reason: Dynamic) -> Failure {
   }
 }
 
+/// A process as an option of `httpc`.
 @external(erlang, "gleam_stdlib", "identity")
 pub fn pid_to_dynamic(pid: Pid) -> Dynamic
 
+/// Stops an asynchronous request. Messages that it sent before may still
+/// arrive.
 @external(erlang, "httpc", "cancel_request")
 pub fn cancel(request_id: Dynamic) -> Nil
 

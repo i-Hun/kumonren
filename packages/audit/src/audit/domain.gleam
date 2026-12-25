@@ -16,6 +16,7 @@ const code_limit = 128
 const code_characters =
   "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.:/"
 
+/// What an entry may say. Neither kind has room for a text of a person.
 pub type Fact {
   Number(Int)
   Code(String)
@@ -26,6 +27,7 @@ pub opaque type Event {
   Event(turn_id: String, kind: String, facts: Dict(String, Fact))
 }
 
+/// An event as it is stored. `sequence` counts from 1 within its turn.
 pub type Recorded {
   Recorded(sequence: Int, event: Event, created_at: Timestamp)
 }
@@ -38,6 +40,7 @@ pub type Actor {
   Anonymous
 }
 
+/// How an action ended, as far as the hub knows.
 pub type Outcome {
   Allowed
   Denied
@@ -57,6 +60,8 @@ pub opaque type Action {
   )
 }
 
+/// Which part of an entry breaks the rule of codes. The value itself is not
+/// told.
 pub type Invalid {
   InvalidActor
   InvalidOnBehalfOf
@@ -68,6 +73,22 @@ pub type Invalid {
   InvalidCode(fact: String)
 }
 
+/// Why a stored row is no entry of the journal or of the action log.
+pub type RowProblem {
+  UnknownActor(text: String)
+  UnknownOutcome(text: String)
+  FactsNotRead(error: json.DecodeError)
+  /// The columns break a rule that every new entry has to pass.
+  RefusedRow(Invalid)
+}
+
+/// An impossible row, named by its number.
+pub type RowDefect {
+  ActionDefect(id: Int, problem: RowProblem)
+  EventDefect(sequence: Int, problem: RowProblem)
+}
+
+/// Gives the first part that is not valid.
 pub fn event(
   turn_id turn_id: String,
   kind kind: String,
@@ -113,16 +134,17 @@ pub fn actor_to_text(actor: Actor) -> String {
   }
 }
 
-fn actor_from_text(text: String) -> Result(Actor, Nil) {
+fn actor_from_text(text: String) -> Result(Actor, RowProblem) {
   case text {
     "person/" <> id -> Ok(Person(id))
     "engine" -> Ok(Engine)
     "installation" -> Ok(Installation)
     "anonymous" -> Ok(Anonymous)
-    _ -> Error(Nil)
+    _ -> Error(UnknownActor(text))
   }
 }
 
+/// The word in the database.
 pub fn outcome_to_text(outcome: Outcome) -> String {
   case outcome {
     Allowed -> "allowed"
@@ -132,36 +154,42 @@ pub fn outcome_to_text(outcome: Outcome) -> String {
   }
 }
 
-fn outcome_from_text(text: String) -> Result(Outcome, Nil) {
+fn outcome_from_text(text: String) -> Result(Outcome, RowProblem) {
   case text {
     "allowed" -> Ok(Allowed)
     "denied" -> Ok(Denied)
     "done" -> Ok(Done)
     "unconfirmed" -> Ok(Unconfirmed)
-    _ -> Error(Nil)
+    _ -> Error(UnknownOutcome(text))
   }
 }
 
+/// Who did it.
 pub fn actor(action: Action) -> Actor {
   action.actor
 }
 
+/// The person for whom it was done, if any.
 pub fn on_behalf_of(action: Action) -> Option(String) {
   action.on_behalf_of
 }
 
+/// What was done, such as `role.changed`.
 pub fn name(action: Action) -> String {
   action.name
 }
 
+/// What it was done to.
 pub fn target(action: Action) -> String {
   action.target
 }
 
+/// How it ended.
 pub fn outcome(action: Action) -> Outcome {
   action.outcome
 }
 
+/// What else is known about the action.
 pub fn action_facts(action: Action) -> Dict(String, Fact) {
   action.facts
 }
@@ -176,25 +204,19 @@ pub fn recorded_action(
   target target: String,
   outcome outcome: String,
   facts facts: String,
-) -> Result(Action, String) {
-  let defect = fn(detail) {
-    "audit action " <> int.to_string(id) <> ": " <> detail
-  }
-  use actor <- result.try(
-    actor_from_text(actor) |> result.replace_error(defect("actor")),
-  )
+) -> Result(Action, RowDefect) {
+  let defect = fn(problem) { ActionDefect(id:, problem:) }
+  use actor <- result.try(actor_from_text(actor) |> result.map_error(defect))
   use outcome <- result.try(
-    outcome_from_text(outcome) |> result.replace_error(defect("outcome")),
+    outcome_from_text(outcome) |> result.map_error(defect),
   )
-  use facts <- result.try(
-    facts_from_json(facts) |> result.replace_error(defect("facts")),
-  )
+  use facts <- result.try(facts_from_json(facts) |> result.map_error(defect))
   let on_behalf_of = case on_behalf_of {
     "" -> None
     person -> Some(person)
   }
   action(actor:, on_behalf_of:, name:, target:, outcome:, facts:)
-  |> result.map_error(fn(invalid) { defect(describe(invalid)) })
+  |> result.map_error(fn(invalid) { defect(RefusedRow(invalid)) })
 }
 
 // A fact name is checked before its codes, so `describe` never names a bad one.
@@ -206,14 +228,17 @@ fn check_facts(facts: Dict(String, Fact)) -> Result(Nil, Invalid) {
   list.try_each(dict.to_list(facts), check_fact)
 }
 
+/// The turn that the event belongs to.
 pub fn turn_id(event: Event) -> String {
   event.turn_id
 }
 
+/// What happened.
 pub fn kind(event: Event) -> String {
   event.kind
 }
 
+/// What else is known about the event.
 pub fn facts(event: Event) -> Dict(String, Fact) {
   event.facts
 }
@@ -235,6 +260,32 @@ pub fn describe(invalid: Invalid) -> String {
   }
 }
 
+/// The detail of a defect. It never contains the stored value.
+pub fn row_defect_to_string(defect: RowDefect) -> String {
+  case defect {
+    ActionDefect(id:, problem:) ->
+      "audit action "
+      <> int.to_string(id)
+      <> ": "
+      <> row_problem_to_string(problem)
+    EventDefect(sequence:, problem:) ->
+      "audit event "
+      <> int.to_string(sequence)
+      <> ": "
+      <> row_problem_to_string(problem)
+  }
+}
+
+fn row_problem_to_string(problem: RowProblem) -> String {
+  case problem {
+    UnknownActor(_) -> "actor"
+    UnknownOutcome(_) -> "outcome"
+    FactsNotRead(_) -> "facts"
+    RefusedRow(invalid) -> describe(invalid)
+  }
+}
+
+/// An object with one field for each fact.
 pub fn facts_to_json(facts: Dict(String, Fact)) -> json.Json {
   json.dict(facts, fn(name) { name }, fn(fact) {
     case fact {
@@ -244,13 +295,14 @@ pub fn facts_to_json(facts: Dict(String, Fact)) -> json.Json {
   })
 }
 
-pub fn facts_from_json(text: String) -> Result(Dict(String, Fact), Nil) {
+/// Reads what `facts_to_json` wrote. It does not check the codes.
+pub fn facts_from_json(text: String) -> Result(Dict(String, Fact), RowProblem) {
   let fact_decoder =
     decode.one_of(decode.map(decode.int, Number), or: [
       decode.map(decode.string, Code),
     ])
   json.parse(from: text, using: decode.dict(decode.string, fact_decoder))
-  |> result.replace_error(Nil)
+  |> result.map_error(FactsNotRead)
 }
 
 /// The stored columns of an event, or the defect of an impossible row.
@@ -260,16 +312,12 @@ pub fn recorded(
   kind kind: String,
   facts facts: String,
   created_at created_at: Timestamp,
-) -> Result(Recorded, String) {
-  let defect = fn(detail) {
-    "audit event " <> int.to_string(sequence) <> ": " <> detail
-  }
-  use facts <- result.try(
-    facts_from_json(facts) |> result.replace_error(defect("facts")),
-  )
+) -> Result(Recorded, RowDefect) {
+  let defect = fn(problem) { EventDefect(sequence:, problem:) }
+  use facts <- result.try(facts_from_json(facts) |> result.map_error(defect))
   use event <- result.map(
     event(turn_id:, kind:, facts:)
-    |> result.map_error(fn(invalid) { defect(describe(invalid)) }),
+    |> result.map_error(fn(invalid) { defect(RefusedRow(invalid)) }),
   )
   Recorded(sequence:, event:, created_at:)
 }

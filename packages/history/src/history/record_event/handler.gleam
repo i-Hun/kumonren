@@ -9,10 +9,12 @@ import gleam/result
 import history/domain
 import history/ports.{type HistoryStore, type Receipt}
 
+/// The same key with the same event may be sent again.
 pub type Command {
   Command(turn_id: String, request_key: String, event: domain.Event)
 }
 
+/// Why nothing was written.
 pub type Refusal {
   Rejected(domain.Invalid)
   Refused(domain.Refusal)
@@ -20,6 +22,7 @@ pub type Refusal {
   Failed(detail: String)
 }
 
+/// Records the event, or finds that the same one is there already.
 pub fn handle(
   store: HistoryStore,
   command: Command,
@@ -35,6 +38,7 @@ pub fn handle(
   store.record(entry) |> result.map_error(store_refusal)
 }
 
+/// The key of one event of a list. `index` counts from 0.
 pub fn event_key(request_key: String, index: Int) -> String {
   request_key <> "-" <> int.to_string(index + 1)
 }

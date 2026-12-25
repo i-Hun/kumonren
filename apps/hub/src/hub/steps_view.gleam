@@ -24,6 +24,7 @@ pub fn dollars(micro: Int) -> String {
   "$" <> int.to_string(micro / 1_000_000) <> "." <> parts
 }
 
+/// Settled and held money stay apart: the second is an upper bound.
 pub fn cost(label: String, spent: usage.TurnCost) -> Element(Nil) {
   h.p([], [
     h.text(
@@ -36,6 +37,7 @@ pub fn cost(label: String, spent: usage.TurnCost) -> Element(Nil) {
   ])
 }
 
+/// The models and the steps of one turn. `person_id` is who looks at the page.
 pub fn turn(shown: Shown, turn_id: String, person_id: String) -> Element(Nil) {
   let trace = case dict.get(shown.traces, turn_id) {
     Ok(trace) -> trace

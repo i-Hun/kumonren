@@ -6,6 +6,7 @@ import gleam/list
 import gleam/option.{Some}
 import pog
 import sessions
+import sessions/domain
 import sessions/support
 
 const later = "2999-01-01T00:00:00Z"
@@ -38,7 +39,12 @@ fn ask(person: Person, session: String) -> String {
 }
 
 fn claim(person: Person) -> Result(sessions.Claim, sessions.Refusal) {
-  sessions.claim_turn(person.turns, support.fresh("claim"), 3600, True)
+  sessions.claim_turn(
+    person.turns,
+    support.fresh("claim"),
+    3600,
+    domain.WithSandboxes,
+  )
 }
 
 fn on_disk(
@@ -92,8 +98,9 @@ fn run_a_command(person: Person, session: String, turn: String) -> Nil {
       1,
       fn(_, _) { Ok(Nil) },
     )
-  assert admitted == Ok(True)
-  assert sessions.sandbox_operations.finish(person.db, id) == Ok(True)
+  assert admitted == Ok(sessions.operation_changed)
+  assert sessions.sandbox_operations.finish(person.db, id)
+    == Ok(sessions.operation_changed)
   Nil
 }
 

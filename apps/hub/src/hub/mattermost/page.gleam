@@ -13,6 +13,7 @@ import mattermost
 import people.{type Visit}
 import wisp.{type Request, type Response}
 
+/// The caller has checked the session. A change needs the form key of `visit`.
 pub fn handle(
   request: Request,
   context: Context,
@@ -50,7 +51,7 @@ fn code(context: Context, store: mattermost.Store, visit: Visit) -> Response {
         ],
         200,
       )
-    Error(Nil) -> failed(visit)
+    Error(account.NotChanged) -> failed(visit)
   }
 }
 
@@ -58,7 +59,7 @@ fn unlink(context: Context, store: mattermost.Store, visit: Visit) -> Response {
   case account.unlink(context, store, visit.person) {
     Ok(Nil) ->
       page(visit, [h.p([], [h.text("Your account is not linked now.")])], 200)
-    Error(Nil) -> failed(visit)
+    Error(account.NotChanged) -> failed(visit)
   }
 }
 

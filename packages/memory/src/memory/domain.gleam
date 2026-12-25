@@ -13,6 +13,7 @@ pub type Owner {
   Team(name: String)
 }
 
+/// How the record came to be.
 pub type Origin {
   Written(author: String)
   /// A copy that its author shared. `source_id` is the personal record.
@@ -29,6 +30,7 @@ pub fn written(author: String, turn: Option(String)) -> Origin {
   }
 }
 
+/// One record with its whole text.
 pub type Record {
   Record(
     record_id: String,
@@ -40,11 +42,13 @@ pub type Record {
   )
 }
 
+/// A change that was written now, or was already written.
 pub type Step {
   Applied
   Repeated
 }
 
+/// Why a rule says no. The public file says when each one comes.
 pub type Refusal {
   Invalid(field: String)
   NotFound
@@ -158,16 +162,23 @@ pub fn check_id(id: String, field: String) -> Result(Nil, Refusal) {
   }
 }
 
+/// What the rights make of a member of the team.
+pub type Standing {
+  Manager
+  PlainMember
+}
+
 /// A member who sees a team record may change it when they shared it, or when
 /// they manage the team.
 pub fn may_change(
   person: String,
   origin: Origin,
-  manages manages: Bool,
+  standing: Standing,
 ) -> Result(Nil, Refusal) {
-  case person == origin.author || manages {
-    True -> Ok(Nil)
-    False -> Error(Denied)
+  case standing {
+    Manager -> Ok(Nil)
+    PlainMember if person == origin.author -> Ok(Nil)
+    PlainMember -> Error(Denied)
   }
 }
 

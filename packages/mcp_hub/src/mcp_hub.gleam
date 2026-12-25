@@ -4,16 +4,15 @@
 //// only the white-listed fields of a report can leave this module. Calls of MCP
 //// servers go through agentgateway, which asks this module about each (ADR-0006).
 
-import gleam/list
 import gleam/option.{type Option}
-import gleam/otp/supervision
+import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
+import mcp_hub/adapters
 import mcp_hub/add_document/handler as add
 import mcp_hub/catalog
 import mcp_hub/catalog_store/postgres as catalog_postgres
 import mcp_hub/decide_call/ext_mcp
 import mcp_hub/describe_tool/handler as describe
-import mcp_hub/documents
 import mcp_hub/domain
 import mcp_hub/find_tools/handler as find
 import mcp_hub/gateway_config
@@ -31,22 +30,31 @@ import mcp_hub/server_key
 import mcp_hub/vault
 import mcp_hub/verify_citations/handler as verify
 
+/// Its functions are for this module; other packages only pass it on.
 pub type DocumentStore =
   ports.DocumentStore
 
+/// The digest of the document. `AlreadyThere` means that the same body came
+/// before and nothing was written.
 pub type Added {
   Added(sha256: String)
   AlreadyThere(sha256: String)
 }
 
+/// What a turn may see of a document: `content` holds only the white-listed
+/// fields. `sha256` is the digest of the whole body.
 pub type Document {
   Document(name: String, sha256: String, content: String)
 }
 
-pub type Citation {
-  Citation(document: String, pointer: String, value: Int)
-}
+/// A number that an answer quotes, and where it says it is from.
+pub type Citation =
+  verify.Citation
 
+/// Takes the document, the pointer into it and the value there.
+pub const citation = verify.Citation
+
+/// Why a document was not stored or read, or citations were not accepted.
 pub type Refusal {
   InvalidName
   InvalidReport
@@ -63,9 +71,11 @@ pub type Refusal {
   Failed(detail: String)
 }
 
+/// The name of the tool that reads a document. A turn has to be granted it.
 pub const read_tool = domain.read_tool
 
-pub const postgres = documents.postgres
+/// The documents in the database of the hub.
+pub const postgres = adapters.documents
 
 /// Stores a document under a name. The operator's configuration calls it, no model.
 pub fn add_document(
@@ -92,9 +102,8 @@ pub fn read_document(
   tool tool: String,
   document document: String,
 ) -> Result(Document, Refusal) {
-  case
-    read.handle(store, read.Command(turn_id:, granted_tools:, tool:, document:))
-  {
+  let command = read.Command(turn_id:, granted_tools:, tool:, document:)
+  case read.handle(store, command) {
     Ok(read.Document(name:, sha256:, content:)) ->
       Ok(Document(name:, sha256:, content:))
     Error(read.ToolDenied) -> Error(ToolDenied)
@@ -111,12 +120,7 @@ pub fn verify_citations(
   turn_id turn_id: String,
   citations citations: List(Citation),
 ) -> Result(Nil, Refusal) {
-  let commands =
-    list.map(citations, fn(citation) {
-      let Citation(document:, pointer:, value:) = citation
-      verify.Citation(document:, pointer:, value:)
-    })
-  case verify.handle(store, verify.Command(turn_id:, citations: commands)) {
+  case verify.handle(store, verify.Command(turn_id:, citations:)) {
     Ok(Nil) -> Ok(Nil)
     Error(verify.InvalidTurnId) -> Error(InvalidTurnId)
     Error(verify.InvalidCitation(index:)) -> Error(InvalidCitation(index))
@@ -136,10 +140,25 @@ pub type CallerRefusal {
   Broken(detail: String)
 }
 
-/// Answers the gateway about each call; without it nothing is sent. `caller` gives the
-/// person behind a token and their scopes. `approve` gets the token, `server/tool`, the
-/// `params` and whether the tool asks now, and uses up the yes. `report` gets what no
-/// client may see. `authority` signs certificates of gateways only. PEM files.
+/// `approved` when nobody has to allow a call or a person did.
+pub type Approval =
+  ports.Approval
+
+/// The two values of `Approval`.
+pub const approved = ports.Approved
+
+pub const not_approved = ports.NotApproved
+
+/// Answers the gateway about each call of a tool; without it the gateway sends
+/// nothing.
+///
+/// - `caller` gives the person behind a token and the scopes whose records may be
+///   used now.
+/// - `approve` gets the token, the `server/tool`, the `params` and the mode of
+///   the tool now, and uses up the yes.
+/// - `report` gets details that a client must not see.
+/// - `authority` signs certificates of gateways and of nobody else; our own pair
+///   follows. All three are PEM files.
 pub fn decision_channel(
   store: Catalog,
   keys: Keys,
@@ -149,19 +168,17 @@ pub fn decision_channel(
   certificate certificate: String,
   key key: String,
   caller caller: fn(String) -> Result(#(String, List(String)), CallerRefusal),
-  approve approve: fn(String, String, String, Bool) ->
-    Result(Bool, CallerRefusal),
+  approve approve: fn(String, String, String, Mode) ->
+    Result(Approval, CallerRefusal),
   report report: fn(String) -> Nil,
-) -> supervision.ChildSpecification(Nil) {
+) -> ChildSpecification(Nil) {
   let caller = fn(token) { caller(token) |> result.map_error(call_error) }
-  let approve = fn(token, tool, params, asks) {
-    approve(token, tool, params, asks) |> result.map_error(call_error)
+  let approve = fn(token, tool, params, mode) {
+    approve(token, tool, params, mode) |> result.map_error(call_error)
   }
+  let calls = ports.Calls(caller:, catalog: store, keys:, approve:)
   ext_mcp.Channel(bind:, port:, authority:, certificate:, key:)
-  |> ext_mcp.supervised(
-    ports.Calls(caller:, catalog: store, keys:, approve:),
-    report,
-  )
+  |> ext_mcp.supervised(calls, report)
 }
 
 fn call_error(refusal: CallerRefusal) -> ports.CallError {
@@ -173,11 +190,22 @@ fn call_error(refusal: CallerRefusal) -> ports.CallError {
   }
 }
 
+/// The server that is not allowed: its name or address is not valid, or its
+/// name is there twice.
+pub type GatewayConfigRefusal =
+  gateway_config.Refusal
+
+/// Names the server and never its address, which may hold a password.
+pub const gateway_config_refusal_to_string = gateway_config.refusal_to_string
+
+/// A server as the configuration of the gateway needs it.
 pub type Route =
   gateway_config.Server
 
-/// The file of agentgateway, or the name of a server that is not allowed. `hub` is
-/// `host:port` of the decision channel, `hub_name` is in its certificate.
+/// The configuration file of agentgateway, or the server that is not allowed.
+/// `hub` is the `host:port` of the decision channel, `hub_name` is in its
+/// certificate. The three files are the gateway's. `public_keys` check the turn
+/// tokens.
 pub fn gateway_config(
   port port: Int,
   hub hub: String,
@@ -189,7 +217,7 @@ pub fn gateway_config(
   issuer issuer: String,
   audience audience: String,
   servers servers: List(Route),
-) -> Result(String, String) {
+) -> Result(String, GatewayConfigRefusal) {
   gateway_config.render(gateway_config.Settings(
     port:,
     hub:,
@@ -204,10 +232,26 @@ pub fn gateway_config(
   ))
 }
 
+/// Whether a person is asked about each call of a tool.
+pub type Mode =
+  catalog.Mode
+
+/// The two values of `Mode`.
+pub const allow = catalog.Allow
+
+pub const ask = catalog.Ask
+
+/// Like `ask`, and a list holds nothing beside this tool.
+pub const ask_alone = catalog.AskAlone
+
+/// Whether a person is asked about a call.
+pub const asks = catalog.asks
+
 /// The servers and their tools. One outside of the given `scopes` does not exist.
 pub type Catalog =
   ports.Catalog
 
+/// `reference`, `description` and `mode` of a tool, only for reading.
 pub type FoundTool =
   find.Found
 
@@ -221,6 +265,8 @@ pub type Published {
   Unchanged(version: Int)
 }
 
+/// Why the catalog or a key was not read or changed. After `CatalogUnavailable`
+/// the outcome may be unknown: the same call may be sent again.
 pub type CatalogRefusal {
   /// Up to 63 lowercase letters, digits and inner hyphens.
   BadServerName
@@ -240,12 +286,15 @@ pub type CatalogRefusal {
   CatalogBroken(detail: String)
 }
 
+/// The catalog in the database of the hub. A new version is in use at once or
+/// not stored at all.
 pub const catalog = catalog_postgres.catalog
 
 /// The same catalog with only these tools: `server/tool`, or `server/*` for all.
 pub const only = offered.only
 
-/// The same catalog that asks a person only when this says yes too. True: `ask_alone`.
+/// The same catalog that asks a person only when this says yes too. It gets
+/// `ask` or `ask_alone`.
 pub const asking = offered.asking
 
 /// Puts a server into use, or its next version. `body` is JSON: `description`,
@@ -262,8 +311,8 @@ pub fn publish_server(
   person person: String,
 ) -> Result(Published, CatalogRefusal) {
   case publish.handle(store, publish.Command(scope:, name:, body:, person:)) {
-    Ok(#(version, True)) -> Ok(Published(version))
-    Ok(#(version, False)) -> Ok(Unchanged(version))
+    Ok(ports.NewVersion(version)) -> Ok(Published(version))
+    Ok(ports.SameVersion(version)) -> Ok(Unchanged(version))
     Error(publish.InvalidServerName) -> Error(BadServerName)
     Error(publish.InvalidServer(problem:)) -> Error(BadServer(problem:))
     Error(publish.NameTaken) -> Error(ServerNameTaken)
@@ -271,17 +320,26 @@ pub fn publish_server(
   }
 }
 
+/// Whether people may use a server.
+pub type Switch =
+  catalog.Switch
+
+/// The two values of `Switch`.
+pub const on = catalog.On
+
+pub const off = catalog.Off
+
 /// Off, it is gone for everybody. The caller checks who may do that.
 pub fn switch_server(
   store: Catalog,
   scope scope: String,
   name name: String,
-  enabled enabled: Bool,
+  to to: Switch,
   person person: String,
 ) -> Result(Nil, CatalogRefusal) {
-  case store.switch(catalog.Entry(name:, scope:), enabled, person) {
-    Ok(True) -> Ok(Nil)
-    Ok(False) -> Error(NoSuchServer)
+  case store.switch(catalog.Entry(name:, scope:), to, person) {
+    Ok(ports.Switched) -> Ok(Nil)
+    Ok(ports.NoServer) -> Error(NoSuchServer)
     Error(error) -> Error(catalog_error(error))
   }
 }
@@ -334,16 +392,23 @@ fn catalog_error(error: ports.StoreError) -> CatalogRefusal {
   }
 }
 
+/// The encrypted keys of servers, one for a server.
 pub type Keys =
   ports.Keys
 
+/// Opens the keys.
 pub type Vault =
   vault.Vault
+
+/// The secret is shorter than 32 bytes.
+pub type VaultError =
+  vault.VaultError
 
 /// Opens the keys with a secret of 32 bytes or more, which only the hub has.
 pub const vault = vault.vault
 
-/// Its last argument asks a provider for a key. `ask_provider` does it over HTTP.
+/// The keys in the database of the hub. The last argument asks a provider for a
+/// key. `ask_provider` does it over HTTP.
 pub const keys = key_postgres.keys
 
 pub const ask_provider = provider.ask
@@ -374,13 +439,16 @@ pub fn keep_server_key(
   }
 }
 
-/// The server of this scope gets no key from now on. Whether there was one.
+/// The answer of `forget_server_key`, unless there was no key.
+pub const key_forgotten = ports.KeyForgotten
+
+/// The server of this scope gets no key from now on.
 pub fn forget_server_key(
   keys: Keys,
   scope scope: String,
   server server: String,
   person person: String,
-) -> Result(Bool, CatalogRefusal) {
+) -> Result(ports.KeyRemoval, CatalogRefusal) {
   keys.forget(catalog.Entry(name: server, scope:), person)
   |> result.map_error(catalog_error)
 }

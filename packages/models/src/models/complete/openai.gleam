@@ -28,27 +28,45 @@ const max_retry_after_seconds = 4_294_967
 /// Time on top of the timeout of the client before the call is given up.
 pub const grace_ms = 1000
 
+/// A checked address, its key and a time limit. Only `endpoint` can build one.
 pub opaque type Endpoint {
   Endpoint(request: Request(String), timeout_ms: Int)
 }
 
-/// Names the value that cannot be used: `url`, `key` or `timeout_ms`.
+/// The value that cannot be used.
+pub type InvalidEndpoint {
+  InvalidUrl
+  InvalidKey
+  InvalidTimeout
+}
+
+/// The name of the argument of `endpoint`.
+pub fn field(invalid: InvalidEndpoint) -> String {
+  case invalid {
+    InvalidUrl -> "url"
+    InvalidKey -> "key"
+    InvalidTimeout -> "timeout_ms"
+  }
+}
+
+/// `url` goes up to the version, such as `https://host/v1`. Nothing is sent, so
+/// a wrong key shows only later.
 pub fn endpoint(
   url url: String,
   key key: String,
   timeout_ms timeout_ms: Int,
-) -> Result(Endpoint, String) {
-  use base <- result.try(request.to(url) |> result.replace_error("url"))
+) -> Result(Endpoint, InvalidEndpoint) {
+  use base <- result.try(request.to(url) |> result.replace_error(InvalidUrl))
   use <- bool.guard(
     // The client gets a URL, where an IPv6 address would need brackets.
     when: base.host == ""
       || string.contains(base.host, ":")
       || base.query != None
       || option.unwrap(base.port, 1) > 65_535,
-    return: Error("url"),
+    return: Error(InvalidUrl),
   )
-  use <- bool.guard(when: !is_key(key), return: Error("key"))
-  use <- bool.guard(when: timeout_ms < 1, return: Error("timeout_ms"))
+  use <- bool.guard(when: !is_key(key), return: Error(InvalidKey))
+  use <- bool.guard(when: timeout_ms < 1, return: Error(InvalidTimeout))
   let path = trim_slashes(base.path) <> "/chat/completions"
   let request =
     base
@@ -77,6 +95,7 @@ fn trim_slashes(path: String) -> String {
   }
 }
 
+/// The provider port over this endpoint. It sends every request once.
 pub fn provider(endpoint: Endpoint) -> ports.Provider {
   ports.Provider(send: fn(request) { send(endpoint, request) })
 }
@@ -151,7 +170,10 @@ fn headers(http_request: Request(String)) -> List(#(String, String)) {
 /// Who sees the text while it arrives. After the first text that could not be
 /// shown nobody does, but the answer is paid and is read to its end.
 type Watcher {
-  Watcher(route: String, show: Option(fn(String) -> Result(Nil, Nil)))
+  Watcher(
+    route: String,
+    show: Option(fn(String) -> Result(Nil, ports.NotShown)),
+  )
 }
 
 type Body {
@@ -240,7 +262,7 @@ fn show(watcher: Watcher, text: String) -> Watcher {
     Some(show), _ ->
       case show(text) {
         Ok(Nil) -> watcher
-        Error(Nil) -> Watcher(..watcher, show: None)
+        Error(ports.NotShown) -> Watcher(..watcher, show: None)
       }
   }
 }

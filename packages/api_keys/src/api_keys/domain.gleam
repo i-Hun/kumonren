@@ -28,12 +28,17 @@ pub fn owner_to_text(owner: Owner) -> String {
   }
 }
 
+/// A text that names no owner.
+pub type UnknownOwner {
+  UnknownOwner(text: String)
+}
+
 /// The table holds no other text, so an `Error` is a defect.
-pub fn owner_from_text(text: String) -> Result(Owner, Nil) {
+pub fn owner_from_text(text: String) -> Result(Owner, UnknownOwner) {
   case text {
     "person/" <> id -> Ok(Person(id:))
     "team/" <> name -> Ok(Team(name:))
-    _ -> Error(Nil)
+    _ -> Error(UnknownOwner(text))
   }
 }
 
@@ -91,11 +96,16 @@ pub fn principal(key: Key) -> String {
   }
 }
 
+/// A principal or a name that belongs to no key.
+pub type NotOfKey {
+  NotOfKey(text: String)
+}
+
 /// The key behind a principal, an `Error` for a person.
-pub fn key_of_principal(id: String) -> Result(String, Nil) {
+pub fn key_of_principal(id: String) -> Result(String, NotOfKey) {
   case id {
     "service-" <> key_id -> Ok(key_id)
-    _ -> Error(Nil)
+    _ -> Error(NotOfKey(id))
   }
 }
 
@@ -105,10 +115,10 @@ pub fn conversation(key_id: String, name: String) -> String {
 }
 
 /// The key that this name of a conversation begins with.
-pub fn key_of_conversation(name: String) -> Result(String, Nil) {
+pub fn key_of_conversation(name: String) -> Result(String, NotOfKey) {
   case string.split(name, "-") {
     ["key", key_id, _, ..] -> Ok(key_id)
-    _ -> Error(Nil)
+    _ -> Error(NotOfKey(name))
   }
 }
 

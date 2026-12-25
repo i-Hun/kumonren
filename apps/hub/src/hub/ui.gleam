@@ -5,7 +5,7 @@ import gleam/crypto
 import gleam/http.{Get}
 import gleam/http/response
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import hub/access
 import hub/approval_api
 import hub/background_page
@@ -25,6 +25,8 @@ import hub/teams_ui
 import people.{type Person, type Visit}
 import wisp.{type Request, type Response}
 
+/// Every page gets headers that let the browser load and send nothing outside
+/// of the hub.
 pub fn handle(request: Request, ctx: Context) -> Response {
   route(request, ctx)
   |> response.set_header(
@@ -40,6 +42,13 @@ fn nonce() -> String {
   crypto.strong_random_bytes(32) |> bit_array.base16_encode
 }
 
+fn offer(setting: Option(a)) -> pages.Offer {
+  case setting {
+    Some(_) -> pages.Offered
+    None -> pages.NotOffered
+  }
+}
+
 fn route(request: Request, ctx: Context) -> Response {
   case wisp.path_segments(request) {
     // First: a clause below takes more than the hub serves, such as all of
@@ -53,8 +62,8 @@ fn route(request: Request, ctx: Context) -> Response {
         nonce(),
         nonce(),
         configured(ctx),
-        mattermost: option.is_some(ctx.mattermost),
-        company: option.is_some(ctx.company),
+        mattermost: offer(ctx.mattermost),
+        company: offer(ctx.company),
       )
     }
     ["ask"] -> {

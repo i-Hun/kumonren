@@ -9,8 +9,7 @@ import gleam/http.{Get, Post}
 import gleam/http/response
 import gleam/json
 import gleam/list
-import gleam/option.{None, Some}
-import gleam/result
+import gleam/option.{type Option, None, Some}
 import gleam/string
 import gleam/uri
 import hub/context.{type Context, Context}
@@ -59,13 +58,14 @@ fn get(ctx: Context, path: String, cookies: String) -> Response {
 }
 
 /// The whole header that sets a cookie of this name.
-fn set_cookie(response: Response, name: String) -> Result(String, Nil) {
+fn set_cookie(response: Response, name: String) -> Option(String) {
   list.key_filter(response.headers, "set-cookie")
   |> list.find(string.starts_with(_, name <> "="))
+  |> option.from_result
 }
 
 fn cookie(response: Response, name: String) -> String {
-  let assert Ok(header) = set_cookie(response, name)
+  let assert Some(header) = set_cookie(response, name)
   let lower = string.lowercase(header)
   assert string.contains(lower, "; secure")
   assert string.contains(lower, "; httponly")
@@ -154,7 +154,7 @@ pub fn a_person_signs_in_and_out_test() -> Nil {
   )
   let out = sign_out([#("csrf", hidden(html, "csrf"))])
   assert out.status == 303
-  let assert Ok(cleared) = set_cookie(out, "__Host-kumoren")
+  let assert Some(cleared) = set_cookie(out, "__Host-kumoren")
   assert string.contains(cleared, "Max-Age=0")
   // The old cookie opens nothing, also when a browser or a thief kept it.
   let again = simulate.read_body(get(ctx, "/", session))
@@ -180,7 +180,7 @@ pub fn a_return_without_its_own_attempt_is_refused_test() -> Nil {
   let #(_, foreign) = begin(ctx)
   let refused = fn(response: Response) {
     assert response.status == 400
-    assert set_cookie(response, "__Host-kumoren") == Error(Nil)
+    assert set_cookie(response, "__Host-kumoren") == None
   }
   refused(return(ctx, "", state, "good"))
   refused(return(ctx, mine, foreign, "good"))
@@ -220,7 +220,7 @@ pub fn a_return_works_once_test() -> Nil {
   let #(attempt, state) = begin(ctx)
   let first = return(ctx, attempt, state, "good")
   assert first.status == 303
-  let assert Ok(spent) = set_cookie(first, "__Host-kumoren_attempt")
+  let assert Some(spent) = set_cookie(first, "__Host-kumoren_attempt")
   assert string.contains(spent, "Max-Age=0")
   // The browser forgets the cookie, a thief does not.
   assert return(ctx, attempt, state, "good").status == 400
@@ -233,7 +233,7 @@ pub fn a_refusal_of_the_provider_gives_no_session_test() -> Nil {
   let outcome = fn(code) {
     let #(attempt, state) = begin(ctx)
     let response = return(ctx, attempt, state, code)
-    assert set_cookie(response, "__Host-kumoren") == Error(Nil)
+    assert set_cookie(response, "__Host-kumoren") == None
     response.status
   }
   assert outcome("replayed") == 403
@@ -254,8 +254,8 @@ pub fn the_web_interface_gets_only_a_sign_in_failure_code_test() -> Nil {
     assert response.status == 303
     assert response.get_header(response, "location")
       == Ok("/app/?signin=" <> code)
-    assert set_cookie(response, "__Host-kumoren") == Error(Nil)
-    let assert Ok(spent) = set_cookie(response, "__Host-kumoren_attempt")
+    assert set_cookie(response, "__Host-kumoren") == None
+    let assert Some(spent) = set_cookie(response, "__Host-kumoren_attempt")
     assert string.contains(spent, "Max-Age=0")
   }
   failed(get(ctx, callback(ctx) <> "?signin=refused", ""), "start_again")
@@ -390,5 +390,5 @@ pub fn a_cookie_that_we_never_gave_is_nobody_test() -> Nil {
     "__Host-kumoren=" <> bit_array.base64_encode(<<made_up:utf8>>, False)
   use cookie <- list.each([as_cookie, "__Host-kumoren=", "__Host-kumoren=%%"])
   assert get(ctx, "/session/any", cookie).status == 401
-  assert result.is_error(set_cookie(get(ctx, "/", cookie), "__Host-kumoren"))
+  assert option.is_none(set_cookie(get(ctx, "/", cookie), "__Host-kumoren"))
 }

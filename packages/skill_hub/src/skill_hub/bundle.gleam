@@ -31,7 +31,14 @@ pub fn encode(files: List(File)) -> String {
   |> json.to_string
 }
 
-pub fn decode(text: String) -> Result(List(File), Nil) {
+/// Why a stored text is no bundle of files.
+pub type DecodeError {
+  NotABundle(error: json.DecodeError)
+  OtherFormat(number: Int)
+}
+
+/// The files as they were saved. They are not checked here.
+pub fn decode(text: String) -> Result(List(File), DecodeError) {
   let file = {
     use path <- decode.field("path", decode.string)
     use text <- decode.field("text", decode.string)
@@ -43,8 +50,8 @@ pub fn decode(text: String) -> Result(List(File), Nil) {
     decode.success(#(found, files))
   }
   use #(found, files) <- result.try(
-    json.parse(text, bundle) |> result.replace_error(Nil),
+    json.parse(text, bundle) |> result.map_error(NotABundle),
   )
-  use <- bool.guard(when: found != format, return: Error(Nil))
+  use <- bool.guard(when: found != format, return: Error(OtherFormat(found)))
   Ok(files)
 }

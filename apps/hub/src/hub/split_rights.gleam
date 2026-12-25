@@ -81,7 +81,7 @@ pub fn still_within(
   context: Context,
   lead_version: String,
   answering: Option(Agent),
-) -> Result(Bool, Nil) {
+) -> Result(Bool, written_agent.Stop) {
   case lead_version, answering {
     "", _ -> Ok(True)
     _, None -> Ok(False)

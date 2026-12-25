@@ -251,6 +251,6 @@ pub fn traces_of(bodies: List(String), turn: Turn) -> List(List(Span)) {
   list.map(bodies, synthetic.spans)
   |> list.filter(fn(spans) {
     let assert [root, ..] = spans
-    synthetic.attribute(root, "kumoren.turn.id") == Ok(turn.id)
+    synthetic.attribute(root, "kumoren.turn.id") == Some(turn.id)
   })
 }

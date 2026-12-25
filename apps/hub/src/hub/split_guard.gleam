@@ -15,13 +15,22 @@ import storage
 import usage
 import wisp
 
-/// The split that the conversation of an executor works for. An `Error` says
-/// that nobody knows now.
+/// Nobody knows now.
+pub type Unread {
+  Unread
+}
+
+/// The split that the conversation of an executor works for.
 pub fn split_of(
   context: Context,
   session_id: String,
-) -> Result(Option(delegation.Split), Nil) {
-  delegation.of_part(context.db, session_id) |> result.map_error(log)
+) -> Result(Option(delegation.Split), Unread) {
+  delegation.of_part(context.db, session_id) |> result.map_error(unread)
+}
+
+pub fn unread(failure: storage.Failure) -> Unread {
+  log(failure)
+  Unread
 }
 
 pub fn log(failure: storage.Failure) -> Nil {
@@ -36,7 +45,7 @@ pub fn log(failure: storage.Failure) -> Nil {
 pub fn first_turn(
   context: Context,
   session_id: String,
-) -> Result(Option(sessions.Turn), Nil) {
+) -> Result(Option(sessions.Turn), Unread) {
   use entries <- result.map(entries(context, session_id))
   list.find_map(entries, fn(entry) { option.to_result(entry.turn, Nil) })
   |> option.from_result
@@ -45,7 +54,7 @@ pub fn first_turn(
 fn entries(
   context: Context,
   session_id: String,
-) -> Result(List(sessions.Entry), Nil) {
+) -> Result(List(sessions.Entry), Unread) {
   case sessions.read_session(context.turns, session_id:) {
     Ok(entries) -> Ok(entries)
     Error(refusal) ->
@@ -54,7 +63,7 @@ fn entries(
         False -> {
           let what = string.inspect(refusal)
           wisp.log_warning("split: a session not read: " <> what)
-          Error(Nil)
+          Error(Unread)
         }
       }
   }
@@ -65,7 +74,7 @@ pub fn part_of(
   context: Context,
   session_id: String,
   turn_id: String,
-) -> Result(Option(delegation.Split), Nil) {
+) -> Result(Option(delegation.Split), Unread) {
   use split <- result.try(split_of(context, session_id))
   case split {
     None -> Ok(None)
@@ -83,7 +92,7 @@ pub fn part_of(
 pub fn lead_turn(
   context: Context,
   split: delegation.Split,
-) -> Result(Option(sessions.Turn), Nil) {
+) -> Result(Option(sessions.Turn), Unread) {
   use entries <- result.map(entries(context, split.lead_session_id))
   list.find_map(entries, fn(entry) {
     case entry.turn {
@@ -99,7 +108,7 @@ pub fn lead_turn(
 pub fn may_work(
   context: Context,
   split: delegation.Split,
-) -> Result(Bool, Nil) {
+) -> Result(Bool, Unread) {
   case split.closed || split.expired {
     True -> Ok(False)
     False -> {
@@ -132,7 +141,7 @@ pub fn allowance(
   context: Context,
   session_id: String,
   turn_id: String,
-) -> Result(Allowance, Nil) {
+) -> Result(Allowance, Unread) {
   use split <- result.try(part_of(context, session_id, turn_id))
   case split {
     None ->
@@ -144,7 +153,7 @@ pub fn allowance(
     Some(split) -> {
       let lead = split.lead_turn_id
       use largest <- result.map(
-        usage.largest_own_request(context.db, lead) |> result.map_error(log),
+        usage.largest_own_request(context.db, lead) |> result.map_error(unread),
       )
       let answers =
         string.repeat("x", list.length(split.parts) * delegation.answer_limit)

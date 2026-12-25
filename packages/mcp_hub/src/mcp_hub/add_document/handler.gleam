@@ -6,10 +6,12 @@ import mcp_hub/domain
 import mcp_hub/ports
 import mcp_hub/report
 
+/// `body` is the JSON of a report as its product wrote it.
 pub type Command {
   Command(name: String, body: String)
 }
 
+/// Why the document was not stored.
 pub type Refusal {
   InvalidName
   InvalidReport
@@ -19,6 +21,8 @@ pub type Refusal {
   Failed(detail: String)
 }
 
+/// The body has to be a report that this module can read. The same body again
+/// is no error.
 pub fn handle(
   store: ports.DocumentStore,
   command: Command,

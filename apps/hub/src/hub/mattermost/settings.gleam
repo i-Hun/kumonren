@@ -7,8 +7,16 @@ import gleam/http/request
 import gleam/option.{type Option, None, Some}
 import gleam/string
 
+/// The address without a trailing slash, and the token of the bot.
 pub type Settings {
   Settings(url: String, token: String)
+}
+
+/// `name` is the setting that is wrong or missing.
+pub type SettingsError {
+  /// The other of the two settings is there.
+  NotSet(name: String)
+  NotAnAddress(name: String)
 }
 
 const url_name = "KUMOREN_MATTERMOST_URL"
@@ -16,22 +24,22 @@ const url_name = "KUMOREN_MATTERMOST_URL"
 const token_name = "KUMOREN_MATTERMOST_TOKEN"
 
 /// Both or none; an empty value counts as not set, because Compose passes
-/// those. An error names the setting that is wrong or missing.
+/// those.
 pub fn read(
-  get: fn(String) -> Result(String, Nil),
-) -> Result(Option(Settings), String) {
+  get: fn(String) -> Option(String),
+) -> Result(Option(Settings), SettingsError) {
   let get = fn(name) {
     case get(name) {
-      Ok("") | Error(Nil) -> None
-      Ok(value) -> Some(value)
+      Some("") | None -> None
+      Some(value) -> Some(value)
     }
   }
   case get(url_name), get(token_name) {
     None, None -> Ok(None)
-    None, Some(_) -> Error(url_name)
-    Some(_), None -> Error(token_name)
+    None, Some(_) -> Error(NotSet(url_name))
+    Some(_), None -> Error(NotSet(token_name))
     Some(url), Some(token) -> {
-      use <- bool.guard(!is_address(url), Error(url_name))
+      use <- bool.guard(!is_address(url), Error(NotAnAddress(url_name)))
       Ok(Some(Settings(without_slash(url), token)))
     }
   }

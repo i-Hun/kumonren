@@ -1,5 +1,6 @@
 //// Idle means 100 ms here, and no command takes longer than 1000 ms.
 
+import gleam/result
 import sandbox/domain
 import sandbox/stop_idle/ledger.{type Ledger}
 
@@ -14,7 +15,7 @@ fn opened() -> Ledger {
 }
 
 fn idle(ledger: Ledger, at now: Int) -> Bool {
-  ledger.claim(ledger, name(), now:) != Error(Nil)
+  ledger.claim(ledger, name(), now:) |> result.is_ok
 }
 
 pub fn unused_long_enough_is_idle_test() -> Nil {
@@ -73,7 +74,8 @@ pub fn a_second_start_does_not_hide_a_running_command_test() -> Nil {
 pub fn no_command_enters_during_a_stop_test() -> Nil {
   let assert Ok(claimed) = ledger.claim(opened(), name(), now: 0)
   assert ledger.is_stopping(claimed, name())
-  assert ledger.begin(claimed, name(), latest: 1000) == Error(Nil)
+  assert ledger.begin(claimed, name(), latest: 1000)
+    == Error(ledger.BeingStopped(name()))
   let released = ledger.release(claimed)
   assert !ledger.is_stopping(released, name())
   let assert Ok(_) = ledger.begin(released, name(), latest: 1000)

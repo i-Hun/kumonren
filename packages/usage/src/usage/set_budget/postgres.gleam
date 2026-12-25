@@ -10,6 +10,7 @@ import usage/ports
 import usage/postgres as shared
 import usage/set_budget/sql
 
+/// The same limit again leaves no entry in the action log.
 pub fn set_budget(
   db: pog.Connection,
   account: String,

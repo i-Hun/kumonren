@@ -31,10 +31,7 @@ pub fn conversation(
     Ok(session_id) -> {
       let target = record.session_target(person_id, session_id)
       context.record(entry(target, audit.Allowed))
-      |> result.map_error(fn(failure) {
-        not_recorded(failure)
-        failure
-      })
+      |> logged
     }
     // The name that was asked for is the text of the caller and is not kept.
     Error(rights.NotFound) | Error(rights.Invalid(_)) -> {
@@ -66,6 +63,11 @@ pub fn work(
   )
 }
 
-pub fn not_recorded(failure: storage.Failure) -> Nil {
+/// The outcome of writing an entry, with a failure in the log.
+pub fn logged(
+  written: Result(a, storage.Failure),
+) -> Result(a, storage.Failure) {
+  use failure <- result.map_error(written)
   wisp.log_error("access not recorded: " <> string.inspect(failure))
+  failure
 }

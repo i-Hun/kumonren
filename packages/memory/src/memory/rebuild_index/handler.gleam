@@ -5,6 +5,7 @@ import memory/domain
 import memory/indexing
 import memory/ports
 
+/// `None`: somebody else works on the index.
 pub fn handle(
   store: ports.IndexStore,
   engine: ports.Engine,

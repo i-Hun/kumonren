@@ -47,22 +47,41 @@ const shape =
 
 const fields = ["tool", "arguments", "with", "expect", "while", "minutes"]
 
-/// Reads a list of calls, one on each line that is not blank. The error says
-/// which line is wrong.
-pub fn read(text: String) -> Result(List(Line), String) {
+/// Which line of a list is no call.
+pub type UnreadableLine {
+  UnreadableLine(number: Int, problem: LineProblem)
+}
+
+/// Why a text is no line of a list.
+pub type LineProblem {
+  NotDecoded(error: json.DecodeError)
+  FieldNotKnown
+  PlaceNotAllowed
+  MarkNotAllowed
+  /// "while" and "minutes" do not belong together, or say nothing.
+  WaitNotAllowed
+}
+
+/// For the model that wrote the list.
+pub fn unreadable_line_to_string(unreadable: UnreadableLine) -> String {
+  "line " <> int.to_string(unreadable.number) <> " must be " <> shape
+}
+
+/// Reads a list of calls, one on each line that is not blank.
+pub fn read(text: String) -> Result(List(Line), UnreadableLine) {
   string.split(text, "\n")
   |> list.index_map(fn(line, index) { #(index + 1, line) })
   |> list.filter(fn(line) { string.trim(line.1) != "" })
   |> list.try_map(fn(line) {
-    read_line(line.1)
-    |> result.replace_error(
-      "line " <> int.to_string(line.0) <> " must be " <> shape,
-    )
+    read_line(line.1) |> result.map_error(UnreadableLine(line.0, _))
   })
 }
 
-pub fn read_line(text: String) -> Result(Line, Nil) {
-  use #(tool, arguments) <- result.try(arguments.read_call(text))
+/// Reads one line as `read` does.
+pub fn read_line(text: String) -> Result(Line, LineProblem) {
+  use #(tool, arguments) <- result.try(
+    arguments.read_call(text) |> result.map_error(NotDecoded),
+  )
   let decoder = {
     // A check with a typing error would be no check.
     use names <- decode.then(decode.dict(decode.string, decode.dynamic))
@@ -78,7 +97,7 @@ pub fn read_line(text: String) -> Result(Line, Nil) {
     decode.success(#(known, takes, expects, #(wait, minutes)))
   }
   use #(known, takes, expects, wait) <- result.try(
-    json.parse(text, decoder) |> result.replace_error(Nil),
+    json.parse(text, decoder) |> result.map_error(NotDecoded),
   )
   let takes = list.map(takes, fn(take) { Take(take.0, take.1.0, take.1.1) })
   let expects = list.map(expects, fn(expect) { Expect(expect.0, expect.1) })
@@ -86,7 +105,7 @@ pub fn read_line(text: String) -> Result(Line, Nil) {
     #([], 0) -> Ok(None)
     #([#(place, [_, ..] as values)], minutes) if minutes > 0 ->
       Ok(Some(Wait(place:, values:, minutes:)))
-    _ -> Error(Nil)
+    _ -> Error(WaitNotAllowed)
   })
   let places =
     list.flatten([
@@ -95,10 +114,10 @@ pub fn read_line(text: String) -> Result(Line, Nil) {
       option.map(wait, fn(wait) { [wait.place] }) |> option.unwrap([]),
     ])
   let marks = list.map(takes, fn(take) { take.mark })
-  case known && list.all(places, value.is_place) && list.all(marks, is_mark) {
-    True -> Ok(Line(text:, tool:, arguments:, takes:, expects:, wait:))
-    False -> Error(Nil)
-  }
+  use <- bool.guard(!known, Error(FieldNotKnown))
+  use <- bool.guard(!list.all(places, value.is_place), Error(PlaceNotAllowed))
+  use <- bool.guard(!list.all(marks, is_mark), Error(MarkNotAllowed))
+  Ok(Line(text:, tool:, arguments:, takes:, expects:, wait:))
 }
 
 fn pairs(inner: Decoder(a)) -> Decoder(List(#(String, a))) {
@@ -136,75 +155,13 @@ pub fn is_plan(lines: List(Line)) -> Bool {
   })
 }
 
-/// Why a plan cannot be carried out as a person would read it. `asks` says which
-/// tools ask a person. A yes lasts for so many minutes.
-pub fn check(
-  lines: List(Line),
-  asks: fn(String) -> Bool,
-  minutes: Int,
-) -> Result(Nil, String) {
-  let waits = list.map(lines, minutes_of) |> int.sum
-  use <- bool.guard(
-    waits > 0 && waits >= minutes,
-    Error(
-      "the plan may wait for "
-      <> int.to_string(waits)
-      <> " minutes in all, which must be less than the "
-      <> int.to_string(minutes)
-      <> " that a yes lasts",
-    ),
-  )
-  let numbered = list.index_map(lines, fn(line, index) { #(index + 1, line) })
-  use #(number, line) <- list.try_each(numbered)
-  let at = "line " <> int.to_string(number) <> ": "
-  use <- bool.guard(
-    line.wait != None && asks(line.tool),
-    Error(at <> "a call that a person allows is not made again and again"),
-  )
-  use take <- list.try_each(line.takes)
-  let bad = fn(why) { Error(at <> take.mark <> " " <> why) }
-  let inside =
-    list.any(line.takes, fn(other) {
-      other.mark != take.mark && string.contains(other.mark, take.mark)
-    })
-  use <- bool.guard(inside, bad("is a part of another mark"))
-  use <- bool.guard(
-    !holds(line.arguments, take.mark),
-    bad("does not stand in the arguments"),
-  )
-  case list.key_find(numbered, take.from) {
-    Ok(source) if take.from < number ->
-      // What anybody may write into a page must not choose a receiver.
-      case asks(line.tool) && !asks(source.tool) {
-        True ->
-          bad(
-            "comes from a call that asks nobody. Read it before you make the plan and write it out, so that the person sees it",
-          )
-        False -> Ok(Nil)
-      }
-    _ -> bad("must come from an earlier line")
-  }
-}
-
-fn minutes_of(line: Line) -> Int {
-  case line.wait {
-    Some(wait) -> wait.minutes
-    None -> 0
-  }
-}
-
-fn holds(text: String, mark: String) -> Bool {
-  let other = fill(text, [#(mark, value.Text(""))])
-  other != Ok(text) && other != Error(Nil)
-}
-
 /// The arguments with the values in place of their marks. All at once, so a value
 /// that looks like a mark stays what it is. A mark that is a whole text gives way
 /// to a number or a truth value too.
 pub fn fill(
   text: String,
   values: List(#(String, Value)),
-) -> Result(String, Nil) {
+) -> Result(String, json.DecodeError) {
   arguments.map_texts(text, fn(text) {
     case list.key_find(values, text) {
       Ok(value) -> value.to_json(value)
@@ -277,7 +234,9 @@ const longest = 200
 /// too long is left out, and the line that needs it stops.
 pub fn found(answer: String, wanted: List(String)) -> List(#(String, Value)) {
   list.filter_map(wanted, fn(place) {
-    use value <- result.try(value.at(answer, place))
+    use value <- result.try(
+      value.at(answer, place) |> result.replace_error(Nil),
+    )
     let text = value.to_text(value)
     case text != "" && string.length(text) <= longest && value.one_line(text) {
       True -> Ok(#(place, value))
@@ -286,45 +245,60 @@ pub fn found(answer: String, wanted: List(String)) -> List(#(String, Value)) {
   })
 }
 
+/// What came of the call of a line.
+pub type Answer {
+  Answered(text: String)
+  /// There is none, and `why` is for a person.
+  NoAnswer(why: String)
+}
+
 /// Why the line has to look again after this answer, if it has to. Without an
 /// answer nobody knows more than before.
-pub fn still(
-  wait: Option(Wait),
-  answer: Result(String, String),
-) -> Option(String) {
+pub fn still(wait: Option(Wait), answer: Answer) -> Option(String) {
   use wait <- option.then(wait)
-  let found =
-    result.replace_error(answer, Nil) |> result.try(value.at(_, wait.place))
-  case answer, found {
-    Error(_), _ -> Some("there was no answer")
-    Ok(_), Ok(value) ->
-      case list.contains(wait.values, value) {
-        True ->
+  case answer {
+    NoAnswer(_) -> Some("there was no answer")
+    Answered(text:) ->
+      case value.at(text, wait.place) {
+        Ok(value) -> {
+          use <- bool.guard(!list.contains(wait.values, value), None)
           Some(
             place_name(wait.place)
             <> " was still "
             <> json.to_string(value.to_json(value)),
           )
-        False -> None
+        }
+        Error(value.NothingThere) | Error(value.NotSimple) -> None
       }
-    Ok(_), Error(Nil) -> None
   }
 }
 
 /// What the answer does not hold, although the line expects it.
-pub fn failed(answer: String, expects: List(Expect)) -> Result(Nil, String) {
+pub type Unmet {
+  Unmet(expect: Expect, found: Result(Value, value.NoValue))
+}
+
+/// Whether the answer holds all that the line expects.
+pub fn meets(answer: String, expects: List(Expect)) -> Result(Nil, Unmet) {
   use expect <- list.try_each(expects)
   let found = value.at(answer, expect.place)
   use <- bool.guard(found == Ok(expect.value), Ok(Nil))
+  Error(Unmet(expect:, found:))
+}
+
+/// For the model that made the plan and the person who allowed it.
+pub fn unmet_to_string(unmet: Unmet) -> String {
+  let Unmet(expect:, found:) = unmet
   let place = place_name(expect.place)
   let instead = case found {
     Ok(value) ->
       " is "
       <> string.slice(json.to_string(value.to_json(value)), 0, longest)
       <> " and not "
-    Error(Nil) -> " is not there or no simple value. Expected "
+    Error(value.NothingThere) | Error(value.NotSimple) ->
+      " is not there or no simple value. Expected "
   }
-  Error(place <> instead <> json.to_string(value.to_json(expect.value)))
+  place <> instead <> json.to_string(value.to_json(expect.value))
 }
 
 fn place_name(place: String) -> String {

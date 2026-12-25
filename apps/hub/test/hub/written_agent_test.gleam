@@ -348,7 +348,7 @@ pub fn a_right_that_is_gone_ends_the_conversation_test() -> Nil {
   support.drain(context)
   let name = support.fresh("a")
   agent_support.publish(context.db, skills.foreign, name, 1, "", "Help.")
-  let share = fn(given, seen) {
+  let share = fn(grant, seen) {
     let assert Ok(_) =
       skill_hub.change_access(
         skill_hub.postgres(context.db),
@@ -356,19 +356,19 @@ pub fn a_right_that_is_gone_ends_the_conversation_test() -> Nil {
         scope: skills.foreign,
         name:,
         with: skill_support.mine,
-        given:,
+        grant:,
         seen:,
         person: "other",
       )
     Nil
   }
-  share(True, 0)
+  share(skill_hub.given, 0)
   let agent = skills.foreign <> "/" <> name
   let session = support.fresh("s")
   let #(turn, _) = agent_support.asked(context, session, agent)
   end(context, turn)
   let assert #(202, _) = agent_support.say(context, session, "more", agent)
-  share(False, 1)
+  share(skill_hub.not_given, 1)
   assert support.claim(context, support.fresh("claim")) == #(204, "")
   assert support.states(context, session)
     == [sessions.Failed("over"), sessions.Failed("agent_not_available")]
@@ -416,5 +416,5 @@ pub fn a_token_without_a_known_agent_gets_nothing_test() -> Nil {
   assert written_agent.of(context, grant) == Ok(None)
   use version <- list.each(["company/nobody:1", "company/nobody", "nobody:1"])
   let grant = identity.Grant(..grant, written_agent: Some(version))
-  assert written_agent.of(context, grant) == Error(Nil)
+  assert written_agent.of(context, grant) == Error(written_agent.NotThere)
 }

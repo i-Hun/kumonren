@@ -37,9 +37,9 @@ fn interrupt_poll(
 pub fn control_during_a_poll_prevents_the_model_request_test() -> Nil {
   use #(command, outcome) <- list.each(interruptions)
   use corrections <- list.each([[], [#(2, "change")]])
-  use finish_batches <- list.each([False, True])
+  use steer_policy <- list.each([domain.SkipBatches, domain.FinishBatches])
   let entries = support.start("go")
-  let script = support.Script(..support.base(entries), finish_batches:)
+  let script = support.Script(..support.base(entries), steer_policy:)
   let #(result, logs) = interrupt_poll(script, command, corrections)
   assert result.outcome == outcome
   assert result.entries == entries
@@ -168,7 +168,7 @@ pub fn finish_waits_for_all_batches_of_a_reply_test() -> Nil {
     support.run(
       support.Script(
         ..script,
-        finish_batches: True,
+        steer_policy: domain.FinishBatches,
         replies: dict.from_list([
           #(1, Ok(support.completion("", calls, domain.ToolUse))),
           #(2, Ok(support.stop("done"))),
@@ -206,7 +206,7 @@ fn finish_until(control: domain.Control) -> domain.RunResult {
     support.run(
       support.Script(
         ..script,
-        finish_batches: True,
+        steer_policy: domain.FinishBatches,
         reports: fn(calls) {
           process.send(signal, control)
           script.reports(calls)
@@ -246,7 +246,7 @@ pub fn finish_does_not_cross_a_human_wait_test() -> Nil {
     support.run(
       support.Script(
         ..script,
-        finish_batches: True,
+        steer_policy: domain.FinishBatches,
         steering: fn() { Ok([#(2, "new")]) },
         reports: fn(_) { [tools.NeedsHuman("w")] },
       ),

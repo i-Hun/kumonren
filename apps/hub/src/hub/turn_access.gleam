@@ -20,16 +20,19 @@ const key_limit = 64
 const key_characters =
   "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
 
+/// Checks the token of the request against the turn in the path. Whether the
+/// engine still holds the turn is not asked here.
 pub fn require_turn(
   request: Request,
   context: Context,
   turn_id: String,
   next: fn(identity.Grant) -> Response,
 ) -> Response {
-  let token = reply.bearer(request) |> result.unwrap("")
+  let token = reply.bearer(request) |> option.unwrap("")
   require_proof(context, token, turn_id, next)
 }
 
+/// Like `require_turn`, for a token that did not come in the header.
 pub fn require_proof(
   context: Context,
   token: String,
@@ -112,12 +115,15 @@ pub fn require_open_split(
   case split_is_open(context, grant) {
     Ok(True) -> next()
     Ok(False) -> stop(context, grant)
-    Error(Nil) -> reply.problem("try_again", 503)
+    Error(split_guard.Unread) -> reply.problem("try_again", 503)
   }
 }
 
 /// True for a turn that is no part.
-fn split_is_open(context: Context, grant: identity.Grant) -> Result(Bool, Nil) {
+fn split_is_open(
+  context: Context,
+  grant: identity.Grant,
+) -> Result(Bool, split_guard.Unread) {
   let identity.Grant(session_id:, turn_id:, ..) = grant
   use split <- result.try(split_guard.part_of(context, session_id, turn_id))
   case split {
@@ -166,6 +172,8 @@ pub fn tool_refused(context: Context, grant: identity.Grant) -> Nil {
   )
 }
 
+/// The key makes a repeat of the request known: 1 to 64 letters, digits, `-`
+/// and `_`.
 pub fn require_key(request: Request, next: fn(String) -> Response) -> Response {
   let key = request.get_header(request, "idempotency-key") |> result.unwrap("")
   case is_key(key) {

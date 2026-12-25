@@ -8,6 +8,7 @@ import storage
 import usage/domain
 import usage/read_limits/sql
 
+/// Every limit of all periods.
 pub fn limits(
   db: pog.Connection,
 ) -> Result(List(domain.Limit), storage.Failure) {

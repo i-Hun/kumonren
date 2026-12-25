@@ -19,6 +19,7 @@ import sessions
 import usage
 import wisp.{type Response}
 
+/// A whole document. `title` is also the heading.
 pub fn page(title: String, body: List(Element(Nil)), status: Int) -> Response {
   h.html([a.lang("en")], [
     h.head([], [
@@ -35,10 +36,12 @@ pub fn page(title: String, body: List(Element(Nil)), status: Int) -> Response {
   |> wisp.html_response(status)
 }
 
+/// For a form or an address that needs a session.
 pub fn denied() -> Response {
   page("Sign in required", [h.a([a.href("/")], [h.text("Sign in")])], 401)
 }
 
+/// A field of a form that the person does not see.
 pub fn hidden(name: String, value: String) -> Element(Nil) {
   h.input([a.type_("hidden"), a.name(name), a.value(value)])
 }
@@ -51,6 +54,7 @@ pub type Failure {
   NoAnswer
 }
 
+/// Says what the person can do, never why the provider refused.
 pub fn sign_in_failed(failure: Failure) -> Response {
   let #(text, status) = case failure {
     StartAgain -> #("This sign-in is no longer valid. Please start again.", 400)
@@ -65,6 +69,7 @@ pub fn sign_in_failed(failure: Failure) -> Response {
   )
 }
 
+/// One link: a company account is the only way in.
 pub fn company_login() -> Response {
   page(
     "Kumoren",
@@ -85,6 +90,7 @@ fn sign_out(visit: Visit) -> Element(Nil) {
   ])
 }
 
+/// `csrf` binds the form to this browser before it has a session.
 pub fn local_login(csrf: String) -> Response {
   page(
     "Kumoren",
@@ -115,18 +121,26 @@ fn form(csrf: String, id: String, key: String, action: String) -> Element(Nil) {
   ])
 }
 
+/// Whether the installation has what a page leads to.
+pub type Offer {
+  Offered
+  NotOffered
+}
+
+/// The first page of a signed-in person. `key` makes a repeat of the form the
+/// same message.
 pub fn question(
   visit: Visit,
   id: String,
   key: String,
   configured: String,
-  mattermost mattermost: Bool,
-  company company: Bool,
+  mattermost mattermost: Offer,
+  company company: Offer,
 ) -> Response {
-  let link = fn(shown, address, text) {
-    case shown {
-      True -> h.p([], [h.a([a.href(address)], [h.text(text)])])
-      False -> element.none()
+  let link = fn(offer, address, text) {
+    case offer {
+      Offered -> h.p([], [h.a([a.href(address)], [h.text(text)])])
+      NotOffered -> element.none()
     }
   }
   page(
@@ -136,13 +150,15 @@ pub fn question(
       form(visit.form_key, id, key, "Ask"),
       link(mattermost, "/mattermost", "Mattermost"),
       link(company, "/background", "Work while you are away"),
-      link(True, "/teams", "Teams"),
+      link(Offered, "/teams", "Teams"),
       sign_out(visit),
     ],
     200,
   )
 }
 
+/// A conversation with its costs. `key` makes a repeat of the form the same
+/// message.
 pub fn session(
   visit: Visit,
   id: String,
@@ -178,10 +194,11 @@ fn entry(
 ) -> Element(Nil) {
   let body = case priced.entry.turn {
     None -> {
-      let status = case priced.entry.correction_read {
+      let status = case priced.entry.correction {
         None -> "Queued — waiting for the previous turn."
-        Some(False) -> "Pending correction — reload to check progress."
-        Some(True) -> "Correction read."
+        Some(sessions.Unread) ->
+          "Pending correction — reload to check progress."
+        Some(sessions.Read) -> "Correction read."
       }
       [h.p([], [h.text(status)])]
     }
@@ -218,7 +235,7 @@ fn entry(
           h.h3([], [h.text("Done — answer")]),
           case answer.personal(answer) {
             Ok(text) -> h.pre([], [h.text(text)])
-            Error(Nil) -> comparison(answer)
+            Error(_) -> comparison(answer)
           },
           h.h3([], [h.text("Private draft")]),
           h.p([], [h.text(draft)]),
@@ -269,8 +286,8 @@ fn question_card(
       h.button([], [h.text(label)]),
     ])
   }
-  let warning = case card.earlier_unknown {
-    True ->
+  let warning = case card.earlier_calls {
+    approval_api.OutcomeUnknown ->
       h.p([], [
         h.strong([], [
           h.text(
@@ -278,7 +295,7 @@ fn question_card(
           ),
         ]),
       ])
-    False -> element.none()
+    approval_api.OutcomesKnown -> element.none()
   }
   h.section([], [
     h.h3([], [h.text(approval_api.title(question))]),

@@ -5,6 +5,7 @@ import ffi
 import gleam/erlang/process
 import models/ports
 
+/// Starts nothing: it only names the clock and the sleep.
 pub fn timer() -> ports.Timer {
   ports.Timer(now_ms: ffi.monotonic_ms, sleep: process.sleep)
 }

@@ -1,11 +1,14 @@
+import agent_loop
 import engine/config
 import gleam/dict
 import gleam/list
+import gleam/option
 
 fn read(
   values: List(#(String, String)),
 ) -> Result(config.Config, config.ConfigError) {
-  config.read(dict.get(dict.from_list(values), _))
+  let values = dict.from_list(values)
+  config.read(fn(name) { dict.get(values, name) |> option.from_result })
 }
 
 const url = #("KUMOREN_HUB_URL", "http://hub:4000")
@@ -32,7 +35,7 @@ pub fn both_settings_are_needed_test() -> Nil {
   let assert Ok(settings) = read([url, token])
   assert settings.hub_url == "http://hub:4000"
   assert settings.engine_token == "synthetic"
-  assert !settings.finish_batches
+  assert settings.steer_policy == agent_loop.skip_batches
   assert read([token]) == Error(config.Missing("KUMOREN_HUB_URL"))
   assert read([url]) == Error(config.Missing("KUMOREN_ENGINE_TOKEN"))
   assert read([#("KUMOREN_HUB_URL", "http://hub:4000/"), token])
@@ -44,8 +47,8 @@ pub fn only_skip_and_finish_are_steering_policies_test() -> Nil {
   let policy = fn(value) { read([url, token, #(name, value)]) }
   let assert Ok(skip) = policy("skip")
   let assert Ok(finish) = policy("finish")
-  assert !skip.finish_batches
-  assert finish.finish_batches
+  assert skip.steer_policy == agent_loop.skip_batches
+  assert finish.steer_policy == agent_loop.finish_batches
   assert policy("") == Error(config.Invalid(name))
   assert policy("Finish") == Error(config.Invalid(name))
 }

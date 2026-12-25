@@ -5,10 +5,12 @@ import gleam/result
 import usage/domain
 import usage/ports
 
+/// `limit_micro` is `None` to remove the limit.
 pub type Command {
   Command(account: String, period: String, limit_micro: Option(Int))
 }
 
+/// Removing a limit that is not there is no error.
 pub fn handle(
   store: ports.Store,
   command: Command,

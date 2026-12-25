@@ -31,6 +31,7 @@ import wisp.{type Response}
 /// The kind of the event that says which version answers in a turn.
 pub const kind = "agent.version"
 
+/// Why there is no agent.
 pub type Stop {
   /// Gone, or not for this person: both look the same.
   NotThere
@@ -103,7 +104,7 @@ fn address(context: Context, wanted: String) -> Result(Address, Stop) {
   // An installation that compares reports has no other agent.
   use <- bool.guard(context.reports != [], Error(NotThere))
   use #(scope, name) <- result.map(
-    split_last(wanted, "/") |> result.replace_error(NotThere),
+    split_last(wanted, "/") |> option.to_result(NotThere),
   )
   Address(scope, name)
 }
@@ -141,7 +142,7 @@ fn chosen(
 pub fn of_conversation(
   context: Context,
   session_id: String,
-) -> Result(Option(String), Nil) {
+) -> Result(Option(String), Stop) {
   chosen(context, session_id)
   |> result.map(
     option.map(_, fn(found) {
@@ -149,7 +150,6 @@ pub fn of_conversation(
       agent.scope <> "/" <> agent.name
     }),
   )
-  |> result.replace_error(Nil)
 }
 
 /// Whether a person may choose this agent, as `scope/name`, for a conversation
@@ -294,7 +294,7 @@ fn event(
 pub fn of(
   context: Context,
   grant: identity.Grant,
-) -> Result(Option(Agent), Nil) {
+) -> Result(Option(Agent), Stop) {
   case grant.written_agent {
     None -> Ok(None)
     Some(named) -> version(context, named) |> result.map(Some)
@@ -302,11 +302,15 @@ pub fn of(
 }
 
 /// The agent of a version named as `scope/name:number`.
-pub fn version(context: Context, named: String) -> Result(Agent, Nil) {
-  use #(agent, number) <- result.try(split_last(named, ":"))
-  use #(scope, name) <- result.try(split_last(agent, "/"))
-  use number <- result.try(int.parse(number))
-  load(context, Address(scope, name), number) |> result.replace_error(Nil)
+pub fn version(context: Context, named: String) -> Result(Agent, Stop) {
+  let parts = {
+    use #(agent, number) <- option.then(split_last(named, ":"))
+    use #(scope, name) <- option.then(split_last(agent, "/"))
+    use number <- option.map(int.parse(number) |> option.from_result)
+    #(Address(scope, name), number)
+  }
+  use #(agent, number) <- result.try(option.to_result(parts, NotThere))
+  load(context, agent, number)
 }
 
 /// The version in use of the agent `scope/name`, when the person of the
@@ -317,7 +321,7 @@ pub fn usable(
   wanted: String,
 ) -> Result(Agent, Stop) {
   use #(scope, name) <- result.try(
-    split_last(wanted, "/") |> result.replace_error(NotThere),
+    split_last(wanted, "/") |> option.to_result(NotThere),
   )
   let agent = Address(scope, name)
   use found <- result.try(in_use(context, session_id, agent))
@@ -335,23 +339,22 @@ fn load(context: Context, agent: Address, version: Int) -> Result(Agent, Stop) {
     )
     |> result.map_error(skill_refused),
   )
-  skill_hub.agent(found.files)
-  |> result.map_error(fn(_) {
-    // The hub has a tool less than when it was published, for example.
-    wisp.log_error("written agent: the check refuses a version in use")
-    NotThere
-  })
+  case skill_hub.agent(found.files) {
+    Some(agent) -> Ok(agent)
+    None -> {
+      // The hub has a tool less than when it was published, for example.
+      wisp.log_error("written agent: the check refuses a version in use")
+      Error(NotThere)
+    }
+  }
 }
 
 /// What stands before and after the last `separator`.
-fn split_last(
-  text: String,
-  separator: String,
-) -> Result(#(String, String), Nil) {
+fn split_last(text: String, separator: String) -> Option(#(String, String)) {
   case list.reverse(string.split(text, separator)) {
     [last, first, ..more] ->
-      Ok(#(string.join(list.reverse([first, ..more]), separator), last))
-    _ -> Error(Nil)
+      Some(#(string.join(list.reverse([first, ..more]), separator), last))
+    _ -> None
   }
 }
 

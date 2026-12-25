@@ -59,7 +59,7 @@ pub fn call(request: Request, context: Context, turn_id: String) -> Response {
         refused()
         reply.problem("tool_denied", 403)
       })
-      use owner <- access.require_own_agent(context, grant.session_id, refused)
+      use owner <- require_own_agent(context, grant.session_id, refused)
       Call(context:, grant:, key:, board_id: board_of(owner))
       |> act(wanted)
       |> task_answer.respond
@@ -366,4 +366,22 @@ fn drop(call: Call, task_id: String) -> Result(tasks.Task, Problem) {
     |> task_answer.refusable,
   )
   get(call, task_id)
+}
+
+/// For what belongs to the person's own agent, as their board: a turn of a team
+/// agent may neither read nor change it. `next` gets the owner.
+fn require_own_agent(
+  context: Context,
+  session_id: String,
+  refused: fn() -> Nil,
+  next: fn(String) -> Response,
+) -> Response {
+  case access.team(context, session_id), access.owner_of(context, session_id) {
+    Ok(Some(_)), _ -> {
+      refused()
+      reply.problem("tool_denied", 403)
+    }
+    Ok(None), Ok(owner) -> next(owner)
+    _, _ -> reply.problem("try_again", 503)
+  }
 }

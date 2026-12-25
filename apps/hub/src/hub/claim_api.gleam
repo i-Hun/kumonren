@@ -39,7 +39,10 @@ pub fn claim(request: Request, context: Context) -> Response {
       context.turns,
       claim_key: key,
       lease_seconds: context.claim_seconds,
-      sandboxed: option.is_some(access.sandbox(context)),
+      sandboxes: case access.sandbox(context) {
+        Some(_) -> sessions.with_sandboxes
+        None -> sessions.without_sandboxes
+      },
     )
   case claim {
     Error(refusal) -> reply.refuse(refusal)
@@ -126,7 +129,7 @@ fn as_part(
 ) -> Response {
   let again = fn() { reply.problem("try_again", 503) }
   case split_guard.split_of(context, session_id) {
-    Error(Nil) -> again()
+    Error(split_guard.Unread) -> again()
     Ok(None) ->
       case access.team(context, session_id) {
         Ok(team) ->
@@ -139,18 +142,20 @@ fn as_part(
       }
     Ok(Some(_)) ->
       case split_guard.part_of(context, session_id, turn_id) {
-        Error(Nil) -> again()
+        Error(split_guard.Unread) -> again()
         Ok(None) -> next(False)
         Ok(Some(split)) -> {
           let agent = option.map(written, fn(written) { written.agent })
-          case
-            split_guard.may_work(context, split),
-            split_rights.still_within(context, split.lead_agent, agent)
-          {
-            Ok(False), _ -> give_up(split_parts.over_code)
-            Ok(True), Ok(True) -> next(False)
-            Ok(True), Ok(False) -> give_up("agent_not_available")
-            Error(Nil), _ | _, Error(Nil) -> again()
+          case split_guard.may_work(context, split) {
+            Error(split_guard.Unread) -> again()
+            Ok(False) -> give_up(split_parts.over_code)
+            Ok(True) ->
+              case split_rights.still_within(context, split.lead_agent, agent) {
+                Ok(True) -> next(False)
+                Ok(False) -> give_up("agent_not_available")
+                Error(written_agent.NotThere) | Error(written_agent.Unknown) ->
+                  again()
+              }
           }
         }
       }
@@ -167,7 +172,7 @@ fn with_its_reports(
   case opening.has_reports_of_now(context, turn_id, claim_number) {
     Ok(True) -> next()
     Ok(False) -> give_up(context, turn_id, claim_number, "reports_changed")
-    Error(Nil) -> reply.problem("try_again", 503)
+    Error(_) -> reply.problem("try_again", 503)
   }
 }
 

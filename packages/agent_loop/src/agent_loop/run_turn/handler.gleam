@@ -268,7 +268,7 @@ fn run_batches(
 ) -> #(domain.Outcome, State) {
   use <- with_control(ports, state, batches)
   case batches {
-    [batch, ..rest] if ports.finish_batches ->
+    [batch, ..rest] if ports.steer_policy == domain.FinishBatches ->
       execute_batch(ports, config, state, batch, rest)
     _ ->
       case ports.steering(), batches {

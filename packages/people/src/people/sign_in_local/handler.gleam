@@ -6,6 +6,7 @@ import people/domain.{type Person}
 import people/ports
 import people/secret.{type Secret}
 
+/// The first sign-in creates the local user, later ones find the same.
 pub fn handle(
   store: ports.Store,
   secret: Secret,
