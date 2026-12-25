@@ -5,6 +5,7 @@ import tasks/checks
 import tasks/domain
 import tasks/ports
 
+/// A task of another board is `UnknownTask`.
 pub fn handle(
   store: ports.Store,
   board_id: String,

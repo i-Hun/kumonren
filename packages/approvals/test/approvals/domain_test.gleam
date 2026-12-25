@@ -1,9 +1,9 @@
 //// Every transition and every input rule, without a database.
 
 import approvals/domain.{
-  AlreadyDecided, AlreadyDone, AlreadyUsed, Apply, ApprovalStale, Approve,
+  Ahead, AlreadyDecided, AlreadyDone, AlreadyUsed, Apply, ApprovalStale, Approve,
   Cancelled, Denied, Deny, Expired, Invalid, IsApproved, IsCancelled, IsDenied,
-  IsOpen, IsUsed, NotAnApprover, NotDecided, UnknownRequest,
+  IsOpen, IsUsed, NotAnApprover, NotDecided, Passed, UnknownRequest,
 }
 import gleam/list
 import gleam/option.{None, Some}
@@ -16,7 +16,7 @@ fn action(turn_id: String, tool: String, arguments: String) -> domain.Action {
   action
 }
 
-fn stored(state: domain.State, expired: Bool) -> domain.Stored {
+fn stored(state: domain.State, deadline: domain.Deadline) -> domain.Stored {
   domain.Stored(
     turn_id: "t",
     tool: "mail.send",
@@ -27,7 +27,7 @@ fn stored(state: domain.State, expired: Bool) -> domain.Stored {
       IsApproved | IsDenied | IsUsed -> Some("ann")
     },
     state:,
-    expired:,
+    deadline:,
   )
 }
 
@@ -48,63 +48,66 @@ fn answer(
 
 pub fn every_decision_test() -> Nil {
   let rows = [
-    #(IsOpen, False, "ann", Approve, Ok(Apply)),
-    #(IsOpen, False, "ann", Deny, Ok(Apply)),
-    #(IsOpen, True, "ann", Approve, Error(Expired)),
-    #(IsOpen, True, "ann", Deny, Error(Expired)),
-    #(IsApproved, False, "ann", Approve, Ok(AlreadyDone)),
-    #(IsApproved, False, "ann", Deny, Error(AlreadyDecided)),
-    #(IsApproved, False, "bob", Approve, Error(AlreadyDecided)),
-    #(IsApproved, False, "bob", Deny, Error(AlreadyDecided)),
-    #(IsApproved, True, "ann", Approve, Error(Expired)),
-    #(IsApproved, True, "bob", Deny, Error(Expired)),
-    #(IsDenied, False, "ann", Deny, Ok(AlreadyDone)),
-    #(IsDenied, False, "ann", Approve, Error(AlreadyDecided)),
-    #(IsDenied, False, "bob", Deny, Error(AlreadyDecided)),
-    #(IsDenied, True, "ann", Deny, Ok(AlreadyDone)),
-    #(IsDenied, True, "ann", Approve, Error(AlreadyDecided)),
-    #(IsUsed, False, "ann", Approve, Error(AlreadyUsed)),
-    #(IsUsed, True, "ann", Deny, Error(AlreadyUsed)),
-    #(IsCancelled, False, "ann", Approve, Error(Cancelled)),
-    #(IsCancelled, True, "ann", Deny, Error(Cancelled)),
+    #(IsOpen, Ahead, "ann", Approve, Ok(Apply)),
+    #(IsOpen, Ahead, "ann", Deny, Ok(Apply)),
+    #(IsOpen, Passed, "ann", Approve, Error(Expired)),
+    #(IsOpen, Passed, "ann", Deny, Error(Expired)),
+    #(IsApproved, Ahead, "ann", Approve, Ok(AlreadyDone)),
+    #(IsApproved, Ahead, "ann", Deny, Error(AlreadyDecided)),
+    #(IsApproved, Ahead, "bob", Approve, Error(AlreadyDecided)),
+    #(IsApproved, Ahead, "bob", Deny, Error(AlreadyDecided)),
+    #(IsApproved, Passed, "ann", Approve, Error(Expired)),
+    #(IsApproved, Passed, "bob", Deny, Error(Expired)),
+    #(IsDenied, Ahead, "ann", Deny, Ok(AlreadyDone)),
+    #(IsDenied, Ahead, "ann", Approve, Error(AlreadyDecided)),
+    #(IsDenied, Ahead, "bob", Deny, Error(AlreadyDecided)),
+    #(IsDenied, Passed, "ann", Deny, Ok(AlreadyDone)),
+    #(IsDenied, Passed, "ann", Approve, Error(AlreadyDecided)),
+    #(IsUsed, Ahead, "ann", Approve, Error(AlreadyUsed)),
+    #(IsUsed, Passed, "ann", Deny, Error(AlreadyUsed)),
+    #(IsCancelled, Ahead, "ann", Approve, Error(Cancelled)),
+    #(IsCancelled, Passed, "ann", Deny, Error(Cancelled)),
   ]
   list.each(rows, fn(row) {
-    let #(state, expired, person, decision, expected) = row
-    assert domain.decide(stored(state, expired), answer(person, "{}", decision))
+    let #(state, deadline, person, decision, expected) = row
+    assert domain.decide(
+        stored(state, deadline),
+        answer(person, "{}", decision),
+      )
       == expected
   })
 }
 
 pub fn a_stranger_is_refused_before_any_other_check_test() -> Nil {
   use state <- list.each(states)
-  use expired <- list.each([False, True])
-  assert domain.decide(stored(state, expired), answer("eve", "[]", Approve))
+  use deadline <- list.each([Ahead, Passed])
+  assert domain.decide(stored(state, deadline), answer("eve", "[]", Approve))
     == Error(NotAnApprover)
 }
 
 pub fn a_decision_on_another_action_is_stale_in_every_state_test() -> Nil {
   use state <- list.each(states)
-  use expired <- list.each([False, True])
-  assert domain.decide(stored(state, expired), answer("ann", "[]", Approve))
+  use deadline <- list.each([Ahead, Passed])
+  assert domain.decide(stored(state, deadline), answer("ann", "[]", Approve))
     == Error(ApprovalStale)
 }
 
 pub fn every_use_test() -> Nil {
   let rows = [
-    #(IsOpen, False, Error(NotDecided)),
-    #(IsOpen, True, Error(Expired)),
-    #(IsApproved, False, Ok(Nil)),
-    #(IsApproved, True, Error(Expired)),
-    #(IsDenied, False, Error(Denied)),
-    #(IsDenied, True, Error(Denied)),
-    #(IsUsed, False, Error(AlreadyUsed)),
-    #(IsUsed, True, Error(AlreadyUsed)),
-    #(IsCancelled, False, Error(Cancelled)),
-    #(IsCancelled, True, Error(Cancelled)),
+    #(IsOpen, Ahead, Error(NotDecided)),
+    #(IsOpen, Passed, Error(Expired)),
+    #(IsApproved, Ahead, Ok(Nil)),
+    #(IsApproved, Passed, Error(Expired)),
+    #(IsDenied, Ahead, Error(Denied)),
+    #(IsDenied, Passed, Error(Denied)),
+    #(IsUsed, Ahead, Error(AlreadyUsed)),
+    #(IsUsed, Passed, Error(AlreadyUsed)),
+    #(IsCancelled, Ahead, Error(Cancelled)),
+    #(IsCancelled, Passed, Error(Cancelled)),
   ]
   list.each(rows, fn(row) {
-    let #(state, expired, expected) = row
-    let row = stored(state, expired)
+    let #(state, deadline, expected) = row
+    let row = stored(state, deadline)
     assert domain.use_once(row, action("t", "mail.send", "{}")) == expected
     // Another action is stale in every state.
     assert domain.use_once(row, action("t", "mail.send", "{ }"))
@@ -126,9 +129,9 @@ pub fn every_cancel_test() -> Nil {
   ]
   list.each(rows, fn(row) {
     let #(state, expected) = row
-    list.each([False, True], fn(expired) {
-      assert domain.cancel(stored(state, expired), "t") == expected
-      assert domain.cancel(stored(state, expired), "t2")
+    list.each([Ahead, Passed], fn(deadline) {
+      assert domain.cancel(stored(state, deadline), "t") == expected
+      assert domain.cancel(stored(state, deadline), "t2")
         == Error(UnknownRequest)
     })
   })
@@ -205,7 +208,7 @@ pub fn a_replay_has_the_same_action_and_approvers_test() -> Nil {
       approvers: ["bob", "ann"],
       ttl_seconds: 5,
     )
-  assert domain.matches(same, stored(IsUsed, True))
+  assert domain.matches(same, stored(IsUsed, domain.Passed))
   let assert Ok(other_people) =
     domain.request(
       request_id: "r",
@@ -213,7 +216,7 @@ pub fn a_replay_has_the_same_action_and_approvers_test() -> Nil {
       approvers: ["ann"],
       ttl_seconds: 5,
     )
-  assert !domain.matches(other_people, stored(IsOpen, False))
+  assert !domain.matches(other_people, stored(IsOpen, domain.Ahead))
   let assert Ok(other_action) =
     domain.request(
       request_id: "r",
@@ -221,7 +224,7 @@ pub fn a_replay_has_the_same_action_and_approvers_test() -> Nil {
       approvers: ["ann", "bob"],
       ttl_seconds: 5,
     )
-  assert !domain.matches(other_action, stored(IsOpen, False))
+  assert !domain.matches(other_action, stored(IsOpen, domain.Ahead))
 }
 
 pub fn an_answer_is_checked_test() -> Nil {
@@ -239,5 +242,6 @@ pub fn every_state_has_a_text_test() -> Nil {
       domain.state_from_text,
     )
     == list.map(states, Ok)
-  assert domain.state_from_text("expired") == Error(Nil)
+  assert domain.state_from_text("expired")
+    == Error(domain.UnknownState("expired"))
 }

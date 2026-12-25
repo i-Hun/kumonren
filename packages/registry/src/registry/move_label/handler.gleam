@@ -5,6 +5,8 @@ import gleam/result
 import registry/domain
 import registry/ports
 
+/// `seen` is the number of the last move that the person saw, 0 for a new
+/// label.
 pub type Command {
   Command(
     scopes: List(String),
@@ -18,6 +20,7 @@ pub type Command {
   )
 }
 
+/// A repeat by the same person is `Repeated` and writes nothing.
 pub fn handle(
   store: ports.Store,
   command: Command,
