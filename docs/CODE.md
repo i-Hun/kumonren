@@ -5,7 +5,8 @@ One repository, one language, many small modules.
 ```
 apps/hub/            composition root: HTTP, configuration, supervision
 apps/engine/         fixed turn workers, supervised independently
-apps/launcher/       starts sandboxes and runs commands in them
+apps/launcher/       sandboxes and their commands
+apps/airflow_mcp/    Airflow tools
 kumoren-ui/          web UI
 packages/storage/    connection pool, transactions, typed database failures
 packages/jobs/       background work, on Oban
