@@ -3,7 +3,8 @@ import type { Step, Turn } from '~/types/chat'
 import { costText } from '~/utils/money'
 import { isLive, stepsTitle } from '~/utils/turnState'
 
-const { turn } = defineProps<{ turn: Turn }>()
+const { turn, model = null } = defineProps<{ turn: Turn; model?: string | null }>()
+const names = computed(() => (turn.models.length > 0 ? turn.models.join(', ') : model))
 
 const session = useSessionStore()
 
@@ -40,13 +41,14 @@ function by(step: Of<'approval'>): string {
 <template>
   <details class="group" :open="isLive(turn)">
     <summary
-      class="flex min-h-9 cursor-pointer list-none items-center gap-2 rounded-md text-sm text-muted"
+      class="flex min-h-9 cursor-pointer list-none flex-wrap items-center gap-x-2 rounded-md text-sm text-muted"
     >
       <UIcon
         name="i-lucide-chevron-right"
         class="size-4.5 group-open:rotate-90 motion-safe:transition-transform"
       />
-      {{ stepsTitle(turn, costText(turn.cost)) }}
+      <span>{{ stepsTitle(turn, costText(turn.cost)) }}</span>
+      <span v-if="names" class="wrap-anywhere">Model: {{ names }}</span>
     </summary>
     <ol
       v-if="turn.steps.length > 0"
@@ -86,8 +88,5 @@ function by(step: Of<'approval'>): string {
         </template>
       </li>
     </ol>
-    <p v-if="turn.models.length > 0" class="pt-2 text-[0.8125rem] text-muted">
-      Model: {{ turn.models.join(', ') }}
-    </p>
   </details>
 </template>

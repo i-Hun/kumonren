@@ -12,6 +12,7 @@ import gleam/time/timestamp
 import hub/company_people
 import hub/context.{type Context, Context}
 import hub/key_support
+import hub/model_choice_test
 import hub/send_support
 import hub/support
 import people.{type Person}
@@ -294,4 +295,29 @@ pub fn it_speaks_both_ways_of_beginning_test() -> Nil {
     post(support.access_token, rpc("tools/call", []))
     |> simulate.header("mcp-method", "tools/list")
   assert support.send(context, lying).0 == 400
+}
+
+pub fn the_first_message_names_a_model_when_there_are_several_test() -> Nil {
+  use db <- support.with_database
+  let config = model_choice_test.settings()
+  let assert Ok(Nil) = context.set_budget(db, config)
+  let context = context.build(db, config, None)
+  support.drain(context)
+  let person = company_people.someone(db, "Ann")
+  let key = key_support.key(context, person.id)
+  let #(_, listed) =
+    support.send(context, post(key.secret, rpc("tools/list", [])))
+  assert string.contains(listed, "studio")
+  let name = support.fresh("models")
+  assert send(context, key.secret, name, "first")
+    == #(True, "{\"error\":\"model_not_selected\"}")
+  let assert #(False, _) =
+    call(context, key.secret, "send", [
+      #("text", json.string("second")),
+      #("request_id", json.string("second")),
+      #("model", json.string("studio")),
+      ..conversation(name)
+    ])
+  support.drain(context)
+  key_support.revoke(context, key)
 }

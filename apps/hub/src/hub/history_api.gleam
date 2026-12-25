@@ -11,6 +11,7 @@ import history
 import hub/context.{type Context}
 import hub/context_plan
 import hub/history_wire
+import hub/model_choice
 import hub/replay/input
 import hub/reply
 import hub/split_guard
@@ -261,6 +262,7 @@ pub fn prepare(
   use _ <- turn_access.require_key(request)
   use body <- wisp.require_json(request)
   use grant <- turn_access.require_running(request, context, turn_id)
+  use context <- model_choice.require(context, grant)
   case decode.run(body, decode.at(["tools_bytes"], decode.int)) {
     Ok(tools_bytes) if tools_bytes >= 0 -> {
       let input_tokens = context.input_tokens - tools_bytes
@@ -340,7 +342,8 @@ pub fn read_result(
   use _ <- turn_access.require_turn(request, context, turn_id)
   use _ <- turn_access.require_key(request)
   use body <- wisp.require_json(request)
-  use _ <- turn_access.require_running(request, context, turn_id)
+  use grant <- turn_access.require_running(request, context, turn_id)
+  use context <- model_choice.require(context, grant)
   let decoder = {
     use result <- decode.field("result", decode.int)
     use offset <- decode.field("offset", decode.int)

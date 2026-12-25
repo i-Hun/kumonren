@@ -8,7 +8,7 @@ import gleam/dynamic/decode.{type Decoder}
 import gleam/int
 import gleam/json.{type Json}
 import gleam/list
-import gleam/option.{None}
+import gleam/option.{None, Some}
 import gleam/string
 import gleam/time/duration
 import gleam/time/timestamp
@@ -46,7 +46,8 @@ pub type Said {
   Said(text: String, failed: Bool)
 }
 
-pub fn all() -> List(Tool) {
+/// `models` are the ones a person may choose between.
+pub fn all(models: List(String)) -> List(Tool) {
   let conversation =
     Argument(
       "conversation",
@@ -66,6 +67,14 @@ pub fn all() -> List(Tool) {
           "string",
           "A new value for each new message. Repeat a message with the same value when its answer was lost.",
           True,
+        ),
+        Argument(
+          "model",
+          "string",
+          "The model of a new conversation, one of: "
+            <> string.join(models, ", ")
+            <> ". Needed for the first message when there is more than one.",
+          False,
         ),
       ],
       False,
@@ -189,9 +198,14 @@ fn send(arguments: Dynamic, converse: Converse) -> Said {
     use conversation <- decode.field("conversation", decode.string)
     use text <- decode.field("text", decode.string)
     use request_id <- decode.field("request_id", decode.string)
-    decode.success(#(conversation, text, request_id))
+    use model <- decode.optional_field(
+      "model",
+      None,
+      decode.map(decode.string, Some),
+    )
+    decode.success(#(conversation, text, request_id, model))
   }
-  use #(conversation, text, request_id) <- given(arguments, decoder)
+  use #(conversation, text, request_id, model) <- given(arguments, decoder)
   converse(
     conversation_api.Opening,
     [conversation],
@@ -210,6 +224,7 @@ fn send(arguments: Dynamic, converse: Converse) -> Said {
         request_id,
         text,
         None,
+        model,
       )
     },
   )

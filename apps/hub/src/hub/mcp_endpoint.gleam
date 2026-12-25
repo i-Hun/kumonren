@@ -99,7 +99,16 @@ fn answer(
     "ping" -> result(id, [])
     "tools/list" ->
       complete(id, [
-        #("tools", json.array(tools.all(), tools.describe)),
+        #(
+          "tools",
+          json.array(
+            tools.all(context.model_names(
+              context.model,
+              context.additional_models,
+            )),
+            tools.describe,
+          ),
+        ),
         ..cached()
       ])
     "tools/call" ->

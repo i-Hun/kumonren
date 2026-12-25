@@ -268,9 +268,9 @@ pub fn the_faster_of_two_choices_stays_test() -> Nil {
   let name = support.fresh("a")
   agent_support.publish(db, "company", name, 1, "", "Help.")
   let session = support.fresh("s")
-  let accept = context.accept_for_agent
+  let accept = context.accept_with_choice
   let slow =
-    Context(..context, accept_for_agent: fn(id, key, text, sandbox, choose) {
+    Context(..context, accept_with_choice: fn(id, key, text, sandbox, choose) {
       let assert Ok(True) =
         skill_hub.choose_agent(
           db,

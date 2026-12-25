@@ -370,7 +370,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The teams whose agent the person may ask, and the model that the hub is set to use. The personal agent is always there. */
+        /** The teams whose agent the person may ask and the models they may choose. The personal agent is always there. */
         get: {
             parameters: {
                 query?: never;
@@ -380,7 +380,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description The teams and the model. */
+                /** @description The teams and models. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -391,8 +391,14 @@ export interface paths {
                             mattermost: boolean;
                             /** @description People sign in with their company. */
                             company_sign_in: boolean;
+                            /** @description The primary model configured by the operator. It is not a default for a choice between models. */
                             model: string;
-                            /** @enum {string} */
+                            /** @description The names the operator allows for a new conversation. */
+                            models: string[];
+                            /**
+                             * @description The profile of model, not of the other names in models.
+                             * @enum {string}
+                             */
                             profile: "free" | "guided";
                             teams: string[];
                         };
@@ -445,6 +451,7 @@ export interface paths {
                         files?: string[];
                         /** @description The agent that answers in this conversation from its next turn on, as scope/name. A conversation has one for good. */
                         agent?: string | null;
+                        model?: components["schemas"]["ModelChoice"];
                     };
                 };
             };
@@ -476,7 +483,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description idempotency_key_reused, turn_refused, other_agent, limit_reached */
+                /** @description idempotency_key_reused, turn_refused, other_agent, limit_reached, model_not_selected, model_unavailable */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -484,10 +491,11 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "idempotency_key_reused" | "turn_refused" | "other_agent" | "limit_reached";
+                            error: "idempotency_key_reused" | "turn_refused" | "other_agent" | "limit_reached" | "model_not_selected" | "model_unavailable";
                         };
                     };
                 };
+                412: components["responses"]["OtherModel"];
                 413: components["responses"]["TooLarge"];
                 415: components["responses"]["UnsupportedType"];
                 /** @description invalid_body, invalid_session_id, invalid_idempotency_key, invalid_sandbox_name, empty_text, null_character, text_too_long, too_many_files, unknown_file */
@@ -532,7 +540,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Messages and cost. */
+                /** @description Messages, model and cost. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -542,6 +550,8 @@ export interface paths {
                             session_id: string;
                             /** @description The agent that people chose, as scope/name. */
                             agent: string | null;
+                            /** @description The name fixed for this conversation, even if no longer offered. Null before the first message or if the original model is unknown. With messages and no model, history stays readable but new messages are refused (409 model_unavailable). Start a new conversation instead. */
+                            model: string | null;
                             messages: components["schemas"]["Message"][];
                             cost: components["schemas"]["Cost"];
                         };
@@ -1187,6 +1197,7 @@ export interface paths {
                         files?: string[];
                         /** @description The agent that answers in this conversation from its next turn on, as scope/name. A conversation has one for good. */
                         agent?: string | null;
+                        model?: components["schemas"]["ModelChoice"];
                     };
                 };
             };
@@ -1218,7 +1229,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description idempotency_key_reused, turn_refused, no_sandbox, other_agent, limit_reached */
+                /** @description idempotency_key_reused, turn_refused, no_sandbox, other_agent, limit_reached, model_not_selected, model_unavailable */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -1226,10 +1237,11 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "idempotency_key_reused" | "turn_refused" | "no_sandbox" | "other_agent" | "limit_reached";
+                            error: "idempotency_key_reused" | "turn_refused" | "no_sandbox" | "other_agent" | "limit_reached" | "model_not_selected" | "model_unavailable";
                         };
                     };
                 };
+                412: components["responses"]["OtherModel"];
                 413: components["responses"]["TooLarge"];
                 415: components["responses"]["UnsupportedType"];
                 /** @description invalid_body, invalid_session_id, invalid_idempotency_key, empty_text, null_character, text_too_long, too_many_files, unknown_file */
@@ -1276,7 +1288,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Messages and cost. */
+                /** @description Messages, model and cost. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -1286,6 +1298,8 @@ export interface paths {
                             session_id: string;
                             /** @description The agent that people chose, as scope/name. */
                             agent: string | null;
+                            /** @description The name fixed for this conversation, even if no longer offered. Null before the first message or if the original model is unknown. With messages and no model, history stays readable but new messages are refused (409 model_unavailable). Start a new conversation instead. */
+                            model: string | null;
                             messages: components["schemas"]["Message"][];
                             cost: components["schemas"]["Cost"];
                         };
@@ -5504,6 +5518,8 @@ export interface components {
             state: "failed";
             code: string;
         } | null;
+        /** @description A name listed in models by GET /api/v1/agents. When more than one model is offered, the first message must name one for every caller, including session cookies, bearer tokens and program keys (409 model_not_selected). If only one is offered it may be omitted. Later messages may omit the model or repeat the same name. A different name is refused (412 other_model). If the original model is unknown or no longer available, start a new conversation (409 model_unavailable). */
+        ModelChoice: string;
         /** @description The models that answered in the turn, each once. */
         Models: string[];
         /** @description What the agent did, in order. A long text is cut and says so. */
@@ -5786,6 +5802,18 @@ export interface components {
             };
             content: {
                 "text/plain": "Bad request: Invalid JSON" | "Bad request: Invalid UTF-8";
+            };
+        };
+        /** @description other_model: the conversation already has a different model. Start a new conversation to use another one. */
+        OtherModel: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    error: "other_model";
+                };
             };
         };
         /** @description unauthorized, key_expired, key_revoked, person_not_active, not_for_keys */
