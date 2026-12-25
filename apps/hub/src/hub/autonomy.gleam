@@ -27,7 +27,7 @@ pub type LevelError {
   NotALevel(name: String)
 }
 
-const name = "KUMOREN_AUTONOMY"
+const name = "KUMONREN_AUTONOMY"
 
 /// Not set means full. A word that is not a level is an error, never a level.
 pub fn read(get: fn(String) -> Option(String)) -> Result(Autonomy, LevelError) {

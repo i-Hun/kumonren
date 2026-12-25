@@ -11,14 +11,14 @@ import people
 const grant_secret = "0123456789abcdef0123456789abcdef"
 
 const settings = [
-  #("KUMOREN_OIDC_ISSUER", "https://login.example/realms/acme"),
-  #("KUMOREN_OIDC_CLIENT_ID", "kumoren"),
-  #("KUMOREN_OIDC_CLIENT_SECRET", "client-secret"),
-  #("KUMOREN_PUBLIC_URL", "https://kumoren.acme.example"),
-  #("KUMOREN_GRANT_SECRET", grant_secret),
+  #("KUMONREN_OIDC_ISSUER", "https://login.example/realms/acme"),
+  #("KUMONREN_OIDC_CLIENT_ID", "kumonren"),
+  #("KUMONREN_OIDC_CLIENT_SECRET", "client-secret"),
+  #("KUMONREN_PUBLIC_URL", "https://kumonren.acme.example"),
+  #("KUMONREN_GRANT_SECRET", grant_secret),
 ]
 
-const callback = "KUMOREN_OIDC_CALLBACK_PATH"
+const callback = "KUMONREN_OIDC_CALLBACK_PATH"
 
 fn read(
   values: List(#(String, String)),
@@ -31,25 +31,25 @@ pub fn nothing_set_means_one_local_user_test() -> Nil {
   // Compose passes a setting that nobody made as an empty text.
   let empty = list.map(settings, fn(setting) { #(setting.0, "") })
   let optional = [
-    #("KUMOREN_OIDC_SCOPES", ""),
-    #("KUMOREN_OIDC_PARAMS", ""),
-    #("KUMOREN_OIDC_REQUIRED_CLAIM", ""),
+    #("KUMONREN_OIDC_SCOPES", ""),
+    #("KUMONREN_OIDC_PARAMS", ""),
+    #("KUMONREN_OIDC_REQUIRED_CLAIM", ""),
     #(callback, ""),
-    #("KUMOREN_ADMISSION", ""),
-    #("KUMOREN_FIRST_ADMINISTRATOR", ""),
+    #("KUMONREN_ADMISSION", ""),
+    #("KUMONREN_FIRST_ADMINISTRATOR", ""),
   ]
   assert read(list.append(optional, empty)) == Ok(None)
 }
 
 pub fn a_company_has_its_provider_test() -> Nil {
   let assert Ok(Some(Company(settings: found, door: _))) =
-    read([#("KUMOREN_OIDC_SCOPES", "offline_access email"), ..settings])
+    read([#("KUMONREN_OIDC_SCOPES", "offline_access email"), ..settings])
   assert found
     == people.Settings(
       issuer: "https://login.example/realms/acme",
-      client_id: "kumoren",
+      client_id: "kumonren",
       client_secret: "client-secret",
-      redirect_uri: "https://kumoren.acme.example/auth/callback",
+      redirect_uri: "https://kumonren.acme.example/auth/callback",
       scopes: ["offline_access", "email"],
       params: [],
       required_claim: None,
@@ -60,10 +60,10 @@ pub fn a_company_has_its_provider_test() -> Nil {
 pub fn a_provider_gets_more_parameters_and_must_say_a_claim_test() -> Nil {
   let assert Ok(Some(Company(settings: found, door:))) =
     read([
-      #("KUMOREN_ADMISSION", "approval"),
-      #("KUMOREN_FIRST_ADMINISTRATOR", "subject-1"),
-      #("KUMOREN_OIDC_PARAMS", " access_type=offline  prompt=consent "),
-      #("KUMOREN_OIDC_REQUIRED_CLAIM", "department=Sales and=support"),
+      #("KUMONREN_ADMISSION", "approval"),
+      #("KUMONREN_FIRST_ADMINISTRATOR", "subject-1"),
+      #("KUMONREN_OIDC_PARAMS", " access_type=offline  prompt=consent "),
+      #("KUMONREN_OIDC_REQUIRED_CLAIM", "department=Sales and=support"),
       ..settings
     ])
   assert found.params == [#("access_type", "offline"), #("prompt", "consent")]
@@ -73,16 +73,16 @@ pub fn a_provider_gets_more_parameters_and_must_say_a_claim_test() -> Nil {
 
 pub fn a_setting_that_says_nothing_clear_is_refused_test() -> Nil {
   use #(name, value) <- list.each([
-    #("KUMOREN_OIDC_PARAMS", "prompt"),
-    #("KUMOREN_OIDC_PARAMS", "prompt="),
-    #("KUMOREN_OIDC_PARAMS", "=consent"),
-    #("KUMOREN_OIDC_PARAMS", "prompt=consent prompt=login"),
-    #("KUMOREN_OIDC_PARAMS", "state=mine"),
-    #("KUMOREN_OIDC_PARAMS", "code_challenge_method=plain"),
-    #("KUMOREN_OIDC_PARAMS", "redirect_uri=https://other.example"),
-    #("KUMOREN_OIDC_REQUIRED_CLAIM", "hd"),
-    #("KUMOREN_OIDC_REQUIRED_CLAIM", "hd="),
-    #("KUMOREN_OIDC_REQUIRED_CLAIM", "=acme.example"),
+    #("KUMONREN_OIDC_PARAMS", "prompt"),
+    #("KUMONREN_OIDC_PARAMS", "prompt="),
+    #("KUMONREN_OIDC_PARAMS", "=consent"),
+    #("KUMONREN_OIDC_PARAMS", "prompt=consent prompt=login"),
+    #("KUMONREN_OIDC_PARAMS", "state=mine"),
+    #("KUMONREN_OIDC_PARAMS", "code_challenge_method=plain"),
+    #("KUMONREN_OIDC_PARAMS", "redirect_uri=https://other.example"),
+    #("KUMONREN_OIDC_REQUIRED_CLAIM", "hd"),
+    #("KUMONREN_OIDC_REQUIRED_CLAIM", "hd="),
+    #("KUMONREN_OIDC_REQUIRED_CLAIM", "=acme.example"),
   ])
   assert read([#(name, value), ..settings]) == Error(Invalid(name))
 }
@@ -102,46 +102,46 @@ pub fn the_installation_decides_who_enters_test() -> Nil {
   let everybody = people.Everybody(first_administrator: None)
   assert door([]) == everybody
   assert door([
-      #("KUMOREN_ADMISSION", ""),
-      #("KUMOREN_FIRST_ADMINISTRATOR", ""),
+      #("KUMONREN_ADMISSION", ""),
+      #("KUMONREN_FIRST_ADMINISTRATOR", ""),
     ])
     == everybody
-  assert door([#("KUMOREN_ADMISSION", "everybody")]) == everybody
-  assert door([#("KUMOREN_ADMISSION", "approval")])
+  assert door([#("KUMONREN_ADMISSION", "everybody")]) == everybody
+  assert door([#("KUMONREN_ADMISSION", "approval")])
     == people.ApprovedOnly(first_administrator: None)
-  let named = #("KUMOREN_FIRST_ADMINISTRATOR", "subject-1")
+  let named = #("KUMONREN_FIRST_ADMINISTRATOR", "subject-1")
   assert door([named])
     == people.Everybody(first_administrator: Some("subject-1"))
-  assert door([named, #("KUMOREN_ADMISSION", "approval")])
+  assert door([named, #("KUMONREN_ADMISSION", "approval")])
     == people.ApprovedOnly(first_administrator: Some("subject-1"))
 }
 
 pub fn an_unclear_admission_is_refused_test() -> Nil {
   use value <- list.each(["Approval", "approved", "none", " "])
-  assert read([#("KUMOREN_ADMISSION", value), ..settings])
-    == Error(Invalid("KUMOREN_ADMISSION"))
+  assert read([#("KUMONREN_ADMISSION", value), ..settings])
+    == Error(Invalid("KUMONREN_ADMISSION"))
 }
 
 /// The end of a line from a file: no subject would ever be equal to it.
 pub fn a_first_administrator_with_space_around_it_is_refused_test() -> Nil {
   use value <- list.each(["subject-1\n", "subject-1 ", "\tsubject-1", " "])
-  assert read([#("KUMOREN_FIRST_ADMINISTRATOR", value), ..settings])
-    == Error(Invalid("KUMOREN_FIRST_ADMINISTRATOR"))
+  assert read([#("KUMONREN_FIRST_ADMINISTRATOR", value), ..settings])
+    == Error(Invalid("KUMONREN_FIRST_ADMINISTRATOR"))
 }
 
 pub fn sign_in_settings_without_a_provider_are_refused_test() -> Nil {
   use setting <- list.each([
-    #("KUMOREN_OIDC_PARAMS", "prompt=consent"),
-    #("KUMOREN_OIDC_REQUIRED_CLAIM", "hd=acme.example"),
-    #("KUMOREN_ADMISSION", "approval"),
-    #("KUMOREN_ADMISSION", "everybody"),
-    #("KUMOREN_FIRST_ADMINISTRATOR", "subject-1"),
+    #("KUMONREN_OIDC_PARAMS", "prompt=consent"),
+    #("KUMONREN_OIDC_REQUIRED_CLAIM", "hd=acme.example"),
+    #("KUMONREN_ADMISSION", "approval"),
+    #("KUMONREN_ADMISSION", "everybody"),
+    #("KUMONREN_FIRST_ADMINISTRATOR", "subject-1"),
   ])
-  assert read([setting]) == Error(Missing("KUMOREN_OIDC_ISSUER"))
+  assert read([setting]) == Error(Missing("KUMONREN_OIDC_ISSUER"))
 }
 
 pub fn an_open_or_unclear_address_is_refused_test() -> Nil {
-  use name <- list.each(["KUMOREN_OIDC_ISSUER", "KUMOREN_PUBLIC_URL"])
+  use name <- list.each(["KUMONREN_OIDC_ISSUER", "KUMONREN_PUBLIC_URL"])
   use address <- list.each([
     "http://login.example",
     "login.example",
@@ -156,10 +156,10 @@ pub fn an_open_or_unclear_address_is_refused_test() -> Nil {
 pub fn the_hub_has_a_host_of_its_own_test() -> Nil {
   use address <- list.each([
     "https://acme.example/",
-    "https://acme.example/kumoren",
+    "https://acme.example/kumonren",
   ])
-  assert read(list.key_set(settings, "KUMOREN_PUBLIC_URL", address))
-    == Error(Invalid("KUMOREN_PUBLIC_URL"))
+  assert read(list.key_set(settings, "KUMONREN_PUBLIC_URL", address))
+    == Error(Invalid("KUMONREN_PUBLIC_URL"))
 }
 
 /// Without a company too: the local user connects accounts on this computer.
@@ -167,7 +167,7 @@ pub fn the_public_address_is_where_a_provider_sends_back_test() -> Nil {
   let read = fn(url) {
     company.public_url(fn(name) {
       case name {
-        "KUMOREN_PUBLIC_URL" -> Some(url)
+        "KUMONREN_PUBLIC_URL" -> Some(url)
         _ -> None
       }
     })
@@ -179,14 +179,14 @@ pub fn the_public_address_is_where_a_provider_sends_back_test() -> Nil {
     "http://hub.example", "https://hub.example/", "http://localhost:4000/",
     "http://localhost:4000@evil.example", "hub.example",
   ])
-  assert read(url) == Error(Invalid("KUMOREN_PUBLIC_URL"))
+  assert read(url) == Error(Invalid("KUMONREN_PUBLIC_URL"))
 }
 
 pub fn the_grant_secret_is_long_and_not_the_one_of_the_client_test() -> Nil {
-  let name = "KUMOREN_GRANT_SECRET"
+  let name = "KUMONREN_GRANT_SECRET"
   assert read(list.key_set(settings, name, "short")) == Error(Invalid(name))
   let shared =
-    list.key_set(settings, "KUMOREN_OIDC_CLIENT_SECRET", grant_secret)
+    list.key_set(settings, "KUMONREN_OIDC_CLIENT_SECRET", grant_secret)
   assert read(shared) == Error(Invalid(name))
 }
 
@@ -200,7 +200,7 @@ fn redirect_uri(
 }
 
 pub fn the_callback_path_is_a_setting_test() -> Nil {
-  let host = "https://kumoren.acme.example"
+  let host = "https://kumonren.acme.example"
   assert redirect_uri(settings) == Ok(host <> "/auth/callback")
   assert redirect_uri([#(callback, ""), ..settings])
     == Ok(host <> "/auth/callback")
@@ -226,7 +226,7 @@ pub fn the_routes_get_the_segments_of_the_callback_path_test() -> Nil {
 
 pub fn a_callback_path_alone_is_not_the_local_user_test() -> Nil {
   assert read([#(callback, "/oauth2/callback")])
-    == Error(Missing("KUMOREN_OIDC_ISSUER"))
+    == Error(Missing("KUMONREN_OIDC_ISSUER"))
 }
 
 pub fn a_callback_path_that_is_not_plain_is_refused_test() -> Nil {
@@ -268,7 +268,7 @@ pub fn a_wrong_callback_path_is_named_at_the_start_test() -> Nil {
 
 /// Whoever holds one of the other secrets must not open the background grants.
 pub fn the_grant_secret_is_a_secret_of_its_own_test() -> Nil {
-  let name = "KUMOREN_GRANT_SECRET"
+  let name = "KUMONREN_GRANT_SECRET"
   let assert Ok(config) = configured([])
   let assert Some(found) = config.company
   assert found.settings.grant_secret == grant_secret
@@ -282,19 +282,19 @@ pub fn the_grant_secret_is_a_secret_of_its_own_test() -> Nil {
       assert configured([#(name, other)]) == Error(config.Invalid(name))
     },
   )
-  let other = "KUMOREN_TURN_KEY_OTHER"
+  let other = "KUMONREN_TURN_KEY_OTHER"
   assert configured([#(other, grant_secret)]) == Error(config.Invalid(name))
-  let launcher = [#("KUMOREN_LAUNCHER_URL", "http://launcher:4001")]
+  let launcher = [#("KUMONREN_LAUNCHER_URL", "http://launcher:4001")]
   assert configured([#("LAUNCHER_TOKEN", grant_secret), ..launcher])
     == Error(config.Invalid("LAUNCHER_TOKEN"))
-  assert configured([#("KUMOREN_MODEL_KEY", grant_secret)])
-    == Error(config.Invalid("KUMOREN_MODEL_KEY"))
+  assert configured([#("KUMONREN_MODEL_KEY", grant_secret)])
+    == Error(config.Invalid("KUMONREN_MODEL_KEY"))
   assert configured([
-      #("KUMOREN_MCP_CERTIFICATES", "/certificates"),
-      #("KUMOREN_MCP_SECRET", grant_secret),
-      #("KUMOREN_MCP_GATEWAY_CONFIG", "/gateway/config.json"),
-      #("KUMOREN_MCP_HOST", "hub"),
-      #("KUMOREN_MCP_GATEWAY_URL", "http://mcp-gateway:3000"),
+      #("KUMONREN_MCP_CERTIFICATES", "/certificates"),
+      #("KUMONREN_MCP_SECRET", grant_secret),
+      #("KUMONREN_MCP_GATEWAY_CONFIG", "/gateway/config.json"),
+      #("KUMONREN_MCP_HOST", "hub"),
+      #("KUMONREN_MCP_GATEWAY_URL", "http://mcp-gateway:3000"),
     ])
-    == Error(config.Invalid("KUMOREN_MCP_SECRET"))
+    == Error(config.Invalid("KUMONREN_MCP_SECRET"))
 }

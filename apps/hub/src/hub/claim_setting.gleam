@@ -19,14 +19,14 @@ pub fn read(
   // A renewal comes every third of it, and that takes at least a second.
   use seconds <- result.try(number(
     get,
-    "KUMOREN_CLAIM_SECONDS",
+    "KUMONREN_CLAIM_SECONDS",
     default: 20,
     from: 3,
     to: 900,
   ))
   use turns_per_person <- result.map(number(
     get,
-    "KUMOREN_TURNS_PER_PERSON",
+    "KUMONREN_TURNS_PER_PERSON",
     default: sessions.turns_per_person,
     from: 1,
     to: 100,

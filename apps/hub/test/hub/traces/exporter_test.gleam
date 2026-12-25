@@ -37,25 +37,25 @@ pub fn one_turn_gives_one_trace_test() -> Nil {
   let assert [[root, first, second, tool, invented]] =
     ended_turns.traces_of(bodies, turn)
   assert root.name == "invoke_agent"
-  assert synthetic.attribute(root, "kumoren.outcome") == Some("done")
-  assert synthetic.attribute(root, "kumoren.turn.input_tokens") == Some("#200")
-  assert synthetic.attribute(root, "kumoren.turn.output_tokens") == Some("#20")
+  assert synthetic.attribute(root, "kumonren.outcome") == Some("done")
+  assert synthetic.attribute(root, "kumonren.turn.input_tokens") == Some("#200")
+  assert synthetic.attribute(root, "kumonren.turn.output_tokens") == Some("#20")
   let assert Ok(cost) = context.turn_cost(turn.id)
   assert cost.settled_micro == 240
-  assert synthetic.attribute(root, "kumoren.turn.cost_micro")
+  assert synthetic.attribute(root, "kumonren.turn.cost_micro")
     == Some("#" <> int.to_string(cost.settled_micro))
   list.each([first, second], fn(call) {
     assert call.name == "chat " <> support.model
-    assert synthetic.attribute(call, "kumoren.outcome") == Some("answered")
+    assert synthetic.attribute(call, "kumonren.outcome") == Some("answered")
     assert synthetic.attribute(call, "gen_ai.usage.input_tokens")
       == Some("#100")
     assert synthetic.attribute(call, "gen_ai.usage.output_tokens")
       == Some("#10")
-    assert synthetic.attribute(call, "kumoren.cost_micro") == Some("#120")
+    assert synthetic.attribute(call, "kumonren.cost_micro") == Some("#120")
   })
   assert tool.name == "execute_tool atlas.read"
-  assert synthetic.attribute(tool, "kumoren.outcome") == Some("returned")
-  assert synthetic.attribute(invented, "kumoren.outcome") == Some("skipped")
+  assert synthetic.attribute(tool, "kumonren.outcome") == Some("returned")
+  assert synthetic.attribute(invented, "kumonren.outcome") == Some("skipped")
   // In the order in which it happened, inside the turn.
   let times = [
     root.started,
@@ -176,9 +176,9 @@ pub fn an_unknown_price_holds_the_trace_for_five_minutes_test() -> Nil {
   assert fates == [Sent]
   let assert Ok(body) = process.receive(bodies, within: 0)
   let assert [[root, call]] = ended_turns.traces_of([body], turn)
-  assert synthetic.attribute(root, "kumoren.outcome") == Some("failed")
+  assert synthetic.attribute(root, "kumonren.outcome") == Some("failed")
   assert synthetic.attribute(root, "error.type") == Some("model_unknown")
-  assert synthetic.attribute(call, "kumoren.outcome") == Some("unknown")
+  assert synthetic.attribute(call, "kumonren.outcome") == Some("unknown")
 }
 
 pub fn a_pass_without_a_database_ends_test() -> Nil {

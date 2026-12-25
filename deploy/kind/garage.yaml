@@ -44,7 +44,7 @@ spec:
             readOnlyRootFilesystem: true
             capabilities: {drop: [ALL]}
           env:
-            - {name: GARAGE_DEFAULT_BUCKET, value: kumoren}
+            - {name: GARAGE_DEFAULT_BUCKET, value: kumonren}
             - {name: GARAGE_DEFAULT_ACCESS_KEY, value: GK6b756d6f72656e2d6761726167652d31}
             - name: GARAGE_DEFAULT_SECRET_KEY
               valueFrom: &key

@@ -8,9 +8,9 @@ import hub/config.{Invalid, Missing}
 import hub/support
 import webhooks
 
-const hosts = "KUMOREN_WEBHOOK_HOSTS"
+const hosts = "KUMONREN_WEBHOOK_HOSTS"
 
-const secret = "KUMOREN_WEBHOOK_SECRET"
+const secret = "KUMONREN_WEBHOOK_SECRET"
 
 fn read(
   more: List(#(String, String)),

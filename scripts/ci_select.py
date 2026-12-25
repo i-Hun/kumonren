@@ -69,7 +69,7 @@ def outside_projects(path):
         return {"ui"}, {"apps/hub"}
     if path.startswith("test/replay/"):
         return set(), {"apps/hub"}
-    if parts[0] == "kumoren-ui":
+    if parts[0] == "kumonren-ui":
         return {"ui", "ui-e2e"}, set()
     if parts[:2] == ["test", "scenarios"] and len(parts) > 3 and parts[2] in SCENARIOS:
         return SCENARIOS[parts[2]], set()

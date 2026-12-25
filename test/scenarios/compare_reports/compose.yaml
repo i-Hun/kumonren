@@ -1,12 +1,12 @@
 # Laid over deploy/compose/compose.yaml by run.py: the frozen pair instead of the
 # smoke reports, a stand-in provider that the scenario scripts over HTTP, and
-# ports that do not collide with a running Kumoren. Paths are relative to
+# ports that do not collide with a running Kumonren. Paths are relative to
 # deploy/compose.
 services:
   hub:
     environment:
-      KUMOREN_REPORT_A: /pair/atlas-a.json
-      KUMOREN_REPORT_B: /pair/atlas-b.json
+      KUMONREN_REPORT_A: /pair/atlas-a.json
+      KUMONREN_REPORT_B: /pair/atlas-b.json
     volumes:
       - ../../docs/acceptance/g0/synthetic-pair/atlas-a.json:/pair/atlas-a.json:ro
       - ../../docs/acceptance/g0/synthetic-pair/atlas-b.json:/pair/atlas-b.json:ro
