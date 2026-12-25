@@ -88,7 +88,7 @@ pub fn a_text_is_checked_before_it_is_published_test() -> Nil {
     == bad_client
   assert client("https://login.example/auth", "http://login.example/auth")
     == bad_client
-  assert client("\"kumoren\"", "\"\"") == bad_client
+  assert client("\"kumonren\"", "\"\"") == bad_client
   // Nobody may forget to say what the model sees of an answer.
   assert problem("\"output_schema\": {\"type\": \"string\"},", "")
     == "tools.1.output_schema: expected Field, found Nothing"

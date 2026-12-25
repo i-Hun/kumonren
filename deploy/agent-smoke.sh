@@ -2,7 +2,7 @@
 # Keep the caller's EXIT trap: compose restores the hub, kind closes its tunnels.
 (
 set -euo pipefail
-: "${KUMOREN_URL:?}" "${KUMOREN_TOKEN:?}" "${LAUNCHER_URL:?}" "${LAUNCHER_TOKEN:?}"
+: "${KUMONREN_URL:?}" "${KUMONREN_TOKEN:?}" "${LAUNCHER_URL:?}" "${LAUNCHER_TOKEN:?}"
 # The caller also defines `hub_operator`, the operator commands of the hub, and
 # `allow HOSTS`, which sets the ceiling of the hosts of sandboxes.
 id="$(date +%s)-$RANDOM"
@@ -34,8 +34,8 @@ shell() {
 # The lists of hosts, as the local user, who is the administrator.
 hosts_changed=''
 hosts_api() { # METHOD PATH [CURL ARGUMENTS]
-  curl -fsS -m 15 -o /dev/null -X "$1" "$KUMOREN_URL/api/v1$2" \
-    -H "authorization: Bearer $KUMOREN_TOKEN" "${@:3}"
+  curl -fsS -m 15 -o /dev/null -X "$1" "$KUMONREN_URL/api/v1$2" \
+    -H "authorization: Bearer $KUMONREN_TOKEN" "${@:3}"
 }
 set_hosts() { # PATH [HOST...]
   hosts_api PUT "$1" -H 'content-type: application/json' \
@@ -91,13 +91,13 @@ echo 'ok: another session read the same file'
 # A table goes in with the question, and the agent gives a changed copy back.
 # The bytes that are no text show that nothing on the way takes them for one.
 files() { # PATH [CURL ARGUMENTS]
-  curl -sS -m 30 "$KUMOREN_URL/api/v1/sessions/$session/files$1" \
-    -H "authorization: Bearer $KUMOREN_TOKEN" "${@:2}"
+  curl -sS -m 30 "$KUMONREN_URL/api/v1/sessions/$session/files$1" \
+    -H "authorization: Bearer $KUMONREN_TOKEN" "${@:2}"
 }
 session="files-$id"
 # A body that ends early is no file.
-curl -sS -m 3 "$KUMOREN_URL/api/v1/sessions/$session/files?name=cut" -o /dev/null \
-  -H "authorization: Bearer $KUMOREN_TOKEN" -H 'content-length: 500' -d cut 2>/dev/null || true
+curl -sS -m 3 "$KUMONREN_URL/api/v1/sessions/$session/files?name=cut" -o /dev/null \
+  -H "authorization: Bearer $KUMONREN_TOKEN" -H 'content-length: 500' -d cut 2>/dev/null || true
 sent=$(mktemp) got=$(mktemp)
 { printf 'a;b\n\000\377'; head -c 200000 /dev/urandom; } > "$sent"
 file=$(files '?name=table.csv' --data-binary "@$sent" -H 'content-type: application/octet-stream' | jq -er .id)
@@ -207,8 +207,8 @@ hub_operator team local smoke local >/dev/null
 team_api() {
   local path=$1
   shift
-  curl -fsS -m 10 "$KUMOREN_URL/api/v1/teams/smoke/sessions/$session$path" \
-    -H "authorization: Bearer $KUMOREN_TOKEN" -H 'content-type: application/json' "$@"
+  curl -fsS -m 10 "$KUMONREN_URL/api/v1/teams/smoke/sessions/$session$path" \
+    -H "authorization: Bearer $KUMONREN_TOKEN" -H 'content-type: application/json' "$@"
 }
 team_ask() { # SESSION QUESTION
   session="$1-$id"

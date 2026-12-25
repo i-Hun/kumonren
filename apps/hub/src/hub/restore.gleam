@@ -32,7 +32,7 @@ import webhooks
 /// Who is written in the records.
 const installation = "installation"
 
-const header = "kumoren-rights\t1"
+const header = "kumonren-rights\t1"
 
 /// The rights as a rights file holds them.
 type Newer {

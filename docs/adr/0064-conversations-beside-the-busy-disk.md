@@ -8,8 +8,8 @@ A person has one disk, and it runs one turn at a time. While one conversation co
 ## Decision
 1. **Beside the disk.** When an engine asks for work and another turn holds the disk of the person, a new turn gets a sandbox of its own, named after it. It is the one of ADR-0041 for team agents: empty at the start, removed after the turn. The person sets up nothing.
 2. **A conversation with files on the disk waits.** One that has run a command there may ask about its files, so its next turn goes to the disk only. So does a turn that began there and waited for its person.
-3. **Ten at once.** One turn of a person works on the disk and nine beside it. Further ones wait. A turn that waits for its person does not count. `KUMOREN_TURNS_PER_PERSON` (Helm `hub.turnsPerPerson`, 1–100) changes the number. It was three at first; the owner wants a person to lead ten conversations.
-4. **Sixteen in an installation.** One engine works on 16 turns by default (`KUMOREN_ENGINE_CONCURRENCY`), so one person with ten leaves six for the others. It was two: ten would never have run.
+3. **Ten at once.** One turn of a person works on the disk and nine beside it. Further ones wait. A turn that waits for its person does not count. `KUMONREN_TURNS_PER_PERSON` (Helm `hub.turnsPerPerson`, 1–100) changes the number. It was three at first; the owner wants a person to lead ten conversations.
+4. **Sixteen in an installation.** One engine works on 16 turns by default (`KUMONREN_ENGINE_CONCURRENCY`), so one person with ten leaves six for the others. It was two: ten would never have run.
 5. **The agent says it.** The hub tells the engine whose files the sandbox holds. Beside the disk the agent begins its answer with one sentence: it does not see the files of the person. It has no task board: the board is one for the person, and it would take up the work of the other conversation.
 6. **Nothing else is new.** Rights, tools, approvals and the spending limits of the person are checked in every turn, wherever it works.
 

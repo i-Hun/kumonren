@@ -161,7 +161,7 @@ def refused(found):
 def an_answer_from_the_web(stack):
     stack.start_engine()
     session = "/api/v1/sessions/web"
-    person = {"authorization": f"Bearer {stack.settings['KUMOREN_TOKEN']}",
+    person = {"authorization": f"Bearer {stack.settings['KUMONREN_TOKEN']}",
               "idempotency-key": "message"}
     status, text = ask("SCENARIO_HUB_PORT", "POST", f"{session}/messages",
                        {"text": f"Find {QUERY}. My key is {SECRET}."}, person)
@@ -185,7 +185,7 @@ def an_answer_from_the_web(stack):
     refused(results["stolen"])
     check("drops the old router" in results["changes"], results["changes"])
     print("ok: the engine searched, read two pages and opened no address of a hostile page")
-    journal = stack.compose("exec", "-T", "postgres", "psql", "-U", "kumoren", "-tAc",
+    journal = stack.compose("exec", "-T", "postgres", "psql", "-U", "kumonren", "-tAc",
                             "select body from history.event")
     for what in (QUERY, f"{SITE}/changes", "drops the old router"):
         check(what in journal, f"not in the journal: {what}")
@@ -195,7 +195,7 @@ def an_answer_from_the_web(stack):
 def main():
     stack = Stack("web.yaml", SERVICES, settings())
     # Without the profile `down` would leave the services of web search.
-    stack.settings |= {"KUMOREN_TURN_REQUEST_LIMIT": "8", "COMPOSE_PROFILES": "web"}
+    stack.settings |= {"KUMONREN_TURN_REQUEST_LIMIT": "8", "COMPOSE_PROFILES": "web"}
     with stack:
         for port, stubs in (("SCENARIO_SERVERS_PORT", site()),
                             ("SCENARIO_PROVIDER_PORT", model())):

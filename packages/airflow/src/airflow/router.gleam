@@ -40,7 +40,7 @@ pub type Context {
 }
 
 /// The name of the hub as a client. It has no secret (ADR-0063).
-pub const client = "kumoren"
+pub const client = "kumonren"
 
 const code_seconds = 60
 
@@ -76,7 +76,7 @@ pub fn handle(request: Request, contexts: List(Context)) -> Response {
     use context <- list.find_map(contexts)
     let ours =
       list.append(uri.path_segments(context.base_path), [
-        "kumoren",
+        "kumonren",
         context.name,
       ])
     [
@@ -111,7 +111,7 @@ fn authorize(request: Request, context: Context) -> Response {
     && given("client_id") == client
     && given("code_challenge_method") == "S256"
     && string.length(challenge) == 43
-  use <- bool.guard(!is_whole, page(400, "This is not a request of Kumoren."))
+  use <- bool.guard(!is_whole, page(400, "This is not a request of Kumonren."))
   let cookies = request.get_cookies(request) |> session.pick
   case api.check(context.site, context.send, cookies) {
     Ok(api.Known(now: cookies, ..)) -> {
@@ -129,7 +129,7 @@ fn authorize(request: Request, context: Context) -> Response {
           |> uri.query_to_string
           |> string.append(return_to <> "?", _)
           |> wisp.redirect
-        None -> page(500, "Kumoren cannot keep this sign-in.")
+        None -> page(500, "Kumonren cannot keep this sign-in.")
       }
     }
     Error(api.NotSignedIn) ->
@@ -137,7 +137,7 @@ fn authorize(request: Request, context: Context) -> Response {
         "" -> {
           let back =
             context.base_path
-            <> "/kumoren/"
+            <> "/kumonren/"
             <> context.name
             <> "/authorize?"
             <> uri.query_to_string([#(returned, "yes"), ..query])

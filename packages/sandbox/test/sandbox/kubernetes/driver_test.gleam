@@ -45,7 +45,7 @@ pub fn awake_asks_for_the_pods_of_sandboxes_only_test() -> Nil {
   let assert Ok(exchange) = process.receive(server.seen, within: 4000)
   assert exchange.request.method == Get
   assert exchange.request.path == "/api/v1/namespaces/workloads/pods"
-  assert exchange.request.query == Some("labelSelector=kumoren.dev/sandbox")
+  assert exchange.request.query == Some("labelSelector=kumonren.dev/sandbox")
   answer(exchange, 200, "{\"kind\":\"PodList\",\"items\":[]}")
   assert finish(server) == Ok([])
 }
@@ -54,7 +54,7 @@ pub fn the_sandbox_at_an_address_is_the_one_pod_that_has_it_test() -> Nil {
   let found = fn(name) {
     "{\"metadata\":{\"name\":\"sandbox-"
     <> name
-    <> "\",\"labels\":{\"kumoren.dev/sandbox\":\""
+    <> "\",\"labels\":{\"kumonren.dev/sandbox\":\""
     <> name
     <> "\"}}}"
   }
@@ -73,7 +73,7 @@ pub fn the_sandbox_at_an_address_is_the_one_pod_that_has_it_test() -> Nil {
   assert exchange.request.path == "/api/v1/namespaces/workloads/pods"
   assert exchange.request.query
     == Some(
-      "labelSelector=kumoren.dev/sandbox&fieldSelector=status.podIP%3D10.1.2.3",
+      "labelSelector=kumonren.dev/sandbox&fieldSelector=status.podIP%3D10.1.2.3",
     )
   answer(exchange, 200, body)
   assert finish(server) |> result.map(option.map(_, domain.value)) == expected
@@ -208,7 +208,7 @@ fn expect_post(server: Server(a), path: String, kind: String) -> Exchange {
     use kind <- decode.field("kind", decode.string)
     use name <- decode.subfield(["metadata", "name"], decode.string)
     use label <- decode.subfield(
-      ["metadata", "labels", "kumoren.dev/sandbox"],
+      ["metadata", "labels", "kumonren.dev/sandbox"],
       decode.string,
     )
     decode.success(#(version, kind, name, label))

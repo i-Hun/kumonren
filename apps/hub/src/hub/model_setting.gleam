@@ -44,7 +44,7 @@ const model_seconds_maximum = 600
 pub fn additional_prefixes(
   value: fn(String) -> String,
 ) -> Result(List(String), Problem) {
-  let name = "KUMOREN_ADDITIONAL_MODELS"
+  let name = "KUMONREN_ADDITIONAL_MODELS"
   case value(name) {
     "" -> Ok([])
     text -> {
@@ -53,7 +53,7 @@ pub fn additional_prefixes(
         !list.all(ids, valid_id) || list.unique(ids) != ids,
         Error(Invalid(name)),
       )
-      Ok(list.map(ids, fn(id) { "KUMOREN_" <> id <> "_" }))
+      Ok(list.map(ids, fn(id) { "KUMONREN_" <> id <> "_" }))
     }
   }
 }
@@ -78,7 +78,7 @@ pub fn additional(
   prefix: String,
   secrets: List(String),
 ) -> Result(Model, Problem) {
-  let qualify = fn(name) { string.replace(name, "KUMOREN_", prefix) }
+  let qualify = fn(name) { string.replace(name, "KUMONREN_", prefix) }
   read(fn(name) { get(qualify(name)) }, secrets)
   |> result.map_error(fn(problem) {
     case problem {
@@ -90,8 +90,8 @@ pub fn additional(
 }
 
 pub fn read(get: Get, secrets: List(String)) -> Result(Model, Problem) {
-  use model <- result.try(required(get, "KUMOREN_MODEL"))
-  let profile = "KUMOREN_MODEL_PROFILE"
+  use model <- result.try(required(get, "KUMONREN_MODEL"))
+  let profile = "KUMONREN_MODEL_PROFILE"
   use value <- result.try(required(get, profile))
   use model_profile <- result.try(
     model_profile.read(value) |> result.replace_error(Invalid(profile)),
@@ -99,7 +99,7 @@ pub fn read(get: Get, secrets: List(String)) -> Result(Model, Problem) {
   use #(route, output) <- result.try(priced_route(get, model))
   use input_tokens <- result.try(input_tokens(get, output))
   use route <- result.try(route_setting.read(get, route, input_tokens:))
-  let timeout = "KUMOREN_MODEL_TIMEOUT_SECONDS"
+  let timeout = "KUMONREN_MODEL_TIMEOUT_SECONDS"
   use timeout_seconds <- result.try(positive(get, timeout))
   use <- bool.guard(
     timeout_seconds > model_seconds_maximum,
@@ -114,10 +114,10 @@ pub fn read(get: Get, secrets: List(String)) -> Result(Model, Problem) {
     model_retry.policy(timeout_seconds)
     |> result.replace_error(Invalid(timeout)),
   )
-  use turn_limit_micro <- result.try(positive(get, "KUMOREN_TURN_LIMIT_MICRO"))
+  use turn_limit_micro <- result.try(positive(get, "KUMONREN_TURN_LIMIT_MICRO"))
   use turn_request_limit <- result.map(positive(
     get,
-    "KUMOREN_TURN_REQUEST_LIMIT",
+    "KUMONREN_TURN_REQUEST_LIMIT",
   ))
   Model(
     model:,
@@ -148,10 +148,13 @@ fn priced_route(
   get: Get,
   model: String,
 ) -> Result(#(models.Route, Int), Problem) {
-  use price_version <- result.try(required(get, "KUMOREN_PRICE_VERSION"))
-  use input_price <- result.try(positive(get, "KUMOREN_INPUT_PRICE"))
-  use output_price <- result.try(positive(get, "KUMOREN_OUTPUT_PRICE"))
-  use max_output_tokens <- result.try(positive(get, "KUMOREN_MAX_OUTPUT_TOKENS"))
+  use price_version <- result.try(required(get, "KUMONREN_PRICE_VERSION"))
+  use input_price <- result.try(positive(get, "KUMONREN_INPUT_PRICE"))
+  use output_price <- result.try(positive(get, "KUMONREN_OUTPUT_PRICE"))
+  use max_output_tokens <- result.try(positive(
+    get,
+    "KUMONREN_MAX_OUTPUT_TOKENS",
+  ))
   models.route(
     name: model,
     price_version:,
@@ -161,18 +164,18 @@ fn priced_route(
   )
   |> result.map_error(fn(invalid) {
     case invalid.field {
-      "price_version" -> Invalid("KUMOREN_PRICE_VERSION")
-      _ -> Invalid("KUMOREN_MODEL")
+      "price_version" -> Invalid("KUMONREN_PRICE_VERSION")
+      _ -> Invalid("KUMONREN_MODEL")
     }
   })
   |> result.map(fn(route) { #(route, max_output_tokens) })
 }
 
 fn input_tokens(get: Get, output: Int) -> Result(Int, Problem) {
-  use context <- result.try(positive(get, "KUMOREN_CONTEXT_TOKENS"))
+  use context <- result.try(positive(get, "KUMONREN_CONTEXT_TOKENS"))
   let input = context - output
   case input >= input_tokens_minimum && context <= context_tokens_maximum {
     True -> Ok(input)
-    False -> Error(Invalid("KUMOREN_CONTEXT_TOKENS"))
+    False -> Error(Invalid("KUMONREN_CONTEXT_TOKENS"))
   }
 }

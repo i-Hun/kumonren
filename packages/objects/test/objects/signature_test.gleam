@@ -37,11 +37,11 @@ fn signature_of(
 }
 
 pub fn a_request_without_content_test() -> Nil {
-  assert signature_of("GET", "/kumoren/a-b", "", <<>>)
-    == "f150dab615938a6114148549050c68d6f446bb113c18dd3014eb00fdf5e4a3b2"
+  assert signature_of("GET", "/kumonren/a-b", "", <<>>)
+    == "502ead4b3db62d8c8f6923c16cb12054295cf9a9397d4bebb5d7f7c1518a9a38"
 }
 
 pub fn a_request_with_content_test() -> Nil {
-  assert signature_of("PUT", "/kumoren/a-b", "", <<"content":utf8>>)
-    == "58e88149280757f6c18e4bdbb1a2180c7f73487ebcfeb5eb5790127b17ad5e2e"
+  assert signature_of("PUT", "/kumonren/a-b", "", <<"content":utf8>>)
+    == "6b58a76d69fcd87e44f1ff9e1fb0710ab8dee0f89857742df3e6ab3b879cbce2"
 }

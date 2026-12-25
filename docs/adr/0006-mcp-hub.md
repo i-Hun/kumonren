@@ -1,12 +1,12 @@
 # ADR-0006: MCP hub: agentgateway plus our catalog and vault
 
-Status: accepted by the owner 2026-12-23, amended until 2026-12-24. Built: token, decision channel, catalog, vault, calls ([#61](https://github.com/i-Hun/kumoren/issues/61)).
+Status: accepted by the owner 2026-12-23, amended until 2026-12-24. Built: token, decision channel, catalog, vault, calls ([#61](https://github.com/i-Hun/kumonren/issues/61)).
 
 ## Context
 Hundreds of tools, many destructive; full schemas flood the context.
 
 ## Decision
-- agentgateway (Apache-2.0) handles MCP transports, checks hub JWTs, enforces hub decisions; no own policy ([§9.9](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/09-registry-skills-mcp.md#99-mcp-call-authorization-through-agentgateway)).
+- agentgateway (Apache-2.0) handles MCP transports, checks hub JWTs, enforces hub decisions; no own policy ([§9.9](https://github.com/i-Hun/kumonren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/09-registry-skills-mcp.md#99-mcp-call-authorization-through-agentgateway)).
 - Ours: catalog (in the [registry](0016-registry-in-hub-postgres.md)), vault as the only home of tool credentials, tool profiles, `search → describe → call`, destructive tools hidden by default, approvals.
 - Revoked grant or unreachable hub: no discovery, materialization or send.
 - External MCP clients: static IdP client or PAT in v1; no DCR.
@@ -52,7 +52,7 @@ To the client the last case looks like "no answer": only the hub's record tells.
 
 ## What the gateway needs from the hub
 1. **A gRPC server with TLS: `cowboy`** (owner's choice). `grpcbox` stays our client for OpenShell; its server lacks ALPN.
-2. **A token it can check:** a JWT signed with Ed25519. The gateway requires the issuer `kumoren` and the audience `kumoren.turn`; whoever changes its copy of the public keys can sign. It accepts a token a minute longer than the hub.
+2. **A token it can check:** a JWT signed with Ed25519. The gateway requires the issuer `kumonren` and the audience `kumonren.turn`; whoever changes its copy of the public keys can sign. It accepts a token a minute longer than the hub.
 
 ## Alternatives
 - **`roadrunner`**. Its gRPC worked, but only 0.17.0-rc.1 has it.

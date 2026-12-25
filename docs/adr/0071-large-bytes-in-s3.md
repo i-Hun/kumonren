@@ -1,6 +1,6 @@
 # ADR-0071: Large bytes are in an S3 bucket
 
-Status: accepted by the owner 2026-12-24. For [#246](https://github.com/i-Hun/kumoren/issues/246). Supersedes [ADR-0052](0052-no-object-storage-yet.md). Amends [ADR-0021](0021-fully-open-source.md), [ADR-0029](0029-backup-and-restore-topology.md), [ADR-0056](0056-images-of-a-turn-in-postgres.md), [ADR-0058](0058-files-of-a-conversation.md) and [ADR-0066](0066-scheduled-maintenance.md).
+Status: accepted by the owner 2026-12-24. For [#246](https://github.com/i-Hun/kumonren/issues/246). Supersedes [ADR-0052](0052-no-object-storage-yet.md). Amends [ADR-0021](0021-fully-open-source.md), [ADR-0029](0029-backup-and-restore-topology.md), [ADR-0056](0056-images-of-a-turn-in-postgres.md), [ADR-0058](0058-files-of-a-conversation.md) and [ADR-0066](0066-scheduled-maintenance.md).
 
 ## Context
 Files of conversations are up to 1 GB for a person and were in PostgreSQL. There they make the database, its log and each of its dumps grow. The owner wants every installation to use S3 from the start, no leftovers in the database or in the bucket, and a change from the local server to a real one by giving its keys.
@@ -10,9 +10,9 @@ Files of conversations are up to 1 GB for a person and were in PostgreSQL. There
 2. **Only the hub talks to the bucket.** There are no signed links, so a file has one way out, behind our check of rights.
 3. **An object is written once** under the SHA-256 of its content and 16 random bytes. The same content sent twice makes two objects, so nobody counts references. The hub compares the digest at each read.
 4. **No leftovers.** `objects.stray` names every object without a record: before its first byte is sent, and again from the transaction that deletes its record. The record takes the object over in its own transaction. An hourly task deletes what has been a stray for a day.
-5. **Any S3 server.** Five settings: `KUMOREN_S3_URL`, `_REGION`, `_BUCKET`, `_ACCESS_KEY`, `_SECRET_KEY`. The hub tries the key before it starts, so a wrong one stops it with the reason. If the server is only away, the hub starts, and files answer `try_again`.
+5. **Any S3 server.** Five settings: `KUMONREN_S3_URL`, `_REGION`, `_BUCKET`, `_ACCESS_KEY`, `_SECRET_KEY`. The hub tries the key before it starts, so a wrong one stops it with the reason. If the server is only away, the hub starts, and files answer `try_again`.
 6. **Compose brings Garage**, one small process beside the database. It is one node on one disk: a stand-in for a trial. Its licence is AGPL-3.0. The owner allows this exception to ADR-0021: it is a program of its own that we do not change, link or ship, and a real installation runs without it. The chart brings no server.
-7. **A change needs only the new settings** when Compose leaves its Garage. Whoever leaves another server gives that one as `KUMOREN_S3_OLD_*`. The hub writes to the new bucket at once and reads from both. An hourly task copies the rest and deletes nothing in the old bucket, so no order of settings, hubs or addresses can lose an object. The command `bucket` says when the old one may go. It also notices one bucket under two addresses.
+7. **A change needs only the new settings** when Compose leaves its Garage. Whoever leaves another server gives that one as `KUMONREN_S3_OLD_*`. The hub writes to the new bucket at once and reads from both. An hourly task copies the rest and deletes nothing in the old bucket, so no order of settings, hubs or addresses can lose an object. The command `bucket` says when the old one may go. It also notices one bucket under two addresses.
 8. **A backup copies the objects too** ([Backup](../BACKUP.md)). They never change, so it takes only new ones.
 
 ## Alternatives

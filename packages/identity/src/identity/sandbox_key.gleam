@@ -6,7 +6,7 @@ import gleam/crypto
 import gleam/string
 
 /// The version keeps this use of the secret apart from any other.
-const context = "kumoren.sandbox.v1/"
+const context = "kumonren.sandbox.v1/"
 
 /// The same secret and name always give the same key, 64 characters of hex.
 pub fn handle(secret: String, name: String) -> String {
