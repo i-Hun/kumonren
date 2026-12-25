@@ -51,8 +51,6 @@ FROM runtime AS app-engine
 
 FROM runtime AS app-launcher
 
-FROM runtime AS app-airflow_mcp
-
 FROM runtime AS app-hub
 COPY --from=ui /src/kumoren-ui/.output/public /ui
 ENV KUMOREN_UI_DIR=/ui

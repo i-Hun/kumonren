@@ -177,6 +177,9 @@ spec:
             - {name: KUMOREN_MCP_GATEWAY_CONFIG, value: /gateway/config.json}
             - {name: KUMOREN_MCP_HOST, value: localhost}
             - {name: KUMOREN_MCP_GATEWAY_URL, value: "http://127.0.0.1:3000"}
+            {{- with .Values.mcp.airflow }}
+            - {name: KUMOREN_AIRFLOW, value: {{ toJson . | quote }}}
+            {{- end }}
             {{- end }}
           {{- if or .Values.hub.reportsConfigMap .Values.hub.extraCertificates (.Values.mcp).enabled }}
           volumeMounts:

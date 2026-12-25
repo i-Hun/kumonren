@@ -1,6 +1,6 @@
 //// The session of a person in Airflow: the cookies that Airflow gave to their
-//// browser. This server keeps none. It seals them, and the hub keeps the result
-//// as the key of the person.
+//// browser. They are sealed, and the hub keeps only the result, as the key of the
+//// person.
 
 import ffi
 import gleam/bit_array
@@ -79,9 +79,10 @@ pub opaque type Sealer {
   Sealer(key: fn() -> BitArray)
 }
 
-pub fn sealer(secret: String) -> Sealer {
-  let key =
-    crypto.hmac(<<"kumoren.airflow_mcp":utf8>>, crypto.Sha256, <<secret:utf8>>)
+/// What one sealed for the server `name` opens for no other.
+pub fn sealer(secret: String, name: String) -> Sealer {
+  let use_for = <<"kumoren.airflow\n":utf8, name:utf8>>
+  let key = crypto.hmac(use_for, crypto.Sha256, <<secret:utf8>>)
   Sealer(fn() { key })
 }
 

@@ -1,8 +1,8 @@
 //// An Airflow that remembers what it was asked, and the server in front of it.
 
-import airflow_mcp/airflow.{type Version}
-import airflow_mcp/router.{type Context, Context}
-import airflow_mcp/session
+import airflow/api.{type Version}
+import airflow/router.{type Context, Context}
+import airflow/session
 import gleam/bit_array
 import gleam/crypto
 import gleam/erlang/process.{type Subject}
@@ -31,9 +31,9 @@ pub fn context(
 ) -> Context {
   let send = fn(method, url, headers, _) {
     let #(method, body) = case method {
-      airflow.Get -> #("get", "")
-      airflow.Post(body) -> #("post", json.to_string(body))
-      airflow.Patch(body) -> #("patch", json.to_string(body))
+      api.Get -> #("get", "")
+      api.Post(body) -> #("post", json.to_string(body))
+      api.Patch(body) -> #("patch", json.to_string(body))
     }
     let assert Ok(cookie) = list.key_find(headers, "cookie")
     process.send(asked, Asked(method:, url:, cookie:, body:))
@@ -44,13 +44,14 @@ pub fn context(
     Ok(#(status, [], <<body:utf8>>))
   }
   Context(
-    site: airflow.Site(version:, url: "http://airflow:8080"),
+    name: "airflow",
+    site: api.Site(version:, url: "http://airflow:8080"),
     send:,
-    sealer: session.sealer("0123456789abcdef0123456789abcdef"),
+    sealer: session.sealer("0123456789abcdef0123456789abcdef", "airflow"),
     now: fn() { 1000 },
     base_path: "",
     login_path: "/login/keycloak",
-    return_to: "https://hub.test/connections/callback/",
+    return_to: hub,
   )
 }
 
@@ -70,18 +71,19 @@ pub fn authorize(
       #("state", "s1"),
       #("code_challenge", challenge),
       #("code_challenge_method", "S256"),
-      #("resource", "http://airflow-mcp:4200/mcp"),
+      #("resource", "http://hub:4000/airflow/airflow/mcp"),
     ]
     |> list.fold(changed, _, fn(query, change) {
       list.key_set(query, change.0, change.1)
     })
     |> uri.query_to_string
-  let request = simulate.browser_request(Get, "/kumoren/authorize?" <> query)
+  let request =
+    simulate.browser_request(Get, "/kumoren/airflow/authorize?" <> query)
   case cookie {
     Some(cookie) -> simulate.header(request, "cookie", cookie)
     None -> request
   }
-  |> router.handle(context)
+  |> router.handle([context])
 }
 
 /// The query of the address to which an answer leads, and the address without it.
@@ -98,9 +100,9 @@ pub fn token(
   fields: List(#(String, String)),
 ) -> #(Int, String) {
   let response =
-    simulate.request(Post, "/kumoren/token")
+    simulate.request(Post, "/kumoren/airflow/token")
     |> simulate.form_body(fields)
-    |> router.handle(context)
+    |> router.handle([context])
   #(response.status, simulate.read_body(response))
 }
 
@@ -121,7 +123,7 @@ pub fn mcp(
   params: List(#(String, Json)),
 ) -> #(Int, String) {
   let request =
-    simulate.request(Post, "/mcp")
+    simulate.request(Post, "/airflow/airflow/mcp")
     |> simulate.json_body(
       json.object([
         #("jsonrpc", json.string("2.0")),
@@ -135,6 +137,6 @@ pub fn mcp(
       Some(key) -> simulate.header(request, "authorization", "Bearer " <> key)
       None -> request
     }
-    |> router.handle(context)
+    |> router.handle([context])
   #(response.status, simulate.read_body(response))
 }

@@ -26,7 +26,7 @@ type Get =
 
 const issuer_name = "KUMOREN_OIDC_ISSUER"
 
-const public_url_name = "KUMOREN_PUBLIC_URL"
+pub const public_url_name = "KUMOREN_PUBLIC_URL"
 
 const client_names = [
   "KUMOREN_OIDC_CLIENT_ID", "KUMOREN_OIDC_CLIENT_SECRET", grant_secret_name,

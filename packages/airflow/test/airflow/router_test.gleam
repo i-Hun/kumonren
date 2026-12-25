@@ -1,6 +1,6 @@
-import airflow_mcp/airflow
-import airflow_mcp/router.{type Context, Context}
-import airflow_mcp/support
+import airflow/api
+import airflow/router.{type Context, Context}
+import airflow/support
 import ffi
 import gleam/dynamic/decode
 import gleam/erlang/process
@@ -14,7 +14,7 @@ fn dags(_method: String, _url: String) -> #(Int, String) {
 }
 
 fn server() -> Context {
-  support.context(airflow.Two, process.new_subject(), dags)
+  support.context(api.Two, process.new_subject(), dags)
 }
 
 fn code(context: Context) -> String {
@@ -35,7 +35,7 @@ fn field(answer: #(Int, String), name: String) -> String {
 
 pub fn a_person_in_airflow_gets_a_key_that_works_test() -> Nil {
   let asked = process.new_subject()
-  let context = support.context(airflow.Two, asked, dags)
+  let context = support.context(api.Two, asked, dags)
   let answer = support.exchange(context, code(context))
   let key = field(answer, "access_token")
   let assert #(200, body) =
@@ -58,7 +58,7 @@ pub fn a_stranger_signs_in_at_airflow_first_test() -> Nil {
   let #(login, query) = support.leads(response)
   assert login == "/login/keycloak"
   let assert Ok(next) = list.key_find(query, "next")
-  assert string.starts_with(next, "/kumoren/authorize?signed_in=yes&")
+  assert string.starts_with(next, "/kumoren/airflow/authorize?signed_in=yes&")
   assert string.contains(next, "state=s1")
   // Who comes back without a session does not go round for ever.
   let back = support.authorize(context, None, [#("signed_in", "yes")])
@@ -172,7 +172,7 @@ fn third(front: Result(ffi.HttpReply, ffi.HttpFailure)) -> Context {
       False -> Ok(#(401, [], <<>>))
     }
   }
-  support.context(airflow.Three, process.new_subject(), dags)
+  support.context(api.Three, process.new_subject(), dags)
   |> fn(context) { Context(..context, send: knows) }
 }
 
