@@ -42,6 +42,7 @@ import hub/stop_closer
 import hub/team_board/goal_loop
 import hub/team_board/settle
 import hub/traces/exporter
+import hub/trigger_loop
 import hub/webhook/post
 import jobs
 import mist
@@ -335,6 +336,7 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
         |> supervisor.add(stop_closer.supervised(context.turns))
         |> supervisor.add(settle.supervised(context))
         |> supervisor.add(goal_loop.supervised(context))
+        |> supervisor.add(trigger_loop.supervised(context))
         |> reaper
         |> indexer
         // Start the gateway before the HTTP server can report the hub ready.
