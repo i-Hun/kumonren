@@ -74,8 +74,8 @@ def a_person_signs_in(stack):
     same(stack.sql("select count(*) from people.browser_session"), ["2"], "sessions")
     print("ok: a person signs in at Keycloak and is one person in two browsers")
 
-    same(ada.open(back).status, 400, "the same return again")
-    same(other.open(back).status, 400, "the return in another browser")
+    ada.open(back).sign_in_failure("start_again", "the same return again")
+    other.open(back).sign_in_failure("start_again", "the return in another browser")
     print("ok: a return works once and only in its own browser")
     return ada, other
 
@@ -91,7 +91,7 @@ def a_stolen_code(stack):
     state = query(mallory.pass_keycloak(address, "bob", PASSWORDS["bob"]))["state"]
     reply = mallory.open(f"{HUB}/auth/callback?" + urllib.parse.urlencode(
         {"state": state, "code": stolen}))
-    same(reply.status, 403, "a stolen code")
+    reply.sign_in_failure("refused", "a stolen code")
     same(mallory.is_in(), False, "the browser with the stolen code")
 
     # The control: the same browser with nothing changed gets in.
@@ -115,7 +115,7 @@ def the_provider_confirms(stack, ada, other):
     back = late.pass_keycloak(late.begin(), "bob", PASSWORDS["bob"])
     stack.compose("restart", "hub")
     stack.until(lambda: ada.is_in() is True, "session after a restart of the hub")
-    stack.until(lambda: other.open(f"{HUB}/login/company").status == 303,
+    stack.until(other.ready,
                 "settings of Keycloak after a restart of the hub")
     same(late.open(back).status, 303, "a sign-in that began before the restart")
     print("ok: a restart of the hub ends no session and no sign-in")
@@ -127,7 +127,7 @@ def a_silent_provider(stack, ada):
     # token, and the person would have to sign in again.
     stack.compose("stop", "keycloak")
     try:
-        same(ada.is_in(), 503, "without an answer of Keycloak")
+        ada.open(f"{HUB}/").sign_in_failure("no_answer", "without an answer of Keycloak")
     finally:
         stack.compose("start", "keycloak")
     stack.until(lambda: ada.is_in() is True, "session after the return of Keycloak")
@@ -289,7 +289,7 @@ def another_callback_path(stack):
     stack.settings[CALLBACK] = path
     stack.compose("up", "--detach", "--wait", "hub")
     eve = Browser(stack)
-    stack.until(lambda: eve.open(f"{HUB}/login/company").status == 303,
+    stack.until(eve.ready,
                 "settings of Keycloak in the hub with another callback path")
     back = eve.sign_in("eve", PASSWORDS["eve"])
     check(back.startswith(f"{HUB}/oauth2/callback?"), "Keycloak sent Eve to another address")
@@ -317,7 +317,7 @@ def main():
         browser = Browser(stack)
         stack.until(
             lambda: browser.open(f"{KEYCLOAK}/realms/acme").status == 200, "Keycloak")
-        stack.until(lambda: browser.open(f"{HUB}/login/company").status == 303,
+        stack.until(browser.ready,
                     "settings of Keycloak in the hub")
         ada, other = a_person_signs_in(stack)
         bob = a_stolen_code(stack)

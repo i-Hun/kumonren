@@ -134,7 +134,7 @@ def return_with(liar, browser, case):
     same(asked.get("code_challenge_method"), "S256", "PKCE")
     liar.nonce = asked["nonce"]
     return browser.open(f"{HUB}/auth/callback?" + urllib.parse.urlencode(
-        {"state": asked["state"], "code": case})).status
+        {"state": asked["state"], "code": case}))
 
 
 def scenario(stack):
@@ -142,15 +142,15 @@ def scenario(stack):
     with Liar(stack) as liar:
         stack.settings["KUMOREN_OIDC_ISSUER"] = ISSUER
         stack.compose("up", "--detach", "--wait", "hub")
-        stack.until(lambda: before.open(f"{HUB}/login/company").status == 303,
+        stack.until(lambda: before.ready(ISSUER),
                     "settings of the other provider in the hub")
         # Without this control every refusal below could have another reason.
         carol = Browser(stack)
-        same(return_with(liar, carol, "right"), 303, "a right token")
+        same(return_with(liar, carol, "right").status, 303, "a right token")
         same(carol.is_in(), True, "Carol")
         for case in WRONG:
             browser = Browser(stack)
-            same(return_with(liar, browser, case), 403, f"a wrong token: {case}")
+            return_with(liar, browser, case).sign_in_failure("refused", f"a wrong token: {case}")
             same(browser.is_in(), False, f"the browser with a wrong token: {case}")
         print(f"ok: {len(WRONG)} kinds of wrong tokens give no session")
 
@@ -169,8 +169,7 @@ def only_people_of_the_company(stack, liar):
     stack.settings["KUMOREN_OIDC_REQUIRED_CLAIM"] = "hd=acme.test"
     stack.compose("up", "--detach", "--wait", "hub")
     probe = Browser(stack)
-    stack.until(lambda: probe.open(f"{HUB}/login/company").status == 303,
-                "settings of the provider in the hub")
+    stack.until(lambda: probe.ready(ISSUER), "settings of the provider in the hub")
     asked = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(probe.begin()).query))
     same((asked.get("access_type"), asked.get("prompt")), ("offline", "consent"),
          "the parameters of the installation")
@@ -179,11 +178,13 @@ def only_people_of_the_company(stack, liar):
     for domain in (None, "other.test"):
         liar.hd = domain
         stranger = Browser(stack)
-        same(return_with(liar, stranger, "right"), 403, f"a sign-in with the domain {domain}")
+        return_with(liar, stranger, "right").sign_in_failure(
+            "refused", f"a sign-in with the domain {domain}")
         same(stranger.is_in(), False, f"the browser with the domain {domain}")
     liar.hd = "acme.test"
     carol = Browser(stack)
-    same(return_with(liar, carol, "right"), 303, "a sign-in with the domain of the company")
+    same(return_with(liar, carol, "right").status, 303,
+         "a sign-in with the domain of the company")
     stack.quarter_passes()
     same(carol.is_in(), True, "Carol while the provider names the domain")
     liar.hd = None
