@@ -1,10 +1,10 @@
 <script setup lang="ts">
-/** A part of a page under a line of ink, with its own heading. */
+/** A part of a page, with its own heading. */
 defineProps<{ title?: string }>()
 </script>
 
 <template>
-  <section class="space-y-4 border-t border-inverted pt-4">
+  <section class="min-w-0 space-y-3">
     <h2 v-if="title" class="text-lg font-semibold wrap-anywhere text-highlighted">{{ title }}</h2>
     <slot />
   </section>

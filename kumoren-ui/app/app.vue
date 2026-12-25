@@ -28,7 +28,7 @@ watch(
       </NuxtLayout>
     </div>
     <SignIn v-if="session.status === 'out'" />
-    <main v-else-if="session.status !== 'in'" class="mx-auto grid max-w-sm gap-4 px-4 py-24">
+    <LoneSheet v-else-if="session.status !== 'in'">
       <ErrorNote v-if="failure" :text="failure" />
       <ErrorNote
         v-if="session.status === 'unreachable'"
@@ -36,7 +36,7 @@ watch(
         :text="session.problem ?? undefined"
         :actions="[{ label: 'Try again', onClick: () => void session.load() }]"
       />
-      <p v-else role="status" class="text-center text-muted">Loading…</p>
-    </main>
+      <p v-else role="status" class="text-muted">Loading…</p>
+    </LoneSheet>
   </UApp>
 </template>

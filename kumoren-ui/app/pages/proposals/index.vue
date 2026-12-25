@@ -24,13 +24,13 @@ useWhenSignedIn(() => {
     <ErrorNote v-if="problem" :text="problem" />
     <p v-else-if="proposals && !proposals.length">No change was proposed.</p>
     <ul v-else class="divide-y divide-default border-y border-default">
-      <li v-for="proposal in proposals" :key="proposal.id" class="py-4">
+      <li v-for="proposal in proposals" :key="proposal.id" class="py-2.5 text-sm">
         <ULink :to="`/proposals/${proposal.id}`" class="font-semibold">
           {{ proposal.name }}
         </ULink>
         <UBadge class="ml-2">{{ proposal.state }}</UBadge>
         <p class="text-sm text-muted">From {{ proposal.from }} to {{ proposal.scope }}</p>
-        <p>{{ proposal.note }}</p>
+        <p class="max-w-prose">{{ proposal.note }}</p>
       </li>
     </ul>
   </ScrollPage>

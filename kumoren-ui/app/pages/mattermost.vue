@@ -32,7 +32,7 @@ const unlink = () =>
 
 <template>
   <ScrollPage title="Mattermost">
-    <p>Get a code and send it to the bot of Kumoren in a private message.</p>
+    <p class="max-w-prose">Get a code and send it to the bot of Kumoren in a private message.</p>
     <div class="flex gap-2">
       <UButton :loading="busy" @click="getCode">Get a code</UButton>
       <UButton color="neutral" variant="outline" :loading="busy" @click="unlink">Unlink</UButton>

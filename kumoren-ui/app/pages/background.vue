@@ -35,8 +35,8 @@ useWhenSignedIn(() => {
 
 <template>
   <ScrollPage title="Work while you are away">
-    <p v-if="grant">{{ states[grant] }}</p>
-    <p v-if="grant === 'absent' || grant === 'given'" class="text-sm text-muted">
+    <p v-if="grant" class="max-w-prose">{{ states[grant] }}</p>
+    <p v-if="grant === 'absent' || grant === 'given'" class="max-w-prose text-sm text-muted">
       For this Kumoren keeps a token of your company sign-in, encrypted. It uses the token only to
       ask whether your account is still open.
     </p>

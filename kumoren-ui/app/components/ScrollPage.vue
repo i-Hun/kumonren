@@ -6,8 +6,8 @@ useHead({ title: () => `${title} · Kumoren` })
 
 <template>
   <PageFrame :title="title" large>
-    <div class="overflow-y-auto px-4 pt-6 pb-16 md:px-6">
-      <div class="mx-auto max-w-column space-y-10">
+    <div class="overflow-y-auto px-4 pt-6 pb-10 md:px-8">
+      <div class="max-w-column space-y-9">
         <slot />
       </div>
     </div>

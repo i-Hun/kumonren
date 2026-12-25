@@ -19,15 +19,15 @@ async function signIn() {
 </script>
 
 <template>
-  <main class="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-6 px-4 py-12">
+  <LoneSheet>
     <BrandMark large />
-    <h1 class="text-lg font-semibold text-highlighted">Sign in</h1>
+    <h1 class="text-3xl font-bold text-highlighted">Sign in to Kumoren</h1>
     <ErrorNote v-if="failure" :text="failure" />
     <UButton
       v-if="session.way?.kind === 'company'"
       :to="session.way.path"
       external
-      size="lg"
+      size="xl"
       class="justify-center"
       @click="rememberPage"
     >
@@ -40,14 +40,14 @@ async function signIn() {
           type="password"
           name="token"
           autocomplete="current-password"
-          size="lg"
+          size="xl"
           required
           autofocus
           class="w-full"
         />
       </UFormField>
       <ErrorNote v-if="session.problem" :text="session.problem" />
-      <UButton type="submit" size="lg" class="justify-center" :loading="asking">Sign in</UButton>
+      <UButton type="submit" size="xl" class="justify-center" :loading="asking">Sign in</UButton>
     </form>
-  </main>
+  </LoneSheet>
 </template>

@@ -53,25 +53,23 @@ useWhenSignedIn(search)
       <ErrorNote v-if="problem" :text="problem" />
       <p v-else-if="!found.length">No skill in use was found.</p>
       <ul v-else class="divide-y divide-default border-y border-default">
-        <li v-for="skill in found" :key="`${skill.scope} ${skill.name}`" class="py-4">
+        <li v-for="skill in found" :key="`${skill.scope} ${skill.name}`" class="py-2.5 text-sm">
           <ULink :to="skillPage(skill.scope, skill.name)" class="font-semibold">
             {{ skill.name }}
           </ULink>
           <span class="ml-2 text-sm text-muted"
             >{{ skill.scope }}, version {{ skill.version }}</span
           >
-          <p>{{ skill.description }}</p>
+          <p class="max-w-prose">{{ skill.description }}</p>
         </li>
       </ul>
     </section>
     <PageSection v-if="written.length" title="Skills that you write">
-      <ul class="divide-y divide-default">
-        <li
-          v-for="skill in written"
-          :key="`${skill.scope} ${skill.name}`"
-          class="py-2.5 first:pt-0"
-        >
-          <ULink :to="skillPage(skill.scope, skill.name)">{{ skill.name }}</ULink>
+      <ul class="divide-y divide-default border-y border-default">
+        <li v-for="skill in written" :key="`${skill.scope} ${skill.name}`" class="py-2 text-sm">
+          <ULink :to="skillPage(skill.scope, skill.name)" class="font-semibold">
+            {{ skill.name }}
+          </ULink>
           <span class="ml-2 text-sm text-muted">
             {{ skill.scope }}, version {{ skill.version }}, {{ stateWords(skill.state) }}
           </span>

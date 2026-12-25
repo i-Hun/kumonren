@@ -1,18 +1,12 @@
 <script setup lang="ts">
-/** The large mark has details that a small one cannot hold. */
+/** The large mark has details that a small one cannot hold. It stands alone. */
 const { large = false } = defineProps<{ large?: boolean }>()
 </script>
 
 <template>
-  <NuxtLink
-    to="/"
-    class="flex text-highlighted"
-    :class="large ? 'flex-col gap-6 text-2xl font-extrabold' : 'items-center gap-2.5 font-semibold'"
-  >
-    <UIcon
-      :name="large ? 'i-kumoren-mark' : 'i-kumoren-mark-small'"
-      :class="large ? 'size-24' : 'size-8'"
-    />
+  <UIcon v-if="large" name="i-kumoren-mark" class="size-20 text-highlighted" />
+  <NuxtLink v-else to="/" class="flex items-center gap-2.5 text-xl font-semibold text-highlighted">
+    <UIcon name="i-kumoren-mark-small" class="size-9" />
     Kumoren
   </NuxtLink>
 </template>

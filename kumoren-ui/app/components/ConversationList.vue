@@ -17,6 +17,8 @@ const chosen = shallowRef<{ entry: ListedConversation; place: number } | null>(n
 const renaming = ref(false)
 const removing = ref(false)
 
+const agentOf = ({ team }: ListedConversation) => (team ? `Team ${team}` : 'Personal agent')
+
 function actions(entry: ListedConversation) {
   const choose = (dialog: Ref<boolean>) => () => {
     chosen.value = { entry, place: conversations.entries?.indexOf(entry) ?? 0 }
@@ -82,7 +84,11 @@ async function showOlder(event: Event) {
 
 <template>
   <nav ref="list" aria-label="Conversations" tabindex="-1" class="outline-none">
-    <div v-if="conversations.problem" role="status" class="grid justify-items-start gap-1 px-2.5">
+    <div
+      v-if="conversations.problem"
+      role="status"
+      class="grid justify-items-start gap-1 px-4 py-3"
+    >
       <p class="text-sm text-error">{{ conversations.problem }}</p>
       <UButton
         color="neutral"
@@ -93,28 +99,33 @@ async function showOlder(event: Event) {
         Try again
       </UButton>
     </div>
-    <p v-else-if="!conversations.entries" class="px-2.5 text-muted">Loading…</p>
-    <p v-else-if="conversations.entries.length === 0" class="px-2.5 text-muted">
+    <p v-else-if="!conversations.entries" class="px-4 py-3 text-muted">Loading…</p>
+    <p v-else-if="conversations.entries.length === 0" class="px-4 py-3 text-muted">
       Your conversations will be here.
     </p>
     <template v-for="{ day, entries } in days" :key="day">
-      <h2 class="px-2.5 pt-3 pb-1 text-sm text-muted first:pt-0">{{ day }}</h2>
-      <ul class="grid gap-0.5">
+      <h2
+        class="sticky top-0 z-1 border-b border-default bg-default px-4 py-2 text-sm font-semibold text-highlighted"
+      >
+        {{ day }}
+      </h2>
+      <ul>
         <li
           v-for="entry in entries"
           :key="pathOf(entry)"
           :data-path="pathOf(entry)"
-          class="group flex min-w-0 items-center gap-0.5"
+          class="group relative flex min-w-0 items-center gap-0.5 border-b border-default pr-2 hover:bg-elevated has-aria-[current=page]:bg-selected"
         >
           <NuxtLink
             :to="pathOf(entry)"
             :title="entry.title"
-            class="relative grid min-h-10 min-w-0 flex-1 content-center rounded-md px-2.5 py-1.5 -outline-offset-2 hover:bg-accented"
-            exact-active-class="font-semibold before:absolute before:inset-y-px before:left-px before:w-0.5 before:bg-primary"
+            class="flex min-w-0 flex-1 gap-2.5 py-2 pl-4 -outline-offset-2"
+            exact-active-class="before:absolute before:inset-y-0 before:left-0 before:w-0.75 before:bg-lead"
           >
-            <span class="truncate">{{ entry.title }}</span>
-            <span v-if="entry.team" class="truncate text-sm font-normal text-muted">
-              {{ entry.team }}
+            <FaceMark :name="agentOf(entry)" />
+            <span class="grid min-w-0 flex-1">
+              <span class="truncate text-sm font-medium text-highlighted">{{ entry.title }}</span>
+              <span class="truncate text-sm text-muted">{{ agentOf(entry) }}</span>
             </span>
           </NuxtLink>
           <!-- Not modal: a dialog opens while the menu closes. -->

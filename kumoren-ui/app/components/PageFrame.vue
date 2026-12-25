@@ -1,6 +1,13 @@
 <script setup lang="ts">
-/** `large` for a page with a name of its own; a conversation has a line of its text. */
-const { large = false } = defineProps<{ title: string; large?: boolean }>()
+/**
+ * `large` for a page with a name of its own; a conversation has a line of its text.
+ * A `bare` page has its heading in its body, and only the button of the menu above.
+ */
+const { large = false, bare = false } = defineProps<{
+  title: string
+  large?: boolean
+  bare?: boolean
+}>()
 
 const menu = ref(false)
 const route = useRoute()
@@ -17,12 +24,14 @@ function closeAfterChoice({ target }: MouseEvent) {
 </script>
 
 <template>
-  <main class="grid h-dvh min-w-0 grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto]">
+  <main class="grid h-full min-h-0 min-w-0 grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto]">
     <header
-      class="px-4 md:px-6"
-      :class="large ? 'pt-3 md:pt-10' : 'border-b border-default py-1.5 md:py-3'"
+      class="px-4 md:px-8"
+      :class="
+        large ? 'pt-3 md:pt-7' : bare ? 'pt-1.5' : 'border-b border-default py-1.5 md:pt-4 md:pb-2'
+      "
     >
-      <div class="mx-auto flex min-h-10 max-w-column flex-wrap items-center gap-3">
+      <div class="flex min-h-10 flex-wrap items-center gap-3" :class="large && 'max-w-column'">
         <USlideover
           v-model:open="menu"
           side="left"
@@ -42,15 +51,16 @@ function closeAfterChoice({ target }: MouseEvent) {
           </template>
         </USlideover>
         <h1
-          class="min-w-0 flex-1 text-highlighted"
-          :class="
-            large ? 'text-2xl font-extrabold wrap-anywhere' : 'truncate text-base font-semibold'
-          "
+          v-if="!bare"
+          class="min-w-0 flex-1 font-bold text-highlighted"
+          :class="large ? 'text-3xl wrap-anywhere' : 'truncate text-lg md:text-2xl'"
         >
           {{ title }}
         </h1>
+        <slot name="action" />
         <ErrorNote v-if="failure" :text="failure" />
       </div>
+      <slot name="below" />
     </header>
     <slot />
   </main>

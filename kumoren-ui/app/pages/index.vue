@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Address } from '~/types/chat'
 import { pathOf } from '~/utils/conversationApi'
+import { dollars } from '~/utils/money'
 
 const chat = useChatStore()
 const agents = useAgents()
@@ -20,8 +21,6 @@ const model = computed(() => chat.modelFor(address.value))
 const fixed = computed(
   () => chat.busy !== null || (chat.attached[pathOf(address.value)] ?? []).length > 0,
 )
-const nothing = { settled_micro: 0, held_micro: 0 }
-
 useHead({ title: 'New conversation · Kumoren' })
 
 // The store gives the next conversation a new name as soon as this one is stored.
@@ -31,17 +30,16 @@ async function open(sent: Address) {
 </script>
 
 <template>
-  <PageFrame title="New conversation">
-    <div class="overflow-y-auto px-4 py-5 md:px-6">
-      <div class="mx-auto grid min-h-full max-w-column content-center gap-5">
-        <h2 class="text-2xl font-extrabold text-balance text-highlighted">
-          What should the agent do?
-        </h2>
-        <p class="text-muted">It asks you before it sends anything.</p>
+  <PageFrame title="New conversation" bare>
+    <div class="grid content-center overflow-y-auto px-4 py-5 md:px-8">
+      <div class="w-full max-w-talk">
+        <BrandMark large class="mb-6" />
+        <h1 class="text-3xl font-bold text-balance text-highlighted">What should the agent do?</h1>
+        <p class="mt-2 text-muted">It asks you before it sends anything.</p>
       </div>
     </div>
-    <footer class="px-3 pt-3 pb-2.5 md:px-6">
-      <div class="mx-auto max-w-column">
+    <footer class="px-3 pb-3 md:px-8 md:pb-5">
+      <div class="max-w-talk">
         <MessageBox :address="address" draft="new" placeholder="Describe the task" @sent="open">
           <USelect
             v-if="choices.length > 1 || chat.nextTeam !== null"
@@ -54,11 +52,13 @@ async function open(sent: Address) {
             class="max-w-full min-w-0"
           />
         </MessageBox>
-        <StatusLine
-          :model="agents?.models.length === 1 ? (model ?? '') : ''"
-          :profile="agents && model === agents.model ? agents.profile : ''"
-          :cost="nothing"
-        />
+        <p class="flex flex-wrap gap-x-4 px-1 pt-2 text-sm text-muted tabular-nums">
+          <span v-if="agents?.models.length === 1" class="mr-auto wrap-anywhere">{{ model }}</span>
+          <span v-if="agents && model === agents.model && agents.profile">
+            Profile: {{ agents.profile }}
+          </span>
+          <span class="ml-auto" title="Cost of the conversation">{{ dollars(0) }}</span>
+        </p>
       </div>
     </footer>
   </PageFrame>

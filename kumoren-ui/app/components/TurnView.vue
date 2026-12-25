@@ -8,6 +8,8 @@ defineProps<{
   model?: string | null
   /** The reply while it is being written. */
   liveText: string
+  /** It had already failed when the conversation was first read. */
+  past?: boolean
 }>()
 </script>
 
@@ -39,7 +41,7 @@ defineProps<{
   <p v-else-if="turn.state === 'stopped'" class="text-muted">Stopped.</p>
   <ErrorNote
     v-else-if="turn.state === 'failed'"
-    quiet
+    :quiet="past"
     title="The agent could not finish"
     :text="turn.code === 'model_unavailable' ? modelUnavailable : `Failed: ${turn.code}`"
   />

@@ -124,7 +124,8 @@ describe('a turn', () => {
   })
 
   it('shows a past failure without announcing it as a new alert', async () => {
-    const props = { turn: turn({ state: 'failed', code: 'no_reports' }), liveText: '' }
+    const failed = turn({ state: 'failed', code: 'no_reports' })
+    const props = { turn: failed, liveText: '', past: true }
     const shown = await mountSuspended(TurnView, { props })
     expect(shown.text()).toContain('The agent could not finish')
     expect(shown.text()).toContain('Failed: no_reports')
@@ -217,7 +218,7 @@ describe('the card of a choice', () => {
 
 describe('the status line', () => {
   it('names the state, a lost connection and money that is held', async () => {
-    const props = { model: 'm-1', profile: 'free', cost: { settled_micro: 10, held_micro: 5 } }
+    const props = { cost: { settled_micro: 10, held_micro: 5 } }
     const text = async (more: object) =>
       (await mountSuspended(StatusLine, { props: { ...props, ...more } })).text()
     expect(await text({})).toContain('Ready')
@@ -227,6 +228,11 @@ describe('the status line', () => {
     const looks = turn({ state: 'waiting', looks_again_at: '2026-12-24T13:30:00Z' })
     expect(await text({ turn: looks })).toContain('Waiting for its next look')
     expect(await text({ turn: turn(), connected: false })).toContain('Connection lost')
+    const steps: Step[] = [
+      { kind: 'document_read', name: 'a' },
+      { kind: 'model_call', model: 'm-2', outcome: 'not_yet' },
+    ]
+    expect(await text({ turn: turn({ steps }) })).toContain('m-2, 1 done')
   })
 })
 

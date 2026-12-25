@@ -168,8 +168,12 @@ useWhenSignedIn(open)
         <p v-else role="status" class="text-center text-muted">Loading…</p>
       </template>
       <p v-if="people && !found.length">Nobody was found.</p>
-      <PageSection v-if="waiting.length" :title="`Waiting for you (${waiting.length})`">
-        <ul class="divide-y divide-default">
+      <PageSection v-if="waiting.length">
+        <h2 class="flex items-center gap-2 text-lg font-semibold text-highlighted">
+          <UIcon name="i-lucide-hand" class="size-5 shrink-0 text-error" />
+          Waiting for you ({{ waiting.length }})
+        </h2>
+        <ul class="divide-y divide-default border-y border-default">
           <PersonRow
             v-for="person in waiting"
             :key="person.id"
@@ -182,7 +186,7 @@ useWhenSignedIn(open)
         </ul>
       </PageSection>
       <PageSection v-if="others.length" :title="waiting.length ? 'Everybody else' : undefined">
-        <ul class="divide-y divide-default">
+        <ul class="divide-y divide-default border-y border-default">
           <PersonRow
             v-for="person in others"
             :key="person.id"

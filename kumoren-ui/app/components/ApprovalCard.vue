@@ -22,37 +22,37 @@ function answer(decision: Decision) {
 <template>
   <AskingPanel :title="title" icon="i-lucide-hand">
     <!-- As the hub sends it: read as JSON it could look like another call. -->
-    <pre class="rounded-md bg-elevated p-3 text-sm wrap-anywhere whitespace-pre-wrap">{{
-      approval.arguments
-    }}</pre>
+    <pre class="font-mono text-xs wrap-anywhere whitespace-pre-wrap">{{ approval.arguments }}</pre>
     <ErrorNote
       v-if="approval.earlier_outcome_unknown"
       quiet
       text="The outcome of an earlier call of this tool is unknown: it may have been sent."
     />
-    <p class="text-sm text-muted">
-      Your approval allows exactly what is shown here, once. Answer before
-      <time :datetime="approval.expires_at">{{ deadline }}</time>.
-    </p>
-    <div class="flex flex-wrap gap-2.5">
-      <UButton
-        class="justify-center max-sm:flex-1"
-        :loading="chat.busy === 'approve'"
-        :disabled="chat.busy !== null"
-        @click="answer('approve')"
-      >
-        Approve
-      </UButton>
-      <UButton
-        color="neutral"
-        variant="outline"
-        class="justify-center max-sm:flex-1"
-        :loading="chat.busy === 'deny'"
-        :disabled="chat.busy !== null"
-        @click="answer('deny')"
-      >
-        Deny
-      </UButton>
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-3">
+      <p class="min-w-56 flex-1 text-sm text-muted">
+        Your approval allows exactly what is shown here, once. Answer before
+        <time :datetime="approval.expires_at">{{ deadline }}</time>.
+      </p>
+      <div class="flex gap-2 max-sm:w-full">
+        <UButton
+          color="neutral"
+          variant="outline"
+          class="justify-center max-sm:flex-1"
+          :loading="chat.busy === 'deny'"
+          :disabled="chat.busy !== null"
+          @click="answer('deny')"
+        >
+          Deny
+        </UButton>
+        <UButton
+          class="justify-center max-sm:flex-1"
+          :loading="chat.busy === 'approve'"
+          :disabled="chat.busy !== null"
+          @click="answer('approve')"
+        >
+          Approve
+        </UButton>
+      </div>
     </div>
   </AskingPanel>
 </template>

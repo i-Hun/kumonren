@@ -30,3 +30,12 @@ export function stepsTitle(turn: Turn, cost: string): string {
 export function clock(time: string): string {
   return new Date(time).toLocaleTimeString(undefined, { timeStyle: 'short' })
 }
+
+/** The step that goes on, and how many are done. */
+export function doingNow(turn: Turn): string {
+  const done = `${turn.steps.filter(isOver).length} done`
+  const step = turn.steps.findLast((step) => !isOver(step))
+  if (step?.kind === 'model_call') return `${step.model}, ${done}`
+  if (step?.kind === 'tool_call') return `${step.name}, ${done}`
+  return done
+}

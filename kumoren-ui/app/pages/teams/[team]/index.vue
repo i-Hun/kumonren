@@ -73,13 +73,16 @@ useWhenSignedIn(() => {
     <template v-if="roster">
       <PageSection title="Members">
         <p v-if="!roster.members.length">Nobody is in this team.</p>
-        <ul v-else class="divide-y divide-default">
+        <ul v-else class="divide-y divide-default border-y border-default">
           <li
             v-for="member in roster.members"
             :key="member.id"
-            class="flex items-center gap-2 py-2.5 first:pt-0"
+            class="flex items-center gap-3 py-2 text-sm"
           >
-            <span class="grow">{{ member.name }}</span>
+            <FaceMark :name="member.name" size="sm" />
+            <span class="min-w-0 grow font-semibold wrap-anywhere text-highlighted">{{
+              member.name
+            }}</span>
             <USelect
               :model-value="member.role"
               :items="roles"
@@ -110,8 +113,8 @@ useWhenSignedIn(() => {
       </PageSection>
       <PageSection title="History">
         <p v-if="!roster.history.length">No role has changed yet.</p>
-        <ul v-else class="space-y-1 text-sm">
-          <li v-for="(change, index) in roster.history" :key="index">
+        <ul v-else class="divide-y divide-default border-y border-default text-sm">
+          <li v-for="(change, index) in roster.history" :key="index" class="py-2">
             <time :datetime="change.at">{{ change.at }}</time>
             : {{ change.by }}
             {{

@@ -4,52 +4,68 @@ export default defineAppConfig({
   ui: {
     alert: {
       slots: { root: 'p-3', title: 'text-base font-semibold', description: 'opacity-100' },
-      compoundVariants: [{ color: 'error', variant: 'outline', class: { root: 'ring-error' } }],
+      compoundVariants: [
+        {
+          color: 'error',
+          variant: 'outline',
+          class: { root: 'rounded-xl ring-error/50', title: 'text-error' },
+        },
+      ],
     },
     badge: {
       defaultVariants: { color: 'neutral', variant: 'soft' },
     },
     button: {
-      slots: { base: 'disabled:opacity-40 aria-disabled:opacity-40' },
+      slots: { base: 'font-medium disabled:opacity-45 aria-disabled:opacity-45' },
       compoundVariants: [
+        {
+          color: 'primary',
+          variant: 'solid',
+          class:
+            'ring ring-inset ring-(--lead-edge) hover:bg-(--lead-hover) active:bg-(--lead-hover) disabled:bg-(--lead) aria-disabled:bg-(--lead)',
+        },
+        {
+          color: 'neutral',
+          variant: 'outline',
+          class: 'ring-default bg-default hover:bg-elevated',
+        },
+        { color: 'neutral', variant: 'ghost', class: 'hover:bg-elevated active:bg-elevated' },
         {
           color: 'error',
           variant: 'solid',
-          // At 75% the white text on red falls below the 4.5:1 contrast it needs.
-          class: 'hover:bg-error/90 active:bg-error/90',
+          // At 75% the text on red falls below the 4.5:1 contrast it needs.
+          class: 'text-(--error-on) hover:bg-error/90 active:bg-error/90',
         },
         { color: 'error', variant: 'outline', class: 'ring-error' },
       ],
     },
+    // At the radius of a button the small square would look like a radio button.
+    checkbox: {
+      slots: { base: 'rounded-xs' },
+    },
     chatPrompt: {
       slots: { root: 'before:hidden' },
-      variants: { variant: { outline: { root: 'bg-default ring-accented' } } },
+      variants: {
+        variant: {
+          outline: { root: 'rounded-xl bg-default ring-accented has-[textarea:focus]:ring-lead' },
+        },
+      },
     },
     link: {
-      base: 'underline underline-offset-4 hover:decoration-2',
-      variants: { active: { true: 'text-default', false: 'text-default' } },
+      base: 'underline underline-offset-3 hover:decoration-2',
+      variants: { active: { true: 'text-lead', false: 'text-lead' } },
     },
     modal: {
-      variants: { fullscreen: { false: { content: 'ring-inverted' } } },
-    },
-    navigationMenu: {
-      slots: {
-        link: 'min-h-10 gap-3 text-base font-normal before:rounded-none',
-        linkLeadingIcon: 'size-4.5',
-      },
-      compoundVariants: [
-        {
-          variant: 'pill',
-          active: true,
-          class: {
-            // A line at the edge and the weight mark the open page.
-            link: 'font-semibold before:right-auto before:w-0.5 before:bg-primary',
-          },
-        },
-      ],
+      variants: { fullscreen: { false: { content: 'shadow-none ring ring-default' } } },
     },
     select: {
-      slots: { content: 'ring-accented' },
+      slots: { content: 'shadow-none ring ring-accented' },
+    },
+    dropdownMenu: {
+      slots: { content: 'shadow-none ring ring-accented' },
+    },
+    slideover: {
+      slots: { overlay: 'bg-black/40', content: 'divide-none bg-desk shadow-none ring-0' },
     },
     toast: {
       slots: { root: 'ring-inverted' },

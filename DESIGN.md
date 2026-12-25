@@ -1,109 +1,117 @@
 # How the web UI is drawn
 
-Read this before you add a page or a component to `kumoren-ui`. The values live in
-[`main.css`](kumoren-ui/app/assets/css/main.css), the looks of Nuxt UI components in
-[`app.config.ts`](kumoren-ui/app/app.config.ts). `tests/unit/design.test.ts` fails when
-they and this document differ. Why the UI is built with Nuxt UI is in
-[ADR-0036](docs/adr/0036-web-ui-vue-nuxt-pinia.md).
+Read this before you change `kumoren-ui`. The shades of the main color
+are computed in [`palette.ts`](kumoren-ui/app/utils/palette.ts), sizes and fixed colors live
+in [`main.css`](kumoren-ui/app/assets/css/main.css), the looks of Nuxt UI components in
+[`app.config.ts`](kumoren-ui/app/app.config.ts). `tests/unit/design.test.ts` compares them
+with this document. Why Nuxt UI: [ADR-0036](docs/adr/0036-web-ui-vue-nuxt-pinia.md).
 
 ## The idea
 
-Black ink on white paper. Size, weight and empty space say what matters; thin lines say
-what belongs together. There is one color, red, and it means that a person has to look.
+A white sheet on a lightly tinted desk, thin lines, dense rows, round marks of agents and
+people. The menu lies on the desk, the work on the sheet.
 
-Solid ink means "press here": the main button and nothing else is filled with it.
+The person chooses one main color on the page Appearance, and everything follows. It means "press here", "you are here" and "the agent works". Red is not
+part of the choice: it means that a person has to look.
 
 ## Color
 
+The values for the default main color, `#1a5fe0`:
+
 | Role | Token | Light | Dark |
 | --- | --- | --- | --- |
-| Page | `--ui-bg` | `#ffffff` | `#0a0a0a` |
-| Quiet ground: code, a message of the person, a status | `--ui-bg-elevated` | `#f2f2f2` | `#1c1c1c` |
-| Ground under the pointer | `--ui-bg-accented` | `#e5e5e5` | `#2b2b2b` |
-| Ink: text, links, the main button, the line of a section | `--ui-text` | `#0a0a0a` | `#f5f5f5` |
-| Text that explains | `--ui-text-muted` | `#595959` | `#a3a3a3` |
-| Text on solid ink or solid red | `--ui-text-inverted` | `#ffffff` | `#0a0a0a` |
-| Line between rows | `--ui-border` | `#d9d9d9` | `#333333` |
-| Edge of a field or a second button | `--ui-border-accented` | `#767676` | `#808080` |
-| Signal | `--ui-error` | `#c40d1f` | `#ff7a70` |
+| Filled button | `--lead` | `#1a5fe0` | `#6a9efe` |
+| Text on it | `--lead-on` | `#ffffff` | `#09152c` |
+| Links, icons, the line of a chosen row, focus | `--lead-ink` | `#1a5fe0` | `#6a9efe` |
+| Chosen row | `--selected` | `#e8f0fc` | `#202b3f` |
+| Desk | `--desk` | `#edf1f7` | `#0d0f13` |
+| Sheet | `--ui-bg` | `#ffffff` | `#171a1e` |
+| Pointer, code, head of a group | `--ui-bg-elevated` | `#f2f5fa` | `#1f2227` |
+| Names and headings | `--ui-text-highlighted` | `#13161b` | `#f5f7f9` |
+| Text | `--ui-text` | `#393d45` | `#dbdee3` |
+| Notes | `--ui-text-muted` | `#5a5f69` | `#a3a8b1` |
+| Line between rows | `--ui-border` | `#e0e3e9` | `#2b2e33` |
+| Edge of a field | `--ui-border-accented` | `#82878f` | `#73777f` |
 
-Grays have no tint. The dark theme has the same roles, not another design. In Nuxt UI
-`secondary`, `success`, `info` and `warning` are ink too, so no component brings a color.
+On a page they are `text-lead`, `bg-lead`, `border-lead` (all three are `--lead-ink`),
+`bg-selected`, `bg-desk`, and the names of Nuxt UI such as `text-muted`. `palette.ts` moves the
+lightness until the contrast is enough, so any main color works, also almost white. They are set with
+`style.setProperty`, which the content security policy allows, before the first page is drawn.
 
-Red is for three things only:
+The signal, `--ui-error`, is `#c8102e` in the light theme and `#ff8078` in the dark one. It is
+for three things only:
 
-- something failed: `ErrorNote`;
-- the agent waits for this person: `AskingPanel`, and the hand in `StatusLine`;
+- something failed: `ErrorNote`, a failed state;
+- something waits for this person: `AskingPanel`, the hand in `StatusLine`, a blocked task;
 - a button whose effect cannot be taken back, such as `Revoke`: `color="error"`.
 
-Red never stands alone: an icon and words, or the word on the button, say the same.
+An icon and words, or the word on the button, always say the same: the main color may be red
+too. A refusal, such as `Deny`, is a neutral button. The one exception is the last button of
+the dialog that shuts a person out.
 
 ## Type
 
-One family, Golos, served by the hub. Code and identifiers use `font-mono`.
+IBM Plex Sans, served by the hub. Code and identifiers use `font-mono`, IBM Plex Mono.
 
 | Class | Size | Weight | For |
 | --- | --- | --- | --- |
-| `text-2xl` | 32 px | 800 | the one name on a page: its title, the first question, Kumoren at sign-in |
-| `text-lg` | 20 px | 600 | the heading of a section or of a question |
-| `text-base` | 16 px | 400 or 600 | text, menu, names in a list |
-| `text-sm` | 14 px | 400 or 600 | notes, buttons, code |
+| `text-3xl` | 28 px | 700 | the name of a page, the first question, the sign-in |
+| `text-2xl` | 24 px | 700 | the name of a conversation, a board or a task |
+| `text-xl` | 21 px | 600 | the name of the product in the menu |
+| `text-lg` | 18 px | 600 | a section, a question of the agent |
+| `text-base` | 15 px | 400, 500 or 600 | text, menu |
+| `text-sm` | 14 px | 400, 500 or 600 | rows of a list, notes, buttons |
+| `text-xs` | 13 px | 400 or 600 | code, the letters of a mark |
 
-No other size and no other weight. Running text of the agent is at most `max-w-prose` wide.
+Running text: at most `max-w-prose` wide.
 
 ## Space
 
-Steps of 4 px, halved to 2 where a row is tight. Inside a group 8 (`gap-2`), between the parts of a section 16 (`space-y-4`),
-between sections 40 (`space-y-10`). Rows of a list get 10 or 16 above and below. There is
-more space above a heading than below it.
+Steps of 4 px, halved where a row is tight. Rows get 8 or 10 above and below, the parts of a
+section 12 to 16, sections 36. The sheet has 32 at its sides, 16 on a phone.
 
-Every page is one column, `max-w-column` (736 px), beside a menu of `max-w-menu` (272 px).
+Content stands at the left: `max-w-column` (800 px) for a page, `max-w-talk`
+(720 px) for a conversation. The menu is `w-menu` (280 px), the list beside a conversation
+`w-list` (352 px).
 
 ## Corners, lines, depth
 
-- Corners come from `--ui-radius` (2 px): use `rounded-md`, 3 px. Only a dot is round.
-- A section begins with a line of ink, `border-inverted`. Rows are divided by
-  `border-default`. A box around a group is not needed.
-- Nothing casts a shadow. A dialog and an open list have an edge instead.
+- `--ui-radius` (6 px) gives `rounded-md` to buttons and fields, `rounded-lg` to choices and
+  `rounded-xl` to the sheet, the message box and a request. Marks are round.
+- Rows are divided by `border-default`.
+- Nothing casts a shadow. A dialog and an open list have an edge.
 
 ## States
 
 | State | Look |
 | --- | --- |
-| Pointer over | a gray ground; the line of a link gets thicker |
-| Keyboard focus | an outline of ink, 2 px wide, from `main.css`; never remove it |
-| Chosen | weight 600 and a line of ink at the edge of the menu |
-| Off | 40 % of the opacity for a button, 75 % for a field |
-| Busy | `loading` of the button; the pulsing dot in `StatusLine` |
-| Loading | the word "Loading…" in muted text |
-| Empty | one sentence that says what is not there |
-| Failed | `ErrorNote`: what happened and what to do |
+| Pointer over | `bg-elevated` |
+| Keyboard focus | an outline of `--lead-ink`, 2 px; never remove it |
+| Chosen | `bg-selected` and a line of `bg-lead`, 3 px, at the left |
+| Open page in the menu | a sheet of its own, the icon in `text-lead` |
+| Works | the turning circle in `text-lead` |
+| Waits for the person | the red hand and words |
+| Off | 45 % of the opacity |
+| Loading | "Loading…" in muted text |
 
-Movement only shows a change of state and takes at most 200 ms. The spinner of a busy button
-and the dot run as long as the work does; the dot stands still for `prefers-reduced-motion`.
+With `prefers-reduced-motion` nothing turns.
 
 ## Components
 
 Take one from Nuxt UI first. Change its look in `app.config.ts`, not on a page.
 
-- `ScrollPage`: a page with its name and column. `PageFrame`: the frame around a conversation.
-- `PageSection`: a part of a page with a line and a heading.
-- `ErrorNote`: every error; `quiet` when it was there before the page opened. Red text with the
-  same icon stands in for it in `SkillFindings`, a list, and in `people.vue`, which moves the
-  focus to it. `AskingPanel`: every question to the person.
-- `BrandMark`: the dragon as a nine; `large` from 48 px up. It has the color of the text.
-- `UButton`: solid for the one main action of a form or a decision; `color="neutral"
-  variant="outline"` for the others; `color="error" variant="outline"` for one that
-  cannot be taken back, solid red only to confirm it.
-- `UBadge`: a state as a word on gray, without an edge, so that it does not look like a button.
-- `ULink`: always underlined. Icons: Lucide, 16 to 22 px.
+- `ScrollPage`: a page with its name. `PageSection`: a part of it with a heading.
+- `FaceMark`: the round mark of an agent or a person. Its name decides its color.
+- `ErrorNote`: every error; `quiet` when it was there before the page opened.
+- `AskingPanel`: every request to the person. `StatusLine`: what the agent does now.
+- `BrandMark`: the dragon as a nine; `large` from 48 px up.
+- `UButton`: solid for the one main action, `color="neutral" variant="outline"` for others.
+- `ULink`: always underlined. Icons: Lucide.
 
 ## Not allowed
 
 - A color, size, corner or shadow written on a page: hex values, `text-[13px]`, `text-red-500`.
-- Red for decoration, for a number or for a refusal that harms nobody.
 - Color as the only sign of anything.
-- Gradients, tinted panels, cards in cards, a small label above a heading.
-- Inline styles, and fonts, icons or scripts from another origin: the content security policy
-  refuses them.
-- Contrast below WCAG 2.2 AA: 4.5 for text, 3 for edges, icons and focus.
+- Gradients, large fills of the main color, cards in cards, a label above a heading.
+- Inline styles in markup, and fonts, icons or scripts from another origin.
+- Contrast below WCAG 2.2 AA: 4.5 for text, 3 for fields, icons and focus.

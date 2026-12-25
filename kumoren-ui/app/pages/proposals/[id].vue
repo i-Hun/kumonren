@@ -85,7 +85,7 @@ useWhenSignedIn(() => {
         <p class="text-sm text-muted">
           From {{ proposal.from }} to {{ proposal.scope }}, changes version {{ proposal.base }}
         </p>
-        <p>{{ proposal.note }}</p>
+        <p class="max-w-prose">{{ proposal.note }}</p>
         <ULink :to="skillPage(proposal.scope, proposal.name)">Open the skill</ULink>
       </header>
       <p v-if="proposal.state === 'taken'">Taken as version {{ proposal.version }}.</p>

@@ -59,10 +59,10 @@ function revoke() {
 </script>
 
 <template>
-  <li class="space-y-3 py-4 first:pt-0">
+  <li class="space-y-3 py-2.5 text-sm">
     <div class="flex flex-wrap items-center gap-2">
       <div class="mb-1 basis-full">
-        <span class="font-semibold">{{ entry.name }}</span>
+        <span class="font-semibold text-highlighted">{{ entry.name }}</span>
         <p class="text-sm text-muted">
           <template v-if="managed">{{ owner }}</template>
           Asks {{ agent }}.

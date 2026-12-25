@@ -123,7 +123,7 @@ useWhenSignedIn(load)
 <template>
   <ScrollPage title="Keys for programs">
     <section class="space-y-3">
-      <p>
+      <p class="max-w-prose">
         A script or a service with such a key asks one agent as you, and never gets more than you
         have. It cannot approve anything: a question of the agent waits for you.
       </p>
@@ -146,13 +146,13 @@ useWhenSignedIn(load)
         <UButton icon="i-lucide-copy" @click="copy">{{ copied ? 'Copied' : 'Copy' }}</UButton>
       </div>
       <pre
-        class="overflow-x-auto rounded-md bg-elevated p-3 text-sm"
+        class="overflow-x-auto rounded-md bg-elevated p-3 font-mono text-xs"
       ><code>{{ example }}</code></pre>
     </PageSection>
 
     <PageSection title="Your keys">
       <p v-if="keys && !keys.length">You have no keys.</p>
-      <ul v-else class="divide-y divide-default">
+      <ul v-else class="divide-y divide-default border-y border-default">
         <KeyItem
           v-for="entry in keys"
           :key="entry.id"
@@ -169,7 +169,7 @@ useWhenSignedIn(load)
         What the agent asks a program with a key of a team, a lead of this team answers. They open
         the conversation at <span class="font-mono">/t/team/key-…</span>
       </p>
-      <ul class="divide-y divide-default">
+      <ul class="divide-y divide-default border-y border-default">
         <KeyItem
           v-for="entry in managed"
           :key="entry.id"

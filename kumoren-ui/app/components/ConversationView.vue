@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Address, Message } from '~/types/chat'
 import { splitMessage } from '~/utils/attached'
+import { pathOf } from '~/utils/conversationApi'
 
 const { address } = defineProps<{ address: Address }>()
 
@@ -23,14 +24,40 @@ const title = computed(() => {
   return first?.text || first?.files[0]?.name || 'Conversation'
 })
 const nothing = { settled_micro: 0, held_micro: 0 }
+const agent = computed(() => (address.team === null ? 'Personal agent' : `Team ${address.team}`))
+const fixed = computed(() => chat.conversation?.model ?? model.value ?? '')
+const profile = computed(() =>
+  agents.value && model.value === agents.value.model ? agents.value.profile : '',
+)
+const person = computed(() => session.person?.name ?? 'You')
 
-onMounted(() => void chat.open(address))
+/** The turns that had failed before the person came: their errors do not interrupt. */
+const past = shallowRef<Set<string> | null>(null)
+onMounted(() => {
+  void chat.open(address)
+  // Only now: until here the store may hold the conversation of the page before.
+  watch(
+    () => chat.conversation,
+    (read) => {
+      if (!read || past.value) return
+      past.value = new Set(
+        read.messages.flatMap(({ turn }) => (turn?.state === 'failed' ? [turn.turn_id] : [])),
+      )
+    },
+    { immediate: true, flush: 'sync' },
+  )
+})
+watch(
+  () => pathOf(address),
+  () => (past.value = null),
+)
 onBeforeUnmount(chat.close)
 // Nothing is read while nobody is signed in. Afterwards, or when somebody else
 // has signed in from another tab, the store has nothing of it any more.
 watch(
   () => session.person?.id,
   (id) => {
+    past.value = null
     if (id === undefined) chat.close()
     else void chat.open(address)
   },
@@ -65,15 +92,28 @@ watch(
 
 <template>
   <PageFrame :title="title">
+    <template #below>
+      <p class="flex min-w-0 flex-wrap items-center gap-x-2 text-sm">
+        <FaceMark :name="agent" size="xs" />
+        <span class="font-semibold text-highlighted">{{ agent }}</span>
+        <span v-if="fixed" class="wrap-anywhere text-muted">{{ fixed }}</span>
+        <span v-if="profile" class="text-muted max-sm:hidden">Profile: {{ profile }}</span>
+      </p>
+      <StatusLine
+        :turn="chat.liveTurn"
+        :cost="chat.conversation?.cost ?? nothing"
+        :connected="chat.connected"
+      />
+    </template>
     <div
       ref="scroller"
-      class="overflow-y-auto px-4 py-5 md:px-6 md:pt-7 md:pb-10"
+      class="overflow-y-auto px-4 py-5 md:px-8"
       tabindex="0"
       role="region"
       :aria-label="title"
       @scroll.passive="watchScroll"
     >
-      <div class="mx-auto grid max-w-column min-w-0 gap-6">
+      <div class="grid max-w-talk min-w-0 grid-cols-1 gap-4">
         <ErrorNote
           v-if="chat.readProblem"
           title="This page may be out of date"
@@ -86,64 +126,59 @@ watch(
         </template>
         <p v-else-if="!chat.conversation && !chat.readProblem" class="text-muted">Loading…</p>
         <template v-for="message in messages" :key="message.sequence">
-          <UChatMessage
+          <article
             :id="String(message.sequence)"
-            role="user"
-            side="right"
-            variant="soft"
-            :parts="[{ type: 'text', text: message.text }]"
-            :ui="{
-              container: 'pb-0',
-              content: 'bg-elevated px-4 py-3 text-default',
-            }"
+            class="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3"
           >
-            <template #content>
+            <FaceMark :name="person" size="sm" />
+            <div class="grid min-w-0 grid-cols-1 gap-1.5">
+              <p class="flex min-h-7 items-center font-semibold text-highlighted">{{ person }}</p>
               <p
                 v-if="message.text"
-                class="wrap-anywhere whitespace-pre-wrap"
+                class="max-w-prose wrap-anywhere whitespace-pre-wrap"
                 v-text="message.text"
               />
               <FileLinks
                 v-if="message.files.length > 0"
-                class="not-first:mt-2"
                 label="Files of the message"
                 :address="address"
                 :files="message.files"
               />
-            </template>
-          </UChatMessage>
-          <p v-if="!message.turn" class="justify-self-end text-sm text-muted">
-            {{ note(message) }}
-          </p>
-          <TurnView
-            v-else
-            :turn="message.turn"
-            :model="chat.conversation?.model"
-            :live-text="message.turn.turn_id === chat.liveTurn?.turn_id ? chat.liveText : ''"
-          />
-          <FileLinks
-            v-if="message.given.length > 0"
-            label="Files from the agent"
-            :address="address"
-            :files="message.given"
-          />
+              <p v-if="!message.turn" class="text-sm text-muted">{{ note(message) }}</p>
+            </div>
+          </article>
+          <div
+            v-if="message.turn || message.given.length > 0"
+            class="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3"
+          >
+            <FaceMark :name="agent" size="sm" />
+            <div class="grid min-w-0 grid-cols-1 gap-2">
+              <p class="flex min-h-7 items-center font-semibold text-highlighted">{{ agent }}</p>
+              <TurnView
+                v-if="message.turn"
+                :turn="message.turn"
+                :model="chat.conversation?.model"
+                :live-text="message.turn.turn_id === chat.liveTurn?.turn_id ? chat.liveText : ''"
+                :past="past?.has(message.turn.turn_id)"
+              />
+              <FileLinks
+                v-if="message.given.length > 0"
+                label="Files from the agent"
+                :address="address"
+                :files="message.given"
+              />
+            </div>
+          </div>
         </template>
       </div>
     </div>
-    <footer v-if="!chat.missing" class="px-3 pt-3 pb-2.5 md:px-6">
-      <div class="mx-auto max-w-column">
+    <footer v-if="!chat.missing" class="px-3 pb-3 md:px-8 md:pb-5">
+      <div class="max-w-talk">
         <MessageBox
           :address="address"
           :turn="chat.liveTurn"
           :placeholder="chat.liveTurn ? 'Add a correction' : 'Ask a follow-up'"
           @sent="atEnd = true"
-        />
-        <StatusLine
-          :turn="chat.liveTurn"
-          :model="chat.conversation?.model ?? model ?? ''"
-          :profile="agents && model === agents.model ? agents.profile : ''"
-          :cost="chat.conversation?.cost ?? nothing"
-          :connected="chat.connected"
         />
       </div>
     </footer>

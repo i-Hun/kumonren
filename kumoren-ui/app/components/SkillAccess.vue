@@ -59,9 +59,9 @@ useWhenSignedIn(() => {
 <template>
   <PageSection title="Who else may use it">
     <p v-if="loaded && !shared.length">Nobody else.</p>
-    <ul v-else class="space-y-1">
-      <li v-for="change in shared" :key="change.with" class="flex items-center gap-2">
-        <span class="font-mono">{{ change.with }}</span>
+    <ul v-else class="divide-y divide-default border-y border-default text-sm">
+      <li v-for="change in shared" :key="change.with" class="flex items-center gap-2 py-2">
+        <span class="mr-auto font-mono text-xs">{{ change.with }}</span>
         <UButton
           v-if="mayPublish"
           size="xs"

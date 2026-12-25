@@ -44,13 +44,10 @@ useWhenSignedIn(load)
     <ErrorNote v-if="problem" :text="problem" />
     <PageSection v-if="managed" title="Teams you manage">
       <p v-if="!managed.teams.length">You manage no team.</p>
-      <ul v-else class="divide-y divide-default">
-        <li
-          v-for="name in managed.teams"
-          :key="name"
-          class="flex justify-between gap-4 py-2.5 first:pt-0"
-        >
-          <ULink :to="`/teams/${name}`" class="font-semibold">{{ name }}</ULink>
+      <ul v-else class="divide-y divide-default border-y border-default">
+        <li v-for="name in managed.teams" :key="name" class="flex items-center gap-3 py-2 text-sm">
+          <FaceMark :name="`Team ${name}`" size="sm" />
+          <ULink :to="`/teams/${name}`" class="mr-auto font-semibold">{{ name }}</ULink>
           <ULink :to="`/teams/${name}/board`">Board of {{ name }}</ULink>
         </li>
       </ul>

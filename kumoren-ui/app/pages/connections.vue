@@ -60,10 +60,10 @@ useWhenSignedIn(load)
         <li
           v-for="one in connections"
           :key="one.server"
-          class="flex flex-wrap items-center gap-2 py-4"
+          class="flex flex-wrap items-center gap-2 py-2.5 text-sm"
         >
           <div class="grow">
-            <span class="font-semibold">{{ one.server }}</span>
+            <span class="font-semibold text-highlighted">{{ one.server }}</span>
             <p class="text-sm text-muted">{{ one.description || 'Not for you any more.' }}</p>
             <p v-if="one.at_sign_in && !one.connected" class="text-sm text-muted">
               Kumoren connects it when you sign in the next time.

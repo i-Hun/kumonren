@@ -18,15 +18,21 @@ const askedOn = computed(() =>
 </script>
 
 <template>
-  <li class="flex flex-col gap-2 py-4 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-    <div class="min-w-0">
+  <li class="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-start sm:gap-3">
+    <FaceMark :name="person.name" class="max-sm:hidden" />
+    <div class="min-w-0 grow">
       <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
         <strong class="min-w-0 font-semibold wrap-anywhere text-highlighted">{{
           person.name
         }}</strong>
         <!-- Plain words: a badge looks like the button "Shut out" beside it. -->
         <span v-if="person.administrator" class="text-sm">Administrator</span>
-        <span v-if="person.access === 'shut_out'" class="text-sm font-semibold">Shut out</span>
+        <span
+          v-if="person.access === 'shut_out'"
+          class="flex items-center gap-1 text-sm text-muted"
+        >
+          <UIcon name="i-lucide-ban" class="size-4" />Shut out
+        </span>
       </div>
       <p class="text-sm wrap-anywhere text-muted">{{ person.subject }}</p>
       <p v-if="waiting" class="text-sm text-muted">

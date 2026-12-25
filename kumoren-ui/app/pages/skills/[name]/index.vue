@@ -71,7 +71,7 @@ useWhenSignedIn(() => {
     <p class="text-sm text-muted">{{ scope }}</p>
     <ErrorNote v-if="problem" :text="problem" />
     <PageSection v-if="inUse" :title="`In use: version ${inUse.version}`">
-      <p>{{ inUse.description }}</p>
+      <p class="max-w-prose">{{ inUse.description }}</p>
       <SkillFiles :files="inUse.files" />
       <UButton
         v-if="!own"
@@ -84,11 +84,11 @@ useWhenSignedIn(() => {
     </PageSection>
     <p v-else-if="history">No version is in use.</p>
     <PageSection v-if="history" title="Versions">
-      <ul class="divide-y divide-default">
+      <ul class="divide-y divide-default border-y border-default">
         <li
           v-for="v in history.versions"
           :key="v.version"
-          class="flex items-center gap-2 py-2.5 first:pt-0"
+          class="flex items-center gap-2 py-2 text-sm"
         >
           <ULink :to="skillPage(scope, name, `/versions/${v.version}`)">
             Version {{ v.version }}

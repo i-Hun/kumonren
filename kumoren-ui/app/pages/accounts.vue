@@ -32,7 +32,9 @@ useWhenSignedIn(advance)
   <ScrollPage title="Connecting your accounts">
     <ErrorNote v-if="problem" :text="problem" />
     <p v-else-if="provider">
-      <a :href="provider.address" class="underline underline-offset-4">{{ provider.server }}</a>
+      <a :href="provider.address" class="text-lead underline underline-offset-4">{{
+        provider.server
+      }}</a>
     </p>
     <p v-else role="status">Loading…</p>
     <UButton v-if="problem || provider" to="/app/accounts" external>
