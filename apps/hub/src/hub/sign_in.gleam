@@ -267,6 +267,8 @@ fn begin_grant(request: Request, ctx: Context) -> Response {
     background.grant_url,
   )
   |> result.lazy_unwrap(fn() { wisp.redirect("/background") })
+  // The way back ends at the first page.
+  |> connect_run.clear(request, ctx)
 }
 
 /// The person is signed in, whatever became of the grant.

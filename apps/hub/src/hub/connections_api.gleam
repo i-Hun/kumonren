@@ -110,6 +110,7 @@ pub fn finish(request: Request, context: Context, server: String) -> Response {
     let code = list.key_find(query, "code") |> option.from_result
     Ok(#(attempt, state, code))
   }
+  let run = connect_run.read(request, context)
   let ended = case returned {
     Error(Nil) -> Ok("attempt_refused")
     Ok(#(_, _, None)) -> {
@@ -118,7 +119,11 @@ pub fn finish(request: Request, context: Context, server: String) -> Response {
       Ok("provider_refused")
     }
     Ok(#(attempt, state, Some(code))) ->
-      exchange(context, server, visit.person, #(attempt, state, code))
+      exchange(context, server, visit.person, result.is_error(run), #(
+        attempt,
+        state,
+        code,
+      ))
   }
   let result = case ended {
     Ok(result) -> result
@@ -128,7 +133,7 @@ pub fn finish(request: Request, context: Context, server: String) -> Response {
       "failed"
     }
   }
-  let next = case connect_run.read(request, context) {
+  let next = case run {
     Ok(_) -> connect_run.path
     Error(Nil) -> "/app/connections?result=" <> result
   }
@@ -152,6 +157,7 @@ fn exchange(
   context: Context,
   server: String,
   person: Person,
+  chosen: Bool,
   returned: #(String, String, String),
 ) -> Result(String, storage.Failure) {
   case context.mcp {
@@ -164,6 +170,7 @@ fn exchange(
         server,
         person.id,
         callback <> server,
+        chosen,
         returned,
       ))
       // Whoever was shut out while the provider answered keeps no key.

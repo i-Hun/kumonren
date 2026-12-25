@@ -2,6 +2,7 @@
 
 import audit
 import gleam/dict
+import gleam/erlang/process
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
@@ -128,6 +129,44 @@ pub fn each_person_has_a_key_of_their_own_test() -> Nil {
   let assert Ok(many) = mcp_hub.person_keys.forget_all(db)
   assert many >= 1
   assert keys.connected(bob) == Ok([])
+}
+
+/// A new key and a disconnect at the same moment: one of them comes last, and there
+/// is never a key of a server that the person left.
+pub fn a_key_and_a_disconnect_wait_for_each_other_test() -> Nil {
+  use _, db <- support.with_store
+  let catalog = mcp_hub.catalog(db)
+  let secret = catalog_support.vault()
+  let keys = mcp_hub.keys(db, secret, mcp_hub.ask_provider)
+  let name = support.fresh_name()
+  let assert Ok(_) =
+    catalog_support.personal(catalog_support.crm)
+    |> mcp_hub.publish_server(catalog, "installation", name, _, person: "ada")
+  let url = "https://crm.example/mcp"
+  use _ <- list.each(list.repeat(Nil, 40))
+  let person = support.fresh_name()
+  let owner = vault.Person(person)
+  let assert Ok(sealed) =
+    vault.seal(secret, name, owner, vault.personal_header, url, "one")
+  let entry = Entry(name:, scope: "installation")
+  let done = process.new_subject()
+  process.spawn(fn() {
+    process.send(done, keys.keep(sealed, None, entry, person))
+  })
+  process.spawn(fn() {
+    let ended = mcp_hub.person_keys.disconnect(db, name, person)
+    process.send(
+      done,
+      ended
+        |> result.replace(Nil)
+        |> result.replace_error(ports.StoreUnavailable),
+    )
+  })
+  assert process.receive(done, 5000) == Ok(Ok(Nil))
+  assert process.receive(done, 5000) == Ok(Ok(Nil))
+  let assert Ok(connected) = keys.connected(person)
+  let assert Ok(left) = keys.left(person)
+  assert list.is_empty(connected) != list.is_empty(left)
 }
 
 /// Of all calls at one moment only one asks the provider for the next key.

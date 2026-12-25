@@ -95,7 +95,15 @@ fn location(response: Response) -> String {
 }
 
 fn sign_in(context: Context, begin: String) -> #(String, Cookies) {
-  let #(led, cookies) = open(context, dict.new(), begin)
+  sign_in_again(context, dict.new(), begin)
+}
+
+fn sign_in_again(
+  context: Context,
+  cookies: Cookies,
+  begin: String,
+) -> #(String, Cookies) {
+  let #(led, cookies) = open(context, cookies, begin)
   let assert Ok(#("", state)) =
     string.split_once(location(led), company_people.sign_in_page)
   let #(back, cookies) =
@@ -174,7 +182,7 @@ pub fn a_server_that_fails_keeps_nobody_out_test() -> Nil {
   let #(page, cookies) = open(context, cookies, next)
   assert string.contains(
     simulate.read_body(page),
-    "<a href=\"/\">Go on without it</a>",
+    "<a href=\"/login/accounts\">Go on without it</a>",
   )
   let #(home, _) = open(context, cookies, "/")
   assert string.contains(simulate.read_body(home), "Signed in as Ann")
@@ -190,6 +198,40 @@ pub fn a_server_that_fails_keeps_nobody_out_test() -> Nil {
   let #(done, cookies) = open(context, cookies, location(back))
   assert location(done) == "/"
   assert connected(context, cookies) == [second]
+}
+
+/// The page of a provider was the end of the way, as when its settings are wrong.
+pub fn a_provider_that_kept_the_browser_has_no_turn_next_time_test() -> Nil {
+  use context, #(first, second, _) <- with_servers
+  let begin = "/login/company"
+  let #(next, cookies) = sign_in(context, begin)
+  let #(page, cookies) = open(context, cookies, next)
+  assert passes(page).0 == first
+  let #(next, cookies) = sign_in_again(context, cookies, begin)
+  let #(page, cookies) = open(context, cookies, next)
+  let #(server, state) = passes(page)
+  assert server == second
+  let #(back, cookies) =
+    open(context, cookies, return(server, state, "code=good"))
+  let #(done, cookies) = open(context, cookies, location(back))
+  assert location(done) == "/"
+  // Once: it may work again.
+  let #(next, cookies) = sign_in_again(context, cookies, begin)
+  let #(page, _) = open(context, cookies, next)
+  assert passes(page).0 == first
+}
+
+/// The person disconnects the server while its provider asks for a password.
+pub fn a_way_that_goes_on_brings_nothing_back_test() -> Nil {
+  use context, #(first, _, _) <- with_servers
+  let #(next, cookies) = sign_in(context, "/login/company")
+  let #(page, cookies) = open(context, cookies, next)
+  let #(server, state) = passes(page)
+  let #(_, cookies) = press(context, cookies, Delete, first)
+  let #(back, cookies) =
+    open(context, cookies, return(server, state, "code=good"))
+  assert location(back) == "/login/accounts"
+  assert connected(context, cookies) == []
 }
 
 /// Another site can lead a browser to any address of the hub.

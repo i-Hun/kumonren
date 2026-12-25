@@ -17,12 +17,17 @@ pub type Command {
     /// Those whose servers the person may use.
     scopes: List(String),
     person: String,
-    /// The servers that had their turn since the person signed in.
+    /// The servers that had their turn since the person signed in. One with a key
+    /// that holds needs none.
     tried: List(String),
     /// The address of a server is this and its name.
     callback: String,
   )
 }
+
+/// The names go into a cookie, and a browser takes only 4 KB. The next sign-in goes
+/// on with the others.
+const most = 30
 
 pub type Next {
   Next(server: String, attempt: Attempt, address: String, tried: List(String))
@@ -34,6 +39,7 @@ pub fn handle(
   command: Command,
   report: fn(String) -> Nil,
 ) -> Result(Option(Next), ports.StoreError) {
+  use <- bool.guard(list.length(command.tried) >= most, Ok(None))
   use left <- result.try(keys.left(command.person))
   let which = fn(entry: catalog.Entry) {
     list.contains(command.scopes, entry.scope)
@@ -49,33 +55,55 @@ pub fn handle(
       catalog.Personal(_) | catalog.Shared -> Error(Nil)
     }
   })
-  |> first(keys, command, _, command.tried)
+  |> first(
+    keys,
+    command,
+    _,
+    command.tried,
+    fn(name, url, person) { renewal.fresh(keys, name, url, person, 0) },
+    report,
+  )
 }
 
-/// A key that holds needs no browser. It is renewed here, and when the provider
+/// A key that holds needs no browser. `check` renews it, and when the provider
 /// takes it no more, as after the end of its last session, there is none.
 fn first(
   keys: ports.Keys,
   command: Command,
   waiting: List(#(String, Server, SignIn)),
   tried: List(String),
+  check: fn(String, String, String) -> Result(Nil, server_key.Refusal),
+  report: fn(String) -> Nil,
 ) -> Option(Next) {
   case waiting {
     [] -> None
     [#(name, server, provider), ..rest] -> {
-      let tried = [name, ..tried]
       let person = command.person
-      let wanted = case renewal.fresh(keys, name, server.url, person, 0) {
-        Error(server_key.NotConnected(_)) -> True
-        // Nobody can tell now. The person still has the button.
-        Ok(Nil) | Error(server_key.Store(_)) -> False
+      let on = fn(tried, check) {
+        first(keys, command, rest, tried, check, report)
       }
-      use <- bool.lazy_guard(!wanted, fn() { first(keys, command, rest, tried) })
-      let attempt = sign_in.new()
-      let back = command.callback <> name
-      let address =
-        sign_in.address(attempt, name, person, server.url, provider, back)
-      Some(Next(server: name, attempt:, address:, tried:))
+      let pass = fn() {
+        let attempt = sign_in.new()
+        let back = command.callback <> name
+        let address =
+          sign_in.address(attempt, name, person, server.url, provider, back)
+        Some(Next(server: name, attempt:, address:, tried: [name, ..tried]))
+      }
+      case check(name, server.url, person) {
+        Ok(Nil) -> on(tried, check)
+        Error(server_key.NotConnected(_)) -> pass()
+        // Such as a client that is not there any more. A new grant may help.
+        Error(server_key.Store(ports.StoreDefect(detail:))) -> {
+          report(detail)
+          pass()
+        }
+        // The provider is silent. The person waits for no other one: a key that is
+        // there counts as good.
+        Error(server_key.Store(ports.StoreUnavailable)) ->
+          on([name, ..tried], fn(name, url, person) {
+            server_key.grant(keys, name, url, person) |> result.replace(Nil)
+          })
+      }
     }
   }
 }

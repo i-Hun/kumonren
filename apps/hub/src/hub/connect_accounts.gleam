@@ -8,7 +8,7 @@ import gleam/http/response
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
-import hub/attempt_cookie.{type Home}
+import hub/attempt_cookie
 import hub/connect_run.{type Run, Run}
 import hub/connections_api
 import hub/context.{type Context, McpTools}
@@ -58,7 +58,7 @@ fn go_on(
   }
   case next {
     Ok(Some(next)) ->
-      passing(next.server, next.address, run.home)
+      passing(next.server, next.address)
       |> connections_api.keep(request, ctx, next.attempt)
       |> connect_run.keep(request, Run(..run, tried: next.tried))
     Ok(None) -> home(request, ctx, run)
@@ -75,16 +75,14 @@ fn home(request: Request, ctx: Context, run: Run) -> Response {
 }
 
 /// A page and not a redirect: browsers follow only some twenty redirects in a row.
-/// When a provider is down, the person can go on without it.
-fn passing(server: String, address: String, home: Home) -> Response {
+/// While a provider keeps the person waiting, they can go on without it.
+fn passing(server: String, address: String) -> Response {
   pages.page(
     "Connecting your accounts",
     [
       h.p([], [h.a([a.href(address)], [h.text(server)])]),
       h.p([], [
-        h.a([a.href(attempt_cookie.first_page(home))], [
-          h.text("Go on without it"),
-        ]),
+        h.a([a.href(connect_run.path)], [h.text("Go on without it")]),
       ]),
     ],
     200,

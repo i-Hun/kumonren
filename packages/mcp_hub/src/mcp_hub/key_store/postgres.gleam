@@ -84,6 +84,10 @@ fn keep(
 ) -> Result(Nil, ports.StoreError) {
   let Sealed(server:, owner:, header:, url:, bytes:) = sealed
   use tx <- storage.transaction(db, on_failure: store.failure)
+  use _ <- result.try(case owner {
+    vault.Everybody -> Ok(Nil)
+    vault.Person(id:) -> come_back(tx, server, id)
+  })
   let #(written, name) = case owner {
     vault.Everybody -> #(
       sql.keep_key(tx, server, header, url, bytes, person),
@@ -95,12 +99,18 @@ fn keep(
     )
   }
   use _ <- result.try(query(written))
-  use _ <- result.try(case owner {
-    vault.Everybody -> Ok(Nil)
-    vault.Person(id:) ->
-      query(sql.come_back(tx, server, id)) |> result.replace(Nil)
-  })
   records.changed(tx, name, audit.Person(person), entry)
+}
+
+/// First the row of a person who leaves: so this waits for a disconnect at the same
+/// moment, and that waits for this.
+fn come_back(
+  tx: pog.Connection,
+  server: String,
+  person: String,
+) -> Result(Nil, ports.StoreError) {
+  use _ <- result.try(query(sql.leave(tx, server, person)))
+  query(sql.come_back(tx, server, person)) |> result.replace(Nil)
 }
 
 /// No provider means a longer time, and the database counts in smaller numbers.

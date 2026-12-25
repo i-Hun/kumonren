@@ -1,7 +1,9 @@
 //// Which server a person passes after their sign-in, and which are left out.
 
+import gleam/erlang/process
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/result
 import gleam/string
 import mcp_hub
 import mcp_hub/catalog_support
@@ -106,21 +108,56 @@ fn with_key(
 }
 
 pub fn a_key_that_holds_needs_no_browser_test() -> Nil {
-  let skipped = Ok(Some(#("mail", ["mail", "crm"])))
   let renewed = "{\"access_token\":\"at-2\",\"token_type\":\"Bearer\"}"
-  list.each(
-    [
-      with_key(ports.Fresh, Error(ports.GrantOver)),
-      with_key(ports.Old, Ok(renewed)),
-      // Nobody knows whether it holds, and the person is not kept waiting.
-      with_key(ports.Old, Error(ports.ProviderSilent)),
-      with_key(ports.Asked, Error(ports.GrantOver)),
-    ],
-    fn(keys) {
-      assert next(both(), keys, []) == skipped
-    },
-  )
-  // The last session at the provider is over, and the key with it.
-  let over = with_key(ports.Old, Error(ports.GrantOver))
+  let to_mail = fn(age, answer) {
+    let assert Ok(Some(#("mail", tried))) =
+      next(both(), with_key(age, answer), [])
+    tried
+  }
+  assert to_mail(ports.Fresh, Error(ports.GrantOver)) == ["mail"]
+  assert to_mail(ports.Old, Ok(renewed)) == ["mail"]
+  // Nobody knows whether it holds. The person does not wait for it again.
+  assert to_mail(ports.Old, Error(ports.ProviderSilent)) == ["mail", "crm"]
+  assert to_mail(ports.Asked, Error(ports.GrantOver)) == ["mail", "crm"]
+  // The last session at the provider is over, or our client there is gone.
+  use answer <- list.each([
+    ports.GrantOver,
+    ports.ProviderBroken("status 401 invalid_client"),
+  ])
+  let over = with_key(ports.Old, Error(answer))
   assert next(both(), over, []) == Ok(Some(#("crm", ["crm"])))
+}
+
+/// More names would not fit into a cookie.
+pub fn a_sign_in_passes_a_limited_number_test() -> Nil {
+  let keys = catalog_support.keys(crm_url)
+  assert next(both(), keys, list.repeat("other", 29)) != Ok(None)
+  assert next(both(), keys, list.repeat("other", 30)) == Ok(None)
+}
+
+pub fn only_one_silent_provider_is_asked_test() -> Nil {
+  let asked = process.new_subject()
+  let keys = with_key(ports.Old, Error(ports.ProviderSilent))
+  let keys =
+    ports.Keys(
+      ..keys,
+      ask: fn(_, _) {
+        process.send(asked, Nil)
+        Error(ports.ProviderSilent)
+      },
+      find: fn(server, owner) {
+        let assert Ok(Some(sealed)) = keys.find("crm", owner)
+        let url = case server {
+          "mail" -> "http://mail:8080/mcp"
+          _ -> crm_url
+        }
+        let assert Ok(text) = vault.open(keys.vault, sealed)
+        vault.seal(keys.vault, server, owner, vault.personal_header, url, text)
+        |> result.replace_error(ports.StoreUnavailable)
+        |> result.map(Some)
+      },
+    )
+  assert next(both(), keys, []) == Ok(None)
+  assert process.receive(asked, 0) == Ok(Nil)
+  assert process.receive(asked, 0) == Error(Nil)
 }

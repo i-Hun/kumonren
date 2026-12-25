@@ -1,7 +1,7 @@
 //// After the sign-in of a company the hub connects a person to all servers that
 //// want a key of theirs, one after another. A signed cookie says that it is on the
-//// way, which servers were tried and where the browser goes in the end. Without
-//// the cookie nothing starts, so a link of another site cannot start it.
+//// way, which servers were tried and where the browser goes in the end. Only a
+//// sign-in sets it.
 
 import gleam/bool
 import gleam/list
@@ -20,6 +20,9 @@ const name = "kumoren_accounts"
 
 /// A person who left in the middle is not led on much later.
 const seconds = 600
+
+/// So long the browser remembers where it stopped.
+const remembered_seconds = 2_592_000
 
 pub type Run {
   Run(home: Home, tried: List(String))
@@ -44,7 +47,13 @@ pub fn begin(
   home: Home,
 ) -> Response {
   use <- bool.guard(!is_possible(ctx), response)
-  keep(response, request, Run(home:, tried: []))
+  // The last provider of a way without an end did not send the browser back. It
+  // may be broken, so it has no turn this time.
+  let tried = case cookies.signed(request, ctx, name) |> result.map(open) {
+    Ok(Run(tried: [last, ..], ..)) -> [last]
+    Ok(Run(tried: [], ..)) | Error(Nil) -> []
+  }
+  keep(response, request, Run(home:, tried:))
 }
 
 pub fn keep(response: Response, request: Request, run: Run) -> Response {
@@ -59,14 +68,23 @@ pub fn keep(response: Response, request: Request, run: Run) -> Response {
     True,
     name,
     attempt_cookie.stamp(value, seconds),
-    seconds,
+    remembered_seconds,
   )
 }
 
 pub fn read(request: Request, ctx: Context) -> Result(Run, Nil) {
-  use value <- result.map(
-    cookies.signed(request, ctx, name) |> result.try(attempt_cookie.unstamp),
-  )
+  cookies.signed(request, ctx, name)
+  |> result.try(attempt_cookie.unstamp)
+  |> result.map(parse)
+}
+
+/// Also one that is over.
+fn open(stamped: String) -> Run {
+  let value = string.split_once(stamped, ":") |> result.unwrap(#("", ""))
+  parse(value.1)
+}
+
+fn parse(value: String) -> Run {
   // No name of a server has a comma.
   let parts = string.split(value, ",")
   let home = case list.first(parts) {

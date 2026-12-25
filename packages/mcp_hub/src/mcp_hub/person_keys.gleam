@@ -41,8 +41,9 @@ pub type Operations {
       String,
       fn(String) -> Nil,
     ) -> Result(Option(Next), storage.Failure),
-    /// Ends it: scopes, server, person and address as before, then what the browser
-    /// brought back, which is the cookie, `state` and `code`. A word for the screen:
+    /// Ends it: scopes, server, person and address as before, whether the person
+    /// chose this server, then what the browser brought back, which is the cookie,
+    /// `state` and `code`. A word for the screen:
     /// `connected`, `attempt_refused`, `provider_refused` or `provider_silent`.
     finish: fn(
       ports.Catalog,
@@ -51,6 +52,7 @@ pub type Operations {
       String,
       String,
       String,
+      Bool,
       #(String, String, String),
     ) -> Result(String, storage.Failure),
     /// Whether this person, the last argument, had a key for this server.
@@ -120,6 +122,7 @@ fn finish(
   server: String,
   person: String,
   redirect_uri: String,
+  chosen: Bool,
   returned: #(String, String, String),
 ) -> Result(String, storage.Failure) {
   let #(cookie, state, code) = returned
@@ -129,6 +132,7 @@ fn finish(
       server:,
       person:,
       redirect_uri:,
+      chosen:,
       attempt: sign_in.from_text(cookie),
       state:,
       code:,

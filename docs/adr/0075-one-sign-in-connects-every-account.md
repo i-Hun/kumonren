@@ -10,8 +10,8 @@ With [ADR-0063](0063-keys-of-persons.md) a person presses "Connect" once for eac
 - This is the default. `"connect_at_sign_in": false` in the `key` of a server leaves it to the button.
 - Each server keeps its buttons. What a person disconnected stays so at later sign-ins until they connect it themselves.
 - A key that still holds needs no browser: the hub renews it during the sign-in. When its provider refuses, as after the end of the last session there, the browser goes once more.
-- Each step is a page that leads on by itself, because browsers stop after some twenty redirects in a row. It has a link to go on without the server. A refusal or an error leads to the next one, and the session begins before the first step, so no provider keeps a person out.
-- Only a sign-in starts it: a signed cookie, which a link of another site cannot set.
+- Each step is a page that leads on by itself, because browsers stop after some twenty redirects in a row. It has a link to go on without the server. A refusal leads to the next one, and the session begins before the first step, so no provider keeps a person out. One that did not send the browser back has no turn at the next sign-in.
+- Only a sign-in to the hub starts it.
 - Nothing knows about one product. A server whose own provider is the company's names it in its text, and gets a token of the company for this person and this client.
 
 ## What a provider needs
@@ -26,5 +26,6 @@ With [ADR-0063](0063-keys-of-persons.md) a person presses "Connect" once for eac
 - **Hidden frames:** sign-in pages refuse to be framed, and browsers keep cookies of other sites out.
 
 ## Consequences
+- The key is that of whoever is signed in at the provider in this browser. Somebody who has the page of a GitLab administrator open gives the agent the key of that administrator, and nobody asks. So administrators keep such a session in another browser. GitLab tells us no name to compare: its key for MCP opens nothing else.
 - The first sign-in takes a moment longer with each server, a later one only when a key has ended.
 - A server published later is connected at the next sign-in, or with the button.
