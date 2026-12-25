@@ -75,6 +75,8 @@
 #     (docs/adr/0086-slack-direct-messages.md)
 #   KUMONREN_TELEGRAM_TOKEN   optional, without Mattermost and Slack: the token
 #     of the Telegram bot (docs/adr/0093-telegram-direct-messages.md)
+#   KUMONREN_DISCORD_TOKEN   optional, without the other chats: the token of
+#     the bot of a Discord application (docs/adr/0097-discord-direct-messages.md)
 #   KUMONREN_WHATSAPP_TOKEN, _PHONE_ID, _APP_SECRET, _VERIFY_TOKEN   optional,
 #     all four or none, without another chat; KUMONREN_WHATSAPP_TEMPLATE an
 #     approved template as name:language. Meta calls /webhooks/whatsapp

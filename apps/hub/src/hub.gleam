@@ -21,7 +21,7 @@ import hub/config.{type Config}
 import hub/context
 import hub/kept_objects
 import hub/maintenance
-import hub/mattermost/listeners
+import hub/mattermost/listener
 import hub/mattermost/poller
 import hub/mcp/gateway as mcp_gateway
 import hub/mcp/operator as mcp_operator
@@ -335,7 +335,7 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
         |> list.fold(gateway, _, supervisor.add)
         |> supervisor.add(mist.supervised(http))
         |> second_surface
-        |> listeners.add(db, config.mattermost)
+        |> listener.add(config.mattermost, db)
         // Keep serving HTTP when the company provider or background jobs restart.
         |> company
         |> supervisor.add(jobs.supervised(

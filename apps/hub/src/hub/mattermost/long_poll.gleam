@@ -45,7 +45,13 @@ pub fn start(
   })
   |> actor.on_message(fn(poll: Poll, _) {
     let call = fn() {
-      mattermost.telegram_poll(db, api, token, poll.offset, wait_seconds)
+      mattermost.telegram_poll(
+        db,
+        api:,
+        token:,
+        offset: poll.offset,
+        wait_seconds:,
+      )
     }
     case apart(call) {
       Ok(offset) -> {

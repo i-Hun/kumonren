@@ -6,7 +6,7 @@ Status: proposed 2026-12-26. For [#341](https://github.com/i-Hun/kumonren/issues
 A person should reach their personal agent from WhatsApp as from Mattermost ([ADR-0055](0055-mattermost-direct-messages.md)). Meta offers the WhatsApp Business Platform: its Cloud API sends, and what people write comes only as calls to an address of ours. A bot may write freely only within 24 hours of the last message of a person; later only a message template that Meta approved goes out. Unofficial clients are not used.
 
 ## Decision
-- WhatsApp is one more chat of the one bot of an installation, beside Mattermost, Slack and Telegram ([ADR-0093](0093-telegram-direct-messages.md)). All rules of ADR-0055 hold.
+- WhatsApp is one more chat of the one bot of an installation, beside Mattermost, Slack, Telegram and Discord ([ADR-0097](0097-discord-direct-messages.md)). All rules of ADR-0055 hold.
 - The hub takes `GET` and `POST` at `/webhooks/whatsapp`. A `POST` counts only with the signature of the app over its bytes (`X-Hub-Signature-256`). A message is stored before the call is answered; Meta repeats what was not, for up to seven days, and the id of a message makes a repeat harmless.
 - Only messages to the number of the bot that are not of a group are read.
 - An account is the id that WhatsApp gives a person for one business (`from_user_id`), so that a phone number that passes to somebody else does not carry the link with it. Where Meta sends no id, the number stands for it.

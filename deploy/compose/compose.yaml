@@ -136,6 +136,8 @@ services:
       KUMONREN_SLACK_BOT_TOKEN: ${KUMONREN_SLACK_BOT_TOKEN:-}
       # Or the bot of Telegram, with the token that BotFather gave.
       KUMONREN_TELEGRAM_TOKEN: ${KUMONREN_TELEGRAM_TOKEN:-}
+      # Or the bot of Discord, with the token of the bot of an application.
+      KUMONREN_DISCORD_TOKEN: ${KUMONREN_DISCORD_TOKEN:-}
       # Or the bot of WhatsApp: all four, and an approved template if there is one.
       KUMONREN_WHATSAPP_TOKEN: ${KUMONREN_WHATSAPP_TOKEN:-}
       KUMONREN_WHATSAPP_PHONE_ID: ${KUMONREN_WHATSAPP_PHONE_ID:-}

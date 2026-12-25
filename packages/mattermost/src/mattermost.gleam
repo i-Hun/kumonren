@@ -1,16 +1,16 @@
-//// A chat as a surface of the personal agent, Mattermost, Slack, Telegram or
-//// WhatsApp: its API, the links of accounts to people and the posts that were
-//// handled. The words of Mattermost name the parts for all.
+//// A chat as a surface of the personal agent, Mattermost, Slack, Telegram,
+//// Discord or WhatsApp: its API, the links to people and the handled posts.
+//// The words of Mattermost name the parts for all.
 
 import gleam/bit_array
-import gleam/dynamic/decode
-import gleam/int
 import gleam/list
-import gleam/option.{type Option, None}
+import gleam/option.{type Option}
 import gleam/result
 import gleam/string
 import mattermost/accounts/handler as accounts
 import mattermost/delivered
+import mattermost/discord/session
+import mattermost/discord/web as discord_web
 import mattermost/listing
 import mattermost/ports
 import mattermost/rest
@@ -18,7 +18,7 @@ import mattermost/restored/postgres as restored_postgres
 import mattermost/since_restore
 import mattermost/slack/receive
 import mattermost/slack/web as slack_web
-import mattermost/stores
+import mattermost/store
 import mattermost/surface
 import mattermost/telegram/receive as telegram_receive
 import mattermost/telegram/web as telegram_web
@@ -67,6 +67,8 @@ pub const on_slack = surface.Slack
 
 pub const on_telegram = surface.Telegram
 
+pub const on_discord = surface.Discord
+
 pub const on_whatsapp = surface.WhatsApp
 
 pub const surface_name = surface.name
@@ -81,7 +83,7 @@ pub const code_block = surface.code_block
 
 /// Of a link code the tables hold only the digest.
 pub fn postgres(db: pog.Connection) -> Store {
-  stores.postgres(db)
+  store.postgres(db)
 }
 
 /// A one-time code for this person. It replaces their open one.
@@ -108,97 +110,40 @@ pub fn link(
 }
 
 /// `None` for an account that nobody linked.
-pub fn person_of(
-  store: Store,
-  user_id: String,
-) -> Result(Option(String), Failure) {
-  store.person_of(user_id)
-}
+pub const person_of = store.person_of
 
 /// Also drops the open code of the person.
-pub fn unlink(store: Store, person_id: String) -> Result(Nil, Failure) {
-  store.unlink(person_id)
-}
+pub const unlink = store.unlink
 
 /// Whether the post was seen before, with or without a result.
-pub fn is_handled(store: Store, post_id: String) -> Result(Bool, Failure) {
-  store.is_handled(post_id)
-}
+pub const is_handled = store.is_handled
 
-/// Keeps a post that has no result to wait for.
-pub fn handled(
-  store: Store,
-  post_id: String,
-  channel_id: String,
-  user_id: String,
-) -> Result(Nil, Failure) {
-  store.handled(post_id, channel_id, user_id)
-}
+/// Keeps a post that has no result to wait for: post, channel and account.
+pub const handled = store.handled
 
-/// Keeps a post that became the message `sequence` of a session.
-pub fn accepted(
-  store: Store,
-  post_id: String,
-  channel_id: String,
-  user_id: String,
-  person_id: String,
-  session_id: String,
-  sequence: Int,
-) -> Result(Nil, Failure) {
-  store.accepted(ports.Message(
-    post_id:,
-    channel_id:,
-    user_id:,
-    person_id:,
-    session_id:,
-    sequence:,
-    card: None,
-  ))
-}
+/// Keeps a post that became the message `sequence` of a session: post, channel,
+/// account, person, session and sequence.
+pub const accepted = store.accepted
 
 /// Messages whose result was not delivered yet, the oldest first.
-pub fn pending(store: Store) -> Result(List(Message), Failure) {
-  store.pending()
-}
+pub const pending = store.pending
 
-/// Posts whose last card has an approval id that begins with `prefix`.
-pub fn cards(
-  store: Store,
-  user_id: String,
-  channel_id: String,
-  prefix: String,
-) -> Result(List(Message), Failure) {
-  store.cards(user_id, channel_id, prefix)
-}
+/// Posts of an account in a channel whose last card has an approval id that
+/// begins with this.
+pub const cards = store.cards
 
 /// Nothing is left to deliver for this post.
-pub fn done(store: Store, post_id: String) -> Result(Nil, Failure) {
-  store.done(post_id)
-}
+pub const done = store.done
 
-/// Keeps which question the person saw last for this post.
-pub fn card_sent(
-  store: Store,
-  post_id: String,
-  approval_id: String,
-  action_digest: String,
-) -> Result(Nil, Failure) {
-  store.card_sent(post_id, approval_id, action_digest)
-}
+/// Keeps which question the person saw last for this post: post, approval and
+/// digest of the action.
+pub const card_sent = store.card_sent
 
 /// Milliseconds, 0 for a new channel; never before `floor`.
-pub fn cursor(store: Store, channel_id: String) -> Result(Int, Failure) {
-  store.cursor(channel_id)
-}
+pub const cursor = store.cursor
 
 /// A cursor never goes back.
-pub fn move_cursor(
-  store: Store,
-  channel_id: String,
-  cursor_ms: Int,
-) -> Result(Nil, Failure) {
-  store.move_cursor(channel_id, cursor_ms)
-}
+pub const move_cursor = store.move_cursor
 
 /// Why the posts of a channel wait, `sign_in` or `no_answer`.
 pub type Reason =
@@ -225,13 +170,9 @@ pub fn hold(
   store.hold(channel_id, reason, seen_ms)
 }
 
-pub fn held(store: Store, channel_id: String) -> Result(Option(Hold), Failure) {
-  store.held(channel_id)
-}
+pub const held = store.held
 
-pub fn release(store: Store, channel_id: String) -> Result(Nil, Failure) {
-  store.release(channel_id)
-}
+pub const release = store.release
 
 /// What `restored` did.
 pub type Restored {
@@ -387,18 +328,9 @@ pub fn http(url: String, token: String) -> Api {
   let base = url <> "/api/v4"
   Api(
     surface: surface.Mattermost,
-    me: fn() {
-      rest.read(base <> "/users/me", token, decode.at(["id"], decode.string))
-    },
-    channels: fn() {
-      rest.read(base <> "/users/me/channels", token, listing.channels(Channel))
-    },
-    posts: fn(channel_id, since) {
-      // The id goes into the address.
-      use id <- result.try(rest.identifier(channel_id))
-      let path = "/channels/" <> id <> "/posts?since=" <> int.to_string(since)
-      rest.read(base <> path, token, listing.posts(Post, File))
-    },
+    me: listing.me(base, token),
+    channels: listing.all(base, token, Channel),
+    posts: listing.since(base, token, Post, File),
     send: fn(channel_id, message, files) {
       rest.send(base, token, channel_id, message, ids(files))
     },
@@ -459,20 +391,69 @@ pub fn telegram(
     db,
     surface.Telegram,
     me: "telegram",
-    send: fn(chat, message, files) {
-      use _ <- result.try(telegram_web.send_message(api, token, chat, message))
-      use file <- list.try_each(files)
-      case file {
-        Held(name:, content:) ->
-          telegram_web.send_document(api, token, chat, name, content)
-        // Telegram gives no id before a file is shown.
-        Stored(id:) -> Error(rest.UnexpectedId(id))
-      }
-    },
+    send: one_by_one(
+      fn(chat, text) { telegram_web.send_message(api, token, chat, text) },
+      fn(chat, name, content) {
+        telegram_web.send_document(api, token, chat, name, content)
+      },
+    ),
     file: telegram_web.file(api, token, _),
     upload: fn(_, name, content) { Ok(Held(name:, content:)) },
   )
 }
+
+/// Where Discord is, and another place only for a stand-in of it in tests.
+pub type DiscordHosts =
+  discord_web.Hosts
+
+pub const discord_hosts = discord_web.discord
+
+/// Where a stand-in of Discord is. Its Gateway may be without TLS.
+pub const discord_stand_in = discord_web.stand_in
+
+/// The bot of Discord, with its token. The messages that it reads are those
+/// that `discord_hear` kept.
+pub fn discord(
+  db: pog.Connection,
+  hosts hosts: DiscordHosts,
+  token token: String,
+) -> Api {
+  delivering(
+    db,
+    surface.Discord,
+    me: "discord",
+    send: one_by_one(
+      fn(chat, text) { discord_web.send_message(hosts, token, chat, text) },
+      fn(chat, name, content) {
+        discord_web.send_file(hosts, token, chat, name, content)
+      },
+    ),
+    file: discord_web.file(hosts, token, _),
+    upload: fn(_, name, content) { Ok(Held(name:, content:)) },
+  )
+}
+
+/// What a client of Discord has to say about itself.
+pub const discord_user_agent = discord_web.user_agent
+
+/// What one connection to the Gateway leaves for the next.
+pub type DiscordSession =
+  session.Session
+
+pub const discord_session = session.new
+
+/// Where the next connection goes: back to its session, or to a new one.
+pub const discord_address = session.address
+
+/// Keeps what a frame brought and says what to do next.
+pub const discord_hear = since_restore.discord_hear
+
+/// The frame that says that the hub is there.
+pub const discord_beat = session.beat
+
+/// Reads what was written while no session held from the history of the channels
+/// that were written in before. The answer names the channels that failed.
+pub const discord_catch_up = since_restore.discord_catch_up
 
 pub const whatsapp_api = whatsapp_web.api
 
@@ -531,9 +512,18 @@ pub const whatsapp_not_sent = chats.of_person
 pub type NotPolled =
   telegram_receive.NotPolled
 
-/// Keeps what was written from `offset` on, waiting up to `wait_seconds`. The
-/// answer is the offset of the next call, which confirms all before it.
-pub const telegram_poll = since_restore.telegram_poll
+/// Waits up to `wait_seconds` for what was written from the update `offset` on
+/// and keeps it. The answer is the offset of the next call, which confirms all
+/// before it to Telegram.
+pub fn telegram_poll(
+  db: pog.Connection,
+  api api: String,
+  token token: String,
+  offset offset: Int,
+  wait_seconds wait_seconds: Int,
+) -> Result(Int, NotPolled) {
+  since_restore.telegram_poll(db, api, token, offset, wait_seconds)
+}
 
 /// A chat that delivers what people write. It is read from the database.
 fn delivering(
@@ -547,17 +537,29 @@ fn delivering(
   Api(
     surface:,
     me: fn() { Ok(me) },
-    channels: fn() {
-      delivered.direct(db, me, Channel) |> result.replace_error(rest.Unstored)
-    },
-    posts: fn(channel_id, _) {
-      delivered.posts(db, channel_id, Post, File)
-      |> result.replace_error(rest.Unstored)
-    },
+    channels: delivered.listed(db, me, Channel),
+    posts: delivered.posts(db, Post, File),
     send:,
     file:,
     upload:,
   )
+}
+
+/// Sends a text and then each file, for a chat that takes a file only with the
+/// message that shows it.
+fn one_by_one(
+  text: fn(String, String) -> Result(Nil, ApiFailure),
+  document: fn(String, String, BitArray) -> Result(Nil, ApiFailure),
+) -> fn(String, String, List(Upload)) -> Result(Nil, ApiFailure) {
+  fn(chat, message, files) {
+    use _ <- result.try(text(chat, message))
+    use file <- list.try_each(files)
+    case file {
+      Held(name:, content:) -> document(chat, name, content)
+      // Such a chat gives no id before a file is shown.
+      Stored(id:) -> Error(rest.UnexpectedId(id))
+    }
+  }
 }
 
 /// The ids of files that a chat holds.
