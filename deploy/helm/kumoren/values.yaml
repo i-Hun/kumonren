@@ -111,7 +111,7 @@ hub:
     # offline_access). See docs/adr/0022-background-start-check-and-revocation.md
     scopes: []
     # More parameters of the sign-in request, each as name=value. The values for
-    # the usual providers: docs/adr/0077-one-provider-and-what-it-is-asked.md
+    # the usual providers: docs/adr/0079-one-provider-and-what-it-is-asked.md
     params: []
     # A claim that the ID token of each person must carry, as name=value with a
     # text value. Without it everybody whom the provider signs in gets in.
