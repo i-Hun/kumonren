@@ -45,6 +45,15 @@ pub fn without_a_title_the_first_line_with_text_is_shown_test() -> Nil {
   assert title.of_message("a\u{0007}b") == "a b"
 }
 
+pub fn a_message_of_files_alone_is_called_by_the_first_name_test() -> Nil {
+  let line = "[attached file 0123: May, June.csv, 6 bytes]"
+  assert title.of_message(line <> "\n[attached file 4567: b.csv, 1 bytes]")
+    == "May, June.csv"
+  assert title.of_message("[attached file a draft]")
+    == "[attached file a draft]"
+  assert title.of_message("Read\n\n" <> line) == "Read"
+}
+
 pub fn a_long_first_line_is_cut_test() -> Nil {
   let fits = string.repeat("я", 80)
   assert title.of_message(fits) == fits

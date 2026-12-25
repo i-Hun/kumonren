@@ -31,7 +31,8 @@ pub fn text(title: Title) -> String {
   title.text
 }
 
-/// The first line of the message that shows something, or an ellipsis.
+/// The first line of the message that shows something, or an ellipsis. A
+/// message of files alone is called by the name of the first one.
 pub fn of_message(text: String) -> String {
   let line =
     string.to_utf_codepoints(text)
@@ -47,6 +48,7 @@ pub fn of_message(text: String) -> String {
     |> string.split(" ")
     |> list.filter(fn(word) { word != "" })
     |> string.join(" ")
+    |> file_name
   case line {
     "" -> ellipsis
     _ ->
@@ -57,6 +59,26 @@ pub fn of_message(text: String) -> String {
           |> string.append(ellipsis)
         False -> line
       }
+  }
+}
+
+/// The line that the hub writes for an attached file, or the line as it is.
+fn file_name(line: String) -> String {
+  case line {
+    "[attached file " <> rest ->
+      case string.split_once(rest, ": ") {
+        Ok(#(_, named)) ->
+          case list.reverse(string.split(named, ", ")) {
+            [size, ..name] ->
+              case string.ends_with(size, " bytes]") && name != [] {
+                True -> list.reverse(name) |> string.join(", ")
+                False -> line
+              }
+            [] -> line
+          }
+        Error(Nil) -> line
+      }
+    _ -> line
   }
 }
 
