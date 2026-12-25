@@ -218,6 +218,7 @@ pub fn a_restored_database_is_safe_to_run_test() -> Nil {
       <> "sign-in: 0 browser sessions ended, 0 people have to sign in again\n"
       <> "api keys: 0 revoked\n"
       <> "notifications: 0 addresses switched off\n"
+      <> "triggers: 0 paused\n"
       <> "approvals: 0 cancelled\n"
       <> "turns: 0 ended\n"
       <> "sandbox operations: 0 finished\n"

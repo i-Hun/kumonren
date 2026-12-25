@@ -58,9 +58,10 @@ It checks the backup, loads and migrates the database, makes it safe, restores o
 
 - Browser sessions, company sign-ins and background grants.
 - Tokens of the user, engine, launcher and turns; keys and addresses of programs.
+- Triggers: paused.
 - Open or unused approvals and every link and link code of the chat: link again.
 - Every MCP server: it is off, because it may have been switched off since. Look at its old text and key, then switch it on with `server on`. People connect their accounts again.
-- Unfinished turns and queued messages: they fail with `restored`. Nothing is sent again. Check what was done, then ask again.
+- Unfinished turns and queued messages: they fail with `restored`. Check what was done, then ask again.
 - Memory index: rebuilt.
 - Rights that the newer `rights.tsv` no longer holds. The restore gives no new ones.
 
