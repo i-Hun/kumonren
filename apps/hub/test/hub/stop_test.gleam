@@ -344,6 +344,7 @@ pub fn the_page_shows_a_stop_test() -> Nil {
         usage.TurnCost(0, 0),
         None,
         None,
+        None,
       ),
     ])
     |> simulate.read_body

@@ -10,11 +10,13 @@ import gleam/result
 import hub/approval_api
 import hub/context.{type Context}
 import hub/file_api
+import hub/mcp/free_call
 import hub/question_api
 import hub/reply
 import hub/steps.{type Trace}
 import hub/steps_json
 import hub/written_agent
+import mcp_calls
 import questions
 import sessions
 import storage
@@ -136,6 +138,8 @@ pub type Priced {
     cost: usage.TurnCost,
     card: Option(approval_api.Card),
     question: Option(questions.Question),
+    /// When its plan looks again (ADR-0070).
+    look: Option(String),
   )
 }
 
@@ -156,10 +160,11 @@ fn with_costs(
     Some(turn) -> dict.get(costs, turn.turn_id)
   }
   // Without requests a turn costs nothing.
-  Priced(entry, result.unwrap(cost, usage.TurnCost(0, 0)), None, None)
+  Priced(entry, result.unwrap(cost, usage.TurnCost(0, 0)), None, None, None)
 }
 
-/// What a waiting turn asks its person: to allow a call, or a question.
+/// What a waiting turn asks its person: to allow a call, or a question. Or when
+/// its plan looks again.
 fn with_card(context: Context, priced: Priced) -> Result(Priced, Response) {
   case priced.entry.turn {
     None -> Ok(priced)
@@ -170,9 +175,13 @@ fn with_card(context: Context, priced: Priced) -> Result(Priced, Response) {
             approval_api.card(context, turn_id)
             |> result.map_error(reply.approvals_failed),
           )
-          questions.open(context.db, turn_id)
-          |> result.map(fn(question) { Priced(..priced, card:, question:) })
-          |> result.map_error(question_api.failed)
+          use question <- result.try(
+            questions.open(context.db, turn_id)
+            |> result.map_error(question_api.failed),
+          )
+          mcp_calls.next_look(context.db, turn_id)
+          |> result.map(fn(look) { Priced(..priced, card:, question:, look:) })
+          |> result.map_error(free_call.refused)
         }
         sessions.Running
         | sessions.Stopping
@@ -208,13 +217,14 @@ fn session(
 }
 
 fn message(priced: Priced, traces: Dict(String, Trace)) -> json.Json {
-  let Priced(entry, spent, card, question) = priced
+  let Priced(entry, spent, card, question, look) = priced
   let asks =
     option.values([
       option.map(card, fn(card) { #("approval", approval_api.to_json(card)) }),
       option.map(question, fn(question) {
         #("question", question_api.card_json(question))
       }),
+      option.map(look, fn(time) { #("looks_again_at", json.string(time)) }),
     ])
   json.object([
     #("sequence", json.int(entry.sequence)),
