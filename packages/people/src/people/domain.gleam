@@ -8,14 +8,17 @@ import gleam/string
 /// The issuer of the one local user. A provider has an address instead.
 pub const local_issuer = "local"
 
+/// What the screen shows for the one local user.
 pub const local_name = "Local user"
 
 /// ADR-0022: a session ends after 30 minutes without a request and after ten
 /// hours, and the provider confirms the person every 15 minutes.
 pub const idle_limit = 1800
 
+/// Seconds that a session lives at most, however busy it is.
 pub const age_limit = 36_000
 
+/// Seconds that the word of the provider holds in a session.
 pub const confirm_limit = 900
 
 /// Without a browser nobody asks the provider, so its last word holds as long as
@@ -52,10 +55,17 @@ pub type Door {
   ApprovedOnly(but: Option(String))
 }
 
-pub fn enters_without_approval(door: Door, subject: String) -> Bool {
+/// The decision at sign-in for somebody not already admitted.
+pub type Admission {
+  Admit
+  RequireApproval
+}
+
+pub fn admission(door: Door, subject: String) -> Admission {
   case door {
-    Everybody -> True
-    ApprovedOnly(but:) -> but == Some(subject)
+    Everybody -> Admit
+    ApprovedOnly(but: Some(first)) if first == subject -> Admit
+    ApprovedOnly(..) -> RequireApproval
   }
 }
 
@@ -75,8 +85,15 @@ pub type Actor {
   Anonymous
 }
 
+/// `name` is only for the screen; `id` is what other modules keep.
 pub type Person {
   Person(id: String, issuer: String, subject: String, name: String)
+}
+
+/// What an administrator asks to do with an account.
+pub type Account {
+  Enabled
+  Disabled
 }
 
 /// A session as the database has it.
@@ -92,6 +109,7 @@ pub type Session {
   )
 }
 
+/// What a session is worth at this moment.
 pub type Verdict {
   Good
   /// The provider has to confirm the person before the next answer.

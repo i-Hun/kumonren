@@ -4,6 +4,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import sessions/decisions.{Current, TurnContent}
 import sessions/domain
+import sessions/stored_state
 
 fn content(
   state: domain.State,
@@ -19,10 +20,18 @@ fn content(
 }
 
 /// The turn is claimed for the second time.
-fn claimed(state: domain.State, live: Bool) -> Option(decisions.TurnContent) {
+fn claimed(
+  state: domain.State,
+  lease: decisions.Lease,
+) -> Option(decisions.TurnContent) {
   Some(content(
     state,
-    Some(Current(key: "worker-2", number: 2, live:, may_interrupt: True)),
+    Some(Current(
+      key: "worker-2",
+      number: 2,
+      lease:,
+      interruption: decisions.InTime,
+    )),
   ))
 }
 
@@ -67,22 +76,31 @@ pub fn claim_decisions_test() -> Nil {
   }
   assert decisions.decide_claim(None, unclaimed(domain.Running)) == write(1)
   // An expired turn is taken over with the next number.
-  assert decisions.decide_claim(None, claimed(domain.Running, False))
+  assert decisions.decide_claim(
+      None,
+      claimed(domain.Running, decisions.Expired),
+    )
     == write(3)
   assert decisions.decide_claim(None, None) == decisions.ClaimNothing
   // A retry only replays a live claim; it never starts a new lease.
-  assert decisions.decide_claim(claimed(domain.Running, True), None)
+  assert decisions.decide_claim(claimed(domain.Running, decisions.Live), None)
     == decisions.ClaimReplay("t-1", "s-1", "why?", 2)
-  assert decisions.decide_claim(claimed(domain.Running, False), None)
+  assert decisions.decide_claim(
+      claimed(domain.Running, decisions.Expired),
+      None,
+    )
     == decisions.ClaimRefuse(domain.ClaimFinished)
   // A turn that must not run waits for no engine.
-  assert decisions.decide_claim(None, claimed(domain.Stopping, False))
+  assert decisions.decide_claim(
+      None,
+      claimed(domain.Stopping, decisions.Expired),
+    )
     == decisions.ClaimNothing
   assert decisions.decide_claim(None, unclaimed(domain.Stopped))
     == decisions.ClaimNothing
   use state <- list.each([done, failed, domain.Stopping, domain.Stopped])
-  use live <- list.each([True, False])
-  assert decisions.decide_claim(claimed(state, live), None)
+  use lease <- list.each([decisions.Live, decisions.Expired])
+  assert decisions.decide_claim(claimed(state, lease), None)
     == decisions.ClaimRefuse(domain.ClaimFinished)
 }
 
@@ -92,25 +110,31 @@ pub fn complete_decisions_test() -> Nil {
   assert decisions.decide_complete(request, None) == refuse(domain.UnknownTurn)
   assert decisions.decide_complete(request, unclaimed(domain.Running))
     == refuse(domain.NotClaimed)
-  assert decisions.decide_complete(request, claimed(domain.Running, True))
+  assert decisions.decide_complete(
+      request,
+      claimed(domain.Running, decisions.Live),
+    )
     == decisions.CompleteWrite
-  assert decisions.decide_complete(request, claimed(domain.Running, False))
+  assert decisions.decide_complete(
+      request,
+      claimed(domain.Running, decisions.Expired),
+    )
     == refuse(domain.ClaimLost)
   // After the end the lease does not matter.
-  use live <- list.each([True, False])
-  assert decisions.decide_complete(request, claimed(done, live))
+  use lease <- list.each([decisions.Live, decisions.Expired])
+  assert decisions.decide_complete(request, claimed(done, lease))
     == decisions.CompleteReplay
   assert decisions.decide_complete(
       complete(2, "other", "draft"),
-      claimed(done, live),
+      claimed(done, lease),
     )
     == refuse(domain.TurnFinished)
   assert decisions.decide_complete(
       complete(2, "answer", "other"),
-      claimed(done, live),
+      claimed(done, lease),
     )
     == refuse(domain.TurnFinished)
-  assert decisions.decide_complete(request, claimed(failed, live))
+  assert decisions.decide_complete(request, claimed(failed, lease))
     == refuse(domain.TurnFinished)
 }
 
@@ -123,16 +147,19 @@ pub fn fail_decisions_test() -> Nil {
   // Such turns are left from the time when an unclaimed turn could fail.
   assert decisions.decide_fail(request, unclaimed(failed))
     == refuse(domain.NotClaimed)
-  assert decisions.decide_fail(request, claimed(domain.Running, True))
+  assert decisions.decide_fail(request, claimed(domain.Running, decisions.Live))
     == decisions.FailWrite
-  assert decisions.decide_fail(request, claimed(domain.Running, False))
+  assert decisions.decide_fail(
+      request,
+      claimed(domain.Running, decisions.Expired),
+    )
     == refuse(domain.ClaimLost)
-  use live <- list.each([True, False])
-  assert decisions.decide_fail(request, claimed(failed, live))
+  use lease <- list.each([decisions.Live, decisions.Expired])
+  assert decisions.decide_fail(request, claimed(failed, lease))
     == decisions.FailReplay
-  assert decisions.decide_fail(fail(2, "other"), claimed(failed, live))
+  assert decisions.decide_fail(fail(2, "other"), claimed(failed, lease))
     == refuse(domain.TurnFinished)
-  assert decisions.decide_fail(request, claimed(done, live))
+  assert decisions.decide_fail(request, claimed(done, lease))
     == refuse(domain.TurnFinished)
 }
 
@@ -141,12 +168,18 @@ pub fn renew_decisions_test() -> Nil {
   assert decisions.decide_renew(renew(2), None) == refuse(domain.UnknownTurn)
   assert decisions.decide_renew(renew(2), unclaimed(domain.Running))
     == refuse(domain.NotClaimed)
-  assert decisions.decide_renew(renew(2), claimed(domain.Running, True))
+  assert decisions.decide_renew(
+      renew(2),
+      claimed(domain.Running, decisions.Live),
+    )
     == decisions.RenewWrite
-  assert decisions.decide_renew(renew(2), claimed(domain.Running, False))
+  assert decisions.decide_renew(
+      renew(2),
+      claimed(domain.Running, decisions.Expired),
+    )
     == refuse(domain.ClaimLost)
   use state <- list.each([done, failed])
-  assert decisions.decide_renew(renew(2), claimed(state, True))
+  assert decisions.decide_renew(renew(2), claimed(state, decisions.Live))
     == refuse(domain.TurnFinished)
 }
 
@@ -160,8 +193,8 @@ pub fn another_number_has_lost_the_claim_in_every_state_test() -> Nil {
     done,
     failed,
   ])
-  use live <- list.each([True, False])
-  let turn = claimed(state, live)
+  use lease <- list.each([decisions.Live, decisions.Expired])
+  let turn = claimed(state, lease)
   assert decisions.decide_complete(complete(number, "answer", "draft"), turn)
     == decisions.CompleteRefuse(domain.ClaimLost)
   assert decisions.decide_fail(fail(number, "engine_crashed"), turn)
@@ -179,9 +212,9 @@ pub fn impossible_claims_are_defects_test() -> Nil {
       state_text: "running",
       claim_key:,
       claim_number:,
-      lease_live: False,
-      may_interrupt: False,
-      stop_requested: False,
+      lease: decisions.Expired,
+      interruption: decisions.TooLate,
+      stop: stored_state.NotRequested,
       failure_code: None,
       answer: None,
       private_draft: None,
@@ -189,7 +222,10 @@ pub fn impossible_claims_are_defects_test() -> Nil {
   }
   assert read(None, 0) == Ok(content(domain.Running, None))
   assert read(Some("k"), 1)
-    == Ok(content(domain.Running, Some(Current("k", 1, False, False))))
+    == Ok(content(
+      domain.Running,
+      Some(Current("k", 1, decisions.Expired, decisions.TooLate)),
+    ))
   let assert Error(_) = read(None, 1)
   let assert Error(_) = read(Some("k"), 0)
   Nil

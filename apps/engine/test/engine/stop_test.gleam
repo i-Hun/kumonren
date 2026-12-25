@@ -13,7 +13,7 @@ import gleam/option.{None}
 
 const claimed =
   hub_client.Turn(
-    sees_images: False,
+    vision: hub_client.TextOnly,
     agent: None,
     profile: model_profile.Guided,
     id: "t1",
@@ -38,12 +38,12 @@ type Seen {
   Seen(action: String, call: Call, by: Pid)
 }
 
-type Reply =
-  Result(#(Int, String), Nil)
-
 /// Keeps the journal, and replies to every other route and reports it.
-fn hub(calls: Subject(Seen), reply: fn(String) -> Reply) -> hub_client.Send {
-  let kept = fake_hub.start(fn(_, _) { Error(Nil) })
+fn hub(
+  calls: Subject(Seen),
+  reply: fn(String) -> fake_hub.Reply,
+) -> hub_client.Send {
+  let kept = fake_hub.start(fn(_, _) { fake_hub.no_reply })
   fn(call: Call) {
     case fake_hub.action(call) {
       "events" | "history" | "context" | "steering" -> kept.send(call)
@@ -66,9 +66,9 @@ fn actions(calls: List(Seen)) -> List(String) {
   list.map(calls, fn(seen) { seen.action })
 }
 
-fn for_a_minute() -> Reply {
+fn for_a_minute() -> fake_hub.Reply {
   process.sleep(60_000)
-  Error(Nil)
+  fake_hub.no_reply
 }
 
 /// Only an interrupted turn ends before the test gives up after five seconds.
@@ -137,7 +137,7 @@ pub fn a_turn_without_reports_may_be_stopped_too_test() -> Nil {
 /// The hub closes such a turn when the lease ends.
 pub fn a_stop_that_the_hub_does_not_confirm_test() -> Nil {
   use #(reply, end, times) <- list.each([
-    #(Error(Nil), turn.Unconfirmed, 3),
+    #(fake_hub.no_reply, turn.Unconfirmed, 3),
     #(Ok(#(503, "{\"error\":\"try_again\"}")), turn.Unconfirmed, 3),
     #(Ok(#(500, "{\"error\":\"internal\"}")), turn.Unconfirmed, 1),
     #(Ok(#(409, "{\"error\":\"claim_lost\"}")), turn.ClaimLost, 1),

@@ -9,10 +9,12 @@ import gleam/result
 import hub/record
 import pog
 import storage
+import webhooks
 
+/// Revocation, switching off notifications and recording the action go together.
 pub type Unrevoked {
   Keys(api_keys.Trouble)
-  Unrecorded(storage.Failure)
+  NotStored(storage.Failure)
 }
 
 /// In the transaction that shuts the person out. `by` is who the log names.
@@ -26,6 +28,9 @@ pub fn revoke_of(
     |> result.map_error(Keys),
   )
   use id <- list.try_each(revoked)
+  use Nil <- result.try(
+    webhooks.turn_off(tx, key_id: id) |> result.map_error(NotStored),
+  )
   let entry =
     record.action(
       by,
@@ -34,5 +39,5 @@ pub fn revoke_of(
       "key/" <> id,
       audit.Allowed,
     )
-  audit.record_action(tx, entry) |> result.map_error(Unrecorded)
+  audit.record_action(tx, entry) |> result.map_error(NotStored)
 }

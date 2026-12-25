@@ -14,6 +14,8 @@ import people.{type Visit}
 import rights
 import wisp.{type Response}
 
+/// The teams that the person may manage, and a form for a new one if they may
+/// create it.
 pub fn index(visit: Visit, management: rights.Management) -> Response {
   let teams = case management.teams {
     [] -> h.p([], [h.text("There is no team whose roles you may change.")])
@@ -25,8 +27,8 @@ pub fn index(visit: Visit, management: rights.Management) -> Response {
         }),
       )
   }
-  let create = case management.creates_teams {
-    True ->
+  let create = case management.team_creation {
+    rights.Permitted ->
       form(visit, "/teams", [
         h.label([], [
           h.text("New team (a-z, 0-9, hyphen) "),
@@ -34,11 +36,12 @@ pub fn index(visit: Visit, management: rights.Management) -> Response {
         ]),
         h.button([], [h.text("Create team")]),
       ])
-    False -> element.none()
+    rights.NotPermitted -> element.none()
   }
   pages.page("Teams", [teams, create, home()], 200)
 }
 
+/// The caller has checked that the person manages the team.
 pub fn team(
   visit: Visit,
   name: String,
@@ -178,6 +181,7 @@ pub fn not_found() -> Response {
   problem("Not found", "There is no such team.", 404)
 }
 
+/// Two people changed the same role, and this one was later.
 pub fn stale() -> Response {
   problem(
     "Nothing changed",
@@ -186,14 +190,17 @@ pub fn stale() -> Response {
   )
 }
 
+/// The name of a new team is taken.
 pub fn team_exists() -> Response {
   problem("Nothing changed", "There is a team with this name already.", 409)
 }
 
+/// `field` is the name of the value in the form.
 pub fn invalid(field: String) -> Response {
   problem("Nothing changed", "This value is not valid: " <> field <> ".", 422)
 }
 
+/// A role goes only to a person who can use it.
 pub fn not_active() -> Response {
   problem(
     "Nothing changed",
@@ -202,6 +209,7 @@ pub fn not_active() -> Response {
   )
 }
 
+/// The change may have been stored.
 pub fn no_answer() -> Response {
   problem(
     "No answer",

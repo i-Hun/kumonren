@@ -77,7 +77,7 @@ pub fn run_or(
     False -> otherwise()
     True ->
       case read(run, call) {
-        Error(message) -> agent_loop.errored(call.id, message)
+        Error(problem) -> agent_loop.errored(call.id, unread_to_string(problem))
         Ok(Asked(calls:, answers: path, in_order:)) -> {
           let batch = agent_loop.tool_call(id: call.id, name:, arguments: calls)
           case sending.request(send, turn, batch, whole: False) {
@@ -87,7 +87,7 @@ pub fn run_or(
             Ready(plan:) ->
               case make(send, turn, batch, in_order || plan) {
                 Ok(lines) -> save(run, call, path, lines)
-                Error(Nil) -> agent_loop.needs_human(call.id)
+                Error(NeedsPerson) -> agent_loop.needs_human(call.id)
               }
           }
         }
@@ -105,7 +105,29 @@ type Asked {
   )
 }
 
-fn read(run: Run, call: ToolCall) -> Result(Asked, String) {
+/// Why there are no calls to make.
+type Unread {
+  InvalidArguments(json.DecodeError)
+  /// The place of the file with the calls may be emptied.
+  NotLasting(path: String)
+  /// The place for the answers cannot be written, or the calls not be read.
+  SandboxFile(agent_loop.FileProblem)
+  NotText(path: String)
+}
+
+/// What to tell the model.
+fn unread_to_string(problem: Unread) -> String {
+  case problem {
+    InvalidArguments(_) -> "error: invalid arguments"
+    NotLasting(path:) ->
+      path <> " may be gone after a person has answered. Use another place"
+    SandboxFile(problem) ->
+      agent_loop.file_problem_to_string(problem) |> perhaps_begun
+    NotText(path:) -> perhaps_begun(path <> " is not UTF-8 text")
+  }
+}
+
+fn read(run: Run, call: ToolCall) -> Result(Asked, Unread) {
   let arguments = {
     use calls <- decode.field("calls", decode.string)
     use answers <- decode.field("answers", decode.string)
@@ -114,33 +136,31 @@ fn read(run: Run, call: ToolCall) -> Result(Asked, String) {
   }
   use #(calls, answers, in_order) <- result.try(
     json.parse(call.arguments, arguments)
-    |> result.replace_error("error: invalid arguments"),
+    |> result.map_error(InvalidArguments),
   )
   // It is read again when the person has answered.
   use <- bool.guard(
     string.starts_with(calls, "/tmp/"),
-    Error(
-      calls <> " may be gone after a person has answered. Use another place",
-    ),
+    Error(NotLasting(path: calls)),
   )
   // Nothing is sent whose answer has no place. This comes before the reading, so
   // one file for both has no calls.
   use _ <- result.try(
-    agent_loop.write_sandbox_file(run, answers, <<>>) |> perhaps_begun,
+    agent_loop.write_sandbox_file(run, answers, <<>>)
+    |> result.map_error(SandboxFile),
   )
   use content <- result.try(
-    agent_loop.read_sandbox_file(run, calls, file_limit) |> perhaps_begun,
+    agent_loop.read_sandbox_file(run, calls, file_limit)
+    |> result.map_error(SandboxFile),
   )
   bit_array.to_string(content)
   |> result.map(Asked(_, answers:, in_order:))
-  |> result.replace_error(calls <> " is not UTF-8 text")
-  |> perhaps_begun
+  |> result.replace_error(NotText(path: calls))
 }
 
 /// The list comes here again after a break or an answer of a person, and then
 /// the hub was not asked yet what it knows of its calls.
-fn perhaps_begun(read: Result(a, String)) -> Result(a, String) {
-  use problem <- result.map_error(read)
+fn perhaps_begun(problem: String) -> String {
   case agent_loop.sandbox_outcome_unknown(problem) {
     // It says so itself, and is known by its text.
     True -> problem
@@ -160,14 +180,19 @@ type Line {
   Unknown(json: String)
 }
 
-/// Makes the calls of the list. An error means that one of them needs a person
-/// after all: its tool began to ask a moment ago.
+/// A call of the list needs a person after all: its tool began to ask a moment
+/// ago.
+type NeedsPerson {
+  NeedsPerson
+}
+
+/// Makes the calls of the list.
 fn make(
   send: Send,
   turn: Turn,
   batch: ToolCall,
   in_order: Bool,
-) -> Result(List(Line), Nil) {
+) -> Result(List(Line), NeedsPerson) {
   let at_once = case in_order {
     True -> 1
     False -> at_once
@@ -212,7 +237,7 @@ fn together(
   send: Send,
   turn: Turn,
   calls: List(ToolCall),
-) -> Result(List(Line), Nil) {
+) -> Result(List(Line), NeedsPerson) {
   let answers = process.new_subject()
   let make_one = fn(call: ToolCall) {
     let answer = sending.request(send, turn, call, whole: True)
@@ -231,12 +256,12 @@ fn together(
 
 /// A program must not take a refusal for what the tool said. The hub writes the
 /// answer of a tool as JSON, and anything else as a plain text.
-fn line(answer: Answer) -> Result(Line, Nil) {
+fn line(answer: Answer) -> Result(Line, NeedsPerson) {
   let from_tool = fn(text, field) {
     json.parse(text, decode.at([field], decode.string)) |> result.is_ok
   }
   case answer {
-    Waiting -> Error(Nil)
+    Waiting -> Error(NeedsPerson)
     Ready(_) -> Ok(Unknown(error(sending.unknown_text)))
     Failed(message) -> Ok(Unknown(error(message)))
     Done(content) ->
@@ -306,7 +331,7 @@ fn save(
         call.id,
         made
           <> " The calls were made, so do not repeat those that change something. Their answers are not saved: "
-          <> problem,
+          <> agent_loop.file_problem_to_string(problem),
       )
   }
 }

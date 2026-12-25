@@ -2,7 +2,7 @@
 //// requests of the user and of the engine.
 
 import envoy
-import gleam/dict
+import gleam/dict.{type Dict}
 import gleam/dynamic/decode
 import gleam/erlang/process.{type Subject}
 import gleam/http
@@ -52,6 +52,8 @@ pub fn settings() -> List(#(String, String)) {
     #("KUMOREN_TURN_KEY", string.repeat("k", 32)),
     #("KUMOREN_MODEL", model),
     #("KUMOREN_MODEL_PROFILE", "free"),
+    // The level that asks the most: most tests are about its questions.
+    #("KUMOREN_AUTONOMY", "read"),
     #("KUMOREN_PRICE_VERSION", "test-1"),
     #("KUMOREN_INPUT_PRICE", "1000000"),
     #("KUMOREN_OUTPUT_PRICE", "2000000"),
@@ -73,7 +75,7 @@ pub fn settings() -> List(#(String, String)) {
 
 pub fn configuration() -> Config {
   let values = dict.from_list(settings())
-  let assert Ok(config) = config.read(dict.get(values, _))
+  let assert Ok(config) = config.read(reader(values))
   config
 }
 
@@ -117,6 +119,11 @@ pub fn database() -> pog.Connection {
 }
 
 /// Give the connection back when a test starts its own replicas.
+/// Reads the settings as the hub reads its environment.
+pub fn reader(settings: Dict(String, String)) -> fn(String) -> Option(String) {
+  fn(name) { dict.get(settings, name) |> option.from_result }
+}
+
 pub fn with_database(run: fn(pog.Connection) -> Nil) -> Nil {
   let started = start_database()
   run(started.data)
@@ -295,16 +302,16 @@ pub fn first_sessions(source: String) -> Int {
 /// Ends every turn that other tests left waiting, so the next claim gets a new
 /// one and no sandbox is busy with an old one.
 pub fn drain(context: Context) -> Nil {
-  drain_of(context.turns, False)
-  drain_of(context.turns, True)
+  drain_of(context.turns, sessions.without_sandboxes)
+  drain_of(context.turns, sessions.with_sandboxes)
 }
 
-fn drain_of(turns: sessions.TurnStore, sandboxed: Bool) -> Nil {
-  case sessions.claim_turn(turns, fresh("drain"), 900, sandboxed) {
+fn drain_of(turns: sessions.TurnStore, sandboxes: sessions.Sandboxes) -> Nil {
+  case sessions.claim_turn(turns, fresh("drain"), 900, sandboxes) {
     Ok(sessions.Claimed(turn_id:, claim_number:, ..)) -> {
       let assert Ok(_) =
         sessions.fail_turn(turns, turn_id:, claim_number:, code: "drained")
-      drain_of(turns, sandboxed)
+      drain_of(turns, sandboxes)
     }
     Ok(sessions.NothingToClaim) | Error(_) -> Nil
   }

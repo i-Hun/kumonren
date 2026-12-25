@@ -23,6 +23,7 @@ Every task has its own queue. Its key is the number of the period since 1970, UT
 | `maintenance_spent_images` | hour | Deletes the images of turns that are over ([ADR-0074](0074-images-leave-with-their-turn.md)) | A turn never starts again, and a second deletion finds nothing |
 | `maintenance_stray_objects` | hour | Deletes objects that had no record for a day ([ADR-0071](0071-large-bytes-in-s3.md)) | A record cannot take an object that is being deleted, and one that is gone may be deleted again |
 | `maintenance_copy_objects` | hour | After a change of the bucket: copies what only the old one has, in up to ten attempts. Fails while the bucket lacks an object | It copies what is missing and deletes nothing |
+| `maintenance_old_notices` | day | Deletes notifications of programs that are older than 30 days ([ADR-0067](0067-notifications-for-programs.md)) | They are tried only for a day |
 
 ### Looked at and not here
 

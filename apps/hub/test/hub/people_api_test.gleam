@@ -15,10 +15,12 @@ import hub/context.{type Context, Context}
 import hub/key_support
 import hub/openapi.{type Value, Flag, Operation, Text}
 import hub/support
+import hub/webhook_support
 import people
 import pog
 import rights
 import storage
+import webhooks
 import wisp.{type Request}
 import wisp/simulate
 
@@ -80,7 +82,7 @@ fn read(context: Context, browser: Browser) -> #(Int, String) {
 fn listed(context: Context, browser: Browser) -> List(Value) {
   let #(status, body) = read(context, browser)
   assert status == 200 as body
-  let assert Ok(people) =
+  let assert Some(people) =
     openapi.items(openapi.at(openapi.parse(body), ["people"]))
   people
 }
@@ -101,7 +103,7 @@ fn decide(
 /// The browser after a sign-in that went well.
 fn enter(context: Context, subject: String) -> Browser {
   let entered = api_session_support.through_provider(context, subject, "Zoe")
-  let assert Ok(cookie) = api_session_support.session_of(entered)
+  let assert Some(cookie) = api_session_support.session_of(entered)
   let #(status, body) = me(context, Browser(cookie, ""))
   assert status == 200
   Browser(cookie, support.text_of(body, "form_key"))
@@ -109,7 +111,7 @@ fn enter(context: Context, subject: String) -> Browser {
 
 fn is_refused(context: Context, subject: String) -> Bool {
   let answer = api_session_support.through_provider(context, subject, "Zoe")
-  answer.status == 403 && api_session_support.session_of(answer) == Error(Nil)
+  answer.status == 403 && api_session_support.session_of(answer) == None
 }
 
 fn is(person: Value, field: String, value: Value) -> Bool {
@@ -308,7 +310,7 @@ pub fn a_person_who_waits_has_no_way_in_test() -> Nil {
       api_session_support.fresh_subject(),
       "Zoe",
     )
-  assert api_session_support.session_of(answer) == Error(Nil)
+  assert api_session_support.session_of(answer) == None
   let browser = Browser(log.cookie(answer), "")
   assert me(context, browser) == unauthorized
   assert send(
@@ -323,9 +325,17 @@ pub fn whoever_is_shut_out_starts_nothing_with_a_key_of_theirs_test() -> Nil {
   use context, admin, _ <- with_company
   let #(_, _, zoe) = api_session_support.company(context, "Zoe")
   let key = key_support.key(context, zoe)
+  let assert Ok(_) =
+    webhooks.turn_on(
+      context.db,
+      webhook_support.settings("hooks.example.com"),
+      key_id: key.id,
+      url: webhook_support.url,
+    )
   assert key_support.say(context, key, "orders", "r-1").0 == 202
   let ended = key_support.problem("key_revoked", 401)
   assert decide(context, admin, zoe, False).0 == 200
+  assert webhooks.address(context.db, key_id: key.id) == Ok(None)
   assert key_support.say(context, key, "later", "r-2") == ended
   assert result.is_error(context.conversations.find(
     zoe,

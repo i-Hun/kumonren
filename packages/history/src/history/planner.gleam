@@ -15,6 +15,7 @@ import history/domain.{
 }
 import history/working_copy.{type Line, Line}
 
+/// What the model of this turn can take.
 pub type Limits {
   Limits(
     /// What the model accepts, without the tools and the room for its answer.
@@ -27,6 +28,7 @@ pub type Limits {
   )
 }
 
+/// The next request, or the summary that has to come before it.
 pub type Plan {
   Fits(messages: List(Message), tokens: Int)
   /// Summarise `source` within `summary_tokens`, record the text, at most
@@ -81,6 +83,7 @@ pub fn instruction_tokens(limit: Int) -> Int {
   int.min(limit / instruction_share, instruction_limit)
 }
 
+/// Whether anything could ever fit into these limits.
 pub fn check(limits: Limits) -> Result(Nil, domain.Invalid) {
   // Below eight tokens neither a message nor a summary has room.
   case
@@ -109,6 +112,7 @@ type Offer {
   )
 }
 
+/// The plan of a turn without earlier exchanges.
 pub fn plan(events: List(Recorded), limits: Limits) -> Plan {
   plan_session(events, limits, None, [])
 }
@@ -174,10 +178,10 @@ pub fn plan_session(
   use <- bool.guard(smallest > limit, TooLarge(smallest, limit))
   case compact(past, cuts, opening + steps, previous, limit, tokens) {
     Ok(#(cut, bytes)) -> summarize(past, cut, 0 - cut, bytes)
-    Error(Nil) ->
+    Error(NoCut) | Error(NothingFits) ->
       case compact(copy.rest, local, opening + previous, steps, limit, tokens) {
         Ok(#(cut, bytes)) -> summarize(copy.rest, cut, cut, bytes)
-        Error(Nil) -> TooLarge(total, limit)
+        Error(NoCut) | Error(NothingFits) -> TooLarge(total, limit)
       }
   }
 }
@@ -211,6 +215,14 @@ fn minimum(
   }
 }
 
+/// Why no part of the lines can become a summary.
+type NoSummary {
+  /// There is no safe place to cut.
+  NoCut
+  /// No summary fits into its request and makes the copy smaller.
+  NothingFits
+}
+
 fn compact(
   lines: List(Line),
   cuts: List(Int),
@@ -218,8 +230,8 @@ fn compact(
   size: Int,
   limit: Int,
   tokens: fn(List(Line)) -> Int,
-) -> Result(#(Int, Int), Nil) {
-  use <- bool.guard(cuts == [], Error(Nil))
+) -> Result(#(Int, Int), NoSummary) {
+  use <- bool.guard(cuts == [], Error(NoCut))
   // The summary message is the prefix, the text of the reserved size and the
   // room around the message.
   let prefix = estimate(User(working_copy.summary_prefix))
@@ -268,6 +280,7 @@ fn compact(
       })
       |> list.last
       |> result.map(fn(offer) { #(offer.through, step(offer)) })
+      |> result.replace_error(NothingFits)
   }
 }
 

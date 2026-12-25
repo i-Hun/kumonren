@@ -103,6 +103,9 @@ const texts: Record<string, string> = {
   too_many_keys: 'There are 50 keys that work already. Revoke one first.',
   invalid_days: 'A key works from 1 to 366 days.',
   invalid_limit: 'This limit is too small or too big.',
+  notifications_off: 'The operator has not switched notifications on.',
+  invalid_url: 'This is not a complete http or https address.',
+  host_not_listed: 'The operator has not allowed this host.',
   approval_stale: 'The question has changed. Read it again before you answer.',
 }
 

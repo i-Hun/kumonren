@@ -39,13 +39,13 @@ pub fn store(
         database.seconds(asking_limit),
         database.seconds(domain.confirm_limit),
       )
-      |> database.found
+      |> database.changed(yes: ports.ThisRequest, no: ports.AnotherRequest)
     },
     stop_asking: fn(id) { sql.stop_asking(db, id) |> database.done },
     confirm: fn(session, name) {
       let ports.NewSession(id:, refresh_token:) = session
       sql.confirm_session(db, id, option.unwrap(refresh_token, <<>>), name)
-      |> database.found
+      |> database.changed(yes: ports.Kept, no: ports.SessionGone)
     },
     refuse: fn(id) {
       use tx <- database.together(scope)
@@ -60,9 +60,9 @@ pub fn store(
       use tx <- database.together(scope)
       sign_out(tx, id)
     },
-    set_disabled: fn(person_id, disabled, by) {
+    set_account: fn(person_id, account, by) {
       use tx <- database.together(scope)
-      set_disabled(tx, person_id, disabled, by)
+      set_account(tx, person_id, account, by)
     },
     read_person: read_person(db, _),
     list_people: fn() { list_people(db) },
@@ -70,11 +70,15 @@ pub fn store(
   )
 }
 
-fn use_attempt(db: pog.Connection, id: String) -> Result(Bool, StoreError) {
+fn use_attempt(
+  db: pog.Connection,
+  id: String,
+) -> Result(ports.Return, StoreError) {
   // Twice the life of its cookie, so a row outlives every copy of the cookie.
   let old = database.seconds(2 * domain.attempt_limit)
   use _ <- result.try(sql.forget_attempts(db, old) |> database.done)
-  sql.use_attempt(db, id) |> database.found
+  sql.use_attempt(db, id)
+  |> database.changed(yes: ports.FirstReturn, no: ports.RepeatedReturn)
 }
 
 /// Sessions that are over and that no request will end any more.
@@ -96,9 +100,10 @@ fn start_session(
   person: ports.NewPerson,
   session: ports.NewSession,
 ) -> Result(ports.Start, StoreError) {
-  let ports.NewPerson(id:, issuer:, subject:, name:, admitted:) = person
+  let ports.NewPerson(id:, issuer:, subject:, name:, admission:) = person
   use saved <- result.try(
-    sql.save_person(tx, id, issuer, subject, name, admitted) |> database.query,
+    sql.save_person(tx, id, issuer, subject, name, admission == domain.Admit)
+    |> database.query,
   )
   case saved.rows {
     [row, ..] if row.admitted -> {
@@ -156,7 +161,7 @@ fn read_session(
           subject: row.subject,
           name: row.name,
         ),
-        standing: standing(row.disabled, row.admitted),
+        standing: standing(disabled: row.disabled, admitted: row.admitted),
         age: row.age,
         idle: row.idle,
         unconfirmed: row.unconfirmed,
@@ -227,26 +232,28 @@ fn sign_out(tx: pog.Connection, id: String) -> Result(Nil, StoreError) {
   |> result.replace(Nil)
 }
 
-fn set_disabled(
+fn set_account(
   tx: pog.Connection,
   person_id: String,
-  disabled: Bool,
+  account: domain.Account,
   by: domain.Actor,
-) -> Result(Bool, StoreError) {
+) -> Result(ports.AccountChange, StoreError) {
   use changed <- result.try(
-    sql.set_disabled(tx, person_id, disabled) |> database.found,
+    sql.set_disabled(tx, person_id, account == domain.Disabled)
+    |> database.found,
   )
   use <- bool.lazy_guard(!changed, fn() {
-    read_person(tx, person_id) |> result.map(option.is_some)
+    sql.read_person(tx, person_id)
+    |> database.changed(yes: ports.AccountUnchanged, no: ports.NoSuchPerson)
   })
   use _ <- result.try(sql.end_sessions_of(tx, person_id) |> database.done)
   use _ <- result.try(sql.forget_grant_of(tx, person_id) |> database.done)
-  let name = case disabled {
-    True -> "person.disabled"
-    False -> "person.enabled"
+  let name = case account {
+    domain.Disabled -> "person.disabled"
+    domain.Enabled -> "person.enabled"
   }
   database.record(tx, actor.to_audit(by), name, person_id, audit.Done)
-  |> result.replace(True)
+  |> result.replace(ports.AccountChanged)
 }
 
 fn read_person(
@@ -263,7 +270,7 @@ fn read_person(
           subject: row.subject,
           name: row.name,
         ),
-        standing: standing(row.disabled, row.admitted),
+        standing: standing(disabled: row.disabled, admitted: row.admitted),
         vouched: case row.refused {
           True -> None
           False -> Some(row.vouched)
@@ -284,7 +291,7 @@ fn list_people(db: pog.Connection) -> Result(List(ports.Known), StoreError) {
         subject: row.subject,
         name: row.name,
       ),
-      standing: standing(row.disabled, row.admitted),
+      standing: standing(disabled: row.disabled, admitted: row.admitted),
       vouched: case row.refused {
         True -> None
         False -> Some(row.vouched)

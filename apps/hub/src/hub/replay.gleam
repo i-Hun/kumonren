@@ -14,12 +14,15 @@ import gleam/result
 import gleam/string
 import history.{type Batch, CallStarted, ModelReply, Said, ToolResult}
 import hub/answer_note
+import hub/replay/divergence.{type Divergence, Divergence}
 import hub/replay/input
 import hub/replay/run.{type Step, Ask, Execute, Save}
 import models
 import pog
 import sessions
 
+/// A paid answer that was saved. `key` is the request id, `output` the text as
+/// the provider adapter wrote it.
 pub type Reply {
   Reply(key: String, model: String, output: String)
 }
@@ -29,26 +32,18 @@ pub type Reply {
 pub fn saved(
   db: pog.Connection,
   turn_id: String,
-) -> Result(run.Outcome, String) {
+) -> Result(run.Outcome, Divergence) {
   use terminal <- result.try(
     sessions.read_turn(db, turn_id:)
-    |> result.replace_error(run.difference(
-      0,
-      "saved turn",
-      "missing or unreadable",
-    )),
+    |> result.replace_error(Divergence(0, divergence.TurnNotRead)),
   )
   use batches <- result.try(
     history.read_batches(db, turn_id:)
-    |> result.replace_error(run.difference(
-      0,
-      "replay journal",
-      "missing, legacy or incomplete",
-    )),
+    |> result.replace_error(Divergence(0, divergence.JournalNotRead)),
   )
   use events <- result.try(
     audit.events(db, turn_id)
-    |> result.replace_error(run.difference(0, "model sends", "unreadable audit")),
+    |> result.replace_error(Divergence(0, divergence.SendsNotRead)),
   )
   let answers = models.postgres(db)
   let sent = list.filter(events, fn(row) { row.event.kind == "usage.sent" })
@@ -61,12 +56,7 @@ pub fn saved(
     })
   use replies <- result.try(
     list.try_map(sent, fn(row) {
-      let missing =
-        Error(run.difference(
-          row.sequence,
-          "paid answer",
-          "missing or unsupported",
-        ))
+      let missing = Error(Divergence(row.sequence, divergence.NoPaidAnswer))
       case dict.get(row.event.facts, "request_id") {
         Ok(audit.Code(id)) -> {
           let #(base, number) = place(id)
@@ -104,7 +94,7 @@ pub fn saved(
   )
   use lines <- result.try(
     answer_note.lines(db, turn_id)
-    |> result.replace_error(run.difference(0, "notes", "unreadable")),
+    |> result.replace_error(Divergence(0, divergence.NotesNotRead)),
   )
   let terminal = answer_note.as_the_engine_ended(terminal, lines)
   check(turn_id, batches, list.flatten(replies), terminal)
@@ -122,18 +112,19 @@ fn place(id: String) -> #(String, Int) {
   }
 }
 
+/// Runs the loop again over the saved batches and answers. It reads no database
+/// and sends nothing.
 pub fn check(
   turn_id: String,
   batches: List(Batch),
   replies: List(Reply),
   terminal: sessions.State,
-) -> Result(run.Outcome, String) {
+) -> Result(run.Outcome, Divergence) {
   use <- bool.guard(
     terminal != sessions.Stopped && !done(terminal),
-    Error(run.difference(0, "done or stopped", "unsupported turn state")),
+    Error(Divergence(0, divergence.TurnNotEnded)),
   )
-  let invalid =
-    Error(run.difference(0, "saved opening", "missing or unsupported"))
+  let invalid = Error(Divergence(0, divergence.NoOpening))
   case batches {
     [
       history.Batch(
@@ -148,15 +139,14 @@ pub fn check(
             agent_loop.system_message(system),
             agent_loop.user_message(user),
           ]
-          let source =
-            Source(turn_id <> "/model-", model, terminal == sessions.Stopped)
+          let source = Source(turn_id <> "/model-", model, terminal)
           use steps <- result.try(compile(source, rest, replies, [], 1, []))
           run.verify(opening, config, reports, steps, terminal)
         }
         Ok(input.Completion(..))
         | Ok(input.Reports(_))
         | Ok(input.Record)
-        | Error(Nil) -> invalid
+        | Error(_) -> invalid
       }
     _ -> invalid
   }
@@ -174,7 +164,7 @@ fn done(state: sessions.State) -> Bool {
 }
 
 type Source {
-  Source(prefix: String, model: String, stopped: Bool)
+  Source(prefix: String, model: String, terminal: sessions.State)
 }
 
 fn compile(
@@ -184,17 +174,12 @@ fn compile(
   calls: List(agent_loop.ToolCall),
   step: Int,
   acc: List(Step),
-) -> Result(List(Step), String) {
+) -> Result(List(Step), Divergence) {
   case batches, replies {
     [], [] -> Ok(list.reverse(acc))
-    [], _ -> Error(run.difference(step, "end", "unused model answer"))
+    [], _ -> Error(Divergence(step, divergence.AnswerLeft))
     [batch, ..rest], _ -> {
-      let invalid =
-        Error(run.difference(
-          step,
-          "supported batch",
-          "missing or invalid input",
-        ))
+      let invalid = Error(Divergence(step, divergence.UnknownBatch))
       case input.read(batch.replay) {
         Ok(input.Completion(number, maximum, finish)) ->
           case batch.events, replies {
@@ -203,18 +188,13 @@ fn compile(
               let key = source.prefix <> int.to_string(number)
               use <- bool.guard(
                 reply.key != key || reply.model != source.model,
-                Error(run.difference(
-                  step,
-                  "matching request id and model",
-                  "different paid answer",
-                )),
+                Error(Divergence(step, divergence.OtherAnswer)),
               )
               use completion <- result.try(
                 json.parse(reply.output, completion_decoder(finish))
-                |> result.replace_error(run.difference(
+                |> result.replace_error(Divergence(
                   step,
-                  "model output",
-                  "invalid answer",
+                  divergence.AnswerNotDecoded,
                 )),
               )
               use write <- result.try(save(batch.events, step + 1))
@@ -228,7 +208,7 @@ fn compile(
                 next,
               )
             }
-            _, [] -> Error(run.difference(step, "model answer", "none"))
+            _, [] -> Error(Divergence(step, divergence.NoAnswerLeft))
             _, _ -> invalid
           }
         Ok(input.Record) ->
@@ -239,17 +219,12 @@ fn compile(
                   case event {
                     CallStarted(id) ->
                       list.find(calls, fn(call) { call.id == id })
-                      |> result.replace_error(run.difference(
+                      |> result.replace_error(Divergence(
                         step,
-                        "known call",
-                        "unknown id",
+                        divergence.UnknownCall,
                       ))
                     Said(_) | history.Compacted(_) | history.CallHeld(_) ->
-                      Error(run.difference(
-                        step,
-                        "dispatch markers",
-                        "mixed batch",
-                      ))
+                      Error(Divergence(step, divergence.MixedBatch))
                   }
                 }),
               )
@@ -259,7 +234,7 @@ fn compile(
                   [],
                 )
               case rest {
-                [] if source.stopped ->
+                [] if source.terminal == sessions.Stopped ->
                   compile(source, [], replies, calls, step + 2, [
                     Execute(started, []),
                     markers,
@@ -275,7 +250,7 @@ fn compile(
                   let next = [write, Execute(started, reports), markers, ..acc]
                   compile(source, after, replies, calls, step + 3, next)
                 }
-                [] -> Error(run.difference(step + 1, "tool outcomes", "none"))
+                [] -> Error(Divergence(step + 1, divergence.NoToolOutcomes))
               }
             }
             // Refusals and skipped calls run no tool. A correction may follow
@@ -290,7 +265,7 @@ fn compile(
             | [history.CallHeld(_), ..]
             | [] -> invalid
           }
-        Ok(input.Opening(..)) | Ok(input.Reports(_)) | Error(Nil) -> invalid
+        Ok(input.Opening(..)) | Ok(input.Reports(_)) | Error(_) -> invalid
       }
     }
   }
@@ -304,7 +279,7 @@ fn call(saved: history.ToolCall) -> agent_loop.ToolCall {
   )
 }
 
-fn save(events: List(history.Event), step: Int) -> Result(Step, String) {
+fn save(events: List(history.Event), step: Int) -> Result(Step, Divergence) {
   use messages <- result.map(
     list.try_map(events, fn(event) {
       case event {
@@ -321,7 +296,7 @@ fn save(events: List(history.Event), step: Int) -> Result(Step, String) {
         | history.Compacted(_)
         | CallStarted(_)
         | history.CallHeld(_) ->
-          Error(run.difference(step, "journal message", "unsupported event"))
+          Error(Divergence(step, divergence.UnknownEvent))
       }
     }),
   )
@@ -332,13 +307,8 @@ fn tool_reports(
   calls: List(agent_loop.ToolCall),
   batch: Batch,
   step: Int,
-) -> Result(List(agent_loop.ToolReport), String) {
-  let invalid =
-    run.difference(
-      step,
-      "ordered tool reports",
-      "different or missing outcomes",
-    )
+) -> Result(List(agent_loop.ToolReport), Divergence) {
+  let invalid = Divergence(step, divergence.OtherReports)
   case input.read(batch.replay) {
     Ok(input.Reports(reports)) -> {
       let ids = list.map(calls, fn(call) { call.id })
@@ -375,7 +345,7 @@ fn tool_reports(
     Ok(input.Opening(..))
     | Ok(input.Completion(..))
     | Ok(input.Record)
-    | Error(Nil) -> Error(invalid)
+    | Error(_) -> Error(invalid)
   }
 }
 

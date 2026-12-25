@@ -15,14 +15,17 @@ import sessions/decisions
 import sessions/domain
 import sessions/ports.{type StoreError}
 import sessions/sql
+import sessions/stored_state
 import storage
 
+/// The error of the driver as one of this module.
 pub fn query(
   result: Result(value, pog.QueryError),
 ) -> Result(value, StoreError) {
   result.map_error(result, fn(error) { store_error(storage.failure(error)) })
 }
 
+/// For a query that always gives one row. Any other number is a defect.
 pub fn one(
   result: Result(pog.Returned(row), pog.QueryError),
   read: fn(row) -> value,
@@ -48,10 +51,12 @@ pub fn query_or(
   }
 }
 
+/// For a state of the database that should not exist.
 pub fn defect(detail: String) -> StoreError {
   ports.StoreDefect(detail)
 }
 
+/// A constraint is a defect here. Where it means a refusal, use `query_or`.
 pub fn store_error(failure: storage.Failure) -> StoreError {
   case failure {
     storage.Unavailable -> ports.StoreUnavailable
@@ -93,14 +98,30 @@ pub fn read_turn(
     state_text: row.state,
     claim_key: row.claim_key,
     claim_number: row.claim_number,
-    lease_live: row.lease_live,
-    may_interrupt: row.may_interrupt,
-    stop_requested: row.stop_requested,
+    lease: case row.lease_live {
+      True -> decisions.Live
+      False -> decisions.Expired
+    },
+    interruption: case row.may_interrupt {
+      True -> decisions.InTime
+      False -> decisions.TooLate
+    },
+    stop: stop(row.stop_requested),
     failure_code: row.failure_code,
     answer: row.answer,
     private_draft: row.private_draft,
   )
-  |> result.map_error(defect)
+  |> result.map_error(fn(error) {
+    defect(decisions.content_defect_to_string(error))
+  })
+}
+
+/// The column `stop_requested` as our type.
+pub fn stop(requested: Bool) -> stored_state.Stop {
+  case requested {
+    True -> stored_state.Requested
+    False -> stored_state.NotRequested
+  }
 }
 
 /// Records one audit event in the caller's transaction. The turn row must be
@@ -150,20 +171,51 @@ pub fn start_next(
   }
 }
 
+/// How a turn has ended.
+pub type Ending {
+  EndedDone
+  EndedFailed
+  EndedStopped
+}
+
+/// Hears that a turn has ended, in the transaction that ends it: its writes and
+/// the end are stored together or not at all. It gets the session and the turn.
+pub type Tell =
+  fn(pog.Connection, String, String, Ending) -> Result(Nil, storage.Failure)
+
+/// For whoever wants to hear nothing.
+pub fn tell_nobody(
+  _tx: pog.Connection,
+  _session_id: String,
+  _turn_id: String,
+  _ending: Ending,
+) -> Result(Nil, storage.Failure) {
+  Ok(Nil)
+}
+
 /// A terminal event and the next opening commit or roll back together.
 pub fn record_final(
   tx: pog.Connection,
+  tell: Tell,
   session_id: String,
   turn_id: String,
-  kind: String,
+  ending: Ending,
   facts: List(#(String, audit.Fact)),
 ) -> Result(Nil, StoreError) {
+  let kind = case ending {
+    EndedDone -> "turn.done"
+    EndedFailed -> "turn.failed"
+    EndedStopped -> "turn.stopped"
+  }
   use _ <- result.try(
     audit.record_final(
       tx,
       audit.Event(turn_id:, kind:, facts: dict.from_list(facts)),
     )
     |> result.map_error(store_error),
+  )
+  use _ <- result.try(
+    tell(tx, session_id, turn_id, ending) |> result.map_error(store_error),
   )
   start_next(tx, session_id, None) |> result.replace(Nil)
 }
@@ -188,6 +240,7 @@ pub type StoppedBy {
 /// Ends the turn as stopped. The turn row must be locked before this call.
 pub fn end_stopped(
   tx: pog.Connection,
+  tell: Tell,
   turn_id: String,
   by: StoppedBy,
 ) -> Result(Nil, StoreError) {
@@ -201,7 +254,7 @@ pub fn end_stopped(
     Lease -> "lease"
     Installation -> "installation"
   }
-  record_final(tx, session_id, turn_id, "turn.stopped", [
+  record_final(tx, tell, session_id, turn_id, EndedStopped, [
     #("by", audit.Code(by)),
   ])
 }
@@ -213,6 +266,7 @@ pub fn digest(text: String) -> String {
   |> string.lowercase
 }
 
+/// The size of the text as the audit events tell it.
 pub fn bytes(text: String) -> Int {
   bit_array.byte_size(bit_array.from_string(text))
 }

@@ -20,6 +20,7 @@ import wisp.{type Request, type Response}
 
 const target = "api"
 
+/// How a person signs in at this installation. It needs no sign-in.
 pub fn ways(_request: Request, context: Context) -> Response {
   let fields = case context.company {
     None -> [#("kind", json.string("token"))]
@@ -69,7 +70,8 @@ fn start(request: Request, context: Context) -> Response {
   }
 }
 
-/// `administrator` says whether the pages of an administrator are for them.
+/// The person, whether they administer the company, and the form key for their
+/// next request. Whoever comes with the token needs no form key.
 pub fn me(context: Context, caller: Caller) -> Response {
   let person = api_caller.person(caller)
   let form_key = case caller {

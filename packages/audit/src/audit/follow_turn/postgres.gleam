@@ -57,7 +57,9 @@ fn event(
         facts:,
         created_at: row.created_at,
       )
-      |> result.map_error(ports.JournalDefect)
+      |> result.map_error(fn(defect) {
+        ports.JournalDefect(domain.row_defect_to_string(defect))
+      })
     _, _, _ -> Error(ports.JournalDefect("an audit event without its columns"))
   }
 }

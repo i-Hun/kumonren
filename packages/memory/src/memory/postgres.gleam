@@ -11,6 +11,7 @@ import gleam/dict
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
+import gleam/string
 import memory/domain
 import memory/ports
 import memory/sql
@@ -19,21 +20,40 @@ import pog
 import rights
 import storage
 
+/// The error of the driver as one of this module.
 pub fn query(
   result: Result(value, pog.QueryError),
 ) -> Result(value, ports.StoreError) {
   result.map_error(result, fn(error) { store_error(storage.failure(error)) })
 }
 
+/// A constraint is a defect here. Expected conflicts are handled by the
+/// queries.
 pub fn store_error(failure: storage.Failure) -> ports.StoreError {
   case failure {
-    storage.Unavailable -> ports.StoreUnavailable
+    storage.Unavailable -> no_answer()
     storage.Constraint(name:) ->
       ports.StoreDefect(detail: "constraint " <> name)
     storage.Defect(detail:) -> ports.StoreDefect(detail:)
   }
 }
 
+/// The database did not say whether it did its work.
+pub fn no_answer() -> ports.StoreError {
+  ports.StoreUnavailable(detail: "no answer from the database")
+}
+
+/// The stage as its column holds it.
+pub fn stage(text: String) -> Result(domain.Stage, ports.StoreError) {
+  case text {
+    "empty" -> Ok(domain.Empty)
+    "filling" -> Ok(domain.Filling)
+    "ready" -> Ok(domain.Ready)
+    _ -> Error(ports.StoreDefect(detail: "unknown stage of the index"))
+  }
+}
+
+/// An `Error` rolls everything back.
 pub fn transaction(
   db: pog.Connection,
   run: fn(pog.Connection) -> Result(value, ports.StoreError),
@@ -41,6 +61,7 @@ pub fn transaction(
   storage.transaction(db, on_failure: store_error, run:)
 }
 
+/// The one answer for what does not exist and what the person may not see.
 pub fn not_found() -> ports.StoreError {
   ports.Refused(domain.NotFound)
 }
@@ -55,7 +76,7 @@ pub fn require_person(
   case people.is_active(people.in_transaction(db), person_id: person) {
     Ok(True) -> Ok(Nil)
     Ok(False) -> Error(not_found())
-    Error(people.TryAgain(..)) -> Error(ports.StoreUnavailable)
+    Error(people.TryAgain(..)) -> Error(no_answer())
     Error(people.Failed(detail:)) -> Error(ports.StoreDefect(detail:))
     Error(people.NotSignedIn)
     | Error(people.AttemptRefused)
@@ -84,21 +105,25 @@ pub fn require_member(
   |> result.map_error(rights_error)
 }
 
-/// Whether the rights let this person manage the team.
-pub fn manages(
+fn standing(
   db: pog.Connection,
   person: String,
   team: String,
-) -> Result(Bool, ports.StoreError) {
+) -> Result(domain.Standing, ports.StoreError) {
   rights.management(rights.in_transaction(db), person:)
-  |> result.map(fn(managed) { list.contains(managed.teams, team) })
+  |> result.map(fn(managed) {
+    case list.contains(managed.teams, team) {
+      True -> domain.Manager
+      False -> domain.PlainMember
+    }
+  })
   |> result.map_error(rights_error)
 }
 
 fn rights_error(refusal: rights.Refusal) -> ports.StoreError {
   case refusal {
     rights.NotFound | rights.Denied | rights.Invalid(_) -> not_found()
-    rights.TryAgain -> ports.StoreUnavailable
+    rights.TryAgain -> no_answer()
     rights.Failed(detail:) -> ports.StoreDefect(detail:)
     rights.TeamExists
     | rights.RoleChanged
@@ -128,8 +153,8 @@ pub fn lock_to_change(
       case found.rows {
         [] -> Error(not_found())
         [row, ..] -> {
-          use manages <- result.try(manages(tx, person, team))
-          domain.may_change(person, domain.Written(row.author), manages:)
+          use standing <- result.try(standing(tx, person, team))
+          domain.may_change(person, domain.Written(row.author), standing)
           |> result.map_error(ports.Refused)
           |> result.replace(row.text)
         }
@@ -138,6 +163,7 @@ pub fn lock_to_change(
   }
 }
 
+/// Holds a record of this person until the end of the transaction.
 pub fn lock_own(
   tx: pog.Connection,
   person: String,
@@ -147,6 +173,51 @@ pub fn lock_own(
   case found.rows {
     [] -> Error(not_found())
     [row, ..] -> Ok(row)
+  }
+}
+
+/// In the transaction of the change: `update_index` will bring the entry of this
+/// record in the index up to date.
+pub fn mark_changed(
+  tx: pog.Connection,
+  record_id: String,
+) -> Result(Nil, ports.StoreError) {
+  query(sql.mark_changed(tx, record_id)) |> result.replace(Nil)
+}
+
+/// The scope of a row. The table allows either a person or a team.
+pub fn owner(
+  person: option.Option(String),
+  team: option.Option(String),
+) -> Result(domain.Owner, ports.StoreError) {
+  case person, team {
+    Some(person), None -> Ok(domain.Personal(person))
+    None, Some("team/" <> name) -> Ok(domain.Team(name))
+    _, _ -> Error(ports.StoreDefect(detail: "record without one owner"))
+  }
+}
+
+/// The scopes whose records the person may read at this moment.
+pub fn scopes(
+  db: pog.Connection,
+  person: String,
+  where: domain.Where,
+) -> Result(List(String), ports.StoreError) {
+  case where {
+    domain.InTeam(name:) ->
+      require_member(db, person, name)
+      |> result.replace([domain.scope(domain.Team(name))])
+    domain.Everywhere -> {
+      use _ <- result.try(require_person(db, person))
+      use scopes <- result.map(
+        rights.scopes(rights.in_transaction(db), person:, action: rights.Use)
+        |> result.map_error(rights_error),
+      )
+      [
+        domain.scope(domain.Personal(person)),
+        ..list.filter(scopes, string.starts_with(_, "team/"))
+      ]
+    }
   }
 }
 
@@ -174,6 +245,7 @@ pub fn log(
   |> result.map_error(store_error)
 }
 
+/// What the action log says about the place of a record.
 pub fn place_facts(place: domain.Place) -> List(#(String, String)) {
   case place {
     Some(team) -> [#("team", "team/" <> team)]

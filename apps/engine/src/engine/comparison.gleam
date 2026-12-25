@@ -1,13 +1,14 @@
 //// The agent that compares two reports. It has no sandbox.
 
 import agent_loop.{type Task}
-import engine/assignment.{type Assignment, Assignment}
+import engine/assignment.{type Assignment, Assignment, InvalidReport}
 import engine/hub_client.{type Send, type Turn}
 import engine/sending
 import engine/tools
 import gleam/list
 import gleam/result
 
+/// Its answer is checked against the reports that the turn has read.
 pub fn assignment(send: Send, turn: Turn, task: Task) -> Assignment {
   Assignment(
     opening: agent_loop.report_messages(task),
@@ -25,7 +26,7 @@ pub fn assignment(send: Send, turn: Turn, task: Task) -> Assignment {
           private_draft: answer.draft,
         )
       })
-      |> result.map_error(agent_loop.refusal_code)
+      |> result.map_error(InvalidReport)
     },
   )
 }

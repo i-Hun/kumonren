@@ -46,7 +46,13 @@ pub fn shell(
   sandbox.Output(
     text: lines |> list.reverse |> string.join("\n"),
     exit_code:,
-    timed_out: timed_out == 1,
-    cut: cut == 1,
+    ending: case timed_out == 1 {
+      True -> sandbox.TimedOut
+      False -> sandbox.Exited
+    },
+    extent: case cut == 1 {
+      True -> sandbox.Cut
+      False -> sandbox.Whole
+    },
   )
 }

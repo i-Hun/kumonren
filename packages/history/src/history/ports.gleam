@@ -4,6 +4,7 @@
 import gleam/option.{type Option}
 import history/domain
 
+/// Why the store did not do a step.
 pub type StoreError {
   /// Not stored, or unknown. Safe to send again with the same request key.
   StoreUnavailable
@@ -14,6 +15,7 @@ pub type StoreError {
   StoreRefused(domain.Refusal)
 }
 
+/// The number of the event, whoever wrote it.
 pub type Receipt {
   /// The event is new.
   Added(sequence: Int)
@@ -21,6 +23,8 @@ pub type Receipt {
   AlreadyThere(sequence: Int)
 }
 
+/// `record` decides under the lock of the turn. The reading functions take no
+/// lock.
 pub type HistoryStore {
   HistoryStore(
     record: fn(domain.Entry) -> Result(Receipt, StoreError),

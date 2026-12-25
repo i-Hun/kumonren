@@ -7,7 +7,7 @@ import gleam/http/request.{type Request as HttpRequest, Request}
 import gleam/http/response
 import gleam/json
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/action_log_support as log
@@ -99,11 +99,12 @@ pub fn through_provider(
 }
 
 /// The header with the session that this answer gave, if it gave one.
-pub fn session_of(response: Response) -> Result(String, Nil) {
+pub fn session_of(response: Response) -> Option(String) {
   list.key_filter(response.headers, "set-cookie")
   |> list.find(string.starts_with(_, "__Host-kumoren="))
   |> result.try(string.split_once(_, ";"))
   |> result.map(fn(parts) { parts.0 })
+  |> option.from_result
 }
 
 /// A hub of a company, and somebody of it who has just signed in.

@@ -2,6 +2,7 @@
 
 import gleam/int
 import gleam/list
+import gleam/option.{None, Some}
 import gleam/string
 import skill_hub
 import skill_hub/agent
@@ -140,9 +141,9 @@ pub fn the_longest_scope_and_name_fit_test() -> Nil {
 
 pub fn only_the_file_of_an_agent_is_read_as_one_test() -> Nil {
   let assert Ok(#(_, agent)) = agent.read(fake.agent)
-  assert skill_hub.agent([skill_hub.File("AGENT.md", fake.agent)]) == Ok(agent)
-  assert skill_hub.agent([skill_hub.File("SKILL.md", fake.agent)]) == Error(Nil)
-  assert skill_hub.agent([skill_hub.File("AGENT.md", "No fields.")])
-    == Error(Nil)
-  assert skill_hub.agent([]) == Error(Nil)
+  assert skill_hub.agent([skill_hub.File("AGENT.md", fake.agent)])
+    == Some(agent)
+  assert skill_hub.agent([skill_hub.File("SKILL.md", fake.agent)]) == None
+  assert skill_hub.agent([skill_hub.File("AGENT.md", "No fields.")]) == None
+  assert skill_hub.agent([]) == None
 }

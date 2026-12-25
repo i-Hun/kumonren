@@ -18,7 +18,7 @@ fn read(
     ])
     |> dict.merge(dict.from_list(changes))
     |> dict.filter(fn(_, value) { value != "" })
-  config.read(dict.get(values, _))
+  config.read(fn(name) { dict.get(values, name) |> option.from_result })
 }
 
 pub fn defaults_test() -> Nil {

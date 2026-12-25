@@ -9,6 +9,7 @@ import rights/list_managed/sql
 import rights/ports
 import rights/postgres as shared
 
+/// Every team of the installation, by name.
 pub fn teams(
   db: pog.Connection,
 ) -> Result(List(domain.Scope), ports.StoreError) {

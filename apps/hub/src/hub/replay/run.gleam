@@ -4,18 +4,20 @@
 import agent_loop.{type Message, type ToolCall, type TurnEntry}
 import gleam/bool
 import gleam/erlang/process.{type Subject}
-import gleam/int
 import gleam/list
 import gleam/result
+import hub/replay/divergence.{type Divergence, Divergence}
 import hub/replay/ending
 import sessions
 
+/// What the saved turn did next, and what it got back.
 pub type Step {
   Ask(number: Int, maximum: Int, reply: agent_loop.Completion)
   Save(entries: List(TurnEntry), messages: List(Message))
   Execute(calls: List(ToolCall), reports: List(agent_loop.ToolReport))
 }
 
+/// `Interrupted` tells how many events matched before the turn was stopped.
 pub type Outcome {
   Finished
   Interrupted(position: Int)
@@ -27,37 +29,47 @@ type Cursor {
     position: Int,
     remaining: List(Step),
     messages: List(Message),
-    stopped: Bool,
-    corrected: Bool,
+    stop: ending.Stop,
+    correction: Correction,
   )
 }
 
-type Tape =
-  Subject(Result(Cursor, String))
-
-pub fn difference(step: Int, expected: String, actual: String) -> String {
-  "step "
-  <> int.to_string(step)
-  <> ": expected "
-  <> expected
-  <> "; actual "
-  <> actual
+/// Whether the run has taken a correction since it started or went on.
+type Correction {
+  Taken
+  NotTaken
 }
 
-fn wrong(cursor: Cursor, actual: String) -> String {
+/// What became of a batch that the run wants to save.
+type Recording {
+  Recorded
+  /// The saved turn was stopped here.
+  StoppedBefore
+}
+
+/// How the turn ended in the hub.
+type SavedEnd {
+  StoppedByPerson
+  EndedByItself
+}
+
+type Tape =
+  Subject(Result(Cursor, Divergence))
+
+fn wrong(cursor: Cursor, actual: divergence.Action) -> Divergence {
   let expected = case cursor.remaining {
-    [Ask(..), ..] -> "model request"
-    [Execute(..), ..] -> "dispatch"
-    [Save(..), ..] -> "journal write"
-    [] -> "end"
+    [Ask(..), ..] -> divergence.ModelRequest
+    [Execute(..), ..] -> divergence.Dispatch
+    [Save(..), ..] -> divergence.JournalWrite
+    [] -> divergence.End
   }
-  difference(cursor.step, expected, actual)
+  Divergence(cursor.step, divergence.OtherAction(expected:, actual:))
 }
 
 /// Keep the first error even if the loop tries to record after a bad dispatch.
 fn consume(
   tape: Tape,
-  next: fn(Cursor) -> Result(#(Cursor, a), String),
+  next: fn(Cursor) -> Result(#(Cursor, a), Divergence),
 ) -> Result(a, agent_loop.PortError) {
   case result.try(process.receive_forever(tape), next) {
     Ok(#(cursor, value)) -> {
@@ -77,54 +89,52 @@ fn next_request(
   request: agent_loop.ModelRequest,
 ) -> Result(
   #(Cursor, Result(agent_loop.Completion, agent_loop.PortError)),
-  String,
+  Divergence,
 ) {
   case cursor.remaining {
     [Ask(number, maximum, reply), ..rest] -> {
       let mismatch = fn(field) {
-        Error(difference(
-          cursor.step,
-          "saved request " <> field,
-          "different " <> field,
-        ))
+        Error(Divergence(cursor.step, divergence.OtherField(field)))
       }
       case request.number == number, request.max_output_tokens == maximum {
         False, _ ->
-          Error(difference(
+          Error(Divergence(
             cursor.step,
-            "request " <> int.to_string(number),
-            "request " <> int.to_string(request.number),
+            divergence.OtherNumber(expected: number, actual: request.number),
           ))
-        _, False -> mismatch("output limit")
+        _, False -> mismatch(divergence.OutputLimit)
         True, True -> {
-          use <- bool.guard(request.tools != config.tools, mismatch("tools"))
+          use <- bool.guard(
+            request.tools != config.tools,
+            mismatch(divergence.Tools),
+          )
           use <- bool.guard(
             request.messages != list.reverse(cursor.messages),
-            mismatch("messages"),
+            mismatch(divergence.Messages),
           )
           let next = Cursor(..cursor, step: cursor.step + 1, remaining: rest)
           Ok(#(next, Ok(reply)))
         }
       }
     }
-    [Save(..), ..] | [] if cursor.corrected ->
+    [Save(..), ..] | [] if cursor.correction == Taken ->
       Ok(#(cursor, Error(agent_loop.denied("resume"))))
-    _ -> Error(wrong(cursor, "model request"))
+    _ -> Error(wrong(cursor, divergence.ModelRequest))
   }
 }
 
-fn kind(entry: TurnEntry) -> String {
+fn kind(entry: TurnEntry) -> divergence.EntryKind {
   agent_loop.read_entry(
     entry,
     said: agent_loop.read_message(
       _,
-      system: fn(_) { "system" },
-      user: fn(_) { "user" },
-      assistant: fn(_, _, _) { "assistant" },
-      tool_result: fn(_, _, _) { "tool result" },
+      system: fn(_) { divergence.SystemMessage },
+      user: fn(_) { divergence.UserMessage },
+      assistant: fn(_, _, _) { divergence.AssistantMessage },
+      tool_result: fn(_, _, _) { divergence.ToolResult },
     ),
-    dispatched: fn(_) { "dispatch marker" },
-    held: fn(_) { "held call" },
+    dispatched: fn(_) { divergence.DispatchMarker },
+    held: fn(_) { divergence.HeldCall },
   )
 }
 
@@ -133,21 +143,24 @@ fn changed(
   position: Int,
   saved: List(TurnEntry),
   actual: List(TurnEntry),
-) -> String {
+) -> Divergence {
   case saved, actual {
     [a, ..before], [b, ..after] if a == b ->
       changed(step, position + 1, before, after)
     _, _ -> {
       let describe = fn(entries) {
         case entries {
-          [] -> "end of batch"
+          [] -> divergence.EndOfBatch
           [entry, ..] -> kind(entry)
         }
       }
-      difference(
+      Divergence(
         step,
-        "event " <> int.to_string(position + 1) <> " " <> describe(saved),
-        describe(actual) <> " (kind or content differs)",
+        divergence.OtherEntry(
+          event: position + 1,
+          expected: describe(saved),
+          actual: describe(actual),
+        ),
       )
     }
   }
@@ -179,21 +192,23 @@ fn record(
   tape: Tape,
   position: Int,
   entries: List(TurnEntry),
-  corrected: Bool,
+  correction: Correction,
 ) -> Result(Nil, agent_loop.PortError) {
   // A real engine cannot append after a stop. In particular, do not invent
   // results for pending calls just because the loop wants to close them.
   let stored = {
     use cursor <- consume(tape)
     case cursor.remaining {
-      [] if cursor.stopped -> Ok(#(cursor, False))
+      [] if cursor.stop == ending.Met -> Ok(#(cursor, StoppedBefore))
       [Save(saved, messages), ..rest] -> {
         use <- bool.guard(
           position != cursor.position,
-          Error(difference(
+          Error(Divergence(
             cursor.step,
-            "position " <> int.to_string(cursor.position),
-            "position " <> int.to_string(position),
+            divergence.OtherPosition(
+              expected: cursor.position,
+              actual: position,
+            ),
           )),
         )
         use <- bool.lazy_guard(entries != saved, fn() {
@@ -205,19 +220,19 @@ fn record(
             step: cursor.step + 1,
             position: position + list.length(saved),
             remaining: rest,
-            corrected:,
+            correction:,
             messages: list.fold(messages, cursor.messages, fn(acc, message) {
               [message, ..acc]
             }),
           )
-        Ok(#(updated, True))
+        Ok(#(updated, Recorded))
       }
-      _ -> Error(wrong(cursor, "journal write"))
+      _ -> Error(wrong(cursor, divergence.JournalWrite))
     }
   }
   case stored {
-    Ok(True) -> Ok(Nil)
-    Ok(False) -> Error(agent_loop.denied("turn_stopped"))
+    Ok(Recorded) -> Ok(Nil)
+    Ok(StoppedBefore) -> Error(agent_loop.denied("turn_stopped"))
     Error(error) -> Error(error)
   }
 }
@@ -225,7 +240,7 @@ fn record(
 fn execute(
   tape: Tape,
   calls: List(ToolCall),
-  stopping: Bool,
+  saved_end: SavedEnd,
 ) -> List(agent_loop.ToolReport) {
   let checked = {
     use cursor <- consume(tape)
@@ -233,19 +248,18 @@ fn execute(
       [Execute(saved, reports), ..rest] -> {
         use <- bool.guard(
           calls != saved,
-          Error(difference(
-            cursor.step,
-            "saved dispatch batch",
-            "different call identity or order",
-          )),
+          Error(Divergence(cursor.step, divergence.OtherCalls)),
         )
-        let stopped = stopping && rest == [] && reports == []
+        let stop = case saved_end, rest, reports {
+          StoppedByPerson, [], [] -> ending.Met
+          StoppedByPerson, _, _ | EndedByItself, _, _ -> ending.NotMet
+        }
         Ok(#(
-          Cursor(..cursor, step: cursor.step + 1, remaining: rest, stopped:),
+          Cursor(..cursor, step: cursor.step + 1, remaining: rest, stop:),
           reports,
         ))
       }
-      _ -> Error(wrong(cursor, "dispatch"))
+      _ -> Error(wrong(cursor, divergence.Dispatch))
     }
   }
   // execute has no error return; consume has already latched the divergence.
@@ -255,12 +269,12 @@ fn execute(
   }
 }
 
-fn control(tape: Tape, stopping: Bool) -> agent_loop.Control {
-  use <- bool.lazy_guard(!stopping, agent_loop.continue_turn)
+fn control(tape: Tape, saved_end: SavedEnd) -> agent_loop.Control {
+  use <- bool.lazy_guard(saved_end == EndedByItself, agent_loop.continue_turn)
   let action = {
     use cursor <- consume(tape)
     case cursor.remaining {
-      [] -> Ok(#(Cursor(..cursor, stopped: True), agent_loop.stop_turn()))
+      [] -> Ok(#(Cursor(..cursor, stop: ending.Met), agent_loop.stop_turn()))
       _ -> Ok(#(cursor, agent_loop.continue_turn()))
     }
   }
@@ -275,39 +289,53 @@ fn replay(
   ports: agent_loop.TurnPorts,
   config: agent_loop.TurnConfig,
   entries: List(TurnEntry),
-  stopping: Bool,
-) -> Result(#(agent_loop.TurnResult, Cursor), String) {
+  saved_end: SavedEnd,
+) -> Result(#(agent_loop.TurnResult, Cursor), Divergence) {
   let actual = agent_loop.run_turn(ports, config, entries)
   use cursor <- result.try(process.receive_forever(tape))
   // The limit can end the run before the model port sees the request.
   // Reset the flag on restart: only a new correction write can set it again.
-  let resume = case cursor.corrected && ending.may_resume(actual.end) {
+  let resume = case
+    cursor.correction == Taken && ending.may_resume(actual.end)
+  {
     True ->
       case cursor.remaining {
-        [] -> stopping
+        [] -> saved_end == StoppedByPerson
         [Save([_, ..] as saved, _), ..] ->
-          list.all(saved, fn(entry) { kind(entry) == "user" })
+          list.all(saved, fn(entry) { kind(entry) == divergence.UserMessage })
         _ -> False
       }
     False -> False
   }
   use <- bool.guard(!resume, Ok(#(actual, cursor)))
-  process.send(tape, Ok(Cursor(..cursor, corrected: False)))
-  replay(tape, ports, config, actual.entries, stopping)
+  process.send(tape, Ok(Cursor(..cursor, correction: NotTaken)))
+  replay(tape, ports, config, actual.entries, saved_end)
 }
 
+/// Runs the real turn loop with the saved steps in place of its ports, and
+/// gives the first difference.
 pub fn verify(
   opening: List(Message),
   config: agent_loop.TurnConfig,
   reports: List(String),
   steps: List(Step),
   terminal: sessions.State,
-) -> Result(Outcome, String) {
+) -> Result(Outcome, Divergence) {
   let tape = process.new_subject()
   let initial = list.map(opening, agent_loop.said)
-  let stopping = terminal == sessions.Stopped
+  let saved_end = case terminal == sessions.Stopped {
+    True -> StoppedByPerson
+    False -> EndedByItself
+  }
   let cursor =
-    Cursor(1, list.length(initial), steps, list.reverse(opening), False, False)
+    Cursor(
+      1,
+      list.length(initial),
+      steps,
+      list.reverse(opening),
+      ending.NotMet,
+      NotTaken,
+    )
   process.send(tape, Ok(cursor))
   let ports =
     agent_loop.turn_ports(
@@ -316,24 +344,27 @@ pub fn verify(
       },
       record: fn(position, entries, corrections) {
         case corrections {
-          [] -> record(tape, position, entries, False)
+          [] -> record(tape, position, entries, NotTaken)
           _ -> {
             let users =
               list.map(corrections, fn(message) {
                 agent_loop.said(agent_loop.user_message(message.1))
               })
-            record(tape, position, list.append(entries, users), True)
+            record(tape, position, list.append(entries, users), Taken)
           }
         }
       },
-      execute: execute(tape, _, stopping),
-      control: fn() { control(tape, stopping) },
+      execute: execute(tape, _, saved_end),
+      control: fn() { control(tape, saved_end) },
       steering: fn() { steering(tape) },
-      finish_batches: False,
+      steer_policy: agent_loop.skip_batches,
     )
-  let outcome = replay(tape, ports, config, initial, stopping)
+  let outcome = replay(tape, ports, config, initial, saved_end)
   use #(actual, cursor) <- result.try(outcome)
-  use <- bool.guard(cursor.remaining != [], Error(wrong(cursor, "end")))
+  use <- bool.guard(
+    cursor.remaining != [],
+    Error(wrong(cursor, divergence.End)),
+  )
   let saved =
     list.flat_map(steps, fn(step) {
       case step {
@@ -343,14 +374,13 @@ pub fn verify(
     })
   use <- bool.guard(
     actual.entries != list.append(initial, saved),
-    Error(difference(cursor.step, "saved journal", "different final journal")),
+    Error(Divergence(cursor.step, divergence.OtherJournal)),
   )
   let verdict =
-    ending.judge(terminal, actual.end, cursor.stopped, reports, actual.entries)
+    ending.judge(terminal, actual.end, cursor.stop, reports, actual.entries)
   case verdict {
     ending.SameAnswer -> Ok(Finished)
     ending.SameStop -> Ok(Interrupted(cursor.position))
-    ending.Differs(expected:, actual:) ->
-      Error(difference(cursor.step, expected, actual))
+    ending.Differs(cause) -> Error(Divergence(cursor.step, cause))
   }
 }

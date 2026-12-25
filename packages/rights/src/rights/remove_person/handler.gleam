@@ -4,10 +4,12 @@ import gleam/result
 import rights/domain
 import rights/ports
 
+/// `by` is who the record names.
 pub type Command {
   Command(member: String, by: String)
 }
 
+/// A person without a role is no error. It checks no right.
 pub fn handle(
   store: ports.Store,
   command: Command,

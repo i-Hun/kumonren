@@ -45,14 +45,14 @@ pub fn a_person_signs_in_test() -> Nil {
       fake.issuer,
       "subject-1",
       "Ada",
-      admitted: True,
+      admission: domain.Admit,
     )
   assert session.id == secret.digest(secret)
   // The database gets the refresh token only sealed.
   let assert Some(sealed) = session.refresh_token
   assert sealed != <<"refresh-1":utf8>>
   assert secret.unseal(secret, sealed) == Ok("refresh-1")
-  assert secret.unseal(secret.new(), sealed) == Error(Nil)
+  assert secret.unseal(secret.new(), sealed) == Error(secret.NotOpened)
 }
 
 pub fn a_foreign_state_goes_nowhere_test() -> Nil {
@@ -77,7 +77,7 @@ pub fn a_repeated_return_does_not_reach_the_provider_test() -> Nil {
   let store =
     ports.Store(..fake.store(calls), use_attempt: fn(id) {
       assert id == attempt.id(attempt)
-      Ok(False)
+      Ok(ports.RepeatedReturn)
     })
   assert handler.handle(
       store,
@@ -135,7 +135,7 @@ pub fn whoever_is_not_let_in_gets_no_session_test() -> Nil {
 
 /// The store writes the request either way and hears whether it lets them in.
 pub fn the_door_decides_who_needs_an_approval_test() -> Nil {
-  let admitted = fn(door) {
+  let admission = fn(door) {
     let calls = process.new_subject()
     let kept = process.new_subject()
     let attempt = attempt.new()
@@ -143,7 +143,7 @@ pub fn the_door_decides_who_needs_an_approval_test() -> Nil {
       ports.Store(
         ..fake.store(calls),
         start_session: fn(person: ports.NewPerson, _) {
-          process.send(kept, person.admitted)
+          process.send(kept, person.admission)
           Ok(ports.Waiting)
         },
       )
@@ -156,10 +156,11 @@ pub fn the_door_decides_who_needs_an_approval_test() -> Nil {
       )
     process.receive(kept, 0)
   }
-  assert admitted(domain.Everybody) == Ok(True)
-  assert admitted(domain.ApprovedOnly(None)) == Ok(False)
-  assert admitted(domain.ApprovedOnly(Some("subject-1"))) == Ok(True)
-  assert admitted(domain.ApprovedOnly(Some("subject-2"))) == Ok(False)
+  assert admission(domain.Everybody) == Ok(domain.Admit)
+  assert admission(domain.ApprovedOnly(None)) == Ok(domain.RequireApproval)
+  assert admission(domain.ApprovedOnly(Some("subject-1"))) == Ok(domain.Admit)
+  assert admission(domain.ApprovedOnly(Some("subject-2")))
+    == Ok(domain.RequireApproval)
 }
 
 /// Only a word about the person is a refusal. The rest is about the settings or

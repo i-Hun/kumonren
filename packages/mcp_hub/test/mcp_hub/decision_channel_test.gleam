@@ -10,6 +10,7 @@ import gleam/string
 import mcp_hub
 import mcp_hub/catalog_support
 import mcp_hub/certificates
+import mcp_hub/ports
 import protobuf
 import shellout
 
@@ -30,7 +31,7 @@ fn channel(
     certificate: files <> "/hub.crt",
     key: files <> "/hub.key",
     caller:,
-    approve: fn(_, _, _, _) { Ok(False) },
+    approve: fn(_, _, _, _) { Ok(ports.NotApproved) },
     report: fn(_) { Nil },
   )
 }

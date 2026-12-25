@@ -29,7 +29,7 @@ fn sign_in(ctx: Context, subject: String) -> Response {
 }
 
 fn has_session(response: Response) -> Bool {
-  api_session_support.session_of(response) |> result.is_ok
+  api_session_support.session_of(response) |> option.is_some
 }
 
 fn enters(response: Response) -> Bool {
@@ -75,7 +75,8 @@ pub fn a_person_without_an_approval_is_told_to_wait_test() -> Nil {
   let id = found(db, subject).person.id
   let assert Ok(text) = operator.run(db, operator.ListPeople)
   assert string.contains(text, id <> "  waiting  \"Ada\"")
-  let assert Error(_) = operator.run(db, operator.NameAdministrator(id))
+  let assert Error(reason) = operator.run(db, operator.NameAdministrator(id))
+  assert string.contains(operator.failure_to_string(reason), "waiting")
   let assert Ok(_) = operator.run(db, operator.Enable(id))
   assert enters(sign_in(ctx, subject))
   assert roles_of(db, id) == []
@@ -220,8 +221,11 @@ pub fn whoever_is_shut_out_meanwhile_joins_no_team_test() -> Nil {
   shut_out_meanwhile(person)
   let joined = operator.run(db, operator.AddToTeam(admin, team, person))
   assert roles_of(db, person) == []
-  let assert Error(reason) = joined
-  assert string.contains(reason, "waiting, disabled")
+  assert joined == Error(operator.PersonNotActive)
+  assert string.contains(
+    operator.failure_to_string(operator.PersonNotActive),
+    "waiting, disabled",
+  )
   // The team that was made for them is gone with the rest.
   assert rights.scope_exists(rights.postgres(db), scope: "team/" <> team)
     == Ok(False)

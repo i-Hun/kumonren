@@ -10,12 +10,15 @@ import gleam/dict.{type Dict}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import models/complete/billing
 import models/complete/retry
 import models/complete/series
 import models/domain
 import models/input
 import models/ports
 
+/// One request of a turn. A repeat has to bring the same `request_id` and
+/// `input`.
 pub type Command {
   Command(
     request_id: String,
@@ -30,15 +33,16 @@ pub type Command {
     turn_request_limit: Int,
     /// Gets the request id of an attempt and the next part of its text. The
     /// parts of two attempts never belong to one text. A replay shows nothing.
-    show: Option(fn(String, String) -> Result(Nil, Nil)),
+    show: Option(fn(String, String) -> Result(Nil, ports.NotShown)),
   )
 }
 
+/// A paid answer. `save_failure` says that it could not be kept for a replay.
 pub type Completion {
   Completion(
     model: String,
     output: String,
-    billing: Billing,
+    billing: billing.Billing,
     save_failure: Option(ports.AnswerError),
     /// Codes of the interrupted attempts after which the request was sent
     /// again, in the order of the attempts. `no_answer` is an abandoned one.
@@ -46,21 +50,8 @@ pub type Completion {
   )
 }
 
-pub type Billing {
-  Charged(cost_micro: Int)
-  /// The answer is paid. The maximum stays counted, unless the settlement was
-  /// stored and only its reply was lost; then the real price is.
-  Held(maximum_micro: Int, reason: HoldReason)
-}
-
-pub type HoldReason {
-  /// The answer came without usable token counts, so its price is not known.
-  NoUsage
-  /// The settlement may be stored. If it was, the real price is counted,
-  /// otherwise the maximum stays counted.
-  NotRecorded(detail: String)
-}
-
+/// Why there is no answer. Every one but `OutcomeUnknown` means that the last
+/// attempt was not sent.
 pub type Refusal {
   AdmissionDenied(code: String)
   RouteNotAllowed
@@ -150,8 +141,7 @@ pub fn handle(
       go_on:,
     )
   use found <- result.try(
-    series.find(answers, command.request_id)
-    |> result.map_error(AnswersUnavailable),
+    answers.find(command.request_id) |> result.map_error(answers_refusal),
   )
   case found {
     Some(saved) -> replay(job, command.request_id, saved, [])
@@ -231,7 +221,7 @@ fn attempt(
     let retries = list.append(retries, [reason])
     let next_id = series.attempt_id(command.request_id, number)
     use found <- result.try(
-      series.find(answers, next_id) |> result.map_error(AnswersUnavailable),
+      answers.find(next_id) |> result.map_error(answers_refusal),
     )
     case found {
       Some(saved) -> replay(job, next_id, saved, retries)
@@ -307,34 +297,7 @@ fn finish(
   retries: List(String),
 ) -> Completion {
   let Job(meter:, route:, maximum_micro:, ..) = job
-  let billing = case usable(answer) {
-    False -> Held(maximum_micro: maximum_micro, reason: NoUsage)
-    True -> {
-      let cost_micro =
-        domain.cost_micro(
-          route,
-          answer.input_tokens,
-          answer.output_tokens,
-          answer.cache,
-        )
-      case
-        meter.settle(
-          request_id,
-          ports.Usage(
-            model_actual: answer.model,
-            input_tokens: answer.input_tokens,
-            output_tokens: answer.output_tokens,
-            cache: answer.cache,
-            cost_micro: cost_micro,
-          ),
-        )
-      {
-        Ok(Nil) -> Charged(cost_micro: cost_micro)
-        Error(error) ->
-          Held(maximum_micro: maximum_micro, reason: settle_failure(error))
-      }
-    }
-  }
+  let billing = billing.settle(meter, route, request_id, answer, maximum_micro)
   Completion(
     model: answer.model,
     output: answer.output,
@@ -344,9 +307,11 @@ fn finish(
   )
 }
 
-/// A report without an input or an output token is broken, not a price.
-fn usable(answer: domain.Answer) -> Bool {
-  answer.input_tokens >= 1 && answer.output_tokens >= 1
+fn answers_refusal(error: ports.AnswerError) -> Refusal {
+  case error {
+    ports.AnswersUnavailable -> AnswersUnavailable(detail: "store unreachable")
+    ports.AnswersFailed(detail:) -> AnswersUnavailable(detail:)
+  }
 }
 
 fn image_refusal(error: ports.ImageError) -> Refusal {
@@ -370,25 +335,5 @@ fn meter_refusal(error: ports.MeterError) -> Refusal {
     ports.AlreadyReleased -> AlreadyReleased
     ports.MeterUnavailable -> MeterUnavailable
     ports.MeterRefused(detail:) -> MeterRefused(detail: detail)
-  }
-}
-
-/// A settle that failed leaves the answer paid. The maximum stays counted, or
-/// the real price if the settlement was stored and only its reply was lost.
-fn settle_failure(error: ports.MeterError) -> HoldReason {
-  case error {
-    ports.AdmissionDenied(code) -> NotRecorded(detail: code)
-    ports.BudgetExhausted -> NotRecorded(detail: "budget exhausted")
-    ports.PersonLimitReached -> NotRecorded(detail: "person limit reached")
-    ports.TeamLimitReached -> NotRecorded(detail: "team limit reached")
-    ports.KeyLimitReached -> NotRecorded(detail: "key limit reached")
-    ports.TurnLimitReached -> NotRecorded(detail: "turn limit reached")
-    ports.TurnRequestsExhausted ->
-      NotRecorded(detail: "turn requests exhausted")
-    ports.RequestIdReused -> NotRecorded(detail: "request id reused")
-    ports.AlreadyRequested -> NotRecorded(detail: "already requested")
-    ports.AlreadyReleased -> NotRecorded(detail: "already released")
-    ports.MeterUnavailable -> NotRecorded(detail: "meter unavailable")
-    ports.MeterRefused(detail:) -> NotRecorded(detail: detail)
   }
 }

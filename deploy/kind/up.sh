@@ -59,6 +59,7 @@ kube apply -f deploy/kind/garage.yaml
 kube rollout status deployment/provider --timeout 180s
 kube rollout status deployment/postgres --timeout 180s
 kube rollout status deployment/garage --timeout 180s
+# The restore drill answers questions of the agent, so this level asks them.
 # Here the operator is also the cluster administrator. Keep the two installs separate.
 helm template kumoren deploy/admission --namespace kumoren --kube-version "$version" \
   -f deploy/helm/kumoren/values.yaml --set "images.sandbox=kumoren-sandbox:$tag" |
@@ -69,5 +70,6 @@ helm upgrade --install kumoren deploy/helm/kumoren \
   --set "images.engine=kumoren-engine:$tag" \
   --set launcher.enabled=true --set "images.launcher=kumoren-launcher:$tag" \
   --set mcp.enabled=true \
+  --set hub.autonomy=read \
   --set "images.sandbox=kumoren-sandbox:$tag"
 echo "Kumoren runs in kind. Check it: deploy/kind/smoke.sh. Remove it: kind delete cluster --name kumoren"

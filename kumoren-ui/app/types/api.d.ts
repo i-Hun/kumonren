@@ -3127,6 +3127,261 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/keys/{id}/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Where the program of a key hears of its turns, and what it was told in the last 30 days, the oldest first and at most 100 after a number. A program may ask this about its own key, and so finds what it missed. */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description The number of the last notification that the reader has. Without it the list starts at the first. */
+                    after?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description Id of a key, never its secret. */
+                    id: components["parameters"]["KeyId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The address and the notifications. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description Null while the program hears nothing. */
+                            url: string | null;
+                            /** @description Since when no notification has arrived there. */
+                            failing_since: string | null;
+                            notifications: components["schemas"]["Notification"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description unknown_key */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_key";
+                        };
+                    };
+                };
+                /** @description invalid_after */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_after";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        /** Send the notifications of a key to this address: the person of their own key, an administrator of a key of a team. It gets also those of the last day that did not arrive. Each time there is a new secret for their signatures, and it is only in this answer. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description Id of a key, never its secret. */
+                    id: components["parameters"]["KeyId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description An http or https address at a host that the operator lists in KUMOREN_WEBHOOK_HOSTS, up to 2000 characters. */
+                        url: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Stored. The secret has the form of Standard Webhooks. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            secret: string;
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description unknown_key */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_key";
+                        };
+                    };
+                };
+                /** @description notifications_off */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "notifications_off";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body, invalid_url, host_not_listed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "invalid_url" | "host_not_listed";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        post?: never;
+        /** Send nothing for this key any more. What it was told so far can still be read. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description Id of a key, never its secret. */
+                    id: components["parameters"]["KeyId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Switched off, now or before. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description unknown_key */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_key";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/login/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Continue connecting accounts after company sign-in. Only the browser that signed in can continue.
+         * @description Open the returned address in a new navigation. After the provider returns, or to skip it, ask again. When there is no server left or the signed run has expired, the address leads home.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The next provider or the page where sign-in ends. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            address: string;
+                            /** @description The MCP server to connect. Absent at the end. */
+                            server?: string;
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description no_browser_session */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_browser_session";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/connections": {
         parameters: {
             query?: never;
@@ -3372,6 +3627,98 @@ export interface paths {
                 };
                 500: components["responses"]["Failure"];
                 503: components["responses"]["Unavailable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/memories/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Find the records that fit a question: one's own and those of every team of the person. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description Not only whitespace, no null character. */
+                        query: string;
+                        /** @description Name of a team of the person: only its records. */
+                        team?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description At most five records, the best first. A record that was added or corrected a moment ago may be missing. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            memories: components["schemas"]["FoundMemory"][];
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description unknown_team, memory_search_off */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_team" | "memory_search_off";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body, invalid_query */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "invalid_query";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                /** @description try_again, memory_index_not_ready */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "try_again" | "memory_index_not_ready";
+                        };
+                    };
+                };
             };
         };
         delete?: never;
@@ -5252,10 +5599,35 @@ export interface components {
             text: string;
             origin: {
                 author: string;
-                /** @enum {string} */
-                kind: "person" | "shared";
+                /**
+                 * @description agent: the personal agent of the author wrote it for them.
+                 * @enum {string}
+                 */
+                kind: "person" | "shared" | "agent";
                 /** @description For shared: the record that was copied. It may be gone. */
                 source_id?: string;
+                /** @description For agent: the turn in which it wrote the record. */
+                turn_id?: string;
+            };
+            created_at: string;
+            updated_at: string;
+        };
+        FoundMemory: {
+            /** @description Null for a record of one's own. */
+            team: string | null;
+            id: string;
+            text: string;
+            origin: {
+                author: string;
+                /**
+                 * @description agent: the personal agent of the author wrote it for them.
+                 * @enum {string}
+                 */
+                kind: "person" | "shared" | "agent";
+                /** @description For shared: the record that was copied. It may be gone. */
+                source_id?: string;
+                /** @description For agent: the turn in which it wrote the record. */
+                turn_id?: string;
             };
             created_at: string;
             updated_at: string;
@@ -5280,6 +5652,24 @@ export interface components {
             limit_micro: number | null;
             /** @description What they cost so far, with what is held for open requests. Null without a limit. */
             used_micro: number | null;
+        };
+        Notification: {
+            /** @description Counts the notifications of one key without a gap. */
+            number: number;
+            /**
+             * @description turn.waiting: the agent asked a person something.
+             * @enum {string}
+             */
+            type: "turn.done" | "turn.failed" | "turn.stopped" | "turn.waiting";
+            timestamp: string;
+            /** @description The name that the program gave it. */
+            conversation: string;
+            turn_id: string;
+            /**
+             * @description pending: it is still tried. missed: it did not arrive within a day.
+             * @enum {string}
+             */
+            delivery: "delivered" | "pending" | "missed";
         };
         Task: {
             id: string;

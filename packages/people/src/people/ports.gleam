@@ -4,9 +4,13 @@
 import gleam/option.{type Option, None, Some}
 import gleam/time/timestamp.{type Timestamp}
 import people/attempt.{type Attempt}
-import people/domain.{type Actor, type Person, type Session, type Standing}
+import people/domain.{
+  type Account, type Actor, type Admission, type Person, type Session,
+  type Standing,
+}
 import people/vault.{type Vault}
 
+/// Why the store did not do a step.
 pub type StoreError {
   /// Not stored, or unknown.
   StoreUnavailable
@@ -19,20 +23,48 @@ pub type NewSession {
   NewSession(id: String, refresh_token: Option(BitArray))
 }
 
+/// Whether a sign-in came back for the first time.
+pub type Return {
+  FirstReturn
+  RepeatedReturn
+}
+
+/// Which request asks the provider about a session.
+pub type Asker {
+  ThisRequest
+  AnotherRequest
+}
+
+/// What became of the word of the provider for a session.
+pub type Confirmation {
+  Kept
+  /// The session ended meanwhile: nothing was written.
+  SessionGone
+}
+
+/// Whether an account could be changed.
+pub type AccountChange {
+  AccountChanged
+  AccountUnchanged
+  NoSuchPerson
+}
+
+/// Sessions and attempts are found by a digest. No secret of a browser reaches
+/// the store.
 pub type Store {
   Store(
-    /// `False` when this sign-in came back before.
-    use_attempt: fn(String) -> Result(Bool, StoreError),
+    /// Spends the attempt of a sign-in that came back.
+    use_attempt: fn(String) -> Result(Return, StoreError),
     /// Writes the person and the session together. Only an admitted person gets a
     /// session; whoever has to wait is written all the same.
     start_session: fn(NewPerson, NewSession) -> Result(Start, StoreError),
     read_session: fn(String) -> Result(Option(Session), StoreError),
-    /// `False` when another request asks the provider already.
-    ask_provider: fn(String) -> Result(Bool, StoreError),
+    /// Only one request at a time asks the provider.
+    ask_provider: fn(String) -> Result(Asker, StoreError),
     /// The provider gave no answer: the next request may ask again.
     stop_asking: fn(String) -> Result(Nil, StoreError),
-    /// `False` when the session ended meanwhile.
-    confirm: fn(NewSession, String) -> Result(Bool, StoreError),
+    /// The provider confirmed the person, who has this name now.
+    confirm: fn(NewSession, String) -> Result(Confirmation, StoreError),
     /// The provider refused the person: ends the session and, when no other one
     /// is left, the person's right to work without a browser.
     refuse: fn(String) -> Result(Nil, StoreError),
@@ -40,9 +72,8 @@ pub type Store {
     end_session: fn(String) -> Result(Nil, StoreError),
     /// Like `end_session`, when the person asked for it.
     sign_out: fn(String) -> Result(Nil, StoreError),
-    /// `False` when there is no such person. Whoever is not disabled any more is
-    /// admitted too. When it is so already, nothing is written.
-    set_disabled: fn(String, Bool, Actor) -> Result(Bool, StoreError),
+    /// Enabling an account admits the person too. A repeat writes nothing.
+    set_account: fn(String, Account, Actor) -> Result(AccountChange, StoreError),
     read_person: fn(String) -> Result(Option(Known), StoreError),
     list_people: fn() -> Result(List(Known), StoreError),
     grants: Grants,
@@ -95,15 +126,15 @@ pub type Grants {
   )
 }
 
-/// `id` is for a person who was never here before. `admitted` lets them in. False
-/// takes nothing away from whoever was let in earlier.
+/// `id` is for a person who was never here before. Requiring approval takes
+/// nothing away from whoever was let in earlier.
 pub type NewPerson {
   NewPerson(
     id: String,
     issuer: String,
     subject: String,
     name: String,
-    admitted: Bool,
+    admission: Admission,
   )
 }
 
@@ -125,10 +156,12 @@ pub type Known {
   )
 }
 
+/// What the provider says after a sign-in or a refresh. `name` may be empty.
 pub type Confirmed {
   Confirmed(subject: String, name: String, refresh_token: Option(String))
 }
 
+/// Only `Denied` says something about the person.
 pub type ProviderError {
   /// The provider said no.
   Denied(detail: String)

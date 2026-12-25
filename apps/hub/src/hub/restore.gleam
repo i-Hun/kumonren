@@ -2,8 +2,9 @@
 //// is older than the world: it holds rights that were taken away since,
 //// signed-in browsers, revoked keys of programs, unused approvals, MCP servers
 //// that were switched off since and turns that may have sent something
-//// already. `rights-now` writes down the newest rights of a running
-//// installation, and `restored` runs before any hub or engine starts.
+//// already. The index of the search engine for memory records is not in it.
+//// `rights-now` writes down the newest rights of a running installation, and
+//// `restored` runs before any hub or engine starts.
 
 import api_keys
 import approvals
@@ -17,13 +18,16 @@ import gleam/string
 import hub/mattermost/inbox
 import mattermost
 import mcp_hub
+import memory
 import people
 import pog
+import registry
 import rights
 import sessions
 import simplifile
 import skill_hub
 import storage
+import webhooks
 
 /// Who is written in the records.
 const installation = "installation"
@@ -41,11 +45,92 @@ type Newer {
   )
 }
 
+/// Why the rights were not printed, or a step was not done.
+pub type Failure {
+  FileNotRead(path: String, reason: simplifile.FileError)
+  NotARightsFile(path: String, problem: FileProblem)
+  /// `rights` has no public type for what its store says here.
+  RolesNotReached(detail: String)
+  PersonKeepsRoles(rights.Refusal)
+  SharesNotReached(registry.Refusal)
+  PeopleNotReached(people.Refusal)
+  ApprovalsNotCancelled(approvals.Refusal)
+  /// `sessions` has no public type for what its store says here.
+  TurnsNotEnded(detail: String)
+  OperationsNotFinished(storage.Failure)
+  MattermostNotRestored(mattermost.Failure)
+  /// `mcp_hub` has no public type for what its store says here.
+  ServersNotSwitchedOff(detail: String)
+  /// Those of programs.
+  KeysNotRevoked(api_keys.Trouble)
+  /// Those where programs hear of their turns.
+  AddressesStillOn(storage.Failure)
+  /// Those of people for MCP servers.
+  PersonKeysNotDeleted(storage.Failure)
+  /// The one for memory records.
+  IndexNotForgotten(memory.Refusal)
+  NotCommitted(storage.Failure)
+}
+
+/// Why a file is no rights file, or not a whole one.
+pub type FileProblem {
+  OtherHeader
+  NoEndLine
+  OtherLineCount
+  UnknownLine(line: String)
+  RoleNamedTwice
+}
+
+/// For the terminal.
+pub fn failure_to_string(failure: Failure) -> String {
+  case failure {
+    FileNotRead(path:, reason:) ->
+      path <> ": " <> simplifile.describe_error(reason)
+    NotARightsFile(path:, problem:) ->
+      path
+      <> " is not a rights file, nothing was changed: "
+      <> problem_to_string(problem)
+    RolesNotReached(detail:)
+    | TurnsNotEnded(detail:)
+    | ServersNotSwitchedOff(detail:) -> detail
+    PersonKeepsRoles(refusal) -> string.inspect(refusal)
+    SharesNotReached(refusal) -> string.inspect(refusal)
+    PeopleNotReached(refusal) -> string.inspect(refusal)
+    ApprovalsNotCancelled(refusal) -> string.inspect(refusal)
+    MattermostNotRestored(failure) -> string.inspect(failure)
+    KeysNotRevoked(trouble) -> string.inspect(trouble)
+    IndexNotForgotten(refusal) -> string.inspect(refusal)
+    AddressesStillOn(failure)
+    | OperationsNotFinished(failure)
+    | PersonKeysNotDeleted(failure)
+    | NotCommitted(failure) -> string.inspect(failure)
+  }
+}
+
+fn problem_to_string(problem: FileProblem) -> String {
+  case problem {
+    OtherHeader -> "it does not begin with the header"
+    NoEndLine -> "it has no end line"
+    OtherLineCount -> "its end line does not count the lines before it"
+    UnknownLine(line:) ->
+      "a line that is not understood: " <> string.inspect(line)
+    RoleNamedTwice -> "a role is named twice"
+  }
+}
+
 /// The current rights as tab separated lines.
-pub fn rights_now(db: pog.Connection) -> Result(String, String) {
-  use roles <- result.try(told(rights.current_roles(db)))
-  use shares <- result.try(told(skill_hub.postgres(db).current_shares()))
-  use everybody <- result.map(told(people.everybody(people.postgres(db))))
+pub fn rights_now(db: pog.Connection) -> Result(String, Failure) {
+  use roles <- result.try(
+    rights.current_roles(db)
+    |> result.map_error(fn(error) { RolesNotReached(string.inspect(error)) }),
+  )
+  use shares <- result.try(
+    skill_hub.postgres(db).current_shares()
+    |> result.map_error(SharesNotReached),
+  )
+  use everybody <- result.map(
+    people.everybody(people.postgres(db)) |> result.map_error(PeopleNotReached),
+  )
   let lines =
     list.flatten([
       list.map(roles, fn(held) { ["role", held.0, held.1, held.2] }),
@@ -68,7 +153,7 @@ pub fn rights_now(db: pog.Connection) -> Result(String, String) {
 pub fn restored(
   db: pog.Connection,
   rights_file: Option(String),
-) -> Result(String, String) {
+) -> Result(String, Failure) {
   use newer <- result.try(case rights_file {
     None -> Ok(None)
     Some(path) -> read(path) |> result.map(Some)
@@ -77,17 +162,44 @@ pub fn restored(
     None -> Ok("rights: not compared, what was taken away since stays")
     Some(newer) -> withdraw(db, newer)
   })
-  use signed_out <- result.try(told(people.sign_everyone_out(db)))
-  // Nobody knows which of them their owners revoked since the backup.
-  use program_keys <- result.try(told(api_keys.revoke_every(db)))
-  use cancelled <- result.try(told(approvals.cancel_all(db)))
-  use ended <- result.try(told(sessions.postgres_turns(db).end_unfinished()))
-  use finished <- result.try(told(sessions.sandbox_operations.finish_all(db)))
-  use bot <- result.try(
-    told(mattermost.restored(db, overlap_ms: inbox.overlap_ms)),
+  use signed_out <- result.try(
+    people.sign_everyone_out(db) |> result.map_error(PeopleNotReached),
   )
-  use servers <- result.try(told(mcp_hub.catalog(db).switch_all_off()))
-  use keys <- result.map(told(mcp_hub.person_keys.forget_all(db)))
+  // Nobody knows which of them their owners revoked since the backup.
+  use program_keys <- result.try(
+    api_keys.revoke_every(db) |> result.map_error(KeysNotRevoked),
+  )
+  use addresses <- result.try(
+    webhooks.turn_off_every(db) |> result.map_error(AddressesStillOn),
+  )
+  use cancelled <- result.try(
+    approvals.cancel_all(db) |> result.map_error(ApprovalsNotCancelled),
+  )
+  use ended <- result.try(
+    sessions.postgres_turns(db).end_unfinished()
+    |> result.map_error(fn(error) { TurnsNotEnded(string.inspect(error)) }),
+  )
+  use finished <- result.try(
+    sessions.sandbox_operations.finish_all(db)
+    |> result.map_error(OperationsNotFinished),
+  )
+  use bot <- result.try(
+    mattermost.restored(db, overlap_ms: inbox.overlap_ms)
+    |> result.map_error(MattermostNotRestored),
+  )
+  use servers <- result.try(
+    mcp_hub.catalog(db).switch_all_off()
+    |> result.map_error(fn(error) {
+      ServersNotSwitchedOff(string.inspect(error))
+    }),
+  )
+  use keys <- result.try(
+    mcp_hub.person_keys.forget_all(db)
+    |> result.map_error(PersonKeysNotDeleted),
+  )
+  use _ <- result.map(
+    memory.forget_index(db) |> result.map_error(IndexNotForgotten),
+  )
   [
     withdrawn,
     "sign-in: "
@@ -96,6 +208,7 @@ pub fn restored(
       <> int.to_string(signed_out.people)
       <> " people have to sign in again",
     "api keys: " <> int.to_string(program_keys) <> " revoked",
+    "notifications: " <> int.to_string(addresses) <> " addresses switched off",
     "approvals: " <> int.to_string(cancelled) <> " cancelled",
     "turns: " <> int.to_string(ended) <> " ended",
     "sandbox operations: " <> int.to_string(finished) <> " finished",
@@ -111,22 +224,21 @@ pub fn restored(
       <> " switched off, "
       <> int.to_string(keys)
       <> " keys of people deleted",
+    "memory index: to be built again",
   ]
   |> string.join("\n")
 }
 
-fn told(outcome: Result(value, refusal)) -> Result(value, String) {
-  result.map_error(outcome, string.inspect)
-}
-
 /// What the file does not have is taken away, in one transaction.
-fn withdraw(db: pog.Connection, newer: Newer) -> Result(String, String) {
-  use tx <- storage.transaction(db, on_failure: string.inspect)
+fn withdraw(db: pog.Connection, newer: Newer) -> Result(String, Failure) {
+  use tx <- storage.transaction(db, on_failure: NotCommitted)
   use roles <- result.try(
-    told(rights.limit_roles_in(tx, newer.roles, installation)),
+    rights.limit_roles_in(tx, newer.roles, installation)
+    |> result.map_error(fn(error) { RolesNotReached(string.inspect(error)) }),
   )
   use shares <- result.try(
-    told(skill_hub.postgres(tx).limit_shares(newer.shares, installation)),
+    skill_hub.postgres(tx).limit_shares(newer.shares, installation)
+    |> result.map_error(SharesNotReached),
   )
   use disabled <- result.map(disable(tx, newer.disabled))
   "rights: "
@@ -140,9 +252,11 @@ fn withdraw(db: pog.Connection, newer: Newer) -> Result(String, String) {
 
 /// The number of people who were not disabled before. Unknown people and the
 /// local user, who cannot be disabled, are passed over.
-fn disable(tx: pog.Connection, ids: List(String)) -> Result(Int, String) {
+fn disable(tx: pog.Connection, ids: List(String)) -> Result(Int, Failure) {
   let store = people.in_transaction(tx)
-  use everybody <- result.try(told(people.everybody(store)))
+  use everybody <- result.try(
+    people.everybody(store) |> result.map_error(PeopleNotReached),
+  )
   let listed = set.from_list(ids)
   let found =
     list.filter(everybody, fn(one) {
@@ -155,33 +269,28 @@ fn disable(tx: pog.Connection, ids: List(String)) -> Result(Int, String) {
       use _ <- result.try(case one.status == people.Disabled {
         True -> Ok(Nil)
         False ->
-          told(people.disable(store, person_id: person, by: audit.Installation))
+          people.disable(store, person_id: person, by: audit.Installation)
+          |> result.map_error(PeopleNotReached)
       })
       rights.remove_person(
         rights.in_transaction(tx),
         member: person,
         by: installation,
       )
-      |> told
+      |> result.map_error(PersonKeepsRoles)
     }),
   )
   list.count(found, fn(one) { one.status != people.Disabled })
 }
 
-fn read(path: String) -> Result(Newer, String) {
+fn read(path: String) -> Result(Newer, Failure) {
   use text <- result.try(
-    simplifile.read(path)
-    |> result.map_error(fn(error) {
-      path <> ": " <> simplifile.describe_error(error)
-    }),
+    simplifile.read(path) |> result.map_error(FileNotRead(path, _)),
   )
-  parse(text)
-  |> result.map_error(fn(reason) {
-    path <> " is not a rights file, nothing was changed: " <> reason
-  })
+  parse(text) |> result.map_error(NotARightsFile(path, _))
 }
 
-fn parse(text: String) -> Result(Newer, String) {
+fn parse(text: String) -> Result(Newer, FileProblem) {
   let lines = case list.reverse(string.split(text, "\n")) {
     ["", ..rest] -> list.reverse(rest)
     all -> list.reverse(all)
@@ -194,22 +303,21 @@ fn parse(text: String) -> Result(Newer, String) {
           use newer <- result.try(list.try_fold(body, Newer([], [], []), entry))
           once_each(newer)
         }
-        [] -> Error("it has no end line")
+        [] -> Error(NoEndLine)
       }
-    _ -> Error("it does not begin with the header")
+    _ -> Error(OtherHeader)
   }
 }
 
-fn ending(line: String, count: Int) -> Result(Nil, String) {
+fn ending(line: String, count: Int) -> Result(Nil, FileProblem) {
   case line == "end\t" <> int.to_string(count) {
     True -> Ok(Nil)
-    False -> Error("its end line does not count the lines before it")
+    False -> Error(OtherLineCount)
   }
 }
 
-fn entry(newer: Newer, line: String) -> Result(Newer, String) {
+fn entry(newer: Newer, line: String) -> Result(Newer, FileProblem) {
   let fields = string.split(line, "\t")
-  let refused = Error("a line that is not understood: " <> string.inspect(line))
   case list.contains(fields, ""), fields {
     False, ["role", scope, person, "member" as role]
     | False, ["role", scope, person, "lead" as role]
@@ -218,15 +326,15 @@ fn entry(newer: Newer, line: String) -> Result(Newer, String) {
       Ok(Newer(..newer, shares: [#(scope, name, with), ..newer.shares]))
     False, ["disabled", person] ->
       Ok(Newer(..newer, disabled: [person, ..newer.disabled]))
-    _, _ -> refused
+    _, _ -> Error(UnknownLine(line))
   }
 }
 
 /// Two roles of one person in one scope do not say which one holds.
-fn once_each(newer: Newer) -> Result(Newer, String) {
+fn once_each(newer: Newer) -> Result(Newer, FileProblem) {
   let held = list.map(newer.roles, fn(role) { #(role.0, role.1) })
   case set.size(set.from_list(held)) == list.length(held) {
     True -> Ok(newer)
-    False -> Error("a role is named twice")
+    False -> Error(RoleNamedTwice)
   }
 }

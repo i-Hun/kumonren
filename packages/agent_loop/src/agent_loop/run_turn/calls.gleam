@@ -16,6 +16,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 
+/// The transcript without the marks about calls.
 pub fn messages(entries: List(domain.Entry)) -> List(ports.Message) {
   list.filter_map(entries, fn(entry) {
     case entry {
@@ -63,6 +64,7 @@ pub fn started(entries: List(domain.Entry)) -> List(String) {
   })
 }
 
+/// How many model answers the turn has used of its limit.
 pub fn assistant_count(messages: List(ports.Message)) -> Int {
   list.fold(messages, 0, fn(count, message) {
     case message {
@@ -91,6 +93,7 @@ fn cut_replies_loop(messages: List(ports.Message), count: Int) -> Int {
   }
 }
 
+/// The ids of all calls that the model has made in these messages.
 pub fn call_ids(messages: List(ports.Message)) -> List(String) {
   list.filter_map(messages, fn(message) {
     case message {
@@ -209,6 +212,8 @@ fn asks_exclusive(tools: List(tools.Tool), name: String) -> Bool {
   }
 }
 
+/// Whether a started call without a result may be looked up by running it
+/// again.
 pub fn is_recorded(tools: List(tools.Tool), call: ports.ToolCall) -> Bool {
   case find_tool(tools, call.name) {
     Ok(tool) -> tool.mode == tools.Recorded
@@ -216,34 +221,49 @@ pub fn is_recorded(tools: List(tools.Tool), call: ports.ToolCall) -> Bool {
   }
 }
 
-pub fn find_tool(
-  tools: List(tools.Tool),
-  name: String,
-) -> Result(tools.Tool, Nil) {
-  list.find(tools, fn(tool) { tool.name == name })
+/// Why a call cannot run.
+pub type InvalidCall {
+  UnknownTool(name: String, available: List(String))
+  /// They are not a JSON object.
+  InvalidArguments
 }
 
-/// Whether a call can run, or the text that says why not. Invalid calls still
-/// get a result.
-pub fn check_call(
-  call: ports.ToolCall,
-  tools: List(tools.Tool),
-) -> Result(Nil, String) {
-  case find_tool(tools, call.name) {
-    Error(_) -> Error(unknown_tool_text(call.name, tools))
-    Ok(_) ->
-      case arguments_object(call.arguments) {
-        True -> Ok(Nil)
-        False -> Error(domain.invalid_arguments_text)
-      }
+/// What the model reads instead of a result.
+pub fn invalid_call_to_string(invalid: InvalidCall) -> String {
+  case invalid {
+    UnknownTool(name:, available:) -> unknown_tool_text(name, available)
+    InvalidArguments -> domain.invalid_arguments_text
   }
 }
 
-fn unknown_tool_text(name: String, tools: List(tools.Tool)) -> String {
-  let names = list.map(tools, fn(tool) { tool.name }) |> string.join(", ")
-  let available = case names {
+/// The error names the tools that the model does have.
+pub fn find_tool(
+  tools: List(tools.Tool),
+  name: String,
+) -> Result(tools.Tool, InvalidCall) {
+  list.find(tools, fn(tool) { tool.name == name })
+  |> result.replace_error(UnknownTool(
+    name:,
+    available: list.map(tools, fn(tool) { tool.name }),
+  ))
+}
+
+/// Whether a call can run. Invalid calls still get a result.
+pub fn check_call(
+  call: ports.ToolCall,
+  tools: List(tools.Tool),
+) -> Result(Nil, InvalidCall) {
+  use _ <- result.try(find_tool(tools, call.name))
+  case arguments_object(call.arguments) {
+    True -> Ok(Nil)
+    False -> Error(InvalidArguments)
+  }
+}
+
+fn unknown_tool_text(name: String, available: List(String)) -> String {
+  let available = case string.join(available, ", ") {
     "" -> "none"
-    _ -> names
+    names -> names
   }
   "unknown tool \"" <> name <> "\"; available tools: " <> available
 }
@@ -260,6 +280,7 @@ fn arguments_object(arguments: String) -> Bool {
   }
 }
 
+/// The calls that can run; the others get their result without running.
 pub fn executable(
   calls: List(ports.ToolCall),
   tools: List(tools.Tool),
@@ -280,7 +301,7 @@ pub fn outcomes(
       domain.Said(ports.ToolResult(call.id, content, None))
     }
     case check_call(call, tools) {
-      Error(problem) -> said(problem)
+      Error(invalid) -> said(invalid_call_to_string(invalid))
       Ok(Nil) ->
         case dict.get(found, call.id) {
           Ok(tools.Returned(_, content)) -> said(content)
