@@ -7,6 +7,8 @@ services:
       KUMOREN_REPORT_B: !reset null
       KUMOREN_MODEL_URL: http://e2e-provider:8080/v1
       KUMOREN_SEND_URL: http://e2e-provider:8080/send
+      # A test looks at the question of the agent.
+      KUMOREN_AUTONOMY: read
       # For the pages of the link. No server is there.
       KUMOREN_MATTERMOST_URL: https://mattermost.invalid
       KUMOREN_MATTERMOST_TOKEN: synthetic-token

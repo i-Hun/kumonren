@@ -7,6 +7,7 @@ import gleam/int
 import gleam/option.{type Option}
 import gleam/result
 import gleam/string
+import hub/autonomy.{type Autonomy}
 import hub/claim_setting
 import hub/company
 import hub/gateway
@@ -71,6 +72,7 @@ pub type Config {
     /// Where the `send` tool posts, or no such tool.
     send_url: Option(String),
     approval_seconds: Int,
+    autonomy: Autonomy,
     mattermost: Option(mattermost_settings.Settings),
     mcp: Option(mcp_settings.Settings),
     memory: Option(memory_setting.Setting),
@@ -162,6 +164,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     from: 1,
     to: approvals.max_ttl_seconds,
   ))
+  use autonomy <- result.try(autonomy.read(get) |> result.map_error(Invalid))
   use send_url <- result.try(
     gateway.url(get("KUMOREN_SEND_URL"))
     |> result.replace_error(Invalid("KUMOREN_SEND_URL")),
@@ -250,6 +253,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     web_ui:,
     send_url:,
     approval_seconds:,
+    autonomy:,
     mattermost:,
     mcp:,
     memory:,

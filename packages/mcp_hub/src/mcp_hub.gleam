@@ -84,8 +84,7 @@ pub fn add_document(
   }
 }
 
-/// Reads one document for a turn. The turn id came from a verified token, so
-/// it is trusted here.
+/// Reads one document for a turn, whose id came from a verified token.
 pub fn read_document(
   store: DocumentStore,
   turn_id turn_id: String,
@@ -106,8 +105,7 @@ pub fn read_document(
   }
 }
 
-/// An empty list is `Ok`: two equal reports have no differences. The caller
-/// extracts the citations from the answer and decides whether it may have none.
+/// An empty list is `Ok`. The caller decides whether an answer may have none.
 pub fn verify_citations(
   store: DocumentStore,
   turn_id turn_id: String,
@@ -234,7 +232,7 @@ pub type CatalogRefusal {
   BadHeader
   /// Visible ASCII, up to 8 KB. The refusal does not show it.
   BadKey
-  /// This server takes the key of each person and no shared one.
+  /// It takes the key of each person and no shared one.
   PersonalKeys
   /// This server takes the key of the person, who has given none.
   NotConnected(server: String)
@@ -247,12 +245,15 @@ pub const catalog = catalog_postgres.catalog
 /// The same catalog with only these tools: `server/tool`, or `server/*` for all.
 pub const only = offered.only
 
+/// The same catalog that asks a person only when this says yes too. True: `ask_alone`.
+pub const asking = offered.asking
+
 /// Puts a server into use, or its next version. `body` is JSON: `description`,
 /// `protocol` (`2026-07-28` or `2025-11-25`), `url`, `key` (`"shared"`, or how each
 /// person signs in, see `catalog.SignIn`) and `tools`. Each has `name`, `description`,
-/// `input_schema`, `mode` (`ask` or `allow`), `output_schema`, the fields that the
-/// model sees (`{"type": "string"}` shows all) and maybe `opens`, the argument that is
-/// an address, and `turn_limit`, calls in a turn. The caller checks who may publish.
+/// `input_schema`, `mode` (`allow`, `ask` or `ask_alone`), `output_schema`, the fields
+/// that the model sees (`{"type": "string"}` shows all) and maybe `opens` and
+/// `turn_limit`, see `catalog.Tool`. The caller checks who may publish.
 pub fn publish_server(
   store: Catalog,
   scope scope: String,
@@ -270,7 +271,7 @@ pub fn publish_server(
   }
 }
 
-/// Off, it disappears for everybody. The caller checks who may do that.
+/// Off, it is gone for everybody. The caller checks who may do that.
 pub fn switch_server(
   store: Catalog,
   scope scope: String,
@@ -384,8 +385,7 @@ pub fn forget_server_key(
   |> result.map_error(catalog_error)
 }
 
-/// The key for a server that the gateway greets before it asks us. An error: the
-/// call of this person cannot have its key.
+/// The key for a server that the gateway greets before it asks us, if it can have it.
 pub fn key_for_gateway(
   keys: Keys,
   tool: Tool,

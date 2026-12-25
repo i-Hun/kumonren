@@ -135,6 +135,12 @@ hub:
     # client and the people must be allowed to use it (in Keycloak the role
     # offline_access). See docs/adr/0022-background-start-check-and-revocation.md
     scopes: []
+  # What agents do on their own. full: everything. Nobody is asked before a tool
+  # changes, sends or deletes something, or accepts a task on a team's board. reversible: they ask a person before what
+  # cannot be taken back, the tools marked ask_alone in the catalog and `send`.
+  # read: before the tools marked ask too. Rights, budgets, limits and the action log
+  # are the same at each level (docs/adr/0079-autonomy.md).
+  autonomy: full
   # How many conversations of one person work at once, from 1 to 100: one on their
   # disk, the others in sandboxes of one turn. Such a sandbox takes
   # launcher.sandbox.memoryMb of a node from its first command to its end.
