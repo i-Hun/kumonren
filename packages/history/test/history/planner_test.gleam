@@ -27,7 +27,7 @@ fn steps(count: Int, bytes: Int) -> List(domain.Event) {
 
 pub fn a_short_history_fits_test() -> Nil {
   let assert Fits(messages:, tokens:) =
-    planner.plan(support.numbered(steps(2, 100)), Limits(1000, 1000, 0))
+    planner.plan(support.numbered(steps(2, 100)), bounds(1000, 1000, 0))
   assert list.length(messages) == 5
   assert tokens < 1000
 }
@@ -38,7 +38,7 @@ pub fn the_oldest_steps_are_summarised_and_the_last_ones_kept_test() -> Nil {
   // steps it pays for two.
   let events = support.numbered(steps(10, 300))
   let assert Summarize(through:, source:, summary_tokens:, summary_bytes:) =
-    planner.plan(events, Limits(1200, 1000, 0))
+    planner.plan(events, bounds(1200, 1000, 0))
   assert through == 5
   assert summary_bytes == 150
   assert summary_tokens == 37
@@ -46,7 +46,7 @@ pub fn the_oldest_steps_are_summarised_and_the_last_ones_kept_test() -> Nil {
   assert !list.contains(source, User("task"))
   // The request for the summary has to fit too: the rest waits for a round.
   let assert Summarize(through: first, ..) =
-    planner.plan(events, Limits(800, 1000, 0))
+    planner.plan(events, bounds(800, 1000, 0))
   assert first < 17
 }
 
@@ -63,11 +63,11 @@ pub fn a_cut_prices_the_result_before_a_later_edit_test() -> Nil {
     ])
   }
   let assert Fits(messages:, ..) =
-    planner.plan(events(720), Limits(2000, 1000, 0))
+    planner.plan(events(720), bounds(2000, 1000, 0))
   let assert [_, _, _, ToolResult("a", edited, None), _] = messages
   assert string.contains(edited, "LATER_ONLY")
 
-  let limits = Limits(1000, 1000, 0)
+  let limits = bounds(1000, 1000, 0)
   let assert Summarize(
     5,
     [ModelReply(..), ToolResult("a", text, None)],
@@ -90,7 +90,7 @@ pub fn a_summary_is_sized_under_the_event_limit_test() -> Nil {
       Said(User("task")),
     ))
   let assert Summarize(summary_bytes:, ..) =
-    planner.plan(events, Limits(16_000_000, 1_000_000, 0))
+    planner.plan(events, bounds(16_000_000, 1_000_000, 0))
   assert summary_bytes == 500_000
   assert summary_bytes <= domain.event_byte_limit
 }
@@ -98,21 +98,21 @@ pub fn a_summary_is_sized_under_the_event_limit_test() -> Nil {
 pub fn what_cannot_shrink_is_too_large_test() -> Nil {
   assert planner.plan(
       support.numbered([Said(User(string.repeat("x", 3000)))]),
-      Limits(500, 1000, 0),
+      bounds(500, 1000, 0),
     )
     == TooLarge(tokens: 3044, limit: 500)
   // The last step alone is over the limit, a summary of the first cannot help.
   let events =
     support.numbered(list.append(steps(1, 30), list.drop(steps(1, 3000), 1)))
   let assert TooLarge(limit: 500, ..) =
-    planner.plan(events, Limits(500, 5000, 0))
+    planner.plan(events, bounds(500, 5000, 0))
   Nil
 }
 
 pub fn limits_without_room_are_refused_test() -> Nil {
-  assert planner.check(Limits(8, 1, 0)) == Ok(Nil)
-  assert planner.check(Limits(7, 1, 0)) == Error(domain.InvalidNumber)
-  assert planner.check(Limits(8, 0, 0)) == Error(domain.InvalidNumber)
+  assert planner.check(bounds(8, 1, 0)) == Ok(Nil)
+  assert planner.check(bounds(7, 1, 0)) == Error(domain.InvalidNumber)
+  assert planner.check(bounds(8, 0, 0)) == Error(domain.InvalidNumber)
 }
 
 /// Every plan is accepted by the history, the rounds end, and what is sent is
@@ -124,7 +124,7 @@ pub fn planning_ends_within_the_limit_test() -> Nil {
     qcheck.bounded_int(8, 3000),
     qcheck.bounded_int(1, 1500),
   ))
-  rounds(events, Limits(limit, result_bytes, 0), 50)
+  rounds(events, bounds(limit, result_bytes, 0), 50)
 }
 
 fn rounds(
@@ -174,7 +174,7 @@ pub fn a_summary_never_spends_more_than_it_reserved_test() -> Nil {
     qcheck.bounded_int(8, 3000),
     qcheck.bounded_int(1, 1500),
   ))
-  case planner.plan(events, Limits(limit, result_bytes, 0)) {
+  case planner.plan(events, bounds(limit, result_bytes, 0)) {
     Summarize(through:, summary_bytes:, ..) -> {
       let before = copy_tokens(events, result_bytes)
       // The largest text the budget allows in the JSON message: control
@@ -203,7 +203,7 @@ pub fn a_summary_never_spends_more_than_it_reserved_test() -> Nil {
       case fixed + kept <= limit {
         True -> {
           let assert Fits(tokens:, ..) =
-            planner.plan(next, Limits(limit, result_bytes, 0))
+            planner.plan(next, bounds(limit, result_bytes, 0))
           assert tokens <= limit
         }
         False -> Nil
@@ -261,7 +261,7 @@ pub fn a_summary_is_sized_by_the_room_left_in_the_copy_test() -> Nil {
   // 3211 = 671 bytes for the summary text in the JSON message, less than the
   // share of 1000.
   let assert Summarize(through:, summary_bytes:, summary_tokens:, ..) =
-    planner.plan(events, Limits(8000, 10_000, 0))
+    planner.plan(events, bounds(8000, 10_000, 0))
   assert through == 3
   assert summary_bytes == 671
   assert summary_tokens == 671 / 4
@@ -273,7 +273,7 @@ pub fn a_summary_is_sized_by_the_room_left_in_the_copy_test() -> Nil {
         Compacted(Summarized(through, string.repeat("x", summary_bytes))),
       ),
     ])
-  let assert Fits(tokens:, ..) = planner.plan(next, Limits(8000, 10_000, 0))
+  let assert Fits(tokens:, ..) = planner.plan(next, bounds(8000, 10_000, 0))
   assert tokens <= 8000
 }
 
@@ -291,7 +291,7 @@ pub fn a_summary_of_a_short_tail_respects_the_room_in_the_copy_test() -> Nil {
   // 971 bytes for the summary text in the JSON message, less than its share
   // of 1000.
   let assert Summarize(through:, summary_bytes:, ..) =
-    planner.plan(events, Limits(8000, 10_000, 0))
+    planner.plan(events, bounds(8000, 10_000, 0))
   assert through == 3
   assert summary_bytes == 971
   let next =
@@ -301,7 +301,7 @@ pub fn a_summary_of_a_short_tail_respects_the_room_in_the_copy_test() -> Nil {
         Compacted(Summarized(through, string.repeat("x", summary_bytes))),
       ),
     ])
-  let assert Fits(tokens:, ..) = planner.plan(next, Limits(8000, 10_000, 0))
+  let assert Fits(tokens:, ..) = planner.plan(next, bounds(8000, 10_000, 0))
   assert tokens <= 8000
   // The budget counts the text in the JSON message. A trailing newline takes
   // two bytes, so the largest valid text has one byte fewer; it still fits.
@@ -315,7 +315,7 @@ pub fn a_summary_of_a_short_tail_respects_the_room_in_the_copy_test() -> Nil {
       Recorded(6, Compacted(Summarized(through, newline))),
     ])
   let assert Fits(tokens:, ..) =
-    planner.plan(next_newline, Limits(8000, 10_000, 0))
+    planner.plan(next_newline, bounds(8000, 10_000, 0))
   assert tokens <= 8000
   // Newlines, quotes, slashes and control characters all count by their
   // escaped size, not by the number of characters in the text.
@@ -326,7 +326,7 @@ pub fn a_summary_of_a_short_tail_respects_the_room_in_the_copy_test() -> Nil {
       Recorded(6, Compacted(Summarized(through, mixed))),
     ])
   let assert Fits(tokens:, ..) =
-    planner.plan(next_mixed, Limits(8000, 10_000, 0))
+    planner.plan(next_mixed, bounds(8000, 10_000, 0))
   assert tokens <= 8000
   let control = budget_summary("\u{0000}", summary_bytes)
   assert size.escaped_bytes(control) == summary_bytes
@@ -335,7 +335,7 @@ pub fn a_summary_of_a_short_tail_respects_the_room_in_the_copy_test() -> Nil {
       Recorded(6, Compacted(Summarized(through, control))),
     ])
   let assert Fits(tokens:, ..) =
-    planner.plan(next_control, Limits(8000, 10_000, 0))
+    planner.plan(next_control, bounds(8000, 10_000, 0))
   assert tokens <= 8000
 }
 
@@ -354,7 +354,7 @@ pub fn compaction_never_breaks_a_call_from_its_result_test() -> Nil {
     qcheck.bounded_int(8, 3000),
     qcheck.bounded_int(1, 1500),
   ))
-  pairs_kept(events, Limits(limit, result_bytes, 0), 30)
+  pairs_kept(events, bounds(limit, result_bytes, 0), 30)
 }
 
 fn pairs_kept(events: List(domain.Recorded), limits: Limits, left: Int) -> Nil {
@@ -411,7 +411,7 @@ pub fn a_crash_anywhere_leaves_a_state_the_planner_handles_test() -> Nil {
   ))
   let left = list.length(events) * upto / 100
   let prefix = list.take(events, left)
-  let limits = Limits(limit, result_bytes, 0)
+  let limits = bounds(limit, result_bytes, 0)
   let copy = working_copy.project(prefix, result_bytes)
   assert pairs_whole(working_copy.messages(copy), [])
   case planner.plan(prefix, limits) {
@@ -474,12 +474,12 @@ fn summarised(
 
 pub fn a_turn_summary_keeps_a_correction_of_the_person_test() -> Nil {
   let events = support.numbered(corrected(9))
-  let limits = Limits(1600, 1000, 0)
+  let limits = bounds(1600, 1000, 0)
   let assert Summarize(through:, source:, ..) = planner.plan(events, limits)
   assert through > 4
   assert list.contains(source, User(restriction))
   let assert Fits(messages:, ..) =
-    planner.plan(summarised(events, through), Limits(100_000, 1000, 0))
+    planner.plan(summarised(events, through), bounds(100_000, 1000, 0))
   assert list.count(messages, fn(m) { m == User(restriction) }) == 1
 }
 
@@ -489,7 +489,7 @@ pub fn a_session_summary_keeps_what_the_person_wrote_test() -> Nil {
     #(4, ["next"], string.repeat("y", 500)),
   ]
   let events = support.numbered([Said(User("task"))])
-  let limits = Limits(2000, 1000, 0)
+  let limits = bounds(2000, 1000, 0)
   let assert Summarize(through:, source:, ..) =
     planner.plan_session(events, limits, None, [], exchanges)
   assert through < 0
@@ -509,7 +509,7 @@ pub fn a_session_summary_keeps_what_the_person_wrote_test() -> Nil {
 pub fn the_oldest_words_give_way_and_stay_in_the_summarised_source_test() -> Nil {
   let old = "old " <> string.repeat("o", 800)
   let events = support.numbered([Said(User("task"))])
-  let limits = Limits(1200, 1000, 0)
+  let limits = bounds(1200, 1000, 0)
   let assert Fits(messages:, ..) =
     planner.plan_session(events, limits, Some("done"), [old, restriction], [])
   assert !list.contains(messages, User(old))
@@ -520,7 +520,7 @@ pub fn a_notice_of_the_engine_is_not_a_message_of_the_person_test() -> Nil {
   let notice = Said(User(working_copy.cut_reply_notice))
   let events = support.numbered(list.flatten([steps(1, 300), [notice]]))
   let assert Fits(messages:, ..) =
-    planner.plan(summarised(events, 4), Limits(100_000, 1000, 0))
+    planner.plan(summarised(events, 4), bounds(100_000, 1000, 0))
   assert !list.contains(messages, User(working_copy.cut_reply_notice))
 }
 
@@ -528,6 +528,59 @@ pub fn repeated_summaries_keep_a_correction_once_test() -> Nil {
   let first = summarised(support.numbered(corrected(9)), 8)
   let second = summarised(first, 14)
   let assert Fits(messages:, ..) =
-    planner.plan(second, Limits(100_000, 1000, 0))
+    planner.plan(second, bounds(100_000, 1000, 0))
   assert list.count(messages, fn(m) { m == User(restriction) }) == 1
+}
+
+fn bounds(input: Int, result_bytes: Int, image_tokens: Int) -> Limits {
+  Limits(input, result_bytes, image_tokens, input)
+}
+
+pub fn a_smaller_limit_does_not_drop_what_the_person_wrote_test() -> Nil {
+  let events = support.numbered([Said(User("task"))])
+  let said = [restriction, "filler " <> string.repeat("f", 300)]
+  let assert Fits(messages:, ..) =
+    planner.plan_session(events, bounds(4000, 1000, 0), Some("done"), said, [])
+  assert list.contains(messages, User(restriction))
+  // The same words under a limit too small for them: no plan that loses them.
+  let assert TooLarge(..) =
+    planner.plan_session(
+      events,
+      Limits(200, 1000, 0, 4000),
+      Some("done"),
+      said,
+      [],
+    )
+  Nil
+}
+
+pub fn a_long_paste_does_not_take_older_words_with_it_test() -> Nil {
+  let paste = "paste " <> string.repeat("p", 2000)
+  let events = support.numbered([Said(User("task"))])
+  let assert Fits(messages:, ..) =
+    planner.plan_session(
+      events,
+      bounds(1200, 1000, 0),
+      Some("done"),
+      [restriction, paste],
+      [],
+    )
+  assert list.contains(messages, User(restriction))
+  assert !list.contains(messages, User(paste))
+}
+
+pub fn a_goal_cycle_is_not_a_message_of_the_person_test() -> Nil {
+  let cycle =
+    working_copy.goal_notice_opening <> " This is cycle 2 of at most 3."
+  let events = support.numbered([Said(User("task"))])
+  let assert Fits(messages:, ..) =
+    planner.plan_session(
+      events,
+      bounds(4000, 1000, 0),
+      Some("done"),
+      [restriction, cycle],
+      [],
+    )
+  assert list.contains(messages, User(restriction))
+  assert !list.contains(messages, User(cycle))
 }

@@ -194,6 +194,7 @@ pub fn the_copy_shrinks_and_the_history_stays_test() -> Nil {
       said: [],
       exchanges: [],
       input_tokens: 1500,
+      full_tokens: 1500,
       result_bytes: 300,
       image_tokens: 0,
     )

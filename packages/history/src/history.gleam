@@ -16,6 +16,7 @@ import history/record_event/postgres as record_postgres
 import history/show_text/handler as show_text
 import history/show_text/postgres as show_postgres
 import history/size
+import history/working_copy
 import pog
 
 /// Its functions are for this module; other packages only pass it on.
@@ -249,7 +250,13 @@ pub fn snapshot(
   result_bytes: Int,
   image_tokens: Int,
 ) -> Result(#(List(Message), Int), SnapshotError) {
-  let limits = planner.Limits(input_tokens:, result_bytes:, image_tokens:)
+  let limits =
+    planner.Limits(
+      input_tokens:,
+      result_bytes:,
+      image_tokens:,
+      full_tokens: input_tokens,
+    )
   use _ <- result.try(
     planner.check(limits) |> result.replace_error(InvalidSnapshotLimits),
   )
@@ -301,6 +308,13 @@ fn not_read(refusal: read.Refusal) -> Refusal {
 /// The most bytes that a summary may take, whatever the context has room for.
 pub const summary_bytes_limit = planner.summary_bytes_limit
 
+/// The start of the message that sends a goal back to work. The planner does
+/// not count such a message as one of the person.
+pub const goal_notice_opening = working_copy.goal_notice_opening
+
+/// The notice about a reply that the output limit cut.
+pub const cut_reply_notice = working_copy.cut_reply_notice
+
 /// JSON bytes without quotes, also used for `summary_bytes`.
 pub const escaped_bytes = size.escaped_bytes
 
@@ -314,10 +328,12 @@ pub fn prepare_context(
   said said: List(String),
   exchanges exchanges: List(#(Int, List(String), String)),
   input_tokens input_tokens: Int,
+  full_tokens full_tokens: Int,
   result_bytes result_bytes: Int,
   image_tokens image_tokens: Int,
 ) -> Result(Context, Refusal) {
-  let limits = planner.Limits(input_tokens:, result_bytes:, image_tokens:)
+  let limits =
+    planner.Limits(input_tokens:, result_bytes:, image_tokens:, full_tokens:)
   let command = prepare.Command(turn_id:, limits:, summary:, said:, exchanges:)
   case prepare.handle(store, command) {
     Ok(planner.Fits(messages:, tokens:)) ->

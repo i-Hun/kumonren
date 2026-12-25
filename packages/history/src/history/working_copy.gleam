@@ -5,6 +5,7 @@ import gleam/dict.{type Dict}
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/string
 import history/domain.{
   type Checkpoint, type Message, type Recorded, CallHeld, CallStarted, Compacted,
   ModelReply, ResultRemoved, ResultRetold, ResultShortened, Said, Summarized,
@@ -36,15 +37,21 @@ pub const summary_prefix = "Summary of the earlier work:\n"
 pub const cut_reply_notice =
   "The output limit cut your last reply. It was not accepted as the final answer. Give a short, self-contained answer or make one tool call."
 
+/// How the message starts that sends a goal back to work.
+pub const goal_notice_opening = "Your result does not meet the goal yet."
+
+/// Whether the engine wrote this message of the user.
+pub fn engine_wrote(text: String) -> Bool {
+  text == cut_reply_notice || string.starts_with(text, goal_notice_opening)
+}
+
 /// What the person wrote after the opening, in order.
 pub fn said(events: List(Recorded)) -> List(Line) {
   list.drop_while(events, is_opening)
   |> list.filter_map(fn(recorded) {
     case recorded.event {
-      Said(User(text)) if text != cut_reply_notice ->
-        Ok(Line(recorded.sequence, User(text)))
+      Said(User(text)) -> Ok(Line(recorded.sequence, User(text)))
       Said(System(_))
-      | Said(User(_))
       | Said(ModelReply(..))
       | Said(ToolResult(..))
       | Compacted(_)

@@ -23,6 +23,9 @@ pub type Limits {
     /// The most tokens of one image, 0 when the model sees none. Then no
     /// message of the copy names an image.
     image_tokens: Int,
+    /// The input of the model, when `input_tokens` is a smaller limit that
+    /// asks for a summary early. What the person wrote is sized by this one.
+    full_tokens: Int,
   )
 }
 
@@ -134,9 +137,10 @@ pub fn plan_session(
   let attempt = plan_copy(events, limits, copy, summary, said, exchanges, _)
   let opening = tokens(copy.opening, limits.image_tokens)
   // What the person wrote gives way before the turn has to end for its size.
-  case attempt(verbatim.budget(limit, opening)) {
-    TooLarge(..) -> attempt(0)
-    Fits(..) as plan | Summarize(..) as plan -> plan
+  case attempt(verbatim.budget(limits.full_tokens, opening)) {
+    // Under a smaller limit the caller plans again with the whole input.
+    TooLarge(..) if limit >= limits.full_tokens -> attempt(0)
+    Fits(..) as plan | Summarize(..) as plan | TooLarge(..) as plan -> plan
   }
 }
 
@@ -153,10 +157,7 @@ fn plan_copy(
 ) -> Plan {
   let limit = limits.input_tokens
   let tokens = tokens(_, limits.image_tokens)
-  let questions =
-    list.flat_map(exchanges, fn(exchange) {
-      list.map(exchange.1, fn(text) { Line(exchange.0, User(text)) })
-    })
+  let questions = verbatim.asked(exchanges)
   let pairs =
     list.flat_map(exchanges, fn(exchange) {
       let #(sequence, asked, answer) = exchange
@@ -167,8 +168,9 @@ fn plan_copy(
         fn(lines, text) { [Line(sequence, User(text)), ..lines] },
       )
     })
-  let earlier = list.map(said, fn(text) { Line(0, User(text)) })
-  let words = working_copy.said(events)
+  let earlier =
+    list.map(said, fn(text) { Line(0, User(text)) }) |> verbatim.by_person
+  let words = working_copy.said(events) |> verbatim.by_person
   let #(kept_earlier, kept_words) =
     verbatim.split(
       earlier,

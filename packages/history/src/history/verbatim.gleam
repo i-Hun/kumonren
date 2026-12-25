@@ -3,8 +3,9 @@
 
 import gleam/int
 import gleam/list
+import history/domain.{ModelReply, System, ToolResult, User}
 import history/size
-import history/working_copy.{type Line}
+import history/working_copy.{type Line, Line}
 
 /// The part of the room after the opening that such messages may take.
 const share = 4
@@ -18,33 +19,47 @@ pub fn through(lines: List(Line), cut: Int) -> List(Line) {
   list.take_while(lines, fn(line) { line.sequence <= cut })
 }
 
-/// The newest lines that take at most `budget` tokens, in their order. Only
-/// the oldest ones are ever left out.
+/// What the person wrote in exchanges, at the sequence of each exchange.
+pub fn asked(exchanges: List(#(Int, List(String), String))) -> List(Line) {
+  list.flat_map(exchanges, fn(exchange) {
+    list.map(exchange.1, fn(text) { Line(exchange.0, User(text)) })
+  })
+  |> by_person
+}
+
+/// Leaves out what the engine wrote as a message of the user.
+pub fn by_person(lines: List(Line)) -> List(Line) {
+  list.filter(lines, fn(line) {
+    case line.message {
+      User(text) -> !working_copy.engine_wrote(text)
+      System(_) | ModelReply(..) | ToolResult(..) -> False
+    }
+  })
+}
+
+/// The newest lines that take at most `budget` tokens together, in their
+/// order. The oldest give way first; a line that alone is over what is left
+/// does not take the older ones with it.
 pub fn newest(lines: List(Line), budget: Int) -> List(Line) {
   let #(kept, _) =
-    list.reverse(lines)
-    |> list.fold_until(#([], budget), fn(state, line) {
+    list.fold_right(lines, #([], budget), fn(state, line) {
       let #(kept, left) = state
-      let left = left - size.estimate(line.message)
-      case left >= 0 {
-        True -> list.Continue(#([line, ..kept], left))
-        False -> list.Stop(state)
+      let rest = left - size.estimate(line.message)
+      case rest >= 0 {
+        True -> #([line, ..kept], rest)
+        False -> state
       }
     })
   kept
 }
 
-/// One budget for two runs of lines, `older` before `newer`.
+/// One budget for two runs of lines, `older` before `newer`. The lines of
+/// `older` are at sequence 0, those of `newer` above it.
 pub fn split(
   older: List(Line),
   newer: List(Line),
   budget: Int,
 ) -> #(List(Line), List(Line)) {
-  let kept = newest(list.append(older, newer), budget)
-  let from_newer = int.min(list.length(kept), list.length(newer))
-  let from_older = list.length(kept) - from_newer
-  #(
-    list.drop(older, list.length(older) - from_older),
-    list.drop(newer, list.length(newer) - from_newer),
-  )
+  newest(list.append(older, newer), budget)
+  |> list.partition(fn(line) { line.sequence == 0 })
 }
