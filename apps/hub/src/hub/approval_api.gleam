@@ -105,16 +105,7 @@ pub fn answer(request: Request, context: Context, to: Answer) -> Response {
   }
   case decode.run(body, decoder) {
     Error(_) -> reply.problem("invalid_body", 422)
-    Ok(#(decision, digest)) ->
-      decide(context, to, decision, digest, fn(state, effect) {
-        reply.ok(
-          [
-            #("state", json.string(state)),
-            reply.replayed(effect),
-          ],
-          200,
-        )
-      })
+    Ok(#(decision, digest)) -> decide(context, to, decision, digest)
   }
 }
 
@@ -124,13 +115,11 @@ pub type Failure {
   Question(approvals.Refusal)
 }
 
-/// The route and the page end here.
-pub fn decide(
+fn decide(
   context: Context,
   to: Answer,
   decision: String,
   digest: String,
-  done: fn(String, reply.Effect) -> Response,
 ) -> Response {
   let chosen = case decision {
     "approve" -> Ok(#(approvals.Approve, "approved"))
@@ -141,7 +130,11 @@ pub fn decide(
     Error(Nil) -> reply.problem("invalid_body", 422)
     Ok(#(decision, state)) ->
       case settle(context, to, decision, digest) {
-        Ok(effect) -> done(state, effect)
+        Ok(effect) ->
+          reply.ok(
+            [#("state", json.string(state)), reply.replayed(effect)],
+            200,
+          )
         Error(Turn(refusal)) -> reply.refuse(refusal)
         Error(Question(refusal)) -> refused(refusal)
       }

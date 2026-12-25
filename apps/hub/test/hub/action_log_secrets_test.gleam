@@ -9,6 +9,7 @@ import gleam/option.{None}
 import gleam/string
 import hub/access
 import hub/action_log_support
+import hub/api_session_support
 import hub/send_support
 import hub/support
 import people
@@ -61,13 +62,14 @@ pub fn no_secret_and_no_text_of_a_person_gets_into_the_log_test() -> Nil {
     people.sign_out(people.postgres(hub.db), cookie: signed_in.cookie)
   let assert #(202, _) = support.message(context, name, message)
   let assert #(200, _) = support.read(context, name)
-  let _ = action_log_support.local_login(context, token)
+  let assert #(401, _) =
+    support.send(context, api_session_support.sign_in_request(token))
   let assert #(401, _) =
     support.send(
       context,
       support.post("/api/v1/sessions/" <> name <> "/messages", token, "k", []),
     )
-  let cookie = action_log_support.sign_in_and_out(context)
+  let cookie = api_session_support.sign_in_and_out(context)
 
   let session = canary("send-session")
   let turn = support.claimed(context, session)

@@ -3,19 +3,14 @@
 
 import gleam/dynamic/decode
 import gleam/erlang/process.{type Subject}
-import gleam/http
-import gleam/http/response
 import gleam/json
 import gleam/option.{None, Some}
-import gleam/string
 import hub/approval_api
 import hub/context.{type Context, Context}
 import hub/gateway
-import hub/router
 import hub/support.{type Turn}
 import pog
-import wisp
-import wisp/simulate
+import wisp.{type Request}
 
 pub const arguments = "{\"text\":\"hello\"}"
 
@@ -148,6 +143,15 @@ pub fn answer(
   card: Card,
   decision: String,
 ) -> #(Int, String) {
+  support.send(context, answer_request(session, turn_id, card, decision))
+}
+
+pub fn answer_request(
+  session: String,
+  turn_id: String,
+  card: Card,
+  decision: String,
+) -> Request {
   let path =
     "/api/v1/sessions/"
     <> session
@@ -155,13 +159,10 @@ pub fn answer(
     <> turn_id
     <> "/approvals/"
     <> card.id
-  support.send(
-    context,
-    support.post(path, support.access_token, "a", [
-      #("decision", json.string(decision)),
-      #("action_digest", json.string(card.digest)),
-    ]),
-  )
+  support.post(path, support.access_token, "a", [
+    #("decision", json.string(decision)),
+    #("action_digest", json.string(card.digest)),
+  ])
 }
 
 /// A turn that waits with one card.
@@ -172,65 +173,4 @@ pub fn asked(context: Context) -> #(String, Turn, Card) {
   let assert #(200, _) = wait(context, turn)
   let assert [card] = cards(context, session)
   #(session, turn, card)
-}
-
-fn cookie(page: wisp.Response) -> String {
-  let assert Ok(header) = response.get_header(page, "set-cookie")
-  let assert Ok(#(value, _)) = string.split_once(header, ";")
-  value
-}
-
-pub fn hidden(html: String, name: String) -> String {
-  let assert Ok(#(_, rest)) =
-    string.split_once(html, "name=\"" <> name <> "\" type=\"hidden\" value=\"")
-  let assert Ok(#(value, _)) = string.split_once(rest, "\"")
-  value
-}
-
-/// The cookie of the local user in a browser.
-pub fn login(context: Context) -> String {
-  let page = router.handle(simulate.request(http.Get, "/"), context)
-  let guest = cookie(page)
-  let csrf = hidden(simulate.read_body(page), "csrf")
-  let result =
-    simulate.request(http.Post, "/login")
-    |> simulate.header("cookie", guest)
-    |> simulate.form_body([#("csrf", csrf), #("token", support.access_token)])
-    |> router.handle(context)
-  cookie(result)
-}
-
-pub fn page(context: Context, session: String) -> String {
-  simulate.request(http.Get, "/session/" <> session)
-  |> simulate.header("cookie", login(context))
-  |> router.handle(context)
-  |> simulate.read_body
-}
-
-/// Submits the form of the card and returns the status.
-pub fn submit(
-  context: Context,
-  session: String,
-  turn_id: String,
-  card: Card,
-  decision: String,
-) -> Int {
-  let user = login(context)
-  let shown =
-    simulate.request(http.Get, "/session/" <> session)
-    |> simulate.header("cookie", user)
-    |> router.handle(context)
-    |> simulate.read_body
-  let path =
-    "/session/" <> session <> "/turns/" <> turn_id <> "/approvals/" <> card.id
-  let response =
-    simulate.request(http.Post, path)
-    |> simulate.header("cookie", user)
-    |> simulate.form_body([
-      #("csrf", hidden(shown, "csrf")),
-      #("decision", decision),
-      #("action_digest", card.digest),
-    ])
-    |> router.handle(context)
-  response.status
 }

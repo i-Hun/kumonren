@@ -1,4 +1,4 @@
-//// Team roles as a person manages them, for the old pages and the public API.
+//// Team roles as a person manages them through the public API.
 //// `packages/rights` alone decides who may see and change them: the signed-in
 //// person is passed on as the actor, and whoever may not manage a team gets the
 //// answer of a team that does not exist.

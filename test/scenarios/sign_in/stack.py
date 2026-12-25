@@ -195,11 +195,6 @@ class Reply:
     def sign_in_failure(self, code, what):
         same((self.status, self.location), (303, f"/app/?signin={code}"), what)
 
-    def field(self, name):
-        found = re.search(rf'name="{name}"[^>]*value="([^"]*)"', self.text)
-        check(found, f"no field {name}")
-        return html.unescape(found[1])
-
 
 class Browser:
     """Keeps cookies for each host and follows no redirect by itself."""
@@ -276,7 +271,11 @@ class Browser:
             reply = self.open(silent.location)
         same(reply.status, 303, f"the return of {name}")
         # A hub without MCP servers leads straight to the first page.
-        self.accounts = self.pass_accounts(name) if reply.location != "/" else []
+        if reply.location == "/app/":
+            self.accounts = []
+        else:
+            same(reply.location, "/app/accounts", "the first account")
+            self.accounts = self.pass_accounts(name)
         return back
 
     def pass_accounts(self, name):
@@ -285,23 +284,23 @@ class Browser:
         passed = []
         key = json.loads(self.open(f"{HUB}/api/v1/me").text)["form_key"]
         while True:
-            page = self.open(f"{HUB}/login/accounts")
-            same(page.location, "/app/accounts", "the page between providers")
             reply = self.send("POST", f"{HUB}/api/v1/login/accounts", more={"x-form-key": key})
             same(reply.status, 200, f"the way of {name} to a provider")
             step = json.loads(reply.text)
             if "server" not in step:
-                same(step["address"], "/", f"the end of the sign-in of {name}")
+                same(step["address"], "/app/", f"the end of the sign-in of {name}")
                 return passed
             back = self.follow(self.open(step["address"]))
             check((back.location or "").startswith(f"{HUB}/connections/callback/"),
                   f"Keycloak asked {name} again: {back.status}")
             passed.append(urllib.parse.urlsplit(back.location).path.rpartition("/")[2])
-            same(self.open(back.location).location, "/login/accounts", "the way on")
+            same(self.open(back.location).location, "/app/accounts", "the way on")
 
     def is_in(self):
-        """Whether the first page knows the person, or the status of a refusal."""
-        page = self.open(f"{HUB}/")
-        if page.status != 200:
-            return page.status
-        return "Signed in as" in page.text
+        """Whether the session holds, or the status of an unexpected refusal."""
+        reply = self.open(f"{HUB}/api/v1/me")
+        if reply.status == 401:
+            return False
+        if reply.status != 200:
+            return reply.status
+        return bool(json.loads(reply.text)["person"]["id"])
