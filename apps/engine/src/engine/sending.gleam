@@ -169,7 +169,7 @@ pub fn run_or(
         Waiting -> agent_loop.needs_human(call.id)
         Done(content) -> agent_loop.returned(call.id, content)
         Failed(message) -> agent_loop.errored(call.id, message)
-        Ready -> agent_loop.errored(call.id, "error: invalid_reply")
+        Ready(_) -> agent_loop.errored(call.id, "error: invalid_reply")
       }
     Error(Nil) -> otherwise()
   }
@@ -178,8 +178,8 @@ pub fn run_or(
 pub type Answer {
   /// Nothing was done: the call needs a person.
   Waiting
-  /// The calls of a list may be made now.
-  Ready
+  /// The calls of a list may be made now, those of a plan one after another.
+  Ready(plan: Bool)
   Done(content: String)
   /// A refusal, or nobody can tell whether the call reached the receiver.
   Failed(message: String)
@@ -189,7 +189,10 @@ fn answer() -> Decoder(Answer) {
   use state <- decode.field("state", decode.string)
   case state {
     "waiting" -> decode.success(Waiting)
-    "ready" -> decode.success(Ready)
+    "ready" -> {
+      use content <- decode.field("content", decode.string)
+      decode.success(Ready(plan: content == "in_order"))
+    }
     _ -> {
       use content <- decode.field("content", decode.string)
       decode.success(case state {

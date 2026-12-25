@@ -119,12 +119,14 @@ pub fn a_tool_without_a_description_has_its_title_test() -> Nil {
 }
 
 /// Only a server that says so itself, and nothing else, gets a tool that asks
-/// nobody.
+/// nobody. One that it calls destructive is asked about alone.
 pub fn a_tool_that_only_reads_asks_nobody_test() -> Nil {
   use #(hints, mode) <- list.each([
     #("{\"readOnlyHint\":true}", "allow"),
     #("{\"readOnlyHint\":false}", "ask"),
-    #("{\"readOnlyHint\":true,\"destructiveHint\":true}", "ask"),
+    #("{\"readOnlyHint\":true,\"destructiveHint\":true}", "ask_alone"),
+    #("{\"destructiveHint\":true}", "ask_alone"),
+    #("{\"destructiveHint\":false}", "ask"),
     #("{\"readOnlyHint\":null}", "ask"),
     #("{}", "ask"),
     #("null", "ask"),
