@@ -56,7 +56,7 @@ People of a company sign in at its OIDC provider ([ADR-0081](adr/0081-one-provid
 
 ## Agent loop
 
-The loop ports the oh-my-pi turn loop ([ADR-0014](adr/0014-kumoren-engine.md#loop-amended-2026-12-22)): a short prompt and few tools. With two reports the engine compares them without a sandbox. Without reports the personal agent plans on [its own task board](../packages/tasks/src/tasks.gleam). A launcher URL adds commands and files. A turn begun without a sandbox ends without one. A turn whose reports changed fails. MCP tools: [ADR-0006](adr/0006-mcp-hub.md). Teams have [boards](../apps/hub/src/hub/team_board.gleam).
+The loop ports the oh-my-pi turn loop ([ADR-0014](adr/0014-kumoren-engine.md#loop-amended-2026-12-22)): short prompt, few tools. With two reports the engine compares them without a sandbox. Without reports the personal agent plans on [its own task board](../packages/tasks/src/tasks.gleam). A launcher URL adds commands, files. A turn begun without a sandbox ends without one. A turn whose reports changed fails. MCP tools: [ADR-0006](adr/0006-mcp-hub.md). Teams have [boards](../apps/hub/src/hub/team_board.gleam) and [split work](adr/0080-split-work-among-executors.md).
 
 1. The hub accepts a message. It opens a turn if idle, steers the running turn or queues the message while stopping.
 2. The engine sends the context to the model through the gateway.

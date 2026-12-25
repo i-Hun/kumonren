@@ -284,6 +284,17 @@ pub fn a_deferred_start_starts_once_test() -> Nil {
   assert goal.messages(world, id) == 1
 }
 
+pub fn a_start_beyond_the_column_is_refused_test() -> Nil {
+  use world <- board.with_world
+  let id = board.added(world, "Far", "agent")
+  let at = [
+    #("revision", json.int(0)),
+    #("start_at", json.int(9_223_372_036_854_775_808)),
+  ]
+  let assert #(422, body) = board.act(world, id, "schedule", at)
+  assert string.contains(body, "invalid_start_at")
+}
+
 pub fn a_stop_removes_the_schedule_test() -> Nil {
   use world <- board.with_world
   let id = board.added(world, "Never", "agent")

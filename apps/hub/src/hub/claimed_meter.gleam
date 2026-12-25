@@ -8,6 +8,7 @@ import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import hub/model_record
+import hub/paying_session
 import hub/person_answers
 import identity
 import models
@@ -84,7 +85,11 @@ pub fn payers(
     ["person/" <> person, ..list.filter(scopes, string.starts_with(_, "team/"))]
   }
   use people <- result.try(result.map_error(found, model_record.unknown_rights))
-  case api_keys.payer(tx, session_id:) {
+  use paying <- result.try(
+    paying_session.of(tx, session_id)
+    |> result.replace_error(models.meter_unavailable),
+  )
+  case api_keys.payer(tx, session_id: paying) {
     Ok(None) -> Ok(people)
     Ok(Some(payer)) -> Ok([api_keys.account(payer.key_id), ..people])
     Error(api_keys.TryAgain) -> Error(models.meter_unavailable)

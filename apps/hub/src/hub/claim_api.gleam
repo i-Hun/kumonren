@@ -20,6 +20,10 @@ import hub/model_profile
 import hub/opening
 import hub/reply
 import hub/send
+import hub/split_guard
+import hub/split_parts
+import hub/split_rights
+import hub/split_task
 import hub/turn_access
 import hub/written_agent.{type Answering}
 import identity
@@ -54,7 +58,7 @@ pub fn claim(request: Request, context: Context) -> Response {
     )) -> {
       let give_up = give_up(context, turn_id, claim_number, _)
       use context <- model_choice.at_claim(context, session_id, give_up)
-      let grant = fn(sandbox_name, written, memory) {
+      let grant = fn(sandbox_name, written, splits, memory) {
         grant(
           context,
           turn_id,
@@ -63,6 +67,7 @@ pub fn claim(request: Request, context: Context) -> Response {
           question,
           sandbox_name,
           written,
+          splits,
           memory,
         )
       }
@@ -91,10 +96,20 @@ pub fn claim(request: Request, context: Context) -> Response {
                 )
               {
                 Ok(written) ->
-                  case memory_tools.offered(context, session_id) {
-                    Ok(memory) -> grant(sandbox_name, written, memory)
-                    Error(_) -> reply.problem("try_again", 503)
-                  }
+                  as_part(
+                    context,
+                    session_id,
+                    turn_id,
+                    written,
+                    give_up,
+                    fn(splits) {
+                      case memory_tools.offered(context, session_id) {
+                        Ok(memory) ->
+                          grant(sandbox_name, written, splits, memory)
+                        Error(_) -> reply.problem("try_again", 503)
+                      }
+                    },
+                  )
                 Error(written_agent.NotThere) -> give_up("agent_not_available")
                 Error(written_agent.Unknown) -> reply.problem("try_again", 503)
               }
@@ -102,6 +117,51 @@ pub fn claim(request: Request, context: Context) -> Response {
         }
       }
     }
+  }
+}
+
+/// An executor works only while its split is open, and never with more than the
+/// lead (ADR-0080). `next` hears whether this turn may split.
+fn as_part(
+  context: Context,
+  session_id: String,
+  turn_id: String,
+  written: Option(Answering),
+  give_up: fn(String) -> Response,
+  next: fn(Bool) -> Response,
+) -> Response {
+  let again = fn() { reply.problem("try_again", 503) }
+  case split_guard.split_of(context, session_id) {
+    Error(split_guard.Unread) -> again()
+    Ok(None) ->
+      case access.team(context, session_id) {
+        Ok(team) ->
+          next(
+            team != None
+            && context.reports == []
+            && option.is_some(access.sandbox(context)),
+          )
+        Error(_) -> again()
+      }
+    Ok(Some(_)) ->
+      case split_guard.part_of(context, session_id, turn_id) {
+        Error(split_guard.Unread) -> again()
+        Ok(None) -> next(False)
+        Ok(Some(split)) -> {
+          let agent = option.map(written, fn(written) { written.agent })
+          case split_guard.may_work(context, split) {
+            Error(split_guard.Unread) -> again()
+            Ok(False) -> give_up(split_parts.over_code)
+            Ok(True) ->
+              case split_rights.still_within(context, split.lead_agent, agent) {
+                Ok(True) -> next(False)
+                Ok(False) -> give_up("agent_not_available")
+                Error(written_agent.NotThere) | Error(written_agent.Unknown) ->
+                  again()
+              }
+          }
+        }
+      }
   }
 }
 
@@ -161,6 +221,7 @@ fn grant(
   question: String,
   sandbox_name: String,
   written: Option(Answering),
+  splits: Bool,
   memory: List(String),
 ) -> Response {
   let #(agent, tools) = case context.reports {
@@ -170,7 +231,7 @@ fn grant(
   let tools =
     agent_powers.granted(
       option.map(written, fn(written) { written.agent }),
-      list.append(send.granted(context, tools), memory),
+      list.append(offered(context, tools, splits), memory),
       for_servers: tools_api.is_ours,
     )
   let grant =
@@ -231,6 +292,18 @@ fn grant(
         ),
         200,
       )
+  }
+}
+
+fn offered(
+  context: Context,
+  tools: List(String),
+  splits: Bool,
+) -> List(String) {
+  let tools = send.granted(context, tools)
+  case splits {
+    True -> list.append(tools, [split_task.tool])
+    False -> tools
   }
 }
 

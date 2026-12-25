@@ -13,6 +13,7 @@ import gleam/result
 import gleam/string
 import hub/context.{type Context}
 import hub/guard
+import hub/split_parts
 import hub/team_board/cycles
 import hub/team_board/shared.{type Board, type Problem, Agent, Person}
 import sessions
@@ -248,6 +249,7 @@ pub fn start(
   })
   |> actor.on_message(fn(tick, _) {
     guard.run("tasks not settled", fn() { pass(context) })
+    guard.run("splits not settled", fn() { split_parts.pass(context) })
     process.send_after(tick, period_ms, Nil)
     actor.continue(tick)
   })
