@@ -233,7 +233,7 @@ pub fn share(
 }
 
 /// The engine Hindsight at `url`, without a slash at its end. It uses the bank
-/// `kumoren` for itself. `timeout_ms` is for a search.
+/// `kumonren` for itself. `timeout_ms` is for a search.
 pub fn hindsight(
   url url: String,
   key key: String,

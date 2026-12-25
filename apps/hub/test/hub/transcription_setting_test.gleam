@@ -8,11 +8,11 @@ import models
 
 fn all() -> List(#(String, String)) {
   [
-    #("KUMOREN_TRANSCRIPTION_URL", "https://speech.example/v1"),
-    #("KUMOREN_TRANSCRIPTION_KEY", "speech-key"),
-    #("KUMOREN_TRANSCRIPTION_MODEL", "whisper-1"),
-    #("KUMOREN_TRANSCRIPTION_PRICE", "6000"),
-    #("KUMOREN_PRICE_VERSION", "test-1"),
+    #("KUMONREN_TRANSCRIPTION_URL", "https://speech.example/v1"),
+    #("KUMONREN_TRANSCRIPTION_KEY", "speech-key"),
+    #("KUMONREN_TRANSCRIPTION_MODEL", "whisper-1"),
+    #("KUMONREN_TRANSCRIPTION_PRICE", "6000"),
+    #("KUMONREN_PRICE_VERSION", "test-1"),
   ]
 }
 
@@ -34,13 +34,13 @@ fn with(
 pub fn all_of_them_or_none_test() -> Nil {
   let assert Ok(Some(_)) = read(all())
   assert read([]) == Ok(None)
-  assert read([#("KUMOREN_PRICE_VERSION", "test-1")]) == Ok(None)
+  assert read([#("KUMONREN_PRICE_VERSION", "test-1")]) == Ok(None)
   // Compose passes empty values.
-  assert read([#("KUMOREN_TRANSCRIPTION_URL", "")]) == Ok(None)
+  assert read([#("KUMONREN_TRANSCRIPTION_URL", "")]) == Ok(None)
   list.each(
     [
-      "KUMOREN_TRANSCRIPTION_URL", "KUMOREN_TRANSCRIPTION_KEY",
-      "KUMOREN_TRANSCRIPTION_MODEL", "KUMOREN_TRANSCRIPTION_PRICE",
+      "KUMONREN_TRANSCRIPTION_URL", "KUMONREN_TRANSCRIPTION_KEY",
+      "KUMONREN_TRANSCRIPTION_MODEL", "KUMONREN_TRANSCRIPTION_PRICE",
     ],
     fn(name) {
       assert with(name, "") == Error(Missing(name))
@@ -51,12 +51,12 @@ pub fn all_of_them_or_none_test() -> Nil {
 pub fn a_value_that_cannot_be_used_is_named_test() -> Nil {
   list.each(
     [
-      #("KUMOREN_TRANSCRIPTION_URL", "speech.example"),
-      #("KUMOREN_TRANSCRIPTION_KEY", "secret-of-the-hub"),
-      #("KUMOREN_TRANSCRIPTION_KEY", "two words"),
-      #("KUMOREN_TRANSCRIPTION_MODEL", "a model"),
-      #("KUMOREN_TRANSCRIPTION_PRICE", "0"),
-      #("KUMOREN_TRANSCRIPTION_PRICE", "0.006"),
+      #("KUMONREN_TRANSCRIPTION_URL", "speech.example"),
+      #("KUMONREN_TRANSCRIPTION_KEY", "secret-of-the-hub"),
+      #("KUMONREN_TRANSCRIPTION_KEY", "two words"),
+      #("KUMONREN_TRANSCRIPTION_MODEL", "a model"),
+      #("KUMONREN_TRANSCRIPTION_PRICE", "0"),
+      #("KUMONREN_TRANSCRIPTION_PRICE", "0.006"),
     ],
     fn(bad) {
       assert with(bad.0, bad.1) == Error(Invalid(bad.0))

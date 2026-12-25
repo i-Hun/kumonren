@@ -12,13 +12,13 @@ import models
 type Get =
   fn(String) -> Option(String)
 
-const url_name = "KUMOREN_TRANSCRIPTION_URL"
+const url_name = "KUMONREN_TRANSCRIPTION_URL"
 
-const key_name = "KUMOREN_TRANSCRIPTION_KEY"
+const key_name = "KUMONREN_TRANSCRIPTION_KEY"
 
-const model_name = "KUMOREN_TRANSCRIPTION_MODEL"
+const model_name = "KUMONREN_TRANSCRIPTION_MODEL"
 
-const price_name = "KUMOREN_TRANSCRIPTION_PRICE"
+const price_name = "KUMONREN_TRANSCRIPTION_PRICE"
 
 /// Five minutes of speech may take a server without a graphics card a while.
 const timeout_ms = 120_000
@@ -56,7 +56,7 @@ pub fn read(
     key:,
     model: value(model_name),
     // The version of the operator's prices, which the models require.
-    price_version: value("KUMOREN_PRICE_VERSION"),
+    price_version: value("KUMONREN_PRICE_VERSION"),
     minute_price: price,
     timeout_ms:,
   )
@@ -66,7 +66,7 @@ pub fn read(
       "url" -> Invalid(url_name)
       "key" -> Invalid(key_name)
       "input_price" | "output_price" -> Invalid(price_name)
-      "price_version" -> Invalid("KUMOREN_PRICE_VERSION")
+      "price_version" -> Invalid("KUMONREN_PRICE_VERSION")
       // `name`, the only field left.
       _ -> Invalid(model_name)
     }

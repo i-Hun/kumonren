@@ -24,13 +24,13 @@ spec:
             allowPrivilegeEscalation: false
             capabilities: {drop: [ALL]}
           env:
-            - {name: POSTGRES_USER, value: kumoren}
-            - {name: POSTGRES_DB, value: kumoren}
+            - {name: POSTGRES_USER, value: kumonren}
+            - {name: POSTGRES_DB, value: kumonren}
             - name: POSTGRES_PASSWORD
               valueFrom:
                 secretKeyRef: {name: postgres, key: POSTGRES_PASSWORD}
           readinessProbe:
-            exec: {command: [pg_isready, -h, 127.0.0.1, -U, kumoren]}
+            exec: {command: [pg_isready, -h, 127.0.0.1, -U, kumonren]}
             periodSeconds: 2
           volumeMounts:
             - {name: data, mountPath: /var/lib/postgresql}

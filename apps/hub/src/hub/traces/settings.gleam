@@ -17,9 +17,9 @@ pub type Texts {
   TextsSent
 }
 
-const url_name = "KUMOREN_TRACES_URL"
+const url_name = "KUMONREN_TRACES_URL"
 
-const texts_name = "KUMOREN_TRACES_TEXTS"
+const texts_name = "KUMONREN_TRACES_TEXTS"
 
 /// Without an address there is no export. An error names the wrong setting; a
 /// wrong word for the texts is one also without an address.

@@ -12,7 +12,7 @@ import gleam/result
 import memory/ports
 
 /// Deleted and made anew by a build, so nothing else may be kept in it.
-const bank = "/v1/default/banks/kumoren"
+const bank = "/v1/default/banks/kumonren"
 
 /// The longest that a call takes which changes the index, half of the lease.
 const change_timeout_ms = 60_000

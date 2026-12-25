@@ -1,7 +1,7 @@
 //// One step after the sign-in of a company: the next server that wants a key of
 //// this person. A provider that trusts the same company knows the person already
 //// and sends the browser back without a question. No failure here keeps a person
-//// out of Kumoren.
+//// out of Kumonren.
 
 import gleam/json
 import gleam/option.{None, Some}

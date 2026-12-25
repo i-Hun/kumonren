@@ -14,7 +14,7 @@ pub fn read(
   get: fn(String) -> Option(String),
   bearers: List(String),
 ) -> Result(#(identity.SigningKey, List(String)), company.Problem) {
-  let name = "KUMOREN_TURN_KEY"
+  let name = "KUMONREN_TURN_KEY"
   use secret <- result.try(get(name) |> option.to_result(company.Missing(name)))
   let invalid = company.Invalid(name)
   use <- bool.guard(list.contains(bearers, secret), Error(invalid))
@@ -22,7 +22,7 @@ pub fn read(
     identity.signing_key(secret) |> result.replace_error(invalid),
   )
   let secrets = [secret, ..bearers]
-  let name = "KUMOREN_TURN_KEY_OTHER"
+  let name = "KUMONREN_TURN_KEY_OTHER"
   case get(name) {
     None | Some("") -> Ok(#(key, secrets))
     Some(other) -> {

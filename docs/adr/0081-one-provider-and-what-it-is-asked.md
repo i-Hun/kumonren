@@ -8,11 +8,11 @@ Companies sign in with Keycloak, Microsoft Entra ID, Okta, Google, GitLab and ot
 ## Decision
 - The hub speaks OpenID Connect to **one** provider, and nothing else: no SAML, no LDAP, no passwords of its own. A broker in front, such as Keycloak, speaks those.
 - Two settings cover what differs between providers. Nothing in the code knows about one product.
-  - `KUMOREN_OIDC_PARAMS` (Helm `hub.signIn.params`): more parameters of the request with which a person leaves for the provider. Those that protect the sign-in are refused. A silent request keeps its own `prompt`.
-  - `KUMOREN_OIDC_REQUIRED_CLAIM` (`hub.signIn.requiredClaim`): a claim that the ID token of each person must carry, such as `hd=acme.example`. It is checked at the sign-in and at every later question, so a session ends when it is gone.
+  - `KUMONREN_OIDC_PARAMS` (Helm `hub.signIn.params`): more parameters of the request with which a person leaves for the provider. Those that protect the sign-in are refused. A silent request keeps its own `prompt`.
+  - `KUMONREN_OIDC_REQUIRED_CLAIM` (`hub.signIn.requiredClaim`): a claim that the ID token of each person must carry, such as `hd=acme.example`. It is checked at the sign-in and at every later question, so a session ends when it is gone.
 
 ## Settings by provider
-"Tried" means run against the real server. Scopes are `KUMOREN_OIDC_SCOPES`.
+"Tried" means run against the real server. Scopes are `KUMONREN_OIDC_SCOPES`.
 
 | Provider | Settings beside issuer and client | Tried |
 |---|---|---|

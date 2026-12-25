@@ -144,12 +144,12 @@ pub fn load() -> Result(Config, ConfigError) {
 /// Gives the first setting that is missing or wrong.
 pub fn read(get: Get) -> Result(Config, ConfigError) {
   use database_url <- result.try(required(get, "DATABASE_URL"))
-  use access_token <- result.try(token(get, "KUMOREN_TOKEN"))
+  use access_token <- result.try(token(get, "KUMONREN_TOKEN"))
   use company <- result.try(company.read(get) |> result.map_error(problem))
-  use engine_token <- result.try(token(get, "KUMOREN_ENGINE_TOKEN"))
+  use engine_token <- result.try(token(get, "KUMONREN_ENGINE_TOKEN"))
   // One secret for both would let the user act as an engine.
   use _ <- result.try(case engine_token == access_token {
-    True -> Error(Invalid("KUMOREN_ENGINE_TOKEN"))
+    True -> Error(Invalid("KUMONREN_ENGINE_TOKEN"))
     False -> Ok(Nil)
   })
   use #(turn_key, secrets) <- result.try(
@@ -161,7 +161,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   )
   use turn_seconds <- result.try(seconds(
     get,
-    "KUMOREN_TURN_SECONDS",
+    "KUMONREN_TURN_SECONDS",
     default: turn_seconds_maximum,
     from: 1,
     to: turn_seconds_maximum,
@@ -171,7 +171,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   )
   use approval_seconds <- result.try(seconds(
     get,
-    "KUMOREN_APPROVAL_SECONDS",
+    "KUMONREN_APPROVAL_SECONDS",
     default: 3600,
     from: 1,
     to: approvals.max_ttl_seconds,
@@ -180,8 +180,8 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     autonomy.read(get) |> result.map_error(fn(error) { Invalid(error.name) }),
   )
   use send_url <- result.try(
-    gateway.url(get("KUMOREN_SEND_URL"))
-    |> result.replace_error(Invalid("KUMOREN_SEND_URL")),
+    gateway.url(get("KUMONREN_SEND_URL"))
+    |> result.replace_error(Invalid("KUMONREN_SEND_URL")),
   )
   use #(launcher, secrets) <- result.try(
     launcher_setting.read(get, secrets, token_minimum)
@@ -215,8 +215,8 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use transcriber <- result.try(
     transcription_setting.read(get, secrets) |> result.map_error(problem),
   )
-  use budget_micro <- result.try(positive(get, "KUMOREN_BUDGET_MICRO"))
-  use _ <- result.try(limits(first, "KUMOREN_", budget_micro))
+  use budget_micro <- result.try(positive(get, "KUMONREN_BUDGET_MICRO"))
+  use _ <- result.try(limits(first, "KUMONREN_", budget_micro))
   use additional_models <- result.try(additional_models(
     get,
     secrets,
@@ -224,7 +224,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     budget_micro,
   ))
   use report_files <- result.try(
-    reports.pair(get, "KUMOREN_REPORT_A", "KUMOREN_REPORT_B")
+    reports.pair(get, "KUMONREN_REPORT_A", "KUMONREN_REPORT_B")
     |> result.map_error(fn(problem) {
       case problem {
         reports.NotSet(name) -> Missing(name)
@@ -236,8 +236,8 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     objects_setting.read(get) |> result.map_error(problem),
   )
   use web_ui <- result.try(
-    web_ui.setting(get("KUMOREN_UI_DIR"))
-    |> result.replace_error(Invalid("KUMOREN_UI_DIR")),
+    web_ui.setting(get("KUMONREN_UI_DIR"))
+    |> result.replace_error(Invalid("KUMONREN_UI_DIR")),
   )
   use port <- result.map(case get("PORT") {
     Some(port) -> int.parse(port) |> result.replace_error(Invalid("PORT"))
@@ -340,7 +340,7 @@ fn limits(
   let needed = models.smallest_request_micro(model.route)
   use <- bool.guard(
     budget_micro < needed,
-    Error(TooLow("KUMOREN_BUDGET_MICRO", needed)),
+    Error(TooLow("KUMONREN_BUDGET_MICRO", needed)),
   )
   use <- bool.guard(
     model.turn_limit_micro < needed,

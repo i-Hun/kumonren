@@ -1,17 +1,17 @@
 # One computer, plain Docker. Start with ./deploy/compose/up.sh
-name: kumoren
+name: kumonren
 
 services:
   postgres:
     image: postgres:18-alpine
     environment:
-      POSTGRES_USER: kumoren
-      POSTGRES_DB: kumoren
+      POSTGRES_USER: kumonren
+      POSTGRES_DB: kumonren
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run up.sh}
     volumes:
       - postgres:/var/lib/postgresql
     healthcheck:
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "kumoren"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "kumonren"]
       interval: 2s
       timeout: 3s
       retries: 30
@@ -23,30 +23,30 @@ services:
       dockerfile: deploy/migrate.Dockerfile
     networks: [database]
     environment:
-      DATABASE_URL: postgres://kumoren:${POSTGRES_PASSWORD:?run up.sh}@postgres:5432/kumoren
+      DATABASE_URL: postgres://kumonren:${POSTGRES_PASSWORD:?run up.sh}@postgres:5432/kumonren
     depends_on:
       postgres:
         condition: service_healthy
 
   # The S3 server for files and images, for a trial on one computer. For a
-  # real one put KUMOREN_S3_URL and the other four of the hub into .env and run
+  # real one put KUMONREN_S3_URL and the other four of the hub into .env and run
   # up.sh: the hub uses it at once and starts to copy the rest within the hour. When
   #   docker compose exec hub /app/entrypoint.sh run bucket
-  # says that the bucket has all objects, put an empty KUMOREN_S3_OLD_URL= into
+  # says that the bucket has all objects, put an empty KUMONREN_S3_OLD_URL= into
   # .env and run up.sh. Nobody uses this one then, and it can lose its data:
-  #   docker compose rm --stop --force garage && docker volume rm kumoren_garage
+  #   docker compose rm --stop --force garage && docker volume rm kumonren_garage
   # up.sh starts it again, empty and idle.
   # Someone else's service, AGPL-3.0: garagehq.deuxfleurs.fr.
   garage:
     image: dxflrs/garage:v2.6.0@sha256:4b5a318fc9fe2fbec5d3af590eeafe05d83492e6411266fa0b9e215c20264013
     command: ["/garage", "server", "--single-node", "--default-bucket"]
     environment:
-      GARAGE_DEFAULT_BUCKET: kumoren
+      GARAGE_DEFAULT_BUCKET: kumonren
       # The name of the key, not a secret. Garage takes only names of this form.
-      GARAGE_DEFAULT_ACCESS_KEY: GK6b756d6f72656e2d6761726167652d31
-      GARAGE_DEFAULT_SECRET_KEY: ${KUMOREN_GARAGE_KEY:?run up.sh}
+      GARAGE_DEFAULT_ACCESS_KEY: GK6b756d6f6e72656e2d67617261676531
+      GARAGE_DEFAULT_SECRET_KEY: ${KUMONREN_GARAGE_KEY:?run up.sh}
       # For other nodes. Nobody but this one reaches that port.
-      GARAGE_RPC_SECRET: ${KUMOREN_GARAGE_KEY:?run up.sh}
+      GARAGE_RPC_SECRET: ${KUMONREN_GARAGE_KEY:?run up.sh}
     volumes:
       - garage:/var/lib/garage
       - ./garage.toml:/etc/garage.toml:ro
@@ -67,111 +67,111 @@ services:
       args: {APP: hub}
       secrets: [HEXPM_READ_API_KEY]
     environment:
-      DATABASE_URL: postgres://kumoren:${POSTGRES_PASSWORD:?run up.sh}@postgres:5432/kumoren
-      KUMOREN_TOKEN: ${KUMOREN_TOKEN:?run up.sh}
-      # Sign-in at a company. Without it the browser takes KUMOREN_TOKEN.
-      KUMOREN_OIDC_ISSUER: ${KUMOREN_OIDC_ISSUER:-}
-      KUMOREN_OIDC_CLIENT_ID: ${KUMOREN_OIDC_CLIENT_ID:-}
-      KUMOREN_OIDC_CLIENT_SECRET: ${KUMOREN_OIDC_CLIENT_SECRET:-}
-      KUMOREN_OIDC_SCOPES: ${KUMOREN_OIDC_SCOPES:-}
-      KUMOREN_OIDC_PARAMS: ${KUMOREN_OIDC_PARAMS:-}
-      KUMOREN_OIDC_REQUIRED_CLAIM: ${KUMOREN_OIDC_REQUIRED_CLAIM:-}
-      KUMOREN_OIDC_CALLBACK_PATH: ${KUMOREN_OIDC_CALLBACK_PATH:-}
-      KUMOREN_PUBLIC_URL: ${KUMOREN_PUBLIC_URL:-}
+      DATABASE_URL: postgres://kumonren:${POSTGRES_PASSWORD:?run up.sh}@postgres:5432/kumonren
+      KUMONREN_TOKEN: ${KUMONREN_TOKEN:?run up.sh}
+      # Sign-in at a company. Without it the browser takes KUMONREN_TOKEN.
+      KUMONREN_OIDC_ISSUER: ${KUMONREN_OIDC_ISSUER:-}
+      KUMONREN_OIDC_CLIENT_ID: ${KUMONREN_OIDC_CLIENT_ID:-}
+      KUMONREN_OIDC_CLIENT_SECRET: ${KUMONREN_OIDC_CLIENT_SECRET:-}
+      KUMONREN_OIDC_SCOPES: ${KUMONREN_OIDC_SCOPES:-}
+      KUMONREN_OIDC_PARAMS: ${KUMONREN_OIDC_PARAMS:-}
+      KUMONREN_OIDC_REQUIRED_CLAIM: ${KUMONREN_OIDC_REQUIRED_CLAIM:-}
+      KUMONREN_OIDC_CALLBACK_PATH: ${KUMONREN_OIDC_CALLBACK_PATH:-}
+      KUMONREN_PUBLIC_URL: ${KUMONREN_PUBLIC_URL:-}
       # `everybody` whom the provider knows may enter, or only after `approval`.
-      KUMOREN_ADMISSION: ${KUMOREN_ADMISSION:-}
+      KUMONREN_ADMISSION: ${KUMONREN_ADMISSION:-}
       # The subject at the provider of the first administrator.
-      KUMOREN_FIRST_ADMINISTRATOR: ${KUMOREN_FIRST_ADMINISTRATOR:-}
+      KUMONREN_FIRST_ADMINISTRATOR: ${KUMONREN_FIRST_ADMINISTRATOR:-}
       # At least 32 random characters. Seals the tokens with which the hub asks the
       # provider about people who are away.
-      KUMOREN_GRANT_SECRET: ${KUMOREN_GRANT_SECRET:-}
-      KUMOREN_ENGINE_TOKEN: ${KUMOREN_ENGINE_TOKEN:?run up.sh}
-      KUMOREN_TURN_KEY: ${KUMOREN_TURN_KEY:?run up.sh}
-      KUMOREN_TURN_KEY_OTHER: ${KUMOREN_TURN_KEY_OTHER:-}
-      KUMOREN_S3_URL: ${KUMOREN_S3_URL:-http://garage:3900}
-      KUMOREN_S3_REGION: ${KUMOREN_S3_REGION:-garage}
-      KUMOREN_S3_BUCKET: ${KUMOREN_S3_BUCKET:-kumoren}
-      KUMOREN_S3_ACCESS_KEY: ${KUMOREN_S3_ACCESS_KEY:-GK6b756d6f72656e2d6761726167652d31}
-      KUMOREN_S3_SECRET_KEY: ${KUMOREN_S3_SECRET_KEY:-${KUMOREN_GARAGE_KEY:?run up.sh}}
+      KUMONREN_GRANT_SECRET: ${KUMONREN_GRANT_SECRET:-}
+      KUMONREN_ENGINE_TOKEN: ${KUMONREN_ENGINE_TOKEN:?run up.sh}
+      KUMONREN_TURN_KEY: ${KUMONREN_TURN_KEY:?run up.sh}
+      KUMONREN_TURN_KEY_OTHER: ${KUMONREN_TURN_KEY_OTHER:-}
+      KUMONREN_S3_URL: ${KUMONREN_S3_URL:-http://garage:3900}
+      KUMONREN_S3_REGION: ${KUMONREN_S3_REGION:-garage}
+      KUMONREN_S3_BUCKET: ${KUMONREN_S3_BUCKET:-kumonren}
+      KUMONREN_S3_ACCESS_KEY: ${KUMONREN_S3_ACCESS_KEY:-GK6b756d6f6e72656e2d67617261676531}
+      KUMONREN_S3_SECRET_KEY: ${KUMONREN_S3_SECRET_KEY:-${KUMONREN_GARAGE_KEY:?run up.sh}}
       # From here the hub copies the files to the one above. The same one is none.
       # When you leave a real server, its five settings go here.
-      KUMOREN_S3_OLD_URL: ${KUMOREN_S3_OLD_URL-http://garage:3900}
-      KUMOREN_S3_OLD_REGION: ${KUMOREN_S3_OLD_REGION:-garage}
-      KUMOREN_S3_OLD_BUCKET: ${KUMOREN_S3_OLD_BUCKET:-kumoren}
-      KUMOREN_S3_OLD_ACCESS_KEY: ${KUMOREN_S3_OLD_ACCESS_KEY:-GK6b756d6f72656e2d6761726167652d31}
-      KUMOREN_S3_OLD_SECRET_KEY: ${KUMOREN_S3_OLD_SECRET_KEY:-${KUMOREN_GARAGE_KEY:?run up.sh}}
-      KUMOREN_MODEL: ${KUMOREN_MODEL:?run up.sh}
-      KUMOREN_MODEL_PROFILE: ${KUMOREN_MODEL_PROFILE:?run up.sh}
+      KUMONREN_S3_OLD_URL: ${KUMONREN_S3_OLD_URL-http://garage:3900}
+      KUMONREN_S3_OLD_REGION: ${KUMONREN_S3_OLD_REGION:-garage}
+      KUMONREN_S3_OLD_BUCKET: ${KUMONREN_S3_OLD_BUCKET:-kumonren}
+      KUMONREN_S3_OLD_ACCESS_KEY: ${KUMONREN_S3_OLD_ACCESS_KEY:-GK6b756d6f6e72656e2d67617261676531}
+      KUMONREN_S3_OLD_SECRET_KEY: ${KUMONREN_S3_OLD_SECRET_KEY:-${KUMONREN_GARAGE_KEY:?run up.sh}}
+      KUMONREN_MODEL: ${KUMONREN_MODEL:?run up.sh}
+      KUMONREN_MODEL_PROFILE: ${KUMONREN_MODEL_PROFILE:?run up.sh}
       # Without it the model gets no images and no tool `view_image`.
-      KUMOREN_MODEL_IMAGE_TOKENS: ${KUMOREN_MODEL_IMAGE_TOKENS:-}
-      KUMOREN_PRICE_VERSION: ${KUMOREN_PRICE_VERSION:?run up.sh}
-      KUMOREN_INPUT_PRICE: ${KUMOREN_INPUT_PRICE:?run up.sh}
-      KUMOREN_OUTPUT_PRICE: ${KUMOREN_OUTPUT_PRICE:?run up.sh}
-      KUMOREN_MAX_OUTPUT_TOKENS: ${KUMOREN_MAX_OUTPUT_TOKENS:?run up.sh}
-      # The prompt cache of the provider, see deploy/helm/kumoren/values.yaml.
-      KUMOREN_PROMPT_CACHE: ${KUMOREN_PROMPT_CACHE:-}
-      KUMOREN_CACHED_INPUT_PRICE: ${KUMOREN_CACHED_INPUT_PRICE:-}
-      KUMOREN_CACHE_WRITE_PRICE: ${KUMOREN_CACHE_WRITE_PRICE:-}
-      KUMOREN_CONTEXT_TOKENS: ${KUMOREN_CONTEXT_TOKENS:?run up.sh}
-      KUMOREN_MODEL_URL: ${KUMOREN_MODEL_URL:?run up.sh}
-      KUMOREN_MODEL_KEY: ${KUMOREN_MODEL_KEY:?run up.sh}
-      KUMOREN_MODEL_TIMEOUT_SECONDS: ${KUMOREN_MODEL_TIMEOUT_SECONDS:?run up.sh}
+      KUMONREN_MODEL_IMAGE_TOKENS: ${KUMONREN_MODEL_IMAGE_TOKENS:-}
+      KUMONREN_PRICE_VERSION: ${KUMONREN_PRICE_VERSION:?run up.sh}
+      KUMONREN_INPUT_PRICE: ${KUMONREN_INPUT_PRICE:?run up.sh}
+      KUMONREN_OUTPUT_PRICE: ${KUMONREN_OUTPUT_PRICE:?run up.sh}
+      KUMONREN_MAX_OUTPUT_TOKENS: ${KUMONREN_MAX_OUTPUT_TOKENS:?run up.sh}
+      # The prompt cache of the provider, see deploy/helm/kumonren/values.yaml.
+      KUMONREN_PROMPT_CACHE: ${KUMONREN_PROMPT_CACHE:-}
+      KUMONREN_CACHED_INPUT_PRICE: ${KUMONREN_CACHED_INPUT_PRICE:-}
+      KUMONREN_CACHE_WRITE_PRICE: ${KUMONREN_CACHE_WRITE_PRICE:-}
+      KUMONREN_CONTEXT_TOKENS: ${KUMONREN_CONTEXT_TOKENS:?run up.sh}
+      KUMONREN_MODEL_URL: ${KUMONREN_MODEL_URL:?run up.sh}
+      KUMONREN_MODEL_KEY: ${KUMONREN_MODEL_KEY:?run up.sh}
+      KUMONREN_MODEL_TIMEOUT_SECONDS: ${KUMONREN_MODEL_TIMEOUT_SECONDS:?run up.sh}
       # Passed on only when .env or the shell sets it; the hub has its default.
-      KUMOREN_CLAIM_SECONDS:
+      KUMONREN_CLAIM_SECONDS:
       # How many conversations of one person work at once, 10 without it.
-      KUMOREN_TURNS_PER_PERSON:
-      KUMOREN_BUDGET_MICRO: ${KUMOREN_BUDGET_MICRO:?run up.sh}
-      KUMOREN_TURN_LIMIT_MICRO: ${KUMOREN_TURN_LIMIT_MICRO:?run up.sh}
-      KUMOREN_TURN_REQUEST_LIMIT: ${KUMOREN_TURN_REQUEST_LIMIT:?run up.sh}
-      KUMOREN_LAUNCHER_URL: http://launcher:4100
+      KUMONREN_TURNS_PER_PERSON:
+      KUMONREN_BUDGET_MICRO: ${KUMONREN_BUDGET_MICRO:?run up.sh}
+      KUMONREN_TURN_LIMIT_MICRO: ${KUMONREN_TURN_LIMIT_MICRO:?run up.sh}
+      KUMONREN_TURN_REQUEST_LIMIT: ${KUMONREN_TURN_REQUEST_LIMIT:?run up.sh}
+      KUMONREN_LAUNCHER_URL: http://launcher:4100
       # Without a receiver there is no tool `send`.
-      KUMOREN_SEND_URL: ${KUMOREN_SEND_URL:-}
-      KUMOREN_APPROVAL_SECONDS: ${KUMOREN_APPROVAL_SECONDS:-3600}
-      KUMOREN_AUTONOMY: ${KUMOREN_AUTONOMY:-full}
+      KUMONREN_SEND_URL: ${KUMONREN_SEND_URL:-}
+      KUMONREN_APPROVAL_SECONDS: ${KUMONREN_APPROVAL_SECONDS:-3600}
+      KUMONREN_AUTONOMY: ${KUMONREN_AUTONOMY:-full}
       # Without both there is no Mattermost bot.
-      KUMOREN_MATTERMOST_URL: ${KUMOREN_MATTERMOST_URL:-}
-      KUMOREN_MATTERMOST_TOKEN: ${KUMOREN_MATTERMOST_TOKEN:-}
+      KUMONREN_MATTERMOST_URL: ${KUMONREN_MATTERMOST_URL:-}
+      KUMONREN_MATTERMOST_TOKEN: ${KUMONREN_MATTERMOST_TOKEN:-}
       # Or the bot of Slack, with both of its tokens: one chat for a hub.
-      KUMOREN_SLACK_APP_TOKEN: ${KUMOREN_SLACK_APP_TOKEN:-}
-      KUMOREN_SLACK_BOT_TOKEN: ${KUMOREN_SLACK_BOT_TOKEN:-}
+      KUMONREN_SLACK_APP_TOKEN: ${KUMONREN_SLACK_APP_TOKEN:-}
+      KUMONREN_SLACK_BOT_TOKEN: ${KUMONREN_SLACK_BOT_TOKEN:-}
       # Hosts at which programs may hear of their turns, such as
       # hooks.example.com,*.example.org:8443. Without any nobody hears. They
       # need the secret, which signs the messages.
-      KUMOREN_WEBHOOK_HOSTS: ${KUMOREN_WEBHOOK_HOSTS:-}
-      KUMOREN_WEBHOOK_SECRET: ${KUMOREN_WEBHOOK_SECRET:-}
+      KUMONREN_WEBHOOK_HOSTS: ${KUMONREN_WEBHOOK_HOSTS:-}
+      KUMONREN_WEBHOOK_SECRET: ${KUMONREN_WEBHOOK_SECRET:-}
       # The search engine for memory records, see memory.yaml. Without an address
       # nobody searches them.
-      KUMOREN_MEMORY_ENGINE: ${KUMOREN_MEMORY_ENGINE:-}
-      KUMOREN_HINDSIGHT_URL: ${KUMOREN_HINDSIGHT_URL:-}
-      KUMOREN_HINDSIGHT_KEY: ${KUMOREN_HINDSIGHT_KEY:-}
-      KUMOREN_EMBEDDINGS_URL: ${KUMOREN_EMBEDDINGS_URL:-}
-      KUMOREN_RERANKER_URL: ${KUMOREN_RERANKER_URL:-}
+      KUMONREN_MEMORY_ENGINE: ${KUMONREN_MEMORY_ENGINE:-}
+      KUMONREN_HINDSIGHT_URL: ${KUMONREN_HINDSIGHT_URL:-}
+      KUMONREN_HINDSIGHT_KEY: ${KUMONREN_HINDSIGHT_KEY:-}
+      KUMONREN_EMBEDDINGS_URL: ${KUMONREN_EMBEDDINGS_URL:-}
+      KUMONREN_RERANKER_URL: ${KUMONREN_RERANKER_URL:-}
       # Where the trace of each ended turn goes: OTLP over HTTP, such as
       # http://collector:4318/v1/traces. Its texts go only with `on`.
-      KUMOREN_TRACES_URL: ${KUMOREN_TRACES_URL:-}
-      KUMOREN_TRACES_TEXTS: ${KUMOREN_TRACES_TEXTS:-}
+      KUMONREN_TRACES_URL: ${KUMONREN_TRACES_URL:-}
+      KUMONREN_TRACES_TEXTS: ${KUMONREN_TRACES_TEXTS:-}
       # Where the entries of the action log go: OTLP over HTTP for logs, such
       # as http://collector:4318/v1/logs.
-      KUMOREN_AUDIT_URL: ${KUMOREN_AUDIT_URL:-}
+      KUMONREN_AUDIT_URL: ${KUMONREN_AUDIT_URL:-}
       # Dictation: the OpenAI-compatible address that writes down recordings, up
       # to the version, its key, its model and the price of a minute in
       # microdollars. All or none.
-      KUMOREN_TRANSCRIPTION_URL: ${KUMOREN_TRANSCRIPTION_URL:-}
-      KUMOREN_TRANSCRIPTION_KEY: ${KUMOREN_TRANSCRIPTION_KEY:-}
-      KUMOREN_TRANSCRIPTION_MODEL: ${KUMOREN_TRANSCRIPTION_MODEL:-}
-      KUMOREN_TRANSCRIPTION_PRICE: ${KUMOREN_TRANSCRIPTION_PRICE:-}
+      KUMONREN_TRANSCRIPTION_URL: ${KUMONREN_TRANSCRIPTION_URL:-}
+      KUMONREN_TRANSCRIPTION_KEY: ${KUMONREN_TRANSCRIPTION_KEY:-}
+      KUMONREN_TRANSCRIPTION_MODEL: ${KUMONREN_TRANSCRIPTION_MODEL:-}
+      KUMONREN_TRANSCRIPTION_PRICE: ${KUMONREN_TRANSCRIPTION_PRICE:-}
       # The gateway to MCP servers. The hub takes all of these or none.
-      KUMOREN_MCP_CERTIFICATES: /certificates
-      KUMOREN_MCP_SECRET: ${KUMOREN_MCP_SECRET:?run up.sh}
-      KUMOREN_MCP_GATEWAY_CONFIG: /gateway/config.json
-      KUMOREN_MCP_HOST: hub
-      KUMOREN_MCP_GATEWAY_URL: http://mcp-gateway:3000
+      KUMONREN_MCP_CERTIFICATES: /certificates
+      KUMONREN_MCP_SECRET: ${KUMONREN_MCP_SECRET:?run up.sh}
+      KUMONREN_MCP_GATEWAY_CONFIG: /gateway/config.json
+      KUMONREN_MCP_HOST: hub
+      KUMONREN_MCP_GATEWAY_URL: http://mcp-gateway:3000
       # Each Airflow of the company, a list in JSON, see mcp.airflow in
-      # deploy/helm/kumoren/values.yaml.
-      KUMOREN_AIRFLOW: ${KUMOREN_AIRFLOW:-}
+      # deploy/helm/kumonren/values.yaml.
+      KUMONREN_AIRFLOW: ${KUMONREN_AIRFLOW:-}
       LAUNCHER_TOKEN: ${LAUNCHER_TOKEN:?run up.sh}
-      KUMOREN_REPORT_A: /reports/smoke-a.json
-      KUMOREN_REPORT_B: /reports/smoke-b.json
+      KUMONREN_REPORT_A: /reports/smoke-a.json
+      KUMONREN_REPORT_B: /reports/smoke-b.json
     volumes:
       - ./reports:/reports:ro
       - mcp-hub-certificates:/certificates:ro
@@ -204,10 +204,10 @@ services:
       args: {APP: engine}
       secrets: [HEXPM_READ_API_KEY]
     environment:
-      KUMOREN_HUB_URL: http://hub:4000
-      KUMOREN_ENGINE_TOKEN: ${KUMOREN_ENGINE_TOKEN:?run up.sh}
-      KUMOREN_ENGINE_STEER_POLICY: ${KUMOREN_ENGINE_STEER_POLICY-skip}
-      KUMOREN_ENGINE_CONCURRENCY: ${KUMOREN_ENGINE_CONCURRENCY-16}
+      KUMONREN_HUB_URL: http://hub:4000
+      KUMONREN_ENGINE_TOKEN: ${KUMONREN_ENGINE_TOKEN:?run up.sh}
+      KUMONREN_ENGINE_STEER_POLICY: ${KUMONREN_ENGINE_STEER_POLICY-skip}
+      KUMONREN_ENGINE_CONCURRENCY: ${KUMONREN_ENGINE_CONCURRENCY-16}
     stop_grace_period: 30s
     networks: [engine]
     read_only: true
@@ -219,7 +219,7 @@ services:
         condition: service_healthy
 
   # A stand-in for the OpenAI-compatible endpoint of a gateway, with fixed
-  # synthetic replies. Set KUMOREN_MODEL_URL in .env to use a real one.
+  # synthetic replies. Set KUMONREN_MODEL_URL in .env to use a real one.
   # WireMock, Apache-2.0: github.com/wiremock/wiremock.
   provider:
     image: wiremock/wiremock:3.13.1@sha256:d61e7720f89483fdef5366843b58d1dfd06bcce5828179c9f2f54de5c28354b0
@@ -239,10 +239,10 @@ services:
       secrets: [HEXPM_READ_API_KEY]
     environment:
       LAUNCHER_TOKEN: ${LAUNCHER_TOKEN:?run up.sh}
-      KUMOREN_HUB_URL: http://hub:4000
+      KUMONREN_HUB_URL: http://hub:4000
       OPENSHELL_HOST: openshell
       OPENSHELL_CERTIFICATES: /certificates
-      SANDBOX_IMAGE: kumoren-sandbox
+      SANDBOX_IMAGE: kumonren-sandbox
       SANDBOX_MEMORY_MB: 1024
       SANDBOX_CPUS: 1
       # A sandbox that nobody has used for so long stops. Its files stay.
@@ -277,7 +277,7 @@ services:
     user: "10001"
     environment:
       # Without one the gateway makes a key and writes it into its configuration.
-      SESSION_KEY: ${KUMOREN_MCP_SESSION_KEY:?run up.sh}
+      SESSION_KEY: ${KUMONREN_MCP_SESSION_KEY:?run up.sh}
       IPV6_ENABLED: "false"
     networks: [mcp, web]
     volumes:
@@ -418,10 +418,10 @@ services:
     command: []
     environment:
       OPENSHELL_GATEWAY_CONFIG: /etc/openshell/gateway.toml
-      OPENSHELL_DB_URL: sqlite:/var/lib/kumoren-openshell/gateway.db?mode=rwc
+      OPENSHELL_DB_URL: sqlite:/var/lib/kumonren-openshell/gateway.db?mode=rwc
       OPENSHELL_TELEMETRY_ENABLED: "false"
-      XDG_DATA_HOME: /var/lib/kumoren-openshell
-      HOME: /var/lib/kumoren-openshell
+      XDG_DATA_HOME: /var/lib/kumonren-openshell
+      HOME: /var/lib/kumonren-openshell
     networks: [openshell]
     ports:
       # The supervisor of each sandbox uses the network of this computer.
@@ -429,7 +429,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       # The same path on both sides: Docker mounts files from here into sandboxes.
-      - &openshell-data /var/lib/kumoren-openshell:/var/lib/kumoren-openshell
+      - &openshell-data /var/lib/kumonren-openshell:/var/lib/kumonren-openshell
       - ./openshell/gateway.toml:/etc/openshell/gateway.toml:ro
     depends_on:
       openshell-keys:
@@ -438,9 +438,9 @@ services:
   openshell-keys:
     image: *openshell
     user: "0"
-    command: ["generate-certs", "--output-dir", "/var/lib/kumoren-openshell/tls", "--server-san", "openshell"]
+    command: ["generate-certs", "--output-dir", "/var/lib/kumonren-openshell/tls", "--server-san", "openshell"]
     environment:
-      HOME: /var/lib/kumoren-openshell
+      HOME: /var/lib/kumonren-openshell
       OPENSHELL_TELEMETRY_ENABLED: "false"
     network_mode: none
     volumes:
@@ -453,11 +453,11 @@ services:
       - sh
       - -c
       - |
-        cd /var/lib/kumoren-openshell/tls
+        cd /var/lib/kumonren-openshell/tls
         install -o 10001 -m 0400 ca.crt client/tls.crt client/tls.key /certificates/
     network_mode: none
     volumes:
-      - /var/lib/kumoren-openshell:/var/lib/kumoren-openshell:ro
+      - /var/lib/kumonren-openshell:/var/lib/kumonren-openshell:ro
       - launcher-certificates:/certificates
     depends_on:
       openshell-keys:

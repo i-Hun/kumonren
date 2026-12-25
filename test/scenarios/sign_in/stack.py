@@ -22,20 +22,20 @@ SERVERS_PORT = int(os.environ.get("SCENARIO_SERVERS_PORT", "4323"))
 HUB = "https://hub.test"
 KEYCLOAK = f"https://keycloak.test:{KEYCLOAK_PORT}"
 SECRETS = (
-    "POSTGRES_PASSWORD", "KUMOREN_TOKEN", "LAUNCHER_TOKEN", "KUMOREN_ENGINE_TOKEN",
-    "KUMOREN_TURN_KEY", "KUMOREN_MODEL_KEY", "KUMOREN_MCP_SECRET",
-    "KUMOREN_MCP_SESSION_KEY", "KUMOREN_GARAGE_KEY", "KUMOREN_OIDC_CLIENT_SECRET",
-    "KUMOREN_GRANT_SECRET", "KUMOREN_MATTERMOST_TOKEN", "SCENARIO_ADMIN_PASSWORD",
+    "POSTGRES_PASSWORD", "KUMONREN_TOKEN", "LAUNCHER_TOKEN", "KUMONREN_ENGINE_TOKEN",
+    "KUMONREN_TURN_KEY", "KUMONREN_MODEL_KEY", "KUMONREN_MCP_SECRET",
+    "KUMONREN_MCP_SESSION_KEY", "KUMONREN_GARAGE_KEY", "KUMONREN_OIDC_CLIENT_SECRET",
+    "KUMONREN_GRANT_SECRET", "KUMONREN_MATTERMOST_TOKEN", "SCENARIO_ADMIN_PASSWORD",
 )
 MODEL = {
-    "KUMOREN_MODEL": "unused", "KUMOREN_MODEL_PROFILE": "guided",
-    "KUMOREN_PRICE_VERSION": "unused",
-    "KUMOREN_INPUT_PRICE": "1", "KUMOREN_OUTPUT_PRICE": "1",
-    "KUMOREN_MAX_OUTPUT_TOKENS": "1000", "KUMOREN_CONTEXT_TOKENS": "32000",
-    "KUMOREN_MODEL_URL": "http://provider:8080/v1", "KUMOREN_MODEL_TIMEOUT_SECONDS": "20",
+    "KUMONREN_MODEL": "unused", "KUMONREN_MODEL_PROFILE": "guided",
+    "KUMONREN_PRICE_VERSION": "unused",
+    "KUMONREN_INPUT_PRICE": "1", "KUMONREN_OUTPUT_PRICE": "1",
+    "KUMONREN_MAX_OUTPUT_TOKENS": "1000", "KUMONREN_CONTEXT_TOKENS": "32000",
+    "KUMONREN_MODEL_URL": "http://provider:8080/v1", "KUMONREN_MODEL_TIMEOUT_SECONDS": "20",
     # The scenario renews no claim.
-    "KUMOREN_CLAIM_SECONDS": "900", "KUMOREN_BUDGET_MICRO": "1000",
-    "KUMOREN_TURN_LIMIT_MICRO": "100", "KUMOREN_TURN_REQUEST_LIMIT": "4",
+    "KUMONREN_CLAIM_SECONDS": "900", "KUMONREN_BUDGET_MICRO": "1000",
+    "KUMONREN_TURN_LIMIT_MICRO": "100", "KUMONREN_TURN_REQUEST_LIMIT": "4",
 }
 
 
@@ -61,12 +61,12 @@ class Stack:
             "SCENARIO_HUB_PORT": str(HUB_PORT),
             "SCENARIO_KEYCLOAK_PORT": str(KEYCLOAK_PORT),
             "SCENARIO_SERVERS_PORT": str(SERVERS_PORT),
-            "KUMOREN_OIDC_ISSUER": f"{KEYCLOAK}/realms/acme",
-            "KUMOREN_OIDC_CLIENT_ID": "kumoren",
-            "KUMOREN_PUBLIC_URL": HUB,
+            "KUMONREN_OIDC_ISSUER": f"{KEYCLOAK}/realms/acme",
+            "KUMONREN_OIDC_CLIENT_ID": "kumonren",
+            "KUMONREN_PUBLIC_URL": HUB,
             # Only a surface without a browser makes the hub ask for a grant. This
             # one is never reached: no name under .invalid exists.
-            "KUMOREN_MATTERMOST_URL": "https://mattermost.invalid",
+            "KUMONREN_MATTERMOST_URL": "https://mattermost.invalid",
         }
 
     def __enter__(self):
@@ -77,7 +77,7 @@ class Stack:
         # Without its own file Compose would read deploy/compose/.env.
         (self.files / "empty.env").touch()
         self.certificates()
-        realm = self.realm(self.settings["KUMOREN_OIDC_CLIENT_SECRET"])
+        realm = self.realm(self.settings["KUMONREN_OIDC_CLIENT_SECRET"])
         (self.files / "realm.json").write_text(json.dumps(realm))
         self.tls = ssl.create_default_context(cafile=self.files / "ca.crt")
         try:
@@ -117,7 +117,7 @@ class Stack:
 
     def compose(self, *arguments, text=None):
         command = [
-            "docker", "compose", "--project-name", "kumoren-sign-in",
+            "docker", "compose", "--project-name", "kumonren-sign-in",
             "--env-file", str(self.files / "empty.env"),
             "--file", str(COMPOSE), "--file", str(HERE / "compose.yaml"), *arguments,
         ]
@@ -135,7 +135,7 @@ class Stack:
     def sql(self, statement):
         """Runs one statement and returns its lines, columns between bars."""
         printed = self.compose(
-            "exec", "-T", "postgres", "psql", "--username=kumoren", "--dbname=kumoren",
+            "exec", "-T", "postgres", "psql", "--username=kumonren", "--dbname=kumonren",
             "--no-psqlrc", "--quiet", "--tuples-only", "--no-align",
             "--set=ON_ERROR_STOP=1", text=statement + ";\n")
         return printed.split()
@@ -160,7 +160,7 @@ class Stack:
             connection.close()
 
     def claim(self):
-        return self.engine("claim", self.settings["KUMOREN_ENGINE_TOKEN"])
+        return self.engine("claim", self.settings["KUMONREN_ENGINE_TOKEN"])
 
     def until(self, holds, what, seconds=120):
         deadline = time.monotonic() + seconds
@@ -265,7 +265,7 @@ class Browser:
             # For the grant the hub sends the browser there once more, and Keycloak
             # answers without a page.
             silent = self.follow(reply)
-            path = self.stack.settings.get("KUMOREN_OIDC_CALLBACK_PATH", "/auth/callback")
+            path = self.stack.settings.get("KUMONREN_OIDC_CALLBACK_PATH", "/auth/callback")
             check((silent.location or "").startswith(f"{HUB}{path}?"),
                   f"the grant of {name} stopped at Keycloak: {silent.status}")
             reply = self.open(silent.location)
