@@ -6,18 +6,15 @@
 //// The types are repeated in `approvals/domain`, because the slices need them
 //// and cannot import this file.
 
+import approvals/adapters
 import approvals/cancel/handler as cancel_handler
-import approvals/cancel/postgres as cancel_postgres
 import approvals/cancel_all/postgres as cancel_all_postgres
 import approvals/decide/handler as decide_handler
-import approvals/decide/postgres as decide_postgres
 import approvals/domain
 import approvals/ports
 import approvals/request/handler as request_handler
-import approvals/request/postgres as request_postgres
 import approvals/send/postgres as send_postgres
 import approvals/use_once/handler as use_once_handler
-import approvals/use_once/postgres as use_once_postgres
 import gleam/option.{type Option}
 import gleam/result
 import pog
@@ -29,6 +26,7 @@ pub type Mode {
   AlwaysDeny
 }
 
+/// Whether the action may run without asking anybody.
 pub type Permission {
   /// The mode permits the action without a question.
   Allowed
@@ -36,6 +34,7 @@ pub type Permission {
   Waiting(action_digest: String)
 }
 
+/// What a person answered. It cannot be changed later.
 pub type Decision {
   Approve
   Deny
@@ -47,6 +46,7 @@ pub type Outcome {
   Repeated
 }
 
+/// Why nothing was permitted or written. Every error is a no.
 pub type Refusal {
   /// A value refused before it reached a table. The field is named.
   Invalid(field: String)
@@ -68,6 +68,7 @@ pub type Refusal {
   Failed(detail: String)
 }
 
+/// Its functions are for this module; other packages only pass it on.
 pub type Store =
   ports.Store
 
@@ -85,6 +86,8 @@ pub type QuestionState {
   Lapsed
 }
 
+/// One question with the arguments that the person has to see. They may be
+/// private.
 pub type Question {
   Question(
     request_id: String,
@@ -103,18 +106,8 @@ pub type Send {
   Send(result: Option(String))
 }
 
-pub fn postgres(db: pog.Connection) -> Store {
-  ports.Store(
-    request: fn(request) { request_postgres.request(db, request) },
-    decide: fn(answer) { decide_postgres.decide(db, answer) },
-    use_once: fn(request_id, action) {
-      use_once_postgres.use_once(db, request_id, action)
-    },
-    cancel: fn(request_id, turn_id) {
-      cancel_postgres.cancel(db, request_id, turn_id)
-    },
-  )
-}
+/// Each step is a transaction of its own.
+pub const postgres = adapters.postgres
 
 /// Asks for one action. A repeat with the same id gives the same answer and
 /// never moves the deadline. `Waiting` is not a permission; `use_once` decides.
@@ -153,9 +146,7 @@ pub fn request(
 /// Stores the first valid answer. `action_digest` names the action that the
 /// person saw.
 ///
-/// `person` is an identity that the hub has already verified. This module only
-/// checks that they are among the approvers of the request; the full rights of
-/// users are issue #56 and are not checked here.
+/// The hub has verified `person`. Here they only have to be one of the approvers.
 pub fn decide(
   store: Store,
   request_id request_id: String,
@@ -205,8 +196,7 @@ pub fn decide_in(
   action_digest: String,
   decision: Decision,
 ) -> Result(Outcome, Refusal) {
-  let store = ports.Store(..postgres(tx), decide: decide_postgres.within(tx, _))
-  decide(store, request_id:, person:, action_digest:, decision:)
+  decide(adapters.deciding(tx), request_id:, person:, action_digest:, decision:)
 }
 
 /// Uses the yes and writes the send record, in the transaction of the caller,
@@ -220,18 +210,13 @@ pub fn use_for_send(
   tool: String,
   arguments: String,
 ) -> Result(Nil, Refusal) {
-  let store =
-    ports.Store(..postgres(tx), use_once: fn(id, action) {
-      use _ <- result.try(use_once_postgres.within(tx, id, action))
-      send_postgres.insert(tx, id, call_id, turn_id)
-    })
+  let store = adapters.sending(tx, turn_id, call_id)
   use_once(store, request_id:, turn_id:, tool:, arguments:)
 }
 
-/// Uses the yes for a list of calls and gives each of them a yes of its own, of
-/// the same person, which `use_for_send` takes and which lasts as long as the
-/// question could. In the transaction of the caller, as there. A call is the id
-/// of its request, its tool and its arguments.
+/// Uses the yes for a list of calls and gives each of them one of the same person,
+/// which `use_for_send` takes and which lasts as long as the question could, in the
+/// transaction of the caller. A call is its request id, tool and arguments.
 pub fn use_for_list(
   tx: pog.Connection,
   request_id: String,
@@ -240,14 +225,23 @@ pub fn use_for_list(
   arguments: String,
   calls: List(#(String, String, String)),
 ) -> Result(Nil, Refusal) {
-  let store =
-    ports.Store(..postgres(tx), use_once: fn(id, action) {
-      use _ <- result.try(use_once_postgres.within(tx, id, action))
-      send_postgres.allow_calls(tx, id, turn_id, calls)
-    })
+  let store = adapters.allowing(tx, turn_id, calls)
   use_once(store, request_id:, turn_id:, tool:, arguments:)
 }
 
+/// Gives one call of a plan such a yes. The one for the plan was used up as for a
+/// list without calls. When it is too old, nothing is written: look for the question.
+pub fn allow_step(
+  db: pog.Connection,
+  plan_id: String,
+  turn_id: String,
+  call: #(String, String, String),
+) -> Result(Nil, Refusal) {
+  send_postgres.allow_step(db, plan_id, turn_id, call)
+  |> result.map_error(store_error_to_refusal)
+}
+
+/// `None` when the yes for this call was never used, so nothing was sent.
 pub fn find_send(
   db: pog.Connection,
   turn_id: String,
@@ -258,6 +252,8 @@ pub fn find_send(
   |> result.map_error(store_error_to_refusal)
 }
 
+/// Keeps what became of a send. A record takes one result; without a record, or
+/// with a result already there, it is `Failed`.
 pub fn store_result(
   db: pog.Connection,
   turn_id: String,
@@ -268,6 +264,7 @@ pub fn store_result(
   |> result.map_error(store_error_to_refusal)
 }
 
+/// The question in any state, also after its deadline.
 pub fn find_question(
   db: pog.Connection,
   request_id: String,
@@ -300,13 +297,18 @@ pub fn earlier_unknown(
 }
 
 fn stored_question_to_public(found: send_postgres.Question) -> Question {
-  let state = case found.state, found.expired {
-    domain.IsOpen, False -> Open
-    domain.IsApproved, False -> Approved
-    domain.IsOpen, True | domain.IsApproved, True -> Lapsed
-    domain.IsDenied, _ -> Denial
-    domain.IsUsed, _ -> Used
-    domain.IsCancelled, _ -> Withdrawn
+  let unless_passed = fn(state) {
+    case found.deadline {
+      domain.Ahead -> state
+      domain.Passed -> Lapsed
+    }
+  }
+  let state = case found.state {
+    domain.IsOpen -> unless_passed(Open)
+    domain.IsApproved -> unless_passed(Approved)
+    domain.IsDenied -> Denial
+    domain.IsUsed -> Used
+    domain.IsCancelled -> Withdrawn
   }
   Question(
     request_id: found.request_id,
@@ -330,9 +332,8 @@ pub fn cancel(
   |> result.map_error(store_error_to_refusal)
 }
 
-/// Takes back every question that is open or approved and unused, so that no
-/// later yes and no `use_once` permits anything. The answer is how many. For a
-/// restored database, by the installation itself: this checks no turn.
+/// Takes back every question that is open or approved and unused, for a restored
+/// database: this checks no turn. The answer is how many.
 pub fn cancel_all(db: pog.Connection) -> Result(Int, Refusal) {
   cancel_all_postgres.cancel_all(db) |> result.map_error(store_error_to_refusal)
 }

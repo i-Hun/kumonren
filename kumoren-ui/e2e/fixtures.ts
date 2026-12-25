@@ -22,6 +22,8 @@ export const test = base.extend<{ clean: null; refusals: string[] }>({
       })
       page.on('console', (message) => {
         if (message.type() !== 'error') return
+        // A sandbox that starts changes the addresses of the computer. The page asks again.
+        if (message.text().includes('net::ERR_NETWORK_CHANGED')) return
         const status = /status of (\d+)/.exec(message.text())?.[1]
         const { url } = message.location()
         const path = url.startsWith(origin) ? new URL(url).pathname : url

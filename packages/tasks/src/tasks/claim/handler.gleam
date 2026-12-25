@@ -5,6 +5,7 @@ import tasks/checks
 import tasks/domain
 import tasks/ports
 
+/// The caller has checked who the worker is.
 pub fn handle(
   store: ports.Store,
   request: domain.ClaimRequest,

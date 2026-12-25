@@ -11,6 +11,7 @@ import gleam/result
 import pog
 import storage
 
+/// Decides under the lock of the request, in a transaction of its own.
 pub fn cancel(
   db: pog.Connection,
   request_id: String,

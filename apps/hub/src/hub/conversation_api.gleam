@@ -25,20 +25,37 @@ pub type Agent {
 pub type Operation =
   fn(Request, Context, Person, Agent, List(String)) -> Response
 
+/// What a program with a key may do with an operation, always in
+/// a conversation of its key.
+pub type Reach {
+  /// The agent waits for a word of a person, and a program has none to give.
+  PersonOnly
+  /// It works with a conversation that is there.
+  InPlace
+  /// It may open the conversation.
+  Opening
+}
+
+/// Only the person whose list it is may change it.
+pub fn list_changes() -> List(#(Method, List(String), Operation)) {
+  [#(Delete, [], remove_session), #(Put, ["title"], rename_session)]
+}
+
 /// Each with its path below the conversation.
-pub fn operations() -> List(#(Method, List(String), Operation)) {
+pub fn operations() -> List(#(Method, List(String), Reach, Operation)) {
+  let card = ["turns", "{turn_id}", "approvals", "{id}"]
+  let question = ["turns", "{turn_id}", "questions", "{id}"]
+  let file = ["files", "{id}"]
   [
-    #(Get, [], read_session),
-    #(Delete, [], remove_session),
-    #(Put, ["title"], rename_session),
-    #(Post, ["messages"], send_message),
-    #(Post, ["turns", "{turn_id}", "stop"], stop_turn),
-    #(Post, ["turns", "{turn_id}", "approvals", "{id}"], answer_card),
-    #(Post, ["turns", "{turn_id}", "questions", "{id}"], answer_question),
-    #(Post, ["files"], upload_file),
-    #(Get, ["files"], of_session(file_api.index)),
-    #(Get, ["files", "{id}"], of_session(file_api.download)),
-    #(Delete, ["files", "{id}"], of_session(file_api.remove)),
+    #(Get, [], InPlace, read_session),
+    #(Post, ["messages"], Opening, send_message),
+    #(Post, ["turns", "{turn_id}", "stop"], InPlace, stop_turn),
+    #(Post, card, PersonOnly, answer_card),
+    #(Post, question, PersonOnly, answer_question),
+    #(Post, ["files"], Opening, upload_file),
+    #(Get, ["files"], InPlace, of_session(file_api.index)),
+    #(Get, file, InPlace, of_session(file_api.download)),
+    #(Delete, file, InPlace, of_session(file_api.remove)),
   ]
 }
 
@@ -171,7 +188,7 @@ fn answer_question(
 /// The conversation, a new one if there was none, and the name of its sandbox.
 /// A turn of a team gets a sandbox of its own, so without sandboxes nothing is
 /// stored for it.
-fn opened(
+pub fn opened(
   context: Context,
   person: Person,
   agent: Agent,

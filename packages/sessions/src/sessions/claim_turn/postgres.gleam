@@ -133,15 +133,53 @@ fn claimed_turn(
   }
 }
 
+type Place {
+  Free
+  Taken
+}
+
+/// Two replicas may both see the last free place beside the disk of a person.
+/// The lock of the person lets one of them count at a time, and the one that
+/// comes too late finds nothing to claim.
+fn place(
+  tx: pog.Connection,
+  row: sql.TakeWaitingTurnRow,
+) -> Result(Place, StoreError) {
+  let sql.TakeWaitingTurnRow(turn_id:, main_sandbox:, sandbox_name:) = row
+  let beside =
+    sandbox_name == domain.turn_sandbox_name(turn_id)
+    && main_sandbox != domain.per_turn_sandbox
+  use <- bool.guard(!beside, Ok(Free))
+  use acquired <- result.try(
+    store.one(sql.try_lock_claim_key(tx, "beside/" <> main_sandbox), fn(row) {
+      row.acquired
+    }),
+  )
+  use <- bool.guard(!acquired, Ok(Taken))
+  use working <- result.map(
+    store.one(sql.turns_beside(tx, main_sandbox, turn_id), fn(row) {
+      row.working
+    }),
+  )
+  case working < domain.beside_main {
+    True -> Free
+    False -> Taken
+  }
+}
+
 /// The oldest turn that may start now and the name of its sandbox.
 fn waiting_turn(
   tx: pog.Connection,
   per_session: Bool,
 ) -> Result(Option(#(decisions.TurnContent, String)), StoreError) {
-  use found <- result.try(store.query(sql.take_waiting_turn(tx, per_session)))
+  use found <- result.try(
+    store.query(sql.take_waiting_turn(tx, per_session, domain.beside_main)),
+  )
   case found.rows {
     [row] -> {
       let name = row.sandbox_name
+      use place <- result.try(place(tx, row))
+      use <- bool.guard(place == Taken, Ok(None))
       use locked <- result.try(
         store.query(sql.lock_waiting_turn(tx, row.turn_id, name)),
       )

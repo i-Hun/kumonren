@@ -5,6 +5,7 @@ import tasks/checks
 import tasks/domain
 import tasks/ports
 
+/// The task id is the request key: the same task again is no error.
 pub fn handle(
   store: ports.Store,
   task: domain.NewTask,

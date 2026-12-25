@@ -209,6 +209,35 @@ pub fn each_person_works_in_their_own_sandbox_test() -> Nil {
   assert of_bob.1 != of_local.1
 }
 
+/// The engine tells the agent whose files it finds there.
+fn home_in(body: String) -> String {
+  let home = decode.at(["sandbox", "home"], decode.string)
+  let assert Ok(home) = json.parse(body, home)
+  home
+}
+
+pub fn a_second_conversation_works_beside_the_first_test() -> Nil {
+  use free <- with_hub
+  let ctx = support.with_sandboxes(free)
+  support.drain(ctx)
+  let bob = someone("bob")
+  let claim_for = fn(text) {
+    let assert #(200, _) = ask(ctx, bob, support.fresh("s"), text)
+    support.claim_until(ctx, text, 1).1
+  }
+  let first = claim_for("count for an hour")
+  assert sandbox_of(first).0 == bob.id
+  assert home_in(first) == "kept"
+
+  let second = claim_for("what is in the letter")
+  let turn = support.text_of(second, "turn_id")
+  let own = sessions.sandbox_operations.turn_name(turn)
+  // The key opens this sandbox and not the disk of the person.
+  assert sandbox_of(second)
+    == #(own, identity.sandbox_key(secret: "test", name: own))
+  assert home_in(second) == "main_busy"
+}
+
 /// A conversation of a second person whose stored sandbox is the one of the
 /// local user: an old hub or an installation without sandboxes wrote it.
 fn stored_in_the_local_sandbox(ctx: Context) -> #(Context, String) {

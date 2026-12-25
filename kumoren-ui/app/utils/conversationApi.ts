@@ -1,4 +1,4 @@
-import type { Address, Conversation, ConversationPage, Decision } from '~/types/chat'
+import type { Address, ChatFile, Conversation, ConversationPage, Decision } from '~/types/chat'
 import { outcome, type Outcome } from './outcome'
 import type { useHub } from '~/composables/useHub'
 
@@ -34,10 +34,11 @@ export function sendMessage(
   hub: Hub,
   { team, name }: Address,
   text: string,
+  files: string[],
   key: string,
 ): Promise<Outcome<unknown>> {
   const header = { 'idempotency-key': key }
-  const body = { text }
+  const body = files.length > 0 ? { text, files } : { text }
   return team === null
     ? outcome(
         hub.POST('/api/v1/sessions/{name}/messages', { params: { path: { name }, header }, body }),
@@ -48,6 +49,49 @@ export function sendMessage(
           body,
         }),
       )
+}
+
+export function listFiles(
+  hub: Hub,
+  { team, name }: Address,
+): Promise<Outcome<{ files: ChatFile[] }>> {
+  return team === null
+    ? outcome(hub.GET('/api/v1/sessions/{name}/files', { params: { path: { name } } }))
+    : outcome(
+        hub.GET('/api/v1/teams/{team}/sessions/{name}/files', { params: { path: { team, name } } }),
+      )
+}
+
+export function uploadFile(
+  hub: Hub,
+  { team, name }: Address,
+  file: File,
+): Promise<Outcome<ChatFile>> {
+  const query = { name: file.name }
+  const sent = {
+    // The document has no better type for bytes than text.
+    body: file as unknown as string,
+    bodySerializer: () => file,
+    headers: { 'content-type': 'application/octet-stream' },
+  }
+  return team === null
+    ? outcome(
+        hub.POST('/api/v1/sessions/{name}/files', { params: { path: { name }, query }, ...sent }),
+      )
+    : outcome(
+        hub.POST('/api/v1/teams/{team}/sessions/{name}/files', {
+          params: { path: { team, name }, query },
+          ...sent,
+        }),
+      )
+}
+
+/** Where a browser downloads a file. */
+export function filePath({ team, name }: Address, id: string): string {
+  const conversation = `sessions/${encodeURIComponent(name)}/files/${id}`
+  return team === null
+    ? `/api/v1/${conversation}`
+    : `/api/v1/teams/${encodeURIComponent(team)}/${conversation}`
 }
 
 export function stopTurn(
@@ -115,6 +159,34 @@ export function answerCard(
       )
     : outcome(
         hub.POST('/api/v1/teams/{team}/sessions/{name}/turns/{turn_id}/approvals/{id}', {
+          params: { path: { team, name, turn_id: turnId, id } },
+          body,
+        }),
+      )
+}
+
+export interface QuestionAnswer {
+  turnId: string
+  id: string
+  /** The text of an option, or own words. It permits no action. */
+  answer: string
+}
+
+export function answerQuestion(
+  hub: Hub,
+  { team, name }: Address,
+  { turnId, id, answer }: QuestionAnswer,
+): Promise<Outcome<unknown>> {
+  const body = { answer }
+  return team === null
+    ? outcome(
+        hub.POST('/api/v1/sessions/{name}/turns/{turn_id}/questions/{id}', {
+          params: { path: { name, turn_id: turnId, id } },
+          body,
+        }),
+      )
+    : outcome(
+        hub.POST('/api/v1/teams/{team}/sessions/{name}/turns/{turn_id}/questions/{id}', {
           params: { path: { team, name, turn_id: turnId, id } },
           body,
         }),

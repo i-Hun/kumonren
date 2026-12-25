@@ -22,16 +22,19 @@ export function hubStandIn(routes: Record<string, ((asked: Asked) => Reply)[]>) 
     const url = new URL(request?.url ?? String(input), 'http://hub.test')
     const path = url.pathname
     const method = request?.method ?? init?.method ?? 'GET'
+    const isJson = request?.headers.get('content-type')?.includes('json') ?? false
     const text = request ? await request.text() : ''
     const one: Asked = {
       method,
       path,
       query: Object.fromEntries(url.searchParams),
       headers: request?.headers ?? new Headers(init?.headers),
-      body: text === '' ? null : JSON.parse(text),
+      body: text === '' ? null : isJson ? JSON.parse(text) : text,
     }
-    asked.push(one)
     const answers = routes[`${method} ${path}`]
+    // Every reading of a conversation asks for its files too.
+    if (!answers && method === 'GET' && path.endsWith('/files')) return json({ files: [] })()
+    asked.push(one)
     if (!answers) throw new Error(`no answer for ${method} ${path}`)
     const answer = answers.length > 1 ? answers.shift()! : answers[0]!
     return answer(one)

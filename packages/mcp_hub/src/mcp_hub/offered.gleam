@@ -3,7 +3,7 @@
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
-import mcp_hub/catalog.{type Entry, type Server, type Tool}
+import mcp_hub/catalog.{type Entry, type Server, type SignIn, type Tool}
 import mcp_hub/ports
 
 /// `unreadable` names the server and what is wrong with its text.
@@ -61,6 +61,34 @@ pub fn servers(
     }
   })
   |> result.map(list.flatten)
+}
+
+/// A server that wants the key of each person, and how they give it. One outside of
+/// `scopes` does not exist.
+pub fn with_sign_in(
+  store: ports.Catalog,
+  scopes: List(String),
+  name: String,
+) -> Result(Option(#(Entry, Server, SignIn)), ports.StoreError) {
+  use entries <- result.try(store.entries())
+  let entry =
+    list.find(entries, fn(entry) {
+      entry.name == name && list.contains(scopes, entry.scope)
+    })
+  case entry {
+    Error(Nil) -> Ok(None)
+    Ok(entry) -> {
+      use text <- result.map(server(store, entry))
+      case text {
+        Some(Readable(server)) ->
+          case server.key {
+            catalog.Personal(sign_in) -> Some(#(entry, server, sign_in))
+            catalog.Shared -> None
+          }
+        Some(Unreadable(_)) | None -> None
+      }
+    }
+  }
 }
 
 pub type Refusal {

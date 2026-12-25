@@ -19,10 +19,12 @@ pub type Description {
     input_schema: String,
     output: catalog.Output,
     asks: Bool,
+    /// It asks, and no other tool may stand in a list with it.
+    alone: Bool,
     /// The version of MCP that the server speaks.
     protocol: String,
-    /// Its address, for its key.
-    url: String,
+    /// What its text says of it, for its key.
+    about: catalog.Server,
     /// The argument that is an address, and the calls that a turn may make: both
     /// for a call without a person's yes.
     opens: Option(String),
@@ -50,9 +52,10 @@ pub fn handle(
     description: tool.description,
     input_schema: tool.input_schema,
     output: tool.output,
-    asks: tool.mode == catalog.Ask,
+    asks: catalog.asks(tool),
+    alone: tool.mode == catalog.AskAlone,
     protocol: catalog.protocol_text(about.protocol),
-    url: about.url,
+    about:,
     opens: tool.opens,
     turn_limit: tool.turn_limit,
   )
