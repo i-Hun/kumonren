@@ -28,25 +28,28 @@ fn find(
     sql.find_notice(db, key_id, number) |> result.map_error(not_stored),
   )
   case found.rows {
-    [row] ->
-      case row.standing, domain.read_state(row.state), row.url, row.salt {
+    [row] -> {
+      let about =
+        domain.read_about(domain.Stored(
+          state: row.state,
+          turn_id: row.turn_id,
+          conversation: row.conversation,
+          team: row.team,
+          task_id: row.task_id,
+          revision: row.revision,
+        ))
+      case row.standing, about, row.url, row.salt {
         "delivered", _, _, _ -> Ok(ports.Delivered)
         "missed", _, _, _ -> Ok(ports.Missed)
         "held", _, _, _ -> Ok(ports.Held)
-        "due", Some(state), Some(url), Some(salt) ->
-          domain.Notice(
-            key_id:,
-            number:,
-            turn_id: row.turn_id,
-            conversation: row.conversation,
-            state:,
-            created_at: row.created_at,
-          )
+        "due", Some(about), Some(url), Some(salt) ->
+          domain.Notice(key_id:, number:, about:, created_at: row.created_at)
           |> ports.Message(url:, salt:, sent_at: row.sent_at)
           |> ports.Due
           |> Ok
         _, _, _, _ -> Error(ports.UnreadableNotice)
       }
+    }
     _ -> Error(ports.NoSuchNotice)
   }
 }

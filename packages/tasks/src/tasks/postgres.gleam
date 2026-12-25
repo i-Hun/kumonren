@@ -219,6 +219,29 @@ pub fn close_claim(
   changed(sql.close_claim(tx, task_id, claim_no, outcome, reason, note))
 }
 
+/// Told of an attempt whose card became done, waits in review or is blocked, in
+/// the transaction of the change: the board, the task, the attempt and where the
+/// card is now. Its failure keeps the card as it was.
+pub type Tell =
+  fn(pog.Connection, String, String, Int, domain.Status) ->
+    Result(Nil, storage.Failure)
+
+/// Calls `tell` if a person or a program waits for this move.
+pub fn told(
+  tx: pog.Connection,
+  tell: Tell,
+  attempt: domain.Attempt,
+  status: domain.Status,
+) -> Result(Nil, ports.StoreError) {
+  let domain.Attempt(board_id:, task_id:, claim_no:) = attempt
+  case status {
+    domain.Done | domain.Review | domain.Blocked ->
+      tell(tx, board_id, task_id, claim_no, status)
+      |> result.map_error(store_error)
+    domain.Todo | domain.Ready | domain.Running | domain.Cancelled -> Ok(Nil)
+  }
+}
+
 /// Whether a change is written to the action log, and as whose.
 pub type Journal {
   Unrecorded
