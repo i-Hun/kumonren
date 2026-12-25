@@ -1,7 +1,8 @@
 //// Servers that want the key of the person who asks.
 
 import approvals
-import gleam/http.{Get, Post}
+import gleam/dynamic/decode
+import gleam/http.{Get, Post, Put}
 import gleam/http/response
 import gleam/json
 import gleam/list
@@ -10,6 +11,7 @@ import gleam/result
 import gleam/string
 import gleam/uri
 import hub/api_session_support.{type Browser}
+import hub/company_people
 import hub/context.{type Context, Context, McpTools}
 import hub/mcp/tools_support.{type Hub, Hub, Works}
 import hub/router
@@ -17,6 +19,7 @@ import hub/send_record
 import hub/send_support
 import hub/support.{type Turn, Turn}
 import mcp_hub
+import pog
 import wisp/simulate
 
 fn publish(hub: tools_support.Hub) -> Nil {
@@ -157,4 +160,36 @@ pub fn people_with_different_rights_get_different_results_test() -> Nil {
   }
   assert found(ann) == "every customer"
   assert found(bob) == "own customers"
+}
+
+fn keys_of(db: pog.Connection, person: String) -> Int {
+  let assert Ok(returned) =
+    pog.query("select count(*) from mcp_hub.person_key where person = $1")
+    |> pog.parameter(pog.text(person))
+    |> pog.returning(decode.at([0], decode.int))
+    |> pog.execute(db)
+  let assert [count] = returned.rows
+  count
+}
+
+pub fn a_person_who_is_shut_out_leaves_no_key_test() -> Nil {
+  use hub <- tools_support.hub(Works)
+  let #(_, ann, ann_id) = api_session_support.company(hub.context, "Ann")
+  let #(context, admin, admin_id) =
+    api_session_support.company(hub.context, "Admin")
+  let hub = server_of_rights(Hub(..hub, context:))
+  connect(hub, ann, "manager")
+  assert keys_of(hub.db, ann_id) == 1
+  use <- company_people.appointed(hub.db, admin_id)
+  let response =
+    api_session_support.ask(
+      admin,
+      Put,
+      "/api/v1/people/" <> ann_id <> "/access",
+    )
+    |> simulate.json_body(json.object([#("admitted", json.bool(False))]))
+    |> api_session_support.with_key(admin.form_key)
+    |> router.handle(hub.context)
+  assert response.status == 200
+  assert keys_of(hub.db, ann_id) == 0
 }

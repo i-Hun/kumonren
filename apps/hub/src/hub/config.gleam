@@ -3,7 +3,6 @@
 import approvals
 import envoy
 import gleam/bool
-import gleam/http/request
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -11,12 +10,14 @@ import gleam/result
 import gleam/string
 import hub/company
 import hub/gateway
+import hub/launcher_address
 import hub/mattermost/settings as mattermost_settings
 import hub/mcp/settings as mcp_settings
 import hub/model_profile.{type ModelProfile}
 import hub/model_retry
 import hub/reports
 import hub/route_setting
+import hub/traces/settings as traces_settings
 import hub/turn_key_setting
 import hub/web_ui
 import identity
@@ -67,6 +68,8 @@ pub type Config {
     approval_seconds: Int,
     mattermost: Option(mattermost_settings.Settings),
     mcp: Option(mcp_settings.Settings),
+    /// Where the traces of ended turns go.
+    traces: Option(traces_settings.Settings),
     bind: String,
     port: Int,
   )
@@ -186,6 +189,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use mattermost <- result.try(
     mattermost_settings.read(get) |> result.map_error(Invalid),
   )
+  use traces <- result.try(
+    traces_settings.read(get) |> result.map_error(Invalid),
+  )
   use mcp <- result.try(
     mcp_settings.read(get, secrets) |> result.map_error(problem),
   )
@@ -238,6 +244,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     approval_seconds:,
     mattermost:,
     mcp:,
+    traces:,
     bind:,
     port:,
   )
@@ -252,15 +259,8 @@ fn launcher(
   case get(name) {
     Error(Nil) -> Ok(#(None, others))
     Ok(url) -> {
-      use base <- result.try(
-        request.to(url) |> result.replace_error(Invalid(name)),
-      )
-      use <- bool.guard(
-        when: base.host == ""
-          || base.query != None
-          || string.contains(url, "#")
-          || string.ends_with(url, "/"),
-        return: Error(Invalid(name)),
+      use url <- result.try(
+        launcher_address.read(url) |> result.replace_error(Invalid(name)),
       )
       use secret <- result.try(token(get, "LAUNCHER_TOKEN"))
       case list.contains(others, secret) {
