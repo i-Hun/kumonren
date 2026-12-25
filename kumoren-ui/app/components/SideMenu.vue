@@ -2,6 +2,7 @@
 const session = useSessionStore()
 const toast = useToast()
 const leaving = ref(false)
+const agents = useAgents()
 
 async function signOut() {
   leaving.value = true
@@ -36,8 +37,8 @@ const link = 'flex min-h-10 items-center gap-2.5 rounded-lg px-2.5 py-1.5 hover:
         Proposed changes
       </NuxtLink>
       <NuxtLink to="/teams" :class="link" active-class="bg-tint font-semibold text-primary">
-        <UIcon name="i-lucide-square-kanban" class="size-4.5" />
-        Boards
+        <UIcon name="i-lucide-users" class="size-4.5" />
+        Teams
       </NuxtLink>
       <NuxtLink to="/keys" :class="link" exact-active-class="bg-tint font-semibold text-primary">
         <UIcon name="i-lucide-key-round" class="size-4.5" />
@@ -51,11 +52,24 @@ const link = 'flex min-h-10 items-center gap-2.5 rounded-lg px-2.5 py-1.5 hover:
         <UIcon name="i-lucide-plug" class="size-4.5" />
         Your accounts
       </NuxtLink>
-      <!-- A page of the hub until the teams move here. -->
-      <a href="/teams" :class="link">
-        <UIcon name="i-lucide-users" class="size-4.5" />
-        Teams
-      </a>
+      <NuxtLink
+        v-if="agents?.mattermost"
+        to="/mattermost"
+        :class="link"
+        active-class="bg-tint font-semibold text-primary"
+      >
+        <UIcon name="i-lucide-link" class="size-4.5" />
+        Mattermost
+      </NuxtLink>
+      <NuxtLink
+        v-if="agents?.company_sign_in"
+        to="/background"
+        :class="link"
+        active-class="bg-tint font-semibold text-primary"
+      >
+        <UIcon name="i-lucide-moon" class="size-4.5" />
+        Work while you are away
+      </NuxtLink>
     </nav>
     <!-- A new one for another person: an open dialog has the words of the last. -->
     <ConversationList :key="session.person?.id" class="min-h-0 flex-1 overflow-y-auto" />

@@ -35,7 +35,7 @@ test('a small screen has the menu behind a button', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeHidden()
 
   await page.getByRole('button', { name: 'Menu' }).click()
-  await expect(page.getByRole('link', { name: 'Teams' })).toHaveAttribute('href', '/teams')
+  await expect(page.getByRole('link', { name: 'Teams' })).toHaveAttribute('href', '/app/teams')
   await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
 })
