@@ -51,10 +51,11 @@ pub fn accept(
     sandbox_name:,
   ))
   let first = receipt == sessions.Accepted(1)
-  let requested = case choice.model {
-    Operator if first -> Some(operator)
-    Operator -> None
-    Interactive(requested) -> requested
+  let requested = case choice.model, first, available {
+    Operator, True, _ -> Some(operator)
+    Operator, False, _ -> None
+    Interactive(None), True, [only] -> Some(only)
+    Interactive(requested), _, _ -> requested
   }
   use _ <- result.try(sessions.select_model(
     tx,

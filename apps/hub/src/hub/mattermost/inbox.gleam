@@ -9,14 +9,13 @@ import gleam/result
 import hub/access
 import hub/access_record
 import hub/context.{type Context, type Mattermost}
-import hub/mattermost/attachments
 import hub/mattermost/confirm
 import hub/mattermost/hold
 import hub/mattermost/log
+import hub/mattermost/message
 import hub/mattermost/question
 import hub/record
 import mattermost.{type Channel, type Post}
-import sessions
 
 const conversation = "mattermost"
 
@@ -305,32 +304,15 @@ fn message(
     |> log.failed("the access to the conversation"),
   )
   use session_id <- result.try(found |> log.failed("the conversation"))
-  use received <- result.try(attachments.receive(
+  use outcome <- result.try(message.accept(
     context,
     bot,
     post,
     session_id,
     person,
   ))
-  case received {
-    attachments.Received(text:) ->
-      accept(context, bot, channel, post, person, session_id, text)
-    attachments.Refused(reason:) ->
-      settle(bot, channel, post, "Not accepted: " <> reason)
-  }
-}
-
-fn accept(
-  context: Context,
-  bot: Mattermost,
-  channel: String,
-  post: Post,
-  person: String,
-  session_id: String,
-  text: String,
-) -> Result(Nil, log.Postponed) {
-  case context.accept_message(session_id, "mm-" <> post.id, text, person) {
-    Ok(receipt) ->
+  case outcome {
+    message.Accepted(sequence:) ->
       mattermost.accepted(
         bot.store,
         post.id,
@@ -338,45 +320,11 @@ fn accept(
         post.user_id,
         person,
         session_id,
-        receipt.sequence,
+        sequence,
       )
       |> log.failed("a message")
-    Error(refusal) -> {
-      let refused = fn(reason) {
-        settle(bot, channel, post, "Not accepted: " <> reason)
-      }
-      case refusal {
-        sessions.EmptyText -> refused("the message has no text.")
-        sessions.TextTooLong(..) -> refused("the message is too long.")
-        sessions.NullCharacter -> refused("a null character.")
-        sessions.RequestKeyReused -> refused("this post was already received.")
-        sessions.ModelUnavailable -> refused("the model is unavailable.")
-        sessions.ModelNotSelected
-        | sessions.OtherModel
-        | sessions.InvalidSessionId
-        | sessions.InvalidRequestKey
-        | sessions.InvalidTurnId
-        | sessions.InvalidClaimKey
-        | sessions.InvalidCode
-        | sessions.InvalidSandboxName
-        | sessions.InvalidClaimNumber
-        | sessions.InvalidLease
-        | sessions.InvalidSequence
-        | sessions.EmptyAnswer
-        | sessions.TurnIdReused
-        | sessions.UnknownMessage
-        | sessions.UnknownTurn
-        | sessions.UnknownSession
-        | sessions.NotClaimed
-        | sessions.ClaimLost
-        | sessions.TurnFinished
-        | sessions.TurnStopped
-        | sessions.StopNotRequested
-        | sessions.ClaimFinished
-        | sessions.TryAgain
-        | sessions.StoreDefect(_) -> log.failed(Error(refusal), "a message")
-      }
-    }
+    message.Refused(reason:) ->
+      settle(bot, channel, post, mattermost.limit("Not accepted: " <> reason))
   }
 }
 
