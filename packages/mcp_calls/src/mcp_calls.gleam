@@ -6,7 +6,7 @@
 
 import gleam/bool
 import gleam/dynamic/decode.{type Decoder}
-import gleam/json
+import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option}
 import gleam/result
@@ -162,10 +162,12 @@ pub fn server_not_read_to_string(problem: ServerNotRead) -> String {
 /// Asks a server for its tools and writes the text that would offer them, which
 /// a person reads and then publishes. A tool asks a person each time unless the
 /// server says that it only reads, and alone when it says that it destroys. `key`
-/// is the header with its key.
+/// is the header with its key. With `sign_in`, the client of the server's provider,
+/// each person gives a key of their own.
 pub fn read_server(
   url url: String,
   key key: List(#(String, String)),
+  sign_in sign_in: Option(Json),
 ) -> Result(String, ServerNotRead) {
   // The address becomes a part of the text.
   let has_secret = string.contains(url, "?") || string.contains(url, "@")
@@ -179,7 +181,7 @@ pub fn read_server(
   use <- bool.guard(!list.all(key, is_visible), Error(KeyNotVisible))
   http.ask(url, key)
   |> read_server.handle
-  |> result.map(fn(found) { offer.write(url, found.0, found.1) })
+  |> result.map(fn(found) { offer.write(url, found.0, sign_in, found.1) })
   |> result.map_error(ServerFailed)
 }
 

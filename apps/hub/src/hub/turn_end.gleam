@@ -6,6 +6,7 @@ import gleam/result
 import hub/answer
 import hub/answer_note
 import hub/context.{type Context}
+import hub/goal_check
 import hub/reply
 import hub/turn_access
 import identity
@@ -21,11 +22,27 @@ pub fn finish(request: Request, context: Context, turn_id: String) -> Response {
   let decoder = {
     use text <- decode.field("answer", decode.string)
     use private_draft <- decode.field("private_draft", decode.string)
-    decode.success(#(text, private_draft))
+    use check <- goal_check.reported()
+    decode.success(#(text, private_draft, check))
   }
   case decode.run(body, decoder) {
     Error(_) -> reply.problem("invalid_body", 422)
-    Ok(#(sent, private_draft)) if grant.agent == "personal" ->
+    Ok(#(sent, private_draft, check)) -> {
+      use <- goal_check.keep(context, grant, check)
+      answered(context, grant, turn_id, sent, private_draft)
+    }
+  }
+}
+
+fn answered(
+  context: Context,
+  grant: identity.Grant,
+  turn_id: String,
+  sent: String,
+  private_draft: String,
+) -> Response {
+  case grant.agent == "personal" {
+    True ->
       case answer.personal(sent) {
         Error(_) -> reply.problem("invalid_answer", 422)
         Ok(text) -> {
@@ -34,7 +51,7 @@ pub fn finish(request: Request, context: Context, turn_id: String) -> Response {
           complete(context, grant, stored, private_draft)
         }
       }
-    Ok(#(sent, private_draft)) ->
+    False ->
       case checked(sent) {
         Error(_) -> reply.problem("invalid_answer", 422)
         Ok(#(text, citations)) ->

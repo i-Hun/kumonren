@@ -7,8 +7,9 @@ import gleam/erlang/process
 import gleam/http/request.{type Request}
 import gleam/http/response
 import gleam/int
+import gleam/json.{type Json}
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/action_log_support
@@ -31,10 +32,14 @@ fn vault() -> Result(mcp_hub.Vault, settings.SecretError) {
   |> result.replace_error(settings.NoGoodSecret("short"))
 }
 
+fn no_sign_in(_url: String) -> Option(Json) {
+  None
+}
+
 pub fn a_server_is_published_keyed_and_switched_off_test() -> Nil {
   use db <- support.with_database
   use admin <- company_people.with_administrator(db)
-  let run = operator.run(db, vault, _)
+  let run = operator.run(db, vault, no_sign_in, _)
   let file = "/tmp/" <> support.fresh("server")
   let name = support.fresh("crm")
   let change = fn(change) { run(Change(admin, "company", name, change)) }
@@ -55,6 +60,7 @@ pub fn a_server_is_published_keyed_and_switched_off_test() -> Nil {
     operator.run(
       db,
       fn() { Error(settings.NoGoodSecret("KUMOREN_MCP_SECRET")) },
+      no_sign_in,
       Change(admin, "company", name, KeepKey("authorization", file)),
     )
   assert operator.failure_to_string(problem)
@@ -107,7 +113,7 @@ fn serve() -> String {
 pub fn what_was_read_from_a_server_can_be_published_test() -> Nil {
   use db <- support.with_database
   use admin <- company_people.with_administrator(db)
-  let run = operator.run(db, vault, _)
+  let run = operator.run(db, vault, no_sign_in, _)
   let url = serve()
   let file = "/tmp/" <> support.fresh("server")
   let assert Error(problem) = run(ReadServer(url, None))
@@ -116,6 +122,18 @@ pub fn what_was_read_from_a_server_can_be_published_test() -> Nil {
   let assert Ok(Nil) = simplifile.write("k\n", to: file)
   let assert Ok(text) = run(ReadServer(url, Some(#("x-key", file))))
   assert string.contains(text, "\"protocol\":\"2025-11-25\"")
+  assert string.contains(text, "\"key\":\"shared\"")
+  let assert Ok(signed) =
+    operator.run(
+      db,
+      vault,
+      fn(address) {
+        assert address == url
+        Some(json.object([#("client_id", json.string("kumoren"))]))
+      },
+      ReadServer(url, Some(#("x-key", file))),
+    )
+  assert string.contains(signed, "\"key\":{\"client_id\":\"kumoren\"}")
   // What the server hides shows.
   assert string.contains(
     text,
@@ -144,7 +162,7 @@ pub fn only_who_may_publish_changes_a_server_test() -> Nil {
   let assert Ok(Nil) = simplifile.write(body, to: file)
   let name = support.fresh("crm")
   let run = fn(person, scope, change) {
-    operator.run(db, vault, Change(person, scope, name, change))
+    operator.run(db, vault, no_sign_in, Change(person, scope, name, change))
   }
   let before = action_log_support.mark(db)
   let refused = Error(operator.NotAllowed(member, team))

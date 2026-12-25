@@ -8,6 +8,7 @@ import audit
 import gleam/bool
 import gleam/erlang/process.{type Subject}
 import gleam/int
+import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -91,10 +92,12 @@ pub fn parse(arguments: List(String)) -> Result(Command, ParseError) {
 }
 
 /// The text to print. After an `Error` nothing has changed. `vault` opens the
-/// keys of servers.
+/// keys of servers. `sign_in` says how each person signs in at the server with this
+/// address, when the hub knows it.
 pub fn run(
   db: pog.Connection,
   vault: fn() -> Result(mcp_hub.Vault, settings.SecretError),
+  sign_in: fn(String) -> Option(Json),
   command: Command,
 ) -> Result(String, Failure) {
   let catalog = mcp_hub.catalog(db)
@@ -106,7 +109,7 @@ pub fn run(
           key_value(key.1) |> result.map(fn(value) { #(key.0, value) })
         }),
       )
-      mcp_calls.read_server(url:, key:)
+      mcp_calls.read_server(url:, key:, sign_in: sign_in(url))
       |> result.map(visible)
       |> result.map_error(ServerNotRead)
     }
