@@ -6,7 +6,7 @@
 #     change keys without losing a turn: put the new key here, swap the two, then
 #     remove the old one. Restart the hub and wait 15 minutes after each step
 #   KUMOREN_S3_URL, KUMOREN_S3_REGION, KUMOREN_S3_BUCKET, KUMOREN_S3_ACCESS_KEY,
-#     KUMOREN_S3_SECRET_KEY   the bucket for the content of files: any S3 server,
+#     KUMOREN_S3_SECRET_KEY   the bucket for files and images: any S3 server,
 #     its address without a path, such as https://s3.eu-central-1.amazonaws.com.
 #     The bucket is empty and only for Kumoren, and the key may list, read, write
 #     and delete its objects

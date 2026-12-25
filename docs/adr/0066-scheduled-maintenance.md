@@ -34,7 +34,7 @@ Every task has its own queue. Its key is the number of the period since 1970, UT
 | Locks of dead workers | A lease of a turn expires by itself, and Oban frees orphaned jobs |
 | Expired approval requests | The clock of the database decides when they are read. Nothing to run |
 | Sent requests without a saved answer | The money was possibly spent, so an operator decides: `spend`, then `settle` |
-| Retention of conversations, journals, images and memory | [Issue 308](https://github.com/i-Hun/kumoren/issues/308): an ADR first says what is deleted and what stays |
+| Retention of conversations, journals and memory | [Issue 308](https://github.com/i-Hun/kumoren/issues/308): an ADR first says what is deleted and what stays |
 | Model prices | A setting of the installation. The hub does not fetch prices |
 
 ## Alternatives

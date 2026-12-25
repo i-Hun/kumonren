@@ -27,7 +27,7 @@ Files of conversations are up to 1 GB for a person and were in PostgreSQL. There
 - **A client from Hex.** Four requests need fifty lines of signature.
 
 ## Consequences
-- An installation has one more service, and the file calls need it. Conversations work without it.
+- An installation has one more service, and files and images need it. Text works without it.
 - A removed file stays in the bucket for up to a day and an hour, and in backups as long as they are kept. It no longer counts for the limit of its person.
 - The bucket belongs to one installation. A restore takes an empty one, or leftovers would stay there that nobody knows.
 - The bytes are as safe as the server. Encryption at rest is the choice of the operator.

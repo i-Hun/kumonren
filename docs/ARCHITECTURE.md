@@ -89,7 +89,7 @@ A large tool result is shortened in the working copy; the model reads it back in
 
 `guided` summarises early only if a full-share summary (input/16) also plans at input/4.
 
-**Images.** `KUMOREN_MODEL_IMAGE_TOKENS`, the most tokens of one image, gives both profiles `view_image` ([ADR-0056](adr/0056-images-of-a-turn-in-postgres.md)).
+**Images.** `KUMOREN_MODEL_IMAGE_TOKENS`, the tokens of one image, gives both profiles `view_image` ([0056](adr/0056-images-of-a-turn-in-postgres.md), [0072](adr/0072-images-leave-with-their-turn.md)).
 
 **Files** go both ways ([ADR-0058](adr/0058-files-of-a-conversation.md)), through [S3](adr/0071-large-bytes-in-s3.md).
 

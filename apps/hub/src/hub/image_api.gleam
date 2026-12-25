@@ -4,8 +4,9 @@
 import gleam/bit_array
 import gleam/bool
 import gleam/dynamic/decode
+import gleam/erlang/process
 import gleam/json
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/context.{type Context}
 import hub/history_api
@@ -17,6 +18,9 @@ import wisp.{type Request, type Response}
 
 /// Bytes of a request with the largest image in base64.
 pub const body_limit = 2_700_000
+
+/// Between the tries of one image.
+const waits_ms = [500, 1000, 2000, 4000, 8000]
 
 /// Keeps an image and gives its name. A repeat of the same bytes keeps nothing
 /// new.
@@ -72,12 +76,29 @@ fn answer(kept: Result(images.Kept, images.Refusal)) -> Response {
 /// Gives the images of one turn to a model request of that turn.
 pub fn of_turn(context: Context, turn_id: String) -> models.ImageSource {
   fn(name: String) {
-    case images.find(context.db, context.bucket, turn_id:, sha256: name) {
+    case find(context, turn_id, name, waits_ms) {
       Ok(Some(images.Image(media_type:, content:))) ->
         Ok(models.image(media_type, content))
       Ok(None) -> Error(models.unknown_image)
       Error(refusal) ->
         Error(models.images_unavailable(string.inspect(refusal)))
     }
+  }
+}
+
+/// A refusal here ends the turn, and a bucket that restarts is back in seconds.
+fn find(
+  context: Context,
+  turn_id: String,
+  name: String,
+  waits_ms: List(Int),
+) -> Result(Option(images.Image), images.Refusal) {
+  let found = images.find(context.db, context.bucket, turn_id:, sha256: name)
+  case waits_ms {
+    [wait, ..rest] if found == Error(images.TryAgain) -> {
+      process.sleep(wait)
+      find(context, turn_id, name, rest)
+    }
+    _ -> found
   }
 }

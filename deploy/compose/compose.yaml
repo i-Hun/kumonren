@@ -28,7 +28,7 @@ services:
       postgres:
         condition: service_healthy
 
-  # The S3 server for the content of files, for a trial on one computer. For a
+  # The S3 server for files and images, for a trial on one computer. For a
   # real one put KUMOREN_S3_URL and the other four of the hub into .env and run
   # up.sh: the hub uses it at once and copies the files over within the hour. When
   #   docker compose exec hub /app/entrypoint.sh run bucket

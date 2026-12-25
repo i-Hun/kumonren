@@ -3,7 +3,7 @@
 -- with its turn (ADR-0072). SQL cannot take the content there. Only a turn that
 -- runs right now could still use these images.
 drop trigger image_is_append_only on images.image;
-delete from images.image;
+truncate images.image;
 alter table images.image drop column content;
 -- The name in the bucket.
 alter table images.image add column object text not null unique;

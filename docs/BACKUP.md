@@ -7,7 +7,7 @@ The scripts of [deploy/backup](../deploy/backup) copy into a directory on the co
 | In `KUMOREN_BACKUP_DIR/<UTC time>/` | |
 |---|---|
 | `db.dump` | The database of the hub |
-| `objects/`, `objects.txt` | The content of files, from [S3](adr/0071-large-bytes-in-s3.md). Stored once |
+| `objects/`, `objects.txt` | Files and images, from [S3](adr/0071-large-bytes-in-s3.md). Stored once |
 | `rights.tsv` | Roles, shared skills and disabled people |
 | `disks/<sandbox>.tar` | `/sandbox` of each personal agent |
 | `config.env` | Compose only: settings from a fixed list. Others are only named |
