@@ -24,6 +24,7 @@ import hub/task_answer.{
 }
 import hub/turn_access
 import identity
+import task_assignments
 import tasks
 import wisp.{type Request, type Response}
 
@@ -42,6 +43,8 @@ type Wanted {
   )
 }
 
+/// The route of the `tasks` tool. An agent of a team has no board and is
+/// refused.
 pub fn call(request: Request, context: Context, turn_id: String) -> Response {
   use _ <- turn_access.require_turn(request, context, turn_id)
   use key <- turn_access.require_key(request)
@@ -145,7 +148,7 @@ fn add(call: Call, wanted: Wanted) -> Result(tasks.Task, Problem) {
       task_id: id,
       title: wanted.title,
       body: wanted.body,
-      review_required: False,
+      acceptance: task_assignments.no_review,
       parents: [],
       assignee: None,
     )

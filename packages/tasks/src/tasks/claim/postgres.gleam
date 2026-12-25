@@ -9,6 +9,8 @@ import tasks/domain
 import tasks/ports
 import tasks/postgres as shared
 
+/// Of two workers that claim at once, one gets the task. An expired lease ends
+/// here, not by itself.
 pub fn claim(
   db: pog.Connection,
   journal: shared.Journal,
@@ -99,7 +101,7 @@ fn expire(
   task_id: String,
   current: domain.Current,
 ) -> Result(domain.Status, ports.StoreError) {
-  case current.status == domain.Running && current.lease_expired {
+  case current.status == domain.Running && current.lease == domain.AfterLease {
     False -> Ok(current.status)
     True -> {
       use status <- result.try(

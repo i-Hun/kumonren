@@ -120,6 +120,8 @@ pub type Keys {
     find: fn(String, Owner) -> Result(Option(Sealed), StoreError),
     /// The servers for which this person has a key, with the address it is for.
     connected: fn(String) -> Result(List(#(String, String)), StoreError),
+    /// The servers that this person disconnected and has not connected since.
+    left: fn(String) -> Result(List(String), StoreError),
     /// Replaces the last one of the same owner. The number is for how many seconds
     /// it holds, if anybody knows. Who did it comes last.
     keep: fn(Sealed, Option(Int), Entry, String) -> Result(Nil, StoreError),

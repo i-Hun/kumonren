@@ -17,6 +17,8 @@ import tasks/postgres as shared
 import tasks/running/postgres as running_postgres
 import tasks/waiting_for/postgres as waiting_for_postgres
 
+/// Every change is one transaction, with its entry in the action log when
+/// `journal` asks for one.
 pub fn store(db: pog.Connection, journal: shared.Journal) -> ports.Store {
   ports.Store(
     create: fn(task) { create_postgres.create(db, journal, task) },

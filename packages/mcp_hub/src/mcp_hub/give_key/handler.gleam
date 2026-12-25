@@ -7,8 +7,8 @@ import gleam/option.{type Option, None}
 import gleam/result
 import mcp_hub/catalog.{type Server}
 import mcp_hub/gateway_config
-import mcp_hub/give_key/renewal
 import mcp_hub/ports
+import mcp_hub/renewal
 import mcp_hub/server_key
 
 pub type Command {

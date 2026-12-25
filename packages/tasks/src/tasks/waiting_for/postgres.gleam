@@ -8,6 +8,7 @@ import tasks/ports
 import tasks/postgres as shared
 import tasks/waiting_for/sql
 
+/// The ids of the children, all of them.
 pub fn waiting_for(
   db: pog.Connection,
   board_id: String,

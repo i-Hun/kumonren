@@ -9,6 +9,7 @@ import images/ports.{type StoreError}
 import images/store
 import pog
 
+/// Another turn with the same image does not count.
 pub fn find(
   db: pog.Connection,
   turn_id: String,

@@ -5,6 +5,8 @@ import tasks/checks
 import tasks/domain
 import tasks/ports
 
+/// The new lease counts from now. A lost attempt is refused, and its worker has
+/// to stop.
 pub fn handle(
   store: ports.Store,
   attempt: domain.Attempt,

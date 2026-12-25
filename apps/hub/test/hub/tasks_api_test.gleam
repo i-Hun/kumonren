@@ -13,6 +13,7 @@ import hub/support.{type Turn}
 import people.{type Person}
 import pog
 import rights
+import task_assignments
 import tasks
 import wisp/simulate
 
@@ -264,7 +265,7 @@ pub fn a_dropped_part_of_a_full_board_is_unlinked_test() -> Nil {
         task_id: support.fresh("old"),
         title: "Old",
         body: "",
-        review_required: False,
+        acceptance: task_assignments.no_review,
         parents: [],
         assignee: option.None,
       )
