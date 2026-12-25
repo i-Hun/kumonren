@@ -142,7 +142,7 @@ pub fn read_shows_the_start_of_a_line_that_is_too_long_test() -> Nil {
     handler.run(
       sandbox.Sandbox(run: fn(command, _seconds) {
         let assert Ok(text) = run(command)
-        Ok(sandbox.Output(text:, exit_code: 0, timed_out: False, cut: False))
+        Ok(sandbox.Output(text, 0, sandbox.Exited, sandbox.Whole))
       }),
       ToolCall("c", "read", "{\"path\":\"l\"}"),
     )
