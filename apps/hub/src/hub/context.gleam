@@ -191,10 +191,15 @@ pub fn build(
   provider: Option(models.Provider),
 ) -> Context {
   let turns_per_person = config.turns_per_person
-  let turns = case config.webhooks {
-    Some(_) ->
-      sessions.postgres_turns_telling(db, turns_per_person:, tell: report.ended)
-    None -> sessions.postgres_turns_limited(db, turns_per_person)
+  let #(turns, board_store) = case config.webhooks {
+    Some(_) -> #(
+      sessions.postgres_turns_telling(db, turns_per_person:, tell: report.ended),
+      tasks.postgres_telling(db, _, tell: report.card),
+    )
+    None -> #(
+      sessions.postgres_turns_limited(db, turns_per_person),
+      tasks.postgres_recorded(db, _),
+    )
   }
   let person_store = people.postgres(db)
   let provider_of_company = provider_of(db, config.company, config.scim)
@@ -246,7 +251,7 @@ pub fn build(
     input_tokens: config.input_tokens,
     journal: audit.postgres(db),
     tasks: tasks.postgres(db),
-    board_store: tasks.postgres_recorded(db, _),
+    board_store:,
     documents: mcp_hub.postgres(db),
     meter: claimed_meter.meter(db, _),
     answers: models.postgres(db),
