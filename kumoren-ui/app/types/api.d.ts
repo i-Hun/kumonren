@@ -486,7 +486,7 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            /** @description A Mattermost account can be linked. */
+                            /** @description A Mattermost or Slack account can be linked. */
                             mattermost: boolean;
                             /** @description People sign in with their company. */
                             company_sign_in: boolean;
@@ -2312,7 +2312,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A code that links the Mattermost account of whoever sends it to the bot within 10 minutes. 404 without Mattermost. */
+        /** A code that links the Mattermost or Slack account of whoever sends it to the bot within 10 minutes. 404 without a chat bot. */
         post: {
             parameters: {
                 query?: never;
@@ -2335,7 +2335,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["InvalidFormKey"];
-                /** @description Mattermost is not configured. */
+                /** @description No chat bot is configured. */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -2362,7 +2362,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Unlink the Mattermost account. 404 without Mattermost. */
+        /** Unlink the Mattermost or Slack account. 404 without a chat bot. */
         delete: {
             parameters: {
                 query?: never;
@@ -2381,7 +2381,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["InvalidFormKey"];
-                /** @description Mattermost is not configured. */
+                /** @description No chat bot is configured. */
                 404: {
                     headers: {
                         [name: string]: unknown;
