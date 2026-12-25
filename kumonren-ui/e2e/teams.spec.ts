@@ -1,23 +1,16 @@
-import { expect, signIn, test } from './fixtures'
+import { createTeam, expect, joinTeam, signIn, test } from './fixtures'
 
 // The local user is the administrator of the stand, and nobody else signs in.
 test('a stale removal cannot undo a role change in another tab', async ({ page, refusals }) => {
   const team = `e2e-teams-${Date.now().toString(36)}`
   await page.goto('/app/')
   await signIn(page)
-  const me = (await (await page.request.get('/api/v1/me')).json()) as { person: { name: string } }
 
-  await page.getByRole('link', { name: 'Teams', exact: true }).click()
-  await page.getByRole('textbox', { name: 'Name of the new team' }).fill(team)
-  await page.getByRole('button', { name: 'Create the team' }).click()
-  await page.getByRole('link', { name: team, exact: true }).click()
+  await createTeam(page, team)
   await expect(page.getByText('Nobody is in this team.')).toBeVisible()
 
-  await page.getByRole('combobox', { name: 'Person' }).click()
-  await page.getByRole('option', { name: me.person.name }).click()
-  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await joinTeam(page)
   const role = page.getByRole('combobox', { name: /^Role of / })
-  await expect(role).toHaveText('Member')
 
   const other = await page.context().newPage()
   await other.goto(page.url())

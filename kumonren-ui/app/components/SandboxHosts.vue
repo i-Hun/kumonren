@@ -65,13 +65,12 @@ useWhenSignedIn(() => {
 </script>
 
 <template>
-  <section class="space-y-2">
-    <h2 class="text-lg font-semibold text-highlighted">
-      {{ team ? 'Hosts of its sandboxes' : 'Hosts of sandboxes of teams without their own list' }}
-    </h2>
-    <p v-if="problem" role="alert" class="text-error">{{ problem }}</p>
+  <PageSection
+    :title="team ? 'Hosts of its sandboxes' : 'Hosts of sandboxes of teams without their own list'"
+  >
+    <ErrorNote v-if="problem" :text="problem" />
     <template v-if="list">
-      <p>{{ now }}</p>
+      <p class="wrap-anywhere">{{ now }}</p>
       <p class="text-sm text-muted">A sandbox reaches no host that the operator does not allow.</p>
       <form v-if="list.may_change" class="flex flex-wrap gap-2" @submit.prevent="save(typed())">
         <UInput
@@ -81,7 +80,7 @@ useWhenSignedIn(() => {
           class="min-w-64 grow"
         />
         <UButton type="submit" :loading="busy">Save the hosts</UButton>
-        <UButton color="neutral" variant="subtle" :disabled="busy" @click="save(null)">
+        <UButton color="neutral" variant="outline" :disabled="busy" @click="save(null)">
           Reset the list
         </UButton>
         <p class="w-full text-sm text-muted">
@@ -89,5 +88,5 @@ useWhenSignedIn(() => {
         </p>
       </form>
     </template>
-  </section>
+  </PageSection>
 </template>
