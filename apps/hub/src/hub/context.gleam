@@ -184,6 +184,8 @@ pub type Context {
     airflow: airflow.Servers,
     /// Without one nobody searches the memory records.
     memory_engine: Option(memory.Engine),
+    /// Without one nobody dictates.
+    transcriber: Option(models.Transcriber),
     /// How long a question to a person stays open.
     approval_seconds: Int,
     /// The second surface of the personal agent, if it is configured.
@@ -305,6 +307,7 @@ pub fn build(
     }),
     airflow: config.airflow,
     memory_engine: option.map(config.memory, memory_setting.engine(_, db)),
+    transcriber: config.transcriber,
     approval_seconds: config.approval_seconds,
     skill_sources: skill_source.sources(config.skill_hosts),
     mattermost: option.map(config.mattermost, fn(settings) {
