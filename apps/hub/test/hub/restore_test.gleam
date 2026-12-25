@@ -145,7 +145,7 @@ pub fn a_restored_database_is_safe_to_run_test() -> Nil {
       servers,
       scope: "installation",
       name: server,
-      body: "{\"url\":\"http://server/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"d\",\"tools\":[{\"name\":\"find\",\"description\":\"d\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"}]}",
+      body: "{\"url\":\"http://server/mcp\",\"protocol\":\"2026-07-28\",\"key\":\"shared\",\"description\":\"d\",\"tools\":[{\"name\":\"find\",\"description\":\"d\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"}]}",
       person: ann,
     )
 
@@ -213,7 +213,7 @@ pub fn a_restored_database_is_safe_to_run_test() -> Nil {
       <> "turns: 0 ended\n"
       <> "sandbox operations: 0 finished\n"
       <> "mattermost: 0 link codes deleted, 0 accounts unlinked, 0 posts closed\n"
-      <> "mcp servers: 0 switched off",
+      <> "mcp servers: 0 switched off, 0 keys of people deleted",
     )
   assert now(db) == after
   // The floor only ever moves forward.

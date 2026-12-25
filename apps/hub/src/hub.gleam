@@ -29,6 +29,7 @@ import hub/router
 import hub/sandbox_reaper
 import hub/stop_closer
 import hub/team_board/settle
+import hub/traces/exporter
 import hub/webhook/post
 import jobs
 import mist
@@ -169,6 +170,13 @@ fn start(config: Config) -> Result(Nil, String) {
           None -> tree
         }
       }
+      let traces = fn(tree) {
+        case config.traces {
+          Some(settings) ->
+            supervisor.add(tree, exporter.supervised(db, settings))
+          None -> tree
+        }
+      }
       let tasks = maintenance.tasks(db)
       let notices = case context.webhooks {
         Some(settings) -> [webhooks.worker(db, settings, post.send)]
@@ -191,6 +199,8 @@ fn start(config: Config) -> Result(Nil, String) {
           list.append(notices, list.map(tasks, maintenance.worker)),
         ))
         |> supervisor.add(maintenance.supervised(db, tasks))
+        // The last one: nothing restarts with it.
+        |> traces
         |> supervisor.start
       case tree {
         Ok(_) ->

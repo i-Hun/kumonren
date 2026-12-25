@@ -79,7 +79,7 @@ pub fn restored(
   })
   use signed_out <- result.try(told(people.sign_everyone_out(db)))
   // Nobody knows which of them their owners revoked since the backup.
-  use keys <- result.try(told(api_keys.revoke_every(db)))
+  use program_keys <- result.try(told(api_keys.revoke_every(db)))
   use addresses <- result.try(told(webhooks.turn_off_every(db)))
   use cancelled <- result.try(told(approvals.cancel_all(db)))
   use ended <- result.try(told(sessions.postgres_turns(db).end_unfinished()))
@@ -87,7 +87,8 @@ pub fn restored(
   use bot <- result.try(
     told(mattermost.restored(db, overlap_ms: inbox.overlap_ms)),
   )
-  use servers <- result.map(told(mcp_hub.catalog(db).switch_all_off()))
+  use servers <- result.try(told(mcp_hub.catalog(db).switch_all_off()))
+  use keys <- result.map(told(mcp_hub.person_keys.forget_all(db)))
   [
     withdrawn,
     "sign-in: "
@@ -95,7 +96,7 @@ pub fn restored(
       <> " browser sessions ended, "
       <> int.to_string(signed_out.people)
       <> " people have to sign in again",
-    "api keys: " <> int.to_string(keys) <> " revoked",
+    "api keys: " <> int.to_string(program_keys) <> " revoked",
     "notifications: " <> int.to_string(addresses) <> " addresses switched off",
     "approvals: " <> int.to_string(cancelled) <> " cancelled",
     "turns: " <> int.to_string(ended) <> " ended",
@@ -107,7 +108,11 @@ pub fn restored(
       <> " accounts unlinked, "
       <> int.to_string(bot.posts)
       <> " posts closed",
-    "mcp servers: " <> int.to_string(servers) <> " switched off",
+    "mcp servers: "
+      <> int.to_string(servers)
+      <> " switched off, "
+      <> int.to_string(keys)
+      <> " keys of people deleted",
   ]
   |> string.join("\n")
 }

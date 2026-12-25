@@ -253,7 +253,7 @@ echo "$refused" | grep -q 'HTTP/1.1 401' || fail "a call without a token: $refus
 loads() { docker compose logs --no-log-prefix mcp-gateway | grep -c 'loaded config from' || true; }
 before="$(loads)"
 published="$(echo '{"url":"http://smoke.invalid/mcp","protocol":"2026-07-28",
-  "description":"Smoke","tools":[{"name":"find","description":"Finds",
+  "key":"shared","description":"Smoke","tools":[{"name":"find","description":"Finds",
   "input_schema":{},"output_schema":{"type":"string"},"mode":"allow"}]}' |
   server publish local company smoke /dev/stdin)" || fail "no server was published"
 case "$published" in

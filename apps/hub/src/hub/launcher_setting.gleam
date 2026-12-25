@@ -1,13 +1,12 @@
 //// The settings of the launcher of the sandboxes. `hub/config` reads the
 //// environment and calls this with its reader.
 
-import gleam/bool
-import gleam/http/request
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/company.{type Problem, Invalid, Missing}
+import hub/launcher_address
 
 pub type Launcher {
   Launcher(url: String, token: String)
@@ -27,15 +26,8 @@ pub fn read(
   case get(url_name) {
     Error(Nil) -> Ok(#(None, others))
     Ok(url) -> {
-      use base <- result.try(
-        request.to(url) |> result.replace_error(Invalid(url_name)),
-      )
-      use <- bool.guard(
-        when: base.host == ""
-          || base.query != None
-          || string.contains(url, "#")
-          || string.ends_with(url, "/"),
-        return: Error(Invalid(url_name)),
+      use url <- result.try(
+        launcher_address.read(url) |> result.replace_error(Invalid(url_name)),
       )
       use token <- result.try(
         get(token_name) |> result.replace_error(Missing(token_name)),

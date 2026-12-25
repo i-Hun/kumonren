@@ -87,7 +87,7 @@ A new feature starts as a new slice. A new package appears when a new owner of d
 | A slice has a test | A sample without a test is not a sample |
 | Files up to 400 lines, listed ones 600, documents up to a word limit, new ones too | Both people and agents can read them |
 
-CI runs `gleam format --check`, a build with warnings as errors, all tests on a real PostgreSQL and `squirrel check`. It then starts Compose and runs the scenarios.
+CI runs what a change needs, and everything on `main`: `gleam format --check`, a build with warnings as errors, tests on real PostgreSQL, `squirrel check`, Compose and scenarios.
 
 The one allowed `panic` is in the `main` of an application, when it cannot start.
 

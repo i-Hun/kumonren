@@ -36,11 +36,29 @@ pub type Hub {
 }
 
 pub fn text(mode_of_drop: String) -> String {
-  "{\"url\":\"http://crm/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"Customers\",\"tools\":["
+  "{\"url\":\"http://crm/mcp\",\"protocol\":\"2026-07-28\",\"key\":\"shared\",\"description\":\"Customers\",\"tools\":["
   <> "{\"name\":\"find\",\"description\":\"Finds a customer\",\"input_schema\":{\"type\":\"object\"},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"},"
   <> "{\"name\":\"drop\",\"description\":\"Deletes a customer\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\""
   <> mode_of_drop
   <> "\"}]}"
+}
+
+/// The same server, which wants the key of each person.
+pub fn personal(text: String) -> String {
+  string.replace(
+    text,
+    "\"shared\"",
+    "{\"authorization_endpoint\":\"https://login.example/authorize\",\"token_endpoint\":\"https://login.example/token\",\"client_id\":\"kumoren\",\"scope\":\"mcp\"}",
+  )
+}
+
+/// The provider gives every person a key that holds for an hour.
+pub fn keys(db: pog.Connection) -> mcp_hub.Keys {
+  let assert Ok(vault) = mcp_hub.vault(string.repeat("s", 32))
+  use _, _ <- mcp_hub.keys(db, vault)
+  Ok(
+    "{\"access_token\":\"at-1\",\"token_type\":\"Bearer\",\"expires_in\":3600}",
+  )
 }
 
 pub fn publish(hub: Hub, body: String) -> Nil {
@@ -72,9 +90,8 @@ pub fn hub_that(
   let catalog = mcp_hub.catalog(plain.db)
   let hub = Hub(context: plain.context, db: plain.db, server:, sent:)
   let gateway = gateway(hub, answers, meanwhile)
-  let assert Ok(vault) = mcp_hub.vault(string.repeat("s", 32))
-  let keys = mcp_hub.keys(plain.db, vault)
-  let tools = McpTools(catalog:, keys:, gateway:)
+  let callback = option.Some("https://hub.example/connections/callback/")
+  let tools = McpTools(catalog:, keys: keys(plain.db), gateway:, callback:)
   let context = Context(..plain.context, mcp: option.Some(tools))
   let hub = Hub(context:, db: plain.db, server:, sent:)
   publish(hub, text("ask"))

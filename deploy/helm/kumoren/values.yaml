@@ -113,6 +113,13 @@ hub:
     # client and the people must be allowed to use it (in Keycloak the role
     # offline_access). See docs/adr/0022-background-start-check-and-revocation.md
     scopes: []
+  # One trace for each ended turn, as OTLP over HTTP in JSON, such as
+  # http://collector:4318/v1/traces. Without an address nothing is sent. With
+  # texts the receiver also gets questions, answers, arguments and results
+  # (docs/adr/0009-observability-and-evals.md).
+  traces:
+    url: ""
+    texts: false
   # A ConfigMap with the two reports to compare, under the keys reportKeys names.
   # The hub reads them at start. Without reports it runs the personal agent. A
   # report is stored once under its key without .json: changed text needs a new

@@ -17,6 +17,7 @@ import hub/model_profile.{type ModelProfile}
 import hub/model_retry
 import hub/reports
 import hub/route_setting
+import hub/traces/settings as traces_settings
 import hub/turn_key_setting
 import hub/web_ui
 import hub/webhook/settings as webhook_settings
@@ -68,6 +69,8 @@ pub type Config {
     mcp: Option(mcp_settings.Settings),
     /// Where programs may hear of their turns, or nobody hears.
     webhooks: Option(webhooks.Settings),
+    /// Where the traces of ended turns go.
+    traces: Option(traces_settings.Settings),
     bind: String,
     port: Int,
   )
@@ -189,6 +192,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use mattermost <- result.try(
     mattermost_settings.read(get) |> result.map_error(Invalid),
   )
+  use traces <- result.try(
+    traces_settings.read(get) |> result.map_error(Invalid),
+  )
   use mcp <- result.try(
     mcp_settings.read(get, secrets) |> result.map_error(problem),
   )
@@ -245,6 +251,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     mattermost:,
     mcp:,
     webhooks:,
+    traces:,
     bind:,
     port:,
   )

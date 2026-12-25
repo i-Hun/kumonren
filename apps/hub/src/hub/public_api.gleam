@@ -10,6 +10,7 @@ import gleam/result
 import hub/agents_api
 import hub/api_caller.{type Caller}
 import hub/browser_session_api
+import hub/connections_api
 import hub/context.{type Context}
 import hub/conversation_api
 import hub/key_access
@@ -44,8 +45,7 @@ pub type Run {
   AboutCaller(run: fn(Caller) -> Response)
   /// For a person or a program with a key: `run` checks what the key opens.
   ForPrograms(run: fn(Request, Context, Caller, List(String)) -> Response)
-  /// Wisp, for a browser without a session that lives. `run` checks what it
-  /// needs.
+  /// Wisp, for a browser without a living session. `run` checks what it needs.
   WithoutSession(run: fn(Request, Context) -> Response)
   /// Mist, because Wisp cannot stream. `run` checks the caller and the method.
   Stream(
@@ -82,6 +82,9 @@ pub fn routes() -> List(Route) {
       Answer(webhook_api.turn_off),
     ),
     Route(Get, ["board"], Answer(read_board)),
+    Route(Get, ["connections"], Answer(connections_api.index)),
+    Route(Post, ["connections", "{server}"], Answer(connections_api.begin)),
+    Route(Delete, ["connections", "{server}"], Answer(connections_api.forget)),
     Route(Get, ["teams", "{team}", "board"], Answer(team_tasks)),
     Route(Post, ["teams", "{team}", "board"], Answer(add_team_task)),
     Route(Get, ["teams", "{team}", "board", "{task}"], Answer(team_task)),
@@ -212,8 +215,7 @@ fn stream(
   }
 }
 
-/// `path` is what follows `/api/v1`. No answer is for a cache: almost each has
-/// data of a person.
+/// `path` is what follows `/api/v1`. No answer is for a cache.
 pub fn handle(
   request: Request,
   context: Context,
