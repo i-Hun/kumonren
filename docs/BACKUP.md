@@ -16,7 +16,7 @@ The scripts of [deploy/backup](../deploy/backup) copy into a directory on the co
 **Not copied**, so keep these yourself:
 
 - secrets: the keys for S3, the model, sign-in, grants (a new one works), the chat, Hindsight, and the `send` address;
-- `KUMONREN_MCP_SECRET`. A restore needs the same one: it opens the keys of MCP servers in the database;
+- `KUMONREN_MCP_SECRET`. A restore needs the one of that time, or both amid a [change](adr/0063-keys-of-persons.md) for MCP keys;
 - in Kubernetes the values file, its Secret and ConfigMaps;
 - one-time sandboxes of teams, and what OpenShell or Kubernetes know about a sandbox. The launcher makes sandboxes anew, so no old credential of one survives;
 - a file that its owner may not read. The backup names it.

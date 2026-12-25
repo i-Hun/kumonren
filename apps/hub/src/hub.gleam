@@ -1,7 +1,6 @@
 //// Composition root of the hub: reads the configuration, wires adapters into
 //// modules and starts the supervision tree.
 
-import airflow
 import argv
 import gleam/bit_array
 import gleam/bool
@@ -124,7 +123,7 @@ pub fn main() -> Nil {
             config.command_setting(airflow_setting.read)
             |> result.map_error(AirflowNotSet),
           )
-          mcp_operator.run(db, vault, airflow.sign_in(servers, _), command)
+          mcp_operator.run(db, vault, mcp_operator.airflows(servers), command)
           |> result.map(io.println)
           |> result.map_error(ServerCommandFailed)
         }
