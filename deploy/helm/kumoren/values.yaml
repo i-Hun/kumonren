@@ -191,6 +191,13 @@ hub:
   traces:
     url: ""
     texts: false
+  # Every entry of the action log, as OTLP over HTTP for logs in JSON, such as
+  # http://collector:4318/v1/logs. Without an address nothing is sent. The first
+  # start with one sends the whole log from its beginning, and later each entry
+  # follows in order at least once: the attribute kumoren.audit.id names a
+  # repeat. A collector in between adds credentials.
+  audit:
+    url: ""
   # A ConfigMap with the two reports to compare, under the keys reportKeys names.
   # The hub reads them at start. Without reports it runs the personal agent. A
   # report is stored once under its key without .json: changed text needs a new

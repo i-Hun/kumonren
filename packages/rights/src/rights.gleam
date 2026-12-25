@@ -368,6 +368,16 @@ pub fn session_name(
   find_owner_postgres.find_name(db, session_id) |> result.map_error(refusal)
 }
 
+/// Owner and id of every conversation with an agent of the team `team/<name>`.
+/// This checks no right, and a role in a team opens none of them: it is for
+/// readers of records about them.
+pub fn team_sessions(
+  db: pog.Connection,
+  scope scope: String,
+) -> Result(List(#(String, String)), Refusal) {
+  find_owner_postgres.team_sessions(db, scope) |> result.map_error(refusal)
+}
+
 /// Takes every role of a person away, also the one of the last administrator.
 /// Their conversations stay theirs. This checks no right: only the installation
 /// itself may call it. `by` is who the record names.

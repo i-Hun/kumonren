@@ -10,6 +10,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/airflow_setting
+import hub/audit_export/settings as audit_settings
 import hub/autonomy.{type Autonomy}
 import hub/claim_setting
 import hub/company
@@ -86,6 +87,8 @@ pub type Config {
     memory: Option(memory_setting.Setting),
     /// Where the traces of ended turns go.
     traces: Option(traces_settings.Settings),
+    /// Where the entries of the action log go.
+    audit_url: Option(String),
     bind: String,
     port: Int,
   )
@@ -191,6 +194,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use traces <- result.try(
     traces_settings.read(get) |> result.map_error(problem),
   )
+  use audit_url <- result.try(
+    audit_settings.read(get) |> result.map_error(problem),
+  )
   use mcp <- result.try(
     mcp_settings.read(get, secrets) |> result.map_error(problem),
   )
@@ -264,6 +270,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     webhooks:,
     memory:,
     traces:,
+    audit_url:,
     bind:,
     port:,
   )
