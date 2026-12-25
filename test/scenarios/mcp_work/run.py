@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """An agent repairs a project that is behind an MCP server: it reads the files,
 changes and tests them in its sandbox, and opens a merge request after one yes of
-the person (ADR-0060). Everything of Kumoren is real. deploy/compose/up.sh has to
+the person (ADR-0060). Everything of Kumonren is real. deploy/compose/up.sh has to
 run first; sandbox-smoke.sh starts this after its own checks."""
 
 import json
@@ -59,7 +59,7 @@ def calls():
 class Session:
     def __init__(self):
         lines = (DEPLOY / ".env").read_text().splitlines()
-        self.token = dict(line.split("=", 1) for line in lines if "=" in line)["KUMOREN_TOKEN"]
+        self.token = dict(line.split("=", 1) for line in lines if "=" in line)["KUMONREN_TOKEN"]
         self.url = f"http://127.0.0.1:4000/api/v1/sessions/mcp-work-{RUN}"
 
     def ask(self, method, path="", body=None):

@@ -10,7 +10,7 @@ import hub/context.{type Context}
 import people
 import wisp.{type Request, type Response}
 
-const session_cookie = "kumoren"
+const session_cookie = "kumonren"
 
 /// The secret of the session of this browser. The request may come from Wisp or
 /// from Mist.

@@ -33,7 +33,7 @@ providers:
 }
 # Its own prompt and all of its tools stay. Off is only what needs a network or
 # the files of a person. Thinking "high" is what the API does without the field,
-# and Kumoren sends none.
+# and Kumonren sends none.
 OMP_COMMAND = [
     "omp", "--print", "--mode", "json", "--offline", "--model", "deepseek/deepseek-flash", "--thinking", "high",
     "--auto-approve", "--no-session", "--no-title", "--no-skills", "--no-extensions", "--no-rules", "{prompt}",
@@ -190,8 +190,8 @@ class Agent:
         return printed
 
 
-class Kumoren(Agent):
-    name, meter_port = "kumoren", 4322
+class Kumonren(Agent):
+    name, meter_port = "kumonren", 4322
 
     def __enter__(self):
         self.stack = stack.Stack(self.profile)
@@ -296,7 +296,7 @@ class OhMyPi(Agent):
 
     def fresh(self):
         self.remove()
-        # The agent itself lives in this sandbox and needs memory. Kumoren works
+        # The agent itself lives in this sandbox and needs memory. Kumonren works
         # from outside of its sandbox, which has 1 CPU and 1 GB.
         docker("run", "--detach", "--init", "--name", self.container, "--user", "10001:10001", "--network", NETWORK,
                "--cpus", "1", "--memory", "2g", "--pids-limit", "512", "--cap-drop", "ALL",
@@ -332,7 +332,7 @@ class OhMyPi(Agent):
                 return {"end": "timeout", "failure": None}
 
 
-AGENTS = {agent.name: agent for agent in (Kumoren, OhMyPi)}
+AGENTS = {agent.name: agent for agent in (Kumonren, OhMyPi)}
 
 
 def repository_version():

@@ -1,4 +1,4 @@
-# ADR-0014: Kumoren Engine — one native Gleam agent loop from v1
+# ADR-0014: Kumonren Engine — one native Gleam agent loop from v1
 
 Status: accepted 2026-12-20; amended 2026-12-22, 2026-12-23 ([ADR-0051](0051-held-call-continues-once.md), [ADR-0056](0056-images-of-a-turn-in-postgres.md)) and 2026-12-24.
 
@@ -6,7 +6,7 @@ Status: accepted 2026-12-20; amended 2026-12-22, 2026-12-23 ([ADR-0051](0051-hel
 The model picks each step but must not rewrite evidence; waits may outlive the pod. Hermes is only a historical reference.
 
 ## Decision
-- **Kumoren Engine** (Gleam, `apps/engine`) is the only engine: no Python adapter, fork, plugins or self-update.
+- **Kumonren Engine** (Gleam, `apps/engine`) is the only engine: no Python adapter, fork, plugins or self-update.
 - Full results stay at the hub under ACLs; summaries inherit restrictions and taint.
 - Platform owns audit, budgets, ACLs, checkpoints; effectful calls run one at a time, each persisted **before dispatch**, executed only by the gateway. The model cannot grant rights or raise limits.
 - Explicit model, no default; switch next turn ([ADR-0030](0030-model-endpoints-gateway-no-default.md)).
@@ -25,7 +25,7 @@ The model picks each step but must not rewrite evidence; waits may outlive the p
 Static `OneForOne` runs fixed claim loops. Workers restart with fresh keys, never turns. Ordinary empty polls rotate keys. After an unknown outcome, keep the key across all 204s until a grant or definitive refusal: retries can overtake the original. The hub serializes shared sandboxes because Stop affects every session. [Shutdown](../ARCHITECTURE.md#shutdown) hands off between steps.
 
 ## Loop (amended 2026-12-22)
-We ported the [oh-my-pi](https://github.com/can1357/oh-my-pi) loop ([NOTICE](../../NOTICE)). Precedence: Kumoren ADRs, Omnara's executor architecture, oh-my-pi behaviour.
+We ported the [oh-my-pi](https://github.com/can1357/oh-my-pi) loop ([NOTICE](../../NOTICE)). Precedence: Kumonren ADRs, Omnara's executor architecture, oh-my-pi behaviour.
 
 **Taken:** the turn loop, parallel batches of reads, live steering, pause and stop, one result per call, continuation from the journal, the output budget, context compaction (the hub plans it, the engine requests a paid summary).
 

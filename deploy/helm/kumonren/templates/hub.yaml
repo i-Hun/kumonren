@@ -3,20 +3,20 @@ kind: Deployment
 metadata:
   name: {{ .Release.Name }}-hub
   labels:
-    {{- include "kumoren.labels" . | nindent 4 }}
+    {{- include "kumonren.labels" . | nindent 4 }}
     app.kubernetes.io/component: hub
 spec:
   replicas: {{ .Values.hub.replicas }}
   selector:
     matchLabels:
-      {{- include "kumoren.hub" . | nindent 6 }}
+      {{- include "kumonren.hub" . | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "kumoren.hub" . | nindent 8 }}
+        {{- include "kumonren.hub" . | nindent 8 }}
     spec:
       automountServiceAccountToken: false
-      {{- include "kumoren.pod" . | nindent 6 }}
+      {{- include "kumonren.pod" . | nindent 6 }}
       {{- $migrates := eq (toString .Values.migrate.mode) "initContainer" }}
       {{- if or .Values.hub.extraCertificates $migrates }}
       initContainers:
@@ -24,7 +24,7 @@ spec:
         # Erlang reads one file, so the usual authorities and yours go into one.
         - name: certificates
           image: {{ .Values.images.hub | quote }}
-          {{- include "kumoren.container" . | nindent 10 }}
+          {{- include "kumonren.container" . | nindent 10 }}
           command:
             - sh
             - -ec
@@ -70,24 +70,24 @@ spec:
             {{- toYaml .Values.hub.resources | nindent 12 }}
         {{- end }}
         {{- if $migrates }}
-        {{- include "kumoren.migrate" . | nindent 8 }}
+        {{- include "kumonren.migrate" . | nindent 8 }}
         {{- end }}
       {{- end }}
       containers:
         - name: hub
           image: {{ .Values.images.hub | quote }}
-          {{- include "kumoren.container" . | nindent 10 }}
+          {{- include "kumonren.container" . | nindent 10 }}
           env:
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef: {name: {{ .Values.secret | quote }}, key: DATABASE_URL}
-            {{- range list "KUMOREN_TOKEN" "KUMOREN_ENGINE_TOKEN" "KUMOREN_TURN_KEY" "KUMOREN_MODEL" "KUMOREN_MODEL_PROFILE" "KUMOREN_PRICE_VERSION" "KUMOREN_INPUT_PRICE" "KUMOREN_OUTPUT_PRICE" "KUMOREN_MAX_OUTPUT_TOKENS" "KUMOREN_CONTEXT_TOKENS" "KUMOREN_MODEL_URL" "KUMOREN_MODEL_KEY" "KUMOREN_MODEL_TIMEOUT_SECONDS" "KUMOREN_BUDGET_MICRO" "KUMOREN_TURN_LIMIT_MICRO" "KUMOREN_TURN_REQUEST_LIMIT" }}
+            {{- range list "KUMONREN_TOKEN" "KUMONREN_ENGINE_TOKEN" "KUMONREN_TURN_KEY" "KUMONREN_MODEL" "KUMONREN_MODEL_PROFILE" "KUMONREN_PRICE_VERSION" "KUMONREN_INPUT_PRICE" "KUMONREN_OUTPUT_PRICE" "KUMONREN_MAX_OUTPUT_TOKENS" "KUMONREN_CONTEXT_TOKENS" "KUMONREN_MODEL_URL" "KUMONREN_MODEL_KEY" "KUMONREN_MODEL_TIMEOUT_SECONDS" "KUMONREN_BUDGET_MICRO" "KUMONREN_TURN_LIMIT_MICRO" "KUMONREN_TURN_REQUEST_LIMIT" }}
             - name: {{ . }}
               valueFrom:
                 secretKeyRef: {name: {{ $.Values.secret | quote }}, key: {{ . }}}
             {{- end }}
             {{- if .Values.launcher.enabled }}
-            - name: KUMOREN_LAUNCHER_URL
+            - name: KUMONREN_LAUNCHER_URL
               value: http://{{ .Release.Name }}-launcher:4100
             - name: LAUNCHER_TOKEN
               valueFrom:
@@ -95,27 +95,27 @@ spec:
             {{- end }}
             {{- with .Values.hub.signIn }}
             {{- if or .issuer .clientId .publicUrl }}
-            - {name: KUMOREN_OIDC_ISSUER, value: {{ required "hub.signIn.issuer" .issuer | quote }}}
-            - {name: KUMOREN_OIDC_CLIENT_ID, value: {{ required "hub.signIn.clientId" .clientId | quote }}}
-            - name: KUMOREN_OIDC_CLIENT_SECRET
+            - {name: KUMONREN_OIDC_ISSUER, value: {{ required "hub.signIn.issuer" .issuer | quote }}}
+            - {name: KUMONREN_OIDC_CLIENT_ID, value: {{ required "hub.signIn.clientId" .clientId | quote }}}
+            - name: KUMONREN_OIDC_CLIENT_SECRET
               valueFrom:
-                secretKeyRef: {name: {{ $.Values.secret | quote }}, key: KUMOREN_OIDC_CLIENT_SECRET}
-            - name: KUMOREN_GRANT_SECRET
+                secretKeyRef: {name: {{ $.Values.secret | quote }}, key: KUMONREN_OIDC_CLIENT_SECRET}
+            - name: KUMONREN_GRANT_SECRET
               valueFrom:
-                secretKeyRef: {name: {{ $.Values.secret | quote }}, key: KUMOREN_GRANT_SECRET}
-            - {name: KUMOREN_OIDC_SCOPES, value: {{ join " " .scopes | quote }}}
-            - {name: KUMOREN_OIDC_CALLBACK_PATH, value: {{ .callbackPath | quote }}}
-            - {name: KUMOREN_PUBLIC_URL, value: {{ required "hub.signIn.publicUrl" .publicUrl | quote }}}
+                secretKeyRef: {name: {{ $.Values.secret | quote }}, key: KUMONREN_GRANT_SECRET}
+            - {name: KUMONREN_OIDC_SCOPES, value: {{ join " " .scopes | quote }}}
+            - {name: KUMONREN_OIDC_CALLBACK_PATH, value: {{ .callbackPath | quote }}}
+            - {name: KUMONREN_PUBLIC_URL, value: {{ required "hub.signIn.publicUrl" .publicUrl | quote }}}
             {{- end }}
             {{- end }}
-            {{- range list "KUMOREN_CLAIM_SECONDS" "KUMOREN_MODEL_IMAGE_TOKENS" "KUMOREN_TURN_KEY_OTHER" "KUMOREN_SEND_URL" "KUMOREN_APPROVAL_SECONDS" "KUMOREN_MATTERMOST_URL" "KUMOREN_MATTERMOST_TOKEN" }}
+            {{- range list "KUMONREN_CLAIM_SECONDS" "KUMONREN_MODEL_IMAGE_TOKENS" "KUMONREN_TURN_KEY_OTHER" "KUMONREN_SEND_URL" "KUMONREN_APPROVAL_SECONDS" "KUMONREN_MATTERMOST_URL" "KUMONREN_MATTERMOST_TOKEN" }}
             - name: {{ . }}
               valueFrom:
                 secretKeyRef: {name: {{ $.Values.secret | quote }}, key: {{ . }}, optional: true}
             {{- end }}
             {{- if .Values.hub.reportsConfigMap }}
-            - {name: KUMOREN_REPORT_A, value: {{ printf "/reports/%s" (index .Values.hub.reportKeys 0) | quote }}}
-            - {name: KUMOREN_REPORT_B, value: {{ printf "/reports/%s" (index .Values.hub.reportKeys 1) | quote }}}
+            - {name: KUMONREN_REPORT_A, value: {{ printf "/reports/%s" (index .Values.hub.reportKeys 0) | quote }}}
+            - {name: KUMONREN_REPORT_B, value: {{ printf "/reports/%s" (index .Values.hub.reportKeys 1) | quote }}}
             {{- end }}
           {{- if or .Values.hub.reportsConfigMap .Values.hub.extraCertificates }}
           volumeMounts:
@@ -160,10 +160,10 @@ kind: Service
 metadata:
   name: {{ .Release.Name }}-hub
   labels:
-    {{- include "kumoren.labels" . | nindent 4 }}
+    {{- include "kumonren.labels" . | nindent 4 }}
     app.kubernetes.io/component: hub
 spec:
   selector:
-    {{- include "kumoren.hub" . | nindent 4 }}
+    {{- include "kumonren.hub" . | nindent 4 }}
   ports:
     - {name: http, port: 4000, targetPort: http}

@@ -22,7 +22,7 @@ const secret = "launcher-0123456789abcdef0123456789abcdef"
 fn hub() -> context.Context {
   let settings =
     dict.from_list([
-      #("KUMOREN_LAUNCHER_URL", url),
+      #("KUMONREN_LAUNCHER_URL", url),
       #("LAUNCHER_TOKEN", secret),
       ..support.settings()
     ])

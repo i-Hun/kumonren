@@ -37,15 +37,15 @@ pub const decision_port = 4443
 /// Where the gateway takes calls.
 pub const gateway_port = 3000
 
-const secret_name = "KUMOREN_MCP_SECRET"
+const secret_name = "KUMONREN_MCP_SECRET"
 
-const url_name = "KUMOREN_MCP_GATEWAY_URL"
+const url_name = "KUMONREN_MCP_GATEWAY_URL"
 
 const names = [
-  "KUMOREN_MCP_CERTIFICATES",
+  "KUMONREN_MCP_CERTIFICATES",
   secret_name,
-  "KUMOREN_MCP_GATEWAY_CONFIG",
-  "KUMOREN_MCP_HOST",
+  "KUMONREN_MCP_GATEWAY_CONFIG",
+  "KUMONREN_MCP_HOST",
   url_name,
 ]
 

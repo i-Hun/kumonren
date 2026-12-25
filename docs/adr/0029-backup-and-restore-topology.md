@@ -9,9 +9,9 @@ Backup covered one database and bucket; nothing stopped a restore from resending
 - The hub and its job queue share one database; Hindsight has its own in the same cluster.
 - Back up both databases, the disks of the agents, Git bundles, configuration, deny journal.
 - Backups hold wrapped keys only; `backup.retention` required.
-- `kumoren restore` runs isolated, deny chain first, no live sends.
+- `kumonren restore` runs isolated, deny chain first, no live sends.
 - Monthly drills measure RPO/RTO (15 min / 4 h).
-- Rules: [§13](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/13-operations-and-recovery.md).
+- Rules: [§13](https://github.com/i-Hun/kumonren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/13-operations-and-recovery.md).
 
 ## Consequences
 - WAL archiving required (`PF-DB-07`, `PO-BAK-01`).

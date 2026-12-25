@@ -32,7 +32,7 @@ Parts marked *planned* do not exist yet. The [roadmap](ROADMAP.md) says when the
 
 ### Shutdown
 
-`KUMOREN_ENGINE_CONCURRENCY` sets workers per replica (Helm `engine.concurrency`). The default is 2; values outside 1–8 prevent startup. On SIGTERM the engine stops claiming, saves the current model step or tool batch and releases the lease. Another engine can resume immediately. All workers share 20 seconds. Unfinished work stays leased until expiry. The engine exits nonzero even after draining; Compose and Kubernetes allow 30 seconds.
+`KUMONREN_ENGINE_CONCURRENCY` sets workers per replica (Helm `engine.concurrency`). The default is 2; values outside 1–8 prevent startup. On SIGTERM the engine stops claiming, saves the current model step or tool batch and releases the lease. Another engine can resume immediately. All workers share 20 seconds. Unfinished work stays leased until expiry. The engine exits nonzero even after draining; Compose and Kubernetes allow 30 seconds.
 
 Run `gleam export erlang-shipment` in `apps/engine`, then `python3 test/scenarios/turn_workers/run.py` from the root for the [release scenarios](../test/scenarios/turn_workers/run.py), including peak RSS with one and two workers under 512 MiB.
 
@@ -52,16 +52,16 @@ Personal fields are removed where data enters the model request, not in the answ
 
 ## Sign-in
 
-People of a company sign in at its OpenID Connect provider (`KUMOREN_OIDC_*`, `KUMOREN_GRANT_SECRET`, Helm `hub.signIn`). Without one the browser takes `KUMOREN_TOKEN`, the token of the local user. The browser holds a random secret, and the database its digest. Session life, provider checks and [work without a browser](adr/0022-background-start-check-and-revocation.md#work-without-a-browser-built-2026-12-24): [ADR-0022](adr/0022-background-start-check-and-revocation.md#browser-sessions-built-2026-12-23). Each person sees their own conversations only ([ADR-0054](adr/0054-rights-of-a-person.md)).
+People of a company sign in at its OpenID Connect provider (`KUMONREN_OIDC_*`, `KUMONREN_GRANT_SECRET`, Helm `hub.signIn`). Without one the browser takes `KUMONREN_TOKEN`, the token of the local user. The browser holds a random secret, and the database its digest. Session life, provider checks and [work without a browser](adr/0022-background-start-check-and-revocation.md#work-without-a-browser-built-2026-12-24): [ADR-0022](adr/0022-background-start-check-and-revocation.md#browser-sessions-built-2026-12-23). Each person sees their own conversations only ([ADR-0054](adr/0054-rights-of-a-person.md)).
 
 ## Agent loop
 
-The loop ports the oh-my-pi turn loop ([ADR-0014](adr/0014-kumoren-engine.md#loop-amended-2026-12-22)): a short prompt and few tools. With two reports the engine compares them without a sandbox. Without reports the personal agent plans on [its own task board](../packages/tasks/src/tasks.gleam). A launcher URL adds commands and files. A turn begun without a sandbox ends without one. A turn whose reports changed fails. MCP tools: [ADR-0006](adr/0006-mcp-hub.md). Teams have [boards](../apps/hub/src/hub/team_board.gleam).
+The loop ports the oh-my-pi turn loop ([ADR-0014](adr/0014-kumonren-engine.md#loop-amended-2026-12-22)): a short prompt and few tools. With two reports the engine compares them without a sandbox. Without reports the personal agent plans on [its own task board](../packages/tasks/src/tasks.gleam). A launcher URL adds commands and files. A turn begun without a sandbox ends without one. A turn whose reports changed fails. MCP tools: [ADR-0006](adr/0006-mcp-hub.md). Teams have [boards](../apps/hub/src/hub/team_board.gleam).
 
 1. The hub accepts a message. It opens a turn if idle, steers the running turn or queues the message while stopping.
 2. The engine sends the context to the model through the gateway.
 3. The model answers or proposes a tool call.
-4. Changes of a reply run in order; a failure [stops the rest](adr/0014-kumoren-engine.md#loop-amended-2026-12-22). A command goes to the sandbox, and so do the [base tools](adr/0014-kumoren-engine.md#base-tools-amended-2026-12-22) for files. Any other call goes to the hub, which allows it, refuses it or asks a person.
+4. Changes of a reply run in order; a failure [stops the rest](adr/0014-kumonren-engine.md#loop-amended-2026-12-22). A command goes to the sandbox, and so do the [base tools](adr/0014-kumonren-engine.md#base-tools-amended-2026-12-22) for files. Any other call goes to the hub, which allows it, refuses it or asks a person.
 5. The result returns to the context. The hub keeps it in full.
 6. The loop ends with an answer, Stop, an empty budget or a wait for a person.
 
@@ -69,15 +69,15 @@ While the model writes, the personal agent's answer comes in parts in the turn's
 
 **Conversation.** Use Continue on the session page to correct a running turn or ask the next question. Resending the same form does not add a message. Reload to see whether a correction is pending or read. Read means journaled, not answered. A correction that beats completion keeps the turn open. Stop and failure queue unread corrections in order; the next one starts when the turn ends. Losing a lease instead lets another engine resume the same turn.
 
-**Steering.** A correction never interrupts a running tool. With `KUMOREN_ENGINE_STEER_POLICY=skip` (the default), the engine returns a skipped result for each unstarted call of that reply. With `finish` it runs the remaining batches first. Both put the correction in the next request. Stop, pause and waits for a person still apply. Other settings prevent startup. In Helm: `engine.steerPolicy`.
+**Steering.** A correction never interrupts a running tool. With `KUMONREN_ENGINE_STEER_POLICY=skip` (the default), the engine returns a skipped result for each unstarted call of that reply. With `finish` it runs the remaining batches first. Both put the correction in the next request. Stop, pause and waits for a person still apply. Other settings prevent startup. In Helm: `engine.steerPolicy`.
 
 Approvals: [ADR-0051](adr/0051-held-call-continues-once.md).
 
 **Context.** Each model request carries earlier successful exchanges. An exchange includes the opening question, its read corrections in order and the checked answer. Nothing else from earlier turns enters; full journals stay.
 
-A large tool result is shortened in the working copy; the model reads it back in parts and, with `edit_result`, may remove, shorten or retell it. A long copy gets older work summarised, a paid request. The [session summary](adr/0014-kumoren-engine.md#conversation) carries forward. A context that cannot fit ends the turn with `context_too_large`, and nothing is sent. `KUMOREN_CONTEXT_TOKENS` limits it, counting a byte as a token, above real counts.
+A large tool result is shortened in the working copy; the model reads it back in parts and, with `edit_result`, may remove, shorten or retell it. A long copy gets older work summarised, a paid request. The [session summary](adr/0014-kumonren-engine.md#conversation) carries forward. A context that cannot fit ends the turn with `context_too_large`, and nothing is sent. `KUMONREN_CONTEXT_TOKENS` limits it, counting a byte as a token, above real counts.
 
-**Two profiles.** Required `KUMOREN_MODEL_PROFILE`: `free` for strong models, `guided` for weaker or local ones. It changes no right or limit. The comparison agent keeps prompt and tools; shortening and summaries still follow the profile. Upgrade the hub first. Finish running turns before upgrading or switching.
+**Two profiles.** Required `KUMONREN_MODEL_PROFILE`: `free` for strong models, `guided` for weaker or local ones. It changes no right or limit. The comparison agent keeps prompt and tools; shortening and summaries still follow the profile. Upgrade the hub first. Finish running turns before upgrading or switching.
 
 | | `free` | `guided` |
 |---|---|---|
@@ -89,7 +89,7 @@ A large tool result is shortened in the working copy; the model reads it back in
 
 `guided` summarises early only for a full-share summary (input/16) that also plans at input/4.
 
-**Images.** `KUMOREN_MODEL_IMAGE_TOKENS`, the most tokens of one image, gives both profiles `view_image` ([ADR-0056](adr/0056-images-of-a-turn-in-postgres.md)).
+**Images.** `KUMONREN_MODEL_IMAGE_TOKENS`, the most tokens of one image, gives both profiles `view_image` ([ADR-0056](adr/0056-images-of-a-turn-in-postgres.md)).
 
 **Files** go both ways ([ADR-0058](adr/0058-files-of-a-conversation.md)).
 

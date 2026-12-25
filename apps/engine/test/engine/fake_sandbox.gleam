@@ -69,7 +69,7 @@ pub fn start(
 /// The command without the line that tells what a restart ended.
 pub fn own_text(command: String) -> String {
   case
-    string.starts_with(command, "[ ! -d .kumoren/jobs ]"),
+    string.starts_with(command, "[ ! -d .kumonren/jobs ]"),
     string.split_once(command, "\n")
   {
     True, Ok(#(_, rest)) -> rest

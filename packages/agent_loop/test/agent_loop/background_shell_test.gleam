@@ -97,7 +97,7 @@ pub fn only_the_latest_output_is_kept_and_shown_test() -> Nil {
   assert string.contains(shown, "xEND\n")
   assert string.length(shown) < processes.reading_bytes + 1000
   let kept =
-    real_shell.shell(directory, "cat .kumoren/jobs/1/{prev,out} | wc -c", 5)
+    real_shell.shell(directory, "cat .kumonren/jobs/1/{prev,out} | wc -c", 5)
   let assert Ok(bytes) = int.parse(string.trim(kept.text))
   assert bytes <= 2 * processes.segment_bytes
 }
@@ -132,7 +132,7 @@ pub fn a_stopped_process_may_finish_and_print_test() -> Nil {
 pub fn a_restart_is_told_once_test() -> Nil {
   use directory <- real_shell.in_directory
   let assert Returned(_, _) = start(directory, "sleep 1")
-  let _ = real_shell.shell(directory, "echo old > .kumoren/jobs/1/boot", 5)
+  let _ = real_shell.shell(directory, "echo old > .kumonren/jobs/1/boot", 5)
   let assert Returned(_, first) =
     use_tool(directory, "bash", [#("command", json.string("echo hi"))])
   assert string.contains(

@@ -11,7 +11,7 @@ Unclear what one click permits, who may click, and which channel's answer wins.
 - Answers need verified identity, audience, matching version and hash, before deadline.
 - First valid write wins; timeout = deny; changed parameters give `approval_stale`.
 - Tool approval ≠ task acceptance; a retry after consumed `once` needs a fresh card.
-- Rules: [§5](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/05-identity-and-security.md).
+- Rules: [§5](https://github.com/i-Hun/kumonren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/05-identity-and-security.md).
 
 ## Consequences
 - Checks: `AT-B06`/`AT-B14`.

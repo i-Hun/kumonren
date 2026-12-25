@@ -12,7 +12,7 @@ Agents run without a live user and SCIM is after v1, so a disabled person's agen
 - Postflight must detect a disabled test user, else `background.enabled=false`.
 - Revocation is fenced and published under §13.6.6, then one epoch-checked transaction.
 - A service agent has one human owner; on owner loss it is `orphaned`/`suspended`; grants never transfer.
-- Rules: [§5](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/05-identity-and-security.md).
+- Rules: [§5](https://github.com/i-Hun/kumonren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/05-identity-and-security.md).
 
 ## Browser sessions (built 2026-12-23)
 - `packages/people` keeps people by `(issuer, subject)` and the sessions of their browsers; `oidcc` speaks to the provider.
@@ -25,7 +25,7 @@ Agents run without a live user and SCIM is after v1, so a disabled person's agen
 ## Work without a browser (built 2026-12-24)
 - The adapter is `oidc_refresh`. The hub keeps one refresh token per person, the background grant, apart from those of the browsers: providers replace a token at each use, so a shared one would sign the other holder out.
 - When a surface works without a browser, a sign-in is followed by a second, silent authorization (`prompt=none`), with `offline_access` if the provider lists it. If it fails, the person is still signed in. The link on `/background` is their own choice, so that request is not silent: a provider that needs consent for `offline_access` can ask for it there.
-- The grant is sealed with `KUMOREN_GRANT_SECRET` for its person. A new secret loses all grants, a restore and `disable` too.
+- The grant is sealed with `KUMONREN_GRANT_SECRET` for its person. A new secret loses all grants, a restore and `disable` too.
 - A word of the provider younger than 300 s is enough. Otherwise one caller asks; a start that comes meanwhile is tried again in a moment. After silence nobody asks about this person for a minute, or about anybody for 10 s.
 - New work needs a clear yes and waits for a silent provider up to 6 h, counted from the start of the silence or from the work, whichever is later. A failure of our database is no silence: the hub tries again. Without a grant a word from the last 15 minutes is a yes: a browser is open.
 - Open work asks at its steps. Silence does not stop it while the last word is younger than ten hours; a refusal does.

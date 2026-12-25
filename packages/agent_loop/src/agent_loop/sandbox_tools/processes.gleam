@@ -1,5 +1,5 @@
 //// The bash text of background processes. A process is a session of its own in
-//// the sandbox with a directory under `.kumoren/jobs`, so it outlives the
+//// the sandbox with a directory under `.kumonren/jobs`, so it outlives the
 //// command that started it, on every driver, until the sandbox stops.
 
 import gleam/string
@@ -20,7 +20,7 @@ pub const no_process = 91
 
 /// A restart of the sandbox gives its first process a new start time.
 const library =
-  "root=.kumoren/jobs
+  "root=.kumonren/jobs
 boot() { printf '%s %s' \"$(cat /proc/sys/kernel/random/boot_id)\" \"$(sed 's/.*) //' /proc/1/stat | cut -d ' ' -f 20)\"; }
 running() {
   [ \"$(cat \"$1/boot\" 2>/dev/null)\" = \"$(boot)\" ] &&
@@ -185,4 +185,4 @@ pub fn restart_notice() -> String {
 }
 
 /// How the line of `restart_notice` begins.
-pub const notice_guard = "[ ! -d .kumoren/jobs ] || "
+pub const notice_guard = "[ ! -d .kumonren/jobs ] || "

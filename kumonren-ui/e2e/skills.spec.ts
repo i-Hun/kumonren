@@ -7,7 +7,7 @@ test.use({ mayBeMissing: true })
 /** The token of the hub that `deploy/compose/up.sh` started. */
 function token(): string {
   const env = readFileSync(new URL('../../deploy/compose/.env', import.meta.url), 'utf8')
-  return /^KUMOREN_TOKEN=(.+)$/m.exec(env)![1]!
+  return /^KUMONREN_TOKEN=(.+)$/m.exec(env)![1]!
 }
 
 test('a person writes a skill, reviews it and puts it in use', async ({ page }) => {

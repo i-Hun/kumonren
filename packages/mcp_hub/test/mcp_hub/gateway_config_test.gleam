@@ -25,8 +25,8 @@ fn config_of(servers: List(mcp_hub.Route)) -> Result(String, String) {
     certificate: "/certificates/gateway.crt",
     key: "/certificates/gateway.key",
     public_keys: "{\"keys\":[]}",
-    issuer: "kumoren",
-    audience: "kumoren.turn",
+    issuer: "kumonren",
+    audience: "kumonren.turn",
     servers:,
   )
 }
@@ -43,14 +43,14 @@ pub fn the_guards_are_as_decided_test() -> Nil {
 
 const decided =
   "{
-  \"config\": {\"sensitiveHeaders\": [\"x-kumoren-key\"]},
+  \"config\": {\"sensitiveHeaders\": [\"x-kumonren-key\"]},
   \"backends\": [
     {
       \"name\": \"crm-e8ad9f978387f8f4\",
       \"host\": \"crm.example:443\",
       \"policies\": {
         \"backendTLS\": {},
-        \"transformations\": {\"request\": {\"remove\": [\"x-kumoren-key\"]}}
+        \"transformations\": {\"request\": {\"remove\": [\"x-kumonren-key\"]}}
       }
     },
     {
@@ -59,9 +59,9 @@ const decided =
       \"policies\": {
         \"transformations\": {
           \"request\": {
-            \"remove\": [\"x-kumoren-key\"],
+            \"remove\": [\"x-kumonren-key\"],
             \"set\": {
-              \"x-key\": \"request.headers[\\\"x-kumoren-key\\\"].startsWith(\\\"6981a4d3052ca9d1 \\\") ? request.headers[\\\"x-kumoren-key\\\"].stripPrefix(\\\"6981a4d3052ca9d1 \\\") : null\"
+              \"x-key\": \"request.headers[\\\"x-kumonren-key\\\"].startsWith(\\\"6981a4d3052ca9d1 \\\") ? request.headers[\\\"x-kumonren-key\\\"].stripPrefix(\\\"6981a4d3052ca9d1 \\\") : null\"
             }
           }
         }
@@ -85,8 +85,8 @@ const decided =
     \"policies\": {
       \"jwtAuth\": {
         \"mode\": \"strict\",
-        \"issuer\": \"kumoren\",
-        \"audiences\": [\"kumoren.turn\"],
+        \"issuer\": \"kumonren\",
+        \"audiences\": [\"kumonren.turn\"],
         \"jwks\": \"{\\\"keys\\\":[]}\"
       },
       \"authorization\": {

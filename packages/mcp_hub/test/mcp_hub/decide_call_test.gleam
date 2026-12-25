@@ -94,7 +94,7 @@ fn no(code: String) -> Result(BitArray, Int) {
     3,
     protobuf.message([
       protobuf.number(1, 1),
-      protobuf.text(2, "kumoren refused: " <> code),
+      protobuf.text(2, "kumonren refused: " <> code),
     ]),
   ))
 }

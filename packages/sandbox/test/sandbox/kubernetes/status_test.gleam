@@ -159,7 +159,7 @@ pub fn listed_pods_are_awake_until_they_are_deleted_test() -> Nil {
   let pod = fn(name, more) {
     "{\"metadata\":{\"name\":\"sandbox-"
     <> name
-    <> "\",\"labels\":{\"kumoren.dev/sandbox\":\""
+    <> "\",\"labels\":{\"kumonren.dev/sandbox\":\""
     <> name
     <> "\"}"
     <> more

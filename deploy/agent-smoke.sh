@@ -2,7 +2,7 @@
 # Keep the caller's EXIT trap: compose restores the hub, kind closes its tunnels.
 (
 set -euo pipefail
-: "${KUMOREN_URL:?}" "${KUMOREN_TOKEN:?}" "${LAUNCHER_URL:?}" "${LAUNCHER_TOKEN:?}"
+: "${KUMONREN_URL:?}" "${KUMONREN_TOKEN:?}" "${LAUNCHER_URL:?}" "${LAUNCHER_TOKEN:?}"
 # The caller also defines `hub_operator`: the operator commands of the hub.
 id="$(date +%s)-$RANDOM"
 proof="proof-$id"
@@ -74,13 +74,13 @@ echo 'ok: another session read the same file'
 # A table goes in with the question, and the agent gives a changed copy back.
 # The bytes that are no text show that nothing on the way takes them for one.
 files() { # PATH [CURL ARGUMENTS]
-  curl -sS -m 30 "$KUMOREN_URL/api/v1/sessions/$session/files$1" \
-    -H "authorization: Bearer $KUMOREN_TOKEN" "${@:2}"
+  curl -sS -m 30 "$KUMONREN_URL/api/v1/sessions/$session/files$1" \
+    -H "authorization: Bearer $KUMONREN_TOKEN" "${@:2}"
 }
 session="files-$id"
 # A body that ends early is no file.
-curl -sS -m 3 "$KUMOREN_URL/api/v1/sessions/$session/files?name=cut" -o /dev/null \
-  -H "authorization: Bearer $KUMOREN_TOKEN" -H 'content-length: 500' -d cut 2>/dev/null || true
+curl -sS -m 3 "$KUMONREN_URL/api/v1/sessions/$session/files?name=cut" -o /dev/null \
+  -H "authorization: Bearer $KUMONREN_TOKEN" -H 'content-length: 500' -d cut 2>/dev/null || true
 sent=$(mktemp) got=$(mktemp)
 { printf 'a;b\n\000\377'; head -c 200000 /dev/urandom; } > "$sent"
 file=$(files '?name=table.csv' --data-binary "@$sent" -H 'content-type: application/octet-stream' | jq -er .id)
@@ -138,7 +138,7 @@ echo "ok: Stop took $elapsed s; the command stopped and the turn has no answer"
 echo 'ok: the next turn in the same session read the file after Stop'
 
 # Background processes. Forget those of earlier runs, so the first one is 1.
-shell 'rm -rf .kumoren/jobs' >/dev/null
+shell 'rm -rf .kumonren/jobs' >/dev/null
 beats() { # FILE: fails unless it goes on growing
   local before
   before=$(shell "wc -l < $1")
@@ -182,7 +182,7 @@ stub lost 'process 2 was lost'
 ask background lost
 answered lost
 ! beats "more-$id" || fail 'the process went on after Stop of its turn'
-shell "rm -rf .kumoren/jobs beats-$id more-$id" >/dev/null
+shell "rm -rf .kumonren/jobs beats-$id more-$id" >/dev/null
 echo 'ok: Stop of a turn ended the process, and the agent was told'
 
 # A new launcher cannot know what already runs, so begin with a stopped sandbox.
@@ -238,8 +238,8 @@ hub_operator team local smoke local >/dev/null
 team_api() {
   local path=$1
   shift
-  curl -fsS -m 10 "$KUMOREN_URL/api/v1/teams/smoke/sessions/$session$path" \
-    -H "authorization: Bearer $KUMOREN_TOKEN" -H 'content-type: application/json' "$@"
+  curl -fsS -m 10 "$KUMONREN_URL/api/v1/teams/smoke/sessions/$session$path" \
+    -H "authorization: Bearer $KUMONREN_TOKEN" -H 'content-type: application/json' "$@"
 }
 team_ask() { # SESSION QUESTION
   session="$1-$id"
