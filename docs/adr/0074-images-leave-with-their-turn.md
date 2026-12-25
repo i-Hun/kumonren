@@ -1,6 +1,6 @@
 # ADR-0074: Images of a turn are in the bucket and leave with their turn
 
-Status: accepted 2026-12-24. For [#246](https://github.com/i-Hun/kumoren/issues/246). Amends [ADR-0056](0056-images-of-a-turn-in-postgres.md) and [ADR-0066](0066-scheduled-maintenance.md).
+Status: accepted 2026-12-24. For [#246](https://github.com/i-Hun/kumonren/issues/246). Amends [ADR-0056](0056-images-of-a-turn-in-postgres.md) and [ADR-0066](0066-scheduled-maintenance.md).
 
 ## Context
 [ADR-0071](0071-large-bytes-in-s3.md) puts large bytes into S3, but images that a turn showed to its model, up to 20 MB for each turn, stayed in PostgreSQL. Nothing deleted them. Only a model request of the same turn can name an image, so after the end of the turn nobody can see it. The owner wants no leftovers.

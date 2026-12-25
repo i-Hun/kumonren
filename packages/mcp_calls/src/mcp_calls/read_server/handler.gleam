@@ -87,7 +87,7 @@ pub fn handle(ask: Ask) -> Result(#(String, List(Offer)), Refusal) {
     with_session(ask) |> result.map(fn(offers) { #(older, offers) })
   }
   case pages(ask, version_header(newer), meta(), None, [], pages_limit) {
-    // Kumoren repeats no argument in a header, and a server that wants one in the
+    // Kumonren repeats no argument in a header, and a server that wants one in the
     // newer revision refuses the call without it.
     Ok(#(True, offers)) ->
       case list.any(offers, offer.wants_headers) {
@@ -128,7 +128,7 @@ fn meta() -> List(#(String, Json)) {
 
 fn client() -> Json {
   json.object([
-    #("name", json.string("kumoren")),
+    #("name", json.string("kumonren")),
     #("version", json.string("1")),
   ])
 }

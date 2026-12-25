@@ -4,8 +4,8 @@ services:
   hub:
     environment:
       # With reports the engine compares them and calls no other tools.
-      KUMOREN_REPORT_A: !reset null
-      KUMOREN_REPORT_B: !reset null
+      KUMONREN_REPORT_A: !reset null
+      KUMONREN_REPORT_B: !reset null
     ports: !override
       - "127.0.0.1:${SCENARIO_HUB_PORT:?run web.py}:4000"
 

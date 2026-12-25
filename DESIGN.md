@@ -1,9 +1,9 @@
 # How the web UI is drawn
 
-Read this before you change `kumoren-ui`. The shades of the main color
-are computed in [`palette.ts`](kumoren-ui/app/utils/palette.ts), sizes and fixed colors live
-in [`main.css`](kumoren-ui/app/assets/css/main.css), the looks of Nuxt UI components in
-[`app.config.ts`](kumoren-ui/app/app.config.ts). `tests/unit/design.test.ts` compares them
+Read this before you change `kumonren-ui`. The shades of the main color
+are computed in [`palette.ts`](kumonren-ui/app/utils/palette.ts), sizes and fixed colors live
+in [`main.css`](kumonren-ui/app/assets/css/main.css), the looks of Nuxt UI components in
+[`app.config.ts`](kumonren-ui/app/app.config.ts). `tests/unit/design.test.ts` compares them
 with this document. Why Nuxt UI: [ADR-0036](docs/adr/0036-web-ui-vue-nuxt-pinia.md).
 
 ## The idea

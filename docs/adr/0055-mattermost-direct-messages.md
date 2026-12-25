@@ -1,6 +1,6 @@
 # ADR-0055: Mattermost is direct messages with a bot that the hub polls
 
-Status: accepted 2026-12-23. For [#71](https://github.com/i-Hun/kumoren/issues/71).
+Status: accepted 2026-12-23. For [#71](https://github.com/i-Hun/kumonren/issues/71).
 
 ## Context
 A person should reach their personal agent from the company's Mattermost. Personal results must not reach others, and a confirmation is one record with the web ([ADR-0034](0034-approval-card-and-scopes.md)).
@@ -33,6 +33,6 @@ The hub asks the REST API v4 every two seconds with the token of a bot. It reads
 
 ## Set up
 1. In the System Console allow bot accounts, create a bot and copy its access token. It needs no role beyond posting direct messages, and no team or channel.
-2. Set `KUMOREN_MATTERMOST_URL` (https) and `KUMOREN_MATTERMOST_TOKEN`, both or none.
+2. Set `KUMONREN_MATTERMOST_URL` (https) and `KUMONREN_MATTERMOST_TOKEN`, both or none.
 3. With company sign-in, let the client and its people use `offline_access`. Without a refresh token work starts only within 15 minutes of a sign-in or a confirmed page.
 4. Each person opens `/app/mattermost`, gets a code and sends it to the bot. Whoever signed in before the bot was set up signs in once more, or follows the link on `/app/background`.

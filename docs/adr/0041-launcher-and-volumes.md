@@ -16,7 +16,7 @@ The owner wants Kubernetes and plain Docker, with JupyterHub as the model. ADR-0
 ## Turn access and recovery
 
 A sandbox key alone grants nothing. Before driver access the launcher sends
-the signed turn token to the hub at `KUMOREN_HUB_URL`. The hub checks the
+the signed turn token to the hub at `KUMONREN_HUB_URL`. The hub checks the
 live claim and records each operation separately. Commands can overlap;
 Stop can interrupt them. Another session waits until every operation ends,
 even after lease expiry, turn completion or launcher restart. An idle timeout

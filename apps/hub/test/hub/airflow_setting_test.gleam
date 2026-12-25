@@ -23,9 +23,9 @@ fn read(
     list.fold(
       changed,
       [
-        #("KUMOREN_AIRFLOW", airflows),
-        #("KUMOREN_MCP_SECRET", string.repeat("m", 32)),
-        #("KUMOREN_PUBLIC_URL", "https://hub.test"),
+        #("KUMONREN_AIRFLOW", airflows),
+        #("KUMONREN_MCP_SECRET", string.repeat("m", 32)),
+        #("KUMONREN_PUBLIC_URL", "https://hub.test"),
       ],
       fn(settings, change) { list.key_set(settings, change.0, change.1) },
     )
@@ -46,21 +46,21 @@ pub fn each_airflow_becomes_a_server_test() -> Nil {
     airflow.sign_in(servers, "http://hub:4000/airflow/sales/mcp")
   assert string.contains(
     json.to_string(sign_in),
-    "\"https://company.test/data/kumoren/sales/authorize\"",
+    "\"https://company.test/data/kumonren/sales/authorize\"",
   )
-  assert status(servers, Get, "/kumoren/airflow/authorize") == 400
-  assert status(servers, Get, "/data/kumoren/sales/authorize") == 400
+  assert status(servers, Get, "/kumonren/airflow/authorize") == 400
+  assert status(servers, Get, "/data/kumonren/sales/authorize") == 400
 }
 
 pub fn without_an_airflow_there_is_no_server_test() -> Nil {
   use nothing <- list.each(["", "[]"])
-  let assert Ok(servers) = read(nothing, [#("KUMOREN_MCP_SECRET", "")])
+  let assert Ok(servers) = read(nothing, [#("KUMONREN_MCP_SECRET", "")])
   assert airflow.sign_in(servers, "http://hub:4000/airflow/airflow/mcp") == None
   assert status(servers, Post, "/airflow/airflow/mcp") == 404
 }
 
 pub fn a_wrong_setting_is_named_test() -> Nil {
-  let name = "KUMOREN_AIRFLOW"
+  let name = "KUMONREN_AIRFLOW"
   let changed = fn(part, by) {
     read("[" <> string.replace(two, part, by) <> "]", [])
   }
@@ -78,6 +78,6 @@ pub fn a_wrong_setting_is_named_test() -> Nil {
 }
 
 pub fn the_hub_must_be_able_to_keep_the_sessions_test() -> Nil {
-  use name <- list.each(["KUMOREN_MCP_SECRET", "KUMOREN_PUBLIC_URL"])
+  use name <- list.each(["KUMONREN_MCP_SECRET", "KUMONREN_PUBLIC_URL"])
   assert read("[" <> two <> "]", [#(name, "")]) == Error(Missing(name))
 }

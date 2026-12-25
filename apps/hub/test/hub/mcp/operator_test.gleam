@@ -59,12 +59,12 @@ pub fn a_server_is_published_keyed_and_switched_off_test() -> Nil {
   let assert Error(problem) =
     operator.run(
       db,
-      fn() { Error(settings.NoGoodSecret("KUMOREN_MCP_SECRET")) },
+      fn() { Error(settings.NoGoodSecret("KUMONREN_MCP_SECRET")) },
       no_sign_in,
       Change(admin, "company", name, KeepKey("authorization", file)),
     )
   assert operator.failure_to_string(problem)
-    == "KUMOREN_MCP_SECRET is not set or too short"
+    == "KUMONREN_MCP_SECRET is not set or too short"
   assert change(ForgetKey) == Ok(name <> " gets no key any more.")
   assert change(ForgetKey) == Ok(name <> " had no key.")
 
@@ -129,11 +129,11 @@ pub fn what_was_read_from_a_server_can_be_published_test() -> Nil {
       vault,
       fn(address) {
         assert address == url
-        Some(json.object([#("client_id", json.string("kumoren"))]))
+        Some(json.object([#("client_id", json.string("kumonren"))]))
       },
       ReadServer(url, Some(#("x-key", file))),
     )
-  assert string.contains(signed, "\"key\":{\"client_id\":\"kumoren\"}")
+  assert string.contains(signed, "\"key\":{\"client_id\":\"kumonren\"}")
   // What the server hides shows.
   assert string.contains(
     text,

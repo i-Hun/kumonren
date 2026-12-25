@@ -12,7 +12,7 @@ import gleam/result
 import gleam/string
 
 /// The field of `_meta` that names the call to our hub. The server sees it too.
-pub const call_key = "kumoren.dev/call"
+pub const call_key = "kumonren.dev/call"
 
 /// The arguments have sorted keys, no spaces and no key twice.
 pub fn read_call(text: String) -> Result(#(String, String), json.DecodeError) {

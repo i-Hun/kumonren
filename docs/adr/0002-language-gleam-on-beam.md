@@ -1,4 +1,4 @@
-# ADR-0002: Gleam on BEAM/OTP for the hub and Kumoren Engine
+# ADR-0002: Gleam on BEAM/OTP for the hub and Kumonren Engine
 
 Status: accepted 2026-12-20.
 
@@ -6,7 +6,7 @@ Status: accepted 2026-12-20.
 A missed case in turn, grant or checkpoint logic must fail the build; connections and mailboxes need supervision.
 
 ## Decision
-- Gleam on BEAM/OTP from v1 for the backend and the sole engine ([ADR-0014](0014-kumoren-engine.md)): custom types, exhaustive matches, `Result`; wire and FFI values decoded at the boundary.
+- Gleam on BEAM/OTP from v1 for the backend and the sole engine ([ADR-0014](0014-kumonren-engine.md)): custom types, exhaustive matches, `Result`; wire and FFI values decoded at the boundary.
 - `gleam_otp` supervision; restarted processes rebuild from fenced hub records.
 - Engine has no hub database privilege. Pinned images, no hot upgrades.
 - Decisions are made in Gleam. Packages may be in Elixir ([ADR-0044](0044-gleam-core-elixir-packages.md)).
