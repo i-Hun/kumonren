@@ -168,6 +168,13 @@ fn about(asks: Bool) -> String {
   }
 }
 
+fn alone(alone: Bool) -> String {
+  case alone {
+    True -> " (in call_tools, a file with it may hold no other tool)"
+    False -> ""
+  }
+}
+
 fn connection(not_connected: Option(String)) -> String {
   case not_connected {
     None -> ""
@@ -181,6 +188,7 @@ fn describe(asker: Asker, reference: String) -> Response {
   send_reply.done(
     reference
     <> about(tool.asks)
+    <> alone(tool.alone)
     <> ": "
     <> tool.description
     <> opened.rule(tool)
@@ -233,33 +241,39 @@ fn allow_list(asker: Asker, call: Call) -> Response {
       // What a list asks for is settled once: the catalog may change while the
       // person decides, or after some of the calls were made.
       use <- call_list.settled(asker.context, call, rows)
-      let tools = list.map(calls, fn(call) { call.0 }) |> list.unique
-      use asking <- those_that_ask(asker, tools, [])
-      list.filter(rows, fn(row) { list.contains(asking, row.tool) })
-      |> call_list.settle(asker.context, call, rows, _)
+      let references = list.map(calls, fn(call) { call.0 }) |> list.unique
+      use tools <- all_known(asker, references)
+      case tools, list.find(tools, fn(tool) { { tool.1 }.alone }) {
+        [_, _, ..], Ok(#(reference, _)) ->
+          no(
+            reference
+            <> " cannot be taken back, so a person decides about it alone. Put its calls into a file of their own",
+          )
+        _, _ ->
+          list.filter(rows, fn(row) {
+            list.any(tools, fn(tool) { tool.0 == row.tool && { tool.1 }.asks })
+          })
+          |> call_list.settle(asker.context, call, rows, _)
+      }
     }
   }
 }
 
-/// Those of the tools that ask a person. All of them have to exist.
-fn those_that_ask(
+/// The tools of a list by their names. All of them have to exist.
+fn all_known(
   asker: Asker,
-  tools: List(String),
-  found: List(String),
-  next: fn(List(String)) -> Response,
+  references: List(String),
+  next: fn(List(#(String, mcp_hub.Tool))) -> Response,
 ) -> Response {
-  case tools {
-    [] -> next(found)
+  case references {
+    [] -> next([])
     [reference, ..rest] -> {
       let missing = "not done: " <> reference <> ": " <> no_such_tool
       use tool <- known(asker, reference, missing)
       use key <- person_key.with(asker.mcp.keys, tool, asker.caller.person)
       use <- without_key(key)
-      let found = case tool.asks {
-        True -> [reference, ..found]
-        False -> found
-      }
-      those_that_ask(asker, rest, found, next)
+      use others <- all_known(asker, rest)
+      next([#(reference, tool), ..others])
     }
   }
 }
