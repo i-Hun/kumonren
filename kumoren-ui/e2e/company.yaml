@@ -1,0 +1,44 @@
+# A second Compose project. Only its TLS front is published on the host.
+# Use the images built by deploy/compose/up.sh, not the database of its hub.
+services:
+  migrate:
+    image: kumoren-migrate
+  hub:
+    image: kumoren-hub
+    ports: !reset []
+    depends_on: !override
+      migrate:
+        condition: service_completed_successfully
+      company:
+        condition: service_started
+    environment:
+      KUMOREN_REPORT_A: !reset null
+      KUMOREN_REPORT_B: !reset null
+      KUMOREN_MCP_GATEWAY_CONFIG: /tmp/gateway.json
+      KUMOREN_MCP_HOST: company
+    tmpfs: [/tmp]
+    volumes: !override
+      - ${COMPANY_FILES:?}/ca.crt:/etc/ssl/certs/ca-certificates.crt:ro
+      - ${COMPANY_FILES:?}/calendar.json:/calendar.json:ro
+      - ${COMPANY_FILES:?}/ca.crt:/certificates/ca.crt:ro
+      - ${COMPANY_FILES:?}/tls.crt:/certificates/tls.crt:ro
+      - ${COMPANY_FILES:?}/tls.key:/certificates/tls.key:ro
+  company:
+    image: node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
+    command: ['node', '/company.ts']
+    ports: ['127.0.0.1:4461:4461']
+    environment:
+      BIND: 0.0.0.0
+      HUB_HOST: hub
+      PORT: 4000
+      KUMOREN_MCP_CERTIFICATES: /certificates
+      KUMOREN_PUBLIC_URL: ${KUMOREN_PUBLIC_URL:?}
+      KUMOREN_OIDC_ISSUER: ${KUMOREN_OIDC_ISSUER:?}
+      KUMOREN_OIDC_CLIENT_SECRET: ${KUMOREN_OIDC_CLIENT_SECRET:?}
+    volumes:
+      - ../../kumoren-ui/e2e/company.ts:/company.ts:ro
+      - ${COMPANY_FILES:?}/tls.crt:/certificates/tls.crt:ro
+      - ${COMPANY_FILES:?}/tls.key:/certificates/tls.key:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']

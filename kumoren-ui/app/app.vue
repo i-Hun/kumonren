@@ -7,13 +7,12 @@ const route = useRoute()
 
 onMounted(session.load)
 
-// Back from the sign-in of a company, which always ends on the first page.
 watch(
   () => session.status,
   (status) => {
     if (status !== 'in') return
-    const address = takeReturnAddress()
-    if (address && route.path === '/') void router.replace(address)
+    const address = takeReturnAddress(route.path)
+    if (address) void router.replace(address)
   },
 )
 </script>

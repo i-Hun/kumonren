@@ -190,9 +190,10 @@ class Reply:
         self.headers = response.headers
         self.text = response.read().decode("utf-8", "replace")
         self.location = response.headers.get("location")
-        # A page that leads on by itself, as one of the hub on the way to a provider.
-        self.refresh = (response.headers.get("refresh") or "").removeprefix("0; url=")
         self.cookies = response.headers.get_all("set-cookie") or []
+
+    def sign_in_failure(self, code, what):
+        same((self.status, self.location), (303, f"/app/?signin={code}"), what)
 
     def field(self, name):
         found = re.search(rf'name="{name}"[^>]*value="([^"]*)"', self.text)
@@ -233,6 +234,10 @@ class Browser:
             else:
                 kept[name] = value
         return reply
+
+    def ready(self, issuer=KEYCLOAK):
+        reply = self.open(f"{HUB}/login/company")
+        return reply.status == 303 and (reply.location or "").startswith(f"{issuer}/")
 
     def begin(self):
         """The address of the provider to which the hub sends this browser."""
@@ -278,13 +283,17 @@ class Browser:
         """The hub leads the browser to the provider of each MCP server. Keycloak knows
         the person already, so it shows no page."""
         passed = []
+        key = json.loads(self.open(f"{HUB}/api/v1/me").text)["form_key"]
         while True:
             page = self.open(f"{HUB}/login/accounts")
-            if page.status == 303:
-                same(page.location, "/", f"the end of the sign-in of {name}")
+            same(page.location, "/app/accounts", "the page between providers")
+            reply = self.send("POST", f"{HUB}/api/v1/login/accounts", more={"x-form-key": key})
+            same(reply.status, 200, f"the way of {name} to a provider")
+            step = json.loads(reply.text)
+            if "server" not in step:
+                same(step["address"], "/", f"the end of the sign-in of {name}")
                 return passed
-            same(page.status, 200, f"the way of {name} to a provider")
-            back = self.follow(self.open(page.refresh))
+            back = self.follow(self.open(step["address"]))
             check((back.location or "").startswith(f"{HUB}/connections/callback/"),
                   f"Keycloak asked {name} again: {back.status}")
             passed.append(urllib.parse.urlsplit(back.location).path.rpartition("/")[2])
