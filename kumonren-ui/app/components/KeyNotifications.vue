@@ -55,7 +55,7 @@ onMounted(async () => {
       Kumonren posts a short message there when a turn of this key ends or waits for a person. It
       holds ids and no text: the program reads the rest with its key.
     </p>
-    <p v-if="problem" role="alert" class="text-error">{{ problem }}</p>
+    <ErrorNote v-if="problem" :text="problem" />
     <p v-if="stored?.failing_since" role="status">
       Nothing has arrived there since {{ new Date(stored.failing_since).toLocaleString() }}. Each
       message is tried for a day.
@@ -71,7 +71,7 @@ onMounted(async () => {
       <UButton
         v-if="stored?.url"
         color="neutral"
-        variant="subtle"
+        variant="outline"
         :disabled="busy"
         @click="switchOff"
       >

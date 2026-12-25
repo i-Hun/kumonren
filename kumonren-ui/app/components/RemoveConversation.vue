@@ -58,7 +58,7 @@ function close(event: Event) {
     <template #body>
       <div class="grid gap-4">
         <p class="font-semibold wrap-anywhere">{{ entry.title }}</p>
-        <UAlert v-if="problem" role="alert" color="error" variant="subtle" :description="problem" />
+        <ErrorNote v-if="problem" :text="problem" />
         <div class="flex justify-end gap-2.5">
           <UButton color="neutral" variant="outline" @click="open = false">Cancel</UButton>
           <UButton ref="button" :loading="removing" @click="remove">Remove</UButton>
