@@ -61,7 +61,7 @@ The loop ports the oh-my-pi turn loop ([ADR-0014](adr/0014-kumoren-engine.md#loo
 1. The hub accepts a message. It opens a turn if idle, steers the running turn or queues the message while stopping.
 2. The engine sends the context to the model through the gateway.
 3. The model answers or proposes a tool call.
-4. Changes of a reply run in order; a failure [stops the rest](adr/0014-kumoren-engine.md#loop-amended-2026-12-22). A command goes to the sandbox, and so do the [base tools](adr/0014-kumoren-engine.md#base-tools-amended-2026-12-22) for files. Any other call goes to the hub, which allows it, refuses it or asks a person.
+4. Changes of a reply run in order; a failure [stops the rest](adr/0014-kumoren-engine.md#loop-amended-2026-12-22). A command goes to the sandbox, and so do the [base tools](adr/0014-kumoren-engine.md#base-tools-amended-2026-12-22) for files. Any other call goes to the hub, which allows it, refuses it or [asks a person](adr/0079-autonomy.md).
 5. The result returns to the context. The hub keeps it in full.
 6. The loop ends with an answer, Stop, an empty budget or a wait for a person.
 
