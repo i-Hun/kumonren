@@ -41,7 +41,7 @@ pub fn list_files(
   }
 
   "-- The files of a conversation, the oldest first.
-select file_id, name, octet_length(content) as bytes, turn_id
+select file_id, name, bytes, turn_id
 from files.file
 where session_id = $1
 order by created_at, file_id;
@@ -59,10 +59,10 @@ order by created_at, file_id;
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type ReadFileRow {
-  ReadFileRow(name: String, content: BitArray)
+  ReadFileRow(name: String, object: String)
 }
 
-/// One file of a conversation with its content.
+/// The name of a file and of the object that holds its content.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -74,12 +74,12 @@ pub fn read_file(
 ) -> Result(pog.Returned(ReadFileRow), pog.QueryError) {
   let decoder = {
     use name <- decode.field(0, decode.string)
-    use content <- decode.field(1, decode.bit_array)
-    decode.success(ReadFileRow(name:, content:))
+    use object <- decode.field(1, decode.string)
+    decode.success(ReadFileRow(name:, object:))
   }
 
-  "-- One file of a conversation with its content.
-select name, content
+  "-- The name of a file and of the object that holds its content.
+select name, object
 from files.file
 where session_id = $1 and file_id = $2;
 "

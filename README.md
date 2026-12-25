@@ -9,7 +9,7 @@ An open-source agent harness for companies. Every employee gets a personal agent
 You need Docker 28 with Compose, on Linux 6.2 or newer.
 
 ```sh
-./deploy/compose/up.sh      # builds and starts PostgreSQL, the hub and the engine
+./deploy/compose/up.sh      # builds and starts everything
 ./deploy/compose/smoke.sh   # sends messages and checks the answers
 ./deploy/compose/sandbox-smoke.sh   # tries what a sandbox allows; needs jq
 ```
@@ -25,7 +25,7 @@ The same in Kubernetes, in a throwaway cluster on your computer. You also need k
 ./deploy/kind/smoke.sh      # checks the hub and the sandboxes
 ```
 
-A real cluster needs PostgreSQL 18. Make the namespace and in it the Secret that [values.yaml](deploy/helm/kumoren/values.yaml) describes, then install a release with two reports to compare, in the format of [these examples](deploy/compose/reports):
+A real cluster needs PostgreSQL 18 and an S3 bucket. Make the namespace and the Secret that [values.yaml](deploy/helm/kumoren/values.yaml) describes, then install a release with two reports to compare, in the format of [these examples](deploy/compose/reports):
 
 ```sh
 kubectl --namespace kumoren create configmap reports --from-file=a.json --from-file=b.json
@@ -37,7 +37,7 @@ Without `hub.reportsConfigMap` the personal agent answers. Only `launcher.enable
 
 GitHub makes a new package private. After the first release, the owner makes the chart and the five image packages public, or the cluster needs registry credentials.
 
-Every tag `v*.*.*` publishes this chart and its images, `ghcr.io/i-hun/kumoren-{hub,engine,launcher,migrate,sandbox}`, for linux/amd64. For `launcher.enabled`, use a dedicated namespace, install the administrator policy first and [check admission before use](deploy/dev.example.yaml). They need a network plugin that enforces NetworkPolicy, and only the cluster can limit their processes, with `podPidsLimit` of the kubelet.
+Every tag `v*.*.*` publishes this chart and its images, `ghcr.io/i-hun/kumoren-{hub,engine,launcher,migrate,sandbox}`, for linux/amd64. For `launcher.enabled`, use a dedicated namespace, install the administrator policy first and [check admission](deploy/dev.example.yaml). They need a network plugin that enforces NetworkPolicy, and only the cluster can limit their processes, with `podPidsLimit` of the kubelet.
 
 ## Develop
 

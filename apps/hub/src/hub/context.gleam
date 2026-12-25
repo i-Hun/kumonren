@@ -23,6 +23,7 @@ import mattermost
 import mcp_calls
 import mcp_hub
 import models
+import objects
 import people
 import pog
 import rights
@@ -121,6 +122,8 @@ pub type Context {
     turns: sessions.TurnStore,
     /// For a write of two modules in one transaction.
     db: pog.Connection,
+    /// Holds the content of files.
+    bucket: objects.Bucket,
     history: history.HistoryStore,
     /// What a model request may hold: its messages and its tools.
     input_tokens: Int,
@@ -171,7 +174,7 @@ pub fn build(
   config: Config,
   provider: Option(models.Provider),
 ) -> Context {
-  let turns = sessions.postgres_turns(db)
+  let turns = sessions.postgres_turns_limited(db, config.turns_per_person)
   let person_store = people.postgres(db)
   let provider_of_company = company.provider(config.company)
   let background = people.background(person_store, provider_of_company)
@@ -199,6 +202,7 @@ pub fn build(
     },
     turns:,
     db:,
+    bucket: config.bucket,
     history: history.postgres(db),
     input_tokens: config.input_tokens,
     journal: audit.postgres(db),

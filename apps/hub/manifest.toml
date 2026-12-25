@@ -27,7 +27,7 @@ packages = [
   { name = "exception", version = "2.1.1", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "exception", source = "hex", outer_checksum = "6BDEA95248093599391C3B5DF1835C5C6A86C353C2F99CE539B450E3432FE117" },
   { name = "ffi", version = "0.1.0", build_tools = ["gleam"], requirements = ["cowboy", "exception", "gleam_crypto", "gleam_erlang", "gleam_stdlib", "grpcbox", "jason", "oban", "oidcc", "postgrex"], source = "local", path = "../../packages/ffi" },
   { name = "filepath", version = "1.1.2", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "filepath", source = "hex", outer_checksum = "B06A9AF0BF10E51401D64B98E4B627F1D2E48C154967DA7AF4D0914780A6D40A" },
-  { name = "files", version = "0.1.0", build_tools = ["gleam"], requirements = ["gleam_crypto", "gleam_stdlib", "pog", "storage"], source = "local", path = "../../packages/files" },
+  { name = "files", version = "0.1.0", build_tools = ["gleam"], requirements = ["gleam_crypto", "gleam_stdlib", "objects", "pog", "storage"], source = "local", path = "../../packages/files" },
   { name = "glam", version = "2.0.4", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "glam", source = "hex", outer_checksum = "48A043A12091F93D911C316DD8F7FFD03CD9FF6F50848FC56E359D3C168DF0FA" },
   { name = "gleam_community_ansi", version = "1.5.0", build_tools = ["gleam"], requirements = ["gleam_community_colour", "gleam_regexp", "gleam_stdlib"], otp_app = "gleam_community_ansi", source = "hex", outer_checksum = "B5AA433AF84313E23FDF90CCFF752B9380FE9FFCE02B2949D49B7AACCC77B16D" },
   { name = "gleam_community_colour", version = "2.0.4", build_tools = ["gleam"], requirements = ["gleam_json", "gleam_stdlib"], otp_app = "gleam_community_colour", source = "hex", outer_checksum = "6DB4665555D7D2B27F0EA32EF47E8BEBC4303821765F9C73D483F38EE24894F0" },
@@ -66,6 +66,7 @@ packages = [
   { name = "mug", version = "3.1.0", build_tools = ["gleam"], requirements = ["gleam_erlang", "gleam_stdlib"], otp_app = "mug", source = "hex", outer_checksum = "C01279D98E40371DA23461774B63F0E3581B8F1396049D881B0C7EB32799D93F" },
   { name = "non_empty_list", version = "2.3.0", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "non_empty_list", source = "hex", outer_checksum = "06F9D3AC751CF7853AD5D24B8139CEB30E42D8799DE8D49F966A6197DF0B01CC" },
   { name = "oban", version = "2.24.3", build_tools = ["mix"], requirements = ["ecto_sql", "ecto_sqlite3", "igniter", "jason", "myxql", "postgrex", "telemetry"], otp_app = "oban", source = "hex", outer_checksum = "486413F6059AAD4E26D9F295D5B9A1F9CBE408204601E732F32FC6F565050797" },
+  { name = "objects", version = "0.1.0", build_tools = ["gleam"], requirements = ["ffi", "gleam_crypto", "gleam_erlang", "gleam_stdlib", "gleam_time", "pog", "storage"], source = "local", path = "../../packages/objects" },
   { name = "oidcc", version = "3.9.2", build_tools = ["rebar3", "mix"], requirements = ["igniter", "jose", "telemetry", "telemetry_registry"], otp_app = "oidcc", source = "hex", outer_checksum = "E469213A2518904E805FF4F8325A405AC740A74A381E711968D32636C10D9C9B" },
   { name = "opentelemetry_api", version = "1.5.1", build_tools = ["rebar3", "mix"], requirements = [], otp_app = "opentelemetry_api", source = "hex", outer_checksum = "C9C5777BB00998927A5D8FAFAE7CD7825439B86880A5D1B8716E686BBC0F9043" },
   { name = "people", version = "0.1.0", build_tools = ["gleam"], requirements = ["audit", "ffi", "gleam_crypto", "gleam_erlang", "gleam_otp", "gleam_stdlib", "gleam_time", "pog", "storage"], source = "local", path = "../../packages/people" },
@@ -127,6 +128,7 @@ mcp_hub = { path = "../../packages/mcp_hub" }
 memory = { path = "../../packages/memory" }
 mist = { version = ">= 6.0.3 and < 7.0.0" }
 models = { path = "../../packages/models" }
+objects = { path = "../../packages/objects" }
 people = { path = "../../packages/people" }
 pog = { version = ">= 4.1.0 and < 5.0.0" }
 questions = { path = "../../packages/questions" }

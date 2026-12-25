@@ -131,3 +131,31 @@ export function answerCard(
         }),
       )
 }
+
+export interface QuestionAnswer {
+  turnId: string
+  id: string
+  /** The text of an option, or own words. It permits no action. */
+  answer: string
+}
+
+export function answerQuestion(
+  hub: Hub,
+  { team, name }: Address,
+  { turnId, id, answer }: QuestionAnswer,
+): Promise<Outcome<unknown>> {
+  const body = { answer }
+  return team === null
+    ? outcome(
+        hub.POST('/api/v1/sessions/{name}/turns/{turn_id}/questions/{id}', {
+          params: { path: { name, turn_id: turnId, id } },
+          body,
+        }),
+      )
+    : outcome(
+        hub.POST('/api/v1/teams/{team}/sessions/{name}/turns/{turn_id}/questions/{id}', {
+          params: { path: { team, name, turn_id: turnId, id } },
+          body,
+        }),
+      )
+}
