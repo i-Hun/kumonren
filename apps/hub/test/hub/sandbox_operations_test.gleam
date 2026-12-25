@@ -10,6 +10,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/action_log_support
+import hub/agent_support
 import hub/config
 import hub/context.{type Context, Context}
 import hub/launcher_setting
@@ -176,8 +177,17 @@ pub fn an_agent_opens_a_sandbox_only_when_it_names_one_test() -> Nil {
   let turn = support.claimed(ctx, support.fresh("session"))
   let assert Ok(grant) =
     identity.verify_turn_token(ctx.turn_key, ctx.clock, turn.token, turn.id)
-  let admit = fn(tools) {
-    let written_agent = Some("team/ops/on-call:1")
+  let agent = support.fresh("a")
+  agent_support.publish(
+    ctx.db,
+    "company",
+    agent,
+    1,
+    "tools: [sandbox]\n",
+    "Do it.",
+  )
+  let admit = fn(tools, version) {
+    let written_agent = Some("company/" <> agent <> ":" <> version)
     let assert Ok(token) =
       identity.issue_turn_token(
         ctx.turn_key,
@@ -189,8 +199,10 @@ pub fn an_agent_opens_a_sandbox_only_when_it_names_one_test() -> Nil {
     let id = operation()
     #(post(ctx, launcher, "admit", proof(written, name, "command", id)).0, id)
   }
-  assert admit(["send"]).0 == 403
-  let #(status, id) = admit(["send", "sandbox"])
+  assert admit(["send"], "1").0 == 403
+  // Its hosts are unknown when it cannot be read, so nothing runs.
+  assert admit(["send", "sandbox"], "2").0 == 503
+  let #(status, id) = admit(["send", "sandbox"], "1")
   assert status == 204
   assert finish(ctx, launcher, id) == #(204, "")
 }

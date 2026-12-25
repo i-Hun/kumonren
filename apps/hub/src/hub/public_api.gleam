@@ -18,6 +18,7 @@ import hub/context.{type Context}
 import hub/conversation_api
 import hub/conversation_list_api
 import hub/dictation_api
+import hub/hosts_api
 import hub/key_access
 import hub/keys_api
 import hub/memory_api
@@ -27,7 +28,7 @@ import hub/skill_access_api
 import hub/skill_proposals_api
 import hub/skills_api
 import hub/tasks_api
-import hub/team_board
+import hub/team_board_api
 import hub/teams_api
 import hub/triggers_api
 import hub/turn_events
@@ -90,6 +91,16 @@ pub fn routes() -> List(Route) {
     Route(Get, ["triggers", "{id}", "runs"], Answer(triggers_api.runs)),
     Route(Get, ["teams"], Answer(teams_api.index)),
     Route(Post, ["teams"], Answer(teams_api.create)),
+    Route(Get, ["sandbox-hosts"], Answer(hosts_api.company)),
+    Route(Put, ["sandbox-hosts"], Answer(hosts_api.put_company)),
+    Route(Delete, ["sandbox-hosts"], Answer(hosts_api.reset_company)),
+    Route(Get, ["teams", "{team}", "sandbox-hosts"], Answer(hosts_api.team)),
+    Route(Put, ["teams", "{team}", "sandbox-hosts"], Answer(hosts_api.put_team)),
+    Route(
+      Delete,
+      ["teams", "{team}", "sandbox-hosts"],
+      Answer(hosts_api.reset_team),
+    ),
     Route(Get, ["teams", "{team}", "members"], Answer(teams_api.members)),
     Route(
       Put,
@@ -118,13 +129,17 @@ pub fn routes() -> List(Route) {
     Route(Get, ["connections"], Answer(connections_api.index)),
     Route(Post, ["connections", "{server}"], Answer(connections_api.begin)),
     Route(Delete, ["connections", "{server}"], Answer(connections_api.forget)),
-    Route(Get, ["teams", "{team}", "board"], Answer(team_tasks)),
-    Route(Post, ["teams", "{team}", "board"], Answer(add_team_task)),
-    Route(Get, ["teams", "{team}", "board", "{task}"], Answer(team_task)),
+    Route(Get, ["teams", "{team}", "board"], Answer(team_board_api.list)),
+    Route(Post, ["teams", "{team}", "board"], Answer(team_board_api.create)),
+    Route(
+      Get,
+      ["teams", "{team}", "board", "{task}"],
+      Answer(team_board_api.read),
+    ),
     Route(
       Post,
       ["teams", "{team}", "board", "{task}", "actions"],
-      Answer(change_team_task),
+      Answer(team_board_api.act),
     ),
     Route(Get, ["memories"], Answer(memory_api.index)),
     Route(Post, ["memories"], Answer(memory_api.add)),
@@ -337,54 +352,6 @@ fn values(template: List(String), path: List(String)) -> Option(List(String)) {
     [expected, ..template], [given, ..path] if expected == given ->
       values(template, path)
     _, _ -> None
-  }
-}
-
-fn team_tasks(
-  _request: Request,
-  context: Context,
-  person: Person,
-  values: List(String),
-) -> Response {
-  case values {
-    [team] -> team_board.list(context, person, team)
-    _ -> wisp.not_found()
-  }
-}
-
-fn add_team_task(
-  request: Request,
-  context: Context,
-  person: Person,
-  values: List(String),
-) -> Response {
-  case values {
-    [team] -> team_board.create(request, context, person, team)
-    _ -> wisp.not_found()
-  }
-}
-
-fn team_task(
-  _request: Request,
-  context: Context,
-  person: Person,
-  values: List(String),
-) -> Response {
-  case values {
-    [team, task] -> team_board.read(context, person, team, task)
-    _ -> wisp.not_found()
-  }
-}
-
-fn change_team_task(
-  request: Request,
-  context: Context,
-  person: Person,
-  values: List(String),
-) -> Response {
-  case values {
-    [team, task] -> team_board.act(request, context, person, team, task)
-    _ -> wisp.not_found()
   }
 }
 
