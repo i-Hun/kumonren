@@ -116,6 +116,7 @@ fn handle(
     mattermost.Approve(_)
     | mattermost.Deny(_)
     | mattermost.Stop
+    | mattermost.Start
     | mattermost.Message -> {
       use person <- result.try(
         mattermost.person_of(bot.store, post.user_id)
@@ -254,6 +255,13 @@ fn start(
           use said <- result.try(conversation.stop(context, bot, person))
           settle(bot, channel, post, said)
         }
+        mattermost.Start ->
+          settle(
+            bot,
+            channel,
+            post,
+            "This account is linked. Write a message to start.",
+          )
         mattermost.Link(_) | mattermost.Message ->
           message(context, bot, channel, post, person)
       }

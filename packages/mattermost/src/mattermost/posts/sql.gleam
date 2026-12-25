@@ -8,7 +8,7 @@ import gleam/dynamic/decode
 import gleam/option.{type Option}
 import pog
 
-/// A post with nothing left to do. What Slack delivered of it is not needed now.
+/// A post with nothing left to do. What the chat delivered of it is not needed now.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -21,8 +21,8 @@ pub fn add_handled(
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
-  "-- A post with nothing left to do. What Slack delivered of it is not needed now.
-with forgotten as (delete from mattermost.slack_post where post_id = $1)
+  "-- A post with nothing left to do. What the chat delivered of it is not needed now.
+with forgotten as (delete from mattermost.delivered_post where post_id = $1)
 insert into mattermost.post (post_id, channel_id, mattermost_user_id, done_at)
 values ($1, $2, $3, clock_timestamp())
 on conflict (post_id) do nothing;
@@ -52,7 +52,7 @@ pub fn add_message(
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- A post that became a message and waits for its result.
-with forgotten as (delete from mattermost.slack_post where post_id = $1)
+with forgotten as (delete from mattermost.delivered_post where post_id = $1)
 insert into mattermost.post
   (post_id, channel_id, mattermost_user_id, person_id, session_id, sequence)
 values ($1, $2, $3, $4, $5, $6)

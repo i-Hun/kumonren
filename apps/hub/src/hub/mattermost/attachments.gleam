@@ -183,13 +183,13 @@ type NotUploaded {
   NotUploaded(name: String)
 }
 
-/// The id that a post takes.
+/// What a post takes.
 fn upload(
   context: Context,
   bot: Mattermost,
   message: Message,
   file: files.File,
-) -> Result(String, NotUploaded) {
+) -> Result(mattermost.Upload, NotUploaded) {
   let missing = NotUploaded(name: file.name)
   use found <- result.try(
     files.read(

@@ -63,7 +63,7 @@ pub type Sandbox {
   Sandbox(url: String, name_of: fn(String) -> String, key: fn(String) -> String)
 }
 
-/// The chat bot, of Mattermost or of Slack; `api.surface` says which.
+/// The chat bot, of Mattermost, Slack or Telegram; `api.surface` says which.
 pub type Mattermost {
   Mattermost(store: mattermost.Store, api: mattermost.Api)
 }
@@ -317,6 +317,8 @@ pub fn build(
           mattermost.http(url, token)
         mattermost_settings.Slack(bot_token:, ..) ->
           mattermost.slack(db, bot_token)
+        mattermost_settings.Telegram(token:) ->
+          mattermost.telegram(db, api: mattermost.telegram_api, token:)
       }
       Mattermost(mattermost.postgres(db), api)
     }),
