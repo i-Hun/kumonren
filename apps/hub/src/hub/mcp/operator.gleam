@@ -302,7 +302,9 @@ fn refusal_to_string(refusal: mcp_hub.CatalogRefusal) -> String {
       "this scope has no such server, or it is off"
     mcp_hub.BadHeader -> "this header cannot carry a key"
     mcp_hub.BadKey -> "a key has visible ASCII characters, up to 8 KB"
-    mcp_hub.PersonalKeys | mcp_hub.NotConnected(_) ->
+    mcp_hub.PersonalKeys ->
+      "each person gives this server a key of their own. Only the secret of the client is kept, as client_secret"
+    mcp_hub.NotConnected(_) ->
       "each person gives this server a key of their own"
     mcp_hub.CatalogUnavailable -> "the database does not answer"
     mcp_hub.CatalogBroken(detail:) -> detail
