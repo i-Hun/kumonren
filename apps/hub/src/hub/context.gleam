@@ -9,12 +9,14 @@ import gleam/result
 import gleam/string
 import gleam/time/timestamp
 import history
+import hub/autonomy.{type Autonomy}
 import hub/claimed_meter
 import hub/company
 import hub/config.{type Config}
 import hub/gateway.{type Gateway}
 import hub/key_owner
 import hub/mattermost/settings as mattermost_settings
+import hub/memory_setting
 import hub/model_profile.{type ModelProfile}
 import hub/reports
 import hub/web_ui
@@ -22,6 +24,7 @@ import identity
 import mattermost
 import mcp_calls
 import mcp_hub
+import memory
 import models
 import objects
 import people
@@ -168,10 +171,14 @@ pub type Context {
     sandbox: Option(Sandbox),
     web_ui: Option(web_ui.Ui),
     turn_cost: fn(String) -> Result(usage.TurnCost, storage.Failure),
+    /// What a person is asked about before a call goes out.
+    autonomy: Autonomy,
     /// The receiver of `send`; without it the tool is not offered.
     send: Option(Gateway),
     /// Without MCP servers their tools are not offered.
     mcp: Option(McpTools),
+    /// Without one nobody searches the memory records.
+    memory_engine: Option(memory.Engine),
     /// How long a question to a person stays open.
     approval_seconds: Int,
     /// The second surface of the personal agent, if it is configured.
@@ -245,10 +252,11 @@ pub fn build(
       )
     }),
     turn_cost: fn(turn_id) { usage.turn_cost(db, turn_id:) },
+    autonomy: config.autonomy,
     send: option.map(config.send_url, gateway.http),
     mcp: option.map(config.mcp, fn(settings) {
       McpTools(
-        catalog: mcp_hub.catalog(db),
+        catalog: autonomy.catalog(db, config.autonomy),
         keys: mcp_hub.keys(db, settings.vault, mcp_hub.ask_provider),
         gateway: mcp_calls.gateway(
           url: settings.gateway_url <> "/mcp",
@@ -257,6 +265,7 @@ pub fn build(
         callback: settings.callback,
       )
     }),
+    memory_engine: option.map(config.memory, memory_setting.engine(_, db)),
     approval_seconds: config.approval_seconds,
     mattermost: option.map(config.mattermost, fn(settings) {
       let mattermost_settings.Settings(url:, token:) = settings
