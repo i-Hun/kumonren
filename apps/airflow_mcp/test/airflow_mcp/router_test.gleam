@@ -145,11 +145,20 @@ pub fn a_call_needs_a_key_of_now_test() -> Nil {
   assert call(context, Some("nonsense")) == 401
   assert call(context, Some(field(answer, "refresh_token"))) == 401
   assert call(Context(..context, now: fn() { 9000 }), Some(key)) == 401
-  // Whoever signed out in Airflow has to sign in again.
-  let gone = Context(..context, send: fn(_, _, _, _) { Ok(#(401, [], <<>>)) })
-  assert call(gone, Some(key)) == 401
-  let gone = Context(..context, send: fn(_, _, _, _) { Ok(#(403, [], <<>>)) })
-  assert call(gone, Some(key)) == 401
+}
+
+pub fn the_agent_hears_that_the_person_signed_out_test() -> Nil {
+  let context = server()
+  let key = field(support.exchange(context, code(context)), "access_token")
+  use status <- list.each([401, 403])
+  let gone =
+    Context(..context, send: fn(_, _, _, _) { Ok(#(status, [], <<>>)) })
+  let assert #(200, body) =
+    support.mcp(gone, Some(key), "tools/call", [
+      #("name", json.string("list_dags")),
+    ])
+  assert string.contains(body, "the person has signed out of Airflow")
+  assert string.contains(body, "\"isError\":true")
 }
 
 pub fn a_page_that_took_the_token_away_is_no_obstacle_test() -> Nil {

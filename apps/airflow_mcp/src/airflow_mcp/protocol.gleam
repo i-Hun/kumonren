@@ -27,8 +27,8 @@ pub type Request {
 
 pub type Reply {
   Reply(Json)
-  /// The person has to sign in at Airflow again.
-  SignInAgain
+  /// There is no key, or one that is over.
+  NoKey
 }
 
 pub fn decoder() -> Decoder(Request) {
@@ -72,7 +72,7 @@ pub fn answer(
       ])
     "tools/list" -> done([#("tools", json.array(tools, describe)), ..cached()])
     "tools/call" -> {
-      use cookies <- signed_in(cookies)
+      use cookies <- with_key(cookies)
       case list.find(tools, fn(tool) { tool.name == request.tool }) {
         Error(Nil) -> Reply(problem(request, -32_602, "there is no such tool"))
         Ok(tool) ->
@@ -81,7 +81,7 @@ pub fn answer(
             Ok(ask) ->
               case call(site, send, cookies, tool, ask) {
                 Ok(text) -> done(said(text, False))
-                Error(airflow.NotSignedIn) -> SignInAgain
+                Error(airflow.NotSignedIn) -> done(said(signed_out, True))
                 Error(airflow.Silent) -> done(said(no_answer, True))
                 Error(airflow.Refused(status:, text:)) ->
                   done(said(refused(status, text), True))
@@ -93,10 +93,10 @@ pub fn answer(
   }
 }
 
-fn signed_in(cookies: Option(Cookies), next: fn(Cookies) -> Reply) -> Reply {
+fn with_key(cookies: Option(Cookies), next: fn(Cookies) -> Reply) -> Reply {
   case cookies {
     Some(cookies) -> next(cookies)
-    None -> SignInAgain
+    None -> NoKey
   }
 }
 
@@ -118,7 +118,10 @@ fn call(
     Error(airflow.Refused(status: 403, text:)) ->
       airflow.check(site, send, cookies)
       |> result.try(fn(_) { Error(airflow.Refused(status: 403, text:)) })
-    Error(failure) -> Error(failure)
+    Error(airflow.Refused(status:, text:)) ->
+      Error(airflow.Refused(status:, text:))
+    Error(airflow.NotSignedIn) -> Error(airflow.NotSignedIn)
+    Error(airflow.Silent) -> Error(airflow.Silent)
   }
 }
 
@@ -129,6 +132,10 @@ fn wrong_arguments(errors: List(decode.DecodeError)) -> String {
   }
   "Wrong arguments. " <> string.join(list.map(errors, one), "; ")
 }
+
+/// Not a status 401: after one the hub cannot tell whether the call was made.
+const signed_out =
+  "Nothing was done: the person has signed out of Airflow. It works again after they connect their account of this server in Kumoren."
 
 const no_answer =
   "Airflow gave no usable answer. A change may have happened all the same: look before you repeat it."

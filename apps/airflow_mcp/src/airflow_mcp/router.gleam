@@ -217,7 +217,7 @@ fn mcp(request: Request, context: Context) -> Response {
         )
       {
         protocol.Reply(reply) -> answer(reply, 200)
-        protocol.SignInAgain ->
+        protocol.NoKey ->
           problem(401, "invalid_token")
           |> wisp.set_header("www-authenticate", "Bearer")
       }
