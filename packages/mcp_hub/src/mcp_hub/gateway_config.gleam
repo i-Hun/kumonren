@@ -9,12 +9,13 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
-import mcp_hub/catalog
+import mcp_hub/catalog.{type KeyOwner}
 
 pub type Server {
   Server(
     name: String,
     url: String,
+    key: KeyOwner,
     /// The header for its key, when the key comes with the request of the hub.
     key_header: Option(String),
   )
@@ -48,9 +49,12 @@ const decision_time = "30s"
 const key_header = "x-kumoren-key"
 
 /// The header that brings the key of a server to the gateway. The value names the
-/// address: a gateway that still sends elsewhere drops the key.
-pub fn key_for_gateway(url: String, value: String) -> #(String, String) {
-  #(key_header, digest(url) <> " " <> value)
+/// place: a gateway that still sends elsewhere, or for another kind of key, drops it.
+pub fn key_for_gateway(
+  server: catalog.Server,
+  value: String,
+) -> #(String, String) {
+  #(key_header, digest(server.url, server.key) <> " " <> value)
 }
 
 /// Or the name of a server that is not allowed: its name, its address, or a name
@@ -103,11 +107,11 @@ fn write(settings: Settings) -> String {
 /// the list, so a call could go to the server that took this place. A name made
 /// from the address leads there or nowhere.
 fn backend_name(server: Server) -> String {
-  server.name <> "-" <> digest(server.url)
+  server.name <> "-" <> digest(server.url, server.key)
 }
 
-fn digest(url: String) -> String {
-  crypto.hash(crypto.Sha256, <<url:utf8>>)
+fn digest(url: String, key: KeyOwner) -> String {
+  crypto.hash(crypto.Sha256, <<catalog.place(url, key):utf8>>)
   |> bit_array.base16_encode
   |> string.lowercase
   |> string.slice(0, 16)
@@ -135,7 +139,7 @@ fn key_change(server: Server) -> Json {
     None -> []
     Some(header) -> {
       let given = "request.headers[\"" <> key_header <> "\"]"
-      let mark = "\"" <> digest(server.url) <> " \""
+      let mark = "\"" <> digest(server.url, server.key) <> " \""
       let value =
         given
         <> ".startsWith("
@@ -202,7 +206,9 @@ fn policies(settings: Settings) -> Json {
 
 /// Neither a name nor an address has a space or a quote.
 fn routes(servers: List(Server)) -> String {
-  list.map(servers, fn(server) { server.name <> "=" <> server.url })
+  list.map(servers, fn(server) {
+    server.name <> "=" <> catalog.place(server.url, server.key)
+  })
   |> string.join(" ")
 }
 

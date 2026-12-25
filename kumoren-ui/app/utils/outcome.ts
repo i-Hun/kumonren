@@ -77,6 +77,8 @@ const texts: Record<string, string> = {
   team_exists: 'There is a team with this name already.',
   role_changed: 'Somebody changed this role meanwhile. Look again, then repeat your change.',
   person_not_active: 'This person may not get a role now.',
+  unknown_server: 'There is no such service, or it is not for you.',
+  no_public_address: 'The hub does not know its own address. Tell whoever runs Kumoren.',
   unknown_task: 'There is no such task on this board.',
   not_allowed: 'The task does not allow this as it is now.',
   stale_claim: 'Somebody else moved the task on meanwhile.',
