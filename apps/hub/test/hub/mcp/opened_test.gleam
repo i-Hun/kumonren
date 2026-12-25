@@ -101,6 +101,7 @@ pub fn the_name_of_a_file_is_not_the_word_of_a_person_test() -> Nil {
   let assert Ok(file) =
     files.attach(
       hub.db,
+      hub.context.bucket,
       session_id: support.fresh("opened"),
       person_id: "local",
       name: "hunter2." <> site,

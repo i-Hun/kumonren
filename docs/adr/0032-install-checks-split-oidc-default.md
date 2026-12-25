@@ -1,6 +1,6 @@
 # ADR-0032: Install checks split, OIDC default
 
-Status: accepted 2026-12-20. Closes review B12. Amends [ADR-0011](0011-install-helm-without-operator.md). [ADR-0052](0052-no-object-storage-yet.md) drops the check of object storage.
+Status: accepted 2026-12-20. Closes review B12. Amends [ADR-0011](0011-install-helm-without-operator.md). [ADR-0052](0052-no-object-storage-yet.md) dropped the check of object storage; the hub now makes it at its start ([ADR-0071](0071-large-bytes-in-s3.md)).
 
 ## Context
 Pre-install checks assumed objects not yet installed; CLI and Helm paths could drift.

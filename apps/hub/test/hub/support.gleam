@@ -20,6 +20,7 @@ import hub/steps_view
 import identity
 import mcp_hub
 import models
+import objects
 import people
 import pog
 import rights
@@ -62,6 +63,11 @@ pub fn settings() -> List(#(String, String)) {
     #("KUMOREN_BUDGET_MICRO", "1000000000"),
     #("KUMOREN_TURN_LIMIT_MICRO", "1000000"),
     #("KUMOREN_TURN_REQUEST_LIMIT", "12"),
+    #("KUMOREN_S3_URL", "http://127.0.0.1:1"),
+    #("KUMOREN_S3_REGION", "garage"),
+    #("KUMOREN_S3_BUCKET", "kumoren"),
+    #("KUMOREN_S3_ACCESS_KEY", "key"),
+    #("KUMOREN_S3_SECRET_KEY", "secret"),
   ]
 }
 
@@ -126,7 +132,11 @@ pub fn hub(db: pog.Connection, provider: Option(models.Provider)) -> Context {
   let config = configuration()
   let assert Ok(Nil) = context.set_budget(db, config)
   // Turns that a test leaves behind must not come back while others run.
-  Context(..context.build(db, config, provider), claim_seconds: 900)
+  Context(
+    ..context.build(db, config, provider),
+    claim_seconds: 900,
+    bucket: objects.in_memory(),
+  )
 }
 
 /// A provider that answers as `answering` and reports each send.

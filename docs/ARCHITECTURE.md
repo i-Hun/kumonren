@@ -6,8 +6,8 @@ Parts marked *planned* do not exist yet. The [roadmap](ROADMAP.md) says when the
  Web, Mattermost
        |
  +-----v----------------------------+
- | Hub                              |        PostgreSQL
- | sessions, rights, budget, audit  | <----> all state
+ | Hub                              |        PostgreSQL: state
+ | sessions, rights, budget, audit  | <----> S3: files
  | boards, Skill Hub, MCP Hub       |
  +--+------------+------------+-----+
     |            |            |
@@ -89,9 +89,9 @@ A large tool result is shortened in the working copy; the model reads it back in
 
 `guided` summarises early only if a full-share summary (input/16) also plans at input/4.
 
-**Images.** `KUMOREN_MODEL_IMAGE_TOKENS`, the most tokens of one image, gives both profiles `view_image` ([ADR-0056](adr/0056-images-of-a-turn-in-postgres.md)).
+**Images.** `KUMOREN_MODEL_IMAGE_TOKENS`, the tokens of one image, gives `view_image` ([0056](adr/0056-images-of-a-turn-in-postgres.md), [0074](adr/0074-images-leave-with-their-turn.md)).
 
-**Files** go both ways ([ADR-0058](adr/0058-files-of-a-conversation.md)).
+**Files** go both ways ([0058](adr/0058-files-of-a-conversation.md), [S3](adr/0071-large-bytes-in-s3.md)).
 
 **Keys** for programs ([ADR-0065](adr/0065-keys-for-programs.md)).
 

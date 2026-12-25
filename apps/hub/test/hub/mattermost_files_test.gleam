@@ -196,6 +196,23 @@ pub fn a_file_that_cannot_be_fetched_now_keeps_the_post_test() -> Nil {
   assert mattermost.is_handled(hub.store, post.id) == Ok(True)
 }
 
+/// The next post may be a yes that somebody waits for.
+pub fn a_bucket_that_is_away_keeps_the_post_no_longer_test() -> Nil {
+  use hub <- with_hub
+  let person = mattermost_support.linked(hub)
+  let post = with_files(person, "Read", [mattermost.File("f1", "a.csv", 6)])
+  let bucket = support.configuration().bucket
+  let at = fn(seconds) {
+    let clock = identity.clock(now: fn() { post.create_at / 1000 + seconds })
+    let context = Context(..hub.context, clock:, bucket:)
+    pass(Hub(..hub, context:), person, [post], Ok(Some(content)), everything)
+  }
+  assert at(300) == [Fetched("f1")]
+  let assert [Fetched("f1"), Said(text:, files: [])] = at(301)
+  assert string.contains(text, "could not be kept")
+  assert mattermost.is_handled(hub.store, post.id) == Ok(True)
+}
+
 /// A turn of this person that gave so many files and ended.
 fn answered(hub: Hub, person: Person, count: Int) -> Nil {
   let text = support.fresh("question")

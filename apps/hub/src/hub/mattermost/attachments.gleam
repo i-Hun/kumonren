@@ -12,8 +12,9 @@ import hub/file_api
 import hub/mattermost/log
 import mattermost.{type File, type Message, type Post}
 
-/// How long a post waits for a file that Mattermost does not give. The later
-/// posts of its channel wait too, and one of them may answer a confirmation.
+/// How long a post waits for a file that Mattermost does not give or that we
+/// cannot keep now. The later posts of its channel wait too, and one of them may
+/// answer a confirmation.
 const patience_ms = 300_000
 
 /// What became of the files of a post.
@@ -78,9 +79,9 @@ fn keep(
 ) -> Result(files.File, Trouble) {
   let unreadable = refuse(file, "cannot be read")
   let waited_ms = context.clock.now() * 1000 - post.create_at
-  let unanswered = fn(postponed) {
+  let in_time = fn(trouble, postponed) {
     case waited_ms > patience_ms {
-      True -> unreadable
+      True -> trouble
       False -> Later(postponed)
     }
   }
@@ -88,11 +89,12 @@ fn keep(
     bot.api.file(file.id)
     |> result.map_error(mattermost.api_failure_to_string)
     |> log.failed("a file")
-    |> result.map_error(unanswered),
+    |> result.map_error(in_time(unreadable, _)),
   )
   use content <- result.try(option.to_result(found, unreadable))
   files.attach(
     context.db,
+    context.bucket,
     session_id:,
     person_id: person,
     name: file.name,
@@ -105,7 +107,7 @@ fn keep(
       files.InvalidName -> refuse(file, "has no usable name")
       files.NoRoom ->
         refuse(file, "has no room, because your files take 1 GB: delete some")
-      files.TryAgain -> Later(log.Waiting)
+      files.TryAgain -> in_time(refuse(file, "could not be kept"), log.Waiting)
       files.Failed(_) -> {
         let _ = log.failed(Error(refusal), "a file")
         refuse(file, "could not be kept")
@@ -178,7 +180,12 @@ fn upload(
 ) -> Result(String, NotUploaded) {
   let missing = NotUploaded(name: file.name)
   use found <- result.try(
-    files.read(context.db, session_id: message.session_id, file_id: file.id)
+    files.read(
+      context.db,
+      context.bucket,
+      session_id: message.session_id,
+      file_id: file.id,
+    )
     |> log.failed("a file")
     |> result.replace_error(missing),
   )

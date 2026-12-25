@@ -15,6 +15,7 @@ import hub/mattermost/settings as mattermost_settings
 import hub/mcp/settings as mcp_settings
 import hub/model_profile.{type ModelProfile}
 import hub/model_retry
+import hub/objects_setting
 import hub/reports
 import hub/route_setting
 import hub/traces/settings as traces_settings
@@ -22,6 +23,7 @@ import hub/turn_key_setting
 import hub/web_ui
 import identity
 import models
+import objects
 import people
 
 /// The settings of the hub.
@@ -60,6 +62,8 @@ pub type Config {
     /// The files of the two reports to compare, or none.
     report_files: List(String),
     launcher: Option(launcher_setting.Launcher),
+    /// Where the content of files is.
+    bucket: objects.Bucket,
     web_ui: Option(web_ui.Ui),
     /// Where the `send` tool posts, or no such tool.
     send_url: Option(String),
@@ -221,6 +225,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
       }
     }),
   )
+  use bucket <- result.try(
+    objects_setting.read(get) |> result.map_error(problem),
+  )
   use web_ui <- result.try(
     web_ui.setting(get("KUMOREN_UI_DIR"))
     |> result.replace_error(Invalid("KUMOREN_UI_DIR")),
@@ -249,6 +256,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     retry:,
     report_files:,
     launcher:,
+    bucket:,
     web_ui:,
     send_url:,
     approval_seconds:,

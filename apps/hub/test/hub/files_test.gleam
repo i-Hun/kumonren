@@ -17,10 +17,13 @@ import gleam/uri
 import hub/access
 import hub/action_log_support
 import hub/company_people
-import hub/context.{type Context}
+import hub/context.{type Context, Context}
 import hub/file_api
+import hub/kept_objects
+import hub/operator
 import hub/router
 import hub/support.{type Turn}
+import objects
 import people
 import wisp.{type Request, type Response}
 import wisp/simulate
@@ -246,6 +249,7 @@ pub fn the_files_of_a_colleague_do_not_exist_test() -> Nil {
   let assert Ok(file) =
     files.attach(
       context.db,
+      context.bucket,
       session_id: session,
       person_id: colleague.id,
       name: "salaries.csv",
@@ -313,6 +317,60 @@ pub fn a_file_that_is_refused_leaves_nothing_test() -> Nil {
   let assert #(200, _) = give(context, turn, "a", largest)
   let answer = download(context, session, id)
   assert simulate.read_body_bits(answer) == largest
+}
+
+/// A person tries again, and nothing says that the file is there.
+pub fn a_bucket_that_is_away_test() -> Nil {
+  use context <- with_hub
+  let session = support.fresh("s")
+  let id = attached(context, session, "a.csv", bytes(1))
+  let turn = support.claimed(context, session)
+  let config = support.configuration()
+  let away = Context(..context, bucket: config.bucket)
+  let try_again = #(503, "{\"error\":\"try_again\"}")
+  assert upload(away, session, "b.csv", bytes(2)) == try_again
+  assert give(away, turn, "b.csv", bytes(2)) == try_again
+  assert read(away, turn, id) == try_again
+  assert download(away, session, id).status == 503
+  assert names(away, session) == ["a.csv"]
+}
+
+/// The operator hears of an object that only an earlier bucket has, and the
+/// hourly task fails until it is here.
+pub fn a_file_that_the_bucket_lacks_is_told_test() -> Nil {
+  use context <- with_hub
+  let session = support.fresh("s")
+  let _ = attached(context, session, "a.csv", bytes(1))
+  let other = objects.in_memory()
+  let assert Error(lacks) = kept_objects.report(context.db, other)
+  assert string.starts_with(
+    kept_objects.failure_to_string(lacks),
+    "The bucket lacks ",
+  )
+  assert kept_objects.copy(context.db, other) == Error(lacks)
+}
+
+/// The names for a copy of the bucket: a database from before the removal still
+/// needs the object of the file.
+pub fn the_operator_sees_every_object_test() -> Nil {
+  use context <- with_hub
+  let assert Ok(command) = operator.parse(["objects"])
+  let named = fn() {
+    let assert Ok(names) = operator.run(context.db, command)
+    string.split(names, "\n")
+  }
+  let before = named()
+  let session = support.fresh("s")
+  let id = attached(context, session, "a.csv", bytes(1))
+  let assert [name] =
+    list.filter(named(), fn(name) { !list.contains(before, name) })
+  let removal = request(Delete, root(session) <> "/files/" <> id)
+  assert support.send(context, removal).0 == 204
+  assert list.contains(named(), name)
+  assert objects.read(context.bucket, name) == Ok(bytes(1))
+  let assert Ok(_) =
+    objects.sweep(context.db, context.bucket, older_than_seconds: -60)
+  assert !list.contains(named(), name)
 }
 
 pub fn only_the_owner_of_a_running_turn_sends_files_test() -> Nil {

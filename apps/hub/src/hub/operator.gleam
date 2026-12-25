@@ -1,7 +1,8 @@
 //// What whoever runs the installation does from the command line: to its people
 //// (`people`, `administrator ID`, `disable ID`, `enable ID`, `team ...`) and,
 //// through `hub/spending`, to their limits and spend; `audit [AFTER_ID]`
-//// prints the action log. `sandboxes` names the disks that a backup copies;
+//// prints the action log. `sandboxes` names the disks that a backup copies and
+//// `objects` its objects;
 //// `rights-now` and `restored` are those of `hub/restore`. The database password is
 //// the only right that is asked for.
 
@@ -14,6 +15,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/action_log
+import hub/kept_objects
 import hub/maintenance
 import hub/people_list
 import hub/restore
@@ -52,6 +54,8 @@ pub type Command {
   ListActions(after: Int)
   /// The sandboxes with a personal disk, one in a line.
   Sandboxes
+  /// The objects that a copy of the bucket needs, one in a line.
+  Objects
   /// The last run of every scheduled task.
   Maintenance
   /// The newest rights, to keep beside the backups.
@@ -88,6 +92,7 @@ pub type Failure {
   SpendingFailed(spending.Failure)
   LogNotRead(storage.Failure)
   SandboxesNotListed(storage.Failure)
+  ObjectsNotListed(kept_objects.Failure)
   /// The last runs of the scheduled tasks.
   RunsNotRead(jobs.Failure)
   RestoreFailed(restore.Failure)
@@ -118,6 +123,7 @@ pub fn parse(arguments: List(String)) -> Result(Command, ParseError) {
     ["audit"] -> Ok(ListActions(0))
     ["audit", after] -> number(after) |> result.map(ListActions)
     ["sandboxes"] -> Ok(Sandboxes)
+    ["objects"] -> Ok(Objects)
     ["maintenance"] -> Ok(Maintenance)
     ["rights-now"] -> Ok(RightsNow)
     ["restored", "--without-rights"] -> Ok(Restored(None))
@@ -181,8 +187,9 @@ pub fn run(db: pog.Connection, command: Command) -> Result(String, Failure) {
       sessions.sandbox_operations.personal(db)
       |> result.map(string.join(_, "\n"))
       |> result.map_error(SandboxesNotListed)
+    Objects -> kept_objects.for_copy(db) |> result.map_error(ObjectsNotListed)
     Maintenance ->
-      maintenance.report(db, maintenance.tasks(db))
+      maintenance.report(db, maintenance.tasks())
       |> result.map_error(RunsNotRead)
     RightsNow -> restore.rights_now(db) |> result.map_error(RestoreFailed)
     Restored(rights_file:) ->
@@ -339,6 +346,7 @@ pub fn failure_to_string(failure: Failure) -> String {
     RefusalNotRecorded(failure) ->
       "Denied, and not recorded: " <> string.inspect(failure)
     SpendingFailed(failure) -> spending.failure_to_string(failure)
+    ObjectsNotListed(failure) -> kept_objects.failure_to_string(failure)
     RunsNotRead(failure) -> string.inspect(failure)
     RestoreFailed(failure) -> restore.failure_to_string(failure)
   }

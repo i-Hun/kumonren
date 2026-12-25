@@ -51,7 +51,10 @@ pub fn call(request: Request, context: Context, turn_id: String) -> Response {
       use _ <- turn_access.require_running(request, context, turn_id)
       whole(context, grant.session_id, file_id)
     }
-    Ok(Give(name:, content:)) -> give(context, grant, name, content)
+    Ok(Give(name:, content:)) -> {
+      use _ <- turn_access.require_running(request, context, turn_id)
+      give(context, grant, name, content)
+    }
   }
 }
 
@@ -111,7 +114,7 @@ fn content(text: String) -> Response {
 }
 
 fn whole(context: Context, session_id: String, file_id: String) -> Response {
-  case files.read(context.db, session_id:, file_id:) {
+  case files.read(context.db, context.bucket, session_id:, file_id:) {
     Error(refusal) -> file_api.refused(refusal)
     Ok(None) -> reply.problem("unknown_file", 404)
     Ok(Some(file)) -> {
@@ -127,7 +130,8 @@ fn whole(context: Context, session_id: String, file_id: String) -> Response {
   }
 }
 
-/// The lock of the turn keeps a file of an engine that lost it out.
+/// The content is in the bucket before the turn is locked. The lock then keeps a
+/// file of an engine that lost the turn out.
 fn give(
   context: Context,
   grant: identity.Grant,
@@ -139,8 +143,23 @@ fn give(
   case access.owner_of(context, session_id) {
     Error(_) -> reply.problem("try_again", 503)
     Ok(person_id) -> {
-      use tx, _ <- history_api.with_claim(context, grant, given)
-      Ok(files.give(tx, session_id:, person_id:, turn_id:, name:, content:))
+      let uploaded =
+        files.upload(
+          context.db,
+          context.bucket,
+          session_id:,
+          person_id:,
+          turn_id: Some(turn_id),
+          name:,
+          content:,
+        )
+      case uploaded {
+        Error(refusal) -> file_api.refused(refusal)
+        Ok(uploaded) -> {
+          use tx, _ <- history_api.with_claim(context, grant, given)
+          Ok(files.keep(tx, uploaded))
+        }
+      }
     }
   }
 }

@@ -177,7 +177,7 @@ fn send(call: Call, turn_id: String, token: String) -> Reply {
   ]
   case method {
     Get -> ffi.http_request(ffi.HttpGet, url:, headers:, timeout_ms:)
-    Put -> ffi.http_request(ffi.HttpPut, url:, headers:, timeout_ms:)
+    Put -> ffi.http_request(ffi.HttpPut("", <<>>), url:, headers:, timeout_ms:)
     Post ->
       ffi.http_post(
         url:,

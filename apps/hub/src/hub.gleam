@@ -14,13 +14,16 @@ import gleam/otp/actor
 import gleam/otp/static_supervisor as supervisor
 import gleam/result
 import gleam/string
+import hub/company
 import hub/config.{type Config}
 import hub/context
+import hub/kept_objects
 import hub/maintenance
 import hub/mattermost/poller
 import hub/mcp/gateway as mcp_gateway
 import hub/mcp/operator as mcp_operator
 import hub/mcp/settings as mcp_settings
+import hub/objects_setting
 import hub/operator
 import hub/public_api
 import hub/replay
@@ -54,6 +57,10 @@ type Failure {
   DatabaseNotStarted(actor.StartError)
   CommandFailed(operator.Failure)
   ServerCommandFailed(mcp_operator.Failure)
+  /// The settings of the bucket.
+  BucketNotSet(company.Problem)
+  /// The earlier bucket may not go.
+  BucketNotComplete(kept_objects.Failure)
   ReplayDiffers(divergence.Divergence)
   NotServing(StartFailure)
 }
@@ -62,6 +69,7 @@ type Failure {
 type StartFailure {
   NotConfigured(config.ConfigError)
   BadDatabaseUrl
+  BucketRefused(objects_setting.Refusal)
   TreeNotStarted(actor.StartError)
   BudgetNotSet(usage.Refusal)
   AdministratorNotNamed(rights.Refusal)
@@ -85,6 +93,16 @@ pub fn main() -> Nil {
         }
         Error(_) -> Error(UnknownServerCommand)
       }
+    ["bucket"] -> {
+      use db <- result.try(one_connection())
+      use bucket <- result.try(
+        config.command_setting(objects_setting.read)
+        |> result.map_error(BucketNotSet),
+      )
+      kept_objects.report(db, bucket)
+      |> result.map(io.println)
+      |> result.map_error(BucketNotComplete)
+    }
     arguments ->
       case operator.parse(arguments) {
         Ok(command) -> operate(command)
@@ -108,13 +126,15 @@ fn failure_to_string(failure: Failure) -> String {
       <> " | limit person ID MICRO|none | limit team NAME MICRO|none"
       <> " | server ..."
       <> " | settle REQUEST_ID MODEL INPUT_TOKENS OUTPUT_TOKENS COST_MICRO | audit [AFTER_ID]"
-      <> " | sandboxes | maintenance | rights-now | restored RIGHTS_FILE | restored --without-rights"
+      <> " | sandboxes | objects | bucket | maintenance | rights-now | restored RIGHTS_FILE | restored --without-rights"
     UnknownServerCommand -> "usage: gleam run -- " <> mcp_operator.usage
     SettingMissing(error) -> config.describe(error)
     InvalidDatabaseUrl -> "invalid DATABASE_URL"
     DatabaseNotStarted(_) -> "database unavailable"
     CommandFailed(failure) -> operator.failure_to_string(failure)
     ServerCommandFailed(failure) -> mcp_operator.failure_to_string(failure)
+    BucketNotSet(problem) -> string.inspect(problem)
+    BucketNotComplete(failure) -> kept_objects.failure_to_string(failure)
     ReplayDiffers(difference) -> divergence.to_string(difference)
     NotServing(failure) ->
       "hub did not start: " <> start_failure_to_string(failure)
@@ -125,6 +145,7 @@ fn start_failure_to_string(failure: StartFailure) -> String {
   case failure {
     NotConfigured(error) -> config.describe(error)
     BadDatabaseUrl -> "DATABASE_URL is not valid"
+    BucketRefused(refusal) -> objects_setting.refusal_to_string(refusal)
     TreeNotStarted(error) -> string.inspect(error)
     BudgetNotSet(refusal) -> "budget: " <> string.inspect(refusal)
     AdministratorNotNamed(refusal) ->
@@ -191,6 +212,9 @@ fn cookie_key(config: Config) -> String {
 
 fn start(config: Config) -> Result(Nil, StartFailure) {
   let name = process.new_name("hub_database")
+  use _ <- result.try(
+    objects_setting.check(config.bucket) |> result.map_error(BucketRefused),
+  )
   case storage.pool(name, config.database_url, pool_size) {
     Error(storage.InvalidDatabaseUrl) -> Error(BadDatabaseUrl)
     Ok(pool) -> {
@@ -239,7 +263,7 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
           None -> tree
         }
       }
-      let tasks = maintenance.tasks(db)
+      let tasks = maintenance.tasks()
       let tree =
         supervisor.new(supervisor.RestForOne)
         |> supervisor.add(pog.supervised(pool))
@@ -254,7 +278,7 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
         |> company
         |> supervisor.add(jobs.supervised(
           config.database_url,
-          list.map(tasks, maintenance.worker),
+          list.map(tasks, maintenance.worker(_, db, context.bucket)),
         ))
         |> supervisor.add(maintenance.supervised(db, tasks))
         // The last one: nothing restarts with it.
