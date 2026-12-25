@@ -246,6 +246,7 @@ fn extends_the_last_request(
     == [
       agent_loop.system_message("Rules"),
       agent_loop.user_message("Find the number"),
+      agent_loop.user_message("Keep blue"),
       agent_loop.user_message("Summary of the earlier work:\n" <> expected),
       agent_loop.assistant_message(recent(), "", []),
     ]
@@ -972,7 +973,8 @@ pub fn real_batches_supply_only_earlier_evidence_and_the_recent_pair_stays_test(
     == expected
     <> "\nTool outcomes: 2 returned. Journal confirmed file changes: 1 (latest results: write #7)."
   let assert Ok(history.Ready(kept, _)) = context_plan.plan(ctx, turn.id, bytes)
-  assert list.drop(kept, 3) == pair
+  assert list.take(list.drop(kept, 2), 1) == [history.User("Keep blue")]
+  assert list.drop(kept, 4) == pair
   let assert Ok([attempt]) =
     usage.attempts(db, turn.id, turn.id <> "/handoff-9")
   assert attempt.cached_input_tokens == Some(50)
