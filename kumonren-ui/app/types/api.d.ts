@@ -93,6 +93,8 @@ export interface paths {
                             kind: "company";
                             /** @description The hub redirects the browser from this path to the company provider. The person comes back to /app/. */
                             path: string;
+                            /** @description For a program in a terminal. After the same sign-in the browser gets no cookie: it shows the value of a session cookie once, and the person pastes it into the program, which sends it in the cookie __Host-kumonren. Such a session is that of a browser: it has a form key (GET /api/v1/me) and ends in the same way. */
+                            terminal_path: string;
                         };
                     };
                 };
@@ -3136,6 +3138,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the person spent: every model request that counts for their own limit. Microdollars. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The spend. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description Null while the operator has set no limit. */
+                            limit_micro: number | null;
+                            settled_micro: number;
+                            /** @description Held at the maximum for requests whose price is not known. */
+                            held_micro: number;
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/dictation": {
         parameters: {
             query?: never;
@@ -3650,6 +3697,7 @@ export interface paths {
                                 /** @description Null when nothing is left to start. */
                                 next_at: string | null;
                                 paused: boolean;
+                                script: string | null;
                                 cron?: string;
                                 zone?: string;
                                 event?: {
@@ -3690,6 +3738,8 @@ export interface paths {
                         team?: string | null;
                         /** @description A conversation that is there and hears each run. Without it each run begins a new one. */
                         conversation?: string | null;
+                        /** @description A command of up to 4000 characters that runs in a sandbox before the model. The model is called only when it does not end with 0. */
+                        script?: string | null;
                         /** @description One time, RFC 3339. Give this, cron or event. */
                         at?: string | null;
                         /** @description Events of another program, checked with the secret of the answer. */
@@ -3752,7 +3802,7 @@ export interface paths {
                 };
                 413: components["responses"]["TooLarge"];
                 415: components["responses"]["UnsupportedType"];
-                /** @description invalid_body, invalid_name, invalid_prompt, invalid_time, invalid_expression, unknown_zone, never_starts, invalid_event, invalid_header */
+                /** @description invalid_body, invalid_name, invalid_prompt, invalid_time, invalid_expression, unknown_zone, never_starts, invalid_event, invalid_header, invalid_script */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -3760,7 +3810,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "invalid_body" | "invalid_name" | "invalid_prompt" | "invalid_time" | "invalid_expression" | "unknown_zone" | "never_starts" | "invalid_event" | "invalid_header";
+                            error: "invalid_body" | "invalid_name" | "invalid_prompt" | "invalid_time" | "invalid_expression" | "unknown_zone" | "never_starts" | "invalid_event" | "invalid_header" | "invalid_script";
                         };
                     };
                 };

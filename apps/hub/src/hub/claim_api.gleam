@@ -24,6 +24,7 @@ import hub/split_guard
 import hub/split_parts
 import hub/split_rights
 import hub/split_task
+import hub/trigger_script
 import hub/turn_access
 import hub/written_agent.{type Answering}
 import identity
@@ -260,6 +261,7 @@ fn grant(
       ])
   }
   use check <- goal_check.of_claim(context, session_id, turn_id)
+  use script <- trigger_script.of_claim(context, session_id, turn_id)
   case
     identity.issue_turn_token(
       context.turn_key,
@@ -288,7 +290,7 @@ fn grant(
             #("token", json.string(token)),
             #("claim_seconds", json.int(context.claim_seconds)),
           ],
-          check,
+          list.append(check, script),
         ),
         200,
       )

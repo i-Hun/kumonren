@@ -26,6 +26,7 @@ pub type ListTriggersRow {
     paused: Bool,
     check_kind: String,
     check_header: String,
+    script: String,
   )
 }
 
@@ -52,6 +53,7 @@ pub fn list_triggers(
     use paused <- decode.field(8, decode.bool)
     use check_kind <- decode.field(9, decode.string)
     use check_header <- decode.field(10, decode.string)
+    use script <- decode.field(11, decode.string)
     decode.success(ListTriggersRow(
       id:,
       team:,
@@ -64,6 +66,7 @@ pub fn list_triggers(
       paused:,
       check_kind:,
       check_header:,
+      script:,
     ))
   }
 
@@ -80,7 +83,8 @@ select
   coalesce(extract(epoch from next_at)::bigint, 0) as next_at,
   paused,
   coalesce(check_kind, '') as check_kind,
-  coalesce(check_header, '') as check_header
+  coalesce(check_header, '') as check_header,
+  coalesce(script, '') as script
 from triggers.trigger
 where person_id = $1 and removed_at is null and ($2 = '' or id = $2)
 order by created_at desc, id;

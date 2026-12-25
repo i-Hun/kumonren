@@ -302,8 +302,37 @@ pub fn http_post_stream(
   from state: state,
   with fold: fn(state, List(#(String, String)), BitArray) -> state,
 ) -> Result(HttpAnswer(state), HttpFailure) {
-  use _ <- result.try(http_messages.start() |> result.replace_error(HttpBroken))
   let text = charlist.from_string
+  let request = #(
+    text(url),
+    http_messages.request_headers(headers),
+    text(content_type),
+    body,
+  )
+  http_stream("post", request, timeout_ms, state, fold)
+}
+
+/// Like `http_post_stream`, with a GET request.
+pub fn http_get_stream(
+  url url: String,
+  headers headers: List(#(String, String)),
+  timeout_ms timeout_ms: Int,
+  from state: state,
+  with fold: fn(state, List(#(String, String)), BitArray) -> state,
+) -> Result(HttpAnswer(state), HttpFailure) {
+  let text = charlist.from_string
+  let request = #(text(url), http_messages.request_headers(headers))
+  http_stream("get", request, timeout_ms, state, fold)
+}
+
+fn http_stream(
+  method: String,
+  request: request,
+  timeout_ms: Int,
+  state: state,
+  fold: fn(state, List(#(String, String)), BitArray) -> state,
+) -> Result(HttpAnswer(state), HttpFailure) {
+  use _ <- result.try(http_messages.start() |> result.replace_error(HttpBroken))
   let answers = process.new_subject()
   // The client writes to the mailbox of the reader, never to the one of the
   // caller, also when it is late.
@@ -318,13 +347,8 @@ pub fn http_post_stream(
   let monitor = process.monitor(reader)
   let sent =
     http_messages.httpc_request(
-      atom.create("post"),
-      #(
-        text(url),
-        http_messages.request_headers(headers),
-        text(content_type),
-        body,
-      ),
+      atom.create(method),
+      request,
       http_messages.request_options(timeout_ms),
       http_messages.client_options([
         #("sync", dynamic.bool(False)),

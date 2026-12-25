@@ -28,6 +28,7 @@ select
   t.name,
   t.prompt,
   coalesce(t.conversation, '') as conversation,
-  coalesce(l.event, '') as event
+  coalesce(l.event, '') as event,
+  coalesce(t.script, '') as script
 from looked l
 join triggers.trigger t on t.id = l.trigger_id;
