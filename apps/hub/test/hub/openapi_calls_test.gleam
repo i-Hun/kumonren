@@ -22,6 +22,7 @@ import hub/openapi_calls
 import hub/openapi_card_calls
 import hub/openapi_connection_calls
 import hub/openapi_conversation_calls
+import hub/openapi_dictation_calls
 import hub/openapi_event_calls
 import hub/openapi_file_calls
 import hub/openapi_key_calls
@@ -144,6 +145,7 @@ fn other_operation(of: Operation) -> Nil {
     | Put, "/api/v1/sessions/{name}/title"
     -> openapi_conversation_calls.personal(of, foreign)
     _, "/api/v1/agents" -> openapi_browser_session_calls.agents(of)
+    Post, "/api/v1/dictation" -> openapi_dictation_calls.dictation_operation(of)
     Get, "/api/v1/audit" -> openapi_audit_calls.audit_operation(of)
     Post, "/api/v1/sessions/{name}/messages" -> send_message(of)
     Get, "/api/v1/sessions/{name}" -> read_session(of)

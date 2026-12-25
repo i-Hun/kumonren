@@ -105,11 +105,16 @@ pub fn read(get: Get, secrets: List(String)) -> Result(Model, Problem) {
     timeout_seconds > model_seconds_maximum,
     Error(Invalid(timeout)),
   )
-  use provider <- result.try(provider_setting.read(
+  use #(provider, endpoint) <- result.try(provider_setting.read(
     get,
     secrets,
     timeout_seconds,
   ))
+  // A cached answer of one endpoint says nothing about another.
+  let route = case models.cacheable(route) {
+    True -> models.scoped(route, endpoint, 0)
+    False -> route
+  }
   use retry <- result.try(
     model_retry.policy(timeout_seconds)
     |> result.replace_error(Invalid(timeout)),

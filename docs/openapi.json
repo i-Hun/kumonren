@@ -60,7 +60,7 @@
       "get": {
         "summary": "Who is signed in, the form key of the session, and whether the person is an administrator.",
         "responses": {
-          "200": {"description": "The person.", "content": {"application/json": {"schema": {"type": "object", "required": ["person", "form_key", "administrator"], "properties": {"person": {"$ref": "#/components/schemas/Person"}, "form_key": {"type": ["string", "null"], "description": "For the header x-form-key. Null for the bearer token, which needs none."}, "administrator": {"type": "boolean", "description": "Whether they decide now who enters."}}, "additionalProperties": false}}}},
+          "200": {"description": "The person.", "content": {"application/json": {"schema": {"type": "object", "required": ["person", "form_key", "administrator"], "properties": {"person": {"$ref": "#/components/schemas/Person"}, "form_key": {"type": ["string", "null"], "description": "For the header x-form-key. Null for the bearer token, which needs none."}, "administrator": {"type": "boolean", "description": "Whether they decide now who enters."}, "dictation": {"type": "boolean", "description": "Whether POST /api/v1/dictation takes a recording here. Without it there is no button."}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "500": {"$ref": "#/components/responses/Failure"},
           "503": {"$ref": "#/components/responses/Unavailable"}
@@ -118,7 +118,7 @@
       "get": {
         "summary": "The teams whose agent the person may ask and the models they may choose. The personal agent is always there.",
         "responses": {
-          "200": {"description": "The teams and models.", "content": {"application/json": {"schema": {"type": "object", "required": ["model", "models", "profile", "teams", "mattermost", "company_sign_in"], "properties": {"mattermost": {"type": "boolean", "description": "A Mattermost or Slack account can be linked."}, "company_sign_in": {"type": "boolean", "description": "People sign in with their company."}, "model": {"type": "string", "description": "The primary model configured by the operator. It is not a default for a choice between models."}, "models": {"type": "array", "items": {"type": "string"}, "description": "The names the operator allows for a new conversation."}, "profile": {"type": "string", "enum": ["free", "guided"], "description": "The profile of model, not of the other names in models."}, "teams": {"type": "array", "items": {"type": "string"}}}, "additionalProperties": false}}}},
+          "200": {"description": "The teams and models.", "content": {"application/json": {"schema": {"type": "object", "required": ["model", "models", "profile", "teams", "autonomy", "mattermost", "company_sign_in"], "properties": {"autonomy": {"type": "string", "enum": ["full", "reversible", "read"], "description": "How much an agent does without asking: the setting of the installation."}, "mattermost": {"type": "boolean", "description": "A Mattermost or Slack account can be linked."}, "company_sign_in": {"type": "boolean", "description": "People sign in with their company."}, "model": {"type": "string", "description": "The primary model configured by the operator. It is not a default for a choice between models."}, "models": {"type": "array", "items": {"type": "string"}, "description": "The names the operator allows for a new conversation."}, "profile": {"type": "string", "enum": ["free", "guided"], "description": "The profile of model, not of the other names in models."}, "teams": {"type": "array", "items": {"type": "string"}}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "500": {"$ref": "#/components/responses/Failure"},
           "503": {"$ref": "#/components/responses/Unavailable"}
@@ -526,6 +526,24 @@
           "200": {"description": "The spend.", "content": {"application/json": {"schema": {"type": "object", "required": ["limit_micro", "settled_micro", "held_micro"], "properties": {"limit_micro": {"type": ["integer", "null"], "description": "Null while the operator has set no limit."}, "settled_micro": {"type": "integer"}, "held_micro": {"type": "integer", "description": "Held at the maximum for requests whose price is not known."}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/dictation": {
+      "post": {
+        "summary": "Write down a recording, for the person to send as a message themselves. The body is the recording: a WAV file with the plain header of 44 bytes, 16000 samples a second, mono, 16 bits, so at most five minutes. It goes to the transcription server of the company and is not kept, nor is its text. Its price, by the minute, counts for the person and their teams like a model request. Every request is paid anew, also a repeated one.",
+        "parameters": [{"$ref": "#/components/parameters/FormKey"}],
+        "requestBody": {"required": true, "x-max-body-bytes": 9600044, "content": {"audio/wav": {"schema": {"type": "string"}}}},
+        "responses": {
+          "200": {"description": "The text. It can be empty.", "content": {"application/json": {"schema": {"type": "object", "required": ["text"], "properties": {"text": {"type": "string"}}, "additionalProperties": false}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
+          "409": {"description": "no_dictation, limit_reached", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["no_dictation", "limit_reached"]}}, "additionalProperties": false}}}},
+          "413": {"description": "The recording is over 9600044 bytes or did not arrive whole. Nothing is sent.", "content": {"text/plain": {"schema": {"type": "string", "enum": ["Content too large"]}}}},
+          "422": {"description": "invalid_recording", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_recording"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "502": {"description": "transcription_failed", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["transcription_failed"]}}, "additionalProperties": false}}}},
           "503": {"$ref": "#/components/responses/Unavailable"}
         }
       }

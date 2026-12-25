@@ -15,8 +15,7 @@ pub type Permission {
   Released
 }
 
-/// Marks the request sent. A young send may still answer, so its refusal
-/// stands.
+/// Only an unsettled send can be abandoned. A young send may still answer.
 pub fn permit(
   meter: ports.Meter,
   policy: retry.Policy,
@@ -42,6 +41,7 @@ pub fn permit(
         | ports.TurnLimitReached
         | ports.TurnRequestsExhausted
         | ports.RequestIdReused
+        | ports.AlreadySettled
         | ports.MeterUnavailable
         | ports.MeterRefused(..) -> Error(error)
       }

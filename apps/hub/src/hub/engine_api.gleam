@@ -12,6 +12,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/context.{type Context} as hub
+import hub/handoff
 import hub/image_api
 import hub/model_choice
 import hub/model_record
@@ -21,10 +22,12 @@ import hub/reply_text
 import hub/session_summary
 import hub/split_guard
 import hub/turn_access
+import hub/turn_summary
 import identity
 import mcp_hub
 import models
 import sessions
+import usage
 import wisp.{type Request, type Response}
 
 /// One paid model request. `input` is the JSON text of `messages` and `tools`,
@@ -73,13 +76,48 @@ pub fn model_call(
       })
       let id = turn_id <> "/" <> key
       use provider <- configured(context.provider)
-      case call {
-        SessionSummary(bytes) -> {
+      let route = handoff.route(context, grant)
+      case call, key {
+        SessionSummary(bytes), _ -> {
           use input, publish <- session_summary.run(context, grant, key, bytes)
-          use output, _ <- ask(context, provider, grant, id, input, None)
+          use output, _ <- ask(
+            context,
+            provider,
+            grant,
+            id,
+            input,
+            None,
+            route,
+            "session",
+          )
           publish(output)
         }
-        ModelInput(input, visibility) -> {
+        ModelInput(_, _), "handoff-" <> _ ->
+          reply.problem("invalid_idempotency_key", 422)
+        ModelInput(input, _), "summary-" <> _ -> {
+          use attempt, body, scoped, publish <- turn_summary.run(
+            context,
+            grant,
+            key,
+            input,
+          )
+          let kind = case attempt == key {
+            True -> "selected"
+            False -> "warm"
+          }
+          use output, _ <- ask(
+            context,
+            provider,
+            grant,
+            turn_id <> "/" <> attempt,
+            body,
+            None,
+            scoped,
+            kind,
+          )
+          publish(output)
+        }
+        ModelInput(input, visibility), _ -> {
           let show = case visibility == Shown && reply_text.may_show(grant) {
             True ->
               Some(fn(request_id, text) {
@@ -88,7 +126,16 @@ pub fn model_call(
               })
             False -> None
           }
-          use output, cost <- ask(context, provider, grant, id, input, show)
+          use output, cost <- ask(
+            context,
+            provider,
+            grant,
+            id,
+            input,
+            show,
+            route,
+            "",
+          )
           reply.ok([#("output", json.string(output)), cost], 200)
         }
       }
@@ -124,6 +171,8 @@ fn ask(
   request_id: String,
   input: String,
   show: Option(fn(String, String) -> Result(Nil, models.NotShown)),
+  route: models.Route,
+  summary: String,
   respond: fn(String, #(String, json.Json)) -> Response,
 ) -> Response {
   // The requests of an executor count against the limits of the lead's turn.
@@ -135,7 +184,7 @@ fn ask(
       provider,
       context.retry,
       context.timer,
-      context.route,
+      route,
       request_id:,
       turn_id: allowance.turn_id,
       account: hub.account,
@@ -148,6 +197,10 @@ fn ask(
       show:,
       go_on: fn() { turn_access.still_holds(context, grant) },
     )
+  case summary {
+    "" -> Nil
+    kind -> report(context, allowance.turn_id, request_id, kind)
+  }
   case completion {
     Error(refusal) -> refused_call.response(context, grant, refusal)
     // Another model than the allowed one answered: the turn fails (ADR-0030).
@@ -176,7 +229,38 @@ fn ask(
             "model request repeated after: " <> string.join(retries, ", "),
           )
       }
-      respond(output, reply.billed(billing))
+      let settled = case billing {
+        models.Charged(_) -> True
+        models.Held(..) -> False
+      }
+      case summary != "" && { save_failure != None || !settled } {
+        True -> reply.problem("summary_unsettled", 503)
+        False -> respond(output, reply.billed(billing))
+      }
+    }
+  }
+}
+
+/// Only settled amounts are costs. A held attempt has no invented price
+/// or cache hit. Stable request ids also identify replays in the log.
+fn report(ctx: Context, turn: String, id: String, kind: String) -> Nil {
+  case usage.attempts(ctx.db, turn, id) {
+    Error(_) -> wisp.log_error("summary attempt journal unavailable")
+    Ok(attempts) -> {
+      let report =
+        json.array(attempts, fn(attempt) {
+          json.object([
+            #("request_id", json.string(attempt.request_id)),
+            #("path", json.string(kind)),
+            #("latency_ms", json.nullable(attempt.latency_ms, json.int)),
+            #(
+              "cached_input_tokens",
+              json.nullable(attempt.cached_input_tokens, json.int),
+            ),
+            #("settled_micro", json.nullable(attempt.cost_micro, json.int)),
+          ])
+        })
+      wisp.log_info("compaction " <> json.to_string(report))
     }
   }
 }

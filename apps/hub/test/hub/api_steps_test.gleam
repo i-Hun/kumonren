@@ -209,6 +209,6 @@ pub fn the_api_tells_which_agents_a_person_may_ask_test() -> Nil {
   let request = api_session_support.ask(newcomer, Get, "/api/v1/agents")
   assert string.ends_with(
     openapi_calls.expect(company, of, 200, request).1,
-    "\"teams\":[],\"mattermost\":false,\"company_sign_in\":true}",
+    "\"teams\":[],\"autonomy\":\"read\",\"mattermost\":false,\"company_sign_in\":true}",
   )
 }
