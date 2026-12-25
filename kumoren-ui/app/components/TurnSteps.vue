@@ -44,16 +44,27 @@ const icons = {
   approval: 'i-lucide-user-check',
 }
 
-/** The step that goes on turns, a held one has the hand, an unknown outcome is red. */
-function sign(step: Step): { icon: string; class: string } {
+/** The person has to answer now, and not to wait for the next look. */
+const asking = computed(() => turn.state === 'waiting' && !turn.looks_again_at)
+/** The request that has no answer yet: the last of the approvals, if it asks. */
+const open = computed(() => {
+  const last = turn.steps.findLastIndex((step) => step.kind === 'approval')
+  const step = turn.steps[last]
+  const asks = step?.kind === 'approval' && step.event === 'asked'
+  return turn.state === 'waiting' && turn.approval && asks ? last : -1
+})
+
+/** The step that goes on turns, what waits for the person has the hand, an unknown outcome is red. */
+function sign(step: Step, index: number): { icon: string; class: string } {
   if (step.kind === 'model_call' || step.kind === 'tool_call') {
-    if (step.outcome === 'held') return { icon: 'i-lucide-hand', class: 'text-error' }
+    if (step.outcome === 'held' && asking.value)
+      return { icon: 'i-lucide-hand', class: 'text-error' }
     if (step.outcome === 'unknown') return { icon: 'i-lucide-circle-alert', class: 'text-error' }
     if (turn.state === 'running' && (step.outcome === 'not_yet' || step.outcome === 'started')) {
       return { icon: 'i-lucide-loader-circle', class: 'text-lead motion-safe:animate-spin' }
     }
   }
-  if (step.kind === 'approval' && step.event === 'asked' && turn.state === 'waiting') {
+  if (index === open.value && asking.value) {
     return { icon: 'i-lucide-hand', class: 'text-error' }
   }
   return { icon: icons[step.kind], class: 'text-muted' }
@@ -86,7 +97,11 @@ function sign(step: Step): { icon: string; class: string } {
           class="absolute top-6 -bottom-1 left-2.5 w-px bg-accented"
           aria-hidden="true"
         />
-        <UIcon :name="sign(step).icon" class="mt-0.5 size-4.5" :class="sign(step).class" />
+        <UIcon
+          :name="sign(step, index).icon"
+          class="mt-0.5 size-4.5"
+          :class="sign(step, index).class"
+        />
         <template v-if="step.kind === 'model_call'">
           <span class="wrap-anywhere">
             <span class="text-muted">Model call:</span>{{ ' '

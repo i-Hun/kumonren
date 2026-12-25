@@ -10,7 +10,12 @@ async function signOut() {
   const ended = await session.signOut()
   leaving.value = false
   if (!ended.ok && ended.status !== 401) {
-    toast.add({ title: 'You are still signed in', description: problemText(ended), color: 'error' })
+    toast.add({
+      title: 'You are still signed in',
+      description: problemText(ended),
+      color: 'error',
+      icon: 'i-lucide-circle-alert',
+    })
   }
 }
 

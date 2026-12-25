@@ -86,3 +86,26 @@ describe.each([false, true])('any main color, dark: %s', (dark) => {
     expect(bad.slice(0, 10)).toEqual([])
   })
 })
+
+/** A selection is the main color, let through, on each of the grounds. */
+describe.each([false, true])('selected text, dark: %s', (dark) => {
+  const rule = /::selection \{([^}]*)\}/.exec(css)![1]!
+
+  it('can be read with any main color', () => {
+    expect(rule).toContain('color: var(--ui-text-highlighted);')
+    const part = Number(/var\(--lead\) (\d+)%/.exec(rule)![1]) / 100
+    const bad = mains.filter((main) => {
+      const tokens = palette(main, dark)
+      return ['--ui-bg', '--desk', '--ui-bg-elevated', '--selected'].some((ground) => {
+        const under = mix(tokens['--lead']!, tokens[ground]!, part)
+        return contrast(tokens['--ui-text-highlighted']!, under) < 4.5
+      })
+    })
+    expect(bad.slice(0, 10)).toEqual([])
+  })
+})
+
+// The fill itself: `--lead-ink` has at least 4.5 on the sheet, as tested above.
+it.each(['checkbox', 'radioGroup'])('fills a checked %s with the ink', (name) => {
+  expect(config).toMatch(new RegExp(`\\n    ${name}: \\{[^\\n]*(\\n {6,}[^\\n]*)*bg-lead`))
+})

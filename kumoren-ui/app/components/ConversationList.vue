@@ -89,7 +89,10 @@ async function showOlder(event: Event) {
       role="status"
       class="grid justify-items-start gap-1 px-4 py-3"
     >
-      <p class="text-sm text-error">{{ conversations.problem }}</p>
+      <p class="text-sm text-error">
+        <UIcon name="i-lucide-circle-alert" class="mr-1.5 inline-block size-4 align-text-bottom" />
+        {{ conversations.problem }}
+      </p>
       <UButton
         color="neutral"
         variant="link"

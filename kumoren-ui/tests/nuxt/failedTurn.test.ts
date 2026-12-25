@@ -45,7 +45,16 @@ it('alerts for a turn that fails while the page is open', async () => {
 it('marks the request that waits with the hand, in the list of steps', async () => {
   const steps = [{ kind: 'approval' as const, event: 'asked' as const, tool: 'send', person: null }]
   const hand = async (state: 'waiting' | 'done') => {
-    const shown = await mountSuspended(TurnSteps, { props: { turn: turn({ state, steps }) } })
+    const approval = {
+      id: 'a',
+      tool: 'send',
+      arguments: '{}',
+      action_digest: 'd',
+      expires_at: '2026-12-25T15:00:00Z',
+      earlier_outcome_unknown: false,
+    }
+    const props = { turn: turn({ state, steps, approval }) }
+    const shown = await mountSuspended(TurnSteps, { props })
     return shown.find('li .text-error').exists()
   }
   expect(await hand('waiting')).toBe(true)

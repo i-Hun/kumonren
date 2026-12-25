@@ -40,7 +40,8 @@ test('a message gets a reply that grows while it is written', async ({ page }) =
   // The steps, the model and the money of the turn.
   await page.getByText('1 step, $0.00011').click()
   await expect(page.getByText('Model call: synthetic-model')).toBeVisible()
-  await expect(page.getByText('synthetic-model', { exact: true })).toBeVisible()
+  const header = page.getByRole('main').locator('header')
+  await expect(header.getByText('synthetic-model', { exact: true })).toBeVisible()
   await expect(page.getByTitle('Cost of the conversation')).toHaveText('$0.00011')
   await expect(page.getByText('Profile: guided')).toBeVisible()
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Cost, Turn } from '~/types/chat'
 import { costText } from '~/utils/money'
-import { clock, doingNow } from '~/utils/turnState'
+import { doingNow, until } from '~/utils/turnState'
 
 const { turn = null, connected = true } = defineProps<{
   turn?: Turn | null
@@ -23,7 +23,7 @@ const asking = computed(() => turn?.state === 'waiting' && !turn.looks_again_at)
 const doing = computed(() => {
   if (turn?.state === 'running') return doingNow(turn)
   if (turn?.state === 'waiting' && turn.approval) {
-    return `${turn.approval.tool}, until ${clock(turn.approval.expires_at)}`
+    return `${turn.approval.tool}, until ${until(turn.approval.expires_at)}`
   }
   return ''
 })

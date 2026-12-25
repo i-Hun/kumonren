@@ -39,3 +39,10 @@ export function doingNow(turn: Turn): string {
   if (step?.kind === 'tool_call') return `${step.name}, ${done}`
   return done
 }
+
+/** The end of a wait: the time of day, with the date if that is another day. */
+export function until(time: string, now = new Date()): string {
+  const end = new Date(time)
+  if (end.toDateString() === now.toDateString()) return clock(time)
+  return end.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+}

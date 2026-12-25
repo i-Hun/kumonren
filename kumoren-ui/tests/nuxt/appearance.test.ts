@@ -1,6 +1,6 @@
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
-import { beforeEach, expect, it } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 import Appearance from '~/pages/appearance.vue'
 import { colorKey, readColor } from '~/utils/look'
 import { palette } from '~/utils/palette'
@@ -20,6 +20,8 @@ it('sets every variable of a chosen color, saves it and reads it again', async (
     expect(document.documentElement.style.getPropertyValue(name), name).toBe(value)
   }
   expect(readColor()).toBe('#0b7a75')
+  // Another name of the key would lose every saved choice.
+  expect(localStorage.getItem('main-color')).toBe('#0b7a75')
   page.unmount()
 })
 
@@ -48,4 +50,19 @@ it('follows another tab', async () => {
   window.dispatchEvent(new StorageEvent('storage', { key: colorKey }))
   await flushPromises()
   expect(lead()).toBe('#6d43d9')
+})
+
+it('saves nothing when it only follows', async () => {
+  localStorage.setItem(colorKey, '#0b7a75')
+  const save = vi.spyOn(localStorage, 'setItem')
+  window.dispatchEvent(new StorageEvent('storage', { key: colorKey }))
+  await flushPromises()
+  expect(lead()).toBe('#0b7a75')
+  expect(save).not.toHaveBeenCalled()
+
+  localStorage.clear()
+  window.dispatchEvent(new StorageEvent('storage', { key: null }))
+  await flushPromises()
+  expect(localStorage.getItem(colorKey)).toBeNull()
+  save.mockRestore()
 })

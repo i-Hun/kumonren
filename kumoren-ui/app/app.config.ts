@@ -42,6 +42,11 @@ export default defineAppConfig({
     // At the radius of a button the small square would look like a radio button.
     checkbox: {
       slots: { base: 'rounded-xs' },
+      // `--lead` of a pale main color can hardly be seen on the sheet; its ink can.
+      variants: { color: { primary: { indicator: 'bg-lead text-(--ui-bg)' } } },
+    },
+    radioGroup: {
+      variants: { color: { primary: { indicator: 'bg-lead' } } },
     },
     chatPrompt: {
       slots: { root: 'before:hidden' },

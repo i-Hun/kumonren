@@ -15,8 +15,9 @@ export default defineNuxtPlugin(() => {
     },
     { immediate: true, flush: 'sync' },
   )
-  // The other tabs follow.
+  // The other tabs follow. What they have saved is not written back.
+  const kept = useState<string>('main-color')
   window.addEventListener('storage', ({ key }: StorageEvent) => {
-    if (key === colorKey || key === null) color.value = readColor()
+    if (key === colorKey || key === null) kept.value = readColor()
   })
 })

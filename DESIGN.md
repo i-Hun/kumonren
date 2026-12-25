@@ -91,7 +91,7 @@ Content stands at the left: `max-w-column` (800 px) for a page, `max-w-talk`
 | Open page in the menu | a sheet of its own, the icon in `text-lead` |
 | Works | the turning circle in `text-lead` |
 | Waits for the person | the red hand and words |
-| Off | 45 % of the opacity |
+| Off | 45 % opacity, for buttons |
 | Loading | "Loading…" in muted text |
 
 With `prefers-reduced-motion` nothing turns.
@@ -102,7 +102,7 @@ Take one from Nuxt UI first. Change its look in `app.config.ts`, not on a page.
 
 - `ScrollPage`: a page with its name. `PageSection`: a part of it with a heading.
 - `FaceMark`: the round mark of an agent or a person. Its name decides its color.
-- `ErrorNote`: every error; `quiet` when it was there before the page opened.
+- `ErrorNote`: every error; `quiet` when it is not news.
 - `AskingPanel`: every request to the person. `StatusLine`: what the agent does now.
 - `BrandMark`: the dragon as a nine; `large` from 48 px up.
 - `UButton`: solid for the one main action, `color="neutral" variant="outline"` for others.
