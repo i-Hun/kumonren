@@ -27,6 +27,7 @@ pub type Waiting {
     conversation: Option(String),
     /// What another program sent, none for a run of a time.
     event: Option(String),
+    script: Option(String),
   )
 }
 
@@ -53,6 +54,7 @@ pub fn waiting(db: pog.Connection) -> Result(List(Waiting), storage.Failure) {
     prompt: row.prompt,
     conversation: given(row.conversation),
     event: given(row.event),
+    script: given(row.script),
   )
 }
 
@@ -84,6 +86,33 @@ pub fn history(
     note: row.note,
     conversation: row.conversation,
   )
+}
+
+pub fn bind(
+  db: pog.Connection,
+  trigger_id: String,
+  slot: Int,
+  session_id: String,
+  message: String,
+) -> Result(Nil, storage.Failure) {
+  sql.bind_run(db, trigger_id, slot, session_id, message)
+  |> result.replace(Nil)
+  |> result.map_error(storage.failure)
+}
+
+/// Each message with its script.
+pub fn scripts(
+  db: pog.Connection,
+  session_id: String,
+) -> Result(List(#(String, String)), storage.Failure) {
+  use returned <- result.map(
+    sql.scripts_of(db, session_id) |> result.map_error(storage.failure),
+  )
+  use row <- list.filter_map(returned.rows)
+  case row.script {
+    Some(script) -> Ok(#(row.message, script))
+    None -> Error(Nil)
+  }
 }
 
 pub fn drop_old(

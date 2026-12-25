@@ -3,7 +3,7 @@
 Status: proposed 2026-12-25, together with its code. Builds on [ADR-0022](0022-background-start-check-and-revocation.md) and [ADR-0054](0054-rights-of-a-person.md). Part of [#135](https://github.com/i-Hun/kumonren/issues/135).
 
 ## Context
-A person wants a report every morning, one job tonight, or an answer to each alarm of another program. Nobody is there to send the message.
+A report every morning or an answer to each alarm: nobody is there to send the message.
 
 ## Decision
 1. **A trigger is a prompt and what starts it:** one instant, a cron expression with an IANA zone, or an event of another program. It belongs to the person who made it, for their own agent or that of a team of theirs.
@@ -25,25 +25,22 @@ A program sends `POST /hooks/{id}` with up to 100,000 bytes of text. Each trigge
 
 An event is taken once. `standard` names it by its `webhook-id`; the others by the digest of the body, because nothing else is proved, so two equal bodies within 30 days are one event. The body goes into the message after the prompt, marked as data: it gives no right. At most 100 events of one trigger wait; then the answer is 429.
 
+## Scripts
+A trigger may carry a command. The engine runs it in the sandbox of the turn before the model, for at most five minutes. If it ends with 0, its output is the answer and no model is called; otherwise, or if it cannot run, the model reads what it printed after the prompt. So an agent wakes only for a difference, and a quiet run costs nothing. It may run again when an engine dies during it, so it should only look. A message that a working turn takes in is not run first: that agent sees the command in the message.
+
 ## Parts
 `packages/triggers` keeps triggers and runs, and `hub/trigger_loop` sends the messages every two seconds. A person has at most 100 that can still start. Runs are kept for 30 days.
 
-```sh
-curl https://kumonren.example/api/v1/triggers \
-  -H "authorization: Bearer $KUMONREN_TOKEN" \
-  -H "content-type: application/json" \
-  -d '{"name": "Orders", "prompt": "Which orders are late?",
-       "cron": "0 8 * * MON-FRI", "zone": "Europe/Berlin"}'
-```
 
-A day of the month and a day of the week that are both given must both match. The expressions are read by Oban, which the queue already brings.
+A day of the month and a day of the week in an expression must both match. Oban, which the queue brings, reads it. The API is `/api/v1/triggers` ([description](../openapi.json)).
 
 ## Not yet
-In the next changes of #135: a script that runs without a model and wakes the agent only on a difference, and the page in the web UI. The agent has no tool to make a trigger.
+The page in the web UI waits for its redesign (#381). The agent has no tool to make a trigger.
 
 ## Alternatives
-- **Cron of Oban.** One leader asks, and the schedules would live in Elixir ([ADR-0044](0044-gleam-core-elixir-packages.md)).
-- **A job of the queue for each next time.** A change or a pause would have to find and remove it; a row with the next time is changed in place.
-- **A turn of its own kind.** The message of a person already has rights, budgets, history, Stop and notifications.
-- **A check for each known service.** Three checks that are settings cover them without naming one.
-- **Stored secrets.** A copy of the database would hold what starts work.
+- **Cron of Oban:** schedules would live in Elixir ([ADR-0044](0044-gleam-core-elixir-packages.md)).
+- **A job for each next time.** A change would have to find and remove it.
+- **A turn of its own kind.** A message already has rights, budgets, history and Stop.
+- **The hub runs the script:** a second path to the sandbox.
+- **A check for each known service:** three settings cover them.
+- **Stored secrets:** a copy of the database could start work.

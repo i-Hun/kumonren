@@ -1,0 +1,113 @@
+//// The script of a trigger runs before the model (ADR-0094). A script that ends
+//// with 0 is the whole turn; any other calls the model with what it printed.
+
+import agent_loop
+import engine/fake_sandbox.{Now}
+import engine/hub_client.{type Call}
+import engine/launcher
+import engine/personal_script
+import engine/turn
+import gleam/erlang/process
+import gleam/option.{None, Some}
+import gleam/string
+
+pub fn a_script_that_ends_with_0_calls_no_model_test() -> Nil {
+  let #(seen, finished, asked) = run_of(printed("all fine", exit_code: 0))
+  assert seen == ["check-disk", "finish"]
+  assert asked == []
+  assert string.contains(finished, "all fine")
+}
+
+pub fn another_end_calls_the_model_with_the_output_test() -> Nil {
+  let #(seen, _, asked) = run_of(printed("disk is full", exit_code: 2))
+  assert seen == ["check-disk", "model-1", "finish"]
+  let assert [request] = asked
+  assert string.contains(request, "The script ended with 2")
+  assert string.contains(request, "disk is full")
+}
+
+pub fn a_script_that_cannot_run_is_no_sign_that_all_is_well_test() -> Nil {
+  let #(seen, _, asked) = run_of(Error(agent_loop.sandbox_unavailable))
+  assert seen == ["check-disk", "model-1", "finish"]
+  let assert [request] = asked
+  assert string.contains(request, "The script could not be run.")
+}
+
+pub fn a_turn_without_a_sandbox_tells_the_model_so_test() -> Nil {
+  let #(seen, _, asked) =
+    ran(
+      hub_client.Turn(..scripted(), sandbox: None),
+      printed("never", exit_code: 0),
+    )
+  assert seen == ["model-1", "finish"]
+  let assert [request] = asked
+  assert string.contains(request, "there is no sandbox")
+}
+
+fn printed(text: String, exit_code exit_code: Int) -> fake_sandbox.Outcome {
+  Ok(agent_loop.sandbox_output(
+    text:,
+    exit_code:,
+    ending: agent_loop.exited,
+    extent: agent_loop.whole,
+  ))
+}
+
+fn scripted() -> hub_client.Turn {
+  hub_client.Turn(
+    ..personal_script.claimed,
+    script: Some(hub_client.Check("check-disk", 300)),
+  )
+}
+
+fn run_of(
+  outcome: fake_sandbox.Outcome,
+) -> #(List(String), String, List(String)) {
+  ran(scripted(), outcome)
+}
+
+/// What happened, the body of `finish` and the requests to the model.
+fn ran(
+  claimed: hub_client.Turn,
+  outcome: fake_sandbox.Outcome,
+) -> #(List(String), String, List(String)) {
+  let seen = process.new_subject()
+  let bodies = process.new_subject()
+  let requests = process.new_subject()
+  let fake =
+    fake_sandbox.start(in: launcher.Running, seen:, answer: fn(_) {
+      Now(outcome)
+    })
+  let send =
+    personal_script.hub(
+      seen,
+      model: fn(call) {
+        process.send(requests, call.body)
+        personal_script.says("Done")
+      },
+      renew: fn() { personal_script.renewed },
+    )
+  let send = fn(call: Call) {
+    case call.key {
+      "finish" -> process.send(bodies, call.body)
+      _ -> Nil
+    }
+    send(call)
+  }
+  assert turn.run_with(
+      send,
+      fn(_) { fake.launcher },
+      claimed,
+      model_pause_ms: 0,
+      stop_limit_ms: 5000,
+      steer_policy: agent_loop.skip_batches,
+      draining: fn() { False },
+    )
+    == turn.Answered
+  let assert [finished] = personal_script.received(bodies)
+  #(
+    personal_script.received(seen),
+    finished,
+    personal_script.received(requests),
+  )
+}

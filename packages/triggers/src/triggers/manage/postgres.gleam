@@ -21,6 +21,7 @@ pub type Stored {
     /// None when nothing is left to start.
     next_at: Option(Int),
     paused: Bool,
+    script: Option(String),
   )
 }
 
@@ -52,6 +53,7 @@ pub fn list(
     plan:,
     next_at:,
     paused: row.paused,
+    script: given(row.script),
   )
 }
 

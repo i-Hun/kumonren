@@ -27,18 +27,19 @@ pub fn add_trigger(
   arg_11: String,
   arg_12: String,
   arg_13: String,
+  arg_14: String,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- A new trigger. An empty text stands for none, and a time of 0 for no time.
 insert into triggers.trigger (
   id, person_id, team, name, prompt, conversation, cron, zone, next_at, next_wall,
-  check_kind, check_header, salt
+  check_kind, check_header, salt, script
 )
 values (
   $1, $2, nullif($3, ''), $4, $5, nullif($6, ''), nullif($7, ''),
   nullif($8, ''), to_timestamp(nullif($9::bigint, 0)), nullif($10::bigint, 0),
-  nullif($11, ''), nullif($12, ''), nullif($13, '')
+  nullif($11, ''), nullif($12, ''), nullif($13, ''), nullif($14, '')
 );
 "
   |> pog.query
@@ -55,6 +56,7 @@ values (
   |> pog.parameter(pog.text(arg_11))
   |> pog.parameter(pog.text(arg_12))
   |> pog.parameter(pog.text(arg_13))
+  |> pog.parameter(pog.text(arg_14))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

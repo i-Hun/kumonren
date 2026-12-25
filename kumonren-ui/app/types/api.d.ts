@@ -3246,6 +3246,7 @@ export interface paths {
                                 /** @description Null when nothing is left to start. */
                                 next_at: string | null;
                                 paused: boolean;
+                                script: string | null;
                                 cron?: string;
                                 zone?: string;
                                 event?: {
@@ -3286,6 +3287,8 @@ export interface paths {
                         team?: string | null;
                         /** @description A conversation that is there and hears each run. Without it each run begins a new one. */
                         conversation?: string | null;
+                        /** @description A command of up to 4000 characters that runs in a sandbox before the model. The model is called only when it does not end with 0. */
+                        script?: string | null;
                         /** @description One time, RFC 3339. Give this, cron or event. */
                         at?: string | null;
                         /** @description Events of another program, checked with the secret of the answer. */
@@ -3348,7 +3351,7 @@ export interface paths {
                 };
                 413: components["responses"]["TooLarge"];
                 415: components["responses"]["UnsupportedType"];
-                /** @description invalid_body, invalid_name, invalid_prompt, invalid_time, invalid_expression, unknown_zone, never_starts, invalid_event, invalid_header */
+                /** @description invalid_body, invalid_name, invalid_prompt, invalid_time, invalid_expression, unknown_zone, never_starts, invalid_event, invalid_header, invalid_script */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -3356,7 +3359,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "invalid_body" | "invalid_name" | "invalid_prompt" | "invalid_time" | "invalid_expression" | "unknown_zone" | "never_starts" | "invalid_event" | "invalid_header";
+                            error: "invalid_body" | "invalid_name" | "invalid_prompt" | "invalid_time" | "invalid_expression" | "unknown_zone" | "never_starts" | "invalid_event" | "invalid_header" | "invalid_script";
                         };
                     };
                 };

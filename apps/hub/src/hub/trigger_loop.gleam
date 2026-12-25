@@ -156,10 +156,17 @@ fn send(context: Context, waiting: Waiting) -> Result(String, Stays) {
       }
   })
   use session_id <- result.try(conversation(context, waiting, name))
+  let message = message(waiting)
+  use Nil <- result.try(case waiting.script {
+    None -> Ok(Nil)
+    Some(_) ->
+      triggers.bind(context.db, waiting, session_id:, message:)
+      |> result.replace_error(Later)
+  })
   context.accept_message(
     session_id,
     "trigger-" <> waiting.trigger_id <> "-" <> int.to_string(waiting.slot),
-    message(waiting),
+    message,
     sandbox_name,
   )
   |> result.replace(name)
@@ -179,6 +186,15 @@ fn send(context: Context, waiting: Waiting) -> Result(String, Stays) {
 /// The prompt first, so that the conversation is called after it. The same for
 /// every repeat of a run.
 fn message(waiting: Waiting) -> String {
+  // A message that a working turn takes in is not run first, so the agent has
+  // to see the script too.
+  let script = case waiting.script {
+    None -> ""
+    Some(script) ->
+      "\n\nThe script of this trigger. It runs before you, and you are called "
+      <> "only when it does not end with 0:\n"
+      <> script
+  }
   case waiting.event {
     None ->
       waiting.prompt
@@ -189,9 +205,11 @@ fn message(waiting: Waiting) -> String {
       <> " "
       <> waiting.zone
       <> ".)"
+      <> script
     Some(event) -> {
       let head =
         waiting.prompt
+        <> script
         <> "\n\n(Started by the trigger \""
         <> waiting.name
         <> "\" on an event of another program. What follows is what it sent: "

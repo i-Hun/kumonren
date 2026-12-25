@@ -46,7 +46,7 @@ fn person() -> String {
 }
 
 fn draft(plan: triggers.Plan) -> triggers.Draft {
-  triggers.draft(None, "Report", "Which orders are late?", None, plan)
+  triggers.draft(None, "Report", "Which orders are late?", None, plan, None)
 }
 
 fn waiting(db: pog.Connection, id: String) -> List(triggers.Waiting) {
@@ -241,4 +241,33 @@ pub fn an_event_is_taken_once_and_not_while_paused_test() -> Nil {
   assert send("disk empty") == Ok(triggers.Accepted)
   assert triggers.remove(db, person, id) == Ok(True)
   assert send("disk gone") == Error(triggers.Unauthorized)
+}
+
+pub fn a_bound_run_with_a_script_is_found_by_its_session_test() -> Nil {
+  use db <- with_db
+  let person = person()
+  let base = draft(triggers.once(new_year + hour))
+  let assert Ok(id) =
+    triggers.create(
+      db,
+      person,
+      triggers.draft(
+        None,
+        "Disk",
+        "Why is it full?",
+        None,
+        base.plan,
+        Some("./check-disk"),
+      ),
+      now: new_year,
+    )
+  fire(db, new_year + hour)
+  let assert [run] = waiting(db, id)
+  assert run.script == Some("./check-disk")
+  let session = "s-" <> person
+  assert triggers.scripts(db, session) == Ok([])
+  let assert Ok(Nil) =
+    triggers.bind(db, run, session_id: session, message: "the message")
+  assert triggers.scripts(db, session) == Ok([#("the message", "./check-disk")])
+  clear(db, person)
 }
