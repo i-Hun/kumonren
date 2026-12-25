@@ -2,6 +2,8 @@
 
 import gleam/bit_array
 import gleam/crypto
+import gleam/int
+import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import gleam/uri
@@ -119,4 +121,44 @@ pub fn hub_of(ctx: Context, provider: people.Provider) -> Context {
       service: people.MayStart,
     ),
   )
+}
+
+/// Makes this member of the team its lead.
+pub fn lead(
+  db: pog.Connection,
+  admin: String,
+  team: String,
+  member: String,
+) -> Nil {
+  let store = rights.postgres(db)
+  let scope = "team/" <> team
+  let assert Ok(changes) = rights.list_roles(store, scope:, person: admin)
+  let seen =
+    list.fold(changes, 0, fn(seen, change) {
+      case change.member == member {
+        True -> int.max(seen, change.number)
+        False -> seen
+      }
+    })
+  let role = Some(rights.Lead)
+  let assert Ok(_) =
+    rights.change_role(store, scope:, member:, role:, seen:, person: admin)
+  Nil
+}
+
+/// Runs with the local user as the administrator in place of this one.
+pub fn local_administrator(
+  db: pog.Connection,
+  admin: String,
+  run: fn() -> Nil,
+) -> Nil {
+  let store = rights.postgres(db)
+  let assert Ok(Nil) =
+    rights.remove_person(store, member: admin, by: "installation")
+  let local = people.local_user.id
+  let assert Ok(_) = rights.first_administrator(store, person: local)
+  run()
+  let assert Ok(Nil) =
+    rights.remove_person(store, member: local, by: "installation")
+  Nil
 }
