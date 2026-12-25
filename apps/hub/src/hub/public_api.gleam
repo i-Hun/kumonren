@@ -27,6 +27,7 @@ import hub/people_api
 import hub/skill_access_api
 import hub/skill_proposals_api
 import hub/skills_api
+import hub/spend_api
 import hub/tasks_api
 import hub/team_board_api
 import hub/teams_api
@@ -125,6 +126,7 @@ pub fn routes() -> List(Route) {
       Answer(webhook_api.turn_off),
     ),
     Route(Get, ["board"], Answer(tasks_api.board)),
+    Route(Get, ["spend"], Answer(spend_api.mine)),
     Route(Post, ["dictation"], Answer(dictation_api.transcribe)),
     Route(Post, ["login", "accounts"], WithoutSession(connect_accounts.advance)),
     Route(Get, ["connections"], Answer(connections_api.index)),

@@ -39,6 +39,11 @@ pub fn session(request: HttpRequest(body), ctx: Context) -> Option(String) {
   |> option.from_result
 }
 
+/// What the session cookie holds for this secret, as `session` reads it.
+pub fn value(secret: String) -> String {
+  bit_array.base64_encode(<<secret:utf8>>, False)
+}
+
 /// Signs the browser in: `secret` is all that it needs from now on.
 pub fn keep_session(
   response: Response,
