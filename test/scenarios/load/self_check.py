@@ -100,6 +100,7 @@ async def check_provider():
 async def check_people(files):
     """openssl accepts what we sign, over TLS and with the right name only."""
     certificates(files)
+    same((files / "ca.crt").stat().st_mode & 4, 4, "hub can read the test CA")
     provider = peers.People(files / "signing.json", "https://people.test:8443")
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.load_cert_chain(files / "server.crt", files / "server.key")

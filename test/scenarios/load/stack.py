@@ -82,8 +82,9 @@ def certificates(files):
     names = ("version", "n", "e", "d", "p", "q", "dp", "dq", "qinv")
     (files / "signing.json").write_text(json.dumps(
         {name: number.decode() for name, number in zip(names, numbers, strict=True)}))
-    # The peers run as another user. The keys die with this run.
-    for name in ("server.key", "signing.json"):
+    (files / "signing.json").chmod(0o600)
+    # The hub runs as another user, even when the caller sets umask 077.
+    for name in ("ca.crt", "server.crt"):
         (files / name).chmod(0o644)
 
 
