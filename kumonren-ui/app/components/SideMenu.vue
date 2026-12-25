@@ -49,7 +49,7 @@ const pages = computed(() =>
     { label: 'Keys for programs', icon: 'i-lucide-key-round', to: '/keys', exact: true },
     { label: 'Your accounts', icon: 'i-lucide-plug', to: '/connections', exact: true },
     ...(agents.value?.mattermost
-      ? [{ label: 'Mattermost', icon: 'i-lucide-link', to: '/mattermost' }]
+      ? [{ label: agents.value.chat ?? 'Chat', icon: 'i-lucide-link', to: '/mattermost' }]
       : []),
     ...(agents.value?.company_sign_in
       ? [{ label: 'Work while you are away', icon: 'i-lucide-moon', to: '/background' }]
