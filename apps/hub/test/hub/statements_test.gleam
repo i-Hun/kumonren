@@ -57,8 +57,9 @@ pub fn a_request_of_an_engine_costs_no_more_statements_than_before_test() -> Nil
   // The person's right (2), whose key pays (1), that key (1), whether a part of
   // a split may go on (1) and the claim (1).
   assert cost("renew", "r", []) == 6
-  // The right, the key, the locked claim and the messages in one transaction.
-  assert cost("steering", "s", []) == 9
+  // The right, the key, the allowance of the turn (1), the locked claim and the
+  // messages in one transaction.
+  assert cost("steering", "s", []) == 10
   assert cost("events", "e-1", events(["hello"])) == 7
   // Each further event is one read and one write.
   assert cost("events", "e-2", events(["a", "b", "c"])) == 11

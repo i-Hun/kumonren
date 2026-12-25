@@ -533,7 +533,7 @@ pub fn reclaim_recovers_the_paid_handoff_before_admitting_steering_test() -> Nil
   let assert Ok(before) = history.read_history(ctx.history, first.id)
   // The rights check after settlement runs before the publication lock.
   let conversations =
-    context.Conversations(..ctx.conversations, owner: fn(id) {
+    context.Conversations(..ctx.conversations, right: fn(id) {
       case process.receive(answered, 0) {
         Error(Nil) -> Nil
         Ok(Nil) -> {
@@ -546,7 +546,7 @@ pub fn reclaim_recovers_the_paid_handoff_before_admitting_steering_test() -> Nil
           Nil
         }
       }
-      ctx.conversations.owner(id)
+      ctx.conversations.right(id)
     })
   assert submit(Context(..ctx, conversations:), first, request)
     == #(409, "{\"error\":\"claim_lost\"}")
