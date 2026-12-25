@@ -4,8 +4,10 @@
 import ffi
 import gleam/bit_array
 import gleam/crypto
+import gleam/dynamic/decode
 import gleam/erlang/process.{type Subject}
 import gleam/json.{type Json}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import sandbox.{type Refusal}
@@ -58,14 +60,16 @@ const observe_ms = 60_000
 
 /// Calls `driver` once, after the hub has admitted it. The operation stays open
 /// at the hub while the work may still go on, also when the caller is gone.
+/// `driver` gets the hosts that the hub allows this operation, `None` for all
+/// that the operator allows.
 pub fn run(
   access: Access,
   action: Action,
   state: fn(String) -> Result(sandbox.State, Refusal),
-  driver: fn() -> Result(a, Refusal),
+  driver: fn(Option(List(String))) -> Result(a, Refusal),
 ) -> Result(a, Failure) {
   case access {
-    Administrator -> driver() |> result.map_error(Driver)
+    Administrator -> driver(None) |> result.map_error(Driver)
     Turn(hub_url:, secret:, name:, turn_id:, token:) -> {
       let operation =
         Operation(
@@ -79,8 +83,8 @@ pub fn run(
       use reply <- independent
       case admit(operation, action, turn_id, token) {
         Error(failure) -> process.send(reply, Error(failure))
-        Ok(Nil) -> {
-          let outcome = driver()
+        Ok(allowed) -> {
+          let outcome = driver(allowed)
           let answer = result.map_error(outcome, Driver)
           case completion(action, outcome) {
             Finished -> {
@@ -191,7 +195,7 @@ fn admit(
   action: Action,
   turn_id: String,
   token: String,
-) -> Result(Nil, Failure) {
+) -> Result(Option(List(String)), Failure) {
   let action = case action {
     Command -> "command"
     Start -> "start"
@@ -206,8 +210,20 @@ fn admit(
       #("token", json.string(token)),
     ])
   {
-    Ok(204) -> Ok(Nil)
-    Ok(401) | Ok(403) | Ok(409) | Ok(422) -> Error(Denied)
+    Ok(#(204, _)) -> Ok(None)
+    Ok(#(200, body)) -> {
+      let hosts = decode.at(["hosts"], decode.list(decode.string))
+      case json.parse_bits(body, hosts) {
+        Ok(hosts) -> Ok(Some(hosts))
+        // Without the list the operation must not run.
+        Error(_) -> {
+          held(operation)
+          Error(Unavailable)
+        }
+      }
+    }
+    Ok(#(401, _)) | Ok(#(403, _)) | Ok(#(409, _)) | Ok(#(422, _)) ->
+      Error(Denied)
     Ok(_) | Error(_) -> {
       // The hub may have committed. Neither retry nor claim it finished.
       held(operation)
@@ -218,7 +234,7 @@ fn admit(
 
 fn finish(operation: Operation) -> Result(Nil, Failure) {
   case post(operation, "finish", []) {
-    Ok(204) -> Ok(Nil)
+    Ok(#(204, _)) -> Ok(Nil)
     Ok(_) | Error(_) -> {
       held(operation)
       Error(Unavailable)
@@ -230,7 +246,7 @@ fn post(
   operation: Operation,
   path: String,
   fields: List(#(String, Json)),
-) -> Result(Int, ffi.HttpFailure) {
+) -> Result(#(Int, BitArray), ffi.HttpFailure) {
   let body =
     json.object([#("operation_id", json.string(operation.id)), ..fields])
   ffi.http_post(
@@ -243,5 +259,5 @@ fn post(
     body: body |> json.to_string |> bit_array.from_string,
     timeout_ms: callback_ms,
   )
-  |> result.map(fn(reply) { reply.0 })
+  |> result.map(fn(reply) { #(reply.0, reply.2) })
 }

@@ -2473,6 +2473,307 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sandbox-hosts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The hosts that sandboxes of teams without a list of their own may reach, for an administrator. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The list. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description null without a list of its own. */
+                            hosts: string[] | null;
+                            /** @description Whether the person is an administrator. */
+                            may_change: boolean;
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description unknown_team */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_team";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        /** Set the company list. An empty array allows no host. The operator's ceiling still holds. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        hosts: string[];
+                    };
+                };
+            };
+            responses: {
+                /** @description Stored. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description unknown_team */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_team";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body, invalid */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "invalid";
+                            field?: string;
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        post?: never;
+        /** Remove the company list: all that the operator allows. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No list now. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description unknown_team */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_team";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{team}/sandbox-hosts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The hosts that sandboxes of the team may reach, for whoever manages it. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
+                    team: components["parameters"]["Team"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The list. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description null without a list of its own. */
+                            hosts: string[] | null;
+                            /** @description Whether the person is an administrator. */
+                            may_change: boolean;
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description unknown_team */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_team";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        /** Set the list of the team, which replaces the company list. Only an administrator may; anybody else gets the answer of a team that does not exist. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
+                    team: components["parameters"]["Team"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        hosts: string[];
+                    };
+                };
+            };
+            responses: {
+                /** @description Stored. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description unknown_team */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_team";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body, invalid */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "invalid";
+                            field?: string;
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        post?: never;
+        /** Remove the list of the team: as for the company. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
+                    team: components["parameters"]["Team"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No list now. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description unknown_team */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_team";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{team}/members": {
         parameters: {
             query?: never;
@@ -3349,6 +3650,12 @@ export interface paths {
                                 paused: boolean;
                                 cron?: string;
                                 zone?: string;
+                                event?: {
+                                    /** @enum {string} */
+                                    check: "standard" | "signed" | "token";
+                                    header: string;
+                                    path: string;
+                                };
                             }[];
                         };
                     };
@@ -3359,7 +3666,7 @@ export interface paths {
             };
         };
         put?: never;
-        /** Make a trigger: once, or each time a cron expression matches. Each run is a message of the person, and their rights and budgets are asked again every time. */
+        /** Make a trigger: once, each time a cron expression matches, or each time another program sends an event to POST /hooks/{id}. Each run is a message of the person, and their rights and budgets are asked again every time. */
         post: {
             parameters: {
                 query?: never;
@@ -3381,8 +3688,18 @@ export interface paths {
                         team?: string | null;
                         /** @description A conversation that is there and hears each run. Without it each run begins a new one. */
                         conversation?: string | null;
-                        /** @description One time, RFC 3339. Give this or cron. */
+                        /** @description One time, RFC 3339. Give this, cron or event. */
                         at?: string | null;
+                        /** @description Events of another program, checked with the secret of the answer. */
+                        event?: {
+                            /**
+                             * @description standard: the headers of Standard Webhooks. signed: the HMAC-SHA256 of the body in hex in the header, with or without sha256= before it. token: the secret itself in the header.
+                             * @enum {string}
+                             */
+                            check: "standard" | "signed" | "token";
+                            /** @description For signed and token. */
+                            header?: string;
+                        } | null;
                         /** @description Five fields of cron, or a word such as @daily. A day of the month and a day of the week that are both given must both match. */
                         cron?: string | null;
                         /** @description The IANA zone of the clock of cron, such as Europe/Berlin. */
@@ -3391,7 +3708,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description The trigger. */
+                /** @description The trigger. For events also where to send them and the secret, which only this answer holds. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -3399,6 +3716,8 @@ export interface paths {
                     content: {
                         "application/json": {
                             id: string;
+                            path?: string;
+                            secret?: string;
                         };
                     };
                 };
@@ -3417,7 +3736,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description too_many_triggers, no_sandbox */
+                /** @description too_many_triggers, no_sandbox, events_off */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -3425,13 +3744,13 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "too_many_triggers" | "no_sandbox";
+                            error: "too_many_triggers" | "no_sandbox" | "events_off";
                         };
                     };
                 };
                 413: components["responses"]["TooLarge"];
                 415: components["responses"]["UnsupportedType"];
-                /** @description invalid_body, invalid_name, invalid_prompt, invalid_time, invalid_expression, unknown_zone, never_starts */
+                /** @description invalid_body, invalid_name, invalid_prompt, invalid_time, invalid_expression, unknown_zone, never_starts, invalid_event, invalid_header */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -3439,7 +3758,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "invalid_body" | "invalid_name" | "invalid_prompt" | "invalid_time" | "invalid_expression" | "unknown_zone" | "never_starts";
+                            error: "invalid_body" | "invalid_name" | "invalid_prompt" | "invalid_time" | "invalid_expression" | "unknown_zone" | "never_starts" | "invalid_event" | "invalid_header";
                         };
                     };
                 };

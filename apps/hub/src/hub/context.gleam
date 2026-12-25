@@ -193,6 +193,7 @@ pub type Context {
     mattermost: Option(Mattermost),
     /// Without it no program hears of its turns.
     webhooks: Option(webhooks.Settings),
+    event_secret: Option(String),
     /// The budget that all turns are paid from.
     account: String,
     period: String,
@@ -218,7 +219,8 @@ pub fn build(
     )
   }
   let person_store = people.postgres(db)
-  let provider_of_company = provider_of(db, config.company, config.scim)
+  let provider_of_company =
+    directory_sync.provider(db, config.company, config.scim)
   let background = people.background(person_store, provider_of_company)
   let operator = config.model
   let available = model_names(operator, config.additional_models)
@@ -321,31 +323,10 @@ pub fn build(
       Mattermost(mattermost.postgres(db), api)
     }),
     webhooks: config.webhooks,
+    event_secret: config.event_secret,
     account:,
     period:,
   )
-}
-
-/// The provider of the company. With a claim of its own for the directory, each
-/// word of the provider about a person tells the copy who they are.
-fn provider_of(
-  db: pog.Connection,
-  company: Option(company.Company),
-  scim: Option(scim_setting.Scim),
-) -> Option(people.Provider) {
-  case company, scim {
-    Some(company), Some(scim) if scim.claim != "sub" ->
-      Some(
-        people.observed_provider(
-          company.settings,
-          claim: scim.claim,
-          seen: fn(lookup, subject) {
-            directory_sync.seen(db, scim, lookup, subject)
-          },
-        ),
-      )
-    _, _ -> company.provider(company)
-  }
 }
 
 pub fn model_names(

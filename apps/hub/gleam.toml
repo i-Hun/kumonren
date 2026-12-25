@@ -10,6 +10,7 @@ api_keys = { path = "../../packages/api_keys" }
 approvals = { path = "../../packages/approvals" }
 argv = ">= 1.1.0 and < 2.0.0"
 audit = { path = "../../packages/audit" }
+egress = { path = "../../packages/egress" }
 envoy = ">= 1.2.0 and < 2.0.0"
 delegation = { path = "../../packages/delegation" }
 directory = { path = "../../packages/directory" }
@@ -51,5 +52,6 @@ wisp = ">= 2.2.2 and < 3.0.0"
 
 [dev_dependencies]
 gleeunit = ">= 1.11.0 and < 2.0.0"
+exception = ">= 2.1.1 and < 3.0.0"
 shellout = ">= 1.8.0 and < 2.0.0"
 squirrel = ">= 4.7.0 and < 5.0.0"

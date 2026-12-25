@@ -68,9 +68,9 @@ pub fn counted(watch: Watch, driver: Driver) -> Driver {
       }
     },
     need: fn(name) { process.send(inbox(watch), Need(name)) },
-    create: fn(name) {
+    create: fn(name, allowed) {
       starting(name)
-      driver.create(name)
+      driver.create(name, allowed)
     },
     start: fn(name) {
       starting(name)

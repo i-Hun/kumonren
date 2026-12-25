@@ -24,7 +24,7 @@ Parts marked *planned* do not exist yet. The [roadmap](ROADMAP.md) says when the
 
 - **Hub.** The only writer to PostgreSQL. It decides what is allowed and records what happened. One copy runs; a standby comes later.
 - **Engine**. Runs the agent loop and keeps nothing important. When a claim expires, another engine takes the turn over. It continues from the records of the hub. Every step is written to the history there before the next one, in the transaction that checks the claim, so an engine that lost the turn writes nothing. A finished step is not repeated: a saved model answer comes back without another provider call, and the charge is recorded once. A tool call that started and has no result is not run again: the model is told that its outcome is unknown. The engine has no database access.
-- **Sandbox**. A container for the model's commands. It has no keys and reaches only [the hosts that the operator lists](adr/0050-sandbox-egress.md), none at first. On Docker [OpenShell](adr/0045-openshell-sandbox.md) runs it, on Kubernetes it is [a pod of its own](adr/0046-kubernetes-sandbox-pod-per-agent.md).
+- **Sandbox**. A container for the model's commands. It has no keys and reaches only [listed hosts](adr/0083-sandbox-hosts-per-team.md), none at first. On Docker [OpenShell](adr/0045-openshell-sandbox.md) runs it, on Kubernetes it is [a pod of its own](adr/0046-kubernetes-sandbox-pod-per-agent.md).
 - **Launcher**. A small service: start, stop, remove, status, one command. Only it talks to OpenShell, which owns the Docker socket, or creates pods in Kubernetes, and it starts only the approved image.
 - **Gateway**. agentgateway is the single exit for calls of MCP servers and, *planned*, for models: it checks the hub token and asks the hub about each. Behind it LiteLLM holds provider keys. Money stays in the hub ([ADR-0042](adr/0042-models-through-agentgateway-and-litellm.md)).
 
@@ -45,7 +45,7 @@ Run `gleam export erlang-shipment` in `apps/engine`, then `python3 test/scenario
 | Model | Tools | A proposal, never a permission |
 | Engine | Launcher | A sandbox key and the signed turn token, never the administrator token |
 | Launcher | Hub | `LAUNCHER_TOKEN` to [admit and finish sandbox operations](adr/0041-launcher-and-volumes.md#turn-access-and-recovery) |
-| Sandbox | Anything | Nothing by default. Hosts on the list of the operator, through a proxy |
+| Sandbox | Anything | Nothing by default. Listed hosts, narrowed per team, through a proxy |
 | Tool result, page, file | Model | Data that may be hostile; it can never widen rights |
 
 Personal fields are removed where data enters the model request, not in the answer. Once a provider has the data, a check of the answer protects nothing.

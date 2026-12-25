@@ -7,6 +7,7 @@ import gleam/list
 import gleam/option.{type Option}
 import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
+import sandbox/allow_hosts/handler as allow_hosts
 import sandbox/domain
 import sandbox/kubernetes/api
 import sandbox/kubernetes/driver as kubernetes_driver
@@ -188,14 +189,54 @@ fn idle(outcome: watch.Report) -> List(Idle) {
 }
 
 /// Returns when the sandbox takes commands, whatever state it was in. A new one
-/// gets an empty disk, any other keeps its files.
-pub fn start(driver: Driver, name name: String) -> Result(Nil, Refusal) {
-  use refusal <- result.map_error(start_sandbox.handle(driver, name, looks:))
+/// gets an empty disk, any other keeps its files. It reaches those of the
+/// operator's hosts that `allowed` names, all of them for `None`.
+pub fn start(
+  driver: Driver,
+  name name: String,
+  allowed allowed: Option(List(String)),
+) -> Result(Nil, Refusal) {
+  use refusal <- result.map_error(start_sandbox.handle(
+    driver,
+    name,
+    allowed,
+    looks:,
+  ))
   case refusal {
     start_sandbox.InvalidName -> InvalidName
     start_sandbox.NotReady -> NotReady
     start_sandbox.Driver(error) -> driver_refusal(error)
   }
+}
+
+/// Changes the hosts of a sandbox that runs and waits until they hold, so the
+/// next command has them without a restart.
+pub fn allow(
+  driver: Driver,
+  name name: String,
+  allowed allowed: Option(List(String)),
+) -> Result(Nil, Refusal) {
+  use refusal <- result.map_error(allow_hosts.handle(
+    driver,
+    name,
+    allowed,
+    looks:,
+  ))
+  case refusal {
+    allow_hosts.InvalidName -> InvalidName
+    allow_hosts.NotReady -> NotReady
+    allow_hosts.Driver(error) -> driver_refusal(error)
+  }
+}
+
+/// The name of the sandbox that has this address, on Kubernetes.
+pub fn at(
+  driver: Driver,
+  address address: String,
+) -> Result(Option(String), Refusal) {
+  driver.at(address)
+  |> result.map(option.map(_, domain.value))
+  |> result.map_error(driver_refusal)
 }
 
 /// Keeps the files of the agent. A command that runs is interrupted, with every
@@ -313,6 +354,29 @@ pub type InvalidHost =
 /// Reads names of hosts with commas between them.
 pub fn hosts(text: String) -> Result(List(Host), InvalidHost) {
   domain.hosts(text)
+}
+
+/// What two lists both allow. `None` is the whole list of the operator.
+pub fn both(
+  one: Option(List(String)),
+  other: Option(List(String)),
+) -> Option(List(String)) {
+  domain.both(one, other)
+}
+
+/// The same rule for a list that is kept as text, sorted as written.
+pub fn host_names(text: String) -> Result(List(String), InvalidHost) {
+  domain.hosts(text) |> result.map(list.map(_, domain.host_name))
+}
+
+/// Whether the list names this host and the operator allows it.
+pub fn may_reach(
+  ceiling: List(Host),
+  allowed: Option(List(String)),
+  host: String,
+) -> Bool {
+  domain.narrow(ceiling, allowed)
+  |> list.any(fn(one) { domain.host_name(one) == host })
 }
 
 /// On which nodes the pods run and how they get their image.

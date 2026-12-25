@@ -7,9 +7,10 @@ import api_keys
 import audit
 import directory
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import hub/company.{type Company} as hub_company
 import hub/key_revocation
 import hub/scim_setting.{type Scim}
 import mcp_hub
@@ -59,6 +60,26 @@ pub fn release(
   use person <- result.try(expect(tx, scim, subject, subject))
   rights.follow_directory_in(tx, person.person_id, rights.Wants([]))
   |> result.map_error(Rights)
+}
+
+/// The provider of the company. With a claim of its own for the directory, each
+/// word of the provider about a person tells the copy who they are.
+pub fn provider(
+  db: pog.Connection,
+  company: Option(Company),
+  scim: Option(Scim),
+) -> Option(people.Provider) {
+  case company, scim {
+    Some(company), Some(scim) if scim.claim != "sub" ->
+      Some(
+        people.observed_provider(
+          company.settings,
+          claim: scim.claim,
+          seen: fn(lookup, subject) { seen(db, scim, lookup, subject) },
+        ),
+      )
+    _, _ -> hub_company.provider(company)
+  }
 }
 
 /// The provider vouches for `subject`, whom the directory knows by `lookup`.

@@ -88,6 +88,8 @@ pub type Config {
     airflow: airflow.Servers,
     /// Where programs may hear of their turns, or nobody hears.
     webhooks: Option(webhooks.Settings),
+    /// Triggers take events of other programs only with it.
+    event_secret: Option(String),
     memory: Option(memory_setting.Setting),
     /// Who writes down a recording, or no dictation.
     transcriber: Option(models.Transcriber),
@@ -219,6 +221,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use webhooks <- result.try(
     webhook_settings.read(get, secrets) |> result.map_error(problem),
   )
+  use event_secret <- result.try(
+    webhook_settings.event_secret(get, secrets) |> result.map_error(problem),
+  )
   use memory <- result.try(
     memory_setting.read(get) |> result.map_error(problem),
   )
@@ -285,6 +290,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     mcp:,
     airflow:,
     webhooks:,
+    event_secret:,
     memory:,
     transcriber:,
     traces:,
