@@ -31,6 +31,7 @@ import hub/router
 import hub/sandbox_reaper
 import hub/stop_closer
 import hub/team_board/settle
+import hub/traces/exporter
 import jobs
 import mist
 import people
@@ -178,6 +179,13 @@ fn start(config: Config) -> Result(Nil, String) {
           None -> tree
         }
       }
+      let traces = fn(tree) {
+        case config.traces {
+          Some(settings) ->
+            supervisor.add(tree, exporter.supervised(db, settings))
+          None -> tree
+        }
+      }
       let tasks = maintenance.tasks()
       let tree =
         supervisor.new(supervisor.RestForOne)
@@ -196,6 +204,8 @@ fn start(config: Config) -> Result(Nil, String) {
           list.map(tasks, maintenance.worker(_, db, context.bucket)),
         ))
         |> supervisor.add(maintenance.supervised(db, tasks))
+        // The last one: nothing restarts with it.
+        |> traces
         |> supervisor.start
       case tree {
         Ok(_) ->

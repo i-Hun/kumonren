@@ -2,10 +2,12 @@ import gleam/dict
 import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/result
 import gleam/string
 import hub/config.{Invalid, Missing}
 import hub/model_profile.{Free, Guided}
 import hub/support
+import hub/traces/settings.{Settings, TextsLeftOut, TextsSent}
 import models
 
 fn read(
@@ -262,6 +264,35 @@ pub fn images_are_off_until_their_tokens_are_set_test() -> Nil {
   // One image takes at most a quarter of the input, here of 99 000 tokens.
   use value <- list.each(["-1", "many", "1.5", "24751"])
   assert with(name, value) == Error(Invalid(name))
+}
+
+pub fn traces_go_out_only_with_an_address_and_texts_only_when_on_test() -> Nil {
+  let url = "KUMOREN_TRACES_URL"
+  let texts = "KUMOREN_TRACES_TEXTS"
+  let address = "http://collector:4318/v1/traces"
+  let traces = fn(extra) {
+    read(list.append(support.settings(), extra))
+    |> result.map(fn(config) { config.traces })
+  }
+  assert traces([]) == Ok(None)
+  // Compose passes an unset variable as an empty one.
+  assert traces([#(url, ""), #(texts, "")]) == Ok(None)
+  assert traces([#(texts, "on")]) == Ok(None)
+  assert traces([#(url, address)]) == Ok(Some(Settings(address, TextsLeftOut)))
+  list.each(
+    [#("", TextsLeftOut), #("off", TextsLeftOut), #("on", TextsSent)],
+    fn(set) {
+      assert traces([#(url, address), #(texts, set.0)])
+        == Ok(Some(Settings(address, set.1)))
+    },
+  )
+  list.each(["collector:4318", "ftp://collector", address <> "?a=b"], fn(bad) {
+    assert traces([#(url, bad)]) == Error(Invalid(url))
+  })
+  // A wrong word is an error also while nothing is sent.
+  use bad <- list.each(["true", "ON", "1", " on"])
+  assert traces([#(texts, bad)]) == Error(Invalid(texts))
+  assert traces([#(url, address), #(texts, bad)]) == Error(Invalid(texts))
 }
 
 pub fn marks_for_the_prompt_cache_need_both_of_its_prices_test() -> Nil {

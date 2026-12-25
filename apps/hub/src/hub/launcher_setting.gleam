@@ -1,12 +1,12 @@
 //// The setting of the launcher of the sandboxes.
 
 import gleam/bool
-import gleam/http/request
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/company
+import hub/launcher_address
 
 const token_minimum = 32
 
@@ -23,14 +23,9 @@ pub fn read(
   case get(name) {
     Error(Nil) -> Ok(#(None, others))
     Ok(url) -> {
-      let invalid = company.Invalid(name)
-      use base <- result.try(request.to(url) |> result.replace_error(invalid))
-      use <- bool.guard(
-        when: base.host == ""
-          || base.query != None
-          || string.contains(url, "#")
-          || string.ends_with(url, "/"),
-        return: Error(invalid),
+      use url <- result.try(
+        launcher_address.read(url)
+        |> result.replace_error(company.Invalid(name)),
       )
       let name = "LAUNCHER_TOKEN"
       use secret <- result.try(
