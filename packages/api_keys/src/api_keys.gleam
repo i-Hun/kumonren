@@ -193,6 +193,15 @@ pub fn of_owners(
   read_postgres.of_owners(db, list.map(owners, owner_to_domain)) |> listed
 }
 
+/// The ids of every key that this owner ever had, also revoked ones.
+pub fn ids_of_owner(
+  db: pog.Connection,
+  owner owner: Owner,
+) -> Result(List(String), Trouble) {
+  read_postgres.ids_of_owner(db, owner_to_domain(owner))
+  |> result.map_error(trouble)
+}
+
 /// The keys of everybody that nobody revoked, the newest first.
 pub fn of_everybody(db: pog.Connection) -> Result(List(Listed), Trouble) {
   read_postgres.of_everybody(db) |> listed

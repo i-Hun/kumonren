@@ -421,6 +421,105 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The action log, the newest first: all of it for an administrator, what is of their team for a lead. It holds codes and numbers, never a secret or a text of a person. Each reading is itself written into the log. Pages that follow next miss no entry and repeat none, whatever is written meanwhile. */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Only what is of this team. A lead of a team has to name theirs. */
+                    team?: string;
+                    /** @description Who did it, or for whom it was done: the id of a person. */
+                    person?: string;
+                    /** @description The name of an action, such as role.changed. */
+                    action?: string;
+                    /** @description RFC 3339. Entries from this moment on. */
+                    from?: string;
+                    /** @description RFC 3339. Entries before this moment. */
+                    until?: string;
+                    /** @description next of the last answer. */
+                    before?: number;
+                    /** @description At most 200 entries, 50 without it; with format=jsonl at most 10000, which is also the usual number. */
+                    limit?: number;
+                    /** @description jsonl: the same entries as a file, one JSON object in a line. */
+                    format?: "json" | "jsonl";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The entries. */
+                200: {
+                    headers: {
+                        /** @description With format=jsonl, when older entries are left: the next before. */
+                        "x-next-before"?: number;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            entries: components["schemas"]["AuditEntry"][];
+                            /** @description Give it as before for older entries. null after the oldest. */
+                            next: number | null;
+                        };
+                        "application/x-ndjson": string;
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden";
+                        };
+                    };
+                };
+                /** @description unknown_team */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_team";
+                        };
+                    };
+                };
+                /** @description invalid_team, invalid_person, invalid_action, invalid_from, invalid_until, invalid_before, invalid_limit, invalid_format */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_team" | "invalid_person" | "invalid_action" | "invalid_from" | "invalid_until" | "invalid_before" | "invalid_limit" | "invalid_format";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agents": {
         parameters: {
             query?: never;
@@ -5788,6 +5887,22 @@ export interface components {
             administrator: boolean;
             /** @description RFC 3339: the first sign-in, so also when they asked to come in. */
             first_seen_at: string;
+        };
+        AuditEntry: {
+            id: number;
+            /** @description RFC 3339, UTC */
+            at: string;
+            /** @description person/<id>, engine, installation or anonymous. */
+            actor: string;
+            /** @description The id of a person. */
+            on_behalf_of: string | null;
+            action: string;
+            /** @description A code or an id. */
+            target: string;
+            /** @enum {string} */
+            outcome: "allowed" | "denied" | "done" | "unconfirmed";
+            /** @description Codes and numbers by name. */
+            facts: Record<string, never>;
         };
         /** @description Microdollars. held_micro is counted at the maximum: the price is unknown. */
         Cost: {
