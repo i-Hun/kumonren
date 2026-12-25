@@ -16,12 +16,13 @@ const state = computed(() => {
   if (turn?.state !== 'running' && turn?.state !== 'waiting' && turn?.state !== 'stopping') {
     return 'Ready'
   }
-  const word = words[turn.state]
+  const looks = turn.state === 'waiting' && turn.looks_again_at
+  const word = looks ? 'Waiting for its next look' : words[turn.state]
   return connected ? word : `${word}. Connection lost, trying again`
 })
 const dot = computed(() => {
   if (state.value === 'Ready') return 'bg-(--ui-border-accented)'
-  if (turn?.state === 'waiting') return 'bg-asking-line'
+  if (turn?.state === 'waiting' && !turn.looks_again_at) return 'bg-asking-line'
   return 'bg-primary motion-safe:animate-pulse'
 })
 </script>
