@@ -197,6 +197,21 @@ pub fn a_released_request_is_sent_under_the_next_id_test() -> Nil {
     ]
 }
 
+pub fn an_old_settled_send_without_a_saved_answer_is_not_abandoned_test() -> Nil {
+  let inbox = process.new_subject()
+  let original = meter(inbox, [#("r", longest_send_ms + 1)])
+  let settled =
+    ports.Meter(..original, mark_sent: fn(id) {
+      case id {
+        "r" -> Error(ports.AlreadySettled)
+        _ -> original.mark_sent(id)
+      }
+    })
+  assert complete(inbox, settled, answers(inbox, []), 0)
+    == Error(handler.AlreadyRequested)
+  assert !list.contains(calls(inbox), "reserve r/2")
+}
+
 /// The first reservation is neither settled nor released.
 pub fn an_abandoned_send_is_followed_by_one_under_the_next_id_test() -> Nil {
   let inbox = process.new_subject()

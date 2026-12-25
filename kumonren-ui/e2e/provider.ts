@@ -111,7 +111,14 @@ async function bodyOf(request: IncomingMessage): Promise<string> {
 
 createServer(async (request, response) => {
   if (request.url === '/v1/chat/completions') return complete(request, response)
-  await bodyOf(request)
+  const body = await bodyOf(request)
+  // A transcription server that hears the same words in every WAV file.
+  if (request.url === '/v1/audio/transcriptions') {
+    const heard = body.includes('RIFF') && body.includes('WAVEfmt ')
+    response.writeHead(heard ? 200 : 400, { 'content-type': 'application/json' })
+    response.end(JSON.stringify({ text: 'These words were spoken' }))
+    return
+  }
   const known = request.url === '/send'
   response.writeHead(known ? 200 : 404, { 'content-type': 'application/json' })
   response.end('{}')

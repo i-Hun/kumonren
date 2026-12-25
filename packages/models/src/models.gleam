@@ -1,7 +1,8 @@
 //// Public entry of the models module. Other packages import only this file.
 
-import gleam/option.{type Option}
+import gleam/option.{type Option, None, Some}
 import gleam/result
+import gleam/string
 import models/complete/billing
 import models/complete/handler
 import models/complete/openai
@@ -11,8 +12,11 @@ import models/complete/usage as usage_adapter
 import models/domain
 import models/find_answer/postgres as find_answer_postgres
 import models/input
+import models/outbound
 import models/ports
 import models/save_answer/postgres as save_answer_postgres
+import models/transcribe/handler as transcribe_handler
+import models/transcribe/openai as transcribe_openai
 import pog
 
 /// A model and its price from the configuration. Only `route` can build one.
@@ -141,8 +145,8 @@ pub type Interrupted {
   Interrupted(failure: Failure)
 }
 
-/// A complete answer. It is paid even when `save_failure` is there; then a
-/// replay has nothing to give and nothing is sent again at once.
+/// A complete answer. If saving failed but settlement succeeded, a replay
+/// returns `AlreadyRequested` instead of buying another answer.
 pub type Completion {
   Completion(
     model: String,
@@ -241,6 +245,14 @@ pub fn caching(
 /// Every reservation is at least this price.
 pub const smallest_request_micro = domain.smallest_request_micro
 
+pub const cacheable = domain.cacheable
+
+pub const scoped = domain.scoped
+
+pub const request_digest = domain.request_digest
+
+pub const max_output_tokens = domain.max_output_tokens
+
 /// The most that a request with this input can cost: what it reserves.
 pub const maximum_micro = domain.maximum_micro
 
@@ -327,6 +339,122 @@ fn wait_to_domain(wait: Wait) -> domain.Wait {
   }
 }
 
+/// A server that writes down recordings, and its price per minute. Built by
+/// `openai_transcriber` or `transcriber`.
+pub type Transcriber =
+  transcribe_handler.Transcriber
+
+/// The longest recording that is taken: five minutes.
+pub const recording_byte_limit = transcribe_handler.byte_limit
+
+/// The text of a recording and what it cost.
+pub type Transcript {
+  Transcript(text: String, billing: Billing)
+}
+
+/// Why there is no text.
+pub type NotTranscribed {
+  /// Not a WAV file with 16 000 samples a second, mono, 16 bits.
+  NotARecording
+  RecordingTooLong
+  /// Nothing was sent.
+  NotPaid(Refusal)
+  /// It may have been paid; the price stays counted.
+  NoTranscript(code: String)
+}
+
+/// Writes down one recording: reserve, send once, settle. Every call with a new
+/// `request_id` pays; neither the recording nor the text is kept, so there is
+/// no replay.
+pub fn transcribe(
+  meter: Meter,
+  transcriber: Transcriber,
+  request_id request_id: String,
+  turn_id turn_id: String,
+  account account: String,
+  period period: String,
+  recording recording: BitArray,
+) -> Result(Transcript, NotTranscribed) {
+  let command =
+    transcribe_handler.Command(
+      request_id:,
+      turn_id:,
+      account:,
+      period:,
+      recording:,
+    )
+  case transcribe_handler.handle(meter, transcriber, command) {
+    Ok(transcribe_handler.Heard(text:, cost_micro:, unsettled:)) -> {
+      let billing = case unsettled {
+        None -> Charged(cost_micro:)
+        Some(error) ->
+          Held(
+            maximum_micro: cost_micro,
+            reason: NotRecorded(detail: string.inspect(error)),
+          )
+      }
+      Ok(Transcript(text:, billing:))
+    }
+    Error(transcribe_handler.NotARecording) -> Error(NotARecording)
+    Error(transcribe_handler.TooLong) -> Error(RecordingTooLong)
+    Error(transcribe_handler.Unpaid(error)) ->
+      Error(NotPaid(handler_refusal_to_public(handler.meter_refusal(error))))
+    Error(transcribe_handler.NoText(code:)) -> Error(NoTranscript(code:))
+  }
+}
+
+/// A transcriber behind an OpenAI-compatible URL: `url` goes up to the version,
+/// `minute_price` is in microdollars.
+pub fn openai_transcriber(
+  url url: String,
+  key key: String,
+  model model: String,
+  price_version price_version: String,
+  minute_price minute_price: Int,
+  timeout_ms timeout_ms: Int,
+) -> Result(Transcriber, Invalid) {
+  use send <- result.try(
+    transcribe_openai.sender(url:, key:, model:, timeout_ms:)
+    |> result.map_error(fn(invalid) { Invalid(outbound.field(invalid)) }),
+  )
+  priced(model, price_version, minute_price, send)
+}
+
+/// A transcriber with a `send` of its own, for tests.
+pub fn transcriber(
+  model model: String,
+  price_version price_version: String,
+  minute_price minute_price: Int,
+  send send: fn(BitArray) -> Result(String, Interrupted),
+) -> Result(Transcriber, Invalid) {
+  priced(model, price_version, minute_price, fn(recording) {
+    send(recording)
+    |> result.map_error(fn(interrupted) {
+      ports.Interrupted(failure: failure_to_domain(interrupted.failure))
+    })
+  })
+}
+
+fn priced(
+  model: String,
+  price_version: String,
+  minute_price: Int,
+  send: fn(BitArray) -> Result(String, ports.Interrupted),
+) -> Result(Transcriber, Invalid) {
+  // The model, the version and the price are held to the rules of a route.
+  domain.route(
+    name: model,
+    price_version:,
+    input_price: minute_price,
+    output_price: minute_price,
+    max_output_tokens: 1,
+  )
+  |> result.map(fn(_) {
+    transcribe_handler.Transcriber(model:, price_version:, minute_price:, send:)
+  })
+  |> result.map_error(fn(invalid) { Invalid(invalid.field) })
+}
+
 /// How often and how long a refused request may be sent again: at most
 /// `max_attempts` (1..3) sends, the first pause `first_pause_ms` and every next
 /// one twice longer, one send taking `send_ms`, all of them inside `window_ms`
@@ -356,14 +484,14 @@ pub fn openai_provider(
 ) -> Result(Provider, Invalid) {
   openai.endpoint(url:, key:, timeout_ms:)
   |> result.map(openai.provider)
-  |> result.map_error(fn(invalid) { Invalid(openai.field(invalid)) })
+  |> result.map_error(fn(invalid) { Invalid(outbound.field(invalid)) })
 }
 
 /// The provider is called once per attempt: a temporary failure may be
 /// followed by another send under the next request id, at most
 /// `policy.max_attempts` sends. The answer of every attempt is saved before
 /// it is settled; a replay of the caller's request id gets its saved answer.
-/// A repeat of a request that was sent, has no saved answer and is older than
+/// A repeat of an unsettled send with no saved answer that is older than
 /// `send_ms + 5000` goes on under the next id with its own reservation; the
 /// abandoned one keeps its maximum counted and takes none of `max_attempts`.
 /// `go_on` is asked after the pause, before every repeated send; `False` ends
