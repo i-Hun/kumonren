@@ -1,6 +1,7 @@
 //// What ends a split before its executors answer: the shared limits, the
 //// deadline, Stop and a right that is gone (ADR-0080).
 
+import api_keys
 import gleam/bit_array
 import gleam/crypto
 import gleam/erlang/process
@@ -9,6 +10,7 @@ import gleam/option.{Some}
 import gleam/string
 import hub/context.{type Context, Context}
 import hub/delegation_support.{type Lead} as split
+import hub/key_support
 import hub/send_support
 import hub/split_parts
 import hub/split_task_test
@@ -177,6 +179,37 @@ pub fn the_person_of_the_lead_pays_for_the_executors_test() -> Nil {
   let assert #(200, _) = ask_model(world.context, a)
   assert ask_model(world.context, b)
     == #(409, "{\"error\":\"person_limit_reached\"}")
+}
+
+/// The turn of a program with the key of the team, split in two.
+fn split_by_a_key(world: World) -> #(api_keys.Created, Turn, Turn) {
+  let key = key_support.team_key(world.context, world.admin, world.team)
+  let path = "teams/" <> world.team <> "/sessions/orders"
+  let lead = key_support.asked_in(world.context, key, path)
+  let assert [first, second] as parts = split.two()
+  split.splits(world.context, lead, parts)
+  let #(a, _) = split.take(world.context, first.title)
+  let #(b, _) = split.take(world.context, second.title)
+  #(key, a, b)
+}
+
+pub fn the_key_of_the_lead_pays_for_the_executors_test() -> Nil {
+  use world <- board.with_world
+  let world = with_provider(world, 12)
+  let #(key, a, b) = split_by_a_key(world)
+  key_support.limit(world.context, key, maximum_micro)
+  let assert #(200, _) = ask_model(world.context, a)
+  assert ask_model(world.context, b)
+    == #(409, "{\"error\":\"key_limit_reached\"}")
+}
+
+pub fn a_revoked_key_of_the_lead_stops_the_executors_test() -> Nil {
+  use world <- board.with_world
+  let world = with_provider(world, 12)
+  let #(key, a, _) = split_by_a_key(world)
+  key_support.revoke(world.context, key)
+  // Before any pass of the splits.
+  assert ask_model(world.context, a).0 == 409
 }
 
 pub fn a_deadline_stops_the_executors_test() -> Nil {
