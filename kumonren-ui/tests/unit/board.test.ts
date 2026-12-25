@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { actionsFor, retryKeys, type Action } from '../../app/utils/board'
+import { actionsFor, retryKeys, type Action, markName } from '../../app/utils/board'
 
 const me = 'p1'
 
@@ -76,5 +76,17 @@ describe('idempotency keys', () => {
       keys.answered(press, status)
       expect(keys.of(press)).not.toBe(before)
     }
+  })
+})
+
+describe('the name behind the mark of an assignee', () => {
+  const me = { id: 'ada', name: 'Ada Lovelace' }
+  it.each([
+    [null, ''],
+    ['agent', 'Team ops'],
+    ['ada', 'Ada Lovelace'],
+    ['bob', 'bob'],
+  ])('of %j is %j', (assignee, name) => {
+    expect(markName(assignee, 'ops', me)).toBe(name)
   })
 })

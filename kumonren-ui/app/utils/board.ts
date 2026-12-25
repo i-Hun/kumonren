@@ -29,6 +29,17 @@ export type Action =
 /** The assignee of a task that the agent does. */
 export const agent = 'agent'
 
+/** The name behind the mark of an assignee; nobody has none. */
+export function markName(
+  assignee: string | null,
+  team: string,
+  me: { id: string; name: string } | null | undefined,
+): string {
+  if (assignee === null) return ''
+  if (assignee === agent) return `Team ${team}`
+  return assignee === me?.id ? me.name : assignee
+}
+
 /** What the hub takes for a task as it is shown. The hub still decides; this
  * only hides what it would refuse. `run` is the state of the latest turn of the
  * agent. */

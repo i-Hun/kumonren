@@ -87,6 +87,6 @@ useWhenSignedIn(() => {
       <UButton type="submit" :loading="busy" :disabled="!note.trim()">Send the proposal</UButton>
     </form>
     <SkillFindings :findings="findings" />
-    <p v-if="problem" role="alert" class="text-error">{{ problem }}</p>
+    <ErrorNote v-if="problem" :text="problem" />
   </ScrollPage>
 </template>

@@ -10,7 +10,7 @@ const shown = computed(() => readAnswer(answer))
 <template>
   <p
     v-if="shown.kind === 'text'"
-    class="text-base wrap-anywhere whitespace-pre-wrap"
+    class="max-w-prose wrap-anywhere whitespace-pre-wrap"
     v-text="shown.text"
   />
   <pre v-else-if="shown.kind === 'other'" class="text-sm wrap-anywhere whitespace-pre-wrap">{{
@@ -29,7 +29,7 @@ const shown = computed(() => readAnswer(answer))
           <li
             v-for="(source, at) in change.sources"
             :key="at"
-            class="rounded-lg border border-default px-2.5 py-1 text-[0.8125rem] wrap-anywhere"
+            class="rounded-md border border-default px-2.5 py-1 text-sm wrap-anywhere"
           >
             {{ source.report }} · {{ source.pointer }} = {{ source.value }}
           </li>
@@ -38,7 +38,7 @@ const shown = computed(() => readAnswer(answer))
     </ol>
     <details>
       <summary class="cursor-pointer text-sm text-muted">Full answer</summary>
-      <pre class="mt-2 text-[0.8125rem] wrap-anywhere whitespace-pre-wrap">{{ shown.raw }}</pre>
+      <pre class="mt-2 text-sm wrap-anywhere whitespace-pre-wrap">{{ shown.raw }}</pre>
     </details>
   </div>
 </template>
