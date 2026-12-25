@@ -13,6 +13,7 @@ import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/time/timestamp
+import hub/collector
 import hub/context.{type Context, Context}
 import hub/reply_text
 import hub/support.{type Turn}
@@ -168,7 +169,7 @@ pub fn forget_others(db: pog.Connection) -> Nil {
 pub fn exporter(
   db: pog.Connection,
   texts: Texts,
-  post: exporter.Post,
+  post: collector.Post,
 ) -> Exporter {
   Exporter(db:, texts:, post:, now: timestamp.system_time)
 }
@@ -218,7 +219,7 @@ pub fn received(db: pog.Connection, texts: Texts) -> #(Pass, List(String)) {
   let requests = process.new_subject()
   let passes = process.new_subject()
   let #(url, server) = receiver(requests)
-  let exporter = exporter(db, texts, exporter.http(url, 10_000))
+  let exporter = exporter(db, texts, collector.http(url, 10_000))
   process.spawn(fn() { process.send(passes, exporter.pass(exporter)) })
   let outcome = take(requests, passes, [])
   process.unlink(server)

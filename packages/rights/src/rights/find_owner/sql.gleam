@@ -115,3 +115,39 @@ limit 1;
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
+
+/// A row you get from running the `team_sessions` query
+/// defined in `./src/rights/find_owner/sql/team_sessions.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type TeamSessionsRow {
+  TeamSessionsRow(person: String, session_id: String)
+}
+
+/// Every conversation with an agent of this team, with its owner.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn team_sessions(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(TeamSessionsRow), pog.QueryError) {
+  let decoder = {
+    use person <- decode.field(0, decode.string)
+    use session_id <- decode.field(1, decode.string)
+    decode.success(TeamSessionsRow(person:, session_id:))
+  }
+
+  "-- Every conversation with an agent of this team, with its owner.
+select person, session_id
+from rights.session
+where team = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

@@ -16,6 +16,7 @@ import gleam/otp/static_supervisor as supervisor
 import gleam/result
 import gleam/string
 import hub/airflow_setting
+import hub/audit_export/sender as audit_sender
 import hub/company
 import hub/config.{type Config}
 import hub/context
@@ -309,6 +310,12 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
           None -> tree
         }
       }
+      let action_log_export = fn(tree) {
+        case config.audit_url {
+          Some(url) -> supervisor.add(tree, audit_sender.supervised(db, url))
+          None -> tree
+        }
+      }
       let tasks = maintenance.tasks()
       let notices = case context.webhooks {
         Some(settings) -> [webhooks.worker(db, settings, post.send)]
@@ -336,7 +343,8 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
           ),
         ))
         |> supervisor.add(maintenance.supervised(db, tasks))
-        // The last one: nothing restarts with it.
+        // The last ones: nothing restarts with them.
+        |> action_log_export
         |> traces
         |> supervisor.start
       case tree {

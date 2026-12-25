@@ -29,6 +29,17 @@ pub fn of_owners(
   listed(db, list.map(owners, domain.owner_to_text), False)
 }
 
+/// Every key that this owner ever had.
+pub fn ids_of_owner(
+  db: pog.Connection,
+  owner: Owner,
+) -> Result(List(String), StoreError) {
+  use found <- result.map(
+    store.query(sql.ids_of_owner(db, domain.owner_to_text(owner))),
+  )
+  list.map(found.rows, fn(row) { row.id })
+}
+
 pub fn of_everybody(db: pog.Connection) -> Result(List(Listed), StoreError) {
   listed(db, [], True)
 }
