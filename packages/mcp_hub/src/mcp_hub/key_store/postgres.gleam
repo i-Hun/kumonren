@@ -22,10 +22,12 @@ pub fn keys(
   vault: Vault,
   ask: fn(String, List(#(String, String))) ->
     Result(String, ports.ProviderError),
+  web: ports.Web,
 ) -> ports.Keys {
   ports.Keys(
     vault:,
     ask:,
+    web:,
     find: fn(server, owner) { find(db, server, owner) },
     connected: fn(person) {
       use returned <- result.map(query(sql.connected_servers(db, person)))

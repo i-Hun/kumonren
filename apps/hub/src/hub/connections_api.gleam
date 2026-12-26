@@ -11,6 +11,7 @@ import hub/attempt_cookie
 import hub/connect_run
 import hub/context.{type Context, McpTools}
 import hub/cookies
+import hub/mcp_server_draft
 import hub/reply
 import hub/sign_in
 import mcp_hub
@@ -99,6 +100,19 @@ pub fn begin(
 pub fn finish(request: Request, context: Context, server: String) -> Response {
   use <- wisp.require_method(request, Get)
   use visit <- sign_in.require_visit(request, context)
+  case mcp_server_draft.came_back(request, context, server, visit.person) {
+    Some(response) -> response
+    None -> connected(request, context, server, visit.person)
+  }
+}
+
+/// The way back of a person who connects their own account.
+fn connected(
+  request: Request,
+  context: Context,
+  server: String,
+  person: Person,
+) -> Response {
   let query = wisp.get_query(request)
   let returned = {
     use attempt <- option.then(
@@ -119,7 +133,7 @@ pub fn finish(request: Request, context: Context, server: String) -> Response {
       Ok("provider_refused")
     }
     Some(#(attempt, state, Some(code))) ->
-      exchange(context, server, visit.person, option.is_none(run), #(
+      exchange(context, server, person, option.is_none(run), #(
         attempt,
         state,
         code,

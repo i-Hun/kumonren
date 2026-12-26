@@ -28,7 +28,7 @@ The hub asks the REST API v4 every two seconds with the token of a bot. It reads
 ## Consequences
 - A reply can take two seconds more. Delivery is at least once: after a crash a result may be posted twice.
 - Files are fetched and posted in the pass that polls, so large ones delay the messages of others.
-- One hub polls. Several replicas would open no second turn, but could post a reply twice.
+- Several hubs may run. One at a time reads and sends, under a lease of a minute that it renews before each message, so each message is sent by one of them. A hub that stops after a send and before the mark leaves the lease to run out, and the next one sends that message again. A single step longer than the lease can be repeated too.
 - A result longer than 16000 characters is cut. A card that long is answered on the web.
 
 ## Set up

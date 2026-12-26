@@ -21,11 +21,17 @@ import questions
 import sessions
 
 /// One pass over everything that waits. A message that fails holds up no other.
-pub fn deliver(context: Context, bot: Mattermost) -> Nil {
+/// It ends when the pass is no longer `still_mine`.
+pub fn deliver(
+  context: Context,
+  bot: Mattermost,
+  still_mine: fn() -> Bool,
+) -> Nil {
   case mattermost.pending(bot.store) |> log.failed("the pending results") {
     Error(_) -> Nil
     Ok(messages) ->
       list.each(messages, fn(message) {
+        use <- bool.guard(!still_mine(), Nil)
         let _ = one(context, bot, message)
         Nil
       })
