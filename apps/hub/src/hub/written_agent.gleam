@@ -95,13 +95,8 @@ fn named(
   case chosen, key {
     Some(#(agent, _)), _ if agent == wanted -> Ok(Same)
     Some(_), _ | None, Some(_) -> Ok(Other)
-    None, None -> {
-      use right <- result.try(
-        access.right_of(context, session_id) |> result.replace_error(Unknown),
-      )
-      published(context, right.person, right.team, wanted)
-      |> result.replace(New(wanted))
-    }
+    None, None ->
+      in_use(context, session_id, wanted) |> result.replace(New(wanted))
   }
 }
 
@@ -134,12 +129,14 @@ fn chosen(
   context: Context,
   session_id: String,
 ) -> Result(Option(#(Address, Timestamp)), Stop) {
-  skill_hub.chosen_agent(context.db, session_id)
-  |> result.map(
-    option.map(_, fn(agent) {
+  skill_hub.chosen_agents(context.db, [session_id])
+  |> result.map(fn(found) {
+    dict.get(found, session_id)
+    |> option.from_result
+    |> option.map(fn(agent) {
       #(Address(agent.scope, agent.name), agent.chosen_at)
-    }),
-  )
+    })
+  })
   |> result.map_error(refused)
 }
 

@@ -44,6 +44,16 @@ type Granted {
   )
 }
 
+/// The person sends a request from the browser with this cookie.
+fn visit(ada: Granted, cookie: String) -> Result(people.Visit, people.Refusal) {
+  people.resume_session(
+    ada.store,
+    Some(ada.provider),
+    cookie:,
+    unattended: False,
+  )
+}
+
 fn yes(token: String) -> Result(ports.Confirmed, ports.ProviderError) {
   Ok(ports.Confirmed("subject", "Ada", Some(token)))
 }
@@ -112,12 +122,7 @@ pub fn a_refusal_ends_the_grant_the_word_and_old_sessions_test() -> Nil {
   assert ada.background.grant(ada.id) == Ok(people.Absent)
   assert people.is_active(ada.store, person_id: ada.id) == Ok(False)
   // The session was confirmed at the sign-in a moment ago and still has to ask.
-  assert people.resume_session(
-      ada.store,
-      Some(ada.provider),
-      cookie: ada.cookie,
-    )
-    == Error(people.NotSignedIn)
+  assert visit(ada, ada.cookie) == Error(people.NotSignedIn)
   assert process.receive(ada.asked, 0) == Ok("refresh-token")
   assert ada.background.may_start(ada.id) == Error(people.NotSignedIn)
   let who = audit.Person(ada.id)
@@ -204,8 +209,7 @@ pub fn a_late_refusal_does_not_touch_a_newer_grant_test() -> Nil {
   assert people.is_active(ada.store, person_id: ada.id) == Ok(True)
   assert ada.background.grant(ada.id) == Ok(people.Given)
   // Her open browser is not asked about either.
-  let assert Ok(_) =
-    people.resume_session(ada.store, Some(ada.provider), cookie: ada.cookie)
+  let assert Ok(_) = visit(ada, ada.cookie)
   assert process.receive(ada.asked, 0) == Ok("refresh-token")
   assert process.receive(ada.asked, 0) == Error(Nil)
   let names =
@@ -228,9 +232,7 @@ pub fn a_late_refusal_does_not_take_the_word_of_a_newer_sign_in_test() -> Nil {
   assert outcome == Ok(True)
   assert people.is_active(ada.store, person_id: ada.id) == Ok(True)
   assert ada.background.grant(ada.id) == Ok(people.Absent)
-  let resume = fn(cookie) {
-    people.resume_session(ada.store, Some(ada.provider), cookie:)
-  }
+  let resume = fn(cookie) { visit(ada, cookie) }
   let assert Ok(new) = process.receive(signed_in, 0)
   let assert Ok(_) = resume(new)
   assert process.receive(ada.asked, 0) == Ok("refresh-token")
@@ -366,12 +368,7 @@ pub fn what_ends_a_grant_and_what_does_not_test() -> Nil {
   assert people.sign_out(ada.store, cookie: ada.cookie) == Ok(Nil)
   let assert Ok(other) = db.sign_in(ada.store, ada.provider)
   db.age(db, other.cookie, 1000.0, 0.0, 901.0)
-  assert people.resume_session(
-      ada.store,
-      Some(ada.provider),
-      cookie: other.cookie,
-    )
-    == Error(people.NotSignedIn)
+  assert visit(ada, other.cookie) == Error(people.NotSignedIn)
   assert ada.background.grant(ada.id) == Ok(people.Given)
   // Disabling deletes it, and a withdrawal stays known.
   assert people.disable(ada.store, person_id: ada.id, by: audit.Installation)

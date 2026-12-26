@@ -1,6 +1,6 @@
-//// The settings of the chat bot, of Mattermost, Slack, Telegram, Discord or
-//// Microsoft Teams. `hub/config` reads the environment and calls this with its
-//// reader.
+//// The settings of the chat bot, of Mattermost, Slack, Telegram, Discord,
+//// Microsoft Teams or WhatsApp. `hub/config` reads the environment and calls
+//// this with its reader.
 
 import gleam/bool
 import gleam/http
@@ -23,6 +23,14 @@ pub type Settings {
   /// The application registered for the bot of Teams: its id, a secret of it
   /// and the id of the tenant of the company.
   Teams(app_id: String, password: String, tenant: String)
+  /// The access token of the number of the bot, what its webhook checks, and the
+  /// name and language of an approved template.
+  WhatsApp(token: String, webhook: Webhook, template: Option(#(String, String)))
+}
+
+/// What a call of the webhook of WhatsApp is checked with.
+pub type Webhook {
+  Webhook(phone_id: String, app_secret: String, verify_token: String)
 }
 
 /// `name` is the setting that is wrong or missing.
@@ -54,6 +62,16 @@ const teams_password_name = "KUMONREN_TEAMS_APP_PASSWORD"
 
 const teams_tenant_name = "KUMONREN_TEAMS_TENANT_ID"
 
+const whatsapp_token_name = "KUMONREN_WHATSAPP_TOKEN"
+
+const phone_name = "KUMONREN_WHATSAPP_PHONE_ID"
+
+const secret_name = "KUMONREN_WHATSAPP_APP_SECRET"
+
+const verify_name = "KUMONREN_WHATSAPP_VERIFY_TOKEN"
+
+const template_name = "KUMONREN_WHATSAPP_TEMPLATE"
+
 /// All settings of one chat or none; an empty value counts as not set, because
 /// Compose passes those.
 pub fn read(
@@ -74,6 +92,7 @@ pub fn read(
     get(teams_password_name),
     get(teams_tenant_name),
   ))
+  use whatsapp <- result.try(read_whatsapp(get))
   let found =
     option.values([
       option.map(mattermost, fn(chat) { #(url_name, chat) }),
@@ -81,12 +100,49 @@ pub fn read(
       option.map(telegram, fn(chat) { #(telegram_name, chat) }),
       option.map(discord, fn(chat) { #(discord_name, chat) }),
       option.map(teams, fn(chat) { #(teams_app_name, chat) }),
+      option.map(whatsapp, fn(chat) { #(whatsapp_token_name, chat) }),
     ])
   case found {
     [] -> Ok(None)
     [#(_, chat)] -> Ok(Some(chat))
     [_, #(name, _), ..] -> Error(SecondChat(name))
   }
+}
+
+/// The four that the bot needs, all or none, and a template as `name:language`.
+fn read_whatsapp(
+  get: fn(String) -> Option(String),
+) -> Result(Option(Settings), SettingsError) {
+  let names = [whatsapp_token_name, phone_name, secret_name, verify_name]
+  use <- bool.guard(
+    list.all([template_name, ..names], fn(name) { get(name) == None }),
+    Ok(None),
+  )
+  let need = fn(name) { option.to_result(get(name), NotSet(name)) }
+  use token <- result.try(need(whatsapp_token_name))
+  use phone_id <- result.try(need(phone_name))
+  use app_secret <- result.try(need(secret_name))
+  use verify_token <- result.try(need(verify_name))
+  // It goes into the address of every call.
+  use <- bool.guard(
+    !made_of(phone_id, "0123456789"),
+    Error(NotSuchToken(phone_name)),
+  )
+  use <- bool.guard(
+    !made_of(token, token_letters),
+    Error(NotSuchToken(whatsapp_token_name)),
+  )
+  use template <- result.map(case get(template_name) {
+    None -> Ok(None)
+    Some(template) ->
+      case string.split(template, ":") {
+        [name, language] if name != "" && language != "" ->
+          Ok(Some(#(name, language)))
+        _ -> Error(NotSuchToken(template_name))
+      }
+  })
+  let webhook = Webhook(phone_id:, app_secret:, verify_token:)
+  Some(WhatsApp(token:, webhook:, template:))
 }
 
 fn read_mattermost(

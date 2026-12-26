@@ -14,6 +14,7 @@ import hub/mattermost/poller
 import hub/mattermost/settings
 import hub/mattermost/teams_bot
 import hub/mattermost_support.{type Hub}
+import hub/question_support
 import hub/router
 import hub/send_support
 import hub/support
@@ -21,6 +22,7 @@ import hub/teams_stand_in.{
   type Key, type Stand, AskedKeys, AskedToken, Posted, Refused,
 }
 import mattermost
+import questions
 import sessions
 import wisp/simulate
 
@@ -313,6 +315,24 @@ pub fn a_confirmation_is_answered_and_stop_ends_what_runs_test() -> Nil {
     sessions.read_session(teams.context.turns, session_id: session)
   let assert Some(found) = entry.turn
   assert found.state == sessions.Stopping || found.state == sessions.Stopped
+}
+
+pub fn a_question_of_the_agent_is_answered_by_its_number_test() -> Nil {
+  use teams <- with_teams
+  let _ = linked(teams)
+  let text = support.fresh("question")
+  write(teams, support.fresh("id"), text)
+  assert pass(teams) == []
+  let turn = mattermost_support.claim(teams.hub, text)
+  question_support.waits(teams.context, turn, question_support.arguments)
+  let assert [card] = pass(teams)
+  assert string.contains(card, "Which month?")
+  let assert Ok(Some(question)) = questions.open(teams.hub.db, turn.id)
+  write(teams, support.fresh("id"), "2")
+  let assert [reply] = pass(teams)
+  assert string.contains(reply, "Answered")
+  let assert Ok(Some(found)) = questions.find(teams.hub.db, question.id)
+  assert found.state == questions.Answered("December")
 }
 
 pub fn a_message_changed_or_deleted_while_it_waits_test() -> Nil {

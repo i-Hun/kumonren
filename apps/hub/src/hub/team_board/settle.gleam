@@ -28,15 +28,30 @@ const every_ms = 2000
 const result_limit = 100_000
 
 /// Settles the task, if the agent runs it. The task must be one of this board.
-pub fn task(context: Context, team: String, task: tasks.Task) -> Nil {
+/// The answer is the turn that it read for a running task of the agent.
+pub fn task(
+  context: Context,
+  team: String,
+  task: tasks.Task,
+) -> Option(sessions.Turn) {
   let board = shared.new(context, team, audit.Engine)
   case task.status == tasks.Running && task.assignee == Some(shared.agent) {
-    True -> report(task.task_id, running(board, task))
-    False -> Nil
+    True ->
+      case running(board, task) {
+        Ok(turn) -> turn
+        Error(problem) -> {
+          report(task.task_id, Error(problem))
+          None
+        }
+      }
+    False -> None
   }
 }
 
-fn running(board: Board, task: tasks.Task) -> Result(Nil, Problem) {
+fn running(
+  board: Board,
+  task: tasks.Task,
+) -> Result(Option(sessions.Turn), Problem) {
   use attempts <- result.try(shared.attempts(board, task.task_id))
   let latest =
     list.last(attempts)
@@ -45,11 +60,15 @@ fn running(board: Board, task: tasks.Task) -> Result(Nil, Problem) {
     Ok(#(attempt, Agent(person:, origin:))) -> {
       use found <- result.try(shared.turn(board, person, origin, task.task_id))
       case found {
-        None -> Ok(Nil)
-        Some(#(_, turn)) -> follow(board, task, attempt, origin, turn.state)
+        None -> Ok(None)
+        Some(#(_, turn)) -> {
+          let moved = follow(board, task, attempt, origin, turn.state)
+          report(task.task_id, moved)
+          Ok(Some(turn))
+        }
       }
     }
-    Ok(#(_, Person(..))) | Error(Nil) -> Ok(Nil)
+    Ok(#(_, Person(..))) | Error(Nil) -> Ok(None)
   }
 }
 
@@ -265,7 +284,10 @@ pub fn pass(context: Context) -> Nil {
       case board_id {
         "team/" <> team ->
           case tasks.get(store, board_id:, task_id:) {
-            Ok(found) -> task(context, team, found)
+            Ok(found) -> {
+              let _turn = task(context, team, found)
+              Nil
+            }
             Error(refusal) -> report(task_id, Error(shared.Refused(refusal)))
           }
         _ -> Nil

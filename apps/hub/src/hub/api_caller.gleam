@@ -58,6 +58,11 @@ pub fn person(caller: Caller) -> Person {
   }
 }
 
+/// A page sends this with what it asks by itself, so that it keeps no session.
+fn unattended(request: HttpRequest(body)) -> Bool {
+  request.get_header(request, "x-unattended") == Ok("1")
+}
+
 /// The caller of a request that may go on. A refusal is recorded under
 /// `target`.
 pub fn admit(
@@ -71,7 +76,12 @@ pub fn admit(
     Secret(secret:) -> program(context, target, secret)
     Cookie(cookie:) -> {
       use visit <- result.try(
-        people.resume_session(context.people, context.company, cookie:)
+        people.resume_session(
+          context.people,
+          context.company,
+          cookie:,
+          unattended: unattended(request),
+        )
         |> result.map_error(refused(_, context, target)),
       )
       use Nil <- result.map(check_form_key(

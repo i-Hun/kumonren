@@ -5,7 +5,8 @@
 -- only the sessions $2, or with $1 every session except them. Only sessions
 -- before the position $3, $4 are taken. The time is compared as the integer
 -- that the caller gets. A removed conversation has no message after its
--- removal, and a session without a message is none.
+-- removal, and a session without a message is none. With $6 only those with a
+-- turn that runs.
 with page as (
   select s.session_id, s.title, t.micros
   from sessions.session s
@@ -18,6 +19,9 @@ with page as (
     and (($1::boolean and s.session_id <> all($2::text[]))
       or (not $1::boolean and s.session_id = any($2::text[])))
     and (t.micros, s.session_id) < ($3::bigint, $4::text)
+    and (not $6::boolean or exists (
+      select 1 from sessions.turn running
+      where running.session_id = s.session_id and running.state = 'running'))
   order by t.micros desc, s.session_id desc
   limit $5
 )

@@ -21,6 +21,8 @@ pub type Route {
   Hook(trigger: String)
   /// Where Microsoft sends what people write to the bot of Teams (ADR-0099).
   TeamsActivities
+  /// Where WhatsApp posts what was written to the bot (ADR-0098).
+  WhatsAppWebhook
   PublicKeys
   SandboxOperation(step: String)
   ClaimTurn
@@ -47,6 +49,7 @@ pub fn find(path: List(String)) -> Option(Route) {
     ["mcp"] -> Some(Mcp)
     ["hooks", trigger] -> Some(Hook(trigger:))
     ["webhooks", "teams"] -> Some(TeamsActivities)
+    ["webhooks", "whatsapp"] -> Some(WhatsAppWebhook)
     [".well-known", "jwks.json"] -> Some(PublicKeys)
     ["internal", "v1", "sandbox-operations", step]
       if step == "admit"

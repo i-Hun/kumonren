@@ -19,20 +19,23 @@ pub type Refusal {
 const seen_every = 60
 
 /// `wait` pauses while another request asks the provider; it runs at most
-/// `turns` times. Without a provider only the local user has sessions.
+/// `turns` times. Without a provider only the local user has sessions. An
+/// `unattended` request is one that the person did not cause: it gets the same
+/// answer and does not count against the idle limit.
 pub fn handle(
   store: ports.Store,
   provider: Option(ports.Provider),
   secret: Secret,
   wait: fn() -> Nil,
   turns: Int,
+  unattended unattended: Bool,
 ) -> Result(Person, Refusal) {
   let id = secret.digest(secret)
   use found <- result.try(store.read_session(id) |> result.map_error(broken))
   use session <- result.try(option.to_result(found, NotSignedIn))
   case domain.judge(session, ports.issuer(provider)), provider {
     domain.Good, _ -> {
-      use _ <- result.map(case session.idle >= seen_every {
+      use _ <- result.map(case !unattended && session.idle >= seen_every {
         True -> store.seen(id) |> result.map_error(broken)
         False -> Ok(Nil)
       })
@@ -44,10 +47,11 @@ pub fn handle(
       )
       case asker {
         ports.ThisRequest ->
-          ask(store, provider, secret, session, refresh_token)
+          ask(store, provider, secret, session, refresh_token, unattended)
         ports.AnotherRequest if turns > 0 -> {
           wait()
-          handle(store, Some(provider), secret, wait, turns - 1)
+          let turns = turns - 1
+          handle(store, Some(provider), secret, wait, turns, unattended:)
         }
         ports.AnotherRequest ->
           Error(TryAgain("another request asks the provider"))
@@ -63,10 +67,11 @@ fn ask(
   secret: Secret,
   session: Session,
   sealed: BitArray,
+  unattended: Bool,
 ) -> Result(Person, Refusal) {
   let id = secret.digest(secret)
   case secret.unseal(secret, sealed) {
-    Ok(token) -> refresh(store, provider, secret, session, token)
+    Ok(token) -> refresh(store, provider, secret, session, token, unattended)
     // Written for another cookie: nothing can ask the provider with it.
     Error(secret.NotOpened) | Error(secret.NotText) ->
       end(store.end_session, id)
@@ -79,6 +84,7 @@ fn refresh(
   secret: Secret,
   session: Session,
   token: String,
+  unattended: Bool,
 ) -> Result(Person, Refusal) {
   let id = secret.digest(secret)
   case provider.refresh(token, session.person.subject) {
@@ -91,7 +97,7 @@ fn refresh(
         |> result.replace_error(Broken("not sealed")),
       )
       use confirmation <- result.try(
-        store.confirm(ports.NewSession(id, Some(sealed)), name)
+        store.confirm(ports.NewSession(id, Some(sealed)), name, unattended)
         |> result.map_error(broken),
       )
       case confirmation {

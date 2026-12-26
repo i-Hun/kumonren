@@ -20,7 +20,7 @@ Sources: Omnara [sending-input.mdx](https://github.com/omnara-ai/omnara/blob/8e0
 | Microsoft Teams | no | yes | yes | — | — |
 | Telegram | no | no | yes | — | — |
 | Discord | yes | no | yes | — | — |
-| WhatsApp | no | no | no | #341 | t_3e4cbb18 |
+| WhatsApp | no | no | yes | — | — |
 | Command-line client | yes | yes | no | #295 | t_d1a73e06 |
 | HTTP API with event stream and idempotent retries | yes | partial | yes | — | — |
 | Personal and service API keys, request limits | yes | yes | no | #294 | t_cb548929 |

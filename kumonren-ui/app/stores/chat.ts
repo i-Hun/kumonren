@@ -186,6 +186,7 @@ export const useChatStore = defineStore('chat', () => {
     const read = await readConversation(useHub(), now.address)
     if (now !== visit) return
     if (read.ok) {
+      useConversationsStore().seen(now.address)
       conversation.value = read.data
       missing.value = false
       readProblem.value = null

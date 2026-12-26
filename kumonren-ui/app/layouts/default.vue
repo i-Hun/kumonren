@@ -16,9 +16,23 @@ watch(
 
 // The layout stays while the person signs in again. A 401 of a reading then
 // would wipe what the sign-in says.
+// A tab may be opened in the background.
+const visible = ref(document.visibilityState === 'visible')
 function readWhenSeen() {
-  if (session.person && document.visibilityState === 'visible') void conversations.load()
+  visible.value = document.visibilityState === 'visible'
+  if (session.person && visible.value) void conversations.load()
 }
+// The list follows the work: often while something runs.
+const runs = computed(() =>
+  [...conversations.active, ...(conversations.entries ?? [])].some(
+    ({ state }) => state === 'waiting' || state === 'working',
+  ),
+)
+useRefreshWhile(
+  () => session.status === 'in' && visible.value,
+  conversations.refresh,
+  () => (runs.value ? 3000 : 15_000),
+)
 onMounted(() => document.addEventListener('visibilitychange', readWhenSeen))
 onBeforeUnmount(() => document.removeEventListener('visibilitychange', readWhenSeen))
 </script>

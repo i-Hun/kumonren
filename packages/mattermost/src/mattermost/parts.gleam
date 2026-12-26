@@ -82,3 +82,14 @@ fn close(parts: Parts) -> List(String) {
 fn finish(parts: Parts) -> List(String) {
   list.reverse(close(Parts(..parts, in_code: False)))
 }
+
+/// The length in units of UTF-16.
+pub fn units(text: String) -> Int {
+  string.to_utf_codepoints(text)
+  |> list.fold(0, fn(sum, point) {
+    case string.utf_codepoint_to_int(point) >= 0x10000 {
+      True -> sum + 2
+      False -> sum + 1
+    }
+  })
+}

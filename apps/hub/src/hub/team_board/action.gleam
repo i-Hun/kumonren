@@ -332,7 +332,7 @@ fn stop(
                   audit.Done,
                 ),
               )
-              settle.task(board.context, board.team, task)
+              let _turn = settle.task(board.context, board.team, task)
               tasks.Applied
             }
             Some(False) | None -> release(board, task, revision)

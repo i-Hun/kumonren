@@ -34,6 +34,7 @@ const unlink = () =>
 
 <template>
   <ScrollPage :title="chat">
+    <ChatNotSent />
     <p class="max-w-prose">Get a code and send it to the bot of Kumonren in a private message.</p>
     <div class="flex gap-2">
       <UButton :loading="busy" @click="getCode">Get a code</UButton>

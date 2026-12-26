@@ -103,7 +103,8 @@ pub fn an_open_stream_waits_while_a_right_is_unknown_test() -> Nil {
 pub fn an_open_stream_ends_with_the_session_of_its_reader_test() -> Nil {
   use ctx, session, turn <- with_correction
   let assert Ok(people.SignedIn(cookie:, ..)) = people.sign_in_local(ctx.people)
-  let assert Ok(visit) = people.resume_session(ctx.people, ctx.company, cookie:)
+  let assert Ok(visit) =
+    people.resume_session(ctx.people, ctx.company, cookie:, unattended: False)
   let next = fn(ctx) {
     stream.next(ctx, api_caller.Browser(visit:, cookie:), session, turn.id, 0)
   }

@@ -179,7 +179,7 @@ pub fn a_restored_database_is_safe_to_run_test() -> Nil {
 
   assert api_keys.admit(db, secret: key.secret) == Error(api_keys.KeyRevoked)
   assert webhooks.address(db, key_id: key.id) == Ok(None)
-  assert people.resume_session(persons, None, cookie:)
+  assert people.resume_session(persons, None, cookie:, unattended: False)
     == Error(people.NotSignedIn)
   assert people.is_active(persons, person_id: ann) == Ok(False)
   assert people.is_active(persons, person_id: bob) == Ok(False)
@@ -263,7 +263,8 @@ pub fn a_broken_rights_file_changes_nothing_test() -> Nil {
   })
   let assert Error(_) = operator.run(db, Restored(Some("build/no-such-file")))
   assert now(db) == before
-  let assert Ok(_) = people.resume_session(people.postgres(db), None, cookie:)
+  let assert Ok(_) =
+    people.resume_session(people.postgres(db), None, cookie:, unattended: False)
   Nil
 }
 

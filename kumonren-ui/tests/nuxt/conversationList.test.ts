@@ -84,7 +84,7 @@ describe('the list of conversations', () => {
     listed('three', { title: markup, last_message_at: local('2026-12-01T09:00:00') }),
   ]
 
-  it('has links in the order of the hub under the days', async () => {
+  it('has links in the order of the hub without a head of one group', async () => {
     start({ [list]: [page(three)] })
     // In place of the stand-in of the test utils, which marks no link.
     const { RouterLink } = useNuxtApp().vueApp._context.components
@@ -94,7 +94,7 @@ describe('the list of conversations', () => {
     })
 
     expect(shown.find('nav').attributes('aria-label')).toBe('Conversations')
-    expect(shown.findAll('h2').map((day) => day.text())).toEqual(['Today', 'Yesterday', 'Earlier'])
+    expect(shown.findAll('h2')).toHaveLength(0)
     const links = shown.findAll('a')
     expect(links.map((link) => link.attributes('href'))).toEqual([
       expect.stringMatching(/\/c\/one$/),
@@ -268,37 +268,6 @@ describe('the list of conversations', () => {
       // The list has it again for the second dialog.
       await useConversationsStore().load()
     }
-  })
-
-  it('begins a new day at midnight, also when nobody touches it', async () => {
-    vi.useFakeTimers({
-      now: new Date('2026-12-24T23:59:30'),
-      toFake: ['Date', 'setInterval', 'clearInterval'],
-    })
-    start({ [list]: [page([three[0]!])] })
-    const shown = await showList()
-    expect(shown.find('h2').text()).toBe('Today')
-    vi.advanceTimersByTime(60_000)
-    await nextTick()
-
-    expect(shown.find('h2').text()).toBe('Yesterday')
-    mounted.pop()!.unmount()
-    expect(vi.getTimerCount()).toBe(0)
-  })
-
-  it.each(['a', 'button'])('keeps the focus on the %s of a row over midnight', async (part) => {
-    vi.useFakeTimers({
-      now: new Date('2026-12-24T23:59:30'),
-      toFake: ['Date', 'setInterval', 'clearInterval'],
-    })
-    start({ [list]: [page([three[0]!])] })
-    const shown = await showList()
-    shown.find<HTMLElement>(`li ${part}`).element.focus()
-    vi.advanceTimersByTime(60_000)
-    await flushPromises()
-
-    expect(shown.find('h2').text()).toBe('Yesterday')
-    expect(document.activeElement).toBe(shown.find(`li ${part}`).element)
   })
 })
 
