@@ -1,6 +1,6 @@
 # ADR-0111: A wiki of pages over the memory records
 
-Status: proposed 2026-12-26, together with its code. Builds on [ADR-0020](0020-memory-layer.md), [ADR-0024](0024-memory-contract.md), [ADR-0059](0059-agent-is-one-text-file.md), [ADR-0065](0065-keys-for-programs.md) and [ADR-0103](0103-deletion-and-retention.md).
+Status: proposed 2026-12-26, together with its code. Builds on [ADR-0020](0020-memory-layer.md), [ADR-0024](0024-private-team-agent-state-single-steward.md), [ADR-0059](0059-agent-is-one-text-file.md), [ADR-0065](0065-keys-for-programs.md) and [ADR-0103](0103-deletion-and-retention.md).
 
 ## Context
 Memory holds short facts that an agent finds when it searches. A person who wants to know what is true about a project or a colleague, and why, needs them put together, with their sources, where they can correct it.
