@@ -32,6 +32,28 @@ pub fn the_running_turn_decides_before_the_latest_one_test() -> Nil {
   assert turn == Turn(second, session_activity.Stopped)
 }
 
+pub fn a_correction_counts_only_for_the_turn_that_has_it_test() -> Nil {
+  use turns, messages, db <- support.with_turns
+  let id = support.fresh("activity")
+  let accept = fn(key) {
+    let assert Ok(sessions.Accepted(sequence:)) =
+      sessions.accept_message(messages, id, key, "Hello", "local")
+    sequence
+  }
+  let first = support.open_turn(turns, id, accept("person"))
+  let _ = accept("automatic")
+  let assert Ok(keys) = session_activity.request_keys(db, first)
+  assert list.contains(keys, "person") && list.contains(keys, "automatic")
+  let assert Ok(_) = sessions.stop_turn(turns, session_id: id, turn_id: first)
+  let assert Ok([_, sessions.Entry(turn: Some(next), ..)]) =
+    sessions.read_session(turns, id)
+  assert session_activity.request_keys(db, first) == Ok(["person"])
+  assert session_activity.request_keys(db, next.turn_id) == Ok(["automatic"])
+  let assert Ok(_) =
+    sessions.stop_turn(turns, session_id: id, turn_id: next.turn_id)
+  Nil
+}
+
 pub fn a_seen_mark_is_kept_test() -> Nil {
   use turns, messages, db <- support.with_turns
   let id = support.fresh("activity")

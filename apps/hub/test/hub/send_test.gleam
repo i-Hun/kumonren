@@ -4,6 +4,7 @@
 import approvals
 import audit
 import gleam/dict
+import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/http.{Get}
 import gleam/json
@@ -338,10 +339,13 @@ pub fn a_message_to_a_waiting_turn_is_the_next_one_test() -> Nil {
 pub fn the_tool_is_granted_only_with_a_receiver_test() -> Nil {
   use hub <- send_support.hub(Ok("delivered"))
   let #(_, body) = support.open_and_claim(hub.context, support.fresh("send"))
-  assert string.contains(body, "\"tools\":[\"ask\",\"send\",\"schedule\"]")
+  let offered = decode.at(["tools"], decode.list(decode.string))
+  let assert Ok(with_receiver) = json.parse(body, offered)
+  assert list.contains(with_receiver, "send")
   let without = Context(..hub.context, send: None)
   let #(_, body) = support.open_and_claim(without, support.fresh("send"))
-  assert string.contains(body, "\"tools\":[\"ask\",\"schedule\"]")
+  let assert Ok(without_receiver) = json.parse(body, offered)
+  assert !list.contains(without_receiver, "send")
   let #(_, turn) = send_support.claimed(without)
   assert send_support.send(without, turn, "c1", send_support.arguments)
     == #(403, "{\"error\":\"tool_denied\"}")

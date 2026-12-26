@@ -10,6 +10,7 @@ Sources: Omnara [sending-input.mdx](https://github.com/omnara-ai/omnara/blob/8e0
 |---|---|---|---|---|
 | Web chat with live replies, steps, Stop, approvals | yes | yes (runtime UI) | yes |  |
 | List, rename and delete conversations | partial | yes | yes |  |
+| Find past questions and replies (Hermes: yes) | not checked | not checked | yes, owner and agent | #487 |
 | Files attached and handed back | yes | yes | yes |  |
 | Questions to the person with choices | yes | yes | yes |  |
 | Voice dictation | no | partial | yes |  |

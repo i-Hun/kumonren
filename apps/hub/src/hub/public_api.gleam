@@ -27,6 +27,7 @@ import hub/mcp_servers_api
 import hub/memory_api
 import hub/new_key_api
 import hub/people_api
+import hub/session_search
 import hub/skill_access_api
 import hub/skill_import_api
 import hub/skill_proposals_api
@@ -89,6 +90,7 @@ pub fn routes() -> List(Route) {
     Route(Put, ["people", "{id}", "access"], Answer(people_api.decide)),
     Route(Delete, ["people", "{id}", "content"], Answer(erase_api.person)),
     Route(Get, ["sessions"], Answer(conversation_list_api.index)),
+    Route(Post, ["session-search"], Answer(session_search.search)),
     Route(Get, ["agents"], Answer(agents_api.index)),
     Route(Get, ["audit"], Answer(audit_api.index)),
     Route(Get, ["mcp-servers"], Answer(mcp_servers_api.index)),

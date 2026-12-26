@@ -21,6 +21,7 @@ import hub/own_instructions
 import hub/reply
 import hub/schedule_tool
 import hub/send
+import hub/session_search_tool
 import hub/split_guard
 import hub/split_parts
 import hub/split_rights
@@ -104,9 +105,16 @@ pub fn claim(request: Request, context: Context) -> Response {
                       case
                         memory_tools.offered(context, session_id, right.team),
                         schedule_tool.offered(context, session_id, right.team),
+                        session_search_tool.offered(
+                          context,
+                          session_id,
+                          turn_id,
+                          option.is_some(written),
+                        ),
                         instructions
                       {
-                        Ok(memory), Ok(schedule), Ok(instructions) ->
+                        Ok(memory), Ok(schedule), Ok(search), Ok(instructions)
+                        ->
                           grant(
                             context,
                             turn_id,
@@ -117,10 +125,10 @@ pub fn claim(request: Request, context: Context) -> Response {
                             right.team,
                             written,
                             splits,
-                            list.append(memory, schedule),
+                            list.flatten([memory, schedule, search]),
                             instructions,
                           )
-                        _, _, _ -> reply.problem("try_again", 503)
+                        _, _, _, _ -> reply.problem("try_again", 503)
                       }
                     },
                   )
@@ -230,7 +238,7 @@ fn grant(
   team: Option(String),
   written: Option(Answering),
   splits: Bool,
-  memory: List(String),
+  personal_tools: List(String),
   instructions: String,
 ) -> Response {
   let #(agent, tools) = case context.reports {
@@ -240,7 +248,7 @@ fn grant(
   let tools =
     agent_powers.granted(
       option.map(written, fn(written) { written.agent }),
-      list.append(offered(context, tools, splits), memory),
+      list.append(offered(context, tools, splits), personal_tools),
       for_servers: tools_api.is_ours,
     )
   let grant =
