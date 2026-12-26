@@ -3,13 +3,18 @@
 
 import gleam/json.{type Json}
 import gleam/list
+import gleam/option.{Some}
 import gleam/string
 import hub/autonomy
 import hub/context.{Context}
 import hub/goal_support as goal
 import hub/support
+import hub/task_evidence
+import hub/team_board/shared
 import hub/team_board_support.{type World, World} as board
 import people
+import task_assignments
+import tasks
 
 const body = "[evidence-required]\r\nThe export must include totals."
 
@@ -192,6 +197,66 @@ pub fn evidence_cannot_be_assigned_out_of_review_test() -> Nil {
   assert board.act(full, id, "finish", board.at(1)).0 == 403
   goal.finish(full, turn, "Test result: passed", [])
   assert board.status(full, id) == "review"
+}
+
+pub fn interrupted_creation_waits_for_the_goal_before_claim_test() -> Nil {
+  use world <- board.with_world
+  let key = support.fresh("Interrupted")
+  let id = "task-" <> shared.digest([world.team, people.local_user.id, key])
+  let marker = "[evidence-required]"
+  // Creation committed the card but stopped before saving its goal.
+  let assert Ok(tasks.Applied) =
+    tasks.create(
+      tasks.postgres(world.db),
+      board_id: "team/" <> world.team,
+      task_id: id,
+      title: key,
+      body: marker,
+      acceptance: task_assignments.needs_review,
+      parents: [],
+      assignee: Some("agent"),
+    )
+  assert board.act(world, id, "start", board.at(0))
+    == #(422, "{\"error\":\"invalid_criterion\"}")
+  assert board.status(world, id) == "ready"
+  assert board.revision(world, id) == 0
+  let criterion = "Include negative totals"
+  let plan =
+    json.object([
+      #("mode", json.string("goal")),
+      #("criterion", json.string(criterion)),
+      goal.command(),
+    ])
+  let assert #(200, replay) =
+    create(world, key, "agent", marker, [#("plan", plan)])
+  assert board.text(replay, ["task", "id"]) == id
+  let #(turn, message) = start(world, id, key, 0)
+  assert string.contains(message, criterion)
+  goal.finish(world, turn, "Test result: totals match", goal.exited(0, "green"))
+  goal.pass(world)
+  assert goal.verdicts(world, id) == ["passed"]
+  assert board.status(world, id) == "review"
+}
+
+pub fn invalid_links_are_not_evidence_test() -> Nil {
+  let invalid = [
+    "https://127.0x1/x",
+    "https://example.0XAf/x",
+    "https://example.0x/x",
+    "https://example.0123/x",
+    "https://example.org:/x",
+    "https://example.org:65536/x",
+    "https://user@example.org/x",
+    "https://example.org/x more",
+    "https://example.org\\x",
+    "https://wrong..example.org/x",
+  ]
+  list.each(invalid, fn(url) {
+    assert !task_evidence.present("Screenshot: " <> url) as url
+    assert !task_evidence.present("Pull request: " <> url) as url
+  })
+  assert task_evidence.present("Screenshot: https://0x1.example.org:8443/x")
+  assert task_evidence.present("Pull request: https://example.0xteam/x")
 }
 
 pub fn a_goal_only_criterion_cannot_be_removed_test() -> Nil {

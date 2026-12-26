@@ -13,7 +13,7 @@ function attachment(value: string): boolean {
   const address =
     /^https:\/\/([a-zA-Z0-9.-]{1,253})(?::(\d+))?(?:[/?#][\w.~!$&'()*+,;=:@/?#%-]*)?$/.exec(value)
   const host = address?.[1]
-  if (!host || !host.includes('.') || /\.\d+$/.test(host)) return false
+  if (!host || !host.includes('.') || /\.(?:\d+|0x[\da-f]*)$/i.test(host)) return false
   if (address?.[2] && Number(address[2]) === 0) return false
   const label = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i
   return (

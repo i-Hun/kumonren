@@ -70,12 +70,25 @@ fn attachment(url: String) -> Bool {
   case url, uri.parse(url) {
     "https://" <> _, Ok(uri.Uri(host: Some(host), userinfo: None, port:, ..)) -> {
       let valid_port = case port {
-        None -> True
+        None -> !string.starts_with(url, "https://" <> host <> ":")
         Some(number) -> number > 0 && number <= 65_535
       }
       let host = string.lowercase(host)
-      valid_port && egress.names(host) == Ok([host])
+      valid_port && egress.names(host) == Ok([host]) && !hex_ending(host)
     }
     _, _ -> False
+  }
+}
+
+/// DNS validation already rejects decimal endings. Browsers also treat a
+/// final hexadecimal label as an IPv4 number, even `0x` alone.
+fn hex_ending(host: String) -> Bool {
+  case list.last(string.split(host, ".")) {
+    Ok("0x" <> digits) ->
+      list.all(string.to_graphemes(digits), string.contains(
+        "0123456789abcdef",
+        _,
+      ))
+    _ -> False
   }
 }

@@ -76,6 +76,15 @@ pub fn run(
         attempts,
       ))
       use <- bool.guard(active, Error(shared.Refused(tasks.NotAllowed)))
+      // Creation can stop after saving the card but before saving its goal.
+      // Leave the revision untouched so the same create can finish the plan.
+      use _ <- result.try(case evidence.required(task.body) {
+        False -> Ok(Nil)
+        True -> {
+          use has_goal <- result.try(shared.is_goal(board, task.task_id))
+          evidence.check_criteria(task.body, has_goal) |> shared.refusable
+        }
+      })
       use lease <- result.try(claim(board, task, seen, worker_id))
       case by_agent {
         True ->
