@@ -8,6 +8,8 @@ services:
       - ${SCENARIO_FILES:?run run.py}/ca.crt:/etc/ssl/certs/ca-certificates.crt:ro
     ports: !override
       - "127.0.0.1:${SCENARIO_HUB_PORT:?run run.py}:4000"
+    # The hub itself reads the tools of a server.
+    networks: [mcp-servers]
     extra_hosts:
       - "liar.test:host-gateway"
 

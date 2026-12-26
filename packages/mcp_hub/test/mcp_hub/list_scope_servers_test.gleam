@@ -12,6 +12,7 @@ fn keys() -> ports.Keys {
   ports.Keys(
     vault:,
     ask: fn(_, _) { Error(ports.ProviderSilent) },
+    web: fn(_, _) { Error(ports.ProviderSilent) },
     find: fn(server, owner) {
       assert owner == vault.Everybody
       case server {

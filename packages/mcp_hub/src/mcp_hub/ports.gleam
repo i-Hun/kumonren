@@ -154,6 +154,8 @@ pub type Keys {
     /// Sends a form to the token endpoint of a provider, once, and gives the body
     /// of a success.
     ask: fn(String, List(#(String, String))) -> Result(String, ProviderError),
+    /// Reaches a server of which only the address is known, and its provider.
+    web: Web,
     /// The key of this server and this owner.
     find: fn(String, Owner) -> Result(Option(Sealed), StoreError),
     /// The servers for which this person has a key, with the address it is for.
@@ -175,3 +177,10 @@ pub type Keys {
     forget: fn(Entry, String) -> Result(KeyRemoval, StoreError),
   )
 }
+
+/// One request on the way to a server or its provider: a GET, or a POST of this
+/// JSON. It follows no redirect. Any status is an answer: the status, the headers
+/// with lower-case names, and the body.
+pub type Web =
+  fn(String, Option(String)) ->
+    Result(#(Int, List(#(String, String)), BitArray), ProviderError)
