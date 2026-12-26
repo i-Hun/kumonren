@@ -3,11 +3,15 @@ import { expect, test as base } from './fixtures'
 import { stand } from './companyStand'
 
 const test = base.extend({
-  launchOptions: async ({ launchOptions }, use) => {
-    await stand((pin) =>
-      use({ ...launchOptions, args: [`--ignore-certificate-errors-spki-list=${pin}`] }),
-    )
-  },
+  launchOptions: [
+    async ({ launchOptions }, use) => {
+      await stand((pin) =>
+        use({ ...launchOptions, args: [`--ignore-certificate-errors-spki-list=${pin}`] }),
+      )
+    },
+    // The stand starts within this, not within the time of the first test.
+    { scope: 'worker', timeout: 180_000 },
+  ],
 })
 
 const signIn = 'Sign in with your company account'
