@@ -76,13 +76,13 @@ Dictation needs a transcription server: `KUMONREN_TRANSCRIPTION_*` ([ADR-0090](.
 
 ## Tools of MCP servers
 
-Agents get tools from the MCP servers that you publish. On one computer the gateway runs already; in Kubernetes set `mcp.enabled`.
+Agents get tools from published MCP servers. On one computer the gateway runs already; in Kubernetes set `mcp.enabled`.
 
-An administrator manages the company's servers on **Tool servers** (`/app/mcp-servers`, [ADR-0107](../adr/0107-mcp-servers-in-the-web.md)). With a shell, also for one team or person:
+Company servers are managed on **Tool servers** (`/app/mcp-servers`, [ADR-0107](../adr/0107-mcp-servers-in-the-web.md)), or with a shell:
 
 ```sh
 hub server read https://mcp.example/mcp > server.json   # its tools, as the server names them
-# Read server.json and remove what agents must not have.
+# Remove from server.json what agents must not have.
 hub server publish PERSON_ID SCOPE NAME /dev/stdin < server.json
 hub server on PERSON_ID SCOPE NAME
 hub server list
