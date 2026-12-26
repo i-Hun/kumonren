@@ -154,6 +154,54 @@ echo "ok: Stop took $elapsed s; the command stopped and the turn has no answer"
 
 echo 'ok: the next turn in the same session read the file after Stop'
 
+# Background processes. Forget those of earlier runs, so the first one is 1.
+shell 'rm -rf .kumonren/jobs' >/dev/null
+beats() { # FILE: fails unless it goes on growing
+  local before
+  before=$(shell "wc -l < $1")
+  sleep 3
+  (($(shell "wc -l < $1") > before))
+}
+background() { # COMMAND: the arguments of bash
+  jq -nc --arg c "$1" '{command:$c, background:true}'
+}
+forever() { # FILE
+  printf 'while :; do echo >> %s; sleep 0.5; done' "$1"
+}
+
+stub serve '' bash "$(background "$(forever "beats-$id")")"
+stub serve 'started process 1:' process '{"action":"read","id":1}'
+stub serve '[process 1: running]'
+ask background serve
+answered serve
+beats "beats-$id" || fail 'the process ended with its turn'
+echo 'ok: a background process outlives its turn and is read'
+
+stub end '' process '{"action":"stop","id":1}'
+stub end '[process 1: stopped]'
+ask background end
+answered end
+! beats "beats-$id" || fail 'the process goes on after its stop'
+echo 'ok: the agent stopped the process'
+
+stub follow '' bash "$(background "$(forever "more-$id")")"
+stub follow 'started process 2:' process '{"action":"wait","id":2,"timeout":500}'
+ask background follow
+wait_file "more-$id"
+turn_id=$(latest | jq -er .turn_id)
+start=$SECONDS
+hub_api "/turns/$turn_id/stop" -X POST >/dev/null
+wait_turn stopped "$((start + 45))"
+launcher GET | jq -e '.state == "stopped"' >/dev/null || fail 'processes may run after Stop'
+
+stub lost '' bash '{"command":"true"}'
+stub lost 'process 2 was lost'
+ask background lost
+answered lost
+! beats "more-$id" || fail 'the process went on after Stop of its turn'
+shell "rm -rf .kumonren/jobs beats-$id more-$id" >/dev/null
+echo 'ok: Stop of a turn ended the process, and the agent was told'
+
 # A new launcher cannot know what already runs, so begin with a stopped sandbox.
 launcher POST /stop
 wait_state stopped 30

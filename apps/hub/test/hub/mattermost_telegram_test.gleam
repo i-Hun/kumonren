@@ -88,10 +88,10 @@ fn poll(telegram: Telegram, offset: Int) -> Int {
   let assert Ok(next) =
     mattermost.telegram_poll(
       telegram.hub.db,
-      api: telegram.stand.url,
-      token: telegram_stand_in.token,
-      offset:,
-      wait_seconds: 0,
+      telegram.stand.url,
+      telegram_stand_in.token,
+      offset,
+      0,
     )
   next
 }
@@ -244,10 +244,10 @@ pub fn a_poll_with_another_token_takes_nothing_test() -> Nil {
   let polled =
     mattermost.telegram_poll(
       telegram.hub.db,
-      api: telegram.stand.url,
-      token: "1:other",
-      offset: 0,
-      wait_seconds: 0,
+      telegram.stand.url,
+      "1:other",
+      0,
+      0,
     )
   let assert Error(reason) = polled
   assert !string.contains(string.inspect(reason), "other")

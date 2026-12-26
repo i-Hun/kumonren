@@ -197,26 +197,27 @@ pinned() { # NAME
   echo "${tag%:*}@$digest"
 }
 offer() { # IMAGES SIZES, as the launcher reads them
-  local images sizes version old
+  local images sizes values version old
   images=$(jq -nc --arg list "$1" '$list | if . == "" then null else
     split(",") | map(split("=") | {key:.[0], value:.[1]}) | from_entries end')
   sizes=$(jq -nc --arg list "$2" '$list | if . == "" then null else
     split(",") | map(split("=") | (.[1] | split(":") | map(tonumber)) as $l |
       {key:.[0], value:{cpus:$l[0], memoryMb:$l[1]}}) | from_entries end')
   version=$(kube version -o json | jq -r .serverVersion.gitVersion)
+  values="$(helm get values kumonren --kube-context kind-kumonren --namespace kumonren -o json |
+    jq --argjson i "$images" --argjson s "$sizes" '.launcher.sandbox.images = $i | .launcher.sandbox.sizes = $s')"
   # The admin policy first: the launcher may make only the pods that it allows.
-  helm get values kumonren --kube-context kind-kumonren --namespace kumonren -o json |
-    jq --argjson i "$images" --argjson s "$sizes" '.launcher.sandbox.images = $i | .launcher.sandbox.sizes = $s' |
-    helm template kumonren ../admission --namespace kumonren --kube-version "${version#v}" \
-      -f ../helm/kumonren/values.yaml -f - | kube apply -f - >/dev/null
+  helm template kumonren ../admission --namespace kumonren --kube-version "${version#v}" \
+    -f ../helm/kumonren/values.yaml -f - <<<"$values" | kube apply -f - >/dev/null
   old="$(kube get pods -l app.kubernetes.io/component=hub -o name)"
-  set_launcher_value --set-json "launcher.sandbox.images=$images" --set-json "launcher.sandbox.sizes=$sizes"
+  # All values anew: with reused values a null does not take a list away.
+  set_launcher_value --reset-values -f <(printf '%s' "$values")
   kube rollout status deployment/kumonren-hub --timeout 120s >/dev/null
   # The old pod may still terminate, and a tunnel would lead to it. The names are
   # separate arguments.
   # shellcheck disable=SC2086
   kube wait --for=delete $old --timeout 60s >/dev/null 2>&1 ||
-    [ -z "$(kube get $old --ignore-not-found -o name)" ]
+    [ -z "$(kube get $old --ignore-not-found -o name)" ] || fail 'the old hub pod is still there'
   xargs -r kill <"$tunnels" 2>/dev/null || true
   : >"$tunnels"
   sleep 3

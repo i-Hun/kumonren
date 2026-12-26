@@ -6,8 +6,7 @@
 //// `read_skill` gives only texts that passed it. A skill is data: nothing here
 //// runs any part of it, and it gives no right.
 ////
-//// An agent that people write is kept in the same way: a text with `AGENT.md`
-//// in place of `SKILL.md`. Every step below is the same for both.
+//// An agent that people write is kept the same way, with `AGENT.md` for `SKILL.md`.
 ////
 //// `scopes` are the scopes in which the person may take this step, as in the
 //// registry. History and labels of a skill are read and moved through the
@@ -24,6 +23,7 @@
 //// The types are repeated in `skill_hub/domain`, because the slices need them
 //// and cannot import this file.
 
+import gleam/dict.{type Dict}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -56,9 +56,8 @@ pub type File {
   File(path: String, text: String)
 }
 
-/// Something that keeps a text from being a skill. `file` is empty when it is
-/// about the skill as a whole. `code` is one of the names in
-/// `domain.describe`, `detail` the field, character or limit that it is about.
+/// What keeps a text from being a skill. `file` is empty when it is about the
+/// whole. `code` is a name in `domain.describe`, `detail` the field or limit.
 pub type Finding {
   Finding(file: String, code: String, detail: String)
 }
@@ -280,12 +279,13 @@ pub fn choose_agent(
   choose_agent_postgres.choose(db, conversation, scope, name)
 }
 
-/// The agent that people chose for a conversation, if they did.
-pub fn chosen_agent(
+/// The agent that people chose for each of these conversations that has one,
+/// in one query.
+pub fn chosen_agents(
   db: pog.Connection,
-  conversation: String,
-) -> Result(Option(ChosenAgent), registry.Refusal) {
-  choose_agent_postgres.chosen(db, conversation)
+  conversations: List(String),
+) -> Result(Dict(String, ChosenAgent), registry.Refusal) {
+  choose_agent_postgres.chosen(db, conversations)
 }
 
 /// The skills under a label that the person may use. `words` are looked for in

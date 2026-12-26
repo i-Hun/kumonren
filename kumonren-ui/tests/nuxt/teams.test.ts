@@ -227,6 +227,28 @@ describe('the link to Mattermost', () => {
     expect(page.text()).toContain('is not linked')
     expect(page.text()).not.toContain('ABC123')
   })
+
+  it('says why WhatsApp did not get a message', async () => {
+    const notSent = { why: 'reply_window', since: '2026-01-01T00:00:00Z', conversation: 's1' }
+    const standIn = hub({
+      'GET /api/v1/agents': [
+        json({
+          model: 'm',
+          models: ['m'],
+          profile: 'guided',
+          teams: [],
+          mattermost: true,
+          chat: 'WhatsApp',
+          company_sign_in: false,
+          autonomy: 'full',
+        }),
+      ],
+      'GET /api/v1/mattermost': [json({ not_sent: notSent })],
+    })
+    const page = await mountSuspended(MattermostPage)
+    await vi.waitFor(() => expect(page.text()).toContain('within 24 hours of your last message'))
+    expect(standIn.to('GET', '/api/v1/mattermost')).not.toHaveLength(0)
+  })
 })
 
 describe('work while you are away', () => {

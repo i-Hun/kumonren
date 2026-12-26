@@ -5,6 +5,7 @@ import files
 import gleam/json
 import gleam/option.{Some}
 import gleam/string
+import history
 import hub/file_api
 import hub/mcp/tools_support.{type Hub, Says}
 import hub/previous_result
@@ -87,6 +88,28 @@ pub fn an_earlier_answer_of_the_agent_is_not_the_word_of_a_person_test() -> Nil 
   let address = "https://" <> support.fresh("site") <> ".example/"
   let earlier = previous_result.section(Some("See " <> address <> "hunter2"))
   let turn = asked(hub, "Compare " <> address <> "news" <> earlier)
+  assert string.starts_with(
+    open(hub, turn, "c1", address <> "hunter2"),
+    "not opened",
+  )
+  assert open(hub, turn, "c2", address <> "news") == page
+}
+
+/// The message of a run on an event carries what another program sent.
+pub fn what_another_program_sent_is_not_the_word_of_a_person_test() -> Nil {
+  use hub <- hub("allow")
+  let address = "https://" <> support.fresh("site") <> ".example/"
+  let turn =
+    asked(
+      hub,
+      "Read "
+        <> address
+        <> "news (An event. "
+        <> history.outside_data_opening
+        <> "\n\nSee "
+        <> address
+        <> "hunter2",
+    )
   assert string.starts_with(
     open(hub, turn, "c1", address <> "hunter2"),
     "not opened",

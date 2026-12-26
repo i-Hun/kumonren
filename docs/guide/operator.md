@@ -95,7 +95,7 @@ hub server list
 
 ## Chat, memory and programs
 
-- A bot in [Mattermost](../adr/0055-mattermost-direct-messages.md#set-up), [Slack](../adr/0086-slack-direct-messages.md#set-up), [Telegram](../adr/0093-telegram-direct-messages.md#set-up) or [Discord](../adr/0097-discord-direct-messages.md#set-up), one of them.
+- A bot in [Mattermost](../adr/0055-mattermost-direct-messages.md#set-up), [Slack](../adr/0086-slack-direct-messages.md#set-up), [Telegram](../adr/0093-telegram-direct-messages.md#set-up), [Discord](../adr/0097-discord-direct-messages.md#set-up), [Microsoft Teams](../adr/0099-teams-personal-chat.md#set-up) or [WhatsApp](../adr/0098-whatsapp-direct-messages.md#set-up), one of them.
 - Memory needs a search engine. Without one agents remember nothing. On one computer see [memory.yaml](../../deploy/compose/memory.yaml); in Kubernetes put the settings `KUMONREN_HINDSIGHT_*` or `KUMONREN_MEMORY_ENGINE` in the Secret and run the servers yourself.
 - Programs ask agents with [keys](../adr/0065-keys-for-programs.md); Kumonren is also an [MCP server](../adr/0085-kumonren-as-an-mcp-server.md).
 

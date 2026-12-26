@@ -5,6 +5,7 @@ import agent_loop.{type SandboxFailure, type SandboxOutput}
 import engine/launcher.{type Launcher, type State, Launcher}
 import gleam/erlang/process.{type Subject}
 import gleam/list
+import gleam/string
 
 pub type Outcome =
   Result(SandboxOutput, SandboxFailure)
@@ -54,13 +55,26 @@ pub fn start(
   Fake(
     launcher: Launcher(
       start: fn() { Ok(process.call(inbox, 1000, Start)) },
-      run: fn(command, _) { process.call(inbox, 60_000, Run(command, _)) },
+      run: fn(command, _) {
+        process.call(inbox, 60_000, Run(own_text(command), _))
+      },
       stop: fn() { Ok(process.call(inbox, 1000, Stop)) },
       state: fn() { Ok(process.call(inbox, 1000, Look)) },
     ),
     hanging: fn() { process.call(inbox, 1000, Count) },
     pid:,
   )
+}
+
+/// The command without the line that tells what a restart ended.
+pub fn own_text(command: String) -> String {
+  case
+    string.starts_with(command, "[ ! -d .kumonren/jobs ]"),
+    string.split_once(command, "\n")
+  {
+    True, Ok(#(_, rest)) -> rest
+    _, _ -> command
+  }
 }
 
 fn loop(

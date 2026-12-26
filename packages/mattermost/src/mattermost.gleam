@@ -1,9 +1,9 @@
-//// A chat as a surface of the personal agent, Mattermost, Slack, Telegram or
-//// Discord: its API, the links of accounts to people and the posts that were handled.
-//// The words of Mattermost name the parts for all.
+//// A chat as a surface of the personal agent, Mattermost, Slack, Telegram,
+//// Discord, Microsoft Teams or WhatsApp: its API, the links to people and the
+//// handled posts. The words of Mattermost name the parts for all.
 
 import gleam/list
-import gleam/option.{type Option, None}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import mattermost/accounts/handler as accounts
@@ -19,9 +19,16 @@ import mattermost/slack/receive
 import mattermost/slack/web as slack_web
 import mattermost/store
 import mattermost/surface
+import mattermost/teams/postgres as teams_addresses
+import mattermost/teams/receive as teams_receive
+import mattermost/teams/web as teams_web
 import mattermost/telegram/receive as telegram_receive
 import mattermost/telegram/web as telegram_web
 import mattermost/text
+import mattermost/whatsapp/chats
+import mattermost/whatsapp/receive as whatsapp_receive
+import mattermost/whatsapp/send as whatsapp_send
+import mattermost/whatsapp/web as whatsapp_web
 import mattermost/words
 import pog
 
@@ -64,6 +71,8 @@ pub const on_telegram = surface.Telegram
 
 pub const on_discord = surface.Discord
 
+pub const on_teams = surface.Teams
+
 pub const surface_name = surface.name
 
 /// The conversation of a person that the posts open.
@@ -93,107 +102,42 @@ pub fn issue_code_for(
   accounts.issue(store, person_id, ttl_seconds)
 }
 
-/// The person that the account belongs to now, `None` for a wrong or old code.
-pub fn link(
-  store: Store,
-  code: String,
-  user_id: String,
-) -> Result(Option(String), Failure) {
-  accounts.link(store, code, user_id)
-}
+/// The person that the account belongs to now, `None` for a wrong or old code:
+/// code and account.
+pub const link = store.link
 
 /// `None` for an account that nobody linked.
-pub fn person_of(
-  store: Store,
-  user_id: String,
-) -> Result(Option(String), Failure) {
-  store.person_of(user_id)
-}
+pub const person_of = store.person_of
 
 /// Also drops the open code of the person.
-pub fn unlink(store: Store, person_id: String) -> Result(Nil, Failure) {
-  store.unlink(person_id)
-}
+pub const unlink = store.unlink
 
 /// Whether the post was seen before, with or without a result.
-pub fn is_handled(store: Store, post_id: String) -> Result(Bool, Failure) {
-  store.is_handled(post_id)
-}
+pub const is_handled = store.is_handled
 
 /// Keeps a post that has no result to wait for.
-pub fn handled(
-  store: Store,
-  post_id: String,
-  channel_id: String,
-  user_id: String,
-) -> Result(Nil, Failure) {
-  store.handled(post_id, channel_id, user_id)
-}
+pub const handled = store.handled
 
 /// Keeps a post that became the message `sequence` of a session.
-pub fn accepted(
-  store: Store,
-  post_id: String,
-  channel_id: String,
-  user_id: String,
-  person_id: String,
-  session_id: String,
-  sequence: Int,
-) -> Result(Nil, Failure) {
-  store.accepted(ports.Message(
-    post_id:,
-    channel_id:,
-    user_id:,
-    person_id:,
-    session_id:,
-    sequence:,
-    card: None,
-  ))
-}
+pub const accepted = store.accepted
 
 /// Messages whose result was not delivered yet, the oldest first.
-pub fn pending(store: Store) -> Result(List(Message), Failure) {
-  store.pending()
-}
+pub const pending = store.pending
 
 /// Posts whose last card has an approval id that begins with `prefix`.
-pub fn cards(
-  store: Store,
-  user_id: String,
-  channel_id: String,
-  prefix: String,
-) -> Result(List(Message), Failure) {
-  store.cards(user_id, channel_id, prefix)
-}
+pub const cards = store.cards
 
 /// Nothing is left to deliver for this post.
-pub fn done(store: Store, post_id: String) -> Result(Nil, Failure) {
-  store.done(post_id)
-}
+pub const done = store.done
 
 /// Keeps which question the person saw last for this post.
-pub fn card_sent(
-  store: Store,
-  post_id: String,
-  approval_id: String,
-  action_digest: String,
-) -> Result(Nil, Failure) {
-  store.card_sent(post_id, approval_id, action_digest)
-}
+pub const card_sent = store.card_sent
 
 /// Milliseconds, 0 for a new channel; never before `floor`.
-pub fn cursor(store: Store, channel_id: String) -> Result(Int, Failure) {
-  store.cursor(channel_id)
-}
+pub const cursor = store.cursor
 
 /// A cursor never goes back.
-pub fn move_cursor(
-  store: Store,
-  channel_id: String,
-  cursor_ms: Int,
-) -> Result(Nil, Failure) {
-  store.move_cursor(channel_id, cursor_ms)
-}
+pub const move_cursor = store.move_cursor
 
 /// Why the posts of a channel wait, `sign_in` or `no_answer`.
 pub type Reason =
@@ -220,13 +164,9 @@ pub fn hold(
   store.hold(channel_id, reason, seen_ms)
 }
 
-pub fn held(store: Store, channel_id: String) -> Result(Option(Hold), Failure) {
-  store.held(channel_id)
-}
+pub const held = store.held
 
-pub fn release(store: Store, channel_id: String) -> Result(Nil, Failure) {
-  store.release(channel_id)
-}
+pub const release = store.release
 
 /// What `restored` did.
 pub type Restored {
@@ -251,9 +191,7 @@ pub fn restored(
 /// The floor of the last restore in milliseconds, 0 without one. A post written
 /// more than the overlap before it must not be read, also when it was edited
 /// since.
-pub fn floor(store: Store) -> Result(Int, Failure) {
-  store.floor()
-}
+pub const floor = store.floor
 
 /// What a person asks for in a direct message.
 pub type Command {
@@ -268,22 +206,7 @@ pub type Command {
 
 /// A command is its word and a code, or `stop`, and nothing else.
 pub fn command(text: String) -> Command {
-  case words.of(text) {
-    [word, code] ->
-      case string.lowercase(word) {
-        "link" -> Link(code)
-        "approve" -> Approve(code)
-        "deny" -> Deny(code)
-        _ -> Message
-      }
-    [word] ->
-      case string.lowercase(word) {
-        "stop" -> Stop
-        "/start" -> Start
-        _ -> Message
-      }
-    _ -> Message
-  }
+  words.command(text, Link, Approve, Deny, Stop, Start, Message)
 }
 
 /// The channel is not a direct one of the bot with another account.
@@ -336,16 +259,17 @@ pub type ApiFailure =
 /// The server answered with this status, which is not 2xx.
 pub const refused = rest.Refused
 
+/// Nothing goes out until the account writes again.
+pub const outside_window = rest.OutsideWindow
+
+/// The file is larger than the bot takes.
+pub const over_limit = rest.OverLimit
+
 /// Why, in words for the log.
 pub const api_failure_to_string = rest.failure_to_string
 
 /// The direct channel behind `<channel>:<thread>`, the id of a thread.
-pub fn direct(channel_id: String) -> String {
-  case string.split_once(channel_id, ":") {
-    Ok(#(channel, _)) -> channel
-    Error(Nil) -> channel_id
-  }
-}
+pub const direct = words.direct
 
 /// An uploaded file: its id on the chat, or the file itself, for a chat that
 /// takes a file only with the message that shows it.
@@ -507,18 +431,104 @@ pub const discord_catch_up = since_restore.discord_catch_up
 pub type NotPolled =
   telegram_receive.NotPolled
 
-/// Waits up to `wait_seconds` for what was written from the update `offset` on
-/// and keeps it. The answer is the offset of the next call, which confirms all
-/// before it to Telegram.
-pub fn telegram_poll(
+/// Keeps what was written from `offset` on, waiting up to `wait_seconds`. The
+/// answer is the offset of the next call, which confirms all before it.
+pub const telegram_poll = since_restore.telegram_poll
+
+/// An application of Teams: its id, its secret and the id of its tenant.
+pub type TeamsBot =
+  teams_web.Bot
+
+pub const teams_bot = teams_web.Bot
+
+/// Where Microsoft is, or for tests a stand-in of it.
+pub type TeamsHosts =
+  teams_web.Hosts
+
+pub const teams_hosts = teams_web.teams
+
+pub const teams_stand_in = teams_web.stand_in
+
+/// The bot of Teams. It reads what `teams_receive` kept, and posts no files.
+/// `now` is the clock in milliseconds.
+pub fn teams(
   db: pog.Connection,
-  api api: String,
-  token token: String,
-  offset offset: Int,
-  wait_seconds wait_seconds: Int,
-) -> Result(Int, NotPolled) {
-  since_restore.telegram_poll(db, api, token, offset, wait_seconds)
+  hosts hosts: TeamsHosts,
+  bot bot: TeamsBot,
+  now now: fn() -> Int,
+) -> Api {
+  delivering(
+    db,
+    surface.Teams,
+    me: "teams",
+    send: fn(channel_id, message, _) {
+      case teams_addresses.find(db, channel_id) {
+        Ok(Some(to)) ->
+          teams_web.send(
+            hosts,
+            bot,
+            service_url: to.service_url,
+            conversation: to.conversation,
+            message:,
+            now_ms: now(),
+          )
+        Ok(None) -> Error(rest.UnexpectedId(channel_id))
+        Error(_) -> Error(rest.Unstored)
+      }
+    },
+    // A file of Teams takes a certificate of the application to be read, and
+    // the consent of the person for each one to be posted.
+    file: fn(_) { Ok(None) },
+    upload: fn(_, _, _) { Error(rest.NoFiles) },
+  )
 }
+
+/// Why a call of the Bot Connector was not taken.
+pub type TeamsRefused =
+  teams_receive.Refused
+
+/// The status to answer such a call with, and a word for it.
+pub const teams_answer = teams_receive.answer
+
+/// Checks a call of the Bot Connector and keeps what a person wrote.
+pub const teams_receive = teams_receive.receive
+
+/// Where the bot of WhatsApp calls, its access token, the id of its number and
+/// the name and language of an approved template.
+pub const whatsapp_cloud = whatsapp_web.Cloud
+
+/// The bot against the addresses of Meta.
+pub const whatsapp_of_meta = whatsapp_web.of_meta
+
+/// The bot of WhatsApp. It reads what `whatsapp_receive` kept.
+pub fn whatsapp(db: pog.Connection, cloud: whatsapp_web.Cloud) -> Api {
+  delivering(
+    db,
+    surface.WhatsApp,
+    me: "whatsapp",
+    send: one_by_one(
+      whatsapp_send.text(db, cloud),
+      whatsapp_send.file(db, cloud),
+    ),
+    file: whatsapp_web.file(cloud, _),
+    upload: fn(_, name, content) {
+      whatsapp_web.takes(name, content) |> result.replace(Held(name:, content:))
+    },
+  )
+}
+
+/// Whether the call of the webhook carries the signature of the app.
+pub const whatsapp_signed = whatsapp_receive.signed
+
+/// Keeps what a call of the webhook says of the number with this id.
+pub const whatsapp_receive = since_restore.whatsapp_receive
+
+/// What did not arrive on WhatsApp: `why` is `reply_window` or `refused:<code>`.
+pub type NotSent =
+  chats.Held
+
+/// `None` while everything arrived at the account of this person.
+pub const whatsapp_not_sent = chats.of_person
 
 /// A chat that delivers what people write. It is read from the database.
 fn delivering(
@@ -572,9 +582,7 @@ pub fn slack_open(token: String) -> Result(String, ApiFailure) {
 }
 
 /// `slack_open` against another address, for a stand-in of Slack in tests.
-pub fn slack_open_at(api: String, token: String) -> Result(String, ApiFailure) {
-  slack_web.open(slack_web.Hosts(api:, files: api), token)
-}
+pub const slack_open_at = slack_web.open_at
 
 /// What to do with a frame of the websocket: what to send back, so that Slack
 /// does not send it again, and whether the connection is at its end.
@@ -586,9 +594,4 @@ pub type NotHeard =
   receive.NotHeard
 
 /// Keeps the message of a frame before it says that it has it.
-pub fn slack_receive(
-  db: pog.Connection,
-  frame: String,
-) -> Result(Heard, NotHeard) {
-  receive.receive(db, frame)
-}
+pub const slack_receive = receive.receive

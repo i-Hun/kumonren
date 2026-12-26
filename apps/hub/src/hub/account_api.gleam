@@ -4,11 +4,14 @@
 
 import gleam/dynamic/decode
 import gleam/json
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/string
+import gleam/time/calendar
+import gleam/time/timestamp
 import hub/context.{type Context, type Mattermost}
 import hub/mattermost/account
 import hub/reply
+import mattermost
 import people.{type Person}
 import wisp.{type Request, type Response}
 
@@ -24,6 +27,42 @@ pub fn link_code(
     Ok(code) -> reply.ok([#("code", json.string(code))], 200)
     Error(account.NotChanged) -> reply.problem("try_again", 503)
   }
+}
+
+/// What did not reach the account of the caller, and in which conversation it
+/// is. Only WhatsApp holds messages back: for the other chats there is nothing.
+pub fn not_sent(
+  _request: Request,
+  context: Context,
+  person: Person,
+  _values: List(String),
+) -> Response {
+  use bot <- with_mattermost(context)
+  case mattermost.whatsapp_not_sent(context.db, person.id) {
+    Ok(None) -> reply.ok([#("not_sent", json.null())], 200)
+    Ok(Some(held)) -> {
+      let chat = mattermost.conversation(bot.api.surface)
+      let conversation =
+        context.conversations.find(person.id, chat) |> option.from_result
+      let found = not_sent_json(held, conversation)
+      reply.ok([#("not_sent", found)], 200)
+    }
+    Error(_) -> reply.problem("try_again", 503)
+  }
+}
+
+fn not_sent_json(
+  held: mattermost.NotSent,
+  conversation: Option(String),
+) -> json.Json {
+  let since =
+    timestamp.from_unix_seconds(held.since_ms / 1000)
+    |> timestamp.to_rfc3339(calendar.utc_offset)
+  json.object([
+    #("why", json.string(held.why)),
+    #("since", json.string(since)),
+    #("conversation", json.nullable(conversation, json.string)),
+  ])
 }
 
 /// The bot does not know the caller after this.

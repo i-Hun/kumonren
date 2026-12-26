@@ -17,10 +17,10 @@ Sources: Omnara [sending-input.mdx](https://github.com/omnara-ai/omnara/blob/8e0
 | Personal instructions | yes | yes | no | #228 | t_a22a1670 |
 | Mattermost direct messages | no | no | yes | — | — |
 | Slack | yes | yes | yes | — | — |
-| Microsoft Teams | no | yes | no | #299 | t_7d104cfd |
+| Microsoft Teams | no | yes | yes | — | — |
 | Telegram | no | no | yes | — | — |
 | Discord | yes | no | yes | — | — |
-| WhatsApp | no | no | no | #341 | t_3e4cbb18 |
+| WhatsApp | no | no | yes | — | — |
 | Command-line client | yes | yes | no | #295 | t_d1a73e06 |
 | HTTP API with event stream and idempotent retries | yes | partial | yes | — | — |
 | Personal and service API keys, request limits | yes | yes | no | #294 | t_cb548929 |
@@ -55,7 +55,7 @@ Sources: Omnara [overview.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a
 | Capability | Omnara | OCE | Kumonren | Issue | Card |
 |---|---|---|---|---|---|
 | Agents written by teams, versioned | yes | yes | yes | — | — |
-| Agents picked and edited in the web | yes | yes | no | #304 | t_ad7153c9 |
+| Agents picked and edited in the web | yes | yes | yes | #304 | t_ad7153c9 |
 | Ready agent templates | yes | yes | no | #317 | t_27c01838 |
 | Subagents and delegation | yes | yes | yes | #69 | t_c11f4d77 |
 | One agent asks another | yes | yes | no | #310 | t_38aab493 |

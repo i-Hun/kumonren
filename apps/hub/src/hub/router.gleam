@@ -12,6 +12,7 @@ import hub/file_turn_api
 import hub/history_api
 import hub/hook_api
 import hub/image_api
+import hub/mattermost/webhook
 import hub/mcp_endpoint
 import hub/public_api
 import hub/record
@@ -22,6 +23,7 @@ import hub/send
 import hub/sign_in
 import hub/skill_turn_api
 import hub/tasks_api
+import hub/teams_messages_api
 import hub/turn_end
 import hub/web_ui
 import identity
@@ -67,10 +69,17 @@ pub fn handle(request: Request, context: Context) -> Response {
       scim_api.handle(request, context, path)
     }
     Some(routes.Mcp) -> mcp_endpoint.handle(request, context)
+    Some(routes.WhatsAppWebhook) -> webhook.handle(request, context)
     Some(routes.Hook(trigger:)) -> {
       use <- wisp.require_method(request, http.Post)
       let request = wisp.set_max_body_size(request, hook_api.body_limit)
       hook_api.receive(request, context, trigger)
+    }
+    Some(routes.TeamsActivities) -> {
+      use <- wisp.require_method(request, http.Post)
+      let limit = teams_messages_api.body_limit
+      let request = wisp.set_max_body_size(request, limit)
+      teams_messages_api.receive(request, context)
     }
     // Public keys are no secret: a gateway checks turn tokens with them. It
     // asks again every minute, or a new key would stay unknown for longer.

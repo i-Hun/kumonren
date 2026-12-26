@@ -22,7 +22,9 @@ pub fn many_requests_ask_the_provider_once_test() -> Nil {
     })
   let assert Ok(people.SignedIn(cookie:, person:)) = db.sign_in(store, provider)
   db.age(db, cookie, 1000.0, 1000.0, 901.0)
-  let resume = fn() { people.resume_session(store, Some(provider), cookie:) }
+  let resume = fn() {
+    people.resume_session(store, Some(provider), cookie:, unattended: False)
+  }
   list.each(db.at_once(list.repeat(resume, 5)), fn(answer) {
     let assert Ok(visit) = answer
     assert visit.person == person
@@ -45,7 +47,7 @@ pub fn a_refused_person_is_out_at_the_next_check_test() -> Nil {
   let assert Ok(people.SignedIn(cookie:, person:)) = db.sign_in(store, provider)
   let assert Ok(other) = db.sign_in(store, provider)
   let resume = fn(cookie) {
-    people.resume_session(store, Some(provider), cookie:)
+    people.resume_session(store, Some(provider), cookie:, unattended: False)
   }
   let assert Ok(_) = resume(cookie)
   db.age(db, cookie, 1000.0, 0.0, 900.0)
@@ -72,11 +74,12 @@ pub fn a_silent_provider_keeps_the_session_for_later_test() -> Nil {
     })
   let assert Ok(people.SignedIn(cookie:, ..)) = db.sign_in(store, silent)
   db.age(db, cookie, 1000.0, 0.0, 901.0)
-  assert people.resume_session(store, Some(silent), cookie:)
+  assert people.resume_session(store, Some(silent), cookie:, unattended: False)
     == Error(people.TryAgain("provider: timeout"))
   let back =
     db.provider(process.new_subject(), subject, fn() { Ok(db.word(subject)) })
-  let assert Ok(_) = people.resume_session(store, Some(back), cookie:)
+  let assert Ok(_) =
+    people.resume_session(store, Some(back), cookie:, unattended: False)
   Nil
 }
 
@@ -103,7 +106,7 @@ pub fn a_disabled_person_is_out_at_once_test() -> Nil {
     db.provider(process.new_subject(), subject, fn() { Ok(db.word(subject)) })
   let assert Ok(people.SignedIn(cookie:, person:)) = db.sign_in(store, provider)
   let resume = fn(cookie) {
-    people.resume_session(store, Some(provider), cookie:)
+    people.resume_session(store, Some(provider), cookie:, unattended: False)
   }
   let assert Ok(other) = db.sign_in(store, provider)
   let assert Ok(_) = resume(cookie)
@@ -146,7 +149,12 @@ pub fn sign_in_and_disable_at_the_same_time_leave_no_session_test() -> Nil {
   let cookies =
     db.at_once([sign_in, sign_in, disable, sign_in, sign_in]) |> list.flatten
   use cookie <- list.each(cookies)
-  assert people.resume_session(store, Some(provider), cookie:)
+  assert people.resume_session(
+      store,
+      Some(provider),
+      cookie:,
+      unattended: False,
+    )
     == Error(people.NotSignedIn)
 }
 

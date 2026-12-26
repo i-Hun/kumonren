@@ -7,6 +7,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import hub/conversation_activity.{type Ask}
 import hub/task_json
 import hub/team_board/cycles
 import hub/team_board/shared.{type Board, type Problem, Agent, Person}
@@ -40,12 +41,33 @@ fn block(block: tasks.Block) -> Json {
   ])
 }
 
-pub fn listed(task: tasks.Task) -> Json {
-  json.object(fields(task))
-}
-
 pub fn full(task: tasks.Task) -> Json {
   json.object(list.append(fields(task), [#("body", json.string(task.body))]))
+}
+
+/// `asks` is what the agent of the task waits for its person with.
+pub fn listed(task: tasks.Task, asks: Option(Ask)) -> Json {
+  json.object(list.append(fields(task), waits_fields(asks)))
+}
+
+/// The same with the body, for the read of one task.
+pub fn shown(task: tasks.Task, asks: Option(Ask)) -> Json {
+  let body = #("body", json.string(task.body))
+  json.object(list.append(fields(task), [body, ..waits_fields(asks)]))
+}
+
+fn waits_fields(asks: Option(Ask)) -> List(#(String, Json)) {
+  let kind =
+    option.map(asks, fn(ask) {
+      case ask {
+        conversation_activity.AsksApproval -> "approval"
+        conversation_activity.AsksQuestion -> "question"
+      }
+    })
+  [
+    #("waits_for_person", json.bool(option.is_some(asks))),
+    #("asks", json.nullable(kind, json.string)),
+  ]
 }
 
 pub fn attempt(attempt: task_assignments.Attempted) -> Json {

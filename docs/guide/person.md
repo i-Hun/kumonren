@@ -35,6 +35,14 @@ A skill is written instructions, with tables or templates, that agents follow fo
 - To change somebody else's skill, open it and **Propose a change**. The answer is under **Proposed changes**.
 - You can share a skill that you publish with a team.
 
+## Agents
+
+An agent is one text for one job: what to do, and the tools and skills for it. It gives you no rights beyond your own.
+
+- **New conversation:** choose it under **Written agent**. A conversation keeps its agent.
+- **Agents** (`/app/agents`) lists them and lets you write your own. The list beside the text adds tools and skills, and **Save draft** shows what the check finds.
+- Review, publishing and going back to an older version work as for a skill.
+
 ## Memory
 
 Ask your personal agent to remember something, and it can find it in later conversations. The agent of a team only reads memory. After a tool has brought outside text into the conversation, you are asked before it remembers. This works only where your operator has set up memory.
@@ -54,6 +62,6 @@ A task in review waits for a person: **Accept** it, or **Send back** with what t
 
 ## Elsewhere
 
-- **Mattermost, Slack, Telegram or Discord:** open `/app/mattermost`, get a code and send `link CODE` to the bot of Kumonren. Then ask there, answer approvals with `approve CODE` or `deny CODE`, and write `stop` to stop.
+- **Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp:** open `/app/mattermost`, get a code and send `link CODE` to the bot of Kumonren. Then ask there, answer approvals with `approve CODE` or `deny CODE`, and write `stop` to stop. WhatsApp lets the bot write only within 24 hours of your last message: what comes later waits until you write.
 - **Work while you are away** (`/app/background`) lets agents finish what you asked for after your browser is closed.
 - **Keys for programs** (`/app/keys`) let your scripts ask your agent.
