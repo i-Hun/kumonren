@@ -29,6 +29,8 @@ const secret = ref('')
 const draft = ref<ServerText>()
 const reading = ref(false)
 const problem = ref('')
+/** Where to sign in before the tools can be read, when the server asks for it. */
+const signIn = ref('')
 
 const nameError = computed(() => {
   const wanted = name.value.trim()
@@ -48,25 +50,60 @@ const readable = computed(
         client.client_id.trim() !== '')),
 )
 // What was read says nothing about another address or another key.
-watch([url, header, value], () => (draft.value = undefined))
+watch([url, header, value], () => {
+  draft.value = undefined
+  signIn.value = ''
+})
 
 async function read() {
   if (!readable.value || reading.value) return
   reading.value = true
   problem.value = ''
+  signIn.value = ''
   draft.value = undefined
   const answer = await outcome(
     api.POST('/api/v1/mcp-server-drafts', {
       body: {
         url: url.value.trim(),
+        // With a name the hub may set up a sign-in, unless a client is typed here.
+        ...(own.value !== true && { name: name.value.trim() }),
         ...(value.value && { header: header.value.trim(), value: value.value }),
       },
     }),
   )
-  if (answer.ok) draft.value = readText(answer.data.text)
-  else problem.value = serverProblem(answer)
+  if (!answer.ok) problem.value = serverProblem(answer)
+  else if (answer.data.text) draft.value = readText(answer.data.text)
+  else signIn.value = answer.data.sign_in ?? ''
   reading.value = false
 }
+
+const route = useRoute()
+const router = useRouter()
+
+/** The browser comes back from the provider of a server. */
+async function cameBack() {
+  const ended = route.query.sign_in
+  if (!ended) return
+  await router.replace({ query: {} })
+  if (ended !== 'done') {
+    problem.value = 'The sign-in did not go through. Read the tools again.'
+    return
+  }
+  reading.value = true
+  const answer = await outcome(api.POST('/api/v1/mcp-server-drafts/signed-in'))
+  reading.value = false
+  if (!answer.ok) {
+    problem.value = serverProblem(answer)
+    return
+  }
+  name.value = answer.data.name
+  url.value = answer.data.url
+  // The watch on the address has run before the draft is there.
+  await nextTick()
+  draft.value = readText(answer.data.text)
+}
+
+onMounted(cameBack)
 
 const shown = computed<ServerText | undefined>(
   () =>
@@ -165,11 +202,18 @@ async function add(chosen: { text: ServerText; teams: string[] | null }) {
         </template>
       </template>
       <ErrorNote v-if="problem" :text="problem" />
+      <div v-if="signIn" role="status" class="space-y-3">
+        <p>
+          This server asks each person to sign in with their own account. Sign in with yours, so
+          that its tools can be read. Kumonren does not keep this key.
+        </p>
+        <UButton :to="signIn" external>Sign in there</UButton>
+      </div>
       <div>
         <UButton
           type="submit"
-          :color="draft ? 'neutral' : 'primary'"
-          :variant="draft ? 'outline' : 'solid'"
+          :color="draft || signIn ? 'neutral' : 'primary'"
+          :variant="draft || signIn ? 'outline' : 'solid'"
           :loading="reading"
           :disabled="!readable"
         >

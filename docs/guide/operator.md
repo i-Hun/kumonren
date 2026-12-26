@@ -90,9 +90,9 @@ hub server list
 
 - `PERSON_ID`: `local` without company sign-in, else an id from `hub people`. `SCOPE`: `company`, `team/NAME` or `personal/PERSON_ID`.
 - One key for everybody: `hub server key PERSON_ID SCOPE NAME HEADER /dev/stdin`. A server that wants a key to be read too: `hub server read URL HEADER FILE`.
-- Each person with their own account: [ADR-0063](../adr/0063-keys-of-persons.md) and [ADR-0075](../adr/0075-one-sign-in-connects-every-account.md). GitHub: [ADR-0088](../adr/0088-servers-as-they-are.md). Airflow: `mcp.airflow` in [values.yaml](../../deploy/helm/kumonren/values.yaml).
-- A server with a private authority's certificate cannot be called yet.
-- [Web search](web-search.md): SearXNG or Exa.
+- Each person with their own account: found from the address ([ADR-0108](../adr/0108-sign-in-found-from-the-address.md)), or [ADR-0063](../adr/0063-keys-of-persons.md) and [ADR-0075](../adr/0075-one-sign-in-connects-every-account.md). GitHub: [ADR-0088](../adr/0088-servers-as-they-are.md). Airflow: `mcp.airflow` in [values.yaml](../../deploy/helm/kumonren/values.yaml).
+- A server with a private authority's certificate cannot be called.
+- [Web search](web-search.md): SearXNG or Exa ([ADR-0061](../adr/0061-web-search.md)).
 
 **What agents ask before they do.** By default nothing: they change, send and delete without asking. `KUMONREN_AUTONOMY` (`hub.autonomy`) set to `reversible` or `read` makes them ask ([ADR-0079](../adr/0079-autonomy.md)). Think about it for an agent that reads what strangers write.
 
