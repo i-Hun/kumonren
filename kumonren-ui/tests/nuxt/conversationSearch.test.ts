@@ -165,7 +165,7 @@ it('turns only complete local turn addresses in the final answer into links', as
   const personal = '/app/c/one_2#turn-9a'
   const team = '/app/t/team-A/work#turn-abc_23'
   const text = [
-    `See ${personal}. Also (${team})`,
+    `See **${personal}**. Also (${team})`,
     `<b>other text</b> https://example.test${personal} /app/c/one ${team}/more`,
     `//other${team} ${personal}?x=1 ${team}%2fmore javascript:${personal}`,
   ].join('\n')
@@ -174,10 +174,16 @@ it('turns only complete local turn addresses in the final answer into links', as
     props: { answer: JSON.stringify({ text }) },
     global: { components: { RouterLink: RouterLink! } },
   })
-  expect(shown.get('p').element.textContent).toBe(text)
+  expect(shown.get('strong a').text()).toBe(personal)
+  expect(shown.findAll('br')).toHaveLength(2)
   expect(shown.find('b').exists()).toBe(false)
+  expect(shown.text()).toContain('<b>other text</b>')
   const links = shown.findAll('a')
-  expect(links.map((link) => link.attributes('href'))).toEqual([personal, team])
+  expect(links.map((link) => link.attributes('href'))).toEqual([
+    personal,
+    team,
+    `https://example.test${personal}`,
+  ])
   const router = useRouter()
   await links[1]!.trigger('click')
   await vi.waitFor(() =>

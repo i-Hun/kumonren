@@ -46,6 +46,7 @@ import hub/team_board/settle
 import hub/traces/exporter
 import hub/trigger_loop
 import hub/turn_events/watcher
+import hub/wake_loop
 import hub/webhook/post
 import jobs
 import metrics
@@ -302,7 +303,7 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
           None -> tree
         }
       }
-      let reaper = fn(tree) {
+      let sandboxes = fn(tree) {
         case config.launcher {
           Some(launcher) ->
             supervisor.add(
@@ -312,6 +313,7 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
                 sandbox_reaper.launcher(launcher.url, launcher.token),
               ),
             )
+            |> supervisor.add(wake_loop.supervised(context, launcher))
           None -> tree
         }
       }
@@ -354,7 +356,7 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
         |> supervisor.add(settle.supervised(context))
         |> supervisor.add(goal_loop.supervised(context))
         |> supervisor.add(trigger_loop.supervised(context))
-        |> reaper
+        |> sandboxes
         |> indexer
         // Start the gateway before the HTTP server can report the hub ready.
         |> list.fold(gateway, _, supervisor.add)

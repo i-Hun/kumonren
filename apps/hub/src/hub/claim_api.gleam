@@ -19,7 +19,6 @@ import hub/model_profile
 import hub/opening
 import hub/own_instructions
 import hub/reply
-import hub/schedule_tool
 import hub/send
 import hub/session_search_tool
 import hub/split_guard
@@ -28,6 +27,7 @@ import hub/split_rights
 import hub/split_task
 import hub/trigger_script
 import hub/turn_access
+import hub/wake_tool
 import hub/written_agent.{type Answering}
 import identity
 import mcp_hub
@@ -104,7 +104,12 @@ pub fn claim(request: Request, context: Context) -> Response {
                         )
                       case
                         memory_tools.offered(context, session_id, right.team),
-                        schedule_tool.offered(context, session_id, right.team),
+                        wake_tool.offered(
+                          context,
+                          session_id,
+                          right,
+                          sandbox_name,
+                        ),
                         session_search_tool.offered(
                           context,
                           session_id,
@@ -113,8 +118,7 @@ pub fn claim(request: Request, context: Context) -> Response {
                         ),
                         instructions
                       {
-                        Ok(memory), Ok(schedule), Ok(search), Ok(instructions)
-                        ->
+                        Ok(memory), Ok(wakes), Ok(search), Ok(instructions) ->
                           grant(
                             context,
                             turn_id,
@@ -125,7 +129,7 @@ pub fn claim(request: Request, context: Context) -> Response {
                             right.team,
                             written,
                             splits,
-                            list.flatten([memory, schedule, search]),
+                            list.flatten([memory, wakes, search]),
                             instructions,
                           )
                         _, _, _, _ -> reply.problem("try_again", 503)

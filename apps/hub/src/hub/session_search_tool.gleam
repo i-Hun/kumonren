@@ -52,11 +52,11 @@ pub fn offered(
   }
 }
 
-/// These prefixes are set by the trigger loop and the board, including goal
-/// cycles. A caller choosing one can only take the tool away, never add it.
+/// Triggers, process wakes and board tasks can all start unattended work.
+/// A caller choosing one of their prefixes can only take the tool away.
 fn automated(key: String) -> Bool {
   case key {
-    "trigger-" <> _ | "task-" <> _ -> True
+    "trigger-" <> _ | "wake-" <> _ | "task-" <> _ -> True
     _ -> False
   }
 }

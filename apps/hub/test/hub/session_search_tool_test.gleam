@@ -116,6 +116,24 @@ pub fn a_trigger_cannot_search_even_when_it_joins_a_claimed_turn_test() -> Nil {
   turns.finish(ctx, run, "done")
 }
 
+pub fn a_background_wake_cannot_search_as_the_person_test() -> Nil {
+  use db <- support.with_database
+  let ctx = support.hub(db, None)
+  support.drain(ctx)
+  let prompt = support.fresh("process")
+  let assert Ok(_) =
+    ctx.accept_message(
+      support.fresh("conversation"),
+      support.fresh("wake"),
+      prompt,
+      people.local_user.id,
+    )
+  let #(turn, claim) = turns.take(ctx, prompt)
+  assert !list.contains(turns.tools(claim), "session_search")
+  assert search(ctx, turn, query) == denied
+  turns.finish(ctx, turn, "done")
+}
+
 pub fn a_program_does_not_search_as_the_person_who_made_the_key_test() -> Nil {
   use db <- support.with_database
   let ctx = support.hub(db, None)

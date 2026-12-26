@@ -3,25 +3,12 @@ import { readAnswer } from '~/utils/answer'
 
 const { answer } = defineProps<{ answer: string }>()
 
-// A model wrote it: every part is shown as text and never as HTML.
+// A model wrote it: no part is ever HTML.
 const shown = computed(() => readAnswer(answer))
-
-// Only a complete local turn address is a link. The rest, even markup, stays text.
-// The capture keeps each link at an odd index between the surrounding words.
-const turnAddress =
-  /(?<=^|[\s("'`])(\/app\/(?:c|t\/[\w-]+)\/[\w-]+#turn-[\w-]+)(?=$|[\s)"'`]|[.,;:!?](?:\s|$))/
-const parts = computed(() =>
-  shown.value.kind === 'text' ? shown.value.text.split(turnAddress) : [],
-)
 </script>
 
 <template>
-  <p v-if="shown.kind === 'text'" class="max-w-prose wrap-anywhere whitespace-pre-wrap">
-    <template v-for="(part, index) in parts" :key="index">
-      <TurnLink v-if="index % 2" :link="part" />
-      <template v-else>{{ part }}</template>
-    </template>
-  </p>
+  <MarkdownText v-if="shown.kind === 'text'" :text="shown.text" />
   <pre v-else-if="shown.kind === 'other'" class="text-sm wrap-anywhere whitespace-pre-wrap">{{
     shown.raw
   }}</pre>
