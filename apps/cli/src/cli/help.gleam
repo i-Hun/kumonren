@@ -15,9 +15,11 @@ pub const text =
   kumonren deny CONVERSATION CARD DIGEST       refuse it
   kumonren answer CONVERSATION QUESTION TEXT   answer a question of the agent
   kumonren spend                       what you spent and your limit
+  kumonren acp                         serve a code editor (Agent Client Protocol)
 
 Options
   --team NAME            ask the agent of this team
+  --model NAME           the model of a new conversation, for `send` and `acp`
   --cursor TEXT          the next page of `list`
   --json                 print the answers of the API, one JSON value a line
   --no-wait              send, and do not wait for the reply

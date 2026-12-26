@@ -22,8 +22,8 @@ Sources: Omnara [sending-input.mdx](https://github.com/omnara-ai/omnara/blob/8e0
 | Slack | yes | yes | yes |  |
 | Microsoft Teams | no | yes | yes |  |
 | Discord | yes | no | yes |  |
-| Command-line client | yes | yes | yes |  |
-| HTTP API with event stream and idempotent retries | yes | partial | yes |  |
+| Command-line client and editors (ACP) | yes | yes | yes |  |
+| HTTP API, also OpenAI-shaped, with event stream and idempotent retries | yes | partial | yes |  |
 | Personal and service API keys, request limits | yes | partial | yes |  |
 | Kumonren offered as an MCP server | yes | no | yes |  |
 | Outbound signed webhooks | yes | no | partial | none |
@@ -142,7 +142,7 @@ All eight hold; row 6 for MCP results only.
 - github.com with its sign-in; GitLab, Airflow, Jira, Confluence outside CI.
 - Entra ID, Okta, Google: sign-in and SCIM.
 - Model key failover, dictation, trace collector, large import.
-- Templates and schedules with a real model; Claude Code or Codex as MCP clients.
+- Templates and schedules with a real model; Claude Code or Codex as MCP clients; a real editor over ACP.
 
 ## Other open work towards the goal
 

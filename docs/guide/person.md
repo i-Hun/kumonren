@@ -77,6 +77,11 @@ A task in review waits for a person: **Accept** it, or **Send back** with what t
 
 **Action log** (`/app/audit`) says who did what, the newest first. An administrator reads all of it, a lead of a team what is of their team, from the page of the team. Choose a person, an action or days, and **Download** takes what you chose as a file. It holds no secret and no text of a message, and reading it is written into it too.
 
+## Programs and editors
+
+- **A program that speaks the OpenAI API:** give it `<hub>/v1` as base URL and a key from `/app/keys` as API key. Each request runs your agent. Without the header `x-kumonren-conversation` it opens a new conversation; with it, the conversation goes on. The program cannot approve or answer: the reply says so, and you do it here.
+- **A code editor with the Agent Client Protocol:** run `kumonren login URL` once, then set the agent command to `kumonren acp` (`--model NAME` when there are several models). Approvals show in the editor. A question is answered by your next message. The agent works in its sandbox, not in your folder: attach the files it needs.
+
 ## Elsewhere
 
 - **Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp:** open `/app/mattermost`, get a code and send `link CODE` to the bot of Kumonren. Then ask there, answer approvals with `approve CODE` or `deny CODE`, and write `stop` to stop. WhatsApp lets the bot write only within 24 hours of your last message: what comes later waits until you write.
