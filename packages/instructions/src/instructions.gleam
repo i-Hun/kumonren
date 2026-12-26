@@ -6,6 +6,7 @@ import gleam/list
 import gleam/option.{type Option}
 import gleam/result
 import gleam/time/timestamp.{type Timestamp}
+import instructions/erase/sql as erasing
 import instructions/read/postgres as read
 import instructions/write/handler as write_handler
 import instructions/write/postgres as write_postgres
@@ -54,6 +55,16 @@ pub fn write(
       write_handler.NotStored(write_handler.Broken(detail)) -> Failed(detail)
     }
   })
+}
+
+/// Deletes every version of a person, when their content is erased (ADR-0103).
+pub fn erase(
+  tx: pog.Connection,
+  person person: String,
+) -> Result(Nil, storage.Failure) {
+  erasing.erase_versions(tx, person)
+  |> result.replace(Nil)
+  |> result.map_error(storage.failure)
 }
 
 /// The newest 50 versions of a person, the one in use first.

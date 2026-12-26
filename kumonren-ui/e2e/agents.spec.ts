@@ -1,9 +1,15 @@
 import { expect, signIn, test, write } from './fixtures'
 
 const name = `e2e-agent-${Date.now().toString(36)}`
+const started = `e2e-start-${Date.now().toString(36)}`
 // The agent is not there before its first draft, and not in use before the end.
 test.use({
-  refusals: ['401 /api/v1/me', `404 /api/v1/skills/${name}`, `404 /api/v1/skills/${name}/history`],
+  refusals: [
+    '401 /api/v1/me',
+    `404 /api/v1/skills/${name}`,
+    `404 /api/v1/skills/${name}/history`,
+    `404 /api/v1/skills/${started}/history`,
+  ],
 })
 
 const agent = (description: string, tools: string) =>
@@ -63,4 +69,21 @@ test('a person writes an agent, puts it in use, takes it back and talks to it', 
   await expect(page.getByText('You wrote: Hello, agent')).toBeVisible()
   await expect(page.getByRole('main').getByText(name, { exact: true }).first()).toBeVisible()
   await page.waitForLoadState('networkidle')
+})
+
+test('a person makes a draft from a template', async ({ page }) => {
+  await page.goto('/app/')
+  await signIn(page)
+  await page.getByRole('link', { name: 'Agents', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Start from' }).click()
+  await page.getByRole('option', { name: 'coder', exact: true }).click()
+  await page.getByRole('textbox', { name: 'Name of the new agent' }).fill(started)
+  await page.getByRole('button', { name: 'Write it' }).click()
+
+  const text = page.getByRole('textbox', { name: 'Text of AGENT.md' })
+  await expect(text).toHaveValue(new RegExp(`^---\nname: ${started}\n`))
+  await page.getByRole('button', { name: 'Save draft' }).click()
+  await expect(page.getByRole('status')).toHaveText('Saved.')
+  // The check finds nothing, and the draft waits for the usual review.
+  await expect(page.getByRole('button', { name: 'Send to review' })).toBeEnabled()
 })

@@ -1,6 +1,6 @@
 # ADR-0101: A person tells their agent once how to work
 
-Status: proposed 2026-12-26, together with its code. The owner asked for the function; this page says how it works. Builds on [ADR-0059](0059-agent-is-one-text-file.md) and [ADR-0065](0065-keys-for-programs.md).
+Status: proposed 2026-12-26, together with its code. The owner asked for the function; this page says how it works. Builds on [ADR-0059](0059-agent-is-one-text-file.md), [ADR-0065](0065-keys-for-programs.md) and [ADR-0103](0103-deletion-and-retention.md).
 
 ## Context
 People repeat in each conversation which language and tone they want and how they like to work. Memory is something else: the agent searches it when it needs a fact, and it works only where a search engine is set up.
@@ -20,5 +20,5 @@ People repeat in each conversation which language and tone they want and how the
 
 ## Consequences
 - All engines have to be new before someone writes instructions: an old one does not know them, while the journal names a version.
-- Old versions stay, also what a person regrets writing. Nothing deletes them yet.
+- Old versions stay, also what a person regrets writing. Erasing the content of the person deletes them all; no age does.
 - A person who wants their language from a written agent too has to say so to it.

@@ -139,4 +139,48 @@ describe('written agents', () => {
     expect(page.text()).toContain('Named')
     expect(page.text()).not.toContain('Add a file')
   })
+
+  const coder = {
+    name: 'coder',
+    description: 'Changes code.',
+    text: '---\nname: helper\ndescription: Changes code.\ntools: [sandbox, ask]\n---\nYou change code.\n',
+    missing: ['sandbox'],
+  }
+
+  it('offers the templates for a new agent', async () => {
+    const { to } = await hub({
+      'GET /api/v1/skills': [json({ in_use: [], written: [] })],
+      'GET /api/v1/agent-templates': [json({ templates: [coder] })],
+    })
+    const page = await mountSuspended(AgentsPage)
+    await vi.waitFor(() => expect(page.findComponent({ name: 'USelect' }).exists()).toBe(true))
+    page.findComponent({ name: 'USelect' }).vm.$emit('update:modelValue', 'coder')
+    await flushPromises()
+
+    expect(page.text()).toContain('Changes code.')
+    expect(
+      page.get<HTMLInputElement>('input[aria-label="Name of the new agent"]').element.value,
+    ).toBe('coder')
+    expect(to('GET', '/api/v1/agent-templates')).toHaveLength(1)
+    page.unmount()
+  })
+
+  it('starts a draft from a template and says what is not here', async () => {
+    await hub({
+      'GET /api/v1/skills/helper/history': [refused('unknown_skill', 404)],
+      'GET /api/v1/agent-templates': [json({ templates: [coder] })],
+      'GET /api/v1/agent-parts': [json({ tools: [], skills: [] })],
+    })
+    const page = await mountSuspended(VersionPage, {
+      route: '/agents/helper/versions/1?scope=personal%2Fp1&template=coder',
+    })
+    await vi.waitFor(() => expect(page.text()).toContain('Not here: sandbox.'))
+    const text = page.get<HTMLTextAreaElement>('textarea')
+    expect(text.element.value).toBe(coder.text)
+
+    // What the text names no more is not missing.
+    await text.setValue(coder.text.replace('[sandbox, ask]', '[ask]'))
+    expect(page.text()).not.toContain('Not here')
+    page.unmount()
+  })
 })

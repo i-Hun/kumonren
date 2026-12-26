@@ -5,6 +5,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import pog
 import registry
+import skill_erasure
 import skill_hub
 import skill_hub/db
 import skill_hub/db/sql
@@ -143,8 +144,10 @@ pub fn equal_texts_share_a_card_that_never_changes_test() -> Nil {
   let assert [digest, ..] = digests
   assert list.unique(digests) == [digest]
   let assert Error(pog.PostgresqlError(..)) = sql.change_card(db, digest)
-  let assert Error(pog.PostgresqlError(..)) = sql.delete_card(db, digest)
   assert db.cards(db, digest) == 1
+  // Only erasure takes a card away (ADR-0103).
+  assert skill_erasure.cards(db, [digest]) == Ok(Nil)
+  assert db.cards(db, digest) == 0
 }
 
 fn states(db: pog.Connection, scope: String) -> List(registry.State) {

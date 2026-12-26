@@ -17,6 +17,7 @@ import hub/context.{type Context}
 import hub/conversation_api
 import hub/conversation_list_api
 import hub/dictation_api
+import hub/erase_api
 import hub/hosts_api
 import hub/instructions_api
 import hub/key_access
@@ -84,6 +85,7 @@ pub fn routes() -> List(Route) {
     Route(Get, ["me"], AboutCaller(browser_session_api.me)),
     Route(Get, ["people"], Answer(people_api.index)),
     Route(Put, ["people", "{id}", "access"], Answer(people_api.decide)),
+    Route(Delete, ["people", "{id}", "content"], Answer(erase_api.person)),
     Route(Get, ["sessions"], Answer(conversation_list_api.index)),
     Route(Get, ["agents"], Answer(agents_api.index)),
     Route(Get, ["audit"], Answer(audit_api.index)),
@@ -167,6 +169,7 @@ pub fn routes() -> List(Route) {
     ),
     Route(Get, ["written-agents"], Answer(written_agents_api.index)),
     Route(Get, ["agent-parts"], Answer(written_agents_api.parts)),
+    Route(Get, ["agent-templates"], Answer(written_agents_api.templates)),
     Route(Get, ["skills"], Answer(skills_api.index)),
     Route(Get, ["skills", "{name}"], Answer(skills_api.read)),
     Route(Get, ["skills", "{name}", "history"], Answer(skills_api.history)),

@@ -10,12 +10,14 @@ import gleam/string
 import hub/agent_support
 import hub/company_people
 import hub/context.{type Context}
+import hub/erase
 import hub/key_support
 import hub/own_instructions
 import hub/support.{type Turn}
 import instructions
 import people
 import pog
+import sessions
 
 /// The local user keeps their instructions from earlier runs.
 fn write(context: Context, text: String) -> Int {
@@ -143,4 +145,15 @@ pub fn a_program_with_a_key_of_the_person_does_not_get_them_test() -> Nil {
   let key = key_support.key(context, people.local_user.id)
   let turn = key_support.asked(context, key, support.fresh("s"))
   assert versions_in_journal(db, turn) == []
+}
+
+/// Their versions go with the rest of what they wrote (ADR-0103).
+pub fn erasing_a_person_deletes_their_instructions_test() -> Nil {
+  use db <- support.with_database
+  let person = company_people.someone(db, "Leaver").id
+  let assert Ok(Nil) =
+    instructions.write(db, person:, text: "Answer in French.", seen: 0)
+  let turns = sessions.postgres_turns(db)
+  let assert Ok(_) = erase.person(db, turns, person, by: audit.Installation)
+  assert instructions.recent(db, person:) == Ok([])
 }

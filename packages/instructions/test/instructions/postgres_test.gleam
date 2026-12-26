@@ -72,3 +72,16 @@ pub fn of_two_writers_who_saw_the_same_one_wins_test() -> Nil {
   let assert Ok([_]) = instructions.recent(db, person)
   Nil
 }
+
+pub fn erasure_deletes_the_versions_of_one_person_test() -> Nil {
+  use db <- with_db
+  let person = fresh_person()
+  let other = fresh_person()
+  let assert Ok(Nil) = instructions.write(db, person:, text: "Mine.", seen: 0)
+  let assert Ok(Nil) =
+    instructions.write(db, person: other, text: "Theirs.", seen: 0)
+  assert instructions.erase(db, person:) == Ok(Nil)
+  assert instructions.recent(db, person:) == Ok([])
+  let assert Ok([_]) = instructions.recent(db, other)
+  Nil
+}

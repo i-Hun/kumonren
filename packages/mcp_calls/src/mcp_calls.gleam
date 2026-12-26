@@ -15,6 +15,7 @@ import mcp_calls/arguments
 import mcp_calls/call_tool/gateway
 import mcp_calls/call_tool/handler as call_tool
 import mcp_calls/call_tool/reply
+import mcp_calls/erase/sql as erase_sql
 import mcp_calls/keep_call/handler as keep_call
 import mcp_calls/keep_call/postgres
 import mcp_calls/open_address/handler as open_address
@@ -24,6 +25,7 @@ import mcp_calls/read_server/handler as read_server
 import mcp_calls/read_server/http
 import mcp_calls/read_server/offer
 import pog
+import storage
 
 /// Sends headers and a body once: no retry, no redirect. The body of the reply, or
 /// an error when none came.
@@ -353,4 +355,14 @@ fn refusal(error: ports.StoreError) -> Refusal {
     ports.StoreUnavailable -> TryAgain
     ports.StoreDefect(detail:) -> Broken(detail:)
   }
+}
+
+/// Deletes what is kept of the calls of these turns (ADR-0103).
+pub fn erase(
+  tx: pog.Connection,
+  turn_ids: List(String),
+) -> Result(Nil, storage.Failure) {
+  erase_sql.erase_calls(tx, turn_ids)
+  |> result.replace(Nil)
+  |> result.map_error(storage.failure)
 }

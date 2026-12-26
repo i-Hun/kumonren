@@ -13,6 +13,7 @@ audit = { path = "../../packages/audit" }
 egress = { path = "../../packages/egress" }
 envoy = ">= 1.2.0 and < 2.0.0"
 delegation = { path = "../../packages/delegation" }
+erasure = { path = "../../packages/erasure" }
 directory = { path = "../../packages/directory" }
 ffi = { path = "../../packages/ffi" }
 files = { path = "../../packages/files" }
