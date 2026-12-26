@@ -8,9 +8,11 @@ test('a person sees what they spent, takes it as a file and sets a limit', async
   await begin(page, question)
   await expect(page.getByText(`You wrote: ${question}`)).toBeVisible()
 
-  await page.getByRole('link', { name: 'Spend' }).click()
+  // The list of conversations has links with the same words.
+  const menu = page.getByRole('navigation', { name: 'Main' })
+  await menu.getByRole('link', { name: 'Spend', exact: true }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Spend' })).toBeVisible()
-  await expect(page.getByRole('link', { name: question })).toBeVisible()
+  await expect(page.getByRole('table').getByRole('link', { name: question })).toBeVisible()
 
   const saved = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Export CSV' }).click()
