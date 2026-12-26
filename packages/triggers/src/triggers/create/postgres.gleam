@@ -76,6 +76,7 @@ fn add(
       _ -> id
     },
     text(draft.script),
+    domain.report_name(draft.report),
   )
   |> result.replace(Nil)
   |> result.map_error(storage.failure)

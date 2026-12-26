@@ -71,7 +71,7 @@ A task in review waits for a person: **Accept** it, or **Send back** with what t
 
 ## Schedules and events
 
-**Schedules and events** (`/app/schedules`) starts an agent without you: once, again and again by a cron expression in a time zone, or when another program sends an event. Each start is a message from you, with your rights and limits. The page shows the past starts, pauses and removes. For events it shows the address and the secret for the program once. Your own agent can also schedule when you ask it.
+**Schedules and events** (`/app/schedules`) starts an agent without you: once, again and again by a cron expression in a time zone, or when another program sends an event. Each start is a message from you, with your rights and limits. A result can also go to your chat, always or only when there is something to report. The page shows the past starts and whether each reached the chat, pauses and removes. For events it shows the address and the secret for the program once. Your own agent can also schedule when you ask it.
 
 ## Action log
 

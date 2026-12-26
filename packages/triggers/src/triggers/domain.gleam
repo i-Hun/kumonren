@@ -47,6 +47,39 @@ pub type Check {
   Token(header: String)
 }
 
+/// Where the result of a run goes besides its conversation.
+pub type Report {
+  /// Nowhere else.
+  Kept
+  /// To the chat of the person.
+  Chat
+  /// To the chat, unless the agent says that there is nothing to report.
+  ChatIfNews
+}
+
+/// The word that the store and the API hold.
+pub fn report_name(report: Report) -> String {
+  case report {
+    Kept -> "kept"
+    Chat -> "chat"
+    ChatIfNews -> "chat_if_news"
+  }
+}
+
+/// No report has this name.
+pub type UnknownReport {
+  UnknownReport
+}
+
+pub fn report_named(name: String) -> Result(Report, UnknownReport) {
+  case name {
+    "kept" -> Ok(Kept)
+    "chat" -> Ok(Chat)
+    "chat_if_news" -> Ok(ChatIfNews)
+    _ -> Error(UnknownReport)
+  }
+}
+
 /// What a person asks for.
 pub type Draft {
   Draft(
@@ -62,6 +95,7 @@ pub type Draft {
     /// A command that runs before the model. The model is called only when it
     /// does not end with 0.
     script: Option(String),
+    report: Report,
   )
 }
 
@@ -224,5 +258,39 @@ pub fn after_run(
     Once(_) | Event(_) -> Ok(None)
     Cron(expression:, zone:) ->
       following(calendar, expression, zone, now) |> result.map(Some)
+  }
+}
+
+/// The code of what is wrong with a draft.
+pub fn code(invalid: Invalid) -> String {
+  case invalid {
+    InvalidName -> "invalid_name"
+    InvalidPrompt -> "invalid_prompt"
+    InvalidExpression -> "invalid_expression"
+    UnknownZone -> "unknown_zone"
+    NeverStarts -> "never_starts"
+    InvalidHeader -> "invalid_header"
+    InvalidScript -> "invalid_script"
+  }
+}
+
+/// The expression and the zone of a plan that comes again; none of a single time.
+pub fn expression(plan: Plan) -> Option(#(String, String)) {
+  case plan {
+    Cron(expression:, zone:) -> Some(#(expression, zone))
+    Once(_) | Event(_) -> None
+  }
+}
+
+/// How the events of a plan are checked, and in which header; none of a time.
+pub fn checked_by(plan: Plan) -> Option(#(String, String)) {
+  case plan {
+    Event(check:) ->
+      case check {
+        Standard -> Some(#("standard", "webhook-signature"))
+        Signed(header:) -> Some(#("signed", header))
+        Token(header:) -> Some(#("token", header))
+      }
+    Once(_) | Cron(..) -> None
   }
 }

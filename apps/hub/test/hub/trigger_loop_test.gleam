@@ -41,6 +41,7 @@ fn due(
       conversation,
       triggers.once(now() - ago),
       None,
+      triggers.kept,
     )
   let assert Ok(id) =
     triggers.create(context.db, person_id: person, draft:, now: now() - ago - 1)
@@ -168,6 +169,7 @@ pub fn somebody_who_left_the_team_starts_nothing_there_test() -> Nil {
       None,
       triggers.once(now() - 5),
       None,
+      triggers.kept,
     )
   let assert Ok(id) =
     triggers.create(context.db, person_id: person, draft:, now: now() - 9)
@@ -188,6 +190,7 @@ pub fn an_event_of_a_program_becomes_a_message_test() -> Nil {
       None,
       triggers.event(triggers.token("x-token")),
       None,
+      triggers.kept,
     )
   let assert Ok(id) =
     triggers.create(context.db, person_id: "local", draft:, now: now())
@@ -226,6 +229,7 @@ pub fn the_claim_of_a_run_with_a_script_names_it_test() -> Nil {
       None,
       triggers.once(now() - 5),
       Some("./check-disk"),
+      triggers.kept,
     )
   let assert Ok(id) =
     triggers.create(context.db, person_id: "local", draft:, now: now() - 9)

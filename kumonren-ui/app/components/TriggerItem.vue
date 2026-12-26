@@ -81,6 +81,7 @@ function remove() {
               ? 'Speaks into one conversation.'
               : 'Each start is a new conversation.'
           }}
+          {{ reportText(entry) }}
         </p>
         <p class="line-clamp-3 max-w-prose whitespace-pre-wrap">{{ entry.prompt }}</p>
         <p v-if="entry.script" class="text-muted">
@@ -147,6 +148,7 @@ function remove() {
             Not sent. {{ noteText(run.note ?? '') }}
           </span>
           <span v-else>Waits to be sent.</span>
+          <span v-if="run.delivery" class="text-muted">{{ deliveryText(run) }}</span>
         </li>
       </ul>
     </div>
