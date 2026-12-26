@@ -100,8 +100,9 @@ echo 'ok: an event woke the agent in its conversation, once'
 team_api() {
   api "/api/v1/teams/smoke/sessions/lead-$id$1" "${@:2}"
 }
-team_api /messages -H "idempotency-key: begin-$id" -d "{\"text\":\"begin-$id\"}" >/dev/null
+# Before the message: the turn may ask the model at once.
 stub begin ''
+team_api /messages -H "idempotency-key: begin-$id" -d "{\"text\":\"begin-$id\"}" >/dev/null
 # The stubs of the parts first: a request of the lead holds their words too, and
 # the newest stub that fits wins.
 stub part-a ''
