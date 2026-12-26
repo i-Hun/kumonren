@@ -168,6 +168,9 @@ pub const held = store.held
 
 pub const release = store.release
 
+/// A pass of one hub at a time over the chat.
+pub const alone = store.alone
+
 /// What `restored` did.
 pub type Restored {
   Restored(codes: Int, links: Int, posts: Int)
