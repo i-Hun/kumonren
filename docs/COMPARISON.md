@@ -114,9 +114,9 @@ Sources: Omnara [members.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a/
 | Who may enter, admin page | yes | yes | yes |  |
 | Directory provisioning (SCIM, groups) | no | yes | yes |  |
 | Teams and roles | yes | yes | yes |  |
-| Spend limits per person and team | partial | no | partial | none |
+| Spend limits per person and team | partial | no | yes |  |
 | Spend and limits in web and API | yes | partial | yes |  |
-| Cost estimates and usage over time | yes | partial | no | none |
+| Cost estimates and usage over time | yes | partial | yes |  |
 | Audit log read and export | no | yes | yes |  |
 | Audit of agent actions | partial | partial | yes |  |
 | Agent runtime logs and diagnostics in the web | partial | yes | no | none |
@@ -131,7 +131,7 @@ Sources: Omnara [members.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a/
 | Measured load of a large company | no | no | no | #217 t_bc079ba4 |
 | User and operator guide | yes | yes | yes |  |
 
-- Omnara budgets reset daily to monthly but are not per person. Kumonren's limits never reset.
+- Omnara budgets reset daily to monthly but are not per person. Kumonren's installation budget never resets.
 
 ## ADR-0047 rows
 
