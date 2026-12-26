@@ -26,7 +26,7 @@ pub fn transcribe(
   person: Person,
   _values: List(String),
 ) -> Response {
-  use transcriber <- configured(context.transcriber)
+  use transcriber <- configured(context.media.transcriber)
   let request = wisp.set_max_body_size(request, models.recording_byte_limit)
   use recording <- wisp.require_bit_array_body(request)
   // A turn of its own for the money: the journal counts by turns.
