@@ -1,4 +1,4 @@
-# ADR-0108: Wake on a background command
+# ADR-0111: Wake on a background command
 
 Status: accepted 2026-12-26. Extends [ADR-0102](0102-background-processes.md).
 

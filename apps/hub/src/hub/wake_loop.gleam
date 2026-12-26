@@ -1,4 +1,4 @@
-//// One-shot watches of background commands (ADR-0108). The first message
+//// One-shot watches of background commands (ADR-0111). The first message
 //// committed wins, so competing hubs and retries send the same text and key.
 
 import agent_loop

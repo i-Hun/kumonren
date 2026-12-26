@@ -1,4 +1,4 @@
-//// A turn can ask to be woken once in its own conversation (ADR-0108).
+//// A turn can ask to be woken once in its own conversation (ADR-0111).
 
 import audit
 import gleam/dict
