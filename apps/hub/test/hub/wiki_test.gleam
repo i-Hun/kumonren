@@ -175,6 +175,10 @@ pub fn what_a_person_wrote_stays_after_an_automatic_update_test() -> Nil {
     statements([#("Uses PostgreSQL", "memory:1")]),
   ]
   let path = "pages/" <> id
+  // An invisible character would slip another person's name past the check.
+  let forged = [statements([#("x", "\u{200B}person:" <> it.lead.id)])]
+  let forged = list.append(page_of("Forged", "x") |> list.take(2), forged)
+  assert ask(it.context, it.member, Post, "pages", forged).0 == 422
   assert ask(it.context, it.member, Put, path, change).0 == 204
   assert ask(it.context, it.member, Put, path, change).0 == 409
   let subject =

@@ -175,7 +175,9 @@ fn checked(
 ) -> Response {
   use <- bool.guard(gateway.hides(title), refused(wiki.Invalid("title")))
   use <- bool.guard(
-    list.any(statements, fn(one) { gateway.hides(one.0) }),
+    list.any(statements, fn(one) {
+      gateway.hides(one.0) || gateway.hides(one.1)
+    }),
     refused(wiki.Invalid("statements")),
   )
   let own = "person:" <> person.id
