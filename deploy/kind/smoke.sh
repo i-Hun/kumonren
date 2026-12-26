@@ -142,11 +142,11 @@ extra() {
   expect "a disk that goes away under its pod" '{"state":"broken"} 200' "$(api GET "$one")"
   expect "start with a new disk" ' 204' "$(start "$one")"
   expect "the new disk is empty" '' "$(out 'cat ~/file 2>/dev/null')"
-  allow pypi.org
-  expect "the proxy lets it out" 200 "$(out "curl -sS -m 20 -o /dev/null -w '%{http_code}' https://pypi.org/")"
+  allow "$outside"
+  expect "the proxy lets it out" 200 "$(out "curl -sS -m 20 -o /dev/null -w '%{http_code}' https://$outside/")"
   kube scale deployment/kumonren-egress --replicas=0 >/dev/null
   kube wait --for=delete pod -l app.kubernetes.io/component=egress --timeout 60s >/dev/null
-  refused "no way out without the proxy" 'curl -ksS -m 4 https://pypi.org/'
+  refused "no way out without the proxy" "curl -ksS -m 4 https://$outside/"
   expect "commands do not need the proxy" fine "$(out 'echo fine')"
   allow ""
   expect "remove the disk" ' 204' "$(api DELETE "$one")"

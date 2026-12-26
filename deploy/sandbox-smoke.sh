@@ -195,21 +195,25 @@ revive "start after a crash"
 expect "files survive a crash" kept "$(out 'cat ~/file')"
 extra
 
-allow "pypi.org,files.pythonhosted.org,$INSIDE"
+# A host the list opens: what is tested is the proxy and the list, not the host.
+outside=hex.pm
+allow "$outside,files.pythonhosted.org,$INSIDE"
 expect "start with hosts on the list" ' 204' "$(start "$one")"
-expect "a host on the list" 200 "$(out "curl -sS -m 20 -o /dev/null -w '%{http_code}' https://pypi.org/simple/six/")"
+expect "a host on the list" 200 "$(out "curl -sS -m 20 -o /dev/null -w '%{http_code}' https://$outside/")"
 expect "a package of Python" yes "$(run "$one" 120 'cd /tmp && python3 -m venv v &&
-  v/bin/pip download --quiet --no-deps --no-cache-dir six && ls six-*.whl >/dev/null && echo yes' |
+  v/bin/pip download --quiet --no-deps --no-cache-dir \
+    https://files.pythonhosted.org/packages/b7/ce/149a00dd41f10bc29e5921b496af8b574d8413afcd5e30dfa0ed46c2cc5e/six-1.17.0-py2.py3-none-any.whl &&
+  ls six-*.whl >/dev/null && echo yes' |
   sed 's/ 200$//' | jq -r .output | grep . | tail -1)"
 closed "still no way"
 refused "a private address behind a name on the list" "curl -ksS -m 15 https://$INSIDE/"
 told "its refusal is in the log" "$INSIDE_DENIED"
-refused "a host on the list without HTTPS" 'curl -sSf -m 15 http://pypi.org/'
+refused "a host on the list without HTTPS" "curl -sSf -m 15 http://$outside/"
 expect "a server of its own" yes "$(out 'cd /tmp && python3 -m http.server 8000 >/dev/null 2>&1 &
   sleep 1; curl -sSf -m 4 -o /dev/null http://localhost:8000/ && echo yes; kill $!')"
 allow ""
 expect "start without hosts" ' 204' "$(start "$one")"
-refused "a host that was taken off the list" 'curl -ksS -m 15 https://pypi.org/'
+refused "a host that was taken off the list" "curl -ksS -m 15 https://$outside/"
 
 expect "remove" ' 204' "$(api DELETE "$one")"
 for _ in {1..10}; do [ "$(api GET "$one")" = '{"state":"absent"} 200' ] && break; sleep 1; done
