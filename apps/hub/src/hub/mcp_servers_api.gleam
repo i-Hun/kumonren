@@ -1,6 +1,7 @@
 //// The MCP servers of the company in the public API (ADR-0107): what an
 //// administrator otherwise does with the command `server`. Nobody else sees
-//// anything. A key goes in and never comes out.
+//// anything. A key goes in and never comes out. `mcp_server_draft` reads the
+//// tools of a server that is not here yet.
 
 import audit
 import gleam/bool
@@ -13,10 +14,8 @@ import gleam/string
 import hub/autonomy
 import hub/context.{type Context, type McpTools}
 import hub/gateway
-import hub/mcp/operator
 import hub/record
 import hub/reply
-import mcp_calls
 import mcp_hub
 import people.{type Person}
 import rights
@@ -31,7 +30,6 @@ type Stop {
   McpOff
   Refused(mcp_hub.CatalogRefusal)
   Invalid(field: String)
-  NotRead(mcp_calls.ServerNotRead)
   HiddenText
 }
 
@@ -60,44 +58,6 @@ pub fn index(
       ],
       200,
     )
-  }
-  either(answer)
-}
-
-/// Asks a server for its tools and gives the text that would offer them. Nothing
-/// is kept, the key of this request neither.
-pub fn draft(
-  request: Request,
-  context: Context,
-  person: Person,
-  _values: List(String),
-) -> Response {
-  let wanted = {
-    use url <- decode.field("url", decode.string)
-    use header <- decode.optional_field("header", "", decode.string)
-    use value <- decode.optional_field("value", "", decode.string)
-    decode.success(#(url, header, value))
-  }
-  use #(url, header, value) <- body(request, wanted)
-  let answer = {
-    use _ <- result.try(managed(context, person))
-    use key <- result.try(case header, value {
-      "", "" -> Ok([])
-      _, _ -> {
-        use <- bool.guard(
-          !mcp_hub.valid_header(string.lowercase(header)),
-          Error(Invalid("header")),
-        )
-        Ok([#(string.lowercase(header), value)])
-      }
-    })
-    let sign_in = operator.airflows(context.airflow).sign_in(url)
-    use text <- result.map(
-      mcp_calls.read_server(url:, key:, sign_in:) |> result.map_error(NotRead),
-    )
-    // What a server hides for the model shows here as its numbers.
-    let text = operator.escape_hidden(text, "\\\\u")
-    reply.ok([#("text", json.string(text))], 200)
   }
   either(answer)
 }
@@ -229,6 +189,18 @@ pub fn forget_key(
   either(answer)
 }
 
+/// Goes on for a change: an administrator, on an installation with MCP servers.
+pub fn changing(
+  context: Context,
+  person: Person,
+  next: fn(McpTools) -> Response,
+) -> Response {
+  case managed(context, person) {
+    Ok(mcp) -> next(mcp)
+    Error(stop) -> refuse(stop)
+  }
+}
+
 /// Only an administrator of the company goes on. A refusal is in the action log.
 fn allow(
   context: Context,
@@ -341,8 +313,6 @@ fn refuse(stop: Stop) -> Response {
     McpOff -> reply.problem("mcp_off", 409)
     Invalid(field:) -> reply.problem("invalid_" <> field, 422)
     HiddenText -> reply.problem("hidden_text", 422)
-    NotRead(problem) ->
-      explained("server_not_read", mcp_calls.server_not_read_to_string(problem))
     Refused(refusal) -> refused(refusal)
   }
 }
@@ -360,8 +330,7 @@ fn refused(refusal: mcp_hub.CatalogRefusal) -> Response {
     mcp_hub.CatalogUnavailable -> reply.problem("try_again", 503)
     mcp_hub.NotConnected(_)
     | mcp_hub.CatalogBroken(_)
-    | mcp_hub.SecretStoreUnavailable
-    | mcp_hub.SecretNotRead(_) ->
+    | mcp_hub.SecretStoreUnavailable ->
       reply.defect("mcp servers: " <> string.inspect(refusal))
   }
 }

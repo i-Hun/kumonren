@@ -69,6 +69,8 @@ pub type Failure {
   ServerNotRead(mcp_calls.ServerNotRead)
   FileNotRead(path: String, reason: simplifile.FileError)
   Refused(mcp_hub.CatalogRefusal)
+  /// Why no place in the secret store was kept.
+  PlaceNotKept(reason: String)
 }
 
 /// All commands in one line.
@@ -192,14 +194,14 @@ pub fn run(
         }
         KeepKeyFromStore(header:, place:) -> {
           use keys <- result.try(keys(db, vault))
-          mcp_hub.keep_server_key_from_store(
+          mcp_hub.store_keys.keep(
             catalog,
             keys,
-            scope:,
-            server:,
-            header:,
-            place:,
-            person:,
+            scope,
+            server,
+            header,
+            place,
+            person,
           )
           |> result.map(fn(url) {
             "The key of "
@@ -209,7 +211,7 @@ pub fn run(
             <> " and goes to "
             <> url
           })
-          |> result.map_error(Refused)
+          |> result.map_error(fn(not_kept) { PlaceNotKept(not_kept.reason) })
         }
         ForgetKey -> {
           use keys <- result.try(keys(db, vault))
@@ -341,6 +343,7 @@ pub fn failure_to_string(failure: Failure) -> String {
     FileNotRead(path:, reason:) ->
       path <> ": " <> simplifile.describe_error(reason)
     Refused(refusal) -> refusal_to_string(refusal)
+    PlaceNotKept(reason:) -> reason
   }
 }
 
@@ -365,6 +368,5 @@ fn refusal_to_string(refusal: mcp_hub.CatalogRefusal) -> String {
     mcp_hub.CatalogUnavailable -> "the database does not answer"
     mcp_hub.CatalogBroken(detail:) -> detail
     mcp_hub.SecretStoreUnavailable -> "the secret store does not answer"
-    mcp_hub.SecretNotRead(why:) -> why
   }
 }

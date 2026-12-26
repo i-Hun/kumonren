@@ -12,11 +12,6 @@ pub type Failure {
   Unfit(why: String)
 }
 
-/// Why the hub has no token for the store.
-pub type NoToken {
-  NoToken(why: String)
-}
-
 /// The path of the HTTP API after `/v1/` and one field of the secret there.
 pub type Place {
   Place(path: String, field: String)

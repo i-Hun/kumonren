@@ -15,6 +15,7 @@ import mcp_hub/secret_store.{Away, Unfit}
 import mcp_hub/secret_store/http
 import mcp_hub/server_key
 import mcp_hub/vault.{type Sealed, Sealed}
+import simplifile
 
 const mail = "http://mail:8080/mcp"
 
@@ -121,6 +122,10 @@ pub fn what_a_person_got_is_never_a_place_test() -> Nil {
     == Error(server_key.defect("mail", "is not a grant"))
 }
 
+type Why {
+  Why(reason: String)
+}
+
 type NothingKept {
   NothingKept
 }
@@ -129,7 +134,7 @@ type NothingKept {
 fn keep(
   answer: Result(String, secret_store.Failure),
   at: String,
-) -> #(Result(String, mcp_hub.CatalogRefusal), Result(Sealed, NothingKept)) {
+) -> #(Result(String, Why), Result(Sealed, NothingKept)) {
   let kept = process.new_subject()
   let keys =
     ports.Keys(
@@ -144,15 +149,16 @@ fn keep(
       },
     )
   let outcome =
-    mcp_hub.keep_server_key_from_store(
+    mcp_hub.store_keys.keep(
       catalog_support.store(),
       keys,
-      scope: "team/sales",
-      server: "crm",
-      header: "Authorization",
-      place: at,
-      person: "ada",
+      "team/sales",
+      "crm",
+      "Authorization",
+      at,
+      "ada",
     )
+    |> result.map_error(fn(not_kept) { Why(not_kept.reason) })
   #(outcome, process.receive(kept, 0) |> result.replace_error(NothingKept))
 }
 
@@ -168,10 +174,10 @@ pub fn the_place_is_sealed_and_no_copy_of_the_key_test() -> Nil {
 
 pub fn nothing_is_kept_without_a_key_in_the_store_test() -> Nil {
   assert keep(Error(Away), place)
-    == #(Error(mcp_hub.SecretStoreUnavailable), Error(NothingKept))
+    == #(Error(Why("the secret store does not answer")), Error(NothingKept))
   assert keep(Error(Unfit("gone")), place)
-    == #(Error(mcp_hub.SecretNotRead("gone")), Error(NothingKept))
-  let assert #(Error(mcp_hub.SecretNotRead(why)), Error(NothingKept)) =
+    == #(Error(Why("gone")), Error(NothingKept))
+  let assert #(Error(Why(why)), Error(NothingKept)) =
     keep(Ok("k"), "secret/crm#token")
   assert string.starts_with(why, "a place is")
 }
@@ -252,11 +258,11 @@ pub fn a_fault_repeats_nothing_of_the_answer_test() -> Nil {
 }
 
 pub fn no_answer_is_a_wait_and_no_token_is_a_fault_test() -> Nil {
-  let read = http.reader("http://127.0.0.1:1", fn() { Ok("t") })
+  let file = "/tmp/kumonren-store-token-test"
+  let assert Ok(Nil) = simplifile.write("t\n", to: file)
+  let read = http.reader("http://127.0.0.1:1", file)
   assert read(place) == Error(Away)
-  let none =
-    http.reader("http://127.0.0.1:1", fn() {
-      Error(secret_store.NoToken("no token"))
-    })
-  assert none(place) == Error(Unfit("no token"))
+  let assert Ok(Nil) = simplifile.delete(file)
+  assert read(place)
+    == Error(Unfit("the file with the token of the hub holds none"))
 }

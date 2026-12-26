@@ -36,8 +36,13 @@ pub type Refusal {
   PersonalKeys
   NotSealed
   Store(ports.StoreError)
-  /// Why the secret store gave no key.
-  NotRead(secret_store.Failure)
+}
+
+/// Why no place in the secret store was kept.
+pub type Unkept {
+  /// The store gave no key from it.
+  Unread(secret_store.Failure)
+  Refused(Refusal)
 }
 
 /// Gives the address that the key is for.
@@ -57,12 +62,13 @@ pub fn from_store(
   servers: ports.Catalog,
   keys: ports.Keys,
   command: Command,
-) -> Result(String, Refusal) {
-  use <- bool.guard(!valid_header(command), Error(InvalidHeader))
+) -> Result(String, Unkept) {
+  use <- bool.guard(!valid_header(command), Error(Refused(InvalidHeader)))
   use _ <- result.try(
-    vault.from_store(keys.vault, command.value) |> result.map_error(NotRead),
+    vault.from_store(keys.vault, command.value) |> result.map_error(Unread),
   )
   keep(servers, keys, command, vault.stored_at(command.value))
+  |> result.map_error(Refused)
 }
 
 fn valid_header(command: Command) -> Bool {

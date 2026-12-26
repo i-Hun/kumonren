@@ -30,7 +30,6 @@ pub fn a_text_is_checked_before_it_is_published_test() -> Nil {
       Ok(_)
       | Error(mcp_hub.BadServerName)
       | Error(mcp_hub.SecretStoreUnavailable)
-      | Error(mcp_hub.SecretNotRead(..))
       | Error(mcp_hub.ServerNameTaken)
       | Error(mcp_hub.NoSuchTool)
       | Error(mcp_hub.NoSuchServer)

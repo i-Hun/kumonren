@@ -9,7 +9,9 @@ import gleam/dynamic/decode
 import gleam/int
 import gleam/json
 import gleam/result
-import mcp_hub/secret_store.{type Failure, type NoToken, Away, Place, Unfit}
+import gleam/string
+import mcp_hub/secret_store.{type Failure, Away, Place, Unfit}
+import simplifile
 
 /// A person waits, and the gateway has a time limit of its own.
 const timeout_ms = 5000
@@ -17,17 +19,15 @@ const timeout_ms = 5000
 /// Bytes of an answer.
 const reply_limit = 100_000
 
-/// `address` has no slash at the end. `token` gives the token of the hub as it
-/// is now, or says why there is none.
+/// `address` has no slash at the end. `token_file` holds the token of the hub and
+/// is read at each use, so that whoever renews the token only writes the file.
 pub fn reader(
   address: String,
-  token: fn() -> Result(String, NoToken),
+  token_file: String,
 ) -> fn(String) -> Result(String, Failure) {
   fn(text) {
     use Place(path:, field:) <- result.try(secret_store.place(text))
-    use token <- result.try(
-      token() |> result.map_error(fn(missing) { Unfit(missing.why) }),
-    )
+    use token <- result.try(token_in(token_file))
     let reply =
       ffi.http_request(
         method: ffi.HttpGet,
@@ -47,6 +47,15 @@ pub fn reader(
       | Error(ffi.HttpUnreachable)
       | Error(ffi.HttpBroken) -> Error(Away)
     }
+  }
+}
+
+fn token_in(file: String) -> Result(String, Failure) {
+  let none = Unfit("the file with the token of the hub holds none")
+  use text <- result.try(simplifile.read(file) |> result.replace_error(none))
+  case string.trim(text) {
+    "" -> Error(none)
+    token -> Ok(token)
   }
 }
 

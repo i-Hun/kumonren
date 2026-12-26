@@ -11,7 +11,6 @@ import hub/base_url
 import hub/company.{type Problem, Invalid, Missing}
 import hub/gateway
 import mcp_hub
-import simplifile
 
 /// What the hub and the gateway have to agree on.
 pub type Settings {
@@ -188,11 +187,7 @@ fn with_secret_store(
     _, "" -> Error(Store(store_token_name))
     _, _ ->
       case private(address) {
-        True ->
-          Ok(mcp_hub.reading_from(
-            vault,
-            mcp_hub.secret_store(address, fn() { token_in(file) }),
-          ))
+        True -> Ok(mcp_hub.store_keys.reading(vault, address, file))
         False -> Error(Store(store_address_name))
       }
   }
@@ -211,16 +206,6 @@ fn private(address: String) -> Bool {
         _, _ -> False
       }
     _, _ -> False
-  }
-}
-
-fn token_in(file: String) -> Result(String, mcp_hub.NoToken) {
-  let unfit =
-    mcp_hub.no_token("the file of " <> store_token_name <> " holds no token")
-  use text <- result.try(simplifile.read(file) |> result.replace_error(unfit))
-  case string.trim(text) {
-    "" -> Error(unfit)
-    token -> Ok(token)
   }
 }
 
