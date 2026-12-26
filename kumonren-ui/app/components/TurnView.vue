@@ -15,7 +15,7 @@ defineProps<{
 
 <template>
   <TurnSteps :turn="turn" :model="model" />
-  <p v-if="liveText" class="max-w-prose wrap-anywhere whitespace-pre-wrap">{{ liveText }}</p>
+  <MarkdownText v-if="liveText" :text="liveText" />
   <template v-if="turn.state === 'waiting'">
     <ApprovalCard v-if="turn.approval" :approval="turn.approval" :turn-id="turn.turn_id" />
     <QuestionCard
