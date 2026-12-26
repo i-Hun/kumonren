@@ -52,6 +52,26 @@ on conflict (question_id) do nothing;
   |> pog.execute(db)
 }
 
+/// The questions of these turns and their answers.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn erase_questions(
+  db: pog.Connection,
+  arg_1: List(String),
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- The questions of these turns and their answers.
+delete from questions.question where turn_id = any($1::text[]);
+"
+  |> pog.query
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `lapsed_questions` query
 /// defined in `./src/questions/sql/lapsed_questions.sql`.
 ///

@@ -29,15 +29,12 @@ An event is taken once. `standard` names it by its `webhook-id`; the others by t
 A trigger may carry a command. The engine runs it in the turn's sandbox before the model, for at most five minutes. If it ends with 0, its output is the answer and no model is called; otherwise, or if it cannot run, the model reads its output after the prompt. It may run again when an engine dies during it, so it should only look. A message that a working turn takes in is not run first: that agent sees the command.
 
 ## Parts
-`packages/triggers` keeps them; `hub/trigger_loop` sends every two seconds. A person has at most 100 that can still start. Runs are kept for 30 days.
+`packages/triggers` keeps them; `hub/trigger_loop` sends every two seconds. A person has at most 100 that can still start. Runs are kept for 30 days. The web page is `/app/schedules`.
 
 A day of the month and a day of the week in an expression must both match. The API is `/api/v1/triggers` ([description](../openapi.json)).
 
 ## The agent
 A person's own agent schedules with the tool `schedule`. It asks first where outside data reached the conversation, or where the level says so ([ADR-0079](0079-autonomy.md)).
-
-## Not yet
-The web page.
 
 ## Alternatives
 - **Cron of Oban:** schedules would live in Elixir ([ADR-0044](0044-gleam-core-elixir-packages.md)).

@@ -106,46 +106,6 @@ where scope = $1;
   |> pog.execute(db)
 }
 
-/// Runs the `delete_move` query
-/// defined in `./test/registry/db/sql/delete_move.sql`.
-///
-/// > 🐿️ This function was generated automatically using v4.7.0 of
-/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
-///
-pub fn delete_move(
-  db: pog.Connection,
-  arg_1: String,
-) -> Result(pog.Returned(Nil), pog.QueryError) {
-  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
-
-  "delete from registry.resource_label where scope = $1;
-"
-  |> pog.query
-  |> pog.parameter(pog.text(arg_1))
-  |> pog.returning(decoder)
-  |> pog.execute(db)
-}
-
-/// Runs the `delete_version` query
-/// defined in `./test/registry/db/sql/delete_version.sql`.
-///
-/// > 🐿️ This function was generated automatically using v4.7.0 of
-/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
-///
-pub fn delete_version(
-  db: pog.Connection,
-  arg_1: String,
-) -> Result(pog.Returned(Nil), pog.QueryError) {
-  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
-
-  "delete from registry.resource_version where scope = $1;
-"
-  |> pog.query
-  |> pog.parameter(pog.text(arg_1))
-  |> pog.returning(decoder)
-  |> pog.execute(db)
-}
-
 /// A test changes the state without the rules of the module.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of

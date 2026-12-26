@@ -48,6 +48,7 @@ An administrator lets people in and shuts them out on `/app/people`, and makes t
 hub people                          # ids, names and state
 hub enable PERSON_ID                # lets in a person who waits or was shut out
 hub disable PERSON_ID               # shuts out and ends their roles
+hub erase PERSON_ID                 # deletes their content for good
 hub administrator PERSON_ID         # the first administrator, while there is none
 hub team ADMIN_ID TEAM PERSON_ID    # makes the team if needed and adds the person
 hub audit                           # the action log

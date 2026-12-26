@@ -36,6 +36,7 @@ import hub/replay
 import hub/replay/divergence
 import hub/replay/run
 import hub/reports
+import hub/retention_setting
 import hub/router
 import hub/sandbox_reaper
 import hub/serving_memory
@@ -86,6 +87,8 @@ type StartFailure {
   NotConfigured(config.ConfigError)
   BadDatabaseUrl
   BadMetricsPort
+  /// The settings of how long content is kept.
+  RetentionNotSet(company.Problem)
   BucketRefused(objects_setting.Refusal)
   TreeNotStarted(actor.StartError)
   BudgetNotSet(usage.Refusal)
@@ -161,7 +164,7 @@ fn failure_to_string(failure: Failure) -> String {
   case failure {
     UnknownCommand ->
       "usage: gleam run -- replay TURN_ID | people | administrator ID | disable ID | enable ID"
-      <> " | team ADMIN_ID NAME PERSON_ID | spend [turns] | limits"
+      <> " | erase ID | team ADMIN_ID NAME PERSON_ID | spend [turns] | limits"
       <> " | limit person ID MICRO|none | limit team NAME MICRO|none"
       <> " | server ..."
       <> " | settle REQUEST_ID MODEL INPUT_TOKENS OUTPUT_TOKENS COST_MICRO | audit [AFTER_ID]"
@@ -189,6 +192,7 @@ fn start_failure_to_string(failure: StartFailure) -> String {
     NotConfigured(error) -> config.describe(error)
     BadDatabaseUrl -> "DATABASE_URL is not valid"
     BadMetricsPort -> "KUMONREN_METRICS_PORT has an invalid value"
+    RetentionNotSet(problem) -> string.inspect(problem)
     BucketRefused(refusal) -> objects_setting.refusal_to_string(refusal)
     TreeNotStarted(error) -> string.inspect(error)
     BudgetNotSet(refusal) -> "budget: " <> string.inspect(refusal)
@@ -258,6 +262,10 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
   use operator <- result.try(
     config.command_setting(operator_port.read)
     |> result.replace_error(BadMetricsPort),
+  )
+  use retention <- result.try(
+    config.command_setting(retention_setting.read)
+    |> result.map_error(RetentionNotSet),
   )
   let name = process.new_name("hub_database")
   use _ <- result.try(
@@ -333,7 +341,7 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
           None -> tree
         }
       }
-      let tasks = maintenance.tasks()
+      let tasks = maintenance.tasks(retention)
       let notices = case context.webhooks {
         Some(settings) -> [webhooks.worker(db, settings, post.send)]
         None -> []

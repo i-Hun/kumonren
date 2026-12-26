@@ -12,8 +12,10 @@ import gleam/otp/supervision
 import gleam/result
 import gleam/string
 import gleam/time/timestamp
+import hub/erase
 import hub/guard
 import hub/kept_objects
+import hub/retention_setting.{type Retention}
 import hub/spent_images
 import jobs
 import objects.{type Bucket}
@@ -60,6 +62,7 @@ pub type TaskFailure {
   ObjectsNotCopied(kept_objects.Failure)
   NoticesNotDropped(storage.Failure)
   RunsNotDropped(storage.Failure)
+  NotExpired(erase.Failure)
 }
 
 /// For the log and the record of the job.
@@ -73,6 +76,7 @@ pub fn task_failure_to_string(failure: TaskFailure) -> String {
     ObjectsNotCopied(failure) -> kept_objects.failure_to_string(failure)
     NoticesNotDropped(failure) -> string.inspect(failure)
     RunsNotDropped(failure) -> string.inspect(failure)
+    NotExpired(failure) -> erase.failure_to_string(failure)
   }
 }
 
@@ -90,7 +94,7 @@ pub type Task {
 }
 
 /// The list of the installation, with the reasons in `docs/adr/0066-scheduled-maintenance.md`.
-pub fn tasks() -> List(Task) {
+pub fn tasks(retention: Retention) -> List(Task) {
   [
     Task("maintenance_unsent_holds", hour, usual, fn(db, _) {
       release_unsent(db, older_than_seconds: unsent_after)
@@ -119,7 +123,27 @@ pub fn tasks() -> List(Task) {
       triggers.drop_old(db, older_than_seconds: keep_runs)
       |> result.map_error(RunsNotDropped)
     }),
+    // It takes a part of what is due, and the next period goes on.
+    Task("maintenance_retention", hour, usual, fn(db, _) {
+      expire(db, retention) |> result.map_error(NotExpired)
+    }),
   ]
+}
+
+/// Deletes what is older than the installation keeps it (ADR-0103).
+fn expire(
+  db: pog.Connection,
+  retention: Retention,
+) -> Result(Int, erase.Failure) {
+  use conversations <- result.try(case retention.conversation_days {
+    Some(days) -> erase.quiet_conversations(db, days:)
+    None -> Ok(0)
+  })
+  use memories <- result.map(case retention.memory_days {
+    Some(days) -> erase.old_memories(db, days:)
+    None -> Ok(0)
+  })
+  conversations + memories
 }
 
 /// Returns the money of the requests that will not be sent.

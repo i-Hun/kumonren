@@ -114,7 +114,7 @@ function onAttempt(action: 'start' | 'release' | 'accept' | 'unblock' | 'stop') 
       class="flex gap-2"
       @submit.prevent="act({ action: 'send_back', revision: task.revision, note: note || null })"
     >
-      <UInput v-model="note" aria-label="Note" placeholder="What to change" class="grow" />
+      <UInput v-model="note" aria-label="Note" placeholder="What to change" class="min-w-0 grow" />
       <UButton type="submit" color="neutral" variant="outline" :loading="busy">Send back</UButton>
     </form>
     <form
@@ -133,7 +133,7 @@ function onAttempt(action: 'start' | 'release' | 'accept' | 'unblock' | 'stop') 
         legend="Assignee"
         orientation="horizontal"
         :items="assignees"
-        :ui="{ fieldset: 'min-h-8 items-center' }"
+        :ui="{ fieldset: 'min-h-8 flex-wrap items-center', label: 'wrap-anywhere' }"
       />
       <UButton type="submit" color="neutral" variant="outline" :loading="busy">Assign</UButton>
     </form>
@@ -143,6 +143,7 @@ function onAttempt(action: 'start' | 'release' | 'accept' | 'unblock' | 'stop') 
           size="xs"
           color="neutral"
           variant="outline"
+          class="max-w-full text-left wrap-anywhere"
           :loading="busy"
           @click="act({ action: 'unlink', waits_for: [id] })"
         >

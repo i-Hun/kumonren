@@ -68,6 +68,7 @@ useWhenSignedIn(() => {
     <p class="flex gap-3">
       <ULink to="/teams">All teams</ULink>
       <ULink :to="`/teams/${team}/board`">Board</ULink>
+      <ULink v-if="roster" :to="{ path: '/audit', query: { team } }">Action log</ULink>
     </p>
     <ErrorNote v-if="problem" :text="problem" />
     <template v-if="roster">

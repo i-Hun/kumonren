@@ -9,12 +9,14 @@
 import api_keys
 import approvals
 import audit
+import erasure.{type Tombstone}
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/set
 import gleam/string
+import hub/erase
 import hub/mattermost/inbox
 import mattermost
 import mcp_hub
@@ -43,6 +45,7 @@ type Newer {
     /// Scope, skill and the scope that may use it.
     shares: List(#(String, String, String)),
     disabled: List(String),
+    erased: List(Tombstone),
   )
 }
 
@@ -73,6 +76,9 @@ pub type Failure {
   /// The one for memory records.
   IndexNotForgotten(memory.Refusal)
   NotCommitted(storage.Failure)
+  /// What was erased, and could not be written down or done again.
+  ErasuresNotRead(storage.Failure)
+  NotErasedAgain(erase.Failure)
 }
 
 /// Why a file is no rights file, or not a whole one.
@@ -103,7 +109,9 @@ pub fn failure_to_string(failure: Failure) -> String {
     MattermostNotRestored(failure) -> string.inspect(failure)
     KeysNotRevoked(trouble) -> string.inspect(trouble)
     IndexNotForgotten(refusal) -> string.inspect(refusal)
+    NotErasedAgain(failure) -> erase.failure_to_string(failure)
     AddressesStillOn(failure)
+    | ErasuresNotRead(failure)
     | OperationsNotFinished(failure)
     | PersonKeysNotDeleted(failure)
     | TriggersNotPaused(failure)
@@ -132,9 +140,10 @@ pub fn rights_now(db: pog.Connection) -> Result(String, Failure) {
     skill_hub.postgres(db).current_shares()
     |> result.map_error(SharesNotReached),
   )
-  use everybody <- result.map(
+  use everybody <- result.try(
     people.everybody(people.postgres(db)) |> result.map_error(PeopleNotReached),
   )
+  use erased <- result.map(erasure.all(db) |> result.map_error(ErasuresNotRead))
   let lines =
     list.flatten([
       list.map(roles, fn(held) { ["role", held.0, held.1, held.2] }),
@@ -144,6 +153,11 @@ pub fn rights_now(db: pog.Connection) -> Result(String, Failure) {
           True -> Ok(["disabled", listed.person.id])
           False -> Error(Nil)
         }
+      }),
+      list.map(erased, fn(one) {
+        let kind = erasure.kind(one.subject)
+        let id = erasure.id(one.subject)
+        ["erased", kind, id, int.to_string(one.erased_at)]
       }),
     ])
     |> list.map(string.join(_, "\t"))
@@ -191,6 +205,16 @@ pub fn restored(
     sessions.sandbox_operations.finish_all(db)
     |> result.map_error(OperationsNotFinished),
   )
+  // After the turns ended, so that nothing keeps a conversation busy.
+  use erased <- result.try(case newer {
+    None -> Ok("erasures: not compared, what was erased since is back")
+    Some(newer) ->
+      erase.again(db, newer.erased)
+      |> result.map(fn(count) {
+        "erasures: " <> int.to_string(count) <> " done again"
+      })
+      |> result.map_error(NotErasedAgain)
+  })
   use bot <- result.try(
     mattermost.restored(db, overlap_ms: inbox.overlap_ms)
     |> result.map_error(MattermostNotRestored),
@@ -221,6 +245,7 @@ pub fn restored(
     "approvals: " <> int.to_string(cancelled) <> " cancelled",
     "turns: " <> int.to_string(ended) <> " ended",
     "sandbox operations: " <> int.to_string(finished) <> " finished",
+    erased,
     "mattermost: "
       <> int.to_string(bot.codes)
       <> " link codes deleted, "
@@ -309,7 +334,11 @@ fn parse(text: String) -> Result(Newer, FileProblem) {
       case list.reverse(rest) {
         [last, ..body] -> {
           use _ <- result.try(ending(last, list.length(body)))
-          use newer <- result.try(list.try_fold(body, Newer([], [], []), entry))
+          use newer <- result.try(list.try_fold(
+            body,
+            Newer([], [], [], []),
+            entry,
+          ))
           once_each(newer)
         }
         [] -> Error(NoEndLine)
@@ -335,6 +364,14 @@ fn entry(newer: Newer, line: String) -> Result(Newer, FileProblem) {
       Ok(Newer(..newer, shares: [#(scope, name, with), ..newer.shares]))
     False, ["disabled", person] ->
       Ok(Newer(..newer, disabled: [person, ..newer.disabled]))
+    False, ["erased", kind, id, at] ->
+      case erasure.subject(kind, id), int.parse(at) {
+        Ok(subject), Ok(at) -> {
+          let one = erasure.Tombstone(subject, at)
+          Ok(Newer(..newer, erased: [one, ..newer.erased]))
+        }
+        _, _ -> Error(UnknownLine(line))
+      }
     _, _ -> Error(UnknownLine(line))
   }
 }

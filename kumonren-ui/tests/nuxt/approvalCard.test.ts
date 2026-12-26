@@ -1,5 +1,6 @@
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { describe, expect, it } from 'vitest'
+import { defineComponent, h, nextTick, ref } from 'vue'
 import ApprovalCard from '~/components/ApprovalCard.vue'
 
 describe('the card of a question', () => {
@@ -109,5 +110,61 @@ describe('the card of a question', () => {
     const card = await mountSuspended(ApprovalCard, { props })
     expect(card.text()).toContain('it may have been sent')
     expect(card.find('[role="alert"]').exists()).toBe(false)
+  })
+})
+
+describe('the focus of an answered request', () => {
+  const approval = {
+    id: 'a1',
+    tool: 'send',
+    arguments: '{}',
+    action_digest: 'sha256:1',
+    expires_at: '2026-12-24T13:30:00Z',
+    earlier_outcome_unknown: false,
+  }
+
+  /** The card in a region that can take the focus, and a field outside of both. */
+  async function inRegion() {
+    const asks = ref(true)
+    const page = defineComponent(
+      () => () =>
+        h('div', [
+          h('div', { tabindex: 0, id: 'region' }, [
+            asks.value ? h(ApprovalCard, { approval, turnId: 't1' }) : null,
+          ]),
+          h('input'),
+        ]),
+    )
+    const card = await mountSuspended(page, { attachTo: document.body })
+    async function answered() {
+      asks.value = false
+      await nextTick()
+    }
+    return {
+      card,
+      answered,
+      region: card.find('#region').element,
+      outside: card.find('input').element,
+      approve: card.findAll('button')[1]!.element,
+    }
+  }
+
+  it('goes to the region around it when the card goes', async () => {
+    const { card, answered, region, approve } = await inRegion()
+    approve.focus()
+    // As a browser does with a button that gets disabled.
+    approve.blur()
+    await answered()
+    expect(document.activeElement).toBe(region)
+    card.unmount()
+  })
+
+  it('stays where the person has put it meanwhile', async () => {
+    const { card, answered, outside, approve } = await inRegion()
+    approve.focus()
+    outside.focus()
+    await answered()
+    expect(document.activeElement).toBe(outside)
+    card.unmount()
   })
 })
