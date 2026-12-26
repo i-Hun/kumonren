@@ -54,7 +54,7 @@ function save() {
 <template>
   <li class="space-y-2 py-2.5 text-sm">
     <div class="flex flex-wrap items-center gap-2">
-      <p class="grow">
+      <p class="min-w-0 grow">
         <span class="font-semibold wrap-anywhere text-highlighted">{{ whose }}</span>
         <span class="block text-muted tabular-nums">
           Spent {{ dollars(entry.used_micro) }}

@@ -169,6 +169,7 @@ useWhenSignedIn(load)
         v-else-if="rows"
         :data="rows.map((row) => ({ ...row, cost: costText(row) }))"
         :columns="columns"
+        :ui="{ th: 'px-2 whitespace-normal', td: 'px-2 whitespace-normal' }"
       >
         <template #label-cell="{ row }">
           <ULink v-if="addressOf(row.original)" :to="addressOf(row.original)" class="wrap-anywhere">

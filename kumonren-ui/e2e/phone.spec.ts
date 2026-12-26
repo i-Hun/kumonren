@@ -183,3 +183,17 @@ test('the board and a task fit a phone', async ({ page }) => {
   await page.waitForLoadState('networkidle')
   await fits(page, 'finished task')
 })
+
+test('spend and limits fit a phone', async ({ page }) => {
+  await enter(page)
+  const question = `Spend ${own()} ${long}`
+  await say(page, question)
+  await expect(page.getByText(`You wrote: ${question}`)).toBeVisible()
+  await page.goto('/app/spend')
+  await expect(page.getByRole('table')).toBeVisible()
+  await page.getByRole('button', { name: /^Change the limit of Local user/ }).click()
+  await expect(page.getByRole('button', { name: 'Save limit' })).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  await fits(page, 'spend')
+  await readable(page, 'spend')
+})
