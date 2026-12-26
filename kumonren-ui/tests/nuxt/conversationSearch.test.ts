@@ -8,7 +8,17 @@ import SideMenu from '~/components/SideMenu.vue'
 import { useChatStore } from '~/stores/chat'
 import { useConversationsStore } from '~/stores/conversations'
 import { useSessionStore } from '~/stores/session'
-import { conversation, done, hubStandIn, json, listed, page, refused } from '../hubStandIn'
+import {
+  conversation,
+  done,
+  hubStandIn,
+  json,
+  listed,
+  openStream,
+  page,
+  refused,
+  turn,
+} from '../hubStandIn'
 
 const match = {
   team: 'ops team',
@@ -125,6 +135,42 @@ it('takes the search and its results away when another person signs in', async (
   expect(shown.get('input').element.value).toBe('')
   expect(shown.text()).not.toContain(match.snippet)
 })
+
+it.each(['/c/one', '/c/one#turn-t1'])(
+  'returns focus to the conversation region after approval on %s',
+  async (route) => {
+    const approval = {
+      id: 'a1',
+      tool: 'send',
+      arguments: '{}',
+      action_digest: 'sha256:1',
+      expires_at: '2026-12-24T13:30:00Z',
+      earlier_outcome_unknown: false,
+    }
+    start({
+      'GET /api/v1/agents': [json({ model: 'm-1', models: ['m-1'], teams: [] })],
+      'GET /api/v1/sessions/one': [
+        json(conversation(turn({ state: 'waiting', approval }))),
+        json(conversation(done('Sent'))),
+      ],
+      'GET /api/v1/turns/t1/events': [openStream().answer],
+      'POST /api/v1/sessions/one/turns/t1/approvals/a1': [json({})],
+    })
+    shown = await mountSuspended(ConversationView, {
+      attachTo: document.body,
+      route,
+      props: { address: { name: 'one', team: null } },
+    })
+    const initial = route.includes('#') ? '#turn-t1' : 'textarea'
+    await vi.waitFor(() => expect(document.activeElement).toBe(shown.get(initial).element))
+    const approve = shown.findAll('button').find((button) => button.text() === 'Approve')!
+    approve.element.focus()
+    await approve.trigger('click')
+    await flushPromises()
+    expect(shown.text()).toContain('Sent')
+    expect(document.activeElement).toBe(shown.get('[role="region"][tabindex="0"]').element)
+  },
+)
 
 it('opens a linked turn after loading and follows a new link in the same conversation', async () => {
   const { promise, resolve } = Promise.withResolvers<Response>()
