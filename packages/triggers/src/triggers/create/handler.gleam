@@ -28,19 +28,27 @@ pub fn handle(
   draft draft: Draft,
   now now: Int,
 ) -> Result(Option(domain.Start), NotCreated(failure)) {
-  use draft <- result.try(domain.checked(draft) |> result.map_error(Invalid))
-  use start <- result.try(
-    domain.first(calendar, draft.plan, after: now)
-    |> result.map_error(fn(unplanned) {
-      case unplanned {
-        domain.Refused(invalid) -> Invalid(invalid)
-        domain.ClockFailed(failure) -> NotStored(failure)
-      }
-    }),
-  )
+  use #(draft, start) <- result.try(planned(calendar, draft, now:))
   use count <- result.try(store.count(person_id) |> result.map_error(NotStored))
   use <- bool.guard(count >= domain.per_person, Error(TooMany))
   store.add(id, person_id, draft, start)
   |> result.map_error(NotStored)
   |> result.replace(start)
+}
+
+/// The draft as it would be kept, and when it starts first.
+pub fn planned(
+  calendar: Calendar(failure),
+  draft: Draft,
+  now now: Int,
+) -> Result(#(Draft, Option(domain.Start)), NotCreated(failure)) {
+  use draft <- result.try(domain.checked(draft) |> result.map_error(Invalid))
+  domain.first(calendar, draft.plan, after: now)
+  |> result.map(fn(start) { #(draft, start) })
+  |> result.map_error(fn(unplanned) {
+    case unplanned {
+      domain.Refused(invalid) -> Invalid(invalid)
+      domain.ClockFailed(failure) -> NotStored(failure)
+    }
+  })
 }
