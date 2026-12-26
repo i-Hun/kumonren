@@ -6,6 +6,7 @@ import gleam/erlang/process.{type Name}
 import gleam/result
 import gleam/string
 import pog
+import storage/sql
 
 /// Everything that can go wrong in the database, as a caller sees it.
 /// Raw driver errors never leave this package.
@@ -75,11 +76,61 @@ fn is_temporary(code: String) -> Bool {
 /// Runs `work` in one transaction. An `Error` rolls everything back, and so
 /// does the death of the calling process. After five seconds the pool cuts the
 /// connection and the result is `Unavailable`.
+///
+/// With the connection of an open transaction, `work` is a part of it: an
+/// `Error` undoes what `work` wrote and nothing else, and what it wrote stays
+/// only if the whole transaction commits.
 /// Never call a model, a tool or any other network service inside `work`.
 pub fn transaction(
   db: pog.Connection,
   on_failure to_error: fn(Failure) -> error,
   run work: fn(pog.Connection) -> Result(value, error),
+) -> Result(value, error) {
+  case ffi.joined(db) {
+    True -> part(db, to_error, work)
+    False -> begun(db, to_error, work)
+  }
+}
+
+/// A transaction that may take longer than five seconds, for a command that an
+/// operator runs. `db` is a pool, and `work` may use every function that takes
+/// a connection: their transactions become parts of this one.
+pub fn long_transaction(
+  db: pog.Connection,
+  on_failure to_error: fn(Failure) -> error,
+  run work: fn(pog.Connection) -> Result(value, error),
+) -> Result(value, error) {
+  ffi.held(db, begun(_, to_error, work))
+  |> result.map_error(fn(_) { to_error(Unavailable) })
+  |> result.flatten
+}
+
+fn part(
+  tx: pog.Connection,
+  to_error: fn(Failure) -> error,
+  work: fn(pog.Connection) -> Result(value, error),
+) -> Result(value, error) {
+  let done = fn(returned: Result(pog.Returned(Nil), pog.QueryError)) {
+    result.map_error(returned, fn(error) { to_error(failure(error)) })
+  }
+  use _ <- result.try(done(sql.savepoint(tx)))
+  case work(tx) {
+    Ok(value) -> {
+      use _ <- result.map(done(sql.release_savepoint(tx)))
+      value
+    }
+    Error(error) -> {
+      use _ <- result.try(done(sql.rollback_to_savepoint(tx)))
+      use _ <- result.try(done(sql.release_savepoint(tx)))
+      Error(error)
+    }
+  }
+}
+
+fn begun(
+  db: pog.Connection,
+  to_error: fn(Failure) -> error,
+  work: fn(pog.Connection) -> Result(value, error),
 ) -> Result(value, error) {
   use outcome <- result.try(
     ffi.connected(work, fn(callback) { pog.transaction(db, callback) })

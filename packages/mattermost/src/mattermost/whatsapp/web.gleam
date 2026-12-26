@@ -14,10 +14,10 @@ import gleam/result
 import gleam/string
 import mattermost/rest.{type Failure}
 
-pub const api = "https://graph.facebook.com/v26.0"
+const api = "https://graph.facebook.com/v26.0"
 
 /// How every address of a file begins that the token may go to.
-pub const files = "https://lookaside.fbsbx.com/"
+const files = "https://lookaside.fbsbx.com/"
 
 const timeout_ms = 15_000
 
@@ -30,9 +30,25 @@ const file_limit = 10_485_760
 /// Bytes of a picture that WhatsApp takes.
 const picture_limit = 5_242_880
 
-/// Where the calls go, with the access token and the id of the number of the bot.
+/// Where the calls go, the access token and the id of the number of the bot,
+/// and the name and language of an approved template.
 pub type Cloud {
-  Cloud(api: String, files: String, token: String, phone_id: String)
+  Cloud(
+    api: String,
+    files: String,
+    token: String,
+    phone_id: String,
+    template: Option(#(String, String)),
+  )
+}
+
+/// The bot against the addresses of Meta.
+pub fn of_meta(
+  token: String,
+  phone_id: String,
+  template: Option(#(String, String)),
+) -> Cloud {
+  Cloud(api:, files:, token:, phone_id:, template:)
 }
 
 /// An account by its number, or by its id when WhatsApp keeps the number.
@@ -125,8 +141,8 @@ fn form(name: String, bytes: Int) -> Result(#(String, String), Failure) {
   }
 }
 
-pub fn takes(name: String, bytes: Int) -> Result(Nil, Failure) {
-  form(name, bytes) |> result.replace(Nil)
+pub fn takes(name: String, content: BitArray) -> Result(Nil, Failure) {
+  form(name, bit_array.byte_size(content)) |> result.replace(Nil)
 }
 
 /// Uploads a file and shows it in the chat.

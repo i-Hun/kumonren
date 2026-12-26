@@ -54,6 +54,6 @@ A task in review waits for a person: **Accept** it, or **Send back** with what t
 
 ## Elsewhere
 
-- **Mattermost, Slack, Telegram, Discord or WhatsApp:** open `/app/mattermost`, get a code and send `link CODE` to the bot of Kumonren. Then ask there, answer approvals with `approve CODE` or `deny CODE`, and write `stop` to stop. WhatsApp lets the bot write only within 24 hours of your last message: what comes later waits until you write.
+- **Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp:** open `/app/mattermost`, get a code and send `link CODE` to the bot of Kumonren. Then ask there, answer approvals with `approve CODE` or `deny CODE`, and write `stop` to stop. WhatsApp lets the bot write only within 24 hours of your last message: what comes later waits until you write.
 - **Work while you are away** (`/app/background`) lets agents finish what you asked for after your browser is closed.
 - **Keys for programs** (`/app/keys`) let your scripts ask your agent.

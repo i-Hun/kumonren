@@ -4,7 +4,7 @@
 
 import gleam/bool
 import gleam/list
-import gleam/option.{type Option, None, Some}
+import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import mattermost/parts
@@ -16,19 +16,32 @@ import pog
 /// WhatsApp takes 4096 characters in one message.
 const part_limit = 4000
 
-/// A template that Meta approved, without parameters.
-pub type Template {
-  Template(name: String, language: String)
-}
-
-pub fn send(
+pub fn text(
   db: pog.Connection,
   cloud: web.Cloud,
-  template: Option(Template),
+) -> fn(String, String) -> Result(Nil, Failure) {
+  fn(account, message) {
+    use to <- result.try(open(db, cloud, account))
+    list.try_each(messages(message), web.send_text(cloud, to, _))
+  }
+}
+
+pub fn file(
+  db: pog.Connection,
+  cloud: web.Cloud,
+) -> fn(String, String, BitArray) -> Result(Nil, Failure) {
+  fn(account, name, content) {
+    use to <- result.try(open(db, cloud, account))
+    web.send_file(cloud, to, name, content)
+  }
+}
+
+/// Where to write to the account, while it can be written to.
+fn open(
+  db: pog.Connection,
+  cloud: web.Cloud,
   account: String,
-  message: String,
-  files: List(#(String, BitArray)),
-) -> Result(Nil, Failure) {
+) -> Result(web.To, Failure) {
   use found <- result.try(
     chats.find(db, account) |> result.replace_error(rest.Unstored),
   )
@@ -39,13 +52,8 @@ pub fn send(
         "" -> web.User(account)
         _ -> web.Phone(phone)
       }
-      use <- bool.lazy_guard(!is_open, fn() {
-        wait(db, cloud, template, account, to)
-      })
-      use _ <- result.try(
-        list.try_each(messages(message), web.send_text(cloud, to, _)),
-      )
-      list.try_each(files, fn(file) { web.send_file(cloud, to, file.0, file.1) })
+      use <- bool.lazy_guard(!is_open, fn() { wait(db, cloud, account, to) })
+      Ok(to)
     }
   }
 }
@@ -59,16 +67,15 @@ fn messages(message: String) -> List(String) {
 fn wait(
   db: pog.Connection,
   cloud: web.Cloud,
-  template: Option(Template),
   account: String,
   to: web.To,
-) -> Result(Nil, Failure) {
+) -> Result(a, Failure) {
   use _ <- result.try(
     chats.hold_back(db, account) |> result.replace_error(rest.Unstored),
   )
-  case template {
+  case cloud.template {
     None -> Error(rest.OutsideWindow)
-    Some(Template(name:, language:)) -> {
+    Some(#(name, language)) -> {
       use claimed <- result.try(
         chats.claim_notice(db, account) |> result.replace_error(rest.Unstored),
       )

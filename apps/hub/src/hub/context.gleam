@@ -15,6 +15,7 @@ import hub/gateway.{type Gateway}
 import hub/key_owner
 import hub/mattermost/chat
 import hub/mattermost/settings as mattermost_settings
+import hub/mattermost/teams_bot
 import hub/memory_setting
 import hub/message_intake
 import hub/model_profile.{type ModelProfile}
@@ -66,7 +67,7 @@ pub type Sandbox {
   Sandbox(url: String, name_of: fn(String) -> String, key: fn(String) -> String)
 }
 
-/// The chat bot, of Mattermost, Slack, Telegram or Discord; `api.surface` says which.
+/// The chat bot; `api.surface` says of which chat.
 pub type Mattermost {
   Mattermost(store: mattermost.Store, api: mattermost.Api)
 }
@@ -197,6 +198,8 @@ pub type Context {
     mattermost: Option(Mattermost),
     /// Set with the bot of WhatsApp, which calls the hub.
     whatsapp: Option(mattermost_settings.Webhook),
+    /// Only with the bot of Teams, which Microsoft calls.
+    teams: Option(teams_bot.Intake),
     /// Without it no program hears of its turns.
     webhooks: Option(webhooks.Settings),
     event_secret: Option(String),
@@ -324,8 +327,9 @@ pub fn build(
     mattermost: option.map(config.mattermost, fn(settings) {
       Mattermost(mattermost.postgres(db), chat.api(db, settings))
     }),
-    webhooks: config.webhooks,
     whatsapp: chat.webhook(config.mattermost),
+    teams: option.then(config.mattermost, teams_bot.intake(db, _)),
+    webhooks: config.webhooks,
     event_secret: config.event_secret,
     account:,
     period:,

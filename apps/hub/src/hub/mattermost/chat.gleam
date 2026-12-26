@@ -2,6 +2,7 @@
 
 import gleam/option.{type Option, None, Some}
 import hub/mattermost/settings.{type Settings, type Webhook}
+import hub/mattermost/teams_bot
 import mattermost
 import pog
 
@@ -14,14 +15,12 @@ pub fn api(db: pog.Connection, chat: Settings) -> mattermost.Api {
       mattermost.telegram(db, api: mattermost.telegram_api, token:)
     settings.Discord(token:) ->
       mattermost.discord(db, hosts: mattermost.discord_hosts, token:)
+    settings.Teams(app_id:, password:, tenant:) ->
+      teams_bot.api(db, app_id, password, tenant)
     settings.WhatsApp(token:, webhook:, template:) ->
       mattermost.whatsapp(
         db,
-        api: mattermost.whatsapp_api,
-        files: mattermost.whatsapp_files,
-        token:,
-        phone_id: webhook.phone_id,
-        template:,
+        mattermost.whatsapp_of_meta(token, webhook.phone_id, template),
       )
   }
 }
@@ -34,6 +33,7 @@ pub fn webhook(chat: Option(Settings)) -> Option(Webhook) {
     | Some(settings.Slack(..))
     | Some(settings.Telegram(..))
     | Some(settings.Discord(..))
+    | Some(settings.Teams(..))
     | None -> None
   }
 }

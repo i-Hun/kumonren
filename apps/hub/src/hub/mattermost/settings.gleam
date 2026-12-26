@@ -1,6 +1,6 @@
-//// The settings of the chat bot, of Mattermost, Slack, Telegram, Discord or
-//// WhatsApp.
-//// `hub/config` reads the environment and calls this with its reader.
+//// The settings of the chat bot, of Mattermost, Slack, Telegram, Discord,
+//// Microsoft Teams or WhatsApp. `hub/config` reads the environment and calls
+//// this with its reader.
 
 import gleam/bool
 import gleam/http
@@ -20,6 +20,9 @@ pub type Settings {
   Telegram(token: String)
   /// The token of the bot of a Discord application.
   Discord(token: String)
+  /// The application registered for the bot of Teams: its id, a secret of it
+  /// and the id of the tenant of the company.
+  Teams(app_id: String, password: String, tenant: String)
   /// The access token of the number of the bot, what its webhook checks, and the
   /// name and language of an approved template.
   WhatsApp(token: String, webhook: Webhook, template: Option(#(String, String)))
@@ -53,6 +56,12 @@ const telegram_name = "KUMONREN_TELEGRAM_TOKEN"
 
 const discord_name = "KUMONREN_DISCORD_TOKEN"
 
+const teams_app_name = "KUMONREN_TEAMS_APP_ID"
+
+const teams_password_name = "KUMONREN_TEAMS_APP_PASSWORD"
+
+const teams_tenant_name = "KUMONREN_TEAMS_TENANT_ID"
+
 const whatsapp_token_name = "KUMONREN_WHATSAPP_TOKEN"
 
 const phone_name = "KUMONREN_WHATSAPP_PHONE_ID"
@@ -78,6 +87,11 @@ pub fn read(
   use slack <- result.try(read_slack(get(app_token_name), get(bot_token_name)))
   use telegram <- result.try(read_telegram(get(telegram_name)))
   use discord <- result.try(read_discord(get(discord_name)))
+  use teams <- result.try(read_teams(
+    get(teams_app_name),
+    get(teams_password_name),
+    get(teams_tenant_name),
+  ))
   use whatsapp <- result.try(read_whatsapp(get))
   let found =
     option.values([
@@ -85,6 +99,7 @@ pub fn read(
       option.map(slack, fn(chat) { #(app_token_name, chat) }),
       option.map(telegram, fn(chat) { #(telegram_name, chat) }),
       option.map(discord, fn(chat) { #(discord_name, chat) }),
+      option.map(teams, fn(chat) { #(teams_app_name, chat) }),
       option.map(whatsapp, fn(chat) { #(whatsapp_token_name, chat) }),
     ])
   case found {
@@ -192,6 +207,31 @@ fn read_discord(
       case usual {
         True -> Ok(Some(Discord(token)))
         False -> Error(NotSuchToken(discord_name))
+      }
+    }
+  }
+}
+
+/// All three or none. The two ids go into addresses and are compared with
+/// what Teams sends, which writes them in small letters.
+fn read_teams(
+  app_id: Option(String),
+  password: Option(String),
+  tenant: Option(String),
+) -> Result(Option(Settings), SettingsError) {
+  case app_id, password, tenant {
+    None, None, None -> Ok(None)
+    None, _, _ -> Error(NotSet(teams_app_name))
+    _, None, _ -> Error(NotSet(teams_password_name))
+    _, _, None -> Error(NotSet(teams_tenant_name))
+    Some(app_id), Some(password), Some(tenant) -> {
+      let app_id = string.lowercase(app_id)
+      let tenant = string.lowercase(tenant)
+      let is_id = made_of(_, "0123456789abcdef-")
+      case is_id(app_id), is_id(tenant) {
+        True, True -> Ok(Some(Teams(app_id:, password:, tenant:)))
+        False, _ -> Error(NotSuchToken(teams_app_name))
+        True, False -> Error(NotSuchToken(teams_tenant_name))
       }
     }
   }

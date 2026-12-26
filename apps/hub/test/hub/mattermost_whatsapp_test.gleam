@@ -41,11 +41,13 @@ fn with_whatsapp(
   let api =
     mattermost.whatsapp(
       hub.db,
-      api: stand.url,
-      files: stand.url <> "/files/",
-      token: whatsapp_stand_in.token,
-      phone_id: whatsapp_stand_in.phone_id,
-      template:,
+      mattermost.whatsapp_cloud(
+        stand.url,
+        stand.url <> "/files/",
+        whatsapp_stand_in.token,
+        whatsapp_stand_in.phone_id,
+        template,
+      ),
     )
   let context =
     Context(

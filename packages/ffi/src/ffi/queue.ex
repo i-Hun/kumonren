@@ -1,4 +1,23 @@
 defmodule Ffi.Pog do
+  # `pog` hands a transaction its single connection and everybody else a pool.
+  def joined({:single_connection, _}), do: true
+  def joined({:pool, _}), do: false
+
+  # `pgo` drops a checked out connection after five seconds unless told not to.
+  def held({:pool, name}, work) do
+    case :pgo.checkout(name, [{:timeout, :infinity}]) do
+      {:ok, ref, conn} ->
+        try do
+          {:ok, work.({:single_connection, conn})}
+        after
+          :pgo.checkin(ref, conn)
+        end
+
+      {:error, _} ->
+        {:error, nil}
+    end
+  end
+
   def connected(work, run) do
     key = make_ref()
 

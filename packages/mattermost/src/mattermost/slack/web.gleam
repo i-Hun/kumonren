@@ -28,6 +28,11 @@ pub fn open(hosts: Hosts, token: String) -> Result(String, Failure) {
   |> answered(decode.at(["url"], decode.string))
 }
 
+/// `open` against another address, for a stand-in of Slack in tests.
+pub fn open_at(api: String, token: String) -> Result(String, Failure) {
+  open(Hosts(api:, files: api), token)
+}
+
 /// `thread` is empty for a message in the channel itself.
 fn post_message(
   hosts: Hosts,
