@@ -86,6 +86,10 @@ useWhenSignedIn(search)
       <p class="text-sm text-muted">
         Lowercase letters, digits and single hyphens. A scope is team/name, company or your own.
       </p>
+      <p>
+        There are ready ones elsewhere?
+        <ULink to="/skill-import">Import skills</ULink>
+      </p>
     </PageSection>
   </ScrollPage>
 </template>

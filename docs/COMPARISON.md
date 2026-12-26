@@ -83,7 +83,7 @@ Sources: Omnara [overview.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a
 | Memory screen | yes | partial | yes |  |
 | Import from another platform | partial | partial | partial | none |
 
-- Kumonren shares agents with teams, not chosen people. At the default autonomy level an agent's card ends without review. The goal judge sees only the result text. Skill import has no web page. Memory search needs an engine. Import takes only its own JSON format.
+- Kumonren shares agents with teams, not chosen people. At the default autonomy level an agent's card ends without review. The goal judge sees only the result text. Memory search needs an engine. Import takes only its own JSON format.
 
 ## Sandbox, machines, keys
 
