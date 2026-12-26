@@ -125,7 +125,7 @@ useWhenSignedIn(load)
         </div>
       </template>
 
-      <PageSection v-if="earlier.length" title="History">
+      <PageSection v-if="earlier.length" title="Earlier versions">
         <ol class="space-y-2">
           <li v-for="one in earlier" :key="one.version">
             <UCollapsible>

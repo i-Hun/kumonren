@@ -115,6 +115,7 @@ useWhenSignedIn(async () => {
           :items="places"
           :content="false"
           aria-label="Whose wiki"
+          class="w-fit"
           @update:model-value="place = String($event)"
         />
         <div class="flex flex-wrap gap-2">
