@@ -25,6 +25,7 @@ import hub/platform_import/run as platform_import
 import hub/restore
 import hub/retention_setting
 import hub/shut_out
+import hub/spend_limits
 import hub/spending
 import hub/team_board/shared
 import jobs
@@ -45,8 +46,12 @@ pub type Command {
   Spend(detail: SpendDetail)
   Limits
   /// `None` removes the limit.
-  LimitPerson(person_id: String, limit_micro: Option(Int))
-  LimitTeam(name: String, limit_micro: Option(Int))
+  LimitPerson(
+    person_id: String,
+    limit_micro: Option(Int),
+    every: spend_limits.Every,
+  )
+  LimitTeam(name: String, limit_micro: Option(Int), every: spend_limits.Every)
   Settle(
     request_id: String,
     model: String,
@@ -119,10 +124,14 @@ pub fn parse(arguments: List(String)) -> Result(Command, ParseError) {
     ["spend"] -> Ok(Spend(detail: Totals))
     ["spend", "turns"] -> Ok(Spend(detail: EachTurn))
     ["limits"] -> Ok(Limits)
-    ["limit", "person", person_id, micro] ->
-      amount(micro) |> result.map(LimitPerson(person_id, _))
-    ["limit", "team", name, micro] ->
-      amount(micro) |> result.map(LimitTeam(name, _))
+    ["limit", "person", person_id, micro, ..window] -> {
+      use every <- result.try(every(window, arguments))
+      amount(micro) |> result.map(LimitPerson(person_id, _, every))
+    }
+    ["limit", "team", name, micro, ..window] -> {
+      use every <- result.try(every(window, arguments))
+      amount(micro) |> result.map(LimitTeam(name, _, every))
+    }
     ["settle", request_id, model, input, output, cost] -> {
       use input <- result.try(number(input))
       use output <- result.try(number(output))
@@ -151,6 +160,14 @@ fn amount(text: String) -> Result(Option(Int), ParseError) {
     "none" -> Ok(None)
     _ -> number(text) |> result.map(Some)
   }
+}
+
+fn every(
+  window: List(String),
+  arguments: List(String),
+) -> Result(spend_limits.Every, ParseError) {
+  spending.every(window)
+  |> option.to_result(UnknownCommand(arguments))
 }
 
 fn number(text: String) -> Result(Int, ParseError) {
@@ -191,11 +208,11 @@ pub fn run(db: pog.Connection, command: Command) -> Result(String, Failure) {
     Spend(detail: EachTurn) ->
       spending.turns(db) |> result.map_error(SpendingFailed)
     Limits -> spending.limits(db) |> result.map_error(SpendingFailed)
-    LimitPerson(person_id:, limit_micro:) ->
-      spending.limit_person(db, person_id, limit_micro)
+    LimitPerson(person_id:, limit_micro:, every:) ->
+      spending.limit_person(db, person_id, limit_micro, every)
       |> result.map_error(SpendingFailed)
-    LimitTeam(name:, limit_micro:) ->
-      spending.limit_team(db, name, limit_micro)
+    LimitTeam(name:, limit_micro:, every:) ->
+      spending.limit_team(db, name, limit_micro, every)
       |> result.map_error(SpendingFailed)
     Settle(request_id:, model:, input_tokens:, output_tokens:, cost_micro:) ->
       spending.settle(

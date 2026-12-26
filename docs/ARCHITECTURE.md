@@ -103,7 +103,7 @@ A large tool result is shortened in the working copy; the model reads it back in
 2. Mark the reservation as sent.
 3. Record the real price after the answer. Cached input has its own price; step 1 assumes none.
 
-Installation budget, person limit and team limits: each acts. A request counts for the conversation's owner and each of their teams. A sent reservation is never released automatically: an unknown outcome stays counted until `settle`. Operators use `spend`, `limit`, `limits` and `team`.
+Installation, person and team limits, also [daily or monthly](adr/0108-limits-of-a-day-and-a-month.md): each acts. A request counts for the conversation's owner and each of their teams. A sent reservation is never released automatically: an unknown outcome stays until `settle`. Operators use `spend`, `limit`, `limits`, `team`.
 
 ## Running on Kubernetes and Docker
 

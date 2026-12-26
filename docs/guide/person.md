@@ -67,7 +67,7 @@ A task in review waits for a person: **Accept** it, or **Send back** with what t
 
 ## Spend
 
-**Spend** (`/app/spend`) shows what your requests cost by conversation, model or day, and saves it as CSV. A lead sees their team too. From 80% of a limit the menu and the start page warn you.
+**Spend** (`/app/spend`) shows what your requests cost by conversation, model, day or month, for all time or a recent span, and saves it as CSV. The cost is an estimate from the tokens and the prices your company set. A lead sees their team too. A limit may be of a day or a month (UTC), after which it starts over. From 80% of a limit the menu and the start page warn you.
 
 ## Schedules and events
 

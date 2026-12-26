@@ -113,7 +113,7 @@ kubectl --namespace kumonren logs deployment/kumonren-egress          # Kubernet
 
 ## Limits and spend
 
-Amounts are microdollars: 1000000 is one dollar. **Budgets and limits do not reset**: they cover everything spent since the installation began.
+Amounts are microdollars: 1000000 is one dollar. Person and team limits may be [daily or monthly](../adr/0108-limits-of-a-day-and-a-month.md) (UTC). **Installation budgets never reset.**
 
 | Setting | Limits |
 |---|---|
@@ -126,8 +126,8 @@ The page **Spend** shows spend and changes limits ([who may](../adr/0105-who-see
 ```sh
 hub spend                            # by person, team, key and model
 hub spend turns
-hub limit person PERSON_ID 5000000   # or `none` to remove it
-hub limit team TEAM 20000000
+hub limit person PERSON_ID 5000000   # never starts over; `none` removes it
+hub limit team TEAM 20000000 month   # or `day`
 hub limits
 ```
 
