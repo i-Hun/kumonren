@@ -26,7 +26,10 @@ test('a person imports a skill from an archive and opens its draft', async ({ pa
   await expect(main.getByRole('heading', { name: 'Imported now' })).toBeVisible()
   await expect(main.getByRole('status')).toHaveText('1 draft, 2 left out.')
   await expect(main.getByText(`skills/${name}/scripts/run.sh: a script`)).toBeVisible()
-  await expect(main.getByText('docs: https://mcp.example.com/mcp')).toBeVisible()
+  // An earlier import of the same scope may name the same server.
+  await expect(
+    main.getByRole('list', { name: 'MCP servers' }).getByText('docs: https://mcp.example.com/mcp'),
+  ).toBeVisible()
 
   // A repeat overwrites nothing, and the first import is in the list.
   await main.getByRole('button', { name: 'Import', exact: true }).click()
