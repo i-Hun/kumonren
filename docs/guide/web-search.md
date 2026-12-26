@@ -36,4 +36,4 @@ hub server key local company web x-api-key /dev/stdin < exa.key
 hub server on local company web
 ```
 
-`hub` is as in [operator.md](operator.md). Exa also answers without a key, within limits of its own, and refuses some addresses of hosting providers. The agent then reads that the server refused, with the HTTP status.
+`hub` is as in [operator.md](operator.md). To go back to SearXNG, run `hub server forget-key local company web` first, or the agent is told that the key of the server cannot be used. Exa also answers without a key, within limits of its own, and refuses some addresses of hosting providers. The agent then reads that the server refused, with the HTTP status.

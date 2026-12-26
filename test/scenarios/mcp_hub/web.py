@@ -147,6 +147,8 @@ def exa_is_a_choice(stack):
     check("Attention" not in found, f"the page of the refusal: {found}")
     turn.end()
     print("ok: a refusal of Exa is told with its status")
+    # The way back to SearXNG, which has no key: that of Exa is for Exa alone.
+    stack.operator("forget-key", "local", "company", "web")
 
 
 def model():
