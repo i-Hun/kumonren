@@ -47,6 +47,7 @@ Sources: Omnara [built-in.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a
 | Provider formats, key failover, reasoning effort | yes | partial | yes |  |
 | Web search and page reading | yes | partial | yes |  |
 | Shell and files in a sandbox | yes | yes | yes |  |
+| [Headless browser](guide/browser.md) in the sandbox | not by default | not by default | Chromium via bash | #489 |
 | Background processes | yes | yes | yes |  |
 | Wake on a background command's end or output | yes | partial | yes |  |
 | Tool definitions loaded on demand | yes | yes | yes | #293 t_43223d61 |
@@ -159,6 +160,6 @@ Change a line here by a decision of the owner, then open an issue.
 - Cloud sandbox providers and machine pools, Windows hosts: two drivers and a connected machine (#290) cover the need.
 - Other consumer messengers: the matrix lists the chat channels.
 - Client-side custom tools and a TypeScript SDK: an application offers tools as an MCP server and uses the OpenAPI file.
-- Browser and computer use: outside both products' default set.
+- Desktop control: outside both products' default set.
 - Product theming and an in-app assistant that clicks the interface.
 - Backlog #75 offline install, #76 heavy compute, #77 knowledge layer, #78 experiment log, #131 conversation branches, #132 advisor model: neither product has them as a feature that Kumonren lacks, so the goal does not need them.
