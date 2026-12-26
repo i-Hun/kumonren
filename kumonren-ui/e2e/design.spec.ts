@@ -39,6 +39,7 @@ test('sign-in and the main pages are accessible in both themes', async ({ page }
     ['skills', 'Skills'],
     ['proposals', 'Proposed changes'],
     ['people', 'People'],
+    ['audit', 'Action log'],
     ['teams', 'Teams'],
     ['schedules', 'Schedules and events'],
     ['keys', 'Keys for programs'],
