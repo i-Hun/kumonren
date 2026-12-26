@@ -59,6 +59,7 @@ Sources: Omnara [built-in.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a
 | Work with code on GitHub | yes | yes | yes |  |
 | A pull request event starts a review | yes | no | yes |  |
 
+- Kumonren sizes sent history by provider tokens.
 - OCE's script calls and tools on demand come from the bundled runtime; its MCP calls use the agent's account.
 - Kumonren: no named approvers.
 
