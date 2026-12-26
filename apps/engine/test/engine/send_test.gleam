@@ -15,6 +15,7 @@ const claimed =
   hub_client.Turn(
     check: None,
     script: None,
+    own_instructions: "",
     vision: hub_client.TextOnly,
     agent: None,
     id: "t1",

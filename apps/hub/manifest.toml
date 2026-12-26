@@ -57,6 +57,7 @@ packages = [
   { name = "hpack_erl", version = "0.3.0", build_tools = ["rebar3"], requirements = [], otp_app = "hpack", source = "hex", outer_checksum = "D6137D7079169D8C485C6962DFE261AF5B9EF60FBC557344511C1E65E3D95FB0" },
   { name = "identity", version = "0.1.0", build_tools = ["gleam"], requirements = ["ffi", "gleam_crypto", "gleam_json", "gleam_stdlib"], source = "local", path = "../../packages/identity" },
   { name = "images", version = "0.1.0", build_tools = ["gleam"], requirements = ["gleam_crypto", "gleam_stdlib", "objects", "pog", "storage"], source = "local", path = "../../packages/images" },
+  { name = "instructions", version = "0.1.0", build_tools = ["gleam"], requirements = ["gleam_stdlib", "gleam_time", "pog", "storage"], source = "local", path = "../../packages/instructions" },
   { name = "jason", version = "1.4.5", build_tools = ["mix"], requirements = ["decimal"], otp_app = "jason", source = "hex", outer_checksum = "B0C823996102BCD0239B3C2444EB00409B72F6A140C1950BC8B457D836B30684" },
   { name = "jobs", version = "0.1.0", build_tools = ["gleam"], requirements = ["ffi", "gleam_erlang", "gleam_otp", "gleam_stdlib", "pog", "storage"], source = "local", path = "../../packages/jobs" },
   { name = "jose", version = "1.11.13", build_tools = ["mix", "rebar3"], requirements = [], otp_app = "jose", source = "hex", outer_checksum = "15D8BD0F01AB29D1771E8DA1F60F9C98725B23A17F7312CDD40E8E2757BD98C7" },
@@ -139,6 +140,7 @@ glisten = { version = ">= 9.0.0 and < 10.0.0" }
 history = { path = "../../packages/history" }
 identity = { path = "../../packages/identity" }
 images = { path = "../../packages/images" }
+instructions = { path = "../../packages/instructions" }
 jobs = { path = "../../packages/jobs" }
 mattermost = { path = "../../packages/mattermost" }
 mcp_calls = { path = "../../packages/mcp_calls" }

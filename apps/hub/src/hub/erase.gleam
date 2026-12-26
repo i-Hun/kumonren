@@ -18,6 +18,7 @@ import history
 import hub/person_answers
 import hub/record
 import images
+import instructions
 import mattermost_erasure
 import mcp_calls
 import mcp_hub
@@ -272,6 +273,7 @@ fn own_content(
     memory_erasure.OfAuthor(person_id),
   ))
   use Nil <- result.try(task_erasure.board(tx, "person/" <> person_id))
+  use Nil <- result.try(instructions.erase(tx, person: person_id))
   let scope = "personal/" <> person_id
   use versions <- result.try(registry.erase_scope(tx, scope:))
   use proposed <- result.try(skill_erasure.scope(tx, scope:))

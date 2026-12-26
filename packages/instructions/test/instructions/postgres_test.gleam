@@ -1,0 +1,87 @@
+//// The module through its public file on a real PostgreSQL with every
+//// migration applied.
+
+import envoy
+import gleam/erlang/process
+import gleam/int
+import gleam/list
+import gleam/option.{None, Some}
+import gleam/string
+import gleam/time/duration
+import gleam/time/timestamp
+import instructions.{Changed, Version}
+import pog
+import storage
+
+fn with_db(run: fn(pog.Connection) -> Nil) -> Nil {
+  let assert Ok(url) = envoy.get("DATABASE_URL")
+  let assert Ok(config) = storage.pool(process.new_name("test_pool"), url, 2)
+  let assert Ok(started) = pog.start(config)
+  run(started.data)
+  process.send_exit(started.pid)
+}
+
+fn fresh_person() -> String {
+  "person-" <> int.to_string(int.random(1_000_000_000))
+}
+
+pub fn every_change_is_a_version_that_stays_test() -> Nil {
+  use db <- with_db
+  let person = fresh_person()
+  assert instructions.recent(db, person) == Ok([])
+  let assert Ok(Nil) = instructions.write(db, person:, text: "One.", seen: 0)
+  let assert Ok(Nil) = instructions.write(db, person:, text: "Two.", seen: 1)
+  let assert Ok(Nil) = instructions.write(db, person:, text: "", seen: 2)
+  let assert Ok([third, second, first]) = instructions.recent(db, person)
+  assert [third.number, second.number, first.number] == [3, 2, 1]
+  assert [third.text, second.text, first.text] == ["", "Two.", "One."]
+  assert instructions.version(db, person:, number: 1) == Ok(Some(first))
+  assert instructions.version(db, person:, number: 4) == Ok(None)
+  assert instructions.recent(db, fresh_person()) == Ok([])
+}
+
+pub fn a_moment_has_the_version_of_then_test() -> Nil {
+  use db <- with_db
+  let person = fresh_person()
+  let assert Ok(Nil) = instructions.write(db, person:, text: "One.", seen: 0)
+  let assert Ok([Version(written_at: first, ..)]) =
+    instructions.recent(db, person)
+  let assert Ok(Nil) = instructions.write(db, person:, text: "Two.", seen: 1)
+  let assert Ok(Some(then)) = instructions.in_use_at(db, person:, moment: first)
+  assert then.text == "One."
+  let before = timestamp.add(first, duration.seconds(-1))
+  assert instructions.in_use_at(db, person:, moment: before) == Ok(None)
+}
+
+pub fn of_two_writers_who_saw_the_same_one_wins_test() -> Nil {
+  use db <- with_db
+  let person = fresh_person()
+  let answers = process.new_subject()
+  list.each(["Left.", "Right."], fn(text) {
+    process.spawn(fn() {
+      process.send(answers, instructions.write(db, person:, text:, seen: 0))
+    })
+  })
+  let assert Ok(one) = process.receive(answers, 5000)
+  let assert Ok(other) = process.receive(answers, 5000)
+  assert list.sort([string.inspect(one), string.inspect(other)], string.compare)
+    == list.sort(
+      [string.inspect(Ok(Nil)), string.inspect(Error(Changed))],
+      string.compare,
+    )
+  let assert Ok([_]) = instructions.recent(db, person)
+  Nil
+}
+
+pub fn erasure_deletes_the_versions_of_one_person_test() -> Nil {
+  use db <- with_db
+  let person = fresh_person()
+  let other = fresh_person()
+  let assert Ok(Nil) = instructions.write(db, person:, text: "Mine.", seen: 0)
+  let assert Ok(Nil) =
+    instructions.write(db, person: other, text: "Theirs.", seen: 0)
+  assert instructions.erase(db, person:) == Ok(Nil)
+  assert instructions.recent(db, person:) == Ok([])
+  let assert Ok([_]) = instructions.recent(db, other)
+  Nil
+}

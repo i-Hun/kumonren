@@ -27,6 +27,7 @@ gleam_time = ">= 1.0.0 and < 2.0.0"
 glisten = ">= 9.0.0 and < 10.0.0"
 history = { path = "../../packages/history" }
 images = { path = "../../packages/images" }
+instructions = { path = "../../packages/instructions" }
 jobs = { path = "../../packages/jobs" }
 identity = { path = "../../packages/identity" }
 mcp_calls = { path = "../../packages/mcp_calls" }
