@@ -61,6 +61,7 @@ export function serverProblem(answer: { code: string; status: number; problem?: 
     mcp_off: 'This installation runs no tool servers.',
     server_name_taken: 'A server of a team or of a person has this name already.',
     server_off: 'Switch the server on first.',
+    no_sign_in: 'The sign-in is over. Read the tools again.',
     invalid_server_name: 'A name has up to 63 lowercase letters, digits and inner hyphens.',
     invalid_key: 'A key has visible characters, up to 8 KB.',
     invalid_header: 'This header cannot carry a key.',

@@ -22,6 +22,7 @@ import hub/hosts_api
 import hub/instructions_api
 import hub/key_access
 import hub/keys_api
+import hub/mcp_server_draft
 import hub/mcp_servers_api
 import hub/memory_api
 import hub/new_key_api
@@ -92,7 +93,12 @@ pub fn routes() -> List(Route) {
     Route(Get, ["agents"], Answer(agents_api.index)),
     Route(Get, ["audit"], Answer(audit_api.index)),
     Route(Get, ["mcp-servers"], Answer(mcp_servers_api.index)),
-    Route(Post, ["mcp-server-drafts"], Answer(mcp_servers_api.draft)),
+    Route(Post, ["mcp-server-drafts"], Answer(mcp_server_draft.draft)),
+    Route(
+      Post,
+      ["mcp-server-drafts", "signed-in"],
+      Answer(mcp_server_draft.signed_in),
+    ),
     Route(Put, ["mcp-servers", "{name}"], Answer(mcp_servers_api.put)),
     Route(Put, ["mcp-servers", "{name}", "on"], Answer(mcp_servers_api.switch)),
     Route(

@@ -50,7 +50,7 @@ pub type Card {
   Card(approval_id: String, action_digest: String)
 }
 
-/// Links, posts and cursors. Of a link code it gets only the digest.
+/// Links, posts, cursors and the lease of a pass. Of a link code it gets only the digest.
 pub type Store {
   Store(
     /// Person, digest of the code and its life in seconds.
@@ -77,5 +77,10 @@ pub type Store {
     hold: fn(String, Reason, Int) -> Result(Held, Failure),
     held: fn(String) -> Result(Option(Hold), Failure),
     release: fn(String) -> Result(Nil, Failure),
+    /// Holder and lease in milliseconds; `False` while another one has it.
+    take_pass: fn(String, Int) -> Result(Bool, Failure),
+    /// Renews it; `False` when another one has had it since.
+    keep_pass: fn(String, Int) -> Result(Bool, Failure),
+    leave_pass: fn(String) -> Result(Nil, Failure),
   )
 }
