@@ -165,24 +165,32 @@ fn send(context: Context, waiting: Waiting) -> Result(String, Stays) {
       triggers.bind(context.db, waiting, session_id:, message:)
       |> result.replace_error(Later)
   })
-  context.accept_message(
-    session_id,
-    "trigger-" <> waiting.trigger_id <> "-" <> int.to_string(waiting.slot),
-    message,
-    sandbox_name,
-  )
-  |> result.replace(name)
-  |> result.map_error(fn(refusal) {
-    case refusal == sessions.TryAgain {
-      True -> Later
-      False -> {
-        wisp.log_warning(
-          "run of a trigger not accepted: " <> string.inspect(refusal),
-        )
-        Never("not_accepted")
+  let key =
+    "trigger-" <> waiting.trigger_id <> "-" <> int.to_string(waiting.slot)
+  case context.accept_message(session_id, key, message, sandbox_name) {
+    Ok(sessions.Accepted(_)) -> Ok(name)
+    Ok(sessions.Replayed(sequence)) -> {
+      // The first sender may have died before ending the run, and the person
+      // may have cancelled its message in the meantime.
+      use entries <- result.try(
+        sessions.read_session(context.turns, session_id:)
+        |> result.replace_error(Later),
+      )
+      case list.find(entries, fn(entry) { entry.sequence == sequence }) {
+        Ok(entry) if entry.correction == Some(sessions.Cancelled) ->
+          Error(Never("message_cancelled"))
+        Ok(_) -> Ok(name)
+        Error(Nil) -> Error(Never("conversation_gone"))
       }
     }
-  })
+    Error(refusal) -> {
+      use <- bool.guard(refusal == sessions.TryAgain, Error(Later))
+      wisp.log_warning(
+        "run of a trigger not accepted: " <> string.inspect(refusal),
+      )
+      Error(Never("not_accepted"))
+    }
+  }
 }
 
 /// The prompt first, so that the conversation is called after it. The same for

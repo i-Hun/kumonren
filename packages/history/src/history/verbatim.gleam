@@ -20,12 +20,18 @@ pub fn through(lines: List(Line), cut: Int) -> List(Line) {
   list.take_while(lines, fn(line) { line.sequence <= cut })
 }
 
-/// What the person wrote in exchanges, at the sequence of each exchange.
-pub fn asked(exchanges: List(#(Int, List(String), String))) -> List(Line) {
-  list.flat_map(exchanges, fn(exchange) {
-    list.map(exchange.1, fn(text) { Line(exchange.0, User(text)) })
+/// Each exchange is one indivisible cut. Number its lines by their place in
+/// the conversation: after a reorder the message IDs need not increase.
+pub fn lines(exchanges: List(#(Int, List(String), String))) -> List(Line) {
+  list.index_map(exchanges, fn(exchange, index) {
+    let #(_, asked, answer) = exchange
+    list.fold_right(
+      asked,
+      [Line(index + 1, ModelReply(answer, "", []))],
+      fn(lines, text) { [Line(index + 1, User(text)), ..lines] },
+    )
   })
-  |> by_person
+  |> list.flatten
 }
 
 /// Leaves out what the engine wrote as a message of the user, and what another

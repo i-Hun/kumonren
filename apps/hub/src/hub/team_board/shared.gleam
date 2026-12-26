@@ -153,8 +153,10 @@ pub fn turn(
       case current {
         Ok(cycle) if cycle.key.cycle_no > 1 -> cycle_turn(entries, cycle)
         Ok(_) | Error(Nil) ->
-          list.find_map(entries, fn(entry) { option.to_result(entry.turn, Nil) })
+          // A later turn is not the task, even if the opening was cancelled.
+          list.first(entries)
           |> option.from_result
+          |> option.then(fn(first) { first.turn })
       }
       |> option.map(fn(turn) { #(session_id, turn) })
     }

@@ -4,8 +4,10 @@ Open the address that your company gave you and sign in. On your own computer it
 
 ## Chat
 
-- **New conversation:** say what the agent should do. Choose your personal agent or the agent of a team, and the model if there are several. A conversation keeps its model.
+- **New conversation:** say what the agent should do. Choose your personal agent or the agent of a team, and the model if there are several.
 - **While it works** you can send a correction, or press **Stop**.
+- **Waiting messages:** use **Move up** or **Move down** to reorder corrections or messages waiting for a new turn. **Cancel** leaves the message visible but keeps it from the agent. Once the agent takes it, you can no longer move or cancel it.
+- **Between turns** you can change the model or written agent without losing the conversation. If a model is no longer available, choose another before sending your next message.
 - **Dictate** with the microphone button, if your operator set up dictation.
 - **Under the message box** you see the state and what the conversation has cost.
 - The menu of a conversation renames it or removes it from your list. Removing hides it; it deletes nothing.
@@ -43,7 +45,7 @@ A skill is written instructions, with tables or templates, that agents follow fo
 
 An agent is one text for one job: what to do, and the tools and skills for it. It gives you no rights beyond your own.
 
-- **New conversation:** choose it under **Written agent**. A conversation keeps its agent.
+- **Written agent:** choose one when starting a conversation or between turns. Clear the choice to go back to the base agent.
 - **Agents** (`/app/agents`) lists them and lets you write your own. The list beside the text adds tools and skills, and **Save draft** shows what the check finds.
 - **Start from** a template to get a ready text: `coder`, `on-call` or `planner`. The draft says which of its tools are not here. A later version of Kumonren does not change your agent.
 - Review, publishing and going back to an older version work as for a skill.

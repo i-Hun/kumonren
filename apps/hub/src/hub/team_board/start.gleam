@@ -131,7 +131,8 @@ fn open(
   // Looked at first, so that nothing is sent into a conversation that is used.
   use before <- result.try(shared.entries(board.context, session_id))
   let used = case before {
-    [first, ..] -> first.text != text
+    [first, ..] ->
+      first.correction == Some(sessions.Cancelled) || first.text != text
     [] -> False
   }
   use <- bool.lazy_guard(used, refuse)
@@ -164,7 +165,9 @@ fn open(
   })
   use after <- result.try(shared.entries(board.context, session_id))
   let overtaken = case after {
-    [first, ..] -> first.sequence != receipt.sequence
+    [first, ..] ->
+      first.correction == Some(sessions.Cancelled)
+      || first.sequence != receipt.sequence
     [] -> False
   }
   use <- bool.lazy_guard(overtaken, fn() {
@@ -180,8 +183,8 @@ fn open(
   }
 }
 
-/// Ends an attempt in whose conversation the starter wrote first: the answer to
-/// that is no result of the task. The next start has another conversation.
+/// An attempt whose opening was cancelled or overtaken has no result of its
+/// own. The next start has another conversation.
 fn abandon(
   board: Board,
   person_id: String,

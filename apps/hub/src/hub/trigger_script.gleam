@@ -61,7 +61,21 @@ fn script(
       list.find(entries, fn(entry) {
         option.map(entry.turn, fn(turn) { turn.turn_id }) == Some(turn_id)
       })
-      |> result.try(fn(entry) { list.key_find(of_session, entry.text) })
+      |> result.try(fn(entry) {
+        use command <- result.try(list.key_find(of_session, entry.text))
+        // Runs are bound by text. Copying the message of a cancelled run must
+        // not give an ordinary turn its command.
+        case
+          list.any(entries, fn(earlier) {
+            earlier.sequence < entry.sequence
+            && earlier.correction == Some(sessions.Cancelled)
+            && earlier.text == entry.text
+          })
+        {
+          True -> Error(Nil)
+          False -> Ok(command)
+        }
+      })
       |> option.from_result
     }
   }

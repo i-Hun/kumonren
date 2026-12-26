@@ -161,6 +161,7 @@ describe('schedules and events', () => {
           runs: [
             { planned_at: at, state: 'sent', conversation: 'trigger-t1-1' },
             { planned_at: at, state: 'refused', note: 'not_in_team' },
+            { planned_at: at, state: 'refused', note: 'message_cancelled' },
             { planned_at: at, state: 'due' },
           ],
         }),
@@ -170,6 +171,7 @@ describe('schedules and events', () => {
     await press(page, 'Starts of Report')
     await vi.waitFor(() => expect(page.text()).toContain('Waits to be sent.'))
     expect(page.text()).toContain('Not sent. You are not in the team any more.')
+    expect(page.text()).toContain('Not sent. The message was cancelled.')
     expect(page.find('a[href$="/c/trigger-t1-1"]').exists()).toBe(true)
   })
 
