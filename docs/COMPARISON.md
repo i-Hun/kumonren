@@ -93,7 +93,7 @@ Sources: Omnara [members.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a/
 | Directory provisioning (SCIM, groups) | yes | yes | no | — | — |
 | Teams and roles | yes | yes | yes | — | — |
 | Spend limits per person and team | partial | no | yes | — | — |
-| Spend and limits in web and API | yes | no | partial | #300 | t_dce39c06 |
+| Spend and limits in web and API | yes | no | yes | #300 | t_dce39c06 |
 | Audit log read and export | no | yes | partial | #301 | t_bde403a2 |
 | MCP servers managed in the web | yes | yes | no | #303 | t_5d4d609b |
 | Metrics, readiness, alerts | yes | partial | no | #302 | t_cd90a6ac |

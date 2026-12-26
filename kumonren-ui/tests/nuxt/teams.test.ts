@@ -1,4 +1,5 @@
 import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { clearNuxtState } from '#imports'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import SideMenu from '~/components/SideMenu.vue'
@@ -300,11 +301,22 @@ describe('the menu', () => {
     ],
   })
 
+  it('marks the page Spend while a limit is near', async () => {
+    for (const warnings of [[], [{ limit: 'own', team: null, state: 'near' }]]) {
+      clearNuxtState('spend')
+      const standIn = hub({ ...agents(false), 'GET /api/v1/spend': [json({ warnings })] })
+      const menu = await mountSuspended(SideMenu)
+      await vi.waitFor(() => expect(standIn.to('GET', '/api/v1/spend')).not.toHaveLength(0))
+      await flushPromises()
+      expect(menu.text().includes('a limit is near')).toBe(warnings.length > 0)
+    }
+  })
+
   it('names only what the hub has configured', async () => {
     for (const on of [true, false]) {
       const standIn = hub(agents(on))
       const menu = await mountSuspended(SideMenu)
-      await vi.waitFor(() => expect(standIn.asked).toHaveLength(1))
+      await vi.waitFor(() => expect(standIn.to('GET', '/api/v1/agents')).toHaveLength(1))
       await flushPromises()
       expect(menu.text().includes('Telegram')).toBe(on)
       expect(menu.text().includes('Work while you are away')).toBe(on)

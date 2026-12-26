@@ -163,7 +163,11 @@ fn other_operation(of: Operation) -> Nil {
       openapi_question_calls.answer_question(of)
     _, "/api/v1/sessions/{name}/files" <> _ -> own_files(of)
     Get, "/api/v1/board" -> read_board(of)
-    Get, "/api/v1/spend" -> openapi_account_calls.spend(of)
+    Get, "/api/v1/spend"
+    | Get, "/api/v1/spend/report"
+    | Get, "/api/v1/limits"
+    | Put, "/api/v1/limits/{kind}/{id}"
+    -> openapi_account_calls.spend_operation(of)
     _, "/api/v1/connections" <> _ | Post, "/api/v1/login/accounts" ->
       openapi_connection_calls.connection_operation(of)
     Get, "/api/v1/turns/{turn_id}/events" -> openapi_event_calls.read_events(of)

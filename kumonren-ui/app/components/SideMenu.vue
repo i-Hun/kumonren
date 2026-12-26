@@ -4,6 +4,10 @@ const toast = useToast()
 const route = useRoute()
 const leaving = ref(false)
 const agents = useAgents()
+const { spend, load: loadSpend } = useSpend()
+useWhenSignedIn(loadSpend)
+// A limit may be near after the work that the person just watched.
+watch(() => route.path, loadSpend)
 
 async function signOut() {
   leaving.value = true
@@ -49,6 +53,13 @@ const pages = computed(() =>
     { label: 'Teams', icon: 'i-lucide-users', to: '/teams' },
     { label: 'Keys for programs', icon: 'i-lucide-key-round', to: '/keys', exact: true },
     { label: 'Your accounts', icon: 'i-lucide-plug', to: '/connections', exact: true },
+    {
+      label: 'Spend',
+      icon: 'i-lucide-wallet',
+      to: '/spend',
+      exact: true,
+      warns: !!spend.value?.warnings.length,
+    },
     ...(agents.value?.mattermost
       ? [{ label: agents.value.chat ?? 'Chat', icon: 'i-lucide-link', to: '/mattermost' }]
       : []),
@@ -102,6 +113,10 @@ const current = 'bg-default text-highlighted ring ring-default'
             :class="page.open ? 'text-lead' : 'text-muted'"
           />
           {{ page.label }}
+          <template v-if="'warns' in page && page.warns">
+            <UIcon name="i-lucide-triangle-alert" class="ml-auto size-4 shrink-0 text-error" />
+            <span class="sr-only">: a limit is near</span>
+          </template>
         </NuxtLink>
       </div>
     </nav>
