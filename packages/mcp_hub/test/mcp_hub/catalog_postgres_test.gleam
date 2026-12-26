@@ -47,7 +47,9 @@ fn has(catalog: mcp_hub.Catalog, name: String, tool: String) -> Bool {
     | Error(mcp_hub.PersonalKeys)
     | Error(mcp_hub.NotConnected(_))
     | Error(mcp_hub.CatalogUnavailable)
-    | Error(mcp_hub.CatalogBroken(_)) -> panic as string.inspect(found)
+    | Error(mcp_hub.CatalogBroken(_))
+    | Error(mcp_hub.SecretStoreUnavailable)
+    | Error(mcp_hub.SecretNotRead(_)) -> panic as string.inspect(found)
   }
 }
 

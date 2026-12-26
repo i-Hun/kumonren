@@ -1,6 +1,8 @@
 //// Slice: keeps the shared key of a server for the address that it has now. A
 //// server with personal keys has one only for the secret of our client, and that
 //// is for the token endpoint of its provider.
+//// A key may also stay in the secret store of the company: then we seal where it
+//// is, not the key.
 
 import gleam/bool
 import gleam/list
@@ -10,6 +12,7 @@ import gleam/string
 import mcp_hub/catalog
 import mcp_hub/offered
 import mcp_hub/ports
+import mcp_hub/secret_store
 import mcp_hub/vault
 
 /// `value` is the key itself: do not log this record.
@@ -33,6 +36,8 @@ pub type Refusal {
   PersonalKeys
   NotSealed
   Store(ports.StoreError)
+  /// Why the secret store gave no key.
+  NotRead(secret_store.Failure)
 }
 
 /// Gives the address that the key is for.
@@ -41,9 +46,36 @@ pub fn handle(
   keys: ports.Keys,
   command: Command,
 ) -> Result(String, Refusal) {
-  let header = string.lowercase(command.header)
-  use <- bool.guard(!vault.valid_header(header), Error(InvalidHeader))
+  use <- bool.guard(!valid_header(command), Error(InvalidHeader))
   use <- bool.guard(!vault.valid_value(command.value), Error(InvalidValue))
+  keep(servers, keys, command, command.value)
+}
+
+/// Like `handle` for a key that stays in the secret store: `value` says where.
+/// The key is read once now, so that a wrong place shows at once.
+pub fn from_store(
+  servers: ports.Catalog,
+  keys: ports.Keys,
+  command: Command,
+) -> Result(String, Refusal) {
+  use <- bool.guard(!valid_header(command), Error(InvalidHeader))
+  use _ <- result.try(
+    vault.from_store(keys.vault, command.value) |> result.map_error(NotRead),
+  )
+  keep(servers, keys, command, vault.stored_at(command.value))
+}
+
+fn valid_header(command: Command) -> Bool {
+  vault.valid_header(string.lowercase(command.header))
+}
+
+fn keep(
+  servers: ports.Catalog,
+  keys: ports.Keys,
+  command: Command,
+  secret: String,
+) -> Result(String, Refusal) {
+  let header = string.lowercase(command.header)
   use entries <- result.try(servers.entries() |> result.map_error(Store))
   use entry <- result.try(
     list.find(entries, fn(entry) {
@@ -65,14 +97,7 @@ pub fn handle(
     catalog.Personal(_) -> Error(PersonalKeys)
   })
   use sealed <- result.try(
-    vault.seal(
-      keys.vault,
-      command.server,
-      vault.Everybody,
-      header,
-      url,
-      command.value,
-    )
+    vault.seal(keys.vault, command.server, vault.Everybody, header, url, secret)
     |> result.replace_error(NotSealed),
   )
   keys.keep(sealed, None, entry, command.person)

@@ -28,6 +28,8 @@ import mcp_hub/provider/http as provider
 import mcp_hub/publish_server/handler as publish
 import mcp_hub/read_document/handler as read
 import mcp_hub/rotation
+import mcp_hub/secret_store as secret_store_failure
+import mcp_hub/secret_store/http as store_http
 import mcp_hub/server_key
 import mcp_hub/vault
 import mcp_hub/verify_citations/handler as verify
@@ -290,6 +292,10 @@ pub type CatalogRefusal {
   NotConnected(server: String)
   CatalogUnavailable
   CatalogBroken(detail: String)
+  /// The secret store of the company does not answer.
+  SecretStoreUnavailable
+  /// Why the secret store holds no key at this place.
+  SecretNotRead(why: String)
 }
 
 /// The catalog in the database of the hub. A new version is in use at once or
@@ -482,6 +488,19 @@ pub type VaultError =
 /// Opens the keys with a secret of 32 bytes or more, which only the hub has.
 pub const vault = vault.vault
 
+/// Reads the keys that stay in the secret store, with what `secret_store` gives.
+pub const reading_from = vault.reading_from
+
+/// Why the hub has no token for the secret store.
+pub type NoToken =
+  secret_store_failure.NoToken
+
+pub const no_token = secret_store_failure.NoToken
+
+/// The secret store over the HTTP API of Vault and OpenBao: its address, and
+/// what gives the token of the hub.
+pub const secret_store = store_http.reader
+
 /// The keys in the database of the hub. The last argument asks a provider for a
 /// key. `ask_provider` does it over HTTP.
 pub const keys = key_postgres.keys
@@ -506,14 +525,35 @@ pub fn keep_server_key(
   person person: String,
 ) -> Result(String, CatalogRefusal) {
   let command = keep_key.Command(scope:, server:, header:, value:, person:)
-  case keep_key.handle(store, keys, command) {
-    Ok(url) -> Ok(url)
-    Error(keep_key.InvalidHeader) -> Error(BadHeader)
-    Error(keep_key.InvalidValue) -> Error(BadKey)
-    Error(keep_key.NoSuchServer) -> Error(NoSuchServer)
-    Error(keep_key.PersonalKeys) -> Error(PersonalKeys)
-    Error(keep_key.NotSealed) -> Error(CatalogBroken("not encrypted"))
-    Error(keep_key.Store(error)) -> Error(catalog_error(error))
+  keep_key.handle(store, keys, command) |> result.map_error(not_kept)
+}
+
+/// Like `keep_server_key` for a key that stays in the secret store at `place`, as
+/// `secret/data/crm#token`. The hub reads it there at each call.
+pub fn keep_server_key_from_store(
+  store: Catalog,
+  keys: Keys,
+  scope scope: String,
+  server server: String,
+  header header: String,
+  place place: String,
+  person person: String,
+) -> Result(String, CatalogRefusal) {
+  let command =
+    keep_key.Command(scope:, server:, header:, value: place, person:)
+  keep_key.from_store(store, keys, command) |> result.map_error(not_kept)
+}
+
+fn not_kept(refusal: keep_key.Refusal) -> CatalogRefusal {
+  case refusal {
+    keep_key.InvalidHeader -> BadHeader
+    keep_key.InvalidValue -> BadKey
+    keep_key.NoSuchServer -> NoSuchServer
+    keep_key.PersonalKeys -> PersonalKeys
+    keep_key.NotSealed -> CatalogBroken("not encrypted")
+    keep_key.Store(error) -> catalog_error(error)
+    keep_key.NotRead(secret_store_failure.Away) -> SecretStoreUnavailable
+    keep_key.NotRead(secret_store_failure.Unfit(why:)) -> SecretNotRead(why)
   }
 }
 
@@ -542,6 +582,7 @@ pub fn key_for_gateway(
     Ok(key) -> Ok(key)
     Error(server_key.NotConnected(server:)) -> Error(NotConnected(server:))
     Error(server_key.Store(error)) -> Error(catalog_error(error))
+    Error(server_key.SecretStoreAway(_)) -> Error(SecretStoreUnavailable)
   }
 }
 

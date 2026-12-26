@@ -358,7 +358,10 @@ fn refused(refusal: mcp_hub.CatalogRefusal) -> Response {
     mcp_hub.BadKey -> reply.problem("invalid_key", 422)
     mcp_hub.PersonalKeys -> reply.problem("personal_keys", 409)
     mcp_hub.CatalogUnavailable -> reply.problem("try_again", 503)
-    mcp_hub.NotConnected(_) | mcp_hub.CatalogBroken(_) ->
+    mcp_hub.NotConnected(_)
+    | mcp_hub.CatalogBroken(_)
+    | mcp_hub.SecretStoreUnavailable
+    | mcp_hub.SecretNotRead(_) ->
       reply.defect("mcp servers: " <> string.inspect(refusal))
   }
 }
