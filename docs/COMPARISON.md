@@ -44,7 +44,7 @@ Sources: Omnara [built-in.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a
 | Provider prompt cache | yes | partial | yes |  |
 | Several models, personal choice | yes | yes | yes |  |
 | Provider formats, key failover, reasoning effort | yes | partial | yes |  |
-| Web search and page reading | yes | partial | partial | none |
+| Web search and page reading | yes | partial | yes |  |
 | Shell and files in a sandbox | yes | yes | yes |  |
 | Background processes | yes | yes | yes |  |
 | Wake on a background command's end or output | yes | partial | no | none |
@@ -58,7 +58,6 @@ Sources: Omnara [built-in.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a
 | Work with code on GitHub | yes | yes | yes |  |
 | A pull request event starts a review | yes | no | partial | none |
 
-- Kumonren searches the web only on Compose after `web.sh on`, not on Helm.
 - OCE's script calls and tools on demand come from the bundled runtime; its MCP calls use the agent's account.
 - Kumonren: no named approvers; a pull request starts an agent only as a plain signed webhook.
 
