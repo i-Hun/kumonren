@@ -27,12 +27,12 @@ Sources: Omnara [sending-input.mdx](https://github.com/omnara-ai/omnara/blob/8e0
 | HTTP API with event stream and idempotent retries | yes | partial | yes |  |
 | Personal and service API keys, request limits | yes | partial | yes |  |
 | Kumonren offered as an MCP server | yes | no | yes |  |
-| Outbound signed webhooks | yes | no | partial | none |
+| Outbound signed webhooks | yes | no | yes |  |
 
 - Voice messages, spoken answers and images: competitors not compared.
 - Omnara cannot rename a conversation. Removing one hides it in Omnara and Kumonren.
 - Kumonren's phone tests do not cover the settings pages. Nobody can cancel or reorder a waiting message, and a conversation keeps its first model.
-- Chat channels are direct only. Webhooks cover only API-key conversations and the team board.
+- Chat channels are direct only.
 
 ## Agent loop, models, tools
 
@@ -57,10 +57,10 @@ Sources: Omnara [built-in.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a
 | Approval rules per tool, with named or automatic approvers | partial | yes | partial | #452 |
 | Work with code in GitLab | no | no | yes |  |
 | Work with code on GitHub | yes | yes | yes |  |
-| A pull request event starts a review | yes | no | partial | none |
+| A pull request event starts a review | yes | no | yes |  |
 
 - OCE's script calls and tools on demand come from the bundled runtime; its MCP calls use the agent's account.
-- Kumonren: approvers are named people, never automatic; a pull request starts an agent only as a plain signed webhook.
+- Kumonren: approvers are named people, never automatic.
 
 ## Agents, teams, work
 

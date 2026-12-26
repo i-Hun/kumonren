@@ -14,6 +14,7 @@ import gleam/otp/static_supervisor as supervisor
 import gleam/result
 import gleam/string
 import hub/airflow_setting
+import hub/api_stream
 import hub/audit_export/sender as audit_sender
 import hub/company
 import hub/config.{type Config}
@@ -31,7 +32,6 @@ import hub/memory_setting
 import hub/objects_setting
 import hub/operator
 import hub/operator_port
-import hub/public_api
 import hub/replay
 import hub/replay/divergence
 import hub/replay/run
@@ -292,7 +292,7 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
       let wisp =
         wisp_mist.handler(router.handle(_, context), cookie_key(config))
       let http =
-        public_api.mist_handler(wisp, context)
+        api_stream.mist_handler(wisp, context)
         |> mist.new
         |> mist.bind(config.bind)
         |> mist.port(config.port)
