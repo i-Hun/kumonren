@@ -1,7 +1,7 @@
 //// Public entry of the triggers: work that starts at a time or on an event of
 //// another program, without a person at that moment (ADR-0094). Other packages
-//// import only this file. It keeps what is to start and what has started; the
-//// hub sends the message.
+//// use `trigger_wakes` for commands and `trigger_erasure` for erasure. The
+//// hub sends the messages.
 
 import gleam/bit_array
 import gleam/crypto
