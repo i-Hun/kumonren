@@ -202,6 +202,11 @@ test.describe('an ended session', () => {
   test('leads to the sign-in and back to the same page', async ({ page, refusals }) => {
     await begin(page, 'Hello')
     await expect(page.getByText('You wrote: Hello')).toBeVisible()
+    await expect(page.getByRole('status')).toHaveText('Ready')
+    // A page opened on an ended turn asks nothing more by itself, so no late
+    // reading can meet the ended session before the message is sent.
+    await page.reload({ waitUntil: 'networkidle' })
+    await expect(page.getByRole('status')).toHaveText('Ready')
     const address = page.url()
     refusals.push(
       `401 ${new URL(address).pathname.replace('/app/c/', '/api/v1/sessions/')}/messages`,
