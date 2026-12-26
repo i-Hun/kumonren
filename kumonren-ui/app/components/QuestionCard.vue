@@ -39,7 +39,7 @@ function answer(text: string) {
         placeholder="Your own answer"
         maxlength="2000"
         required
-        class="flex-1"
+        class="min-w-0 flex-1"
       />
       <UButton type="submit" :disabled="chat.busy !== null || own.trim() === ''">Answer</UButton>
     </form>
