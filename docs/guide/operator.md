@@ -121,6 +121,8 @@ Amounts are microdollars: 1000000 is one dollar. **Budgets and limits do not res
 | `KUMONREN_TURN_LIMIT_MICRO` | the cost of one turn |
 | `KUMONREN_TURN_REQUEST_LIMIT` | the model requests of one turn |
 
+The page **Spend** shows spend and changes limits ([who may](../adr/0105-who-sees-spend.md)). So does `hub`:
+
 ```sh
 hub spend                            # by person, team, key and model
 hub spend turns
