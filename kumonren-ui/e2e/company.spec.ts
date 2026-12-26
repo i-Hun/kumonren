@@ -108,14 +108,22 @@ test('a slow provider can be left out without losing the session', async ({ page
   await expect(page.getByRole('button', { name: 'Connect calendar', exact: true })).toBeVisible()
 })
 
-test('somebody who is no administrator sees nothing of the tool servers', async ({ page }) => {
-  await begin(page, '/app/mcp-servers')
-  await page.getByRole('link', { name: 'Continue as Sam' }).click()
-  await expect(page).toHaveURL('/app/mcp-servers')
-  await expect(page.getByRole('main')).toContainText('Only an administrator manages tool servers.')
-  await expect(page.getByRole('link', { name: 'Tool servers' })).toHaveCount(0)
-  await expect(page.getByRole('main')).not.toContainText('calendar')
-  expect((await page.request.get('/api/v1/mcp-servers')).status()).toBe(403)
+test.describe('the tool servers', () => {
+  // The hub refuses somebody who is no administrator, and the browser says so.
+  test.use({ refusals: ['401 /api/v1/me', '403 /api/v1/mcp-servers'] })
+
+  test('somebody who is no administrator sees nothing of the tool servers', async ({ page }) => {
+    await begin(page, '/app/mcp-servers')
+    await page.getByRole('link', { name: 'Continue as Sam' }).click()
+    await expect(page).toHaveURL('/app/mcp-servers')
+    await expect(page.getByRole('main')).toContainText(
+      'Only an administrator manages tool servers.',
+    )
+    await expect(page.getByRole('link', { name: 'Tool servers' })).toHaveCount(0)
+    await expect(page.getByRole('main')).not.toContainText('calendar')
+    // Asked from the page: only the browser trusts the certificate of the stand.
+    expect(await page.evaluate(async () => (await fetch('/api/v1/mcp-servers')).status)).toBe(403)
+  })
 })
 
 test('memory: a member changes what they shared, a lead all of the team, an outsider nothing', async ({
