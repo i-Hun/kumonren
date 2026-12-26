@@ -170,7 +170,7 @@ fn failure_to_string(failure: Failure) -> String {
       <> " | server ..."
       <> " | settle REQUEST_ID MODEL INPUT_TOKENS OUTPUT_TOKENS COST_MICRO | audit [AFTER_ID]"
       <> " | sandboxes | objects | bucket | maintenance | rights-now | restored RIGHTS_FILE | restored --without-rights"
-      <> " | rebuild-memory-index | import FILE"
+      <> " | rebuild-memory-index | import FILE | import-hermes PERSON_ID FILE"
     UnknownServerCommand -> "usage: gleam run -- " <> mcp_operator.usage
     SettingMissing(error) -> config.describe(error)
     InvalidDatabaseUrl -> "invalid DATABASE_URL"

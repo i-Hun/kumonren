@@ -72,7 +72,7 @@ The hub calls an OpenAI-compatible endpoint. A new installation on one computer 
 Other formats and several keys of one model: [models.yaml](../../deploy/compose/models.yaml), Helm `modelGateway`.
 
 Several models, the prompt cache and timeouts: [values.yaml](../../deploy/helm/kumonren/values.yaml).
-Dictation needs a transcription server: `KUMONREN_TRANSCRIPTION_*` ([ADR-0090](../adr/0090-dictation.md)).
+Media servers: `KUMONREN_TRANSCRIPTION_*` ([ADR-0090](../adr/0090-dictation.md)), `KUMONREN_IMAGE_GENERATION_*` ([ADR-0109](../adr/0109-images-that-an-agent-makes.md)).
 
 ## Tools of MCP servers
 
@@ -113,7 +113,7 @@ kubectl --namespace kumonren logs deployment/kumonren-egress          # Kubernet
 
 ## Limits and spend
 
-Amounts are microdollars: 1000000 is one dollar. Limits can reset [daily, monthly](../adr/0109-limits-of-a-day-and-a-month.md) (UTC); **installation budgets never.**
+Amounts are microdollars: 1000000 is one dollar. Limits can reset [daily, monthly](../adr/0110-limits-of-a-day-and-a-month.md) (UTC); **installation budgets never.**
 
 | Setting | Limits |
 |---|---|

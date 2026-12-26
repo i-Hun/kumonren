@@ -21,6 +21,7 @@ import hub/kept_objects
 import hub/maintenance
 import hub/mattermost/inbox
 import hub/people_list
+import hub/platform_import/hermes
 import hub/platform_import/run as platform_import
 import hub/restore
 import hub/retention_setting
@@ -46,11 +47,7 @@ pub type Command {
   Spend(detail: SpendDetail)
   Limits
   /// `None` removes the limit.
-  LimitPerson(
-    person_id: String,
-    limit_micro: Option(Int),
-    every: spend_limits.Every,
-  )
+  LimitPerson(id: String, micro: Option(Int), every: spend_limits.Every)
   LimitTeam(name: String, limit_micro: Option(Int), every: spend_limits.Every)
   Settle(
     request_id: String,
@@ -74,6 +71,9 @@ pub type Command {
   Restored(rights_file: Option(String))
   /// Takes over another platform from a file, `hub/platform_import/run`.
   Import(file: String)
+  /// Takes over what an export of Hermes holds for one person,
+  /// `hub/platform_import/hermes`.
+  ImportHermes(person_id: String, file: String)
 }
 
 /// What `spend` prints: the totals, or a line for each turn.
@@ -124,12 +124,12 @@ pub fn parse(arguments: List(String)) -> Result(Command, ParseError) {
     ["spend"] -> Ok(Spend(detail: Totals))
     ["spend", "turns"] -> Ok(Spend(detail: EachTurn))
     ["limits"] -> Ok(Limits)
-    ["limit", "person", person_id, micro, ..window] -> {
-      use every <- result.try(every(window, arguments))
+    ["limit", "person", person_id, micro, ..] -> {
+      use every <- result.try(every(arguments))
       amount(micro) |> result.map(LimitPerson(person_id, _, every))
     }
-    ["limit", "team", name, micro, ..window] -> {
-      use every <- result.try(every(window, arguments))
+    ["limit", "team", name, micro, ..] -> {
+      use every <- result.try(every(arguments))
       amount(micro) |> result.map(LimitTeam(name, _, every))
     }
     ["settle", request_id, model, input, output, cost] -> {
@@ -147,6 +147,7 @@ pub fn parse(arguments: List(String)) -> Result(Command, ParseError) {
     ["maintenance"] -> Ok(Maintenance)
     ["rights-now"] -> Ok(RightsNow)
     ["import", file] -> Ok(Import(file))
+    ["import-hermes", person_id, file] -> Ok(ImportHermes(person_id:, file:))
     ["restored", "--without-rights"] -> Ok(Restored(None))
     // A mistyped option is not the name of a file.
     ["restored", "-" <> _] -> Error(UnknownCommand(arguments))
@@ -162,11 +163,8 @@ fn amount(text: String) -> Result(Option(Int), ParseError) {
   }
 }
 
-fn every(
-  window: List(String),
-  arguments: List(String),
-) -> Result(spend_limits.Every, ParseError) {
-  spending.every(window)
+fn every(arguments: List(String)) -> Result(spend_limits.Every, ParseError) {
+  spending.every(list.drop(arguments, 4))
   |> option.to_result(UnknownCommand(arguments))
 }
 
@@ -208,8 +206,8 @@ pub fn run(db: pog.Connection, command: Command) -> Result(String, Failure) {
     Spend(detail: EachTurn) ->
       spending.turns(db) |> result.map_error(SpendingFailed)
     Limits -> spending.limits(db) |> result.map_error(SpendingFailed)
-    LimitPerson(person_id:, limit_micro:, every:) ->
-      spending.limit_person(db, person_id, limit_micro, every)
+    LimitPerson(id:, micro:, every:) ->
+      spending.limit_person(db, id, micro, every)
       |> result.map_error(SpendingFailed)
     LimitTeam(name:, limit_micro:, every:) ->
       spending.limit_team(db, name, limit_micro, every)
@@ -248,6 +246,9 @@ pub fn run(db: pog.Connection, command: Command) -> Result(String, Failure) {
           chat_overlap_ms: inbox.overlap_ms,
         ),
       )
+      |> result.map_error(ImportFailed)
+    ImportHermes(person_id:, file:) ->
+      hermes.command(db, person_id, file)
       |> result.map_error(ImportFailed)
   }
 }
