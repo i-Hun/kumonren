@@ -22,6 +22,8 @@ Your company decides what agents ask first. By default they ask almost nothing: 
 
 When one asks, the card shows exactly what would be done. **Approve** allows that, once. **Deny** refuses it. A list or plan of calls is approved as a whole, with everything on it shown.
 
+An administrator can name, for a tool, who has to allow it. Then the agent waits at every level of autonomy. If you are not named, your card says whom you wait for. If you are, **Approvals** in the menu lists the calls of others that wait for you. An administrator writes these rules on the same page.
+
 ## Your accounts
 
 Some tools work in your name, for example in GitLab. **Your accounts** (`/app/connections`) shows them: connect, disconnect or leave one out. The agent sees there only what you may see.
@@ -44,7 +46,7 @@ A skill is written instructions, with tables or templates, that agents follow fo
 An agent is one text for one job: what to do, and the tools and skills for it. It gives you no rights beyond your own.
 
 - **New conversation:** choose it under **Written agent**. A conversation keeps its agent.
-- **Agents** (`/app/agents`) lists them and lets you write your own. The list beside the text adds tools and skills, and **Save draft** shows what the check finds.
+- **Agents** (`/app/agents`) lists them and lets you write your own. The list beside the text adds tools and skills, and **Save draft** shows what the check finds. Whoever publishes an agent of a team or the company can share it with single people on its page, under **Who else may use it**.
 - **Start from** a template to get a ready text: `coder`, `on-call` or `planner`. The draft says which of its tools are not here. A later version of Kumonren does not change your agent.
 - Review, publishing and going back to an older version work as for a skill.
 
