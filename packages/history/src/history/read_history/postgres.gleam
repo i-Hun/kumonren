@@ -40,6 +40,36 @@ pub fn event_times(
   |> dict.from_list
 }
 
+/// For each of these turns the name of the first call of its last reply that has
+/// no result yet. One query for all.
+pub fn open_tools(
+  db: pog.Connection,
+  turn_ids: List(String),
+) -> Result(Dict(String, String), StoreError) {
+  use found <- result.try(store.query(sql.last_calls(db, turn_ids)))
+  use turns <- result.map(
+    list.chunk(found.rows, fn(row) { row.turn_id })
+    |> list.try_map(fn(rows) {
+      use events <- result.map(
+        list.try_map(rows, fn(row) {
+          store.recorded(row.sequence, row.kind, row.body)
+        }),
+      )
+      list.map(rows, fn(row) { row.turn_id })
+      |> list.first
+      |> result.map(fn(turn_id) {
+        #(turn_id, domain.unanswered(list.map(events, fn(row) { row.event })))
+      })
+    }),
+  )
+  result.values(turns)
+  |> list.filter_map(fn(turn) {
+    use call <- result.map(option.to_result(turn.1, Nil))
+    #(turn.0, call.name)
+  })
+  |> dict.from_list
+}
+
 /// Every event in order. A row that cannot be read fails the whole list.
 pub fn read(
   db: pog.Connection,

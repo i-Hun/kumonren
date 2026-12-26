@@ -24,6 +24,7 @@
 //// The types are repeated in `skill_hub/domain`, because the slices need them
 //// and cannot import this file.
 
+import gleam/dict.{type Dict}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -276,12 +277,13 @@ pub fn choose_agent(
   choose_agent_postgres.choose(db, conversation, scope, name)
 }
 
-/// The agent that people chose for a conversation, if they did.
-pub fn chosen_agent(
+/// The agent that people chose for each of these conversations that has one,
+/// in one query.
+pub fn chosen_agents(
   db: pog.Connection,
-  conversation: String,
-) -> Result(Option(ChosenAgent), registry.Refusal) {
-  choose_agent_postgres.chosen(db, conversation)
+  conversations: List(String),
+) -> Result(Dict(String, ChosenAgent), registry.Refusal) {
+  choose_agent_postgres.chosen(db, conversations)
 }
 
 /// The skills under a label that the person may use. `words` are looked for in

@@ -73,6 +73,15 @@ pub fn open(
   }
 }
 
+/// Turn, question and text of the open question of each of these turns.
+pub fn open_of(
+  db: pog.Connection,
+  turn_ids: List(String),
+) -> Result(List(#(String, String, String)), storage.Failure) {
+  use found <- result.map(query(sql.open_questions(db, turn_ids)))
+  list.map(found.rows, fn(row) { #(row.turn_id, row.question_id, row.text) })
+}
+
 /// The text and the default of each lapsed question of the turn.
 pub fn lapsed(
   db: pog.Connection,

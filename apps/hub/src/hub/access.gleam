@@ -386,7 +386,7 @@ fn answer(
   }
 }
 
-fn is_local(person_id: String) -> Bool {
+pub fn is_local(person_id: String) -> Bool {
   person_id == people.local_user.id
 }
 

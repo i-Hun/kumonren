@@ -6,6 +6,7 @@
 
 import audit
 import gleam/bool
+import gleam/dict.{type Dict}
 import gleam/dynamic/decode
 import gleam/json
 import gleam/list
@@ -14,6 +15,7 @@ import gleam/result
 import gleam/string
 import hub/access
 import hub/context.{type Context}
+import hub/conversation_activity
 import hub/reply
 import hub/task_answer
 import hub/team_board/action
@@ -24,6 +26,8 @@ import hub/team_board/view
 import hub/turn_access
 import people.{type Person}
 import rights
+import sessions
+import storage
 import task_goals
 import tasks
 import wisp.{type Request, type Response}
@@ -33,17 +37,71 @@ pub fn list(context: Context, person: Person, team: String) -> Response {
   let board = shared.new(context, team, audit.Person(person.id))
   let found = {
     use before <- result.try(all(board))
-    list.each(before, settle.task(context, team, _))
-    all(board)
+    let turns =
+      list.map(before, fn(task) {
+        #(task.task_id, settle.task(context, team, task))
+      })
+    use waiting <- result.try(waiting_for_person(context, turns))
+    use tasks <- result.map(all(board))
+    #(tasks, waiting)
   }
   case found {
-    Ok(found) -> reply.ok([#("tasks", json.array(found, view.listed))], 200)
+    Ok(#(found, waiting)) -> {
+      let listed = fn(task: tasks.Task) {
+        view.listed(task, asked(waiting, task.task_id))
+      }
+      reply.ok([#("tasks", json.array(found, listed))], 200)
+    }
     Error(problem) -> refused(problem)
   }
 }
 
 fn all(board: Board) -> Result(List(tasks.Task), Problem) {
   tasks.list(board.store, board_id: shared.id(board)) |> shared.refusable
+}
+
+/// By task id what the tasks whose turn waits for a person ask, of each task and
+/// the turn that settling it read.
+fn waiting_for_person(
+  context: Context,
+  turns: List(#(String, Option(sessions.Turn))),
+) -> Result(Dict(String, conversation_activity.Ask), Problem) {
+  let paused =
+    list.filter_map(turns, fn(found) {
+      case found.1 {
+        Some(sessions.Turn(turn_id:, state:)) ->
+          case state {
+            sessions.Waiting -> Ok(#(found.0, turn_id))
+            sessions.Running
+            | sessions.Stopping
+            | sessions.Stopped
+            | sessions.Done(..)
+            | sessions.Failed(..) -> Error(Nil)
+          }
+        None -> Error(Nil)
+      }
+    })
+  use asking <- result.map(
+    conversation_activity.asking(context, list.map(paused, fn(turn) { turn.1 }))
+    |> result.map_error(fn(failure) {
+      shared.Refused(case failure {
+        storage.Unavailable -> tasks.TryAgain
+        storage.Constraint(name:) -> tasks.Failed("constraint " <> name)
+        storage.Defect(detail:) -> tasks.Failed(detail)
+      })
+    }),
+  )
+  list.filter_map(paused, fn(turn) {
+    dict.get(asking, turn.1) |> result.map(fn(ask) { #(turn.0, ask) })
+  })
+  |> dict.from_list
+}
+
+fn asked(
+  waiting: Dict(String, conversation_activity.Ask),
+  task_id: String,
+) -> Option(conversation_activity.Ask) {
+  dict.get(waiting, task_id) |> option.from_result
 }
 
 type New {
@@ -205,7 +263,10 @@ fn shown(
   task_id: String,
 ) -> Result(List(#(String, json.Json)), Problem) {
   use before <- result.try(shared.get(board, task_id))
-  settle.task(board.context, board.team, before)
+  let settled = settle.task(board.context, board.team, before)
+  use waiting <- result.try(
+    waiting_for_person(board.context, [#(task_id, settled)]),
+  )
   use task <- result.try(shared.get(board, task_id))
   use attempts <- result.try(shared.attempts(board, task_id))
   use run <- result.try(case shared.latest_run(attempts) {
@@ -219,7 +280,7 @@ fn shown(
   })
   use goal <- result.map(view.goal(board, task))
   [
-    #("task", view.full(task)),
+    #("task", view.shown(task, asked(waiting, task_id))),
     #("attempts", json.array(attempts, view.attempt)),
     #("run", view.run(run)),
     ..goal
@@ -275,7 +336,7 @@ pub fn act(
       let board = shared.new(context, team, audit.Person(person.id))
       let done = {
         use before <- result.try(shared.get(board, task_id))
-        settle.task(context, team, before)
+        let _turn = settle.task(context, team, before)
         use task <- result.try(shared.get(board, task_id))
         action.run(board, person.id, task, wanted)
       }

@@ -1,5 +1,9 @@
 <script setup lang="ts">
+definePageMeta({ alias: '/agents/:name/versions/:version' })
+
 const route = useRoute()
+const agent = route.path.startsWith('/agents/')
+const page = agent ? agentPage : skillPage
 const name = String(route.params.name)
 const number = Number(route.params.version)
 const scope = String(route.query.scope ?? '')
@@ -62,7 +66,9 @@ async function load(): Promise<boolean> {
       }
       files.value = before.data.files
     } else {
-      files.value = [{ path: 'SKILL.md', text: newInstructions(name) }]
+      files.value = agent
+        ? [{ path: 'AGENT.md', text: newAgent(name) }]
+        : [{ path: 'SKILL.md', text: newInstructions(name) }]
     }
   }
   loaded.value = true
@@ -120,14 +126,21 @@ useWhenSignedIn(() => {
   <ScrollPage :title="`${name}, version ${number}`">
     <header>
       <p class="text-sm text-muted">{{ scope }} {{ stateWords(state) }}</p>
-      <ULink :to="skillPage(scope, name)">Back to the skill</ULink>
+      <ULink :to="page(scope, name)">Back to the {{ agent ? 'agent' : 'skill' }}</ULink>
     </header>
     <template v-if="loaded">
-      <fieldset v-if="editable" :disabled="busy">
-        <SkillEditor v-model="files" />
-      </fieldset>
-      <SkillFiles v-else :files="files" />
-      <SkillFindings :findings="findings" />
+      <div :class="agent && 'grid gap-6 xl:grid-cols-[minmax(0,1fr)_18rem]'">
+        <fieldset v-if="editable" class="min-w-0" :disabled="busy">
+          <AgentEditor v-if="agent" v-model="files" />
+          <SkillEditor v-else v-model="files" />
+        </fieldset>
+        <SkillFiles v-else :files="files" class="min-w-0" />
+        <!-- What the check found stands beside the text of an agent. -->
+        <div class="min-w-0 space-y-4">
+          <SkillFindings :findings="findings" :whole="agent ? 'The agent' : undefined" />
+          <AgentParts v-if="agent && editable" v-model="files" :scope="scope" />
+        </div>
+      </div>
       <div class="flex flex-wrap gap-2">
         <template v-if="editable">
           <UButton :loading="busy" @click="save">Save draft</UButton>

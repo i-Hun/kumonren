@@ -35,6 +35,7 @@ test('sign-in and the main pages are accessible in both themes', async ({ page }
   await readablePage(page, 'What should the agent do?')
 
   for (const [path, title] of [
+    ['agents', 'Agents'],
     ['skills', 'Skills'],
     ['proposals', 'Proposed changes'],
     ['people', 'People'],

@@ -20,6 +20,7 @@ import hub/model_profile
 import hub/opening
 import hub/own_instructions
 import hub/reply
+import hub/schedule_tool
 import hub/send
 import hub/split_guard
 import hub/split_parts
@@ -60,7 +61,7 @@ pub fn claim(request: Request, context: Context) -> Response {
     )) -> {
       let give_up = give_up(context, turn_id, claim_number, _)
       use context <- model_choice.at_claim(context, session_id, give_up)
-      let grant = fn(sandbox_name, written, splits, memory, own) {
+      let grant = fn(sandbox_name, written, splits, memory, instructions) {
         grant(
           context,
           turn_id,
@@ -71,7 +72,7 @@ pub fn claim(request: Request, context: Context) -> Response {
           written,
           splits,
           memory,
-          own,
+          instructions,
         )
       }
       case access.may_start_work(context, session_id) {
@@ -106,7 +107,7 @@ pub fn claim(request: Request, context: Context) -> Response {
                     written,
                     give_up,
                     fn(splits) {
-                      let own =
+                      let instructions =
                         own_instructions.at_claim(
                           context,
                           session_id,
@@ -114,11 +115,22 @@ pub fn claim(request: Request, context: Context) -> Response {
                           claim_number,
                           written,
                         )
-                      case memory_tools.offered(context, session_id), own {
-                        Ok(memory), Ok(own) ->
-                          grant(sandbox_name, written, splits, memory, own)
-                        Error(_), _ | _, Error(_) ->
-                          reply.problem("try_again", 503)
+                      case
+                        memory_tools.offered(context, session_id),
+                        schedule_tool.offered(context, session_id),
+                        instructions
+                      {
+                        Ok(memory), Ok(schedule), Ok(instructions) -> {
+                          let own = list.append(memory, schedule)
+                          grant(
+                            sandbox_name,
+                            written,
+                            splits,
+                            own,
+                            instructions,
+                          )
+                        }
+                        _, _, _ -> reply.problem("try_again", 503)
                       }
                     },
                   )
@@ -235,7 +247,7 @@ fn grant(
   written: Option(Answering),
   splits: Bool,
   memory: List(String),
-  own: String,
+  instructions: String,
 ) -> Response {
   let #(agent, tools) = case context.reports {
     [] -> #("personal", [])
@@ -299,7 +311,7 @@ fn grant(
             #("reports", json.array(context.reports, json.string)),
             #("sandbox", sandbox),
             #("agent", json.nullable(written, written_json)),
-            #("own_instructions", json.string(own)),
+            #("own_instructions", json.string(instructions)),
             #("token", json.string(token)),
             #("claim_seconds", json.int(context.claim_seconds)),
           ],

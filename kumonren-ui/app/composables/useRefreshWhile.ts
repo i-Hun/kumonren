@@ -1,5 +1,12 @@
-/** Calls `load` again and again while `running` holds, one call at a time. */
-export function useRefreshWhile(running: () => boolean, load: () => Promise<void>) {
+/**
+ * Calls `load` again and again while `running` holds, one call at a time, so
+ * long after the one before as `pause` says.
+ */
+export function useRefreshWhile(
+  running: () => boolean,
+  load: () => Promise<void>,
+  pause: () => number = () => 3000,
+) {
   let timer: ReturnType<typeof setTimeout> | undefined
   let gone = false
   function plan() {
@@ -8,9 +15,9 @@ export function useRefreshWhile(running: () => boolean, load: () => Promise<void
     timer = setTimeout(async () => {
       await load()
       plan()
-    }, 3000)
+    }, pause())
   }
-  watch(running, plan)
+  watch([running, pause], plan, { immediate: true })
   onUnmounted(() => {
     gone = true
     clearTimeout(timer)

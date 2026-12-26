@@ -3,7 +3,6 @@
 //// import only this file. It keeps what is to start and what has started; the
 //// hub sends the message.
 
-import ffi
 import gleam/bit_array
 import gleam/crypto
 import gleam/list
@@ -144,23 +143,47 @@ pub fn create(
     crypto.strong_random_bytes(16)
     |> bit_array.base16_encode
     |> string.lowercase
+  create_as(db, id:, person_id:, draft:, now:)
+}
+
+/// Like `create`, with an id of the caller: the same call again adds nothing.
+pub fn create_as(
+  db: pog.Connection,
+  id id: String,
+  person_id person_id: String,
+  draft draft: Draft,
+  now now: Int,
+) -> Result(String, NotCreated) {
   use tx <- storage.transaction(db, on_failure: NotStored)
   creating.handle(
     create_postgres.store(tx),
-    calendar(tx),
+    clock.calendar(tx),
     id:,
     person_id:,
     draft:,
     now:,
   )
   |> result.replace(id)
-  |> result.map_error(fn(reason) {
-    case reason {
-      creating.Invalid(invalid) -> Invalid(invalid)
-      creating.TooMany -> TooMany
-      creating.NotStored(failure) -> NotStored(failure)
-    }
-  })
+  |> result.map_error(not_created)
+}
+
+/// What `create` would say about the draft, without making anything.
+pub fn check(
+  db: pog.Connection,
+  draft: Draft,
+  now now: Int,
+) -> Result(Nil, NotCreated) {
+  creating.planned(clock.calendar(db), draft, now:)
+  |> result.replace(Nil)
+  |> result.map_error(not_created)
+}
+
+fn not_created(reason: creating.NotCreated(storage.Failure)) -> NotCreated {
+  case reason {
+    creating.Invalid(invalid) -> Invalid(invalid)
+    creating.TooMany -> TooMany
+    creating.NotStored(failure) -> NotStored(failure)
+  }
 }
 
 /// The triggers of a person, the newest first.
@@ -223,7 +246,7 @@ pub fn resume(
             }),
           )
         domain.Cron(expression:, zone:) ->
-          domain.following(calendar(tx), expression, zone, now)
+          domain.following(clock.calendar(tx), expression, zone, now)
           |> result.map(Some)
           |> result.map_error(fn(unplanned) {
             case unplanned {
@@ -249,7 +272,7 @@ pub fn pause_every(db: pog.Connection) -> Result(Int, storage.Failure) {
 /// Turns each due trigger into one run. Safe to call in several hubs at once.
 pub fn fire(db: pog.Connection, now now: Int) -> Result(Int, storage.Failure) {
   use tx <- storage.transaction(db, on_failure: fn(failure) { failure })
-  firing.handle(fire_postgres.store(tx), calendar(tx), now:)
+  firing.handle(fire_postgres.store(tx), clock.calendar(tx), now:)
 }
 
 /// The runs that wait to be sent. Whoever sends one says how it ended; one that
@@ -367,16 +390,4 @@ pub fn drop_old(
   older_than_seconds older_than_seconds: Int,
 ) -> Result(Int, storage.Failure) {
   runs.drop_old(db, older_than_seconds)
-}
-
-fn calendar(db: pog.Connection) -> domain.Calendar(storage.Failure) {
-  domain.Calendar(
-    next: fn(expression, wall) {
-      ffi.cron_next_after(expression, wall)
-      |> result.replace_error(domain.NoMatch)
-    },
-    wall: fn(instant, zone) { clock.wall(db, instant, zone) },
-    instant: fn(wall, zone) { clock.instant(db, wall, zone) },
-    known: fn(zone) { clock.known(db, zone) },
-  )
 }

@@ -22,12 +22,13 @@ test('the list names conversations, renames them and lets them go', async ({ pag
   await write(page, second)
   await expect(page.getByText(`You wrote: ${second}`)).toBeVisible()
 
-  // The newest is first, and the open one is marked.
+  // Once nothing works there are no groups. The newest is first, and the open
+  // one is marked.
+  await expect(list(page).getByRole('heading')).toHaveCount(0)
   const links = list(page).getByRole('link')
   await expect(links.nth(0)).toHaveAttribute('title', second)
   await expect(links.nth(1)).toHaveAttribute('title', first)
   await expect(links.nth(0)).toHaveAttribute('aria-current', 'page')
-  await expect(list(page).getByRole('heading').first()).toHaveText('Today')
 
   await choose(page, second, 'Rename')
   const field = page.getByRole('dialog').getByRole('textbox', { name: 'Title' })
@@ -136,9 +137,14 @@ test('a long list scrolls and leaves the end of the menu in sight', async ({ pag
     team: null,
     title: `Conversation ${index}`,
     last_message_at: '2026-01-01T08:00:00Z',
+    agent: null,
+    state: 'idle',
+    step: null,
+    cost: { settled_micro: 0, held_micro: 0 },
+    unread: false,
   }))
   await page.route('**/api/v1/sessions', (route) =>
-    route.fulfill({ json: { sessions, next_cursor: null } }),
+    route.fulfill({ json: { sessions, active: [], next_cursor: null } }),
   )
   await page.goto('/app/')
   await signIn(page)
@@ -157,7 +163,7 @@ test('a conversation with a team has the name of the team', async ({ page }) => 
   await joinNewTeam(page, team)
 
   await page.goto('/app/')
-  await page.getByRole('combobox', { name: 'Agent' }).click()
+  await page.getByRole('combobox', { name: 'Agent', exact: true }).click()
   await page.getByRole('option', { name: `Team ${team}` }).click()
   await write(page, title)
   const link = list(page).getByRole('link', { name: title })

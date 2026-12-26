@@ -1,6 +1,6 @@
 # ADR-0094: Work that starts at a time or on an event
 
-Status: proposed 2026-12-25, together with its code. Builds on [ADR-0022](0022-background-start-check-and-revocation.md) and [ADR-0054](0054-rights-of-a-person.md). Part of [#135](https://github.com/i-Hun/kumonren/issues/135).
+Status: proposed 2026-12-25 with its code. Builds on [ADR-0022](0022-background-start-check-and-revocation.md) and [ADR-0054](0054-rights-of-a-person.md). Part of [#135](https://github.com/i-Hun/kumonren/issues/135).
 
 ## Context
 A report every morning or an answer to each alarm: nobody is there to send the message.
@@ -23,18 +23,21 @@ A program sends `POST /hooks/{id}` with up to 100,000 bytes of text. Each trigge
 | `signed` | The HMAC-SHA256 of the body in hex in a named header, with or without `sha256=` |
 | `token` | The secret itself in a named header |
 
-An event is taken once. `standard` names it by its `webhook-id`; the others by the digest of the body, because nothing else is proved, so two equal bodies within 30 days are one event. The body goes into the message after the prompt, marked as data: it gives no right. At most 100 events of one trigger wait; then the answer is 429.
+An event is taken once. `standard` names it by its `webhook-id`; the others by the digest of the body, because nothing else is proved, so two equal bodies within 30 days are one event. The body goes into the message after the prompt, marked as data: it gives no right and does not count as the person's words. At most 100 events of one trigger wait; then the answer is 429.
 
 ## Scripts
-A trigger may carry a command. The engine runs it in the turn's sandbox before the model, for at most five minutes. If it ends with 0, its output is the answer and no model is called; otherwise, or if it cannot run, the model reads its output after the prompt. So an agent wakes only for a difference. It may run again when an engine dies during it, so it should only look. A message that a working turn takes in is not run first: that agent sees the command.
+A trigger may carry a command. The engine runs it in the turn's sandbox before the model, for at most five minutes. If it ends with 0, its output is the answer and no model is called; otherwise, or if it cannot run, the model reads its output after the prompt. It may run again when an engine dies during it, so it should only look. A message that a working turn takes in is not run first: that agent sees the command.
 
 ## Parts
-`packages/triggers` keeps triggers and runs, and `hub/trigger_loop` sends the messages every two seconds. A person has at most 100 that can still start. Runs are kept for 30 days.
+`packages/triggers` keeps them; `hub/trigger_loop` sends every two seconds. A person has at most 100 that can still start. Runs are kept for 30 days.
 
-A day of the month and a day of the week in an expression must both match. Oban, which the queue brings, reads it. The API is `/api/v1/triggers` ([description](../openapi.json)).
+A day of the month and a day of the week in an expression must both match. The API is `/api/v1/triggers` ([description](../openapi.json)).
+
+## The agent
+A person's own agent schedules with the tool `schedule`. It asks first where outside data reached the conversation, or where the level says so ([ADR-0079](0079-autonomy.md)).
 
 ## Not yet
-The page in the web UI waits for its redesign (#381). The agent has no tool to make a trigger.
+The web page.
 
 ## Alternatives
 - **Cron of Oban:** schedules would live in Elixir ([ADR-0044](0044-gleam-core-elixir-packages.md)).

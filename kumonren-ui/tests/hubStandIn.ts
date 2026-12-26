@@ -105,12 +105,26 @@ export const ended = () => new Response(null, { status: 204 })
 
 /** One conversation of the list; its title is its name unless a test says more. */
 export function listed(name: string, fields: Partial<ListedConversation> = {}) {
-  return { name, team: null, title: name, last_message_at: '2026-12-24T08:00:00Z', ...fields }
+  return {
+    name,
+    team: null,
+    title: name,
+    last_message_at: '2026-12-24T08:00:00Z',
+    agent: null,
+    state: 'idle',
+    step: null,
+    cost: { settled_micro: 0, held_micro: 0 },
+    unread: false,
+    ...fields,
+  } as ListedConversation
 }
 
 /** One page of the list. */
-export const page = (sessions: ListedConversation[], next: string | null = null) =>
-  json({ sessions, next_cursor: next })
+export const page = (
+  sessions: ListedConversation[],
+  next: string | null = null,
+  active: ListedConversation[] = [],
+) => json({ sessions, active, next_cursor: next })
 
 const cost = { settled_micro: 0, held_micro: 0 }
 

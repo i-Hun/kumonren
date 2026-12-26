@@ -12,6 +12,7 @@ import hub/file_turn_api
 import hub/history_api
 import hub/hook_api
 import hub/image_api
+import hub/mattermost/webhook
 import hub/mcp_endpoint
 import hub/public_api
 import hub/record
@@ -68,6 +69,7 @@ pub fn handle(request: Request, context: Context) -> Response {
       scim_api.handle(request, context, path)
     }
     Some(routes.Mcp) -> mcp_endpoint.handle(request, context)
+    Some(routes.WhatsAppWebhook) -> webhook.handle(request, context)
     Some(routes.Hook(trigger:)) -> {
       use <- wisp.require_method(request, http.Post)
       let request = wisp.set_max_body_size(request, hook_api.body_limit)

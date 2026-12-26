@@ -80,6 +80,52 @@ limit 1;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `last_calls` query
+/// defined in `./src/history/read_history/sql/last_calls.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type LastCallsRow {
+  LastCallsRow(turn_id: String, sequence: Int, kind: String, body: String)
+}
+
+/// Of each of these turns the replies and results from its last model reply on.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn last_calls(
+  db: pog.Connection,
+  arg_1: List(String),
+) -> Result(pog.Returned(LastCallsRow), pog.QueryError) {
+  let decoder = {
+    use turn_id <- decode.field(0, decode.string)
+    use sequence <- decode.field(1, decode.int)
+    use kind <- decode.field(2, decode.string)
+    use body <- decode.field(3, decode.string)
+    decode.success(LastCallsRow(turn_id:, sequence:, kind:, body:))
+  }
+
+  "-- Of each of these turns the replies and results from its last model reply on.
+with reply as (
+  select turn_id, max(sequence) as sequence
+  from history.event
+  where turn_id = any($1::text[]) and kind = 'model_reply'
+  group by turn_id
+)
+select e.turn_id, e.sequence, e.kind, e.body
+from history.event e
+join reply r on r.turn_id = e.turn_id and e.sequence >= r.sequence
+where e.kind in ('model_reply', 'tool_result')
+order by e.turn_id, e.sequence;
+"
+  |> pog.query
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `list_events` query
 /// defined in `./src/history/read_history/sql/list_events.sql`.
 ///

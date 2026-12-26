@@ -42,9 +42,10 @@ pub fn store(
       |> database.changed(yes: ports.ThisRequest, no: ports.AnotherRequest)
     },
     stop_asking: fn(id) { sql.stop_asking(db, id) |> database.done },
-    confirm: fn(session, name) {
+    confirm: fn(session, name, unattended) {
       let ports.NewSession(id:, refresh_token:) = session
-      sql.confirm_session(db, id, option.unwrap(refresh_token, <<>>), name)
+      let token = option.unwrap(refresh_token, <<>>)
+      sql.confirm_session(db, id, token, name, unattended)
       |> database.changed(yes: ports.Kept, no: ports.SessionGone)
     },
     refuse: fn(id) {
