@@ -34,6 +34,7 @@ import hub/teams_api
 import hub/triggers_api
 import hub/turn_events
 import hub/webhook/api as webhook_api
+import hub/written_agents_api
 import mist
 import people.{type Person}
 import wisp.{type Request, type Response}
@@ -160,6 +161,8 @@ pub fn routes() -> List(Route) {
       ["teams", "{team}", "memories", "{id}"],
       Answer(memory_api.delete_of_team),
     ),
+    Route(Get, ["written-agents"], Answer(written_agents_api.index)),
+    Route(Get, ["agent-parts"], Answer(written_agents_api.parts)),
     Route(Get, ["skills"], Answer(skills_api.index)),
     Route(Get, ["skills", "{name}"], Answer(skills_api.read)),
     Route(Get, ["skills", "{name}", "history"], Answer(skills_api.history)),

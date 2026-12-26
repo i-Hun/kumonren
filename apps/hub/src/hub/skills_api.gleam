@@ -16,6 +16,7 @@ import people.{type Person}
 import registry
 import rights
 import skill_hub
+import skill_kinds
 import wisp.{type Request, type Response}
 
 /// A skill takes up to a megabyte, and a client may send each letter outside
@@ -43,7 +44,7 @@ pub fn index(
       )
       |> result.map_error(Skill),
     )
-    use written <- result.map(
+    use newest <- result.try(
       registry.list_newest(
         registry.postgres(context.db),
         scopes: write_in,
@@ -51,6 +52,7 @@ pub fn index(
       )
       |> skills.in_registry,
     )
+    use written <- result.map(list.try_map(newest, with_kind(context, _)))
     [
       #("in_use", json.array(found, found_json)),
       #("written", json.array(written, written_json)),
@@ -269,13 +271,33 @@ fn found_json(found: skill_hub.Found) -> Json {
   ])
 }
 
-fn written_json(newest: #(registry.Record, registry.Version)) -> Json {
+/// A draft is checked by nobody yet, so only its files say what it is meant as.
+fn with_kind(
+  context: Context,
+  newest: #(registry.Record, registry.Version),
+) -> Result(#(registry.Record, registry.Version, Bool), skills.Stop) {
   let #(record, version) = newest
+  skill_hub.inspect(
+    skill_hub.postgres(context.db),
+    scopes: [record.scope],
+    scope: record.scope,
+    name: record.name,
+    version: version.number,
+  )
+  |> result.map(fn(found) {
+    #(record, version, skill_kinds.is_agent(found.files))
+  })
+  |> result.map_error(Skill)
+}
+
+fn written_json(written: #(registry.Record, registry.Version, Bool)) -> Json {
+  let #(record, version, agent) = written
   json.object([
     #("scope", json.string(record.scope)),
     #("name", json.string(record.name)),
     #("version", json.int(version.number)),
     #("state", json.string(state_name(version.state))),
+    #("agent", json.bool(agent)),
   ])
 }
 

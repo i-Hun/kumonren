@@ -19,6 +19,7 @@ import mcp_hub/give_key/handler as give_key
 import mcp_hub/keep_key/handler as keep_key
 import mcp_hub/key_store/postgres as key_postgres
 import mcp_hub/list_routes/handler as list_routes
+import mcp_hub/list_tools/handler as list_tools
 import mcp_hub/offered
 import mcp_hub/person_keys
 import mcp_hub/ports
@@ -255,6 +256,10 @@ pub type Catalog =
 pub type FoundTool =
   find.Found
 
+/// A tool as an agent names it, with its description.
+pub type ListedTool =
+  list_tools.Listed
+
 /// What the model needs for a call, and what the hub needs of the server.
 pub type Tool =
   describe.Description
@@ -354,6 +359,16 @@ pub fn find_tools(
   report report: fn(String) -> Nil,
 ) -> Result(List(FoundTool), CatalogRefusal) {
   find.handle(store, keys, find.Command(scopes:, person:, text:), report)
+  |> result.map_error(catalog_error)
+}
+
+/// Every tool of the servers of these scopes, by name.
+pub fn list_tools(
+  store: Catalog,
+  scopes scopes: List(String),
+  report report: fn(String) -> Nil,
+) -> Result(List(ListedTool), CatalogRefusal) {
+  list_tools.handle(store, list_tools.Command(scopes:), report)
   |> result.map_error(catalog_error)
 }
 
