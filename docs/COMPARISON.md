@@ -80,9 +80,9 @@ Sources: Omnara [overview.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a
 | Skill and plugin package import | partial | yes | yes |  |
 | Memory the agent reads and writes, with search | yes | partial | yes |  |
 | Memory screen | yes | partial | yes |  |
-| Import from another platform | partial | partial | partial | none |
+| Import from another platform | partial | partial | partial |  |
 
-- Kumonren shares agents with teams, not chosen people. At the default autonomy level an agent's card ends without review. The goal judge sees only the result text. Memory search needs an engine. Import takes only its own JSON format.
+- Kumonren shares agents with teams, not chosen people. At the default autonomy level an agent's card ends without review. The goal judge sees only the result text. Memory search needs an engine. Import takes its own JSON format and a Hermes export.
 
 ## Sandbox, machines, keys
 
