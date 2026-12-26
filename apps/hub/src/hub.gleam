@@ -263,6 +263,10 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
   use _ <- result.try(
     objects_setting.check(config.bucket) |> result.map_error(BucketRefused),
   )
+  use probes <- result.try(
+    operator_port.probes(operator, config.database_url)
+    |> result.replace_error(BadDatabaseUrl),
+  )
   case storage.pool(name, config.database_url, config.database_connections) {
     Error(storage.InvalidDatabaseUrl) -> Error(BadDatabaseUrl)
     Ok(pool) -> {
@@ -362,7 +366,7 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
         |> supervisor.add(maintenance.supervised(db, tasks))
         |> action_log_export
         |> traces
-        |> operator_port.listen(operator, context, config)
+        |> operator_port.listen(operator, probes, context, config)
         |> supervisor.start
       case tree {
         Ok(_) ->
