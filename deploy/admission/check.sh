@@ -42,6 +42,9 @@ reject '.spec.containers[0].env=[{name:"KEY",valueFrom:{secretKeyRef:{name:"othe
 reject '.spec.containers+=[(.spec.containers[0] | .name="other")]' container
 reject '.spec.containers[0].image="example.invalid/other:1"' container
 reject '.spec.containers[0].args=["more"]' container
+# A name that the operator does not list opens no other image or limit.
+reject '.metadata.labels["kumonren.dev/image"]="unlisted"' container
+reject '.metadata.labels["kumonren.dev/size"]="unlisted"' resources
 reject '.spec.containers[0].envFrom=[{secretRef:{name:"other"}}]' container
 reject 'del(.spec.containers[0].terminationMessagePath)' container
 reject '.spec.containers[0].securityContext.runAsUser=1234' privileges

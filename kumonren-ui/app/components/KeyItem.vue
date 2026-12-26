@@ -70,6 +70,9 @@ function revoke() {
           {{ day(entry.expires_at) }}.
           <template v-if="entry.limit_micro !== null && entry.used_micro !== null">
             Spent {{ dollars(entry.used_micro) }} of {{ dollars(entry.limit_micro) }}.
+            <span v-if="entry.used_micro >= entry.limit_micro * 0.8" class="text-error">
+              The limit is {{ entry.used_micro >= entry.limit_micro ? '' : 'nearly ' }}used up.
+            </span>
           </template>
           {{ entry.used_at ? `Last used on ${day(entry.used_at)}.` : 'Never used.' }}
         </p>

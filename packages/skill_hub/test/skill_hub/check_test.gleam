@@ -13,8 +13,10 @@ import skill_hub/domain.{
 }
 import skill_hub/fake
 
+const none = domain.Offered([], [])
+
 fn check(files: List(domain.File)) -> List(domain.Finding) {
-  case check.text("month-report", bundle.encode(files)) {
+  case check.text("month-report", bundle.encode(files), none) {
     Ok(_) -> []
     Error(findings) -> findings
   }
@@ -41,7 +43,7 @@ fn fields(text: String) -> List(Problem) {
 const good = "name: month-report\ndescription: Makes a report."
 
 pub fn a_good_skill_gets_a_card_test() -> Nil {
-  assert check.text("month-report", bundle.encode(fake.files()))
+  assert check.text("month-report", bundle.encode(fake.files()), none)
     == Ok(fake.card)
 }
 
@@ -56,7 +58,8 @@ pub fn a_text_of_another_kind_is_not_a_skill_test() -> Nil {
     "", "a", "{}", "[]", "{\"format\":2,\"files\":[]}",
     "{\"format\":1,\"files\":[{\"path\":\"SKILL.md\"}]}",
   ])
-  assert check.text("month-report", text) == Error([Finding("", NotASkill)])
+  assert check.text("month-report", text, none)
+    == Error([Finding("", NotASkill)])
   assert check.files(text) == []
 }
 

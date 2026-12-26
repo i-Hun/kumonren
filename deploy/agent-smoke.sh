@@ -349,11 +349,11 @@ logged() { # AFTER PATTERN: an entry after this id comes some seconds later
   done
   return 1
 }
-# A turn whose command asks https://pypi.org/. The model answers only when the
+# A turn whose command asks https://$outside/. The model answers only when the
 # command said what is wanted.
 reach() { # team|personal NAME reached|refused
   local question="hosts-$2" command
-  command="curl -sSf -m 15 -o /dev/null https://pypi.org/ && printf 'reached:%s' $question-$id || printf 'refused:%s' $question-$id"
+  command="curl -sSf -m 15 -o /dev/null https://$outside/ && printf 'reached:%s' $question-$id || printf 'refused:%s' $question-$id"
   stub "$question" '' bash "$(jq -nc --arg command "$command" '{command:$command}')"
   stub "$question" "$3:$question-$id"
   if [[ $1 == team ]]; then
@@ -368,8 +368,9 @@ reach() { # team|personal NAME reached|refused
 born() { shell "cut -d ' ' -f 22 /proc/1/stat"; }
 
 hosts_changed=yes
-allow pypi.org
-set_hosts /teams/smoke/sandbox-hosts pypi.org
+outside=hex.pm
+allow "$outside"
+set_hosts /teams/smoke/sandbox-hosts "$outside"
 set_hosts /sandbox-hosts
 start_sandbox
 since=$(born)
@@ -378,11 +379,11 @@ mark=$(last_action)
 reach team team-first reached
 reach personal mine-first refused
 echo 'ok: the team reached the host of its list, and the personal agent did not'
-logged "$mark" 'sandbox\.network  sandbox/local  denied  host=pypi\.org' ||
+logged "$mark" "sandbox\.network  sandbox/local  denied  host=${outside//./\\.}" ||
   fail 'the refusal is not in the action log'
 echo 'ok: the refusal is in the action log'
 
-set_hosts /sandbox-hosts pypi.org
+set_hosts /sandbox-hosts "$outside"
 set_hosts /teams/smoke/sandbox-hosts
 reach personal mine-second reached
 reach team team-second refused
@@ -391,6 +392,8 @@ set_hosts /sandbox-hosts
 reach personal mine-third refused
 [[ $(born) == "$since" ]] || fail 'the personal sandbox restarted'
 echo 'ok: a host taken off the list was closed, without a restart of the sandbox'
+
+. ../choice-smoke.sh
 trap - EXIT
 cleanup
 )

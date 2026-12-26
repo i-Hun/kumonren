@@ -367,6 +367,13 @@ launcher:
     memoryMb: 1024
     cpus: 1
     diskGb: 2
+    # What an agent of a team may ask for in place of images.sandbox and the two
+    # limits above. An image is pinned by digest and has to run as images.sandbox
+    # does: user 10001, bash, /sandbox. Lists change with the admin policy.
+    # images: {data: "registry.example.com/tools@sha256:<64 hex>"}
+    # sizes: {large: {cpus: 4, memoryMb: 8192}}
+    images: {}
+    sizes: {}
     # A sandbox that nobody has used for so long stops. Its files stay, programs
     # that a command left behind do not.
     idleSeconds: 1800

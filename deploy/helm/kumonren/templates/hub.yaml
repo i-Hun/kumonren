@@ -141,6 +141,7 @@ spec:
             - name: LAUNCHER_TOKEN
               valueFrom:
                 secretKeyRef: {name: {{ .Values.secret | quote }}, key: LAUNCHER_TOKEN}
+            {{- include "kumonren.offered" . | nindent 12 }}
             {{- end }}
             - {name: KUMONREN_TURNS_PER_PERSON, value: {{ .Values.hub.turnsPerPerson | quote }}}
             - {name: KUMONREN_KEEP_CONVERSATIONS_DAYS, value: {{ .Values.hub.keepConversationsDays | quote }}}

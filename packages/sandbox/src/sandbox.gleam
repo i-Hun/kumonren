@@ -1,8 +1,6 @@
 //// Public entry of the sandbox module. Other packages import only this file.
 
-import ffi
 import gleam/dict
-import gleam/int
 import gleam/list
 import gleam/option.{type Option}
 import gleam/otp/supervision.{type ChildSpecification}
@@ -15,6 +13,7 @@ import sandbox/kubernetes/manifest
 import sandbox/openshell/driver as openshell_driver
 import sandbox/ports
 import sandbox/read_denials/handler as read_denials
+import sandbox/refusals
 import sandbox/remove_sandbox/handler as remove_sandbox
 import sandbox/run_command/handler as run_command
 import sandbox/sandbox_state/handler as sandbox_state
@@ -64,18 +63,45 @@ pub type Refusal {
   NotRunning
   /// The start takes longer than usual. Ask again.
   NotReady
+  /// The operator offers no image or size of this name. Nothing was done.
+  UnknownImage
+  UnknownSize
+  /// The sandbox was made with another one, and its disk goes with it. Nothing
+  /// was done.
+  OtherImage
+  OtherSize
   Failed(detail: String)
 }
 
-/// Why there is no driver. A gateway that does not answer is no such failure.
-pub type OpenShellFailure {
-  ChannelNotOpened(ffi.GrpcOpenFailure)
+/// The image and size that a sandbox is asked to be made with.
+pub type Asked =
+  domain.Asked
+
+/// An image by its name and reference, a size by its name, processors and
+/// megabytes of memory. `None` asks for nothing.
+pub fn asked(
+  image image: Option(#(String, String)),
+  size size: Option(#(String, Int, Int)),
+) -> Asked {
+  domain.asked(image, size)
 }
+
+/// Refuses when the sandbox exists with another image or size than asked for.
+pub fn fits(
+  driver: Driver,
+  name name: String,
+  asked asked: Asked,
+) -> Result(Nil, Refusal) {
+  refusals.fits(driver, name, asked) |> result.map_error(refusal)
+}
+
+/// Why there is no driver. A gateway that does not answer is no such failure.
+pub type OpenShellFailure =
+  openshell_driver.Failure
 
 /// For the log of a start that failed.
 pub fn openshell_failure_to_string(failure: OpenShellFailure) -> String {
-  let ChannelNotOpened(reason) = failure
-  ffi.grpc_open_failure_to_string(reason)
+  openshell_driver.failure_to_string(failure)
 }
 
 /// How often `start` looks at the state: for a minute, every quarter second.
@@ -93,19 +119,11 @@ pub fn openshell(
   cpus cpus: Int,
   hosts hosts: List(Host),
 ) -> Result(Driver, OpenShellFailure) {
-  let certificates =
-    ffi.Certificates(
-      authority: directory <> "/ca.crt",
-      certificate: directory <> "/tls.crt",
-      key: directory <> "/tls.key",
-    )
-  use channel <- result.map(
-    ffi.open_grpc(name: "openshell", host:, port:, certificates:)
-    |> result.map_error(ChannelNotOpened),
-  )
-  openshell_driver.driver(
-    channel,
-    openshell_driver.Settings(image:, memory_mb:, cpus:, hosts:),
+  openshell_driver.connect(
+    host:,
+    port:,
+    certificates: directory,
+    settings: openshell_driver.Settings(image:, memory_mb:, cpus:, hosts:),
   )
 }
 
@@ -158,17 +176,8 @@ pub fn stop_idle(
   after_seconds after_seconds: Int,
   report report: fn(Idle) -> Nil,
 ) -> #(Driver, ChildSpecification(Nil)) {
-  let counter = watch.new()
-  let idle_ms = after_seconds * 1000
-  let child =
-    watch.supervised(
-      counter,
-      driver,
-      idle_ms:,
-      every_ms: int.clamp(idle_ms / 4, min: 1000, max: 60_000),
-      report: fn(outcome) { idle(outcome) |> list.each(report) },
-    )
-  #(watch.counted(counter, driver), child)
+  use outcome <- watch.stopping(driver, after_seconds:)
+  idle(outcome) |> list.each(report)
 }
 
 fn idle(outcome: watch.Report) -> List(Idle) {
@@ -192,18 +201,10 @@ pub fn start(
   driver: Driver,
   name name: String,
   allowed allowed: Option(List(String)),
+  asked asked: Asked,
 ) -> Result(Nil, Refusal) {
-  use refusal <- result.map_error(start_sandbox.handle(
-    driver,
-    name,
-    allowed,
-    looks:,
-  ))
-  case refusal {
-    start_sandbox.InvalidName -> InvalidName
-    start_sandbox.NotReady -> NotReady
-    start_sandbox.Driver(error) -> driver_refusal(error)
-  }
+  start_sandbox.handle(driver, name, allowed, asked, looks:)
+  |> result.map_error(fn(found) { refusal(refusals.start(found)) })
 }
 
 /// Changes the hosts of a running sandbox and waits until they hold.
@@ -212,17 +213,8 @@ pub fn allow(
   name name: String,
   allowed allowed: Option(List(String)),
 ) -> Result(Nil, Refusal) {
-  use refusal <- result.map_error(allow_hosts.handle(
-    driver,
-    name,
-    allowed,
-    looks:,
-  ))
-  case refusal {
-    allow_hosts.InvalidName -> InvalidName
-    allow_hosts.NotReady -> NotReady
-    allow_hosts.Driver(error) -> driver_refusal(error)
-  }
+  allow_hosts.handle(driver, name, allowed, looks:)
+  |> result.map_error(fn(found) { refusal(refusals.allow(found)) })
 }
 
 /// The name of the sandbox that has this address, on Kubernetes.
@@ -239,20 +231,14 @@ pub fn at(
 /// program it left behind, and its caller gets `Unavailable`. The stop only
 /// begins here: they may still write for a moment, until `state` is `Stopped`.
 pub fn stop(driver: Driver, name name: String) -> Result(Nil, Refusal) {
-  use refusal <- result.map_error(stop_sandbox.handle(driver, name))
-  case refusal {
-    stop_sandbox.InvalidName -> InvalidName
-    stop_sandbox.Driver(error) -> driver_refusal(error)
-  }
+  stop_sandbox.handle(driver, name)
+  |> result.map_error(fn(found) { refusal(refusals.stop(found)) })
 }
 
 /// Removes the files of the agent too.
 pub fn remove(driver: Driver, name name: String) -> Result(Nil, Refusal) {
-  use refusal <- result.map_error(remove_sandbox.handle(driver, name))
-  case refusal {
-    remove_sandbox.InvalidName -> InvalidName
-    remove_sandbox.Driver(error) -> driver_refusal(error)
-  }
+  remove_sandbox.handle(driver, name)
+  |> result.map_error(fn(found) { refusal(refusals.remove(found)) })
 }
 
 /// How many sandboxes are not stopped.
@@ -270,8 +256,7 @@ pub fn state(driver: Driver, name name: String) -> Result(State, Refusal) {
     Ok(domain.Changing) -> Ok(Changing)
     Ok(domain.Stopped) -> Ok(Stopped)
     Ok(domain.Broken) -> Ok(Broken)
-    Error(sandbox_state.InvalidName) -> Error(InvalidName)
-    Error(sandbox_state.Driver(error)) -> Error(driver_refusal(error))
+    Error(found) -> Error(refusal(refusals.state(found)))
   }
 }
 
@@ -299,9 +284,7 @@ pub fn run(
           },
         ),
       )
-    Error(run_command.InvalidName) -> Error(InvalidName)
-    Error(run_command.InvalidCommand(_)) -> Error(InvalidCommand)
-    Error(run_command.Driver(error)) -> Error(driver_refusal(error))
+    Error(found) -> Error(refusal(refusals.run(found)))
   }
 }
 
@@ -335,6 +318,17 @@ pub fn denials(
     Denial(sandbox:, at: denial.at, text: denial.text)
   }
   #(told, seen)
+}
+
+fn refusal(refused: refusals.Refused) -> Refusal {
+  case refused {
+    refusals.BadName -> InvalidName
+    refusals.BadCommand -> InvalidCommand
+    refusals.StillChanging -> NotReady
+    refusals.Mismatch(domain.OtherImage) -> OtherImage
+    refusals.Mismatch(domain.OtherSize) -> OtherSize
+    refusals.Broke(error) -> driver_refusal(error)
+  }
 }
 
 fn driver_refusal(error: ports.DriverError) -> Refusal {
@@ -377,8 +371,7 @@ pub fn may_reach(
   allowed: Option(List(String)),
   host: String,
 ) -> Bool {
-  domain.narrow(ceiling, allowed)
-  |> list.any(fn(one) { domain.host_name(one) == host })
+  domain.may_reach(ceiling, allowed, host)
 }
 
 /// On which nodes the pods run and how they get their image.

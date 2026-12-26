@@ -6,7 +6,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
-import sandbox/domain.{type Name, type State}
+import sandbox/domain.{type Made, type Name, type State, Made}
 import sandbox/kubernetes/api.{type Answer, type ExecFailure, type Failure}
 import sandbox/kubernetes/manifest
 import sandbox/ports.{type DriverError}
@@ -127,6 +127,31 @@ fn container() -> Decoder(Container) {
     False, True -> Ready
     False, False -> Waiting
   })
+}
+
+/// What a pod was made with, from its labels. Nothing for one that is on its
+/// way out or dead: the next start makes it anew.
+pub fn read_made(body: String) -> Result(Option(Made), json.DecodeError) {
+  let label = fn(name, next) {
+    decode.optional_field(name, None, decode.optional(decode.string), next)
+  }
+  let decoder = {
+    use made <- decode.field("metadata", {
+      use made <- decode.optional_field("labels", Made(None, None), {
+        use image <- label(domain.image_label)
+        use size <- label(domain.size_label)
+        decode.success(Made(image:, size:))
+      })
+      decode.success(made)
+    })
+    decode.success(made)
+  }
+  use pod <- result.try(read_pod(body))
+  use made <- result.map(json.parse(body, decoder))
+  case pod.deletion, pod_state(pod) == domain.Broken {
+    NotDeleted, False -> Some(made)
+    NotDeleted, True | Deleting, _ -> None
+  }
 }
 
 /// The agents of the listed pods, without those that are on their way out.
