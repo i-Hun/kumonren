@@ -46,6 +46,21 @@ pub type Refusal {
   NeitherRevision(newer: Problem, older: Problem)
 }
 
+/// Whether the server turned away whoever asked, in either revision that was
+/// tried last.
+pub fn wants_a_key(refusal: Refusal) -> Bool {
+  let turned_away = fn(problem) {
+    case problem {
+      KeyRefused(..) -> True
+      NoAnswer(_) | EndlessList | NotMcp(..) -> False
+    }
+  }
+  case refusal {
+    Closed(problem) -> turned_away(problem)
+    NeitherRevision(older:, ..) -> turned_away(older)
+  }
+}
+
 /// What to tell the person who asked for the tools.
 pub fn refusal_to_string(refusal: Refusal) -> String {
   case refusal {

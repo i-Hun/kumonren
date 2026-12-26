@@ -90,8 +90,8 @@ hub server list
 
 - `PERSON_ID`: `local` without company sign-in, else an id from `hub people`. `SCOPE`: `company`, `team/NAME` or `personal/PERSON_ID`.
 - One key for everybody: `hub server key PERSON_ID SCOPE NAME HEADER /dev/stdin`. A server that wants a key to be read too: `hub server read URL HEADER FILE`.
-- Each person with their own account: [ADR-0063](../adr/0063-keys-of-persons.md) and [ADR-0075](../adr/0075-one-sign-in-connects-every-account.md). GitHub: [ADR-0088](../adr/0088-servers-as-they-are.md). Airflow: `mcp.airflow` in [values.yaml](../../deploy/helm/kumonren/values.yaml).
-- A server with a private authority's certificate cannot be called yet.
+- Each person with their own account: found from the address ([ADR-0108](../adr/0108-sign-in-found-from-the-address.md)), or [ADR-0063](../adr/0063-keys-of-persons.md) and [ADR-0075](../adr/0075-one-sign-in-connects-every-account.md). GitHub: [ADR-0088](../adr/0088-servers-as-they-are.md). Airflow: `mcp.airflow` in [values.yaml](../../deploy/helm/kumonren/values.yaml).
+- A server with a private authority's certificate cannot be called.
 - Web search on one computer: `./deploy/compose/web.sh on` ([ADR-0061](../adr/0061-web-search.md)).
 
 **What agents ask before they do.** By default nothing: they change, send and delete without asking. `KUMONREN_AUTONOMY` (`hub.autonomy`) set to `reversible` or `read` makes them ask ([ADR-0079](../adr/0079-autonomy.md)). Think about it for an agent that reads what strangers write.
@@ -113,7 +113,7 @@ kubectl --namespace kumonren logs deployment/kumonren-egress          # Kubernet
 
 ## Limits and spend
 
-Amounts are microdollars: 1000000 is one dollar. Person and team limits may be [daily or monthly](../adr/0108-limits-of-a-day-and-a-month.md) (UTC). **Installation budgets never reset.**
+Amounts are microdollars: 1000000 is one dollar. Limits can reset [daily, monthly](../adr/0109-limits-of-a-day-and-a-month.md) (UTC); **installation budgets never.**
 
 | Setting | Limits |
 |---|---|
@@ -126,7 +126,7 @@ The page **Spend** shows spend and changes limits ([who may](../adr/0105-who-see
 ```sh
 hub spend                            # by person, team, key and model
 hub spend turns
-hub limit person PERSON_ID 5000000   # never starts over; `none` removes it
+hub limit person PERSON_ID 5000000   # never resets; `none` removes
 hub limit team TEAM 20000000 month   # or `day`
 hub limits
 ```
