@@ -62,8 +62,8 @@ pub type NotSilent {
   LauncherFailed(launcher.Failure)
 }
 
-/// After `Ok` no command of the turn runs, and none will. Only stop the whole
-/// sandbox if a command may still run. The hub serializes turns that share it.
+/// After `Ok` no command or background process of the turn runs, and none will. Only stop the whole
+/// sandbox if something may still run. The hub serializes turns that share it.
 pub fn silence(
   launcher: Launcher,
   door: Commands,

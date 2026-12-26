@@ -14,6 +14,7 @@ import hub/company_people
 import hub/context.{type Context}
 import hub/openapi.{type Operation, Operation}
 import hub/openapi_account_calls
+import hub/openapi_agent_calls
 import hub/openapi_audit_calls
 import hub/openapi_board_calls
 import hub/openapi_broken as broken
@@ -152,6 +153,8 @@ fn other_operation(of: Operation) -> Nil {
     | Put, "/api/v1/sessions/{name}/title"
     -> openapi_conversation_calls.personal(of, foreign)
     _, "/api/v1/agents" -> openapi_browser_session_calls.agents(of)
+    Get, "/api/v1/written-agents" | Get, "/api/v1/agent-parts" ->
+      openapi_agent_calls.agent_operation(of)
     Post, "/api/v1/dictation" -> openapi_dictation_calls.dictation_operation(of)
     Get, "/api/v1/audit" -> openapi_audit_calls.audit_operation(of)
     Post, "/api/v1/sessions/{name}/messages" -> send_message(of)

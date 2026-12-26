@@ -9,6 +9,7 @@
 //// comes in as quoted positional arguments and is never a part of a script.
 
 import agent_loop/sandbox_tools/domain.{type Request}
+import agent_loop/sandbox_tools/processes
 import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
@@ -113,7 +114,34 @@ pub fn command(request: Request, bytes bytes: Int) -> #(String, Int) {
       file_seconds,
     )
     domain.Bash(command:, seconds:) -> #(command, seconds)
+    domain.Start(command:) -> #(
+      with_arguments(processes.script(processes.Begin), [
+        command,
+        int.to_string(processes.running_limit),
+        int.to_string(processes.segment_bytes),
+        processes.supervisor_script(),
+      ]),
+      file_seconds,
+    )
+    domain.Processes -> #(processes.script(processes.List), file_seconds)
+    domain.Output(id:) -> #(on_process(processes.Read, id, []), file_seconds)
+    domain.Kill(id:) -> #(on_process(processes.Stop, id, []), file_seconds)
+    domain.Await(id:, seconds:) -> #(
+      on_process(processes.Wait, id, [int.to_string(seconds)]),
+      seconds + wait_spare_seconds,
+    )
   }
+}
+
+/// For the reading after a wait.
+const wait_spare_seconds = 10
+
+fn on_process(script: processes.Script, id: Int, more: List(String)) -> String {
+  with_arguments(processes.script(script), [
+    int.to_string(id),
+    int.to_string(processes.reading_bytes),
+    ..more
+  ])
 }
 
 /// A script with quoted positional arguments.

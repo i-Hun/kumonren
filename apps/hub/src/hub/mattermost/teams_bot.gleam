@@ -31,7 +31,8 @@ pub fn intake(db: pog.Connection, chat: Settings) -> Option(Intake) {
     settings.Mattermost(..)
     | settings.Slack(..)
     | settings.Telegram(..)
-    | settings.Discord(..) -> None
+    | settings.Discord(..)
+    | settings.WhatsApp(..) -> None
   }
 }
 

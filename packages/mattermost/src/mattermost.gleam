@@ -1,6 +1,6 @@
 //// A chat as a surface of the personal agent, Mattermost, Slack, Telegram,
-//// Discord or Microsoft Teams: its API, the links of accounts to people and the
-//// posts that were handled. The words of Mattermost name the parts for all.
+//// Discord, Microsoft Teams or WhatsApp: its API, the links to people and the
+//// handled posts. The words of Mattermost name the parts for all.
 
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -25,6 +25,10 @@ import mattermost/teams/web as teams_web
 import mattermost/telegram/receive as telegram_receive
 import mattermost/telegram/web as telegram_web
 import mattermost/text
+import mattermost/whatsapp/chats
+import mattermost/whatsapp/receive as whatsapp_receive
+import mattermost/whatsapp/send as whatsapp_send
+import mattermost/whatsapp/web as whatsapp_web
 import mattermost/words
 import pog
 
@@ -98,27 +102,15 @@ pub fn issue_code_for(
   accounts.issue(store, person_id, ttl_seconds)
 }
 
-/// The person that the account belongs to now, `None` for a wrong or old code.
-pub fn link(
-  store: Store,
-  code: String,
-  user_id: String,
-) -> Result(Option(String), Failure) {
-  accounts.link(store, code, user_id)
-}
+/// The person that the account belongs to now, `None` for a wrong or old code:
+/// code and account.
+pub const link = store.link
 
 /// `None` for an account that nobody linked.
-pub fn person_of(
-  store: Store,
-  user_id: String,
-) -> Result(Option(String), Failure) {
-  store.person_of(user_id)
-}
+pub const person_of = store.person_of
 
 /// Also drops the open code of the person.
-pub fn unlink(store: Store, person_id: String) -> Result(Nil, Failure) {
-  store.unlink(person_id)
-}
+pub const unlink = store.unlink
 
 /// Whether the post was seen before, with or without a result.
 pub const is_handled = store.is_handled
@@ -199,9 +191,7 @@ pub fn restored(
 /// The floor of the last restore in milliseconds, 0 without one. A post written
 /// more than the overlap before it must not be read, also when it was edited
 /// since.
-pub fn floor(store: Store) -> Result(Int, Failure) {
-  store.floor()
-}
+pub const floor = store.floor
 
 /// What a person asks for in a direct message.
 pub type Command {
@@ -216,22 +206,7 @@ pub type Command {
 
 /// A command is its word and a code, or `stop`, and nothing else.
 pub fn command(text: String) -> Command {
-  case words.of(text) {
-    [word, code] ->
-      case string.lowercase(word) {
-        "link" -> Link(code)
-        "approve" -> Approve(code)
-        "deny" -> Deny(code)
-        _ -> Message
-      }
-    [word] ->
-      case string.lowercase(word) {
-        "stop" -> Stop
-        "/start" -> Start
-        _ -> Message
-      }
-    _ -> Message
-  }
+  words.command(text, Link, Approve, Deny, Stop, Start, Message)
 }
 
 /// The channel is not a direct one of the bot with another account.
@@ -284,16 +259,17 @@ pub type ApiFailure =
 /// The server answered with this status, which is not 2xx.
 pub const refused = rest.Refused
 
+/// Nothing goes out until the account writes again.
+pub const outside_window = rest.OutsideWindow
+
+/// The file is larger than the bot takes.
+pub const over_limit = rest.OverLimit
+
 /// Why, in words for the log.
 pub const api_failure_to_string = rest.failure_to_string
 
 /// The direct channel behind `<channel>:<thread>`, the id of a thread.
-pub fn direct(channel_id: String) -> String {
-  case string.split_once(channel_id, ":") {
-    Ok(#(channel, _)) -> channel
-    Error(Nil) -> channel_id
-  }
-}
+pub const direct = words.direct
 
 /// An uploaded file: its id on the chat, or the file itself, for a chat that
 /// takes a file only with the message that shows it.
@@ -455,18 +431,9 @@ pub const discord_catch_up = since_restore.discord_catch_up
 pub type NotPolled =
   telegram_receive.NotPolled
 
-/// Waits up to `wait_seconds` for what was written from the update `offset` on
-/// and keeps it. The answer is the offset of the next call, which confirms all
-/// before it to Telegram.
-pub fn telegram_poll(
-  db: pog.Connection,
-  api api: String,
-  token token: String,
-  offset offset: Int,
-  wait_seconds wait_seconds: Int,
-) -> Result(Int, NotPolled) {
-  since_restore.telegram_poll(db, api, token, offset, wait_seconds)
-}
+/// Keeps what was written from `offset` on, waiting up to `wait_seconds`. The
+/// answer is the offset of the next call, which confirms all before it.
+pub const telegram_poll = since_restore.telegram_poll
 
 /// An application of Teams: its id, its secret and the id of its tenant.
 pub type TeamsBot =
@@ -526,6 +493,43 @@ pub const teams_answer = teams_receive.answer
 /// Checks a call of the Bot Connector and keeps what a person wrote.
 pub const teams_receive = teams_receive.receive
 
+/// Where the bot of WhatsApp calls, its access token, the id of its number and
+/// the name and language of an approved template.
+pub const whatsapp_cloud = whatsapp_web.Cloud
+
+/// The bot against the addresses of Meta.
+pub const whatsapp_of_meta = whatsapp_web.of_meta
+
+/// The bot of WhatsApp. It reads what `whatsapp_receive` kept.
+pub fn whatsapp(db: pog.Connection, cloud: whatsapp_web.Cloud) -> Api {
+  delivering(
+    db,
+    surface.WhatsApp,
+    me: "whatsapp",
+    send: one_by_one(
+      whatsapp_send.text(db, cloud),
+      whatsapp_send.file(db, cloud),
+    ),
+    file: whatsapp_web.file(cloud, _),
+    upload: fn(_, name, content) {
+      whatsapp_web.takes(name, content) |> result.replace(Held(name:, content:))
+    },
+  )
+}
+
+/// Whether the call of the webhook carries the signature of the app.
+pub const whatsapp_signed = whatsapp_receive.signed
+
+/// Keeps what a call of the webhook says of the number with this id.
+pub const whatsapp_receive = since_restore.whatsapp_receive
+
+/// What did not arrive on WhatsApp: `why` is `reply_window` or `refused:<code>`.
+pub type NotSent =
+  chats.Held
+
+/// `None` while everything arrived at the account of this person.
+pub const whatsapp_not_sent = chats.of_person
+
 /// A chat that delivers what people write. It is read from the database.
 fn delivering(
   db: pog.Connection,
@@ -578,9 +582,7 @@ pub fn slack_open(token: String) -> Result(String, ApiFailure) {
 }
 
 /// `slack_open` against another address, for a stand-in of Slack in tests.
-pub fn slack_open_at(api: String, token: String) -> Result(String, ApiFailure) {
-  slack_web.open(slack_web.Hosts(api:, files: api), token)
-}
+pub const slack_open_at = slack_web.open_at
 
 /// What to do with a frame of the websocket: what to send back, so that Slack
 /// does not send it again, and whether the connection is at its end.
@@ -592,9 +594,4 @@ pub type NotHeard =
   receive.NotHeard
 
 /// Keeps the message of a frame before it says that it has it.
-pub fn slack_receive(
-  db: pog.Connection,
-  frame: String,
-) -> Result(Heard, NotHeard) {
-  receive.receive(db, frame)
-}
+pub const slack_receive = receive.receive

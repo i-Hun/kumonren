@@ -20,25 +20,31 @@ import gleam/string
 import gleam/time/calendar
 import gleam/time/timestamp
 import hub/context.{type Context, type Owned}
+import hub/conversation_activity
 import hub/person_answers
 import hub/record
 import hub/reply
 import people.{type Person}
 import pog
 import rights
+import session_activity
 import sessions
 import storage
 import wisp.{type Request, type Response}
 
 const page_size = 50
 
+/// The most conversations with a running turn that the first page adds.
+const active_limit = 100
+
 /// How often a page is read again because a colleague came in between.
 const page_tries = 5
 
 /// One page. `next` is the time and the session of its last entry, when there
-/// are more.
+/// are more. The first page also has the conversations with a running turn,
+/// wherever they are by time.
 type Page {
-  Page(entries: List(Entry), next: Option(#(Int, String)))
+  Page(entries: List(Entry), active: List(Entry), next: Option(#(Int, String)))
 }
 
 type Entry {
@@ -65,8 +71,8 @@ pub fn index(
   let cursor = wisp.get_query(request) |> list.key_find("cursor")
   case result.map(cursor, read_cursor) {
     Ok(None) -> reply.problem("invalid_cursor", 422)
-    Ok(Some(after)) -> page(context, person, Some(after)) |> answer
-    Error(Nil) -> page(context, person, None) |> answer
+    Ok(Some(after)) -> page(context, person, Some(after)) |> answer(context)
+    Error(Nil) -> page(context, person, None) |> answer(context)
   }
 }
 
@@ -110,7 +116,7 @@ fn page_of_person(
     list.filter(rows, may_use(_, scopes))
     |> list.map(fn(owned) { #(owned.0, owned) })
     |> dict.from_list
-  use found <- result.map(
+  use found <- result.try(
     sessions.conversations.page_of(
       context.db,
       dict.keys(mine),
@@ -119,12 +125,23 @@ fn page_of_person(
     )
     |> result.map_error(Storage),
   )
-  let entries =
-    list.filter_map(found.entries, fn(entry) {
+  use active <- result.map(case after {
+    Some(_) -> Ok([])
+    None ->
+      sessions.conversations.running_of(
+        context.db,
+        dict.keys(mine),
+        active_limit,
+      )
+      |> result.map_error(Storage)
+  })
+  let named = fn(entries: List(session_activity.Listed)) {
+    list.filter_map(entries, fn(entry) {
       use #(id, name, team) <- result.map(dict.get(mine, entry.session_id))
       Entry(id, name, team, entry.title, entry.last_message_micros)
     })
-  Page(entries, found.next)
+  }
+  Page(named(found.entries), named(active), found.next)
 }
 
 /// The local user has every session that `rights` gives to nobody, and calls it
@@ -149,10 +166,16 @@ fn page_of_local(
     sessions.conversations.page_except(context.db, hidden, after, page_size)
     |> result.map_error(Storage),
   )
+  use active <- result.try(case after {
+    Some(_) -> Ok([])
+    None ->
+      sessions.conversations.running_except(context.db, hidden, active_limit)
+      |> result.map_error(Storage)
+  })
   use now <- result.try(owners(context))
   let by_id = list.map(now, fn(row) { #(row.1.0, row) }) |> dict.from_list
-  let entries =
-    list.try_map(found.entries, fn(entry) {
+  let shown = fn(entries: List(session_activity.Listed)) {
+    list.try_map(entries, fn(entry) {
       let id = entry.session_id
       let named = fn(name, team) {
         Ok(Entry(id, name, team, entry.title, entry.last_message_micros))
@@ -167,9 +190,11 @@ fn page_of_local(
           }
       }
     })
-  case entries {
-    Ok(entries) -> Ok(Page(entries, found.next))
-    Error(Nil) -> page_of_local(context, scopes, after, now, tries - 1)
+  }
+  case shown(found.entries), shown(active) {
+    Ok(entries), Ok(active) -> Ok(Page(entries, active, found.next))
+    Error(Nil), _ | _, Error(Nil) ->
+      page_of_local(context, scopes, after, now, tries - 1)
   }
 }
 
@@ -198,16 +223,39 @@ fn cursor(position: #(Int, String)) -> String {
   bit_array.base64_url_encode(<<text:utf8>>, False)
 }
 
-fn answer(found: Result(Page, Stop)) -> Response {
-  case found {
-    Ok(Page(entries:, next:)) ->
+fn answer(found: Result(Page, Stop), context: Context) -> Response {
+  let described = {
+    use page <- result.try(found)
+    let ids =
+      list.append(page.entries, page.active)
+      |> list.map(fn(entry) { entry.session_id })
+      |> list.unique
+    conversation_activity.of(context, ids)
+    |> result.map(fn(activities) { #(page, activities) })
+    |> result.map_error(Storage)
+  }
+  case described {
+    Ok(#(Page(entries:, active:, next:), activities)) -> {
+      // Each entry is one of the ids that were asked for.
+      let described = fn(entry: Entry) {
+        dict.get(activities, entry.session_id)
+        |> result.map(entry_json(entry, _))
+        |> option.from_result
+      }
+      let listed = fn(entries) {
+        list.map(entries, described)
+        |> option.values
+        |> json.preprocessed_array
+      }
       reply.ok(
         [
-          #("sessions", json.array(entries, entry_json)),
+          #("sessions", listed(entries)),
+          #("active", listed(active)),
           #("next_cursor", json.nullable(option.map(next, cursor), json.string)),
         ],
         200,
       )
+    }
     Error(Rights(refusal)) -> {
       person_answers.log_rights(refusal)
       case refusal == rights.TryAgain {
@@ -219,14 +267,14 @@ fn answer(found: Result(Page, Stop)) -> Response {
   }
 }
 
-fn entry_json(entry: Entry) -> Json {
+fn entry_json(entry: Entry, activity: conversation_activity.Activity) -> Json {
   let team = option.map(entry.team, string.replace(_, "team/", ""))
   let time =
     timestamp.from_unix_seconds_and_nanoseconds(
       seconds: entry.micros / 1_000_000,
       nanoseconds: entry.micros % 1_000_000 * 1000,
     )
-  json.object([
+  let fields = [
     #("name", json.string(entry.name)),
     #("team", json.nullable(team, json.string)),
     #("title", json.string(entry.title)),
@@ -234,7 +282,8 @@ fn entry_json(entry: Entry) -> Json {
       "last_message_at",
       json.string(timestamp.to_rfc3339(time, calendar.utc_offset)),
     ),
-  ])
+  ]
+  json.object(list.append(fields, conversation_activity.fields(activity)))
 }
 
 /// `find` gives the session of the person. The body is checked before it, so

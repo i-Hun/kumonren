@@ -1,5 +1,10 @@
 <script setup lang="ts">
+// The same page shows a skill and an agent, which is kept like one.
+definePageMeta({ alias: '/agents/:name' })
+
 const route = useRoute()
+const agent = route.path.startsWith('/agents/')
+const page = agent ? agentPage : skillPage
 const name = String(route.params.name)
 const scope = String(route.query.scope ?? '')
 
@@ -68,7 +73,7 @@ useWhenSignedIn(() => {
 
 <template>
   <ScrollPage :title="name">
-    <p class="text-sm text-muted">{{ scope }}</p>
+    <p class="text-sm text-muted">{{ agent ? `Agent, ${scope}` : scope }}</p>
     <ErrorNote v-if="problem" :text="problem" />
     <PageSection v-if="inUse" :title="`In use: version ${inUse.version}`">
       <p class="max-w-prose">{{ inUse.description }}</p>
@@ -90,9 +95,7 @@ useWhenSignedIn(() => {
           :key="v.version"
           class="flex items-center gap-2 py-2 text-sm"
         >
-          <ULink :to="skillPage(scope, name, `/versions/${v.version}`)">
-            Version {{ v.version }}
-          </ULink>
+          <ULink :to="page(scope, name, `/versions/${v.version}`)"> Version {{ v.version }} </ULink>
           <UBadge>{{ stateWords(v.state) }}</UBadge>
           <UBadge v-if="v.version === history.in_use">in use</UBadge>
           <UButton
@@ -107,7 +110,7 @@ useWhenSignedIn(() => {
           </UButton>
         </li>
       </ul>
-      <UButton v-if="!open" :to="skillPage(scope, name, `/versions/${next}`)">
+      <UButton v-if="!open" :to="page(scope, name, `/versions/${next}`)">
         Write version {{ next }}
       </UButton>
     </PageSection>

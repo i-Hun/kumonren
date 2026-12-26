@@ -11,6 +11,7 @@ import engine/personal_script
 import engine/sandbox as runtime
 import engine/turn
 import gleam/erlang/process.{type Subject}
+import gleam/json
 import gleam/list
 import gleam/string
 
@@ -88,6 +89,29 @@ pub fn a_stop_without_a_command_leaves_the_sandbox_alone_test() -> Nil {
     == #(turn.Stopped, [
       "model-1", "started", "not running: work", "start", "stopped",
     ])
+}
+
+pub fn a_stop_ends_a_background_process_test() -> Nil {
+  let seen = process.new_subject()
+  let fake = sandbox(launcher.Running, seen)
+  let model = fn(call: Call) {
+    case call.key {
+      "model-1" ->
+        personal_script.asks_with("bash", [
+          #("command", json.string("serve")),
+          #("background", json.bool(True)),
+        ])
+      _ -> personal_script.for_a_minute()
+    }
+  }
+  let send =
+    personal_script.hub(seen, model:, renew: fn() {
+      personal_script.turn_stopped
+    })
+  assert personal_script.run(send, fake.launcher) == turn.Stopped
+  let assert ["model-1", "started", _, "model-2", ..after] =
+    personal_script.received(seen)
+  assert after == ["stop", "state", "state", "stopped"]
 }
 
 /// The answer of the launcher was lost, so the command may still run.

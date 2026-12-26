@@ -2,6 +2,7 @@
 //// on it. Of a link code the tables hold only the digest.
 
 import gleam/option.{type Option, None}
+import mattermost/accounts/handler
 import mattermost/accounts/postgres as accounts
 import mattermost/hold/postgres as holds
 import mattermost/ports
@@ -33,6 +34,32 @@ pub fn postgres(db: pog.Connection) -> ports.Store {
     held: holds.held(db, _),
     release: holds.release(db, _),
   )
+}
+
+pub fn link(
+  store: ports.Store,
+  code: String,
+  user_id: String,
+) -> Result(Option(String), ports.Failure) {
+  handler.link(store, code, user_id)
+}
+
+pub fn person_of(
+  store: ports.Store,
+  user_id: String,
+) -> Result(Option(String), ports.Failure) {
+  store.person_of(user_id)
+}
+
+pub fn unlink(
+  store: ports.Store,
+  person_id: String,
+) -> Result(Nil, ports.Failure) {
+  store.unlink(person_id)
+}
+
+pub fn floor(store: ports.Store) -> Result(Int, ports.Failure) {
+  store.floor()
 }
 
 pub fn is_handled(

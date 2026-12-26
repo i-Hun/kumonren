@@ -43,7 +43,8 @@ fn resume_with(
     |> change
   let provider = fake.provider(calls, answer)
   let wait = fn() { process.send(calls, "wait") }
-  let outcome = handler.handle(store, Some(provider), secret, wait, 2)
+  let outcome =
+    handler.handle(store, Some(provider), secret, wait, 2, unattended: False)
   #(outcome, fake.calls(calls))
 }
 
@@ -93,7 +94,7 @@ pub fn without_a_provider_only_the_local_user_has_sessions_test() -> Nil {
   let local = domain.Person("local", "local", "local", "Local user")
   let resume = fn(session) {
     ports.Store(..fake.store(calls), read_session: fn(_) { Ok(Some(session)) })
-    |> handler.handle(None, secret, fn() { Nil }, 0)
+    |> handler.handle(None, secret, fn() { Nil }, 0, unattended: False)
   }
   let session = session(secret)
   // A long time after the sign-in nobody asks a provider.
@@ -110,7 +111,7 @@ pub fn the_provider_confirms_every_quarter_of_an_hour_test() -> Nil {
     Ok(ports.Confirmed("subject-1", "Ada L.", refresh_token: Some("refresh-2")))
   let #(outcome, calls) =
     resume_with(secret, Some(stale), answer, fn(store) {
-      ports.Store(..store, confirm: fn(session, name) {
+      ports.Store(..store, confirm: fn(session, name, _) {
         process.send(kept, #(session, name))
         Ok(ports.Kept)
       })
@@ -127,7 +128,7 @@ pub fn a_provider_without_a_new_token_keeps_the_old_one_test() -> Nil {
   let stale = Session(..session(secret), unconfirmed: domain.confirm_limit)
   let #(outcome, _) =
     resume_with(secret, Some(stale), Ok(fake.confirmed(None)), fn(store) {
-      ports.Store(..store, confirm: fn(session: ports.NewSession, _) {
+      ports.Store(..store, confirm: fn(session: ports.NewSession, _, _) {
         let assert Some(sealed) = session.refresh_token
         assert secret.unseal(secret, sealed) == Ok("refresh-1")
         Ok(ports.Kept)
@@ -174,7 +175,7 @@ pub fn a_session_that_ended_meanwhile_stays_ended_test() -> Nil {
   let secret = secret.new()
   let stale = Session(..session(secret), unconfirmed: domain.confirm_limit)
   let gone = fn(store) {
-    ports.Store(..store, confirm: fn(_, _) { Ok(ports.SessionGone) })
+    ports.Store(..store, confirm: fn(_, _, _) { Ok(ports.SessionGone) })
   }
   let #(outcome, _) =
     resume_with(secret, Some(stale), Ok(fake.confirmed(None)), gone)
@@ -188,4 +189,47 @@ pub fn no_answer_of_the_database_gives_no_access_test() -> Nil {
   }
   assert resume_with(secret, None, unused, down)
     == #(Error(handler.TryAgain("database")), [])
+}
+
+/// A request that no person caused does not keep an idle session.
+pub fn an_unattended_request_does_not_count_as_seen_test() -> Nil {
+  let calls = process.new_subject()
+  let secret = secret.new()
+  let idle = Session(..session(secret), idle: domain.idle_limit - 1)
+  let store =
+    ports.Store(..fake.store(calls), read_session: fn(_) { Ok(Some(idle)) })
+  assert handler.handle(store, None, secret, fn() { Nil }, 0, unattended: True)
+    == Error(handler.NotSignedIn)
+  let local = domain.Person("local", "local", "local", "Local user")
+  let store =
+    ports.Store(..store, read_session: fn(_) {
+      Ok(Some(Session(..idle, person: local)))
+    })
+  let _ = fake.calls(calls)
+  assert handler.handle(store, None, secret, fn() { Nil }, 0, unattended: True)
+    == Ok(local)
+  assert fake.calls(calls) == []
+}
+
+pub fn an_unattended_confirmation_keeps_when_the_person_was_seen_test() -> Nil {
+  let secret = secret.new()
+  let stale = Session(..session(secret), unconfirmed: domain.confirm_limit)
+  let kept = process.new_subject()
+  let store =
+    ports.Store(
+      ..fake.store(process.new_subject()),
+      read_session: fn(_) { Ok(Some(stale)) },
+      confirm: fn(_, _, unattended) {
+        process.send(kept, unattended)
+        Ok(ports.Kept)
+      },
+    )
+  let provider = fake.provider(process.new_subject(), Ok(fake.confirmed(None)))
+  let resume = fn(unattended) {
+    handler.handle(store, Some(provider), secret, fn() { Nil }, 0, unattended:)
+  }
+  assert resume(True) == Ok(fake.person)
+  assert process.receive(kept, 0) == Ok(True)
+  assert resume(False) == Ok(fake.person)
+  assert process.receive(kept, 0) == Ok(False)
 }

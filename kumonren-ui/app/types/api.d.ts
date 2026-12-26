@@ -18,7 +18,10 @@ export interface paths {
                     /** @description The next_cursor of the page before. Without it the first page. */
                     cursor?: string;
                 };
-                header?: never;
+                header?: {
+                    /** @description The request was not caused by the person, as of a list that a timer reads. It is answered as usual but does not count against the idle limit of the session. */
+                    "x-unattended"?: "1";
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -32,6 +35,8 @@ export interface paths {
                     content: {
                         "application/json": {
                             sessions: components["schemas"]["Conversation"][];
+                            /** @description Those with a running turn, at most 100, newest first, wherever they are by time; they may be in sessions too. Empty on a later page. */
+                            active: components["schemas"]["Conversation"][];
                             /** @description Null on the last page. The text has no meaning for the reader. */
                             next_cursor: string | null;
                         };
@@ -636,7 +641,7 @@ export interface paths {
                              * @enum {string}
                              */
                             autonomy: "full" | "reversible" | "read";
-                            /** @description A Mattermost, Slack, Telegram, Discord or Microsoft Teams account can be linked. */
+                            /** @description A Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp account can be linked. */
                             mattermost: boolean;
                             /** @description The name of the chat whose account can be linked; absent without a chat bot. */
                             chat?: string;
@@ -3199,7 +3204,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A code that links the Mattermost, Slack, Telegram, Discord or Microsoft Teams account of whoever sends it to the bot within 10 minutes. 404 without a chat bot. */
+        /** A code that links the Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp account of whoever sends it to the bot within 10 minutes. 404 without a chat bot. */
         post: {
             parameters: {
                 query?: never;
@@ -3246,10 +3251,47 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** What did not reach the WhatsApp account of the caller: it waits for them to write (reply_window), or WhatsApp refused it (refused:<code>). Null when everything arrived, and for the other chats. 404 without a chat bot. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The state. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            not_sent: {
+                                why: string;
+                                /** Format: date-time */
+                                since: string;
+                                conversation: string | null;
+                            } | null;
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description No chat bot is configured. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
         put?: never;
         post?: never;
-        /** Unlink the Mattermost, Slack, Telegram, Discord or Microsoft Teams account. 404 without a chat bot. */
+        /** Unlink the Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp account. 404 without a chat bot. */
         delete: {
             parameters: {
                 query?: never;
@@ -5761,6 +5803,142 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/written-agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The agents that people wrote and that the person may choose for a new conversation: with their own agent, or with the one of the team that the query names. */
+        get: {
+            parameters: {
+                query?: {
+                    team?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The agents. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            agents: components["schemas"]["WrittenAgent"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description unknown_team */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_team";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent-parts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What an agent of a scope can name in tools and skills, for whoever writes there. It gives no right: a turn gets what the agent names and its person may use. */
+        get: {
+            parameters: {
+                query: {
+                    /** @description Owner of the skill: personal/<person>, team/<name> or company. One that the person may not use is answered 404 like an unknown skill. */
+                    scope: components["parameters"]["Scope"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The tools and skills. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            tools: components["schemas"]["AgentPart"][];
+                            skills: components["schemas"]["AgentPart"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden";
+                        };
+                    };
+                };
+                /** @description unknown_scope */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_scope";
+                        };
+                    };
+                };
+                /** @description missing_scope */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "missing_scope";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/skills": {
         parameters: {
             query?: never;
@@ -5794,6 +5972,8 @@ export interface paths {
                                 version: number;
                                 /** @enum {string} */
                                 state: "draft" | "in_review" | "published" | "rejected";
+                                /** @description The newest version is meant as an agent, also when it does not pass the check yet. */
+                                agent: boolean;
                             }[];
                         };
                     };
@@ -7180,6 +7360,26 @@ export interface components {
             title: string;
             /** @description RFC 3339, UTC. */
             last_message_at: string;
+            /** @description scope/name of the chosen agent, null for the agent that everybody has. */
+            agent: string | null;
+            /**
+             * @description Of the running turn, else of the latest one. waiting: the person has to answer.
+             * @enum {string}
+             */
+            state: "waiting" | "working" | "failed" | "idle";
+            /** @description Only for waiting and working. */
+            step: components["schemas"]["ConversationStep"] | null;
+            cost: components["schemas"]["Cost"];
+            /** @description An end of a turn, an approval or a question that the person has not read yet. */
+            unread: boolean;
+        };
+        ConversationStep: {
+            /** @enum {string} */
+            kind: "approval" | "question" | "tool" | "model" | "paused" | "stopping";
+            /** @description Of an approval and of a tool call. */
+            tool: string | null;
+            /** @description Of a question, at most 200 characters. */
+            text: string | null;
         };
         Question: {
             id: string;
@@ -7293,6 +7493,13 @@ export interface components {
             assignment: number;
             /** @description The number of the latest attempt. */
             revision: number;
+            /** @description In the board list and the read of one task: the agent of the task waits for an approval or an answer. */
+            waits_for_person?: boolean;
+            /**
+             * @description With waits_for_person: what the agent asks.
+             * @enum {string|null}
+             */
+            asks?: "approval" | "question" | null;
             waits_for: string[];
             block: {
                 /** @enum {string} */
@@ -7311,6 +7518,13 @@ export interface components {
             assignment: number;
             /** @description The number of the latest attempt. */
             revision: number;
+            /** @description In the board list and the read of one task: the agent of the task waits for an approval or an answer. */
+            waits_for_person?: boolean;
+            /**
+             * @description With waits_for_person: what the agent asks.
+             * @enum {string|null}
+             */
+            asks?: "approval" | "question" | null;
             waits_for: string[];
             block: {
                 /** @enum {string} */
@@ -7504,6 +7718,18 @@ export interface components {
             }[];
             imported_by: string;
             imported_at: string;
+        };
+        WrittenAgent: {
+            /** @description As a message names it: scope/name. */
+            agent: string;
+            name: string;
+            scope: string;
+            description: string;
+        };
+        AgentPart: {
+            /** @description As AGENT.md names it. */
+            name: string;
+            description: string;
         };
         SkillInUse: {
             scope: string;

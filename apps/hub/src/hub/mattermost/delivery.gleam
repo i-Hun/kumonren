@@ -141,9 +141,14 @@ fn send(
   message: Message,
   text: String,
 ) -> Result(Nil, log.Postponed) {
-  bot.api.send(message.channel_id, text, [])
-  |> result.map_error(mattermost.api_failure_to_string)
-  |> log.failed("a result")
+  case bot.api.send(message.channel_id, text, []) {
+    // It goes out when the account writes, so there is nothing to log.
+    Error(failure) if failure == mattermost.outside_window -> Error(log.Waiting)
+    sent ->
+      sent
+      |> result.map_error(mattermost.api_failure_to_string)
+      |> log.failed("a result")
+  }
 }
 
 /// One post for each question of the turn: to allow a call, or to choose.

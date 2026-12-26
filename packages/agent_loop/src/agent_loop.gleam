@@ -148,8 +148,7 @@ pub fn summarize(
   prepare_request.Summarize(through:, source:, tokens:, bytes:)
 }
 
-/// The messages of the next model request. The older steps are retold and
-/// recorded first when the working copy does not fit.
+/// The next model request. Older steps are retold first if they do not fit.
 pub fn prepare_request(
   prepare prepare: fn() -> Result(Prepared, PortError),
   summarize summarize: fn(Int, List(Message)) -> Result(String, PortError),
@@ -434,6 +433,9 @@ pub const sandbox_outcome_unknown = turn.uncertain
 /// The tools that read, search, write, edit and run commands.
 /// `run_sandbox_tool` runs their calls.
 pub const sandbox_tools = sandbox_handler.tools
+
+/// Whether the call asks to start a background process.
+pub const starts_process = sandbox_handler.starts_process
 
 /// `run` runs the text of a command in the sandbox for so many seconds.
 pub fn run_sandbox_tool(

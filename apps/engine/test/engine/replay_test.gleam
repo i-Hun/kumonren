@@ -108,7 +108,7 @@ pub fn opening_saves_only_the_model_profile_limits_and_tools_test() -> Nil {
         tool.description,
         json.to_string(tool.parameters),
         list.contains(
-          ["write", "edit", "bash", "get_file", "send_file", "tasks"],
+          ["write", "edit", "bash", "process", "get_file", "send_file", "tasks"],
           tool.name,
         ),
       )

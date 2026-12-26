@@ -103,7 +103,12 @@ fn person(ctx: Context, session: String) -> String {
   let assert Ok(bits) = bit_array.base64_decode(value)
   let assert Ok(secret) = bit_array.to_string(bits)
   let assert Ok(visit) =
-    people.resume_session(ctx.people, ctx.company, cookie: secret)
+    people.resume_session(
+      ctx.people,
+      ctx.company,
+      cookie: secret,
+      unattended: False,
+    )
   visit.person.id
 }
 

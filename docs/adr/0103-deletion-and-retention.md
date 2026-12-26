@@ -8,7 +8,7 @@ A company has to answer a deletion request and should not keep texts for ever. A
 ## Decision
 1. **Two requests.** A person deletes the content of a conversation of theirs (`DELETE .../sessions/{name}/content`). An administrator deletes that of a person (`DELETE /api/v1/people/{id}/content`, or the command `erase ID`). Running turns are asked to stop, and until they have, the answer is `turns_running`. Each conversation goes whole in one transaction with its entry in the action log. A repeat finishes what is left.
 2. **With a conversation go** its messages, answers, private drafts, summaries and title; the journal; the saved answers of models; cards and what they sent; questions; kept results of MCP calls; images and files; what the agent remembered in it, with the copies in teams; what checks kept of it; the parts that it split off; what triggers sent into it; the texts that a chat delivered.
-3. **With a person go** all their conversations, those with team agents too; all their memory records and their copies in teams; their triggers, their own board, their own skills and what they proposed from them; their keys for MCP servers; their disk, which a running hub removes.
+3. **With a person go** all their conversations, those with team agents too; all their memory records and their copies in teams; their triggers, their own board, their own skills and what they proposed from them; their keys for MCP servers; their WhatsApp number; their disk, which a running hub removes.
 4. **What stays:**
    - Money: the records of `usage`, with ids, models, tokens and cost. Bills and limits need them.
    - The action log and the journal of turns in `audit`: ids, codes and digests, no text.

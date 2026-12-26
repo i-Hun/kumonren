@@ -44,7 +44,7 @@ fn holding(db: pog.Connection, text: String) -> List(String) {
        where t.table_type = 'BASE TABLE'
          and t.table_schema not in ('pg_catalog', 'information_schema')
          and position($1 in query_to_xml(
-           format('select * from %I.%I', t.table_schema, t.table_name),
+           format('select r::text from %I.%I r', t.table_schema, t.table_name),
            false, false, '')::text) > 0
        order by 1",
     )
@@ -235,7 +235,22 @@ pub fn a_person_is_erased_by_the_command_test() -> Nil {
       seen: None,
       person: member,
     )
-  assert holding(db, marker) != []
+  // Their WhatsApp account, whose number only this row holds.
+  let account = support.fresh("whatsapp")
+  let assert Ok(_) =
+    pog.query(
+      "with linked as (
+         insert into mattermost.account (mattermost_user_id, person_id)
+         values ($1, $2)
+       )
+       insert into mattermost.whatsapp_chat (channel_id, phone, written_ms)
+       values ($1, $3, 1)",
+    )
+    |> pog.parameter(pog.text(account))
+    |> pog.parameter(pog.text(member))
+    |> pog.parameter(pog.text(marker))
+    |> pog.execute(db)
+  assert list.contains(holding(db, marker), "mattermost.whatsapp_chat")
 
   let assert Ok(said) = operator.run(db, operator.Erase(member))
   assert string.contains(said, "1 conversations")

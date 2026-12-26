@@ -154,6 +154,13 @@ services:
       KUMONREN_TEAMS_APP_ID: ${KUMONREN_TEAMS_APP_ID:-}
       KUMONREN_TEAMS_APP_PASSWORD: ${KUMONREN_TEAMS_APP_PASSWORD:-}
       KUMONREN_TEAMS_TENANT_ID: ${KUMONREN_TEAMS_TENANT_ID:-}
+      # Or the bot of WhatsApp: all four, and an approved template if there is one.
+      # Meta then has to reach the hub at /webhooks/whatsapp over HTTPS.
+      KUMONREN_WHATSAPP_TOKEN: ${KUMONREN_WHATSAPP_TOKEN:-}
+      KUMONREN_WHATSAPP_PHONE_ID: ${KUMONREN_WHATSAPP_PHONE_ID:-}
+      KUMONREN_WHATSAPP_APP_SECRET: ${KUMONREN_WHATSAPP_APP_SECRET:-}
+      KUMONREN_WHATSAPP_VERIFY_TOKEN: ${KUMONREN_WHATSAPP_VERIFY_TOKEN:-}
+      KUMONREN_WHATSAPP_TEMPLATE: ${KUMONREN_WHATSAPP_TEMPLATE:-}
       # Hosts at which programs may hear of their turns, such as
       # hooks.example.com,*.example.org:8443. Without any nobody hears. They
       # need the secret, which signs the messages.

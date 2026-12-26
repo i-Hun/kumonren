@@ -5,6 +5,7 @@
 //// information: it permits no action, and nothing here knows of approvals.
 
 import gleam/bool
+import gleam/dict.{type Dict}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -148,6 +149,21 @@ pub fn open(
   turn_id: String,
 ) -> Result(Option(Question), storage.Failure) {
   postgres.open(db, turn_id) |> result.map(option.map(_, question))
+}
+
+/// An open question as a list shows it.
+pub type Asked {
+  Asked(id: String, text: String)
+}
+
+/// The open question of each of these turns, by turn id, in one query.
+pub fn open_of(
+  db: pog.Connection,
+  turn_ids: List(String),
+) -> Result(Dict(String, Asked), storage.Failure) {
+  use found <- result.map(postgres.open_of(db, turn_ids))
+  list.map(found, fn(row) { #(row.0, Asked(row.1, row.2)) })
+  |> dict.from_list
 }
 
 /// The questions for which this turn went on with its default, oldest first.

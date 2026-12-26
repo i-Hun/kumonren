@@ -54,7 +54,7 @@ pub fn one_name_of_two_people_is_two_entries_test() -> Nil {
 pub fn somebody_without_conversations_gets_an_empty_list_test() -> Nil {
   use ctx, ann, _ <- with_two
   assert lists.listed(ctx, ann, None)
-    == #(200, "{\"sessions\":[],\"next_cursor\":null}")
+    == #(200, "{\"sessions\":[],\"active\":[],\"next_cursor\":null}")
 }
 
 pub fn a_conversation_of_another_person_cannot_be_changed_test() -> Nil {

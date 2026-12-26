@@ -17,12 +17,13 @@ pub fn of_sessions(
   |> result.map_error(storage.failure)
 }
 
-/// What came from the chat account of this person.
+/// What came from the chat account of this person, and its number on WhatsApp.
 pub fn of_person(
   tx: pog.Connection,
   person_id: String,
 ) -> Result(Nil, storage.Failure) {
   sql.erase_delivered_of_person(tx, person_id)
+  |> result.try(fn(_) { sql.erase_whatsapp_of_person(tx, person_id) })
   |> result.replace(Nil)
   |> result.map_error(storage.failure)
 }

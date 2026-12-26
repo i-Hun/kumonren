@@ -1,8 +1,10 @@
-//// What the agent answered before, repeated in a later message to it. Such a
-//// message is not all the word of a person.
+//// What the agent answered before, repeated in a later message to it, and what
+//// another program sent with a message. Such a message is not all the word of a
+//// person.
 
 import gleam/option.{type Option, None, Some}
 import gleam/string
+import history
 
 const heading = "\n\nPrevious result:\n"
 
@@ -14,10 +16,12 @@ pub fn section(result: Option(String)) -> String {
   }
 }
 
-/// What people wrote for sure: nothing that follows an earlier answer.
+/// What people wrote for sure: nothing that follows an earlier answer, and
+/// nothing that another program sent.
 pub fn by_people(message: String) -> String {
-  case string.split_once(message, heading) {
+  let own = history.own_words(message)
+  case string.split_once(own, heading) {
     Ok(#(before, _)) -> before
-    Error(Nil) -> message
+    Error(Nil) -> own
   }
 }

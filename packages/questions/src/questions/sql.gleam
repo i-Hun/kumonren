@@ -206,6 +206,46 @@ limit 1;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `open_questions` query
+/// defined in `./src/questions/sql/open_questions.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type OpenQuestionsRow {
+  OpenQuestionsRow(turn_id: String, question_id: String, text: String)
+}
+
+/// The newest question of each of these turns that still takes an answer.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn open_questions(
+  db: pog.Connection,
+  arg_1: List(String),
+) -> Result(pog.Returned(OpenQuestionsRow), pog.QueryError) {
+  let decoder = {
+    use turn_id <- decode.field(0, decode.string)
+    use question_id <- decode.field(1, decode.string)
+    use text <- decode.field(2, decode.string)
+    decode.success(OpenQuestionsRow(turn_id:, question_id:, text:))
+  }
+
+  "-- The newest question of each of these turns that still takes an answer.
+select distinct on (turn_id) turn_id, question_id, text
+from questions.question
+where turn_id = any($1::text[])
+  and answer is null
+  and expires_at > clock_timestamp()
+order by turn_id, created_at desc;
+"
+  |> pog.query
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `read_question` query
 /// defined in `./src/questions/sql/read_question.sql`.
 ///

@@ -1,5 +1,6 @@
 //// The full history never changes. The model works with a copy made from it.
 
+import gleam/dict.{type Dict}
 import gleam/list
 import gleam/option.{type Option}
 import gleam/result
@@ -207,6 +208,22 @@ pub const reply_count = read_postgres.reply_count
 /// When each event was recorded, by its number. An unknown turn has none.
 pub const event_times = read_postgres.event_times
 
+/// By turn id the tool of the first call of the last reply that has no result
+/// yet. A turn without such a call is not in it.
+pub fn open_tools(
+  db: pog.Connection,
+  turn_ids: List(String),
+) -> Result(Dict(String, String), Refusal) {
+  read_postgres.open_tools(db, turn_ids)
+  |> result.map_error(fn(error) {
+    case error {
+      ports.StoreUnavailable -> TryAgain
+      ports.StoreDefect(detail) -> Failed(detail)
+      ports.StoreRefused(reason) -> refused(reason)
+    }
+  })
+}
+
 /// Every event in order, checkpoints included. An unknown turn has none.
 pub fn read_history(
   store: HistoryStore,
@@ -316,6 +333,11 @@ pub const goal_notice_opening = authorship.goal_notice_opening
 
 /// What a message ends its own words with before what another program sent.
 pub const outside_data_opening = authorship.outside_data_opening
+
+/// The part of a message that its person wrote.
+pub fn own_words(text: String) -> String {
+  authorship.own_words(text)
+}
 
 /// The notice about a reply that the output limit cut.
 pub const cut_reply_notice = authorship.cut_reply_notice
