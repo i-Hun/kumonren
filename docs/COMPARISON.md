@@ -14,7 +14,7 @@ Sources: Omnara [sending-input.mdx](https://github.com/omnara-ai/omnara/blob/8e0
 | Questions to the person with choices | yes | yes | yes |  |
 | Voice dictation | no | partial | yes |  |
 | Web UI on a phone | partial | partial | yes |  |
-| Personal instructions | no | yes | no | #228 t_a22a1670 |
+| Personal instructions | no | yes | yes |  |
 | Cancel or reorder waiting messages | yes | partial | partial | none |
 | Reconfigure a running conversation | yes | partial | partial | none |
 | Approvals answered in chat | yes | partial | yes |  |
