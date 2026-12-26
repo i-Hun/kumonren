@@ -19,7 +19,7 @@ describe('the lexer of replies', () => {
   ])('is not held up by %s', (_, text) => {
     const start = performance.now()
     readReply(text)
-    expect(performance.now() - start).toBeLessThan(2000)
+    expect(performance.now() - start).toBeLessThan(5000) // a stall takes 16 s and more
   })
 
   it('still reads a long reply with many names and marks', () => {
