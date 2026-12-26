@@ -51,7 +51,7 @@ Sources: Omnara [built-in.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a
 | Many tool calls from a script with one approval | partial | partial | yes |  |
 | Remote MCP servers with access control | yes | yes | yes |  |
 | MCP call in the person's own name | no | partial | yes |  |
-| MCP sign-in by OAuth with discovery and renewal | partial | partial | partial | none |
+| MCP sign-in by OAuth with discovery and renewal | partial | partial | yes |  |
 | Approval rules per tool, with named or automatic approvers | partial | yes | partial | none |
 | Work with code in GitLab | no | no | yes |  |
 | Work with code on GitHub | yes | yes | yes |  |
@@ -59,7 +59,7 @@ Sources: Omnara [built-in.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a
 
 - Kumonren searches the web only on Compose after `web.sh on`, not on Helm.
 - OCE's script calls and tools on demand come from the bundled runtime; its MCP calls use the agent's account.
-- Kumonren: the operator writes OAuth endpoints and the client ID; no named approvers.
+- Kumonren: no named approvers.
 
 ## Agents, teams, work
 

@@ -49,8 +49,8 @@ async function hub(more: Record<string, Answer[]> = {}, administrator = true) {
   }
 }
 
-async function open(shows = 'Customers') {
-  const page = await mountSuspended(McpServersPage)
+async function open(shows = 'Customers', route = '/mcp-servers') {
+  const page = await mountSuspended(McpServersPage, { route })
   await vi.waitFor(() => expect(page.text()).toContain(shows))
   await flushPromises()
   return page
@@ -140,6 +140,7 @@ describe('the page of tool servers', () => {
     await send(page, 'Add the server')
     const [read, published, key] = changes()
     expect(read!.body).toEqual({
+      name: 'mail',
       url: 'http://mail/mcp',
       header: 'authorization',
       value: 'Bearer k',
@@ -148,6 +149,52 @@ describe('the page of tool servers', () => {
     expect(sent.teams).toBeNull()
     expect(JSON.parse(sent.text).tools).toEqual([tool('find', 'allow')])
     expect(key!.body).toEqual({ header: 'authorization', value: 'Bearer k' })
+  })
+
+  it('leads to the sign-in of a server that asks each person for one', async () => {
+    const { changes } = await hub({
+      'POST /api/v1/mcp-server-drafts': [json({ sign_in: 'https://login.example/authorize?x=1' })],
+    })
+    const page = await open()
+    await page.get('input[placeholder="crm"]').setValue('mail')
+    await page.get('input[placeholder="https://mcp.example/mcp"]').setValue('https://mail/mcp')
+    await send(page, 'Read its tools')
+    const link = page.get('a[href="https://login.example/authorize?x=1"]')
+    expect(link.text()).toBe('Sign in there')
+    expect(changes()[0]!.body).toEqual({ name: 'mail', url: 'https://mail/mcp' })
+  })
+
+  it('shows the tools after the sign-in, and publishes them', async () => {
+    const own = {
+      ...text,
+      key: {
+        authorization_endpoint: 'https://login.example/authorize',
+        token_endpoint: 'https://login.example/token',
+        client_id: 'made-for-us',
+        scope: '',
+      },
+    }
+    const { changes } = await hub({
+      'POST /api/v1/mcp-server-drafts/signed-in': [
+        json({ name: 'mail', url: 'https://mail/mcp', text: JSON.stringify(own) }),
+      ],
+      'PUT /api/v1/mcp-servers/mail': [json({ version: 1, new_version: true })],
+    })
+    const page = await open('Customers', '/mcp-servers?sign_in=done')
+    await vi.waitFor(() => expect(page.text()).toContain('Add the server'))
+    await send(page, 'Add the server')
+    const [read, published, ...more] = changes()
+    expect(read!.path).toBe('/api/v1/mcp-server-drafts/signed-in')
+    expect(JSON.parse((published!.body as { text: string }).text).key).toEqual(own.key)
+    expect(more).toEqual([])
+    expect(useRoute().query).toEqual({})
+  })
+
+  it('says when the sign-in did not go through', async () => {
+    const { changes } = await hub()
+    const page = await open('Customers', '/mcp-servers?sign_in=refused')
+    await vi.waitFor(() => expect(page.text()).toContain('The sign-in did not go through.'))
+    expect(changes()).toEqual([])
   })
 
   it('says why a server gave no tools', async () => {

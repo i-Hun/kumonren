@@ -58,13 +58,14 @@ async function readAgain() {
       },
     }),
   )
-  if (answer.ok) {
+  // Without a name the hub sets up no sign-in, so a success holds the text.
+  if (answer.ok && answer.data.text) {
     const said = readText(answer.data.text)
     const kept = new Map(current.tools.map((tool) => [tool.name, tool.mode]))
     left.value = said.tools.map((tool) => tool.name).filter((name) => !kept.has(name))
     const tools = said.tools.map((tool) => ({ ...tool, mode: kept.get(tool.name) ?? tool.mode }))
     draft.value = { ...current, protocol: said.protocol, tools }
-  } else readProblem.value = serverProblem(answer)
+  } else if (!answer.ok) readProblem.value = serverProblem(answer)
   reading.value = false
 }
 
