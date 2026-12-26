@@ -18,6 +18,7 @@ import hub/model_choice
 import hub/model_profile
 import hub/opening
 import hub/reply
+import hub/schedule_tool
 import hub/send
 import hub/split_guard
 import hub/split_parts
@@ -91,9 +92,10 @@ pub fn claim(request: Request, context: Context) -> Response {
                     give_up,
                     fn(splits) {
                       case
-                        memory_tools.offered(context, session_id, right.team)
+                        memory_tools.offered(context, session_id, right.team),
+                        schedule_tool.offered(context, session_id, right.team)
                       {
-                        Ok(memory) ->
+                        Ok(memory), Ok(schedule) ->
                           grant(
                             context,
                             turn_id,
@@ -104,9 +106,9 @@ pub fn claim(request: Request, context: Context) -> Response {
                             right.team,
                             written,
                             splits,
-                            memory,
+                            list.append(memory, schedule),
                           )
-                        Error(_) -> reply.problem("try_again", 503)
+                        _, _ -> reply.problem("try_again", 503)
                       }
                     },
                   )
