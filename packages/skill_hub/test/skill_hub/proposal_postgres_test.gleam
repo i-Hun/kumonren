@@ -7,6 +7,7 @@ import gleam/option.{None, Some}
 import gleam/string
 import pog
 import registry
+import skill_erasure
 import skill_hub.{Decline, Take}
 import skill_hub/db
 import skill_hub/db/sql
@@ -331,8 +332,10 @@ pub fn the_table_keeps_texts_and_decisions_test() -> Nil {
   let id = other <> "/1"
   let assert Ok(_) = propose(store, owner, other, id, "a")
   let assert Error(pog.PostgresqlError(..)) = sql.change_proposal(db, id)
-  let assert Error(pog.PostgresqlError(..)) = sql.delete_proposal(db, id)
   let assert Ok(_) = decide(store, owner, id, Decline("No."), "ann")
   let assert Error(pog.PostgresqlError(..)) = sql.reopen_proposal(db, id)
   assert seen(store, owner) == [#(id, Some(Error(domain.Declined("No."))))]
+  // Only erasure takes a proposal away (ADR-0103).
+  let assert Ok([_]) = skill_erasure.scope(db, owner)
+  assert seen(store, owner) == []
 }

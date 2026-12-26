@@ -7,6 +7,7 @@ import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
+import model_erasure
 import models
 import models/domain
 import models/ports
@@ -87,9 +88,11 @@ pub fn the_answer_table_is_append_only_test() -> Nil {
   assert store.save(id, answer("hi")) == Ok(Nil)
   let refused = storage.Defect(detail: "P0001 raise_exception")
   assert refused_change(db, fn(tx) { sql.change_answer(tx, id) }) == refused
-  assert refused_change(db, fn(tx) { sql.delete_answer(tx, id) }) == refused
   assert refused_change(db, fn(tx) { sql.truncate_answers(tx) }) == refused
   assert store.find(id) == Ok(Some(answer("hi")))
+  // Only erasure takes an answer away (ADR-0103).
+  assert model_erasure.erase(db, [id]) == Ok(Nil)
+  assert store.find(id) == Ok(None)
 }
 
 pub fn equal_and_different_saves_at_once_keep_one_answer_test() -> Nil {
