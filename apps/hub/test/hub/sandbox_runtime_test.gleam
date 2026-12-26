@@ -112,6 +112,24 @@ fn allow(ctx: Context, path: String, id: Int, host: String) -> Int {
   response.0
 }
 
+pub fn an_administrator_can_append_without_team_membership_test() -> Nil {
+  use db <- support.with_database
+  use admin <- company_people.with_administrator(db)
+  let member = company_people.someone(db, "Member")
+  let team = company_people.team_of(db, admin, member.id)
+  let scope = "team/" <> team
+  let ctx = support.hub(db, None)
+  let host = "mirror.example.org"
+  let mark = action_log_support.mark(db)
+  assert ctx.record(sandbox_record.denied_host("shared", host)) == Ok(Nil)
+  let assert [report] = action_log_support.after(db, mark)
+  assert egress.set(db, scope, Some(["old.org"])) == Ok(Nil)
+  assert allow(ctx, team_path(team), report.id, host) == 404
+  use <- company_people.local_administrator(db, admin)
+  assert allow(ctx, team_path(team), report.id, host) == 204
+  assert egress.find(db, scope) == Ok(Some(["old.org", host]))
+}
+
 pub fn an_exact_refusal_can_extend_only_an_explicit_authorized_list_test() -> Nil {
   use ctx, admin, team <- review
   let host = "mirror.example.org"

@@ -24,10 +24,13 @@ const runtime = computed(() => {
   return !props.team && data && 'runtime' in data ? data.runtime : null
 })
 const text = ref('')
+const savedText = computed(() => list.value?.hosts?.join(', ') ?? '')
+const dirty = computed(() => text.value !== savedText.value)
 const problem = ref('')
 const busy = ref(false)
 const reviewing = ref<number>()
 const scope = ref<string>()
+const companyDraft = computed(() => scope.value === 'company' && dirty.value)
 const target = shallowRef<List | null>(null)
 const choices = computed(() => [
   { label: 'Company (all teams without a list)', value: 'company' },
@@ -61,7 +64,14 @@ async function select(value: string) {
 
 async function allow(event: number, host: string) {
   const value = scope.value
-  if (busy.value || !value || !target.value?.may_change || !target.value.hosts) return
+  if (
+    busy.value ||
+    companyDraft.value ||
+    !value ||
+    !target.value?.may_change ||
+    !target.value.hosts
+  )
+    return
   busy.value = true
   problem.value = ''
   const body = { event, host }
@@ -72,7 +82,7 @@ async function allow(event: number, host: string) {
       : api.POST('/api/v1/teams/{team}/sandbox-hosts', { params: { path: { team } }, body }),
   )
   if (done.ok) {
-    await load()
+    await load(value !== 'company' && dirty.value)
     if (list.value) await select(value)
   } else {
     target.value = null
@@ -89,7 +99,7 @@ const now = computed(() => {
   return `Now: ${hosts.length ? hosts.join(', ') : 'None.'}`
 })
 
-async function load() {
+async function load(keepDraft = false) {
   const read = props.team
     ? await outcome(
         api.GET('/api/v1/teams/{team}/sandbox-hosts', { params: { path: { team: props.team } } }),
@@ -97,7 +107,7 @@ async function load() {
     : await outcome(api.GET('/api/v1/sandbox-hosts'))
   if (read.ok) {
     list.value = read.data
-    text.value = read.data.hosts?.join(', ') ?? ''
+    if (!keepDraft) text.value = savedText.value
   } else {
     list.value = null
     problem.value = problemText(read)
@@ -132,9 +142,11 @@ const typed = () =>
     .map((host) => host.trim())
     .filter(Boolean)
 
-useWhenSignedIn(() => {
+useWhenSignedIn(async () => {
   review()
-  return load()
+  busy.value = true
+  await load()
+  busy.value = false
 })
 </script>
 
@@ -149,6 +161,7 @@ useWhenSignedIn(() => {
       <form v-if="list.may_change" class="flex flex-wrap gap-2" @submit.prevent="save(typed())">
         <UInput
           v-model="text"
+          :disabled="busy"
           aria-label="Hosts, with commas between them"
           placeholder="pypi.org, mirror.example.com"
           class="min-w-64 grow"
@@ -223,6 +236,9 @@ useWhenSignedIn(() => {
                 }}
               </p>
               <p v-else-if="target.hosts.includes(event.host)">Already on this list.</p>
+              <p v-else-if="companyDraft">
+                Save or undo your company list edits before adding this host.
+              </p>
               <template v-else>
                 <p class="wrap-anywhere">Current hosts: {{ target.hosts.join(', ') || 'None' }}</p>
                 <p class="wrap-anywhere">

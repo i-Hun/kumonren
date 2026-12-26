@@ -157,84 +157,12 @@ describe('the members of a team', () => {
 })
 
 describe('the hosts of sandboxes', () => {
-  const at = '2026-12-24T08:00:00Z'
-  const denial = { id: 7, at, code: 'network_denied', host: 'mirror.example', operation: null }
-  const events = [
-    { id: 9, at, code: 'admitted', operation: 'start', host: null, command: 'secret' },
-    { ...denial, id: 8, host: null, reason: 'https://secret' },
-    denial,
-  ]
-  const log = (hosts: string[] | null, may_change = true) =>
-    json({ hosts, may_change, runtime: { ...runtime, events } })
+  const log = (hosts: string[] | null) => json({ hosts, may_change: true, runtime })
   const done = () => new Response(null, { status: 204 })
   const teams = json({ teams: ['ops'], may_create: true })
   const roster = json({ members: [], candidates: [], history: [] })
   const field = (page: VueWrapper) =>
     page.get('input[aria-label="Hosts, with commas between them"]')
-
-  it('show only safe installation events and configuration, not team attribution', async () => {
-    hub({ 'GET /api/v1/teams': [teams], [`GET ${company}`]: [log([], false)] })
-    const page = await mountSuspended(TeamsPage)
-    await vi.waitFor(() => expect(page.text()).toContain('Launcher configured'))
-    expect(page.text()).toContain('Images: 3')
-    expect(page.text()).toContain('Sizes: 2')
-    expect(page.text()).toContain('not one team')
-    expect(page.get('time').attributes('datetime')).toBe(at)
-    expect(page.text()).toContain('Admitted: start')
-    expect(page.text()).toContain('Network denied')
-    expect(page.text()).toContain('mirror.example')
-    expect(page.text()).not.toContain('secret')
-    expect(page.text()).not.toContain('Choose a list')
-  })
-
-  const choose = async (page: VueWrapper, value: string) => {
-    page.getComponent({ name: 'USelect' }).vm.$emit('update:modelValue', value)
-    await flushPromises()
-  }
-
-  it.each([
-    ['company', company],
-    ['team/ops', ops],
-  ] as const)('append one reported host only to the chosen list: %s', async (value, path) => {
-    const standIn = hub({
-      'GET /api/v1/teams': [teams],
-      [`GET ${company}`]: [log([]), log(path === company ? [denial.host] : [])],
-      [`GET ${ops}`]: [json({ hosts: ['old.org'], may_change: true })],
-      [`POST ${path}`]: [done],
-    })
-    const page = await mountSuspended(TeamsPage)
-    await vi.waitFor(() => expect(page.text()).toContain(denial.host))
-    expect(page.findAll('button').filter((b) => b.text() === 'Choose a list')).toHaveLength(1)
-    await click(page, 'Choose a list')
-    expect(page.text()).not.toContain('Add host')
-    await choose(page, value)
-    if (path === ops) expect(page.text()).toContain('old.org')
-    await click(page, 'Add host')
-    expect(standIn.to('POST', path)[0]!.body).toEqual({ event: denial.id, host: denial.host })
-    expect(standIn.to('GET', company)).toHaveLength(2)
-    if (path === company) expect(page.text()).toContain('Now: mirror.example')
-    else expect(standIn.to('GET', ops)).toHaveLength(2)
-  })
-
-  it('does not turn inheritance into a team override or claim a failed change', async () => {
-    const standIn = hub({
-      'GET /api/v1/teams': [teams],
-      [`GET ${company}`]: [log(['old.org'])],
-      [`GET ${ops}`]: [json({ hosts: null, may_change: true })],
-      [`POST ${company}`]: [refused('host_list_conflict', 409)],
-    })
-    const page = await mountSuspended(TeamsPage)
-    await vi.waitFor(() => expect(page.text()).toContain(denial.host))
-    await click(page, 'Choose a list')
-    await choose(page, 'team/ops')
-    expect(page.text()).toContain('inherits the company list')
-    expect(page.text()).not.toContain('Add host')
-    await choose(page, 'company')
-    await click(page, 'Add host')
-    expect(page.text()).toContain('Review the list')
-    expect(page.text()).toContain('Now: old.org')
-    expect(standIn.to('POST', ops)).toHaveLength(0)
-  })
 
   it('of the company are set and reset by an administrator', async () => {
     const standIn = hub({

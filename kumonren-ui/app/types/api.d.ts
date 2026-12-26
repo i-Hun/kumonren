@@ -2919,8 +2919,8 @@ export interface paths {
                 query?: never;
                 header?: never;
                 path: {
-                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
-                    team: components["parameters"]["Team"];
+                    /** @description Name of an existing team. Installation administrators can read and change its sandbox host list without team membership. Team leads can read it. Unknown teams and unauthorized access return 404. */
+                    team: components["parameters"]["ManagedTeam"];
                 };
                 cookie?: never;
             };
@@ -2963,8 +2963,8 @@ export interface paths {
                 query?: never;
                 header?: never;
                 path: {
-                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
-                    team: components["parameters"]["Team"];
+                    /** @description Name of an existing team. Installation administrators can read and change its sandbox host list without team membership. Team leads can read it. Unknown teams and unauthorized access return 404. */
+                    team: components["parameters"]["ManagedTeam"];
                 };
                 cookie?: never;
             };
@@ -3023,8 +3023,8 @@ export interface paths {
                 query?: never;
                 header?: never;
                 path: {
-                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
-                    team: components["parameters"]["Team"];
+                    /** @description Name of an existing team. Installation administrators can read and change its sandbox host list without team membership. Team leads can read it. Unknown teams and unauthorized access return 404. */
+                    team: components["parameters"]["ManagedTeam"];
                 };
                 cookie?: never;
             };
@@ -3059,8 +3059,8 @@ export interface paths {
                 query?: never;
                 header?: never;
                 path: {
-                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
-                    team: components["parameters"]["Team"];
+                    /** @description Name of an existing team. Installation administrators can read and change its sandbox host list without team membership. Team leads can read it. Unknown teams and unauthorized access return 404. */
+                    team: components["parameters"]["ManagedTeam"];
                 };
                 cookie?: never;
             };
@@ -9038,6 +9038,8 @@ export interface components {
         Name: string;
         /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
         Team: string;
+        /** @description Name of an existing team. Installation administrators can read and change its sandbox host list without team membership. Team leads can read it. Unknown teams and unauthorized access return 404. */
+        ManagedTeam: string;
         TaskId: string;
         /** @description Id of a memory record. */
         MemoryId: string;
