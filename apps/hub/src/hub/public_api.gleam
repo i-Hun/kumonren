@@ -1,5 +1,4 @@
-//// The public API. A route under `/api/v1` exists only as an entry of `routes`,
-//// and `docs/openapi.json` describes each of them; a test compares the two.
+//// Tests check every `/api/v1` route in `routes` against `docs/openapi.json`.
 
 import gleam/http.{type Method, Delete, Get, Post, Put}
 import gleam/http/request.{type Request as HttpRequest} as http_request
@@ -141,6 +140,9 @@ pub fn routes() -> List(Route) {
     Route(Delete, ["mattermost"], Answer(account_api.unlink)),
     Route(Get, ["instructions"], Answer(instructions_api.read)),
     Route(Put, ["instructions"], Answer(instructions_api.write)),
+    Route(Get, ["notifications"], Answer(webhook_api.read_own)),
+    Route(Put, ["notifications"], Answer(webhook_api.turn_on_own)),
+    Route(Delete, ["notifications"], Answer(webhook_api.turn_off_own)),
     Route(Get, ["background"], Answer(account_api.background)),
     Route(Put, ["background"], Answer(account_api.put_background)),
     Route(Get, ["keys"], Answer(keys_api.index)),
