@@ -99,6 +99,21 @@
         }
       }
     },
+    "/api/v1/people/{id}/content": {
+      "delete": {
+        "summary": "An administrator deletes the content of a person for good: their conversations, memory, triggers, board, own skills, keys for MCP servers and, once no turn runs on it, their disk. The account, costs, the action log and cards of team boards stay. Shut them out first. A repeat finishes what was not done.",
+        "parameters": [{"$ref": "#/components/parameters/PersonId"}, {"$ref": "#/components/parameters/FormKey"}],
+        "responses": {
+          "200": {"description": "How many conversations were deleted now.", "content": {"application/json": {"schema": {"type": "object", "required": ["conversations"], "properties": {"conversations": {"type": "integer"}}, "additionalProperties": false}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"description": "invalid_form_key, forbidden", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_form_key", "forbidden"]}}, "additionalProperties": false}}}},
+          "404": {"description": "unknown_person", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_person"]}}, "additionalProperties": false}}}},
+          "409": {"description": "turns_running", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["turns_running"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/v1/audit": {
       "get": {
         "summary": "The action log, the newest first: all of it for an administrator, what is of their team for a lead. It holds codes and numbers, never a secret or a text of a person. Each reading is itself written into the log. Pages that follow next miss no entry and repeat none, whatever is written meanwhile.",
@@ -169,6 +184,22 @@
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "403": {"$ref": "#/components/responses/InvalidFormKey"},
           "404": {"description": "unknown_session", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session"]}}, "additionalProperties": false}}}},
+          "422": {"description": "invalid_session_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_session_id"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/sessions/{name}/content": {
+      "delete": {
+        "summary": "Delete the content of a conversation with the own agent for good: messages, answers, the journal, files, images, cards, questions and what the agent remembered in it. Costs and the action log stay. Running turns are asked to stop first. A repeat changes nothing.",
+        "parameters": [{"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/FormKey"}],
+        "responses": {
+          "204": {"description": "Deleted."},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
+          "404": {"description": "unknown_session", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session"]}}, "additionalProperties": false}}}},
+          "409": {"description": "turns_running", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["turns_running"]}}, "additionalProperties": false}}}},
           "422": {"description": "invalid_session_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_session_id"]}}, "additionalProperties": false}}}},
           "500": {"$ref": "#/components/responses/Failure"},
           "503": {"$ref": "#/components/responses/Unavailable"}
@@ -356,6 +387,22 @@
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "403": {"$ref": "#/components/responses/InvalidFormKey"},
           "404": {"description": "unknown_session", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session"]}}, "additionalProperties": false}}}},
+          "422": {"description": "invalid_session_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_session_id"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/teams/{team}/sessions/{name}/content": {
+      "delete": {
+        "summary": "Delete the content of a conversation with the agent of a team for good: messages, answers, the journal, files, images, cards, questions and what the agent remembered in it. Costs and the action log stay. Running turns are asked to stop first. A repeat changes nothing.",
+        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/FormKey"}],
+        "responses": {
+          "204": {"description": "Deleted."},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
+          "404": {"description": "unknown_session", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session"]}}, "additionalProperties": false}}}},
+          "409": {"description": "turns_running", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["turns_running"]}}, "additionalProperties": false}}}},
           "422": {"description": "invalid_session_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_session_id"]}}, "additionalProperties": false}}}},
           "500": {"$ref": "#/components/responses/Failure"},
           "503": {"$ref": "#/components/responses/Unavailable"}
@@ -956,6 +1003,21 @@
         }
       }
     },
+    "/api/v1/agent-templates": {
+      "get": {
+        "summary": "The agents that come with the platform, to start an agent of a scope from. To make a draft, save the text as AGENT.md of version 1 under the same name; it is reviewed and put in use like any agent. It gives no right.",
+        "parameters": [{"$ref": "#/components/parameters/Scope"}, {"name": "name", "in": "query", "required": false, "schema": {"type": "string"}, "description": "The name of the new agent, to stand in the text. Without it the text carries the name of the template."}],
+        "responses": {
+          "200": {"description": "The templates.", "content": {"application/json": {"schema": {"type": "object", "required": ["templates"], "properties": {"templates": {"type": "array", "items": {"$ref": "#/components/schemas/AgentTemplate"}}}, "additionalProperties": false}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"description": "forbidden", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["forbidden"]}}, "additionalProperties": false}}}},
+          "404": {"description": "unknown_scope", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_scope"]}}, "additionalProperties": false}}}},
+          "422": {"description": "missing_scope", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["missing_scope"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/v1/skills": {
       "get": {
         "summary": "The skills in use that the person may use, and those that they write. The query words narrows the first list by name and description.",
@@ -1272,6 +1334,7 @@
       "SkillLeftOut": {"type": "object", "required": ["path", "reason"], "properties": {"path": {"type": "string"}, "reason": {"type": "string", "enum": ["script", "hook", "local_server", "unreadable_server", "unreadable_manifest", "too_many_servers", "report_cut", "link", "not_text", "bad_path", "format", "empty", "outside_skill", "unreadable_instructions", "no_name", "same_name", "too_many_files", "too_large", "draft_exists"]}}, "additionalProperties": false},
       "SkillImport": {"type": "object", "required": ["id", "scope", "source", "skills", "left_out", "mcp_servers", "imported_by", "imported_at"], "properties": {"id": {"type": "string"}, "scope": {"type": "string"}, "source": {"type": "object", "required": ["kind", "url", "commit", "path", "package_sha256"], "properties": {"kind": {"type": "string", "enum": ["git", "archive"]}, "url": {"type": "string"}, "commit": {"type": "string"}, "path": {"type": "string", "description": "The directory of the package that was read, empty for all."}, "package_sha256": {"type": "string", "description": "The digest of the archive as received."}}, "additionalProperties": false}, "skills": {"type": "array", "items": {"type": "object", "required": ["name", "version", "sha256"], "properties": {"name": {"type": "string"}, "version": {"type": "integer"}, "sha256": {"type": "string"}}, "additionalProperties": false}}, "left_out": {"type": "array", "items": {"$ref": "#/components/schemas/SkillLeftOut"}}, "mcp_servers": {"type": "array", "description": "Listed for an administrator, who connects them by the usual steps.", "items": {"type": "object", "required": ["name", "url", "transport"], "properties": {"name": {"type": "string"}, "url": {"type": "string"}, "transport": {"type": "string"}}, "additionalProperties": false}}, "imported_by": {"type": "string"}, "imported_at": {"type": "string"}}, "additionalProperties": false},
       "WrittenAgent": {"type": "object", "required": ["agent", "name", "scope", "description"], "properties": {"agent": {"type": "string", "description": "As a message names it: scope/name."}, "name": {"type": "string"}, "scope": {"type": "string"}, "description": {"type": "string"}}, "additionalProperties": false},
+      "AgentTemplate": {"type": "object", "required": ["name", "description", "text", "missing"], "properties": {"name": {"type": "string"}, "description": {"type": "string"}, "text": {"type": "string", "description": "AGENT.md."}, "missing": {"type": "array", "items": {"type": "string"}, "description": "The tools of the text that the installation or the person do not have in this scope. The agent works without them."}}, "additionalProperties": false},
       "AgentPart": {"type": "object", "required": ["name", "description"], "properties": {"name": {"type": "string", "description": "As AGENT.md names it."}, "description": {"type": "string"}}, "additionalProperties": false},
       "SkillInUse": {"type": "object", "required": ["scope", "name", "description", "version", "sha256", "agent"], "properties": {"scope": {"type": "string"}, "name": {"type": "string"}, "description": {"type": "string"}, "version": {"type": "integer"}, "sha256": {"type": "string"}, "agent": {"type": "boolean", "description": "An agent that people wrote: AGENT.md in place of SKILL.md."}}, "additionalProperties": false},
       "SkillAccessChange": {"type": "object", "required": ["with", "number", "given", "changed_by", "changed_at"], "properties": {"with": {"type": "string"}, "number": {"type": "integer"}, "given": {"type": "boolean"}, "changed_by": {"type": "string"}, "changed_at": {"type": "string"}}, "additionalProperties": false},

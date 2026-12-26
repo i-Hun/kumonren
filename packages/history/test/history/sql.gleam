@@ -47,26 +47,6 @@ update history.text_part set body = 'other' where turn_id = $1;
   |> pog.execute(db)
 }
 
-/// Tries to delete a stored event.
-///
-/// > 🐿️ This function was generated automatically using v4.7.0 of
-/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
-///
-pub fn delete_event(
-  db: pog.Connection,
-  arg_1: String,
-) -> Result(pog.Returned(Nil), pog.QueryError) {
-  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
-
-  "-- Tries to delete a stored event.
-delete from history.event where turn_id = $1;
-"
-  |> pog.query
-  |> pog.parameter(pog.text(arg_1))
-  |> pog.returning(decoder)
-  |> pog.execute(db)
-}
-
 /// Deletes one part.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of

@@ -3,9 +3,11 @@
 //// name it, and the caller removes it when the turn is over. Its content is an
 //// object of the bucket.
 
+import gleam/list
 import gleam/option.{type Option}
 import gleam/result
 import images/domain
+import images/erase/sql as erase_sql
 import images/find_image/postgres as find_postgres
 import images/forget_turn/postgres as forget_postgres
 import images/keep_image/handler as keep_image
@@ -153,5 +155,25 @@ fn failure(failure: storage.Failure) -> Refusal {
     storage.Unavailable -> TryAgain
     storage.Constraint(name:) -> Failed("constraint " <> name)
     storage.Defect(detail:) -> Failed(detail)
+  }
+}
+
+/// Deletes the images of these turns in the transaction of the caller and
+/// leaves their content to `objects.sweep` (ADR-0103).
+pub fn erase(
+  tx: pog.Connection,
+  turn_ids: List(String),
+) -> Result(Nil, storage.Failure) {
+  use erased <- result.try(
+    erase_sql.erase_images(tx, turn_ids) |> result.map_error(storage.failure),
+  )
+  use row <- list.try_each(erased.rows)
+  objects.drop(tx, row.object) |> result.map_error(not_dropped)
+}
+
+fn not_dropped(failure: objects.Failure) -> storage.Failure {
+  case failure {
+    objects.TryAgain -> storage.Unavailable
+    objects.Failed(detail:) -> storage.Defect(detail)
   }
 }

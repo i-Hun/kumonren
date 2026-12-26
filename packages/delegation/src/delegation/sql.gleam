@@ -111,6 +111,30 @@ where lead_turn_id = $1 and closed_at is null;
   |> pog.execute(db)
 }
 
+/// The titles of the parts that these conversations made or were.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn erase_titles(
+  db: pog.Connection,
+  arg_1: List(String),
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- The titles of the parts that these conversations made or were.
+update delegation.part p
+set title = ''
+from delegation.split s
+where s.lead_turn_id = p.lead_turn_id
+  and (s.lead_session_id = any($1::text[]) or p.session_id = any($1::text[]));
+"
+  |> pog.query
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `open_splits` query
 /// defined in `./src/delegation/sql/open_splits.sql`.
 ///
@@ -142,6 +166,43 @@ order by deadline
 limit 200;
 "
   |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `parts_of_leads` query
+/// defined in `./src/delegation/sql/parts_of_leads.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type PartsOfLeadsRow {
+  PartsOfLeadsRow(task_id: String, session_id: String)
+}
+
+/// The parts that the turns of these conversations made.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn parts_of_leads(
+  db: pog.Connection,
+  arg_1: List(String),
+) -> Result(pog.Returned(PartsOfLeadsRow), pog.QueryError) {
+  let decoder = {
+    use task_id <- decode.field(0, decode.string)
+    use session_id <- decode.field(1, decode.string)
+    decode.success(PartsOfLeadsRow(task_id:, session_id:))
+  }
+
+  "-- The parts that the turns of these conversations made.
+select p.task_id, p.session_id
+from delegation.part p
+join delegation.split s on s.lead_turn_id = p.lead_turn_id
+where s.lead_session_id = any($1::text[]);
+"
+  |> pog.query
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

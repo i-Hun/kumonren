@@ -11,6 +11,7 @@ import gleam/otp/static_supervisor as supervisor
 import gleam/string
 import hub/maintenance.{type Task, Task}
 import hub/operator
+import hub/retention_setting
 import hub/support
 import images
 import jobs
@@ -173,7 +174,7 @@ pub fn every_task_of_the_list_runs_and_the_operator_sees_it_test() -> Nil {
   list.each(list.flatten([of_files, of_images, dropped]), fn(name) {
     bucket.put(name, <<>>)
   })
-  list.each(maintenance.tasks(), fn(task) {
+  list.each(maintenance.tasks(retention_setting.keep_all), fn(task) {
     let assert Ok(_) = task.run(db, bucket)
     Nil
   })
