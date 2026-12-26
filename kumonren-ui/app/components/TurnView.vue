@@ -32,6 +32,7 @@ defineProps<{
   </template>
   <template v-else-if="turn.state === 'done'">
     <AnswerText :answer="turn.answer" />
+    <SpokenAnswer :answer="turn.answer" />
     <details v-if="turn.private_draft">
       <summary class="cursor-pointer text-sm text-muted">Private draft</summary>
       <p class="mt-2 wrap-anywhere whitespace-pre-wrap">{{ turn.private_draft }}</p>
