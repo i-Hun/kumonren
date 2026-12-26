@@ -167,6 +167,7 @@ pub fn routes() -> List(Route) {
     ),
     Route(Get, ["written-agents"], Answer(written_agents_api.index)),
     Route(Get, ["agent-parts"], Answer(written_agents_api.parts)),
+    Route(Get, ["agent-templates"], Answer(written_agents_api.templates)),
     Route(Get, ["skills"], Answer(skills_api.index)),
     Route(Get, ["skills", "{name}"], Answer(skills_api.read)),
     Route(Get, ["skills", "{name}", "history"], Answer(skills_api.history)),

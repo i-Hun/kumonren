@@ -19,6 +19,7 @@ import hub/model_choice
 import hub/model_profile
 import hub/opening
 import hub/reply
+import hub/schedule_tool
 import hub/send
 import hub/split_guard
 import hub/split_parts
@@ -104,10 +105,15 @@ pub fn claim(request: Request, context: Context) -> Response {
                     written,
                     give_up,
                     fn(splits) {
-                      case memory_tools.offered(context, session_id) {
-                        Ok(memory) ->
-                          grant(sandbox_name, written, splits, memory)
-                        Error(_) -> reply.problem("try_again", 503)
+                      case
+                        memory_tools.offered(context, session_id),
+                        schedule_tool.offered(context, session_id)
+                      {
+                        Ok(memory), Ok(schedule) -> {
+                          let own = list.append(memory, schedule)
+                          grant(sandbox_name, written, splits, own)
+                        }
+                        _, _ -> reply.problem("try_again", 503)
                       }
                     },
                   )

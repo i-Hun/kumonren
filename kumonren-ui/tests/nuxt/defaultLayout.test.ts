@@ -33,3 +33,17 @@ it('does not read the list while the person signs in again', async () => {
   expect(hub.to('GET', '/api/v1/sessions')).toHaveLength(1)
   shown.unmount()
 })
+
+it('does not poll in a tab that was opened in the background', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+  const hub = hubStandIn({ 'GET /api/v1/sessions': [page([listed('one')])] })
+  vi.stubGlobal('fetch', hub.fetch)
+  useSessionStore().$patch({ status: 'in', person: { id: 'ada', name: 'Ada' }, formKey: 'key-1' })
+  const shown = await mountSuspended(DefaultLayout)
+  await vi.advanceTimersByTimeAsync(60_000)
+
+  expect(hub.to('GET', '/api/v1/sessions')).toHaveLength(1)
+  shown.unmount()
+  vi.useRealTimers()
+})

@@ -59,7 +59,8 @@ pub fn whoever_is_let_in_again_stays_signed_in_test() -> Nil {
   let by = audit.Person("eve")
   assert people.enable(store, person_id: person.id, by:) == Ok(Nil)
   assert people.is_active(store, person_id: person.id) == Ok(True)
-  let assert Ok(_) = people.resume_session(store, Some(provider), cookie:)
+  let assert Ok(_) =
+    people.resume_session(store, Some(provider), cookie:, unattended: False)
   assert people.enable(store, person_id: "nobody", by:)
     == Error(people.UnknownPerson)
 }
@@ -73,7 +74,12 @@ pub fn a_session_that_the_hub_ends_is_recorded_once_test() -> Nil {
   // Idle for a day.
   db.age(db, signed_in.cookie, 86_400.0, 86_400.0, 86_400.0)
   let resume = fn() {
-    people.resume_session(store, Some(provider), cookie: signed_in.cookie)
+    people.resume_session(
+      store,
+      Some(provider),
+      cookie: signed_in.cookie,
+      unattended: False,
+    )
   }
   assert resume() == Error(people.NotSignedIn)
   assert resume() == Error(people.NotSignedIn)

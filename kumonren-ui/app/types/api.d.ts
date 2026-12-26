@@ -18,7 +18,10 @@ export interface paths {
                     /** @description The next_cursor of the page before. Without it the first page. */
                     cursor?: string;
                 };
-                header?: never;
+                header?: {
+                    /** @description The request was not caused by the person, as of a list that a timer reads. It is answered as usual but does not count against the idle limit of the session. */
+                    "x-unattended"?: "1";
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -32,6 +35,8 @@ export interface paths {
                     content: {
                         "application/json": {
                             sessions: components["schemas"]["Conversation"][];
+                            /** @description Those with a running turn, at most 100, newest first, wherever they are by time; they may be in sessions too. Empty on a later page. */
+                            active: components["schemas"]["Conversation"][];
                             /** @description Null on the last page. The text has no meaning for the reader. */
                             next_cursor: string | null;
                         };
@@ -5934,6 +5939,88 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The agents that come with the platform, to start an agent of a scope from. To make a draft, save the text as AGENT.md of version 1 under the same name; it is reviewed and put in use like any agent. It gives no right. */
+        get: {
+            parameters: {
+                query: {
+                    /** @description Owner of the skill: personal/<person>, team/<name> or company. One that the person may not use is answered 404 like an unknown skill. */
+                    scope: components["parameters"]["Scope"];
+                    /** @description The name of the new agent, to stand in the text. Without it the text carries the name of the template. */
+                    name?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The templates. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            templates: components["schemas"]["AgentTemplate"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden";
+                        };
+                    };
+                };
+                /** @description unknown_scope */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_scope";
+                        };
+                    };
+                };
+                /** @description missing_scope */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "missing_scope";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/skills": {
         parameters: {
             query?: never;
@@ -7355,6 +7442,26 @@ export interface components {
             title: string;
             /** @description RFC 3339, UTC. */
             last_message_at: string;
+            /** @description scope/name of the chosen agent, null for the agent that everybody has. */
+            agent: string | null;
+            /**
+             * @description Of the running turn, else of the latest one. waiting: the person has to answer.
+             * @enum {string}
+             */
+            state: "waiting" | "working" | "failed" | "idle";
+            /** @description Only for waiting and working. */
+            step: components["schemas"]["ConversationStep"] | null;
+            cost: components["schemas"]["Cost"];
+            /** @description An end of a turn, an approval or a question that the person has not read yet. */
+            unread: boolean;
+        };
+        ConversationStep: {
+            /** @enum {string} */
+            kind: "approval" | "question" | "tool" | "model" | "paused" | "stopping";
+            /** @description Of an approval and of a tool call. */
+            tool: string | null;
+            /** @description Of a question, at most 200 characters. */
+            text: string | null;
         };
         Question: {
             id: string;
@@ -7468,6 +7575,13 @@ export interface components {
             assignment: number;
             /** @description The number of the latest attempt. */
             revision: number;
+            /** @description In the board list and the read of one task: the agent of the task waits for an approval or an answer. */
+            waits_for_person?: boolean;
+            /**
+             * @description With waits_for_person: what the agent asks.
+             * @enum {string|null}
+             */
+            asks?: "approval" | "question" | null;
             waits_for: string[];
             block: {
                 /** @enum {string} */
@@ -7486,6 +7600,13 @@ export interface components {
             assignment: number;
             /** @description The number of the latest attempt. */
             revision: number;
+            /** @description In the board list and the read of one task: the agent of the task waits for an approval or an answer. */
+            waits_for_person?: boolean;
+            /**
+             * @description With waits_for_person: what the agent asks.
+             * @enum {string|null}
+             */
+            asks?: "approval" | "question" | null;
             waits_for: string[];
             block: {
                 /** @enum {string} */
@@ -7686,6 +7807,14 @@ export interface components {
             name: string;
             scope: string;
             description: string;
+        };
+        AgentTemplate: {
+            name: string;
+            description: string;
+            /** @description AGENT.md. */
+            text: string;
+            /** @description The tools of the text that the installation or the person do not have in this scope. The agent works without them. */
+            missing: string[];
         };
         AgentPart: {
             /** @description As AGENT.md names it. */

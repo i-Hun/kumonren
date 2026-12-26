@@ -30,7 +30,8 @@ pub type ListPageRow {
 /// only the sessions $2, or with $1 every session except them. Only sessions
 /// before the position $3, $4 are taken. The time is compared as the integer
 /// that the caller gets. A removed conversation has no message after its
-/// removal, and a session without a message is none.
+/// removal, and a session without a message is none. With $6 only those with a
+/// turn that runs.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -42,6 +43,7 @@ pub fn list_page(
   arg_3: Int,
   arg_4: String,
   arg_5: Int,
+  arg_6: Bool,
 ) -> Result(pog.Returned(ListPageRow), pog.QueryError) {
   let decoder = {
     use session_id <- decode.field(0, decode.string)
@@ -58,7 +60,8 @@ pub fn list_page(
 -- only the sessions $2, or with $1 every session except them. Only sessions
 -- before the position $3, $4 are taken. The time is compared as the integer
 -- that the caller gets. A removed conversation has no message after its
--- removal, and a session without a message is none.
+-- removal, and a session without a message is none. With $6 only those with a
+-- turn that runs.
 with page as (
   select s.session_id, s.title, t.micros
   from sessions.session s
@@ -71,6 +74,9 @@ with page as (
     and (($1::boolean and s.session_id <> all($2::text[]))
       or (not $1::boolean and s.session_id = any($2::text[])))
     and (t.micros, s.session_id) < ($3::bigint, $4::text)
+    and (not $6::boolean or exists (
+      select 1 from sessions.turn running
+      where running.session_id = s.session_id and running.state = 'running'))
   order by t.micros desc, s.session_id desc
   limit $5
 )
@@ -89,6 +95,7 @@ order by page.micros desc, page.session_id desc;
   |> pog.parameter(pog.int(arg_3))
   |> pog.parameter(pog.text(arg_4))
   |> pog.parameter(pog.int(arg_5))
+  |> pog.parameter(pog.bool(arg_6))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

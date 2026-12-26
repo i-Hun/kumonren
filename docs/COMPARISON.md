@@ -56,7 +56,7 @@ Sources: Omnara [overview.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a
 |---|---|---|---|---|---|
 | Agents written by teams, versioned | yes | yes | yes | — | — |
 | Agents picked and edited in the web | yes | yes | yes | #304 | t_ad7153c9 |
-| Ready agent templates | yes | yes | no | #317 | t_27c01838 |
+| Ready agent templates | yes | yes | yes | #317 | t_27c01838 |
 | Subagents and delegation | yes | yes | yes | #69 | t_c11f4d77 |
 | One agent asks another | yes | yes | no | #310 | t_38aab493 |
 | Team board with human acceptance | no | no | partial | #68 | t_e1be5932 |
