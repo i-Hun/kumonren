@@ -57,9 +57,13 @@ fn one(
       {
         Ok(sessions.Entry(turn: Some(turn), text:, ..)) ->
           turn_state(context, bot, message, turn, voice.was_spoken(text))
-        // It became a correction of a running turn.
-        Ok(sessions.Entry(turn: None, correction: Some(sessions.Read), ..)) ->
-          done(bot, message)
+        // Neither a correction already read nor a cancelled post gets a reply.
+        Ok(sessions.Entry(turn: None, correction: Some(sessions.Read), ..))
+        | Ok(sessions.Entry(
+            turn: None,
+            correction: Some(sessions.Cancelled),
+            ..,
+          )) -> done(bot, message)
         Ok(sessions.Entry(turn: None, correction: Some(sessions.Unread), ..))
         | Ok(sessions.Entry(turn: None, correction: None, ..)) -> Ok(Nil)
         Error(Nil) -> log.missing("a message of a session")

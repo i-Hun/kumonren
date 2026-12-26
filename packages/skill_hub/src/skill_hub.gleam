@@ -1,24 +1,17 @@
 //// Public entry of the skill module. Other packages import only this file.
 ////
-//// A skill is a directory of text files with a `SKILL.md`. The registry keeps
-//// its versions and labels; this module decides which text may become one. A
-//// text that does not pass the check is neither reviewed nor published, and
-//// `read_skill` gives only texts that passed it. A skill is data: nothing here
-//// runs any part of it, and it gives no right.
-////
-//// An agent that people write is kept the same way, with `AGENT.md` for `SKILL.md`.
+//// A skill is a directory with `SKILL.md`, a written agent with `AGENT.md`.
+//// The registry keeps versions and labels; only checked texts can be reviewed,
+//// published or read with `read_skill`. Nothing here runs them or grants rights.
 ////
 //// `scopes` are the scopes in which the person may take this step, as in the
 //// registry. History and labels of a skill are read and moved through the
 //// registry with the record `Record(scope, registry.Skill, name)`.
 ////
-//// A skill belongs to one scope. Its owner can let other scopes use it: they
-//// find it and read the version under a label, and see neither drafts nor
-//// history. When the owner takes that back, the skill is absent for them again.
-////
-//// Whoever may use a skill can propose a change to it. The owner compares it
-//// with the version it was made from, and takes it as the next draft or
-//// declines it. A taken one still has to be reviewed.
+//// A scope may share a skill with others: until revoked, they can find it,
+//// read it under a label (not drafts or history) and propose changes. The
+//// owner compares each proposal with its base version and declines or takes
+//// it as the next draft, still subject to review.
 ////
 //// The types are repeated in `skill_hub/domain`, because the slices need them
 //// and cannot import this file.
@@ -267,9 +260,7 @@ pub fn agent(files: List(File)) -> Option(Agent) {
   check.agent_of(list.map(files, file_to_domain))
 }
 
-/// This agent answers in the conversation from now on. A conversation has one
-/// agent for good, so the answer says whether it is this one. The caller checks
-/// that the person may use it.
+/// A message can choose but not replace an agent. The caller checks access.
 pub fn choose_agent(
   db: pog.Connection,
   conversation conversation: String,
@@ -277,6 +268,15 @@ pub fn choose_agent(
   name name: String,
 ) -> Result(Bool, registry.Refusal) {
   choose_agent_postgres.choose(db, conversation, scope, name)
+}
+
+/// Choose `scope, name` or the base agent under the caller's idle session lock.
+pub fn replace_agent(
+  tx: pog.Connection,
+  conversation conversation: String,
+  agent agent: Option(#(String, String)),
+) -> Result(Nil, registry.Refusal) {
+  choose_agent_postgres.replace(tx, conversation, agent)
 }
 
 /// The agent that people chose for each of these conversations that has one,

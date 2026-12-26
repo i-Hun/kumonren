@@ -25,6 +25,7 @@ const notes: Record<string, string> = {
   not_in_team: 'You are not in the team any more.',
   no_sandbox: 'This hub has no sandboxes.',
   conversation_gone: 'The conversation is not there any more.',
+  message_cancelled: 'The message was cancelled.',
   not_accepted: 'The agent did not take the message.',
 }
 
