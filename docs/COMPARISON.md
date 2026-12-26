@@ -13,7 +13,6 @@ Sources: Omnara [sending-input.mdx](https://github.com/omnara-ai/omnara/blob/8e0
 | Files attached and handed back | yes | yes | yes |  |
 | Questions to the person with choices | yes | yes | yes |  |
 | Voice dictation | no | partial | yes |  |
-| Image generation | no | no | yes |  |
 | Web UI on a phone | partial | partial | yes |  |
 | Personal instructions | no | yes | yes |  |
 | Cancel or reorder waiting messages | yes | partial | partial | none |
@@ -29,6 +28,7 @@ Sources: Omnara [sending-input.mdx](https://github.com/omnara-ai/omnara/blob/8e0
 | Kumonren offered as an MCP server | yes | no | yes |  |
 | Outbound signed webhooks | yes | no | partial | none |
 
+- Voice messages, spoken answers and images: competitors not compared.
 - Omnara cannot rename a conversation. Removing one hides it in Omnara and Kumonren.
 - Kumonren's phone tests do not cover the settings pages. Nobody can cancel or reorder a waiting message, and a conversation keeps its first model.
 - Chat channels are direct only. Webhooks cover only API-key conversations and the team board.
@@ -142,7 +142,7 @@ All eight hold; row 6 for MCP results only.
 - Slack, Teams, Telegram, Discord, WhatsApp (Meta restricts AI assistants: read its terms first).
 - github.com with its sign-in; GitLab, Airflow, Jira, Confluence outside CI.
 - Entra ID, Okta, Google: sign-in and SCIM.
-- Model key failover, dictation, trace collector, large import.
+- Model key failover, voice and images, trace collector, large import.
 - Templates and schedules with a real model; Claude Code or Codex as MCP clients.
 
 ## Other open work towards the goal
