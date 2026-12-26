@@ -36,7 +36,7 @@ Attach files with the paper clip and ask about them. The agent gives its results
 
 A skill is written instructions, with tables or templates, that agents follow for a kind of work.
 
-- **Skills** (`/app/skills`) finds those you may use and lets you write your own.
+- **Skills** (`/app/skills`) finds those you may use and lets you write your own. **Import skills** there takes ready ones from a commit of a repository or an archive, as drafts.
 - A new version is a draft. **Send to review**, then whoever may publish it (for your own skill, you) presses **Publish** and **Put in use**.
 - To change somebody else's skill, open it and **Propose a change**. The answer is under **Proposed changes**.
 - You can share a skill that you publish with a team.
