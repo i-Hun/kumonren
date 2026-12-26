@@ -47,7 +47,8 @@ class Hub:
         if path == "/":
             return reply(303, None, ("location", "/app/"))
         if path == "/api/v1/sign-in":
-            return reply(200, {"kind": "company", "path": "/login/company?to=app"})
+            return reply(200, {"kind": "company", "path": "/login/company?to=app",
+                               "terminal_path": "/login/company?to=terminal"})
         if path == "/login/company?to=app":
             return reply(303, None, ("location", "https://people.test:8443/authorize?state=s&nonce=n"),
                          ("set-cookie", "__Host-kumonren_attempt=attempt; Secure"))

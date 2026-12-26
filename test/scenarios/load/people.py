@@ -75,7 +75,7 @@ class Crowd(Record):
         if not way:
             return
         company = json.loads(way.text)
-        if company != {"kind": "company", "path": "/login/company?to=app"}:
+        if (company.get("kind"), company.get("path")) != ("company", "/login/company?to=app"):
             return self.broken(PRIVATE, "the hub did not offer company sign-in")
         answer = await self.call("page", "GET", company["path"], self.now(), {}, wanted=(303,))
         if not answer:
