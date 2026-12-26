@@ -1,8 +1,9 @@
 //// The script of a trigger runs before the model (ADR-0094). A script that ends
 //// with 0 is the whole turn; any other calls the model with what it printed.
+//// A stop of the person ends it too.
 
 import agent_loop
-import engine/fake_sandbox.{Now}
+import engine/fake_sandbox.{Hang, Now}
 import engine/hub_client.{type Call}
 import engine/launcher
 import engine/personal_script
@@ -61,6 +62,33 @@ pub fn a_turn_that_is_taken_again_runs_no_script_again_test() -> Nil {
   assert personal_script.received(seen) == ["check-disk", "model-1", "finish"]
   assert take() == turn.Answered
   assert !list.contains(personal_script.received(seen), "check-disk")
+}
+
+/// The script is a command of the turn like any other: the hub hears of the
+/// stop only when it runs no more.
+pub fn a_stop_ends_the_script_before_the_hub_hears_of_it_test() -> Nil {
+  let seen = process.new_subject()
+  let fake =
+    fake_sandbox.start(in: launcher.Running, seen:, answer: fn(_) { Hang })
+  let send =
+    personal_script.hub(
+      seen,
+      model: fn(_) { personal_script.says("Done") },
+      renew: personal_script.stopped_while(fake, 1),
+    )
+  assert turn.run_with(
+      send,
+      fn(_) { fake.launcher },
+      scripted(),
+      model_pause_ms: 0,
+      stop_limit_ms: 5000,
+      steer_policy: agent_loop.skip_batches,
+      draining: fn() { False },
+    )
+    == turn.Stopped
+  assert personal_script.received(seen)
+    == ["check-disk", "stop", "state", "state", "stopped"]
+  assert fake.hanging() == 0
 }
 
 pub fn a_turn_without_a_sandbox_tells_the_model_so_test() -> Nil {

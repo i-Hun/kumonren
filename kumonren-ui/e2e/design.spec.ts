@@ -18,6 +18,7 @@ test('sign-in and the main pages are accessible in both themes', async ({ page }
   for (const [path, title] of [
     ['agents', 'Agents'],
     ['skills', 'Skills'],
+    ['skill-import', 'Import skills'],
     ['proposals', 'Proposed changes'],
     ['people', 'People'],
     ['audit', 'Action log'],
