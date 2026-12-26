@@ -2,21 +2,26 @@
 //// each error.
 
 import gleam/bytes_tree
+import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/http.{Delete, Get, Post, Put}
 import gleam/http/request.{type Request as HttpRequest}
 import gleam/http/response
 import gleam/int
 import gleam/json
+import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
+import gleam/uri
 import hub/api_session_support.{type Browser}
 import hub/company_people
 import hub/context.{type Context, Context, McpTools}
+import hub/mcp/sign_in_stand_in
 import hub/mcp/tools_support.{Works}
 import hub/openapi.{type Operation}
 import hub/openapi_broken as broken
 import hub/openapi_calls
+import hub/router
 import mcp_hub
 import mist
 import wisp.{type Request}
@@ -64,6 +69,20 @@ pub fn server_operation(of: Operation) -> Nil {
       let shown = answers(of, hub.context, request, others)
       // What the server hides shows as its numbers.
       assert string.contains(shown, "\\\\\\\\u202E")
+    }
+    Post, "/api/v1/mcp-server-drafts/signed-in" -> {
+      let #(context, request) =
+        come_back(hub.context, admin, hub.server <> "-x")
+      let hub = tools_support.Hub(..hub, context:)
+      let others = [
+        ask(none, 409, request),
+        ask(hub.context, 409, change(Post, of.path, [])),
+        ask(without_tools(context), 422, request),
+        api_session_support.with_key(request, "wrong")
+          |> ask(hub.context, 403, _),
+      ]
+      let shown = answers(of, hub.context, request, others)
+      assert string.contains(shown, "\"name\":\"" <> hub.server <> "-x\"")
     }
     Put, "/api/v1/mcp-servers/{name}" -> {
       let text = tools_support.text("allow")
@@ -147,6 +166,50 @@ pub fn server_operation(of: Operation) -> Nil {
     }
     _, path -> panic as { "no calls test for " <> path }
   }
+}
+
+/// A browser that has just been to the provider of a server, and the hub that
+/// sent it there.
+fn come_back(
+  context: Context,
+  admin: Browser,
+  name: String,
+) -> #(Context, Request) {
+  let #(context, url) = sign_in_stand_in.at(context)
+  let began =
+    api_session_support.ask(admin, Post, "/api/v1/mcp-server-drafts")
+    |> api_session_support.with_key(admin.form_key)
+    |> simulate.json_body(
+      json.object([#("name", json.string(name)), #("url", json.string(url))]),
+    )
+    |> router.handle(context)
+  let assert Ok(address) =
+    json.parse(simulate.read_body(began), decode.at(["sign_in"], decode.string))
+  let assert Ok(#(_, query)) = string.split_once(address, "?")
+  let assert Ok(fields) = uri.parse_query(query)
+  let assert Ok(state) = list.key_find(fields, "state")
+  let cookie = sign_in_stand_in.cookies(admin.cookie, began)
+  let back =
+    api_session_support.ask(admin, Get, "/connections/callback/" <> name)
+    |> api_session_support.with_cookie(cookie)
+  let query = uri.query_to_string([#("state", state), #("code", "c")])
+  let back = router.handle(request.Request(..back, query: Some(query)), context)
+  let cookie = sign_in_stand_in.cookies(cookie, back)
+  let finish =
+    api_session_support.ask(admin, Post, "/api/v1/mcp-server-drafts/signed-in")
+    |> api_session_support.with_cookie(cookie)
+    |> api_session_support.with_key(admin.form_key)
+  #(context, finish)
+}
+
+/// The same hub, whose provider now gives a key that the server turns away.
+fn without_tools(context: Context) -> Context {
+  let assert Some(tools) = context.mcp
+  let ask = fn(_, _) {
+    Ok("{\"access_token\":\"other\",\"token_type\":\"Bearer\"}")
+  }
+  let keys = mcp_hub.reaching(tools.keys, ask, tools.keys.web)
+  Context(..context, mcp: Some(McpTools(..tools, keys:)))
 }
 
 /// The statuses of a request whose body cannot be read.
