@@ -20,6 +20,7 @@ import hub/mcp/tools_api
 import hub/memory_tools
 import hub/question_api
 import hub/reply
+import hub/schedule_tool
 import hub/send_record
 import hub/send_reply
 import hub/split_task
@@ -89,6 +90,11 @@ pub fn handle(request: Request, context: Context, turn_id: String) -> Response {
           use <- holding(context, grant)
           use <- held_call.may_work(context, grant)
           question_api.ask(context, call)
+        }
+        _, _, _ if granted && name == schedule_tool.tool -> {
+          use <- holding(context, grant)
+          use <- held_call.may_work(context, grant)
+          schedule_tool.run(context, call)
         }
         _, _, _ if granted && name == split_task.tool -> {
           use <- holding(context, grant)

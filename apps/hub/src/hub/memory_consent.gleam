@@ -25,6 +25,10 @@ pub const recall_tool = "recall"
 /// The model calls the tool that writes by this name.
 pub const remember_tool = "remember"
 
+/// The model calls the tool that keeps schedules by this name. The hub writes
+/// its answers from what the person said or allowed.
+pub const schedule_tool = "schedule"
+
 /// What `recall` answers when there is no record.
 pub const nothing_found = "nothing found"
 
@@ -72,7 +76,7 @@ fn harmless(
   content: String,
 ) -> Bool {
   case dict.get(calls, call_id) {
-    Ok(name) if name == remember_tool -> True
+    Ok(name) if name == remember_tool || name == schedule_tool -> True
     Ok(name) if name == recall_tool -> only_own(content)
     Ok(_) | Error(Nil) -> False
   }
