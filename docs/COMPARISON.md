@@ -13,6 +13,7 @@ Sources: Omnara [sending-input.mdx](https://github.com/omnara-ai/omnara/blob/8e0
 | Files attached and handed back | yes | yes | yes |  |
 | Questions to the person with choices | yes | yes | yes |  |
 | Voice dictation | no | partial | yes |  |
+| Image generation | no | no | yes |  |
 | Web UI on a phone | partial | partial | yes |  |
 | Personal instructions | no | yes | yes |  |
 | Cancel or reorder waiting messages | yes | partial | partial | none |
@@ -43,7 +44,7 @@ Sources: Omnara [built-in.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a
 | Provider prompt cache | yes | partial | yes |  |
 | Several models, personal choice | yes | yes | yes |  |
 | Provider formats, key failover, reasoning effort | yes | partial | yes |  |
-| Web search and page reading | yes | partial | partial | none |
+| Web search and page reading | yes | partial | yes |  |
 | Shell and files in a sandbox | yes | yes | yes |  |
 | Background processes | yes | yes | yes |  |
 | Wake on a background command's end or output | yes | partial | no | none |
@@ -57,7 +58,6 @@ Sources: Omnara [built-in.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a
 | Work with code on GitHub | yes | yes | yes |  |
 | A pull request event starts a review | yes | no | partial | none |
 
-- Kumonren searches the web only on Compose after `web.sh on`, not on Helm.
 - OCE's script calls and tools on demand come from the bundled runtime; its MCP calls use the agent's account.
 - Kumonren: no named approvers; a pull request starts an agent only as a plain signed webhook.
 
@@ -80,9 +80,9 @@ Sources: Omnara [overview.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a
 | Skill and plugin package import | partial | yes | yes |  |
 | Memory the agent reads and writes, with search | yes | partial | yes |  |
 | Memory screen | yes | partial | yes |  |
-| Import from another platform | partial | partial | partial | none |
+| Import from another platform | partial | partial | partial |  |
 
-- Kumonren shares agents with teams, not chosen people. At the default autonomy level an agent's card ends without review. The goal judge sees only the result text. Memory search needs an engine. Import takes only its own JSON format.
+- Kumonren shares agents with teams, not chosen people. At the default autonomy level an agent's card ends without review. The goal judge sees only the result text. Memory search needs an engine. Import takes its own JSON format and a Hermes export.
 
 ## Sandbox, machines, keys
 
@@ -158,6 +158,6 @@ Change a line here by a decision of the owner, then open an issue.
 - Cloud sandbox providers and machine pools, Windows hosts: two drivers and a connected machine (#290) cover the need.
 - Other consumer messengers: the matrix lists the chat channels.
 - Client-side custom tools and a TypeScript SDK: an application offers tools as an MCP server and uses the OpenAPI file.
-- Image generation, browser and computer use: outside both products' default set.
+- Browser and computer use: outside both products' default set.
 - Product theming and an in-app assistant that clicks the interface.
 - Backlog #75 offline install, #76 heavy compute, #77 knowledge layer, #78 experiment log, #131 conversation branches, #132 advisor model: neither product has them as a feature that Kumonren lacks, so the goal does not need them.

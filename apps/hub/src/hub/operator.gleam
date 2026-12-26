@@ -21,6 +21,7 @@ import hub/kept_objects
 import hub/maintenance
 import hub/mattermost/inbox
 import hub/people_list
+import hub/platform_import/hermes
 import hub/platform_import/run as platform_import
 import hub/restore
 import hub/retention_setting
@@ -69,6 +70,9 @@ pub type Command {
   Restored(rights_file: Option(String))
   /// Takes over another platform from a file, `hub/platform_import/run`.
   Import(file: String)
+  /// Takes over what an export of Hermes holds for one person,
+  /// `hub/platform_import/hermes`.
+  ImportHermes(person_id: String, file: String)
 }
 
 /// What `spend` prints: the totals, or a line for each turn.
@@ -138,6 +142,7 @@ pub fn parse(arguments: List(String)) -> Result(Command, ParseError) {
     ["maintenance"] -> Ok(Maintenance)
     ["rights-now"] -> Ok(RightsNow)
     ["import", file] -> Ok(Import(file))
+    ["import-hermes", person_id, file] -> Ok(ImportHermes(person_id:, file:))
     ["restored", "--without-rights"] -> Ok(Restored(None))
     // A mistyped option is not the name of a file.
     ["restored", "-" <> _] -> Error(UnknownCommand(arguments))
@@ -231,6 +236,9 @@ pub fn run(db: pog.Connection, command: Command) -> Result(String, Failure) {
           chat_overlap_ms: inbox.overlap_ms,
         ),
       )
+      |> result.map_error(ImportFailed)
+    ImportHermes(person_id:, file:) ->
+      hermes.command(db, person_id, file)
       |> result.map_error(ImportFailed)
   }
 }
