@@ -1,3 +1,5 @@
+import type { LeftOut } from '~/utils/skillImport'
+
 /** What the hub said to a request. Status 0: no answer came, so nobody knows. */
 export type Outcome<T> = { ok: true; data: T } | Failure
 
@@ -11,6 +13,10 @@ export interface Failure {
   problem?: string
   /** What the check of a skill found, if that is the reason. */
   findings?: Finding[]
+  /** The file of a package that made the hub refuse all of it. */
+  path?: string
+  /** What of a package cannot be imported, if that is all of it. */
+  left_out?: LeftOut[]
 }
 
 export interface Finding {
@@ -37,12 +43,16 @@ export async function outcome<T>(request: Promise<Answered<T>>): Promise<Outcome
 
 function reasonOf(body: unknown): Partial<Failure> {
   if (typeof body !== 'object' || body === null || !('error' in body)) return {}
-  const { error, field, problem, findings } = body as Partial<Failure> & { error: unknown }
+  const { error, field, problem, findings, path, left_out } = body as Partial<Failure> & {
+    error: unknown
+  }
   return {
     code: String(error),
     ...(field && { field }),
     ...(problem && { problem }),
     ...(findings && { findings }),
+    ...(path && { path }),
+    ...(left_out && { left_out }),
   }
 }
 
