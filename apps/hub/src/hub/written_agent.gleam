@@ -95,13 +95,8 @@ fn named(
   case chosen, key {
     Some(#(agent, _)), _ if agent == wanted -> Ok(Same)
     Some(_), _ | None, Some(_) -> Ok(Other)
-    None, None -> {
-      use right <- result.try(
-        access.right_of(context, session_id) |> result.replace_error(Unknown),
-      )
-      published(context, right.person, right.team, wanted)
-      |> result.replace(New(wanted))
-    }
+    None, None ->
+      in_use(context, session_id, wanted) |> result.replace(New(wanted))
   }
 }
 
