@@ -39,6 +39,12 @@ describe('the lexer of replies', () => {
     expect(lexer).not.toHaveBeenCalled()
   })
 
+  it.each(['\u3000\n', '\f\n', '\u00a0\n'])('rejects a long run of %j before lexing', (unit) => {
+    using lexer = vi.spyOn(marked, 'lexer')
+    expect(readReply(`a${fill(unit)}`.slice(0, size))).toBeNull()
+    expect(lexer).not.toHaveBeenCalled()
+  })
+
   it.each(['\r', '\r\n'])('recognizes blank lines with %j line endings', (newline) => {
     const block = `${'*a* '.repeat(10)}${newline} \t${newline}`
     expect(readReply(block.repeat(110))).not.toBeNull()

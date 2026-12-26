@@ -4,8 +4,8 @@ import { marked, type Token, type Tokens } from 'marked'
 // The lexer runs on the main thread and cannot be interrupted, and it takes the
 // square of the length for some inputs. Such a reply is not read at all.
 const longest = 100_000
-/** Characters of one run of spaces. */
-const widestGap = /[^\S\n]{1000}/
+/** Characters of one run of white space, line ends included: marked rescans such a run. */
+const widestGap = /\s{1000}/
 /** The sum over the blocks of the square of their runs of emphasis marks. */
 const mostEmphasis = 4_000_000
 /** Lines times the pipes of the fullest line: a bound of the cells of a table. */
