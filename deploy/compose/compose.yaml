@@ -149,6 +149,11 @@ services:
       KUMONREN_TELEGRAM_TOKEN: ${KUMONREN_TELEGRAM_TOKEN:-}
       # Or the bot of Discord, with the token of the bot of an application.
       KUMONREN_DISCORD_TOKEN: ${KUMONREN_DISCORD_TOKEN:-}
+      # Or the bot of Microsoft Teams, with the application registered for it.
+      # Microsoft then has to reach the hub at /webhooks/teams over HTTPS.
+      KUMONREN_TEAMS_APP_ID: ${KUMONREN_TEAMS_APP_ID:-}
+      KUMONREN_TEAMS_APP_PASSWORD: ${KUMONREN_TEAMS_APP_PASSWORD:-}
+      KUMONREN_TEAMS_TENANT_ID: ${KUMONREN_TEAMS_TENANT_ID:-}
       # Hosts at which programs may hear of their turns, such as
       # hooks.example.com,*.example.org:8443. Without any nobody hears. They
       # need the secret, which signs the messages.
