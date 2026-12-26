@@ -27,6 +27,7 @@ test('sign-in and the main pages are accessible in both themes', async ({ page }
     ['keys', 'Keys for programs'],
     ['connections', 'Your accounts'],
     ['mattermost', 'Mattermost'],
+    ['spend', 'Spend'],
     ['appearance', 'Appearance'],
     ['nowhere', 'Not found'],
   ] as const) {

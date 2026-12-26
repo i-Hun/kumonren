@@ -114,7 +114,7 @@ Sources: Omnara [members.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a/
 | Directory provisioning (SCIM, groups) | no | yes | yes |  |
 | Teams and roles | yes | yes | yes |  |
 | Spend limits per person and team | partial | no | partial | none |
-| Spend and limits in web and API | yes | partial | partial | #300 t_dce39c06 |
+| Spend and limits in web and API | yes | partial | yes |  |
 | Cost estimates and usage over time | yes | partial | no | none |
 | Audit log read and export | no | yes | yes |  |
 | Audit of agent actions | partial | partial | yes |  |

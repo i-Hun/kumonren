@@ -12,4 +12,4 @@ Decisions 0001–0039 were written together with a 19-chapter specification draf
 
 **Accepted for conversations:** [0057](0057-list-and-removal-of-conversations.md) List and removal of conversations; [0095](0095-conversation-states-in-the-list.md) Who waits and who works in the list.
 
-**Proposed, with its code:** [0083](0083-sandbox-hosts-per-team.md) Sandbox hosts per team; [0104](0104-agent-templates.md) Agent templates.
+**Proposed, with its code:** [0083](0083-sandbox-hosts-per-team.md) Sandbox hosts per team; [0104](0104-agent-templates.md) Agent templates; [0105](0105-who-sees-spend.md) Who sees spend and sets limits.

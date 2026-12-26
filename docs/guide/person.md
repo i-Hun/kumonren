@@ -61,6 +61,10 @@ A team lead or administrator adds people to a team under **Teams**. Each team ha
 
 A task in review waits for a person: **Accept** it, or **Send back** with what to change. Where agents ask nothing, a task of an agent ends without review.
 
+## Spend
+
+**Spend** (`/app/spend`) shows what your requests cost by conversation, model or day, and saves it as CSV. A lead sees their team too. From 80% of a limit the menu and the start page warn you.
+
 ## Schedules and events
 
 **Schedules and events** (`/app/schedules`) starts an agent without you: once, again and again by a cron expression in a time zone, or when another program sends an event. Each start is a message from you, with your rights and limits. The page shows the past starts, pauses and removes. For events it shows the address and the secret for the program once. Your own agent can also schedule when you ask it.
