@@ -113,7 +113,7 @@ sleep 3
 tunnel kumonren-hub 4001 4000 /healthz
 ask web search
 wait_turn "done" "$((SECONDS + 150))"
-jq -e --arg answer "answer-$id" '.answer == $answer' <<<"$turn" >/dev/null || fail "$turn"
+jq -e --arg text "answer-$id" '(.answer | fromjson) == {text:$text}' <<<"$turn" >/dev/null || fail "$turn"
 read_back="$(provider_admin POST /__admin/requests/count "$(jq -nc --arg question "search-$id" \
   --arg proof "proof-of-page-$id" '{method:"POST", urlPath:"/v1/chat/completions",
   bodyPatterns:[{contains:$question},{contains:$proof}]}')" | jq -er .count)"
