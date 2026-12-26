@@ -2,7 +2,7 @@
 //// Stencil Labs, Inc.):
 //// packages/coding-agent/src/tools/index.ts, commit 268d05b.
 ////
-//// The base tools: read, search, write, edit, bash. Each call becomes one
+//// The base tools: read, search, write, edit, bash, process. Each call becomes one
 //// command in the sandbox and one report.
 
 import agent_loop/ports.{type ToolCall}
@@ -10,6 +10,7 @@ import agent_loop/sandbox_tools/catalog
 import agent_loop/sandbox_tools/commands
 import agent_loop/sandbox_tools/domain
 import agent_loop/sandbox_tools/ports as sandbox
+import agent_loop/sandbox_tools/processes
 import agent_loop/sandbox_tools/replies
 import agent_loop/sandbox_tools/text
 import agent_loop/tools.{type Tool, type ToolReport, Errored, Returned}
@@ -63,13 +64,45 @@ fn work(sandbox: sandbox.Sandbox, call: ToolCall) -> Result(String, Problem) {
   let #(command, seconds) = commands.command(request, bytes: report_limit)
   use command <- result.try(case string.trim(command) {
     "" -> Error(EmptyCommand)
-    _ -> fitting(command) |> result.map_error(NotSent)
+    _ -> fitting(noticed(request, command)) |> result.map_error(NotSent)
   })
   use output <- result.try(
     sandbox.run(command, seconds) |> result.map_error(NoOutput),
   )
   replies.reply(request, output, seconds, report_limit)
   |> result.map_error(NotDone)
+}
+
+/// A command of the model first tells which processes a restart ended.
+fn noticed(request: domain.Request, command: String) -> String {
+  case request {
+    domain.Bash(..) | domain.Start(..) -> processes.restart_notice() <> command
+    domain.Read(..)
+    | domain.Search(..)
+    | domain.Write(..)
+    | domain.Edit(..)
+    | domain.Processes
+    | domain.Output(..)
+    | domain.Await(..)
+    | domain.Kill(..) -> command
+  }
+}
+
+/// Whether the call asks to start a background process.
+pub fn starts_process(call: ToolCall) -> Bool {
+  case domain.parse(call) {
+    Ok(domain.Start(..)) -> True
+    Ok(domain.Read(..))
+    | Ok(domain.Search(..))
+    | Ok(domain.Write(..))
+    | Ok(domain.Edit(..))
+    | Ok(domain.Bash(..))
+    | Ok(domain.Processes)
+    | Ok(domain.Output(..))
+    | Ok(domain.Await(..))
+    | Ok(domain.Kill(..))
+    | Error(_) -> False
+  }
 }
 
 /// The command was not sent, because a sandbox would refuse it.
