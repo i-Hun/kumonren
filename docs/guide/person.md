@@ -64,6 +64,10 @@ A task in review waits for a person: **Accept** it, or **Send back** with what t
 
 **Schedules and events** (`/app/schedules`) starts an agent without you: once, again and again by a cron expression in a time zone, or when another program sends an event. Each start is a message from you, with your rights and limits. The page shows the past starts, pauses and removes. For events it shows the address and the secret for the program once. Your own agent can also schedule when you ask it.
 
+## Action log
+
+**Action log** (`/app/audit`) says who did what, the newest first. An administrator reads all of it, a lead of a team what is of their team, from the page of the team. Choose a person, an action or days, and **Download** takes what you chose as a file. It holds no secret and no text of a message, and reading it is written into it too.
+
 ## Elsewhere
 
 - **Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp:** open `/app/mattermost`, get a code and send `link CODE` to the bot of Kumonren. Then ask there, answer approvals with `approve CODE` or `deny CODE`, and write `stop` to stop. WhatsApp lets the bot write only within 24 hours of your last message: what comes later waits until you write.
