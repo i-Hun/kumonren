@@ -138,10 +138,11 @@ team_done "incident-$id"
 echo 'ok: a team split the work of an event into cards and answered in its conversation'
 
 # The agent schedules work itself, and the run comes.
-stub plan '' schedule "$(jq -nc --arg prompt "later-$id" --arg at "$(date -u -d '+20 seconds' +%Y-%m-%dT%H:%M:%SZ)" \
+stub plan '' schedule "$(jq -nc --arg prompt "later-$id" --arg at "$(date -u -d '+30 seconds' +%Y-%m-%dT%H:%M:%SZ)" \
   '{action:"add",name:"Later",prompt:$prompt,at:$at,here:true}')"
 stub plan 'scheduled, id: '
-stub later ''
+# Only the message of the run says that a trigger started it.
+stub later 'Started by the trigger'
 ask plan plan
 answered plan
 session="plan-$id"
