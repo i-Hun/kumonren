@@ -75,6 +75,16 @@ fn phase(row: sql.ReadActivityRow) -> Result(Phase, storage.Failure) {
   }
 }
 
+pub fn request_keys(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(List(String), storage.Failure) {
+  use found <- result.map(
+    sql.request_keys(db, turn_id) |> result.map_error(storage.failure),
+  )
+  list.map(found.rows, fn(row) { row.request_key })
+}
+
 pub fn mark_seen(
   db: pog.Connection,
   session_id: String,

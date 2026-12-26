@@ -57,6 +57,10 @@ pub fn read(
   })
 }
 
+/// The message that opened the turn and its corrections, read or not. An
+/// unread correction can move to a later turn when the first one stops.
+pub const request_keys = postgres.request_keys
+
 /// May be repeated.
 pub fn mark_seen(
   db: pog.Connection,

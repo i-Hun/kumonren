@@ -16,6 +16,23 @@
         }
       }
     },
+    "/api/v1/session-search": {
+      "post": {
+        "summary": "Find a question or final reply in the person's own listed conversations, including teams they still belong to.",
+        "parameters": [{"$ref": "#/components/parameters/FormKey"}],
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["query"], "properties": {"query": {"type": "string", "minLength": 1, "maxLength": 200, "description": "Literal text, ignoring case and surrounding whitespace. Not blank."}}, "additionalProperties": false}}}},
+        "responses": {
+          "200": {"description": "The newest 20 matching turns at most, one excerpt per turn.", "content": {"application/json": {"schema": {"type": "object", "required": ["matches"], "properties": {"matches": {"type": "array", "items": {"$ref": "#/components/schemas/SessionMatch"}}}, "additionalProperties": false}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
+          "413": {"$ref": "#/components/responses/TooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedType"},
+          "422": {"description": "invalid_query", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_query"]}}, "additionalProperties": false}}}},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/v1/sign-in": {
       "get": {
         "summary": "How a person signs in here: the local user with their token, a person of a company by following the link.",
@@ -1388,6 +1405,7 @@
       "Unavailable": {"description": "try_again", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["try_again"]}}, "additionalProperties": false}}}}
     },
     "schemas": {
+      "SessionMatch": {"type": "object", "required": ["name", "team", "turn_id", "source", "snippet", "link"], "properties": {"name": {"type": "string"}, "team": {"type": ["string", "null"]}, "turn_id": {"type": "string"}, "source": {"type": "string", "enum": ["question", "reply"]}, "snippet": {"type": "string", "maxLength": 320}, "link": {"type": "string", "description": "Same-origin path to the matching turn in the web app."}}, "additionalProperties": false},
       "Person": {"type": "object", "required": ["id", "name"], "properties": {"id": {"type": "string", "description": "As in the scope personal/<person>."}, "name": {"type": "string", "description": "For the screen only."}}, "additionalProperties": false},
       "PersonAccess": {"type": "object", "required": ["id", "name", "subject", "access", "administrator", "first_seen_at"], "properties": {"id": {"type": "string", "description": "As in the scope personal/<person>."}, "name": {"type": "string", "description": "For the screen only: people choose it."}, "subject": {"type": "string", "description": "Who they are at the provider."}, "access": {"type": "string", "enum": ["waiting", "admitted", "shut_out"], "description": "waiting: they asked to come in, and no administrator has answered."}, "administrator": {"type": "boolean"}, "first_seen_at": {"type": "string", "description": "RFC 3339: the first sign-in, so also when they asked to come in."}}, "additionalProperties": false},
       "AuditEntry": {"type": "object", "required": ["id", "at", "actor", "on_behalf_of", "action", "target", "outcome", "facts"], "properties": {"id": {"type": "integer"}, "at": {"type": "string", "description": "RFC 3339, UTC"}, "actor": {"type": "string", "description": "person/<id>, engine, installation or anonymous."}, "on_behalf_of": {"type": ["string", "null"], "description": "The id of a person."}, "action": {"type": "string"}, "target": {"type": "string", "description": "A code or an id."}, "outcome": {"type": "string", "enum": ["allowed", "denied", "done", "unconfirmed"]}, "facts": {"type": "object", "description": "Codes and numbers by name."}}, "additionalProperties": false},

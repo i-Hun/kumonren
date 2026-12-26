@@ -138,6 +138,27 @@ describe('what a reply must not do', () => {
     for (const part of ['label', 'picture', 'r']) expect(view.text()).toContain(part)
   })
 
+  it('links a bare turn in prose, never in code or another link label', async () => {
+    const turn = '/app/c/research#turn-first'
+    const view = await show(
+      [
+        `Notes: ${turn}.`,
+        `\`${turn}\``,
+        `\`\`\`\n${turn}\n\`\`\``,
+        `[**${turn}**](https://example.com)`,
+        `[${turn}](javascript:alert)`,
+      ].join('\n\n'),
+    )
+    expect(view.findAll('a').map((link) => link.attributes('href'))).toEqual([
+      turn,
+      'https://example.com/',
+    ])
+    expect(view.get('a strong').text()).toBe(turn)
+    expect(view.find('code a, pre a, a a').exists()).toBe(false)
+    expect(view.get('p code').text()).toBe(turn)
+    expect(view.get('pre').text()).toBe(turn)
+  })
+
   it('fetches no image by itself', async () => {
     const view = await show(
       '![chart](https://a.example/c.png) ![](https://a.example/d.png) [![in](https://a.example/e.png)](https://b.example)',
