@@ -3537,7 +3537,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** What the person spent: every model request that counts for their own limit. Microdollars. */
+        /** What the person spent: every model request that counts for their own limit, in microdollars. Also what else they may see and which limits are near. */
         get: {
             parameters: {
                 query?: never;
@@ -3554,11 +3554,23 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            /** @description Null while the operator has set no limit. */
+                            /** @description Null without a limit. */
                             limit_micro: number | null;
                             settled_micro: number;
                             /** @description Held at the maximum for requests whose price is not known. */
                             held_micro: number;
+                            /** @description Whether the person is an administrator, who reads the spend of the company. */
+                            company: boolean;
+                            /** @description The teams whose spend the person reads. */
+                            teams: string[];
+                            /** @description The limits that stop the person, or will soon: from 80 percent on. They name no amounts. */
+                            warnings: {
+                                /** @enum {string} */
+                                limit: "own" | "team" | "installation";
+                                team: string | null;
+                                /** @enum {string} */
+                                state: "near" | "reached";
+                            }[];
                         };
                     };
                 };
@@ -3568,6 +3580,239 @@ export interface paths {
             };
         };
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spend/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The spend by model, day, conversation, person or team, in microdollars. Everybody reads their own, a lead what counts for their team, an administrator that of the company. Conversations are only one's own. A request counts for each team of its person. */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description own (without it), company, or team/<name>. */
+                    scope?: string;
+                    /** @description day without it. own: model, day, conversation. team/<name>: model, day, person. company: model, day, person, team. Days are in UTC. */
+                    by?: "model" | "day" | "conversation" | "person" | "team";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description By day the newest first, otherwise the dearest first. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            rows: {
+                                /** @description The model, the day, the name of the conversation or team, or the id of the person. Empty for what has no name. */
+                                key: string;
+                                label: string;
+                                /** @description Of a conversation with the agent of a team. */
+                                team: string | null;
+                                requests: number;
+                                settled_micro: number;
+                                held_micro: number;
+                            }[];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden";
+                        };
+                    };
+                };
+                /** @description unknown_team */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_team";
+                        };
+                    };
+                };
+                /** @description invalid_scope, invalid_by */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_scope" | "invalid_by";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The limits that the person may see: their own, those of the teams that they lead, and every one for an administrator. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The limits. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description Whether the person is an administrator. */
+                            may_change: boolean;
+                            limits: {
+                                /** @enum {string} */
+                                kind: "person" | "team";
+                                /** @description The id of the person or the name of the team. */
+                                id: string;
+                                name: string;
+                                limit_micro: number | null;
+                                /** @description Settled and held money of what counts for it. */
+                                used_micro: number;
+                            }[];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/limits/{kind}/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** An administrator sets or removes the limit of a person or a team. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    kind: "person" | "team";
+                    /** @description The id of the person or the name of the team. */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description Null removes the limit. */
+                        limit_micro: number | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Stored. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description invalid_form_key, forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_form_key" | "forbidden";
+                        };
+                    };
+                };
+                /** @description unknown_person, unknown_team */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_person" | "unknown_team";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body, invalid_limit */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "invalid_limit";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
         post?: never;
         delete?: never;
         options?: never;
@@ -7778,6 +8023,10 @@ export interface components {
                 /** @description For agent: the turn in which it wrote the record. */
                 turn_id?: string;
             };
+            /** @description Null when the author is gone from the installation. */
+            author_name: string | null;
+            /** @description The reader may correct and delete the record. */
+            may_change: boolean;
             created_at: string;
             updated_at: string;
         };
@@ -7798,6 +8047,10 @@ export interface components {
                 /** @description For agent: the turn in which it wrote the record. */
                 turn_id?: string;
             };
+            /** @description Null when the author is gone from the installation. */
+            author_name: string | null;
+            /** @description The reader may correct and delete the record. */
+            may_change: boolean;
             created_at: string;
             updated_at: string;
         };

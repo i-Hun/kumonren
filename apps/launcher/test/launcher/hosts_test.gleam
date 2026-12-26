@@ -157,3 +157,73 @@ pub fn a_killed_caller_leaves_neither_the_queue_nor_its_list_test() -> Nil {
   process.sleep(50)
   assert operate(book, None, fn() { Nil }) == None
 }
+
+/// A refused operation must not narrow what another one that runs may reach.
+pub fn an_operation_that_does_not_fit_changes_no_hosts_test() -> Nil {
+  let book = book()
+  let wide = Some(["pypi.org"])
+  let _ =
+    operate(book, wide, fn() {
+      let never = fn(_) { panic as "a refused operation gave its list" }
+      assert hosts.with_fitting(
+          book,
+          "a-1",
+          Some([]),
+          busy: "busy",
+          fits: fn() { Error("other image") },
+          give: never,
+          work: fn() { Ok("ran") },
+        )
+        == Error("other image")
+      assert hosts.current(book, "a-1") == Ok(wide)
+      assert hosts.start_fitting(
+          book,
+          "a-1",
+          Some([]),
+          busy: "busy",
+          fits: fn() { Error("other image") },
+          replaced: fn() { False },
+          start: never,
+        )
+        == Error("other image")
+      assert hosts.current(book, "a-1") == Ok(wide)
+    })
+  Nil
+}
+
+/// Another operation may make the sandbox while this one waits for its turn.
+pub fn fit_is_asked_again_in_the_turn_test() -> Nil {
+  let book = book()
+  let looks = process.new_subject()
+  process.send(looks, Ok(Nil))
+  process.send(looks, Error("other image"))
+  assert hosts.with_fitting(
+      book,
+      "a-1",
+      None,
+      busy: "busy",
+      fits: fn() {
+        let assert Ok(look) = process.receive(looks, 0)
+        look
+      },
+      give: fn(_) { panic as "a sandbox that does not fit got a list" },
+      work: fn() { Ok("ran") },
+    )
+    == Error("other image")
+}
+
+/// The start replaces a sandbox that is broken or absent.
+pub fn a_sandbox_that_is_replaced_starts_although_it_does_not_fit_test() -> Nil {
+  let book = book()
+  assert hosts.start_fitting(
+      book,
+      "a-1",
+      Some([]),
+      busy: "busy",
+      fits: fn() { Error("other image") },
+      replaced: fn() { True },
+      start: fn(_) { Ok(Nil) },
+    )
+    == Ok(Nil)
+  assert hosts.current(book, "a-1") == Ok(Some([]))
+}

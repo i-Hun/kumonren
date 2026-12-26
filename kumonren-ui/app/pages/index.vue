@@ -44,6 +44,7 @@ async function open(sent: Address) {
         <BrandMark large class="mb-6" />
         <h1 class="text-3xl font-bold text-balance text-highlighted">What should the agent do?</h1>
         <p v-if="agents" class="mt-2 text-muted">{{ asking[agents.autonomy] }}</p>
+        <SpendWarnings class="mt-4" />
       </div>
     </div>
     <footer class="px-3 pb-3 md:px-8 md:pb-5">

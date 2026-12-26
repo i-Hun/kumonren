@@ -2,6 +2,7 @@
 //// permission to work while away: success and each error.
 
 import gleam/http.{type Method, Delete, Get, Post, Put}
+import gleam/http/request
 import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{None, Some}
@@ -40,15 +41,74 @@ pub fn account_operation(of: Operation) -> Nil {
   }
 }
 
-pub fn spend(of: Operation) -> Nil {
+pub fn spend_operation(of: Operation) -> Nil {
   use db <- support.with_database
+  use admin <- company_people.with_administrator(db)
   let context = support.hub(db, None)
-  let request = call(Get, "spend")
+  let team = company_people.team_of(db, admin, people.local_user.id)
+  case of.path {
+    "/api/v1/spend" -> read(of, context, call(Get, "spend"))
+    "/api/v1/limits" -> read(of, context, call(Get, "limits"))
+    "/api/v1/spend/report" -> report(of, context, admin)
+    _ -> put_limit(of, context, admin, team)
+  }
+}
+
+/// A reading that nothing but the token and the database can refuse.
+fn read(of: Operation, context: Context, request: Request) -> Nil {
   openapi_calls.covered(of, [
     ask(context, of, 200, request),
     ask(context, of, 401, openapi_calls.without_token(request)),
     ..broken_database(context, of, request)
   ])
+}
+
+fn report(of: Operation, context: Context, admin: String) -> Nil {
+  let own = call(Get, "spend/report")
+  let asked = fn(scope) { request.set_query(own, [#("scope", scope)]) }
+  let common = [
+    ask(context, of, 200, own),
+    ask(context, of, 401, openapi_calls.without_token(own)),
+    ask(context, of, 403, asked("company")),
+    ask(context, of, 404, asked("team/no-such")),
+    ask(context, of, 422, asked("everybody")),
+    ..broken_database(context, of, own)
+  ]
+  company_people.local_administrator(context.db, admin, fn() {
+    openapi_calls.covered(of, [
+      ask(context, of, 200, asked("company")),
+      ..common
+    ])
+  })
+}
+
+fn put_limit(
+  of: Operation,
+  context: Context,
+  admin: String,
+  team: String,
+) -> Nil {
+  let to = fn(path) { call(Put, "limits/" <> path) }
+  let limit = fn(path, micro) { to(path) |> with([#("limit_micro", micro)]) }
+  let stored = limit("team/" <> team, json.null())
+  let text = fn(text) { openapi_calls.raw(to("team/" <> team), text) }
+  let common = [
+    ask(context, of, 401, openapi_calls.without_token(stored)),
+    ask(context, of, 403, stored),
+    ask(context, of, 400, text("{")),
+    ask(context, of, 415, to("team/" <> team)),
+    ask(context, of, 413, text(string.repeat(" ", 200_001))),
+    ..broken_database(context, of, stored)
+  ]
+  company_people.local_administrator(context.db, admin, fn() {
+    openapi_calls.covered(of, [
+      ask(context, of, 204, stored),
+      ask(context, of, 404, limit("team/no-such-team", json.null())),
+      ask(context, of, 404, limit("person/nobody", json.int(1))),
+      ask(context, of, 422, limit("team/" <> team, json.int(-1))),
+      ..common
+    ])
+  })
 }
 
 fn call(method: Method, path: String) -> Request {

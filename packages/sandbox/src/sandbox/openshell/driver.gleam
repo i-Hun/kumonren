@@ -7,15 +7,16 @@ import gleam/bit_array
 import gleam/erlang/process
 import gleam/int
 import gleam/list
-import gleam/option.{None}
+import gleam/option.{type Option, None}
 import gleam/result
 import protobuf.{type Fields} as wire
 import sandbox/domain.{
-  type Allowed, type Command, type Denial, type Host, type Name, type Output,
-  type State,
+  type Allowed, type Asked, type Command, type Denial, type Host, type Made,
+  type Name, type Output, type State,
 }
 import sandbox/openshell/journal
 import sandbox/openshell/listing
+import sandbox/openshell/offers
 import sandbox/openshell/policy
 import sandbox/ports.{type Driver, type DriverError, Driver}
 import sandbox/script
@@ -23,6 +24,37 @@ import sandbox/script
 /// What all sandboxes have in common. They may reach `hosts` and nothing else.
 pub type Settings {
   Settings(image: String, memory_mb: Int, cpus: Int, hosts: List(Host))
+}
+
+/// Why there is no driver.
+pub type Failure {
+  ChannelNotOpened(ffi.GrpcOpenFailure)
+}
+
+pub fn failure_to_string(failure: Failure) -> String {
+  let ChannelNotOpened(reason) = failure
+  ffi.grpc_open_failure_to_string(reason)
+}
+
+/// The driver of the gateway at this address. The directory holds `ca.crt`,
+/// `tls.crt` and `tls.key`.
+pub fn connect(
+  host host: String,
+  port port: Int,
+  certificates directory: String,
+  settings settings: Settings,
+) -> Result(Driver, Failure) {
+  let certificates =
+    ffi.Certificates(
+      authority: directory <> "/ca.crt",
+      certificate: directory <> "/tls.crt",
+      key: directory <> "/tls.key",
+    )
+  use channel <- result.map(
+    ffi.open_grpc(name: "openshell", host:, port:, certificates:)
+    |> result.map_error(ChannelNotOpened),
+  )
+  driver(channel, settings)
 }
 
 const service = "/openshell.v1.OpenShell/"
@@ -48,8 +80,10 @@ pub fn driver(channel: Channel, settings: Settings) -> Driver {
     state: state(channel, _),
     awake: fn() { names(channel, listing.is_awake, <<>>, []) },
     need: fn(_) { Nil },
-    create: fn(name, allowed) { create(channel, settings, name, allowed) },
-    start: change("StartSandbox", _, []),
+    create: fn(name, allowed, asked) {
+      create(channel, settings, name, allowed, asked)
+    },
+    start: fn(name, _) { change("StartSandbox", name, []) },
     stop: change("StopSandbox", _, []),
     remove: fn(name) {
       let message = [
@@ -65,6 +99,7 @@ pub fn driver(channel: Channel, settings: Settings) -> Driver {
     // A stopped one too: its last denials may be new.
     recorded: fn() { names(channel, fn(_) { True }, <<>>, []) },
     denials: fn(name, since) { denials(channel, name, since) },
+    made: made(channel, _),
     wait: fn() { process.sleep(250) },
   )
 }
@@ -136,15 +171,13 @@ fn create(
   settings: Settings,
   name: Name,
   allowed: Allowed,
+  asked: Asked,
 ) -> Result(Nil, DriverError) {
-  let limits =
-    structure([
-      #("cpu", wire.text(3, int.to_string(settings.cpus))),
-      #("memory", wire.text(3, int.to_string(settings.memory_mb) <> "Mi")),
-    ])
+  let #(image, cpus, memory_mb) =
+    offers.template(asked, settings.image, settings.cpus, settings.memory_mb)
   let template = [
-    wire.text(1, settings.image),
-    wire.bytes(7, structure([#("limits", wire.bytes(5, limits))])),
+    wire.text(1, image),
+    wire.bytes(7, offers.resources(cpus, memory_mb)),
   ]
   let specification = [
     wire.bytes(6, wire.message(template)),
@@ -152,9 +185,13 @@ fn create(
     wire.texts(12, ["sleep", "infinity"]),
   ]
   let short = listing.called(name)
-  let labels = case short == domain.value(name) {
+  let whole = case short == domain.value(name) {
     True -> []
-    False -> [wire.entries(3, [#(listing.name_label, domain.value(name))])]
+    False -> [#(listing.name_label, domain.value(name))]
+  }
+  let labels = case list.append(whole, offers.labels(asked)) {
+    [] -> []
+    entries -> [wire.entries(3, entries)]
   }
   let message = [
     about(7),
@@ -166,6 +203,17 @@ fn create(
     Ok(_) -> Ok(Nil)
     // Another caller was faster.
     Error(failure) -> expected(failure, status: 6, means: Nil)
+  }
+}
+
+fn made(channel: Channel, name: Name) -> Result(Option(Made), DriverError) {
+  let message = [about(2), wire.text(1, listing.called(name))]
+  case send(channel, "GetSandbox", message) {
+    Error(failure) -> expected(failure, status: 5, means: None)
+    Ok(fields) -> {
+      use sandbox <- result.try(inner(fields, 1))
+      offers.read_made(sandbox) |> result.replace_error(unreadable)
+    }
   }
 }
 
@@ -216,17 +264,6 @@ fn denials(
   |> result.replace_error(ports.Refused("unreadable log of a sandbox"))
 }
 
-/// `google.protobuf.Struct` of values that are encoded already.
-fn structure(entries: List(#(String, BitArray))) -> BitArray {
-  case entries {
-    [] -> <<>>
-    [#(key, value), ..rest] -> {
-      let entry = wire.message([wire.text(1, key), wire.bytes(2, value)])
-      bit_array.append(wire.bytes(1, entry), structure(rest))
-    }
-  }
-}
-
 fn run(
   channel: Channel,
   name: Name,
@@ -250,7 +287,7 @@ fn run(
       message: wire.message(message),
       timeout_ms: limit * 1000 + spare_ms,
       from: <<>>,
-      with: collect,
+      with: journal.printed,
     )
   use printed <- result.try(printed |> result.map_error(driver_error))
   // The sandbox died in the middle, so nobody knows what the command did.
@@ -259,18 +296,6 @@ fn run(
     bit_array.to_string(printed) |> result.replace_error(lost),
   )
   domain.read_output(text) |> result.replace_error(lost)
-}
-
-/// `ExecSandboxEvent`: keeps what goes to standard output.
-fn collect(printed: BitArray, event: BitArray) -> BitArray {
-  let output = {
-    use fields <- result.try(wire.read(event))
-    wire.read(wire.get_bytes(fields, 1))
-  }
-  case output {
-    Ok(output) -> bit_array.append(printed, wire.get_bytes(output, 1))
-    Error(_) -> printed
-  }
 }
 
 fn ask(

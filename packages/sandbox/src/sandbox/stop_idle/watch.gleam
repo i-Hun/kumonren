@@ -8,6 +8,7 @@
 
 import ffi
 import gleam/erlang/process.{type Subject}
+import gleam/int
 import gleam/otp/actor
 import gleam/otp/supervision.{type ChildSpecification}
 import sandbox/domain.{type Name}
@@ -68,13 +69,13 @@ pub fn counted(watch: Watch, driver: Driver) -> Driver {
       }
     },
     need: fn(name) { process.send(inbox(watch), Need(name)) },
-    create: fn(name, allowed) {
+    create: fn(name, allowed, asked) {
       starting(name)
-      driver.create(name, allowed)
+      driver.create(name, allowed, asked)
     },
-    start: fn(name) {
+    start: fn(name, asked) {
       starting(name)
-      driver.start(name)
+      driver.start(name, asked)
     },
     run: fn(name, command) {
       let latest_ms = domain.seconds(command) * 1000 + spare_ms
@@ -105,6 +106,20 @@ pub fn supervised(
 ) -> ChildSpecification(Nil) {
   use <- supervision.worker
   start(watch, driver, idle_ms:, every_ms:, report:)
+}
+
+/// Stops what was idle for so many seconds. Returns the driver that counts and
+/// the child to supervise.
+pub fn stopping(
+  driver: Driver,
+  after_seconds after_seconds: Int,
+  report report: fn(Report) -> Nil,
+) -> #(Driver, ChildSpecification(Nil)) {
+  let watch = new()
+  let idle_ms = after_seconds * 1000
+  let every_ms = int.clamp(idle_ms / 4, min: 1000, max: 60_000)
+  let child = supervised(watch, driver, idle_ms:, every_ms:, report:)
+  #(counted(watch, driver), child)
 }
 
 /// Linked to the caller, together with the process that looks for idle

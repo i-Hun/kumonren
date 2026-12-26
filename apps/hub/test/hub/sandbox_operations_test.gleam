@@ -28,7 +28,11 @@ fn personal(run: fn(Context, String) -> Nil) -> Nil {
   let config =
     config.Config(
       ..support.configuration(),
-      launcher: Some(launcher_setting.Launcher("http://launcher", launcher)),
+      launcher: Some(launcher_setting.Launcher(
+        "http://launcher",
+        launcher,
+        launcher_setting.nothing(),
+      )),
     )
   // Turns that a test leaves behind must not come back while others run.
   let ctx = Context(..context.build(db, config, None), claim_seconds: 900)

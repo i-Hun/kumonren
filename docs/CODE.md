@@ -23,6 +23,7 @@ packages/people/     people, company sign-in, browser sessions
 packages/directory/  company directory, SCIM
 packages/sandbox/    sandboxes through OpenShell or as Kubernetes pods
 packages/egress/     hosts per team
+packages/offers/     images, sizes
 packages/ffi/        bridges to untyped packages
 packages/mcp_hub/    documents, MCP servers and tools
 packages/mcp_calls/  MCP tool calls

@@ -8,8 +8,8 @@ import gleam/bool
 import gleam/dict
 import gleam/dynamic/decode
 import gleam/http
-import gleam/json
-import gleam/option.{type Option, None, Some}
+import gleam/json.{type Json}
+import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import hub/access
@@ -76,8 +76,8 @@ fn admit(
           use <- bool.lazy_guard(!agent_powers.has_sandbox(grant), not_allowed)
           use <- require_person(ctx, grant.session_id, action, not_allowed)
           use <- require_split(ctx, grant, action)
-          use hosts <- require_hosts(ctx, grant, action)
-          store(ctx, grant, name, action, id, hosts)
+          use allowance <- require_allowance(ctx, grant, action)
+          store(ctx, grant, name, action, id, allowance)
         }
         _ -> not_allowed()
       }
@@ -93,7 +93,7 @@ fn store(
   name: String,
   action: String,
   id: String,
-  hosts: Option(List(String)),
+  allowance: List(#(String, Json)),
 ) -> Response {
   case access.owner(ctx, grant.session_id) {
     Error(_) -> reply.problem("try_again", 503)
@@ -137,9 +137,9 @@ fn store(
           grant.claim_number,
           note,
         )
-      case outcome, hosts {
-        Ok(change), Some(hosts) if change == sessions.operation_changed ->
-          json.object([#("hosts", json.array(hosts, json.string))])
+      case outcome, allowance {
+        Ok(change), [_, ..] if change == sessions.operation_changed ->
+          json.object(allowance)
           |> json.to_string
           |> wisp.json_response(200)
         _, _ -> respond(outcome)
@@ -148,50 +148,61 @@ fn store(
   }
 }
 
-/// Nobody knows now which hosts the operation may reach.
-type NoHosts {
-  HostsUnknown
+/// Nobody knows now what the operation may get.
+type NoAllowance {
+  AllowanceUnknown
 }
 
-fn hosts_of(
+/// The hosts of the team or the company, narrowed by the agent and by that of
+/// its lead, and the image and size that the agent names.
+fn allowance_of(
   ctx: Context,
   grant: identity.Grant,
-) -> Result(Option(List(String)), NoHosts) {
+) -> Result(List(#(String, Json)), NoAllowance) {
   use team <- result.try(
-    access.team(ctx, grant.session_id) |> result.replace_error(HostsUnknown),
+    access.team(ctx, grant.session_id)
+    |> result.replace_error(AllowanceUnknown),
   )
   use agent <- result.try(
-    written_agent.of(ctx, grant) |> result.replace_error(HostsUnknown),
+    written_agent.of(ctx, grant) |> result.replace_error(AllowanceUnknown),
   )
   let named = option.then(agent, fn(agent) { agent.hosts })
   use lead <- result.try(
     split_rights.hosts_of_lead(ctx, grant.session_id, grant.turn_id)
-    |> result.replace_error(HostsUnknown),
+    |> result.replace_error(AllowanceUnknown),
   )
-  egress.allowed(ctx.db, team:, agents: [named, lead])
-  |> result.map_error(fn(failure) {
-    wisp.log_error("hosts of a sandbox: " <> string.inspect(failure))
-    HostsUnknown
-  })
+  use hosts <- result.map(
+    egress.allowed(ctx.db, team:, agents: [named, lead])
+    |> result.map_error(fn(failure) {
+      wisp.log_error("hosts of a sandbox: " <> string.inspect(failure))
+      AllowanceUnknown
+    }),
+  )
+  option.values([
+    option.map(hosts, fn(hosts) { #("hosts", json.array(hosts, json.string)) }),
+    option.then(agent, fn(agent) { agent.image })
+      |> option.map(fn(name) { #("image", json.string(name)) }),
+    option.then(agent, fn(agent) { agent.size })
+      |> option.map(fn(name) { #("size", json.string(name)) }),
+  ])
 }
 
-/// The hosts of an operation that runs something: those of the team or the
-/// company, narrowed by the agent and by that of its lead. Read at every operation, so a change holds
-/// for the next one. Without them nothing runs.
-fn require_hosts(
+/// What an operation that runs something gets. Read at every operation, so a
+/// change holds for the next one. Without it nothing runs.
+fn require_allowance(
   ctx: Context,
   grant: identity.Grant,
   action: String,
-  next: fn(Option(List(String))) -> Response,
+  next: fn(List(#(String, Json))) -> Response,
 ) -> Response {
   case action {
     "command" | "start" -> {
-      case hosts_of(ctx, grant) {
-        Ok(hosts) -> next(hosts)
-        Error(HostsUnknown) -> reply.problem("try_again", 503)
+      case allowance_of(ctx, grant) {
+        Ok(allowance) -> next(allowance)
+        Error(AllowanceUnknown) -> reply.problem("try_again", 503)
       }
     }
-    _ -> next(None)
+    _ -> next([])
   }
 }
 

@@ -52,7 +52,7 @@ An agent is one text for one job: what to do, and the tools and skills for it. I
 
 Ask your personal agent to remember something, and it can find it in later conversations. The agent of a team only reads memory. After a tool has brought outside text into the conversation, you are asked before it remembers. This works only where your operator has set up memory.
 
-There is no page for your memories yet. `/api/v1/memories` shows everything that is kept about you, in the browser where you are signed in.
+**Memory** shows everything that is kept about you, and where each record is from: you wrote it, your agent wrote it, or somebody shared it. There you search, add, correct and delete your records. **Share** copies one into a team, whose members then see it. Who shared a copy, and whoever leads the team, may correct or delete it. **Export** saves the list as a file. Search works only where your operator has set up memory.
 
 ## Team board
 
@@ -64,6 +64,10 @@ A team lead or administrator adds people to a team under **Teams**. Each team ha
 4. **Start** it, or **Schedule** it for later.
 
 A task in review waits for a person: **Accept** it, or **Send back** with what to change. Where agents ask nothing, a task of an agent ends without review.
+
+## Spend
+
+**Spend** (`/app/spend`) shows what your requests cost by conversation, model or day, and saves it as CSV. A lead sees their team too. From 80% of a limit the menu and the start page warn you.
 
 ## Schedules and events
 

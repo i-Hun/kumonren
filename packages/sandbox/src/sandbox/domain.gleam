@@ -238,3 +238,68 @@ pub fn read_output(printed: String) -> Result(Output, UnreadableOutput) {
     [] -> Error(NoResultLine(""))
   }
 }
+
+/// An image in place of the default one: its name in the list of the operator
+/// and the reference it stands for.
+pub type AskedImage {
+  AskedImage(name: String, reference: String)
+}
+
+/// Limits in place of the default ones, under their name.
+pub type AskedSize {
+  AskedSize(name: String, cpus: Int, memory_mb: Int)
+}
+
+/// What a sandbox is asked to be made with. `None` asks for nothing.
+pub type Asked {
+  Asked(image: Option(AskedImage), size: Option(AskedSize))
+}
+
+/// An image by its name and reference, a size by its name, processors and
+/// memory.
+pub fn asked(
+  image: Option(#(String, String)),
+  size: Option(#(String, Int, Int)),
+) -> Asked {
+  Asked(
+    option.map(image, fn(image) { AskedImage(image.0, image.1) }),
+    option.map(size, fn(size) { AskedSize(size.0, size.1, size.2) }),
+  )
+}
+
+/// The names that a sandbox was made with.
+pub type Made {
+  Made(image: Option(String), size: Option(String))
+}
+
+/// The sandbox was made with something else than what is asked for.
+pub type Misfit {
+  OtherImage
+  OtherSize
+}
+
+/// The labels of a sandbox that keep the names it was made with.
+pub const image_label = "kumonren.dev/image"
+
+pub const size_label = "kumonren.dev/size"
+
+/// Whether a sandbox that was made like this has what is asked for. What is not
+/// asked for fits every sandbox, and no sandbox yet fits every choice.
+pub fn fits(made: Option(Made), asked: Asked) -> Result(Nil, Misfit) {
+  case made {
+    None -> Ok(Nil)
+    Some(made) -> {
+      let image = option.map(asked.image, fn(image) { image.name })
+      let size = option.map(asked.size, fn(size) { size.name })
+      use <- bool.guard(image != None && image != made.image, Error(OtherImage))
+      use <- bool.guard(size != None && size != made.size, Error(OtherSize))
+      Ok(Nil)
+    }
+  }
+}
+
+/// Whether the list names this host and the operator allows it.
+pub fn may_reach(ceiling: List(Host), allowed: Allowed, host: String) -> Bool {
+  narrow(ceiling, allowed)
+  |> list.any(fn(one) { host_name(one) == host })
+}

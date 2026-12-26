@@ -4,9 +4,10 @@ import gleam/dict.{type Dict}
 import gleam/dynamic/decode
 import gleam/int
 import gleam/json.{type Json}
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
-import sandbox/domain.{type Name}
+import sandbox/domain.{type Asked, type Name}
 
 /// What an operator says about nodes and images. `pull` is the pull policy of
 /// the image.
@@ -94,9 +95,23 @@ pub fn object_name(name: Name) -> String {
 }
 
 /// It runs as a user without rights, has no token of the cluster and never
-/// restarts by itself.
-pub fn pod(settings: Settings, name: Name) -> Json {
-  object("Pod", name, [
+/// restarts by itself. The names that were asked for stay in its labels.
+pub fn pod(settings: Settings, name: Name, asked: Asked) -> Json {
+  let offers =
+    option.values([
+      option.map(asked.image, fn(image) { #(domain.image_label, image.name) }),
+      option.map(asked.size, fn(size) { #(domain.size_label, size.name) }),
+    ])
+  let settings = case asked.image {
+    Some(image) -> Settings(..settings, image: image.reference)
+    None -> settings
+  }
+  let settings = case asked.size {
+    Some(size) ->
+      Settings(..settings, cpus: size.cpus, memory_mb: size.memory_mb)
+    None -> settings
+  }
+  object("Pod", name, offers, [
     #("nodeSelector", labels(settings.placement.selector)),
     #("tolerations", json.array(settings.placement.tolerations, labels)),
     #(
@@ -206,7 +221,7 @@ pub fn claim(settings: Settings, name: Name) -> Json {
     Some(class) -> [#("storageClassName", json.string(class))]
     None -> []
   }
-  object("PersistentVolumeClaim", name, [
+  object("PersistentVolumeClaim", name, [], [
     #("accessModes", json.array(["ReadWriteOnce"], json.string)),
     #(
       "resources",
@@ -219,10 +234,14 @@ pub fn claim(settings: Settings, name: Name) -> Json {
 fn object(
   kind: String,
   name: Name,
+  more: List(#(String, String)),
   specification: List(#(String, Json)),
 ) -> Json {
   // The NetworkPolicy of the chart selects sandboxes by this label.
-  let labels = [#(label, json.string(domain.value(name)))]
+  let labels =
+    list.map([#(label, domain.value(name)), ..more], fn(entry) {
+      #(entry.0, json.string(entry.1))
+    })
   json.object([
     #("apiVersion", json.string("v1")),
     #("kind", json.string(kind)),
