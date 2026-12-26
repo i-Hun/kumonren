@@ -16,6 +16,10 @@ Sometimes the agent asks a question with a few answers. Pick one or write your o
 
 **Your instructions** (`/app/instructions`) tell your personal agent once how to work with you: tone, language, habits. It follows them from your next message; agents of teams do not get them. They give it no right and switch off no question. A text may have 4,000 characters, and earlier versions stay.
 
+## Wiki
+
+**Wiki** (`/app/wiki`) holds pages about projects and people, and every statement names its source. **Mine** is seen by you alone; the wiki of a team, by those who work in it, and it has pages about projects only. Search, open a page, correct it or delete it. What you write stays as you wrote it, and earlier versions are kept. Your agent reads these pages with your rights. A wiki is off until it is switched on: the installation by an administrator, a team's by its lead, yours by you, under the list of pages.
+
 ## Approvals
 
 Your company decides what agents ask first. By default they ask almost nothing: they change, send and delete through their tools on their own.

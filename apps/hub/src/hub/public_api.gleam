@@ -37,6 +37,8 @@ import hub/teams_api
 import hub/triggers_api
 import hub/turn_events
 import hub/webhook/api as webhook_api
+import hub/wiki_api
+import hub/wiki_settings_api
 import hub/written_agents_api
 import mist
 import people.{type Person}
@@ -185,6 +187,13 @@ pub fn routes() -> List(Route) {
       ["teams", "{team}", "memories", "{id}"],
       Answer(memory_api.delete_of_team),
     ),
+    Route(Get, ["wiki", "settings"], Answer(wiki_settings_api.read)),
+    Route(Put, ["wiki", "settings"], Answer(wiki_settings_api.write)),
+    Route(Get, ["wiki", "pages"], Answer(wiki_api.index)),
+    Route(Post, ["wiki", "pages"], Answer(wiki_api.create)),
+    Route(Get, ["wiki", "pages", "{id}"], Answer(wiki_api.read)),
+    Route(Put, ["wiki", "pages", "{id}"], Answer(wiki_api.write)),
+    Route(Delete, ["wiki", "pages", "{id}"], Answer(wiki_api.delete)),
     Route(Get, ["written-agents"], Answer(written_agents_api.index)),
     Route(Get, ["agent-parts"], Answer(written_agents_api.parts)),
     Route(Get, ["agent-templates"], Answer(written_agents_api.templates)),

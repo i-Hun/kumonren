@@ -27,6 +27,7 @@ import hub/split_rights
 import hub/split_task
 import hub/trigger_script
 import hub/turn_access
+import hub/wiki_tools
 import hub/written_agent.{type Answering}
 import identity
 import mcp_hub
@@ -104,9 +105,15 @@ pub fn claim(request: Request, context: Context) -> Response {
                       case
                         memory_tools.offered(context, session_id, right.team),
                         schedule_tool.offered(context, session_id, right.team),
-                        instructions
+                        instructions,
+                        wiki_tools.offered(
+                          context,
+                          session_id,
+                          right.person,
+                          right.team,
+                        )
                       {
-                        Ok(memory), Ok(schedule), Ok(instructions) ->
+                        Ok(memory), Ok(schedule), Ok(instructions), Ok(pages) ->
                           grant(
                             context,
                             turn_id,
@@ -117,10 +124,10 @@ pub fn claim(request: Request, context: Context) -> Response {
                             right.team,
                             written,
                             splits,
-                            list.append(memory, schedule),
+                            list.flatten([memory, schedule, pages]),
                             instructions,
                           )
-                        _, _, _ -> reply.problem("try_again", 503)
+                        _, _, _, _ -> reply.problem("try_again", 503)
                       }
                     },
                   )
