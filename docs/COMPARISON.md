@@ -9,6 +9,7 @@ Sources: Omnara [sending-input.mdx](https://github.com/omnara-ai/omnara/blob/8e0
 | Capability | Omnara | OCE | Kumonren | Issue, card |
 |---|---|---|---|---|
 | Web chat with live replies, steps, Stop, approvals | yes | yes (runtime UI) | yes |  |
+| Markdown replies | yes | yes | yes |  |
 | List, rename and delete conversations | partial | yes | yes |  |
 | Files attached and handed back | yes | yes | yes |  |
 | Questions to the person with choices | yes | yes | yes |  |
