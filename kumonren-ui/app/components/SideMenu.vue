@@ -132,7 +132,10 @@ const current = 'bg-default text-highlighted ring ring-default'
       :key="session.person?.id"
       class="min-h-40 flex-1 overflow-y-auto rounded-lg bg-default lg:hidden"
     />
-    <div class="mt-auto flex items-center gap-2.5 pl-1.5 text-sm font-medium">
+    <!-- It stays in sight when the menu is taller than the window. -->
+    <div
+      class="sticky -bottom-2 mt-auto -mb-2 flex items-center gap-2.5 bg-desk py-2 pl-1.5 text-sm font-medium"
+    >
       <FaceMark :name="session.person?.name" size="sm" />
       <span class="min-w-0 truncate">{{ session.person?.name }}</span>
       <UButton
