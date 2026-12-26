@@ -26,6 +26,9 @@ pub type Limits {
     /// The input of the model, when `input_tokens` is a smaller limit that
     /// asks for a summary early. What the person wrote is sized by this one.
     full_tokens: Int,
+    /// The provider's count for the last request. What was in it is counted
+    /// in its tokens; what was not sent yet stays at one token per byte.
+    density: Option(size.Density),
   )
 }
 
@@ -135,7 +138,13 @@ pub fn plan_session(
     _ -> copy
   }
   let attempt = plan_copy(events, limits, copy, summary, said, exchanges, _)
-  let opening = tokens(copy.opening, limits.image_tokens)
+  let opening =
+    tokens(copy.opening, limits.image_tokens, fn(line) {
+      case line.sequence < last_reply(events) {
+        True -> size.weigh(size.estimate(line.message), limits.density)
+        False -> size.estimate(line.message)
+      }
+    })
   // What the person wrote gives way before the turn has to end for its size.
   case attempt(verbatim.budget(limits.full_tokens, opening)) {
     // Under a smaller limit the caller plans again with the whole input.
@@ -156,7 +165,26 @@ fn plan_copy(
   budget: Int,
 ) -> Plan {
   let limit = limits.input_tokens
-  let tokens = tokens(_, limits.image_tokens)
+  // A reply was made from what stands before it, so that part has been sent.
+  // Before the first reply of a turn, only what the previous turn sent has:
+  // the earlier exchanges without the newest answer.
+  let replied = last_reply(events)
+  let newest_exchange =
+    list.fold(exchanges, 0, fn(newest, exchange) { int.max(newest, exchange.0) })
+  let weight = fn(line: Line, sent_before: Int) {
+    case line.sequence < sent_before {
+      True -> size.weigh(size.estimate(line.message), limits.density)
+      False -> size.estimate(line.message)
+    }
+  }
+  let past_sent = case replied {
+    0 -> newest_exchange
+    _ -> newest_exchange + 1
+  }
+  let past_weight = weight(_, past_sent)
+  let turn_weight = weight(_, replied)
+  let past_tokens = tokens(_, limits.image_tokens, past_weight)
+  let turn_tokens = tokens(_, limits.image_tokens, turn_weight)
   let questions = verbatim.asked(exchanges)
   let pairs =
     list.flat_map(exchanges, fn(exchange) {
@@ -188,9 +216,9 @@ fn plan_copy(
         pairs,
       ])
   }
-  let opening = tokens(copy.opening)
-  let previous = tokens(past)
-  let steps = tokens(copy.rest)
+  let opening = turn_tokens(copy.opening)
+  let previous = past_tokens(past)
+  let steps = turn_tokens(copy.rest)
   let fixed = opening + previous
   let total = fixed + steps
   use <- bool.lazy_guard(total <= limit, fn() {
@@ -213,15 +241,15 @@ fn plan_copy(
   let stays_past = fn(cut) {
     list.append(earlier, verbatim.through(questions, cut))
     |> verbatim.newest(budget)
-    |> tokens
+    |> past_tokens
   }
   let stays_local = fn(cut) {
-    verbatim.through(words, cut) |> verbatim.newest(budget) |> tokens
+    verbatim.through(words, cut) |> verbatim.newest(budget) |> turn_tokens
   }
   let smallest =
     opening
-    + minimum(past, cuts, previous, stays_past, tokens)
-    + minimum(copy.rest, local, steps, stays_local, tokens)
+    + minimum(past, cuts, previous, stays_past, past_tokens)
+    + minimum(copy.rest, local, steps, stays_local, turn_tokens)
   use <- bool.guard(smallest > limit, TooLarge(smallest, limit))
   let none = working_copy.no_edits()
   let session =
@@ -232,7 +260,8 @@ fn plan_copy(
       previous,
       limit,
       stays_past,
-      tokens,
+      past_tokens,
+      past_weight,
       none,
     )
   case session {
@@ -249,7 +278,8 @@ fn plan_copy(
           steps,
           limit,
           stays_local,
-          tokens,
+          turn_tokens,
+          turn_weight,
           edits,
         )
       case turn {
@@ -311,6 +341,7 @@ fn compact(
   limit: Int,
   stays: fn(Int) -> Int,
   tokens: fn(List(Line)) -> Int,
+  weight: fn(Line) -> Int,
   edits: working_copy.SummaryEdits,
 ) -> Result(#(Int, Int), NoSummary) {
   use <- bool.guard(cuts == [], Error(NoCut))
@@ -327,9 +358,7 @@ fn compact(
       let source = source + tokens(batch)
       let #(extra, edits) = working_copy.advance(edits, batch, cut)
       let asked =
-        list.fold(batch, asked + extra, fn(cost, line) {
-          cost + size.estimate(line.message)
-        })
+        list.fold(batch, asked + extra, fn(cost, line) { cost + weight(line) })
       let beside = stays(cut)
       let tail = size - source
       let offer =
@@ -389,12 +418,26 @@ fn after(lines: List(Line), cut: Int) -> List(Line) {
   list.drop_while(lines, fn(line) { line.sequence <= cut })
 }
 
-fn tokens(lines: List(Line), image_tokens: Int) -> Int {
+/// The sequence of the newest reply of the turn, 0 without one.
+fn last_reply(events: List(Recorded)) -> Int {
+  list.fold(events, 0, fn(last, recorded) {
+    case recorded.event {
+      domain.Said(ModelReply(..)) -> int.max(last, recorded.sequence)
+      _ -> last
+    }
+  })
+}
+
+fn tokens(
+  lines: List(Line),
+  image_tokens: Int,
+  weight: fn(Line) -> Int,
+) -> Int {
   list.fold(lines, 0, fn(total, line) {
     let image = case line.message {
       ToolResult(image: Some(_), ..) -> image_tokens + image_room
       ToolResult(image: None, ..) | System(_) | User(_) | ModelReply(..) -> 0
     }
-    total + size.estimate(line.message) + image
+    total + weight(line) + image
   })
 }

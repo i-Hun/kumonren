@@ -1,5 +1,6 @@
 //// Public entry of the models module. Other packages import only this file.
 
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
@@ -7,6 +8,7 @@ import models/complete/billing
 import models/complete/handler
 import models/complete/openai
 import models/complete/retry
+import models/complete/series
 import models/complete/timer as timer_adapter
 import models/complete/usage as usage_adapter
 import models/domain
@@ -18,6 +20,7 @@ import models/save_answer/postgres as save_answer_postgres
 import models/transcribe/handler as transcribe_handler
 import models/transcribe/openai as transcribe_openai
 import pog
+import storage
 
 /// A model and its price from the configuration. Only `route` can build one.
 pub type Route =
@@ -259,6 +262,9 @@ pub const maximum_micro = domain.maximum_micro
 /// 0 when the model sees no images.
 pub const image_tokens = domain.image_tokens
 
+/// What the provider calls the model of the route.
+pub const name = domain.name
+
 /// The meter over the budgets of the usage module.
 pub const meter = usage_adapter.meter
 
@@ -278,6 +284,17 @@ pub const meter_refused = ports.MeterRefused
 
 /// Whether the answer of this request id is saved. The text is not read.
 pub const has_answer = find_answer_postgres.has_answer
+
+/// The provider's token count of the input of one request of `model`, with the
+/// bytes of that input; any attempt of the request counts.
+pub fn last_input(
+  db: pog.Connection,
+  request_id: String,
+  model: String,
+) -> Result(Option(#(Int, Int)), storage.Failure) {
+  let ids = list.map([1, 2, 3, 4, 5, 6, 7, 8], series.attempt_id(request_id, _))
+  find_answer_postgres.last_input(db, ids, model)
+}
 
 /// The saved answers, in the database of the hub.
 pub fn postgres(db: pog.Connection) -> Answers {

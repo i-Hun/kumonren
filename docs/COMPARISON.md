@@ -57,6 +57,7 @@ Sources: Omnara [built-in.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a
 | Work with code on GitHub | yes | yes | yes |  |
 | A pull request event starts a review | yes | no | partial | none |
 
+- Kumonren sizes the history that was already sent from the provider's token count; the rest, one token per byte.
 - Kumonren searches the web only on Compose after `web.sh on`, not on Helm.
 - OCE's script calls and tools on demand come from the bundled runtime; its MCP calls use the agent's account.
 - Kumonren: the operator writes OAuth endpoints and the client ID; no named approvers; a pull request starts an agent only as a plain signed webhook.

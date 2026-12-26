@@ -4,6 +4,7 @@
 import gleam/bool
 import gleam/int
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import history
@@ -55,6 +56,52 @@ pub fn pinned(
   !published
 }
 
+/// How dense the newest request before reply `number + 1` was, as the provider
+/// counted it: the request of reply `number` of the turn, or before the first
+/// reply the last one of the turn before. Later answers do not count, so a plan
+/// repeats after a restart.
+pub fn density(
+  context: Context,
+  turn_id: String,
+  number: Int,
+) -> Result(Option(history.Density), storage.Failure) {
+  use request <- result.try(case number {
+    0 -> {
+      use previous <- result.try(sessions.previous_turn(context.db, turn_id))
+      case previous {
+        None -> Ok(None)
+        Some(turn) -> {
+          use count <- result.map(history.reply_count(context.db, turn))
+          Some(#(turn, count))
+        }
+      }
+    }
+    _ -> Ok(Some(#(turn_id, number)))
+  })
+  case request {
+    None -> Ok(None)
+    Some(#(turn, reply)) -> {
+      use found <- result.map(models.last_input(
+        context.db,
+        turn <> "/model-" <> int.to_string(reply),
+        models.name(context.route),
+      ))
+      option.map(found, fn(input) { history.Density(input.0, input.1) })
+    }
+  }
+}
+
+/// The input limit of the model less the room that the tools take.
+pub fn limit(
+  context: Context,
+  turn_id: String,
+  tools_bytes: Int,
+) -> Result(Int, storage.Failure) {
+  use replies <- result.try(history.reply_count(context.db, turn_id))
+  use density <- result.map(density(context, turn_id, replies))
+  context.input_tokens - history.weigh(tools_bytes, density)
+}
+
 /// Plans for /context and paid summaries; under a claim lock both stores use `tx`.
 pub fn plan(
   context: Context,
@@ -66,7 +113,13 @@ pub fn plan(
     |> result.map_error(refusal),
   )
   let exchanges = checked(prior.exchanges)
-  let limit = context.input_tokens - tools_bytes
+  use replies <- result.try(
+    history.reply_count(context.db, turn_id) |> result.map_error(refusal),
+  )
+  use density <- result.try(
+    density(context, turn_id, replies) |> result.map_error(refusal),
+  )
+  let limit = context.input_tokens - history.weigh(tools_bytes, density)
   let within = fn(input_tokens) {
     history.prepare_context(
       context.history,
@@ -78,6 +131,7 @@ pub fn plan(
       full_tokens: limit,
       result_bytes: result_bytes(context),
       image_tokens: models.image_tokens(context.route),
+      density:,
     )
   }
   // The configured input already excludes the maximum output. Leave room

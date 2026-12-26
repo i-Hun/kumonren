@@ -35,6 +35,8 @@ fn answer(output: String) -> ports.SavedAnswer {
     input_tokens: 5,
     output_tokens: 7,
     cache: domain.no_cache,
+    input_bytes: 0,
+    route: "model-a",
   )
 }
 

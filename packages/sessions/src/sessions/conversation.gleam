@@ -78,6 +78,20 @@ pub fn read(
   }
 }
 
+/// The done turn of the session that ran before this one.
+pub fn previous_turn(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(Option(String), storage.Failure) {
+  use found <- result.map(
+    sql.previous_turn(db, turn_id) |> result.map_error(storage.failure),
+  )
+  case found.rows {
+    [row, ..] -> Some(row.turn_id)
+    [] -> None
+  }
+}
+
 /// The summary saved under this key and the last message sequence that it
 /// covers.
 pub fn find(

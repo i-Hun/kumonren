@@ -483,6 +483,9 @@ pub fn close_stopped(store: TurnStore) -> Result(Option(String), Refusal) {
 /// and the later ones in full. Only turns that ended with an answer count.
 pub const prior_exchanges = conversation.read
 
+/// The done turn of the session that ran before this one.
+pub const previous_turn = conversation.previous_turn
+
 /// The summary that was saved under this key, with the last message sequence
 /// that it covers.
 pub const find_summary = conversation.find
