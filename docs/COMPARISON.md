@@ -13,7 +13,7 @@ Sources: Omnara [sending-input.mdx](https://github.com/omnara-ai/omnara/blob/8e0
 | Files attached and handed back | yes | yes | yes |  |
 | Questions to the person with choices | yes | yes | yes |  |
 | Voice dictation | no | partial | yes |  |
-| Web UI on a phone | partial | partial | partial | #306 t_edf8005e |
+| Web UI on a phone | partial | partial | yes |  |
 | Personal instructions | no | yes | no | #228 t_a22a1670 |
 | Cancel or reorder waiting messages | yes | partial | partial | none |
 | Reconfigure a running conversation | yes | partial | partial | none |
@@ -29,7 +29,7 @@ Sources: Omnara [sending-input.mdx](https://github.com/omnara-ai/omnara/blob/8e0
 | Outbound signed webhooks | yes | no | partial | none |
 
 - Omnara cannot rename a conversation. Removing one hides it in Omnara and Kumonren.
-- Kumonren's phone tests cover only the menu and the list. Nobody can cancel or reorder a waiting message, and a conversation keeps its first model.
+- Kumonren's phone tests do not cover the settings pages. Nobody can cancel or reorder a waiting message, and a conversation keeps its first model.
 - Chat channels are direct only. Webhooks cover only API-key conversations and the team board.
 
 ## Agent loop, models, tools
