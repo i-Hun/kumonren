@@ -71,6 +71,9 @@ function secret() {
   return randomBytes(32).toString('hex')
 }
 
+/** The token of the local user of the stand that is up, who is its administrator. */
+export const operator = { token: '' }
+
 // Reuse the images of up.sh in an isolated Compose project.
 export async function stand(use: (pin: string) => Promise<void>) {
   const directory = mkdtempSync(`${tmpdir()}/kumonren-company-`)
@@ -107,6 +110,7 @@ export async function stand(use: (pin: string) => Promise<void>) {
     KUMONREN_MCP_SECRET: secret(),
     KUMONREN_MCP_SESSION_KEY: secret(),
   }
+  operator.token = env.KUMONREN_TOKEN
   function compose(...args: string[]) {
     execFileSync(
       'docker',

@@ -32,7 +32,11 @@ fn look(object: Json, path: List(String), decoder: Decoder(a)) -> a {
 }
 
 fn pod(path: List(String), decoder: Decoder(a)) -> a {
-  look(manifest.pod(settings(), name()), path, decoder)
+  look(
+    manifest.pod(settings(), name(), domain.Asked(None, None)),
+    path,
+    decoder,
+  )
 }
 
 /// The pod has one container; the decoder looks inside it.
@@ -54,7 +58,7 @@ pub fn both_objects_carry_the_name_of_the_agent_test() -> Nil {
     let label = ["metadata", "labels", "kumonren.dev/sandbox"]
     assert look(object, label, decode.string) == "a-1"
   }
-  check(manifest.pod(settings(), name()), "Pod")
+  check(manifest.pod(settings(), name(), domain.Asked(None, None)), "Pod")
   check(manifest.claim(settings(), name()), "PersistentVolumeClaim")
 }
 
@@ -155,4 +159,27 @@ pub fn claim_holds_the_disk_test() -> Nil {
   let chosen =
     manifest.claim(Settings(..settings(), storage_class: Some("fast")), name())
   assert look(chosen, ["spec", "storageClassName"], decode.string) == "fast"
+}
+
+pub fn a_named_image_and_size_replace_those_of_the_installation_test() -> Nil {
+  let data = domain.AskedImage("data", "registry/data@sha256:1")
+  let large = domain.AskedSize("large", 4, 8192)
+  let object =
+    manifest.pod(settings(), name(), domain.Asked(Some(data), Some(large)))
+  let labelled = fn(key) {
+    look(object, ["metadata", "labels", key], decode.string)
+  }
+  assert labelled("kumonren.dev/image") == "data"
+  assert labelled("kumonren.dev/size") == "large"
+  let limits = {
+    use image <- decode.field("image", decode.string)
+    use cpus <- decode.subfield(["resources", "limits", "cpu"], decode.string)
+    use memory <- decode.subfield(
+      ["resources", "limits", "memory"],
+      decode.string,
+    )
+    decode.success(#(image, cpus, memory))
+  }
+  assert look(object, ["spec", "containers"], decode.list(limits))
+    == [#("registry/data@sha256:1", "4", "8192Mi")]
 }

@@ -10,6 +10,7 @@ import gleam/otp/actor
 import gleam/otp/static_supervisor as supervisor
 import gleam/result
 import gleam/string
+import launcher/asked
 import launcher/config.{type Config}
 import launcher/denials
 import launcher/gate
@@ -64,25 +65,38 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
   let book = hosts.new()
   let context =
     Context(
-      start: fn(name, allowed) {
-        hosts.start_with(
+      start: fn(name, allowance) {
+        use asked <- result.try(asked.resolve(
+          config.offered,
+          image: allowance.image,
+          size: allowance.size,
+        ))
+        hosts.start_fitting(
           book,
           name,
-          allowed,
+          allowance.hosts,
           busy: sandbox.NotReady,
-          start: fn(allowed) { sandbox.start(driver, name:, allowed:) },
+          fits: fn() { sandbox.fits(driver, name:, asked:) },
+          replaced: fn() { replaced(driver, name) },
+          start: fn(allowed) { sandbox.start(driver, name:, allowed:, asked:) },
         )
       },
       stop: sandbox.stop(driver, _),
       remove: sandbox.remove(driver, _),
       state: sandbox.state(driver, _),
-      run: fn(name, command, seconds, allowed) {
-        hosts.with(
+      run: fn(name, command, seconds, allowance) {
+        use asked <- result.try(asked.resolve(
+          config.offered,
+          image: allowance.image,
+          size: allowance.size,
+        ))
+        hosts.with_fitting(
           book,
           name,
-          allowed,
+          allowance.hosts,
           // The command did not run, as for a sandbox that does not.
           busy: sandbox.NotRunning,
+          fits: fn() { sandbox.fits(driver, name:, asked:) },
           give: fn(allowed) { sandbox.allow(driver, name:, allowed:) },
           work: fn() { sandbox.run(driver, name:, command:, seconds:) },
         )
@@ -130,6 +144,16 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
   |> supervisor.start
   |> result.replace(Nil)
   |> result.map_error(NotSupervised)
+}
+
+/// Whether a start makes the sandbox anew, whatever it was made with.
+fn replaced(driver: sandbox.Driver, name: String) -> Bool {
+  case sandbox.state(driver, name:) {
+    Ok(sandbox.Absent) | Ok(sandbox.Broken) -> True
+    Ok(sandbox.Running) | Ok(sandbox.Changing) | Ok(sandbox.Stopped) -> False
+    // The refusal of the look before stands.
+    Error(_) -> False
+  }
 }
 
 /// On Kubernetes the launcher is the proxy of the sandboxes. OpenShell has a

@@ -60,7 +60,8 @@ case "$out" in
   *) fail "the spend: $out" ;;
 esac
 
-slow_first_answer stopped-by-cli 8000
+# Three starts of the client fit in this on a busy machine; the model timeout is 20 s.
+slow_first_answer stopped-by-cli 15000
 exits 0 cli send "$session-stop" "Compare the reports" --no-wait
 for _ in $(seq 30); do
   exits 0 cli show "$session-stop"

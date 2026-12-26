@@ -41,7 +41,9 @@ function script(messages: Message[]): (string | Call)[] {
   if (asked.includes('slowly')) return [`Counting ${count(40)} and done.`]
   if (asked.includes('endless')) return [`Counting ${count(300)}`]
   if (asked.includes('letter')) {
-    if (results.length === 0) return [{ name: 'send', arguments: { text: 'Hello <b>Samara</b>' } }]
+    // A word with no place to break, as a long name of a file or a token is.
+    const name = asked.includes('long letter') ? 'Samara'.repeat(20) : '<b>Samara</b>'
+    if (results.length === 0) return [{ name: 'send', arguments: { text: `Hello ${name}` } }]
     return [`The tool said: ${textOf(results.at(-1)!)}`]
   }
   if (asked.includes('Ask me first')) {

@@ -180,6 +180,52 @@ idle() { # [SECONDS]: starts a new launcher with this limit or the default one
 }
 hub_operator() { kube exec deployment/kumonren-hub -- /app/entrypoint.sh run "$@"; }
 revive_engine() { kube rollout status deployment/kumonren-engine --timeout 60s; }
+# `kind load` keeps no digest under a name, so give each image one on the node.
+# It runs inside `$(...)`, where `set -e` is off, so each step returns its error.
+pinned() { # NAME
+  local tag="docker.io/library/kumonren-choice-$1:smoke" nodes node digest=
+  printf 'FROM %s\nUSER root\nRUN echo made-of-%s > /etc/kumonren-image\nUSER 10001:10001\n' "$image" "$1" |
+    docker build --quiet --tag "$tag" - >/dev/null || return 1
+  kind load docker-image --name kumonren "$tag" >/dev/null 2>&1 || return 1
+  nodes="$(kind get nodes --name kumonren)" || return 1
+  for node in $nodes; do
+    digest=$(docker exec "$node" ctr -n k8s.io images ls "name==$tag" | awk 'NR == 2 {print $3}') || return 1
+    [[ -n "$digest" ]] || return 1
+    docker exec "$node" ctr -n k8s.io images tag --force "$tag" "${tag%:*}@$digest" >/dev/null || return 1
+  done
+  [[ -n "$digest" ]] || return 1
+  echo "${tag%:*}@$digest"
+}
+offer() { # IMAGES SIZES, as the launcher reads them
+  local images sizes values version old
+  images=$(jq -nc --arg list "$1" '$list | if . == "" then null else
+    split(",") | map(split("=") | {key:.[0], value:.[1]}) | from_entries end')
+  sizes=$(jq -nc --arg list "$2" '$list | if . == "" then null else
+    split(",") | map(split("=") | (.[1] | split(":") | map(tonumber)) as $l |
+      {key:.[0], value:{cpus:$l[0], memoryMb:$l[1]}}) | from_entries end')
+  version=$(kube version -o json | jq -r .serverVersion.gitVersion)
+  values="$(helm get values kumonren --kube-context kind-kumonren --namespace kumonren -o json |
+    jq --argjson i "$images" --argjson s "$sizes" '.launcher.sandbox.images = $i | .launcher.sandbox.sizes = $s')"
+  # The admin policy first: the launcher may make only the pods that it allows.
+  helm template kumonren ../admission --namespace kumonren --kube-version "${version#v}" \
+    -f ../helm/kumonren/values.yaml -f - <<<"$values" | kube apply -f - >/dev/null
+  old="$(kube get pods -l app.kubernetes.io/component=hub -o name)"
+  # All values anew: with reused values a null does not take a list away.
+  set_launcher_value --reset-values -f <(printf '%s' "$values")
+  kube rollout status deployment/kumonren-hub --timeout 120s >/dev/null
+  # The old pod may still terminate, and a tunnel would lead to it. The names are
+  # separate arguments.
+  # shellcheck disable=SC2086
+  kube wait --for=delete $old --timeout 60s >/dev/null 2>&1 ||
+    [ -z "$(kube get $old --ignore-not-found -o name)" ] || fail 'the old hub pod is still there'
+  xargs -r kill <"$tunnels" 2>/dev/null || true
+  : >"$tunnels"
+  sleep 3
+  tunnel kumonren-hub 4001 4000 /healthz
+  tunnel kumonren-launcher 4101 4100 /readyz
+}
+# A pod that starts anew takes the image of the agent, on the same disk.
+OTHER_DISK=works
 kube exec deployment/kumonren-engine -- sh -ec 'test -n "$KUMONREN_HUB_URL" && test -z "${LAUNCHER_TOKEN+x}"'
 echo "ok: the engine has no launcher token"
 ( . ../agent-smoke.sh )

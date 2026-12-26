@@ -48,7 +48,7 @@ An agent is one text for one job: what to do, and the tools and skills for it. I
 
 Ask your personal agent to remember something, and it can find it in later conversations. The agent of a team only reads memory. After a tool has brought outside text into the conversation, you are asked before it remembers. This works only where your operator has set up memory.
 
-There is no page for your memories yet. `/api/v1/memories` shows everything that is kept about you, in the browser where you are signed in.
+**Memory** shows everything that is kept about you, and where each record is from: you wrote it, your agent wrote it, or somebody shared it. There you search, add, correct and delete your records. **Share** copies one into a team, whose members then see it. Who shared a copy, and whoever leads the team, may correct or delete it. **Export** saves the list as a file. Search works only where your operator has set up memory.
 
 ## Team board
 

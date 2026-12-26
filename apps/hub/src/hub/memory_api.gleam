@@ -6,12 +6,10 @@ import gleam/bit_array
 import gleam/crypto
 import gleam/dynamic/decode
 import gleam/json.{type Json}
-import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
-import gleam/time/calendar
-import gleam/time/timestamp
 import hub/context.{type Context}
+import hub/memory_view
 import hub/reply
 import hub/turn_access
 import memory
@@ -26,7 +24,7 @@ pub fn index(
   _values: List(String),
 ) -> Response {
   memory.records(store(context), person: person.id)
-  |> listed(missing: "unknown_memory")
+  |> shown(context, person, missing: "unknown_memory", view: memory_view.listed)
 }
 
 /// The records of a team, for a member.
@@ -40,7 +38,12 @@ pub fn of_team(
     // There is no record to name here.
     [team] ->
       memory.team_records(store(context), person: person.id, team:)
-      |> listed(missing: "unknown_team")
+      |> shown(
+        context,
+        person,
+        missing: "unknown_team",
+        view: memory_view.listed,
+      )
     _ -> wisp.not_found()
   }
 }
@@ -147,7 +150,12 @@ pub fn search(
         query:,
         limit: found_limit,
       )
-      |> shown(missing: "unknown_team", view: view_of_team)
+      |> shown(
+        context,
+        person,
+        missing: "unknown_team",
+        view: memory_view.found,
+      )
     Error(_) -> reply.problem("invalid_body", 422)
   }
 }
@@ -249,20 +257,21 @@ fn written(id: String, outcome: memory.Outcome) -> Response {
   )
 }
 
-fn listed(
-  found: Result(List(memory.Record), memory.Refusal),
-  missing missing: String,
-) -> Response {
-  shown(found, missing:, view: fn(record) { json.object(view(record)) })
-}
-
 fn shown(
-  found: Result(List(memory.Record), memory.Refusal),
+  result: Result(List(memory.Record), memory.Refusal),
+  context: Context,
+  person: Person,
   missing missing: String,
-  view view: fn(memory.Record) -> Json,
+  view view: fn(memory_view.Reader, memory.Record) -> Json,
 ) -> Response {
-  case found {
-    Ok(records) -> reply.ok([#("memories", json.array(records, view))], 200)
+  case result {
+    Ok(records) ->
+      case memory_view.reader(context, person, records) {
+        Ok(reader) ->
+          reply.ok([#("memories", json.array(records, view(reader, _)))], 200)
+        Error(memory_view.NoAnswer) -> reply.problem("try_again", 503)
+        Error(memory_view.Broken(detail:)) -> reply.defect("memory: " <> detail)
+      }
     Error(memory.NotFound) -> reply.problem(missing, 404)
     Error(memory.Invalid(_) as refusal)
     | Error(memory.Denied as refusal)
@@ -272,46 +281,6 @@ fn shown(
     | Error(memory.TryAgain(_) as refusal)
     | Error(memory.Failed(_) as refusal) -> refused(refusal)
   }
-}
-
-/// Where a found record is from: its team, or none for an own one.
-fn view_of_team(record: memory.Record) -> Json {
-  let team = case record.owner {
-    memory.Personal(..) -> None
-    memory.Team(name:) -> Some(name)
-  }
-  json.object(
-    list.append(view(record), [#("team", json.nullable(team, json.string))]),
-  )
-}
-
-fn view(record: memory.Record) -> List(#(String, Json)) {
-  let origin = case record.origin {
-    memory.Written(author:) -> [
-      #("author", json.string(author)),
-      #("kind", json.string("person")),
-    ]
-    memory.Shared(author:, source_id:) -> [
-      #("author", json.string(author)),
-      #("kind", json.string("shared")),
-      #("source_id", json.string(source_id)),
-    ]
-    memory.ByAgent(author:, turn_id:) -> [
-      #("author", json.string(author)),
-      #("kind", json.string("agent")),
-      #("turn_id", json.string(turn_id)),
-    ]
-  }
-  let time = fn(at) {
-    json.string(timestamp.to_rfc3339(at, calendar.utc_offset))
-  }
-  [
-    #("id", json.string(record.record_id)),
-    #("text", json.string(record.text)),
-    #("origin", json.object(origin)),
-    #("created_at", time(record.created_at)),
-    #("updated_at", time(record.updated_at)),
-  ]
 }
 
 fn refused(refusal: memory.Refusal) -> Response {

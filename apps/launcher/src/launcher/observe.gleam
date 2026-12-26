@@ -43,7 +43,11 @@ fn fault(refusal: Refusal) -> Bool {
     sandbox.InvalidName
     | sandbox.InvalidCommand
     | sandbox.NotRunning
-    | sandbox.NotReady -> False
+    | sandbox.NotReady
+    | sandbox.UnknownImage
+    | sandbox.UnknownSize
+    | sandbox.OtherImage
+    | sandbox.OtherSize -> False
   }
 }
 

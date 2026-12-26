@@ -84,6 +84,8 @@ pub type NewImport {
 /// tables of this module.
 pub type Store(refusal) {
   Store(
+    /// What the check lets an agent ask for.
+    offered: domain.Offered,
     /// Writes the drafts of a package and where they came from, together.
     import_package: fn(NewImport) -> Result(outside.Imported, refusal),
     list_imports: fn(List(String)) -> Result(List(outside.Imported), refusal),

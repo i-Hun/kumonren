@@ -278,7 +278,11 @@ pub fn the_key_of_a_claim_opens_the_sandbox_of_the_person_test() -> Nil {
   let config =
     config.Config(
       ..support.configuration(),
-      launcher: Some(launcher_setting.Launcher("http://launcher", token)),
+      launcher: Some(launcher_setting.Launcher(
+        "http://launcher",
+        token,
+        launcher_setting.nothing(),
+      )),
     )
   let ctx =
     Context(..context.build(db, config, None), is_active: fn(_) { Ok(True) })
