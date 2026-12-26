@@ -94,7 +94,7 @@ useWhenSignedIn(reload)
               </span>
             </p>
             <p class="max-w-prose wrap-anywhere whitespace-pre-wrap">{{ task.body }}</p>
-            <p v-if="run" class="text-sm text-muted">
+            <p v-if="run" class="text-sm wrap-anywhere text-muted">
               Latest run of the agent: {{ run.state }}, conversation {{ run.conversation }}, started
               by
               {{ assigneeName(run.started_by, session.person?.id) }}
@@ -105,7 +105,7 @@ useWhenSignedIn(reload)
             icon="i-lucide-hand"
             :title="`Blocked, ${reasons[task.block.reason]}`"
           >
-            <p class="whitespace-pre-wrap">{{ task.block.note }}</p>
+            <p class="wrap-anywhere whitespace-pre-wrap">{{ task.block.note }}</p>
           </AskingPanel>
           <AskingPanel
             v-if="task.status === 'running' && run?.state === 'waiting'"
@@ -149,10 +149,13 @@ useWhenSignedIn(reload)
                     {{ answers[attempt.answer] }}
                   </UBadge>
                 </h3>
-                <p v-if="attempt.result !== null" class="whitespace-pre-wrap">
+                <p v-if="attempt.result !== null" class="wrap-anywhere whitespace-pre-wrap">
                   {{ attempt.result }}
                 </p>
-                <p v-if="attempt.note !== null" class="whitespace-pre-wrap text-muted">
+                <p
+                  v-if="attempt.note !== null"
+                  class="wrap-anywhere whitespace-pre-wrap text-muted"
+                >
                   Note: {{ attempt.note }}
                 </p>
               </article>
