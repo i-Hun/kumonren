@@ -5,16 +5,17 @@ import audit
 import gleam/erlang/process
 import gleam/list
 import gleam/option.{type Option, None, Some}
-import gleam/time/timestamp
 import history
 import hub/autonomy.{type Autonomy}
 import hub/claimed_meter
+import hub/clock
 import hub/company
 import hub/config.{type Config}
 import hub/directory_sync
 import hub/gateway.{type Gateway}
 import hub/key_owner
 import hub/mattermost/settings as mattermost_settings
+import hub/mattermost/teams_bot
 import hub/memory_setting
 import hub/message_intake
 import hub/model_meter
@@ -68,7 +69,7 @@ pub type Sandbox {
   Sandbox(url: String, name_of: fn(String) -> String, key: fn(String) -> String)
 }
 
-/// The chat bot, of Mattermost, Slack, Telegram or Discord; `api.surface` says which.
+/// The chat bot; `api.surface` says of which chat.
 pub type Mattermost {
   Mattermost(store: mattermost.Store, api: mattermost.Api)
 }
@@ -203,6 +204,8 @@ pub type Context {
     approval_seconds: Int,
     /// The second surface of the personal agent, if it is configured.
     mattermost: Option(Mattermost),
+    /// Only with the bot of Teams, which Microsoft calls.
+    teams: Option(teams_bot.Intake),
     /// Without it no program hears of its turns.
     webhooks: Option(webhooks.Settings),
     event_secret: Option(String),
@@ -296,7 +299,7 @@ pub fn build(
     retry: config.retry,
     timer: models.timer(),
     turn_key: config.turn_key,
-    clock: identity.clock(now: unix_seconds),
+    clock: identity.clock(now: clock.unix_seconds),
     turn_seconds: config.turn_seconds,
     claim_seconds: config.claim_seconds,
     reports: list.map(config.report_files, reports.name),
@@ -337,9 +340,12 @@ pub fn build(
           mattermost.telegram(db, api: mattermost.telegram_api, token:)
         mattermost_settings.Discord(token:) ->
           mattermost.discord(db, hosts: mattermost.discord_hosts, token:)
+        mattermost_settings.Teams(app_id:, password:, tenant:) ->
+          teams_bot.api(db, app_id, password, tenant)
       }
       Mattermost(mattermost.postgres(db), api)
     }),
+    teams: option.then(config.mattermost, teams_bot.intake(db, _)),
     webhooks: config.webhooks,
     event_secret: config.event_secret,
     account:,
@@ -391,10 +397,4 @@ pub fn set_budget(
     period:,
     limit_micro: config.budget_micro,
   )
-}
-
-fn unix_seconds() -> Int {
-  let #(seconds, _) =
-    timestamp.system_time() |> timestamp.to_unix_seconds_and_nanoseconds
-  seconds
 }

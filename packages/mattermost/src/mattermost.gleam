@@ -1,9 +1,9 @@
-//// A chat as a surface of the personal agent, Mattermost, Slack, Telegram or
-//// Discord: its API, the links of accounts to people and the posts that were handled.
-//// The words of Mattermost name the parts for all.
+//// A chat as a surface of the personal agent, Mattermost, Slack, Telegram,
+//// Discord or Microsoft Teams: its API, the links of accounts to people and the
+//// posts that were handled. The words of Mattermost name the parts for all.
 
 import gleam/list
-import gleam/option.{type Option, None}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import mattermost/accounts/handler as accounts
@@ -19,6 +19,9 @@ import mattermost/slack/receive
 import mattermost/slack/web as slack_web
 import mattermost/store
 import mattermost/surface
+import mattermost/teams/postgres as teams_addresses
+import mattermost/teams/receive as teams_receive
+import mattermost/teams/web as teams_web
 import mattermost/telegram/receive as telegram_receive
 import mattermost/telegram/web as telegram_web
 import mattermost/text
@@ -63,6 +66,8 @@ pub const on_slack = surface.Slack
 pub const on_telegram = surface.Telegram
 
 pub const on_discord = surface.Discord
+
+pub const on_teams = surface.Teams
 
 pub const surface_name = surface.name
 
@@ -116,84 +121,31 @@ pub fn unlink(store: Store, person_id: String) -> Result(Nil, Failure) {
 }
 
 /// Whether the post was seen before, with or without a result.
-pub fn is_handled(store: Store, post_id: String) -> Result(Bool, Failure) {
-  store.is_handled(post_id)
-}
+pub const is_handled = store.is_handled
 
 /// Keeps a post that has no result to wait for.
-pub fn handled(
-  store: Store,
-  post_id: String,
-  channel_id: String,
-  user_id: String,
-) -> Result(Nil, Failure) {
-  store.handled(post_id, channel_id, user_id)
-}
+pub const handled = store.handled
 
 /// Keeps a post that became the message `sequence` of a session.
-pub fn accepted(
-  store: Store,
-  post_id: String,
-  channel_id: String,
-  user_id: String,
-  person_id: String,
-  session_id: String,
-  sequence: Int,
-) -> Result(Nil, Failure) {
-  store.accepted(ports.Message(
-    post_id:,
-    channel_id:,
-    user_id:,
-    person_id:,
-    session_id:,
-    sequence:,
-    card: None,
-  ))
-}
+pub const accepted = store.accepted
 
 /// Messages whose result was not delivered yet, the oldest first.
-pub fn pending(store: Store) -> Result(List(Message), Failure) {
-  store.pending()
-}
+pub const pending = store.pending
 
 /// Posts whose last card has an approval id that begins with `prefix`.
-pub fn cards(
-  store: Store,
-  user_id: String,
-  channel_id: String,
-  prefix: String,
-) -> Result(List(Message), Failure) {
-  store.cards(user_id, channel_id, prefix)
-}
+pub const cards = store.cards
 
 /// Nothing is left to deliver for this post.
-pub fn done(store: Store, post_id: String) -> Result(Nil, Failure) {
-  store.done(post_id)
-}
+pub const done = store.done
 
 /// Keeps which question the person saw last for this post.
-pub fn card_sent(
-  store: Store,
-  post_id: String,
-  approval_id: String,
-  action_digest: String,
-) -> Result(Nil, Failure) {
-  store.card_sent(post_id, approval_id, action_digest)
-}
+pub const card_sent = store.card_sent
 
 /// Milliseconds, 0 for a new channel; never before `floor`.
-pub fn cursor(store: Store, channel_id: String) -> Result(Int, Failure) {
-  store.cursor(channel_id)
-}
+pub const cursor = store.cursor
 
 /// A cursor never goes back.
-pub fn move_cursor(
-  store: Store,
-  channel_id: String,
-  cursor_ms: Int,
-) -> Result(Nil, Failure) {
-  store.move_cursor(channel_id, cursor_ms)
-}
+pub const move_cursor = store.move_cursor
 
 /// Why the posts of a channel wait, `sign_in` or `no_answer`.
 pub type Reason =
@@ -220,13 +172,9 @@ pub fn hold(
   store.hold(channel_id, reason, seen_ms)
 }
 
-pub fn held(store: Store, channel_id: String) -> Result(Option(Hold), Failure) {
-  store.held(channel_id)
-}
+pub const held = store.held
 
-pub fn release(store: Store, channel_id: String) -> Result(Nil, Failure) {
-  store.release(channel_id)
-}
+pub const release = store.release
 
 /// What `restored` did.
 pub type Restored {
@@ -519,6 +467,64 @@ pub fn telegram_poll(
 ) -> Result(Int, NotPolled) {
   since_restore.telegram_poll(db, api, token, offset, wait_seconds)
 }
+
+/// An application of Teams: its id, its secret and the id of its tenant.
+pub type TeamsBot =
+  teams_web.Bot
+
+pub const teams_bot = teams_web.Bot
+
+/// Where Microsoft is, or for tests a stand-in of it.
+pub type TeamsHosts =
+  teams_web.Hosts
+
+pub const teams_hosts = teams_web.teams
+
+pub const teams_stand_in = teams_web.stand_in
+
+/// The bot of Teams. It reads what `teams_receive` kept, and posts no files.
+/// `now` is the clock in milliseconds.
+pub fn teams(
+  db: pog.Connection,
+  hosts hosts: TeamsHosts,
+  bot bot: TeamsBot,
+  now now: fn() -> Int,
+) -> Api {
+  delivering(
+    db,
+    surface.Teams,
+    me: "teams",
+    send: fn(channel_id, message, _) {
+      case teams_addresses.find(db, channel_id) {
+        Ok(Some(to)) ->
+          teams_web.send(
+            hosts,
+            bot,
+            service_url: to.service_url,
+            conversation: to.conversation,
+            message:,
+            now_ms: now(),
+          )
+        Ok(None) -> Error(rest.UnexpectedId(channel_id))
+        Error(_) -> Error(rest.Unstored)
+      }
+    },
+    // A file of Teams takes a certificate of the application to be read, and
+    // the consent of the person for each one to be posted.
+    file: fn(_) { Ok(None) },
+    upload: fn(_, _, _) { Error(rest.NoFiles) },
+  )
+}
+
+/// Why a call of the Bot Connector was not taken.
+pub type TeamsRefused =
+  teams_receive.Refused
+
+/// The status to answer such a call with, and a word for it.
+pub const teams_answer = teams_receive.answer
+
+/// Checks a call of the Bot Connector and keeps what a person wrote.
+pub const teams_receive = teams_receive.receive
 
 /// A chat that delivers what people write. It is read from the database.
 fn delivering(

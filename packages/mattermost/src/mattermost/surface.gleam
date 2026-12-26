@@ -8,6 +8,7 @@ pub type Surface {
   Slack
   Telegram
   Discord
+  Teams
 }
 
 pub fn name(surface: Surface) -> String {
@@ -16,6 +17,7 @@ pub fn name(surface: Surface) -> String {
     Slack -> "Slack"
     Telegram -> "Telegram"
     Discord -> "Discord"
+    Teams -> "Microsoft Teams"
   }
 }
 
@@ -27,13 +29,14 @@ pub fn conversation(surface: Surface) -> String {
     Slack -> "slack"
     Telegram -> "telegram"
     Discord -> "discord"
+    Teams -> "teams"
   }
 }
 
 /// A warning in bold.
 pub fn strong(surface: Surface, text: String) -> String {
   case surface {
-    Mattermost | Telegram | Discord -> "**" <> text <> "**"
+    Mattermost | Telegram | Discord | Teams -> "**" <> text <> "**"
     Slack -> "*" <> text <> "*"
   }
 }
@@ -44,9 +47,9 @@ pub fn code_block(surface: Surface, text: String) -> String {
   case surface {
     // The fence is longer than any run of backticks inside.
     Mattermost -> fenced(text, string.repeat("`", longer_than(text, "```")))
-    // Slack and Discord end a block at any three backticks, so none may stand
+    // Slack, Discord and Teams end a block at any three backticks, so none may stand
     // together. The blocks of Telegram are read back from the fences likewise.
-    Slack | Telegram | Discord ->
+    Slack | Telegram | Discord | Teams ->
       case string.contains(text, "```") {
         True -> fenced(string.replace(text, "`", "`\u{200B}"), "```")
         False -> fenced(text, "```")

@@ -20,3 +20,4 @@ apps/hub/src/hub/memory_setting.gleam:generic-api-key:49
 packages/identity/test/identity/turn_keys_test.gleam:jwt:41
 apps/hub/src/hub/memory_setting.gleam:generic-api-key:51
 apps/hub/test/hub/scim_setting_test.gleam:generic-api-key:23
+apps/hub/src/hub/memory_setting.gleam:generic-api-key:52
