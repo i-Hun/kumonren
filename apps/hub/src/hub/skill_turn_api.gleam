@@ -13,7 +13,6 @@ import gleam/list
 import gleam/option.{type Option}
 import gleam/result
 import gleam/string
-import hub/access
 import hub/agent_powers
 import hub/context.{type Context}
 import hub/reply
@@ -40,20 +39,21 @@ type Wanted {
 pub fn call(request: Request, context: Context, turn_id: String) -> Response {
   use _ <- turn_access.require_turn(request, context, turn_id)
   use body <- wisp.require_json(request)
-  use grant <- turn_access.require_running(request, context, turn_id)
+  // The token again: a slow body can outlive it.
+  use grant <- turn_access.require_turn(request, context, turn_id)
+  use right <- turn_access.require_claim(context, grant)
   case decode.run(body, decoder()) {
     Error(_) -> reply.problem("invalid_body", 422)
     Ok(wanted) ->
-      case
-        access.team(context, grant.session_id),
-        access.owner_of(context, grant.session_id),
-        written_agent.of(context, grant)
-      {
-        Ok(team), Ok(owner), Ok(agent) ->
-          act(context, owner, team, agent_powers.names_skill(agent), wanted)
+      case written_agent.of(context, grant) {
+        Ok(agent) -> {
+          let named = agent_powers.names_skill(agent)
+          act(context, right.person, right.team, named, wanted)
           |> result.map(content)
           |> skill_replies.answer
-        _, _, _ -> reply.problem("try_again", 503)
+        }
+        Error(written_agent.NotThere) | Error(written_agent.Unknown) ->
+          reply.problem("try_again", 503)
       }
   }
 }

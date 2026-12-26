@@ -22,7 +22,7 @@ The model picks each step but must not rewrite evidence; waits may outlive the p
 
 ## Workers
 
-Static `OneForOne` runs fixed claim loops. Workers restart with fresh keys, never turns. Ordinary empty polls rotate keys. After an unknown outcome, keep the key across all 204s until a grant or definitive refusal: retries can overtake the original. The hub serializes shared sandboxes because Stop affects every session. [Shutdown](../ARCHITECTURE.md#shutdown) hands off between steps.
+Static `OneForOne` runs fixed claim loops. Workers restart with fresh keys, never turns. One idle worker polls. Empty polls rotate keys. After an unknown outcome, keep the key across all 204s until a grant or definitive refusal: retries can overtake the original. The hub serializes shared sandboxes because Stop affects every session. [Shutdown](../ARCHITECTURE.md#shutdown) hands off between steps.
 
 ## Loop (amended 2026-12-22)
 We ported the [oh-my-pi](https://github.com/can1357/oh-my-pi) loop ([NOTICE](../../NOTICE)). Precedence: Kumonren ADRs, Omnara's executor architecture, oh-my-pi behaviour.
@@ -41,7 +41,7 @@ We ported the [oh-my-pi](https://github.com/can1357/oh-my-pi) loop ([NOTICE](../
 ## Conversation
 [Steering](../ARCHITECTURE.md#agent-loop) belongs to the current turn, not a second queue. A batch boundary keeps running tools intact. Skipped results and corrections commit atomically. A paid reply missing from the journal replays before its input can change.
 
-One planner budgets the [conversation](../ARCHITECTURE.md#agent-loop) and current turn together. A session summary can replace only whole earlier exchanges, never the current task. The writing turn can resume from it; once it succeeds, later turns reuse it and read only later exchanges. A failed or stopped writer publishes nothing.
+One planner budgets the [conversation](../ARCHITECTURE.md#agent-loop) and current turn together. A session summary can replace only whole earlier exchanges, never the current task. Its writer can resume from it; once it succeeds, later turns reuse it and read only later exchanges. A failed or stopped writer publishes nothing.
 
 Amended 2026-12-25: the person's newest messages, within a quarter of the input after the opening, stay verbatim beside a summary. Others survive only retold; instructions keep restrictions verbatim. [Trigger](0094-work-that-starts-at-a-time.md) event data is not their words.
 
@@ -54,6 +54,6 @@ The hub builds a session summary's paid request without tools and rechecks claim
 
 **Taken:** numbered lines with offset and limit, search by regular expression with a limit, replacement of an exact and unique text, a time limit and an exit code for bash, reports bounded in bytes.
 
-**Left out:** hashline and patch edits, fuzzy matching and `replace_all` (one exact way to edit); LSP, archives, databases and internal URLs (bash has programs for files); background jobs and terminals (a turn waits for its call); `.gitignore` in search.
+**Left out:** hashline and patch edits, fuzzy matching and `replace_all` (one exact way to edit); LSP, archives, databases and internal URLs (bash has programs for files); terminals (background processes: [ADR-0102](0102-background-processes.md)); `.gitignore` in search.
 
 **Differences:** arguments of the model reach a constant script as quoted positional arguments. `write`, `edit` and `bash` count as effects and run one at a time.

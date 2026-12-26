@@ -365,15 +365,13 @@ fn not_stored(failure: storage.Failure) -> Response {
   }
 }
 
-/// Who reads a turn when this caller asks for it. Their right to it is checked
-/// elsewhere. `None`: a program, and the turn is in no conversation of its key.
-/// An `Error` says that nobody knows now.
+/// Who reads a turn in this session. `None`: a program, and the turn is in no
+/// conversation of its key. An `Error` says that nobody knows now.
 pub fn reader(
   context: Context,
   caller: Caller,
-  turn_id: String,
+  session_id: Option(String),
 ) -> Result(Option(Person), access.Undecided) {
-  use session_id <- result.try(access.session_of_turn(context, turn_id))
   use payer <- result.try(case session_id {
     None -> Ok(None)
     Some(session_id) ->

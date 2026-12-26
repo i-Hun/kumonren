@@ -202,6 +202,11 @@ test.describe('an ended session', () => {
   test('leads to the sign-in and back to the same page', async ({ page, refusals }) => {
     await begin(page, 'Hello')
     await expect(page.getByText('You wrote: Hello')).toBeVisible()
+    await expect(page.getByRole('status')).toHaveText('Ready')
+    // A page opened on an ended turn asks nothing more by itself, so no late
+    // reading can meet the ended session before the message is sent.
+    await page.reload({ waitUntil: 'networkidle' })
+    await expect(page.getByRole('status')).toHaveText('Ready')
     const address = page.url()
     refusals.push(
       `401 ${new URL(address).pathname.replace('/app/c/', '/api/v1/sessions/')}/messages`,
@@ -247,7 +252,7 @@ test('the agent of a team answers its members', async ({ page }) => {
   await joinNewTeam(page, team)
 
   await page.goto('/app/')
-  await page.getByRole('combobox', { name: 'Agent' }).click()
+  await page.getByRole('combobox', { name: 'Agent', exact: true }).click()
   await page.getByRole('option', { name: `Team ${team}` }).click()
   await write(page, 'Hello, team')
   await expect(page).toHaveURL(new RegExp(`/app/t/${team}/[0-9a-f]{32}$`))

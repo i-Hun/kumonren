@@ -79,7 +79,7 @@ pub fn run(
             let fallback = fn() {
               // Stop, a new reservation or a journal change during a bad
               // warm answer must not buy a second answer.
-              use <- turn_access.require_person(ctx, grant)
+              use _ <- turn_access.require_person(ctx, grant)
               use <- unchanged(ctx, order, work)
               use output <- ask(key, input, models.scoped(route, scope, 0))
               case handoff.content(output) {
@@ -308,7 +308,7 @@ fn publish(ctx: Context, order: Order, work: Work, text: String) -> Response {
     fn() { reply.problem("invalid_reply", 422) },
   )
   let summary = text <> work.evidence
-  use <- turn_access.require_person(ctx, order.grant)
+  use _ <- turn_access.require_person(ctx, order.grant)
   use tx, _ <- history_api.with_claim(ctx, order.grant, respond)
   use current <- result.try(prepare(ctx, tx, order))
   case current {

@@ -108,6 +108,43 @@ where request_id = $1;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `flush` query
+/// defined in `./src/usage/settle/sql/flush.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type FlushRow {
+  FlushRow(position: String)
+}
+
+/// Waits until the disk has everything that was committed before. The empty
+/// message is the last record of the log, and with the last argument PostgreSQL
+/// writes the log up to it. It locks no row, and it waits for the disk of this
+/// server only, not for a synchronous standby.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn flush(
+  db: pog.Connection,
+) -> Result(pog.Returned(FlushRow), pog.QueryError) {
+  let decoder = {
+    use position <- decode.field(0, decode.string)
+    decode.success(FlushRow(position:))
+  }
+
+  "-- Waits until the disk has everything that was committed before. The empty
+-- message is the last record of the log, and with the last argument PostgreSQL
+-- writes the log up to it. It locks no row, and it waits for the disk of this
+-- server only, not for a synchronous standby.
+select pg_logical_emit_message(false, 'usage', '', true)::text as position;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `lock_reservation` query
 /// defined in `./src/usage/settle/sql/lock_reservation.sql`.
 ///
@@ -162,8 +199,19 @@ for update;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `move_budget` query
+/// defined in `./src/usage/settle/sql/move_budget.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type MoveBudgetRow {
+  MoveBudgetRow(commit_mode: String)
+}
+
 /// Returns the hold and adds the real cost. The cost may be above the maximum;
 /// it is recorded as it is, the debit is never cut.
+/// With $5 the commit does not wait for the disk.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -171,24 +219,35 @@ for update;
 pub fn move_budget(
   db: pog.Connection,
   account: String,
-  arg_2: String,
+  period: String,
   arg_3: Int,
   arg_4: Int,
-) -> Result(pog.Returned(Nil), pog.QueryError) {
-  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+  arg_5: Bool,
+) -> Result(pog.Returned(MoveBudgetRow), pog.QueryError) {
+  let decoder = {
+    use commit_mode <- decode.field(0, decode.string)
+    decode.success(MoveBudgetRow(commit_mode:))
+  }
 
   "-- Returns the hold and adds the real cost. The cost may be above the maximum;
 -- it is recorded as it is, the debit is never cut.
+-- With $5 the commit does not wait for the disk.
 update usage.budget
 set reserved_micro = reserved_micro - $3,
     settled_micro = settled_micro + $4
-where account = $1 and period = $2;
+where account = $1 and period = $2
+returning set_config(
+  'synchronous_commit',
+  case when $5 then 'off' else current_setting('synchronous_commit') end,
+  true
+) as commit_mode;
 "
   |> pog.query
   |> pog.parameter(pog.text(account))
-  |> pog.parameter(pog.text(arg_2))
+  |> pog.parameter(pog.text(period))
   |> pog.parameter(pog.int(arg_3))
   |> pog.parameter(pog.int(arg_4))
+  |> pog.parameter(pog.bool(arg_5))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

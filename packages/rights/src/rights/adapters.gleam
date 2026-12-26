@@ -103,6 +103,8 @@ fn store(
       shared.find_session(db, person, name, team)
     },
     find_owner: find_owner.find(db, _),
-    find_team: find_owner.find_team(db, _),
+    find_right: fn(session_id, otherwise) {
+      find_owner.find_right(db, session_id, otherwise)
+    },
   )
 }

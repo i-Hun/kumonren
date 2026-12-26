@@ -157,7 +157,7 @@ test('a conversation with a team has the name of the team', async ({ page }) => 
   await joinNewTeam(page, team)
 
   await page.goto('/app/')
-  await page.getByRole('combobox', { name: 'Agent' }).click()
+  await page.getByRole('combobox', { name: 'Agent', exact: true }).click()
   await page.getByRole('option', { name: `Team ${team}` }).click()
   await write(page, title)
   const link = list(page).getByRole('link', { name: title })

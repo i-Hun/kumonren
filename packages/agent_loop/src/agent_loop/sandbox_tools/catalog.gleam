@@ -60,7 +60,7 @@ pub fn tools() -> List(Tool) {
     ),
     Tool(
       name: "bash",
-      description: "Run a bash command in the sandbox. The network is closed but for hosts that an operator allowed; a refused request will not work later either. There is no standard input, and nothing but files stays between calls. Long output loses its middle.",
+      description: "Run a bash command in the sandbox. The network is closed but for hosts that an operator allowed; a refused request will not work later either. There is no standard input, and only files stay between calls unless a command runs in the background. Long output loses its middle.",
       parameters: object(["command"], [
         #("command", text("Command to run.")),
         #(
@@ -70,6 +70,29 @@ pub fn tools() -> List(Tool) {
             domain.bash_seconds,
           ),
         ),
+        #(
+          "background",
+          field(
+            "boolean",
+            "For a server or a long build: start it, do not wait, and follow it with process. It has no timeout. Default: false.",
+            [],
+          ),
+        ),
+      ]),
+      mode: Exclusive,
+    ),
+    Tool(
+      name: "process",
+      description: "Follow commands that bash started in the background. read shows the output since the last read or wait; wait first waits for the end; stop ends the process and its children; list shows all. A stop or restart of the sandbox ends them. Before you start a command again after an unknown outcome, list.",
+      parameters: object(["action"], [
+        #(
+          "action",
+          field("string", "What to do.", [
+            #("enum", json.array(["list", "read", "wait", "stop"], json.string)),
+          ]),
+        ),
+        #("id", field("integer", "Number of the process. Not for list.", [])),
+        #("timeout", number("Seconds that wait may take.", domain.wait_seconds)),
       ]),
       mode: Exclusive,
     ),

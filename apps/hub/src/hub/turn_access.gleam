@@ -7,11 +7,12 @@ import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import hub/access
-import hub/context.{type Context}
+import hub/context.{type Context, Context}
 import hub/record
 import hub/reply
 import hub/split_guard
 import identity
+import rights.{type SessionRight}
 import sessions
 import wisp.{type Request, type Response}
 
@@ -58,6 +59,18 @@ pub fn require_proof(
   }
 }
 
+/// Which turn and claim a token was given for, also after its time. It proves no
+/// right, so the caller must prove itself in another way.
+pub fn require_past_proof(
+  context: Context,
+  token: String,
+  turn_id: String,
+  next: fn(identity.Grant) -> Response,
+) -> Response {
+  let context = Context(..context, clock: identity.clock(fn() { 0 }))
+  require_proof(context, token, turn_id, next)
+}
+
 /// The token proves a signed right; whether the engine still holds the turn is
 /// in the database. Call it after the body is read: a slow body can outlive both.
 pub fn require_running(
@@ -67,17 +80,18 @@ pub fn require_running(
   next: fn(identity.Grant) -> Response,
 ) -> Response {
   use grant <- require_turn(request, context, turn_id)
-  use <- require_claim(context, grant)
+  use _ <- require_claim(context, grant)
   next(grant)
 }
 
 /// Checks the claim and extends its lease: an engine at work is not silent.
+/// `next` gets the right that was asked, so no route asks again.
 pub fn require_claim(
   context: Context,
   grant: identity.Grant,
-  next: fn() -> Response,
+  next: fn(SessionRight) -> Response,
 ) -> Response {
-  use <- require_person(context, grant)
+  use right <- require_person(context, grant)
   case
     sessions.renew_claim(
       context.turns,
@@ -86,7 +100,7 @@ pub fn require_claim(
       lease_seconds: context.claim_seconds,
     )
   {
-    Ok(Nil) -> next()
+    Ok(Nil) -> next(right)
     Error(refusal) -> reply.refuse(refusal)
   }
 }
@@ -96,10 +110,10 @@ pub fn require_claim(
 pub fn require_person(
   context: Context,
   grant: identity.Grant,
-  next: fn() -> Response,
+  next: fn(SessionRight) -> Response,
 ) -> Response {
   case access.may_work(context, grant.session_id) {
-    Ok(Nil) -> require_open_split(context, grant, next)
+    Ok(right) -> require_open_split(context, grant, fn() { next(right) })
     Error(access.Unknown) -> reply.problem("try_again", 503)
     Error(access.NotActive) | Error(access.KeyEnded) -> stop(context, grant)
   }
@@ -152,7 +166,7 @@ pub fn still_holds(context: Context, grant: identity.Grant) -> Bool {
     lease_seconds: 1,
   )
   == Ok(Nil)
-  && access.may_work(context, grant.session_id) == Ok(Nil)
+  && result.is_ok(access.may_work(context, grant.session_id))
   && split_is_open(context, grant) == Ok(True)
 }
 

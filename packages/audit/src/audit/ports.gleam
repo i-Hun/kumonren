@@ -28,5 +28,7 @@ pub type Journal {
     /// Turn id, a number and a limit: up to that many events after the number,
     /// none after the final one. `None` is a turn without events.
     read_after: fn(String, Int, Int) -> Result(Option(Tail), ReadError),
+    /// The event that opened the turn. `None` is a turn without events.
+    first: fn(String) -> Result(Option(domain.Recorded), ReadError),
   )
 }

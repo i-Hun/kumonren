@@ -7,7 +7,7 @@ import gleam/json
 import gleam/option.{None, Some}
 import gleam/time/timestamp
 import hub/turn_events
-import hub/turn_events/stream
+import hub/turn_events/frame
 
 fn recorded(sequence: Int) -> audit.Recorded {
   audit.Recorded(
@@ -68,7 +68,7 @@ fn read(
 }
 
 pub fn an_event_carries_its_number_kind_facts_and_time_test() -> Nil {
-  let source = stream.payload(recorded(5), dict.from_list([#(5, "text")]))
+  let source = frame.payload(recorded(5), dict.from_list([#(5, "text")]))
   let assert Ok(5) = read(source, ["sequence"], decode.int)
   let assert Ok("t-1") = read(source, ["turn_id"], decode.string)
   let assert Ok("usage.reserved") = read(source, ["kind"], decode.string)
@@ -84,7 +84,7 @@ pub fn a_part_of_a_reply_carries_its_text_test() -> Nil {
   let part = fn(facts) {
     let event = audit.Event("t-1", "reply.text", dict.from_list(facts))
     let source =
-      stream.payload(
+      frame.payload(
         audit.Recorded(..recorded(5), event:),
         dict.from_list([#(2, "при\n")]),
       )

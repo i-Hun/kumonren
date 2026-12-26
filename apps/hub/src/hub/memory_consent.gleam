@@ -5,7 +5,19 @@ import gleam/dict.{type Dict}
 import gleam/dynamic/decode
 import gleam/json
 import gleam/list
+import gleam/string
 import history.{type Event, ModelReply, Said, ToolResult}
+
+/// Begins the script of a trigger in the message of a run. What the script
+/// prints reaches the model too.
+pub const script_opening = "\n\nThe script of this trigger. "
+
+/// Whether a message of the conversation brings something from outside with it:
+/// an event of another program, or a script.
+pub fn brings_outside(message: String) -> Bool {
+  string.contains(message, history.outside_data_opening)
+  || string.contains(message, script_opening)
+}
 
 /// The model calls the tool that searches by this name.
 pub const recall_tool = "recall"

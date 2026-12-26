@@ -38,11 +38,13 @@ import hub/replay/run
 import hub/reports
 import hub/router
 import hub/sandbox_reaper
+import hub/serving_memory
 import hub/stop_closer
 import hub/team_board/goal_loop
 import hub/team_board/settle
 import hub/traces/exporter
 import hub/trigger_loop
+import hub/turn_events/watcher
 import hub/webhook/post
 import jobs
 import metrics
@@ -55,8 +57,6 @@ import usage
 import webhooks
 import wisp
 import wisp/wisp_mist
-
-const pool_size = 10
 
 /// Why a command ended without its work, or the hub without serving.
 type Failure {
@@ -263,13 +263,15 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
   use _ <- result.try(
     objects_setting.check(config.bucket) |> result.map_error(BucketRefused),
   )
-  case storage.pool(name, config.database_url, pool_size) {
+  case storage.pool(name, config.database_url, config.database_connections) {
     Error(storage.InvalidDatabaseUrl) -> Error(BadDatabaseUrl)
     Ok(pool) -> {
       let db = pog.named_connection(name)
       let context =
-        context.build(db, config, Some(config.provider))
-        |> operator_port.counting(operator)
+        serving_memory.prepare(
+          context.build(db, config, Some(config.provider))
+          |> operator_port.counting(operator),
+        )
       let gateway = case config.mcp {
         Some(settings) -> mcp_gateway.supervised(context, settings, config.bind)
         None -> []
@@ -349,6 +351,7 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
         |> listener.add(config.mattermost, db)
         // Keep serving HTTP when the company provider or background jobs restart.
         |> company
+        |> supervisor.add(watcher.supervised(db, context.watcher))
         |> supervisor.add(jobs.supervised(
           config.database_url,
           list.append(
@@ -357,7 +360,6 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
           ),
         ))
         |> supervisor.add(maintenance.supervised(db, tasks))
-        // The last ones: nothing restarts with them.
         |> action_log_export
         |> traces
         |> operator_port.listen(operator, context, config)

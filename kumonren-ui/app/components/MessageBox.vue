@@ -174,6 +174,7 @@ async function send() {
           <template v-if="dictating === 'recording'">Recording, press to finish</template>
         </UButton>
         <slot />
+        <WrittenAgentChoice v-if="draft !== undefined" :address="address" />
         <USelect
           v-if="choosing && !conflict && chat.agents && (chat.agents.models.length > 1 || removed)"
           :model-value="model"

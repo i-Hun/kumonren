@@ -1,5 +1,6 @@
 //// HTTP against a real inbox and journal. A read is not a delivery receipt.
 
+import audit
 import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/json
@@ -189,7 +190,7 @@ pub fn reclaim_keeps_the_input_of_an_in_flight_request_test() -> Nil {
   assert pending(ctx, b) == []
   assert ask(ctx, b) == #(200, paid)
   assert support.count(sends) == 1
-  assert ctx.turn_cost(b.id) == Ok(usage.TurnCost(120, 0))
+  assert ctx.turn_costs([b.id]) == Ok([#(b.id, usage.TurnCost(120, 0))])
   let reply = history.ModelReply(support.text_of(paid, "output"), "", [])
   assert support.call(ctx, b, b.token, "events", "reply", [
       #("events", history_wire.messages([reply])),
@@ -253,6 +254,27 @@ fn meter(ctx: Context, turn: Turn) -> models.Meter {
   ctx.meter(grant)
 }
 
+fn reserve(
+  ctx: Context,
+  turn: Turn,
+  key: String,
+) -> Result(usage.Outcome, usage.Refusal) {
+  usage.reserve(
+    usage.postgres(ctx.db),
+    request_id: key,
+    turn_id: turn.id,
+    account: context.account,
+    period: context.period,
+    route: support.model,
+    request_digest: "digest",
+    price_version: "test-1",
+    maximum_micro: 100,
+    turn_limit_micro: ctx.turn_limit_micro,
+    turn_request_limit: ctx.turn_request_limit,
+    shares: [],
+  )
+}
+
 pub fn an_unsent_reservation_already_pins_the_input_test() -> Nil {
   use database <- support.with_database
   let ctx = support.hub(database, None)
@@ -261,21 +283,7 @@ pub fn an_unsent_reservation_already_pins_the_input_test() -> Nil {
   let a = support.claimed(Context(..ctx, claim_seconds: 1), id)
   let old = meter(ctx, a)
   let key = a.id <> "/model-1"
-  assert usage.reserve(
-      usage.postgres(ctx.db),
-      request_id: key,
-      turn_id: a.id,
-      account: context.account,
-      period: context.period,
-      route: support.model,
-      request_digest: "digest",
-      price_version: "test-1",
-      maximum_micro: 100,
-      turn_limit_micro: ctx.turn_limit_micro,
-      turn_request_limit: ctx.turn_request_limit,
-      shares: [],
-    )
-    == Ok(usage.Done)
+  assert reserve(ctx, a, key) == Ok(usage.Done)
   assert correct(ctx, id, "edit", "wait").0 == 202
   let b = reclaim(ctx, id, a)
   assert pending(ctx, b) == []
@@ -283,9 +291,49 @@ pub fn an_unsent_reservation_already_pins_the_input_test() -> Nil {
   assert unread.correction == Some(sessions.Unread)
   assert journal(ctx, b) == []
   assert old.mark_sent(key) == Error(models.admission_denied("claim_lost"))
+  // Nothing went out under the id, so its money is back. The new owner sends
+  // under the next one.
+  assert usage.release(usage.postgres(ctx.db), request_id: key)
+    == Ok(usage.Repeated)
+  assert reserve(ctx, b, key <> "/2") == Ok(usage.Done)
   let current = meter(ctx, b)
-  assert current.mark_sent(key) == Ok(Nil)
+  assert current.mark_sent(key <> "/2") == Ok(Nil)
   assert pending(ctx, b) == []
+}
+
+/// Nothing was sent, so the money of the reservation returns at once. The turn
+/// has its final event by then, and the journal takes the return after it.
+pub fn a_stopped_turn_returns_what_it_did_not_send_test() -> Nil {
+  use database <- support.with_database
+  let ctx = support.hub(database, None)
+  support.drain(ctx)
+  use finished <- list.each([False, True])
+  let session = support.fresh("session")
+  let turn = support.claimed(ctx, session)
+  let old = meter(ctx, turn)
+  let key = turn.id <> "/model-1"
+  let store = usage.postgres(ctx.db)
+  assert reserve(ctx, turn, key) == Ok(usage.Done)
+  let assert Ok(_) =
+    sessions.stop_turn(ctx.turns, session_id: session, turn_id: turn.id)
+  case finished {
+    True -> {
+      let assert #(200, _) =
+        support.call(ctx, turn, turn.token, "stopped", "stopped", [])
+      Nil
+    }
+    False -> Nil
+  }
+  assert old.mark_sent(key) == Error(models.admission_denied("turn_stopped"))
+  assert usage.release(store, request_id: key) == Ok(usage.Repeated)
+  // After the final event it is in the late series.
+  let read = case finished {
+    True -> audit.late_events
+    False -> audit.events
+  }
+  let assert Ok(events) = read(ctx.db, turn.id)
+  assert list.count(events, fn(found) { found.event.kind == "usage.released" })
+    == 1
 }
 
 pub fn only_the_matching_journal_batch_acknowledges_the_read_prefix_test() -> Nil {

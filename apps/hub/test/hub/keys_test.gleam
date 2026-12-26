@@ -238,9 +238,11 @@ pub fn a_program_follows_only_its_own_turns_test() -> Nil {
         agent: None,
       ),
     )
-  let assert stream.Send(..) = stream.next(context, program, turn.id, 0)
+  let session = key_support.session(context, key, ann.id, "orders")
+  let assert stream.Send(..) =
+    stream.next(context, program, session, turn.id, 0)
   key_support.revoke(context, key)
-  assert stream.next(context, program, turn.id, 0) == stream.Stop
+  assert stream.next(context, program, session, turn.id, 0) == stream.Stop
   assert live.read(server, turn.id, key.secret, None, 2).status == 401
 }
 

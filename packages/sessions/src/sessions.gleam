@@ -47,8 +47,7 @@ pub type Receipt {
   Replayed(sequence: Int)
 }
 
-/// What became of a message. `Queued` waits for an earlier message or an active
-/// turn; its turn opens by itself.
+/// What became of a message. A `Queued` one gets its turn by itself.
 pub type Opened {
   Opened(turn_id: String)
   AlreadyOpen(turn_id: String)
@@ -68,9 +67,8 @@ pub type Claim {
   NothingToClaim
 }
 
-/// `CompletedBefore` answers a repeat with the same texts. With
-/// `SteeringPending` nothing was written: the turn has unread corrections and
-/// goes on.
+/// `CompletedBefore` answers a repeat with the same texts. With `SteeringPending`
+/// nothing was written: the turn has unread corrections and goes on.
 pub type Completed {
   Completed
   CompletedBefore
@@ -120,8 +118,7 @@ pub type Ending {
 }
 
 /// One message of a session. A message without a turn waits or is a correction;
-/// only then `correction` is there and says whether the turn has taken it
-/// in.
+/// only then `correction` is there and says whether the turn has taken it in.
 pub type Entry {
   Entry(
     sequence: Int,
@@ -185,9 +182,8 @@ pub const postgres_turns_limited = adapters.turns_limited
 /// The number that `postgres_turns` takes.
 pub const turns_per_person = domain.turns_per_person
 
-/// The same, which also tells of every turn that it ends: the session, the turn
-/// and how. `tell` runs in the transaction of the end, so what it writes is
-/// stored together with it, and its failure keeps the turn open.
+/// The same, which also tells of every turn that it ends. `tell` runs in the
+/// transaction of the end: what it writes is stored with it, or the turn stays.
 pub fn postgres_turns_telling(
   db: pog.Connection,
   turns_per_person turns_per_person: Int,
@@ -206,8 +202,7 @@ pub fn postgres_turns_telling(
   tell(tx, session_id, turn_id, ending)
 }
 
-/// Both stores inside the open transaction of the caller, so that a message and
-/// its turn are stored together or not at all.
+/// Both stores in the caller's transaction: message and turn, or neither.
 pub const in_transaction = adapters.inbox
 
 /// Operations of sandboxes, and the sandboxes of one turn left to remove.
@@ -220,6 +215,15 @@ pub type Admission =
 /// The answer of an admission that lets the operation run.
 pub const admitted = operations.Admitted
 
+/// Whether the launcher has closed an operation it did not run.
+pub type Withdrawal =
+  operations.Withdrawal
+
+/// Closed, also if it already was; or nothing matched.
+pub const withdrawn = operations.Withdrawn
+
+pub const withdrawal_refused = operations.WithdrawalRefused
+
 /// Whether `admit` or `finish` changed the stored operations.
 pub type OperationChange =
   sandbox_operation.Change
@@ -229,8 +233,7 @@ pub const operation_changed = sandbox_operation.Changed
 
 pub const operation_unchanged = sandbox_operation.Unchanged
 
-/// The name to pass to `accept_message` when each turn of the session gets a
-/// sandbox of its own.
+/// For `accept_message`: each turn of the session gets a sandbox of its own.
 pub const per_turn_sandbox = domain.per_turn_sandbox
 
 /// The list of conversations, their titles and their removal.
@@ -269,9 +272,9 @@ pub fn bind_model(
   models.bind(tx, session_id, model) |> result.map_error(refused)
 }
 
-/// Call after `accept_message` in the same transaction. Only `Accepted(1)`
-/// is first. `read` returns the stored or historically verified name under
-/// the same lock. Roll back the message and its choice on refusal.
+/// Call after `accept_message` in its transaction. Only `Accepted(1)` is first.
+/// `read` gives the stored or historically verified name under the same lock.
+/// Roll back the message and its choice on refusal.
 pub fn select_model(
   tx: pog.Connection,
   session_id session_id: String,
@@ -295,8 +298,7 @@ pub fn select_model(
   }
 }
 
-/// Opens the turn of a message, or says that it has to wait. A message has one
-/// turn at most, whatever `turn_id` comes with a repeat.
+/// Opens the turn of a message, at most one for it, or says that it waits.
 pub fn open_turn(
   store: TurnStore,
   turn_id turn_id: String,
@@ -338,7 +340,8 @@ pub fn claim_turn(
   }
 }
 
-/// Extend a live lease without shortening it or reviving an expired one.
+/// Extend a live lease, never shortening or reviving one. It may end a tenth of
+/// `lease_seconds` earlier: a lease that was just moved is not written again.
 pub fn renew_claim(
   store: TurnStore,
   turn_id turn_id: String,
@@ -349,8 +352,7 @@ pub fn renew_claim(
   |> result.map_error(refused)
 }
 
-/// Ends the lease at once, so that any engine may take the turn over. It needs
-/// a live claim.
+/// Ends the lease of a live claim, so that any engine may take the turn over.
 pub fn release_claim(
   db: pog.Connection,
   id: String,
@@ -371,11 +373,13 @@ pub const acknowledged = steering.Acknowledged
 /// Lock a live claim in this transaction without extending its lease.
 pub fn lock_claim(
   tx: pog.Connection,
+  session_id: String,
   id: String,
   number: Int,
 ) -> Result(steering.Inbox, Refusal) {
-  renewal.check(tx, id, number)
+  renewal.lock(tx, session_id, id, number, 0)
   |> result.map(fn(_) { steering.locked(tx, id) })
+  |> result.map_error(renew.store_refusal)
   |> result.map_error(refused)
 }
 
@@ -401,11 +405,12 @@ pub fn wake_turn(
 /// Renew and lock until commit. Roll back on refusal.
 pub fn hold_claim(
   tx: pog.Connection,
+  session_id session_id: String,
   turn_id turn_id: String,
   claim_number claim_number: Int,
   lease_seconds lease_seconds: Int,
 ) -> Result(steering.Inbox, Refusal) {
-  let store = adapters.turns_within(tx)
+  let store = adapters.turns_within(tx, session_id)
   use _ <- result.map(renew_claim(store, turn_id, claim_number, lease_seconds))
   steering.locked(tx, turn_id)
 }
@@ -443,8 +448,7 @@ pub fn fail_turn(
   }
 }
 
-/// A person stops a turn. It may be repeated; a turn that has already ended
-/// otherwise is `TurnFinished`.
+/// A person stops a turn, also again; one ended otherwise is `TurnFinished`.
 pub fn stop_turn(
   store: TurnStore,
   session_id session_id: String,
@@ -457,8 +461,7 @@ pub fn stop_turn(
   }
 }
 
-/// The engine says that it stopped, also after its lease ran out. The turn ends
-/// here.
+/// The engine says that it stopped, also after its lease. The turn ends here.
 pub fn confirm_stop(
   store: TurnStore,
   turn_id turn_id: String,
@@ -476,9 +479,8 @@ pub fn close_stopped(store: TurnStore) -> Result(Option(String), Refusal) {
   close_handler.handle(store) |> result.map_error(refused)
 }
 
-/// What the session has achieved before this turn: a summary of the oldest
-/// exchanges and the later ones in full. Only turns that ended with an answer
-/// count.
+/// What the session achieved before this turn: a summary of the oldest exchanges
+/// and the later ones in full. Only turns that ended with an answer count.
 pub const prior_exchanges = conversation.read
 
 /// The summary that was saved under this key, with the last message sequence
@@ -593,7 +595,6 @@ fn rejected(invalid: domain.Invalid) -> Refusal {
   }
 }
 
-/// The corrections of a claimed turn, valid until the end of the transaction
-/// that made it.
+/// The corrections of a claimed turn, valid until its transaction ends.
 pub type Inbox =
   steering.Inbox

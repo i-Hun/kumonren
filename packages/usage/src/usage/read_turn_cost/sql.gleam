@@ -7,35 +7,39 @@
 import gleam/dynamic/decode
 import pog
 
-/// A row you get from running the `sum_turn_cost` query
-/// defined in `./src/usage/read_turn_cost/sql/sum_turn_cost.sql`.
+/// A row you get from running the `sum_turn_costs` query
+/// defined in `./src/usage/read_turn_cost/sql/sum_turn_costs.sql`.
 ///
 /// > 🐿️ This type definition was generated automatically using v4.7.0 of the
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
-pub type SumTurnCostRow {
-  SumTurnCostRow(settled_micro: Int, held_micro: Int)
+pub type SumTurnCostsRow {
+  SumTurnCostsRow(turn_id: String, settled_micro: Int, held_micro: Int)
 }
 
-/// What one turn cost: the charges of settled requests, and the maximums still
-/// counted for requests whose price is not known yet.
+/// What each of these turns cost: the charges of settled requests, and the
+/// maximums still counted for requests whose price is not known yet. A turn
+/// without requests has no row.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
-pub fn sum_turn_cost(
+pub fn sum_turn_costs(
   db: pog.Connection,
-  arg_1: String,
-) -> Result(pog.Returned(SumTurnCostRow), pog.QueryError) {
+  arg_1: List(String),
+) -> Result(pog.Returned(SumTurnCostsRow), pog.QueryError) {
   let decoder = {
-    use settled_micro <- decode.field(0, decode.int)
-    use held_micro <- decode.field(1, decode.int)
-    decode.success(SumTurnCostRow(settled_micro:, held_micro:))
+    use turn_id <- decode.field(0, decode.string)
+    use settled_micro <- decode.field(1, decode.int)
+    use held_micro <- decode.field(2, decode.int)
+    decode.success(SumTurnCostsRow(turn_id:, settled_micro:, held_micro:))
   }
 
-  "-- What one turn cost: the charges of settled requests, and the maximums still
--- counted for requests whose price is not known yet.
+  "-- What each of these turns cost: the charges of settled requests, and the
+-- maximums still counted for requests whose price is not known yet. A turn
+-- without requests has no row.
 select
+  r.turn_id,
   coalesce(sum(c.cost_micro), 0)::bigint as settled_micro,
   coalesce(sum(
     case
@@ -46,10 +50,11 @@ select
   ), 0)::bigint as held_micro
 from usage.reservation r
 left join usage.charge c on c.request_id = r.request_id
-where r.turn_id = $1;
+where r.turn_id = any($1::text[])
+group by r.turn_id;
 "
   |> pog.query
-  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

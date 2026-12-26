@@ -2,7 +2,7 @@
 
 import gleam/bool
 import gleam/list
-import gleam/option.{type Option, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 
@@ -174,7 +174,7 @@ pub fn request(
   ))
 }
 
-/// Each once, in the order in which their caps are locked and checked.
+/// Each once, in the order in which their totals are locked.
 pub fn shares(request: Request) -> List(String) {
   request.shares
 }
@@ -323,23 +323,16 @@ pub fn matches(request: Request, stored: Stored) -> Bool {
   && request.maximum_micro == stored.maximum_micro
 }
 
-/// A reservation may use a new budget only if it fits under the limit, under
-/// every cap, in the given order, and under both limits of the turn. The hub
-/// sets the limits, never the engine.
+/// A stored reservation may stay only if it fits under every cap, in order, and
+/// under both limits of the turn. The caps count it already, the turn does not.
 pub fn admit(
-  budget: Budget,
   caps: List(Cap),
   turn: Turn,
   request: Request,
 ) -> Result(Nil, Refusal) {
-  let used = budget.reserved_micro + budget.settled_micro
-  use <- bool.guard(
-    when: used + request.maximum_micro > budget.limit_micro,
-    return: Error(BudgetExhausted),
-  )
   use _ <- result.try(
     list.try_each(caps, fn(cap) {
-      case cap.used_micro + request.maximum_micro > cap.limit_micro {
+      case cap.used_micro > cap.limit_micro {
         True -> Error(LimitReached(cap.account))
         False -> Ok(Nil)
       }
@@ -354,6 +347,25 @@ pub fn admit(
     return: Error(TurnRequestsExhausted),
   )
   Ok(Nil)
+}
+
+/// The budget is checked last and still named first when it refuses too. For a
+/// reused id only an unknown budget is named first: it is no question of money.
+pub fn first_refusal(
+  budget: Option(Budget),
+  request: Request,
+  found: Refusal,
+) -> Refusal {
+  case budget {
+    None -> UnknownBudget
+    Some(Budget(limit_micro:, reserved_micro:, settled_micro:)) ->
+      case
+        reserved_micro + settled_micro + request.maximum_micro > limit_micro
+      {
+        True if found != RequestIdReused -> BudgetExhausted
+        _ -> found
+      }
+  }
 }
 
 /// The permission to send succeeds exactly once: a repeat could pay twice.

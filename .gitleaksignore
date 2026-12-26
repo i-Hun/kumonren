@@ -4,7 +4,12 @@ apps/launcher/test/launcher/config_test.gleam:generic-api-key:6
 apps/launcher/test/launcher/router_test.gleam:generic-api-key:10
 # A made-up text that a scenario looks for, not a secret.
 test/scenarios/mcp_hub/provider.py:generic-api-key:7
+# A made-up key that must reach no server, not a secret.
 test/scenarios/mcp_hub/run.py:generic-api-key:258
+# A made-up signing secret of a test that must pass the length check, not a secret.
+apps/airflow_mcp/test/airflow_mcp/config_test.gleam:generic-api-key:12
+apps/hub/test/hub/company_test.gleam:generic-api-key:11
+packages/airflow/test/airflow_facade_test.gleam:generic-api-key:28
 # KUMONREN_S3_* environment variable names, not credential values.
 deploy/kind/restore-drill.sh:generic-api-key:16
 apps/hub/test/hub/config_test.gleam:generic-api-key:49
@@ -13,3 +18,6 @@ apps/hub/src/hub/memory_setting.gleam:generic-api-key:48
 apps/hub/src/hub/memory_setting.gleam:generic-api-key:49
 # Deterministic turn token derived from the public test fixture.
 packages/identity/test/identity/turn_keys_test.gleam:jwt:41
+apps/hub/src/hub/memory_setting.gleam:generic-api-key:51
+apps/hub/test/hub/scim_setting_test.gleam:generic-api-key:23
+apps/hub/src/hub/memory_setting.gleam:generic-api-key:52

@@ -16,7 +16,6 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
-import hub/access
 import hub/context.{type Context}
 import hub/reply
 import hub/task_answer.{
@@ -50,18 +49,21 @@ pub fn call(request: Request, context: Context, turn_id: String) -> Response {
   use _ <- turn_access.require_turn(request, context, turn_id)
   use key <- turn_access.require_key(request)
   use body <- wisp.require_json(request)
-  use grant <- turn_access.require_running(request, context, turn_id)
+  use grant <- turn_access.require_turn(request, context, turn_id)
+  use right <- turn_access.require_claim(context, grant)
   case decode.run(body, decoder()) {
     Error(_) -> reply.problem("invalid_body", 422)
     Ok(wanted) -> {
       let refused = fn() { turn_access.tool_refused(context, grant) }
       // An agent that people wrote cannot name the board.
-      use <- bool.lazy_guard(grant.written_agent != None, fn() {
-        refused()
-        reply.problem("tool_denied", 403)
-      })
-      use owner <- require_own_agent(context, grant.session_id, refused)
-      Call(context:, grant:, key:, board_id: board_of(owner))
+      use <- bool.lazy_guard(
+        grant.written_agent != None || right.team != None,
+        fn() {
+          refused()
+          reply.problem("tool_denied", 403)
+        },
+      )
+      Call(context:, grant:, key:, board_id: board_of(right.person))
       |> act(wanted)
       |> task_answer.respond
     }
@@ -372,22 +374,4 @@ fn drop(call: Call, task_id: String) -> Result(tasks.Task, Problem) {
     |> task_answer.refusable,
   )
   get(call, task_id)
-}
-
-/// For what belongs to the person's own agent, as their board: a turn of a team
-/// agent may neither read nor change it. `next` gets the owner.
-fn require_own_agent(
-  context: Context,
-  session_id: String,
-  refused: fn() -> Nil,
-  next: fn(String) -> Response,
-) -> Response {
-  case access.team(context, session_id), access.owner_of(context, session_id) {
-    Ok(Some(_)), _ -> {
-      refused()
-      reply.problem("tool_denied", 403)
-    }
-    Ok(None), Ok(owner) -> next(owner)
-    _, _ -> reply.problem("try_again", 503)
-  }
 }

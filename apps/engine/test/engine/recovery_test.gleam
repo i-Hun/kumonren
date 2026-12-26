@@ -375,6 +375,7 @@ pub fn a_silent_hub_leaves_the_turn_open_test() -> Nil {
       False -> hub.send(call)
     }
   }
+  let claimed = hub_client.Turn(..claimed, claim_seconds: 3)
   assert fake_hub.run(send, claimed) == turn.Unconfirmed
   assert of(hub.calls(), "fail") == []
 }

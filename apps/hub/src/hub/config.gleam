@@ -39,6 +39,8 @@ import webhooks
 pub type Config {
   Config(
     database_url: String,
+    /// How many connections this hub holds.
+    database_connections: Int,
     /// Bearer token of the local user.
     access_token: String,
     /// Where the people of a company sign in and who may enter. Without it the
@@ -150,6 +152,13 @@ pub fn load() -> Result(Config, ConfigError) {
 /// Gives the first setting that is missing or wrong.
 pub fn read(get: Get) -> Result(Config, ConfigError) {
   use database_url <- result.try(required(get, "DATABASE_URL"))
+  use database_connections <- result.try(within(
+    get,
+    "KUMONREN_DATABASE_CONNECTIONS",
+    default: 20,
+    from: 1,
+    to: 200,
+  ))
   use access_token <- result.try(token(get, "KUMONREN_TOKEN"))
   use company <- result.try(company.read(get) |> result.map_error(problem))
   use engine_token <- result.try(token(get, "KUMONREN_ENGINE_TOKEN"))
@@ -165,7 +174,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use #(company, secrets) <- result.try(
     scim_setting.read(get, company, secrets) |> result.map_error(problem),
   )
-  use turn_seconds <- result.try(seconds(
+  use turn_seconds <- result.try(within(
     get,
     "KUMONREN_TURN_SECONDS",
     default: turn_seconds_maximum,
@@ -175,7 +184,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use claim_setting.Claims(seconds: claim_seconds, turns_per_person:) <- result.try(
     claim_setting.read(get) |> result.map_error(problem),
   )
-  use approval_seconds <- result.try(seconds(
+  use approval_seconds <- result.try(within(
     get,
     "KUMONREN_APPROVAL_SECONDS",
     default: 3600,
@@ -261,6 +270,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   let bind = get("BIND") |> option.unwrap("127.0.0.1")
   Config(
     database_url:,
+    database_connections:,
     access_token:,
     company:,
     engine_token:,
@@ -348,25 +358,16 @@ fn additional_models(
   |> result.map(list.reverse)
 }
 
-/// A lower limit would refuse every turn of this model.
 fn limits(
   model: Model,
   prefix: String,
   budget_micro: Int,
 ) -> Result(Nil, ConfigError) {
-  let needed = models.smallest_request_micro(model.route)
-  use <- bool.guard(
-    budget_micro < needed,
-    Error(TooLow("KUMONREN_BUDGET_MICRO", needed)),
-  )
-  use <- bool.guard(
-    model.turn_limit_micro < needed,
-    Error(TooLow(prefix <> "TURN_LIMIT_MICRO", needed)),
-  )
-  Ok(Nil)
+  model_setting.limits(model, prefix, budget_micro)
+  |> result.map_error(fn(low) { TooLow(low.0, low.1) })
 }
 
-fn seconds(
+fn within(
   get: Get,
   name: String,
   default default: Int,
@@ -375,13 +376,11 @@ fn seconds(
 ) -> Result(Int, ConfigError) {
   case get(name) {
     None -> Ok(default)
-    Some(_) -> {
-      use seconds <- result.try(positive(get, name))
-      case seconds >= minimum && seconds <= maximum {
-        True -> Ok(seconds)
-        False -> Error(Invalid(name))
+    Some(raw) ->
+      case int.parse(raw) {
+        Ok(value) if value >= minimum && value <= maximum -> Ok(value)
+        _ -> Error(Invalid(name))
       }
-    }
   }
 }
 

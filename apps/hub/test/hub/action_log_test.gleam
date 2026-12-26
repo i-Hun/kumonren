@@ -101,10 +101,11 @@ pub fn access_decisions_are_recorded_test() -> Nil {
     })
   let assert Ok(session) = process.receive(opened, 0)
   let _ = access.require_conversation(context, other, name, fn(_) { wisp.ok() })
-  assert access.may_open_stream(context, owner, "no-such-turn") == Ok(False)
-  assert access.may_start_work(context, session) == Ok(Nil)
+  assert support.may_open_stream(context, owner, "no-such-turn") == Ok(None)
+  let assert Ok(right) = access.may_start_work(context, session)
+  assert right.person == owner.id
   // A later step of the same turn adds nothing.
-  assert access.may_work(context, session) == Ok(Nil)
+  assert access.may_work(context, session) == Ok(right)
   let assert Ok(Nil) =
     people.disable(
       people.postgres(db),
@@ -272,7 +273,8 @@ pub fn a_model_request_and_a_refused_tool_are_recorded_test() -> Nil {
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
   let context = support.hub(db, Some(provider))
-  let turn = support.claimed(context, support.fresh("model"))
+  let session = support.fresh("model")
+  let turn = support.claimed(context, session)
   let start = log.mark(db)
   let call = fn() {
     support.call(
@@ -296,7 +298,8 @@ pub fn a_model_request_and_a_refused_tool_are_recorded_test() -> Nil {
       "tool-1",
       support.tool_body("canary-tool-name", "x"),
     )
-  assert access.may_open_stream(context, people.local_user, turn.id) == Ok(True)
+  assert support.may_open_stream(context, people.local_user, turn.id)
+    == Ok(Some(session))
   let entries = log.after(db, start)
   assert log.who(log.named(
       log.targeting(entries, "turn/" <> turn.id),
@@ -379,7 +382,8 @@ pub fn a_model_request_over_its_cap_is_recorded_test() -> Nil {
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
   let context = support.hub(db, Some(provider))
-  let turn = support.claimed(context, support.fresh("model"))
+  let session = support.fresh("model")
+  let turn = support.claimed(context, session)
   let start = log.mark(db)
   let #(status, _) =
     support.call(

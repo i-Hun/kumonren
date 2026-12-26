@@ -132,6 +132,7 @@ gleam_otp = { version = ">= 1.3.0 and < 2.0.0" }
 gleam_stdlib = { version = ">= 1.0.0 and < 2.0.0" }
 gleam_time = { version = ">= 1.0.0 and < 2.0.0" }
 gleeunit = { version = ">= 1.11.0 and < 2.0.0" }
+glisten = { version = ">= 9.0.0 and < 10.0.0" }
 history = { path = "../../packages/history" }
 identity = { path = "../../packages/identity" }
 images = { path = "../../packages/images" }
@@ -143,6 +144,7 @@ memory = { path = "../../packages/memory" }
 metrics = { path = "../../packages/metrics" }
 mist = { version = ">= 6.0.3 and < 7.0.0" }
 models = { path = "../../packages/models" }
+mug = { version = ">= 3.1.0 and < 4.0.0" }
 objects = { path = "../../packages/objects" }
 people = { path = "../../packages/people" }
 pog = { version = ">= 4.1.0 and < 5.0.0" }

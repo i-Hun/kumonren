@@ -3,6 +3,7 @@
 
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import gleam/string
 import models/ports
 import pog
 import storage
@@ -19,25 +20,35 @@ pub fn meter(store: usage.Store) -> ports.Meter {
 }
 
 /// Check authority under the same lock as each admission decision. Neither
-/// the provider nor the subsequent settlement runs under that lock. `lock`
-/// answers with the shares: the accounts that the request counts for.
+/// the provider nor the subsequent settlement runs under that lock. `shares`
+/// runs under it when money is reserved, and answers with the accounts that the
+/// request counts for. The send that follows counts for the same ones.
 /// `admitted` joins the transaction that admits the send. `refused` hears the
 /// fixed code of a reservation that money or a cap refused, after its rollback.
+///
+/// When the lock no longer lets the send go out (the turn was stopped or has
+/// ended, or the claim was lost), nothing was sent under the id, so its
+/// reservation is released at once. A new owner of a lost claim that asks under
+/// the same id hears `AlreadyReleased` and passes on to the next one. The answer
+/// stays the refusal of the lock; `unreturned` hears why the money stayed held,
+/// until the maintenance returns it.
 pub fn guarded_meter(
   db: pog.Connection,
-  lock: fn(pog.Connection) -> Result(List(String), ports.MeterError),
+  lock: fn(pog.Connection) -> Result(Nil, ports.MeterError),
+  shares: fn(pog.Connection) -> Result(List(String), ports.MeterError),
   admitted: fn(pog.Connection) -> Result(Nil, ports.MeterError),
   refused: fn(String) -> Nil,
+  unreturned: fn(String) -> Nil,
 ) -> ports.Meter {
   let store = usage.postgres(db)
-  let admit = fn(work) {
-    use tx <- storage.transaction(db, on_failure: failed)
-    use shares <- result.try(lock(tx))
-    work(usage.admission_in(store, tx), shares)
-  }
   ports.Meter(
     reserve: fn(request) {
-      let outcome = admit(fn(store, shares) { reserve(store, request, shares) })
+      let outcome = {
+        use tx <- storage.transaction(db, on_failure: failed)
+        use _ <- result.try(lock(tx))
+        use shares <- result.try(shares(tx))
+        reserve(usage.admission_in(store, tx), request, shares)
+      }
       case outcome {
         Error(error) ->
           case cap_code(error) {
@@ -49,14 +60,62 @@ pub fn guarded_meter(
       outcome
     },
     mark_sent: fn(id) {
-      use tx <- storage.transaction(db, on_failure: failed)
-      use _ <- result.try(lock(tx))
-      use _ <- result.try(mark_sent(usage.admission_in(store, tx), id))
-      admitted(tx)
+      let outcome = {
+        use tx <- storage.transaction(db, on_failure: failed)
+        use _ <- result.try(lock(tx))
+        use _ <- result.try(mark_sent(usage.admission_in(store, tx), id))
+        admitted(tx)
+      }
+      // Only the lock says this. The release is a transaction of its own, after
+      // the rollback, and takes only a reservation that is not sent.
+      case outcome {
+        Error(ports.AdmissionDenied(..)) -> give_back(store, id, unreturned)
+        Ok(Nil)
+        | Error(ports.BudgetExhausted)
+        | Error(ports.PersonLimitReached)
+        | Error(ports.TeamLimitReached)
+        | Error(ports.KeyLimitReached)
+        | Error(ports.TurnLimitReached)
+        | Error(ports.TurnRequestsExhausted)
+        | Error(ports.RequestIdReused)
+        | Error(ports.AlreadyRequested)
+        | Error(ports.AlreadyReleased)
+        | Error(ports.AlreadySettled)
+        | Error(ports.MeterUnavailable)
+        | Error(ports.MeterRefused(..)) -> Nil
+      }
+      outcome
     },
     settle: fn(id, measured) { settle(store, id, measured) },
     sent_age_ms: fn(id) { sent_age_ms(store, id) },
   )
+}
+
+fn give_back(
+  store: usage.Store,
+  request_id: String,
+  unreturned: fn(String) -> Nil,
+) -> Nil {
+  case usage.release(store, request_id:) {
+    // Another engine with the same id sent it, or it is returned already.
+    Ok(usage.Done)
+    | Ok(usage.Repeated)
+    | Error(usage.AlreadySent)
+    | Error(usage.AlreadySettled)
+    | Error(usage.AlreadyReleased) -> Nil
+    Error(usage.Invalid(_) as refusal)
+    | Error(usage.LimitReached(_) as refusal)
+    | Error(usage.Failed(_) as refusal)
+    | Error(usage.UnknownBudget as refusal)
+    | Error(usage.BudgetExhausted as refusal)
+    | Error(usage.TurnLimitReached as refusal)
+    | Error(usage.TurnRequestsExhausted as refusal)
+    | Error(usage.RequestIdReused as refusal)
+    | Error(usage.UnknownRequest as refusal)
+    | Error(usage.NotSent as refusal)
+    | Error(usage.SettledDifferently as refusal)
+    | Error(usage.TryAgain as refusal) -> unreturned(string.inspect(refusal))
+  }
 }
 
 /// The fixed code of a refusal by money or a cap. None for any other error.

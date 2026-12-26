@@ -76,7 +76,12 @@ pub fn free(context: Context, call: Call) -> Result(Approval, CallerRefusal) {
   })
   // Stop cannot pass between this lock and the record.
   use _ <- result.try(
-    sessions.lock_claim(tx, turn_id, call.grant.claim_number)
+    sessions.lock_claim(
+      tx,
+      call.grant.session_id,
+      turn_id,
+      call.grant.claim_number,
+    )
     |> result.map_error(caller.claim_refused),
   )
   mcp_calls.allow_call(

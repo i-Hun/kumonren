@@ -11,6 +11,7 @@ import gleam/http.{type Method, Delete, Get, Post, Put}
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/result
 import hub/action_log_support
 import hub/agent_support
 import hub/company_people
@@ -20,6 +21,7 @@ import hub/launcher_setting
 import hub/support.{type Turn}
 import identity
 import people
+import rights
 import wisp.{type Request}
 import wisp/simulate
 
@@ -102,11 +104,10 @@ pub fn a_team_reaches_its_mirror_and_another_one_does_not_test() -> Nil {
   let of = fn(scope) {
     Context(
       ..ctx,
-      conversations: Conversations(
-        ..ctx.conversations,
-        team: fn(_) { Ok(Some(scope)) },
-        may_use: fn(_, _) { Ok(Nil) },
-      ),
+      conversations: Conversations(..ctx.conversations, right: fn(session_id) {
+        use right <- result.map(ctx.conversations.right(session_id))
+        rights.SessionRight(..right, team: Some(scope), scopes: [scope])
+      }),
     )
   }
   assert command(of(team), turn, name) == hosts(["mirror.example.com"])

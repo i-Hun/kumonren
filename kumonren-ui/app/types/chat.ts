@@ -22,8 +22,23 @@ export type TurnEvent = Schemas['TurnEvent']
 export type ChatFile = Schemas['File']
 export type Decision = 'approve' | 'deny'
 
+/** An agent that people wrote, which a new conversation may choose. */
+export type WrittenAgent = Schemas['WrittenAgent']
+
 /** Which conversation: with the personal agent, or with the agent of a team. */
 export interface Address {
   team: string | null
   name: string
+}
+
+/** What belongs to one opened conversation, so that a late answer to another is dropped. */
+export interface Visit {
+  address: Address
+  reading: Promise<void> | null
+  readAgain: boolean
+  timer: ReturnType<typeof setTimeout> | undefined
+  /** The turn whose events are read, also after they ended. */
+  turnId: string | null
+  ended: boolean
+  leave: () => void
 }

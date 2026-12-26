@@ -13,6 +13,7 @@ import gleam/option.{type Option, Some}
 import gleam/otp/actor
 import gleam/result
 import gleam/string
+import hub/access
 import hub/config.{type Config}
 import hub/context.{type Context, Context}
 import hub/router
@@ -34,6 +35,15 @@ pub const access_token = "user-0123456789abcdef0123456789abcdef"
 pub const engine_token = "engine-0123456789abcdef0123456789abcdef"
 
 pub const model = "synthetic-model"
+
+/// Ask as the person themselves, without a program or a team key.
+pub fn may_open_stream(
+  context: Context,
+  person: people.Person,
+  turn_id: String,
+) -> Result(Option(String), access.Undecided) {
+  access.may_open_stream(context, turn_id, fn(_) { Ok(Some(person)) })
+}
 
 pub fn settings() -> List(#(String, String)) {
   [
@@ -93,7 +103,7 @@ fn nobody_owns() -> context.Conversations {
     owner: fn(_) { Error(rights.NotFound) },
     open_team: fn(_, _, _, _) { Error(rights.TryAgain) },
     find_team: fn(_, _, _) { Error(rights.TryAgain) },
-    team: fn(_) { Error(rights.NotFound) },
+    right: fn(_) { Ok(rights.SessionRight("local", option.None, [])) },
     may_use: fn(_, _) { Error(rights.TryAgain) },
     scopes: fn(_) { Error(rights.TryAgain) },
     of_person: fn(_) { Error(storage.Unavailable) },

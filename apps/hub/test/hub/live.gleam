@@ -1,6 +1,8 @@
 //// A hub and a model provider that speak real HTTP on this computer, and curl
 //// as the reader and the engine: a dropped connection is a real one.
 
+import audit
+import ffi
 import gleam/bytes_tree
 import gleam/dict
 import gleam/dynamic/decode
@@ -17,6 +19,7 @@ import hub/context.{type Context, Context}
 import hub/public_api
 import hub/router
 import hub/support.{type Turn}
+import hub/turn_events/watcher
 import mist
 import models
 import pog
@@ -147,8 +150,21 @@ pub fn personal(db: pog.Connection, provider: models.Provider) -> Context {
   Context(..ctx, claim_seconds: 900, retry:)
 }
 
+/// Starts the watcher of the event streams, unless one runs under this name.
+pub fn watch(context: Context) -> Nil {
+  let _ =
+    watcher.start(
+      context.watcher,
+      audit.positions(context.db, _),
+      period_ms: watcher.period_ms,
+    )
+  Nil
+}
+
 /// The hub as `hub.gleam` puts it together. Returns its URL.
 pub fn serve(context: Context) -> String {
+  watch(context)
+  let context = ffi.share(context)
   wisp_mist.handler(router.handle(_, context), wisp.random_string(64))
   |> public_api.mist_handler(context)
   |> start

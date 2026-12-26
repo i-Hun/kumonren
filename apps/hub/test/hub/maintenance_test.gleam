@@ -152,12 +152,14 @@ pub fn money_of_a_request_that_was_not_sent_returns_test() -> Nil {
   let assert Ok(Nil) = usage.mark_sent(store, request_id: sent)
   // A young reservation may still be sent.
   let assert Ok(_) = maintenance.release_unsent(db, older_than_seconds: 3600)
-  assert usage.turn_cost(db, turn_id:) == Ok(usage.TurnCost(0, 200))
+  assert usage.turn_costs(db, [turn_id])
+    == Ok([#(turn_id, usage.TurnCost(0, 200))])
   process.sleep(1100)
   let assert Ok(released) =
     maintenance.release_unsent(db, older_than_seconds: 1)
   assert released >= 1
-  assert usage.turn_cost(db, turn_id:) == Ok(usage.TurnCost(0, 100))
+  assert usage.turn_costs(db, [turn_id])
+    == Ok([#(turn_id, usage.TurnCost(0, 100))])
   assert usage.mark_sent(store, request_id: lost)
     == Error(usage.AlreadyReleased)
   assert maintenance.release_unsent(db, older_than_seconds: 1) == Ok(0)

@@ -1,8 +1,10 @@
 import ffi
 import ffi/aes
 import ffi/ed25519
+import ffi/memory
 import gleam/bit_array
 import gleam/erlang/process
+import gleam/list
 import gleeunit
 
 pub fn main() -> Nil {
@@ -111,4 +113,57 @@ pub fn no_provider_is_a_typed_failure_test() -> Nil {
   let assert Error("unanswered " <> _) =
     ffi.oidc_refresh(client, "token", "subject")
   Nil
+}
+
+/// What a process holds that waits with a large value.
+fn held_with(value: List(Int)) -> Int {
+  let ready = process.new_subject()
+  let pid =
+    process.spawn_unlinked(fn() {
+      process.send(ready, Nil)
+      let end = process.new_subject()
+      let assert Ok(Nil) = process.receive(end, within: 60_000)
+      assert value != []
+    })
+  let assert Ok(Nil) = process.receive(ready, within: 1000)
+  let assert Ok(bytes) = ffi.memory_of(pid)
+  process.kill(pid)
+  bytes
+}
+
+pub fn a_shared_value_is_not_copied_test() -> Nil {
+  let value = list.repeat(1, 10_000)
+  let shared = ffi.share(value)
+  assert held_with(value) > 100_000
+  assert held_with(shared) < 10_000
+  assert shared == value
+}
+
+pub fn an_ended_process_holds_nothing_test() -> Nil {
+  let ended = process.new_subject()
+  let pid = process.spawn(fn() { process.send(ended, Nil) })
+  let monitor = process.monitor(pid)
+  let assert Ok(Nil) = process.receive(ended, within: 1000)
+  let assert Ok(_) =
+    process.new_selector()
+    |> process.select_specific_monitor(monitor, fn(_) { Nil })
+    |> process.selector_receive(1000)
+  assert ffi.memory_of(pid) == Error(memory.ProcessEnded)
+}
+
+pub fn garbage_is_given_back_test() -> Nil {
+  let answers = process.new_subject()
+  process.spawn(fn() {
+    let own = fn() {
+      let assert Ok(bytes) = ffi.memory_of(process.self())
+      bytes
+    }
+    assert list.length(list.repeat(1, 100_000)) == 100_000
+    let before = own()
+    ffi.collect_garbage()
+    process.send(answers, #(before, own()))
+  })
+  let assert Ok(#(before, after)) = process.receive(answers, within: 5000)
+  assert before > 100_000
+  assert after < 10_000
 }

@@ -11,7 +11,6 @@ import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
-import hub/access
 import hub/agent_powers
 import hub/context.{type Context}
 import hub/file_api
@@ -52,7 +51,7 @@ pub fn call(request: Request, context: Context, turn_id: String) -> Response {
       whole(context, grant.session_id, file_id)
     }
     Ok(Give(name:, content:)) -> {
-      use _ <- turn_access.require_running(request, context, turn_id)
+      use grant <- turn_access.require_turn(request, context, turn_id)
       give(context, grant, name, content)
     }
   }
@@ -138,28 +137,23 @@ fn give(
   name: String,
   content: BitArray,
 ) -> Response {
-  use <- turn_access.require_person(context, grant)
+  use right <- turn_access.require_claim(context, grant)
   let identity.Grant(session_id:, turn_id:, ..) = grant
-  case access.owner_of(context, session_id) {
-    Error(_) -> reply.problem("try_again", 503)
-    Ok(person_id) -> {
-      let uploaded =
-        files.upload(
-          context.db,
-          context.bucket,
-          session_id:,
-          person_id:,
-          turn_id: Some(turn_id),
-          name:,
-          content:,
-        )
-      case uploaded {
-        Error(refusal) -> file_api.refused(refusal)
-        Ok(uploaded) -> {
-          use tx, _ <- history_api.with_claim(context, grant, given)
-          Ok(files.keep(tx, uploaded))
-        }
-      }
+  let uploaded =
+    files.upload(
+      context.db,
+      context.bucket,
+      session_id:,
+      person_id: right.person,
+      turn_id: Some(turn_id),
+      name:,
+      content:,
+    )
+  case uploaded {
+    Error(refusal) -> file_api.refused(refusal)
+    Ok(uploaded) -> {
+      use tx, _ <- history_api.with_claim(context, grant, given)
+      Ok(files.keep(tx, uploaded))
     }
   }
 }

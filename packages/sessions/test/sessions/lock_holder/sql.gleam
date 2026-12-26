@@ -27,6 +27,116 @@ lock table sessions.turn in exclusive mode;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `free_session` query
+/// defined in `./test/sessions/lock_holder/sql/free_session.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type FreeSessionRow {
+  FreeSessionRow(session_id: String)
+}
+
+/// The session of a turn when nobody has its row lock, otherwise nothing.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn free_session(
+  db: pog.Connection,
+  t_urn_id: String,
+) -> Result(pog.Returned(FreeSessionRow), pog.QueryError) {
+  let decoder = {
+    use session_id <- decode.field(0, decode.string)
+    decode.success(FreeSessionRow(session_id:))
+  }
+
+  "-- The session of a turn when nobody has its row lock, otherwise nothing.
+select s.session_id
+from sessions.session s
+join sessions.turn t on t.session_id = s.session_id
+where t.turn_id = $1
+for update of s skip locked;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(t_urn_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `free_turn` query
+/// defined in `./test/sessions/lock_holder/sql/free_turn.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type FreeTurnRow {
+  FreeTurnRow(turn_id: String)
+}
+
+/// The turn when nobody has its row lock, otherwise nothing.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn free_turn(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(pog.Returned(FreeTurnRow), pog.QueryError) {
+  let decoder = {
+    use turn_id <- decode.field(0, decode.string)
+    decode.success(FreeTurnRow(turn_id:))
+  }
+
+  "-- The turn when nobody has its row lock, otherwise nothing.
+select turn_id
+from sessions.turn
+where turn_id = $1
+for update skip locked;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `hold_session` query
+/// defined in `./test/sessions/lock_holder/sql/hold_session.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type HoldSessionRow {
+  HoldSessionRow(session_id: String)
+}
+
+/// Holds the row lock of the session of a turn and leaves the turn free.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn hold_session(
+  db: pog.Connection,
+  t_urn_id: String,
+) -> Result(pog.Returned(HoldSessionRow), pog.QueryError) {
+  let decoder = {
+    use session_id <- decode.field(0, decode.string)
+    decode.success(HoldSessionRow(session_id:))
+  }
+
+  "-- Holds the row lock of the session of a turn and leaves the turn free.
+select s.session_id
+from sessions.session s
+join sessions.turn t on t.session_id = s.session_id
+where t.turn_id = $1
+for update of s;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(t_urn_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `hold_turn` query
 /// defined in `./test/sessions/lock_holder/sql/hold_turn.sql`.
 ///
@@ -56,6 +166,45 @@ select turn_id
 from sessions.turn
 where turn_id = $1
 for update;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `read_lease` query
+/// defined in `./test/sessions/lock_holder/sql/read_lease.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type ReadLeaseRow {
+  ReadLeaseRow(milliseconds: Int, version: String)
+}
+
+/// How long the lease still lasts, and which version of the row says so.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn read_lease(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(pog.Returned(ReadLeaseRow), pog.QueryError) {
+  let decoder = {
+    use milliseconds <- decode.field(0, decode.int)
+    use version <- decode.field(1, decode.string)
+    decode.success(ReadLeaseRow(milliseconds:, version:))
+  }
+
+  "-- How long the lease still lasts, and which version of the row says so.
+select
+  floor(extract(epoch from lease_expires_at - clock_timestamp()) * 1000)::bigint
+    as milliseconds,
+  ctid::text as version
+from sessions.turn
+where turn_id = $1 and lease_expires_at is not null;
 "
   |> pog.query
   |> pog.parameter(pog.text(turn_id))

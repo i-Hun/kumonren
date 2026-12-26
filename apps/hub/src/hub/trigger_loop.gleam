@@ -23,6 +23,7 @@ import hub/access
 import hub/access_record
 import hub/context.{type Context}
 import hub/guard
+import hub/memory_consent
 import hub/record
 import people
 import rights
@@ -192,8 +193,9 @@ fn message(waiting: Waiting) -> String {
   let script = case waiting.script {
     None -> ""
     Some(script) ->
-      "\n\nThe script of this trigger. It runs before you, and you are called "
-      <> "only when it does not end with 0:\n"
+      memory_consent.script_opening
+      <> "It runs before you, and you are called only when it does not end with "
+      <> "0:\n"
       <> script
   }
   case waiting.event {

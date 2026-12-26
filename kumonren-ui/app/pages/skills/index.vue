@@ -28,8 +28,9 @@ async function search() {
     }),
   )
   if (read.ok) {
-    found.value = read.data.in_use
-    written.value = read.data.written
+    // Agents have their own page.
+    found.value = read.data.in_use.filter((one) => !one.agent)
+    written.value = read.data.written.filter((one) => !one.agent)
     problem.value = ''
   } else {
     problem.value = problemText(read)

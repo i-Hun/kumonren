@@ -111,3 +111,81 @@ order by d.account, d.period;
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
+
+/// A row you get from running the `find_share_drift` query
+/// defined in `./src/usage/find_drift/sql/find_share_drift.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type FindShareDriftRow {
+  FindShareDriftRow(
+    account: String,
+    period: String,
+    used_micro: Int,
+    counted_micro: Int,
+  )
+}
+
+/// Shares whose total is not what their reservations count: a settled one its
+/// cost, or its maximum when no charge explains it; a sent or a reserved one its
+/// maximum; a released one nothing. A missing total is zero.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn find_share_drift(
+  db: pog.Connection,
+) -> Result(pog.Returned(FindShareDriftRow), pog.QueryError) {
+  let decoder = {
+    use account <- decode.field(0, decode.string)
+    use period <- decode.field(1, decode.string)
+    use used_micro <- decode.field(2, decode.int)
+    use counted_micro <- decode.field(3, decode.int)
+    decode.success(FindShareDriftRow(
+      account:,
+      period:,
+      used_micro:,
+      counted_micro:,
+    ))
+  }
+
+  "-- Shares whose total is not what their reservations count: a settled one its
+-- cost, or its maximum when no charge explains it; a sent or a reserved one its
+-- maximum; a released one nothing. A missing total is zero.
+select
+  d.account,
+  d.period,
+  d.used_micro,
+  d.counted_micro
+from (
+  select
+    coalesce(t.account, h.account) as account,
+    coalesce(t.period, h.period) as period,
+    coalesce(t.used_micro, 0)::bigint as used_micro,
+    coalesce(h.counted_micro, 0)::bigint as counted_micro
+  from usage.share_total t
+  full join (
+    select
+      s.account,
+      r.period,
+      sum(
+        case
+          when r.state = 'settled' then coalesce(c.cost_micro, r.maximum_micro)
+          when r.state in ('reserved', 'sent') then r.maximum_micro
+          else 0
+        end
+      ) as counted_micro
+    from usage.share s
+    join usage.reservation r on r.request_id = s.request_id
+    left join usage.charge c on c.request_id = r.request_id
+    group by s.account, r.period
+  ) h on h.account = t.account and h.period = t.period
+) d
+where d.used_micro <> d.counted_micro
+order by d.account, d.period;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

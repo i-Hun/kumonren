@@ -56,7 +56,8 @@ pub fn inbox(tx: pog.Connection) -> #(ports.MessageStore, ports.TurnStore) {
   )
 }
 
-/// The same store, but a renewal belongs to the open transaction of the caller.
-pub fn turns_within(tx: pog.Connection) -> ports.TurnStore {
-  ports.TurnStore(..turns(tx), renew: renew.renew(tx, _))
+/// The same store, but a renewal belongs to the open transaction of the caller,
+/// who knows the session.
+pub fn turns_within(tx: pog.Connection, session_id: String) -> ports.TurnStore {
+  ports.TurnStore(..turns(tx), renew: renew.renew_within(tx, session_id, _))
 }

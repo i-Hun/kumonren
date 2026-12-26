@@ -1,6 +1,7 @@
 //// What an answer that came is charged: its price is recorded once, and what
 //// cannot be recorded keeps the maximum counted.
 
+import models/complete/settlement
 import models/domain
 import models/ports
 
@@ -24,6 +25,7 @@ pub type HoldReason {
 /// Records the price of an answer in place of the maximum of its request.
 pub fn settle(
   meter: ports.Meter,
+  timer: ports.Timer,
   route: domain.Route,
   request_id: String,
   answer: domain.Answer,
@@ -44,7 +46,7 @@ pub fn settle(
           cache:,
           cost_micro:,
         )
-      case meter.settle(request_id, usage) {
+      case settlement.settle(meter, timer, request_id, usage) {
         Ok(Nil) -> Charged(cost_micro:)
         Error(error) -> Held(maximum_micro:, reason: settle_failure(error))
       }

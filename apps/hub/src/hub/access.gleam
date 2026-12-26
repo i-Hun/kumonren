@@ -25,7 +25,7 @@ import hub/person_answers
 import hub/record
 import hub/reply
 import people.{type Person}
-import rights
+import rights.{type SessionRight}
 import sessions
 import storage
 import wisp.{type Response}
@@ -93,27 +93,46 @@ pub fn require_conversation(
   |> answer(context, person, next)
 }
 
-/// `may_read_turn` when a stream opens: the decision is recorded once, not at
-/// every page of it. An allowed one that cannot be recorded is not given.
+/// The session of a turn, if the person may read it now. A stream asks this when
+/// it opens, and `may_read_session` for every page: the session of a turn never
+/// changes. The decision is recorded here, not at every page. An allowed one
+/// that cannot be recorded is not given.
 pub fn may_open_stream(
+  context: Context,
+  turn_id: String,
+  reader: fn(Option(String)) -> Result(Option(Person), Undecided),
+) -> Result(Option(String), Undecided) {
+  use found <- result.try(session_of_turn(context, turn_id))
+  use person <- result.try(reader(found))
+  case person {
+    None -> Ok(None)
+    Some(person) -> open_for(context, person, turn_id, found)
+  }
+}
+
+fn open_for(
   context: Context,
   person: Person,
   turn_id: String,
-) -> Result(Bool, Undecided) {
-  use may <- result.try(may_read_turn(context, person, turn_id))
+  found: Option(String),
+) -> Result(Option(String), Undecided) {
   let entry = fn(target, outcome) {
     record.action(audit.Person(person.id), None, "turn.read", target, outcome)
   }
+  use may <- result.try(case found {
+    Some(session_id) -> may_read_session(context, person, session_id)
+    None -> Ok(False)
+  })
   case may {
     True ->
       context.record(entry("turn/" <> turn_id, audit.Allowed))
       |> access_record.logged
-      |> result.replace(True)
+      |> result.replace(found)
       |> result.map_error(NotRecorded)
     False -> {
       // The id in the address may be any text, so it is not kept.
       record.keep(context, entry("turn", audit.Denied))
-      Ok(False)
+      Ok(None)
     }
   }
 }
@@ -176,40 +195,31 @@ pub fn require_team_conversation(
   |> answer(context, person, next)
 }
 
-/// Their own turn, and they may still work there.
-pub fn may_read_turn(
+/// Their own session, they have not left and, for a team, are still a member.
+/// The owner may still read a conversation after its key has ended.
+pub fn may_read_session(
   context: Context,
   person: Person,
-  turn_id: String,
+  session_id: String,
 ) -> Result(Bool, Undecided) {
-  use found <- result.try(session_of_turn(context, turn_id))
-  case found {
-    None -> Ok(False)
-    Some(session_id) -> {
-      use owner <- result.try(
-        owner_of(context, session_id) |> result.map_error(RightsNotRead),
-      )
-      case owner == person.id {
-        True ->
-          case may_go_on(context, session_id, owner) {
-            Ok(Nil) -> Ok(True)
-            Error(NotActive) | Error(KeyEnded) -> Ok(False)
-            Error(Unknown) -> Error(PersonNotChecked)
-          }
-        False -> Ok(False)
-      }
-    }
+  use right <- result.try(
+    right_of(context, session_id) |> result.map_error(RightsNotRead),
+  )
+  use <- bool.guard(right.person != person.id, Ok(False))
+  case may_go_on(context, right) {
+    Ok(Nil) -> Ok(True)
+    Error(NotActive) | Error(KeyEnded) -> Ok(False)
+    Error(Unknown) -> Error(PersonNotChecked)
   }
 }
 
-/// `None` when there is no such turn.
-pub fn session_of_turn(
+fn session_of_turn(
   context: Context,
   turn_id: String,
 ) -> Result(Option(String), Undecided) {
-  case audit.events_after(context.journal, turn_id:, after: 0) {
+  case audit.first_event(context.journal, turn_id:) {
     // Every turn begins with the event that names its session.
-    Ok(page) -> Ok(session_of(page.events))
+    Ok(first) -> Ok(session_of(first))
     Error(audit.UnknownTurn) | Error(audit.UnknownSequence) -> Ok(None)
     Error(audit.TryAgain as refusal) -> Error(JournalNotRead(refusal))
     Error(audit.Failed(detail:) as refusal) -> {
@@ -219,20 +229,20 @@ pub fn session_of_turn(
   }
 }
 
-fn session_of(events: List(audit.Recorded)) -> Option(String) {
-  use first <- option.then(list.first(events) |> option.from_result)
+fn session_of(first: audit.Recorded) -> Option(String) {
   case dict.get(first.event.facts, "session_id") {
     Ok(audit.Code(session_id)) -> Some(session_id)
     Ok(audit.Number(_)) | Error(Nil) -> None
   }
 }
 
-/// `owner`, with a refusal in the log.
-pub fn owner_of(
+/// The person of a session, its team and what they may use, all from one
+/// moment, or nobody knows now.
+pub fn right_of(
   context: Context,
   session_id: String,
-) -> Result(String, rights.Refusal) {
-  owner(context, session_id) |> person_answers.logged_rights
+) -> Result(SessionRight, rights.Refusal) {
+  context.conversations.right(session_id) |> person_answers.logged_rights
 }
 
 /// Why no engine may work for the person of a session.
@@ -246,8 +256,26 @@ pub type Obstacle {
 /// Asked at every step of a turn. The person may be gone since they asked, may
 /// have left the team of the session or have revoked the key of the program that
 /// asked. A refusal is recorded here; a permission once, by `may_start_work`.
-pub fn may_work(context: Context, session_id: String) -> Result(Nil, Obstacle) {
-  work(context, session_id) |> result.replace(Nil)
+pub fn may_work(
+  context: Context,
+  session_id: String,
+) -> Result(SessionRight, Obstacle) {
+  use right <- result.try(
+    right_of(context, session_id) |> result.replace_error(Unknown),
+  )
+  let may = {
+    use Nil <- result.try(may_go_on(context, right))
+    key_session.works(context, session_id, ended: KeyEnded, unknown: Unknown)
+  }
+  case may {
+    Ok(Nil) -> Ok(right)
+    Error(NotActive as reason) | Error(KeyEnded as reason) -> {
+      let entry = access_record.work(right.person, session_id, audit.Denied)
+      record.keep(context, entry)
+      Error(reason)
+    }
+    Error(Unknown) -> Error(Unknown)
+  }
 }
 
 /// `may_work` when a turn is claimed. A permission that cannot be recorded is
@@ -255,76 +283,28 @@ pub fn may_work(context: Context, session_id: String) -> Result(Nil, Obstacle) {
 pub fn may_start_work(
   context: Context,
   session_id: String,
-) -> Result(Nil, Obstacle) {
-  use owner <- result.try(work(context, session_id))
-  context.record(access_record.work(owner, session_id, audit.Allowed))
+) -> Result(SessionRight, Obstacle) {
+  use right <- result.try(may_work(context, session_id))
+  context.record(access_record.work(right.person, session_id, audit.Allowed))
   |> access_record.logged
+  |> result.replace(right)
   |> result.replace_error(Unknown)
 }
 
-/// The owner of the session, when an engine may work for them.
-fn work(context: Context, session_id: String) -> Result(String, Obstacle) {
-  use owner <- result.try(
-    owner_of(context, session_id) |> result.replace_error(Unknown),
-  )
-  let may = {
-    use Nil <- result.try(may_go_on(context, session_id, owner))
-    key_session.works(context, session_id, ended: KeyEnded, unknown: Unknown)
-  }
-  case may {
-    Ok(Nil) -> Ok(owner)
-    Error(NotActive as reason) | Error(KeyEnded as reason) -> {
-      record.keep(context, access_record.work(owner, session_id, audit.Denied))
-      Error(reason)
-    }
-    Error(Unknown) -> Error(Unknown)
-  }
-}
-
-fn may_go_on(
-  context: Context,
-  session_id: String,
-  owner: String,
-) -> Result(Nil, Obstacle) {
-  case context.is_active(owner) |> person_answers.logged_people {
-    Ok(True) -> {
-      use team <- result.try(team(context, session_id))
-      case team {
-        None -> Ok(Nil)
-        Some(scope) ->
-          case context.conversations.may_use(owner, scope) {
-            Ok(Nil) -> Ok(Nil)
-            Error(refusal) ->
-              case refusal {
-                rights.NotFound | rights.Denied -> Error(NotActive)
-                rights.Invalid(_)
-                | rights.TeamExists
-                | rights.RoleChanged
-                | rights.LastAdministrator
-                | rights.AdministratorExists
-                | rights.TryAgain
-                | rights.Failed(_) -> {
-                  person_answers.log_rights(refusal)
-                  Error(Unknown)
-                }
-              }
-          }
+fn may_go_on(context: Context, right: SessionRight) -> Result(Nil, Obstacle) {
+  case
+    context.is_active(right.person) |> person_answers.logged_people,
+    right.team
+  {
+    Ok(True), None -> Ok(Nil)
+    Ok(True), Some(team) ->
+      case list.contains(right.scopes, team) {
+        True -> Ok(Nil)
+        False -> Error(NotActive)
       }
-    }
-    Ok(False) -> Error(NotActive)
-    Error(_) -> Error(Unknown)
+    Ok(False), _ -> Error(NotActive)
+    Error(_), _ -> Error(Unknown)
   }
-}
-
-/// The scope of the team of a session. A session without a row is personal.
-pub fn team(
-  context: Context,
-  session_id: String,
-) -> Result(Option(String), Obstacle) {
-  context.conversations.team(session_id)
-  |> person_answers.or_personal
-  |> person_answers.logged_rights
-  |> result.replace_error(Unknown)
 }
 
 /// A key opens all files of a sandbox, so a turn gets one only for the sandbox
@@ -333,21 +313,18 @@ pub fn team(
 /// no sandbox: only a person's own agent works without one.
 pub fn is_own_sandbox(
   context: Context,
-  session_id: String,
+  right: SessionRight,
   turn_id: String,
   name: String,
-) -> Result(Bool, Obstacle) {
-  use team <- result.try(team(context, session_id))
+) -> Bool {
   let of_turn = name == sessions.sandbox_operations.turn_name(turn_id)
-  case team {
-    Some(_) -> Ok(of_turn)
-    None ->
-      owner_of(context, session_id)
-      |> result.map(fn(owner) {
-        let own = option.map(context.sandbox, fn(all) { all.name_of(owner) })
-        name == "" || of_turn || own == Some(name)
-      })
-      |> result.replace_error(Unknown)
+  case right.team {
+    Some(_) -> of_turn
+    None -> {
+      let own =
+        option.map(context.sandbox, fn(all) { all.name_of(right.person) })
+      name == "" || of_turn || own == Some(name)
+    }
   }
 }
 
@@ -362,12 +339,10 @@ pub fn owner(
 /// The local user names a session by its id, also one from before the people. An
 /// id that belongs to somebody else, or to a team conversation, is absent.
 fn local_id(context: Context, name: String) -> Result(String, rights.Refusal) {
-  use owner <- result.try(owner(context, name))
-  use <- bool.guard(!is_local(owner), Error(rights.NotFound))
-  case context.conversations.team(name) |> person_answers.or_personal {
-    Ok(None) -> Ok(name)
-    Ok(Some(_)) -> Error(rights.NotFound)
-    Error(refusal) -> Error(refusal)
+  use right <- result.try(context.conversations.right(name))
+  case is_local(right.person) && right.team == None {
+    True -> Ok(name)
+    False -> Error(rights.NotFound)
   }
 }
 

@@ -22,6 +22,10 @@ Stop can interrupt them. Another session waits until every operation ends,
 even after lease expiry, turn completion or launcher restart. An idle timeout
 is not proof of completion. Administrator access remains independent.
 
+If the answer to an admission is lost, the launcher spares the driver and
+asks to withdraw it, for up to five minutes. The hub closes it and
+refuses a late admission.
+
 If a launcher dies or loses an outcome, inspect `sessions.sandbox_operation`
 for rows with no `finished_at`. Fence all old launcher instances, drain pending
 driver requests and verify the sandbox is stopped. Only then POST

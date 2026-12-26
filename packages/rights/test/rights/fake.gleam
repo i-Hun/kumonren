@@ -21,7 +21,7 @@ pub fn unreachable() -> ports.Store {
     open_session: fn(_) { Error(unused) },
     find_session: fn(_, _, _) { Error(unused) },
     find_owner: fn(_) { Error(unused) },
-    find_team: fn(_) { Error(unused) },
+    find_right: fn(_, _) { Error(unused) },
   )
 }
 

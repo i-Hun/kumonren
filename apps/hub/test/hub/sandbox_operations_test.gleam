@@ -378,3 +378,58 @@ fn session_of(ctx: Context, turn: Turn) -> String {
     identity.verify_turn_token(ctx.turn_key, ctx.clock, turn.token, turn.id)
   grant.session_id
 }
+
+pub fn the_launcher_withdraws_an_admission_that_it_did_not_hear_of_test() -> Nil {
+  use ctx, name <- personal
+  let turn = support.claimed(ctx, support.fresh("session"))
+  let start = action_log_support.mark(ctx.db)
+  let #(stored, late) = #(operation(), operation())
+  let request = fn(id) { proof(turn, name, "command", id) }
+  let withdraw = fn(ctx, bearer, id) {
+    post(ctx, bearer, "withdraw", request(id))
+  }
+  // The token of the turn is over and its person has left.
+  let later =
+    Context(
+      ..ctx,
+      clock: identity.clock(fn() { ctx.clock.now() + 1_000_000 }),
+      is_active: fn(_) { Ok(False) },
+    )
+  assert post(ctx, launcher, "admit", request(stored)) == #(204, "")
+  let key = identity.sandbox_key(launcher, name)
+  list.each([key, turn.token, support.engine_token], fn(token) {
+    assert withdraw(ctx, token, stored).0 == 401
+  })
+  assert withdraw(later, launcher, stored) == #(204, "")
+  assert withdraw(later, launcher, stored) == #(204, "")
+  assert finish(ctx, launcher, stored).0 == 409
+
+  assert withdraw(later, launcher, late) == #(204, "")
+  assert post(ctx, launcher, "admit", request(late)).0 == 409
+
+  let forged = proof(support.Turn(..turn, token: key), name, "command", late)
+  assert post(ctx, launcher, "withdraw", forged).0 == 401
+  let wrong = support.Turn(..turn, id: support.fresh("other"))
+  assert post(ctx, launcher, "withdraw", proof(wrong, name, "command", late)).0
+    == 403
+  assert post(ctx, launcher, "withdraw", proof(turn, name, "rm-rf", late)).0
+    == 409
+  assert post(ctx, launcher, "withdraw", [#("operation_id", json.string(late))]).0
+    == 422
+
+  let entries =
+    action_log_support.named(
+      action_log_support.targeting(
+        action_log_support.after(ctx.db, start),
+        "turn/" <> turn.id,
+      ),
+      "sandbox.withdraw",
+    )
+  assert action_log_support.who(entries)
+    == [
+      #("sandbox.withdraw", audit.Engine, Some(local), audit.Done),
+      #("sandbox.withdraw", audit.Engine, Some(local), audit.Done),
+      #("sandbox.withdraw", audit.Engine, Some(local), audit.Denied),
+    ]
+  assert !string.contains(string.inspect(entries), stored)
+}
