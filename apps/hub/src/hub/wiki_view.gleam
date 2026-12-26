@@ -20,15 +20,11 @@ pub fn kind_decoder() -> Decoder(page.Kind) {
   }
 }
 
-/// A statement without a source is from the person who writes it.
-pub fn statements_decoder(person: Person) -> Decoder(List(#(String, String))) {
+/// The submitted sources, before comparison with the current version.
+pub fn statements_decoder() -> Decoder(List(#(String, String))) {
   decode.list({
     use text <- decode.field("text", decode.string)
     use source <- decode.optional_field("source", "", decode.string)
-    let source = case source {
-      "" -> "person:" <> person.id
-      _ -> source
-    }
     decode.success(#(text, source))
   })
 }

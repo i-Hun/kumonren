@@ -124,18 +124,30 @@ fn claim(
   tx: pog.Connection,
   wanted: Claim,
 ) -> Result(sql.ClaimPageRow, Stopped) {
-  let claimed =
+  let kind = page.kind_to_string(wanted.kind)
+  let inserted =
     sql.claim_page(
       tx,
       wanted.id,
       wanted.scope,
-      page.kind_to_string(wanted.kind),
+      kind,
       wanted.agent,
       wanted.digest,
       wanted.title,
     )
-  use claimed <- result.try(run(claimed))
-  list.first(claimed.rows) |> result.replace_error(Missing)
+  use inserted <- result.try(run(inserted))
+  case inserted.rows {
+    [row, ..] -> Ok(row)
+    [] -> {
+      let locked =
+        sql.lock_subject(tx, wanted.scope, kind, wanted.agent, wanted.digest)
+      use locked <- result.try(run(locked))
+      use row <- result.map(
+        list.first(locked.rows) |> result.replace_error(Missing),
+      )
+      sql.ClaimPageRow(row.id, row.title, row.version, row.deleted)
+    }
+  }
 }
 
 fn lock(

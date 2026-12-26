@@ -92,12 +92,12 @@ watch(
     if (!on.value && first) place.value = first.value
     else return load()
   },
+  // The menu may already have read the switches before the list opened.
+  { immediate: true },
 )
 useWhenSignedIn(async () => {
   const answer = await loadSettings()
-  problem.value = answer.ok ? '' : problemText(answer)
-  // What was read before shows the same places, so no watcher reads the list.
-  if (!pages.value) await load()
+  if (!answer.ok) problem.value = problemText(answer)
 })
 </script>
 

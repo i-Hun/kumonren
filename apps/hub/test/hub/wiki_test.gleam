@@ -200,6 +200,64 @@ pub fn what_a_person_wrote_stays_after_an_automatic_update_test() -> Nil {
   assert newest == ["Uses PostgreSQL", "Runs on Linux"]
 }
 
+pub fn only_unchanged_words_keep_another_person_as_the_source_test() -> Nil {
+  use it <- company
+  let member = "person:" <> it.member.id
+  let lead = "person:" <> it.lead.id
+  let id =
+    created(it.context, it.member, [
+      #("team", json.string(it.team)),
+      #("kind", json.string("project")),
+      #("title", json.string("Plan")),
+      statements([#("Keep", lead), #("Change", "")]),
+    ])
+  let change = [
+    #("seen", json.int(1)),
+    #("title", json.string("Plan")),
+    statements([
+      #("Keep", member),
+      #("Changed", member),
+      #("Added", "  " <> member),
+      #("Report", "memory:1"),
+    ]),
+  ]
+  assert ask(it.context, it.lead, Put, "pages/" <> id, change).0 == 204
+  let assert Ok(page.Page(history: [now, first], ..)) =
+    wiki.read(
+      it.context.db,
+      id,
+      scopes: ["team/" <> it.team],
+      sections: page.EverySection,
+    )
+  assert list.map(first.statements, fn(one) { one.source }) == [member, member]
+  assert list.map(now.statements, fn(one) { one.source })
+    == [member, lead, lead, "memory:1"]
+}
+
+pub fn wiki_text_must_be_visible_and_fit_the_database_test() -> Nil {
+  use it <- company
+  let id = created(it.context, it.member, page_of("Plan", "One\nTwo"))
+  let path = "pages/" <> id
+  let cases = [
+    #("A\u{200B}B", "One", "invalid_title"),
+    #("Plan", "A\u{202E}B", "invalid_statements"),
+    #(string.repeat("e\u{0301}", 200), "One", "invalid_title"),
+  ]
+  use #(title, text, code) <- list.each(cases)
+  let create = page_of(title, text)
+  let update = [
+    #("seen", json.int(1)),
+    #("title", json.string(title)),
+    statements([#(text, "memory:1")]),
+  ]
+  use answer <- list.each([
+    ask(it.context, it.member, Post, "pages", create),
+    ask(it.context, it.member, Put, path, update),
+  ])
+  let assert #(422, body) = answer
+  assert support.text_of(body, "error") == code
+}
+
 pub fn a_wiki_that_is_off_is_not_there_test() -> Nil {
   use it <- company
   let id = created(it.context, it.member, page_of("Old", "kept"))

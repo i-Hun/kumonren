@@ -10,6 +10,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/context.{type Context}
+import hub/gateway
 import hub/reply
 import hub/wiki_reach
 import hub/wiki_view
@@ -17,7 +18,7 @@ import people.{type Person}
 import rights
 import storage
 import wiki
-import wiki_page.{type Head, Page} as page
+import wiki_page.{type Head, type Version, Page} as page
 import wisp.{type Request, type Response}
 
 /// The most pages of one list.
@@ -70,10 +71,7 @@ pub fn create(
     use kind <- decode.field("kind", wiki_view.kind_decoder())
     use agent <- decode.optional_field("agent", "", decode.string)
     use title <- decode.field("title", decode.string)
-    use statements <- decode.field(
-      "statements",
-      wiki_view.statements_decoder(person),
-    )
+    use statements <- decode.field("statements", wiki_view.statements_decoder())
     decode.success(#(team, kind, agent, title, statements))
   }
   case decode.run(body, decoder) {
@@ -81,6 +79,7 @@ pub fn create(
     Ok(#(team, kind, agent, title, statements)) -> {
       use scope <- place(context, person, team)
       use Nil <- allowed(context, person, scope, rights.Write)
+      use statements <- checked(title, statements, person, [])
       let subject = wiki.Subject(scope:, kind:, agent:, title:)
       case wiki.create(context.db, subject, statements, person: person.id) {
         Ok(id) -> reply.ok([#("id", json.string(id))], 201)
@@ -141,18 +140,17 @@ pub fn write(
   let decoder = {
     use seen <- decode.field("seen", decode.int)
     use title <- decode.field("title", decode.string)
-    use statements <- decode.field(
-      "statements",
-      wiki_view.statements_decoder(person),
-    )
+    use statements <- decode.field("statements", wiki_view.statements_decoder())
     decode.success(#(seen, title, statements))
   }
   case decode.run(body, decoder) {
     Error(_) -> reply.problem("invalid_body", 422)
     Ok(#(seen, title, statements)) -> {
       use id, scopes <- one(context, person, values)
-      use head <- found(context, id, scopes)
+      use head, current <- found(context, id, scopes)
       use Nil <- allowed(context, person, head.scope, rights.Write)
+      use <- bool.guard(current.number != seen, refused(wiki.Overtaken))
+      use statements <- checked(title, statements, person, current.statements)
       wiki.save(
         context.db,
         id,
@@ -167,6 +165,40 @@ pub fn write(
   }
 }
 
+/// Only an unchanged statement may name another person as its source.
+fn checked(
+  title: String,
+  statements: List(#(String, String)),
+  person: Person,
+  current: List(page.Statement),
+  next: fn(List(#(String, String))) -> Response,
+) -> Response {
+  use <- bool.guard(gateway.hides(title), refused(wiki.Invalid("title")))
+  use <- bool.guard(
+    list.any(statements, fn(one) { gateway.hides(one.0) }),
+    refused(wiki.Invalid("statements")),
+  )
+  let own = "person:" <> person.id
+  next(
+    list.map(statements, fn(one) {
+      let #(text, source) = one
+      case string.trim(source) {
+        "person:" <> _ ->
+          case
+            list.any(current, fn(old) {
+              old.text == text && old.source == source
+            })
+          {
+            True -> one
+            False -> #(text, own)
+          }
+        _ if source == "" -> #(text, own)
+        _ -> one
+      }
+    }),
+  )
+}
+
 /// An own page, or one of a team for its lead. No automatic writer makes it
 /// again.
 pub fn delete(
@@ -176,7 +208,7 @@ pub fn delete(
   values: List(String),
 ) -> Response {
   use id, scopes <- one(context, person, values)
-  use head <- found(context, id, scopes)
+  use head, _ <- found(context, id, scopes)
   use Nil <- allowed(context, person, head.scope, rights.Publish)
   wiki.delete(context.db, id, scopes:) |> done
 }
@@ -204,10 +236,11 @@ fn found(
   context: Context,
   id: String,
   scopes: List(String),
-  next: fn(Head) -> Response,
+  next: fn(Head, Version) -> Response,
 ) -> Response {
   case wiki.read(context.db, id, scopes:, sections: page.EverySection) {
-    Ok(Page(head:, ..)) -> next(head)
+    Ok(Page(head:, history: [current, ..])) -> next(head, current)
+    Ok(Page(history: [], ..)) -> refused(wiki.NotFound)
     Error(refusal) -> refused(refusal)
   }
 }

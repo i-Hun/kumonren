@@ -154,14 +154,14 @@ fn checked(
   let team = string.starts_with(subject.scope, "team/")
   use <- bool.guard(team && subject.kind == page.Person, Error(Invalid("kind")))
   use <- bool.guard(team && subject.agent != "", Error(Invalid("agent")))
-  use <- bool.guard(string.length(subject.agent) > 200, Error(Invalid("agent")))
+  use <- bool.guard(!within(subject.agent, 200), Error(Invalid("agent")))
   use statements <- result.map(statements_of(statements))
   #(Subject(..subject, title:), statements)
 }
 
 fn title_of(title: String) -> Result(String, Refusal) {
   let title = string.trim(title)
-  case title != "" && string.length(title) <= 200 {
+  case title != "" && within(title, 200) {
     True -> Ok(title)
     False -> Error(Invalid("title"))
   }
@@ -172,13 +172,28 @@ fn statements_of(
 ) -> Result(List(#(String, String)), Refusal) {
   let statements =
     list.map(statements, fn(one) { #(string.trim(one.0), string.trim(one.1)) })
-  let fits = fn(text, most) { text != "" && string.length(text) <= most }
+  let fits = fn(text, most) { text != "" && within(text, most) }
   let valid =
     list.length(statements) <= writing.statement_limit
     && list.all(statements, fn(one) { fits(one.0, 2000) && fits(one.1, 500) })
   case valid {
     True -> Ok(statements)
     False -> Error(Invalid("statements"))
+  }
+}
+
+// PostgreSQL counts code points, not graphemes. Short strings fit without
+// scanning; for the rest, stop as soon as the limit is reached.
+fn within(text: String, limit: Int) -> Bool {
+  string.code_unit_size(text) <= limit || code_points_fit(<<text:utf8>>, limit)
+}
+
+fn code_points_fit(text: BitArray, left: Int) -> Bool {
+  case text {
+    <<>> -> True
+    <<_:utf8_codepoint, rest:bytes>> if left > 0 ->
+      code_points_fit(rest, left - 1)
+    _ -> False
   }
 }
 

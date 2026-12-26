@@ -95,7 +95,7 @@ pub type ClaimPageRow {
   ClaimPageRow(id: String, title: String, version: Int, deleted: Bool)
 }
 
-/// Makes the page of this subject, or locks the one that is there.
+/// A first writer can lose on either the page id or the subject key.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -117,11 +117,10 @@ pub fn claim_page(
     decode.success(ClaimPageRow(id:, title:, version:, deleted:))
   }
 
-  "-- Makes the page of this subject, or locks the one that is there.
+  "-- A first writer can lose on either the page id or the subject key.
 insert into wiki.page (id, scope, kind, agent, subject_digest, title, version, deleted)
 values ($1, $2, $3, $4, $5, $6, 0, false)
-on conflict (scope, kind, agent, subject_digest)
-do update set version = wiki.page.version
+on conflict do nothing
 returning id, title, version, deleted;
 "
   |> pog.query
@@ -194,8 +193,7 @@ order by s.position;
   |> pog.execute(db)
 }
 
-/// Runs the `drop_content` query
-/// defined in `./src/wiki/store/sql/drop_content.sql`.
+/// Withdrawals still apply if a person makes the page again.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -206,10 +204,9 @@ pub fn drop_content(
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
-  "with versions as (
+  "-- Withdrawals still apply if a person makes the page again.
+with versions as (
   delete from wiki.version where page_id = $1
-), withdrawn as (
-  delete from wiki.withdrawn where page_id = $1
 )
 update wiki.page set deleted = true, title = '' where id = $1;
 "
@@ -450,6 +447,53 @@ for update;
 "
   |> pog.query
   |> pog.parameter(pog.text(id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `lock_subject` query
+/// defined in `./src/wiki/store/sql/lock_subject.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type LockSubjectRow {
+  LockSubjectRow(id: String, title: String, version: Int, deleted: Bool)
+}
+
+/// A concurrent insert may have committed after claim_page took its snapshot.
+/// Lock by subject, never by the shorter page id alone.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn lock_subject(
+  db: pog.Connection,
+  scope: String,
+  kind: String,
+  agent: String,
+  subject_digest: String,
+) -> Result(pog.Returned(LockSubjectRow), pog.QueryError) {
+  let decoder = {
+    use id <- decode.field(0, decode.string)
+    use title <- decode.field(1, decode.string)
+    use version <- decode.field(2, decode.int)
+    use deleted <- decode.field(3, decode.bool)
+    decode.success(LockSubjectRow(id:, title:, version:, deleted:))
+  }
+
+  "-- A concurrent insert may have committed after claim_page took its snapshot.
+-- Lock by subject, never by the shorter page id alone.
+select id, title, version, deleted
+from wiki.page
+where scope = $1 and kind = $2 and agent = $3 and subject_digest = $4
+for update;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(scope))
+  |> pog.parameter(pog.text(kind))
+  |> pog.parameter(pog.text(agent))
+  |> pog.parameter(pog.text(subject_digest))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
