@@ -28,7 +28,10 @@ pub fn http(url: String, timeout_ms: Int) -> Gateway {
 }
 
 /// What the gateway answered, by its status and body.
-pub fn read(status: Int, reply: BitArray) -> Result(String, ports.GatewayError) {
+pub fn read(
+  status: Int,
+  reply: BitArray,
+) -> Result(String, ports.GatewayError) {
   let text =
     bit_array.to_string(reply) |> result.replace_error(ports.ReplyNotText)
   case status, text {

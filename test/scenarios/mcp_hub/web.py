@@ -139,8 +139,8 @@ def exa_is_a_choice(stack):
     print("ok: Exa searches and reads with its key, and only an address that is known")
     change(stack, "publish", "web", "/dev/stdin",
            text=catalog.replace(address, f"{SITE}/refusing"))
-    # A key is for one address.
-    change(stack, "key", "web", "x-api-key", "/dev/stdin", text=EXA_KEY + "\n")
+    # A key is for one address. The gateway reads nothing new for it.
+    stack.operator("key", "local", "company", "web", "x-api-key", "/dev/stdin", text=EXA_KEY + "\n")
     turn = Turn(stack)
     found = turn.call("web/web_search_exa", "c1", query=QUERY)[1]
     check(found.startswith("not done: the answer was HTTP 403"), f"a refusal: {found}")
