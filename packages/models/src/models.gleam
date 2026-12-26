@@ -434,7 +434,8 @@ pub fn openai_transcriber(
     transcribe_openai.sender(url:, key:, model:, timeout_ms:)
     |> result.map_error(fn(invalid) { Invalid(outbound.field(invalid)) }),
   )
-  priced(model, price_version, minute_price, send)
+  transcribe_handler.priced(model, price_version, minute_price, send)
+  |> result.map_error(fn(invalid) { Invalid(invalid.field) })
 }
 
 /// A transcriber with a `send` of its own, for tests.
@@ -444,30 +445,11 @@ pub fn transcriber(
   minute_price minute_price: Int,
   send send: fn(BitArray) -> Result(String, Interrupted),
 ) -> Result(Transcriber, Invalid) {
-  priced(model, price_version, minute_price, fn(recording) {
+  transcribe_handler.priced(model, price_version, minute_price, fn(recording) {
     send(recording)
     |> result.map_error(fn(interrupted) {
       ports.Interrupted(failure: failure_to_domain(interrupted.failure))
     })
-  })
-}
-
-fn priced(
-  model: String,
-  price_version: String,
-  minute_price: Int,
-  send: fn(BitArray) -> Result(String, ports.Interrupted),
-) -> Result(Transcriber, Invalid) {
-  // The model, the version and the price are held to the rules of a route.
-  domain.route(
-    name: model,
-    price_version:,
-    input_price: minute_price,
-    output_price: minute_price,
-    max_output_tokens: 1,
-  )
-  |> result.map(fn(_) {
-    transcribe_handler.Transcriber(model:, price_version:, minute_price:, send:)
   })
   |> result.map_error(fn(invalid) { Invalid(invalid.field) })
 }

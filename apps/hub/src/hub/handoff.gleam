@@ -19,7 +19,6 @@ import hub/split_guard
 import hub/status_line
 import identity
 import models
-import sessions
 import usage
 
 pub type Request {
@@ -168,38 +167,19 @@ pub fn build(
         Some(saved) if saved.model == grant.model -> {
           use <- bool.guard(!matches(saved.output, reply), Ok(None))
           let before = list.take_while(events, fn(row) { row.sequence < seq })
-          let tool_bytes = string.code_unit_size(tools)
-          // The boundary before the reply was planned with what was measured
-          // before it, the journal as it stands with what was measured since.
-          use earlier <- result.try(
-            context_plan.density(ctx, grant.turn_id, number - 1)
-            |> result.map_error(context_plan.refusal),
-          )
-          use latest <- result.try(
-            context_plan.density(ctx, grant.turn_id, number)
-            |> result.map_error(context_plan.refusal),
-          )
-          let limit = ctx.input_tokens - history.weigh(tool_bytes, earlier)
-          use past <- result.try(
-            sessions.prior_exchanges(ctx.db, grant.turn_id)
-            |> result.map_error(context_plan.refusal),
-          )
-          let exchanges = context_plan.checked(past.exchanges)
-          let project = fn(rows, limit, density) {
-            history.snapshot(
-              rows,
-              past.summary,
-              past.said,
-              exchanges,
-              limit,
-              context_plan.result_bytes(ctx),
-              models.image_tokens(ctx.route),
-              density,
+          use snapshots <- result.try(
+            context_plan.snapshots(
+              ctx,
+              grant.turn_id,
+              number,
+              string.code_unit_size(tools),
+              before,
+              events,
             )
-          }
-          let now = ctx.input_tokens - history.weigh(tool_bytes, latest)
-          case project(before, limit, earlier), project(events, now, latest) {
-            Ok(#(previous, used)), Ok(#(full, _)) -> {
+            |> result.map_error(context_plan.refusal),
+          )
+          case snapshots {
+            Some(context_plan.Snapshots(previous, used, limit, full)) -> {
               use prefix <- result.try(
                 status_line.previous(
                   ctx,
@@ -231,7 +211,7 @@ pub fn build(
                 saved.input_tokens,
               ))
             }
-            _, _ -> Ok(None)
+            None -> Ok(None)
           }
         }
         _ -> Ok(None)

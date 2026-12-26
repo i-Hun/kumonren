@@ -33,7 +33,7 @@ pub fn weigh(estimate: Int, density: Option(Density)) -> Int {
       let scaled = { estimate * tokens * 11 + bytes * 10 - 1 } / { bytes * 10 }
       int.clamp(scaled, min: estimate / most_bytes_per_token, max: estimate)
     }
-    Some(_) | None -> estimate
+    Some(Density(..)) | None -> estimate
   }
 }
 

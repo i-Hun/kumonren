@@ -11,6 +11,7 @@ import history/domain.{
 }
 import history/size
 import history/verbatim
+import history/weights
 import history/working_copy.{type Line, Line}
 
 /// What the model of this turn can take.
@@ -73,9 +74,6 @@ const instruction_limit = 320
 
 const tail_limit = 20_000
 
-/// Room for the user message around an image: its role and its label.
-const image_room = 96
-
 /// Room kept in the request for the instruction that asks for the summary.
 pub fn instruction_tokens(limit: Int) -> Int {
   int.min(limit / instruction_share, instruction_limit)
@@ -137,14 +135,19 @@ pub fn plan_session(
       )
     _ -> copy
   }
-  let attempt = plan_copy(events, limits, copy, summary, said, exchanges, _)
-  let opening =
-    tokens(copy.opening, limits.image_tokens, fn(line) {
-      case line.sequence < last_reply(events) {
-        True -> size.weigh(size.estimate(line.message), limits.density)
-        False -> size.estimate(line.message)
-      }
-    })
+  let weight = weights.for_request(events, exchanges, limits.density)
+  let opening = weights.tokens(copy.opening, limits.image_tokens, weight.turn)
+  let attempt = plan_copy(
+    events,
+    limits,
+    copy,
+    summary,
+    said,
+    exchanges,
+    weight,
+    opening,
+    _,
+  )
   // What the person wrote gives way before the turn has to end for its size.
   case attempt(verbatim.budget(limits.full_tokens, opening)) {
     // Under a smaller limit the caller plans again with the whole input.
@@ -162,40 +165,15 @@ fn plan_copy(
   summary: Option(String),
   said: List(String),
   exchanges: List(#(Int, List(String), String)),
+  weight: weights.Weights,
+  opening: Int,
   budget: Int,
 ) -> Plan {
   let limit = limits.input_tokens
-  // A reply was made from what stands before it, so that part has been sent.
-  // Before the first reply of a turn, only what the previous turn sent has:
-  // the earlier exchanges without the newest answer.
-  let replied = last_reply(events)
-  let newest_exchange =
-    list.fold(exchanges, 0, fn(newest, exchange) { int.max(newest, exchange.0) })
-  let weight = fn(line: Line, sent_before: Int) {
-    case line.sequence < sent_before {
-      True -> size.weigh(size.estimate(line.message), limits.density)
-      False -> size.estimate(line.message)
-    }
-  }
-  let past_sent = case replied {
-    0 -> newest_exchange
-    _ -> newest_exchange + 1
-  }
-  let past_weight = weight(_, past_sent)
-  let turn_weight = weight(_, replied)
-  let past_tokens = tokens(_, limits.image_tokens, past_weight)
-  let turn_tokens = tokens(_, limits.image_tokens, turn_weight)
+  let past_tokens = weights.tokens(_, limits.image_tokens, weight.past)
+  let turn_tokens = weights.tokens(_, limits.image_tokens, weight.turn)
   let questions = verbatim.asked(exchanges)
-  let pairs =
-    list.flat_map(exchanges, fn(exchange) {
-      let #(sequence, asked, answer) = exchange
-      // One cut covers the opening, every correction and the checked answer.
-      list.fold_right(
-        asked,
-        [Line(sequence, ModelReply(answer, "", []))],
-        fn(lines, text) { [Line(sequence, User(text)), ..lines] },
-      )
-    })
+  let pairs = working_copy.exchanges(exchanges)
   let earlier =
     list.map(said, fn(text) { Line(0, User(text)) }) |> verbatim.by_person
   let words = working_copy.said(events) |> verbatim.by_person
@@ -210,13 +188,8 @@ fn plan_copy(
   let past = case summary {
     None -> pairs
     Some(text) ->
-      list.flatten([
-        kept_earlier,
-        [Line(0, User(working_copy.summary_prefix <> text))],
-        pairs,
-      ])
+      list.flatten([kept_earlier, [weights.session_summary(text)], pairs])
   }
-  let opening = turn_tokens(copy.opening)
   let previous = past_tokens(past)
   let steps = turn_tokens(copy.rest)
   let fixed = opening + previous
@@ -261,7 +234,7 @@ fn plan_copy(
       limit,
       stays_past,
       past_tokens,
-      past_weight,
+      weight.past,
       none,
     )
   case session {
@@ -279,7 +252,7 @@ fn plan_copy(
           limit,
           stays_local,
           turn_tokens,
-          turn_weight,
+          weight.turn,
           edits,
         )
       case turn {
@@ -416,28 +389,4 @@ fn step(offer: Offer) -> Int {
 
 fn after(lines: List(Line), cut: Int) -> List(Line) {
   list.drop_while(lines, fn(line) { line.sequence <= cut })
-}
-
-/// The sequence of the newest reply of the turn, 0 without one.
-fn last_reply(events: List(Recorded)) -> Int {
-  list.fold(events, 0, fn(last, recorded) {
-    case recorded.event {
-      domain.Said(ModelReply(..)) -> int.max(last, recorded.sequence)
-      _ -> last
-    }
-  })
-}
-
-fn tokens(
-  lines: List(Line),
-  image_tokens: Int,
-  weight: fn(Line) -> Int,
-) -> Int {
-  list.fold(lines, 0, fn(total, line) {
-    let image = case line.message {
-      ToolResult(image: Some(_), ..) -> image_tokens + image_room
-      ToolResult(image: None, ..) | System(_) | User(_) | ModelReply(..) -> 0
-    }
-    total + weight(line) + image
-  })
 }

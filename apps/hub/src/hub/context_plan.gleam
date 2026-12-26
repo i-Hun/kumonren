@@ -60,7 +60,7 @@ pub fn pinned(
 /// counted it: the request of reply `number` of the turn, or before the first
 /// reply the last one of the turn before. Later answers do not count, so a plan
 /// repeats after a restart.
-pub fn density(
+fn density(
   context: Context,
   turn_id: String,
   number: Int,
@@ -91,6 +91,21 @@ pub fn density(
   }
 }
 
+/// Previous turns can measure earlier exchanges, but not this turn's tools.
+fn window(
+  context: Context,
+  turn_id: String,
+  replies: Int,
+  tools_bytes: Int,
+) -> Result(#(Int, Option(history.Density)), storage.Failure) {
+  use measured <- result.map(density(context, turn_id, replies))
+  let tools = case replies {
+    0 -> tools_bytes
+    _ -> history.weigh(tools_bytes, measured)
+  }
+  #(context.input_tokens - tools, measured)
+}
+
 /// The input limit of the model less the room that the tools take.
 pub fn limit(
   context: Context,
@@ -98,8 +113,8 @@ pub fn limit(
   tools_bytes: Int,
 ) -> Result(Int, storage.Failure) {
   use replies <- result.try(history.reply_count(context.db, turn_id))
-  use density <- result.map(density(context, turn_id, replies))
-  context.input_tokens - history.weigh(tools_bytes, density)
+  use #(limit, _) <- result.map(window(context, turn_id, replies, tools_bytes))
+  limit
 }
 
 /// Plans for /context and paid summaries; under a claim lock both stores use `tx`.
@@ -116,10 +131,9 @@ pub fn plan(
   use replies <- result.try(
     history.reply_count(context.db, turn_id) |> result.map_error(refusal),
   )
-  use density <- result.try(
-    density(context, turn_id, replies) |> result.map_error(refusal),
+  use #(limit, density) <- result.try(
+    window(context, turn_id, replies, tools_bytes) |> result.map_error(refusal),
   )
-  let limit = context.input_tokens - history.weigh(tools_bytes, density)
   let within = fn(input_tokens) {
     history.prepare_context(
       context.history,
@@ -152,7 +166,54 @@ pub fn plan(
   }
 }
 
-pub fn checked(
+pub type Snapshots {
+  Snapshots(
+    previous: List(history.Message),
+    used: Int,
+    limit: Int,
+    full: List(history.Message),
+  )
+}
+
+/// Rebuild the paid request with the measurements available before its reply,
+/// and the current copy with those available since.
+pub fn snapshots(
+  context: Context,
+  turn_id: String,
+  number: Int,
+  tools_bytes: Int,
+  before: List(history.Recorded),
+  events: List(history.Recorded),
+) -> Result(Option(Snapshots), storage.Failure) {
+  use #(limit, earlier) <- result.try(window(
+    context,
+    turn_id,
+    number - 1,
+    tools_bytes,
+  ))
+  use #(now, latest) <- result.try(window(context, turn_id, number, tools_bytes))
+  use past <- result.map(sessions.prior_exchanges(context.db, turn_id))
+  let exchanges = checked(past.exchanges)
+  let project = fn(rows, limit, density) {
+    history.snapshot(
+      rows,
+      past.summary,
+      past.said,
+      exchanges,
+      limit,
+      result_bytes(context),
+      models.image_tokens(context.route),
+      density,
+    )
+  }
+  case project(before, limit, earlier), project(events, now, latest) {
+    Ok(#(previous, used)), Ok(#(full, _)) ->
+      Some(Snapshots(previous, used, limit, full))
+    _, _ -> None
+  }
+}
+
+fn checked(
   exchanges: List(#(Int, List(String), String)),
 ) -> List(#(Int, List(String), String)) {
   list.map(exchanges, fn(exchange) {
