@@ -2,13 +2,15 @@
 //// and `docs/openapi.json` describes each of them; a test compares the two.
 
 import gleam/http.{type Method, Delete, Get, Post, Put}
-import gleam/http/request.{type Request as HttpRequest} as http_request
+import gleam/http/request.{type Request as HttpRequest}
 import gleam/http/response.{type Response as HttpResponse}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import hub/account_api
 import hub/agents_api
 import hub/api_caller.{type Caller}
+import hub/approval_list_api
+import hub/approval_rules_api
 import hub/audit_api
 import hub/browser_session_api
 import hub/connect_accounts
@@ -71,7 +73,6 @@ pub type Run {
   )
 }
 
-/// The whole public API.
 pub fn routes() -> List(Route) {
   list.append(conversation_routes(), [
     Route(Get, ["sign-in"], WithoutSession(browser_session_api.ways)),
@@ -92,6 +93,10 @@ pub fn routes() -> List(Route) {
     Route(Get, ["sessions"], Answer(conversation_list_api.index)),
     Route(Get, ["agents"], Answer(agents_api.index)),
     Route(Get, ["audit"], Answer(audit_api.index)),
+    Route(Get, ["approvals"], Answer(approval_list_api.index)),
+    Route(Post, ["approvals", "{id}"], Answer(approval_list_api.answer)),
+    Route(Get, ["approval-rules"], Answer(approval_rules_api.index)),
+    Route(Put, ["approval-rules"], Answer(approval_rules_api.put)),
     Route(Get, ["mcp-servers"], Answer(mcp_servers_api.index)),
     Route(Post, ["mcp-server-drafts"], Answer(mcp_server_draft.draft)),
     Route(
@@ -295,47 +300,6 @@ fn both_agents(
   ]
 }
 
-/// The handler of the server: a streaming route goes to Mist, every other
-/// request to `wisp_handler`.
-pub fn mist_handler(
-  wisp_handler: fn(HttpRequest(mist.Connection)) ->
-    HttpResponse(mist.ResponseData),
-  context: Context,
-) -> fn(HttpRequest(mist.Connection)) -> HttpResponse(mist.ResponseData) {
-  fn(request) {
-    case stream(http_request.path_segments(request)) {
-      Some(#(run, values)) -> run(request, context, values)
-      None -> wisp_handler(request)
-    }
-  }
-}
-
-fn stream(
-  segments: List(String),
-) -> Option(
-  #(
-    fn(HttpRequest(mist.Connection), Context, List(String)) ->
-      HttpResponse(mist.ResponseData),
-    List(String),
-  ),
-) {
-  case segments {
-    ["api", "v1", ..path] ->
-      list.find_map(routes(), fn(route) {
-        case route.run {
-          Stream(run) ->
-            values(route.path, path)
-            |> option.map(fn(values) { #(run, values) })
-            |> option.to_result(Nil)
-          Answer(_) | AboutCaller(_) | ForPrograms(_) | WithoutSession(_) ->
-            Error(Nil)
-        }
-      })
-      |> option.from_result
-    _ -> None
-  }
-}
-
 /// `path` is what follows `/api/v1`. No answer is for a cache.
 pub fn handle(
   request: Request,
@@ -387,7 +351,10 @@ fn serve(
 }
 
 /// What the path has in the places of the template, if it fits.
-fn values(template: List(String), path: List(String)) -> Option(List(String)) {
+pub fn values(
+  template: List(String),
+  path: List(String),
+) -> Option(List(String)) {
   case template, path {
     [], [] -> Some([])
     ["{" <> _, ..template], [value, ..path] ->
