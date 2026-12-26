@@ -259,6 +259,8 @@ export interface paths {
                             administrator: boolean;
                             /** @description Whether POST /api/v1/dictation takes a recording here. Without it there is no button. */
                             dictation?: boolean;
+                            /** @description Whether POST /api/v1/speech reads a text aloud here. Without it there is no button. */
+                            speech?: boolean;
                         };
                     };
                 };
@@ -4091,7 +4093,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Write down a recording, for the person to send as a message themselves. The body is the recording: a WAV file with the plain header of 44 bytes, 16000 samples a second, mono, 16 bits, so at most five minutes. It goes to the transcription server of the company and is not kept, nor is its text. Its price, by the minute, counts for the person and their teams like a model request. Every request is paid anew, also a repeated one. */
+        /** Write down a recording, for the person to send as a message themselves. The body is the recording, at most five minutes: a WAV file with the plain header of 44 bytes, 16000 samples a second, mono, 16 bits, or an Ogg file with Opus. It goes to the transcription server of the company and is not kept, nor is its text. Its price, by the minute, counts for the person and their teams like a model request. Every request is paid anew, also a repeated one. */
         post: {
             parameters: {
                 query?: never;
@@ -4105,6 +4107,7 @@ export interface paths {
             requestBody: {
                 content: {
                     "audio/wav": string;
+                    "audio/ogg": string;
                 };
             };
             responses: {
@@ -4164,6 +4167,95 @@ export interface paths {
                         "application/json": {
                             /** @enum {string} */
                             error: "transcription_failed";
+                        };
+                    };
+                };
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/speech": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read a text aloud, such as an answer that the person wants to hear. It goes to the speech server of the company and is not kept, nor is the sound. Its price, by the character, counts for the person and their teams like a model request. Every request is paid anew, also a repeated one. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description Not empty, at most 4096 characters. */
+                        text: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description An MP3 file. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "audio/mpeg": string;
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description no_speech, limit_reached */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_speech" | "limit_reached";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body, invalid_text */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "invalid_text";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                /** @description speech_failed */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "speech_failed";
                         };
                     };
                 };

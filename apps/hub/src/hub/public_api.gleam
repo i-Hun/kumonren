@@ -33,6 +33,7 @@ import hub/skill_access_api
 import hub/skill_import_api
 import hub/skill_proposals_api
 import hub/skills_api
+import hub/speech_api
 import hub/spend_api
 import hub/tasks_api
 import hub/team_board_api
@@ -72,7 +73,6 @@ pub type Run {
   )
 }
 
-/// The whole public API.
 pub fn routes() -> List(Route) {
   list.append(conversation_routes(), [
     Route(Get, ["sign-in"], WithoutSession(browser_session_api.ways)),
@@ -164,6 +164,7 @@ pub fn routes() -> List(Route) {
     Route(Get, ["limits"], Answer(spend_api.limits)),
     Route(Put, ["limits", "{kind}", "{id}"], Answer(spend_api.put_limit)),
     Route(Post, ["dictation"], Answer(dictation_api.transcribe)),
+    Route(Post, ["speech"], Answer(speech_api.speak)),
     Route(Post, ["login", "accounts"], WithoutSession(connect_accounts.advance)),
     Route(Get, ["connections"], Answer(connections_api.index)),
     Route(Post, ["connections", "{server}"], Answer(connections_api.begin)),
@@ -296,8 +297,7 @@ fn both_agents(
   ]
 }
 
-/// The handler of the server: a streaming route goes to Mist, every other
-/// request to `wisp_handler`.
+/// The server: streaming routes go to Mist, the rest to `wisp_handler`.
 pub fn mist_handler(
   wisp_handler: fn(HttpRequest(mist.Connection)) ->
     HttpResponse(mist.ResponseData),

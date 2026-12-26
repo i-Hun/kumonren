@@ -27,6 +27,7 @@ import hub/send_record
 import hub/send_reply
 import hub/split_task
 import hub/turn_access
+import hub/wake_tool
 import hub/webhook/report
 import identity
 import mcp_calls
@@ -107,6 +108,11 @@ pub fn handle(request: Request, context: Context, turn_id: String) -> Response {
           use <- holding(context, grant)
           use _ <- held_call.may_work(context, grant)
           schedule_tool.run(context, call)
+        }
+        _, _, _ if granted && name == wake_tool.tool -> {
+          use <- holding(context, grant)
+          use _ <- held_call.may_work(context, grant)
+          wake_tool.run(context, call)
         }
         _, _, _ if granted && name == split_task.tool -> {
           use <- holding(context, grant)
