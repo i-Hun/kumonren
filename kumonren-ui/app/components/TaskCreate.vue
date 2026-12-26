@@ -74,9 +74,16 @@ async function add() {
         legend="Assignee"
         orientation="horizontal"
         :items="assignees"
+        :ui="{ fieldset: 'flex-wrap' }"
       />
       <PlanFields v-if="assignee === agent" v-model="plan" />
-      <UCheckboxGroup v-if="open.length" v-model="waitsFor" legend="Waits for" :items="open" />
+      <UCheckboxGroup
+        v-if="open.length"
+        v-model="waitsFor"
+        legend="Waits for"
+        :items="open"
+        :ui="{ label: 'wrap-anywhere' }"
+      />
       <UButton type="submit" :loading="busy" :disabled="!title.trim()">Add task</UButton>
       <ErrorNote v-if="problem" :text="problem" />
     </form>

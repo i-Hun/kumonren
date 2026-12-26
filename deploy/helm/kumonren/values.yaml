@@ -243,6 +243,10 @@ hub:
   # disk, the others in sandboxes of one turn. Such a sandbox takes
   # launcher.sandbox.memoryMb of a node from its first command to its end.
   turnsPerPerson: 10
+  # Days after which a conversation without a word, and a memory record without
+  # a change, are deleted for good (ADR-0103). Empty keeps everything.
+  keepConversationsDays: ""
+  keepMemoryDays: ""
   # One trace for each ended turn, as OTLP over HTTP in JSON, such as
   # http://collector:4318/v1/traces. Without an address nothing is sent. With
   # texts the receiver also gets questions, answers, arguments and results

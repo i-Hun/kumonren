@@ -4,6 +4,7 @@
 //// the caller.
 
 import files/domain.{type NewFile}
+import files/erase/sql as erase_sql
 import files/keep_file/handler as keep_file
 import files/keep_file/postgres as keep_postgres
 import files/list_objects/postgres as objects_postgres
@@ -11,6 +12,7 @@ import files/ports
 import files/read_file/postgres as read_postgres
 import files/remove_file/postgres as remove_postgres
 import files/store
+import gleam/list
 import gleam/option.{type Option, None}
 import gleam/result
 import objects.{type Bucket}
@@ -176,5 +178,41 @@ fn failure(failure: storage.Failure) -> Refusal {
     storage.Unavailable -> TryAgain
     storage.Constraint(name:) -> Failed("constraint " <> name)
     storage.Defect(detail:) -> Failed(detail)
+  }
+}
+
+/// Deletes all files of these conversations in the transaction of the caller and
+/// leaves their content to `objects.sweep` (ADR-0103).
+pub fn erase(
+  tx: pog.Connection,
+  session_ids: List(String),
+) -> Result(Nil, storage.Failure) {
+  use erased <- result.try(
+    erase_sql.erase_files(tx, session_ids) |> result.map_error(storage.failure),
+  )
+  use row <- list.try_each(erased.rows)
+  objects.drop(tx, row.object) |> result.map_error(not_dropped)
+}
+
+/// Every conversation with files. `quiet`: the newest is that many days old.
+pub type Age {
+  Age(session_id: String, quiet: Bool)
+}
+
+pub fn ages(
+  db: pog.Connection,
+  older_than_days older_than_days: Int,
+) -> Result(List(Age), storage.Failure) {
+  erase_sql.file_ages(db, older_than_days)
+  |> result.map(fn(found) {
+    list.map(found.rows, fn(row) { Age(row.session_id, row.quiet) })
+  })
+  |> result.map_error(storage.failure)
+}
+
+fn not_dropped(failure: objects.Failure) -> storage.Failure {
+  case failure {
+    objects.TryAgain -> storage.Unavailable
+    objects.Failed(detail:) -> storage.Defect(detail)
   }
 }

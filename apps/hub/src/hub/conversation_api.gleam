@@ -7,6 +7,7 @@ import hub/access
 import hub/approval_api
 import hub/context.{type Context}
 import hub/conversation_list_api
+import hub/erase_api
 import hub/file_api
 import hub/question_api
 import hub/reply
@@ -48,6 +49,7 @@ pub fn operations() -> List(#(Method, List(String), Reach, Operation)) {
   let file = ["files", "{id}"]
   [
     #(Get, [], InPlace, read_session),
+    #(Delete, ["content"], PersonOnly, erase_content),
     #(Post, ["messages"], Opening, send_message),
     #(Post, ["turns", "{turn_id}", "stop"], InPlace, stop_turn),
     #(Post, card, PersonOnly, answer_card),
@@ -127,6 +129,18 @@ fn remove_session(
   use name <- only(values)
   use session_id <- found(context, person, agent, name)
   conversation_list_api.remove(context, person, session_id)
+}
+
+fn erase_content(
+  _request: Request,
+  context: Context,
+  person: Person,
+  agent: Agent,
+  values: List(String),
+) -> Response {
+  use name <- only(values)
+  use session_id <- found(context, person, agent, name)
+  erase_api.conversation(context, person, session_id)
 }
 
 pub fn stop_turn(
