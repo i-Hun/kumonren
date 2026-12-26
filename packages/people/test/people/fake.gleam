@@ -57,7 +57,7 @@ pub fn store(calls: Calls) -> ports.Store {
     read_session: fn(_) { done(calls, "read_session", None) },
     ask_provider: fn(_) { done(calls, "ask_provider", ports.ThisRequest) },
     stop_asking: fn(_) { done(calls, "stop_asking", Nil) },
-    confirm: fn(_, _) { done(calls, "confirm", ports.Kept) },
+    confirm: fn(_, _, _) { done(calls, "confirm", ports.Kept) },
     refuse: fn(_) { done(calls, "refuse", Nil) },
     seen: fn(_) { done(calls, "seen", Nil) },
     end_session: fn(_) { done(calls, "end_session", Nil) },

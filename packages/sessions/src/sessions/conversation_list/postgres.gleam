@@ -45,6 +45,12 @@ pub type Conversations {
     /// The same of every session but these.
     page_except: fn(pog.Connection, List(String), Option(Position), Int) ->
       Result(Page, storage.Failure),
+    /// The newest of these sessions with a running turn, at most so many.
+    running_of: fn(pog.Connection, List(String), Int) ->
+      Result(List(Entry), storage.Failure),
+    /// The same of every session but these.
+    running_except: fn(pog.Connection, List(String), Int) ->
+      Result(List(Entry), storage.Failure),
     rename: fn(pog.Connection, String, Title) -> Result(Bool, storage.Failure),
     /// Only hides: the text stays, a running turn goes on, and a new message
     /// brings the conversation back.
@@ -59,6 +65,8 @@ pub const conversations =
     position:,
     page_of:,
     page_except:,
+    running_of:,
+    running_except:,
     rename:,
     remove:,
   )
@@ -75,7 +83,7 @@ fn page_of(
   after: Option(Position),
   limit: Int,
 ) -> Result(Page, storage.Failure) {
-  page(db, False, ids, after, limit)
+  page(db, Listing(except: False, running: False), ids, after, limit)
 }
 
 fn page_except(
@@ -84,12 +92,36 @@ fn page_except(
   after: Option(Position),
   limit: Int,
 ) -> Result(Page, storage.Failure) {
-  page(db, True, ids, after, limit)
+  page(db, Listing(except: True, running: False), ids, after, limit)
+}
+
+fn running_of(
+  db: pog.Connection,
+  ids: List(String),
+  limit: Int,
+) -> Result(List(Entry), storage.Failure) {
+  let listing = Listing(except: False, running: True)
+  page(db, listing, ids, None, limit) |> result.map(fn(page) { page.entries })
+}
+
+fn running_except(
+  db: pog.Connection,
+  ids: List(String),
+  limit: Int,
+) -> Result(List(Entry), storage.Failure) {
+  let listing = Listing(except: True, running: True)
+  page(db, listing, ids, None, limit) |> result.map(fn(page) { page.entries })
+}
+
+/// Whether the ids are the ones left out, and whether only conversations with a
+/// running turn are taken.
+type Listing {
+  Listing(except: Bool, running: Bool)
 }
 
 fn page(
   db: pog.Connection,
-  except: Bool,
+  listing: Listing,
   ids: List(String),
   after: Option(Position),
   limit: Int,
@@ -97,7 +129,15 @@ fn page(
   let #(micros, session_id) = option.unwrap(after, #(end_of_time, ""))
   use found <- result.map(
     // One more than asked for says whether there is a next page.
-    sql.list_page(db, except, ids, micros, session_id, limit + 1)
+    sql.list_page(
+      db,
+      listing.except,
+      ids,
+      micros,
+      session_id,
+      limit + 1,
+      listing.running,
+    )
     |> result.map_error(storage.failure),
   )
   let entries = found.rows |> list.take(limit) |> list.map(entry)
