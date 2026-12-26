@@ -206,7 +206,7 @@ fn ask(
   case completion {
     Error(refusal) -> refused_call.response(context, grant, refusal)
     // Another model than the allowed one answered: the turn fails (ADR-0030).
-    Ok(models.Completion(model:, ..)) if model != grant.model -> {
+    Ok(models.Completion(model:, save_failure:, ..)) if model != grant.model -> {
       context.model_failed(observe.Mismatch, 1)
       case
         sessions.fail_turn(
@@ -219,6 +219,7 @@ fn ask(
         Ok(_) -> reply.problem("model_mismatch", 502)
         Error(refusal) -> reply.refuse(refusal)
       }
+      |> refused_call.after_answer(saved: save_failure == None)
     }
     Ok(models.Completion(output:, billing:, save_failure:, retries:, ..)) -> {
       case save_failure {
@@ -242,6 +243,7 @@ fn ask(
         True -> reply.problem("summary_unsettled", 503)
         False -> respond(output, reply.billed(billing))
       }
+      |> refused_call.after_answer(saved: save_failure == None)
     }
   }
 }
@@ -364,6 +366,6 @@ pub fn release(
 pub fn renew(request: Request, context: Context, turn_id: String) -> Response {
   use grant <- turn_access.require_turn(request, context, turn_id)
   use _ <- turn_access.require_key(request)
-  use <- turn_access.require_claim(context, grant)
+  use _ <- turn_access.require_claim(context, grant)
   reply.ok([#("state", json.string("running"))], 200)
 }

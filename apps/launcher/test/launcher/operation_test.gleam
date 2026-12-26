@@ -28,6 +28,7 @@ const output = sandbox.Output("text", 0, sandbox.Exited, sandbox.Whole)
 type Event {
   Admit(id: String, action: String, proof: String)
   Finish(id: String)
+  Withdraw(id: String, action: String, proof: String)
   Driver(action: String)
 }
 
@@ -37,7 +38,16 @@ fn take(from: Subject(a)) -> a {
 }
 
 fn hub(events: Subject(Event), admit: Int, finish: Int) -> String {
-  hub_answering(events, admit, finish, "")
+  hub_that_withdraws(events, admit, finish, fn() { 204 })
+}
+
+fn hub_that_withdraws(
+  events: Subject(Event),
+  admit: Int,
+  finish: Int,
+  withdraw: fn() -> Int,
+) -> String {
+  hub_serving(events, admit, finish, "", withdraw)
 }
 
 fn hub_answering(
@@ -45,6 +55,16 @@ fn hub_answering(
   admit: Int,
   finish: Int,
   admitted: String,
+) -> String {
+  hub_serving(events, admit, finish, admitted, fn() { 204 })
+}
+
+fn hub_serving(
+  events: Subject(Event),
+  admit: Int,
+  finish: Int,
+  admitted: String,
+  withdraw: fn() -> Int,
 ) -> String {
   let port = process.new_subject()
   let handle = fn(received: request.Request(mist.Connection)) {
@@ -60,18 +80,14 @@ fn hub_answering(
     assert bit_array.bit_size(bytes) == 128
     let status = case read.path {
       "/internal/v1/sandbox-operations/admit" -> {
-        let assert Ok(action) = dict.get(body, "action")
-        let assert Ok(proof) = dict.get(body, "token")
-        assert body
-          == dict.from_list([
-            #("operation_id", id),
-            #("sandbox", "a-1"),
-            #("action", action),
-            #("turn_id", "turn-" <> proof),
-            #("token", proof),
-          ])
+        let #(action, proof) = proven(body, id)
         process.send(events, Admit(id, action, proof))
         admit
+      }
+      "/internal/v1/sandbox-operations/withdraw" -> {
+        let #(action, proof) = proven(body, id)
+        process.send(events, Withdraw(id, action, proof))
+        withdraw()
       }
       "/internal/v1/sandbox-operations/finish" -> {
         assert body == dict.from_list([#("operation_id", id)])
@@ -94,6 +110,21 @@ fn hub_answering(
     |> mist.after_start(fn(number, _, _) { process.send(port, number) })
     |> mist.start
   "http://127.0.0.1:" <> int.to_string(take(port))
+}
+
+/// The action and the token of a request with exactly the right fields.
+fn proven(body: dict.Dict(String, String), id: String) -> #(String, String) {
+  let assert Ok(action) = dict.get(body, "action")
+  let assert Ok(proof) = dict.get(body, "token")
+  assert body
+    == dict.from_list([
+      #("operation_id", id),
+      #("sandbox", "a-1"),
+      #("action", action),
+      #("turn_id", "turn-" <> proof),
+      #("token", proof),
+    ])
+  #(action, proof)
 }
 
 fn driver(
@@ -160,8 +191,51 @@ pub fn only_a_204_admits_and_an_ambiguous_admission_is_never_retried_test() -> N
   let events = process.new_subject()
   let context = context(events, status, 204)
   assert call(context, Post, "/commands") == 503
-  let assert Admit(_, "command", "current") = take(events)
-  assert process.receive(events, within: 0) == Error(Nil)
+  let assert Admit(id, "command", "current") = take(events)
+  // The driver was not called, so the launcher knows that nothing runs.
+  assert take(events) == Withdraw(id, "command", "current")
+  assert process.receive(events, within: 100) == Error(Nil)
+}
+
+/// Gives these answers one after another.
+fn in_order(answers: List(Int)) -> fn() -> Int {
+  let ready = process.new_subject()
+  process.spawn(fn() {
+    let questions = process.new_subject()
+    process.send(ready, questions)
+    use answer <- list.each(answers)
+    let assert Ok(reply) = process.receive(questions, within: 20_000)
+    process.send(reply, answer)
+  })
+  let questions = take(ready)
+  fn() { process.call(questions, 2000, fn(reply) { reply }) }
+}
+
+/// Runs a command whose admission the hub answers with 503, and gives these
+/// answers to its withdrawals. The last one ends the repeats.
+fn withdraws(answers: List(Int)) -> Nil {
+  let events = process.new_subject()
+  let hub_url = hub_that_withdraws(events, 503, 204, in_order(answers))
+  let context = Context(..context(events, 503, 204), hub_url:)
+  assert call(context, Post, "/commands") == 503
+  let assert Admit(id, "command", "current") = take(events)
+  list.each(answers, fn(_) {
+    assert process.receive(events, within: 5000)
+      == Ok(Withdraw(id, "command", "current"))
+  })
+  assert process.receive(events, within: 1500) == Error(Nil)
+}
+
+pub fn the_launcher_repeats_a_withdrawal_until_the_hub_answers_test() -> Nil {
+  withdraws([503, 500, 204])
+}
+
+pub fn an_old_hub_without_withdrawals_is_not_asked_again_test() -> Nil {
+  withdraws([404])
+}
+
+pub fn a_refused_withdrawal_is_not_repeated_test() -> Nil {
+  withdraws([409])
 }
 
 pub fn the_command_is_parsed_before_admission_test() -> Nil {

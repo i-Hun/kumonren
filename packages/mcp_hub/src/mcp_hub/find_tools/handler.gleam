@@ -46,7 +46,7 @@ pub fn handle(
 ) -> Result(List(Found), ports.StoreError) {
   let words = ranking.words(command.text)
   let which = fn(entry: catalog.Entry) {
-    list.contains(command.scopes, entry.scope)
+    catalog.open_to(entry, command.scopes)
   }
   use servers <- result.try(offered.servers(store, which, report))
   use connected <- result.map(keys.connected(command.person))

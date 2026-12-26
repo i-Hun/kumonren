@@ -99,24 +99,26 @@ fn read(
   turn_id: String,
 ) -> Response(mist.ResponseData) {
   let may = {
-    use reader <- result.try(key_access.reader(context, caller, turn_id))
+    use session_id <- access.may_open_stream(context, turn_id)
+    use reader <- result.try(key_access.reader(context, caller, session_id))
     case reader {
-      None -> Ok(False)
+      None -> Ok(None)
       Some(reader) -> {
         let person = api_caller.person(caller)
-        use Nil <- result.try(key_access.recorded(context, person, reader))
-        access.may_open_stream(context, reader, turn_id)
+        key_access.recorded(context, person, reader)
+        |> result.replace(Some(reader))
       }
     }
   }
   case may {
     Error(_) -> fail(503, "try_again")
-    Ok(False) -> fail(404, "unknown_turn")
-    Ok(True) ->
+    Ok(None) -> fail(404, "unknown_turn")
+    Ok(Some(session_id)) ->
       case cursor(header(request, "last-event-id")) {
         Invalid -> fail(422, "invalid_last_event_id")
-        Start -> serve(request, context, caller, turn_id, 0)
-        From(after) -> serve(request, context, caller, turn_id, after)
+        Start -> serve(request, context, caller, session_id, turn_id, 0)
+        From(after) ->
+          serve(request, context, caller, session_id, turn_id, after)
       }
   }
 }
@@ -129,6 +131,7 @@ fn serve(
   request: Request(mist.Connection),
   context: Context,
   caller: Caller,
+  session_id: String,
   turn_id: String,
   after: Int,
 ) -> Response(mist.ResponseData) {
@@ -136,7 +139,7 @@ fn serve(
     NoContent ->
       response.new(204) |> response.set_body(mist.Bytes(bytes_tree.new()))
     Fail(status:, code:) -> fail(status, code)
-    Stream -> stream.open(request, context, caller, turn_id, after)
+    Stream -> stream.open(request, context, caller, session_id, turn_id, after)
   }
 }
 

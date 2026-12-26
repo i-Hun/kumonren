@@ -1,0 +1,168 @@
+import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { flushPromises, type VueWrapper } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import McpServersPage from '~/pages/mcp-servers.vue'
+import { useSessionStore } from '~/stores/session'
+import { hubStandIn, json, refused } from '../hubStandIn'
+
+const tool = (name: string, mode: string) => ({
+  name,
+  description: `Does ${name}`,
+  input_schema: { type: 'object' },
+  output_schema: { type: 'string' },
+  mode,
+})
+const text = {
+  url: 'http://crm/mcp',
+  protocol: '2026-07-28',
+  key: 'shared',
+  description: 'Customers',
+  tools: [tool('find', 'allow'), tool('drop', 'ask_alone')],
+}
+const crm = {
+  name: 'crm',
+  on: true,
+  teams: null,
+  text: JSON.stringify(text),
+  key_header: 'authorization',
+}
+
+const nothing = () => new Response(null, { status: 204 })
+
+type Answer = () => Response
+
+async function hub(more: Record<string, Answer[]> = {}, administrator = true) {
+  const standIn = hubStandIn({
+    'GET /api/v1/me': [
+      json({ person: { id: 'p1', name: 'Ann' }, form_key: 'key-1', administrator }),
+    ],
+    'GET /api/v1/mcp-servers': [
+      json({ configured: true, autonomy: 'read', teams: ['ops'], servers: [crm] }),
+    ],
+    ...more,
+  })
+  vi.stubGlobal('fetch', standIn.fetch)
+  await useSessionStore().load()
+  return {
+    standIn,
+    changes: () => standIn.asked.filter((one) => one.method !== 'GET'),
+  }
+}
+
+async function open(shows = 'Customers') {
+  const page = await mountSuspended(McpServersPage)
+  await vi.waitFor(() => expect(page.text()).toContain(shows))
+  await flushPromises()
+  return page
+}
+
+async function press(page: VueWrapper, label: string) {
+  const named = page.find(`button[aria-label="${label}"]`)
+  const button = named.exists()
+    ? named
+    : page.findAll('button').find((one) => one.text() === label)!
+  await button.trigger('click')
+  await flushPromises()
+}
+
+async function send(page: VueWrapper, button: string) {
+  const form = page
+    .findAll('form')
+    .find((one) => one.findAll('button[type="submit"]').some((b) => b.text() === button))!
+  await form.trigger('submit')
+  await flushPromises()
+}
+
+describe('the page of tool servers', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('shows somebody without the role nothing and asks for nothing', async () => {
+    const { standIn } = await hub({}, false)
+    const page = await open('Only an administrator')
+    expect(page.text()).not.toContain('crm')
+    expect(standIn.to('GET', '/api/v1/mcp-servers')).toHaveLength(0)
+  })
+
+  it('shows a server without its key, and switches it off', async () => {
+    const { changes } = await hub({ 'PUT /api/v1/mcp-servers/crm/on': [json({ on: false })] })
+    const page = await open()
+    expect(page.text()).toContain('2 tools. Everybody. A key is kept, sent in authorization.')
+    await press(page, 'Switch off crm')
+    expect(changes().map((one) => [one.path, one.body])).toEqual([
+      ['/api/v1/mcp-servers/crm/on', { on: false }],
+    ])
+  })
+
+  it('keeps a key, forgets it, and sends the same text when nothing was changed', async () => {
+    const { standIn } = await hub({
+      'PUT /api/v1/mcp-servers/crm/key': [nothing],
+      'DELETE /api/v1/mcp-servers/crm/key': [nothing],
+      'PUT /api/v1/mcp-servers/crm': [json({ version: 1, new_version: false })],
+    })
+    const page = await open()
+    await press(page, 'Key of crm')
+    await page.get('input[aria-label="Value of the key"]').setValue('Bearer k')
+    await send(page, 'Keep the key')
+    expect(standIn.to('PUT', '/api/v1/mcp-servers/crm/key')[0]!.body).toEqual({
+      header: 'authorization',
+      value: 'Bearer k',
+    })
+    await press(page, 'Key of crm')
+    expect(
+      (page.get('input[aria-label="Value of the key"]').element as HTMLInputElement).value,
+    ).toBe('')
+    await press(page, 'Forget the key')
+    expect(standIn.to('DELETE', '/api/v1/mcp-servers/crm/key')).toHaveLength(1)
+    await press(page, 'Tools and teams of crm')
+    await send(page, 'Save')
+    expect(standIn.to('PUT', '/api/v1/mcp-servers/crm')[0]!.body).toEqual({
+      text: crm.text,
+      teams: null,
+    })
+  })
+
+  it('adds a server from what it says, with the chosen tools and its key', async () => {
+    const { changes } = await hub({
+      'POST /api/v1/mcp-server-drafts': [json({ text: JSON.stringify(text) })],
+      'PUT /api/v1/mcp-servers/mail': [json({ version: 1, new_version: true })],
+      'PUT /api/v1/mcp-servers/mail/key': [nothing],
+    })
+    const page = await open()
+    await page.get('input[placeholder="crm"]').setValue('mail')
+    await page.get('input[placeholder="https://mcp.example/mcp"]').setValue('http://mail/mcp')
+    await page.get('input[aria-label="Key"]').setValue('Bearer k')
+    await send(page, 'Read its tools')
+    const boxes = page.findAll('button[role="checkbox"]')
+    // The last one is the tool `drop`.
+    await boxes.at(-1)!.trigger('click')
+    await send(page, 'Add the server')
+    const [read, published, key] = changes()
+    expect(read!.body).toEqual({
+      url: 'http://mail/mcp',
+      header: 'authorization',
+      value: 'Bearer k',
+    })
+    const sent = published!.body as { text: string; teams: null }
+    expect(sent.teams).toBeNull()
+    expect(JSON.parse(sent.text).tools).toEqual([tool('find', 'allow')])
+    expect(key!.body).toEqual({ header: 'authorization', value: 'Bearer k' })
+  })
+
+  it('says why a server gave no tools', async () => {
+    await hub({
+      'POST /api/v1/mcp-server-drafts': [
+        json({ error: 'server_not_read', problem: 'no connection to the server' }, 422),
+      ],
+      'PUT /api/v1/mcp-servers/crm/on': [refused('mcp_off', 409)],
+    })
+    const page = await open()
+    await page.get('input[placeholder="crm"]').setValue('mail')
+    await page.get('input[placeholder="https://mcp.example/mcp"]').setValue('http://mail/mcp')
+    await send(page, 'Read its tools')
+    expect(page.text()).toContain('The server gave no tools: no connection to the server')
+    await press(page, 'Switch off crm')
+    expect(page.text()).toContain('This installation runs no tool servers.')
+  })
+})

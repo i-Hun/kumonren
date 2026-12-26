@@ -9,9 +9,25 @@ import gleam/string
 import gleam/uri
 import mcp_calls
 
-/// A server that is switched on: `name` is unique in the installation.
+/// Who of those in the scope of a server may use it.
+pub type Audience {
+  Everybody
+  /// Only these teams, as `team/NAME`.
+  Teams(List(String))
+}
+
+/// A server: `name` is unique in the installation.
 pub type Entry {
-  Entry(name: String, scope: String)
+  Entry(name: String, scope: String, audience: Audience)
+}
+
+/// Whether whoever has these scopes may use the server.
+pub fn open_to(entry: Entry, scopes: List(String)) -> Bool {
+  list.contains(scopes, entry.scope)
+  && case entry.audience {
+    Everybody -> True
+    Teams(teams) -> list.any(teams, list.contains(scopes, _))
+  }
 }
 
 /// Which revision of MCP the server speaks.

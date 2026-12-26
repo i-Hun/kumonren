@@ -7,6 +7,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{None}
 import gleam/string
+import hub/access
 import hub/agent_support
 import hub/company_people
 import hub/context.{type Context}
@@ -73,7 +74,8 @@ pub fn a_turn_keeps_the_version_of_when_it_was_opened_test() -> Nil {
   assert got == text
   assert versions_in_journal(db, turn) == [audit.Number(version)]
   // A later claim of the same turn goes on with it and writes nothing more.
-  assert own_instructions.at_claim(context, session, turn.id, 1, None)
+  let assert Ok(right) = access.right_of(context, session)
+  assert own_instructions.at_claim(context, right, session, turn.id, 1, None)
     == Ok(text)
   assert versions_in_journal(db, turn) == [audit.Number(version)]
 }

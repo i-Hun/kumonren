@@ -229,7 +229,7 @@ fn forgotten(
         tx,
         "mcp.person_key_forgotten",
         audit.Person(person),
-        catalog.Entry(name: server, scope:),
+        catalog.Entry(name: server, scope:, audience: catalog.Everybody),
       )
       |> result.replace(True)
   }

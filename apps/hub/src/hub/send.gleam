@@ -88,17 +88,17 @@ pub fn handle(request: Request, context: Context, turn_id: String) -> Response {
         _, _, Some(engine) if granted -> memory_tools.run(context, engine, call)
         _, _, _ if granted && name == question_api.tool -> {
           use <- holding(context, grant)
-          use <- held_call.may_work(context, grant)
+          use _ <- held_call.may_work(context, grant)
           question_api.ask(context, call)
         }
         _, _, _ if granted && name == schedule_tool.tool -> {
           use <- holding(context, grant)
-          use <- held_call.may_work(context, grant)
+          use _ <- held_call.may_work(context, grant)
           schedule_tool.run(context, call)
         }
         _, _, _ if granted && name == split_task.tool -> {
           use <- holding(context, grant)
-          use <- held_call.may_work(context, grant)
+          use _ <- held_call.may_work(context, grant)
           split_task.run(context, call)
         }
         _, Some(mcp), _ if granted -> {
@@ -131,7 +131,7 @@ pub fn wait(request: Request, context: Context, turn_id: String) -> Response {
     })
     // The session and the turn are locked before the question is read.
     use _ <- result.try(
-      sessions.lock_claim(tx, turn_id, grant.claim_number)
+      sessions.lock_claim(tx, grant.session_id, turn_id, grant.claim_number)
       |> result.map_error(held_call.Claim),
     )
     use asks <- result.try(
@@ -243,7 +243,7 @@ fn send_freely(
   call: Call,
   text: String,
 ) -> Response {
-  use <- held_call.may_work(context, call.grant)
+  use _ <- held_call.may_work(context, call.grant)
   use <- free_call.run(context, call, address: None, limit: None)
   case approval.free(context, call) {
     Ok(approval) if approval == mcp_hub.approved -> {

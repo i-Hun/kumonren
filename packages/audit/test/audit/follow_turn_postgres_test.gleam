@@ -127,3 +127,15 @@ pub fn a_reader_beside_writers_misses_and_repeats_nothing_test() -> Nil {
   })
   assert sequences(follow(audit.postgres(db), turn_id, 0, [])) == upto(42)
 }
+
+pub fn the_first_event_of_a_turn_stays_the_first_test() -> Nil {
+  use db <- with_db
+  let journal = audit.postgres(db)
+  let turn_id = fresh_turn()
+  assert audit.first_event(journal, turn_id:) == Error(audit.UnknownTurn)
+  store(db, turn_id, "opened", audit.record)
+  let assert Ok(first) = audit.first_event(journal, turn_id:)
+  assert #(first.sequence, first.event.kind) == #(1, "opened")
+  store(db, turn_id, "end", audit.record_final)
+  assert audit.first_event(journal, turn_id:) == Ok(first)
+}

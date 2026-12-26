@@ -1,4 +1,22 @@
 //// What the engine is told when a model request is refused.
+////
+//// `try_again` is a promise: the engine repeats the request with the same key
+//// and body, and that pays nothing twice. It holds because of when it is said:
+////
+//// - `ImagesUnavailable` and the first `AnswersUnavailable` come before the
+////   reservation, `MeterUnavailable` comes from `reserve`, `mark_sent` or the
+////   age of a send. All of them end an attempt before its own send.
+//// - If the reservation or its mark was stored and only the reply was lost, the
+////   repeat finds it under the same key: a stored reservation is used again, and
+////   a request that is marked sent gets `already_requested` until its send would
+////   be too old to be on its way.
+//// - An attempt before may have been sent. The hub goes on to the next attempt
+////   only after a refusal that made no answer (`models/complete/retry`), or when
+////   that send is too old (ADR-0047). A repeat meets the same
+////   marks and waits for the same age.
+//// - A failure after the answer came is no refusal: the answer is saved before
+////   anything else, and a repeat reads it. If it could not be saved, see
+////   `after_answer`.
 
 import gleam/list
 import gleam/string
@@ -57,5 +75,15 @@ pub fn response(
       wisp.log_warning("provider interrupted: " <> code <> repeated)
       reply.problem("outcome_unknown", 502)
     }
+  }
+}
+
+/// The reply to a paid answer. When the answer was not saved, a later step that
+/// failed must not ask for a repeat: the hub would take the request for
+/// abandoned after a while and pay again.
+pub fn after_answer(response: Response, saved saved: Bool) -> Response {
+  case saved, response.status {
+    False, 503 -> reply.problem("outcome_unknown", 502)
+    _, _ -> response
   }
 }

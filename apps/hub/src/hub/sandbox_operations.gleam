@@ -9,7 +9,7 @@ import gleam/dict
 import gleam/dynamic/decode
 import gleam/http
 import gleam/json.{type Json}
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/access
@@ -22,11 +22,13 @@ import hub/split_rights
 import hub/turn_access
 import hub/written_agent
 import identity
+import pog
+import rights.{type SessionRight}
 import sessions
 import storage
 import wisp.{type Request, type Response}
 
-/// `path` is `admit` or `finish`. Without a launcher there is no such route.
+/// Without a launcher there is no such route.
 pub fn handle(request: Request, ctx: Context, path: String) -> Response {
   case ctx.launcher_token {
     None -> wisp.not_found()
@@ -39,6 +41,7 @@ pub fn handle(request: Request, ctx: Context, path: String) -> Response {
         Ok(fields) ->
           case path, dict.size(fields), dict.get(fields, "operation_id") {
             "admit", 5, Ok(id) -> admit(ctx, fields, id)
+            "withdraw", 5, Ok(id) -> withdraw(ctx, fields, id)
             "finish", 1, Ok(id) -> finish(ctx, id)
             "denied", 2, _ -> denied(ctx, fields)
             _, _, _ -> reply.problem("invalid_body", 422)
@@ -48,10 +51,14 @@ pub fn handle(request: Request, ctx: Context, path: String) -> Response {
   }
 }
 
-fn admit(
-  ctx: Context,
+/// What an admission and its withdrawal name besides the operation.
+type Asked {
+  Asked(sandbox: String, action: String, turn_id: String, token: String)
+}
+
+fn asked(
   fields: dict.Dict(String, String),
-  id: String,
+  next: fn(Asked) -> Response,
 ) -> Response {
   case
     dict.get(fields, "sandbox"),
@@ -59,30 +66,81 @@ fn admit(
     dict.get(fields, "turn_id"),
     dict.get(fields, "token")
   {
-    Ok(name), Ok(action), Ok(turn_id), Ok(token) -> {
-      use grant <- turn_access.require_proof(ctx, token, turn_id)
-      let not_allowed = fn() {
-        let owner = option.from_result(access.owner(ctx, grant.session_id))
-        let reason = sandbox_record.not_allowed
-        record.keep(
-          ctx,
-          sandbox_record.refused_admission(grant, owner, action, id, reason),
-        )
-        reply.problem("sandbox_not_allowed", 403)
-      }
-      case ctx.sandbox {
-        // The store admits only the sandbox of the turn itself.
-        Some(_) if grant.agent == "personal" -> {
-          use <- bool.lazy_guard(!agent_powers.has_sandbox(grant), not_allowed)
-          use <- require_person(ctx, grant.session_id, action, not_allowed)
-          use <- require_split(ctx, grant, action)
-          use allowance <- require_allowance(ctx, grant, action)
-          store(ctx, grant, name, action, id, allowance)
-        }
-        _ -> not_allowed()
-      }
-    }
+    Ok(sandbox), Ok(action), Ok(turn_id), Ok(token) ->
+      next(Asked(sandbox:, action:, turn_id:, token:))
     _, _, _, _ -> reply.problem("invalid_body", 422)
+  }
+}
+
+fn admit(
+  ctx: Context,
+  fields: dict.Dict(String, String),
+  id: String,
+) -> Response {
+  use Asked(sandbox: name, action:, turn_id:, token:) <- asked(fields)
+  use grant <- turn_access.require_proof(ctx, token, turn_id)
+  let not_allowed = fn() {
+    let owner = option.from_result(access.owner(ctx, grant.session_id))
+    let reason = sandbox_record.not_allowed
+    record.keep(
+      ctx,
+      sandbox_record.refused_admission(grant, owner, action, id, reason),
+    )
+    reply.problem("sandbox_not_allowed", 403)
+  }
+  case ctx.sandbox {
+    // The store admits only the sandbox of the turn itself.
+    Some(_) if grant.agent == "personal" -> {
+      use <- bool.lazy_guard(!agent_powers.has_sandbox(grant), not_allowed)
+      use cleared <- require_person(ctx, grant.session_id, action, not_allowed)
+      use <- require_split(ctx, grant, action)
+      use owner, allowance <- require_allowance(ctx, grant, cleared)
+      store(ctx, grant, owner, name, action, id, allowance)
+    }
+    _ -> not_allowed()
+  }
+}
+
+/// The launcher did not hear the answer to `admit`, so it did not call the
+/// driver. It may say so after the time of the token and without the right of
+/// the person: this only closes.
+fn withdraw(
+  ctx: Context,
+  fields: dict.Dict(String, String),
+  id: String,
+) -> Response {
+  use Asked(sandbox: name, action:, turn_id:, token:) <- asked(fields)
+  use grant <- turn_access.require_past_proof(ctx, token, turn_id)
+  let owner = option.from_result(access.owner(ctx, grant.session_id))
+  let note = fn(tx, withdrawal) {
+    let closed = withdrawal == sessions.withdrawn
+    let entry = sandbox_record.withdrawn(grant, owner, action, id, closed)
+    case closed {
+      True -> audit.record_action(tx, entry)
+      False -> Ok(keep_refusal(tx, entry))
+    }
+  }
+  respond(
+    sessions.withdrawn,
+    sessions.sandbox_operations.withdraw(
+      ctx.db,
+      id,
+      name,
+      action,
+      grant.turn_id,
+      grant.session_id,
+      grant.claim_number,
+      note,
+    ),
+  )
+}
+
+/// The refusal stands also when its entry cannot be written.
+fn keep_refusal(tx: pog.Connection, entry: audit.Action) -> Nil {
+  case audit.record_action(tx, entry) {
+    Ok(Nil) -> Nil
+    Error(failure) ->
+      wisp.log_error("action not recorded: " <> string.inspect(failure))
   }
 }
 
@@ -90,61 +148,48 @@ fn admit(
 fn store(
   ctx: Context,
   grant: identity.Grant,
+  owner: String,
   name: String,
   action: String,
   id: String,
   allowance: List(#(String, Json)),
 ) -> Response {
-  case access.owner(ctx, grant.session_id) {
-    Error(_) -> reply.problem("try_again", 503)
-    Ok(owner) -> {
-      let note = fn(tx, admission) {
-        case admission == sessions.admitted {
-          True ->
-            audit.record_action(
-              tx,
-              sandbox_record.admitted(grant.turn_id, owner, action, id),
-            )
-          // The refusal stands also when its entry cannot be written.
-          False -> {
-            let entry =
-              sandbox_record.refused_admission(
-                grant,
-                Some(owner),
-                action,
-                id,
-                sandbox_record.operation_refused,
-              )
-            case audit.record_action(tx, entry) {
-              Ok(Nil) -> Nil
-              Error(failure) ->
-                wisp.log_error(
-                  "action not recorded: " <> string.inspect(failure),
-                )
-            }
-            Ok(Nil)
-          }
-        }
-      }
-      let outcome =
-        sessions.sandbox_operations.admit(
-          ctx.db,
-          id,
-          name,
-          action,
-          grant.turn_id,
-          grant.session_id,
-          grant.claim_number,
-          note,
+  let note = fn(tx, admission) {
+    case admission == sessions.admitted {
+      True ->
+        audit.record_action(
+          tx,
+          sandbox_record.admitted(grant.turn_id, owner, action, id),
         )
-      case outcome, allowance {
-        Ok(change), [_, ..] if change == sessions.operation_changed ->
-          json.object(allowance)
-          |> json.to_string
-          |> wisp.json_response(200)
-        _, _ -> respond(outcome)
-      }
+      False ->
+        sandbox_record.refused_admission(
+          grant,
+          Some(owner),
+          action,
+          id,
+          sandbox_record.operation_refused,
+        )
+        |> keep_refusal(tx, _)
+        |> Ok
     }
+  }
+  let outcome =
+    sessions.sandbox_operations.admit(
+      ctx.db,
+      id,
+      name,
+      action,
+      grant.turn_id,
+      grant.session_id,
+      grant.claim_number,
+      note,
+    )
+  case outcome, allowance {
+    Ok(change), [_, ..] if change == sessions.operation_changed ->
+      json.object(allowance)
+      |> json.to_string
+      |> wisp.json_response(200)
+    _, _ -> respond(sessions.operation_changed, outcome)
   }
 }
 
@@ -158,11 +203,8 @@ type NoAllowance {
 fn allowance_of(
   ctx: Context,
   grant: identity.Grant,
+  team: Option(String),
 ) -> Result(List(#(String, Json)), NoAllowance) {
-  use team <- result.try(
-    access.team(ctx, grant.session_id)
-    |> result.replace_error(AllowanceUnknown),
-  )
   use agent <- result.try(
     written_agent.of(ctx, grant) |> result.replace_error(AllowanceUnknown),
   )
@@ -192,17 +234,16 @@ fn allowance_of(
 fn require_allowance(
   ctx: Context,
   grant: identity.Grant,
-  action: String,
-  next: fn(List(#(String, Json))) -> Response,
+  cleared: Cleared,
+  next: fn(String, List(#(String, Json))) -> Response,
 ) -> Response {
-  case action {
-    "command" | "start" -> {
-      case allowance_of(ctx, grant) {
-        Ok(allowance) -> next(allowance)
+  case cleared {
+    Looks(owner) -> next(owner, [])
+    Runs(right) ->
+      case allowance_of(ctx, grant, right.team) {
+        Ok(allowance) -> next(right.person, allowance)
         Error(AllowanceUnknown) -> reply.problem("try_again", 503)
       }
-    }
-    _ -> next([])
   }
 }
 
@@ -228,7 +269,14 @@ fn finish(ctx: Context, id: String) -> Response {
     True -> record.keep(ctx, sandbox_record.refused_finish(id))
     False -> Nil
   }
-  respond(outcome)
+  respond(sessions.operation_changed, outcome)
+}
+
+/// May the operation run something new, or does it only look at or stop what
+/// runs already.
+type Cleared {
+  Runs(right: SessionRight)
+  Looks(owner: String)
 }
 
 /// Nothing new runs for a person who may not work any more. What already runs
@@ -238,13 +286,17 @@ fn require_person(
   session_id: String,
   action: String,
   not_allowed: fn() -> Response,
-  next: fn() -> Response,
+  next: fn(Cleared) -> Response,
 ) -> Response {
   case action {
-    "state" | "stop" -> next()
+    "state" | "stop" ->
+      case access.owner(ctx, session_id) {
+        Ok(owner) -> next(Looks(owner))
+        Error(_) -> reply.problem("try_again", 503)
+      }
     _ ->
       case access.may_work(ctx, session_id) {
-        Ok(Nil) -> next()
+        Ok(right) -> next(Runs(right))
         Error(access.Unknown) -> reply.problem("try_again", 503)
         Error(access.NotActive) | Error(access.KeyEnded) -> not_allowed()
       }
@@ -265,11 +317,12 @@ fn require_split(
 }
 
 fn respond(
-  outcome: Result(sessions.OperationChange, storage.Failure),
+  success: change,
+  outcome: Result(change, storage.Failure),
 ) -> Response {
   case outcome {
     Ok(change) ->
-      case change == sessions.operation_changed {
+      case change == success {
         True -> wisp.response(204)
         False -> reply.problem("operation_refused", 409)
       }

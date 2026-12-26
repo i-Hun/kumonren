@@ -66,34 +66,29 @@ type Wanted {
 pub fn offered(
   context: Context,
   session_id: String,
+  team: Option(String),
 ) -> Result(List(String), access.Obstacle) {
-  case context.reports {
-    [_, ..] -> Ok([])
-    [] -> {
-      use team <- result.try(access.team(context, session_id))
-      case team, api_keys.payer(context.db, session_id:) {
-        Some(_), _ -> Ok([])
-        None, Ok(None) -> Ok([tool])
-        None, Ok(Some(_)) -> Ok([])
-        None, Error(trouble) -> {
+  case context.reports, team {
+    [_, ..], _ | [], Some(_) -> Ok([])
+    [], None ->
+      case api_keys.payer(context.db, session_id:) {
+        Ok(None) -> Ok([tool])
+        Ok(Some(_)) -> Ok([])
+        Error(trouble) -> {
           key_session.log(trouble)
           Error(access.Unknown)
         }
       }
-    }
   }
 }
 
 /// Runs a call that the grant of the turn has.
 pub fn run(context: Context, call: Call) -> Response {
-  use <- turn_access.require_claim(context, call.grant)
-  case
-    access.owner(context, call.grant.session_id),
-    json.parse(call.arguments, arguments())
-  {
-    Error(_), _ -> reply.problem("try_again", 503)
-    Ok(_), Error(_) -> send_reply.done(shape_text)
-    Ok(person), Ok(wanted) ->
+  use right <- turn_access.require_claim(context, call.grant)
+  let person = right.person
+  case json.parse(call.arguments, arguments()) {
+    Error(_) -> send_reply.done(shape_text)
+    Ok(wanted) ->
       case wanted.action, wanted.id {
         "list", _ -> answer(listed(context, person))
         "add", _ -> add(context, person, call, wanted)

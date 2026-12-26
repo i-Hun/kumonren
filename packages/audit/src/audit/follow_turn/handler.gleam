@@ -55,6 +55,15 @@ pub fn handle(journal: Journal, command: Command) -> Result(Page, Refusal) {
   }
 }
 
+/// The event that opened a turn.
+pub fn first(
+  journal: Journal,
+  turn_id: String,
+) -> Result(domain.Recorded, Refusal) {
+  use first <- result.try(journal.first(turn_id) |> result.map_error(refusal))
+  option.to_result(first, UnknownTurn)
+}
+
 fn page(tail: Tail, after: Int) -> Result(Page, Refusal) {
   let reached = case list.last(tail.events) {
     Ok(event) -> event.sequence

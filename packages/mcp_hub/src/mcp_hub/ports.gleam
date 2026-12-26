@@ -2,7 +2,7 @@
 //// tests pass a fake, the application passes an adapter.
 
 import gleam/option.{type Option}
-import mcp_hub/catalog.{type Entry, type Mode, type Switch}
+import mcp_hub/catalog.{type Audience, type Entry, type Mode, type Switch}
 import mcp_hub/domain
 import mcp_hub/vault.{type Owner, type Sealed, type Vault}
 
@@ -100,7 +100,12 @@ pub type Catalog {
     entries: fn() -> Result(List(Entry), StoreError),
     /// The text in use, or nothing when none was published.
     body: fn(Entry) -> Result(Option(String), StoreError),
-    publish: fn(Entry, String, String) -> Result(Published, PublishError),
+    /// Every server of this scope, also those that are switched off.
+    all: fn(String) -> Result(List(#(Entry, Switch)), StoreError),
+    /// The text and, unless `None`, who may use the server, in one step. Who did
+    /// it comes last.
+    publish: fn(Entry, String, Option(Audience), String) ->
+      Result(Published, PublishError),
     /// Who did it comes last.
     switch: fn(Entry, Switch, String) -> Result(Switched, StoreError),
     /// Whether this tool of a server, named last, is there for whoever asks.

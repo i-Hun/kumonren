@@ -11,12 +11,12 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
-import hub/access
 import hub/context.{type Context}
 import hub/key_session
 import hub/written_agent.{type Answering}
 import instructions
 import pog
+import rights.{type SessionRight}
 import sessions
 import storage
 import wisp
@@ -36,19 +36,20 @@ pub type Stop {
 /// the same one.
 pub fn at_claim(
   context: Context,
+  right: SessionRight,
   session_id: String,
   turn_id: String,
   claim_number: Int,
   written: Option(Answering),
 ) -> Result(String, Stop) {
   use <- bool.guard(context.reports != [] || option.is_some(written), Ok(""))
-  use person <- result.try(asking_person(context, session_id))
+  use person <- result.try(asking_person(context, right, session_id))
   case person {
     None -> Ok("")
     Some(person) -> {
       use tx <- storage.transaction(context.db, on_failure: failed)
       use _ <- result.try(
-        sessions.lock_claim(tx, turn_id, claim_number)
+        sessions.lock_claim(tx, session_id, turn_id, claim_number)
         |> result.replace_error(Unknown),
       )
       version_of_turn(tx, person, turn_id)
@@ -60,25 +61,17 @@ pub fn at_claim(
 /// themselves. A program must not read them through the answers (ADR-0065).
 fn asking_person(
   context: Context,
+  right: SessionRight,
   session_id: String,
 ) -> Result(Option(String), Stop) {
-  use team <- result.try(
-    access.team(context, session_id) |> result.replace_error(Unknown),
-  )
-  use <- bool.guard(option.is_some(team), Ok(None))
-  use key <- result.try(
-    api_keys.payer(context.db, session_id:)
-    |> result.map_error(fn(trouble) {
+  use <- bool.guard(option.is_some(right.team), Ok(None))
+  case api_keys.payer(context.db, session_id:) {
+    Ok(None) -> Ok(Some(right.person))
+    Ok(Some(_)) -> Ok(None)
+    Error(trouble) -> {
       key_session.log(trouble)
-      Unknown
-    }),
-  )
-  case key {
-    Some(_) -> Ok(None)
-    None ->
-      access.owner_of(context, session_id)
-      |> result.map(Some)
-      |> result.replace_error(Unknown)
+      Error(Unknown)
+    }
   }
 }
 

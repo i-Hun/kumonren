@@ -173,8 +173,13 @@ pub fn a_lost_finish_is_repeated_with_the_same_key_test() -> Nil {
         _ -> honest(action, call)
       }
     })
-  assert fake_hub.run(send, claimed(["a", "b"])) == turn.Unconfirmed
-  assert list.drop(keys(received(calls)), 4) == ["finish", "finish", "finish"]
+  let turn = hub_client.Turn(..claimed(["a", "b"]), claim_seconds: 3)
+  assert fake_hub.run(send, turn) == turn.Unconfirmed
+  let finishes =
+    list.filter(keys(received(calls)), fn(key) { key != "renew" })
+    |> list.drop(4)
+  assert list.length(finishes) > 3
+  assert list.unique(finishes) == ["finish"]
 }
 
 pub fn a_turn_with_one_report_asks_no_model_test() -> Nil {
@@ -307,7 +312,42 @@ pub fn a_model_call_without_a_reply_is_repeated_with_the_same_key_and_body_test(
   assert first.body == second.body
 }
 
-pub fn only_already_requested_and_no_reply_repeat_a_model_call_test() -> Nil {
+/// The hub was too busy to begin: it sent nothing, so the same call goes again.
+pub fn a_model_call_that_a_busy_hub_refused_is_repeated_test() -> Nil {
+  let calls = process.new_subject()
+  let busy = Ok(#(503, "{\"error\":\"try_again\"}"))
+  let replies = then([busy, busy, output("", ["a", "b"])])
+  let send =
+    hub(calls, fn(action, call) {
+      case action, call.key {
+        "model-calls", "model-1" -> replies()
+        _, _ -> honest(action, call)
+      }
+    })
+  assert fake_hub.run(send, claimed(["a", "b"])) == turn.Answered
+  let made = received(calls)
+  assert keys(made)
+    == ["model-1", "model-1", "model-1", "tool", "tool", "model-2", "finish"]
+  let assert [first, second, third, ..] = made
+  assert first == second && second == third
+}
+
+/// Asking again would change nothing.
+pub fn a_hub_without_a_provider_is_not_asked_again_test() -> Nil {
+  let calls = process.new_subject()
+  let send =
+    hub(calls, fn(action, _) {
+      case action {
+        "model-calls" -> Ok(#(503, "{\"error\":\"provider_not_configured\"}"))
+        _ -> Ok(#(200, "{}"))
+      }
+    })
+  assert fake_hub.run(send, claimed(["a", "b"]))
+    == turn.Failed("model_unavailable")
+  assert keys(received(calls)) == ["model-1", "fail"]
+}
+
+pub fn a_definite_refusal_does_not_repeat_a_model_call_test() -> Nil {
   let calls = process.new_subject()
   let send =
     hub(calls, fn(action, _) {

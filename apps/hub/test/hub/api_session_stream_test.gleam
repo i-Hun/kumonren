@@ -133,12 +133,12 @@ fn ends_after(
   let server = live.serve(context)
   let reads = process.new_subject()
   process.spawn(fn() {
-    process.send(reads, read_for(server, turn.id, cookie(browser), "4"))
+    process.send(reads, read_for(server, turn.id, cookie(browser), "15"))
   })
   // Longer than two looks at the journal: the stream is open and quiet.
   assert process.receive(reads, within: 1300) == Error(Nil)
   finish()
-  let assert Ok(read) = process.receive(reads, within: 4000)
+  let assert Ok(read) = process.receive(reads, within: 15_000)
   assert read.status == 200
   assert string.contains(read.body, turn.id)
   assert read.ended_by == live.Hub

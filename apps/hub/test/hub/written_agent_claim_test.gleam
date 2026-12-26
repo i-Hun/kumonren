@@ -2,12 +2,15 @@
 
 import audit
 import gleam/dict
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/string
+import hub/access
 import hub/agent_support
 import hub/context.{type Context}
 import hub/support.{type Turn}
-import hub/written_agent.{Answering, NotThere, Unknown}
+import hub/written_agent.{
+  type Answering, type Stop, Answering, NotThere, Unknown,
+}
 import sessions
 import skill_hub
 
@@ -23,6 +26,16 @@ fn claimed_elsewhere(context: Context, agent: String) -> #(String, Turn) {
   #(session, turn)
 }
 
+/// As the claim does it, with the right that it has from letting the turn start.
+fn at_claim(
+  context: Context,
+  session: String,
+  turn: Turn,
+) -> Result(Option(Answering), Stop) {
+  let assert Ok(right) = access.right_of(context, session)
+  written_agent.at_claim(context, right, session, turn.id, 1)
+}
+
 pub fn a_hub_that_compares_reports_answers_as_itself_test() -> Nil {
   use db <- support.with_database
   let context = support.hub(db, None)
@@ -31,7 +44,7 @@ pub fn a_hub_that_compares_reports_answers_as_itself_test() -> Nil {
   agent_support.publish(db, "company", name, 1, "", "Help.")
   let #(session, turn) = claimed_elsewhere(context, agent)
   let assert Ok(Some(Answering(version:, ..))) =
-    written_agent.at_claim(context, session, turn.id, 1)
+    at_claim(context, session, turn)
   assert version == agent <> ":1"
 }
 
@@ -45,7 +58,7 @@ pub fn a_claim_that_is_over_writes_no_version_test() -> Nil {
   let assert #(200, _) =
     support.call(context, turn, turn.token, "release", "release", [])
   let assert Ok(before) = audit.events(db, turn.id)
-  assert written_agent.at_claim(context, session, turn.id, 1) == Error(Unknown)
+  assert at_claim(context, session, turn) == Error(Unknown)
   assert audit.events(db, turn.id) == Ok(before)
 }
 
@@ -77,7 +90,7 @@ pub fn a_text_that_the_check_refuses_answers_nothing_test() -> Nil {
       db,
       audit.Event(turn_id: turn.id, kind: written_agent.kind, facts:),
     )
-  assert written_agent.at_claim(context, session, turn.id, 1) == Error(NotThere)
+  assert at_claim(context, session, turn) == Error(NotThere)
   // A later claim of it would end it and give no turn.
   let assert Ok(_) =
     sessions.fail_turn(

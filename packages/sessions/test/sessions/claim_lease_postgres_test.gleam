@@ -129,9 +129,7 @@ pub fn a_missing_parent_ends_the_lookup_before_a_turn_lock_test() -> Nil {
   let observed = {
     use tx <- storage.transaction(db, on_failure: fn(_) { Nil })
     let assert Ok(_) = lock_holder.block_turn_writes(tx)
-    process.spawn(fn() {
-      process.send(result, renew(turns, missing, 1, minute))
-    })
+    process.spawn(fn() { process.send(result, fail(turns, missing, 1)) })
     // A second SELECT FOR UPDATE would wait for this transaction to end.
     process.receive(result, within: 2000)
   }
@@ -324,6 +322,7 @@ pub fn takeover_and_the_old_answer_never_both_win_test() -> Nil {
 
 fn hold(
   db: pog.Connection,
+  session_id: String,
   turn_id: String,
   claim_number: Int,
   during: fn() -> a,
@@ -331,6 +330,7 @@ fn hold(
   storage.transaction(db, on_failure: fn(_) { sessions.TryAgain }, run: fn(tx) {
     use _ <- result.try(sessions.hold_claim(
       tx,
+      session_id:,
       turn_id:,
       claim_number:,
       lease_seconds: minute,
@@ -341,28 +341,32 @@ fn hold(
 
 pub fn a_held_claim_extends_the_lease_and_a_lost_one_is_refused_test() -> Nil {
   use turns, messages, db <- support.with_turns
-  let turn_id = waiting_turn(turns, messages, support.fresh("session"))
+  let session_id = support.fresh("session")
+  let turn_id = waiting_turn(turns, messages, session_id)
   assert claim(turns, support.fresh("old"), second) == Ok(#(turn_id, 1))
-  assert hold(db, turn_id, 1, fn() { Nil }) == Ok(Nil)
+  assert hold(db, session_id, turn_id, 1, fn() { Nil }) == Ok(Nil)
   wait_for_the_end_of_a_short_lease()
   assert renew(turns, turn_id, 1, second) == Ok(Nil)
-  assert hold(db, turn_id, 2, fn() { Nil }) == Error(sessions.ClaimLost)
+  assert hold(db, session_id, turn_id, 2, fn() { Nil })
+    == Error(sessions.ClaimLost)
 
   assert fail(turns, turn_id, 1) == Ok(sessions.TurnFailed)
-  assert hold(db, turn_id, 1, fn() { Nil }) == Error(sessions.TurnFinished)
+  assert hold(db, session_id, turn_id, 1, fn() { Nil })
+    == Error(sessions.TurnFinished)
 }
 
 /// What the caller writes belongs to the claim: nobody ends the turn between
 /// the check and the end of the transaction.
 pub fn the_turn_stays_locked_until_the_transaction_ends_test() -> Nil {
   use turns, messages, db <- support.with_turns
-  let turn_id = waiting_turn(turns, messages, support.fresh("session"))
+  let session_id = support.fresh("session")
+  let turn_id = waiting_turn(turns, messages, session_id)
   assert claim(turns, support.fresh("engine"), minute) == Ok(#(turn_id, 1))
   let ended = process.new_subject()
   let during = fn() {
     process.spawn(fn() { process.send(ended, fail(turns, turn_id, 1)) })
     process.receive(ended, within: 300)
   }
-  assert hold(db, turn_id, 1, during) == Ok(Error(Nil))
+  assert hold(db, session_id, turn_id, 1, during) == Ok(Error(Nil))
   assert process.receive(ended, within: 5000) == Ok(Ok(sessions.TurnFailed))
 }

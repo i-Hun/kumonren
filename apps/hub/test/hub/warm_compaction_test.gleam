@@ -378,8 +378,10 @@ pub fn synthetic_identical_histories_and_invalid_warm_fallback_test() -> Nil {
   assert submit(restart, turn, #(request.0, request.1 <> " ")).0 != 200
   let assert Ok(events) = history.read_history(restart.history, turn.id)
   assert list.length(events) == 7
-  assert ctx.turn_cost(turn.id)
-    == Ok(usage.TurnCost(120 * { 1 + list.length(paths) }, 0))
+  assert ctx.turn_costs([turn.id])
+    == Ok([
+      #(turn.id, usage.TurnCost(120 * { 1 + list.length(paths) }, 0)),
+    ])
   list.each(paths, fn(path) {
     assert process.receive(sent, 0) == Ok(path)
     let key = case path {
@@ -500,7 +502,8 @@ pub fn a_new_claim_recovers_a_paid_handoff_before_the_checkpoint_test() -> Nil {
   assert list.length(after) == 7
   assert process.receive(sent, 0) == Ok("warm")
   assert process.receive(sent, 0) == Error(Nil)
-  assert next.turn_cost(first.id) == Ok(usage.TurnCost(240, 0))
+  assert next.turn_costs([first.id])
+    == Ok([#(first.id, usage.TurnCost(240, 0))])
 }
 
 fn steering(ctx: Context, turn: Turn) -> List(#(Int, String)) {
@@ -532,7 +535,7 @@ pub fn reclaim_recovers_the_paid_handoff_before_admitting_steering_test() -> Nil
   let assert Ok(before) = history.read_history(ctx.history, first.id)
   // The rights check after settlement runs before the publication lock.
   let conversations =
-    context.Conversations(..ctx.conversations, owner: fn(id) {
+    context.Conversations(..ctx.conversations, right: fn(id) {
       case process.receive(answered, 0) {
         Error(Nil) -> Nil
         Ok(Nil) -> {
@@ -545,7 +548,7 @@ pub fn reclaim_recovers_the_paid_handoff_before_admitting_steering_test() -> Nil
           Nil
         }
       }
-      ctx.conversations.owner(id)
+      ctx.conversations.right(id)
     })
   assert submit(Context(..ctx, conversations:), first, request)
     == #(409, "{\"error\":\"claim_lost\"}")
@@ -583,7 +586,7 @@ pub fn reclaim_recovers_the_paid_handoff_before_admitting_steering_test() -> Nil
     )
   assert process.receive(sent, 0) == Ok("warm")
   assert process.receive(sent, 0) == Error(Nil)
-  assert ctx.turn_cost(next.id) == Ok(usage.TurnCost(240, 0))
+  assert ctx.turn_costs([next.id]) == Ok([#(next.id, usage.TurnCost(240, 0))])
 }
 
 fn second_order(ctx: Context, turn: Turn) -> #(String, String) {
@@ -726,7 +729,7 @@ pub fn repeated_compactions_across_restart_keep_one_receipt_per_cut_test() -> Ni
   assert process.receive(sent, 0) == Ok("warm")
   assert process.receive(sent, 0) == Ok("warm")
   assert process.receive(sent, 0) == Error(Nil)
-  assert ctx.turn_cost(turn.id) == Ok(usage.TurnCost(480, 0))
+  assert ctx.turn_costs([turn.id]) == Ok([#(turn.id, usage.TurnCost(480, 0))])
   let assert Ok(rows) = history.read_history(next.history, turn.id)
   assert list.length(rows) == 11
 }

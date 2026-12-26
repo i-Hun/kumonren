@@ -47,7 +47,7 @@ pub fn handle(
   use entries <- result.try(servers.entries() |> result.map_error(Store))
   use entry <- result.try(
     list.find(entries, fn(entry) {
-      entry == catalog.Entry(name: command.server, scope: command.scope)
+      entry.name == command.server && entry.scope == command.scope
     })
     |> result.replace_error(NoSuchServer),
   )

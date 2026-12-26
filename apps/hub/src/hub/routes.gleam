@@ -52,7 +52,10 @@ pub fn find(path: List(String)) -> Option(Route) {
     ["webhooks", "whatsapp"] -> Some(WhatsAppWebhook)
     [".well-known", "jwks.json"] -> Some(PublicKeys)
     ["internal", "v1", "sandbox-operations", step]
-      if step == "admit" || step == "finish" || step == "denied"
+      if step == "admit"
+      || step == "withdraw"
+      || step == "finish"
+      || step == "denied"
     -> Some(SandboxOperation(step:))
     ["internal", "v1", "turns", "claim"] -> Some(ClaimTurn)
     ["internal", "v1", "turns", id, action] -> Some(Turn(id:, action:))

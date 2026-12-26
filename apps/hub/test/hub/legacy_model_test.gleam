@@ -91,7 +91,7 @@ pub fn a_pending_turn_without_evidence_fails_before_any_charge_test() -> Nil {
   assert sessions.read_turn(db, turn)
     == Ok(sessions.Failed("model_unavailable"))
   assert sessions.session_model(db, name) == Ok(None)
-  assert usage.turn_cost(db, turn) == Ok(usage.TurnCost(0, 0))
+  assert usage.turn_costs(db, [turn]) == Ok([])
   assert support.count(sends) == 0
 }
 

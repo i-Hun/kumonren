@@ -22,7 +22,7 @@ import hub/skills.{type Address, Address, Rights, Skill}
 import identity
 import pog
 import registry
-import rights
+import rights.{type SessionRight}
 import sessions
 import skill_hub.{type Agent}
 import storage
@@ -167,20 +167,6 @@ pub fn may_choose(
 }
 
 /// The version in use, when the person of the conversation may use the agent.
-fn in_use(
-  context: Context,
-  session_id: String,
-  agent: Address,
-) -> Result(skill_hub.Skill, Stop) {
-  use owner <- result.try(
-    access.owner_of(context, session_id) |> result.replace_error(Unknown),
-  )
-  use team <- result.try(
-    access.team(context, session_id) |> result.replace_error(Unknown),
-  )
-  published(context, owner, team, agent)
-}
-
 fn published(
   context: Context,
   owner: String,
@@ -216,6 +202,7 @@ fn published(
 /// the turn, so a later claim goes on with the same one.
 pub fn at_claim(
   context: Context,
+  right: SessionRight,
   session_id: String,
   turn_id: String,
   claim_number: Int,
@@ -225,11 +212,11 @@ pub fn at_claim(
   case chosen {
     None -> Ok(None)
     Some(#(agent, since)) -> {
-      let current = in_use(context, session_id, agent)
+      let current = published(context, right.person, right.team, agent)
       use version <- result.try({
         use tx <- storage.transaction(context.db, on_failure: failed)
         use _ <- result.try(
-          sessions.lock_claim(tx, turn_id, claim_number)
+          sessions.lock_claim(tx, session_id, turn_id, claim_number)
           |> result.replace_error(Unknown),
         )
         use events <- result.try(
@@ -328,6 +315,17 @@ pub fn usable(
   let agent = Address(scope, name)
   use found <- result.try(in_use(context, session_id, agent))
   load(context, agent, found.version)
+}
+
+fn in_use(
+  context: Context,
+  session_id: String,
+  agent: Address,
+) -> Result(skill_hub.Skill, Stop) {
+  use right <- result.try(
+    access.right_of(context, session_id) |> result.replace_error(Unknown),
+  )
+  published(context, right.person, right.team, agent)
 }
 
 fn load(context: Context, agent: Address, version: Int) -> Result(Agent, Stop) {

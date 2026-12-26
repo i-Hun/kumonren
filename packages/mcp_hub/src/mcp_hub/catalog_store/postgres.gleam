@@ -26,7 +26,10 @@ pub fn catalog(db: pog.Connection) -> ports.Catalog {
   ports.Catalog(
     entries: fn() { entries(db) },
     body: fn(entry) { body(registry.postgres(db), entry) },
-    publish: fn(entry, body, person) { publish(db, entry, body, person) },
+    all: fn(scope) { all(db, scope) },
+    publish: fn(entry, body, audience, person) {
+      publish(db, entry, body, audience, person)
+    },
     switch: fn(entry, to, person) { switch(db, entry, to, person) },
     offers: fn(_, _) { True },
     asks: fn(_) { True },
@@ -63,7 +66,7 @@ fn switch_all_off(db: pog.Connection) -> Result(Int, ports.StoreError) {
   use tx <- storage.transaction(db, on_failure: store.failure)
   use returned <- result.try(query(sql.switch_all_off(tx)))
   list.try_each(returned.rows, fn(row) {
-    Entry(name: row.name, scope: row.scope)
+    Entry(name: row.name, scope: row.scope, audience: catalog.Everybody)
     |> records.changed(tx, "mcp.server_off", audit.Installation, _)
   })
   |> result.replace(returned.count)
@@ -72,7 +75,30 @@ fn switch_all_off(db: pog.Connection) -> Result(Int, ports.StoreError) {
 fn entries(db: pog.Connection) -> Result(List(Entry), ports.StoreError) {
   use returned <- result.map(query(sql.list_servers(db)))
   use row <- list.map(returned.rows)
-  Entry(name: row.name, scope: row.scope)
+  Entry(name: row.name, scope: row.scope, audience: audience(row.teams))
+}
+
+fn all(
+  db: pog.Connection,
+  scope: String,
+) -> Result(List(#(Entry, catalog.Switch)), ports.StoreError) {
+  use returned <- result.map(query(sql.list_scope_servers(db, scope)))
+  use row <- list.map(returned.rows)
+  let entry =
+    Entry(name: row.name, scope: row.scope, audience: audience(row.teams))
+  let switch = case row.enabled {
+    True -> catalog.On
+    False -> catalog.Off
+  }
+  #(entry, switch)
+}
+
+/// The table holds no empty list of teams.
+fn audience(teams: List(String)) -> catalog.Audience {
+  case teams {
+    [] -> catalog.Everybody
+    _ -> catalog.Teams(teams)
+  }
 }
 
 fn body(
@@ -100,6 +126,7 @@ fn publish(
   db: pog.Connection,
   entry: Entry,
   body: String,
+  wanted: Option(catalog.Audience),
   person: String,
 ) -> Result(ports.Published, ports.PublishError) {
   use tx <- storage.transaction(db, on_failure: fn(failure) {
@@ -113,6 +140,11 @@ fn publish(
     list.map(returned.rows, fn(row) { row.scope }) != [entry.scope],
     Error(ports.ServerNameTaken),
   )
+  use _ <- result.try(case wanted {
+    None -> Ok(Nil)
+    Some(wanted) ->
+      admit(tx, Entry(..entry, audience: wanted), person) |> refused
+  })
   next_version(registry.in_transaction(tx), entry, body, person)
   |> result.map_error(fn(refusal) {
     case refusal {
@@ -133,6 +165,23 @@ fn publish(
       | registry.Failed(_) -> ports.PublishRefused(registry_error(refusal))
     }
   })
+}
+
+/// Keeps who may use the server, and says so in the log when that changes.
+fn admit(
+  tx: pog.Connection,
+  entry: Entry,
+  person: String,
+) -> Result(Nil, ports.StoreError) {
+  let teams = case entry.audience {
+    catalog.Everybody -> []
+    catalog.Teams(teams) -> teams
+  }
+  use returned <- result.try(query(sql.set_teams(tx, entry.name, teams)))
+  case returned.rows {
+    [row, ..] if row.changed -> records.admitted(tx, audit.Person(person), entry)
+    _ -> Ok(Nil)
+  }
 }
 
 /// Saves, reviews and publishes the text, and moves the label to it.

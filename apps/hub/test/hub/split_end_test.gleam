@@ -131,10 +131,10 @@ pub fn the_executors_spend_the_limit_of_the_lead_turn_test() -> Nil {
   // One request is left for the lead to take the answers in.
   let assert #(200, _) = ask_model(world.context, answered(world, lead, a, b))
   // The lead's turn shows what all of them cost.
-  let assert Ok(cost) = world.context.turn_cost(lead.turn.id)
+  let assert Ok([#(_, cost)]) = world.context.turn_costs([lead.turn.id])
   assert cost.settled_micro > 0
-  let assert Ok(own) = world.context.turn_cost(a.id)
-  assert own.settled_micro == 0
+  // The executor's turn has no request of its own, so it is not in the answer.
+  assert world.context.turn_costs([a.id]) == Ok([])
 }
 
 pub fn the_executors_leave_the_lead_money_for_the_answers_test() -> Nil {

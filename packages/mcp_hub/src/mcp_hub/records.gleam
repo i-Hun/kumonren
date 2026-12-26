@@ -3,6 +3,8 @@
 
 import audit
 import gleam/dict
+import gleam/int
+import gleam/list
 import gleam/option.{None}
 import gleam/result
 import mcp_hub/catalog.{type Entry}
@@ -10,12 +12,39 @@ import mcp_hub/ports
 import mcp_hub/store
 import pog
 
+/// Who may use a server now, in the transaction of the change.
+pub fn admitted(
+  tx: pog.Connection,
+  actor: audit.Actor,
+  entry: Entry,
+) -> Result(Nil, ports.StoreError) {
+  let #(name, teams) = case entry.audience {
+    catalog.Everybody -> #("mcp.server_for_everybody", [])
+    catalog.Teams(teams) -> #("mcp.server_for_teams", teams)
+  }
+  let teams =
+    list.index_map(teams, fn(team, index) {
+      #("team_" <> int.to_string(index + 1), audit.Code(team))
+    })
+  record(tx, name, actor, entry, teams)
+}
+
 /// In the transaction of the change.
 pub fn changed(
   tx: pog.Connection,
   name: String,
   actor: audit.Actor,
   entry: Entry,
+) -> Result(Nil, ports.StoreError) {
+  record(tx, name, actor, entry, [])
+}
+
+fn record(
+  tx: pog.Connection,
+  name: String,
+  actor: audit.Actor,
+  entry: Entry,
+  facts: List(#(String, audit.Fact)),
 ) -> Result(Nil, ports.StoreError) {
   audit.record_action(
     tx,
@@ -25,7 +54,7 @@ pub fn changed(
       name:,
       target: entry.scope,
       outcome: audit.Done,
-      facts: dict.from_list([#("server", audit.Code(entry.name))]),
+      facts: dict.from_list([#("server", audit.Code(entry.name)), ..facts]),
     ),
   )
   |> result.map_error(store.failure)

@@ -6,7 +6,7 @@ import gleam/list
 import gleam/option.{type Option}
 import gleam/string
 import mcp_hub
-import mcp_hub/catalog.{Entry}
+import mcp_hub/catalog.{Entry, Everybody}
 import mcp_hub/ports
 import mcp_hub/sign_in
 import mcp_hub/vault
@@ -143,16 +143,17 @@ pub fn store() -> mcp_hub.Catalog {
 pub fn store_of(texts: List(#(String, String))) -> mcp_hub.Catalog {
   let bodies = dict.from_list(texts)
   ports.Catalog(
+    all: fn(_) { Ok([]) },
     entries: fn() {
       Ok([
-        Entry("broken", "installation"),
-        Entry("crm", "team/sales"),
-        Entry("empty", "installation"),
-        Entry("mail", "installation"),
+        Entry("broken", "installation", Everybody),
+        Entry("crm", "team/sales", Everybody),
+        Entry("empty", "installation", Everybody),
+        Entry("mail", "installation", Everybody),
       ])
     },
     body: fn(entry) { Ok(dict.get(bodies, entry.name) |> option.from_result) },
-    publish: fn(_, _, _) { Ok(ports.NewVersion(1)) },
+    publish: fn(_, _, _, _) { Ok(ports.NewVersion(1)) },
     switch: fn(_, _, _) { Ok(ports.Switched) },
     offers: fn(_, _) { True },
     asks: fn(_) { True },

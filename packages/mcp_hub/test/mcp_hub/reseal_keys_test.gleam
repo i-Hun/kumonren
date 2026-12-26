@@ -4,7 +4,7 @@ import gleam/erlang/process
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
-import mcp_hub/catalog.{Entry}
+import mcp_hub/catalog.{Entry, Everybody}
 import mcp_hub/ports
 import mcp_hub/reseal_keys/handler.{Left, Report, Stored}
 import mcp_hub/sign_in
@@ -25,7 +25,10 @@ fn under(vault: vault.Vault, server: String) -> handler.Stored {
       "https://crm.example/mcp",
       "value",
     )
-  Stored(sealed, Entry(name: server, scope: "installation"))
+  Stored(
+    sealed,
+    Entry(name: server, scope: "installation", audience: Everybody),
+  )
 }
 
 fn store(
@@ -97,7 +100,12 @@ pub fn the_tokens_of_a_sign_in_are_sealed_again_too_test() -> Nil {
       "https://hub.example/mcp",
       sign_in.grant_to_text(grant),
     )
-  let found = [Stored(sealed, Entry(name: "airflow", scope: "installation"))]
+  let found = [
+    Stored(
+      sealed,
+      Entry(name: "airflow", scope: "installation", audience: Everybody),
+    ),
+  ]
   let written = process.new_subject()
   let keeping =
     handler.Store(all: fn() { Ok(found) }, replace: fn(_, next) {

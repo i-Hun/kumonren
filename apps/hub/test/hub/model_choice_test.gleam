@@ -252,7 +252,8 @@ pub fn two_routes_charge_the_budget_at_their_own_prices_test() -> Nil {
     == 202
   let first = claim(ctx, local, support.model)
   assert pay(ctx, first, support.model, "model-1").0 == 200
-  assert usage.turn_cost(db, first.id) == Ok(usage.TurnCost(120, 0))
+  assert usage.turn_costs(db, [first.id])
+    == Ok([#(first.id, usage.TurnCost(120, 0))])
   assert send(ctx, user, name, "ask", Some(second)).0 == 202
   let next = claim(ctx, name, second)
   assert support.call(ctx, next, next.token, "context", "prepare", [
@@ -269,7 +270,8 @@ pub fn two_routes_charge_the_budget_at_their_own_prices_test() -> Nil {
     == #(409, "{\"error\":\"turn_request_limit_reached\"}")
   assert support.count(sends) == 1
   assert support.count(other_sends) == 1
-  assert usage.turn_cost(db, next.id) == Ok(usage.TurnCost(340, 0))
+  assert usage.turn_costs(db, [next.id])
+    == Ok([#(next.id, usage.TurnCost(340, 0))])
   assert spent() == before + 460
   let assert Ok(journal) = usage.spend(db, usage.ByTurn)
   assert list.contains(journal, usage.Spend(first.id, 1, 120, 0))

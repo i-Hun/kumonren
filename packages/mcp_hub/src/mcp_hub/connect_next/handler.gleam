@@ -42,7 +42,7 @@ pub fn handle(
   use <- bool.guard(list.length(command.tried) >= most, Ok(None))
   use left <- result.try(keys.left(command.person))
   let which = fn(entry: catalog.Entry) {
-    list.contains(command.scopes, entry.scope)
+    catalog.open_to(entry, command.scopes)
     && !list.contains(left, entry.name)
     && !list.contains(command.tried, entry.name)
   }

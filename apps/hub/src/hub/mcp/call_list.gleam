@@ -314,7 +314,12 @@ fn give(
     held_call.Stored(send_record.unavailable(failure))
   })
   use _ <- result.try(
-    sessions.lock_claim(tx, turn_id, call.grant.claim_number)
+    sessions.lock_claim(
+      tx,
+      call.grant.session_id,
+      turn_id,
+      call.grant.claim_number,
+    )
     |> result.map_error(held_call.Claim),
   )
   let calls =

@@ -137,13 +137,14 @@ pub fn a_turn_without_reports_may_be_stopped_too_test() -> Nil {
   assert actions(received(calls)) == ["model-calls", "stopped"]
 }
 
-/// The hub closes such a turn when the lease ends.
+/// The hub closes such a turn when the lease ends. Until then the engine tells
+/// it again, unless the answer was clear.
 pub fn a_stop_that_the_hub_does_not_confirm_test() -> Nil {
-  use #(reply, end, times) <- list.each([
-    #(fake_hub.no_reply, turn.Unconfirmed, 3),
-    #(Ok(#(503, "{\"error\":\"try_again\"}")), turn.Unconfirmed, 3),
-    #(Ok(#(500, "{\"error\":\"internal\"}")), turn.Unconfirmed, 1),
-    #(Ok(#(409, "{\"error\":\"claim_lost\"}")), turn.ClaimLost, 1),
+  use #(reply, end, repeated) <- list.each([
+    #(fake_hub.no_reply, turn.Unconfirmed, True),
+    #(Ok(#(503, "{\"error\":\"try_again\"}")), turn.Unconfirmed, True),
+    #(Ok(#(500, "{\"error\":\"internal\"}")), turn.Unconfirmed, False),
+    #(Ok(#(409, "{\"error\":\"claim_lost\"}")), turn.ClaimLost, False),
   ])
   let calls = process.new_subject()
   let send =
@@ -154,8 +155,10 @@ pub fn a_stop_that_the_hub_does_not_confirm_test() -> Nil {
       }
     })
   assert fake_hub.run(send, claimed) == end
-  let made = received(calls)
-  assert actions(made) == ["model-calls", ..list.repeat("stopped", times)]
+  let assert ["model-calls", ..stops] = actions(received(calls))
+  assert list.unique(stops) == ["stopped"]
+  assert { list.length(stops) > 3 } == repeated
+  assert repeated || stops == ["stopped"]
 }
 
 pub fn work_that_ends_leaves_no_process_test() -> Nil {

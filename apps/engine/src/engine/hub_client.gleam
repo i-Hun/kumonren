@@ -3,11 +3,11 @@
 
 import agent_loop.{type PortError}
 import engine/http_reply.{type Reply}
+import engine/hub_repeat
 import engine/model_profile
 import ffi
 import gleam/bit_array
 import gleam/dynamic/decode.{type Decoder}
-import gleam/erlang/process
 import gleam/int
 import gleam/json.{type Json}
 import gleam/option.{type Option, None, Some}
@@ -24,10 +24,10 @@ pub const renew_retry_ms = 1000
 /// A stop reaches the engine with the next renewal, and a person waits for it.
 const longest_renew_period_ms = 5000
 
-/// Tries of `post` with the same key after an unknown outcome.
-const report_attempts = 3
-
-const report_pause_ms = 1000
+/// One worker asks for a turn while the others wait for it, so a claim without
+/// a reply is given up long before a model call would be. The same key asks
+/// again and gets what the first one got.
+const claim_timeout_ms = 30_000
 
 /// One POST to the hub. `path` starts with a slash; `token` is that of the
 /// engine or of a turn.
@@ -146,7 +146,13 @@ pub fn http(base_url: String) -> Send {
 /// lives.
 pub fn claim(send: Send, engine_token: String, key: String) -> Claim {
   let call =
-    Call("/internal/v1/turns/claim", engine_token, key, "{}", timeout_ms:)
+    Call(
+      "/internal/v1/turns/claim",
+      engine_token,
+      key,
+      "{}",
+      timeout_ms: claim_timeout_ms,
+    )
   case send(call) {
     Ok(#(204, _)) -> NothingToClaim
     Ok(#(200, body)) ->
@@ -344,22 +350,10 @@ fn report(
   post(send, turn, action, action, body, decode.success(Nil))
 }
 
-fn repeat(
-  attempts: Int,
-  run: fn() -> Result(a, PortError),
-) -> Result(a, PortError) {
-  let outcome = run()
-  case outcome == Error(agent_loop.unavailable()) && attempts > 1 {
-    True -> {
-      process.sleep(report_pause_ms)
-      repeat(attempts - 1, run)
-    }
-    False -> outcome
-  }
-}
-
 /// A request that the hub serves once for one key, or that changes nothing: it
-/// is repeated with the same key when no clear reply came.
+/// is repeated with the same key while no clear answer comes. After a lease
+/// without one the hub may give the turn to another engine, so nothing is won by
+/// asking longer. If that happened before, the hub refuses with `claim_lost`.
 pub fn post(
   send: Send,
   turn: Turn,
@@ -369,11 +363,11 @@ pub fn post(
   decoder: Decoder(a),
 ) -> Result(a, PortError) {
   let text = json.object(body) |> json.to_string
-  use <- repeat(report_attempts)
-  decode_reply(
-    send(Call(path(turn, action), turn.token, key, text, timeout_ms:)),
-    decoder,
-  )
+  let ask = fn() {
+    send(Call(path(turn, action), turn.token, key, text, timeout_ms:))
+    |> decode_reply(decoder)
+  }
+  hub_repeat.while_unclear(ask, turn.claim_seconds)
 }
 
 /// A lost reply, 502 and 503 are an unknown outcome. Any other status is a

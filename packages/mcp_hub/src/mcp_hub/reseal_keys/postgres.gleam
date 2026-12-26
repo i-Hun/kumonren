@@ -30,7 +30,7 @@ fn all(db: pog.Connection) -> Result(List(Stored), ports.StoreError) {
   }
   Stored(
     Sealed(server:, owner:, header:, url:, bytes: sealed),
-    catalog.Entry(name: server, scope:),
+    catalog.Entry(name: server, scope:, audience: catalog.Everybody),
   )
 }
 

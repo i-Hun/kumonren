@@ -8,7 +8,7 @@ import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import mcp_hub
-import mcp_hub/catalog.{Entry}
+import mcp_hub/catalog.{Entry, Everybody}
 import mcp_hub/catalog_support
 import mcp_hub/ports
 import mcp_hub/support
@@ -100,7 +100,12 @@ pub fn each_person_has_a_key_of_their_own_test() -> Nil {
     let owner = vault.Person(person)
     let assert Ok(sealed) =
       vault.seal(secret, name, owner, vault.personal_header, url, value)
-    keys.keep(sealed, None, Entry(name:, scope: "installation"), person)
+    keys.keep(
+      sealed,
+      None,
+      Entry(name:, scope: "installation", audience: Everybody),
+      person,
+    )
   }
   let value = fn(person) {
     use sealed <- result.map(keys.find(name, vault.Person(person)))
@@ -148,7 +153,7 @@ pub fn a_key_and_a_disconnect_wait_for_each_other_test() -> Nil {
   let owner = vault.Person(person)
   let assert Ok(sealed) =
     vault.seal(secret, name, owner, vault.personal_header, url, "one")
-  let entry = Entry(name:, scope: "installation")
+  let entry = Entry(name:, scope: "installation", audience: Everybody)
   let done = process.new_subject()
   process.spawn(fn() {
     process.send(done, keys.keep(sealed, None, entry, person))
@@ -193,7 +198,12 @@ pub fn one_call_renews_a_key_that_gets_old_test() -> Nil {
     sealed
   }
   let keep = fn(sealed, seconds) {
-    keys.keep(sealed, seconds, Entry(name:, scope: "installation"), ada)
+    keys.keep(
+      sealed,
+      seconds,
+      Entry(name:, scope: "installation", audience: Everybody),
+      ada,
+    )
   }
   let one = seal("one")
   assert keep(one, None) == Ok(Nil)

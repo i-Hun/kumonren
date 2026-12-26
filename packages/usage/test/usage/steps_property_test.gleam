@@ -210,8 +210,12 @@ fn check(
       reserved_micro: held_micro,
       settled_micro:,
     ))
-  assert usage.turn_cost(db, turn_id: turn)
-    == Ok(usage.TurnCost(settled_micro:, held_micro:))
+  let assert Ok(costs) = usage.turn_costs(db, ["no-such-turn", turn])
+  let cost = case dict.is_empty(model) {
+    True -> []
+    False -> [#(turn, usage.TurnCost(settled_micro:, held_micro:))]
+  }
+  assert costs == cost
   assert usage.turn_used(db, turn, "")
     == Ok(#(settled_micro + held_micro, live(model)))
   assert live(model) <= limits.requests

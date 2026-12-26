@@ -60,6 +60,27 @@ pub fn refused_admission(
   )
 }
 
+/// The launcher closed an admission that it did not hear about.
+pub fn withdrawn(
+  grant: identity.Grant,
+  owner: Option(String),
+  action: String,
+  operation_id: String,
+  closed: Bool,
+) -> audit.Action {
+  let #(outcome, reason) = case closed {
+    True -> #(audit.Done, [])
+    False -> #(audit.Denied, [#("reason", operation_refused)])
+  }
+  let facts = [
+    #("turn_id", grant.turn_id),
+    #("operation", kind(action)),
+    ..reason
+  ]
+  let target = "turn/" <> grant.turn_id
+  entry("sandbox.withdraw", target, owner, outcome, facts, operation_id)
+}
+
 /// A finish carries no turn, so it names nobody.
 pub fn refused_finish(operation_id: String) -> audit.Action {
   entry(

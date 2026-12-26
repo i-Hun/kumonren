@@ -27,18 +27,3 @@ pub type Unsettled {
     age_seconds: Int,
   )
 }
-
-/// A budget whose counters are not explained by its records.
-pub type Drift {
-  Drift(
-    account: String,
-    period: String,
-    settled_micro: Int,
-    charged_micro: Int,
-    reserved_micro: Int,
-    held_micro: Int,
-    /// Requests that are settled without a charge, or charged without being
-    /// settled.
-    mismatched_requests: Int,
-  )
-}

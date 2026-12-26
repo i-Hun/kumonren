@@ -4,6 +4,7 @@
 import gleam/json
 import gleam/list
 import gleam/option.{None}
+import gleam/result
 import gleam/string
 import hub/api_caller
 import hub/context.{type Context, Context}
@@ -46,7 +47,10 @@ fn silent(ctx: Context) -> Context {
 
 fn owned_by(ctx: Context, owner: Result(String, rights.Refusal)) -> Context {
   let conversations =
-    context.Conversations(..ctx.conversations, owner: fn(_) { owner })
+    context.Conversations(..ctx.conversations, right: fn(_) {
+      use person <- result.map(owner)
+      rights.SessionRight(person, None, [])
+    })
   Context(..ctx, conversations:)
 }
 
@@ -67,41 +71,42 @@ pub fn a_poll_waits_for_the_identity_store_test() -> Nil {
   assert support.states(ctx, session) == [sessions.Running]
 }
 
-fn next(ctx: Context, turn: support.Turn) -> stream.Next {
-  stream.next(ctx, api_caller.TokenHolder, turn.id, 0)
+fn next(ctx: Context, session: String, turn: support.Turn) -> stream.Next {
+  stream.next(ctx, api_caller.TokenHolder, session, turn.id, 0)
 }
 
 pub fn an_open_stream_gives_its_reader_the_page_test() -> Nil {
-  use ctx, _, turn <- with_correction
-  let assert stream.Send(page:, ..) = next(ctx, turn)
+  use ctx, session, turn <- with_correction
+  let assert stream.Send(page:, ..) = next(ctx, session, turn)
   assert !list.is_empty(page.events)
 }
 
 pub fn an_open_stream_ends_for_a_person_who_left_test() -> Nil {
-  use ctx, _, turn <- with_correction
-  assert next(disabled(ctx), turn) == stream.Stop
+  use ctx, session, turn <- with_correction
+  assert next(disabled(ctx), session, turn) == stream.Stop
 }
 
 pub fn an_open_stream_ends_for_who_no_longer_owns_the_turn_test() -> Nil {
-  use ctx, _, turn <- with_correction
-  assert next(owned_by(ctx, Ok("somebody-else")), turn) == stream.Stop
+  use ctx, session, turn <- with_correction
+  assert next(owned_by(ctx, Ok("somebody-else")), session, turn) == stream.Stop
 }
 
 pub fn an_open_stream_waits_while_a_right_is_unknown_test() -> Nil {
-  use ctx, _, turn <- with_correction
-  assert next(silent(ctx), turn) == stream.Retry
-  assert next(owned_by(ctx, Error(rights.TryAgain)), turn) == stream.Retry
+  use ctx, session, turn <- with_correction
+  assert next(silent(ctx), session, turn) == stream.Retry
+  assert next(owned_by(ctx, Error(rights.TryAgain)), session, turn)
+    == stream.Retry
 }
 
 /// The session of a browser is asked for every page, and a database that is
 /// away does not end it.
 pub fn an_open_stream_ends_with_the_session_of_its_reader_test() -> Nil {
-  use ctx, _, turn <- with_correction
+  use ctx, session, turn <- with_correction
   let assert Ok(people.SignedIn(cookie:, ..)) = people.sign_in_local(ctx.people)
   let assert Ok(visit) =
     people.resume_session(ctx.people, ctx.company, cookie:, unattended: False)
   let next = fn(ctx) {
-    stream.next(ctx, api_caller.Browser(visit:, cookie:), turn.id, 0)
+    stream.next(ctx, api_caller.Browser(visit:, cookie:), session, turn.id, 0)
   }
   let assert stream.Send(..) = next(ctx)
   broken.database_away(ctx, fn(away) {
