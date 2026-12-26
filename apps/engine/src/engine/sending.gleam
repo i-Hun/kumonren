@@ -71,6 +71,11 @@ fn all() -> List(#(String, fn(String) -> TurnTool)) {
       "Schedule work for your person, so that it starts later or again without them: each run is a message with your prompt to you. Call list first: it gives the current time and what is scheduled. add takes name, prompt and either at (one time, RFC 3339) or cron with zone (IANA name of your person; ask them if you do not know it); here true runs it in this conversation, else each run begins its own; script is a command in the sandbox that runs first, and you are woken only when it does not end with 0. The prompt is read without this conversation unless here is true. report chat also sends each result to the chat of your person, chat_if_news only when you have something to report. remove takes id.",
       schedule(),
     )),
+    #("wake", agent_loop.recorded_tool(
+      _,
+      "You may end your turn. You will be woken once in this conversation when the background process ends or prints the optional line. The watch gives up after 24 hours. Do not also wait with process for the same thing.",
+      wake(),
+    )),
     #("recall", agent_loop.shared_tool(
       _,
       "Search the memory of earlier conversations: facts, preferences and decisions.",
@@ -82,6 +87,27 @@ fn all() -> List(#(String, fn(String) -> TurnTool)) {
       object([#("text", "string", "The fact, so that it can be read alone.")]),
     )),
   ]
+}
+
+fn wake() -> Json {
+  json.object([
+    #("type", json.string("object")),
+    #(
+      "properties",
+      json.object([
+        #(
+          "process",
+          json.object([
+            #("type", json.string("integer")),
+            #("minimum", json.int(1)),
+          ]),
+        ),
+        #("line", described("string", "Literal text to find in the output.")),
+      ]),
+    ),
+    #("required", json.array(["process"], json.string)),
+    #("additionalProperties", json.bool(False)),
+  ])
 }
 
 fn schedule() -> Json {

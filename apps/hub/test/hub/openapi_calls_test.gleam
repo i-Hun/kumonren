@@ -35,6 +35,7 @@ import hub/openapi_people_calls
 import hub/openapi_question_calls
 import hub/openapi_skill_calls
 import hub/openapi_skill_sharing_calls
+import hub/openapi_speech_calls
 import hub/openapi_team_calls
 import hub/openapi_trigger_calls
 import hub/openapi_webhook_calls
@@ -160,6 +161,7 @@ fn other_operation(of: Operation) -> Nil {
     | Get, "/api/v1/agent-templates"
     -> openapi_agent_calls.agent_operation(of)
     Post, "/api/v1/dictation" -> openapi_dictation_calls.dictation_operation(of)
+    Post, "/api/v1/speech" -> openapi_speech_calls.speech_operation(of)
     Get, "/api/v1/audit" -> openapi_audit_calls.audit_operation(of)
     Post, "/api/v1/sessions/{name}/messages" -> send_message(of)
     Get, "/api/v1/sessions/{name}" -> read_session(of)

@@ -17,6 +17,7 @@ import hub/mattermost/attachments
 import hub/mattermost/confirm
 import hub/mattermost/log
 import hub/mattermost/question
+import hub/mattermost/voice
 import hub/run_delivery
 import mattermost.{type Message}
 import questions
@@ -59,8 +60,8 @@ fn one(
       case
         list.find(entries, fn(entry) { entry.sequence == message.sequence })
       {
-        Ok(sessions.Entry(turn: Some(turn), ..)) ->
-          turn_state(context, bot, message, run, turn)
+        Ok(sessions.Entry(turn: Some(turn), text:, ..)) ->
+          turn_state(context, bot, message, run, turn, voice.was_spoken(text))
         // It became a correction of a running turn.
         Ok(sessions.Entry(turn: None, correction: Some(sessions.Read), ..)) ->
           dropped(context, bot, message, run, "joined_a_working_turn")
@@ -145,6 +146,7 @@ fn turn_state(
   message: Message,
   run: Option(run_delivery.Run),
   turn: sessions.Turn,
+  spoken: Bool,
 ) -> Result(Nil, log.Postponed) {
   // A run was not asked for just now, so its result says whose it is. The name
   // is text of the person or of the model, so it goes into a block too.
@@ -156,18 +158,27 @@ fn turn_state(
     finish(context, bot, message, run, turn.turn_id, title <> text)
   }
   case turn.state {
-    sessions.Done(answer:, private_draft:) ->
-      case run {
-        Some(run) ->
-          case is_silent(run, answer, private_draft) {
-            True -> {
-              run_delivery.record(context, run, triggers.Silent)
-              done(bot, message)
-            }
-            False -> finish(answered(bot.api.surface, answer, private_draft))
-          }
-        None -> finish(answered(bot.api.surface, answer, private_draft))
+    sessions.Done(answer:, private_draft:) -> {
+      let silent = case run {
+        Some(run) -> is_silent(run, answer, private_draft)
+        None -> False
       }
+      case run, silent {
+        Some(run), True -> {
+          run_delivery.record(context, run, triggers.Silent)
+          done(bot, message)
+        }
+        _, _ -> {
+          let text = answered(bot.api.surface, answer, private_draft)
+          use Nil <- result.map(finish(text))
+          use <- bool.guard(!spoken, Nil)
+          let said = answer.personal(answer) |> result.unwrap(answer)
+          voice.answer(context, bot, message, turn.turn_id, said, fn() {
+            still_theirs(context, bot, message, run) == Ok(True)
+          })
+        }
+      }
+    }
     sessions.Stopped -> finish("stopped")
     sessions.Failed(code:) -> finish("failed: " <> code)
     sessions.Waiting -> card(context, bot, message, turn.turn_id)
