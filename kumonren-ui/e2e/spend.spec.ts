@@ -21,12 +21,12 @@ test('a person sees what they spent, takes it as a file and sets a limit', async
   expect(await readFile(await file.path(), 'utf8')).toContain(question)
 
   // The limit is of every test of this person, so it is high and goes away.
-  await page.getByRole('button', { name: /^Change the limit of Local user/ }).click()
+  await page.getByRole('button', { name: /^Change limit of Local user/ }).click()
   const field = page.getByRole('spinbutton', { name: /^Limit of Local user/ })
   await field.fill('1000000')
   await page.getByRole('button', { name: 'Save limit' }).click()
   await expect(page.getByText('of $1000000.00.')).toBeVisible()
-  await page.getByRole('button', { name: /^Change the limit of Local user/ }).click()
+  await page.getByRole('button', { name: /^Change limit of Local user/ }).click()
   await page.getByRole('button', { name: 'Remove limit' }).click()
   await expect(page.getByText('of $1000000.00.')).toBeHidden()
   await page.waitForLoadState('networkidle')

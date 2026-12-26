@@ -66,7 +66,7 @@ function save() {
       </span>
       <UButton
         v-if="changeable"
-        :aria-label="`Change the limit of ${whose}`"
+        :aria-label="`Change limit of ${whose}`"
         color="neutral"
         variant="outline"
         :disabled="busy"
