@@ -68,7 +68,7 @@ services:
       secrets: [HEXPM_READ_API_KEY]
     environment:
       DATABASE_URL: postgres://kumonren:${POSTGRES_PASSWORD:?run up.sh}@postgres:5432/kumonren
-      # Database connections of the hub, 1 to 200.
+      # Database connections of the hub for its requests, 1 to 200.
       KUMONREN_DATABASE_CONNECTIONS: ${KUMONREN_DATABASE_CONNECTIONS:-20}
       KUMONREN_TOKEN: ${KUMONREN_TOKEN:?run up.sh}
       # Sign-in at a company. Without it the browser takes KUMONREN_TOKEN.

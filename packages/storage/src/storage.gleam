@@ -50,6 +50,26 @@ pub fn pool(
   |> result.replace_error(InvalidDatabaseUrl)
 }
 
+/// The driver refuses a caller of a pool without connections only at the third
+/// tick of its queue, so its own second would take about three.
+const fail_fast_interval_ms = 250
+
+/// `pool` for whoever asks whether the database answers: a caller without a
+/// connection is refused within a second.
+pub fn fail_fast_pool(
+  name: Name(pog.Message),
+  url: String,
+  size: Int,
+) -> Result(pog.Config, PoolError) {
+  pog.url_config(name, url)
+  |> result.map(fn(config) {
+    config
+    |> pog.pool_size(size)
+    |> pog.queue_interval(fail_fast_interval_ms)
+  })
+  |> result.replace_error(InvalidDatabaseUrl)
+}
+
 /// A lost connection and a refusal of the moment, such as a deadlock, are
 /// `Unavailable`. Nothing else may be repeated.
 pub fn failure(error: pog.QueryError) -> Failure {
