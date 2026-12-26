@@ -96,9 +96,11 @@ pub fn a_published_version_never_changes_test() -> Nil {
     sql.change_body(db, record.scope, "b")
   let assert Error(pog.PostgresqlError(..)) =
     sql.force_state(db, record.scope, 1, "draft")
-  let assert Error(pog.PostgresqlError(..)) =
-    sql.delete_version(db, record.scope)
   assert db.text(store, record, registry.Numbered(1)) == Ok("a")
+  // Only erasure takes a scope away, and then whole (ADR-0103).
+  let assert Ok(erased) = registry.erase_scope(db, record.scope)
+  assert erased == [db.digest("a")]
+  assert registry.erase_scope(db, record.scope) == Ok([])
 }
 
 pub fn a_version_in_review_keeps_its_text_test() -> Nil {
