@@ -41,6 +41,7 @@ An agent is one text for one job: what to do, and the tools and skills for it. I
 
 - **New conversation:** choose it under **Written agent**. A conversation keeps its agent.
 - **Agents** (`/app/agents`) lists them and lets you write your own. The list beside the text adds tools and skills, and **Save draft** shows what the check finds.
+- **Start from** a template to get a ready text: `coder`, `on-call` or `planner`. The draft says which of its tools are not here. A later version of Kumonren does not change your agent.
 - Review, publishing and going back to an older version work as for a skill.
 
 ## Memory
