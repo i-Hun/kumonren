@@ -21,6 +21,7 @@ import hub/erase_api
 import hub/hosts_api
 import hub/key_access
 import hub/keys_api
+import hub/mcp_servers_api
 import hub/memory_api
 import hub/new_key_api
 import hub/people_api
@@ -88,6 +89,20 @@ pub fn routes() -> List(Route) {
     Route(Get, ["sessions"], Answer(conversation_list_api.index)),
     Route(Get, ["agents"], Answer(agents_api.index)),
     Route(Get, ["audit"], Answer(audit_api.index)),
+    Route(Get, ["mcp-servers"], Answer(mcp_servers_api.index)),
+    Route(Post, ["mcp-server-drafts"], Answer(mcp_servers_api.draft)),
+    Route(Put, ["mcp-servers", "{name}"], Answer(mcp_servers_api.put)),
+    Route(Put, ["mcp-servers", "{name}", "on"], Answer(mcp_servers_api.switch)),
+    Route(
+      Put,
+      ["mcp-servers", "{name}", "key"],
+      Answer(mcp_servers_api.put_key),
+    ),
+    Route(
+      Delete,
+      ["mcp-servers", "{name}", "key"],
+      Answer(mcp_servers_api.forget_key),
+    ),
     Route(Get, ["triggers"], Answer(triggers_api.index)),
     Route(Post, ["triggers"], Answer(triggers_api.create)),
     Route(Delete, ["triggers", "{id}"], Answer(triggers_api.remove)),

@@ -48,6 +48,7 @@ const pages = computed(() =>
           { label: 'People', icon: 'i-lucide-user-check', to: '/people', exact: true },
           // A lead of a team comes to it from the page of the team.
           { label: 'Action log', icon: 'i-lucide-scroll-text', to: '/audit', exact: true },
+          { label: 'Tool servers', icon: 'i-lucide-server', to: '/mcp-servers', exact: true },
         ]
       : []),
     { label: 'Teams', icon: 'i-lucide-users', to: '/teams' },

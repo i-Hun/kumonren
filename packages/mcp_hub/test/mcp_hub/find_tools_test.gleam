@@ -6,7 +6,7 @@ import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import mcp_hub
-import mcp_hub/catalog.{Entry}
+import mcp_hub/catalog.{Entry, Everybody}
 import mcp_hub/catalog_support
 import mcp_hub/ports
 
@@ -90,7 +90,7 @@ pub fn a_list_of_found_tools_is_short_test() -> Nil {
   let store =
     ports.Catalog(
       ..catalog_support.store(),
-      entries: fn() { Ok([Entry("reports", "installation")]) },
+      entries: fn() { Ok([Entry("reports", "installation", Everybody)]) },
       body: fn(_) { Ok(Some(body)) },
     )
   let assert Ok(found) = found(store, catalog_support.everything, "report")
@@ -135,7 +135,7 @@ fn found_in(tools: List(#(String, String)), text: String) -> List(String) {
   let store =
     ports.Catalog(
       ..catalog_support.store(),
-      entries: fn() { Ok([Entry("git", "installation")]) },
+      entries: fn() { Ok([Entry("git", "installation", Everybody)]) },
       body: fn(_) { Ok(Some(body)) },
     )
   let assert Ok(found) = found(store, catalog_support.everything, text)
@@ -212,7 +212,10 @@ pub fn the_name_of_the_server_does_not_matter_for_a_tie_test() -> Nil {
     ports.Catalog(
       ..catalog_support.store(),
       entries: fn() {
-        Ok([Entry("git", "installation"), Entry("long-name", "installation")])
+        Ok([
+          Entry("git", "installation", Everybody),
+          Entry("long-name", "installation", Everybody),
+        ])
       },
       body: fn(entry: catalog.Entry) {
         case entry.name {

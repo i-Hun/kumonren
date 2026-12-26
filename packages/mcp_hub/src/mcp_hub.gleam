@@ -3,7 +3,7 @@
 //// Documents are the files of a report product, never changed; only white-listed fields
 //// of a report leave this module. agentgateway asks it about each MCP call (ADR-0006).
 
-import gleam/option.{type Option}
+import gleam/option.{type Option, None, Some}
 import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
 import mcp_hub/adapters
@@ -19,6 +19,7 @@ import mcp_hub/give_key/handler as give_key
 import mcp_hub/keep_key/handler as keep_key
 import mcp_hub/key_store/postgres as key_postgres
 import mcp_hub/list_routes/handler as list_routes
+import mcp_hub/list_scope_servers/handler as list_scope_servers
 import mcp_hub/list_tools/handler as list_tools
 import mcp_hub/offered
 import mcp_hub/person_keys
@@ -302,6 +303,44 @@ pub const only = offered.only
 /// `ask` or `ask_alone`.
 pub const asking = offered.asking
 
+/// Who of those in the scope of a server may use it.
+pub type Audience =
+  catalog.Audience
+
+pub const everybody = catalog.Everybody
+
+/// Only these teams, as `team/NAME`, at least one.
+pub fn only_teams(teams: List(String)) -> Audience {
+  catalog.Teams(teams)
+}
+
+/// The teams to which a server is limited, none for everybody.
+pub fn teams_of(audience: Audience) -> List(String) {
+  case audience {
+    catalog.Everybody -> []
+    catalog.Teams(teams) -> teams
+  }
+}
+
+/// A server with its switch, audience, text in use and the header of its shared
+/// key. It never holds a key.
+pub type ScopeServer =
+  list_scope_servers.Server
+
+/// Every server of a scope, by name, also those that are switched off. The
+/// caller checks who may see them.
+pub fn servers_of(
+  store: Catalog,
+  keys: Keys,
+  scope scope: String,
+) -> Result(List(ScopeServer), CatalogRefusal) {
+  list_scope_servers.handle(store, keys, scope)
+  |> result.map_error(catalog_error)
+}
+
+/// Whether a header can carry the key of a server.
+pub const valid_header = vault.valid_header
+
 /// Puts a server into use, or its next version. `body` is JSON: `description`,
 /// `protocol` (`2026-07-28` or `2025-11-25`), `url`, `key` (`"shared"`, or how each
 /// person signs in, see `catalog.SignIn`) and `tools`. Each has `name`, `description`,
@@ -315,7 +354,28 @@ pub fn publish_server(
   body body: String,
   person person: String,
 ) -> Result(Published, CatalogRefusal) {
-  case publish.handle(store, publish.Command(scope:, name:, body:, person:)) {
+  publish.Command(scope:, name:, body:, audience: None, person:)
+  |> published(store, _)
+}
+
+/// The same, and in one step says who of the scope may use the server.
+pub fn publish_server_for(
+  store: Catalog,
+  scope scope: String,
+  name name: String,
+  body body: String,
+  audience audience: Audience,
+  person person: String,
+) -> Result(Published, CatalogRefusal) {
+  publish.Command(scope:, name:, body:, audience: Some(audience), person:)
+  |> published(store, _)
+}
+
+fn published(
+  store: Catalog,
+  command: publish.Command,
+) -> Result(Published, CatalogRefusal) {
+  case publish.handle(store, command) {
     Ok(ports.NewVersion(version)) -> Ok(Published(version))
     Ok(ports.SameVersion(version)) -> Ok(Unchanged(version))
     Error(publish.InvalidServerName) -> Error(BadServerName)
@@ -342,7 +402,7 @@ pub fn switch_server(
   to to: Switch,
   person person: String,
 ) -> Result(Nil, CatalogRefusal) {
-  case store.switch(catalog.Entry(name:, scope:), to, person) {
+  case store.switch(entry(scope, name), to, person) {
     Ok(ports.Switched) -> Ok(Nil)
     Ok(ports.NoServer) -> Error(NoSuchServer)
     Error(error) -> Error(catalog_error(error))
@@ -467,7 +527,7 @@ pub fn forget_server_key(
   server server: String,
   person person: String,
 ) -> Result(ports.KeyRemoval, CatalogRefusal) {
-  keys.forget(catalog.Entry(name: server, scope:), person)
+  keys.forget(entry(scope, server), person)
   |> result.map_error(catalog_error)
 }
 
@@ -483,4 +543,10 @@ pub fn key_for_gateway(
     Error(server_key.NotConnected(server:)) -> Error(NotConnected(server:))
     Error(server_key.Store(error)) -> Error(catalog_error(error))
   }
+}
+
+/// An entry that only names a server: a change of one does not read who may use
+/// it.
+fn entry(scope: String, name: String) -> catalog.Entry {
+  catalog.Entry(name:, scope:, audience: catalog.Everybody)
 }

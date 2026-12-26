@@ -129,7 +129,7 @@ pub fn a_refusal_of_the_store_is_told_test() -> Nil {
     #(ports.PublishRefused(ports.StoreUnavailable), mcp_hub.CatalogUnavailable),
   ])
   let store =
-    ports.Catalog(..catalog_support.store(), publish: fn(_, _, _) {
+    ports.Catalog(..catalog_support.store(), publish: fn(_, _, _, _) {
       Error(error)
     })
   assert mcp_hub.publish_server(

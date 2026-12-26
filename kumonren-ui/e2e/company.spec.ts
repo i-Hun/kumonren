@@ -103,3 +103,13 @@ test('a slow provider can be left out without losing the session', async ({ page
   await page.getByRole('link', { name: 'Go on without it' }).click()
   await expect(page.getByRole('button', { name: 'Connect calendar', exact: true })).toBeVisible()
 })
+
+test('somebody who is no administrator sees nothing of the tool servers', async ({ page }) => {
+  await begin(page, '/app/mcp-servers')
+  await page.getByRole('link', { name: 'Continue as Sam' }).click()
+  await expect(page).toHaveURL('/app/mcp-servers')
+  await expect(page.getByRole('main')).toContainText('Only an administrator manages tool servers.')
+  await expect(page.getByRole('link', { name: 'Tool servers' })).toHaveCount(0)
+  await expect(page.getByRole('main')).not.toContainText('calendar')
+  expect((await page.request.get('/api/v1/mcp-servers')).status()).toBe(403)
+})

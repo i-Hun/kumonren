@@ -1,6 +1,7 @@
 // A stand-in for the outside world of the hub in the browser tests: a model
-// that streams, and the receiver of the tool `send`. It costs nothing, and the
-// words of the person choose what it does.
+// that streams, the receiver of the tool `send` and an MCP server that only
+// lists its tools. It costs nothing, and the words of the person choose what it
+// does.
 import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 
@@ -109,9 +110,33 @@ async function bodyOf(request: IncomingMessage): Promise<string> {
   return text
 }
 
+const tools = [
+  {
+    name: 'find_customer',
+    description: 'Finds a customer',
+    inputSchema: { type: 'object' },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'drop_customer',
+    description: 'Deletes a customer',
+    inputSchema: { type: 'object' },
+    annotations: { destructiveHint: true },
+  },
+]
+
+/** The list of tools of an MCP server of 2026-07-28, which wants a key. */
+function list(request: IncomingMessage, response: ServerResponse) {
+  const allowed = request.headers.authorization === 'Bearer e2e-key'
+  response.writeHead(allowed ? 200 : 401, { 'content-type': 'application/json' })
+  const result = { tools, resultType: 'complete' }
+  response.end(allowed ? JSON.stringify({ jsonrpc: '2.0', id: 1, result }) : '')
+}
+
 createServer(async (request, response) => {
   if (request.url === '/v1/chat/completions') return complete(request, response)
   const body = await bodyOf(request)
+  if (request.url === '/mcp') return list(request, response)
   // A transcription server that hears the same words in every WAV file.
   if (request.url === '/v1/audio/transcriptions') {
     const heard = body.includes('RIFF') && body.includes('WAVEfmt ')

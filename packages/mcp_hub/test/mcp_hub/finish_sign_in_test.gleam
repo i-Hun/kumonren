@@ -8,7 +8,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/string
 import gleam/uri
 import mcp_hub
-import mcp_hub/catalog.{Entry}
+import mcp_hub/catalog.{Entry, Everybody}
 import mcp_hub/catalog_support
 import mcp_hub/ports
 import mcp_hub/sign_in
@@ -144,7 +144,7 @@ pub fn the_provider_gives_a_key_to_the_one_who_began_test() -> Nil {
     == Some(Kept(
       grant: catalog_support.grant("at-1", Some("rt-1")),
       seconds: Some(7200),
-      entry: Entry(name: "crm", scope: "team/sales"),
+      entry: Entry(name: "crm", scope: "team/sales", audience: Everybody),
       person: "ada",
     ))
 }

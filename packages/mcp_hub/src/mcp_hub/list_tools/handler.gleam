@@ -34,7 +34,7 @@ pub fn handle(
   report: fn(String) -> Nil,
 ) -> Result(List(Listed), ports.StoreError) {
   let which = fn(entry: catalog.Entry) {
-    list.contains(command.scopes, entry.scope)
+    catalog.open_to(entry, command.scopes)
   }
   use servers <- result.map(offered.servers(store, which, report))
   list.flat_map(servers, fn(found) {

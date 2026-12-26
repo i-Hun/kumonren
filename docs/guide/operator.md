@@ -78,6 +78,8 @@ Dictation needs a transcription server: `KUMONREN_TRANSCRIPTION_*` ([ADR-0090](.
 
 Agents get tools from the MCP servers that you publish. On one computer the gateway runs already; in Kubernetes set `mcp.enabled`.
 
+An administrator manages the company's servers on **Tool servers** (`/app/mcp-servers`, [ADR-0107](../adr/0107-mcp-servers-in-the-web.md)). With a shell, also for one team or person:
+
 ```sh
 hub server read https://mcp.example/mcp > server.json   # its tools, as the server names them
 # Read server.json and remove what agents must not have.
@@ -86,10 +88,10 @@ hub server on PERSON_ID SCOPE NAME
 hub server list
 ```
 
-- `PERSON_ID` is who answers for the change: `local` without company sign-in, otherwise an id from `hub people`. `SCOPE` says who gets the tools: `company`, `team/NAME` or `personal/PERSON_ID`.
+- `PERSON_ID`: `local` without company sign-in, else an id from `hub people`. `SCOPE`: `company`, `team/NAME` or `personal/PERSON_ID`.
 - One key for everybody: `hub server key PERSON_ID SCOPE NAME HEADER /dev/stdin`. A server that wants a key to be read too: `hub server read URL HEADER FILE`.
 - Each person with their own account: [ADR-0063](../adr/0063-keys-of-persons.md) and [ADR-0075](../adr/0075-one-sign-in-connects-every-account.md). GitHub: [ADR-0088](../adr/0088-servers-as-they-are.md). Airflow: `mcp.airflow` in [values.yaml](../../deploy/helm/kumonren/values.yaml).
-- A server with a certificate of a private authority cannot be called yet.
+- A server with a private authority's certificate cannot be called yet.
 - Web search on one computer: `./deploy/compose/web.sh on` ([ADR-0061](../adr/0061-web-search.md)).
 
 **What agents ask before they do.** By default nothing: they change, send and delete without asking. `KUMONREN_AUTONOMY` (`hub.autonomy`) set to `reversible` or `read` makes them ask ([ADR-0079](../adr/0079-autonomy.md)). Think about it for an agent that reads what strangers write.

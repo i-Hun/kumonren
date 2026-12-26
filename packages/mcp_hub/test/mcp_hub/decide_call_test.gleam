@@ -7,7 +7,7 @@ import gleam/erlang/process
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
-import mcp_hub/catalog.{Entry}
+import mcp_hub/catalog.{Entry, Everybody}
 import mcp_hub/catalog_support
 import mcp_hub/decide_call/ext_mcp
 import mcp_hub/ports
@@ -130,7 +130,7 @@ pub fn a_free_tool_passes_with_the_key_of_its_server_test() -> Nil {
   let catalog =
     ports.Catalog(
       ..catalog_support.store(),
-      entries: fn() { Ok([Entry("crm", "installation")]) },
+      entries: fn() { Ok([Entry("crm", "installation", Everybody)]) },
       body: fn(_) { Ok(Some(notes)) },
     )
   let keys = ports.Keys(..calls().keys, find: fn(_, _) { Ok(None) })

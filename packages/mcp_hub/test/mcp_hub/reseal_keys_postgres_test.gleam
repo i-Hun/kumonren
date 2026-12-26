@@ -4,7 +4,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import mcp_hub
-import mcp_hub/catalog.{Entry}
+import mcp_hub/catalog.{Entry, Everybody}
 import mcp_hub/catalog_support
 import mcp_hub/ports
 import mcp_hub/reseal_keys/handler
@@ -46,7 +46,7 @@ fn keep(
 ) -> vault.Sealed {
   let assert Ok(sealed) =
     vault.seal(keys.vault, server, owner, vault.personal_header, url, value)
-  let entry = Entry(name: server, scope: "installation")
+  let entry = Entry(name: server, scope: "installation", audience: Everybody)
   let assert Ok(Nil) = keys.keep(sealed, seconds, entry, "ada")
   sealed
 }
@@ -143,7 +143,11 @@ pub fn a_key_replaced_during_a_run_stays_test() -> Nil {
     let #(server, owner) = owned
     let read = keep(keys, server, owner, "read", None)
     let given = keep(keys, server, owner, "given", None)
-    let stale = handler.Stored(read, Entry(name: server, scope: "installation"))
+    let stale =
+      handler.Stored(
+        read,
+        Entry(name: server, scope: "installation", audience: Everybody),
+      )
     assert postgres.store(db).replace(stale, read) == Ok(False)
     assert stored(keys, server, owner) == given
   })
