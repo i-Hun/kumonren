@@ -24,7 +24,10 @@ const title = computed(() => {
   return first?.text || first?.files[0]?.name || 'Conversation'
 })
 const nothing = { settled_micro: 0, held_micro: 0 }
-const agent = computed(() => (address.team === null ? 'Personal agent' : `Team ${address.team}`))
+const base = computed(() => (address.team === null ? 'Personal agent' : `Team ${address.team}`))
+/** The written agent of the conversation, by the last part of `scope/name`. */
+const written = computed(() => chat.conversation?.agent?.split('/').at(-1))
+const agent = computed(() => written.value ?? base.value)
 const fixed = computed(() => chat.conversation?.model ?? model.value ?? '')
 const profile = computed(() =>
   agents.value && model.value === agents.value.model ? agents.value.profile : '',
@@ -96,6 +99,7 @@ watch(
       <p class="flex min-w-0 flex-wrap items-center gap-x-2 text-sm">
         <FaceMark :name="agent" size="xs" />
         <span class="font-semibold text-highlighted">{{ agent }}</span>
+        <span v-if="written" class="wrap-anywhere text-muted">{{ base }}</span>
         <span v-if="fixed" class="wrap-anywhere text-muted">{{ fixed }}</span>
         <span v-if="profile" class="text-muted max-sm:hidden">Profile: {{ profile }}</span>
       </p>

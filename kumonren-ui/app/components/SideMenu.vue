@@ -40,6 +40,7 @@ const tabs = computed(() => {
 
 const pages = computed(() =>
   [
+    { label: 'Agents', icon: 'i-lucide-bot', to: '/agents' },
     { label: 'Skills', icon: 'i-lucide-book-open', to: '/skills', exact: true },
     { label: 'Proposed changes', icon: 'i-lucide-git-pull-request', to: '/proposals', exact: true },
     ...(session.administrator

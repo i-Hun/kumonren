@@ -228,6 +228,10 @@ fn of_session(context: Context, session_id: String) -> Result(Consent, Unread) {
     sessions.read_session(context.turns, session_id:)
     |> result.map_error(SessionUnread),
   )
+  use <- bool.guard(
+    list.any(entries, fn(entry) { memory_consent.brings_outside(entry.text) }),
+    Ok(NeedsYes),
+  )
   list.filter_map(entries, fn(entry) {
     option.to_result(entry.turn, Nil) |> result.map(fn(turn) { turn.turn_id })
   })

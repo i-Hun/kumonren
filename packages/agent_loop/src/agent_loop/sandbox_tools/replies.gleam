@@ -11,6 +11,7 @@
 import agent_loop/sandbox_tools/commands
 import agent_loop/sandbox_tools/domain.{type Request}
 import agent_loop/sandbox_tools/ports.{type Output}
+import agent_loop/sandbox_tools/processes
 import agent_loop/sandbox_tools/text
 import gleam/int
 import gleam/list
@@ -31,6 +32,8 @@ pub type Problem {
   OldTextNotFound(path: String)
   OldTextNotUnique(path: String)
   NoEditAnswer(printed: String)
+  TooManyProcesses
+  NoProcess(id: Int)
   CommandFailed(printed: String, exit_code: Int)
 }
 
@@ -56,6 +59,11 @@ pub fn problem_to_string(problem: Problem) -> String {
       <> ": add lines around it until it is unique"
     NoEditAnswer(printed:) ->
       "the edit gave no answer: read the file\n" <> printed
+    TooManyProcesses ->
+      "already "
+      <> int.to_string(processes.running_limit)
+      <> " processes run: stop one first"
+    NoProcess(id:) -> "there is no process " <> int.to_string(id)
     CommandFailed(printed:, exit_code:) ->
       printed <> "\n[exit code " <> int.to_string(exit_code) <> "]"
   }
@@ -74,6 +82,30 @@ pub fn reply(
     domain.Bash(..), ports.TimedOut, _ ->
       Error(BashStopped(output:, seconds:, room: limit))
     domain.Bash(..), ports.Exited, _ -> Ok(bash(output, seconds, limit))
+    domain.Start(..), ports.Exited, 0 -> Ok(started(output.text))
+    domain.Start(..), ports.Exited, code if code == processes.too_many ->
+      Error(TooManyProcesses)
+    domain.Processes, ports.Exited, 0 -> Ok(listed(output.text))
+    domain.Output(..), ports.Exited, 0
+    | domain.Await(..), ports.Exited, 0
+    | domain.Kill(..), ports.Exited, 0
+    -> Ok(output.text)
+    domain.Output(id:), ports.Exited, code
+    | domain.Await(id:, ..), ports.Exited, code
+    | domain.Kill(id:), ports.Exited, code
+      if code == processes.no_process
+    -> Error(NoProcess(id:))
+    domain.Start(..), ports.Exited, _
+    | domain.Processes, ports.Exited, _
+    | domain.Output(..), ports.Exited, _
+    | domain.Await(..), ports.Exited, _
+    | domain.Kill(..), ports.Exited, _
+    | domain.Start(..), ports.TimedOut, _
+    | domain.Processes, ports.TimedOut, _
+    | domain.Output(..), ports.TimedOut, _
+    | domain.Await(..), ports.TimedOut, _
+    | domain.Kill(..), ports.TimedOut, _
+    -> Error(CommandFailed(printed: output.text, exit_code: output.exit_code))
     domain.Read(..), ports.TimedOut, _
     | domain.Search(..), ports.TimedOut, _
     | domain.Write(..), ports.TimedOut, _
@@ -108,6 +140,28 @@ pub fn reply(
     | domain.Write(..), ports.Exited, code
     | domain.Edit(..), ports.Exited, code
     -> Error(CommandFailed(printed: output.text, exit_code: code))
+  }
+}
+
+/// The number is the last line; before it a restart may have been told.
+fn started(printed: String) -> String {
+  case list.reverse(whole_lines(printed)) {
+    [id, ..notes] ->
+      list.reverse([
+        "started process "
+          <> id
+          <> ": it runs on until you stop it or the sandbox stops; see its output with the process tool",
+        ..notes
+      ])
+      |> string.join("\n")
+    [] -> "the process gave no number: list the processes"
+  }
+}
+
+fn listed(printed: String) -> String {
+  case printed {
+    "" -> "no processes"
+    _ -> printed
   }
 }
 

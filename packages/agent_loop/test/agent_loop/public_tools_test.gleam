@@ -2,10 +2,11 @@
 
 import agent_loop
 import gleam/list
+import gleam/string
 
 pub fn a_call_becomes_one_command_in_the_sandbox_test() -> Nil {
   let run = fn(command, seconds) {
-    assert command == "ls"
+    assert string.ends_with(command, "\nls")
     assert seconds == 5
     Ok(agent_loop.sandbox_output(
       text: "a\n",
@@ -22,5 +23,5 @@ pub fn a_call_becomes_one_command_in_the_sandbox_test() -> Nil {
     )
   assert agent_loop.run_sandbox_tool(run, call)
     == agent_loop.returned("1", "a\n[exit code 0]")
-  assert list.length(agent_loop.sandbox_tools()) == 5
+  assert list.length(agent_loop.sandbox_tools()) == 6
 }

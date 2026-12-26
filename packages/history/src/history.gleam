@@ -311,6 +311,11 @@ pub const goal_notice_opening = authorship.goal_notice_opening
 /// What a message ends its own words with before what another program sent.
 pub const outside_data_opening = authorship.outside_data_opening
 
+/// The part of a message that its person wrote.
+pub fn own_words(text: String) -> String {
+  authorship.own_words(text)
+}
+
 /// The notice about a reply that the output limit cut.
 pub const cut_reply_notice = authorship.cut_reply_notice
 

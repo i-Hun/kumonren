@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import type { Address, Agents, ChatFile, Conversation, TurnEvent } from '~/types/chat'
+import type { Address, Agents, ChatFile, Conversation, TurnEvent, Visit } from '~/types/chat'
 import {
   answerCard,
   answerQuestion as sendAnswer,
@@ -27,18 +27,6 @@ const maxFileBytes = 10_000_000
 const tooLarge = { ok: false, status: 413, code: 'file_too_large' } as const
 
 type Action = 'send' | 'attach' | 'stop' | 'approve' | 'deny' | 'answer'
-
-/** What belongs to one opened conversation, so that a late answer to another is dropped. */
-interface Visit {
-  address: Address
-  reading: Promise<void> | null
-  readAgain: boolean
-  timer: ReturnType<typeof setTimeout> | undefined
-  /** The turn whose events are read, also after they ended. */
-  turnId: string | null
-  ended: boolean
-  leave: () => void
-}
 
 /**
  * The open conversation. It shows only what the hub says: after an action it is
@@ -68,6 +56,8 @@ export const useChatStore = defineStore('chat', () => {
   const agentsProblem = ref<string | null>(null)
   /** Until the hub fixes a model, keep the choice with its draft, also over a lost reply. */
   const choices = reactive(new Map<string, string>())
+  /** The written agent that a new conversation chooses, by its page. */
+  const writtenChoices = reactive(new Map<string, string>())
   // A lost first reply can mean the hub already fixed the model at this address.
   const firstSend = reactive(new Map<string, 'uncertain' | 'other_model' | 'removed' | 'refused'>())
   let loadingAgents: Promise<Outcome<Agents>> | null = null
@@ -106,6 +96,7 @@ export const useChatStore = defineStore('chat', () => {
       : null
     attached.value[path] = []
     choices.delete(path)
+    writtenChoices.delete(path)
     firstSend.delete(path)
     outbox.drop(path)
     nextName.value = randomId()
@@ -163,6 +154,7 @@ export const useChatStore = defineStore('chat', () => {
     nextName.value = randomId()
     nextTeam.value = null
     choices.clear()
+    writtenChoices.clear()
     firstSend.clear()
     agents.value = null
     agentsProblem.value = null
@@ -302,13 +294,17 @@ export const useChatStore = defineStore('chat', () => {
     if (model === undefined) return false
     choices.set(path, model)
     const ids = (attached.value[path] ?? []).map(({ id }) => id)
-    const key = outbox.keyFor(path, JSON.stringify([model, text, ...ids]))
-    const sent = await act('send', () => sendMessage(useHub(), address, text, ids, model, key))
+    const written = writtenChoices.get(path)
+    const key = outbox.keyFor(path, JSON.stringify([model, written ?? null, text, ...ids]))
+    const sent = await act('send', () =>
+      sendMessage(useHub(), address, text, ids, model, key, written),
+    )
     if (sent.ok) {
       // It is now the newest of the list, also when it was new or removed.
       void useConversationsStore().load()
       outbox.drop(path)
       choices.delete(path)
+      writtenChoices.delete(path)
       firstSend.delete(path)
       attached.value[path] = []
       if (address.name === nextName.value) {
@@ -382,6 +378,7 @@ export const useChatStore = defineStore('chat', () => {
     agentsProblem,
     loadAgents,
     choices,
+    writtenChoices,
     conflict,
     startNew,
     modelFor,
