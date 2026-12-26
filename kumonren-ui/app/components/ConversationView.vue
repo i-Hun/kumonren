@@ -124,6 +124,7 @@ watch(
           :text="chat.readProblem"
           :actions="[{ label: 'Read again', onClick: () => void chat.refresh() }]"
         />
+        <ChatNotSent v-if="address.team === null" :conversation="address.name" />
         <template v-if="chat.missing">
           <h2 class="text-lg font-semibold text-highlighted">There is no such conversation</h2>
           <div><UButton to="/">New conversation</UButton></div>

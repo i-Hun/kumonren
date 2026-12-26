@@ -1,6 +1,6 @@
 //// What listens for the chats that deliver what people write over a connection
-//// of the hub. Mattermost is asked by the poller of the bot, and Teams calls
-//// `/webhooks/teams`.
+//// of the hub. Mattermost is asked by the poller of the bot. Teams and WhatsApp
+//// call webhooks of the hub.
 
 import gleam/option.{type Option, None, Some}
 import gleam/otp/static_supervisor as supervisor
@@ -22,7 +22,10 @@ pub fn add(
       supervisor.add(tree, long_poll.supervised(db, token))
     Some(settings.Discord(token:)) ->
       supervisor.add(tree, discord_socket.supervised(db, token))
-    // Mattermost is asked, and Teams calls the hub.
-    Some(settings.Mattermost(..)) | Some(settings.Teams(..)) | None -> tree
+    // Mattermost is asked, and Teams and WhatsApp call the hub.
+    Some(settings.Mattermost(..))
+    | Some(settings.Teams(..))
+    | Some(settings.WhatsApp(..))
+    | None -> tree
   }
 }

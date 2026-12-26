@@ -22,6 +22,7 @@ pub fn restored(
   use posts <- result.try(shared.query(sql.close_posts(tx)))
   use _ <- result.try(shared.query(sql.drop_every_hold(tx)))
   use _ <- result.try(shared.query(sql.drop_every_delivered_post(tx)))
+  use _ <- result.try(shared.query(sql.drop_every_whatsapp_chat(tx)))
   use _ <- result.map(shared.query(sql.set_floor(tx, overlap_ms)))
   #(codes.count, links.count, posts.count)
 }

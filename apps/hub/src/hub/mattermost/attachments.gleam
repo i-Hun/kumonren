@@ -90,8 +90,14 @@ fn keep(
       False -> Later(postponed)
     }
   }
+  use read <- result.try(case bot.api.file(file.id) {
+    // Not every chat says the size of a file before it is fetched.
+    Error(failure) if failure == mattermost.over_limit ->
+      Error(refuse(surface, file, "is over 10 MB"))
+    read -> Ok(read)
+  })
   use found <- result.try(
-    bot.api.file(file.id)
+    read
     |> result.map_error(mattermost.api_failure_to_string)
     |> log.failed("a file")
     |> result.map_error(in_time(unreadable, _)),
