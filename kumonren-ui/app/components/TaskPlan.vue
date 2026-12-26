@@ -57,12 +57,12 @@ function unschedule() {
     <div class="space-y-1">
       <p>Mode: {{ plan.mode === 'goal' ? 'Goal' : 'Classic' }}</p>
       <template v-if="plan.mode === 'goal'">
-        <p class="whitespace-pre-wrap">{{ plan.criterion }}</p>
+        <p class="wrap-anywhere whitespace-pre-wrap">{{ plan.criterion }}</p>
         <ul class="text-sm text-muted">
           <li v-if="plan.check_command === null">A model judges the result</li>
           <li v-else>
             Check command:
-            <code class="whitespace-pre-wrap">{{ plan.check_command }}</code>
+            <code class="wrap-anywhere whitespace-pre-wrap">{{ plan.check_command }}</code>
           </li>
           <li>Cycle limit: {{ plan.max_cycles }}</li>
           <li v-if="plan.budget_micro !== null">Budget: {{ dollars(plan.budget_micro) }}</li>
@@ -70,7 +70,7 @@ function unschedule() {
         </ul>
       </template>
       <p v-if="plan.start_at !== null">Starts at {{ timeText(plan.start_at) }}</p>
-      <p v-if="plan.start_note !== null" class="font-semibold whitespace-pre-wrap">
+      <p v-if="plan.start_note !== null" class="font-semibold wrap-anywhere whitespace-pre-wrap">
         <UIcon name="i-lucide-info" class="mr-1.5 inline-block size-5 align-text-bottom" />{{
           plan.start_note
         }}
