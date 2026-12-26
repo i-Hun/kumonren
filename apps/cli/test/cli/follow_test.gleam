@@ -129,6 +129,7 @@ pub fn commands_send_what_the_api_asks_for_test() -> Nil {
       place,
       "Say \"hi\"",
       option.Some("k1"),
+      option.None,
       command.NoWait,
       command.Text,
     )

@@ -26,6 +26,7 @@ import hub/mcp_server_draft
 import hub/mcp_servers_api
 import hub/memory_api
 import hub/new_key_api
+import hub/openai_api
 import hub/people_api
 import hub/skill_access_api
 import hub/skill_import_api
@@ -292,17 +293,19 @@ fn both_agents(
   ]
 }
 
-/// The handler of the server: a streaming route goes to Mist, every other
-/// request to `wisp_handler`.
+/// The handler of the server: a streaming route and the OpenAI API go to Mist,
+/// every other request to `wisp_handler`.
 pub fn mist_handler(
   wisp_handler: fn(HttpRequest(mist.Connection)) ->
     HttpResponse(mist.ResponseData),
   context: Context,
 ) -> fn(HttpRequest(mist.Connection)) -> HttpResponse(mist.ResponseData) {
   fn(request) {
-    case stream(http_request.path_segments(request)) {
-      Some(#(run, values)) -> run(request, context, values)
-      None -> wisp_handler(request)
+    let path = http_request.path_segments(request)
+    case path, stream(path) {
+      ["v1", ..path], _ -> openai_api.handle(request, context, path)
+      _, Some(#(run, values)) -> run(request, context, values)
+      _, None -> wisp_handler(request)
     }
   }
 }

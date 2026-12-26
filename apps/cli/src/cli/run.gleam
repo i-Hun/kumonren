@@ -1,5 +1,6 @@
 //// What each command does.
 
+import cli/acp
 import cli/api
 import cli/command.{type Command, type Output, type Place}
 import cli/config
@@ -42,10 +43,11 @@ pub fn run(command: Command) -> exit.Code {
         }
         Error(failure) -> not_signed(failure)
       }
-    command.Send(place, text, request_key, then, output) -> {
+    command.Send(place, text, request_key, model, then, output) -> {
       use hub <- connected
-      send(hub, place, text, request_key, then, output)
+      send(hub, place, text, request_key, model, then, output)
     }
+    command.Acp(team, model) -> acp.run(team, model)
     command.Watch(place, output) -> {
       use hub <- connected
       follow.turn(hub, place, follow.Latest, output)
@@ -113,11 +115,17 @@ fn send(
   place: Place,
   text: String,
   request_key: Option(String),
+  model: Option(String),
   then: command.Follow,
   output: Output,
 ) -> Result(exit.Code, hub.Failure) {
   let key = option.lazy_unwrap(request_key, new_key)
-  let body = json.to_string(json.object([#("text", json.string(text))]))
+  let chosen = case model {
+    Some(model) -> [#("model", json.string(model))]
+    None -> []
+  }
+  let body =
+    json.to_string(json.object([#("text", json.string(text)), ..chosen]))
   let headers = [#("idempotency-key", key)]
   let sent = fn() { hub.call(hub, api.Send(place), body, headers) }
   // A repeat with the same key stores nothing twice.
