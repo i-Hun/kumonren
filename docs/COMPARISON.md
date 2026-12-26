@@ -13,6 +13,7 @@ Sources: Omnara [sending-input.mdx](https://github.com/omnara-ai/omnara/blob/8e0
 | Files attached and handed back | yes | yes | yes |  |
 | Questions to the person with choices | yes | yes | yes |  |
 | Voice dictation | no | partial | yes |  |
+| Image generation | no | no | yes |  |
 | Web UI on a phone | partial | partial | yes |  |
 | Personal instructions | no | yes | yes |  |
 | Cancel or reorder waiting messages | yes | partial | partial | none |
@@ -158,6 +159,6 @@ Change a line here by a decision of the owner, then open an issue.
 - Cloud sandbox providers and machine pools, Windows hosts: two drivers and a connected machine (#290) cover the need.
 - Other consumer messengers: the matrix lists the chat channels.
 - Client-side custom tools and a TypeScript SDK: an application offers tools as an MCP server and uses the OpenAPI file.
-- Image generation, browser and computer use: outside both products' default set.
+- Browser and computer use: outside both products' default set.
 - Product theming and an in-app assistant that clicks the interface.
 - Backlog #75 offline install, #76 heavy compute, #77 knowledge layer, #78 experiment log, #131 conversation branches, #132 advisor model: neither product has them as a feature that Kumonren lacks, so the goal does not need them.
