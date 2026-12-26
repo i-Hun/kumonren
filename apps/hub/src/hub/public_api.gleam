@@ -112,9 +112,11 @@ pub fn routes() -> List(Route) {
     Route(Get, ["teams"], Answer(teams_api.index)),
     Route(Post, ["teams"], Answer(teams_api.create)),
     Route(Get, ["sandbox-hosts"], Answer(hosts_api.company)),
+    Route(Post, ["sandbox-hosts"], Answer(hosts_api.allow)),
     Route(Put, ["sandbox-hosts"], Answer(hosts_api.put_company)),
     Route(Delete, ["sandbox-hosts"], Answer(hosts_api.reset_company)),
     Route(Get, ["teams", "{team}", "sandbox-hosts"], Answer(hosts_api.team)),
+    Route(Post, ["teams", "{team}", "sandbox-hosts"], Answer(hosts_api.allow)),
     Route(Put, ["teams", "{team}", "sandbox-hosts"], Answer(hosts_api.put_team)),
     Route(
       Delete,
