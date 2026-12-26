@@ -181,7 +181,7 @@ fn other_operation(of: Operation) -> Nil {
     _, "/api/v1/connections" <> _ | Post, "/api/v1/login/accounts" ->
       openapi_connection_calls.connection_operation(of)
     Get, "/api/v1/turns/{turn_id}/events" -> openapi_event_calls.read_events(of)
-    _, "/api/v1/mcp-servers" <> _ | Post, "/api/v1/mcp-server-drafts" ->
+    _, "/api/v1/mcp-servers" <> _ | _, "/api/v1/mcp-server-drafts" <> _ ->
       openapi_mcp_server_calls.server_operation(of)
     _, path -> panic as { "no calls test for " <> path }
   }

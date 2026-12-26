@@ -58,6 +58,7 @@ pub fn keys(url: String) -> mcp_hub.Keys {
   ports.Keys(
     vault: vault(),
     ask: fn(_, _) { Error(ports.ProviderSilent) },
+    web: fn(_, _) { Error(ports.ProviderSilent) },
     find: fn(server, owner) {
       let value = case owner {
         vault.Everybody -> "k"

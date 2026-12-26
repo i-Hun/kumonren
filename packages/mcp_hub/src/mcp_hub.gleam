@@ -29,8 +29,10 @@ import mcp_hub/publish_server/handler as publish
 import mcp_hub/read_document/handler as read
 import mcp_hub/rotation
 import mcp_hub/server_key
+import mcp_hub/server_sign_in
 import mcp_hub/vault
 import mcp_hub/verify_citations/handler as verify
+import pog
 
 /// Its functions are for this module; other packages only pass it on.
 pub type DocumentStore =
@@ -341,6 +343,9 @@ pub fn servers_of(
   |> result.map_error(catalog_error)
 }
 
+/// Whether a server can have this name.
+pub const valid_server_name = catalog.valid_name
+
 /// Whether a header can carry the key of a server.
 pub const valid_header = vault.valid_header
 
@@ -487,12 +492,37 @@ pub const vault = vault.vault
 
 /// The keys in the database of the hub. The last argument asks a provider for a
 /// key. `ask_provider` does it over HTTP.
-pub const keys = key_postgres.keys
+pub fn keys(
+  db: pog.Connection,
+  vault: Vault,
+  ask: fn(String, List(#(String, String))) ->
+    Result(String, ports.ProviderError),
+) -> Keys {
+  key_postgres.keys(db, vault, ask, provider.web)
+}
+
+/// The same keys, with these in the place of the providers outside.
+pub fn reaching(
+  keys: Keys,
+  ask: fn(String, List(#(String, String))) ->
+    Result(String, ports.ProviderError),
+  web: Web,
+) -> Keys {
+  ports.Keys(..keys, ask:, web:)
+}
 
 pub const ask_provider = provider.ask
 
 /// What a person sees and does about their own keys.
 pub const person_keys = person_keys.operations
+
+/// One request on the way to a server or its provider.
+pub type Web =
+  ports.Web
+
+/// The sign-in of an administrator at a server of which only the address is
+/// known.
+pub const server_sign_in = server_sign_in.operations
 
 /// A change of the secret of the vault.
 pub const rotation = rotation.operations

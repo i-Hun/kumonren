@@ -20,7 +20,12 @@ import mattermost.{type Channel, type Post}
 pub const overlap_ms = 1000
 
 /// One pass over all direct channels. A channel that fails holds up no other.
-pub fn read(context: Context, bot: Mattermost) -> Nil {
+/// It ends when the pass is no longer `still_mine`.
+pub fn read(
+  context: Context,
+  bot: Mattermost,
+  still_mine: fn() -> Bool,
+) -> Nil {
   let found = {
     use floor <- result.try(
       mattermost.floor(bot.store) |> log.failed("the floor"),
@@ -38,7 +43,8 @@ pub fn read(context: Context, bot: Mattermost) -> Nil {
     use channel <- list.each(channels)
     case channel.kind, mattermost.partner(channel.name, bot: id) {
       "D", Ok(account) -> {
-        let _ = read_channel(context, bot, channel, account, floor - overlap_ms)
+        let oldest = floor - overlap_ms
+        let _ = read_channel(context, bot, channel, account, oldest, still_mine)
         Nil
       }
       _, _ -> Nil
@@ -53,6 +59,7 @@ fn read_channel(
   channel: Channel,
   account: String,
   oldest: Int,
+  still_mine: fn() -> Bool,
 ) -> Result(Nil, log.Postponed) {
   use cursor <- result.try(
     mattermost.cursor(bot.store, channel.id) |> log.failed("the cursor"),
@@ -85,7 +92,10 @@ fn read_channel(
         None -> posts
       }
       use _ <- result.try(
-        list.try_each(ordered, handle(context, bot, channel, _)),
+        list.try_each(ordered, fn(post) {
+          use <- bool.guard(!still_mine(), Error(log.Waiting))
+          handle(context, bot, channel, post)
+        }),
       )
       let read =
         list.fold(posts, channel.last_post_at, fn(latest, post) {
