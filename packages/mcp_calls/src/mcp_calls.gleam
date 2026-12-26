@@ -161,6 +161,14 @@ pub fn server_not_read_to_string(problem: ServerNotRead) -> String {
   }
 }
 
+/// Whether the server turned away whoever asked: it wants a key, or another one.
+pub fn wants_a_key(problem: ServerNotRead) -> Bool {
+  case problem {
+    ServerFailed(refusal) -> read_server.wants_a_key(refusal)
+    AddressMayHoldKey | KeyNotVisible -> False
+  }
+}
+
 /// Asks a server for its tools and writes the text that would offer them, which
 /// a person reads and then publishes. A tool asks a person each time unless the
 /// server says that it only reads, and alone when it says that it destroys. `key`

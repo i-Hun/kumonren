@@ -2,14 +2,21 @@
 //// that a key goes in and never comes out.
 
 import audit
+import gleam/dynamic/decode
 import gleam/http.{Delete, Get, Post, Put}
+import gleam/http/request.{Request}
+import gleam/http/response
 import gleam/json
 import gleam/list
+import gleam/option.{Some}
+import gleam/result
 import gleam/string
+import gleam/uri
 import hub/action_log_support
 import hub/api_session_support.{type Browser}
 import hub/company_people
 import hub/context.{type Context}
+import hub/mcp/sign_in_stand_in
 import hub/mcp/tools_support.{Works}
 import hub/router
 import wisp
@@ -65,6 +72,67 @@ pub fn a_key_is_kept_and_never_given_back_test() -> Nil {
   assert publish(json.null()) == #(200, "{\"version\":1,\"new_version\":false}")
   assert publish(json.array([], json.string))
     == #(422, "{\"error\":\"invalid_teams\"}")
+}
+
+pub fn a_server_is_connected_from_its_address_alone_test() -> Nil {
+  use hub <- tools_support.hub(Works)
+  let #(context, admin, id) =
+    api_session_support.company(hub.context, "Ada Admin")
+  use <- company_people.appointed(hub.db, id)
+  let #(context, url) = sign_in_stand_in.at(context)
+  let name = hub.server <> "-found"
+  let post = fn(cookie, path, body) {
+    api_session_support.ask(admin, Post, path)
+    |> api_session_support.with_cookie(cookie)
+    |> api_session_support.with_key(admin.form_key)
+    |> simulate.json_body(json.object(body))
+    |> router.handle(context)
+  }
+  let began =
+    post(admin.cookie, "/api/v1/mcp-server-drafts", [
+      #("name", json.string(name)),
+      #("url", json.string(url)),
+    ])
+  assert began.status == 200
+  let assert Ok(address) =
+    json.parse(simulate.read_body(began), decode.at(["sign_in"], decode.string))
+  let assert Ok(#("https://login.example/authorize", query)) =
+    string.split_once(address, "?")
+  let assert Ok(fields) = uri.parse_query(query)
+  let assert Ok(state) = list.key_find(fields, "state")
+  let cookie = sign_in_stand_in.cookies(admin.cookie, began)
+  // The provider sends the browser back.
+  let back =
+    api_session_support.ask(admin, Get, "/connections/callback/" <> name)
+    |> api_session_support.with_cookie(cookie)
+    |> fn(request) {
+      Request(
+        ..request,
+        query: Some(uri.query_to_string([#("state", state), #("code", "c")])),
+      )
+    }
+    |> router.handle(context)
+  assert response.get_header(back, "location")
+    == Ok("/app/mcp-servers?sign_in=done")
+  let cookie = sign_in_stand_in.cookies(cookie, back)
+  let read = post(cookie, "/api/v1/mcp-server-drafts/signed-in", [])
+  let body = simulate.read_body(read)
+  assert read.status == 200 as body
+  let assert Ok(text) = json.parse(body, decode.at(["text"], decode.string))
+  assert string.contains(text, "\"client_id\":\"made-for-us\"")
+  assert string.contains(text, "\"name\":\"find\"")
+  // The key read the tools and went nowhere else.
+  assert !string.contains(body, sign_in_stand_in.key)
+  let assert Some(mcp) = context.mcp
+  assert mcp.keys.connected(id)
+    |> result.map(list.filter(_, fn(one) { one.0 == name }))
+    == Ok([])
+  let #(published, _) =
+    send(context, admin, Put, "/api/v1/mcp-servers/" <> name, [
+      #("text", json.string(text)),
+      #("teams", json.null()),
+    ])
+  assert published == 200
 }
 
 pub fn whoever_is_no_administrator_sees_and_changes_nothing_test() -> Nil {
