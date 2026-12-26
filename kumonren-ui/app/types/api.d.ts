@@ -4447,7 +4447,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Ask a server for its tools and get the text that would offer them. Nothing is kept, the key of this request neither. */
+        /** Ask a server for its tools and get the text that would offer them. Nothing is kept, the key of this request neither. A server that wants each person to sign in is found from its address: the hub registers itself at its provider and answers with the address where the administrator signs in. */
         post: {
             parameters: {
                 query?: never;
@@ -4459,6 +4459,8 @@ export interface paths {
                 content: {
                     "application/json": {
                         url: string;
+                        /** @description The name that the server will have. With it, and without a key, a sign-in can be set up: the way back from the provider is an address of this name. */
+                        name?: string;
                         /** @description The header of a key that the server wants to be read. */
                         header?: string;
                         value?: string;
@@ -4466,14 +4468,15 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description The text to change and to publish. Characters that nobody sees are written out as their numbers. */
+                /** @description text: to change and to publish; characters that nobody sees are written out as their numbers. Or sign_in: the address where this browser signs in before the tools can be read. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
                         "application/json": {
-                            text: string;
+                            text?: string;
+                            sign_in?: string;
                         };
                     };
                 };
@@ -4515,6 +4518,89 @@ export interface paths {
                             /** @enum {string} */
                             error: "invalid_body" | "invalid_header" | "server_not_read";
                             problem?: string;
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcp-server-drafts/signed-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The tools of the server at whose provider this browser has just signed in, once. The key that the provider gave reads them and is not kept. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The server and the text to change and to publish, with how each person signs in. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            name: string;
+                            url: string;
+                            text: string;
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden: the caller is not an administrator. invalid_form_key: with the session cookie, a wrong form key. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden" | "invalid_form_key";
+                        };
+                    };
+                };
+                /** @description mcp_off: the installation has no MCP servers. no_sign_in: this browser brought no sign-in back, or it is over. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "mcp_off" | "no_sign_in";
+                        };
+                    };
+                };
+                /** @description server_not_read carries what is wrong in problem. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "server_not_read";
+                            problem: string;
                         };
                     };
                 };

@@ -7,6 +7,7 @@ import http.client
 import json
 import sys
 import time
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -210,6 +211,100 @@ def one_sign_in(stack, sign_in, end_sessions):
     print("ok: a key that ended with its session comes back with the next sign-in")
 
 
+def keycloak(stack, method, path, body=None, token=None):
+    """A request to Keycloak as its operator, without a certificate check of a browser."""
+    connection = stack.connect("keycloak.test")
+    headers = {"host": KEYCLOAK.removeprefix("https://")}
+    if token:
+        headers |= {"authorization": f"Bearer {token}", "content-type": "application/json"}
+    else:
+        headers |= {"content-type": "application/x-www-form-urlencoded"}
+    try:
+        connection.request(method, path, body, headers)
+        reply = connection.getresponse()
+        text = reply.read().decode()
+        check(reply.status < 300, f"{method} {path} at Keycloak: {reply.status} {text}")
+        return json.loads(text) if text else None
+    finally:
+        connection.close()
+
+
+def let_clients_register(stack):
+    """What an operator of Keycloak allows for a client to register by itself, and
+    nobody to be asked about it."""
+    token = keycloak(stack, "POST", "/realms/master/protocol/openid-connect/token",
+                     urllib.parse.urlencode({
+                         "grant_type": "password", "client_id": "admin-cli", "username": "admin",
+                         "password": stack.settings["SCENARIO_ADMIN_PASSWORD"]}))["access_token"]
+    kind = "org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy"
+    for one in keycloak(stack, "GET", f"/admin/realms/acme/components?type={kind}", token=token):
+        if one.get("subType") == "anonymous" and one["providerId"] in (
+                "trusted-hosts", "consent-required"):
+            keycloak(stack, "DELETE", f"/admin/realms/acme/components/{one['id']}", token=token)
+
+
+def guarded():
+    """A server at `/found` that turns away whoever brings no token and says whose
+    provider gives one."""
+    url = f"{servers.HOST}/found"
+    about = f"{servers.HOST}/.well-known/oauth-protected-resource/found"
+    signed_in = {"authorization": {"matches": "Bearer .+"}}
+    tool = {"name": "find", "description": "Finds customers", "inputSchema": {"type": "object"}}
+    listed = servers.result({"tools": [tool], "resultType": "complete", "ttlMs": 0,
+                             "cacheScope": "private"})
+    discovered = servers.result({
+        "supportedVersions": [servers.NEW], "resultType": "complete", "ttlMs": 0,
+        "cacheScope": "private", "capabilities": {"tools": {}},
+        "serverInfo": {"name": "found", "version": "1"}})
+    answers = [servers.stub("found", "tools/list", listed),
+               servers.stub("found", "server/discover", discovered),
+               servers.stub("found", "tools/call", servers.worked("find"), "find")]
+    for answer in answers:
+        answer["request"]["headers"] = signed_in
+    return answers + [
+        {"priority": 9, "request": {"method": "POST", "urlPath": "/found"}, "response": {
+            "status": 401,
+            "headers": {"www-authenticate": f'Bearer resource_metadata="{about}"'}}},
+        {"request": {"method": "GET", "urlPath": urllib.parse.urlsplit(about).path},
+         "response": {"status": 200, "headers": {"content-type": "application/json"},
+                      "body": json.dumps({"resource": url, "authorization_servers": [
+                          f"{KEYCLOAK}/realms/acme"]})}},
+    ]
+
+
+def from_the_address_alone(stack, admin, ada):
+    """The administrator gives a name and an address; nobody writes a client."""
+    let_clients_register(stack)
+    same(ask("POST", "/__admin/mappings/import", {"mappings": guarded()})[0], 200,
+         "the guarded server")
+    loads = lambda: stack.compose("logs", "--no-log-prefix", "mcp-gateway").count(
+        "loaded config from")
+    address = admin.api("POST", "mcp-server-drafts",
+                        {"name": "found", "url": f"{servers.HOST}/found"})["sign_in"]
+    back = admin.browser.pass_keycloak(address, admin.name, "")
+    same(admin.ends(back), "/app/mcp-servers?sign_in=done", "the way back of the administrator")
+    read = admin.api("POST", "mcp-server-drafts/signed-in")
+    text = json.loads(read["text"])
+    same([tool["name"] for tool in text["tools"]], ["find"], "the tools of the server")
+    check(text["key"]["client_id"] not in ("", "mcp"), "a client that the hub registered")
+    check("offline_access" in text["key"]["scope"], "a token that can be renewed")
+    before = loads()
+    admin.api("PUT", "mcp-servers/found", {"text": read["text"], "teams": None})
+    stack.until(lambda: loads() > before, "new configuration with found")
+
+    ada.connect("found")
+    owners()
+    turn = Turn(stack, ada)
+    same(turn.call("found", "first"), "find worked", "a call of the found server")
+    [(_, first)] = owners()
+    stack.sql("update mcp_hub.person_key set expires_at = now() where server = 'found'")
+    same(turn.call("found", "second"), "find worked", "a call with an old key")
+    [(_, second)] = owners()
+    check(second != first, "the key did not renew itself")
+    turn.end()
+    print("ok: a server connects from its address, and its token renews itself")
+
+
 def scenario(stack, ada_browser, bob_browser, eve_signs_in, end_sessions):
     ada, bob = Person(ada_browser, "ada"), Person(bob_browser, "bob")
     publish(stack, bob)
@@ -243,3 +338,4 @@ def scenario(stack, ada_browser, bob_browser, eve_signs_in, end_sessions):
     print("ok: a key that was taken back is gone, and the other one works")
 
     one_sign_in(stack, eve_signs_in, end_sessions)
+    from_the_address_alone(stack, bob, ada)

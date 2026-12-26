@@ -1,4 +1,5 @@
-//// The token endpoint of a provider, over HTTP (RFC 6749).
+//// A provider over HTTP: its token endpoint (RFC 6749), and what it says about
+//// itself.
 
 import ffi
 import gleam/bit_array
@@ -7,6 +8,7 @@ import gleam/dynamic/decode
 import gleam/int
 import gleam/json
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleam/uri
@@ -33,6 +35,39 @@ pub fn ask(
     )
   case reply {
     Ok(#(status, _, body)) -> read(status, body)
+    Error(ffi.HttpTls) -> Error(ports.ProviderBroken("TLS was refused"))
+    Error(ffi.HttpTimeout)
+    | Error(ffi.HttpUnreachable)
+    | Error(ffi.HttpBroken) -> Error(ports.ProviderSilent)
+  }
+}
+
+/// `ports.Web` over HTTP.
+pub fn web(
+  url: String,
+  body: Option(String),
+) -> Result(#(Int, List(#(String, String)), BitArray), ports.ProviderError) {
+  let headers = [
+    #("accept", "application/json, text/event-stream"),
+    #("connection", "close"),
+  ]
+  let reply = case body {
+    None -> ffi.http_request(ffi.HttpGet, url:, headers:, timeout_ms:)
+    Some(body) ->
+      ffi.http_post(
+        url:,
+        headers:,
+        content_type: "application/json",
+        body: <<body:utf8>>,
+        timeout_ms:,
+      )
+  }
+  case reply {
+    Ok(#(status, headers, body)) ->
+      case bit_array.byte_size(body) > reply_limit {
+        True -> Error(ports.ProviderBroken("a long answer"))
+        False -> Ok(#(status, headers, body))
+      }
     Error(ffi.HttpTls) -> Error(ports.ProviderBroken("TLS was refused"))
     Error(ffi.HttpTimeout)
     | Error(ffi.HttpUnreachable)
