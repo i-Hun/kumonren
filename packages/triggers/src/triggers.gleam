@@ -360,11 +360,14 @@ pub fn bind(
   runs.bind(db, run.trigger_id, run.slot, session_id, message)
 }
 
-/// The messages of runs with a script in this session, each with its script.
+/// The request key of one run, also on a repeated send.
+pub const message_key = runs.message_key
+
+/// Each run's request (key and text) with its script.
 pub fn scripts(
   db: pog.Connection,
   session_id: String,
-) -> Result(List(#(String, String)), storage.Failure) {
+) -> Result(List(#(#(String, String), String)), storage.Failure) {
   runs.scripts(db, session_id)
 }
 

@@ -165,8 +165,7 @@ fn send(context: Context, waiting: Waiting) -> Result(String, Stays) {
       triggers.bind(context.db, waiting, session_id:, message:)
       |> result.replace_error(Later)
   })
-  let key =
-    "trigger-" <> waiting.trigger_id <> "-" <> int.to_string(waiting.slot)
+  let key = triggers.message_key(waiting.trigger_id, waiting.slot)
   case context.accept_message(session_id, key, message, sandbox_name) {
     Ok(sessions.Accepted(_)) -> Ok(name)
     Ok(sessions.Replayed(sequence)) -> {

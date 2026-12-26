@@ -45,9 +45,9 @@ pub fn step(run: Run) -> Result(Nil, Problem) {
 
 /// The first cycle is the turn that the start of the card opened.
 fn adopt(run: Run, entries: List(sessions.Entry)) -> Result(Nil, Problem) {
-  case entries {
-    [first, ..] if first.correction == Some(sessions.Cancelled) -> cancelled(run)
-    [first, ..] -> {
+  case shared.opening(entries) {
+    Some(first) if first.correction == Some(sessions.Cancelled) -> cancelled(run)
+    Some(first) -> {
       let goals = shared.goals(run.board.context)
       let key = task_goals.Key(run.task.task_id, run.origin, 1)
       use _ <- result.try(
@@ -56,7 +56,7 @@ fn adopt(run: Run, entries: List(sessions.Entry)) -> Result(Nil, Problem) {
       task_goals.sent(goals, key, first.sequence, replaces: None)
       |> shared.refusable
     }
-    [] -> overdue(run, None)
+    None -> overdue(run, None)
   }
 }
 

@@ -130,10 +130,10 @@ fn open(
   let refuse = fn() { abandon(board, person_id, task.task_id, revision) }
   // Looked at first, so that nothing is sent into a conversation that is used.
   use before <- result.try(shared.entries(board.context, session_id))
-  let used = case before {
-    [first, ..] ->
+  let used = case shared.opening(before) {
+    Some(first) ->
       first.correction == Some(sessions.Cancelled) || first.text != text
-    [] -> False
+    None -> False
   }
   use <- bool.lazy_guard(used, refuse)
   // Before the message: the engine may claim its turn at once.
@@ -164,11 +164,11 @@ fn open(
     None -> Ok(Nil)
   })
   use after <- result.try(shared.entries(board.context, session_id))
-  let overtaken = case after {
-    [first, ..] ->
+  let overtaken = case shared.opening(after) {
+    Some(first) ->
       first.correction == Some(sessions.Cancelled)
       || first.sequence != receipt.sequence
-    [] -> False
+    None -> False
   }
   use <- bool.lazy_guard(overtaken, fn() {
     let refused = refuse()
