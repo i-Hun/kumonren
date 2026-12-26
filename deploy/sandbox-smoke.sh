@@ -197,7 +197,9 @@ extra
 
 allow "pypi.org,files.pythonhosted.org,$INSIDE"
 expect "start with hosts on the list" ' 204' "$(start "$one")"
-expect "a host on the list" 200 "$(out "curl -sS -m 20 -o /dev/null -w '%{http_code}' https://pypi.org/simple/six/")"
+# The host is on the public internet: one lost answer is no failure of the list.
+expect "a host on the list" 200 \
+  "$(out "curl -s -m 8 --retry 2 -o /dev/null -w '%{http_code}%{errormsg}' https://pypi.org/simple/six/")"
 expect "a package of Python" yes "$(run "$one" 120 'cd /tmp && python3 -m venv v &&
   v/bin/pip download --quiet --no-deps --no-cache-dir six && ls six-*.whl >/dev/null && echo yes' |
   sed 's/ 200$//' | jq -r .output | grep . | tail -1)"
