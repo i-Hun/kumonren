@@ -53,7 +53,7 @@ fn world(idle_ms idle_ms: Int) -> World {
       ..support.failing(ports.Refused("not in this test")),
       state: fn(_) { Ok(domain.Running) },
       awake: fn() { Ok([name()]) },
-      start: fn(_) { Ok(Nil) },
+      start: fn(_, _) { Ok(Nil) },
       stop: fn(_) {
         let stop = process.new_subject()
         process.send(stops, stop)
@@ -78,7 +78,7 @@ fn world(idle_ms idle_ms: Int) -> World {
   let driver = watch.counted(counter, driver)
   // Without a start a command of an earlier launcher might still run, and
   // without a command the start might go on.
-  let assert Ok(Nil) = driver.start(name())
+  let assert Ok(Nil) = driver.start(name(), support.nothing())
   assert driver.run(name(), command("first", ms: 1)) == done()
   assert process.receive(commands, 0) == Ok("first")
   World(driver:, stops:, commands:, reports:)
@@ -135,7 +135,14 @@ pub fn a_start_waits_for_the_end_of_a_stop_test() -> Nil {
   let assert Ok(stop) = process.receive(world.stops, 1000)
   let started = process.new_subject()
   process.spawn(fn() {
-    let outcome = start_sandbox.handle(world.driver, "a-1", None, looks: 1000)
+    let outcome =
+      start_sandbox.handle(
+        world.driver,
+        "a-1",
+        None,
+        support.nothing(),
+        looks: 1000,
+      )
     process.send(started, outcome)
   })
   assert process.receive(started, 50) == Error(Nil)

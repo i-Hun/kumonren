@@ -14,9 +14,10 @@ import gleam/string
 import skill_hub/agent
 import skill_hub/bundle
 import skill_hub/domain.{
-  type Agent, type Card, type File, type Finding, type Problem, BadPath,
-  BesideAgent, EmptyFile, Finding, FormatNotAllowed, HiddenCharacter,
-  NoInstructions, NotASkill, OtherName, PathTaken, Script, TooManyFiles,
+  type Agent, type Card, type File, type Finding, type Offered, type Problem,
+  BadPath, BesideAgent, EmptyFile, Finding, FormatNotAllowed, HiddenCharacter,
+  ImageUnknown, NoInstructions, NotASkill, OtherName, PathTaken, Script,
+  SizeUnknown, TooManyFiles,
 }
 import skill_hub/front_matter
 
@@ -62,12 +63,47 @@ pub fn agent_of(files: List(File)) -> Option(Agent) {
   }
 }
 
-/// `name` is the name of the record.
-pub fn text(name: String, text: String) -> Result(Card, List(Finding)) {
+/// `name` is the name of the record. An agent may name only an image and a
+/// size that are `offered`.
+pub fn text(
+  name: String,
+  text: String,
+  offered: Offered,
+) -> Result(Card, List(Finding)) {
   case bundle.decode(text) {
-    Ok(files) -> all(name, files)
+    Ok(files) -> {
+      let unknown = not_offered(files, offered)
+      case all(name, files), unknown {
+        Ok(card), [] -> Ok(card)
+        Ok(_), _ -> Error(unknown)
+        Error(findings), _ -> Error(list.append(findings, unknown))
+      }
+    }
     Error(bundle.NotABundle(_)) | Error(bundle.OtherFormat(_)) ->
       Error([Finding("", NotASkill)])
+  }
+}
+
+/// Nothing for a skill, or for a file that is no agent for another reason.
+fn not_offered(files: List(File), offered: Offered) -> List(Finding) {
+  case agent_of(files) {
+    None -> []
+    Some(agent) -> {
+      let unknown = fn(name, known, problem) {
+        case name {
+          Some(name) ->
+            case list.contains(known, name) {
+              True -> []
+              False -> [Finding(agent_file, problem(name))]
+            }
+          None -> []
+        }
+      }
+      list.append(
+        unknown(agent.image, offered.images, ImageUnknown),
+        unknown(agent.size, offered.sizes, SizeUnknown),
+      )
+    }
   }
 }
 

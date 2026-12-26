@@ -7,6 +7,7 @@ import gleam/result
 import gleam/string
 import gleam/uri
 import metrics
+import offers
 import sandbox
 
 /// The settings of the launcher.
@@ -19,6 +20,8 @@ pub type Config {
     image: String,
     memory_mb: Int,
     cpus: Int,
+    /// What an operation may name in place of those three.
+    offered: offers.Catalog,
     /// A sandbox that nobody has used for so long stops. Its disk stays.
     idle_seconds: Int,
     bind: String,
@@ -145,6 +148,13 @@ pub fn read(get: fn(String) -> Option(String)) -> Result(Config, ConfigError) {
   use image <- result.try(required("SANDBOX_IMAGE"))
   use memory_mb <- result.try(number("SANDBOX_MEMORY_MB", 1024))
   use cpus <- result.try(number("SANDBOX_CPUS", 1))
+  use offered <- result.try(
+    offers.read(
+      get("SANDBOX_IMAGES") |> option.unwrap(""),
+      get("SANDBOX_SIZES") |> option.unwrap(""),
+    )
+    |> result.map_error(fn(bad) { Invalid(offers.variable(bad)) }),
+  )
   use idle_seconds <- result.try(number("SANDBOX_IDLE_SECONDS", 1800))
   use port <- result.try(number("PORT", 4100))
   use metrics_port <- result.map(
@@ -160,6 +170,7 @@ pub fn read(get: fn(String) -> Option(String)) -> Result(Config, ConfigError) {
     image:,
     memory_mb:,
     cpus:,
+    offered:,
     idle_seconds:,
     bind:,
     port:,

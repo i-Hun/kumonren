@@ -6,8 +6,7 @@
 //// `read_skill` gives only texts that passed it. A skill is data: nothing here
 //// runs any part of it, and it gives no right.
 ////
-//// An agent that people write is kept in the same way: a text with `AGENT.md`
-//// in place of `SKILL.md`. Every step below is the same for both.
+//// An agent that people write is kept the same way, with `AGENT.md` for `SKILL.md`.
 ////
 //// `scopes` are the scopes in which the person may take this step, as in the
 //// registry. History and labels of a skill are read and moved through the
@@ -57,9 +56,8 @@ pub type File {
   File(path: String, text: String)
 }
 
-/// Something that keeps a text from being a skill. `file` is empty when it is
-/// about the skill as a whole. `code` is one of the names in
-/// `domain.describe`, `detail` the field, character or limit that it is about.
+/// What keeps a text from being a skill. `file` is empty when it is about the
+/// whole. `code` is a name in `domain.describe`, `detail` the field or limit.
 pub type Finding {
   Finding(file: String, code: String, detail: String)
 }
@@ -149,10 +147,14 @@ pub type Refusal {
 pub type Store =
   ports.Store(registry.Refusal)
 
-/// Skills in the registry of the same database, with their sharing and
-/// proposals.
+/// Skills in the registry of the same database, with sharing and proposals.
 pub fn postgres(db: pog.Connection) -> Store {
   adapters.postgres(db)
+}
+
+/// Lets agents ask for these images and sizes. Without it they can ask for none.
+pub fn offering(store: Store, names: #(List(String), List(String))) -> Store {
+  ports.Store(..store, offered: domain.Offered(names.0, names.1))
 }
 
 /// Starts the next version or changes the draft, by the rules of

@@ -41,6 +41,7 @@ rights = { path = "../../packages/rights" }
 pog = ">= 4.1.0 and < 5.0.0"
 questions = { path = "../../packages/questions" }
 registry = { path = "../../packages/registry" }
+offers = { path = "../../packages/offers" }
 sessions = { path = "../../packages/sessions" }
 simplifile = ">= 2.7.0 and < 3.0.0"
 skill_hub = { path = "../../packages/skill_hub" }

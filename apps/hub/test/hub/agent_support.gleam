@@ -21,6 +21,19 @@ pub fn publish(
   instructions: String,
 ) -> Nil {
   let store = skill_hub.postgres(db)
+  publish_in(store, db, scope, name, version, named, instructions)
+}
+
+/// The same in a store that offers images and sizes.
+pub fn publish_in(
+  store: skill_hub.Store,
+  db: pog.Connection,
+  scope: String,
+  name: String,
+  version: Int,
+  named: String,
+  instructions: String,
+) -> Nil {
   let text =
     "---\nname: "
     <> name

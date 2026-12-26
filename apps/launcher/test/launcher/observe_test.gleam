@@ -1,8 +1,8 @@
 import gleam/http
-import gleam/option.{None}
 import gleam/otp/static_supervisor as supervisor
 import gleam/string
 import launcher/observe
+import launcher/operation
 import launcher/router.{type Context, Context}
 import metrics
 import sandbox.{type Refusal}
@@ -43,9 +43,9 @@ pub fn only_faults_of_the_installation_are_counted_test() -> Nil {
     |> supervisor.start
   let broken =
     observe.counted(context(sandbox.Unavailable("secret-name")), tally)
-  let assert Error(_) = broken.start("secret-name", None)
-  let assert Error(_) = broken.start("secret-name", None)
-  let assert Error(_) = broken.run("secret-name", "ls", 1, None)
+  let assert Error(_) = broken.start("secret-name", operation.anything())
+  let assert Error(_) = broken.start("secret-name", operation.anything())
+  let assert Error(_) = broken.run("secret-name", "ls", 1, operation.anything())
   let refused = observe.counted(context(sandbox.InvalidName), tally)
   let assert Error(_) = refused.stop("?")
   let text = metrics.render(observe.families(Ok(2), metrics.read(tally)))

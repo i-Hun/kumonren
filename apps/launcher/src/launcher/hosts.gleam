@@ -134,6 +134,48 @@ pub fn start_with(
   with(book, name, allowed, busy:, give: start, work: fn() { Ok(Nil) })
 }
 
+/// `with` for a sandbox that must fit what the operation asks for. `fits` is
+/// asked before the operation enters the book, so a refused one changes no
+/// hosts, and again in its turn, for a sandbox that was made meanwhile.
+pub fn with_fitting(
+  book: Book,
+  name: String,
+  allowed: Allowed,
+  busy busy: error,
+  fits fits: fn() -> Result(Nil, error),
+  give give: fn(Allowed) -> Result(Nil, error),
+  work work: fn() -> Result(value, error),
+) -> Result(value, error) {
+  use _ <- result.try(fits())
+  let give = fn(in_force) {
+    use _ <- result.try(fits())
+    give(in_force)
+  }
+  with(book, name, allowed, busy:, give:, work:)
+}
+
+/// `start_with` with the same look before it. A sandbox that the start replaces
+/// need not fit; `start` itself checks one that appears meanwhile.
+pub fn start_fitting(
+  book: Book,
+  name: String,
+  allowed: Allowed,
+  busy busy: error,
+  fits fits: fn() -> Result(Nil, error),
+  replaced replaced: fn() -> Bool,
+  start start: fn(Allowed) -> Result(Nil, error),
+) -> Result(Nil, error) {
+  use _ <- result.try(case fits() {
+    Ok(Nil) -> Ok(Nil)
+    Error(refusal) ->
+      case replaced() {
+        True -> Ok(Nil)
+        False -> Error(refusal)
+      }
+  })
+  start_with(book, name, allowed, busy:, start:)
+}
+
 /// What a sandbox may reach now. An error for one that no operation has named.
 pub fn current(book: Book, name: String) -> Result(Allowed, NoList) {
   process.call(inbox(book), answer_ms, Current(name, _))

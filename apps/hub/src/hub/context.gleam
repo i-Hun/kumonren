@@ -13,6 +13,7 @@ import hub/config.{type Config}
 import hub/directory_sync
 import hub/gateway.{type Gateway}
 import hub/key_owner
+import hub/launcher_setting
 import hub/mattermost/chat
 import hub/mattermost/settings as mattermost_settings
 import hub/mattermost/teams_bot
@@ -64,7 +65,12 @@ pub type AcceptWithChoice =
 pub type Sandbox {
   /// `name_of` gives the name of the sandbox of a person, `key` the key that
   /// opens the sandbox of this name and no other.
-  Sandbox(url: String, name_of: fn(String) -> String, key: fn(String) -> String)
+  Sandbox(
+    url: String,
+    name_of: fn(String) -> String,
+    key: fn(String) -> String,
+    offered: launcher_setting.Offered,
+  )
 }
 
 /// The chat bot; `api.surface` says of which chat.
@@ -303,6 +309,7 @@ pub fn build(
         url: launcher.url,
         name_of: fn(person_id) { person_id },
         key: identity.sandbox_key(secret: launcher.token, name: _),
+        offered: launcher.offered,
       )
     }),
     turn_cost: fn(turn_id) { usage.turn_cost(db, turn_id:) },

@@ -96,3 +96,13 @@ annotations:
   resources:
     {{- toYaml .Values.migrate.resources | nindent 4 }}
 {{- end }}
+
+{{/* The launcher runs what these lists name, and the hub checks agent files. */}}
+{{- define "kumonren.offered" -}}
+{{- $images := list -}}
+{{- range $name, $image := .Values.launcher.sandbox.images }}{{ $images = append $images (printf "%s=%s" $name $image) }}{{ end -}}
+{{- $sizes := list -}}
+{{- range $name, $size := .Values.launcher.sandbox.sizes }}{{ $sizes = append $sizes (printf "%s=%d:%d" $name (int $size.cpus) (int $size.memoryMb)) }}{{ end -}}
+- {name: SANDBOX_IMAGES, value: {{ join "," $images | quote }}}
+- {name: SANDBOX_SIZES, value: {{ join "," $sizes | quote }}}
+{{- end -}}
