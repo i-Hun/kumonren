@@ -40,6 +40,27 @@ on conflict (id) do nothing;
   |> pog.execute(db)
 }
 
+/// Count the attempt even if the launcher or the permission check fails.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn check_wake(
+  db: pog.Connection,
+  id: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Count the attempt even if the launcher or the permission check fails.
+update triggers.wake set checked_at = clock_timestamp()
+where id = $1 and ended_at is null;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `count_wakes` query
 /// defined in `./src/triggers/wake/sql/count_wakes.sql`.
 ///
@@ -187,6 +208,39 @@ from pg_advisory_xact_lock(hashtextextended('triggers.wake.person/' || $1::text,
   |> pog.execute(db)
 }
 
+/// A row you get from running the `open_for_delivery` query
+/// defined in `./src/triggers/wake/sql/open_for_delivery.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type OpenForDeliveryRow {
+  OpenForDeliveryRow(id: String)
+}
+
+/// Stop or erasure may have intervened while the hub checked permission.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn open_for_delivery(
+  db: pog.Connection,
+  id: String,
+) -> Result(pog.Returned(OpenForDeliveryRow), pog.QueryError) {
+  let decoder = {
+    use id <- decode.field(0, decode.string)
+    decode.success(OpenForDeliveryRow(id:))
+  }
+
+  "-- Stop or erasure may have intervened while the hub checked permission.
+select id from triggers.wake where id = $1 and ended_at is null;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `open_wakes` query
 /// defined in `./src/triggers/wake/sql/open_wakes.sql`.
 ///
@@ -240,7 +294,7 @@ select id, person_id, session_id, sandbox_name, process, line, message,
   floor(extract(epoch from clock_timestamp() - created_at))::bigint as age_seconds
 from triggers.wake
 where ended_at is null
-order by wake.created_at, id
+order by checked_at nulls first, created_at, id
 limit 200;
 "
   |> pog.query

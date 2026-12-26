@@ -12,7 +12,9 @@ Only the person's own agent on their main sandbox can ask. Turns paid by an API 
 
 PostgreSQL keeps the wake and then its first message. The turn and tool call identify the wake. Every delivery uses the same request key and text, even after a restart or a lost reply.
 
-When a person successfully stops a turn, the hub ends all open wakes in that conversation and discards their pending messages. A stopped sandbox must not undo Stop. Restoring a backup ends all open wakes so none can start work on its own.
+When a person stops a turn through the web, MCP or chat, the hub ends all open wakes in that conversation and discards their pending messages. A wake left by a finished turn has no separate cancel action. Restoring a backup ends all open wakes so none can start work on its own.
+
+After checking permission, the hub checks that the wake is still open immediately before sending. This check and inbox acceptance are separate: Stop can still race with acceptance in that gap. A wake cannot create a conversation if erasure removed it. Once accepted into a running turn's inbox, the message survives Stop like any other [unread message](../CODE.md#database).
 
 Only the launcher token can call `POST /v1/sandboxes/{name}/looks`. It runs a command without starting a stopped sandbox or changing hosts. An ordinary administrator command could give a running process the operator's full host list instead of the narrower list of its agent. A look counts as activity but does not consume output.
 
@@ -22,5 +24,5 @@ Only the launcher token can call `POST /v1/sandboxes/{name}/looks`. It runs a co
 
 ## Consequences
 - At most 8 open wakes per person and 20 per conversation in 24 hours, including those already sent. This bounds chains of turns that wake each other.
-- The hub looks sequentially, oldest first, at most 200 per pass, about three seconds between passes. A watch gives up after 24 hours. Slow looks delay the rest.
+- The hub checks up to 200 wakes per pass, with about three seconds between passes. Unchecked wakes come first, then the least recently checked, even after a failed look. A watch expires after 24 hours. Looks are sequential, so a hung sandbox delays the others.
 - Only the two kept output segments are searched. A burst can displace a match before the next look.

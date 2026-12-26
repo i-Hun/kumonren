@@ -65,7 +65,7 @@ fn stored(query: Result(a, pog.QueryError)) -> Result(a, Trouble) {
   result.map_error(query, fn(error) { NotStored(storage.failure(error)) })
 }
 
-/// The oldest 200 wakes that need watching or delivery.
+/// Up to 200 open wakes, unchecked first, then least recently checked.
 pub fn open(db: pog.Connection) -> Result(List(Wake), storage.Failure) {
   use found <- result.map(
     sql.open_wakes(db) |> result.map_error(storage.failure),
@@ -81,6 +81,25 @@ pub fn open(db: pog.Connection) -> Result(List(Wake), storage.Failure) {
     message: row.message,
     age_seconds: row.age_seconds,
   )
+}
+
+/// Mark an attempt before even a slow or failed look. False means it ended.
+pub fn check(db: pog.Connection, id: String) -> Result(Bool, storage.Failure) {
+  use checked <- result.map(
+    sql.check_wake(db, id) |> result.map_error(storage.failure),
+  )
+  checked.count > 0
+}
+
+/// Check again just before delivery, after any external permission check.
+pub fn open_for_delivery(
+  db: pog.Connection,
+  id: String,
+) -> Result(Bool, storage.Failure) {
+  use found <- result.map(
+    sql.open_for_delivery(db, id) |> result.map_error(storage.failure),
+  )
+  found.count > 0
 }
 
 /// Keep the first message across retries. None means there is nothing to send.

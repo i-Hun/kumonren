@@ -13,6 +13,7 @@ import hub/conversation_activity
 import hub/file_api
 import hub/mcp/free_call
 import hub/message_intake
+import hub/person_stop
 import hub/question_api
 import hub/reply
 import hub/steps.{type Trace}
@@ -24,7 +25,6 @@ import questions
 import session_activity
 import sessions
 import storage
-import trigger_wakes
 import usage
 import wisp.{type Request, type Response}
 
@@ -75,14 +75,14 @@ pub fn accept(
   model: Option(String),
 ) -> Response {
   use choose <- written_agent.choose(context, session_id, agent)
-  let selection = case model, context.additional_models {
-    None, [] -> message_intake.Operator
-    _, _ -> message_intake.Interactive(model)
-  }
-  let accepted = case selection, choose {
-    message_intake.Operator, None ->
+  let accepted = case model, context.additional_models, choose {
+    None, [], None ->
       context.accept_message(session_id, request_key, text, sandbox_name)
-    message_intake.Operator, Some(_) | message_intake.Interactive(_), _ ->
+    _, _, _ -> {
+      let selection = case model, context.additional_models {
+        None, [] -> message_intake.Operator
+        _, _ -> message_intake.Interactive(model)
+      }
       context.accept_with_choice(
         session_id,
         request_key,
@@ -90,6 +90,7 @@ pub fn accept(
         sandbox_name,
         message_intake.Choice(selection, choose),
       )
+    }
   }
   case accepted {
     Ok(sessions.Accepted(sequence:)) -> receipt(sequence, reply.Applied)
@@ -107,19 +108,10 @@ pub fn stop_turn(
   session_id: String,
   turn_id: String,
 ) -> Response {
-  case sessions.stop_turn(context.turns, session_id:, turn_id:) {
+  case person_stop.stop_turn(context, session_id, turn_id) {
+    Ok(sessions.StopAsked) -> reply.ok(state(sessions.Stopping), 200)
+    Ok(sessions.StoppedNow) -> reply.ok(state(sessions.Stopped), 200)
     Error(refusal) -> reply.refuse(refusal)
-    Ok(outcome) ->
-      case trigger_wakes.stop(context.db, session_id) {
-        Error(storage.Unavailable) -> reply.problem("try_again", 503)
-        Error(storage.Constraint(why)) | Error(storage.Defect(why)) ->
-          reply.defect("stop wakes: " <> why)
-        Ok(Nil) ->
-          case outcome {
-            sessions.StopAsked -> reply.ok(state(sessions.Stopping), 200)
-            sessions.StoppedNow -> reply.ok(state(sessions.Stopped), 200)
-          }
-      }
   }
 }
 

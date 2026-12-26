@@ -1,17 +1,21 @@
 //// The engine need not be alive while a wake waits, nor the same hub on a retry.
 
 import audit
+import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import history
 import hub/action_log_support
 import hub/context.{type Context, Context}
+import hub/erase
 import hub/memory_consent
+import hub/session_api
 import hub/support
 import hub/wake_loop
 import people
 import sessions
+import trigger_erasure
 import trigger_wakes
 
 fn add(context: Context, session: String) -> String {
@@ -81,22 +85,29 @@ pub fn a_running_process_waits_for_a_match_and_wakes_once_test() -> Nil {
 pub fn a_restart_after_losing_the_receipt_replays_the_kept_text_test() -> Nil {
   use context, session, id <- waiting
   let lost =
-    Context(..context, accept_message: fn(target, key, text, sandbox) {
-      assert key == "wake-" <> id
-      let assert Ok(sessions.Accepted(2)) =
-        context.accept_message(target, key, text, sandbox)
-      Error(sessions.TryAgain)
-    })
+    Context(
+      ..context,
+      accept_with_choice: fn(target, key, text, sandbox, choice) {
+        assert key == "wake-" <> id
+        let assert Ok(sessions.Accepted(2)) =
+          context.accept_with_choice(target, key, text, sandbox, choice)
+        Error(sessions.TryAgain)
+      },
+    )
   wake_loop.pass(lost, fn(_, _, _) { Ok(#(True, "running", "ready")) })
   let assert [wake] = pending(context, id)
   let assert Some(first) = wake.message
   let again =
-    Context(..context, accept_message: fn(target, key, text, sandbox) {
-      assert text == first
-      let receipt = context.accept_message(target, key, text, sandbox)
-      assert receipt == Ok(sessions.Replayed(2))
-      receipt
-    })
+    Context(
+      ..context,
+      accept_with_choice: fn(target, key, text, sandbox, choice) {
+        assert text == first
+        let receipt =
+          context.accept_with_choice(target, key, text, sandbox, choice)
+        assert receipt == Ok(sessions.Replayed(2))
+        receipt
+      },
+    )
   wake_loop.pass(again, fn(_, _, _) { panic as "already fired" })
   assert sent(context, session, id) == first
 }
@@ -126,6 +137,91 @@ pub fn after_a_day_even_a_failed_look_ends_the_wait_test() -> Nil {
   wake_loop.check(context, fn(_, _, _) { reply }, old)
   assert sent(context, session, id)
     == "(Woken: process 7 still runs; nothing happened in 24 hours.)"
+}
+
+pub fn stop_while_checking_permission_prevents_delivery_test() -> Nil {
+  use db <- support.with_database
+  let context = support.with_sandboxes(support.hub(db, None))
+  let session = support.fresh("s")
+  let assert #(202, _) = support.message(context, session, "build")
+  let assert Ok([sessions.Entry(turn: Some(turn), ..)]) =
+    sessions.read_session(context.turns, session)
+  let id = add(context, session)
+  let during =
+    Context(..context, may_start: fn(_) {
+      let assert [trigger_wakes.Wake(message: Some(_), ..)] =
+        pending(context, id)
+      assert session_api.stop_turn(context, session, turn.turn_id).status == 200
+      Ok(people.MayStart)
+    })
+  wake_loop.pass(during, fn(_, _, _) { Error(wake_loop.Gone) })
+  assert support.states(context, session) == [sessions.Stopped]
+  assert pending(context, id) == []
+}
+
+pub fn an_erased_wake_does_not_follow_a_reused_session_name_test() -> Nil {
+  use context, session, id <- waiting
+  let during =
+    Context(..context, may_start: fn(_) {
+      let assert [trigger_wakes.Wake(message: Some(_), ..)] =
+        pending(context, id)
+      let assert Ok(Nil) =
+        erase.conversation(
+          context.db,
+          context.turns,
+          session,
+          audit.Installation,
+        )
+      let assert Ok(sessions.Accepted(1)) =
+        context.accept_message(session, "new", "new chat", "local")
+      Ok(people.MayStart)
+    })
+  wake_loop.pass(during, fn(_, _, _) { Error(wake_loop.Gone) })
+  let assert Ok([sessions.Entry(text: "new chat", ..)]) =
+    sessions.read_session(context.turns, session)
+  assert pending(context, id) == []
+}
+
+pub fn erasure_at_inbox_entry_does_not_recreate_a_conversation_test() -> Nil {
+  use context, session, id <- waiting
+  let during =
+    Context(
+      ..context,
+      accept_with_choice: fn(target, key, text, sandbox, choice) {
+        let assert Ok(Nil) =
+          erase.conversation(
+            context.db,
+            context.turns,
+            session,
+            audit.Installation,
+          )
+        context.accept_with_choice(target, key, text, sandbox, choice)
+      },
+    )
+  wake_loop.pass(during, fn(_, _, _) { Error(wake_loop.Gone) })
+  assert sessions.read_session(context.turns, session)
+    == Error(sessions.UnknownSession)
+  assert pending(context, id) == []
+}
+
+pub fn a_full_pass_of_failed_looks_does_not_starve_the_next_wake_test() -> Nil {
+  use db <- support.with_database
+  let context = support.hub(db, None)
+  let prefix = support.fresh("waiting")
+  let ids =
+    int.range(0, 201, [], list.prepend)
+    |> list.map(fn(n) { prefix <> "-" <> int.to_string(n) })
+  list.each(ids, fn(id) {
+    let assert Ok(Nil) = trigger_wakes.add(db, id, id, id, id, 1, "")
+    Nil
+  })
+  let assert Ok(first) = trigger_wakes.open(db)
+  let assert Ok(last) = list.last(ids)
+  assert !list.any(first, fn(wake) { wake.id == last })
+  wake_loop.pass(context, fn(_, _, _) { Error(wake_loop.Unavailable) })
+  let assert Ok(next) = trigger_wakes.open(db)
+  let assert Ok(Nil) = trigger_erasure.of_sessions(db, ids)
+  assert list.any(next, fn(wake) { wake.id == last })
 }
 
 pub fn a_missing_session_is_not_recreated_test() -> Nil {

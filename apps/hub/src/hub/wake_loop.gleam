@@ -18,6 +18,7 @@ import gleam/string
 import hub/context.{type Context}
 import hub/guard
 import hub/launcher_setting.{type Launcher}
+import hub/message_intake
 import hub/record
 import hub/trigger_loop
 import sessions
@@ -113,8 +114,19 @@ pub fn pass(context: Context, look: Look) -> Nil {
 }
 
 pub fn check(context: Context, look: Look, wake: Wake) -> Nil {
-  // Stop may have ended the wake since this pass read it, even on a retry.
-  case option.lazy_or(wake.message, fn() { message(wake, look) }) {
+  case trigger_wakes.check(context.db, wake.id) {
+    Error(failure) -> report(failure)
+    Ok(False) -> Nil
+    Ok(True) ->
+      case wake.message {
+        Some(text) -> deliver(context, wake, text)
+        None -> watch(context, look, wake)
+      }
+  }
+}
+
+fn watch(context: Context, look: Look, wake: Wake) -> Nil {
+  case message(wake, look) {
     None -> Nil
     Some(text) ->
       case trigger_wakes.fire(context.db, wake.id, text) {
@@ -157,37 +169,30 @@ fn deliver(context: Context, wake: Wake, text: String) -> Nil {
     Error(trigger_loop.Paused(code)) | Error(trigger_loop.Never(code)) ->
       end(context, wake, code, audit.Denied)
     Ok(Nil) ->
-      case accept(context, wake, text) {
-        Ok(_) -> end(context, wake, "sent", audit.Allowed)
-        Error(refusal) ->
-          case refusal == sessions.TryAgain {
-            True -> Nil
-            False -> end(context, wake, "not_accepted", audit.Denied)
-          }
+      case trigger_wakes.open_for_delivery(context.db, wake.id) {
+        Error(failure) -> report(failure)
+        Ok(False) -> Nil
+        Ok(True) -> accept(context, wake, text)
       }
   }
 }
 
-/// The usual inbox accepts a first message too. Never start a new session in
-/// place of an erased one.
-fn accept(
-  context: Context,
-  wake: Wake,
-  text: String,
-) -> Result(sessions.Receipt, sessions.Refusal) {
-  use entries <- result.try(sessions.read_session(
-    context.turns,
-    wake.session_id,
-  ))
-  case entries {
-    [] -> Error(sessions.UnknownSession)
-    [_, ..] ->
-      context.accept_message(
-        wake.session_id,
-        "wake-" <> wake.id,
-        text,
-        wake.sandbox_name,
-      )
+fn accept(context: Context, wake: Wake, text: String) -> Nil {
+  case
+    context.accept_with_choice(
+      wake.session_id,
+      "wake-" <> wake.id,
+      text,
+      wake.sandbox_name,
+      message_intake.Choice(message_intake.Existing, None),
+    )
+  {
+    Ok(_) -> end(context, wake, "sent", audit.Allowed)
+    Error(refusal) ->
+      case refusal == sessions.TryAgain {
+        True -> Nil
+        False -> end(context, wake, "not_accepted", audit.Denied)
+      }
   }
 }
 

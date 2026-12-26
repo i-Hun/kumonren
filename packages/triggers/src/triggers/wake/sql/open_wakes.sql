@@ -3,5 +3,5 @@ select id, person_id, session_id, sandbox_name, process, line, message,
   floor(extract(epoch from clock_timestamp() - created_at))::bigint as age_seconds
 from triggers.wake
 where ended_at is null
-order by wake.created_at, id
+order by checked_at nulls first, created_at, id
 limit 200;
