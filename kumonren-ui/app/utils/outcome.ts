@@ -118,6 +118,16 @@ const texts: Record<string, string> = {
   limit_reached: 'The spending limit is used up. Tell your administrator.',
   no_dictation: 'This hub has no dictation.',
   invalid_recording: 'The recording could not be read.',
+  unknown_trigger: 'This is not there any more. Reload the page.',
+  too_many_triggers: 'You have 100 that can still start. Remove one first.',
+  events_off: 'The operator has not switched events on.',
+  never_starts: 'This would never start: the time has passed, or the expression matches no day.',
+  unknown_zone: 'There is no such time zone. Write it like Europe/Berlin.',
+  invalid_expression: 'This is not a cron expression.',
+  invalid_time: 'Choose a date and a time.',
+  invalid_header: 'A header name has letters, digits, hyphens and underscores.',
+  invalid_prompt: 'Write what the agent should do, in at most 16000 characters.',
+  invalid_script: 'A script has at most 4000 characters.',
   transcription_failed: 'The recording could not be written down. Try again.',
 }
 
