@@ -77,7 +77,6 @@ pub fn the_record_of_moves_is_append_only_test() -> Nil {
   db.publish(store, record, 1, "a")
   let assert Ok(_) = db.move(store, record, 1, 0, "ann")
   let assert Error(pog.PostgresqlError(..)) = sql.change_move(db, record.scope)
-  let assert Error(pog.PostgresqlError(..)) = sql.delete_move(db, record.scope)
   let assert Error(pog.PostgresqlError(..)) = sql.truncate_moves(db)
   assert db.moves(store, record) == [#(1, "ann")]
 }

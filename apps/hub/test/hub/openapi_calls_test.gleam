@@ -24,6 +24,7 @@ import hub/openapi_card_calls
 import hub/openapi_connection_calls
 import hub/openapi_conversation_calls
 import hub/openapi_dictation_calls
+import hub/openapi_erase_calls
 import hub/openapi_event_calls
 import hub/openapi_file_calls
 import hub/openapi_host_calls
@@ -142,7 +143,9 @@ fn other_operation(of: Operation) -> Nil {
   case of.method, of.path {
     _, "/api/v1/sandbox-hosts" | _, "/api/v1/teams/{team}/sandbox-hosts" ->
       openapi_host_calls.host_operation(of)
+    Delete, "/api/v1/people/{id}/content" -> openapi_erase_calls.person(of)
     _, "/api/v1/people" <> _ -> openapi_people_calls.people_operation(of)
+    Delete, "/api/v1/sessions/{name}/content" -> own_erasure(of)
     _, "/api/v1/sign-in" | _, "/api/v1/browser-session" | _, "/api/v1/me" ->
       openapi_browser_session_calls.session_operation(of)
     Get, "/api/v1/sessions"
@@ -171,6 +174,13 @@ fn other_operation(of: Operation) -> Nil {
     Get, "/api/v1/turns/{turn_id}/events" -> openapi_event_calls.read_events(of)
     _, path -> panic as { "no calls test for " <> path }
   }
+}
+
+fn own_erasure(of: Operation) -> Nil {
+  use db <- support.with_database
+  let context = support.hub(db, None)
+  let root = "/api/v1/sessions/"
+  openapi_erase_calls.conversation(of, context, root, root <> foreign(context))
 }
 
 /// The name of a conversation that the local user may not use.

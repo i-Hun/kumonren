@@ -25,6 +25,7 @@ Every task has its own queue. Its key is the number of the period since 1970, UT
 | `maintenance_copy_objects` | hour | After a change of the bucket: copies what only the old one has, in up to ten attempts. Fails while the bucket lacks an object | It copies what is missing and deletes nothing |
 | `maintenance_old_notices` | day | Deletes notifications of programs that are older than 30 days ([ADR-0067](0067-notifications-for-programs.md)) | They are tried only for a day |
 | `maintenance_old_runs` | day | Deletes runs of triggers that ended more than 30 days ago ([ADR-0094](0094-work-that-starts-at-a-time.md)) | A run that ended is read only as history |
+| `maintenance_retention` | hour | Deletes what is older than the installation keeps it ([ADR-0103](0103-deletion-and-retention.md)) | What is gone is not due again |
 
 ### Looked at and not here
 
@@ -37,7 +38,6 @@ Every task has its own queue. Its key is the number of the period since 1970, UT
 | Locks of dead workers | A lease of a turn expires by itself, and Oban frees orphaned jobs |
 | Expired approval requests | The clock of the database decides when they are read. Nothing to run |
 | Sent requests without a saved answer | The money was possibly spent, so an operator decides: `spend`, then `settle` |
-| Retention of conversations, journals and memory | [Issue 308](https://github.com/i-Hun/kumonren/issues/308): an ADR first says what is deleted and what stays |
 | Model prices | A setting of the installation. The hub does not fetch prices |
 
 ## Alternatives
