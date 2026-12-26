@@ -2,9 +2,11 @@
 //// on it. Of a link code the tables hold only the digest.
 
 import gleam/option.{type Option, None}
+import gleam/result
 import mattermost/accounts/handler
 import mattermost/accounts/postgres as accounts
 import mattermost/hold/postgres as holds
+import mattermost/pass/postgres as passes
 import mattermost/ports
 import mattermost/posts/postgres as posts
 import mattermost/restored/postgres as restored
@@ -33,6 +35,9 @@ pub fn postgres(db: pog.Connection) -> ports.Store {
     hold: fn(channel, reason, ms) { holds.hold(db, channel, reason, ms) },
     held: holds.held(db, _),
     release: holds.release(db, _),
+    take_pass: fn(holder, ms) { passes.take(db, holder, ms) },
+    keep_pass: fn(holder, ms) { passes.keep(db, holder, ms) },
+    leave_pass: passes.leave(db, _),
   )
 }
 
@@ -153,4 +158,23 @@ pub fn release(
   channel_id: String,
 ) -> Result(Nil, ports.Failure) {
   store.release(channel_id)
+}
+
+/// Runs `pass` unless another hub runs one now. `keep` renews the lease and
+/// says whether it is still ours, so ask it before each message. A pass that
+/// crashes or stops leaves the lease to run out.
+pub fn alone(
+  store: ports.Store,
+  holder: String,
+  lease_ms: Int,
+  pass: fn(fn() -> Bool) -> Nil,
+) -> Result(Nil, ports.Failure) {
+  use taken <- result.try(store.take_pass(holder, lease_ms))
+  case taken {
+    False -> Ok(Nil)
+    True -> {
+      pass(fn() { store.keep_pass(holder, lease_ms) == Ok(True) })
+      store.leave_pass(holder)
+    }
+  }
 }
