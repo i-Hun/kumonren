@@ -77,7 +77,7 @@
       "get": {
         "summary": "Who is signed in, the form key of the session, and whether the person is an administrator.",
         "responses": {
-          "200": {"description": "The person.", "content": {"application/json": {"schema": {"type": "object", "required": ["person", "form_key", "administrator"], "properties": {"person": {"$ref": "#/components/schemas/Person"}, "form_key": {"type": ["string", "null"], "description": "For the header x-form-key. Null for the bearer token, which needs none."}, "administrator": {"type": "boolean", "description": "Whether they decide now who enters."}, "dictation": {"type": "boolean", "description": "Whether POST /api/v1/dictation takes a recording here. Without it there is no button."}}, "additionalProperties": false}}}},
+          "200": {"description": "The person.", "content": {"application/json": {"schema": {"type": "object", "required": ["person", "form_key", "administrator"], "properties": {"person": {"$ref": "#/components/schemas/Person"}, "form_key": {"type": ["string", "null"], "description": "For the header x-form-key. Null for the bearer token, which needs none."}, "administrator": {"type": "boolean", "description": "Whether they decide now who enters."}, "dictation": {"type": "boolean", "description": "Whether POST /api/v1/dictation takes a recording here. Without it there is no button."}, "speech": {"type": "boolean", "description": "Whether POST /api/v1/speech reads a text aloud here. Without it there is no button."}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "500": {"$ref": "#/components/responses/Failure"},
           "503": {"$ref": "#/components/responses/Unavailable"}
@@ -614,9 +614,9 @@
     "/api/v1/limits/{kind}/{id}": {"put": {"summary": "An administrator sets or removes the limit of a person or a team.", "parameters": [{"name": "kind", "in": "path", "required": true, "schema": {"type": "string", "enum": ["person", "team"]}}, {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}, "description": "The id of the person or the name of the team."}, {"$ref": "#/components/parameters/FormKey"}], "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["limit_micro"], "properties": {"limit_micro": {"type": ["integer", "null"], "minimum": 0, "maximum": 1000000000000, "description": "Null removes the limit."}}}}}}, "responses": {"204": {"description": "Stored."}, "400": {"$ref": "#/components/responses/BadRequest"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "403": {"description": "invalid_form_key, forbidden", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_form_key", "forbidden"]}}, "additionalProperties": false}}}}, "404": {"description": "unknown_person, unknown_team", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_person", "unknown_team"]}}, "additionalProperties": false}}}}, "413": {"$ref": "#/components/responses/TooLarge"}, "415": {"$ref": "#/components/responses/UnsupportedType"}, "422": {"description": "invalid_body, invalid_limit", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid_limit"]}}, "additionalProperties": false}}}}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}}},
     "/api/v1/dictation": {
       "post": {
-        "summary": "Write down a recording, for the person to send as a message themselves. The body is the recording: a WAV file with the plain header of 44 bytes, 16000 samples a second, mono, 16 bits, so at most five minutes. It goes to the transcription server of the company and is not kept, nor is its text. Its price, by the minute, counts for the person and their teams like a model request. Every request is paid anew, also a repeated one.",
+        "summary": "Write down a recording, for the person to send as a message themselves. The body is the recording, at most five minutes: a WAV file with the plain header of 44 bytes, 16000 samples a second, mono, 16 bits, or an Ogg file with Opus. It goes to the transcription server of the company and is not kept, nor is its text. Its price, by the minute, counts for the person and their teams like a model request. Every request is paid anew, also a repeated one.",
         "parameters": [{"$ref": "#/components/parameters/FormKey"}],
-        "requestBody": {"required": true, "x-max-body-bytes": 9600044, "content": {"audio/wav": {"schema": {"type": "string"}}}},
+        "requestBody": {"required": true, "x-max-body-bytes": 9600044, "content": {"audio/wav": {"schema": {"type": "string"}}, "audio/ogg": {"schema": {"type": "string"}}}},
         "responses": {
           "200": {"description": "The text. It can be empty.", "content": {"application/json": {"schema": {"type": "object", "required": ["text"], "properties": {"text": {"type": "string"}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
@@ -626,6 +626,26 @@
           "422": {"description": "invalid_recording", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_recording"]}}, "additionalProperties": false}}}},
           "500": {"$ref": "#/components/responses/Failure"},
           "502": {"description": "transcription_failed", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["transcription_failed"]}}, "additionalProperties": false}}}},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/speech": {
+      "post": {
+        "summary": "Read a text aloud, such as an answer that the person wants to hear. It goes to the speech server of the company and is not kept, nor is the sound. Its price, by the character, counts for the person and their teams like a model request. Every request is paid anew, also a repeated one.",
+        "parameters": [{"$ref": "#/components/parameters/FormKey"}],
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["text"], "properties": {"text": {"type": "string", "description": "Not empty, at most 4096 characters."}}}}}},
+        "responses": {
+          "200": {"description": "An MP3 file.", "content": {"audio/mpeg": {"schema": {"type": "string"}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
+          "409": {"description": "no_speech, limit_reached", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["no_speech", "limit_reached"]}}, "additionalProperties": false}}}},
+          "413": {"$ref": "#/components/responses/TooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedType"},
+          "422": {"description": "invalid_body, invalid_text", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid_text"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "502": {"description": "speech_failed", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["speech_failed"]}}, "additionalProperties": false}}}},
           "503": {"$ref": "#/components/responses/Unavailable"}
         }
       }
