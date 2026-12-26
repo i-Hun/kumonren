@@ -1,6 +1,7 @@
 //// What keeps the messages that a chat delivers, from no earlier than a
 //// restore: a restored installation reads nothing that was written before it.
 
+import gleam/json
 import gleam/result
 import mattermost/discord/catch_up
 import mattermost/discord/session.{type Session}
@@ -9,6 +10,7 @@ import mattermost/ports.{type Failure}
 import mattermost/posts/postgres as posts
 import mattermost/restored/postgres as restored
 import mattermost/telegram/receive as telegram
+import mattermost/whatsapp/receive as whatsapp
 import pog
 
 /// One frame of the Gateway of Discord.
@@ -50,4 +52,14 @@ pub fn telegram_poll(
   // The times of Telegram are whole seconds.
   let floor_ms = floor_ms - 1000
   telegram.poll(db, api, token, offset:, wait_seconds:, floor_ms:)
+}
+
+/// A call of the webhook of WhatsApp. Its times are whole seconds too.
+pub fn whatsapp_receive(
+  db: pog.Connection,
+  phone_id: String,
+  body: BitArray,
+) -> Result(Result(Nil, json.DecodeError), Failure) {
+  use floor_ms <- result.try(restored.floor(db))
+  whatsapp.receive(db, phone_id, body, floor_ms: floor_ms - 1000)
 }

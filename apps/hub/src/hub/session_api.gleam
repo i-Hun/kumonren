@@ -9,6 +9,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/approval_api
 import hub/context.{type Context}
+import hub/conversation_activity
 import hub/file_api
 import hub/mcp/free_call
 import hub/message_intake
@@ -20,6 +21,7 @@ import hub/stored_model
 import hub/written_agent
 import mcp_plans
 import questions
+import session_activity
 import sessions
 import storage
 import usage
@@ -127,10 +129,75 @@ pub fn read_session(
     Error(_) -> reply.problem("try_again", 503)
     Ok(agent) -> {
       case steps.read(context, turns) {
-        Ok(traces) -> session(name, agent, model, entries, traces)
+        Ok(traces) -> {
+          use <- seen(context, session_id, entries)
+          session(name, agent, model, entries, traces)
+        }
         Error(response) -> response
       }
     }
+  }
+}
+
+/// Records the news of exactly what this read returns as seen, so that the list
+/// no longer calls it new.
+fn seen(
+  context: Context,
+  session_id: String,
+  entries: List(Priced),
+  next: fn() -> Response,
+) -> Response {
+  case news(entries) {
+    None -> next()
+    Some(news) ->
+      case session_activity.mark_seen(context.db, session_id, news) {
+        Ok(Nil) -> next()
+        Error(storage.Unavailable) -> reply.problem("try_again", 503)
+        Error(storage.Constraint(name:)) -> reply.defect("seen: " <> name)
+        Error(storage.Defect(detail:)) -> reply.defect("seen: " <> detail)
+      }
+  }
+}
+
+/// The news of the turn that decides the state: the running one, else the one of
+/// the latest message.
+fn news(entries: List(Priced)) -> Option(String) {
+  let turns =
+    list.filter_map(entries, fn(priced) {
+      option.to_result(priced.entry.turn, Nil)
+      |> result.map(fn(turn) { #(priced, turn.turn_id, phase(turn.state)) })
+    })
+  let running =
+    list.find(turns, fn(turn) {
+      case turn.2 {
+        session_activity.Running
+        | session_activity.Waiting
+        | session_activity.Stopping -> True
+        session_activity.Stopped
+        | session_activity.Done
+        | session_activity.Failed -> False
+      }
+    })
+  case result.lazy_or(running, fn() { list.last(turns) }) {
+    Error(Nil) -> None
+    Ok(#(priced, turn_id, phase)) ->
+      conversation_activity.news(
+        phase,
+        turn_id,
+        option.map(priced.card, fn(card) { card.question.request_id }),
+        option.map(priced.question, fn(question) { question.id }),
+      )
+  }
+}
+
+fn phase(state: sessions.State) -> session_activity.Phase {
+  case state {
+    sessions.Running -> session_activity.Running
+    sessions.Waiting -> session_activity.Waiting
+    sessions.Stopping -> session_activity.Stopping
+    sessions.Stopped -> session_activity.Stopped
+    sessions.Done(..) -> session_activity.Done
+    sessions.Failed(_) -> session_activity.Failed
   }
 }
 

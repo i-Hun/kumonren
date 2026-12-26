@@ -65,6 +65,36 @@ pub type Recorded {
   Recorded(sequence: Int, event: Event)
 }
 
+/// The first call of the replies among these events that has no result among
+/// them. The events are the last reply and what followed it.
+pub fn unanswered(events: List(Event)) -> Option(ToolCall) {
+  let answered =
+    list.filter_map(events, fn(event) {
+      case event {
+        Said(ToolResult(call_id:, ..)) -> Ok(call_id)
+        Said(System(_))
+        | Said(User(_))
+        | Said(ModelReply(..))
+        | Compacted(_)
+        | CallStarted(_)
+        | CallHeld(_) -> Error(Nil)
+      }
+    })
+  list.flat_map(events, fn(event) {
+    case event {
+      Said(ModelReply(tool_calls:, ..)) -> tool_calls
+      Said(System(_))
+      | Said(User(_))
+      | Said(ToolResult(..))
+      | Compacted(_)
+      | CallStarted(_)
+      | CallHeld(_) -> []
+    }
+  })
+  |> list.find(fn(call) { !list.contains(answered, call.id) })
+  |> option.from_result
+}
+
 /// A piece of the text of a reply, numbered within its turn from 1.
 pub type TextPart {
   TextPart(number: Int, text: String)

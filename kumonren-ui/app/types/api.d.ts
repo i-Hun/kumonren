@@ -18,7 +18,10 @@ export interface paths {
                     /** @description The next_cursor of the page before. Without it the first page. */
                     cursor?: string;
                 };
-                header?: never;
+                header?: {
+                    /** @description The request was not caused by the person, as of a list that a timer reads. It is answered as usual but does not count against the idle limit of the session. */
+                    "x-unattended"?: "1";
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -32,6 +35,8 @@ export interface paths {
                     content: {
                         "application/json": {
                             sessions: components["schemas"]["Conversation"][];
+                            /** @description Those with a running turn, at most 100, newest first, wherever they are by time; they may be in sessions too. Empty on a later page. */
+                            active: components["schemas"]["Conversation"][];
                             /** @description Null on the last page. The text has no meaning for the reader. */
                             next_cursor: string | null;
                         };
@@ -553,7 +558,7 @@ export interface paths {
                              * @enum {string}
                              */
                             autonomy: "full" | "reversible" | "read";
-                            /** @description A Mattermost, Slack, Telegram, Discord or Microsoft Teams account can be linked. */
+                            /** @description A Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp account can be linked. */
                             mattermost: boolean;
                             /** @description The name of the chat whose account can be linked; absent without a chat bot. */
                             chat?: string;
@@ -2954,7 +2959,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A code that links the Mattermost, Slack, Telegram, Discord or Microsoft Teams account of whoever sends it to the bot within 10 minutes. 404 without a chat bot. */
+        /** A code that links the Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp account of whoever sends it to the bot within 10 minutes. 404 without a chat bot. */
         post: {
             parameters: {
                 query?: never;
@@ -3001,10 +3006,47 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** What did not reach the WhatsApp account of the caller: it waits for them to write (reply_window), or WhatsApp refused it (refused:<code>). Null when everything arrived, and for the other chats. 404 without a chat bot. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The state. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            not_sent: {
+                                why: string;
+                                /** Format: date-time */
+                                since: string;
+                                conversation: string | null;
+                            } | null;
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description No chat bot is configured. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
         put?: never;
         post?: never;
-        /** Unlink the Mattermost, Slack, Telegram, Discord or Microsoft Teams account. 404 without a chat bot. */
+        /** Unlink the Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp account. 404 without a chat bot. */
         delete: {
             parameters: {
                 query?: never;
@@ -7073,6 +7115,26 @@ export interface components {
             title: string;
             /** @description RFC 3339, UTC. */
             last_message_at: string;
+            /** @description scope/name of the chosen agent, null for the agent that everybody has. */
+            agent: string | null;
+            /**
+             * @description Of the running turn, else of the latest one. waiting: the person has to answer.
+             * @enum {string}
+             */
+            state: "waiting" | "working" | "failed" | "idle";
+            /** @description Only for waiting and working. */
+            step: components["schemas"]["ConversationStep"] | null;
+            cost: components["schemas"]["Cost"];
+            /** @description An end of a turn, an approval or a question that the person has not read yet. */
+            unread: boolean;
+        };
+        ConversationStep: {
+            /** @enum {string} */
+            kind: "approval" | "question" | "tool" | "model" | "paused" | "stopping";
+            /** @description Of an approval and of a tool call. */
+            tool: string | null;
+            /** @description Of a question, at most 200 characters. */
+            text: string | null;
         };
         Question: {
             id: string;
@@ -7186,6 +7248,13 @@ export interface components {
             assignment: number;
             /** @description The number of the latest attempt. */
             revision: number;
+            /** @description In the board list and the read of one task: the agent of the task waits for an approval or an answer. */
+            waits_for_person?: boolean;
+            /**
+             * @description With waits_for_person: what the agent asks.
+             * @enum {string|null}
+             */
+            asks?: "approval" | "question" | null;
             waits_for: string[];
             block: {
                 /** @enum {string} */
@@ -7204,6 +7273,13 @@ export interface components {
             assignment: number;
             /** @description The number of the latest attempt. */
             revision: number;
+            /** @description In the board list and the read of one task: the agent of the task waits for an approval or an answer. */
+            waits_for_person?: boolean;
+            /**
+             * @description With waits_for_person: what the agent asks.
+             * @enum {string|null}
+             */
+            asks?: "approval" | "question" | null;
             waits_for: string[];
             block: {
                 /** @enum {string} */

@@ -22,3 +22,39 @@ pub fn of(text: String) -> List(String) {
       }
   }
 }
+
+/// A command is its word and a code, or `stop`, and nothing else.
+pub fn command(
+  text: String,
+  link link: fn(String) -> c,
+  approve approve: fn(String) -> c,
+  deny deny: fn(String) -> c,
+  stop stop: c,
+  start start: c,
+  message message: c,
+) -> c {
+  case of(text) {
+    [word, code] ->
+      case string.lowercase(word) {
+        "link" -> link(code)
+        "approve" -> approve(code)
+        "deny" -> deny(code)
+        _ -> message
+      }
+    [word] ->
+      case string.lowercase(word) {
+        "stop" -> stop
+        "/start" -> start
+        _ -> message
+      }
+    _ -> message
+  }
+}
+
+/// The direct channel behind `<channel>:<thread>`, the id of a thread.
+pub fn direct(channel_id: String) -> String {
+  case string.split_once(channel_id, ":") {
+    Ok(#(channel, _)) -> channel
+    Error(Nil) -> channel_id
+  }
+}

@@ -28,15 +28,7 @@ pub fn messages(text: String) -> List(Message) {
 }
 
 /// The length as Telegram counts it.
-pub fn units(text: String) -> Int {
-  string.to_utf_codepoints(text)
-  |> list.fold(0, fn(sum, point) {
-    case string.utf_codepoint_to_int(point) >= 0x10000 {
-      True -> sum + 2
-      False -> sum + 1
-    }
-  })
-}
+pub const units = parts.units
 
 /// What was read of a message: its text, the length of it, the entities, the
 /// newest first, and the start of an open block.
