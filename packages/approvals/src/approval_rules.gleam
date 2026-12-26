@@ -1,4 +1,4 @@
-//// Public entry for the approval rules of tools (ADR-0109): who may allow a call
+//// Public entry for the approval rules of tools (ADR-0113): who may allow a call
 //// of a tool, and the open questions that one person may answer. `approvals` is
 //// the entry for one question.
 

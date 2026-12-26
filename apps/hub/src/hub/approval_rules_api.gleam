@@ -1,4 +1,4 @@
-//// The approval rules of tools in the public API (ADR-0109): an administrator
+//// The approval rules of tools in the public API (ADR-0113): an administrator
 //// names who may allow the calls of a tool. Nobody else sees them.
 
 import approval_rules.{type Rule}

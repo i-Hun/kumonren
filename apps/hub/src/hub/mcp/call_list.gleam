@@ -96,7 +96,7 @@ pub fn run(context: Context, call: Call, known: Known) -> Response {
   }
 }
 
-/// One question has one set of people who may answer it (ADR-0109).
+/// One question has one set of people who may answer it (ADR-0113).
 fn one_people(
   context: Context,
   asking: List(Row),

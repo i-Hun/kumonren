@@ -1,5 +1,5 @@
 //// The questions that wait for a person in the conversations of others, because
-//// a rule names them for the tool (ADR-0109). Their own are on the cards of
+//// a rule names them for the tool (ADR-0113). Their own are on the cards of
 //// their conversations.
 
 import approval_rules.{type Waiting}

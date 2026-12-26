@@ -23,7 +23,7 @@ import wisp.{type Request, type Response}
 
 /// A question and a warning: an earlier send of the same tool in this turn may
 /// have arrived. `waits_for` names who may answer it when the person of the
-/// conversation may not (ADR-0109); it is empty when they may.
+/// conversation may not (ADR-0113); it is empty when they may.
 pub type Card {
   Card(
     question: approvals.Question,

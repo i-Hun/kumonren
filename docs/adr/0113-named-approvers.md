@@ -1,4 +1,4 @@
-# ADR-0109: A rule names who may allow a tool, and a person can be given an agent
+# ADR-0113: A rule names who may allow a tool, and a person can be given an agent
 
 Status: proposed 2026-12-26, together with its code. Needed by [#452](https://github.com/i-Hun/kumonren/issues/452). Builds on [ADR-0034](0034-approval-card-and-scopes.md), [ADR-0054](0054-rights-of-a-person.md) and [ADR-0079](0079-autonomy.md).
 

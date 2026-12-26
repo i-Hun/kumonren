@@ -65,7 +65,7 @@ pub fn needs_acceptance(autonomy: Autonomy) -> Bool {
 }
 
 /// The catalog of MCP servers with the questions of this level. A tool that a
-/// rule names (ADR-0109) is asked about at every level.
+/// rule names (ADR-0113) is asked about at every level.
 pub fn catalog(db: pog.Connection, autonomy: Autonomy) -> mcp_hub.Catalog {
   use <- mcp_hub.asking(mcp_hub.catalog(db))
   use rules <- result.map(
