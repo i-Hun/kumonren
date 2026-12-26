@@ -315,21 +315,12 @@ fn planned(
   allowance: split_guard.Allowance,
   tools_bytes: Int,
 ) -> Response {
-  case context_plan.plan(context, turn_id, tools_bytes) {
-    Ok(prepared) -> {
-      let lined = {
-        use input_tokens <- result.try(context_plan.limit(
-          context,
-          turn_id,
-          tools_bytes,
-        ))
-        status_line.add(context, turn_id, allowance, prepared, input_tokens)
-      }
-      case lined {
-        Ok(prepared) -> working_copy.response(prepared)
+  case context_plan.plan_with_limit(context, turn_id, tools_bytes) {
+    Ok(#(prepared, limit)) ->
+      case status_line.add(context, turn_id, allowance, prepared, limit) {
+        Ok(lined) -> working_copy.response(lined)
         Error(failure) -> refuse(context_plan.refusal(failure))
       }
-    }
     Error(refusal) -> refuse(refusal)
   }
 }

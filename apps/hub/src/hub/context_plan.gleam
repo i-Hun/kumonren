@@ -106,23 +106,26 @@ fn window(
   #(context.input_tokens - tools, measured)
 }
 
-/// The input limit of the model less the room that the tools take.
-pub fn limit(
-  context: Context,
-  turn_id: String,
-  tools_bytes: Int,
-) -> Result(Int, storage.Failure) {
-  use replies <- result.try(history.reply_count(context.db, turn_id))
-  use #(limit, _) <- result.map(window(context, turn_id, replies, tools_bytes))
-  limit
-}
-
-/// Plans for /context and paid summaries; under a claim lock both stores use `tx`.
+/// Paid summaries use the same plan under a claim lock, with both stores on `tx`.
 pub fn plan(
   context: Context,
   turn_id: String,
   tools_bytes: Int,
 ) -> Result(history.Context, history.Refusal) {
+  use #(prepared, _) <- result.map(plan_with_limit(
+    context,
+    turn_id,
+    tools_bytes,
+  ))
+  prepared
+}
+
+/// The status line needs the same full input limit that sized the working copy.
+pub fn plan_with_limit(
+  context: Context,
+  turn_id: String,
+  tools_bytes: Int,
+) -> Result(#(history.Context, Int), history.Refusal) {
   use prior <- result.try(
     sessions.prior_exchanges(context.db, turn_id)
     |> result.map_error(refusal),
@@ -164,6 +167,7 @@ pub fn plan(
       }
     False -> model_profile.plan(context.model_profile, limit, within)
   }
+  |> result.map(fn(prepared) { #(prepared, limit) })
 }
 
 pub type Snapshots {

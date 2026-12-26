@@ -173,9 +173,8 @@ pub fn tools_are_measured_only_after_the_first_reply_of_this_turn_test() -> Nil 
   let text = string.repeat("why ", 250)
   let turn = ask(ctx, session, text)
   let small = Context(..ctx, input_tokens: bytes + 600)
-  assert context_plan.limit(small, turn.id, bytes) == Ok(600)
-  let assert Ok(history.TooLarge(_, 600)) =
-    context_plan.plan(small, turn.id, bytes)
+  let assert Ok(#(history.TooLarge(_, 600), 600)) =
+    context_plan.plan_with_limit(small, turn.id, bytes)
   send(turn, [
     rules,
     question,
@@ -188,7 +187,8 @@ pub fn tools_are_measured_only_after_the_first_reply_of_this_turn_test() -> Nil 
       answers: models.postgres(ctx.db),
       history: history.postgres(ctx.db),
     )
-  let assert Ok(now) = context_plan.limit(restart, turn.id, bytes)
+  let assert Ok(#(history.Ready(..), now)) =
+    context_plan.plan_with_limit(restart, turn.id, bytes)
   assert now > restart.input_tokens - bytes
   let assert Ok(grant) =
     identity.verify_turn_token(ctx.turn_key, ctx.clock, turn.token, turn.id)
