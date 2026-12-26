@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { marked } from 'marked'
+import { describe, expect, it, vi } from 'vitest'
 import { readReply } from '../../app/utils/markdown'
 
 const size = 100_000
@@ -20,6 +21,27 @@ describe('the lexer of replies', () => {
     const start = performance.now()
     readReply(text)
     expect(performance.now() - start).toBeLessThan(5000) // a stall takes 16 s and more
+  })
+
+  it.each([
+    ['a non-breaking space', '\u00a0'],
+    ['a form feed', '\f'],
+    ['an ideographic space', '\u3000'],
+  ])('rejects costly emphasis across lines containing %s before lexing', (_, space) => {
+    const separator = `\n${space}\n`
+    const open = '*a '.repeat(5) + separator
+    const close = 'a* '.repeat(5) + separator
+    const count = Math.floor(size / (open.length + close.length))
+    // Do not stall the test runner if the guard fails.
+    const empty = marked.lexer('')
+    using lexer = vi.spyOn(marked, 'lexer').mockReturnValue(empty)
+    expect(readReply(open.repeat(count) + close.repeat(count))).toBeNull()
+    expect(lexer).not.toHaveBeenCalled()
+  })
+
+  it.each(['\r', '\r\n'])('recognizes blank lines with %j line endings', (newline) => {
+    const block = `${'*a* '.repeat(10)}${newline} \t${newline}`
+    expect(readReply(block.repeat(110))).not.toBeNull()
   })
 
   it('still reads a long reply with many names and marks', () => {

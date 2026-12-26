@@ -84,7 +84,7 @@ test('a reply is formatted while it is written and after a reload', async ({ pag
     await expect(page.getByRole('region', { name: 'Code, sql' })).toHaveText(
       'select count(*) from orders',
     )
-    await expect(page.getByRole('button', { name: 'Copy code' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeVisible()
     await expect(page.getByRole('link', { name: 'the source' })).toHaveAttribute(
       'href',
       'https://example.com/source',

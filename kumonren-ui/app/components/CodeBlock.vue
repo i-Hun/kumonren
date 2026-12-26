@@ -2,19 +2,19 @@
 /** Code in a reply, as it was written, with a button that copies it. */
 const { code, language = '' } = defineProps<{ code: string; language?: string }>()
 
-const copied = ref(false)
-const refused = ref(false)
+const result = ref<'copied' | 'refused' | null>(null)
 watch(
   () => code,
-  () => (copied.value = refused.value = false),
+  () => (result.value = null),
 )
 
 async function copy() {
+  result.value = null
   try {
     await navigator.clipboard.writeText(code)
-    copied.value = true
+    result.value = 'copied'
   } catch {
-    refused.value = true
+    result.value = 'refused'
   }
 }
 </script>
@@ -29,10 +29,10 @@ async function copy() {
           color="neutral"
           variant="ghost"
           size="xs"
-          aria-label="Copy code"
+          aria-live="polite"
           @click="copy"
         >
-          {{ copied ? 'Copied' : 'Copy' }}
+          {{ result === 'copied' ? 'Copied' : 'Copy' }}
         </UButton>
       </div>
       <pre
@@ -43,7 +43,7 @@ async function copy() {
       ><code v-text="code" /></pre>
     </div>
     <ErrorNote
-      v-if="refused"
+      v-if="result === 'refused'"
       text="The browser did not allow copying. Select the text and copy it."
     />
   </div>

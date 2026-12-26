@@ -17,11 +17,16 @@ const deepest = 32
 const emphasis = /\*+|~+|(?<![\p{L}\p{N}_])_+|_+(?![\p{L}\p{N}_])/gu
 
 function tooCostly(text: string): boolean {
-  if (text.length > longest || widestGap.test(text)) return true
+  if (text.length > longest) return true
+  const normalized = text.replace(/\r\n?/g, '\n')
+  if (widestGap.test(normalized)) return true
   let marks = 0
-  for (const block of text.split(/\n\s*\n/)) marks += (block.match(emphasis)?.length ?? 0) ** 2
-  if (marks > mostEmphasis) return true
-  const lines = text.split('\n')
+  // Only spaces and tabs make a line blank for marked.
+  for (const block of normalized.split(/\n[ \t]*\n/)) {
+    marks += (block.match(emphasis)?.length ?? 0) ** 2
+    if (marks > mostEmphasis) return true
+  }
+  const lines = normalized.split('\n')
   const pipes = lines.reduce((most, line) => Math.max(most, line.split('|').length - 1), 0)
   return pipes * lines.length > mostCells
 }

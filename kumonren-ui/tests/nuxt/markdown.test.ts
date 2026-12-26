@@ -58,21 +58,30 @@ describe('a code block', () => {
     const view = await show('```sql\nselect 1\n```')
     expect(view.text()).toContain('sql')
     expect(view.get('pre').attributes('tabindex')).toBe('0')
-    const button = view.get('button[aria-label="Copy code"]')
+    const button = view.get('button')
     expect(button.text()).toBe('Copy')
+    expect(button.attributes('aria-label') ?? button.text()).toBe('Copy')
+    expect(button.attributes('aria-live')).toBe('polite')
     await button.trigger('click')
     await flushPromises()
     expect(writeText).toHaveBeenCalledWith('select 1')
     await view.setProps({ text: '```sql\nselect 1\n```\n\nMore' })
-    expect(view.get('button[aria-label="Copy code"]').text()).toBe('Copied')
+    expect(button.text()).toBe('Copied')
+    expect(button.attributes('aria-label') ?? button.text()).toBe('Copied')
   })
 
-  it('says when the browser refuses to copy', async () => {
-    vi.stubGlobal('navigator', { clipboard: { writeText: () => Promise.reject(new Error('no')) } })
+  it('shows a refusal only until the next copy attempt', async () => {
+    const writeText = vi.fn(() => Promise.resolve()).mockRejectedValueOnce(new Error('no'))
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
     const view = await show('```\nx\n```')
     await view.get('button').trigger('click')
     await flushPromises()
     expect(view.get('[role="alert"]').text()).toContain('did not allow copying')
+
+    await view.get('button').trigger('click')
+    await flushPromises()
+    expect(view.get('button').text()).toBe('Copied')
+    expect(view.find('[role="alert"]').exists()).toBe(false)
   })
 
   it('is a code block before its fence is closed', async () => {
