@@ -442,8 +442,8 @@ pub fn replaying_paid_answers_preserves_the_remaining_budget_test() -> Nil {
       assert budget.reserved_micro == 0
       assert budget.limit_micro - budget.settled_micro - budget.reserved_micro
         >= 0
-      assert usage.turn_cost(db, turn_id: turn)
-        == Ok(usage.TurnCost(expected, 0))
+      assert usage.turn_costs(db, [turn])
+        == Ok([#(turn, usage.TurnCost(expected, 0))])
       expected
     })
   // A fresh turn has request slots, but the account cannot fund another hold.
@@ -832,7 +832,7 @@ pub fn a_settled_but_unsaved_answer_never_buys_a_second_attempt_test() -> Nil {
     ..,
   )) = complete(meter, unavailable, provider, route, id, account, turn)
   assert answers.find(id) == Ok(None)
-  assert usage.turn_cost(db, turn) == Ok(usage.TurnCost(cost, 0))
+  assert usage.turn_costs(db, [turn]) == Ok([#(turn, usage.TurnCost(cost, 0))])
 
   // Advance only the age of the original send past the abandonment margin.
   // Reservation, mark_sent and settlement still go through the real meter.
@@ -846,7 +846,7 @@ pub fn a_settled_but_unsaved_answer_never_buys_a_second_attempt_test() -> Nil {
   let replay = complete(aged, answers, provider, route, id, account, turn)
   assert calls(sent) == [id]
   assert usage.has_reservation(db, id <> "/2") == Ok(False)
-  assert usage.turn_cost(db, turn) == Ok(usage.TurnCost(cost, 0))
+  assert usage.turn_costs(db, [turn]) == Ok([#(turn, usage.TurnCost(cost, 0))])
   let assert Error(_) = replay
   Nil
 }

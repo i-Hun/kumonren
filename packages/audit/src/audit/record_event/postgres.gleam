@@ -3,6 +3,7 @@
 
 import audit/domain
 import audit/record_event/sql
+import gleam/bool
 import gleam/json
 import gleam/option.{None, Some}
 import gleam/result
@@ -32,12 +33,23 @@ pub fn append_final(
 
 /// Money of an admitted request. While the turn runs it is a step of its
 /// journal like any other event; once the turn has a final event it goes to
-/// the late series instead. The counter row is locked before the choice, so
-/// two writers of one turn never see different answers.
+/// the late series instead. The usual step locks the counter row and checks it in
+/// the same statement. Otherwise the row is locked before the choice, so two
+/// writers of one turn never see different answers.
 pub fn append_late(
   tx: pog.Connection,
   event: domain.Event,
 ) -> Result(Nil, storage.Failure) {
+  use step <- result.try(
+    sql.append_step(
+      tx,
+      domain.turn_id(event),
+      domain.kind(event),
+      domain.facts_to_json(domain.facts(event)),
+    )
+    |> result.map_error(storage.failure),
+  )
+  use <- bool.guard(step.count > 0, Ok(Nil))
   use returned <- result.try(
     sql.lock_counter(tx, domain.turn_id(event))
     |> result.map_error(storage.failure),

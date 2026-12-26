@@ -9,8 +9,7 @@ import gleam/crypto
 import gleam/dict
 import gleam/dynamic/decode
 import gleam/json
-import gleam/option.{None, Some}
-import gleam/result
+import gleam/option.{type Option, None, Some}
 import gleam/string
 import gleam/time/calendar
 import gleam/time/timestamp
@@ -27,6 +26,7 @@ import hub/send_record
 import hub/send_reply
 import hub/turn_access
 import memory
+import rights
 import wisp.{type Response}
 
 /// The most records that the model gets.
@@ -57,16 +57,12 @@ pub fn is_ours(tool: String) -> Bool {
 pub fn offered(
   context: Context,
   session_id: String,
+  team: Option(String),
 ) -> Result(List(String), access.Obstacle) {
-  case context.memory_engine, context.reports {
-    Some(_), [] -> {
-      use team <- result.try(access.team(context, session_id))
-      case team {
-        None -> of_person(context, session_id)
-        Some(_) -> Ok([memory_consent.recall_tool])
-      }
-    }
-    _, _ -> Ok([])
+  case context.memory_engine, context.reports, team {
+    Some(_), [], None -> of_person(context, session_id)
+    Some(_), [], Some(_) -> Ok([memory_consent.recall_tool])
+    _, _, _ -> Ok([])
   }
 }
 
@@ -86,28 +82,23 @@ fn of_person(
 
 /// Runs a call of one of our tools that the grant of the turn has.
 pub fn run(context: Context, engine: memory.Engine, call: Call) -> Response {
-  use <- turn_access.require_claim(context, call.grant)
-  case access.owner(context, call.grant.session_id) {
-    Error(_) -> reply.problem("try_again", 503)
-    Ok(person) ->
-      case call.tool == memory_consent.recall_tool {
-        True -> recall(context, engine, person, call)
-        False -> remember(context, person, call)
-      }
+  use right <- turn_access.require_claim(context, call.grant)
+  case call.tool == memory_consent.recall_tool {
+    True -> recall(context, engine, right, call)
+    False -> remember(context, right.person, call)
   }
 }
 
 fn recall(
   context: Context,
   engine: memory.Engine,
-  person: String,
+  right: rights.SessionRight,
   call: Call,
 ) -> Response {
-  case query(call.arguments), access.team(context, call.grant.session_id) {
-    Error(_), _ -> send_reply.done(memory_consent.query_shape)
-    _, Error(_) -> reply.problem("try_again", 503)
-    Ok(query), Ok(team) -> {
-      let where = case team {
+  case query(call.arguments) {
+    Error(_) -> send_reply.done(memory_consent.query_shape)
+    Ok(query) -> {
+      let where = case right.team {
         None -> memory.Everywhere
         Some(scope) -> memory.InTeam(string.replace(scope, "team/", ""))
       }
@@ -115,7 +106,7 @@ fn recall(
         memory.search(
           context.db,
           engine,
-          person:,
+          person: right.person,
           where:,
           query:,
           limit: found_limit,

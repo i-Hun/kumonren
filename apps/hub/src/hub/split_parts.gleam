@@ -175,7 +175,7 @@ fn stop_if_over(
     True -> Ok(True)
     False ->
       case access.may_work(context, split.lead_session_id) {
-        Ok(Nil) -> Ok(False)
+        Ok(_) -> Ok(False)
         Error(access.NotActive) | Error(access.KeyEnded) -> Ok(True)
         Error(access.Unknown) -> Error(split_guard.Unread)
       }

@@ -4,9 +4,9 @@
 import agent_loop.{type PortError, type ToolCall}
 import engine/http_reply
 import engine/hub_client.{type Send, type Turn, Call}
+import engine/hub_repeat
 import engine/wire
 import gleam/dynamic/decode.{type Decoder}
-import gleam/erlang/process
 import gleam/json.{type Json}
 import gleam/result
 
@@ -110,8 +110,10 @@ fn reply_decoder() -> Decoder(Reply) {
 /// A repeat of a model call that already reached the hub waits for the first
 /// answer to be saved. `already_requested` and a lost connection, which may
 /// hide a call that reached the hub, are repeated with the same key and body;
-/// every refusal stops at once. A second apart, the tries last longer than the
-/// hub takes to give a send up as abandoned.
+/// so is `try_again` of a busy hub, which hides no paid answer: see
+/// `hub/refused_call`. Every other refusal stops at once. At least a second
+/// apart, the tries last longer than the hub takes to give a send up as
+/// abandoned.
 fn model_post(
   send: Send,
   turn: Turn,
@@ -143,7 +145,7 @@ fn model_try(
     ))
   case attempts > 1 && no_answer_yet(outcome) {
     True -> {
-      pause(pause_ms)
+      hub_repeat.pause(pause_ms)
       model_try(send, turn, key, text, decoder, attempts - 1, pause_ms)
     }
     False -> hub_client.decode_reply(outcome, decoder)
@@ -154,13 +156,7 @@ fn no_answer_yet(outcome: http_reply.Reply) -> Bool {
   case outcome {
     Error(_) -> True
     Ok(#(409, reply)) -> hub_client.code_of(409, reply) == "already_requested"
+    Ok(#(503, reply)) -> hub_client.code_of(503, reply) == "try_again"
     Ok(_) -> False
-  }
-}
-
-fn pause(ms: Int) -> Nil {
-  case ms > 0 {
-    True -> process.sleep(ms)
-    False -> Nil
   }
 }

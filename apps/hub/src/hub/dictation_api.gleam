@@ -70,11 +70,18 @@ fn configured(
 fn meter(context: Context, person: Person, id: String) -> models.Meter {
   models.guarded_meter(
     context.db,
+    // A recording belongs to no turn, so nothing can stop it.
+    fn(_) { Ok(Nil) },
     claimed_meter.accounts_of(_, person.id),
     admitted(_, person, id),
     fn(reason) {
       let facts = [#("reason", audit.Code(reason))]
       record.keep(context, entry(person, id, audit.Denied, facts))
+    },
+    fn(reason) {
+      wisp.log_warning(
+        "hold of dictation " <> id <> " not returned: " <> reason,
+      )
     },
   )
 }

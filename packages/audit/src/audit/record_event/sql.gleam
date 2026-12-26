@@ -115,6 +115,39 @@ values (
   |> pog.execute(db)
 }
 
+/// As `append_event`, for a turn whose journal is known to exist: nothing is
+/// stored when there is no counter, or when the turn has a final event.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn append_step(
+  db: pog.Connection,
+  turn_id: String,
+  arg_2: String,
+  arg_3: Json,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- As `append_event`, for a turn whose journal is known to exist: nothing is
+-- stored when there is no counter, or when the turn has a final event.
+with next as (
+  update audit.turn_counter set last_sequence = last_sequence + 1
+  where turn_id = $1 and final_sequence is null
+  returning last_sequence
+)
+insert into audit.event (turn_id, sequence, kind, facts)
+select $1, next.last_sequence, $2, $3
+from next;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.parameter(pog.text(json.to_string(arg_3)))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `lock_counter` query
 /// defined in `./src/audit/record_event/sql/lock_counter.sql`.
 ///

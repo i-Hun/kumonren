@@ -151,6 +151,18 @@ pub fn a_claim_lasts_from_three_seconds_to_fifteen_minutes_test() -> Nil {
   assert config.claim_seconds == seconds
 }
 
+pub fn the_connections_have_a_default_and_limits_test() -> Nil {
+  let name = "KUMONREN_DATABASE_CONNECTIONS"
+  let assert Ok(unset) = read(support.settings())
+  assert unset.database_connections == 20
+  list.each([#("1", 1), #("200", 200)], fn(set) {
+    let assert Ok(config) = with(name, set.0)
+    assert config.database_connections == set.1
+  })
+  use value <- list.each(["", "0", "-1", "201", "2.5", "many"])
+  assert with(name, value) == Error(Invalid(name))
+}
+
 pub fn the_installation_says_how_many_turns_a_person_has_at_once_test() -> Nil {
   use #(value, number) <- list.each([#("1", 1), #("100", 100)])
   let assert Ok(config) = with("KUMONREN_TURNS_PER_PERSON", value)

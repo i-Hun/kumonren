@@ -100,8 +100,8 @@ pub fn run(
   use <- bool.lazy_guard(view == HidesPart, fn() {
     refuse(context, call, "hidden_characters", hidden_text)
   })
-  use <- may_work(context, call.grant)
-  ask(context, call, send)
+  use person <- may_work(context, call.grant)
+  ask(context, call, person, send)
 }
 
 /// Uses up the yes and writes the record of the send. Stop cannot pass between
@@ -117,7 +117,12 @@ pub fn begin(
     Stored(send_record.unavailable(failure))
   })
   use _ <- result.try(
-    sessions.lock_claim(tx, turn_id, call.grant.claim_number)
+    sessions.lock_claim(
+      tx,
+      call.grant.session_id,
+      turn_id,
+      call.grant.claim_number,
+    )
     |> result.map_error(Claim),
   )
   use _ <- result.try(use_up(tx, call, allowed) |> result.map_error(Stored))
@@ -294,10 +299,10 @@ pub fn recorded(
 pub fn may_work(
   context: Context,
   grant: identity.Grant,
-  next: fn() -> Response,
+  next: fn(String) -> Response,
 ) -> Response {
   case access.may_work(context, grant.session_id) {
-    Ok(Nil) -> next()
+    Ok(right) -> next(right.person)
     Error(access.NotActive) | Error(access.KeyEnded) ->
       send_reply.done(rights_text)
     Error(access.Unknown) -> reply.problem("try_again", 503)
@@ -308,30 +313,26 @@ pub fn may_work(
 fn ask(
   context: Context,
   call: Call,
+  person: String,
   send: fn(Allowed) -> Response,
 ) -> Response {
-  case access.owner(context, call.grant.session_id) {
-    Error(_) -> reply.problem("try_again", 503)
-    Ok(owner) -> {
-      let id = send_record.request_id(call.grant.turn_id, call.id)
-      let asked =
-        approvals.request(
-          approvals.postgres(context.db),
-          mode: approvals.AlwaysAsk,
-          request_id: id,
-          turn_id: call.grant.turn_id,
-          tool: call.tool,
-          arguments: call.arguments,
-          approvers: [owner],
-          ttl_seconds: context.approval_seconds,
-        )
-      case asked {
-        Ok(_) -> answered(context, call, Allowed(id, owner), send)
-        Error(refusal) if refusal == approvals.RequestIdReused ->
-          refuse(context, call, "reused_call_id", reused_text)
-        Error(refusal) -> failed(Stored(refusal))
-      }
-    }
+  let id = send_record.request_id(call.grant.turn_id, call.id)
+  let asked =
+    approvals.request(
+      approvals.postgres(context.db),
+      mode: approvals.AlwaysAsk,
+      request_id: id,
+      turn_id: call.grant.turn_id,
+      tool: call.tool,
+      arguments: call.arguments,
+      approvers: [person],
+      ttl_seconds: context.approval_seconds,
+    )
+  case asked {
+    Ok(_) -> answered(context, call, Allowed(id, person), send)
+    Error(refusal) if refusal == approvals.RequestIdReused ->
+      refuse(context, call, "reused_call_id", reused_text)
+    Error(refusal) -> failed(Stored(refusal))
   }
 }
 
@@ -360,7 +361,7 @@ fn answered(
   }
 }
 
-/// The installation budget and the limits of the person and their teams.
+/// The installation budget and the limits of the person, their teams and key.
 pub fn within_budget(
   context: Context,
   call: Call,

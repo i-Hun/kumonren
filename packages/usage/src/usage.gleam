@@ -102,7 +102,7 @@ pub type Unsettled {
   )
 }
 
-/// A budget whose counters are not explained by its records.
+/// A counter that is not explained by its records.
 pub type Drift {
   Drift(
     account: String,
@@ -115,6 +115,13 @@ pub type Drift {
     /// settled.
     mismatched_requests: Int,
   )
+  /// A share whose kept total is not what its reservations count.
+  ShareDrift(
+    account: String,
+    period: String,
+    used_micro: Int,
+    counted_micro: Int,
+  )
 }
 
 /// The budgets in the database of the hub; each step is its own transaction.
@@ -126,8 +133,8 @@ pub const has_reservation = reserve_postgres.has_reservation
 /// For commands of the operator: their settlement is also in the action log.
 pub const by_operator = adapters.by_operator
 
-/// Only admission joins the caller's claim transaction. A sent request
-/// must still settle after its claim expires.
+/// Only admission joins the caller's transaction, and settlement needs no claim.
+/// The commit of `reserve` does not wait for the disk: add nothing that must.
 pub fn admission_in(store: Store, tx: pog.Connection) -> Store {
   ports.Store(
     ..store,
@@ -256,19 +263,10 @@ pub fn release(
   |> result.map_error(store_error_to_refusal)
 }
 
-/// Budgets whose counters are not explained by their records. Empty is healthy.
+/// Budgets and shares whose counters are not explained by their records. Empty
+/// is healthy.
 pub fn drift(db: pog.Connection) -> Result(List(Drift), storage.Failure) {
-  use rows <- result.map(find_drift_postgres.drift(db))
-  use drift <- list.map(rows)
-  Drift(
-    account: drift.account,
-    period: drift.period,
-    settled_micro: drift.settled_micro,
-    charged_micro: drift.charged_micro,
-    reserved_micro: drift.reserved_micro,
-    held_micro: drift.held_micro,
-    mismatched_requests: drift.mismatched_requests,
-  )
+  find_drift_postgres.drift(db, Drift, ShareDrift)
 }
 
 /// `None` when nobody has set a budget for this period.
@@ -294,13 +292,12 @@ pub fn exhausted(
   read_budget_postgres.exhausted(db, account, period, shares)
 }
 
-/// A turn without requests costs nothing, also one that does not exist.
-pub fn turn_cost(
+/// What these turns cost. Turns without requests cost nothing and are omitted.
+pub fn turn_costs(
   db: pog.Connection,
-  turn_id turn_id: String,
-) -> Result(TurnCost, storage.Failure) {
-  read_turn_cost_postgres.turn_cost(db, turn_id)
-  |> result.map(fn(cost) { TurnCost(settled_micro: cost.0, held_micro: cost.1) })
+  turn_ids: List(String),
+) -> Result(List(#(String, TurnCost)), storage.Failure) {
+  read_turn_cost_postgres.turn_costs(db, turn_ids, TurnCost)
 }
 
 /// `#(micro, requests)` of a turn, counted like its limits, without one request.

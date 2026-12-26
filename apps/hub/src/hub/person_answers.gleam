@@ -1,7 +1,6 @@
 //// How the hub reads what `rights` and `people` answer about a person and their
 //// sessions.
 
-import gleam/option.{type Option, None}
 import gleam/result
 import gleam/string
 import hub/reply
@@ -19,27 +18,6 @@ pub fn or_local(
     Error(refusal) ->
       case refusal {
         rights.NotFound -> Ok(people.local_user.id)
-        rights.Invalid(_)
-        | rights.Denied
-        | rights.TeamExists
-        | rights.RoleChanged
-        | rights.LastAdministrator
-        | rights.AdministratorExists
-        | rights.TryAgain
-        | rights.Failed(_) -> Error(refusal)
-      }
-  }
-}
-
-/// The scope of the team of a session. One without a row is personal.
-pub fn or_personal(
-  found: Result(Option(String), rights.Refusal),
-) -> Result(Option(String), rights.Refusal) {
-  case found {
-    Ok(team) -> Ok(team)
-    Error(refusal) ->
-      case refusal {
-        rights.NotFound -> Ok(None)
         rights.Invalid(_)
         | rights.Denied
         | rights.TeamExists

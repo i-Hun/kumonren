@@ -319,7 +319,7 @@ fn send(
       )
     Error(access.KeyEnded) ->
       block(run, tasks.NeedsInput, "goal: the key of its program has ended")
-    Ok(Nil) -> {
+    Ok(_) -> {
       let text = verdict.message(run.goal, number, judged)
       // Read now: the starter may have written while the judge was asked.
       use entries <- result.try(shared.entries(context, run.session_id))

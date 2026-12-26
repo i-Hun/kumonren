@@ -47,7 +47,12 @@ pub fn show(
   let stored = {
     use tx <- storage.transaction(context.db, on_failure: EventRefused)
     use _ <- result.try(
-      sessions.lock_claim(tx, grant.turn_id, grant.claim_number)
+      sessions.lock_claim(
+        tx,
+        grant.session_id,
+        grant.turn_id,
+        grant.claim_number,
+      )
       |> result.map_error(ClaimRefused),
     )
     use part <- result.try(

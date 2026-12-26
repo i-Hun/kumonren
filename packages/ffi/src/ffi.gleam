@@ -4,6 +4,7 @@
 
 import ffi/address
 import ffi/aes
+import ffi/application
 import ffi/clock
 import ffi/cron
 import ffi/database
@@ -14,11 +15,11 @@ import ffi/grpc_server
 import ffi/http_messages
 import ffi/inflate
 import ffi/kept
+import ffi/memory
 import ffi/oidc
 import ffi/queue
 import ffi/rsa
 import ffi/signal
-import gleam/dynamic
 import gleam/erlang/atom
 import gleam/erlang/charlist
 import gleam/erlang/process
@@ -175,8 +176,7 @@ pub const grpc_serve_failure_to_string = grpc_server.start_failure_to_string
 /// Answers unary gRPC calls over mutual TLS.
 pub const serve_grpc = grpc_server.start
 
-/// Sends one message and folds over the messages of the answer. `Ok` means
-/// that the server itself said that the call succeeded.
+/// Sends one message and folds over the answers. `Ok` is the word of the server.
 pub fn call_grpc(
   channel: Channel,
   path path: String,
@@ -241,6 +241,22 @@ pub type HttpFailure {
 /// readings means anything.
 pub const monotonic_ms = clock.monotonic_ms
 
+/// Sets the receive buffer in bytes for connections accepted from now on.
+pub const set_receive_buffer = application.set_receive_buffer
+
+/// Shares a value between processes without copying it. It stays until VM exit.
+pub const share = memory.share
+
+/// Reclaims garbage of the calling process before it goes idle.
+pub const collect_garbage = memory.collect_garbage
+
+/// Why the memory of a process could not be read.
+pub type MemoryFailure =
+  memory.Failure
+
+/// Bytes held by a running process, excluding large binaries.
+pub const memory_of = memory.memory_of
+
 /// Status, headers with lower-case names, and body. Any status is a reply, not
 /// a failure.
 pub type HttpReply =
@@ -261,7 +277,7 @@ pub fn http_post(
   |> http_send("post", _, timeout_ms)
 }
 
-/// The methods of `http_request`; `HttpPut` sends an empty body.
+/// The methods of `http_request`. PUT and PATCH carry the supplied body.
 pub type HttpMethod {
   HttpGet
   HttpPut(content_type: String, body: BitArray)
@@ -303,8 +319,7 @@ fn http_send(
   |> result.map_error(http_failure)
 }
 
-/// What came back: a whole reply, or a reply with status 200 whose body went
-/// through the fold as it arrived.
+/// A whole reply, or what the fold made of the body of one with status 200.
 pub type HttpAnswer(state) {
   HttpWhole(HttpReply)
   HttpStreamed(state)
@@ -356,49 +371,8 @@ fn http_stream(
   fold: fn(state, List(#(String, String)), BitArray) -> state,
 ) -> Result(HttpAnswer(state), HttpFailure) {
   use _ <- result.try(http_messages.start() |> result.replace_error(HttpBroken))
-  let answers = process.new_subject()
-  // The client writes to the mailbox of the reader, never to the one of the
-  // caller, also when it is late.
-  let reader =
-    process.spawn_unlinked(fn() {
-      let selector =
-        process.new_selector() |> process.select_other(http_messages.event)
-      let deadline = monotonic_ms() + timeout_ms
-      http_messages.read_stream(selector, deadline, [], state, fold)
-      |> process.send(answers, _)
-    })
-  let monitor = process.monitor(reader)
-  let sent =
-    http_messages.httpc_request(
-      atom.create(method),
-      request,
-      http_messages.request_options(timeout_ms),
-      http_messages.client_options([
-        #("sync", dynamic.bool(False)),
-        #("stream", atom.to_dynamic(atom.create("self"))),
-        #("receiver", http_messages.pid_to_dynamic(reader)),
-      ]),
-    )
-    |> http_messages.request_id
-  let answer = {
-    use request_id <- result.try(sent)
-    let answer =
-      process.new_selector()
-      |> process.select(answers)
-      |> process.select_specific_monitor(monitor, fn(_) {
-        Error(http_messages.Broken)
-      })
-      |> process.selector_receive(timeout_ms + http_messages.fold_grace_ms)
-      |> result.unwrap(Error(http_messages.TimedOut))
-    case answer {
-      Ok(_) -> Nil
-      Error(_) -> http_messages.cancel(request_id)
-    }
-    answer
-  }
-  process.demonitor_process(monitor)
-  process.kill(reader)
-  case answer {
+  let method = atom.create(method)
+  case http_messages.stream(method, request, timeout_ms, state, fold) {
     Ok(http_messages.Unfolded(reply)) -> Ok(HttpWhole(reply))
     Ok(http_messages.Folded(state)) -> Ok(HttpStreamed(state))
     Error(failure) -> Error(http_failure(failure))

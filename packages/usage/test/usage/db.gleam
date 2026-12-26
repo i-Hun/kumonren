@@ -2,10 +2,12 @@
 //// public entry.
 
 import envoy
+import gleam/bool
 import gleam/erlang/process.{type Subject}
 import gleam/int
 import gleam/list
 import gleam/option.{type Option}
+import gleam/string
 import pog
 import storage
 import usage
@@ -29,14 +31,64 @@ pub fn numbers(count: Int) -> List(Int) {
   |> list.reverse
 }
 
-/// Runs every job at the same time and collects every answer.
+/// Runs every job at the same time and collects every answer. A job that fails,
+/// gives no answer or is told to try again fails the calling test, which the
+/// report then names together with the value.
 pub fn at_once(jobs: List(fn() -> a)) -> List(a) {
   let inbox: Subject(a) = process.new_subject()
-  list.each(jobs, fn(job) { process.spawn(fn() { process.send(inbox, job()) }) })
-  list.map(jobs, fn(_) {
-    let assert Ok(value) = process.receive(inbox, within: 20_000)
-    value
+  let selector =
+    process.new_selector()
+    |> process.select_map(inbox, Answer)
+    |> process.select_monitors(Ended)
+  list.each(jobs, fn(job) {
+    process.monitor(process.spawn_unlinked(fn() { process.send(inbox, job()) }))
   })
+  let answers = collect(selector, list.length(jobs), [])
+  case try_again_among(answers) {
+    [] -> answers
+    told ->
+      panic as {
+        "a caller was told to try again, which is a deadlock or no free"
+        <> " connection of the pool: "
+        <> string.join(told, ", ")
+      }
+  }
+}
+
+/// The answers that say `TryAgain`, as text.
+pub fn try_again_among(answers: List(a)) -> List(String) {
+  list.map(answers, string.inspect)
+  |> list.filter(string.contains(_, "TryAgain"))
+}
+
+type Heard(a) {
+  Answer(a)
+  Ended(process.Down)
+}
+
+fn collect(
+  selector: process.Selector(Heard(a)),
+  wanted: Int,
+  answers: List(a),
+) -> List(a) {
+  use <- bool.guard(wanted == 0, list.reverse(answers))
+  case process.selector_receive(selector, 20_000) {
+    Ok(Answer(answer)) -> collect(selector, wanted - 1, [answer, ..answers])
+    // A job that answered and ended.
+    Ok(Ended(process.ProcessDown(reason: process.Normal, ..))) ->
+      collect(selector, wanted, answers)
+    Ok(Ended(down)) -> panic as { "a caller failed: " <> string.inspect(down) }
+    Error(Nil) -> panic as "a caller gave no answer in 20 seconds"
+  }
+}
+
+/// Runs every job, at most `callers` of them at the same time, and collects
+/// every answer. With one caller for each connection nobody waits for the pool.
+pub fn in_turns(jobs: List(fn() -> a), callers: Int) -> List(a) {
+  list.sized_chunk(jobs, { list.length(jobs) + callers - 1 } / callers)
+  |> list.map(fn(chunk) { fn() { list.map(chunk, fn(job) { job() }) } })
+  |> at_once
+  |> list.flatten
 }
 
 /// A reservation that the number of requests never refuses.

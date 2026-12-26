@@ -9,6 +9,43 @@ import gleam/option.{type Option}
 import gleam/time/timestamp.{type Timestamp}
 import pog
 
+/// A row you get from running the `first_event` query
+/// defined in `./src/audit/follow_turn/sql/first_event.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type FirstEventRow {
+  FirstEventRow(kind: String, facts: String, created_at: Timestamp)
+}
+
+/// The event that opened a turn. The time is cast as in `read_after`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn first_event(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(pog.Returned(FirstEventRow), pog.QueryError) {
+  let decoder = {
+    use kind <- decode.field(0, decode.string)
+    use facts <- decode.field(1, decode.string)
+    use created_at <- decode.field(2, pog.timestamp_decoder())
+    decode.success(FirstEventRow(kind:, facts:, created_at:))
+  }
+
+  "-- The event that opened a turn. The time is cast as in `read_after`.
+select kind, facts, created_at at time zone 'utc' as created_at
+from audit.event
+where turn_id = $1 and sequence = 1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `read_after` query
 /// defined in `./src/audit/follow_turn/sql/read_after.sql`.
 ///

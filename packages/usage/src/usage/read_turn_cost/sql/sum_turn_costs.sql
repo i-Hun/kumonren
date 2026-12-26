@@ -1,5 +1,6 @@
--- `sum_turn_cost.sql` for many turns at once. A turn without requests has no
--- row.
+-- What each of these turns cost: the charges of settled requests, and the
+-- maximums still counted for requests whose price is not known yet. A turn
+-- without requests has no row.
 select
   r.turn_id,
   coalesce(sum(c.cost_micro), 0)::bigint as settled_micro,

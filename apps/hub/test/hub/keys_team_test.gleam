@@ -142,8 +142,9 @@ pub fn a_lead_of_the_team_answers_for_its_key_test() -> Nil {
   assert send_support.wait(context, turn).0 == 200
   let conversation = root(company, key_support.full(key, "orders"))
   let unknown = key_support.problem("unknown_session", 404)
+  let session_id = session(company, key, "orders")
   let sees_events = fn() {
-    case stream.next(context, api_caller.TokenHolder, turn.id, 0) {
+    case stream.next(context, api_caller.TokenHolder, session_id, turn.id, 0) {
       stream.Send(..) -> True
       stream.Retry | stream.Stop -> False
     }

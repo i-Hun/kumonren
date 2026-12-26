@@ -19,10 +19,13 @@ fn follow(
   answer: Result(Option(ports.Tail), ports.ReadError),
 ) -> Result(handler.Page, handler.Refusal) {
   let journal =
-    ports.Journal(read_after: fn(turn_id, number, limit) {
-      assert #(turn_id, number, limit) == #("t-1", after, handler.page_limit)
-      answer
-    })
+    ports.Journal(
+      read_after: fn(turn_id, number, limit) {
+        assert #(turn_id, number, limit) == #("t-1", after, handler.page_limit)
+        answer
+      },
+      first: fn(_) { panic as "a page needs no first event" },
+    )
   handler.handle(journal, Command(turn_id: "t-1", after:))
 }
 
@@ -63,7 +66,10 @@ pub fn the_final_event_ends_the_reading_test() -> Nil {
 pub fn a_number_that_no_event_has_is_refused_test() -> Nil {
   assert follow(4, tail([], 3, None)) == Error(handler.UnknownSequence)
   let never =
-    ports.Journal(read_after: fn(_, _, _) { panic as "nothing to read" })
+    ports.Journal(
+      read_after: fn(_, _, _) { panic as "nothing to read" },
+      first: fn(_) { panic as "nothing to read" },
+    )
   assert handler.handle(never, Command(turn_id: "t-1", after: -1))
     == Error(handler.UnknownSequence)
 }
@@ -78,4 +84,20 @@ pub fn failures_of_the_journal_are_typed_test() -> Nil {
   assert follow(0, Error(ports.JournalUnavailable)) == Error(handler.TryAgain)
   assert follow(0, Error(ports.JournalDefect("relation is missing")))
     == Error(handler.Failed("relation is missing"))
+}
+
+pub fn the_first_event_or_an_unknown_turn_test() -> Nil {
+  let first = fn(answer) {
+    ports.Journal(
+      read_after: fn(_, _, _) { panic as "one event is enough" },
+      first: fn(turn_id) {
+        assert turn_id == "t-1"
+        answer
+      },
+    )
+    |> handler.first("t-1")
+  }
+  assert first(Ok(Some(event(1)))) == Ok(event(1))
+  assert first(Ok(None)) == Error(handler.UnknownTurn)
+  assert first(Error(ports.JournalUnavailable)) == Error(handler.TryAgain)
 }

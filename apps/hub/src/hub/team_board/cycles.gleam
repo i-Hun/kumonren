@@ -33,8 +33,12 @@ pub fn cost(context: Context, cycle: task_goals.Cycle) -> Result(Int, Problem) {
 }
 
 pub fn of_turn(context: Context, turn_id: String) -> Result(Int, Problem) {
-  context.turn_cost(turn_id)
-  |> result.map(fn(cost) { cost.settled_micro + cost.held_micro })
+  context.turn_costs([turn_id])
+  |> result.map(fn(costs) {
+    // A turn without requests is not in the answer: it cost nothing.
+    use sum, #(_, cost) <- list.fold(costs, 0)
+    sum + cost.settled_micro + cost.held_micro
+  })
   |> result.replace_error(shared.Refused(tasks.TryAgain))
 }
 

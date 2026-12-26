@@ -1,10 +1,10 @@
 //// Public entry of the audit module. Other packages import only this file.
 ////
-//// The types are repeated in `audit/domain`, because the slices need them and
-//// cannot import this file.
+//// The types are repeated in `audit/domain`, as slices cannot import this file.
 
 import audit/domain
 import audit/export_turn/postgres as export_turn
+import audit/find_positions/postgres as find_positions
 import audit/follow_turn/handler as follow_handler
 import audit/follow_turn/postgres as follow_postgres
 import audit/list_actions/postgres as list_actions
@@ -109,7 +109,12 @@ pub type Next {
   Ended
 }
 
-/// Why there is no page.
+pub type Position =
+  find_positions.Position
+
+pub const position = find_positions.Position
+
+/// Why the requested event or page could not be read.
 pub type Refusal {
   UnknownTurn
   /// No event of this turn has this number.
@@ -120,7 +125,10 @@ pub type Refusal {
 
 /// Only for reading. The writing functions take the connection themselves.
 pub fn postgres(db: pog.Connection) -> Journal {
-  ports.Journal(read_after: follow_postgres.adapter(db))
+  ports.Journal(
+    read_after: follow_postgres.adapter(db),
+    first: follow_postgres.first(db, _),
+  )
 }
 
 /// Called by the postgres adapter of another module inside ITS transaction, so
@@ -144,10 +152,9 @@ pub fn record_final(
   checked(event, record_event.append_final(tx, _))
 }
 
-/// Money of a request that was admitted while the turn ran: its price may
-/// become known after the final event, and losing it would falsify the budget.
-/// While the turn runs it is a step of the journal, rules of `record`; after
-/// the final event it goes to the late series and never opens the journal.
+/// Money of an admitted request: its price may become known after the final
+/// event, and losing it would falsify the budget. Before that event it is a step
+/// of the journal, rules of `record`; after it, one of the late series.
 pub fn record_late(
   tx: pog.Connection,
   event: Event,
@@ -156,9 +163,8 @@ pub fn record_late(
 }
 
 /// Adds one entry to the append-only action log. Give the transaction of the
-/// change that the entry describes, so both are stored or neither; a pool works
-/// for an entry that describes no change. A refused entry is a `Defect` that
-/// does not repeat the refused value.
+/// change that it describes, so both are stored or neither; a pool works for no
+/// change. A refused entry is a `Defect` that does not repeat the refused value.
 pub fn record_action(
   db: pog.Connection,
   action: Action,
@@ -179,9 +185,8 @@ pub fn record_action(
   }
 }
 
-/// Entries with an id above `after`, in id order, at most `limit`. A plain
-/// listing, not a follow: writers that run at once may commit out of order, so
-/// a lower id can appear after a higher one was read.
+/// Entries with an id above `after`, in id order, at most `limit`. Not a follow:
+/// writers at once may commit out of order, so a lower id can appear later.
 pub fn actions(
   db: pog.Connection,
   after after: Int,
@@ -226,17 +231,10 @@ pub fn take_unsent_actions(
 }
 
 /// The destination took every entry up to this id.
-pub fn actions_sent(
-  db: pog.Connection,
-  up_to: Int,
-) -> Result(Nil, storage.Failure) {
-  search_actions.move(db, up_to)
-}
+pub const actions_sent = search_actions.move
 
 /// Whether a text can be an id or a name of an entry.
-pub fn is_code(text: String) -> Bool {
-  domain.is_code(text)
-}
+pub const is_code = domain.is_code
 
 fn actor_to_domain(actor: Actor) -> domain.Actor {
   case actor {
@@ -273,9 +271,7 @@ fn domain_action_to_public(action: domain.Action) -> Action {
       domain.Done -> Done
       domain.Unconfirmed -> Unconfirmed
     },
-    facts: dict.map_values(domain.action_facts(action), fn(_, fact) {
-      domain_fact_to_public(fact)
-    }),
+    facts: dict.map_values(domain.action_facts(action), domain_fact_to_public),
   )
 }
 
@@ -299,8 +295,7 @@ pub fn events(
 }
 
 /// Money of an admitted request recorded after the final event of its turn, in
-/// order. These events are no steps of the turn: `events` does not hold them,
-/// and they have numbers of their own series.
+/// order. `events` does not hold these, and they have numbers of their own.
 pub fn late_events(
   db: pog.Connection,
   turn_id: String,
@@ -309,28 +304,16 @@ pub fn late_events(
   |> result.map(list.map(_, domain_recorded_to_public))
 }
 
-/// Leases an ended turn to the caller for a minute: the one that ended first
-/// among those never taken, then those that come back.
-/// Without `mark_exported` it comes back after that, up to an hour after its
-/// end. `None` may also mean that another hub took the same turn at once.
-pub fn take_ended_turn(
-  db: pog.Connection,
-) -> Result(Option(String), storage.Failure) {
-  export_turn.take(db)
-}
+/// Leases an ended turn for a minute: first those never taken, oldest first.
+/// Without `mark_exported` it comes back, up to an hour after its end. `None`
+/// may also mean that another hub took the same turn at once.
+pub const take_ended_turn = export_turn.take
 
 /// The export of the turn is over: nobody gets it again.
-pub fn mark_exported(
-  db: pog.Connection,
-  turn_id: String,
-) -> Result(Nil, storage.Failure) {
-  export_turn.mark(db, turn_id)
-}
+pub const mark_exported = export_turn.mark
 
-/// The next events after a number, at most a hundred. Start with 0 and go on
-/// with the number in `next`: no event is missed or repeated, because numbers
-/// of a turn have no gaps and become visible in order. Late money events are
-/// not a part of this reading.
+/// The next events after a number, at most a hundred, from 0 and on with `next`:
+/// numbers have no gaps and show in order. Without the late money events.
 pub fn events_after(
   journal: Journal,
   turn_id turn_id: String,
@@ -344,12 +327,33 @@ pub fn events_after(
         events: list.map(page.events, domain_recorded_to_public),
         next: handler_next_to_public(page.next),
       ))
-    Error(follow_handler.UnknownTurn) -> Error(UnknownTurn)
-    Error(follow_handler.UnknownSequence) -> Error(UnknownSequence)
-    Error(follow_handler.TryAgain) -> Error(TryAgain)
-    Error(follow_handler.Failed(detail:)) -> Error(Failed(detail))
+    Error(refusal) -> Error(not_followed(refusal))
   }
 }
+
+/// The event that opened a turn: its facts name the session. It never changes.
+pub fn first_event(
+  journal: Journal,
+  turn_id turn_id: String,
+) -> Result(Recorded, Refusal) {
+  follow_handler.first(journal, turn_id)
+  |> result.map(domain_recorded_to_public)
+  |> result.map_error(not_followed)
+}
+
+fn not_followed(refusal: follow_handler.Refusal) -> Refusal {
+  case refusal {
+    follow_handler.UnknownTurn -> UnknownTurn
+    follow_handler.UnknownSequence -> UnknownSequence
+    follow_handler.TryAgain -> TryAgain
+    follow_handler.Failed(detail:) -> Failed(detail)
+  }
+}
+
+/// How far the journals of these turns go, in any order and in one question
+/// for all of them. A turn without events is not in the answer. A reader whose
+/// number differs has something to read with `events_after`.
+pub const positions = find_positions.find
 
 fn handler_next_to_public(next: follow_handler.Next) -> Next {
   case next {
@@ -364,10 +368,7 @@ fn refused(invalid: domain.Invalid) -> storage.Failure {
 }
 
 fn facts_to_domain(facts: Dict(String, Fact)) -> Dict(String, domain.Fact) {
-  dict.map_values(facts, fn(_, fact) { fact_to_domain(fact) })
-}
-
-fn fact_to_domain(fact: Fact) -> domain.Fact {
+  use _, fact <- dict.map_values(facts)
   case fact {
     Number(value) -> domain.Number(value)
     Code(value) -> domain.Code(value)
@@ -386,13 +387,11 @@ fn domain_event_to_public(event: domain.Event) -> Event {
   Event(
     turn_id: domain.turn_id(event),
     kind: domain.kind(event),
-    facts: dict.map_values(domain.facts(event), fn(_, fact) {
-      domain_fact_to_public(fact)
-    }),
+    facts: dict.map_values(domain.facts(event), domain_fact_to_public),
   )
 }
 
-fn domain_fact_to_public(fact: domain.Fact) -> Fact {
+fn domain_fact_to_public(_name: String, fact: domain.Fact) -> Fact {
   case fact {
     domain.Number(value) -> Number(value)
     domain.Code(value) -> Code(value)

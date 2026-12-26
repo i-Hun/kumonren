@@ -53,6 +53,26 @@ where turn_id = $1 and claim_key is not null;
   |> pog.execute(db)
 }
 
+/// Frees the sandbox "local" from the turns that earlier tests left running.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn end_local_turns(
+  db: pog.Connection,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Frees the sandbox \"local\" from the turns that earlier tests left running.
+update sessions.turn
+set state = 'failed', failure_code = 'forced', finished_at = clock_timestamp()
+where state = 'running' and sandbox_name = 'local';
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// Move the database deadline instead of sleeping through the silence window.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
@@ -97,6 +117,27 @@ where turn_id = $1;
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
   |> pog.parameter(pog.text(arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A turn claimed before turns had sandbox names, as an upgrade leaves it.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn forget_sandbox(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- A turn claimed before turns had sandbox names, as an upgrade leaves it.
+update sessions.turn set sandbox_name = null
+where turn_id = $1 and claim_key is not null;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(turn_id))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

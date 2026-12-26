@@ -16,16 +16,17 @@ pub fn handle(
   id: String,
   change: fn(String) -> Result(Change, error),
 ) -> Result(Change, error) {
-  case valid(id) {
-    True -> change(string.lowercase(id))
-    False -> Ok(Unchanged)
-  }
+  with_id(id, fn() { Ok(Unchanged) }, change)
 }
 
-/// Whether it is the hex of exactly 16 bytes, in either case.
-pub fn valid(id: String) -> Bool {
+/// Admission and withdrawal must also record a refusal for an invalid id.
+pub fn with_id(
+  id: String,
+  invalid: fn() -> Result(outcome, error),
+  decide: fn(String) -> Result(outcome, error),
+) -> Result(outcome, error) {
   case bit_array.base16_decode(id) {
-    Ok(<<_:128>>) -> True
-    _ -> False
+    Ok(<<_:128>>) -> decide(string.lowercase(id))
+    _ -> invalid()
   }
 }

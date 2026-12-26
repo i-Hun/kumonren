@@ -4,7 +4,6 @@
 //// No transaction is open here: each call of a module ends its own before it
 //// returns.
 
-import gleam/bool
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -60,38 +59,24 @@ pub fn claim(request: Request, context: Context) -> Response {
     )) -> {
       let give_up = give_up(context, turn_id, claim_number, _)
       use context <- model_choice.at_claim(context, session_id, give_up)
-      let grant = fn(sandbox_name, written, splits, memory) {
-        grant(
-          context,
-          turn_id,
-          session_id,
-          claim_number,
-          question,
-          sandbox_name,
-          written,
-          splits,
-          memory,
-        )
-      }
       case access.may_start_work(context, session_id) {
         Error(access.Unknown) -> reply.problem("try_again", 503)
         Error(access.NotActive) -> give_up("person_not_active")
         Error(access.KeyEnded) -> give_up("key_ended")
-        Ok(Nil) -> {
+        Ok(right) -> {
           use <- with_its_reports(context, turn_id, claim_number)
           // Without sandboxes, as with reports, the name is empty.
           let own = case context.reports {
-            [_, ..] -> Ok(True)
-            [] ->
-              access.is_own_sandbox(context, session_id, turn_id, sandbox_name)
+            [_, ..] -> True
+            [] -> access.is_own_sandbox(context, right, turn_id, sandbox_name)
           }
           case own {
-            Error(_) -> reply.problem("try_again", 503)
-            Ok(False) -> give_up("no_own_sandbox")
-            Ok(True) ->
+            False -> give_up("no_own_sandbox")
+            True ->
               case
                 written_agent.at_claim(
                   context,
+                  right,
                   session_id,
                   turn_id,
                   claim_number,
@@ -101,18 +86,28 @@ pub fn claim(request: Request, context: Context) -> Response {
                   as_part(
                     context,
                     session_id,
+                    right.team,
                     turn_id,
                     written,
                     give_up,
                     fn(splits) {
                       case
-                        memory_tools.offered(context, session_id),
-                        schedule_tool.offered(context, session_id)
+                        memory_tools.offered(context, session_id, right.team),
+                        schedule_tool.offered(context, session_id, right.team)
                       {
-                        Ok(memory), Ok(schedule) -> {
-                          let own = list.append(memory, schedule)
-                          grant(sandbox_name, written, splits, own)
-                        }
+                        Ok(memory), Ok(schedule) ->
+                          grant(
+                            context,
+                            turn_id,
+                            session_id,
+                            claim_number,
+                            question,
+                            sandbox_name,
+                            right.team,
+                            written,
+                            splits,
+                            list.append(memory, schedule),
+                          )
                         _, _ -> reply.problem("try_again", 503)
                       }
                     },
@@ -132,6 +127,7 @@ pub fn claim(request: Request, context: Context) -> Response {
 fn as_part(
   context: Context,
   session_id: String,
+  team: Option(String),
   turn_id: String,
   written: Option(Answering),
   give_up: fn(String) -> Response,
@@ -141,15 +137,11 @@ fn as_part(
   case split_guard.split_of(context, session_id) {
     Error(split_guard.Unread) -> again()
     Ok(None) ->
-      case access.team(context, session_id) {
-        Ok(team) ->
-          next(
-            team != None
-            && context.reports == []
-            && option.is_some(access.sandbox(context)),
-          )
-        Error(_) -> again()
-      }
+      next(
+        team != None
+        && context.reports == []
+        && option.is_some(access.sandbox(context)),
+      )
     Ok(Some(_)) ->
       case split_guard.part_of(context, session_id, turn_id) {
         Error(split_guard.Unread) -> again()
@@ -204,18 +196,14 @@ fn give_up(
 /// is the disk of the person, `one_turn` the empty one of a team agent, and with
 /// `main_busy` another conversation works on the disk of the person.
 fn home_of(
-  context: Context,
-  session_id: String,
+  team: Option(String),
   turn_id: String,
   sandbox_name: String,
-  next: fn(String) -> Response,
-) -> Response {
-  let of_turn = sessions.sandbox_operations.turn_name(turn_id)
-  use <- bool.lazy_guard(sandbox_name != of_turn, fn() { next("kept") })
-  case access.team(context, session_id) {
-    Ok(Some(_)) -> next("one_turn")
-    Ok(None) -> next("main_busy")
-    Error(_) -> reply.problem("try_again", 503)
+) -> String {
+  case sandbox_name == sessions.sandbox_operations.turn_name(turn_id), team {
+    False, _ -> "kept"
+    True, Some(_) -> "one_turn"
+    True, None -> "main_busy"
   }
 }
 
@@ -227,6 +215,7 @@ fn grant(
   claim_number: Int,
   question: String,
   sandbox_name: String,
+  team: Option(String),
   written: Option(Answering),
   splits: Bool,
   memory: List(String),
@@ -255,7 +244,6 @@ fn grant(
     True -> sandbox_name
     False -> ""
   }
-  use home <- home_of(context, session_id, turn_id, sandbox_name)
   let sandbox = case access.sandbox(context), sandbox_name {
     None, _ | Some(_), "" -> json.null()
     Some(launcher), name ->
@@ -263,7 +251,7 @@ fn grant(
         #("url", json.string(launcher.url)),
         #("name", json.string(name)),
         #("key", json.string(launcher.key(name))),
-        #("home", json.string(home)),
+        #("home", json.string(home_of(team, turn_id, name))),
       ])
   }
   use check <- goal_check.of_claim(context, session_id, turn_id)

@@ -1,6 +1,7 @@
 //// The port of the hub for its operator and its probes: what it serves there
 //// and what is counted for it. Without the variable nothing listens.
 
+import gleam/erlang/process
 import gleam/option.{type Option, None, Some}
 import gleam/otp/static_supervisor as supervisor
 import gleam/result
@@ -9,7 +10,9 @@ import hub/config.{type Config}
 import hub/context.{type Context}
 import hub/observe
 import metrics.{type Tally}
+import pog
 import sessions
+import storage
 
 pub type OperatorPort {
   OperatorPort(port: Option(Int), tally: Tally)
@@ -30,22 +33,53 @@ pub fn counting(context: Context, operator: OperatorPort) -> Context {
   })
 }
 
+/// One for a scrape and one for the probe of readiness.
+const connections = 2
+
+/// What the port asks the database with. It is apart from the pool of the
+/// requests, so that the port never waits behind them and says soon that the
+/// database is gone.
+pub type Probes {
+  Probes(port: Int, pool: pog.Config, db: pog.Connection)
+}
+
+/// None when nothing listens: then no connection is made for it either.
+pub fn probes(
+  operator: OperatorPort,
+  database_url: String,
+) -> Result(Option(Probes), storage.PoolError) {
+  case operator.port {
+    None -> Ok(None)
+    Some(port) -> {
+      let name = process.new_name("hub_probe_database")
+      use pool <- result.map(storage.fail_fast_pool(
+        name,
+        database_url,
+        connections,
+      ))
+      Some(Probes(port:, pool:, db: pog.named_connection(name)))
+    }
+  }
+}
+
 pub fn listen(
   tree: supervisor.Builder,
   operator: OperatorPort,
+  probes: Option(Probes),
   context: Context,
   config: Config,
 ) -> supervisor.Builder {
-  case operator.port {
-    Some(port) ->
-      supervisor.add(
-        tree,
+  case probes {
+    Some(Probes(port:, pool:, db:)) ->
+      tree
+      |> supervisor.add(pog.supervised(pool))
+      |> supervisor.add(
         metrics.listener(
           bind: config.bind,
           port:,
           collect: fn() {
             observe.families(
-              context.db,
+              db,
               account: context.account,
               period: context.period,
               sandboxes: case access.sandbox(context) {
@@ -56,7 +90,7 @@ pub fn listen(
               counted: metrics.read(operator.tally),
             )
           },
-          ready: fn() { observe.ready(context.db) },
+          ready: fn() { observe.ready(db) },
         ),
       )
     None -> tree

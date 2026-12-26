@@ -96,18 +96,15 @@ fn create(
   digest: String,
 ) -> Result(Split, Stop) {
   let session_id = call.grant.session_id
-  use scope <- result.try(
-    access.team(context, session_id)
+  use right <- result.try(
+    access.right_of(context, session_id)
     |> result.replace_error(Later("the team is not known")),
   )
-  use team <- result.try(case scope {
+  let person = right.person
+  use team <- result.try(case right.team {
     Some("team/" <> team) -> Ok(team)
     Some(_) | None -> Error(Said("only work for a team can be split"))
   })
-  use person <- result.try(
-    access.owner_of(context, session_id)
-    |> result.replace_error(Later("the person is not known")),
-  )
   use _ <- result.try(
     list.try_each(works, fn(work) {
       split_rights.check(context, call.grant, work)

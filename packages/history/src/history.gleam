@@ -177,13 +177,9 @@ pub fn record_batch(
   events events: List(Event),
   replay replay: Option(String),
 ) -> Result(WriteResult, Refusal) {
-  record.handle_all(
-    list.try_map(_, record_postgres.append(tx, _)),
-    turn_id,
-    request_key,
-    list.map(events, event_to_domain),
-    replay,
-  )
+  let append = record_postgres.append_all(tx, turn_id, _)
+  let events = list.map(events, event_to_domain)
+  record.handle_all(append, turn_id, request_key, events, replay)
   |> result.map(fn(receipts) {
     case receipts {
       [ports.Added(_), ..] -> Written

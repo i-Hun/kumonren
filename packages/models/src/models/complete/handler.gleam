@@ -296,8 +296,9 @@ fn finish(
   save_failure: Option(ports.AnswerError),
   retries: List(String),
 ) -> Completion {
-  let Job(meter:, route:, maximum_micro:, ..) = job
-  let billing = billing.settle(meter, route, request_id, answer, maximum_micro)
+  let Job(meter:, timer:, route:, maximum_micro:, ..) = job
+  let billing =
+    billing.settle(meter, timer, route, request_id, answer, maximum_micro)
   Completion(
     model: answer.model,
     output: answer.output,

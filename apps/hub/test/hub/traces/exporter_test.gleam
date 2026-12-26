@@ -41,7 +41,7 @@ pub fn one_turn_gives_one_trace_test() -> Nil {
   assert synthetic.attribute(root, "kumonren.outcome") == Some("done")
   assert synthetic.attribute(root, "kumonren.turn.input_tokens") == Some("#200")
   assert synthetic.attribute(root, "kumonren.turn.output_tokens") == Some("#20")
-  let assert Ok(cost) = context.turn_cost(turn.id)
+  let assert Ok([#(_, cost)]) = context.turn_costs([turn.id])
   assert cost.settled_micro == 240
   assert synthetic.attribute(root, "kumonren.turn.cost_micro")
     == Some("#" <> int.to_string(cost.settled_micro))

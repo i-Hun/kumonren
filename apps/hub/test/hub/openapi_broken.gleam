@@ -5,7 +5,6 @@ import envoy
 import gleam/erlang/process
 import gleam/list
 import gleam/otp/actor
-import gleam/result
 import gleam/string
 import hub/context.{type Context, Context}
 import people
@@ -14,13 +13,14 @@ import rights
 import sessions
 import storage
 import tasks
-import usage
 
 pub fn owner_fails(context: Context, refusal: rights.Refusal) -> Context {
   let conversations =
-    context.Conversations(..context.conversations, owner: fn(_) {
-      Error(refusal)
-    })
+    context.Conversations(
+      ..context.conversations,
+      owner: fn(_) { Error(refusal) },
+      right: fn(_) { Error(refusal) },
+    )
   Context(..context, conversations:)
 }
 
@@ -59,42 +59,29 @@ pub fn accept_fails(context: Context, refusal: sessions.Refusal) -> Context {
 }
 
 pub fn cost_fails(context: Context, failure: storage.Failure) -> Context {
-  Context(..context, turn_cost: fn(_) { Error(failure) })
+  Context(..context, turn_costs: fn(_) { Error(failure) })
 }
 
 pub fn no_cost(context: Context) -> Context {
-  Context(..context, turn_cost: fn(_) { Ok(usage.TurnCost(0, 0)) })
+  Context(..context, turn_costs: fn(_) { Ok([]) })
 }
 
 /// Every store that reads the pool of the hub meets a database that is not
 /// there.
 pub fn database_away(context: Context, run: fn(Context) -> a) -> a {
-  let assert Ok(config) = away()
-  database_at(context, config, run)
+  database_at(context, away_pool(), run)
 }
 
 /// The same stores meet a database without their tables.
 pub fn database_defect(context: Context, run: fn(Context) -> a) -> a {
-  let assert Ok(config) = pool(without_tables())
-  database_at(context, config, run)
-}
-
-fn pool(url: String) -> Result(pog.Config, storage.PoolError) {
-  storage.pool(process.new_name("broken"), url, 1)
-}
-
-/// Nothing listens there, so a request need not wait two seconds in the queue.
-fn away() -> Result(pog.Config, storage.PoolError) {
-  pool("postgres://nobody@127.0.0.1:1/none")
-  |> result.map(pog.queue_interval(_, 20))
+  database_at(context, defect_pool(), run)
 }
 
 fn database_at(
   context: Context,
-  config: pog.Config,
+  started: actor.Started(pog.Connection),
   run: fn(Context) -> a,
 ) -> a {
-  let assert Ok(started) = pog.start(config)
   let people = people.postgres(started.data)
   let answer = run(Context(..context, db: started.data, people:))
   process.send_exit(started.pid)
@@ -103,23 +90,43 @@ fn database_at(
 
 /// The boards are in a database that is not there.
 pub fn boards_away(context: Context, run: fn(Context) -> a) -> a {
-  let assert Ok(config) = away()
-  boards_at(context, config, run)
+  boards_at(context, away_pool(), run)
 }
 
 /// The boards are in a database without their tables.
 pub fn boards_defect(context: Context, run: fn(Context) -> a) -> a {
-  let assert Ok(config) = pool(without_tables())
-  boards_at(context, config, run)
+  boards_at(context, defect_pool(), run)
 }
 
-fn boards_at(context: Context, config: pog.Config, run: fn(Context) -> a) -> a {
-  let assert Ok(started) = pog.start(config)
+fn boards_at(
+  context: Context,
+  started: actor.Started(pog.Connection),
+  run: fn(Context) -> a,
+) -> a {
   let store = tasks.postgres(started.data)
   let answer =
     run(Context(..context, tasks: store, board_store: fn(_) { store }))
   process.send_exit(started.pid)
   answer
+}
+
+/// It refuses soon: a real pool lets a caller wait for seconds, and these calls
+/// are many. `packages/storage` tests that wait.
+fn away_pool() -> actor.Started(pog.Connection) {
+  let url = "postgres://nobody@127.0.0.1:1/none"
+  let assert Ok(config) = storage.pool(process.new_name("broken"), url, 1)
+  let assert Ok(started) =
+    config
+    |> pog.queue_target(50)
+    |> pog.queue_interval(50)
+    |> pog.start
+  started
+}
+
+/// It is there, so a caller waits for its connection as usual: a refusal would
+/// hide the defect.
+fn defect_pool() -> actor.Started(pog.Connection) {
+  start(process.new_name("broken"), without_tables())
 }
 
 /// A database of the same server that has none of our tables.
@@ -137,12 +144,12 @@ pub fn journal_defect(context: Context, run: fn(Context) -> a) -> a {
   let name = process.new_name("journal")
   let pool = start(name, url)
   process.unlink(pool.pid)
-  let owner = fn(session_id) {
+  let right = fn(session_id) {
     process.kill(pool.pid)
     replace(name, without_tables(), 100)
-    context.conversations.owner(session_id)
+    context.conversations.right(session_id)
   }
-  let conversations = context.Conversations(..context.conversations, owner:)
+  let conversations = context.Conversations(..context.conversations, right:)
   let journal = audit.postgres(pog.named_connection(name))
   run(Context(..context, journal:, conversations:))
 }

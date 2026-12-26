@@ -70,9 +70,16 @@ pub fn ask(
         models.complete(
           models.guarded_meter(
             context.db,
+            // No claim to lock: the judge runs beside the turns.
+            fn(_) { Ok(Nil) },
             claimed_meter.payers(_, session_id),
             model_record.admitted(_, grant),
             model_record.refused(context.db, grant, _),
+            fn(reason) {
+              wisp.log_warning(
+                "hold of " <> judge_turn <> " not returned: " <> reason,
+              )
+            },
           ),
           context.answers,
           provider,

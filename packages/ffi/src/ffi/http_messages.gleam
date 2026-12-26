@@ -144,7 +144,7 @@ pub fn event(message: Dynamic) -> Event {
 }
 
 /// Reads the messages of one request until its end, with `fold` over the bytes.
-pub fn read_stream(
+fn read_stream(
   selector: Selector(Event),
   deadline: Int,
   headers: Headers,
@@ -220,6 +220,56 @@ fn connect_failure(reason: Dynamic) -> Failure {
     True -> TlsRefused
     False -> NotConnected
   }
+}
+
+/// One asynchronous request, folding the bytes of a streamed reply.
+pub fn stream(
+  method: Atom,
+  request: request,
+  timeout_ms: Int,
+  state: state,
+  fold: fn(state, Headers, BitArray) -> state,
+) -> Result(Answer(state), Failure) {
+  let answers = process.new_subject()
+  // The client writes to the mailbox of the reader, never to the one of the
+  // caller, also when it is late.
+  let reader =
+    process.spawn_unlinked(fn() {
+      let selector = process.new_selector() |> process.select_other(event)
+      let deadline = clock.monotonic_ms() + timeout_ms
+      read_stream(selector, deadline, [], state, fold)
+      |> process.send(answers, _)
+    })
+  let monitor = process.monitor(reader)
+  let sent =
+    httpc_request(
+      method,
+      request,
+      request_options(timeout_ms),
+      client_options([
+        #("sync", dynamic.bool(False)),
+        #("stream", atom.to_dynamic(atom.create("self"))),
+        #("receiver", pid_to_dynamic(reader)),
+      ]),
+    )
+    |> request_id
+  let answer = {
+    use id <- result.try(sent)
+    let answer =
+      process.new_selector()
+      |> process.select(answers)
+      |> process.select_specific_monitor(monitor, fn(_) { Error(Broken) })
+      |> process.selector_receive(timeout_ms + fold_grace_ms)
+      |> result.unwrap(Error(TimedOut))
+    case answer {
+      Ok(_) -> Nil
+      Error(_) -> cancel(id)
+    }
+    answer
+  }
+  process.demonitor_process(monitor)
+  process.kill(reader)
+  answer
 }
 
 /// A process as an option of `httpc`.

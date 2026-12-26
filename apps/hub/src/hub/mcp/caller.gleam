@@ -10,7 +10,6 @@ import hub/access
 import hub/context.{type Context}
 import identity
 import mcp_hub.{type CallerRefusal}
-import rights
 import sessions
 
 const company = "company"
@@ -60,7 +59,7 @@ pub fn of_grant(
 ) -> Result(Caller, CallerRefusal) {
   let session_id = grant.session_id
   use _ <- result.try(holds(context, grant))
-  use _ <- result.try(
+  use right <- result.map(
     access.may_work(context, session_id)
     |> result.map_error(fn(obstacle) {
       case obstacle {
@@ -69,32 +68,16 @@ pub fn of_grant(
       }
     }),
   )
-  use person <- result.try(
-    access.owner(context, session_id) |> result.map_error(refused),
-  )
-  use team <- result.try(
-    context.conversations.team(session_id)
-    |> result.try_recover(fn(refusal) {
-      case refusal == rights.NotFound {
-        True -> Ok(None)
-        False -> Error(refused(refusal))
-      }
-    }),
-  )
-  use scopes <- result.map(
-    rights.scopes(rights.postgres(context.db), person:, action: rights.Use)
-    |> result.map_error(refused),
-  )
-  let scopes = case team {
-    None -> scopes
+  let scopes = case right.team {
+    None -> right.scopes
     Some(team) ->
-      list.filter(scopes, fn(scope) { scope == team || scope == company })
+      list.filter(right.scopes, fn(scope) { scope == team || scope == company })
   }
   let scopes = case list.contains(grant.tools, call_tool) {
     True -> scopes
     False -> []
   }
-  Caller(person:, scopes:)
+  Caller(person: right.person, scopes:)
 }
 
 /// A lease is never shortened, so one second only asks.
@@ -118,9 +101,4 @@ pub fn claim_refused(refusal: sessions.Refusal) -> CallerRefusal {
     True -> mcp_hub.TurnOver
     False -> mcp_hub.Broken("sessions: " <> string.inspect(refusal))
   }
-}
-
-fn refused(refusal: rights.Refusal) -> CallerRefusal {
-  use <- bool.guard(refusal == rights.TryAgain, mcp_hub.Undecided)
-  mcp_hub.Broken("rights: " <> string.inspect(refusal))
 }

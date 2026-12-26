@@ -11,15 +11,60 @@ import sessions/ports.{type StoreError, StoreRefused}
 import sessions/refusal.{type Refusal}
 import sessions/renew_claim/handler
 import sessions/renew_claim/sql
+import sessions/sql as turn_sql
 import sessions/store
 import storage
 
-/// Keep the row locked until commit, without renewing the engine's lease.
-pub fn check(
+/// Locks the session and the turn of a claim until the commit, and moves its
+/// lease as `renew` does when `lease_seconds` is not 0.
+pub fn lock(
   tx: pog.Connection,
-  id: String,
+  session_id: String,
+  turn_id: String,
   number: Int,
-) -> Result(Nil, Refusal) {
+  lease_seconds: Int,
+) -> Result(Nil, StoreError) {
+  use locked <- result.try(
+    store.query(turn_sql.lock_claim(
+      tx,
+      turn_id,
+      session_id,
+      number,
+      lease_seconds,
+    )),
+  )
+  case locked.rows {
+    [turn_sql.LockClaimRow(holds: True, due: False)] -> Ok(Nil)
+    [turn_sql.LockClaimRow(holds: True, due: True)] ->
+      extend(tx, turn_id, lease_seconds)
+    // Under the same locks, only to learn the reason.
+    _ -> {
+      use content <- result.try(store.locked_turn(tx, turn_id))
+      case content {
+        Some(turn) if turn.session_id != session_id ->
+          Error(StoreRefused(domain.UnknownTurn))
+        _ ->
+          case decisions.standing(content, number) {
+            Ok(decisions.Holding) -> extend(tx, turn_id, lease_seconds)
+            Ok(decisions.Ended(_)) -> Error(StoreRefused(domain.TurnFinished))
+            Error(reason) -> Error(StoreRefused(reason))
+          }
+      }
+    }
+  }
+}
+
+fn extend(
+  tx: pog.Connection,
+  turn_id: String,
+  lease_seconds: Int,
+) -> Result(Nil, StoreError) {
+  store.query(sql.extend_lease(tx, turn_id, lease_seconds))
+  |> result.replace(Nil)
+}
+
+/// Keep the row locked until commit, without renewing the engine's lease.
+fn check(tx: pog.Connection, id: String, number: Int) -> Result(Nil, Refusal) {
   use content <- result.try(
     store.locked_turn(tx, id) |> result.map_error(handler.store_refusal),
   )
@@ -39,16 +84,16 @@ pub fn release(
   use tx <- storage.transaction(db, fn(failure) {
     handler.store_refusal(store.store_error(failure))
   })
-  release_within(tx, id, number)
+  use _ <- result.try(check(tx, id, number))
+  end_lease(tx, id, number)
 }
 
-/// In the transaction of the caller.
-pub fn release_within(
+/// The caller has checked the claim in this transaction.
+fn end_lease(
   tx: pog.Connection,
   id: String,
   number: Int,
 ) -> Result(Nil, Refusal) {
-  use _ <- result.try(check(tx, id, number))
   use expired <- result.try(
     store.query(sql.release_lease(tx, id))
     |> result.map_error(handler.store_refusal),
@@ -79,7 +124,7 @@ pub fn wait(
       |> result.map_error(handler.store_refusal)
     None -> Ok(Nil)
   })
-  release_within(tx, turn_id, number)
+  end_lease(tx, turn_id, number)
 }
 
 /// Lets an engine claim the turn again before its deadline. A turn that is not
@@ -109,28 +154,42 @@ pub fn wake(
   }
 }
 
-/// Every renewal is a transaction of its own.
+/// Every renewal is a transaction of its own. It writes no audit event: a long
+/// turn would fill the journal with them.
 pub fn adapter(
   db: pog.Connection,
 ) -> fn(domain.Renew) -> Result(Nil, StoreError) {
   fn(request) {
-    use tx <- storage.transaction(db, on_failure: store.store_error)
-    renew(tx, request)
+    let #(turn_id, number, lease_seconds) = domain.renew_parts(request)
+    use live <- result.try(
+      store.query(sql.renew_live(db, turn_id, number, lease_seconds)),
+    )
+    case live.rows {
+      [_, ..] -> Ok(Nil)
+      [] -> {
+        use tx <- storage.transaction(db, on_failure: store.store_error)
+        renew(tx, request)
+      }
+    }
   }
 }
 
-/// Inside the transaction of the caller, which keeps the turn locked. It writes
-/// no audit event: a long turn would fill the journal with them.
-pub fn renew(
-  tx: pog.Connection,
-  request: domain.Renew,
-) -> Result(Nil, StoreError) {
+/// Every case, decided under the locks of the session and the turn.
+fn renew(tx: pog.Connection, request: domain.Renew) -> Result(Nil, StoreError) {
   let #(turn_id, _, lease_seconds) = domain.renew_parts(request)
   use content <- result.try(store.locked_turn(tx, turn_id))
   case decisions.decide_renew(request, content) {
     decisions.RenewRefuse(refusal) -> Error(StoreRefused(refusal))
-    decisions.RenewWrite ->
-      store.query(sql.extend_lease(tx, turn_id, lease_seconds))
-      |> result.replace(Nil)
+    decisions.RenewWrite -> extend(tx, turn_id, lease_seconds)
   }
+}
+
+/// The same inside the transaction of the caller, which keeps both locks.
+pub fn renew_within(
+  tx: pog.Connection,
+  session_id: String,
+  request: domain.Renew,
+) -> Result(Nil, StoreError) {
+  let #(turn_id, number, lease_seconds) = domain.renew_parts(request)
+  lock(tx, session_id, turn_id, number, lease_seconds)
 }
