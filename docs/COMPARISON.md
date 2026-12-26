@@ -48,7 +48,7 @@ Sources: Omnara [built-in.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a
 | Web search and page reading | yes | partial | yes |  |
 | Shell and files in a sandbox | yes | yes | yes |  |
 | Background processes | yes | yes | yes |  |
-| Wake on a background command's end or output | yes | partial | no | none |
+| Wake on a background command's end or output | yes | partial | yes |  |
 | Tool definitions loaded on demand | yes | yes | yes | #293 t_43223d61 |
 | Many tool calls from a script with one approval | partial | partial | yes |  |
 | Remote MCP servers with access control | yes | yes | yes |  |
