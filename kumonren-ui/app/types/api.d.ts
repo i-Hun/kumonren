@@ -553,7 +553,7 @@ export interface paths {
                              * @enum {string}
                              */
                             autonomy: "full" | "reversible" | "read";
-                            /** @description A Mattermost, Slack, Telegram or Discord account can be linked. */
+                            /** @description A Mattermost, Slack, Telegram, Discord or Microsoft Teams account can be linked. */
                             mattermost: boolean;
                             /** @description The name of the chat whose account can be linked; absent without a chat bot. */
                             chat?: string;
@@ -2954,7 +2954,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A code that links the Mattermost, Slack, Telegram or Discord account of whoever sends it to the bot within 10 minutes. 404 without a chat bot. */
+        /** A code that links the Mattermost, Slack, Telegram, Discord or Microsoft Teams account of whoever sends it to the bot within 10 minutes. 404 without a chat bot. */
         post: {
             parameters: {
                 query?: never;
@@ -3004,7 +3004,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Unlink the Mattermost, Slack, Telegram or Discord account. 404 without a chat bot. */
+        /** Unlink the Mattermost, Slack, Telegram, Discord or Microsoft Teams account. 404 without a chat bot. */
         delete: {
             parameters: {
                 query?: never;

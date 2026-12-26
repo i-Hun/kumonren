@@ -1,6 +1,7 @@
-//// The store of the module over PostgreSQL. Of a link code the tables hold only
-//// the digest.
+//// The store of the module over PostgreSQL, and the steps that the module takes
+//// on it. Of a link code the tables hold only the digest.
 
+import gleam/option.{type Option, None}
 import mattermost/accounts/postgres as accounts
 import mattermost/hold/postgres as holds
 import mattermost/ports
@@ -32,4 +33,97 @@ pub fn postgres(db: pog.Connection) -> ports.Store {
     held: holds.held(db, _),
     release: holds.release(db, _),
   )
+}
+
+pub fn is_handled(
+  store: ports.Store,
+  post_id: String,
+) -> Result(Bool, ports.Failure) {
+  store.is_handled(post_id)
+}
+
+pub fn handled(
+  store: ports.Store,
+  post_id: String,
+  channel_id: String,
+  user_id: String,
+) -> Result(Nil, ports.Failure) {
+  store.handled(post_id, channel_id, user_id)
+}
+
+pub fn accepted(
+  store: ports.Store,
+  post_id: String,
+  channel_id: String,
+  user_id: String,
+  person_id: String,
+  session_id: String,
+  sequence: Int,
+) -> Result(Nil, ports.Failure) {
+  store.accepted(ports.Message(
+    post_id:,
+    channel_id:,
+    user_id:,
+    person_id:,
+    session_id:,
+    sequence:,
+    card: None,
+  ))
+}
+
+pub fn pending(
+  store: ports.Store,
+) -> Result(List(ports.Message), ports.Failure) {
+  store.pending()
+}
+
+pub fn cards(
+  store: ports.Store,
+  user_id: String,
+  channel_id: String,
+  prefix: String,
+) -> Result(List(ports.Message), ports.Failure) {
+  store.cards(user_id, channel_id, prefix)
+}
+
+pub fn done(store: ports.Store, post_id: String) -> Result(Nil, ports.Failure) {
+  store.done(post_id)
+}
+
+pub fn card_sent(
+  store: ports.Store,
+  post_id: String,
+  approval_id: String,
+  action_digest: String,
+) -> Result(Nil, ports.Failure) {
+  store.card_sent(post_id, approval_id, action_digest)
+}
+
+pub fn cursor(
+  store: ports.Store,
+  channel_id: String,
+) -> Result(Int, ports.Failure) {
+  store.cursor(channel_id)
+}
+
+pub fn move_cursor(
+  store: ports.Store,
+  channel_id: String,
+  cursor_ms: Int,
+) -> Result(Nil, ports.Failure) {
+  store.move_cursor(channel_id, cursor_ms)
+}
+
+pub fn held(
+  store: ports.Store,
+  channel_id: String,
+) -> Result(Option(ports.Hold), ports.Failure) {
+  store.held(channel_id)
+}
+
+pub fn release(
+  store: ports.Store,
+  channel_id: String,
+) -> Result(Nil, ports.Failure) {
+  store.release(channel_id)
 }

@@ -35,6 +35,8 @@ pub type Failure {
   UnexpectedAddress
   /// The database did not give what Slack delivered.
   Unstored
+  /// The chat takes no file from the bot.
+  NoFiles
 }
 
 /// Why, in words for the log.
@@ -50,8 +52,9 @@ pub fn failure_to_string(failure: Failure) -> String {
     UnexpectedFiles(count: _) -> "an unexpected number of files"
     UnexpectedId(id: _) -> "an id with unexpected characters"
     Declined(error:) -> "refused: " <> error
-    UnexpectedAddress -> "an address that is not one of Slack"
+    UnexpectedAddress -> "an address that is not one of the chat"
     Unstored -> "the database did not answer"
+    NoFiles -> "the chat takes no files from the bot"
   }
 }
 

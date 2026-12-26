@@ -14,6 +14,7 @@ import hub/company_people
 import hub/context.{type Context, Context}
 import hub/hindsight_stub
 import hub/key_support
+import hub/memory_consent
 import hub/send_support
 import hub/support.{type Turn}
 import memory
@@ -479,6 +480,30 @@ pub fn what_came_in_an_earlier_turn_counts_and_a_no_stores_nothing_test() -> Nil
   let text = support.fresh("fact")
   assert decided(context, session, turn, text, "deny")
     == "not sent: the person denied this call"
+  assert with_text(context, text) == []
+}
+
+/// An event or a script brings text from outside without a tool.
+pub fn a_conversation_that_an_event_or_a_script_reached_asks_too_test() -> Nil {
+  use context, _ <- hub
+  use opening <- list.each([
+    history.outside_data_opening,
+    memory_consent.script_opening,
+  ])
+  let #(session, turn) = start(context)
+  // A second message of the conversation, which `start` began with "r-1".
+  let assert #(202, _) =
+    support.send(
+      context,
+      support.post(
+        "/api/v1/sessions/" <> session <> "/messages",
+        support.access_token,
+        "r-2",
+        [#("text", json.string("Look." <> opening))],
+      ),
+    )
+  let text = support.fresh("fact")
+  assert remember(context, turn, "c1", text) == send_support.waiting
   assert with_text(context, text) == []
 }
 
