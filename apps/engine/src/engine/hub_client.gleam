@@ -62,6 +62,8 @@ pub type Turn {
     check: Option(Check),
     /// The command of a trigger that runs before the model (ADR-0094).
     script: Option(Check),
+    /// How the person wants their agent to work, empty for none (ADR-0101).
+    own_instructions: String,
   )
 }
 
@@ -205,6 +207,7 @@ fn turn_decoder() -> Decoder(Turn) {
     None,
     decode.optional(check_decoder()),
   )
+  use own <- decode.optional_field("own_instructions", "", decode.string)
   decode.success(Turn(
     id:,
     token:,
@@ -219,6 +222,7 @@ fn turn_decoder() -> Decoder(Turn) {
     agent:,
     check:,
     script:,
+    own_instructions: own,
   ))
 }
 

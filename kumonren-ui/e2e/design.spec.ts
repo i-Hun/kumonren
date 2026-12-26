@@ -26,6 +26,7 @@ test('sign-in and the main pages are accessible in both themes', async ({ page }
     ['memory', 'Memory'],
     ['keys', 'Keys for programs'],
     ['connections', 'Your accounts'],
+    ['instructions', 'Your instructions'],
     ['mattermost', 'Mattermost'],
     ['spend', 'Spend'],
     ['appearance', 'Appearance'],

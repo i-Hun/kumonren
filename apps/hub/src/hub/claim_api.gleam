@@ -17,6 +17,7 @@ import hub/memory_tools
 import hub/model_choice
 import hub/model_profile
 import hub/opening
+import hub/own_instructions
 import hub/reply
 import hub/schedule_tool
 import hub/send
@@ -91,11 +92,21 @@ pub fn claim(request: Request, context: Context) -> Response {
                     written,
                     give_up,
                     fn(splits) {
+                      let instructions =
+                        own_instructions.at_claim(
+                          context,
+                          right,
+                          session_id,
+                          turn_id,
+                          claim_number,
+                          written,
+                        )
                       case
                         memory_tools.offered(context, session_id, right.team),
-                        schedule_tool.offered(context, session_id, right.team)
+                        schedule_tool.offered(context, session_id, right.team),
+                        instructions
                       {
-                        Ok(memory), Ok(schedule) ->
+                        Ok(memory), Ok(schedule), Ok(instructions) ->
                           grant(
                             context,
                             turn_id,
@@ -107,8 +118,9 @@ pub fn claim(request: Request, context: Context) -> Response {
                             written,
                             splits,
                             list.append(memory, schedule),
+                            instructions,
                           )
-                        _, _ -> reply.problem("try_again", 503)
+                        _, _, _ -> reply.problem("try_again", 503)
                       }
                     },
                   )
@@ -219,6 +231,7 @@ fn grant(
   written: Option(Answering),
   splits: Bool,
   memory: List(String),
+  instructions: String,
 ) -> Response {
   let #(agent, tools) = case context.reports {
     [] -> #("personal", [])
@@ -281,6 +294,7 @@ fn grant(
             #("reports", json.array(context.reports, json.string)),
             #("sandbox", sandbox),
             #("agent", json.nullable(written, written_json)),
+            #("own_instructions", json.string(instructions)),
             #("token", json.string(token)),
             #("claim_seconds", json.int(context.claim_seconds)),
           ],

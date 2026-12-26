@@ -60,6 +60,7 @@ const pages = computed(() =>
     { label: 'Memory', icon: 'i-lucide-brain', to: '/memory', exact: true },
     { label: 'Keys for programs', icon: 'i-lucide-key-round', to: '/keys', exact: true },
     { label: 'Your accounts', icon: 'i-lucide-plug', to: '/connections', exact: true },
+    { label: 'Your instructions', icon: 'i-lucide-notebook-pen', to: '/instructions', exact: true },
     {
       label: 'Spend',
       icon: 'i-lucide-wallet',

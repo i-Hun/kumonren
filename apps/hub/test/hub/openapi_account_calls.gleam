@@ -14,6 +14,7 @@ import hub/openapi.{type Operation}
 import hub/openapi_broken as broken
 import hub/openapi_calls
 import hub/support
+import instructions
 import mattermost
 import people
 import wisp.{type Request}
@@ -34,6 +35,8 @@ pub fn account_operation(of: Operation) -> Nil {
     Get, "/api/v1/mattermost" -> not_sent(of, context)
     Get, "/api/v1/background" | Put, "/api/v1/background" ->
       background(of, context)
+    Get, "/api/v1/instructions" | Put, "/api/v1/instructions" ->
+      instructions(of, context)
     _, path -> panic as { "no calls test for " <> path }
   }
 }
@@ -328,4 +331,48 @@ fn background(of: Operation, context: Context) -> Nil {
   }
   let broken = broken_database(company, of, own)
   openapi_calls.covered(of, list.flatten([shared, done, broken]))
+}
+
+fn instructions(of: Operation, context: Context) -> Nil {
+  case of.method {
+    Get -> read_instructions(of, context)
+    _ -> write_instructions(of, context)
+  }
+}
+
+fn read_instructions(of: Operation, context: Context) -> Nil {
+  let request = call(Get, "instructions")
+  openapi_calls.covered(of, [
+    ask(context, of, 200, request),
+    ask(context, of, 401, openapi_calls.without_token(request)),
+    ..broken_database(context, of, request)
+  ])
+}
+
+/// The local user keeps their instructions, so each run writes its own text.
+fn write_instructions(of: Operation, context: Context) -> Nil {
+  let written = fn(text, seen) {
+    call(Put, "instructions")
+    |> with([#("text", json.string(text)), #("seen", json.int(seen))])
+  }
+  let request = written(support.fresh("Answer briefly. "), seen_now(context))
+  openapi_calls.covered(of, [
+    ask(context, of, 204, request),
+    ask(context, of, 409, written("Another text.", 0)),
+    ask(context, of, 422, written(string.repeat("a", 4001), 0)),
+    ask(context, of, 422, written("a\u{0000}b", 0)),
+    ..list.append(
+      bodies(context, of, request),
+      broken_database(context, of, request),
+    )
+  ])
+}
+
+fn seen_now(context: Context) -> Int {
+  let assert Ok(versions) =
+    instructions.recent(context.db, person: people.local_user.id)
+  case versions {
+    [current, ..] -> current.number
+    [] -> 0
+  }
 }

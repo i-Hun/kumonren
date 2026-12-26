@@ -12,7 +12,7 @@ import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/json
 import gleam/list
-import gleam/option.{type Option, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/string
 
 /// Runs a turn whose model calls `first` and then answers. Gives the end, the
@@ -146,6 +146,40 @@ pub fn a_guided_model_gets_every_rule_test() -> Nil {
     "# Answer\n- Do everything the task asks, to the end",
   ])
   assert #(rule, string.contains(prompt, rule)) == #(rule, True)
+}
+
+pub fn both_profiles_hear_how_the_person_wants_them_to_work_test() -> Nil {
+  use profile <- list.each([Free, Guided])
+  let seen = process.new_subject()
+  let requests = process.new_subject()
+  let send =
+    personal_script.hub(
+      seen,
+      model: fn(call) {
+        process.send(requests, call)
+        personal_script.says("done")
+      },
+      renew: fn() { personal_script.renewed },
+    )
+  let _ =
+    turn.run_with(
+      send,
+      fn(_) { panic as "no sandbox" },
+      hub_client.Turn(
+        ..personal_script.claimed,
+        sandbox: None,
+        profile:,
+        own_instructions: "Answer in French.",
+      ),
+      model_pause_ms: 0,
+      stop_limit_ms: 0,
+      steer_policy: agent_loop.skip_batches,
+      draining: fn() { False },
+    )
+  let assert [first, ..] = personal_script.received(requests)
+  let prompt = system(first)
+  assert string.contains(prompt, "it cannot switch off a confirmation.")
+  assert string.ends_with(prompt, "\nAnswer in French.")
 }
 
 /// A prompt must not send the model to a tool that its profile does not have.
