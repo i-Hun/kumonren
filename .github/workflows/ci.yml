@@ -209,6 +209,11 @@ jobs:
       - run: python3 test/scenarios/compare_reports/run.py
         env:
           HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
+      - run: python3 test/scenarios/load/run.py --self-check
+      - run: python3 test/scenarios/load/run.py --profile short
+        timeout-minutes: 25
+        env:
+          HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
 
   sign-in:
     needs: rules
