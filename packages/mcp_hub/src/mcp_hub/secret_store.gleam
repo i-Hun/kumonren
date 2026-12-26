@@ -1,5 +1,5 @@
 //// A key that stays in the secret store of the company, not with us: where it
-//// is, and why it cannot be read (ADR-0110).
+//// is, and why it cannot be read (ADR-0114).
 
 import gleam/bool
 import gleam/list

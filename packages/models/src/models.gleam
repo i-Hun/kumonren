@@ -321,7 +321,7 @@ pub fn provider(send: fn(Request) -> Result(Answer, Interrupted)) -> Provider {
   })
 }
 
-fn failure_to_domain(failure: Failure) -> domain.Failure {
+pub fn failure_to_domain(failure: Failure) -> domain.Failure {
   case failure {
     NotConnected -> domain.NotConnected
     Refused(status:, wait:) ->
@@ -354,7 +354,7 @@ pub type Transcript {
 
 /// Why there is no text.
 pub type NotTranscribed {
-  /// Not a WAV file with 16 000 samples a second, mono, 16 bits.
+  /// Neither a WAV file of 16 000 samples a second, mono, 16 bits, nor Opus.
   NotARecording
   RecordingTooLong
   /// Nothing was sent.

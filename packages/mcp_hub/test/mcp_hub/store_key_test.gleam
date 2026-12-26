@@ -1,4 +1,4 @@
-//// A shared key that stays in the secret store of the company (ADR-0110).
+//// A shared key that stays in the secret store of the company (ADR-0114).
 
 import gleam/bit_array
 import gleam/erlang/process

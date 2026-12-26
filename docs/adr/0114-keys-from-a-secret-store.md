@@ -1,4 +1,4 @@
-# ADR-0110: The key of a server may stay in the company's secret store
+# ADR-0114: The key of a server may stay in the company's secret store
 
 Status: proposed 2026-12-26, together with its code. Needed by [#454](https://github.com/i-Hun/kumonren/issues/454). Builds on [ADR-0006](0006-mcp-hub.md) and [ADR-0063](0063-keys-of-persons.md).
 

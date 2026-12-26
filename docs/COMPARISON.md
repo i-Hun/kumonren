@@ -9,6 +9,7 @@ Sources: Omnara [sending-input.mdx](https://github.com/omnara-ai/omnara/blob/8e0
 | Capability | Omnara | OCE | Kumonren | Issue, card |
 |---|---|---|---|---|
 | Web chat with live replies, steps, Stop, approvals | yes | yes (runtime UI) | yes |  |
+| Markdown replies | yes | yes | yes |  |
 | List, rename and delete conversations | partial | yes | yes |  |
 | Files attached and handed back | yes | yes | yes |  |
 | Questions to the person with choices | yes | yes | yes |  |
@@ -28,6 +29,7 @@ Sources: Omnara [sending-input.mdx](https://github.com/omnara-ai/omnara/blob/8e0
 | Kumonren offered as an MCP server | yes | no | yes |  |
 | Outbound signed webhooks | yes | no | partial | none |
 
+- Voice messages, spoken answers and images: competitors not compared.
 - Omnara cannot rename a conversation. Removing one hides it in Omnara and Kumonren.
 - Kumonren's phone tests do not cover the settings pages. Nobody can cancel or reorder a waiting message, and a conversation keeps its first model.
 - Chat channels are direct only. Webhooks cover only API-key conversations and the team board.
@@ -43,10 +45,10 @@ Sources: Omnara [built-in.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a
 | Provider prompt cache | yes | partial | yes |  |
 | Several models, personal choice | yes | yes | yes |  |
 | Provider formats, key failover, reasoning effort | yes | partial | yes |  |
-| Web search and page reading | yes | partial | partial | none |
+| Web search and page reading | yes | partial | yes |  |
 | Shell and files in a sandbox | yes | yes | yes |  |
 | Background processes | yes | yes | yes |  |
-| Wake on a background command's end or output | yes | partial | no | none |
+| Wake on a background command's end or output | yes | partial | yes |  |
 | Tool definitions loaded on demand | yes | yes | yes | #293 t_43223d61 |
 | Many tool calls from a script with one approval | partial | partial | yes |  |
 | Remote MCP servers with access control | yes | yes | yes |  |
@@ -57,7 +59,6 @@ Sources: Omnara [built-in.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a
 | Work with code on GitHub | yes | yes | yes |  |
 | A pull request event starts a review | yes | no | partial | none |
 
-- Kumonren searches the web only on Compose after `web.sh on`, not on Helm.
 - OCE's script calls and tools on demand come from the bundled runtime; its MCP calls use the agent's account.
 - Kumonren: no named approvers; a pull request starts an agent only as a plain signed webhook.
 
@@ -141,7 +142,7 @@ All eight hold; row 6 for MCP results only.
 - Slack, Teams, Telegram, Discord, WhatsApp (Meta restricts AI assistants: read its terms first).
 - github.com with its sign-in; GitLab, Airflow, Jira, Confluence outside CI.
 - Entra ID, Okta, Google: sign-in and SCIM.
-- Model key failover, dictation, trace collector, large import.
+- Model key failover, voice and images, trace collector, large import.
 - Templates and schedules with a real model; Claude Code or Codex as MCP clients.
 
 ## Other open work towards the goal
@@ -158,6 +159,6 @@ Change a line here by a decision of the owner, then open an issue.
 - Cloud sandbox providers and machine pools, Windows hosts: two drivers and a connected machine (#290) cover the need.
 - Other consumer messengers: the matrix lists the chat channels.
 - Client-side custom tools and a TypeScript SDK: an application offers tools as an MCP server and uses the OpenAPI file.
-- Image generation, browser and computer use: outside both products' default set.
+- Browser and computer use: outside both products' default set.
 - Product theming and an in-app assistant that clicks the interface.
 - Backlog #75 offline install, #76 heavy compute, #77 knowledge layer, #78 experiment log, #131 conversation branches, #132 advisor model: neither product has them as a feature that Kumonren lacks, so the goal does not need them.

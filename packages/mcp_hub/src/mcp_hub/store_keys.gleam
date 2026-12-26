@@ -1,5 +1,5 @@
 //// What the hub and whoever runs it do with keys that stay in the secret store
-//// of the company (ADR-0110).
+//// of the company (ADR-0114).
 
 import gleam/result
 import mcp_hub/keep_key/handler as keep_key

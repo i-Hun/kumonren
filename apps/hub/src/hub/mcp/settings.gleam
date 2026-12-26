@@ -61,7 +61,7 @@ pub const previous_name = "KUMONREN_MCP_SECRET_PREVIOUS"
 
 const url_name = "KUMONREN_MCP_GATEWAY_URL"
 
-/// The secret store of the company (ADR-0110): both or neither.
+/// The secret store of the company (ADR-0114): both or neither.
 pub const store_address_name = "KUMONREN_VAULT_ADDR"
 
 /// The file with the token of the hub. It is read at each use, so that whoever
