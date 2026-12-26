@@ -107,8 +107,9 @@ test('a person reads answers and approves an action from a phone', async ({ page
 test('a person answers a question and finds a conversation from a phone', async ({ page }) => {
   test.slow()
   await enter(page)
-  const title = `Ask me first ${own()} ${long}`
-  await say(page, title)
+  // The hub cuts a long title: the first words find the conversation again.
+  const words = `Ask me first ${own()}`
+  await say(page, `${words} ${long}`)
   const question = page.getByRole('region', { name: 'Which month?' })
   await expect(question).toBeVisible()
   await fits(page, 'question')
@@ -127,20 +128,20 @@ test('a person answers a question and finds a conversation from a phone', async 
   await page.getByRole('button', { name: 'Menu' }).focus()
   await page.keyboard.press('Enter')
   const list = page.getByRole('navigation', { name: 'Conversations' })
-  await expect(list.getByRole('link').first()).toHaveAttribute('title', title)
+  await expect(list.getByRole('link', { name: words })).toBeVisible()
   await fits(page, 'menu with the conversations')
   await readable(page, 'menu with the conversations')
 
-  await list.getByRole('button', { name: `Actions for ${title}` }).focus()
+  await list.getByRole('button', { name: `Actions for ${words}` }).focus()
   await page.keyboard.press('Enter')
   await page.getByRole('menuitem', { name: 'Rename' }).press('Enter')
   await expect(page.getByRole('dialog').getByRole('textbox', { name: 'Title' })).toBeFocused()
   await fits(page, 'dialog of a new title')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog', { name: 'Rename the conversation' })).toBeHidden()
-  await list.getByRole('link', { name: title }).press('Enter')
+  await list.getByRole('link', { name: words }).press('Enter')
   await expect(list).toBeHidden()
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(title)
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(words)
   await page.waitForLoadState('networkidle')
 })
 
