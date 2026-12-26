@@ -1,4 +1,4 @@
-//// What a new version holds (ADR-0111). A person's words stay: an automatic
+//// What a new version holds (ADR-0112). A person's words stay: an automatic
 //// writer adds to them and replaces only its own.
 
 import gleam/list

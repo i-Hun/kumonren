@@ -1,4 +1,4 @@
-# ADR-0111: A wiki of pages over the memory records
+# ADR-0112: A wiki of pages over the memory records
 
 Status: proposed 2026-12-26, together with its code. Builds on [ADR-0020](0020-memory-layer.md), [ADR-0024](0024-private-team-agent-state-single-steward.md), [ADR-0059](0059-agent-is-one-text-file.md), [ADR-0065](0065-keys-for-programs.md) and [ADR-0103](0103-deletion-and-retention.md).
 

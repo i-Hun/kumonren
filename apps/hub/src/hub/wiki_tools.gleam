@@ -1,4 +1,4 @@
-//// The wiki tools of a turn (ADR-0111): the agent searches and reads pages with
+//// The wiki tools of a turn (ADR-0112): the agent searches and reads pages with
 //// the rights of the person who asks. The agent of a team conversation sees the
 //// pages of its team alone.
 

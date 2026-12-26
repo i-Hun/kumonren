@@ -1,4 +1,4 @@
-//// The wiki in the public API (ADR-0111). A person reads and writes their own
+//// The wiki in the public API (ADR-0112). A person reads and writes their own
 //// pages and those of the teams in which they work; a page that they may not
 //// see looks as if it did not exist. No program may: a key opens no wiki.
 

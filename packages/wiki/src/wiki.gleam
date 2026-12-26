@@ -1,4 +1,4 @@
-//// The wiki (ADR-0111): pages about projects and people over the memory records.
+//// The wiki (ADR-0112): pages about projects and people over the memory records.
 ////
 //// Who may see what is decided by the caller: every function takes the scopes
 //// that the reader may see, and what is outside them is `NotFound`.

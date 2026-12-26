@@ -1,4 +1,4 @@
-//// The switches of the wiki in the public API (ADR-0111): of the installation,
+//// The switches of the wiki in the public API (ADR-0112): of the installation,
 //// of a team and of a person.
 
 import gleam/dynamic/decode
