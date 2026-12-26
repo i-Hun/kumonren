@@ -189,6 +189,27 @@ pub fn team_records(
   |> answered(list.map(_, record))
 }
 
+/// Whether the person who was given this record may correct and delete it, for
+/// a page that offers it. `manages` are the teams that they manage now. A change
+/// is checked again when it is made.
+pub fn may_change(
+  record: Record,
+  person person: String,
+  manages manages: List(String),
+) -> Bool {
+  case record.owner {
+    Personal(person: owner) -> owner == person
+    Team(name:) -> {
+      let standing = case list.contains(manages, name) {
+        True -> domain.Manager
+        False -> domain.PlainMember
+      }
+      let written = domain.Written(record.origin.author)
+      domain.may_change(person, written, standing) |> result.is_ok
+    }
+  }
+}
+
 /// `team` is `None` for a record of their own.
 pub fn correct(
   store: Store,

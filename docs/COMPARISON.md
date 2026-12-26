@@ -79,7 +79,7 @@ Sources: Omnara [overview.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a
 | Skills with versions, review, sharing | partial | partial | yes |  |
 | Skill and plugin package import | partial | yes | yes |  |
 | Memory the agent reads and writes, with search | yes | partial | yes |  |
-| Memory screen | yes | partial | no | #305 t_0892e939 |
+| Memory screen | yes | partial | yes |  |
 | Import from another platform | partial | partial | partial | none |
 
 - Kumonren shares agents with teams, not chosen people. At the default autonomy level an agent's card ends without review. The goal judge sees only the result text. Skill import has no web page. Memory search needs an engine. Import takes only its own JSON format.

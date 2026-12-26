@@ -52,6 +52,7 @@ const pages = computed(() =>
       : []),
     { label: 'Teams', icon: 'i-lucide-users', to: '/teams' },
     { label: 'Schedules and events', icon: 'i-lucide-alarm-clock', to: '/schedules', exact: true },
+    { label: 'Memory', icon: 'i-lucide-brain', to: '/memory', exact: true },
     { label: 'Keys for programs', icon: 'i-lucide-key-round', to: '/keys', exact: true },
     { label: 'Your accounts', icon: 'i-lucide-plug', to: '/connections', exact: true },
     ...(agents.value?.mattermost

@@ -233,6 +233,9 @@ fn of_team(of: Operation, memories: Memories) -> Nil {
   let shown = ask(memories, of, 200, request)
   assert string.contains(shown.1, "\"kind\":\"shared\"")
   assert !string.contains(shown.1, "Mine.")
+  // Somebody else shared it, and the local user is a plain member.
+  assert string.contains(shown.1, "\"author_name\":\"Colleague\"")
+  assert string.contains(shown.1, "\"may_change\":false")
   let unknown = call(Get, "teams/" <> support.fresh("t") <> "/memories")
   openapi_calls.covered(of, [
     shown,
