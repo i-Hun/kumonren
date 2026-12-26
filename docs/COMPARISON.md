@@ -119,7 +119,7 @@ Sources: Omnara [members.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a/
 | Audit log read and export | no | yes | yes |  |
 | Audit of agent actions | partial | partial | yes |  |
 | Agent runtime logs and diagnostics in the web | partial | yes | no | none |
-| MCP servers managed in the web | yes | yes | no | #303 t_5d4d609b |
+| MCP servers managed in the web | yes | yes | yes |  |
 | Metrics, readiness, alerts | yes | partial | yes |  |
 | Traces over OTLP | yes | yes | yes |  |
 | Deletion of data and retention | partial | partial | no | #308 t_e8da3166 |

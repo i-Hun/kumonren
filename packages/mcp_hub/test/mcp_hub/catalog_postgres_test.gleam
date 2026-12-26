@@ -4,7 +4,7 @@ import audit
 import gleam/dict
 import gleam/int
 import gleam/list
-import gleam/option.{None}
+import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import mcp_hub
@@ -241,4 +241,91 @@ pub fn versions_published_at_once_do_not_mix_test() -> Nil {
       }
     })
   assert list.sort(versions, int.compare) == [1, 2, 3, 4, 5, 6, 7, 8]
+}
+
+pub fn a_server_limited_to_teams_is_absent_for_the_others_test() -> Nil {
+  use _, db <- support.with_store
+  let catalog = mcp_hub.catalog(db)
+  let scope = "team/" <> support.fresh_name()
+  let name = support.fresh_name()
+  let publish = fn(audience, tool) {
+    mcp_hub.publish_server_for(
+      catalog,
+      scope:,
+      name:,
+      body: body(tool),
+      audience:,
+      person: "ada",
+    )
+  }
+  let found = fn(scopes) {
+    mcp_hub.describe_tool(catalog, scopes, name <> "/one") |> result.is_ok
+  }
+  let limited = mcp_hub.only_teams(["team/sales", "team/support"])
+  assert publish(limited, "one") == Ok(mcp_hub.Published(1))
+  assert found([scope, "team/sales"])
+  assert found([scope, "team/support"])
+  assert !found([scope, "team/other"])
+  assert !found([scope])
+  // A team alone is not enough: the server belongs to its scope.
+  assert !found(["team/sales"])
+  // The operator's command leaves who may use it as it is.
+  assert mcp_hub.publish_server(catalog, scope, name, body("one"), "ada")
+    == Ok(mcp_hub.Unchanged(1))
+  assert !found([scope])
+  // The same text for others is no new version.
+  assert publish(mcp_hub.everybody, "one") == Ok(mcp_hub.Unchanged(1))
+  assert found([scope])
+  assert publish(mcp_hub.everybody, "one") == Ok(mcp_hub.Unchanged(1))
+  assert publish(mcp_hub.only_teams([]), "one")
+    == Error(mcp_hub.BadServer("no team is named"))
+  let assert Ok(actions) = audit.actions(db, after: 0, limit: 100_000)
+  assert list.filter_map(actions, fn(recorded) {
+      let audit.Action(name: action, target:, facts:, ..) = recorded.action
+      case target == scope && string.starts_with(action, "mcp.server_for") {
+        True -> Ok(#(action, dict.get(facts, "team_2")))
+        False -> Error(Nil)
+      }
+    })
+    == [
+      #("mcp.server_for_teams", Ok(audit.Code("team/support"))),
+      #("mcp.server_for_everybody", Error(Nil)),
+    ]
+}
+
+pub fn every_server_of_a_scope_is_listed_without_its_key_test() -> Nil {
+  use _, db <- support.with_store
+  let catalog = mcp_hub.catalog(db)
+  let assert Ok(vault) = mcp_hub.vault(string.repeat("s", 32))
+  let keys = mcp_hub.keys(db, vault, mcp_hub.ask_provider)
+  let scope = "team/" <> support.fresh_name()
+  let name = support.fresh_name()
+  let assert Ok(_) =
+    mcp_hub.publish_server_for(
+      catalog,
+      scope:,
+      name:,
+      body: body("one"),
+      audience: mcp_hub.only_teams(["team/sales"]),
+      person: "ada",
+    )
+  let assert Ok(_) =
+    mcp_hub.keep_server_key(
+      catalog,
+      keys,
+      scope:,
+      server: name,
+      header: "authorization",
+      value: "Bearer hidden",
+      person: "ada",
+    )
+  let assert Ok(Nil) =
+    mcp_hub.switch_server(catalog, scope, name, mcp_hub.off, "ada")
+  let assert Ok([server]) = mcp_hub.servers_of(catalog, keys, scope:)
+  assert server.name == name
+  assert server.switch == mcp_hub.off
+  assert mcp_hub.teams_of(server.audience) == ["team/sales"]
+  assert server.text == Some(body("one"))
+  assert server.key_header == Some("authorization")
+  assert !string.contains(string.inspect(server), "hidden")
 }

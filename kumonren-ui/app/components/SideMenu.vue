@@ -52,6 +52,7 @@ const pages = computed(() =>
           { label: 'People', icon: 'i-lucide-user-check', to: '/people', exact: true },
           // A lead of a team comes to it from the page of the team.
           { label: 'Action log', icon: 'i-lucide-scroll-text', to: '/audit', exact: true },
+          { label: 'Tool servers', icon: 'i-lucide-server', to: '/mcp-servers', exact: true },
         ]
       : []),
     { label: 'Teams', icon: 'i-lucide-users', to: '/teams' },
@@ -85,53 +86,56 @@ const current = 'bg-default text-highlighted ring ring-default'
 </script>
 
 <template>
-  <div class="flex h-full flex-col gap-3 overflow-y-auto bg-desk px-3 pt-3 pb-2">
-    <BrandMark class="px-1.5" />
-    <nav aria-label="Main" class="grid gap-3">
-      <div class="flex gap-0.5 rounded-xl bg-accented p-1">
-        <NuxtLink
-          v-for="tab in tabs"
-          :key="tab.label"
-          :to="tab.to"
-          class="flex h-9 grow items-center justify-center gap-2 rounded-lg px-2 font-medium"
-          :class="tab.open ? current : 'hover:text-highlighted'"
-          :aria-current="tab.open ? 'page' : undefined"
-        >
-          <UIcon :name="tab.icon" class="size-4.5" :class="tab.open && 'text-lead'" />
-          {{ tab.label }}
-        </NuxtLink>
-      </div>
-      <UButton to="/" block size="lg" icon="i-lucide-plus" class="justify-start">
-        New conversation
-      </UButton>
-      <div class="grid gap-0.5">
-        <NuxtLink
-          v-for="page in pages"
-          :key="page.to"
-          :to="page.to"
-          class="flex min-h-9 items-center gap-3 rounded-md px-2.5 font-medium"
-          :class="page.open ? current : 'hover:bg-elevated'"
-          :aria-current="page.open ? 'page' : undefined"
-        >
-          <UIcon
-            :name="page.icon"
-            class="size-4.5 shrink-0"
-            :class="page.open ? 'text-lead' : 'text-muted'"
-          />
-          {{ page.label }}
-          <template v-if="'warns' in page && page.warns">
-            <UIcon name="i-lucide-triangle-alert" class="ml-auto size-4 shrink-0 text-error" />
-            <span class="sr-only">: a limit is near</span>
-          </template>
-        </NuxtLink>
-      </div>
-    </nav>
-    <!-- A new one for another person: an open dialog has the words of the last. -->
-    <ConversationList
-      :key="session.person?.id"
-      class="min-h-40 flex-1 overflow-y-auto rounded-lg bg-default lg:hidden"
-    />
-    <div class="mt-auto flex items-center gap-2.5 pl-1.5 text-sm font-medium">
+  <div class="flex h-full flex-col gap-3 bg-desk px-3 pt-3 pb-2">
+    <!-- What does not fit scrolls, and the way out stays in sight. -->
+    <div class="-mx-3 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3">
+      <BrandMark class="px-1.5" />
+      <nav aria-label="Main" class="grid gap-3">
+        <div class="flex gap-0.5 rounded-xl bg-accented p-1">
+          <NuxtLink
+            v-for="tab in tabs"
+            :key="tab.label"
+            :to="tab.to"
+            class="flex h-9 grow items-center justify-center gap-2 rounded-lg px-2 font-medium"
+            :class="tab.open ? current : 'hover:text-highlighted'"
+            :aria-current="tab.open ? 'page' : undefined"
+          >
+            <UIcon :name="tab.icon" class="size-4.5" :class="tab.open && 'text-lead'" />
+            {{ tab.label }}
+          </NuxtLink>
+        </div>
+        <UButton to="/" block size="lg" icon="i-lucide-plus" class="justify-start">
+          New conversation
+        </UButton>
+        <div class="grid gap-0.5">
+          <NuxtLink
+            v-for="page in pages"
+            :key="page.to"
+            :to="page.to"
+            class="flex min-h-9 items-center gap-3 rounded-md px-2.5 font-medium"
+            :class="page.open ? current : 'hover:bg-elevated'"
+            :aria-current="page.open ? 'page' : undefined"
+          >
+            <UIcon
+              :name="page.icon"
+              class="size-4.5 shrink-0"
+              :class="page.open ? 'text-lead' : 'text-muted'"
+            />
+            {{ page.label }}
+            <template v-if="'warns' in page && page.warns">
+              <UIcon name="i-lucide-triangle-alert" class="ml-auto size-4 shrink-0 text-error" />
+              <span class="sr-only">: a limit is near</span>
+            </template>
+          </NuxtLink>
+        </div>
+      </nav>
+      <!-- A new one for another person: an open dialog has the words of the last. -->
+      <ConversationList
+        :key="session.person?.id"
+        class="min-h-40 flex-1 overflow-y-auto rounded-lg bg-default lg:hidden"
+      />
+    </div>
+    <div class="flex items-center gap-2.5 pl-1.5 text-sm font-medium">
       <FaceMark :name="session.person?.name" size="sm" />
       <span class="min-w-0 truncate">{{ session.person?.name }}</span>
       <UButton

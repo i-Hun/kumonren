@@ -101,7 +101,7 @@ pub fn with_sign_in(
   use entries <- result.try(store.entries())
   let entry =
     list.find(entries, fn(entry) {
-      entry.name == name && list.contains(scopes, entry.scope)
+      entry.name == name && catalog.open_to(entry, scopes)
     })
   case entry {
     Error(Nil) -> Ok(None)
@@ -136,7 +136,7 @@ pub fn tool(
   use entries <- result.try(store.entries() |> result.map_error(Store))
   use entry <- result.try(
     list.find(entries, fn(entry) {
-      entry.name == server_name && list.contains(scopes, entry.scope)
+      entry.name == server_name && catalog.open_to(entry, scopes)
     })
     |> result.replace_error(NoSuchTool),
   )

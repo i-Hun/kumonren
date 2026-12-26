@@ -139,7 +139,7 @@ pub fn run(
         }),
       )
       mcp_calls.read_server(url:, key:, sign_in: airflows.sign_in(url))
-      |> result.map(visible)
+      |> result.map(escape_hidden(_, "\\u"))
       |> result.map_error(ServerNotRead)
     }
     Change(person:, scope:, server:, change:) -> {
@@ -202,27 +202,28 @@ pub fn run(
   }
 }
 
-/// A server may hide words for the model in a description. Here they show, and in
-/// JSON they mean the same.
-fn visible(text: String) -> String {
+/// A server may hide words for the model in a description. Here they show, each
+/// as `prefix` and its number. After `\u` the JSON means the same, after `\\u`
+/// it says the number in place of the character.
+pub fn escape_hidden(text: String, prefix: String) -> String {
   string.to_utf_codepoints(text)
   |> list.map(fn(point) {
     let letter = string.from_utf_codepoints([point])
     use <- bool.guard(!gateway.hides(letter), letter)
     let code = string.utf_codepoint_to_int(point)
     case code > 0xFFFF {
-      False -> escaped(code)
+      False -> escaped(prefix, code)
       // JSON has two halves for these.
       True ->
-        escaped(0xD800 + { code - 0x10000 } / 0x400)
-        <> escaped(0xDC00 + { code - 0x10000 } % 0x400)
+        escaped(prefix, 0xD800 + { code - 0x10000 } / 0x400)
+        <> escaped(prefix, 0xDC00 + { code - 0x10000 } % 0x400)
     }
   })
   |> string.concat
 }
 
-fn escaped(code: Int) -> String {
-  "\\u" <> string.pad_start(int.to_base16(code), to: 4, with: "0")
+fn escaped(prefix: String, code: Int) -> String {
+  prefix <> string.pad_start(int.to_base16(code), to: 4, with: "0")
 }
 
 fn servers(catalog: mcp_hub.Catalog) -> Result(String, Failure) {

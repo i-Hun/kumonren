@@ -7,6 +7,8 @@ export interface Failure {
   code: string
   /** Which field of the request the hub refused, if it named one. */
   field?: string
+  /** What is wrong, in the words of the hub. */
+  problem?: string
   /** What the check of a skill found, if that is the reason. */
   findings?: Finding[]
 }
@@ -35,8 +37,13 @@ export async function outcome<T>(request: Promise<Answered<T>>): Promise<Outcome
 
 function reasonOf(body: unknown): Partial<Failure> {
   if (typeof body !== 'object' || body === null || !('error' in body)) return {}
-  const { error, field, findings } = body as Partial<Failure> & { error: unknown }
-  return { code: String(error), ...(field && { field }), ...(findings && { findings }) }
+  const { error, field, problem, findings } = body as Partial<Failure> & { error: unknown }
+  return {
+    code: String(error),
+    ...(field && { field }),
+    ...(problem && { problem }),
+    ...(findings && { findings }),
+  }
 }
 
 /** The outcome is unknown or the hub asks to come back: the same request may be sent again. */
