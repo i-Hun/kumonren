@@ -7346,6 +7346,10 @@ export interface components {
                 /** @description For agent: the turn in which it wrote the record. */
                 turn_id?: string;
             };
+            /** @description Null when the author is gone from the installation. */
+            author_name: string | null;
+            /** @description The reader may correct and delete the record. */
+            may_change: boolean;
             created_at: string;
             updated_at: string;
         };
@@ -7366,6 +7370,10 @@ export interface components {
                 /** @description For agent: the turn in which it wrote the record. */
                 turn_id?: string;
             };
+            /** @description Null when the author is gone from the installation. */
+            author_name: string | null;
+            /** @description The reader may correct and delete the record. */
+            may_change: boolean;
             created_at: string;
             updated_at: string;
         };

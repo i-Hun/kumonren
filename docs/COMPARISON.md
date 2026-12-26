@@ -65,7 +65,7 @@ Sources: Omnara [overview.mdx](https://github.com/omnara-ai/omnara/blob/8e09e96a
 | Skills with versions, review, sharing | yes | partial | yes | — | — |
 | Skill and plugin package import | partial | yes | no | #292 | t_58dc5174 |
 | Memory the agent reads and writes, with search | partial | partial | no | #70 | t_7b9a4cef |
-| Memory screen | yes | partial | no | #305 | t_0892e939 |
+| Memory screen | yes | partial | yes | #305 | t_0892e939 |
 | Import from another platform | partial | partial | no | #231 | t_1d58de5f |
 
 ## Sandbox, machines, keys

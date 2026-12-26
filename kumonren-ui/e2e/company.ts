@@ -10,7 +10,10 @@ const hub = process.env.KUMONREN_PUBLIC_URL!
 const files = process.env.KUMONREN_MCP_CERTIFICATES!
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
 const key = { ...publicKey.export({ format: 'jwk' }), alg: 'RS256', use: 'sig', kid: 'company' }
-const codes = new Map<string, { nonce: string | null; challenge: string; subject: string }>()
+const codes = new Map<
+  string,
+  { nonce: string | null; challenge: string; subject: string; name: string }
+>()
 const callback = `${hub}/auth/callback`
 const calendar = `${hub}/connections/callback/calendar`
 
@@ -52,7 +55,9 @@ function authorize(req: IncomingMessage, res: ServerResponse, params: URLSearchP
 
   const code = randomUUID()
   const subject = /subject=([a-f0-9-]+)/.exec(req.headers.cookie ?? '')?.[1] ?? randomUUID()
-  codes.set(code, { nonce, challenge, subject })
+  // A test that needs to tell people apart gives each browser a name.
+  const name = /(?:^|; )name=([A-Za-z]+)/.exec(req.headers.cookie ?? '')?.[1] ?? 'Sam Example'
+  codes.set(code, { nonce, challenge, subject, name })
   // The calendar trusts the company and knows this browser already.
   if (connect) {
     const query = new URLSearchParams({ state, code })
@@ -108,7 +113,7 @@ async function token(req: IncomingMessage, res: ServerResponse) {
     iss: issuer,
     sub: attempt.subject,
     aud: 'kumonren',
-    name: 'Sam Example',
+    name: attempt.name,
     iat,
     exp: iat + 300,
     nonce: attempt.nonce,
