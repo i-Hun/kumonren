@@ -44,9 +44,14 @@ const pages = computed(() =>
     { label: 'Skills', icon: 'i-lucide-book-open', to: '/skills', exact: true },
     { label: 'Proposed changes', icon: 'i-lucide-git-pull-request', to: '/proposals', exact: true },
     ...(session.administrator
-      ? [{ label: 'People', icon: 'i-lucide-user-check', to: '/people', exact: true }]
+      ? [
+          { label: 'People', icon: 'i-lucide-user-check', to: '/people', exact: true },
+          // A lead of a team comes to it from the page of the team.
+          { label: 'Action log', icon: 'i-lucide-scroll-text', to: '/audit', exact: true },
+        ]
       : []),
     { label: 'Teams', icon: 'i-lucide-users', to: '/teams' },
+    { label: 'Schedules and events', icon: 'i-lucide-alarm-clock', to: '/schedules', exact: true },
     { label: 'Keys for programs', icon: 'i-lucide-key-round', to: '/keys', exact: true },
     { label: 'Your accounts', icon: 'i-lucide-plug', to: '/connections', exact: true },
     ...(agents.value?.mattermost

@@ -9,13 +9,11 @@ import gleam/crypto
 import gleam/dict
 import gleam/dynamic/decode
 import gleam/json
-import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import gleam/time/calendar
 import gleam/time/timestamp
-import history
 import hub/access
 import hub/answer
 import hub/context.{type Context}
@@ -23,12 +21,12 @@ import hub/gateway
 import hub/held_call.{type Allowed, type Call, Asked, NotAsked}
 import hub/key_session
 import hub/memory_consent
+import hub/outside
 import hub/reply
 import hub/send_record
 import hub/send_reply
 import hub/turn_access
 import memory
-import sessions
 import wisp.{type Response}
 
 /// The most records that the model gets.
@@ -182,21 +180,21 @@ fn remember(context: Context, person: String, call: Call) -> Response {
       )
       use asked <- held_call.asked(context, call)
       let consent = case asked {
-        Asked -> Ok(NeedsYes)
-        NotAsked -> of_session(context, call.grant.session_id)
+        Asked -> Ok(True)
+        NotAsked -> outside.reached(context, call.grant.session_id)
       }
       case consent {
         Error(unread) -> {
-          log_unread(unread)
+          wisp.log_warning("remember: " <> outside.detail(unread))
           reply.problem("try_again", 503)
         }
         // As `held_call` refuses it where a person is asked.
-        Ok(Free) ->
+        Ok(False) ->
           case gateway.hides(text) {
             True -> send_reply.done(hidden_text)
             False -> at_once(context, person, call, text)
           }
-        Ok(NeedsYes) -> {
+        Ok(True) -> {
           use allowed <- held_call.run(
             context,
             call,
@@ -204,59 +202,6 @@ fn remember(context: Context, person: String, call: Call) -> Response {
           )
           once_allowed(context, person, call, text, allowed)
         }
-      }
-    }
-  }
-}
-
-/// Whether the person has to allow what their agent wants to remember.
-type Consent {
-  Free
-  NeedsYes
-}
-
-/// The history that says whether a session is clean was not read.
-type Unread {
-  SessionUnread(sessions.Refusal)
-  TurnUnread(history.Refusal)
-}
-
-fn log_unread(unread: Unread) -> Nil {
-  let detail = case unread {
-    SessionUnread(refusal) -> string.inspect(refusal)
-    TurnUnread(refusal) -> string.inspect(refusal)
-  }
-  wisp.log_warning("remember: " <> detail)
-}
-
-/// Every turn of the session so far. A history that cannot be read is never
-/// clean.
-fn of_session(context: Context, session_id: String) -> Result(Consent, Unread) {
-  use entries <- result.try(
-    sessions.read_session(context.turns, session_id:)
-    |> result.map_error(SessionUnread),
-  )
-  use <- bool.guard(
-    list.any(entries, fn(entry) { memory_consent.brings_outside(entry.text) }),
-    Ok(NeedsYes),
-  )
-  list.filter_map(entries, fn(entry) {
-    option.to_result(entry.turn, Nil) |> result.map(fn(turn) { turn.turn_id })
-  })
-  |> of_turns(context, _)
-}
-
-fn of_turns(context: Context, turns: List(String)) -> Result(Consent, Unread) {
-  case turns {
-    [] -> Ok(Free)
-    [turn_id, ..rest] -> {
-      use events <- result.try(
-        history.read_history(context.history, turn_id:)
-        |> result.map_error(TurnUnread),
-      )
-      case memory_consent.outside(list.map(events, fn(one) { one.event })) {
-        True -> Ok(NeedsYes)
-        False -> of_turns(context, rest)
       }
     }
   }

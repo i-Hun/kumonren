@@ -8,7 +8,7 @@ The scripts of [deploy/backup](../deploy/backup) copy into a directory on the co
 |---|---|
 | `db.dump` | Hub database without the memory index |
 | `objects/`, `objects.txt` | Files and images, from [S3](adr/0071-large-bytes-in-s3.md). Stored once |
-| `rights.tsv` | Roles, shared skills and disabled people |
+| `rights.tsv` | Roles, shared skills, disabled people, deletions |
 | `disks/<sandbox>.tar` | `/sandbox` of each personal agent |
 | `config.env` | Compose only: settings from a fixed list. Others are only named |
 | `manifest` | Times and checksums, written last. Without it there is no backup |
@@ -33,11 +33,11 @@ KUMONREN_BACKUP_KEEP=96
 */5  * * * * /opt/kumonren/deploy/backup/backup.sh rights
 ```
 
-For Kubernetes set `KUMONREN_PLATFORM=kubernetes`, `KUMONREN_CONTEXT` (of kubectl), `KUMONREN_NAMESPACE` and `KUMONREN_RELEASE`. This computer must reach your S3 server.
+For Kubernetes set `KUMONREN_PLATFORM=kubernetes`, `KUMONREN_CONTEXT` (of kubectl), `KUMONREN_NAMESPACE` and `KUMONREN_RELEASE`. It must reach your S3 server.
 
 `full` keeps the newest `KUMONREN_BACKUP_KEEP` backups. `rights` only refreshes `KUMONREN_BACKUP_DIR/rights.tsv`. Watch the exit status: one disk that cannot be copied fails the backup.
 
-The targets are those of [ADR-0029](adr/0029-backup-and-restore-topology.md): lose at most 15 minutes, be back within 4 hours. The schedule gives the first only while a full backup takes less than 15 minutes, so watch the time it prints. Your disks take longer than those of CI: rehearse with a real backup.
+The targets are those of [ADR-0029](adr/0029-backup-and-restore-topology.md): lose at most 15 minutes, be back within 4 hours. The schedule gives the first only while a full backup takes less than 15 minutes, so watch the time it prints. Rehearse with a real backup: your disks take longer.
 
 ## Restore
 
@@ -63,9 +63,10 @@ It checks the backup, loads and migrates the database, makes it safe, restores o
 - Every MCP server: it is off, because it may have been switched off since. Look at its old text and key, then switch it on with `server on`. People connect their accounts again.
 - Unfinished turns and queued messages: they fail with `restored`. Check what was done, then ask again.
 - Memory index: rebuilt.
+- Content [deleted](adr/0103-deletion-and-retention.md) since the backup.
 - Rights that the newer `rights.tsv` no longer holds. The restore gives no new ones.
 
-**The limit:** nobody can know a right that was taken away after the last `rights.tsv`, or anything that was with `--without-rights`. Check the roles before you let people in.
+**The limit:** nobody knows of a right taken away or content deleted after the last `rights.tsv`, nor with `--without-rights`. Check the roles before you let people in.
 
 ## Two moments
 

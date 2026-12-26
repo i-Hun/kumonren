@@ -7,6 +7,8 @@ const page = agent ? agentPage : skillPage
 const name = String(route.params.name)
 const number = Number(route.params.version)
 const scope = String(route.query.scope ?? '')
+/** The template that the first version of an agent starts from. */
+const template = agent && number === 1 ? String(route.query.template ?? '') : ''
 
 const api = useHub()
 const at = { path: { name, version: number }, query: { scope } }
@@ -26,6 +28,32 @@ const unsaved = computed(() => JSON.stringify(files.value) !== saved.value)
 
 const editable = computed(() => state.value === '' || state.value === 'draft')
 
+/** The tools of the template that are not here and that the file still names. */
+const absent = ref<string[]>([])
+const notHere = computed(() => {
+  const text = files.value.find((file) => file.path === 'AGENT.md')?.text ?? ''
+  const named = entriesOf(text, 'tools')
+  return absent.value.filter((tool) => named?.includes(tool) ?? true)
+})
+
+/** The text of the template, or null when it cannot be had. */
+async function templateText(): Promise<string | null> {
+  const read = await outcome(
+    api.GET('/api/v1/agent-templates', { params: { query: { scope, name } } }),
+  )
+  if (!read.ok) {
+    problem.value = problemText(read)
+    return null
+  }
+  const found = read.data.templates.find((one) => one.name === template)
+  if (!found) {
+    problem.value = 'There is no such template.'
+    return null
+  }
+  absent.value = found.missing
+  return found.text
+}
+
 async function load(): Promise<boolean> {
   const history = await outcome(
     api.GET('/api/v1/skills/{name}/history', {
@@ -40,6 +68,8 @@ async function load(): Promise<boolean> {
   const known = history.ok ? history.data : null
   mayPublish.value = known?.may_publish ?? false
   const version = known?.versions.find((v) => v.version === number)
+  const start = template ? await templateText() : undefined
+  if (start === null) return false
   if (version) {
     const shown = await outcome(api.GET('/api/v1/skills/{name}/versions/{version}', { params: at }))
     if (!shown.ok) {
@@ -67,7 +97,7 @@ async function load(): Promise<boolean> {
       files.value = before.data.files
     } else {
       files.value = agent
-        ? [{ path: 'AGENT.md', text: newAgent(name) }]
+        ? [{ path: 'AGENT.md', text: start ?? newAgent(name) }]
         : [{ path: 'SKILL.md', text: newInstructions(name) }]
     }
   }
@@ -138,6 +168,10 @@ useWhenSignedIn(() => {
         <!-- What the check found stands beside the text of an agent. -->
         <div class="min-w-0 space-y-4">
           <SkillFindings :findings="findings" :whole="agent ? 'The agent' : undefined" />
+          <p v-if="editable && notHere.length" role="note" class="text-sm">
+            Not here: <span class="font-mono text-xs wrap-anywhere">{{ notHere.join(', ') }}</span>.
+            The agent works without them. Take them out, or name what your servers are called.
+          </p>
           <AgentParts v-if="agent && editable" v-model="files" :scope="scope" />
         </div>
       </div>

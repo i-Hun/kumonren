@@ -127,6 +127,9 @@ services:
       KUMONREN_CLAIM_SECONDS:
       # How many conversations of one person work at once, 10 without it.
       KUMONREN_TURNS_PER_PERSON:
+      # Days after which conversations and memory records are deleted; all is kept without it.
+      KUMONREN_KEEP_CONVERSATIONS_DAYS:
+      KUMONREN_KEEP_MEMORY_DAYS:
       KUMONREN_BUDGET_MICRO: ${KUMONREN_BUDGET_MICRO:?run up.sh}
       KUMONREN_TURN_LIMIT_MICRO: ${KUMONREN_TURN_LIMIT_MICRO:?run up.sh}
       KUMONREN_TURN_REQUEST_LIMIT: ${KUMONREN_TURN_REQUEST_LIMIT:?run up.sh}

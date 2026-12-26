@@ -4,6 +4,7 @@
 import gleam/list
 import pog
 import registry
+import skill_erasure
 import skill_hub
 import skill_hub/db
 import skill_hub/db/sql
@@ -163,6 +164,8 @@ pub fn the_record_of_changes_is_append_only_test() -> Nil {
   db.in_use(db, owner)
   let assert Ok(_) = change(store, owner, db.fresh(), skill_hub.given, 0, "ann")
   let assert Error(pog.PostgresqlError(..)) = sql.change_access(db, owner)
-  let assert Error(pog.PostgresqlError(..)) = sql.delete_access(db, owner)
   assert changes(store, owner) == [#(skill_hub.given, "ann")]
+  // Only erasure takes the record of a scope away (ADR-0103).
+  let assert Ok([]) = skill_erasure.scope(db, owner)
+  assert changes(store, owner) == []
 }

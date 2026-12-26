@@ -6,6 +6,7 @@ import gleam/option.{type Option}
 import gleam/result
 import history/authorship
 import history/domain
+import history/erase/sql as erase_sql
 import history/planner
 import history/ports
 import history/prepare_context/handler as prepare
@@ -19,6 +20,7 @@ import history/show_text/handler as show_text
 import history/show_text/postgres as show_postgres
 import history/size
 import pog
+import storage
 
 /// Its functions are for this module; other packages only pass it on.
 pub type HistoryStore =
@@ -513,4 +515,14 @@ fn refused(refusal: domain.Refusal) -> Refusal {
     domain.UnsafeCut -> UnsafeCut
     domain.UnknownResult -> UnknownResult
   }
+}
+
+/// Deletes the journals of these turns with every text in them (ADR-0103).
+pub fn erase(
+  tx: pog.Connection,
+  turn_ids: List(String),
+) -> Result(Nil, storage.Failure) {
+  erase_sql.erase_journals(tx, turn_ids)
+  |> result.replace(Nil)
+  |> result.map_error(storage.failure)
 }

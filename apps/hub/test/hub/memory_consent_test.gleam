@@ -49,6 +49,10 @@ pub fn what_remember_answers_is_not_from_outside_test() -> Nil {
   assert !after("remember", "remembered, id: m-1")
 }
 
+pub fn what_schedule_answers_is_not_from_outside_test() -> Nil {
+  assert !after("schedule", "scheduled, id: 1")
+}
+
 pub fn a_recall_of_own_records_alone_is_not_from_outside_test() -> Nil {
   assert !after("recall", "[" <> own <> "]")
   assert !after("recall", "[" <> own <> "," <> own <> "]")

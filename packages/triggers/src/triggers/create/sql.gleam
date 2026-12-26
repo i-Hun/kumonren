@@ -40,7 +40,8 @@ values (
   $1, $2, nullif($3, ''), $4, $5, nullif($6, ''), nullif($7, ''),
   nullif($8, ''), to_timestamp(nullif($9::bigint, 0)), nullif($10::bigint, 0),
   nullif($11, ''), nullif($12, ''), nullif($13, ''), nullif($14, '')
-);
+)
+on conflict (id) do nothing;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))

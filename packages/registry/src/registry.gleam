@@ -19,11 +19,13 @@
 
 import gleam/list
 import gleam/option.{type Option}
+import gleam/result
 import gleam/time/timestamp.{type Timestamp}
 import pog
 import registry/adapters
 import registry/change_state/handler as change_state_handler
 import registry/domain
+import registry/erase/sql as erase_sql
 import registry/list_labelled/handler as list_labelled_handler
 import registry/list_newest/handler as list_newest_handler
 import registry/move_label/handler as move_label_handler
@@ -31,6 +33,7 @@ import registry/ports
 import registry/read_history/handler as read_history_handler
 import registry/read_version/handler as read_version_handler
 import registry/save_draft/handler as save_draft_handler
+import storage
 
 /// What the text describes. This module never reads it.
 pub type Kind {
@@ -399,4 +402,25 @@ fn refused(refusal: domain.Refusal) -> Refusal {
     domain.TextChanged -> TextChanged
     domain.LabelMoved -> LabelMoved
   }
+}
+
+/// Deletes everything in one scope with its history (ADR-0103) and returns the
+/// digests of the texts that were in it.
+pub fn erase_scope(
+  tx: pog.Connection,
+  scope scope: String,
+) -> Result(List(String), storage.Failure) {
+  erase_sql.erase_scope(tx, scope)
+  |> result.map(fn(found) { list.map(found.rows, fn(row) { row.sha256 }) })
+  |> result.map_error(storage.failure)
+}
+
+/// Those of these digests whose text no version has.
+pub fn unused_digests(
+  db: pog.Connection,
+  digests: List(String),
+) -> Result(List(String), storage.Failure) {
+  erase_sql.unused_digests(db, digests)
+  |> result.map(fn(found) { list.map(found.rows, fn(row) { row.digest }) })
+  |> result.map_error(storage.failure)
 }
