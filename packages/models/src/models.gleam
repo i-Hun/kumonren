@@ -321,7 +321,7 @@ pub fn provider(send: fn(Request) -> Result(Answer, Interrupted)) -> Provider {
   })
 }
 
-fn failure_to_domain(failure: Failure) -> domain.Failure {
+pub fn failure_to_domain(failure: Failure) -> domain.Failure {
   case failure {
     NotConnected -> domain.NotConnected
     Refused(status:, wait:) ->

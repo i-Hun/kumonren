@@ -43,6 +43,11 @@ fn all() -> List(#(String, fn(String) -> TurnTool)) {
       "Send a text to the outside. If a person has to allow it, they see it first.",
       object([#("text", "string", "")]),
     )),
+    #("generate_image", agent_loop.recorded_tool(
+      _,
+      "Make one image from a description. It costs money, so make one only when the person wants an image. The person gets it as a file of this turn.",
+      object([#("prompt", "string", "What the image shows, in full.")]),
+    )),
     #("find_tools", agent_loop.shared_tool(
       _,
       "Find tools of the company's servers, such as a tracker, a CRM or a calendar. Gives names and descriptions. Search before you say that you cannot do something.",
