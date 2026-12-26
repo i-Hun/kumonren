@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
 import type { Page } from '@playwright/test'
 import { readable } from './axe'
 import { expect, joinNewTeam, test } from './fixtures'
+import { skillPackage } from './skillPackage'
 
 test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true })
 
@@ -196,4 +197,20 @@ test('spend and limits fit a phone', async ({ page }) => {
   await page.waitForLoadState('networkidle')
   await fits(page, 'spend')
   await readable(page, 'spend')
+})
+
+test('an import of skills fits a phone', async ({ page }) => {
+  await enter(page)
+  await page.goto('/app/skill-import')
+  await page.getByRole('textbox', { name: 'Address of the repository' }).fill(long)
+  await fits(page, 'form of an import')
+  await page.getByRole('radio', { name: 'An archive from this computer' }).click()
+  // The name of a skill has up to 64 characters.
+  const name = `phone-${own()}-${'quarterly-report-'.repeat(2)}x`
+  await page.getByLabel('Archive', { exact: true }).setInputFiles(skillPackage(name))
+  await page.getByRole('button', { name: 'Import', exact: true }).click()
+  await expect(page.getByRole('link', { name })).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  await fits(page, 'what an import brought')
+  await readable(page, 'what an import brought')
 })
