@@ -32,6 +32,7 @@ import hub/skill_access_api
 import hub/skill_import_api
 import hub/skill_proposals_api
 import hub/skills_api
+import hub/speech_api
 import hub/spend_api
 import hub/tasks_api
 import hub/team_board_api
@@ -159,6 +160,7 @@ pub fn routes() -> List(Route) {
     Route(Get, ["limits"], Answer(spend_api.limits)),
     Route(Put, ["limits", "{kind}", "{id}"], Answer(spend_api.put_limit)),
     Route(Post, ["dictation"], Answer(dictation_api.transcribe)),
+    Route(Post, ["speech"], Answer(speech_api.speak)),
     Route(Post, ["login", "accounts"], WithoutSession(connect_accounts.advance)),
     Route(Get, ["connections"], Answer(connections_api.index)),
     Route(Post, ["connections", "{server}"], Answer(connections_api.begin)),

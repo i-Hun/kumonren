@@ -1,4 +1,4 @@
-//// The part of the OpenAI API that a client needs to ask the agent (ADR-0110):
+//// The part of the OpenAI API that a client needs to ask the agent (ADR-0114):
 //// `GET /v1/models` and `POST /v1/chat/completions`. A request is a message in
 //// a conversation, as through the public API, and the key of a program opens
 //// the same there. Served by Mist, because an answer may be a stream.

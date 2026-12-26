@@ -11,6 +11,8 @@ import models/draw/handler as draw_handler
 import models/draw/openai as draw_openai
 import models/outbound
 import models/ports
+import models/speak/handler as speak_handler
+import models/speak/openai as speak_openai
 
 /// Why nothing came back.
 pub type Refusal {
@@ -77,6 +79,81 @@ pub fn draw(
     Error(draw_handler.Unpaid(error)) -> Error(unpaid(error))
     Error(draw_handler.NoImage(code:)) -> Error(NoAnswer(code))
   }
+}
+
+/// A server that reads text aloud, and its price per character. Built by
+/// `openai_speaker` or `speaker`.
+pub type Speaker =
+  speak_handler.Speaker
+
+/// The most characters that are read aloud at once.
+pub const text_limit = speak_handler.text_limit
+
+pub type Speech {
+  Speech(
+    /// An MP3 file.
+    sound: BitArray,
+    /// Set when the price is not recorded and stays held.
+    unsettled: option.Option(String),
+  )
+}
+
+/// Reads one text aloud: reserve, send once, settle. The same `request_id` is
+/// never sent twice.
+pub fn speak(
+  meter: models.Meter,
+  speaker: Speaker,
+  request_id request_id: String,
+  turn_id turn_id: String,
+  account account: String,
+  period period: String,
+  text text: String,
+) -> Result(Speech, Refusal) {
+  let command =
+    speak_handler.Command(request_id:, turn_id:, account:, period:, text:)
+  case speak_handler.handle(meter, speaker, command) {
+    Ok(speak_handler.Spoken(sound:, unsettled:, ..)) ->
+      Ok(Speech(sound:, unsettled: option.map(unsettled, string.inspect)))
+    Error(speak_handler.InvalidText) -> Error(InvalidRequest)
+    Error(speak_handler.Unpaid(error)) -> Error(unpaid(error))
+    Error(speak_handler.NoSound(code:)) -> Error(NoAnswer(code))
+  }
+}
+
+/// A speaker behind an OpenAI-compatible URL: `url` goes up to the version,
+/// `character_price` is in microdollars per million characters.
+pub fn openai_speaker(
+  url url: String,
+  key key: String,
+  model model: String,
+  voice voice: String,
+  price_version price_version: String,
+  character_price character_price: Int,
+  timeout_ms timeout_ms: Int,
+) -> Result(Speaker, models.Invalid) {
+  use send <- result.try(
+    speak_openai.sender(url:, key:, model:, voice:, timeout_ms:)
+    |> result.map_error(invalid),
+  )
+  use Nil <- result.map(priced(model, price_version, character_price))
+  speak_handler.Speaker(model:, price_version:, character_price:, send:)
+}
+
+/// A speaker with a `send` of its own, for tests.
+pub fn speaker(
+  model model: String,
+  price_version price_version: String,
+  character_price character_price: Int,
+  send send: fn(String) -> Result(BitArray, models.Interrupted),
+) -> Result(Speaker, models.Invalid) {
+  use Nil <- result.map(priced(model, price_version, character_price))
+  let send = fn(text) {
+    send(text)
+    |> result.map_error(fn(interrupted: models.Interrupted) {
+      ports.Interrupted(failure: models.failure_to_domain(interrupted.failure))
+    })
+  }
+  speak_handler.Speaker(model:, price_version:, character_price:, send:)
 }
 
 /// A drawer behind an OpenAI-compatible URL: `url` goes up to the version,
