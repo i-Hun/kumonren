@@ -32,7 +32,7 @@ pub fn handle(
   Inspection(
     sha256: stored.sha256,
     files: check.files(stored.text),
-    findings: case check.text(skill.name, stored.text) {
+    findings: case check.text(skill.name, stored.text, store.offered) {
       Ok(_) -> []
       Error(findings) -> findings
     },

@@ -1,13 +1,17 @@
 import type { Locator, Page } from '@playwright/test'
 import { expect, test as base } from './fixtures'
-import { stand } from './companyStand'
+import { operator, stand } from './companyStand'
 
 const test = base.extend({
-  launchOptions: async ({ launchOptions }, use) => {
-    await stand((pin) =>
-      use({ ...launchOptions, args: [`--ignore-certificate-errors-spki-list=${pin}`] }),
-    )
-  },
+  launchOptions: [
+    async ({ launchOptions }, use) => {
+      await stand((pin) =>
+        use({ ...launchOptions, args: [`--ignore-certificate-errors-spki-list=${pin}`] }),
+      )
+    },
+    // The stand starts within this, not within the time of the first test.
+    { scope: 'worker', timeout: 180_000 },
+  ],
 })
 
 const signIn = 'Sign in with your company account'
@@ -102,4 +106,99 @@ test('a slow provider can be left out without losing the session', async ({ page
   await expect(page.getByRole('link', { name: 'calendar' })).toBeVisible()
   await page.getByRole('link', { name: 'Go on without it' }).click()
   await expect(page.getByRole('button', { name: 'Connect calendar', exact: true })).toBeVisible()
+})
+
+test('memory: a member changes what they shared, a lead all of the team, an outsider nothing', async ({
+  page: member,
+  browser,
+  playwright,
+  baseURL,
+}) => {
+  test.slow()
+  const team = `memory-${Date.now().toString(36)}`
+  const signInAs = async (person: Page, name: string) => {
+    await person
+      .context()
+      .addCookies([{ name: 'name', value: name, url: 'https://localhost:4461' }])
+    await begin(person, '/app/memory')
+    await person.getByRole('link', { name: 'Continue as Sam' }).click()
+    await expect(person.getByRole('heading', { name: 'Memory', level: 1 })).toBeVisible()
+    return person.evaluate(async () => {
+      const me = (await (await fetch('/api/v1/me')).json()) as { person: { id: string } }
+      return me.person.id
+    })
+  }
+  const lead = await (await browser.newContext()).newPage()
+  const outsider = await (await browser.newContext()).newPage()
+  const maxId = await signInAs(member, 'Max')
+  const leaId = await signInAs(lead, 'Lea')
+  await signInAs(outsider, 'Otto')
+
+  const administrator = await playwright.request.newContext({
+    baseURL,
+    ignoreHTTPSErrors: true,
+    extraHTTPHeaders: { authorization: `Bearer ${operator.token}` },
+  })
+  await expect(await administrator.post('/api/v1/teams', { data: { team } })).toBeOK()
+  for (const [id, role] of [
+    [maxId, 'member'],
+    [leaId, 'lead'],
+  ]) {
+    const path = `/api/v1/teams/${team}/members/${id}`
+    await expect(await administrator.put(path, { data: { role, seen: 0 } })).toBeOK()
+  }
+  await administrator.dispose()
+
+  const row = (person: Page, text: string) =>
+    person.getByRole('list', { name: 'Records' }).getByRole('listitem').filter({ hasText: text })
+  const addAndShare = async (person: Page, text: string) => {
+    await person.goto('/app/memory')
+    await person.getByRole('textbox', { name: 'New record' }).fill(text)
+    await person.getByRole('button', { name: 'Add', exact: true }).click()
+    await person.getByRole('combobox', { name: `Team to share with: ${text}` }).click()
+    await person.getByRole('option', { name: team, exact: true }).click()
+    await person.getByRole('button', { name: `Share: ${text}` }).click()
+    await expect(person.getByText(`Team ${team} has a copy.`)).toBeVisible()
+  }
+  const openTeam = async (person: Page) => {
+    await person.goto(`/app/memory?team=${team}`)
+    await expect(person.getByRole('combobox', { name: 'Whose records' })).toHaveText(`Team ${team}`)
+  }
+  const printer = 'Max: the printer is upstairs.'
+  const plant = 'Lea: water the plant on Friday.'
+  await addAndShare(member, printer)
+  await addAndShare(lead, plant)
+  // The own records of a person are theirs alone.
+  await expect(row(lead, printer)).toHaveCount(0)
+
+  await openTeam(member)
+  await expect(row(member, printer)).toContainText('Shared by you')
+  await expect(row(member, plant)).toContainText('Shared by Lea')
+  await expect(row(member, plant).getByRole('button')).toHaveCount(0)
+  await member.getByRole('button', { name: `Correct: ${printer}` }).click()
+  const corrected = 'Max: the printer is downstairs.'
+  await member.getByRole('textbox', { name: 'Text of the record' }).fill(corrected)
+  await member.getByRole('button', { name: 'Save' }).click()
+  await expect(row(member, corrected)).toContainText('Corrected on')
+
+  await openTeam(lead)
+  await expect(row(lead, corrected)).toContainText('Shared by Max')
+  await expect(lead.getByRole('button', { name: `Correct: ${corrected}` })).toBeVisible()
+  await lead.getByRole('button', { name: `Delete: ${corrected}` }).click()
+  await lead.getByRole('button', { name: 'Delete for good' }).click()
+  await expect(row(lead, corrected)).toHaveCount(0)
+  await expect(row(lead, plant)).toHaveCount(1)
+
+  await outsider.goto('/app/memory')
+  await expect(outsider.getByText('Nothing is kept yet.')).toBeVisible()
+  await outsider.getByRole('combobox', { name: 'Whose records' }).click()
+  await expect(outsider.getByRole('option')).toHaveText(['Yours'])
+  await outsider.goto(`/app/memory?team=${team}`)
+  await expect(outsider.getByRole('alert')).toHaveText(
+    'There is no such team, or it is not for you.',
+  )
+  await expect(outsider.getByText(plant)).toHaveCount(0)
+
+  await lead.context().close()
+  await outsider.context().close()
 })

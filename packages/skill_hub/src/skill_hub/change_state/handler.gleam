@@ -52,7 +52,7 @@ fn pass(
     return: Error(domain.TextChanged),
   )
   use card <- result.try(
-    check.text(skill.name, stored.text)
+    check.text(skill.name, stored.text, store.offered)
     |> result.map_error(domain.CheckFailed),
   )
   case step {

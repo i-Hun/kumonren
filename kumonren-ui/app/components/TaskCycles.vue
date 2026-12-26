@@ -29,13 +29,13 @@ const verdicts: Record<NonNullable<Cycle['verdict']>, string> = {
             {{ one.verdict === null ? 'not checked yet' : verdicts[one.verdict] }}
           </UBadge>
         </h3>
-        <p v-if="one.gaps" class="whitespace-pre-wrap">{{ one.gaps }}</p>
+        <p v-if="one.gaps" class="wrap-anywhere whitespace-pre-wrap">{{ one.gaps }}</p>
         <p v-if="!one.gaps && one.exit_code !== null" class="text-sm text-muted">
           Exit code {{ one.exit_code }}
         </p>
         <details v-if="one.output" class="text-sm">
           <summary class="cursor-pointer text-muted">Output</summary>
-          <pre class="overflow-x-auto whitespace-pre-wrap">{{ one.output }}</pre>
+          <pre class="wrap-anywhere whitespace-pre-wrap">{{ one.output }}</pre>
         </details>
         <p class="text-sm text-muted">Cost: {{ dollars(one.cost_micro) }}</p>
       </article>

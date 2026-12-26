@@ -8,7 +8,9 @@ import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
-import sandbox/domain.{type Command, type Name, type Output, type State}
+import sandbox/domain.{
+  type Command, type Made, type Name, type Output, type State,
+}
 import sandbox/kubernetes/api.{type Answer, type Api, type Failure}
 import sandbox/kubernetes/manifest.{type Settings}
 import sandbox/kubernetes/status.{Claim}
@@ -33,16 +35,18 @@ pub type Proxy {
 /// Nothing is sent before the first operation. The proxy, not the driver, knows
 /// the allowed hosts.
 pub fn driver(api: Api, settings: Settings, proxy: Proxy) -> Driver {
-  let start = fn(name) { create(api, pods, manifest.pod(settings, name)) }
+  let start = fn(name, asked) {
+    create(api, pods, manifest.pod(settings, name, asked))
+  }
   let stop = fn(name) { delete(api, pods, name) }
   Driver(
     state: state(api, _),
     awake: fn() { awake(api) },
     need: fn(_) { Nil },
     // The claim first, so a pod without one has lost its disk.
-    create: fn(name, _) {
+    create: fn(name, _, asked) {
       use _ <- result.try(create(api, claims, manifest.claim(settings, name)))
-      start(name)
+      start(name, asked)
     },
     start:,
     stop:,
@@ -58,6 +62,7 @@ pub fn driver(api: Api, settings: Settings, proxy: Proxy) -> Driver {
     at: at(api, _),
     recorded: fn() { Ok([]) },
     denials: fn(_, _) { Ok([]) },
+    made: made(api, _),
     wait: fn() { process.sleep(250) },
   )
 }
@@ -68,6 +73,22 @@ fn state(api: Api, name: Name) -> Result(State, DriverError) {
   use pod <- result.try(find(api, pods, name, status.read_pod))
   use claim <- result.map(find(api, claims, name, status.read_claim))
   status.state(pod, claim)
+}
+
+/// Without a pod the next start makes one, on the disk that there is. A pod
+/// without its disk is replaced too.
+fn made(api: Api, name: Name) -> Result(Option(Made), DriverError) {
+  use pod <- result.try(find(api, pods, name, status.read_made))
+  case option.flatten(pod) {
+    None -> Ok(None)
+    Some(made) -> {
+      use claim <- result.map(find(api, claims, name, status.read_claim))
+      case claim {
+        None | Some(Claim(deletion: status.Deleting)) -> None
+        Some(Claim(deletion: status.NotDeleted)) -> Some(made)
+      }
+    }
+  }
 }
 
 /// The sandbox whose pod has this address.

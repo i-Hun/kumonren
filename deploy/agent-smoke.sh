@@ -391,6 +391,8 @@ set_hosts /sandbox-hosts
 reach personal mine-third refused
 [[ $(born) == "$since" ]] || fail 'the personal sandbox restarted'
 echo 'ok: a host taken off the list was closed, without a restart of the sandbox'
+
+. ../choice-smoke.sh
 trap - EXIT
 cleanup
 )

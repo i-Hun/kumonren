@@ -13,7 +13,8 @@ pub fn agent_operation(of: Operation) -> Nil {
   use skills <- skill_support.with_skills
   case of.method, of.path {
     Get, "/api/v1/written-agents" -> offered(of, skills)
-    Get, "/api/v1/agent-parts" -> parts(of, skills)
+    Get, "/api/v1/agent-parts" | Get, "/api/v1/agent-templates" ->
+      of_a_scope(of, skills)
     _, path -> panic as { "no calls test for " <> path }
   }
 }
@@ -31,7 +32,8 @@ fn offered(of: Operation, skills: Skills) -> Nil {
   openapi_calls.covered(of, [hidden, ..common(of, skills, asked)])
 }
 
-fn parts(of: Operation, skills: Skills) -> Nil {
+/// What only whoever writes in the scope of the query reads.
+fn of_a_scope(of: Operation, skills: Skills) -> Nil {
   let asked = fn(scope) {
     openapi_calls.get(of.path) |> request.set_query([#("scope", scope)])
   }

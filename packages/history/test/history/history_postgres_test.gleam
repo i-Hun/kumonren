@@ -269,14 +269,14 @@ pub fn the_database_refuses_a_change_test() -> Nil {
   record_all(store, turn_id, [Said(User("task"))])
   let assert Error(pog.PostgresqlError(message: changed, ..)) =
     sql.change_event(db, turn_id)
-  let assert Error(pog.PostgresqlError(message: deleted, ..)) =
-    sql.delete_event(db, turn_id)
   let assert Error(pog.PostgresqlError(message: emptied, ..)) =
     sql.truncate_events(db)
-  assert [changed, deleted, emptied]
-    == list.repeat("history.event is append-only", 3)
+  assert [changed, emptied] == list.repeat("history.event is append-only", 2)
   assert history.read_history(store, turn_id:)
     == Ok([Recorded(1, Said(User("task")))])
+  // Only erasure takes a journal away, and then whole (ADR-0103).
+  assert history.erase(db, [turn_id]) == Ok(Nil)
+  assert history.read_history(store, turn_id:) == Ok([])
 }
 
 fn add_part(

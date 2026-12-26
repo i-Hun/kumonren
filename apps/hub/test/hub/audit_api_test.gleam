@@ -18,6 +18,7 @@ import hub/action_log_support as log
 import hub/api_session_support.{type Browser} as session
 import hub/company_people
 import hub/context.{type Context}
+import hub/launcher_setting
 import hub/openapi.{type Value, Operation, Text}
 import hub/support
 import wisp/simulate
@@ -47,13 +48,12 @@ fn with_company(run: fn(Company) -> Nil) -> Nil {
   let hub =
     context.Context(
       ..support.hub(db, None),
-      sandbox: Some(
-        context.Sandbox(
-          url: "http://launcher",
-          name_of: fn(id) { id },
-          key: fn(_) { "key" },
-        ),
-      ),
+      sandbox: Some(context.Sandbox(
+        url: "http://launcher",
+        name_of: fn(id) { id },
+        key: fn(_) { "key" },
+        offered: launcher_setting.nothing(),
+      )),
     )
   let #(context, admin, boss) = session.company(hub, "Ada Admin")
   use <- company_people.appointed(db, boss)

@@ -13,6 +13,7 @@ audit = { path = "../../packages/audit" }
 egress = { path = "../../packages/egress" }
 envoy = ">= 1.2.0 and < 2.0.0"
 delegation = { path = "../../packages/delegation" }
+erasure = { path = "../../packages/erasure" }
 directory = { path = "../../packages/directory" }
 ffi = { path = "../../packages/ffi" }
 files = { path = "../../packages/files" }
@@ -41,6 +42,7 @@ rights = { path = "../../packages/rights" }
 pog = ">= 4.1.0 and < 5.0.0"
 questions = { path = "../../packages/questions" }
 registry = { path = "../../packages/registry" }
+offers = { path = "../../packages/offers" }
 sessions = { path = "../../packages/sessions" }
 simplifile = ">= 2.7.0 and < 3.0.0"
 skill_hub = { path = "../../packages/skill_hub" }

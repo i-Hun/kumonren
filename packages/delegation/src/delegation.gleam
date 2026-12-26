@@ -6,6 +6,7 @@
 
 import delegation/domain
 import delegation/postgres
+import delegation/sql
 import gleam/bool
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -208,4 +209,28 @@ pub fn close(
   lead_turn_id: String,
 ) -> Result(Nil, storage.Failure) {
   postgres.close(db, lead_turn_id)
+}
+
+/// The task and the conversation of every part that the turns of these
+/// conversations made.
+pub fn parts_of(
+  db: pog.Connection,
+  session_ids: List(String),
+) -> Result(List(#(String, String)), storage.Failure) {
+  sql.parts_of_leads(db, session_ids)
+  |> result.map(fn(found) {
+    list.map(found.rows, fn(row) { #(row.task_id, row.session_id) })
+  })
+  |> result.map_error(storage.failure)
+}
+
+/// Blanks the titles of the parts that these conversations made or were
+/// (ADR-0103). The rows stay: they say who pays for a part.
+pub fn erase_titles(
+  tx: pog.Connection,
+  session_ids: List(String),
+) -> Result(Nil, storage.Failure) {
+  sql.erase_titles(tx, session_ids)
+  |> result.replace(Nil)
+  |> result.map_error(storage.failure)
 }

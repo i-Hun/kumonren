@@ -222,6 +222,7 @@ pub fn a_restored_database_is_safe_to_run_test() -> Nil {
       <> "approvals: 0 cancelled\n"
       <> "turns: 0 ended\n"
       <> "sandbox operations: 0 finished\n"
+      <> "erasures: 0 done again\n"
       <> "mattermost: 0 link codes deleted, 0 accounts unlinked, 0 posts closed\n"
       <> "mcp servers: 0 switched off, 0 keys of people deleted\n"
       <> "memory index: to be built again",

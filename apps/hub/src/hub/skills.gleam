@@ -12,6 +12,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/context.{type Context}
+import hub/launcher_setting
 import registry
 import rights
 import skill_hub
@@ -59,6 +60,16 @@ pub fn current(history: registry.History) -> Option(Int) {
   |> option.from_result
 }
 
+/// The store of the Skill Hub, with what an agent can ask for here.
+pub fn store(ctx: Context) -> skill_hub.Store {
+  let offered = case ctx.sandbox {
+    Some(sandbox) -> sandbox.offered
+    None -> launcher_setting.nothing()
+  }
+  skill_hub.postgres(ctx.db)
+  |> skill_hub.offering(#(offered.images, offered.sizes))
+}
+
 /// For whoever writes in the scope. Unfinished files are saved too.
 pub fn save(
   ctx: Context,
@@ -70,7 +81,7 @@ pub fn save(
 ) -> Result(registry.Outcome, Stop) {
   use Nil <- result.try(may(ctx, person, rights.Write, skill.scope))
   skill_hub.save_draft(
-    skill_hub.postgres(ctx.db),
+    store(ctx),
     scopes: [skill.scope],
     scope: skill.scope,
     name: skill.name,
@@ -98,7 +109,7 @@ pub fn change(
   }
   use Nil <- result.try(may(ctx, person, action, skill.scope))
   skill_hub.change_state(
-    skill_hub.postgres(ctx.db),
+    store(ctx),
     scopes: [skill.scope],
     scope: skill.scope,
     name: skill.name,
@@ -139,7 +150,7 @@ pub fn access(
 ) -> Result(List(skill_hub.AccessChange), Stop) {
   use Nil <- result.try(may(ctx, person, rights.Write, skill.scope))
   skill_hub.list_access(
-    skill_hub.postgres(ctx.db),
+    store(ctx),
     scopes: [skill.scope],
     scope: skill.scope,
     name: skill.name,
@@ -159,7 +170,7 @@ pub fn share(
 ) -> Result(registry.Outcome, Stop) {
   use Nil <- result.try(may(ctx, person, rights.Publish, skill.scope))
   skill_hub.change_access(
-    skill_hub.postgres(ctx.db),
+    store(ctx),
     scopes: [skill.scope],
     scope: skill.scope,
     name: skill.name,
@@ -186,7 +197,7 @@ pub fn propose(
   use write_in <- result.try(scopes(ctx, person, rights.Write))
   use use_in <- result.try(scopes(ctx, person, rights.Use))
   skill_hub.propose(
-    skill_hub.postgres(ctx.db),
+    store(ctx),
     scopes: write_in,
     using: use_in,
     from:,
@@ -209,11 +220,7 @@ pub fn proposals(
 ) -> Result(List(skill_hub.Proposal), Stop) {
   use write_in <- result.try(scopes(ctx, person, rights.Write))
   use use_in <- result.try(scopes(ctx, person, rights.Use))
-  skill_hub.list_proposals(
-    skill_hub.postgres(ctx.db),
-    scopes: write_in,
-    using: use_in,
-  )
+  skill_hub.list_proposals(store(ctx), scopes: write_in, using: use_in)
   |> result.map_error(Skill)
 }
 
@@ -225,12 +232,7 @@ pub fn proposal(
 ) -> Result(#(skill_hub.Proposal, List(skill_hub.File)), Stop) {
   use write_in <- result.try(scopes(ctx, person, rights.Write))
   use use_in <- result.try(scopes(ctx, person, rights.Use))
-  skill_hub.read_proposal(
-    skill_hub.postgres(ctx.db),
-    scopes: write_in,
-    using: use_in,
-    id:,
-  )
+  skill_hub.read_proposal(store(ctx), scopes: write_in, using: use_in, id:)
   |> result.map_error(Skill)
 }
 
@@ -244,7 +246,7 @@ pub fn decide(
   use #(found, _) <- result.try(proposal(ctx, person, id))
   use Nil <- result.try(may(ctx, person, rights.Publish, found.scope))
   skill_hub.decide_proposal(
-    skill_hub.postgres(ctx.db),
+    store(ctx),
     scopes: [found.scope],
     id:,
     decision:,
@@ -288,7 +290,7 @@ pub fn read_working(
   )
   use scopes <- result.try(working(ctx, owner, team))
   skill_hub.read_skill(
-    skill_hub.postgres(ctx.db),
+    store(ctx),
     scopes:,
     scope: skill.scope,
     name: skill.name,

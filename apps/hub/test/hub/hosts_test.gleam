@@ -18,10 +18,13 @@ import hub/company_people
 import hub/config
 import hub/context.{type Context, Context, Conversations}
 import hub/launcher_setting
+import hub/skills
 import hub/support.{type Turn}
 import identity
 import people
+import registry
 import rights
+import skill_hub
 import wisp.{type Request}
 import wisp/simulate
 
@@ -32,7 +35,11 @@ fn personal(run: fn(Context, String) -> Nil) -> Nil {
   let config =
     config.Config(
       ..support.configuration(),
-      launcher: Some(launcher_setting.Launcher("http://launcher", launcher)),
+      launcher: Some(launcher_setting.Launcher(
+        "http://launcher",
+        launcher,
+        launcher_setting.nothing(),
+      )),
     )
   let ctx = context.build(db, config, None)
   support.drain(ctx)
@@ -137,6 +144,81 @@ pub fn an_agent_file_cannot_widen_the_list_test() -> Nil {
   let list = Some(["pypi.org", "mirror.example.com"])
   assert egress.set(ctx.db, egress.company, list) == Ok(Nil)
   assert command(ctx, turn, name) == hosts(["pypi.org"])
+}
+
+pub fn the_launcher_gets_the_image_and_size_that_the_agent_names_test() -> Nil {
+  use ctx, name <- personal
+  let turn = support.claimed(ctx, support.fresh("session"))
+  let assert Ok(grant) =
+    identity.verify_turn_token(ctx.turn_key, ctx.clock, turn.token, turn.id)
+  let agent = support.fresh("a")
+  let store =
+    skill_hub.postgres(ctx.db)
+    |> skill_hub.offering(#(["data"], ["large"]))
+  let named = "tools: [sandbox]\nimage: data\nsize: large\n"
+  agent_support.publish_in(store, ctx.db, "company", agent, 1, named, "Do it.")
+  let written_agent = Some("company/" <> agent <> ":1")
+  let assert Ok(token) =
+    identity.issue_turn_token(
+      ctx.turn_key,
+      ctx.clock,
+      identity.Grant(..grant, tools: ["sandbox"], written_agent:),
+      60,
+    )
+  let turn = support.Turn(..turn, token:)
+  let body =
+    json.object([
+      #("image", json.string("data")),
+      #("size", json.string("large")),
+    ])
+  assert command(ctx, turn, name) == #(200, json.to_string(body))
+}
+
+/// The check of the hub knows only what the installation offers.
+pub fn an_unknown_name_stops_the_check_of_the_agent_file_test() -> Nil {
+  use ctx, _ <- personal
+  let offered = launcher_setting.Offered(["data"], ["large"])
+  let assert Some(sandbox) = ctx.sandbox
+  let sandbox = context.Sandbox(..sandbox, offered:)
+  let ctx = Context(..ctx, sandbox: Some(sandbox))
+  let agent = support.fresh("a")
+  let text =
+    "---\nname: "
+    <> agent
+    <> "\ndescription: a\nimage: ops\nsize: large\n---\nDo it.\n"
+  let assert Ok(_) =
+    skill_hub.save_draft(
+      skills.store(ctx),
+      scopes: ["company"],
+      scope: "company",
+      name: agent,
+      version: 1,
+      files: [skill_hub.File("AGENT.md", text)],
+      seen: None,
+      person: "other",
+    )
+  let assert Ok(found) =
+    skill_hub.inspect(
+      skills.store(ctx),
+      scopes: ["company"],
+      scope: "company",
+      name: agent,
+      version: 1,
+    )
+  assert found.findings
+    == [skill_hub.Finding("AGENT.md", "image_unknown", "ops")]
+  let assert Error(_) =
+    skill_hub.change_state(
+      skills.store(ctx),
+      scopes: ["company"],
+      scope: "company",
+      name: agent,
+      version: 1,
+      sha256: found.sha256,
+      step: registry.Submit,
+      person: "other",
+    )
+  Nil
 }
 
 pub fn a_refused_connection_is_in_the_action_log_test() -> Nil {

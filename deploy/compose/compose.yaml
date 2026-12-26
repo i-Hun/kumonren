@@ -129,10 +129,16 @@ services:
       KUMONREN_CLAIM_SECONDS:
       # How many conversations of one person work at once, 10 without it.
       KUMONREN_TURNS_PER_PERSON:
+      # Days after which conversations and memory records are deleted; all is kept without it.
+      KUMONREN_KEEP_CONVERSATIONS_DAYS:
+      KUMONREN_KEEP_MEMORY_DAYS:
       KUMONREN_BUDGET_MICRO: ${KUMONREN_BUDGET_MICRO:?run up.sh}
       KUMONREN_TURN_LIMIT_MICRO: ${KUMONREN_TURN_LIMIT_MICRO:?run up.sh}
       KUMONREN_TURN_REQUEST_LIMIT: ${KUMONREN_TURN_REQUEST_LIMIT:?run up.sh}
       KUMONREN_LAUNCHER_URL: http://launcher:4100
+      # The names that agent files may use, as the launcher has them.
+      SANDBOX_IMAGES: ${SANDBOX_IMAGES:-}
+      SANDBOX_SIZES: ${SANDBOX_SIZES:-}
       # Without a receiver there is no tool `send`.
       KUMONREN_SEND_URL: ${KUMONREN_SEND_URL:-}
       KUMONREN_SKILL_GIT_HOSTS: ${KUMONREN_SKILL_GIT_HOSTS:-}
@@ -272,6 +278,10 @@ services:
       SANDBOX_IMAGE: kumonren-sandbox
       SANDBOX_MEMORY_MB: 1024
       SANDBOX_CPUS: 1
+      # What an agent of a team may ask for in place of these three, with commas
+      # between them: name=image@sha256:… and name=cpus:megabytes of memory.
+      SANDBOX_IMAGES: ${SANDBOX_IMAGES:-}
+      SANDBOX_SIZES: ${SANDBOX_SIZES:-}
       # A sandbox that nobody has used for so long stops. Its files stay.
       SANDBOX_IDLE_SECONDS: ${SANDBOX_IDLE_SECONDS:-1800}
       # The most that sandboxes may reach over HTTPS, with commas between them.

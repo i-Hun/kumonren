@@ -40,6 +40,20 @@ pub fn ready_pod_with_a_pending_claim_is_running_test() -> Nil {
   assert finish(server) == Ok(domain.Running)
 }
 
+pub fn a_pod_whose_disk_is_gone_was_made_with_nothing_test() -> Nil {
+  let going = "{\"metadata\":{\"deletionTimestamp\":\"now\"}}"
+  let gone = fn(exchange) { failure(exchange, 404, "NotFound", "no claim") }
+  use #(answer_claim, expected) <- list.each([
+    #(gone, None),
+    #(answer(_, 200, going), None),
+    #(answer(_, 200, claim), Some(domain.Made(None, None))),
+  ])
+  use server <- exercise(fn(driver, name) { driver.made(name) })
+  expect(server, Get, pod_path) |> answer(200, pod)
+  expect(server, Get, claim_path) |> answer_claim
+  assert finish(server) == Ok(expected)
+}
+
 pub fn awake_asks_for_the_pods_of_sandboxes_only_test() -> Nil {
   use server <- exercise(fn(driver, _) { driver.awake() })
   let assert Ok(exchange) = process.receive(server.seen, within: 4000)
@@ -88,7 +102,9 @@ pub fn a_forbidden_list_is_not_an_empty_one_test() -> Nil {
 }
 
 pub fn create_posts_the_claim_before_the_pod_test() -> Nil {
-  use server <- exercise(fn(driver, name) { driver.create(name, None) })
+  use server <- exercise(fn(driver, name) {
+    driver.create(name, None, domain.Asked(None, None))
+  })
   expect_post(server, "persistentvolumeclaims", "PersistentVolumeClaim")
   |> answer(201, claim)
   expect_post(server, "pods", "Pod") |> answer(201, pod)
@@ -96,7 +112,9 @@ pub fn create_posts_the_claim_before_the_pod_test() -> Nil {
 }
 
 pub fn another_caller_already_created_both_objects_test() -> Nil {
-  use server <- exercise(fn(driver, name) { driver.create(name, None) })
+  use server <- exercise(fn(driver, name) {
+    driver.create(name, None, domain.Asked(None, None))
+  })
   expect_post(server, "persistentvolumeclaims", "PersistentVolumeClaim")
   |> failure(409, "AlreadyExists", "claim already exists")
   expect_post(server, "pods", "Pod")
@@ -154,7 +172,9 @@ pub fn rejected_pods_keep_the_status_and_message_test() -> Nil {
       ports.Unavailable("Kubernetes 500: failed calling webhook"),
     ),
   ])
-  use server <- exercise(fn(driver, name) { driver.start(name) })
+  use server <- exercise(fn(driver, name) {
+    driver.start(name, domain.Asked(None, None))
+  })
   expect_post(server, "pods", "Pod") |> failure(code, reason, message)
   assert finish(server) == Error(expected)
 }
@@ -166,7 +186,9 @@ pub fn malformed_pod_is_not_an_absent_pod_test() -> Nil {
 }
 
 pub fn disconnect_after_receiving_the_pod_leaves_the_outcome_unknown_test() -> Nil {
-  use server <- exercise(fn(driver, name) { driver.start(name) })
+  use server <- exercise(fn(driver, name) {
+    driver.start(name, domain.Asked(None, None))
+  })
   let _ = expect_post(server, "pods", "Pod")
   process.send_exit(server.pid)
   let assert Error(ports.Unavailable("Kubernetes: " <> detail)) = finish(server)

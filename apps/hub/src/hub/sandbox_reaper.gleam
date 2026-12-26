@@ -1,9 +1,10 @@
 //// Removes the sandbox of every ended turn of a team agent. It is the job of
 //// the hub: the key of a turn may not delete. A turn with an open sandbox
 //// operation is removed but not marked, so that what a late driver call brings
-//// back is removed again.
+//// back is removed again. It also removes what an erasure left (ADR-0103).
 
 import audit
+import erasure
 import ffi
 import gleam/erlang/process.{type Subject}
 import gleam/int
@@ -93,6 +94,7 @@ pub fn pass(
   db: pog.Connection,
   remove: Remove,
 ) -> Result(Nil, storage.Failure) {
+  use Nil <- result.try(erased(db, remove))
   use ended <- result.try(sessions.sandbox_operations.ended(db))
   list.try_each(ended, fn(sandbox) {
     case remove(sandbox.name), sandbox.mark_removed {
@@ -110,6 +112,24 @@ pub fn pass(
       }
     }
   })
+}
+
+/// The disks of erased people and turns. One stays listed until it is gone.
+fn erased(db: pog.Connection, remove: Remove) -> Result(Nil, storage.Failure) {
+  use names <- result.try(erasure.pending_disks(db))
+  use name <- list.try_each(names)
+  case remove(name) {
+    Ok(Nil) -> erasure.disk_removed(db, name)
+    Error(error) -> {
+      wisp.log_warning(
+        "erased sandbox "
+        <> name
+        <> " not removed: "
+        <> remove_error_to_string(error),
+      )
+      Ok(Nil)
+    }
+  }
 }
 
 /// The hub removed it itself, for the owner of the session.

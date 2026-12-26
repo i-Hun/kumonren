@@ -41,13 +41,14 @@ An agent is one text for one job: what to do, and the tools and skills for it. I
 
 - **New conversation:** choose it under **Written agent**. A conversation keeps its agent.
 - **Agents** (`/app/agents`) lists them and lets you write your own. The list beside the text adds tools and skills, and **Save draft** shows what the check finds.
+- **Start from** a template to get a ready text: `coder`, `on-call` or `planner`. The draft says which of its tools are not here. A later version of Kumonren does not change your agent.
 - Review, publishing and going back to an older version work as for a skill.
 
 ## Memory
 
 Ask your personal agent to remember something, and it can find it in later conversations. The agent of a team only reads memory. After a tool has brought outside text into the conversation, you are asked before it remembers. This works only where your operator has set up memory.
 
-There is no page for your memories yet. `/api/v1/memories` shows everything that is kept about you, in the browser where you are signed in.
+**Memory** shows everything that is kept about you, and where each record is from: you wrote it, your agent wrote it, or somebody shared it. There you search, add, correct and delete your records. **Share** copies one into a team, whose members then see it. Who shared a copy, and whoever leads the team, may correct or delete it. **Export** saves the list as a file. Search works only where your operator has set up memory.
 
 ## Team board
 
@@ -59,6 +60,14 @@ A team lead or administrator adds people to a team under **Teams**. Each team ha
 4. **Start** it, or **Schedule** it for later.
 
 A task in review waits for a person: **Accept** it, or **Send back** with what to change. Where agents ask nothing, a task of an agent ends without review.
+
+## Schedules and events
+
+**Schedules and events** (`/app/schedules`) starts an agent without you: once, again and again by a cron expression in a time zone, or when another program sends an event. Each start is a message from you, with your rights and limits. The page shows the past starts, pauses and removes. For events it shows the address and the secret for the program once. Your own agent can also schedule when you ask it.
+
+## Action log
+
+**Action log** (`/app/audit`) says who did what, the newest first. An administrator reads all of it, a lead of a team what is of their team, from the page of the team. Choose a person, an action or days, and **Download** takes what you chose as a file. It holds no secret and no text of a message, and reading it is written into it too.
 
 ## Elsewhere
 

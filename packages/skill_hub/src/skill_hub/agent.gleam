@@ -4,7 +4,7 @@
 
 import gleam/bool
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import sandbox
@@ -42,7 +42,7 @@ pub fn read(text: String) -> Result(#(Card, Agent), List(Problem)) {
   let unknown =
     list.filter(fields, fn(field) {
       !list.contains(
-        ["name", "description", "tools", "skills", "hosts"],
+        ["name", "description", "tools", "skills", "hosts", "image", "size"],
         field.0,
       )
     })
@@ -56,22 +56,26 @@ pub fn read(text: String) -> Result(#(Card, Agent), List(Problem)) {
   let tools = entries(fields, "tools", check_tool)
   let skills = entries(fields, "skills", check_skill)
   let named = entries(fields, "hosts", check_host)
-  case card, tools, skills, named {
-    Ok(card), Ok(tools), Ok(skills), Ok(named) -> {
+  let image = offer(fields, "image")
+  let size = offer(fields, "size")
+  case card, tools, skills, named, image, size {
+    Ok(card), Ok(tools), Ok(skills), Ok(named), Ok(image), Ok(size) -> {
       // Without the field the agent narrows nothing; an empty one leaves no host.
       let hosts = case list.key_find(fields, "hosts") {
         Ok(_) -> Some(named)
         Error(Nil) -> None
       }
-      Ok(#(card, Agent(tools:, skills:, hosts:, instructions:)))
+      Ok(#(card, Agent(tools:, skills:, hosts:, image:, size:, instructions:)))
     }
-    _, _, _, _ ->
+    _, _, _, _, _, _ ->
       Error(
         list.flatten([
           problems(card),
           problems(tools),
           problems(skills),
           problems(named),
+          problems(image),
+          problems(size),
         ]),
       )
   }
@@ -120,6 +124,18 @@ fn entries(
       }
     }
     Ok(_) -> invalid
+  }
+}
+
+/// The one name in a field. Whether the operator offers it is for `check`.
+fn offer(
+  fields: Fields,
+  field: String,
+) -> Result(Option(String), List(Problem)) {
+  case list.key_find(fields, field) {
+    Error(Nil) -> Ok(None)
+    Ok(value.String(name)) if name != "" -> Ok(Some(name))
+    Ok(_) -> Error([FieldInvalid(field)])
   }
 }
 
