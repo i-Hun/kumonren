@@ -36,7 +36,7 @@ pub fn handle(
     [manage.Stored(paused: False, ..), ..] -> Ok(Nil)
     [manage.Stored(plan:, next_at:, ..), ..] -> {
       use start <- result.try(case plan {
-        domain.Event(_) -> Ok(None)
+        domain.Event(..) -> Ok(None)
         // A single time that has run has nothing to go on with.
         domain.Once(_) ->
           Ok(

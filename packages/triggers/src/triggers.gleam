@@ -19,8 +19,6 @@ import triggers/fire/handler as firing
 import triggers/fire/postgres as fire_postgres
 import triggers/manage/postgres as manage
 import triggers/manage/resume as resuming
-import triggers/receive/handler as receiving
-import triggers/receive/postgres as receive_postgres
 import triggers/runs/postgres as runs
 
 pub const prompt_limit = domain.prompt_limit
@@ -37,6 +35,11 @@ pub const once = domain.Once
 pub const cron = domain.Cron
 
 pub const event = domain.Event
+
+pub type Only =
+  domain.Only
+
+pub const only = domain.Only
 
 /// Where the result of a run goes besides its conversation: nowhere (`kept`),
 /// to the chat of the person, or there unless there is nothing to report.
@@ -94,8 +97,21 @@ pub const unknown_zone = domain.UnknownZone
 
 pub const never_starts = domain.NeverStarts
 
+pub const invalid_filter = domain.InvalidFilter
+
 /// The code of what is wrong with a draft.
-pub const code = domain.code
+pub fn code(invalid: Invalid) -> String {
+  case invalid {
+    domain.InvalidName -> "invalid_name"
+    domain.InvalidPrompt -> "invalid_prompt"
+    domain.InvalidExpression -> "invalid_expression"
+    domain.UnknownZone -> "unknown_zone"
+    domain.NeverStarts -> "never_starts"
+    domain.InvalidHeader -> "invalid_header"
+    domain.InvalidScript -> "invalid_script"
+    domain.InvalidFilter -> "invalid_filter"
+  }
+}
 
 pub type Trigger =
   manage.Stored
@@ -117,10 +133,34 @@ pub type Run {
 }
 
 /// The expression and the zone of a plan that comes again; none of a single time.
-pub const expression = domain.expression
+pub fn expression(plan: Plan) -> Option(#(String, String)) {
+  case plan {
+    domain.Cron(expression:, zone:) -> Some(#(expression, zone))
+    domain.Once(_) | domain.Event(..) -> None
+  }
+}
 
 /// How the events of a plan are checked, and in which header; none of a time.
-pub const checked_by = domain.checked_by
+pub fn checked_by(plan: Plan) -> Option(#(String, String)) {
+  case plan {
+    domain.Event(check:, ..) ->
+      case check {
+        domain.Standard -> Some(#("standard", "webhook-signature"))
+        domain.Signed(header:) -> Some(#("signed", header))
+        domain.Token(header:) -> Some(#("token", header))
+      }
+    domain.Once(_) | domain.Cron(..) -> None
+  }
+}
+
+/// The field and the values that a plan of events is narrowed to, if it is.
+pub fn narrowed_to(plan: Plan) -> Option(#(String, List(String))) {
+  case plan {
+    domain.Event(only: Some(domain.Only(field:, values:)), ..) ->
+      Some(#(field, values))
+    domain.Event(only: None, ..) | domain.Once(_) | domain.Cron(..) -> None
+  }
+}
 
 /// Why no trigger was made.
 pub type NotCreated {
@@ -307,63 +347,6 @@ fn stored(delivery: Delivery) -> #(String, String) {
     Silent -> #("quiet", "")
     Failed(note:) -> #("failed", note)
   }
-}
-
-/// An event that another program sent to a trigger.
-pub type Event =
-  receiving.Event
-
-pub const incoming = receiving.Event
-
-/// How many events of one trigger wait to be sent.
-pub const waiting_limit = receiving.waiting_limit
-
-pub type Received {
-  Accepted
-  /// Taken before.
-  Repeated
-}
-
-pub type NotReceived {
-  /// No such trigger, or its check did not pass.
-  Unauthorized
-  TriggerPaused
-  /// The body is not text.
-  NotText
-  /// `waiting_limit` of its events wait.
-  Busy
-  NotTaken(storage.Failure)
-}
-
-/// The secret that the program of a trigger shows. `master` is a secret of the
-/// installation: the same one gives the same answer again.
-pub fn secret(master: String, id: String) -> String {
-  receiving.secret(master, id)
-}
-
-/// Takes an event and adds its run, once. `now` is in seconds since 1970.
-pub fn receive(
-  db: pog.Connection,
-  master master: String,
-  event event: Event,
-  now now: Int,
-) -> Result(Received, NotReceived) {
-  receiving.handle(receive_postgres.store(db), master, event, now:)
-  |> result.map(fn(received) {
-    case received {
-      receiving.Accepted -> Accepted
-      receiving.Repeated -> Repeated
-    }
-  })
-  |> result.map_error(fn(reason) {
-    case reason {
-      receiving.Unauthorized -> Unauthorized
-      receiving.TriggerPaused -> TriggerPaused
-      receiving.NotText -> NotText
-      receiving.TooMany -> Busy
-      receiving.NotStored(failure) -> NotTaken(failure)
-    }
-  })
 }
 
 /// Before the message of a run with a script: trigger, slot, session, message.

@@ -22,6 +22,7 @@ import hub/trigger_loop
 import people.{type Person}
 import rights
 import storage
+import trigger_events
 import triggers
 import wisp.{type Request, type Response}
 
@@ -110,7 +111,7 @@ fn made_view(
   let of_events = case triggers.checked_by(plan), context.event_secret {
     Some(_), Some(master) -> [
       #("path", json.string("/hooks/" <> id)),
-      #("secret", json.string(triggers.secret(master, id))),
+      #("secret", json.string(trigger_events.secret(master, id))),
     ]
     _, _ -> []
   }
@@ -311,6 +312,7 @@ fn view(trigger: triggers.Trigger) -> Json {
           #("check", json.string(check)),
           #("header", json.string(header)),
           #("path", json.string("/hooks/" <> trigger.id)),
+          ..only_view(trigger.plan)
         ]),
       ),
     ]
@@ -333,6 +335,21 @@ fn view(trigger: triggers.Trigger) -> Json {
       event,
     ]),
   )
+}
+
+fn only_view(plan: triggers.Plan) -> List(#(String, Json)) {
+  case triggers.narrowed_to(plan) {
+    Some(#(field, values)) -> [
+      #(
+        "only",
+        json.object([
+          #("field", json.string(field)),
+          #("values", json.array(values, json.string)),
+        ]),
+      ),
+    ]
+    None -> []
+  }
 }
 
 fn run_view(run: triggers.Run) -> Json {

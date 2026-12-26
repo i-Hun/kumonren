@@ -13,6 +13,8 @@ select
   coalesce(check_kind, '') as check_kind,
   coalesce(check_header, '') as check_header,
   coalesce(script, '') as script,
+  coalesce(only_field, '') as only_field,
+  coalesce(only_values, '{}') as only_values,
   report
 from triggers.trigger
 where person_id = $1 and removed_at is null and ($2 = '' or id = $2)
