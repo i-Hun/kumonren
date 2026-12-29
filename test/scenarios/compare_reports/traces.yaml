@@ -1,0 +1,46 @@
+# Optional overlay for the synthetic report scenario. Only the UI reaches the host.
+services:
+  hub:
+    cpus: 2
+    environment:
+      KUMONREN_TRACES_URL: http://jaeger:4318/v1/traces
+      KUMONREN_TRACES_TEXTS: "off"
+    depends_on:
+      jaeger:
+        condition: service_started
+  engine:
+    cpus: 2
+  provider:
+    cpus: 1
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e
+    cpus: 1
+    ports: ["127.0.0.1:16686:16686"]
+    command: ["--config=env:CONFIG"]
+    environment:
+      CONFIG: |
+        extensions:
+          jaeger_storage:
+            backends:
+              local:
+                memory:
+                  max_traces: 100
+          jaeger_query:
+            storage:
+              traces: local
+            http:
+              endpoint: 0.0.0.0:16686
+        receivers:
+          otlp:
+            protocols:
+              http:
+                endpoint: 0.0.0.0:4318
+        exporters:
+          jaeger_storage_exporter:
+            trace_storage: local
+        service:
+          extensions: [jaeger_storage, jaeger_query]
+          pipelines:
+            traces:
+              receivers: [otlp]
+              exporters: [jaeger_storage_exporter]

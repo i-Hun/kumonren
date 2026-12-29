@@ -1,0 +1,43 @@
+# Over deploy/compose/compose.yaml and personal.yaml: the published images of one
+# release in place of builds. `kumonren` of this directory starts it.
+services:
+  postgres:
+    restart: unless-stopped
+
+  garage:
+    restart: unless-stopped
+
+  openshell:
+    restart: unless-stopped
+
+  migrate:
+    build: !reset null
+    image: ${KUMONREN_REGISTRY:?}/kumonren-migrate:${KUMONREN_VERSION:?}
+
+  hub:
+    build: !reset null
+    image: ${KUMONREN_REGISTRY:?}/kumonren-hub:${KUMONREN_VERSION:?}
+    restart: unless-stopped
+    ports: !override ["127.0.0.1:${KUMONREN_PORT:-4000}:4000"]
+    # A model that runs on this computer, such as Ollama.
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    environment:
+      KUMONREN_MODEL_SETUP: ui
+      KUMONREN_VERSION: ${KUMONREN_VERSION:?}
+      KUMONREN_UPDATE_URL: ${KUMONREN_UPDATE_URL-}
+
+  engine:
+    build: !reset null
+    image: ${KUMONREN_REGISTRY:?}/kumonren-engine:${KUMONREN_VERSION:?}
+    restart: unless-stopped
+
+  launcher:
+    build: !reset null
+    image: ${KUMONREN_REGISTRY:?}/kumonren-launcher:${KUMONREN_VERSION:?}
+    restart: unless-stopped
+    environment:
+      SANDBOX_IMAGE: ${KUMONREN_REGISTRY:?}/kumonren-sandbox:${KUMONREN_VERSION:?}
+
+  mcp-gateway:
+    restart: unless-stopped

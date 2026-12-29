@@ -1,0 +1,255 @@
+//// The common intake of a shared chat. The transport supplies a mention and,
+//// only when its sender can start, the words of its thread.
+
+import audit
+import gleam/bool
+import gleam/option.{None, Some}
+import gleam/result
+import hub/access_record
+import hub/context.{type Context, type Mattermost}
+import hub/mattermost/log
+import hub/mattermost/message
+import hub/mattermost/recipient.{type Recipient}
+import hub/mattermost/shared_stop
+import hub/message_intake
+import hub/record
+import mattermost
+import mattermost_rooms as rooms
+import people
+import session_activity
+
+pub type Mention {
+  Mention(
+    room: String,
+    root: String,
+    address: String,
+    id: String,
+    sender: String,
+    written_ms: Int,
+    request: String,
+    human: fn() -> Result(Bool, log.Postponed),
+    input: fn() -> Result(String, log.Postponed),
+  )
+}
+
+pub fn handle(
+  context: Context,
+  bot: Mattermost,
+  mention: Mention,
+) -> Result(Nil, log.Postponed) {
+  use before <- result.try(
+    mattermost.is_handled(bot.store, mention.id) |> log.failed("a post"),
+  )
+  use <- bool.guard(before, Ok(Nil))
+  use open <- result.try(
+    rooms.open(context.database, mention.room) |> log.failed("a shared channel"),
+  )
+  case open {
+    Some(open) if mention.written_ms >= open.since_ms ->
+      linked(context, bot, mention)
+    Some(_) | None -> Ok(Nil)
+  }
+}
+
+fn linked(
+  context: Context,
+  bot: Mattermost,
+  mention: Mention,
+) -> Result(Nil, log.Postponed) {
+  use human <- result.try(mention.human())
+  use <- bool.guard(!human, Ok(Nil))
+  use person <- result.try(
+    mattermost.person_of(bot.store, mention.sender)
+    |> log.failed("the link of an account"),
+  )
+  case person {
+    None ->
+      turn_away(
+        context,
+        bot,
+        mention,
+        audit.Anonymous,
+        "Your account is not linked to Kumonren. Open the page /app/mattermost"
+          <> " of Kumonren, get a link code and send it to me in a direct"
+          <> " message as `link <code>`.",
+      )
+    Some(person) -> {
+      let person = recipient.of(context.database, person)
+      use allowed <- result.try(may(context, person))
+      case allowed {
+        True -> asked(context, bot, mention, person)
+        False ->
+          turn_away(
+            context,
+            bot,
+            mention,
+            audit.Person(person.id),
+            recipient.cannot_answer_here(person.language),
+          )
+      }
+    }
+  }
+}
+
+/// Whether a linked person may start now, without disclosing the reason.
+fn may(context: Context, person: Recipient) -> Result(Bool, log.Postponed) {
+  use active <- result.try(
+    context.is_active(person.id) |> log.failed("whether a person is active"),
+  )
+  use <- bool.guard(!active, Ok(False))
+  case context.may_start(person.id) {
+    Ok(people.MayStart) -> Ok(True)
+    Ok(people.AskAgain) -> Error(log.Waiting)
+    Ok(people.NoAnswer(..))
+    | Error(people.NotSignedIn)
+    | Error(people.PersonDisabled) -> Ok(False)
+    Error(people.TryAgain(..) as refusal)
+    | Error(people.AttemptRefused as refusal)
+    | Error(people.ProviderRefused(..) as refusal)
+    | Error(people.AwaitingApproval as refusal)
+    | Error(people.UnknownPerson as refusal)
+    | Error(people.LocalUser as refusal)
+    | Error(people.Failed(..) as refusal) ->
+      log.failed(Error(refusal), "whether a person may start")
+  }
+}
+
+fn asked(
+  context: Context,
+  bot: Mattermost,
+  mention: Mention,
+  person: Recipient,
+) -> Result(Nil, log.Postponed) {
+  case mattermost.command(mention.request) {
+    mattermost.Stop -> {
+      use said <- result.try(shared_stop.stop(
+        context,
+        mention.room,
+        mention.root,
+        person,
+      ))
+      settle(bot, mention, said)
+    }
+    mattermost.Message -> accept(context, bot, mention, person)
+    mattermost.Link(_)
+    | mattermost.Approve(_)
+    | mattermost.Deny(_)
+    | mattermost.Word(_)
+    | mattermost.Start ->
+      settle(
+        bot,
+        mention,
+        recipient.say(
+          person.language,
+          "Only `stop` works in a channel. Send other commands to me in a direct message.",
+          "В канале работает только `stop`. Остальные команды отправляйте мне в личные сообщения.",
+        ),
+      )
+  }
+}
+
+fn accept(
+  context: Context,
+  bot: Mattermost,
+  mention: Mention,
+  person: Recipient,
+) -> Result(Nil, log.Postponed) {
+  use session_id <- result.try(conversation(context, mention, person))
+  let key = "mm-" <> mention.id
+  // A post accepted before keeps its message: the thread may have grown since.
+  use earlier <- result.try(
+    session_activity.received(context.database, session_id, key)
+    |> log.failed("an earlier message"),
+  )
+  use outcome <- result.try(case earlier {
+    Some(sequence) -> Ok(Ok(sequence))
+    None -> {
+      use text <- result.try(mention.input())
+      let choice =
+        message_intake.Choice(message_intake.SharedThread, None, None)
+      case
+        context.accept_with_choice(session_id, key, text, person.id, choice)
+      {
+        Ok(receipt) -> Ok(Ok(receipt.sequence))
+        Error(reason) ->
+          message.shared_refusal(person.language, reason) |> result.map(Error)
+      }
+    }
+  })
+  case outcome {
+    Ok(sequence) ->
+      mattermost.accepted(
+        bot.store,
+        mention.id,
+        mention.address,
+        mention.sender,
+        person.id,
+        session_id,
+        sequence,
+      )
+      |> log.failed("a message")
+    Error(reply) -> settle(bot, mention, reply)
+  }
+}
+
+/// The conversation of this sender in this thread. It is marked as shared
+/// before it exists, so it never takes a message as an ordinary one.
+fn conversation(
+  context: Context,
+  mention: Mention,
+  person: Recipient,
+) -> Result(String, log.Postponed) {
+  use session_id <- result.try(
+    rooms.thread(
+      context.database,
+      mention.room,
+      mention.root,
+      person.id,
+      message_intake.new_turn_id(),
+    )
+    |> log.failed("a thread"),
+  )
+  let found =
+    context.conversations.open(person.id, "thread-" <> session_id, session_id)
+  use _ <- result.try(
+    access_record.conversation(context, person.id, found)
+    |> log.failed("the access to the conversation"),
+  )
+  use opened <- result.try(found |> log.failed("the conversation"))
+  case opened == session_id {
+    True -> Ok(session_id)
+    False -> log.missing("the conversation of a thread")
+  }
+}
+
+fn turn_away(
+  context: Context,
+  bot: Mattermost,
+  mention: Mention,
+  actor: audit.Actor,
+  reply: String,
+) -> Result(Nil, log.Postponed) {
+  use Nil <- result.map(settle(bot, mention, reply))
+  record.keep(
+    context,
+    record.action(actor, None, "mattermost.post", "mattermost", audit.Denied),
+  )
+}
+
+/// Stored before the reply, so it is never done twice.
+fn settle(
+  bot: Mattermost,
+  mention: Mention,
+  reply: String,
+) -> Result(Nil, log.Postponed) {
+  let address = mention.address
+  use Nil <- result.map(
+    mattermost.handled(bot.store, mention.id, address, mention.sender)
+    |> log.failed("a post"),
+  )
+  let _ =
+    bot.api.send(address, reply, [])
+    |> result.map_error(mattermost.api_failure_to_string)
+    |> log.failed("a reply")
+  Nil
+}

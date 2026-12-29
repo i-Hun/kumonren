@@ -1,0 +1,16 @@
+{
+  "priority": 2,
+  "request": {
+    "method": "POST",
+    "urlPath": "/v1/chat/completions",
+    "bodyPatterns": [
+      { "matchesJsonPath": { "expression": "$.messages[-1:]", "contains": "What is my code word" } }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "headers": { "content-type": "application/json" },
+    "body": "{\"model\": \"stand-in\", \"choices\": [{\"message\": {\"role\": \"assistant\", \"content\": \"\", \"tool_calls\": [{\"id\": \"find-{{randomValue length=8 type='ALPHANUMERIC'}}\", \"type\": \"function\", \"function\": {\"name\": \"recall\", \"arguments\": \"{\\\"query\\\": \\\"code word\\\"}\"}}]}}], \"usage\": {\"prompt_tokens\": 10, \"completion_tokens\": 10}}",
+    "transformers": ["response-template"]
+  }
+}

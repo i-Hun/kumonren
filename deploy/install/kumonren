@@ -1,0 +1,196 @@
+#!/bin/bash
+# The command `kumonren` of a personal installation. It manages the installation
+# and passes every other command to the client of the same release.
+set -euo pipefail
+umask 077
+
+here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
+home=${KUMONREN_HOME:-$HOME/.kumonren}
+# Without `realpath -ms`, which only the GNU tools have.
+[[ $home == /* ]] || home=$PWD/$home
+home=${home%/}
+project=''
+link=$HOME/.local/bin/kumonren
+
+say() { { printf '%s\n' "$*"; } 2>/dev/null || :; }
+fail() { printf 'kumonren: %s\n' "$*" >&2; exit 1; }
+
+# A value of .env; empty when it is not there.
+setting() { # NAME
+  [ ! -f "$home/.env" ] || sed -n "s/^$1=//p" "$home/.env" | tail -n 1
+}
+
+check_project() {
+  [[ $project =~ ^[a-z0-9][a-z0-9_-]*$ ]] ||
+    fail "set COMPOSE_PROJECT_NAME in $home/.env to the name of this installation"
+}
+
+read_project() {
+  project=$(setting COMPOSE_PROJECT_NAME)
+  check_project
+}
+
+# Docker client settings are not Compose interpolation settings.
+docker_compose() {
+  local name kept=("PATH=$PATH" "HOME=$HOME")
+  while IFS= read -r name; do
+    case "$name" in
+      DOCKER_* | XDG_RUNTIME_DIR | HTTP_PROXY | HTTPS_PROXY | NO_PROXY | ALL_PROXY | \
+        http_proxy | https_proxy | no_proxy | all_proxy) kept+=("$name=${!name}") ;;
+    esac
+  done < <(compgen -e)
+  env -i "${kept[@]}" docker compose "$@"
+}
+
+# Docker Compose on the files of one installed release. .env decides, not the shell.
+compose() { # VERSION ARGUMENT...
+  local release=$home/releases/$1 overlays=()
+  shift
+  ! plan_is_on || overlays=(-f "$release/models.yaml" -f "$release/models/chatgpt.yaml"
+    -f "$release/plan.yaml")
+  docker_compose --project-name "$project" --project-directory "$release" --env-file "$home/.env" \
+    -f "$release/compose.yaml" -f "$release/personal.yaml" -f "$release/release.yaml" "${overlays[@]}" "$@"
+}
+
+take_lock() {
+  exec 9>>"$home/lock"
+  flock -n 9 || fail "another kumonren command changes this installation, wait for it"
+}
+
+refuse_interrupted() {
+  [ ! -e "$home/update.state" ] ||
+    fail "an update was interrupted. Finish it with: kumonren update --continue
+or return to the old version with: kumonren update --undo"
+}
+
+point_current() { # VERSION
+  ln -sfn "releases/$1" "$home/current.new" && mv -Tf "$home/current.new" "$home/current"
+}
+
+# Every image that the release needs, the ones that only start later too.
+images() { # VERSION
+  local release=$home/releases/$1 registry listed
+  registry=$(setting KUMONREN_REGISTRY)
+  listed=$(compose "$1" config --images) || return 1
+  {
+    # The stand-in of a model provider is never started.
+    grep -v '^wiremock/' <<<"$listed"
+    printf '%s\n' "$registry/kumonren-sandbox:$1" "$registry/kumonren-cli:$1"
+    sed -n 's/^[a-z_]*_image *= *"\(.*\)"$/\1/p' "$release/openshell/gateway.toml"
+  } | sort -u
+}
+
+pull_images() { # VERSION [--require-pull]
+  local list image
+  list=$(images "$1") || return 1
+  for image in $list; do
+    docker pull --quiet "$image" </dev/null ||
+      { [ "${2-}" != --require-pull ] && docker image inspect "$image" >/dev/null 2>&1; } ||
+      { say "cannot pull $image" >&2; return 1; }
+  done
+}
+
+healthy() { # VERSION
+  local engine before after port
+  port=$(setting KUMONREN_PORT)
+  engine=$(compose "$1" ps --quiet engine) && [ -n "$engine" ] || return 1
+  before=$(docker inspect --format '{{.State.Running}} {{.State.Restarting}} {{.RestartCount}}' "$engine") || return 1
+  sleep 5
+  after=$(docker inspect --format '{{.State.Running}} {{.State.Restarting}} {{.RestartCount}}' "$engine") || return 1
+  [[ $after == 'true false '* && $after == "$before" ]] || { say "the engine does not stay running" >&2; return 1; }
+  for _ in {1..30}; do
+    ! answers "$port" || return 0
+    sleep 2
+  done
+  say "the hub does not answer /healthz" >&2
+  return 1
+}
+
+answers() { # PORT
+  curl -fsS -m 5 -o /dev/null "http://127.0.0.1:$1/healthz" 2>/dev/null
+}
+
+# Not the stand-in `provider`.
+start_services() { # VERSION [UP OPTIONS]
+  local version=$1 plan=()
+  shift
+  ! plan_is_on || plan=("${plan_services[@]}")
+  compose "$version" up --detach --wait --no-build "$@" hub engine launcher mcp-gateway "${plan[@]}" </dev/null &&
+    healthy "$version"
+}
+
+# This single-host deployment has one OpenShell gateway and namespace.
+# `ps` options: --all for the stopped ones too.
+sandboxes() {
+  docker ps --quiet "$@" --filter label=openshell.ai/sandbox-namespace=kumonren
+}
+
+project_containers() { docker ps --quiet "$@" --filter "label=com.docker.compose.project=$project"; }
+project_volumes() { docker volume ls --quiet --filter "label=com.docker.compose.project=$project"; }
+sandbox_volumes() { docker volume ls --quiet --filter label=openshell.ai/sandbox-namespace=kumonren; }
+
+# Puts into `run` the command that starts the client, up to its image.
+client_command() { # DOCKER-ARGUMENT...
+  local version registry
+  version=$(setting KUMONREN_VERSION)
+  registry=$(setting KUMONREN_REGISTRY)
+  [ -n "$version" ] && [ -n "$registry" ] || fail "Kumonren is not installed in $home"
+  mkdir -p "$home/client"
+  run=(docker run --rm -i)
+  if [ -t 0 ] && [ -t 1 ]; then run+=(-t); fi
+  run+=(--network host --user "$(id -u):$(id -g)" -v "$HOME:$HOME")
+  # Docker refuses the same target twice, and / as a target.
+  [ "$PWD" = "$HOME" ] || [ "$PWD" = / ] || run+=(-v "$PWD:$PWD")
+  [[ $home/ == "$HOME"/* ]] || run+=(-v "$home/client:$home/client")
+  run+=(-w "$PWD" -e HOME -e "KUMONREN_CONFIG=$home/client/client.json"
+    -e KUMONREN_URL -e KUMONREN_TOKEN -e KUMONREN_SEND_HOOK "$@" "$registry/kumonren-cli:$version")
+}
+
+client() { # ARGUMENT...
+  local run
+  # Without a saved sign-in the client talks to this installation as its user.
+  if [ -z "${KUMONREN_URL:-}" ] && [ ! -s "$home/client/client.json" ] && [ "${1-}" != login ]; then
+    KUMONREN_URL=http://127.0.0.1:$(setting KUMONREN_PORT) KUMONREN_TOKEN=$(setting KUMONREN_TOKEN)
+    export KUMONREN_URL KUMONREN_TOKEN
+  fi
+  client_command
+  exec "${run[@]}" "$@"
+}
+
+usage() {
+  cat <<'TEXT'
+This installation:
+  kumonren install                  start it again; keeps data and settings
+  kumonren setup                    connect a model and more, step by step
+  kumonren update [--version V]     back up and move to a newer version
+  kumonren update --check           compare the installed version with the latest
+  kumonren update --continue        finish an interrupted update
+  kumonren update --undo            return from an interrupted update
+  kumonren status                   version, address and containers
+  kumonren uninstall [--delete-data]
+TEXT
+}
+
+# shellcheck source=manage.sh
+. "$here/manage.sh"
+# shellcheck source=update.sh
+. "$here/update.sh"
+# shellcheck source=plan.sh
+. "$here/plan.sh"
+
+main() {
+  case "${1-help}" in
+    install) shift; cmd_install "$@" ;;
+    setup) shift; cmd_setup "$@" ;;
+    update) shift; cmd_update "$@" ;;
+    status) shift; cmd_status "$@" ;;
+    uninstall) shift; cmd_uninstall "$@" ;;
+    help)
+      usage
+      [ -z "$(setting KUMONREN_VERSION)" ] || { say; client help; }
+      ;;
+    *) client "$@" ;;
+  esac
+}
+
+main "$@"

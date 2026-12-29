@@ -1,0 +1,15 @@
+# The S3 server of compose.yaml: one node, so its files are as safe as this disk.
+metadata_dir = "/var/lib/garage/meta"
+data_dir = "/var/lib/garage/data"
+db_engine = "sqlite"
+replication_factor = 1
+# A file that the hub was told is kept survives a power cut.
+metadata_fsync = true
+data_fsync = true
+# Nodes talk here, and there are no others. The secret comes from the environment.
+rpc_bind_addr = "127.0.0.1:3901"
+rpc_public_addr = "127.0.0.1:3901"
+
+[s3_api]
+s3_region = "garage"
+api_bind_addr = "0.0.0.0:3900"

@@ -1,0 +1,15 @@
+# Apply last, after site values. Only the hub, its Service and the engine.
+migrate:
+  mode: initContainer
+launcher:
+  enabled: false
+mcp:
+  enabled: false
+webSearch:
+  enabled: false
+modelGateway:
+  enabled: false
+metrics:
+  annotations: false
+  podMonitor: false
+  rules: false

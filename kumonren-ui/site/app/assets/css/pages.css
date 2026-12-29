@@ -1,0 +1,147 @@
+.sheet {
+  padding-top: 140px;
+  padding-bottom: 110px;
+}
+.sheet h1 {
+  font-size: clamp(40px, 5.4vw, 78px);
+  max-width: 14em;
+}
+.lead-in {
+  font-size: 19px;
+  max-width: 40em;
+  margin: 24px 0 56px;
+}
+.sheet section {
+  padding: 0;
+  margin-top: 72px;
+}
+.sheet h2 {
+  font-size: clamp(28px, 3vw, 42px);
+}
+.sheet code {
+  font:
+    0.89em/1.5 Mono,
+    monospace;
+  background: #f0f0f1;
+  color: var(--k);
+  padding: 1px 5px;
+}
+.sheet pre {
+  font:
+    14px/1.65 Mono,
+    monospace;
+  background: var(--k);
+  color: #fff;
+  padding: 18px 20px;
+  overflow-x: auto;
+  margin: 0 0 12px;
+}
+.cpy {
+  border: 1.5px solid var(--k);
+  background: #fff;
+  color: var(--k);
+  min-height: 44px;
+  padding: 0 18px;
+  font-weight: 600;
+}
+.cpy:hover {
+  background: #eee;
+}
+.version {
+  border-top: var(--b) solid var(--k);
+  padding-top: 22px !important;
+}
+.version h2 + p {
+  margin-top: 8px;
+}
+.day {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+  gap: 8px 40px;
+  margin-top: 28px;
+}
+.day li {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  border-top: 1px solid var(--l);
+  padding: 9px 0;
+  color: var(--k);
+  overflow-wrap: anywhere;
+}
+.day li a {
+  flex: none;
+  color: var(--m);
+}
+.agent {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  gap: 24px 60px;
+  border-top: 1px solid var(--k);
+  padding: 28px 0;
+  margin-top: 28px;
+}
+.agent h3,
+.recipe h3 {
+  font:
+    400 28px/1.15 Han,
+    sans-serif;
+  margin-bottom: 10px;
+}
+.agent ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+.agent pre {
+  max-height: 320px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#agents > p,
+#recipes > p {
+  max-width: 42em;
+  margin-top: 16px;
+}
+.recipe {
+  border-top: 1px solid var(--k);
+  padding: 28px 0 12px;
+  margin-top: 28px;
+}
+.recipe > p {
+  max-width: 42em;
+  margin-bottom: 16px;
+}
+@media (max-width: 860px) {
+  .sheet {
+    padding-top: 96px;
+    padding-bottom: 70px;
+  }
+  .day,
+  .agent {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.screen {
+  margin: 72px 0 0;
+}
+.screen figcaption {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px 60px;
+  align-items: end;
+  margin-bottom: 22px;
+}
+.screen img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: var(--b) solid var(--k);
+}
+@media (max-width: 860px) {
+  .screen figcaption {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

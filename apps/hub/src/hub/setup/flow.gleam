@@ -1,0 +1,88 @@
+//// Reading, checking and saving the settings of a personal installation. A model
+//// is stored only after it has answered.
+
+import gleam/dict.{type Dict}
+import gleam/option.{type Option, None, Some}
+import gleam/result
+import hub/config.{type Config}
+import hub/setup/draft
+import hub/setup/environment
+import model_probe
+
+type Get =
+  fn(String) -> Option(String)
+
+/// The stored values with the number of the last save, and of the one in use.
+pub type Stored {
+  Stored(values: Dict(String, String), revision: Int, applied: Int)
+}
+
+pub type StoreDown {
+  StoreDown
+}
+
+/// What setup needs. After recording a save the API calls `restart`, which
+/// returns at once and ends the hub a moment later so that the answer goes out.
+pub type Setup {
+  Setup(
+    environment: Get,
+    load: fn() -> Result(Stored, StoreDown),
+    store: fn(List(#(String, String))) -> Result(Int, StoreDown),
+    probe: fn(Config) -> Result(Nil, model_probe.Failure),
+    restart: fn() -> Nil,
+  )
+}
+
+pub type Failure {
+  /// The store does not answer.
+  NotNow
+  Invalid(name: String)
+  CheckFailed(model_probe.Failure)
+}
+
+/// The stored values and what is in effect.
+pub fn read(setup: Setup) -> Result(#(Stored, Get), Failure) {
+  use stored <- result.map(setup.load() |> result.replace_error(NotNow))
+  #(stored, environment.over(stored.values, setup.environment))
+}
+
+/// Whether a person has chosen a model, here or in the environment.
+pub fn connected(stored: Stored, get: Get) -> Bool {
+  dict.has_key(stored.values, "KUMONREN_MODEL")
+  || case get("KUMONREN_MODEL") {
+    Some("connect-a-model") | None -> False
+    Some(_) -> True
+  }
+}
+
+/// Stores nothing.
+pub fn check(setup: Setup, wanted: draft.Model) -> Result(Nil, Failure) {
+  use #(_, get) <- result.try(read(setup))
+  use found <- result.try(draft.model(get, wanted) |> invalid)
+  setup.probe(found.config) |> result.map_error(CheckFailed)
+}
+
+pub fn save_model(setup: Setup, wanted: draft.Model) -> Result(Int, Failure) {
+  use #(_, get) <- result.try(read(setup))
+  use found <- result.try(draft.model(get, wanted) |> invalid)
+  use Nil <- result.try(
+    setup.probe(found.config) |> result.map_error(CheckFailed),
+  )
+  save(setup, found)
+}
+
+pub fn save_chat(setup: Setup, wanted: draft.Chat) -> Result(Int, Failure) {
+  use #(_, get) <- result.try(read(setup))
+  use found <- result.try(draft.chat(get, wanted) |> invalid)
+  save(setup, found)
+}
+
+fn save(setup: Setup, found: draft.Draft) -> Result(Int, Failure) {
+  setup.store(found.values) |> result.replace_error(NotNow)
+}
+
+fn invalid(
+  outcome: Result(draft.Draft, draft.Invalid),
+) -> Result(draft.Draft, Failure) {
+  result.map_error(outcome, fn(refused) { Invalid(refused.name) })
+}

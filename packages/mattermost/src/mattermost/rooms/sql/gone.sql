@@ -1,0 +1,5 @@
+-- The bot is not a member of any other channel. Losing one forgets the yes.
+update mattermost.room
+set present = false, allowed_since_ms = null, team_id = null
+where present and not (room_id = any($1::text[]))
+returning room_id;

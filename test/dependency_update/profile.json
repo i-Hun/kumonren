@@ -1,0 +1,13 @@
+{
+  "version": "gleam-project/v1",
+  "repository": "github.com/example/hello-gleam",
+  "owner": "example",
+  "base_sha": "58bb3ac48f2aa23a77d52c968d1203abc78cb54b",
+  "tools": ["gleam@1.19.2", "erlang@29.2"],
+  "update_argv": ["gleam", "deps", "update", "gleam_stdlib"],
+  "format_argv": ["gleam", "format", "--check", "src", "test"],
+  "build_argv": ["gleam", "build", "--warnings-as-errors"],
+  "test_argv": ["gleam", "test"],
+  "max_seconds": 300,
+  "max_changed_files": 2
+}

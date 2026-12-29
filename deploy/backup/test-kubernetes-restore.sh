@@ -1,0 +1,53 @@
+#!/bin/bash
+# Offline: render the actual upgrade with Helm, using yq v4 instead of cluster discovery.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+KUMONREN_CONTEXT=offline KUMONREN_NAMESPACE=offline KUMONREN_RELEASE=restore
+# shellcheck source=deploy/backup/kubernetes.sh
+. "$here/kubernetes.sh"
+KUMONREN_VALUES="$(mktemp)"
+trap 'close_platform; rm -f "$KUMONREN_VALUES"' EXIT
+
+kube() {
+  case "$1" in
+    version) echo '{"serverVersion":{"gitVersion":"v1.32.0"}}' ;;
+    create) yq -o=json '.' - ;;
+    *) return 2 ;;
+  esac
+}
+
+helm_cmd() {
+  local wait=no arg
+  local -a args=()
+  case "$1" in
+    template) helm "$@"; return ;;
+    upgrade) shift ;;
+    *) return 2 ;;
+  esac
+  for arg in "$@"; do
+    case "$arg" in
+      --reset-values) ;;
+      --wait) wait=yes ;;
+      *) args+=("$arg") ;;
+    esac
+  done
+  requested="$(helm template "${args[@]}" --kube-version 1.32.0 --show-only templates/hub.yaml |
+    yq 'select(.kind == "Deployment") | .spec.replicas' -)" || return 2
+  if [ "$wait" = yes ] && [ "$requested" -gt "$ready" ]; then
+    echo "Helm timeout: $ready ready, $requested requested" >&2
+    return 1
+  fi
+}
+
+printf 'hub:\n  replicas: 2\n' >"$KUMONREN_VALUES"
+ready=1
+start_rest
+[ "$requested" = 1 ]
+ready=0
+status=0
+start_rest 2>"$tunnel_log" || status=$?
+[ "$status" = 1 ] || { echo "expected a timeout without a leader, got $status" >&2; exit 1; }
+printf 'hub: {replicas: 0}\nengine: {replicas: 0}\n' >"$KUMONREN_VALUES"
+start_rest
+[ "$requested" = 0 ]
+echo 'Kubernetes restore: ok'

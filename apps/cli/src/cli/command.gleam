@@ -1,0 +1,358 @@
+//// The arguments of one run. Pure.
+
+import gleam/list
+import gleam/option.{type Option, None, Some}
+import gleam/result
+import gleam/string
+
+/// A conversation: with the own agent, or with the agent of a team.
+pub type Place {
+  Place(team: Option(String), name: String)
+}
+
+pub type Output {
+  Text
+  Json
+}
+
+pub type Follow {
+  /// Show the answer as it comes, until the turn ends or waits.
+  Follow
+  NoWait
+}
+
+/// What a person signs in with.
+pub type With {
+  /// What the hub asks for: a code from the browser, or the local token.
+  OwnSignIn
+  /// A key for programs.
+  Key
+}
+
+pub type Decision {
+  Approve
+  Deny
+}
+
+/// Where a model comes from.
+pub type Provider {
+  OpenAi
+  OpenRouter
+  Anthropic
+  Ollama
+  Compatible
+  ChatgptPlan
+}
+
+pub type ChatKind {
+  Mattermost
+  Slack
+  Telegram
+  NoChat
+}
+
+/// What the flags of `setup` say. Secrets are never among them.
+pub type Wizard {
+  Wizard(
+    interactive: Bool,
+    provider: Option(Provider),
+    url: Option(String),
+    model: Option(String),
+    chat: Option(ChatKind),
+    chat_url: Option(String),
+  )
+}
+
+pub type Command {
+  Help
+  /// The guided first setup of a personal installation.
+  Setup(Wizard)
+  Login(url: String, with: With)
+  Logout
+  Machine(url: String)
+  /// Keep the ChatGPT sign-in of the person in this directory.
+  Chatgpt(directory: String)
+  ChatgptSignOut(directory: String)
+  Snapshot(root: String)
+  Rollback(root: String, id: String)
+  Send(
+    place: Place,
+    text: String,
+    project: Option(String),
+    request_key: Option(String),
+    model: Option(String),
+    follow: Follow,
+    output: Output,
+  )
+  /// Talk with the agent line by line. `None`: the latest conversation.
+  Chat(name: Option(String), team: Option(String), model: Option(String))
+  /// Serve an editor over the Agent Client Protocol.
+  Acp(team: Option(String), model: Option(String))
+  Watch(place: Place, output: Output)
+  Show(place: Place, output: Output)
+  /// One page of the person's conversations. `None`: the first one.
+  Conversations(cursor: Option(String), output: Output)
+  Stop(place: Place, output: Output)
+  Decide(
+    place: Place,
+    card: String,
+    digest: String,
+    decision: Decision,
+    output: Output,
+  )
+  Answer(place: Place, question: String, answer: String, output: Output)
+  Spend(output: Output)
+}
+
+/// Why the arguments say nothing.
+pub type Misuse {
+  UnknownCommand(String)
+  UnknownOption(String)
+  MissingValue(option: String)
+  WrongArguments(command: String)
+  WrongName(String)
+}
+
+type Options {
+  Options(
+    team: Option(String),
+    project: Option(String),
+    request_key: Option(String),
+    cursor: Option(String),
+    model: Option(String),
+    follow: Follow,
+    output: Output,
+    with: With,
+    interactive: Bool,
+    provider: Option(String),
+    url: Option(String),
+    chat: Option(String),
+    chat_url: Option(String),
+  )
+}
+
+/// Options may stand anywhere; after `--` everything is an argument.
+pub fn parse(arguments: List(String)) -> Result(Command, Misuse) {
+  let start =
+    Options(
+      team: None,
+      project: None,
+      request_key: None,
+      cursor: None,
+      model: None,
+      follow: Follow,
+      output: Text,
+      with: OwnSignIn,
+      interactive: True,
+      provider: None,
+      url: None,
+      chat: None,
+      chat_url: None,
+    )
+  use #(words, options) <- result.try(split(arguments, [], start))
+  case words {
+    [] | ["help"] -> Ok(Help)
+    ["setup"] -> wizard(options)
+    ["setup", ..] -> Error(WrongArguments("setup"))
+    ["machine", url] if options == start -> Ok(Machine(url))
+    ["machine", ..] -> Error(WrongArguments("machine"))
+    ["chatgpt", "logout", directory] if options == start ->
+      Ok(ChatgptSignOut(directory))
+    ["chatgpt", directory] if options == start -> Ok(Chatgpt(directory))
+    ["chatgpt", ..] -> Error(WrongArguments("chatgpt"))
+    [name, ..rest] -> command(name, rest, options)
+  }
+}
+
+fn split(
+  arguments: List(String),
+  words: List(String),
+  options: Options,
+) -> Result(#(List(String), Options), Misuse) {
+  case arguments {
+    [] -> Ok(#(list.reverse(words), options))
+    ["--", ..rest] -> Ok(#(list.append(list.reverse(words), rest), options))
+    ["--help", ..] -> Ok(#(["help"], options))
+    ["--json", ..rest] -> split(rest, words, Options(..options, output: Json))
+    ["--no-wait", ..rest] ->
+      split(rest, words, Options(..options, follow: NoWait))
+    ["--key", ..rest] -> split(rest, words, Options(..options, with: Key))
+    ["--non-interactive", ..rest] ->
+      split(rest, words, Options(..options, interactive: False))
+    ["--provider", value, ..rest] ->
+      split(rest, words, Options(..options, provider: Some(value)))
+    ["--url", value, ..rest] ->
+      split(rest, words, Options(..options, url: Some(value)))
+    ["--chat", value, ..rest] ->
+      split(rest, words, Options(..options, chat: Some(value)))
+    ["--chat-url", value, ..rest] ->
+      split(rest, words, Options(..options, chat_url: Some(value)))
+    ["--project", value, ..rest] ->
+      split(rest, words, Options(..options, project: Some(value)))
+    ["--model", value, ..rest] ->
+      split(rest, words, Options(..options, model: Some(value)))
+    ["--team", value, ..rest] ->
+      split(rest, words, Options(..options, team: Some(value)))
+    ["--idempotency-key", value, ..rest] ->
+      split(rest, words, Options(..options, request_key: Some(value)))
+    ["--cursor", value, ..rest] ->
+      split(rest, words, Options(..options, cursor: Some(value)))
+    ["--team" as option]
+    | ["--project" as option]
+    | ["--model" as option]
+    | ["--provider" as option]
+    | ["--url" as option]
+    | ["--chat" as option]
+    | ["--chat-url" as option]
+    | ["--idempotency-key" as option]
+    | ["--cursor" as option] -> Error(MissingValue(option))
+    [word, ..rest] ->
+      case string.starts_with(word, "--") {
+        True -> Error(UnknownOption(word))
+        False -> split(rest, [word, ..words], options)
+      }
+  }
+}
+
+fn command(
+  word: String,
+  rest: List(String),
+  options: Options,
+) -> Result(Command, Misuse) {
+  let Options(
+    team:,
+    project:,
+    request_key:,
+    cursor:,
+    model:,
+    follow:,
+    output:,
+    with:,
+    interactive: _,
+    provider: _,
+    url: _,
+    chat: _,
+    chat_url: _,
+  ) = options
+  let place = fn(conversation, next: fn(Place) -> Command) {
+    use conversation <- result.try(name(conversation))
+    use team <- result.map(case team {
+      Some(team) -> name(team) |> result.map(Some)
+      None -> Ok(None)
+    })
+    next(Place(team, conversation))
+  }
+  let team_name = case team {
+    Some(team) -> name(team) |> result.map(Some)
+    None -> Ok(None)
+  }
+  case word, rest {
+    "login", [url] -> Ok(Login(url, with))
+    "logout", [] -> Ok(Logout)
+    "snapshot", [root] -> Ok(Snapshot(root))
+    "rollback", [root, id] -> Ok(Rollback(root, id))
+    "list", [] -> Ok(Conversations(cursor, output))
+    "send", [conversation, first, ..more] -> {
+      let text = string.join([first, ..more], " ")
+      use place <- place(conversation)
+      Send(place, text, project, request_key, model, follow, output)
+    }
+    "follow", [conversation] -> place(conversation, Watch(_, output))
+    "show", [conversation] -> place(conversation, Show(_, output))
+    "stop", [conversation] -> place(conversation, Stop(_, output))
+    "approve", [conversation, card, digest] ->
+      place(conversation, Decide(_, card, digest, Approve, output))
+    "deny", [conversation, card, digest] ->
+      place(conversation, Decide(_, card, digest, Deny, output))
+    "answer", [conversation, question, first, ..more] -> {
+      let answer = string.join([first, ..more], " ")
+      use place <- place(conversation)
+      Answer(place, question, answer, output)
+    }
+    "spend", [] -> Ok(Spend(output))
+    "chat", [] -> result.map(team_name, Chat(None, _, model))
+    "chat", [conversation] -> {
+      use team <- result.try(team_name)
+      use conversation <- result.map(name(conversation))
+      Chat(Some(conversation), team, model)
+    }
+    "acp", [] -> result.map(team_name, Acp(_, model))
+    "help", _
+    | "login", _
+    | "logout", _
+    | "snapshot", _
+    | "rollback", _
+    | "list", _
+    | "send", _
+    | "follow", _
+    | "show", _
+    | "stop", _
+    | "approve", _
+    | "deny", _
+    | "answer", _
+    | "spend", _
+    | "chat", _
+    | "acp", _
+    -> Error(WrongArguments(word))
+    _, _ -> Error(UnknownCommand(word))
+  }
+}
+
+fn wizard(options: Options) -> Result(Command, Misuse) {
+  let named = fn(given: Option(String), of: fn(String) -> Option(value)) {
+    case given {
+      None -> Ok(None)
+      Some(word) ->
+        case of(word) {
+          Some(value) -> Ok(Some(value))
+          None -> Error(WrongArguments("setup"))
+        }
+    }
+  }
+  use provider <- result.try(
+    named(options.provider, fn(word) {
+      case word {
+        "openai" -> Some(OpenAi)
+        "openrouter" -> Some(OpenRouter)
+        "anthropic" -> Some(Anthropic)
+        "ollama" -> Some(Ollama)
+        "compatible" -> Some(Compatible)
+        "chatgpt" -> Some(ChatgptPlan)
+        _ -> None
+      }
+    }),
+  )
+  use chat <- result.map(
+    named(options.chat, fn(word) {
+      case word {
+        "mattermost" -> Some(Mattermost)
+        "slack" -> Some(Slack)
+        "telegram" -> Some(Telegram)
+        "none" -> Some(NoChat)
+        _ -> None
+      }
+    }),
+  )
+  Setup(Wizard(
+    interactive: options.interactive,
+    provider:,
+    url: options.url,
+    model: options.model,
+    chat:,
+    chat_url: options.chat_url,
+  ))
+}
+
+/// The names that the API takes, so that none needs quoting in a shell.
+pub fn name(name: String) -> Result(String, Misuse) {
+  let allowed =
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
+  let fits =
+    name != ""
+    && string.length(name) <= 64
+    && list.all(string.to_graphemes(name), string.contains(allowed, _))
+  case fits {
+    True -> Ok(name)
+    False -> Error(WrongName(name))
+  }
+}

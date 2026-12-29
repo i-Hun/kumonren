@@ -1,0 +1,27 @@
+name: Restore the packages of one project
+description: >-
+  Puts back build/packages as the gleam job saved it. Without that directory
+  Gleam asks the Hex API about every package again, and the API allows
+  100 requests a minute.
+inputs:
+  project:
+    description: Directory of a Gleam project, such as apps/hub
+    required: true
+outputs:
+  key:
+    description: The key to save under
+    value: ${{ steps.cache.outputs.cache-primary-key }}
+  hit:
+    description: Whether the cache had this key
+    value: ${{ steps.cache.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    # No restore-keys: Gleam does not notice a change in a dependency of a path
+    # dependency, so packages of other gleam.toml files must never come back.
+    # app.Dockerfile is in the key for its version of Gleam.
+    - id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ inputs.project }}/build/packages
+        key: packages-${{ inputs.project }}-${{ hashFiles('apps/*/gleam.toml', 'apps/*/manifest.toml', 'packages/*/gleam.toml', 'packages/*/manifest.toml', 'deploy/app.Dockerfile') }}

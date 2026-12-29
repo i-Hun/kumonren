@@ -1,0 +1,55 @@
+# Laid over deploy/compose/compose.yaml by run.py: a hub that signs people in at a
+# provider, a real provider, and MCP servers that count what reaches them. Paths are
+# relative to deploy/compose.
+services:
+  hub:
+    volumes:
+      # The hub trusts the authority of this run, as an installation trusts its own.
+      - ${SCENARIO_FILES:?run run.py}/ca.crt:/etc/ssl/certs/ca-certificates.crt:ro
+    ports: !override
+      - "127.0.0.1:${SCENARIO_HUB_PORT:?run run.py}:4000"
+    # The hub itself reads the tools of a server.
+    networks: [mcp-servers]
+    extra_hosts:
+      - "liar.test:host-gateway"
+
+  # Keycloak, Apache-2.0: github.com/keycloak/keycloak. In development mode, with a
+  # database that dies with it.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.4
+    command:
+      - start-dev
+      - --import-realm
+      - --hostname=https://keycloak.test:${SCENARIO_KEYCLOAK_PORT:?run run.py}
+      - --https-port=${SCENARIO_KEYCLOAK_PORT:?run run.py}
+      - --https-certificate-file=/scenario/server.crt
+      - --https-certificate-key-file=/scenario/server.key
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${SCENARIO_ADMIN_PASSWORD:?run run.py}
+    volumes:
+      - ${SCENARIO_FILES:?run run.py}:/scenario:ro
+      - ${SCENARIO_FILES:?run run.py}/realm.json:/opt/keycloak/data/import/realm.json:ro
+    networks:
+      default:
+        aliases: [keycloak.test]
+    ports:
+      - "127.0.0.1:${SCENARIO_KEYCLOAK_PORT:?run run.py}:${SCENARIO_KEYCLOAK_PORT:?run run.py}"
+
+  mcp-gateway:
+    networks: !override [mcp, mcp-servers]
+
+  mcp-servers:
+    image: wiremock/wiremock:3.13.1@sha256:d61e7720f89483fdef5366843b58d1dfd06bcce5828179c9f2f54de5c28354b0
+    command: ["--port", "8080", "--disable-banner", "--global-response-templating"]
+    networks: [mcp-servers]
+    ports:
+      - "127.0.0.1:${SCENARIO_SERVERS_PORT:?run run.py}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/__admin/health"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+networks:
+  mcp-servers:

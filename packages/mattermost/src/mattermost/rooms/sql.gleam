@@ -1,0 +1,503 @@
+//// This module contains the code to run the sql queries defined in
+//// `./src/mattermost/rooms/sql`.
+//// > 🐿️ This module was generated automatically using v4.7.0 of
+//// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+////
+
+import gleam/dynamic/decode
+import gleam/option.{type Option}
+import pog
+
+/// Marks the conversation of a sender in a thread as shared. The first one stays.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn add_thread(
+  db: pog.Connection,
+  arg_1: String,
+  arg_2: String,
+  arg_3: String,
+  arg_4: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Marks the conversation of a sender in a thread as shared. The first one stays.
+insert into mattermost.thread (session_id, room_id, root_id, person_id)
+values ($1, $2, $3, $4)
+on conflict (room_id, root_id, person_id) do nothing;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.parameter(pog.text(arg_3))
+  |> pog.parameter(pog.text(arg_4))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `allow` query
+/// defined in `./src/mattermost/rooms/sql/allow.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type AllowRow {
+  AllowRow(room_id: String)
+}
+
+/// Allows a channel, or changes its team. A repeat keeps the time of the yes.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn allow(
+  db: pog.Connection,
+  room_id: String,
+  arg_2: String,
+) -> Result(pog.Returned(AllowRow), pog.QueryError) {
+  let decoder = {
+    use room_id <- decode.field(0, decode.string)
+    decode.success(AllowRow(room_id:))
+  }
+
+  "-- Allows a channel, or changes its team. A repeat keeps the time of the yes.
+update mattermost.room
+set
+  allowed_since_ms = coalesce(
+    allowed_since_ms,
+    (extract(epoch from clock_timestamp()) * 1000)::bigint),
+  team_id = nullif($2, '')
+where room_id = $1 and present
+returning room_id;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(room_id))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `disallow` query
+/// defined in `./src/mattermost/rooms/sql/disallow.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type DisallowRow {
+  DisallowRow(room_id: String)
+}
+
+/// A channel is read no more.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn disallow(
+  db: pog.Connection,
+  room_id: String,
+) -> Result(pog.Returned(DisallowRow), pog.QueryError) {
+  let decoder = {
+    use room_id <- decode.field(0, decode.string)
+    decode.success(DisallowRow(room_id:))
+  }
+
+  "-- A channel is read no more.
+update mattermost.room
+set allowed_since_ms = null, team_id = null
+where room_id = $1 and present
+returning room_id;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(room_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `find_thread` query
+/// defined in `./src/mattermost/rooms/sql/find_thread.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type FindThreadRow {
+  FindThreadRow(session_id: String)
+}
+
+/// The conversation of a sender in a thread.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn find_thread(
+  db: pog.Connection,
+  room_id: String,
+  root_id: String,
+  arg_3: String,
+) -> Result(pog.Returned(FindThreadRow), pog.QueryError) {
+  let decoder = {
+    use session_id <- decode.field(0, decode.string)
+    decode.success(FindThreadRow(session_id:))
+  }
+
+  "-- The conversation of a sender in a thread.
+select session_id from mattermost.thread
+where room_id = $1 and root_id = $2 and person_id = $3;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(room_id))
+  |> pog.parameter(pog.text(root_id))
+  |> pog.parameter(pog.text(arg_3))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `gone` query
+/// defined in `./src/mattermost/rooms/sql/gone.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type GoneRow {
+  GoneRow(room_id: String)
+}
+
+/// The bot is not a member of any other channel. Losing one forgets the yes.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn gone(
+  db: pog.Connection,
+  arg_1: List(String),
+) -> Result(pog.Returned(GoneRow), pog.QueryError) {
+  let decoder = {
+    use room_id <- decode.field(0, decode.string)
+    decode.success(GoneRow(room_id:))
+  }
+
+  "-- The bot is not a member of any other channel. Losing one forgets the yes.
+update mattermost.room
+set present = false, allowed_since_ms = null, team_id = null
+where present and not (room_id = any($1::text[]))
+returning room_id;
+"
+  |> pog.query
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `leave` query
+/// defined in `./src/mattermost/rooms/sql/leave.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type LeaveRow {
+  LeaveRow(room_id: String)
+}
+
+/// Losing this membership forgets the yes, without changing other rooms.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn leave(
+  db: pog.Connection,
+  room_id: String,
+) -> Result(pog.Returned(LeaveRow), pog.QueryError) {
+  let decoder = {
+    use room_id <- decode.field(0, decode.string)
+    decode.success(LeaveRow(room_id:))
+  }
+
+  "-- Losing this membership forgets the yes, without changing other rooms.
+update mattermost.room
+set present = false, allowed_since_ms = null, team_id = null
+where room_id = $1 and present
+returning room_id;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(room_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `list_rooms` query
+/// defined in `./src/mattermost/rooms/sql/list_rooms.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type ListRoomsRow {
+  ListRoomsRow(
+    room_id: String,
+    name: String,
+    private: Bool,
+    allowed: Bool,
+    team_id: Option(String),
+  )
+}
+
+/// The channels that the bot is in.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn list_rooms(
+  db: pog.Connection,
+) -> Result(pog.Returned(ListRoomsRow), pog.QueryError) {
+  let decoder = {
+    use room_id <- decode.field(0, decode.string)
+    use name <- decode.field(1, decode.string)
+    use private <- decode.field(2, decode.bool)
+    use allowed <- decode.field(3, decode.bool)
+    use team_id <- decode.field(4, decode.optional(decode.string))
+    decode.success(ListRoomsRow(room_id:, name:, private:, allowed:, team_id:))
+  }
+
+  "-- The channels that the bot is in.
+select room_id, name, private, allowed_since_ms is not null as allowed, team_id
+from mattermost.room
+where present
+order by name, room_id;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `lock_sharing` query
+/// defined in `./src/mattermost/rooms/sql/lock_sharing.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type LockSharingRow {
+  LockSharingRow(only_row: Bool)
+}
+
+/// The lock order is sharing, then room, then the queued or recent posts.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn lock_sharing(
+  db: pog.Connection,
+) -> Result(pog.Returned(LockSharingRow), pog.QueryError) {
+  let decoder = {
+    use only_row <- decode.field(0, decode.bool)
+    decode.success(LockSharingRow(only_row:))
+  }
+
+  "-- The lock order is sharing, then room, then the queued or recent posts.
+select only_row from mattermost.sharing where only_row for share;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `open_room` query
+/// defined in `./src/mattermost/rooms/sql/open_room.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type OpenRoomRow {
+  OpenRoomRow(since_ms: Int, team_id: String)
+}
+
+/// A channel that may be read now: shared chats are on and it is allowed.
+/// Nothing written before both is answered.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn open_room(
+  db: pog.Connection,
+  r_oom_id: String,
+) -> Result(pog.Returned(OpenRoomRow), pog.QueryError) {
+  let decoder = {
+    use since_ms <- decode.field(0, decode.int)
+    use team_id <- decode.field(1, decode.string)
+    decode.success(OpenRoomRow(since_ms:, team_id:))
+  }
+
+  "-- A channel that may be read now: shared chats are on and it is allowed.
+-- Nothing written before both is answered.
+select
+  greatest(s.enabled_since_ms, r.allowed_since_ms) as since_ms,
+  coalesce(r.team_id, '') as team_id
+from mattermost.room r
+cross join mattermost.sharing s
+where r.room_id = $1
+  and r.present
+  and r.allowed_since_ms is not null
+  and s.enabled_since_ms is not null;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(r_oom_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Runs the `purge_pushed` query
+/// defined in `./src/mattermost/rooms/sql/purge_pushed.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn purge_pushed(
+  db: pog.Connection,
+  arg_1: Bool,
+  arg_2: List(String),
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "with mentions as (
+  delete from mattermost.pushed_mention
+  where $1::boolean or room_id = any($2::text[])
+)
+delete from mattermost.telegram_recent
+where $1::boolean or room_id = any($2::text[]);
+"
+  |> pog.query
+  |> pog.parameter(pog.bool(arg_1))
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `read_sharing` query
+/// defined in `./src/mattermost/rooms/sql/read_sharing.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type ReadSharingRow {
+  ReadSharingRow(enabled_since_ms: Option(Int))
+}
+
+/// Since when shared chats are on.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn read_sharing(
+  db: pog.Connection,
+) -> Result(pog.Returned(ReadSharingRow), pog.QueryError) {
+  let decoder = {
+    use enabled_since_ms <- decode.field(0, decode.optional(decode.int))
+    decode.success(ReadSharingRow(enabled_since_ms:))
+  }
+
+  "-- Since when shared chats are on.
+select enabled_since_ms from mattermost.sharing where enabled_since_ms is not null;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A channel that the bot is a member of.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn see(
+  db: pog.Connection,
+  arg_1: String,
+  arg_2: String,
+  arg_3: Bool,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- A channel that the bot is a member of.
+insert into mattermost.room (room_id, name, private)
+values ($1, $2, $3)
+on conflict (room_id) do update
+set name = excluded.name, private = excluded.private, present = true;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.parameter(pog.bool(arg_3))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Turns shared chats on or off. A repeat keeps the time.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn set_sharing(
+  db: pog.Connection,
+  arg_1: Bool,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Turns shared chats on or off. A repeat keeps the time.
+insert into mattermost.sharing (only_row, enabled_since_ms)
+values (
+  true,
+  case when $1::boolean
+    then (extract(epoch from clock_timestamp()) * 1000)::bigint
+  end)
+on conflict (only_row) do update
+set enabled_since_ms = case
+  when $1::boolean
+    then coalesce(mattermost.sharing.enabled_since_ms, excluded.enabled_since_ms)
+end;
+"
+  |> pog.query
+  |> pog.parameter(pog.bool(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `thread_of` query
+/// defined in `./src/mattermost/rooms/sql/thread_of.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type ThreadOfRow {
+  ThreadOfRow(room_id: String, root_id: String, person_id: String, linked: Bool)
+}
+
+/// The thread of a shared conversation, and whether its sender still has a link.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn thread_of(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(ThreadOfRow), pog.QueryError) {
+  let decoder = {
+    use room_id <- decode.field(0, decode.string)
+    use root_id <- decode.field(1, decode.string)
+    use person_id <- decode.field(2, decode.string)
+    use linked <- decode.field(3, decode.bool)
+    decode.success(ThreadOfRow(room_id:, root_id:, person_id:, linked:))
+  }
+
+  "-- The thread of a shared conversation, and whether its sender still has a link.
+select
+  t.room_id,
+  t.root_id,
+  t.person_id,
+  exists (
+    select from mattermost.account a where a.person_id = t.person_id
+  ) as linked
+from mattermost.thread t
+where t.session_id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

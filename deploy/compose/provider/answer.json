@@ -1,0 +1,33 @@
+{
+  "priority": 3,
+  "request": {
+    "method": "POST",
+    "urlPath": "/v1/chat/completions",
+    "bodyPatterns": [
+      {
+        "matchesJsonPath": "$.messages[?(@.role == 'tool')]"
+      }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "jsonBody": {
+      "model": "synthetic-model",
+      "choices": [
+        {
+          "message": {
+            "role": "assistant",
+            "content": "{\"deltas\": [{\"kind\": \"added\", \"store\": \"S-1\", \"field\": \"returns\", \"path_b\": \"/rows/0/returns\", \"value_b\": 1}], \"aggregates\": [{\"name\": \"total_sessions_delta\", \"unit\": \"sessions\", \"value_a\": 10, \"value_b\": 10, \"value\": 0, \"delta_pct\": 0}], \"draft\": \"Synthetic draft.\"}"
+          }
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 100,
+        "completion_tokens": 10
+      }
+    }
+  }
+}

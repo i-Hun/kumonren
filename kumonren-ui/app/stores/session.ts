@@ -1,0 +1,180 @@
+import { defineStore } from 'pinia'
+import type { Person, SignInWay } from '~/types/chat'
+import { outcome, problemText, type Failure, type Outcome } from '~/utils/outcome'
+import { browserLanguage, t, type Language } from '~/utils/i18n'
+import { useChatStore } from '~/stores/chat'
+import { useConversationsStore } from '~/stores/conversations'
+
+/** `unknown` until the hub has answered who this is. */
+type Status = 'unknown' | 'out' | 'in' | 'unreachable'
+
+/** Who is signed in. The secret of the session is in a cookie that no script can read. */
+export const useSessionStore = defineStore('session', () => {
+  const status = ref<Status>('unknown')
+  const person = ref<Person | null>(null)
+  /** Whether this person decides who enters. */
+  const administrator = ref(false)
+  /** Whether the hub writes down recordings. */
+  const dictation = ref(false)
+  /** Whether the hub reads a text aloud. */
+  const speech = ref(false)
+  const setupAvailable = ref(false)
+  const versionAvailable = ref(false)
+  const formKey = ref<string | null>(null)
+  const way = ref<SignInWay | null>(null)
+  const { locale } = useNuxtApp().$i18n
+  const preference = ref<Language | null>(null)
+  const savingLanguage = ref(false)
+  const languageFailure = ref<Failure>()
+  const failure = ref<Failure>()
+  const problem = computed(() => {
+    if (!failure.value) return null
+    return failure.value.status === 401 ? t('shell.badToken') : problemText(failure.value)
+  })
+  let revision = 0
+  /**
+   * Whose pages are open. They stay while this person signs in again, with what
+   * was typed on them, and close for anybody else.
+   */
+  const pagesOf = ref<string | null>(null)
+
+  const api = () =>
+    useApiClient({
+      baseUrl: window.location.origin,
+      fetch: (request) => globalThis.fetch(request),
+    })
+
+  async function load() {
+    const request = ++revision
+    const me = await outcome(api().GET('/api/v1/me'))
+    if (request !== revision) return
+    if (me.ok) return enter(me.data)
+    if (me.status === 401) return expired()
+    status.value = 'unreachable'
+    failure.value = me
+  }
+
+  function enter(me: {
+    person: Person
+    form_key: string | null
+    administrator: boolean
+    dictation?: boolean
+    speech?: boolean
+    setup_available?: boolean
+    version_available?: boolean
+    language?: Language | null
+  }) {
+    // What somebody else has written here is not for this person.
+    if (pagesOf.value !== null && pagesOf.value !== me.person.id) forget()
+    pagesOf.value = me.person.id
+    person.value = me.person
+    administrator.value = me.administrator
+    dictation.value = me.dictation === true
+    speech.value = me.speech === true
+    setupAvailable.value = me.setup_available === true
+    versionAvailable.value = me.version_available === true
+    formKey.value = me.form_key
+    failure.value = undefined
+    applyLanguage(me.language ?? null)
+    status.value = 'in'
+  }
+
+  function applyLanguage(choice: Language | null) {
+    preference.value = choice
+    locale.value = choice ?? browserLanguage()
+    savingLanguage.value = false
+    languageFailure.value = undefined
+  }
+
+  async function chooseLanguage(choice: Language) {
+    if (status.value === 'out') {
+      // A signed-out visitor cannot change the next person's profile.
+      applyLanguage(choice)
+      return
+    }
+    if (!person.value || !formKey.value || savingLanguage.value) return
+    const owner = person.value
+    savingLanguage.value = true
+    languageFailure.value = undefined
+    const answer = await outcome(
+      api().PUT('/api/v1/me/language', {
+        params: { header: { 'x-form-key': formKey.value } },
+        body: { language: choice },
+      }),
+    )
+    if (person.value !== owner) return
+    savingLanguage.value = false
+    if (answer.ok) applyLanguage(choice)
+    else if (answer.status === 401) await expired()
+    else if (answer.code === 'invalid_form_key') await load()
+    else languageFailure.value = answer
+  }
+
+  function forget() {
+    useChatStore().forget()
+    useConversationsStore().forget()
+  }
+
+  /** The session is over. The address stays, so the person comes back to it. */
+  async function expired() {
+    const request = ++revision
+    applyLanguage(null)
+    person.value = null
+    administrator.value = false
+    setupAvailable.value = false
+    versionAvailable.value = false
+    formKey.value = null
+    const ways = await outcome(api().GET('/api/v1/sign-in'))
+    if (request !== revision) return
+    if (ways.ok) {
+      way.value = ways.data
+      failure.value = undefined
+      status.value = 'out'
+    } else {
+      failure.value = ways
+      status.value = 'unreachable'
+    }
+  }
+
+  async function signIn(token: string) {
+    const signedIn = await outcome(api().POST('/api/v1/browser-session', { body: { token } }))
+    // Its answer does not say who is an administrator.
+    if (signedIn.ok) return load()
+    failure.value = signedIn
+  }
+
+  async function signOut(): Promise<Outcome<unknown>> {
+    const header = formKey.value === null ? {} : { 'x-form-key': formKey.value }
+    const ended = await outcome(api().DELETE('/api/v1/browser-session', { params: { header } }))
+    if (ended.ok || ended.status === 401) {
+      forget()
+      pagesOf.value = null
+      await expired()
+    } else if (ended.code === 'invalid_form_key') {
+      await load()
+    }
+    return ended
+  }
+
+  return {
+    status,
+    person,
+    administrator,
+    dictation,
+    speech,
+    setupAvailable,
+    versionAvailable,
+    pagesOf,
+    formKey,
+    way,
+    problem,
+    preference,
+    chooseLanguage,
+    savingLanguage,
+    languageFailure,
+    load,
+    expired,
+    signIn,
+    signOut,
+  }
+})

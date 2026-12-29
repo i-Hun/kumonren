@@ -1,0 +1,78 @@
+name: release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  REGISTRY: ghcr.io/i-hun
+  SOURCE: org.opencontainers.image.source=https://github.com/i-Hun/kumonren
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The tag and the chart name the same version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          app="$(helm show chart deploy/helm/kumonren | sed -n 's/^appVersion: *//p' | tr -d '"')"
+          if [ "$app" != "$version" ]; then
+            echo "appVersion of Chart.yaml is $app, the tag is $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Sign in to the registry
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          echo "$TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Build the images
+        run: |
+          for app in hub engine launcher cli; do
+            docker build --platform linux/amd64 --label "$SOURCE" -f deploy/app.Dockerfile --build-arg "APP=$app" \
+              -t "$REGISTRY/kumonren-$app:$VERSION" .
+          done
+          for part in migrate sandbox; do
+            docker build --platform linux/amd64 --label "$SOURCE" -f "deploy/$part.Dockerfile" \
+              -t "$REGISTRY/kumonren-$part:$VERSION" .
+          done
+      - name: Push the images
+        run: |
+          for part in hub engine launcher cli migrate sandbox; do
+            docker push "$REGISTRY/kumonren-$part:$VERSION"
+          done
+      - name: Publish the chart with these images
+        run: |
+          values=deploy/helm/kumonren/values.yaml
+          for part in hub engine launcher migrate sandbox; do
+            sed -i "s#^  $part: kumonren-$part:dev\$#  $part: $REGISTRY/kumonren-$part:$VERSION#" "$values"
+            grep -qxF "  $part: $REGISTRY/kumonren-$part:$VERSION" "$values"
+          done
+          helm lint --strict deploy/helm/kumonren
+          helm package deploy/helm/kumonren --version "$VERSION" --app-version "$VERSION" --destination "$RUNNER_TEMP"
+          helm push "$RUNNER_TEMP/kumonren-$VERSION.tgz" "oci://$REGISTRY/charts"
+      - name: Publish the installer of a personal installation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          out="$RUNNER_TEMP/install"
+          deploy/install/bundle.sh "$VERSION" "$out"
+          assets=("$out/kumonren-compose.tar.gz" "$out/kumonren-compose.tar.gz.sha256" "$out/version" "$out/install.sh")
+          release_flags=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            release_flags=(--prerelease --latest=false)
+          fi
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            if ((${#release_flags[@]})); then
+              gh release edit "$GITHUB_REF_NAME" "${release_flags[@]}"
+            fi
+            gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${assets[@]}" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes "${release_flags[@]}"
+          fi

@@ -1,0 +1,30 @@
+{
+  "reviewStops": {
+    "deadline": "review: deadline reached",
+    "budget": "review: budget exhausted",
+    "unauthorized": "review: starter no longer authorized",
+    "attempt_limit": "review: attempt limit reached",
+    "repeated_failure": "review: repeated failure",
+    "missing_agent_submission": "review: missing agent submission",
+    "missing_submission": "review: missing submission",
+    "agent_quarantined": "review: agent quarantined",
+    "conversation_owned": "review: another agent owns the review conversation",
+    "missing_reviewer": "review: missing configured reviewer",
+    "invalid_evidence": "review: missing or invalid review evidence",
+    "missing_answer": "review: missing reviewer answer",
+    "missing_reviewer_turn": "review: missing reviewer turn",
+    "missing_verification": "review: missing verification opening",
+    "missing_evidence": "review: missing worker evidence",
+    "missing_worker_turn": "review: missing worker turn",
+    "conversation_used": "review: review conversation already used",
+    "model_unavailable": "review: review model unavailable",
+    "stopped": "review: review stopped",
+    "reviewer_failed": "review: reviewer turn failed",
+    "reviewer_unavailable": "review: reviewer unavailable",
+    "stale_pin": "review: stale or missing change pin",
+    "stale_revision": "review: stale or missing submission revision",
+    "too_long": "review: submission too long for review",
+    "self": "review: worker cannot review itself",
+    "model_not_selected": "review: Choose a model for this card before starting it."
+  }
+}

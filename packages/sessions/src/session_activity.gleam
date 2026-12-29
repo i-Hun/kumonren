@@ -1,0 +1,139 @@
+//// Public entry for what a list of conversations shows of many sessions at
+//// once, and for what their person has seen. Whose the sessions are the caller
+//// knows: this checks no right.
+
+import gleam/list
+import gleam/option.{type Option, None, Some}
+import gleam/result
+import pog
+import sessions/activity/postgres
+import sessions/conversation_list/postgres as conversation_list
+import storage
+
+/// One conversation of `sessions.conversations`.
+pub type Listed =
+  conversation_list.Entry
+
+/// What a turn is now. `Waiting` has a deadline ahead and no engine works on
+/// it.
+pub type Phase {
+  Running
+  Waiting
+  Stopping
+  Stopped
+  Done
+  Failed
+}
+
+pub type Turn {
+  Turn(turn_id: String, phase: Phase)
+}
+
+pub type Activity {
+  Activity(
+    session_id: String,
+    /// Every turn, oldest first.
+    turn_ids: List(String),
+    /// The running turn, or the one of the latest message if none runs.
+    turn: Turn,
+    /// The news that the person has seen last.
+    seen_mark: Option(String),
+  )
+}
+
+/// One query for all of them. A session without a turn is not in the answer.
+pub fn read(
+  database: pog.Connection,
+  session_ids: List(String),
+) -> Result(List(Activity), storage.Failure) {
+  use found <- result.map(postgres.read(database, session_ids))
+  list.map(found, fn(session) {
+    Activity(
+      session_id: session.session_id,
+      turn_ids: session.turn_ids,
+      turn: Turn(session.turn_id, phase(session.phase)),
+      seen_mark: session.seen_mark,
+    )
+  })
+}
+
+/// The seconds that each turn has taken, until now for an open one.
+pub const turn_seconds = postgres.turn_seconds
+
+/// No automated opening or correction, read or not. An unread correction can
+/// move to a later turn when the first one stops.
+pub const interactive = postgres.interactive
+
+/// Whether a person wrote the opening or a correction of the turn.
+pub const person_present = postgres.person_present
+
+/// The session and sequence of every automated correction of the turn, read or
+/// not. The opening is not a correction.
+pub const corrections = postgres.corrections
+
+/// A message of one turn: the one that opened it, or one that it took in.
+pub type TurnMessage =
+  postgres.TurnMessage
+
+/// The messages of the turn that this message opened or that took it in, in the
+/// order sent. None while no turn has it.
+pub const turn_messages = postgres.turn_messages
+
+/// A message that a person typed.
+pub type PersonMessage =
+  postgres.PersonMessage
+
+/// The latest one of the conversation of this turn.
+pub const latest_person_message = postgres.latest_person_message
+
+/// The latest input receipt. Only an authenticated first-party receipt can have
+/// an author and return the original body before attachment lines.
+pub type Input {
+  Input(author: Option(String), body: String, in_turn: Bool)
+}
+
+pub fn latest_input(
+  database: pog.Connection,
+  turn_id: String,
+) -> Result(Option(Input), storage.Failure) {
+  use found <- result.map(postgres.latest_input(database, turn_id))
+  case found {
+    Some(row) -> Some(Input(row.personal_author, row.body, row.in_turn))
+    None -> None
+  }
+}
+
+/// Mark the input only when its receipt was newly written, in the same
+/// transaction holding the session lock and before committing the opening.
+pub fn mark_personal_chat(
+  transaction: pog.Connection,
+  session_id session_id: String,
+  sequence sequence: Int,
+  author author: String,
+  bytes bytes: Int,
+) -> Result(Nil, storage.Failure) {
+  postgres.mark_personal_chat(transaction, session_id, sequence, author, bytes)
+}
+
+/// The sequence of the message that was already stored under this request key.
+pub const received = postgres.received
+
+/// May be repeated.
+pub fn mark_seen(
+  database: pog.Connection,
+  session_id: String,
+  mark: String,
+) -> Result(Nil, storage.Failure) {
+  postgres.mark_seen(database, session_id, mark)
+}
+
+fn phase(phase: postgres.Phase) -> Phase {
+  case phase {
+    postgres.Running -> Running
+    postgres.Waiting -> Waiting
+    postgres.Stopping -> Stopping
+    postgres.Stopped -> Stopped
+    postgres.Done -> Done
+    postgres.Failed -> Failed
+  }
+}

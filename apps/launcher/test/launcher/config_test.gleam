@@ -1,0 +1,259 @@
+import gleam/dict
+import gleam/option.{None, Some}
+import gleam/result
+import gleam/string
+import launcher/config.{Config, Invalid, Kubernetes, Missing, OpenShell, Ssh}
+import offers
+import sandbox
+
+const token = "test-only-test-only-test-only-00"
+
+fn read(
+  changes: List(#(String, String)),
+) -> Result(config.Config, config.ConfigError) {
+  let values =
+    dict.from_list([
+      #("LAUNCHER_TOKEN", token),
+      #("KUMONREN_HUB_URL", "http://hub:4000"),
+      #("OPENSHELL_HOST", "openshell"),
+      #("OPENSHELL_CERTIFICATES", "/keys"),
+      #("SANDBOX_IMAGE", "sandbox:1"),
+    ])
+    |> dict.merge(dict.from_list(changes))
+    |> dict.filter(fn(_, value) { value != "" })
+  config.read(fn(name) { dict.get(values, name) |> option.from_result })
+}
+
+pub fn defaults_test() -> Nil {
+  let assert Ok(empty) = offers.read("", "")
+  assert read([])
+    == Ok(Config(
+      token:,
+      hub_url: "http://hub:4000",
+      driver: OpenShell(
+        host: "openshell",
+        port: 8080,
+        certificates: "/keys",
+        hosts: [],
+      ),
+      image: "sandbox:1",
+      memory_mb: 1024,
+      cpus: 1,
+      offered: empty,
+      idle_seconds: 1800,
+      bind: "127.0.0.1",
+      port: 4100,
+      metrics_port: None,
+    ))
+}
+
+pub fn the_hub_address_is_required_for_admission_test() -> Nil {
+  assert read([#("KUMONREN_HUB_URL", "")]) == Error(Missing("KUMONREN_HUB_URL"))
+  assert read([#("KUMONREN_HUB_URL", "hub")])
+    == Error(Invalid("KUMONREN_HUB_URL"))
+  assert read([#("KUMONREN_HUB_URL", "http://hub/")])
+    == Error(Invalid("KUMONREN_HUB_URL"))
+  assert read([#("KUMONREN_HUB_URL", "https://hub?x=1")])
+    == Error(Invalid("KUMONREN_HUB_URL"))
+  assert read([#("KUMONREN_HUB_URL", "http://hub#path")])
+    == Error(Invalid("KUMONREN_HUB_URL"))
+}
+
+pub fn every_problem_names_its_variable_test() -> Nil {
+  assert read([#("LAUNCHER_TOKEN", "")]) == Error(Missing("LAUNCHER_TOKEN"))
+  assert read([#("LAUNCHER_TOKEN", "short")])
+    == Error(Invalid("LAUNCHER_TOKEN"))
+  assert read([#("OPENSHELL_CERTIFICATES", "")])
+    == Error(Missing("OPENSHELL_CERTIFICATES"))
+  assert read([#("SANDBOX_IMAGE", "")]) == Error(Missing("SANDBOX_IMAGE"))
+  assert read([#("SANDBOX_MEMORY_MB", "0")])
+    == Error(Invalid("SANDBOX_MEMORY_MB"))
+  assert read([#("SANDBOX_CPUS", "two")]) == Error(Invalid("SANDBOX_CPUS"))
+  assert read([#("SANDBOX_IDLE_SECONDS", "0")])
+    == Error(Invalid("SANDBOX_IDLE_SECONDS"))
+}
+
+/// Only what Kubernetes needs: nothing of OpenShell is set.
+fn read_kubernetes(
+  changes: List(#(String, String)),
+) -> Result(config.Config, config.ConfigError) {
+  read([
+    #("SANDBOX_DRIVER", "kubernetes"),
+    #("OPENSHELL_HOST", ""),
+    #("OPENSHELL_CERTIFICATES", ""),
+    #("KUBERNETES_SERVICE_HOST", "10.96.0.1"),
+    #("SANDBOX_NAMESPACE", "agents"),
+    #("SANDBOX_PROXY_HOST", "launcher"),
+    #("SANDBOX_UPSTREAM_HOST", "egress"),
+    ..changes
+  ])
+}
+
+pub fn malformed_placement_fails_closed_test() -> Nil {
+  assert read_kubernetes([#("SANDBOX_PLACEMENT", "bad")])
+    == Error(Invalid("SANDBOX_PLACEMENT"))
+}
+
+pub fn kubernetes_defaults_test() -> Nil {
+  let assert Ok(config) = read_kubernetes([])
+  assert config.driver
+    == Kubernetes(
+      host: "10.96.0.1",
+      port: 443,
+      account: "/var/run/secrets/kubernetes.io/serviceaccount",
+      namespace: "agents",
+      disk_gb: 2,
+      placement: sandbox.default_placement(),
+      storage_class: None,
+      proxy_host: "launcher",
+      proxy_port: 4750,
+      upstream_host: "egress",
+      upstream_port: 4750,
+      hosts: [],
+    )
+}
+
+pub fn kubernetes_settings_test() -> Nil {
+  let assert Ok(config) =
+    read_kubernetes([
+      #("KUBERNETES_SERVICE_PORT", "6443"),
+      #("KUBERNETES_ACCOUNT", "/account"),
+      #("SANDBOX_DISK_GB", "5"),
+      #("SANDBOX_STORAGE_CLASS", "fast"),
+      #("SANDBOX_PROXY_PORT", "4751"),
+    ])
+  assert config.driver
+    == Kubernetes(
+      host: "10.96.0.1",
+      port: 6443,
+      account: "/account",
+      namespace: "agents",
+      disk_gb: 5,
+      placement: sandbox.default_placement(),
+      storage_class: Some("fast"),
+      proxy_host: "launcher",
+      proxy_port: 4751,
+      upstream_host: "egress",
+      upstream_port: 4750,
+      hosts: [],
+    )
+}
+
+pub fn hosts_are_a_list_of_the_operator_test() -> Nil {
+  let assert Ok(config) = read([#("SANDBOX_HOSTS", "pypi.org, example.com")])
+  let assert OpenShell(hosts:, ..) = config.driver
+  assert Ok(hosts) == sandbox.hosts("pypi.org,example.com")
+  assert read([#("SANDBOX_HOSTS", "pypi.org,*")])
+    == Error(Invalid("SANDBOX_HOSTS"))
+}
+
+pub fn driver_is_chosen_by_name_test() -> Nil {
+  let assert Ok(config) = read([#("SANDBOX_DRIVER", "openshell")])
+  let assert OpenShell(..) = config.driver
+  assert read([#("SANDBOX_DRIVER", "docker")])
+    == Error(Invalid("SANDBOX_DRIVER"))
+}
+
+pub fn every_problem_of_kubernetes_names_its_variable_test() -> Nil {
+  assert read_kubernetes([#("KUBERNETES_SERVICE_HOST", "")])
+    == Error(Missing("KUBERNETES_SERVICE_HOST"))
+  assert read_kubernetes([#("SANDBOX_NAMESPACE", "")])
+    == Error(Missing("SANDBOX_NAMESPACE"))
+  assert read_kubernetes([#("SANDBOX_PROXY_HOST", "")])
+    == Error(Missing("SANDBOX_PROXY_HOST"))
+  assert read_kubernetes([#("KUBERNETES_SERVICE_PORT", "https")])
+    == Error(Invalid("KUBERNETES_SERVICE_PORT"))
+  assert read_kubernetes([#("SANDBOX_DISK_GB", "0")])
+    == Error(Invalid("SANDBOX_DISK_GB"))
+}
+
+pub fn the_operator_offers_images_by_digest_and_sizes_test() -> Nil {
+  let digest = string.repeat("a", 64)
+  let assert Ok(config) =
+    read([
+      #("SANDBOX_IMAGES", "data=tools@sha256:" <> digest),
+      #("SANDBOX_SIZES", "large=4:8192"),
+    ])
+  let data = Some("data")
+  assert result.is_ok(offers.resolve(
+    config.offered,
+    offers.Choice(data, Some("large")),
+  ))
+  assert offers.resolve(config.offered, offers.Choice(Some("ops"), None))
+    == Error(offers.UnknownImage)
+  assert read([#("SANDBOX_IMAGES", "data=tools:latest")])
+    == Error(Invalid("SANDBOX_IMAGES"))
+  assert read([#("SANDBOX_SIZES", "large=4")])
+    == Error(Invalid("SANDBOX_SIZES"))
+}
+
+pub fn the_metrics_port_is_off_without_the_variable_test() -> Nil {
+  let name = "KUMONREN_METRICS_PORT"
+  let assert Ok(off) = read([])
+  let assert Ok(on) = read([#(name, "9464")])
+  assert off.metrics_port == None
+  assert on.metrics_port == Some(9464)
+  assert read([#(name, "70000")]) == Error(config.Invalid(name))
+}
+
+/// Only what SSH needs: no image and nothing of OpenShell.
+fn read_ssh(
+  changes: List(#(String, String)),
+) -> Result(config.Config, config.ConfigError) {
+  read([
+    #("SANDBOX_DRIVER", "ssh"),
+    #("OPENSHELL_HOST", ""),
+    #("OPENSHELL_CERTIFICATES", ""),
+    #("SANDBOX_IMAGE", ""),
+    #("SANDBOX_SSH_HOST", "build.example"),
+    #("SANDBOX_SSH_USER", "kumonren"),
+    #("SANDBOX_SSH_KEYS", "/ssh"),
+    #("SANDBOX_SSH_HOST_KEY", "SHA256:abc"),
+    ..changes
+  ])
+}
+
+pub fn ssh_settings_test() -> Nil {
+  let assert Ok(config) = read_ssh([])
+  assert config.driver
+    == Ssh(
+      host: "build.example",
+      port: 22,
+      user: "kumonren",
+      keys: "/ssh",
+      host_key: "SHA256:abc",
+      root: "/var/lib/kumonren-sandboxes",
+    )
+  let assert Ok(config) =
+    read_ssh([
+      #("SANDBOX_SSH_PORT", "2222"),
+      #("SANDBOX_SSH_ROOT", "/srv/sandboxes"),
+    ])
+  assert config.driver
+    == Ssh(
+      host: "build.example",
+      port: 2222,
+      user: "kumonren",
+      keys: "/ssh",
+      host_key: "SHA256:abc",
+      root: "/srv/sandboxes",
+    )
+}
+
+pub fn ssh_refuses_what_it_cannot_give_test() -> Nil {
+  assert read_ssh([#("SANDBOX_HOSTS", "pypi.org")])
+    == Error(Invalid("SANDBOX_HOSTS"))
+  assert read_ssh([#("SANDBOX_IMAGES", "python=python:3")])
+    == Error(Invalid("SANDBOX_IMAGES"))
+  assert read_ssh([#("SANDBOX_SIZES", "big=4:8192")])
+    == Error(Invalid("SANDBOX_SIZES"))
+  assert read_ssh([#("SANDBOX_MEMORY_MB", "512")])
+    == Error(Invalid("SANDBOX_MEMORY_MB"))
+  assert read_ssh([#("SANDBOX_CPUS", "2")]) == Error(Invalid("SANDBOX_CPUS"))
+  assert read_ssh([#("SANDBOX_SSH_ROOT", "sandboxes")])
+    == Error(Invalid("SANDBOX_SSH_ROOT"))
+  assert read_ssh([#("SANDBOX_SSH_KEYS", "")])
+    == Error(Missing("SANDBOX_SSH_KEYS"))
+  assert read_ssh([#("SANDBOX_SSH_HOST_KEY", "ssh-ed25519 AAAA")])
+    == Error(Invalid("SANDBOX_SSH_HOST_KEY"))
+}

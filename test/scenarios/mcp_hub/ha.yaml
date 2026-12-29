@@ -1,0 +1,15 @@
+# Keep the deposed process stopped so the drill can distinguish an automatic
+# takeover by its peer from a restart of the same hub. Both run the normal image.
+services:
+  engine:
+    restart: "no"
+  hub-a:
+    restart: "no"
+    environment:
+      KUMONREN_REPORT_A: !reset null
+      KUMONREN_REPORT_B: !reset null
+  hub-b:
+    restart: "no"
+    environment:
+      KUMONREN_REPORT_A: !reset null
+      KUMONREN_REPORT_B: !reset null

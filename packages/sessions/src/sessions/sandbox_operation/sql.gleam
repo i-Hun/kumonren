@@ -1,0 +1,525 @@
+//// This module contains the code to run the sql queries defined in
+//// `./src/sessions/sandbox_operation/sql`.
+//// > 🐿️ This module was generated automatically using v4.7.0 of
+//// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+////
+
+import gleam/dynamic/decode
+import pog
+
+/// A row you get from running the `admit` query
+/// defined in `./src/sessions/sandbox_operation/sql/admit.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type AdmitRow {
+  AdmitRow(operation_id: String)
+}
+
+/// A fresh statement after both locks: the lease may have expired while waiting.
+/// A new claim can inspect or interrupt older work, but cannot add to it.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn admit(
+  db: pog.Connection,
+  arg_1: String,
+  arg_2: String,
+  t_urn_id: String,
+  t_session_id: String,
+  t_claim_number: Int,
+  t_sandbox_name: String,
+) -> Result(pog.Returned(AdmitRow), pog.QueryError) {
+  let decoder = {
+    use operation_id <- decode.field(0, decode.string)
+    decode.success(AdmitRow(operation_id:))
+  }
+
+  "-- A fresh statement after both locks: the lease may have expired while waiting.
+-- A new claim can inspect or interrupt older work, but cannot add to it.
+insert into sessions.sandbox_operation
+  (operation_id, sandbox_name, turn_id, claim_number, action)
+select $1, t.sandbox_name, t.turn_id, t.claim_number, $2::text
+from sessions.turn t
+where t.turn_id = $3 and t.session_id = $4 and t.claim_number = $5
+  and t.sandbox_name = $6 and t.sandbox_name <> ''
+  and t.state = 'running' and t.lease_expires_at > clock_timestamp()
+  and (
+    $2 = 'state'
+    or ($2 = 'stop' and t.stop_requested_at is not null)
+    or ($2 in ('command', 'start') and t.stop_requested_at is null)
+  )
+  and not exists (
+    select 1 from sessions.sandbox_operation pending
+    where pending.sandbox_name = t.sandbox_name and pending.finished_at is null
+      and (pending.turn_id <> t.turn_id
+        or (pending.claim_number <> t.claim_number and $2 in ('command', 'start')))
+  )
+on conflict (operation_id) do nothing
+returning operation_id;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.parameter(pog.text(t_urn_id))
+  |> pog.parameter(pog.text(t_session_id))
+  |> pog.parameter(pog.int(t_claim_number))
+  |> pog.parameter(pog.text(t_sandbox_name))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `ended_sandboxes` query
+/// defined in `./src/sessions/sandbox_operation/sql/ended_sandboxes.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type EndedSandboxesRow {
+  EndedSandboxesRow(
+    turn_id: String,
+    session_id: String,
+    name: String,
+    settled: Bool,
+  )
+}
+
+/// Sandboxes of one turn whose turn ended and that are not marked removed.
+/// `settled`: no admitted operation can still reach the driver and bring the
+/// sandbox back.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn ended_sandboxes(
+  db: pog.Connection,
+) -> Result(pog.Returned(EndedSandboxesRow), pog.QueryError) {
+  let decoder = {
+    use turn_id <- decode.field(0, decode.string)
+    use session_id <- decode.field(1, decode.string)
+    use name <- decode.field(2, decode.string)
+    use settled <- decode.field(3, decode.bool)
+    decode.success(EndedSandboxesRow(turn_id:, session_id:, name:, settled:))
+  }
+
+  "-- Sandboxes of one turn whose turn ended and that are not marked removed.
+-- `settled`: no admitted operation can still reach the driver and bring the
+-- sandbox back.
+select t.turn_id, t.session_id, sessions.turn_sandbox(t.turn_id) as name, not exists (
+    select 1 from sessions.sandbox_operation o
+    where o.turn_id = t.turn_id and o.finished_at is null
+  ) as settled
+from sessions.turn t
+where t.sandbox_name = sessions.turn_sandbox(t.turn_id) and t.sandbox_removed_at is null
+  and t.state <> 'running'
+order by t.turn_id;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `find_admission` query
+/// defined in `./src/sessions/sandbox_operation/sql/find_admission.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type FindAdmissionRow {
+  FindAdmissionRow(operation_id: String)
+}
+
+/// Runs the `find_admission` query
+/// defined in `./src/sessions/sandbox_operation/sql/find_admission.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn find_admission(
+  db: pog.Connection,
+  operation_id: String,
+  sandbox_name: String,
+  arg_3: String,
+  turn_id: String,
+  arg_5: Int,
+) -> Result(pog.Returned(FindAdmissionRow), pog.QueryError) {
+  let decoder = {
+    use operation_id <- decode.field(0, decode.string)
+    decode.success(FindAdmissionRow(operation_id:))
+  }
+
+  "select operation_id from sessions.sandbox_operation
+where operation_id = $1 and sandbox_name = $2 and action = $3::text
+  and turn_id = $4 and claim_number = $5;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(operation_id))
+  |> pog.parameter(pog.text(sandbox_name))
+  |> pog.parameter(pog.text(arg_3))
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.parameter(pog.int(arg_5))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `finish` query
+/// defined in `./src/sessions/sandbox_operation/sql/finish.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type FinishRow {
+  FinishRow(operation_id: String)
+}
+
+/// A late finish never looks up the current owner or clears any other operation.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn finish(
+  db: pog.Connection,
+  operation_id: String,
+) -> Result(pog.Returned(FinishRow), pog.QueryError) {
+  let decoder = {
+    use operation_id <- decode.field(0, decode.string)
+    decode.success(FinishRow(operation_id:))
+  }
+
+  "-- A late finish never looks up the current owner or clears any other operation.
+update sessions.sandbox_operation set finished_at = clock_timestamp()
+where operation_id = $1 and finished_at is null
+returning operation_id;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(operation_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Nothing of the launcher of a restored database is still on its way.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn finish_all(
+  db: pog.Connection,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Nothing of the launcher of a restored database is still on its way.
+update sessions.sandbox_operation set finished_at = clock_timestamp()
+where finished_at is null;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `lock_command` query
+/// defined in `./src/sessions/sandbox_operation/sql/lock_command.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type LockCommandRow {
+  LockCommandRow(operation_id: String)
+}
+
+/// Finish and withdrawal cannot close this command until the hub has recorded
+/// its own hold. If either won the race, the command no longer matches.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn lock_command(
+  db: pog.Connection,
+  operation_id: String,
+  sandbox_name: String,
+  turn_id: String,
+  claim_number: Int,
+) -> Result(pog.Returned(LockCommandRow), pog.QueryError) {
+  let decoder = {
+    use operation_id <- decode.field(0, decode.string)
+    decode.success(LockCommandRow(operation_id:))
+  }
+
+  "-- Finish and withdrawal cannot close this command until the hub has recorded
+-- its own hold. If either won the race, the command no longer matches.
+select operation_id from sessions.sandbox_operation
+where operation_id = $1 and sandbox_name = $2 and turn_id = $3
+  and claim_number = $4 and action = 'command' and finished_at is null
+for update;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(operation_id))
+  |> pog.parameter(pog.text(sandbox_name))
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.parameter(pog.int(claim_number))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `lock_named` query
+/// defined in `./src/sessions/sandbox_operation/sql/lock_named.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type LockNamedRow {
+  LockNamedRow(session_id: String)
+}
+
+/// The sessions of a sandbox name. Holding them, no message opens a turn there.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn lock_named(
+  db: pog.Connection,
+  sandbox_name: String,
+) -> Result(pog.Returned(LockNamedRow), pog.QueryError) {
+  let decoder = {
+    use session_id <- decode.field(0, decode.string)
+    decode.success(LockNamedRow(session_id:))
+  }
+
+  "-- The sessions of a sandbox name. Holding them, no message opens a turn there.
+select session_id from sessions.session where sandbox_name = $1 for update;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(sandbox_name))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `mark_removed` query
+/// defined in `./src/sessions/sandbox_operation/sql/mark_removed.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type MarkRemovedRow {
+  MarkRemovedRow(turn_id: String)
+}
+
+/// The sandbox of this turn alone is gone.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn mark_removed(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(pog.Returned(MarkRemovedRow), pog.QueryError) {
+  let decoder = {
+    use turn_id <- decode.field(0, decode.string)
+    decode.success(MarkRemovedRow(turn_id:))
+  }
+
+  "-- The sandbox of this turn alone is gone.
+update sessions.turn
+set sandbox_removed_at = clock_timestamp()
+where turn_id = $1 and sandbox_name = sessions.turn_sandbox(turn_id)
+  and state <> 'running' and sandbox_removed_at is null
+returning turn_id;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `named_in_use` query
+/// defined in `./src/sessions/sandbox_operation/sql/named_in_use.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type NamedInUseRow {
+  NamedInUseRow(turn_id: String)
+}
+
+/// A turn that still runs or waits in a session of this sandbox name, or an
+/// operation on the sandbox that has not ended.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn named_in_use(
+  db: pog.Connection,
+  s_andbox_name: String,
+) -> Result(pog.Returned(NamedInUseRow), pog.QueryError) {
+  let decoder = {
+    use turn_id <- decode.field(0, decode.string)
+    decode.success(NamedInUseRow(turn_id:))
+  }
+
+  "-- A turn that still runs or waits in a session of this sandbox name, or an
+-- operation on the sandbox that has not ended.
+select t.turn_id
+from sessions.turn t
+join sessions.session s on s.session_id = t.session_id
+where s.sandbox_name = $1 and t.state = 'running'
+union all
+select o.turn_id
+from sessions.sandbox_operation o
+where o.sandbox_name = $1 and o.finished_at is null
+limit 1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(s_andbox_name))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `personal_sandboxes` query
+/// defined in `./src/sessions/sandbox_operation/sql/personal_sandboxes.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type PersonalSandboxesRow {
+  PersonalSandboxesRow(sandbox_name: String)
+}
+
+/// The sandboxes that keep a disk: every one that a session names. ':turn' says
+/// that each turn gets a sandbox of its own, which is removed with its files.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn personal_sandboxes(
+  db: pog.Connection,
+) -> Result(pog.Returned(PersonalSandboxesRow), pog.QueryError) {
+  let decoder = {
+    use sandbox_name <- decode.field(0, decode.string)
+    decode.success(PersonalSandboxesRow(sandbox_name:))
+  }
+
+  "-- The sandboxes that keep a disk: every one that a session names. ':turn' says
+-- that each turn gets a sandbox of its own, which is removed with its files.
+select distinct sandbox_name
+from sessions.session
+where sandbox_name <> ':turn'
+order by sandbox_name;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Later turns of these sessions get sandboxes of their own.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn release_named(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Later turns of these sessions get sandboxes of their own.
+update sessions.session set sandbox_name = ':turn' where sandbox_name = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `unconfirmed_operation` query
+/// defined in `./src/sessions/sandbox_operation/sql/unconfirmed_operation.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type UnconfirmedOperationRow {
+  UnconfirmedOperationRow(unconfirmed: Int)
+}
+
+/// A launcher operation can outlive its worker and the turn itself.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn unconfirmed_operation(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(pog.Returned(UnconfirmedOperationRow), pog.QueryError) {
+  let decoder = {
+    use unconfirmed <- decode.field(0, decode.int)
+    decode.success(UnconfirmedOperationRow(unconfirmed:))
+  }
+
+  "-- A launcher operation can outlive its worker and the turn itself.
+select 1 as unconfirmed
+from sessions.sandbox_operation
+where turn_id = $1 and finished_at is null
+limit 1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `withdraw` query
+/// defined in `./src/sessions/sandbox_operation/sql/withdraw.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type WithdrawRow {
+  WithdrawRow(operation_id: String)
+}
+
+/// Closes an admission that the launcher did not hear about, or stores it closed,
+/// so that one that is still on its way finds its id spent. The lease, the claim
+/// and the state of the turn do not matter: nothing runs by this.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn withdraw(
+  db: pog.Connection,
+  arg_1: String,
+  arg_2: String,
+  t_urn_id: String,
+  t_session_id: String,
+  arg_5: Int,
+  arg_6: String,
+) -> Result(pog.Returned(WithdrawRow), pog.QueryError) {
+  let decoder = {
+    use operation_id <- decode.field(0, decode.string)
+    decode.success(WithdrawRow(operation_id:))
+  }
+
+  "-- Closes an admission that the launcher did not hear about, or stores it closed,
+-- so that one that is still on its way finds its id spent. The lease, the claim
+-- and the state of the turn do not matter: nothing runs by this.
+insert into sessions.sandbox_operation as stored
+  (operation_id, sandbox_name, turn_id, claim_number, action, finished_at)
+select $1, $6::text, t.turn_id, $5, $2::text, clock_timestamp()
+from sessions.turn t
+where t.turn_id = $3 and t.session_id = $4 and $6 <> ''
+  and $2 in ('command', 'start', 'stop', 'state')
+on conflict (operation_id) do update set finished_at = excluded.finished_at
+where stored.finished_at is null and stored.sandbox_name = excluded.sandbox_name
+  and stored.turn_id = excluded.turn_id and stored.action = excluded.action
+  and stored.claim_number = excluded.claim_number
+returning operation_id;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.parameter(pog.text(t_urn_id))
+  |> pog.parameter(pog.text(t_session_id))
+  |> pog.parameter(pog.int(arg_5))
+  |> pog.parameter(pog.text(arg_6))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

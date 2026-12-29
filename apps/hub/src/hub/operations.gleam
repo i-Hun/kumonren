@@ -1,0 +1,30 @@
+//// The routes of modules that name their own, for `hub/public_api`.
+
+import gleam/http.{type Method}
+import gleam/list
+import hub/account_api
+import hub/autonomy_waiting
+import hub/context.{type Context}
+import hub/setup/api as setup_api
+import hub/setup/updates
+import hub/sign_ins_api
+import hub/skill_curator_api
+import people.{type Person}
+import wisp.{type Request, type Response}
+
+pub fn all() -> List(
+  #(
+    Method,
+    List(String),
+    fn(Request, Context, Person, List(String)) -> Response,
+  ),
+) {
+  list.flatten([
+    account_api.chat_operations(),
+    autonomy_waiting.and_settings(),
+    skill_curator_api.operations(),
+    sign_ins_api.operations(),
+    setup_api.operations(),
+    updates.operations(),
+  ])
+}

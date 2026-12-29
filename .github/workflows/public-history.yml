@@ -1,0 +1,76 @@
+name: public history
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name != 'push' || !github.event.deleted
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.event.after }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check published commits
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.after }}
+          DELETED: ${{ github.event.deleted }}
+          FORCED: ${{ github.event.forced }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          die() { echo "public history: $*" >&2; exit 1; }
+          public_default() {
+            git --no-replace-objects rev-parse --verify --end-of-options \
+              "refs/remotes/origin/$DEFAULT_BRANCH^{commit}" 2>/dev/null
+          }
+          zero=0000000000000000000000000000000000000000
+          oid='^[0-9a-f]{40}$'
+          [[ "$HEAD_SHA" =~ $oid && "$BASE" =~ $oid ]] || die 'invalid event revisions'
+          if [[ "$EVENT" == push && "$DELETED" == true ]]; then
+            [[ "$HEAD_SHA" == "$zero" && "$BASE" != "$zero" ]] || die 'invalid deletion event'
+            echo 'Branch deletion publishes no commits.'
+            exit 0
+          fi
+          [[ "$HEAD_SHA" != "$zero" ]] || die 'missing commit to check'
+          case "$EVENT" in
+            pull_request)
+              [[ "$BASE" != "$zero" ]] || die 'missing pull request base'
+              trusted=$(public_default) || die 'missing public default branch'
+              args=(--pull-request --base "$BASE")
+              ;;
+            push)
+              [[ "$FORCED" != true ]] || die 'forced branch updates are not allowed'
+              if [[ "$BASE" != "$zero" ]]; then
+                if [[ "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" ]]; then
+                  trusted=$BASE
+                else
+                  trusted=$(public_default) || die 'missing public default branch'
+                fi
+                args=(--base "$BASE")
+              elif [[ "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" ]]; then
+                # The initial default branch commit is manually checked before publication.
+                trusted=$HEAD_SHA
+                args=(--full-history)
+              else
+                # A new branch has no previous tip; only the public default branch is trusted.
+                trusted=$(public_default) || die 'missing public default branch'
+                args=(--base "$trusted")
+              fi
+              ;;
+            *) die 'unsupported event' ;;
+          esac
+          scanner=$(mktemp "$RUNNER_TEMP/check-public-history.XXXXXXXX")
+          git --no-replace-objects cat-file blob "$trusted:scripts/check_public_history.py" >"$scanner" 2>/dev/null ||
+            die 'could not load the public history checker'
+          python3 "$scanner" "${args[@]}" --head "$HEAD_SHA"

@@ -1,0 +1,28 @@
+{
+  "disclosures": {
+    "spare": "Answered by {model} (spare model).",
+    "spareStep": "A step of this answer was made by {model} (spare model).",
+    "unanswered": "No answer to \"{question}\" came in time, so I went on with: {fallback}.",
+    "complete": "The plan was carried out: {done} of {calls} calls.",
+    "ended": "The plan ended after {done} of {calls} calls.",
+    "stopped": "The plan ended at call {call} of {calls}, {tool}: {reason}. No later call was made.",
+    "unknown": "nobody knows whether it was made",
+    "toolError": "the tool failed: {message}",
+    "toolSilent": "the tool failed, without a text",
+    "toolNeedsInput": "the tool needs input that we cannot give",
+    "hiddenError": "the tool failed. Its message is not shown: it is not what the tool is allowed to show",
+    "hiddenAnswer": "done. The answer is not shown: it is not what the tool is allowed to show",
+    "tooLarge": "done. The answer is not here: it has {bytes} bytes, the limit is {limit}",
+    "gatewayFailed": "not sent: the gateway failed",
+    "gatewayUnclear": "not sent: the gateway gave no clear answer",
+    "refused": "not sent: the hub refused it: {code}",
+    "rejected": "not done: the answer was HTTP {status} and no result. The server of this tool refused the call: a key that is missing or wrong, too many calls, or a block of this installation's address. Tell the person, so that whoever runs the installation can fix it",
+    "noAnswer": "there was no answer after {minutes} minutes",
+    "unchanged": "{place} was still {value} after {minutes} minutes",
+    "unchangedAnswer": "the answer was still {value} after {minutes} minutes",
+    "missing": "{place} is not there or no simple value. Expected {expected}",
+    "missingAnswer": "the answer is not there or no simple value. Expected {expected}",
+    "mismatch": "{place} is {value} and not {expected}",
+    "mismatchAnswer": "the answer is {value} and not {expected}"
+  }
+}

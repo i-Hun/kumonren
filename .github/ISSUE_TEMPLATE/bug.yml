@@ -1,0 +1,42 @@
+name: Bug report
+description: Something does not work as the guide says.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: This repository is public. Remove keys, tokens and personal data from everything you paste.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The release tag or the commit.
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: How it runs
+      options:
+        - Docker Compose
+        - kind
+        - Kubernetes with Helm
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      render: shell

@@ -1,0 +1,391 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # A new push cancels the run of the pull request. On main the running one finishes, or with
+  # frequent merges none would; GitHub keeps only the newest of the runs waiting behind it.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  rules:
+    runs-on: ubuntu-24.04
+    outputs:
+      projects: ${{ steps.select.outputs.projects }}
+      jobs: ${{ steps.select.outputs.jobs }}
+      erlang: ${{ steps.tools.outputs.erlang }}
+      elixir: ${{ steps.tools.outputs.elixir }}
+      gleam: ${{ steps.tools.outputs.gleam }}
+      node: ${{ steps.tools.outputs.node }}
+      pnpm: ${{ steps.tools.outputs.pnpm }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - run: python3 scripts/test_check_code.py
+      - run: python3 scripts/test_ci_select.py
+      - name: Check trace privacy and isolation offline
+        run: cd test/scenarios/compare_reports && python3 -B -m unittest test_traces
+      - name: Check kind upgrade probes offline
+        run: cd deploy/kind && python3 -B -m unittest test_upgrade_probe test_upgrade_smoke
+      - run: python3 scripts/test_tool_versions.py
+      - id: tools
+        run: python3 scripts/tool_versions.py
+      - run: python3 scripts/check_code.py
+      - run: python3 scripts/link_check.py
+      - id: select
+        env:
+          EVENT: ${{ github.event_name }}
+        run: python3 scripts/ci_select.py select
+
+  gleam:
+    needs: rules
+    # Runs on a change to a Gleam project, to one it depends on, or to a file its tests read.
+    # Shared and unknown files, and a push to main, run it too.
+    if: contains(fromJSON(needs.rules.outputs.jobs), 'gleam')
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        project: ${{ fromJSON(needs.rules.outputs.projects) }}
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s --health-retries 30
+    env:
+      DATABASE_URL: postgres://postgres:ci@127.0.0.1:5432/postgres
+    defaults:
+      run:
+        working-directory: ${{ matrix.project }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+        with:
+          otp-version: ${{ needs.rules.outputs.erlang }}
+          elixir-version: ${{ needs.rules.outputs.elixir }}
+          gleam-version: ${{ needs.rules.outputs.gleam }}
+          rebar3-version: "3"
+      - run: $GITHUB_WORKSPACE/scripts/migrate.sh
+      - run: gleam format --check src test
+      - uses: ./.github/actions/restore-packages
+        id: packages
+        with:
+          project: ${{ matrix.project }}
+      # Do not pass HEXPM_READ_API_KEY here. The Hex API allows 100 requests a minute
+      # from an address, but 500 to a key from all runners together, and a run without
+      # a cache needs about 1100. A project needs up to 60, the three images 128, so
+      # only the jobs that build images take the key.
+      - run: gleam deps download
+      # With these packages a later run trusts the lock file, so check it first.
+      # Save them before a build, which adds its own output to them.
+      - run: git diff --exit-code
+      - if: steps.packages.outputs.hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ matrix.project }}/build/packages
+          key: ${{ steps.packages.outputs.key }}
+      # The base tools are tested with the language servers of the sandbox image.
+      - if: matrix.project == 'packages/agent_loop'
+        run: npm ci --ignore-scripts --prefix "$GITHUB_WORKSPACE/deploy/sandbox/lsp"
+      - run: gleam build --warnings-as-errors
+      - run: gleam test
+      - name: SQL and its generated types agree
+        run: |
+          if [ -n "$(find src test -name '*.sql' -print -quit)" ]; then
+            gleam run -m squirrel check
+          else
+            echo "no SQL in this project"
+          fi
+      - name: The lock file is committed
+        run: git diff --exit-code
+
+  ui:
+    needs: rules
+    # Runs on a change to the web UI or to the API description.
+    # Shared and unknown files, and a push to main, run it too.
+    if: contains(fromJSON(needs.rules.outputs.jobs), 'ui')
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: kumonren-ui
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ needs.rules.outputs.node }}
+      - run: npm install --global "pnpm@$PNPM_VERSION"
+        env:
+          PNPM_VERSION: ${{ needs.rules.outputs.pnpm }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm typecheck
+      - run: pnpm api:check
+      - run: pnpm test
+      - run: pnpm build
+
+  ui-e2e:
+    needs: rules
+    # Runs on a change to what goes into the images of the hub, engine or launcher, to Compose or to the web UI.
+    # Shared and unknown files, and a push to main, run it too.
+    if: contains(fromJSON(needs.rules.outputs.jobs), 'ui-e2e')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ needs.rules.outputs.node }}
+      - run: npm install --global "pnpm@$PNPM_VERSION"
+        env:
+          PNPM_VERSION: ${{ needs.rules.outputs.pnpm }}
+      - uses: ./.github/actions/restore-packages
+        with:
+          project: apps/hub
+      - uses: ./.github/actions/restore-packages
+        with:
+          project: apps/engine
+      - uses: ./.github/actions/restore-packages
+        with:
+          project: apps/launcher
+      - run: deploy/compose/up.sh
+        env:
+          HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
+      - run: pnpm install --frozen-lockfile
+        working-directory: kumonren-ui
+      - run: pnpm exec playwright install --with-deps chromium
+        working-directory: kumonren-ui
+      - run: pnpm e2e
+        working-directory: kumonren-ui
+        env:
+          E2E_BASE_URL: http://127.0.0.1:4000
+      - if: failure()
+        run: docker compose --project-directory deploy/compose logs hub
+
+  compose:
+    needs: rules
+    # Runs on a change to what goes into the images of the hub, engine or launcher, or to Compose.
+    # Shared and unknown files, and a push to main, run it too.
+    if: contains(fromJSON(needs.rules.outputs.jobs), 'compose')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/restore-packages
+        with:
+          project: apps/hub
+      - uses: ./.github/actions/restore-packages
+        with:
+          project: apps/engine
+      - uses: ./.github/actions/restore-packages
+        with:
+          project: apps/launcher
+      # up.sh and smoke.sh, as the install guide says.
+      - run: python3 scripts/guide.py compose
+        env:
+          HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
+      - run: deploy/compose/takeover-smoke.sh
+      - run: deploy/compose/sandbox-smoke.sh
+      - run: deploy/compose/web.sh on && deploy/compose/web.sh off
+      - run: deploy/compose/models-smoke.sh
+      # The last one: it destroys the installation and restores it.
+      - run: deploy/compose/restore-drill.sh
+      - if: failure()
+        run: |
+          docker compose --project-directory deploy/compose logs
+          docker ps --all
+          for name in $(docker ps --all --format '{{.Names}}' | grep smoke-); do
+            echo "== $name" && docker logs --tail 50 "$name"
+          done
+
+  scenario:
+    needs: rules
+    # Runs on a change to the hub or engine, to Compose or to this scenario.
+    # Shared and unknown files, and a push to main, run it too.
+    if: contains(fromJSON(needs.rules.outputs.jobs), 'scenario')
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: ${{ github.run_id }}
+        ports: ["5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/restore-packages
+        with:
+          project: apps/hub
+      - uses: ./.github/actions/restore-packages
+        with:
+          project: apps/engine
+      - uses: ./.github/actions/restore-packages
+        with:
+          project: apps/launcher
+      - run: python3 test/scenarios/compare_reports/run.py
+        env:
+          HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
+      - run: python3 test/scenarios/load/run.py --self-check
+      - run: python3 test/scenarios/load/run.py --profile short
+        timeout-minutes: 25
+        env:
+          HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+        with:
+          otp-version: ${{ needs.rules.outputs.erlang }}
+          elixir-version: ${{ needs.rules.outputs.elixir }}
+          gleam-version: ${{ needs.rules.outputs.gleam }}
+          rebar3-version: "3"
+      - name: Deliver live text to browsers on a second hub, including a missed notification
+        timeout-minutes: 15
+        env:
+          DATABASE_URL: postgres://postgres:${{ github.run_id }}@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
+        run: |
+          scripts/migrate.sh
+          (cd apps/hub && gleam export erlang-shipment)
+          (cd apps/engine && gleam export erlang-shipment)
+          python3 -m venv "$RUNNER_TEMP/readers"
+          source "$RUNNER_TEMP/readers/bin/activate"
+          python -m pip install playwright==1.66.1
+          python -m playwright install --with-deps chromium --only-shell
+          python test/scenarios/turn_signals/copies.py --disposable
+
+  sign-in:
+    needs: rules
+    # Runs on a change to the hub, to Compose, to the chart or to this scenario.
+    # Shared and unknown files, and a push to main, run it too.
+    if: contains(fromJSON(needs.rules.outputs.jobs), 'sign-in')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/restore-packages
+        with:
+          project: apps/hub
+      - run: python3 test/scenarios/sign_in/run.py
+        env:
+          HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
+
+  mcp-hub:
+    needs: rules
+    # Runs on a change to the hub or engine, to Compose or to this scenario.
+    # Shared and unknown files, and a push to main, run it too.
+    if: contains(fromJSON(needs.rules.outputs.jobs), 'mcp-hub')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/restore-packages
+        with:
+          project: apps/hub
+      - run: python3 test/scenarios/mcp_hub/run.py
+        env:
+          HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
+      - run: python3 test/scenarios/mcp_hub/web.py
+        env:
+          HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
+
+  queue-nodes:
+    needs: rules
+    # Runs on a change to packages/jobs, to one it depends on, or to this scenario.
+    # Shared and unknown files, and a push to main, run it too.
+    if: contains(fromJSON(needs.rules.outputs.jobs), 'queue-nodes')
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s --health-retries 30
+    env:
+      DATABASE_URL: postgres://postgres:ci@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+        with:
+          otp-version: ${{ needs.rules.outputs.erlang }}
+          elixir-version: ${{ needs.rules.outputs.elixir }}
+          gleam-version: ${{ needs.rules.outputs.gleam }}
+          rebar3-version: "3"
+      - run: scripts/migrate.sh
+      - uses: ./.github/actions/restore-packages
+        with:
+          project: packages/jobs
+      - run: python3 test/scenarios/queue_nodes/run.py
+
+  kind:
+    # Almost half of the machine time of a run, so it starts last and only when no other job failed.
+    needs: [rules, gleam, ui, ui-e2e, compose, scenario, sign-in, mcp-hub, queue-nodes]
+    # Runs on a change to what goes into the images of the hub, engine or launcher, to the deployment to Kubernetes
+    # or to the sign-in scenario. Shared and unknown files, and a push to main, run it too.
+    # Without !failure() and !cancelled() a job that was not selected would skip this one.
+    if: ${{ !failure() && !cancelled() && contains(fromJSON(needs.rules.outputs.jobs), 'kind') }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        kubernetes: ["1.32.1"]
+    env:
+      KUBERNETES: ${{ matrix.kubernetes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: helm lint --strict deploy/helm/kumonren
+      - uses: ./.github/actions/restore-packages
+        with:
+          project: apps/hub
+      - uses: ./.github/actions/restore-packages
+        with:
+          project: apps/engine
+      - uses: ./.github/actions/restore-packages
+        with:
+          project: apps/launcher
+      - run: deploy/kind/up.sh
+        env:
+          HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
+      - run: deploy/kind/smoke.sh
+      - run: python3 test/scenarios/sign_in/kind.py
+      # Reapply this checkout: the public source has no previous release baseline.
+      - name: Upgrade the installed checkout and verify its data
+        run: deploy/kind/upgrade-smoke.sh
+      # All checks a second time take about half an hour, so only main repeats them.
+      - name: An upgraded release passes all checks again
+        if: github.event_name != 'pull_request'
+        run: deploy/kind/smoke.sh
+      - name: A backup restores a destroyed installation
+        run: deploy/kind/restore-drill.sh
+      - name: The commands of the install guide install it
+        run: deploy/kind/guide.sh
+        env:
+          HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
+      - if: failure()
+        run: |
+          kubectl --context kind-kumonren --namespace kumonren describe pods
+          kubectl --context kind-kumonren --namespace kumonren logs --prefix --tail 100 -l app.kubernetes.io/instance=kumonren
+          kubectl --context kind-kumonren --namespace guide describe pods || true
+          kubectl --context kind-kumonren --namespace guide logs --prefix --tail 100 -l app.kubernetes.io/instance=kumonren || true
+
+  ci:
+    needs: [rules, gleam, ui, ui-e2e, compose, scenario, sign-in, mcp-hub, queue-nodes, kind]
+    # Not always(): that job would still wait for a runner in a cancelled run, and the run of the
+    # newer push waits behind it.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 scripts/ci_select.py verdict
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          JOBS: ${{ needs.rules.outputs.jobs }}

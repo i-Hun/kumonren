@@ -1,0 +1,19 @@
+name: Feature request
+description: Something Kumonren should be able to do.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: This repository is public. Leave out anything private about your company.
+  - type: textarea
+    id: need
+    attributes:
+      label: What you need to do
+      description: Who it is for and what they cannot do today.
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: What you would check to call it done.

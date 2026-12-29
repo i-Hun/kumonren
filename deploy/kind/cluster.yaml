@@ -1,0 +1,10 @@
+# The throwaway cluster of up.sh. A pod cannot limit its own number of processes,
+# so the kubelet does it for every pod, as an installation has to do.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+    kubeadmConfigPatches:
+      - |
+        kind: KubeletConfiguration
+        podPidsLimit: 512

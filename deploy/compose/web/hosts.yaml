@@ -1,0 +1,7 @@
+# Every host with a public address. For a list of hosts instead:
+# action: enforce, and allowed_domains: [example.com, "*.example.org"].
+version: v1
+services: []
+default:
+  project: web
+  action: open

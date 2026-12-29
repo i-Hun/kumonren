@@ -1,0 +1,124 @@
+//// The environment of a personal installation: what its person stored in the
+//// web UI stands over it. `hub/config` alone reads the environment itself.
+
+import gleam/dict.{type Dict}
+import gleam/erlang/process
+import gleam/option.{type Option, Some}
+import gleam/result
+import gleam/string
+import hub/config.{type Config, type ConfigError}
+import hub/setup_vault
+import installation
+import pog
+import storage
+import wisp
+
+type Get =
+  fn(String) -> Option(String)
+
+/// Settings are kept only for the one local person, without company sign-in.
+pub fn enabled(get: Get) -> Bool {
+  get("KUMONREN_MODEL_SETUP") == Some("ui")
+  && option.unwrap(get("KUMONREN_OIDC_ISSUER"), "") == ""
+}
+
+pub fn over(values: Dict(String, String), get: Get) -> Get {
+  fn(name) {
+    case dict.get(values, name) {
+      Ok(value) -> Some(value)
+      Error(Nil) -> get(name)
+    }
+  }
+}
+
+/// The settings of the hub at its start. With stored values that cannot be
+/// used it starts with the environment alone and logs why.
+pub fn load() -> Result(Config, ConfigError) {
+  use get <- config.command_setting
+  case enabled(get), get("DATABASE_URL") {
+    True, Some(url) -> load_stored(get, url)
+    _, _ -> config.read(get)
+  }
+}
+
+/// After a restart of the computer the database may come up after the hub.
+const attempts = 30
+
+fn load_stored(get: Get, url: String) -> Result(Config, ConfigError) {
+  case connect(url) {
+    Error(Unreached) -> without(get, "the database is not reached")
+    Ok(#(database, stop)) -> {
+      let outcome = case setup_vault.seals(get) {
+        Error(setup_vault.NoVault) ->
+          without(get, "KUMONREN_MCP_SECRET opens no vault")
+        Ok(seals) -> apply(get, database, seals, attempts)
+      }
+      stop()
+      outcome
+    }
+  }
+}
+
+fn apply(
+  get: Get,
+  database: pog.Connection,
+  seals: installation.Seals,
+  left: Int,
+) -> Result(Config, ConfigError) {
+  case installation.load(database, seals) {
+    Error(installation.Unavailable) if left > 1 -> {
+      process.sleep(1000)
+      apply(get, database, seals, left - 1)
+    }
+    Error(installation.NotOpened) ->
+      without(get, "another secret sealed them, or a row was changed")
+    Error(installation.Unavailable)
+    | Error(installation.Broken(_))
+    | Error(installation.NotSealed)
+    | Error(installation.NotAllowed(_)) -> without(get, "they are not read")
+    Ok(stored) ->
+      use_stored(get, stored.values, fn() {
+        case installation.mark_applied(database, stored.revision) {
+          Ok(Nil) -> Nil
+          Error(failure) ->
+            wisp.log_error(
+              "stored settings: not marked applied: " <> string.inspect(failure),
+            )
+        }
+      })
+  }
+}
+
+/// Uses a stored revision only if all its settings work with the environment.
+pub fn use_stored(
+  get: Get,
+  values: Dict(String, String),
+  mark_applied: fn() -> Nil,
+) -> Result(Config, ConfigError) {
+  case config.read(over(values, get)) {
+    Error(error) -> without(get, config.describe(error))
+    Ok(found) -> {
+      mark_applied()
+      Ok(found)
+    }
+  }
+}
+
+fn without(get: Get, why: String) -> Result(Config, ConfigError) {
+  wisp.log_error("stored settings are not used: " <> why)
+  config.read(get)
+}
+
+type Unreached {
+  Unreached
+}
+
+/// One connection for the start, closed again.
+fn connect(url: String) -> Result(#(pog.Connection, fn() -> Nil), Unreached) {
+  let name = process.new_name("setup_database")
+  use pool <- result.try(
+    storage.pool(name, url, 1) |> result.replace_error(Unreached),
+  )
+  use started <- result.map(pog.start(pool) |> result.replace_error(Unreached))
+  #(started.data, fn() { process.send_exit(started.pid) })
+}

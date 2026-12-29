@@ -1,0 +1,180 @@
+import gleam/option.{None, Some}
+import pog
+import storage
+import task_assignments
+import task_threads.{type Run, Run}
+import tasks
+import tasks/database
+
+fn started(db: pog.Connection) -> Run {
+  let store = tasks.postgres(db)
+  let board = database.fresh("team")
+  let task = database.fresh("part")
+  let assert Ok(tasks.Applied) =
+    tasks.create(
+      store,
+      board,
+      task,
+      "Part",
+      "Work",
+      task_assignments.no_review,
+      [],
+      Some("agent"),
+    )
+  let assert Ok(lease) =
+    tasks.claim(
+      store,
+      board,
+      task,
+      "agent/ann",
+      database.fresh("key"),
+      60,
+      Some("agent"),
+    )
+  let run =
+    Run(
+      board,
+      task,
+      lease.claim_no,
+      database.fresh("session"),
+      database.fresh("turn"),
+      "ann",
+    )
+  let assert Ok(True) =
+    storage.transaction(db, tasks.failure, task_threads.bind(_, run))
+  run
+}
+
+fn resume(
+  db: pog.Connection,
+  previous: Run,
+  next: String,
+) -> Result(Run, tasks.Refusal) {
+  use tx <- storage.transaction(db, tasks.failure)
+  task_threads.resume(tx, previous, next, 60, [])
+}
+
+pub fn a_released_part_can_finish_only_from_its_new_turn_test() -> Nil {
+  use db <- database.with_db
+  let store = tasks.postgres(db)
+  let first = started(db)
+  let Run(board, task, claim, _, _, _) = first
+  let assert Ok(tasks.Applied) = tasks.release(store, board, task, claim)
+  let next = database.fresh("turn")
+  let assert Ok(run) = resume(db, first, next)
+  assert run == Run(..first, claim_no: claim + 1, turn_id: next)
+  assert task_threads.active(db, first.turn_id) == Ok([])
+  assert task_threads.active(db, next) == Ok([run])
+  assert tasks.release(store, board, task, claim) == Ok(tasks.Repeated)
+  assert task_threads.finish(store, first, run.claim_no, "Late", "Late")
+    == Error(tasks.NotAllowed)
+  assert task_threads.current(db, board, task) == Ok(Some(run))
+  let origin = Run(..first, turn_id: next)
+  assert task_threads.finish(store, origin, run.claim_no, "Done", "Done")
+    == Ok(tasks.Applied)
+  assert database.status(store, board, task) == tasks.Done
+}
+
+pub fn a_slow_settler_cannot_release_a_continuation_test() -> Nil {
+  use db <- database.with_db
+  let store = tasks.postgres(db)
+  let first = started(db)
+  let Run(board, task, claim, _, _, _) = first
+  let next = database.fresh("turn")
+  let assert [Ok(_), Ok(_)] =
+    database.at_once([
+      fn() { tasks.release(store, board, task, claim) },
+      fn() {
+        case resume(db, first, next) {
+          Ok(_) -> Ok(tasks.Applied)
+          Error(reason) -> Error(reason)
+        }
+      },
+    ])
+  let assert Ok(Some(now)) = task_threads.current(db, board, task)
+  assert now.turn_id == next && now.claim_no == claim + 1
+  assert resume(db, first, database.fresh("stale")) == Error(tasks.StaleClaim)
+  assert task_threads.current(db, board, task) == Ok(Some(now))
+  database.expire(db, task)
+  let last = database.fresh("last")
+  let assert Ok(final) = resume(db, Run(..first, turn_id: next), last)
+  assert task_threads.finish(
+      store,
+      Run(..first, turn_id: last),
+      final.claim_no,
+      "Done",
+      "Done",
+    )
+    == Ok(tasks.Applied)
+}
+
+pub fn a_cancelled_or_reassigned_card_stays_with_the_board_test() -> Nil {
+  use db <- database.with_db
+  let store = tasks.postgres(db)
+  let first = started(db)
+  let Run(board, task, claim, _, _, _) = first
+  let assert Ok(_) = tasks.release(store, board, task, claim)
+  let assign = fn(seen, to) {
+    database.assign(store, board, task, seen, to, task_assignments.no_review)
+  }
+  let assert Ok(_) = assign(0, None)
+  let assert Ok(_) = assign(1, Some("agent"))
+  assert resume(db, first, database.fresh("turn")) == Error(tasks.NotAllowed)
+  assert database.status(store, board, task) == tasks.Ready
+  let cancelled = started(db)
+  let assert Ok(_) = tasks.cancel(store, cancelled.board, cancelled.task)
+  assert resume(db, cancelled, database.fresh("turn"))
+    == Error(tasks.NotAllowed)
+  assert database.status(store, cancelled.board, cancelled.task)
+    == tasks.Cancelled
+}
+
+pub fn recovery_of_an_expired_attempt_cannot_take_the_resumed_lease_test() -> Nil {
+  use db <- database.with_db
+  let first = started(db)
+  let store = tasks.postgres(db)
+  let Run(board, task, previous, _, _, _) = first
+  database.expire(db, task)
+  let assert Ok(next) = resume(db, first, database.fresh("next"))
+  database.expire(db, task)
+  let recover = fn(claim) {
+    task_threads.recover(
+      store,
+      board,
+      task,
+      "agent/ann/1",
+      claim,
+      60,
+      Some("agent"),
+    )
+  }
+  assert recover(previous) == Error(tasks.StaleClaim)
+  let assert Ok(tasks.Lease(current, _)) = recover(next.claim_no)
+  assert current == next.claim_no + 1
+  let assert Ok(tasks.Lease(replayed, _)) = recover(next.claim_no)
+  assert replayed == current
+  let origin = Run(..first, turn_id: next.turn_id)
+  assert task_threads.finish(store, origin, current, "Current", "Current")
+    == Ok(tasks.Applied)
+}
+
+pub fn an_intervening_claim_from_the_same_person_breaks_the_chain_test() -> Nil {
+  use db <- database.with_db
+  let store = tasks.postgres(db)
+  let first = started(db)
+  let Run(board, task, claim, _, _, _) = first
+  let assert Ok(_) = tasks.release(store, board, task, claim)
+  let assert Ok(lease) =
+    tasks.claim(
+      store,
+      board,
+      task,
+      "agent/ann/1",
+      database.fresh("unrelated"),
+      60,
+      Some("agent"),
+    )
+  assert resume(db, first, database.fresh("turn")) == Error(tasks.NotAllowed)
+  assert database.get(store, board, task).claim_no == lease.claim_no
+  assert database.status(store, board, task) == tasks.Running
+}

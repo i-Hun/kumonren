@@ -1,0 +1,1 @@
+delete from mattermost.restored;

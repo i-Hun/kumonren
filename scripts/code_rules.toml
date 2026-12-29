@@ -1,0 +1,46 @@
+# Limits enforced by scripts/check_code.py. Changing this file is a decision of
+# the owner, never a side effect of a feature.
+
+max_lines = 400
+
+# Files that the owner allowed to be longer, mostly the public files, which
+# declare all that other packages may use.
+[long_files]
+"packages/agent_loop/src/agent_loop.gleam" = 600
+"packages/ffi/src/ffi.gleam" = 600
+"packages/history/src/history.gleam" = 600
+"packages/history/src/history/domain.gleam" = 600
+"packages/mattermost/src/mattermost.gleam" = 600
+"packages/mcp_hub/src/mcp_hub.gleam" = 600
+"packages/models/src/models.gleam" = 600
+"packages/people/src/people.gleam" = 600
+"packages/registry/src/registry.gleam" = 600
+"packages/rights/src/rights.gleam" = 600
+"packages/sessions/src/sessions.gleam" = 600
+"packages/sessions/src/sessions/domain.gleam" = 600
+"packages/skill_hub/src/skill_hub.gleam" = 600
+"packages/tasks/src/tasks.gleam" = 600
+"packages/usage/src/usage/domain.gleam" = 600
+
+# Foreign source files: { path = "reason" }. Empty on purpose.
+[foreign_code]
+
+# The only package that may contain `@external` and Elixir files: bridges to
+# packages, never logic. The limit counts all its Elixir files together.
+[ffi]
+package = "packages/ffi"
+max_elixir_lines = 300
+
+# Word limits keep the documentation short. A document without one is refused.
+[documentation]
+"AGENTS.md" = 700
+"README.md" = 500
+"DESIGN.md" = 1000
+"docs/ARCHITECTURE.md" = 1600
+"docs/CODE.md" = 1200
+"docs/BACKUP.md" = 750
+"test/scenarios/dependency_rehearsal/README.md" = 500
+"docs/guide/*.md" = 1300
+"CONTRIBUTING.md" = 500
+"SECURITY.md" = 250
+".github/pull_request_template.md" = 150

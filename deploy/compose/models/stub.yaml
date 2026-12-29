@@ -1,0 +1,5 @@
+# For models-smoke.sh: the stand-in provider stands where a provider outside
+# does, on the way out of LiteLLM.
+services:
+  provider:
+    networks: [default, providers]

@@ -1,0 +1,20 @@
+{
+  "extends": "./.nuxt/tsconfig.app.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "noEmit": true
+  },
+  "include": [
+    ".nuxt/nuxt.d.ts",
+    ".nuxt/nuxt.node.d.ts",
+    ".nuxt/imports.d.ts",
+    ".nuxt/types/**/*.d.ts",
+    "tests/**/*.ts",
+    "e2e/**/*.ts",
+    "site/e2e/**/*.ts",
+    "site/screens/**/*.ts",
+    "modules/**/*.ts",
+    "vitest.config.ts"
+  ],
+  "exclude": []
+}

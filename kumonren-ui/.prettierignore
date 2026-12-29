@@ -1,0 +1,9 @@
+.nuxt
+.output
+.data
+node_modules
+pnpm-lock.yaml
+test-results
+playwright-report
+# Generated from docs/openapi.json; `pnpm api:check` compares it.
+app/types/api.d.ts

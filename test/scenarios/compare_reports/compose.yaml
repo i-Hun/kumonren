@@ -1,0 +1,19 @@
+# Laid over deploy/compose/compose.yaml by run.py: the frozen pair instead of the
+# smoke reports, a stand-in provider that the scenario scripts over HTTP, and
+# ports that do not collide with a running Kumonren. Paths are relative to
+# deploy/compose.
+services:
+  hub:
+    environment:
+      KUMONREN_REPORT_A: /pair/atlas-a.json
+      KUMONREN_REPORT_B: /pair/atlas-b.json
+    volumes:
+      - ../../test/fixtures/compare_reports/atlas-a.json:/pair/atlas-a.json:ro
+      - ../../test/fixtures/compare_reports/atlas-b.json:/pair/atlas-b.json:ro
+    ports: !override
+      - "127.0.0.1:${SCENARIO_HUB_PORT:?run run.py}:4000"
+  provider:
+    volumes: !override
+      - ${SCENARIO_MAPPINGS:?run run.py}:/home/wiremock/mappings:ro
+    ports:
+      - "127.0.0.1:${SCENARIO_PROVIDER_PORT:?run run.py}:8080"

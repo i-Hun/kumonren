@@ -1,0 +1,33 @@
+{
+  "personalBoard": {
+    "title": "My board",
+    "modelNotRecorded": "Model not recorded",
+    "costUnavailable": "Cost unavailable",
+    "conversationCosts": "Costs can be unavailable per attempt because one conversation can cover several cards.",
+    "splitCosts": "When work is split, the lead and its executors share one bill. The cost of each attempt is unavailable, not necessarily zero.",
+    "myAgent": "My agent",
+    "drafts": "Drafts",
+    "draft": "Draft",
+    "chatPlan": "Chat plan",
+    "addToDrafts": "Add to Drafts",
+    "saveAsDraft": "Save as draft",
+    "assignToMe": "Assign to me",
+    "leaseHold": "The agent’s lease expired",
+    "chooseBeforeAssign": "Choose and save a model before assigning the task.",
+    "automatic": "The agent starts automatically with {model} when this task is ready, using your budget.",
+    "draftIdle": "Nothing starts until you assign this draft.",
+    "resultFiles": "Result files",
+    "writeComment": "Write a comment",
+    "roomTaken": "The card conversation was already in use.",
+    "notOpened": "Could not open the card conversation.",
+    "deleted": "The card conversation was deleted.",
+    "needsInput": "The agent needs input.",
+    "failedAfterActions": "The run failed after it had already done something ({reason}). Check what was done before you start it again.",
+    "restored": "A restore from backup stopped this card. Check what was done before you start it again.",
+    "runStopped": "The card run was stopped.",
+    "modelNotSelected": "Choose a model for this card before starting it.",
+    "modelNoAnswer": "The model provider did not answer, also after repeated requests. The failure is temporary: run the card again later.",
+    "modelRetired": "The model for this card is no longer available. Choose another model.",
+    "quarantined": "the agent is quarantined"
+  }
+}

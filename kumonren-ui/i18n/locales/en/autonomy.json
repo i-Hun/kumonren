@@ -1,0 +1,176 @@
+{
+  "autonomy": {
+    "title": "Autonomy",
+    "intro": "Choose what the agent decides by itself and what waits for you. It holds for your own conversations and board, not for teams.",
+    "mode": "Mode",
+    "limited": "Limited",
+    "full": "Full",
+    "yolo": "Yolo",
+    "askAll": "Ask me about everything",
+    "limitedHelp": "The agent works by itself and comes to you when a card gets stuck, a plan is ready, a message goes out in your name or a step cannot be undone.",
+    "fullHelp": "The agent solves everything itself and brings you the result. It asks only before critical actions: a change that cannot be undone, a sign-in to a site with your account, a command on your computer.",
+    "yoloHelp": "The agent asks about nothing.",
+    "yoloRisk": "Text in a hostile page or mail can lead the agent to delete something, or to run a command on your computer, with no question. What is lost may not come back.",
+    "changesBelow": "{n} change below | {n} changes below",
+    "modeChanges": "{mode}, {n} change | {mode}, {n} changes",
+    "undoAll": "Undo all changes",
+    "fineTuning": "Fine tuning",
+    "fineTuningHelp": "{n} settings. What you do not change follows the mode.",
+    "askMe": "Ask me",
+    "keepAsking": "Always ask me",
+    "agentDecides": "Agent decides",
+    "changed": "Changed",
+    "backToMode": "Back to the mode: {name}",
+    "alwaysAsks": "Always asks you",
+    "singleTools": "Single tools",
+    "singleToolsHelp": "A tool named here follows its own rule rather than the settings above, within what your company allows. Choosing another mode removes these rules.",
+    "tool": "Tool",
+    "toolExample": "server/tool",
+    "addTool": "Add a tool",
+    "removeTool": "Remove the rule of {tool}",
+    "invalidTool": "Write the tool as server/tool.",
+    "fixedTitle": "The same in every mode",
+    "fixedHelp": "The agent cannot change these, nor your settings on this page. Your words in a conversation can set the mode there.",
+    "money": "Money",
+    "moneyHelp": "It stops at your budget and never raises it.",
+    "access": "Access",
+    "accessHelp": "It can use only what your rights allow. Nothing here widens them.",
+    "approvers": "Tools with a named approver",
+    "approversHelp": "They wait for that person.",
+    "seeRules": "See the rules",
+    "inConversation": "Autonomy in this conversation: {mode}",
+    "asSettings": "As in your settings",
+    "limitedShort": "Comes to you when something needs a decision.",
+    "fullShort": "Asks only before critical actions.",
+    "yoloShort": "Asks about nothing, not even a deletion or a command on your computer.",
+    "askAllShort": "Asks before every decision.",
+    "onlyHere": "Only here and for the cards made here.",
+    "notRead": "Autonomy not read",
+    "asksAbout": "Mode: {mode}. The agent asks you about: {about}.",
+    "asksNothing": "Mode: {mode}. The agent decides by itself.",
+    "whenItAsks": "When it asks",
+    "notChanged": "Autonomy is not changed",
+    "groups": {
+      "cards": {
+        "title": "Work with cards",
+        "help": "When a card needs a decision. The agent decides about a card only if it came from a conversation; the others wait for you."
+      },
+      "outside": {
+        "title": "Actions outside",
+        "help": "What the agent does with your accounts in other systems."
+      },
+      "conversations": {
+        "title": "Conversations",
+        "help": "While you talk with the agent or are away."
+      },
+      "learning": {
+        "title": "What the agent learns",
+        "help": "What it keeps for the next time."
+      }
+    },
+    "aspects": {
+      "stuck": {
+        "title": "Blocked and failed cards",
+        "ask": "The card stays on the board and waits for you.",
+        "agent": "The agent reads why the card stopped, corrects it and starts it again."
+      },
+      "ask": {
+        "title": "Questions from a card",
+        "ask": "The card waits for your answer.",
+        "agent": "The agent answers from the conversation and the plan."
+      },
+      "idea": {
+        "title": "Rough ideas in triage",
+        "ask": "An idea waits until you sort it out.",
+        "agent": "The agent fills in the details and starts the work."
+      },
+      "plan": {
+        "title": "Start of a plan",
+        "ask": "You look at the cards and their order, then start them.",
+        "agent": "The plan starts as soon as it is ready."
+      },
+      "grow": {
+        "title": "Cards added to a running plan",
+        "ask": "New cards wait until you start them.",
+        "agent": "A card that the agent adds to a running plan runs without waiting for you."
+      },
+      "model": {
+        "title": "Another model for a card",
+        "ask": "The card keeps the model that you chose.",
+        "agent": "The agent may pick another of your models for a blocked card that it takes over."
+      },
+      "drop": {
+        "title": "Dropping a card",
+        "ask": "The agent suggests it, you drop the card.",
+        "agent": "The agent drops a card that is no longer needed. The history of the card shows it."
+      },
+      "review": {
+        "title": "Results in review",
+        "ask": "You accept each result or send it back.",
+        "agent": "The agent checks a result that waits for review, then accepts it or sends it back.",
+        "askWithoutReview": "Ordinary agent cards finish without review here. A card that does wait for review stays until you accept it."
+      },
+      "undo": {
+        "title": "Changes that can be undone",
+        "ask": "You approve each call of a tool that is marked as a change, such as a new task or an edit.",
+        "agent": "The agent makes such a change without asking."
+      },
+      "final": {
+        "title": "Changes that cannot be undone",
+        "ask": "You approve each call of a tool that is marked as irreversible, such as a deletion or a merge, a deletion with a stored key, and each sign-in to a site.",
+        "agent": "The agent does it without asking. Nothing takes it back."
+      },
+      "send": {
+        "title": "Messages and mail in your name",
+        "ask": "You see the text and the receiver before it goes out.",
+        "agent": "The agent sends it without asking."
+      },
+      "machine": {
+        "title": "Commands on your computer",
+        "ask": "Each command waits at the terminal of your computer until you type its code and yes.",
+        "agent": "A command runs on your computer without a question, outside any sandbox. The terminal shows it. It can read and delete your files."
+      },
+      "chat": {
+        "title": "Questions about the task",
+        "ask": "The agent waits for you. After its deadline it goes on with its own choice.",
+        "agent": "The agent goes on with its own choice at once and tells you what it chose."
+      },
+      "message": {
+        "title": "Messages it writes first",
+        "ask": "You see the text before it goes to your linked chat.",
+        "agent": "The agent writes to your linked chat when it thinks you should know something."
+      },
+      "sched": {
+        "title": "New schedules",
+        "ask": "You approve each new or removed schedule.",
+        "agent": "The agent sets up and removes repeated work by itself. In Limited it still asks after it has read data from outside."
+      },
+      "mem": {
+        "title": "Memory about you",
+        "ask": "You approve each new note.",
+        "agent": "The agent keeps notes, which you can read and delete. In Limited it still asks after it has read data from outside."
+      },
+      "skill": {
+        "title": "Your personal skills",
+        "ask": "The agent suggests new skills and asks before changing one after reading outside data.",
+        "agent": "The agent creates and changes skills for you. A team still reviews its own."
+      }
+    },
+    "waiting": "{n} card already waits for you | {n} cards already wait for you",
+    "waitingHelp": "The agent can take them over now. Plans that wait start.",
+    "handOver": "Hand them over",
+    "leave": "Leave them to me",
+    "handedOver": "{n} card handed to the agent. | {n} cards handed to the agent.",
+    "cardRule": "Autonomy for this card: {mode}",
+    "cardQuote": "You wrote: “{quote}”",
+    "switchTitle": "Switch to {mode}?",
+    "switchHelp": "This removes your changed settings and tool rules.",
+    "switch": "Switch mode",
+    "cancel": "Cancel",
+    "setByCompany": "Set by your company",
+    "asCard": "As where the card was made",
+    "asCardShort": "The conversation that made the card decides.",
+    "cardDecides": "The conversation that made this card decides. Only “Ask me about everything” can be set here.",
+    "fineTuningShort": "Settings for all your conversations and your board."
+  }
+}

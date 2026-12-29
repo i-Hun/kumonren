@@ -1,0 +1,80 @@
+//// The marks of a chain on a real PostgreSQL. `DATABASE_URL` must point at a
+//// disposable database with every migration applied.
+
+import envoy
+import gleam/dict
+import gleam/erlang/process
+import gleam/int
+import gleam/option.{None}
+import model_routes
+import models/domain
+import models/input
+import models/ports
+import pog
+import storage
+
+fn with_db(run: fn(pog.Connection) -> Nil) -> Nil {
+  let assert Ok(url) = envoy.get("DATABASE_URL")
+  let assert Ok(config) =
+    storage.pool(process.new_name("models_route_test_pool"), url, 1)
+  let assert Ok(started) = pog.start(config)
+  run(started.data)
+}
+
+pub fn a_skip_or_a_refused_send_marks_a_request_as_touched_test() -> Nil {
+  use db <- with_db
+  let id = "touched-" <> int.to_string(int.random(1_000_000_000))
+  let sends = model_routes.send_ids(id, 0)
+  let assert Ok(False) = model_routes.touched(db, id, sends)
+
+  let assert Ok(_) =
+    model_routes.record_skip(db, model_routes.skip(id, "a", 0, "quota", ""))
+  let assert Ok(True) = model_routes.touched(db, id, [])
+
+  let other = id <> "-other"
+  let assert [send, ..] = model_routes.send_ids(other, 1)
+  let #(observed, _) = model_routes.observed(refusing(), db)
+  let assert Error(_) = observed.send(request(send))
+  let assert Ok(True) =
+    model_routes.touched(db, other, model_routes.send_ids(other, 1))
+  let assert Ok(False) =
+    model_routes.touched(db, other, model_routes.send_ids(other, 0))
+  Nil
+}
+
+pub fn old_marks_are_forgotten_and_young_ones_stay_test() -> Nil {
+  use db <- with_db
+  let id = "forgotten-" <> int.to_string(int.random(1_000_000_000))
+  let assert [send, ..] = model_routes.send_ids(id, 0)
+  let assert Ok(_) =
+    model_routes.record_skip(db, model_routes.skip(id, "a", 0, "quota", ""))
+  let #(observed, _) = model_routes.observed(refusing(), db)
+  let assert Error(_) = observed.send(request(send))
+  let assert Ok(_) = model_routes.forget_marks(db, 3600)
+  assert model_routes.is_refused(db, send) == Ok(True)
+  let assert Ok([_]) = model_routes.skips(db, [id])
+  process.sleep(1100)
+  let assert Ok(forgotten) = model_routes.forget_marks(db, 1)
+  assert forgotten >= 2
+  assert model_routes.is_refused(db, send) == Ok(False)
+  assert model_routes.skips(db, [id]) == Ok([])
+}
+
+fn refusing() -> ports.Provider {
+  ports.Provider(send: fn(_) {
+    Error(ports.Interrupted(domain.Refused(429, domain.NotAsked)))
+  })
+}
+
+fn request(id: String) -> ports.Request {
+  let assert Ok(input) = input.parse("{\"messages\":[]}")
+  ports.Request(
+    request_id: id,
+    route: "a",
+    input:,
+    images: dict.new(),
+    max_output_tokens: 10,
+    cache_hints: False,
+    show: None,
+  )
+}

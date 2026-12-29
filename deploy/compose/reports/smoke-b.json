@@ -1,0 +1,17 @@
+{
+  "report_id": "SMOKE-B",
+  "period": {
+    "from": "2026-01-01",
+    "to": "2026-01-07"
+  },
+  "unit": "store",
+  "rows": [
+    {
+      "store": "S-1",
+      "sessions": 10,
+      "revenue_rub": 100,
+      "promo_redemptions": 1,
+      "returns": 1
+    }
+  ]
+}

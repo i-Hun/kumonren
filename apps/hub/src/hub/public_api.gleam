@@ -1,0 +1,395 @@
+//// Tests check every `/api/v1` route in `routes` against `docs/openapi.json`.
+
+import gleam/http.{type Method, Delete, Get, Post, Put}
+import gleam/http/request.{type Request as HttpRequest}
+import gleam/http/response.{type Response as HttpResponse}
+import gleam/list
+import gleam/option.{None}
+import hub/account_api
+import hub/agent_quarantine_api as quarantine
+import hub/agent_retirement
+import hub/agents_api
+import hub/api_caller.{type Caller}
+import hub/approval_list_api
+import hub/approval_rules_api
+import hub/audit_api
+import hub/browser_session_api as browser
+import hub/card_files_api
+import hub/card_model_api
+import hub/card_proposal
+import hub/connect_accounts
+import hub/connections_api
+import hub/context.{type Context}
+import hub/conversation_api
+import hub/conversation_list_api
+import hub/dictation_api
+import hub/erase_api
+import hub/hosts_api
+import hub/instructions_api
+import hub/key_access
+import hub/keys_api
+import hub/machine_api
+import hub/mcp_server_draft
+import hub/mcp_servers_api
+import hub/memory_api
+import hub/new_key_api
+import hub/operations
+import hub/outcomes_api
+import hub/people_api
+import hub/plan_api
+import hub/policy_preview_api
+import hub/purpose_api
+import hub/result_check_api
+import hub/route_path
+import hub/session_search
+import hub/skill_access_api
+import hub/skill_import_api
+import hub/skill_proposals_api
+import hub/skills_api
+import hub/speech_api
+import hub/spend_api
+import hub/task_thread_api
+import hub/team_board_api
+import hub/teams_api
+import hub/triggers_api
+import hub/turn_events
+import hub/webhook/api as webhook_api
+import hub/wiki_api
+import hub/wiki_settings_api
+import hub/wiki_sharing_api
+import hub/wiki_sources_api
+import hub/written_agents_api
+import mist
+import people.{type Person}
+import wisp.{type Request, type Response}
+
+pub type Route {
+  Route(
+    method: Method,
+    /// The segments after `/api/v1`. One in braces takes any value.
+    path: List(String),
+    run: Run,
+  )
+}
+
+/// Who serves a route. `run` gets the values of the braces, in path order.
+pub type Run {
+  /// Wisp. `api_caller` lets the person in before `run`, and no program.
+  Answer(run: fn(Request, Context, Person, List(String)) -> Response)
+  /// The same, for an answer about the caller.
+  AboutCaller(run: fn(Context, Caller) -> Response)
+  /// For a person or a program with a key: `run` checks what the key opens.
+  ForPrograms(run: fn(Request, Context, Caller, List(String)) -> Response)
+  /// Wisp, for operations that check their own credentials.
+  WithoutSession(run: fn(Request, Context) -> Response)
+  /// Mist, because Wisp cannot stream. `run` checks the caller and the method.
+  Stream(
+    run: fn(HttpRequest(mist.Connection), Context, List(String)) ->
+      HttpResponse(mist.ResponseData),
+  )
+}
+
+pub fn routes() -> List(Route) {
+  let mcp_key = ["mcp-servers", "{name}", "key"]
+  let team_hosts = ["teams", "{team}", "sandbox-hosts"]
+  let purposes = ["teams", "{team}", "model-purposes"]
+  let session = ["browser-session"]
+  let version = ["skills", "{name}", "versions", "{version}"]
+  let conversations = list.append(list_change_routes(), key_checked_routes())
+  let conversations = list.append(conversations, board_routes())
+  let conversations = list.append(conversations, operation_routes())
+  list.append(conversations, [
+    Route(Get, ["sign-in"], WithoutSession(browser.ways)),
+    Route(Post, session, WithoutSession(browser.sign_in)),
+    Route(Delete, session, WithoutSession(browser.sign_out)),
+    Route(Get, ["model-purposes"], Answer(purpose_api.read)),
+    Route(Post, ["model-purposes"], Answer(purpose_api.configure)),
+    Route(Get, purposes, Answer(purpose_api.read)),
+    Route(Post, purposes, Answer(purpose_api.configure)),
+    Route(Get, ["me"], AboutCaller(browser.me)),
+    Route(Put, ["me", "language"], Answer(browser.set_language)),
+    Route(Get, ["people"], Answer(people_api.index)),
+    Route(Put, ["people", "{id}", "access"], Answer(people_api.decide)),
+    Route(Delete, ["people", "{id}", "content"], Answer(erase_api.person)),
+    Route(Get, ["sessions"], Answer(conversation_list_api.index)),
+    Route(Get, ["machines"], Answer(machine_api.index)),
+    Route(Post, ["machines"], Answer(machine_api.register)),
+    Route(Delete, ["machines", "{id}"], Answer(machine_api.revoke)),
+    Route(Put, ["sessions", "{name}", "machine"], Answer(machine_api.select)),
+    Route(Post, ["machine", "claim"], WithoutSession(machine_api.claim)),
+    Route(Post, ["machine", "complete"], WithoutSession(machine_api.complete)),
+    Route(Post, ["session-search"], Answer(session_search.search)),
+    Route(Get, ["agents"], Answer(agents_api.index)),
+    Route(Get, ["agent-quarantine"], Answer(quarantine.read)),
+    Route(Post, ["agent-quarantine"], Answer(quarantine.stop)),
+    Route(Post, ["agent-quarantine", "release"], Answer(quarantine.release)),
+    Route(Get, ["audit"], Answer(audit_api.index)),
+    Route(Get, ["approvals"], Answer(approval_list_api.index)),
+    Route(Post, ["approvals", "{id}"], Answer(approval_list_api.answer)),
+    Route(Get, ["approval-rules"], Answer(approval_rules_api.index)),
+    Route(Put, ["approval-rules"], Answer(approval_rules_api.put)),
+    Route(Post, ["policy-preview"], Answer(policy_preview_api.run)),
+    Route(Get, ["mcp-servers"], Answer(mcp_servers_api.index)),
+    Route(Post, ["mcp-server-drafts"], Answer(mcp_server_draft.draft)),
+    Route(
+      Post,
+      ["mcp-server-drafts", "signed-in"],
+      Answer(mcp_server_draft.signed_in),
+    ),
+    Route(Put, ["mcp-servers", "{name}"], Answer(mcp_servers_api.put)),
+    Route(Put, ["mcp-servers", "{name}", "on"], Answer(mcp_servers_api.switch)),
+    Route(Put, mcp_key, Answer(mcp_servers_api.put_key)),
+    Route(Delete, mcp_key, Answer(mcp_servers_api.forget_key)),
+    Route(Get, ["triggers"], Answer(triggers_api.index)),
+    Route(Post, ["triggers"], Answer(triggers_api.create)),
+    Route(Delete, ["triggers", "{id}"], Answer(triggers_api.remove)),
+    Route(Put, ["triggers", "{id}", "paused"], Answer(triggers_api.pause)),
+    Route(Get, ["triggers", "{id}", "runs"], Answer(triggers_api.runs)),
+    Route(Get, ["teams"], Answer(teams_api.index)),
+    Route(Post, ["teams"], Answer(teams_api.create)),
+    Route(Get, ["sandbox-hosts"], Answer(hosts_api.company)),
+    Route(Post, ["sandbox-hosts"], Answer(hosts_api.allow)),
+    Route(Put, ["sandbox-hosts"], Answer(hosts_api.put_company)),
+    Route(Delete, ["sandbox-hosts"], Answer(hosts_api.reset_company)),
+    Route(Get, team_hosts, Answer(hosts_api.team)),
+    Route(Post, team_hosts, Answer(hosts_api.allow)),
+    Route(Put, team_hosts, Answer(hosts_api.put_team)),
+    Route(Delete, team_hosts, Answer(hosts_api.reset_team)),
+    Route(Get, ["teams", "{team}", "members"], Answer(teams_api.members)),
+    Route(
+      Put,
+      ["teams", "{team}", "members", "{person_id}"],
+      Answer(teams_api.put_member),
+    ),
+    Route(Get, ["instructions"], Answer(instructions_api.read)),
+    Route(Put, ["instructions"], Answer(instructions_api.write)),
+    Route(Get, ["notifications"], Answer(webhook_api.read_own)),
+    Route(Put, ["notifications"], Answer(webhook_api.turn_on_own)),
+    Route(Delete, ["notifications"], Answer(webhook_api.turn_off_own)),
+    Route(Get, ["background"], Answer(account_api.background)),
+    Route(Put, ["background"], Answer(account_api.put_background)),
+    Route(Get, ["keys"], Answer(keys_api.index)),
+    Route(Post, ["keys"], Answer(new_key_api.create)),
+    Route(Post, ["teams", "{team}", "keys"], Answer(new_key_api.create_of_team)),
+    Route(Put, ["keys", "{id}"], Answer(keys_api.change)),
+    Route(Delete, ["keys", "{id}"], Answer(keys_api.revoke)),
+    Route(Get, ["keys", "{id}", "notifications"], ForPrograms(webhook_api.read)),
+    Route(Put, ["keys", "{id}", "notifications"], Answer(webhook_api.turn_on)),
+    Route(
+      Delete,
+      ["keys", "{id}", "notifications"],
+      Answer(webhook_api.turn_off),
+    ),
+    Route(Get, ["board", "{task}", "attempts"], Answer(card_model_api.attempts)),
+    Route(Get, ["board", "{task}", "comments"], Answer(task_thread_api.read)),
+    Route(Get, ["spend"], Answer(spend_api.mine)),
+    Route(Get, ["spend", "report"], Answer(spend_api.report)),
+    Route(Get, ["spend", "outcomes"], Answer(outcomes_api.compare)),
+    Route(Get, ["limits"], Answer(spend_api.limits)),
+    Route(Put, ["limits", "{kind}", "{id}"], Answer(spend_api.put_limit)),
+    Route(Post, ["dictation"], Answer(dictation_api.transcribe)),
+    Route(Post, ["speech"], Answer(speech_api.speak)),
+    Route(Post, ["login", "accounts"], WithoutSession(connect_accounts.advance)),
+    Route(Get, ["connections"], Answer(connections_api.index)),
+    Route(Post, ["connections", "{server}"], Answer(connections_api.begin)),
+    Route(Delete, ["connections", "{server}"], Answer(connections_api.forget)),
+    Route(Post, ["board", "plans"], Answer(plan_api.configure)),
+    Route(Post, ["board", "plans", "{plan}"], Answer(plan_api.act)),
+    Route(
+      Post,
+      ["teams", "{team}", "board", "plan"],
+      Answer(team_board_api.plan),
+    ),
+    Route(Get, ["memories"], Answer(memory_api.index)),
+    Route(Post, ["memories"], Answer(memory_api.add)),
+    Route(Post, ["memories", "search"], Answer(memory_api.search)),
+    Route(Put, ["memories", "{id}"], Answer(memory_api.correct)),
+    Route(Delete, ["memories", "{id}"], Answer(memory_api.delete)),
+    Route(Post, ["memories", "{id}", "share"], Answer(memory_api.share)),
+    Route(Get, ["teams", "{team}", "memories"], Answer(memory_api.of_team)),
+    Route(
+      Put,
+      ["teams", "{team}", "memories", "{id}"],
+      Answer(memory_api.correct_of_team),
+    ),
+    Route(
+      Delete,
+      ["teams", "{team}", "memories", "{id}"],
+      Answer(memory_api.delete_of_team),
+    ),
+    Route(Get, ["wiki", "settings"], Answer(wiki_settings_api.read)),
+    Route(Put, ["wiki", "settings"], Answer(wiki_settings_api.write)),
+    Route(Get, ["wiki", "sharing"], Answer(wiki_sharing_api.read)),
+    Route(Put, ["wiki", "sharing"], Answer(wiki_sharing_api.write)),
+    Route(Get, ["wiki", "sources"], Answer(wiki_sources_api.read)),
+    Route(Put, ["wiki", "sources"], Answer(wiki_sources_api.write)),
+    Route(Get, ["wiki", "pages"], Answer(wiki_api.index)),
+    Route(Post, ["wiki", "pages"], Answer(wiki_api.create)),
+    Route(Get, ["wiki", "pages", "{id}"], Answer(wiki_api.read)),
+    Route(Put, ["wiki", "pages", "{id}"], Answer(wiki_api.write)),
+    Route(Delete, ["wiki", "pages", "{id}"], Answer(wiki_api.delete)),
+    Route(Get, ["written-agents"], Answer(written_agents_api.index)),
+    Route(Get, ["agent-parts"], Answer(written_agents_api.parts)),
+    Route(Get, ["agent-templates"], Answer(written_agents_api.templates)),
+    Route(Get, ["skills"], Answer(skills_api.index)),
+    Route(Get, ["skills", "{name}"], Answer(skills_api.read)),
+    Route(Get, ["skills", "{name}", "history"], Answer(skills_api.history)),
+    Route(Put, ["skills", "{name}", "in-use"], Answer(skills_api.put_in_use)),
+    Route(Put, ["skills", "{name}", "retired"], Answer(agent_retirement.put)),
+    Route(Get, ["skills", "{name}", "access"], Answer(skill_access_api.list)),
+    Route(Put, ["skills", "{name}", "access"], Answer(skill_access_api.change)),
+    Route(Get, ["skill-imports"], Answer(skill_import_api.index)),
+    Route(Post, ["skill-imports"], Answer(skill_import_api.create)),
+    Route(Get, ["skill-proposals"], Answer(skill_proposals_api.index)),
+    Route(Get, ["skill-proposals", "{id}"], Answer(skill_proposals_api.read)),
+    Route(Put, ["skill-proposals", "{id}"], Answer(skill_proposals_api.propose)),
+    Route(
+      Post,
+      ["skill-proposals", "{id}", "decision"],
+      Answer(skill_proposals_api.decide),
+    ),
+    Route(Get, version, Answer(skills_api.version)),
+    Route(Put, version, Answer(skills_api.save)),
+    Route(Post, list.append(version, ["steps"]), Answer(skills_api.step)),
+    Route(Get, ["turns", "{turn_id}", "events"], Stream(turn_events.route)),
+  ])
+}
+
+fn operation_routes() -> List(Route) {
+  use #(method, path, run) <- list.map(operations.all())
+  Route(method, path, Answer(run))
+}
+
+/// What a person does on their own board and on the board of a team.
+fn board_routes() -> List(Route) {
+  let file = ["{task}", "files", "{id}"]
+  use #(method, part, run) <- list.flat_map([
+    #(Get, [], Answer(team_board_api.list)),
+    #(Post, [], Answer(team_board_api.create)),
+    #(Get, ["model"], Answer(card_model_api.setting)),
+    #(Post, ["model"], Answer(card_model_api.configure)),
+    #(Get, ["checks"], Answer(result_check_api.read)),
+    #(Get, ["{task}"], Answer(team_board_api.read)),
+    #(Post, ["{task}", "actions"], Answer(team_board_api.act)),
+    #(Post, ["{task}", "order"], Answer(team_board_api.order)),
+    #(Post, ["{task}", "model"], Answer(card_model_api.choose)),
+    #(Post, ["{task}", "comments"], Answer(task_thread_api.change)),
+    #(Post, ["{task}", "edit"], Answer(task_thread_api.edit)),
+    #(Get, ["{task}", "files"], Answer(card_files_api.index)),
+    #(Post, ["{task}", "files"], Answer(card_files_api.upload)),
+    #(Get, file, Answer(card_files_api.download)),
+    #(Delete, file, Answer(card_files_api.remove)),
+    #(Post, ["{task}", "proposal"], Answer(card_proposal.propose)),
+  ])
+  [
+    Route(method, ["board", ..part], run),
+    Route(method, ["teams", "{team}", "board", ..part], run),
+  ]
+}
+
+fn list_change_routes() -> List(Route) {
+  use #(method, path, serve) <- list.flat_map(conversation_api.list_changes())
+  let personal = fn(request, context, person, values) {
+    serve(request, context, person, conversation_api.Personal, values)
+  }
+  let of_team = fn(request, context, person, values) {
+    case values {
+      [team, ..values] ->
+        serve(request, context, person, conversation_api.Team(team), values)
+      [] -> wisp.not_found()
+    }
+  }
+  both_agents(method, path, Answer(personal), Answer(of_team))
+}
+
+fn key_checked_routes() -> List(Route) {
+  use #(method, path, reach, serve) <- list.flat_map(
+    conversation_api.operations(),
+  )
+  let personal = fn(request, context, caller, values) {
+    let agent = conversation_api.Personal
+    let serve = serve(caller)
+    key_access.converse(request, context, caller, agent, reach, serve, values)
+  }
+  let of_team = fn(request, context, caller, values) {
+    case values {
+      [team, ..values] -> {
+        let agent = conversation_api.Team(team)
+        key_access.converse(
+          request,
+          context,
+          caller,
+          agent,
+          reach,
+          serve(caller),
+          values,
+        )
+      }
+      [] -> wisp.not_found()
+    }
+  }
+  both_agents(method, path, ForPrograms(personal), ForPrograms(of_team))
+}
+
+fn both_agents(
+  method: Method,
+  path: List(String),
+  personal: Run,
+  of_team: Run,
+) -> List(Route) {
+  let path = ["sessions", "{name}", ..path]
+  [
+    Route(method, path, personal),
+    Route(method, ["teams", "{team}", ..path], of_team),
+  ]
+}
+
+/// `path` is what follows `/api/v1`. No answer is for a cache.
+pub fn handle(
+  request: Request,
+  context: Context,
+  path: List(String),
+) -> Response {
+  let found =
+    list.map(routes(), fn(route) {
+      case route.run {
+        Answer(_) | AboutCaller(_) | ForPrograms(_) | WithoutSession(_) ->
+          route_path.values(route.path, path)
+          |> option.map(fn(values) { #(route.method, route.run, values) })
+        Stream(_) -> None
+      }
+    })
+    |> option.values
+  let asked = list.find(found, fn(match) { match.0 == request.method })
+  case found, asked {
+    [], _ -> wisp.not_found()
+    _, Ok(#(_, run, values)) -> serve(run, request, context, values)
+    _, Error(Nil) -> {
+      use _ <- api_caller.require(request, context)
+      wisp.method_not_allowed(list.map(found, fn(match) { match.0 }))
+    }
+  }
+  |> response.set_header("cache-control", "no-store")
+}
+
+fn serve(
+  run: Run,
+  request: Request,
+  context: Context,
+  values: List(String),
+) -> Response {
+  case run {
+    Answer(run) -> {
+      use caller <- api_caller.require_person(request, context)
+      run(request, context, api_caller.person(caller), values)
+    }
+    AboutCaller(run) ->
+      api_caller.require_person(request, context, run(context, _))
+    ForPrograms(run) -> {
+      use caller <- api_caller.require(request, context)
+      run(request, context, caller, values)
+    }
+    WithoutSession(run) -> run(request, context)
+    Stream(_) -> wisp.not_found()
+  }
+}

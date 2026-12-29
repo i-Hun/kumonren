@@ -1,0 +1,400 @@
+//// What the routes need, and how the hub connects its modules for it.
+
+import airflow
+import audit
+import ffi
+import gleam/erlang/process
+import gleam/list
+import gleam/option.{type Option, None, Some}
+import history
+import hub/autonomy.{type Autonomy}
+import hub/browser_setup
+import hub/claimed_meter
+import hub/clock
+import hub/company
+import hub/config.{type Config}
+import hub/directory_sync
+import hub/gateway.{type Gateway}
+import hub/key_owner
+import hub/keyed_get
+import hub/launcher_setting
+import hub/mattermost/chat
+import hub/mattermost/settings as mattermost_settings
+import hub/mattermost/teams_bot
+import hub/media
+import hub/memory_setting
+import hub/message_intake
+import hub/model_meter
+import hub/model_profile.{type ModelProfile}
+import hub/model_setting
+import hub/observe
+import hub/reports
+import hub/setup/service as setup_service
+import hub/skill_source
+import hub/split_delivery
+import hub/turn_events/watcher
+import hub/turn_signals
+import hub/web_ui
+import hub/webhook/report
+import identity
+import mattermost
+import mattermost_rooms
+import mcp_calls
+import mcp_hub
+import memory
+import models
+import objects
+import people
+import pog
+import rights
+import sessions
+import storage
+import tasks
+import turn_progress
+import usage
+import webhooks
+
+/// The one budget of the single local user.
+pub const account = "local"
+
+pub const period = "all"
+
+pub const mcp_timeout_ms = 120_000
+
+/// The message route: session id, request key, text, name of person's sandbox.
+pub type AcceptMessage =
+  fn(String, String, String, String) ->
+    Result(sessions.Receipt, sessions.Refusal)
+
+/// A message that chooses its model or a named agent.
+pub type AcceptWithChoice =
+  fn(String, String, String, String, message_intake.Choice) ->
+    Result(sessions.Receipt, sessions.Refusal)
+
+pub type Sandbox {
+  /// `name_of` gives the name of the sandbox of a person, `key` the key that
+  /// opens the sandbox of this name and no other.
+  Sandbox(
+    url: String,
+    name_of: fn(String) -> String,
+    key: fn(String) -> String,
+    offered: launcher_setting.Offered,
+  )
+}
+
+/// The chat bot; `api.surface` says of which chat.
+pub type Mattermost {
+  Mattermost(store: mattermost.Store, api: mattermost.Api)
+}
+
+/// The tools behind the gateway to MCP servers.
+pub type McpTools {
+  McpTools(
+    catalog: mcp_hub.Catalog,
+    keys: mcp_hub.Keys,
+    gateway: mcp_calls.Gateway,
+    timeout_ms: Int,
+    callback: Option(String),
+    authorities: ffi.Authorities,
+  )
+}
+
+/// A conversation: session id, name and team scope, none for a personal one.
+pub type Owned =
+  #(String, String, Option(String))
+
+/// Whose conversation is whose: the functions of `rights` for sessions.
+pub type Conversations {
+  Conversations(
+    /// Person, name and the id of a new session.
+    open: fn(String, String, String) -> Result(String, rights.Refusal),
+    /// Person and name.
+    find: fn(String, String) -> Result(String, rights.Refusal),
+    owner: fn(String) -> Result(String, rights.Refusal),
+    /// Person, team, name and the id of a new session.
+    open_team: fn(String, String, String, String) ->
+      Result(String, rights.Refusal),
+    /// Person, team and name.
+    find_team: fn(String, String, String) -> Result(String, rights.Refusal),
+    /// The owner of a session, its team and what the owner may use now. A
+    /// session without an owner belongs to the local user.
+    right: fn(String) -> Result(rights.SessionRight, rights.Refusal),
+    /// Person and scope: may they work there now.
+    may_use: fn(String, String) -> Result(Nil, rights.Refusal),
+    /// Every scope where the person may work now.
+    scopes: fn(String) -> Result(List(String), rights.Refusal),
+    of_person: fn(String) -> Result(List(Owned), storage.Failure),
+    /// Everybody's, each with its person.
+    of_all: fn() -> Result(List(#(String, Owned)), storage.Failure),
+    /// Adds the entry of a change to the action log, in its transaction.
+    record_change: fn(pog.Connection, audit.Action) ->
+      Result(Nil, storage.Failure),
+  )
+}
+
+/// One value for all routes. Tests replace single fields with fakes.
+pub type Context {
+  Context(
+    access_token: String,
+    people: people.Store,
+    /// The provider of the company, or none for one local user.
+    company: Option(people.Provider),
+    /// Whom the company lets in without an approval.
+    door: people.Door,
+    /// Without it the company directory has no address here.
+    scim: Option(company.Scim),
+    /// Segments of the address where the provider sends the browser back.
+    callback_path: List(String),
+    conversations: Conversations,
+    /// Adds an entry to the action log that describes no change of its own.
+    record: fn(audit.Action) -> Result(Nil, storage.Failure),
+    /// May work go on for a person who is not here? Ask, like `may_start`,
+    /// outside a transaction: the provider may be asked.
+    is_active: fn(String) -> Result(Bool, people.Refusal),
+    /// May new work start for a person who is not here.
+    may_start: fn(String) -> Result(people.Start, people.Refusal),
+    engine_token: String,
+    launcher_token: Option(String),
+    keyed_get: keyed_get.Client,
+    review_vault: Option(mcp_hub.Vault),
+    accept_message: AcceptMessage,
+    accept_with_choice: AcceptWithChoice,
+    turns: sessions.TurnStore,
+    database: pog.Connection,
+    installation: setup_service.Dependencies,
+    bucket: objects.Bucket,
+    history: history.HistoryStore,
+    /// What a model request may hold: its messages and its tools.
+    input_tokens: Int,
+    journal: audit.Journal,
+    /// The process that wakes the open event streams.
+    watcher: process.Name(watcher.Message),
+    signals: process.Name(turn_signals.Message),
+    /// The boards of tasks.
+    tasks: tasks.Store,
+    /// The same boards for changes that go into the action log, as whose.
+    board_store: fn(audit.Actor) -> tasks.Store,
+    documents: mcp_hub.DocumentStore,
+    meter: fn(identity.Grant, models.Route) -> models.Meter,
+    answers: models.Answers,
+    /// Without an adapter no model call reserves or sends anything.
+    provider: Option(models.Provider),
+    additional_models: List(model_setting.Model),
+    model: String,
+    /// Sent to the engine with a claim. No token holds it.
+    model_profile: ModelProfile,
+    route: models.Route,
+    /// Reserve room for executor answers at the lead's prices.
+    answer_route: models.Route,
+    turn_limit_micro: Int,
+    turn_request_limit: Int,
+    /// How often and how long a refused model request may be sent again.
+    retry: models.Policy,
+    quota: String,
+    /// The clock and the pause of the attempts between sends.
+    timer: models.Timer,
+    turn_key: identity.SigningKey,
+    clock: identity.Clock,
+    turn_seconds: Int,
+    /// The lease of a claim, and of each renewal.
+    claim_seconds: Int,
+    stalls: turn_progress.Policy,
+    /// Names of the documents that a turn compares.
+    reports: List(String),
+    sandbox: Option(Sandbox),
+    web_ui: Option(web_ui.Ui),
+    browser: Option(browser_setup.Browser),
+    /// What turns cost, asked once for all. One without requests is left out.
+    turn_costs: fn(List(String)) ->
+      Result(List(#(String, usage.TurnCost)), storage.Failure),
+    /// What a person is asked about before a call goes out.
+    autonomy: Autonomy,
+    /// The receiver of `send`; without it the tool is not offered.
+    send: Option(Gateway),
+    mcp: Option(McpTools),
+    /// Where skills can be imported from.
+    skill_sources: skill_source.Sources,
+    /// MCP servers of the hub itself, which work in Airflow.
+    airflow: airflow.Servers,
+    /// Without one `recall` gives the newest records and nothing is indexed.
+    memory_engine: Option(memory.Engine),
+    /// What is not set up there is not offered.
+    media: media.Media,
+    /// How long a question to a person stays open.
+    approval_seconds: Int,
+    /// The second surface of the personal agent, if it is configured.
+    mattermost: Option(Mattermost),
+    /// The channels of a chat the hub polls for new posts.
+    rooms: Option(mattermost_rooms.Rooms),
+    /// The channels or groups of a chat that delivers events to the hub.
+    pushed_rooms: Option(mattermost_rooms.Push),
+    /// Set with the bot of WhatsApp, which calls the hub.
+    whatsapp: Option(mattermost_settings.Webhook),
+    /// Only with the bot of Teams, which Microsoft calls.
+    teams: Option(teams_bot.Intake),
+    /// Without it no program hears of its turns.
+    webhooks: Option(webhooks.Settings),
+    event_secret: Option(String),
+    /// The budget that all turns are paid from.
+    account: String,
+    period: String,
+    /// Counts errors of the model for the operator.
+    model_failed: fn(observe.ModelError, Int) -> Nil,
+  )
+}
+
+/// Connects the modules to database and settings; sends and writes nothing.
+pub fn build(
+  database: pog.Connection,
+  config: Config,
+  provider: Option(models.Provider),
+) -> Context {
+  let turns =
+    split_delivery.turns(database, config.turns_per_person, config.webhooks)
+  let board_store = case config.webhooks {
+    Some(_) -> tasks.postgres_telling(database, _, tell: report.card)
+    None -> tasks.postgres_recorded(database, _)
+  }
+  let person_store = people.postgres(database)
+  let provider_of_company = directory_sync.provider(database, config.company)
+  let background = people.background(person_store, provider_of_company)
+  let operator = config.model
+  let available = model_setting.names(operator, config.additional_models)
+  let default_choice =
+    message_intake.Choice(message_intake.Operator, None, None)
+  let accept = fn(id, key, text, sandbox, choice) {
+    message_intake.accept(
+      database,
+      operator,
+      available,
+      id,
+      key,
+      text,
+      sandbox,
+      choice,
+    )
+  }
+  Context(
+    access_token: config.access_token,
+    people: person_store,
+    company: provider_of_company,
+    door: company.door(config.company),
+    scim: company.scim(config.company),
+    callback_path: company.callback_path(config.company),
+    conversations: conversations(database),
+    record: audit.record_action(database, _),
+    is_active: key_owner.or_service(background.may_go_on, service: True),
+    may_start: key_owner.or_service(
+      background.may_start,
+      service: people.MayStart,
+    ),
+    engine_token: config.engine_token,
+    launcher_token: option.map(config.launcher, fn(launcher) { launcher.token }),
+    keyed_get: config.keyed_get,
+    review_vault: option.map(config.mcp, fn(settings) { settings.vault }),
+    accept_message: fn(id, key, text, sandbox) {
+      accept(id, key, text, sandbox, default_choice)
+    },
+    accept_with_choice: accept,
+    turns:,
+    database:,
+    installation: setup_service.live(),
+    bucket: config.bucket,
+    history: history.postgres(database),
+    input_tokens: config.input_tokens,
+    journal: audit.postgres(database),
+    watcher: process.new_name("turn_watcher"),
+    signals: process.new_name("turn_signals"),
+    tasks: tasks.postgres(database),
+    board_store:,
+    documents: mcp_hub.postgres(database),
+    meter: fn(grant, route) { model_meter.claimed(database, grant, route) },
+    answers: models.postgres(database),
+    provider:,
+    additional_models: config.additional_models,
+    model: config.model,
+    model_profile: config.model_profile,
+    route: config.route,
+    answer_route: config.route,
+    turn_limit_micro: config.turn_limit_micro,
+    turn_request_limit: config.turn_request_limit,
+    retry: config.retry,
+    quota: config.quota,
+    timer: models.timer(),
+    turn_key: config.turn_key,
+    clock: identity.clock(now: clock.unix_seconds),
+    turn_seconds: config.turn_seconds,
+    claim_seconds: config.claim_seconds,
+    stalls: config.stalls,
+    reports: list.map(config.report_files, reports.name),
+    web_ui: config.web_ui,
+    sandbox: option.map(config.launcher, fn(launcher) {
+      Sandbox(
+        url: launcher.url,
+        name_of: fn(person_id) { person_id },
+        key: identity.sandbox_key(secret: launcher.token, name: _),
+        offered: launcher.offered,
+      )
+    }),
+    browser: browser_setup.of(config),
+    turn_costs: usage.turn_costs(database, _),
+    autonomy: config.autonomy,
+    send: option.map(config.send_url, gateway.http),
+    mcp: option.map(config.mcp, fn(settings) {
+      McpTools(
+        catalog: autonomy.catalog(database, config.autonomy),
+        keys: mcp_hub.keys(database, settings.vault, mcp_hub.ask_provider)
+          |> mcp_hub.trusting(settings.authorities),
+        gateway: mcp_calls.gateway(
+          url: settings.gateway_url <> "/mcp",
+          timeout_ms: mcp_timeout_ms,
+        ),
+        timeout_ms: mcp_timeout_ms,
+        callback: settings.callback,
+        authorities: settings.authorities,
+      )
+    }),
+    airflow: config.airflow,
+    memory_engine: option.map(config.memory, memory_setting.engine(_, database)),
+    media: config.media,
+    approval_seconds: config.approval_seconds,
+    skill_sources: skill_source.sources(config.skill_hosts),
+    mattermost: option.map(config.mattermost, fn(settings) {
+      Mattermost(mattermost.postgres(database), chat.api(database, settings))
+    }),
+    rooms: option.then(config.mattermost, chat.rooms),
+    pushed_rooms: option.then(config.mattermost, chat.pushed_rooms),
+    whatsapp: chat.webhook(config.mattermost),
+    teams: option.then(config.mattermost, teams_bot.intake(database, _)),
+    webhooks: config.webhooks,
+    event_secret: config.event_secret,
+    account:,
+    period:,
+    model_failed: fn(_, _) { Nil },
+  )
+}
+
+fn conversations(database: pog.Connection) -> Conversations {
+  let store = rights.postgres(database)
+  Conversations(
+    open: fn(person, name, new_id) {
+      rights.open_session(store, person:, name:, new_id:)
+    },
+    find: fn(person, name) { rights.find_session(store, person:, name:) },
+    owner: fn(session_id) { rights.session_owner(store, session_id:) },
+    open_team: fn(person, team, name, new_id) {
+      rights.open_team_session(store, person:, team:, name:, new_id:)
+    },
+    find_team: fn(person, team, name) {
+      rights.find_team_session(store, person:, team:, name:)
+    },
+    right: claimed_meter.session_right(store, _),
+    may_use: fn(person, scope) {
+      rights.check(store, person:, action: rights.Use, scope:)
+    },
+    scopes: fn(person) { rights.scopes(store, person:, action: rights.Use) },
+    of_person: rights.sessions_of_person(database, _),
+    of_all: fn() { rights.sessions_of_all(database) },
+    record_change: audit.record_action,
+  )
+}

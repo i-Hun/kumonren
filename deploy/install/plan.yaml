@@ -1,0 +1,30 @@
+# Over release.yaml, models.yaml and models/chatgpt.yaml while an installation
+# pays its model with a ChatGPT plan. `kumonren setup` turns it on and off.
+services:
+  model-gateway:
+    restart: unless-stopped
+
+  litellm:
+    restart: unless-stopped
+
+  # Renews the sign-in of the plan for as long as the installation runs.
+  chatgpt-renewer:
+    image: ${KUMONREN_REGISTRY:?}/kumonren-cli:${KUMONREN_VERSION:?}
+    network_mode: host
+    user: "${KUMONREN_CHATGPT_USER:?}"
+    restart: unless-stopped
+    command: ["chatgpt", "${KUMONREN_CHATGPT_DIR:?}"]
+    environment:
+      KUMONREN_URL: http://127.0.0.1:${KUMONREN_PORT:-4000}
+      KUMONREN_TOKEN: ${KUMONREN_TOKEN:?}
+      KUMONREN_CONFIG: /tmp/client.json
+      HOME: /tmp
+    volumes:
+      - type: bind
+        source: ${KUMONREN_CHATGPT_DIR:?}
+        target: ${KUMONREN_CHATGPT_DIR:?}
+        bind: {create_host_path: false}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

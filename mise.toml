@@ -1,0 +1,11 @@
+[settings.erlang]
+# Use the same prebuilt OTP on Ubuntu 24.04 and newer hosts.
+precompiled_os = "ubuntu-24.04"
+compile = false
+
+[tools]
+erlang = "29.2"
+elixir = "1.20.5-otp-29"
+gleam = "1.19.2"
+node = "26.15.1"
+pnpm = "12.30.1"

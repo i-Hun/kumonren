@@ -1,0 +1,43 @@
+//// PostgreSQL adapter of the slice for the first administrator.
+
+import gleam/bool
+import gleam/option.{Some}
+import gleam/result
+import pog
+import rights/domain
+import rights/ports
+import rights/postgres as shared
+import rights/records
+
+/// Runs in a transaction.
+pub fn appoint(
+  transaction: pog.Connection,
+  person: String,
+) -> Result(domain.Outcome, ports.StoreError) {
+  use _ <- result.try(shared.lock(transaction, domain.Company))
+  use administrators <- result.try(shared.administrators(transaction))
+  use outcome <- result.try(
+    domain.first_administrator(administrators, person)
+    |> result.map_error(ports.Refused),
+  )
+  use <- bool.guard(when: outcome == domain.Repeated, return: Ok(outcome))
+  use last <- result.try(shared.last_change(transaction, domain.Company, person))
+  let seen = option.map(last, fn(last) { last.number }) |> option.unwrap(0)
+  use outcome <- result.try(shared.add_change(
+    transaction,
+    domain.Company,
+    member: person,
+    number: seen + 1,
+    role: Some(domain.Lead),
+    person: records.installation,
+  ))
+  use _ <- result.map(records.changed(
+    transaction,
+    records.role_changed,
+    by: records.installation,
+    scope: domain.scope_to_text(domain.Company),
+    member: Some(person),
+    role: Some(domain.Lead),
+  ))
+  outcome
+}

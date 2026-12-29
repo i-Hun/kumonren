@@ -1,0 +1,23 @@
+# A model paid by your own ChatGPT plan, on your own computer and for you alone
+# (docs/guide/chatgpt-plan.md). Beside models.yaml:
+#   COMPOSE_FILE=compose.yaml:models.yaml:models/chatgpt.yaml
+# KUMONREN_CHATGPT_DIR is the directory of `kumonren chatgpt`,
+# KUMONREN_CHATGPT_USER who owns it, as `id -u`:`id -g` print them.
+services:
+  hub:
+    environment:
+      # The models of this name in model-list.yaml are asked as the plan wants.
+      KUMONREN_PLAN_MODELS: chatgpt
+
+  litellm:
+    # Only the owner reads the token.
+    user: "${KUMONREN_CHATGPT_USER:?uid:gid of the owner of the directory}"
+    environment:
+      LITELLM_OIDC_ALLOWED_CREDENTIAL_DIRS: /chatgpt
+    volumes:
+      # The access token alone; the rest of the directory stays outside.
+      - type: bind
+        source: ${KUMONREN_CHATGPT_DIR:?the directory of kumonren chatgpt}/serve
+        target: /chatgpt
+        read_only: true
+        bind: {create_host_path: false}

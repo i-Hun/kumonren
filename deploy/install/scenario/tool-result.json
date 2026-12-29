@@ -1,0 +1,16 @@
+{
+  "priority": 1,
+  "request": {
+    "method": "POST",
+    "urlPath": "/v1/chat/completions",
+    "bodyPatterns": [
+      { "matchesJsonPath": { "expression": "$.messages[-2:].role", "contains": "tool" } }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "headers": { "content-type": "application/json" },
+    "body": "{\"model\": \"stand-in\", \"choices\": [{\"message\": {\"role\": \"assistant\", \"content\": \"Memory says {{regexExtract request.body 'KIWI-[0-9]+' default='NOTHING'}}\"}}], \"usage\": {\"prompt_tokens\": 10, \"completion_tokens\": 10}}",
+    "transformers": ["response-template"]
+  }
+}

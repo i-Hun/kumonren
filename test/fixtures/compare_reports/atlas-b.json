@@ -1,0 +1,32 @@
+{
+  "report_id": "SYNTHETIC-ATLAS-B",
+  "period": {
+    "from": "2026-01-08",
+    "to": "2026-01-14",
+    "internal_period_tag": "SYNTHETIC-PRIVATE-PERIOD-B"
+  },
+  "unit": "store",
+  "rows": [
+    {
+      "store": "S-02",
+      "sessions": 30,
+      "revenue_rub": 300,
+      "returns": 2
+    },
+    {
+      "store": "S-01",
+      "sessions": 100,
+      "revenue_rub": 600,
+      "returns": 1,
+      "customer_email": "fixture-b@example.invalid",
+      "internal_counts": {"visits": 424243}
+    },
+    {
+      "store": "S-04",
+      "sessions": 50,
+      "revenue_rub": 200,
+      "promo_redemptions": 6
+    }
+  ],
+  "meta": {"internal_source": "SYNTHETIC-PRIVATE-SOURCE-B"}
+}

@@ -1,0 +1,50 @@
+{"id": "q01", "lang": "en", "question": "Something urgent came up for Mira. How do I get a reaction today?", "relevant": ["r001", "r004"]}
+{"id": "q02", "lang": "ru", "question": "Как Тимуру удобнее всего получать результаты анализа?", "relevant": ["r005"]}
+{"id": "q03", "lang": "en", "question": "Which component did we give up to run fewer moving parts, and how do workers get work instead?", "relevant": ["r009", "r012"]}
+{"id": "q04", "lang": "ru", "question": "На какой день сдвинулся большой выпуск Lantern?", "relevant": ["r013"]}
+{"id": "q05", "lang": "en", "question": "I am choosing dishes for the office meal. Is there a health risk for anyone?", "relevant": ["r017", "r018"]}
+{"id": "q06", "lang": "en", "question": "Who covers for Zhanna over the New Year break?", "relevant": ["r021"]}
+{"id": "q07", "lang": "en", "question": "Why did the editor's automated checks use to fail only sometimes?", "relevant": ["r025"]}
+{"id": "q08", "lang": "en", "question": "The newest version of Heron misbehaves in production. What is the full procedure to get back to a good state?", "relevant": ["r029", "r032"]}
+{"id": "q09", "lang": "en", "question": "How often are unsaved edits persisted on the live system?", "relevant": ["r033"]}
+{"id": "q10", "lang": "ru", "question": "Что за проблема описана в HRN-482?", "relevant": ["r037"]}
+{"id": "q11", "lang": "en", "question": "I want to add a column to where invoices are stored. Who has to agree?", "relevant": ["r041"]}
+{"id": "q12", "lang": "ru", "question": "Что выбрать, если пользователю нужна маленькая разовая автоматизация?", "relevant": ["r045", "r048"]}
+{"id": "q13", "lang": "en", "question": "A visitor needs internet access, where do they get the credentials?", "relevant": ["r049"]}
+{"id": "q14", "lang": "en", "question": "At what hour may I start a long job on bx-07?", "relevant": ["r053"]}
+{"id": "q15", "lang": "en", "question": "What does Pavo expect from me when I point out a problem in someone's code?", "relevant": ["r057"]}
+{"id": "q16", "lang": "ru", "question": "Что проверить перед отправкой документа на оплату нашему клиенту из Северного ветра?", "relevant": ["r061"]}
+{"id": "q17", "lang": "en", "question": "A Lantern user has no coverage for a long weekend. What did we promise the app will withstand?", "relevant": ["r065"]}
+{"id": "q18", "lang": "ru", "question": "Насколько далеко в прошлое мы можем вернуть данные редактора?", "relevant": ["r069", "r072"]}
+{"id": "q19", "lang": "en", "question": "Who should get a newly found bug in Lantern now?", "relevant": ["r073", "r074"]}
+{"id": "q20", "lang": "ru", "question": "Когда заранее сообщать пользователю о подходящих сроках?", "relevant": ["r077", "r079"]}
+{"id": "q21", "lang": "ru", "question": "Когда внешние инвесторы увидят наш продукт и кто о нём расскажет?", "relevant": ["r081"]}
+{"id": "q22", "lang": "en", "question": "Where are secrets supposed to be stored?", "relevant": ["r085"]}
+{"id": "q23", "lang": "en", "question": "An integrator still reads an attribute we want gone. What are we obliged to do before cutting it?", "relevant": ["r089", "r092"]}
+{"id": "q24", "lang": "ru", "question": "В какое время нельзя назначать звонок с Глебом?", "relevant": ["r093", "r094"]}
+{"id": "q25", "lang": "en", "question": "How did we speed up looking up messages in Heron?", "relevant": ["r097"]}
+{"id": "q26", "lang": "en", "question": "Will the address of our documentation site stay registered without anyone doing something?", "relevant": ["r101"]}
+{"id": "q27", "lang": "en", "question": "Which account must not be used when stress testing Osprey?", "relevant": ["r105"]}
+{"id": "q28", "lang": "ru", "question": "На каком языке принято подписывать изменения в git?", "relevant": ["r109"]}
+{"id": "q29", "lang": "en", "question": "My document is stuck in the queue of the machine one floor up. What do I enter?", "relevant": ["r113"]}
+{"id": "q30", "lang": "ru", "question": "Что должно быть выполнено, прежде чем трогать доставку писем: по срокам и по состоянию?", "relevant": ["r117", "r118"]}
+{"id": "q31", "lang": "en", "question": "Nothing fresh has reached Osprey since morning. Where do I look first?", "relevant": ["r121"]}
+{"id": "q32", "lang": "ru", "question": "Можно ли добавить Миру в CC, когда пишу заказчику?", "relevant": ["r125"]}
+{"id": "q33", "lang": "ru", "question": "Сколько ещё денег осталось на облако для Lantern в этом году?", "relevant": ["r129"]}
+{"id": "q34", "lang": "en", "question": "A writer threw away a Quillbase text they still need. Can we get it back?", "relevant": ["r133"]}
+{"id": "q35", "lang": "ru", "question": "Какие у пользователя правила для текста о том, что нового в версии?", "relevant": ["r137", "r138"]}
+{"id": "q36", "lang": "ru", "question": "Как правильно подключить Олю к данным почтового сервиса?", "relevant": ["r141", "r142"]}
+{"id": "q37", "lang": "en", "question": "We want to stop working with the illustrators after this term. What has to be done, and by when?", "relevant": ["r145", "r148"]}
+{"id": "q38", "lang": "ru", "question": "Когда и как меняется ответственный за аварии?", "relevant": ["r149", "r150"]}
+{"id": "q39", "lang": "en", "question": "What conditions stand between us and a wider rollout of the rewritten editor?", "relevant": ["r153", "r155"]}
+{"id": "q40", "lang": "en", "question": "Pick a venue for an outside meeting: what must it offer for my user?", "relevant": ["r157"]}
+{"id": "q41", "lang": "en", "question": "Where do the files attached to emails end up?", "relevant": ["r161"]}
+{"id": "q42", "lang": "ru", "question": "Есть ли рекламные формулировки про Lantern, которых нужно избегать?", "relevant": ["r165"]}
+{"id": "q43", "lang": "en", "question": "How do I run the full browser-level checks of Quillbase on my own machine?", "relevant": ["r169"]}
+{"id": "q44", "lang": "en", "question": "Who is inheriting the billing expertise, and why now?", "relevant": ["r173"]}
+{"id": "q45", "lang": "en", "question": "What do I owe Jana at the start of each week?", "relevant": ["r177"]}
+{"id": "q46", "lang": "en", "question": "What drove the choice of geography data for Compass?", "relevant": ["r181", "r182"]}
+{"id": "q47", "lang": "ru", "question": "Почему запрос к тестовому стенду Heron падает с ошибкой сертификата и что добавить?", "relevant": ["r185"]}
+{"id": "q48", "lang": "ru", "question": "Как правильно отдать Ильзе задачу, которая горит?", "relevant": ["r189", "r192"]}
+{"id": "q49", "lang": "en", "question": "What needs doing for the quarterly review of who has access?", "relevant": ["r193", "r194"]}
+{"id": "q50", "lang": "ru", "question": "Как прогнать покупку от начала до конца так, чтобы ни с кого не списали денег?", "relevant": ["r197", "r200"]}

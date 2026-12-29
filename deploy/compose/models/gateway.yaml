@@ -1,0 +1,19 @@
+# agentgateway on the model path. It takes the key of the hub and gives LiteLLM
+# its own, so the hub cannot reach anything else that LiteLLM serves. One line in
+# its log for each call. It does not repeat a call.
+binds:
+  - port: 4000
+    listeners:
+      - routes:
+          - matches:
+              - path:
+                  exact: /v1/chat/completions
+            policies:
+              apiKey:
+                mode: strict
+                keys:
+                  - key: $HUB_KEY
+              backendAuth:
+                key: $LITELLM_KEY
+            backends:
+              - host: $LITELLM_ADDRESS

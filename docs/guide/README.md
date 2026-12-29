@@ -1,0 +1,22 @@
+# Guide
+
+These guides describe the code in this checkout. Published releases may behave differently.
+
+- [Install](install.md): on one computer or in Kubernetes. CI runs its commands.
+- [Run it](operator.md): sign-in, people, models, tools, limits, backup, upgrade and troubleshooting.
+- [Your ChatGPT plan](chatgpt-plan.md): use it instead of an API key, on your own computer.
+- [Web search](web-search.md): switch it on, with SearXNG or Exa.
+- [Browser](browser.md): test forms and take screenshots in the standard sandbox.
+- [Documents](documents.md): text of PDF, Word, Excel and PowerPoint files in the standard sandbox.
+- [Commands on a host over SSH](ssh-sandbox.md): keep the sandboxes on one machine of your own.
+- [Move from another platform](import.md): people, conversations, tasks and skills from a file, or an export of Hermes.
+- [Use it](person.md): chat, approvals, files, skills, memory and boards.
+- [Who checks the result](result-check.md): choose how your agent's card is checked.
+- [Plugins](plugins.md): add tools, local MCP servers and hooks to your sandbox.
+- [Skill curator](skill-curator.md): skills that the agent writes and keeps small.
+- [Team wiki sources](wiki-sources.md): connect a tracker, documents or a repository, and check authored pages.
+- [Tool approvals](approvals.md): what a yes permits for a send, MCP call, list, plan or executor.
+- [Local projects](local-project.md): snapshot, rollback, send files and page requests, and opt into send hooks.
+- [Checkpoints](checkpoints.md): see what the agent changed in your files, and restore them.
+- [Commands on your machine](machines.md): select a computer and decide whether commands need terminal confirmation.
+- [Release](release.md): publish a version, and rehearse it without publishing.

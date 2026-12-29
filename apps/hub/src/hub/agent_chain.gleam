@@ -1,0 +1,262 @@
+//// The signed turn pins instructions, not access. Follow persisted executor
+//// edges by session AND turn: later messages in a task are not executors.
+
+import agent_fence
+import delegation.{type Split}
+import gleam/bool
+import gleam/int
+import gleam/list
+import gleam/option.{type Option, None, Some}
+import gleam/result
+import gleam/set.{type Set}
+import gleam/string
+import hub/access
+import hub/agent_powers
+import hub/context.{type Context}
+import hub/split_guard
+import hub/split_scope
+import hub/written_agent
+import rights.{type SessionRight}
+import skill_hub.{type Agent}
+
+pub type Refusal {
+  Denied
+  Unknown
+}
+
+pub type Authority {
+  Authority(
+    right: SessionRight,
+    agent: Option(Agent),
+    hosts: List(Option(List(String))),
+  )
+}
+
+fn refused(reason: written_agent.Stop) -> Refusal {
+  case reason {
+    written_agent.NotThere -> Denied
+    written_agent.Unknown -> Unknown
+  }
+}
+
+/// Check the pinned powers against the live publication. A new publication
+/// may take a power away, but cannot add one to a running turn.
+fn live_agent(
+  context: Context,
+  right: SessionRight,
+  version: String,
+) -> Result(Agent, Refusal) {
+  use #(name, _) <- result.try(
+    string.split_once(version, ":") |> result.replace_error(Denied),
+  )
+  use address <- result.try(
+    written_agent.address(context, name) |> result.map_error(refused),
+  )
+  use current <- result.try(
+    written_agent.published(context, right.person, right.team, address)
+    |> result.map_error(refused),
+  )
+  use blocked <- result.try(
+    agent_fence.blocked(context.database, address.scope, address.name)
+    |> result.replace_error(Unknown),
+  )
+  use <- bool.guard(blocked, Error(Denied))
+  use live <- result.try(
+    skill_hub.agent(current.files) |> option.to_result(Denied),
+  )
+  use <- bool.guard(
+    version == name <> ":" <> int.to_string(current.version),
+    Ok(live),
+  )
+  use pinned <- result.try(
+    written_agent.version(context, version) |> result.map_error(refused),
+  )
+  use <- bool.guard(
+    !within(pinned, live)
+      || { agent_powers.may_split(pinned) && !agent_powers.may_split(live) }
+      || { agent_powers.may_ask(pinned) && !agent_powers.may_ask(live) }
+      || !hosts_within(pinned.hosts, live.hosts),
+    Error(Denied),
+  )
+  Ok(pinned)
+}
+
+fn hosts_within(
+  pinned: Option(List(String)),
+  live: Option(List(String)),
+) -> Bool {
+  case pinned, live {
+    _, None -> True
+    None, Some(_) -> False
+    Some(hosts), Some(allowed) -> list.all(hosts, list.contains(allowed, _))
+  }
+}
+
+/// Every tool and skill of the executor must be allowed by its caller.
+pub fn within(executor: Agent, lead: Agent) -> Bool {
+  list.all(executor.tools, fn(tool) {
+    list.contains(lead.tools, tool)
+    || case string.split(tool, "/") {
+      [server, _] -> list.contains(lead.tools, server <> "/*")
+      _ -> False
+    }
+  })
+  && list.all(executor.skills, list.contains(lead.skills, _))
+}
+
+pub fn owner(
+  context: Context,
+  session: String,
+) -> Result(access.Standing, Refusal) {
+  access.standing(context, session)
+  |> result.map_error(fn(reason) {
+    case reason {
+      access.Unknown -> Unknown
+      access.NotActive | access.KeyEnded -> Denied
+    }
+  })
+}
+
+pub fn check(
+  context: Context,
+  right: SessionRight,
+  session: String,
+  turn: String,
+  written: Option(String),
+) -> Result(Authority, Refusal) {
+  use split <- result.try(
+    split_guard.split_of(context, session) |> result.replace_error(Unknown),
+  )
+  check_standing(context, access.Standing(session, right, split), turn, written)
+}
+
+/// `check` straight after `owner`, with what it has read.
+pub fn check_standing(
+  context: Context,
+  standing: access.Standing,
+  turn: String,
+  written: Option(String),
+) -> Result(Authority, Refusal) {
+  walk(context, standing, turn, written, set.new())
+}
+
+fn walk(
+  context: Context,
+  standing: access.Standing,
+  turn: String,
+  written: Option(String),
+  visited: Set(String),
+) -> Result(Authority, Refusal) {
+  let access.Standing(session_id: session, right:, split:) = standing
+  use <- bool.guard(set.contains(visited, turn), Error(Denied))
+  use agent <- result.try(case written {
+    None -> Ok(None)
+    Some(version) -> live_agent(context, right, version) |> result.map(Some)
+  })
+  let hosts = option.then(agent, fn(agent) { agent.hosts })
+  use part <- result.try(
+    split_guard.bound(context, split, session, turn)
+    |> result.replace_error(Unknown),
+  )
+  case part {
+    None -> Ok(Authority(right, agent, [hosts]))
+    Some(split) -> {
+      use live <- result.try(
+        split_guard.may_work(context, split) |> result.replace_error(Unknown),
+      )
+      use <- bool.guard(
+        !live || !split_scope.matches(split, right),
+        Error(Denied),
+      )
+      use work <- result.try(
+        list.find(split.parts, fn(part) { part.session_id == session })
+        |> result.replace_error(Denied),
+      )
+      let expected = case work.agent {
+        "" -> name_of(split.lead_agent)
+        name -> name
+      }
+      use <- bool.guard(
+        work.instructions != ""
+          && name_of(option.unwrap(written, "")) != expected,
+        Error(Denied),
+      )
+      use parent <- result.try(caller(context, split, set.insert(visited, turn)))
+      use <- bool.guard(!permitted(agent, parent.agent), Error(Denied))
+      Ok(Authority(right, agent, [hosts, ..parent.hosts]))
+    }
+  }
+}
+
+fn permitted(agent: Option(Agent), parent: Option(Agent)) -> Bool {
+  case parent, agent {
+    None, _ -> True
+    Some(_), None -> False
+    Some(lead), Some(agent) -> within(agent, lead)
+  }
+}
+
+fn name_of(version: String) -> String {
+  case string.split_once(version, ":") {
+    Ok(#(name, _)) -> name
+    Error(_) -> version
+  }
+}
+
+/// Recovery has no engine token. The durable edge identifies the caller.
+pub fn stored(context: Context, split: Split) -> Result(Authority, Refusal) {
+  caller(context, split, set.new())
+}
+
+fn caller(
+  context: Context,
+  split: Split,
+  visited: Set(String),
+) -> Result(Authority, Refusal) {
+  use standing <- result.try(owner(context, split.lead_session_id))
+  use <- bool.guard(!split_scope.matches(split, standing.right), Error(Denied))
+  let written = case split.lead_agent {
+    "" -> None
+    named -> Some(named)
+  }
+  use lead <- result.try(walk(
+    context,
+    standing,
+    split.lead_turn_id,
+    written,
+    visited,
+  ))
+  case lead.agent {
+    None -> Ok(lead)
+    Some(agent) -> {
+      use <- bool.guard(!agent_powers.may_split(agent), Error(Denied))
+      use chosen <- result.try(
+        written_agent.of_conversation(context, split.lead_session_id)
+        |> result.map_error(refused),
+      )
+      use <- bool.guard(
+        chosen != Some(name_of(split.lead_agent)),
+        Error(Denied),
+      )
+      Ok(lead)
+    }
+  }
+}
+
+/// A result can outlive its sender. Check access to the named agent without
+/// replacing the pinned version with a newly published, possibly wider one.
+pub fn result_allowed(
+  context: Context,
+  split: Split,
+  part: delegation.Part,
+) -> Result(Nil, Refusal) {
+  use lead <- result.try(stored(context, split))
+  let name = case part.agent {
+    "" -> name_of(split.lead_agent)
+    name -> name
+  }
+  use <- bool.guard(name == "", Ok(Nil))
+  written_agent.may_use(context, lead.right.person, lead.right.team, name)
+  |> result.map_error(refused)
+  |> result.replace(Nil)
+}

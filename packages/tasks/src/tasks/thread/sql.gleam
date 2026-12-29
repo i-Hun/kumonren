@@ -1,0 +1,432 @@
+//// This module contains the code to run the sql queries defined in
+//// `./src/tasks/thread/sql`.
+//// > 🐿️ This module was generated automatically using v4.7.0 of
+//// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+////
+
+import gleam/dynamic/decode
+import pog
+
+/// A row you get from running the `active_runs` query
+/// defined in `./src/tasks/thread/sql/active_runs.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type ActiveRunsRow {
+  ActiveRunsRow(
+    board_id: String,
+    task_id: String,
+    claim_no: Int,
+    session_id: String,
+    turn_id: String,
+    starter: String,
+  )
+}
+
+/// Runs the `active_runs` query
+/// defined in `./src/tasks/thread/sql/active_runs.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn active_runs(
+  db: pog.Connection,
+  r_turn_id: String,
+) -> Result(pog.Returned(ActiveRunsRow), pog.QueryError) {
+  let decoder = {
+    use board_id <- decode.field(0, decode.string)
+    use task_id <- decode.field(1, decode.string)
+    use claim_no <- decode.field(2, decode.int)
+    use session_id <- decode.field(3, decode.string)
+    use turn_id <- decode.field(4, decode.string)
+    use starter <- decode.field(5, decode.string)
+    decode.success(ActiveRunsRow(
+      board_id:,
+      task_id:,
+      claim_no:,
+      session_id:,
+      turn_id:,
+      starter:,
+    ))
+  }
+
+  "select t.board_id, r.task_id, r.claim_no, r.session_id, r.turn_id, r.starter
+from tasks.thread_run r join tasks.task t on t.task_id = r.task_id and t.claim_no = r.claim_no
+where t.status = 'running' and t.lease_until > clock_timestamp() and r.turn_id = $1
+order by r.task_id;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(r_turn_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Runs the `address` query
+/// defined in `./src/tasks/thread/sql/address.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn address(
+  db: pog.Connection,
+  arg_1: String,
+  arg_2: Int,
+  arg_3: String,
+  arg_4: Int,
+  arg_5: String,
+  arg_6: String,
+  arg_7: String,
+  arg_8: Int,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "insert into tasks.thread_delivery
+  (task_id, claim_no, comment_id, version, author, session_id, turn_id, sequence)
+values ($1, $2, $3, $4, $5, $6, $7, $8);
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.int(arg_2))
+  |> pog.parameter(pog.text(arg_3))
+  |> pog.parameter(pog.int(arg_4))
+  |> pog.parameter(pog.text(arg_5))
+  |> pog.parameter(pog.text(arg_6))
+  |> pog.parameter(pog.text(arg_7))
+  |> pog.parameter(pog.int(arg_8))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Caller holds the card lock. A goal's later cycle replaces the earlier one.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn bind_run(
+  db: pog.Connection,
+  t_board_id: String,
+  t_ask_id: String,
+  t_claim_no: Int,
+  arg_4: String,
+  arg_5: String,
+  arg_6: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Caller holds the card lock. A goal's later cycle replaces the earlier one.
+insert into tasks.thread_run (task_id, claim_no, session_id, turn_id, starter)
+select t.task_id, t.claim_no, $4, $5, $6 from tasks.task t
+where t.board_id = $1 and t.task_id = $2 and t.claim_no = $3 and t.status = 'running'
+on conflict (task_id, claim_no) do update set turn_id = excluded.turn_id
+where tasks.thread_run.session_id = excluded.session_id
+  and tasks.thread_run.starter = excluded.starter;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(t_board_id))
+  |> pog.parameter(pog.text(t_ask_id))
+  |> pog.parameter(pog.int(t_claim_no))
+  |> pog.parameter(pog.text(arg_4))
+  |> pog.parameter(pog.text(arg_5))
+  |> pog.parameter(pog.text(arg_6))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `comment_addresses` query
+/// defined in `./src/tasks/thread/sql/comment_addresses.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type CommentAddressesRow {
+  CommentAddressesRow(session_id: String, sequence: Int)
+}
+
+/// Where one person's comments on a card were sent. Only a comment that a person
+/// wrote gets an address, and it stays after an edit or removal.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn comment_addresses(
+  db: pog.Connection,
+  task_id: String,
+  arg_2: String,
+) -> Result(pog.Returned(CommentAddressesRow), pog.QueryError) {
+  let decoder = {
+    use session_id <- decode.field(0, decode.string)
+    use sequence <- decode.field(1, decode.int)
+    decode.success(CommentAddressesRow(session_id:, sequence:))
+  }
+
+  "-- Where one person's comments on a card were sent. Only a comment that a person
+-- wrote gets an address, and it stays after an edit or removal.
+select session_id, sequence from tasks.thread_delivery
+where task_id = $1 and author = $2;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(task_id))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `current_run` query
+/// defined in `./src/tasks/thread/sql/current_run.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type CurrentRunRow {
+  CurrentRunRow(
+    claim_no: Int,
+    session_id: String,
+    turn_id: String,
+    starter: String,
+  )
+}
+
+/// Runs the `current_run` query
+/// defined in `./src/tasks/thread/sql/current_run.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn current_run(
+  db: pog.Connection,
+  t_board_id: String,
+  arg_2: String,
+) -> Result(pog.Returned(CurrentRunRow), pog.QueryError) {
+  let decoder = {
+    use claim_no <- decode.field(0, decode.int)
+    use session_id <- decode.field(1, decode.string)
+    use turn_id <- decode.field(2, decode.string)
+    use starter <- decode.field(3, decode.string)
+    decode.success(CurrentRunRow(claim_no:, session_id:, turn_id:, starter:))
+  }
+
+  "select r.claim_no, r.session_id, r.turn_id, r.starter
+from tasks.thread_run r join tasks.task t on t.task_id = r.task_id and t.claim_no = r.claim_no
+where t.status = 'running' and t.lease_until > clock_timestamp()
+  and t.board_id = $1 and t.task_id = $2;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(t_board_id))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Recovery keeps every receipt. Stop cancels unread comments: on explicit
+/// continuation keep only read ones and leave the old addresses for erasure.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn move_run(
+  db: pog.Connection,
+  task_id: String,
+  claim_no: Int,
+  claim_no_1: Int,
+  turn_id: String,
+  arg_5: Bool,
+  arg_6: List(String),
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Recovery keeps every receipt. Stop cancels unread comments: on explicit
+-- continuation keep only read ones and leave the old addresses for erasure.
+with receipts as (
+  update tasks.thread_delivery set claim_no = $3
+  where task_id = $1 and claim_no = $2 and $2 <> $3
+    and ($5::boolean or comment_id = any($6::text[]))
+)
+update tasks.thread_run r set claim_no = $3, turn_id = $4
+from tasks.task t
+where r.task_id = $1 and r.claim_no = $2 and t.task_id = r.task_id
+  and t.claim_no = $3 and t.status = 'running' and t.lease_until > clock_timestamp();
+"
+  |> pog.query
+  |> pog.parameter(pog.text(task_id))
+  |> pog.parameter(pog.int(claim_no))
+  |> pog.parameter(pog.int(claim_no_1))
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.parameter(pog.bool(arg_5))
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_6))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `previous` query
+/// defined in `./src/tasks/thread/sql/previous.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type PreviousRow {
+  PreviousRow(sequence: Int)
+}
+
+/// Runs the `previous` query
+/// defined in `./src/tasks/thread/sql/previous.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn previous(
+  db: pog.Connection,
+  d_task_id: String,
+  d_claim_no: Int,
+  d_comment_id: String,
+) -> Result(pog.Returned(PreviousRow), pog.QueryError) {
+  let decoder = {
+    use sequence <- decode.field(0, decode.int)
+    decode.success(PreviousRow(sequence:))
+  }
+
+  "select d.sequence from tasks.thread_delivery d
+where d.task_id = $1 and d.claim_no = $2 and d.comment_id = $3
+order by d.version desc limit 1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(d_task_id))
+  |> pog.parameter(pog.int(d_claim_no))
+  |> pog.parameter(pog.text(d_comment_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `receipts` query
+/// defined in `./src/tasks/thread/sql/receipts.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type ReceiptsRow {
+  ReceiptsRow(
+    comment_id: String,
+    version: Int,
+    session_id: String,
+    sequence: Int,
+  )
+}
+
+/// A prior attempt's receipt cannot mark a new delivery as read.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn receipts(
+  db: pog.Connection,
+  d_task_id: String,
+) -> Result(pog.Returned(ReceiptsRow), pog.QueryError) {
+  let decoder = {
+    use comment_id <- decode.field(0, decode.string)
+    use version <- decode.field(1, decode.int)
+    use session_id <- decode.field(2, decode.string)
+    use sequence <- decode.field(3, decode.int)
+    decode.success(ReceiptsRow(comment_id:, version:, session_id:, sequence:))
+  }
+
+  "-- A prior attempt's receipt cannot mark a new delivery as read.
+select distinct on (d.comment_id) d.comment_id, d.version, d.session_id, d.sequence
+from tasks.thread_delivery d join tasks.comment c
+  on c.task_id = d.task_id and c.comment_id = d.comment_id and c.version = d.version
+where d.task_id = $1
+order by d.comment_id, d.claim_no desc;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(d_task_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `task_runs` query
+/// defined in `./src/tasks/thread/sql/task_runs.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type TaskRunsRow {
+  TaskRunsRow(task_id: String, session_id: String)
+}
+
+/// The conversations that worked on a task of this board, or the tasks of
+/// this board that a conversation worked on. An empty value matches nothing.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn task_runs(
+  db: pog.Connection,
+  t_board_id: String,
+  arg_2: String,
+  arg_3: String,
+) -> Result(pog.Returned(TaskRunsRow), pog.QueryError) {
+  let decoder = {
+    use task_id <- decode.field(0, decode.string)
+    use session_id <- decode.field(1, decode.string)
+    decode.success(TaskRunsRow(task_id:, session_id:))
+  }
+
+  "-- The conversations that worked on a task of this board, or the tasks of
+-- this board that a conversation worked on. An empty value matches nothing.
+select r.task_id, r.session_id
+from tasks.thread_run r join tasks.task t on t.task_id = r.task_id
+where t.board_id = $1 and (r.task_id = $2 or r.session_id = $3)
+order by r.claim_no;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(t_board_id))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.parameter(pog.text(arg_3))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `unsent` query
+/// defined in `./src/tasks/thread/sql/unsent.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type UnsentRow {
+  UnsentRow(comment_id: String, version: Int, author: String, body: String)
+}
+
+/// Agent posts never loop back. An answer already reaches its held call.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn unsent(
+  db: pog.Connection,
+  c_task_id: String,
+  d_claim_no: Int,
+) -> Result(pog.Returned(UnsentRow), pog.QueryError) {
+  let decoder = {
+    use comment_id <- decode.field(0, decode.string)
+    use version <- decode.field(1, decode.int)
+    use author <- decode.field(2, decode.string)
+    use body <- decode.field(3, decode.string)
+    decode.success(UnsentRow(comment_id:, version:, author:, body:))
+  }
+
+  "-- Agent posts never loop back. An answer already reaches its held call.
+select c.comment_id, c.version, c.author, c.body
+from tasks.comment c
+where c.task_id = $1 and c.kind = 'person'
+  and not exists (
+    select 1 from tasks.thread_delivery d
+    where d.task_id = c.task_id and d.claim_no = $2
+      and d.comment_id = c.comment_id and d.version = c.version
+  )
+order by c.position;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(c_task_id))
+  |> pog.parameter(pog.int(d_claim_no))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

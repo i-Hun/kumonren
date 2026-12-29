@@ -1,0 +1,571 @@
+# One computer, plain Docker. Start with ./deploy/compose/up.sh
+name: kumonren
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: kumonren
+      POSTGRES_DB: kumonren
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run up.sh}
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "kumonren"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks: [database]
+
+  migrate:
+    build:
+      context: ../..
+      dockerfile: deploy/migrate.Dockerfile
+    networks: [database]
+    environment:
+      DATABASE_URL: postgres://kumonren:${POSTGRES_PASSWORD:?run up.sh}@postgres:5432/kumonren
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # The S3 server for files and images, for a trial on one computer. For a
+  # real one put KUMONREN_S3_URL and the other four of the hub into .env and run
+  # up.sh: the hub uses it at once and starts to copy the rest within the hour. When
+  #   docker compose exec hub /app/entrypoint.sh run bucket
+  # says that the bucket has all objects, put an empty KUMONREN_S3_OLD_URL= into
+  # .env and run up.sh. Nobody uses this one then, and it can lose its data:
+  #   docker compose rm --stop --force garage && docker volume rm kumonren_garage
+  # up.sh starts it again, empty and idle.
+  # Someone else's service, AGPL-3.0: garagehq.deuxfleurs.fr.
+  garage:
+    image: dxflrs/garage:v2.6.0@sha256:4b5a318fc9fe2fbec5d3af590eeafe05d83492e6411266fa0b9e215c20264013
+    command: ["/garage", "server", "--single-node", "--default-bucket"]
+    environment:
+      GARAGE_DEFAULT_BUCKET: kumonren
+      # The name of the key, not a secret. Garage takes only names of this form.
+      GARAGE_DEFAULT_ACCESS_KEY: GK6b756d6f6e72656e2d67617261676531
+      GARAGE_DEFAULT_SECRET_KEY: ${KUMONREN_GARAGE_KEY:?run up.sh}
+      # For other nodes. Nobody but this one reaches that port.
+      GARAGE_RPC_SECRET: ${KUMONREN_GARAGE_KEY:?run up.sh}
+    volumes:
+      - garage:/var/lib/garage
+      - ./garage.toml:/etc/garage.toml:ro
+    networks: [objects]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "/garage", "status"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  hub:
+    restart: on-failure
+    build:
+      context: ../..
+      dockerfile: deploy/app.Dockerfile
+      args: {APP: hub}
+      secrets: [HEXPM_READ_API_KEY]
+    environment:
+      DATABASE_URL: postgres://kumonren:${POSTGRES_PASSWORD:?run up.sh}@postgres:5432/kumonren
+      # Database connections of the hub for its requests, 1 to 200.
+      KUMONREN_DATABASE_CONNECTIONS: ${KUMONREN_DATABASE_CONNECTIONS:-20}
+      KUMONREN_TOKEN: ${KUMONREN_TOKEN:?run up.sh}
+      # Sign-in at a company. Without it the browser takes KUMONREN_TOKEN.
+      KUMONREN_OIDC_ISSUER: ${KUMONREN_OIDC_ISSUER:-}
+      KUMONREN_OIDC_CLIENT_ID: ${KUMONREN_OIDC_CLIENT_ID:-}
+      KUMONREN_OIDC_CLIENT_SECRET: ${KUMONREN_OIDC_CLIENT_SECRET:-}
+      KUMONREN_OIDC_SCOPES: ${KUMONREN_OIDC_SCOPES:-}
+      KUMONREN_OIDC_PARAMS: ${KUMONREN_OIDC_PARAMS:-}
+      KUMONREN_OIDC_REQUIRED_CLAIM: ${KUMONREN_OIDC_REQUIRED_CLAIM:-}
+      KUMONREN_OIDC_CALLBACK_PATH: ${KUMONREN_OIDC_CALLBACK_PATH:-}
+      KUMONREN_PUBLIC_URL: ${KUMONREN_PUBLIC_URL:-}
+      # `everybody` whom the provider knows may enter, or only after `approval`.
+      KUMONREN_ADMISSION: ${KUMONREN_ADMISSION:-}
+      # The subject at the provider of the first administrator.
+      KUMONREN_FIRST_ADMINISTRATOR: ${KUMONREN_FIRST_ADMINISTRATOR:-}
+      # At least 32 random characters. Seals the tokens with which the hub asks the
+      # provider about people who are away.
+      KUMONREN_GRANT_SECRET: ${KUMONREN_GRANT_SECRET:-}
+      # The key of the company directory: with it the hub serves SCIM at /scim/v2.
+      KUMONREN_SCIM_TOKEN: ${KUMONREN_SCIM_TOKEN:-}
+      KUMONREN_SCIM_GROUPS: ${KUMONREN_SCIM_GROUPS:-}
+      KUMONREN_SCIM_CLAIM: ${KUMONREN_SCIM_CLAIM:-}
+      KUMONREN_ENGINE_TOKEN: ${KUMONREN_ENGINE_TOKEN:?run up.sh}
+      KUMONREN_TURN_KEY: ${KUMONREN_TURN_KEY:?run up.sh}
+      KUMONREN_TURN_KEY_OTHER: ${KUMONREN_TURN_KEY_OTHER:-}
+      KUMONREN_S3_URL: ${KUMONREN_S3_URL:-http://garage:3900}
+      KUMONREN_S3_REGION: ${KUMONREN_S3_REGION:-garage}
+      KUMONREN_S3_BUCKET: ${KUMONREN_S3_BUCKET:-kumonren}
+      KUMONREN_S3_ACCESS_KEY: ${KUMONREN_S3_ACCESS_KEY:-GK6b756d6f6e72656e2d67617261676531}
+      KUMONREN_S3_SECRET_KEY: ${KUMONREN_S3_SECRET_KEY:-${KUMONREN_GARAGE_KEY:?run up.sh}}
+      # From here the hub copies the files to the one above. The same one is none.
+      # When you leave a real server, its five settings go here.
+      KUMONREN_S3_OLD_URL: ${KUMONREN_S3_OLD_URL-http://garage:3900}
+      KUMONREN_S3_OLD_REGION: ${KUMONREN_S3_OLD_REGION:-garage}
+      KUMONREN_S3_OLD_BUCKET: ${KUMONREN_S3_OLD_BUCKET:-kumonren}
+      KUMONREN_S3_OLD_ACCESS_KEY: ${KUMONREN_S3_OLD_ACCESS_KEY:-GK6b756d6f6e72656e2d67617261676531}
+      KUMONREN_S3_OLD_SECRET_KEY: ${KUMONREN_S3_OLD_SECRET_KEY:-${KUMONREN_GARAGE_KEY:?run up.sh}}
+      KUMONREN_MODEL: ${KUMONREN_MODEL:?run up.sh}
+      KUMONREN_MODEL_PROFILE: ${KUMONREN_MODEL_PROFILE:?run up.sh}
+      # Without it the model gets no images and no tool `view_image`.
+      KUMONREN_MODEL_IMAGE_TOKENS: ${KUMONREN_MODEL_IMAGE_TOKENS:-}
+      # How hard the model thinks, such as low or high. Without it, its own choice.
+      KUMONREN_REASONING_EFFORT: ${KUMONREN_REASONING_EFFORT:-}
+      KUMONREN_PRICE_VERSION: ${KUMONREN_PRICE_VERSION:?run up.sh}
+      KUMONREN_INPUT_PRICE: ${KUMONREN_INPUT_PRICE:?run up.sh}
+      KUMONREN_OUTPUT_PRICE: ${KUMONREN_OUTPUT_PRICE:?run up.sh}
+      KUMONREN_MAX_OUTPUT_TOKENS: ${KUMONREN_MAX_OUTPUT_TOKENS:?run up.sh}
+      # The prompt cache of the provider, see deploy/helm/kumonren/values.yaml.
+      KUMONREN_PROMPT_CACHE: ${KUMONREN_PROMPT_CACHE:-}
+      KUMONREN_CACHED_INPUT_PRICE: ${KUMONREN_CACHED_INPUT_PRICE:-}
+      KUMONREN_CACHE_WRITE_PRICE: ${KUMONREN_CACHE_WRITE_PRICE:-}
+      KUMONREN_CONTEXT_TOKENS: ${KUMONREN_CONTEXT_TOKENS:?run up.sh}
+      KUMONREN_MODEL_URL: ${KUMONREN_MODEL_URL:?run up.sh}
+      KUMONREN_MODEL_KEY: ${KUMONREN_MODEL_KEY:?run up.sh}
+      KUMONREN_MODEL_TIMEOUT_SECONDS: ${KUMONREN_MODEL_TIMEOUT_SECONDS:?run up.sh}
+      # Passed on only when .env or the shell sets it; the hub has its default.
+      KUMONREN_CLAIM_SECONDS:
+      # How many conversations of one person work at once, 10 without it.
+      KUMONREN_TURNS_PER_PERSON:
+      # Days after which conversations and memory records are deleted; all is kept without it.
+      KUMONREN_KEEP_CONVERSATIONS_DAYS:
+      KUMONREN_KEEP_MEMORY_DAYS:
+      KUMONREN_BUDGET_MICRO: ${KUMONREN_BUDGET_MICRO:?run up.sh}
+      KUMONREN_TURN_LIMIT_MICRO: ${KUMONREN_TURN_LIMIT_MICRO:?run up.sh}
+      KUMONREN_TURN_REQUEST_LIMIT: ${KUMONREN_TURN_REQUEST_LIMIT:?run up.sh}
+      KUMONREN_LAUNCHER_URL: http://launcher:4100
+      # The names that agent files may use, as the launcher has them.
+      SANDBOX_IMAGES: ${SANDBOX_IMAGES:-}
+      SANDBOX_SIZES: ${SANDBOX_SIZES:-}
+      # Without a receiver there is no tool `send`.
+      KUMONREN_SEND_URL: ${KUMONREN_SEND_URL:-}
+      # Hosts besides github.com and gitlab.com to import skills from, such as
+      # git.example.test=gitlab. Only these may have a private address.
+      KUMONREN_SKILL_GIT_HOSTS: ${KUMONREN_SKILL_GIT_HOSTS:-}
+      # Which keyed requests the hub makes for sandboxes: put grants.json and the
+      # token files that it names into one directory, name it in
+      # KUMONREN_SANDBOX_GRANTS_DIR and set /grants/grants.json here.
+      # Only the hub sees them.
+      KUMONREN_SANDBOX_GRANTS_FILE: ${KUMONREN_SANDBOX_GRANTS_FILE:-}
+      KUMONREN_APPROVAL_SECONDS: ${KUMONREN_APPROVAL_SECONDS:-3600}
+      KUMONREN_AUTONOMY: ${KUMONREN_AUTONOMY:-full}
+      # Without both there is no Mattermost bot.
+      KUMONREN_MATTERMOST_URL: ${KUMONREN_MATTERMOST_URL:-}
+      KUMONREN_MATTERMOST_TOKEN: ${KUMONREN_MATTERMOST_TOKEN:-}
+      # Or the bot of Slack, with both of its tokens: one chat for a hub.
+      KUMONREN_SLACK_APP_TOKEN: ${KUMONREN_SLACK_APP_TOKEN:-}
+      KUMONREN_SLACK_BOT_TOKEN: ${KUMONREN_SLACK_BOT_TOKEN:-}
+      # Or the bot of Telegram, with the token that BotFather gave.
+      KUMONREN_TELEGRAM_TOKEN: ${KUMONREN_TELEGRAM_TOKEN:-}
+      # Or the bot of Discord, with the token of the bot of an application.
+      KUMONREN_DISCORD_TOKEN: ${KUMONREN_DISCORD_TOKEN:-}
+      # Or the bot of Microsoft Teams, with the application registered for it.
+      # Microsoft then has to reach the hub at /webhooks/teams over HTTPS.
+      KUMONREN_TEAMS_APP_ID: ${KUMONREN_TEAMS_APP_ID:-}
+      KUMONREN_TEAMS_APP_PASSWORD: ${KUMONREN_TEAMS_APP_PASSWORD:-}
+      KUMONREN_TEAMS_TENANT_ID: ${KUMONREN_TEAMS_TENANT_ID:-}
+      # Or the bot of WhatsApp: all four, and an approved template if there is one.
+      # Meta then has to reach the hub at /webhooks/whatsapp over HTTPS.
+      KUMONREN_WHATSAPP_TOKEN: ${KUMONREN_WHATSAPP_TOKEN:-}
+      KUMONREN_WHATSAPP_PHONE_ID: ${KUMONREN_WHATSAPP_PHONE_ID:-}
+      KUMONREN_WHATSAPP_APP_SECRET: ${KUMONREN_WHATSAPP_APP_SECRET:-}
+      KUMONREN_WHATSAPP_VERIFY_TOKEN: ${KUMONREN_WHATSAPP_VERIFY_TOKEN:-}
+      KUMONREN_WHATSAPP_TEMPLATE: ${KUMONREN_WHATSAPP_TEMPLATE:-}
+      # Hosts at which programs may hear of their turns, such as
+      # hooks.example.com,*.example.org:8443. Without any nobody hears. They
+      # need the secret, which signs the messages.
+      KUMONREN_WEBHOOK_HOSTS: ${KUMONREN_WEBHOOK_HOSTS:-}
+      KUMONREN_WEBHOOK_SECRET: ${KUMONREN_WEBHOOK_SECRET:-}
+      # The search engine for memory records, see memory.yaml. Without an address
+      # PostgreSQL finds them by their words.
+      KUMONREN_MEMORY_ENGINE: ${KUMONREN_MEMORY_ENGINE:-}
+      KUMONREN_HINDSIGHT_URL: ${KUMONREN_HINDSIGHT_URL:-}
+      KUMONREN_HINDSIGHT_KEY: ${KUMONREN_HINDSIGHT_KEY:-}
+      KUMONREN_EMBEDDINGS_URL: ${KUMONREN_EMBEDDINGS_URL:-}
+      KUMONREN_RERANKER_URL: ${KUMONREN_RERANKER_URL:-}
+      # Where the trace of each ended turn goes: OTLP over HTTP, such as
+      # http://collector:4318/v1/traces. Its texts go only with `on`.
+      KUMONREN_TRACES_URL: ${KUMONREN_TRACES_URL:-}
+      KUMONREN_TRACES_TEXTS: ${KUMONREN_TRACES_TEXTS:-}
+      # Where the entries of the action log go: OTLP over HTTP for logs, such
+      # as http://collector:4318/v1/logs.
+      KUMONREN_AUDIT_URL: ${KUMONREN_AUDIT_URL:-}
+      # Dictation: the OpenAI-compatible address that writes down recordings, up
+      # to the version, its key, its model and the price of a minute in
+      # microdollars. All or none.
+      KUMONREN_TRANSCRIPTION_URL: ${KUMONREN_TRANSCRIPTION_URL:-}
+      KUMONREN_TRANSCRIPTION_KEY: ${KUMONREN_TRANSCRIPTION_KEY:-}
+      KUMONREN_TRANSCRIPTION_MODEL: ${KUMONREN_TRANSCRIPTION_MODEL:-}
+      KUMONREN_TRANSCRIPTION_PRICE: ${KUMONREN_TRANSCRIPTION_PRICE:-}
+      # Spoken answers: the OpenAI-compatible address that reads text aloud, up
+      # to the version, its key, its model, its voice and the price of a million
+      # characters in microdollars. All or none.
+      KUMONREN_SPEECH_URL: ${KUMONREN_SPEECH_URL:-}
+      KUMONREN_SPEECH_KEY: ${KUMONREN_SPEECH_KEY:-}
+      KUMONREN_SPEECH_MODEL: ${KUMONREN_SPEECH_MODEL:-}
+      KUMONREN_SPEECH_VOICE: ${KUMONREN_SPEECH_VOICE:-}
+      KUMONREN_SPEECH_PRICE: ${KUMONREN_SPEECH_PRICE:-}
+      # Images that an agent makes: the OpenAI-compatible address, up to the
+      # version, its key, its model and the price of an image in microdollars.
+      # All or none.
+      KUMONREN_IMAGE_GENERATION_URL: ${KUMONREN_IMAGE_GENERATION_URL:-}
+      KUMONREN_IMAGE_GENERATION_KEY: ${KUMONREN_IMAGE_GENERATION_KEY:-}
+      KUMONREN_IMAGE_GENERATION_MODEL: ${KUMONREN_IMAGE_GENERATION_MODEL:-}
+      KUMONREN_IMAGE_GENERATION_PRICE: ${KUMONREN_IMAGE_GENERATION_PRICE:-}
+      # Videos that an agent makes: the same with the price of a video in
+      # microdollars. All or none.
+      KUMONREN_VIDEO_GENERATION_URL: ${KUMONREN_VIDEO_GENERATION_URL:-}
+      KUMONREN_VIDEO_GENERATION_KEY: ${KUMONREN_VIDEO_GENERATION_KEY:-}
+      KUMONREN_VIDEO_GENERATION_MODEL: ${KUMONREN_VIDEO_GENERATION_MODEL:-}
+      KUMONREN_VIDEO_GENERATION_PRICE: ${KUMONREN_VIDEO_GENERATION_PRICE:-}
+      # Questions about videos: the OpenAI-compatible address of a model that
+      # watches them, and the price of a video in microdollars. All or none.
+      KUMONREN_VIDEO_ANALYSIS_URL: ${KUMONREN_VIDEO_ANALYSIS_URL:-}
+      KUMONREN_VIDEO_ANALYSIS_KEY: ${KUMONREN_VIDEO_ANALYSIS_KEY:-}
+      KUMONREN_VIDEO_ANALYSIS_MODEL: ${KUMONREN_VIDEO_ANALYSIS_MODEL:-}
+      KUMONREN_VIDEO_ANALYSIS_PRICE: ${KUMONREN_VIDEO_ANALYSIS_PRICE:-}
+      # The gateway to MCP servers. The hub takes all of these or none.
+      KUMONREN_MCP_CERTIFICATES: /certificates
+      KUMONREN_MCP_SECRET: ${KUMONREN_MCP_SECRET:?run up.sh}
+      KUMONREN_MCP_SECRET_PREVIOUS: ${KUMONREN_MCP_SECRET_PREVIOUS:-}
+      KUMONREN_MCP_GATEWAY_CONFIG: /gateway/config.json
+      KUMONREN_MCP_HOST: hub
+      KUMONREN_MCP_GATEWAY_URL: http://mcp-gateway:3000
+      # For MCP servers, and providers of their sign-ins, with a certificate of
+      # your company: set KUMONREN_MCP_AUTHORITIES in .env to a PEM file with its
+      # authorities, an absolute path that everybody may read. They count beside
+      # the usual ones, for these servers only. Restart the hub after a change of
+      # the file. It does not start with one that it cannot read whole.
+      KUMONREN_MCP_AUTHORITIES: ${KUMONREN_MCP_AUTHORITIES:+/mcp-authorities.pem}
+      # Each Airflow of the company, a list in JSON, see mcp.airflow in
+      # deploy/helm/kumonren/values.yaml.
+      KUMONREN_AIRFLOW: ${KUMONREN_AIRFLOW:-}
+      LAUNCHER_TOKEN: ${LAUNCHER_TOKEN:?run up.sh}
+      KUMONREN_REPORT_A: /reports/smoke-a.json
+      KUMONREN_REPORT_B: /reports/smoke-b.json
+    volumes:
+      - ./reports:/reports:ro
+      - ${KUMONREN_SANDBOX_GRANTS_DIR:-/dev/null}:/grants:ro
+      - mcp-hub-certificates:/certificates:ro
+      - mcp-gateway-config:/gateway
+      - ${KUMONREN_MCP_AUTHORITIES:-/dev/null}:/mcp-authorities.pem:ro
+    networks: [default, database, objects, engine, mcp]
+    ports:
+      - "127.0.0.1:4000:4000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      mcp-certificates:
+        condition: service_completed_successfully
+      garage:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4000/healthz"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # The engine reaches the hub and launcher. Its sandbox key opens only
+  # the sandbox of its turn.
+  engine:
+    build:
+      context: ../..
+      dockerfile: deploy/app.Dockerfile
+      args: {APP: engine}
+      secrets: [HEXPM_READ_API_KEY]
+    environment:
+      KUMONREN_HUB_URL: http://hub:4000
+      KUMONREN_ENGINE_TOKEN: ${KUMONREN_ENGINE_TOKEN:?run up.sh}
+      KUMONREN_ENGINE_STEER_POLICY: ${KUMONREN_ENGINE_STEER_POLICY-skip}
+      KUMONREN_ENGINE_CONCURRENCY: ${KUMONREN_ENGINE_CONCURRENCY-16}
+    stop_grace_period: 30s
+    networks: [engine]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: on-failure
+    depends_on:
+      hub:
+        condition: service_healthy
+
+  # A stand-in for the OpenAI-compatible endpoint of a gateway, with fixed
+  # synthetic replies. Set KUMONREN_MODEL_URL in .env to use a real one.
+  # WireMock, Apache-2.0: github.com/wiremock/wiremock.
+  provider:
+    image: wiremock/wiremock:3.13.1@sha256:d61e7720f89483fdef5366843b58d1dfd06bcce5828179c9f2f54de5c28354b0
+    volumes:
+      - ./provider:/home/wiremock/mappings:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/__admin/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  launcher:
+    build:
+      context: ../..
+      dockerfile: deploy/app.Dockerfile
+      args: {APP: launcher}
+      secrets: [HEXPM_READ_API_KEY]
+    environment:
+      LAUNCHER_TOKEN: ${LAUNCHER_TOKEN:?run up.sh}
+      KUMONREN_HUB_URL: http://hub:4000
+      OPENSHELL_HOST: openshell
+      OPENSHELL_CERTIFICATES: /certificates
+      SANDBOX_IMAGE: kumonren-sandbox
+      SANDBOX_MEMORY_MB: 1024
+      SANDBOX_CPUS: 1
+      # What an agent of a team may ask for in place of these three, with commas
+      # between them: name=image@sha256:… and name=cpus:megabytes of memory.
+      SANDBOX_IMAGES: ${SANDBOX_IMAGES:-}
+      SANDBOX_SIZES: ${SANDBOX_SIZES:-}
+      # A sandbox that nobody has used for so long stops. Its files stay.
+      SANDBOX_IDLE_SECONDS: ${SANDBOX_IDLE_SECONDS:-1800}
+      # The most that sandboxes may reach over HTTPS, with commas between them.
+      # Administrators narrow it for teams on the pages of teams.
+      SANDBOX_HOSTS: ${SANDBOX_HOSTS:-}
+    networks: [default, openshell, engine]
+    ports:
+      - "127.0.0.1:4100:4100"
+    volumes:
+      - launcher-certificates:/certificates:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      openshell:
+        condition: service_started
+      launcher-certificates:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4100/readyz"]
+      interval: 2s
+      timeout: 5s
+      retries: 90
+
+  # Sends the calls of MCP tools to their servers, only after a yes of the hub.
+  # Someone else's service, Apache-2.0: github.com/agentgateway/agentgateway.
+  # Nothing shares a network with it but the hub and, if on, web search.
+  mcp-gateway:
+    image: ghcr.io/agentgateway/agentgateway:v1.8.1@sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695
+    command: ["-f", "/gateway/config.json"]
+    user: "10001"
+    environment:
+      # Without one the gateway makes a key and writes it into its configuration.
+      SESSION_KEY: ${KUMONREN_MCP_SESSION_KEY:?run up.sh}
+      IPV6_ENABLED: "false"
+    networks: [mcp, web]
+    volumes:
+      - mcp-gateway-certificates:/certificates:ro
+      - mcp-gateway-config:/gateway:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: on-failure
+    depends_on:
+      hub:
+        condition: service_healthy
+
+  # The three services of web search. ./web.sh starts them. No service
+  # of ours but the MCP gateway shares a network with them.
+  #
+  # An MCP server that searches and reads pages. It has no way out but the proxy.
+  # Someone else's service, MIT: github.com/ihor-sokoliuk/mcp-searxng.
+  web-search:
+    image: isokoliuk/mcp-searxng:2.15.0@sha256:9f56c367369f23de8261293f6443c1b1cd00f62d6c7254ba8a3d3dc4cc82d815
+    profiles: [web]
+    environment:
+      SEARXNG_URL: http://searxng:8080
+      URL_READER_HTTP_PROXY: http://web-egress:4750
+      URL_READER_HTTPS_PROXY: http://web-egress:4750
+      MCP_HTTP_HOST: 0.0.0.0
+      MCP_HTTP_PORT: "3000"
+      # Text would hold the words of the model again, addresses among them, and
+      # then the hub would take these for addresses that the server showed.
+      SEARXNG_DEFAULT_RESPONSE_FORMAT: json
+      SEARXNG_MAX_RESULTS: "10"
+      SEARXNG_MAX_RESULT_CHARS: "500"
+      URL_READ_MAX_CHARS: "10000"
+      URL_READ_MAX_CONTENT_LENGTH_BYTES: "5242880"
+      FETCH_TIMEOUT_MS: "20000"
+      SEARCH_CACHE_TTL_MS: "600000"
+      CACHE_TTL_MS: "600000"
+      # The calls of all sessions come from one address, that of the gateway.
+      MCP_RATE_INIT_MAX: "600"
+      MCP_TOOL_RATE_MAX: "600"
+      MCP_HTTP_STATELESS_MAX_IN_FLIGHT_PER_IP: "16"
+    networks: [web]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    restart: on-failure
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Asks the search engines. Someone else's service, not changed by us, AGPL-3.0:
+  # github.com/searxng/searxng.
+  searxng:
+    image: searxng/searxng:2026.12.23-83df62b08@sha256:12a3ae4fb007c08a874606c05d9ba6d1a54e071c7dd1774c7929b3a4e53c8464
+    profiles: [web]
+    user: "977:977"
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-}
+      GRANIAN_HOST: 0.0.0.0
+    networks: [web]
+    volumes:
+      - ./web/searxng.yml:/etc/searxng/settings.yml:ro
+    read_only: true
+    tmpfs: [/tmp, "/var/cache/searxng:uid=977,gid=977"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: on-failure
+    healthcheck:
+      test:
+        - CMD
+        - /usr/local/searxng/.venv/bin/python
+        - -c
+        - import urllib.request as web; web.urlopen("http://127.0.0.1:8080/healthz")
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  # The only way out of web search. It resolves a name itself, refuses an address
+  # that is not public and connects to the address that it checked.
+  # Someone else's service, MIT: github.com/stripe/smokescreen.
+  web-egress:
+    image: ghcr.io/stripe/smokescreen:v1.0.1@sha256:e62052a184ce5ef97c32b00a32583fc5376d4ca5d9ec941cf9a4566eef0556e8
+    profiles: [web]
+    command: ["--config-file", "/config/proxy.yaml"]
+    networks: [web, web-out]
+    volumes:
+      - ./web:/config:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: on-failure
+
+  # An authority for the hub and the gateway alone. The image is the one of
+  # OpenShell, because it can make certificates and is here already.
+  mcp-keys:
+    image: &openshell quay.io/ai-openshell/gateway:0.1.11
+    user: "0"
+    command: ["generate-certs", "--output-dir", "/keys", "--server-san", "hub"]
+    environment:
+      HOME: /tmp
+      OPENSHELL_TELEMETRY_ENABLED: "false"
+    network_mode: none
+    volumes:
+      - mcp-keys:/keys
+
+  # Each of the two sees its own key and no other.
+  mcp-certificates:
+    image: postgres:18-alpine
+    entrypoint:
+      - sh
+      - -c
+      - |
+        set -e
+        cd /keys
+        install -o 10001 -m 0400 ca.crt server/tls.crt server/tls.key /hub/
+        install -o 10001 -m 0400 ca.crt client/tls.crt client/tls.key /gateway/
+        chown 10001 /config
+    network_mode: none
+    volumes:
+      - mcp-keys:/keys:ro
+      - mcp-hub-certificates:/hub
+      - mcp-gateway-certificates:/gateway
+      - mcp-gateway-config:/config
+    depends_on:
+      mcp-keys:
+        condition: service_completed_successfully
+
+  # Someone else's service, Apache-2.0: github.com/ai-openshell/openshell.
+  # It owns the Docker socket and with it this computer, so nothing of ours but
+  # the launcher shares a network with it.
+  openshell:
+    image: *openshell
+    user: "0"
+    command: []
+    environment:
+      OPENSHELL_GATEWAY_CONFIG: /etc/openshell/gateway.toml
+      OPENSHELL_DB_URL: sqlite:/var/lib/kumonren-openshell/gateway.db?mode=rwc
+      OPENSHELL_TELEMETRY_ENABLED: "false"
+      XDG_DATA_HOME: /var/lib/kumonren-openshell
+      HOME: /var/lib/kumonren-openshell
+    networks: [openshell]
+    ports:
+      # The supervisor of each sandbox uses the network of this computer.
+      - "127.0.0.1:17670:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # The same path on both sides: Docker mounts files from here into sandboxes.
+      - &openshell-data /var/lib/kumonren-openshell:/var/lib/kumonren-openshell
+      - ./openshell/gateway.toml:/etc/openshell/gateway.toml:ro
+    depends_on:
+      openshell-keys:
+        condition: service_completed_successfully
+
+  openshell-keys:
+    image: *openshell
+    user: "0"
+    command: ["generate-certs", "--output-dir", "/var/lib/kumonren-openshell/tls", "--server-san", "openshell"]
+    environment:
+      HOME: /var/lib/kumonren-openshell
+      OPENSHELL_TELEMETRY_ENABLED: "false"
+    network_mode: none
+    volumes:
+      - *openshell-data
+
+  # The launcher is an ordinary user and sees its own certificate, no other key.
+  launcher-certificates:
+    image: postgres:18-alpine
+    entrypoint:
+      - sh
+      - -c
+      - |
+        cd /var/lib/kumonren-openshell/tls
+        install -o 10001 -m 0400 ca.crt client/tls.crt client/tls.key /certificates/
+    network_mode: none
+    volumes:
+      - /var/lib/kumonren-openshell:/var/lib/kumonren-openshell:ro
+      - launcher-certificates:/certificates
+    depends_on:
+      openshell-keys:
+        condition: service_completed_successfully
+
+networks:
+  openshell:
+  objects:
+    internal: true
+  database:
+    internal: true
+  engine:
+    internal: true
+  mcp:
+  web:
+    internal: true
+  web-out:
+
+# Optional, only for the download of packages in a build.
+secrets:
+  HEXPM_READ_API_KEY:
+    environment: HEXPM_READ_API_KEY
+
+volumes:
+  postgres:
+  garage:
+  launcher-certificates:
+  mcp-keys:
+  mcp-hub-certificates:
+  mcp-gateway-certificates:
+  mcp-gateway-config:

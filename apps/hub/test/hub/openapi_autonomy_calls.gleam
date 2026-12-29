@@ -1,0 +1,214 @@
+//// The calls of the operations on a person's autonomy: success and each error.
+
+import gleam/http.{Delete, Get, Post, Put}
+import gleam/json.{type Json}
+import gleam/list
+import gleam/option.{None}
+import gleam/string
+import hub/api_session_support.{type Browser}
+import hub/autonomy
+import hub/context.{type Context, Context}
+import hub/key_support
+import hub/openapi.{type Operation}
+import hub/openapi_broken as broken
+import hub/openapi_calls
+import hub/support
+import wisp.{type Request}
+import wisp/simulate
+
+pub fn autonomy_operation(of: Operation) -> Nil {
+  use database <- support.with_database
+  let #(context, ada, id) =
+    api_session_support.company(support.hub(database, None), "Ada")
+  // The tests of this hub ask the most, so nothing would be left to choose.
+  let context = Context(..context, autonomy: autonomy.Full)
+  let name = support.fresh("s")
+  let message =
+    api_session_support.message(ada, name, "Hello")
+    |> api_session_support.with_key(ada.form_key)
+  let assert #(202, _) = support.send(context, message)
+  let session = "/api/v1/sessions/" <> name <> "/autonomy"
+  let try = fn(context, status, request) {
+    openapi_calls.expect(context, of, status, request)
+  }
+  case of.method, of.path {
+    Get, "/api/v1/autonomy" -> {
+      let request = api_session_support.ask(ada, Get, of.path)
+      openapi_calls.covered(of, common(context, of, request, 200))
+    }
+    Get, "/api/v1/autonomy/waiting" -> {
+      let request = api_session_support.ask(ada, Get, of.path)
+      openapi_calls.covered(of, common(context, of, request, 200))
+    }
+    Post, "/api/v1/autonomy/waiting" -> {
+      let request = changing(ada, of, of.path)
+      openapi_calls.covered(of, [
+        try(context, 403, without_key(ada, of, of.path)),
+        ..common(context, of, request, 200)
+      ])
+    }
+    Delete, "/api/v1/autonomy/changes" -> {
+      let request = changing(ada, of, of.path)
+      openapi_calls.covered(of, [
+        try(context, 403, without_key(ada, of, of.path)),
+        ..common(context, of, request, 204)
+      ])
+    }
+    Put, "/api/v1/autonomy/mode" -> {
+      let request = body(ada, of, of.path, [#("mode", json.string("full"))])
+      let wrong = body(ada, of, of.path, [#("mode", json.string("ask"))])
+      openapi_calls.covered(of, [
+        try(context, 422, wrong),
+        ..list.append(
+          bodies(context, of, request),
+          common(context, of, request, 204),
+        )
+      ])
+    }
+    Put, "/api/v1/autonomy/aspects/{id}" -> {
+      let path = "/api/v1/autonomy/aspects/final"
+      let value = [#("value", json.string("agent"))]
+      let request = body(ada, of, path, value)
+      let company = Context(..context, autonomy: autonomy.Reversible)
+      openapi_calls.covered(of, [
+        try(company, 409, request),
+        try(context, 404, body(ada, of, "/api/v1/autonomy/aspects/x", value)),
+        try(context, 422, body(ada, of, path, [])),
+        ..list.append(
+          bodies(context, of, request),
+          common(context, of, request, 204),
+        )
+      ])
+    }
+    Put, "/api/v1/autonomy/tools" -> {
+      let rule = fn(tool) {
+        body(ada, of, of.path, [
+          #("tool", json.string(tool)),
+          #("value", json.string("ask")),
+        ])
+      }
+      let request = rule("a/b")
+      list.repeat(Nil, 100)
+      |> list.index_map(fn(_, index) {
+        let full = rule("full/" <> string.repeat("x", index + 1))
+        try(context, 204, full)
+      })
+      openapi_calls.covered(of, [
+        try(context, 409, request),
+        try(context, 422, rule("no-slash")),
+        try(context, 204, rule("full/x")),
+        ..list.append(
+          bodies(context, of, request),
+          refusals(context, of, request),
+        )
+      ])
+    }
+    Get, "/api/v1/sessions/{name}/autonomy" -> {
+      let request = api_session_support.ask(ada, Get, session)
+      let path = fn(name) {
+        api_session_support.ask(
+          ada,
+          Get,
+          "/api/v1/sessions/" <> name <> "/autonomy",
+        )
+      }
+      openapi_calls.covered(of, [
+        try(context, 404, path(support.fresh("s"))),
+        try(context, 422, path("a.b")),
+        ..common(context, of, request, 200)
+      ])
+    }
+    Put, "/api/v1/sessions/{name}/autonomy" -> {
+      let mode = [#("mode", json.string("ask"))]
+      let request = body(ada, of, session, mode)
+      let at = fn(name) {
+        body(ada, of, "/api/v1/sessions/" <> name <> "/autonomy", mode)
+      }
+      let key = key_support.key(context, id)
+      let paid = support.fresh("paid")
+      let assert #(202, _) = key_support.say(context, key, paid, paid)
+      openapi_calls.covered(of, [
+        try(context, 409, at(key_support.full(key, paid))),
+        try(context, 404, at(support.fresh("s"))),
+        try(context, 422, body(ada, of, session, [#("mode", json.string("x"))])),
+        ..list.append(
+          bodies(context, of, request),
+          common(context, of, request, 204),
+        )
+      ])
+    }
+    _, path -> panic as { "no calls test for " <> path }
+  }
+}
+
+fn changing(browser: Browser, of: Operation, path: String) -> Request {
+  api_session_support.ask(browser, of.method, path)
+  |> api_session_support.with_key(browser.form_key)
+}
+
+fn without_key(browser: Browser, of: Operation, path: String) -> Request {
+  api_session_support.ask(browser, of.method, path)
+}
+
+fn body(
+  browser: Browser,
+  of: Operation,
+  path: String,
+  fields: List(#(String, Json)),
+) -> Request {
+  changing(browser, of, path) |> simulate.json_body(json.object(fields))
+}
+
+/// What a body that cannot be read is answered.
+fn bodies(
+  context: Context,
+  of: Operation,
+  request: Request,
+) -> List(#(Int, String)) {
+  let try = fn(status, request) {
+    openapi_calls.expect(context, of, status, request)
+  }
+  [
+    try(400, openapi_calls.raw(request, "{")),
+    try(
+      413,
+      simulate.json_body(request, json.string(string.repeat("a", 200_000))),
+    ),
+    try(415, simulate.string_body(request, "full")),
+  ]
+}
+
+/// The token is not the browser, nobody is not let in, and a broken database.
+fn refusals(
+  context: Context,
+  of: Operation,
+  request: Request,
+) -> List(#(Int, String)) {
+  let try = fn(context, status, request) {
+    openapi_calls.expect(context, of, status, request)
+  }
+  let token =
+    simulate.header(request, "authorization", "Bearer " <> support.access_token)
+  let nobody = simulate.header(request, "cookie", "nobody=1")
+  use away <- broken.database_away(context)
+  let unavailable = try(away, 503, request)
+  use defect <- broken.database_defect(context)
+  [
+    unavailable,
+    try(defect, 500, request),
+    try(context, 403, token),
+    try(context, 401, nobody),
+  ]
+}
+
+fn common(
+  context: Context,
+  of: Operation,
+  request: Request,
+  done: Int,
+) -> List(#(Int, String)) {
+  [
+    openapi_calls.expect(context, of, done, request),
+    ..refusals(context, of, request)
+  ]
+}

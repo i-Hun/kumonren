@@ -1,0 +1,156 @@
+//// Public entry for a catalog with changes that are not written. The
+//// slices that answer a call read it like the real one, and nothing is stored.
+
+import gleam/bool
+import gleam/list
+import gleam/option.{type Option, None, Some}
+import gleam/result
+import mcp_hub/catalog.{type Audience, type Switch, Entry}
+import mcp_hub/ports
+import mcp_hub/server_text
+
+/// What a company server would become. `None` leaves it as it is.
+pub type Change {
+  Change(
+    name: String,
+    switch: Option(Switch),
+    audience: Option(Audience),
+    text: Option(String),
+  )
+}
+
+const scope = "company"
+
+/// Whether `drafted` can read this text.
+pub fn readable(text: String) -> Bool {
+  result.is_ok(server_text.read(text))
+}
+
+/// The names of the tools in a text, none when it cannot be read.
+pub fn tools_of(text: String) -> List(String) {
+  server_text.read(text)
+  |> result.map(fn(server) { list.map(server.tools, fn(tool) { tool.name }) })
+  |> result.unwrap([])
+}
+
+/// The catalog as it is now, read once: a preview decides every example under
+/// the same texts.
+pub fn snapshot(
+  store: ports.Catalog,
+) -> Result(ports.Catalog, ports.StoreError) {
+  use entries <- result.try(store.entries())
+  use all <- result.try(store.all(scope))
+  use bodies <- result.map(
+    list.map(all, fn(found) { found.0 })
+    |> list.append(entries, _)
+    |> list.unique
+    |> list.try_map(fn(entry) {
+      use body <- result.map(store.body(entry))
+      #(entry, body)
+    }),
+  )
+  let body = fn(entry) {
+    case list.key_find(bodies, entry) {
+      Ok(body) -> Ok(body)
+      Error(Nil) -> store.body(entry)
+    }
+  }
+  let of_scope = fn(asked) {
+    case asked == scope {
+      True -> Ok(all)
+      False -> store.all(asked)
+    }
+  }
+  ports.Catalog(..store, entries: fn() { Ok(entries) }, all: of_scope, body:)
+}
+
+/// Whether a server in use outside the company has this name.
+pub fn taken(
+  store: ports.Catalog,
+  name: String,
+) -> Result(Bool, ports.StoreError) {
+  use entries <- result.map(store.entries())
+  list.any(entries, fn(entry) { entry.name == name && entry.scope != scope })
+}
+
+/// The catalog as it would be. Only servers of the company change. A server that
+/// is switched on, or that is new and has a text, is added.
+pub fn drafted(store: ports.Catalog, changes: List(Change)) -> ports.Catalog {
+  let change_of = fn(entry: catalog.Entry) {
+    list.find(changes, fn(change) {
+      change.name == entry.name && entry.scope == scope
+    })
+  }
+  let entries = fn() {
+    use now <- result.try(store.entries())
+    use all <- result.map(store.all(scope))
+    let added =
+      list.filter_map(changes, fn(change) {
+        use <- bool.guard(
+          list.any(now, fn(entry) { entry.name == change.name }),
+          Error(Nil),
+        )
+        case list.find(all, fn(found) { { found.0 }.name == change.name }) {
+          Ok(#(entry, _)) ->
+            case change.switch == Some(catalog.On) {
+              True -> Ok(entry)
+              False -> Error(Nil)
+            }
+          Error(Nil) ->
+            case change.text {
+              Some(_) ->
+                Ok(Entry(name: change.name, scope:, audience: catalog.Everybody))
+              None -> Error(Nil)
+            }
+        }
+      })
+    list.append(now, added)
+    |> list.filter_map(fn(entry) {
+      case change_of(entry) {
+        Error(Nil) -> Ok(entry)
+        Ok(change) -> {
+          use <- bool.guard(change.switch == Some(catalog.Off), Error(Nil))
+          Ok(
+            Entry(
+              ..entry,
+              audience: option.unwrap(change.audience, entry.audience),
+            ),
+          )
+        }
+      }
+    })
+  }
+  let body = fn(entry) {
+    case change_of(entry) {
+      Ok(Change(text: Some(text), ..)) -> Ok(Some(text))
+      Ok(Change(text: None, ..)) | Error(Nil) -> store.body(entry)
+    }
+  }
+  ports.Catalog(..store, entries:, body:)
+}
+
+/// Why a catalog has no such tool for whoever has these scopes.
+pub type Absence {
+  /// No server of this name is in use.
+  NoServer
+  /// The server is for other people.
+  NotForThem
+  NoTool
+}
+
+/// Why the tool of `server` was not found.
+pub fn absence(
+  store: ports.Catalog,
+  scopes: List(String),
+  server: String,
+) -> Result(Absence, ports.StoreError) {
+  use entries <- result.map(store.entries())
+  case list.filter(entries, fn(entry) { entry.name == server }) {
+    [] -> NoServer
+    found ->
+      case list.any(found, catalog.open_to(_, scopes)) {
+        True -> NoTool
+        False -> NotForThem
+      }
+  }
+}

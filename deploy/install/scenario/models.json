@@ -1,0 +1,8 @@
+{
+  "request": { "method": "GET", "urlPath": "/v1/models" },
+  "response": {
+    "status": 200,
+    "headers": { "content-type": "application/json" },
+    "jsonBody": { "object": "list", "data": [{ "id": "stand-in", "object": "model" }] }
+  }
+}

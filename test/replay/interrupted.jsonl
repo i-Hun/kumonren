@@ -1,0 +1,6 @@
+[{"kind":"system","text":"rules"},{"kind":"user","text":"task"}]
+{"request":1,"messages":[{"role":"system","content":"rules"},{"role":"user","content":"task"}]}
+[{"kind":"assistant","text":"","reasoning":"look","tool_calls":[{"id":"a","name":"read","arguments":"{}"},{"id":"a_dup1","name":"read","arguments":"{\"x\":2}"}]}]
+[{"kind":"started","call_id":"a"},{"kind":"started","call_id":"a_dup1"}]
+{"dispatch":[{"id":"a","name":"read","arguments":"{}"},{"id":"a_dup1","name":"read","arguments":"{\"x\":2}"}]}
+{"end":"interrupted"}

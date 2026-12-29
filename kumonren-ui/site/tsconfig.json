@@ -1,0 +1,7 @@
+{
+  "files": [],
+  "references": [
+    { "path": "../.data/site/nuxt/tsconfig.app.json" },
+    { "path": "../.data/site/nuxt/tsconfig.node.json" }
+  ]
+}

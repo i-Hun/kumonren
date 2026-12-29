@@ -1,0 +1,31 @@
+{
+  "cardModels": {
+    "cardModel": "Card model",
+    "chooseLater": "Choose later",
+    "missing": "Choose a model before the agent can start.",
+    "boardSetting": "Board setting: {model}",
+    "inherit": "Use board setting or original chat",
+    "expired": "The agent’s lease expired. Saving a model ends this attempt and keeps its history.",
+    "saveModel": "Save model",
+    "fromCard": "{model} · chosen for card",
+    "fromChat": "{model} · from chat",
+    "fromSetting": "{model} · from setting",
+    "none": "No model selected",
+    "unavailable": "Model unavailable",
+    "empty": "No models are available. Ask your administrator to enable one.",
+    "boardModel": "Board model",
+    "boardHelp": "The agent uses this model for cards on this board unless you choose one on the card. You can use a less expensive model here without changing your chat.",
+    "inheritHelp": "With no setting, cards made in a chat use that chat’s model. Other cards need a model before the agent can start. Work already in progress keeps its model.",
+    "forBoard": "Model for this board",
+    "noSetting": "No board setting",
+    "saveSetting": "Save setting",
+    "readOnly": "{model}. Only the team lead can change this setting.",
+    "planTitle": "Add a plan",
+    "addPlan": "Add plan",
+    "planHelp": "Write one task per line, up to {limit}. Each becomes a separate card for the agent. Nothing starts yet.",
+    "taskTitles": "Task titles",
+    "planLimit": "A plan can have at most {limit} tasks.",
+    "planModel": "Plan model",
+    "createPlan": "Create plan"
+  }
+}

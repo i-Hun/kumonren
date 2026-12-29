@@ -1,0 +1,13 @@
+{
+  "priority": 5,
+  "request": { "method": "POST", "urlPath": "/v1/chat/completions" },
+  "response": {
+    "status": 200,
+    "headers": { "content-type": "application/json" },
+    "jsonBody": {
+      "model": "stand-in",
+      "choices": [{ "message": { "role": "assistant", "content": "ok" } }],
+      "usage": { "prompt_tokens": 10, "completion_tokens": 1 }
+    }
+  }
+}

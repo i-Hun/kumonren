@@ -1,0 +1,214 @@
+//// The initial dispatch and recovery use the same board claim and opening key.
+
+import agent_fence
+import audit
+import delegation.{type Part, type Split}
+import gleam/bool
+import gleam/int
+import gleam/list
+import gleam/option.{None, Some}
+import gleam/result
+import hub/context.{type Context}
+import hub/purpose
+import hub/split_guard
+import hub/split_rights
+import hub/split_scope
+import hub/team_board/shared.{type Board}
+import hub/team_board/start
+import pog
+import registry
+import sessions
+import skill_hub
+import storage
+import task_assignments
+import task_models
+import task_priority
+import tasks
+
+pub type Failure {
+  Unread
+  BoardProblem(shared.Problem)
+  AgentTaken
+  AgentProblem(registry.Refusal)
+  FenceFailed(storage.Failure)
+}
+
+/// Freeze every authorized part with the split. A board pass can be the
+/// first to create its card, after the settings have changed.
+pub fn pin(
+  tx: pog.Connection,
+  board: String,
+  lead: String,
+  parts: List(Part),
+) -> Result(Nil, shared.Problem) {
+  use setting <- result.try(task_models.setting(tx, board) |> shared.refusable)
+  use part <- list.try_each(parts)
+  override(tx, board, part, setting, Some(lead)) |> result.replace(Nil)
+}
+
+/// Inheritance stays visible on the board. Only a purpose setting (or a
+/// pin that no longer matches the board) needs a model on the new card.
+fn override(
+  db: pog.Connection,
+  board: String,
+  part: Part,
+  setting: option.Option(String),
+  lead: option.Option(String),
+) -> Result(option.Option(String), shared.Problem) {
+  let kind = case part.agent {
+    "" -> "subagent"
+    _ -> "specialist"
+  }
+  let inherited = case setting, lead {
+    Some(name), _ -> Some(#(name, "card"))
+    None, Some(name) -> Some(#(name, "lead"))
+    None, None -> None
+  }
+  case inherited {
+    None -> Ok(None)
+    Some(#(name, source)) -> {
+      use choice <- result.map(
+        purpose.pin(db, board, kind, part.task_id, name, source)
+        |> result.map_error(shared.Turn),
+      )
+      case choice.model == name && choice.source == source {
+        True -> None
+        False -> Some(choice.model)
+      }
+    }
+  }
+}
+
+/// Called only for a missing first turn. A cancelled or superseded attempt
+/// must never become a new one.
+pub fn begin(
+  context: Context,
+  split: Split,
+  part: Part,
+  count: Int,
+) -> Result(Nil, Failure) {
+  use Nil <- result.try(
+    split_rights.resume(context, split, part) |> result.replace_error(Unread),
+  )
+  let board = board(context, split.person, split.team)
+  use task <- result.try(
+    task(board, split, part, count) |> result.map_error(BoardProblem),
+  )
+  let unstarted = task.claim_no == 0 && task.status != tasks.Cancelled
+  let unsent = task.claim_no == 1 && task.status == tasks.Running
+  use <- bool.guard(!unstarted && !unsent, Ok(Nil))
+  use _ <- result.try(choose_agent(context, split, part))
+  let started = start.run(board, split.person, task, 0)
+  // Keep a blocked executor from preventing its siblings from starting.
+  use <- bool.guard(
+    started == Error(shared.Turn(sessions.AgentQuarantined)),
+    Ok(Nil),
+  )
+  started |> result.replace(Nil) |> result.map_error(BoardProblem)
+}
+
+/// Where the cards of a split of this person and team are.
+pub fn board(context: Context, person: String, team: String) -> Board {
+  case split_scope.team_scope(team) {
+    Some(_) -> shared.new(context, team, audit.Engine)
+    None -> shared.personal(context, person, audit.Engine)
+  }
+}
+
+fn task(
+  board: Board,
+  split: Split,
+  part: Part,
+  count: Int,
+) -> Result(tasks.Task, shared.Problem) {
+  case shared.get(board, part.task_id) {
+    Ok(task) -> Ok(task)
+    Error(problem) -> {
+      use <- bool.guard(
+        problem != shared.Refused(tasks.UnknownTask),
+        Error(problem),
+      )
+      use chat_model <- result.try(
+        split_guard.lead_model(board.context, split)
+        |> result.map_error(shared.Turn),
+      )
+      let db = board.context.database
+      use setting <- result.try(
+        task_models.setting(db, shared.id(board)) |> shared.refusable,
+      )
+      use model <- result.try(override(
+        db,
+        shared.id(board),
+        part,
+        setting,
+        chat_model,
+      ))
+      let body =
+        "This is part "
+        <> int.to_string(part.position + 1)
+        <> " of "
+        <> int.to_string(count)
+        <> " of work that another turn of the agent split (turn "
+        <> split.lead_turn_id
+        <> "). Your answer goes back to it: answer with the result of this part only.\n\n"
+        <> part.instructions
+      use _ <- result.try(
+        tasks.create_card(
+          board.store,
+          board_id: shared.id(board),
+          task_id: part.task_id,
+          title: part.title,
+          body:,
+          acceptance: task_assignments.no_review,
+          parents: [],
+          assignee: Some(shared.agent),
+          model:,
+          chat_model:,
+          priority: task_priority.normal,
+        )
+        |> shared.refusable,
+      )
+      shared.get(board, part.task_id)
+    }
+  }
+}
+
+fn choose_agent(
+  context: Context,
+  split: Split,
+  part: Part,
+) -> Result(Nil, Failure) {
+  case split_rights.address(part.agent, split.lead_agent) {
+    None -> Ok(Nil)
+    Some(#(scope, name)) ->
+      case
+        skill_hub.choose_agent(
+          context.database,
+          conversation: part.session_id,
+          scope:,
+          name:,
+        )
+      {
+        Ok(True) -> {
+          let migrated =
+            list.any(split.parts, fn(stored) {
+              stored.task_id == part.task_id && stored.instructions == ""
+            })
+          use <- bool.guard(!migrated, Ok(Nil))
+          // Migrated parts predate every decision. Read history after choosing
+          // so later quarantines can find the executor through its choice.
+          use decision <- result.try(
+            agent_fence.latest(context.database, scope, name)
+            |> result.map_error(FenceFailed),
+          )
+          use <- bool.guard(decision.revision == 0, Ok(Nil))
+          task_assignments.stop_attempts(context.database, [
+            #(part.task_id, 1, split.person),
+          ])
+          |> result.map_error(FenceFailed)
+        }
+        Ok(False) -> Error(AgentTaken)
+        Error(refusal) -> Error(AgentProblem(refusal))
+      }
+  }
+}

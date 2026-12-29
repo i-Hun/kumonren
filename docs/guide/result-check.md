@@ -1,0 +1,48 @@
+# Who checks the result
+
+When you assign a new card to the agent, choose how its result is checked. This is separate from [Autonomy](operator.md#autonomy), which controls what the agent may do without asking.
+
+| Choice | What happens | Settings |
+|---|---|---|
+| **Nobody** | The card is done when the agent finishes. | None |
+| **Automatic check** | The agent works in cycles until a command succeeds or a model finds that the result meets the criterion. | Criterion, command, cycle limit, budget, deadline |
+| **Another agent** | A published agent checks the result and its evidence. If the checks fail or the reviewer requests changes, the work returns to the assigned agent. | Verifier, reviewer, named checks, attempt limit, budget, deadline, a file or a pull request |
+| **A person** | A person accepts the result or sends it back. | Optional required evidence on team boards |
+
+The form explains why an option is unavailable. The card shows who checks it and what is still missing. In the API, set `check` when creating the card. `GET /api/v1/board/checks` and `GET /api/v1/teams/{team}/board/checks` list the available choices; the returned card has a `check` field with its review status.
+
+## Without a choice
+
+The installation's `KUMONREN_AUTONOMY` determines the default. A person's choice of **Limited**, **Full** or **Yolo** does not change it.
+
+| `KUMONREN_AUTONOMY` | Default | Unavailable on any board |
+|---|---|---|
+| `full` | Nobody | None |
+| `reversible`, `read` | A person | Nobody, Another agent |
+
+On a personal board, **Automatic check** is unavailable, **A person** cannot require evidence, and **Another agent** supports a reviewer but not a verifier. On a team board at `reversible` or `read`, a person must accept a result even after it passes an automatic check.
+
+You can choose **A person** at any installation autonomy level. The choice stays with the card if you reassign it and then give it back to the agent. On a team board you can require evidence even at `full`.
+
+## Older API requests
+
+The existing markers and `plan` still work. Do not send `check` together with a marker or `plan` in the same request.
+
+| Board | Existing request | Corresponding choice |
+|---|---|---|
+| Either | No marker or `plan` | The default |
+| Team | `plan` with a goal | Automatic check |
+| Team | `[evidence-required]` | A person, with evidence |
+| Team | `[agent-review]` with `reviewer` | Another agent: reviewer |
+| Team | `[agent-review]` with `work_class` set to `result` | Another agent: verifier |
+| Team | `[agent-review]` with `work_class` set to `change` | Another agent: verifier and reviewer, with a pull request |
+| Personal | `[agent-review]` with `reviewer` | Another agent: reviewer |
+| Personal | `[agent-review]` with `reviewer` and `artifact` | Another agent: reviewer, with a file to deliver |
+
+The older `[evidence-required]` marker requires `reversible` or `read` installation autonomy. Use the explicit **A person** choice to require evidence at `full`.
+
+## Combine checks
+
+To combine an automatic check with a human or agent review on a team card, choose **A person** or **Another agent** when creating it. Then configure the automatic check under **Plan** on the card before it starts. You can still [open a pull request from a personal card](task-change.md#let-a-card-open-its-own-pull-request) using the API marker, or [have an operator pin a change](task-change.md#prepare-the-branch-and-access) as a separate step.
+
+Cards the agent adds or a program imports follow the default. For projects the agent makes, the result check applies to the project rather than each part. Under **Autonomy**, **Results in review** can let your personal agent accept waiting results from its conversations. It cannot accept a card for which you explicitly chose **A person**.

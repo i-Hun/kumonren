@@ -1,0 +1,7 @@
+# Smokescreen refuses every address that is not public, whatever the list of
+# hosts says.
+port: 4750
+network: ip4
+acl_file: /config/hosts.yaml
+# web-search and SearXNG have no certificates: both fall under the default rule.
+allow_missing_role: true

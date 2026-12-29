@@ -1,0 +1,260 @@
+//// A person reads and changes how much their agent decides, in
+//// their own browser only.
+
+import audit
+import autonomy_store
+import gleam/http.{type Method, Delete, Get, Put}
+import gleam/json.{type Json}
+import gleam/list
+import gleam/option.{None}
+import gleam/string
+import hub/action_log_support as log
+import hub/api_session_support.{type Browser}
+import hub/autonomy
+import hub/company_people
+import hub/context.{type Context, Context}
+import hub/erase
+import hub/key_support
+import hub/support
+import people
+import person_autonomy
+import wisp.{type Request}
+import wisp/simulate
+
+fn with_hub(run: fn(Context, Browser) -> Nil) -> Nil {
+  use database <- support.with_database
+  let #(context, browser, _) =
+    api_session_support.company(support.hub(database, None), "Ada")
+  // The tests of this hub ask the most, so nothing would be left to choose.
+  run(Context(..context, autonomy: autonomy.Full), browser)
+}
+
+fn change(
+  browser: Browser,
+  method: Method,
+  path: String,
+  fields: List(#(String, Json)),
+) -> Request {
+  api_session_support.ask(browser, method, "/api/v1/" <> path)
+  |> api_session_support.with_key(browser.form_key)
+  |> simulate.json_body(json.object(fields))
+}
+
+fn send(context: Context, request: Request) -> #(Int, String) {
+  support.send(context, request)
+}
+
+fn read(context: Context, browser: Browser, path: String) -> String {
+  let request = api_session_support.ask(browser, Get, "/api/v1/" <> path)
+  let assert #(200, body) = send(context, request)
+  body
+}
+
+fn set_aspect(
+  context: Context,
+  browser: Browser,
+  id: String,
+  value: String,
+) -> #(Int, String) {
+  let fields = [#("value", json.string(value))]
+  send(context, change(browser, Put, "autonomy/aspects/" <> id, fields))
+}
+
+fn set_mode(
+  context: Context,
+  browser: Browser,
+  mode: String,
+) -> #(Int, String) {
+  let fields = [#("mode", json.string(mode))]
+  send(context, change(browser, Put, "autonomy/mode", fields))
+}
+
+pub fn a_person_changes_their_autonomy_test() -> Nil {
+  use context, ada <- with_hub
+  assert string.starts_with(
+    read(context, ada, "autonomy"),
+    "{\"mode\":\"full\",\"changes\":0,",
+  )
+  assert set_mode(context, ada, "limited") == #(204, "")
+  let shown = read(context, ada, "autonomy")
+  assert string.starts_with(shown, "{\"mode\":\"limited\",\"changes\":0,")
+  assert string.contains(
+    shown,
+    "{\"id\":\"stuck\",\"group\":\"cards\",\"value\":\"ask\",\"changed\":false,\"locked\":null}",
+  )
+  assert set_aspect(context, ada, "stuck", "agent") == #(204, "")
+  let tool = [#("tool", json.string("a/b")), #("value", json.string("ask"))]
+  assert send(context, change(ada, Put, "autonomy/tools", tool)) == #(204, "")
+  let shown = read(context, ada, "autonomy")
+  assert string.contains(shown, "\"changes\":1,")
+  assert string.contains(
+    shown,
+    "\"id\":\"stuck\",\"group\":\"cards\",\"value\":\"agent\",\"changed\":true",
+  )
+  assert string.contains(
+    shown,
+    "\"tools\":[{\"tool\":\"a/b\",\"value\":\"ask\"}]",
+  )
+  assert send(context, change(ada, Delete, "autonomy/changes", []))
+    == #(204, "")
+  let shown = read(context, ada, "autonomy")
+  assert string.contains(shown, "\"changes\":0,")
+  assert string.contains(shown, "\"tool\":\"a/b\"")
+  let gone = [#("tool", json.string("a/b")), #("value", json.null())]
+  assert send(context, change(ada, Put, "autonomy/tools", gone)) == #(204, "")
+  assert string.contains(read(context, ada, "autonomy"), "\"tools\":[]")
+  assert set_mode(context, ada, "yolo") == #(204, "")
+  let shown = read(context, ada, "autonomy")
+  assert string.starts_with(shown, "{\"mode\":\"yolo\",")
+  assert !string.contains(shown, "\"value\":\"ask\"")
+}
+
+pub fn a_default_ask_can_be_explicit_and_reset_on_its_own_test() -> Nil {
+  use context, ada <- with_hub
+  assert set_mode(context, ada, "limited") == #(204, "")
+  assert set_aspect(context, ada, "review", "ask") == #(204, "")
+  assert set_aspect(context, ada, "final", "ask") == #(204, "")
+  let shown = read(context, ada, "autonomy")
+  assert string.contains(shown, "\"changes\":2,")
+  assert string.contains(
+    shown,
+    "\"id\":\"review\",\"group\":\"cards\",\"value\":\"ask\",\"changed\":true",
+  )
+  let reset = [#("value", json.null())]
+  assert send(context, change(ada, Put, "autonomy/aspects/review", reset))
+    == #(204, "")
+  let shown = read(context, ada, "autonomy")
+  assert string.contains(shown, "\"changes\":1,")
+  assert string.contains(
+    shown,
+    "\"id\":\"review\",\"group\":\"cards\",\"value\":\"ask\",\"changed\":false",
+  )
+  assert string.contains(
+    shown,
+    "\"id\":\"final\",\"group\":\"outside\",\"value\":\"ask\",\"changed\":true",
+  )
+}
+
+pub fn browser_and_send_rules_use_the_names_of_the_tools_test() -> Nil {
+  use context, ada <- with_hub
+  use name <- list.each([
+    "send", "browser_open", "browser_read", "browser_click", "browser_type",
+    "browser_screenshot", "browser_sign_in",
+  ])
+  let fields = [#("tool", json.string(name)), #("value", json.string("ask"))]
+  assert send(context, change(ada, Put, "autonomy/tools", fields)) == #(204, "")
+  let shown = read(context, ada, "autonomy")
+  assert string.contains(
+    shown,
+    "{\"tool\":\"" <> name <> "\",\"value\":\"ask\"}",
+  )
+}
+
+pub fn a_change_is_in_the_action_log_test() -> Nil {
+  use context, ada <- with_hub
+  let start = log.mark(context.database)
+  assert set_mode(context, ada, "full") == #(204, "")
+  let names =
+    log.who(log.targeting(log.after(context.database, start), "autonomy/mode"))
+    |> list.map(fn(entry) { #(entry.0, entry.3) })
+  assert names == [#("autonomy.mode_changed", audit.Done)]
+}
+
+pub fn neither_a_token_nor_a_key_reaches_it_test() -> Nil {
+  use database <- support.with_database
+  let context = support.hub(database, None)
+  let owner = company_people.someone(database, "Ann")
+  let key = key_support.key(context, owner.id)
+  let paths = [
+    #(Get, "autonomy"),
+    #(Put, "autonomy/mode"),
+    #(Put, "autonomy/aspects/stuck"),
+    #(Delete, "autonomy/changes"),
+    #(Put, "autonomy/tools"),
+    #(Get, "sessions/x/autonomy"),
+    #(Put, "sessions/x/autonomy"),
+  ]
+  use #(method, path) <- list.each(paths)
+  let token =
+    simulate.request(method, "/api/v1/" <> path)
+    |> simulate.header("authorization", "Bearer " <> support.access_token)
+  assert send(context, token) == #(403, "{\"error\":\"browser_only\"}")
+  assert send(context, key_support.request(key, method, path))
+    == key_support.problem("not_for_keys", 401)
+}
+
+pub fn the_company_limit_refuses_and_shows_why_test() -> Nil {
+  use context, ada <- with_hub
+  let context = Context(..context, autonomy: autonomy.Reversible)
+  assert set_aspect(context, ada, "send", "agent")
+    == #(409, "{\"error\":\"locked\"}")
+  assert string.contains(
+    read(context, ada, "autonomy"),
+    "\"id\":\"send\",\"group\":\"outside\",\"value\":\"ask\",\"changed\":false,\"locked\":\"Set by your company\"",
+  )
+}
+
+pub fn a_saved_aspect_can_be_reset_when_the_company_locks_it_test() -> Nil {
+  use context, ada <- with_hub
+  assert set_aspect(context, ada, "final", "ask") == #(204, "")
+  let context = Context(..context, autonomy: autonomy.Reversible)
+  let final =
+    "\"id\":\"final\",\"group\":\"outside\",\"value\":\"ask\",\"changed\":"
+  assert string.contains(
+    read(context, ada, "autonomy"),
+    final <> "true,\"locked\":",
+  )
+  let reset = [#("value", json.null())]
+  assert send(context, change(ada, Put, "autonomy/aspects/final", reset))
+    == #(204, "")
+  assert string.contains(
+    read(context, ada, "autonomy"),
+    final <> "false,\"locked\":",
+  )
+}
+
+pub fn only_the_owner_gives_a_conversation_its_mode_test() -> Nil {
+  use context, ada <- with_hub
+  let name = support.fresh("s")
+  let message =
+    api_session_support.message(ada, name, "Hello")
+    |> api_session_support.with_key(ada.form_key)
+  let assert #(202, _) = send(context, message)
+  let path = "sessions/" <> name <> "/autonomy"
+  assert read(context, ada, path)
+    == "{\"mode\":null,\"choices\":[\"limited\",\"full\",\"yolo\",\"ask\"]}"
+  let ask = [#("mode", json.string("ask"))]
+  assert send(context, change(ada, Put, path, ask)) == #(204, "")
+  assert read(context, ada, path)
+    == "{\"mode\":\"ask\",\"choices\":[\"limited\",\"full\",\"yolo\",\"ask\"]}"
+  assert send(context, change(ada, Put, path, [#("mode", json.null())]))
+    == #(204, "")
+  assert read(context, ada, path)
+    == "{\"mode\":null,\"choices\":[\"limited\",\"full\",\"yolo\",\"ask\"]}"
+  // Signing Bob in puts his provider in place, which does not know Ada.
+  let #(context, bob, _) = api_session_support.company(context, "Bob")
+  let unknown = #(404, "{\"error\":\"unknown_session\"}")
+  assert send(context, change(bob, Put, path, ask)) == unknown
+  assert send(context, api_session_support.ask(bob, Get, "/api/v1/" <> path))
+    == unknown
+}
+
+pub fn erasure_takes_the_settings_of_the_person_test() -> Nil {
+  use database <- support.with_database
+  let #(context, ada, id) =
+    api_session_support.company(support.hub(database, None), "Ada")
+  let name = support.fresh("s")
+  let message =
+    api_session_support.message(ada, name, "Hello")
+    |> api_session_support.with_key(ada.form_key)
+  let assert #(202, _) = send(context, message)
+  let path = "sessions/" <> name <> "/autonomy"
+  let ask = [#("mode", json.string("ask"))]
+  assert send(context, change(ada, Put, path, ask)) == #(204, "")
+  assert set_mode(context, ada, "yolo") == #(204, "")
+  let assert Ok(Nil) = people.disable(context.people, id, audit.Installation)
+  let assert Ok(1) =
+    erase.person(database, context.turns, id, by: audit.Installation)
+  let assert Ok(settings) = autonomy_store.settings(database, person: id)
+  assert settings.mode == person_autonomy.default_mode
+}

@@ -1,0 +1,289 @@
+//// The routes of the settings of a personal installation. A terminal and the
+//// web UI use them alike. A secret is only ever said to be set.
+
+import audit
+import gleam/dynamic/decode.{type Decoder}
+import gleam/http.{type Method, Get, Post, Put}
+import gleam/int
+import gleam/json
+import gleam/list
+import gleam/option.{type Option, None, Some}
+import gleam/result
+import hub/context.{type Context}
+import hub/record
+import hub/reply
+import hub/setup/draft
+import hub/setup/environment
+import hub/setup/flow.{type Setup}
+import hub/setup_vault
+import installation
+import model_probe
+import people.{type Person}
+import wisp.{type Request, type Response}
+
+type Operation =
+  fn(Request, Context, Person, List(String)) -> Response
+
+/// Each with its path below `/api/v1`.
+pub fn operations() -> List(#(Method, List(String), Operation)) {
+  [
+    #(Get, ["setup"], read),
+    #(Post, ["setup", "check"], check),
+    #(Put, ["setup", "model"], put_model),
+    #(Put, ["setup", "chat"], put_chat),
+  ]
+}
+
+/// Only the local user of an installation with setup and a valid vault can use it.
+pub fn seals_for(
+  context: Context,
+  person: Person,
+) -> Option(installation.Seals) {
+  let get = context.installation.setting
+  case person.id == people.local_user.id && environment.enabled(get) {
+    True -> setup_vault.seals(get) |> option.from_result
+    False -> None
+  }
+}
+
+fn with_setup(
+  context: Context,
+  person: Person,
+  next: fn(Setup) -> Response,
+) -> Response {
+  case seals_for(context, person) {
+    Some(seals) -> next(context.installation.setup(context.database, seals))
+    None -> reply.problem("not_available", 404)
+  }
+}
+
+fn read(
+  _request: Request,
+  context: Context,
+  person: Person,
+  _values: List(String),
+) -> Response {
+  use setup <- with_setup(context, person)
+  show(setup)
+}
+
+/// What `GET /setup` answers.
+fn show(setup: Setup) -> Response {
+  case flow.read(setup) {
+    Error(failure) -> refuse(failure)
+    Ok(#(stored, get)) -> {
+      let text = fn(name) { option.unwrap(get(name), "") }
+      let numbers =
+        list.map(draft.numbers, fn(number) {
+          let #(field, name, default) = number
+          let value = int.parse(text(name)) |> result.unwrap(default)
+          #(field, json.int(value))
+        })
+      let model = [
+        #("url", json.string(text("KUMONREN_MODEL_URL"))),
+        #("model", json.string(text("KUMONREN_MODEL"))),
+        #("profile", json.string(text("KUMONREN_MODEL_PROFILE"))),
+        ..numbers
+      ]
+      reply.ok(
+        [
+          #("connected", json.bool(flow.connected(stored, get))),
+          #("revision", json.int(stored.revision)),
+          #("live", json.bool(stored.applied >= stored.revision)),
+          #("model", json.object(model)),
+          #("key_set", json.bool(text("KUMONREN_MODEL_KEY") != "")),
+          #("chat", chat_state(text)),
+        ],
+        200,
+      )
+    }
+  }
+}
+
+fn chat_state(text: fn(String) -> String) -> json.Json {
+  let #(kind, url, token) = case
+    text("KUMONREN_MATTERMOST_URL"),
+    text("KUMONREN_SLACK_BOT_TOKEN"),
+    text("KUMONREN_TELEGRAM_TOKEN"),
+    text("KUMONREN_DISCORD_TOKEN")
+    <> text("KUMONREN_TEAMS_APP_ID")
+    <> text("KUMONREN_WHATSAPP_TOKEN")
+  {
+    "", "", "", "" -> #("none", "", "")
+    "", "", "", other -> #("other", "", other)
+    "", "", token, _ -> #("telegram", "", token)
+    "", token, _, _ -> #("slack", "", token)
+    url, _, _, _ -> #("mattermost", url, text("KUMONREN_MATTERMOST_TOKEN"))
+  }
+  json.object([
+    #("kind", json.string(kind)),
+    #("url", json.string(url)),
+    #("token_set", json.bool(token != "")),
+  ])
+}
+
+fn check(
+  request: Request,
+  context: Context,
+  person: Person,
+  _values: List(String),
+) -> Response {
+  use setup <- with_setup(context, person)
+  use body <- wisp.require_json(request)
+  case decode.run(body, model_decoder()) {
+    Error(_) -> reply.problem("invalid_body", 422)
+    Ok(wanted) -> checked(flow.check(setup, wanted))
+  }
+}
+
+/// A model that does not answer is a result of a check, not an error of it.
+fn checked(outcome: Result(Nil, flow.Failure)) -> Response {
+  case outcome {
+    Ok(Nil) -> reply.ok([#("ok", json.bool(True))], 200)
+    Error(flow.CheckFailed(failure)) ->
+      reply.ok([#("ok", json.bool(False)), ..described(failure)], 200)
+    Error(flow.NotNow as failure) | Error(flow.Invalid(_) as failure) ->
+      refuse(failure)
+  }
+}
+
+fn put_model(
+  request: Request,
+  context: Context,
+  person: Person,
+  _values: List(String),
+) -> Response {
+  use setup <- with_setup(context, person)
+  use body <- wisp.require_json(request)
+  case decode.run(body, model_decoder()) {
+    Error(_) -> reply.problem("invalid_body", 422)
+    Ok(wanted) ->
+      stored(
+        context,
+        person,
+        "setup.model",
+        flow.save_model(setup, wanted),
+        setup.restart,
+      )
+  }
+}
+
+fn put_chat(
+  request: Request,
+  context: Context,
+  person: Person,
+  _values: List(String),
+) -> Response {
+  use setup <- with_setup(context, person)
+  use body <- wisp.require_json(request)
+  case decode.run(body, chat_decoder()) {
+    Error(_) -> reply.problem("invalid_body", 422)
+    Ok(wanted) ->
+      stored(
+        context,
+        person,
+        "setup.chat",
+        flow.save_chat(setup, wanted),
+        setup.restart,
+      )
+  }
+}
+
+/// The action log gets the fact of a change and no value.
+fn stored(
+  context: Context,
+  person: Person,
+  action: String,
+  outcome: Result(Int, flow.Failure),
+  restart: fn() -> Nil,
+) -> Response {
+  case outcome {
+    Ok(revision) -> {
+      record.keep(
+        context,
+        record.action(
+          audit.Person(person.id),
+          None,
+          action,
+          "installation",
+          audit.Done,
+        ),
+      )
+      restart()
+      reply.ok([#("revision", json.int(revision))], 202)
+    }
+    Error(failure) -> refuse(failure)
+  }
+}
+
+fn refuse(failure: flow.Failure) -> Response {
+  case failure {
+    flow.NotNow -> reply.problem("try_again", 503)
+    flow.Invalid(name) ->
+      reply.ok(
+        [#("error", json.string("invalid")), #("field", json.string(name))],
+        422,
+      )
+    flow.CheckFailed(failure) ->
+      reply.ok(
+        [#("error", json.string("check_failed")), ..described(failure)],
+        422,
+      )
+  }
+}
+
+fn described(failure: model_probe.Failure) -> List(#(String, json.Json)) {
+  let #(category, detail) = case failure {
+    model_probe.Unreachable -> #("unreachable", None)
+    model_probe.Unauthorized -> #("unauthorized", None)
+    model_probe.ModelNotFound -> #("model_not_found", None)
+    model_probe.TimedOut -> #("timeout", None)
+    model_probe.BadAnswer(detail) -> #("bad_answer", option.Some(detail))
+  }
+  let detail = case detail {
+    option.Some(detail) -> [#("detail", json.string(detail))]
+    None -> []
+  }
+  [#("category", json.string(category)), ..detail]
+}
+
+fn model_decoder() -> Decoder(draft.Model) {
+  use url <- decode.field("url", decode.string)
+  use model <- decode.field("model", decode.string)
+  use key <- optional("key", decode.string)
+  use profile <- optional("profile", decode.string)
+  use numbers <- decode.then(
+    list.fold(draft.numbers, decode.success([]), fn(found, number) {
+      use so_far <- decode.then(found)
+      use value <- optional(number.0, decode.int)
+      decode.success(case value {
+        option.Some(value) -> [#(number.0, value), ..so_far]
+        None -> so_far
+      })
+    }),
+  )
+  decode.success(draft.Model(url:, model:, key:, profile:, numbers:))
+}
+
+fn chat_decoder() -> Decoder(draft.Chat) {
+  use kind <- decode.field("kind", decode.string)
+  use url <- decode.optional_field("url", "", decode.string)
+  use token <- optional("token", decode.string)
+  use app_token <- optional("app_token", decode.string)
+  use bot_token <- optional("bot_token", decode.string)
+  case kind {
+    "none" -> decode.success(draft.Off)
+    "mattermost" -> decode.success(draft.Mattermost(url:, token:))
+    "slack" -> decode.success(draft.Slack(app_token:, bot_token:))
+    "telegram" -> decode.success(draft.Telegram(token:))
+    _ -> decode.failure(draft.Off, "ChatKind")
+  }
+}
+
+fn optional(
+  name: String,
+  of: Decoder(value),
+  next: fn(Option(value)) -> Decoder(end),
+) -> Decoder(end) {
+  decode.optional_field(name, None, decode.map(of, option.Some), next)
+}
