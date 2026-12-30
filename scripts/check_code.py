@@ -11,8 +11,9 @@ import re
 import sys
 import tomllib
 from pathlib import Path
+from typing import NamedTuple
 
-from gleam_rules import catch_alls, constructors, resolver, unannotated, unqualified, vague_errors
+from gleam_rules import CLOSE, OPEN, TOKEN, catch_alls, constructors, resolver, unannotated, unqualified, vague_errors
 from sql_tables import violations
 
 # Prototypes are not part of the shipped projects.
@@ -50,12 +51,19 @@ def strip(source: str) -> str:
     return pattern.sub(blank, source)
 
 
+class Import(NamedTuple):
+    line: int
+    module: str
+    items: str
+    alias: str | None
+
+
 def imports(code: str):
     """Read imports from stripped code; Gleam allows them on the same line."""
     for match in IMPORT.finditer(code):
         module, items, alias = match.groups()
         module = "/".join(part.strip() for part in module.split("/"))
-        yield code.count("\n", 0, match.start()) + 1, module, items or "", alias
+        yield Import(code.count("\n", 0, match.start()) + 1, module, items or "", alias)
 
 
 def imports_values(items: str) -> bool:
@@ -63,12 +71,74 @@ def imports_values(items: str) -> bool:
     return any(words[0] != "type" for words in names if words)
 
 
-def executable_import(code: str, module: str, items: str, alias: str | None) -> bool:
-    """Only explicit type imports without a used qualifier are known to be type-only."""
-    if not items.strip() or imports_values(items):
-        return True
-    qualifier = alias or module.rsplit("/", 1)[-1]
-    return qualifier != "_" and re.search(rf"\b{qualifier}\s*\.\s*[a-zA-Z_]", code) is not None
+def value_qualifiers(code: str) -> set[str]:
+    """Qualified references outside type declarations and annotations."""
+    tokens = TOKEN.findall(IMPORT.sub(" ", code)) + [""] * 4
+    stack, groups = [], {}
+    for i, token in enumerate(tokens):
+        if token in OPEN:
+            stack.append(i)
+        elif token in CLOSE and stack:
+            groups[stack.pop()] = i + 1
+
+    def type_end(i: int) -> int:
+        while tokens[i] == "fn" and i + 1 in groups and tokens[groups[i + 1]] == "->":
+            i = groups[i + 1] + 1
+        if tokens[i] == "#(":
+            return groups.get(i, i + 1)
+        after = i + (3 if tokens[i + 1] == "." else 1)
+        return groups.get(after, after) if tokens[after] == "(" else after
+
+    qualifiers, annotations = set(), {}
+    i = 0
+    while tokens[i]:
+        token = tokens[i]
+        if token == "type":
+            after = groups.get(i + 2, i + 2)
+            i = type_end(after + 1) if tokens[after] == "=" else groups.get(after, after)
+            continue
+        if token == "fn":
+            args = i + (1 if tokens[i + 1] == "(" else 2)
+            if tokens[args] == "(" and args in groups:
+                after = groups[args]
+                i = type_end(after + 1) if tokens[after] == "->" else after
+                continue
+        if token in ("let", "const", "use"):
+            j = i + 1
+            while tokens[j] not in ("", "=", "<-", "}"):
+                if tokens[j] == ":":
+                    start = j + 1
+                    j = annotations[start] = type_end(start)
+                else:
+                    j = groups.get(j, j + 1)
+        if i in annotations:
+            i = annotations[i]
+            continue
+        if tokens[i + 1] == ".":
+            qualifiers.add(token)
+        i += 1
+    return qualifiers
+
+
+def value_imports(code: str, declarations: list[Import]):
+    qualifiers = None
+    for item in declarations:
+        if imports_values(item.items) or (not item.items.strip() and item.alias != "_"):
+            yield item
+        elif item.alias != "_":
+            if qualifiers is None:
+                qualifiers = value_qualifiers(code)
+            if (item.alias or item.module.rsplit("/", 1)[-1]) in qualifiers:
+                yield item
+
+
+def reach(importers: dict[str, list[str]], seeds: set[str]) -> set[str]:
+    reached, pending = set(), list(seeds)
+    while pending:
+        if (module := pending.pop()) not in reached:
+            reached.add(module)
+            pending.extend(importers[module])
+    return reached
 
 
 class Checker:
@@ -106,22 +176,21 @@ class Checker:
             for part in ("src", "test", "dev")
             for path in (home / part).rglob("*.gleam")
         }
-        self.postgres_adapters: set[Path] = set()
-        self.importers: dict[Path, list[Path]] = {}
-        self.domain_imports: list[tuple[Path, int, str, Path]] = []
+        sources: dict[Path, dict[str, dict[Import, bool]]] = {home: {} for home in homes}
         for path in self.files():
             relative = path.relative_to(self.root)
             home = self.root.joinpath(*relative.parts[:2])
             self.placement(path, relative, homes.get(home))
             if path.suffix == ".gleam" and home in homes:
                 if relative.parts[2] == "src":
-                    self.source(homes[home], home, path)
+                    module = Path(*relative.parts[3:]).with_suffix("").as_posix()
+                    sources[home][module] = self.source(homes[home], home, path)
                 else:
                     self.test_source(homes[home], home, path)
             if path.suffix == ".sql" and home in homes:
                 self.tables(path, homes[home])
-        self.domain_boundaries()
         for name, home in projects.items():
+            self.postgres_boundaries(name, home / "src", sources[home])
             self.dependencies(name, home)
             self.slices(name, home)
         for path in sorted((self.root / "migrations").glob("*.sql")):
@@ -134,18 +203,35 @@ class Checker:
         self.documentation()
         return self.problems
 
-    def domain_boundaries(self) -> None:
-        """Walk backwards from PostgreSQL through same-project source imports."""
-        reachable = self.postgres_adapters.copy()
-        pending = list(reachable)
-        while pending:
-            for importer in self.importers.get(pending.pop(), ()):
-                if importer not in reachable:
-                    reachable.add(importer)
-                    pending.append(importer)
-        for path, line, module, target in self.domain_imports:
-            if target in reachable:
-                self.report(path, line, f"{path.name} must not depend on {module}")
+    def postgres_boundaries(self, name: str, src: Path, sources: dict[str, dict[Import, bool]]) -> None:
+        importers: dict[str, list[str]] = {module: [] for module in sources}
+        seeds = {module for module in sources if module.rsplit("/", 1)[-1] == "sql"}
+        for module, dependencies in sources.items():
+            for item in dependencies:
+                if item.module in sources:
+                    importers[item.module].append(module)
+                elif item.module == "pog":
+                    seeds.add(module)
+        postgres = reach(importers, seeds)
+        # A handler marks a slice directory; other directories can house shared storage.
+        slices = {m: m.split("/")[1] for m in sources if re.fullmatch(rf"{name}/[^/]+/handler", m)}
+        private = {owner: reach(importers, {m for m in postgres if m.startswith(f"{name}/{owner}/")})
+                   for owner in slices.values()}
+        for module in sources:
+            owner = slices.get(module)
+            if owner is None and module.rsplit("/", 1)[-1] != "domain":
+                continue
+            path = src / f"{module}.gleam"
+            for item, allowed in sources[module].items():
+                if not allowed:  # The direct rules already reported it.
+                    continue
+                message = f"{path.name} must not depend on {item.module}"
+                if owner is None and item.module in postgres:
+                    self.report(path, item.line, message)
+                if owner is not None:
+                    for sibling, reachable in private.items():
+                        if sibling != owner and item.module in reachable:
+                            self.report(path, item.line, f"{message}: reaches persistence in slice {sibling}")
 
     def bridges(self) -> None:
         files = sorted((self.root / self.rules["ffi"]["package"] / "src").rglob("*.ex"))
@@ -189,7 +275,7 @@ class Checker:
                 if local and (dependency not in self.packages or set(source) != {"path"}):
                     self.report(toml, 1, f"{dependency}: take it from Hex or from packages/*")
 
-    def source(self, name: str, home: Path, path: Path) -> None:
+    def source(self, name: str, home: Path, path: Path) -> dict[Import, bool]:
         raw = path.read_text()
         code = strip(raw)
         inside = path.relative_to(home / "src")
@@ -209,32 +295,25 @@ class Checker:
                 self.report(path, line_of(match), f"no `{match.group()}` in src, return a Result")
         for match in ECHO.finditer(code):
             self.report(path, line_of(match), "no `echo` in src, it is debug output")
-        if generated:
-            self.postgres_adapters.add(path)
-        else:
+        if not generated:
             self.conventions(path, code, inside.with_suffix("").as_posix())
             for match in re.finditer(r"\bpog\s*\.\s*query\b", code):
                 self.report(path, line_of(match), "write SQL in a .sql file and run squirrel")
 
         slice_name = inside.parts[1] if len(inside.parts) > 2 else None
         slice_handler = slice_name is not None and inside == Path(name, slice_name, "handler.gleam")
-        for line, module, items, alias in imports(code):
+        declarations, blocked = list(imports(code)), set()
+        for item in declarations:
+            line, module, items, alias = item
             connection_only = False
             owner, _, rest = module.partition("/")
             if module == "pog":
                 has_values = imports_values(items)
                 types_only = alias == "_" and bool(items.strip()) and not has_values
                 connection_only = slice_handler and types_only and CONNECTION_ONLY.fullmatch(items) is not None
-                if not types_only:
-                    self.postgres_adapters.add(path)
-                    # An alias or unqualified function would hide calls to query.
-                    if not generated and (alias or has_values):
-                        self.report(path, line, "import pog under its own name, only types without it")
-            target = None
-            if module in self.declared and executable_import(code, module, items, alias):
-                # Imports can only reach adapter paths under this project's src/.
-                target = home / "src" / f"{module}.gleam"
-                self.importers.setdefault(target, []).append(path)
+                # An alias or unqualified function would hide calls to query.
+                if not generated and not types_only and (alias or has_values):
+                    self.report(path, line, "import pog under its own name, only types without it")
             self.foreign_import(name, path, line, module)
             if module == "envoy" and inside != Path(name) / "config.gleam":
                 self.report(path, line, "only config.gleam of an application reads the environment")
@@ -243,18 +322,16 @@ class Checker:
                 allowed = pure and not module.endswith(("/postgres", "/sql"))
                 if path.name in ("domain.gleam", "ports.gleam") and module.endswith("/handler"):
                     allowed = False
-                if slice_handler and module == f"{name}/{slice_name}/postgres":
-                    allowed = True
-                if connection_only:
-                    allowed = True
-                if not allowed:
+                own_adapter = slice_handler and module == f"{name}/{slice_name}/postgres"
+                if not (allowed or own_adapter or connection_only):
                     self.report(path, line, f"{path.name} must not depend on {module}")
-                elif path.name == "domain.gleam" and owner == name and target is not None:
-                    self.domain_imports.append((path, line, module, target))
+                    blocked.add(item)
             if slice_name and owner == name:
                 other = rest.split("/")
                 if len(other) > 1 and other[0] != slice_name:
                     self.report(path, line, f"slice {slice_name} must not import slice {other[0]}")
+                    blocked.add(item)
+        return {item: item not in blocked for item in value_imports(code, declarations)}
 
     def conventions(self, path: Path, code: str, module: str) -> None:
         """The Gleam conventions of `gleam_rules`."""

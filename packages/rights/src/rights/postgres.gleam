@@ -7,7 +7,6 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import pog
 import rights/domain
-import rights/list_roles/sql as role_sql
 import rights/ports
 import rights/sql
 import storage
@@ -48,7 +47,7 @@ pub fn find_scope(
   scope: domain.Scope,
 ) -> Result(domain.Presence, ports.StoreError) {
   use found <- result.map(
-    query(role_sql.find_scope(database, domain.scope_to_text(scope))),
+    query(sql.find_scope(database, domain.scope_to_text(scope))),
   )
   case found.rows {
     [] -> domain.Missing

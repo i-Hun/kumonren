@@ -49,6 +49,39 @@ order by a.person;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `find_scope` query
+/// defined in `./src/rights/sql/find_scope.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type FindScopeRow {
+  FindScopeRow(scope: String)
+}
+
+/// Whether this scope exists.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn find_scope(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(FindScopeRow), pog.QueryError) {
+  let decoder = {
+    use scope <- decode.field(0, decode.string)
+    decode.success(FindScopeRow(scope:))
+  }
+
+  "-- Whether this scope exists.
+select scope from rights.scope where scope = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `find_session` query
 /// defined in `./src/rights/sql/find_session.sql`.
 ///
