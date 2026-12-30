@@ -4,12 +4,13 @@
 import gleam/bool
 import gleam/int
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/context.{type Context, type Mattermost}
 import hub/mattermost/log
+import hub/mattermost/recipient.{type Recipient}
 import hub/mattermost/shared_input
-import hub/mattermost/shared_intake.{Mention}
+import hub/mattermost/shared_intake.{type Mention, Mention}
 import mattermost
 import mattermost_rooms.{type Open, type Post, type Rooms, type Shareable} as rooms
 
@@ -17,10 +18,11 @@ import mattermost_rooms.{type Open, type Post, type Rooms, type Shareable} as ro
 const overlap_ms = 1000
 
 /// A channel that fails holds up no other.
-pub fn read(
+pub fn read_with(
   context: Context,
   bot: Mattermost,
   still_mine: fn() -> Bool,
+  command: fn(Mention, Recipient) -> Option(fn() -> Nil),
 ) -> Nil {
   case context.rooms {
     None -> Nil
@@ -46,7 +48,17 @@ pub fn read(
           |> log.failed("the name of the bot"),
         )
         list.each(channels, fn(channel) {
-          let _ = room(context, bot, chat, name, channel, floor_ms, still_mine)
+          let _ =
+            room(
+              context,
+              bot,
+              chat,
+              name,
+              channel,
+              floor_ms,
+              still_mine,
+              command,
+            )
           Nil
         })
         Ok(Nil)
@@ -64,6 +76,7 @@ fn room(
   channel: Shareable,
   floor_ms: Int,
   still_mine: fn() -> Bool,
+  command: fn(Mention, Recipient) -> Option(fn() -> Nil),
 ) -> Result(Nil, log.Postponed) {
   use open <- result.try(
     rooms.open(context.database, channel.listed.id)
@@ -72,7 +85,17 @@ fn room(
   case open {
     None -> Ok(Nil)
     Some(open) ->
-      read_room(context, bot, chat, name, channel, open, floor_ms, still_mine)
+      read_room(
+        context,
+        bot,
+        chat,
+        name,
+        channel,
+        open,
+        floor_ms,
+        still_mine,
+        command,
+      )
   }
 }
 
@@ -85,6 +108,7 @@ fn read_room(
   open: Open,
   floor_ms: Int,
   still_mine: fn() -> Bool,
+  command: fn(Mention, Recipient) -> Option(fn() -> Nil),
 ) -> Result(Nil, log.Postponed) {
   let id = channel.listed.id
   use cursor <- result.try(
@@ -121,7 +145,7 @@ fn read_room(
         |> result.map(fn(account) { !account.bot })
         |> from_chat("an account of the chat")
       }
-      shared_intake.handle(
+      shared_intake.handle_with(
         context,
         bot,
         Mention(
@@ -135,6 +159,7 @@ fn read_room(
           human:,
           input: fn() { input(chat, root, post, request) },
         ),
+        command,
       )
     }),
   )
