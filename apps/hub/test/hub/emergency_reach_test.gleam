@@ -27,6 +27,12 @@ pub fn a_left_over_auditor_reads_nothing_with_the_token_test() -> Nil {
     |> simulate.header("authorization", "Bearer " <> support.access_token)
   assert router.handle(request, context).status == 403
   assert review(context) == rights.Review(company: False, teams: [])
+  // The roles of the people of the company stay.
+  assert rights.require_administrator(
+      rights.postgres(context.database),
+      person: admin,
+    )
+    == Ok(Nil)
 }
 
 pub fn a_left_over_auditor_goes_before_a_program_key_counts_test() -> Nil {

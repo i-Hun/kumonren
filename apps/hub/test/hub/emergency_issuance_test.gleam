@@ -82,24 +82,13 @@ pub fn what_is_left_of_a_retired_grant_opens_nothing_test() -> Nil {
   emergency_support.switch(context, True)
   let old = emergency_support.entered(context)
   let renamed = emergency_support.entered(context)
-  run(
-    context.database,
-    "create or replace function refuse_tidying() returns trigger
-     language plpgsql as $$ begin raise exception 'refused'; end $$",
-  )
-  run(
-    context.database,
-    "create trigger refuse_tidying before delete on people.browser_session
-     for each row when (old.person_id = 'local')
-     execute function refuse_tidying()",
-  )
+  refuse_tidying(context.database)
   let off = emergency.switch(context.database, on: False, company: True)
   let while_off = me(context, old.cookie)
   let on = emergency.switch(context.database, on: True, company: True)
   let new = emergency_support.entered(context)
   let while_on = me(context, old.cookie)
-  run(context.database, "drop trigger refuse_tidying on people.browser_session")
-  run(context.database, "drop function refuse_tidying()")
+  allow_tidying(context.database)
 
   let assert Ok(told) = off
   assert string.contains(told, "Emergency access is off.")
@@ -122,6 +111,27 @@ pub fn what_is_left_of_a_retired_grant_opens_nothing_test() -> Nil {
   assert me(context, new.cookie) == 200
   assert sessions_of(context, admin_id) == 1
   assert me(context, admin.cookie) == 200
+}
+
+/// The role is what ends the account: the sign-in of an administrator counts
+/// although the rows of its sessions stay.
+pub fn an_administrator_ends_it_although_its_rows_stay_test() -> Nil {
+  use context, _, _ <- emergency_support.with_company
+  let subject = api_session_support.fresh_subject()
+  let bob = an_administrator(context, subject)
+  emergency_support.switch(context, True)
+  let old = emergency_support.entered(context)
+  refuse_tidying(context.database)
+  let answer = api_session_support.through_provider(context, subject, "Bob")
+  let on = emergency.is_on(context)
+  let with_the_old = me(context, old.cookie)
+  allow_tidying(context.database)
+
+  assert api_session_support.session_of(answer) != None
+  assert on == Ok(False)
+  assert with_the_old == 401
+  assert sessions_of(context, people.local_user.id) == 1
+  no_longer(context, bob)
 }
 
 /// Both ways of a sign-in with the company: no session, no record of one.
@@ -243,6 +253,26 @@ fn sessions_of(context: Context, person_id: String) -> Int {
     |> pog.returning(decode.at([0], decode.int))
     |> pog.execute(context.database)
   count
+}
+
+/// No row of a session of the local user can be deleted.
+fn refuse_tidying(database: pog.Connection) -> Nil {
+  run(
+    database,
+    "create or replace function refuse_tidying() returns trigger
+     language plpgsql as $$ begin raise exception 'refused'; end $$",
+  )
+  run(
+    database,
+    "create trigger refuse_tidying before delete on people.browser_session
+     for each row when (old.person_id = 'local')
+     execute function refuse_tidying()",
+  )
+}
+
+fn allow_tidying(database: pog.Connection) -> Nil {
+  run(database, "drop trigger refuse_tidying on people.browser_session")
+  run(database, "drop function refuse_tidying()")
 }
 
 fn refuse_withdrawals(database: pog.Connection) -> Nil {
