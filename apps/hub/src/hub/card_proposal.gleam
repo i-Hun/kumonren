@@ -209,6 +209,7 @@ fn complete(
         model_record.admitted(_, grant),
         model_record.refused(context.database, grant, _),
         fn(reason) { wisp.log_warning("hold not returned: " <> reason) },
+        0,
       ),
       proposal_record.answers(context.database, context.answers, turn_id),
       provider,

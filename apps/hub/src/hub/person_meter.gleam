@@ -47,6 +47,7 @@ pub fn guarded(
     fn(reason) {
       wisp.log_warning("hold of " <> id <> " not returned: " <> reason)
     },
+    0,
   )
 }
 

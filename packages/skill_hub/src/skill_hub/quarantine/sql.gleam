@@ -282,3 +282,40 @@ select true as locked from pg_advisory_xact_lock(
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
+
+/// A row you get from running the `try_hold_agent` query
+/// defined in `./src/skill_hub/quarantine/sql/try_hold_agent.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type TryHoldAgentRow {
+  TryHoldAgentRow(acquired: Bool)
+}
+
+/// Readers already holding other locks must not wait for quarantine or restore.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn try_hold_agent(
+  db: pog.Connection,
+  arg_1: String,
+  arg_2: String,
+) -> Result(pog.Returned(TryHoldAgentRow), pog.QueryError) {
+  let decoder = {
+    use acquired <- decode.field(0, decode.bool)
+    decode.success(TryHoldAgentRow(acquired:))
+  }
+
+  "-- Readers already holding other locks must not wait for quarantine or restore.
+select pg_try_advisory_xact_lock_shared(
+  hashtextextended('skill_hub.agent:' || $1::text || '/' || $2::text, 0)
+) as acquired;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

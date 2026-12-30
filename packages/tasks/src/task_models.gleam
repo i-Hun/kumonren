@@ -37,6 +37,19 @@ pub fn purposes(
   list.map(found.rows, fn(row) { #(row.purpose, row.model) })
 }
 
+/// Hold an explicit model choice against replacement or deletion.
+pub fn try_hold_purpose(
+  transaction: pog.Connection,
+  board: String,
+  purpose: String,
+) -> Result(Option(String), tasks.Refusal) {
+  use found <- result.map(checked(shared.query(sql.hold_purpose(transaction, board, purpose))))
+  case found.rows {
+    [row] -> Some(row.model)
+    _ -> None
+  }
+}
+
 pub fn configure_purpose(
   db: pog.Connection,
   board: String,

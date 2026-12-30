@@ -175,7 +175,7 @@ pub type Context {
     /// The same boards for changes that go into the action log, as whose.
     board_store: fn(audit.Actor) -> tasks.Store,
     documents: mcp_hub.DocumentStore,
-    meter: fn(identity.Grant, models.Route) -> models.Meter,
+    meter: fn(identity.Grant, models.Route, Int) -> models.Meter,
     answers: models.Answers,
     /// Without an adapter no model call reserves or sends anything.
     provider: Option(models.Provider),
@@ -308,7 +308,7 @@ pub fn build(
     tasks: tasks.postgres(database),
     board_store:,
     documents: mcp_hub.postgres(database),
-    meter: fn(grant, route) { model_meter.claimed(database, grant, route) },
+    meter: model_meter.claimed(database),
     answers: models.postgres(database),
     provider:,
     additional_models: config.additional_models,

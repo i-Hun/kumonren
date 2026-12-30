@@ -75,7 +75,11 @@ pub fn run(
       Error(AccessLost),
     )
     use current <- result.try(
-      consultation.current(transaction, hop.person, selection)
+      case step {
+        Asking -> consultation.current(transaction, hop.person, selection)
+        Answering ->
+          consultation.current_for_answer(transaction, hop.person, selection)
+      }
       |> result.map_error(Claim),
     )
     use <- bool.guard(!current, Error(AdvisorChanged))

@@ -140,8 +140,8 @@ pub const lock_turn = reserve_postgres.lock_turn
 pub type Headroom =
   reserve_postgres.Headroom
 
-/// Only admission joins the caller's transaction, and settlement needs no claim.
-/// The commit of `reserve` does not wait for the disk: add nothing that must.
+/// Admission joins the caller's transaction, but its reserve commit may defer the disk wait.
+/// `payer_headroom_micro` must fit under each payer cap and the budget without being held.
 pub const admission_in = adapters.admission_in
 
 /// Sets a limit in the transaction of the caller, who writes the action log.

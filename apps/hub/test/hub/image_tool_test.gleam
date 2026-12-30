@@ -160,7 +160,7 @@ pub fn a_paid_executor_image_without_a_file_survives_upgrade_test() -> Nil {
   let id = "image-" <> string.slice(shared.digest([child.id, "same"]), 0, 32)
   let assert Ok(model_media.Drawing(unsettled: None, ..)) =
     model_media.draw(
-      context.meter(grant, context.route),
+      context.meter(grant, context.route, 0),
       drawer,
       request_id: id,
       turn_id: child.id,

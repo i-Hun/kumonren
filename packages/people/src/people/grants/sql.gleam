@@ -403,6 +403,39 @@ where p.id = $1
   |> pog.execute(db)
 }
 
+/// A row you get from running the `try_lock_person` query
+/// defined in `./src/people/grants/sql/try_lock_person.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type TryLockPersonRow {
+  TryLockPersonRow(id: String)
+}
+
+/// The same person row as lock_person, without waiting behind a writer.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn try_lock_person(
+  db: pog.Connection,
+  id: String,
+) -> Result(pog.Returned(TryLockPersonRow), pog.QueryError) {
+  let decoder = {
+    use id <- decode.field(0, decode.string)
+    decode.success(TryLockPersonRow(id:))
+  }
+
+  "-- The same person row as lock_person, without waiting behind a writer.
+select id from people.person where id = $1 for update nowait;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// Runs the `vouch` query
 /// defined in `./src/people/grants/sql/vouch.sql`.
 ///

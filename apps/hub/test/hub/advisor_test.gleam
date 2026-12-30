@@ -16,6 +16,7 @@ import hub/model_setting
 import hub/support
 import hub/team_board_support.{type World} as board
 import identity
+import model_routes
 import models
 import task_models
 import usage
@@ -370,13 +371,20 @@ pub fn advisor_cannot_use_the_last_request_or_spend_past_the_key_limit_test() ->
   setting(world, Some(support.model))
   let key = key_support.key(context, world.bo.id)
   let turn = key_support.asked(context, key, support.fresh("advisor-limit"))
-  key_support.limit(context, key, 1)
+  // Either fits alone; the Advisor must leave the lead's full room unused.
+  let lead_maximum =
+    model_routes.maximum_admissible_micro(
+      context.answer_route,
+      context.input_tokens,
+    )
+  key_support.limit(context, key, lead_maximum)
   let assert #(200, refused) =
     call(context, turn, agent, "advisor", "key-limit")
   assert string.contains(refused, "budget")
   assert usage.turn_used(world.database, turn.id, "") == Ok(#(0, 0))
   assert support.count(sent) == 0
-  key_support.limit(context, key, 100_000)
+  let ample = lead_maximum + 100_000
+  key_support.limit(context, key, ample)
   let assert #(200, allowed) = call(context, turn, agent, "advisor", "paid")
   assert string.contains(allowed, advice)
   let assert #(200, refused) = call(context, turn, agent, "advisor", "no-room")
@@ -387,7 +395,7 @@ pub fn advisor_cannot_use_the_last_request_or_spend_past_the_key_limit_test() ->
       api_keys.account(key.id),
       context.period,
     )
-    == Ok(#(Some(100_000), 120, 0))
+    == Ok(#(Some(ample), 120, 0))
   assert support.count(sent) == 1
   let assert #(200, _) =
     support.call(

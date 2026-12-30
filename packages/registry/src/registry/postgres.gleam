@@ -92,6 +92,17 @@ pub fn lock(
   }
 }
 
+pub fn try_hold_record(
+  transaction: pog.Connection,
+  scope: String,
+  kind: domain.Kind,
+  name: String,
+) -> Result(Bool, storage.Failure) {
+  sql.hold_resource(transaction, scope, domain.kind_to_text(kind), name)
+  |> result.map(fn(found) { found.rows != [] })
+  |> result.map_error(storage.failure)
+}
+
 pub fn resource_id(
   database: pog.Connection,
   target: domain.Target,

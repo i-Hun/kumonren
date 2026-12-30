@@ -335,3 +335,40 @@ set last_used_at = clock_timestamp(), uses = skill_hub.skill_use.uses + 1;
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
+
+/// A row you get from running the `try_hold_archive` query
+/// defined in `./src/skill_hub/skill_state/sql/try_hold_archive.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type TryHoldArchiveRow {
+  TryHoldArchiveRow(acquired: Bool)
+}
+
+/// The archive/restore lock, held for a publication decision without waiting.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn try_hold_archive(
+  db: pog.Connection,
+  arg_1: String,
+  arg_2: String,
+) -> Result(pog.Returned(TryHoldArchiveRow), pog.QueryError) {
+  let decoder = {
+    use acquired <- decode.field(0, decode.bool)
+    decode.success(TryHoldArchiveRow(acquired:))
+  }
+
+  "-- The archive/restore lock, held for a publication decision without waiting.
+select pg_try_advisory_xact_lock_shared(
+  hashtextextended(jsonb_build_array('skill_hub.archive'::text, $1::text, $2::text)::text, 0)
+) as acquired;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

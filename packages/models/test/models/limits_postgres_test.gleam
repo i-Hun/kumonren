@@ -32,6 +32,7 @@ pub fn a_hold_that_stays_is_heard_and_changes_no_answer_test() -> Nil {
       fn(_) { Ok(Nil) },
       fn(_) { Nil },
       process.send(unreturned, _),
+      0,
     )
   assert meter.mark_sent(fresh("r"), None) == Error(denied)
   assert process.receive(unreturned, 0) == Ok("UnknownRequest")
@@ -54,6 +55,7 @@ pub fn a_new_owner_passes_the_released_request_id_test() -> Nil {
       fn(_) { Ok(Nil) },
       fn(_) { Nil },
       fn(_) { Nil },
+      0,
     )
   }
   // The reservation passes, the permission to send does not.
@@ -99,6 +101,7 @@ pub fn expired_admission_rolls_back_the_mark_and_returns_the_hold_test() -> Nil 
       fn(_) { Ok(process.send(clock, 91)) },
       fn(_) { Nil },
       fn(_) { Nil },
+      0,
     )
   let assert Ok(Nil) =
     meter.reserve(ports.Reserve(
@@ -218,6 +221,7 @@ pub fn a_full_cap_of_a_share_refuses_the_reservation_test() -> Nil {
       fn(_) { Ok(Nil) },
       process.send(codes, _),
       fn(_) { Nil },
+      0,
     )
   let request = fn() {
     let id = fresh("r")

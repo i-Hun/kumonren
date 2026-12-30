@@ -152,7 +152,7 @@ fn draw(
     // Keep the original call key even if an upgrade changed who pays.
     // The reservation may be the only record of a send before a crash.
     model_media.draw(
-      context.meter(grant, context.answer_route),
+      context.meter(grant, context.answer_route, 0),
       drawer,
       request_id: id,
       turn_id: payer,
@@ -198,7 +198,7 @@ fn await(context: Context, call: Call, id: String, name: String) -> Response {
     Error(refusal) -> unread(refusal, "video")
     Ok(#(_, Some(file))) -> send_reply.done(done(file, "video"))
     Ok(#(_, None)) -> {
-      let meter = context.meter(call.grant, context.answer_route)
+      let meter = context.meter(call.grant, context.answer_route, 0)
       case meter.sent_age_ms(id) {
         Error(_) -> reply.problem("try_again", 503)
         Ok(age_ms) -> {

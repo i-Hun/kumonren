@@ -36,6 +36,8 @@ pub fn meter(store: usage.Store) -> ports.Meter {
 /// runs under it when money is reserved, and answers with the accounts that the
 /// request counts for. The send that follows counts for the same ones.
 /// `leave` reads the room for other work after locking the billed turn.
+/// `payer_headroom_micro` is spending room each cap and budget must still have
+/// at reservation, not money to hold.
 /// `admitted` joins the transaction that admits the send. `refused` hears the
 /// fixed code of a reservation that money or a cap refused, after its rollback.
 ///
@@ -53,19 +55,17 @@ pub fn guarded_meter(
   admitted: fn(pog.Connection) -> Result(Nil, ports.MeterError),
   refused: fn(String) -> Nil,
   unreturned: fn(String) -> Nil,
+  payer_headroom_micro: Int,
 ) -> ports.Meter {
   let store = usage.postgres(database)
+  let admission = usage.admission_in(store, _, claimed, payer_headroom_micro)
   ports.Meter(
     reserve: fn(request) {
       let outcome = {
         use transaction <- storage.transaction(database, on_failure: failed)
         use _ <- result.try(lock(transaction))
         use shares <- result.try(shares(transaction))
-        reserve(
-          usage.admission_in(store, transaction, claimed),
-          request,
-          shares,
-        )
+        reserve(admission(transaction), request, shares)
       }
       case outcome {
         Error(error) ->
@@ -82,10 +82,7 @@ pub fn guarded_meter(
         use _ <- result.try(series.check_time(in_time))
         use transaction <- storage.transaction(database, on_failure: failed)
         use _ <- result.try(lock(transaction))
-        use _ <- result.try(mark_sent(
-          usage.admission_in(store, transaction, claimed),
-          id,
-        ))
+        use _ <- result.try(mark_sent(admission(transaction), id))
         use _ <- result.try(admitted(transaction))
         series.check_time(in_time)
       }

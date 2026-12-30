@@ -95,7 +95,7 @@ pub fn ask(
         True -> scoped.answer_route
         False -> context.answer_route
       }
-      context.meter(grant, answer)
+      context.meter(grant, answer, 0)
     },
     route:,
     provider: fn(provider) { models.before_send(provider, None, allowed).0 },

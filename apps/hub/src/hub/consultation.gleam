@@ -11,6 +11,7 @@ import gleam/result
 import gleam/string
 import hub/agent_powers
 import hub/claimed_meter
+import hub/consultation_access
 import hub/context.{type Context, Context, Conversations}
 import hub/key_owner
 import hub/model_choice
@@ -27,6 +28,7 @@ import sessions
 import skill_hub
 import storage
 import task_models
+import tasks
 
 pub const seconds = 60
 
@@ -183,6 +185,29 @@ pub fn current(
   }
 }
 
+/// A matching choice must stay current until the answer decision commits.
+pub fn current_for_answer(
+  transaction: pog.Connection,
+  person: String,
+  selection: Selection,
+) -> Result(Bool, sessions.Refusal) {
+  case selection.mode {
+    Specialist -> Ok(True)
+    Advisor ->
+      case
+        task_models.try_hold_purpose(
+          transaction,
+          "person/" <> person,
+          purpose.advisor,
+        )
+      {
+        Ok(held) -> Ok(held == Some(selection.choice.model))
+        Error(tasks.TryAgain) -> Ok(False)
+        Error(reason) -> Error(purpose.refused(reason))
+      }
+  }
+}
+
 /// Freeze an advisor choice in the receipt transaction, even on a racing replay.
 pub fn freeze(
   db: pog.Connection,
@@ -288,14 +313,23 @@ pub fn live(context: Context, hop: Hop) -> Bool {
   && permitted(context, hop)
 }
 
-/// The caller already holds the claim and target locks. Read standing and
-/// publications on that connection, without asking a sign-in provider.
+/// Check standing and publications without leaving the receipt transaction.
 pub fn live_in_transaction(
   context: Context,
   transaction: pog.Connection,
   hop: Hop,
 ) -> Bool {
-  use <- bool.guard(!tokens(context, hop), False)
+  use <- bool.guard(
+    !tokens(context, hop)
+      || !consultation_access.hold(
+      context,
+      transaction,
+      hop.parent,
+      hop.person,
+      hop.target.address,
+    ),
+    False,
+  )
   let conversations = context.conversations
   let checked =
     Context(

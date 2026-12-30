@@ -99,7 +99,7 @@ pub fn run(
     let allowed = fn() { turn_access.still_holds(context, grant) }
     let #(provider, spare) = models.before_send(noted(provider), spare, allowed)
     models.complete(
-      context.meter(grant, context.answer_route),
+      context.meter(grant, context.answer_route, 0),
       context.answers,
       provider,
       context.retry,

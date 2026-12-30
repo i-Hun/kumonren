@@ -13,25 +13,26 @@ import wisp
 
 pub fn claimed(
   database: pog.Connection,
-  grant: identity.Grant,
-  route: models.Route,
-) -> models.Meter {
-  let leave = fn(transaction, billed) {
-    claimed_meter.leave(transaction, grant.turn_id, billed, route)
+) -> fn(identity.Grant, models.Route, Int) -> models.Meter {
+  fn(grant, route, payer_headroom_micro) {
+    let leave = fn(transaction, billed) {
+      claimed_meter.leave(transaction, grant.turn_id, billed, route)
+    }
+    models.guarded_meter(
+      database,
+      lock_for_model(_, grant),
+      claimed_meter.payers(_, grant.session_id),
+      Some(#(grant.turn_id, leave)),
+      model_record.admitted(_, grant),
+      model_record.refused(database, grant, _),
+      fn(reason) {
+        wisp.log_warning(
+          "hold of " <> grant.turn_id <> " not returned: " <> reason,
+        )
+      },
+      payer_headroom_micro,
+    )
   }
-  models.guarded_meter(
-    database,
-    lock_for_model(_, grant),
-    claimed_meter.payers(_, grant.session_id),
-    Some(#(grant.turn_id, leave)),
-    model_record.admitted(_, grant),
-    model_record.refused(database, grant, _),
-    fn(reason) {
-      wisp.log_warning(
-        "hold of " <> grant.turn_id <> " not returned: " <> reason,
-      )
-    },
-  )
 }
 
 fn lock_for_model(

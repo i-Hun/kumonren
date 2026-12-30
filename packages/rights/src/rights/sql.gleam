@@ -272,3 +272,34 @@ for update;
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
+
+/// A row you get from running the `try_hold_roles` query
+/// defined in `./src/rights/sql/try_hold_roles.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type TryHoldRolesRow {
+  TryHoldRolesRow(scope: String)
+}
+
+/// Role writers all lock this row; never wait behind restore or disable.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn try_hold_roles(
+  db: pog.Connection,
+) -> Result(pog.Returned(TryHoldRolesRow), pog.QueryError) {
+  let decoder = {
+    use scope <- decode.field(0, decode.string)
+    decode.success(TryHoldRolesRow(scope:))
+  }
+
+  "-- Role writers all lock this row; never wait behind restore or disable.
+select scope from rights.scope where scope = 'company' for update nowait;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
