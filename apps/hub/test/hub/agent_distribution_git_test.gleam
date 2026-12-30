@@ -9,17 +9,31 @@ import gleam/http.{Get}
 import gleam/http/request
 import gleam/http/response
 import gleam/int
+import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import hub/agent_distribution
 import hub/api_session_support
 import hub/skill_source
 import hub/support
+import instructions
 import mist
 import shellout
 import simplifile
 
 const host = "git.example.test"
+
+const repository = "https://" <> host <> "/demo/notes"
+
+const now = 1_890_000_000
+
+type Archive {
+  Archive(commit: String, reviewed: String, bytes: BitArray)
+}
+
+fn path(commit: String) -> String {
+  "/demo/notes/archive/" <> commit <> ".tar.gz"
+}
 
 fn git(directory: String, args: List(String)) -> String {
   let assert Ok(output) =
@@ -27,7 +41,7 @@ fn git(directory: String, args: List(String)) -> String {
   string.trim(output)
 }
 
-pub fn preview_reads_a_pinned_git_archive_through_the_source_adapter_test() -> Nil {
+pub fn reviewed_git_archives_install_and_update_through_the_source_adapter_test() -> Nil {
   use database <- support.with_database
   let directory = "build/" <> support.fresh("distribution-git")
   let assert Ok(Nil) = simplifile.create_directory(directory)
@@ -38,12 +52,90 @@ pub fn preview_reads_a_pinned_git_archive_through_the_source_adapter_test() -> N
       directory <> "/kumonren-agent.json",
       "{\"version\":1,\"name\":\"notes\",\"instructions\":true,\"skills\":[],\"schedules\":[],\"mcp\":[]}",
     )
+  let original_text = "Track the project decisions."
+  let updated_text = "Track decisions and open questions."
+  let instructions_path = directory <> "/instructions.md"
   let assert Ok(Nil) =
-    simplifile.write(
-      directory <> "/instructions.md",
-      "Track the project decisions.\n",
-    )
+    simplifile.write(instructions_path, original_text <> "\n")
   let _ = git(directory, ["add", "kumonren-agent.json", "instructions.md"])
+  let first = commit(directory, "Notes")
+  let assert Error(_) = local_digest(directory)
+  let _ = git(directory, ["checkout", "--detach", "--quiet", first])
+  let assert Ok(Nil) = simplifile.write(instructions_path, "Dirty checkout.")
+  let assert Error(_) = local_digest(directory)
+  let _ = git(directory, ["restore", "instructions.md"])
+  let original = reviewed_archive(directory, first)
+
+  let assert Ok(Nil) = simplifile.write(instructions_path, updated_text <> "\n")
+  let _ = git(directory, ["add", "instructions.md"])
+  let updated = reviewed_archive(directory, commit(directory, "Open questions"))
+  let assert Ok(Nil) = simplifile.delete(directory)
+
+  use sources <- with_sources([original, updated])
+  let #(_, _, owner) =
+    api_session_support.company(
+      support.hub(database, None),
+      "Git archive owner",
+    )
+  let preview = fn(archive: Archive, reviewed) {
+    agent_distribution.run(
+      database,
+      sources,
+      agent_distribution.Preview(owner, repository, archive.commit, reviewed),
+      now,
+    )
+  }
+  let apply = fn(archive: Archive, approval) {
+    agent_distribution.run(
+      database,
+      sources,
+      agent_distribution.Apply(
+        owner,
+        repository,
+        archive.commit,
+        Some(approval),
+      ),
+      now,
+    )
+  }
+
+  assert preview(original, string.repeat("0", 64))
+    == Error(agent_distribution.ReviewedContentMismatch)
+  let assert Ok(report) = preview(original, original.reviewed)
+  assert string.contains(report, original.commit)
+  assert string.contains(report, "add instructions/personal")
+  assert ledger.find(database, owner) == Ok(None)
+  let first_approval = approval(report)
+  let assert Ok(_) = apply(original, first_approval)
+  let assert Ok(Some(saved)) = ledger.find(database, owner)
+  assert #(saved.commit, saved.reviewed, saved.revision)
+    == #(original.commit, original.reviewed, 1)
+
+  assert preview(updated, original.reviewed)
+    == Error(agent_distribution.ReviewedContentMismatch)
+  let assert Ok(report) = preview(updated, updated.reviewed)
+  assert string.contains(report, updated.commit)
+  assert string.contains(report, "update instructions/personal")
+  assert apply(updated, first_approval)
+    == Error(agent_distribution.ApprovalChanged)
+  assert ledger.find(database, owner) == Ok(Some(saved))
+  let assert Ok(_) = apply(updated, approval(report))
+  let assert Ok(Some(saved)) = ledger.find(database, owner)
+  assert #(saved.commit, saved.reviewed, saved.revision)
+    == #(updated.commit, updated.reviewed, 2)
+  let assert Ok([
+    instructions.Version(2, latest, _),
+    instructions.Version(1, prior, _),
+  ]) = instructions.recent(database, person: owner)
+  assert #(latest, prior) == #(updated_text, original_text)
+}
+
+fn approval(report: String) -> String {
+  let assert Ok(#(_, token)) = string.split_once(report, "approval: ")
+  string.trim(token)
+}
+
+fn commit(directory: String, message: String) -> String {
   let _ =
     git(directory, [
       "-c",
@@ -56,16 +148,13 @@ pub fn preview_reads_a_pinned_git_archive_through_the_source_adapter_test() -> N
       "--no-gpg-sign",
       "--quiet",
       "-m",
-      "Notes",
+      message,
     ])
-  let commit = git(directory, ["rev-parse", "HEAD"])
-  let assert Error(_) = local_digest(directory)
-  let _ = git(directory, ["checkout", "--detach", "--quiet", commit])
+  git(directory, ["rev-parse", "HEAD"])
+}
+
+fn reviewed_archive(directory: String, commit: String) -> Archive {
   let assert Ok(digest) = local_digest(directory)
-  let assert Ok(Nil) =
-    simplifile.write(directory <> "/instructions.md", "Dirty checkout.")
-  let assert Error(_) = local_digest(directory)
-  let _ = git(directory, ["restore", "instructions.md"])
   let _ =
     git(directory, [
       "archive",
@@ -74,21 +163,29 @@ pub fn preview_reads_a_pinned_git_archive_through_the_source_adapter_test() -> N
       "--output=notes.tar.gz",
       commit,
     ])
-  let assert Ok(bytes) = simplifile.read_bits(directory <> "/notes.tar.gz")
-  let assert Ok(Nil) = simplifile.delete(directory)
+  let output = directory <> "/notes.tar.gz"
+  let assert Ok(bytes) = simplifile.read_bits(output)
+  let assert Ok(Nil) = simplifile.delete(output)
+  Archive(commit, string.trim(digest), bytes)
+}
 
-  let path = "/demo/notes/archive/" <> commit <> ".tar.gz"
+fn with_sources(
+  archives: List(Archive),
+  run: fn(skill_source.Sources) -> Nil,
+) -> Nil {
+  let served =
+    list.map(archives, fn(archive) { #(path(archive.commit), archive.bytes) })
   let ports = process.new_subject()
   let handler = fn(incoming: request.Request(mist.Connection)) {
     case
-      incoming.method == Get
-      && incoming.path == path
-      && request.get_header(incoming, "host") == Ok(host)
+      incoming.method,
+      request.get_header(incoming, "host"),
+      list.key_find(served, incoming.path)
     {
-      True ->
+      Get, Ok(found), Ok(bytes) if found == host ->
         response.new(200)
         |> response.set_body(mist.Bytes(bytes_tree.from_bit_array(bytes)))
-      False ->
+      _, _, _ ->
         response.new(404) |> response.set_body(mist.Bytes(bytes_tree.new()))
     }
   }
@@ -108,52 +205,16 @@ pub fn preview_reads_a_pinned_git_archive_through_the_source_adapter_test() -> N
       download: fn(destination, name, limit) {
         // The source must pin the checked address and request the exact commit.
         // Substitute only the socket address in the test; production stays HTTPS.
-        case destination == "https://93.184.216.34" <> path {
-          True -> ffi.download(origin <> path, name, limit, 2000)
-          False -> Error(ffi.DownloadFailed)
+        case destination {
+          "https://93.184.216.34/" <> rest ->
+            ffi.download(origin <> "/" <> rest, name, limit, 2000)
+          _ -> Error(ffi.DownloadFailed)
         }
       },
     )
-  let #(_, _, owner) =
-    api_session_support.company(
-      support.hub(database, None),
-      "Git archive owner",
-    )
-  let repository = "https://" <> host <> "/demo/notes"
-  let preview = fn(reviewed) {
-    agent_distribution.run(
-      database,
-      sources,
-      agent_distribution.Preview(owner, repository, commit, reviewed),
-      1_890_000_000,
-    )
-  }
-  let wrong = preview(string.repeat("0", 64))
-  let match = preview(string.trim(digest))
-  let assert Ok(report) = match
-  let assert Ok(#(_, approval)) = string.split_once(report, "approval: ")
-  let before = ledger.find(database, owner)
-  let applied =
-    agent_distribution.run(
-      database,
-      sources,
-      agent_distribution.Apply(
-        owner,
-        repository,
-        commit,
-        Some(string.trim(approval)),
-      ),
-      1_890_000_000,
-    )
+  run(sources)
   process.unlink(listener.pid)
   process.send_abnormal_exit(listener.pid, atom.create("shutdown"))
-  assert wrong == Error(agent_distribution.ReviewedContentMismatch)
-  assert before == Ok(None)
-  let assert Ok(_) = applied
-  let assert Ok(Some(saved)) = ledger.find(database, owner)
-  assert saved.reviewed == string.trim(digest)
-  assert string.contains(report, commit)
-  assert string.contains(report, "add instructions/personal")
 }
 
 fn local_digest(directory: String) -> Result(String, #(Int, String)) {

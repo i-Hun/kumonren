@@ -116,7 +116,9 @@ pub fn read(
 pub fn is_plain_skill(package: Package, name: String) -> Bool {
   let Package(skills, left_out, servers) = package
   case skills, left_out, servers {
-    [Packaged(found, "", [File("SKILL.md", _) as file])], [], [] if found == name ->
+    [Packaged(found, "", [File("SKILL.md", _) as file])], [], []
+      if found == name
+    ->
       check.problems(file) == []
       && case front_matter.read_basic(file.text) {
         Ok(card) -> card.name == name
