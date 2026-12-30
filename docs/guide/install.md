@@ -1,6 +1,6 @@
 # Install Kumonren
 
-These commands install the code of your checkout. CI runs the blocks marked `run=` in this page ([guide.py](../../scripts/guide.py)).
+Install from your checkout. CI runs the `run=` blocks with [guide.py](../../scripts/guide.py).
 
 ```sh
 git clone https://github.com/i-Hun/kumonren && cd kumonren
@@ -29,6 +29,10 @@ cd ../..
 
 `-f` replaces `COMPOSE_FILE`: add your other overlays. `up.sh` restores the demo.
 
+## Object storage
+
+Use [an S3 bucket or a directory in an existing one](object-storage.md).
+
 ## Two hubs and synchronous PostgreSQL
 
 Use a fresh checkout with no `deploy/compose/.env`, unused volumes and free ports. Do not add this overlay to a running installation. In `deploy/compose`:
@@ -51,7 +55,7 @@ You need:
 
 - Kubernetes 1.32 or newer, with a network plugin that enforces NetworkPolicy. Only the kubelet can limit the processes of a sandbox, with `podPidsLimit`;
 - rights of a cluster administrator for sandbox admission, or [a restricted namespace](#in-a-restricted-namespace) without sandboxes;
-- an empty PostgreSQL 18 database, and an empty S3 bucket for Kumonren alone;
+- an empty PostgreSQL 18 database, and [an S3 bucket or a directory in an existing one](object-storage.md);
 - an OpenAI-compatible model endpoint and a registry that the cluster can pull from;
 - Docker, kubectl, Helm, jq and OpenSSL on your computer.
 
@@ -105,6 +109,7 @@ KUMONREN_MCP_SESSION_KEY=$(openssl rand -hex 32)
 KUMONREN_S3_URL=$KUMONREN_S3_URL
 KUMONREN_S3_REGION=$KUMONREN_S3_REGION
 KUMONREN_S3_BUCKET=$KUMONREN_S3_BUCKET
+KUMONREN_S3_PREFIX=${KUMONREN_S3_PREFIX:-}
 KUMONREN_S3_ACCESS_KEY=$KUMONREN_S3_ACCESS_KEY
 KUMONREN_S3_SECRET_KEY=$KUMONREN_S3_SECRET_KEY
 KUMONREN_MODEL_URL=$KUMONREN_MODEL_URL
@@ -155,9 +160,9 @@ helm upgrade --install kumonren deploy/helm/kumonren --namespace "$NAMESPACE" -f
 deploy/admission/check.sh "$(kubectl config current-context)" "$NAMESPACE" kumonren
 ```
 
-The examples use one hub. With `hub.replicas` above one, omit Helm `--wait` and `--atomic` on install, upgrade or rollback. Neither Helm nor Deployment rollout status can wait for all replicas to become ready: only the leader listens. Verify migration success, one ready hub as the Service's only ready endpoint, and all other hubs running but unready. Forward to `pod/LEADER_NAME` instead of the Service, which can pick a standby.
+With `hub.replicas` above one, omit Helm `--wait` and `--atomic` on install, upgrade or rollback. Only the leader listens, so Helm and Deployment rollout status cannot wait for all replicas. Verify successful migrations, one Ready leader as the Service's only ready endpoint, and running, unready standbys. Forward to `pod/LEADER_NAME`; the Service can pick a standby.
 
-Open a way to the hub in a second terminal:
+In a second terminal:
 
 ```sh
 kubectl --namespace "$NAMESPACE" port-forward service/kumonren-hub 4000:4000
@@ -178,7 +183,7 @@ Use this **instead of** the sandbox installation above, in a new release. The pe
 
 Ask the administrator for:
 
-- A dedicated namespace on Kubernetes 1.32 or newer with restricted Pod Security, room for rolling updates, DNS and network access to PostgreSQL 18, S3 and the model endpoint described above. Supply a separate empty database with migration rights and an empty bucket.
+- A dedicated namespace on Kubernetes 1.32 or newer with restricted Pod Security, room for rolling updates, DNS and network access to PostgreSQL 18, S3 and the model endpoint described above. Supply a separate empty database with migration rights and [an S3 bucket or directory](object-storage.md).
 - The `kumonren` Secret from [values.yaml](../../deploy/helm/kumonren/values.yaml), including `KUMONREN_MODEL_URL`. Omit the launcher and MCP keys. Put only image references for hub, engine and migrate and any pull Secret names in `kumonren.yaml`. The images must be available to the nodes.
 - A RoleBinding to the [installer Role](../../deploy/kind/restricted-role.yaml) in that namespace. Helm 3 stores release history in Secrets and lists ReplicaSets to wait for readiness. Trust the installer with **all Secrets in this namespace**. It needs no cluster role, Job, RBAC or direct pod access. Arrange access to the hub Service separately; the Role does not grant port forwarding or logs.
 

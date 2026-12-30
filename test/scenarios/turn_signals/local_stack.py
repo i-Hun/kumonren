@@ -123,7 +123,8 @@ class Model(Provider):
                 self.object = None
                 return wire.Reply(204)
         if request.method == 'GET' and request.path == '/signals':
-            return wire.Reply(200, b'<ListBucketResult/>', 'application/xml')
+            return wire.Reply(200, b'<ListBucketResult><Prefix/><IsTruncated>false</IsTruncated>'
+                              b'<KeyCount>0</KeyCount></ListBucketResult>', 'application/xml')
         if (request.method, request.path) != ('POST', '/v1/chat/completions'):
             return wire.Reply(404)
         if not wire.same_secret(request.headers.get('authorization'), f'Bearer {self.key}'):
