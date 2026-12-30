@@ -197,6 +197,11 @@ spec:
             - {name: KUMONREN_TRACES_TEXTS, value: {{ ternary "on" "off" .texts | quote }}}
             {{- end }}
             {{- end }}
+            {{- range list "KUMONREN_LANGFUSE_URL" "KUMONREN_LANGFUSE_PUBLIC_KEY" "KUMONREN_LANGFUSE_SECRET_KEY" }}
+            - name: {{ . }}
+              valueFrom:
+                secretKeyRef: {name: {{ $.Values.secret | quote }}, key: {{ . }}, optional: true}
+            {{- end }}
             {{- with .Values.hub.audit }}
             {{- if .url }}
             - {name: KUMONREN_AUDIT_URL, value: {{ .url | quote }}}

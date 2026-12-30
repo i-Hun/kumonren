@@ -66,6 +66,8 @@ Replace the Compose stand-in with an OpenAI-compatible model endpoint:
 [Compose model gateways](../../deploy/compose/models.yaml) and Helm `modelGateway` support other formats and key pools. Entries sharing `model_name` rotate, skipping exhausted keys. See also [ChatGPT plans](chatgpt-plan.md) and [Helm model settings](../../deploy/helm/kumonren/values.yaml) for multiple models, caching and timeouts.
 Media: `KUMONREN_TRANSCRIPTION_*`, `KUMONREN_SPEECH_*`, `KUMONREN_IMAGE_GENERATION_*`, `KUMONREN_VIDEO_GENERATION_*`, `KUMONREN_VIDEO_ANALYSIS_*`.
 
+[Trace export to a Collector or Langfuse](trace-export.md).
+
 ## Tools of MCP servers
 
 Agents get tools from published MCP servers. On one computer the gateway runs already; in Kubernetes set `mcp.enabled`.

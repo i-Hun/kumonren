@@ -41,6 +41,28 @@ pub fn secrets_are_sealed_and_others_are_not_test() -> Nil {
     == Ok(7)
 }
 
+pub fn langfuse_project_keys_are_both_sealed_under_their_respective_names_test() -> Nil {
+  let url = "KUMONREN_LANGFUSE_URL"
+  let public = "KUMONREN_LANGFUSE_PUBLIC_KEY"
+  let secret = "KUMONREN_LANGFUSE_SECRET_KEY"
+  let written =
+    Store(write: fn(_, rows) {
+      assert rows
+        == [
+          Row(url, "https://langfuse.internal", False),
+          Row(public, public <> ":public-synthetic", True),
+          Row(secret, secret <> ":secret-synthetic", True),
+        ]
+      Ok(8)
+    })
+  assert handler.handle(written, seals(), [url, public, secret], [
+      #(url, "https://langfuse.internal"),
+      #(public, "public-synthetic"),
+      #(secret, "secret-synthetic"),
+    ])
+    == Ok(8)
+}
+
 pub fn a_name_outside_the_list_is_refused_test() -> Nil {
   assert handler.handle(store(), seals(), [], [#("DATABASE_URL", "x")])
     == Error(handler.NotAllowed("DATABASE_URL"))

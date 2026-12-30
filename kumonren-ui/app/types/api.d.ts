@@ -422,6 +422,154 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/setup/langfuse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Send one synthetic trace to Langfuse, then store the destination and both project keys if accepted. Do not retry automatically. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        url: string;
+                        public_key: string;
+                        secret_key: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Langfuse returned a recognized HTTP 200 JSON acknowledgement without rejected spans, and the settings were stored. This does not prove indexing. The hub restarts to apply the revision. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            revision: number;
+                            trace_id: string;
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description not_available: not a personal installation with setup enabled, or not its administrator. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_available";
+                        };
+                    };
+                };
+                /** @description setup_changed: another installation save won while the check was running. This request did not save. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "setup_changed";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description Nothing was saved. For destination_conflict, clear KUMONREN_TRACES_URL before configuring Langfuse. Remote diagnostics are not returned. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "destination_conflict" | "langfuse_unreachable" | "langfuse_partial_rejection" | "langfuse_invalid_acknowledgement";
+                        } | {
+                            /** @enum {string} */
+                            error: "invalid";
+                            field: string;
+                        } | {
+                            /** @enum {string} */
+                            error: "langfuse_refused";
+                            status: number;
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        post?: never;
+        /** Disable Langfuse in personal setup. Store blank overrides for the origin and both keys without contacting the receiver. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Stored the disabled settings. The hub restarts to apply the revision. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            revision: number;
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description not_available: not a personal installation with setup enabled, or not its administrator. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_available";
+                        };
+                    };
+                };
+                /** @description setup_changed: another installation save won. This request did not save. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "setup_changed";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/version": {
         parameters: {
             query?: never;

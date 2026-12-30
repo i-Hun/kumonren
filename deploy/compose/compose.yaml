@@ -189,6 +189,10 @@ services:
       # http://collector:4318/v1/traces. Its texts go only with `on`.
       KUMONREN_TRACES_URL: ${KUMONREN_TRACES_URL:-}
       KUMONREN_TRACES_TEXTS: ${KUMONREN_TRACES_TEXTS:-}
+      # Alternatively, export metadata-only traces to a Langfuse origin.
+      KUMONREN_LANGFUSE_URL: ${KUMONREN_LANGFUSE_URL:-}
+      KUMONREN_LANGFUSE_PUBLIC_KEY: ${KUMONREN_LANGFUSE_PUBLIC_KEY:-}
+      KUMONREN_LANGFUSE_SECRET_KEY: ${KUMONREN_LANGFUSE_SECRET_KEY:-}
       # Where the entries of the action log go: OTLP over HTTP for logs, such
       # as http://collector:4318/v1/logs.
       KUMONREN_AUDIT_URL: ${KUMONREN_AUDIT_URL:-}
