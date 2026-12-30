@@ -14,11 +14,36 @@ import storage
 pub fn with_db(run: fn(pog.Connection) -> Nil) -> Nil {
   let assert Ok(url) = envoy.get("DATABASE_URL")
   let assert Ok(config) = storage.pool(process.new_name("test_pool"), url, 6)
+  run_on_pool(config, run)
+}
+
+/// The only connection can be occupied to force a fast checkout failure, or
+/// used to exercise real write failures without changing the schema.
+pub fn with_read_only_pool(run: fn(pog.Connection) -> Nil) -> Nil {
+  let assert Ok(url) = envoy.get("DATABASE_URL")
+  let assert Ok(config) =
+    storage.fail_fast_pool(process.new_name("test_pool"), url, 1)
+  run_on_pool(
+    pog.connection_parameter(
+      config,
+      name: "default_transaction_read_only",
+      value: "on",
+    ),
+    run,
+  )
+}
+
+fn run_on_pool(config: pog.Config, run: fn(pog.Connection) -> Nil) -> Nil {
   let assert Ok(started) = pog.start(config)
   run(started.data)
   // Otherwise the pools of all tests together take every connection. After a
   // failed test the link does the same.
   process.send_exit(started.pid)
+}
+
+/// No pool was started: validation must finish without a connection.
+pub fn unstarted_store() -> registry.Store {
+  registry.postgres(pog.named_connection(process.new_name("no_registry_pool")))
 }
 
 /// A record in a scope that no other test uses.

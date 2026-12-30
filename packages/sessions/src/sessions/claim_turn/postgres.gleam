@@ -13,21 +13,15 @@ import sessions/ports.{type StoreError, StoreRefused}
 import sessions/store
 import storage
 
-/// Claims in one transaction. Two engines never get the same turn.
-pub fn adapter(
+/// Claims in one transaction, locking the session before the turn even for
+/// replay and takeover. Two engines never get the same turn.
+pub fn claim(
   database: pog.Connection,
   turns_per_person turns_per_person: Int,
-) -> fn(domain.Claim) -> Result(domain.Claimed, StoreError) {
-  // One of them has the disk of the person.
-  claim(database, turns_per_person - 1, _)
-}
-
-/// Lock the session before the turn, including replay and takeover.
-fn claim(
-  database: pog.Connection,
-  beside_limit: Int,
-  request: domain.Claim,
+  request request: domain.Claim,
 ) -> Result(domain.Claimed, StoreError) {
+  // One of them has the disk of the person.
+  let beside_limit = turns_per_person - 1
   let #(key, lease_seconds, sandboxes) = domain.claim_parts(request)
   storage.transaction(
     database,

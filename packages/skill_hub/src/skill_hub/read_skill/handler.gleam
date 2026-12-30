@@ -6,7 +6,8 @@ import gleam/list
 import gleam/result
 import skill_hub/check
 import skill_hub/domain
-import skill_hub/ports
+import skill_hub/read_skill/postgres
+import skill_hub/store
 
 /// In `skill`, `scopes` are those where the person may use skills.
 pub type Command {
@@ -26,16 +27,18 @@ pub type Skill {
 /// The label alone is not enough: the registry takes any text as a skill, so
 /// the digest must have a card of the check.
 pub fn handle(
-  store: ports.Store(refusal),
+  database: store.Database,
   command: Command,
-) -> Result(Skill, domain.Refusal(refusal)) {
+) -> Result(Skill, store.Refusal) {
   let Command(skill:, label:) = command
-  use reached <- result.try(reach(store, skill))
+  use reached <- result.try(reach(database, skill))
   use stored <- result.try(
-    store.read_label(reached, label) |> result.map_error(domain.Refused),
+    postgres.read_label(database, reached, label)
+    |> result.map_error(domain.Refused),
   )
   use cards <- result.try(
-    store.find_cards([stored.sha256]) |> result.map_error(domain.Refused),
+    postgres.find_cards(database.connection, [stored.sha256])
+    |> result.map_error(domain.Refused),
   )
   use card <- result.try(
     dict.get(cards, stored.sha256)
@@ -57,15 +60,16 @@ pub fn handle(
 /// that is not stays as it is, and the registry answers as for a skill that
 /// does not exist.
 fn reach(
-  store: ports.Store(refusal),
+  database: store.Database,
   skill: domain.Key,
-) -> Result(domain.Key, domain.Refusal(refusal)) {
+) -> Result(domain.Key, store.Refusal) {
   use <- bool.guard(
     when: list.contains(skill.scopes, skill.scope),
     return: Ok(skill),
   )
   use reach <- result.map(
-    store.list_shared(skill.scopes) |> result.map_error(domain.Refused),
+    postgres.list_shared(database.connection, skill.scopes)
+    |> result.map_error(domain.Refused),
   )
   case list.contains(reach.shared, #(skill.scope, skill.name)) {
     True -> domain.Key(..skill, scopes: [skill.scope])

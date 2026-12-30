@@ -2,8 +2,10 @@
 //// first bytes decide, never a file name; the pixels are not decoded.
 
 import gleam/bit_array
+import gleam/bool
 import gleam/crypto
 import gleam/list
+import gleam/result
 import gleam/string
 
 /// Bytes of one image.
@@ -18,19 +20,41 @@ pub type Image {
   Image(sha256: String, media_type: String, content: BitArray)
 }
 
-/// The first bytes are none of the formats that a model may see.
-pub type UnknownFormat {
-  UnknownFormat
+pub type Rejection {
+  NotAnImage
+  TooLarge
+  TooMany
+}
+
+pub type Placement {
+  There(Image)
+  New(Image)
+}
+
+pub fn prepare(content: BitArray) -> Result(Image, Rejection) {
+  use <- bool.guard(bit_array.byte_size(content) > byte_limit, Error(TooLarge))
+  use media_type <- result.try(media_type(content))
+  Ok(Image(sha256: sha256(content), media_type:, content:))
+}
+
+/// Existing images still fit when a turn is full.
+pub fn placement(
+  image: Image,
+  names: List(String),
+) -> Result(Placement, Rejection) {
+  use <- bool.guard(list.contains(names, image.sha256), Ok(There(image)))
+  use <- bool.guard(list.length(names) >= turn_limit, Error(TooMany))
+  Ok(New(image))
 }
 
 /// Looks at the first bytes only: the rest may still be broken.
-pub fn media_type(content: BitArray) -> Result(String, UnknownFormat) {
+fn media_type(content: BitArray) -> Result(String, Rejection) {
   case content {
     <<0x89, "PNG\r\n":utf8, 0x1A, "\n":utf8, _:bytes>> -> Ok("image/png")
     <<0xFF, 0xD8, 0xFF, _:bytes>> -> Ok("image/jpeg")
     <<"GIF87a":utf8, _:bytes>> | <<"GIF89a":utf8, _:bytes>> -> Ok("image/gif")
     <<"RIFF":utf8, _:bytes-size(4), "WEBP":utf8, _:bytes>> -> Ok("image/webp")
-    _ -> Error(UnknownFormat)
+    _ -> Error(NotAnImage)
   }
 }
 

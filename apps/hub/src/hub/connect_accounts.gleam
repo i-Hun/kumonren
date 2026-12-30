@@ -50,7 +50,7 @@ fn go_on(
   let next = {
     use scopes <- result.try(connections_api.scopes(context, person))
     let id = person.id
-    use problem <- mcp_hub.person_keys.next(
+    use problem <- mcp_hub.next_person_sign_in(
       catalog,
       keys,
       scopes,

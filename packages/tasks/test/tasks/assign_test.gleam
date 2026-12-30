@@ -1,13 +1,10 @@
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
-import tasks/assign/handler
+import tasks/checks
 import tasks/domain
-import tasks/fake
-import tasks/ports
 
-pub fn a_bad_assignment_never_reaches_the_store_test() -> Nil {
-  let store = fake.unreachable()
+pub fn a_bad_assignment_is_refused_test() -> Nil {
   let good =
     domain.Assignment("b", "t", 0, Some("person/a"), domain.NeedsReview, None)
   use #(given, field) <- list.each([
@@ -20,15 +17,5 @@ pub fn a_bad_assignment_never_reaches_the_store_test() -> Nil {
       "assignee",
     ),
   ])
-  assert handler.handle(store, given)
-    == Error(ports.Refused(domain.Invalid(field)))
-}
-
-pub fn an_assignment_to_nobody_reaches_the_store_test() -> Nil {
-  let store = fake.unreachable()
-  assert handler.handle(
-      store,
-      domain.Assignment("b", "t", 0, None, domain.NoReview, None),
-    )
-    == Error(fake.called)
+  assert checks.check_assignment(given) == Error(domain.Invalid(field))
 }

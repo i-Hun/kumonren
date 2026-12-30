@@ -9,14 +9,7 @@ import sessions/store
 import storage
 
 /// Ends the turn as stopped by its engine, in one transaction.
-pub fn adapter(
-  database: pog.Connection,
-  tell: store.Tell,
-) -> fn(domain.Confirm) -> Result(domain.StopConfirmed, StoreError) {
-  confirm(database, tell, _)
-}
-
-fn confirm(
+pub fn confirm(
   database: pog.Connection,
   tell: store.Tell,
   request: domain.Confirm,

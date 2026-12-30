@@ -12,6 +12,7 @@ import hub/base_url
 import hub/company.{type Problem, Invalid, Missing}
 import hub/gateway
 import mcp_hub
+import mcp_vault
 import simplifile
 
 /// What the hub and the gateway have to agree on.
@@ -213,7 +214,7 @@ fn with_secret_store(
     _, "" -> Error(Store(store_token_name))
     _, _ ->
       case private(address) {
-        True -> Ok(mcp_hub.store_keys.reading(vault, address, file))
+        True -> Ok(mcp_vault.with_secret_store(vault, address, file))
         False -> Error(Store(store_address_name))
       }
   }
@@ -253,7 +254,7 @@ fn sealing_vault(
         list.contains(others, previous),
         Error(RepeatedPrevious),
       )
-      mcp_hub.rotation.accepting(vault, previous)
+      mcp_vault.accept_previous_secret(vault, previous)
       |> result.replace_error(PreviousTooShort)
     }
   }

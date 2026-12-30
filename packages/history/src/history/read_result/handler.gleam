@@ -8,7 +8,9 @@ import history/domain.{
   CallHeld, CallStarted, Compacted, ModelReply, Said, System, ToolResult, User,
 }
 import history/excerpt
-import history/ports.{type HistoryStore}
+import history/read_result/postgres
+import history/store.{type StoreError}
+import pog.{type Connection} as _
 
 /// Which part of which result to read.
 pub type Command {
@@ -35,7 +37,7 @@ pub type Refusal {
 const bytes_minimum = 4
 
 /// `offset` has to be 0 or the `next` of an earlier part.
-pub fn handle(store: HistoryStore, command: Command) -> Result(Part, Refusal) {
+pub fn handle(database: Connection, command: Command) -> Result(Part, Refusal) {
   use _ <- result.try(
     domain.check_turn_id(command.turn_id) |> result.map_error(Rejected),
   )
@@ -44,7 +46,7 @@ pub fn handle(store: HistoryStore, command: Command) -> Result(Part, Refusal) {
     Error(Rejected(domain.InvalidNumber)),
   )
   use found <- result.try(
-    store.find(command.turn_id, command.result)
+    postgres.find(database, command.turn_id, command.result)
     |> result.map_error(store_refusal),
   )
   case found {
@@ -64,7 +66,7 @@ pub fn handle(store: HistoryStore, command: Command) -> Result(Part, Refusal) {
   }
 }
 
-fn part(
+pub fn part(
   content: String,
   offset: Int,
   bytes: Int,
@@ -78,10 +80,10 @@ fn part(
   Part(content: part, next:, total_bytes: excerpt.size(content))
 }
 
-fn store_refusal(error: ports.StoreError) -> Refusal {
+fn store_refusal(error: StoreError) -> Refusal {
   case error {
-    ports.StoreUnavailable -> TryAgain
-    ports.StoreDefect(detail:) -> Failed(detail)
-    ports.StoreRefused(_) -> Failed("a read was refused")
+    store.StoreUnavailable -> TryAgain
+    store.StoreDefect(detail:) -> Failed(detail)
+    store.StoreRefused(_) -> Failed("a read was refused")
   }
 }

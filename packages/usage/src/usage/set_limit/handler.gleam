@@ -3,7 +3,8 @@
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import usage/domain
-import usage/ports
+import usage/set_limit/postgres
+import usage/store
 
 /// `limit_micro` is `None` to remove the limit.
 pub type Command {
@@ -12,11 +13,17 @@ pub type Command {
 
 /// Removing a limit that is not there is no error.
 pub fn handle(
-  store: ports.Store,
+  store: store.Store,
   command: Command,
-) -> Result(Nil, ports.StoreError) {
-  use _ <- result.try(checked(command) |> result.map_error(ports.Refused))
-  store.set_limit(command.account, command.period, command.limit_micro)
+) -> Result(Nil, store.StoreError) {
+  use _ <- result.try(checked(command) |> result.map_error(store.Refused))
+  let Command(account:, period:, limit_micro:) = command
+  case store.limit_transaction(store) {
+    Some(transaction) ->
+      postgres.set_in(transaction, account, period, limit_micro)
+    None ->
+      postgres.set_limit(store.database(store), account, period, limit_micro)
+  }
 }
 
 fn checked(command: Command) -> Result(Nil, domain.Refusal) {

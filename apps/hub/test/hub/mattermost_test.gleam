@@ -12,6 +12,7 @@ import hub/send_support
 import hub/support
 import mattermost
 import people
+import people_background as away
 import session_queue
 import sessions
 import trigger_wakes
@@ -71,8 +72,12 @@ pub fn a_person_who_waits_for_approval_is_refused_test() -> Nil {
   let id = company_people.waiting(hub.database, "Ada").id
   let person = mattermost_support.Person(..mattermost_support.person(), id:)
   mattermost_support.link(hub, person.account, id)
-  let background = people.background(people.postgres(hub.database), None)
-  let context = Context(..hub.context, may_start: background.may_start)
+  let context =
+    Context(..hub.context, may_start: away.may_start(
+      people.postgres(hub.database),
+      None,
+      _,
+    ))
   let hub = mattermost_support.Hub(..hub, context:)
   mattermost_support.pass(hub, person, [
     mattermost_support.post(person, "hello"),

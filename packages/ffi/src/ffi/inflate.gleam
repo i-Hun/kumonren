@@ -82,7 +82,11 @@ fn open() -> Stream
 fn close(stream: Stream) -> Dynamic
 
 @external(erlang, "zlib", "inflateInit")
-fn inflate_init(stream: Stream, window_bits: Int, end_of_stream: Atom) -> Dynamic
+fn inflate_init(
+  stream: Stream,
+  window_bits: Int,
+  end_of_stream: Atom,
+) -> Dynamic
 
 @external(erlang, "zlib", "inflateEnd")
 fn inflate_end(stream: Stream) -> Dynamic

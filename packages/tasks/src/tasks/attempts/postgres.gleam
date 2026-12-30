@@ -10,7 +10,7 @@ import tasks/attempted
 import tasks/attempts/sql
 import tasks/codec
 import tasks/domain
-import tasks/ports
+import tasks/failure
 import tasks/postgres as shared
 
 /// By the number of the attempt.
@@ -18,12 +18,12 @@ pub fn attempts(
   database: pog.Connection,
   board_id: String,
   task_id: String,
-) -> Result(List(attempted.Attempted), ports.StoreError) {
+) -> Result(List(attempted.Attempted), failure.Error) {
   use returned <- result.try(
     shared.query(sql.list_attempts(database, board_id, task_id)),
   )
   case returned.rows {
-    [] -> Error(ports.Refused(domain.UnknownTask))
+    [] -> Error(failure.Refused(domain.UnknownTask))
     [sql.ListAttemptsRow(claim_no: None, ..)] -> Ok([])
     rows ->
       list.try_map(rows, attempted(_, string.starts_with(board_id, "person/")))
@@ -33,8 +33,8 @@ pub fn attempts(
 fn attempted(
   row: sql.ListAttemptsRow,
   personal: Bool,
-) -> Result(attempted.Attempted, ports.StoreError) {
-  let unknown = ports.StoreDefect(detail: "unknown claim")
+) -> Result(attempted.Attempted, failure.Error) {
+  let unknown = failure.Defect(detail: "unknown claim")
   use answer <- result.try(case row.owner_answer {
     None -> Ok(None)
     Some(text) ->

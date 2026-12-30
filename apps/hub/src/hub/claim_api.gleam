@@ -37,6 +37,7 @@ import identity
 import mcp_hub
 import models
 import rights.{type SessionRight}
+import session_sandboxes
 import sessions
 import wisp.{type Request, type Response}
 
@@ -281,7 +282,7 @@ fn grant(
     context,
     turn_id,
     right.team,
-    other || sandbox_name == sessions.sandbox_operations.turn_name(turn_id),
+    other || sandbox_name == session_sandboxes.turn_name(turn_id),
     personal_tools,
   )
   let #(markers, offered) =

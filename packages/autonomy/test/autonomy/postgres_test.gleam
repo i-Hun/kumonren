@@ -105,7 +105,8 @@ pub fn only_differences_stay_and_another_mode_drops_them_test() -> Nil {
   let assert Ok(Nil) = set(database, person, Grow, AskMe)
   let assert Ok(Nil) = set(database, person, Grow, AgentDecides)
   let assert Ok(Nil) = tool(database, person, "a/b", Some(AskMe))
-  assert settings(database, person)
+  let saved = settings(database, person)
+  assert saved
     == Settings(
       Limited,
       dict.from_list([#(Stuck, AgentDecides)]),
@@ -113,9 +114,50 @@ pub fn only_differences_stay_and_another_mode_drops_them_test() -> Nil {
     )
   // The mode in use changes nothing.
   let assert Ok(Nil) = mode(database, person, Limited)
-  assert dict.size(settings(database, person).changes) == 1
+  assert settings(database, person) == saved
   let assert Ok(Nil) = mode(database, person, Yolo)
   assert settings(database, person) == untouched(Yolo)
+}
+
+pub fn choosing_the_implicit_default_keeps_overrides_test() -> Nil {
+  use database <- with_db
+  let person = fresh("p")
+  let assert Ok(Nil) = set(database, person, Stuck, AskMe)
+  let assert Ok(Nil) = tool(database, person, "a/b", Some(AskMe))
+  let assert Ok(Nil) = mode(database, person, Full)
+  assert settings(database, person)
+    == Settings(
+      Full,
+      dict.from_list([#(Stuck, AskMe)]),
+      dict.from_list([#("a/b", AskMe)]),
+    )
+}
+
+pub fn lowering_the_mode_keeps_personal_choices_test() -> Nil {
+  use database <- with_db
+  let person = fresh("p")
+  let session_id = fresh("s")
+  let conversation = Conversation(Chosen(Limited), None)
+  let assert Ok(Nil) = mode(database, person, Yolo)
+  let assert Ok(Nil) = set(database, person, Stuck, AskMe)
+  let assert Ok(Nil) = tool(database, person, "a/b", Some(AskMe))
+  let assert Ok(Nil) =
+    write(database, autonomy_store.set_conversation(
+      _,
+      person:,
+      session_id:,
+      value: Some(conversation),
+    ))
+  let assert Ok(Nil) =
+    write(database, autonomy_store.lower(_, person:, mode: Full))
+  assert settings(database, person)
+    == Settings(
+      Full,
+      dict.from_list([#(Stuck, AskMe)]),
+      dict.from_list([#("a/b", AskMe)]),
+    )
+  assert autonomy_store.conversation(database, session_id:)
+    == Ok(Some(conversation))
 }
 
 pub fn an_explicit_ask_remains_a_personal_choice_test() -> Nil {
@@ -188,6 +230,9 @@ pub fn a_tool_rule_has_a_bounded_name_and_count_test() -> Nil {
   assert tool(database, person, "a/more", Some(AskMe)) == Error(TooManyTools)
   // A rule that is there may still change.
   assert tool(database, person, "a/0", Some(AgentDecides)) == Ok(Nil)
+  let tools = settings(database, person).tools
+  assert dict.has_key(tools, "a/more") == False
+  assert dict.get(tools, "a/0") == Ok(AgentDecides)
 }
 
 pub fn an_unknown_stored_aspect_is_ignored_test() -> Nil {

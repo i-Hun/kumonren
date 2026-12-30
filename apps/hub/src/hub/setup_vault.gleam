@@ -6,7 +6,7 @@ import gleam/option.{type Option}
 import gleam/result
 import hub/mcp/settings as mcp_settings
 import installation
-import mcp_hub
+import mcp_vault
 
 /// The secret is missing or wrong.
 pub type NoVault {
@@ -22,10 +22,9 @@ pub fn seals(
   use vault <- result.map(
     mcp_settings.vault(get) |> result.replace_error(NoVault),
   )
-  let operations = mcp_hub.site_passwords
   installation.seals(
     seal: fn(name, value) {
-      operations.seal(vault, sealed_for, name, value)
+      mcp_vault.seal_site_password(vault, sealed_for, name, value)
       |> result.map(bit_array.base64_encode(_, True))
       |> result.replace_error(installation.unsealable)
     },
@@ -33,7 +32,7 @@ pub fn seals(
       bit_array.base64_decode(value)
       |> result.replace_error(installation.unsealable)
       |> result.try(fn(bytes) {
-        operations.open(vault, sealed_for, name, bytes)
+        mcp_vault.open_site_password(vault, sealed_for, name, bytes)
         |> result.replace_error(installation.unsealable)
       })
     },

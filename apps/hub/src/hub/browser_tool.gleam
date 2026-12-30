@@ -28,7 +28,7 @@ import hub/send_reply
 import hub/turn_access
 import identity
 import images
-import mcp_hub
+import mcp_vault
 import models
 import wisp.{type Response}
 
@@ -196,7 +196,7 @@ fn login(
     }
     Ok(None) -> Ok(None)
     Ok(Some(stored)) ->
-      mcp_hub.site_passwords.open(setup.vault, person, origin, stored.sealed)
+      mcp_vault.open_site_password(setup.vault, person, origin, stored.sealed)
       |> result.map(fn(password) { Some(#(stored.username, password)) })
       |> result.map_error(fn(failure) {
         wisp.log_error("site sign-in: " <> string.inspect(failure))

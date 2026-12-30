@@ -7,7 +7,7 @@ import gleam/result
 import pog
 import tasks/codec
 import tasks/domain
-import tasks/ports
+import tasks/failure
 import tasks/postgres as shared
 import tasks/sql
 
@@ -21,14 +21,14 @@ pub fn read_claim(
   transaction: pog.Connection,
   task_id: String,
   claim_no: Int,
-) -> Result(Claim, ports.StoreError) {
+) -> Result(Claim, failure.Error) {
   use returned <- result.try(
     shared.query(sql.read_claim(transaction, task_id, claim_no)),
   )
   case returned.rows {
     [] -> Ok(Claim(ending: None, answer: None))
     [row] -> {
-      let unknown = ports.StoreDefect(detail: "unknown claim")
+      let unknown = failure.Defect(detail: "unknown claim")
       use ending <- result.try(
         codec.ending_from_text(
           row.outcome,
@@ -48,7 +48,7 @@ pub fn read_claim(
       })
       Claim(ending:, answer:)
     }
-    _ -> Error(ports.StoreDefect(detail: "expected at most one claim"))
+    _ -> Error(failure.Defect(detail: "expected at most one claim"))
   }
 }
 
@@ -61,7 +61,7 @@ pub fn close_claim(
   reason reason: String,
   note note: String,
   code code: String,
-) -> Result(Nil, ports.StoreError) {
+) -> Result(Nil, failure.Error) {
   shared.changed(sql.close_claim(
     transaction,
     task_id,
@@ -79,7 +79,7 @@ pub fn expire(
   transaction: pog.Connection,
   task_id: String,
   current: domain.Current,
-) -> Result(domain.Status, ports.StoreError) {
+) -> Result(domain.Status, failure.Error) {
   use <- bool.guard(
     current.status != domain.Running || current.lease != domain.AfterLease,
     Ok(current.status),

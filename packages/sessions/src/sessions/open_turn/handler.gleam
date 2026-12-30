@@ -1,8 +1,10 @@
 //// Slice: open the turn of a message, exactly once.
 
 import gleam/result
+import sessions/adapters.{type TurnStore}
 import sessions/domain
-import sessions/ports.{type StoreError, type TurnStore}
+import sessions/open_turn/postgres
+import sessions/ports.{type StoreError}
 import sessions/refusal.{type Refusal}
 
 /// The caller chooses `turn_id`, so a repeat after a lost answer opens nothing
@@ -21,10 +23,15 @@ pub fn handle(
     domain.open(command.turn_id, command.session_id, command.message_sequence)
     |> result.map_error(refusal.Rejected),
   )
-  store.open(request) |> result.map_error(store_refusal)
+  case store.route {
+    adapters.InboxOpen -> postgres.within(store.database, request)
+    adapters.Default | adapters.ClaimRenewal(_) ->
+      postgres.open(store.database, request)
+  }
+  |> result.map_error(store_refusal)
 }
 
-fn store_refusal(error: StoreError) -> Refusal {
+pub fn store_refusal(error: StoreError) -> Refusal {
   case error {
     ports.StoreUnavailable -> refusal.TryAgain
     ports.StoreDefect(detail:) -> refusal.StoreDefect(detail)

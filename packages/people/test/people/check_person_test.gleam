@@ -1,40 +1,38 @@
-import gleam/erlang/process
-import gleam/list
-import gleam/option.{type Option, None, Some}
-import people/check_person/handler
+import gleam/option.{None, Some}
+import people
 import people/domain
-import people/fake
-import people/ports.{Known}
+import people/ports
+import people/refusal
+import people/test_database
 
-fn active(
-  answer: Result(Option(ports.Known), ports.StoreError),
-) -> Result(Bool, ports.StoreError) {
-  let calls = process.new_subject()
-  ports.Store(..fake.store(calls), read_person: fn(_) { answer })
-  |> handler.handle(fake.person.id)
+const company = domain.Person("id", "https://login.example", "ada", "Ada")
+
+pub fn only_a_current_word_for_an_admitted_person_is_a_yes_test() -> Nil {
+  assert domain.is_active(company, standing: domain.Admitted, vouched: Some(0))
+  assert domain.is_active(
+    company,
+    standing: domain.Admitted,
+    vouched: Some(domain.age_limit - 1),
+  )
+  assert !domain.is_active(
+    company,
+    standing: domain.Admitted,
+    vouched: Some(domain.age_limit),
+  )
+  assert !domain.is_active(company, standing: domain.Admitted, vouched: None)
+  assert !domain.is_active(company, standing: domain.ShutOut, vouched: Some(0))
+  assert !domain.is_active(company, standing: domain.Waiting, vouched: Some(0))
 }
 
-pub fn only_a_clear_yes_is_a_yes_test() -> Nil {
-  let known = fake.known(fake.person, domain.Admitted, Some(0))
-  assert active(Ok(Some(known))) == Ok(True)
-  assert active(Ok(Some(Known(..known, vouched: Some(domain.age_limit - 1)))))
-    == Ok(True)
-  assert active(Ok(Some(Known(..known, vouched: Some(domain.age_limit)))))
-    == Ok(False)
-  assert active(Ok(Some(Known(..known, vouched: None)))) == Ok(False)
-  assert active(Ok(Some(Known(..known, standing: domain.ShutOut)))) == Ok(False)
-  // The provider vouches for whoever waits, and that is not enough.
-  assert active(Ok(Some(Known(..known, standing: domain.Waiting)))) == Ok(False)
-  assert active(Ok(None)) == Ok(False)
-}
-
-/// Otherwise a lost connection would look like a disabled person.
 pub fn no_answer_is_not_a_no_test() -> Nil {
-  use error <- list.each([ports.StoreUnavailable, ports.StoreDefect("broken")])
-  assert active(Error(error)) == Error(error)
+  use database <- test_database.with_unavailable
+  let store = people.postgres(database)
+  assert people.is_active(store, person_id: "any")
+    == Error(people.TryAgain("database"))
+  assert refusal.store(ports.StoreDefect("broken")) == refusal.Failed("broken")
 }
 
 pub fn the_local_user_needs_no_provider_test() -> Nil {
   let local = domain.Person("local", "local", "local", "Local user")
-  assert active(Ok(Some(fake.known(local, domain.Admitted, None)))) == Ok(True)
+  assert domain.is_active(local, standing: domain.Admitted, vouched: None)
 }

@@ -20,6 +20,7 @@ import hub/skill_source
 import identity
 import pog
 import rights.{type SessionRight}
+import session_sandboxes
 import sessions
 import simplifile
 
@@ -256,7 +257,7 @@ pub fn dispatch(
 ) -> Result(Reply, Failure) {
   use <- owned
   let held =
-    sessions.sandbox_operations.hold_command(
+    session_sandboxes.hold_command(
       database,
       operation_id,
       name,
@@ -276,7 +277,7 @@ pub fn finish(
   id: String,
   outcome: Result(value, Failure),
 ) -> Result(value, Failure) {
-  case sessions.sandbox_operations.finish(database, id) {
+  case session_sandboxes.finish(database, id) {
     Ok(change) if change == sessions.operation_changed -> outcome
     Ok(_) | Error(_) -> Error(Unavailable)
   }

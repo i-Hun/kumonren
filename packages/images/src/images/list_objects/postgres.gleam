@@ -4,8 +4,7 @@
 import gleam/list
 import gleam/result
 import images/list_objects/sql
-import images/ports.{type StoreError}
-import images/store
+import images/store.{type StoreError}
 import pog
 
 pub fn names(database: pog.Connection) -> Result(List(String), StoreError) {

@@ -6,8 +6,8 @@ import gleam/result
 import pog
 import tasks/codec
 import tasks/domain
+import tasks/failure
 import tasks/list/sql
-import tasks/ports
 import tasks/postgres as shared
 import tasks/priority
 
@@ -16,21 +16,21 @@ pub fn list(
   database: pog.Connection,
   board_id: String,
   full: Bool,
-) -> Result(List(domain.Task), ports.StoreError) {
+) -> Result(List(domain.Task), failure.Error) {
   use returned <- result.try(
     shared.query(sql.list_tasks(database, board_id, full)),
   )
   list.try_map(returned.rows, task)
 }
 
-fn task(row: sql.ListTasksRow) -> Result(domain.Task, ports.StoreError) {
+fn task(row: sql.ListTasksRow) -> Result(domain.Task, failure.Error) {
   use status <- result.try(
     codec.status_from_text(row.status)
-    |> result.replace_error(ports.StoreDefect(detail: "unknown status")),
+    |> result.replace_error(failure.Defect(detail: "unknown status")),
   )
   use priority <- result.try(
     priority.from_rank(row.priority)
-    |> result.replace_error(ports.StoreDefect(detail: "unknown priority")),
+    |> result.replace_error(failure.Defect(detail: "unknown priority")),
   )
   use block <- result.map(shared.block(
     row.block_reason,

@@ -1,15 +1,17 @@
 //// Slice: the owner of a skill takes a proposal or declines it.
 
 import gleam/result
+import pog.{type Connection} as _
+import skill_hub/decide_proposal/postgres
 import skill_hub/domain
-import skill_hub/ports
+import skill_hub/store
 
-/// The command goes to the store as it is.
+/// Validate before opening the transaction with the registry.
 pub fn handle(
-  store: ports.Store(refusal),
-  command: ports.NewDecision,
-) -> Result(domain.Outcome, domain.Refusal(refusal)) {
-  let ports.NewDecision(id:, result: decided, person:, ..) = command
+  database: Connection,
+  command: domain.NewDecision,
+) -> Result(domain.Outcome, store.Refusal) {
+  let domain.NewDecision(id:, result: decided, person:, ..) = command
   use _ <- result.try(domain.check_identifier(id, "id"))
   use _ <- result.try(case decided {
     // The registry checks the number together with the draft.
@@ -17,5 +19,5 @@ pub fn handle(
     Error(domain.Declined(answer:)) -> domain.check_sentence(answer, "answer")
   })
   use _ <- result.try(domain.check_identifier(person, "person"))
-  store.decide_proposal(command)
+  postgres.decide(database, command)
 }

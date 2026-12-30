@@ -120,7 +120,7 @@ pub fn seen(
 /// Once more after the commit, as when an administrator shuts somebody out.
 pub fn forget_keys(database: pog.Connection, person_id: String) -> Nil {
   let forgotten =
-    mcp_hub.person_keys.forget(database, person_id)
+    mcp_hub.forget_person_keys(database, person_id)
     |> result.try(fn(_) { browser.forget(database, person_id) })
   case forgotten {
     Ok(_) -> Nil
@@ -164,7 +164,7 @@ fn shut_out(
     }
   })
   use _ <- result.try(
-    mcp_hub.person_keys.forget(transaction, id) |> result.map_error(Database),
+    mcp_hub.forget_person_keys(transaction, id) |> result.map_error(Database),
   )
   use Nil <- result.try(
     browser.forget(transaction, id) |> result.map_error(Database),
