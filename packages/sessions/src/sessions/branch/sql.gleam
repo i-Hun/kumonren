@@ -89,6 +89,7 @@ pub type PublicPrefixRow {
   PublicPrefixRow(
     body: String,
     copied_attachment: Bool,
+    copied: Bool,
     answer: String,
     answer_turn: String,
   )
@@ -109,11 +110,13 @@ pub fn public_prefix(
   let decoder = {
     use body <- decode.field(0, decode.string)
     use copied_attachment <- decode.field(1, decode.bool)
-    use answer <- decode.field(2, decode.string)
-    use answer_turn <- decode.field(3, decode.string)
+    use copied <- decode.field(2, decode.bool)
+    use answer <- decode.field(3, decode.string)
+    use answer_turn <- decode.field(4, decode.string)
     decode.success(PublicPrefixRow(
       body:,
       copied_attachment:,
+      copied:,
       answer:,
       answer_turn:,
     ))
@@ -123,7 +126,7 @@ pub fn public_prefix(
 -- is its opening message; its position is after the last recorded correction.
 with visible as (
   select m.sequence, coalesce(m.position, m.sequence) as slot, m.body,
-         m.copied_answer, m.copied_attachment
+         m.copied_answer, m.copied_attachment, m.delivery = 'copied' as copied
   from sessions.message m
   left join sessions.turn opening
     on opening.session_id = m.session_id and opening.message_sequence = m.sequence
@@ -138,7 +141,7 @@ with visible as (
     on reply.session_id = $1 and reply.message_sequence = m.sequence
   where m.sequence = $2
 )
-select m.body, m.copied_attachment,
+select m.body, m.copied_attachment, m.copied,
        coalesce(case when m.slot < cutoff.slot or $3 then coalesce(m.copied_answer, reply.body) end, '') as answer,
        coalesce(case when m.slot < cutoff.slot or $3 then reply.turn_id end, '') as answer_turn
 from visible m

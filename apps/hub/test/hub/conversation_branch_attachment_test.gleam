@@ -70,27 +70,7 @@ pub fn a_first_message_with_only_an_attachment_survives_repeat_branching_and_mod
   assert copied(read(context, user, first)) == expected
   assert read(context, user, nested) == snapshot
   let follow = support.fresh("continue-after-attachment")
-  send(context, user, nested, follow, [])
-  let #(key, claimed) = support.claim_until(context, follow, 1000)
-  let next =
-    support.Turn(
-      support.text_of(claimed, "turn_id"),
-      support.text_of(claimed, "token"),
-      key,
-    )
-  assert support.call(context, next, next.token, "events", "opening", [
-      #("events", history_wire.messages([history.User(follow)])),
-    ]).0
-    == 200
-  let assert #(200, plan) =
-    support.call(context, next, next.token, "context", "plan", [
-      #("tools_bytes", json.int(2)),
-    ])
-  let assert Ok(events) =
-    json.parse(
-      plan,
-      decode.at(["messages"], decode.list(history_wire.event_decoder())),
-    )
+  let #(next, events) = model_plan(context, user, nested, follow)
   assert events
     == [
       history.Said(history.User(attachment_notice)),
@@ -113,6 +93,84 @@ pub fn a_first_message_with_only_an_attachment_survives_repeat_branching_and_mod
     ).0
     == 200
   assert process.receive(sent, within: 0) == Ok(input)
+}
+
+fn model_plan(
+  context: Context,
+  user: browser.Browser,
+  path: String,
+  follow: String,
+) -> #(support.Turn, List(history.Event)) {
+  send(context, user, path, follow, [])
+  let #(key, claimed) = support.claim_until(context, follow, 1000)
+  let next =
+    support.Turn(
+      support.text_of(claimed, "turn_id"),
+      support.text_of(claimed, "token"),
+      key,
+    )
+  assert support.call(context, next, next.token, "events", "opening", [
+      #("events", history_wire.messages([history.User(follow)])),
+    ]).0
+    == 200
+  let assert #(200, plan) =
+    support.call(context, next, next.token, "context", "plan", [
+      #("tools_bytes", json.int(2)),
+    ])
+  let assert Ok(events) =
+    json.parse(
+      plan,
+      decode.at(["messages"], decode.list(history_wire.event_decoder())),
+    )
+  #(next, events)
+}
+
+pub fn branching_twice_preserves_literal_attachment_text_in_the_model_plan_test() -> Nil {
+  use database <- support.with_database
+  let context =
+    support.hub(database, None)
+    |> support.in_sandbox(support.fresh("attachment-box"))
+  let user = browser.sign_in(context)
+  let source = source_path()
+  let file = upload(context, user, source)
+  let literal =
+    "Quote this literally:\n[attached file 0123456789abcdef0123456789abcdef: literal.txt, 10 bytes]"
+  send(context, user, source, literal, [file])
+  let #(_, opening) =
+    support.claim_until(
+      context,
+      literal
+        <> "\n\n[attached file "
+        <> file
+        <> ": "
+        <> file_name
+        <> ", 7 bytes]",
+      1000,
+    )
+  let turn = support.text_of(opening, "turn_id")
+  assert sessions.complete_turn(context.turns, turn, 1, "Original answer", "")
+    == Ok(sessions.Completed)
+
+  let first = branch(context, user, source, 1)
+  let expected = [#(1, literal, False, None)]
+  let first_read = read(context, user, first)
+  assert copied(first_read) == expected
+  assert !string.contains(first_read, file)
+  let nested = branch(context, user, first, 1)
+  let nested_read = read(context, user, nested)
+  assert copied(nested_read) == expected
+  assert !string.contains(nested_read, file)
+  assert read(context, user, nested <> "/files") == "{\"files\":[]}"
+
+  let follow = support.fresh("continue-with-literal")
+  let #(next, plan) = model_plan(context, user, nested, follow)
+  assert plan
+    == [
+      history.Said(history.User(literal)),
+      history.Said(history.User(follow)),
+    ]
+  assert sessions.complete_turn(context.turns, next.id, 1, "New answer", "")
+    == Ok(sessions.Completed)
 }
 
 pub fn an_attachment_only_cutoff_keeps_earlier_text_but_not_later_text_test() -> Nil {
@@ -149,14 +207,18 @@ fn send_attachment(
   user: browser.Browser,
   path: String,
 ) -> String {
-  let upload =
+  let file = upload(context, user, path)
+  send(context, user, path, "", [file])
+  file
+}
+
+fn upload(context: Context, user: browser.Browser, path: String) -> String {
+  let request =
     browser.ask(user, Post, path <> "/files?name=" <> file_name)
     |> browser.with_key(user.form_key)
     |> simulate.bit_array_body(<<"private":utf8>>)
-  let assert #(200, body) = support.send(context, upload)
-  let file = support.text_of(body, "id")
-  send(context, user, path, "", [file])
-  file
+  let assert #(200, body) = support.send(context, request)
+  support.text_of(body, "id")
 }
 
 fn send(

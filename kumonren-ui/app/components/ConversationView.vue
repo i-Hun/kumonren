@@ -17,7 +17,10 @@ const messages = computed(() =>
   (chat.conversation?.messages ?? [])
     .filter((message) => !message.undone)
     .map((message) => {
-      const { text, files } = splitMessage(message.text)
+      const { text, files } =
+        message.copied_answer === undefined
+          ? splitMessage(message.text)
+          : { text: message.text, files: [] }
       return {
         ...message,
         text,

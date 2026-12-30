@@ -103,8 +103,8 @@ pub fn copy(
     query(sql.public_prefix(tx, request.source, request.sequence, assistant)),
   )
   let shown = fn(row: sql.PublicPrefixRow) {
-    case row.copied_attachment {
-      True -> #("", True)
+    case row.copied {
+      True -> #(row.body, row.copied_attachment)
       False -> user_text(row.body)
     }
   }
