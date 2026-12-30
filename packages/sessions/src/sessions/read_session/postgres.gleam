@@ -30,33 +30,6 @@ pub fn executor_timing(
   }
 }
 
-pub type Opening {
-  Opening(turn_id: Option(String), state: String)
-}
-
-pub fn opening_states(
-  database: pog.Connection,
-  receipts: List(#(String, Int)),
-) -> Result(Dict(#(String, Int), Opening), storage.Failure) {
-  case receipts {
-    [] -> Ok(dict.new())
-    [_, ..] -> {
-      let #(sessions, sequences) = list.unzip(receipts)
-      use returned <- result.map(
-        sql.opening_states(database, sessions, sequences)
-        |> result.map_error(storage.failure),
-      )
-      list.fold(returned.rows, dict.new(), fn(openings, row) {
-        dict.insert(
-          openings,
-          #(row.session_id, row.sequence),
-          Opening(row.turn_id, row.state),
-        )
-      })
-    }
-  }
-}
-
 /// A session that does not exist is `UnknownSession`, not an empty list.
 pub fn adapter(
   database: pog.Connection,
@@ -170,5 +143,32 @@ fn turn_row(
         )),
       )
     _, _ -> Error(store.defect("turn fields disagree"))
+  }
+}
+
+pub type Opening {
+  Opening(turn_id: Option(String), state: String)
+}
+
+pub fn opening_states(
+  database: pog.Connection,
+  receipts: List(#(String, Int)),
+) -> Result(Dict(#(String, Int), Opening), storage.Failure) {
+  case receipts {
+    [] -> Ok(dict.new())
+    [_, ..] -> {
+      let #(sessions, sequences) = list.unzip(receipts)
+      use returned <- result.map(
+        sql.opening_states(database, sessions, sequences)
+        |> result.map_error(storage.failure),
+      )
+      list.fold(returned.rows, dict.new(), fn(openings, row) {
+        dict.insert(
+          openings,
+          #(row.session_id, row.sequence),
+          Opening(row.turn_id, row.state),
+        )
+      })
+    }
   }
 }
