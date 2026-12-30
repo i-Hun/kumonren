@@ -1,6 +1,6 @@
 # Use Kumonren
 
-Open your company's address and sign in. On your own computer it is <http://127.0.0.1:4000/app/> with the token from the install.
+Sign in at your company's address or at <http://127.0.0.1:4000/app/> with your install token.
 
 ## Chat
 
@@ -8,11 +8,12 @@ Open your company's address and sign in. On your own computer it is <http://127.
 - Send corrections while it works, press **Stop**, or type `/help`.
 - Move or cancel waiting messages. Switch model or agent between turns.
 - If enabled, dictate, or press **Talk with the agent**: a pause sends, speaking interrupts.
-- Status and cost appear below the message box.
-- Rename or hide conversations from their menu. Hiding deletes nothing.
-- Search your conversations or ask your agent. Open a result at the matching turn.
+- See status and cost below the composer.
+- Use the chat menu to rename or hide without deleting.
+- **Branch from this message** and **Branch from this reply** copy text through the selected point into a new chat. The original stays unchanged. Approvals and sandbox files are not copied or rewound.
+- Search chats or ask your agent. Results open at the matching turn.
 
-When asked, choose or write an answer. The default applies at the deadline.
+Choose or write an answer before the default applies.
 
 ## Your instructions
 
@@ -22,7 +23,7 @@ Set tone, language and habits in **Your instructions** (`/app/instructions`, up 
 
 Enable **Wiki** (`/app/wiki`) with your administrator. A paid model collects dated quotes. Review costs, follow sources, edit or pause. Only you and your agent see personal pages.
 
-Link a project to publish automatically, require confirmation or revoke facts. Collected facts must exactly match the entire message or note to qualify.
+Link a project to publish, confirm or revoke facts. Facts must match the entire message or note.
 
 ## Approvals
 
@@ -32,7 +33,7 @@ The card shows exactly what would be done: **Approve** it once or **Deny** it. A
 
 ## Your accounts
 
-In **Your accounts** (`/app/connections`), connect, disconnect or skip tools that act as you, such as GitLab. The agent can see only what you can see.
+Use **Your accounts** (`/app/connections`) to connect, disconnect or skip tools such as GitLab. The agent sees only what you see.
 
 ## Files
 

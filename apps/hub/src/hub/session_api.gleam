@@ -39,8 +39,7 @@ pub fn accept_message(
   sandbox_name: String,
   own: Option(#(String, String, Bool)),
 ) -> Response {
-  let request_key =
-    request.get_header(request, "idempotency-key") |> result.unwrap("")
+  let key = request.get_header(request, "idempotency-key") |> result.unwrap("")
   use body <- wisp.require_json(request)
   let decoder = {
     use text <- decode.field("text", decode.string)
@@ -65,16 +64,7 @@ pub fn accept_message(
           message_intake.Private(p.0, p.1, text, first_party: p.2)
         })
       use body <- file_api.named(context, session_id, text, files)
-      accept(
-        context,
-        session_id,
-        sandbox_name,
-        request_key,
-        body,
-        agent,
-        model,
-        origin,
-      )
+      accept(context, session_id, sandbox_name, key, body, agent, model, origin)
     }
   }
 }
@@ -130,7 +120,7 @@ pub fn read_session(
   use model <- with_model(context, session_id, turns)
   case written_agent.of_conversation(context, session_id) {
     Error(_) -> reply.problem("try_again", 503)
-    Ok(agent) -> {
+    Ok(agent) ->
       case steps.read(context, turns) {
         Ok(traces) -> {
           use <- seen(context, session_id, entries)
@@ -138,7 +128,6 @@ pub fn read_session(
         }
         Error(response) -> response
       }
-    }
   }
 }
 
@@ -344,6 +333,15 @@ fn message(priced: Priced, traces: Dict(String, Trace)) -> json.Json {
       }),
       option.map(look, fn(look) { #(look.0, json.string(look.1)) }),
     ])
+  let transcript =
+    option.values([
+      option.map(entry.copied, fn(answer) {
+        #("copied_answer", json.nullable(answer, json.string))
+      }),
+      option.map(entry.answer_at, fn(sequence) {
+        #("answer_at", json.int(sequence))
+      }),
+    ])
   json.object([
     #("sequence", json.int(entry.sequence)),
     #("text", json.string(entry.text)),
@@ -374,10 +372,10 @@ fn message(priced: Priced, traces: Dict(String, Trace)) -> json.Json {
         )
       }),
     ),
+    ..transcript
   ])
 }
 
-/// `answer` is the JSON text that the hub checked, with its citations.
 fn state(state: sessions.State) -> List(#(String, json.Json)) {
   case state {
     sessions.Running -> [#("state", json.string("running"))]

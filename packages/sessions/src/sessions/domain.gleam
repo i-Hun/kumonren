@@ -12,6 +12,9 @@ pub const text_limit = 32_000
 /// Characters of an answer, and of its private draft.
 pub const answer_limit = 200_000
 
+/// The request key and turn id of an imported exchange start the same way.
+pub const import_prefix = "import-"
+
 /// A user message that passed every rule. Only `message` can build one.
 pub opaque type Message {
   Message(
@@ -435,6 +438,8 @@ pub type Entry {
     waiting: Bool,
     /// A person took this exchange back: the agent no longer sees it.
     undone: Bool,
+    copied: Option(Option(String)),
+    answer_at: Option(Int),
   )
 }
 

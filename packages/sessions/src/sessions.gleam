@@ -107,7 +107,6 @@ pub type Ending {
   EndedStopped
 }
 
-/// Only a waiting message can still be cancelled or moved.
 pub type Entry {
   Entry(
     sequence: Int,
@@ -116,6 +115,9 @@ pub type Entry {
     correction: Option(Correction),
     waiting: Bool,
     undone: Bool,
+    /// Some for copied text, which may have a public reply but never a turn.
+    copied: Option(Option(String)),
+    answer_at: Option(Int),
   )
 }
 
@@ -489,7 +491,6 @@ pub fn close_stopped(store: TurnStore) -> Result(Option(String), Refusal) {
   close_handler.handle(store) |> result.map_error(refused)
 }
 
-/// Successful exchanges before this turn, oldest ones summarized.
 pub const prior_exchanges = conversation.read
 
 /// The done turn of the session that ran before this one.
@@ -538,19 +539,18 @@ pub fn read_turn(
 }
 
 fn domain_entry_to_public(row: domain.Entry) -> Entry {
+  let domain.Entry(seq, text, turn, heard, waiting, undone, copy, at) = row
   let turn =
-    option.map(row.turn, fn(t) {
-      Turn(t.turn_id, domain_state_to_public(t.state))
-    })
-  let correction =
-    option.map(row.correction, fn(correction) {
-      case correction {
+    option.map(turn, fn(t) { Turn(t.turn_id, domain_state_to_public(t.state)) })
+  let heard =
+    option.map(heard, fn(value) {
+      case value {
         domain.AlreadyRead -> Read
         domain.NotYetRead -> Unread
         domain.Cancelled -> Cancelled
       }
     })
-  Entry(row.sequence, row.text, turn, correction, row.waiting, row.undone)
+  Entry(seq, text, turn, heard, waiting, undone, copy, at)
 }
 
 pub fn domain_state_to_public(state: domain.State) -> State {

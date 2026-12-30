@@ -11,8 +11,7 @@ import sessions/sql
 import storage
 import turn_progress
 
-/// An exchange is the sequence of its message, the question with its
-/// corrections, and the answer.
+/// A history segment has a sequence, user messages, and a reply ("" if absent).
 pub type Conversation {
   Conversation(
     summary: Option(String),
@@ -83,12 +82,16 @@ pub fn read(
       )
       let #(covered, open) =
         list.split_while(rows.rows, fn(row) { row.slot <= through })
+      let words = fn(row: sql.ListExchangesRow) {
+        case row.question {
+          "" -> row.corrections
+          text -> [text, ..row.corrections]
+        }
+      }
       Conversation(
         summary,
-        list.flat_map(covered, fn(row) { [row.question, ..row.corrections] }),
-        list.map(open, fn(row) {
-          #(row.sequence, [row.question, ..row.corrections], row.answer)
-        }),
+        list.flat_map(covered, words),
+        list.map(open, fn(row) { #(row.sequence, words(row), row.answer) }),
         option.then(compact, fn(asked) {
           // The exchange that was the last one then may be taken back since.
           list.filter(open, fn(row) { row.slot <= asked })

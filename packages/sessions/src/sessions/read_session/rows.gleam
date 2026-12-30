@@ -34,6 +34,8 @@ pub fn entry(
         correction: None,
         waiting: True,
         undone: False,
+        copied: None,
+        answer_at: None,
       ))
     Some(row) -> {
       use state <- result.try(stored_state.read(
@@ -50,6 +52,8 @@ pub fn entry(
         correction: None,
         waiting: False,
         undone: False,
+        copied: None,
+        answer_at: None,
       ))
     }
   }

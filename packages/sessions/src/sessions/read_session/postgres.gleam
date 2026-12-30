@@ -96,6 +96,14 @@ fn entry(row: sql.ListEntriesRow) -> Result(domain.Entry, StoreError) {
     correction:,
     waiting: movable,
     undone: row.undone,
+    copied: case row.delivery {
+      "copied" -> Some(row.copied_answer)
+      _ -> None
+    },
+    answer_at: case row.answer_at {
+      0 -> None
+      sequence -> Some(sequence)
+    },
   )
 }
 

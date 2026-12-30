@@ -224,6 +224,41 @@ it('opens a linked turn after loading and follows a new link in the same convers
   expect(hub.to('GET', '/api/v1/teams/ops%20team/sessions/two')).toHaveLength(1)
 })
 
+it('places a completed reply after its correction and branches using its owning sequence', async () => {
+  const read = conversation(done('Corrected reply'), null, done('Later reply', { turn_id: 't2' }))
+  Object.assign(read.messages[0]!, { sequence: 7, answer_at: 2 })
+  Object.assign(read.messages[1]!, { waiting: false, correction_read: true })
+  const branch = '/api/v1/teams/ops%20team/sessions/two/branch'
+  const hub = start({
+    'GET /api/v1/teams/ops%20team/sessions/two': [json(read)],
+    'GET /api/v1/agents': [json({ model: 'm-1', models: ['m-1'], teams: ['ops team'] })],
+    [`POST ${branch}`]: [refused('branch_unavailable', 409)],
+  })
+  shown = await mountSuspended(ConversationView, {
+    attachTo: document.body,
+    props: { address: { name: match.name, team: match.team } },
+  })
+  await flushPromises()
+  const text = shown.text()
+  expect(text.indexOf('Corrected reply')).toBeGreaterThan(text.indexOf('Message 2'))
+  expect(text.indexOf('Corrected reply')).toBeLessThan(text.indexOf('Message 3'))
+
+  const action = shown
+    .findAll('button')
+    .find((button) => button.text() === 'Branch from this reply')!
+  await action.trigger('click')
+  await flushPromises()
+  const dialog = document.querySelector('[role="dialog"]')
+  Array.from(dialog?.querySelectorAll('button') ?? [])
+    .find((button) => button.textContent?.trim() === 'Create branch')!
+    .click()
+  await flushPromises()
+  const [sent] = hub.to('POST', branch)
+  expect(sent?.body).toEqual({ from: 'assistant', sequence: 7 })
+  expect(sent?.headers.get('x-form-key')).toBe('key-1')
+  expect(dialog?.textContent).toContain('Branching is not available')
+})
+
 it('turns only complete local turn addresses in the final answer into links', async () => {
   const personal = '/app/c/one_2#turn-9a'
   const team = '/app/t/team-A/work#turn-abc_23'
