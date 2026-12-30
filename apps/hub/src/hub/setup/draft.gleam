@@ -4,7 +4,7 @@
 import gleam/dict
 import gleam/int
 import gleam/list
-import gleam/option.{type Option, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/config.{type Config}
@@ -110,12 +110,14 @@ pub fn model(get: Get, wanted: Model) -> Result(Draft, Invalid) {
   valid(get, values)
 }
 
-/// All names of the chats are stored, so a chat of the environment is off too.
+/// The names of the other chats are stored blank, so a chat of the environment
+/// is off too. A credential that the person did not type is not stored: it keeps
+/// coming from where it came, so a change there still arrives.
 pub fn chat(get: Get, wanted: Chat) -> Result(Draft, Invalid) {
   let kept = fn(given: Option(String), name, may_keep) {
     case given, get(name) {
-      Some(value), _ if value != "" -> Ok(value)
-      _, Some(value) if value != "" && may_keep -> Ok(value)
+      Some(value), _ if value != "" -> Ok(#(name, Some(value)))
+      _, Some(value) if value != "" && may_keep -> Ok(#(name, None))
       _, _ -> Error(Invalid(name))
     }
   }
@@ -125,26 +127,30 @@ pub fn chat(get: Get, wanted: Chat) -> Result(Draft, Invalid) {
       use url <- result.try(filled(url, "KUMONREN_MATTERMOST_URL"))
       let same = get("KUMONREN_MATTERMOST_URL") == Some(url)
       use token <- result.map(kept(token, "KUMONREN_MATTERMOST_TOKEN", same))
-      [
-        #("KUMONREN_MATTERMOST_URL", url),
-        #("KUMONREN_MATTERMOST_TOKEN", token),
-      ]
+      [#("KUMONREN_MATTERMOST_URL", Some(url)), token]
     }
     Slack(app_token:, bot_token:) -> {
       use app <- result.try(kept(app_token, "KUMONREN_SLACK_APP_TOKEN", True))
       use bot <- result.map(kept(bot_token, "KUMONREN_SLACK_BOT_TOKEN", True))
-      [#("KUMONREN_SLACK_APP_TOKEN", app), #("KUMONREN_SLACK_BOT_TOKEN", bot)]
+      [app, bot]
     }
     Telegram(token:) -> {
       use token <- result.map(kept(token, "KUMONREN_TELEGRAM_TOKEN", True))
-      [#("KUMONREN_TELEGRAM_TOKEN", token)]
+      [token]
     }
   })
   let off =
     installation.chat_names
     |> list.filter(fn(name) { result.is_error(list.key_find(chosen, name)) })
     |> list.map(fn(name) { #(name, "") })
-  valid(get, list.append(chosen, off))
+  let typed =
+    list.filter_map(chosen, fn(entry) {
+      case entry.1 {
+        Some(value) -> Ok(#(entry.0, value))
+        None -> Error(Nil)
+      }
+    })
+  valid(get, list.append(typed, off))
 }
 
 fn filled(value: String, name: String) -> Result(String, Invalid) {

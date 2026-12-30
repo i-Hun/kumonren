@@ -184,6 +184,28 @@ pub fn a_chat_is_one_and_the_others_are_off_test() -> Nil {
     == Error(flow.Invalid("KUMONREN_TELEGRAM_TOKEN"))
 }
 
+pub fn a_credential_that_is_not_typed_keeps_its_source_test() -> Nil {
+  let saved = process.new_subject()
+  let environment_with = fn(token) {
+    environment.over(
+      dict.from_list([#("KUMONREN_TELEGRAM_TOKEN", token)]),
+      setup_support.settings(),
+    )
+  }
+  let setup =
+    flow.Setup(
+      ..setup(Ok(Nil), saved, process.new_subject()),
+      environment: environment_with("1:first"),
+    )
+  assert flow.save_chat(setup, draft.Telegram(None)) == Ok(1)
+  let assert Ok(values) = process.receive(saved, 0)
+  assert list.key_find(values, "KUMONREN_TELEGRAM_TOKEN") == Error(Nil)
+  assert list.key_find(values, "KUMONREN_SLACK_BOT_TOKEN") == Ok("")
+  let effective =
+    environment.effective(dict.from_list(values), environment_with("1:rotated"))
+  assert effective("KUMONREN_TELEGRAM_TOKEN") == Some("1:rotated")
+}
+
 pub fn what_is_read_holds_no_secret_test() -> Nil {
   let setup = setup(Ok(Nil), process.new_subject(), process.new_subject())
   let response =
