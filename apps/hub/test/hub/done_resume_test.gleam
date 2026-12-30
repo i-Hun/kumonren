@@ -221,7 +221,14 @@ pub fn a_completed_helpers_first_claim_keeps_its_original_instructions_test() ->
   let receipt = command(fresh, parent, handle, first, "resume", "Verify it")
   let text = send_support.content(receipt)
   assert string.contains(text, "\"state\":\"resumed\"") as text
-  agent_support.publish(world.database, scope, name, 3, tools, "Revision three.")
+  agent_support.publish(
+    world.database,
+    scope,
+    name,
+    3,
+    tools,
+    "Revision three.",
+  )
 
   use db <- support.with_database
   let fresh = rebuilt(World(..world, database: db), sent)
