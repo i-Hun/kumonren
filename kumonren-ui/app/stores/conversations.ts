@@ -197,8 +197,9 @@ export const useConversationsStore = defineStore('conversations', () => {
     const now = listing
     const outbox = branches
     const cutoff = `${pathOf(address)}#${point.from}-${point.sequence}`
-    const done = await branchConversation(useHub(), address, point, outbox.keyFor(cutoff, ''))
-    if (done.ok || !mayRepeat(done.status)) outbox.drop(cutoff)
+    const key = outbox.keyFor(cutoff, '')
+    const done = await branchConversation(useHub(), address, point, key)
+    if (done.ok || !mayRepeat(done.status)) outbox.drop(cutoff, key)
     if (done.ok && now === listing) void load()
     return done
   }
