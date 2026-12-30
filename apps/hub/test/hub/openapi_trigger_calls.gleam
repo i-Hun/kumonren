@@ -4,11 +4,13 @@ import gleam/http.{type Method, Delete, Get, Post, Put}
 import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/time/timestamp
 import hub/context.{type Context, Context}
 import hub/openapi.{type Operation}
 import hub/openapi_calls
 import hub/openapi_key_calls
 import hub/support
+import hub/trigger_loop
 import triggers
 import wisp.{type Request}
 import wisp/simulate
@@ -22,6 +24,8 @@ pub fn trigger_operation(of: Operation) -> Nil {
     Delete, "/api/v1/triggers/{id}" -> remove(of, context)
     Put, "/api/v1/triggers/{id}/paused" -> pause(of, context)
     Get, "/api/v1/triggers/{id}/runs" -> runs(of, context)
+    Post, "/api/v1/triggers/{id}/runs" -> run_now(of, context)
+    Post, "/api/v1/triggers/{id}/runs/{run_id}/stop" -> stop(of, context)
     _, path -> panic as { "no calls test for " <> path }
   }
 }
@@ -224,6 +228,51 @@ fn runs(of: Operation, context: Context) -> Nil {
   openapi_calls.covered(of, [
     ask(context, of, 200, request),
     ask(context, of, 404, call(Get, "/nothing/runs")),
+    ..openapi_key_calls.failures(of, context, request)
+  ])
+}
+
+fn run_request(id: String) -> Request {
+  call(Post, "/" <> id <> "/runs")
+  |> simulate.header("idempotency-key", "manual-start")
+}
+
+fn run_now(of: Operation, context: Context) -> Nil {
+  let id = made(context)
+  let request = run_request(id)
+  let started = ask(context, of, 202, request)
+  let missing = ask(context, of, 404, run_request("nothing"))
+  let no_key = ask(context, of, 422, call(Post, "/" <> id <> "/runs"))
+  let assert Ok(True) =
+    triggers.pause(context.database, person_id: "local", id:)
+  let paused =
+    ask(
+      context,
+      of,
+      409,
+      request |> simulate.header("idempotency-key", "another-start"),
+    )
+  openapi_calls.covered(of, [
+    started,
+    missing,
+    no_key,
+    paused,
+    ..openapi_key_calls.failures(of, context, request)
+  ])
+}
+
+fn stop(of: Operation, context: Context) -> Nil {
+  let id = made(context)
+  let assert #(202, body) = support.send(context, run_request(id))
+  let run = support.text_of(body, "id")
+  let request = call(Post, "/" <> id <> "/runs/" <> run <> "/stop")
+  let before = ask(context, of, 409, request)
+  let now = timestamp.to_unix_seconds_and_nanoseconds(timestamp.system_time()).0
+  trigger_loop.pass(context, now:)
+  openapi_calls.covered(of, [
+    before,
+    ask(context, of, 200, request),
+    ask(context, of, 404, call(Post, "/" <> id <> "/runs/not-found/stop")),
     ..openapi_key_calls.failures(of, context, request)
   ])
 }

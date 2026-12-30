@@ -120,6 +120,8 @@
     "leftOut": "Left out",
     "instructions": "Instructions",
     "writtenAgent": "Written agent",
+    "chooseAgentInNewConversation": "Choose an agent in a new conversation",
+    "forAgent": "For {agent}.",
     "title": "Title",
     "sourceHint": "Source. Empty: you",
     "addStatement": "Add a statement",

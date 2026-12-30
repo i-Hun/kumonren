@@ -334,6 +334,7 @@ fn unwritten(refusal: sessions.Refusal) -> part.Undo(String) {
     | sessions.InvalidSequence
     | sessions.ModelNotSelected
     | sessions.OtherModel
+    | sessions.OtherAgent
     | sessions.ModelUnavailable
     | sessions.AgentQuarantined
     | sessions.TurnIdReused

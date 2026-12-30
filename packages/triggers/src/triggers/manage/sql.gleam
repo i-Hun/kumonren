@@ -169,6 +169,16 @@ order by t.created_at desc, t.id;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `pause_after_refusal` query
+/// defined in `./src/triggers/manage/sql/pause_after_refusal.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type PauseAfterRefusalRow {
+  PauseAfterRefusalRow(trigger_id: String)
+}
+
 /// Lock the trigger before its run. A stale worker must not pause a trigger
 /// after the run was already stopped by a revision or an ordinary pause.
 ///
@@ -181,8 +191,11 @@ pub fn pause_after_refusal(
   person_id: String,
   slot: Int,
   note: String,
-) -> Result(pog.Returned(Nil), pog.QueryError) {
-  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+) -> Result(pog.Returned(PauseAfterRefusalRow), pog.QueryError) {
+  let decoder = {
+    use trigger_id <- decode.field(0, decode.string)
+    decode.success(PauseAfterRefusalRow(trigger_id:))
+  }
 
   "-- Lock the trigger before its run. A stale worker must not pause a trigger
 -- after the run was already stopped by a revision or an ordinary pause.
@@ -196,11 +209,13 @@ with locked as (
   from locked
   where trigger_id = locked.id and slot = $3 and state = 'due'
   returning trigger_id
+), paused as (
+  update triggers.trigger
+  set paused = true
+  from refused
+  where id = refused.trigger_id and $3 >= 0
 )
-update triggers.trigger
-set paused = true
-from refused
-where id = refused.trigger_id;
+select trigger_id from refused;
 "
   |> pog.query
   |> pog.parameter(pog.text(id))

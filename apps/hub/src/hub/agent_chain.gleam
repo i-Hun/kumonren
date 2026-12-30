@@ -13,6 +13,7 @@ import gleam/string
 import hub/access
 import hub/agent_powers
 import hub/context.{type Context}
+import hub/skills.{type Address}
 import hub/split_guard
 import hub/split_scope
 import hub/written_agent
@@ -90,6 +91,19 @@ fn hosts_within(
     None, Some(_) -> False
     Some(hosts), Some(allowed) -> list.all(hosts, list.contains(allowed, _))
   }
+}
+
+/// An executor may send what it reads back to the lead. A named personal
+/// agent can neither send to nor receive from a different memory namespace.
+pub fn same_memory_scope(
+  left: Option(Address),
+  right: Option(Address),
+) -> Bool {
+  left == right || { !personal(left) && !personal(right) }
+}
+
+fn personal(agent: Option(Address)) -> Bool {
+  option.map(agent, written_agent.is_personal) == Some(True)
 }
 
 /// Every tool and skill of the executor must be allowed by its caller.
@@ -172,13 +186,14 @@ fn walk(
         list.find(split.parts, fn(part) { part.session_id == session })
         |> result.replace_error(Denied),
       )
-      let expected = case work.agent {
-        "" -> name_of(split.lead_agent)
-        name -> name
-      }
+      let lead = written_agent.pinned_address(split.lead_agent)
+      let expected =
+        written_agent.executor_address(work.agent, split.lead_agent)
+      let actual = option.then(written, written_agent.pinned_address)
       use <- bool.guard(
-        work.instructions != ""
-          && name_of(option.unwrap(written, "")) != expected,
+        !same_memory_scope(lead, expected)
+          || !same_memory_scope(lead, actual)
+          || { work.instructions != "" && actual != expected },
         Error(Denied),
       )
       use parent <- result.try(caller(context, split, set.insert(visited, turn)))
@@ -193,13 +208,6 @@ fn permitted(agent: Option(Agent), parent: Option(Agent)) -> Bool {
     None, _ -> True
     Some(_), None -> False
     Some(lead), Some(agent) -> within(agent, lead)
-  }
-}
-
-fn name_of(version: String) -> String {
-  case string.split_once(version, ":") {
-    Ok(#(name, _)) -> name
-    Error(_) -> version
   }
 }
 
@@ -231,11 +239,12 @@ fn caller(
     Some(agent) -> {
       use <- bool.guard(!agent_powers.may_split(agent), Error(Denied))
       use chosen <- result.try(
-        written_agent.of_conversation(context, split.lead_session_id)
+        written_agent.chosen(context, split.lead_session_id)
         |> result.map_error(refused),
       )
       use <- bool.guard(
-        chosen != Some(name_of(split.lead_agent)),
+        option.map(chosen, fn(pair) { pair.0 })
+          != written_agent.pinned_address(split.lead_agent),
         Error(Denied),
       )
       Ok(lead)
@@ -251,12 +260,17 @@ pub fn result_allowed(
   part: delegation.Part,
 ) -> Result(Nil, Refusal) {
   use lead <- result.try(stored(context, split))
-  let name = case part.agent {
-    "" -> name_of(split.lead_agent)
-    name -> name
-  }
-  use <- bool.guard(name == "", Ok(Nil))
-  written_agent.may_use(context, lead.right.person, lead.right.team, name)
+  use <- bool.guard(part.agent == "" && split.lead_agent == "", Ok(Nil))
+  let caller = written_agent.pinned_address(split.lead_agent)
+  let executor = written_agent.executor_address(part.agent, split.lead_agent)
+  use <- bool.guard(!same_memory_scope(caller, executor), Error(Denied))
+  use agent <- result.try(option.to_result(executor, Denied))
+  written_agent.may_use(
+    context,
+    lead.right.person,
+    lead.right.team,
+    agent.scope <> "/" <> agent.name,
+  )
   |> result.map_error(refused)
   |> result.replace(Nil)
 }

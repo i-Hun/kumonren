@@ -62,13 +62,20 @@ pub fn target(
     delegation.of_part(context.database, session) |> result.map_error(failed),
   )
   use group <- result.try(option.to_result(group, Denied))
+  use pinned <- result.try(case group.lead_agent {
+    "" -> Ok(None)
+    version ->
+      written_agent.pinned(version)
+      |> option.to_result(Denied)
+      |> result.map(Some)
+  })
   use <- bool.guard(
     !group.background
       || group.lead_session_id != grant.session_id
       || group.lead_turn_id != grant.turn_id
       || group.person != lead.right.person
       || group.team != lead.team
-      || group.lead_agent != option.unwrap(grant.written_agent, ""),
+      || pinned != option.then(grant.written_agent, written_agent.pinned),
     Error(Denied),
   )
   use part <- result.try(
@@ -89,7 +96,13 @@ pub fn target(
   use _ <- result.try(case address {
     None -> Ok(Nil)
     Some(#(scope, name)) ->
-      split_rights.check(context, right, lead.agent, scope <> "/" <> name)
+      split_rights.check(
+        context,
+        right,
+        lead.agent,
+        lead.address,
+        scope <> "/" <> name,
+      )
       |> result.map_error(refused)
       |> result.replace(Nil)
   })
@@ -146,13 +159,14 @@ pub fn lock(
     Unavailable,
   ))
   use chosen <- result.try(
-    written_agent.of_conversation(scoped, part.session_id)
+    written_agent.chosen(scoped, part.session_id)
     |> result.replace_error(Unavailable),
   )
-  let expected =
-    split_rights.address(part.agent, group.lead_agent)
-    |> option.map(fn(pair) { pair.0 <> "/" <> pair.1 })
-  use <- bool.guard(chosen != expected, Error(Denied))
+  let expected = written_agent.executor_address(part.agent, group.lead_agent)
+  use <- bool.guard(
+    option.map(chosen, fn(pair) { pair.0 }) != expected,
+    Error(Denied),
+  )
   // An authorized lead can recover an existing receipt after the deadline.
   // Recheck its lease after waiting for all the locks.
   claim(tx, grant)

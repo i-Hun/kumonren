@@ -257,6 +257,11 @@ fn refusal_text(
         "a message cannot change the model. Omit the model line to continue or change the model on the web between turns.",
         "сменить модель в сообщении нельзя. Уберите строку с моделью или смените её на сайте между запросами.",
       )
+    sessions.OtherAgent ->
+      explain(
+        "choose an agent in a new conversation.",
+        "выберите агента в новом разговоре.",
+      )
     sessions.AgentQuarantined ->
       explain("the agent is quarantined.", "агент на карантине.")
     sessions.ModelUnavailable ->

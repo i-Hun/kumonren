@@ -1,4 +1,4 @@
-//// A person's triggers and runs. Only that person can see or manage them.
+//// A person's trigger definitions. Only that person can see or manage them.
 
 import audit
 import gleam/bool
@@ -258,31 +258,6 @@ pub fn pause(
   }
 }
 
-pub fn runs(
-  _request: Request,
-  context: Context,
-  person: Person,
-  values: List(String),
-) -> Response {
-  use id <- keys_api.only(values)
-  let answer = {
-    use found <- result.try(
-      triggers.of_person(context.database, person.id)
-      |> result.map_error(key_answers.not_stored),
-    )
-    use <- bool.guard(
-      !list.any(found, fn(trigger) { trigger.id == id }),
-      Error(unknown()),
-    )
-    use past <- result.map(
-      triggers.history(context.database, person_id: person.id, id:)
-      |> result.map_error(key_answers.not_stored),
-    )
-    reply.ok([#("runs", json.array(past, run_view))], 200)
-  }
-  key_answers.either(answer)
-}
-
 fn done(
   outcome: Result(Bool, storage.Failure),
   context: Context,
@@ -315,42 +290,4 @@ fn log(context: Context, person: Person, id: String, name: String) -> Nil {
       audit.Allowed,
     ),
   )
-}
-
-fn run_view(run: triggers.Run) -> Json {
-  let outcome = case run.outcome {
-    None -> [#("state", json.string("due"))]
-    Some(triggers.Sent(conversation:)) -> [
-      #("state", json.string("sent")),
-      #("conversation", json.string(conversation)),
-    ]
-    Some(triggers.Refused(note:)) -> [
-      #("state", json.string("refused")),
-      #("note", json.string(note)),
-    ]
-  }
-  let delivery = case run.delivery {
-    None -> []
-    Some(triggers.Pending(note: "")) -> delivered("waiting", [])
-    Some(triggers.Pending(note:)) ->
-      delivered("waiting", [#("delivery_note", json.string(note))])
-    Some(triggers.Delivered) -> delivered("delivered", [])
-    Some(triggers.Silent) -> delivered("quiet", [])
-    Some(triggers.Failed(note:)) ->
-      delivered("failed", [#("delivery_note", json.string(note))])
-  }
-  json.object(
-    list.flatten([
-      [#("planned_at", key_answers.time(run.planned_at))],
-      outcome,
-      delivery,
-    ]),
-  )
-}
-
-fn delivered(
-  state: String,
-  note: List(#(String, Json)),
-) -> List(#(String, Json)) {
-  [#("delivery", json.string(state)), ..note]
 }
