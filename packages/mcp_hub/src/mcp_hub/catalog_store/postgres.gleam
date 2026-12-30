@@ -30,20 +30,16 @@ pub fn hold(transaction: pog.Connection) -> Result(Nil, storage.Failure) {
 /// A publication and its label are stored together or not at all.
 pub fn catalog(database: pog.Connection) -> ports.Catalog {
   ports.Catalog(
+    database:,
     entries: fn() { entries(database) },
     body: fn(entry) { body(registry.postgres(database), entry) },
     all: fn(scope) { all(database, scope) },
-    publish: fn(entry, body, audience, person) {
-      publish(database, entry, body, audience, person)
-    },
-    switch: fn(entry, to, person) { switch(database, entry, to, person) },
     offers: fn(_, _) { True },
     modes: fn() { Ok(fn(_, mode) { mode }) },
-    switch_all_off: fn() { switch_all_off(database) },
   )
 }
 
-fn switch(
+pub fn switch(
   database: pog.Connection,
   entry: Entry,
   to: catalog.Switch,
@@ -68,7 +64,9 @@ fn switch(
   }
 }
 
-fn switch_all_off(database: pog.Connection) -> Result(Int, ports.StoreError) {
+pub fn switch_all_off(
+  database: pog.Connection,
+) -> Result(Int, ports.StoreError) {
   use transaction <- storage.transaction(database, on_failure: store.failure)
   use returned <- result.try(query(sql.switch_all_off(transaction)))
   list.try_each(returned.rows, fn(row) {
@@ -128,7 +126,7 @@ fn body(
   }
 }
 
-fn publish(
+pub fn publish(
   database: pog.Connection,
   entry: Entry,
   body: String,

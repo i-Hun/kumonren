@@ -4,11 +4,12 @@ import gleam/option.{type Option}
 import memory/domain
 import memory/indexing
 import memory/ports
+import pog.{type Connection} as _
 
 /// `None`: somebody else works on the index.
 pub fn handle(
-  store: ports.IndexStore,
+  database: Connection,
   engine: ports.Engine,
 ) -> Result(Option(domain.Built), ports.StoreError) {
-  indexing.with_lease(store, indexing.build(store, engine, _))
+  indexing.with_lease(database, indexing.build(database, engine, _))
 }

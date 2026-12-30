@@ -3,23 +3,24 @@
 
 import audit
 import gleam/result
-import pog
 import registry/change_state/sql
 import registry/domain
-import registry/ports
 import registry/postgres as shared
+import registry/store.{type Store}
+import registry/store_error
 
 /// Runs in a transaction.
 pub fn change(
-  transaction: pog.Connection,
+  store: Store,
   target: domain.Target,
-  change: ports.Change,
-) -> Result(domain.Outcome, ports.StoreError) {
+  change: domain.Change,
+) -> Result(domain.Outcome, store_error.StoreError) {
+  use transaction <- shared.write(store)
   use versions <- result.try(shared.lock(transaction, target))
-  let ports.Change(version: number, sha256:, step:, person:) = change
+  let domain.Change(version: number, sha256:, step:, person:) = change
   use outcome <- result.try(
     domain.advance(versions, number:, sha256:, step:)
-    |> result.map_error(ports.Refused),
+    |> result.map_error(store_error.Refused),
   )
   case outcome {
     domain.Repeated -> Ok(domain.Repeated)

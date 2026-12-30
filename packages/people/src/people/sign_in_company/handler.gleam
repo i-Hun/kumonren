@@ -4,9 +4,11 @@ import gleam/bool
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import people/attempt.{type Attempt}
+import people/database
 import people/domain.{type Door, type Person}
 import people/ports
 import people/secret.{type Secret}
+import people/session_store
 
 /// `person_id` is used only when the person is new.
 pub type Command {
@@ -32,7 +34,7 @@ pub type Refusal {
 /// The attempt is spent before the code is, so a repeated request never reaches
 /// the provider.
 pub fn handle(
-  store: ports.Store,
+  store: database.Scope,
   provider: ports.Provider,
   secret: Secret,
   command: Command,
@@ -43,7 +45,8 @@ pub fn handle(
     Error(NotYours),
   )
   use return <- result.try(
-    store.use_attempt(attempt.id(attempt)) |> result.map_error(Store),
+    session_store.use_attempt(store, attempt.id(attempt))
+    |> result.map_error(Store),
   )
   use <- bool.guard(return == ports.RepeatedReturn, Error(NotYours))
   use confirmed <- result.try(
@@ -61,7 +64,8 @@ pub fn handle(
     )
   let session = ports.NewSession(id: secret.digest(secret), refresh_token:)
   use started <- result.try(
-    store.start_session(person, session) |> result.map_error(Store),
+    session_store.start_session(store, person, session)
+    |> result.map_error(Store),
   )
   case started {
     ports.Started(person:) -> Ok(person)

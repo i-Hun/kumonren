@@ -11,7 +11,6 @@ import gleam/option.{type Option}
 import gleam/result
 import pog
 import registry
-import skill_hub/adapters
 import skill_hub/agent as agent_text
 import skill_hub/change_access/handler as change_access_handler
 import skill_hub/change_state/handler as change_state_handler
@@ -21,16 +20,18 @@ import skill_hub/decide_proposal/handler as decide_proposal_handler
 import skill_hub/domain
 import skill_hub/find_skills/handler as find_skills_handler
 import skill_hub/import_package/handler as import_package_handler
+import skill_hub/import_package/postgres as import_package_postgres
 import skill_hub/inspect/handler as inspect_handler
 import skill_hub/list_access/handler as list_access_handler
-import skill_hub/list_proposals/handler as list_proposals_handler
+import skill_hub/list_proposals/postgres as list_proposals_postgres
 import skill_hub/outside
 import skill_hub/package
-import skill_hub/ports
 import skill_hub/propose/handler as propose_handler
 import skill_hub/read_proposal/handler as read_proposal_handler
 import skill_hub/read_skill/handler as read_skill_handler
 import skill_hub/save_draft/handler as save_draft_handler
+import skill_hub/store
+import skill_hub/versions
 
 /// The path is relative to the skill, with `/` between its parts.
 pub type File {
@@ -134,18 +135,18 @@ pub type Refusal {
   Refused(registry.Refusal)
 }
 
-/// Its functions are for this module; other packages only pass it on.
+/// The skill database, with its offered agent options.
 pub type Store =
-  ports.Store(registry.Refusal)
+  store.Store
 
 /// Skills in the registry of the same database, with sharing and proposals.
 pub fn postgres(database: pog.Connection) -> Store {
-  adapters.postgres(database)
+  store.new(store.Pool(database))
 }
 
 /// Lets agents ask for these images and sizes. Without it they can ask for none.
 pub fn offering(store: Store, names: #(List(String), List(String))) -> Store {
-  ports.Store(..store, offered: domain.Offered(names.0, names.1))
+  store.Store(..store, offered: domain.Offered(names.0, names.1))
 }
 
 /// Starts the next version or changes the draft, by the rules of
@@ -162,7 +163,7 @@ pub fn save_draft(
   person person: String,
 ) -> Result(registry.Outcome, Refusal) {
   save_draft_handler.handle(
-    store,
+    store.database,
     save_draft_handler.Command(
       skill: domain.Key(scopes:, scope:, name:),
       version:,
@@ -171,7 +172,7 @@ pub fn save_draft(
       person:,
     ),
   )
-  |> answer(outcome)
+  |> answer(versions.to_registry_outcome)
 }
 
 /// The files of one version and what the check says about them, for its owner.
@@ -183,7 +184,8 @@ pub fn inspect(
   version version: Int,
 ) -> Result(Inspection, Refusal) {
   inspect_handler.handle(
-    store,
+    store.database,
+    store.offered,
     inspect_handler.Command(skill: domain.Key(scopes:, scope:, name:), version:),
   )
   |> answer(fn(found) {
@@ -214,7 +216,8 @@ pub fn change_state(
   person person: String,
 ) -> Result(registry.Outcome, Refusal) {
   change_state_handler.handle(
-    store,
+    store.database,
+    store.offered,
     change_state_handler.Command(
       skill: domain.Key(scopes:, scope:, name:),
       version:,
@@ -227,7 +230,7 @@ pub fn change_state(
       person:,
     ),
   )
-  |> answer(outcome)
+  |> answer(versions.to_registry_outcome)
 }
 
 /// The skill under a label, for whoever puts it to use: in one of `scopes`, or
@@ -239,13 +242,9 @@ pub fn read_skill(
   name name: String,
   label label: String,
 ) -> Result(Skill, Refusal) {
-  read_skill_handler.handle(
-    store,
-    read_skill_handler.Command(
-      skill: domain.Key(scopes:, scope:, name:),
-      label:,
-    ),
-  )
+  let skill = domain.Key(scopes:, scope:, name:)
+  let command = read_skill_handler.Command(skill:, label:)
+  read_skill_handler.handle(store.database, command)
   |> answer(fn(skill) {
     Skill(
       name: skill.card.name,
@@ -301,7 +300,7 @@ pub fn find_skills(
   words words: String,
 ) -> Result(List(Found), Refusal) {
   find_skills_handler.handle(
-    store,
+    store.database,
     find_skills_handler.Command(scopes:, label:, words:),
   )
   |> answer(
@@ -335,7 +334,7 @@ pub fn change_access(
   person person: String,
 ) -> Result(registry.Outcome, Refusal) {
   change_access_handler.handle(
-    store,
+    store.database,
     change_access_handler.Command(
       skill: domain.Key(scopes:, scope:, name:),
       with:,
@@ -344,7 +343,7 @@ pub fn change_access(
       person:,
     ),
   )
-  |> answer(outcome)
+  |> answer(versions.to_registry_outcome)
 }
 
 /// Every change of the access, by scope and number, for the owner.
@@ -354,7 +353,7 @@ pub fn list_access(
   scope scope: String,
   name name: String,
 ) -> Result(List(AccessChange), Refusal) {
-  list_access_handler.handle(store, domain.Key(scopes:, scope:, name:))
+  list_access_handler.handle(store.database, domain.Key(scopes:, scope:, name:))
   |> answer(fn(changes) { changes })
 }
 
@@ -377,7 +376,8 @@ pub fn propose(
   person person: String,
 ) -> Result(registry.Outcome, Refusal) {
   propose_handler.handle(
-    store,
+    store.database,
+    store.offered,
     propose_handler.Command(
       skill: domain.Key(scopes:, scope:, name:),
       using:,
@@ -389,7 +389,7 @@ pub fn propose(
       person:,
     ),
   )
-  |> answer(outcome)
+  |> answer(versions.to_registry_outcome)
 }
 
 /// The proposals to the skills of `scopes`, and those that `scopes` sent for a
@@ -399,8 +399,8 @@ pub fn list_proposals(
   scopes scopes: List(String),
   using using: List(String),
 ) -> Result(List(Proposal), Refusal) {
-  list_proposals_handler.handle(store, scopes, using)
-  |> answer(fn(found) { found })
+  list_proposals_postgres.list(store.database.connection, scopes, using)
+  |> result.map_error(Refused)
 }
 
 /// One of the same proposals with its files.
@@ -411,7 +411,7 @@ pub fn read_proposal(
   id id: String,
 ) -> Result(#(Proposal, List(File)), Refusal) {
   read_proposal_handler.handle(
-    store,
+    store.database.connection,
     read_proposal_handler.Command(scopes:, using:, id:),
   )
   |> answer(fn(found) { #(found.0, list.map(found.1, file)) })
@@ -428,13 +428,13 @@ pub fn decide_proposal(
   person person: String,
 ) -> Result(registry.Outcome, Refusal) {
   decide_proposal_handler.handle(
-    store,
-    ports.NewDecision(scopes:, id:, person:, result: case decision {
+    store.database.connection,
+    domain.NewDecision(scopes:, id:, person:, result: case decision {
       Take(version:) -> Ok(version)
       Decline(answer:) -> Error(domain.Declined(answer:))
     }),
   )
-  |> answer(outcome)
+  |> answer(versions.to_registry_outcome)
 }
 
 /// One file of an outside package, made by `file_entry` or `link_entry`.
@@ -532,8 +532,8 @@ pub fn import_package(
   person person: String,
 ) -> Result(Imported, Refusal) {
   import_package_handler.handle(
-    store,
-    ports.NewImport(id:, scope:, source:, package:, person:),
+    store.database.connection,
+    outside.NewImport(id:, scope:, source:, package:, person:),
   )
   |> answer(fn(imported) { imported })
 }
@@ -543,7 +543,7 @@ pub fn list_imports(
   store: Store,
   scopes scopes: List(String),
 ) -> Result(List(Imported), Refusal) {
-  store.list_imports(scopes)
+  import_package_postgres.list_of(store.database.connection, scopes)
   |> result.map_error(Refused)
 }
 
@@ -556,7 +556,12 @@ pub fn origin(
   name name: String,
   version version: Int,
 ) -> Result(Option(#(Source, String)), Refusal) {
-  store.origin(domain.Key(scopes: [scope], scope:, name:), version)
+  import_package_postgres.origin(
+    store.database.connection,
+    scope,
+    name,
+    version,
+  )
   |> result.map_error(Refused)
 }
 
@@ -571,13 +576,6 @@ fn file(file: domain.File) -> File {
 fn finding(finding: domain.Finding) -> Finding {
   let #(code, detail) = domain.describe(finding.problem)
   Finding(file: finding.file, code:, detail:)
-}
-
-fn outcome(outcome: domain.Outcome) -> registry.Outcome {
-  case outcome {
-    domain.Done -> registry.Done
-    domain.Repeated -> registry.Repeated
-  }
 }
 
 fn answer(

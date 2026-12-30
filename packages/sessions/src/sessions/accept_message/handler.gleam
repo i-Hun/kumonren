@@ -1,8 +1,9 @@
 //// Slice: accept one user message into a session, exactly once.
 
 import gleam/result
+import sessions/accept_message/postgres
+import sessions/adapters.{type MessageStore}
 import sessions/domain.{type Receipt}
-import sessions/ports.{type MessageStore}
 import sessions/refusal.{type Refusal}
 
 /// The request as it came. `handle` checks every value.
@@ -31,18 +32,14 @@ pub fn handle(
     )
     |> result.map_error(refusal.Rejected),
   )
-  use stored <- result.try(
-    store.append(message) |> result.map_error(store_refusal),
-  )
+  let stored = case store {
+    adapters.MessagePool(database) -> postgres.accept(database, message)
+    adapters.MessageWithin(transaction, automated:) ->
+      postgres.append(transaction, message, automated:, next_only: False)
+    adapters.NextMessageWithin(transaction) ->
+      postgres.append(transaction, message, automated: False, next_only: True)
+  }
+  use stored <- result.try(result.map_error(stored, refusal.message_store))
   domain.receipt(message, stored)
   |> result.replace_error(refusal.RequestKeyReused)
-}
-
-pub fn store_refusal(error: ports.StoreError) -> Refusal {
-  case error {
-    ports.StoreUnavailable -> refusal.TryAgain
-    ports.StoreDefect(detail:) -> refusal.StoreDefect(detail)
-    // The message store never refuses a decision; only the turn store does.
-    ports.StoreRefused(_) -> refusal.StoreDefect("message store refused")
-  }
 }

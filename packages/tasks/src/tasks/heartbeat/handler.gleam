@@ -1,7 +1,7 @@
 //// Slice: a living worker moves the end of its lease.
 
 import gleam/result
-import pog.{type Connection}
+import pog.{type Connection} as _
 import tasks/checks
 import tasks/domain
 import tasks/failure

@@ -30,15 +30,14 @@ UI_CODE = {".ts", ".vue"}
 UI_FILES = {f"{UI}/eslint.config.mjs"}
 # Installed or generated there.
 UI_OUTPUT = {"node_modules", ".nuxt", ".output", ".data", "test-results", "playwright-report"}
-IMPORT = re.compile(r"^[ \t]*import\s+([a-z0-9_/]+)", re.M)
+IMPORT = re.compile(
+    r"\bimport\s+([a-z0-9_]+(?:\s*/\s*[a-z0-9_]+)*)"
+    r"(?:\s*\.\s*\{([^}]*)\})?(?:\s*as\s+([a-z0-9_]+))?"
+)
 CRASH = re.compile(r"\blet\s+assert\b|\bassert\b|\bpanic\b|\btodo\b")
 # Debug output. The compiler lets it through.
 ECHO = re.compile(r"\becho\b")
-POG = re.compile(r"^[ \t]*import\s+pog\b(?!/)\s*(?:\.\s*\{([^}]*)\})?(\s*\bas\b)?", re.M)
-CONNECTION_IMPORT = re.compile(
-    r"\s*\.\s*\{\s*type\s+Connection\s*,?\s*\}(?!\s*as\b)(?=[ \t]*(?:\n|$))"
-)
-POG_MEMBER = re.compile(r"\bpog\s*\.\s*[a-zA-Z_]")
+CONNECTION_ONLY = re.compile(r"\s*type\s+Connection\s*,?\s*")
 
 
 def strip(source: str) -> str:
@@ -49,6 +48,14 @@ def strip(source: str) -> str:
         return '""' + "\n" * match[0].count("\n") if match[0][0] == '"' else ""
 
     return pattern.sub(blank, source)
+
+
+def imports(code: str):
+    """Read imports from stripped code; Gleam allows them on the same line."""
+    for match in IMPORT.finditer(code):
+        module, items, alias = match.groups()
+        module = "/".join(part.strip() for part in module.split("/"))
+        yield code.count("\n", 0, match.start()) + 1, module, items or "", alias
 
 
 class Checker:
@@ -176,16 +183,18 @@ class Checker:
             self.conventions(path, code, inside.with_suffix("").as_posix())
             for match in re.finditer(r"\bpog\s*\.\s*query\b", code):
                 self.report(path, line_of(match), "write SQL in a .sql file and run squirrel")
-            for match in POG.finditer(code):
-                # Under another name `query` would be invisible to the rule above.
-                names = [name.strip() for name in (match[1] or "").split(",")]
-                if match[2] or not all(name.startswith("type ") for name in names if name):
-                    self.report(path, line_of(match), "import pog under its own name, only types without it")
 
         slice_name = inside.parts[1] if len(inside.parts) > 2 else None
         slice_handler = slice_name is not None and inside == Path(name, slice_name, "handler.gleam")
-        for match in IMPORT.finditer(code):
-            module, line = match[1], line_of(match)
+        for line, module, items, alias in imports(code):
+            connection_only = False
+            if module == "pog":
+                connection_only = slice_handler and alias == "_" and CONNECTION_ONLY.fullmatch(items) is not None
+                if not generated and not connection_only:
+                    # An alias or unqualified function would hide calls to query.
+                    names = (item.split() for item in items.split(","))
+                    if alias or any(words[0] != "type" for words in names if words):
+                        self.report(path, line, "import pog under its own name, only types without it")
             owner, _, rest = module.partition("/")
             self.foreign_import(name, path, line, module)
             if module == "envoy" and inside != Path(name) / "config.gleam":
@@ -197,9 +206,8 @@ class Checker:
                     allowed = False
                 if slice_handler and module == f"{name}/{slice_name}/postgres":
                     allowed = True
-                if slice_handler and module == "pog":
-                    declaration = CONNECTION_IMPORT.match(code, match.end())
-                    allowed = declaration is not None and not POG_MEMBER.search(code)
+                if connection_only:
+                    allowed = True
                 if not allowed:
                     self.report(path, line, f"{path.name} must not depend on {module}")
             if slice_name and owner == name:
@@ -230,8 +238,8 @@ class Checker:
         code = strip(path.read_text())
         inside = path.relative_to(home).parts
         self.conventions(path, code, Path(*inside[1:]).with_suffix("").as_posix())
-        for match in IMPORT.finditer(code):
-            self.foreign_import(name, path, code.count("\n", 0, match.start(1)) + 1, match[1])
+        for line, module, _, _ in imports(code):
+            self.foreign_import(name, path, line, module)
         for match in re.finditer(r"@external\b", code):
             self.report(path, code.count("\n", 0, match.start()) + 1, "@external belongs to the ffi package")
 

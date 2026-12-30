@@ -6,7 +6,6 @@ import memory/database
 import memory/database/sql
 import memory/index_store/postgres as index_store
 import memory/ports.{type Engine}
-import memory/rebuild_index/handler
 import memory/word_engine
 import pog
 
@@ -122,26 +121,67 @@ fn all(ids: Subject(String)) -> List(String) {
   }
 }
 
-/// The lease ran out just before the last step, and somebody else has begun.
+/// The lease ran out during `clear`: only its new holder can start filling.
+pub fn a_rebuild_cannot_fill_an_index_after_it_lost_the_lease_test() -> Nil {
+  use conn <- database.with_db
+  let ann = database.someone(conn)
+  let id = database.added(conn, ann, "text")
+  let engine = word_engine.start("words")
+  let newer = ports.Engine(..engine, clear: fn() { Error(down) })
+  let overtaken =
+    ports.Engine(..engine, clear: fn() {
+      let assert Ok(_) = sql.expire_lease(conn)
+      assert memory.rebuild_index(conn, newer)
+        == Error(memory.TryAgain("engine words: status 500"))
+      engine.clear()
+    })
+  assert memory.rebuild_index(conn, overtaken) == Ok(None)
+  assert found(conn, engine, ann) == Error(memory.IndexNotReady)
+  // The new holder failed to clear, so the next pass must clear before filling.
+  assert memory.update_index(conn, newer)
+    == Error(memory.TryAgain("engine words: status 500"))
+  assert memory.update_index(conn, engine) == Ok(memory.Updated([]))
+  assert found(conn, engine, ann) == Ok([id])
+}
+
+/// A newer build has begun filling under its own lease but is incomplete.
 pub fn only_the_holder_of_the_lease_finishes_a_build_test() -> Nil {
   use conn <- database.with_db
-  let _ = database.added(conn, database.someone(conn), "text")
-  let store = index_store.store(conn)
-  let overtaken =
-    ports.IndexStore(..store, finish: fn(lease, engine) {
-      let assert Ok(_) = sql.expire_lease(conn)
-      let assert Ok(Some(other)) = store.take()
-      assert store.start(other, engine) == Ok(ports.Held)
-      assert store.fill(lease, engine) == Ok(ports.Lost)
-      assert store.fill(other, engine) == Ok(ports.Held)
-      let answer = store.finish(lease, engine)
-      assert store.release(other) == Ok(Nil)
-      answer
-    })
+  let ann = database.someone(conn)
+  let id = database.added(conn, ann, "text")
   let engine = word_engine.start("words")
-  assert handler.handle(overtaken, engine) == Ok(None)
-  assert found(conn, engine, database.someone(conn))
-    == Error(memory.IndexNotReady)
+  let newer = word_engine.failing_after(engine, 0, down)
+  let overtaken =
+    word_engine.during_first_put(engine, fn() {
+      let assert Ok(_) = sql.expire_lease(conn)
+      assert memory.rebuild_index(conn, newer)
+        == Error(memory.TryAgain("engine words: status 500"))
+      Nil
+    })
+  assert memory.rebuild_index(conn, overtaken) == Ok(None)
+  assert found(conn, engine, ann) == Error(memory.IndexNotReady)
+  let resuming =
+    ports.Engine(..engine, clear: fn() {
+      panic as "the newer build was discarded"
+    })
+  assert memory.update_index(conn, resuming) == Ok(memory.Updated([]))
+  assert found(conn, engine, ann) == Ok([id])
+}
+
+/// Both writes require the holder, even when the old build used the same engine.
+pub fn index_build_writes_reject_a_stale_holder_test() -> Nil {
+  use conn <- database.with_db
+  let ann = database.someone(conn)
+  let engine = word_engine.start("words")
+  let assert Ok(Some(old)) = index_store.take(conn)
+  let assert Ok(_) = sql.expire_lease(conn)
+  let assert Ok(Some(current)) = index_store.take(conn)
+  assert index_store.start(conn, current, engine.name) == Ok(ports.Held)
+  assert index_store.fill(conn, old, engine.name) == Ok(ports.Lost)
+  assert index_store.fill(conn, current, engine.name) == Ok(ports.Held)
+  assert index_store.finish(conn, old, engine.name) == Ok(None)
+  assert found(conn, engine, ann) == Error(memory.IndexNotReady)
+  assert index_store.release(conn, current) == Ok(Nil)
   assert memory.update_index(conn, engine) == Ok(memory.Updated([]))
 }
 

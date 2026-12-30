@@ -2,8 +2,8 @@
 //// tests pass a fake, the application passes an adapter.
 
 import gleam/option.{type Option}
-import mcp_hub/catalog.{type Audience, type Entry, type Mode, type Switch}
-import mcp_hub/domain
+import mcp_hub/catalog.{type Entry, type Mode, type Switch}
+import mcp_hub/database.{type Database}
 import mcp_hub/vault.{type Owner, type Sealed, type Vault}
 
 /// Why the store did not do a step.
@@ -25,16 +25,6 @@ pub type Read {
   /// No document under this name.
   Unknown
   Read(name: String, sha256: String, content: String)
-}
-
-/// `add` gets name, digest and body, `read` the name and the turn, which is
-/// then recorded as a reader.
-pub type DocumentStore {
-  DocumentStore(
-    add: fn(String, String, String) -> Result(domain.Stored, StoreError),
-    read: fn(String, String) -> Result(Read, StoreError),
-    documents_read_by: fn(String) -> Result(List(Document), StoreError),
-  )
 }
 
 /// Why nobody can say who makes a call.
@@ -96,26 +86,19 @@ pub type Switched {
 /// The servers of the installation and their published texts.
 pub type Catalog {
   Catalog(
+    /// Where live publications and switches take effect.
+    database: Database,
     /// Every server that is switched on, by name.
     entries: fn() -> Result(List(Entry), StoreError),
     /// The text in use, or nothing when none was published.
     body: fn(Entry) -> Result(Option(String), StoreError),
     /// Every server of this scope, also those that are switched off.
     all: fn(String) -> Result(List(#(Entry, Switch)), StoreError),
-    /// The text and, unless `None`, who may use the server, in one step. Who did
-    /// it comes last.
-    publish: fn(Entry, String, Option(Audience), String) ->
-      Result(Published, PublishError),
-    /// Who did it comes last.
-    switch: fn(Entry, Switch, String) -> Result(Switched, StoreError),
     /// Whether this tool of a server, named last, is there for whoever asks.
     offers: fn(String, String) -> Bool,
     /// What a call of each tool needs now, read once for a server. It gets
     /// `server/tool` and the mode in the text.
     modes: fn() -> Result(fn(String, Mode) -> Mode, StoreError),
-    /// For a restored database: a server may have been switched off since the
-    /// backup. How many were on. The installation did it.
-    switch_all_off: fn() -> Result(Int, StoreError),
   )
 }
 
@@ -149,6 +132,7 @@ pub type Age {
 /// The encrypted keys of servers: one for everybody, and one for each person.
 pub type Keys {
   Keys(
+    database: Database,
     /// Opens and closes them.
     vault: Vault,
     /// Sends a form to the token endpoint of a provider, once, and gives the body
@@ -173,8 +157,6 @@ pub type Keys {
     renew: fn(Sealed, Sealed, Option(Int)) -> Result(Bool, StoreError),
     /// Forgets this key of a person, which the provider does not take any more.
     drop: fn(Sealed) -> Result(Nil, StoreError),
-    /// The shared one, of a server of this scope. Who did it comes last.
-    forget: fn(Entry, String) -> Result(KeyRemoval, StoreError),
   )
 }
 

@@ -1,7 +1,6 @@
 //// Slice: an exchange that another platform had, a message and its answer. It
 //// gets a turn that is done, so that no engine ever works on it.
 
-import gleam/result
 import gleam/time/timestamp.{type Timestamp}
 import sessions/domain
 
@@ -21,26 +20,13 @@ pub type Command {
   )
 }
 
-/// Why nothing was written.
-pub type Stop(error) {
-  Invalid(domain.Invalid)
-  Failed(error)
-}
-
 /// The rules of an answer are those of a turn that runs here. The rules of the
 /// message are checked where it is accepted.
-pub fn handle(
-  write: fn(Command) -> Result(written, error),
-  command: Command,
-) -> Result(written, Stop(error)) {
-  use _ <- result.try(
-    domain.complete(
-      turn_id: prefix <> command.id,
-      claim_number: 1,
-      answer: command.answer,
-      private_draft: "",
-    )
-    |> result.map_error(Invalid),
+pub fn validate(command: Command) -> Result(domain.Complete, domain.Invalid) {
+  domain.complete(
+    turn_id: prefix <> command.id,
+    claim_number: 1,
+    answer: command.answer,
+    private_draft: "",
   )
-  write(command) |> result.map_error(Failed)
 }

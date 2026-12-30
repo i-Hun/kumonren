@@ -1,7 +1,7 @@
 //// Slice: read the tasks of one board.
 
 import gleam/result
-import pog.{type Connection}
+import pog.{type Connection} as _
 import tasks/checks
 import tasks/domain
 import tasks/failure

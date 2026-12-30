@@ -70,6 +70,48 @@ pub fn a_batch_round_trips_without_changing_the_normal_history_test() -> Nil {
     == Ok([Batch(metadata, [system, user]), Batch("stop", [reply])])
   assert history.read_history(store, turn_id:)
     == Ok([Recorded(1, system), Recorded(2, user), Recorded(3, reply)])
+  assert history.read_reported(database, turn_id)
+    == Ok([
+      #(Recorded(1, system), Some(metadata)),
+      #(Recorded(2, user), Some(metadata)),
+      #(Recorded(3, reply), Some("stop")),
+    ])
+}
+
+pub fn transaction_reads_see_uncommitted_batch_events_test() -> Nil {
+  use store, database <- support.with_store
+  let turn_id = support.fresh_turn()
+  let call = ToolCall("a", "read", "{}")
+  let reply = Said(ModelReply("", "", [call]))
+  let started = CallStarted("a")
+  assert storage.transaction(
+      database,
+      on_failure: fn(_) { history.TryAgain },
+      run: fn(transaction) {
+        assert history.record_batch(
+            transaction,
+            turn_id:,
+            request_key: "k",
+            events: [reply, started],
+            replay: Some("replay"),
+          )
+          == Ok(history.Written)
+        assert history.has_batch(transaction, turn_id, "k") == Ok(True)
+        assert history.read_history(history.postgres(transaction), turn_id:)
+          == Ok([Recorded(1, reply), Recorded(2, started)])
+        assert history.read_reported(transaction, turn_id)
+          == Ok([
+            #(Recorded(1, reply), Some("replay")),
+            #(Recorded(2, started), Some("replay")),
+          ])
+        let assert Ok([#(running, _)]) =
+          history.started_tools(transaction, turn_id)
+        assert running == call
+        Error(history.CallsOpen)
+      },
+    )
+    == Error(history.CallsOpen)
+  assert history.read_history(store, turn_id:) == Ok([])
 }
 
 pub fn a_call_and_its_result_keep_separate_boundaries_test() -> Nil {

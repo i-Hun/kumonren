@@ -8,9 +8,9 @@ import gleam/option.{None, Some}
 import gleam/string
 import people
 import people/action_log
-import people/ports
 import people/test_database
 import people/test_database/sql
+import people_background as away
 import pog
 
 const approval = people.ApprovedOnly(first_administrator: None)
@@ -181,10 +181,9 @@ pub fn whoever_waits_gets_no_grant_and_starts_nothing_test() -> Nil {
   assert test_database.sign_in_at(store, provider, approval)
     == Error(people.AwaitingApproval)
   let id = only(store, subject).person.id
-  let background = people.background(store, Some(provider))
-  assert background.may_start(id) == Error(people.PersonDisabled)
-  assert background.may_go_on(id) == Ok(False)
+  assert away.may_start(store, Some(provider), id)
+    == Error(people.PersonDisabled)
+  assert away.may_go_on(store, Some(provider), id) == Ok(False)
   assert test_database.give(store, provider, id) == Error(people.PersonDisabled)
-  assert store.grants.give(id, <<"sealed":utf8>>) == Ok(ports.GrantBarred)
-  assert background.grant(id) == Ok(people.Absent)
+  assert away.grant(store, id) == Ok(people.Absent)
 }

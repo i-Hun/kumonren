@@ -1,26 +1,96 @@
-//// Behaviour of the slice with a fake store. No database needed.
-
+import gleam/erlang/process
+import gleam/list
 import gleam/option.{None}
-import history/domain.{Compacted, ResultRemoved, Said, ToolResult, User}
-import history/ports
-import history/read_history/handler
+import gleam/result
+import history
+import history/record_event/sql
 import history/support
+import pog
+import storage
 
-pub fn every_event_is_returned_as_it_was_test() -> Nil {
-  let events =
-    support.numbered([
-      Said(User("task")),
-      support.reply(["a"]),
-      Said(ToolResult("a", "content", None)),
-      Compacted(ResultRemoved(3)),
-    ])
-  assert handler.handle(support.holding(events), "turn") == Ok(events)
+pub fn each_turn_read_refuses_an_invalid_id_test() -> Nil {
+  use store, database <- support.with_store
+  assert history.read_history(store, turn_id: "a b")
+    == Error(history.InvalidTurnId)
+  assert history.read_reported(database, "a b") == Error(history.InvalidTurnId)
 }
 
-pub fn refusals_are_typed_test() -> Nil {
-  let handle = fn(error) { handler.handle(support.failing(error), "turn") }
-  assert handle(ports.StoreUnavailable) == Error(handler.TryAgain)
-  assert handle(ports.StoreDefect("x")) == Error(handler.Failed("x"))
-  assert handler.handle(support.holding([]), "a b")
-    == Error(handler.Rejected(domain.InvalidTurnId))
+pub fn an_unreadable_row_is_a_defect_not_empty_history_test() -> Nil {
+  use store, database <- support.with_store
+  let turn_id = support.fresh_turn()
+  let assert Ok(_) = sql.lock_turn(database, turn_id)
+  let assert Ok(_) =
+    sql.insert_event(database, turn_id, 1, "bad", "tool_result", "{}")
+  let failure = history.Failed("event 1 cannot be read as tool_result")
+  assert history.read_history(store, turn_id:) == Error(failure)
+  assert history.read_result(store, turn_id:, result: 1, offset: 0, bytes: 4)
+    == Error(failure)
+  assert prepare(store, turn_id) == Error(failure)
+  assert history.record_event(
+      store,
+      turn_id:,
+      request_key: "bad",
+      event: history.Said(history.User("new")),
+    )
+    == Error(history.Failed("cannot read stored event"))
+}
+
+pub fn postgres_unavailability_stays_retriable_test() -> Nil {
+  let name = process.new_name("history_offline_test")
+  let assert Ok(config) =
+    storage.fail_fast_pool(name, "postgres://nobody@127.0.0.1:1/none", 1)
+  let assert Ok(pool) = pog.start(config)
+  let store = history.postgres(pool.data)
+  let turn_id = "turn"
+  let jobs = [
+    fn() { history.read_history(store, turn_id:) |> result.replace(Nil) },
+    fn() { prepare(store, turn_id) |> result.replace(Nil) },
+    fn() {
+      history.read_result(store, turn_id:, result: 1, offset: 0, bytes: 4)
+      |> result.replace(Nil)
+    },
+    fn() {
+      history.record_event(
+        store,
+        turn_id:,
+        request_key: "new",
+        event: history.Said(history.User("new")),
+      )
+      |> result.replace(Nil)
+    },
+    fn() {
+      history.add_text_part(pool.data, turn_id:, text: "part")
+      |> result.replace(Nil)
+    },
+    fn() {
+      history.text_parts(store, turn_id:, from: 1, to: 1) |> result.replace(Nil)
+    },
+  ]
+  let inbox = process.new_subject()
+  list.each(jobs, fn(job) { process.spawn(fn() { process.send(inbox, job()) }) })
+  list.each(jobs, fn(_) {
+    assert process.receive(inbox, within: 3000) == Ok(Error(history.TryAgain))
+  })
+  process.send_exit(pool.pid)
+}
+
+fn prepare(
+  store: history.HistoryStore,
+  turn_id: String,
+) -> Result(history.Context, history.Refusal) {
+  history.prepare_context(
+    store,
+    turn_id:,
+    summary: None,
+    said: [],
+    exchanges: [],
+    input_tokens: 1000,
+    full_tokens: 1000,
+    result_bytes: 1000,
+    image_tokens: 0,
+    density: None,
+    summary_input: None,
+    force: False,
+    compact: None,
+  )
 }

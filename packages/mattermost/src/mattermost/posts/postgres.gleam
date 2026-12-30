@@ -37,17 +37,22 @@ pub fn handled(
 /// is.
 pub fn accepted(
   database: pog.Connection,
-  post: Message,
+  post_id: String,
+  channel_id: String,
+  user_id: String,
+  person_id: String,
+  session_id: String,
+  sequence: Int,
 ) -> Result(Nil, Failure) {
   shared.query(
     storage.write(database, sql.add_message(
       _,
-      post.post_id,
-      post.channel_id,
-      post.user_id,
-      post.person_id,
-      post.session_id,
-      post.sequence,
+      post_id,
+      channel_id,
+      user_id,
+      person_id,
+      session_id,
+      sequence,
     )),
   )
   |> result.replace(Nil)

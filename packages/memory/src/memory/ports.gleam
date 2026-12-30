@@ -1,6 +1,4 @@
-//// What this module needs from the outside. A port is a record of functions;
-//// tests pass a fake, the application passes an adapter. Every function checks
-//// the access of the person against what is stored at the time of the call.
+//// The search engine port and the types exchanged with memory's adapters.
 
 import gleam/option.{type Option}
 import memory/domain
@@ -28,23 +26,6 @@ pub type NewShare {
 /// The id of the copy that the team has now.
 pub type Copy {
   Copy(record_id: String, step: domain.Step)
-}
-
-/// The person comes first in every call: the store checks their access itself.
-pub type Store {
-  Store(
-    /// Person, id, text and the turn in which their agent wrote it, if it did.
-    add: fn(String, String, String, Option(String)) ->
-      Result(domain.Step, StoreError),
-    /// The person.
-    list_own: fn(String) -> Result(List(domain.Record), StoreError),
-    /// Person and team.
-    list_team: fn(String, String) -> Result(List(domain.Record), StoreError),
-    /// The record and its new text.
-    correct: fn(Named, String) -> Result(Nil, StoreError),
-    delete: fn(Named) -> Result(Nil, StoreError),
-    share: fn(NewShare) -> Result(Copy, StoreError),
-  )
 }
 
 /// One record as an engine keeps it. `scope` is `person/ID` or `team/NAME`.
@@ -102,24 +83,6 @@ pub type IndexState {
   IndexState(engine: Option(String), stage: domain.Stage)
 }
 
-/// What a search reads beside the engine.
-pub type SearchStore {
-  SearchStore(
-    /// The scopes that the person may search at this moment.
-    scopes: fn(String, domain.Where) -> Result(List(String), StoreError),
-    state: fn() -> Result(IndexState, StoreError),
-    /// Of these ids the records that the person may see at this moment, in any
-    /// order.
-    read: fn(String, domain.Where, List(String)) ->
-      Result(List(domain.Record), StoreError),
-    /// At most so many of the records that the person may see at this moment:
-    /// those that share a word with the question, the best first, and with
-    /// `True` then the last changed others.
-    by_words: fn(String, domain.Where, String, Bool, Int) ->
-      Result(List(domain.Record), StoreError),
-  )
-}
-
 /// The right to work on the index, for one holder at a time.
 pub type Lease {
   Lease(holder: String, state: IndexState)
@@ -136,29 +99,4 @@ pub type Hold {
 /// gone.
 pub type Change {
   Change(record_id: String, version: Int, document: Option(Document))
-}
-
-/// What keeps the state of the index and the list of changes.
-pub type IndexStore {
-  IndexStore(
-    /// `None`: somebody else has the lease.
-    take: fn() -> Result(Option(Lease), StoreError),
-    renew: fn(Lease) -> Result(Hold, StoreError),
-    release: fn(Lease) -> Result(Nil, StoreError),
-    /// Gives the index to the engine with this name, `Empty`.
-    start: fn(Lease, String) -> Result(Hold, StoreError),
-    /// From `Empty` to `Filling`: marks every record as changed.
-    fill: fn(Lease, String) -> Result(Hold, StoreError),
-    /// At most so many changes that were not refused: first those of deleted
-    /// records, then the oldest.
-    changes: fn(Int) -> Result(List(Change), StoreError),
-    /// Forgets these changes, but not a newer change of the same record.
-    done: fn(List(Change)) -> Result(Nil, StoreError),
-    /// The engine will never take this change. A newer one of the same record is
-    /// not meant.
-    refuse: fn(Change) -> Result(Nil, StoreError),
-    /// From `Filling` to `Ready`: counts the records. `None`: the lease was lost,
-    /// or the index does not belong to this engine any more.
-    finish: fn(Lease, String) -> Result(Option(Int), StoreError),
-  )
 }

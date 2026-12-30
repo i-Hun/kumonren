@@ -88,6 +88,33 @@ pub fn a_silent_provider_keeps_the_session_for_later_test() -> Nil {
   Nil
 }
 
+pub fn a_refresh_that_never_completes_gives_waiters_try_again_test() -> Nil {
+  use database <- test_database.with_db
+  let store = people.postgres(database)
+  let subject = test_database.fresh()
+  let asked = process.new_subject()
+  let provider =
+    test_database.provider(asked, subject, fn() {
+      Ok(test_database.word(subject))
+    })
+  let assert Ok(people.SignedIn(cookie:, ..)) =
+    test_database.sign_in(store, provider)
+  test_database.age(database, cookie, 1000.0, 0.0, 901.0)
+  // The in-flight request has claimed this session and won't clear its marker.
+  let assert Ok(returned) =
+    sql.keep_asking(database, test_database.digest(cookie), 0.0)
+  assert returned.count == 1
+
+  assert people.resume_session(
+      store,
+      Some(provider),
+      cookie:,
+      unattended: False,
+    )
+    == Error(people.TryAgain("another request asks the provider"))
+  assert process.receive(asked, 0) == Error(Nil)
+}
+
 pub fn a_request_that_died_leaves_the_question_to_the_next_test() -> Nil {
   use database <- test_database.with_db
   let store = people.postgres(database)
@@ -100,10 +127,10 @@ pub fn a_request_that_died_leaves_the_question_to_the_next_test() -> Nil {
     test_database.sign_in(store, provider)
   let digest = test_database.digest(cookie)
   test_database.age(database, cookie, 1000.0, 0.0, 901.0)
-  let assert Ok(_) = sql.keep_asking(database, digest, 5.0)
-  assert store.ask_provider(digest) == Ok(ports.AnotherRequest)
   let assert Ok(_) = sql.keep_asking(database, digest, 31.0)
-  assert store.ask_provider(digest) == Ok(ports.ThisRequest)
+  let assert Ok(visit) =
+    people.resume_session(store, Some(provider), cookie:, unattended: False)
+  assert visit.person.subject == subject
 }
 
 pub fn a_disabled_person_is_out_at_once_test() -> Nil {

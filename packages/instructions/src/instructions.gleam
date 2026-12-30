@@ -42,17 +42,14 @@ pub fn write(
   text text: String,
   seen seen: Int,
 ) -> Result(Nil, Refusal) {
-  write_handler.handle(
-    write_postgres.store(database),
-    write_handler.Command(person:, text:, seen:),
-  )
+  write_handler.handle(database, write_handler.Command(person:, text:, seen:))
   |> result.map_error(fn(refusal) {
     case refusal {
       write_handler.TooLong -> TooLong
       write_handler.NotText -> NotText
       write_handler.Changed -> Changed
-      write_handler.NotStored(write_handler.Unavailable) -> Unavailable
-      write_handler.NotStored(write_handler.Broken(detail)) -> Failed(detail)
+      write_handler.NotStored(write_postgres.Unavailable) -> Unavailable
+      write_handler.NotStored(write_postgres.Broken(detail)) -> Failed(detail)
     }
   })
 }

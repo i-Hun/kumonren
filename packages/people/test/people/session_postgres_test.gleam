@@ -5,8 +5,10 @@ import gleam/string
 import people
 import people/ports
 import people/secret
+import people/store/sql as sessions_sql
 import people/test_database
 import people/test_database/sql
+import pog
 
 pub fn one_person_keeps_one_id_test() -> Nil {
   use database <- test_database.with_db
@@ -53,13 +55,43 @@ pub fn first_sign_ins_at_the_same_time_make_one_person_test() -> Nil {
 pub fn a_sign_in_comes_back_once_test() -> Nil {
   use database <- test_database.with_db
   let store = people.postgres(database)
-  let id = secret.digest(secret.new())
-  let answers =
-    test_database.at_once(list.repeat(fn() { store.use_attempt(id) }, 5))
-  assert list.count(answers, fn(answer) { answer == Ok(ports.FirstReturn) })
-    == 1
-  assert list.count(answers, fn(answer) { answer == Ok(ports.RepeatedReturn) })
+  let exchanged = process.new_subject()
+  let subject = test_database.fresh()
+  let provider =
+    people.custom_provider(
+      issuer: test_database.issuer,
+      fresh_seconds: 300,
+      grant_secret: test_database.grant_secret,
+      sign_in_url: fn(_) { Ok(test_database.issuer) },
+      grant_url: fn(_, _) { Ok(test_database.issuer) },
+      exchange: fn(code, _) {
+        process.send(exchanged, code)
+        Ok(people.Confirmed(subject:, name: "Ada", refresh_token: None))
+      },
+      refresh: fn(_, _) { panic as "unexpected refresh" },
+    )
+  let attempt = people.new_attempt()
+  let state = people.attempt_state(attempt)
+  let sign_in = fn() {
+    people.sign_in_company(
+      store,
+      provider,
+      door: people.Everybody(None),
+      attempt:,
+      state:,
+      code: "code",
+    )
+  }
+  let answers = test_database.at_once(list.repeat(sign_in, 5))
+  assert list.count(answers, fn(answer) {
+      answer == Error(people.AttemptRefused)
+    })
     == 4
+  let assert [Ok(signed_in)] =
+    list.filter(answers, fn(answer) { answer != Error(people.AttemptRefused) })
+  assert signed_in.person.subject == subject
+  assert process.receive(exchanged, 0) == Ok("code")
+  assert process.receive(exchanged, 0) == Error(Nil)
 }
 
 pub fn a_copy_of_the_table_opens_nothing_test() -> Nil {
@@ -75,6 +107,12 @@ pub fn a_copy_of_the_table_opens_nothing_test() -> Nil {
     people.resume_session(store, Some(provider), cookie:, unattended: False)
   assert visit.person == person
   let digest = test_database.digest(cookie)
+  let assert Ok(pog.Returned(rows: [session], ..)) =
+    sessions_sql.read_session(database, digest)
+  let assert Some(sealed) = session.refresh_token
+  let assert Ok(key) = secret.from_text(cookie)
+  assert secret.unseal(key, sealed) == Ok("refresh-token")
+  assert secret.unseal(secret.new(), sealed) == Error(secret.NotOpened)
   let assert Ok(returned) = sql.read_row(database, digest)
   let assert [row] = returned.rows
   assert !string.contains(row.content, cookie)
@@ -118,8 +156,8 @@ pub fn a_request_keeps_an_idle_session_test() -> Nil {
   test_database.age(database, cookie, 5000.0, 1700.0, 5000.0)
   let assert Ok(_) =
     people.resume_session(store, None, cookie:, unattended: False)
-  let assert Ok(Some(session)) =
-    store.read_session(test_database.digest(cookie))
+  let assert Ok(pog.Returned(rows: [session], ..)) =
+    sessions_sql.read_session(database, test_database.digest(cookie))
   assert session.idle < 60
 }
 
@@ -141,8 +179,8 @@ pub fn an_unattended_request_leaves_the_session_idle_test() -> Nil {
   use confirmed <- list.each([0.0, 1000.0])
   test_database.age(database, cookie, 5000.0, 1700.0, confirmed)
   let assert Ok(_) = resume()
-  let assert Ok(Some(session)) =
-    store.read_session(test_database.digest(cookie))
+  let assert Ok(pog.Returned(rows: [session], ..)) =
+    sessions_sql.read_session(database, test_database.digest(cookie))
   assert session.idle >= 1700
   assert session.unconfirmed < 900
 }
@@ -172,5 +210,7 @@ pub fn a_new_sign_in_clears_sessions_that_are_over_test() -> Nil {
   let assert Ok(old) = people.sign_in_local(store)
   test_database.age(database, old.cookie, 0.0, 1900.0, 0.0)
   let assert Ok(_) = people.sign_in_local(store)
-  assert store.read_session(test_database.digest(old.cookie)) == Ok(None)
+  let assert Ok(returned) =
+    sql.read_row(database, test_database.digest(old.cookie))
+  assert returned.rows == []
 }

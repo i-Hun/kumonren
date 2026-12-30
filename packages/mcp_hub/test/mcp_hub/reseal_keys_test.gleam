@@ -1,89 +1,173 @@
-//// A new secret for the vault, with a fake store.
+//// A new secret for the vault, on a real PostgreSQL.
 
+import envoy
 import gleam/erlang/process
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/string
+import mcp_hub
 import mcp_hub/catalog.{Entry, Everybody}
+import mcp_hub/catalog_support
 import mcp_hub/ports
-import mcp_hub/reseal_keys/handler.{Left, Report, Stored}
+import mcp_hub/reseal_keys/postgres
+import mcp_hub/rotation
 import mcp_hub/sign_in
+import mcp_hub/support
 import mcp_hub/vault
+import mcp_vault
+import pog
+import storage
 
-fn vault_of(letter: String) -> vault.Vault {
-  let assert Ok(vault) = vault.vault(string.repeat(letter, 32))
-  vault
+const url = "https://crm.example/mcp"
+
+/// Keys of earlier tests stay in the database, under other secrets. A secret of
+/// its own keeps them out of what a run here seals again.
+fn secret() -> #(String, mcp_hub.Vault) {
+  let text = support.fresh_name() <> string.repeat("s", 32)
+  let assert Ok(vault) = mcp_hub.vault(text)
+  #(text, vault)
 }
 
-fn under(vault: vault.Vault, server: String) -> handler.Stored {
+fn publish(database: pog.Connection, text: String) -> String {
+  let name = support.fresh_name()
+  let assert Ok(_) =
+    mcp_hub.publish_server(
+      mcp_hub.catalog(database),
+      "installation",
+      name,
+      text,
+      person: "ada",
+    )
+  name
+}
+
+fn keep(
+  keys: mcp_hub.Keys,
+  server: String,
+  owner: vault.Owner,
+  value: String,
+  seconds: Option(Int),
+) -> vault.Sealed {
   let assert Ok(sealed) =
-    vault.seal(
-      vault,
-      server,
-      vault.Everybody,
-      vault.personal_header,
-      "https://crm.example/mcp",
-      "value",
-    )
-  Stored(
-    sealed,
-    Entry(name: server, scope: "installation", audience: Everybody),
-  )
+    vault.seal(keys.vault, server, owner, vault.personal_header, url, value)
+  let entry = Entry(name: server, scope: "installation", audience: Everybody)
+  let assert Ok(Nil) = keys.keep(sealed, seconds, entry, "ada")
+  sealed
 }
 
-fn store(
-  found: List(handler.Stored),
-  replace: Result(Bool, ports.StoreError),
-) -> handler.Store {
-  handler.Store(all: fn() { Ok(found) }, replace: fn(_, _) { replace })
+fn stored(
+  keys: mcp_hub.Keys,
+  server: String,
+  owner: vault.Owner,
+) -> vault.Sealed {
+  let assert Ok(Some(sealed)) = keys.find(server, owner)
+  sealed
 }
 
-fn same(token: String) -> String {
-  token
+/// What is left of these servers: server, person, whether another run takes it.
+fn left(
+  report: rotation.Report,
+  servers: List(String),
+) -> List(#(String, Option(String), Bool)) {
+  report.left
+  |> list.filter(fn(left) { list.contains(servers, left.server) })
+  |> list.map(fn(left) { #(left.server, left.owner, left.busy) })
 }
 
-fn both() -> vault.Vault {
-  let assert Ok(both) = vault.accepting(vault_of("n"), string.repeat("o", 32))
-  both
+pub fn a_run_seals_everything_again_and_may_be_repeated_test() -> Nil {
+  use _, database <- support.with_store
+  let #(old_text, old) = secret()
+  let #(_, new) = secret()
+  let assert Ok(both) = mcp_vault.accept_previous_secret(new, old_text)
+  let shared = publish(database, catalog_support.crm)
+  let personal =
+    publish(database, catalog_support.personal(catalog_support.crm))
+  let ada = vault.Person(support.fresh_name())
+  let before = mcp_hub.keys(database, old, mcp_hub.ask_provider)
+  keep(before, shared, vault.Everybody, "one", None)
+  keep(before, personal, ada, "two", None)
+  // While both are accepted, a key of either secret opens.
+  let during = mcp_hub.keys(database, both, mcp_hub.ask_provider)
+  assert vault.open(both, stored(during, shared, vault.Everybody)) == Ok("one")
+  // An interrupted run leaves some keys done: this one already is.
+  let other = publish(database, catalog_support.crm)
+  let current = keep(during, other, vault.Everybody, "three", None)
+
+  let assert Ok(report) = rotation.reseal(database, both, fn(token) { token })
+  assert report.resealed == 2
+  assert left(report, [shared, personal, other]) == []
+  // The previous secret is gone, and every key opens.
+  assert vault.open(new, stored(during, shared, vault.Everybody)) == Ok("one")
+  assert vault.open(new, stored(during, personal, ada)) == Ok("two")
+  assert vault.open(new, stored(during, other, vault.Everybody)) == Ok("three")
+  assert stored(during, other, vault.Everybody) == current
+  assert vault.open(old, stored(during, shared, vault.Everybody))
+    == Error(vault.NotOpened)
+  let assert Ok(again) = rotation.reseal(database, both, fn(token) { token })
+  assert again.resealed == 0
 }
 
-pub fn a_key_that_is_current_is_left_alone_test() -> Nil {
-  let found = [under(vault_of("n"), "crm")]
-  let fails = store(found, Error(ports.StoreUnavailable))
-  assert handler.handle(fails, both(), same)
-    == Ok(Report(resealed: 0, left: []))
-}
+pub fn a_run_says_what_is_left_test() -> Nil {
+  use _, database <- support.with_store
+  let #(old_text, old) = secret()
+  let #(_, new) = secret()
+  let #(_, lost) = secret()
+  let assert Ok(both) = mcp_vault.accept_previous_secret(new, old_text)
+  let server = publish(database, catalog_support.personal(catalog_support.crm))
+  let busy = support.fresh_name()
+  let gone = support.fresh_name()
+  let before = mcp_hub.keys(database, old, mcp_hub.ask_provider)
+  // A call is asking the provider for the next key of this person.
+  let renewed = keep(before, server, vault.Person(busy), "one", Some(60))
+  assert before.age(renewed) == Ok(ports.Old)
+  mcp_hub.keys(database, lost, mcp_hub.ask_provider)
+  |> keep(server, vault.Person(gone), "two", None)
 
-pub fn a_key_that_changed_under_the_run_is_left_for_the_next_test() -> Nil {
-  let found = [under(vault_of("o"), "crm"), under(vault_of("x"), "erp")]
-  let assert Ok(report) = handler.handle(store(found, Ok(False)), both(), same)
+  let assert Ok(report) = rotation.reseal(database, both, fn(token) { token })
   assert report.resealed == 0
-  assert list.contains(report.left, Left("crm", None, True))
-  assert list.contains(report.left, Left("erp", None, False))
-}
-
-pub fn a_replaced_key_is_counted_test() -> Nil {
-  let found = [under(vault_of("o"), "crm")]
-  let assert Ok(report) = handler.handle(store(found, Ok(True)), both(), same)
+  let found = left(report, [server])
+  assert list.length(found) == 2
+  assert list.contains(found, #(server, Some(busy), True))
+  assert list.contains(found, #(server, Some(gone), False))
+  // The call that was renewing still finds the key that it has read.
+  assert before.renew(renewed, renewed, None) == Ok(True)
+  let assert Ok(report) = rotation.reseal(database, both, fn(token) { token })
   assert report.resealed == 1
-  // The fake keeps what it had, so the second read still finds it.
-  assert report.left == [Left("crm", None, True)]
+  assert left(report, [server]) == [#(server, Some(gone), False)]
 }
 
-pub fn a_store_that_fails_stops_the_run_test() -> Nil {
-  let failed = Error(handler.Failed(ports.StoreUnavailable))
-  let unread =
-    handler.Store(
-      all: fn() { Error(ports.StoreUnavailable) },
-      replace: fn(_, _) { Ok(True) },
-    )
-  assert handler.handle(unread, both(), same) == failed
-  let found = [under(vault_of("o"), "crm")]
-  let unwritten = store(found, Error(ports.StoreUnavailable))
-  assert handler.handle(unwritten, both(), same) == failed
+/// A run reads a key and writes later. What was given in between stays.
+pub fn a_key_replaced_during_a_run_stays_test() -> Nil {
+  use _, database <- support.with_store
+  let #(_, vault) = secret()
+  let shared = publish(database, catalog_support.crm)
+  let personal =
+    publish(database, catalog_support.personal(catalog_support.crm))
+  let ada = vault.Person(support.fresh_name())
+  let keys = mcp_hub.keys(database, vault, mcp_hub.ask_provider)
+  [#(shared, vault.Everybody), #(personal, ada)]
+  |> list.each(fn(owned) {
+    let #(server, owner) = owned
+    let read = keep(keys, server, owner, "read", None)
+    let given = keep(keys, server, owner, "given", None)
+    let stale =
+      postgres.Stored(
+        read,
+        Entry(name: server, scope: "installation", audience: Everybody),
+      )
+    assert postgres.replace(database, stale, read) == Ok(False)
+    assert stored(keys, server, owner) == given
+  })
 }
 
 pub fn the_tokens_of_a_sign_in_are_sealed_again_too_test() -> Nil {
+  use _, database <- support.with_store
+  let #(old_text, old) = secret()
+  let #(_, new) = secret()
+  let assert Ok(both) = mcp_vault.accept_previous_secret(new, old_text)
+  let server = publish(database, catalog_support.personal(catalog_support.crm))
+  let owner = vault.Person(support.fresh_name())
+  let keys = mcp_hub.keys(database, old, mcp_hub.ask_provider)
   let grant =
     sign_in.Grant(
       access: "access",
@@ -91,33 +175,135 @@ pub fn the_tokens_of_a_sign_in_are_sealed_again_too_test() -> Nil {
       token_endpoint: "https://hub.example/token",
       client_id: "hub",
     )
-  let assert Ok(sealed) =
-    vault.seal(
-      vault_of("o"),
-      "airflow",
-      vault.Person("ada"),
-      vault.personal_header,
-      "https://hub.example/mcp",
-      sign_in.grant_to_text(grant),
-    )
-  let found = [
-    Stored(
-      sealed,
-      Entry(name: "airflow", scope: "installation", audience: Everybody),
-    ),
-  ]
-  let written = process.new_subject()
-  let keeping =
-    handler.Store(all: fn() { Ok(found) }, replace: fn(_, next) {
-      process.send(written, next)
-      Ok(True)
-    })
-  let assert Ok(_) =
-    handler.handle(keeping, both(), fn(token) { "new " <> token })
-  let assert Ok(next) = process.receive(written, 0)
-  let assert Ok(text) = vault.open(vault_of("n"), next)
+  keep(keys, server, owner, sign_in.grant_to_text(grant), None)
+
+  let assert Ok(report) =
+    rotation.reseal(database, both, fn(token) { "new " <> token })
+  assert report.resealed == 1
+  assert left(report, [server]) == []
+  let assert Ok(text) = vault.open(new, stored(keys, server, owner))
   assert sign_in.grant_from_text(text)
     == Ok(
       sign_in.Grant(..grant, access: "new access", refresh: Some("new refresh")),
     )
+}
+
+pub fn the_final_read_finds_an_old_key_written_during_reseal_test() -> Nil {
+  use _, database <- support.with_store
+  let #(old_text, old) = secret()
+  let #(_, new) = secret()
+  let assert Ok(both) = mcp_vault.accept_previous_secret(new, old_text)
+  let signing_in =
+    publish(database, catalog_support.personal(catalog_support.crm))
+  let arriving = publish(database, catalog_support.crm)
+  let before = mcp_hub.keys(database, old, mcp_hub.ask_provider)
+  let grant =
+    sign_in.Grant(
+      access: "access",
+      refresh: None,
+      token_endpoint: "https://hub.example/token",
+      client_id: "hub",
+    )
+  keep(
+    before,
+    signing_in,
+    vault.Person(support.fresh_name()),
+    sign_in.grant_to_text(grant),
+    None,
+  )
+
+  let assert Ok(report) =
+    mcp_vault.reseal_keys(database, both, fn(token) {
+      // The initial scan has returned, but the final read has not happened.
+      keep(before, arriving, vault.Everybody, "arrived", None)
+      token
+    })
+  assert string.contains(report, "Sealed again: 1.")
+  assert string.contains(report, arriving <> ": in use, run again")
+}
+
+pub fn a_new_secret_of_the_hub_seals_the_place_again_test() -> Nil {
+  use _, database <- support.with_store
+  let #(old_text, old) = secret()
+  let #(_, new) = secret()
+  // The run does not ask the secret store: this vault has none.
+  let assert Ok(both) = mcp_vault.accept_previous_secret(new, old_text)
+  let server = publish(database, catalog_support.crm)
+  let keys = mcp_hub.keys(database, old, mcp_hub.ask_provider)
+  let reference = vault.stored_at("secret/data/mail#token")
+  keep(keys, server, vault.Everybody, reference, None)
+
+  let assert Ok(report) = rotation.reseal(database, both, fn(token) { token })
+  assert report.resealed == 1
+  assert vault.open(new, stored(keys, server, vault.Everybody)) == Ok(reference)
+}
+
+fn with_one_connection(run: fn(pog.Connection) -> Nil) -> Nil {
+  let assert Ok(url) = envoy.get("DATABASE_URL")
+  let assert Ok(config) =
+    storage.fail_fast_pool(process.new_name("reseal_pool"), url, 1)
+  let assert Ok(started) = pog.start(config)
+  run(started.data)
+  process.send_exit(started.pid)
+}
+
+pub fn being_unable_to_read_stops_the_run_test() -> Nil {
+  use database <- with_one_connection
+  let #(_, vault) = secret()
+  let assert Ok(refused) =
+    pog.transaction(database, fn(_) {
+      Ok(rotation.reseal(database, vault, fn(token) { token }))
+    })
+  assert refused == Error(rotation.Stopped("the database does not answer"))
+}
+
+/// Holds the only connection until the returned function releases it.
+fn hold(database: pog.Connection) -> fn() -> Nil {
+  let held = process.new_subject()
+  let ended = process.new_subject()
+  process.spawn(fn() {
+    let outcome =
+      pog.transaction(database, fn(_) {
+        let release = process.new_subject()
+        process.send(held, release)
+        let assert Ok(Nil) = process.receive(release, within: 2000)
+        Ok(Nil)
+      })
+    process.send(ended, outcome)
+  })
+  let assert Ok(release) = process.receive(held, within: 2000)
+  fn() {
+    process.send(release, Nil)
+    assert process.receive(ended, within: 2000) == Ok(Ok(Nil))
+  }
+}
+
+pub fn being_unable_to_write_stops_the_run_test() -> Nil {
+  use database <- with_one_connection
+  let #(old_text, old) = secret()
+  let #(_, new) = secret()
+  let assert Ok(both) = mcp_vault.accept_previous_secret(new, old_text)
+  let server = publish(database, catalog_support.personal(catalog_support.crm))
+  let owner = vault.Person(support.fresh_name())
+  let keys = mcp_hub.keys(database, old, mcp_hub.ask_provider)
+  let grant =
+    sign_in.Grant(
+      access: "access",
+      refresh: None,
+      token_endpoint: "https://hub.example/token",
+      client_id: "hub",
+    )
+  let saved = keep(keys, server, owner, sign_in.grant_to_text(grant), None)
+
+  let held = process.new_subject()
+  let refused =
+    rotation.reseal(database, both, fn(token) {
+      // The scan has found the grant, but the replacement cannot get a connection.
+      process.send(held, hold(database))
+      token
+    })
+  let assert Ok(release) = process.receive(held, within: 0)
+  release()
+  assert refused == Error(rotation.Stopped("the database does not answer"))
+  assert stored(keys, server, owner) == saved
 }

@@ -1,7 +1,7 @@
 //// Slice: make a task wait for another one, or stop waiting.
 
 import gleam/result
-import pog.{type Connection}
+import pog.{type Connection} as _
 import tasks/change_link/postgres
 import tasks/checks
 import tasks/domain

@@ -1,23 +1,22 @@
-//// One bucket takes the place of another, with buckets in the memory.
+//// One bucket takes the place of another. The buckets are in memory;
+//// PostgreSQL records which objects are strays.
 
+import gleam/erlang/process
 import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
-import objects/copy_rest/handler
+import objects
+import objects/database
 import objects/domain
 import objects/memory
-import objects/ports.{type Bucket, type Failure, Bucket}
+import objects/ports.{type Bucket, Bucket}
 import objects/replacing
+import pog
 
 fn filled(bucket: Bucket, content: BitArray) -> String {
   let name = domain.name(content, <<0:128>>)
   assert bucket.put(name, content) == Ok(Nil)
   name
-}
-
-/// All of them have records.
-fn copy_rest(bucket: Bucket) -> Result(Int, Failure) {
-  handler.handle(bucket, fn(_) { Ok(False) })
 }
 
 pub fn an_object_is_there_from_the_first_moment_test() -> Nil {
@@ -33,52 +32,67 @@ pub fn an_object_is_there_from_the_first_moment_test() -> Nil {
 }
 
 pub fn a_bucket_without_an_earlier_one_has_no_rest_test() -> Nil {
-  assert copy_rest(memory.bucket()) == Ok(0)
+  let database = pog.named_connection(process.new_name("no_pool"))
+  assert objects.copy_rest(database, memory.bucket()) == Ok(0)
 }
 
 /// Also what is behind the first page of a list.
 pub fn everything_is_copied_once_test() -> Nil {
+  use database <- database.with_db
   let earlier = memory.bucket()
   let current = memory.bucket()
   let names =
     list.repeat(Nil, 1500)
     |> list.index_map(fn(_, index) { filled(earlier, <<index:32>>) })
   let bucket = replacing.bucket(current, earlier)
-  assert copy_rest(bucket) == Ok(1500)
+  assert objects.copy_rest(database, bucket) == Ok(1500)
   list.each(names, fn(name) {
     let assert Ok(Some(_)) = current.get(name)
   })
-  assert copy_rest(bucket) == Ok(0)
+  assert objects.copy_rest(database, bucket) == Ok(0)
 }
 
 /// `sweep` may delete it from both buckets while a copy is on its way, and
 /// nobody would know the copy.
 pub fn a_stray_is_not_copied_test() -> Nil {
+  use database <- database.with_db
   let earlier = memory.bucket()
   let current = memory.bucket()
-  let stray = filled(earlier, <<1>>)
-  let _ = filled(earlier, <<2>>)
+  let assert Ok(stray) = objects.upload(database, earlier, <<1>>)
+  let kept = filled(earlier, <<2>>)
   let bucket = replacing.bucket(current, earlier)
-  assert handler.handle(bucket, fn(name) { Ok(name == stray) }) == Ok(1)
+  assert objects.copy_rest(database, bucket) == Ok(1)
   assert current.get(stray) == Ok(None)
-  let unknown = fn(_) { Error(ports.Unavailable) }
-  assert handler.handle(bucket, unknown) == Error(ports.Unavailable)
+  assert current.get(kept) == Ok(Some(<<2>>))
+  assert objects.keep(database, stray) == Ok(Nil)
+}
+
+pub fn an_unknown_stray_status_prevents_copying_test() -> Nil {
+  use database <- database.without_db
+  let earlier = memory.bucket()
+  let current = memory.bucket()
+  let name = filled(earlier, <<1>>)
+  assert objects.copy_rest(database, replacing.bucket(current, earlier))
+    == Error(objects.TryAgain)
+  assert current.get(name) == Ok(None)
 }
 
 /// One server may have two addresses, and the settings of two hubs may name the
 /// same buckets the other way round.
 pub fn no_order_of_buckets_loses_an_object_test() -> Nil {
+  use database <- database.with_db
   let one = memory.bucket()
   let other = memory.bucket()
   let name = filled(one, <<1>>)
-  assert copy_rest(replacing.bucket(one, one)) == Ok(0)
-  assert copy_rest(replacing.bucket(other, one)) == Ok(1)
-  assert copy_rest(replacing.bucket(one, other)) == Ok(0)
+  assert objects.copy_rest(database, replacing.bucket(one, one)) == Ok(0)
+  assert objects.copy_rest(database, replacing.bucket(other, one)) == Ok(1)
+  assert objects.copy_rest(database, replacing.bucket(one, other)) == Ok(0)
   assert one.get(name) == Ok(Some(<<1>>))
   assert other.get(name) == Ok(Some(<<1>>))
 }
 
 pub fn a_bad_object_holds_up_nothing_test() -> Nil {
+  use database <- database.with_db
   let earlier = memory.bucket()
   let current = memory.bucket()
   let bad = domain.name(<<1>>, <<1:128>>)
@@ -86,8 +100,8 @@ pub fn a_bad_object_holds_up_nothing_test() -> Nil {
   // Not ours.
   assert earlier.put("notes.txt", <<3>>) == Ok(Nil)
   let good = list.map([4, 5, 6], fn(byte) { filled(earlier, <<byte>>) })
-  let assert Error(ports.Defect(_)) =
-    copy_rest(replacing.bucket(current, earlier))
+  let assert Error(objects.Failed(_)) =
+    objects.copy_rest(database, replacing.bucket(current, earlier))
   list.each(good, fn(name) {
     let assert Ok(Some(_)) = current.get(name)
   })
@@ -96,23 +110,25 @@ pub fn a_bad_object_holds_up_nothing_test() -> Nil {
 }
 
 pub fn a_bucket_of_somebody_else_is_no_success_test() -> Nil {
+  let database = pog.named_connection(process.new_name("no_pool"))
   let earlier = memory.bucket()
   list.repeat(Nil, 1000)
   |> list.index_map(fn(_, index) {
     assert earlier.put("!" <> int.to_string(index), <<1>>) == Ok(Nil)
   })
   let _ = filled(earlier, <<2>>)
-  let assert Error(ports.Defect(_)) =
-    copy_rest(replacing.bucket(memory.bucket(), earlier))
+  let assert Error(objects.Failed(_)) =
+    objects.copy_rest(database, replacing.bucket(memory.bucket(), earlier))
   Nil
 }
 
 pub fn a_list_that_repeats_itself_ends_test() -> Nil {
+  let database = pog.named_connection(process.new_name("no_pool"))
   let earlier = memory.bucket()
   let name = filled(earlier, <<1>>)
   let stuck = Bucket(..earlier, list: fn(_) { Ok([name]) })
-  let assert Error(ports.Defect(_)) =
-    copy_rest(replacing.bucket(memory.bucket(), stuck))
+  let assert Error(objects.Failed(_)) =
+    objects.copy_rest(database, replacing.bucket(memory.bucket(), stuck))
   Nil
 }
 

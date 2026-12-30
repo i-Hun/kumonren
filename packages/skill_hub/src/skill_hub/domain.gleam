@@ -121,6 +121,16 @@ pub type Proposal {
   )
 }
 
+/// The decision of a person who acts for one of `scopes`.
+pub type NewDecision {
+  NewDecision(
+    scopes: List(String),
+    id: String,
+    result: Result(Int, Declined),
+    person: String,
+  )
+}
+
 /// What moves a version on: into review, out of it to everybody, or back.
 pub type Step {
   Submit

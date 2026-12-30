@@ -10,6 +10,38 @@ import skill_hub
 import skill_hub/database
 import skill_hub/database/sql
 import skill_hub/fake
+import storage
+
+pub fn a_failed_card_insert_leaves_the_version_in_review_test() -> Nil {
+  use database <- database.with_db
+  let store = skill_hub.postgres(database)
+  let scope = database.fresh()
+  let assert Ok(registry.Done) =
+    database.save(store, scope, 1, database.skill(scope))
+  let assert Ok(registry.Done) = database.step(store, scope, 1, registry.Submit)
+  let sha256 = database.inspect(store, scope, 1).sha256
+
+  let assert Error(failed) =
+    storage.transaction(
+      database,
+      fn(_) { panic as "fixture transaction failed" },
+      fn(tx) {
+        let assert Ok(_) = sql.refuse_card_insert(tx)
+        Error(database.step(skill_hub.postgres(tx), scope, 1, registry.Publish))
+      },
+    )
+  assert failed
+    == Error(
+      skill_hub.Refused(registry.Failed(
+        detail: "constraint fixture_refuses_card",
+      )),
+    )
+  assert states(database, scope) == [registry.InReview]
+  assert database.cards(database, sha256) == 0
+  assert database.step(store, scope, 1, registry.Publish) == Ok(registry.Done)
+  assert states(database, scope) == [registry.Published]
+  assert database.cards(database, sha256) == 1
+}
 
 pub fn a_checked_skill_is_published_and_read_test() -> Nil {
   use database <- database.with_db
@@ -129,6 +161,20 @@ pub fn the_text_that_was_seen_is_the_one_that_is_submitted_test() -> Nil {
       person: "bob",
     )
     == Error(skill_hub.Refused(registry.TextChanged))
+  let fresh = database.inspect(store, scope, 1).sha256
+  let assert Ok(registry.Done) = database.step(store, scope, 1, registry.Submit)
+  assert skill_hub.change_state(
+      store,
+      scopes: [scope],
+      scope:,
+      name: "month-report",
+      version: 1,
+      sha256: seen,
+      step: registry.Publish,
+      person: "bob",
+    )
+    == Error(skill_hub.Refused(registry.TextChanged))
+  assert database.cards(database, fresh) == 0
 }
 
 pub fn equal_texts_share_a_card_that_never_changes_test() -> Nil {

@@ -1,7 +1,7 @@
 //// Slice: place one card next to another without changing either status.
 
 import gleam/result
-import pog.{type Connection}
+import pog.{type Connection} as _
 import tasks/domain
 import tasks/failure
 import tasks/persistence

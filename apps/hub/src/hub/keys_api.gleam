@@ -18,6 +18,7 @@ import hub/key_answers
 import hub/person_answers
 import hub/reply
 import people.{type Person}
+import people_background as away
 import pog
 import rights
 import storage
@@ -68,7 +69,7 @@ pub fn works_while_away(
 ) -> Result(Bool, Response) {
   let alone = context.company == None || person.id == people.local_user.id
   use <- bool.guard(alone, Ok(True))
-  people.background(context.people, context.company).grant(person.id)
+  away.grant(context.people, person.id)
   |> result.map(fn(grant) { grant == people.Given })
   |> result.map_error(not_known(_, context))
 }

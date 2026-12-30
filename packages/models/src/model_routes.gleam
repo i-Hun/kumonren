@@ -15,6 +15,7 @@ import models/ports
 import models/route/postgres
 import pog
 import storage
+import usage
 
 pub type Reset =
   postgres.Reset
@@ -185,23 +186,21 @@ pub fn send_ids(request_id: String, slot: Int) -> List(String) {
 pub fn claimed(
   db: pog.Connection,
   route_id: String,
-  reserved: fn(String) -> Result(Bool, storage.Failure),
 ) -> Result(Bool, storage.Failure) {
-  claimed_from(db, route_id, 1, reserved)
+  claimed_from(db, route_id, 1)
 }
 
 fn claimed_from(
   db: pog.Connection,
   route_id: String,
   number: Int,
-  reserved: fn(String) -> Result(Bool, storage.Failure),
 ) -> Result(Bool, storage.Failure) {
   let id = series.attempt_id(route_id, number)
-  use found <- result.try(reserved(id))
+  use found <- result.try(usage.has_reservation(db, id))
   use <- bool.guard(!found, Ok(False))
   use refused <- result.try(postgres.is_refused(db, id))
   case refused {
-    True -> claimed_from(db, route_id, number + 1, reserved)
+    True -> claimed_from(db, route_id, number + 1)
     False -> Ok(True)
   }
 }

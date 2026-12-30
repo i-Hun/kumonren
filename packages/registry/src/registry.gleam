@@ -22,20 +22,20 @@ import gleam/option.{type Option}
 import gleam/result
 import gleam/time/timestamp.{type Timestamp}
 import pog
-import registry/adapters
 import registry/change_state/handler as change_state_handler
 import registry/domain
 import registry/erase/sql as erase_sql
 import registry/list_labelled/handler as list_labelled_handler
 import registry/list_newest/handler as list_newest_handler
 import registry/move_label/handler as move_label_handler
-import registry/ports
 import registry/postgres as registry_postgres
 import registry/read_history/handler as read_history_handler
 import registry/read_history/postgres as history_postgres
 import registry/read_version/handler as read_version_handler
 import registry/save_draft/handler as save_draft_handler
 import registry/skill_scopes/sql as scope_sql
+import registry/store as registry_store
+import registry/store_error
 import registry/version_snapshot/sql as snapshot_sql
 import storage
 
@@ -133,13 +133,13 @@ pub type Refusal {
   Failed(detail: String)
 }
 
-/// Its functions are for this module; other packages only pass it on.
+/// A registry store. Other packages only pass it on.
 pub type Store =
-  ports.Store
+  registry_store.Store
 
 /// Every write is a transaction of its own.
 pub fn postgres(database: pog.Connection) -> Store {
-  adapters.postgres(database)
+  registry_store.OwnTransaction(database)
 }
 
 /// The same store inside the open transaction of the caller, so that a change
@@ -147,7 +147,7 @@ pub fn postgres(database: pog.Connection) -> Store {
 /// After an `Error` the caller must roll back. The record stays locked until
 /// the transaction ends.
 pub fn in_transaction(transaction: pog.Connection) -> Store {
-  adapters.in_transaction(transaction)
+  registry_store.CallerTransaction(transaction)
 }
 
 /// Starts the next version, the first one creates the record; or changes the
@@ -248,7 +248,7 @@ pub fn read_version(
   selector selector: Selector,
 ) -> Result(#(Version, String), Refusal) {
   read_version_handler.handle(
-    store,
+    registry_store.connection(store),
     read_version_handler.Command(
       scopes:,
       scope: record.scope,
@@ -277,7 +277,7 @@ pub fn list_labelled(
   label label: String,
 ) -> Result(List(#(Record, Version)), Refusal) {
   list_labelled_handler.handle(
-    store,
+    registry_store.connection(store),
     list_labelled_handler.Command(
       scopes:,
       kind: kind_to_domain(kind),
@@ -295,7 +295,11 @@ pub fn list_newest(
   scopes scopes: List(String),
   kind kind: Kind,
 ) -> Result(List(#(Record, Version)), Refusal) {
-  list_newest_handler.handle(store, scopes, kind_to_domain(kind))
+  list_newest_handler.handle(
+    registry_store.connection(store),
+    scopes,
+    kind_to_domain(kind),
+  )
   |> answer(list.map(_, listed(_, kind)))
 }
 
@@ -307,7 +311,7 @@ pub fn read_history(
   record record: Record,
 ) -> Result(History, Refusal) {
   read_history_handler.handle(
-    store,
+    registry_store.connection(store),
     read_history_handler.Command(
       scopes:,
       scope: record.scope,
@@ -350,14 +354,14 @@ pub fn locked_history(
 fn allowed_target(
   scopes: List(String),
   record: Record,
-) -> Result(domain.Target, ports.StoreError) {
+) -> Result(domain.Target, store_error.StoreError) {
   domain.target(
     scopes:,
     scope: record.scope,
     kind: kind_to_domain(record.kind),
     name: record.name,
   )
-  |> result.map_error(ports.Refused)
+  |> result.map_error(store_error.Refused)
 }
 
 fn history(history: domain.History) -> History {
@@ -427,14 +431,14 @@ fn outcome(outcome: domain.Outcome) -> Outcome {
 }
 
 fn answer(
-  result: Result(a, ports.StoreError),
+  result: Result(a, store_error.StoreError),
   convert: fn(a) -> b,
 ) -> Result(b, Refusal) {
   case result {
     Ok(value) -> Ok(convert(value))
-    Error(ports.Refused(refusal)) -> Error(refused(refusal))
-    Error(ports.StoreUnavailable) -> Error(TryAgain)
-    Error(ports.StoreDefect(detail:)) -> Error(Failed(detail:))
+    Error(store_error.Refused(refusal)) -> Error(refused(refusal))
+    Error(store_error.StoreUnavailable) -> Error(TryAgain)
+    Error(store_error.StoreDefect(detail:)) -> Error(Failed(detail:))
   }
 }
 

@@ -3,13 +3,15 @@
 import gleam/result
 import rights/domain
 import rights/ports
+import rights/shut_out/postgres
+import rights/store
 
 pub type Command {
   Command(member: String, by: String)
 }
 
 pub fn handle(
-  store: ports.Store,
+  store: store.Store,
   command: Command,
 ) -> Result(Nil, ports.StoreError) {
   let Command(member:, by:) = command
@@ -18,5 +20,8 @@ pub fn handle(
     |> result.try(fn(_) { domain.check_person(by, "by") })
     |> result.map_error(ports.Refused),
   )
-  store.shut_out(member, by)
+  case store {
+    store.Pool(database) -> postgres.shut_out(database, member, by)
+    store.Within(transaction) -> postgres.shut_out_in(transaction, member, by)
+  }
 }

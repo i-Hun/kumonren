@@ -7,9 +7,9 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import pog
 import storage
-import usage/ports
 import usage/postgres as shared
 import usage/set_limit/sql
+import usage/store
 
 /// Every written change leaves an entry in the action log.
 pub fn set_limit(
@@ -17,7 +17,7 @@ pub fn set_limit(
   account: String,
   period: String,
   limit_micro: Option(Int),
-) -> Result(Nil, ports.StoreError) {
+) -> Result(Nil, store.StoreError) {
   let facts = dict.from_list([#("period", audit.Code(period))])
   use transaction <- storage.transaction(
     database,
@@ -41,7 +41,7 @@ pub fn set_in(
   account: String,
   period: String,
   limit_micro: Option(Int),
-) -> Result(Nil, ports.StoreError) {
+) -> Result(Nil, store.StoreError) {
   write(transaction, account, period, limit_micro) |> result.replace(Nil)
 }
 
@@ -51,7 +51,7 @@ fn write(
   account: String,
   period: String,
   limit_micro: Option(Int),
-) -> Result(Bool, ports.StoreError) {
+) -> Result(Bool, store.StoreError) {
   case limit_micro {
     Some(limit) ->
       shared.query(sql.upsert_cap(transaction, account, period, limit))

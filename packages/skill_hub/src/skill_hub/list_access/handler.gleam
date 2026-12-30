@@ -2,13 +2,16 @@
 
 import gleam/result
 import skill_hub/domain
-import skill_hub/ports
+import skill_hub/list_access/postgres
+import skill_hub/store
 
 /// Refused for anybody who does not act for the owner.
 pub fn handle(
-  store: ports.Store(refusal),
+  database: store.Database,
   skill: domain.Key,
-) -> Result(List(domain.AccessChange), domain.Refusal(refusal)) {
-  use _ <- result.try(store.owned(skill) |> result.map_error(domain.Refused))
-  store.list_access(skill) |> result.map_error(domain.Refused)
+) -> Result(List(domain.AccessChange), store.Refusal) {
+  use _ <- result.try(
+    postgres.owned(database, skill) |> result.map_error(domain.Refused),
+  )
+  postgres.list(database.connection, skill) |> result.map_error(domain.Refused)
 }

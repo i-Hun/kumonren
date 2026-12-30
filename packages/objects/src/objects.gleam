@@ -10,7 +10,6 @@ import gleam/crypto
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import objects/copy_rest/handler as copy_objects
-import objects/copy_rest/postgres as copy_postgres
 import objects/domain
 import objects/drop/postgres as drop_postgres
 import objects/find_missing/handler as find_missing
@@ -21,7 +20,6 @@ import objects/ports
 import objects/replacing
 import objects/s3
 import objects/sweep/handler as sweep_objects
-import objects/sweep/postgres as sweep_postgres
 import objects/upload/postgres as upload_postgres
 import pog
 
@@ -170,8 +168,7 @@ pub fn copy_rest(
   database: pog.Connection,
   bucket: Bucket,
 ) -> Result(Int, Failure) {
-  copy_objects.handle(bucket, copy_postgres.is_stray(database, _))
-  |> result.map_error(failure)
+  copy_objects.handle(database, bucket) |> result.map_error(failure)
 }
 
 /// Deletes the strays that are older. Returns how many are gone.
@@ -180,8 +177,7 @@ pub fn sweep(
   bucket: Bucket,
   older_than_seconds older_than_seconds: Int,
 ) -> Result(Int, Failure) {
-  sweep_postgres.strays(database, older_than_seconds)
-  |> sweep_objects.handle(bucket)
+  sweep_objects.handle(database, bucket, older_than_seconds)
   |> result.map_error(failure)
 }
 

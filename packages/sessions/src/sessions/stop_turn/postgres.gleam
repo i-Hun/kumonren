@@ -14,14 +14,7 @@ import sessions/store
 import storage
 
 /// From this commit on the engine can write nothing more to the turn.
-pub fn adapter(
-  database: pog.Connection,
-  tell: store.Tell,
-) -> fn(domain.Stop) -> Result(domain.StopOutcome, StoreError) {
-  stop(database, tell, _)
-}
-
-fn stop(
+pub fn stop(
   database: pog.Connection,
   tell: store.Tell,
   request: domain.Stop,

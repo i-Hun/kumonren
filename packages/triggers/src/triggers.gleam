@@ -11,10 +11,8 @@ import pog
 import storage
 import triggers/calendar/postgres as clock
 import triggers/create/handler as creating
-import triggers/create/postgres as create_postgres
 import triggers/domain
 import triggers/fire/handler as firing
-import triggers/fire/postgres as fire_postgres
 import triggers/manage/postgres as manage
 import triggers/manage/resume as resuming
 import triggers/runs/postgres as runs
@@ -200,7 +198,7 @@ pub fn create_as(
 ) -> Result(Bool, NotCreated) {
   use transaction <- storage.transaction(database, on_failure: NotStored)
   creating.handle(
-    create_postgres.store(transaction),
+    transaction,
     clock.calendar(transaction),
     id:,
     person_id:,
@@ -292,11 +290,7 @@ pub fn fire(
   use transaction <- storage.transaction(database, on_failure: fn(failure) {
     failure
   })
-  firing.handle(
-    fire_postgres.store(transaction),
-    clock.calendar(transaction),
-    now:,
-  )
+  firing.handle(transaction, clock.calendar(transaction), now:)
 }
 
 /// The runs that wait to be sent. Whoever sends one says how it ended; one that

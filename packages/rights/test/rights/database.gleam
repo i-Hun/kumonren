@@ -11,6 +11,24 @@ import rights
 import rights/database/sql
 import storage
 
+/// Validation must finish without trying to look up this unstarted pool.
+pub fn disconnected() -> rights.Store {
+  rights.postgres(pog.named_connection(process.new_name("unstarted_rights")))
+}
+
+/// A live pool with no connections yields a typed checkout failure.
+pub fn with_unavailable(run: fn(rights.Store) -> Nil) -> Nil {
+  let config =
+    pog.default_config(process.new_name("unavailable_rights"))
+    |> pog.port(0)
+    |> pog.pool_size(0)
+    |> pog.queue_target(10)
+    |> pog.queue_interval(20)
+  let assert Ok(started) = pog.start(config)
+  run(rights.postgres(started.data))
+  process.send_exit(started.pid)
+}
+
 /// Starts without an administrator: the tests share one company, so they also
 /// must not run at the same time.
 pub fn with_db(run: fn(pog.Connection) -> Nil) -> Nil {

@@ -6,15 +6,17 @@ import gleam/result
 import pog
 import registry/domain
 import registry/list_labelled/sql
-import registry/ports
 import registry/postgres as shared
+import registry/store_error
 
 /// A row with an unknown state fails the whole list.
 pub fn list(
   database: pog.Connection,
-  wanted: ports.Wanted,
-) -> Result(List(domain.Listed), ports.StoreError) {
-  let ports.Wanted(scopes:, kind:, singles:, label:) = wanted
+  scopes scopes: List(String),
+  kind kind: domain.Kind,
+  singles singles: List(#(String, String)),
+  label label: String,
+) -> Result(List(domain.Listed), store_error.StoreError) {
   let #(owners, names) = list.unzip(singles)
   use returned <- result.try(
     shared.query(sql.list_labelled(

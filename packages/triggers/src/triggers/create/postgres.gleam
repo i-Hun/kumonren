@@ -4,21 +4,14 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import pog
 import storage
-import triggers/create/handler.{type Store, Store}
 import triggers/create/sql
 import triggers/domain.{type Draft}
 
-/// `db` is the connection of the transaction of the creation.
-pub fn store(database: pog.Connection) -> Store(storage.Failure) {
-  Store(
-    count: fn(person_id) { count(database, person_id) },
-    add: fn(id, person_id, draft, start) {
-      add(database, id, person_id, draft, start)
-    },
-  )
-}
+pub type Failure =
+  storage.Failure
 
-fn count(
+/// Locks the person and counts their triggers that can still start.
+pub fn count(
   database: pog.Connection,
   person_id: String,
 ) -> Result(Int, storage.Failure) {
@@ -32,7 +25,7 @@ fn count(
   }
 }
 
-fn add(
+pub fn add(
   database: pog.Connection,
   id: String,
   person_id: String,

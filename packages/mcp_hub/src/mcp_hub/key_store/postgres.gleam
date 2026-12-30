@@ -25,6 +25,7 @@ pub fn keys(
   web: ports.Web,
 ) -> ports.Keys {
   ports.Keys(
+    database:,
     vault:,
     ask:,
     web:,
@@ -42,7 +43,6 @@ pub fn keys(
     pause: fn() { process.sleep(500) },
     renew: fn(last, next, seconds) { renew(database, last, next, seconds) },
     drop: fn(sealed) { drop(database, sealed) },
-    forget: fn(entry, person) { forget(database, entry, person) },
   )
 }
 
@@ -213,7 +213,7 @@ fn person_of(
   }
 }
 
-fn forget(
+pub fn forget(
   database: pog.Connection,
   entry: Entry,
   person: String,

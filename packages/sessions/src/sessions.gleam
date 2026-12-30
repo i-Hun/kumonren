@@ -10,12 +10,11 @@ import sessions/close_stopped/handler as close_handler
 import sessions/complete_turn/handler as complete
 import sessions/confirm_stop/handler as confirm
 import sessions/conversation
-import sessions/conversation_list/postgres as conversation_list
 import sessions/domain
+import sessions/end_unfinished/postgres as restored
 import sessions/fail_turn/handler as fail
 import sessions/measure/postgres as measure_postgres
 import sessions/open_turn/handler as open_handler
-import sessions/ports
 import sessions/read_session/handler as read_handler
 import sessions/read_session/postgres as read_postgres
 import sessions/refusal
@@ -31,10 +30,10 @@ import sessions/store
 import storage
 
 pub type MessageStore =
-  ports.MessageStore
+  adapters.MessageStore
 
 pub type TurnStore =
-  ports.TurnStore
+  adapters.TurnStore
 
 /// Sequence in the session. `Replayed` means nothing new was written.
 pub type Receipt {
@@ -162,7 +161,7 @@ pub type Refusal {
 }
 
 /// Each message or turn step is a transaction of its own.
-pub const postgres = message_postgres.store
+pub const postgres = adapters.messages
 
 pub const postgres_turns = adapters.turns
 
@@ -191,9 +190,6 @@ pub fn postgres_turns_telling(
 /// Both stores in one transaction. The writer, not the key, identifies automation.
 pub const in_transaction = adapters.inbox
 
-/// Operations of sandboxes, and the sandboxes of one turn left to remove.
-pub const sandbox_operations = operations.operations
-
 /// Whether an operation may run, for the note about it.
 pub type Admission =
   operations.Admission
@@ -220,9 +216,6 @@ pub const operation_unchanged = sandbox_operation.Unchanged
 
 /// For `accept_message`: each turn of the session gets a sandbox of its own.
 pub const per_turn_sandbox = domain.per_turn_sandbox
-
-/// The list of conversations, their titles and their removal.
-pub const conversations = conversation_list.conversations
 
 /// Stores a message once per `request_key`. The same key with another text is
 /// `RequestKeyReused`.
@@ -287,7 +280,8 @@ pub fn select_model(
   available available: List(String),
 ) -> Result(Nil, Refusal) {
   use error <- result.map_error(selection.handle(
-    bind_model(transaction, session_id, _),
+    transaction,
+    session_id,
     first,
     requested,
     read,
@@ -297,7 +291,8 @@ pub fn select_model(
     selection.ModelNotSelected -> ModelNotSelected
     selection.OtherModel -> OtherModel
     selection.ModelUnavailable -> ModelUnavailable
-    selection.StoreFailed(reason) -> reason
+    selection.BindFailed(reason) -> refused(reason)
+    selection.ReadFailed(reason) -> reason
   }
 }
 
@@ -378,7 +373,7 @@ pub fn lock_claim(
 ) -> Result(steering.Inbox, Refusal) {
   renewal.lock(transaction, session_id, id, number, 0)
   |> result.map(fn(_) { steering.locked(transaction, id) })
-  |> result.map_error(renew.store_refusal)
+  |> result.map_error(refusal.claimed_turn)
   |> result.map_error(refused)
 }
 
@@ -489,6 +484,9 @@ pub fn close_stopped(store: TurnStore) -> Result(Option(String), Refusal) {
   close_handler.handle(store) |> result.map_error(refused)
 }
 
+/// End every unfinished turn and queued message after a restore.
+pub const end_unfinished = restored.end_all
+
 /// Successful exchanges before this turn, oldest ones summarized.
 pub const prior_exchanges = conversation.read
 
@@ -515,7 +513,9 @@ pub fn save_summary(
 pub type Load =
   measure_postgres.Load
 
-pub const measures = measure_postgres.reads
+pub const load = measure_postgres.load
+
+pub const reachable = measure_postgres.reachable
 
 /// Only the session owner may see the private draft in `Done`.
 pub fn read_session(
@@ -532,7 +532,7 @@ pub fn read_turn(
   database: pog.Connection,
   turn_id turn_id: String,
 ) -> Result(State, Refusal) {
-  read_handler.turn(read_postgres.turn(database, _), turn_id)
+  read_handler.turn(database, turn_id)
   |> result.map(domain_state_to_public)
   |> result.map_error(refused)
 }

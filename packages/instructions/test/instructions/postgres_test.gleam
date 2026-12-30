@@ -10,6 +10,7 @@ import gleam/string
 import gleam/time/duration
 import gleam/time/timestamp
 import instructions.{Changed, Version}
+import instructions/write/postgres as write_postgres
 import pog
 import storage
 
@@ -40,6 +41,42 @@ pub fn every_change_is_a_version_that_stays_test() -> Nil {
   assert instructions.version(database, person:, number: 1) == Ok(Some(first))
   assert instructions.version(database, person:, number: 4) == Ok(None)
   assert instructions.recent(database, fresh_person()) == Ok([])
+}
+
+pub fn a_new_text_is_trimmed_and_becomes_the_next_version_test() -> Nil {
+  use database <- with_db
+  let person = fresh_person()
+  assert instructions.write(database, person:, text: "Old.", seen: 0) == Ok(Nil)
+  assert instructions.write(database, person:, text: " New.\n", seen: 1)
+    == Ok(Nil)
+  let assert Ok([newest, old]) = instructions.recent(database, person)
+  assert #(newest.number, newest.text) == #(2, "New.")
+  assert #(old.number, old.text) == #(1, "Old.")
+  assert instructions.write(database, person:, text: " New.\n", seen: 1)
+    == Ok(Nil)
+  assert instructions.write(database, person:, text: "Mine.", seen: 1)
+    == Error(Changed)
+  assert instructions.recent(database, person) == Ok([newest, old])
+}
+
+pub fn the_longest_text_fits_test() -> Nil {
+  use database <- with_db
+  let person = fresh_person()
+  let text = string.repeat("я", instructions.max_characters)
+  assert instructions.write(database, person:, text:, seen: 0) == Ok(Nil)
+  let assert Ok([version]) = instructions.recent(database, person)
+  assert version.text == text
+}
+
+pub fn a_taken_number_does_not_overwrite_the_winner_test() -> Nil {
+  use database <- with_db
+  let person = fresh_person()
+  assert write_postgres.add(database, person, 1, "First.")
+    == Ok(write_postgres.Added)
+  assert write_postgres.add(database, person, 1, "Second.")
+    == Ok(write_postgres.Taken)
+  let assert Ok([version]) = instructions.recent(database, person)
+  assert #(version.number, version.text) == #(1, "First.")
 }
 
 pub fn a_moment_has_the_version_of_then_test() -> Nil {

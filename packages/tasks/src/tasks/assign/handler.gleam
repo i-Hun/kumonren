@@ -1,7 +1,7 @@
 //// Slice: say who a task is for, before it starts.
 
 import gleam/result
-import pog.{type Connection}
+import pog.{type Connection} as _
 import tasks/assign/postgres
 import tasks/checks
 import tasks/domain

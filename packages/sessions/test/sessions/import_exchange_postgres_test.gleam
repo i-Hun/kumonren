@@ -60,6 +60,20 @@ pub fn a_refused_answer_leaves_no_message_test() -> Nil {
   let session = support.fresh("imported-")
   assert import_one(database, session, support.fresh("m-"), "Hello", "  ")
     == Error(sessions.EmptyAnswer)
+  assert import_one(
+      database,
+      session,
+      support.fresh("m-"),
+      "Hello",
+      "a\u{0000}",
+    )
+    == Error(sessions.NullCharacter)
   assert sessions.read_session(turns, session_id: session)
     == Error(sessions.UnknownSession)
+}
+
+pub fn an_import_preserves_a_storage_failure_test() -> Nil {
+  use database <- support.with_unavailable
+  assert import_one(database, "imported-a", "m-a", "Hello", "Hi.")
+    == Error(sessions.TryAgain)
 }

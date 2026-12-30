@@ -7,6 +7,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import pog
 import rights/domain
+import rights/list_roles/sql as role_sql
 import rights/ports
 import rights/sql
 import storage
@@ -39,6 +40,20 @@ pub fn held(
     list.try_map(found.rows, fn(row) { held_in(row.scope, row.role) }),
   )
   option.values(rows)
+}
+
+/// Whether the scope is in the table of scopes, without taking a lock.
+pub fn find_scope(
+  database: pog.Connection,
+  scope: domain.Scope,
+) -> Result(domain.Presence, ports.StoreError) {
+  use found <- result.map(
+    query(role_sql.find_scope(database, domain.scope_to_text(scope))),
+  )
+  case found.rows {
+    [] -> domain.Missing
+    [_, ..] -> domain.Exists
+  }
 }
 
 /// The role of a stored row, none when it was taken away.

@@ -1,9 +1,11 @@
 //// Slice: a person stops a turn, at any moment before its end.
 
 import gleam/result
+import sessions/adapters.{type TurnStore}
 import sessions/domain
-import sessions/ports.{type StoreError, type TurnStore}
+import sessions/ports.{type StoreError}
 import sessions/refusal.{type Refusal}
+import sessions/stop_turn/postgres
 
 /// The session comes along, so nobody stops a turn of another one by its id.
 pub type Command {
@@ -19,10 +21,11 @@ pub fn handle(
     domain.stop(command.session_id, command.turn_id)
     |> result.map_error(refusal.Rejected),
   )
-  store.stop(request) |> result.map_error(store_refusal)
+  postgres.stop(store.database, store.tell, request)
+  |> result.map_error(store_refusal)
 }
 
-fn store_refusal(error: StoreError) -> Refusal {
+pub fn store_refusal(error: StoreError) -> Refusal {
   case error {
     ports.StoreUnavailable -> refusal.TryAgain
     ports.StoreDefect(detail:) -> refusal.StoreDefect(detail)

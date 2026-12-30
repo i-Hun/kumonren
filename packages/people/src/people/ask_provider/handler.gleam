@@ -5,9 +5,12 @@
 
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import people/database
 import people/domain
+import people/grant_store
 import people/ports
 import people/secret
+import people/session_store
 import people/vault
 
 pub type Refusal {
@@ -28,7 +31,7 @@ pub type Start {
   NoAnswer(detail: String)
 }
 
-type Asked {
+pub type Asked {
   /// The word is fresh, or no question can be asked.
   NothingToAsk
   /// The person gave no grant, or it is lost.
@@ -41,17 +44,27 @@ type Asked {
 
 /// May new work begin. Only `MayStart` is a yes.
 pub fn may_start(
-  store: ports.Store,
+  store: database.Scope,
   provider: Option(ports.Provider),
   person_id: String,
 ) -> Result(Start, Refusal) {
-  use #(known, asked) <- result.try(ask(store, provider, person_id))
+  let limit = fresh_limit(provider)
+  use #(known, asked) <- result.try(ask(store, provider, person_id, limit))
+  after_asking(known, limit, asked)
+}
+
+/// Decides from the latest word, even if another caller originally had the turn.
+pub fn after_asking(
+  known: Option(ports.Known),
+  fresh_seconds: Int,
+  asked: Asked,
+) -> Result(Start, Refusal) {
   case known {
     None -> Error(NotSignedIn)
     Some(ports.Known(standing: domain.ShutOut, ..))
     | Some(ports.Known(standing: domain.Waiting, ..)) -> Error(Disabled)
     Some(ports.Known(person:, standing: domain.Admitted, vouched:, ..)) -> {
-      let fresh = is_fresh(vouched, provider)
+      let fresh = is_fresh(vouched, fresh_seconds)
       case vouched, asked {
         _, _ if person.issuer == domain.local_issuer -> Ok(MayStart)
         _, _ if fresh -> Ok(MayStart)
@@ -68,11 +81,16 @@ pub fn may_start(
 /// May open work go on. A provider that is silent does not stop it; one that
 /// refuses does, because that took its word away.
 pub fn may_go_on(
-  store: ports.Store,
+  store: database.Scope,
   provider: Option(ports.Provider),
   person_id: String,
 ) -> Result(Bool, Refusal) {
-  use #(known, _) <- result.map(ask(store, provider, person_id))
+  use #(known, _) <- result.map(ask(
+    store,
+    provider,
+    person_id,
+    fresh_limit(provider),
+  ))
   case known {
     Some(ports.Known(person:, standing:, vouched:, ..)) ->
       domain.is_active(person, standing:, vouched:)
@@ -82,15 +100,20 @@ pub fn may_go_on(
 
 /// The person as they are after the question, if there was one.
 fn ask(
-  store: ports.Store,
+  store: database.Scope,
   provider: Option(ports.Provider),
   person_id: String,
+  fresh_seconds: Int,
 ) -> Result(#(Option(ports.Known), Asked), Refusal) {
-  let read = fn() { store.read_person(person_id) |> result.map_error(Store) }
+  let read = fn() {
+    session_store.read_person(store, person_id) |> result.map_error(Store)
+  }
   use known <- result.try(read())
   case known {
     Some(ports.Known(person:, standing: domain.Admitted, vouched:, ..)) ->
-      case is_fresh(vouched, provider) || person.issuer == domain.local_issuer {
+      case
+        is_fresh(vouched, fresh_seconds) || person.issuer == domain.local_issuer
+      {
         True -> Ok(#(known, NothingToAsk))
         False -> {
           use asked <- result.try(with_grant(store, provider, person))
@@ -110,33 +133,37 @@ fn ask(
   }
 }
 
-fn is_fresh(vouched: Option(Int), provider: Option(ports.Provider)) -> Bool {
-  let limit = case provider {
+fn fresh_limit(provider: Option(ports.Provider)) -> Int {
+  case provider {
     Some(provider) -> provider.fresh_seconds
     None -> domain.fresh_limit
   }
+}
+
+fn is_fresh(vouched: Option(Int), fresh_seconds: Int) -> Bool {
   case vouched {
-    Some(age) -> age < limit
+    Some(age) -> age < fresh_seconds
     None -> False
   }
 }
 
 fn with_grant(
-  store: ports.Store,
+  store: database.Scope,
   provider: Option(ports.Provider),
   person: domain.Person,
 ) -> Result(Asked, Refusal) {
-  let grants = store.grants
-  use grant <- result.try(grants.read(person.id) |> result.map_error(Store))
+  use grant <- result.try(
+    grant_store.read(store, person.id) |> result.map_error(Store),
+  )
   case grant, provider {
     ports.Absent, _ | ports.Withdrawn, _ -> Ok(WithoutGrant)
     ports.Given, Some(provider) if provider.issuer == person.issuer -> {
       use turn <- result.try(
-        grants.take_turn(person.id, provider.fresh_seconds)
+        grant_store.take_turn(store, person.id, provider.fresh_seconds)
         |> result.map_error(Store),
       )
       case turn {
-        ports.Taken(sealed:) -> open(grants, provider, person, sealed)
+        ports.Taken(sealed:) -> open(store, provider, person, sealed)
         ports.Busy -> Ok(Busy)
         ports.Paused -> Ok(Silent("no answer a moment ago"))
       }
@@ -147,23 +174,23 @@ fn with_grant(
 }
 
 fn open(
-  grants: ports.Grants,
+  store: database.Scope,
   provider: ports.Provider,
   person: domain.Person,
   sealed: BitArray,
 ) -> Result(Asked, Refusal) {
   case vault.open(provider.vault, person.id, sealed) {
-    Ok(token) -> refresh(grants, provider, person, sealed, token)
+    Ok(token) -> refresh(store, provider, person, sealed, token)
     // The secret of the hub changed.
     Error(secret.NotOpened) | Error(secret.NotText) ->
-      grants.lose(person.id, sealed)
+      grant_store.lose(store, person.id, sealed)
       |> result.replace(WithoutGrant)
       |> result.map_error(Store)
   }
 }
 
 fn refresh(
-  grants: ports.Grants,
+  store: database.Scope,
   provider: ports.Provider,
   person: domain.Person,
   sealed: BitArray,
@@ -177,17 +204,17 @@ fn refresh(
         vault.seal(provider.vault, person.id, token)
         |> result.replace_error(Store(ports.StoreDefect("not sealed"))),
       )
-      grants.renew(person.id, renewed)
+      grant_store.renew(store, person.id, renewed)
       |> result.replace(Answered)
       |> result.map_error(Store)
     }
     // After an answer that cannot be trusted the token may be spent.
     Error(ports.Denied(_)) | Error(ports.Untrusted(_)) ->
-      grants.refuse(person.id, sealed)
+      grant_store.refuse(store, person.id, sealed)
       |> result.replace(Answered)
       |> result.map_error(Store)
     Error(ports.Unanswered(detail:)) ->
-      grants.silent(person.id)
+      grant_store.silent(store, person.id)
       |> result.replace(Silent(detail))
       |> result.map_error(Store)
   }

@@ -8,7 +8,6 @@ import installation/load/handler as load_handler
 import installation/load/postgres as load_postgres
 import installation/ports
 import installation/save/handler as save_handler
-import installation/save/postgres as save_postgres
 import pog
 
 /// The vault of the caller.
@@ -53,7 +52,7 @@ pub fn save(
   replaced replaced: List(String),
   values values: List(#(String, String)),
 ) -> Result(Int, Failure) {
-  save_handler.handle(save_postgres.store(database), seals, replaced, values)
+  save_handler.handle(database, seals, replaced, values)
   |> result.map_error(fn(failure) {
     case failure {
       save_handler.NotAllowed(name) -> NotAllowed(name)
@@ -64,7 +63,7 @@ pub fn save(
 }
 
 pub fn load(database: pog.Connection, seals: Seals) -> Result(Stored, Failure) {
-  load_handler.handle(load_postgres.reader(database), seals)
+  load_handler.handle(database, seals)
   |> result.map_error(fn(failure) {
     case failure {
       load_handler.NotOpened -> NotOpened

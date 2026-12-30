@@ -25,19 +25,6 @@ pub type Load {
   )
 }
 
-/// What the public file offers of this slice.
-pub type Reads {
-  Reads(
-    /// Takes the sandboxes and the turns of a person, as the claims do.
-    load: fn(pog.Connection, domain.Sandboxes, Int) ->
-      Result(Load, storage.Failure),
-    /// Whether the database answers and holds the tables.
-    reachable: fn(pog.Connection) -> Result(Nil, storage.Failure),
-  )
-}
-
-pub const reads = Reads(load:, reachable:)
-
 /// Both arguments are those of the claims: without sandboxes no engine may take
 /// a turn that needs one, and only so many turns of a person work at once.
 pub fn load(
@@ -70,6 +57,7 @@ pub fn load(
   }
 }
 
+/// Whether the database answers and holds the tables.
 pub fn reachable(database: pog.Connection) -> Result(Nil, storage.Failure) {
   sql.reachable(database)
   |> result.map_error(storage.failure)

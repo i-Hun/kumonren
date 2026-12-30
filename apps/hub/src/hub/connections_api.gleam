@@ -37,7 +37,7 @@ pub fn index(
     Some(mcp) -> {
       use scopes <- known(scopes(context, person))
       let report = fn(problem) { wisp.log_error("mcp catalog: " <> problem) }
-      use connections <- known(mcp_hub.person_keys.list(
+      use connections <- known(mcp_hub.list_connections(
         mcp.catalog,
         mcp.keys,
         scopes,
@@ -76,7 +76,7 @@ pub fn begin(
     Some(McpTools(callback: Some(callback), catalog:, ..)) -> {
       let server = string.concat(values)
       use scopes <- known(scopes(context, person))
-      use begun <- known(mcp_hub.person_keys.begin(
+      use begun <- known(mcp_hub.begin_person_sign_in(
         catalog,
         scopes,
         server,
@@ -178,7 +178,7 @@ fn exchange(
   case context.mcp {
     Some(McpTools(callback: Some(callback), catalog:, keys:, ..)) -> {
       use scopes <- result.try(scopes(context, person))
-      use ended <- result.try(mcp_hub.person_keys.finish(
+      use ended <- result.try(mcp_hub.finish_person_sign_in(
         catalog,
         keys,
         scopes,
@@ -192,7 +192,7 @@ fn exchange(
       case context.is_active(person.id) == Ok(True) {
         True -> Ok(ended)
         False ->
-          mcp_hub.person_keys.forget(context.database, person.id)
+          mcp_hub.forget_person_keys(context.database, person.id)
           |> result.replace("attempt_refused")
       }
     }
@@ -239,7 +239,7 @@ pub fn forget(
 ) -> Response {
   // Also without the settings of MCP: the key is stored all the same.
   let server = string.concat(values)
-  use _ <- known(mcp_hub.person_keys.disconnect(
+  use _ <- known(mcp_hub.disconnect_person_key(
     context.database,
     server,
     person.id,

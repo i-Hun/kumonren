@@ -1,7 +1,7 @@
 //// Slice: find the tasks that wait for one task.
 
 import gleam/result
-import pog.{type Connection}
+import pog.{type Connection} as _
 import tasks/checks
 import tasks/failure
 import tasks/waiting_for/postgres

@@ -9,23 +9,22 @@ import history/domain
 import history/erase/sql as erase_sql
 import history/excerpt
 import history/planner
-import history/ports
 import history/prepare_context/handler as prepare
 import history/read_history/handler as read
 import history/read_history/postgres as read_postgres
 import history/read_result/handler as read_result
-import history/read_result/postgres as result_postgres
 import history/record_event/handler as record
 import history/record_event/postgres as record_postgres
 import history/show_text/handler as show_text
-import history/show_text/postgres as show_postgres
 import history/size
+import history/store
 import pog
 import storage
 
-/// Its functions are for this module; other packages only pass it on.
-pub type HistoryStore =
-  ports.HistoryStore
+/// The connection used for this module; other packages only pass it on.
+pub opaque type HistoryStore {
+  HistoryStore(database: pog.Connection)
+}
 
 /// `arguments` is JSON text as the model wrote it.
 pub type ToolCall {
@@ -136,16 +135,7 @@ pub type Refusal {
 
 /// Each `record_event` is a transaction of its own.
 pub fn postgres(database: pog.Connection) -> HistoryStore {
-  ports.HistoryStore(
-    record: record_postgres.record(database, _),
-    read: read_postgres.read(database, _),
-    find: fn(turn_id, sequence) {
-      result_postgres.find(database, turn_id, sequence)
-    },
-    text_parts: fn(turn_id, from, to) {
-      show_postgres.read(database, turn_id, from, to)
-    },
-  )
+  HistoryStore(database)
 }
 
 /// Caller must check write access.
@@ -157,9 +147,9 @@ pub fn record_event(
 ) -> Result(Receipt, Refusal) {
   let command =
     record.Command(turn_id:, request_key:, event: event_to_domain(event))
-  case record.handle(store, command) {
-    Ok(ports.Added(sequence:)) -> Ok(Added(sequence))
-    Ok(ports.AlreadyThere(sequence:)) -> Ok(AlreadyThere(sequence))
+  case record.handle(store.database, command) {
+    Ok(record_postgres.Added(sequence:)) -> Ok(Added(sequence))
+    Ok(record_postgres.AlreadyThere(sequence:)) -> Ok(AlreadyThere(sequence))
     Error(refusal) -> Error(not_recorded(refusal))
   }
 }
@@ -181,16 +171,12 @@ pub fn record_batch(
   events events: List(Event),
   replay replay: Option(String),
 ) -> Result(WriteResult, Refusal) {
-  let append = record_postgres.append_all(transaction, turn_id, _)
   let events = list.map(events, event_to_domain)
-  record.handle_all(append, turn_id, request_key, events, replay)
-  |> result.map(fn(receipts) {
-    case receipts {
-      [ports.Added(_), ..] -> Written
-      _ -> Replayed
-    }
-  })
-  |> result.map_error(not_recorded)
+  case record.handle_all(transaction, turn_id, request_key, events, replay) {
+    Ok(record_postgres.Written) -> Ok(Written)
+    Ok(record_postgres.Replayed) -> Ok(Replayed)
+    Error(refusal) -> Error(not_recorded(refusal))
+  }
 }
 
 fn not_recorded(refusal: record.Refusal) -> Refusal {
@@ -217,9 +203,9 @@ pub fn open_tools(
   read_postgres.open_tools(database, turn_ids)
   |> result.map_error(fn(error) {
     case error {
-      ports.StoreUnavailable -> TryAgain
-      ports.StoreDefect(detail) -> Failed(detail)
-      ports.StoreRefused(reason) -> refused(reason)
+      store.StoreUnavailable -> TryAgain
+      store.StoreDefect(detail) -> Failed(detail)
+      store.StoreRefused(reason) -> refused(reason)
     }
   })
 }
@@ -231,8 +217,7 @@ pub fn started_tools(
   turn_id: String,
 ) -> Result(List(#(ToolCall, Int)), Refusal) {
   use calls <- result.map(
-    read.fetch(read_postgres.started_tools(transaction, _), turn_id)
-    |> result.map_error(not_read),
+    read.started_tools(transaction, turn_id) |> result.map_error(not_read),
   )
   list.map(calls, fn(pair) { #(domain_call_to_public(pair.0), pair.1) })
 }
@@ -242,7 +227,7 @@ pub fn read_history(
   store: HistoryStore,
   turn_id turn_id: String,
 ) -> Result(List(Recorded), Refusal) {
-  let rows = read.handle(store, turn_id:) |> result.map_error(not_read)
+  let rows = read.handle(store.database, turn_id:) |> result.map_error(not_read)
   use rows <- result.map(rows)
   list.map(rows, fn(row) {
     Recorded(row.sequence, domain_event_to_public(row.event))
@@ -256,8 +241,7 @@ pub fn read_reported(
   turn_id: String,
 ) -> Result(List(#(Recorded, Option(String))), Refusal) {
   use rows <- result.map(
-    read.fetch(read_postgres.reported(database, _), turn_id)
-    |> result.map_error(not_read),
+    read.reported(database, turn_id) |> result.map_error(not_read),
   )
   list.map(rows, fn(pair) {
     #(Recorded(pair.0.sequence, domain_event_to_public(pair.0.event)), pair.1)
@@ -319,7 +303,7 @@ pub fn read_batches(
   database: pog.Connection,
   turn_id turn_id: String,
 ) -> Result(List(Batch), Refusal) {
-  let batches = read.batches(read_postgres.members(database, _), turn_id)
+  let batches = read.batches(database, turn_id)
   use batches <- result.map(result.map_error(batches, not_read))
   list.map(batches, fn(batch) {
     Batch(batch.replay, list.map(batch.events, domain_event_to_public))
@@ -331,10 +315,7 @@ pub fn opening(
   database: pog.Connection,
   turn_id turn_id: String,
 ) -> Result(Option(String), Refusal) {
-  result.map_error(
-    read.fetch(read_postgres.opening(database, _), turn_id),
-    not_read,
-  )
+  read.opening(database, turn_id) |> result.map_error(not_read)
 }
 
 fn not_read(refusal: read.Refusal) -> Refusal {
@@ -424,7 +405,12 @@ pub fn prepare_context(
       compact:,
     )
   let command = prepare.Command(turn_id:, limits:, summary:, said:, exchanges:)
-  case prepare.handle(store, command) {
+  use _ <- result.try(prepare.check(command) |> result.map_error(rejected))
+  use events <- result.try(
+    read_postgres.read(store.database, turn_id)
+    |> result.map_error(fn(error) { not_read(read.store_refusal(error)) }),
+  )
+  case prepare.plan(events, command) {
     Ok(planner.Fits(messages:, tokens:)) ->
       Ok(Ready(list.map(messages, domain_message_to_public), tokens))
     Ok(planner.Summarize(through:, source:, summary_tokens:, summary_bytes:)) ->
@@ -436,10 +422,7 @@ pub fn prepare_context(
       ))
     Ok(planner.TooLarge(tokens:, limit:, summary_limited:)) ->
       Ok(TooLarge(tokens, limit, summary_limited))
-    Error(prepare.Rejected(invalid)) -> Error(rejected(invalid))
     Error(prepare.CallsOpen) -> Error(CallsOpen)
-    Error(prepare.TryAgain) -> Error(TryAgain)
-    Error(prepare.Failed(detail:)) -> Error(Failed(detail))
   }
 }
 
@@ -454,7 +437,7 @@ pub fn read_result(
   bytes bytes: Int,
 ) -> Result(Part, Refusal) {
   let command = read_result.Command(turn_id:, result:, offset:, bytes:)
-  case read_result.handle(store, command) {
+  case read_result.handle(store.database, command) {
     Ok(part) -> Ok(Part(part.content, part.next, part.total_bytes))
     Error(read_result.Rejected(invalid)) -> Error(rejected(invalid))
     Error(read_result.UnknownResult) -> Error(UnknownResult)
@@ -469,12 +452,7 @@ pub fn add_text_part(
   turn_id turn_id: String,
   text text: String,
 ) -> Result(Int, Refusal) {
-  show_text.add(
-    fn(turn_id, text) { show_postgres.append(transaction, turn_id, text) },
-    turn_id:,
-    text:,
-  )
-  |> result.map_error(text_refused)
+  show_text.add(transaction, turn_id:, text:) |> result.map_error(text_refused)
 }
 
 /// Inclusive range; deleted temporary parts are absent.
@@ -484,7 +462,7 @@ pub fn text_parts(
   from from: Int,
   to to: Int,
 ) -> Result(List(TextPart), Refusal) {
-  show_text.read(store, turn_id:, from:, to:)
+  show_text.read(store.database, turn_id:, from:, to:)
   |> result.map(list.map(_, fn(part) { TextPart(part.number, part.text) }))
   |> result.map_error(text_refused)
 }

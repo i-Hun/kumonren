@@ -17,6 +17,7 @@ import hub/first_administrator
 import hub/record
 import hub/reply
 import people.{type Visit}
+import people_background as away
 import wisp.{type Request, type Response}
 
 /// The sign-in link advertised by the browser session API.
@@ -209,18 +210,13 @@ fn ask_for_grant(
   person: String,
   silent silent: Bool,
 ) -> Option(Response) {
-  let background = people.background(context.people, context.company)
   let led_away = {
-    use wanted <- result.try(background.wants_grant(person))
+    use wanted <- result.try(away.wants_grant(context.people, person))
     use <- bool.guard(!wanted, Ok(None))
-    let address_of = case silent {
-      True -> background.silent_grant_url
-      False -> background.grant_url
-    }
     attempt_cookie.lead_away(
       request,
       attempt_cookie.ForGrant(silent:),
-      address_of,
+      away.grant_url(context.company, _, silent:),
     )
     |> result.map(Some)
   }
@@ -258,7 +254,9 @@ fn finish_grant(
       request,
       attempt,
     ))
-    people.background(context.people, context.company).keep_grant(
+    away.keep_grant(
+      context.people,
+      context.company,
       visit.person.id,
       attempt,
       state,

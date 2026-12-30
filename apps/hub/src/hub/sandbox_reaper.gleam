@@ -20,7 +20,7 @@ import hub/person_answers
 import hub/record
 import pog
 import rights
-import sessions
+import session_sandboxes
 import storage
 import task_disks
 import wisp
@@ -99,7 +99,7 @@ pub fn pass(
 ) -> Result(Nil, storage.Failure) {
   use Nil <- result.try(erased(database, remove))
   use Nil <- result.try(closed_cards(database, remove))
-  use ended <- result.try(sessions.sandbox_operations.ended(database))
+  use ended <- result.try(session_sandboxes.ended(database))
   list.try_each(ended, fn(sandbox) {
     case remove(sandbox.name), sandbox.mark_removed {
       Ok(Nil), Some(mark) ->
@@ -147,10 +147,7 @@ fn closed_cards(
 ) -> Result(Nil, storage.Failure) {
   use disks <- result.try(task_disks.closed(database))
   use disk <- list.try_each(disks)
-  use released <- result.try(sessions.sandbox_operations.release(
-    database,
-    disk.name,
-  ))
+  use released <- result.try(session_sandboxes.release(database, disk.name))
   use <- bool.guard(!released, Ok(Nil))
   case remove(disk.name) {
     Ok(Nil) -> task_disks.forget(database, disk.name)

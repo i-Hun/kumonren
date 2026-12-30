@@ -3,11 +3,13 @@
 import gleam/bool
 import gleam/int
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/set.{type Set}
 import history/domain
-import history/ports.{type HistoryStore}
+import history/read_history/postgres
+import history/store.{type StoreError}
+import pog.{type Connection} as _
 
 /// Why nothing was read. A history that contradicts itself is `Failed`.
 pub type Refusal {
@@ -18,21 +20,40 @@ pub type Refusal {
 
 /// Every event in order. An unknown turn has none.
 pub fn handle(
-  store: HistoryStore,
+  database: Connection,
   turn_id turn_id: String,
 ) -> Result(List(domain.Recorded), Refusal) {
-  fetch(store.read, turn_id)
+  use _ <- result.try(check_turn(turn_id))
+  postgres.read(database, turn_id) |> result.map_error(store_refusal)
 }
 
-/// Any read of one turn by its id.
-pub fn fetch(
-  read: fn(String) -> Result(a, ports.StoreError),
+pub fn started_tools(
+  transaction: Connection,
   turn_id: String,
-) -> Result(a, Refusal) {
-  use _ <- result.try(
-    domain.check_turn_id(turn_id) |> result.map_error(Rejected),
-  )
-  read(turn_id) |> result.map_error(store_refusal)
+) -> Result(List(#(domain.ToolCall, Int)), Refusal) {
+  use _ <- result.try(check_turn(turn_id))
+  postgres.started_tools(transaction, turn_id)
+  |> result.map_error(store_refusal)
+}
+
+pub fn reported(
+  database: Connection,
+  turn_id: String,
+) -> Result(List(#(domain.Recorded, Option(String))), Refusal) {
+  use _ <- result.try(check_turn(turn_id))
+  postgres.reported(database, turn_id) |> result.map_error(store_refusal)
+}
+
+pub fn opening(
+  database: Connection,
+  turn_id: String,
+) -> Result(Option(String), Refusal) {
+  use _ <- result.try(check_turn(turn_id))
+  postgres.opening(database, turn_id) |> result.map_error(store_refusal)
+}
+
+fn check_turn(turn_id: String) -> Result(Nil, Refusal) {
+  domain.check_turn_id(turn_id) |> result.map_error(Rejected)
 }
 
 /// The events of one write. `replay` is the text that was recorded with the
@@ -48,10 +69,13 @@ pub type Rows =
 /// Refuses a history with a gap, a mixed batch or an event outside of one: a
 /// replay must not guess.
 pub fn batches(
-  read: fn(String) -> Result(Rows, ports.StoreError),
+  database: Connection,
   turn_id: String,
 ) -> Result(List(Batch), Refusal) {
-  use rows <- result.try(fetch(read, turn_id))
+  use _ <- result.try(check_turn(turn_id))
+  use rows <- result.try(
+    postgres.members(database, turn_id) |> result.map_error(store_refusal),
+  )
   group(rows, 1, set.new(), [])
 }
 
@@ -113,10 +137,10 @@ fn invalid(sequence: Int) -> Result(a, Refusal) {
   Error(Failed("invalid replay batch at event " <> int.to_string(sequence)))
 }
 
-fn store_refusal(error: ports.StoreError) -> Refusal {
+pub fn store_refusal(error: StoreError) -> Refusal {
   case error {
-    ports.StoreUnavailable -> TryAgain
-    ports.StoreDefect(detail:) -> Failed(detail)
-    ports.StoreRefused(_) -> Failed("a read was refused")
+    store.StoreUnavailable -> TryAgain
+    store.StoreDefect(detail:) -> Failed(detail)
+    store.StoreRefused(_) -> Failed("a read was refused")
   }
 }

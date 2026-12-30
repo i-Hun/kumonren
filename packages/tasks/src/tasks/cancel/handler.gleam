@@ -1,7 +1,7 @@
 //// Slice: the owner gives a task up.
 
 import gleam/result
-import pog.{type Connection}
+import pog.{type Connection} as _
 import tasks/cancel/postgres
 import tasks/checks
 import tasks/domain

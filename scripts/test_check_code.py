@@ -14,13 +14,16 @@ GOOD = {
     "packages/a/gleam.toml": 'name = "a"\n[dependencies]\npog = "1"\nany_hex_package = "1"\n',
     "packages/a/src/a.gleam": "import a/one/handler\n\npub type Kind {\n  One\n  Two\n}\n",
     "packages/a/src/a/domain.gleam": "import gleam/list\n// panic or echo in a comment is fine\n",
-    "packages/a/src/a/one/handler.gleam": """import a/domain
-import a/one/postgres
+    "packages/a/src/a/one/handler.gleam": """import a/domain import a / one / postgres
 import pog.{
   type Connection,
+} as _
+const x = "let assert; echo; import envoy"
+// import pog
+type Card {
+  Card(id: Int)
 }
-const x = "let assert; echo"
-fn run(db: Connection) -> Int { postgres.find(db) }
+fn run(db: Connection, pog: Card) -> Int { postgres.find(db) + pog.id }
 """,
     "packages/a/src/a/one/postgres.gleam": "import a/one/sql\nimport pog.{type Connection}\n",
     "packages/a/src/a/one/sql.gleam": 'fn f() { pog.query("select 1") }\n',
@@ -102,8 +105,13 @@ BROKEN = [
     ("handler imports foreign postgres", "packages/a/src/a/one/handler.gleam", "import b/one/postgres\n", "not its internal"),
     ("handler imports external IO", "packages/a/src/a/one/handler.gleam", "import gleam/http\n", "must not depend"),
     ("handler imports SQL directly", "packages/a/src/a/one/handler.gleam", "import a/one/sql\n", "must not depend"),
+    ("handler imports package-level postgres", "packages/a/src/a/one/handler.gleam", "import a/postgres\n", "must not depend on a/postgres"),
     ("nested handler imports postgres", "packages/a/src/a/one/nested/handler.gleam", "import a/one/postgres\n", "must not depend"),
     ("handler imports bare pog", "packages/a/src/a/one/handler.gleam", "import pog\n", "must not depend"),
+    ("handler keeps the pog qualifier", "packages/a/src/a/one/handler.gleam", "import pog.{type Connection}\n", "must not depend on pog"),
+    ("handler discards a bare pog import", "packages/a/src/a/one/handler.gleam", "import pog as _\n", "must not depend on pog"),
+    ("handler discards pog but imports a function", "packages/a/src/a/one/handler.gleam", "import pog.{type Connection, transaction} as _\n", "must not depend on pog"),
+    ("handler discards pog but imports another type", "packages/a/src/a/one/handler.gleam", "import pog.{type Query} as _\n", "must not depend on pog"),
     ("handler aliases pog", "packages/a/src/a/one/handler.gleam", "import pog.{type Connection} as db\n", "must not depend"),
     ("handler imports pog function", "packages/a/src/a/one/handler.gleam", "import pog.{\n  type Connection,\n  transaction,\n}\n", "must not depend"),
     ("handler calls pog", "packages/a/src/a/one/handler.gleam", "import pog.{type Connection}\nfn run(db: Connection) -> Int { pog.transaction(db) }\n", "must not depend"),
@@ -238,6 +246,34 @@ class CheckerTest(unittest.TestCase):
 
     def test_good_tree_is_green(self):
         self.assertEqual(Checker(self.root).run(), [])
+
+    def test_import_guards_use_the_whole_path_and_report_the_import_line(self):
+        handler = "packages/a/src/a/one/handler.gleam"
+        domain = "packages/a/src/a/domain.gleam"
+        adapter = "packages/a/src/a/one/postgres.gleam"
+        for name, text, line, expected in (
+            (handler, "import a/one/postgres import pog\n", 1, "must not depend on pog"),
+            (handler, "import a/one/postgres import gleam / http\n", 1, "must not depend on gleam/http"),
+            (domain, "\nimport a/one/\n  handler\n", 2, "must not depend on a/one/handler"),
+            (domain, "import a / one / sql\n", 1, "must not depend on a/one/sql"),
+            (handler, "import a / two/ postgres\n", 1, "must not import slice two"),
+            (adapter, "import a/one/sql import pog.{type Connection}\n  as p\n", 1, "under its own name"),
+            (adapter, "import a/one/sql import pog.{query}\n", 1, "under its own name"),
+            ("packages/b/test/b_test.gleam", "import a import a / one / postgres\n", 1, "not its internal a/one/postgres"),
+        ):
+            with self.subTest(text=text):
+                self.write(name, text)
+                self.assertTrue(
+                    any(
+                        report.startswith(f"{name}:{line}: ") and expected in report
+                        for report in Checker(self.root).run()
+                    ),
+                    expected,
+                )
+                if name in GOOD:
+                    self.write(name, GOOD[name])
+                else:
+                    (self.root / name).unlink()
 
     def test_each_violation_is_red(self):
         for title, name, text, expected in BROKEN:

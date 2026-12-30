@@ -2,28 +2,33 @@
 
 import gleam/list
 import gleam/result
-import installation/ports.{type Store, type StoreError, Store}
+import installation/domain.{type Row}
+import installation/ports.{type StoreError}
 import installation/save/sql
 import pog
 import storage
 
-pub fn store(database: pog.Connection) -> Store {
-  Store(write: fn(replaced, rows) {
-    use found <- result.try(
-      sql.write(
-        database,
-        replaced,
-        list.map(rows, fn(row) { row.name }),
-        list.map(rows, fn(row) { row.value }),
-        list.map(rows, fn(row) { row.sealed }),
-      )
-      |> result.map_error(failed),
+/// Drops the replaced names that get no row and stores the others atomically,
+/// returning the new revision.
+pub fn write(
+  database: pog.Connection,
+  replaced: List(String),
+  rows: List(Row),
+) -> Result(Int, StoreError) {
+  use found <- result.try(
+    sql.write(
+      database,
+      replaced,
+      list.map(rows, fn(row) { row.name }),
+      list.map(rows, fn(row) { row.value }),
+      list.map(rows, fn(row) { row.sealed }),
     )
-    case found.rows {
-      [row] -> Ok(row.revision)
-      _ -> Error(ports.Broken("installation.state has no row"))
-    }
-  })
+    |> result.map_error(failed),
+  )
+  case found.rows {
+    [row] -> Ok(row.revision)
+    _ -> Error(ports.Broken("installation.state has no row"))
+  }
 }
 
 fn failed(error: pog.QueryError) -> StoreError {

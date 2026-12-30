@@ -1,7 +1,7 @@
 //// Slice: a worker takes a ready task for a limited time.
 
 import gleam/result
-import pog.{type Connection}
+import pog.{type Connection} as _
 import tasks/checks
 import tasks/claim/postgres
 import tasks/domain

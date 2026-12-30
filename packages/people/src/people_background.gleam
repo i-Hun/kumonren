@@ -1,0 +1,153 @@
+//// Work for people whose browser is away, and the grant it rests on.
+
+import gleam/option.{type Option}
+import gleam/result
+import people
+import people/ask_provider/handler as ask_provider
+import people/grant_store
+import people/keep_grant/handler as keep_grant
+import people/ports
+
+/// May new work begin. Asks the provider unless its word is still fresh, so
+/// never call this in a transaction. Without a grant, a browser's word holds
+/// for up to 15 minutes.
+pub fn may_start(
+  store: people.Store,
+  provider: Option(people.Provider),
+  person_id: String,
+) -> Result(people.Start, people.Refusal) {
+  ask_provider.may_start(store, provider, person_id)
+  |> result.map(fn(start) {
+    case start {
+      ask_provider.MayStart -> people.MayStart
+      ask_provider.AskAgain -> people.AskAgain
+      ask_provider.NoAnswer(detail:) -> people.NoAnswer(detail:)
+    }
+  })
+  |> result.map_error(asking_refused)
+}
+
+/// May open work go on. Asks like `may_start`; the provider's word holds for
+/// ten hours. Silence stops nothing, but a refusal takes the word away.
+pub fn may_go_on(
+  store: people.Store,
+  provider: Option(people.Provider),
+  person_id: String,
+) -> Result(Bool, people.Refusal) {
+  ask_provider.may_go_on(store, provider, person_id)
+  |> result.map_error(asking_refused)
+}
+
+/// What the person lets the hub do while they are away.
+pub fn grant(
+  store: people.Store,
+  person_id: String,
+) -> Result(people.Grant, people.Refusal) {
+  grant_store.read(store, person_id)
+  |> result.map(fn(grant) {
+    case grant {
+      ports.Given -> people.Given
+      ports.Withdrawn -> people.Withdrawn
+      ports.Absent -> people.Absent
+    }
+  })
+  |> result.map_error(store_refused)
+}
+
+/// Asks for a grant only if there is none and the person did not take one back.
+pub fn wants_grant(
+  store: people.Store,
+  person_id: String,
+) -> Result(Bool, people.Refusal) {
+  grant_store.read(store, person_id)
+  |> result.map(fn(grant) { grant == ports.Absent })
+  |> result.map_error(store_refused)
+}
+
+/// The provider's page for granting access. A silent request refuses if the
+/// provider would have to ask the person; an explicit request allows consent.
+pub fn grant_url(
+  provider: Option(people.Provider),
+  attempt: people.Attempt,
+  silent silent: Bool,
+) -> Result(String, people.Refusal) {
+  use provider <- result.try(required_provider(provider))
+  provider.grant_url(attempt, silent) |> result.map_error(provider_refused)
+}
+
+/// The person, their attempt, and the state and code their browser brought back.
+pub fn keep_grant(
+  store: people.Store,
+  provider: Option(people.Provider),
+  person_id: String,
+  attempt: people.Attempt,
+  state: String,
+  code: String,
+) -> Result(Nil, people.Refusal) {
+  use provider <- result.try(required_provider(provider))
+  keep_grant.handle(
+    store,
+    provider,
+    keep_grant.Command(person_id:, attempt:, state:, code:),
+  )
+  |> result.map_error(keeping_refused)
+}
+
+/// Deletes the grant, and no sign-in asks for another one.
+pub fn withdraw_grant(
+  store: people.Store,
+  person_id: String,
+) -> Result(Nil, people.Refusal) {
+  case grant_store.withdraw(store, person_id) {
+    Ok(ports.GrantWithdrawn) -> Ok(Nil)
+    Ok(ports.PersonNotFound) -> Error(people.UnknownPerson)
+    Error(error) -> Error(store_refused(error))
+  }
+}
+
+/// After a withdrawal, a grant may be asked for again.
+pub fn allow_grant(
+  store: people.Store,
+  person_id: String,
+) -> Result(Nil, people.Refusal) {
+  grant_store.allow(store, person_id) |> result.map_error(store_refused)
+}
+
+fn required_provider(
+  provider: Option(people.Provider),
+) -> Result(people.Provider, people.Refusal) {
+  option.to_result(provider, people.Failed("no provider"))
+}
+
+fn asking_refused(error: ask_provider.Refusal) -> people.Refusal {
+  case error {
+    ask_provider.Disabled -> people.PersonDisabled
+    ask_provider.NotSignedIn -> people.NotSignedIn
+    ask_provider.Store(error) -> store_refused(error)
+  }
+}
+
+fn keeping_refused(error: keep_grant.Refusal) -> people.Refusal {
+  case error {
+    keep_grant.NotYours | keep_grant.Withdrawn -> people.AttemptRefused
+    keep_grant.UnknownPerson -> people.UnknownPerson
+    keep_grant.Disabled -> people.PersonDisabled
+    keep_grant.Provider(error) -> provider_refused(error)
+    keep_grant.Store(error) -> store_refused(error)
+  }
+}
+
+fn provider_refused(error: ports.ProviderError) -> people.Refusal {
+  case error {
+    ports.Denied(detail:) | ports.Untrusted(detail:) ->
+      people.ProviderRefused(detail:)
+    ports.Unanswered(detail:) -> people.TryAgain("provider: " <> detail)
+  }
+}
+
+fn store_refused(error: ports.StoreError) -> people.Refusal {
+  case error {
+    ports.StoreUnavailable -> people.TryAgain("database")
+    ports.StoreDefect(detail:) -> people.Failed(detail:)
+  }
+}

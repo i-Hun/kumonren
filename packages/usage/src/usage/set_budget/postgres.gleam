@@ -6,9 +6,9 @@ import gleam/dict
 import gleam/result
 import pog
 import storage
-import usage/ports
 import usage/postgres as shared
 import usage/set_budget/sql
+import usage/store
 
 /// The same limit again leaves no entry in the action log.
 pub fn set_budget(
@@ -16,7 +16,7 @@ pub fn set_budget(
   account: String,
   period: String,
   limit_micro: Int,
-) -> Result(Nil, ports.StoreError) {
+) -> Result(Nil, store.StoreError) {
   // One upsert: it locks the budget row it changes, and nothing else.
   storage.transaction(
     database,

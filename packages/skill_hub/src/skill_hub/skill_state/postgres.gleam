@@ -8,17 +8,6 @@ import pog
 import skill_hub/skill_state/sql
 import storage
 
-/// `run` is the run of the curator that archived it, `None` for a person.
-pub type Archived {
-  Archived(
-    scope: String,
-    name: String,
-    run: Option(String),
-    by: String,
-    at: Timestamp,
-  )
-}
-
 pub type Use {
   Use(scope: String, name: String, last_used_at: Timestamp, uses: Int)
 }
@@ -100,23 +89,6 @@ fn write_archive(
   )
   |> result.map(fn(written) { written.count > 0 })
   |> result.map_error(storage.failure)
-}
-
-pub fn archived(
-  database: pog.Connection,
-  scopes: List(String),
-) -> Result(List(Archived), storage.Failure) {
-  use found <- result.map(
-    sql.list_archived(database, scopes) |> result.map_error(storage.failure),
-  )
-  use row <- list.map(found.rows)
-  Archived(
-    scope: row.scope,
-    name: row.name,
-    run: row.run_id,
-    by: row.changed_by,
-    at: row.changed_at,
-  )
 }
 
 pub fn used(

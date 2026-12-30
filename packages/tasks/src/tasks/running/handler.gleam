@@ -2,7 +2,7 @@
 
 import gleam/option.{Some}
 import gleam/result
-import pog.{type Connection}
+import pog.{type Connection} as _
 import tasks/checks
 import tasks/failure
 import tasks/running/postgres

@@ -3,10 +3,8 @@
 
 import envoy
 import files.{type File}
-import files/domain
-import files/keep_file/handler
-import files/keep_file/postgres
-import files/ports
+import files/keep_file/sql as keep_sql
+import files/remove_file/sql as remove_sql
 import files/sql
 import gleam/erlang/process
 import gleam/int
@@ -87,6 +85,52 @@ pub fn a_file_comes_back_byte_for_byte_and_is_kept_once_test() -> Nil {
   assert whole.content == bytes(1)
 }
 
+pub fn a_kept_file_with_missing_bytes_is_a_defect_test() -> Nil {
+  use database, bucket <- with_db
+  let session = fresh("s-")
+  let assert Ok(file) = attach(database, bucket, session, bytes(1))
+  let assert Ok([object]) = bucket.list("")
+  assert files.read(
+      database,
+      objects.in_memory(),
+      session_id: session,
+      file_id: file.id,
+    )
+    == Error(files.Failed("no object " <> object))
+}
+
+pub fn a_file_insert_constraint_is_named_and_rolls_back_the_keep_test() -> Nil {
+  use database, bucket <- with_db
+  let person = fresh("p-")
+  let assert Ok(uploaded) =
+    upload_to_limit(database, bucket, person, <<1>>, files.limited)
+  let assert Ok([object]) = bucket.list("")
+  let other = fresh("s-")
+  let assert Ok(_) =
+    keep_sql.add_file(
+      database,
+      other,
+      string.repeat("0", 32),
+      other,
+      "",
+      "collision",
+      object,
+      1,
+    )
+  let kept = {
+    use transaction <- storage.transaction(database, on_failure: fn(failure) {
+      files.Failed(string.inspect(failure))
+    })
+    files.keep(transaction, uploaded)
+  }
+  assert kept == Error(files.Failed("constraint file_object_key"))
+  assert files.list(database, session_id: person) == Ok([])
+  let assert Ok(_) =
+    remove_sql.remove_file(database, other, string.repeat("0", 32))
+  let assert Ok(file) = files.keep(database, uploaded)
+  assert files.list(database, session_id: person) == Ok([file])
+}
+
 pub fn a_file_of_another_conversation_is_unknown_test() -> Nil {
   use database, bucket <- with_db
   let assert Ok(file) = attach(database, bucket, fresh("s-"), bytes(1))
@@ -147,14 +191,18 @@ pub fn every_file_of_a_person_counts_test() -> Nil {
   let assert Ok(_) = give(database, bucket, fresh("s-"), person:, name: "a")
   // Of another person, though in the same conversation.
   let assert Ok(_) = attach(database, bucket, first, bytes(2))
-  let used = {
-    use transaction <- storage.transaction(database, on_failure: fn(failure) {
-      ports.StoreDefect(string.inspect(failure))
-    })
-    let assert Ok(store) = postgres.locked(transaction, person)
-    store.used(person)
-  }
-  assert used == Ok(520)
+  assert files.has_room(
+      database,
+      person_id: person,
+      bytes: files.person_limit - 520,
+    )
+    == Ok(True)
+  assert files.has_room(
+      database,
+      person_id: person,
+      bytes: files.person_limit - 519,
+    )
+    == Ok(False)
 }
 
 /// Every stray is older than that.
@@ -204,12 +252,28 @@ pub fn content_goes_with_its_file_test() -> Nil {
 pub fn files_at_the_same_time_keep_the_limit_test() -> Nil {
   use database, bucket <- with_db
   let person = fresh("p-")
-  let answers = process.new_subject()
-  list.repeat(Nil, 8)
-  |> list.index_map(fn(_, index) {
-    process.spawn(fn() {
-      process.send(answers, one_more(database, bucket, person, <<index>>))
+  leave_one_byte(database, person)
+  let uploaded =
+    list.repeat(Nil, 8)
+    |> list.index_map(fn(_, index) {
+      let assert Ok(uploaded) =
+        upload_to_limit(database, bucket, person, <<index>>, files.limited)
+      uploaded
     })
+  let answers = process.new_subject()
+  list.each(uploaded, fn(uploaded) {
+    let _ =
+      process.spawn(fn() {
+        let answer = {
+          use transaction <- storage.transaction(
+            database,
+            on_failure: fn(failure) { files.Failed(string.inspect(failure)) },
+          )
+          files.keep(transaction, uploaded)
+        }
+        process.send(answers, answer)
+      })
+    Nil
   })
   let got =
     list.repeat(Nil, 8)
@@ -218,33 +282,70 @@ pub fn files_at_the_same_time_keep_the_limit_test() -> Nil {
       answer
     })
   assert list.count(got, result.is_ok) == 1
-  assert list.count(got, fn(answer) { answer == Error(handler.NoRoom) }) == 7
+  assert list.count(got, fn(answer) { answer == Error(files.NoRoom) }) == 7
 }
 
-/// One byte more for a person whose room has one byte left at first.
-fn one_more(
+pub fn at_the_limit_only_an_existing_or_paid_file_is_accepted_test() -> Nil {
+  use database, bucket <- with_db
+  let person = fresh("p-")
+  leave_one_byte(database, person)
+  let assert Ok(uploaded) =
+    upload_to_limit(database, bucket, person, <<1>>, files.limited)
+  let assert Ok(repeated) =
+    upload_to_limit(database, bucket, person, <<1>>, files.limited)
+  let assert Ok(file) = files.keep(database, uploaded)
+  assert files.keep(database, repeated) == Ok(file)
+  let assert Ok(existing) =
+    upload_to_limit(database, bucket, person, <<1>>, files.limited)
+  assert files.keep(database, existing) == Ok(file)
+  let assert Error(files.NoRoom) =
+    upload_to_limit(database, bucket, person, <<2>>, files.limited)
+  let assert Ok(paid) =
+    upload_to_limit(database, bucket, person, <<2>>, files.paid)
+  let assert Ok(given) = files.keep(database, paid)
+  assert files.list(database, session_id: person) == Ok([file, given])
+}
+
+/// Seed just the metadata for the quota; no need to allocate a gigabyte.
+fn leave_one_byte(database: pog.Connection, person: String) -> Nil {
+  let count = files.person_limit / files.byte_limit
+  use _, index <- int.range(from: 1, to: count + 1, with: Nil)
+  let bytes = case index == count {
+    True -> files.byte_limit - 1
+    False -> files.byte_limit
+  }
+  let session = person <> "-quota-" <> int.to_string(index)
+  let assert Ok(_) =
+    keep_sql.add_file(
+      database,
+      session,
+      string.repeat("0", 32),
+      person,
+      "",
+      "quota",
+      session,
+      bytes,
+    )
+  Nil
+}
+
+fn upload_to_limit(
   database: pog.Connection,
   bucket: Bucket,
   person: String,
   content: BitArray,
-) -> Result(File, handler.Refusal) {
-  let assert Ok(object) = objects.upload(database, bucket, content)
-  let assert Ok(new) =
-    domain.new_file(
-      session_id: person,
-      person_id: person,
-      turn_id: None,
-      name: "a",
-      content:,
-    )
-  use transaction <- storage.transaction(database, on_failure: fn(failure) {
-    handler.NotStored(ports.StoreDefect(string.inspect(failure)))
-  })
-  let assert Ok(store) = postgres.locked(transaction, person)
-  let used = fn(person) {
-    store.used(person) |> result.map(int.add(_, files.person_limit - 1))
-  }
-  handler.keep(ports.Store(..store, used:), handler.Limited, new, object)
+  limit: files.Limit,
+) -> Result(files.Uploaded, files.Refusal) {
+  files.upload(
+    database,
+    bucket,
+    session_id: person,
+    person_id: person,
+    turn_id: None,
+    name: "a",
+    content:,
+    limit:,
+  )
 }
 
 pub fn a_name_reaches_the_table_as_it_was_cleaned_test() -> Nil {

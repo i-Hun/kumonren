@@ -31,7 +31,7 @@ fn crm() -> String {
 /// The cookie, `state` and the PKCE challenge of a sign-in of `ada`.
 fn begun() -> #(String, String, String) {
   let assert Ok(Some(#(cookie, address))) =
-    mcp_hub.person_keys.begin(
+    mcp_hub.begin_person_sign_in(
       store(crm()),
       catalog_support.everything,
       "crm",
@@ -113,7 +113,7 @@ fn finish_after(
   let #(cookie, state) = returned
   let brought = #(cookie, state, "code-1")
   let ended =
-    mcp_hub.person_keys.finish(
+    mcp_hub.finish_person_sign_in(
       store(text),
       keys,
       scopes,
@@ -181,7 +181,7 @@ pub fn the_secret_of_our_client_goes_to_its_provider_alone_test() -> Nil {
         },
       )
     let ended =
-      mcp_hub.person_keys.finish(
+      mcp_hub.finish_person_sign_in(
         store(crm()),
         keys,
         catalog_support.everything,

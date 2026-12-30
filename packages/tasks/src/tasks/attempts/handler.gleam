@@ -1,7 +1,7 @@
 //// Slice: read the attempts of one task.
 
 import gleam/result
-import pog.{type Connection}
+import pog.{type Connection} as _
 import tasks/attempted
 import tasks/attempts/postgres
 import tasks/checks

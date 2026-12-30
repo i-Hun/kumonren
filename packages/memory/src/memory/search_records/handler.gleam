@@ -6,13 +6,15 @@ import gleam/option.{Some}
 import gleam/result
 import memory/domain
 import memory/ports
+import memory/search_records/postgres
+import pog.{type Connection} as _
 
 /// More than anybody gets, because some may be gone or not allowed any more.
 const candidates = 50
 
 /// The best first. The person gets only what they may see now.
 pub fn handle(
-  store: ports.SearchStore,
+  database: Connection,
   engine: ports.Engine,
   person person: String,
   where where: domain.Where,
@@ -22,15 +24,15 @@ pub fn handle(
   use _ <- result.try(
     domain.check_search(text, limit) |> result.map_error(ports.Refused),
   )
-  use scopes <- result.try(store.scopes(person, where))
-  use _ <- result.try(ready(store, engine))
+  use scopes <- result.try(postgres.scopes(database, person, where))
+  use _ <- result.try(ready(database, engine))
   use ids <- result.try(
     engine.search(ports.Query(text:, scopes:, limit: candidates))
     |> result.map_error(ports.engine_failed(engine, _)),
   )
   // A build that began meanwhile emptied the index under the engine.
-  use _ <- result.try(ready(store, engine))
-  use records <- result.map(store.read(person, where, ids))
+  use _ <- result.try(ready(database, engine))
+  use records <- result.map(postgres.read(database, person, where, ids))
   list.unique(ids)
   |> list.filter_map(fn(id) {
     list.find(records, fn(record) { record.record_id == id })
@@ -40,7 +42,7 @@ pub fn handle(
 
 /// Without an engine: by the words of the question.
 pub fn by_words(
-  store: ports.SearchStore,
+  database: Connection,
   person person: String,
   where where: domain.Where,
   text text: String,
@@ -50,14 +52,14 @@ pub fn by_words(
   use _ <- result.try(
     domain.check_search(text, limit) |> result.map_error(ports.Refused),
   )
-  store.by_words(person, where, text, newest, limit)
+  postgres.by_words(database, person, where, text, newest, limit)
 }
 
 fn ready(
-  store: ports.SearchStore,
+  database: Connection,
   engine: ports.Engine,
 ) -> Result(Nil, ports.StoreError) {
-  use state <- result.try(store.state())
+  use state <- result.try(postgres.state(database))
   case
     state == ports.IndexState(engine: Some(engine.name), stage: domain.Ready)
   {

@@ -30,7 +30,7 @@ pub fn erase(
   let digests = list.append(versions, proposed)
   use unused <- result.try(registry.unused_digests(transaction, digests))
   use Nil <- result.try(skill_erasure.cards(transaction, unused))
-  use Nil <- result.try(mcp_hub.person_keys.forget(transaction, person_id))
+  use Nil <- result.try(mcp_hub.forget_person_keys(transaction, person_id))
   use Nil <- result.try(browser.forget(transaction, person_id))
   mattermost_erasure.of_person(transaction, person_id)
 }

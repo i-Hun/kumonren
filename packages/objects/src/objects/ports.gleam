@@ -28,12 +28,3 @@ pub type Bucket {
     earlier: Option(Bucket),
   )
 }
-
-/// The strays that are due.
-pub type Strays {
-  Strays(
-    /// Names some of them. From now on no record can take these.
-    doom: fn() -> Result(List(String), Failure),
-    forget: fn(String) -> Result(Nil, Failure),
-  )
-}

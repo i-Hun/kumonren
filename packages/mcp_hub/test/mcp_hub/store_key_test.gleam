@@ -7,14 +7,13 @@ import gleam/option.{type Option, Some}
 import gleam/result
 import gleam/string
 import mcp_hub
-import mcp_hub/catalog.{Entry, Everybody}
 import mcp_hub/catalog_support
 import mcp_hub/ports
-import mcp_hub/reseal_keys/handler.{Stored}
 import mcp_hub/secret_store.{Away, Unfit}
 import mcp_hub/secret_store/http
 import mcp_hub/server_key
 import mcp_hub/vault.{type Sealed, Sealed}
+import mcp_vault
 import simplifile
 
 const mail = "http://mail:8080/mcp"
@@ -149,7 +148,7 @@ fn keep(
       },
     )
   let outcome =
-    mcp_hub.store_keys.keep(
+    mcp_vault.keep_store_key(
       catalog_support.store(),
       keys,
       "team/sales",
@@ -189,34 +188,6 @@ fn holds(bytes: BitArray, text: String) -> Bool {
     _, <<_, rest:bits>> -> holds(rest, text)
     _, _ -> False
   }
-}
-
-pub fn a_new_secret_of_the_hub_seals_the_place_again_test() -> Nil {
-  let assert Ok(old) = vault.vault(string.repeat("o", 32))
-  let assert Ok(new) = vault.vault(string.repeat("n", 32))
-  let assert Ok(both) = vault.accepting(new, string.repeat("o", 32))
-  let assert Ok(sealed) =
-    vault.seal(
-      old,
-      "crm",
-      vault.Everybody,
-      "x-key",
-      "https://crm.example/mcp",
-      vault.stored_at(place),
-    )
-  let written = process.new_subject()
-  let store =
-    handler.Store(
-      all: fn() { Ok([Stored(sealed, Entry("crm", "company", Everybody))]) },
-      replace: fn(_, next) {
-        process.send(written, next)
-        Ok(True)
-      },
-    )
-  // The run does not ask the store: this vault has none.
-  let assert Ok(_) = handler.handle(store, both, fn(token) { token })
-  let assert Ok(next) = process.receive(written, 0)
-  assert vault.open(new, next) == Ok(vault.stored_at(place))
 }
 
 pub fn a_place_is_a_path_of_the_engine_and_a_field_test() -> Nil {

@@ -96,6 +96,22 @@ pub type Selector {
   Labelled(String)
 }
 
+/// `seen` is `None` for a new version, else the digest of the draft that was
+/// changed.
+pub type DraftWrite {
+  DraftWrite(version: Int, text: Text, seen: Option(String), person: String)
+}
+
+/// A step for the version that has exactly this text.
+pub type Change {
+  Change(version: Int, sha256: String, step: Step, person: String)
+}
+
+/// `seen` is the number of the last move that the person saw.
+pub type LabelMove {
+  LabelMove(label: String, version: Int, seen: Int, person: String)
+}
+
 /// A step that was written now, or was already written.
 pub type Outcome {
   Done

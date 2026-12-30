@@ -8,9 +8,16 @@ import pog
 import registry
 import skill_hub/change_access/sql
 import skill_hub/domain
-import skill_hub/ports
 import skill_hub/postgres as shared
+import skill_hub/versions
 import storage
+
+pub const owned = versions.owned
+
+pub type AccessWrite {
+  AccessWritten
+  NumberTaken
+}
 
 /// The newest change for this scope, which decides. `None` when it never had
 /// the skill.
@@ -37,9 +44,11 @@ pub fn last(
 pub fn add(
   database: pog.Connection,
   skill: domain.Key,
-  access: ports.NewAccess,
-) -> Result(ports.AccessWrite, registry.Refusal) {
-  let ports.NewAccess(with:, number:, grant:, person:) = access
+  with with: String,
+  number number: Int,
+  grant grant: domain.Grant,
+  person person: String,
+) -> Result(AccessWrite, registry.Refusal) {
   use written <- result.map(
     shared.query(
       storage.write(database, sql.insert_change(
@@ -54,7 +63,7 @@ pub fn add(
     ),
   )
   case written.count == 1 {
-    True -> ports.AccessWritten
-    False -> ports.NumberTaken
+    True -> AccessWritten
+    False -> NumberTaken
   }
 }

@@ -117,7 +117,7 @@ fn page_of_person(
     |> list.map(fn(owned) { #(owned.0, owned) })
     |> dict.from_list
   use found <- result.try(
-    sessions.conversations.page_of(
+    session_activity.page_of(
       context.database,
       dict.keys(mine),
       after,
@@ -128,7 +128,7 @@ fn page_of_person(
   use active <- result.map(case after {
     Some(_) -> Ok([])
     None ->
-      sessions.conversations.running_of(
+      session_activity.running_of(
         context.database,
         dict.keys(mine),
         active_limit,
@@ -163,22 +163,13 @@ fn page_of_local(
     list.filter(known, fn(row) { !is_local(row, scopes) })
     |> list.map(fn(row) { row.1.0 })
   use found <- result.try(
-    sessions.conversations.page_except(
-      context.database,
-      hidden,
-      after,
-      page_size,
-    )
+    session_activity.page_except(context.database, hidden, after, page_size)
     |> result.map_error(Storage),
   )
   use active <- result.try(case after {
     Some(_) -> Ok([])
     None ->
-      sessions.conversations.running_except(
-        context.database,
-        hidden,
-        active_limit,
-      )
+      session_activity.running_except(context.database, hidden, active_limit)
       |> result.map_error(Storage)
   })
   use now <- result.try(owners(context))
@@ -224,7 +215,7 @@ fn read_cursor(cursor: String) -> Option(#(Int, String)) {
     string.split_once(text, ".") |> option.from_result,
   )
   use micros <- option.then(int.parse(micros) |> option.from_result)
-  sessions.conversations.position(micros, session_id)
+  session_activity.position(micros, session_id)
 }
 
 fn cursor(position: #(Int, String)) -> String {
@@ -306,15 +297,15 @@ pub fn rename(
   use body <- wisp.require_json(request)
   let given =
     decode.run(body, decode.at(["title"], decode.string))
-    |> result.map(sessions.conversations.title)
+    |> result.map(session_activity.title)
   case given {
     Error(_) -> reply.problem("invalid_body", 422)
     Ok(None) -> reply.problem("invalid_title", 422)
     Ok(Some(title)) -> {
       use session_id <- find
-      let write = sessions.conversations.rename(_, session_id, title)
+      let write = session_activity.rename(_, session_id, title)
       use <- change(context, person, session_id, "conversation.renamed", write)
-      let stored = sessions.conversations.title_text(title)
+      let stored = session_activity.title_text(title)
       reply.ok([#("title", json.string(stored))], 200)
     }
   }
@@ -327,7 +318,7 @@ pub fn remove(
   person: Person,
   session_id: String,
 ) -> Response {
-  let write = sessions.conversations.remove(_, session_id)
+  let write = session_activity.remove(_, session_id)
   use <- change(context, person, session_id, "conversation.removed", write)
   wisp.no_content()
 }

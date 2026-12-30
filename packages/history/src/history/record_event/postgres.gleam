@@ -7,12 +7,21 @@ import gleam/option.{None, Some}
 import gleam/result
 import history/codec
 import history/domain.{type Entry, CallHeld, CallStarted, Compacted, Said}
-import history/ports.{type Receipt, type StoreError}
-import history/record_event/handler
 import history/record_event/sql
-import history/store
+import history/store.{type StoreError}
 import pog
 import storage
+
+/// The sequence of the event, whether new or previously recorded.
+pub type Receipt {
+  Added(sequence: Int)
+  AlreadyThere(sequence: Int)
+}
+
+pub type WriteResult {
+  Written
+  Replayed
+}
 
 /// A committed batch always has a first event, including a one-result edit.
 pub fn has_batch(
@@ -21,7 +30,7 @@ pub fn has_batch(
   key: String,
 ) -> Result(Bool, storage.Failure) {
   use found <- result.map(
-    sql.find_by_key(transaction, turn_id, handler.event_key(key, 0))
+    sql.find_by_key(transaction, turn_id, domain.batch_event_key(key, 0))
     |> result.map_error(storage.failure),
   )
   found.rows != []
@@ -58,27 +67,44 @@ pub fn append_all(
   transaction: pog.Connection,
   turn_id: String,
   entries: List(Entry),
-) -> Result(List(Receipt), StoreError) {
-  use <- bool.guard(entries == [], Ok([]))
+) -> Result(WriteResult, StoreError) {
+  use <- bool.guard(entries == [], Ok(Replayed))
   use last_sequence <- result.try(lock(transaction, turn_id))
-  append_each(transaction, last_sequence, entries, [])
+  append_each(
+    transaction,
+    last_sequence,
+    entries,
+    wrote: False,
+    replayed: False,
+  )
 }
 
 fn append_each(
   transaction: pog.Connection,
   last_sequence: Int,
   entries: List(Entry),
-  receipts: List(Receipt),
-) -> Result(List(Receipt), StoreError) {
+  wrote wrote: Bool,
+  replayed replayed: Bool,
+) -> Result(WriteResult, StoreError) {
   case entries {
-    [] -> Ok(list.reverse(receipts))
+    [] ->
+      case wrote, replayed {
+        True, True -> Error(store.StoreRefused(domain.RequestKeyReused))
+        True, False -> Ok(Written)
+        False, _ -> Ok(Replayed)
+      }
     [entry, ..rest] -> {
       use #(receipt, last_sequence) <- result.try(append_after(
         transaction,
         last_sequence,
         entry,
       ))
-      append_each(transaction, last_sequence, rest, [receipt, ..receipts])
+      case receipt {
+        Added(_) ->
+          append_each(transaction, last_sequence, rest, wrote: True, replayed:)
+        AlreadyThere(_) ->
+          append_each(transaction, last_sequence, rest, wrote:, replayed: True)
+      }
     }
   }
 }
@@ -93,7 +119,7 @@ fn lock(
   use locked <- result.try(store.query(sql.lock_turn(transaction, turn_id)))
   case locked.rows {
     [row] -> Ok(row.last_sequence)
-    _ -> Error(ports.StoreDefect("expected exactly one turn"))
+    _ -> Error(store.StoreDefect("expected exactly one turn"))
   }
 }
 
@@ -125,8 +151,8 @@ fn append_after(
       {
         Ok(#(event, actual)) if actual == expected ->
           Ok(Some(domain.Recorded(row.sequence, event)))
-        Ok(_) -> Error(ports.StoreRefused(domain.RequestKeyReused))
-        Error(_) -> Error(ports.StoreDefect("cannot read stored event"))
+        Ok(_) -> Error(store.StoreRefused(domain.RequestKeyReused))
+        Error(_) -> Error(store.StoreDefect("cannot read stored event"))
       }
     }
     [] -> Ok(None)
@@ -137,9 +163,8 @@ fn append_after(
     }),
   )
   case domain.decide(entry, same_key, known) {
-    domain.Replay(sequence:) ->
-      Ok(#(ports.AlreadyThere(sequence), last_sequence))
-    domain.Refuse(refusal) -> Error(ports.StoreRefused(refusal))
+    domain.Replay(sequence:) -> Ok(#(AlreadyThere(sequence), last_sequence))
+    domain.Refuse(refusal) -> Error(store.StoreRefused(refusal))
     domain.Write -> {
       let sequence = last_sequence + 1
       let #(kind, body) =
@@ -154,7 +179,7 @@ fn append_after(
           body,
         )),
       )
-      #(ports.Added(sequence), sequence)
+      #(Added(sequence), sequence)
     }
   }
 }

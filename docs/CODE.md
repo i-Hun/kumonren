@@ -88,7 +88,7 @@ New feature: new slice. New data owner: new package.
 | A table is named with its schema and used only by its owner | Modules stay separable |
 | No quoted names, dynamic SQL or `search_path` in SQL | The checker cannot see which table they use |
 | Other packages, their tests included, import only the public file | Internals can change freely |
-| `domain`, `ports`, `handler` cannot import database, HTTP or OTP modules. Only an immediate slice handler may import its own `postgres` and `pog`'s `Connection` type, not generated SQL or driver functions. `domain` and `ports` cannot import handlers | Direct imports, not transitive purity |
+| `domain`, `ports`, `handler` cannot import database, HTTP or OTP modules. Only an immediate slice handler may import its own `postgres` and `pog.{type Connection} as _`, not generated SQL or driver functions. `domain` and `ports` cannot import handlers | Direct imports, not transitive purity |
 | The environment is read only in `config.gleam` of an application | No hidden switches |
 | A dependency comes from Hex, in Gleam, Erlang or Elixir, or from `packages/` | `manifest.toml` pins its version and checksum, so a new one shows in the diff |
 | Typed functions, named error types, qualified calls, no `_` on types | Gleam allows them |

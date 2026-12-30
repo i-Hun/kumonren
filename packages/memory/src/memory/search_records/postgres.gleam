@@ -4,26 +4,44 @@
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import gleam/string
 import gleam/time/timestamp.{type Timestamp}
 import memory/domain
 import memory/ports
 import memory/postgres as shared
 import memory/search_records/sql
 import pog
+import rights
 
-/// What a search reads in this database.
-pub fn store(database: pog.Connection) -> ports.SearchStore {
-  ports.SearchStore(
-    scopes: fn(person, where) { shared.scopes(database, person, where) },
-    state: fn() { state(database) },
-    read: fn(person, where, ids) { read(database, person, where, ids) },
-    by_words: fn(person, where, text, newest, limit) {
-      by_words(database, person, where, text, newest, limit)
-    },
-  )
+/// The scopes whose records the person may read at this moment.
+pub fn scopes(
+  database: pog.Connection,
+  person: String,
+  where: domain.Where,
+) -> Result(List(String), ports.StoreError) {
+  case where {
+    domain.InTeam(name:) ->
+      shared.require_member(database, person, name)
+      |> result.replace([domain.scope(domain.Team(name))])
+    domain.Everywhere -> {
+      use _ <- result.try(shared.require_person(database, person))
+      use scopes <- result.map(
+        rights.scopes(
+          rights.in_transaction(database),
+          person:,
+          action: rights.Use,
+        )
+        |> result.map_error(shared.rights_error),
+      )
+      [
+        domain.scope(domain.Personal(person)),
+        ..list.filter(scopes, string.starts_with(_, "team/"))
+      ]
+    }
+  }
 }
 
-fn state(
+pub fn state(
   database: pog.Connection,
 ) -> Result(ports.IndexState, ports.StoreError) {
   use found <- result.try(shared.query(sql.read_state(database)))
@@ -35,13 +53,14 @@ fn state(
   }
 }
 
-fn read(
+/// Of these ids, the records that the person may see now, in any order.
+pub fn read(
   database: pog.Connection,
   person: String,
   where: domain.Where,
   ids: List(String),
 ) -> Result(List(domain.Record), ports.StoreError) {
-  use scopes <- result.try(shared.scopes(database, person, where))
+  use scopes <- result.try(scopes(database, person, where))
   use found <- result.try(shared.query(sql.read_found(database, ids, scopes)))
   list.try_map(found.rows, fn(row) {
     record(
@@ -53,7 +72,8 @@ fn read(
   })
 }
 
-fn by_words(
+/// The best matches the person may see now, then the newest if requested.
+pub fn by_words(
   database: pog.Connection,
   person: String,
   where: domain.Where,
@@ -61,7 +81,7 @@ fn by_words(
   newest: Bool,
   limit: Int,
 ) -> Result(List(domain.Record), ports.StoreError) {
-  use scopes <- result.try(shared.scopes(database, person, where))
+  use scopes <- result.try(scopes(database, person, where))
   use found <- result.try(
     shared.query(sql.read_by_words(database, scopes, text, newest, limit)),
   )

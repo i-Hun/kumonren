@@ -5,7 +5,8 @@ import gleam/list
 import gleam/result
 import gleam/string
 import skill_hub/domain
-import skill_hub/ports
+import skill_hub/find_skills/postgres
+import skill_hub/store
 
 /// Every word of `words` has to match; without words all skills do.
 pub type Command {
@@ -15,23 +16,13 @@ pub type Command {
 /// A version that was published past the check has no card and is left out,
 /// because nobody can use it.
 pub fn handle(
-  store: ports.Store(refusal),
+  database: store.Database,
   command: Command,
-) -> Result(List(#(domain.Listed, domain.Card)), domain.Refusal(refusal)) {
+) -> Result(List(#(domain.Listed, domain.Card)), store.Refusal) {
   let Command(scopes:, label:, words:) = command
-  let found = {
-    use reach <- result.try(store.list_shared(scopes))
-    use listed <- result.try(store.list_label(scopes, reach.shared, label))
-    let listed =
-      list.filter(listed, fn(skill) {
-        !list.contains(reach.archived, #(skill.scope, skill.name))
-      })
-    use cards <- result.map(
-      store.find_cards(list.map(listed, fn(skill) { skill.sha256 })),
-    )
-    #(listed, cards)
-  }
-  use #(listed, cards) <- result.map(found |> result.map_error(domain.Refused))
+  use #(listed, cards) <- result.map(
+    postgres.find(database, scopes, label) |> result.map_error(domain.Refused),
+  )
   let words = string.split(string.lowercase(words), " ")
   use skill <- list.filter_map(listed)
   case dict.get(cards, skill.sha256) {

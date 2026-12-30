@@ -1,8 +1,10 @@
 //// Slice: the engine confirms that it stopped, and the turn ends.
 
 import gleam/result
+import sessions/adapters.{type TurnStore}
+import sessions/confirm_stop/postgres
 import sessions/domain
-import sessions/ports.{type StoreError, type TurnStore}
+import sessions/ports.{type StoreError}
 import sessions/refusal.{type Refusal}
 
 /// The claim that was stopped. It need not be live any more.
@@ -20,10 +22,11 @@ pub fn handle(
     domain.confirm(command.turn_id, command.claim_number)
     |> result.map_error(refusal.Rejected),
   )
-  store.confirm_stop(request) |> result.map_error(store_refusal)
+  postgres.confirm(store.database, store.tell, request)
+  |> result.map_error(store_refusal)
 }
 
-fn store_refusal(error: StoreError) -> Refusal {
+pub fn store_refusal(error: StoreError) -> Refusal {
   case error {
     ports.StoreUnavailable -> refusal.TryAgain
     ports.StoreDefect(detail:) -> refusal.StoreDefect(detail)
