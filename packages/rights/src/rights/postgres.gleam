@@ -82,6 +82,14 @@ pub fn lock(
   }
 }
 
+pub fn try_hold_roles(
+  transaction: pog.Connection,
+) -> Result(Bool, storage.Failure) {
+  sql.try_hold_roles(transaction)
+  |> result.map(fn(found) { found.rows != [] })
+  |> result.map_error(storage.failure)
+}
+
 /// The conversations of a team and the personal ones have separate names.
 pub fn find_session(
   database: pog.Connection,

@@ -72,7 +72,9 @@ pub fn a_personal_turn_asks_once_and_gets_only_the_answer_test() -> Nil {
       process.send(sends, request)
       Ok(answer())
     })
-  let context = Context(..world.context, provider: Some(provider))
+  // A specialist can use the final slot, and a replay does not need a new one.
+  let context =
+    Context(..world.context, provider: Some(provider), turn_request_limit: 1)
   // An actual earlier conversation with this target contains an unguessable
   // secret. A malicious request must not put it anywhere in the new input.
   let secret = support.fresh("confidential")
