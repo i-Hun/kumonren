@@ -57,17 +57,8 @@ pub type Step {
   Ended(SandboxOutput)
 }
 
-const library = script_runner.mailbox_shell
-
-const create = script_runner.mailbox_home <> "make_directory() {
-  [ -e \"$1\" ] || mkdir -- \"$1\" || exit 83
-  enter_directory \"$1\"
-}
-make_directory .kumonren
-make_directory scripts
-mkdir -- \"$leaf\""
-
-const launch = library <> "[ ! -e live ] && [ ! -L live ] || exit 83
+const launch =
+  "[ ! -e live ] && [ ! -L live ] || exit 83
 exec 9>live && flock -n 9 && [ ! -e cancel ] && regular run.py && regular script.py || exit 83
 identity=$(boot) || exit 83
 atomic cursor \"$2\" && atomic boot \"$identity\" || exit 83
@@ -79,27 +70,33 @@ pub fn start(
   initial: Run,
   script: String,
 ) -> Result(Nil, Problem) {
-  use _ <- result.try(ask(Mailbox(..box, run: initial), create, [], 3))
+  use _ <- result.try(ask(
+    Mailbox(..box, run: initial),
+    agent_loop.script_mailbox.create,
+    [],
+    3,
+  ))
   use _ <- result.try(put(box, "run.py", script_runner.source))
   use _ <- result.try(put(box, "script.py", script))
-  ask(
-    box,
-    launch,
-    [
-      encode(opening),
-      script_runner.supervisor,
-      int.to_string(seconds),
-      int.to_string(output_bytes),
-    ],
-    3,
-  )
+  query(box, launch, [
+    encode(opening),
+    script_runner.supervisor,
+    int.to_string(seconds),
+    int.to_string(output_bytes),
+  ])
   |> result.replace(Nil)
 }
 
 pub fn attach(box: Mailbox) -> Result(Cursor, Problem) {
-  use text <- result.try(ask(box, library <> "evidence || exit 80
+  use text <- result.try(
+    query(
+      box,
+      "evidence || exit 80
 regular cursor || exit 83
-head -c 180 -- cursor", [], 3))
+head -c 180 -- cursor",
+      [],
+    ),
+  )
   case string.split(text, " ") {
     [number, bytes, phase, hash] -> {
       use number <- result.try(natural(number, calls_limit + 1))
@@ -147,7 +144,7 @@ pub fn poll(box: Mailbox, number: Int) -> Result(Step, Problem) {
   let name = request_file(number)
   use text <- result.try(ask(
     box,
-    script_runner.mailbox_poll,
+    agent_loop.script_mailbox.poll,
     [
       name,
       int.to_string(request_limit),
@@ -193,16 +190,22 @@ pub fn flight(
   hash: String,
 ) -> Result(Cursor, Problem) {
   let after = Cursor(..before, phase: InFlight(hash))
-  use _ <- result.map(ask(box, library <> "valid && live || exit 80
+  use _ <- result.map(
+    query(
+      box,
+      "valid && live || exit 80
 current \"$2\" && regular \"$4\" || exit 83
 [ \"$(head -c \"$6\" -- \"$4\" | sha256sum)\" = \"$5  -\" ] || exit 83
-atomic cursor \"$3\" || exit 83", [
-    encode(before),
-    encode(after),
-    request_file(before.number),
-    hash,
-    int.to_string(request_limit + 1),
-  ], 3))
+atomic cursor \"$3\" || exit 83",
+      [
+        encode(before),
+        encode(after),
+        request_file(before.number),
+        hash,
+        int.to_string(request_limit + 1),
+      ],
+    ),
+  )
   after
 }
 
@@ -219,11 +222,15 @@ fn advance(
   before: Cursor,
   after: Cursor,
 ) -> Result(Nil, Problem) {
-  ask(box, library <> "evidence || exit 80
-current \"$2\" && atomic cursor \"$3\" || exit 83", [
-    encode(before),
-    encode(after),
-  ], 3)
+  query(
+    box,
+    "evidence || exit 80
+current \"$2\" && atomic cursor \"$3\" || exit 83",
+    [
+      encode(before),
+      encode(after),
+    ],
+  )
   |> result.replace(Nil)
 }
 
@@ -236,12 +243,18 @@ pub fn published(
   cursor: Cursor,
   hash: String,
 ) -> Result(Option(Cursor), Problem) {
-  use size <- result.try(ask(box, library <> "evidence || exit 80
+  use size <- result.try(
+    query(
+      box,
+      "evidence || exit 80
 current \"$2\" || exit 83
-if regular \"$3\"; then stat -c %s -- \"$3\"; else printf missing; fi", [
-    encode(cursor),
-    reply_file(cursor.number, hash),
-  ], 3))
+if regular \"$3\"; then stat -c %s -- \"$3\"; else printf missing; fi",
+      [
+        encode(cursor),
+        reply_file(cursor.number, hash),
+      ],
+    ),
+  )
   case size {
     "missing" -> Ok(None)
     _ -> {
@@ -265,26 +278,25 @@ pub fn answer(
 ) -> Result(Cursor, Problem) {
   let size = string.code_unit_size(reply)
   let after = next(cursor, size)
-  let header = library <> "evidence || exit 80
+  let header =
+    "evidence || exit 80
 current \"$2\" || exit 83
 "
   let args = [encode(cursor), reply_file(cursor.number, hash), encode(after)]
   let publish = case size <= 14_000 {
     True ->
-      ask(
+      query(
         box,
         header <> "atomic \"$3\" \"$5\" && atomic cursor \"$4\" || exit 83",
         list.append(args, [reply]),
-        3,
       )
     False -> {
       use _ <- result.try(put(box, ".staged", reply))
-      ask(
+      query(
         box,
         header
           <> "regular .staged && mv -fT -- .staged \"$3\" && atomic cursor \"$4\" || exit 83",
         args,
-        3,
       )
     }
   }
@@ -294,12 +306,14 @@ current \"$2\" || exit 83
 pub fn clear(box: Mailbox) -> Result(Nil, Problem) {
   // Cancellation is understood by the session leader. Wait for its live lock
   // to close before removing its files. It can also be absent or not yet live.
-  case ask(box, library <> "atomic cancel yes || exit 83
-[ ! -L live ] && { [ ! -e live ] || regular live; } || exit 83
-exec 9>>live && flock -w 3 9 || exit 83
-cd -P -- .. && [ \"$PWD\" = \"$root/.kumonren/scripts\" ] || exit 83
-[[ ! -L $leaf && ! -L $leaf/live && $leaf/live -ef /proc/self/fd/9 ]] || exit 83
-rm -rf -- \"$leaf\"", [], 5) {
+  case
+    ask(
+      box,
+      agent_loop.script_mailbox.cleanup,
+      [],
+      agent_loop.script_mailbox.clear_seconds,
+    )
+  {
     Ok(_) | Error(Lost) -> Ok(Nil)
     Error(Unavailable) -> Error(Unavailable)
     Error(Invalid) -> Error(Invalid)
@@ -316,24 +330,21 @@ fn put(box: Mailbox, file: String, text: String) -> Result(Nil, Problem) {
     agent_loop.write_sandbox_file(inside(box, side), side, <<text:utf8>>)
     |> result.map_error(File),
   )
-  ask(
-    box,
-    library <> "regular \"$2\" && mv -fT -- \"$2\" \"$3\" || exit 83",
-    [
-      side,
-      file,
-    ],
-    3,
-  )
+  query(box, "regular \"$2\" && mv -fT -- \"$2\" \"$3\" || exit 83", [
+    side,
+    file,
+  ])
   |> result.replace(Nil)
 }
 
 /// File transfers also run from the checked mailbox directory. They cannot
 /// reopen a workspace-relative path through a replaced parent.
 fn inside(box: Mailbox, file: String) -> Run {
+  let script = agent_loop.script_mailbox.enter <> "[ ! -L \"$3\" ] || exit 83
+exec bash -c \"$2\""
   fn(command, timeout) {
-    send(box, script_runner.mailbox_enter <> "[ ! -L \"$3\" ] || exit 83
-exec bash -c \"$2\"", [command, file], timeout)
+    let argv = [box.directory, command, file]
+    box.run(agent_loop.script_mailbox.command(script, argv), timeout)
   }
 }
 
@@ -356,41 +367,33 @@ fn natural(text: String, limit: Int) -> Result(Int, Problem) {
   }
 }
 
+fn query(
+  box: Mailbox,
+  script: String,
+  args: List(String),
+) -> Result(String, Problem) {
+  ask(box, agent_loop.script_mailbox.library <> script, args, 3)
+}
+
 fn ask(
   box: Mailbox,
   script: String,
   arguments: List(String),
   timeout: Int,
 ) -> Result(String, Problem) {
-  case send(box, script, arguments, timeout) {
+  let argv = [box.directory, ..arguments]
+  let missing = agent_loop.script_mailbox.missing
+  case box.run(agent_loop.script_mailbox.command(script, argv), timeout) {
     Ok(output)
       if output.ending == agent_loop.exited && output.extent == agent_loop.whole
     ->
       case output.exit_code {
         0 -> Ok(output.text)
-        80 -> Error(Lost)
+        code if code == missing -> Error(Lost)
         82 -> Error(BigRequest)
         _ -> Error(Invalid)
       }
     Error(failure) if failure == agent_loop.sandbox_not_running -> Error(Lost)
     Ok(_) | Error(_) -> Error(Unavailable)
   }
-}
-
-fn send(
-  box: Mailbox,
-  script: String,
-  arguments: List(String),
-  timeout: Int,
-) -> Result(SandboxOutput, SandboxFailure) {
-  let arguments =
-    [box.directory, ..arguments] |> list.map(quote) |> string.join(" ")
-  box.run(
-    "bash -c " <> quote(script) <> " script-mailbox " <> arguments,
-    timeout,
-  )
-}
-
-fn quote(word: String) -> String {
-  "'" <> string.replace(word, "'", "'\"'\"'") <> "'"
 }

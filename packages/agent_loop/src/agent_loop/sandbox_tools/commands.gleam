@@ -158,6 +158,14 @@ pub fn with_arguments(script: String, arguments: List(String)) -> String {
   "set -- " <> string.join(list.map(arguments, quote), " ") <> "\n" <> script
 }
 
+/// Passes the arguments to a Bash script even when the caller starts with sh.
+pub fn bash_with_arguments(script: String, arguments: List(String)) -> String {
+  "bash -c "
+  <> quote(script)
+  <> " sandbox "
+  <> string.join(list.map(arguments, quote), " ")
+}
+
 /// Inside single quotes bash reads everything as text but the quote itself.
 /// The quote is escaped code point by code point: `string.replace` works on
 /// graphemes and leaves a quote that a combining mark or a joiner follows.

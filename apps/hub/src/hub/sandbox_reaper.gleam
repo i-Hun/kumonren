@@ -2,8 +2,9 @@
 //// the hub: the key of a turn may not delete. A turn with an open sandbox
 //// operation is removed but not marked, so that what a late driver call brings
 //// back is removed again. It also removes what an erasure left and
-//// the disks of closed cards.
+//// the disks of closed cards, and clears terminal turns' exact script mailboxes.
 
+import agent_loop
 import audit
 import erasure
 import ffi
@@ -18,6 +19,7 @@ import gleam/result
 import gleam/string
 import hub/person_answers
 import hub/record
+import hub/sandbox_look.{Box, Report}
 import pog
 import rights
 import sessions
@@ -40,21 +42,76 @@ pub type RemoveError {
   NoReply(ffi.HttpFailure)
 }
 
+/// Only a verified clear or a known absence completes the mailbox.
+pub type ClearError {
+  LookFailed(sandbox_look.Failure)
+  ClearUnconfirmed(exit_code: Int, timed_out: Bool, cut: Bool)
+  SandboxNotAbsent(state: String)
+}
+
+pub type Launcher {
+  Launcher(
+    remove: Remove,
+    clear_mailbox: fn(String, String) -> Result(Nil, ClearError),
+  )
+}
+
 /// The launcher, asked with its own token.
-pub fn launcher(url: String, token: String) -> Remove {
-  fn(name) {
-    let reply =
-      ffi.http_request(
-        ffi.HttpDelete,
-        url: url <> "/v1/sandboxes/" <> name,
-        headers: [#("authorization", "Bearer " <> token)],
-        timeout_ms: answer_ms,
+pub fn launcher(url: String, token: String) -> Launcher {
+  Launcher(remove: remove(url, token, _), clear_mailbox: fn(name, path) {
+    clear(Box(url, token, name), path)
+  })
+}
+
+fn remove(
+  url: String,
+  token: String,
+  name: String,
+) -> Result(Nil, RemoveError) {
+  let reply =
+    ffi.http_request(
+      ffi.HttpDelete,
+      url: url <> "/v1/sandboxes/" <> name,
+      headers: [#("authorization", "Bearer " <> token)],
+      timeout_ms: answer_ms,
+    )
+  case reply {
+    Ok(#(204, _, _)) -> Ok(Nil)
+    Ok(#(status, _, _)) -> Error(OtherStatus(status))
+    Error(failure) -> Error(NoReply(failure))
+  }
+}
+
+fn clear(box: sandbox_look.Box, path: String) -> Result(Nil, ClearError) {
+  let protocol = agent_loop.script_mailbox
+  let command = agent_loop.script_mailbox_clear(path)
+  case
+    sandbox_look.run(
+      box,
+      command,
+      protocol.clear_seconds,
+      protocol.clear_seconds * 1000 + 5000,
+    )
+  {
+    Ok(Report(exit_code:, timed_out: False, cut: False, ..))
+      if exit_code == 0 || exit_code == protocol.missing
+    -> Ok(Nil)
+    Ok(Report(exit_code:, timed_out:, cut:, ..)) ->
+      Error(ClearUnconfirmed(exit_code:, timed_out:, cut:))
+    // The launcher returns 409 when the sandbox is not running. A stopped
+    // sandbox still has a disk; leave its mailbox queued until it can be read.
+    Error(sandbox_look.OtherStatus(409)) -> {
+      use state <- result.try(
+        sandbox_look.state(box) |> result.map_error(LookFailed),
       )
-    case reply {
-      Ok(#(204, _, _)) -> Ok(Nil)
-      Ok(#(status, _, _)) -> Error(OtherStatus(status))
-      Error(failure) -> Error(NoReply(failure))
+      case state {
+        "absent" -> Ok(Nil)
+        _ -> Error(SandboxNotAbsent(state))
+      }
     }
+    Error(sandbox_look.OtherStatus(_) as failure)
+    | Error(sandbox_look.NoReply(_) as failure)
+    | Error(sandbox_look.InvalidReply as failure) -> Error(LookFailed(failure))
   }
 }
 
@@ -68,15 +125,15 @@ fn remove_error_to_string(error: RemoveError) -> String {
 /// Two seconds pass between the end of a pass and the next one.
 pub fn supervised(
   database: pog.Connection,
-  remove: Remove,
+  launcher: Launcher,
 ) -> supervision.ChildSpecification(Nil) {
-  supervision.worker(fn() { start(database, remove, period_ms: every_ms) })
+  supervision.worker(fn() { start(database, launcher, period_ms: every_ms) })
 }
 
 /// The first pass comes after `period_ms`. A crash costs one pass.
 pub fn start(
   database: pog.Connection,
-  remove: Remove,
+  launcher: Launcher,
   period_ms period_ms: Int,
 ) -> actor.StartResult(Nil) {
   actor.new_with_initialiser(1000, fn(tick: Subject(Nil)) {
@@ -84,7 +141,7 @@ pub fn start(
     actor.initialised(tick) |> Ok
   })
   |> actor.on_message(fn(tick, _) {
-    guarded(fn() { report(pass(database, remove)) })
+    guarded(fn() { report(pass(database, launcher)) })
     process.send_after(tick, period_ms, Nil)
     actor.continue(tick)
   })
@@ -95,8 +152,10 @@ pub fn start(
 /// again on the next pass. No transaction is open during the call.
 pub fn pass(
   database: pog.Connection,
-  remove: Remove,
+  launcher: Launcher,
 ) -> Result(Nil, storage.Failure) {
+  use Nil <- result.try(reclaim_scripts(database, launcher))
+  let remove = launcher.remove
   use Nil <- result.try(erased(database, remove))
   use Nil <- result.try(closed_cards(database, remove))
   use ended <- result.try(sessions.sandbox_operations.ended(database))
@@ -116,6 +175,26 @@ pub fn pass(
       }
     }
   })
+}
+
+fn reclaim_scripts(
+  database: pog.Connection,
+  launcher: Launcher,
+) -> Result(Nil, storage.Failure) {
+  use due <- result.try(sessions.script_mailboxes.due(database))
+  use mailbox <- list.try_each(due)
+  case launcher.clear_mailbox(mailbox.sandbox_name, mailbox.path) {
+    Ok(Nil) -> sessions.script_mailboxes.forget(database, mailbox)
+    Error(error) -> {
+      wisp.log_warning(
+        "script mailbox of turn "
+        <> mailbox.turn_id
+        <> " not cleared: "
+        <> string.inspect(error),
+      )
+      Ok(Nil)
+    }
+  }
 }
 
 /// The disks of erased people and turns. One stays listed until it is gone.

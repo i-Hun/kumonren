@@ -18,6 +18,7 @@ import agent_loop/sandbox_tools/files
 import agent_loop/sandbox_tools/handler as sandbox_handler
 import agent_loop/sandbox_tools/ports as sandbox
 import agent_loop/sandbox_tools/processes as background
+import agent_loop/sandbox_tools/script_mailboxes
 import agent_loop/sandbox_tools/view_image
 import agent_loop/text as report_text
 import agent_loop/tools
@@ -515,6 +516,12 @@ pub type LookError =
 
 /// Exit code when the process directory no longer exists.
 pub const no_process = background.no_process
+
+pub const script_mailbox_path = script_mailboxes.path
+
+pub const script_mailbox_clear = script_mailboxes.clear
+
+pub const script_mailbox = script_mailboxes.protocol
 
 /// `run` runs the text of a command in the sandbox for so many seconds.
 pub fn run_sandbox_tool(

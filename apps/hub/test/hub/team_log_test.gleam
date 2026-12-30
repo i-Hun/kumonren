@@ -11,6 +11,7 @@ import hub/company_people
 import hub/context.{type Context}
 import hub/record
 import hub/sandbox_reaper
+import hub/sandbox_reaper_test
 import hub/support
 import people
 import pog
@@ -141,12 +142,16 @@ pub fn the_removal_of_a_sandbox_is_recorded_once_test() -> Nil {
   let assert Ok(_) =
     sessions.complete_turn(context.turns, turn.id, 1, "done", "")
   let assert Ok(Nil) =
-    sandbox_reaper.pass(database, fn(_) {
-      Error(sandbox_reaper.OtherStatus(503))
-    })
+    sandbox_reaper.pass(
+      database,
+      sandbox_reaper_test.removal(fn(_) {
+        Error(sandbox_reaper.OtherStatus(503))
+      }),
+    )
   assert removals() == []
-  let assert Ok(Nil) = sandbox_reaper.pass(database, fn(_) { Ok(Nil) })
-  let assert Ok(Nil) = sandbox_reaper.pass(database, fn(_) { Ok(Nil) })
+  let launcher = sandbox_reaper_test.removal(fn(_) { Ok(Nil) })
+  let assert Ok(Nil) = sandbox_reaper.pass(database, launcher)
+  let assert Ok(Nil) = sandbox_reaper.pass(database, launcher)
   assert action_log_support.who(removals())
     == [
       #("sandbox.remove", audit.Installation, Some(person.id), audit.Done),

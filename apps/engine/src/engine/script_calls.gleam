@@ -126,7 +126,7 @@ fn mailbox(
   id: String,
 ) -> Mailbox {
   script_mailbox.Mailbox(
-    directory: ".kumonren/scripts/" <> tools.digest(turn.id <> "/" <> id),
+    directory: agent_loop.script_mailbox_path(turn.id, id),
     run: fn(command, seconds) { sandbox.send(launcher, door, command, seconds) },
   )
 }

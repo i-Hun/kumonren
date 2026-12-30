@@ -3,7 +3,7 @@
 import agent_loop
 import engine/fake_hub
 import engine/fake_sandbox
-import engine/hub_client.{type Call, type Send, Turn}
+import engine/hub_client.{type Call, type Send, type Turn, Turn}
 import engine/launcher.{type Launcher}
 import engine/personal_script
 import engine/turn
@@ -133,10 +133,14 @@ pub fn run_with(send: Send, launcher: Launcher) -> turn.End {
 }
 
 pub fn run_claim(send: Send, launcher: Launcher, token: String) -> turn.End {
+  run_turn(send, launcher, Turn(..personal_script.claimed, token:))
+}
+
+pub fn run_turn(send: Send, launcher: Launcher, claim: Turn) -> turn.End {
   turn.run_with(
     send,
     fn(_) { launcher },
-    Turn(..personal_script.claimed, token:, tools: ["call_tool", "call_tools"]),
+    Turn(..claim, tools: ["call_tool", "call_tools"]),
     model_pause_ms: 0,
     stop_limit_ms: 0,
     steer_policy: agent_loop.skip_batches,
