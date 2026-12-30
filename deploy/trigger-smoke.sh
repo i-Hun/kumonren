@@ -16,7 +16,15 @@ fail() { # LABEL [DIAGNOSTIC]
   # The runner requires this status as well as the diagnostic marker.
   exit 42
 }
-trap 'provider_admin POST /__admin/mappings/reset "{}" >/dev/null' EXIT
+# Invoked by the EXIT trap in this subshell.
+# shellcheck disable=SC2329
+cleanup() {
+  local status=$1 reset=0
+  provider_admin POST /__admin/mappings/reset '{}' >/dev/null || reset=$?
+  if ((status != 0)); then exit "$status"; fi
+  exit "$reset"
+}
+trap 'cleanup "$?"' EXIT
 . ../turns.sh
 
 api() { # PATH [CURL ARGUMENTS]
