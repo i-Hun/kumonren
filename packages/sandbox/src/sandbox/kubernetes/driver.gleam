@@ -62,6 +62,7 @@ pub fn driver(api: Api, settings: Settings, proxy: Proxy) -> Driver {
     at: at(api, _),
     recorded: fn() { Ok([]) },
     denials: fn(_, _) { Ok([]) },
+    diagnose: diagnose(api, _),
     made: made(api, _),
     wait: fn() { process.sleep(250) },
   )
@@ -73,6 +74,14 @@ fn state(api: Api, name: Name) -> Result(State, DriverError) {
   use pod <- result.try(find(api, pods, name, status.read_pod))
   use claim <- result.map(find(api, claims, name, status.read_claim))
   status.state(pod, claim)
+}
+
+fn diagnose(api: Api, name: Name) -> Result(domain.Evidence, DriverError) {
+  use pod <- result.map(find(api, pods, name, status.read_instance))
+  case pod {
+    None -> domain.NoInstance
+    Some(instance) -> domain.Seen(instance)
+  }
 }
 
 /// Without a pod the next start makes one, on the disk that there is. A pod

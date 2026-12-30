@@ -303,3 +303,86 @@ pub fn may_reach(ceiling: List(Host), allowed: Allowed, host: String) -> Bool {
   narrow(ceiling, allowed)
   |> list.any(fn(one) { host_name(one) == host })
 }
+
+/// What a driver tells of the running of a sandbox: fixed words and numbers
+/// only. No output, command or message of anybody is in it.
+pub type Evidence {
+  /// This driver keeps no such evidence.
+  NotRecorded
+  /// There is nothing to look at now.
+  NoInstance
+  Seen(Instance)
+}
+
+/// One life of the sandbox. A start after a stop or a crash begins another.
+pub type Instance {
+  Instance(
+    phase: String,
+    reason: Option(String),
+    restarts: Int,
+    container: Container,
+    /// How the container ended before it was restarted in this instance.
+    last_end: Option(End),
+  )
+}
+
+pub type Container {
+  Unreported
+  Waiting(reason: Option(String))
+  Alive(started_at: Option(String))
+  Ended(End)
+}
+
+pub type End {
+  End(
+    reason: Option(String),
+    exit_code: Int,
+    signal: Option(Int),
+    finished_at: Option(String),
+  )
+}
+
+const phases = ["Pending", "Running", "Succeeded", "Failed", "Unknown"]
+
+/// The reasons of Kubernetes that are passed on as they are.
+const reasons = [
+  "Completed", "ContainerCannotRun", "ContainerCreating", "CrashLoopBackOff",
+  "CreateContainerConfigError", "CreateContainerError", "DeadlineExceeded",
+  "Error", "ErrImagePull", "Evicted", "ImagePullBackOff", "InvalidImageName",
+  "NodeLost", "OOMKilled", "OutOfcpu", "OutOfmemory", "PodInitializing",
+  "Preempting", "RunContainerError", "Shutdown", "StartError", "Terminated",
+  "UnexpectedAdmissionError",
+]
+
+pub fn known_phase(phase: String) -> String {
+  case list.contains(phases, phase) {
+    True -> phase
+    False -> "Unknown"
+  }
+}
+
+/// Anybody who runs a container can choose some of these words, so another one
+/// is told only as `Other`.
+pub fn known_reason(reason: String) -> String {
+  case list.contains(reasons, reason) {
+    True -> reason
+    False -> "Other"
+  }
+}
+
+/// A time as `2026-01-31T12:00:00Z`, or `None`.
+pub fn known_time(time: String) -> Option(String) {
+  let shape =
+    string.to_graphemes(time)
+    |> list.map(fn(letter) {
+      case string.contains("0123456789", letter) {
+        True -> "0"
+        False -> letter
+      }
+    })
+    |> string.concat
+  case shape == "0000-00-00T00:00:00Z" {
+    True -> Some(time)
+    False -> None
+  }
+}

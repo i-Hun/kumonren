@@ -33,6 +33,7 @@ fn context(outcome: Result(Nil, Refusal)) -> Context {
     },
     resume: fn(_, _, _) { panic as "unexpected resume" },
     look: run,
+    diagnose: fn(_) { Ok(json.object([#("state", json.string("absent"))])) },
     ready: fn() { Ok(Nil) },
     token:,
     hub_url: "http://127.0.0.1:1",
@@ -204,6 +205,7 @@ fn call_with_key(
       },
       resume: fn(_, _, _) { panic as "unexpected resume" },
       look: run,
+      diagnose: fn(_) { Ok(json.object([#("state", json.string("absent"))])) },
       ready: fn() { Ok(Nil) },
       token:,
       hub_url: "http://127.0.0.1:1",
@@ -272,4 +274,14 @@ pub fn the_key_of_a_sandbox_does_not_remove_it_test() -> Nil {
   let key = identity.sandbox_key(secret: token, name: "a-1")
   assert call_with_key(key, Delete, "a-1", "", WithProof) == #(401, 0)
   assert call_with_key(token, Delete, "a-1", "", WithoutProof) == #(204, 1)
+}
+
+/// Only the hub asks how a sandbox ran or ended.
+pub fn diagnostics_are_for_the_hub_only_test() -> Nil {
+  let hub = context(Ok(Nil))
+  assert call_in(hub, token, Get, "/diagnostics")
+    == #(200, "{\"state\":\"absent\"}")
+  assert call_in(hub, "wrong", Get, "/diagnostics").0 == 401
+  let sandbox_key = identity.sandbox_key(secret: token, name: "a-1")
+  assert call_in(hub, sandbox_key, Get, "/diagnostics").0 == 401
 }

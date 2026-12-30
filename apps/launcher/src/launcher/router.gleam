@@ -25,6 +25,8 @@ pub type Context {
     stop: fn(String) -> Result(Nil, Refusal),
     remove: fn(String) -> Result(Nil, Refusal),
     state: fn(String) -> Result(State, Refusal),
+    /// How a sandbox runs or ended, in words and numbers that are safe to show.
+    diagnose: fn(String) -> Result(Json, Refusal),
     run: fn(String, String, Int, Allowance, Review) -> Result(Outcome, Refusal),
     resume: fn(String, Allowance, Scope) -> Result(Outcome, Refusal),
     look: fn(String, String, Int) -> Result(Output, Refusal),
@@ -118,6 +120,16 @@ pub fn handle_with(request: Request, context: Context, send: Post) -> Response {
                 Error(refusal) -> refuse(refusal)
               }
             }
+          }
+        Get, ["diagnostics"] ->
+          case access {
+            operation.Turn(..) -> problem("unauthorized", 401)
+            operation.Administrator ->
+              case context.diagnose(name) {
+                Ok(report) ->
+                  report |> json.to_string |> wisp.json_response(200)
+                Error(refusal) -> refuse(refusal)
+              }
           }
         _, [] -> wisp.method_not_allowed([Get, Put, Delete])
         _, _ -> wisp.not_found()

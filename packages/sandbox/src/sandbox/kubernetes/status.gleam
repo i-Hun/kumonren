@@ -232,3 +232,97 @@ pub fn command_failure(problem: ExecFailure) -> DriverError {
     api.Lost -> ports.Unavailable("the command ended without a result")
   }
 }
+
+/// How the pod and its one container run or ended. The messages of Kubernetes
+/// are never read: they can hold what a program printed.
+pub fn read_instance(
+  body: String,
+) -> Result(domain.Instance, json.DecodeError) {
+  let decoder = {
+    use status <- decode.field("status", {
+      use phase <- decode.optional_field("phase", "Unknown", decode.string)
+      use reason <- word("reason")
+      use containers <- decode.optional_field(
+        "containerStatuses",
+        [],
+        decode.list(running()),
+      )
+      let #(restarts, container, last_end) = case containers {
+        [one] -> one
+        _ -> #(0, domain.Unreported, None)
+      }
+      decode.success(domain.Instance(
+        phase: domain.known_phase(phase),
+        reason:,
+        restarts:,
+        container:,
+        last_end:,
+      ))
+    })
+    decode.success(status)
+  }
+  json.parse(body, decoder)
+}
+
+fn word(name: String, next: fn(Option(String)) -> Decoder(a)) -> Decoder(a) {
+  decode.optional_field(
+    name,
+    None,
+    decode.map(decode.string, fn(word) { Some(domain.known_reason(word)) }),
+    next,
+  )
+}
+
+fn time(name: String, next: fn(Option(String)) -> Decoder(a)) -> Decoder(a) {
+  decode.optional_field(
+    name,
+    None,
+    decode.map(decode.string, domain.known_time),
+    next,
+  )
+}
+
+fn running() -> Decoder(#(Int, domain.Container, Option(domain.End))) {
+  use restarts <- decode.optional_field("restartCount", 0, decode.int)
+  use container <- decode.optional_field("state", domain.Unreported, state_of())
+  use last <- decode.optional_field("lastState", domain.Unreported, state_of())
+  let last_end = case last {
+    domain.Ended(end) -> Some(end)
+    domain.Unreported | domain.Waiting(_) | domain.Alive(_) -> None
+  }
+  decode.success(#(restarts, container, last_end))
+}
+
+/// Kubernetes sets one of the three.
+fn state_of() -> Decoder(domain.Container) {
+  let waiting = {
+    use reason <- word("reason")
+    decode.success(Some(domain.Waiting(reason)))
+  }
+  let alive = {
+    use started <- time("startedAt")
+    decode.success(Some(domain.Alive(started)))
+  }
+  let ended = {
+    use reason <- word("reason")
+    use exit_code <- decode.optional_field("exitCode", 0, decode.int)
+    use signal <- decode.optional_field(
+      "signal",
+      None,
+      decode.map(decode.int, Some),
+    )
+    use finished_at <- time("finishedAt")
+    decode.success(
+      Some(domain.Ended(domain.End(reason:, exit_code:, signal:, finished_at:))),
+    )
+  }
+  use waiting <- decode.optional_field("waiting", None, waiting)
+  use alive <- decode.optional_field("running", None, alive)
+  use ended <- decode.optional_field("terminated", None, ended)
+  decode.success(case ended, alive, waiting {
+    Some(found), _, _ -> found
+    None, Some(found), _ -> found
+    None, None, Some(found) -> found
+    None, None, None -> domain.Unreported
+  })
+}

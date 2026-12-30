@@ -59,6 +59,7 @@ pub fn driver(transport: Transport, root root: String) -> Driver {
     at: fn(_) { Ok(None) },
     recorded: fn() { Ok([]) },
     denials: fn(_, _) { Ok([]) },
+    diagnose: fn(_) { Ok(domain.NotRecorded) },
     made: fn(_) { Ok(None) },
     wait: fn() { process.sleep(250) },
   )
