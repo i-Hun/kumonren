@@ -30,6 +30,8 @@ pub type Authority {
     right: SessionRight,
     agent: Option(Agent),
     hosts: List(Option(List(String))),
+    depth: Int,
+    root: String,
   )
 }
 
@@ -151,7 +153,7 @@ pub fn check_standing(
   turn: String,
   written: Option(String),
 ) -> Result(Authority, Refusal) {
-  walk(context, standing, turn, written, set.new())
+  walk(context, standing, turn, written, set.new(), False)
 }
 
 fn walk(
@@ -160,6 +162,7 @@ fn walk(
   turn: String,
   written: Option(String),
   visited: Set(String),
+  ancestor: Bool,
 ) -> Result(Authority, Refusal) {
   let access.Standing(session_id: session, right:, split:) = standing
   use <- bool.guard(set.contains(visited, turn), Error(Denied))
@@ -173,7 +176,8 @@ fn walk(
     |> result.replace_error(Unknown),
   )
   case part {
-    None -> Ok(Authority(right, agent, [hosts]))
+    None if ancestor && split != None -> Error(Denied)
+    None -> Ok(Authority(right, agent, [hosts], 0, turn))
     Some(split) -> {
       use live <- result.try(
         split_guard.may_work(context, split) |> result.replace_error(Unknown),
@@ -198,7 +202,21 @@ fn walk(
       )
       use parent <- result.try(caller(context, split, set.insert(visited, turn)))
       use <- bool.guard(!permitted(agent, parent.agent), Error(Denied))
-      Ok(Authority(right, agent, [hosts, ..parent.hosts]))
+      let effective =
+        rights.SessionRight(
+          ..right,
+          scopes: list.filter(right.scopes, list.contains(
+            parent.right.scopes,
+            _,
+          )),
+        )
+      Ok(Authority(
+        effective,
+        agent,
+        [hosts, ..parent.hosts],
+        parent.depth + 1,
+        parent.root,
+      ))
     }
   }
 }
@@ -233,6 +251,7 @@ fn caller(
     split.lead_turn_id,
     written,
     visited,
+    True,
   ))
   case lead.agent {
     None -> Ok(lead)

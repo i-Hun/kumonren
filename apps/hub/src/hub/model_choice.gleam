@@ -32,41 +32,34 @@ fn selected(
       use stored <- result.map(stored_model.read(context.database, session_id))
       option.then(stored, scoped(context, _))
     }
-    Ok(Some(frozen)) -> {
-      // The operator's spare is only for an ordinary conversation. Narrow
-      // the catalogue after resolving all settings of the selected route.
-      case option.then(frozen, scoped(context, _)) {
-        None -> Ok(None)
-        Some(route) ->
-          card(
-            context,
-            session_id,
-            turn_id,
-            Context(..route, additional_models: []),
-          )
-      }
-    }
+    Ok(Some(frozen)) -> for_budget(context, session_id, turn_id, frozen)
   }
 }
 
-/// Changing an executor's route cannot enlarge the lead's remaining budget.
-fn card(
+/// A helper's route is independent of the lead's. Its ceilings are not: a
+/// cheaper intermediary cannot refill the original turn's money or requests.
+pub fn for_budget(
   context: Context,
   session: String,
   turn: String,
-  route: Context,
+  name: Option(String),
 ) -> Result(Option(Context), sessions.Refusal) {
-  use part <- result.try(
-    split_guard.read_part(context, session, turn)
-    |> result.map_error(purpose.failure),
-  )
-  case part {
-    None -> Ok(Some(route))
-    Some(split) -> {
-      use name <- result.try(split_guard.lead_model(context, split))
-      use <- bool.guard(name == Some(route.model), Ok(Some(route)))
-      let payer = option.then(name, scoped(context, _))
-      Ok(option.map(payer, split_guard.budget(route, _)))
+  case option.then(name, scoped(context, _)) {
+    None -> Ok(None)
+    Some(route) -> {
+      use #(edges, _) <- result.try(
+        split_guard.ancestry(context, session, turn)
+        |> result.map_error(purpose.failure),
+      )
+      // Board attempts never choose a spare, even on non-delegated cards.
+      let route = Context(..route, additional_models: [])
+      list.try_fold(edges, Some(route), fn(selected, split) {
+        use name <- result.map(split_guard.lead_model(context, split))
+        let payer = option.then(name, scoped(context, _))
+        option.then(selected, fn(route) {
+          option.map(payer, split_guard.budget(route, _))
+        })
+      })
     }
   }
 }

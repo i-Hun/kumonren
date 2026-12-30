@@ -30,7 +30,6 @@ import wisp.{type Response}
 const shape_text =
   "not split: provide parts with title, instructions and agent, integer wait_minutes and an optional boolean background"
 
-/// Why the call did not go on.
 type Stop {
   /// The model reads why nothing was split.
   Said(text: String)
@@ -40,7 +39,10 @@ type Stop {
 }
 
 pub fn run(context: Context, call: Call, denied: fn() -> Response) -> Response {
-  case split_rights.lead(context, call.grant) {
+  case
+    split_rights.lead(context, call.grant)
+    |> result.try(split_rights.may_create(context, _))
+  {
     Error(split_rights.Refused(_)) -> denied()
     Error(split_rights.Unknown) -> reply.problem("try_again", 503)
     Ok(lead) -> dispatch(context, call, lead)
@@ -217,10 +219,12 @@ fn create(
       )
     }),
   )
-  // Fence every executor through persistence before locking the lead's
-  // session, turn and usage row. Starting tasks stays outside the transaction.
   let version = option.unwrap(call.grant.written_agent, "")
   use transaction <- storage.transaction(context.database, failed)
+  use depth <- result.try(
+    split_rights.lock_depth(transaction, lead) |> result.map_error(failed),
+  )
+  use <- bool.guard(!depth, Error(Said("the delegation depth limit changed")))
   use _ <- result.try(
     split_rights.available(transaction, works, version)
     |> result.map_error(fn(failure) { part_error(failure.0, failure.1) }),
@@ -235,7 +239,7 @@ fn create(
     |> result.map_error(ClaimRefused),
   )
   use _ <- result.try(
-    usage.lock_turn(transaction, call.grant.turn_id) |> result.map_error(failed),
+    usage.lock_turn(transaction, lead.root) |> result.map_error(failed),
   )
   use _ <- result.try(
     split_start.pin(transaction, shared.id(board), call.grant.model, parts)

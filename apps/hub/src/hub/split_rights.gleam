@@ -3,6 +3,7 @@
 
 import agent_fence
 import api_keys
+import autonomy_store
 import delegation.{type Work}
 import gleam/bool
 import gleam/dict
@@ -55,6 +56,8 @@ pub type Lead {
     team: String,
     agent: Option(Agent),
     address: Option(Address),
+    depth: Int,
+    root: String,
   )
 }
 
@@ -71,7 +74,6 @@ pub fn lead(context: Context, grant: identity.Grant) -> Result(Lead, Stop) {
   )
   use private <- result.try(may_reach_own(context, right, session))
   use <- bool.guard(!private, denied)
-  use <- bool.guard(split != None, denied)
   use current <- result.try(
     agent_chain.check_standing(
       context,
@@ -82,11 +84,42 @@ pub fn lead(context: Context, grant: identity.Grant) -> Result(Lead, Stop) {
     |> result.map_error(chain_error),
   )
   let address = option.then(grant.written_agent, written_agent.pinned_address)
-  use <- bool.guard(
-    option.map(current.agent, agent_powers.may_split) == Some(False),
-    denied,
+  use <- bool.guard(split != None && current.depth == 0, denied)
+  let may_split =
+    option.map(current.agent, agent_powers.may_split) |> option.unwrap(True)
+  use <- bool.guard(!may_split, denied)
+  Ok(Lead(
+    current.right,
+    team,
+    current.agent,
+    address,
+    current.depth,
+    current.root,
+  ))
+}
+
+pub fn may_create(context: Context, lead: Lead) -> Result(Lead, Stop) {
+  use limit <- result.try(
+    autonomy_store.delegation_depth(context.database, lead.right.person)
+    |> result.map_error(fn(failure) {
+      split_guard.log(failure)
+      Unknown
+    }),
   )
-  Ok(Lead(right, team, current.agent, address))
+  use <- bool.guard(lead.depth >= limit, Error(Refused(not_there)))
+  Ok(lead)
+}
+
+/// Serialize a new split with a browser change to the person's setting.
+pub fn lock_depth(
+  tx: pog.Connection,
+  lead: Lead,
+) -> Result(Bool, storage.Failure) {
+  use limit <- result.map(autonomy_store.lock_delegation_depth(
+    tx,
+    lead.right.person,
+  ))
+  lead.depth < limit
 }
 
 /// The parts of a personal split reach the private tools of the person. A
@@ -299,12 +332,12 @@ pub fn resume(
   context: Context,
   split: delegation.Split,
   part: delegation.Part,
-) -> Result(Nil, Stop) {
+) -> Result(agent_chain.Authority, Stop) {
   use lead <- result.try(
     agent_chain.stored(context, split) |> result.map_error(chain_error),
   )
   case address(part.agent, split.lead_agent) {
-    None -> Ok(Nil)
+    None -> Ok(lead)
     Some(#(scope, name)) ->
       check(
         context,
@@ -313,6 +346,6 @@ pub fn resume(
         written_agent.pinned_address(split.lead_agent),
         scope <> "/" <> name,
       )
-      |> result.replace(Nil)
+      |> result.replace(lead)
   }
 }

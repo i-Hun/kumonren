@@ -2,10 +2,13 @@
 //// the board, and the turns of its executors.
 
 import delegation
+import exception
 import gleam/dynamic/decode
+import gleam/http
 import gleam/json
 import gleam/list
 import gleam/string
+import hub/api_session_support as browser
 import hub/context.{type Context}
 import hub/send_support
 import hub/support.{type Turn, Turn}
@@ -13,6 +16,46 @@ import hub/team_board/shared
 import hub/team_board_support.{type World} as board
 import people
 import tasks
+import wisp/simulate
+
+pub fn with_depth(context: Context, limit: Int, run: fn() -> Nil) -> Nil {
+  let user = browser.sign_in(context)
+  let path = "/api/v1/autonomy/delegation"
+  let assert #(200, saved) =
+    support.send(context, browser.ask(user, http.Get, path))
+  let assert Ok(previous) =
+    json.parse(saved, decode.at(["max_depth"], decode.int))
+  let set = fn(limit) {
+    let request =
+      browser.ask(user, http.Put, path)
+      |> browser.with_key(user.form_key)
+      |> simulate.json_body(json.object([#("max_depth", json.int(limit))]))
+    assert support.send(context, request) == #(204, "")
+  }
+  set(limit)
+  use <- exception.defer(fn() { set(previous) })
+  run()
+}
+
+pub fn background(
+  context: Context,
+  lead: Turn,
+  call_id: String,
+  work: delegation.Work,
+) -> #(String, String) {
+  let args =
+    arguments([work], 60)
+    |> string.replace("\"parts\":", "\"background\":true,\"parts\":")
+  let receipt = send_support.content(named(context, lead, call_id, args))
+  let part = {
+    use handle <- decode.field("handle", decode.string)
+    use attempt <- decode.field("attempt", decode.string)
+    decode.success(#(handle, attempt))
+  }
+  let assert Ok([part]) =
+    json.parse(receipt, decode.at(["parts"], decode.list(part)))
+  part
+}
 
 /// Stopped and interrupted attempts can leave their lead running. Keep this
 /// test's board out of the bounded worker batch used by later tests.
