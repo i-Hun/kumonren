@@ -109,6 +109,7 @@
     "speech_failed": "The speech server gave no sound.",
     "invalid_recording": "The recording could not be read.",
     "unknown_trigger": "This is not there any more. Reload the page.",
+    "trigger_definition_changed": "This schedule changed. Review it and select Resume again.",
     "too_many_triggers": "You have 100 that can still start. Remove one first.",
     "events_off": "The operator has not switched events on.",
     "never_starts": "This would never start: the time has passed, or the expression matches no day.",

@@ -8,10 +8,11 @@ import gleam/time/timestamp
 import hub/answer_note
 import hub/context.{type Context}
 import hub/mattermost/poller
-import hub/mattermost_support.{type Hub, type Person, Sent}
+import hub/mattermost_support.{type Hub, type Person, Hub, Sent}
 import hub/steering_postgres_test as inbox
 import hub/support
 import hub/trigger_loop
+import hub/trigger_loop_test as intake
 import hub/wake_loop
 import mattermost
 import pog
@@ -126,9 +127,10 @@ fn answer(hub: Hub, person: Person, conversation: String, text: String) -> Nil {
   Nil
 }
 
-pub fn the_result_of_a_run_goes_to_the_chat_once_test() -> Nil {
+pub fn the_result_of_a_run_goes_to_the_chat_once_after_a_lost_receipt_test() -> Nil {
   use hub, person <- with_chat
-  let #(id, conversation) = run(hub, person, triggers.chat)
+  let losing = Hub(..hub, context: intake.lost_receipt(hub.context))
+  let #(id, conversation) = run(losing, person, triggers.chat)
   assert delivery(hub, person, id) == Some(triggers.Pending(""))
   answer(hub, person, conversation, "two orders are late")
   poller.pass(working(hub, person))

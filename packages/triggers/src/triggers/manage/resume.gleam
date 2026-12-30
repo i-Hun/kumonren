@@ -2,7 +2,7 @@
 
 import gleam/bool
 import gleam/int
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import pog
 import storage
@@ -13,6 +13,7 @@ import triggers/manage/sql
 /// Why a trigger did not go on.
 pub type NotResumed {
   Unknown
+  DefinitionChanged
   /// The expression or the zone gives no time any more.
   NothingToStart
   NotWritten(storage.Failure)
@@ -25,18 +26,24 @@ pub fn handle(
   calendar: domain.Calendar(storage.Failure),
   person_id: String,
   id: String,
+  definition_version: Option(Int),
   now now: Int,
 ) -> Result(Nil, NotResumed) {
   use <- bool.guard(id == "", Error(Unknown))
   use found <- result.try(
-    sql.lock_for_resume(transaction, id, person_id)
+    sql.resume_plan(transaction, id, person_id)
     |> result.map_error(fn(error) { NotWritten(storage.failure(error)) }),
   )
   case found.rows {
     [] -> Error(Unknown)
-    [sql.LockForResumeRow(paused: False, ..), ..] -> Ok(Nil)
     [row, ..] -> {
-      use start <- result.try(case row.waits_for_events, row.cron, row.next_at {
+      let current = case row.definition_version {
+        0 -> None
+        version -> Some(version)
+      }
+      use <- bool.guard(definition_version != current, Error(DefinitionChanged))
+      use <- bool.guard(!row.paused, Ok(Nil))
+      use start <- result.try(case row.event, row.cron, row.next_at {
         True, _, _ -> Ok(None)
         // A single time that has run has nothing to go on with.
         False, "", 0 -> Ok(None)

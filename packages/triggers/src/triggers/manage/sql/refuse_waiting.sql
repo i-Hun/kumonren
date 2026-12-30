@@ -1,7 +1,6 @@
 -- Runs that were not sent yet do not start once their trigger is stopped.
 update triggers.run
-set state = 'refused', ended_at = now(),
-  note = case when slot = $2 then $3::text else 'stopped' end
+set state = 'refused', ended_at = now(), note = 'stopped'
 where state = 'due' and ($1 = '' or trigger_id = $1)
   -- A paused loop keeps an unsent slot. A removal still refuses it.
   and not exists (

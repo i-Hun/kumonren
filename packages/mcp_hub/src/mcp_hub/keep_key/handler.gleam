@@ -30,7 +30,7 @@ pub type Command {
 pub type Refusal {
   InvalidHeader
   InvalidValue
-  /// It is not in this scope, is switched off or has no published text.
+  /// No current server in this scope matches the target of this credential.
   NoSuchServer
   /// Its text says that each person has a key of their own.
   PersonalKeys
@@ -106,7 +106,12 @@ fn keep(
     vault.seal(keys.vault, command.server, vault.Everybody, header, url, secret)
     |> result.replace_error(NotSealed),
   )
-  keys.keep(sealed, None, entry, command.person)
-  |> result.replace(sealed.url)
-  |> result.map_error(Store)
+  use saved <- result.try(
+    keys.keep(sealed, None, entry, server.key, command.person)
+    |> result.map_error(Store),
+  )
+  case saved {
+    ports.KeyKept -> Ok(sealed.url)
+    ports.KeyTargetChanged -> Error(NoSuchServer)
+  }
 }

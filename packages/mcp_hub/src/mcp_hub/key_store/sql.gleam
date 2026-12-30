@@ -540,6 +540,46 @@ where person = $1;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `lock_key_target` query
+/// defined in `./src/mcp_hub/key_store/sql/lock_key_target.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type LockKeyTargetRow {
+  LockKeyTargetRow(name: String)
+}
+
+/// Share the server row with other key saves, but not with catalog changes.
+/// The scope and active state are checked again if a catalog writer was ahead.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn lock_key_target(
+  db: pog.Connection,
+  name: String,
+  scope: String,
+) -> Result(pog.Returned(LockKeyTargetRow), pog.QueryError) {
+  let decoder = {
+    use name <- decode.field(0, decode.string)
+    decode.success(LockKeyTargetRow(name:))
+  }
+
+  "-- Share the server row with other key saves, but not with catalog changes.
+-- The scope and active state are checked again if a catalog writer was ahead.
+select name
+from mcp_hub.server
+where name = $1 and scope = $2 and enabled
+for share;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(name))
+  |> pog.parameter(pog.text(scope))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `renew_person_key` query
 /// defined in `./src/mcp_hub/key_store/sql/renew_person_key.sql`.
 ///
