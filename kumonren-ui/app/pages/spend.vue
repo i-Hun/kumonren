@@ -11,10 +11,11 @@ type Row = Report['responses'][200]['content']['application/json']['rows'][numbe
 type By = NonNullable<NonNullable<Report['parameters']['query']>['by']>
 type Limits = paths['/api/v1/limits']['get']['responses'][200]['content']['application/json']
 
+const { team: scoped = undefined } = defineProps<{ team?: string }>()
 const api = useHub()
 const { spend, load: loadSpend } = useSpend()
-const scope = ref('own')
-const by = ref<By>('conversation')
+const scope = ref(scoped ? `team/${scoped}` : 'own')
+const by = ref<By>(scoped ? 'person' : 'conversation')
 const span = ref<Span>('all')
 const rows = ref<Row[]>()
 const limits = ref<Limits>()
@@ -31,7 +32,9 @@ const scopes = computed(() => [
   })),
   ...(spend.value?.company ? [{ label: t('spend.company'), value: 'company' }] : []),
 ])
-const team = computed(() => spend.value?.teams.find((name) => scope.value === `team/${name}`))
+const team = computed(
+  () => scoped ?? spend.value?.teams.find((name) => scope.value === `team/${name}`),
+)
 function offered(of: string): By[] {
   if (of === 'own') return ['conversation', 'model', 'day', 'month']
   if (of === 'company') return ['person', 'team', 'model', 'day', 'month']
@@ -113,6 +116,7 @@ async function loadLimits() {
 
 async function load() {
   problem.value = undefined
+  if (scoped) return loadRows()
   const mine = await loadSpend()
   if (!mine.ok) problem.value = mine
   await Promise.all([loadRows(), loadLimits()])
@@ -201,8 +205,8 @@ useWhenSignedIn(load)
 
 <template>
   <ScrollPage :title="t('spend.spend')">
-    <section class="space-y-3">
-      <SpendWarnings />
+    <section v-if="!scoped || problem" class="space-y-3">
+      <SpendWarnings v-if="!scoped" />
       <ErrorNote v-if="problem" :text="problemText(problem)" />
     </section>
 
@@ -211,7 +215,13 @@ useWhenSignedIn(load)
         {{ t('spend.estimate') }}
       </p>
       <div class="flex flex-wrap gap-2">
-        <USelect v-model="scope" :items="scopes" :aria-label="t('spend.scope')" class="min-w-48" />
+        <USelect
+          v-if="!scoped"
+          v-model="scope"
+          :items="scopes"
+          :aria-label="t('spend.scope')"
+          class="min-w-48"
+        />
         <USelect v-model="by" :items="groups" :aria-label="t('spend.group')" class="min-w-40" />
         <USelect v-model="span" :items="spans" :aria-label="t('spend.when')" class="min-w-40" />
         <UButton
@@ -265,7 +275,7 @@ useWhenSignedIn(load)
 
     <TeamOutcomes v-if="team" :team="team" />
 
-    <PageSection :title="t('spend.limits')">
+    <PageSection v-if="!scoped" :title="t('spend.limits')">
       <p class="max-w-prose">
         {{ t('spend.limitsHint') }}
         {{ limits?.may_change ? '' : t('spend.adminOnly') }}

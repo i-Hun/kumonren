@@ -50,6 +50,7 @@ import hub/speech_api
 import hub/spend_api
 import hub/task_thread_api
 import hub/team_board_api
+import hub/team_profile_api
 import hub/teams_api
 import hub/triggers_api
 import hub/turn_events
@@ -92,6 +93,7 @@ pub type Run {
 pub fn routes() -> List(Route) {
   let mcp_key = ["mcp-servers", "{name}", "key"]
   let team_hosts = ["teams", "{team}", "sandbox-hosts"]
+  let profile = ["teams", "{team}", "profile"]
   let purposes = ["teams", "{team}", "model-purposes"]
   let session = ["browser-session"]
   let version = ["skills", "{name}", "versions", "{version}"]
@@ -147,6 +149,9 @@ pub fn routes() -> List(Route) {
     Route(Get, ["triggers", "{id}", "runs"], Answer(triggers_api.runs)),
     Route(Get, ["teams"], Answer(teams_api.index)),
     Route(Post, ["teams"], Answer(teams_api.create)),
+    Route(Get, ["team-profiles"], Answer(team_profile_api.index)),
+    Route(Get, profile, Answer(team_profile_api.read)),
+    Route(Put, profile, Answer(team_profile_api.put)),
     Route(Get, ["sandbox-hosts"], Answer(hosts_api.company)),
     Route(Post, ["sandbox-hosts"], Answer(hosts_api.allow)),
     Route(Put, ["sandbox-hosts"], Answer(hosts_api.put_company)),

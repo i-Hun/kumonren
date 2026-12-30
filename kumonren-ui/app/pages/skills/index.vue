@@ -5,6 +5,7 @@ import type { components } from '~/types/api'
 
 type Found = components['schemas']['SkillInUse']
 
+const { team = undefined } = defineProps<{ team?: string }>()
 const api = useHub()
 const session = useSessionStore()
 const words = ref('')
@@ -14,7 +15,9 @@ const problem = shallowRef<Failure>()
 const name = ref('')
 const scope = ref('')
 
-const ownScope = computed(() => (session.person ? `personal/${session.person.id}` : ''))
+const ownScope = computed(() =>
+  team ? `team/${team}` : session.person ? `personal/${session.person.id}` : '',
+)
 // The rules of the hub, so that nobody writes a text that cannot be saved.
 const validName = computed(
   () => name.value.length <= 64 && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(name.value),
@@ -26,7 +29,7 @@ const validScope = computed(() =>
 async function search() {
   const read = await outcome(
     api.GET('/api/v1/skills', {
-      params: { query: { words: words.value } },
+      params: { query: { words: words.value, team } },
     }),
   )
   if (read.ok) {
@@ -40,7 +43,7 @@ async function search() {
 }
 
 async function start() {
-  await navigateTo(skillPage(scope.value.trim() || ownScope.value, name.value, '/versions/1'))
+  await navigateTo(skillPage(scope.value.trim() || ownScope.value, name.value, '/versions/1', team))
 }
 
 useWhenSignedIn(search)
@@ -48,7 +51,7 @@ useWhenSignedIn(search)
 
 <template>
   <ScrollPage :title="t('library.skills')">
-    <p class="text-sm">
+    <p v-if="!team" class="text-sm">
       <ULink to="/skill-curator">{{ t('curator.title') }}</ULink>
     </p>
     <section class="space-y-3">
@@ -60,7 +63,7 @@ useWhenSignedIn(search)
       <p v-else-if="!found.length">{{ t('library.noSkills') }}</p>
       <ul v-else class="divide-y divide-default border-y border-default">
         <li v-for="skill in found" :key="`${skill.scope} ${skill.name}`" class="py-2.5 text-sm">
-          <ULink :to="skillPage(skill.scope, skill.name)" class="font-semibold">
+          <ULink :to="skillPage(skill.scope, skill.name, '', team)" class="font-semibold">
             {{ skill.name }}
           </ULink>
           <span class="ml-2 text-sm text-muted">{{
@@ -73,7 +76,7 @@ useWhenSignedIn(search)
     <PageSection v-if="written.length" :title="t('library.writtenSkills')">
       <ul class="divide-y divide-default border-y border-default">
         <li v-for="skill in written" :key="`${skill.scope} ${skill.name}`" class="py-2 text-sm">
-          <ULink :to="skillPage(skill.scope, skill.name)" class="font-semibold">
+          <ULink :to="skillPage(skill.scope, skill.name, '', team)" class="font-semibold">
             {{ skill.name }}
           </ULink>
           <span class="ml-2 text-sm text-muted">
@@ -90,7 +93,12 @@ useWhenSignedIn(search)
           :aria-label="t('library.newSkillName')"
           :placeholder="t('library.name')"
         />
-        <UInput v-model="scope" :aria-label="t('library.newSkillScope')" :placeholder="ownScope" />
+        <UInput
+          v-if="!team"
+          v-model="scope"
+          :aria-label="t('library.newSkillScope')"
+          :placeholder="ownScope"
+        />
         <UButton type="submit" :disabled="!validName || !validScope">{{
           t('library.write')
         }}</UButton>
@@ -98,7 +106,7 @@ useWhenSignedIn(search)
       <p class="text-sm text-muted">
         {{ t('library.naming') }}
       </p>
-      <p>
+      <p v-if="!team">
         {{ t('library.readySkills') }}
         <ULink to="/skill-import">{{ t('library.importSkills') }}</ULink>
       </p>

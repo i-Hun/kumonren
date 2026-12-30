@@ -1,4 +1,4 @@
-//// Slice: the skills that a person may use, their own and the shared ones.
+//// Slice: published skills in the given scopes, optionally including shares.
 
 import gleam/dict
 import gleam/list
@@ -10,6 +10,12 @@ import skill_hub/ports
 /// Every word of `words` has to match; without words all skills do.
 pub type Command {
   Command(scopes: List(String), label: String, words: String)
+}
+
+pub fn owned_only(store: ports.Store(refusal)) -> ports.Store(refusal) {
+  ports.Store(..store, list_label: fn(scopes, _, label) {
+    store.list_label(scopes, [], label)
+  })
 }
 
 /// A version that was published past the check has no card and is left out,
