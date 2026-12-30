@@ -132,6 +132,18 @@ pub fn nested_helpers_exchange_untrusted_text_once_across_restart_test() -> Nil 
     == sent
   let assert [#(_, reply)] = inbox.pending(reopened, renewed)
   assert string.ends_with(reply, "\n> Received.")
+  use <- split.with_depth(reopened, 1)
+  assert send_support.content(send(
+      reopened,
+      recipient,
+      "depth-reduced",
+      sender_handle,
+      sender.id,
+      "This would exceed the current depth limit.",
+    ))
+    == unavailable
+  let assert [#(_, only_reply)] = inbox.pending(reopened, renewed)
+  assert only_reply == reply
 }
 
 pub fn peers_cannot_address_a_different_root_or_person_even_on_the_same_board_test() -> Nil {

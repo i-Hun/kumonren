@@ -123,6 +123,18 @@ pub fn active_executor(
   found.count == 1
 }
 
+/// Lock the current attempt without extending the recipient's claim.
+pub fn lock_live_claim(
+  tx: pog.Connection,
+  session: String,
+  turn: String,
+) -> Result(Bool, storage.Failure) {
+  use found <- result.map(
+    sql.lock_live_claim(tx, session, turn) |> result.map_error(storage.failure),
+  )
+  found.count == 1
+}
+
 pub fn attach(
   tx: pog.Connection,
   session_id: String,

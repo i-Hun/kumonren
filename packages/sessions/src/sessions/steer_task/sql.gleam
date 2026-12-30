@@ -313,6 +313,47 @@ where t.session_id = $1 and t.turn_id = $2 and m.automated;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `lock_live_claim` query
+/// defined in `./src/sessions/steer_task/sql/lock_live_claim.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type LockLiveClaimRow {
+  LockLiveClaimRow(state: String)
+}
+
+/// The session is already held. Read the time after locking the exact turn.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn lock_live_claim(
+  db: pog.Connection,
+  session_id: String,
+  turn_id: String,
+) -> Result(pog.Returned(LockLiveClaimRow), pog.QueryError) {
+  let decoder = {
+    use state <- decode.field(0, decode.string)
+    decode.success(LockLiveClaimRow(state:))
+  }
+
+  "-- The session is already held. Read the time after locking the exact turn.
+with locked as materialized (
+  select state, stop_requested_at, lease_expires_at
+  from sessions.turn where session_id = $1 and turn_id = $2
+  for update
+)
+select state from locked where state = 'running' and stop_requested_at is null
+  and lease_expires_at > clock_timestamp();
+"
+  |> pog.query
+  |> pog.parameter(pog.text(session_id))
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `opening` query
 /// defined in `./src/sessions/steer_task/sql/opening.sql`.
 ///
