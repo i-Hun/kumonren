@@ -1,5 +1,4 @@
-//// Timed and event-driven work. See `trigger_wakes` for commands
-//// and `trigger_erasure` for erasure. The hub sends the messages.
+//// Timed and event-driven work. The hub sends the messages.
 
 import gleam/list
 import gleam/option.{type Option, None, Some}

@@ -1,5 +1,6 @@
 //// Lets a paused trigger go on.
 
+import gleam/bool
 import gleam/int
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -19,7 +20,7 @@ pub type NotResumed {
 }
 
 /// Goes on from the first time after `now`. A single time that passed while it
-/// was paused starts now. `tx` is the connection of its transaction.
+/// was paused starts now. The trigger stays locked until the caller commits.
 pub fn handle(
   transaction: pog.Connection,
   calendar: domain.Calendar(storage.Failure),
@@ -28,18 +29,20 @@ pub fn handle(
   definition_version: Option(Int),
   now now: Int,
 ) -> Result(Nil, NotResumed) {
+  use <- bool.guard(id == "", Error(Unknown))
   use found <- result.try(
     sql.resume_plan(transaction, id, person_id)
     |> result.map_error(fn(error) { NotWritten(storage.failure(error)) }),
   )
-  let seen = option.unwrap(definition_version, 0)
   case found.rows {
     [] -> Error(Unknown)
-    [sql.ResumePlanRow(definition_version: version, ..), ..]
-      if version != 0 && version != seen
-    -> Error(DefinitionChanged)
-    [sql.ResumePlanRow(paused: False, ..), ..] -> Ok(Nil)
     [row, ..] -> {
+      let current = case row.definition_version {
+        0 -> None
+        version -> Some(version)
+      }
+      use <- bool.guard(definition_version != current, Error(DefinitionChanged))
+      use <- bool.guard(!row.paused, Ok(Nil))
       use start <- result.try(case row.event, row.cron, row.next_at {
         True, _, _ -> Ok(None)
         // A single time that has run has nothing to go on with.

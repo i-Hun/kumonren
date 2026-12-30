@@ -111,7 +111,7 @@ fn describe(change: Change) -> String {
       }
   }
   let definition = case entry.content {
-    Mcp(server) -> " definition sha256:" <> servers.definition_digest(server)
+    Mcp(server) -> " definition sha256: " <> servers.definition_digest(server)
     Text(_) | Package(..) | Cron(..) -> ""
   }
   verb

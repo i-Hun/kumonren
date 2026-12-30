@@ -14,26 +14,29 @@ import gleam/otp/supervision
 import gleam/result
 import gleam/string
 import gleam/time/timestamp
-import history
 import hub/access
 import hub/access_record
 import hub/context.{type Context}
+import hub/conversation_repeat
 import hub/guard
-import hub/memory_consent
 import hub/message_intake
 import hub/record
 import hub/run_delivery
+import hub/trigger_message
 import people
 import rights
 import sessions
 import storage
+import trigger_loops
 import triggers.{type Waiting}
 import wisp
 
 const every_ms = 2000
 
-/// The characters that a message may have.
-const message_limit = 32_000
+type Poll {
+  Poll
+  LoopsFinished
+}
 
 /// How long a run waits for a sign-in service or a database that gives no
 /// answer. The same as for other work without a browser.
@@ -56,25 +59,48 @@ pub fn start(
   context: Context,
   period_ms period_ms: Int,
 ) -> actor.StartResult(Nil) {
-  actor.new_with_initialiser(1000, fn(tick: Subject(Nil)) {
-    process.send_after(tick, period_ms, Nil)
-    actor.initialised(tick) |> Ok
+  actor.new_with_initialiser(1000, fn(ticks: Subject(Poll)) {
+    process.send_after(ticks, period_ms, Poll)
+    actor.initialised(#(ticks, False)) |> Ok
   })
-  |> actor.on_message(fn(tick, _) {
-    guard.run("triggers not run", fn() {
-      let #(now, _) =
-        timestamp.system_time()
-        |> timestamp.to_unix_seconds_and_nanoseconds
-      pass(context, now:)
-    })
-    process.send_after(tick, period_ms, Nil)
-    actor.continue(tick)
+  |> actor.on_message(fn(state, message) {
+    let #(ticks, checking) = state
+    case message {
+      LoopsFinished -> actor.continue(#(ticks, False))
+      Poll -> {
+        let #(now, _) =
+          timestamp.system_time()
+          |> timestamp.to_unix_seconds_and_nanoseconds
+        guard.run("triggers not run", fn() { deliver(context, now) })
+        process.send_after(ticks, period_ms, Poll)
+        // A slow verdict must not delay ordinary deliveries.
+        case checking {
+          True -> Nil
+          False -> {
+            let _ =
+              process.spawn_unlinked(fn() {
+                guard.run("loop outcomes not checked", fn() {
+                  conversation_repeat.pass(context, now)
+                })
+                process.send(ticks, LoopsFinished)
+              })
+            Nil
+          }
+        }
+        actor.continue(#(ticks, True))
+      }
+    }
   })
   |> actor.start
 }
 
 /// Adds the runs that are due at `now`, then sends those that wait.
 pub fn pass(context: Context, now now: Int) -> Nil {
+  deliver(context, now)
+  conversation_repeat.pass(context, now)
+}
+
+fn deliver(context: Context, now: Int) -> Nil {
   let due = triggers.fire(context.database, now:)
   report("triggers not fired", due)
   let waiting = triggers.waiting(context.database)
@@ -106,27 +132,43 @@ fn refuse(
   code: String,
   pause pause: Bool,
 ) -> Nil {
-  let ended = case pause {
-    True ->
-      triggers.pause_if_due(
-        context.database,
-        waiting.person_id,
-        waiting.trigger_id,
-        waiting.slot,
-        code,
+  case waiting.loop_session_id {
+    Some(_) -> {
+      record_outcome(context, waiting, audit.Denied)
+      report(
+        "run not ended",
+        trigger_loops.refuse(
+          context.database,
+          waiting.trigger_id,
+          waiting.slot,
+          code,
+        ),
       )
-    False ->
-      triggers.refuse_if_due(
-        context.database,
-        waiting.trigger_id,
-        waiting.slot,
-        code,
-      )
-  }
-  case ended {
-    Ok(True) -> record_outcome(context, waiting, audit.Denied)
-    Ok(False) -> Nil
-    Error(_) as failure -> report("run not ended", failure)
+    }
+    None -> {
+      let ended = case pause {
+        True ->
+          triggers.pause_if_due(
+            context.database,
+            waiting.person_id,
+            waiting.trigger_id,
+            waiting.slot,
+            code,
+          )
+        False ->
+          triggers.refuse_if_due(
+            context.database,
+            waiting.trigger_id,
+            waiting.slot,
+            code,
+          )
+      }
+      case ended {
+        Ok(True) -> record_outcome(context, waiting, audit.Denied)
+        Ok(False) -> Nil
+        Error(_) as failure -> report("run not ended", failure)
+      }
+    }
   }
 }
 
@@ -169,27 +211,35 @@ fn send(context: Context, waiting: Waiting) -> Result(Nil, Stays) {
       }
   })
   use session_id <- result.try(conversation(context, waiting, name))
-  let message = message(waiting)
-  let key = triggers.message_key(waiting.trigger_id, waiting.slot)
-  let scheduled = message_intake.Scheduled(waiting.trigger_id, waiting.slot)
-  let accept = fn(tx, receipt) {
-    run_delivery.finish_admission(
-      tx,
-      waiting,
-      name,
-      session_id,
-      message,
-      receipt,
-      context.mattermost != None,
-    )
-  }
-  context.accept_with_choice(
-    session_id,
-    key,
-    message,
-    sandbox_name,
-    message_intake.Report(scheduled, accept),
+  use <- bool.guard(
+    option.unwrap(waiting.loop_session_id, session_id) != session_id,
+    Error(Never("conversation_gone")),
   )
+  let message = trigger_message.make(waiting)
+  let key = triggers.message_key(waiting.trigger_id, waiting.slot)
+  let choice = case waiting.loop_session_id {
+    Some(_) ->
+      message_intake.Automation(message_intake.LoopTick(
+        waiting.trigger_id,
+        waiting.slot,
+      ))
+    None ->
+      message_intake.Report(
+        message_intake.Scheduled(waiting.trigger_id, waiting.slot),
+        fn(tx, receipt) {
+          run_delivery.finish_admission(
+            tx,
+            waiting,
+            name,
+            session_id,
+            message,
+            receipt,
+            context.mattermost != None,
+          )
+        },
+      )
+  }
+  context.accept_with_choice(session_id, key, message, sandbox_name, choice)
   |> result.replace(Nil)
   |> result.map_error(not_accepted)
 }
@@ -205,69 +255,7 @@ fn not_accepted(refusal: sessions.Refusal) -> Stays {
   }
 }
 
-/// The prompt first, so that the conversation is called after it. The same for
-/// every repeat of a run.
-fn message(waiting: Waiting) -> String {
-  // A message that a working turn takes in is not run first, so the agent has
-  // to see the script too.
-  let script = case waiting.script {
-    None -> ""
-    Some(script) ->
-      memory_consent.script_opening
-      <> "It runs before you, and you are called only when it does not end with "
-      <> "0:\n"
-      <> script
-  }
-  case waiting.event {
-    None ->
-      waiting.prompt
-      <> "\n\n(Started by the trigger \""
-      <> waiting.name
-      <> "\", planned for "
-      <> waiting.planned_wall
-      <> " "
-      <> waiting.zone
-      <> ".)"
-      <> script
-      <> silence(waiting)
-    Some(event) -> {
-      let head =
-        waiting.prompt
-        <> script
-        <> silence(waiting)
-        <> "\n\n(Started by the trigger \""
-        <> waiting.name
-        <> "\" on an event of another program."
-      with_data(head, event)
-    }
-  }
-}
-
-fn silence(waiting: Waiting) -> String {
-  case waiting.report == triggers.chat_if_news {
-    True -> run_delivery.ask_for_silence
-    False -> ""
-  }
-}
-
-/// Both a trigger event and a background command can bring outside data.
-pub fn with_data(opening: String, data: String) -> String {
-  let head = opening <> " " <> history.outside_data_opening <> "\n\n"
-  case
-    string.code_unit_size(head) + string.code_unit_size(data) <= message_limit
-  {
-    True -> head <> data
-    False -> head <> clip(data, message_limit - string.length(head))
-  }
-}
-
-/// Code points are never fewer than the characters that a message counts.
-fn clip(text: String, limit: Int) -> String {
-  text
-  |> string.to_utf_codepoints
-  |> list.take(limit)
-  |> string.from_utf_codepoints
-}
+pub const with_data = trigger_message.with_data
 
 pub fn may_start(context: Context, person_id: String) -> Result(Nil, Stays) {
   case context.may_start(person_id) {

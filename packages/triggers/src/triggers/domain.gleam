@@ -163,6 +163,7 @@ pub type Invalid {
   InvalidHeader
   InvalidScript
   InvalidFilter
+  InvalidLoop
 }
 
 /// The code of what is wrong with a draft.
@@ -176,6 +177,7 @@ pub fn invalid_code(invalid: Invalid) -> String {
     InvalidHeader -> "invalid_header"
     InvalidScript -> "invalid_script"
     InvalidFilter -> "invalid_filter"
+    InvalidLoop -> "invalid_loop"
   }
 }
 

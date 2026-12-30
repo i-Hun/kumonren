@@ -26,6 +26,7 @@ pub type Stored {
     report: domain.Report,
     /// Present only on a managed cron, and unchanged by pauses or runs.
     definition_version: Option(Int),
+    loop_status: Option(String),
   )
 }
 
@@ -86,6 +87,7 @@ pub fn list(
       0 -> None
       version -> Some(version)
     },
+    loop_status: given(row.loop_status),
   )
 }
 

@@ -80,6 +80,95 @@ fn daily(
   ]
 }
 
+fn loop_call(
+  name: String,
+  cadence: List(#(String, json.Json)),
+  more: List(#(String, json.Json)),
+) -> List(#(String, json.Json)) {
+  [
+    #("action", json.string("add")),
+    #("name", json.string(name)),
+    #("prompt", json.string("Look at the disk.")),
+    #(
+      "loop",
+      json.object([
+        #("max_ticks", json.int(3)),
+        #("spend_micro", json.int(100_000)),
+        ..cadence
+      ]),
+    ),
+    ..more
+  ]
+}
+
+pub fn invalid_loops_are_refused_before_asking_test() -> Nil {
+  use context, database <- hub
+  let context = Context(..context, autonomy: autonomy.Read)
+  let #(session, turn) = start(context)
+  let name = support.fresh("guarded-loop")
+  let fixed = [#("interval_seconds", json.int(60))]
+  let reject = fn(cadence, more) {
+    let call = loop_call(name, cadence, more)
+    let actual =
+      send_support.content(use_tool(context, turn, support.fresh("call"), call))
+    assert actual == "not scheduled: invalid_loop"
+  }
+  reject(fixed, [#("here", json.bool(False))])
+  reject(fixed, [#("at", json.string("2100-01-01T00:00:00Z"))])
+  reject(fixed, [#("cron", json.string("@daily"))])
+  reject(fixed, [#("zone", json.string("UTC"))])
+  reject(fixed, [#("script", json.string("df -h"))])
+  reject(fixed, [#("report", json.string("kept"))])
+  reject(fixed, [#("at", json.null())])
+  reject([#("interval_seconds", json.string("60"))], [])
+  reject([#("stop", json.string("The disk is clean.")), ..fixed], [])
+  reject([#("min_seconds", json.int(60))], [])
+  reject([#("min_seconds", json.int(60)), ..fixed], [])
+  reject([#("interval_seconds", json.int(0))], [])
+  assert named(database, name) == []
+  assert send_support.cards(context, session) == []
+  let valid = loop_call(name, fixed, [])
+  assert use_tool(context, turn, "valid", valid) == send_support.waiting
+}
+
+pub fn approved_loop_is_kept_here_once_and_can_be_removed_test() -> Nil {
+  use context, database <- hub
+  let strict = Context(..context, autonomy: autonomy.Read)
+  let #(session, turn) = start(strict)
+  let name = support.fresh("bounded-loop")
+  let call =
+    loop_call(
+      name,
+      [
+        #("min_seconds", json.int(60)),
+        #("max_seconds", json.int(120)),
+        #("stop_condition", json.string("The disk is clean.")),
+      ],
+      [],
+    )
+  assert use_tool(strict, turn, "add", call) == send_support.waiting
+  assert named(database, name) == []
+  let assert #(200, _) = send_support.wait(strict, turn)
+  let assert [card] = send_support.cards(strict, session)
+  assert string.contains(card.arguments, "The disk is clean.")
+  let assert #(200, _) =
+    send_support.answer(strict, session, turn.id, card, "approve")
+  let resumed = send_support.resume(strict, session)
+  let answer = send_support.content(use_tool(strict, resumed, "add", call))
+  let assert [trigger] = named(database, name)
+  assert trigger.conversation == Some(session)
+  assert answer == "scheduled, id: " <> trigger.id
+  assert send_support.content(use_tool(strict, resumed, "add", call)) == answer
+  assert named(database, name) == [trigger]
+  let listed =
+    use_tool(strict, resumed, "list", [#("action", json.string("list"))])
+    |> send_support.content
+  let entry = trigger.id <> " \"" <> name <> "\": loop active, next "
+  assert string.contains(listed, entry)
+  assert remove(context, resumed, "remove", trigger.id) == "removed"
+  assert named(database, name) == []
+}
+
 fn named(database: pog.Connection, name: String) -> List(triggers.Trigger) {
   let assert Ok(all) = triggers.of_person(database, "local")
   list.filter(all, fn(one) { one.name == name })
