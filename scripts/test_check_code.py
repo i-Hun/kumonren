@@ -275,6 +275,36 @@ class CheckerTest(unittest.TestCase):
                 else:
                     (self.root / name).unlink()
 
+    def test_domain_rejects_local_adapters_regardless_of_module_name(self):
+        domain = "packages/a/src/a/domain.gleam"
+        self.write(domain, "\nimport a / session_store\n")
+        for dependency in ("import pog\n", "import pog.{type Connection}\n", "import a / one / sql\n"):
+            with self.subTest(dependency=dependency):
+                self.write("packages/a/src/a/session_store.gleam", dependency)
+                self.assertIn(
+                    f"{domain}:2: domain.gleam must not depend on a/session_store",
+                    Checker(self.root).run(),
+                )
+
+    def test_domain_allows_shared_types_without_a_pog_qualifier(self):
+        self.write("packages/a/src/a/domain.gleam", "import a/shared_types\n")
+        self.write(
+            "packages/a/src/a/shared_types.gleam",
+            'import pog.{type Connection} as _\n'
+            '// import a/one/sql\n'
+            'pub type Shared = Connection\n',
+        )
+        self.assertEqual(Checker(self.root).run(), [])
+
+    def test_adapter_check_is_limited_to_direct_imports_from_domain(self):
+        self.write("packages/a/src/a/session_store.gleam", "import pog\n")
+        self.write("packages/a/src/a/shared.gleam", "import a/session_store\n")
+        self.write("packages/a/src/a/domain.gleam", "import a/shared\n")
+        self.write("packages/a/src/a/ports.gleam", "import a/session_store\n")
+        handler = "packages/a/src/a/one/handler.gleam"
+        self.write(handler, GOOD[handler] + "import a/session_store\n")
+        self.assertEqual(Checker(self.root).run(), [])
+
     def test_each_violation_is_red(self):
         for title, name, text, expected in BROKEN:
             with self.subTest(title):

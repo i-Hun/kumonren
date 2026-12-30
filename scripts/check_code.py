@@ -93,6 +93,8 @@ class Checker:
             for part in ("src", "test", "dev")
             for path in (home / part).rglob("*.gleam")
         }
+        self.postgres_adapters: set[Path] = set()
+        self.domain_imports: list[tuple[Path, int, str, Path]] = []
         for path in self.files():
             relative = path.relative_to(self.root)
             home = self.root.joinpath(*relative.parts[:2])
@@ -104,6 +106,10 @@ class Checker:
                     self.test_source(homes[home], home, path)
             if path.suffix == ".sql" and home in homes:
                 self.tables(path, homes[home])
+        # All source imports have been checked; look up just the domain's direct targets.
+        for path, line, module, target in self.domain_imports:
+            if target in self.postgres_adapters:
+                self.report(path, line, f"{path.name} must not depend on {module}")
         for name, home in projects.items():
             self.dependencies(name, home)
             self.slices(name, home)
@@ -188,14 +194,19 @@ class Checker:
         slice_handler = slice_name is not None and inside == Path(name, slice_name, "handler.gleam")
         for line, module, items, alias in imports(code):
             connection_only = False
-            if module == "pog":
-                connection_only = slice_handler and alias == "_" and CONNECTION_ONLY.fullmatch(items) is not None
-                if not generated and not connection_only:
-                    # An alias or unqualified function would hide calls to query.
-                    names = (item.split() for item in items.split(","))
-                    if alias or any(words[0] != "type" for words in names if words):
-                        self.report(path, line, "import pog under its own name, only types without it")
             owner, _, rest = module.partition("/")
+            if module == "pog":
+                names = (item.split() for item in items.split(","))
+                has_values = any(words[0] != "type" for words in names if words)
+                types_only = alias == "_" and bool(items.strip()) and not has_values
+                connection_only = slice_handler and types_only and CONNECTION_ONLY.fullmatch(items) is not None
+                if not types_only:
+                    self.postgres_adapters.add(path)
+                    # An alias or unqualified function would hide calls to query.
+                    if not generated and (alias or has_values):
+                        self.report(path, line, "import pog under its own name, only types without it")
+            if owner == name and module.endswith("/sql"):
+                self.postgres_adapters.add(path)
             self.foreign_import(name, path, line, module)
             if module == "envoy" and inside != Path(name) / "config.gleam":
                 self.report(path, line, "only config.gleam of an application reads the environment")
@@ -210,6 +221,8 @@ class Checker:
                     allowed = True
                 if not allowed:
                     self.report(path, line, f"{path.name} must not depend on {module}")
+                elif path.name == "domain.gleam" and owner == name:
+                    self.domain_imports.append((path, line, module, home / "src" / f"{module}.gleam"))
             if slice_name and owner == name:
                 other = rest.split("/")
                 if len(other) > 1 and other[0] != slice_name:
