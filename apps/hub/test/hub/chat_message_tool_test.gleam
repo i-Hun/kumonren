@@ -1,9 +1,11 @@
 //// The tool `chat_message`: the agent writes first to the chat of its person,
 //// after a yes where the person asks for one, and once.
 
-import approvals/domain
 import autonomy_store
+import gleam/bit_array
+import gleam/crypto
 import gleam/erlang/process
+import gleam/int
 import gleam/json
 import gleam/list
 import gleam/string
@@ -239,16 +241,27 @@ fn asked_before_the_upgrade(
   let id = send_record.request_id(turn.id, "c1")
   let bound =
     approval_target.bind(arguments, approval_target.fingerprint(channel))
-  let assert Ok(action) =
-    domain.action(turn_id: turn.id, tool: "chat_message", arguments: bound)
-  let assert Ok(_) =
+  // The digest of a question, as `packages/approvals` writes it.
+  let digest =
+    [turn.id, "chat_message", bound]
+    |> list.map(fn(part) {
+      let bytes = bit_array.byte_size(bit_array.from_string(part))
+      int.to_string(bytes) <> ":" <> part
+    })
+    |> string.concat
+    |> bit_array.from_string
+    |> crypto.hash(crypto.Sha256, _)
+    |> bit_array.base16_encode
+    |> string.lowercase
+  let digest = "sha256:" <> digest
+  let assert Ok(pog.Returned(count: 1, ..)) =
     pog.query(
       "update approvals.request set arguments = $2, action_digest = $3 "
       <> "where request_id = $1",
     )
     |> pog.parameter(pog.text(id))
     |> pog.parameter(pog.text(bound))
-    |> pog.parameter(pog.text(domain.digest(action)))
+    |> pog.parameter(pog.text(digest))
     |> pog.execute(context.database)
   Nil
 }
