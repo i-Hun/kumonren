@@ -118,6 +118,11 @@ pub fn supported_acknowledgements_are_accepted_test() -> Nil {
       "bull:otel-ingestion-queue",
       "{deployment:prod:otel-ingestion-queue-2}:otel-ingestion-queue-2",
     ),
+    receiver.otel_job_with(
+      "bull:otel-ingestion-queue",
+      "{deployment}:otel-ingestion-queue",
+    ),
+    receiver.otel_job_with("bull:otel-ingestion-queue", ":otel-ingestion-queue"),
   ]
   let mixed_case =
     Reply(200, [#("content-type", "Application/JSON ; Charset=UTF-8")], "{}")

@@ -124,39 +124,10 @@ fn exact_string(expected: String) -> decode.Decoder(Nil) {
 }
 
 fn otel_queue(qualified: String) -> Bool {
-  let bytes = bit_array.from_string(qualified)
-  // The standalone prefix and the cluster hash tag can both contain colons.
-  otel_queue_at_last_colon(bytes, bit_array.byte_size(bytes))
-}
-
-fn otel_queue_at_last_colon(qualified: BitArray, offset: Int) -> Bool {
-  case qualified {
-    <<namespace:bytes-size(offset), 58, queue:bytes>> ->
-      case bit_array.to_string(namespace), bit_array.to_string(queue) {
-        Ok(namespace), Ok(queue) ->
-          otel_shard(queue) && otel_namespace(namespace, queue)
-        _, _ -> False
-      }
-    _ if offset > 0 -> otel_queue_at_last_colon(qualified, offset - 1)
+  // BullMQ separates the queue name from its opaque Redis prefix with the last colon.
+  case list.reverse(string.split(qualified, on: ":")) {
+    [queue, _, ..] -> otel_shard(queue)
     _ -> False
-  }
-}
-
-fn otel_namespace(namespace: String, queue: String) -> Bool {
-  case namespace {
-    "" -> False
-    "{" <> tag ->
-      // Langfuse v4.107.0 uses {queue} or {prefix:queue} in Redis Cluster.
-      case string.split_once(tag, on: "}") {
-        Ok(#(tag, "")) if tag == queue -> True
-        Ok(#(tag, "")) -> {
-          let suffix = ":" <> queue
-          string.code_unit_size(tag) > string.code_unit_size(suffix)
-          && string.ends_with(tag, suffix)
-        }
-        _ -> False
-      }
-    _ -> True
   }
 }
 

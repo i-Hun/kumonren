@@ -86,7 +86,7 @@ pub fn malformed_otel_jobs() -> List(String) {
     ),
     #("bull:otel-ingestion-queue", ""),
     #("bull:otel-ingestion-queue", "bull:webhook-queue"),
-    #("bull:otel-ingestion-queue", ":otel-ingestion-queue"),
+
     #("bull:otel-ingestion-queue", "otel-ingestion-queue"),
     #("bull:otel-ingestion-queue", "deployment:prod:webhook-queue"),
     #("bull:otel-ingestion-queue", "bull:otel-ingestion-queue:2"),
@@ -95,25 +95,7 @@ pub fn malformed_otel_jobs() -> List(String) {
     #("bull:otel-ingestion-queue", "bull:otel-ingestion-queue-01"),
     #(
       "bull:otel-ingestion-queue",
-      "{otel-ingestion-queue-1}:otel-ingestion-queue-2",
-    ),
-    #(
-      "bull:otel-ingestion-queue",
-      "{deployment:prod:otel-ingestion-queue-1}:otel-ingestion-queue-2",
-    ),
-    #(
-      "bull:otel-ingestion-queue",
-      "{deployment:prodotel-ingestion-queue-2}:otel-ingestion-queue-2",
-    ),
-    #("bull:otel-ingestion-queue", "{}:otel-ingestion-queue"),
-    #("bull:otel-ingestion-queue", "{deployment:otel-ingestion-queue"),
-    #(
-      "bull:otel-ingestion-queue",
-      "{deployment:otel-ingestion-queue}}:otel-ingestion-queue",
-    ),
-    #(
-      "bull:otel-ingestion-queue",
-      "{:otel-ingestion-queue}:otel-ingestion-queue",
+      "{deployment:otel-ingestion-queue}:webhook-queue",
     ),
     #("\"otel-ingestion-job\",\"timestamp\"", "\"webhook-job\",\"timestamp\""),
     #("\"payload\"", "\"otherPayload\""),
