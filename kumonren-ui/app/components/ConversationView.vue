@@ -3,6 +3,7 @@ import type { Address, Message } from '~/types/chat'
 import { splitMessage } from '~/utils/attached'
 import { pathOf } from '~/utils/conversationApi'
 import { t } from '~/utils/i18n'
+import { teamPath } from '~/utils/teamSpace'
 
 const { address } = defineProps<{ address: Address }>()
 
@@ -162,7 +163,9 @@ watch(
             {{ t('chat.missingConversation') }}
           </h2>
           <div>
-            <UButton to="/">{{ t('chat.newConversation') }}</UButton>
+            <UButton :to="address.team ? teamPath(address.team, 'conversations/new') : '/'">
+              {{ t('chat.newConversation') }}
+            </UButton>
           </div>
         </template>
         <p v-else-if="!chat.conversation && !chat.readProblem" class="text-muted">

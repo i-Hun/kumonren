@@ -81,6 +81,7 @@ fn index(of: Operation, context: Context) -> Nil {
     )
   openapi_calls.covered(of, [
     ask(context, of, 200, request),
+    ask(context, of, 404, call(Get, "?team=" <> support.fresh("absent"))),
     ..openapi_key_calls.failures(of, context, request)
   ])
 }

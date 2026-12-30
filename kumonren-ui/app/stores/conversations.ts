@@ -9,8 +9,9 @@ import {
 import { mergedFirstPage } from '~/utils/conversationGroups'
 import { problemText, type Failure, type Outcome } from '~/utils/outcome'
 
-/** The list of one person, so that a late answer to another is dropped. */
+/** One list, so a late answer for another person or team is dropped. */
 interface Listing {
+  team: string | null
   reading: Promise<void> | null
   readAgain: boolean
   /** The person asked for something while a reading was under way. */
@@ -22,7 +23,8 @@ interface Listing {
   changes: number
 }
 
-const newListing = (): Listing => ({
+const newListing = (team: string | null): Listing => ({
+  team,
   reading: null,
   readAgain: false,
   asked: false,
@@ -43,20 +45,27 @@ export const useConversationsStore = defineStore('conversations', () => {
   const failure = shallowRef<Failure | null>(null)
   const problem = computed(() => failure.value && problemText(failure.value))
   const hasMore = computed(() => nextCursor.value !== null)
-  let listing = newListing()
+  const team = ref<string | null>(null)
+  let listing = newListing(null)
 
-  /** Another person is here, or nobody. */
-  function forget() {
-    listing = newListing()
+  function reset(scope: string | null) {
+    listing = newListing(scope)
     entries.value = null
     active.value = []
     nextCursor.value = null
     loading.value = false
     failure.value = null
+    team.value = scope
+  }
+
+  /** Another person is here, or nobody. */
+  function forget() {
+    reset(null)
   }
 
   /** Many calls at once lead to one more reading, and it starts after the last call. */
-  function load(): Promise<void> {
+  function load(scope = listing.team): Promise<void> {
+    if (scope !== listing.team) reset(scope)
     return read(listing, false)
   }
 
@@ -65,7 +74,8 @@ export const useConversationsStore = defineStore('conversations', () => {
    * is under way does as well. A timer calls it, so it says that nobody attends
    * it: it must not keep the session of an absent person.
    */
-  function refresh(): Promise<void> {
+  function refresh(scope = listing.team): Promise<void> {
+    if (scope !== listing.team) reset(scope)
     const now = listing
     if (now.reading) return now.reading
     if (!entries.value) return run(now, () => readPages(now, false, true), true)
@@ -116,7 +126,7 @@ export const useConversationsStore = defineStore('conversations', () => {
     let cursor = older ? nextCursor.value : null
     let open = older ? now.open : 0
     do {
-      const page = await listConversations(useHub(), cursor, unattended)
+      const page = await listConversations(useHub(), cursor, unattended, now.team)
       if (now !== listing || changes !== now.changes) return
       if (!page.ok) {
         if (page.status !== 401) failure.value = page
@@ -138,7 +148,7 @@ export const useConversationsStore = defineStore('conversations', () => {
 
   async function readFirst(now: Listing) {
     const changes = now.changes
-    const page = await listConversations(useHub(), null, true)
+    const page = await listConversations(useHub(), null, true, now.team)
     if (now !== listing || changes !== now.changes) return
     if (!page.ok) {
       if (page.status !== 401) failure.value = page
@@ -218,6 +228,7 @@ export const useConversationsStore = defineStore('conversations', () => {
   }
 
   return {
+    team,
     entries,
     active,
     hasMore,

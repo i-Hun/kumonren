@@ -10,6 +10,7 @@ import type {
 import { outcome, type Outcome } from './outcome'
 import type { useHub } from '~/composables/useHub'
 import type { components } from '~/types/api'
+import { teamPath } from '~/utils/teamSpace'
 
 type Hub = ReturnType<typeof useHub>
 
@@ -17,6 +18,10 @@ type Hub = ReturnType<typeof useHub>
 export function pathOf({ team, name }: Address): string {
   const encoded = encodeURIComponent(name)
   return team === null ? `/c/${encoded}` : `/t/${encodeURIComponent(team)}/${encoded}`
+}
+
+export function teamConversationPath(team: string, name: string): string {
+  return teamPath(team, `conversations/c/${encodeURIComponent(name)}`)
 }
 
 /**
@@ -27,8 +32,9 @@ export function listConversations(
   hub: Hub,
   cursor: string | null,
   unattended: boolean,
+  team: string | null,
 ): Promise<Outcome<ConversationPage>> {
-  const query = cursor === null ? {} : { cursor }
+  const query = { ...(cursor !== null && { cursor }), ...(team !== null && { team }) }
   const header = unattended ? { 'x-unattended': '1' as const } : {}
   return outcome(hub.GET('/api/v1/sessions', { params: { query, header } }))
 }
