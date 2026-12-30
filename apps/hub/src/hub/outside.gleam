@@ -62,8 +62,12 @@ fn read(
   )
   use <- bool.guard(
     list.any(entries, fn(entry) {
-      entry.correction != option.Some(sessions.Cancelled)
-      && brings_outside(entry.text)
+      // Copied text has no journal to establish where it came from.
+      option.is_some(entry.copied)
+      || {
+        entry.correction != option.Some(sessions.Cancelled)
+        && brings_outside(entry.text)
+      }
     }),
     Ok(True),
   )

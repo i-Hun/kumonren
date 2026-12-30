@@ -4,9 +4,6 @@
 import gleam/time/timestamp.{type Timestamp}
 import sessions/domain
 
-/// How the request key and the turn id of an imported message begin.
-pub const prefix = "import-"
-
 pub type Command {
   Command(
     session_id: String,
@@ -24,7 +21,7 @@ pub type Command {
 /// message are checked where it is accepted.
 pub fn validate(command: Command) -> Result(domain.Complete, domain.Invalid) {
   domain.complete(
-    turn_id: prefix <> command.id,
+    turn_id: domain.import_prefix <> command.id,
     claim_number: 1,
     answer: command.answer,
     private_draft: "",

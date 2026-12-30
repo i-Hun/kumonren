@@ -48,7 +48,7 @@ fn write(
   use receipt <- result.try(sessions.accept_message(
     sessions.in_transaction(transaction, False).0,
     session_id:,
-    request_key: handler.prefix <> id,
+    request_key: domain.import_prefix <> id,
     text:,
     sandbox_name:,
   ))
