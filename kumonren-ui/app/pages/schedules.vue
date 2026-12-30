@@ -3,6 +3,7 @@ import { t } from '~/utils/i18n'
 import type { Failure, Outcome } from '~/utils/outcome'
 import type { Trigger } from '~/utils/triggers'
 
+const { team = undefined } = defineProps<{ team?: string }>()
 const api = useHub()
 const triggers = ref<Trigger[]>()
 const away = ref(true)
@@ -13,7 +14,9 @@ const busy = ref(false)
 const made = ref<{ name: string; address: string; secret: string }>()
 
 async function load() {
-  const read = await outcome(api.GET('/api/v1/triggers'))
+  const read = await outcome(
+    api.GET('/api/v1/triggers', { params: { query: team ? { team } : undefined } }),
+  )
   if (read.ok) {
     triggers.value = read.data.triggers
     away.value = read.data.works_while_away
@@ -60,12 +63,13 @@ useWhenSignedIn(load)
           v-for="entry in triggers"
           :key="entry.id"
           :entry="entry"
+          :team="team"
           :busy="busy"
           :change="change"
         />
       </ul>
     </PageSection>
 
-    <TriggerCreate :busy="busy" :change="change" @events="made = $event" />
+    <TriggerCreate :team="team" :busy="busy" :change="change" @events="made = $event" />
   </ScrollPage>
 </template>

@@ -24,6 +24,7 @@ import hub/conversation_activity
 import hub/person_answers
 import hub/record
 import hub/reply
+import hub/team_scope
 import people.{type Person}
 import pog
 import rights
@@ -68,11 +69,20 @@ pub fn index(
   person: Person,
   _values: List(String),
 ) -> Response {
-  let cursor = wisp.get_query(request) |> list.key_find("cursor")
-  case result.map(cursor, read_cursor) {
-    Ok(None) -> reply.problem("invalid_cursor", 422)
-    Ok(Some(after)) -> page(context, person, Some(after)) |> answer(context)
-    Error(Nil) -> page(context, person, None) |> answer(context)
+  let query = wisp.get_query(request)
+  let after = case list.key_find(query, "cursor") {
+    Error(Nil) -> Ok(None)
+    Ok(cursor) ->
+      read_cursor(cursor) |> option.to_result(Nil) |> result.map(Some)
+  }
+  case after, list.key_find(query, "team") {
+    Error(Nil), _ -> reply.problem("invalid_cursor", 422)
+    Ok(after), Error(Nil) -> page(context, person, after) |> answer(context)
+    Ok(after), Ok(team) -> {
+      use scope <- team_scope.require(context, person, team)
+      let found = rights.sessions_of_team(context.database, person.id, scope)
+      page_of_owned(context, found, after) |> answer(context)
+    }
   }
 }
 
@@ -91,7 +101,12 @@ fn page(
       use known <- result.try(owners(context))
       page_of_local(context, scopes, after, known, page_tries)
     }
-    False -> page_of_person(context, person, scopes, after)
+    False -> {
+      let found =
+        context.conversations.of_person(person.id)
+        |> result.map(list.filter(_, may_use(_, scopes)))
+      page_of_owned(context, found, after)
+    }
   }
 }
 
@@ -103,36 +118,22 @@ fn may_use(owned: Owned, scopes: List(String)) -> Bool {
   }
 }
 
-fn page_of_person(
+fn page_of_owned(
   context: Context,
-  person: Person,
-  scopes: List(String),
+  found: Result(List(Owned), storage.Failure),
   after: Option(#(Int, String)),
 ) -> Result(Page, Stop) {
-  use rows <- result.try(
-    context.conversations.of_person(person.id) |> result.map_error(Storage),
-  )
-  let mine =
-    list.filter(rows, may_use(_, scopes))
-    |> list.map(fn(owned) { #(owned.0, owned) })
-    |> dict.from_list
+  use rows <- result.try(result.map_error(found, Storage))
+  let mine = list.map(rows, fn(owned) { #(owned.0, owned) }) |> dict.from_list
+  let ids = dict.keys(mine)
   use found <- result.try(
-    session_activity.page_of(
-      context.database,
-      dict.keys(mine),
-      after,
-      page_size,
-    )
+    session_activity.page_of(context.database, ids, after, page_size)
     |> result.map_error(Storage),
   )
   use active <- result.map(case after {
     Some(_) -> Ok([])
     None ->
-      session_activity.running_of(
-        context.database,
-        dict.keys(mine),
-        active_limit,
-      )
+      session_activity.running_of(context.database, ids, active_limit)
       |> result.map_error(Storage)
   })
   let named = fn(entries: List(session_activity.Listed)) {

@@ -1,4 +1,4 @@
-//// Slice: the skills that a person may use, their own and the shared ones.
+//// Slice: published skills in the given scopes, optionally including shares.
 
 import gleam/dict
 import gleam/list
@@ -10,7 +10,12 @@ import skill_hub/store
 
 /// Every word of `words` has to match; without words all skills do.
 pub type Command {
-  Command(scopes: List(String), label: String, words: String)
+  Command(
+    scopes: List(String),
+    label: String,
+    words: String,
+    selection: postgres.Selection,
+  )
 }
 
 /// A version that was published past the check has no card and is left out,
@@ -19,9 +24,10 @@ pub fn handle(
   database: store.Database,
   command: Command,
 ) -> Result(List(#(domain.Listed, domain.Card)), store.Refusal) {
-  let Command(scopes:, label:, words:) = command
+  let Command(scopes:, label:, words:, selection:) = command
   use #(listed, cards) <- result.map(
-    postgres.find(database, scopes, label) |> result.map_error(domain.Refused),
+    postgres.find(database, scopes, label, selection)
+    |> result.map_error(domain.Refused),
   )
   let words = string.split(string.lowercase(words), " ")
   use skill <- list.filter_map(listed)

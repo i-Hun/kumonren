@@ -9,18 +9,23 @@ import skill_hub/postgres as shared
 import skill_hub/store
 import skill_hub/versions
 
+pub type Selection {
+  OwnedOnly
+  WithShares
+}
+
 pub fn find(
   database: store.Database,
   scopes: List(String),
   label: String,
+  selection: Selection,
 ) -> Result(#(List(domain.Listed), Dict(String, domain.Card)), registry.Refusal) {
   use reach <- result.try(shared.list_shared(database.connection, scopes))
-  use listed <- result.try(versions.list_label(
-    database,
-    scopes,
-    reach.shared,
-    label,
-  ))
+  let shares = case selection {
+    OwnedOnly -> []
+    WithShares -> reach.shared
+  }
+  use listed <- result.try(versions.list_label(database, scopes, shares, label))
   let listed =
     list.filter(listed, fn(skill) {
       !list.contains(reach.archived, #(skill.scope, skill.name))

@@ -1,29 +1,16 @@
 //// Public entry of the rights module. Other packages import only this file.
-////
-//// Who may do what, and where. A person is the id that sign-in gave them; the
-//// caller has checked that they are signed in and active, this module knows no
-//// names and no sessions. A scope is `personal/<person>`, `team/<name>` or
-//// `company`, the same text that the registry and the skills keep as owner.
+//// Callers authenticate active people. The registry and skills use the same
+//// scopes: `personal/<person>`, `team/<name>`, and `company`.
 ////
 //// | | own scope | lead | member | everyone in `company` |
 //// |---|---|---|---|---|
 //// | `Use` | yes | yes | yes | yes |
 //// | `Write` | yes | yes | yes | no |
 //// | `Publish` | yes | yes | no | no |
-////
-//// Everything that is not in the table is refused. The lead of `company` is an
-//// administrator: they create teams and may change the roles in every team, but
-//// that gives them no look into a team.
-////
-//// A conversation belongs to the person who started it, and a role in a team
-//// opens none. People name their conversations, so a name that somebody else
-//// uses is as free as any other, and nobody learns that it is taken.
-////
-//// Nothing is cached: every call reads the database, so a role that was taken
-//// away is gone for the next call. A step that already began is not undone.
-////
-//// The types are repeated in `rights/domain`, because the slices need them and
-//// cannot import this file.
+//// All other actions are denied. The company lead creates teams and changes
+//// their roles, but cannot see into them. Conversation names are private to
+//// their owners. Role revocation affects the next database read, not work
+//// already in progress. Slices use the corresponding types in `rights/domain`.
 
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -52,6 +39,8 @@ import rights/require_administrator/handler as require_administrator_handler
 import rights/restore_roles/postgres as restore_roles
 import rights/shut_out/handler as shut_out_handler
 import rights/store as route
+import rights/team_profile/handler as team_profile
+import rights/team_profile/postgres as team_profile_postgres
 
 /// A role in a team, or in `company`, where a lead is an administrator.
 pub type Role {
@@ -92,6 +81,30 @@ pub type SessionRight {
     /// As `scopes` answers for `Use`.
     scopes: List(String),
   )
+}
+
+/// The display identity of a team, with the reader's ability to change it.
+pub type TeamProfile =
+  team_profile.Profile
+
+pub fn team_profiles(
+  database: pog.Connection,
+  person: String,
+  team: Option(String),
+) -> Result(List(TeamProfile), Refusal) {
+  team_profile_postgres.read(database, person, team)
+  |> result.map_error(refusal)
+}
+
+pub fn put_team_profile(
+  database: pog.Connection,
+  person person: String,
+  team team: String,
+  name name: String,
+  mark mark: String,
+) -> Result(TeamProfile, Refusal) {
+  team_profile_postgres.save(database, person, team, name, mark)
+  |> result.map_error(refusal)
 }
 
 /// Whether a person may create a team.
@@ -414,6 +427,9 @@ pub fn session_owner(
 
 /// Which conversations a person has, and everybody's. These check no role.
 pub const sessions_of_person = list_sessions.of_person
+
+/// The conversations of one person in this exact team scope. Checks no role.
+pub const sessions_of_team = list_sessions.of_team
 
 pub const sessions_of_all = list_sessions.of_all
 

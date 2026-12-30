@@ -15,7 +15,10 @@ select
   coalesce(script, '') as script,
   coalesce(only_field, '') as only_field,
   coalesce(only_values, '{}') as only_values,
-  report
-from triggers.trigger
-where person_id = $1 and removed_at is null and ($2 = '' or id = $2)
+  t.report,
+  coalesce(case when l.trigger_id is not null then coalesce(l.terminal_reason, 'active') end, '') as loop_status
+from triggers.trigger t
+left join triggers.conversation_loop l on l.trigger_id = t.id
+where t.person_id = $1 and t.removed_at is null
+  and ($2 = '' or t.team = $2)
 order by created_at desc, id;

@@ -10,6 +10,10 @@ with found as (
   from found
   where t.id = found.id and found.live
   returning t.id
+), cancelled as (
+  update triggers.conversation_loop l
+  set terminal_reason = coalesce(l.terminal_reason, 'cancelled')
+  from removed r where l.trigger_id = r.id
 )
 select exists(select 1 from removed) as changed
 from found;

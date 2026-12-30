@@ -3,6 +3,11 @@ with found as (
   select r.trigger_id, r.slot
   from triggers.run r
   where r.state = 'due'
+    and not exists (
+      select 1 from triggers.conversation_loop l join triggers.trigger t on t.id = l.trigger_id
+      where l.trigger_id = r.trigger_id
+        and (t.paused or t.removed_at is not null or l.terminal_reason is not null)
+    )
   order by r.looked_at nulls first, r.planned_at
   limit 100
   for update skip locked
@@ -30,6 +35,8 @@ select
   coalesce(t.conversation, '') as conversation,
   coalesce(l.event, '') as event,
   coalesce(t.script, '') as script,
-  t.report
+  t.report,
+  coalesce(c.session_id, '') as loop_session_id
 from looked l
-join triggers.trigger t on t.id = l.trigger_id;
+join triggers.trigger t on t.id = l.trigger_id
+left join triggers.conversation_loop c on c.trigger_id = l.trigger_id;

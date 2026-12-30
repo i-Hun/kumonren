@@ -1,5 +1,4 @@
-//// Timed and event-driven work. See `trigger_wakes` for commands
-//// and `trigger_erasure` for erasure. The hub sends the messages.
+//// Timed and event-driven work. The hub sends the messages.
 
 import gleam/bit_array
 import gleam/crypto
@@ -106,6 +105,7 @@ pub fn code(invalid: Invalid) -> String {
     domain.InvalidHeader -> "invalid_header"
     domain.InvalidScript -> "invalid_script"
     domain.InvalidFilter -> "invalid_filter"
+    domain.InvalidLoop -> "invalid_loop"
   }
 }
 
@@ -228,12 +228,10 @@ fn not_created(reason: creating.NotCreated(storage.Failure)) -> NotCreated {
 }
 
 /// The triggers of a person, the newest first.
-pub fn of_person(
-  database: pog.Connection,
-  person_id: String,
-) -> Result(List(Trigger), storage.Failure) {
-  manage.list(database, person_id, "")
-}
+pub const of_person = manage.of_person
+
+/// A person's triggers of this exact team, the newest first.
+pub const of_team = manage.of_team
 
 /// False when the person has no such trigger. A repeat changes nothing.
 pub fn remove(

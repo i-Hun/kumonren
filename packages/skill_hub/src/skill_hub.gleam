@@ -1,9 +1,6 @@
-//// Skills (`SKILL.md`) and agents (`AGENT.md`) are text, not rights. Only
-//// checked versions reach review, publication or `read_skill`.
-//// `scopes` lists where a person may act. For labels and history, use
-//// `registry.Record(scope, registry.Skill, name)`.
-//// Sharing allows reading under a label and proposing changes until revoked.
-//// A proposal accepted as a draft still needs review.
+//// Skills and agents are text, not rights. Only checked versions reach review,
+//// publication or use. Registry records hold labels and history; sharing
+//// permits reading and proposals until revoked. Accepted drafts need review.
 
 import gleam/dict.{type Dict}
 import gleam/list
@@ -18,7 +15,8 @@ import skill_hub/check
 import skill_hub/choose_agent/postgres as choose_agent_postgres
 import skill_hub/decide_proposal/handler as decide_proposal_handler
 import skill_hub/domain
-import skill_hub/find_skills/handler as find_skills_handler
+import skill_hub/find_skills/handler as find
+import skill_hub/find_skills/postgres as skill_search
 import skill_hub/import_package/handler as import_package_handler
 import skill_hub/import_package/postgres as import_package_postgres
 import skill_hub/inspect/handler as inspect_handler
@@ -38,8 +36,7 @@ pub type File {
   File(path: String, text: String)
 }
 
-/// What keeps a text from being a skill. `file` is empty when it is about the
-/// whole. `code` is a name in `domain.describe`, `detail` the field or limit.
+/// A failed check: empty `file` means the whole skill; `detail` is the field or limit.
 pub type Finding {
   Finding(file: String, code: String, detail: String)
 }
@@ -98,20 +95,15 @@ pub const hub_tools = agent_text.hub_tools
 pub type ChosenAgent =
   choose_agent_postgres.Chosen
 
-/// One change of the access: `with` which scope, `number`, `grant`,
-/// `changed_by`, `changed_at`. Changes for one scope are numbered from 1, and
-/// the last one decides. The record only comes out, so nobody else makes one.
+/// An access change. Numbers start at 1 per scope; the latest decides access.
 pub type AccessChange =
   domain.AccessChange
 
-/// A proposal without its files, for reading like `AccessChange`. `decided` is
-/// `None` while it waits, then it says `by` whom and the `result`: `Ok` with
-/// the version it became, or `Error` with the answer.
+/// Proposal summary. `decided` names the decider and draft version or refusal.
 pub type Proposal =
   domain.Proposal
 
-/// What the owner says to a proposal. `answer` goes to the person who proposed
-/// it.
+/// The owner’s decision and answer to the proposer.
 pub type Decision {
   /// The files become the draft with this number.
   Take(version: Int)
@@ -149,9 +141,7 @@ pub fn offering(store: Store, names: #(List(String), List(String))) -> Store {
   store.Store(..store, offered: domain.Offered(names.0, names.1))
 }
 
-/// Starts the next version or changes the draft, by the rules of
-/// `registry.save_draft`. Together the files take up to a megabyte, stored as
-/// JSON; more is `Refused(registry.Invalid("body"))`.
+/// Saves a draft under `registry.save_draft` rules; JSON over 1 MB is invalid.
 pub fn save_draft(
   store: Store,
   scopes scopes: List(String),
@@ -233,8 +223,7 @@ pub fn change_state(
   |> answer(versions.to_registry_outcome)
 }
 
-/// The skill under a label, for whoever puts it to use: in one of `scopes`, or
-/// shared with one of them.
+/// Reads a labeled skill owned by or shared with one of `scopes`.
 pub fn read_skill(
   store: Store,
   scopes scopes: List(String),
@@ -281,8 +270,7 @@ pub fn replace_agent(
   choose_agent_postgres.replace(transaction, conversation, agent)
 }
 
-/// The agent that people chose for each of these conversations that has one,
-/// in one query.
+/// Reads chosen agents for these conversations in one query.
 pub fn chosen_agents(
   database: pog.Connection,
   conversations: List(String),
@@ -290,19 +278,37 @@ pub fn chosen_agents(
   choose_agent_postgres.chosen(database, conversations)
 }
 
-/// The skills under a label that the person may use. `words` are looked for in
-/// the name and the description, without regard to case; an empty text finds
-/// all.
+/// Skills owned by the given scopes, excluding archived skills and shares.
+pub fn find_owned_skills(
+  store: Store,
+  scopes scopes: List(String),
+  label label: String,
+  words words: String,
+) -> Result(List(Found), Refusal) {
+  matching_skills(
+    store,
+    find.Command(scopes:, label:, words:, selection: skill_search.OwnedOnly),
+  )
+}
+
+/// Skills under a label, matching `words` in the name and description.
 pub fn find_skills(
   store: Store,
   scopes scopes: List(String),
   label label: String,
   words words: String,
 ) -> Result(List(Found), Refusal) {
-  find_skills_handler.handle(
-    store.database,
-    find_skills_handler.Command(scopes:, label:, words:),
+  matching_skills(
+    store,
+    find.Command(scopes:, label:, words:, selection: skill_search.WithShares),
   )
+}
+
+fn matching_skills(
+  store: Store,
+  command: find.Command,
+) -> Result(List(Found), Refusal) {
+  find.handle(store.database, command)
   |> answer(
     list.map(_, fn(found) {
       let #(domain.Listed(scope:, name:, version:, sha256:), card) = found
@@ -441,8 +447,7 @@ pub fn decide_proposal(
 pub type Entry =
   outside.Entry
 
-/// The `skills` to draft, what is `left_out` with a reason, and the remote MCP
-/// `servers` that the package names.
+/// Import candidates, skipped files with reasons, and remote MCP servers.
 pub type Package =
   outside.Package
 
@@ -450,8 +455,7 @@ pub type Package =
 pub type Source =
   outside.Source
 
-/// One stored import: `scope`, `source`, the drafts it made as `skills`,
-/// `left_out`, `servers`, `imported_by` and `imported_at`.
+/// A stored import, including its source, drafts, skipped files, and servers.
 pub type Imported =
   outside.Imported
 
@@ -547,9 +551,7 @@ pub fn list_imports(
   |> result.map_error(Refused)
 }
 
-/// Where a version came from and the digest of the text as imported, `None`
-/// for a version that people wrote. The caller checks that the person writes
-/// the scope.
+/// Import source and digest, or `None` for authored text. The caller checks write access.
 pub fn origin(
   store: Store,
   scope scope: String,

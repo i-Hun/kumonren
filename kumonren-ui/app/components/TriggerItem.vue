@@ -1,14 +1,21 @@
 <script setup lang="ts">
 import { t } from '~/utils/i18n'
-import { pathOf } from '~/utils/conversationApi'
+import { pathOf, teamConversationPath } from '~/utils/conversationApi'
 import type { Failure, Outcome } from '~/utils/outcome'
 import type { Trigger, TriggerRun } from '~/utils/triggers'
 
 const props = defineProps<{
   entry: Trigger
+  team?: string
   busy: boolean
   change: (send: () => Promise<Outcome<unknown>>) => Promise<boolean>
 }>()
+
+function conversation(name: string) {
+  return props.team
+    ? teamConversationPath(props.team, name)
+    : pathOf({ team: props.entry.team, name })
+}
 
 const api = useHub()
 const path = computed(() => ({ path: { id: props.entry.id } }))
@@ -97,7 +104,7 @@ function remove() {
           {{ filtered }}
         </p>
         <p v-if="entry.conversation">
-          <ULink :to="pathOf({ team: entry.team, name: entry.conversation })">
+          <ULink :to="conversation(entry.conversation)">
             {{ t('admin.openConversation') }}
           </ULink>
         </p>
@@ -157,7 +164,7 @@ function remove() {
       >
         <li v-for="(run, index) in runs" :key="index" class="flex flex-wrap gap-x-2">
           <span class="tabular-nums">{{ dateTime(run.planned_at) }}</span>
-          <ULink v-if="run.conversation" :to="pathOf({ team: entry.team, name: run.conversation })">
+          <ULink v-if="run.conversation" :to="conversation(run.conversation)">
             {{ t('admin.sent') }}
           </ULink>
           <span v-else-if="run.state === 'refused'">

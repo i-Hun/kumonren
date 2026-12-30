@@ -6,8 +6,7 @@ import sessions/store
 
 pub type MessageStore {
   MessagePool(database: pog.Connection)
-  MessageWithin(transaction: pog.Connection, automated: Bool)
-  NextMessageWithin(transaction: pog.Connection)
+  MessageWithin(transaction: pog.Connection, automated: Bool, next_only: Bool)
 }
 
 /// A caller transaction changes only the step it was opened for.
@@ -73,15 +72,26 @@ pub fn inbox(
   transaction: pog.Connection,
   automated: Bool,
 ) -> #(MessageStore, TurnStore) {
-  #(
-    MessageWithin(transaction, automated),
-    default_turns(transaction, InboxOpen, domain.turns_per_person),
-  )
+  inbox_for(transaction, automated:, next_only: False)
 }
 
 pub fn next_inbox(transaction: pog.Connection) -> #(MessageStore, TurnStore) {
+  inbox_for(transaction, automated: False, next_only: True)
+}
+
+pub fn next_automation_inbox(
+  transaction: pog.Connection,
+) -> #(MessageStore, TurnStore) {
+  inbox_for(transaction, automated: True, next_only: True)
+}
+
+fn inbox_for(
+  transaction: pog.Connection,
+  automated automated: Bool,
+  next_only next_only: Bool,
+) -> #(MessageStore, TurnStore) {
   #(
-    NextMessageWithin(transaction),
+    MessageWithin(transaction, automated:, next_only:),
     default_turns(transaction, InboxOpen, domain.turns_per_person),
   )
 }

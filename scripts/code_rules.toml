@@ -22,8 +22,16 @@ max_lines = 400
 "packages/tasks/src/tasks.gleam" = 600
 "packages/usage/src/usage/domain.gleam" = 600
 
-# Foreign source files: { path = "reason" }. Empty on purpose.
+# Foreign source files: { path = "reason" }.
 [foreign_code]
+"workers/mattermost-calls/framing.go" = "Mattermost Calls worker process framing"
+"workers/mattermost-calls/main.go" = "Mattermost Calls worker lifecycle"
+"workers/mattermost-calls/play.go" = "Mattermost Calls MP3-to-Opus playback"
+"workers/mattermost-calls/preflight.go" = "Mattermost Calls join admission"
+"workers/mattermost-calls/preflight_test.go" = "Mattermost Calls join admission tests"
+"workers/mattermost-calls/receive.go" = "Mattermost Calls Opus capture"
+"workers/mattermost-calls/signal.go" = "Mattermost Calls WebRTC signaling"
+"workers/mattermost-calls/transport_test.go" = "Mattermost Calls transport tests"
 
 [postgres]
 # Package-shared queries physically nested beneath a package-level facade.

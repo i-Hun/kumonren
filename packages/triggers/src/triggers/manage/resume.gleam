@@ -1,11 +1,14 @@
 //// Lets a paused trigger go on.
 
+import gleam/bool
+import gleam/int
 import gleam/option.{None, Some}
 import gleam/result
 import pog
 import storage
 import triggers/domain
 import triggers/manage/postgres as manage
+import triggers/manage/sql
 
 /// Why a trigger did not go on.
 pub type NotResumed {
@@ -16,7 +19,7 @@ pub type NotResumed {
 }
 
 /// Goes on from the first time after `now`. A single time that passed while it
-/// was paused starts now. `tx` is the connection of its transaction.
+/// was paused starts now. The trigger stays locked until the caller commits.
 pub fn handle(
   transaction: pog.Connection,
   calendar: domain.Calendar(storage.Failure),
@@ -24,32 +27,25 @@ pub fn handle(
   id: String,
   now now: Int,
 ) -> Result(Nil, NotResumed) {
+  use <- bool.guard(id == "", Error(Unknown))
   use found <- result.try(
-    case id {
-      "" -> Ok([])
-      _ -> manage.list(transaction, person_id, id)
-    }
-    |> result.map_error(NotWritten),
+    sql.lock_for_resume(transaction, id, person_id)
+    |> result.map_error(fn(error) { NotWritten(storage.failure(error)) }),
   )
-  case found {
+  case found.rows {
     [] -> Error(Unknown)
-    [manage.Stored(paused: False, ..), ..] -> Ok(Nil)
-    [manage.Stored(plan:, next_at:, ..), ..] -> {
-      use start <- result.try(case plan {
-        domain.Event(..) -> Ok(None)
+    [sql.LockForResumeRow(paused: False, ..), ..] -> Ok(Nil)
+    [row, ..] -> {
+      use start <- result.try(case row.waits_for_events, row.cron, row.next_at {
+        True, _, _ -> Ok(None)
         // A single time that has run has nothing to go on with.
-        domain.Once(_) ->
-          Ok(
-            option.map(next_at, fn(at) {
-              let at = case at > now {
-                True -> at
-                False -> now
-              }
-              domain.Start(at:, wall: at)
-            }),
-          )
-        domain.Cron(expression:, zone:) ->
-          domain.following(calendar, expression, zone, now)
+        False, "", 0 -> Ok(None)
+        False, "", at -> {
+          let at = int.max(at, now)
+          Ok(Some(domain.Start(at:, wall: at)))
+        }
+        False, expression, _ ->
+          domain.following(calendar, expression, row.zone, now)
           |> result.map(Some)
           |> result.map_error(fn(unplanned) {
             case unplanned {

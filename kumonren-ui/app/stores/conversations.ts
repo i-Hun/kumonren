@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
-import type { Address, ListedConversation } from '~/types/chat'
+import { useTeamProfiles } from '~/composables/useTeamProfiles'
+import type { Address, ConversationPage, ListedConversation } from '~/types/chat'
 import {
   branchConversation,
   listConversations,
@@ -12,8 +13,12 @@ import { mergedFirstPage } from '~/utils/conversationGroups'
 import { mayRepeat, problemText, type Failure, type Outcome } from '~/utils/outcome'
 import { createOutbox } from '~/utils/outbox'
 
-/** The list of one person, so that a late answer to another is dropped. */
+/** One list, so a late answer for another person or team is dropped. */
 interface Listing {
+  team: string | null
+  readable: boolean
+  /** Whether the confirming recheck was unattended; null outside the one recovery attempt. */
+  rechecked: boolean | null
   reading: Promise<void> | null
   readAgain: boolean
   /** The person asked for something while a reading was under way. */
@@ -25,7 +30,10 @@ interface Listing {
   changes: number
 }
 
-const newListing = (): Listing => ({
+const newListing = (team: string | null, readable: boolean): Listing => ({
+  team,
+  readable,
+  rechecked: null,
   reading: null,
   readAgain: false,
   asked: false,
@@ -46,22 +54,36 @@ export const useConversationsStore = defineStore('conversations', () => {
   const failure = shallowRef<Failure | null>(null)
   const problem = computed(() => failure.value && problemText(failure.value))
   const hasMore = computed(() => nextCursor.value !== null)
-  let listing = newListing()
-  const branches = createOutbox()
+  const team = ref<string | null>(null)
+  let listing = newListing(null, true)
+  let branches = createOutbox()
 
-  /** Another person is here, or nobody. */
-  function forget() {
-    listing = newListing()
-    branches.clear()
+  function reset(scope: string | null, readable = true) {
+    listing = newListing(scope, readable)
     entries.value = null
     active.value = []
     nextCursor.value = null
     loading.value = false
     failure.value = null
+    team.value = scope
+    return listing
+  }
+
+  /** Select the route's list even when its membership is not confirmed. */
+  function selectScope(scope: string | null, readable: boolean) {
+    if (scope !== listing.team || (!readable && listing.readable)) reset(scope, readable)
+    else listing.readable = readable
+  }
+
+  /** Another person is here, or nobody. */
+  function forget() {
+    branches = createOutbox()
+    reset(null)
   }
 
   /** Many calls at once lead to one more reading, and it starts after the last call. */
-  function load(): Promise<void> {
+  function load(scope = listing.team): Promise<void> {
+    if (scope !== listing.team) reset(scope)
     return read(listing, false)
   }
 
@@ -70,7 +92,8 @@ export const useConversationsStore = defineStore('conversations', () => {
    * is under way does as well. A timer calls it, so it says that nobody attends
    * it: it must not keep the session of an absent person.
    */
-  function refresh(): Promise<void> {
+  function refresh(scope = listing.team): Promise<void> {
+    if (scope !== listing.team) reset(scope)
     const now = listing
     if (now.reading) return now.reading
     if (!entries.value) return run(now, () => readPages(now, false, true), true)
@@ -92,10 +115,12 @@ export const useConversationsStore = defineStore('conversations', () => {
       now.readAgain = now.asked = true
       return now.reading
     }
-    return run(now, () => readPages(now, older, false), false)
+    const unattended = now.rechecked ?? false
+    return run(now, () => readPages(now, older, unattended), unattended)
   }
 
   function run(now: Listing, first: () => Promise<void>, unattended: boolean): Promise<void> {
+    if (!now.readable) return Promise.resolve()
     const reading = async () => {
       loading.value = true
       now.asked = false
@@ -112,6 +137,39 @@ export const useConversationsStore = defineStore('conversations', () => {
     return now.reading
   }
 
+  function acceptPage(
+    now: Listing,
+    changes: number,
+    page: Outcome<ConversationPage>,
+    unattended: boolean,
+  ): page is { ok: true; data: ConversationPage } {
+    if (now !== listing) return false
+    const scope = now.team
+    if (scope !== null && !page.ok && page.status === 404 && page.code === 'unknown_team') {
+      const retired = reset(scope, false)
+      const profiles = useTeamProfiles()
+      // A recheck can reopen this list once. If the endpoints still disagree,
+      // wait for membership to be confirmed independently.
+      if (now.rechecked !== null) profiles.revoke(scope)
+      else {
+        profiles.revoke(scope, {
+          unattended,
+          confirmed: () => {
+            if (listing === retired) retired.rechecked = unattended
+          },
+        })
+      }
+      return false
+    }
+    if (changes !== now.changes) return false
+    if (!page.ok) {
+      if (page.status !== 401) failure.value = page
+      return false
+    }
+    now.rechecked = null
+    return true
+  }
+
   // A full reading reads as many pages as were open and shows them all at once:
   // unlike a refresh it also drops what was removed elsewhere from later pages.
   async function readPages(now: Listing, older: boolean, unattended: boolean) {
@@ -121,12 +179,8 @@ export const useConversationsStore = defineStore('conversations', () => {
     let cursor = older ? nextCursor.value : null
     let open = older ? now.open : 0
     do {
-      const page = await listConversations(useHub(), cursor, unattended)
-      if (now !== listing || changes !== now.changes) return
-      if (!page.ok) {
-        if (page.status !== 401) failure.value = page
-        return
-      }
+      const page = await listConversations(useHub(), cursor, unattended, now.team)
+      if (!acceptPage(now, changes, page, unattended)) return
       // A row may have gone to an older page since the one before was read.
       const known = new Set(found.map(pathOf))
       found.push(...page.data.sessions.filter((entry) => !known.has(pathOf(entry))))
@@ -143,12 +197,8 @@ export const useConversationsStore = defineStore('conversations', () => {
 
   async function readFirst(now: Listing) {
     const changes = now.changes
-    const page = await listConversations(useHub(), null, true)
-    if (now !== listing || changes !== now.changes) return
-    if (!page.ok) {
-      if (page.status !== 401) failure.value = page
-      return
-    }
+    const page = await listConversations(useHub(), null, true, now.team)
+    if (!acceptPage(now, changes, page, true)) return
     const { sessions, next_cursor } = page.data
     const merged = now.open > 1 ? mergedFirstPage(entries.value ?? [], sessions, next_cursor) : null
     entries.value = merged ?? sessions
@@ -185,12 +235,12 @@ export const useConversationsStore = defineStore('conversations', () => {
 
   async function branch(address: Address, point: BranchPoint): Promise<Outcome<{ name: string }>> {
     const now = listing
+    const outbox = branches
     const cutoff = `${pathOf(address)}#${point.from}-${point.sequence}`
-    const done = await branchConversation(useHub(), address, point, branches.keyFor(cutoff, ''))
-    if (now === listing) {
-      if (done.ok || !mayRepeat(done.status)) branches.drop(cutoff)
-      if (done.ok) void load()
-    }
+    const key = outbox.keyFor(cutoff, '')
+    const done = await branchConversation(useHub(), address, point, key)
+    if (done.ok || !mayRepeat(done.status)) outbox.drop(cutoff, key)
+    if (done.ok && now === listing) void load()
     return done
   }
 
@@ -234,11 +284,13 @@ export const useConversationsStore = defineStore('conversations', () => {
   }
 
   return {
+    team,
     entries,
     active,
     hasMore,
     loading,
     problem,
+    selectScope,
     load,
     refresh,
     more,
