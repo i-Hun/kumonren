@@ -23,6 +23,7 @@ pub fn handle(
       admission: domain.Admit,
     )
   let session = ports.NewSession(id: secret.digest(secret), refresh_token: None)
+  use _ <- result.try(session_store.forget_expired_sessions(store))
   use started <- result.try(session_store.start_session(store, person, session))
   case started {
     ports.Started(person:) -> Ok(person)

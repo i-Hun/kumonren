@@ -1,9 +1,6 @@
 //// People, their preferences and browser sessions. A company signs in through
 //// OpenID Connect; an installation without a provider has one local user.
-//// This module says who somebody is, never what they may do.
-////
-//// Every request checks the session in the database. Turn tokens
-//// are in `identity`. Other modules keep only `Person.id`.
+//// Each request checks the session; permissions and turn tokens live elsewhere.
 
 import audit
 import gleam/list
@@ -41,8 +38,7 @@ pub const session_seconds = domain.age_limit
 /// Seconds within which a browser has to come back from the provider.
 pub const attempt_seconds = domain.attempt_limit
 
-/// `id` never changes or goes to somebody else; `issuer` and `subject` are what
-/// the provider calls the person. The name is only for display and may change.
+/// `id` is permanent; `issuer` and `subject` identify the person at the provider.
 pub type Person {
   Person(id: String, issuer: String, subject: String, name: String)
 }
@@ -66,8 +62,7 @@ pub type SignedIn {
   SignedIn(person: Person, cookie: String)
 }
 
-/// Who sends a request. A form of this browser carries `form_key`, and a page of
-/// another site cannot know it.
+/// A visitor and the form key that other sites cannot read.
 pub type Visit {
   Visit(person: Person, form_key: String)
 }
@@ -86,7 +81,6 @@ pub type Refusal {
   UnknownPerson
   /// The local user cannot be disabled.
   LocalUser
-  /// The provider or the database gave no answer.
   TryAgain(detail: String)
   Failed(detail: String)
 }
@@ -116,9 +110,7 @@ pub type Settings {
     /// provider. Google, for one, gives a refresh token only when asked with
     /// `access_type=offline`.
     params: List(#(String, String)),
-    /// The name and value of a claim that the ID token of each person has to
-    /// carry. A provider that signs in more than the people of the company tells
-    /// them apart by it.
+    /// A claim that distinguishes the company's people at a shared provider.
     required_claim: Option(#(String, String)),
     /// Seals the background grants. With another one they are lost.
     grant_secret: String,
@@ -128,12 +120,10 @@ pub type Settings {
 /// People and sessions in the database of the hub.
 pub const postgres = database.postgres
 
-/// The same store inside the open transaction of the caller, so that a person is
-/// disabled and loses their rights at the same moment.
+/// The people store inside the caller's open transaction.
 pub const in_transaction = database.in_transaction
 
-/// Loads the settings and keys of the provider in the background. The hub starts
-/// without them; until they come every sign-in gives `TryAgain`.
+/// Loads provider settings and keys in the background; until then, sign-ins wait.
 pub fn supervised(settings: Settings) -> ChildSpecification(Nil) {
   provider.supervised(settings.issuer)
 }
@@ -149,10 +139,8 @@ pub type Unrecorded {
   Unrecorded
 }
 
-/// Like `provider`, and `seen` gets the value of `claim` and the subject each
-/// time the provider vouches for a person, before anything is written about
-/// them. After an `Error` the person gets no answer and may try again. A person
-/// whose ID token lacks the claim is not told to `seen`.
+/// `seen` records the claim and subject before the sign-in is written. A missing
+/// claim is skipped; an error allows the person to try again.
 pub fn observed_provider(
   settings: Settings,
   claim claim: String,
@@ -167,13 +155,8 @@ pub fn observed_provider(
     params: settings.params,
     required_claim: settings.required_claim,
     grant_secret: settings.grant_secret,
-    seen: fn(claims, subject) {
-      case provider.directory_key(claims, claim, subject) {
-        Some(value) ->
-          seen(value, subject) |> result.replace_error(ports.Unrecorded)
-        None -> Ok(Nil)
-      }
-    },
+    claim:,
+    seen:,
   )
 }
 
@@ -182,11 +165,8 @@ pub type Confirmed {
   Confirmed(subject: String, name: String, refresh_token: Option(String))
 }
 
-/// A provider of another kind, and a stand-in for tests. `grant_url` gets `True`
-/// when the person must be asked nothing, `exchange` the code and the attempt,
-/// `refresh` the refresh token and the subject that it must belong to. Only
-/// `ProviderRefused` says something about the person, and ends a session. After
-/// `fresh_seconds` the hub asks before it starts work.
+/// A provider of another kind or a stand-in. `grant_url` gets `True` for silent
+/// requests; `ProviderRefused` is the only answer that can end a session.
 pub fn custom_provider(
   issuer issuer: String,
   fresh_seconds fresh_seconds: Int,
@@ -206,7 +186,7 @@ pub fn custom_provider(
     refresh:,
     said: fn(confirmed) {
       let Confirmed(subject:, name:, refresh_token:) = confirmed
-      ports.Confirmed(subject:, name:, refresh_token:)
+      ports.Confirmed(subject:, name:, verified_email: None, refresh_token:)
     },
     failed: fn(refusal) {
       case refusal {
@@ -238,8 +218,7 @@ pub type InvalidAttempt {
   InvalidAttempt
 }
 
-/// Reads the cookie of the browser. Whether the attempt is still open shows
-/// only in `sign_in_company`.
+/// Reads the attempt cookie; `sign_in_company` checks that it is unused.
 pub fn attempt_from_text(text: String) -> Result(Attempt, InvalidAttempt) {
   attempt.from_text(text) |> result.replace_error(InvalidAttempt)
 }
@@ -257,15 +236,24 @@ pub fn returned_error(error: String) -> Refusal {
   provider.returned(error) |> provider_refused
 }
 
-/// Who enters without the approval of an administrator: everybody whom the
-/// provider knows, or only whom it knows by the subject `first_administrator`.
-pub type Door {
-  Everybody(first_administrator: Option(String))
-  ApprovedOnly(first_administrator: Option(String))
+/// How the installation names the first administrator at the provider.
+pub type FirstAdministrator {
+  AdministratorSubject(String)
+  AdministratorEmail(String)
 }
 
-/// `state` and `code` are what the browser brought back. Whoever may not enter
-/// yet leaves a request; whoever was let in once needs no approval again.
+/// Who enters without approval; the named first administrator may be let in
+/// during bootstrap.
+pub type Door {
+  Everybody(first_administrator: Option(FirstAdministrator))
+  ApprovedOnly(first_administrator: Option(FirstAdministrator))
+}
+
+/// Starts a session in the supplied store; an email bypass needs an appointment.
+pub type OpenCompanySession =
+  fn(Store, Bool) -> Result(SignedIn, Refusal)
+
+/// Checks the answer from the provider before `open` can start a session.
 pub fn sign_in_company(
   store: Store,
   provider: Provider,
@@ -273,19 +261,37 @@ pub fn sign_in_company(
   attempt attempt: Attempt,
   state state: String,
   code code: String,
+  open open: fn(Option(FirstAdministrator), OpenCompanySession) ->
+    Result(SignedIn, Refusal),
 ) -> Result(SignedIn, Refusal) {
   let secret = secret.new()
-  sign_in_company.handle(
+  let person_id = secret.new_id()
+  use word <- result.try(
+    sign_in_company.prepare(
+      store,
+      provider,
+      secret,
+      sign_in_company.Command(attempt:, state:, code:, person_id:),
+    )
+    |> result.map_error(fn(error) { refused(refusal.sign_in(error)) }),
+  )
+  let named = case door.first_administrator {
+    Some(AdministratorSubject(subject)) as named if subject == word.subject ->
+      named
+    Some(AdministratorEmail(email)) as named
+      if Some(email) == word.verified_email
+    -> named
+    None | Some(AdministratorSubject(_)) | Some(AdministratorEmail(_)) -> None
+  }
+  use store, bootstrap <- open(named)
+  let mode = case door {
+    Everybody(..) -> domain.Everybody
+    ApprovedOnly(..) -> domain.ApprovedOnly
+  }
+  sign_in_company.start(
     store,
-    provider,
-    secret,
-    sign_in_company.Command(
-      attempt:,
-      state:,
-      code:,
-      person_id: secret.new_id(),
-      door: door_to_domain(door),
-    ),
+    word,
+    domain.admission(mode, bootstrap && option.is_some(named)),
   )
   |> result.map(signed_in(_, secret))
   |> result.map_error(fn(error) { refused(refusal.sign_in(error)) })
@@ -532,14 +538,6 @@ fn signed_in(person: domain.Person, secret: secret.Secret) -> SignedIn {
 fn domain_person_to_public(person: domain.Person) -> Person {
   let domain.Person(id:, issuer:, subject:, name:) = person
   Person(id:, issuer:, subject:, name:)
-}
-
-fn door_to_domain(door: Door) -> domain.Door {
-  case door {
-    Everybody(..) -> domain.Everybody
-    ApprovedOnly(first_administrator:) ->
-      domain.ApprovedOnly(but: first_administrator)
-  }
 }
 
 fn handler_status_to_public(status: list_people.Status) -> Status {

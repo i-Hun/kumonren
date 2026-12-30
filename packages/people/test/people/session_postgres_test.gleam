@@ -80,6 +80,7 @@ pub fn a_sign_in_comes_back_once_test() -> Nil {
       attempt:,
       state:,
       code: "code",
+      open: fn(_, start) { start(store, False) },
     )
   }
   let answers = test_database.at_once(list.repeat(sign_in, 5))

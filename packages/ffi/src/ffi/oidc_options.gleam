@@ -1,7 +1,7 @@
 //// The options that the bridge to `oidcc` gives with its calls.
 
 import gleam/dynamic.{type Dynamic}
-import gleam/erlang/atom
+import gleam/erlang/atom.{type Atom}
 import gleam/list
 
 /// Some providers do what we need and do not say it: Microsoft Entra ID names
@@ -28,10 +28,46 @@ pub fn secret_methods() -> Dynamic {
   |> dynamic.list
 }
 
-/// For each request to the provider.
+/// For each request to the provider. Keep tokens and client credentials on
+/// the endpoints we asked for rather than replaying them at a redirect.
 pub fn request_options(timeout_ms: Int) -> Dynamic {
-  named([#("timeout", dynamic.int(timeout_ms))])
+  named([
+    #("timeout", dynamic.int(timeout_ms)),
+    #(
+      "http_adapter",
+      dynamic.array([
+        atom.to_dynamic(atom.create("ffi@oidc_options")),
+        named([]),
+      ]),
+    ),
+  ])
 }
+
+/// `oidcc_http_adapter` has no redirect option for its default adapter.
+pub fn request(
+  method: Atom,
+  target: Dynamic,
+  http_options: List(#(Atom, Dynamic)),
+  request_options: Dynamic,
+  _config: Dynamic,
+) -> Result(Dynamic, Dynamic) {
+  http_request(
+    method,
+    target,
+    [#(atom.create("autoredirect"), dynamic.bool(False)), ..http_options],
+    request_options,
+    atom.create("default"),
+  )
+}
+
+@external(erlang, "httpc", "request")
+fn http_request(
+  method: Atom,
+  target: Dynamic,
+  http_options: List(#(Atom, Dynamic)),
+  request_options: Dynamic,
+  profile: Atom,
+) -> Result(Dynamic, Dynamic)
 
 /// A map with atoms as keys.
 pub fn named(options: List(#(String, Dynamic))) -> Dynamic {

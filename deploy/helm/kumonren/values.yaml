@@ -266,11 +266,16 @@ hub:
     # approval and become the administrator at their sign-in if there is none.
     # Always in quotes: YAML changes a long number.
     firstAdministrator: ""
+    # Alternatively, the verified email address of the first administrator.
+    firstAdministratorEmail: ""
     # More parameters of the sign-in request, each as name=value.
     params: []
     # A claim that the ID token of each person must carry, as name=value with a
     # text value. Leave empty to require no additional claim.
     requiredClaim: ""
+  # Steps skipped by terminal team setup, comma-separated. An empty string means
+  # that no steps were skipped; null means this was not configured by setup.
+  teamSetup: null
   # What agents do on their own. full: everything. Nobody is asked before a tool
   # changes, sends or deletes something, or accepts a task on a team's board. reversible: they ask a person before what
   # cannot be taken back, the tools marked ask_alone in the catalog and `send`.

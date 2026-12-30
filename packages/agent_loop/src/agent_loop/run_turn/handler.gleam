@@ -75,10 +75,14 @@ fn resume(
     list.partition(pending, fn(call) {
       set.contains(marked, call.id) && calls.is_recorded(offered, call, keyed)
     })
+  // Dropping a keyed tool does not make a held dispatch a fresh call.
   let #(unknown, unstarted) =
     list.partition(others, fn(call) {
       list.contains(started, call.id)
-      || { call.name == "bash" && set.contains(marked, call.id) }
+      || {
+        set.contains(marked, call.id)
+        && { call.name == "bash" || domain.matches_keyed(keyed, call) }
+      }
     })
   // The calls of a reply are a queue: nothing runs after an unknown outcome.
   let #(skipped, unstarted) = case unknown {

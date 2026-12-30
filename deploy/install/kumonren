@@ -1,6 +1,6 @@
 #!/bin/bash
-# The command `kumonren` of a personal installation. It manages the installation
-# and passes every other command to the client of the same release.
+# The command `kumonren` of an installed release. It manages a personal
+# installation and runs client commands with the image of the same release.
 set -euo pipefail
 umask 077
 
@@ -162,6 +162,9 @@ usage() {
 This installation:
   kumonren install                  start it again; keeps data and settings
   kumonren setup                    connect a model and more, step by step
+  kumonren setup --team --target compose|helm --output DIR
+  kumonren setup verify --team URL
+  kumonren setup check [--output DIR]
   kumonren update [--version V]     back up and move to a newer version
   kumonren update --check           compare the installed version with the latest
   kumonren update --continue        finish an interrupted update
@@ -177,11 +180,13 @@ TEXT
 . "$here/update.sh"
 # shellcheck source=plan.sh
 . "$here/plan.sh"
+# shellcheck source=team.sh
+. "$here/team.sh"
 
 main() {
   case "${1-help}" in
     install) shift; cmd_install "$@" ;;
-    setup) shift; cmd_setup "$@" ;;
+    setup) shift; setup_command "$@" ;;
     update) shift; cmd_update "$@" ;;
     status) shift; cmd_status "$@" ;;
     uninstall) shift; cmd_uninstall "$@" ;;

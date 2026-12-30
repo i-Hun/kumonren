@@ -40,6 +40,7 @@ pub type Confirmed {
   Confirmed(
     subject: String,
     claims: Dict(String, String),
+    verified_email: Option(String),
     refresh_token: Option(String),
   )
 }
@@ -254,29 +255,44 @@ fn confirmed(
 /// `#oidcc_token_id{token, claims}` and `refresh` is `none` or
 /// `#oidcc_token_refresh{token}`.
 fn token_decoder() -> Decoder(Confirmed) {
-  use claims <- decode.subfield([1, 2], claims_decoder())
-  use subject <- decode.then(decode.at([1, 2], subject_decoder()))
+  use claims <- decode.subfield(
+    [1, 2],
+    decode.dict(decode.string, decode.dynamic),
+  )
+  use subject <- decode.then(decode.at(
+    [1, 2],
+    decode.at(["sub"], decode.string),
+  ))
   use refresh_token <- decode.field(
     3,
     decode.one_of(decode.at([1], decode.string) |> decode.map(Some), [
       decode.success(None),
     ]),
   )
-  decode.success(Confirmed(subject:, claims:, refresh_token:))
+  let texts = text_claims(claims)
+  let verified_email = case dict.get(claims, "email_verified") {
+    Ok(value) ->
+      case decode.run(value, decode.bool) {
+        Ok(True) -> dict.get(texts, "email") |> option.from_result
+        Ok(False) | Error(_) -> None
+      }
+    Error(_) -> None
+  }
+  decode.success(Confirmed(
+    subject:,
+    claims: texts,
+    verified_email:,
+    refresh_token:,
+  ))
 }
 
 /// Other claims may hold numbers, lists or objects; they are left out.
-fn claims_decoder() -> Decoder(Dict(String, String)) {
-  use claims <- decode.map(decode.dict(decode.string, decode.dynamic))
+fn text_claims(claims: Dict(String, Dynamic)) -> Dict(String, String) {
   use texts, name, value <- dict.fold(claims, dict.new())
   case decode.run(value, decode.string) {
     Ok(text) -> dict.insert(texts, name, text)
     Error(_) -> texts
   }
-}
-
-fn subject_decoder() -> Decoder(String) {
-  decode.at(["sub"], decode.string)
 }
 
 /// `{http_error, Status, Body}`, `{Name, ...}`, `Name` or a reason of `httpc`.

@@ -96,12 +96,12 @@ pub type Known {
 
 /// What the provider says after a sign-in or a refresh. `name` may be empty.
 pub type Confirmed {
-  Confirmed(subject: String, name: String, refresh_token: Option(String))
-}
-
-/// What was learnt about a person could not be kept.
-pub type Unrecorded {
-  Unrecorded
+  Confirmed(
+    subject: String,
+    name: String,
+    verified_email: Option(String),
+    refresh_token: Option(String),
+  )
 }
 
 /// Only `Denied` says something about the person.

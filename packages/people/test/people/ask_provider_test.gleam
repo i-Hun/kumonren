@@ -160,7 +160,7 @@ pub fn a_refresh_without_a_new_token_keeps_the_token_even_after_the_word_expires
   let asked = process.new_subject()
   let provider =
     test_database.provider(asked, subject, fn() {
-      Ok(ports.Confirmed(subject, "Ada", None))
+      Ok(ports.Confirmed(subject, "Ada", None, None))
     })
   let assert Ok(people.SignedIn(person:, ..)) =
     test_database.sign_in(store, provider)

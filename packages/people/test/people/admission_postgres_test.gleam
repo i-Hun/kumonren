@@ -116,7 +116,10 @@ pub fn an_open_door_lets_in_who_waited_test() -> Nil {
 pub fn the_first_administrator_needs_no_approval_test() -> Nil {
   use _, store <- with_store
   let subject = test_database.fresh()
-  let door = people.ApprovedOnly(first_administrator: Some(subject))
+  let door =
+    people.ApprovedOnly(
+      first_administrator: Some(people.AdministratorSubject(subject)),
+    )
   assert test_database.sign_in_at(store, provider(test_database.fresh()), door)
     == Error(people.AwaitingApproval)
   let assert Ok(_) = test_database.sign_in_at(store, provider(subject), door)
@@ -161,10 +164,17 @@ pub fn no_door_opens_for_who_is_shut_out_test() -> Nil {
   // Also a person who waits is shut out.
   assert people.disable(store, person_id: id, by: audit.Installation) == Ok(Nil)
   assert only(store, subject).status == people.Disabled
-  list.each([approval, people.ApprovedOnly(Some(subject)), open], fn(door) {
-    assert test_database.sign_in_at(store, provider, door)
-      == Error(people.PersonDisabled)
-  })
+  list.each(
+    [
+      approval,
+      people.ApprovedOnly(Some(people.AdministratorSubject(subject))),
+      open,
+    ],
+    fn(door) {
+      assert test_database.sign_in_at(store, provider, door)
+        == Error(people.PersonDisabled)
+    },
+  )
   assert only(store, subject).status == people.Disabled
   // One step lets them in again.
   assert people.enable(store, person_id: id, by: audit.Installation) == Ok(Nil)
