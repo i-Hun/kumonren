@@ -1,27 +1,32 @@
 //// How the sandbox of a person runs or ended: for the person themselves and for
 //// an administrator of the company. The launcher tells fixed words, numbers
-//// and times; what has another shape is not passed on. Who looked, and at
-//// whose, is written down before the answer; what they saw is not.
+//// and times; `sandbox_report` reads nothing else of its answer. The right is
+//// asked before the launcher and again before the answer leaves. Who looked, at
+//// whose, and who was refused is written down; what they saw is not.
 
 import audit
 import gleam/bool
-import gleam/dynamic/decode.{type Decoder}
 import gleam/http.{type Method, Get}
-import gleam/json.{type Json}
-import gleam/list
+import gleam/int
+import gleam/json
 import gleam/option.{None, Some}
-import gleam/string
 import hub/access
+import hub/api_caller
 import hub/context.{type Context}
 import hub/record
 import hub/reply
 import hub/sandbox_look.{Box}
 import people.{type Person}
 import rights
+import sandbox_report
 import storage
 import wisp.{type Request, type Response}
 
 const action = "sandbox.diagnostics"
+
+/// The log names a person only when there is such a person: what somebody asked
+/// with is not written down.
+const unresolved = "person/unresolved"
 
 pub fn routes() -> List(
   #(
@@ -37,200 +42,159 @@ pub fn routes() -> List(
 }
 
 fn own(
-  _request: Request,
+  request: Request,
   context: Context,
   person: Person,
   _values: List(String),
 ) -> Response {
-  show(context, person, person.id)
+  show(request, context, person, person.id, fn() { Ok(Nil) })
 }
 
-/// The right is asked at every read.
 fn of_person(
-  _request: Request,
+  request: Request,
   context: Context,
   person: Person,
   values: List(String),
 ) -> Response {
   case values {
     [member] -> {
-      let store = rights.postgres(context.database)
-      case rights.require_administrator(store, person: person.id) {
-        Ok(Nil) ->
-          case people.find_person(context.people, person_id: member) {
-            Ok(_) -> show(context, person, member)
-            Error(people.UnknownPerson) -> reply.problem("unknown_person", 404)
-            Error(people.TryAgain(_)) -> reply.problem("try_again", 503)
-            Error(people.NotSignedIn as refusal)
-            | Error(people.AttemptRefused as refusal)
-            | Error(people.ProviderRefused(..) as refusal)
-            | Error(people.PersonDisabled as refusal)
-            | Error(people.AwaitingApproval as refusal)
-            | Error(people.LocalUser as refusal)
-            | Error(people.Failed(_) as refusal) ->
-              reply.defect("people: " <> string.inspect(refusal))
-          }
-        Error(rights.Denied) -> {
-          record.keep(context, entry(person, member, audit.Denied))
-          reply.problem("forbidden", 403)
-        }
-        Error(rights.TryAgain) -> reply.problem("try_again", 503)
-        Error(rights.Invalid(_) as refusal)
-        | Error(rights.NotFound as refusal)
-        | Error(rights.TeamExists as refusal)
-        | Error(rights.RoleChanged as refusal)
-        | Error(rights.LastAdministrator as refusal)
-        | Error(rights.AdministratorExists as refusal)
-        | Error(rights.Failed(_) as refusal) ->
-          reply.defect("rights: " <> string.inspect(refusal))
+      let asked = fn() { may_read(context, person, member) }
+      case asked() {
+        Ok(Nil) -> show(request, context, person, member, asked)
+        Error(refused) -> answer(context, person, refused)
       }
     }
     _ -> wisp.not_found()
   }
 }
 
-fn entry(
-  person: Person,
-  member: String,
-  outcome: audit.Outcome,
-) -> audit.Action {
-  record.action(
-    audit.Person(person.id),
-    None,
-    action,
-    "person/" <> member,
-    outcome,
-  )
+/// Why nothing of another person is answered.
+type Refused {
+  /// Not an administrator. `target` is for the log only.
+  Forbidden(target: String)
+  NoSuchPerson
+  Unanswered
+  Defect(what: String)
 }
 
-fn show(context: Context, by: Person, member: String) -> Response {
-  case access.sandbox(context), context.launcher_token {
-    Some(sandbox), Some(token) ->
-      case context.record(entry(by, member, audit.Allowed)) {
-        Error(storage.Unavailable) -> reply.problem("try_again", 503)
-        Error(storage.Constraint(_) as failure)
-        | Error(storage.Defect(_) as failure) ->
-          reply.defect("action log: " <> string.inspect(failure))
-        Ok(Nil) -> ask(Box(sandbox.url, token, sandbox.name_of(member)))
+/// May this person read the sandbox of `member` now?
+fn may_read(
+  context: Context,
+  person: Person,
+  member: String,
+) -> Result(Nil, Refused) {
+  let store = rights.postgres(context.database)
+  case rights.require_administrator(store, person: person.id) {
+    Ok(Nil) ->
+      case people.find_person(context.people, person_id: member) {
+        Ok(_) -> Ok(Nil)
+        Error(people.UnknownPerson) -> Error(NoSuchPerson)
+        Error(people.TryAgain(_)) -> Error(Unanswered)
+        Error(people.NotSignedIn)
+        | Error(people.AttemptRefused)
+        | Error(people.ProviderRefused(..))
+        | Error(people.PersonDisabled)
+        | Error(people.AwaitingApproval)
+        | Error(people.LocalUser)
+        | Error(people.Failed(_)) -> Error(Defect("people"))
       }
+    Error(rights.Denied) ->
+      case people.find_person(context.people, person_id: member) {
+        Ok(_) -> Error(Forbidden("person/" <> member))
+        Error(_) -> Error(Forbidden(unresolved))
+      }
+    Error(rights.TryAgain) -> Error(Unanswered)
+    Error(rights.Invalid(_))
+    | Error(rights.NotFound)
+    | Error(rights.TeamExists)
+    | Error(rights.RoleChanged)
+    | Error(rights.LastAdministrator)
+    | Error(rights.AdministratorExists)
+    | Error(rights.Failed(_)) -> Error(Defect("rights"))
+  }
+}
+
+/// A refusal is answered only once it is in the log.
+fn answer(context: Context, person: Person, refused: Refused) -> Response {
+  case refused {
+    Forbidden(target) ->
+      logged(context, entry(person, target, audit.Denied), fn() {
+        reply.problem("forbidden", 403)
+      })
+    NoSuchPerson ->
+      logged(context, entry(person, unresolved, audit.Denied), fn() {
+        reply.problem("unknown_person", 404)
+      })
+    Unanswered -> reply.problem("try_again", 503)
+    Defect(what) -> reply.defect("sandbox diagnostics: " <> what)
+  }
+}
+
+fn logged(
+  context: Context,
+  entry: audit.Action,
+  next: fn() -> Response,
+) -> Response {
+  case context.record(entry) {
+    Ok(Nil) -> next()
+    Error(storage.Unavailable) -> {
+      wisp.log_warning("sandbox diagnostics: the action log gave no answer")
+      reply.problem("try_again", 503)
+    }
+    Error(storage.Constraint(_)) | Error(storage.Defect(_)) ->
+      reply.defect("sandbox diagnostics: the action log refused an entry")
+  }
+}
+
+fn entry(
+  person: Person,
+  target: String,
+  outcome: audit.Outcome,
+) -> audit.Action {
+  record.action(audit.Person(person.id), None, action, target, outcome)
+}
+
+/// `still` asks again whether the reader may read, once the launcher answered:
+/// that can take a while.
+fn show(
+  request: Request,
+  context: Context,
+  by: Person,
+  member: String,
+  still: fn() -> Result(Nil, Refused),
+) -> Response {
+  case access.sandbox(context), context.launcher_token {
+    Some(sandbox), Some(token) -> {
+      use <- logged(context, entry(by, "person/" <> member, audit.Allowed))
+      let box = Box(sandbox.url, token, sandbox.name_of(member))
+      let found = sandbox_look.diagnostics(box, sandbox_report.decoder())
+      // The session first: whoever is shut out meanwhile learns nothing.
+      use caller <- api_caller.require_person(request, context)
+      use <- bool.lazy_guard(api_caller.person(caller).id != by.id, fn() {
+        answer(context, by, Forbidden("person/" <> member))
+      })
+      case still(), found {
+        Error(refused), _ -> answer(context, by, refused)
+        Ok(Nil), Ok(report) ->
+          sandbox_report.to_json(report)
+          |> json.to_string
+          |> wisp.json_response(200)
+        Ok(Nil), Error(failure) -> {
+          wisp.log_warning("sandbox diagnostics: " <> kind(failure))
+          reply.problem("try_again", 503)
+        }
+      }
+    }
     None, _ | _, None -> reply.problem("no_sandbox", 409)
   }
 }
 
-fn ask(box: sandbox_look.Box) -> Response {
-  case sandbox_look.diagnostics(box, report()) {
-    Ok(report) -> wisp.json_response(json.to_string(report), 200)
-    Error(failure) -> {
-      wisp.log_warning("sandbox diagnostics: " <> string.inspect(failure))
-      reply.problem("try_again", 503)
-    }
+/// The kind of a failure and nothing that the launcher said.
+fn kind(failure: sandbox_look.Failure) -> String {
+  case failure {
+    sandbox_look.OtherStatus(status) ->
+      "the launcher answered " <> int.to_string(status)
+    sandbox_look.NoReply(_) -> "the launcher gave no answer"
+    sandbox_look.InvalidReply -> "the launcher gave no report"
   }
-}
-
-/// Reads the answer of the launcher and writes it anew, with these fields only.
-pub fn report() -> Decoder(Json) {
-  use state <- decode.field(
-    "state",
-    one_of(["absent", "running", "changing", "stopped", "broken"]),
-  )
-  use recorded <- decode.field("recorded", decode.bool)
-  use current <- decode.field("current", decode.optional(instance()))
-  use previous <- decode.field("previous", decode.optional(instance()))
-  decode.success(
-    json.object([
-      #("state", json.string(state)),
-      #("recorded", json.bool(recorded)),
-      #("current", json.nullable(current, fn(one) { one })),
-      #("previous", json.nullable(previous, fn(one) { one })),
-    ]),
-  )
-}
-
-fn instance() -> Decoder(Json) {
-  use phase <- decode.field("phase", word())
-  use reason <- decode.field("reason", decode.optional(word()))
-  use restarts <- decode.field("restarts", decode.int)
-  use container <- decode.field("container", container())
-  use last_end <- decode.field("last_end", decode.optional(end()))
-  decode.success(
-    json.object([
-      #("phase", json.string(phase)),
-      #("reason", json.nullable(reason, json.string)),
-      #("restarts", json.int(restarts)),
-      #("container", container),
-      #("last_end", json.nullable(last_end, fn(one) { one })),
-    ]),
-  )
-}
-
-fn container() -> Decoder(Json) {
-  use state <- decode.field(
-    "state",
-    one_of(["unreported", "waiting", "running", "ended"]),
-  )
-  let tagged = fn(fields) {
-    decode.success(json.object([#("state", json.string(state)), ..fields]))
-  }
-  case state {
-    "waiting" -> {
-      use reason <- decode.field("reason", decode.optional(word()))
-      tagged([#("reason", json.nullable(reason, json.string))])
-    }
-    "running" -> {
-      use started_at <- decode.field("started_at", decode.optional(time()))
-      tagged([#("started_at", json.nullable(started_at, json.string))])
-    }
-    "ended" -> {
-      use end <- decode.field("end", end())
-      tagged([#("end", end)])
-    }
-    _ -> tagged([])
-  }
-}
-
-fn end() -> Decoder(Json) {
-  use reason <- decode.field("reason", decode.optional(word()))
-  use exit_code <- decode.field("exit_code", decode.int)
-  use signal <- decode.field("signal", decode.optional(decode.int))
-  use finished_at <- decode.field("finished_at", decode.optional(time()))
-  decode.success(
-    json.object([
-      #("reason", json.nullable(reason, json.string)),
-      #("exit_code", json.int(exit_code)),
-      #("signal", json.nullable(signal, json.int)),
-      #("finished_at", json.nullable(finished_at, json.string)),
-    ]),
-  )
-}
-
-fn one_of(words: List(String)) -> Decoder(String) {
-  only(fn(text) { list.contains(words, text) })
-}
-
-/// A word of a list that Kubernetes and we share: letters, and not many.
-fn word() -> Decoder(String) {
-  only(fn(text) {
-    string.length(text) <= 40
-    && text != ""
-    && {
-      use letter <- list.all(string.to_graphemes(string.lowercase(text)))
-      string.contains("abcdefghijklmnopqrstuvwxyz", letter)
-    }
-  })
-}
-
-fn time() -> Decoder(String) {
-  only(fn(text) {
-    string.length(text) == 20
-    && {
-      use letter <- list.all(string.to_graphemes(text))
-      string.contains("0123456789-:TZ", letter)
-    }
-  })
-}
-
-fn only(allowed: fn(String) -> Bool) -> Decoder(String) {
-  use text <- decode.then(decode.string)
-  use <- bool.guard(allowed(text), decode.success(text))
-  decode.failure("", "a known word")
 }

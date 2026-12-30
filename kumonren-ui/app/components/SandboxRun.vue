@@ -11,7 +11,9 @@ type End = components['schemas']['SandboxEnd']
 function ending(end: End) {
   return [
     end.reason,
-    t('sandbox.exitCode', { code: String(end.exit_code) }),
+    end.exit_code === null
+      ? t('sandbox.exitUnknown')
+      : t('sandbox.exitCode', { code: String(end.exit_code) }),
     end.signal === null ? null : t('sandbox.signal', { signal: String(end.signal) }),
     end.finished_at === null ? null : t('sandbox.at', { time: dateTime(end.finished_at) }),
   ]
@@ -43,7 +45,7 @@ const container = computed(() => {
     <dt class="text-muted">{{ t('sandbox.container') }}</dt>
     <dd class="wrap-anywhere">{{ container }}</dd>
     <dt class="text-muted">{{ t('sandbox.restarts') }}</dt>
-    <dd>{{ run.restarts }}</dd>
+    <dd>{{ run.restarts ?? t('sandbox.unreported') }}</dd>
     <template v-if="run.last_end">
       <dt class="text-muted">{{ t('sandbox.lastRestart') }}</dt>
       <dd class="wrap-anywhere">{{ ending(run.last_end) }}</dd>

@@ -13,6 +13,8 @@ import hub/context.{type Context}
 import hub/router
 import hub/sandbox_launcher_support as launcher
 import hub/support
+import people
+import rights
 import wisp/simulate
 
 pub fn a_person_reads_their_own_and_only_known_fields_test() -> Nil {
@@ -35,15 +37,118 @@ pub fn a_person_reads_their_own_and_only_known_fields_test() -> Nil {
   assert !string.contains(string.inspect(entries), "OOMKilled")
 }
 
-/// An answer with a word of another shape is not passed on in part.
-pub fn an_answer_of_another_shape_is_passed_on_to_nobody_test() -> Nil {
+/// A word that is not on the list is told as `Other`, and an answer of another
+/// shape is not passed on at all.
+pub fn what_a_program_could_choose_reaches_no_answer_test() -> Nil {
   use database <- support.with_database
   let #(context, ann, _) =
     api_session_support.company(support.hub(database, None), "Ann")
-  use context, _ <- launcher.with_launcher(context, launcher.talkative)
+  {
+    use context, _ <- launcher.with_launcher(context, launcher.talkative)
+    let #(status, body) = read(context, ann, "/api/v1/sandbox")
+    assert status == 200
+    assert string.contains(body, "\"reason\":\"Other\"")
+    assert !string.contains(body, launcher.marker)
+  }
+  let odd = fn(name) {
+    string.replace(launcher.killed(name), "broken", launcher.marker)
+  }
+  use context, _ <- launcher.with_launcher(context, odd)
   let #(status, body) = read(context, ann, "/api/v1/sandbox")
   assert status == 503
   assert !string.contains(body, launcher.marker)
+}
+
+/// The launcher answers only after `meanwhile`, as a slow one would.
+fn read_across(
+  context: Context,
+  browser: Browser,
+  path: String,
+  meanwhile: fn() -> Nil,
+) -> #(Int, String) {
+  let held = process.new_subject()
+  let slow = fn(name) {
+    let go = process.new_subject()
+    process.send(held, go)
+    let assert Ok(Nil) = process.receive(go, 5000)
+    launcher.killed(name)
+  }
+  use context, _ <- launcher.with_launcher(context, slow)
+  let answers = process.new_subject()
+  process.spawn(fn() { process.send(answers, read(context, browser, path)) })
+  let assert Ok(go) = process.receive(held, 5000)
+  meanwhile()
+  process.send(go, Nil)
+  let assert Ok(answer) = process.receive(answers, 5000)
+  answer
+}
+
+pub fn a_right_that_ends_while_the_launcher_answers_gives_nothing_test() -> Nil {
+  use database <- support.with_database
+  let #(context, admin, admin_id) =
+    api_session_support.company(support.hub(database, None), "Admin")
+  let #(context, bob, bob_id) = api_session_support.company(context, "Bob")
+  let of_bob = "/api/v1/people/" <> bob_id <> "/sandbox"
+  let mark = log.mark(database)
+
+  company_people.appointed(database, admin_id, fn() {
+    let held = read_across(context, admin, of_bob, fn() { Nil })
+    assert held.0 == 200
+    let taken =
+      read_across(context, admin, of_bob, fn() {
+        let assert Ok(Nil) =
+          rights.remove_person(
+            rights.postgres(database),
+            member: admin_id,
+            by: "installation",
+          )
+        Nil
+      })
+    assert taken.0 == 403
+    assert !string.contains(taken.1, "OOMKilled")
+  })
+  let shut =
+    read_across(context, bob, "/api/v1/sandbox", fn() {
+      let assert Ok(Nil) =
+        people.disable(
+          context.people,
+          person_id: bob_id,
+          by: audit.Installation,
+        )
+      Nil
+    })
+  assert shut.0 == 401
+  assert !string.contains(shut.1, "OOMKilled")
+  let entries = log.named(log.after(database, mark), "sandbox.diagnostics")
+  assert log.who(entries)
+    == [
+      #("sandbox.diagnostics", audit.Person(admin_id), None, audit.Allowed),
+      #("sandbox.diagnostics", audit.Person(admin_id), None, audit.Allowed),
+      #("sandbox.diagnostics", audit.Person(admin_id), None, audit.Denied),
+      #("sandbox.diagnostics", audit.Person(bob_id), None, audit.Allowed),
+    ]
+}
+
+/// What somebody asked with is not written down unless it names a person.
+pub fn a_refusal_for_nobody_is_logged_under_a_fixed_name_test() -> Nil {
+  use database <- support.with_database
+  let #(context, admin, admin_id) =
+    api_session_support.company(support.hub(database, None), "Admin")
+  let #(context, bob, bob_id) = api_session_support.company(context, "Bob")
+  let asked = "/api/v1/people/" <> launcher.marker <> "/sandbox"
+  let mark = log.mark(database)
+  assert read(context, bob, asked).0 == 403
+  company_people.appointed(database, admin_id, fn() {
+    assert read(context, admin, asked).0 == 404
+  })
+  let entries = log.named(log.after(database, mark), "sandbox.diagnostics")
+  assert log.who(entries)
+    == [
+      #("sandbox.diagnostics", audit.Person(bob_id), None, audit.Denied),
+      #("sandbox.diagnostics", audit.Person(admin_id), None, audit.Denied),
+    ]
+  assert log.targeting(entries, "person/unresolved") == entries
+  assert !string.contains(string.inspect(entries), launcher.marker)
 }
 
 pub fn an_administrator_reads_another_persons_while_they_are_one_test() -> Nil {
@@ -76,6 +181,8 @@ pub fn an_administrator_reads_another_persons_while_they_are_one_test() -> Nil {
       #("sandbox.diagnostics", audit.Person(bob_id), None, audit.Denied),
       #("sandbox.diagnostics", audit.Person(bob_id), None, audit.Denied),
       #("sandbox.diagnostics", audit.Person(admin_id), None, audit.Allowed),
+      // Nobody by that name, and then no right any more.
+      #("sandbox.diagnostics", audit.Person(admin_id), None, audit.Denied),
       #("sandbox.diagnostics", audit.Person(admin_id), None, audit.Denied),
     ]
 }

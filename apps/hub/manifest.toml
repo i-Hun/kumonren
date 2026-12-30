@@ -167,6 +167,7 @@ pog = { version = ">= 4.1.0 and < 5.0.0" }
 questions = { path = "../../packages/questions" }
 registry = { path = "../../packages/registry" }
 rights = { path = "../../packages/rights" }
+sandbox = { path = "../../packages/sandbox" }
 sessions = { path = "../../packages/sessions" }
 shellout = { version = ">= 1.8.0 and < 2.0.0" }
 simplifile = { version = ">= 2.7.0 and < 3.0.0" }

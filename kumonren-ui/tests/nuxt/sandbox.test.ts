@@ -79,6 +79,27 @@ describe('the sandbox dialog', () => {
     expect(hub.to('GET', '/api/v1/people/bob/sandbox')).toHaveLength(1)
   })
 
+  it('keeps what is not known apart from zero', async () => {
+    const run = killed.current!
+    const unknown: Report = {
+      ...killed,
+      current: {
+        ...run,
+        restarts: null,
+        container: {
+          state: 'ended',
+          end: { reason: null, exit_code: null, signal: null, finished_at: null },
+        },
+      },
+      previous: run,
+    }
+    await open({ 'GET /api/v1/sandbox': [json(unknown)] })
+    await vi.waitFor(() => expect(shown()).toContain('Exit code not reported'))
+    expect(shown()).toContain('Not reported')
+    // The one before did say zero restarts.
+    expect(shown()).toContain('Restarts0')
+  })
+
   it('says that a hub has no sandboxes', async () => {
     await open({ 'GET /api/v1/sandbox': [refused('no_sandbox', 409)] })
     await vi.waitFor(() => expect(shown()).toContain('This hub has no sandboxes.'))

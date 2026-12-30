@@ -128,7 +128,7 @@ pub fn handle_with(request: Request, context: Context, send: Post) -> Response {
               case context.diagnose(name) {
                 Ok(report) ->
                   report |> json.to_string |> wisp.json_response(200)
-                Error(refusal) -> refuse(refusal)
+                Error(refusal) -> unseen(refusal)
               }
           }
         _, [] -> wisp.method_not_allowed([Get, Put, Delete])
@@ -306,6 +306,29 @@ fn refuse(refusal: Refusal) -> Response {
     }
     sandbox.Failed(detail:) -> {
       wisp.log_error(detail)
+      problem("internal", 500)
+    }
+  }
+}
+
+/// A look that failed. What runs the sandboxes may quote what a program chose,
+/// so only the kind of the failure is answered and written to the log.
+fn unseen(refusal: Refusal) -> Response {
+  case refusal {
+    sandbox.InvalidName -> problem("invalid_name", 422)
+    sandbox.Unavailable(_) -> {
+      wisp.log_warning("sandbox diagnostics: no answer")
+      problem("outcome_unknown", 503)
+    }
+    sandbox.InvalidCommand
+    | sandbox.NotRunning
+    | sandbox.NotReady
+    | sandbox.UnknownImage
+    | sandbox.UnknownSize
+    | sandbox.OtherImage
+    | sandbox.OtherSize
+    | sandbox.Failed(_) -> {
+      wisp.log_error("sandbox diagnostics: the look was refused")
       problem("internal", 500)
     }
   }

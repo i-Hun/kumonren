@@ -43,7 +43,7 @@ pub fn world(state: State) -> World {
       at: fn(_) { Ok(None) },
       recorded: fn() { Ok([]) },
       denials: fn(_, _) { Ok([]) },
-      diagnose: fn(_) { Ok(domain.NotRecorded) },
+      diagnose: fn(_) { Ok(domain.Look(look(), domain.NotRecorded)) },
       made: fn(_) { Ok(None) },
       wait: fn() {
         process.send(calls, "wait")

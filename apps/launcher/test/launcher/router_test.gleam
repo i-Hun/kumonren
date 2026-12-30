@@ -285,3 +285,20 @@ pub fn diagnostics_are_for_the_hub_only_test() -> Nil {
   let sandbox_key = identity.sandbox_key(secret: token, name: "a-1")
   assert call_in(hub, sandbox_key, Get, "/diagnostics").0 == 401
 }
+
+/// What runs the sandboxes may quote a program: none of it is answered.
+pub fn a_look_that_fails_tells_its_kind_only_test() -> Nil {
+  let words = "Kubernetes 403: kumonren-secret-marker"
+  let failing = fn(refusal) {
+    Context(..context(Ok(Nil)), diagnose: fn(_) { Error(refusal) })
+  }
+  assert call_in(failing(sandbox.Failed(words)), token, Get, "/diagnostics")
+    == #(500, "{\"error\":\"internal\"}")
+  assert call_in(
+      failing(sandbox.Unavailable(words)),
+      token,
+      Get,
+      "/diagnostics",
+    )
+    == #(503, "{\"error\":\"outcome_unknown\"}")
+}

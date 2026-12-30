@@ -26,6 +26,7 @@
     "ended": "Завершён",
     "unreported": "Не сообщается",
     "exitCode": "Код выхода {code}",
+    "exitUnknown": "Код выхода не сообщается",
     "signal": "сигнал {signal}",
     "at": "{time}"
   }

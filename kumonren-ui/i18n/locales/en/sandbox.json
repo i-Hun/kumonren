@@ -26,6 +26,7 @@
     "ended": "Ended",
     "unreported": "Not reported",
     "exitCode": "Exit code {code}",
+    "exitUnknown": "Exit code not reported",
     "signal": "signal {signal}",
     "at": "at {time}"
   }

@@ -10,6 +10,9 @@ import sandbox/domain.{type Made, type Name, type State, Made}
 import sandbox/kubernetes/api.{type Answer, type ExecFailure, type Failure}
 import sandbox/kubernetes/manifest
 import sandbox/ports.{type DriverError}
+import sandbox/words.{
+  type Container as Seen, type End, type Instance, type Reason, type Time,
+}
 
 /// What matters of a pod. `phase` is the word of Kubernetes.
 pub type Pod {
@@ -233,12 +236,18 @@ pub fn command_failure(problem: ExecFailure) -> DriverError {
   }
 }
 
-/// How the pod and its one container run or ended. The messages of Kubernetes
-/// are never read: they can hold what a program printed.
+/// How the pod and its one container run or ended, and the uid that tells it
+/// from the pods before and after it. The messages of Kubernetes are never read:
+/// they can hold what a program printed.
 pub fn read_instance(
   body: String,
-) -> Result(domain.Instance, json.DecodeError) {
+) -> Result(#(String, Instance), json.DecodeError) {
   let decoder = {
+    use uid <- decode.then(decode.optionally_at(
+      ["metadata", "uid"],
+      "",
+      decode.string,
+    ))
     use status <- decode.field("status", {
       use phase <- decode.optional_field("phase", "Unknown", decode.string)
       use reason <- word("reason")
@@ -247,73 +256,69 @@ pub fn read_instance(
         [],
         decode.list(running()),
       )
+      // The pod has one container: of none or of several nothing is known.
       let #(restarts, container, last_end) = case containers {
         [one] -> one
-        _ -> #(0, domain.Unreported, None)
+        _ -> #(None, words.Unreported, None)
       }
-      decode.success(domain.Instance(
-        phase: domain.known_phase(phase),
+      decode.success(words.Instance(
+        phase: words.phase(phase),
         reason:,
         restarts:,
         container:,
         last_end:,
       ))
     })
-    decode.success(status)
+    decode.success(#(uid, status))
   }
   json.parse(body, decoder)
 }
 
-fn word(name: String, next: fn(Option(String)) -> Decoder(a)) -> Decoder(a) {
+fn word(name: String, next: fn(Option(Reason)) -> Decoder(a)) -> Decoder(a) {
   decode.optional_field(
     name,
     None,
-    decode.map(decode.string, fn(word) { Some(domain.known_reason(word)) }),
+    decode.map(decode.string, fn(word) { Some(words.reason(word)) }),
     next,
   )
 }
 
-fn time(name: String, next: fn(Option(String)) -> Decoder(a)) -> Decoder(a) {
-  decode.optional_field(
-    name,
-    None,
-    decode.map(decode.string, domain.known_time),
-    next,
-  )
+fn time(name: String, next: fn(Option(Time)) -> Decoder(a)) -> Decoder(a) {
+  decode.optional_field(name, None, decode.map(decode.string, words.time), next)
 }
 
-fn running() -> Decoder(#(Int, domain.Container, Option(domain.End))) {
-  use restarts <- decode.optional_field("restartCount", 0, decode.int)
-  use container <- decode.optional_field("state", domain.Unreported, state_of())
-  use last <- decode.optional_field("lastState", domain.Unreported, state_of())
+fn number(name: String, next: fn(Option(Int)) -> Decoder(a)) -> Decoder(a) {
+  decode.optional_field(name, None, decode.map(decode.int, Some), next)
+}
+
+fn running() -> Decoder(#(Option(Int), Seen, Option(End))) {
+  use restarts <- number("restartCount")
+  use container <- decode.optional_field("state", words.Unreported, state_of())
+  use last <- decode.optional_field("lastState", words.Unreported, state_of())
   let last_end = case last {
-    domain.Ended(end) -> Some(end)
-    domain.Unreported | domain.Waiting(_) | domain.Alive(_) -> None
+    words.Ended(end) -> Some(end)
+    words.Unreported | words.Waiting(_) | words.Alive(_) -> None
   }
   decode.success(#(restarts, container, last_end))
 }
 
 /// Kubernetes sets one of the three.
-fn state_of() -> Decoder(domain.Container) {
+fn state_of() -> Decoder(Seen) {
   let waiting = {
     use reason <- word("reason")
-    decode.success(Some(domain.Waiting(reason)))
+    decode.success(Some(words.Waiting(reason)))
   }
   let alive = {
     use started <- time("startedAt")
-    decode.success(Some(domain.Alive(started)))
+    decode.success(Some(words.Alive(started)))
   }
   let ended = {
     use reason <- word("reason")
-    use exit_code <- decode.optional_field("exitCode", 0, decode.int)
-    use signal <- decode.optional_field(
-      "signal",
-      None,
-      decode.map(decode.int, Some),
-    )
+    use exit_code <- number("exitCode")
+    use signal <- number("signal")
     use finished_at <- time("finishedAt")
     decode.success(
-      Some(domain.Ended(domain.End(reason:, exit_code:, signal:, finished_at:))),
+      Some(words.Ended(words.End(reason:, exit_code:, signal:, finished_at:))),
     )
   }
   use waiting <- decode.optional_field("waiting", None, waiting)
@@ -323,6 +328,6 @@ fn state_of() -> Decoder(domain.Container) {
     Some(found), _, _ -> found
     None, Some(found), _ -> found
     None, None, Some(found) -> found
-    None, None, None -> domain.Unreported
+    None, None, None -> words.Unreported
   })
 }

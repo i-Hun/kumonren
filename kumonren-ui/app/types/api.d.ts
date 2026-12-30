@@ -18410,22 +18410,30 @@ export interface components {
             previous: components["schemas"]["SandboxInstance"] | null;
         };
         SandboxInstance: {
-            phase: string;
-            reason: string | null;
-            restarts: number;
+            /** @enum {string} */
+            phase: "Pending" | "Running" | "Succeeded" | "Failed" | "Unknown";
+            /** @enum {string|null} */
+            reason: "Completed" | "ContainerCannotRun" | "ContainerCreating" | "CrashLoopBackOff" | "CreateContainerConfigError" | "CreateContainerError" | "DeadlineExceeded" | "Error" | "ErrImagePull" | "Evicted" | "ImagePullBackOff" | "InvalidImageName" | "NodeLost" | "OOMKilled" | "OutOfcpu" | "OutOfmemory" | "PodInitializing" | "Preempting" | "RunContainerError" | "Shutdown" | "StartError" | "Terminated" | "UnexpectedAdmissionError" | "Other" | null;
+            /** @description Null where it is not known. */
+            restarts: number | null;
             container: {
                 /** @enum {string} */
                 state: "unreported" | "waiting" | "running" | "ended";
-                reason?: string | null;
+                /** @enum {string|null} */
+                reason?: "Completed" | "ContainerCannotRun" | "ContainerCreating" | "CrashLoopBackOff" | "CreateContainerConfigError" | "CreateContainerError" | "DeadlineExceeded" | "Error" | "ErrImagePull" | "Evicted" | "ImagePullBackOff" | "InvalidImageName" | "NodeLost" | "OOMKilled" | "OutOfcpu" | "OutOfmemory" | "PodInitializing" | "Preempting" | "RunContainerError" | "Shutdown" | "StartError" | "Terminated" | "UnexpectedAdmissionError" | "Other" | null;
+                /** Format: date-time */
                 started_at?: string | null;
                 end?: components["schemas"]["SandboxEnd"];
             };
             last_end: components["schemas"]["SandboxEnd"] | null;
         };
         SandboxEnd: {
-            reason: string | null;
-            exit_code: number;
+            /** @enum {string|null} */
+            reason: "Completed" | "ContainerCannotRun" | "ContainerCreating" | "CrashLoopBackOff" | "CreateContainerConfigError" | "CreateContainerError" | "DeadlineExceeded" | "Error" | "ErrImagePull" | "Evicted" | "ImagePullBackOff" | "InvalidImageName" | "NodeLost" | "OOMKilled" | "OutOfcpu" | "OutOfmemory" | "PodInitializing" | "Preempting" | "RunContainerError" | "Shutdown" | "StartError" | "Terminated" | "UnexpectedAdmissionError" | "Other" | null;
+            /** @description Null where it is not known. */
+            exit_code: number | null;
             signal: number | null;
+            /** Format: date-time */
             finished_at: string | null;
         };
         SandboxRuntime: {
