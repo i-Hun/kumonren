@@ -50,6 +50,7 @@ questions = { path = "../../packages/questions" }
 registry = { path = "../../packages/registry" }
 offers = { path = "../../packages/offers" }
 sandbox = { path = "../../packages/sandbox" }
+secret_store = { path = "../../packages/secret_store" }
 sessions = { path = "../../packages/sessions" }
 simplifile = ">= 2.7.0 and < 3.0.0"
 skill_hub = { path = "../../packages/skill_hub" }

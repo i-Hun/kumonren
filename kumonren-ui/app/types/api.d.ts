@@ -396,6 +396,18 @@ export interface paths {
                         };
                     };
                 };
+                /** @description setup_changed: another installation save won meanwhile. This request did not save. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "setup_changed";
+                        };
+                    };
+                };
                 413: components["responses"]["TooLarge"];
                 415: components["responses"]["UnsupportedType"];
                 /** @description invalid_body: the JSON does not have the expected shape; invalid: the named setting. */
@@ -18421,7 +18433,6 @@ export interface components {
                 state: "unreported" | "waiting" | "running" | "ended";
                 /** @enum {string|null} */
                 reason?: "Completed" | "ContainerCannotRun" | "ContainerCreating" | "CrashLoopBackOff" | "CreateContainerConfigError" | "CreateContainerError" | "DeadlineExceeded" | "Error" | "ErrImagePull" | "Evicted" | "ImagePullBackOff" | "InvalidImageName" | "NodeLost" | "OOMKilled" | "OutOfcpu" | "OutOfmemory" | "PodInitializing" | "Preempting" | "RunContainerError" | "Shutdown" | "StartError" | "Terminated" | "UnexpectedAdmissionError" | "Other" | null;
-                /** Format: date-time */
                 started_at?: string | null;
                 end?: components["schemas"]["SandboxEnd"];
             };
@@ -18433,7 +18444,6 @@ export interface components {
             /** @description Null where it is not known. */
             exit_code: number | null;
             signal: number | null;
-            /** Format: date-time */
             finished_at: string | null;
         };
         SandboxRuntime: {

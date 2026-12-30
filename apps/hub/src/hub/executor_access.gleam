@@ -1,6 +1,7 @@
 //// Authorize the calling lead and the named assignment before revealing any
 //// state, including on a replay. Confirm the database fences under lock.
 
+import api_keys
 import delegation.{type Part, type Split}
 import gleam/bool
 import gleam/list
@@ -185,13 +186,19 @@ pub fn lock(
 }
 
 pub fn lock_owner(tx: pog.Connection, person: String) -> Result(Nil, Failure) {
-  use active <- result.try(case access.is_local(person) {
-    True -> Ok(True)
-    False ->
-      people.lock_active(tx, person)
-      |> person_answers.logged_people
-      |> result.replace_error(Unavailable)
-  })
+  // Team keys act through a service principal without a People row. The
+  // delegation authority check locks and validates the actual root payer.
+  use active <- result.try(
+    case
+      access.is_local(person) || result.is_ok(api_keys.key_of_principal(person))
+    {
+      True -> Ok(True)
+      False ->
+        people.lock_active(tx, person)
+        |> person_answers.logged_people
+        |> result.replace_error(Unavailable)
+    },
+  )
   bool.guard(!active, Error(Denied), fn() { Ok(Nil) })
 }
 
