@@ -34,10 +34,8 @@ pub fn handle(
   )
   let stored = case store {
     adapters.MessagePool(database) -> postgres.accept(database, message)
-    adapters.MessageWithin(transaction, automated:) ->
-      postgres.append(transaction, message, automated:, next_only: False)
-    adapters.NextMessageWithin(transaction) ->
-      postgres.append(transaction, message, automated: False, next_only: True)
+    adapters.MessageWithin(transaction, automated:, next_only:) ->
+      postgres.append(transaction, message, automated:, next_only:)
   }
   use stored <- result.try(result.map_error(stored, refusal.message_store))
   domain.receipt(message, stored)
