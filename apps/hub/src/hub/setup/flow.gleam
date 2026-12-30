@@ -36,7 +36,8 @@ pub type Setup {
     environment: Get,
     load: fn() -> Result(Stored, StoreDown),
     store: fn(List(#(String, String))) -> Result(Int, StoreDown),
-    store_checked: fn(Int, List(#(String, String))) ->
+    /// Saves only on this revision, and drops the stored values of the names.
+    store_checked: fn(Int, List(String), List(#(String, String))) ->
       Result(Int, CheckedStoreFailure),
     probe: fn(Config) -> Result(Nil, model_probe.Failure),
     probe_langfuse: fn(Destination) -> Result(String, collector.SendFailure),
@@ -49,6 +50,8 @@ pub type Failure {
   NotNow
   Invalid(name: String)
   CheckFailed(model_probe.Failure)
+  /// Another save won meanwhile. Nothing was saved.
+  Changed
 }
 
 /// The stored values and what is in effect.
@@ -82,10 +85,19 @@ pub fn save_model(setup: Setup, wanted: draft.Model) -> Result(Int, Failure) {
   save(setup, found)
 }
 
+/// What is kept depends on what was read, so another save in between wins.
 pub fn save_chat(setup: Setup, wanted: draft.Chat) -> Result(Int, Failure) {
-  use #(_, get) <- result.try(read(setup))
-  use found <- result.try(draft.chat(get, wanted) |> invalid)
-  save(setup, found)
+  use #(stored, get) <- result.try(read(setup))
+  use found <- result.try(
+    draft.chat(get, setup.environment, stored.values, wanted) |> invalid,
+  )
+  setup.store_checked(stored.revision, found.replaced, found.values)
+  |> result.map_error(fn(failure) {
+    case failure {
+      StoreChanged -> Changed
+      StoreFailed -> NotNow
+    }
+  })
 }
 
 pub fn save_media(

@@ -53,13 +53,28 @@ pub fn effective(values: Dict(String, String), get: Get) -> Get {
         Ok(None) | Error(gateway.NotAReceiver(_)) -> values
       }
   }
-  over(values, get)
+  over(paired(values), get)
+}
+
+const mattermost_url = "KUMONREN_MATTERMOST_URL"
+
+/// An address of Mattermost saved without a token is left from when the token
+/// of the environment went to it. Both may have changed there since, so both
+/// are read from there.
+fn paired(values: Dict(String, String)) -> Dict(String, String) {
+  case
+    dict.get(values, mattermost_url),
+    dict.has_key(values, "KUMONREN_MATTERMOST_TOKEN")
+  {
+    Ok(url), False if url != "" -> dict.delete(values, mattermost_url)
+    _, _ -> values
+  }
 }
 
 /// The settings of the hub at its start. With stored values that cannot be
 /// used it starts with the environment alone and logs why.
 pub fn load() -> Result(Config, ConfigError) {
-  use get <- config.command_setting
+  use get <- result.try(config.settings())
   case enabled(get), get("DATABASE_URL") {
     True, Some(url) -> load_stored(get, url)
     _, _ -> config.read(get)
@@ -125,7 +140,7 @@ pub fn use_stored(
     Error(error) -> without(get, config.describe(error))
     Ok(found) -> {
       mark_applied()
-      Ok(found)
+      Ok(config.Config(..found, setting: get))
     }
   }
 }

@@ -3,7 +3,9 @@
 # Several copies may start together: they take turns, and one applies each file.
 # Usage: DATABASE_URL=postgres://... migrate.sh [DIRECTORY]
 #        migrate.sh --list-ledger [DIRECTORY]   # expected rows, without PostgreSQL
+# Or DATABASE_URL_FILE=..., a file that holds the address.
 set -eu
+[ -z "${DATABASE_URL_FILE:-}" ] || DATABASE_URL="$(cat "$DATABASE_URL_FILE")"
 migration_home="$(dirname "$0")/../migrations"
 list_ledger=false
 if [ "${1:-}" = --list-ledger ]; then
