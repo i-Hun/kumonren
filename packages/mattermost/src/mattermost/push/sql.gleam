@@ -137,7 +137,7 @@ with removed as (
 )
 insert into mattermost.post (post_id, channel_id, mattermost_user_id, surface, done_at)
 select request_id, room_id, sender_id, 'slack', clock_timestamp() from removed
-on conflict (post_id) do nothing;
+on conflict (surface, post_id) do nothing;
 "
   |> pog.query
   |> pog.parameter(pog.text(request_id))
@@ -203,7 +203,7 @@ with recent as (
 )
 insert into mattermost.post (post_id, channel_id, mattermost_user_id, surface, done_at)
 select request_id, room_id, sender_id, 'telegram', clock_timestamp() from removed
-on conflict (post_id) do nothing;
+on conflict (surface, post_id) do nothing;
 "
   |> pog.query
   |> pog.parameter(pog.text(room_id))
@@ -262,7 +262,7 @@ pub fn is_open(
 ///
 pub fn keep_mention(
   db: pog.Connection,
-  arg_1: String,
+  post_id: String,
   arg_2: String,
   arg_3: String,
   arg_4: String,
@@ -281,12 +281,16 @@ insert into mattermost.pushed_mention (
   body, written_ms, telegram
 )
 select $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
-where not exists (select 1 from mattermost.post where post_id = $1)
+where not exists (
+    select 1 from mattermost.post
+    where post_id = $1
+      and surface = case when $10 then 'telegram' else 'slack' end
+  )
   and $9 >= (extract(epoch from statement_timestamp()) * 1000)::bigint - 86400000
 on conflict (request_id) do nothing;
 "
   |> pog.query
-  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(post_id))
   |> pog.parameter(pog.text(arg_2))
   |> pog.parameter(pog.text(arg_3))
   |> pog.parameter(pog.text(arg_4))

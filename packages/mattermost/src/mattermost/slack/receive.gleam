@@ -45,8 +45,8 @@ pub fn receive(
         False -> Ok(Nil)
       }
     event.Edited(post_id:, message:) ->
-      delivered.edit(database, post_id, message)
-    event.Deleted(post_id:) -> delivered.drop(database, post_id)
+      delivered.edit(database, surface.Slack, post_id, message)
+    event.Deleted(post_id:) -> delivered.drop(database, surface.Slack, post_id)
     event.SharedEdit(post_id:, text:) ->
       push.edit_slack(database, post_id, text)
     event.SharedDelete(post_id:) -> push.drop_slack(database, post_id)

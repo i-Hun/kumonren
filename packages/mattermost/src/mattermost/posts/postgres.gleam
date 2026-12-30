@@ -14,8 +14,11 @@ import storage
 pub fn is_handled(
   database: pog.Connection,
   post_id: String,
+  surface: String,
 ) -> Result(Bool, Failure) {
-  use returned <- result.map(shared.query(sql.is_handled(database, post_id)))
+  use returned <- result.map(
+    shared.query(sql.is_handled(database, post_id, surface)),
+  )
   list.any(returned.rows, fn(row) { row.handled })
 }
 
@@ -146,8 +149,12 @@ fn card(
 }
 
 /// A repeat changes nothing.
-pub fn done(database: pog.Connection, post_id: String) -> Result(Nil, Failure) {
-  shared.query(storage.write(database, sql.mark_done(_, post_id)))
+pub fn done(
+  database: pog.Connection,
+  post_id: String,
+  surface: String,
+) -> Result(Nil, Failure) {
+  shared.query(storage.write(database, sql.mark_done(_, post_id, surface)))
   |> result.replace(Nil)
 }
 
@@ -157,6 +164,7 @@ pub fn card_sent(
   post_id: String,
   approval_id: String,
   action_digest: String,
+  surface: String,
 ) -> Result(Nil, Failure) {
   shared.query(
     storage.write(database, sql.card_sent(
@@ -164,6 +172,7 @@ pub fn card_sent(
       post_id,
       approval_id,
       action_digest,
+      surface,
     )),
   )
   |> result.replace(Nil)
@@ -173,8 +182,11 @@ pub fn card_sent(
 pub fn sent_parts(
   database: pog.Connection,
   post_id: String,
+  surface: String,
 ) -> Result(Int, Failure) {
-  use returned <- result.map(shared.query(sql.sent_parts(database, post_id)))
+  use returned <- result.map(
+    shared.query(sql.sent_parts(database, post_id, surface)),
+  )
   case returned.rows {
     [row] -> row.sent_parts
     _ -> 0
@@ -185,8 +197,11 @@ pub fn part_sent(
   database: pog.Connection,
   post_id: String,
   count: Int,
+  surface: String,
 ) -> Result(Nil, Failure) {
-  shared.query(storage.write(database, sql.part_sent(_, post_id, count)))
+  shared.query(
+    storage.write(database, sql.part_sent(_, post_id, count, surface)),
+  )
   |> result.replace(Nil)
 }
 

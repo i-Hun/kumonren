@@ -149,7 +149,7 @@ pub fn keep(
       delivered.Kept(post_id:, channel_id:, user_id:, message:, files: [])
       |> delivered.keep(database, surface.Telegram, _, settle_ms: 0)
     update.Edited(post_id:, message:) ->
-      delivered.edit(database, post_id, message)
+      delivered.edit(database, surface.Telegram, post_id, message)
     update.Shared(chat, _) ->
       push.see_group(database, chat.id, chat.title, chat.private)
     update.Left(room) -> push.leave_group(database, room)

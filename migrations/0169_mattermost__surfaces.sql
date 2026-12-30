@@ -55,7 +55,10 @@ update mattermost.post set surface = case
   when post_id ~ '^wa-' then 'whatsapp'
   else mattermost.surface_of(mattermost_user_id)
 end;
-alter table mattermost.post alter column surface set not null;
+alter table mattermost.post
+  alter column surface set not null,
+  drop constraint post_pkey,
+  add primary key (surface, post_id);
 
 alter table mattermost.channel add column surface text;
 update mattermost.channel set surface = mattermost.surface_of(channel_id);
@@ -73,7 +76,10 @@ alter table mattermost.hold
 
 alter table mattermost.delivered_post add column surface text;
 update mattermost.delivered_post set surface = mattermost.surface_of(channel_id);
-alter table mattermost.delivered_post alter column surface set not null;
+alter table mattermost.delivered_post
+  alter column surface set not null,
+  drop constraint slack_post_pkey,
+  add primary key (surface, post_id);
 drop index mattermost.delivered_post_channel;
 create index delivered_post_channel
   on mattermost.delivered_post (surface, channel_id, received_ms);

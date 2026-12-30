@@ -70,6 +70,48 @@ pub fn the_posts_of_a_channel_stay_on_their_chat_test() -> Nil {
   assert mattermost.cards(whatsapp, channel, channel, "send:1") == Ok([])
 }
 
+/// Two services may number their posts alike.
+pub fn the_same_post_id_on_two_chats_is_two_posts_test() -> Nil {
+  use _, database <- database.with_store
+  let slack = mattermost.postgres(database, mattermost.on_slack)
+  let discord = mattermost.postgres(database, mattermost.on_discord)
+  let #(here, there, post) = #(
+    database.fresh(),
+    database.fresh(),
+    database.fresh(),
+  )
+  let keep = fn(surface, channel) {
+    let kept = delivered.Kept(post, channel, channel, "hello", [])
+    let assert Ok(Nil) = delivered.keep(database, surface, kept, settle_ms: 0)
+    Nil
+  }
+  let read = fn(surface, channel) {
+    delivered.posts(
+      database,
+      surface,
+      fn(id, _, _, _, _, _, _) { id },
+      fn(_, _, _) { Nil },
+    )(channel, 0)
+  }
+  keep(surface.Slack, here)
+  keep(surface.Discord, there)
+  assert read(surface.Slack, here) == Ok([post])
+  assert read(surface.Discord, there) == Ok([post])
+  let assert Ok(Nil) = mattermost.accepted(slack, post, here, here, "p", "s", 1)
+  // What happened on one chat says nothing about the other.
+  assert mattermost.is_handled(discord, post) == Ok(False)
+  assert read(surface.Discord, there) == Ok([post])
+  let assert Ok(Nil) =
+    mattermost.accepted(discord, post, there, there, "q", "t", 1)
+  let assert Ok(Nil) = mattermost.card_sent(discord, post, "send:2", "digest")
+  let assert Ok(Nil) = mattermost.part_sent(discord, post, 3)
+  let assert Ok(Nil) = mattermost.done(discord, post)
+  assert mattermost.sent_parts(slack, post) == Ok(0)
+  assert mattermost.cards(slack, here, here, "send:2") == Ok([])
+  let assert Ok(pending) = mattermost.pending(slack)
+  assert list.any(pending, fn(message) { message.post_id == post })
+}
+
 pub fn a_pass_over_one_chat_holds_up_no_other_test() -> Nil {
   use _, database <- database.with_store
   let slack = mattermost.postgres(database, mattermost.on_slack)

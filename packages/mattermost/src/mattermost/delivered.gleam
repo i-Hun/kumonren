@@ -65,15 +65,22 @@ pub fn keep(
 
 pub fn edit(
   database: pog.Connection,
+  surface: Surface,
   post_id: String,
   message: String,
 ) -> Result(Nil, Failure) {
-  shared.query(storage.write(database, sql.edit(_, post_id, message)))
+  let chat = surface.conversation(surface)
+  shared.query(storage.write(database, sql.edit(_, post_id, message, chat)))
   |> result.replace(Nil)
 }
 
-pub fn drop(database: pog.Connection, post_id: String) -> Result(Nil, Failure) {
-  shared.query(storage.write(database, sql.drop(_, post_id)))
+pub fn drop(
+  database: pog.Connection,
+  surface: Surface,
+  post_id: String,
+) -> Result(Nil, Failure) {
+  let chat = surface.conversation(surface)
+  shared.query(storage.write(database, sql.drop(_, post_id, chat)))
   |> result.replace(Nil)
 }
 
