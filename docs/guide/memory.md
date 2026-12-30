@@ -10,6 +10,8 @@ The owner can see, correct, delete, and export named records in **Memory**. The 
 
 Named chats stay visible in your conversation search, but not in the default agent's searches. A named agent can split work only with the same agent.
 
+On upgrade, queued inputs captured under a named personal choice are skipped before the wiki model sees them. Dated inputs captured before a later legacy choice still count as default inputs. Previously published wiki facts are not removed by the upgrade.
+
 ## Personal semantic recall
 
 Set `KUMONREN_MEMORY_ENGINE=hindsight-personal`, `KUMONREN_HINDSIGHT_URL` (an HTTPS base URL such as `https://memory.example`, without a trailing slash), and `KUMONREN_HINDSIGHT_KEY` (a separate key of at least 32 characters). Use the Compose `.env` with the base configuration or the hub's Kubernetes Secret. Leave `KUMONREN_HINDSIGHT_LOCAL_HTTP` unset for hosted providers.

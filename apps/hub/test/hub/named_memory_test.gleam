@@ -241,15 +241,24 @@ pub fn a_named_agent_cannot_be_swapped_into_or_out_of_a_transcript_test() -> Nil
   let assert #(200, selected) =
     support.send(context, browser.ask(user, Get, destination))
   assert support.text_of(selected, "agent") == named.scope <> "/" <> name
-  let follow = support.fresh("follow")
-  let assert #(202, _) =
-    send(destination <> "/messages", "follow", [#("text", json.string(follow))])
-  let #(turn, _) = agent_support.claimed(context, follow)
-  assert string.contains(
-    named.call(context, turn, "recall", "query", fact),
-    fact,
-  )
-  named.finish(context, turn)
+  let assert #(201, nested) =
+    send(destination <> "/branch", "branch-again", [
+      #("sequence", json.int(1)),
+      #("from", json.string("user")),
+    ])
+  let nested = "/api/v1/sessions/" <> support.text_of(nested, "name")
+  list.each([destination, nested], fn(chat) {
+    let follow = support.fresh("follow")
+    let assert #(202, _) =
+      send(chat <> "/messages", "follow", [#("text", json.string(follow))])
+    let #(turn, claim) = agent_support.claimed(context, follow)
+    assert string.contains(claim, "Careful notes.")
+    assert string.contains(
+      named.call(context, turn, "recall", "query", fact),
+      fact,
+    )
+    named.finish(context, turn)
+  })
 }
 
 pub fn a_named_agent_opened_with_a_key_cannot_use_personal_memory_test() -> Nil {
@@ -265,7 +274,11 @@ pub fn a_named_agent_opened_with_a_key_cannot_use_personal_memory_test() -> Nil 
       agent: Some("person/local/" <> name),
       seconds: 3600,
     )
-  let turn = key_support.asked(context, key, support.fresh("program"))
+  let question = support.fresh("question")
+  let assert #(202, _) =
+    key_support.say(context, key, support.fresh("program"), question)
+  let #(turn, claim) = agent_support.claimed(context, question)
+  assert string.contains(claim, "Careful notes.")
   assert named.tool_call(context, turn, "recall", "query", "Private notes")
     == #(403, "{\"error\":\"tool_denied\"}")
   assert named.tool_call(context, turn, "remember", "text", "Private notes")

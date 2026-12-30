@@ -194,10 +194,7 @@ pub fn at_claim(
         use events <- result.try(
           audit.events(transaction, turn_id) |> result.map_error(failed),
         )
-        use <- bool.guard(
-          !is_personal(agent) && opened_before(events, since),
-          Ok(None),
-        )
+        use <- bool.guard(opened_before(events, since), Ok(None))
         use current <- result.try(current)
         case recorded(events) {
           Some(version) -> Ok(Some(version))
@@ -222,8 +219,9 @@ pub fn at_claim(
   }
 }
 
-/// A message can choose an agent while an earlier turn is running. An
-/// explicit settings change between turns applies even to a blocked opening.
+/// First messages and executors save their choice before opening the turn.
+/// Branches copy no turn events, so their inherited choice also comes first.
+/// An older turn must keep the default even if a legacy message chose later.
 fn opened_before(events: List(audit.Recorded), since: Timestamp) -> Bool {
   case events {
     [opened, ..] -> timestamp.compare(opened.created_at, since) == order.Lt
