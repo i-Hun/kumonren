@@ -52,6 +52,16 @@ pub fn entered(context: Context) -> Browser {
   Browser(cookie, support.text_of(body, "form_key"))
 }
 
+/// The end of a sign-in with the company by this person, who exists already.
+pub fn signs_in_with_company(
+  context: Context,
+  person_id: String,
+) -> Result(people.SignedIn, people.Refusal) {
+  let assert Ok(person) = people.find_person(context.people, person_id:)
+  use _, _ <- emergency.company_sign_in(context.database, context.people)
+  Ok(people.SignedIn(person:, cookie: ""))
+}
+
 /// The local user as administrator by the word of somebody else than the
 /// command.
 pub fn left_over(context: Context, administrator: String) -> Nil {

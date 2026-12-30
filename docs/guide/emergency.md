@@ -22,7 +22,9 @@ For when company sign-in does not work: the provider is away, its settings are w
    hub emergency off
    ```
 
-   It also ends when an administrator signs in with the company. Its sessions end at once and for good. `on` and `off` need the company sign-in set, working or not.
+   It also ends when an administrator signs in with the company, the one named in the settings too. Its sessions end at once and for good. `on` and `off` need the company sign-in set, working or not.
+
+   First the role is taken away. If that fails, the account stays on and the command says why; an administrator's company sign-in then fails too, so try it again. Then the rows of the old sessions are deleted. If only that fails, the account is off, the command says so, and the rows that stay open nothing.
 4. If others saw the token, [change it](operator.md#commands-and-settings) and restart the hub.
 
 Only `emergency on` opens the account. Roles that the local user holds from before the company sign-in, in the company or in teams, go when the hub starts, and before the token or a key of theirs is accepted.

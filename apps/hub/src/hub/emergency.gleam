@@ -19,6 +19,7 @@ import person_sessions
 import pog
 import rights
 import storage
+import wisp
 
 /// Who is written in the record of the rights.
 const installation = "installation"
@@ -30,7 +31,6 @@ const emergency_author = "emergency"
 
 /// Why the account was not switched.
 pub type Failure {
-  Sessions(detail: String)
   /// The hub has no company sign-in, so the local user is its only person.
   NoCompany
   Rights(rights.Refusal)
@@ -54,42 +54,104 @@ pub fn switch(
   case on {
     True -> {
       use found <- result.try(grant(database) |> result.map_error(Rights))
-      use Nil <- result.map(case found {
-        Some(_) -> Ok(Nil)
+      use left <- result.map(case found {
+        Some(_) -> Ok(None)
         None -> begin(database)
       })
       "Emergency access is on. Open /app/?signin=emergency and sign in with KUMONREN_TOKEN. It ends with `emergency off`, or when an administrator signs in with the company."
+      <> untidied(left)
     }
-    False -> end(database) |> result.replace("Emergency access is off.")
+    False ->
+      end(database)
+      |> result.map(fn(left) { "Emergency access is off." <> untidied(left) })
+  }
+}
+
+fn untidied(left: Option(String)) -> String {
+  case left {
+    None -> ""
+    Some(detail) ->
+      "\nRows of old sessions were not deleted, and they open nothing: "
+      <> detail
   }
 }
 
 /// What the time before left is ended first, so that no old session and no old
 /// role counts.
-fn begin(database: pog.Connection) -> Result(Nil, Failure) {
-  use Nil <- result.try(end(database))
+fn begin(database: pog.Connection) -> Result(Option(String), Failure) {
+  use left <- result.try(end(database))
   rights.emergency_administrator(
     rights.postgres(database),
     person: people.local_user.id,
   )
-  |> result.replace(Nil)
+  |> result.replace(left)
   |> result.map_error(Rights)
 }
 
-/// Taking the role away retires the grant, and with it every session that
-/// began under it, also one that is still being made. A later grant is another.
-fn end(database: pog.Connection) -> Result(Nil, Failure) {
-  let local = people.local_user.id
-  use _ <- result.try(
-    rights.remove_person(
-      rights.postgres(database),
-      member: local,
-      by: installation,
-    )
-    |> result.map_error(Rights),
+/// Two steps with two outcomes. Retiring takes the role away, and with it goes
+/// the grant and every session that began under it: when that fails, the account
+/// is as it was. Tidying then deletes the rows of those sessions: when that
+/// fails, the account is off all the same and `Some(detail)` says why they stay.
+fn end(database: pog.Connection) -> Result(Option(String), Failure) {
+  use Nil <- result.map(
+    retire(rights.postgres(database)) |> result.map_error(Rights),
   )
-  person_sessions.end_all(database, local)
-  |> result.map_error(fn(failure) { Sessions(failure.detail) })
+  tidy(database)
+}
+
+fn retire(store: rights.Store) -> Result(Nil, rights.Refusal) {
+  rights.remove_person(store, member: people.local_user.id, by: installation)
+  |> result.replace(Nil)
+}
+
+/// Deletes the rows that no grant opens. Those of a grant given meanwhile stay.
+pub fn tidy(database: pog.Connection) -> Option(String) {
+  let deleted =
+    locked(database, itself, fn(transaction) {
+      use current <- result.try(grant(transaction))
+      person_sessions.end_others(
+        transaction,
+        people.local_user.id,
+        current: option.unwrap(current, 0),
+      )
+      |> result.map_error(fn(failure) { rights.Failed(failure.detail) })
+    })
+  case deleted {
+    Ok(Nil) -> None
+    Error(refusal) -> {
+      let detail = string.inspect(refusal)
+      wisp.log_warning("emergency sessions not deleted: " <> detail)
+      Some(detail)
+    }
+  }
+}
+
+/// One transaction under the company lock, which every change of a role holds,
+/// so no grant is given or taken until `work` is committed; an `Error` commits
+/// nothing. The company is locked before any person, as when a role changes.
+fn locked(
+  database: pog.Connection,
+  failed: fn(rights.Refusal) -> error,
+  work: fn(pog.Connection) -> Result(a, error),
+) -> Result(a, error) {
+  let local = people.local_user.id
+  use transaction <- storage.transaction(database, on_failure: fn(_) {
+    failed(rights.TryAgain)
+  })
+  use Nil <- result.try(
+    rights.check_locked(
+      transaction,
+      person: local,
+      action: rights.Use,
+      scope: "personal/" <> local,
+    )
+    |> result.map_error(failed),
+  )
+  work(transaction)
+}
+
+fn itself(refusal: rights.Refusal) -> rights.Refusal {
+  refusal
 }
 
 /// Roles from before the company sign-in go, in teams too. Under a grant of
@@ -100,35 +162,28 @@ pub fn withdraw_left_over(
   let local = people.local_user.id
   use found <- result.try(grant(database))
   use <- bool.guard(found != None, Ok(Nil))
+  let store = rights.postgres(database)
   use scopes <- result.try(rights.scopes(
-    rights.postgres(database),
+    store,
     person: local,
     action: rights.Write,
   ))
-  use <- bool.guard(scopes == ["personal/" <> local], Ok(Nil))
+  // An auditor writes nowhere and still reads how the company is managed.
+  use review <- result.try(rights.review(store, person: local))
+  use <- bool.guard(
+    scopes == ["personal/" <> local] && !review.company,
+    Ok(Nil),
+  )
   withdraw_ungranted(database)
 }
 
 /// `emergency on` may commit after the look above, so the grant is asked again
-/// under the company lock, which every change of a role holds.
+/// under the company lock.
 fn withdraw_ungranted(database: pog.Connection) -> Result(Nil, rights.Refusal) {
-  let local = people.local_user.id
-  use transaction <- storage.transaction(database, on_failure: fn(_) {
-    rights.TryAgain
-  })
-  use Nil <- result.try(rights.check_locked(
-    transaction,
-    person: local,
-    action: rights.Use,
-    scope: "personal/" <> local,
-  ))
+  use transaction <- locked(database, itself)
   use found <- result.try(grant(transaction))
   use <- bool.guard(found != None, Ok(Nil))
-  rights.remove_person(
-    rights.in_transaction(transaction),
-    member: local,
-    by: installation,
-  )
+  retire(rights.in_transaction(transaction))
 }
 
 /// The number of the change by which `emergency on` gave the local user the
@@ -177,7 +232,6 @@ pub fn failure_to_string(failure: Failure) -> String {
     NoCompany ->
       "no company sign-in is configured, and the local user stays the administrator"
     Rights(refusal) -> string.inspect(refusal)
-    Sessions(detail) -> "sessions not ended: " <> detail
   }
 }
 
@@ -231,16 +285,111 @@ pub fn provider(
   }
 }
 
-/// An administrator has signed in with the company, so the emergency is over.
-/// The sign-in counts only when it is: a failure is told to them.
-pub fn end_after_sign_in(
+/// A session of the local user at the hub of a company, or `None` while the
+/// account is off. Under the company lock the grant is read, the session made
+/// and bound to it, all or nothing: what is answered for is stored, and
+/// `emergency off` comes wholly before or wholly after.
+pub fn sign_in(
+  context: Context,
+) -> Result(Option(people.SignedIn), people.Refusal) {
+  use transaction <- locked(context.database, as_refusal)
+  use found <- result.try(grant(transaction) |> result.map_error(as_refusal))
+  case found {
+    None -> Ok(None)
+    Some(grant) -> {
+      use signed <- result.try(
+        people.sign_in_local(people.in_transaction(transaction)),
+      )
+      use Nil <- result.map(
+        person_sessions.bind(transaction, cookie: signed.cookie, grant:)
+        |> result.map_error(fn(failure) {
+          people.TryAgain("session not bound: " <> failure.detail)
+        }),
+      )
+      Some(signed)
+    }
+  }
+}
+
+/// A sign-in with the company and, when an administrator makes it, the end of
+/// the emergency. A sign-in that cannot end it does not count: it has no session,
+/// and while the account is on, no record either.
+pub fn company_sign_in(
   database: pog.Connection,
+  store: people.Store,
+  sign_in: fn(pog.Connection, people.Store) ->
+    Result(people.SignedIn, people.Refusal),
+) -> Result(people.SignedIn, people.Refusal) {
+  // When that cannot be read, what follows fails by itself.
+  case result.unwrap(grant(database), None) {
+    Some(_) -> ending_the_emergency(database, sign_in)
+    None -> {
+      // Roles of the local user from before go with an administrator too.
+      use signed <- result.try(sign_in(database, store))
+      case retired_by(rights.postgres(database), signed.person.id) {
+        Ok(ended) -> {
+          tidy_after(database, ended)
+          Ok(signed)
+        }
+        Error(refusal) -> {
+          let _ = people.sign_out(store, cookie: signed.cookie)
+          Error(refusal)
+        }
+      }
+    }
+  }
+}
+
+/// One transaction: the sign-in and the end of the account, or neither. A
+/// decision not to let somebody in keeps its record.
+fn ending_the_emergency(
+  database: pog.Connection,
+  sign_in: fn(pog.Connection, people.Store) ->
+    Result(people.SignedIn, people.Refusal),
+) -> Result(people.SignedIn, people.Refusal) {
+  use #(answer, ended) <- result.try({
+    use transaction <- locked(database, as_refusal)
+    case sign_in(transaction, people.in_transaction(transaction)) {
+      // Nothing was decided: nothing of this attempt stays.
+      Error(people.TryAgain(_) as failure)
+      | Error(people.Failed(_) as failure) -> Error(failure)
+      Error(people.NotSignedIn as refusal)
+      | Error(people.AttemptRefused as refusal)
+      | Error(people.ProviderRefused(..) as refusal)
+      | Error(people.PersonDisabled as refusal)
+      | Error(people.AwaitingApproval as refusal)
+      | Error(people.UnknownPerson as refusal)
+      | Error(people.LocalUser as refusal) -> Ok(#(Error(refusal), False))
+      Ok(signed) ->
+        retired_by(rights.in_transaction(transaction), signed.person.id)
+        |> result.map(fn(ended) { #(Ok(signed), ended) })
+    }
+  })
+  tidy_after(database, ended)
+  answer
+}
+
+/// Only now is the role gone for good. A row that stays opens nothing.
+fn tidy_after(database: pog.Connection, ended: Bool) -> Nil {
+  let _ = case ended {
+    True -> tidy(database)
+    False -> None
+  }
+  Nil
+}
+
+/// Whether the sign-in of this person ended the emergency.
+fn retired_by(
+  store: rights.Store,
   person_id: String,
-) -> Result(Nil, Failure) {
+) -> Result(Bool, people.Refusal) {
+  let failed = fn(refusal) {
+    people.TryAgain("emergency not ended: " <> string.inspect(refusal))
+  }
   use administrator <- result.try(
-    person_answers.is_administrator(rights.postgres(database), person_id)
-    |> result.map_error(Rights),
+    person_answers.is_administrator(store, person_id)
+    |> result.map_error(failed),
   )
-  use <- bool.guard(!administrator, Ok(Nil))
-  end(database)
+  use <- bool.guard(!administrator, Ok(False))
+  retire(store) |> result.replace(True) |> result.map_error(failed)
 }

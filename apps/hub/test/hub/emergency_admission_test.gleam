@@ -64,7 +64,7 @@ pub fn both_ways_out_take_the_team_roles_too_test() -> Nil {
 
   emergency_support.switch(context, True)
   lead_of_a_team(context, admin)
-  let assert Ok(Nil) = emergency.end_after_sign_in(context.database, admin)
+  let assert Ok(_) = emergency_support.signs_in_with_company(context, admin)
   assert holds(context) == []
   assert ask(context, support.access_token, "/api/v1/people") == 403
   assert ask(context, key.secret, "/api/v1/keys/" <> key.id <> "/notifications")
@@ -84,7 +84,7 @@ pub fn a_store_that_cannot_take_the_roles_lets_nobody_in_test() -> Nil {
   let program =
     ask(context, key.secret, "/api/v1/keys/" <> key.id <> "/notifications")
   let off = emergency.switch(context.database, on: False, company: True)
-  let signed_in = emergency.end_after_sign_in(context.database, admin)
+  let signed_in = emergency_support.signs_in_with_company(context, admin)
   allow_withdrawals(context.database)
   assert token >= 500
   assert program >= 500

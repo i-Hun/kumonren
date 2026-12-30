@@ -153,31 +153,16 @@ fn finish_sign_in(
       state:,
       code:,
       open: fn(named, start) {
-        first_administrator.at_sign_in(
+        use database, store <- emergency.company_sign_in(
           context.database,
           context.people,
-          named,
-          start,
         )
+        first_administrator.at_sign_in(database, store, named, start)
       },
     )
   }
   case outcome {
-    Ok(signed_in) ->
-      case emergency.end_after_sign_in(context.database, signed_in.person.id) {
-        Ok(Nil) -> signed(signed_in)
-        // A sign-in that did not end the emergency does not count.
-        Error(failure) -> {
-          let _ = people.sign_out(context.people, cookie: signed_in.cookie)
-          refused_return(
-            request,
-            context,
-            people.TryAgain(
-              "emergency not ended: " <> emergency.failure_to_string(failure),
-            ),
-          )
-        }
-      }
+    Ok(signed_in) -> signed(signed_in)
     Error(refusal) -> refused_return(request, context, refusal)
   }
 }

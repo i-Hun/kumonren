@@ -5,7 +5,7 @@ import gleam/bool
 import gleam/crypto
 import gleam/dynamic/decode
 import gleam/json.{type Json}
-import gleam/option.{type Option, None, Some}
+import gleam/option.{None, Some}
 import gleam/result
 import hub/api_caller.{type Caller}
 import hub/context.{type Context}
@@ -19,7 +19,6 @@ import hub/setup/status as setup_status
 import hub/setup/updates
 import hub/sign_in
 import people.{type Person}
-import person_sessions
 import rights
 import wisp.{type Request, type Response}
 
@@ -66,14 +65,26 @@ pub fn sign_in(request: Request, context: Context) -> Response {
 }
 
 fn start(request: Request, context: Context) -> Response {
-  // The grant is read first: a session that is still being made when it ends
-  // belongs to it and to no later one.
-  use grant <- on_success(context, case context.company {
-    None -> Ok(None)
-    Some(_) -> emergency.granted(context)
-  })
-  use signed <- on_success(context, people.sign_in_local(context.people))
-  use <- bound(context, signed.cookie, grant)
+  case context.company {
+    None -> {
+      use signed <- on_success(context, people.sign_in_local(context.people))
+      signed_in(signed)
+      |> cookies.keep_session(request, context, signed.cookie)
+    }
+    Some(_) -> {
+      use made <- on_success(context, emergency.sign_in(context))
+      case made {
+        // `emergency off` came first.
+        None -> reply.problem("company_sign_in", 409)
+        Some(signed) ->
+          signed_in(signed)
+          |> cookies.keep_emergency(request, context, signed.cookie)
+      }
+    }
+  }
+}
+
+fn signed_in(signed: people.SignedIn) -> Response {
   reply.ok(
     [
       #("person", person_json(signed.person)),
@@ -81,29 +92,6 @@ fn start(request: Request, context: Context) -> Response {
     ],
     200,
   )
-  |> case context.company {
-    None -> cookies.keep_session(_, request, context, signed.cookie)
-    Some(_) -> cookies.keep_emergency(_, request, context, signed.cookie)
-  }
-}
-
-fn bound(
-  context: Context,
-  cookie: String,
-  grant: Option(Int),
-  next: fn() -> Response,
-) -> Response {
-  case grant {
-    None -> next()
-    Some(grant) ->
-      case person_sessions.bind(context.database, cookie:, grant:) {
-        Ok(Nil) -> next()
-        Error(failure) -> {
-          wisp.log_error("session not bound: " <> failure.detail)
-          reply.problem("try_again", 503)
-        }
-      }
-  }
 }
 
 fn on_success(
